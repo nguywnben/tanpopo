@@ -10,6 +10,9 @@
       "domain_id": "DOM-01",
       "br_id": "BR-001-01",
       "br_title": "Zero-Silent-Downgrade Chat Capability, Reasoning Effort & Citation Fidelity",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-001",
         "BRULE-002",
@@ -41,6 +44,10 @@
       "domain_id": "DOM-01",
       "br_id": "BR-001-02",
       "br_title": "Automatic Upstream Streaming Usage Injection & Two-Phase Settlement",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-017",
         "BRULE-018",
@@ -70,6 +77,11 @@
       "domain_id": "DOM-01",
       "br_id": "BR-001-03",
       "br_title": "Tenant-Isolated Host Multimodal Splicing Within Guest Sandbox Memory Ceilings",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "CANDIDATE_TECHNICAL_MECHANISM",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-002",
         "BRULE-025",
@@ -100,6 +112,9 @@
       "domain_id": "DOM-01",
       "br_id": "BR-002-01",
       "br_title": "Top-Level Native Anthropic & Google GenAI Endpoint Mounting With Auth Header Scrubbing",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-001",
         "BRULE-026",
@@ -130,6 +145,9 @@
       "domain_id": "DOM-01",
       "br_id": "BR-002-02",
       "br_title": "Vendor-Idiomatic Error Envelopes, Prompt-Cache Fidelity & Cross-Cloud Failover",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-001",
         "BRULE-013",
@@ -160,6 +178,9 @@
       "domain_id": "DOM-01",
       "br_id": "BR-003-01",
       "br_title": "Multi-Provider Stateless /v1/responses Item Streaming & Upward Chat Adaptation",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-001",
         "BRULE-002",
@@ -190,6 +211,10 @@
       "domain_id": "DOM-01",
       "br_id": "BR-003-02",
       "br_title": "Stateless Default Guard on Thread IDs & Remote MCP Bypass Firewall",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "CANDIDATE_TECHNICAL_MECHANISM"
+      ],
       "brule_ids": [
         "BRULE-001",
         "BRULE-002",
@@ -221,6 +246,10 @@
       "domain_id": "DOM-01",
       "br_id": "BR-004-01",
       "br_title": "Path-Safe Multi-Method & Manifest Query-Allowlisted Native Passthrough",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-003",
         "BRULE-013",
@@ -252,6 +281,10 @@
       "domain_id": "DOM-01",
       "br_id": "BR-004-02",
       "br_title": "Transparent Native Usage Extraction & Unreconciled Beta Flagging",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-017",
         "BRULE-019",
@@ -282,6 +315,10 @@
       "domain_id": "DOM-01",
       "br_id": "BR-005-01",
       "br_title": "Lossless Multi-Turn Cryptographic Signature Round-Tripping & Legacy SDK Bridge",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "CANDIDATE_TECHNICAL_MECHANISM"
+      ],
       "brule_ids": [
         "BRULE-001",
         "BRULE-002",
@@ -309,6 +346,9 @@
       "domain_id": "DOM-01",
       "br_id": "BR-005-02",
       "br_title": "Unconditional Cross-Vendor Signature Isolation & Explicit Failover Guard",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-001",
         "BRULE-013",
@@ -335,6 +375,10 @@
       "domain_id": "DOM-01",
       "br_id": "BR-006-01",
       "br_title": "Scoped Payload-Fingerprinted Deduplication, Encrypted Replay & Zero Double-Billing",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "CANDIDATE_TECHNICAL_MECHANISM"
+      ],
       "brule_ids": [
         "BRULE-011",
         "BRULE-019",
@@ -365,9 +409,13 @@
       "domain_id": "DOM-01",
       "br_id": "BR-006-02",
       "br_title": "Deterministic In-Flight 409 Lock, 422 Payload Mismatch & Transient Error Unlock",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-011",
-        "BRULE-014"
+        "BRULE-014",
+        "BRULE-018"
       ],
       "bwf_ids": [
         "BWF-02",
@@ -394,6 +442,9 @@
       "domain_id": "DOM-01",
       "br_id": "BR-007-01",
       "br_title": "FMEA-01 Mid-Stream Abort Error Framing & Strict Suppression of Completion Markers",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-014",
         "BRULE-028",
@@ -424,6 +475,10 @@
       "domain_id": "DOM-01",
       "br_id": "BR-007-02",
       "br_title": "Universal Usage-Accuracy Trailers Synchronized 1:1 With FinOps Ledger Taxonomy",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-017",
         "BRULE-018",
@@ -455,6 +510,9 @@
       "domain_id": "DOM-01",
       "br_id": "BR-008-01",
       "br_title": "Typed FIM, Structured Decisions & Multimodal Moderations With Strict Capability Gates",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-001",
         "BRULE-009",
@@ -487,6 +545,9 @@
       "domain_id": "DOM-01",
       "br_id": "BR-008-02",
       "br_title": "Explicit Commercial Zero-Rate Moderation Settlement Without False Unmetered Alerts",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-007",
         "BRULE-017",
@@ -516,6 +577,9 @@
       "domain_id": "DOM-02",
       "br_id": "BR-009-01",
       "br_title": "Complete Multimodal, Embedding, Rerank & Dynamic Probe Coverage Across All 8 Bundled Adapters",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-001",
         "BRULE-003",
@@ -548,6 +612,9 @@
       "domain_id": "DOM-02",
       "br_id": "BR-009-02",
       "br_title": "Adapter-Enforced Residency Guards Against Bedrock global.* and Ollama *:cloud Leaks",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-013",
         "BRULE-026",
@@ -578,6 +645,9 @@
       "domain_id": "DOM-02",
       "br_id": "BR-010-01",
       "br_title": "First-Party Signed .tpkg Adapters for Hyperscalers, Inference Clouds & GPU Pools",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-001",
         "BRULE-003",
@@ -612,6 +682,9 @@
       "domain_id": "DOM-02",
       "br_id": "BR-010-02",
       "br_title": "Native Reasoning, Cache-Hit, Prefix-Affinity & Rate-Limit Header Normalization",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-001",
         "BRULE-017",
@@ -643,6 +716,9 @@
       "domain_id": "DOM-02",
       "br_id": "BR-011-01",
       "br_title": "Offline 16-Provider Setup Template Gallery With URL Canonicalization & Container Hints",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-003",
         "BRULE-029",
@@ -672,6 +748,11 @@
       "domain_id": "DOM-02",
       "br_id": "BR-011-02",
       "br_title": "Atomic Inline Vault Sealing, Dry-Run Blind Probe & Starter Model Onboarding",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT",
+        "CANDIDATE_TECHNICAL_MECHANISM"
+      ],
       "brule_ids": [
         "BRULE-004",
         "BRULE-005",
@@ -702,6 +783,10 @@
       "domain_id": "DOM-02",
       "br_id": "BR-012-01",
       "br_title": "Enumerated Secret-Scrubbed Probe Diagnostics & Visible 15-Locale Failure UX",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-004",
         "BRULE-044",
@@ -731,6 +816,11 @@
       "domain_id": "DOM-02",
       "br_id": "BR-012-02",
       "br_title": "Connect-Time SSRF Rejection Telemetry & Non-Operator Oracle Suppression",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT",
+        "CANDIDATE_TECHNICAL_MECHANISM"
+      ],
       "brule_ids": [
         "BRULE-004",
         "BRULE-030",
@@ -758,6 +848,10 @@
       "domain_id": "DOM-02",
       "br_id": "BR-013-01",
       "br_title": "End-to-End Multi-Mode Commercial Outbound Auth & FND-004 WIF Wiring",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-003",
         "BRULE-004",
@@ -788,6 +882,9 @@
       "domain_id": "DOM-02",
       "br_id": "BR-013-02",
       "br_title": "Operator-Gated Ambient Pod WIF Allowlists & Isolated RAM Token/mTLS Pooling",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-028",
         "BRULE-029",
@@ -818,6 +915,11 @@
       "domain_id": "DOM-02",
       "br_id": "BR-014-01",
       "br_title": "Full-Field Connection Inspection, Update & Granular Org/Project Sharing Parity",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT",
+        "REGULATORY_ASSUMPTION"
+      ],
       "brule_ids": [
         "BRULE-013",
         "BRULE-029",
@@ -849,6 +951,9 @@
       "domain_id": "DOM-02",
       "br_id": "BR-014-02",
       "br_title": "Graceful In-Flight Stream Draining, Retirement & 409-Guarded Deletion",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-006",
         "BRULE-049",
@@ -881,6 +986,11 @@
       "domain_id": "DOM-02",
       "br_id": "BR-015-01",
       "br_title": "Atomic In-Place Vault Secret Rotation With Pre-Commit Blind Probe & RAM Zeroization",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT",
+        "CANDIDATE_TECHNICAL_MECHANISM"
+      ],
       "brule_ids": [
         "BRULE-004",
         "BRULE-028",
@@ -913,6 +1023,9 @@
       "domain_id": "DOM-02",
       "br_id": "BR-015-02",
       "br_title": "OCI_REGISTRY_AUTH Support, Reverse-Consumer Lineage & 409 Delete Protection",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-049",
         "BRULE-053",
@@ -943,6 +1056,10 @@
       "domain_id": "DOM-02",
       "br_id": "BR-016-01",
       "br_title": "Provisioned Capacity Envelope Modeling & Proactive Residency-Safe PAYG Spillover",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-001",
         "BRULE-013",
@@ -974,6 +1091,10 @@
       "domain_id": "DOM-02",
       "br_id": "BR-016-02",
       "br_title": "Non-Conflated FinOps Attribution Between Amortized PTU & Variable PAYG Burst Spend",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-017",
         "BRULE-019",
@@ -1003,6 +1124,10 @@
       "domain_id": "DOM-03",
       "br_id": "BR-017-01",
       "br_title": "Lossless Sub-Nano & Full Multimodal RateCard Schema With Dual-Unit USD/1M UX",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-006",
         "BRULE-009",
@@ -1031,6 +1156,9 @@
       "domain_id": "DOM-03",
       "br_id": "BR-017-02",
       "br_title": "Explicit Zero-Rate Posture Flags & Prospective Forward-Only Rate Versioning",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-006",
         "BRULE-007",
@@ -1059,6 +1187,9 @@
       "domain_id": "DOM-03",
       "br_id": "BR-018-01",
       "br_title": "Air-Gap Embedded Signed Model Intelligence Pack & Zero-Telemetry Offline/Opt-In Updates",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-005",
         "BRULE-046",
@@ -1091,6 +1222,10 @@
       "domain_id": "DOM-03",
       "br_id": "BR-018-02",
       "br_title": "FinOps Anti-Poisoning Quarantine for >25% Price Swings & Unexpected Zero Rates",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "CANDIDATE_TECHNICAL_MECHANISM"
+      ],
       "brule_ids": [
         "BRULE-006",
         "BRULE-007",
@@ -1122,6 +1257,10 @@
       "domain_id": "DOM-03",
       "br_id": "BR-019-01",
       "br_title": "BlindBroker Account-Entitled Inventory Persisted Distinct From Public Reference Catalog",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-004",
         "BRULE-005",
@@ -1152,6 +1291,9 @@
       "domain_id": "DOM-03",
       "br_id": "BR-019-02",
       "br_title": "Atomic 1-Click Bulk Onboarding With Residency & Ambiguous-Price Guards",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-005",
         "BRULE-007",
@@ -1182,6 +1324,9 @@
       "domain_id": "DOM-03",
       "br_id": "BR-020-01",
       "br_title": "Deterministic 4-Layer Precedence Engine & Sticky Negotiated Enterprise Overrides",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-005",
         "BRULE-006",
@@ -1212,6 +1357,9 @@
       "domain_id": "DOM-03",
       "br_id": "BR-020-02",
       "br_title": "Non-Destructive Upstream List-Price Drift Advisories & Historical Ledger Immutability",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-006",
         "BRULE-007",
@@ -1243,6 +1391,10 @@
       "domain_id": "DOM-03",
       "br_id": "BR-021-01",
       "br_title": "Complete LogicalModel & ModelDeployment CRUD + In-Place Rate/Capability Editing",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-001",
         "BRULE-006",
@@ -1273,6 +1425,9 @@
       "domain_id": "DOM-03",
       "br_id": "BR-021-02",
       "br_title": "Standardized Deprecate, Sunset Header, Stream Drain, Retire & 409 Delete Lifecycle",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-006",
         "BRULE-049",
@@ -1304,6 +1459,10 @@
       "domain_id": "DOM-03",
       "br_id": "BR-022-01",
       "br_title": "Proactive Sunset Radar & Zero-Prompt Exercised-Capability / Entitlement Audit",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "CANDIDATE_TECHNICAL_MECHANISM"
+      ],
       "brule_ids": [
         "BRULE-001",
         "BRULE-005",
@@ -1337,6 +1496,10 @@
       "domain_id": "DOM-03",
       "br_id": "BR-022-02",
       "br_title": "30-Day Cost-Delta Projection With Uncertainty Bounds, Shadow Canary & Cutover Patch",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-015",
         "BRULE-041",
@@ -1369,6 +1532,11 @@
       "domain_id": "DOM-03",
       "br_id": "BR-023-01",
       "br_title": "Catalog & Custom Model License, Domicile Restriction & Output-Training Metadata",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "REGULATORY_ASSUMPTION",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-013",
         "BRULE-029",
@@ -1401,6 +1569,11 @@
       "domain_id": "DOM-03",
       "br_id": "BR-023-02",
       "br_title": "Fail-Closed Domicile/License Routing Gate & Time-Bounded Audited Legal Waivers",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "CANDIDATE_TECHNICAL_MECHANISM",
+        "REGULATORY_ASSUMPTION"
+      ],
       "brule_ids": [
         "BRULE-013",
         "BRULE-029",
@@ -1434,6 +1607,9 @@
       "domain_id": "DOM-04",
       "br_id": "BR-024-01",
       "br_title": "Mandatory 6-Step Hard Governance Pruning Before Scoring",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-013",
         "BRULE-001",
@@ -1465,6 +1641,10 @@
       "domain_id": "DOM-04",
       "br_id": "BR-024-02",
       "br_title": "Turnkey Routing Presets Graduating Seamlessly to Advanced Policies",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "CANDIDATE_TECHNICAL_MECHANISM"
+      ],
       "brule_ids": [
         "BRULE-013",
         "BRULE-034",
@@ -1493,6 +1673,10 @@
       "domain_id": "DOM-04",
       "br_id": "BR-024-03",
       "br_title": "Monotonic Per-Request Residency Narrowing & Fail-Closed Outage Handling",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-013",
         "BRULE-029"
@@ -1523,6 +1707,9 @@
       "domain_id": "DOM-04",
       "br_id": "BR-025-01",
       "br_title": "Privacy-Preserving Project-Keyed Prefix Digesting",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-024",
         "BRULE-025"
@@ -1550,6 +1737,10 @@
       "domain_id": "DOM-04",
       "br_id": "BR-025-02",
       "br_title": "Bounded-Load Consistent Hashing & Governance Subordination",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "CANDIDATE_TECHNICAL_MECHANISM"
+      ],
       "brule_ids": [
         "BRULE-013",
         "BRULE-016",
@@ -1579,6 +1770,10 @@
       "domain_id": "DOM-04",
       "br_id": "BR-025-03",
       "br_title": "Dual-Mode Commercial & Self-Hosted GPU Affinity Hint Emission",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "CANDIDATE_TECHNICAL_MECHANISM"
+      ],
       "brule_ids": [
         "BRULE-024",
         "BRULE-049"
@@ -1605,6 +1800,9 @@
       "domain_id": "DOM-04",
       "br_id": "BR-026-01",
       "br_title": "Decoupled TTFT Prefill & TPOT Streaming Throughput Metering",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-013",
         "BRULE-025"
@@ -1632,6 +1830,11 @@
       "domain_id": "DOM-04",
       "br_id": "BR-026-02",
       "br_title": "Cache-Aware Effective Cost & Multi-Objective Damped Scoring",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "CANDIDATE_TECHNICAL_MECHANISM",
+        "PERFORMANCE_HYPOTHESIS"
+      ],
       "brule_ids": [
         "BRULE-013",
         "BRULE-017",
@@ -1660,6 +1863,10 @@
       "domain_id": "DOM-04",
       "br_id": "BR-027-01",
       "br_title": "Bounded-Cost Conditional Attribute Routing Subordinate to Governance",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-013",
         "BRULE-029"
@@ -1688,6 +1895,9 @@
       "domain_id": "DOM-04",
       "br_id": "BR-027-02",
       "br_title": "Progressive Sticky Canary Splits With Instant Promote & Abort",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-013",
         "BRULE-049",
@@ -1716,11 +1926,15 @@
       "domain_id": "DOM-04",
       "br_id": "BR-027-03",
       "br_title": "Opt-In Shadow Mirroring With Mandatory Dedicated Budget Halt & Side-Effect Prohibition",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-015",
         "BRULE-016",
         "BRULE-017",
-        "BRULE-026"
+        "BRULE-026",
+        "BRULE-018"
       ],
       "bwf_ids": [
         "BWF-02",
@@ -1748,6 +1962,9 @@
       "domain_id": "DOM-04",
       "br_id": "BR-028-01",
       "br_title": "Post-Governance Pure-Function Candidate Re-Ranking Only",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-013",
         "BRULE-044"
@@ -1777,6 +1994,11 @@
       "domain_id": "DOM-04",
       "br_id": "BR-028-02",
       "br_title": "Bounded Fuel Deadline & Non-Disruptive Built-In Fallback",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PERFORMANCE_HYPOTHESIS",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-013",
         "BRULE-044",
@@ -1808,6 +2030,10 @@
       "domain_id": "DOM-04",
       "br_id": "BR-029-01",
       "br_title": "Shared-Kernel Live Select & Route Explain Equivalence",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-013",
         "BRULE-005",
@@ -1836,6 +2062,10 @@
       "domain_id": "DOM-04",
       "br_id": "BR-029-02",
       "br_title": "Per-Route Allowed Data Regions Control & Saved Target Provenance",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-029",
         "BRULE-049",
@@ -1866,6 +2096,10 @@
       "domain_id": "DOM-04",
       "br_id": "BR-029-03",
       "br_title": "Tier-Partitioned Capability Warnings & Non-Disclosing RBAC",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-001",
         "BRULE-030",
@@ -1897,6 +2131,9 @@
       "domain_id": "DOM-04",
       "br_id": "BR-030-01",
       "br_title": "Proactive GPU Queue, Concurrency & TTFT Saturation Bursting With Hysteresis",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-013",
         "BRULE-016"
@@ -1924,6 +2161,9 @@
       "domain_id": "DOM-04",
       "br_id": "BR-030-02",
       "br_title": "Non-Bypassable Residency Fence & Cloud-Burst Budget Ceiling",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-013",
         "BRULE-019",
@@ -1955,6 +2195,9 @@
       "domain_id": "DOM-04",
       "br_id": "BR-031-01",
       "br_title": "Bidirectional Pre-First-Token Cross-Dialect Streaming Failover",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-001",
         "BRULE-014"
@@ -1983,6 +2226,9 @@
       "domain_id": "DOM-04",
       "br_id": "BR-031-02",
       "br_title": "Zero-Silent-Downgrade 4-Tier Translation Matrix Enforcement",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-001",
         "BRULE-013",
@@ -2012,6 +2258,9 @@
       "domain_id": "DOM-04",
       "br_id": "BR-031-03",
       "br_title": "Pre-Dispatch Incremental Budget Hold & Cluster Retry-Budget Guard",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-014",
         "BRULE-017",
@@ -2041,6 +2290,9 @@
       "domain_id": "DOM-05",
       "br_id": "BR-032-01",
       "br_title": "Cluster-Synchronized SM-04 Breakers, Cooldowns & Coordinated Half-Open Probes",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-013",
         "BRULE-014",
@@ -2070,6 +2322,9 @@
       "domain_id": "DOM-05",
       "br_id": "BR-032-02",
       "br_title": "Cluster Retry-Storm Budget Ceiling",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-014"
       ],
@@ -2096,6 +2351,9 @@
       "domain_id": "DOM-05",
       "br_id": "BR-032-03",
       "br_title": "Opt-In 1-Token Semantic GPU Stall Probing & Manual Operator Overrides",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-014",
         "BRULE-025",
@@ -2124,10 +2382,15 @@
       "domain_id": "DOM-05",
       "br_id": "BR-033-01",
       "br_title": "End-to-End Runtime Enforcement of Total, TTFT & Idle-Chunk Deadlines (FND-004 Closure)",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-014",
         "BRULE-049",
-        "BRULE-060"
+        "BRULE-060",
+        "BRULE-018"
       ],
       "bwf_ids": [
         "BWF-02",
@@ -2154,6 +2417,9 @@
       "domain_id": "DOM-05",
       "br_id": "BR-033-02",
       "br_title": "Monotonic X-Tanpopo-Timeout-Ms Clamping & Breaker Isolation",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-014",
         "BRULE-029"
@@ -2181,6 +2447,9 @@
       "domain_id": "DOM-05",
       "br_id": "BR-033-03",
       "br_title": "Immediate Upstream Socket Abort & Honest Pre-Abort Spend Settlement",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-017",
         "BRULE-018"
@@ -2209,6 +2478,10 @@
       "domain_id": "DOM-05",
       "br_id": "BR-034-01",
       "br_title": "Four-Level Hierarchical RPM, TPM, Concurrency & In-Flight Byte Bulkheads",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PERFORMANCE_HYPOTHESIS"
+      ],
       "brule_ids": [
         "BRULE-016",
         "BRULE-029"
@@ -2238,6 +2511,10 @@
       "domain_id": "DOM-05",
       "br_id": "BR-034-02",
       "br_title": "Three-Tier Workload Priority Backpressure & Load Shedding",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PERFORMANCE_HYPOTHESIS"
+      ],
       "brule_ids": [
         "BRULE-016",
         "BRULE-014"
@@ -2266,6 +2543,12 @@
       "domain_id": "DOM-05",
       "br_id": "BR-034-03",
       "br_title": "Actionable Non-Disclosing RateLimit Headers & Proportional HA Fallback",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT",
+        "CANDIDATE_TECHNICAL_MECHANISM",
+        "PERFORMANCE_HYPOTHESIS"
+      ],
       "brule_ids": [
         "BRULE-016",
         "BRULE-030",
@@ -2295,6 +2578,10 @@
       "domain_id": "DOM-05",
       "br_id": "BR-035-01",
       "br_title": "Disabled-by-Default Posture, Non-Mutating Guard & Hedge-Storm Rate Cap",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "CANDIDATE_TECHNICAL_MECHANISM"
+      ],
       "brule_ids": [
         "BRULE-015",
         "BRULE-014"
@@ -2323,6 +2610,9 @@
       "domain_id": "DOM-05",
       "br_id": "BR-035-02",
       "br_title": "Upfront Multi-Leg Budget Hold Gate & Graceful Skip When Tight",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-015",
         "BRULE-019"
@@ -2351,6 +2641,9 @@
       "domain_id": "DOM-05",
       "br_id": "BR-035-03",
       "br_title": "Atomic First-Token Winner Lock & Honest Loser-Leg Settlement",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-014",
         "BRULE-015",
@@ -2368,7 +2661,8 @@
       ],
       "lifecycle_id": "LC-03",
       "ac_ids": [
-        "AC-035-01"
+        "AC-035-01",
+        "AC-035-04"
       ]
     },
     {
@@ -2379,7 +2673,14 @@
       "review_group": "G2",
       "domain_id": "DOM-05",
       "br_id": "BR-036-01",
-      "br_title": "Two-Stage Readiness 503 Fencing & LB Propagation Grace Window (COND-PO-01 Closure)",
+      "br_title": "Two-Stage Readiness 503 Fencing & LB Propagation Grace Window (RR-020 / NFR-010 Closure)",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT",
+        "CANDIDATE_TECHNICAL_MECHANISM",
+        "PERFORMANCE_HYPOTHESIS",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-014",
         "BRULE-060"
@@ -2408,6 +2709,11 @@
       "domain_id": "DOM-05",
       "br_id": "BR-036-02",
       "br_title": "Bounded Active Stream Drain & Honest Drain-Timeout Error Framing",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PERFORMANCE_HYPOTHESIS",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-017",
         "BRULE-018"
@@ -2437,6 +2743,11 @@
       "domain_id": "DOM-05",
       "br_id": "BR-036-03",
       "br_title": "Synchronous Pre-Exit Settlement Batch Flush & Budget Lease Return",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT",
+        "PERFORMANCE_HYPOTHESIS"
+      ],
       "brule_ids": [
         "BRULE-017",
         "BRULE-019"
@@ -2466,6 +2777,11 @@
       "domain_id": "DOM-06",
       "br_id": "BR-037-01",
       "br_title": "Zero-Float Two-Phase Atomic Pre-Request Hold & Streaming Delta Top-Up",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-019",
         "BRULE-007"
@@ -2495,6 +2811,10 @@
       "domain_id": "DOM-06",
       "br_id": "BR-037-02",
       "br_title": "Non-Conflated Four-State Cost Taxonomy & Append-Only Settlement Immutability",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-017",
         "BRULE-006",
@@ -2514,7 +2834,8 @@
       "ac_ids": [
         "AC-037-01",
         "AC-037-02",
-        "AC-037-03"
+        "AC-037-03",
+        "AC-037-04"
       ]
     },
     {
@@ -2526,6 +2847,11 @@
       "domain_id": "DOM-06",
       "br_id": "BR-037-03",
       "br_title": "Honest Mid-Stream Cancellation Settlement & BATCH_ESCROW Separation",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "CANDIDATE_TECHNICAL_MECHANISM",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-018",
         "BRULE-010",
@@ -2543,7 +2869,8 @@
       ],
       "lifecycle_id": "LC-05",
       "ac_ids": [
-        "AC-037-02"
+        "AC-037-02",
+        "AC-037-04"
       ]
     },
     {
@@ -2555,6 +2882,9 @@
       "domain_id": "DOM-06",
       "br_id": "BR-038-01",
       "br_title": "Seven-Scope Hierarchical Budgets With Monotonic Ancestor Enforcement",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-019",
         "BRULE-029",
@@ -2585,6 +2915,10 @@
       "domain_id": "DOM-06",
       "br_id": "BR-038-02",
       "br_title": "Rolling Burn-Rate Exhaustion Forecasting & Spend Anomaly Alerting",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "CANDIDATE_TECHNICAL_MECHANISM"
+      ],
       "brule_ids": [
         "BRULE-023",
         "BRULE-017",
@@ -2612,7 +2946,10 @@
       "review_group": "G2",
       "domain_id": "DOM-06",
       "br_id": "BR-038-03",
-      "br_title": "Full Budget Edit/Delete Lifecycle Parity & 15-Locale Localization (PG-003 Closure)",
+      "br_title": "Full Budget Edit/Delete Lifecycle Parity & 15-Locale Localization (Targeting PG-003)",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-049",
         "BRULE-050",
@@ -2643,6 +2980,9 @@
       "domain_id": "DOM-06",
       "br_id": "BR-039-01",
       "br_title": "Idempotent Timezone-Aware Period Rollover & Negative Carryover Propagation",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-019",
         "BRULE-060"
@@ -2669,6 +3009,10 @@
       "domain_id": "DOM-06",
       "br_id": "BR-039-02",
       "br_title": "Reservation-Pinned Cross-Boundary Attribution & Half-Open Interval Parity",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-019",
         "BRULE-017",
@@ -2697,6 +3041,9 @@
       "domain_id": "DOM-06",
       "br_id": "BR-039-03",
       "br_title": "Wired Watermarked Hourly Rollups & Custom Date-Range Explorer",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-017",
         "BRULE-049",
@@ -2723,6 +3070,9 @@
       "domain_id": "DOM-06",
       "br_id": "BR-040-01",
       "br_title": "Deterministic Multi-Tier Evaluation Across Context Cliffs, Cache TTLs & Service Tiers",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-006",
         "BRULE-007",
@@ -2752,6 +3102,9 @@
       "domain_id": "DOM-06",
       "br_id": "BR-040-02",
       "br_title": "Conservative Cliff-Aware Phase-1 Reservation & Prospective-Only Rate Versioning",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-006",
         "BRULE-019"
@@ -2779,9 +3132,14 @@
       "domain_id": "DOM-06",
       "br_id": "BR-040-03",
       "br_title": "Self-Hosted GPU Pool & Pre-Paid PTU Hourly Cost Allocation",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-017",
-        "BRULE-049"
+        "BRULE-049",
+        "BRULE-020"
       ],
       "bwf_ids": [
         "BWF-03",
@@ -2806,6 +3164,10 @@
       "domain_id": "DOM-06",
       "br_id": "BR-041-01",
       "br_title": "9-Dimensional Attribution, Key ID Disambiguation & Zero Agent Double Counting",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-020",
         "BRULE-060"
@@ -2833,6 +3195,10 @@
       "domain_id": "DOM-06",
       "br_id": "BR-041-02",
       "br_title": "Separate Integer Provider Cost vs Internal Platform Basis-Point Markup",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-017",
         "BRULE-020",
@@ -2858,6 +3224,12 @@
       "domain_id": "DOM-06",
       "br_id": "BR-041-03",
       "br_title": "Standards-Compliant FOCUS 1.1 Export With 4-State Cost Taxonomy & CSV Safety",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT",
+        "CANDIDATE_TECHNICAL_MECHANISM",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-017",
         "BRULE-020",
@@ -2884,6 +3256,11 @@
       "domain_id": "DOM-06",
       "br_id": "BR-042-01",
       "br_title": "RFC 8785 JCS Settlement Hashing, Hourly Merkle Sealing & Ed25519 Period Receipts",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT",
+        "CANDIDATE_TECHNICAL_MECHANISM"
+      ],
       "brule_ids": [
         "BRULE-017",
         "BRULE-019",
@@ -2912,6 +3289,9 @@
       "domain_id": "DOM-06",
       "br_id": "BR-042-02",
       "br_title": "Offline Zero-Dependency Verification, Zero-PII Content & Erasure Continuity",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-025",
         "BRULE-033",
@@ -2940,6 +3320,9 @@
       "domain_id": "DOM-06",
       "br_id": "BR-042-03",
       "br_title": "In-Flight Hold Completion Fence & Epistemic Scope Honesty",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-019",
         "BRULE-035"
@@ -2966,10 +3349,16 @@
       "domain_id": "DOM-06",
       "br_id": "BR-043-01",
       "br_title": "Offline-by-Default Read-Only Cloud Billing Sync & Air-Gap Invoice Import Parity",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-044",
         "BRULE-049",
-        "BRULE-056"
+        "BRULE-056",
+        "BRULE-006",
+        "BRULE-017"
       ],
       "bwf_ids": [
         "BWF-06",
@@ -2981,7 +3370,8 @@
       ],
       "lifecycle_id": "LC-05",
       "ac_ids": [
-        "AC-043-01"
+        "AC-043-01",
+        "AC-043-04"
       ]
     },
     {
@@ -2993,6 +3383,10 @@
       "domain_id": "DOM-06",
       "br_id": "BR-043-02",
       "br_title": "Provisional Vendor Lag Window & Non-Destructive Variance Classification",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "CANDIDATE_TECHNICAL_MECHANISM"
+      ],
       "brule_ids": [
         "BRULE-017",
         "BRULE-018",
@@ -3010,7 +3404,8 @@
       "ac_ids": [
         "AC-043-01",
         "AC-043-02",
-        "AC-043-03"
+        "AC-043-03",
+        "AC-043-04"
       ]
     },
     {
@@ -3022,6 +3417,9 @@
       "domain_id": "DOM-06",
       "br_id": "BR-043-03",
       "br_title": "Dual-Threshold Deduplicated Variance Alerting",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-017",
         "BRULE-048"
@@ -3048,9 +3446,14 @@
       "domain_id": "DOM-07",
       "br_id": "BR-044-01",
       "br_title": "Cryptographic 9-Tuple Cache Partitioning & Project-DEK AEAD Encryption",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-021",
-        "BRULE-033"
+        "BRULE-033",
+        "BRULE-026"
       ],
       "bwf_ids": [
         "BWF-07",
@@ -3077,6 +3480,10 @@
       "domain_id": "DOM-07",
       "br_id": "BR-044-02",
       "br_title": "Unconditional Bypass on X-Tanpopo-No-Cache, Stateful Threads & Side-Effecting Tools",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-021",
         "BRULE-060"
@@ -3105,6 +3512,9 @@
       "domain_id": "DOM-07",
       "br_id": "BR-044-03",
       "br_title": "Multi-Surface Policy Controls, Savings Analytics & Targeted Scoped Invalidation",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-017",
         "BRULE-049",
@@ -3135,11 +3545,15 @@
       "domain_id": "DOM-07",
       "br_id": "BR-045-01",
       "br_title": "Host-Enforced Partition Isolation, Zero Cross-Project Vector Sharing & Project-DEK Sealing",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-021",
         "BRULE-022",
         "BRULE-033",
-        "BRULE-044"
+        "BRULE-044",
+        "BRULE-026"
       ],
       "bwf_ids": [
         "BWF-07",
@@ -3166,6 +3580,11 @@
       "domain_id": "DOM-07",
       "br_id": "BR-045-02",
       "br_title": "Explicit Route Opt-In, Similarity/TTL/Negation Guards & Side-Effect Prohibition",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT",
+        "CANDIDATE_TECHNICAL_MECHANISM"
+      ],
       "brule_ids": [
         "BRULE-021",
         "BRULE-022"
@@ -3195,6 +3614,10 @@
       "domain_id": "DOM-07",
       "br_id": "BR-045-03",
       "br_title": "Shadow Dry-Run Mode, Fail-Open Miss Resilience, Analytics & 1-Click Invalidation",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PERFORMANCE_HYPOTHESIS"
+      ],
       "brule_ids": [
         "BRULE-017",
         "BRULE-022",
@@ -3227,6 +3650,9 @@
       "domain_id": "DOM-07",
       "br_id": "BR-046-01",
       "br_title": "Deterministic Tool JSON Schema Key Canonicalization",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-001",
         "BRULE-024"
@@ -3255,6 +3681,9 @@
       "domain_id": "DOM-07",
       "br_id": "BR-046-02",
       "br_title": "Threshold-Aware Vendor Breakpoint Injection Preserving Caller Markers",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-001",
         "BRULE-013",
@@ -3286,6 +3715,9 @@
       "domain_id": "DOM-07",
       "br_id": "BR-046-03",
       "br_title": "FinOps-Safe 5m Default vs Explicit 1h Opt-In & Net Savings Reporting",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-017",
         "BRULE-050"
@@ -3315,6 +3747,9 @@
       "domain_id": "DOM-08",
       "br_id": "BR-047-01",
       "br_title": "Zero-Content 12-Stage Waterfall Capture Across All Data-Plane Surfaces",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-025",
         "BRULE-017"
@@ -3341,6 +3776,11 @@
       "domain_id": "DOM-08",
       "br_id": "BR-047-02",
       "br_title": "Pre-Persistence Error Scrubbing and Subject Pseudonymization",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT",
+        "CANDIDATE_TECHNICAL_MECHANISM"
+      ],
       "brule_ids": [
         "BRULE-025",
         "BRULE-033"
@@ -3366,6 +3806,11 @@
       "domain_id": "DOM-08",
       "br_id": "BR-047-03",
       "br_title": "Non-Blocking Group-Commit Persistence Decoupled From Financial Settlement",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT",
+        "CANDIDATE_TECHNICAL_MECHANISM"
+      ],
       "brule_ids": [
         "BRULE-025",
         "BRULE-017"
@@ -3391,6 +3836,9 @@
       "domain_id": "DOM-08",
       "br_id": "BR-048-01",
       "br_title": "Server-Side Partition-Pruned Multi-Facet Trace Filtering",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-025",
         "BRULE-017",
@@ -3419,6 +3867,10 @@
       "domain_id": "DOM-08",
       "br_id": "BR-048-02",
       "br_title": "Scope-Bound HMAC Keyset Cursor Pagination",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "CANDIDATE_TECHNICAL_MECHANISM"
+      ],
       "brule_ids": [
         "BRULE-030",
         "BRULE-029"
@@ -3447,6 +3899,10 @@
       "domain_id": "DOM-08",
       "br_id": "BR-048-03",
       "br_title": "Formula-Safe Streaming Metadata Export With Audit Logging",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-025",
         "BRULE-035"
@@ -3474,6 +3930,10 @@
       "domain_id": "DOM-08",
       "br_id": "BR-049-01",
       "br_title": "Constant-Time Authenticated Scrape Endpoint With CLI Flag and Listener Isolation Parity",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-030",
         "BRULE-049",
@@ -3502,6 +3962,10 @@
       "domain_id": "DOM-08",
       "br_id": "BR-049-02",
       "br_title": "Startup-Enforced Bounded Label Cardinality Guard",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "CANDIDATE_TECHNICAL_MECHANISM"
+      ],
       "brule_ids": [
         "BRULE-025"
       ],
@@ -3527,6 +3991,11 @@
       "domain_id": "DOM-08",
       "br_id": "BR-049-03",
       "br_title": "Complete SSRF Socket-Level, Valkey Degradation, and Lease Telemetry",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT",
+        "CANDIDATE_TECHNICAL_MECHANISM"
+      ],
       "brule_ids": [
         "BRULE-060"
       ],
@@ -3552,6 +4021,10 @@
       "domain_id": "DOM-08",
       "br_id": "BR-050-01",
       "br_title": "Dual OTLP/HTTP and OTLP/gRPC Export With Versioned GenAI Semantic Mapping",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-025"
       ],
@@ -3576,6 +4049,10 @@
       "domain_id": "DOM-08",
       "br_id": "BR-050-02",
       "br_title": "SSRF-Guarded Private Collector CIDR Controls and CLI Parity",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-026",
         "BRULE-049"
@@ -3602,6 +4079,11 @@
       "domain_id": "DOM-08",
       "br_id": "BR-050-03",
       "br_title": "Bounded 32 MiB Ring-Buffer Isolation During Collector Outages",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "CANDIDATE_TECHNICAL_MECHANISM",
+        "PERFORMANCE_HYPOTHESIS"
+      ],
       "brule_ids": [
         "BRULE-025"
       ],
@@ -3626,6 +4108,11 @@
       "domain_id": "DOM-08",
       "br_id": "BR-051-01",
       "br_title": "Live TTL Reaper, PG Partition Lifecycle Workers, and Retention API/UI Wiring",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT",
+        "CANDIDATE_TECHNICAL_MECHANISM"
+      ],
       "brule_ids": [
         "BRULE-025",
         "BRULE-034",
@@ -3653,6 +4140,11 @@
       "domain_id": "DOM-08",
       "br_id": "BR-051-02",
       "br_title": "Compliance Floor, Debug Capsule Hard-Cap, and Legal-Hold Freeze Precedence",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "CANDIDATE_TECHNICAL_MECHANISM",
+        "REGULATORY_ASSUMPTION"
+      ],
       "brule_ids": [
         "BRULE-025",
         "BRULE-031",
@@ -3681,6 +4173,10 @@
       "domain_id": "DOM-08",
       "br_id": "BR-051-03",
       "br_title": "Cryptographic Audit Partition Sealing Prior to Partition Detachment",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "CANDIDATE_TECHNICAL_MECHANISM"
+      ],
       "brule_ids": [
         "BRULE-033",
         "BRULE-035"
@@ -3707,6 +4203,11 @@
       "domain_id": "DOM-08",
       "br_id": "BR-052-01",
       "br_title": "Wired TELEMETRY_EXPORTER Host Pipeline and Official Warehouse Connectors",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-025",
         "BRULE-044",
@@ -3736,6 +4237,10 @@
       "domain_id": "DOM-08",
       "br_id": "BR-052-02",
       "br_title": "Decoupled OLTP Healthy-Trace Sampling Preserving 100% Exact FinOps Ledgers",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-017",
         "BRULE-025"
@@ -3764,6 +4269,9 @@
       "domain_id": "DOM-08",
       "br_id": "BR-052-03",
       "br_title": "Zero-Prompt Pseudonymized Warehouse Schema and Fault Isolation",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-025",
         "BRULE-033"
@@ -3791,6 +4299,12 @@
       "domain_id": "DOM-08",
       "br_id": "BR-053-01",
       "br_title": "Zero-SQL RBAC-Scoped Real-Time Metadata SSE Tailing",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT",
+        "CANDIDATE_TECHNICAL_MECHANISM",
+        "PERFORMANCE_HYPOTHESIS"
+      ],
       "brule_ids": [
         "BRULE-025",
         "BRULE-029",
@@ -3819,6 +4333,10 @@
       "domain_id": "DOM-08",
       "br_id": "BR-053-02",
       "br_title": "Loss-Transparent Backpressure Coalescing and Valkey Degradation Signaling",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PERFORMANCE_HYPOTHESIS"
+      ],
       "brule_ids": [
         "BRULE-025",
         "BRULE-050"
@@ -3844,6 +4362,10 @@
       "domain_id": "DOM-08",
       "br_id": "BR-053-03",
       "br_title": "Immediate Stream Severing on Credential, Role, or SCIM Revocation",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PERFORMANCE_HYPOTHESIS"
+      ],
       "brule_ids": [
         "BRULE-028"
       ],
@@ -3869,6 +4391,10 @@
       "domain_id": "DOM-09",
       "br_id": "BR-054-01",
       "br_title": "Six-Stage Live Guardrail Execution With Mandatory Pre-Egress Confidentiality Completion",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-026",
         "BRULE-029",
@@ -3884,7 +4410,8 @@
       "lifecycle_id": "LC-03",
       "ac_ids": [
         "AC-054-01",
-        "AC-054-03"
+        "AC-054-03",
+        "AC-054-04"
       ]
     },
     {
@@ -3896,9 +4423,15 @@
       "domain_id": "DOM-09",
       "br_id": "BR-054-02",
       "br_title": "UTF-8 Rune-Safe Streaming Holdback and Clean Mid-Stream Abort",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT",
+        "CANDIDATE_TECHNICAL_MECHANISM"
+      ],
       "brule_ids": [
         "BRULE-027",
-        "BRULE-018"
+        "BRULE-018",
+        "BRULE-026"
       ],
       "bwf_ids": [
         "BWF-08",
@@ -3909,7 +4442,8 @@
       ],
       "lifecycle_id": "LC-03",
       "ac_ids": [
-        "AC-054-02"
+        "AC-054-02",
+        "AC-054-04"
       ]
     },
     {
@@ -3921,6 +4455,9 @@
       "domain_id": "DOM-09",
       "br_id": "BR-054-03",
       "br_title": "Zero-Persistence Dry-Run Policy Testing, Redacted Diagnostics, and Security Incident History",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-025",
         "BRULE-029",
@@ -3947,6 +4484,10 @@
       "domain_id": "DOM-09",
       "br_id": "BR-055-01",
       "br_title": "Zero-Dependency Pre-Egress Secret, Checksum PII, and GlassWorm Unicode Scanners",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-026",
         "BRULE-027",
@@ -3973,6 +4514,10 @@
       "domain_id": "DOM-09",
       "br_id": "BR-055-02",
       "br_title": "Curated Security Rule Templates, Linear-Time RE2 Custom Rules, and Dry-Run Sandbox",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "CANDIDATE_TECHNICAL_MECHANISM"
+      ],
       "brule_ids": [
         "BRULE-025",
         "BRULE-029"
@@ -3999,6 +4544,9 @@
       "domain_id": "DOM-09",
       "br_id": "BR-055-03",
       "br_title": "Zero-Plaintext Security Incident Recording and Actionable Diagnostics",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-025",
         "BRULE-026"
@@ -4024,6 +4572,10 @@
       "domain_id": "DOM-09",
       "br_id": "BR-056-01",
       "br_title": "Sandboxed Cloud and Air-Gapped Tier-3 ONNX Neural Safety Connectors",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "CANDIDATE_TECHNICAL_MECHANISM"
+      ],
       "brule_ids": [
         "BRULE-004",
         "BRULE-044",
@@ -4051,6 +4603,9 @@
       "domain_id": "DOM-09",
       "br_id": "BR-056-02",
       "br_title": "Residency, BAA/ZDR, and Model-License Parity on External Guardrail Calls",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-013",
         "BRULE-026",
@@ -4078,6 +4633,9 @@
       "domain_id": "DOM-09",
       "br_id": "BR-056-03",
       "br_title": "Pre-Connector Secret Scrubbing and Active-Dependency Delete Guard",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-025",
         "BRULE-026"
@@ -4105,6 +4663,9 @@
       "domain_id": "DOM-09",
       "br_id": "BR-057-01",
       "br_title": "Default-On Pre-Egress Remote-MCP Bypass Firewall Across Unified and Native Dialects",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-026",
         "BRULE-029"
@@ -4131,6 +4692,9 @@
       "domain_id": "DOM-09",
       "br_id": "BR-057-02",
       "br_title": "Unconditional Prohibition of Vendor-Hosted Remote MCP Under BAA or ZDR Policies",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-026",
         "BRULE-029"
@@ -4157,6 +4721,9 @@
       "domain_id": "DOM-09",
       "br_id": "BR-057-03",
       "br_title": "Scoped Untrusted Tool-Result Injection Scanning and Incident Attribution",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-025",
         "BRULE-026",
@@ -4184,6 +4751,11 @@
       "domain_id": "DOM-09",
       "br_id": "BR-058-01",
       "br_title": "Single-Transaction 4-Tier Containment and Non-Blocking Execution",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT",
+        "PERFORMANCE_HYPOTHESIS"
+      ],
       "brule_ids": [
         "BRULE-028",
         "BRULE-051",
@@ -4214,9 +4786,15 @@
       "domain_id": "DOM-09",
       "br_id": "BR-058-02",
       "br_title": "Cluster-Wide Cache Invalidation and Active Stream Severing",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT",
+        "PERFORMANCE_HYPOTHESIS"
+      ],
       "brule_ids": [
         "BRULE-028",
-        "BRULE-018"
+        "BRULE-018",
+        "BRULE-051"
       ],
       "bwf_ids": [
         "BWF-21",
@@ -4242,6 +4820,10 @@
       "domain_id": "DOM-09",
       "br_id": "BR-058-03",
       "br_title": "Non-Disclosing RBAC Console Gating and Four-Eyes Protected Clear",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-030",
         "BRULE-031"
@@ -4271,6 +4853,11 @@
       "domain_id": "DOM-09",
       "br_id": "BR-059-01",
       "br_title": "Ephemeral PG16 FORCE RLS Reproduction and RLS-Safe Remediation of FND-001",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-032",
         "BRULE-055",
@@ -4299,6 +4886,10 @@
       "domain_id": "DOM-09",
       "br_id": "BR-059-02",
       "br_title": "Wired Cloud KMS / Vault Transit Providers and Explicit Previous-KEK ID Ring",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-032",
         "BRULE-049"
@@ -4326,6 +4917,9 @@
       "domain_id": "DOM-09",
       "br_id": "BR-059-03",
       "br_title": "Four-Eyes Guarded Cluster-Wide KEK Retirement and Memory Zeroization",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-031",
         "BRULE-032"
@@ -4354,6 +4948,11 @@
       "domain_id": "DOM-10",
       "br_id": "BR-060-01",
       "br_title": "Cluster-Persistent Hashed Admin Sessions and O(1) Org-Disambiguated Login",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-030",
         "BRULE-034"
@@ -4380,6 +4979,10 @@
       "domain_id": "DOM-10",
       "br_id": "BR-060-02",
       "br_title": "Local WebAuthn Passkey and TOTP MFA With Mandatory Password Rotation Gate",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-030",
         "BRULE-050"
@@ -4407,6 +5010,12 @@
       "domain_id": "DOM-10",
       "br_id": "BR-060-03",
       "br_title": "Self-Service Session Management, Cluster Revocation, and Decoupled Instance Operator",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT",
+        "PERFORMANCE_HYPOTHESIS",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-028",
         "BRULE-031",
@@ -4434,6 +5043,10 @@
       "domain_id": "DOM-10",
       "br_id": "BR-061-01",
       "br_title": "Wired Multi-Tenant OIDC (PKCE) and Hardened Pure-Go SAML 2.0 Service Provider",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-030",
         "BRULE-034"
@@ -4459,6 +5072,9 @@
       "domain_id": "DOM-10",
       "br_id": "BR-061-02",
       "br_title": "Declarative IdP Group-to-Role Mapping Bounded by Tenant Ceilings",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-028",
         "BRULE-029",
@@ -4485,6 +5101,9 @@
       "domain_id": "DOM-10",
       "br_id": "BR-061-03",
       "br_title": "Anti-Lockout Live SSO Verification Gate Prior to Enforcing SSO-Only",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-030",
         "BRULE-054"
@@ -4509,6 +5128,12 @@
       "domain_id": "DOM-10",
       "br_id": "BR-062-01",
       "br_title": "RFC 7643/7644 SCIM 2.0 Provisioning With Entra ID and Okta Dialect Normalization",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT",
+        "CANDIDATE_TECHNICAL_MECHANISM",
+        "PERFORMANCE_HYPOTHESIS"
+      ],
       "brule_ids": [
         "BRULE-030",
         "BRULE-034"
@@ -4536,6 +5161,10 @@
       "domain_id": "DOM-10",
       "br_id": "BR-062-02",
       "br_title": "Atomic Cascading Offboarding Across Sessions, PATs, OAuth Grants, VKeys, and Active Streams",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PERFORMANCE_HYPOTHESIS"
+      ],
       "brule_ids": [
         "BRULE-028",
         "BRULE-033"
@@ -4563,6 +5192,9 @@
       "domain_id": "DOM-10",
       "br_id": "BR-062-03",
       "br_title": "Strict Plane Isolation of SCIM Tokens and Last-Owner Lockout Guard",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-030"
       ],
@@ -4588,6 +5220,9 @@
       "domain_id": "DOM-10",
       "br_id": "BR-063-01",
       "br_title": "Monotonic Hierarchical Policy Narrowing Across All Organizational Tiers",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-029",
         "BRULE-013"
@@ -4616,6 +5251,10 @@
       "domain_id": "DOM-10",
       "br_id": "BR-063-02",
       "br_title": "Schema-Validated Turing-Incomplete ABAC With Pre-Save What-If Simulation",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-029",
         "BRULE-052"
@@ -4644,6 +5283,9 @@
       "domain_id": "DOM-10",
       "br_id": "BR-063-03",
       "br_title": "Complete Policy Inspection and Reset-to-Parent Deletion Lifecycle",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-029",
         "BRULE-049",
@@ -4673,6 +5315,11 @@
       "domain_id": "DOM-10",
       "br_id": "BR-064-01",
       "br_title": "Secretless K8s, SPIFFE/SPIRE, and Cloud/CI OIDC Auth Plus /v1/sts/token Exchange",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT",
+        "CANDIDATE_TECHNICAL_MECHANISM"
+      ],
       "brule_ids": [
         "BRULE-029",
         "BRULE-054"
@@ -4698,6 +5345,9 @@
       "domain_id": "DOM-10",
       "br_id": "BR-064-02",
       "br_title": "Mandatory Tenant Claim-Pinning on Shared Public OIDC Issuers",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-029",
         "BRULE-030"
@@ -4722,6 +5372,10 @@
       "domain_id": "DOM-10",
       "br_id": "BR-064-03",
       "br_title": "Stale-While-Revalidate JWKS Resilience and Instant Binding Revocation",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PERFORMANCE_HYPOTHESIS"
+      ],
       "brule_ids": [
         "BRULE-028"
       ],
@@ -4745,6 +5399,11 @@
       "domain_id": "DOM-10",
       "br_id": "BR-065-01",
       "br_title": "Wired ServerConfig.TokenVerifier for Scoped PATs and Service Accounts",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT",
+        "CANDIDATE_TECHNICAL_MECHANISM"
+      ],
       "brule_ids": [
         "BRULE-028",
         "BRULE-049",
@@ -4774,6 +5433,10 @@
       "domain_id": "DOM-10",
       "br_id": "BR-065-02",
       "br_title": "Anti-Escalation Issuance Bounds and Live Owner/SCIM Intersection",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-028",
         "BRULE-029",
@@ -4803,6 +5466,10 @@
       "domain_id": "DOM-10",
       "br_id": "BR-065-03",
       "br_title": "Strict AUTH-07 Control-Plane vs Data-Plane Token Separation",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-030"
       ],
@@ -4829,6 +5496,11 @@
       "domain_id": "DOM-10",
       "br_id": "BR-066-01",
       "br_title": "Optional Zero-Ceremony 7-Tier Hierarchy and Delegated Subtree RBAC",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "CANDIDATE_TECHNICAL_MECHANISM",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-029",
         "BRULE-034"
@@ -4858,6 +5530,10 @@
       "domain_id": "DOM-10",
       "br_id": "BR-066-02",
       "br_title": "Complete CRUD, Suspend, and Dependency-Checked Delete Lifecycles Across Scopes and Members",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-028",
         "BRULE-049",
@@ -4888,6 +5564,10 @@
       "domain_id": "DOM-10",
       "br_id": "BR-066-03",
       "br_title": "Least-Privilege Role Picker Defaults, Accurate Scope Switching, and Non-Disclosing 403/404",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-029",
         "BRULE-030",
@@ -4918,6 +5598,11 @@
       "domain_id": "DOM-10",
       "br_id": "BR-067-01",
       "br_title": "Full-Field In-Place PATCH, Dual-Valid Grace Rotation, CIDR Locks, and Attribution Tags",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT",
+        "CANDIDATE_TECHNICAL_MECHANISM"
+      ],
       "brule_ids": [
         "BRULE-020",
         "BRULE-029",
@@ -4947,6 +5632,10 @@
       "domain_id": "DOM-10",
       "br_id": "BR-067-02",
       "br_title": "Explicit Plane Selection, Immediate Expiry Projection, and O(k_expired) Reaper",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-028",
         "BRULE-030",
@@ -4976,6 +5665,10 @@
       "domain_id": "DOM-10",
       "br_id": "BR-067-03",
       "br_title": "Hold-Safe Tombstone Deletion and Non-Resurrection Across Rollbacks",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-020",
         "BRULE-053"
@@ -5004,6 +5697,10 @@
       "domain_id": "DOM-11",
       "br_id": "BR-068-01",
       "br_title": "Complete Console Approval Queue, Semantic JCS Diff Preview, and Org Policy Toggle",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-031",
         "BRULE-034",
@@ -5031,6 +5728,10 @@
       "domain_id": "DOM-11",
       "br_id": "BR-068-02",
       "br_title": "O(1) Anti-Self-Approval Across Sessions and PATs Plus Digest/ETag Binding",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-031",
         "BRULE-051"
@@ -5058,6 +5759,10 @@
       "domain_id": "DOM-11",
       "br_id": "BR-068-03",
       "br_title": "Positive Two-Operator PostgreSQL FORCE RLS Verification and Non-Disclosing 403 UX",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-030",
         "BRULE-031"
@@ -5084,6 +5789,11 @@
       "domain_id": "DOM-11",
       "br_id": "BR-069-01",
       "br_title": "Step-1 Residency, Sub-Region, HIPAA BAA, and Upstream ZDR Hard Pruning",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT",
+        "REGULATORY_ASSUMPTION"
+      ],
       "brule_ids": [
         "BRULE-013",
         "BRULE-026",
@@ -5112,6 +5822,9 @@
       "domain_id": "DOM-11",
       "br_id": "BR-069-02",
       "br_title": "Bedrock Cross-Region Profile and Ollama Cloud-Tag Residency Trap Blocking",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-013",
         "BRULE-026"
@@ -5138,6 +5851,10 @@
       "domain_id": "DOM-11",
       "br_id": "BR-069-03",
       "br_title": "Privileged BAA/ZDR Attestation Authority and Monotonic Header Narrowing",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-029",
         "BRULE-035"
@@ -5165,6 +5882,12 @@
       "domain_id": "DOM-11",
       "br_id": "BR-070-01",
       "br_title": "O(1) Chain-Head Locking, Partition Seals, and Missing Composite Index",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT",
+        "CANDIDATE_TECHNICAL_MECHANISM",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-033",
         "BRULE-035"
@@ -5193,6 +5916,10 @@
       "domain_id": "DOM-11",
       "br_id": "BR-070-02",
       "br_title": "Console ORG vs SYSTEM Chain Selector and Offline Signed Export Verification",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-030",
         "BRULE-035",
@@ -5224,6 +5951,9 @@
       "domain_id": "DOM-11",
       "br_id": "BR-070-03",
       "br_title": "Preservation of Hash Continuity Across GDPR Salt-Shredding and Epistemic Framing",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-025",
         "BRULE-033",
@@ -5253,6 +5983,11 @@
       "domain_id": "DOM-11",
       "br_id": "BR-071-01",
       "br_title": "Sanitized EU AI Act Provenance Headers and Zero-Prompt High-Risk Record-Keeping",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "CANDIDATE_TECHNICAL_MECHANISM",
+        "REGULATORY_ASSUMPTION"
+      ],
       "brule_ids": [
         "BRULE-025",
         "BRULE-030",
@@ -5282,6 +6017,10 @@
       "domain_id": "DOM-11",
       "br_id": "BR-071-02",
       "br_title": "Automatic 180-Day Retention Floor Lock and Unsampled Archival Guard",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "REGULATORY_ASSUMPTION"
+      ],
       "brule_ids": [
         "BRULE-029",
         "BRULE-033"
@@ -5309,6 +6048,9 @@
       "domain_id": "DOM-11",
       "br_id": "BR-071-03",
       "br_title": "Monotonic Ancestor Inheritance and Honest Technical-Control Framing",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-029",
         "BRULE-031",
@@ -5336,6 +6078,11 @@
       "domain_id": "DOM-11",
       "br_id": "BR-072-01",
       "br_title": "Ed25519-Signed JCS Compliance Evidence Archive and Offline Verifier",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT",
+        "CANDIDATE_TECHNICAL_MECHANISM"
+      ],
       "brule_ids": [
         "BRULE-035",
         "BRULE-049"
@@ -5362,6 +6109,9 @@
       "domain_id": "DOM-11",
       "br_id": "BR-072-02",
       "br_title": "Zero-Secret, Zero-Prompt Content Guarantee and Strict Tenant Isolation",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-025",
         "BRULE-030",
@@ -5389,6 +6139,9 @@
       "domain_id": "DOM-11",
       "br_id": "BR-072-03",
       "br_title": "Truthful Control Status Reporting and Non-Certification Epistemic Disclaimers",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-035"
       ],
@@ -5414,6 +6167,10 @@
       "domain_id": "DOM-11",
       "br_id": "BR-073-01",
       "br_title": "Non-Overridable DEC-004 Consumer Web-Backend and Cookie Firewall",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-003",
         "BRULE-026",
@@ -5443,6 +6200,11 @@
       "domain_id": "DOM-11",
       "br_id": "BR-073-02",
       "br_title": "Org Domicile Jurisdiction and Model License Class Routing Gate",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "CANDIDATE_TECHNICAL_MECHANISM",
+        "REGULATORY_ASSUMPTION"
+      ],
       "brule_ids": [
         "BRULE-013",
         "BRULE-026",
@@ -5473,6 +6235,10 @@
       "domain_id": "DOM-11",
       "br_id": "BR-073-03",
       "br_title": "Actionable License Clause Diagnostics and Audit Attribution",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-003",
         "BRULE-029"
@@ -5502,6 +6268,10 @@
       "domain_id": "DOM-11",
       "br_id": "BR-074-01",
       "br_title": "Step-1 Immediate Access and Stream Fencing Prior to DEK Shredding or Row Cleanup",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-028",
         "BRULE-031",
@@ -5530,15 +6300,22 @@
       "domain_id": "DOM-11",
       "br_id": "BR-074-02",
       "br_title": "Crash-Recoverable Indexed Background Finalizer, org_1 Support, and Legal-Hold Freeze",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-033",
-        "BRULE-049"
+        "BRULE-049",
+        "BRULE-028"
       ],
       "bwf_ids": [
         "BWF-12",
         "BWF-11"
       ],
       "uj_ids": [
+        "UJ-17",
         "UJ-18",
         "UJ-31",
         "UJ-32"
@@ -5546,7 +6323,8 @@
       "lifecycle_id": "LC-10",
       "ac_ids": [
         "AC-074-01",
-        "AC-074-02"
+        "AC-074-02",
+        "AC-074-04"
       ]
     },
     {
@@ -5558,6 +6336,9 @@
       "domain_id": "DOM-11",
       "br_id": "BR-074-03",
       "br_title": "Post-Restore Tombstone Enforcement and Honest Signed Erasure Certificates",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-033",
         "BRULE-035",
@@ -5569,13 +6350,15 @@
         "BWF-11"
       ],
       "uj_ids": [
+        "UJ-17",
         "UJ-18",
         "UJ-31",
         "UJ-32"
       ],
       "lifecycle_id": "LC-10",
       "ac_ids": [
-        "AC-074-03"
+        "AC-074-03",
+        "AC-074-04"
       ]
     },
     {
@@ -5587,6 +6370,9 @@
       "domain_id": "DOM-12",
       "br_id": "BR-075-01",
       "br_title": "Dual-Stack 2025 Stateful & 2026 Stateless MCP Negotiation and Cross-Era Bridging",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-036",
         "BRULE-029"
@@ -5613,6 +6399,9 @@
       "domain_id": "DOM-12",
       "br_id": "BR-075-02",
       "br_title": "Pooled Single-RPC Warm Tool Execution & Private-Scoped Result Caching",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-038",
         "BRULE-039"
@@ -5640,6 +6429,9 @@
       "domain_id": "DOM-12",
       "br_id": "BR-075-03",
       "br_title": "Governed Tool Execution Deadlines, Concurrency Bulkheads & Origin/Plane Isolation",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-036",
         "BRULE-037",
@@ -5667,6 +6459,10 @@
       "domain_id": "DOM-12",
       "br_id": "BR-076-01",
       "br_title": "Full-Contract RFC 8785 JCS Pinning & Immutable Drift History",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-038",
         "BRULE-036"
@@ -5695,6 +6491,9 @@
       "domain_id": "DOM-12",
       "br_id": "BR-076-02",
       "br_title": "Deterministic 3-Tier Drift Classification & Visible Invisible-Unicode Rendering",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-038",
         "BRULE-031"
@@ -5723,6 +6522,9 @@
       "domain_id": "DOM-12",
       "br_id": "BR-076-03",
       "br_title": "Zero-Mutation Shadow Twin Canary Gate Before Re-Pin Promotion",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-037",
         "BRULE-038",
@@ -5752,6 +6554,9 @@
       "domain_id": "DOM-12",
       "br_id": "BR-077-01",
       "br_title": "Reload-Persistent MCP Tool Inventory & Sanitized Connection Testing",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-004",
         "BRULE-037",
@@ -5780,6 +6585,10 @@
       "domain_id": "DOM-12",
       "br_id": "BR-077-02",
       "br_title": "Complete MCP Server & Tool-Grant Permission Matrix Lifecycle Parity",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-028",
         "BRULE-029",
@@ -5810,6 +6619,10 @@
       "domain_id": "DOM-12",
       "br_id": "BR-077-03",
       "br_title": "Offline-by-Default Curated Templates & Opt-In SSRF-Guarded Official Registry Import",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-056",
         "BRULE-036"
@@ -5837,6 +6650,10 @@
       "domain_id": "DOM-12",
       "br_id": "BR-078-01",
       "br_title": "Dual-Era Synchronous & Native Async MCP Tasks Human-in-the-Loop Execution",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "CANDIDATE_TECHNICAL_MECHANISM"
+      ],
       "brule_ids": [
         "BRULE-038",
         "BRULE-037"
@@ -5862,6 +6679,9 @@
       "domain_id": "DOM-12",
       "br_id": "BR-078-02",
       "br_title": "Single-Use 5-Tuple JCS Parameter & Schema-Pin Cryptographic Binding",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-038",
         "BRULE-031"
@@ -5889,6 +6709,10 @@
       "domain_id": "DOM-12",
       "br_id": "BR-078-03",
       "br_title": "Real-Time Console Approval Queue & Sidebar Count synchronization (DEF-020)",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-049",
         "BRULE-050"
@@ -5914,6 +6738,10 @@
       "domain_id": "DOM-12",
       "br_id": "BR-079-01",
       "br_title": "Per-User OAuth 2.1 PKCE Vault & RFC 9728 Protected-Resource Metadata for MCP_SERVER",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-039",
         "BRULE-003",
@@ -5943,6 +6771,11 @@
       "domain_id": "DOM-12",
       "br_id": "BR-079-02",
       "br_title": "BlindBroker RFC 8693 On-Behalf-Of Exchange & RFC 8707 Audience Narrowing",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT",
+        "CANDIDATE_TECHNICAL_MECHANISM"
+      ],
       "brule_ids": [
         "BRULE-039",
         "BRULE-029",
@@ -5973,6 +6806,9 @@
       "domain_id": "DOM-12",
       "br_id": "BR-079-03",
       "br_title": "Instant Cascading Grant & Cache Revocation on SCIM Offboarding or Disconnect",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-028",
         "BRULE-039"
@@ -6001,10 +6837,16 @@
       "domain_id": "DOM-12",
       "br_id": "BR-080-01",
       "br_title": "Pre-Ranking Grant-Filtered Host Meta-Tool Search (tanpopo__search_tools)",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "CANDIDATE_TECHNICAL_MECHANISM",
+        "PERFORMANCE_HYPOTHESIS"
+      ],
       "brule_ids": [
         "BRULE-039",
         "BRULE-030",
-        "BRULE-044"
+        "BRULE-044",
+        "BRULE-026"
       ],
       "bwf_ids": [
         "BWF-14",
@@ -6029,6 +6871,10 @@
       "domain_id": "DOM-12",
       "br_id": "BR-080-02",
       "br_title": "Lossless Vendor-Native Deferred Tool Loading & Canonical AST Schema Compaction",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PERFORMANCE_HYPOTHESIS"
+      ],
       "brule_ids": [
         "BRULE-001",
         "BRULE-036"
@@ -6056,10 +6902,16 @@
       "domain_id": "DOM-12",
       "br_id": "BR-081-01",
       "br_title": "Curated OpenAPI 3.x & GraphQL-to-MCP Compilation Under TOOL_CONNECTOR",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-036",
         "BRULE-038",
-        "BRULE-044"
+        "BRULE-044",
+        "BRULE-037",
+        "BRULE-026"
       ],
       "bwf_ids": [
         "BWF-14",
@@ -6086,6 +6938,10 @@
       "domain_id": "DOM-12",
       "br_id": "BR-081-02",
       "br_title": "Mandatory Vault Connection Binding & Spec-Embedded URL Rejection (Anti-SSRF)",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-036",
         "BRULE-044"
@@ -6115,6 +6971,9 @@
       "domain_id": "DOM-12",
       "br_id": "BR-081-03",
       "br_title": "Method-Agnostic Conservative Safety Classification & Zero-Retry Mutating Guard",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-037",
         "BRULE-038"
@@ -6144,10 +7003,14 @@
       "domain_id": "DOM-12",
       "br_id": "BR-082-01",
       "br_title": "Operator-Pinned Tier-3 Sidecar stdio Confinement Without Tenant Shell Injection",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-044",
         "BRULE-049",
-        "BRULE-036"
+        "BRULE-036",
+        "BRULE-026"
       ],
       "bwf_ids": [
         "BWF-14",
@@ -6172,10 +7035,15 @@
       "domain_id": "DOM-12",
       "br_id": "BR-082-02",
       "br_title": "Two-Phase PlaneMCP FinOps Metering, Tool Budgets & Non-Double-Counted Attribution",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-017",
         "BRULE-019",
-        "BRULE-020"
+        "BRULE-020",
+        "BRULE-018"
       ],
       "bwf_ids": [
         "BWF-14",
@@ -6201,6 +7069,10 @@
       "domain_id": "DOM-13",
       "br_id": "BR-083-01",
       "br_title": "Clean Official A2A Standard Wire Cutover & Reversible Pre-GA Data Migration (DEC-CAND-05=A)",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-040"
       ],
@@ -6229,6 +7101,10 @@
       "domain_id": "DOM-13",
       "br_id": "BR-083-02",
       "br_title": "JCS+JWS Signed Agent Cards, Part.url SSRF Fence & AGENT_MIDDLEWARE Hooks",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-036",
         "BRULE-040",
@@ -6259,9 +7135,13 @@
       "domain_id": "DOM-13",
       "br_id": "BR-083-03",
       "br_title": "True Unbuffered Streaming Relay & Event-Driven Multi-Pod Task Subscription",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-040",
-        "BRULE-018"
+        "BRULE-018",
+        "BRULE-026"
       ],
       "bwf_ids": [
         "BWF-15",
@@ -6286,6 +7166,10 @@
       "domain_id": "DOM-13",
       "br_id": "BR-084-01",
       "br_title": "Complete A2A Agent Registry Lifecycle & Dependency-Guarded Deletion",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-049",
         "BRULE-040",
@@ -6316,6 +7200,9 @@
       "domain_id": "DOM-13",
       "br_id": "BR-084-02",
       "br_title": "Explicit CLI Flag (--a2a-enabled), Doctor Check & Console Runtime Status Banner",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-004",
         "BRULE-049",
@@ -6344,10 +7231,16 @@
       "domain_id": "DOM-13",
       "br_id": "BR-085-01",
       "br_title": "Pre-Dispatch Monotonic Sub-Budget Carving (DEF-085), Residency & Deadline Narrowing",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-040",
         "BRULE-019",
-        "BRULE-029"
+        "BRULE-029",
+        "BRULE-026"
       ],
       "bwf_ids": [
         "BWF-15",
@@ -6374,6 +7267,10 @@
       "domain_id": "DOM-13",
       "br_id": "BR-085-02",
       "br_title": "Deterministic Hop-Depth Ceiling & Visited-Agent Cycle Rejection",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "CANDIDATE_TECHNICAL_MECHANISM"
+      ],
       "brule_ids": [
         "BRULE-040"
       ],
@@ -6399,6 +7296,10 @@
       "domain_id": "DOM-13",
       "br_id": "BR-085-03",
       "br_title": "Multi-Pod Cascading Cancellation (RR-013) & Honest Partial-Spend Settlement",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-018",
         "BRULE-017",
@@ -6427,6 +7328,9 @@
       "domain_id": "DOM-13",
       "br_id": "BR-086-01",
       "br_title": "Normative A2A PushNotificationConfig CRUD With Write-Only Vault Credential Custody",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-040",
         "BRULE-025",
@@ -6454,10 +7358,16 @@
       "domain_id": "DOM-13",
       "br_id": "BR-086-02",
       "br_title": "Domain Allowlist + Connect-Time SSRFGuardDialer Transactional Outbox Delivery",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-040",
         "BRULE-029",
-        "BRULE-048"
+        "BRULE-048",
+        "BRULE-025",
+        "BRULE-026"
       ],
       "bwf_ids": [
         "BWF-15",
@@ -6483,6 +7393,9 @@
       "domain_id": "DOM-13",
       "br_id": "BR-087-01",
       "br_title": "HMAC-Verified Cross-Plane Causal Lineage & Monotonic Nested OBO Actor Chains",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-040",
         "BRULE-029",
@@ -6513,6 +7426,9 @@
       "domain_id": "DOM-13",
       "br_id": "BR-087-02",
       "br_title": "Non-Double-Counted Leaf vs Rolled-Up Causal Tree Financial Attribution",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-020",
         "BRULE-017",
@@ -6542,6 +7458,10 @@
       "domain_id": "DOM-13",
       "br_id": "BR-087-03",
       "br_title": "Declarative Swarm Ceilings & Non-Blocking 1-Click Cluster-Wide Swarm Abort",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PERFORMANCE_HYPOTHESIS"
+      ],
       "brule_ids": [
         "BRULE-040",
         "BRULE-051",
@@ -6572,6 +7492,9 @@
       "domain_id": "DOM-14",
       "br_id": "BR-088-01",
       "br_title": "Immutable Project-DEK-Encrypted Prompt Versions & Environment Aliases",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-041",
         "BRULE-031",
@@ -6602,6 +7525,10 @@
       "domain_id": "DOM-14",
       "br_id": "BR-088-02",
       "br_title": "SSTI-Safe Variable Schema Validation, Zero-SQL Expansion & Post-Expansion Budget Hold",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-036",
         "BRULE-041",
@@ -6632,6 +7559,10 @@
       "domain_id": "DOM-14",
       "br_id": "BR-089-01",
       "br_title": "Non-Removable Ancestor-First Preamble Injection Across All Chat/Agent Dialects",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "CANDIDATE_TECHNICAL_MECHANISM"
+      ],
       "brule_ids": [
         "BRULE-029",
         "BRULE-041"
@@ -6664,6 +7595,9 @@
       "domain_id": "DOM-14",
       "br_id": "BR-089-02",
       "br_title": "Post-Injection FinOps Hold, Digest-Only Trace Auditing & Non-Security-Boundary Posture",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-036",
         "BRULE-025",
@@ -6694,6 +7628,10 @@
       "domain_id": "DOM-14",
       "br_id": "BR-090-01",
       "br_title": "Idempotent Secret-Free GitOps Prompt Reconciliation & Drift/Conflict Protection",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-041",
         "BRULE-054",
@@ -6722,6 +7660,10 @@
       "domain_id": "DOM-14",
       "br_id": "BR-090-02",
       "br_title": "Side-by-Side Playground Version Diffing, Schema Variable Forms & Cost Deltas",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-041",
         "BRULE-017",
@@ -6751,6 +7693,10 @@
       "domain_id": "DOM-15",
       "br_id": "BR-091-01",
       "br_title": "Hermetic Zero-Egress Cassette Replay & Secret-Scrubbed Cassette Recording",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-041",
         "BRULE-054",
@@ -6781,10 +7727,14 @@
       "domain_id": "DOM-15",
       "br_id": "BR-091-02",
       "br_title": "Hard Suite-Budget-Capped Live Evaluation & Threshold Exit Semantics",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-041",
         "BRULE-017",
-        "BRULE-019"
+        "BRULE-019",
+        "BRULE-018"
       ],
       "bwf_ids": [
         "BWF-16",
@@ -6812,6 +7762,10 @@
       "domain_id": "DOM-15",
       "br_id": "BR-092-01",
       "br_title": "Isolated Hard-Capped Shadow Budget Ledger & Zero Primary-Traffic Impact",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PERFORMANCE_HYPOTHESIS"
+      ],
       "brule_ids": [
         "BRULE-015",
         "BRULE-041",
@@ -6842,6 +7796,9 @@
       "domain_id": "DOM-15",
       "br_id": "BR-092-02",
       "br_title": "Residency Parity, Side-Effect Prohibition & Zero-Payload-Persistence Scoring",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-013",
         "BRULE-025",
@@ -6874,6 +7831,10 @@
       "domain_id": "DOM-15",
       "br_id": "BR-093-01",
       "br_title": "Zero-LLM Inline 6-Signal Structural Quality Scoring With Oversize Memory Fence",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-041",
         "BRULE-025"
@@ -6902,6 +7863,9 @@
       "domain_id": "DOM-15",
       "br_id": "BR-093-02",
       "br_title": "Privacy-Safe OpenTelemetry gen_ai.evaluation.result Export & Faceted Trace Search",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-025",
         "BRULE-041"
@@ -6930,11 +7894,16 @@
       "domain_id": "DOM-15",
       "br_id": "BR-094-01",
       "br_title": "Secretless Branch/Fork-Fenced CI OIDC Profiles & Evaluation Budget Caps",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "CANDIDATE_TECHNICAL_MECHANISM"
+      ],
       "brule_ids": [
         "BRULE-041",
         "BRULE-019",
         "BRULE-029",
-        "BRULE-054"
+        "BRULE-054",
+        "BRULE-018"
       ],
       "bwf_ids": [
         "BWF-16",
@@ -6962,6 +7931,9 @@
       "domain_id": "DOM-15",
       "br_id": "BR-094-02",
       "br_title": "Non-Prod-Only AUTHORIZED_RED_TEAM SIEM Tagging & Authentic Guardrail Enforcement",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-026",
         "BRULE-041",
@@ -6992,6 +7964,10 @@
       "domain_id": "DOM-16",
       "br_id": "BR-095-01",
       "br_title": "Truthful Data-Plane Quorum Evaluation & Node Tombstone Retention",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-058",
         "BRULE-060"
@@ -7020,6 +7996,10 @@
       "domain_id": "DOM-16",
       "br_id": "BR-095-02",
       "br_title": "Per-Node Vault KEK Key-Ring Inventory & Retirement Skew Guard",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-032",
         "BRULE-060"
@@ -7048,6 +8028,11 @@
       "domain_id": "DOM-16",
       "br_id": "BR-095-03",
       "br_title": "Valkey Fallback, OTLP Drop Visibility & Maintenance Drain Controls",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT",
+        "PERFORMANCE_HYPOTHESIS"
+      ],
       "brule_ids": [
         "BRULE-048",
         "BRULE-049",
@@ -7078,6 +8063,9 @@
       "domain_id": "DOM-16",
       "br_id": "BR-095-04",
       "br_title": "Explicit Architectural Separation of Cluster Nodes vs Cells vs Fleet",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-058",
         "BRULE-030"
@@ -7107,11 +8095,17 @@
       "domain_id": "DOM-16",
       "br_id": "BR-096-01",
       "br_title": "100% Dual-Engine SQLite & PostgreSQL Break-Glass CLI Parity",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-032",
         "BRULE-049",
         "BRULE-055",
-        "BRULE-060"
+        "BRULE-060",
+        "BRULE-033"
       ],
       "bwf_ids": [
         "BWF-23",
@@ -7138,6 +8132,12 @@
       "domain_id": "DOM-16",
       "br_id": "BR-096-02",
       "br_title": "Backup Scheduling, Retention Governance & Cryptographic Envelope Verification",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT",
+        "CANDIDATE_TECHNICAL_MECHANISM",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-033",
         "BRULE-035",
@@ -7168,6 +8168,11 @@
       "domain_id": "DOM-16",
       "br_id": "BR-096-03",
       "br_title": "Isolated Restore Drills, Tombstone Enforcement & Evidence-Based RPO/RTO Receipts",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-033",
         "BRULE-035",
@@ -7197,6 +8202,11 @@
       "domain_id": "DOM-16",
       "br_id": "BR-097-01",
       "br_title": "Production Helm Chart With Split CP/DP, Hardening & Zero-Drop Drain Hooks",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT",
+        "PERFORMANCE_HYPOTHESIS"
+      ],
       "brule_ids": [
         "BRULE-058",
         "BRULE-060"
@@ -7224,6 +8234,12 @@
       "domain_id": "DOM-16",
       "br_id": "BR-097-02",
       "br_title": "Signed Multi-Arch Rootless Distroless Containers & Cross-OS Static Binaries",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT",
+        "CANDIDATE_TECHNICAL_MECHANISM",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-056",
         "BRULE-060"
@@ -7249,6 +8265,11 @@
       "domain_id": "DOM-16",
       "br_id": "BR-097-03",
       "br_title": "Optional CGO_ENABLED=0 FIPS 140-3 Cryptographic Build Profile",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-035",
         "BRULE-060"
@@ -7274,6 +8295,9 @@
       "domain_id": "DOM-16",
       "br_id": "BR-098-01",
       "br_title": "Physical Dual-Mux Listener Separation & Non-Disclosing Public Boundary",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-030",
         "BRULE-049",
@@ -7301,6 +8325,10 @@
       "domain_id": "DOM-16",
       "br_id": "BR-098-02",
       "br_title": "Fail-Closed Startup, Doctor Alignment (FND-019) & Ordered Drain",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-049",
         "BRULE-060"
@@ -7328,6 +8356,10 @@
       "domain_id": "DOM-16",
       "br_id": "BR-098-03",
       "br_title": "Same-Origin Console CSRF Preservation & Playground Loopback Dispatch",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-030",
         "BRULE-050"
@@ -7354,6 +8386,11 @@
       "domain_id": "DOM-16",
       "br_id": "BR-099-01",
       "br_title": "Hermetic Zero-Cost Live Subsystem Smoke-Test Runner",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT",
+        "PERFORMANCE_HYPOTHESIS"
+      ],
       "brule_ids": [
         "BRULE-049",
         "BRULE-060"
@@ -7379,6 +8416,11 @@
       "domain_id": "DOM-16",
       "br_id": "BR-099-02",
       "br_title": "Streaming Correlation-Redacted Support-Bundle Generator",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT",
+        "CANDIDATE_TECHNICAL_MECHANISM"
+      ],
       "brule_ids": [
         "BRULE-025",
         "BRULE-030",
@@ -7406,6 +8448,10 @@
       "domain_id": "DOM-16",
       "br_id": "BR-099-03",
       "br_title": "Embedded Offline OpenAPI Spec Endpoint & Bidirectional CI Route Gate",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-050",
         "BRULE-060"
@@ -7432,6 +8478,11 @@
       "domain_id": "DOM-17",
       "br_id": "BR-100-01",
       "br_title": "Complete 12-Category Backend & Declarative Host Execution Wiring",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-044",
         "BRULE-012"
@@ -7459,6 +8510,9 @@
       "domain_id": "DOM-17",
       "br_id": "BR-100-02",
       "br_title": "Seven Non-Overridable Host Kernel Security, Residency & FinOps Fences",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-044",
         "BRULE-013",
@@ -7489,6 +8543,11 @@
       "domain_id": "DOM-17",
       "br_id": "BR-100-03",
       "br_title": "Deterministic Category Fault Postures, Memory Zeroization & FaultGuard Quarantine",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "CANDIDATE_TECHNICAL_MECHANISM",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-044"
       ],
@@ -7515,6 +8574,11 @@
       "domain_id": "DOM-17",
       "br_id": "BR-100-04",
       "br_title": "Epistemic Separation of Observed .tpkg Digest Drift From Deferred Signing Architecture",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PERFORMANCE_HYPOTHESIS",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-044",
         "BRULE-060"
@@ -7542,6 +8606,11 @@
       "domain_id": "DOM-17",
       "br_id": "BR-101-01",
       "br_title": "Opt-In Supervised UDS & SPIFFE mTLS Sidecar Lifecycle With Resource Quotas",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "CANDIDATE_TECHNICAL_MECHANISM",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-044",
         "BRULE-031"
@@ -7568,6 +8637,11 @@
       "domain_id": "DOM-17",
       "br_id": "BR-101-02",
       "br_title": "Candid Cross-OS Confinement Enforcement & Fail-Closed Non-Linux Preflight (RR-023)",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT",
+        "CANDIDATE_TECHNICAL_MECHANISM"
+      ],
       "brule_ids": [
         "BRULE-044",
         "BRULE-049"
@@ -7595,6 +8669,12 @@
       "domain_id": "DOM-17",
       "br_id": "BR-101-03",
       "br_title": "Outbound Secret-Slot Scrubbing & Hardened Sidecar Manifest Generation",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT",
+        "CANDIDATE_TECHNICAL_MECHANISM",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-044",
         "BRULE-054"
@@ -7621,6 +8701,11 @@
       "domain_id": "DOM-17",
       "br_id": "BR-102-01",
       "br_title": "First-Class Go, Rust & TypeScript SDKs With Worked Examples Across All 12 Categories",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-044",
         "BRULE-045"
@@ -7644,7 +8729,12 @@
       "review_group": "G5",
       "domain_id": "DOM-17",
       "br_id": "BR-102-02",
-      "br_title": "Zero-Secret-Exposure Host Capability Wrappers & WASI Import Stripping",
+      "br_title": "Zero-Secret-Exposure Host Capability Wrappers & Ambient-Import Rejection",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-044",
         "BRULE-054"
@@ -7669,6 +8759,9 @@
       "domain_id": "DOM-17",
       "br_id": "BR-102-03",
       "br_title": "Explicit SemVer ABI Compatibility Metadata & Upgrade Guidance",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-044",
         "BRULE-046"
@@ -7694,7 +8787,11 @@
       "review_group": "G5",
       "domain_id": "DOM-17",
       "br_id": "BR-103-01",
-      "br_title": "Offline 12-Category Conformance Harness & Built-In Wasm ABI Fuzzer",
+      "br_title": "Offline 12-Category Conformance Harness & Built-In Sandbox ABI Fuzzer",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-044",
         "BRULE-060"
@@ -7719,6 +8816,10 @@
       "domain_id": "DOM-17",
       "br_id": "BR-103-02",
       "br_title": "Local Hot-Reload Dev Mode, Sandbox Profiler & Live Declarative UI Preview",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-045",
         "BRULE-050"
@@ -7744,6 +8845,11 @@
       "domain_id": "DOM-17",
       "br_id": "BR-103-03",
       "br_title": "Unified Cross-OS Deterministic .tpkg Packer Shared With Builtin Catalog (FND-003)",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-046",
         "BRULE-060"
@@ -7768,6 +8874,9 @@
       "domain_id": "DOM-17",
       "br_id": "BR-104-01",
       "br_title": "100% Host-Rendered Astryx Neutral Extension UI With Zero 3P JS or Iframes (DEC-CAND-17=A)",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-045",
         "BRULE-044",
@@ -7797,6 +8906,10 @@
       "domain_id": "DOM-17",
       "br_id": "BR-104-02",
       "br_title": "15-Locale Offline Translation Catalogs, Light/Dark Parity & 320px-1920px Responsiveness",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-045",
         "BRULE-050"
@@ -7824,6 +8937,10 @@
       "domain_id": "DOM-17",
       "br_id": "BR-104-03",
       "br_title": "CSRF, RBAC, FORCE RLS & Four-Eyes Governance on Extension Views and Actions",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-045",
         "BRULE-030",
@@ -7853,6 +8970,9 @@
       "domain_id": "DOM-18",
       "br_id": "BR-105-01",
       "br_title": "Dual-Surface Public & Offline-Capable Embedded Marketplace Discovery (DEC-CAND-03=A)",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-046",
         "BRULE-056",
@@ -7880,6 +9000,9 @@
       "domain_id": "DOM-18",
       "br_id": "BR-105-02",
       "br_title": "Cryptographically Derived Security Nutrition Labels, SBOMs & Version Delta-P Diffs",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-046",
         "BRULE-012",
@@ -7908,6 +9031,9 @@
       "domain_id": "DOM-18",
       "br_id": "BR-105-03",
       "br_title": "Role-Safe Developer Browsing, Review Requests & Governed Package Feedback",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-030",
         "BRULE-048"
@@ -7935,6 +9061,11 @@
       "domain_id": "DOM-18",
       "br_id": "BR-106-01",
       "br_title": "Verified Publisher Namespaces & 100% Keyless CI OIDC Sigstore Provenance",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "CANDIDATE_TECHNICAL_MECHANISM",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-046"
       ],
@@ -7959,6 +9090,11 @@
       "domain_id": "DOM-18",
       "br_id": "BR-106-02",
       "br_title": "Automated 7-Stage Reproducible Build, DEC-004, Fuzz & SBOM Moderation Pipeline",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "CANDIDATE_TECHNICAL_MECHANISM",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-046",
         "BRULE-003",
@@ -7989,6 +9125,9 @@
       "domain_id": "DOM-18",
       "br_id": "BR-106-03",
       "br_title": "Multi-Channel Release Promotion, Graceful Deprecation, Non-Destructive Yank & Advisories",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-046",
         "BRULE-047"
@@ -8014,6 +9153,9 @@
       "domain_id": "DOM-18",
       "br_id": "BR-107-01",
       "br_title": "Extension Dependency Graph Resolution, Delta-P Upgrade Consent & Lockfile Pinning",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-047",
         "BRULE-046",
@@ -8042,6 +9184,10 @@
       "domain_id": "DOM-18",
       "br_id": "BR-107-02",
       "br_title": "Progressive Environment Canary Rings, Runtime Health Diagnostics & Atomic Rollback",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-047",
         "BRULE-049"
@@ -8069,6 +9215,10 @@
       "domain_id": "DOM-18",
       "br_id": "BR-107-03",
       "br_title": "Calm Non-Incident Disable & Dependency-Checked Uninstall Across All Surfaces (DEF-044)",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-047",
         "BRULE-049",
@@ -8096,6 +9246,9 @@
       "domain_id": "DOM-18",
       "br_id": "BR-108-01",
       "br_title": "Five-Tier Provenance Governance With Monotonic Instance & Environment Ceilings",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-029",
         "BRULE-046"
@@ -8125,6 +9278,10 @@
       "domain_id": "DOM-18",
       "br_id": "BR-108-02",
       "br_title": "First-Class Console, CLI & GitOps Trust Policy Controls & Inline Dev Consent (FND-010)",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-049",
         "BRULE-047",
@@ -8155,6 +9312,11 @@
       "domain_id": "DOM-18",
       "br_id": "BR-108-03",
       "br_title": "Indexed PostgreSQL Policy Lookups & Audited Key Revocation Handling (FND-002)",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT",
+        "CANDIDATE_TECHNICAL_MECHANISM"
+      ],
       "brule_ids": [
         "BRULE-046",
         "BRULE-031"
@@ -8184,6 +9346,10 @@
       "domain_id": "DOM-18",
       "br_id": "BR-109-01",
       "br_title": "Pure-Go TUF Anti-Freeze, Anti-Mix-and-Match & Anti-Downgrade Feed Verification",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-056",
         "BRULE-046"
@@ -8211,6 +9377,10 @@
       "domain_id": "DOM-18",
       "br_id": "BR-109-02",
       "br_title": "Single-Transaction O(k_affected) Global Quarantine, Valkey Broadcast & Deduplicated Outbox (FND-008/009)",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-051",
         "BRULE-028",
@@ -8239,6 +9409,9 @@
       "domain_id": "DOM-18",
       "br_id": "BR-109-03",
       "br_title": "Graduated Advisory Policy Controls Across CRITICAL_MALICIOUS and VULNERABILITY_HIGH",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-056",
         "BRULE-048"
@@ -8267,6 +9440,9 @@
       "domain_id": "DOM-18",
       "br_id": "BR-110-01",
       "br_title": "Immutable Commit/Signed-Tag Git, Private OCI 1.1, Local & Mirror Sourcing (DEC-CAND-18=A)",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-046",
         "BRULE-054"
@@ -8293,6 +9469,10 @@
       "domain_id": "DOM-18",
       "br_id": "BR-110-02",
       "br_title": "Zero Server-Side Compilation or Build-Script Execution on Gateway Nodes",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-046",
         "BRULE-044"
@@ -8319,6 +9499,10 @@
       "domain_id": "DOM-18",
       "br_id": "BR-110-03",
       "br_title": "Vault-Sealed Registry/Git Credentials, Source Allowlists & SSRF/IMDS Protection",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-046",
         "BRULE-029",
@@ -8347,6 +9531,9 @@
       "domain_id": "DOM-18",
       "br_id": "BR-111-01",
       "br_title": "Unified Multi-Payload .tpbundle Export & Offline Cryptographic Verification",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-046",
         "BRULE-056"
@@ -8373,6 +9560,10 @@
       "domain_id": "DOM-18",
       "br_id": "BR-111-02",
       "br_title": "Dual-Engine SQLite & PostgreSQL 16 FORCE RLS Import Plus Console/Remote CLI Parity",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-049",
         "BRULE-056",
@@ -8401,6 +9592,9 @@
       "domain_id": "DOM-18",
       "br_id": "BR-111-03",
       "br_title": "Monotonic TUF High-Water Rollback Defense & Pre-Transaction Archive Safety",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-046",
         "BRULE-056"
@@ -8427,6 +9621,10 @@
       "domain_id": "DOM-19",
       "br_id": "BR-112-01",
       "br_title": "RBAC-Scoped In-App Notification Center, Actionable Deep Links & Unified Badge Sync",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-048",
         "BRULE-050",
@@ -8457,6 +9655,9 @@
       "domain_id": "DOM-19",
       "br_id": "BR-112-02",
       "br_title": "Per-User & Role-Default Multi-Channel Preferences, Quiet Hours & Scheduled Digests",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-048",
         "BRULE-049"
@@ -8486,6 +9687,9 @@
       "domain_id": "DOM-19",
       "br_id": "BR-112-03",
       "br_title": "Correlation-Fingerprint Storm Deduplication, Payload Redaction & 15-Locale Rendering",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-048",
         "BRULE-025",
@@ -8515,6 +9719,9 @@
       "domain_id": "DOM-19",
       "br_id": "BR-113-01",
       "br_title": "Native Pure-Go SMTP/STARTTLS & Transactional Email With 15-Locale Zero-Pixel Templates",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-048",
         "BRULE-050",
@@ -8543,6 +9750,9 @@
       "domain_id": "DOM-19",
       "br_id": "BR-113-02",
       "br_title": "First-Class Vault-Sealed Telegram Bot Channel With Supergroup Forum Topic Routing",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-048",
         "BRULE-054",
@@ -8571,6 +9781,10 @@
       "domain_id": "DOM-19",
       "br_id": "BR-113-03",
       "br_title": "Unified Outbox Reliability, Bounce/Rate-Limit Telemetry & Secret Masking",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "CANDIDATE_TECHNICAL_MECHANISM"
+      ],
       "brule_ids": [
         "BRULE-048",
         "BRULE-054"
@@ -8599,6 +9813,11 @@
       "domain_id": "DOM-19",
       "br_id": "BR-114-01",
       "br_title": "Async O(k_affected) Outbox Worker, PG Partial Index & ORG_OWNER Self-Service (FND-009)",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT",
+        "CANDIDATE_TECHNICAL_MECHANISM"
+      ],
       "brule_ids": [
         "BRULE-048",
         "BRULE-051",
@@ -8627,6 +9846,10 @@
       "domain_id": "DOM-19",
       "br_id": "BR-114-02",
       "br_title": "Full Webhook Lifecycle, 30+ CloudEvents Taxonomy & Zero-Downtime Dual-Secret Rotation",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-048",
         "BRULE-054",
@@ -8656,6 +9879,10 @@
       "domain_id": "DOM-19",
       "br_id": "BR-114-03",
       "br_title": "Delivery History Inspector, Rate-Limited Test Ping & Idempotent DLQ Replay",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "CANDIDATE_TECHNICAL_MECHANISM"
+      ],
       "brule_ids": [
         "BRULE-048",
         "BRULE-049"
@@ -8683,6 +9910,9 @@
       "domain_id": "DOM-19",
       "br_id": "BR-115-01",
       "br_title": "Native ChatOps, Stateful Auto-Resolving On-Call Paging & Idempotent ITSM Connectors",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-048",
         "BRULE-044",
@@ -8712,6 +9942,10 @@
       "domain_id": "DOM-19",
       "br_id": "BR-115-02",
       "br_title": "OIDC-Authenticated & 5-Tuple JCS Digest-Bound Interactive HITL Approval Callbacks",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "CANDIDATE_TECHNICAL_MECHANISM"
+      ],
       "brule_ids": [
         "BRULE-031",
         "BRULE-038",
@@ -8742,6 +9976,9 @@
       "domain_id": "DOM-19",
       "br_id": "BR-115-03",
       "br_title": "In-Place Card State Synchronization & Firewall-Safe Console Deep-Link Fallback",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-048",
         "BRULE-049"
@@ -8771,6 +10008,10 @@
       "domain_id": "DOM-19",
       "br_id": "BR-116-01",
       "br_title": "Offline 18+ Preset Integration Gallery & 4-Step Astryx Stepper Setup Wizards",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-050",
         "BRULE-049",
@@ -8798,6 +10039,10 @@
       "domain_id": "DOM-19",
       "br_id": "BR-116-02",
       "br_title": "BlindBroker Composite Auth Synthesis & Guided Local CIDR Consent (PG-008)",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-054",
         "BRULE-048"
@@ -8825,6 +10070,9 @@
       "domain_id": "DOM-19",
       "br_id": "BR-116-03",
       "br_title": "Pre-Save Live Synthetic Verification Probe & Secret-Free IaC Snippet Export",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-004",
         "BRULE-054"
@@ -8852,6 +10100,11 @@
       "domain_id": "DOM-19",
       "br_id": "BR-117-01",
       "br_title": "Signed OCSF SIEM/SOAR & FOCUS 1.1 FinOps Warehouse Exporters",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT",
+        "CANDIDATE_TECHNICAL_MECHANISM"
+      ],
       "brule_ids": [
         "BRULE-044",
         "BRULE-017",
@@ -8881,6 +10134,9 @@
       "domain_id": "DOM-19",
       "br_id": "BR-117-02",
       "br_title": "Zero-Hot-Path-Impact Durable Watermark Cursors, Lag Alerts & Historical Backfill",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-048",
         "BRULE-049"
@@ -8909,6 +10165,10 @@
       "domain_id": "DOM-19",
       "br_id": "BR-117-03",
       "br_title": "Strict FORCE RLS Tenant Isolation & Metadata-Only / Pseudonymized Payload Safety",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-044",
         "BRULE-025",
@@ -8936,6 +10196,9 @@
       "domain_id": "DOM-19",
       "br_id": "BR-118-01",
       "br_title": "Verified Onboarding Profiles for Claude Code, Cursor, Cline, Zed & GitHub Actions",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-003",
         "BRULE-049",
@@ -8965,6 +10228,10 @@
       "domain_id": "DOM-19",
       "br_id": "BR-118-02",
       "br_title": "OAuth 2.1 Device-Code CLI Bootstrap, Principal-Bound Budgets & SCIM Revocation",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-028",
         "BRULE-029"
@@ -8994,6 +10261,9 @@
       "domain_id": "DOM-19",
       "br_id": "BR-118-03",
       "br_title": "Unconditional DEC-004 Commercial & Self-Hosted Sanction Compliance",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-003"
       ],
@@ -9021,6 +10291,11 @@
       "domain_id": "DOM-20",
       "br_id": "BR-119-01",
       "br_title": "Two-Step Atomic /setup & Headless tanpopo init Quickstart (DEF-049 & FND-010)",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT",
+        "PERFORMANCE_HYPOTHESIS"
+      ],
       "brule_ids": [
         "BRULE-034",
         "BRULE-003",
@@ -9049,6 +10324,10 @@
       "domain_id": "DOM-20",
       "br_id": "BR-119-02",
       "br_title": "100% Offline Deterministic Self-Healing Infrastructure Doctor & Contextual Help (INN-09)",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-004",
         "BRULE-050",
@@ -9075,6 +10354,9 @@
       "domain_id": "DOM-20",
       "br_id": "BR-119-03",
       "br_title": "Single-Use Cryptographic Bootstrap Token & Unconditional Cloud IMDS Protection",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-049",
         "BRULE-004"
@@ -9100,6 +10382,10 @@
       "domain_id": "DOM-20",
       "br_id": "BR-120-01",
       "br_title": "Standardized 7-State Resource Lifecycle With FinOps & Audit FK Preservation (PG-004)",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-049",
         "BRULE-051",
@@ -9129,6 +10415,10 @@
       "domain_id": "DOM-20",
       "br_id": "BR-120-02",
       "br_title": "100% Ordinary Tri-Surface Parity Distinguished From Local Break-Glass Operations (FND-006)",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-049",
         "BRULE-050",
@@ -9158,6 +10448,10 @@
       "domain_id": "DOM-20",
       "br_id": "BR-120-03",
       "br_title": "Universal Server-Side Cursor Pagination & Optimistic-Concurrency Conflict Modals",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-049",
         "BRULE-050"
@@ -9185,6 +10479,10 @@
       "domain_id": "DOM-20",
       "br_id": "BR-121-01",
       "br_title": "URL-Persisted Multi-Tenant Scope Switcher, Cmd+K Search & Developer Portal (PG-005/011)",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-050",
         "BRULE-034",
@@ -9213,6 +10511,10 @@
       "domain_id": "DOM-20",
       "br_id": "BR-121-02",
       "br_title": "403-Exclusive Permission Boundaries, Zero-Preselection Modals & Probe Banners (PG-001/012/013/014)",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-030",
         "BRULE-004",
@@ -9241,6 +10543,10 @@
       "domain_id": "DOM-20",
       "br_id": "BR-121-03",
       "br_title": "Strict Astryx Neutral Visual, Responsive & Cross-Browser Accessibility Invariants",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-050"
       ],
@@ -9267,6 +10573,10 @@
       "domain_id": "DOM-20",
       "br_id": "BR-122-01",
       "br_title": "15-Locale Offline Bundle Parity With Browser Auto-Detection & Manual Override",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-050",
         "BRULE-045",
@@ -9297,6 +10607,10 @@
       "domain_id": "DOM-20",
       "br_id": "BR-122-02",
       "br_title": "Exhaustive DTO Enum & Error-Code Translation Helpers Plus TypeScript AST Gate (PG-003)",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-050",
         "BRULE-004"
@@ -9326,6 +10640,9 @@
       "domain_id": "DOM-20",
       "br_id": "BR-122-03",
       "br_title": "Tabular-Nums Regional Formatting, UTC/Local TZ Toggle & 320px Overflow Safety",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-050"
       ],
@@ -9354,6 +10671,10 @@
       "domain_id": "DOM-20",
       "br_id": "BR-123-01",
       "br_title": "Wired ServerConfig.TokenVerifier, Multi-Context tanpopo login & Full Remote CRUD/Emergency Parity (DEF-004)",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-049",
         "BRULE-051",
@@ -9382,6 +10703,10 @@
       "domain_id": "DOM-20",
       "br_id": "BR-123-02",
       "br_title": "100% 1:1 CLI Flag <-> TANPOPO_* Env Registry & Drift-Free Docs Gate (PG-008/009 & FND-019)",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-049",
         "BRULE-060"
@@ -9408,6 +10733,9 @@
       "domain_id": "DOM-20",
       "br_id": "BR-123-03",
       "br_title": "Zero-Argv Secret Hygiene, 0600/Keyring Token Custody & Explicit Break-Glass Separation",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-054",
         "BRULE-049"
@@ -9435,6 +10763,11 @@
       "domain_id": "DOM-20",
       "br_id": "BR-124-01",
       "br_title": "Leak-Free Ephemeral pg-... Session Key Lifecycle & Accurate Expiry Projection (PG-006 & PG-002)",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT",
+        "CANDIDATE_TECHNICAL_MECHANISM"
+      ],
       "brule_ids": [
         "BRULE-028",
         "BRULE-029"
@@ -9464,6 +10797,9 @@
       "domain_id": "DOM-20",
       "br_id": "BR-124-02",
       "br_title": "Multi-Dialect & MCP Workbench With Unified Route + LogicalModel Typeahead",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-050",
         "BRULE-025"
@@ -9492,6 +10828,9 @@
       "domain_id": "DOM-20",
       "br_id": "BR-124-03",
       "br_title": "Responsive Side-by-Side Comparison, Inline Trace Waterfall & Live SDK/IDE Snippets",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-050",
         "BRULE-017",
@@ -9521,13 +10860,19 @@
       "domain_id": "DOM-21",
       "br_id": "BR-125-01",
       "br_title": "Unified & Native Async Batch Jobs With Durable Tenant-Scoped BATCH_ESCROW",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "CANDIDATE_TECHNICAL_MECHANISM",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-001",
         "BRULE-009",
         "BRULE-010",
         "BRULE-011",
         "BRULE-019",
-        "BRULE-030"
+        "BRULE-030",
+        "BRULE-026"
       ],
       "bwf_ids": [
         "BWF-04",
@@ -9555,12 +10900,16 @@
       "domain_id": "DOM-21",
       "br_id": "BR-125-02",
       "br_title": "Asynchronous Background /v1/responses Execution, Polling & Honest Cancellation",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-002",
         "BRULE-009",
         "BRULE-010",
         "BRULE-018",
-        "BRULE-028"
+        "BRULE-028",
+        "BRULE-026"
       ],
       "bwf_ids": [
         "BWF-04",
@@ -9573,7 +10922,8 @@
       ],
       "lifecycle_id": "LC-06",
       "ac_ids": [
-        "AC-125-03"
+        "AC-125-03",
+        "AC-125-06"
       ]
     },
     {
@@ -9585,12 +10935,16 @@
       "domain_id": "DOM-21",
       "br_id": "BR-125-03",
       "br_title": "Batch Expiration, Partial-Failure Settlement, Unused Escrow Release & Output Retrieval",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-006",
         "BRULE-010",
         "BRULE-017",
         "BRULE-019",
-        "BRULE-048"
+        "BRULE-048",
+        "BRULE-018"
       ],
       "bwf_ids": [
         "BWF-04",
@@ -9604,7 +10958,9 @@
       "lifecycle_id": "LC-06",
       "ac_ids": [
         "AC-125-01",
-        "AC-125-02"
+        "AC-125-02",
+        "AC-125-05",
+        "AC-125-06"
       ]
     },
     {
@@ -9616,6 +10972,12 @@
       "domain_id": "DOM-21",
       "br_id": "BR-126-01",
       "br_title": "Tenant-Isolated /v1/files & Resumable Upload Broker With Connection-Pinned Handles",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "CANDIDATE_TECHNICAL_MECHANISM",
+        "PERFORMANCE_HYPOTHESIS",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-009",
         "BRULE-010",
@@ -9647,6 +11009,11 @@
       "domain_id": "DOM-21",
       "br_id": "BR-126-02",
       "br_title": "Mandatory Pre-Ready MIME, Malware & DLP Inspection With Quarantine Gate",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PERFORMANCE_HYPOTHESIS",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-010",
         "BRULE-026",
@@ -9677,6 +11044,10 @@
       "domain_id": "DOM-21",
       "br_id": "BR-126-03",
       "br_title": "Mandatory TTL Retention, Cross-Project Isolation & Verifiable Upstream Purge",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-002",
         "BRULE-010",
@@ -9709,6 +11080,10 @@
       "domain_id": "DOM-21",
       "br_id": "BR-127-01",
       "br_title": "Constrained Ephemeral Realtime Session Token Broker With Locked Policy & Escrow",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-001",
         "BRULE-003",
@@ -9730,7 +11105,8 @@
       ],
       "lifecycle_id": "LC-08",
       "ac_ids": [
-        "AC-127-01"
+        "AC-127-01",
+        "AC-127-04"
       ]
     },
     {
@@ -9742,6 +11118,13 @@
       "domain_id": "DOM-21",
       "br_id": "BR-127-02",
       "br_title": "Governed Bidirectional Realtime WebSocket Proxy With Rolling Holds & Instant Sever",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT",
+        "CANDIDATE_TECHNICAL_MECHANISM",
+        "PERFORMANCE_HYPOTHESIS",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-008",
         "BRULE-009",
@@ -9775,6 +11158,10 @@
       "domain_id": "DOM-21",
       "br_id": "BR-127-03",
       "br_title": "Mode-Honest Policy Validation, Control Matrix UX & Post-Session Settlement",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PERFORMANCE_HYPOTHESIS"
+      ],
       "brule_ids": [
         "BRULE-008",
         "BRULE-017",
@@ -9794,7 +11181,8 @@
       "lifecycle_id": "LC-08",
       "ac_ids": [
         "AC-127-02",
-        "AC-127-03"
+        "AC-127-03",
+        "AC-127-04"
       ]
     },
     {
@@ -9806,6 +11194,12 @@
       "domain_id": "DOM-21",
       "br_id": "BR-128-01",
       "br_title": "Image Generation & Editing/Masking With Tiered Pixel/Resolution Metering & Provenance",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "CANDIDATE_TECHNICAL_MECHANISM",
+        "REGULATORY_ASSUMPTION",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-001",
         "BRULE-007",
@@ -9840,6 +11234,10 @@
       "domain_id": "DOM-21",
       "br_id": "BR-128-02",
       "br_title": "Asynchronous Video Generation Lifecycle, Polling, Escrow Settlement & Asset Expiry",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-001",
         "BRULE-009",
@@ -9847,7 +11245,8 @@
         "BRULE-017",
         "BRULE-018",
         "BRULE-019",
-        "BRULE-030"
+        "BRULE-030",
+        "BRULE-026"
       ],
       "bwf_ids": [
         "BWF-05",
@@ -9862,7 +11261,8 @@
       "lifecycle_id": "LC-08",
       "ac_ids": [
         "AC-128-02",
-        "AC-128-05"
+        "AC-128-05",
+        "AC-128-06"
       ]
     },
     {
@@ -9874,13 +11274,18 @@
       "domain_id": "DOM-21",
       "br_id": "BR-128-03",
       "br_title": "Text-to-Speech (TTS) Chunked Streaming & Batch Synthesis With Character/Token Metering",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "REGULATORY_ASSUMPTION"
+      ],
       "brule_ids": [
         "BRULE-001",
         "BRULE-007",
         "BRULE-009",
         "BRULE-019",
         "BRULE-026",
-        "BRULE-035"
+        "BRULE-035",
+        "BRULE-018"
       ],
       "bwf_ids": [
         "BWF-05",
@@ -9907,13 +11312,19 @@
       "domain_id": "DOM-21",
       "br_id": "BR-128-04",
       "br_title": "Audio Speech-to-Text Transcription, Diarization & Translation With Post-STT DLP",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "CANDIDATE_TECHNICAL_MECHANISM",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-001",
         "BRULE-007",
         "BRULE-009",
         "BRULE-019",
         "BRULE-027",
-        "BRULE-044"
+        "BRULE-044",
+        "BRULE-026"
       ],
       "bwf_ids": [
         "BWF-05",
@@ -9940,12 +11351,17 @@
       "domain_id": "DOM-21",
       "br_id": "BR-129-01",
       "br_title": "Unified Per-Page & Structured-Annotation Metered /v1/ocr Extraction Plane",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-001",
         "BRULE-007",
         "BRULE-009",
         "BRULE-017",
-        "BRULE-019"
+        "BRULE-019",
+        "BRULE-018"
       ],
       "bwf_ids": [
         "BWF-05",
@@ -9972,6 +11388,12 @@
       "domain_id": "DOM-21",
       "br_id": "BR-129-02",
       "br_title": "Pre-Egress Document DLP/Residency, Remote-URL SSRF Block, Post-OCR Redaction & Streaming",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT",
+        "CANDIDATE_TECHNICAL_MECHANISM",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-010",
         "BRULE-013",
@@ -9991,7 +11413,8 @@
       "lifecycle_id": "LC-05",
       "ac_ids": [
         "AC-129-01",
-        "AC-129-03"
+        "AC-129-03",
+        "AC-129-04"
       ]
     },
     {
@@ -10003,6 +11426,10 @@
       "domain_id": "DOM-22",
       "br_id": "BR-130-01",
       "br_title": "Stateless Zero-Persistence Default & Deterministic Rejection of Unenabled Stateful Fields",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "CANDIDATE_TECHNICAL_MECHANISM"
+      ],
       "brule_ids": [
         "BRULE-002",
         "BRULE-001"
@@ -10031,6 +11458,11 @@
       "domain_id": "DOM-22",
       "br_id": "BR-130-02",
       "br_title": "Opt-In Project-DEK-Encrypted Thread Hydration With Upstream ZDR & GDPR Erasure",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "REGULATORY_ASSUMPTION",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-002",
         "BRULE-029",
@@ -10062,10 +11494,15 @@
       "domain_id": "DOM-22",
       "br_id": "BR-131-01",
       "br_title": "Multi-Dialect Pre-Flight Token Counting, Context-Cliff Preview & Bulkhead Protection",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "CANDIDATE_TECHNICAL_MECHANISM"
+      ],
       "brule_ids": [
         "BRULE-016",
         "BRULE-017",
-        "BRULE-025"
+        "BRULE-025",
+        "BRULE-026"
       ],
       "bwf_ids": [
         "BWF-17",
@@ -10093,10 +11530,15 @@
       "domain_id": "DOM-22",
       "br_id": "BR-131-02",
       "br_title": "Explicit Context-Overflow Policy & Tool/Signature-Safe Trajectory Compaction",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-042",
         "BRULE-001",
-        "BRULE-036"
+        "BRULE-036",
+        "BRULE-026",
+        "BRULE-018"
       ],
       "bwf_ids": [
         "BWF-17",
@@ -10123,6 +11565,9 @@
       "domain_id": "DOM-22",
       "br_id": "BR-132-01",
       "br_title": "Hard Vector-Space Equivalence Fence Across Embedding Route Targets",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-042",
         "BRULE-001"
@@ -10153,6 +11598,9 @@
       "domain_id": "DOM-22",
       "br_id": "BR-132-02",
       "br_title": "Rerank Capability Allowlist Remediation (FND-015) & Unified Multi-Provider Coverage",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-001",
         "BRULE-012",
@@ -10182,11 +11630,19 @@
       "domain_id": "DOM-22",
       "br_id": "BR-133-01",
       "br_title": "Bounded BlindBroker RAG Connector Subrequests With Caller-Scoped ACL Propagation",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT",
+        "CANDIDATE_TECHNICAL_MECHANISM",
+        "PERFORMANCE_HYPOTHESIS",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-043",
         "BRULE-044",
         "BRULE-047",
-        "BRULE-029"
+        "BRULE-029",
+        "BRULE-026"
       ],
       "bwf_ids": [
         "BWF-17",
@@ -10213,6 +11669,9 @@
       "domain_id": "DOM-22",
       "br_id": "BR-133-02",
       "br_title": "Pre-Splice Indirect-Injection Scanning, Source Provenance & Post-Enrichment Budget Hold",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-043",
         "BRULE-026",
@@ -10245,6 +11704,12 @@
       "domain_id": "DOM-23",
       "br_id": "BR-134-01",
       "br_title": "Disabled-by-Default Recipient-Public-Key Primary Capsule Capture With Pre-Seal Scrubbing",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT",
+        "CANDIDATE_TECHNICAL_MECHANISM",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-025",
         "BRULE-033",
@@ -10275,6 +11740,11 @@
       "domain_id": "DOM-23",
       "br_id": "BR-134-02",
       "br_title": "Optional Time-Boxed Four-Eyes Vault Debug Sessions and Full Auditability",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT",
+        "CANDIDATE_TECHNICAL_MECHANISM"
+      ],
       "brule_ids": [
         "BRULE-025",
         "BRULE-031",
@@ -10304,6 +11774,9 @@
       "domain_id": "DOM-23",
       "br_id": "BR-134-03",
       "br_title": "GDPR Subject Erasure Purging and Honest Runtime Threat-Model Boundaries",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-025",
         "BRULE-033",
@@ -10332,6 +11805,13 @@
       "domain_id": "DOM-23",
       "br_id": "BR-135-01",
       "br_title": "Per-Subject Keyed HMAC Pseudonymization Across Immutable Audit, Trace, and Billing Tables",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT",
+        "CANDIDATE_TECHNICAL_MECHANISM",
+        "PERFORMANCE_HYPOTHESIS",
+        "REGULATORY_ASSUMPTION"
+      ],
       "brule_ids": [
         "BRULE-025",
         "BRULE-033"
@@ -10358,6 +11838,10 @@
       "domain_id": "DOM-23",
       "br_id": "BR-135-02",
       "br_title": "Atomic Salt-Shredding, Mutable Artifact Purge, and Intact Audit/Ledger Continuity",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PERFORMANCE_HYPOTHESIS"
+      ],
       "brule_ids": [
         "BRULE-028",
         "BRULE-033",
@@ -10385,10 +11869,15 @@
       "domain_id": "DOM-23",
       "br_id": "BR-135-03",
       "br_title": "Legal-Hold Exemption Precedence and Post-Restore Tombstone Enforcement",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "REGULATORY_ASSUMPTION"
+      ],
       "brule_ids": [
         "BRULE-033",
         "BRULE-053",
-        "BRULE-055"
+        "BRULE-055",
+        "BRULE-028"
       ],
       "bwf_ids": [
         "BWF-12",
@@ -10414,6 +11903,10 @@
       "domain_id": "DOM-23",
       "br_id": "BR-136-01",
       "br_title": "Pre-Egress Coreference-Preserving Placeholder Substitution and RAM-Only Custody",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "CANDIDATE_TECHNICAL_MECHANISM"
+      ],
       "brule_ids": [
         "BRULE-025",
         "BRULE-026"
@@ -10441,6 +11934,9 @@
       "domain_id": "DOM-23",
       "br_id": "BR-136-02",
       "br_title": "Split-Chunk-Safe UTF-8 Streaming and Tool-Argument Rehydration",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-027"
       ],
@@ -10465,6 +11961,9 @@
       "domain_id": "DOM-23",
       "br_id": "BR-136-03",
       "br_title": "Fail-Closed Scanner Fault Handling and Epistemic Scope Disclosure",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-026",
         "BRULE-029",
@@ -10491,6 +11990,11 @@
       "domain_id": "DOM-23",
       "br_id": "BR-137-01",
       "br_title": "Dual-Custody Public-Key-Encrypted WORM Archival With Sequence Continuity",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "REGULATORY_ASSUMPTION",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-025",
         "BRULE-031",
@@ -10519,6 +12023,9 @@
       "domain_id": "DOM-23",
       "br_id": "BR-137-02",
       "br_title": "Fail-Closed Regulated Delivery Gate on WORM Sink Unavailability",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-033",
         "BRULE-048"
@@ -10545,6 +12052,10 @@
       "domain_id": "DOM-23",
       "br_id": "BR-137-03",
       "br_title": "Precedence Over TTL Retention, GDPR Salt-Shredding, and Tenant Purge Until Dual Release",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "REGULATORY_ASSUMPTION"
+      ],
       "brule_ids": [
         "BRULE-031",
         "BRULE-033"
@@ -10571,6 +12082,11 @@
       "domain_id": "DOM-23",
       "br_id": "BR-138-01",
       "br_title": "Jurisdiction-Pinned Sovereign Data-Plane Cells With 4-Hour WAN Partition Survival",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PERFORMANCE_HYPOTHESIS",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-025",
         "BRULE-029",
@@ -10600,6 +12116,10 @@
       "domain_id": "DOM-23",
       "br_id": "BR-138-02",
       "br_title": "Mathematically Conserved Regional Budget Envelopes and Zero Cross-Border Trace Replication",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-017",
         "BRULE-019",
@@ -10631,6 +12151,9 @@
       "domain_id": "DOM-23",
       "br_id": "BR-138-03",
       "br_title": "Explicit Architectural Separation Across Clusters, Sovereign Cells, and Fleet Instances",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-034",
         "BRULE-058"
@@ -10658,6 +12181,11 @@
       "domain_id": "DOM-24",
       "br_id": "BR-139-01",
       "br_title": "Single-Kernel Metadata-Only Historical Traffic Replay",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT",
+        "PERFORMANCE_HYPOTHESIS"
+      ],
       "brule_ids": [
         "BRULE-001",
         "BRULE-013",
@@ -10687,6 +12215,9 @@
       "domain_id": "DOM-24",
       "br_id": "BR-139-02",
       "br_title": "Explicit Payload-Dependent Uncertainty Bounds & Shadow Canary Handoff",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-017",
         "BRULE-052"
@@ -10713,6 +12244,10 @@
       "domain_id": "DOM-24",
       "br_id": "BR-139-03",
       "br_title": "Tenant RLS Isolation, Bounded Resource Quotas & Watermarked Truncation",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-029",
         "BRULE-030",
@@ -10740,6 +12275,10 @@
       "domain_id": "DOM-24",
       "br_id": "BR-140-01",
       "br_title": "Indexed 8-Layer Dependency Graph & Compliant-Failover Cut-Set Classification",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-001",
         "BRULE-013",
@@ -10769,6 +12308,9 @@
       "domain_id": "DOM-24",
       "br_id": "BR-140-02",
       "br_title": "Non-Blocking Emergency Containment Priority Over Blast-Radius Preview",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-028",
         "BRULE-051"
@@ -10795,6 +12337,10 @@
       "domain_id": "DOM-24",
       "br_id": "BR-140-03",
       "br_title": "Accessible Topology Explorer & 1-Click Pre-Mutation Graceful Drain",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-049",
         "BRULE-050"
@@ -10821,6 +12367,10 @@
       "domain_id": "DOM-24",
       "br_id": "BR-141-01",
       "br_title": "Hermetic Loopback-Only Fault Injection Blocked From Live External Targets",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "CANDIDATE_TECHNICAL_MECHANISM"
+      ],
       "brule_ids": [
         "BRULE-059",
         "BRULE-060"
@@ -10847,6 +12397,10 @@
       "domain_id": "DOM-24",
       "br_id": "BR-141-02",
       "br_title": "Reproducible JCS + Ed25519 Drill Attestation Receipts & Offline Verification",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-035",
         "BRULE-049"
@@ -10873,6 +12427,10 @@
       "domain_id": "DOM-24",
       "br_id": "BR-141-03",
       "br_title": "Operator RBAC Restriction, Load Bulkheads & Crash-Safe Orphan Sweep",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PERFORMANCE_HYPOTHESIS"
+      ],
       "brule_ids": [
         "BRULE-059",
         "BRULE-060"
@@ -10898,6 +12456,10 @@
       "domain_id": "DOM-24",
       "br_id": "BR-142-01",
       "br_title": "Indexed O(k_matching) Partition-Pruned Exposure Queries (Loop #18 Fix)",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-030",
         "BRULE-051",
@@ -10928,6 +12490,10 @@
       "domain_id": "DOM-24",
       "br_id": "BR-142-02",
       "br_title": "JCS-Signed Forensic Timelines With Cold-Boundary Honesty & Pseudonymity",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "CANDIDATE_TECHNICAL_MECHANISM"
+      ],
       "brule_ids": [
         "BRULE-025",
         "BRULE-033",
@@ -10958,6 +12524,9 @@
       "domain_id": "DOM-24",
       "br_id": "BR-142-03",
       "br_title": "End-to-End Incident Containment & Recovery Lifecycle Tracking",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-048",
         "BRULE-051"
@@ -10986,6 +12555,10 @@
       "domain_id": "DOM-25",
       "br_id": "BR-143-01",
       "br_title": "Atomic Secret-Free Revision History & Semantic Side-by-Side Diffing",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-050",
         "BRULE-054"
@@ -11012,6 +12585,10 @@
       "domain_id": "DOM-25",
       "br_id": "BR-143-02",
       "br_title": "Forward-Only If-Match Rollback Enforcing Non-Resurrection Invariants",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-028",
         "BRULE-029",
@@ -11045,6 +12622,9 @@
       "domain_id": "DOM-25",
       "br_id": "BR-143-03",
       "br_title": "Embedded Pre-Rollback What-If & 8-Layer SPOF Safety Checks",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-049",
         "BRULE-052",
@@ -11072,6 +12652,10 @@
       "domain_id": "DOM-25",
       "br_id": "BR-144-01",
       "br_title": "Transactional Dual-Engine Database Reconciliation & Idempotency",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-029",
         "BRULE-049",
@@ -11099,6 +12683,10 @@
       "domain_id": "DOM-25",
       "br_id": "BR-144-02",
       "br_title": "Secret-Free Exports & Parse-Time Plaintext Secret Rejection",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "CANDIDATE_TECHNICAL_MECHANISM"
+      ],
       "brule_ids": [
         "BRULE-054"
       ],
@@ -11125,6 +12713,10 @@
       "domain_id": "DOM-25",
       "br_id": "BR-144-03",
       "br_title": "Server-Side Dry-Run, Drift Detection, 3-Way Conflict Fencing & Opt-In Prune",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-031",
         "BRULE-053"
@@ -11152,6 +12744,10 @@
       "domain_id": "DOM-25",
       "br_id": "BR-145-01",
       "br_title": "Complete CRUD, ETag Concurrency & Import Parity Across Admin Resources",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-029",
         "BRULE-049",
@@ -11179,6 +12775,9 @@
       "domain_id": "DOM-25",
       "br_id": "BR-145-02",
       "br_title": "Zero Plaintext Secrets in Terraform State via Vault Slots & Ephemeral Inputs",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-054"
       ],
@@ -11203,6 +12802,10 @@
       "domain_id": "DOM-25",
       "br_id": "BR-145-03",
       "br_title": "HCL Export Migration Helper & Signed Air-Gap Provider Mirror Bundle",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-049",
         "BRULE-054"
@@ -11228,6 +12831,12 @@
       "domain_id": "DOM-25",
       "br_id": "BR-146-01",
       "br_title": "Optional K8s Operator & Versioned CRDs With Zero Core K8s Dependency",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT",
+        "CANDIDATE_TECHNICAL_MECHANISM",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-049",
         "BRULE-060"
@@ -11254,6 +12863,9 @@
       "domain_id": "DOM-25",
       "br_id": "BR-146-02",
       "br_title": "Strict Namespace-to-Project Multi-Tenant Fence & Secretless WIF Default",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-029",
         "BRULE-030",
@@ -11283,6 +12895,9 @@
       "domain_id": "DOM-25",
       "br_id": "BR-147-01",
       "br_title": "Signed Pure-Declarative SOLUTION_PACK Schema & @sha256 Dependency Pinning",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-044",
         "BRULE-046",
@@ -11311,6 +12926,9 @@
       "domain_id": "DOM-25",
       "br_id": "BR-147-02",
       "br_title": "Host-Rendered Astryx Blueprint Wizard & Atomic Dual-Engine Plan/Apply",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-045",
         "BRULE-047",
@@ -11338,6 +12956,9 @@
       "domain_id": "DOM-25",
       "br_id": "BR-147-03",
       "br_title": "Governed 3-Way Drift-Aware Pack Upgrades & Non-Clobbering Removal",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-047",
         "BRULE-053"
@@ -11364,6 +12985,9 @@
       "domain_id": "DOM-25",
       "br_id": "BR-148-01",
       "br_title": "Secretless CI OIDC Pre-Merge Plan, SPOF & Metadata What-If Gate",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-030",
         "BRULE-052",
@@ -11394,6 +13018,9 @@
       "domain_id": "DOM-25",
       "br_id": "BR-148-02",
       "br_title": "Redacted PR Comments With Explicit Uncertainty Disclosures & Offline Lint",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-046",
         "BRULE-052",
@@ -11424,6 +13051,10 @@
       "domain_id": "DOM-26",
       "br_id": "BR-149-01",
       "br_title": "Offline-by-Default Posture, Prominent Zero-Telemetry Opt-In & Offline Import",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-050",
         "BRULE-056"
@@ -11454,6 +13085,9 @@
       "domain_id": "DOM-26",
       "br_id": "BR-149-02",
       "br_title": "Four-Component Compatibility Matrix & Dual-Engine Upgrade Preflight",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-049",
         "BRULE-056",
@@ -11483,6 +13117,9 @@
       "domain_id": "DOM-26",
       "br_id": "BR-149-03",
       "br_title": "Strict Prohibition on Automatic Binary Replacement or Production Restarts",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-056",
         "BRULE-060"
@@ -11511,6 +13148,10 @@
       "domain_id": "DOM-26",
       "br_id": "BR-150-01",
       "br_title": "Signed OSV TANPOPO-SA-* Feed, Semver/Digest Matching & Air-Gap Lockfile Scan",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-046",
         "BRULE-056"
@@ -11540,6 +13181,10 @@
       "domain_id": "DOM-26",
       "br_id": "BR-150-02",
       "br_title": "Explicitly Policy-Governed Auto-Quarantine & Guided 1-Click Remediation",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "PRESERVED_COMPATIBILITY_SECURITY_INVARIANT"
+      ],
       "brule_ids": [
         "BRULE-047",
         "BRULE-051",
@@ -11570,6 +13215,9 @@
       "domain_id": "DOM-26",
       "br_id": "BR-150-03",
       "br_title": "Deduplicated Multi-Channel Advisory Alerting & Staleness Visibility",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-048",
         "BRULE-050",
@@ -11599,6 +13247,11 @@
       "domain_id": "DOM-26",
       "br_id": "BR-151-01",
       "br_title": "Dormant-by-Default Pull/Heartbeat & Courier Fleet Registry Without Spoke Root Secrets",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "CANDIDATE_TECHNICAL_MECHANISM",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-054",
         "BRULE-057"
@@ -11625,6 +13278,9 @@
       "domain_id": "DOM-26",
       "br_id": "BR-151-02",
       "br_title": "Spoke Identity Revocation, Semantic Drift Detection & Transparent Liveness States",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-048",
         "BRULE-050",
@@ -11652,6 +13308,9 @@
       "domain_id": "DOM-26",
       "br_id": "BR-151-03",
       "br_title": "Explicit Architectural Separation of Clusters, Sovereign Cells & Fleet Spokes",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-058"
       ],
@@ -11676,10 +13335,15 @@
       "domain_id": "DOM-26",
       "br_id": "BR-152-01",
       "br_title": "Signed Secret-Free .tppromote Bundles & Typed Environment Slot Remapping",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-046",
         "BRULE-054",
-        "BRULE-057"
+        "BRULE-057",
+        "BRULE-031"
       ],
       "bwf_ids": [
         "BWF-24",
@@ -11706,6 +13370,9 @@
       "domain_id": "DOM-26",
       "br_id": "BR-152-02",
       "br_title": "Mandatory Eval, SPOF, What-If & Four-Eyes Promotion Gates",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-031",
         "BRULE-047",
@@ -11736,6 +13403,9 @@
       "domain_id": "DOM-26",
       "br_id": "BR-152-03",
       "br_title": "Spoke Execution Acknowledgments & Safe Non-Resurrecting Promotion Rollback",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-053",
         "BRULE-057"
@@ -11765,6 +13435,11 @@
       "domain_id": "DOM-26",
       "br_id": "BR-153-01",
       "br_title": "M-of-N Signed Scoped Directives & Spoke Restrictive-Only Invariant",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "CANDIDATE_TECHNICAL_MECHANISM",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-029",
         "BRULE-031",
@@ -11797,6 +13472,10 @@
       "domain_id": "DOM-26",
       "br_id": "BR-153-02",
       "br_title": "Replay Protection, Non-Blocking Containment & Signed Command Acknowledgment",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME",
+        "DEFERRED_ARCHITECTURE_EVALUATION_ITEM"
+      ],
       "brule_ids": [
         "BRULE-028",
         "BRULE-051",
@@ -11827,6 +13506,9 @@
       "domain_id": "DOM-26",
       "br_id": "BR-153-03",
       "br_title": "Offline Catch-Up Recovery & Transparent UNACKNOWLEDGED / DELAYED / OFFLINE Reporting",
+      "requirement_classes": [
+        "FOUNDER_APPROVED_PRODUCT_OUTCOME"
+      ],
       "brule_ids": [
         "BRULE-048",
         "BRULE-050",

@@ -107,7 +107,7 @@
     {
       "id": "BWF-04",
       "group": "G1",
-      "title": "Asynchronous Batch Job, DLP-Scanned File Upload & BATCH_ESCROW Settlement Lifecycle",
+      "title": "Asynchronous Batch Job, In-Boundary Pre-Egress File Inspection & BATCH_ESCROW Settlement Lifecycle",
       "linked_features": [
         "FEAT-006",
         "FEAT-037",
@@ -118,7 +118,7 @@
     {
       "id": "BWF-05",
       "group": "G1",
-      "title": "Realtime Session Token Brokering vs Governed BiDi WebSocket Proxy & Multimodal Media/OCR Execution",
+      "title": "Capability-Gated Realtime Session Brokering vs Governed BiDi Proxy & Multimodal Media/OCR Execution",
       "linked_features": [
         "FEAT-127",
         "FEAT-128",
@@ -272,7 +272,7 @@
     {
       "id": "BWF-12",
       "group": "G3",
-      "title": "Coordinated GDPR Subject Salt-Shredding, Tenant Crypto-Shredding, Backup Tombstones & WORM Legal-Hold Precedence",
+      "title": "Scoped WORM Legal-Hold Check, Non-Blanket Subject Salt-Shredding, Tenant Crypto-Shredding & Backup Tombstones",
       "linked_features": [
         "FEAT-042",
         "FEAT-044",
@@ -293,7 +293,7 @@
     {
       "id": "BWF-13",
       "group": "G3",
-      "title": "Recipient-Public-Key (HPKE) Failure Capsule Capture & Offline Owner-Key Decryption",
+      "title": "Bounded Recipient-Public-Key Failure Capsule Capture & Offline Owner-Key Decryption (DEC-CAND-13=A)",
       "linked_features": [
         "FEAT-047",
         "FEAT-134"
@@ -774,6 +774,8 @@
         "AC-125-02",
         "AC-125-03",
         "AC-125-04",
+        "AC-125-05",
+        "AC-125-06",
         "AC-126-01",
         "AC-126-02",
         "AC-126-03",
@@ -796,7 +798,8 @@
       "linked_ac_ids": [
         "AC-127-01",
         "AC-127-02",
-        "AC-127-03"
+        "AC-127-03",
+        "AC-127-04"
       ]
     },
     {
@@ -822,9 +825,11 @@
         "AC-128-03",
         "AC-128-04",
         "AC-128-05",
+        "AC-128-06",
         "AC-129-01",
         "AC-129-02",
-        "AC-129-03"
+        "AC-129-03",
+        "AC-129-04"
       ]
     },
     {
@@ -925,6 +930,7 @@
         "AC-035-01",
         "AC-035-02",
         "AC-035-03",
+        "AC-035-04",
         "AC-092-01",
         "AC-092-02",
         "AC-092-03"
@@ -1072,6 +1078,7 @@
         "BR-033-01",
         "BR-033-03",
         "BR-035-02",
+        "BR-035-03",
         "BR-036-02",
         "BR-036-03",
         "BR-037-01",
@@ -1115,7 +1122,9 @@
         "BR-117-01",
         "BR-117-02",
         "BR-125-01",
+        "BR-125-02",
         "BR-125-03",
+        "BR-127-01",
         "BR-127-02",
         "BR-127-03",
         "BR-128-01",
@@ -1139,10 +1148,12 @@
         "AC-031-03",
         "AC-033-03",
         "AC-035-02",
+        "AC-035-04",
         "AC-036-03",
         "AC-037-01",
         "AC-037-02",
         "AC-037-03",
+        "AC-037-04",
         "AC-038-01",
         "AC-038-02",
         "AC-038-03",
@@ -1159,6 +1170,7 @@
         "AC-043-01",
         "AC-043-02",
         "AC-043-03",
+        "AC-043-04",
         "AC-044-01",
         "AC-046-03",
         "AC-048-03",
@@ -1175,9 +1187,13 @@
         "AC-117-03",
         "AC-125-01",
         "AC-125-02",
+        "AC-125-05",
+        "AC-125-06",
         "AC-127-02",
+        "AC-127-04",
         "AC-128-01",
         "AC-128-02",
+        "AC-128-06",
         "AC-129-01",
         "AC-129-02",
         "AC-138-02"
@@ -1373,6 +1389,7 @@
         "AC-054-01",
         "AC-054-02",
         "AC-054-03",
+        "AC-054-04",
         "AC-055-01",
         "AC-055-02",
         "AC-055-03",
@@ -1396,6 +1413,7 @@
         "AC-128-04",
         "AC-129-01",
         "AC-129-03",
+        "AC-129-04",
         "AC-133-02",
         "AC-136-01",
         "AC-136-02",
@@ -1532,6 +1550,7 @@
         "FEAT-065",
         "FEAT-068",
         "FEAT-070",
+        "FEAT-074",
         "FEAT-088",
         "FEAT-095",
         "FEAT-096",
@@ -1556,6 +1575,8 @@
         "BR-068-02",
         "BR-068-03",
         "BR-070-02",
+        "BR-074-02",
+        "BR-074-03",
         "BR-088-01",
         "BR-095-02",
         "BR-096-01",
@@ -1586,6 +1607,7 @@
         "AC-068-02",
         "AC-068-03",
         "AC-070-02",
+        "AC-074-04",
         "AC-088-03",
         "AC-095-03",
         "AC-096-01",
@@ -1682,6 +1704,7 @@
         "AC-074-01",
         "AC-074-02",
         "AC-074-03",
+        "AC-074-04",
         "AC-089-01",
         "AC-096-02",
         "AC-126-03",

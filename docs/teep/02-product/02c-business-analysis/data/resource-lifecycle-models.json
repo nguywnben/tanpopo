@@ -120,19 +120,21 @@
     },
     {
       "id": "LC-05",
-      "resource": "Budget Ledger & Request Reservation / Escrow",
+      "resource": "Budget Ledger, Reservation/Escrow, Gateway Settlement & Vendor Invoice Reconciliation",
       "states": [
         "RESERVATION_HELD",
         "ESCROW_ACTIVE",
+        "RELEASED_ABORTED",
         "SETTLED_ACTUAL",
         "SETTLED_ESTIMATED",
         "SETTLED_UNRECONCILED",
-        "RELEASED_ABORTED",
-        "RECONCILED_FINAL"
+        "PERIOD_SEALED_GATEWAY_METERED",
+        "INVOICE_RECONCILED",
+        "INVOICE_VARIANCE_FLAGGED"
       ],
       "terminal_states": [
-        "RECONCILED_FINAL",
-        "RELEASED_ABORTED"
+        "RELEASED_ABORTED",
+        "INVOICE_RECONCILED"
       ],
       "governed_features": [
         "FEAT-001",
@@ -158,10 +160,10 @@
         "VALIDATING",
         "QUEUED",
         "IN_PROGRESS",
+        "CANCELLING",
         "FINALIZING",
         "COMPLETED",
         "FAILED",
-        "CANCELLING",
         "CANCELLED",
         "EXPIRED"
       ],
@@ -177,12 +179,12 @@
     },
     {
       "id": "LC-07",
-      "resource": "Tenant Uploaded File (/v1/files)",
+      "resource": "Tenant Uploaded File (/v1/files \u2014 In-Boundary Pre-Egress Inspected)",
       "states": [
-        "UPLOADING",
+        "UPLOADING_STAGED",
         "DLP_SCANNING",
-        "READY",
         "QUARANTINED_DLP",
+        "READY",
         "EXPIRING",
         "SHREDDED_DELETED"
       ],
@@ -195,21 +197,23 @@
     },
     {
       "id": "LC-08",
-      "resource": "Realtime Session & Multimodal Async Media Job",
+      "resource": "Realtime Session (Connect Token vs Active Session) & Multimodal Async Media Job",
       "states": [
-        "TOKEN_ISSUED_OR_CONNECTING",
+        "CONNECT_TOKEN_ISSUED",
         "ACTIVE_STREAMING_OR_RENDERING",
         "CLOSING_SETTLING",
         "COMPLETED",
         "TERMINATED_POLICY",
         "FAILED",
-        "EXPIRED"
+        "CONNECT_TOKEN_EXPIRED_UNREDEEMED",
+        "ASSET_TTL_EXPIRED"
       ],
       "terminal_states": [
         "COMPLETED",
         "TERMINATED_POLICY",
         "FAILED",
-        "EXPIRED"
+        "CONNECT_TOKEN_EXPIRED_UNREDEEMED",
+        "ASSET_TTL_EXPIRED"
       ],
       "governed_features": [
         "FEAT-127",
@@ -237,12 +241,12 @@
     },
     {
       "id": "LC-10",
-      "resource": "Organization, OrgUnit & Subject Privacy State",
+      "resource": "Organization, OrgUnit & Subject Operational / Erasure State (Orthogonal to LC-12 Scoped Holds)",
       "states": [
         "PROVISIONING",
         "ACTIVE",
         "SUSPENDED",
-        "LEGAL_HOLD_FROZEN",
+        "OFFBOARDING_SCOPED_HOLD_RETAINED",
         "DELETING_FENCED",
         "CRYPTO_SHREDDED_TOMBSTONED"
       ],
@@ -282,10 +286,11 @@
     },
     {
       "id": "LC-12",
-      "resource": "WORM Legal-Hold Matter & Archive Record",
+      "resource": "Scoped WORM Legal-Hold Matter & Archive Record (Matter/Custodian/Project/Class/Window Bounded)",
       "states": [
-        "PROPOSED",
+        "PROPOSED_SCOPED",
         "DUAL_CUSTODY_ACTIVE",
+        "PERIODIC_REVIEW_DUE",
         "RELEASE_PENDING_SECOND_APPROVER",
         "RELEASED_RETENTION_RESUMED",
         "EXPIRED_PURGED"
@@ -510,10 +515,12 @@
     },
     {
       "id": "LC-21",
-      "resource": "Cluster Node, Backup Artifact & Chaos Drill",
+      "resource": "Cluster Node, Sovereign Regional Cell (FEAT-138), Backup Artifact & Chaos Drill",
       "states": [
         "PREFLIGHT",
         "READY_SERVING",
+        "WAN_PARTITIONED_AUTONOMOUS",
+        "RECONCILING",
         "DEGRADED",
         "MAINTENANCE_DRAINING",
         "STOPPED_TOMBSTONED",
@@ -538,9 +545,14 @@
     },
     {
       "id": "LC-22",
-      "resource": "Security Advisory & Managed Fleet Spoke / Directive",
+      "resource": "Security Incident/Forensic Dossier (FEAT-142), Advisory & Managed Fleet Spoke / Directive",
       "states": [
         "ENROLLED_HEALTHY",
+        "DETECTED",
+        "CONTAINED",
+        "REMEDIATING",
+        "RECOVERY_VERIFIED",
+        "DOSSIER_SEALED",
         "DRIFT_DETECTED",
         "DELAYED_HEARTBEAT",
         "OFFLINE_AIRGAPPED",
@@ -549,6 +561,8 @@
         "IDENTITY_REVOKED"
       ],
       "terminal_states": [
+        "RECOVERY_VERIFIED",
+        "DOSSIER_SEALED",
         "IDENTITY_REVOKED"
       ],
       "governed_features": [

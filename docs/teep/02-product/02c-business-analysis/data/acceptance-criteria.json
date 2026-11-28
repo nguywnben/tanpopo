@@ -1,5 +1,5 @@
 {
-  "acceptance_criteria_count": 470,
+  "acceptance_criteria_count": 480,
   "acceptance_criteria": [
     {
       "ac_id": "AC-001-01",
@@ -192,7 +192,7 @@
       "review_group": "G1",
       "scenario_type": "NEGATIVE",
       "title": "Unapproved Hosted Remote MCP Tool Block Rejected Before Egress",
-      "given_when_then": "Given a project policy enforcing `DEC-003` MCP plane governance, When a caller submits `POST /v1/responses` with `tools: [{type: 'mcp', server_url: 'https://ext.example/mcp'}]`, Then Tanpopo blocks the request pre-egress with `HTTP 403 hosted_mcp_bypass_prohibited` and logs a redacted security event.",
+      "given_when_then": "Given a project policy enforcing `DEC-003` MCP plane governance, When a caller submits `POST /v1/responses` with `tools: [{type: 'mcp', server_url: 'https://ext.example/mcp'}]`, Then Tanpopo blocks the request pre-egress with `HTTP 403` (`remote_mcp_bypass_denied` `[DESIGN_PROPOSAL]`, unified with `FEAT-057`), transmits `0` bytes upstream, and logs a redacted security event.",
       "verifies_br_ids": [
         "BR-003-02"
       ],
@@ -386,14 +386,15 @@
       "domain_id": "DOM-01",
       "review_group": "G1",
       "scenario_type": "NEGATIVE",
-      "title": "Concurrent In-Flight Retry Receives HTTP 409 While Transient 503 Releases Lock",
-      "given_when_then": "Given Request 1 with `Idempotency-Key: 'job-4402'` is currently awaiting upstream completion, When concurrent Request 2 arrives with the same key, Then Request 2 receives `HTTP 409`; and if Request 1 subsequently fails with upstream `503`, Then the lock is released so Request 3 succeeds cleanly.",
+      "title": "Pre-Dispatch Rejection Releases Lock/Hold While Post-Dispatch Indeterminate Timeout Retains Conservative Accounting",
+      "given_when_then": "Given Request A with `Idempotency-Key: 'k1'` rejected pre-dispatch (`0` bytes sent upstream) and Request B with `Idempotency-Key: 'k2'` experiencing an upstream `504` gateway timeout AFTER prompt dispatch without vendor usage counters, When both terminate, Then Request A transitions to `RELEASED_ABORTED` and frees `'k1'` for clean retry, whereas Request B preserves conservative `SETTLED_UNRECONCILED` / `SETTLED_ESTIMATED` accounting and marks `'k2'` `INDETERMINATE_CONFLICT` (`never releasing post-dispatch exposure as 0 spend`, `BRULE-018`).",
       "verifies_br_ids": [
         "BR-006-02"
       ],
       "verifies_rule_ids": [
         "BRULE-011",
-        "BRULE-014"
+        "BRULE-014",
+        "BRULE-018"
       ],
       "journey_ids": [
         "UJ-01",
@@ -1367,7 +1368,7 @@
       "review_group": "G1",
       "scenario_type": "NEGATIVE",
       "title": "EU-Domiciled Org Automatically Blocks EU-Restricted Community Weights Without Waiver",
-      "given_when_then": "Given Organization E configures `org_domicile_jurisdictions: ['EU']` and attempts to activate or route to a self-hosted Llama 4 deployment whose catalog license carries `restricted_domiciles: ['EU']`, When evaluated without a legal waiver, Then onboarding/routing fails closed with `model_license_jurisdiction_restricted` (`PRUNED_MODEL_LICENSE_POLICY` in Route Explain).",
+      "given_when_then": "Given Organization E configures `domicile_jurisdiction: 'EU'` and attempts to activate or route to a self-hosted Llama 4 deployment whose catalog license carries `restricted_jurisdictions: ['EU']`, When evaluated without a legal waiver, Then onboarding/routing fails closed with `HTTP 403` (`model_license_denied` `[DESIGN_PROPOSAL]`, `PRUNED_MODEL_LICENSE_POLICY` in Route Explain, unified with `FEAT-073`).",
       "verifies_br_ids": [
         "BR-023-01",
         "BR-023-02"
@@ -1937,14 +1938,15 @@
       "domain_id": "DOM-04",
       "review_group": "G2",
       "scenario_type": "NEGATIVE",
-      "title": "Escalation to Pricier Fallback Blocked When Remaining Budget Cannot Cover Incremental Hold",
-      "given_when_then": "Given a project with `2,000 micro-USD` remaining budget where Primary reserves `1,500 micro-USD` and fails pre-first-token while Fallback #1 requires `4,000 micro-USD`, When Failover Executor evaluates Fallback #1, Then it blocks unbudgeted dispatch, releases the `1,500 micro-USD` hold, and returns `HTTP 429 project_budget_exceeded`.",
+      "title": "Exhausted Failover Chain Distinguishes Zero-Execution Rejections From Post-Dispatch Timeout Exposure",
+      "given_when_then": "Given a 3-target failover chain where Primary and Secondary reject pre-execution (`429` overload with `0` upstream compute) and Tertiary fails pre-dispatch, Then `100%` of the hold transitions to `RELEASED_ABORTED`; conversely, if Tertiary times out (`504`) AFTER prompt bytes were transmitted without usage confirmation, Then Tanpopo records conservative `SETTLED_UNRECONCILED`/`SETTLED_ESTIMATED` exposure rather than releasing to zero (`BRULE-018`).",
       "verifies_br_ids": [
         "BR-031-03"
       ],
       "verifies_rule_ids": [
         "BRULE-017",
-        "BRULE-019"
+        "BRULE-019",
+        "BRULE-018"
       ],
       "journey_ids": [
         "UJ-10",
@@ -2193,13 +2195,33 @@
       ]
     },
     {
+      "ac_id": "AC-035-04",
+      "feature_id": "FEAT-035",
+      "domain_id": "DOM-05",
+      "review_group": "G2",
+      "scenario_type": "NEGATIVE",
+      "title": "Cancelled Hedge Loser Leg With Post-Dispatch Unknown or Incurred Usage Never Releases to Zero",
+      "given_when_then": "Given Secondary Leg #2 wins first-token lock after Primary Leg #1 already transmitted prompt bytes upstream, When Leg #1 cancels and either reports `500` prefill tokens or drops TCP without usage confirmation, Then Tanpopo settles `SETTLED_ACTUAL` (`500` tokens) or conservative `SETTLED_ESTIMATED`/`SETTLED_UNRECONCILED` from `hold(Leg #1)` rather than releasing `hold(Leg #1)` as `0` spend (`BRULE-015`, `BRULE-018`).",
+      "verifies_br_ids": [
+        "BR-035-03"
+      ],
+      "verifies_rule_ids": [
+        "BRULE-015",
+        "BRULE-018"
+      ],
+      "journey_ids": [
+        "UJ-09",
+        "UJ-11"
+      ]
+    },
+    {
       "ac_id": "AC-036-01",
       "feature_id": "FEAT-036",
       "domain_id": "DOM-05",
       "review_group": "G2",
       "scenario_type": "POSITIVE",
-      "title": "Rolling Multi-Pod Restart Under Continuous Streaming Load Drops Zero Requests",
-      "given_when_then": "Given a multi-pod HA cluster behind a load balancer serving continuous synchronous and 30-second SSE streaming traffic with `--prestop-wait 5s --drain-timeout 120s`, When pods undergo sequential rolling `SIGTERM` restarts, Then `0` requests are dropped at the LB boundary and 100% of completed stream settlements persist in PostgreSQL (`COND-PO-01`).",
+      "title": "Rolling 4-Pod Upgrade Fence Completes Active SSE Streams With Zero Dropped Requests (RR-020 / NFR-010)",
+      "given_when_then": "Given 4 HA Data-Plane pods serving concurrent SSE and WebSocket traffic (`remediating RC9's 1/575 [0.17%] drop under RR-020 / NFR-010`), When pods roll sequentially with `/readyz -> 503` preStop propagation delay and bounded stream drain, Then `0` in-flight streams truncate without completion or structured drain framing (`[HYPOTHESIS]` target) and `100%` of settlements flush before exit.",
       "verifies_br_ids": [
         "BR-036-01",
         "BR-036-02",
@@ -2261,7 +2283,7 @@
       "review_group": "G2",
       "scenario_type": "POSITIVE",
       "title": "Concurrent Burst Against Tight Hard Cap Blocks Overspend Pre-Dispatch & Refunds Unused Hold",
-      "given_when_then": "Given a project hard budget with `10,000 micro-USD` remaining where each call reserves `3,000 micro-USD` (`PROJECTED`) and consumes `1,200 micro-USD` (`ACTUAL`), When 50 concurrent calls arrive simultaneously, Then at most 3 calls admit initially, excess racing calls receive `HTTP 429 (`project_budget_exceeded`)` pre-dispatch, and `1,800 micro-USD` unused hold per call refunds immediately upon stream completion.",
+      "given_when_then": "Given a project hard budget with `10,000 micro-USD` remaining where each call reserves `3,000 micro-USD` (`PROJECTED`) and consumes `1,200 micro-USD` (`ACTUAL`), When 50 concurrent calls arrive simultaneously, Then at most 3 calls admit initially, excess racing calls receive `HTTP 429` (`project_budget_exceeded`) pre-dispatch, and `1,800 micro-USD` unused hold per call refunds immediately upon stream completion.",
       "verifies_br_ids": [
         "BR-037-01",
         "BR-037-02"
@@ -2280,8 +2302,8 @@
       "domain_id": "DOM-06",
       "review_group": "G2",
       "scenario_type": "POSITIVE",
-      "title": "Pre-First-Token Failure Releases 100% Hold While Mid-Stream Abort Settles ESTIMATED Honesty",
-      "given_when_then": "Given Call A failing pre-first-token (`HTTP 503`) and Call B disconnecting after receiving 90 streamed tokens without vendor usage trailers, When both terminate, Then Call A transitions to `RELEASED_ABORTED` (`0` charge) and Call B settles `SETTLED_ESTIMATED` for prompt + 90 tokens while closing the upstream socket immediately.",
+      "title": "Pre-Dispatch Failure Releases Hold While Post-Dispatch Timeout or Mid-Stream Abort Preserves Conservative Settlement",
+      "given_when_then": "Given Call A rejected pre-dispatch (`0` bytes sent upstream), Call B disconnecting mid-stream after 90 tokens without vendor usage trailers, and Call C timing out (`504`) after sending a 50k-token prompt with unknown upstream execution, When all three terminate, Then Call A transitions to `RELEASED_ABORTED` (`0` charge), Call B settles `SETTLED_ESTIMATED` for prompt + 90 tokens, and Call C preserves conservative `SETTLED_UNRECONCILED` / `SETTLED_ESTIMATED` accounting (`never releasing post-dispatch failure as 0`).",
       "verifies_br_ids": [
         "BR-037-02",
         "BR-037-03"
@@ -2316,13 +2338,33 @@
       ]
     },
     {
+      "ac_id": "AC-037-04",
+      "feature_id": "FEAT-037",
+      "domain_id": "DOM-06",
+      "review_group": "G2",
+      "scenario_type": "NEGATIVE",
+      "title": "Duplicate Settlement Race Across Stream Close, Webhook & Orphan Reaper Settles At Most Once",
+      "given_when_then": "Given an active reservation `resv_01J9` where stream teardown, delayed usage callback, and crash-recovery reaper race concurrently to finalize `resv_01J9`, When settlement executes under `-race` on SQLite and PostgreSQL, Then exactly `1` immutable `usage_settlements` debit commits (`0` duplicate charges).",
+      "verifies_br_ids": [
+        "BR-037-02",
+        "BR-037-03"
+      ],
+      "verifies_rule_ids": [
+        "BRULE-017",
+        "BRULE-019"
+      ],
+      "journey_ids": [
+        "UJ-11"
+      ]
+    },
+    {
       "ac_id": "AC-038-01",
       "feature_id": "FEAT-038",
       "domain_id": "DOM-06",
       "review_group": "G2",
       "scenario_type": "POSITIVE",
       "title": "Parent OrgUnit Hard Cap Blocks Spend Even When Child Project & Principal Have Remaining Headroom",
-      "given_when_then": "Given an `ORG_UNIT` budget with `0 micro-USD` remaining and a child `PROJECT` + `PRINCIPAL` budget each having `50,000,000 micro-USD` remaining, When a caller in that `PROJECT` dispatches a request, Then Tanpopo rejects the call pre-dispatch with `HTTP 429 (`project_budget_exceeded`)` identifying the `ORG_UNIT` cap, and `FinOpsPage` renders localized scope names in all 15 locales (`PG-003`).",
+      "given_when_then": "Given an `ORG_UNIT` budget with `0 micro-USD` remaining and a child `PROJECT` + `PRINCIPAL` budget each having `50,000,000 micro-USD` remaining, When a caller in that `PROJECT` dispatches a request, Then Tanpopo rejects the call pre-dispatch with `HTTP 429` (`project_budget_exceeded`) identifying the `ORG_UNIT` cap, and `FinOpsPage` renders localized scope names in all 15 locales (`PG-003`).",
       "verifies_br_ids": [
         "BR-038-01",
         "BR-038-03"
@@ -2682,6 +2724,27 @@
       ]
     },
     {
+      "ac_id": "AC-043-04",
+      "feature_id": "FEAT-043",
+      "domain_id": "DOM-06",
+      "review_group": "G2",
+      "scenario_type": "POSITIVE",
+      "title": "Delayed Vendor Invoice Import Reconciles Against Gateway-Settled Spend Without Rewriting Ledger Rows",
+      "given_when_then": "Given Period `2026-11` has `12,400,000 micro-USD` usage-derived gateway-settled spend (`12,000,000 ACTUAL` + `400,000 ESTIMATED/UNRECONCILED`) sealed under `FEAT-042` (`PERIOD_SEALED_GATEWAY_METERED`), When the delayed cloud vendor `FOCUS`/CUR invoice arrives `48h` later billing `12,430,000 micro-USD` from non-cancellable upstream continuation, Then `FEAT-043` records `30,000 micro-USD` invoice variance separately (`INVOICE_VARIANCE_FLAGGED` -> `INVOICE_RECONCILED`) without mutating historical `usage_settlements` rows.",
+      "verifies_br_ids": [
+        "BR-043-01",
+        "BR-043-02"
+      ],
+      "verifies_rule_ids": [
+        "BRULE-006",
+        "BRULE-017",
+        "BRULE-018"
+      ],
+      "journey_ids": [
+        "UJ-11"
+      ]
+    },
+    {
       "ac_id": "AC-044-01",
       "feature_id": "FEAT-044",
       "domain_id": "DOM-07",
@@ -2991,7 +3054,7 @@
       "review_group": "G3",
       "scenario_type": "POSITIVE",
       "title": "Constant-Time Authenticated Scrape Endpoint With CLI Flag and Listener Isolation Parity (Positive Verification)",
-      "given_when_then": "GIVEN `tanpopo serve` started with `--metrics-scrape-token-file` and `--admin-listen=127.0.0.1:9091` WHEN Prometheus scrapes `http://127.0.0.1:9091/metrics` with the valid token and rotates the file in place THEN scrapes return `200 OK` before and after rotation without process restart, while `tanpopo serve --help` documents both flags (`PG-009` closed).",
+      "given_when_then": "GIVEN `tanpopo serve` started with `--metrics-scrape-token-file` and `--admin-listen=127.0.0.1:9091` WHEN Prometheus scrapes `http://127.0.0.1:9091/metrics` with the valid token and rotates the file in place THEN scrapes return `200 OK` before and after rotation without process restart, while `tanpopo serve --help` documents both flags (targeting `PG-009` remediation).",
       "verifies_br_ids": [
         "BR-049-01"
       ],
@@ -3029,7 +3092,7 @@
       "review_group": "G3",
       "scenario_type": "NEGATIVE",
       "title": "Startup-Enforced Bounded Label Cardinality Guard (Negative Verification)",
-      "given_when_then": "GIVEN a simulated DNS-rebinding or HTTP 302 redirect targeting `169.254.169.254` during an outbound probe WHEN `SSRFGuardDialer` blocks the socket at connect time THEN `tanpopo_egress_ssrf_blocked_total{stage=\"dial_control\"}` increments by `1` (`RR-022` closed) with `0` high-cardinality URL/IP labels emitted.",
+      "given_when_then": "GIVEN a simulated DNS-rebinding or HTTP 302 redirect targeting `169.254.169.254` during an outbound probe WHEN `SSRFGuardDialer` blocks the socket at connect time THEN `tanpopo_egress_ssrf_blocked_total{stage=\"dial_control\"}` increments by `1` (targeting `RR-022` remediation) with `0` high-cardinality URL/IP labels emitted.",
       "verifies_br_ids": [
         "BR-049-02",
         "BR-049-03"
@@ -3105,7 +3168,7 @@
       "review_group": "G3",
       "scenario_type": "POSITIVE",
       "title": "Live TTL Reaper, PG Partition Lifecycle Workers, and Retention API/UI Wiring (Positive Verification)",
-      "given_when_then": "GIVEN a running `tanpopo serve` instance with seeded expired `request_traces_meta` (`> 30d`) and `DebugPayloadCapsule` (`> 72h`) rows not under legal hold WHEN `PUT /admin/v1/settings/retention` updates trace retention with `If-Match` and `ttl.Cleaner` ticks THEN `PUT` returns `200 OK`, `/settings/residency-retention` renders the Retention UI, and expired rows purge on both SQLite and PostgreSQL (`FND-004`, `FND-006` closed).",
+      "given_when_then": "GIVEN a running `tanpopo serve` instance with seeded expired `request_traces_meta` (`> 30d`) and `DebugPayloadCapsule` (`> 72h`) rows not under legal hold WHEN `PUT /admin/v1/settings/retention` updates trace retention with `If-Match` and `ttl.Cleaner` ticks THEN `PUT` returns `200 OK`, `/settings/residency-retention` renders the Retention UI, and expired rows purge on both SQLite and PostgreSQL (targeting `FND-004`, `FND-006` remediation).",
       "verifies_br_ids": [
         "BR-051-01",
         "BR-051-02"
@@ -3125,8 +3188,8 @@
       "domain_id": "DOM-08",
       "review_group": "G3",
       "scenario_type": "NEGATIVE",
-      "title": "Compliance Floor, Debug Capsule Hard-Cap, and Legal-Hold Freeze Precedence (Negative Verification)",
-      "given_when_then": "GIVEN `proj_hr` has `EU_AI_ACT_HIGH_RISK` active AND `proj_wealth` has an active `FEAT-137` WORM Legal Hold WHEN an `ORG_OWNER` attempts `PUT /admin/v1/settings/retention` with `request_traces_days = 60` OR runs `ops retention-run` past the retention age of `proj_wealth` records THEN `PUT` fails with `422 retention_below_compliance_floor` and `proj_wealth` held records remain untouched until dual-custody hold release.",
+      "title": "Scoped Legal Hold Preserves Covered Matter Rows Without Blocking Non-Held Subject or Row TTL Reaping",
+      "given_when_then": "GIVEN `matter_09` places a dual-custody `LC-12` Legal Hold scoped strictly to `proj_wealth` and custodian `psu_custodian1` while `proj_marketing` reaches its trace TTL (`and EU_AI_ACT_HIGH_RISK profile enforces its configurable default 180-day floor [REGULATORY_ASSUMPTION]`) WHEN the retention reaper runs THEN `matter_09`-covered rows remain `100%` preserved while expired `proj_marketing` rows and non-held subjects purge on schedule.",
       "verifies_br_ids": [
         "BR-051-02"
       ],
@@ -3334,6 +3397,26 @@
       ]
     },
     {
+      "ac_id": "AC-054-04",
+      "feature_id": "FEAT-054",
+      "domain_id": "DOM-09",
+      "review_group": "G3",
+      "scenario_type": "NEGATIVE",
+      "title": "Streaming Workload Unable to Satisfy Mandatory Pre-Egress Inspection Guarantee Fails Closed",
+      "given_when_then": "GIVEN a route policy with a mandatory `CONFIDENTIALITY_BLOCKING` full-turn classifier (or an admin attempting to set `failure_mode: FAIL_OPEN_WITH_AUDIT` on a secret/PII rule) WHEN a caller requests unbuffered passthrough streaming that cannot satisfy the inspection window guarantee THEN Tanpopo rejects uninspected streaming fail-closed (`HTTP 422`/`403`, `0` uninspected bytes crossing the boundary).",
+      "verifies_br_ids": [
+        "BR-054-01",
+        "BR-054-02"
+      ],
+      "verifies_rule_ids": [
+        "BRULE-026",
+        "BRULE-027"
+      ],
+      "journey_ids": [
+        "UJ-14"
+      ]
+    },
+    {
       "ac_id": "AC-055-01",
       "feature_id": "FEAT-055",
       "domain_id": "DOM-09",
@@ -3437,8 +3520,8 @@
       "domain_id": "DOM-09",
       "review_group": "G3",
       "scenario_type": "NEGATIVE",
-      "title": "Pre-Connector Secret Scrubbing and Active-Dependency Delete Guard (Negative Verification)",
-      "given_when_then": "GIVEN `conn_guard_1` is actively referenced by `policy_prod_hipaa` WHEN an admin calls `DELETE /admin/v1/guardrails/connectors/conn_guard_1` THEN the API returns `409 resource_in_use` naming `policy_prod_hipaa` without breaking live traffic.",
+      "title": "External Third-Party Guardrail SaaS Blocked From Receiving Unscrubbed Secrets or Prohibited PII",
+      "given_when_then": "GIVEN a route chaining local Stage-1 `FEAT-055`/`136` secret & PII scrubbing/tokenization ahead of an external cloud guardrail connector (`or an admin attempting to mark a CONFIDENTIALITY_BLOCKING rail SPECULATIVE_PARALLEL`) WHEN a prompt containing an API key and customer PII arrives THEN in-boundary scrubbing/tokenization completes BEFORE `1` byte egresses to the external guardrail SaaS (`and SPECULATIVE_PARALLEL confidentiality config is rejected 422`).",
       "verifies_br_ids": [
         "BR-056-03"
       ],
@@ -3516,7 +3599,7 @@
       "review_group": "G3",
       "scenario_type": "POSITIVE",
       "title": "Single-Transaction 4-Tier Containment and Non-Blocking Execution (Positive Verification)",
-      "given_when_then": "GIVEN an extension installed across `200` tenant organizations with active streaming requests across `3` Data-Plane pods WHEN `OPERATOR` triggers Global Extension Quarantine THEN state, epoch, and `SYSTEM` audit commit in `1` SQL TX (`< 50 ms` `[HYPOTHESIS]`), Valkey broadcast severs all matching streams in `< 1.0 s` `[HYPOTHESIS]`, and each affected org receives exactly `1` webhook outbox event (`FND-008`, `FND-009` closed).",
+      "given_when_then": "GIVEN an extension installed across `200` tenant organizations with active streaming requests across `3` Data-Plane pods WHEN `OPERATOR` triggers Global Extension Quarantine THEN state, epoch, and `SYSTEM` audit commit in `1` SQL TX (`< 50 ms` `[HYPOTHESIS]`), Valkey broadcast severs all matching streams in `< 1.0 s` `[HYPOTHESIS]`, and each affected org receives exactly `1` webhook outbox event (targeting `FND-008`, `FND-009` remediation).",
       "verifies_br_ids": [
         "BR-058-01",
         "BR-058-02"
@@ -3538,7 +3621,7 @@
       "review_group": "G3",
       "scenario_type": "NEGATIVE",
       "title": "Non-Disclosing RBAC Console Gating and Four-Eyes Protected Clear (Negative Verification)",
-      "given_when_then": "GIVEN `TEAM_ADMIN` visits `SecurityPage` in Console OR calls `POST /admin/v1/security/kill-switches` for an `ORGANIZATION` scope THEN the API returns `403` and the Console renders permission guidance with `0` active `Trigger kill switch` buttons and `0` leaked org-wide pending counters (`PG-014` closed).",
+      "given_when_then": "GIVEN `TEAM_ADMIN` visits `SecurityPage` in Console OR calls `POST /admin/v1/security/kill-switches` for an `ORGANIZATION` scope THEN the API returns `403` and the Console renders permission guidance with `0` active `Trigger kill switch` buttons and `0` leaked org-wide pending counters (targeting `PG-014` remediation).",
       "verifies_br_ids": [
         "BR-058-03"
       ],
@@ -3634,7 +3717,7 @@
       "review_group": "G3",
       "scenario_type": "POSITIVE",
       "title": "Cluster-Persistent Hashed Admin Sessions and O(1) Org-Disambiguated Login (Positive Verification)",
-      "given_when_then": "GIVEN `1,000` organizations seeded in PostgreSQL 16 under `FORCE RLS` and `2` non-sticky Control-Plane replicas WHEN a multi-org admin logs in via `LoginPage`, selects `org_500`, completes `WebAuthn` Passkey MFA, and CP Replica #1 restarts THEN login executes `O(1)` SQL queries (`FND-002` closed) and subsequent requests routed to CP Replica #2 succeed (`200 OK`) without re-authentication.",
+      "given_when_then": "GIVEN `1,000` organizations seeded in PostgreSQL 16 under `FORCE RLS` and `2` non-sticky Control-Plane replicas WHEN a multi-org admin logs in via `LoginPage`, selects `org_500`, completes `WebAuthn` Passkey MFA, and CP Replica #1 restarts THEN login executes `O(1)` SQL queries (targeting `FND-002` remediation) and subsequent requests routed to CP Replica #2 succeed (`200 OK`) without re-authentication.",
       "verifies_br_ids": [
         "BR-060-01",
         "BR-060-02"
@@ -3691,7 +3774,7 @@
       "review_group": "G3",
       "scenario_type": "POSITIVE",
       "title": "Wired Multi-Tenant OIDC (PKCE) and Hardened Pure-Go SAML 2.0 Service Provider (Positive Verification)",
-      "given_when_then": "GIVEN `org_bank` configures Entra ID `SAML 2.0` and `org_tech` configures Okta `OIDC` with group mappings on the same `tanpopo serve` cluster WHEN users from each org sign in via `LoginPage` and `tanpopo login --sso` THEN both authenticate cleanly (`FND-004` closed), receive exact mapped roles, and strip revoked group roles on their next login.",
+      "given_when_then": "GIVEN `org_bank` configures Entra ID `SAML 2.0` and `org_tech` configures Okta `OIDC` with group mappings on the same `tanpopo serve` cluster WHEN users from each org sign in via `LoginPage` and `tanpopo login --sso` THEN both authenticate cleanly (targeting `FND-004` remediation), receive exact mapped roles, and strip revoked group roles on their next login.",
       "verifies_br_ids": [
         "BR-061-01",
         "BR-061-02"
@@ -3787,7 +3870,7 @@
       "review_group": "G3",
       "scenario_type": "NEGATIVE",
       "title": "Atomic Cascading Offboarding Across Sessions, PATs, OAuth Grants, VKeys, and Active Streams (Negative Verification)",
-      "given_when_then": "GIVEN a deprovisioned user is also covered by an active `FEAT-137` WORM Legal Hold while org policy enables post-offboarding subject erasure WHEN SCIM `DELETE /Users/{id}` executes THEN live sessions/tokens/streams revoke immediately (`BRULE-028`), while `SubjectPrivacySalt` salt destruction freezes in `LEGAL_HOLD_FROZEN` (`BRULE-033`).",
+      "given_when_then": "GIVEN a deprovisioned user is also covered by an active `FEAT-137` WORM Legal Hold while org policy enables post-offboarding subject erasure WHEN SCIM `DELETE /Users/{id}` executes THEN live sessions/tokens/streams revoke immediately (`BRULE-028`), while `SubjectPrivacySalt` salt destruction is preserved under scoped `LC-12` hold (`BRULE-033`, without blocking unrelated subjects).",
       "verifies_br_ids": [
         "BR-062-02"
       ],
@@ -3922,7 +4005,7 @@
       "review_group": "G3",
       "scenario_type": "POSITIVE",
       "title": "Wired ServerConfig.TokenVerifier for Scoped PATs and Service Accounts (Positive Verification)",
-      "given_when_then": "GIVEN a live `tanpopo serve` process and newly minted `pat_tp_*` and `sak_tp_*` tokens WHEN an operator executes all remote `tanpopo` CLI commands in `table`, `json`, and `yaml` modes and rotates `sak_tp_*` with a `10m` grace window THEN `100%` of CLI commands return `200 OK` (`DEF-004` closed) and both old+new `sak_tp_*` hashes work during the grace window.",
+      "given_when_then": "GIVEN a live `tanpopo serve` process and newly minted `pat_tp_*` and `sak_tp_*` tokens WHEN an operator executes all remote `tanpopo` CLI commands in `table`, `json`, and `yaml` modes and rotates `sak_tp_*` with a `10m` grace window THEN `100%` of CLI commands return `200 OK` (targeting `DEF-004` remediation) and both old+new `sak_tp_*` hashes work during the grace window.",
       "verifies_br_ids": [
         "BR-065-01"
       ],
@@ -4026,7 +4109,7 @@
       "review_group": "G3",
       "scenario_type": "POSITIVE",
       "title": "Least-Privilege Role Picker Defaults, Accurate Scope Switching, and Non-Disclosing 403/404 (Positive Verification)",
-      "given_when_then": "GIVEN an admin opens `Add Member` in `AccessPage` to onboard a `FINOPS_VIEWER` and then switches the TopBar selector from `proj_scoring` to `No project` THEN `0` roles are pre-checked on modal open (`PG-001` closed) and the member table immediately fetches organization-level bindings only (`PG-011` closed).",
+      "given_when_then": "GIVEN an admin opens `Add Member` in `AccessPage` to onboard a `FINOPS_VIEWER` and then switches the TopBar selector from `proj_scoring` to `No project` THEN `0` roles are pre-checked on modal open (targeting `PG-001` remediation) and the member table immediately fetches organization-level bindings only (targeting `PG-011` remediation).",
       "verifies_br_ids": [
         "BR-066-03"
       ],
@@ -4066,7 +4149,7 @@
       "review_group": "G3",
       "scenario_type": "POSITIVE",
       "title": "Explicit Plane Selection, Immediate Expiry Projection, and O(k_expired) Reaper (Positive Verification)",
-      "given_when_then": "GIVEN an admin opens `Issue Virtual Key` in `AccessPage` AND a 15-minute key crosses `expires_at_ms` THEN `0` plane checkboxes are pre-checked on modal open (`PG-012` closed), the lapsed key immediately renders as `Expired` and rejects calls (`PG-002` closed), and reaper queries scale in `O(k_expired)` (`FND-002` #16 closed).",
+      "given_when_then": "GIVEN an admin opens `Issue Virtual Key` in `AccessPage` AND a 15-minute key crosses `expires_at_ms` THEN `0` plane checkboxes are pre-checked on modal open (targeting `PG-012` remediation), the lapsed key immediately renders as `Expired` and rejects calls (targeting `PG-002` remediation), and reaper queries scale in `O(k_expired)` (`FND-002` #16 closed).",
       "verifies_br_ids": [
         "BR-067-02"
       ],
@@ -4106,7 +4189,7 @@
       "review_group": "G3",
       "scenario_type": "POSITIVE",
       "title": "Complete Console Approval Queue, Semantic JCS Diff Preview, and Org Policy Toggle (Positive Verification)",
-      "given_when_then": "GIVEN `four_eyes_enabled = true` on `org_bank` under PostgreSQL 16 `FORCE RLS` WHEN `ORG_OWNER #1` stages a protected policy/extension mutation (`202 PENDING_APPROVAL`) and `SECURITY_REVIEWER #2` approves with matching `payload_jcs_sha256` in `SecurityPage` THEN the mutation commits atomically (`EXECUTED`) and `audit_events` records both principal IDs (`FND-018` closed).",
+      "given_when_then": "GIVEN `four_eyes_enabled = true` on `org_bank` under PostgreSQL 16 `FORCE RLS` WHEN `ORG_OWNER #1` stages a protected policy/extension mutation (`202 PENDING_APPROVAL`) and `SECURITY_REVIEWER #2` approves with matching `payload_jcs_sha256` in `SecurityPage` THEN the mutation commits atomically (`EXECUTED`) and `audit_events` records both principal IDs (targeting `FND-018` remediation).",
       "verifies_br_ids": [
         "BR-068-01",
         "BR-068-03"
@@ -4126,7 +4209,7 @@
       "review_group": "G3",
       "scenario_type": "NEGATIVE",
       "title": "O(1) Anti-Self-Approval Across Sessions and PATs Plus Digest/ETag Binding (Negative Verification)",
-      "given_when_then": "GIVEN `ORG_OWNER #1` initiates a Change Request via Console browser cookie WHEN `ORG_OWNER #1` attempts to approve that request using either their browser session OR their own `pat_tp_*` CLI token THEN approval fails `100%` with `403 self_approval_forbidden` in `O(1)` SQL queries (`FND-002` Loop #11 closed).",
+      "given_when_then": "GIVEN `ORG_OWNER #1` initiates a Change Request via Console browser cookie WHEN `ORG_OWNER #1` attempts to approve that request using either their browser session OR their own `pat_tp_*` CLI token THEN approval fails `100%` with `403 self_approval_forbidden` in `O(1)` SQL queries (targeting `FND-002` Loop #11 remediation).",
       "verifies_br_ids": [
         "BR-068-02"
       ],
@@ -4162,7 +4245,7 @@
       "review_group": "G3",
       "scenario_type": "NEGATIVE",
       "title": "Step-1 Residency, Sub-Region, HIPAA BAA, and Upstream ZDR Hard Pruning (Negative Verification)",
-      "given_when_then": "GIVEN an Organization sets `allowed_data_regions = [\"EU\", \"ON_PREM\"]`, `require_hipaa_baa = true`, and `require_upstream_zdr = true` WHEN a route includes a Bedrock `global.anthropic.*` target, an Ollama `deepseek-v3:cloud` target, and a `US` BAA target while the sole valid `eu-central-1` target is quarantined (`RR-018`) THEN Tanpopo rejects the call fail-closed (`503 residency_or_compliance_unsatisfied`) with `0` outbound bytes to non-compliant targets (`FND-018` closed).",
+      "given_when_then": "GIVEN an Organization sets `allowed_data_regions = [\"EU\", \"ON_PREM\"]`, `require_hipaa_baa = true`, and `require_upstream_zdr = true` WHEN a route includes a Bedrock `global.anthropic.*` target, an Ollama `deepseek-v3:cloud` target, and a `US` BAA target while the sole valid `eu-central-1` target is quarantined (`RR-018`) THEN Tanpopo rejects the call fail-closed (`503 residency_or_compliance_unsatisfied`) with `0` outbound bytes to non-compliant targets (targeting `FND-018` remediation).",
       "verifies_br_ids": [
         "BR-069-01",
         "BR-069-02"
@@ -4243,7 +4326,7 @@
       "review_group": "G3",
       "scenario_type": "POSITIVE",
       "title": "Console ORG vs SYSTEM Chain Selector and Offline Signed Export Verification (Positive Verification)",
-      "given_when_then": "GIVEN an `OPERATOR` vs a tenant-only `ORG_OWNER` opens `SecurityPage -> Audit Log` THEN `OPERATOR` can switch between `ORG` and `SYSTEM` chains (`PG-010` closed), whereas `ORG_OWNER` sees `ORG` only and receives `403` on `GET /admin/v1/audit-events?chain=SYSTEM`.",
+      "given_when_then": "GIVEN an `OPERATOR` vs a tenant-only `ORG_OWNER` opens `SecurityPage -> Audit Log` THEN `OPERATOR` can switch between `ORG` and `SYSTEM` chains (targeting `PG-010` remediation), whereas `ORG_OWNER` sees `ORG` only and receives `403` on `GET /admin/v1/audit-events?chain=SYSTEM`.",
       "verifies_br_ids": [
         "BR-070-02"
       ],
@@ -4463,7 +4546,7 @@
       "review_group": "G3",
       "scenario_type": "NEGATIVE",
       "title": "Step-1 Immediate Access and Stream Fencing Prior to DEK Shredding or Row Cleanup (Negative Verification)",
-      "given_when_then": "GIVEN fault injection forces Step-3 relational SQL cleanup to fail transiently immediately after Step-1 fencing and Step-2 `ShredOrgDEK` on a populated PostgreSQL 16 + Valkey org (`including org_1`) WHEN callers present pre-existing `vk_tp_*`, `pat_tp_*`, or browser cookies THEN `100%` are already rejected (`DEF-041` closed), and `resumeDeletingOrganization` converges the org to `CRYPTO_SHREDDED_TOMBSTONED` automatically once DB recovers.",
+      "given_when_then": "GIVEN fault injection forces Step-3 relational SQL cleanup to fail transiently immediately after Step-1 fencing and Step-2 `ShredOrgDEK` on a populated PostgreSQL 16 + Valkey org (`including org_1`) WHEN callers present pre-existing `vk_tp_*`, `pat_tp_*`, or browser cookies THEN `100%` are already rejected (targeting `DEF-041` remediation), and `resumeDeletingOrganization` converges the org to `CRYPTO_SHREDDED_TOMBSTONED` automatically once DB recovers.",
       "verifies_br_ids": [
         "BR-074-01",
         "BR-074-02"
@@ -4483,8 +4566,8 @@
       "domain_id": "DOM-11",
       "review_group": "G3",
       "scenario_type": "NEGATIVE",
-      "title": "Crash-Recoverable Indexed Background Finalizer, org_1 Support, and Legal-Hold Freeze (Negative Verification)",
-      "given_when_then": "GIVEN `org_litigation` is in `LEGAL_HOLD_FROZEN` under an active `FEAT-137` `DUAL_CUSTODY_ACTIVE` WORM Legal Hold WHEN `ORG_OWNER` invokes `DELETE /admin/v1/organizations/org_litigation` THEN Tanpopo rejects the request pre-mutation with `HTTP 409 legal_hold_active` without severing live credentials/streams or destroying `Org DEK`/held records (preserving explicit `POST /organizations/{id}/suspend` as the separate non-destructive traffic fence).",
+      "title": "Scoped Legal Hold Preserves Only Covered Records/Shared Key Dependency While Allowing Independent Suspend & Non-Held Cleanup",
+      "given_when_then": "GIVEN `org_enterprise` has `proj_regulated` under an active scoped `FEAT-137` `DUAL_CUSTODY_ACTIVE` hold (`matter_42`) and `proj_sandbox` with `0` holds WHEN `ORG_OWNER` suspends live org traffic (`POST .../suspend`), deletes `proj_sandbox`, and invokes full `Org DEK` shred (`DELETE /admin/v1/organizations/org_enterprise`) THEN `SUSPEND` and `proj_sandbox` deletion succeed immediately, while full `Org DEK` destruction rejects pre-mutation with `HTTP 409 legal_hold_active` citing `matter_42`'s shared-key dependency until dual-custody release.",
       "verifies_br_ids": [
         "BR-074-02"
       ],
@@ -4501,8 +4584,8 @@
       "domain_id": "DOM-11",
       "review_group": "G3",
       "scenario_type": "POSITIVE",
-      "title": "Post-Restore Tombstone Enforcement and Honest Signed Erasure Certificates (Positive Verification)",
-      "given_when_then": "GIVEN `org_sub` completes offboarding and an operator subsequently tests restoring a pre-shred backup (`FEAT-096`) against the tombstone registry THEN the signed `Erasure Certificate` and `SYSTEM` `VerifyAuditChain` verify `100%` offline, and restore preflight blocks silent `org_sub` resurrection (`BRULE-055`).",
+      "title": "Post-Shred Backup Restore & Break-Glass CLI Unconditionally Blocked From Resurrecting Erased Tenant",
+      "given_when_then": "GIVEN `org_sub` completes offboarding (`CRYPTO_SHREDDED_TOMBSTONED`) and an operator restores a pre-shred backup (`FEAT-096`) or invokes local break-glass CLI commands THEN the signed `Erasure Certificate` and `SYSTEM` `VerifyAuditChain` verify `100%` offline, and tombstone enforcement unconditionally blocks any resurrection of `org_sub` before `CheckServingReady()` opens (`0` break-glass override).",
       "verifies_br_ids": [
         "BR-074-03"
       ],
@@ -4514,6 +4597,27 @@
       "journey_ids": [
         "UJ-18",
         "UJ-32"
+      ]
+    },
+    {
+      "ac_id": "AC-074-04",
+      "feature_id": "FEAT-074",
+      "domain_id": "DOM-11",
+      "review_group": "G3",
+      "scenario_type": "POSITIVE",
+      "title": "Release of Scoped Legal Hold Resumes & Completes Deferred Tenant Offboarding Cleanly",
+      "given_when_then": "GIVEN `org_enterprise` is in `OFFBOARDING_SCOPED_HOLD_RETAINED` (all non-held projects/credentials already fenced and purged while `matter_42` preserved `proj_regulated` records), WHEN two distinct authorized reviewers release `matter_42` (`LC-12` `RELEASED_RETENTION_RESUMED`), THEN finalizer completes `Org DEK` destruction, transitions `org_enterprise` to `CRYPTO_SHREDDED_TOMBSTONED`, and emits the signed Erasure Certificate.",
+      "verifies_br_ids": [
+        "BR-074-02",
+        "BR-074-03"
+      ],
+      "verifies_rule_ids": [
+        "BRULE-031",
+        "BRULE-033"
+      ],
+      "journey_ids": [
+        "UJ-17",
+        "UJ-18"
       ]
     },
     {
@@ -4980,8 +5084,8 @@
       "domain_id": "DOM-12",
       "review_group": "G4",
       "scenario_type": "NEGATIVE",
-      "title": "Exhausted Project Budget Blocks Priced MCP Tool Call Pre-Dispatch & Releases Failed Holds",
-      "given_when_then": "Given a priced MCP tool (`5,000 micro-USD/call`) and a project with `2,000 micro-USD` remaining budget, When an agent calls `tools/call`, Then `ledger.PlaneMCP` rejects admission pre-dispatch with `HTTP 429 project_budget_exceeded` (`0` upstream calls); and if an admitted call fails due to sidecar crash (`503`), the `5,000 micro-USD` hold transitions to `RELEASED_ABORTED`.",
+      "title": "Pre-Dispatch Budget Denial Releases 100% While Post-Dispatch Sidecar Crash Preserves Conservative Settlement",
+      "given_when_then": "Given a priced MCP tool (`5,000 micro-USD/call`), When a project with `2,000 micro-USD` remaining calls `tools/call`, Then admission rejects pre-dispatch with `HTTP 429` (`project_budget_exceeded`, `0` invocations); and when an admitted call crashes/times out (`503`/`504`) AFTER `tools/call` was dispatched to the sidecar/external tool without non-execution proof, Then Tanpopo transitions the `5,000 micro-USD` hold to conservative `SETTLED_UNRECONCILED` / `SETTLED_ESTIMATED` (`never releasing post-dispatch failure to 0`).",
       "verifies_br_ids": [
         "BR-082-02"
       ],
@@ -5101,7 +5205,7 @@
       "review_group": "G4",
       "scenario_type": "NEGATIVE",
       "title": "Stale ETag Concurrent Agent Update Rejected With HTTP 409 (`optimistic_lock_conflict`)",
-      "given_when_then": "Given two administrators editing the same `A2aRegisteredAgent` concurrently, When the second `PATCH` submits a superseded `If-Match` ETag, Then Tanpopo returns `HTTP 409 (`optimistic_lock_conflict`)` without overwriting the first update.",
+      "given_when_then": "Given two administrators editing the same `A2aRegisteredAgent` concurrently, When the second `PATCH` submits a superseded `If-Match` ETag, Then Tanpopo returns `HTTP 409` (`optimistic_lock_conflict`) without overwriting the first update.",
       "verifies_br_ids": [
         "BR-084-01"
       ],
@@ -5280,7 +5384,7 @@
       "review_group": "G4",
       "scenario_type": "NEGATIVE",
       "title": "Tree Budget Ceiling Exceeded or Cross-Tenant Trace-Root Injection Rejected",
-      "given_when_then": "Given `max_tree_budget_micros = 500,000` with `480,000 micro-USD` already spent/held on `tr_01` (or an Org B caller forging `X-Tanpopo-Trace-Root: tr_01`), When a child hop requests a `50,000 micro-USD` hold (or Org B submits the forged header), Then Tanpopo rejects the call pre-dispatch with `HTTP 429 (`project_budget_exceeded`) tree_budget_exceeded` (or `HTTP 403 invalid_causal_root`).",
+      "given_when_then": "Given `max_tree_budget_micros = 500,000` with `480,000 micro-USD` already spent/held on `tr_01` (or an Org B caller forging `X-Tanpopo-Trace-Root: tr_01`), When a child hop requests a `50,000 micro-USD` hold (or Org B submits the forged header), Then Tanpopo rejects the call pre-dispatch with ``HTTP 429` (`project_budget_exceeded` / `tree_budget_exceeded`)` (or `HTTP 403 invalid_causal_root`).",
       "verifies_br_ids": [
         "BR-087-01",
         "BR-087-03"
@@ -5385,8 +5489,8 @@
       "domain_id": "DOM-14",
       "review_group": "G4",
       "scenario_type": "NEGATIVE",
-      "title": "Child Project Attempt to Disable Ancestor Mandatory Preamble Rejected",
-      "given_when_then": "Given an `OrgUnit` `FAIL_CLOSED` mandatory preamble, When a `TEAM_ADMIN` attempts to save a child project or route policy removing or reordering ahead of that preamble, Then Tanpopo rejects the mutation with `HTTP 403 monotonic_policy_violation`.",
+      "title": "Child Project Attempt to Disable Ancestor Mandatory Preamble Rejected With HTTP 422 policy_ceiling_violation",
+      "given_when_then": "Given an `OrgUnit` `FAIL_CLOSED` mandatory preamble, When a `TEAM_ADMIN` attempts to save a child project or route policy removing or reordering ahead of that preamble, Then Tanpopo rejects the mutation with `HTTP 422` (`policy_ceiling_violation` `[DESIGN_PROPOSAL]`, unified across monotonic policy validators).",
       "verifies_br_ids": [
         "BR-089-01"
       ],
@@ -5446,7 +5550,7 @@
       "review_group": "G4",
       "scenario_type": "NEGATIVE",
       "title": "Concurrent Console & GitOps Edit Rejected Cleanly With HTTP 409 (`optimistic_lock_conflict`)",
-      "given_when_then": "Given a `tanpopo config plan` generated at `ETag = E1` while an admin promotes `prm_triage@prod` in Console (`advancing ETag to E2`), When `tanpopo config apply` executes with stale precondition `E1`, Then Tanpopo returns `HTTP 409 (`optimistic_lock_conflict`)` with an explicit conflict diff instead of overwriting `E2`.",
+      "given_when_then": "Given a `tanpopo config plan` generated at `ETag = E1` while an admin promotes `prm_triage@prod` in Console (`advancing ETag to E2`), When `tanpopo config apply` executes with stale precondition `E1`, Then Tanpopo returns `HTTP 409` (`optimistic_lock_conflict`) with an explicit conflict diff instead of overwriting `E2`.",
       "verifies_br_ids": [
         "BR-090-01"
       ],
@@ -6200,8 +6304,8 @@
       "domain_id": "DOM-17",
       "review_group": "G5",
       "scenario_type": "POSITIVE",
-      "title": "First-Class Go, Rust & TypeScript SDKs With Worked Examples Across All 12 Categories (Positive Verification)",
-      "given_when_then": "GIVEN clean Linux, macOS, and Windows environments WHEN a developer runs `tanpopo plugin init`, `tanpopo plugin build`, and `tanpopo plugin test` for Go, Rust, and TypeScript sample plugins THEN all three build cleanly offline, pass category conformance within `<= 16 MiB` memory, and execute on `wazero`.",
+      "title": "Go, Rust, and TypeScript SDK Starters Pass 12-Category + Declarative UI Conformance With Zero Ambient Authority",
+      "given_when_then": "GIVEN official `Go`, `Rust`, and `TypeScript` starter projects generated via `tanpopo plugin init` WHEN built and executed through `tanpopo plugin test` (`under the C-free sandbox architecture selected in DEC-CAND-11`) THEN all three pass conformance within sandbox memory/deadline caps with `0` ambient socket, filesystem, or process-spawn imports.",
       "verifies_br_ids": [
         "BR-102-01",
         "BR-102-03"
@@ -6220,8 +6324,8 @@
       "domain_id": "DOM-17",
       "review_group": "G5",
       "scenario_type": "NEGATIVE",
-      "title": "Zero-Secret-Exposure Host Capability Wrappers & WASI Import Stripping (Negative Verification)",
-      "given_when_then": "GIVEN a Rust, Go, or TypeScript plugin project modified to link a raw WASI TCP socket or host filesystem `path_open` import WHEN `tanpopo plugin build` or Gateway staging runs THEN validation deterministically rejects the `.wasm` artifact listing the exact forbidden WASI import.",
+      "title": "Forbidden Ambient Socket or Filesystem Import Rejected Deterministically Across Go, Rust & TypeScript SDKs",
+      "given_when_then": "GIVEN a `Rust`, `Go`, or `TypeScript` plugin project modified to link an ambient TCP socket or host filesystem open import WHEN `tanpopo plugin build` or Gateway staging runs (`DEC-CAND-11`) THEN validation deterministically rejects the sandboxed guest artifact listing the exact forbidden capability import.",
       "verifies_br_ids": [
         "BR-102-02"
       ],
@@ -6258,7 +6362,7 @@
       "review_group": "G5",
       "scenario_type": "POSITIVE",
       "title": "Unified Cross-OS Deterministic .tpkg Packer Shared With Builtin Catalog (FND-003) (Positive Verification)",
-      "given_when_then": "GIVEN identical extension source trees checked out on Linux (`LF`), macOS (`LF`), and Windows (`CRLF` git autocrlf) WHEN `tanpopo plugin pack` builds the `.tpkg` archive THEN `tanpopo plugin verify` outputs the exact same canonical verification digest across all three operating systems (`FND-003` closed).",
+      "given_when_then": "GIVEN identical extension source trees checked out on Linux (`LF`), macOS (`LF`), and Windows (`CRLF` git autocrlf) WHEN `tanpopo plugin pack` builds the `.tpkg` archive THEN `tanpopo plugin verify` outputs the exact same canonical verification digest across all three operating systems (targeting `FND-003` remediation).",
       "verifies_br_ids": [
         "BR-103-03"
       ],
@@ -6276,7 +6380,7 @@
       "domain_id": "DOM-17",
       "review_group": "G5",
       "scenario_type": "NEGATIVE",
-      "title": "Offline 12-Category Conformance Harness & Built-In Wasm ABI Fuzzer (Negative Verification)",
+      "title": "Offline 12-Category Conformance Harness & Built-In Sandbox ABI Fuzzer (Negative Verification)",
       "given_when_then": "GIVEN a seeded adversarial Wasm fixture containing a `17 MiB` allocation bomb, an unbounded loop, and a reflected `slot_ref_*` header WHEN `tanpopo plugin test --fuzz 10s` runs offline THEN all three defects are caught deterministically, `0` outbound sockets open, and minimal reproducer files are written to `testdata/fuzz/`.",
       "verifies_br_ids": [
         "BR-103-01"
@@ -6630,7 +6734,7 @@
       "review_group": "G5",
       "scenario_type": "POSITIVE",
       "title": "Single-Transaction O(k_affected) Global Quarantine, Valkey Broadcast & Deduplicated Outbox (FND-008/009) (Positive Verification)",
-      "given_when_then": "GIVEN `500` organizations where `3` orgs run `@acme/helper@1.3.2` and `auto_quarantine` is enabled WHEN a signed `CRITICAL_MALICIOUS` revocation is imported THEN all `3` installations quarantine in `1` atomic DB transaction (`0` `TX1`/`TX2` split), Valkey broadcasts immediately, active streams abort, and exactly `3` outbox rows enqueue (`FND-008`, `FND-009` closed).",
+      "given_when_then": "GIVEN `500` organizations where `3` orgs run `@acme/helper@1.3.2` and `auto_quarantine` is enabled WHEN a signed `CRITICAL_MALICIOUS` revocation is imported THEN all `3` installations quarantine in `1` atomic DB transaction (`0` `TX1`/`TX2` split), Valkey broadcasts immediately, active streams abort, and exactly `3` outbox rows enqueue (targeting `FND-008`, `FND-009` remediation).",
       "verifies_br_ids": [
         "BR-109-02",
         "BR-109-03"
@@ -6907,7 +7011,7 @@
       "review_group": "G5",
       "scenario_type": "POSITIVE",
       "title": "Async O(k_affected) Outbox Worker, PG Partial Index & ORG_OWNER Self-Service (FND-009) (Positive Verification)",
-      "given_when_then": "GIVEN a non-`OPERATOR` `ORG_OWNER` logged into Web Console on PostgreSQL 16 (`FND-018`) WHEN creating a webhook in `/settings/webhooks`, editing its URL, rotating its HMAC secret with a `24h` grace window, and clicking `Send Test Ping` THEN all operations succeed and the receiver validates both `v1` and `v2` signatures (`FND-009` closed).",
+      "given_when_then": "GIVEN a non-`OPERATOR` `ORG_OWNER` logged into Web Console on PostgreSQL 16 (`FND-018`) WHEN creating a webhook in `/settings/webhooks`, editing its URL, rotating its HMAC secret with a `24h` grace window, and clicking `Send Test Ping` THEN all operations succeed and the receiver validates both `v1` and `v2` signatures (targeting `FND-009` remediation).",
       "verifies_br_ids": [
         "BR-114-01",
         "BR-114-02",
@@ -7048,7 +7152,7 @@
       "review_group": "G5",
       "scenario_type": "POSITIVE",
       "title": "BlindBroker Composite Auth Synthesis & Guided Local CIDR Consent (PG-008) (Positive Verification)",
-      "given_when_then": "GIVEN a local `Arize Phoenix` collector at `172.17.0.2:6006` WHEN configured via the `Phoenix` wizard THEN the wizard guides explicit `172.17.0.2/32` CIDR consent (`PG-008` closed) while still rejecting `http://169.254.169.254` with `ssrf_blocked`.",
+      "given_when_then": "GIVEN a local `Arize Phoenix` collector at `172.17.0.2:6006` WHEN configured via the `Phoenix` wizard THEN the wizard guides explicit `172.17.0.2/32` CIDR consent (targeting `PG-008` remediation) while still rejecting `http://169.254.169.254` with `ssrf_blocked`.",
       "verifies_br_ids": [
         "BR-116-02"
       ],
@@ -7206,7 +7310,7 @@
       "review_group": "G5",
       "scenario_type": "POSITIVE",
       "title": "Two-Step Atomic /setup & Headless tanpopo init Quickstart (DEF-049 & FND-010) (Positive Verification)",
-      "given_when_then": "GIVEN a clean boot on both signed and unsigned builds (`FND-020`) with mock OpenAI and local Ollama servers WHEN completing `/setup` or `tanpopo init` THEN `builtin.Catalog` adapters render (`DEF-049` closed), Ollama models set `self_hosted_zero_rate: true` (`0` `UNMETERED_FLAGGED` alarms), and `FirstKeyDialog` streams a verified response.",
+      "given_when_then": "GIVEN a clean boot on both signed and unsigned builds (`FND-020`) with mock OpenAI and local Ollama servers WHEN completing `/setup` or `tanpopo init` THEN `builtin.Catalog` adapters render (targeting `DEF-049` remediation), Ollama models set `self_hosted_zero_rate: true` (`0` `UNMETERED_FLAGGED` alarms), and `FirstKeyDialog` streams a verified response.",
       "verifies_br_ids": [
         "BR-119-01"
       ],
@@ -7246,7 +7350,7 @@
       "review_group": "G5",
       "scenario_type": "POSITIVE",
       "title": "100% Offline Deterministic Self-Healing Infrastructure Doctor & Contextual Help (INN-09) (Positive Verification)",
-      "given_when_then": "GIVEN an air-gapped node configured with `--admin-listen 127.0.0.1:9090` and a seeded trailing `/v1/v1` connection typo WHEN `tanpopo doctor --json --lang ja` runs THEN all `45+` diagnostic codes evaluate offline with `0` ghost env warnings (`FND-019` closed) and localized `ja` remediation guidance.",
+      "given_when_then": "GIVEN an air-gapped node configured with `--admin-listen 127.0.0.1:9090` and a seeded trailing `/v1/v1` connection typo WHEN `tanpopo doctor --json --lang ja` runs THEN all `45+` diagnostic codes evaluate offline with `0` ghost env warnings (targeting `FND-019` remediation) and localized `ja` remediation guidance.",
       "verifies_br_ids": [
         "BR-119-02"
       ],
@@ -7265,7 +7369,7 @@
       "review_group": "G5",
       "scenario_type": "POSITIVE",
       "title": "Standardized 7-State Resource Lifecycle With FinOps & Audit FK Preservation (PG-004) (Positive Verification)",
-      "given_when_then": "GIVEN a Logical Model with settled FinOps rows and an active Route binding WHEN the admin unbinds/replaces the Route target and executes `Deprecate -> Drain -> Retire` across Console, CLI, or API THEN the model disappears from `/v1/models` while historical `FOCUS 1.1` reports remain `100%` intact (`PG-004` closed).",
+      "given_when_then": "GIVEN a Logical Model with settled FinOps rows and an active Route binding WHEN the admin unbinds/replaces the Route target and executes `Deprecate -> Drain -> Retire` across Console, CLI, or API THEN the model disappears from `/v1/models` while historical `FOCUS 1.1` reports remain `100%` intact (targeting `PG-004` remediation).",
       "verifies_br_ids": [
         "BR-120-01",
         "BR-120-02"
@@ -7324,7 +7428,7 @@
       "review_group": "G5",
       "scenario_type": "POSITIVE",
       "title": "URL-Persisted Multi-Tenant Scope Switcher, Cmd+K Search & Developer Portal (PG-005/011) (Positive Verification)",
-      "given_when_then": "GIVEN an operator navigating via `Cmd+K` to `/routes?org=org_eu&project=prj_1&env=prod` and pressing `F5`, then switching to `No project` on `AccessPage` WHEN rendered THEN `(org_eu, prj_1, prod)` persists across reload (`PG-005` closed) and project-only member rows clear immediately (`PG-011` closed).",
+      "given_when_then": "GIVEN an operator navigating via `Cmd+K` to `/routes?org=org_eu&project=prj_1&env=prod` and pressing `F5`, then switching to `No project` on `AccessPage` WHEN rendered THEN `(org_eu, prj_1, prod)` persists across reload (targeting `PG-005` remediation) and project-only member rows clear immediately (targeting `PG-011` remediation).",
       "verifies_br_ids": [
         "BR-121-01"
       ],
@@ -7343,7 +7447,7 @@
       "review_group": "G5",
       "scenario_type": "NEGATIVE",
       "title": "403-Exclusive Permission Boundaries, Zero-Preselection Modals & Probe Banners (PG-001/012/013/014) (Negative Verification)",
-      "given_when_then": "GIVEN a `TEAM_ADMIN` visiting an `OPERATOR`/`SECURITY_REVIEWER`-gated screen AND opening `Add Member` / `Issue Virtual Key` modals WHEN rendered THEN `403` displays `PermissionBoundary` alone (`0` `'0 pending'` cards, `0` `Trigger kill switch` button, `PG-014` closed) and role/plane inputs have `0` preselected grants (`PG-001`, `PG-012` closed).",
+      "given_when_then": "GIVEN a `TEAM_ADMIN` visiting an `OPERATOR`/`SECURITY_REVIEWER`-gated screen AND opening `Add Member` / `Issue Virtual Key` modals WHEN rendered THEN `403` displays `PermissionBoundary` alone (`0` `'0 pending'` cards, `0` `Trigger kill switch` button, targeting `PG-014` remediation) and role/plane inputs have `0` preselected grants (targeting `PG-001`, `PG-012` remediation).",
       "verifies_br_ids": [
         "BR-121-02"
       ],
@@ -7362,7 +7466,7 @@
       "review_group": "G5",
       "scenario_type": "POSITIVE",
       "title": "Strict Astryx Neutral Visual, Responsive & Cross-Browser Accessibility Invariants (Positive Verification)",
-      "given_when_then": "GIVEN Chromium, Firefox, and WebKit running the E2E layout/accessibility suite in Light and Dark modes at `320`, `375`, `768`, `1024`, `1440`, and `1920` px WHEN audited THEN `0` `axe-core` violations, `0` horizontal scrollbars, vertical-only neutral sidebar rail, numeric-only `Badge`s, and `0` dotted frames are verified (`BRULE-050`, `RR-011` closed).",
+      "given_when_then": "GIVEN Chromium, Firefox, and WebKit running the E2E layout/accessibility suite in Light and Dark modes at `320`, `375`, `768`, `1024`, `1440`, and `1920` px WHEN audited THEN `0` `axe-core` violations, `0` horizontal scrollbars, vertical-only neutral sidebar rail, numeric-only `Badge`s, and `0` dotted frames are verified (`BRULE-050`, targeting `RR-011` remediation).",
       "verifies_br_ids": [
         "BR-121-03"
       ],
@@ -7381,7 +7485,7 @@
       "review_group": "G5",
       "scenario_type": "POSITIVE",
       "title": "15-Locale Offline Bundle Parity With Browser Auto-Detection & Manual Override (Positive Verification)",
-      "given_when_then": "GIVEN populated `FinOpsPage`, `McpHubPage`, `ModelsPage`, and `SecurityPage` fixtures rendered with `Accept-Language: ja` or manual switch to `vi` and `de` WHEN inspected THEN auto-detection selects `ja`, `0` raw `SCREAMING_SNAKE_CASE` enums appear (`PG-003` closed), `0` external requests fire, and `320px`..`1920px` shows `0` horizontal scroll.",
+      "given_when_then": "GIVEN populated `FinOpsPage`, `McpHubPage`, `ModelsPage`, and `SecurityPage` fixtures rendered with `Accept-Language: ja` or manual switch to `vi` and `de` WHEN inspected THEN auto-detection selects `ja`, `0` raw `SCREAMING_SNAKE_CASE` enums appear (targeting `PG-003` remediation), `0` external requests fire, and `320px`..`1920px` shows `0` horizontal scroll.",
       "verifies_br_ids": [
         "BR-122-01",
         "BR-122-02",
@@ -7441,7 +7545,7 @@
       "review_group": "G5",
       "scenario_type": "POSITIVE",
       "title": "Wired ServerConfig.TokenVerifier, Multi-Context tanpopo login & Full Remote CRUD/Emergency Parity (DEF-004) (Positive Verification)",
-      "given_when_then": "GIVEN a real compiled `tanpopo serve` binary booted on SQLite and PostgreSQL 16 with `--admin-listen` WHEN `tanpopo login` and remote read/write/killswitch CLI commands execute across `table`, `json`, and `yaml` outputs THEN all commands succeed (`200 OK`, `DEF-004` / `FND-012` closed) while `pat_tp_*` against `/v1/chat/completions` rejects `401`.",
+      "given_when_then": "GIVEN a real compiled `tanpopo serve` binary booted on SQLite and PostgreSQL 16 with `--admin-listen` WHEN `tanpopo login` and remote read/write/killswitch CLI commands execute across `table`, `json`, and `yaml` outputs THEN all commands succeed (`200 OK`, targeting `DEF-004` / `FND-012` remediation) while `pat_tp_*` against `/v1/chat/completions` rejects `401`.",
       "verifies_br_ids": [
         "BR-123-01"
       ],
@@ -7501,7 +7605,7 @@
       "review_group": "G5",
       "scenario_type": "NEGATIVE",
       "title": "Leak-Free Ephemeral pg-... Session Key Lifecycle & Accurate Expiry Projection (PG-006 & PG-002) (Negative Verification)",
-      "given_when_then": "GIVEN an active Playground session `pg-abc` WHEN the user clicks `End Session` (or switches project scope) and a subsequent `curl` attempts inference using `pg-abc` THEN the server immediately returns `HTTP 401` (`REVOKED`, `PG-006` closed) and `0` prompt bytes exist in database tables (`BRULE-025`).",
+      "given_when_then": "GIVEN an active Playground session `pg-abc` WHEN the user clicks `End Session` (or switches project scope) and a subsequent `curl` attempts inference using `pg-abc` THEN the server immediately returns `HTTP 401` (`REVOKED`, targeting `PG-006` remediation) and `0` prompt bytes exist in database tables (`BRULE-025`).",
       "verifies_br_ids": [
         "BR-124-01"
       ],
@@ -7542,7 +7646,7 @@
       "review_group": "G5",
       "scenario_type": "NEGATIVE",
       "title": "Leak-Free Ephemeral pg-... Session Key Lifecycle & Accurate Expiry Projection (PG-006 & PG-002) (Negative Verification)",
-      "given_when_then": "GIVEN a `FINOPS_VIEWER` without `playground:execute` OR a `pg-...` key reaching `expires_at_ms <= now` WHEN attempting `POST /admin/v1/playground/sessions` or viewing `AccessPage` THEN session creation rejects `HTTP 403` and the elapsed key displays `EXPIRED` immediately (`PG-002` closed).",
+      "given_when_then": "GIVEN a `FINOPS_VIEWER` without `playground:execute` OR a `pg-...` key reaching `expires_at_ms <= now` WHEN attempting `POST /admin/v1/playground/sessions` or viewing `AccessPage` THEN session creation rejects `HTTP 403` and the elapsed key displays `EXPIRED` immediately (targeting `PG-002` remediation).",
       "verifies_br_ids": [
         "BR-124-01"
       ],
@@ -7581,8 +7685,8 @@
       "domain_id": "DOM-21",
       "review_group": "G1",
       "scenario_type": "POSITIVE",
-      "title": "Partial Batch Failure Settles Succeeded Items Only & Releases Excess Escrow",
-      "given_when_then": "Given a `1,000`-item batch job where `800` items complete and `200` items fail or expire at the window boundary, When the batch reaches `FINALIZING -> COMPLETED` / `EXPIRED`, Then Tanpopo settles `SETTLED_ACTUAL` batch-tier tokens for the `800` succeeded items only, releases the unused `200`-item `BATCH_ESCROW` balance, and exposes tenant-scoped output and error JSONL handles.",
+      "title": "Partial Batch Failure Settles All Incurred Billable Work (Succeeded + Billed Failed Items) & Releases Only Unexecuted Escrow",
+      "given_when_then": "Given a `1,000`-item batch job where `800` items succeed, `50` failed/expired items incurred billable upstream prefill/reasoning tokens reported in error/usage metadata, and `150` items never executed, When the batch reaches `FINALIZING -> COMPLETED` / `EXPIRED`, Then Tanpopo settles `SETTLED_ACTUAL` batch-tier spend for all `850` billed items (`800` succeeded + `50` billed failed), releases `BATCH_ESCROW` ONLY for the `150` verifiably unexecuted items, and exposes tenant-scoped output/error handles.",
       "verifies_br_ids": [
         "BR-125-01",
         "BR-125-03"
@@ -7638,6 +7742,48 @@
       ]
     },
     {
+      "ac_id": "AC-125-05",
+      "feature_id": "FEAT-125",
+      "domain_id": "DOM-21",
+      "review_group": "G1",
+      "scenario_type": "NEGATIVE",
+      "title": "Post-Dispatch Batch Failure With Unknown Usage Never Releases Escrow to Zero & Blocks Duplicate Settlement",
+      "given_when_then": "Given a submitted `/v1/batches` job (`ESCROW_ACTIVE = 20,000,000 micro-USD`) where the upstream provider transitions to `FAILED` / `EXPIRED` with missing usage counters AND a webhook + poller + restart worker race simultaneously, Then Tanpopo NEVER releases the `20,000,000 micro-USD` escrow as `0` spend (`recording conservative SETTLED_UNRECONCILED / SETTLED_ESTIMATED exposure`), and settles the job idempotently exactly once (`0` duplicate ledger rows).",
+      "verifies_br_ids": [
+        "BR-125-03"
+      ],
+      "verifies_rule_ids": [
+        "BRULE-017",
+        "BRULE-018",
+        "BRULE-019"
+      ],
+      "journey_ids": [
+        "UJ-05",
+        "UJ-11"
+      ]
+    },
+    {
+      "ac_id": "AC-125-06",
+      "feature_id": "FEAT-125",
+      "domain_id": "DOM-21",
+      "review_group": "G1",
+      "scenario_type": "POSITIVE",
+      "title": "Provider-Side Non-Cancellable Continuation After Cancel & Delayed Usage Reconciliation Settled Accurately",
+      "given_when_then": "Given a caller invokes `POST /v1/batches/{id}/cancel` (`IN_PROGRESS -> CANCELLING`) while `12` in-flight upstream items continue non-cancellably before upstream halts and reports final usage `15 minutes` later, Then Tanpopo retains `BATCH_ESCROW` throughout `CANCELLING`, settles all pre-cancel + `12` non-cancellably continued items upon delayed report (`SETTLED_ACTUAL`), and releases only the truly unexecuted remainder.",
+      "verifies_br_ids": [
+        "BR-125-02",
+        "BR-125-03"
+      ],
+      "verifies_rule_ids": [
+        "BRULE-010",
+        "BRULE-018"
+      ],
+      "journey_ids": [
+        "UJ-05",
+        "UJ-11"
+      ]
+    },
+    {
       "ac_id": "AC-126-01",
       "feature_id": "FEAT-126",
       "domain_id": "DOM-21",
@@ -7663,8 +7809,8 @@
       "domain_id": "DOM-21",
       "review_group": "G1",
       "scenario_type": "NEGATIVE",
-      "title": "Embedded Private Key or Disguised MIME Upload Quarantined Before READY",
-      "given_when_then": "Given pre-egress secret/DLP guardrails are enabled on Project A, When a caller uploads a batch JSONL containing a live PEM private key (or an executable renamed `.pdf`), Then Tanpopo aborts the upload, transitions the record to `QUARANTINED_DLP`, leaves `0` usable upstream artifacts, and logs a redacted security incident.",
+      "title": "Embedded Secret or Disguised MIME Upload Quarantined In-Boundary With Zero Outbound Provider Bytes",
+      "given_when_then": "Given mandatory `BRULE-026` pre-egress secret/PII DLP guardrails are enabled on Project A, When a caller uploads a batch JSONL containing a PEM private key or prohibited PII (or an executable renamed `.pdf`) via `/v1/files`, Then in-boundary `DLP_SCANNING` rejects and quarantines the upload (`QUARANTINED_DLP`, `HTTP 422`) with **`0` payload bytes ever transmitted to the external upstream provider** (`no upload-then-delete`) and logs a redacted security incident.",
       "verifies_br_ids": [
         "BR-126-02"
       ],
@@ -7722,8 +7868,8 @@
       "domain_id": "DOM-21",
       "review_group": "G1",
       "scenario_type": "POSITIVE",
-      "title": "Constrained Ephemeral Token Locks Instructions/Tools & Rejects Client Prompt Widening",
-      "given_when_then": "Given a route permitting `DIRECT_EPHEMERAL_BROKER` with locked policy instructions and no inline DLP requirement, When an app backend calls `POST /v1/realtime/client_secrets`, Then Tanpopo reserves bounded audio escrow and returns a `60s` constrained token; and if a client attempts to request an unapproved model or override locked system instructions, Then minting fails with `HTTP 403`.",
+      "title": "Capability-Based Direct Token Broker Mints Only When Provider Enforces Required Locks & Rejects Unsupported Controls",
+      "given_when_then": "Given Provider Adapter A whose ephemeral token API cryptographically locks `model`/`instructions`/`tools` and Provider Adapter B whose ephemeral token allows client `session.update` overrides (and whose token TTL bounds handshake only, not session duration), When a route requiring locked instructions/tools or hard `max_session_duration_ms` requests `DIRECT_EPHEMERAL_BROKER`, Then Adapter B fails closed (`HTTP 422 direct_broker_capability_insufficient`, requiring `GOVERNED_BIDI_PROXY`) while Adapter A mints only when all policy-mandated locks are verifiably supported (`BRULE-008`).",
       "verifies_br_ids": [
         "BR-127-01"
       ],
@@ -7780,6 +7926,28 @@
       ]
     },
     {
+      "ac_id": "AC-127-04",
+      "feature_id": "FEAT-127",
+      "domain_id": "DOM-21",
+      "review_group": "G1",
+      "scenario_type": "NEGATIVE",
+      "title": "Handshake Token Expiry Never Releases Direct-Brokered Realtime Escrow Without Authoritative Usage Proof",
+      "given_when_then": "Given a permitted `DIRECT_EPHEMERAL_BROKER` call mints a `60s` handshake token backed by a `30-minute` worst-case `SESSION_ESCROW` hold, When `60s` elapses without an upstream non-redemption or session-usage report, Then Tanpopo does NOT assume the session ended or went unused (`retaining conservative SESSION_ESCROW / SETTLED_UNRECONCILED accounting until authoritative usage or FEAT-043 invoice reconciliation arrives`).",
+      "verifies_br_ids": [
+        "BR-127-01",
+        "BR-127-03"
+      ],
+      "verifies_rule_ids": [
+        "BRULE-008",
+        "BRULE-017",
+        "BRULE-018"
+      ],
+      "journey_ids": [
+        "UJ-06",
+        "UJ-11"
+      ]
+    },
+    {
       "ac_id": "AC-128-01",
       "feature_id": "FEAT-128",
       "domain_id": "DOM-21",
@@ -7807,8 +7975,8 @@
       "domain_id": "DOM-21",
       "review_group": "G1",
       "scenario_type": "POSITIVE",
-      "title": "Async Video Job Holds Escrow, Settles Rendered Seconds & Purges Asset at Expiry",
-      "given_when_then": "Given a project submits an `8-second` `1080p` async video generation job receiving `tpv_01J9V`, When polled to `COMPLETED`, retrieved, and subsequently reaching `expires_at`, Then `ESCROW_ACTIVE` converts to `SETTLED_ACTUAL` for `8` `1080p` video seconds, provenance headers attach on retrieval, and the expired asset purges (`EXPIRED`).",
+      "title": "Async Video Job Holds Escrow, Settles Rendered Seconds & Purges Asset at Expiry (ASSET_TTL_EXPIRED)",
+      "given_when_then": "Given a project submits an `8-second` `1080p` async video generation job receiving `tpv_01J9V`, When polled to `COMPLETED`, retrieved, and subsequently reaching `expires_at`, Then `ESCROW_ACTIVE` converts to `SETTLED_ACTUAL` for `8` `1080p` video seconds, provenance headers attach on retrieval, and the expired asset purges (`ASSET_TTL_EXPIRED` in `LC-08`).",
       "verifies_br_ids": [
         "BR-128-02"
       ],
@@ -7851,15 +8019,16 @@
       "domain_id": "DOM-21",
       "review_group": "G1",
       "scenario_type": "POSITIVE",
-      "title": "25 MiB Audio Transcription Preserves Diarization/Timestamps & Redacts Output PII",
-      "given_when_then": "Given a `25 MiB` (`900-second`) meeting recording posted to `POST /v1/audio/transcriptions` (and `/v1/audio/translations`) with speaker diarization, segment timestamps, and output PII redaction enabled, When processed, Then Wasm guest memory stays `<= 16 MiB`, national IDs in transcribed segments are redacted, and exact `900-second` audio cost settles.",
+      "title": "Audio Transcription Enforces Pre-Egress Binary Trust Boundary, Streams Out-of-Sandbox & Settles Incurred Seconds",
+      "given_when_then": "Given a `25 MiB` (`900-second`) recording posted to `POST /v1/audio/transcriptions`, When submitted to an authorized on-prem / attested `BAA`+`ZDR` endpoint, Then audio streams outside `16 MiB` Wasm memory, output PII redaction applies, and `900` seconds settle; conversely, When submitted on a `CONFIDENTIALITY_BLOCKING` route targeting an untrusted external endpoint without in-boundary audio DLP capability, Then Tanpopo fails closed pre-egress (`HTTP 403`/`422`) with `0` audio bytes transmitted (`BRULE-026`).",
       "verifies_br_ids": [
         "BR-128-04"
       ],
       "verifies_rule_ids": [
         "BRULE-009",
         "BRULE-019",
-        "BRULE-044"
+        "BRULE-044",
+        "BRULE-026"
       ],
       "journey_ids": [
         "UJ-07",
@@ -7889,13 +8058,34 @@
       ]
     },
     {
+      "ac_id": "AC-128-06",
+      "feature_id": "FEAT-128",
+      "domain_id": "DOM-21",
+      "review_group": "G1",
+      "scenario_type": "NEGATIVE",
+      "title": "Mid-Render Failed or Non-Cancellable Video Job Settles Incurred Compute Rather Than Releasing Escrow",
+      "given_when_then": "Given an async video render job (`ESCROW_ACTIVE`) that fails mid-render or continues non-cancellably upstream after caller `cancel`, When upstream reports partial billed render units (or omits usage metadata on post-dispatch failure), Then Tanpopo settles incurred render units (`SETTLED_ACTUAL`) or preserves conservative `SETTLED_UNRECONCILED` accounting rather than releasing escrow as `0` spend (`BRULE-018`).",
+      "verifies_br_ids": [
+        "BR-128-02"
+      ],
+      "verifies_rule_ids": [
+        "BRULE-017",
+        "BRULE-018",
+        "BRULE-019"
+      ],
+      "journey_ids": [
+        "UJ-07",
+        "UJ-11"
+      ]
+    },
+    {
       "ac_id": "AC-129-01",
       "feature_id": "FEAT-129",
       "domain_id": "DOM-21",
       "review_group": "G1",
       "scenario_type": "POSITIVE",
-      "title": "12-Page PDF Extracts Markdown Tables & Redacts National IDs With Exact Page Billing",
-      "given_when_then": "Given an EU-fenced `/v1/ocr` route backed by `@tanpopo/mistral` OCR primary and an `ON_PREM` VLM OCR secondary with post-extraction PII redaction enabled, When a caller submits a `12-page` scanned claims PDF with structured table/annotation schema, Then Tanpopo redacts national ID patterns from the extracted Markdown/JSON and commits `SETTLED_ACTUAL` for `12 * (doc_per_page + annotation_per_page)`.",
+      "title": "12-Page PDF Enforces Pre-Egress Trust/DLP Boundary, Redacts Extracted Text & Settles Exact Pages",
+      "given_when_then": "Given an EU-fenced `/v1/ocr` route backed by an attested sovereign/`ON_PREM` OCR deployment (`with untrusted external endpoints blocked fail-closed pre-egress when rasterized pages require pre-egress PII confidentiality per BRULE-026`), When a caller submits a `12-page` scanned claims PDF, Then embedded metadata passes pre-egress DLP, extracted Markdown/JSON redacts national IDs, and `12 * (doc_per_page + annotation_per_page)` settles.",
       "verifies_br_ids": [
         "BR-129-01",
         "BR-129-02"
@@ -7905,7 +8095,8 @@
         "BRULE-009",
         "BRULE-013",
         "BRULE-017",
-        "BRULE-019"
+        "BRULE-019",
+        "BRULE-026"
       ],
       "journey_ids": [
         "UJ-07",
@@ -7954,13 +8145,32 @@
       ]
     },
     {
+      "ac_id": "AC-129-04",
+      "feature_id": "FEAT-129",
+      "domain_id": "DOM-21",
+      "review_group": "G1",
+      "scenario_type": "NEGATIVE",
+      "title": "Scanned PDF Rejected Pre-Egress With Zero Bytes Sent When Route Mandates Pre-Egress PII Blocking Without Local OCR",
+      "given_when_then": "Given a route with mandatory `CONFIDENTIALITY_BLOCKING` pre-egress PII inspection targeting an external non-BAA OCR provider and no in-boundary local OCR scanner configured, When a caller submits a rasterized scanned PDF, Then Tanpopo rejects the call fail-closed pre-egress (`HTTP 422`/`403`) with `0` document bytes transmitted upstream (`BRULE-026`).",
+      "verifies_br_ids": [
+        "BR-129-02"
+      ],
+      "verifies_rule_ids": [
+        "BRULE-026"
+      ],
+      "journey_ids": [
+        "UJ-07",
+        "UJ-14"
+      ]
+    },
+    {
       "ac_id": "AC-130-01",
       "feature_id": "FEAT-130",
       "domain_id": "DOM-22",
       "review_group": "G4",
       "scenario_type": "NEGATIVE",
-      "title": "Stateless Default Route Rejects previous_response_id Loudly With HTTP 400",
-      "given_when_then": "Given a project in default stateless posture, When a caller sends `POST /v1/responses` containing `previous_response_id: 'tpr_01'`, Then Tanpopo rejects the call pre-egress with `HTTP 400 capability_not_supported` (`0` silent history truncation).",
+      "title": "Stateless Default Route Rejects previous_response_id Loudly With HTTP 400 stateful_thread_disabled",
+      "given_when_then": "Given a project in default stateless posture, When a caller sends `POST /v1/responses` containing `previous_response_id: 'tpr_01'`, Then Tanpopo rejects the call pre-egress with `HTTP 400` (`stateful_thread_disabled` `[DESIGN_PROPOSAL]`, unified with `FEAT-003`, `0` silent history truncation).",
       "verifies_br_ids": [
         "BR-130-01"
       ],
@@ -8079,7 +8289,7 @@
       "review_group": "G4",
       "scenario_type": "POSITIVE",
       "title": "Same-Weights Multi-Provider Failover Allowed & Scoped Rerank Virtual Key Succeeds",
-      "given_when_then": "Given an embedding route combining OpenAI `text-embedding-3-large` (`1536d`) and Azure Foundry `text-embedding-3-large` (`1536d`) and a Virtual Key scoped strictly to `['embeddings', 'rerank']`, When `/v1/embeddings` ( across Gemini/Azure/Cohere cassettes) and `/v1/rerank` are called, Then both succeed (`closing chat_completions.go:1174` `403` defect).",
+      "given_when_then": "Given an embedding route combining OpenAI `text-embedding-3-large` (`1536d`) and Azure Foundry `text-embedding-3-large` (`1536d`) and a Virtual Key scoped strictly to `['embeddings', 'rerank']`, When `/v1/embeddings` ( across Gemini/Azure/Cohere cassettes) and `/v1/rerank` are called, Then both succeed (`targeting chat_completions.go:1174` `403` defect).",
       "verifies_br_ids": [
         "BR-132-01",
         "BR-132-02"
@@ -8135,8 +8345,8 @@
       "domain_id": "DOM-22",
       "review_group": "G4",
       "scenario_type": "POSITIVE",
-      "title": "Caller-Scoped RAG Retrieval Attaches Provenance Citations & Reserves Enriched Tokens",
-      "given_when_then": "Given a `CONTEXT_TRANSFORMER` Qdrant connector bound to a route with `require_caller_acl = true`, When Finance User Alice queries the route, Then the connector queries Qdrant via `BlindHostCredentialBroker` (`0` raw secrets in Wasm) scoped to Alice's Finance ACL, attaches structured `RagSourceProvenance` document IDs, and includes injected chunk tokens in the Phase-1 hold.",
+      "title": "Pre-Egress Query Scrubbing, Caller-Scoped RAG Retrieval, Pre-Splice Scan & Enriched Hold",
+      "given_when_then": "Given a `CONTEXT_TRANSFORMER` Qdrant connector bound to a route with `require_caller_acl = true` and `BRULE-026` pre-egress DLP, When Finance User Alice queries the route, Then Stage-1 secret/PII checks complete on Alice's query BEFORE `1` byte egresses to Qdrant (`blocking secret-bearing queries with 0 vector-DB egress`), clean queries retrieve Alice-ACL-scoped chunks via `BlindHostCredentialBroker`, `FEAT-057` scans chunks pre-splice, provenance citations attach, and enriched tokens reserve in Phase-1.",
       "verifies_br_ids": [
         "BR-133-01",
         "BR-133-02"
@@ -8144,7 +8354,8 @@
       "verifies_rule_ids": [
         "BRULE-043",
         "BRULE-044",
-        "BRULE-019"
+        "BRULE-019",
+        "BRULE-026"
       ],
       "journey_ids": [
         "UJ-25"
@@ -8197,7 +8408,7 @@
       "review_group": "G3",
       "scenario_type": "POSITIVE",
       "title": "Disabled-by-Default Recipient-Public-Key Primary Capsule Capture With Pre-Seal Scrubbing (Positive Verification)",
-      "given_when_then": "GIVEN a project registers an offline recipient public key and arms `5xx` failure capture (`TTL = 24h`) WHEN an upstream `502` occurs on a request authenticated with a Vault provider API key THEN `DebugPayloadCapsule` stores ciphertext undecryptable by `TANPOPO_MASTER_KEY` or `Org DEK`, `tanpopo debug decrypt-capsule` with the offline private key recovers sanitized JSON with `0` provider secret characters, and `audit_events` logs both key registration and capsule fetch (`FND-004` closed).",
+      "given_when_then": "GIVEN a project registers an offline recipient public key and arms `5xx` failure capture (`TTL = 24h`) WHEN an upstream `502` occurs on a request authenticated with a Vault provider API key THEN `DebugPayloadCapsule` stores ciphertext undecryptable by `TANPOPO_MASTER_KEY` or `Org DEK`, `tanpopo debug decrypt-capsule` with the offline private key recovers sanitized JSON with `0` provider secret characters, and `audit_events` logs both key registration and capsule fetch (targeting `FND-004` remediation).",
       "verifies_br_ids": [
         "BR-134-01",
         "BR-134-02"
@@ -8277,8 +8488,8 @@
       "domain_id": "DOM-23",
       "review_group": "G3",
       "scenario_type": "NEGATIVE",
-      "title": "Legal-Hold Exemption Precedence and Post-Restore Tombstone Enforcement (Negative Verification)",
-      "given_when_then": "GIVEN `bob@corp.eu` is covered by an active `FEAT-137` `DUAL_CUSTODY_ACTIVE` WORM Legal Hold WHEN DPO calls `DELETE /admin/v1/privacy/subjects/bob@corp.eu` THEN the API returns `409 subject_under_legal_hold` keeping Bob's `subject_link_key` in `LEGAL_HOLD_FROZEN` until dual-custody hold release, after which pending erasure completes.",
+      "title": "Subject-Scoped Legal Hold Defers Covered Subject Only Without Blocking Unrelated Subjects or Access Suspension",
+      "given_when_then": "GIVEN `bob@corp.eu` is explicitly covered by active scoped `FEAT-137` `DUAL_CUSTODY_ACTIVE` hold `matter_07` (`[REGULATORY_ASSUMPTION]`) while colleague `carol@corp.eu` in the same org is NOT covered WHEN DPO calls `DELETE /admin/v1/privacy/subjects/bob@corp.eu` and `.../carol@corp.eu` (and IAM suspends Bob's `SCIM` access) THEN Carol's salt shreds immediately, Bob's live sessions/credentials revoke independently, and Bob's salt returns `409 subject_under_legal_hold` (`citing matter_07`) until dual-custody hold release.",
       "verifies_br_ids": [
         "BR-135-03"
       ],
@@ -8696,7 +8907,7 @@
       "review_group": "G6",
       "scenario_type": "POSITIVE",
       "title": "JCS-Signed Forensic Timelines With Cold-Boundary Honesty & Pseudonymity (Positive Verification)",
-      "given_when_then": "GIVEN an on-demand forensic query whose `from_ms` predates the oldest online trace partition archived 90 days ago, WHEN the dossier is exported, THEN `coverage_status` equals `PARTIAL_COLD_BOUNDARY` with `earliest_online_partition_ms` and intact `audit_partition_seals` hashes rather than claiming zero activity prior to 90 days.",
+      "given_when_then": "GIVEN an on-demand forensic query whose `from_ms` predates the oldest online trace partition archived 90 days ago, WHEN the dossier is exported, THEN `coverage_status` equals `PARTIAL_COLD_BOUNDARY` with `earliest_online_partition_ms` and intact `AuditPartitionSeal` hashes rather than claiming zero activity prior to 90 days.",
       "verifies_br_ids": [
         "BR-142-02"
       ],

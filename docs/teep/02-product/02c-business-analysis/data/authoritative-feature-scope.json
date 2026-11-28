@@ -418,7 +418,9 @@
         "BRULE-019",
         "BRULE-025",
         "BRULE-030",
-        "BRULE-033"
+        "BRULE-033",
+        "BRULE-018",
+        "BRULE-014"
       ],
       "bwf_ids": [
         "BWF-02",
@@ -1384,7 +1386,7 @@
       "linked_arch_ids": [],
       "linked_fnd_ids": [],
       "linked_nfr_ids": [],
-      "approved_product_summary": "Ensures that custom negotiated enterprise prices and admin capability overrides always win over automatic catalog updates. Every model price and capability carries a clear provenance badge showing where it came from, and catalog updates notify finance teams of vendor list-price changes without overwriting custom rates or altering past financial records.",
+      "approved_product_summary": "Ensures that custom negotiated enterprise prices and admin capability overrides always win over automatic catalog updates. Every model price and capability carries a clear provenance indicator showing where it came from, and catalog updates notify finance teams of vendor list-price changes without overwriting custom rates or altering past financial records.",
       "candidate_implementation_notes_subject_to_teep_03": "Field-level merge precedence, sticky override locks, drift advisories, and immutable version snapshots are core Control Plane catalog governance rules.",
       "historical_scenarios_preserved": {
         "SCEN_A": "v1.0.0",
@@ -1900,7 +1902,8 @@
         "BRULE-029",
         "BRULE-031",
         "BRULE-052",
-        "BRULE-053"
+        "BRULE-053",
+        "BRULE-018"
       ],
       "bwf_ids": [
         "BWF-02",
@@ -2176,7 +2179,8 @@
         "BRULE-017",
         "BRULE-019",
         "BRULE-026",
-        "BRULE-049"
+        "BRULE-049",
+        "BRULE-018"
       ],
       "bwf_ids": [
         "BWF-02",
@@ -2435,7 +2439,7 @@
         "SCEN_D": "v1.1 (Core)"
       },
       "br_count": 3,
-      "ac_count": 3,
+      "ac_count": 4,
       "br_ids": [
         "BR-035-01",
         "BR-035-02",
@@ -2444,7 +2448,8 @@
       "ac_ids": [
         "AC-035-01",
         "AC-035-02",
-        "AC-035-03"
+        "AC-035-03",
+        "AC-035-04"
       ],
       "brule_ids": [
         "BRULE-015",
@@ -2489,7 +2494,8 @@
       ],
       "innovation_ids": [],
       "linked_decision_ids": [
-        "DEC-CAND-02"
+        "DEC-CAND-02",
+        "DEC-CAND-23"
       ],
       "linked_arch_ids": [
         "ARCH-002",
@@ -2588,7 +2594,7 @@
         "SCEN_D": "v1.0.0 (Core)"
       },
       "br_count": 3,
-      "ac_count": 3,
+      "ac_count": 4,
       "br_ids": [
         "BR-037-01",
         "BR-037-02",
@@ -2597,7 +2603,8 @@
       "ac_ids": [
         "AC-037-01",
         "AC-037-02",
-        "AC-037-03"
+        "AC-037-03",
+        "AC-037-04"
       ],
       "brule_ids": [
         "BRULE-017",
@@ -2823,7 +2830,8 @@
         "BRULE-017",
         "BRULE-019",
         "BRULE-049",
-        "BRULE-052"
+        "BRULE-052",
+        "BRULE-020"
       ],
       "bwf_ids": [
         "BWF-03",
@@ -3018,7 +3026,7 @@
         "SCEN_D": "Out-of-Band .tpkg / Tooling Wave 2"
       },
       "br_count": 3,
-      "ac_count": 3,
+      "ac_count": 4,
       "br_ids": [
         "BR-043-01",
         "BR-043-02",
@@ -3027,7 +3035,8 @@
       "ac_ids": [
         "AC-043-01",
         "AC-043-02",
-        "AC-043-03"
+        "AC-043-03",
+        "AC-043-04"
       ],
       "brule_ids": [
         "BRULE-017",
@@ -3036,7 +3045,8 @@
         "BRULE-044",
         "BRULE-048",
         "BRULE-049",
-        "BRULE-056"
+        "BRULE-056",
+        "BRULE-006"
       ],
       "bwf_ids": [
         "BWF-06",
@@ -3105,7 +3115,8 @@
         "BRULE-033",
         "BRULE-049",
         "BRULE-050",
-        "BRULE-060"
+        "BRULE-060",
+        "BRULE-026"
       ],
       "bwf_ids": [
         "BWF-07",
@@ -3175,7 +3186,8 @@
         "BRULE-033",
         "BRULE-044",
         "BRULE-046",
-        "BRULE-049"
+        "BRULE-049",
+        "BRULE-026"
       ],
       "bwf_ids": [
         "BWF-07",
@@ -3556,7 +3568,8 @@
       ],
       "innovation_ids": [],
       "linked_decision_ids": [
-        "DEC-CAND-02"
+        "DEC-CAND-02",
+        "DEC-CAND-24"
       ],
       "linked_arch_ids": [
         "ARCH-010"
@@ -3782,7 +3795,7 @@
         "SCEN_D": "v1.0.0 (Core)"
       },
       "br_count": 3,
-      "ac_count": 3,
+      "ac_count": 4,
       "br_ids": [
         "BR-054-01",
         "BR-054-02",
@@ -3791,7 +3804,8 @@
       "ac_ids": [
         "AC-054-01",
         "AC-054-02",
-        "AC-054-03"
+        "AC-054-03",
+        "AC-054-04"
       ],
       "brule_ids": [
         "BRULE-026",
@@ -4114,6 +4128,7 @@
       "innovation_ids": [],
       "linked_decision_ids": [
         "DEC-CAND-02",
+        "DEC-CAND-12",
         "DEC-CAND-16"
       ],
       "linked_arch_ids": [
@@ -4893,7 +4908,9 @@
       ],
       "innovation_ids": [],
       "linked_decision_ids": [
-        "DEC-CAND-02"
+        "DEC-CAND-02",
+        "DEC-CAND-12",
+        "DEC-CAND-24"
       ],
       "linked_arch_ids": [
         "ARCH-010",
@@ -4907,7 +4924,7 @@
         "NFR-007"
       ],
       "approved_product_summary": "Every administrative, security, key-rotation, and policy action in Tanpopo is recorded in an append-only, cryptographically linked audit ledger where altering or deleting a single past row breaks the mathematical chain. Operators can browse and verify both tenant (`ORG`) and cluster-wide (`SYSTEM`) audit chains in the Console, archive multi-year partitions cleanly, and optionally anchor hourly chain fingerprints into external Cloud KMS or write-once (`WORM`) storage so not even a rogue database admin can rewrite history.",
-      "candidate_implementation_notes_subject_to_teep_03": "Cryptographic `RFC 8785 JCS` SHA-256 hash chaining, `audit_chain_heads` locking, and partition sealing must execute atomically inside the same SQL transaction as every Control-Plane mutation.",
+      "candidate_implementation_notes_subject_to_teep_03": "Cryptographic `RFC 8785 JCS` SHA-256 hash chaining, `AuditChainHead` locking, and partition sealing must execute atomically inside the same SQL transaction as every Control-Plane mutation.",
       "historical_scenarios_preserved": {
         "SCEN_A": "v1.0.0",
         "SCEN_B": "v1.0.0",
@@ -5172,7 +5189,8 @@
       "innovation_ids": [],
       "linked_decision_ids": [
         "DEC-CAND-02",
-        "DEC-CAND-12"
+        "DEC-CAND-12",
+        "DEC-CAND-24"
       ],
       "linked_arch_ids": [],
       "linked_fnd_ids": [
@@ -5189,7 +5207,7 @@
         "SCEN_D": "v1.0.0 (Core)"
       },
       "br_count": 3,
-      "ac_count": 3,
+      "ac_count": 4,
       "br_ids": [
         "BR-074-01",
         "BR-074-02",
@@ -5198,7 +5216,8 @@
       "ac_ids": [
         "AC-074-01",
         "AC-074-02",
-        "AC-074-03"
+        "AC-074-03",
+        "AC-074-04"
       ],
       "brule_ids": [
         "BRULE-033",
@@ -5280,7 +5299,8 @@
         "BRULE-038",
         "BRULE-026",
         "BRULE-029",
-        "BRULE-004"
+        "BRULE-004",
+        "BRULE-018"
       ],
       "bwf_ids": [
         "BWF-14",
@@ -5628,7 +5648,8 @@
         "BRULE-001",
         "BRULE-029",
         "BRULE-030",
-        "BRULE-044"
+        "BRULE-044",
+        "BRULE-026"
       ],
       "bwf_ids": [
         "BWF-14",
@@ -5697,7 +5718,8 @@
         "BRULE-038",
         "BRULE-039",
         "BRULE-044",
-        "BRULE-046"
+        "BRULE-046",
+        "BRULE-026"
       ],
       "bwf_ids": [
         "BWF-14",
@@ -5767,7 +5789,8 @@
         "BRULE-020",
         "BRULE-036",
         "BRULE-044",
-        "BRULE-049"
+        "BRULE-049",
+        "BRULE-026"
       ],
       "bwf_ids": [
         "BWF-14",
@@ -5804,7 +5827,8 @@
       "innovation_ids": [],
       "linked_decision_ids": [
         "DEC-CAND-02",
-        "DEC-CAND-05"
+        "DEC-CAND-05",
+        "DEC-CAND-26"
       ],
       "linked_arch_ids": [
         "ARCH-004",
@@ -5942,7 +5966,8 @@
       ],
       "innovation_ids": [],
       "linked_decision_ids": [
-        "DEC-CAND-02"
+        "DEC-CAND-02",
+        "DEC-CAND-26"
       ],
       "linked_arch_ids": [
         "ARCH-013"
@@ -5977,7 +6002,8 @@
         "BRULE-017",
         "BRULE-019",
         "BRULE-020",
-        "BRULE-029"
+        "BRULE-029",
+        "BRULE-026"
       ],
       "bwf_ids": [
         "BWF-15",
@@ -6044,7 +6070,8 @@
         "BRULE-029",
         "BRULE-030",
         "BRULE-048",
-        "BRULE-025"
+        "BRULE-025",
+        "BRULE-026"
       ],
       "bwf_ids": [
         "BWF-15",
@@ -6114,7 +6141,8 @@
         "BRULE-019",
         "BRULE-029",
         "BRULE-039",
-        "BRULE-051"
+        "BRULE-051",
+        "BRULE-026"
       ],
       "bwf_ids": [
         "BWF-15",
@@ -6382,7 +6410,8 @@
         "BRULE-019",
         "BRULE-025",
         "BRULE-036",
-        "BRULE-054"
+        "BRULE-054",
+        "BRULE-018"
       ],
       "bwf_ids": [
         "BWF-16",
@@ -6426,7 +6455,7 @@
       "linked_fnd_ids": [],
       "linked_nfr_ids": [],
       "approved_product_summary": "Before switching a live production route to a newer or cheaper AI model, operators can quietly mirror a tiny slice (such as `1%`) of non-mutating live requests to the candidate model in the background\u2014strictly capped by a dedicated shadow dollar budget (`for example, max USD 20 total`). Tanpopo compares speed, JSON/tool validity, refusal rates, and real cost between the live model and candidate model, then immediately discards the shadow text so zero private customer prompts or answers are ever saved.",
-      "candidate_implementation_notes_subject_to_teep_03": "Clones eligible in-RAM request envelopes post-ingress onto an asynchronous background worker pool bounded by a dedicated `shadow_budget_ledger` inside the Core Data Plane.",
+      "candidate_implementation_notes_subject_to_teep_03": "Clones eligible in-RAM request envelopes post-ingress onto an asynchronous background worker pool bounded by a dedicated `ShadowBudgetLedger` inside the Core Data Plane.",
       "historical_scenarios_preserved": {
         "SCEN_A": "v1.0.0",
         "SCEN_B": "v1.1",
@@ -6583,7 +6612,8 @@
         "BRULE-029",
         "BRULE-019",
         "BRULE-048",
-        "BRULE-054"
+        "BRULE-054",
+        "BRULE-018"
       ],
       "bwf_ids": [
         "BWF-16",
@@ -6973,7 +7003,8 @@
       "innovation_ids": [],
       "linked_decision_ids": [
         "DEC-CAND-02",
-        "DEC-CAND-04"
+        "DEC-CAND-04",
+        "DEC-CAND-11"
       ],
       "linked_arch_ids": [
         "ARCH-008",
@@ -7187,7 +7218,8 @@
       "innovation_ids": [],
       "linked_decision_ids": [
         "DEC-CAND-02",
-        "DEC-CAND-04"
+        "DEC-CAND-04",
+        "DEC-CAND-11"
       ],
       "linked_arch_ids": [
         "ARCH-015"
@@ -8739,7 +8771,9 @@
       "innovation_ids": [],
       "linked_decision_ids": [
         "DEC-CAND-02",
-        "DEC-CAND-08"
+        "DEC-CAND-08",
+        "DEC-CAND-22",
+        "DEC-CAND-25"
       ],
       "linked_arch_ids": [],
       "linked_fnd_ids": [],
@@ -8753,7 +8787,7 @@
         "SCEN_D": "v1.0.0 (Core)"
       },
       "br_count": 3,
-      "ac_count": 4,
+      "ac_count": 6,
       "br_ids": [
         "BR-125-01",
         "BR-125-02",
@@ -8763,7 +8797,9 @@
         "AC-125-01",
         "AC-125-02",
         "AC-125-03",
-        "AC-125-04"
+        "AC-125-04",
+        "AC-125-05",
+        "AC-125-06"
       ],
       "brule_ids": [
         "BRULE-001",
@@ -8811,7 +8847,8 @@
       ],
       "innovation_ids": [],
       "linked_decision_ids": [
-        "DEC-CAND-02"
+        "DEC-CAND-02",
+        "DEC-CAND-25"
       ],
       "linked_arch_ids": [
         "ARCH-017"
@@ -8886,7 +8923,9 @@
       "linked_decision_ids": [
         "DEC-CAND-02",
         "DEC-CAND-07",
-        "DEC-CAND-08"
+        "DEC-CAND-08",
+        "DEC-CAND-22",
+        "DEC-CAND-23"
       ],
       "linked_arch_ids": [],
       "linked_fnd_ids": [],
@@ -8900,7 +8939,7 @@
         "SCEN_D": "v1.1 (Core)"
       },
       "br_count": 3,
-      "ac_count": 3,
+      "ac_count": 4,
       "br_ids": [
         "BR-127-01",
         "BR-127-02",
@@ -8909,7 +8948,8 @@
       "ac_ids": [
         "AC-127-01",
         "AC-127-02",
-        "AC-127-03"
+        "AC-127-03",
+        "AC-127-04"
       ],
       "brule_ids": [
         "BRULE-001",
@@ -8921,7 +8961,8 @@
         "BRULE-018",
         "BRULE-019",
         "BRULE-028",
-        "BRULE-044"
+        "BRULE-044",
+        "BRULE-026"
       ],
       "bwf_ids": [
         "BWF-05",
@@ -8959,7 +9000,8 @@
       "innovation_ids": [],
       "linked_decision_ids": [
         "DEC-CAND-02",
-        "DEC-CAND-08"
+        "DEC-CAND-08",
+        "DEC-CAND-25"
       ],
       "linked_arch_ids": [
         "ARCH-017"
@@ -8975,7 +9017,7 @@
         "SCEN_D": "Out-of-Band .tpkg / Tooling Wave 2"
       },
       "br_count": 4,
-      "ac_count": 5,
+      "ac_count": 6,
       "br_ids": [
         "BR-128-01",
         "BR-128-02",
@@ -8987,7 +9029,8 @@
         "AC-128-02",
         "AC-128-03",
         "AC-128-04",
-        "AC-128-05"
+        "AC-128-05",
+        "AC-128-06"
       ],
       "brule_ids": [
         "BRULE-001",
@@ -9038,7 +9081,8 @@
       "innovation_ids": [],
       "linked_decision_ids": [
         "DEC-CAND-02",
-        "DEC-CAND-08"
+        "DEC-CAND-08",
+        "DEC-CAND-25"
       ],
       "linked_arch_ids": [
         "ARCH-017"
@@ -9054,7 +9098,7 @@
         "SCEN_D": "Out-of-Band .tpkg / Tooling Wave 2"
       },
       "br_count": 2,
-      "ac_count": 3,
+      "ac_count": 4,
       "br_ids": [
         "BR-129-01",
         "BR-129-02"
@@ -9062,7 +9106,8 @@
       "ac_ids": [
         "AC-129-01",
         "AC-129-02",
-        "AC-129-03"
+        "AC-129-03",
+        "AC-129-04"
       ],
       "brule_ids": [
         "BRULE-001",
@@ -9073,7 +9118,8 @@
         "BRULE-017",
         "BRULE-019",
         "BRULE-026",
-        "BRULE-044"
+        "BRULE-044",
+        "BRULE-018"
       ],
       "bwf_ids": [
         "BWF-05",
@@ -9208,7 +9254,9 @@
         "BRULE-016",
         "BRULE-017",
         "BRULE-025",
-        "BRULE-036"
+        "BRULE-036",
+        "BRULE-026",
+        "BRULE-018"
       ],
       "bwf_ids": [
         "BWF-17",
@@ -9399,7 +9447,7 @@
       ],
       "linked_nfr_ids": [],
       "approved_product_summary": "Captures failing AI request/response payloads inside recipient-key-encrypted capsules where gateway nodes hold only an offline project triage public key \u2014 allowing authorized developers holding the offline private key to debug production failures locally while gateway operators, DBAs, and server Master KEKs lack the key material to decrypt stored capsules.",
-      "candidate_implementation_notes_subject_to_teep_03": "In-memory RFC 9180 HPKE public-key sealing and immediate RAM buffer zeroization must happen inside the Core Data-Plane error path before request buffers are recycled.",
+      "candidate_implementation_notes_subject_to_teep_03": "In-memory recipient-public-key sealing (e.g., RFC 9180 HPKE [DESIGN_PROPOSAL] per DEC-CAND-13) and immediate RAM buffer zeroization must happen inside the Core Data-Plane error path before request buffers are recycled.",
       "historical_scenarios_preserved": {
         "SCEN_A": "v1.0.0",
         "SCEN_B": "v1.1",
@@ -9459,7 +9507,8 @@
       ],
       "innovation_ids": [],
       "linked_decision_ids": [
-        "DEC-CAND-02"
+        "DEC-CAND-02",
+        "DEC-CAND-24"
       ],
       "linked_arch_ids": [
         "ARCH-010"
@@ -9594,13 +9643,15 @@
       ],
       "innovation_ids": [],
       "linked_decision_ids": [
-        "DEC-CAND-02"
+        "DEC-CAND-02",
+        "DEC-CAND-13",
+        "DEC-CAND-24"
       ],
       "linked_arch_ids": [],
       "linked_fnd_ids": [],
       "linked_nfr_ids": [],
       "approved_product_summary": "Lets financial and legal-hold organizations stream regulated AI communications directly into external write-once-read-many (WORM) storage encrypted under an external Legal/Compliance public key \u2014 so compliance custodians can satisfy retention audits while gateway operators hold zero decryption capability.",
-      "candidate_implementation_notes_subject_to_teep_03": "Core Data Plane performs recipient-key HPKE sealing and JCS chain-of-custody manifest generation in memory, while external WORM storage delivery (S3 Object Lock Compliance Mode, Azure Immutable Blob) runs through signed TELEMETRY_EXPORTER / archive connectors.",
+      "candidate_implementation_notes_subject_to_teep_03": "Core Data Plane performs recipient-public-key sealing (e.g., RFC 9180 HPKE [DESIGN_PROPOSAL] per DEC-CAND-13) and JCS chain-of-custody manifest generation in memory, while external WORM storage delivery (S3 Object Lock Compliance Mode, Azure Immutable Blob) runs through signed TELEMETRY_EXPORTER / archive connectors.",
       "historical_scenarios_preserved": {
         "SCEN_A": "v1.x Post-1.0",
         "SCEN_B": "v1.2+",
@@ -9663,7 +9714,8 @@
         "DEC-CAND-01",
         "DEC-CAND-02",
         "DEC-CAND-19",
-        "DEC-CAND-22"
+        "DEC-CAND-22",
+        "DEC-CAND-26"
       ],
       "linked_arch_ids": [
         "ARCH-002",
@@ -9747,7 +9799,7 @@
         "NFR-015"
       ],
       "approved_product_summary": "Simulates proposed routing, security policy, or rate-card changes against 7 to 30 days of real historical request metadata \u2014 reporting exact newly blocked calls, regional rejections, fallback shifts, and projected micro-USD spend deltas in seconds without ever storing or reading a single byte of customer prompt text.",
-      "candidate_implementation_notes_subject_to_teep_03": "Must execute the exact compiled Core Resolver.Resolve, Cedar/structural Policy Engine, and pricing.Calculate code paths (closing DEF-028 parity requirements) against partitioned SQL trace/settlement metadata.",
+      "candidate_implementation_notes_subject_to_teep_03": "Must execute the exact compiled Core Resolver.Resolve, Cedar/structural Policy Engine, and pricing.Calculate code paths (targeting DEF-028 parity requirements) against partitioned SQL trace/settlement metadata.",
       "historical_scenarios_preserved": {
         "SCEN_A": "v1.0.0",
         "SCEN_B": "v1.0.0",
@@ -10588,7 +10640,8 @@
       "linked_decision_ids": [
         "DEC-CAND-01",
         "DEC-CAND-02",
-        "DEC-CAND-19"
+        "DEC-CAND-19",
+        "DEC-CAND-26"
       ],
       "linked_arch_ids": [
         "ARCH-006"
@@ -10656,7 +10709,8 @@
       "innovation_ids": [],
       "linked_decision_ids": [
         "DEC-CAND-02",
-        "DEC-CAND-19"
+        "DEC-CAND-19",
+        "DEC-CAND-26"
       ],
       "linked_arch_ids": [],
       "linked_fnd_ids": [],
@@ -10725,7 +10779,8 @@
       "linked_decision_ids": [
         "DEC-CAND-02",
         "DEC-CAND-09",
-        "DEC-CAND-19"
+        "DEC-CAND-19",
+        "DEC-CAND-26"
       ],
       "linked_arch_ids": [],
       "linked_fnd_ids": [

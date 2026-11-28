@@ -398,7 +398,9 @@
       "impacted_features": [
         "FEAT-028",
         "FEAT-045",
+        "FEAT-100",
         "FEAT-102",
+        "FEAT-103",
         "FEAT-133"
       ],
       "impacted_enablers_risks_nfrs": [
@@ -418,12 +420,15 @@
       "constraints_and_boundaries": "Must satisfy all approved TEEP-02B product requirements, Core security/financial invariants, and CONSTRAINTS.md without scope reduction.",
       "teep_03_boundary": "Reproduce FND-001 non-destructively against ephemeral PostgreSQL 16 with populated multi-org org_encryption_keys under FORCE RLS. | Compare decoupled SYSTEM principals (org_id IS NULL + explicit tenant membership bindings) vs narrowly scoped SECURITY DEFINER lookup functions/views audited under least-privilege threat modeling.",
       "impacted_features": [
+        "FEAT-059",
         "FEAT-060",
+        "FEAT-070",
         "FEAT-074",
         "FEAT-095"
       ],
       "impacted_enablers_risks_nfrs": [
         "ARCH-011",
+        "FND-001",
         "FND-002",
         "FND-007"
       ]
@@ -441,7 +446,8 @@
       "constraints_and_boundaries": "All debug capture modes must run after BlindHostCredentialBroker credential scrubbing, enforce hard TTL expiration, record JCS audit trail entries, and respect GDPR erasure / legal-hold policies.",
       "teep_03_boundary": "Exact cryptographic encapsulation suite (RFC 9180 HPKE vs equivalent vetted public-key construction) and complete runtime threat model are evaluated in TEEP-03.",
       "impacted_features": [
-        "FEAT-134"
+        "FEAT-134",
+        "FEAT-137"
       ],
       "impacted_enablers_risks_nfrs": []
     },
@@ -629,6 +635,8 @@
       "impacted_features": [
         "FEAT-037",
         "FEAT-087",
+        "FEAT-125",
+        "FEAT-127",
         "FEAT-138"
       ],
       "impacted_enablers_risks_nfrs": [
@@ -640,20 +648,21 @@
     {
       "id": "DEC-CAND-23",
       "source_oq": "NEW-02C",
-      "title": "Bidirectional Realtime WebSocket Proxy Transport, Frame-Window DLP & Rolling-Drain Architecture",
+      "title": "Bidirectional Realtime Proxy Transport, Capability-Based Direct-Broker Admission & Rolling-Drain Architecture",
       "decision_class": "TECHNICAL_ARCHITECTURE_DECISION",
       "status": "DEFERRED_TO_TEEP_03",
       "decided_at_gate": "DEFERRED_TO_TEEP_03",
       "decision_authority": "Architecture Spike & ADR Gate (TEEP-03)",
       "selected_option": "UNRESOLVED \u2014 DEFERRED TO TEEP-03",
-      "binding_ruling": "Support full-duplex governed realtime WebSocket proxying alongside constrained token brokering (DEC-CAND-07=B) with bounded audio/transcript guardrail windows, SESSION_ESCROW metering, and clean rolling-upgrade draining.",
-      "constraints_and_boundaries": "Must never promise inline DLP or socket-sever controls on direct-provider brokered sessions (BRULE-008) and must preserve CGO_ENABLED=0.",
-      "teep_03_boundary": "Evaluate WebSocket frame buffering, goroutine/memory pool limits, sticky vs stateless Valkey session signaling, and rolling-drain preStop grace windows.",
+      "binding_ruling": "Support full-duplex governed realtime proxying alongside capability-gated constrained token brokering (DEC-CAND-07=B), enforcing capability-based admission (BRULE-008: handshake token expiry never terminates active sessions; reject direct mode whenever provider lacks required model/instruction/tool/duration/revocation/usage controls), conservative SESSION_ESCROW accounting, and zero-drop rolling-upgrade draining.",
+      "constraints_and_boundaries": "Must never assume direct-broker handshake TTL terminates active sessions or locks post-connect client mutations across all providers (BRULE-008), and must preserve CGO_ENABLED=0.",
+      "teep_03_boundary": "Verify provider-specific realtime protocol capabilities (WebSocket vs WebRTC), design frame/turn confidentiality window buffering, and specify rolling-drain preStop grace windows (RR-020 / NFR-010).",
       "impacted_features": [
         "FEAT-036",
         "FEAT-127"
       ],
       "impacted_enablers_risks_nfrs": [
+        "RR-020",
         "NFR-001",
         "NFR-010"
       ]
@@ -661,16 +670,17 @@
     {
       "id": "DEC-CAND-24",
       "source_oq": "NEW-02C",
-      "title": "WORM Legal-Hold Storage Adapter & Dual-Custody Cryptographic Hold-Token Design",
+      "title": "Scoped WORM Legal-Hold Storage Adapter & Dual-Custody Cryptographic Hold-Token Design",
       "decision_class": "TECHNICAL_ARCHITECTURE_DECISION",
       "status": "DEFERRED_TO_TEEP_03",
       "decided_at_gate": "DEFERRED_TO_TEEP_03",
       "decision_authority": "Architecture Spike & ADR Gate (TEEP-03)",
       "selected_option": "UNRESOLVED \u2014 DEFERRED TO TEEP-03",
-      "binding_ruling": "Enforce dual-custody WORM legal-hold freezes with statutory precedence over TTL/subject erasure on covered records (BRULE-033) across cloud Object-Lock and self-hosted/air-gapped deployments.",
-      "constraints_and_boundaries": "Both hold placement and hold release require two distinct authorized principals; must not require proprietary appliances in Mode A.",
-      "teep_03_boundary": "Evaluate S3 Object Lock / GCS Bucket Lock / Azure Immutable Blob adapters vs local append-only signed manifest chains and dual-signature hold tokens.",
+      "binding_ruling": "Enforce dual-custody WORM legal-hold freezes scoped explicitly by matter_id/citation, custodians/subjects, projects/OrgUnits, record classes, and bounded time/review windows ([REGULATORY_ASSUMPTION], BRULE-033) without blanket tenant-wide erasure denial or blocking independent SUSPEND / emergency containment.",
+      "constraints_and_boundaries": "Both hold placement and hold release require two distinct authorized principals; must allow unrelated subject/project cleanup and must not require proprietary hardware appliances in Mode A.",
+      "teep_03_boundary": "Evaluate S3 Object Lock / GCS Bucket Lock / Azure Immutable Blob adapters vs local append-only signed manifest chains, dual-signature hold tokens, and per-custodian/per-project key-dependency tracking.",
       "impacted_features": [
+        "FEAT-051",
         "FEAT-070",
         "FEAT-074",
         "FEAT-135",
@@ -684,15 +694,15 @@
     {
       "id": "DEC-CAND-25",
       "source_oq": "NEW-02C",
-      "title": "Tenant-Encrypted Staging Blob Store Abstraction for /v1/files, Async Batch & Async Video Assets",
+      "title": "In-Boundary Tenant-Encrypted Staging & Streaming Inspection Abstraction for /v1/files, Batch & Multimodal Assets",
       "decision_class": "TECHNICAL_ARCHITECTURE_DECISION",
       "status": "DEFERRED_TO_TEEP_03",
       "decided_at_gate": "DEFERRED_TO_TEEP_03",
       "decision_authority": "Architecture Spike & ADR Gate (TEEP-03)",
       "selected_option": "UNRESOLVED \u2014 DEFERRED TO TEEP-03",
-      "binding_ruling": "Stream multi-megabyte uploads, batch manifests/outputs, and async media artifacts outside 16 MiB Wasm linear memory, encrypted at rest under Project DEKs with pre-ready DLP gates.",
-      "constraints_and_boundaries": "Must work seamlessly on local filesystem storage in Mode A and S3-compatible object stores in Mode C with cryptographic tenant isolation (BRULE-010).",
-      "teep_03_boundary": "Design chunked AEAD streaming encryption format, resumable upload state tokens, and orphan-chunk garbage collection.",
+      "binding_ruling": "Complete mandatory pre-egress MIME, malware, and BRULE-026 secret/PII confidentiality inspection strictly inside Tanpopo's trust boundary (0 external provider bytes transmitted on violation; upload-then-delete prohibited) while streaming multi-megabyte uploads, batch manifests, and async media artifacts outside 16 MiB guest sandbox memory.",
+      "constraints_and_boundaries": "Must work seamlessly in Mode A (bounded local disk/memory) and Mode C (shared object store) with Project DEK AEAD isolation (BRULE-010) and zero premature storage-backend lock.",
+      "teep_03_boundary": "Evaluate bounded streaming inspection pipelines vs chunked AEAD staging stores, resumable upload state tokens, and orphan-chunk garbage collection.",
       "impacted_features": [
         "FEAT-125",
         "FEAT-126",
@@ -708,17 +718,39 @@
     {
       "id": "DEC-CAND-26",
       "source_oq": "NEW-02C",
-      "title": "Official A2A Protocol Version Revalidation & Fleet Spoke/Courier Cryptographic Envelope Specification",
+      "title": "Official A2A Protocol Revalidation (ADR-CAND-26A) & Fleet Spoke/Courier Cryptographic Protocol (ADR-CAND-26B)",
       "decision_class": "TECHNICAL_ARCHITECTURE_DECISION",
       "status": "DEFERRED_TO_TEEP_03",
       "decided_at_gate": "DEFERRED_TO_TEEP_03",
       "decision_authority": "Architecture Spike & ADR Gate (TEEP-03)",
-      "selected_option": "UNRESOLVED \u2014 DEFERRED TO TEEP-03",
-      "binding_ruling": "Revalidate exact Linux Foundation A2A standard version & RC9 data migration (DEC-CAND-05=A), and specify pull/courier Fleet identity enrollment, monotonic directive replay watermarks, and ack receipts without Hub access to spoke Vault secrets (DEC-CAND-19=A).",
-      "constraints_and_boundaries": "Zero pre-GA legacy /a2a/tasks wire debt in GA; Fleet Hub compromise must never expose spoke Vault KEKs/DEKs (BRULE-057).",
-      "teep_03_boundary": "Pin exact A2A wire binding version and specify Ed25519/mTLS spoke enrollment, .tppromote JCS manifest format, and replay watermark persistence.",
+      "selected_option": "UNRESOLVED \u2014 DEFERRED TO TEEP-03 (DECOMPOSED INTO ADR-CAND-26A & ADR-CAND-26B)",
+      "binding_ruling": "Preserve DEC-CAND-26 ID traceability while executing two independent TEEP-03 ADRs: (1) ADR-CAND-26A revalidating the normative Linux Foundation A2A specification version, bindings, authenticated hop-lineage headers, and reversible RC9 data migration (DEC-CAND-05=A); and (2) ADR-CAND-26B specifying pull/courier Fleet spoke enrollment, .tpinventory/.tppromote/.tprevoke JCS envelopes, and monotonic anti-replay watermarks without Hub custody of spoke Vault KEKs/DEKs (DEC-CAND-19=A).",
+      "constraints_and_boundaries": "Zero pre-GA legacy /a2a/tasks wire debt in GA; Fleet Hub compromise must never expose spoke Vault KEKs/DEKs or weaken spoke/regional-cell local policies (BRULE-057).",
+      "teep_03_boundary": "Author separate ADR-CAND-26A (A2A wire/migration spec: FEAT-083, FEAT-085) and ADR-CAND-26B (Fleet spoke/courier cryptographic protocol: FEAT-138, FEAT-151, FEAT-152, FEAT-153).",
+      "adr_workstreams": [
+        {
+          "adr_id": "ADR-CAND-26A",
+          "title": "Official Linux Foundation A2A Protocol Version Pinning, Wire Bindings & RC9 Migration",
+          "impacted_features": [
+            "FEAT-083",
+            "FEAT-085"
+          ]
+        },
+        {
+          "adr_id": "ADR-CAND-26B",
+          "title": "Multi-Instance Fleet Spoke Enrollment, Signed Courier Envelopes & Replay Watermarks",
+          "impacted_features": [
+            "FEAT-138",
+            "FEAT-151",
+            "FEAT-152",
+            "FEAT-153"
+          ]
+        }
+      ],
       "impacted_features": [
         "FEAT-083",
+        "FEAT-085",
+        "FEAT-138",
         "FEAT-151",
         "FEAT-152",
         "FEAT-153"

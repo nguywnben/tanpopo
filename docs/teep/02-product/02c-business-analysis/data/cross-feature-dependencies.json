@@ -213,7 +213,7 @@
       "linked_decision_ids": [
         "DEC-CAND-02"
       ],
-      "assumptions_and_open_questions": "Closes `RR-014` and `RR-024` across native Anthropic, Gemini, and binary AWS Bedrock EventStream (`ARCH-017`)."
+      "assumptions_and_open_questions": "Targets remediation of `RR-014` and `RR-024` across native Anthropic, Gemini, and binary AWS Bedrock EventStream (`ARCH-017`)."
     },
     {
       "feature_id": "FEAT-008",
@@ -415,7 +415,8 @@
         "FEAT-011",
         "FEAT-012",
         "FEAT-066",
-        "FEAT-073"
+        "FEAT-073",
+        "FEAT-100"
       ],
       "linked_arch_ids": [
         "ARCH-004",
@@ -430,7 +431,7 @@
         "DEC-CAND-01",
         "DEC-CAND-02"
       ],
-      "assumptions_and_open_questions": "Closes `FND-004` (`WorkloadIdentityExchanger`) and `connections.go` hardcoded `API_KEY` defect; optional `FIPS 140-3` build profile compatibility (`DEC-CAND-16`) is evaluated in `TEEP-03`."
+      "assumptions_and_open_questions": "Targets remediation of `FND-004` (`WorkloadIdentityExchanger`) and `connections.go` hardcoded `API_KEY` defect; optional `FIPS 140-3` build profile compatibility (`DEC-CAND-16`) is evaluated in `TEEP-03`."
     },
     {
       "feature_id": "FEAT-014",
@@ -1127,9 +1128,10 @@
         "NFR-010"
       ],
       "linked_decision_ids": [
-        "DEC-CAND-02"
+        "DEC-CAND-02",
+        "DEC-CAND-23"
       ],
-      "assumptions_and_open_questions": "Closes `COND-PO-01` / `FND-018`; distributed pod budget-lease return mechanics pair with `DEC-CAND-22` in `TEEP-03`."
+      "assumptions_and_open_questions": "Targets remediation of `RR-020 / NFR-010` / `FND-018`; distributed pod budget-lease return mechanics pair with `DEC-CAND-22` in `TEEP-03`. Long-lived bidirectional WebSocket drain coordination is evaluated in `DEC-CAND-23` (`TEEP-03`)."
     },
     {
       "feature_id": "FEAT-037",
@@ -1252,7 +1254,7 @@
       "linked_decision_ids": [
         "DEC-CAND-02"
       ],
-      "assumptions_and_open_questions": "Closes `FND-005` and `DEF-078`; PostgreSQL multi-org rollup watermark scanning eliminates `ARCH-OBS-01` Loop #17 under `DEC-CAND-12` (`TEEP-03`)."
+      "assumptions_and_open_questions": "Targets remediation of `FND-005` and `DEF-078`; PostgreSQL multi-org rollup watermark scanning eliminates `ARCH-OBS-01` Loop #17 under `DEC-CAND-12` (`TEEP-03`)."
     },
     {
       "feature_id": "FEAT-040",
@@ -1414,7 +1416,7 @@
       "linked_decision_ids": [
         "DEC-CAND-02"
       ],
-      "assumptions_and_open_questions": "Closes `exact_cache.go:389` `X-Tanpopo-No-Cache` defect and missing Console UI controls; L1 eviction algorithm (`TinyLFU` vs `Clock-Pro`) and L2 serialization framing are deferred to `TEEP-03`."
+      "assumptions_and_open_questions": "Targets remediation of `exact_cache.go:389` `X-Tanpopo-No-Cache` defect and missing Console UI controls; L1 eviction algorithm (`TinyLFU` vs `Clock-Pro`) and L2 serialization framing are deferred to `TEEP-03`."
     },
     {
       "feature_id": "FEAT-045",
@@ -1552,7 +1554,7 @@
         "DEC-CAND-02",
         "DEC-CAND-14"
       ],
-      "assumptions_and_open_questions": "Closes `PG-009` (`FND-017`), `PG-007`, and `RR-022` (`FND-016`); integrates with `FEAT-095` (Cluster Health), `FEAT-098` (`DEC-CAND-14` `--admin-listen`), and `FEAT-116` (Grafana/ServiceMonitor templates). Per-listener TLS reload mechanics for `--admin-listen` are deferred to `TEEP-03` (`DEC-CAND-14`)."
+      "assumptions_and_open_questions": "Targets remediation of `PG-009` (`FND-017`), `PG-007`, and `RR-022` (`FND-016`); integrates with `FEAT-095` (Cluster Health), `FEAT-098` (`DEC-CAND-14` `--admin-listen`), and `FEAT-116` (Grafana/ServiceMonitor templates). Per-listener TLS reload mechanics for `--admin-listen` are deferred to `TEEP-03` (`DEC-CAND-14`)."
     },
     {
       "feature_id": "FEAT-050",
@@ -1579,7 +1581,7 @@
         "DEC-CAND-02",
         "DEC-CAND-10"
       ],
-      "assumptions_and_open_questions": "Closes `PG-008` (`FND-017`); depends on `ARCH-008`, `ARCH-009`, `FEAT-047`, and `FEAT-116`; exports evaluation events for `FEAT-093` (`DEC-CAND-10 = OPTION A`). Internal translator framing decoupling SQL schemas from `gen_ai.*` attribute updates is deferred to `TEEP-03`."
+      "assumptions_and_open_questions": "Targets remediation of `PG-008` (`FND-017`); depends on `ARCH-008`, `ARCH-009`, `FEAT-047`, and `FEAT-116`; exports evaluation events for `FEAT-093` (`DEC-CAND-10 = OPTION A`). Internal translator framing decoupling SQL schemas from `gen_ai.*` attribute updates is deferred to `TEEP-03`."
     },
     {
       "feature_id": "FEAT-051",
@@ -1613,9 +1615,10 @@
       ],
       "linked_nfr_ids": [],
       "linked_decision_ids": [
-        "DEC-CAND-02"
+        "DEC-CAND-02",
+        "DEC-CAND-24"
       ],
-      "assumptions_and_open_questions": "Closes `FND-004` and `FND-006`; coordinates directly with `FEAT-070` (`ARCH-010` `AuditPartitionSeal`), `FEAT-071` (`EU_AI_ACT_HIGH_RISK` floor), `FEAT-134` (`<= 72h` capsules), `FEAT-135` (subject erasure), and `FEAT-137` (WORM Legal Hold)."
+      "assumptions_and_open_questions": "Targets remediation of `FND-004` and `FND-006`; coordinates directly with `FEAT-070` (`ARCH-010` `AuditPartitionSeal`), `FEAT-071` (`EU_AI_ACT_HIGH_RISK` floor), `FEAT-134` (`<= 72h` capsules), `FEAT-135` (subject erasure), and `FEAT-137` (WORM Legal Hold)."
     },
     {
       "feature_id": "FEAT-052",
@@ -1705,7 +1708,7 @@
       "linked_decision_ids": [
         "DEC-CAND-02"
       ],
-      "assumptions_and_open_questions": "Closes `FND-004` (`GuardrailHooks`); orchestrates `FEAT-055` (deterministic DLP), `FEAT-056` (neural safety connectors), `FEAT-057` (tool-output/remote-MCP firewall), and `FEAT-136` (reversible PII tokenization). Exact UTF-8 rune-boundary holdback state-machine internals and Wasm/sidecar IPC wire framing (`DEC-CAND-11`) are deferred to `TEEP-03`."
+      "assumptions_and_open_questions": "Targets remediation of `FND-004` (`GuardrailHooks`); orchestrates `FEAT-055` (deterministic DLP), `FEAT-056` (neural safety connectors), `FEAT-057` (tool-output/remote-MCP firewall), and `FEAT-136` (reversible PII tokenization). Exact UTF-8 rune-boundary holdback state-machine internals and Wasm/sidecar IPC wire framing (`DEC-CAND-11`) are deferred to `TEEP-03`."
     },
     {
       "feature_id": "FEAT-055",
@@ -1831,7 +1834,7 @@
       "linked_decision_ids": [
         "DEC-CAND-02"
       ],
-      "assumptions_and_open_questions": "Closes `FND-008`, `FND-009`, `PG-014` (`FND-017`), and `REVOKED` publisher quarantine E2E (`FND-018`); integrates with `ARCH-011`, `ARCH-016`, `FEAT-068` (Four-Eyes), `FEAT-109` (Marketplace revocation), `FEAT-140` (passive Blast-Radius preview), and `FEAT-153` (Fleet emergency directives)."
+      "assumptions_and_open_questions": "Targets remediation of `FND-008`, `FND-009`, `PG-014` (`FND-017`), and `REVOKED` publisher quarantine E2E (`FND-018`); integrates with `ARCH-011`, `ARCH-016`, `FEAT-068` (Four-Eyes), `FEAT-109` (Marketplace revocation), `FEAT-140` (passive Blast-Radius preview), and `FEAT-153` (Fleet emergency directives)."
     },
     {
       "feature_id": "FEAT-059",
@@ -1881,6 +1884,7 @@
       ],
       "linked_decision_ids": [
         "DEC-CAND-02",
+        "DEC-CAND-12",
         "DEC-CAND-16"
       ],
       "assumptions_and_open_questions": "Remediates `FND-001`, `FND-004` (`vault/kms`), and `DEF-041` cold-backup BYOK revocation (`FND-007`); coordinates with `FEAT-068` (Four-Eyes), `FEAT-074` (Tenant Crypto-Shredding), `FEAT-095`/`FEAT-096` (Cluster node KEK convergence & PG backup envelope verify). Exact PostgreSQL `FORCE RLS` operator lookup architecture (`SECURITY DEFINER` vs decoupled `SYSTEM` principal under `DEC-CAND-12`) and optional Go `FIPS 140-3` build profile (`DEC-CAND-16`) are deferred to `TEEP-03`."
@@ -1916,7 +1920,7 @@
         "DEC-CAND-02",
         "DEC-CAND-12"
       ],
-      "assumptions_and_open_questions": "Closes `FND-002` (Loops #1-#4) and unblocks `FND-007` (`org_1` deletion); shares `AdminSession` with `FEAT-061` (OIDC/SAML) and `FEAT-062` (SCIM revocation); dual-engine break-glass parity aligns with `FEAT-096`. Exact `OPERATOR` schema decoupling (`principals.org_id IS NULL` vs scoped lookup views) is deferred to `TEEP-03` (`DEC-CAND-12`)."
+      "assumptions_and_open_questions": "Targets remediation of `FND-002` (Loops #1-#4) and unblocks `FND-007` (`org_1` deletion); shares `AdminSession` with `FEAT-061` (OIDC/SAML) and `FEAT-062` (SCIM revocation); dual-engine break-glass parity aligns with `FEAT-096`. Exact `OPERATOR` schema decoupling (`principals.org_id IS NULL` vs scoped lookup views) is deferred to `TEEP-03` (`DEC-CAND-12`)."
     },
     {
       "feature_id": "FEAT-061",
@@ -1944,7 +1948,7 @@
         "DEC-CAND-01",
         "DEC-CAND-02"
       ],
-      "assumptions_and_open_questions": "Closes `FND-004` (`OIDC: nil`) and requires `FND-020` SAML fuzzing; pairs with `FEAT-060` (persistent sessions), `FEAT-062` (SCIM asynchronous offboarding), and `FEAT-068` (Four-Eyes). Valkey SAML `Assertion.ID` replay-cache sizing details are deferred to `TEEP-03`."
+      "assumptions_and_open_questions": "Targets remediation of `FND-004` (`OIDC: nil`) and requires `FND-020` SAML fuzzing; pairs with `FEAT-060` (persistent sessions), `FEAT-062` (SCIM asynchronous offboarding), and `FEAT-068` (Four-Eyes). Valkey SAML `Assertion.ID` replay-cache sizing details are deferred to `TEEP-03`."
     },
     {
       "feature_id": "FEAT-062",
@@ -2064,7 +2068,7 @@
       "linked_decision_ids": [
         "DEC-CAND-02"
       ],
-      "assumptions_and_open_questions": "Closes `DEF-004` (`FND-004`, `FND-012`); unblocks `FEAT-053` (`traces tail`), `FEAT-068` (anti-PAT self-approval check), `FEAT-123` (Remote CLI), `FEAT-144` (GitOps), and `FEAT-145` (Terraform provider)."
+      "assumptions_and_open_questions": "Targets remediation of `DEF-004` (`FND-004`, `FND-012`); unblocks `FEAT-053` (`traces tail`), `FEAT-068` (anti-PAT self-approval check), `FEAT-123` (Remote CLI), `FEAT-144` (GitOps), and `FEAT-145` (Terraform provider)."
     },
     {
       "feature_id": "FEAT-066",
@@ -2098,7 +2102,7 @@
         "DEC-CAND-01",
         "DEC-CAND-02"
       ],
-      "assumptions_and_open_questions": "Closes `PG-001`, `PG-011` (`FND-017`), and `FND-002` index #4 (`ARCH-011`); underpins `FEAT-038`/`FEAT-041` (OrgUnit budgets/chargeback), `FEAT-063` (hierarchical ABAC), and `FEAT-074` (tenant offboarding). Exact materialized-path column encoding for `OrgUnit` and `DEC-CAND-12` `OPERATOR` decoupling details are deferred to `TEEP-03`."
+      "assumptions_and_open_questions": "Targets remediation of `PG-001`, `PG-011` (`FND-017`), and `FND-002` index #4 (`ARCH-011`); underpins `FEAT-038`/`FEAT-041` (OrgUnit budgets/chargeback), `FEAT-063` (hierarchical ABAC), and `FEAT-074` (tenant offboarding). Exact materialized-path column encoding for `OrgUnit` and `DEC-CAND-12` `OPERATOR` decoupling details are deferred to `TEEP-03`."
     },
     {
       "feature_id": "FEAT-067",
@@ -2132,7 +2136,7 @@
       "linked_decision_ids": [
         "DEC-CAND-02"
       ],
-      "assumptions_and_open_questions": "Closes `PG-002`, `PG-006`, `PG-012` (`FND-017`), `DEF-077` (`FND-015`), and `FND-002` Loop #16; integrates with `FEAT-041` (FinOps attribution), `FEAT-062` (SCIM offboarding), `FEAT-124` (Playground ephemeral key cleanup), and `FEAT-143` (safe rollback)."
+      "assumptions_and_open_questions": "Targets remediation of `PG-002`, `PG-006`, `PG-012` (`FND-017`), `DEF-077` (`FND-015`), and `FND-002` Loop #16; integrates with `FEAT-041` (FinOps attribution), `FEAT-062` (SCIM offboarding), `FEAT-124` (Playground ephemeral key cleanup), and `FEAT-143` (safe rollback)."
     },
     {
       "feature_id": "FEAT-068",
@@ -2177,7 +2181,7 @@
         "DEC-CAND-01",
         "DEC-CAND-02"
       ],
-      "assumptions_and_open_questions": "Closes `FND-002` (Loop #11 & PG index #6) and `FND-018` (2-operator PG `FORCE RLS` E2E); gates high-risk actions in `FEAT-051`, `FEAT-058`, `FEAT-059`, `FEAT-061`, `FEAT-063`, `FEAT-071`, `FEAT-074`, `FEAT-107`, `FEAT-134`, `FEAT-135`, and `FEAT-137`."
+      "assumptions_and_open_questions": "Targets remediation of `FND-002` (Loop #11 & PG index #6) and `FND-018` (2-operator PG `FORCE RLS` E2E); gates high-risk actions in `FEAT-051`, `FEAT-058`, `FEAT-059`, `FEAT-061`, `FEAT-063`, `FEAT-071`, `FEAT-074`, `FEAT-107`, `FEAT-134`, `FEAT-135`, and `FEAT-137`."
     },
     {
       "feature_id": "FEAT-069",
@@ -2211,7 +2215,7 @@
       "linked_decision_ids": [
         "DEC-CAND-02"
       ],
-      "assumptions_and_open_questions": "Closes `RR-018` (`FND-018`) and `RoutingPage.tsx:254` UI gap; integrates with `FEAT-009`, `FEAT-019`, `FEAT-024`, `FEAT-029`, `FEAT-056`, `FEAT-057`, and `FEAT-138` (Sovereign Regional Cells)."
+      "assumptions_and_open_questions": "Targets remediation of `RR-018` (`FND-018`) and `RoutingPage.tsx:254` UI gap; integrates with `FEAT-009`, `FEAT-019`, `FEAT-024`, `FEAT-029`, `FEAT-056`, `FEAT-057`, and `FEAT-138` (Sovereign Regional Cells)."
     },
     {
       "feature_id": "FEAT-070",
@@ -2242,7 +2246,9 @@
         "NFR-007"
       ],
       "linked_decision_ids": [
-        "DEC-CAND-02"
+        "DEC-CAND-02",
+        "DEC-CAND-12",
+        "DEC-CAND-24"
       ],
       "assumptions_and_open_questions": "Implements `ARCH-010`, closes `FND-002` index #7 (`ARCH-011`) and `PG-010` (`FND-017`); coordinates with `FEAT-051` (partition drop), `FEAT-072` (compliance packs), `FEAT-135` (`psu_*` erasure), and `FEAT-137` (WORM legal hold). Exact `AuditChainHead` upsert SQL and witness envelope wire format are deferred to `TEEP-03`."
     },
@@ -2361,9 +2367,10 @@
       "linked_nfr_ids": [],
       "linked_decision_ids": [
         "DEC-CAND-02",
-        "DEC-CAND-12"
+        "DEC-CAND-12",
+        "DEC-CAND-24"
       ],
-      "assumptions_and_open_questions": "Closes `DEF-041` (`FND-007`) and `FND-002` Loop #14; coordinates with `FEAT-059` (BYOK KMS destruction), `FEAT-060` (`DEC-CAND-12` `OPERATOR` decoupling), `FEAT-068` (Four-Eyes), `FEAT-096` (PG CLI & backup restore drills), and `FEAT-137` (WORM Legal Hold). Lease-recovery state-machine internals and `DEC-CAND-12`/`DEC-CAND-16` schemas are deferred to `TEEP-03`."
+      "assumptions_and_open_questions": "Targets remediation of `DEF-041` (`FND-007`) and `FND-002` Loop #14; coordinates with `FEAT-059` (BYOK KMS destruction), `FEAT-060` (`DEC-CAND-12` `OPERATOR` decoupling), `FEAT-068` (Four-Eyes), `FEAT-096` (PG CLI & backup restore drills), and `FEAT-137` (WORM Legal Hold). Lease-recovery state-machine internals and `DEC-CAND-12`/`DEC-CAND-16` schemas are deferred to `TEEP-03`."
     },
     {
       "feature_id": "FEAT-075",
@@ -2403,7 +2410,7 @@
       "linked_decision_ids": [
         "DEC-CAND-02"
       ],
-      "assumptions_and_open_questions": "Remediates the RC9 4-RPC `VerifyAndCallTool` bottleneck (`upstream_client.go:124-166`) and closes `COND-PO-04` (`FND-018`) via `ARCH-004`, `ARCH-008`, and `ARCH-009`. Exact Valkey session-bridge key layout for stateless-to-stateful translation is deferred to `TEEP-03`."
+      "assumptions_and_open_questions": "Remediates the RC9 4-RPC `VerifyAndCallTool` bottleneck (`upstream_client.go:124-166`) and targets `COND-PO-04` (`FND-018`) via `ARCH-004`, `ARCH-008`, and `ARCH-009`. Exact Valkey session-bridge key layout for stateless-to-stateful translation is deferred to `TEEP-03`."
     },
     {
       "feature_id": "FEAT-076",
@@ -2470,7 +2477,7 @@
         "DEC-CAND-02",
         "DEC-CAND-20"
       ],
-      "assumptions_and_open_questions": "Closes `PG-004` and `PG-003` (`FND-017`) and honors `DEC-CAND-20 = OPTION A` (`NFR-012`). No unresolved product ambiguities remain."
+      "assumptions_and_open_questions": "Targets remediation of `PG-004` and `PG-003` (`FND-017`) and honors `DEC-CAND-20 = OPTION A` (`NFR-012`). No unresolved product ambiguities remain."
     },
     {
       "feature_id": "FEAT-078",
@@ -2500,7 +2507,7 @@
       "linked_decision_ids": [
         "DEC-CAND-02"
       ],
-      "assumptions_and_open_questions": "Closes `DEF-020` (`FND-015`); cross-pod Valkey wake latency `< 100 ms` remains `[HYPOTHESIS]` until HA benchmark verification."
+      "assumptions_and_open_questions": "Targets remediation of `DEF-020` (`FND-015`); cross-pod Valkey wake latency `< 100 ms` remains `[HYPOTHESIS]` until HA benchmark verification."
     },
     {
       "feature_id": "FEAT-079",
@@ -2621,7 +2628,7 @@
       "linked_decision_ids": [
         "DEC-CAND-02"
       ],
-      "assumptions_and_open_questions": "Closes `FND-004` (`mcp.go:165` `SIDECAR_STDIO` stub and unwired `ledger.PlaneMCP`); cross-OS isolation nuances (`RR-005`) and high-precision sub-micro unit pricing (`DEC-CAND-08`) align in `TEEP-03`."
+      "assumptions_and_open_questions": "Targets remediation of `FND-004` (`mcp.go:165` `SIDECAR_STDIO` stub and unwired `ledger.PlaneMCP`); cross-OS isolation nuances (`RR-005`) and high-precision sub-micro unit pricing (`DEC-CAND-08`) align in `TEEP-03`."
     },
     {
       "feature_id": "FEAT-083",
@@ -2651,9 +2658,10 @@
       "linked_nfr_ids": [],
       "linked_decision_ids": [
         "DEC-CAND-02",
-        "DEC-CAND-05"
+        "DEC-CAND-05",
+        "DEC-CAND-26"
       ],
-      "assumptions_and_open_questions": "Implements `DEC-CAND-05 = OPTION A` (`ARCH-004`, `ARCH-008`, `ARCH-009`) and preserves `AGENT_MIDDLEWARE` (`REC-02B-04` Category #11). Exact latest normative Linux Foundation `A2A` point version (`e.g., v1.0.1+`) and wire-binding details must be revalidated in `TEEP-03` (`< 50 ms` relay target is `[HYPOTHESIS]`)."
+      "assumptions_and_open_questions": "Implements `DEC-CAND-05 = OPTION A` (`ARCH-004`, `ARCH-008`, `ARCH-009`) and preserves `AGENT_MIDDLEWARE` (`REC-02B-04` Category #11). Exact latest normative Linux Foundation `A2A` point version (`e.g., v1.0.1+`) and wire-binding details must be revalidated in `TEEP-03` (`< 50 ms` relay target is `[HYPOTHESIS]`). Tracked under `DEC-CAND-26` (`ADR-CAND-26A`: Official LF `A2A` Revalidation & Migration in `TEEP-03`)."
     },
     {
       "feature_id": "FEAT-084",
@@ -2682,7 +2690,7 @@
       "linked_decision_ids": [
         "DEC-CAND-02"
       ],
-      "assumptions_and_open_questions": "Closes RC9 `/admin/v1/a2a/agents` CRUD gaps and `serve.go:740` silent-disable UX with zero unresolved architectural blockers."
+      "assumptions_and_open_questions": "Targets remediation of RC9 `/admin/v1/a2a/agents` CRUD gaps and `serve.go:740` silent-disable UX with zero unresolved architectural blockers."
     },
     {
       "feature_id": "FEAT-085",
@@ -2709,7 +2717,8 @@
       ],
       "linked_nfr_ids": [],
       "linked_decision_ids": [
-        "DEC-CAND-02"
+        "DEC-CAND-02",
+        "DEC-CAND-26"
       ],
       "assumptions_and_open_questions": "Preserves `DEF-069` and `DEF-085` invariants, wires `ARCH-013` checkpoint recovery, and closes `RR-013` (`FND-018`) multi-pod cancel verification. Exact W3C `baggage` / `A2A-Extensions` header schema is finalized in `TEEP-03`."
     },
@@ -2911,7 +2920,7 @@
         "DEC-CAND-02",
         "DEC-CAND-10"
       ],
-      "assumptions_and_open_questions": "Implements `DEC-CAND-10 = OPTION A`; `< 0.1-0.5 ms` primary isolation overhead is `[HYPOTHESIS]`, and distributed `shadow_budget_ledger` lease mechanics pair with `DEC-CAND-22` in `TEEP-03`."
+      "assumptions_and_open_questions": "Implements `DEC-CAND-10 = OPTION A`; `< 0.1-0.5 ms` primary isolation overhead is `[HYPOTHESIS]`, and distributed `ShadowBudgetLedger` lease mechanics pair with `DEC-CAND-22` in `TEEP-03`."
     },
     {
       "feature_id": "FEAT-093",
@@ -3112,7 +3121,7 @@
       "linked_decision_ids": [
         "DEC-CAND-02"
       ],
-      "assumptions_and_open_questions": "Closes 3 of the 4 HTTP `404` endpoints in `FND-006` (the 4th, `PUT /settings/retention`, is closed in `FEAT-051`/`FEAT-120`). Pairs with `FEAT-097` (distroless K8s pod supportability & `helm test`), `FEAT-119` (`tanpopo doctor`), and `FEAT-120` (surface parity). Deferred to `TEEP-03`: `DEC-CAND-15` lazy chunk splitting for the `SCR-15` OpenAPI Explorer to preserve the `<= 250 KB` gzip initial JS budget."
+      "assumptions_and_open_questions": "Targets remediation of 3 of the 4 HTTP `404` endpoints in `FND-006` (the 4th, `PUT /settings/retention`, is targeted in `FEAT-051`/`FEAT-120`). Pairs with `FEAT-097` (distroless K8s pod supportability & `helm test`), `FEAT-119` (`tanpopo doctor`), and `FEAT-120` (surface parity). Deferred to `TEEP-03`: `DEC-CAND-15` lazy chunk splitting for the `SCR-15` OpenAPI Explorer to preserve the `<= 250 KB` gzip initial JS budget."
     },
     {
       "feature_id": "FEAT-100",
@@ -3143,6 +3152,7 @@
       "integrates_with_features": [
         "FEAT-009",
         "FEAT-010",
+        "FEAT-013",
         "FEAT-018",
         "FEAT-054",
         "FEAT-056",
@@ -3163,9 +3173,10 @@
       "linked_nfr_ids": [],
       "linked_decision_ids": [
         "DEC-CAND-02",
-        "DEC-CAND-04"
+        "DEC-CAND-04",
+        "DEC-CAND-11"
       ],
-      "assumptions_and_open_questions": "Traceability: `CAP-112`, `ARCH-008`, `ARCH-014`, `ARCH-015`, `FND-003`, `FND-004`. Powers `FEAT-009`/`010` (`PROVIDER_ADAPTER`), `FEAT-028` (`ROUTING_STRATEGY`), `FEAT-045` (`CACHE_STRATEGY`), `FEAT-052`/`117` (`TELEMETRY_EXPORTER`), `FEAT-054`/`056` (`GUARDRAIL_PROCESSOR`), `FEAT-081` (`TOOL_CONNECTOR`), `FEAT-083`/`087`/`094` (`AGENT_MIDDLEWARE`), `FEAT-115` (`NOTIFICATION_SINK`), `FEAT-018`/`020` (`CATALOG_FEED`), and `FEAT-147` (`SOLUTION_PACK`). Deferred to `TEEP-03`: `DEC-CAND-04` canonical `.tpkg` signing target and exact `runtime.proto` `v1.1` enum/RPC wire layout."
+      "assumptions_and_open_questions": "Traceability: `CAP-112`, `ARCH-008`, `ARCH-014`, `ARCH-015`, `FND-003`, `FND-004`. Powers all `12` backend/declarative categories (`1 PROVIDER_ADAPTER` `FEAT-009`/`010`, `2 AUTH_PROVIDER` `FEAT-013`/`059`/`064`, `3 ROUTING_STRATEGY` `FEAT-028`, `4 GUARDRAIL_PROCESSOR` `FEAT-054`/`056`, `5 CACHE_STRATEGY` `FEAT-045`, `6 CONTEXT_TRANSFORMER` `FEAT-080`/`089`/`133`/`136`, `7 TELEMETRY_EXPORTER` `FEAT-052`/`117`/`137`, `8 NOTIFICATION_SINK` `FEAT-115`, `9 CATALOG_FEED` `FEAT-018`/`020`, `10 TOOL_CONNECTOR` `FEAT-081`/`082`, `11 AGENT_MIDDLEWARE` `FEAT-083`/`087`/`094`, `12 SOLUTION_PACK` `FEAT-147`) plus host-rendered `ui_contributions` (`FEAT-104`). Deferred to `TEEP-03`: `DEC-CAND-04` canonical `.tpkg` signing target and `DEC-CAND-11` / `REC-02B-04` exact host-guest wire layout."
     },
     {
       "feature_id": "FEAT-101",
@@ -3248,7 +3259,8 @@
       "linked_nfr_ids": [],
       "linked_decision_ids": [
         "DEC-CAND-02",
-        "DEC-CAND-04"
+        "DEC-CAND-04",
+        "DEC-CAND-11"
       ],
       "assumptions_and_open_questions": "Traceability: `CAP-116`, `ARCH-015`, `FND-003`, `FND-020`, `RR-001`, `DEF-043`, `REC-02B-03`. Validates `FEAT-102` (SDK outputs) and `FEAT-104` (Declarative UI) prior to `FEAT-106` (Marketplace CI). Deferred to `TEEP-03`: `DEC-CAND-04` canonical Merkle tree vs deterministic archive byte signing specification."
     },
@@ -3949,9 +3961,11 @@
       "linked_nfr_ids": [],
       "linked_decision_ids": [
         "DEC-CAND-02",
-        "DEC-CAND-08"
+        "DEC-CAND-08",
+        "DEC-CAND-22",
+        "DEC-CAND-25"
       ],
-      "assumptions_and_open_questions": "`DEC-CAND-08` fixed-point overflow safety across `10M+` token batch settlements and `DEC-CAND-22` distributed budget lease mechanics remain deferred to `TEEP-03`."
+      "assumptions_and_open_questions": "`DEC-CAND-08` fixed-point overflow safety across `10M+` token batch settlements and `DEC-CAND-22` distributed budget lease mechanics remain deferred to `TEEP-03`. Encrypted batch staging abstraction is evaluated in `DEC-CAND-25` (`TEEP-03`)."
     },
     {
       "feature_id": "FEAT-126",
@@ -3977,9 +3991,10 @@
       "linked_fnd_ids": [],
       "linked_nfr_ids": [],
       "linked_decision_ids": [
-        "DEC-CAND-02"
+        "DEC-CAND-02",
+        "DEC-CAND-25"
       ],
-      "assumptions_and_open_questions": "Resumable upload chunk spooling vs zero-disk streaming backpressure internals are deferred to `TEEP-03`."
+      "assumptions_and_open_questions": "In-boundary chunked encryption/staging storage design (`Mode A` local vs `Mode C` object store) is deferred to `DEC-CAND-25` (`TEEP-03`) without premature architecture lock."
     },
     {
       "feature_id": "FEAT-127",
@@ -4006,9 +4021,11 @@
       "linked_decision_ids": [
         "DEC-CAND-02",
         "DEC-CAND-07",
-        "DEC-CAND-08"
+        "DEC-CAND-08",
+        "DEC-CAND-22",
+        "DEC-CAND-23"
       ],
-      "assumptions_and_open_questions": "`DEC-CAND-07=B` locks dual-mode product support and `BRULE-008` mode-honest boundaries; WebSocket/WebRTC frame-buffering backpressure and cluster sticky-session routing topology (`DEC-CAND-23`) remain explicitly deferred to `TEEP-03`."
+      "assumptions_and_open_questions": "`DEC-CAND-07=B` locks both realtime modes and `BRULE-008` capability-based admission; exact provider protocol verification, WebSocket/WebRTC frame buffering, and sub-micro audio rate rounding are deferred to `DEC-CAND-23` and `DEC-CAND-08` (`TEEP-03`)."
     },
     {
       "feature_id": "FEAT-128",
@@ -4038,9 +4055,10 @@
       "linked_nfr_ids": [],
       "linked_decision_ids": [
         "DEC-CAND-02",
-        "DEC-CAND-08"
+        "DEC-CAND-08",
+        "DEC-CAND-25"
       ],
-      "assumptions_and_open_questions": "Sub-micro-USD per-character/per-second/per-pixel carry rounding (`DEC-CAND-08`) and `ARCH-017` binary EventStream buffer internals remain deferred to `TEEP-03`."
+      "assumptions_and_open_questions": "Sub-micro-USD per-character/per-second/per-pixel carry rounding (`DEC-CAND-08`) and `ARCH-017` binary EventStream buffer internals remain deferred to `TEEP-03`. Encrypted async video asset staging is evaluated in `DEC-CAND-25` (`TEEP-03`)."
     },
     {
       "feature_id": "FEAT-129",
@@ -4070,9 +4088,10 @@
       "linked_nfr_ids": [],
       "linked_decision_ids": [
         "DEC-CAND-02",
-        "DEC-CAND-08"
+        "DEC-CAND-08",
+        "DEC-CAND-25"
       ],
-      "assumptions_and_open_questions": "Sub-micro-USD per-page rounding rules (`DEC-CAND-08`) and `ARCH-017` streaming blob framing remain deferred to `TEEP-03`."
+      "assumptions_and_open_questions": "Sub-micro-USD per-page rounding rules (`DEC-CAND-08`) and `ARCH-017` streaming blob framing remain deferred to `TEEP-03`. Encrypted large-PDF staging is evaluated in `DEC-CAND-25` (`TEEP-03`)."
     },
     {
       "feature_id": "FEAT-130",
@@ -4156,7 +4175,7 @@
         "DEC-CAND-02",
         "DEC-CAND-08"
       ],
-      "assumptions_and_open_questions": "Closes `FND-015` (`'rerank'` allowlist omission); exact sub-micro-USD fixed-point rounding representation is resolved in `DEC-CAND-08` (`TEEP-03`)."
+      "assumptions_and_open_questions": "Targets remediation of `FND-015` (`'rerank'` allowlist omission); exact sub-micro-USD fixed-point rounding representation is resolved in `DEC-CAND-08` (`TEEP-03`)."
     },
     {
       "feature_id": "FEAT-133",
@@ -4216,7 +4235,7 @@
         "DEC-CAND-02",
         "DEC-CAND-13"
       ],
-      "assumptions_and_open_questions": "Closes `FND-004` (`CreateDebugCaptureSession`); integrates `ARCH-008`, `FEAT-047`, `FEAT-051`, `FEAT-068`, `FEAT-070`, `FEAT-135`, `FEAT-136`, and `FEAT-137`. Selection of the exact public-key encapsulation cipher suite (`RFC 9180 HPKE` vs equivalent vetted pure-Go construction) and formal host/memory runtime threat model are evaluated in `TEEP-03` (`DEC-CAND-13`)."
+      "assumptions_and_open_questions": "Targets remediation of `FND-004` (`CreateDebugCaptureSession`); integrates `ARCH-008`, `FEAT-047`, `FEAT-051`, `FEAT-068`, `FEAT-070`, `FEAT-135`, `FEAT-136`, and `FEAT-137`. Selection of the exact public-key encapsulation cipher suite (`RFC 9180 HPKE` vs equivalent vetted pure-Go construction) and formal host/memory runtime threat model are evaluated in `TEEP-03` (`DEC-CAND-13`)."
     },
     {
       "feature_id": "FEAT-135",
@@ -4254,7 +4273,8 @@
         "NFR-007"
       ],
       "linked_decision_ids": [
-        "DEC-CAND-02"
+        "DEC-CAND-02",
+        "DEC-CAND-24"
       ],
       "assumptions_and_open_questions": "Coordinates `FEAT-051` (retention), `FEAT-052` (warehouse `psu_*`), `FEAT-059` (`Org DEK`), `FEAT-062` (SCIM), `FEAT-070` (JCS audit chain), `FEAT-074` (tenant shred), `FEAT-096` (backup tombstones), `FEAT-130` (threads), `FEAT-134` (capsules), and `FEAT-137` (WORM legal hold)."
     },
@@ -4304,9 +4324,11 @@
       "linked_fnd_ids": [],
       "linked_nfr_ids": [],
       "linked_decision_ids": [
-        "DEC-CAND-02"
+        "DEC-CAND-02",
+        "DEC-CAND-13",
+        "DEC-CAND-24"
       ],
-      "assumptions_and_open_questions": "Locked in `v1.0.0` under `DEC-CAND-02 = SCEN-E`; coordinates with `FEAT-013`, `FEAT-051`, `FEAT-059`, `FEAT-068`, `FEAT-069`, `FEAT-070`, `FEAT-072`, `FEAT-074`, `FEAT-100`, `FEAT-134`, and `FEAT-135`. Exact public-key encapsulation suite and runtime threat model share `TEEP-03` evaluation with `DEC-CAND-13`."
+      "assumptions_and_open_questions": "Locked in `v1.0.0` under `DEC-CAND-02 = SCEN-E`; coordinates with `FEAT-013`, `FEAT-051`, `FEAT-059`, `FEAT-068`, `FEAT-069`, `FEAT-070`, `FEAT-072`, `FEAT-074`, `FEAT-100`, `FEAT-134`, and `FEAT-135`. Exact public-key encapsulation suite and runtime threat model share `TEEP-03` evaluation with `DEC-CAND-24`."
     },
     {
       "feature_id": "FEAT-138",
@@ -4334,7 +4356,8 @@
         "DEC-CAND-01",
         "DEC-CAND-02",
         "DEC-CAND-19",
-        "DEC-CAND-22"
+        "DEC-CAND-22",
+        "DEC-CAND-26"
       ],
       "assumptions_and_open_questions": "Integrates `ARCH-002`, `ARCH-006`, `FEAT-038` (Budgets), `FEAT-069` (Residency fences), and contrasts cleanly with `FEAT-151` (`DEC-CAND-19 = OPTION A` Fleet Hub/Spokes). Inter-cell Regional Budget Envelope rebalancing wire protocols and distributed hot-path lease algorithms (`DEC-CAND-22`) are deferred to `TEEP-03`."
     },
@@ -4768,7 +4791,8 @@
       "linked_decision_ids": [
         "DEC-CAND-01",
         "DEC-CAND-02",
-        "DEC-CAND-19"
+        "DEC-CAND-19",
+        "DEC-CAND-26"
       ],
       "assumptions_and_open_questions": "Implements `DEC-CAND-19 = OPTION A` and `DEC-CAND-01 = OPTION A`, integrating `FEAT-095`, `FEAT-138` (explicit cell vs fleet boundary), `FEAT-143`/`144`, `FEAT-149`/`150`, `FEAT-152`, and `FEAT-153`. Strictly deferred to `TEEP-03`: `DEC-CAND-19` / `DEC-CAND-26` wire-level mTLS/Ed25519 enrollment handshake and canonical JCS drift digest specification."
     },
@@ -4799,9 +4823,10 @@
       "linked_nfr_ids": [],
       "linked_decision_ids": [
         "DEC-CAND-02",
-        "DEC-CAND-19"
+        "DEC-CAND-19",
+        "DEC-CAND-26"
       ],
-      "assumptions_and_open_questions": "Integrates `DEC-CAND-19 = OPTION A` across `FEAT-027` (canary splits), `FEAT-068` (Four-Eyes), `FEAT-072` (compliance provenance), `FEAT-091` (eval receipts), `FEAT-111` (courier bundles), `FEAT-139` (What-If), `FEAT-140` (SPOF), `FEAT-143`/`144` (revisions & GitOps), and `FEAT-151` (Fleet Hub). Deferred to `TEEP-03`: `DEC-CAND-04` archive Merkle signature format and GitOps-PR vs Fleet pull queue sync schema."
+      "assumptions_and_open_questions": "Integrates `DEC-CAND-19 = OPTION A` across `FEAT-027` (canary splits), `FEAT-068` (Four-Eyes), `FEAT-072` (compliance provenance), `FEAT-091` (eval receipts), `FEAT-111` (courier bundles), `FEAT-139` (What-If), `FEAT-140` (SPOF), `FEAT-143`/`144` (revisions & GitOps), and `FEAT-151` (Fleet Hub). Deferred to `TEEP-03`: `DEC-CAND-04` archive Merkle signature format and GitOps-PR vs Fleet pull queue sync schema. Spoke/courier `.tppromote` envelope and watermark details are evaluated in `DEC-CAND-26` (`ADR-CAND-26B`, `TEEP-03`)."
     },
     {
       "feature_id": "FEAT-153",
@@ -4827,7 +4852,8 @@
       "linked_decision_ids": [
         "DEC-CAND-02",
         "DEC-CAND-09",
-        "DEC-CAND-19"
+        "DEC-CAND-19",
+        "DEC-CAND-26"
       ],
       "assumptions_and_open_questions": "Completes `DEC-CAND-19 = OPTION A` Fleet governance alongside `FEAT-151` and `FEAT-152`, integrating `FEAT-058` / `FND-008` (single-TX Kill-Switch), `FEAT-063` (`forbid` policy ceilings), `FEAT-068` (Four-Eyes), `FEAT-142` (per-spoke forensic timelines), and `FEAT-150` (`TANPOPO-SA-*`). Strictly deferred to `TEEP-03`: `DEC-CAND-09` (`FLEET_FLOOR` policy expression evaluation) and `DEC-CAND-19` / `DEC-CAND-26` (exact M-of-N threshold key-ceremony format and monotonic sequence watermark transport)."
     }
