@@ -1,0 +1,4835 @@
+{
+  "dependencies": [
+    {
+      "feature_id": "FEAT-001",
+      "domain_id": "DOM-01",
+      "internal_milestone_wave": "M1 \u2014 Foundational Trust, Core Gateway & Day-0 Parity",
+      "depends_on_features": [
+        "FEAT-009",
+        "FEAT-017",
+        "FEAT-021",
+        "FEAT-024",
+        "FEAT-037",
+        "FEAT-054",
+        "FEAT-067"
+      ],
+      "depended_on_by_features": [
+        "FEAT-003",
+        "FEAT-005",
+        "FEAT-031",
+        "FEAT-044",
+        "FEAT-091",
+        "FEAT-118",
+        "FEAT-124"
+      ],
+      "integrates_with_features": [
+        "FEAT-007"
+      ],
+      "linked_arch_ids": [
+        "ARCH-004",
+        "ARCH-007",
+        "ARCH-008",
+        "ARCH-017"
+      ],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Assumes `ARCH-017` host `blob.Store` handles inline attachments up to `32 MiB` while larger persistent media uses `FEAT-126` (`/v1/files`). Exact internal canonical `IR` struct layout across Tier-1/Tier-2 adapters and `DEC-CAND-08` sub-micro-USD carry math remain deferred to `TEEP-03`."
+    },
+    {
+      "feature_id": "FEAT-002",
+      "domain_id": "DOM-01",
+      "internal_milestone_wave": "M1 \u2014 Foundational Trust, Core Gateway & Day-0 Parity",
+      "depends_on_features": [
+        "FEAT-009",
+        "FEAT-017",
+        "FEAT-024"
+      ],
+      "depended_on_by_features": [
+        "FEAT-005",
+        "FEAT-031",
+        "FEAT-118",
+        "FEAT-124",
+        "FEAT-131",
+        "FEAT-132"
+      ],
+      "integrates_with_features": [
+        "FEAT-007",
+        "FEAT-010"
+      ],
+      "linked_arch_ids": [
+        "ARCH-004"
+      ],
+      "linked_fnd_ids": [
+        "FND-013"
+      ],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Assumes URL router precedence disambiguates colon-action suffixes (`{model}:{action}`) cleanly across slashed publisher model IDs. Exact internal Wasm adapter ABI hooks for native streaming framing are deferred to `TEEP-03` (`DEC-CAND-11`)."
+    },
+    {
+      "feature_id": "FEAT-003",
+      "domain_id": "DOM-01",
+      "internal_milestone_wave": "M1 \u2014 Foundational Trust, Core Gateway & Day-0 Parity",
+      "depends_on_features": [
+        "FEAT-001",
+        "FEAT-009"
+      ],
+      "depended_on_by_features": [
+        "FEAT-005",
+        "FEAT-031",
+        "FEAT-124",
+        "FEAT-125",
+        "FEAT-130",
+        "FEAT-131"
+      ],
+      "integrates_with_features": [
+        "FEAT-007",
+        "FEAT-010",
+        "FEAT-044",
+        "FEAT-057"
+      ],
+      "linked_arch_ids": [
+        "ARCH-004"
+      ],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-06"
+      ],
+      "assumptions_and_open_questions": "`DEC-CAND-06=A` locks the stateless gateway default and fail-closed rejection of unconfigured thread IDs; exact encrypted thread storage schema and compaction mechanics for opt-in `FEAT-130` remain deferred to `TEEP-03`."
+    },
+    {
+      "feature_id": "FEAT-004",
+      "domain_id": "DOM-01",
+      "internal_milestone_wave": "M2 \u2014 Universal Multimodal Ingress, Model Intel, Routing & Caching",
+      "depends_on_features": [
+        "FEAT-007",
+        "FEAT-009",
+        "FEAT-010",
+        "FEAT-013",
+        "FEAT-037"
+      ],
+      "depended_on_by_features": [
+        "FEAT-128",
+        "FEAT-129"
+      ],
+      "integrates_with_features": [
+        "FEAT-063"
+      ],
+      "linked_arch_ids": [
+        "ARCH-008",
+        "ARCH-017"
+      ],
+      "linked_fnd_ids": [
+        "FND-013"
+      ],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Remediates `FND-013` / `DEF-048`. Binary AWS EventStream frame-splitting internals (`ARCH-017`) remain scoped to `TEEP-03` architecture specification."
+    },
+    {
+      "feature_id": "FEAT-005",
+      "domain_id": "DOM-01",
+      "internal_milestone_wave": "M1 \u2014 Foundational Trust, Core Gateway & Day-0 Parity",
+      "depends_on_features": [
+        "FEAT-001",
+        "FEAT-002",
+        "FEAT-003",
+        "FEAT-009",
+        "FEAT-059"
+      ],
+      "depended_on_by_features": [
+        "FEAT-031",
+        "FEAT-130"
+      ],
+      "integrates_with_features": [],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-06"
+      ],
+      "assumptions_and_open_questions": "Assumes short-TTL bridge storage caps per-entry encrypted blob size (e.g., `<= 256 KiB`). Exact Valkey key layout and eviction watermarks are deferred to `TEEP-03`."
+    },
+    {
+      "feature_id": "FEAT-006",
+      "domain_id": "DOM-01",
+      "internal_milestone_wave": "M2 \u2014 Universal Multimodal Ingress, Model Intel, Routing & Caching",
+      "depends_on_features": [
+        "FEAT-037",
+        "FEAT-051",
+        "FEAT-059",
+        "FEAT-067"
+      ],
+      "depended_on_by_features": [
+        "FEAT-125"
+      ],
+      "integrates_with_features": [],
+      "linked_arch_ids": [
+        "ARCH-001"
+      ],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Hot-path Valkey Lua lock vs relational fallback data structures (`ARCH-001`) are detailed in `TEEP-03`."
+    },
+    {
+      "feature_id": "FEAT-007",
+      "domain_id": "DOM-01",
+      "internal_milestone_wave": "M1 \u2014 Foundational Trust, Core Gateway & Day-0 Parity",
+      "depends_on_features": [
+        "FEAT-033",
+        "FEAT-037",
+        "FEAT-058"
+      ],
+      "depended_on_by_features": [
+        "FEAT-004",
+        "FEAT-036",
+        "FEAT-048",
+        "FEAT-128",
+        "FEAT-141"
+      ],
+      "integrates_with_features": [
+        "FEAT-001",
+        "FEAT-002",
+        "FEAT-003"
+      ],
+      "linked_arch_ids": [
+        "ARCH-017"
+      ],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Closes `RR-014` and `RR-024` across native Anthropic, Gemini, and binary AWS Bedrock EventStream (`ARCH-017`)."
+    },
+    {
+      "feature_id": "FEAT-008",
+      "domain_id": "DOM-01",
+      "internal_milestone_wave": "M6 \u2014 Complete Flagship Differentiation, Realtime/Media, Sovereign Cells, Legal-Hold & Fleet",
+      "depends_on_features": [
+        "FEAT-009",
+        "FEAT-010",
+        "FEAT-017",
+        "FEAT-024",
+        "FEAT-055",
+        "FEAT-067"
+      ],
+      "depended_on_by_features": [],
+      "integrates_with_features": [
+        "FEAT-118",
+        "FEAT-124"
+      ],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Unified `/v1/decisions` schema aligns with 2026 OpenAI/Foundry structured classification contracts while provider-specific wire mappings execute inside signed `.tpkg` adapters (`BRULE-012`)."
+    },
+    {
+      "feature_id": "FEAT-009",
+      "domain_id": "DOM-02",
+      "internal_milestone_wave": "M1 \u2014 Foundational Trust, Core Gateway & Day-0 Parity",
+      "depends_on_features": [
+        "FEAT-069"
+      ],
+      "depended_on_by_features": [
+        "FEAT-001",
+        "FEAT-002",
+        "FEAT-003",
+        "FEAT-004",
+        "FEAT-005",
+        "FEAT-008",
+        "FEAT-010",
+        "FEAT-011",
+        "FEAT-012",
+        "FEAT-019",
+        "FEAT-128",
+        "FEAT-129",
+        "FEAT-132"
+      ],
+      "integrates_with_features": [
+        "FEAT-013",
+        "FEAT-100",
+        "FEAT-108"
+      ],
+      "linked_arch_ids": [
+        "ARCH-008",
+        "ARCH-014",
+        "ARCH-015",
+        "ARCH-017"
+      ],
+      "linked_fnd_ids": [
+        "FND-003",
+        "FND-013"
+      ],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-04"
+      ],
+      "assumptions_and_open_questions": "Canonical cross-OS `.tpkg` signature target (`DEC-CAND-04` / `FND-003`) is explicitly deferred to `TEEP-03` while keeping reproducible Wasm compilation mandatory for all Tier-2 official adapters."
+    },
+    {
+      "feature_id": "FEAT-010",
+      "domain_id": "DOM-02",
+      "internal_milestone_wave": "M2 \u2014 Universal Multimodal Ingress, Model Intel, Routing & Caching",
+      "depends_on_features": [
+        "FEAT-009",
+        "FEAT-013",
+        "FEAT-108"
+      ],
+      "depended_on_by_features": [
+        "FEAT-004",
+        "FEAT-008",
+        "FEAT-025",
+        "FEAT-030",
+        "FEAT-032",
+        "FEAT-128",
+        "FEAT-129",
+        "FEAT-132"
+      ],
+      "integrates_with_features": [
+        "FEAT-002",
+        "FEAT-003",
+        "FEAT-011",
+        "FEAT-012",
+        "FEAT-019",
+        "FEAT-100",
+        "FEAT-111"
+      ],
+      "linked_arch_ids": [
+        "ARCH-014",
+        "ARCH-015"
+      ],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-04"
+      ],
+      "assumptions_and_open_questions": "Canonical `.tpkg` signing format (`DEC-CAND-04`) and polyglot Wasm ABI details (`DEC-CAND-11`) are deferred to `TEEP-03`."
+    },
+    {
+      "feature_id": "FEAT-011",
+      "domain_id": "DOM-02",
+      "internal_milestone_wave": "M1 \u2014 Foundational Trust, Core Gateway & Day-0 Parity",
+      "depends_on_features": [
+        "FEAT-009",
+        "FEAT-059"
+      ],
+      "depended_on_by_features": [
+        "FEAT-116",
+        "FEAT-119",
+        "FEAT-122"
+      ],
+      "integrates_with_features": [
+        "FEAT-010",
+        "FEAT-012",
+        "FEAT-013",
+        "FEAT-018",
+        "FEAT-019"
+      ],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [
+        "FND-010"
+      ],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Resolves `FND-010` / `DEF-049` onboarding friction; `< 90s [HYPOTHESIS]` first-time setup target will be benchmarked in usability/E2E acceptance suites."
+    },
+    {
+      "feature_id": "FEAT-012",
+      "domain_id": "DOM-02",
+      "internal_milestone_wave": "M1 \u2014 Foundational Trust, Core Gateway & Day-0 Parity",
+      "depends_on_features": [
+        "FEAT-009"
+      ],
+      "depended_on_by_features": [
+        "FEAT-014",
+        "FEAT-015",
+        "FEAT-019",
+        "FEAT-077",
+        "FEAT-081",
+        "FEAT-084",
+        "FEAT-099",
+        "FEAT-119"
+      ],
+      "integrates_with_features": [
+        "FEAT-010",
+        "FEAT-011",
+        "FEAT-013",
+        "FEAT-049",
+        "FEAT-122"
+      ],
+      "linked_arch_ids": [
+        "ARCH-004",
+        "ARCH-008",
+        "ARCH-009"
+      ],
+      "linked_fnd_ids": [
+        "FND-016",
+        "FND-017"
+      ],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Permanently closes `FND-016` (`PG-013` + `RR-022`)."
+    },
+    {
+      "feature_id": "FEAT-013",
+      "domain_id": "DOM-02",
+      "internal_milestone_wave": "M1 \u2014 Foundational Trust, Core Gateway & Day-0 Parity",
+      "depends_on_features": [
+        "FEAT-059"
+      ],
+      "depended_on_by_features": [
+        "FEAT-004",
+        "FEAT-010",
+        "FEAT-014",
+        "FEAT-015",
+        "FEAT-043",
+        "FEAT-081",
+        "FEAT-117",
+        "FEAT-137"
+      ],
+      "integrates_with_features": [
+        "FEAT-009",
+        "FEAT-011",
+        "FEAT-012",
+        "FEAT-066",
+        "FEAT-073"
+      ],
+      "linked_arch_ids": [
+        "ARCH-004",
+        "ARCH-008"
+      ],
+      "linked_fnd_ids": [
+        "FND-004",
+        "FND-013"
+      ],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-01",
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Closes `FND-004` (`WorkloadIdentityExchanger`) and `connections.go` hardcoded `API_KEY` defect; optional `FIPS 140-3` build profile compatibility (`DEC-CAND-16`) is evaluated in `TEEP-03`."
+    },
+    {
+      "feature_id": "FEAT-014",
+      "domain_id": "DOM-02",
+      "internal_milestone_wave": "M2 \u2014 Universal Multimodal Ingress, Model Intel, Routing & Caching",
+      "depends_on_features": [
+        "FEAT-012",
+        "FEAT-013",
+        "FEAT-120"
+      ],
+      "depended_on_by_features": [
+        "FEAT-126",
+        "FEAT-140",
+        "FEAT-143",
+        "FEAT-144"
+      ],
+      "integrates_with_features": [
+        "FEAT-015",
+        "FEAT-021",
+        "FEAT-024",
+        "FEAT-036"
+      ],
+      "linked_arch_ids": [
+        "ARCH-004"
+      ],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Revision history and secret-slot rebinding behavior across rollbacks adhere to `BRULE-053` while storage schema details remain deferred to `TEEP-03` (`DEC-CAND-21`)."
+    },
+    {
+      "feature_id": "FEAT-015",
+      "domain_id": "DOM-02",
+      "internal_milestone_wave": "M2 \u2014 Universal Multimodal Ingress, Model Intel, Routing & Caching",
+      "depends_on_features": [
+        "FEAT-012",
+        "FEAT-013",
+        "FEAT-059"
+      ],
+      "depended_on_by_features": [
+        "FEAT-084",
+        "FEAT-110",
+        "FEAT-114",
+        "FEAT-140",
+        "FEAT-143"
+      ],
+      "integrates_with_features": [
+        "FEAT-014",
+        "FEAT-077"
+      ],
+      "linked_arch_ids": [
+        "ARCH-004",
+        "ARCH-008"
+      ],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-21"
+      ],
+      "assumptions_and_open_questions": "Immutable revision secret-slot pointer schema across workspace rollbacks is deferred to `TEEP-03` (`DEC-CAND-21`)."
+    },
+    {
+      "feature_id": "FEAT-016",
+      "domain_id": "DOM-02",
+      "internal_milestone_wave": "M6 \u2014 Complete Flagship Differentiation, Realtime/Media, Sovereign Cells, Legal-Hold & Fleet",
+      "depends_on_features": [
+        "FEAT-021",
+        "FEAT-024",
+        "FEAT-026",
+        "FEAT-034",
+        "FEAT-040"
+      ],
+      "depended_on_by_features": [
+        "FEAT-030"
+      ],
+      "integrates_with_features": [
+        "FEAT-041",
+        "FEAT-139"
+      ],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Distributed Valkey token-rate window bucket internals and exact `DEC-CAND-22` hot-path lease coordination remain deferred to `TEEP-03`."
+    },
+    {
+      "feature_id": "FEAT-017",
+      "domain_id": "DOM-03",
+      "internal_milestone_wave": "M1 \u2014 Foundational Trust, Core Gateway & Day-0 Parity",
+      "depends_on_features": [],
+      "depended_on_by_features": [
+        "FEAT-001",
+        "FEAT-002",
+        "FEAT-008",
+        "FEAT-018",
+        "FEAT-019",
+        "FEAT-020",
+        "FEAT-021",
+        "FEAT-024",
+        "FEAT-026",
+        "FEAT-040",
+        "FEAT-091",
+        "FEAT-125",
+        "FEAT-127",
+        "FEAT-128",
+        "FEAT-129",
+        "FEAT-132",
+        "FEAT-139"
+      ],
+      "integrates_with_features": [
+        "FEAT-037"
+      ],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-08"
+      ],
+      "assumptions_and_open_questions": "`DEC-CAND-08` (exact fixed-point scale selection, sub-micro-USD carry accumulator vs per-call ceiling/half-even rounding, and multi-currency display isolation) is explicitly deferred to `TEEP-03`."
+    },
+    {
+      "feature_id": "FEAT-018",
+      "domain_id": "DOM-03",
+      "internal_milestone_wave": "M1 \u2014 Foundational Trust, Core Gateway & Day-0 Parity",
+      "depends_on_features": [
+        "FEAT-017"
+      ],
+      "depended_on_by_features": [
+        "FEAT-019",
+        "FEAT-020",
+        "FEAT-022",
+        "FEAT-023",
+        "FEAT-033",
+        "FEAT-040",
+        "FEAT-046",
+        "FEAT-073",
+        "FEAT-111",
+        "FEAT-119",
+        "FEAT-132",
+        "FEAT-149"
+      ],
+      "integrates_with_features": [
+        "FEAT-011",
+        "FEAT-100",
+        "FEAT-108"
+      ],
+      "linked_arch_ids": [
+        "ARCH-015"
+      ],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [
+        "NFR-012"
+      ],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-04",
+        "DEC-CAND-08"
+      ],
+      "assumptions_and_open_questions": "Canonical `.tpkg` catalog pack signature target (`DEC-CAND-04`) is deferred to `TEEP-03`."
+    },
+    {
+      "feature_id": "FEAT-019",
+      "domain_id": "DOM-03",
+      "internal_milestone_wave": "M1 \u2014 Foundational Trust, Core Gateway & Day-0 Parity",
+      "depends_on_features": [
+        "FEAT-009",
+        "FEAT-012",
+        "FEAT-017",
+        "FEAT-018"
+      ],
+      "depended_on_by_features": [
+        "FEAT-020",
+        "FEAT-021",
+        "FEAT-022",
+        "FEAT-023",
+        "FEAT-119"
+      ],
+      "integrates_with_features": [
+        "FEAT-010",
+        "FEAT-011",
+        "FEAT-069"
+      ],
+      "linked_arch_ids": [
+        "ARCH-008"
+      ],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Replaces RC9's discarded `detected_model_ids` behavior; `< 60s [HYPOTHESIS]` multi-model onboarding target will be measured in E2E UX benchmarks."
+    },
+    {
+      "feature_id": "FEAT-020",
+      "domain_id": "DOM-03",
+      "internal_milestone_wave": "M2 \u2014 Universal Multimodal Ingress, Model Intel, Routing & Caching",
+      "depends_on_features": [
+        "FEAT-017",
+        "FEAT-018",
+        "FEAT-019",
+        "FEAT-021"
+      ],
+      "depended_on_by_features": [
+        "FEAT-040",
+        "FEAT-041",
+        "FEAT-042",
+        "FEAT-043",
+        "FEAT-132",
+        "FEAT-139"
+      ],
+      "integrates_with_features": [
+        "FEAT-024",
+        "FEAT-037"
+      ],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-08"
+      ],
+      "assumptions_and_open_questions": "Grounded in `BRULE-006` and `BRULE-007`; `DEC-CAND-08` fixed-point scale remains deferred to `TEEP-03`."
+    },
+    {
+      "feature_id": "FEAT-021",
+      "domain_id": "DOM-03",
+      "internal_milestone_wave": "M1 \u2014 Foundational Trust, Core Gateway & Day-0 Parity",
+      "depends_on_features": [
+        "FEAT-017",
+        "FEAT-019"
+      ],
+      "depended_on_by_features": [
+        "FEAT-001",
+        "FEAT-016",
+        "FEAT-020",
+        "FEAT-022",
+        "FEAT-024",
+        "FEAT-120",
+        "FEAT-135",
+        "FEAT-143",
+        "FEAT-144"
+      ],
+      "integrates_with_features": [
+        "FEAT-014",
+        "FEAT-036",
+        "FEAT-140"
+      ],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [
+        "FND-017"
+      ],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-21"
+      ],
+      "assumptions_and_open_questions": "Permanently closes `PG-004` (`FND-017`); revision history storage aligns with `TEEP-03` `DEC-CAND-21`."
+    },
+    {
+      "feature_id": "FEAT-022",
+      "domain_id": "DOM-03",
+      "internal_milestone_wave": "M2 \u2014 Universal Multimodal Ingress, Model Intel, Routing & Caching",
+      "depends_on_features": [
+        "FEAT-018",
+        "FEAT-019",
+        "FEAT-021",
+        "FEAT-047"
+      ],
+      "depended_on_by_features": [
+        "FEAT-148"
+      ],
+      "integrates_with_features": [
+        "FEAT-023",
+        "FEAT-027",
+        "FEAT-091",
+        "FEAT-092",
+        "FEAT-112",
+        "FEAT-132",
+        "FEAT-139"
+      ],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-10"
+      ],
+      "assumptions_and_open_questions": "Realizes `INN-02` under `DEC-CAND-10=A` (gateway-native cassette/shadow evaluation without mandatory external OLAP). `< 5-minute [HYPOTHESIS]` operator workflow time is an ergonomic benchmark target."
+    },
+    {
+      "feature_id": "FEAT-023",
+      "domain_id": "DOM-03",
+      "internal_milestone_wave": "M6 \u2014 Complete Flagship Differentiation, Realtime/Media, Sovereign Cells, Legal-Hold & Fleet",
+      "depends_on_features": [
+        "FEAT-018",
+        "FEAT-019",
+        "FEAT-063",
+        "FEAT-073"
+      ],
+      "depended_on_by_features": [
+        "FEAT-152"
+      ],
+      "integrates_with_features": [
+        "FEAT-022",
+        "FEAT-024",
+        "FEAT-029",
+        "FEAT-072"
+      ],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Policy-as-Code predicate evaluation engine selection (`DEC-CAND-09`) is deferred to `TEEP-03` while monotonic license/domicile intersection semantics are locked here."
+    },
+    {
+      "feature_id": "FEAT-024",
+      "domain_id": "DOM-04",
+      "internal_milestone_wave": "M1 \u2014 Foundational Trust, Core Gateway & Day-0 Parity",
+      "depends_on_features": [
+        "FEAT-017",
+        "FEAT-021",
+        "FEAT-069"
+      ],
+      "depended_on_by_features": [
+        "FEAT-001",
+        "FEAT-002",
+        "FEAT-008",
+        "FEAT-016",
+        "FEAT-025",
+        "FEAT-026",
+        "FEAT-027",
+        "FEAT-028",
+        "FEAT-029",
+        "FEAT-030",
+        "FEAT-031",
+        "FEAT-032",
+        "FEAT-033",
+        "FEAT-034",
+        "FEAT-035",
+        "FEAT-044",
+        "FEAT-046",
+        "FEAT-092"
+      ],
+      "integrates_with_features": [
+        "FEAT-014",
+        "FEAT-020",
+        "FEAT-023",
+        "FEAT-073"
+      ],
+      "linked_arch_ids": [
+        "ARCH-006",
+        "ARCH-007"
+      ],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Preserves RC9's verified 6-step deterministic Resolver order (`[RUNTIME_VERIFIED_SCOPED]`). Buffer-pooling micro-optimizations (`ARCH-007`) are internal `TEEP-03` implementation details with zero behavioral ambiguity."
+    },
+    {
+      "feature_id": "FEAT-025",
+      "domain_id": "DOM-04",
+      "internal_milestone_wave": "M2 \u2014 Universal Multimodal Ingress, Model Intel, Routing & Caching",
+      "depends_on_features": [
+        "FEAT-010",
+        "FEAT-024"
+      ],
+      "depended_on_by_features": [
+        "FEAT-026",
+        "FEAT-046"
+      ],
+      "integrates_with_features": [
+        "FEAT-029",
+        "FEAT-034"
+      ],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Ring virtual-node count, multi-pod active-load gossip cadence, and `<= 50 microseconds` `[HYPOTHESIS]` digesting benchmarks are refined in `TEEP-03` without altering product semantics."
+    },
+    {
+      "feature_id": "FEAT-026",
+      "domain_id": "DOM-04",
+      "internal_milestone_wave": "M2 \u2014 Universal Multimodal Ingress, Model Intel, Routing & Caching",
+      "depends_on_features": [
+        "FEAT-017",
+        "FEAT-024",
+        "FEAT-025",
+        "FEAT-033"
+      ],
+      "depended_on_by_features": [
+        "FEAT-016",
+        "FEAT-030",
+        "FEAT-035"
+      ],
+      "integrates_with_features": [
+        "FEAT-029",
+        "FEAT-093"
+      ],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Cluster-wide EWMA gossip wire format across HA Data-Plane pods is deferred to `TEEP-03`; exact convergence request count (`<= 10` samples) is tunable via EWMA alpha."
+    },
+    {
+      "feature_id": "FEAT-027",
+      "domain_id": "DOM-04",
+      "internal_milestone_wave": "M2 \u2014 Universal Multimodal Ingress, Model Intel, Routing & Caching",
+      "depends_on_features": [
+        "FEAT-024",
+        "FEAT-037",
+        "FEAT-069"
+      ],
+      "depended_on_by_features": [
+        "FEAT-092",
+        "FEAT-139"
+      ],
+      "integrates_with_features": [
+        "FEAT-022",
+        "FEAT-029",
+        "FEAT-038",
+        "FEAT-152"
+      ],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-09"
+      ],
+      "assumptions_and_open_questions": "Exact conditional expression engine selection (`CEL` vs `Cedar` vs OPA Rego vs typed native AST) is explicitly deferred to `TEEP-03` (`DEC-CAND-09`); Turing-incompleteness, `< 0.5 ms` p99 `[HYPOTHESIS]` bound, and monotonic narrowing are locked."
+    },
+    {
+      "feature_id": "FEAT-028",
+      "domain_id": "DOM-04",
+      "internal_milestone_wave": "M6 \u2014 Complete Flagship Differentiation, Realtime/Media, Sovereign Cells, Legal-Hold & Fleet",
+      "depends_on_features": [
+        "FEAT-024",
+        "FEAT-100",
+        "FEAT-102",
+        "FEAT-108"
+      ],
+      "depended_on_by_features": [],
+      "integrates_with_features": [
+        "FEAT-029"
+      ],
+      "linked_arch_ids": [
+        "ARCH-014"
+      ],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-11"
+      ],
+      "assumptions_and_open_questions": "Polyglot Go/Rust/TypeScript guest ABI framing (`wazero` custom ABI vs WASI Preview 2 / WIT) and exact fuel calibration are explicitly deferred to `TEEP-03` (`DEC-CAND-11`)."
+    },
+    {
+      "feature_id": "FEAT-029",
+      "domain_id": "DOM-04",
+      "internal_milestone_wave": "M1 \u2014 Foundational Trust, Core Gateway & Day-0 Parity",
+      "depends_on_features": [
+        "FEAT-024",
+        "FEAT-069"
+      ],
+      "depended_on_by_features": [
+        "FEAT-048",
+        "FEAT-139"
+      ],
+      "integrates_with_features": [
+        "FEAT-023",
+        "FEAT-025",
+        "FEAT-026",
+        "FEAT-027",
+        "FEAT-028",
+        "FEAT-032"
+      ],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [
+        "FND-015"
+      ],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Explicitly closes historical QA defects `DEF-027`, `DEF-028`, `DEF-050`, and `FND-015`. Astryx Neutral lazy chunk-splitting for the interactive workbench follows `DEC-CAND-15` in `TEEP-03`."
+    },
+    {
+      "feature_id": "FEAT-030",
+      "domain_id": "DOM-04",
+      "internal_milestone_wave": "M6 \u2014 Complete Flagship Differentiation, Realtime/Media, Sovereign Cells, Legal-Hold & Fleet",
+      "depends_on_features": [
+        "FEAT-010",
+        "FEAT-016",
+        "FEAT-024",
+        "FEAT-026",
+        "FEAT-034",
+        "FEAT-038",
+        "FEAT-069"
+      ],
+      "depended_on_by_features": [],
+      "integrates_with_features": [
+        "FEAT-040",
+        "FEAT-139"
+      ],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "`> 80%` internal GPU utilization projection remains labeled `[HYPOTHESIS]` dependent on tenant diurnal load shape."
+    },
+    {
+      "feature_id": "FEAT-031",
+      "domain_id": "DOM-04",
+      "internal_milestone_wave": "M2 \u2014 Universal Multimodal Ingress, Model Intel, Routing & Caching",
+      "depends_on_features": [
+        "FEAT-001",
+        "FEAT-002",
+        "FEAT-003",
+        "FEAT-005",
+        "FEAT-024",
+        "FEAT-037"
+      ],
+      "depended_on_by_features": [
+        "FEAT-035",
+        "FEAT-139"
+      ],
+      "integrates_with_features": [
+        "FEAT-032"
+      ],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Canonical internal multi-dialect turn/tool/reasoning IR struct design is deferred to `TEEP-03` while locking the 4-Tier Translation Matrix and `CT-08` Zero-Silent-Downgrade business invariants."
+    },
+    {
+      "feature_id": "FEAT-032",
+      "domain_id": "DOM-05",
+      "internal_milestone_wave": "M2 \u2014 Universal Multimodal Ingress, Model Intel, Routing & Caching",
+      "depends_on_features": [
+        "FEAT-010",
+        "FEAT-024",
+        "FEAT-033"
+      ],
+      "depended_on_by_features": [
+        "FEAT-141"
+      ],
+      "integrates_with_features": [
+        "FEAT-029",
+        "FEAT-031",
+        "FEAT-093",
+        "FEAT-095"
+      ],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Exact Valkey Pub/Sub + state-key wire framing for `SM-04` synchronization and `< 100 ms` `[HYPOTHESIS]` propagation benchmarks are finalized in `TEEP-03`."
+    },
+    {
+      "feature_id": "FEAT-033",
+      "domain_id": "DOM-05",
+      "internal_milestone_wave": "M1 \u2014 Foundational Trust, Core Gateway & Day-0 Parity",
+      "depends_on_features": [
+        "FEAT-018",
+        "FEAT-024",
+        "FEAT-037"
+      ],
+      "depended_on_by_features": [
+        "FEAT-007",
+        "FEAT-026",
+        "FEAT-032",
+        "FEAT-035",
+        "FEAT-036",
+        "FEAT-075"
+      ],
+      "integrates_with_features": [],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [
+        "FND-004"
+      ],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Directly closes `FND-004` (`route_policies.request_timeout_ms`, `X-Tanpopo-Timeout-Ms`, and `failover.Config.RequestDeadline`)."
+    },
+    {
+      "feature_id": "FEAT-034",
+      "domain_id": "DOM-05",
+      "internal_milestone_wave": "M2 \u2014 Universal Multimodal Ingress, Model Intel, Routing & Caching",
+      "depends_on_features": [
+        "FEAT-024",
+        "FEAT-067"
+      ],
+      "depended_on_by_features": [
+        "FEAT-016",
+        "FEAT-030",
+        "FEAT-131"
+      ],
+      "integrates_with_features": [
+        "FEAT-025",
+        "FEAT-037",
+        "FEAT-066",
+        "FEAT-075"
+      ],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [
+        "NFR-004"
+      ],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Exact adaptive concurrency controller equations (e.g., Gradient2 vs Vegas/AIMD) and distributed bucket sharding implementation are deferred to `TEEP-03`."
+    },
+    {
+      "feature_id": "FEAT-035",
+      "domain_id": "DOM-05",
+      "internal_milestone_wave": "M6 \u2014 Complete Flagship Differentiation, Realtime/Media, Sovereign Cells, Legal-Hold & Fleet",
+      "depends_on_features": [
+        "FEAT-024",
+        "FEAT-026",
+        "FEAT-031",
+        "FEAT-033",
+        "FEAT-037"
+      ],
+      "depended_on_by_features": [
+        "FEAT-141"
+      ],
+      "integrates_with_features": [
+        "FEAT-048"
+      ],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "`< 1 ms` local goroutine cancellation latency and p99 TTFT improvement magnitudes remain labeled `[HYPOTHESIS]` until benchmarked in `TEEP-03`/CI chaos suites."
+    },
+    {
+      "feature_id": "FEAT-036",
+      "domain_id": "DOM-05",
+      "internal_milestone_wave": "M2 \u2014 Universal Multimodal Ingress, Model Intel, Routing & Caching",
+      "depends_on_features": [
+        "FEAT-007",
+        "FEAT-033",
+        "FEAT-037",
+        "FEAT-095"
+      ],
+      "depended_on_by_features": [
+        "FEAT-097",
+        "FEAT-127",
+        "FEAT-140",
+        "FEAT-146",
+        "FEAT-149"
+      ],
+      "integrates_with_features": [
+        "FEAT-014",
+        "FEAT-021"
+      ],
+      "linked_arch_ids": [
+        "ARCH-002",
+        "ARCH-005",
+        "ARCH-012"
+      ],
+      "linked_fnd_ids": [
+        "FND-018"
+      ],
+      "linked_nfr_ids": [
+        "NFR-010"
+      ],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Closes `COND-PO-01` / `FND-018`; distributed pod budget-lease return mechanics pair with `DEC-CAND-22` in `TEEP-03`."
+    },
+    {
+      "feature_id": "FEAT-037",
+      "domain_id": "DOM-06",
+      "internal_milestone_wave": "M1 \u2014 Foundational Trust, Core Gateway & Day-0 Parity",
+      "depends_on_features": [],
+      "depended_on_by_features": [
+        "FEAT-001",
+        "FEAT-004",
+        "FEAT-006",
+        "FEAT-007",
+        "FEAT-027",
+        "FEAT-031",
+        "FEAT-033",
+        "FEAT-035",
+        "FEAT-036",
+        "FEAT-038",
+        "FEAT-039",
+        "FEAT-040",
+        "FEAT-041",
+        "FEAT-042",
+        "FEAT-082",
+        "FEAT-083",
+        "FEAT-085",
+        "FEAT-087",
+        "FEAT-088",
+        "FEAT-089",
+        "FEAT-090",
+        "FEAT-091",
+        "FEAT-092",
+        "FEAT-125",
+        "FEAT-127",
+        "FEAT-128",
+        "FEAT-129",
+        "FEAT-130",
+        "FEAT-131",
+        "FEAT-133",
+        "FEAT-141"
+      ],
+      "integrates_with_features": [
+        "FEAT-017",
+        "FEAT-020",
+        "FEAT-034"
+      ],
+      "linked_arch_ids": [
+        "ARCH-002",
+        "ARCH-005",
+        "ARCH-013"
+      ],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [
+        "NFR-006"
+      ],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-08",
+        "DEC-CAND-22"
+      ],
+      "assumptions_and_open_questions": "Exact monetary representation scale/rounding (`DEC-CAND-08`) and distributed hot-path pod lease admission algorithm (`DEC-CAND-22`) remain explicitly deferred to `TEEP-03`."
+    },
+    {
+      "feature_id": "FEAT-038",
+      "domain_id": "DOM-06",
+      "internal_milestone_wave": "M3 \u2014 Enterprise IAM, Guardrails, FinOps, Privacy & Compliance",
+      "depends_on_features": [
+        "FEAT-037"
+      ],
+      "depended_on_by_features": [
+        "FEAT-030",
+        "FEAT-041",
+        "FEAT-064",
+        "FEAT-082",
+        "FEAT-094",
+        "FEAT-118"
+      ],
+      "integrates_with_features": [
+        "FEAT-027",
+        "FEAT-039",
+        "FEAT-066",
+        "FEAT-112",
+        "FEAT-120",
+        "FEAT-138"
+      ],
+      "linked_arch_ids": [
+        "ARCH-002"
+      ],
+      "linked_fnd_ids": [
+        "FND-017"
+      ],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-01",
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Explicitly closes `PG-003` (`FND-017`), missing `DELETE /admin/v1/budgets/{id}`, and missing Console `soft_warning_percents` editing."
+    },
+    {
+      "feature_id": "FEAT-039",
+      "domain_id": "DOM-06",
+      "internal_milestone_wave": "M1 \u2014 Foundational Trust, Core Gateway & Day-0 Parity",
+      "depends_on_features": [
+        "FEAT-037"
+      ],
+      "depended_on_by_features": [
+        "FEAT-040",
+        "FEAT-041",
+        "FEAT-042",
+        "FEAT-043"
+      ],
+      "integrates_with_features": [
+        "FEAT-038"
+      ],
+      "linked_arch_ids": [
+        "ARCH-003"
+      ],
+      "linked_fnd_ids": [
+        "FND-005"
+      ],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Closes `FND-005` and `DEF-078`; PostgreSQL multi-org rollup watermark scanning eliminates `ARCH-OBS-01` Loop #17 under `DEC-CAND-12` (`TEEP-03`)."
+    },
+    {
+      "feature_id": "FEAT-040",
+      "domain_id": "DOM-06",
+      "internal_milestone_wave": "M3 \u2014 Enterprise IAM, Guardrails, FinOps, Privacy & Compliance",
+      "depends_on_features": [
+        "FEAT-017",
+        "FEAT-018",
+        "FEAT-020",
+        "FEAT-037",
+        "FEAT-039"
+      ],
+      "depended_on_by_features": [
+        "FEAT-016",
+        "FEAT-041",
+        "FEAT-042",
+        "FEAT-131",
+        "FEAT-139"
+      ],
+      "integrates_with_features": [
+        "FEAT-030",
+        "FEAT-046",
+        "FEAT-125",
+        "FEAT-127"
+      ],
+      "linked_arch_ids": [
+        "ARCH-003"
+      ],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-08"
+      ],
+      "assumptions_and_open_questions": "Sub-micro-USD fixed-point scale and rounding direction at cliff boundaries remain governed by `DEC-CAND-08` (`TEEP-03`)."
+    },
+    {
+      "feature_id": "FEAT-041",
+      "domain_id": "DOM-06",
+      "internal_milestone_wave": "M3 \u2014 Enterprise IAM, Guardrails, FinOps, Privacy & Compliance",
+      "depends_on_features": [
+        "FEAT-020",
+        "FEAT-037",
+        "FEAT-038",
+        "FEAT-039",
+        "FEAT-040",
+        "FEAT-067"
+      ],
+      "depended_on_by_features": [
+        "FEAT-042",
+        "FEAT-043",
+        "FEAT-064",
+        "FEAT-082",
+        "FEAT-087",
+        "FEAT-117"
+      ],
+      "integrates_with_features": [
+        "FEAT-016",
+        "FEAT-066",
+        "FEAT-085",
+        "FEAT-113",
+        "FEAT-125",
+        "FEAT-128",
+        "FEAT-129"
+      ],
+      "linked_arch_ids": [
+        "ARCH-003"
+      ],
+      "linked_fnd_ids": [
+        "FND-005",
+        "FND-015"
+      ],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-01",
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Explicitly closes `DEF-077` (`FND-015`). Pure-Go Parquet writer vs arrow-free columnar serializer details are evaluated in `TEEP-03`."
+    },
+    {
+      "feature_id": "FEAT-042",
+      "domain_id": "DOM-06",
+      "internal_milestone_wave": "M6 \u2014 Complete Flagship Differentiation, Realtime/Media, Sovereign Cells, Legal-Hold & Fleet",
+      "depends_on_features": [
+        "FEAT-020",
+        "FEAT-037",
+        "FEAT-039",
+        "FEAT-040",
+        "FEAT-041",
+        "FEAT-059",
+        "FEAT-060"
+      ],
+      "depended_on_by_features": [
+        "FEAT-043",
+        "FEAT-072"
+      ],
+      "integrates_with_features": [],
+      "linked_arch_ids": [
+        "ARCH-003"
+      ],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Reuses Tanpopo's `RFC 8785 JCS` + `Ed25519` audit primitives (`[RUNTIME_VERIFIED_SCOPED]`) with zero unresolved strategic ambiguity."
+    },
+    {
+      "feature_id": "FEAT-043",
+      "domain_id": "DOM-06",
+      "internal_milestone_wave": "M6 \u2014 Complete Flagship Differentiation, Realtime/Media, Sovereign Cells, Legal-Hold & Fleet",
+      "depends_on_features": [
+        "FEAT-013",
+        "FEAT-020",
+        "FEAT-039",
+        "FEAT-041",
+        "FEAT-042"
+      ],
+      "depended_on_by_features": [
+        "FEAT-072"
+      ],
+      "integrates_with_features": [
+        "FEAT-112"
+      ],
+      "linked_arch_ids": [
+        "ARCH-003",
+        "ARCH-008"
+      ],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Vendor-specific billing API parsers execute through modular read-only connector contracts mediated by `BlindHostCredentialBroker`."
+    },
+    {
+      "feature_id": "FEAT-044",
+      "domain_id": "DOM-07",
+      "internal_milestone_wave": "M2 \u2014 Universal Multimodal Ingress, Model Intel, Routing & Caching",
+      "depends_on_features": [
+        "FEAT-001",
+        "FEAT-024",
+        "FEAT-059",
+        "FEAT-069"
+      ],
+      "depended_on_by_features": [
+        "FEAT-045",
+        "FEAT-135"
+      ],
+      "integrates_with_features": [
+        "FEAT-003"
+      ],
+      "linked_arch_ids": [
+        "ARCH-004",
+        "ARCH-007"
+      ],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Closes `exact_cache.go:389` `X-Tanpopo-No-Cache` defect and missing Console UI controls; L1 eviction algorithm (`TinyLFU` vs `Clock-Pro`) and L2 serialization framing are deferred to `TEEP-03`."
+    },
+    {
+      "feature_id": "FEAT-045",
+      "domain_id": "DOM-07",
+      "internal_milestone_wave": "M6 \u2014 Complete Flagship Differentiation, Realtime/Media, Sovereign Cells, Legal-Hold & Fleet",
+      "depends_on_features": [
+        "FEAT-044",
+        "FEAT-059",
+        "FEAT-100",
+        "FEAT-108",
+        "FEAT-132"
+      ],
+      "depended_on_by_features": [],
+      "integrates_with_features": [
+        "FEAT-101",
+        "FEAT-139"
+      ],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-11"
+      ],
+      "assumptions_and_open_questions": "`CACHE_STRATEGY` Wasm/sidecar RPC wire framing and vector-index SDK bindings are deferred to `TEEP-03` (`DEC-CAND-11`)."
+    },
+    {
+      "feature_id": "FEAT-046",
+      "domain_id": "DOM-07",
+      "internal_milestone_wave": "M2 \u2014 Universal Multimodal Ingress, Model Intel, Routing & Caching",
+      "depends_on_features": [
+        "FEAT-018",
+        "FEAT-024",
+        "FEAT-025"
+      ],
+      "depended_on_by_features": [
+        "FEAT-080",
+        "FEAT-089",
+        "FEAT-139"
+      ],
+      "integrates_with_features": [
+        "FEAT-040"
+      ],
+      "linked_arch_ids": [
+        "ARCH-007"
+      ],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Vendor minimum token thresholds (`1,024` / `2,048` / `4,096`) are driven dynamically from Signed Model Intelligence Packs (`FEAT-018`) rather than hardcoded in Core."
+    },
+    {
+      "feature_id": "FEAT-047",
+      "domain_id": "DOM-08",
+      "internal_milestone_wave": "M1 \u2014 Foundational Trust, Core Gateway & Day-0 Parity",
+      "depends_on_features": [],
+      "depended_on_by_features": [
+        "FEAT-022",
+        "FEAT-048",
+        "FEAT-050",
+        "FEAT-051",
+        "FEAT-052",
+        "FEAT-053",
+        "FEAT-071",
+        "FEAT-087",
+        "FEAT-088",
+        "FEAT-093",
+        "FEAT-124",
+        "FEAT-134",
+        "FEAT-139"
+      ],
+      "integrates_with_features": [],
+      "linked_arch_ids": [
+        "ARCH-005"
+      ],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Depends on `ARCH-005` (group-commit trace batcher); feeds `FEAT-048` (faceted trace search/export), `FEAT-050` (OTel `gen_ai.*`), `FEAT-051` (TTL/partition lifecycle), `FEAT-052` (warehouse offload), `FEAT-134` (capsule linkage under `DEC-CAND-13 = OPTION A`), and `FEAT-139` (metadata-only What-If replay). Exact SQLite/PG group-commit flush intervals and partition index layouts are deferred to `TEEP-03`."
+    },
+    {
+      "feature_id": "FEAT-048",
+      "domain_id": "DOM-08",
+      "internal_milestone_wave": "M3 \u2014 Enterprise IAM, Guardrails, FinOps, Privacy & Compliance",
+      "depends_on_features": [
+        "FEAT-007",
+        "FEAT-029",
+        "FEAT-047"
+      ],
+      "depended_on_by_features": [
+        "FEAT-087",
+        "FEAT-093",
+        "FEAT-139"
+      ],
+      "integrates_with_features": [
+        "FEAT-035"
+      ],
+      "linked_arch_ids": [
+        "ARCH-005"
+      ],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Consumes `FEAT-047` (`request_traces_meta`) and `FEAT-087` (`causal_root_id`); deep-links to `FEAT-029` (`Route Explain`) and `FEAT-139` (`What-If Simulator`). Exact composite index column layouts on monthly PostgreSQL partitions are deferred to `TEEP-03`."
+    },
+    {
+      "feature_id": "FEAT-049",
+      "domain_id": "DOM-08",
+      "internal_milestone_wave": "M1 \u2014 Foundational Trust, Core Gateway & Day-0 Parity",
+      "depends_on_features": [],
+      "depended_on_by_features": [
+        "FEAT-093",
+        "FEAT-098",
+        "FEAT-116"
+      ],
+      "integrates_with_features": [
+        "FEAT-012",
+        "FEAT-095"
+      ],
+      "linked_arch_ids": [
+        "ARCH-002"
+      ],
+      "linked_fnd_ids": [
+        "FND-016",
+        "FND-017"
+      ],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-14"
+      ],
+      "assumptions_and_open_questions": "Closes `PG-009` (`FND-017`), `PG-007`, and `RR-022` (`FND-016`); integrates with `FEAT-095` (Cluster Health), `FEAT-098` (`DEC-CAND-14` `--admin-listen`), and `FEAT-116` (Grafana/ServiceMonitor templates). Per-listener TLS reload mechanics for `--admin-listen` are deferred to `TEEP-03` (`DEC-CAND-14`)."
+    },
+    {
+      "feature_id": "FEAT-050",
+      "domain_id": "DOM-08",
+      "internal_milestone_wave": "M3 \u2014 Enterprise IAM, Guardrails, FinOps, Privacy & Compliance",
+      "depends_on_features": [
+        "FEAT-047"
+      ],
+      "depended_on_by_features": [
+        "FEAT-088",
+        "FEAT-091",
+        "FEAT-093",
+        "FEAT-116"
+      ],
+      "integrates_with_features": [],
+      "linked_arch_ids": [
+        "ARCH-009"
+      ],
+      "linked_fnd_ids": [
+        "FND-017"
+      ],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-10"
+      ],
+      "assumptions_and_open_questions": "Closes `PG-008` (`FND-017`); depends on `ARCH-008`, `ARCH-009`, `FEAT-047`, and `FEAT-116`; exports evaluation events for `FEAT-093` (`DEC-CAND-10 = OPTION A`). Internal translator framing decoupling SQL schemas from `gen_ai.*` attribute updates is deferred to `TEEP-03`."
+    },
+    {
+      "feature_id": "FEAT-051",
+      "domain_id": "DOM-08",
+      "internal_milestone_wave": "M1 \u2014 Foundational Trust, Core Gateway & Day-0 Parity",
+      "depends_on_features": [
+        "FEAT-047",
+        "FEAT-070"
+      ],
+      "depended_on_by_features": [
+        "FEAT-006",
+        "FEAT-071",
+        "FEAT-086",
+        "FEAT-126",
+        "FEAT-130",
+        "FEAT-134",
+        "FEAT-135"
+      ],
+      "integrates_with_features": [
+        "FEAT-060",
+        "FEAT-068",
+        "FEAT-099",
+        "FEAT-137"
+      ],
+      "linked_arch_ids": [
+        "ARCH-010"
+      ],
+      "linked_fnd_ids": [
+        "FND-004",
+        "FND-006"
+      ],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Closes `FND-004` and `FND-006`; coordinates directly with `FEAT-070` (`ARCH-010` `AuditPartitionSeal`), `FEAT-071` (`EU_AI_ACT_HIGH_RISK` floor), `FEAT-134` (`<= 72h` capsules), `FEAT-135` (subject erasure), and `FEAT-137` (WORM Legal Hold)."
+    },
+    {
+      "feature_id": "FEAT-052",
+      "domain_id": "DOM-08",
+      "internal_milestone_wave": "M6 \u2014 Complete Flagship Differentiation, Realtime/Media, Sovereign Cells, Legal-Hold & Fleet",
+      "depends_on_features": [
+        "FEAT-047",
+        "FEAT-100",
+        "FEAT-107",
+        "FEAT-135"
+      ],
+      "depended_on_by_features": [
+        "FEAT-117"
+      ],
+      "integrates_with_features": [
+        "FEAT-071"
+      ],
+      "linked_arch_ids": [
+        "ARCH-008",
+        "ARCH-009"
+      ],
+      "linked_fnd_ids": [
+        "FND-004"
+      ],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-10"
+      ],
+      "assumptions_and_open_questions": "Wires `FND-004` (`TELEMETRY_EXPORTER`); depends on `FEAT-100`, `FEAT-107`, `ARCH-008`, `ARCH-009`, `FEAT-047`, and `FEAT-117`. Ring-buffer backpressure ABI across Tier-2 Wasm vs Tier-3 sidecar guests is deferred to `TEEP-03` (`DEC-CAND-11`)."
+    },
+    {
+      "feature_id": "FEAT-053",
+      "domain_id": "DOM-08",
+      "internal_milestone_wave": "M6 \u2014 Complete Flagship Differentiation, Realtime/Media, Sovereign Cells, Legal-Hold & Fleet",
+      "depends_on_features": [
+        "FEAT-047",
+        "FEAT-058",
+        "FEAT-060",
+        "FEAT-062",
+        "FEAT-065"
+      ],
+      "depended_on_by_features": [],
+      "integrates_with_features": [
+        "FEAT-123"
+      ],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Depends on `FEAT-047` (trace emitter), `FEAT-060` & `FEAT-065` (persistent session & wired `pat_tp_*`/`sak_tp_*` auth), `FEAT-062` (`ActiveStreamRegistry` revocation), and `FEAT-123` (Remote CLI)."
+    },
+    {
+      "feature_id": "FEAT-054",
+      "domain_id": "DOM-09",
+      "internal_milestone_wave": "M1 \u2014 Foundational Trust, Core Gateway & Day-0 Parity",
+      "depends_on_features": [],
+      "depended_on_by_features": [
+        "FEAT-001",
+        "FEAT-055",
+        "FEAT-056",
+        "FEAT-057",
+        "FEAT-072",
+        "FEAT-075",
+        "FEAT-083",
+        "FEAT-089",
+        "FEAT-091",
+        "FEAT-094",
+        "FEAT-126",
+        "FEAT-127",
+        "FEAT-128",
+        "FEAT-129",
+        "FEAT-136"
+      ],
+      "integrates_with_features": [
+        "FEAT-100"
+      ],
+      "linked_arch_ids": [
+        "ARCH-014"
+      ],
+      "linked_fnd_ids": [
+        "FND-004"
+      ],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Closes `FND-004` (`GuardrailHooks`); orchestrates `FEAT-055` (deterministic DLP), `FEAT-056` (neural safety connectors), `FEAT-057` (tool-output/remote-MCP firewall), and `FEAT-136` (reversible PII tokenization). Exact UTF-8 rune-boundary holdback state-machine internals and Wasm/sidecar IPC wire framing (`DEC-CAND-11`) are deferred to `TEEP-03`."
+    },
+    {
+      "feature_id": "FEAT-055",
+      "domain_id": "DOM-09",
+      "internal_milestone_wave": "M1 \u2014 Foundational Trust, Core Gateway & Day-0 Parity",
+      "depends_on_features": [
+        "FEAT-054"
+      ],
+      "depended_on_by_features": [
+        "FEAT-008",
+        "FEAT-057",
+        "FEAT-076",
+        "FEAT-126",
+        "FEAT-128",
+        "FEAT-129",
+        "FEAT-133",
+        "FEAT-136"
+      ],
+      "integrates_with_features": [
+        "FEAT-056"
+      ],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Plugs into `FEAT-054` pipeline, supplies `GlassWorm` Unicode detection to `FEAT-076` (MCP tool-description drift scanner), and supplies entity spans to `FEAT-136` (reversible PII tokenization)."
+    },
+    {
+      "feature_id": "FEAT-056",
+      "domain_id": "DOM-09",
+      "internal_milestone_wave": "M3 \u2014 Enterprise IAM, Guardrails, FinOps, Privacy & Compliance",
+      "depends_on_features": [
+        "FEAT-054",
+        "FEAT-069"
+      ],
+      "depended_on_by_features": [
+        "FEAT-057",
+        "FEAT-136"
+      ],
+      "integrates_with_features": [
+        "FEAT-055",
+        "FEAT-073",
+        "FEAT-100",
+        "FEAT-101"
+      ],
+      "linked_arch_ids": [
+        "ARCH-008",
+        "ARCH-009"
+      ],
+      "linked_fnd_ids": [
+        "FND-004"
+      ],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Depends on `FEAT-054`, `FEAT-055`, `FEAT-069`, `FEAT-073`, `FEAT-100`, `FEAT-101`, `ARCH-008`, and `ARCH-009`. Tier-2 Wasm vs Tier-3 sidecar IPC serialization framing is deferred to `TEEP-03` (`DEC-CAND-11`)."
+    },
+    {
+      "feature_id": "FEAT-057",
+      "domain_id": "DOM-09",
+      "internal_milestone_wave": "M3 \u2014 Enterprise IAM, Guardrails, FinOps, Privacy & Compliance",
+      "depends_on_features": [
+        "FEAT-054",
+        "FEAT-055",
+        "FEAT-056",
+        "FEAT-069"
+      ],
+      "depended_on_by_features": [
+        "FEAT-078",
+        "FEAT-081",
+        "FEAT-133"
+      ],
+      "integrates_with_features": [
+        "FEAT-003",
+        "FEAT-075",
+        "FEAT-076"
+      ],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Integrates `FEAT-054..056` guardrails with `FEAT-069` (`BAA`/`ZDR` fences), `FEAT-075`/`FEAT-076` (`/mcp` gateway & schema pins), `FEAT-078` (`SM-06` HITL), and `FEAT-133` (RAG retrieved-chunk indirect-injection scanning)."
+    },
+    {
+      "feature_id": "FEAT-058",
+      "domain_id": "DOM-09",
+      "internal_milestone_wave": "M1 \u2014 Foundational Trust, Core Gateway & Day-0 Parity",
+      "depends_on_features": [],
+      "depended_on_by_features": [
+        "FEAT-007",
+        "FEAT-053",
+        "FEAT-062",
+        "FEAT-109",
+        "FEAT-127",
+        "FEAT-140",
+        "FEAT-142",
+        "FEAT-150",
+        "FEAT-153"
+      ],
+      "integrates_with_features": [
+        "FEAT-068"
+      ],
+      "linked_arch_ids": [
+        "ARCH-006",
+        "ARCH-011",
+        "ARCH-016"
+      ],
+      "linked_fnd_ids": [
+        "FND-002",
+        "FND-008",
+        "FND-009",
+        "FND-017",
+        "FND-018"
+      ],
+      "linked_nfr_ids": [
+        "NFR-003"
+      ],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Closes `FND-008`, `FND-009`, `PG-014` (`FND-017`), and `REVOKED` publisher quarantine E2E (`FND-018`); integrates with `ARCH-011`, `ARCH-016`, `FEAT-068` (Four-Eyes), `FEAT-109` (Marketplace revocation), `FEAT-140` (passive Blast-Radius preview), and `FEAT-153` (Fleet emergency directives)."
+    },
+    {
+      "feature_id": "FEAT-059",
+      "domain_id": "DOM-09",
+      "internal_milestone_wave": "M1 \u2014 Foundational Trust, Core Gateway & Day-0 Parity",
+      "depends_on_features": [],
+      "depended_on_by_features": [
+        "FEAT-005",
+        "FEAT-006",
+        "FEAT-011",
+        "FEAT-013",
+        "FEAT-015",
+        "FEAT-042",
+        "FEAT-044",
+        "FEAT-045",
+        "FEAT-072",
+        "FEAT-074",
+        "FEAT-077",
+        "FEAT-079",
+        "FEAT-084",
+        "FEAT-086",
+        "FEAT-088",
+        "FEAT-095",
+        "FEAT-096",
+        "FEAT-110",
+        "FEAT-113",
+        "FEAT-114",
+        "FEAT-116",
+        "FEAT-130",
+        "FEAT-135"
+      ],
+      "integrates_with_features": [
+        "FEAT-068",
+        "FEAT-101",
+        "FEAT-137"
+      ],
+      "linked_arch_ids": [
+        "ARCH-011"
+      ],
+      "linked_fnd_ids": [
+        "FND-001",
+        "FND-004",
+        "FND-007"
+      ],
+      "linked_nfr_ids": [
+        "NFR-011"
+      ],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-16"
+      ],
+      "assumptions_and_open_questions": "Remediates `FND-001`, `FND-004` (`vault/kms`), and `DEF-041` cold-backup BYOK revocation (`FND-007`); coordinates with `FEAT-068` (Four-Eyes), `FEAT-074` (Tenant Crypto-Shredding), `FEAT-095`/`FEAT-096` (Cluster node KEK convergence & PG backup envelope verify). Exact PostgreSQL `FORCE RLS` operator lookup architecture (`SECURITY DEFINER` vs decoupled `SYSTEM` principal under `DEC-CAND-12`) and optional Go `FIPS 140-3` build profile (`DEC-CAND-16`) are deferred to `TEEP-03`."
+    },
+    {
+      "feature_id": "FEAT-060",
+      "domain_id": "DOM-10",
+      "internal_milestone_wave": "M1 \u2014 Foundational Trust, Core Gateway & Day-0 Parity",
+      "depends_on_features": [],
+      "depended_on_by_features": [
+        "FEAT-042",
+        "FEAT-053",
+        "FEAT-061",
+        "FEAT-062",
+        "FEAT-065",
+        "FEAT-072",
+        "FEAT-074",
+        "FEAT-096"
+      ],
+      "integrates_with_features": [
+        "FEAT-051",
+        "FEAT-113"
+      ],
+      "linked_arch_ids": [
+        "ARCH-011"
+      ],
+      "linked_fnd_ids": [
+        "FND-002",
+        "FND-007"
+      ],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-12"
+      ],
+      "assumptions_and_open_questions": "Closes `FND-002` (Loops #1-#4) and unblocks `FND-007` (`org_1` deletion); shares `AdminSession` with `FEAT-061` (OIDC/SAML) and `FEAT-062` (SCIM revocation); dual-engine break-glass parity aligns with `FEAT-096`. Exact `OPERATOR` schema decoupling (`principals.org_id IS NULL` vs scoped lookup views) is deferred to `TEEP-03` (`DEC-CAND-12`)."
+    },
+    {
+      "feature_id": "FEAT-061",
+      "domain_id": "DOM-10",
+      "internal_milestone_wave": "M1 \u2014 Foundational Trust, Core Gateway & Day-0 Parity",
+      "depends_on_features": [
+        "FEAT-060"
+      ],
+      "depended_on_by_features": [
+        "FEAT-062",
+        "FEAT-068",
+        "FEAT-079",
+        "FEAT-118"
+      ],
+      "integrates_with_features": [],
+      "linked_arch_ids": [
+        "ARCH-009"
+      ],
+      "linked_fnd_ids": [
+        "FND-004",
+        "FND-020"
+      ],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-01",
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Closes `FND-004` (`OIDC: nil`) and requires `FND-020` SAML fuzzing; pairs with `FEAT-060` (persistent sessions), `FEAT-062` (SCIM asynchronous offboarding), and `FEAT-068` (Four-Eyes). Valkey SAML `Assertion.ID` replay-cache sizing details are deferred to `TEEP-03`."
+    },
+    {
+      "feature_id": "FEAT-062",
+      "domain_id": "DOM-10",
+      "internal_milestone_wave": "M3 \u2014 Enterprise IAM, Guardrails, FinOps, Privacy & Compliance",
+      "depends_on_features": [
+        "FEAT-058",
+        "FEAT-060",
+        "FEAT-061",
+        "FEAT-065",
+        "FEAT-067"
+      ],
+      "depended_on_by_features": [
+        "FEAT-053",
+        "FEAT-066",
+        "FEAT-079",
+        "FEAT-135",
+        "FEAT-137"
+      ],
+      "integrates_with_features": [],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [
+        "NFR-003"
+      ],
+      "linked_decision_ids": [
+        "DEC-CAND-01",
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Integrates `FEAT-060`, `FEAT-061`, `FEAT-065`, `FEAT-066`, `FEAT-067`, `FEAT-079`, `FEAT-135`, and `FEAT-137`."
+    },
+    {
+      "feature_id": "FEAT-063",
+      "domain_id": "DOM-10",
+      "internal_milestone_wave": "M3 \u2014 Enterprise IAM, Guardrails, FinOps, Privacy & Compliance",
+      "depends_on_features": [],
+      "depended_on_by_features": [
+        "FEAT-023",
+        "FEAT-078",
+        "FEAT-153"
+      ],
+      "integrates_with_features": [
+        "FEAT-004",
+        "FEAT-066",
+        "FEAT-068",
+        "FEAT-077",
+        "FEAT-120",
+        "FEAT-139"
+      ],
+      "linked_arch_ids": [
+        "ARCH-006"
+      ],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-01",
+        "DEC-CAND-02",
+        "DEC-CAND-09"
+      ],
+      "assumptions_and_open_questions": "Depends on `FEAT-066` (hierarchy), `FEAT-139` (What-If simulator), `FEAT-068` (Four-Eyes), and `ARCH-006` (`ConfigSnapshot`). Formal benchmarking and selection of the Policy-as-Code expression engine (`cedar-go` + `cel-go` vs unified `CEL` vs `OPA` vs typed native AST under `CGO_ENABLED=0`) is explicitly deferred to `TEEP-03` (`DEC-CAND-09`)."
+    },
+    {
+      "feature_id": "FEAT-064",
+      "domain_id": "DOM-10",
+      "internal_milestone_wave": "M3 \u2014 Enterprise IAM, Guardrails, FinOps, Privacy & Compliance",
+      "depends_on_features": [
+        "FEAT-038",
+        "FEAT-041"
+      ],
+      "depended_on_by_features": [
+        "FEAT-091",
+        "FEAT-094",
+        "FEAT-118",
+        "FEAT-145",
+        "FEAT-146",
+        "FEAT-148"
+      ],
+      "integrates_with_features": [],
+      "linked_arch_ids": [
+        "ARCH-009"
+      ],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [
+        "NFR-005"
+      ],
+      "linked_decision_ids": [
+        "DEC-CAND-01",
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Depends on `ARCH-009` (`SSRFGuardDialer`), `ARCH-006` (`ConfigSnapshot`), `FEAT-038`/`FEAT-041` (FinOps), and powers `FEAT-094` (ephemeral CI OIDC evaluation gate) and `FEAT-118` (CI onboarding profiles)."
+    },
+    {
+      "feature_id": "FEAT-065",
+      "domain_id": "DOM-10",
+      "internal_milestone_wave": "M1 \u2014 Foundational Trust, Core Gateway & Day-0 Parity",
+      "depends_on_features": [
+        "FEAT-060"
+      ],
+      "depended_on_by_features": [
+        "FEAT-053",
+        "FEAT-062",
+        "FEAT-068",
+        "FEAT-123",
+        "FEAT-144",
+        "FEAT-145",
+        "FEAT-148"
+      ],
+      "integrates_with_features": [
+        "FEAT-066"
+      ],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [
+        "FND-004",
+        "FND-012"
+      ],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Closes `DEF-004` (`FND-004`, `FND-012`); unblocks `FEAT-053` (`traces tail`), `FEAT-068` (anti-PAT self-approval check), `FEAT-123` (Remote CLI), `FEAT-144` (GitOps), and `FEAT-145` (Terraform provider)."
+    },
+    {
+      "feature_id": "FEAT-066",
+      "domain_id": "DOM-10",
+      "internal_milestone_wave": "M3 \u2014 Enterprise IAM, Guardrails, FinOps, Privacy & Compliance",
+      "depends_on_features": [
+        "FEAT-062",
+        "FEAT-074"
+      ],
+      "depended_on_by_features": [],
+      "integrates_with_features": [
+        "FEAT-013",
+        "FEAT-034",
+        "FEAT-038",
+        "FEAT-041",
+        "FEAT-063",
+        "FEAT-065",
+        "FEAT-113",
+        "FEAT-120"
+      ],
+      "linked_arch_ids": [
+        "ARCH-011",
+        "ARCH-012"
+      ],
+      "linked_fnd_ids": [
+        "FND-002",
+        "FND-017"
+      ],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-01",
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Closes `PG-001`, `PG-011` (`FND-017`), and `FND-002` index #4 (`ARCH-011`); underpins `FEAT-038`/`FEAT-041` (OrgUnit budgets/chargeback), `FEAT-063` (hierarchical ABAC), and `FEAT-074` (tenant offboarding). Exact materialized-path column encoding for `OrgUnit` and `DEC-CAND-12` `OPERATOR` decoupling details are deferred to `TEEP-03`."
+    },
+    {
+      "feature_id": "FEAT-067",
+      "domain_id": "DOM-10",
+      "internal_milestone_wave": "M1 \u2014 Foundational Trust, Core Gateway & Day-0 Parity",
+      "depends_on_features": [],
+      "depended_on_by_features": [
+        "FEAT-001",
+        "FEAT-006",
+        "FEAT-008",
+        "FEAT-034",
+        "FEAT-041",
+        "FEAT-062",
+        "FEAT-075",
+        "FEAT-077",
+        "FEAT-083",
+        "FEAT-118",
+        "FEAT-124",
+        "FEAT-127",
+        "FEAT-132",
+        "FEAT-143"
+      ],
+      "integrates_with_features": [],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [
+        "FND-002",
+        "FND-015",
+        "FND-017"
+      ],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Closes `PG-002`, `PG-006`, `PG-012` (`FND-017`), `DEF-077` (`FND-015`), and `FND-002` Loop #16; integrates with `FEAT-041` (FinOps attribution), `FEAT-062` (SCIM offboarding), `FEAT-124` (Playground ephemeral key cleanup), and `FEAT-143` (safe rollback)."
+    },
+    {
+      "feature_id": "FEAT-068",
+      "domain_id": "DOM-11",
+      "internal_milestone_wave": "M3 \u2014 Enterprise IAM, Guardrails, FinOps, Privacy & Compliance",
+      "depends_on_features": [
+        "FEAT-061",
+        "FEAT-065"
+      ],
+      "depended_on_by_features": [
+        "FEAT-071",
+        "FEAT-076",
+        "FEAT-088",
+        "FEAT-101",
+        "FEAT-107",
+        "FEAT-115",
+        "FEAT-134",
+        "FEAT-135",
+        "FEAT-137",
+        "FEAT-143",
+        "FEAT-152",
+        "FEAT-153"
+      ],
+      "integrates_with_features": [
+        "FEAT-051",
+        "FEAT-058",
+        "FEAT-059",
+        "FEAT-063",
+        "FEAT-074",
+        "FEAT-112",
+        "FEAT-139"
+      ],
+      "linked_arch_ids": [
+        "ARCH-011"
+      ],
+      "linked_fnd_ids": [
+        "FND-002",
+        "FND-018"
+      ],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-01",
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Closes `FND-002` (Loop #11 & PG index #6) and `FND-018` (2-operator PG `FORCE RLS` E2E); gates high-risk actions in `FEAT-051`, `FEAT-058`, `FEAT-059`, `FEAT-061`, `FEAT-063`, `FEAT-071`, `FEAT-074`, `FEAT-107`, `FEAT-134`, `FEAT-135`, and `FEAT-137`."
+    },
+    {
+      "feature_id": "FEAT-069",
+      "domain_id": "DOM-11",
+      "internal_milestone_wave": "M1 \u2014 Foundational Trust, Core Gateway & Day-0 Parity",
+      "depends_on_features": [],
+      "depended_on_by_features": [
+        "FEAT-009",
+        "FEAT-024",
+        "FEAT-027",
+        "FEAT-029",
+        "FEAT-030",
+        "FEAT-044",
+        "FEAT-056",
+        "FEAT-057",
+        "FEAT-085",
+        "FEAT-092",
+        "FEAT-133",
+        "FEAT-138",
+        "FEAT-141"
+      ],
+      "integrates_with_features": [
+        "FEAT-019",
+        "FEAT-137"
+      ],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [
+        "FND-018"
+      ],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Closes `RR-018` (`FND-018`) and `RoutingPage.tsx:254` UI gap; integrates with `FEAT-009`, `FEAT-019`, `FEAT-024`, `FEAT-029`, `FEAT-056`, `FEAT-057`, and `FEAT-138` (Sovereign Regional Cells)."
+    },
+    {
+      "feature_id": "FEAT-070",
+      "domain_id": "DOM-11",
+      "internal_milestone_wave": "M1 \u2014 Foundational Trust, Core Gateway & Day-0 Parity",
+      "depends_on_features": [],
+      "depended_on_by_features": [
+        "FEAT-051",
+        "FEAT-071",
+        "FEAT-072",
+        "FEAT-117",
+        "FEAT-134",
+        "FEAT-135",
+        "FEAT-137",
+        "FEAT-142",
+        "FEAT-143"
+      ],
+      "integrates_with_features": [],
+      "linked_arch_ids": [
+        "ARCH-010",
+        "ARCH-011"
+      ],
+      "linked_fnd_ids": [
+        "FND-002",
+        "FND-017"
+      ],
+      "linked_nfr_ids": [
+        "NFR-007"
+      ],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Implements `ARCH-010`, closes `FND-002` index #7 (`ARCH-011`) and `PG-010` (`FND-017`); coordinates with `FEAT-051` (partition drop), `FEAT-072` (compliance packs), `FEAT-135` (`psu_*` erasure), and `FEAT-137` (WORM legal hold). Exact `AuditChainHead` upsert SQL and witness envelope wire format are deferred to `TEEP-03`."
+    },
+    {
+      "feature_id": "FEAT-071",
+      "domain_id": "DOM-11",
+      "internal_milestone_wave": "M3 \u2014 Enterprise IAM, Guardrails, FinOps, Privacy & Compliance",
+      "depends_on_features": [
+        "FEAT-047",
+        "FEAT-051",
+        "FEAT-068",
+        "FEAT-070"
+      ],
+      "depended_on_by_features": [
+        "FEAT-072",
+        "FEAT-089",
+        "FEAT-128"
+      ],
+      "integrates_with_features": [
+        "FEAT-052",
+        "FEAT-078"
+      ],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-01",
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Integrates `FEAT-047`, `FEAT-051`, `FEAT-052`, `FEAT-068`, `FEAT-070`, `FEAT-072`, and `FEAT-078` (`SM-06` HITL)."
+    },
+    {
+      "feature_id": "FEAT-072",
+      "domain_id": "DOM-11",
+      "internal_milestone_wave": "M6 \u2014 Complete Flagship Differentiation, Realtime/Media, Sovereign Cells, Legal-Hold & Fleet",
+      "depends_on_features": [
+        "FEAT-042",
+        "FEAT-043",
+        "FEAT-054",
+        "FEAT-059",
+        "FEAT-060",
+        "FEAT-070",
+        "FEAT-071",
+        "FEAT-096"
+      ],
+      "depended_on_by_features": [
+        "FEAT-094",
+        "FEAT-137",
+        "FEAT-141"
+      ],
+      "integrates_with_features": [
+        "FEAT-023",
+        "FEAT-078",
+        "FEAT-135",
+        "FEAT-152"
+      ],
+      "linked_arch_ids": [
+        "ARCH-010"
+      ],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-01",
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Synthesizes evidence from `FEAT-054`, `FEAT-059..071`, `FEAT-135`, `FEAT-137`, and `FEAT-141`. Exact JSON crosswalk schema versioning is deferred to `TEEP-03`."
+    },
+    {
+      "feature_id": "FEAT-073",
+      "domain_id": "DOM-11",
+      "internal_milestone_wave": "M3 \u2014 Enterprise IAM, Guardrails, FinOps, Privacy & Compliance",
+      "depends_on_features": [
+        "FEAT-018"
+      ],
+      "depended_on_by_features": [
+        "FEAT-023"
+      ],
+      "integrates_with_features": [
+        "FEAT-013",
+        "FEAT-024",
+        "FEAT-056"
+      ],
+      "linked_arch_ids": [
+        "ARCH-008"
+      ],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Enforces `DEC-004` (`REJ-001`, `CONSTRAINTS.md`); consumes `FEAT-018` & `FEAT-023` catalog license metadata; coordinates with `ARCH-008`, `FEAT-024`, and `FEAT-056`."
+    },
+    {
+      "feature_id": "FEAT-074",
+      "domain_id": "DOM-11",
+      "internal_milestone_wave": "M1 \u2014 Foundational Trust, Core Gateway & Day-0 Parity",
+      "depends_on_features": [
+        "FEAT-059",
+        "FEAT-060"
+      ],
+      "depended_on_by_features": [
+        "FEAT-066",
+        "FEAT-126"
+      ],
+      "integrates_with_features": [
+        "FEAT-068",
+        "FEAT-096",
+        "FEAT-135",
+        "FEAT-137"
+      ],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [
+        "FND-002",
+        "FND-007"
+      ],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-12"
+      ],
+      "assumptions_and_open_questions": "Closes `DEF-041` (`FND-007`) and `FND-002` Loop #14; coordinates with `FEAT-059` (BYOK KMS destruction), `FEAT-060` (`DEC-CAND-12` `OPERATOR` decoupling), `FEAT-068` (Four-Eyes), `FEAT-096` (PG CLI & backup restore drills), and `FEAT-137` (WORM Legal Hold). Lease-recovery state-machine internals and `DEC-CAND-12`/`DEC-CAND-16` schemas are deferred to `TEEP-03`."
+    },
+    {
+      "feature_id": "FEAT-075",
+      "domain_id": "DOM-12",
+      "internal_milestone_wave": "M1 \u2014 Foundational Trust, Core Gateway & Day-0 Parity",
+      "depends_on_features": [
+        "FEAT-033",
+        "FEAT-054",
+        "FEAT-067"
+      ],
+      "depended_on_by_features": [
+        "FEAT-076",
+        "FEAT-078",
+        "FEAT-079",
+        "FEAT-080",
+        "FEAT-081",
+        "FEAT-082",
+        "FEAT-087",
+        "FEAT-088",
+        "FEAT-118",
+        "FEAT-124"
+      ],
+      "integrates_with_features": [
+        "FEAT-034",
+        "FEAT-057",
+        "FEAT-077"
+      ],
+      "linked_arch_ids": [
+        "ARCH-004",
+        "ARCH-008",
+        "ARCH-009"
+      ],
+      "linked_fnd_ids": [
+        "FND-018"
+      ],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Remediates the RC9 4-RPC `VerifyAndCallTool` bottleneck (`upstream_client.go:124-166`) and closes `COND-PO-04` (`FND-018`) via `ARCH-004`, `ARCH-008`, and `ARCH-009`. Exact Valkey session-bridge key layout for stateless-to-stateful translation is deferred to `TEEP-03`."
+    },
+    {
+      "feature_id": "FEAT-076",
+      "domain_id": "DOM-12",
+      "internal_milestone_wave": "M4 \u2014 Agentic MCP/A2A, Prompts, Evaluation & Context Governance",
+      "depends_on_features": [
+        "FEAT-055",
+        "FEAT-068",
+        "FEAT-075",
+        "FEAT-077"
+      ],
+      "depended_on_by_features": [
+        "FEAT-078",
+        "FEAT-080",
+        "FEAT-081",
+        "FEAT-140",
+        "FEAT-141",
+        "FEAT-142"
+      ],
+      "integrates_with_features": [
+        "FEAT-057",
+        "FEAT-091"
+      ],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Realizes `INN-11`; false-positive lexical heuristic rates across diverse community MCP descriptions remain `[HYPOTHESIS]` to be calibrated against benchmark corpora during `TEEP-03`."
+    },
+    {
+      "feature_id": "FEAT-077",
+      "domain_id": "DOM-12",
+      "internal_milestone_wave": "M1 \u2014 Foundational Trust, Core Gateway & Day-0 Parity",
+      "depends_on_features": [
+        "FEAT-012",
+        "FEAT-059",
+        "FEAT-067"
+      ],
+      "depended_on_by_features": [
+        "FEAT-076",
+        "FEAT-078",
+        "FEAT-079",
+        "FEAT-080",
+        "FEAT-081",
+        "FEAT-082",
+        "FEAT-120",
+        "FEAT-140",
+        "FEAT-144"
+      ],
+      "integrates_with_features": [
+        "FEAT-015",
+        "FEAT-063",
+        "FEAT-075",
+        "FEAT-122"
+      ],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [
+        "FND-017"
+      ],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-20"
+      ],
+      "assumptions_and_open_questions": "Closes `PG-004` and `PG-003` (`FND-017`) and honors `DEC-CAND-20 = OPTION A` (`NFR-012`). No unresolved product ambiguities remain."
+    },
+    {
+      "feature_id": "FEAT-078",
+      "domain_id": "DOM-12",
+      "internal_milestone_wave": "M4 \u2014 Agentic MCP/A2A, Prompts, Evaluation & Context Governance",
+      "depends_on_features": [
+        "FEAT-057",
+        "FEAT-063",
+        "FEAT-075",
+        "FEAT-076",
+        "FEAT-077"
+      ],
+      "depended_on_by_features": [
+        "FEAT-081",
+        "FEAT-115"
+      ],
+      "integrates_with_features": [
+        "FEAT-071",
+        "FEAT-072",
+        "FEAT-112"
+      ],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [
+        "FND-015"
+      ],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Closes `DEF-020` (`FND-015`); cross-pod Valkey wake latency `< 100 ms` remains `[HYPOTHESIS]` until HA benchmark verification."
+    },
+    {
+      "feature_id": "FEAT-079",
+      "domain_id": "DOM-12",
+      "internal_milestone_wave": "M4 \u2014 Agentic MCP/A2A, Prompts, Evaluation & Context Governance",
+      "depends_on_features": [
+        "FEAT-059",
+        "FEAT-061",
+        "FEAT-062",
+        "FEAT-075",
+        "FEAT-077"
+      ],
+      "depended_on_by_features": [
+        "FEAT-081",
+        "FEAT-083",
+        "FEAT-087"
+      ],
+      "integrates_with_features": [
+        "FEAT-135"
+      ],
+      "linked_arch_ids": [
+        "ARCH-008",
+        "ARCH-009"
+      ],
+      "linked_fnd_ids": [
+        "FND-004"
+      ],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-01",
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Realizes `INN-10` OBO brokering under `DEC-CAND-01 = OPTION A` and closes `FND-004` (`oauth/service.go:297`) via `ARCH-008` and `ARCH-009`; `< 50 ms` IdP token-exchange latency is `[HYPOTHESIS]`."
+    },
+    {
+      "feature_id": "FEAT-080",
+      "domain_id": "DOM-12",
+      "internal_milestone_wave": "M4 \u2014 Agentic MCP/A2A, Prompts, Evaluation & Context Governance",
+      "depends_on_features": [
+        "FEAT-046",
+        "FEAT-075",
+        "FEAT-076",
+        "FEAT-077"
+      ],
+      "depended_on_by_features": [
+        "FEAT-081",
+        "FEAT-131"
+      ],
+      "integrates_with_features": [
+        "FEAT-100"
+      ],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Realizes `INN-12` using `CONTEXT_TRANSFORMER` (`REC-02B-04` Category #6); `50-85%` token savings and `< 0.5 ms` in-RAM BM25 latency remain `[HYPOTHESIS]` pending `TEEP-03` benchmark validation."
+    },
+    {
+      "feature_id": "FEAT-081",
+      "domain_id": "DOM-12",
+      "internal_milestone_wave": "M6 \u2014 Complete Flagship Differentiation, Realtime/Media, Sovereign Cells, Legal-Hold & Fleet",
+      "depends_on_features": [
+        "FEAT-012",
+        "FEAT-013",
+        "FEAT-057",
+        "FEAT-075",
+        "FEAT-076",
+        "FEAT-077",
+        "FEAT-078",
+        "FEAT-079",
+        "FEAT-080",
+        "FEAT-100"
+      ],
+      "depended_on_by_features": [
+        "FEAT-082"
+      ],
+      "integrates_with_features": [
+        "FEAT-105",
+        "FEAT-147"
+      ],
+      "linked_arch_ids": [
+        "ARCH-008",
+        "ARCH-009"
+      ],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Preserves `TOOL_CONNECTOR` as Category #10 distinct from `AGENT_MIDDLEWARE` (`REC-02B-04`) using `ARCH-008` and `ARCH-009`; polyglot `TOOL_CONNECTOR` Wasm SDK bindings are evaluated in `TEEP-03` (`DEC-CAND-11`)."
+    },
+    {
+      "feature_id": "FEAT-082",
+      "domain_id": "DOM-12",
+      "internal_milestone_wave": "M6 \u2014 Complete Flagship Differentiation, Realtime/Media, Sovereign Cells, Legal-Hold & Fleet",
+      "depends_on_features": [
+        "FEAT-037",
+        "FEAT-038",
+        "FEAT-041",
+        "FEAT-075",
+        "FEAT-077",
+        "FEAT-081",
+        "FEAT-097",
+        "FEAT-100",
+        "FEAT-101"
+      ],
+      "depended_on_by_features": [
+        "FEAT-087"
+      ],
+      "integrates_with_features": [],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [
+        "FND-004"
+      ],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Closes `FND-004` (`mcp.go:165` `SIDECAR_STDIO` stub and unwired `ledger.PlaneMCP`); cross-OS isolation nuances (`RR-005`) and high-precision sub-micro unit pricing (`DEC-CAND-08`) align in `TEEP-03`."
+    },
+    {
+      "feature_id": "FEAT-083",
+      "domain_id": "DOM-13",
+      "internal_milestone_wave": "M4 \u2014 Agentic MCP/A2A, Prompts, Evaluation & Context Governance",
+      "depends_on_features": [
+        "FEAT-037",
+        "FEAT-054",
+        "FEAT-067",
+        "FEAT-079",
+        "FEAT-085"
+      ],
+      "depended_on_by_features": [
+        "FEAT-086",
+        "FEAT-087"
+      ],
+      "integrates_with_features": [
+        "FEAT-084",
+        "FEAT-100"
+      ],
+      "linked_arch_ids": [
+        "ARCH-004",
+        "ARCH-008",
+        "ARCH-009"
+      ],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-05"
+      ],
+      "assumptions_and_open_questions": "Implements `DEC-CAND-05 = OPTION A` (`ARCH-004`, `ARCH-008`, `ARCH-009`) and preserves `AGENT_MIDDLEWARE` (`REC-02B-04` Category #11). Exact latest normative Linux Foundation `A2A` point version (`e.g., v1.0.1+`) and wire-binding details must be revalidated in `TEEP-03` (`< 50 ms` relay target is `[HYPOTHESIS]`)."
+    },
+    {
+      "feature_id": "FEAT-084",
+      "domain_id": "DOM-13",
+      "internal_milestone_wave": "M4 \u2014 Agentic MCP/A2A, Prompts, Evaluation & Context Governance",
+      "depends_on_features": [
+        "FEAT-012",
+        "FEAT-015",
+        "FEAT-059",
+        "FEAT-120"
+      ],
+      "depended_on_by_features": [
+        "FEAT-086",
+        "FEAT-087",
+        "FEAT-144",
+        "FEAT-145"
+      ],
+      "integrates_with_features": [
+        "FEAT-083",
+        "FEAT-085",
+        "FEAT-140"
+      ],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Closes RC9 `/admin/v1/a2a/agents` CRUD gaps and `serve.go:740` silent-disable UX with zero unresolved architectural blockers."
+    },
+    {
+      "feature_id": "FEAT-085",
+      "domain_id": "DOM-13",
+      "internal_milestone_wave": "M1 \u2014 Foundational Trust, Core Gateway & Day-0 Parity",
+      "depends_on_features": [
+        "FEAT-037",
+        "FEAT-069"
+      ],
+      "depended_on_by_features": [
+        "FEAT-083",
+        "FEAT-087",
+        "FEAT-141"
+      ],
+      "integrates_with_features": [
+        "FEAT-041",
+        "FEAT-084"
+      ],
+      "linked_arch_ids": [
+        "ARCH-013"
+      ],
+      "linked_fnd_ids": [
+        "FND-018"
+      ],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Preserves `DEF-069` and `DEF-085` invariants, wires `ARCH-013` checkpoint recovery, and closes `RR-013` (`FND-018`) multi-pod cancel verification. Exact W3C `baggage` / `A2A-Extensions` header schema is finalized in `TEEP-03`."
+    },
+    {
+      "feature_id": "FEAT-086",
+      "domain_id": "DOM-13",
+      "internal_milestone_wave": "M6 \u2014 Complete Flagship Differentiation, Realtime/Media, Sovereign Cells, Legal-Hold & Fleet",
+      "depends_on_features": [
+        "FEAT-051",
+        "FEAT-059",
+        "FEAT-083",
+        "FEAT-084",
+        "FEAT-114"
+      ],
+      "depended_on_by_features": [
+        "FEAT-087"
+      ],
+      "integrates_with_features": [],
+      "linked_arch_ids": [
+        "ARCH-009",
+        "ARCH-016"
+      ],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Reuses `ARCH-009` (`SSRFGuardDialer`) and `ARCH-016` (transactional outbox) with zero duplicate delivery infrastructure."
+    },
+    {
+      "feature_id": "FEAT-087",
+      "domain_id": "DOM-13",
+      "internal_milestone_wave": "M6 \u2014 Complete Flagship Differentiation, Realtime/Media, Sovereign Cells, Legal-Hold & Fleet",
+      "depends_on_features": [
+        "FEAT-037",
+        "FEAT-041",
+        "FEAT-047",
+        "FEAT-048",
+        "FEAT-075",
+        "FEAT-079",
+        "FEAT-082",
+        "FEAT-083",
+        "FEAT-084",
+        "FEAT-085",
+        "FEAT-086",
+        "FEAT-100"
+      ],
+      "depended_on_by_features": [
+        "FEAT-142"
+      ],
+      "integrates_with_features": [],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-22"
+      ],
+      "assumptions_and_open_questions": "Realizes `INN-10` cross-plane lineage and preserves `AGENT_MIDDLEWARE` (`REC-02B-04` Category #11). Distributed hot-path tree budget lease coordination (`DEC-CAND-22`) is benchmarked in `TEEP-03` (`< 2 s` multi-pod abort is `[HYPOTHESIS]`)."
+    },
+    {
+      "feature_id": "FEAT-088",
+      "domain_id": "DOM-14",
+      "internal_milestone_wave": "M6 \u2014 Complete Flagship Differentiation, Realtime/Media, Sovereign Cells, Legal-Hold & Fleet",
+      "depends_on_features": [
+        "FEAT-037",
+        "FEAT-047",
+        "FEAT-050",
+        "FEAT-059",
+        "FEAT-068",
+        "FEAT-075"
+      ],
+      "depended_on_by_features": [
+        "FEAT-089",
+        "FEAT-090",
+        "FEAT-091"
+      ],
+      "integrates_with_features": [
+        "FEAT-124",
+        "FEAT-135",
+        "FEAT-147"
+      ],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-10"
+      ],
+      "assumptions_and_open_questions": "Implements `DEC-CAND-10 = OPTION A`; exact `ConfigSnapshot` in-RAM unsealing vs per-project lazy cache layout is finalized in `TEEP-03`."
+    },
+    {
+      "feature_id": "FEAT-089",
+      "domain_id": "DOM-14",
+      "internal_milestone_wave": "M6 \u2014 Complete Flagship Differentiation, Realtime/Media, Sovereign Cells, Legal-Hold & Fleet",
+      "depends_on_features": [
+        "FEAT-037",
+        "FEAT-046",
+        "FEAT-054",
+        "FEAT-071",
+        "FEAT-088",
+        "FEAT-100"
+      ],
+      "depended_on_by_features": [
+        "FEAT-090",
+        "FEAT-131"
+      ],
+      "integrates_with_features": [
+        "FEAT-147"
+      ],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-10"
+      ],
+      "assumptions_and_open_questions": "Executes via `CONTEXT_TRANSFORMER` (`REC-02B-04` Category #6) under `DEC-CAND-10 = OPTION A` with zero open scope questions."
+    },
+    {
+      "feature_id": "FEAT-090",
+      "domain_id": "DOM-14",
+      "internal_milestone_wave": "M6 \u2014 Complete Flagship Differentiation, Realtime/Media, Sovereign Cells, Legal-Hold & Fleet",
+      "depends_on_features": [
+        "FEAT-037",
+        "FEAT-088",
+        "FEAT-089",
+        "FEAT-124",
+        "FEAT-144",
+        "FEAT-147"
+      ],
+      "depended_on_by_features": [
+        "FEAT-091",
+        "FEAT-148"
+      ],
+      "integrates_with_features": [],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-10"
+      ],
+      "assumptions_and_open_questions": "Aligns with `DEC-CAND-10 = OPTION A`, `DEC-CAND-15` (Astryx lazy bundle splitting `<= 250 KB` gzip), and `DEC-CAND-21` (revision diff storage) in `TEEP-03`."
+    },
+    {
+      "feature_id": "FEAT-091",
+      "domain_id": "DOM-15",
+      "internal_milestone_wave": "M6 \u2014 Complete Flagship Differentiation, Realtime/Media, Sovereign Cells, Legal-Hold & Fleet",
+      "depends_on_features": [
+        "FEAT-001",
+        "FEAT-017",
+        "FEAT-037",
+        "FEAT-050",
+        "FEAT-054",
+        "FEAT-064",
+        "FEAT-088",
+        "FEAT-090",
+        "FEAT-125"
+      ],
+      "depended_on_by_features": [
+        "FEAT-094",
+        "FEAT-148",
+        "FEAT-152"
+      ],
+      "integrates_with_features": [
+        "FEAT-022",
+        "FEAT-076"
+      ],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-10"
+      ],
+      "assumptions_and_open_questions": "Generalizes RC9's internal `EXT-ACCEPT-01` cassette harness under `DEC-CAND-10 = OPTION A`; `< 2 s` offline suite runtime is `[HYPOTHESIS]`, and bounded predicate syntax aligns with `DEC-CAND-09` in `TEEP-03`."
+    },
+    {
+      "feature_id": "FEAT-092",
+      "domain_id": "DOM-15",
+      "internal_milestone_wave": "M6 \u2014 Complete Flagship Differentiation, Realtime/Media, Sovereign Cells, Legal-Hold & Fleet",
+      "depends_on_features": [
+        "FEAT-024",
+        "FEAT-027",
+        "FEAT-037",
+        "FEAT-069"
+      ],
+      "depended_on_by_features": [],
+      "integrates_with_features": [
+        "FEAT-022",
+        "FEAT-093",
+        "FEAT-139"
+      ],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-10"
+      ],
+      "assumptions_and_open_questions": "Implements `DEC-CAND-10 = OPTION A`; `< 0.1-0.5 ms` primary isolation overhead is `[HYPOTHESIS]`, and distributed `shadow_budget_ledger` lease mechanics pair with `DEC-CAND-22` in `TEEP-03`."
+    },
+    {
+      "feature_id": "FEAT-093",
+      "domain_id": "DOM-15",
+      "internal_milestone_wave": "M6 \u2014 Complete Flagship Differentiation, Realtime/Media, Sovereign Cells, Legal-Hold & Fleet",
+      "depends_on_features": [
+        "FEAT-047",
+        "FEAT-048",
+        "FEAT-049",
+        "FEAT-050"
+      ],
+      "depended_on_by_features": [],
+      "integrates_with_features": [
+        "FEAT-026",
+        "FEAT-032",
+        "FEAT-092"
+      ],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-10"
+      ],
+      "assumptions_and_open_questions": "Implements `DEC-CAND-10 = OPTION A`; `< 0.2-0.5 ms` CPU budget is `[HYPOTHESIS]`, and exact OTel `gen_ai.evaluation.*` semantic attribute conventions are verified against upstream OTel specs in `TEEP-03`."
+    },
+    {
+      "feature_id": "FEAT-094",
+      "domain_id": "DOM-15",
+      "internal_milestone_wave": "M6 \u2014 Complete Flagship Differentiation, Realtime/Media, Sovereign Cells, Legal-Hold & Fleet",
+      "depends_on_features": [
+        "FEAT-038",
+        "FEAT-054",
+        "FEAT-064",
+        "FEAT-072",
+        "FEAT-091",
+        "FEAT-100",
+        "FEAT-118"
+      ],
+      "depended_on_by_features": [
+        "FEAT-148"
+      ],
+      "integrates_with_features": [
+        "FEAT-117"
+      ],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-10"
+      ],
+      "assumptions_and_open_questions": "Explicitly locked into `v1.0.0` under `SCEN-E` (`DEC-CAND-02`) and `DEC-CAND-10 = OPTION A`, preserving `AGENT_MIDDLEWARE` (`REC-02B-04` Category #11) for optional external evaluation runner adapters (`DEC-CAND-11` in `TEEP-03`)."
+    },
+    {
+      "feature_id": "FEAT-095",
+      "domain_id": "DOM-16",
+      "internal_milestone_wave": "M1 \u2014 Foundational Trust, Core Gateway & Day-0 Parity",
+      "depends_on_features": [
+        "FEAT-059"
+      ],
+      "depended_on_by_features": [
+        "FEAT-036",
+        "FEAT-097",
+        "FEAT-138",
+        "FEAT-151"
+      ],
+      "integrates_with_features": [
+        "FEAT-032",
+        "FEAT-049",
+        "FEAT-098",
+        "FEAT-112"
+      ],
+      "linked_arch_ids": [
+        "ARCH-011",
+        "ARCH-013"
+      ],
+      "linked_fnd_ids": [
+        "FND-001",
+        "FND-014",
+        "FND-017"
+      ],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-12"
+      ],
+      "assumptions_and_open_questions": "Resolves `FND-014` (`DEF-072`, `PG-007`, `RR-010`) and pairs with `FEAT-036` (graceful SSE drain), `FEAT-059` / `FND-001` (safe KEK retirement), `FEAT-112`/`114` (notifications), `FEAT-138` (Sovereign Cells), and `FEAT-151` (Fleet spokes exporting node quorum summaries). Deferred to `TEEP-03`: `DEC-CAND-12` (PostgreSQL `FORCE RLS` instance-operator identity architecture) and `DEC-CAND-22` / `ARCH-013` (exact Valkey failover checkpoint reconciliation lease math)."
+    },
+    {
+      "feature_id": "FEAT-096",
+      "domain_id": "DOM-16",
+      "internal_milestone_wave": "M1 \u2014 Foundational Trust, Core Gateway & Day-0 Parity",
+      "depends_on_features": [
+        "FEAT-059",
+        "FEAT-060"
+      ],
+      "depended_on_by_features": [
+        "FEAT-072",
+        "FEAT-097",
+        "FEAT-111",
+        "FEAT-149"
+      ],
+      "integrates_with_features": [
+        "FEAT-074",
+        "FEAT-135"
+      ],
+      "linked_arch_ids": [
+        "ARCH-010",
+        "ARCH-011",
+        "ARCH-012"
+      ],
+      "linked_fnd_ids": [
+        "FND-001",
+        "FND-007",
+        "FND-018"
+      ],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-16"
+      ],
+      "assumptions_and_open_questions": "Resolves `RR-015`, `DEF-072` SQLite CLI hardcoding, and pairs with `FND-001` (`FEAT-059`), `FND-007` (`FEAT-074`/`135`), `FEAT-072` (Compliance Evidence Bundles), `FEAT-111` (`.tpbundle` PG import), and `FEAT-149` (Update Center preflight). Strictly deferred to `TEEP-03`: `DEC-CAND-16` (exact external PostgreSQL PITR tool integration contract for `backup verify-pg` and `GOFIPS140` profile matrix) and `DEC-CAND-12` (`FORCE RLS` cross-org operator lookup architecture)."
+    },
+    {
+      "feature_id": "FEAT-097",
+      "domain_id": "DOM-16",
+      "internal_milestone_wave": "M5 \u2014 Extensions, Declarative UI, Marketplace, Notifications, Ops & GitOps",
+      "depends_on_features": [
+        "FEAT-036",
+        "FEAT-095",
+        "FEAT-096"
+      ],
+      "depended_on_by_features": [
+        "FEAT-082",
+        "FEAT-098",
+        "FEAT-099",
+        "FEAT-146"
+      ],
+      "integrates_with_features": [],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-16"
+      ],
+      "assumptions_and_open_questions": "Addresses `RR-005`, `RR-020`, `RR-023`, `RR-029` and pairs with `FEAT-036` (SSE drain), `FEAT-095` (maintenance/quorum), `FEAT-096` (`upgrade preflight`), `FEAT-098` (`--admin-listen`), `FEAT-099` (`helm test`), and optional `FEAT-146` (`tanpopo-operator`). Strictly deferred to `TEEP-03`: `DEC-CAND-16` (Go 1.26+ native `GOFIPS140` pure-Go cryptographic module compatibility matrix across Linux/macOS/Windows and interaction with Ed25519 package signatures). `GATE-REL-07` remains human-gated (`BRULE-060`)."
+    },
+    {
+      "feature_id": "FEAT-098",
+      "domain_id": "DOM-16",
+      "internal_milestone_wave": "M5 \u2014 Extensions, Declarative UI, Marketplace, Notifications, Ops & GitOps",
+      "depends_on_features": [
+        "FEAT-049",
+        "FEAT-097"
+      ],
+      "depended_on_by_features": [
+        "FEAT-124"
+      ],
+      "integrates_with_features": [
+        "FEAT-095",
+        "FEAT-115",
+        "FEAT-119",
+        "FEAT-123"
+      ],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [
+        "FND-019"
+      ],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-14"
+      ],
+      "assumptions_and_open_questions": "Implements `DEC-CAND-14 = OPTION A`, resolves `FND-019`, and integrates with `FEAT-049` (`/metrics`), `FEAT-095` (listener status & ordered drain), `FEAT-097` (Helm `adminService` & `NetworkPolicy`), `FEAT-119` (`tanpopo doctor`), and `FEAT-124` (Playground). Deferred to `TEEP-03`: per-listener TLS/mTLS certificate hot-reload mechanics, Unix domain socket file-permission lifecycle, and independent `X-Forwarded-For` trusted-proxy CIDR chains."
+    },
+    {
+      "feature_id": "FEAT-099",
+      "domain_id": "DOM-16",
+      "internal_milestone_wave": "M5 \u2014 Extensions, Declarative UI, Marketplace, Notifications, Ops & GitOps",
+      "depends_on_features": [
+        "FEAT-012",
+        "FEAT-097"
+      ],
+      "depended_on_by_features": [],
+      "integrates_with_features": [
+        "FEAT-051",
+        "FEAT-119",
+        "FEAT-120",
+        "FEAT-141"
+      ],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [
+        "FND-006"
+      ],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Closes 3 of the 4 HTTP `404` endpoints in `FND-006` (the 4th, `PUT /settings/retention`, is closed in `FEAT-051`/`FEAT-120`). Pairs with `FEAT-097` (distroless K8s pod supportability & `helm test`), `FEAT-119` (`tanpopo doctor`), and `FEAT-120` (surface parity). Deferred to `TEEP-03`: `DEC-CAND-15` lazy chunk splitting for the `SCR-15` OpenAPI Explorer to preserve the `<= 250 KB` gzip initial JS budget."
+    },
+    {
+      "feature_id": "FEAT-100",
+      "domain_id": "DOM-17",
+      "internal_milestone_wave": "M5 \u2014 Extensions, Declarative UI, Marketplace, Notifications, Ops & GitOps",
+      "depends_on_features": [
+        "FEAT-108"
+      ],
+      "depended_on_by_features": [
+        "FEAT-028",
+        "FEAT-045",
+        "FEAT-052",
+        "FEAT-081",
+        "FEAT-082",
+        "FEAT-087",
+        "FEAT-089",
+        "FEAT-094",
+        "FEAT-101",
+        "FEAT-102",
+        "FEAT-103",
+        "FEAT-104",
+        "FEAT-115",
+        "FEAT-117",
+        "FEAT-133",
+        "FEAT-141",
+        "FEAT-147"
+      ],
+      "integrates_with_features": [
+        "FEAT-009",
+        "FEAT-010",
+        "FEAT-018",
+        "FEAT-054",
+        "FEAT-056",
+        "FEAT-080",
+        "FEAT-083",
+        "FEAT-107",
+        "FEAT-137"
+      ],
+      "linked_arch_ids": [
+        "ARCH-008",
+        "ARCH-014",
+        "ARCH-015"
+      ],
+      "linked_fnd_ids": [
+        "FND-003",
+        "FND-004"
+      ],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-04"
+      ],
+      "assumptions_and_open_questions": "Traceability: `CAP-112`, `ARCH-008`, `ARCH-014`, `ARCH-015`, `FND-003`, `FND-004`. Powers `FEAT-009`/`010` (`PROVIDER_ADAPTER`), `FEAT-028` (`ROUTING_STRATEGY`), `FEAT-045` (`CACHE_STRATEGY`), `FEAT-052`/`117` (`TELEMETRY_EXPORTER`), `FEAT-054`/`056` (`GUARDRAIL_PROCESSOR`), `FEAT-081` (`TOOL_CONNECTOR`), `FEAT-083`/`087`/`094` (`AGENT_MIDDLEWARE`), `FEAT-115` (`NOTIFICATION_SINK`), `FEAT-018`/`020` (`CATALOG_FEED`), and `FEAT-147` (`SOLUTION_PACK`). Deferred to `TEEP-03`: `DEC-CAND-04` canonical `.tpkg` signing target and exact `runtime.proto` `v1.1` enum/RPC wire layout."
+    },
+    {
+      "feature_id": "FEAT-101",
+      "domain_id": "DOM-17",
+      "internal_milestone_wave": "M6 \u2014 Complete Flagship Differentiation, Realtime/Media, Sovereign Cells, Legal-Hold & Fleet",
+      "depends_on_features": [
+        "FEAT-068",
+        "FEAT-100",
+        "FEAT-108"
+      ],
+      "depended_on_by_features": [
+        "FEAT-082"
+      ],
+      "integrates_with_features": [
+        "FEAT-045",
+        "FEAT-056",
+        "FEAT-059"
+      ],
+      "linked_arch_ids": [
+        "ARCH-017"
+      ],
+      "linked_fnd_ids": [
+        "FND-018"
+      ],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Traceability: `CAP-113`, `ARCH-017`, `FND-018`, `RR-023`. Unlocks `FEAT-056` (local ONNX neural guardrails), `FEAT-059` (`PKCS#11` HSMs), and `FEAT-082` (supervised `stdio` MCP bridges). Deferred to `TEEP-03`: exact Linux `seccomp-bpf` syscall filter profile and `BlobRef` shared-memory vs UDS streaming framing."
+    },
+    {
+      "feature_id": "FEAT-102",
+      "domain_id": "DOM-17",
+      "internal_milestone_wave": "M5 \u2014 Extensions, Declarative UI, Marketplace, Notifications, Ops & GitOps",
+      "depends_on_features": [
+        "FEAT-100"
+      ],
+      "depended_on_by_features": [
+        "FEAT-028",
+        "FEAT-103",
+        "FEAT-106"
+      ],
+      "integrates_with_features": [],
+      "linked_arch_ids": [
+        "ARCH-014",
+        "ARCH-015",
+        "ARCH-017"
+      ],
+      "linked_fnd_ids": [
+        "FND-003"
+      ],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-11"
+      ],
+      "assumptions_and_open_questions": "Traceability: `CAP-114`, `ARCH-014`, `ARCH-015`, `ARCH-017`, `FND-003`. Feeds `FEAT-103` (conformance/fuzz CLI) and `FEAT-106` (Marketplace reproducible CI). Deferred to `TEEP-03`: `DEC-CAND-11` (`wazero` Wasm 1.0 custom ABI vs WASI Preview 2 / WIT component lowering vs `QuickJS-ng` Wasm snapshot compilation for TypeScript)."
+    },
+    {
+      "feature_id": "FEAT-103",
+      "domain_id": "DOM-17",
+      "internal_milestone_wave": "M5 \u2014 Extensions, Declarative UI, Marketplace, Notifications, Ops & GitOps",
+      "depends_on_features": [
+        "FEAT-100",
+        "FEAT-102"
+      ],
+      "depended_on_by_features": [
+        "FEAT-106"
+      ],
+      "integrates_with_features": [
+        "FEAT-104"
+      ],
+      "linked_arch_ids": [
+        "ARCH-015"
+      ],
+      "linked_fnd_ids": [
+        "FND-003",
+        "FND-020"
+      ],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-04"
+      ],
+      "assumptions_and_open_questions": "Traceability: `CAP-116`, `ARCH-015`, `FND-003`, `FND-020`, `RR-001`, `DEF-043`, `REC-02B-03`. Validates `FEAT-102` (SDK outputs) and `FEAT-104` (Declarative UI) prior to `FEAT-106` (Marketplace CI). Deferred to `TEEP-03`: `DEC-CAND-04` canonical Merkle tree vs deterministic archive byte signing specification."
+    },
+    {
+      "feature_id": "FEAT-104",
+      "domain_id": "DOM-17",
+      "internal_milestone_wave": "M5 \u2014 Extensions, Declarative UI, Marketplace, Notifications, Ops & GitOps",
+      "depends_on_features": [
+        "FEAT-100",
+        "FEAT-121"
+      ],
+      "depended_on_by_features": [
+        "FEAT-115",
+        "FEAT-122"
+      ],
+      "integrates_with_features": [
+        "FEAT-103",
+        "FEAT-107"
+      ],
+      "linked_arch_ids": [
+        "ARCH-018"
+      ],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [
+        "NFR-013",
+        "NFR-014"
+      ],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-15",
+        "DEC-CAND-17"
+      ],
+      "assumptions_and_open_questions": "Traceability: `CAP-115`, `ARCH-018`, `REJ-002`, `NFR-013`, `NFR-014`, `DEC-CAND-17 = OPTION A`. Integrates with `FEAT-100`, `FEAT-103`, `FEAT-107`, `FEAT-121`, and `FEAT-122`. Deferred to `TEEP-03`: `DEC-CAND-15` Astryx layout/token & lazy chunk-splitting boundaries and exact declarative chart/report JSON grammar."
+    },
+    {
+      "feature_id": "FEAT-105",
+      "domain_id": "DOM-18",
+      "internal_milestone_wave": "M5 \u2014 Extensions, Declarative UI, Marketplace, Notifications, Ops & GitOps",
+      "depends_on_features": [
+        "FEAT-108"
+      ],
+      "depended_on_by_features": [
+        "FEAT-112",
+        "FEAT-147"
+      ],
+      "integrates_with_features": [
+        "FEAT-081",
+        "FEAT-106",
+        "FEAT-109",
+        "FEAT-110",
+        "FEAT-111"
+      ],
+      "linked_arch_ids": [
+        "ARCH-018"
+      ],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-01",
+        "DEC-CAND-02",
+        "DEC-CAND-03"
+      ],
+      "assumptions_and_open_questions": "Traceability: `NEW-TEEP-02A` (`SCEN-E` locked), `ARCH-018`, `DEC-CAND-01 = OPTION A`, `DEC-CAND-03 = OPTION A`, `DEC-CAND-20 = OPTION A`. Pairs with `FEAT-106`..`111` and `FEAT-112`. Deferred to `TEEP-03`: `DEC-CAND-03` final static Git/OCI/CDN index topology and cache invalidation mechanics."
+    },
+    {
+      "feature_id": "FEAT-106",
+      "domain_id": "DOM-18",
+      "internal_milestone_wave": "M5 \u2014 Extensions, Declarative UI, Marketplace, Notifications, Ops & GitOps",
+      "depends_on_features": [
+        "FEAT-102",
+        "FEAT-103"
+      ],
+      "depended_on_by_features": [
+        "FEAT-109",
+        "FEAT-144",
+        "FEAT-147",
+        "FEAT-150"
+      ],
+      "integrates_with_features": [
+        "FEAT-105"
+      ],
+      "linked_arch_ids": [
+        "ARCH-015"
+      ],
+      "linked_fnd_ids": [
+        "FND-003"
+      ],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-03",
+        "DEC-CAND-04"
+      ],
+      "assumptions_and_open_questions": "Traceability: `CAP-118`, `CAP-121`, `ARCH-015`, `FND-003`, `DEC-CAND-03 = OPTION A`. Feeds `FEAT-105`, `FEAT-109`, and `FEAT-150`. Deferred to `TEEP-03`: `DEC-CAND-03` CI moderation infrastructure layout and `DEC-CAND-04` canonical `.tpkg` signing target."
+    },
+    {
+      "feature_id": "FEAT-107",
+      "domain_id": "DOM-18",
+      "internal_milestone_wave": "M5 \u2014 Extensions, Declarative UI, Marketplace, Notifications, Ops & GitOps",
+      "depends_on_features": [
+        "FEAT-068",
+        "FEAT-108",
+        "FEAT-120"
+      ],
+      "depended_on_by_features": [
+        "FEAT-052",
+        "FEAT-110",
+        "FEAT-111",
+        "FEAT-133",
+        "FEAT-150"
+      ],
+      "integrates_with_features": [
+        "FEAT-100",
+        "FEAT-104",
+        "FEAT-140"
+      ],
+      "linked_arch_ids": [
+        "ARCH-006"
+      ],
+      "linked_fnd_ids": [
+        "FND-015"
+      ],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Traceability: `CAP-119`, `ARCH-006`, `FND-015`, `DEF-036`, `DEF-044`, `DEF-060`. Pairs with `FEAT-068`, `FEAT-108`, `FEAT-120`, and `FEAT-140`. Deferred to `TEEP-03`: automatic canary error-budget rollback window tuning and multi-version `wazero` module cache eviction thresholds."
+    },
+    {
+      "feature_id": "FEAT-108",
+      "domain_id": "DOM-18",
+      "internal_milestone_wave": "M1 \u2014 Foundational Trust, Core Gateway & Day-0 Parity",
+      "depends_on_features": [],
+      "depended_on_by_features": [
+        "FEAT-010",
+        "FEAT-028",
+        "FEAT-045",
+        "FEAT-100",
+        "FEAT-101",
+        "FEAT-105",
+        "FEAT-107",
+        "FEAT-110",
+        "FEAT-147",
+        "FEAT-150"
+      ],
+      "integrates_with_features": [
+        "FEAT-009",
+        "FEAT-018",
+        "FEAT-119"
+      ],
+      "linked_arch_ids": [
+        "ARCH-011",
+        "ARCH-015"
+      ],
+      "linked_fnd_ids": [
+        "FND-002",
+        "FND-003",
+        "FND-006",
+        "FND-010",
+        "FND-020"
+      ],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-04"
+      ],
+      "assumptions_and_open_questions": "Traceability: `CAP-120`, `ARCH-011`, `ARCH-015`, `FND-002`, `FND-003`, `FND-006`, `FND-010`, `FND-020`. Feeds `FEAT-105`, `FEAT-107`, `FEAT-110`, and `FEAT-119`. Deferred to `TEEP-03`: `DEC-CAND-04` canonical `.tpkg` signing format."
+    },
+    {
+      "feature_id": "FEAT-109",
+      "domain_id": "DOM-18",
+      "internal_milestone_wave": "M5 \u2014 Extensions, Declarative UI, Marketplace, Notifications, Ops & GitOps",
+      "depends_on_features": [
+        "FEAT-058",
+        "FEAT-106"
+      ],
+      "depended_on_by_features": [
+        "FEAT-111",
+        "FEAT-142",
+        "FEAT-150"
+      ],
+      "integrates_with_features": [
+        "FEAT-105"
+      ],
+      "linked_arch_ids": [
+        "ARCH-011",
+        "ARCH-016"
+      ],
+      "linked_fnd_ids": [
+        "FND-008",
+        "FND-009"
+      ],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-03",
+        "DEC-CAND-20"
+      ],
+      "assumptions_and_open_questions": "Traceability: `CAP-122`, `ARCH-011`, `ARCH-016`, `FND-008`, `FND-009`, `DEC-CAND-03 = OPTION A`, `DEC-CAND-20 = OPTION A`. Pairs with `FEAT-058`, `FEAT-111`, `FEAT-142`, and `FEAT-150`. Deferred to `TEEP-03`: offline `3-of-5` TUF root rotation ceremony runbooks and exact CSAF/OSV field alignment."
+    },
+    {
+      "feature_id": "FEAT-110",
+      "domain_id": "DOM-18",
+      "internal_milestone_wave": "M5 \u2014 Extensions, Declarative UI, Marketplace, Notifications, Ops & GitOps",
+      "depends_on_features": [
+        "FEAT-015",
+        "FEAT-059",
+        "FEAT-107",
+        "FEAT-108"
+      ],
+      "depended_on_by_features": [
+        "FEAT-147"
+      ],
+      "integrates_with_features": [
+        "FEAT-105"
+      ],
+      "linked_arch_ids": [
+        "ARCH-009"
+      ],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-03",
+        "DEC-CAND-04",
+        "DEC-CAND-18"
+      ],
+      "assumptions_and_open_questions": "Traceability: `CAP-123`, `ARCH-009`, `DEC-CAND-18 = OPTION A`, `DEC-CAND-03 = OPTION A`. Depends on `FEAT-015`, `FEAT-059`, `FEAT-107`, `FEAT-108`, and `FEAT-147`. Deferred to `TEEP-03`: `DEC-CAND-18` pure-Go Git smart-HTTP/SSH packfile vs archive protocol selection and `DEC-CAND-04` signature format."
+    },
+    {
+      "feature_id": "FEAT-111",
+      "domain_id": "DOM-18",
+      "internal_milestone_wave": "M5 \u2014 Extensions, Declarative UI, Marketplace, Notifications, Ops & GitOps",
+      "depends_on_features": [
+        "FEAT-018",
+        "FEAT-096",
+        "FEAT-107",
+        "FEAT-109",
+        "FEAT-123"
+      ],
+      "depended_on_by_features": [
+        "FEAT-147",
+        "FEAT-149",
+        "FEAT-150",
+        "FEAT-152"
+      ],
+      "integrates_with_features": [
+        "FEAT-010",
+        "FEAT-105"
+      ],
+      "linked_arch_ids": [
+        "ARCH-015"
+      ],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [
+        "NFR-012"
+      ],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-04"
+      ],
+      "assumptions_and_open_questions": "Traceability: `CAP-124`, `ARCH-015`, `NFR-012`. Transports artifacts for `FEAT-018`, `FEAT-107`, `FEAT-109`, `FEAT-147`, and `FEAT-150`; pairs with `FEAT-096` and `FEAT-152`. Deferred to `TEEP-03`: `DEC-CAND-04` signing format and chunked multipart upload temp-buffer sizing."
+    },
+    {
+      "feature_id": "FEAT-112",
+      "domain_id": "DOM-19",
+      "internal_milestone_wave": "M5 \u2014 Extensions, Declarative UI, Marketplace, Notifications, Ops & GitOps",
+      "depends_on_features": [
+        "FEAT-105",
+        "FEAT-121",
+        "FEAT-122"
+      ],
+      "depended_on_by_features": [
+        "FEAT-113",
+        "FEAT-115",
+        "FEAT-150"
+      ],
+      "integrates_with_features": [
+        "FEAT-022",
+        "FEAT-038",
+        "FEAT-043",
+        "FEAT-068",
+        "FEAT-078",
+        "FEAT-095",
+        "FEAT-114"
+      ],
+      "linked_arch_ids": [
+        "ARCH-016"
+      ],
+      "linked_fnd_ids": [
+        "FND-009"
+      ],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-15"
+      ],
+      "assumptions_and_open_questions": "Traceability: `NEW-TEEP-02A` (`SCEN-E` locked), `ARCH-016`, `FND-009`, `DEF-020`. Feeds `FEAT-113`..`115` and mounts inside `FEAT-121`/`122`. Deferred to `TEEP-03`: `ARCH-016` deduplication/digest window SQL/Valkey schema and `DEC-CAND-15` lazy chunk split."
+    },
+    {
+      "feature_id": "FEAT-113",
+      "domain_id": "DOM-19",
+      "internal_milestone_wave": "M5 \u2014 Extensions, Declarative UI, Marketplace, Notifications, Ops & GitOps",
+      "depends_on_features": [
+        "FEAT-059",
+        "FEAT-112",
+        "FEAT-122"
+      ],
+      "depended_on_by_features": [
+        "FEAT-116",
+        "FEAT-150"
+      ],
+      "integrates_with_features": [
+        "FEAT-041",
+        "FEAT-060",
+        "FEAT-066",
+        "FEAT-114"
+      ],
+      "linked_arch_ids": [
+        "ARCH-009",
+        "ARCH-016"
+      ],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Traceability: `NEW-TEEP-02A` (`SCEN-E` locked), `ARCH-009`, `ARCH-016`. Unlocks `FEAT-060` (password reset), `FEAT-066` (member invitations), `FEAT-041` (FinOps digests), `FEAT-112`, `FEAT-114`, and `FEAT-116`. Deferred to `TEEP-03`: Core built-in vs bundled `.tpkg` packaging boundary for secondary transactional HTTPS mail APIs."
+    },
+    {
+      "feature_id": "FEAT-114",
+      "domain_id": "DOM-19",
+      "internal_milestone_wave": "M5 \u2014 Extensions, Declarative UI, Marketplace, Notifications, Ops & GitOps",
+      "depends_on_features": [
+        "FEAT-015",
+        "FEAT-059"
+      ],
+      "depended_on_by_features": [
+        "FEAT-086",
+        "FEAT-115",
+        "FEAT-116",
+        "FEAT-150"
+      ],
+      "integrates_with_features": [
+        "FEAT-112",
+        "FEAT-113",
+        "FEAT-125",
+        "FEAT-142"
+      ],
+      "linked_arch_ids": [
+        "ARCH-009",
+        "ARCH-011",
+        "ARCH-016"
+      ],
+      "linked_fnd_ids": [
+        "FND-002",
+        "FND-009",
+        "FND-016",
+        "FND-018"
+      ],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Traceability: `CAP-125`, `CAP-126`, `ARCH-009`, `ARCH-011`, `ARCH-016`, `FND-002`, `FND-009`, `FND-016`, `FND-018`. Underpins `FEAT-115` (`NOTIFICATION_SINK` connectors). Deferred to `TEEP-03`: `ARCH-016` outbox worker lease duration and partition sharding parameters."
+    },
+    {
+      "feature_id": "FEAT-115",
+      "domain_id": "DOM-19",
+      "internal_milestone_wave": "M5 \u2014 Extensions, Declarative UI, Marketplace, Notifications, Ops & GitOps",
+      "depends_on_features": [
+        "FEAT-068",
+        "FEAT-078",
+        "FEAT-100",
+        "FEAT-104",
+        "FEAT-112",
+        "FEAT-114"
+      ],
+      "depended_on_by_features": [
+        "FEAT-116"
+      ],
+      "integrates_with_features": [
+        "FEAT-098"
+      ],
+      "linked_arch_ids": [
+        "ARCH-016"
+      ],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Traceability: `CAP-127`, `ARCH-016`. Integrates `FEAT-068`, `FEAT-078`, `FEAT-098`, `FEAT-100`, `FEAT-104`, `FEAT-112`, `FEAT-114`, and `FEAT-116`. Deferred to `TEEP-03`: OIDC step-up session cache TTL for linked Slack/Teams principals."
+    },
+    {
+      "feature_id": "FEAT-116",
+      "domain_id": "DOM-19",
+      "internal_milestone_wave": "M5 \u2014 Extensions, Declarative UI, Marketplace, Notifications, Ops & GitOps",
+      "depends_on_features": [
+        "FEAT-011",
+        "FEAT-049",
+        "FEAT-050",
+        "FEAT-059",
+        "FEAT-113",
+        "FEAT-114",
+        "FEAT-115",
+        "FEAT-122"
+      ],
+      "depended_on_by_features": [
+        "FEAT-117"
+      ],
+      "integrates_with_features": [],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Traceability: `NEW-TEEP-02A` (`SCEN-E` locked), `PG-008`. Configures `FEAT-050`, `FEAT-113`, `FEAT-114`, `FEAT-115`, and `FEAT-117`. Deferred to `TEEP-03`: exact JSON preset descriptor schema versioning inside `.tpbundle`."
+    },
+    {
+      "feature_id": "FEAT-117",
+      "domain_id": "DOM-19",
+      "internal_milestone_wave": "M6 \u2014 Complete Flagship Differentiation, Realtime/Media, Sovereign Cells, Legal-Hold & Fleet",
+      "depends_on_features": [
+        "FEAT-013",
+        "FEAT-041",
+        "FEAT-052",
+        "FEAT-070",
+        "FEAT-100",
+        "FEAT-116"
+      ],
+      "depended_on_by_features": [],
+      "integrates_with_features": [
+        "FEAT-094",
+        "FEAT-135",
+        "FEAT-150"
+      ],
+      "linked_arch_ids": [
+        "ARCH-003"
+      ],
+      "linked_fnd_ids": [
+        "FND-005"
+      ],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-10"
+      ],
+      "assumptions_and_open_questions": "Traceability: `CAP-128`, `ARCH-003`, `FND-005`, `DEC-CAND-10 = OPTION A`. Pairs with `FEAT-041`, `FEAT-052`, `FEAT-070`, `FEAT-100`, `FEAT-116`, and `FEAT-135`. Deferred to `TEEP-03`: Snowflake Snowpipe Streaming vs staged Parquet REST upload tuning."
+    },
+    {
+      "feature_id": "FEAT-118",
+      "domain_id": "DOM-19",
+      "internal_milestone_wave": "M5 \u2014 Extensions, Declarative UI, Marketplace, Notifications, Ops & GitOps",
+      "depends_on_features": [
+        "FEAT-001",
+        "FEAT-002",
+        "FEAT-038",
+        "FEAT-061",
+        "FEAT-064",
+        "FEAT-067",
+        "FEAT-075"
+      ],
+      "depended_on_by_features": [
+        "FEAT-094"
+      ],
+      "integrates_with_features": [
+        "FEAT-008",
+        "FEAT-119",
+        "FEAT-124",
+        "FEAT-131"
+      ],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Traceability: `CAP-129`. Depends on `FEAT-001`..`003`, `FEAT-038`, `FEAT-061`/`062`, `FEAT-064`, `FEAT-067`, `FEAT-075`, and `FEAT-131`. Deferred to `TEEP-03`: OAuth 2.1 Device-Code polling intervals and OS keyring integration details."
+    },
+    {
+      "feature_id": "FEAT-119",
+      "domain_id": "DOM-20",
+      "internal_milestone_wave": "M1 \u2014 Foundational Trust, Core Gateway & Day-0 Parity",
+      "depends_on_features": [
+        "FEAT-011",
+        "FEAT-012",
+        "FEAT-018",
+        "FEAT-019"
+      ],
+      "depended_on_by_features": [
+        "FEAT-122"
+      ],
+      "integrates_with_features": [
+        "FEAT-098",
+        "FEAT-099",
+        "FEAT-108",
+        "FEAT-118"
+      ],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [
+        "FND-003",
+        "FND-010",
+        "FND-019",
+        "FND-020"
+      ],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-04",
+        "DEC-CAND-14"
+      ],
+      "assumptions_and_open_questions": "Traceability: `CAP-130`, `INN-09`, `FND-003`, `FND-010`, `FND-019`, `FND-020`, `DEF-049`, `DEC-CAND-14 = OPTION A`, `DEC-CAND-20 = OPTION A`. Orchestrates `FEAT-011`, `FEAT-012`, `FEAT-018`, `FEAT-108`, `FEAT-118`, and `FEAT-122`. Deferred to `TEEP-03`: `DEC-CAND-04` `.tpkg` signing format."
+    },
+    {
+      "feature_id": "FEAT-120",
+      "domain_id": "DOM-20",
+      "internal_milestone_wave": "M1 \u2014 Foundational Trust, Core Gateway & Day-0 Parity",
+      "depends_on_features": [
+        "FEAT-021",
+        "FEAT-077"
+      ],
+      "depended_on_by_features": [
+        "FEAT-014",
+        "FEAT-084",
+        "FEAT-107",
+        "FEAT-123",
+        "FEAT-140",
+        "FEAT-145",
+        "FEAT-146"
+      ],
+      "integrates_with_features": [
+        "FEAT-038",
+        "FEAT-063",
+        "FEAT-066",
+        "FEAT-099"
+      ],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [
+        "FND-006",
+        "FND-017"
+      ],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-15",
+        "DEC-CAND-21"
+      ],
+      "assumptions_and_open_questions": "Traceability: `CAP-131`, `FND-006`, `FND-017`, `PG-004`, `PG-010`. Coordinates `FEAT-014`, `FEAT-021`, `FEAT-038`, `FEAT-063`, `FEAT-066`/`067`, `FEAT-077`, `FEAT-084`, `FEAT-107`, `FEAT-123`, and `FEAT-140`. Deferred to `TEEP-03`: `DEC-CAND-15` lazy chunking architecture and `DEC-CAND-21` revision/tombstone storage schema."
+    },
+    {
+      "feature_id": "FEAT-121",
+      "domain_id": "DOM-20",
+      "internal_milestone_wave": "M1 \u2014 Foundational Trust, Core Gateway & Day-0 Parity",
+      "depends_on_features": [],
+      "depended_on_by_features": [
+        "FEAT-104",
+        "FEAT-112",
+        "FEAT-122"
+      ],
+      "integrates_with_features": [],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [
+        "FND-015",
+        "FND-016",
+        "FND-017",
+        "FND-019"
+      ],
+      "linked_nfr_ids": [
+        "NFR-013",
+        "NFR-015"
+      ],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-15"
+      ],
+      "assumptions_and_open_questions": "Traceability: `CAP-132`, `FND-015`, `FND-016`, `FND-017`, `FND-019`, `NFR-013`, `NFR-015`, `DEF-020`, `PG-001`, `PG-005`, `PG-011`..`014`, `RR-011`, `RR-012`. Hosts `FEAT-104`, `FEAT-112`, and `FEAT-122`. Deferred to `TEEP-03`: `DEC-CAND-15` Astryx Neutral layout/token & lazy chunk-splitting architecture."
+    },
+    {
+      "feature_id": "FEAT-122",
+      "domain_id": "DOM-20",
+      "internal_milestone_wave": "M5 \u2014 Extensions, Declarative UI, Marketplace, Notifications, Ops & GitOps",
+      "depends_on_features": [
+        "FEAT-011",
+        "FEAT-104",
+        "FEAT-119",
+        "FEAT-121"
+      ],
+      "depended_on_by_features": [
+        "FEAT-112",
+        "FEAT-113",
+        "FEAT-116"
+      ],
+      "integrates_with_features": [
+        "FEAT-012",
+        "FEAT-077"
+      ],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [
+        "FND-017"
+      ],
+      "linked_nfr_ids": [
+        "NFR-014"
+      ],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-15"
+      ],
+      "assumptions_and_open_questions": "Traceability: `CAP-133`, `FND-017`, `NFR-014`, `PG-003`, `COND-PO-01`. Spans `FEAT-104`, `FEAT-112`, `FEAT-113`, `FEAT-119`, and `FEAT-121`. Deferred to `TEEP-03`: `DEC-CAND-15` Vite locale chunk-splitting rules."
+    },
+    {
+      "feature_id": "FEAT-123",
+      "domain_id": "DOM-20",
+      "internal_milestone_wave": "M1 \u2014 Foundational Trust, Core Gateway & Day-0 Parity",
+      "depends_on_features": [
+        "FEAT-065",
+        "FEAT-120"
+      ],
+      "depended_on_by_features": [
+        "FEAT-111",
+        "FEAT-144"
+      ],
+      "integrates_with_features": [
+        "FEAT-053",
+        "FEAT-098"
+      ],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [
+        "FND-012",
+        "FND-017",
+        "FND-019"
+      ],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-14"
+      ],
+      "assumptions_and_open_questions": "Traceability: `CAP-134`, `FND-012`, `FND-017`, `FND-019`, `DEF-004`, `PG-008`, `PG-009`, `DEC-CAND-14 = OPTION A`. Depends on `FEAT-065`, `FEAT-098`, and `FEAT-120`. Deferred to `TEEP-03`: cross-OS keyring pure-Go helper fallback matrix on headless Linux containers."
+    },
+    {
+      "feature_id": "FEAT-124",
+      "domain_id": "DOM-20",
+      "internal_milestone_wave": "M5 \u2014 Extensions, Declarative UI, Marketplace, Notifications, Ops & GitOps",
+      "depends_on_features": [
+        "FEAT-001",
+        "FEAT-002",
+        "FEAT-003",
+        "FEAT-047",
+        "FEAT-067",
+        "FEAT-075",
+        "FEAT-098"
+      ],
+      "depended_on_by_features": [
+        "FEAT-090"
+      ],
+      "integrates_with_features": [
+        "FEAT-008",
+        "FEAT-088",
+        "FEAT-118",
+        "FEAT-127",
+        "FEAT-128",
+        "FEAT-129"
+      ],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [
+        "FND-017"
+      ],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-14",
+        "DEC-CAND-15"
+      ],
+      "assumptions_and_open_questions": "Traceability: `CAP-135`, `FND-017`, `PG-006`, `PG-002`, `DEC-CAND-14 = OPTION A`. Integrates `FEAT-001`..`003`, `FEAT-047`, `FEAT-067`, `FEAT-075`/`078`, `FEAT-088`/`091`, `FEAT-098`, and `FEAT-118`. Deferred to `TEEP-03`: `DEC-CAND-15` lazy chunk boundary for Playground code-generator/diff drawers."
+    },
+    {
+      "feature_id": "FEAT-125",
+      "domain_id": "DOM-21",
+      "internal_milestone_wave": "M2 \u2014 Universal Multimodal Ingress, Model Intel, Routing & Caching",
+      "depends_on_features": [
+        "FEAT-003",
+        "FEAT-006",
+        "FEAT-017",
+        "FEAT-037"
+      ],
+      "depended_on_by_features": [
+        "FEAT-091"
+      ],
+      "integrates_with_features": [
+        "FEAT-040",
+        "FEAT-041",
+        "FEAT-114",
+        "FEAT-126"
+      ],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-08"
+      ],
+      "assumptions_and_open_questions": "`DEC-CAND-08` fixed-point overflow safety across `10M+` token batch settlements and `DEC-CAND-22` distributed budget lease mechanics remain deferred to `TEEP-03`."
+    },
+    {
+      "feature_id": "FEAT-126",
+      "domain_id": "DOM-21",
+      "internal_milestone_wave": "M2 \u2014 Universal Multimodal Ingress, Model Intel, Routing & Caching",
+      "depends_on_features": [
+        "FEAT-014",
+        "FEAT-051",
+        "FEAT-054",
+        "FEAT-055",
+        "FEAT-074"
+      ],
+      "depended_on_by_features": [
+        "FEAT-128",
+        "FEAT-129"
+      ],
+      "integrates_with_features": [
+        "FEAT-125"
+      ],
+      "linked_arch_ids": [
+        "ARCH-017"
+      ],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Resumable upload chunk spooling vs zero-disk streaming backpressure internals are deferred to `TEEP-03`."
+    },
+    {
+      "feature_id": "FEAT-127",
+      "domain_id": "DOM-21",
+      "internal_milestone_wave": "M6 \u2014 Complete Flagship Differentiation, Realtime/Media, Sovereign Cells, Legal-Hold & Fleet",
+      "depends_on_features": [
+        "FEAT-017",
+        "FEAT-036",
+        "FEAT-037",
+        "FEAT-054",
+        "FEAT-058",
+        "FEAT-067"
+      ],
+      "depended_on_by_features": [
+        "FEAT-141"
+      ],
+      "integrates_with_features": [
+        "FEAT-040",
+        "FEAT-124"
+      ],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-07",
+        "DEC-CAND-08"
+      ],
+      "assumptions_and_open_questions": "`DEC-CAND-07=B` locks dual-mode product support and `BRULE-008` mode-honest boundaries; WebSocket/WebRTC frame-buffering backpressure and cluster sticky-session routing topology (`DEC-CAND-23`) remain explicitly deferred to `TEEP-03`."
+    },
+    {
+      "feature_id": "FEAT-128",
+      "domain_id": "DOM-21",
+      "internal_milestone_wave": "M6 \u2014 Complete Flagship Differentiation, Realtime/Media, Sovereign Cells, Legal-Hold & Fleet",
+      "depends_on_features": [
+        "FEAT-004",
+        "FEAT-007",
+        "FEAT-009",
+        "FEAT-010",
+        "FEAT-017",
+        "FEAT-037",
+        "FEAT-054",
+        "FEAT-055",
+        "FEAT-071",
+        "FEAT-126"
+      ],
+      "depended_on_by_features": [],
+      "integrates_with_features": [
+        "FEAT-041",
+        "FEAT-124"
+      ],
+      "linked_arch_ids": [
+        "ARCH-017"
+      ],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-08"
+      ],
+      "assumptions_and_open_questions": "Sub-micro-USD per-character/per-second/per-pixel carry rounding (`DEC-CAND-08`) and `ARCH-017` binary EventStream buffer internals remain deferred to `TEEP-03`."
+    },
+    {
+      "feature_id": "FEAT-129",
+      "domain_id": "DOM-21",
+      "internal_milestone_wave": "M6 \u2014 Complete Flagship Differentiation, Realtime/Media, Sovereign Cells, Legal-Hold & Fleet",
+      "depends_on_features": [
+        "FEAT-004",
+        "FEAT-009",
+        "FEAT-010",
+        "FEAT-017",
+        "FEAT-037",
+        "FEAT-054",
+        "FEAT-055",
+        "FEAT-126"
+      ],
+      "depended_on_by_features": [
+        "FEAT-133"
+      ],
+      "integrates_with_features": [
+        "FEAT-041",
+        "FEAT-124"
+      ],
+      "linked_arch_ids": [
+        "ARCH-017"
+      ],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-08"
+      ],
+      "assumptions_and_open_questions": "Sub-micro-USD per-page rounding rules (`DEC-CAND-08`) and `ARCH-017` streaming blob framing remain deferred to `TEEP-03`."
+    },
+    {
+      "feature_id": "FEAT-130",
+      "domain_id": "DOM-22",
+      "internal_milestone_wave": "M4 \u2014 Agentic MCP/A2A, Prompts, Evaluation & Context Governance",
+      "depends_on_features": [
+        "FEAT-003",
+        "FEAT-005",
+        "FEAT-037",
+        "FEAT-051",
+        "FEAT-059",
+        "FEAT-135"
+      ],
+      "depended_on_by_features": [
+        "FEAT-131"
+      ],
+      "integrates_with_features": [],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-06"
+      ],
+      "assumptions_and_open_questions": "Implements `DEC-CAND-06 = OPTION A`; exact relational/Valkey encrypted thread table layout and AEAD chunking are designed in `TEEP-03`."
+    },
+    {
+      "feature_id": "FEAT-131",
+      "domain_id": "DOM-22",
+      "internal_milestone_wave": "M6 \u2014 Complete Flagship Differentiation, Realtime/Media, Sovereign Cells, Legal-Hold & Fleet",
+      "depends_on_features": [
+        "FEAT-002",
+        "FEAT-003",
+        "FEAT-034",
+        "FEAT-037",
+        "FEAT-040",
+        "FEAT-080",
+        "FEAT-089",
+        "FEAT-130"
+      ],
+      "depended_on_by_features": [
+        "FEAT-133"
+      ],
+      "integrates_with_features": [
+        "FEAT-118"
+      ],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Structural pruning vs optional model-summarizer compaction mechanics align with `DEC-CAND-06` in `TEEP-03`."
+    },
+    {
+      "feature_id": "FEAT-132",
+      "domain_id": "DOM-22",
+      "internal_milestone_wave": "M4 \u2014 Agentic MCP/A2A, Prompts, Evaluation & Context Governance",
+      "depends_on_features": [
+        "FEAT-002",
+        "FEAT-009",
+        "FEAT-010",
+        "FEAT-017",
+        "FEAT-018",
+        "FEAT-020",
+        "FEAT-067"
+      ],
+      "depended_on_by_features": [
+        "FEAT-045",
+        "FEAT-133"
+      ],
+      "integrates_with_features": [
+        "FEAT-022"
+      ],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [
+        "FND-015"
+      ],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-08"
+      ],
+      "assumptions_and_open_questions": "Closes `FND-015` (`'rerank'` allowlist omission); exact sub-micro-USD fixed-point rounding representation is resolved in `DEC-CAND-08` (`TEEP-03`)."
+    },
+    {
+      "feature_id": "FEAT-133",
+      "domain_id": "DOM-22",
+      "internal_milestone_wave": "M6 \u2014 Complete Flagship Differentiation, Realtime/Media, Sovereign Cells, Legal-Hold & Fleet",
+      "depends_on_features": [
+        "FEAT-037",
+        "FEAT-055",
+        "FEAT-057",
+        "FEAT-069",
+        "FEAT-100",
+        "FEAT-107",
+        "FEAT-129",
+        "FEAT-131",
+        "FEAT-132"
+      ],
+      "depended_on_by_features": [],
+      "integrates_with_features": [
+        "FEAT-147"
+      ],
+      "linked_arch_ids": [
+        "ARCH-008",
+        "ARCH-009"
+      ],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-11"
+      ],
+      "assumptions_and_open_questions": "Explicitly locked into `v1.0.0` under `SCEN-E` (`DEC-CAND-02`) as governed `CONTEXT_TRANSFORMER` connectors (`REC-02B-04` Category #6, `ARCH-008`, `ARCH-009`), never a native vector DB. `<= 100 ms` retrieval target is `[HYPOTHESIS]`, and `runtime.proto` guest ABI is specified in `DEC-CAND-11` (`TEEP-03`)."
+    },
+    {
+      "feature_id": "FEAT-134",
+      "domain_id": "DOM-23",
+      "internal_milestone_wave": "M6 \u2014 Complete Flagship Differentiation, Realtime/Media, Sovereign Cells, Legal-Hold & Fleet",
+      "depends_on_features": [
+        "FEAT-047",
+        "FEAT-051",
+        "FEAT-068",
+        "FEAT-070",
+        "FEAT-135"
+      ],
+      "depended_on_by_features": [
+        "FEAT-136",
+        "FEAT-137"
+      ],
+      "integrates_with_features": [],
+      "linked_arch_ids": [
+        "ARCH-008"
+      ],
+      "linked_fnd_ids": [
+        "FND-004"
+      ],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-13"
+      ],
+      "assumptions_and_open_questions": "Closes `FND-004` (`CreateDebugCaptureSession`); integrates `ARCH-008`, `FEAT-047`, `FEAT-051`, `FEAT-068`, `FEAT-070`, `FEAT-135`, `FEAT-136`, and `FEAT-137`. Selection of the exact public-key encapsulation cipher suite (`RFC 9180 HPKE` vs equivalent vetted pure-Go construction) and formal host/memory runtime threat model are evaluated in `TEEP-03` (`DEC-CAND-13`)."
+    },
+    {
+      "feature_id": "FEAT-135",
+      "domain_id": "DOM-23",
+      "internal_milestone_wave": "M3 \u2014 Enterprise IAM, Guardrails, FinOps, Privacy & Compliance",
+      "depends_on_features": [
+        "FEAT-021",
+        "FEAT-044",
+        "FEAT-051",
+        "FEAT-059",
+        "FEAT-062",
+        "FEAT-068",
+        "FEAT-070"
+      ],
+      "depended_on_by_features": [
+        "FEAT-052",
+        "FEAT-130",
+        "FEAT-134",
+        "FEAT-142"
+      ],
+      "integrates_with_features": [
+        "FEAT-072",
+        "FEAT-074",
+        "FEAT-079",
+        "FEAT-088",
+        "FEAT-096",
+        "FEAT-117",
+        "FEAT-137"
+      ],
+      "linked_arch_ids": [
+        "ARCH-010"
+      ],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [
+        "NFR-007"
+      ],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Coordinates `FEAT-051` (retention), `FEAT-052` (warehouse `psu_*`), `FEAT-059` (`Org DEK`), `FEAT-062` (SCIM), `FEAT-070` (JCS audit chain), `FEAT-074` (tenant shred), `FEAT-096` (backup tombstones), `FEAT-130` (threads), `FEAT-134` (capsules), and `FEAT-137` (WORM legal hold)."
+    },
+    {
+      "feature_id": "FEAT-136",
+      "domain_id": "DOM-23",
+      "internal_milestone_wave": "M6 \u2014 Complete Flagship Differentiation, Realtime/Media, Sovereign Cells, Legal-Hold & Fleet",
+      "depends_on_features": [
+        "FEAT-054",
+        "FEAT-055",
+        "FEAT-056",
+        "FEAT-134"
+      ],
+      "depended_on_by_features": [],
+      "integrates_with_features": [],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Integrates `FEAT-054`, `FEAT-055`, `FEAT-056`, and `FEAT-134`. Prefix-trie streaming lookahead buffer internals are finalized in `TEEP-03`."
+    },
+    {
+      "feature_id": "FEAT-137",
+      "domain_id": "DOM-23",
+      "internal_milestone_wave": "M6 \u2014 Complete Flagship Differentiation, Realtime/Media, Sovereign Cells, Legal-Hold & Fleet",
+      "depends_on_features": [
+        "FEAT-013",
+        "FEAT-062",
+        "FEAT-068",
+        "FEAT-070",
+        "FEAT-072",
+        "FEAT-134"
+      ],
+      "depended_on_by_features": [],
+      "integrates_with_features": [
+        "FEAT-051",
+        "FEAT-059",
+        "FEAT-069",
+        "FEAT-074",
+        "FEAT-100",
+        "FEAT-135",
+        "FEAT-142"
+      ],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Locked in `v1.0.0` under `DEC-CAND-02 = SCEN-E`; coordinates with `FEAT-013`, `FEAT-051`, `FEAT-059`, `FEAT-068`, `FEAT-069`, `FEAT-070`, `FEAT-072`, `FEAT-074`, `FEAT-100`, `FEAT-134`, and `FEAT-135`. Exact public-key encapsulation suite and runtime threat model share `TEEP-03` evaluation with `DEC-CAND-13`."
+    },
+    {
+      "feature_id": "FEAT-138",
+      "domain_id": "DOM-23",
+      "internal_milestone_wave": "M6 \u2014 Complete Flagship Differentiation, Realtime/Media, Sovereign Cells, Legal-Hold & Fleet",
+      "depends_on_features": [
+        "FEAT-069",
+        "FEAT-095"
+      ],
+      "depended_on_by_features": [
+        "FEAT-151"
+      ],
+      "integrates_with_features": [
+        "FEAT-038"
+      ],
+      "linked_arch_ids": [
+        "ARCH-002",
+        "ARCH-006"
+      ],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [
+        "NFR-008"
+      ],
+      "linked_decision_ids": [
+        "DEC-CAND-01",
+        "DEC-CAND-02",
+        "DEC-CAND-19",
+        "DEC-CAND-22"
+      ],
+      "assumptions_and_open_questions": "Integrates `ARCH-002`, `ARCH-006`, `FEAT-038` (Budgets), `FEAT-069` (Residency fences), and contrasts cleanly with `FEAT-151` (`DEC-CAND-19 = OPTION A` Fleet Hub/Spokes). Inter-cell Regional Budget Envelope rebalancing wire protocols and distributed hot-path lease algorithms (`DEC-CAND-22`) are deferred to `TEEP-03`."
+    },
+    {
+      "feature_id": "FEAT-139",
+      "domain_id": "DOM-24",
+      "internal_milestone_wave": "M5 \u2014 Extensions, Declarative UI, Marketplace, Notifications, Ops & GitOps",
+      "depends_on_features": [
+        "FEAT-017",
+        "FEAT-020",
+        "FEAT-027",
+        "FEAT-029",
+        "FEAT-031",
+        "FEAT-040",
+        "FEAT-046",
+        "FEAT-047",
+        "FEAT-048"
+      ],
+      "depended_on_by_features": [
+        "FEAT-143",
+        "FEAT-144",
+        "FEAT-148",
+        "FEAT-152"
+      ],
+      "integrates_with_features": [
+        "FEAT-016",
+        "FEAT-022",
+        "FEAT-030",
+        "FEAT-045",
+        "FEAT-063",
+        "FEAT-068",
+        "FEAT-092"
+      ],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [
+        "NFR-015"
+      ],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-08",
+        "DEC-CAND-09"
+      ],
+      "assumptions_and_open_questions": "Powers `FEAT-022` (Model Deprecation Migration Advisor), `FEAT-068` (Four-Eyes evidence), `FEAT-143` (Rollback preview), `FEAT-144` (`config plan`), `FEAT-148` (PR Impact Gate), and `FEAT-152` (Staged Promotions), and pairs with `FEAT-029` (`DEF-028`) and `FEAT-092` (Shadow Canary). Deferred to `TEEP-03`: `DEC-CAND-08` (fixed-point sub-micro-USD representation), `DEC-CAND-09` (policy AST static evaluation), and `DEC-CAND-15` (lazy chunk-splitting of the simulation UI)."
+    },
+    {
+      "feature_id": "FEAT-140",
+      "domain_id": "DOM-24",
+      "internal_milestone_wave": "M5 \u2014 Extensions, Declarative UI, Marketplace, Notifications, Ops & GitOps",
+      "depends_on_features": [
+        "FEAT-014",
+        "FEAT-015",
+        "FEAT-036",
+        "FEAT-058",
+        "FEAT-076",
+        "FEAT-077",
+        "FEAT-120"
+      ],
+      "depended_on_by_features": [
+        "FEAT-143",
+        "FEAT-144",
+        "FEAT-148",
+        "FEAT-150",
+        "FEAT-152"
+      ],
+      "integrates_with_features": [
+        "FEAT-021",
+        "FEAT-084",
+        "FEAT-107"
+      ],
+      "linked_arch_ids": [
+        "ARCH-006",
+        "ARCH-011"
+      ],
+      "linked_fnd_ids": [
+        "FND-002"
+      ],
+      "linked_nfr_ids": [
+        "NFR-015"
+      ],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-15"
+      ],
+      "assumptions_and_open_questions": "Remediates `ops.go:1468` (`ARCH-OBS-01` / `FND-002`) and integrates with `ARCH-006`, `FEAT-014`, `FEAT-015`, `FEAT-036`, `FEAT-058`, `FEAT-143`, `FEAT-144`, `FEAT-148`, and `FEAT-152`. Deferred to `TEEP-03`: `DEC-CAND-09` (static cut-set analyzability of policy predicates) and `DEC-CAND-15` (Astryx topology graph component composition and lazy bundle chunking)."
+    },
+    {
+      "feature_id": "FEAT-141",
+      "domain_id": "DOM-24",
+      "internal_milestone_wave": "M6 \u2014 Complete Flagship Differentiation, Realtime/Media, Sovereign Cells, Legal-Hold & Fleet",
+      "depends_on_features": [
+        "FEAT-007",
+        "FEAT-032",
+        "FEAT-035",
+        "FEAT-037",
+        "FEAT-069",
+        "FEAT-072",
+        "FEAT-076",
+        "FEAT-085",
+        "FEAT-100",
+        "FEAT-127"
+      ],
+      "depended_on_by_features": [
+        "FEAT-152"
+      ],
+      "integrates_with_features": [
+        "FEAT-099"
+      ],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [
+        "FND-004"
+      ],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Verifies runtime wiring (`FND-004`) across `FEAT-032`, `FEAT-037`, `FEAT-069`, `FEAT-076`, and `FEAT-100`, complements `FEAT-099` (fast smoke check), and feeds `FEAT-072` (Compliance Evidence Bundles) and `FEAT-152` (Promotion gates). Deferred to `TEEP-03`: exact CPU token-bucket throttling implementation for background drill workers."
+    },
+    {
+      "feature_id": "FEAT-142",
+      "domain_id": "DOM-24",
+      "internal_milestone_wave": "M6 \u2014 Complete Flagship Differentiation, Realtime/Media, Sovereign Cells, Legal-Hold & Fleet",
+      "depends_on_features": [
+        "FEAT-058",
+        "FEAT-070",
+        "FEAT-076",
+        "FEAT-087",
+        "FEAT-109",
+        "FEAT-135",
+        "FEAT-150"
+      ],
+      "depended_on_by_features": [
+        "FEAT-153"
+      ],
+      "integrates_with_features": [
+        "FEAT-114",
+        "FEAT-137"
+      ],
+      "linked_arch_ids": [
+        "ARCH-011"
+      ],
+      "linked_fnd_ids": [
+        "FND-002"
+      ],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Remediates `ARCH-OBS-01` Loop #18 (`FND-002`) and pairs with `ARCH-010`, `FEAT-058` (Kill-Switch), `FEAT-070` (Audit Log), `FEAT-114`/`117` (Webhook/SIEM), `FEAT-135` (GDPR pseudonymization), `FEAT-137` (WORM legal hold), `FEAT-150` (`TANPOPO-SA-*`), and `FEAT-153` (Fleet broadcasts). Deferred to `TEEP-03`: `DEC-CAND-12` (`FORCE RLS` cross-org sanitized aggregation helper mechanics)."
+    },
+    {
+      "feature_id": "FEAT-143",
+      "domain_id": "DOM-25",
+      "internal_milestone_wave": "M5 \u2014 Extensions, Declarative UI, Marketplace, Notifications, Ops & GitOps",
+      "depends_on_features": [
+        "FEAT-014",
+        "FEAT-015",
+        "FEAT-021",
+        "FEAT-067",
+        "FEAT-068",
+        "FEAT-070",
+        "FEAT-139",
+        "FEAT-140"
+      ],
+      "depended_on_by_features": [
+        "FEAT-144",
+        "FEAT-145",
+        "FEAT-147",
+        "FEAT-151",
+        "FEAT-152"
+      ],
+      "integrates_with_features": [
+        "FEAT-146"
+      ],
+      "linked_arch_ids": [
+        "ARCH-006"
+      ],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-15",
+        "DEC-CAND-21"
+      ],
+      "assumptions_and_open_questions": "Underpins `FEAT-144` (GitOps), `FEAT-145` (Terraform), `FEAT-147` (Solution Packs), and `FEAT-152` (Staged Promotions) via shared revision snapshots, and integrates `FEAT-068`, `FEAT-139`, and `FEAT-140`. Strictly deferred to `TEEP-03`: `DEC-CAND-21` (normalized per-entity revision tables + workspace manifest pointers vs content-addressed JCS blobs, compaction watermarks, and tombstoned-reference storage schema)."
+    },
+    {
+      "feature_id": "FEAT-144",
+      "domain_id": "DOM-25",
+      "internal_milestone_wave": "M5 \u2014 Extensions, Declarative UI, Marketplace, Notifications, Ops & GitOps",
+      "depends_on_features": [
+        "FEAT-014",
+        "FEAT-021",
+        "FEAT-065",
+        "FEAT-077",
+        "FEAT-084",
+        "FEAT-106",
+        "FEAT-123",
+        "FEAT-139",
+        "FEAT-140",
+        "FEAT-143"
+      ],
+      "depended_on_by_features": [
+        "FEAT-090",
+        "FEAT-146",
+        "FEAT-147",
+        "FEAT-148",
+        "FEAT-151",
+        "FEAT-152"
+      ],
+      "integrates_with_features": [],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [
+        "FND-012"
+      ],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-21"
+      ],
+      "assumptions_and_open_questions": "Replaces `reconciler.go:54-86` and pairs with `FEAT-065`/`123` (`DEF-004` remote CLI auth), `FEAT-106` (`tanpopo.lock`), `FEAT-139` (What-If), `FEAT-140` (SPOF preview), `FEAT-143` (revisions), `FEAT-148` (PR gates), and `FEAT-152` (promotions). Deferred to `TEEP-03`: cross-resource deadlock-free batch upsert ordering across SQLite and PostgreSQL."
+    },
+    {
+      "feature_id": "FEAT-145",
+      "domain_id": "DOM-25",
+      "internal_milestone_wave": "M5 \u2014 Extensions, Declarative UI, Marketplace, Notifications, Ops & GitOps",
+      "depends_on_features": [
+        "FEAT-064",
+        "FEAT-065",
+        "FEAT-084",
+        "FEAT-120",
+        "FEAT-143"
+      ],
+      "depended_on_by_features": [
+        "FEAT-148"
+      ],
+      "integrates_with_features": [],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [
+        "FND-006"
+      ],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-01",
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Depends on `FEAT-120` / `FND-006` (complete Admin OpenAPI v1 CRUD + ETag parity), `FEAT-064`/`065` (OIDC & Service Account auth), and `FEAT-143` (revision history), and pairs with `FEAT-148` (PR gates). Maintains independent ecosystem release cadence certified with `v1.0.0` GA (`DEC-CAND-02`)."
+    },
+    {
+      "feature_id": "FEAT-146",
+      "domain_id": "DOM-25",
+      "internal_milestone_wave": "M6 \u2014 Complete Flagship Differentiation, Realtime/Media, Sovereign Cells, Legal-Hold & Fleet",
+      "depends_on_features": [
+        "FEAT-036",
+        "FEAT-064",
+        "FEAT-097",
+        "FEAT-120",
+        "FEAT-144"
+      ],
+      "depended_on_by_features": [],
+      "integrates_with_features": [
+        "FEAT-143"
+      ],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Pairs with `FEAT-064`/`065` (WIF & Service Accounts), `FEAT-097` (Helm packaging & rootless/FIPS posture), `FEAT-120` (Admin API parity), `FEAT-143` (revisions), and `FEAT-144` (reconciler). Certified alongside `v1.0.0` GA under Apache-2.0 (`DEC-CAND-01`, `DEC-CAND-02`)."
+    },
+    {
+      "feature_id": "FEAT-147",
+      "domain_id": "DOM-25",
+      "internal_milestone_wave": "M5 \u2014 Extensions, Declarative UI, Marketplace, Notifications, Ops & GitOps",
+      "depends_on_features": [
+        "FEAT-100",
+        "FEAT-105",
+        "FEAT-106",
+        "FEAT-108",
+        "FEAT-110",
+        "FEAT-111",
+        "FEAT-143",
+        "FEAT-144"
+      ],
+      "depended_on_by_features": [
+        "FEAT-090"
+      ],
+      "integrates_with_features": [
+        "FEAT-081",
+        "FEAT-088",
+        "FEAT-089",
+        "FEAT-133"
+      ],
+      "linked_arch_ids": [
+        "ARCH-015"
+      ],
+      "linked_fnd_ids": [
+        "FND-003"
+      ],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-03",
+        "DEC-CAND-04"
+      ],
+      "assumptions_and_open_questions": "Implements `DEC-CAND-03 = OPTION A`, `DEC-CAND-17 = OPTION A`, and `DEC-CAND-18 = OPTION A` across Category #12 blueprints, pairing with `FND-003`/`ARCH-015`, `FEAT-105`..`111`, `FEAT-143`, and `FEAT-144`. Strictly deferred to `TEEP-03`: `DEC-CAND-04` (canonical `.tpkg` file-tree Merkle vs deterministic archive byte signature target across OSes)."
+    },
+    {
+      "feature_id": "FEAT-148",
+      "domain_id": "DOM-25",
+      "internal_milestone_wave": "M6 \u2014 Complete Flagship Differentiation, Realtime/Media, Sovereign Cells, Legal-Hold & Fleet",
+      "depends_on_features": [
+        "FEAT-022",
+        "FEAT-064",
+        "FEAT-065",
+        "FEAT-090",
+        "FEAT-091",
+        "FEAT-094",
+        "FEAT-139",
+        "FEAT-140",
+        "FEAT-144",
+        "FEAT-145",
+        "FEAT-150"
+      ],
+      "depended_on_by_features": [],
+      "integrates_with_features": [],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "assumptions_and_open_questions": "Composes `FEAT-064`/`065` (CI OIDC & Service Accounts), `FEAT-139` (What-If), `FEAT-140` (SPOF preview), `FEAT-144` (`config plan`), and `FEAT-150` (`scan-lockfile`). Maintains Apache-2.0 distribution (`DEC-CAND-01`)."
+    },
+    {
+      "feature_id": "FEAT-149",
+      "domain_id": "DOM-26",
+      "internal_milestone_wave": "M5 \u2014 Extensions, Declarative UI, Marketplace, Notifications, Ops & GitOps",
+      "depends_on_features": [
+        "FEAT-018",
+        "FEAT-036",
+        "FEAT-096",
+        "FEAT-111"
+      ],
+      "depended_on_by_features": [
+        "FEAT-150",
+        "FEAT-151"
+      ],
+      "integrates_with_features": [],
+      "linked_arch_ids": [
+        "ARCH-012"
+      ],
+      "linked_fnd_ids": [
+        "FND-018"
+      ],
+      "linked_nfr_ids": [
+        "NFR-012"
+      ],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-20"
+      ],
+      "assumptions_and_open_questions": "Implements `DEC-CAND-20 = OPTION A` alongside `FEAT-150`, building on `ARCH-012`, `FEAT-018` (Model Intelligence Packs), `FEAT-096` (PostgreSQL `upgrade preflight`), `FEAT-111` (`.tpbundle`), and `FEAT-151` (Fleet currency). Deferred to `TEEP-03`: TUF offline root-key rotation ceremony specification."
+    },
+    {
+      "feature_id": "FEAT-150",
+      "domain_id": "DOM-26",
+      "internal_milestone_wave": "M5 \u2014 Extensions, Declarative UI, Marketplace, Notifications, Ops & GitOps",
+      "depends_on_features": [
+        "FEAT-058",
+        "FEAT-106",
+        "FEAT-107",
+        "FEAT-108",
+        "FEAT-109",
+        "FEAT-111",
+        "FEAT-112",
+        "FEAT-113",
+        "FEAT-114",
+        "FEAT-140",
+        "FEAT-149"
+      ],
+      "depended_on_by_features": [
+        "FEAT-142",
+        "FEAT-148",
+        "FEAT-151",
+        "FEAT-153"
+      ],
+      "integrates_with_features": [
+        "FEAT-117"
+      ],
+      "linked_arch_ids": [
+        "ARCH-016"
+      ],
+      "linked_fnd_ids": [
+        "FND-008"
+      ],
+      "linked_nfr_ids": [
+        "NFR-012"
+      ],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-20"
+      ],
+      "assumptions_and_open_questions": "Implements `DEC-CAND-20 = OPTION A` and connects `FND-008` (`FEAT-058`), `FEAT-106`..`111`, `FEAT-112`..`117`, `FEAT-140`, `FEAT-142`, `FEAT-148`, `FEAT-151`, and `FEAT-153`. Deferred to `TEEP-03`: exact OSV/CSAF JCS advisory feed field extensions and TUF root rotation mechanics (`DEC-CAND-20`)."
+    },
+    {
+      "feature_id": "FEAT-151",
+      "domain_id": "DOM-26",
+      "internal_milestone_wave": "M6 \u2014 Complete Flagship Differentiation, Realtime/Media, Sovereign Cells, Legal-Hold & Fleet",
+      "depends_on_features": [
+        "FEAT-095",
+        "FEAT-138",
+        "FEAT-143",
+        "FEAT-144",
+        "FEAT-149",
+        "FEAT-150"
+      ],
+      "depended_on_by_features": [
+        "FEAT-152",
+        "FEAT-153"
+      ],
+      "integrates_with_features": [],
+      "linked_arch_ids": [
+        "ARCH-006"
+      ],
+      "linked_fnd_ids": [
+        "FND-014"
+      ],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-01",
+        "DEC-CAND-02",
+        "DEC-CAND-19"
+      ],
+      "assumptions_and_open_questions": "Implements `DEC-CAND-19 = OPTION A` and `DEC-CAND-01 = OPTION A`, integrating `FEAT-095`, `FEAT-138` (explicit cell vs fleet boundary), `FEAT-143`/`144`, `FEAT-149`/`150`, `FEAT-152`, and `FEAT-153`. Strictly deferred to `TEEP-03`: `DEC-CAND-19` / `DEC-CAND-26` wire-level mTLS/Ed25519 enrollment handshake and canonical JCS drift digest specification."
+    },
+    {
+      "feature_id": "FEAT-152",
+      "domain_id": "DOM-26",
+      "internal_milestone_wave": "M6 \u2014 Complete Flagship Differentiation, Realtime/Media, Sovereign Cells, Legal-Hold & Fleet",
+      "depends_on_features": [
+        "FEAT-023",
+        "FEAT-068",
+        "FEAT-091",
+        "FEAT-111",
+        "FEAT-139",
+        "FEAT-140",
+        "FEAT-141",
+        "FEAT-143",
+        "FEAT-144",
+        "FEAT-151"
+      ],
+      "depended_on_by_features": [],
+      "integrates_with_features": [
+        "FEAT-027",
+        "FEAT-072",
+        "FEAT-153"
+      ],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-19"
+      ],
+      "assumptions_and_open_questions": "Integrates `DEC-CAND-19 = OPTION A` across `FEAT-027` (canary splits), `FEAT-068` (Four-Eyes), `FEAT-072` (compliance provenance), `FEAT-091` (eval receipts), `FEAT-111` (courier bundles), `FEAT-139` (What-If), `FEAT-140` (SPOF), `FEAT-143`/`144` (revisions & GitOps), and `FEAT-151` (Fleet Hub). Deferred to `TEEP-03`: `DEC-CAND-04` archive Merkle signature format and GitOps-PR vs Fleet pull queue sync schema."
+    },
+    {
+      "feature_id": "FEAT-153",
+      "domain_id": "DOM-26",
+      "internal_milestone_wave": "M6 \u2014 Complete Flagship Differentiation, Realtime/Media, Sovereign Cells, Legal-Hold & Fleet",
+      "depends_on_features": [
+        "FEAT-058",
+        "FEAT-063",
+        "FEAT-068",
+        "FEAT-142",
+        "FEAT-150",
+        "FEAT-151"
+      ],
+      "depended_on_by_features": [],
+      "integrates_with_features": [
+        "FEAT-152"
+      ],
+      "linked_arch_ids": [],
+      "linked_fnd_ids": [
+        "FND-008"
+      ],
+      "linked_nfr_ids": [],
+      "linked_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-09",
+        "DEC-CAND-19"
+      ],
+      "assumptions_and_open_questions": "Completes `DEC-CAND-19 = OPTION A` Fleet governance alongside `FEAT-151` and `FEAT-152`, integrating `FEAT-058` / `FND-008` (single-TX Kill-Switch), `FEAT-063` (`forbid` policy ceilings), `FEAT-068` (Four-Eyes), `FEAT-142` (per-spoke forensic timelines), and `FEAT-150` (`TANPOPO-SA-*`). Strictly deferred to `TEEP-03`: `DEC-CAND-09` (`FLEET_FLOOR` policy expression evaluation) and `DEC-CAND-19` / `DEC-CAND-26` (exact M-of-N threshold key-ceremony format and monotonic sequence watermark transport)."
+    }
+  ]
+}

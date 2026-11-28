@@ -1,0 +1,562 @@
+{
+  "lifecycle_models": [
+    {
+      "id": "LC-01",
+      "resource": "Provider Connection",
+      "states": [
+        "DRAFT",
+        "UNVERIFIED",
+        "ACTIVE",
+        "DEGRADED",
+        "DRAINING",
+        "DISABLED",
+        "RETIRED",
+        "DELETED"
+      ],
+      "terminal_states": [
+        "DELETED"
+      ],
+      "governed_features": [
+        "FEAT-011",
+        "FEAT-012",
+        "FEAT-013",
+        "FEAT-014",
+        "FEAT-119",
+        "FEAT-120"
+      ]
+    },
+    {
+      "id": "LC-02",
+      "resource": "Logical Model & Deployment Target",
+      "states": [
+        "DISCOVERED",
+        "ACTIVE",
+        "DEPRECATED",
+        "DRAINING",
+        "DISABLED",
+        "RETIRED",
+        "DELETED"
+      ],
+      "terminal_states": [
+        "DELETED"
+      ],
+      "governed_features": [
+        "FEAT-016",
+        "FEAT-017",
+        "FEAT-019",
+        "FEAT-020",
+        "FEAT-021",
+        "FEAT-022",
+        "FEAT-023",
+        "FEAT-032",
+        "FEAT-040"
+      ]
+    },
+    {
+      "id": "LC-03",
+      "resource": "Routing Policy & Target Binding",
+      "states": [
+        "DRAFT",
+        "SIMULATED",
+        "CANARY_ACTIVE",
+        "ACTIVE",
+        "DISABLED",
+        "SUPERSEDED",
+        "DELETED"
+      ],
+      "terminal_states": [
+        "DELETED"
+      ],
+      "governed_features": [
+        "FEAT-005",
+        "FEAT-024",
+        "FEAT-025",
+        "FEAT-026",
+        "FEAT-027",
+        "FEAT-029",
+        "FEAT-030",
+        "FEAT-031",
+        "FEAT-033",
+        "FEAT-035",
+        "FEAT-044",
+        "FEAT-046",
+        "FEAT-054",
+        "FEAT-055",
+        "FEAT-057",
+        "FEAT-063",
+        "FEAT-069",
+        "FEAT-071",
+        "FEAT-073",
+        "FEAT-131",
+        "FEAT-132",
+        "FEAT-136"
+      ]
+    },
+    {
+      "id": "LC-04",
+      "resource": "Virtual Key, PAT & Service Account Credential",
+      "states": [
+        "ISSUED_ACTIVE",
+        "ROTATING_GRACE",
+        "SUSPENDED",
+        "EXPIRED",
+        "REVOKED"
+      ],
+      "terminal_states": [
+        "REVOKED"
+      ],
+      "governed_features": [
+        "FEAT-053",
+        "FEAT-060",
+        "FEAT-062",
+        "FEAT-064",
+        "FEAT-065",
+        "FEAT-067",
+        "FEAT-079",
+        "FEAT-118",
+        "FEAT-123",
+        "FEAT-124"
+      ]
+    },
+    {
+      "id": "LC-05",
+      "resource": "Budget Ledger & Request Reservation / Escrow",
+      "states": [
+        "RESERVATION_HELD",
+        "ESCROW_ACTIVE",
+        "SETTLED_ACTUAL",
+        "SETTLED_ESTIMATED",
+        "SETTLED_UNRECONCILED",
+        "RELEASED_ABORTED",
+        "RECONCILED_FINAL"
+      ],
+      "terminal_states": [
+        "RECONCILED_FINAL",
+        "RELEASED_ABORTED"
+      ],
+      "governed_features": [
+        "FEAT-001",
+        "FEAT-002",
+        "FEAT-003",
+        "FEAT-004",
+        "FEAT-006",
+        "FEAT-007",
+        "FEAT-008",
+        "FEAT-037",
+        "FEAT-038",
+        "FEAT-039",
+        "FEAT-041",
+        "FEAT-042",
+        "FEAT-043",
+        "FEAT-129"
+      ]
+    },
+    {
+      "id": "LC-06",
+      "resource": "Asynchronous Batch Job (/v1/batches & Background Responses)",
+      "states": [
+        "VALIDATING",
+        "QUEUED",
+        "IN_PROGRESS",
+        "FINALIZING",
+        "COMPLETED",
+        "FAILED",
+        "CANCELLING",
+        "CANCELLED",
+        "EXPIRED"
+      ],
+      "terminal_states": [
+        "COMPLETED",
+        "FAILED",
+        "CANCELLED",
+        "EXPIRED"
+      ],
+      "governed_features": [
+        "FEAT-125"
+      ]
+    },
+    {
+      "id": "LC-07",
+      "resource": "Tenant Uploaded File (/v1/files)",
+      "states": [
+        "UPLOADING",
+        "DLP_SCANNING",
+        "READY",
+        "QUARANTINED_DLP",
+        "EXPIRING",
+        "SHREDDED_DELETED"
+      ],
+      "terminal_states": [
+        "SHREDDED_DELETED"
+      ],
+      "governed_features": [
+        "FEAT-126"
+      ]
+    },
+    {
+      "id": "LC-08",
+      "resource": "Realtime Session & Multimodal Async Media Job",
+      "states": [
+        "TOKEN_ISSUED_OR_CONNECTING",
+        "ACTIVE_STREAMING_OR_RENDERING",
+        "CLOSING_SETTLING",
+        "COMPLETED",
+        "TERMINATED_POLICY",
+        "FAILED",
+        "EXPIRED"
+      ],
+      "terminal_states": [
+        "COMPLETED",
+        "TERMINATED_POLICY",
+        "FAILED",
+        "EXPIRED"
+      ],
+      "governed_features": [
+        "FEAT-127",
+        "FEAT-128"
+      ]
+    },
+    {
+      "id": "LC-09",
+      "resource": "Vault KEK / Org DEK / Project DEK",
+      "states": [
+        "STAGED",
+        "ACTIVE_PRIMARY",
+        "DECRYPT_ONLY_REWRAPPING",
+        "RETIRED_SCRUBBED",
+        "CRYPTO_SHREDDED"
+      ],
+      "terminal_states": [
+        "RETIRED_SCRUBBED",
+        "CRYPTO_SHREDDED"
+      ],
+      "governed_features": [
+        "FEAT-015",
+        "FEAT-059"
+      ]
+    },
+    {
+      "id": "LC-10",
+      "resource": "Organization, OrgUnit & Subject Privacy State",
+      "states": [
+        "PROVISIONING",
+        "ACTIVE",
+        "SUSPENDED",
+        "LEGAL_HOLD_FROZEN",
+        "DELETING_FENCED",
+        "CRYPTO_SHREDDED_TOMBSTONED"
+      ],
+      "terminal_states": [
+        "CRYPTO_SHREDDED_TOMBSTONED"
+      ],
+      "governed_features": [
+        "FEAT-061",
+        "FEAT-066",
+        "FEAT-074",
+        "FEAT-121",
+        "FEAT-122",
+        "FEAT-130",
+        "FEAT-135"
+      ]
+    },
+    {
+      "id": "LC-11",
+      "resource": "Four-Eyes Change Approval Request",
+      "states": [
+        "PENDING_APPROVAL",
+        "APPROVED_EXECUTING",
+        "EXECUTED",
+        "REJECTED",
+        "CANCELLED_BY_PROPOSER",
+        "EXPIRED_STALE_DIFF"
+      ],
+      "terminal_states": [
+        "EXECUTED",
+        "REJECTED",
+        "CANCELLED_BY_PROPOSER",
+        "EXPIRED_STALE_DIFF"
+      ],
+      "governed_features": [
+        "FEAT-068"
+      ]
+    },
+    {
+      "id": "LC-12",
+      "resource": "WORM Legal-Hold Matter & Archive Record",
+      "states": [
+        "PROPOSED",
+        "DUAL_CUSTODY_ACTIVE",
+        "RELEASE_PENDING_SECOND_APPROVER",
+        "RELEASED_RETENTION_RESUMED",
+        "EXPIRED_PURGED"
+      ],
+      "terminal_states": [
+        "EXPIRED_PURGED"
+      ],
+      "governed_features": [
+        "FEAT-051",
+        "FEAT-070",
+        "FEAT-072",
+        "FEAT-137"
+      ]
+    },
+    {
+      "id": "LC-13",
+      "resource": "Failure Debug Capsule & Capture Session",
+      "states": [
+        "POLICY_ARMED",
+        "SEALED_STORED",
+        "EXPORTED_AUDITED",
+        "TTL_EXPIRED_PURGED",
+        "SHREDDED"
+      ],
+      "terminal_states": [
+        "TTL_EXPIRED_PURGED",
+        "SHREDDED"
+      ],
+      "governed_features": [
+        "FEAT-047",
+        "FEAT-048",
+        "FEAT-134"
+      ]
+    },
+    {
+      "id": "LC-14",
+      "resource": "MCP Server, Tool Schema Pin & SM-06 HITL Request",
+      "states": [
+        "REGISTERED_UNPROBED",
+        "ACTIVE_PINNED",
+        "DRIFT_DETECTED_SHADOW",
+        "DRIFT_QUARANTINED",
+        "DRAINING",
+        "DISABLED",
+        "RETIRED",
+        "DELETED"
+      ],
+      "terminal_states": [
+        "DELETED"
+      ],
+      "governed_features": [
+        "FEAT-075",
+        "FEAT-076",
+        "FEAT-077",
+        "FEAT-078",
+        "FEAT-080",
+        "FEAT-081",
+        "FEAT-082"
+      ]
+    },
+    {
+      "id": "LC-15",
+      "resource": "A2A Registered Agent & Delegated Task",
+      "states": [
+        "SUBMITTED",
+        "WORKING",
+        "INPUT_REQUIRED",
+        "AUTH_REQUIRED",
+        "COMPLETED",
+        "CANCELED",
+        "FAILED",
+        "REJECTED"
+      ],
+      "terminal_states": [
+        "COMPLETED",
+        "CANCELED",
+        "FAILED",
+        "REJECTED"
+      ],
+      "governed_features": [
+        "FEAT-083",
+        "FEAT-084",
+        "FEAT-085",
+        "FEAT-087"
+      ]
+    },
+    {
+      "id": "LC-16",
+      "resource": "Versioned Prompt & Environment Alias",
+      "states": [
+        "DRAFT",
+        "PUBLISHED_IMMUTABLE",
+        "ALIAS_BOUND_CANARY",
+        "ALIAS_BOUND_ACTIVE",
+        "DEPRECATED",
+        "ARCHIVED"
+      ],
+      "terminal_states": [
+        "ARCHIVED"
+      ],
+      "governed_features": [
+        "FEAT-088",
+        "FEAT-089",
+        "FEAT-090"
+      ]
+    },
+    {
+      "id": "LC-17",
+      "resource": "Evaluation Suite Run (Cassette / Shadow / Red-Team)",
+      "states": [
+        "QUEUED",
+        "RUNNING_BUDGET_CAPPED",
+        "PASSED",
+        "FAILED_THRESHOLD",
+        "HALTED_BUDGET_CAP",
+        "ABORTED"
+      ],
+      "terminal_states": [
+        "PASSED",
+        "FAILED_THRESHOLD",
+        "HALTED_BUDGET_CAP",
+        "ABORTED"
+      ],
+      "governed_features": [
+        "FEAT-091",
+        "FEAT-092",
+        "FEAT-093",
+        "FEAT-094"
+      ]
+    },
+    {
+      "id": "LC-18",
+      "resource": "Extension Installation & Marketplace Package Version",
+      "states": [
+        "DISCOVERED",
+        "STAGED_PENDING_CONSENT",
+        "CANARY_ACTIVE",
+        "ENABLED_ACTIVE",
+        "INSTALLED_DISABLED",
+        "QUARANTINED",
+        "UNINSTALLED"
+      ],
+      "terminal_states": [
+        "UNINSTALLED"
+      ],
+      "governed_features": [
+        "FEAT-009",
+        "FEAT-010",
+        "FEAT-018",
+        "FEAT-028",
+        "FEAT-045",
+        "FEAT-052",
+        "FEAT-056",
+        "FEAT-058",
+        "FEAT-100",
+        "FEAT-101",
+        "FEAT-102",
+        "FEAT-103",
+        "FEAT-104",
+        "FEAT-105",
+        "FEAT-106",
+        "FEAT-107",
+        "FEAT-108",
+        "FEAT-109",
+        "FEAT-110",
+        "FEAT-111",
+        "FEAT-133"
+      ]
+    },
+    {
+      "id": "LC-19",
+      "resource": "Notification Event & Outbox Delivery",
+      "states": [
+        "ENQUEUED_TX",
+        "DEDUPLICATED_OR_QUIET_HELD",
+        "DISPATCHING",
+        "DELIVERED_ACKED",
+        "RETRY_BACKOFF",
+        "DEAD_LETTERED",
+        "REPLAYED"
+      ],
+      "terminal_states": [
+        "DELIVERED_ACKED"
+      ],
+      "governed_features": [
+        "FEAT-086",
+        "FEAT-112",
+        "FEAT-113",
+        "FEAT-114",
+        "FEAT-115",
+        "FEAT-116",
+        "FEAT-117"
+      ]
+    },
+    {
+      "id": "LC-20",
+      "resource": "Configuration Revision, GitOps Plan & Solution Pack Installation",
+      "states": [
+        "PLANNED_DIFFED",
+        "SIMULATED_WHAT_IF",
+        "APPROVAL_PENDING",
+        "APPLIED_COMMITTED",
+        "SUPERSEDED",
+        "ROLLED_BACK_FORWARD_REV"
+      ],
+      "terminal_states": [
+        "SUPERSEDED",
+        "ROLLED_BACK_FORWARD_REV"
+      ],
+      "governed_features": [
+        "FEAT-034",
+        "FEAT-139",
+        "FEAT-140",
+        "FEAT-143",
+        "FEAT-144",
+        "FEAT-145",
+        "FEAT-146",
+        "FEAT-147",
+        "FEAT-148",
+        "FEAT-152"
+      ]
+    },
+    {
+      "id": "LC-21",
+      "resource": "Cluster Node, Backup Artifact & Chaos Drill",
+      "states": [
+        "PREFLIGHT",
+        "READY_SERVING",
+        "DEGRADED",
+        "MAINTENANCE_DRAINING",
+        "STOPPED_TOMBSTONED",
+        "STALE_LOST"
+      ],
+      "terminal_states": [
+        "STOPPED_TOMBSTONED"
+      ],
+      "governed_features": [
+        "FEAT-036",
+        "FEAT-049",
+        "FEAT-050",
+        "FEAT-095",
+        "FEAT-096",
+        "FEAT-097",
+        "FEAT-098",
+        "FEAT-099",
+        "FEAT-138",
+        "FEAT-141",
+        "FEAT-149"
+      ]
+    },
+    {
+      "id": "LC-22",
+      "resource": "Security Advisory & Managed Fleet Spoke / Directive",
+      "states": [
+        "ENROLLED_HEALTHY",
+        "DRIFT_DETECTED",
+        "DELAYED_HEARTBEAT",
+        "OFFLINE_AIRGAPPED",
+        "DIRECTIVE_PENDING_ACK",
+        "DIRECTIVE_ACKED",
+        "IDENTITY_REVOKED"
+      ],
+      "terminal_states": [
+        "IDENTITY_REVOKED"
+      ],
+      "governed_features": [
+        "FEAT-142",
+        "FEAT-150",
+        "FEAT-151",
+        "FEAT-153"
+      ]
+    }
+  ]
+}
