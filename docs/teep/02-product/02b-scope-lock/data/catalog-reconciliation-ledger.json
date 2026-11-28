@@ -1,0 +1,46 @@
+{
+  "reconciliations": [
+    {
+      "reconciliation_id": "REC-02B-01",
+      "topic": "Review Group G3 and G4 Feature Count Alignment",
+      "historical_discrepancy": "The TEEP-02A consolidated handoff summary text stated G3 = 32 features and G4 = 25 features, whereas the committed TEEP-02A JSON/CSV/Markdown domain files contained G3 = 33 and G4 = 24.",
+      "authoritative_resolution": "G1 = 28 (DOM-01:8, DOM-02:8, DOM-03:7, DOM-21:5), G2 = 23 (DOM-04:8, DOM-05:5, DOM-06:7, DOM-07:3), G3 = 33 (DOM-08:7, DOM-09:6, DOM-10:8, DOM-11:7, DOM-23:5), G4 = 24 (DOM-12:8, DOM-13:5, DOM-14:3, DOM-15:4, DOM-22:4), G5 = 25 (DOM-17:5, DOM-18:7, DOM-19:7, DOM-20:6), G6 = 20 (DOM-16:5, DOM-24:4, DOM-25:6, DOM-26:5). Total remains 153/153.",
+      "supersession_posture": "TEEP-02A committed files preserved untouched; TEEP-02B and TEEP-02C enforce G3=33 and G4=24 uniformly across all prose and datasets."
+    },
+    {
+      "reconciliation_id": "REC-02B-02",
+      "topic": "FND-001 PostgreSQL FORCE RLS Table Name Accuracy (org_encryption_keys)",
+      "historical_discrepancy": "While TEEP-02A 08-FOUNDATIONAL-BACKLOG.md and foundational-backlog.json accurately cited org_encryption_keys, the TEEP-02A consolidated chat handoff erroneously named a nonexistent secret_ciphertext_versions table.",
+      "authoritative_resolution": "FND-001 (DEF-072) concerns internal/admin/http/ops_lifecycle.go:196 executing SELECT COUNT(*) FROM org_encryption_keys WHERE kek_key_id = ? inside withOperatorReadTx (current_org_id='') against org_encryption_keys, which enforces FORCE ROW LEVEL SECURITY in db/migrations/postgres/0001_full_schema_rls_partitions.sql:1363-1367. Classified as [SOURCE_VERIFIED \u2014 SUSPECTED RUNTIME RISK] requiring non-destructive reproduction in an ephemeral PostgreSQL 16 test harness prior to trusting production PG KEK retirement.",
+      "supersession_posture": "Erroneous handoff summary phrasing superseded; org_encryption_keys verified directly against RC9 source."
+    },
+    {
+      "reconciliation_id": "REC-02B-03",
+      "topic": "Separation of Observed .tpkg Signing Digest Mismatch from Unproven Root-Cause Hypotheses (RR-001 / DEF-043 / FND-003)",
+      "historical_discrepancy": "Some TEEP-01/TEEP-02A summaries compressed observed archive digest divergence and candidate root-cause mechanisms into a single [RUNTIME_VERIFIED] statement.",
+      "authoritative_resolution": "Strictly separate: (1) Observed & Source-Verified Facts: extensions/official/release-signatures.json on frozen RC9 main (ac9ae87a) contains [], the 8 historical archive_sha256 digests on signing/rc7-owner-manifest (7503607c, e.g., 7717a1de... for @tanpopo/openai@0.1.0) do not match locally generated builtin.NewCatalog (fcd5f51d...) or testharness/pack.go (cf69f96b...) digests, and RC9 source contains two separate packing codepaths without CRLF normalization, with runtime gzip.BestCompression, and unpinned clang in build-wasm.sh; vs (2) Unproven Root-Cause Hypotheses: the exact combination of OS checkout line endings, Go stdlib flate bitstream, packer path, or compiler environment that produced the historical 7503607c digests has not been forensically reproduced byte-for-byte. Canonical signing architecture remains deferred to DEC-CAND-04 (TEEP-03) and RR-001 / GATE-REL-07 remain BLOCKED.",
+      "supersession_posture": "TEEP-01/02A preserved as historical artifacts; TEEP-02B/02C enforce strict observed-fact vs root-cause-hypothesis qualification."
+    },
+    {
+      "reconciliation_id": "REC-02B-04",
+      "topic": "Extension Category Enumeration Preserving Both TOOL_CONNECTOR and AGENT_MIDDLEWARE",
+      "historical_discrepancy": "TEEP-02A 06-CORE-AND-EXTENSION-CANDIDATES.md listed 11 backend/declarative categories naming #10 TOOL_CONNECTOR alone, whereas FEAT-100 and TEEP-01 10-EXTENSION-AND-MARKETPLACE-RESEARCH.md combined #10 as TOOL_CONNECTOR / AGENT_MIDDLEWARE.",
+      "authoritative_resolution": "Explicitly enumerate 12 distinct backend/declarative extension capability categories \u2014 (1) PROVIDER_ADAPTER, (2) AUTH_PROVIDER, (3) ROUTING_STRATEGY, (4) GUARDRAIL_PROCESSOR, (5) CACHE_STRATEGY, (6) CONTEXT_TRANSFORMER, (7) TELEMETRY_EXPORTER, (8) NOTIFICATION_SINK, (9) CATALOG_FEED, (10) TOOL_CONNECTOR, (11) AGENT_MIDDLEWARE, and (12) SOLUTION_PACK \u2014 plus host-rendered Declarative UI Contributions (ui_contributions under DEC-CAND-17 = OPTION A), ensuring neither TOOL_CONNECTOR nor AGENT_MIDDLEWARE is silently merged away or dropped while leaving exact protobuf enum/RPC layout to TEEP-03.",
+      "supersession_posture": "Supersedes ambiguous 11-vs-12 category shorthand in TEEP-02A while preserving FEAT-100 scope intact."
+    },
+    {
+      "reconciliation_id": "REC-02B-05",
+      "topic": "SCEN-E Supersession & Priority Semantics Redefinition",
+      "historical_discrepancy": "TEEP-02A modeled four candidate scenarios (SCEN-A..D) where SCEN-A deferred P3 features (FEAT-094, FEAT-133, FEAT-137) to v1.x Post-1.0.",
+      "authoritative_resolution": "Founder-approved SCEN-E locks 153/153 features (including FEAT-094, FEAT-133, FEAT-137) into Tanpopo v1.0.0. SCEN-A..D are retained strictly as historical pre-approval comparison scenarios. Priority labels (P0/P1/P2/P3) now exclusively govern internal dependency sequencing and verification/assurance emphasis within v1.0.0 milestones M1..M6.",
+      "supersession_posture": "SCEN-E supersedes SCEN-A..D as the sole authoritative release strategy."
+    },
+    {
+      "reconciliation_id": "REC-02B-06",
+      "topic": "Bidirectional JSON / CSV / Markdown Cross-Reference Symmetry (DEC, FND, ARCH, NFR, INN, FEAT)",
+      "historical_discrepancy": "In TEEP-02A, decision-register.json impacted_items, 08-FOUNDATIONAL-BACKLOG.md shorthand feature suffixes, 07-INNOVATION-PORTFOLIO.md secondary feature references (e.g., INN-09 -> FEAT-012), and NFR linked_items were one-directional rather than reciprocally mirrored on every FEAT record.",
+      "authoritative_resolution": "TEEP-02B and TEEP-02C compute and validate symmetric bidirectional sets across all JSON, CSV, and Markdown tables so FEAT <-> DEC, FEAT <-> FND, FEAT <-> ARCH, FEAT <-> NFR, and FEAT <-> INN mappings are 100% identical in both directions.",
+      "supersession_posture": "TEEP-02B authoritative-product-scope.{json,csv} and TEEP-02C datasets serve as the canonical normalized registries."
+    }
+  ]
+}
