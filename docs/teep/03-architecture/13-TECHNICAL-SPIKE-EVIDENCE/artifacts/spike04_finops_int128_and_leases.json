@@ -1,0 +1,18 @@
+{
+  "admitted_calls": 100,
+  "brule018_batch_released_unexecuted_micros": 1600000,
+  "brule018_batch_settled_actual_micros": 7900000,
+  "brule018_batch_settled_unreconciled_micros": 500000,
+  "concurrent_race_goroutines": 200,
+  "concurrent_race_pods": 8,
+  "hard_cap_micros": 5000000,
+  "int64_pico_usd_overflow_threshold_usd": 9223372.036854776,
+  "local_pod_lease_fast_path_hits": 90,
+  "rejected_calls": 100,
+  "single_cached_token_pico_usd": 7500,
+  "sovereign_cell_4h_partition_overrun_micros": 0,
+  "spike_id": "SPIKE-T03-04",
+  "uint128_1b_calls_settled_micros": 50000000000000,
+  "uint128_overflow_observed": false,
+  "unauthorized_overrun_micros": 0
+}

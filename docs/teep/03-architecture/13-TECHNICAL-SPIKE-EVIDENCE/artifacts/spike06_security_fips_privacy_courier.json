@@ -1,0 +1,34 @@
+{
+  "backup_restore_tombstone_resurrection_cnt": 0,
+  "fleet_courier_cross_spoke_aud_error": "cross_spoke_audience_mismatch",
+  "fleet_courier_replay_error": "replay_sequence_rejected",
+  "gofips140_v1_0_0_fips_on": {
+    "aes_256_gcm": "OK",
+    "ecdsa_p256_sha256": "OK",
+    "ed25519_sign_verify": "OK",
+    "fips140_enabled": true,
+    "godebug": "fips140=on",
+    "hpke_mlkem768_p256_aes256gcm": "OK",
+    "hpke_p256_aes256gcm": "OK",
+    "hpke_x25519_aes256gcm": "OK"
+  },
+  "gofips140_v1_0_0_fips_only": {
+    "aes_256_gcm": "ERR:crypto/cipher: use of GCM with arbitrary IVs is not allowed in FIPS 140-only mode, use NewGCMWithRandomNonce",
+    "ecdsa_p256_sha256": "OK",
+    "ed25519_sign_verify": "OK",
+    "fips140_enabled": true,
+    "godebug": "fips140=only",
+    "hpke_mlkem768_p256_aes256gcm": "ERR:crypto/cipher: use of GCM with arbitrary IVs is not allowed in FIPS 140-only mode, use NewGCMWithRandomNonce",
+    "hpke_p256_aes256gcm": "ERR:crypto/cipher: use of GCM with arbitrary IVs is not allowed in FIPS 140-only mode, use NewGCMWithRandomNonce",
+    "hpke_x25519_aes256gcm": "ERR:crypto/ecdh: use of X25519 is not allowed in FIPS 140-only mode"
+  },
+  "hpke_rfc9180_p256_aes256gcm_seal_open": "PASS",
+  "in_boundary_staging_dlp_external_bytes": 0,
+  "scoped_hold_covered_custodian_preserved": true,
+  "scoped_hold_non_held_project_erased": true,
+  "scoped_hold_orthogonal_suspend_allowed": true,
+  "scoped_hold_unrelated_subject_erased": true,
+  "spike_id": "SPIKE-T03-06",
+  "streaming_split_secret_outbound_bytes": 0,
+  "streaming_utf8_multibyte_split_preserved": true
+}

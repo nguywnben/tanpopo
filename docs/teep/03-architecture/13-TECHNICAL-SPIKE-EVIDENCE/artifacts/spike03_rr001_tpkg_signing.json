@@ -1,0 +1,12 @@
+{
+  "canonical_merkle_cross_os_pass": true,
+  "canonical_merkle_jcs_sha256": "bfe71240c97ba5f166de603dced1b739e7b9555facb3a363e16d601c4de416a7",
+  "raw_targz_cross_os_identical": false,
+  "raw_targz_sha256_linux": "e55f9c6a3d1287f6d8b4e6b5e2eda5020519e61367a05266a68468eb9e8b5695",
+  "raw_targz_sha256_macos_reord": "d89e5977c95a7f2fb2769de354b0d28af7ce66e1f7dd640bb20bbc57e056a382",
+  "raw_targz_sha256_windows_crlf": "4fd4fc76afeda4c140407202149389e877257d2cb6f15f70f684ee2fc2ac3915",
+  "spike_id": "SPIKE-T03-03",
+  "tamper_1bit_wasm_rejected": true,
+  "wasm_crlf_byte_preserved": true,
+  "zip_bomb_rejected_error": "archive_quota_exceeded: \u003e 524288 bytes"
+}

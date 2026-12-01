@@ -1,0 +1,989 @@
+{
+  "mission": "TEEP-03",
+  "qa_005_status": "INCOMPLETE_NOT_CERTIFIED",
+  "gate_rel_07_status": "BLOCKED_HUMAN_GATED",
+  "nfr_count": 18,
+  "arch_count": 18,
+  "fnd_count": 20,
+  "records": [
+    {
+      "record_kind": "NFR",
+      "id": "NFR-001",
+      "category": "Performance & Throughput",
+      "title": "Clustered Data-Plane Sustained Throughput & Latency Overhead",
+      "epistemic_status": "HYPOTHESIS_UNTIL_CERTIFIED",
+      "rc9_baseline": "56.86 req/s on 2-vCPU Docker PG16 HA ([RUNTIME_VERIFIED_SCOPED], benchmark-evidence.md).",
+      "target_architecture_realization": "Sustained >= 10,000 RPS (>= 2,500 RPS per 4-vCPU DP pod) mixed Tier-1/Tier-2 traffic against 20 ms mock upstream with gateway internal overhead p95 < 2.5 ms, p99 < 8.0 ms, and 0.00% internal 5xx ([HYPOTHESIS]).",
+      "linked_items": [
+        "ARCH-002",
+        "ARCH-004",
+        "ARCH-005",
+        "ARCH-007"
+      ]
+    },
+    {
+      "record_kind": "NFR",
+      "id": "NFR-002",
+      "category": "Performance & Throughput",
+      "title": "Single-Node SQLite Standalone Throughput",
+      "epistemic_status": "HYPOTHESIS_UNTIL_CERTIFIED",
+      "rc9_baseline": "109.48 req/s on single-node SQLite ([RUNTIME_VERIFIED_SCOPED], benchmark-evidence.md).",
+      "target_architecture_realization": "Sustained >= 1,500 req/s short-context requests on a 2-vCPU / 2 GiB Mode A node with p95 < 15 ms internal queue wait ([HYPOTHESIS]).",
+      "linked_items": [
+        "ARCH-004",
+        "ARCH-005"
+      ]
+    },
+    {
+      "record_kind": "NFR",
+      "id": "NFR-003",
+      "category": "Security & Identity",
+      "title": "Workforce Offboarding & Emergency Revocation Propagation Latency",
+      "epistemic_status": "HYPOTHESIS_UNTIL_CERTIFIED",
+      "rc9_baseline": "SCIM absent; global extension quarantine omits direct Valkey publishChange ([SOURCE_VERIFIED]).",
+      "target_architecture_realization": "100% of sessions, PATs, personal OAuth grants, Virtual Keys, and active SSE/MCP streams terminated cluster-wide in p99 < 5.0 s upon SCIM active=false or emergency kill-switch ([HYPOTHESIS]).",
+      "linked_items": [
+        "FEAT-058",
+        "FEAT-062"
+      ]
+    },
+    {
+      "record_kind": "NFR",
+      "id": "NFR-004",
+      "category": "Multi-Tenant Isolation",
+      "title": "Noisy-Neighbor Tail-Latency & Resource Containment",
+      "epistemic_status": "HYPOTHESIS_UNTIL_CERTIFIED",
+      "rc9_baseline": "Per-key rate limits only; no org-aggregate bulkhead or pod shuffle sharding ([SOURCE_VERIFIED]).",
+      "target_architecture_realization": "Under a 20,000 RPS single-tenant burst on a 16-pod cluster, >= 99% of sibling organizations observe < 0.5 ms p99 gateway overhead delta and 0.00% dropped requests ([HYPOTHESIS]).",
+      "linked_items": [
+        "ARCH-007",
+        "ARCH-014",
+        "FEAT-034"
+      ]
+    },
+    {
+      "record_kind": "NFR",
+      "id": "NFR-005",
+      "category": "Availability & Identity",
+      "title": "Workload Identity Verification Resilience Under IdP Outage",
+      "epistemic_status": "HYPOTHESIS_UNTIL_CERTIFIED",
+      "rc9_baseline": "Inbound WIF absent in RC9 ([SOURCE_VERIFIED]).",
+      "target_architecture_realization": "Stale-while-revalidate JWKS/SPIFFE trust bundle cache sustains 100% verification for known signing keys during a 10-minute upstream IdP 503 outage at p95 < 0.15 ms ([HYPOTHESIS]).",
+      "linked_items": [
+        "FEAT-064"
+      ]
+    },
+    {
+      "record_kind": "NFR",
+      "id": "NFR-006",
+      "category": "Financial Accounting Integrity",
+      "title": "Concurrent Budget Exhaustion Ceiling Enforcement",
+      "epistemic_status": "HYPOTHESIS_UNTIL_CERTIFIED",
+      "rc9_baseline": "Single-row SQL/Lua pre-holds enforce hard caps at low RPS ([RUNTIME_VERIFIED_SCOPED]).",
+      "target_architecture_realization": "100 concurrent callers across 8 pods racing against USD 5.00 remaining hard budget produce 0 micro-USD unauthorized pre-hold ceiling overrun ([HYPOTHESIS]).",
+      "linked_items": [
+        "ARCH-002",
+        "ARCH-013",
+        "FEAT-037"
+      ]
+    },
+    {
+      "record_kind": "NFR",
+      "id": "NFR-007",
+      "category": "Privacy & Auditability",
+      "title": "Subject Erasure Completion Without Audit Hash-Chain Corruption",
+      "epistemic_status": "HYPOTHESIS_UNTIL_CERTIFIED",
+      "rc9_baseline": "Per-subject HMAC salt-shredding absent in RC9 ([SOURCE_VERIFIED]).",
+      "target_architecture_realization": "Destroying SubjectPrivacySalt completes in < 15 s across 10,000 historical audit/settlement records while VerifyAuditChain passes 100% with 0 broken RFC 8785 JCS hashes ([HYPOTHESIS]).",
+      "linked_items": [
+        "ARCH-010",
+        "FEAT-070",
+        "FEAT-135"
+      ]
+    },
+    {
+      "record_kind": "NFR",
+      "id": "NFR-008",
+      "category": "Availability & Disaster Recovery",
+      "title": "Regional Data-Plane Survivability During Control-Plane WAN Partition",
+      "epistemic_status": "HYPOTHESIS_UNTIL_CERTIFIED",
+      "rc9_baseline": "Data-plane stale-snapshot fail-closed breaker trips after 10s without Control Plane connectivity (ADR-0006 [RUNTIME_VERIFIED_SCOPED]).",
+      "target_architecture_realization": "Configured sovereign regional cells continue serving regional traffic against local PG/Valkey and regional budget envelopes during a 4-hour WAN partition from central Control Plane at >= 99.99% cell availability and 0 cross-region egress ([HYPOTHESIS]).",
+      "linked_items": [
+        "ARCH-006",
+        "ARCH-013",
+        "FEAT-138"
+      ]
+    },
+    {
+      "record_kind": "NFR",
+      "id": "NFR-009",
+      "category": "Multi-Tenant Scalability",
+      "title": "10,000-Organization Control-Plane & Snapshot Scalability (ARCH-OBS-01)",
+      "epistemic_status": "HYPOTHESIS_UNTIL_CERTIFIED",
+      "rc9_baseline": "18 sequential O(N_orgs) RLS loops cause linear query amplification (e.g., 2 + 7 * N_orgs per pod on snapshot refresh [SOURCE_VERIFIED]).",
+      "target_architecture_realization": "Global quarantine commit + Valkey broadcast completes in p99 < 50 ms and incremental Snapshot.Refresh completes in p99 < 25 ms at 10,000 organizations ([HYPOTHESIS]).",
+      "linked_items": [
+        "ARCH-006",
+        "ARCH-010",
+        "ARCH-011",
+        "FND-002"
+      ]
+    },
+    {
+      "record_kind": "NFR",
+      "id": "NFR-010",
+      "category": "Operational Reliability",
+      "title": "Zero-Drop Rolling Cluster Upgrades Under Active SSE Streaming",
+      "epistemic_status": "HYPOTHESIS_UNTIL_CERTIFIED",
+      "rc9_baseline": "1 / 575 (0.17%) requests dropped at LB drain boundary during rolling restart ([RUNTIME_VERIFIED_SCOPED], benchmark-evidence.md).",
+      "target_architecture_realization": "preStop readiness fencing + active SSE stream draining achieves 0 dropped requests across a 4-pod rolling upgrade under 2,000 RPS active streaming ([HYPOTHESIS]).",
+      "linked_items": [
+        "ARCH-012",
+        "FEAT-036"
+      ]
+    },
+    {
+      "record_kind": "NFR",
+      "id": "NFR-011",
+      "category": "Cryptographic Data Integrity",
+      "title": "PostgreSQL Multi-Node Vault KEK Rotation & Retirement Safety",
+      "epistemic_status": "HYPOTHESIS_UNTIL_CERTIFIED",
+      "rc9_baseline": "handleRetireMasterKEK has a [SOURCE_VERIFIED] suspected PG FORCE RLS 0-count visibility hazard (FND-001).",
+      "target_architecture_realization": "Premature KEK retirement deterministically rejects with 409 org_deks_not_rewrapped whenever >= 1 tenant DEK uses that KEK under PG16 FORCE RLS; post-rewrap retirement scrubs retired KEK bytes across all pods in p99 < 5.0 s ([HYPOTHESIS]).",
+      "linked_items": [
+        "FEAT-059",
+        "FND-001"
+      ]
+    },
+    {
+      "record_kind": "NFR",
+      "id": "NFR-012",
+      "category": "Air-Gap & Sovereign Operation",
+      "title": "Zero-External-Egress Air-Gapped Operation",
+      "epistemic_status": "HYPOTHESIS_UNTIL_CERTIFIED",
+      "rc9_baseline": "Console fonts/assets offline-bundled ([RUNTIME_VERIFIED_SCOPED]); .tpbundle import SQLite-only ([SOURCE_VERIFIED]).",
+      "target_architecture_realization": "100% of Console, CLI, extension bundle, offline model catalog, and offline advisory workflows execute with 0 outbound DNS/TCP/HTTPS packets when external feeds are disabled ([HYPOTHESIS]).",
+      "linked_items": [
+        "ARCH-009",
+        "ARCH-018",
+        "FEAT-018",
+        "FEAT-111",
+        "FEAT-149",
+        "FEAT-150"
+      ]
+    },
+    {
+      "record_kind": "NFR",
+      "id": "NFR-013",
+      "category": "Accessibility & Design System",
+      "title": "WCAG 2.2 AA Accessibility & Astryx Neutral Visual Parity",
+      "epistemic_status": "STANDING_CONTRACT",
+      "rc9_baseline": "0 axe-core violations and Light/Dark Astryx Neutral tokens verified across 15 RC9 Console screens ([RUNTIME_VERIFIED_SCOPED]).",
+      "target_architecture_realization": "Maintain 0 axe-core violations, full keyboard/screen-reader operability, Light/Dark parity, single <h1> per page, zero horizontal page overflow across 320-1920 px, and zero decorative badges across all new core and declarative extension UI views.",
+      "linked_items": [
+        "ARCH-018",
+        "FEAT-104",
+        "FEAT-121"
+      ]
+    },
+    {
+      "record_kind": "NFR",
+      "id": "NFR-014",
+      "category": "Internationalization",
+      "title": "15-Language Offline Localization & Zero Raw Enum Leaks",
+      "epistemic_status": "STANDING_CONTRACT",
+      "rc9_baseline": "15 locale bundles shipped, but PG-003 exposed untranslated raw enum strings on FinOps/MCP screens ([RUNTIME_VERIFIED_SCOPED]).",
+      "target_architecture_realization": "100% key parity and localized enum/diagnostic rendering across all 15 shipped offline-bundled locales (zh-Hans, zh-Hant, de, en, es, fr, id, it, ja, ko, pt, ru, th, tr, vi, plus automatic pt-BR -> pt BCP-47 fallback per CONF-T03-01), enforced by TS AST enum-leak lint and non-English E2E checks.",
+      "linked_items": [
+        "FEAT-104",
+        "FEAT-122"
+      ]
+    },
+    {
+      "record_kind": "NFR",
+      "id": "NFR-015",
+      "category": "Frontend Bundle Budget",
+      "title": "Initial Web Console JavaScript Payload Ceiling",
+      "epistemic_status": "STANDING_CONTRACT",
+      "rc9_baseline": "Initial Console JS bundle <= 250 KB gzip enforced by build gate ([RUNTIME_VERIFIED_SCOPED]).",
+      "target_architecture_realization": "Keep initial route-critical JS payload <= 250 KB gzip via route-level code-splitting for heavy workspaces (Topology Graph, What-If Simulator, Playground, Marketplace) and zero external runtime scripts.",
+      "linked_items": [
+        "ARCH-018",
+        "FEAT-121",
+        "FEAT-139",
+        "FEAT-140"
+      ]
+    },
+    {
+      "record_kind": "NFR",
+      "id": "NFR-016",
+      "category": "Continuous Security & Protocol Assurance",
+      "title": "Fuzzing, Dual-Backend Parity & Unsigned Build E2E Coverage",
+      "epistemic_status": "STANDING_CONTRACT",
+      "rc9_baseline": ">=4h fuzzing unexecuted (COND-PO-01); CI E2E injected test signer masking unsigned Day-0 403 ([SOURCE_VERIFIED]).",
+      "target_architecture_realization": "Enforce scheduled >=4h Wasm/SSE/protocol fuzzing, bidirectional OpenAPI route parity, SQLite <-> PG16 E2E parity, and dedicated unsigned-binary Day-0 onboarding E2E in CI.",
+      "linked_items": [
+        "FND-006",
+        "FND-010",
+        "FND-020"
+      ]
+    },
+    {
+      "record_kind": "NFR",
+      "id": "NFR-017",
+      "category": "Binary Portability & Supply Chain",
+      "title": "CGO_ENABLED=0 Static Single-Binary & Cross-Platform Parity",
+      "epistemic_status": "STANDING_CONTRACT",
+      "rc9_baseline": "CGO_ENABLED=0 Go build verified across Linux/macOS/Windows ([RUNTIME_VERIFIED_SCOPED]); RR-001 blocks cross-OS .tpkg digest parity.",
+      "target_architecture_realization": "Preserve CGO_ENABLED=0 single-binary deployment with zero mandatory external daemons in Mode A and identical .tpkg package digests across Linux, macOS, and Windows.",
+      "linked_items": [
+        "ARCH-014",
+        "ARCH-015",
+        "FND-003"
+      ]
+    },
+    {
+      "record_kind": "NFR",
+      "id": "NFR-018",
+      "category": "Licensing & IP Cleanliness",
+      "title": "Permissive Open-Source Dependency Hygiene",
+      "epistemic_status": "STANDING_CONTRACT",
+      "rc9_baseline": "Apache-2.0 repository license enforced by scripts/ci/check.go ([RUNTIME_VERIFIED_SCOPED]).",
+      "target_architecture_realization": "100% of compiled runtime and Console dependencies restricted to permissive licenses compatible with Apache-2.0 (Apache-2.0, MIT, BSD-2/3-Clause, ISC; zero GPL/AGPL/SSPL/ELv2).",
+      "linked_items": [
+        "DEC-CAND-01"
+      ]
+    },
+    {
+      "record_kind": "ARCH",
+      "id": "ARCH-001",
+      "category": "DOM-05",
+      "title": "Distributed Valkey Idempotency-Key Coordination Engine",
+      "epistemic_status": "PROPOSED_ARCHITECTURE_ENABLER",
+      "rc9_baseline": "SQL-only idempotency_records in internal/ingress/idempotency/guard.go ([SOURCE_VERIFIED]); serializes under high-concurrency retries.",
+      "target_architecture_realization": "Provides low-latency distributed atomic lock and SHA-256 payload-fingerprint coordination in Valkey (with automatic SQLite/PostgreSQL fallback in single-node Mode A) without changing external Idempotency-Key HTTP behavior.",
+      "linked_items": [
+        "FEAT-006",
+        "NFR-001",
+        "NFR-002"
+      ]
+    },
+    {
+      "record_kind": "ARCH",
+      "id": "ARCH-002",
+      "category": "DOM-06",
+      "title": "Sub-Millisecond Distributed Budget Admission & Lease Coordination",
+      "epistemic_status": "PROPOSED_ARCHITECTURE_ENABLER",
+      "rc9_baseline": "Synchronous per-request SQL Reserve/Settle transactions serialize hot tenant ledgers (contributing to 109.48 req/s SQLite and 56.86 req/s 2-vCPU PG16 HA ceilings [RUNTIME_VERIFIED_SCOPED]).",
+      "target_architecture_realization": "Decouples routine Data-Plane pre-request budget admission from per-request relational row locks when ample budget headroom exists, transitioning to strict centralized coordination near exhaustion.",
+      "linked_items": [
+        "FEAT-036",
+        "FEAT-037",
+        "FEAT-038",
+        "FEAT-049",
+        "FEAT-138",
+        "NFR-001",
+        "NFR-002",
+        "NFR-006"
+      ]
+    },
+    {
+      "record_kind": "ARCH",
+      "id": "ARCH-003",
+      "category": "DOM-06",
+      "title": "Incremental Watermarked FinOps Rollup Aggregator (usage_rollups_hourly)",
+      "epistemic_status": "PROPOSED_ARCHITECTURE_ENABLER",
+      "rc9_baseline": "internal/finops/rollup/aggregator.go has zero non-test callers in serve.go ([SOURCE_VERIFIED]); usage_rollups_hourly remains empty (DEF-078) and iterates all orgs sequentially.",
+      "target_architecture_realization": "Maintains incremental hourly and daily pre-aggregated FinOps cubes keyed by org, org_unit, project, environment, virtual key, model, provider, cost-center, and usage-accuracy tier using O(k_active_orgs) watermark progression.",
+      "linked_items": [
+        "FEAT-039",
+        "FEAT-040",
+        "FEAT-041",
+        "FEAT-042",
+        "FEAT-043",
+        "FEAT-117",
+        "NFR-001",
+        "NFR-009"
+      ]
+    },
+    {
+      "record_kind": "ARCH",
+      "id": "ARCH-004",
+      "category": "DOM-07",
+      "title": "Epoch-Fenced SSRF-Safe Pooled Keep-Alive & HTTP/2 Upstream Transports",
+      "epistemic_status": "PROPOSED_ARCHITECTURE_ENABLER",
+      "rc9_baseline": "internal/security/broker/blind_broker.go:876 constructs a fresh http.Transport with DisableKeepAlives: true on every request ([SOURCE_VERIFIED]), forcing per-call TCP+TLS handshakes.",
+      "target_architecture_realization": "Maintains isolated upstream HTTP/1.1 and HTTP/2 connection pools partitioned by (org_id, connection_id, policy_digest, origin) with immediate idle-socket eviction on config_epoch, CIDR, TLS, or kill-switch mutations.",
+      "linked_items": [
+        "FEAT-001",
+        "FEAT-002",
+        "FEAT-003",
+        "FEAT-012",
+        "FEAT-013",
+        "FEAT-014",
+        "FEAT-015",
+        "FEAT-044",
+        "FEAT-075",
+        "FEAT-083",
+        "NFR-001",
+        "NFR-002"
+      ]
+    },
+    {
+      "record_kind": "ARCH",
+      "id": "ARCH-005",
+      "category": "DOM-07",
+      "title": "Split SQLite Read/Write Pools & Group-Commit Settlement/Trace Batcher",
+      "epistemic_status": "PROPOSED_ARCHITECTURE_ENABLER",
+      "rc9_baseline": "sqlite/store.go:104 sets SetMaxOpenConns(1) ([SOURCE_VERIFIED]) and both SQLite and PostgreSQL execute per-request synchronous INSERT fsyncs on settlements and trace metadata.",
+      "target_architecture_realization": "Separates concurrent WAL reader pools from a single serialized SQLite writer and batches high-frequency settlement and trace metadata writes into bounded micro-batches (e.g., 5-10 ms or N rows via pgx.CopyFrom / single WAL transaction).",
+      "linked_items": [
+        "FEAT-036",
+        "FEAT-037",
+        "FEAT-047",
+        "FEAT-048",
+        "NFR-001",
+        "NFR-002"
+      ]
+    },
+    {
+      "record_kind": "ARCH",
+      "id": "ARCH-006",
+      "category": "DOM-07",
+      "title": "Incremental ConfigSnapshot Epoch Delta Synchronization",
+      "epistemic_status": "PROPOSED_ARCHITECTURE_ENABLER",
+      "rc9_baseline": "internal/config/snapshot/manager.go:857 executes 2 + 7 * N_orgs full-table RLS queries per pod on every config_epoch bump ([SOURCE_VERIFIED], ARCH-OBS-01 Loop #5).",
+      "target_architecture_realization": "Replaces full-estate snapshot reloads with incremental entity delta fetches driven by config_changelog epochs (plus optional pre-built signed snapshot bundles for cold pod startup and disconnected regional cells).",
+      "linked_items": [
+        "FEAT-024",
+        "FEAT-058",
+        "FEAT-063",
+        "FEAT-107",
+        "FEAT-138",
+        "FEAT-140",
+        "FEAT-143",
+        "FEAT-151",
+        "NFR-008",
+        "NFR-009"
+      ]
+    },
+    {
+      "record_kind": "ARCH",
+      "id": "ARCH-007",
+      "category": "DOM-07",
+      "title": "Low-Allocation Hot-Path Buffer & Slice Pooling",
+      "epistemic_status": "PROPOSED_ARCHITECTURE_ENABLER",
+      "rc9_baseline": "Per-request JSON parsing, header cloning, and route candidate slices allocate on the Go heap during high-RPS streaming.",
+      "target_architecture_realization": "Reduces Go garbage-collection pause pressure on Data-Plane nodes via zeroed sync.Pool byte buffers, pre-sized SSE framing buffers, and stack-friendly route candidate evaluation.",
+      "linked_items": [
+        "FEAT-001",
+        "FEAT-024",
+        "FEAT-044",
+        "FEAT-046",
+        "NFR-001",
+        "NFR-004"
+      ]
+    },
+    {
+      "record_kind": "ARCH",
+      "id": "ARCH-008",
+      "category": "DOM-09",
+      "title": "BlindHostCredentialBroker Edge Secret Injection & Stream Scrubber Kernel",
+      "epistemic_status": "PROPOSED_ARCHITECTURE_ENABLER",
+      "rc9_baseline": "Implemented and verified in internal/security/broker/blind_broker.go ([RUNTIME_VERIFIED_SCOPED] & [SOURCE_VERIFIED]): keeps raw provider credentials out of guest Wasm linear memory, enforces PolicyResolver, blocks outbound Cookie headers (DEC-004), and scrubs secret substrings from error/SSE chunks.",
+      "target_architecture_realization": "Serves as the mandatory host-side credential injection, cryptographic request signing (SigV4, mTLS, OBO), and secret-redaction kernel for all Provider, MCP, A2A, and Extension outbound calls.",
+      "linked_items": [
+        "FEAT-001",
+        "FEAT-004",
+        "FEAT-009",
+        "FEAT-012",
+        "FEAT-013",
+        "FEAT-015",
+        "FEAT-019",
+        "FEAT-043",
+        "FEAT-052",
+        "FEAT-056",
+        "FEAT-073",
+        "FEAT-075",
+        "FEAT-079",
+        "FEAT-081",
+        "FEAT-083",
+        "FEAT-100",
+        "FEAT-133",
+        "FEAT-134",
+        "NFR-001",
+        "NFR-011",
+        "NFR-017"
+      ]
+    },
+    {
+      "record_kind": "ARCH",
+      "id": "ARCH-009",
+      "category": "DOM-09",
+      "title": "Connect-Time SSRFGuardDialer IP Pinning, IMDS Fence & Rejection Telemetry",
+      "epistemic_status": "PROPOSED_ARCHITECTURE_ENABLER",
+      "rc9_baseline": "Implemented in internal/security/egress/ssrf_guard.go ([RUNTIME_VERIFIED_SCOPED]): resolves DNS once at dial time, blocks link-local/IMDS 169.254.0.0/16 and private ranges unless allow_private_ip + CIDR allowlist match; lacks structured socket-rejection metrics (RR-022).",
+      "target_architecture_realization": "Enforces DNS-rebinding-resistant socket pinning and CIDR egress policy across every outbound HTTP, OAuth/JWKS, OTLP, Webhook, Git, OCI, MCP, and A2A connection, emitting structured rejection diagnostics.",
+      "linked_items": [
+        "FEAT-012",
+        "FEAT-050",
+        "FEAT-052",
+        "FEAT-056",
+        "FEAT-061",
+        "FEAT-064",
+        "FEAT-075",
+        "FEAT-079",
+        "FEAT-081",
+        "FEAT-083",
+        "FEAT-086",
+        "FEAT-110",
+        "FEAT-113",
+        "FEAT-114",
+        "FEAT-133",
+        "NFR-012",
+        "NFR-016"
+      ]
+    },
+    {
+      "record_kind": "ARCH",
+      "id": "ARCH-010",
+      "category": "DOM-11",
+      "title": "O(1) AuditChainHead & AuditPartitionSeal Storage Indexing",
+      "epistemic_status": "PROPOSED_ARCHITECTURE_ENABLER",
+      "rc9_baseline": "internal/security/audit/logger.go:237 probes all monthly partitions while holding pg_advisory_xact_lock ([SOURCE_VERIFIED]), and verifier.go hardcodes expectedSeq := 1 (blocking partition archival).",
+      "target_architecture_realization": "Maintains constant-time per-chain sequence/hash tip state in AuditChainHead and stores signed terminal digests in AuditPartitionSeal before old partitions are detached or archived.",
+      "linked_items": [
+        "FEAT-051",
+        "FEAT-070",
+        "FEAT-072",
+        "FEAT-096",
+        "FEAT-135",
+        "NFR-007",
+        "NFR-009"
+      ]
+    },
+    {
+      "record_kind": "ARCH",
+      "id": "ARCH-011",
+      "category": "DOM-16",
+      "title": "ARCH-OBS-01 PostgreSQL Composite Index Pack & Scoped Cross-Org Lookup Views",
+      "epistemic_status": "PROPOSED_ARCHITECTURE_ENABLER",
+      "rc9_baseline": "18 sequential O(N_orgs) SetOrgRLSTx loops and 7 missing PostgreSQL composite/partial indexes identified in frozen RC9 ([SOURCE_VERIFIED], ARCH-OBS-01).",
+      "target_architecture_realization": "Adds the 7 missing PostgreSQL composite/partial indexes, blind HMAC login directory lookup, persisted staged_by_principal_id, and narrowly scoped cross-org operator metadata projections so multi-org lookups scale as O(1) or O(k_affected_orgs) without weakening tenant FORCE RLS.",
+      "linked_items": [
+        "FEAT-058",
+        "FEAT-059",
+        "FEAT-060",
+        "FEAT-066",
+        "FEAT-068",
+        "FEAT-070",
+        "FEAT-095",
+        "FEAT-096",
+        "FEAT-108",
+        "FEAT-109",
+        "FEAT-114",
+        "FEAT-140",
+        "FEAT-142",
+        "NFR-009"
+      ]
+    },
+    {
+      "record_kind": "ARCH",
+      "id": "ARCH-012",
+      "category": "DOM-16",
+      "title": "Dual-Engine (SQLite <-> PostgreSQL) Schema Parity & N-1 Rolling-Skew Migration Guard",
+      "epistemic_status": "PROPOSED_ARCHITECTURE_ENABLER",
+      "rc9_baseline": "DEF-086 exposed VARCHAR(64) truncation in PostgreSQL where SQLite TEXT succeeded; migrations lack automated AST/catalog parity and N-1 rolling-upgrade compatibility checks ([SOURCE_VERIFIED]).",
+      "target_architecture_realization": "Enforces automated schema-type/constraint parity between db/migrations/sqlite and db/migrations/postgres plus expand-and-contract N-1 binary compatibility during rolling cluster upgrades.",
+      "linked_items": [
+        "FEAT-036",
+        "FEAT-066",
+        "FEAT-096",
+        "FEAT-149",
+        "NFR-010",
+        "NFR-017"
+      ]
+    },
+    {
+      "record_kind": "ARCH",
+      "id": "ARCH-013",
+      "category": "DOM-16",
+      "title": "Valkey Failover & valkey_hold_checkpoints Reconciliation Protocol",
+      "epistemic_status": "PROPOSED_ARCHITECTURE_ENABLER",
+      "rc9_baseline": "DR-02 checkpoint table exists, but automated Valkey replica promotion and live under-load hold reconciliation remain unverified (RR-010, COND-PO-03 [RUNTIME_VERIFIED_SCOPED]).",
+      "target_architecture_realization": "Coordinates Valkey connection failover, periodic hold checkpointing, and deterministic ledger reconciliation so Valkey restarts or primary promotions do not leak permanently orphaned budget holds.",
+      "linked_items": [
+        "FEAT-037",
+        "FEAT-085",
+        "FEAT-095",
+        "NFR-006",
+        "NFR-008"
+      ]
+    },
+    {
+      "record_kind": "ARCH",
+      "id": "ARCH-014",
+      "category": "DOM-17",
+      "title": "Zero-Ambient-Authority Tier-2 Wasm Sandbox Kernel",
+      "epistemic_status": "PROPOSED_ARCHITECTURE_ENABLER",
+      "rc9_baseline": "Verified in internal/extension/wasmrt (14.57 us/op [RUNTIME_VERIFIED_SCOPED], 16 MiB linear memory ceiling, 50 ms deadline, 0 WASI host sockets/filesystem, FaultGuard auto-quarantine).",
+      "target_architecture_realization": "Executes untrusted and partner Tier-2 extension modules in pure Go (CGO_ENABLED=0) with deterministic memory/CPU bounds, per-tenant fair queuing, and automatic fault containment across all Wasm-capable extension categories.",
+      "linked_items": [
+        "FEAT-009",
+        "FEAT-010",
+        "FEAT-028",
+        "FEAT-054",
+        "FEAT-100",
+        "FEAT-102",
+        "NFR-001",
+        "NFR-004",
+        "NFR-017"
+      ]
+    },
+    {
+      "record_kind": "ARCH",
+      "id": "ARCH-015",
+      "category": "DOM-17",
+      "title": "Deterministic Cross-OS .tpkg Archive Builder & Reproducible Wasm Build Pipeline",
+      "epistemic_status": "PROPOSED_ARCHITECTURE_ENABLER",
+      "rc9_baseline": "BLOCKED by RR-001 / DEF-043: Observed digest mismatch ([RUNTIME_VERIFIED_SCOPED]) between historical signing/rc7-owner-manifest (7503607c) archive_sha256 entries, empty main release-signatures.json ([SOURCE_VERIFIED]), and local builtin.NewCatalog / testharness/pack.go outputs; static inspection ([SOURCE_VERIFIED]) confirms dual packing paths, no CRLF normalization, runtime gzip.BestCompression, and unpinned clang in build-wasm.sh, while the exact historical root-cause combination for 7503607c remains an unproven hypothesis ([HYPOTHESIS]).",
+      "target_architecture_realization": "Unifies built-in and CLI extension packaging onto one canonical file-inclusion ruleset, POSIX LF normalization, pinned containerized Wasm toolchain (including aws-bedrock), and cross-OS (Linux/macOS/Windows) bit-reproducible digest verification.",
+      "linked_items": [
+        "FEAT-009",
+        "FEAT-010",
+        "FEAT-018",
+        "FEAT-100",
+        "FEAT-102",
+        "FEAT-103",
+        "FEAT-106",
+        "FEAT-108",
+        "FEAT-111",
+        "FEAT-147",
+        "NFR-012",
+        "NFR-017"
+      ]
+    },
+    {
+      "record_kind": "ARCH",
+      "id": "ARCH-016",
+      "category": "DOM-19",
+      "title": "Asynchronous Transactional Webhook & Notification Outbox Dispatcher",
+      "epistemic_status": "PROPOSED_ARCHITECTURE_ENABLER",
+      "rc9_baseline": "webhook_event_outbox lacks a pending tenant index on PostgreSQL, runs O(N_orgs) polling, and is inserted twice on quarantine ([SOURCE_VERIFIED], ARCH-OBS-01 Loop #10).",
+      "target_architecture_realization": "Writes domain notification events atomically inside the originating Control-Plane transaction and fans out deliveries asynchronously across In-App, Email, Telegram, ChatOps, SIEM, and Webhook channels with exponential backoff, jitter, circuit breaking, and dead-letter persistence.",
+      "linked_items": [
+        "FEAT-058",
+        "FEAT-086",
+        "FEAT-109",
+        "FEAT-112",
+        "FEAT-113",
+        "FEAT-114",
+        "FEAT-115",
+        "FEAT-150",
+        "NFR-009",
+        "NFR-012"
+      ]
+    },
+    {
+      "record_kind": "ARCH",
+      "id": "ARCH-017",
+      "category": "DOM-21",
+      "title": "Host blob.Store Zero-Copy Multimodal Splicing & Binary EventStream Framing",
+      "epistemic_status": "PROPOSED_ARCHITECTURE_ENABLER",
+      "rc9_baseline": "blob.Store splices >64 KiB base64 attachments up to 32 MiB in Host RAM, but lacks streaming multipart upload forwarding and AWS binary application/vnd.amazon.eventstream framing ([SOURCE_VERIFIED]).",
+      "target_architecture_realization": "Streams large multimodal documents, audio, images, and binary vendor event frames through bounded host buffers so Wasm adapters inspect compact metadata references without exceeding their 16 MiB linear memory cap.",
+      "linked_items": [
+        "FEAT-001",
+        "FEAT-004",
+        "FEAT-007",
+        "FEAT-009",
+        "FEAT-101",
+        "FEAT-102",
+        "FEAT-126",
+        "FEAT-128",
+        "FEAT-129",
+        "NFR-001",
+        "NFR-017"
+      ]
+    },
+    {
+      "record_kind": "ARCH",
+      "id": "ARCH-018",
+      "category": "DOM-17",
+      "title": "Host-Owned Declarative Extension UI Renderer & Sandbox Isolation Bridge",
+      "epistemic_status": "PROPOSED_ARCHITECTURE_ENABLER",
+      "rc9_baseline": "ABSENT_IN_RC9: Extensions have no mechanism to contribute settings forms, report views, widgets, or contextual actions in the Web Console.",
+      "target_architecture_realization": "Parses schema-validated declarative UI descriptors declared in .tpkg manifests and renders them exclusively through host-owned @astryxdesign/core components (forms, tables, metric strips, banners, drawers, row actions) bound to RBAC- and CSRF-enforced host proxy endpoints.",
+      "linked_items": [
+        "FEAT-104",
+        "FEAT-105",
+        "NFR-012",
+        "NFR-013",
+        "NFR-014",
+        "NFR-015"
+      ]
+    },
+    {
+      "record_kind": "FND",
+      "id": "FND-001",
+      "category": "Cryptographic Data Integrity (Vault & PostgreSQL RLS)",
+      "title": "PostgreSQL handleRetireMasterKEK FORCE RLS Visibility Hazard & TANPOPO_MASTER_KEY_PREVIOUS Key-ID Mismatch",
+      "epistemic_status": "OPEN_PENDING_TEEP_04_RUNTIME_CLOSURE",
+      "rc9_baseline": "SOURCE_VERIFIED — SUSPECTED RUNTIME RISK (REQUIRES NON-DESTRUCTIVE REPRODUCTION)",
+      "target_architecture_realization": "1) Write a non-destructive multi-org PostgreSQL 16 integration test reproducing handleRetireMasterKEK with wrapped org_encryption_keys rows under FORCE RLS. 2) Remediate via a narrowly scoped RLS-safe KEK reference count + cluster-wide KEY_RETIRE epoch scrub + <id>=<base64> previous-key parsing before production PostgreSQL KEK retirement is used.",
+      "linked_items": [
+        "FEAT-059",
+        "FEAT-095",
+        "FEAT-096",
+        "NFR-011"
+      ]
+    },
+    {
+      "record_kind": "FND",
+      "id": "FND-002",
+      "category": "Multi-Tenant Control-Plane & Snapshot Scalability",
+      "title": "ARCH-OBS-01: 18 Cross-Organization O(N_orgs) RLS Loops & 7 Missing PostgreSQL Indexes",
+      "epistemic_status": "OPEN_PENDING_TEEP_04_RUNTIME_CLOSURE",
+      "rc9_baseline": "SOURCE_VERIFIED",
+      "target_architecture_realization": "Implement incremental ConfigSnapshot delta sync (ARCH-006), AuditChainHead + AuditPartitionSeal (ARCH-010), the 7 PostgreSQL composite/partial indexes + scoped cross-org lookup views (ARCH-011), and SYSTEM operator principal decoupling (DEC-CAND-12).",
+      "linked_items": [
+        "ARCH-006",
+        "ARCH-010",
+        "ARCH-011",
+        "FEAT-058",
+        "FEAT-060",
+        "FEAT-066",
+        "FEAT-067",
+        "FEAT-068",
+        "FEAT-070",
+        "FEAT-074",
+        "FEAT-108",
+        "FEAT-114",
+        "FEAT-140",
+        "FEAT-142",
+        "NFR-009"
+      ]
+    },
+    {
+      "record_kind": "FND",
+      "id": "FND-003",
+      "category": "Release Packaging & Supply-Chain Provenance",
+      "title": "RR-001 / DEF-043: Canonical .tpkg Digest Non-Reproducibility Across Builtin Catalog, CLI Packer & OS Platforms",
+      "epistemic_status": "OPEN_PENDING_TEEP_04_RUNTIME_CLOSURE",
+      "rc9_baseline": "RUNTIME_VERIFIED_SCOPED (Observed Digest Mismatch) & SOURCE_VERIFIED (Dual Packer Sensitivity); Historical Root Cause UNVERIFIED_ASSUMPTION",
+      "target_architecture_realization": "Unify built-in and CLI packaging onto one deterministic packer, enforce LF normalization, container-pin Wasm builds including aws-bedrock, evaluate Merkle vs archive signing in TEEP-03 (DEC-CAND-04), and verify 3-OS SHA-256 parity prior to owner signing ceremony.",
+      "linked_items": [
+        "ARCH-015",
+        "FEAT-009",
+        "FEAT-100",
+        "FEAT-102",
+        "FEAT-103",
+        "FEAT-106",
+        "FEAT-108",
+        "FEAT-119",
+        "FEAT-147",
+        "NFR-017"
+      ]
+    },
+    {
+      "record_kind": "FND",
+      "id": "FND-004",
+      "category": "Unwired Production Subsystems",
+      "title": "Nine Implemented Subsystems / Contracts Unwired or Uncalled in cmd/tanpopo/serve.go & Ingress",
+      "epistemic_status": "OPEN_PENDING_TEEP_04_RUNTIME_CLOSURE",
+      "rc9_baseline": "SOURCE_VERIFIED",
+      "target_architecture_realization": "Wire each subsystem cleanly into serve.go / ingress or replace per approved TEEP-02B/03 design, backed by end-to-end integration tests against real tanpopo serve processes (never httptest-only stubs).",
+      "linked_items": [
+        "ARCH-003",
+        "FEAT-013",
+        "FEAT-033",
+        "FEAT-051",
+        "FEAT-052",
+        "FEAT-054",
+        "FEAT-056",
+        "FEAT-059",
+        "FEAT-061",
+        "FEAT-065",
+        "FEAT-079",
+        "FEAT-082",
+        "FEAT-100",
+        "FEAT-134",
+        "FEAT-141"
+      ]
+    },
+    {
+      "record_kind": "FND",
+      "id": "FND-005",
+      "category": "FinOps Accounting & Rollup Integrity",
+      "title": "DEF-078: Unwired usage_rollups_hourly, Chargeback Closed-Interval Skew & Cross-Midnight Stream Attribution",
+      "epistemic_status": "OPEN_PENDING_TEEP_04_RUNTIME_CLOSURE",
+      "rc9_baseline": "HISTORICAL_NOT_RETESTED_ON_RC9 & SOURCE_VERIFIED",
+      "target_architecture_realization": "Wire incremental rollups (ARCH-003), standardize half-open [from, to) windows, persist billing_period_ref_ms from hold creation, and run automated period rollover + custom date-range UI (FEAT-039).",
+      "linked_items": [
+        "ARCH-003",
+        "FEAT-039",
+        "FEAT-041",
+        "FEAT-117"
+      ]
+    },
+    {
+      "record_kind": "FND",
+      "id": "FND-006",
+      "category": "API & Console Contract Drift",
+      "title": "Four Unimplemented OpenAPI Admin Routes (HTTP 404) & 17 Admin Operations Missing Web Console UI",
+      "epistemic_status": "OPEN_PENDING_TEEP_04_RUNTIME_CLOSURE",
+      "rc9_baseline": "SOURCE_VERIFIED",
+      "target_architecture_realization": "Implement the 4 missing handlers, enforce a bidirectional spec == router CI contract test, and close all 17 Console UI lifecycle gaps.",
+      "linked_items": [
+        "FEAT-051",
+        "FEAT-099",
+        "FEAT-108",
+        "FEAT-120",
+        "FEAT-145",
+        "NFR-016"
+      ]
+    },
+    {
+      "record_kind": "FND",
+      "id": "FND-007",
+      "category": "Tenant Offboarding & Cryptographic Erasure",
+      "title": "DEF-041: Crypto-Shred Partial-State Window, Bootstrap org_1 FK Deadlock & Cold-Backup Static-KEK Exposure",
+      "epistemic_status": "OPEN_PENDING_TEEP_04_RUNTIME_CLOSURE",
+      "rc9_baseline": "HISTORICAL_NOT_RETESTED_ON_RC9 & SOURCE_VERIFIED",
+      "target_architecture_realization": "Fence all org Virtual Keys, sessions, and active streams atomically upon entering DELETING state, run an idempotent background erasure finalizer, decouple SYSTEM operators from org_1, and wire external Cloud KMS / Vault Transit KEK providers.",
+      "linked_items": [
+        "FEAT-059",
+        "FEAT-060",
+        "FEAT-074",
+        "FEAT-096"
+      ]
+    },
+    {
+      "record_kind": "FND",
+      "id": "FND-008",
+      "category": "Emergency Containment Atomicity",
+      "title": "Non-Atomic Two-Transaction Global Extension Quarantine & Missing Direct Valkey Broadcast",
+      "epistemic_status": "OPEN_PENDING_TEEP_04_RUNTIME_CLOSURE",
+      "rc9_baseline": "SOURCE_VERIFIED",
+      "target_architecture_realization": "Collapse global quarantine + kill-switch + config_changelog bump + outbox insert into a single atomic transaction with canonical lock ordering and immediate Valkey Pub/Sub broadcast.",
+      "linked_items": [
+        "FEAT-058",
+        "FEAT-109",
+        "FEAT-150",
+        "FEAT-153",
+        "NFR-003",
+        "NFR-009"
+      ]
+    },
+    {
+      "record_kind": "FND",
+      "id": "FND-009",
+      "category": "Notifications & RBAC",
+      "title": "Duplicate Quarantine Webhook Outbox Insertion, ORG_OWNER Webhook 403 & Missing Pending Index",
+      "epistemic_status": "OPEN_PENDING_TEEP_04_RUNTIME_CLOSURE",
+      "rc9_baseline": "SOURCE_VERIFIED",
+      "target_architecture_realization": "Deduplicate outbox emission in ARCH-016, add partial pending index in ARCH-011, and restore ORG_OWNER webhook/notification management permissions in FEAT-114.",
+      "linked_items": [
+        "ARCH-011",
+        "ARCH-016",
+        "FEAT-058",
+        "FEAT-109",
+        "FEAT-112",
+        "FEAT-114"
+      ]
+    },
+    {
+      "record_kind": "FND",
+      "id": "FND-010",
+      "category": "Day-0 Onboarding & Trust Policy",
+      "title": "DEF-049 & Unsigned Build 403 org_trust_policy_denied Day-0 Dead-End",
+      "epistemic_status": "OPEN_PENDING_TEEP_04_RUNTIME_CLOSURE",
+      "rc9_baseline": "HISTORICAL_NOT_RETESTED_ON_RC9 & RUNTIME_VERIFIED_SCOPED",
+      "target_architecture_realization": "Populate /setup from built-in catalog with automatic stage/enable, expose org_extension_policies in Console & CLI (FEAT-108), resolve RR-001 signing (FND-003), and add an unsigned-binary E2E test slice (FND-020).",
+      "linked_items": [
+        "FEAT-011",
+        "FEAT-108",
+        "FEAT-119",
+        "FND-003",
+        "FND-020"
+      ]
+    },
+    {
+      "record_kind": "FND",
+      "id": "FND-011",
+      "category": "Database Schema Hygiene",
+      "title": "DEF-086 Follow-Through: Automated SQLite <-> PostgreSQL Column-Width & Constraint Parity Gate",
+      "epistemic_status": "OPEN_PENDING_TEEP_04_RUNTIME_CLOSURE",
+      "rc9_baseline": "RUNTIME_VERIFIED_SCOPED (RC8 Scoped Fix) / Prevention Open",
+      "target_architecture_realization": "Add automated dual-engine schema catalog comparison in scripts/ci/check.go (ARCH-012).",
+      "linked_items": [
+        "ARCH-012"
+      ]
+    },
+    {
+      "record_kind": "FND",
+      "id": "FND-012",
+      "category": "CLI & Headless Authentication",
+      "title": "DEF-004: Remote CLI Commands Fail HTTP 401 Because ServerConfig.TokenVerifier Is Nil",
+      "epistemic_status": "OPEN_PENDING_TEEP_04_RUNTIME_CLOSURE",
+      "rc9_baseline": "HISTORICAL_NOT_RETESTED_ON_RC9 & SOURCE_VERIFIED",
+      "target_architecture_realization": "Implement scoped Admin Service Accounts & PATs (FEAT-065), wire TokenVerifier in serve.go, and run CLI E2E tests against live tanpopo serve binaries.",
+      "linked_items": [
+        "FEAT-065",
+        "FEAT-123",
+        "FEAT-144",
+        "FND-020"
+      ]
+    },
+    {
+      "record_kind": "FND",
+      "id": "FND-013",
+      "category": "Native Ingress & Provider Adapters",
+      "title": "DEF-048 & Official Adapter Defects (Bedrock Multimodal/Probe/Slash/SigV4, Native Query/GET, Ollama :cloud)",
+      "epistemic_status": "OPEN_PENDING_TEEP_04_RUNTIME_CLOSURE",
+      "rc9_baseline": "HISTORICAL_NOT_RETESTED_ON_RC9 & SOURCE_VERIFIED",
+      "target_architecture_realization": "Fix all adapter and native-ingress defects and verify split control-plane/data-plane E2E across all bundled dialects.",
+      "linked_items": [
+        "FEAT-002",
+        "FEAT-004",
+        "FEAT-009",
+        "FEAT-013"
+      ]
+    },
+    {
+      "record_kind": "FND",
+      "id": "FND-014",
+      "category": "Cluster Health & Degraded-State Visibility",
+      "title": "DEF-072 / PG-007 / RR-010: False-Green Cluster Status When Data-Plane Nodes Disappear or Valkey Degrades",
+      "epistemic_status": "OPEN_PENDING_TEEP_04_RUNTIME_CLOSURE",
+      "rc9_baseline": "HISTORICAL_NOT_RETESTED_ON_RC9 & SOURCE_VERIFIED",
+      "target_architecture_realization": "Retain STOPPED/STALE node tombstones, enforce minimum DP quorum checks in split topologies, surface Valkey/OTLP degradation banners in OperationsPage (FEAT-095), and execute live Valkey failover reconciliation drills (ARCH-013).",
+      "linked_items": [
+        "ARCH-013",
+        "FEAT-095",
+        "FEAT-151"
+      ]
+    },
+    {
+      "record_kind": "FND",
+      "id": "FND-015",
+      "category": "QA-005 Preserved Partial Defects",
+      "title": "Complete Closure of Remaining 8 Open PARTIAL QA-005 Defects (DEF-020, 027, 028, 036, 044, 050, 060, 077)",
+      "epistemic_status": "OPEN_PENDING_TEEP_04_RUNTIME_CLOSURE",
+      "rc9_baseline": "HISTORICAL_NOT_RETESTED_ON_RC9 (QA-005 Preserved PARTIALs)",
+      "target_architecture_realization": "Close each partial defect alongside its corresponding Console/API feature and add dedicated regression assertions in QA verification suites.",
+      "linked_items": [
+        "FEAT-029",
+        "FEAT-041",
+        "FEAT-067",
+        "FEAT-078",
+        "FEAT-107",
+        "FEAT-121",
+        "FEAT-132"
+      ]
+    },
+    {
+      "record_kind": "FND",
+      "id": "FND-016",
+      "category": "Diagnostics & SSRF Observability",
+      "title": "PG-013 & RR-022: Silent HTTP 200 {valid:false} Provider Probe Failures & Missing SSRF Rejection Telemetry",
+      "epistemic_status": "OPEN_PENDING_TEEP_04_RUNTIME_CLOSURE",
+      "rc9_baseline": "RUNTIME_VERIFIED_SCOPED & SOURCE_VERIFIED",
+      "target_architecture_realization": "Return sanitized CheckDiagnosticCode + remediation guidance in probe responses, render explicit error banners in ProvidersPage (FEAT-012), and emit SSRF rejection metrics/audit events (ARCH-009).",
+      "linked_items": [
+        "ARCH-009",
+        "FEAT-012",
+        "FEAT-049",
+        "FEAT-114",
+        "FEAT-121"
+      ]
+    },
+    {
+      "record_kind": "FND",
+      "id": "FND-017",
+      "category": "Web Console & CLI Product Gaps",
+      "title": "Complete Closure of Carbon Product Gaps PG-001 through PG-014",
+      "epistemic_status": "OPEN_PENDING_TEEP_04_RUNTIME_CLOSURE",
+      "rc9_baseline": "RUNTIME_VERIFIED_SCOPED",
+      "target_architecture_realization": "Verify 14/14 Carbon product gaps resolved with automated Playwright/CLI assertions.",
+      "linked_items": [
+        "FEAT-012",
+        "FEAT-021",
+        "FEAT-038",
+        "FEAT-049",
+        "FEAT-050",
+        "FEAT-058",
+        "FEAT-066",
+        "FEAT-067",
+        "FEAT-070",
+        "FEAT-077",
+        "FEAT-095",
+        "FEAT-120",
+        "FEAT-121",
+        "FEAT-122",
+        "FEAT-123",
+        "FEAT-124"
+      ]
+    },
+    {
+      "record_kind": "FND",
+      "id": "FND-018",
+      "category": "Platform, Browser, DR & Security Assurance",
+      "title": "Preserved Residual Risk & PO Condition Backlog (RR-002..RR-029, COND-PO-01..05)",
+      "epistemic_status": "OPEN_PENDING_TEEP_04_RUNTIME_CLOSURE",
+      "rc9_baseline": "UNVERIFIED_ASSUMPTION / HISTORICAL_NOT_RETESTED_ON_RC9",
+      "target_architecture_realization": "Maintain explicit release-gate tracking across TEEP-03/04 verification campaigns without silent waiver; keep GATE-REL-07 blocked until human PO sign-off.",
+      "linked_items": [
+        "FEAT-036",
+        "FEAT-058",
+        "FEAT-068",
+        "FEAT-069",
+        "FEAT-075",
+        "FEAT-085",
+        "FEAT-096",
+        "FEAT-101",
+        "FEAT-114",
+        "FEAT-149",
+        "NFR-010",
+        "NFR-016",
+        "NFR-017"
+      ]
+    },
+    {
+      "record_kind": "FND",
+      "id": "FND-019",
+      "category": "Configuration & Frontend Asset Hygiene",
+      "title": "Ghost TANPOPO_ADMIN_LISTEN_ADDR Doctor Check Alignment, Unused @fontsource-variable/inter Removal & Stale Governance Copy",
+      "epistemic_status": "OPEN_PENDING_TEEP_04_RUNTIME_CLOSURE",
+      "rc9_baseline": "SOURCE_VERIFIED",
+      "target_architecture_realization": "Wire --admin-listen / TANPOPO_ADMIN_LISTEN_ADDR with 1:1 doctor parity (DEC-CAND-14=A), remove unused @fontsource/figtree from web/console/package.json while retaining offline Google Sans OFL .woff2 (CONF-T03-02), and align AGENTS.md Astryx layout rules per ADR-CAND-15.",
+      "linked_items": [
+        "FEAT-098",
+        "FEAT-119",
+        "FEAT-121",
+        "FEAT-123",
+        "NFR-013",
+        "NFR-015"
+      ]
+    },
+    {
+      "record_kind": "FND",
+      "id": "FND-020",
+      "category": "CI Quality Gates",
+      "title": "Continuous >=4h Fuzzing Harness, Real-Process CLI E2E & Unsigned-Binary Console E2E Gate",
+      "epistemic_status": "OPEN_PENDING_TEEP_04_RUNTIME_CLOSURE",
+      "rc9_baseline": "SOURCE_VERIFIED",
+      "target_architecture_realization": "Add scheduled >=4h fuzzing jobs, real-subprocess CLI E2E, populated-org non-English 320px/375px Playwright checks, and a mandatory unsigned-binary Day-0 quickstart E2E gate.",
+      "linked_items": [
+        "FEAT-061",
+        "FEAT-103",
+        "FEAT-108",
+        "FEAT-119",
+        "NFR-013",
+        "NFR-014",
+        "NFR-016"
+      ]
+    }
+  ]
+}

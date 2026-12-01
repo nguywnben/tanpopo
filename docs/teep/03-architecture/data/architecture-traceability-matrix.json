@@ -1,0 +1,6891 @@
+{
+  "mission": "TEEP-03",
+  "scenario": "SCEN-E",
+  "feature_count": 153,
+  "total_br_count": 419,
+  "unique_brule_count": 60,
+  "unique_ac_count": 480,
+  "rows": [
+    {
+      "feature_id": "FEAT-001",
+      "domain_id": "DOM-01",
+      "domain_name": "Universal AI Gateway",
+      "review_group": "G1",
+      "feature_name": "Unified OpenAI /v1/chat/completions & Streaming Inference Plane",
+      "placement_tier": "CORE_DATA_PLANE",
+      "owning_target_packages": "internal/ingress/{http,native,sse}",
+      "primary_architecture_doc": "07-GATEWAY-PROTOCOLS-REALTIME-MEDIA-AND-ROUTING-ARCHITECTURE.md",
+      "target_wave": "W1",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [
+        "ARCH-004",
+        "ARCH-007",
+        "ARCH-008",
+        "ARCH-017"
+      ],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-05",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-001",
+        "BRULE-002",
+        "BRULE-013",
+        "BRULE-014",
+        "BRULE-017",
+        "BRULE-018",
+        "BRULE-019",
+        "BRULE-025",
+        "BRULE-026"
+      ],
+      "ac_count": 4,
+      "br_ids": [
+        "BR-001-01",
+        "BR-001-02",
+        "BR-001-03"
+      ],
+      "ac_ids": [
+        "AC-001-01",
+        "AC-001-02",
+        "AC-001-03",
+        "AC-001-04"
+      ]
+    },
+    {
+      "feature_id": "FEAT-002",
+      "domain_id": "DOM-01",
+      "domain_name": "Universal AI Gateway",
+      "review_group": "G1",
+      "feature_name": "Native Top-Level Vendor SDK Endpoints (/v1/messages, /v1beta/models/*)",
+      "placement_tier": "CORE_DATA_PLANE",
+      "owning_target_packages": "internal/ingress/{http,native,sse}",
+      "primary_architecture_doc": "07-GATEWAY-PROTOCOLS-REALTIME-MEDIA-AND-ROUTING-ARCHITECTURE.md",
+      "target_wave": "W1",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [
+        "ARCH-004"
+      ],
+      "fnd_ids": [
+        "FND-013"
+      ],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-05",
+      "br_count": 2,
+      "brule_ids": [
+        "BRULE-001",
+        "BRULE-002",
+        "BRULE-013",
+        "BRULE-014",
+        "BRULE-017",
+        "BRULE-019",
+        "BRULE-026",
+        "BRULE-044"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-002-01",
+        "BR-002-02"
+      ],
+      "ac_ids": [
+        "AC-002-01",
+        "AC-002-02",
+        "AC-002-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-003",
+      "domain_id": "DOM-01",
+      "domain_name": "Universal AI Gateway",
+      "review_group": "G1",
+      "feature_name": "Full Agentic /v1/responses Plane & Upward Reasoning+Tools Adaptation",
+      "placement_tier": "HYBRID_CORE_CONTRACT_PLUS_EXTENSION",
+      "owning_target_packages": "internal/ingress/{http,native,sse}",
+      "primary_architecture_doc": "07-GATEWAY-PROTOCOLS-REALTIME-MEDIA-AND-ROUTING-ARCHITECTURE.md",
+      "target_wave": "W1",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-06"
+      ],
+      "arch_ids": [
+        "ARCH-004"
+      ],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-05",
+      "br_count": 2,
+      "brule_ids": [
+        "BRULE-001",
+        "BRULE-002",
+        "BRULE-013",
+        "BRULE-014",
+        "BRULE-019",
+        "BRULE-021",
+        "BRULE-026",
+        "BRULE-036"
+      ],
+      "ac_count": 4,
+      "br_ids": [
+        "BR-003-01",
+        "BR-003-02"
+      ],
+      "ac_ids": [
+        "AC-003-01",
+        "AC-003-02",
+        "AC-003-03",
+        "AC-003-04"
+      ]
+    },
+    {
+      "feature_id": "FEAT-004",
+      "domain_id": "DOM-01",
+      "domain_name": "Universal AI Gateway",
+      "review_group": "G1",
+      "feature_name": "Full-Method & Query-Aware /native/{dialect}/* Passthrough",
+      "placement_tier": "CORE_DATA_PLANE",
+      "owning_target_packages": "internal/ingress/{http,native,sse}",
+      "primary_architecture_doc": "07-GATEWAY-PROTOCOLS-REALTIME-MEDIA-AND-ROUTING-ARCHITECTURE.md",
+      "target_wave": "W1",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [
+        "ARCH-008",
+        "ARCH-017"
+      ],
+      "fnd_ids": [
+        "FND-013"
+      ],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-05",
+      "br_count": 2,
+      "brule_ids": [
+        "BRULE-001",
+        "BRULE-003",
+        "BRULE-013",
+        "BRULE-017",
+        "BRULE-019",
+        "BRULE-026",
+        "BRULE-029",
+        "BRULE-044"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-004-01",
+        "BR-004-02"
+      ],
+      "ac_ids": [
+        "AC-004-01",
+        "AC-004-02",
+        "AC-004-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-005",
+      "domain_id": "DOM-01",
+      "domain_name": "Universal AI Gateway",
+      "review_group": "G1",
+      "feature_name": "Multi-Turn Reasoning Signature & Encrypted State Continuity",
+      "placement_tier": "HYBRID_CORE_CONTRACT_PLUS_EXTENSION",
+      "owning_target_packages": "internal/ingress/{http,native,sse}",
+      "primary_architecture_doc": "07-GATEWAY-PROTOCOLS-REALTIME-MEDIA-AND-ROUTING-ARCHITECTURE.md",
+      "target_wave": "W1",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-06"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-03",
+      "br_count": 2,
+      "brule_ids": [
+        "BRULE-001",
+        "BRULE-002",
+        "BRULE-013",
+        "BRULE-025",
+        "BRULE-029"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-005-01",
+        "BR-005-02"
+      ],
+      "ac_ids": [
+        "AC-005-01",
+        "AC-005-02",
+        "AC-005-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-006",
+      "domain_id": "DOM-01",
+      "domain_name": "Universal AI Gateway",
+      "review_group": "G1",
+      "feature_name": "Payload-Fingerprinted Request Idempotency (Idempotency-Key)",
+      "placement_tier": "CORE_DATA_PLANE",
+      "owning_target_packages": "internal/ingress/{http,native,sse}",
+      "primary_architecture_doc": "07-GATEWAY-PROTOCOLS-REALTIME-MEDIA-AND-ROUTING-ARCHITECTURE.md",
+      "target_wave": "W1",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [
+        "ARCH-001"
+      ],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-05",
+      "br_count": 2,
+      "brule_ids": [
+        "BRULE-011",
+        "BRULE-019",
+        "BRULE-025",
+        "BRULE-030",
+        "BRULE-033",
+        "BRULE-018",
+        "BRULE-014"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-006-01",
+        "BR-006-02"
+      ],
+      "ac_ids": [
+        "AC-006-01",
+        "AC-006-02",
+        "AC-006-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-007",
+      "domain_id": "DOM-01",
+      "domain_name": "Universal AI Gateway",
+      "review_group": "G1",
+      "feature_name": "Deterministic SSE Mid-Stream Error Framing & Usage Accuracy Trailers",
+      "placement_tier": "CORE_DATA_PLANE",
+      "owning_target_packages": "internal/ingress/{http,native,sse}",
+      "primary_architecture_doc": "07-GATEWAY-PROTOCOLS-REALTIME-MEDIA-AND-ROUTING-ARCHITECTURE.md",
+      "target_wave": "W1",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [
+        "ARCH-017"
+      ],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-05",
+      "br_count": 2,
+      "brule_ids": [
+        "BRULE-014",
+        "BRULE-017",
+        "BRULE-018",
+        "BRULE-027",
+        "BRULE-028",
+        "BRULE-044"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-007-01",
+        "BR-007-02"
+      ],
+      "ac_ids": [
+        "AC-007-01",
+        "AC-007-02",
+        "AC-007-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-008",
+      "domain_id": "DOM-01",
+      "domain_name": "Universal AI Gateway",
+      "review_group": "G1",
+      "feature_name": "Specialized /v1/fim/completions, /v1/decisions & /v1/moderations Endpoints",
+      "placement_tier": "HYBRID_CORE_CONTRACT_PLUS_EXTENSION",
+      "owning_target_packages": "internal/ingress/{http,native,sse}",
+      "primary_architecture_doc": "07-GATEWAY-PROTOCOLS-REALTIME-MEDIA-AND-ROUTING-ARCHITECTURE.md",
+      "target_wave": "W1",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-05",
+      "br_count": 2,
+      "brule_ids": [
+        "BRULE-001",
+        "BRULE-002",
+        "BRULE-007",
+        "BRULE-009",
+        "BRULE-013",
+        "BRULE-017",
+        "BRULE-026"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-008-01",
+        "BR-008-02"
+      ],
+      "ac_ids": [
+        "AC-008-01",
+        "AC-008-02",
+        "AC-008-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-009",
+      "domain_id": "DOM-02",
+      "domain_name": "Provider Management",
+      "review_group": "G1",
+      "feature_name": "Hardened Official First-Party Provider Adapters",
+      "placement_tier": "OFFICIAL_BUNDLED_EXTENSION",
+      "owning_target_packages": "internal/provider/catalog;internal/security/broker;extensions/official/*",
+      "primary_architecture_doc": "07-GATEWAY-PROTOCOLS-REALTIME-MEDIA-AND-ROUTING-ARCHITECTURE.md",
+      "target_wave": "W1",
+      "proposed_adr_ids": [
+        "ADR-CAND-04"
+      ],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-04"
+      ],
+      "arch_ids": [
+        "ARCH-008",
+        "ARCH-014",
+        "ARCH-015",
+        "ARCH-017"
+      ],
+      "fnd_ids": [
+        "FND-003",
+        "FND-013"
+      ],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-18",
+      "br_count": 2,
+      "brule_ids": [
+        "BRULE-001",
+        "BRULE-003",
+        "BRULE-012",
+        "BRULE-013",
+        "BRULE-044",
+        "BRULE-046"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-009-01",
+        "BR-009-02"
+      ],
+      "ac_ids": [
+        "AC-009-01",
+        "AC-009-02",
+        "AC-009-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-010",
+      "domain_id": "DOM-02",
+      "domain_name": "Provider Management",
+      "review_group": "G1",
+      "feature_name": "Expanded Cloud, Sovereign & Self-Hosted GPU Adapter Suite",
+      "placement_tier": "OFFICIAL_BUNDLED_EXTENSION",
+      "owning_target_packages": "internal/provider/catalog;internal/security/broker;extensions/official/*",
+      "primary_architecture_doc": "07-GATEWAY-PROTOCOLS-REALTIME-MEDIA-AND-ROUTING-ARCHITECTURE.md",
+      "target_wave": "W1",
+      "proposed_adr_ids": [
+        "ADR-CAND-04"
+      ],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-04"
+      ],
+      "arch_ids": [
+        "ARCH-014",
+        "ARCH-015"
+      ],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-18",
+      "br_count": 2,
+      "brule_ids": [
+        "BRULE-001",
+        "BRULE-003",
+        "BRULE-012",
+        "BRULE-013",
+        "BRULE-017",
+        "BRULE-024",
+        "BRULE-044",
+        "BRULE-046"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-010-01",
+        "BR-010-02"
+      ],
+      "ac_ids": [
+        "AC-010-01",
+        "AC-010-02",
+        "AC-010-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-011",
+      "domain_id": "DOM-02",
+      "domain_name": "Provider Management",
+      "review_group": "G1",
+      "feature_name": "Curated Provider & Self-Hosted Inference Setup Templates",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "internal/provider/catalog;internal/security/broker;extensions/official/*",
+      "primary_architecture_doc": "07-GATEWAY-PROTOCOLS-REALTIME-MEDIA-AND-ROUTING-ARCHITECTURE.md",
+      "target_wave": "W1",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [
+        "FND-010"
+      ],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-01",
+      "br_count": 2,
+      "brule_ids": [
+        "BRULE-003",
+        "BRULE-004",
+        "BRULE-005",
+        "BRULE-029",
+        "BRULE-034",
+        "BRULE-050",
+        "BRULE-054"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-011-01",
+        "BR-011-02"
+      ],
+      "ac_ids": [
+        "AC-011-01",
+        "AC-011-02",
+        "AC-011-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-012",
+      "domain_id": "DOM-02",
+      "domain_name": "Provider Management",
+      "review_group": "G1",
+      "feature_name": "Blind Two-Phase Connection Probing & Actionable Failure Diagnostics",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "internal/provider/catalog;internal/security/broker;extensions/official/*",
+      "primary_architecture_doc": "07-GATEWAY-PROTOCOLS-REALTIME-MEDIA-AND-ROUTING-ARCHITECTURE.md",
+      "target_wave": "W1",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [
+        "ARCH-004",
+        "ARCH-008",
+        "ARCH-009"
+      ],
+      "fnd_ids": [
+        "FND-016",
+        "FND-017"
+      ],
+      "nfr_ids": [],
+      "innovation_ids": [
+        "INN-09"
+      ],
+      "lifecycle_id": "LC-01",
+      "br_count": 2,
+      "brule_ids": [
+        "BRULE-003",
+        "BRULE-004",
+        "BRULE-005",
+        "BRULE-030",
+        "BRULE-044",
+        "BRULE-050"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-012-01",
+        "BR-012-02"
+      ],
+      "ac_ids": [
+        "AC-012-01",
+        "AC-012-02",
+        "AC-012-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-013",
+      "domain_id": "DOM-02",
+      "domain_name": "Provider Management",
+      "review_group": "G1",
+      "feature_name": "Multi-Mode Outbound Provider Authentication (SigV4, Entra ID, mTLS, OAuth 2.1, Outbound WIF)",
+      "placement_tier": "HYBRID_CORE_CONTRACT_PLUS_EXTENSION",
+      "owning_target_packages": "internal/provider/catalog;internal/security/broker;extensions/official/*",
+      "primary_architecture_doc": "07-GATEWAY-PROTOCOLS-REALTIME-MEDIA-AND-ROUTING-ARCHITECTURE.md",
+      "target_wave": "W1",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-01",
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [
+        "ARCH-004",
+        "ARCH-008"
+      ],
+      "fnd_ids": [
+        "FND-004",
+        "FND-013"
+      ],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-01",
+      "br_count": 2,
+      "brule_ids": [
+        "BRULE-003",
+        "BRULE-004",
+        "BRULE-012",
+        "BRULE-028",
+        "BRULE-029",
+        "BRULE-044",
+        "BRULE-054"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-013-01",
+        "BR-013-02"
+      ],
+      "ac_ids": [
+        "AC-013-01",
+        "AC-013-02",
+        "AC-013-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-014",
+      "domain_id": "DOM-02",
+      "domain_name": "Provider Management",
+      "review_group": "G1",
+      "feature_name": "Complete Provider Connection Lifecycle, Org/Project Sharing & Endpoint Drain/Retirement",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "internal/provider/catalog;internal/security/broker;extensions/official/*",
+      "primary_architecture_doc": "07-GATEWAY-PROTOCOLS-REALTIME-MEDIA-AND-ROUTING-ARCHITECTURE.md",
+      "target_wave": "W1",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [
+        "ARCH-004"
+      ],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-01",
+      "br_count": 2,
+      "brule_ids": [
+        "BRULE-006",
+        "BRULE-013",
+        "BRULE-028",
+        "BRULE-029",
+        "BRULE-031",
+        "BRULE-049",
+        "BRULE-051",
+        "BRULE-053"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-014-01",
+        "BR-014-02"
+      ],
+      "ac_ids": [
+        "AC-014-01",
+        "AC-014-02",
+        "AC-014-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-015",
+      "domain_id": "DOM-02",
+      "domain_name": "Provider Management",
+      "review_group": "G1",
+      "feature_name": "In-Place Vault Secret Rotation, OCI_REGISTRY_AUTH & Consumer Dependency Tracking",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "internal/provider/catalog;internal/security/broker;extensions/official/*",
+      "primary_architecture_doc": "07-GATEWAY-PROTOCOLS-REALTIME-MEDIA-AND-ROUTING-ARCHITECTURE.md",
+      "target_wave": "W1",
+      "proposed_adr_ids": [
+        "ADR-CAND-21"
+      ],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-21"
+      ],
+      "arch_ids": [
+        "ARCH-004",
+        "ARCH-008"
+      ],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-09",
+      "br_count": 2,
+      "brule_ids": [
+        "BRULE-004",
+        "BRULE-028",
+        "BRULE-031",
+        "BRULE-044",
+        "BRULE-049",
+        "BRULE-053",
+        "BRULE-054"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-015-01",
+        "BR-015-02"
+      ],
+      "ac_ids": [
+        "AC-015-01",
+        "AC-015-02",
+        "AC-015-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-016",
+      "domain_id": "DOM-02",
+      "domain_name": "Provider Management",
+      "review_group": "G1",
+      "feature_name": "Provisioned Throughput (PTU / Reserved Tier) Capacity Modeling & PAYG Spillover",
+      "placement_tier": "CORE_DATA_PLANE",
+      "owning_target_packages": "internal/provider/catalog;internal/security/broker;extensions/official/*",
+      "primary_architecture_doc": "07-GATEWAY-PROTOCOLS-REALTIME-MEDIA-AND-ROUTING-ARCHITECTURE.md",
+      "target_wave": "W1",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-02",
+      "br_count": 2,
+      "brule_ids": [
+        "BRULE-001",
+        "BRULE-013",
+        "BRULE-014",
+        "BRULE-016",
+        "BRULE-017",
+        "BRULE-019",
+        "BRULE-020"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-016-01",
+        "BR-016-02"
+      ],
+      "ac_ids": [
+        "AC-016-01",
+        "AC-016-02",
+        "AC-016-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-017",
+      "domain_id": "DOM-03",
+      "domain_name": "Model Intelligence",
+      "review_group": "G1",
+      "feature_name": "High-Precision Multimodal & Tiered Rate-Card Modeling (USD/1M Dual-Unit UX)",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "internal/pkg/fixedpoint;internal/finops/pricing;internal/provider/catalog",
+      "primary_architecture_doc": "06-FINOPS-ARITHMETIC-ADMISSION-SETTLEMENT-AND-RECONCILIATION.md",
+      "target_wave": "W1",
+      "proposed_adr_ids": [
+        "ADR-CAND-08"
+      ],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-08"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-02",
+      "br_count": 2,
+      "brule_ids": [
+        "BRULE-006",
+        "BRULE-007",
+        "BRULE-009",
+        "BRULE-017",
+        "BRULE-019",
+        "BRULE-050"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-017-01",
+        "BR-017-02"
+      ],
+      "ac_ids": [
+        "AC-017-01",
+        "AC-017-02",
+        "AC-017-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-018",
+      "domain_id": "DOM-03",
+      "domain_name": "Model Intelligence",
+      "review_group": "G1",
+      "feature_name": "Signed Offline Model Intelligence Packs & Opt-In Sanitized Catalog Sync",
+      "placement_tier": "HYBRID_CORE_CONTRACT_PLUS_EXTENSION",
+      "owning_target_packages": "internal/provider/catalog;internal/ops/replay",
+      "primary_architecture_doc": "07-GATEWAY-PROTOCOLS-REALTIME-MEDIA-AND-ROUTING-ARCHITECTURE.md",
+      "target_wave": "W1",
+      "proposed_adr_ids": [
+        "ADR-CAND-04",
+        "ADR-CAND-08"
+      ],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-04",
+        "DEC-CAND-08"
+      ],
+      "arch_ids": [
+        "ARCH-015"
+      ],
+      "fnd_ids": [],
+      "nfr_ids": [
+        "NFR-012"
+      ],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-18",
+      "br_count": 2,
+      "brule_ids": [
+        "BRULE-005",
+        "BRULE-006",
+        "BRULE-007",
+        "BRULE-046",
+        "BRULE-050",
+        "BRULE-056"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-018-01",
+        "BR-018-02"
+      ],
+      "ac_ids": [
+        "AC-018-01",
+        "AC-018-02",
+        "AC-018-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-019",
+      "domain_id": "DOM-03",
+      "domain_name": "Model Intelligence",
+      "review_group": "G1",
+      "feature_name": "BlindBroker Account-Authenticated Model Discovery & 1-Click Bulk Onboarding",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "internal/provider/catalog;internal/ops/replay",
+      "primary_architecture_doc": "07-GATEWAY-PROTOCOLS-REALTIME-MEDIA-AND-ROUTING-ARCHITECTURE.md",
+      "target_wave": "W1",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [
+        "ARCH-008"
+      ],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-02",
+      "br_count": 2,
+      "brule_ids": [
+        "BRULE-004",
+        "BRULE-005",
+        "BRULE-006",
+        "BRULE-007",
+        "BRULE-013",
+        "BRULE-044"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-019-01",
+        "BR-019-02"
+      ],
+      "ac_ids": [
+        "AC-019-01",
+        "AC-019-02",
+        "AC-019-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-020",
+      "domain_id": "DOM-03",
+      "domain_name": "Model Intelligence",
+      "review_group": "G1",
+      "feature_name": "4-Layer Catalog Precedence, Sticky Enterprise Rate Overrides & Price Provenance",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "internal/provider/catalog;internal/ops/replay",
+      "primary_architecture_doc": "07-GATEWAY-PROTOCOLS-REALTIME-MEDIA-AND-ROUTING-ARCHITECTURE.md",
+      "target_wave": "W1",
+      "proposed_adr_ids": [
+        "ADR-CAND-08"
+      ],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-08"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-02",
+      "br_count": 2,
+      "brule_ids": [
+        "BRULE-005",
+        "BRULE-006",
+        "BRULE-007",
+        "BRULE-017",
+        "BRULE-030",
+        "BRULE-031",
+        "BRULE-035"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-020-01",
+        "BR-020-02"
+      ],
+      "ac_ids": [
+        "AC-020-01",
+        "AC-020-02",
+        "AC-020-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-021",
+      "domain_id": "DOM-03",
+      "domain_name": "Model Intelligence",
+      "review_group": "G1",
+      "feature_name": "Complete Logical Model & Deployment Lifecycle (Edit, Versioned Rates, Deprecate & Retire)",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "internal/provider/catalog;internal/ops/replay",
+      "primary_architecture_doc": "07-GATEWAY-PROTOCOLS-REALTIME-MEDIA-AND-ROUTING-ARCHITECTURE.md",
+      "target_wave": "W1",
+      "proposed_adr_ids": [
+        "ADR-CAND-21"
+      ],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-21"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [
+        "FND-017"
+      ],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-02",
+      "br_count": 2,
+      "brule_ids": [
+        "BRULE-001",
+        "BRULE-005",
+        "BRULE-006",
+        "BRULE-031",
+        "BRULE-049",
+        "BRULE-051",
+        "BRULE-053"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-021-01",
+        "BR-021-02"
+      ],
+      "ac_ids": [
+        "AC-021-01",
+        "AC-021-02",
+        "AC-021-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-022",
+      "domain_id": "DOM-03",
+      "domain_name": "Model Intelligence",
+      "review_group": "G1",
+      "feature_name": "Automated Model Deprecation Monitoring & Capability-Verified Migration Advisor",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "internal/provider/catalog;internal/ops/replay",
+      "primary_architecture_doc": "07-GATEWAY-PROTOCOLS-REALTIME-MEDIA-AND-ROUTING-ARCHITECTURE.md",
+      "target_wave": "W1",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-10"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [
+        "INN-02"
+      ],
+      "lifecycle_id": "LC-02",
+      "br_count": 2,
+      "brule_ids": [
+        "BRULE-001",
+        "BRULE-005",
+        "BRULE-013",
+        "BRULE-015",
+        "BRULE-041",
+        "BRULE-048",
+        "BRULE-052"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-022-01",
+        "BR-022-02"
+      ],
+      "ac_ids": [
+        "AC-022-01",
+        "AC-022-02",
+        "AC-022-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-023",
+      "domain_id": "DOM-03",
+      "domain_name": "Model Intelligence",
+      "review_group": "G1",
+      "feature_name": "Model Weights License & Jurisdictional Compliance Gate",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "internal/provider/catalog;internal/ops/replay",
+      "primary_architecture_doc": "07-GATEWAY-PROTOCOLS-REALTIME-MEDIA-AND-ROUTING-ARCHITECTURE.md",
+      "target_wave": "W1",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-02",
+      "br_count": 2,
+      "brule_ids": [
+        "BRULE-003",
+        "BRULE-013",
+        "BRULE-029",
+        "BRULE-031",
+        "BRULE-034",
+        "BRULE-035"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-023-01",
+        "BR-023-02"
+      ],
+      "ac_ids": [
+        "AC-023-01",
+        "AC-023-02",
+        "AC-023-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-024",
+      "domain_id": "DOM-04",
+      "domain_name": "Routing and Orchestration",
+      "review_group": "G2",
+      "feature_name": "Deterministic 6-Step Route Resolution, Weighted Balancing & Monotonic Residency Narrowing",
+      "placement_tier": "CORE_DATA_PLANE",
+      "owning_target_packages": "internal/routing/{resolver,failover};internal/policy/engine",
+      "primary_architecture_doc": "07-GATEWAY-PROTOCOLS-REALTIME-MEDIA-AND-ROUTING-ARCHITECTURE.md",
+      "target_wave": "W1",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [
+        "ARCH-006",
+        "ARCH-007"
+      ],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-03",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-013",
+        "BRULE-001",
+        "BRULE-005",
+        "BRULE-014",
+        "BRULE-029",
+        "BRULE-034",
+        "BRULE-049",
+        "BRULE-054"
+      ],
+      "ac_count": 4,
+      "br_ids": [
+        "BR-024-01",
+        "BR-024-02",
+        "BR-024-03"
+      ],
+      "ac_ids": [
+        "AC-024-01",
+        "AC-024-02",
+        "AC-024-03",
+        "AC-024-04"
+      ]
+    },
+    {
+      "feature_id": "FEAT-025",
+      "domain_id": "DOM-04",
+      "domain_name": "Routing and Orchestration",
+      "review_group": "G2",
+      "feature_name": "Dual-Mode Prefix & GPU KV-Cache Affinity Routing",
+      "placement_tier": "CORE_DATA_PLANE",
+      "owning_target_packages": "internal/routing/{resolver,failover};internal/policy/engine",
+      "primary_architecture_doc": "07-GATEWAY-PROTOCOLS-REALTIME-MEDIA-AND-ROUTING-ARCHITECTURE.md",
+      "target_wave": "W1",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [
+        "INN-07"
+      ],
+      "lifecycle_id": "LC-03",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-024",
+        "BRULE-013",
+        "BRULE-016",
+        "BRULE-025",
+        "BRULE-049",
+        "BRULE-054"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-025-01",
+        "BR-025-02",
+        "BR-025-03"
+      ],
+      "ac_ids": [
+        "AC-025-01",
+        "AC-025-02",
+        "AC-025-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-026",
+      "domain_id": "DOM-04",
+      "domain_name": "Routing and Orchestration",
+      "review_group": "G2",
+      "feature_name": "TTFT / TPOT SLO-Aware & Multi-Objective Dynamic Route Scoring",
+      "placement_tier": "CORE_DATA_PLANE",
+      "owning_target_packages": "internal/routing/{resolver,failover};internal/policy/engine",
+      "primary_architecture_doc": "07-GATEWAY-PROTOCOLS-REALTIME-MEDIA-AND-ROUTING-ARCHITECTURE.md",
+      "target_wave": "W1",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-03",
+      "br_count": 2,
+      "brule_ids": [
+        "BRULE-013",
+        "BRULE-014",
+        "BRULE-017",
+        "BRULE-025",
+        "BRULE-049",
+        "BRULE-054"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-026-01",
+        "BR-026-02"
+      ],
+      "ac_ids": [
+        "AC-026-01",
+        "AC-026-02",
+        "AC-026-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-027",
+      "domain_id": "DOM-04",
+      "domain_name": "Routing and Orchestration",
+      "review_group": "G2",
+      "feature_name": "Conditional Attribute/Header Routing, Progressive Canary Splits & Shadow Mirroring",
+      "placement_tier": "CORE_DATA_PLANE",
+      "owning_target_packages": "internal/routing/{resolver,failover};internal/policy/engine",
+      "primary_architecture_doc": "07-GATEWAY-PROTOCOLS-REALTIME-MEDIA-AND-ROUTING-ARCHITECTURE.md",
+      "target_wave": "W1",
+      "proposed_adr_ids": [
+        "ADR-CAND-09"
+      ],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-09"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-03",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-013",
+        "BRULE-015",
+        "BRULE-016",
+        "BRULE-017",
+        "BRULE-026",
+        "BRULE-029",
+        "BRULE-031",
+        "BRULE-052",
+        "BRULE-053",
+        "BRULE-018"
+      ],
+      "ac_count": 4,
+      "br_ids": [
+        "BR-027-01",
+        "BR-027-02",
+        "BR-027-03"
+      ],
+      "ac_ids": [
+        "AC-027-01",
+        "AC-027-02",
+        "AC-027-03",
+        "AC-027-04"
+      ]
+    },
+    {
+      "feature_id": "FEAT-028",
+      "domain_id": "DOM-04",
+      "domain_name": "Routing and Orchestration",
+      "review_group": "G2",
+      "feature_name": "Sandboxed Custom ROUTING_STRATEGY Extension Plugins",
+      "placement_tier": "HYBRID_CORE_CONTRACT_PLUS_EXTENSION",
+      "owning_target_packages": "internal/routing/{resolver,failover};internal/policy/engine",
+      "primary_architecture_doc": "07-GATEWAY-PROTOCOLS-REALTIME-MEDIA-AND-ROUTING-ARCHITECTURE.md",
+      "target_wave": "W1",
+      "proposed_adr_ids": [
+        "ADR-CAND-11"
+      ],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-11"
+      ],
+      "arch_ids": [
+        "ARCH-014"
+      ],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-18",
+      "br_count": 2,
+      "brule_ids": [
+        "BRULE-013",
+        "BRULE-044",
+        "BRULE-046",
+        "BRULE-047",
+        "BRULE-049",
+        "BRULE-054"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-028-01",
+        "BR-028-02"
+      ],
+      "ac_ids": [
+        "AC-028-01",
+        "AC-028-02",
+        "AC-028-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-029",
+      "domain_id": "DOM-04",
+      "domain_name": "Routing and Orchestration",
+      "review_group": "G2",
+      "feature_name": "Live Route Explain == Select Equivalence, Per-Route Residency UI & Tiered Capability Warnings",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "internal/routing/{resolver,failover};internal/policy/engine",
+      "primary_architecture_doc": "07-GATEWAY-PROTOCOLS-REALTIME-MEDIA-AND-ROUTING-ARCHITECTURE.md",
+      "target_wave": "W1",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [
+        "FND-015"
+      ],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-03",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-013",
+        "BRULE-001",
+        "BRULE-005",
+        "BRULE-025",
+        "BRULE-029",
+        "BRULE-030",
+        "BRULE-049",
+        "BRULE-050",
+        "BRULE-060"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-029-01",
+        "BR-029-02",
+        "BR-029-03"
+      ],
+      "ac_ids": [
+        "AC-029-01",
+        "AC-029-02",
+        "AC-029-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-030",
+      "domain_id": "DOM-04",
+      "domain_name": "Routing and Orchestration",
+      "review_group": "G2",
+      "feature_name": "Hybrid On-Prem GPU (vLLM / llm-d / SGLang) to Residency-Compliant Cloud Bursting",
+      "placement_tier": "CORE_DATA_PLANE",
+      "owning_target_packages": "internal/routing/{resolver,failover};internal/policy/engine",
+      "primary_architecture_doc": "07-GATEWAY-PROTOCOLS-REALTIME-MEDIA-AND-ROUTING-ARCHITECTURE.md",
+      "target_wave": "W1",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-03",
+      "br_count": 2,
+      "brule_ids": [
+        "BRULE-013",
+        "BRULE-016",
+        "BRULE-017",
+        "BRULE-019",
+        "BRULE-029",
+        "BRULE-058"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-030-01",
+        "BR-030-02"
+      ],
+      "ac_ids": [
+        "AC-030-01",
+        "AC-030-02",
+        "AC-030-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-031",
+      "domain_id": "DOM-04",
+      "domain_name": "Routing and Orchestration",
+      "review_group": "G2",
+      "feature_name": "Automatic Cross-Dialect Failover Adaptation Under Zero-Silent-Downgrade (CT-08)",
+      "placement_tier": "CORE_DATA_PLANE",
+      "owning_target_packages": "internal/routing/{resolver,failover};internal/policy/engine",
+      "primary_architecture_doc": "07-GATEWAY-PROTOCOLS-REALTIME-MEDIA-AND-ROUTING-ARCHITECTURE.md",
+      "target_wave": "W1",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-03",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-001",
+        "BRULE-013",
+        "BRULE-014",
+        "BRULE-017",
+        "BRULE-019",
+        "BRULE-026",
+        "BRULE-049",
+        "BRULE-018"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-031-01",
+        "BR-031-02",
+        "BR-031-03"
+      ],
+      "ac_ids": [
+        "AC-031-01",
+        "AC-031-02",
+        "AC-031-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-032",
+      "domain_id": "DOM-05",
+      "domain_name": "Reliability Engineering",
+      "review_group": "G2",
+      "feature_name": "Cluster-Coordinated Circuit Breakers (SM-04), Retry-After Cooldowns & Semantic Stall Probing",
+      "placement_tier": "CORE_DATA_PLANE",
+      "owning_target_packages": "internal/routing/{breaker,failover};internal/ratelimit;cmd/tanpopo",
+      "primary_architecture_doc": "07-GATEWAY-PROTOCOLS-REALTIME-MEDIA-AND-ROUTING-ARCHITECTURE.md",
+      "target_wave": "W1",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-02",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-014",
+        "BRULE-013",
+        "BRULE-025",
+        "BRULE-048",
+        "BRULE-049",
+        "BRULE-058"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-032-01",
+        "BR-032-02",
+        "BR-032-03"
+      ],
+      "ac_ids": [
+        "AC-032-01",
+        "AC-032-02",
+        "AC-032-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-033",
+      "domain_id": "DOM-05",
+      "domain_name": "Reliability Engineering",
+      "review_group": "G2",
+      "feature_name": "End-to-End Request, First-Token (TTFT), Idle-Chunk & X-Tanpopo-Timeout-Ms Deadlines",
+      "placement_tier": "CORE_DATA_PLANE",
+      "owning_target_packages": "internal/routing/{breaker,failover};internal/ratelimit;cmd/tanpopo",
+      "primary_architecture_doc": "07-GATEWAY-PROTOCOLS-REALTIME-MEDIA-AND-ROUTING-ARCHITECTURE.md",
+      "target_wave": "W1",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [
+        "FND-004"
+      ],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-03",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-014",
+        "BRULE-017",
+        "BRULE-018",
+        "BRULE-029",
+        "BRULE-049",
+        "BRULE-060"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-033-01",
+        "BR-033-02",
+        "BR-033-03"
+      ],
+      "ac_ids": [
+        "AC-033-01",
+        "AC-033-02",
+        "AC-033-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-034",
+      "domain_id": "DOM-05",
+      "domain_name": "Reliability Engineering",
+      "review_group": "G2",
+      "feature_name": "Hierarchical Tenant Rate/Token/Byte Bulkheads & Priority Concurrency Load Shedding",
+      "placement_tier": "CORE_DATA_PLANE",
+      "owning_target_packages": "internal/routing/{breaker,failover};internal/ratelimit;cmd/tanpopo",
+      "primary_architecture_doc": "07-GATEWAY-PROTOCOLS-REALTIME-MEDIA-AND-ROUTING-ARCHITECTURE.md",
+      "target_wave": "W1",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [],
+      "nfr_ids": [
+        "NFR-004"
+      ],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-20",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-016",
+        "BRULE-013",
+        "BRULE-014",
+        "BRULE-029",
+        "BRULE-030",
+        "BRULE-049",
+        "BRULE-058"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-034-01",
+        "BR-034-02",
+        "BR-034-03"
+      ],
+      "ac_ids": [
+        "AC-034-01",
+        "AC-034-02",
+        "AC-034-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-035",
+      "domain_id": "DOM-05",
+      "domain_name": "Reliability Engineering",
+      "review_group": "G2",
+      "feature_name": "Budget-Safe Pre-First-Token Speculative Request Hedging",
+      "placement_tier": "CORE_DATA_PLANE",
+      "owning_target_packages": "internal/routing/{breaker,failover};internal/ratelimit;cmd/tanpopo",
+      "primary_architecture_doc": "07-GATEWAY-PROTOCOLS-REALTIME-MEDIA-AND-ROUTING-ARCHITECTURE.md",
+      "target_wave": "W1",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [
+        "INN-07"
+      ],
+      "lifecycle_id": "LC-03",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-015",
+        "BRULE-013",
+        "BRULE-014",
+        "BRULE-017",
+        "BRULE-018",
+        "BRULE-019",
+        "BRULE-026"
+      ],
+      "ac_count": 4,
+      "br_ids": [
+        "BR-035-01",
+        "BR-035-02",
+        "BR-035-03"
+      ],
+      "ac_ids": [
+        "AC-035-01",
+        "AC-035-02",
+        "AC-035-03",
+        "AC-035-04"
+      ]
+    },
+    {
+      "feature_id": "FEAT-036",
+      "domain_id": "DOM-05",
+      "domain_name": "Reliability Engineering",
+      "review_group": "G2",
+      "feature_name": "Zero-Drop Rolling Upgrade Readiness Fencing & Active Stream Drain",
+      "placement_tier": "CORE_DATA_PLANE",
+      "owning_target_packages": "internal/routing/{breaker,failover};internal/ratelimit;cmd/tanpopo",
+      "primary_architecture_doc": "07-GATEWAY-PROTOCOLS-REALTIME-MEDIA-AND-ROUTING-ARCHITECTURE.md",
+      "target_wave": "W1",
+      "proposed_adr_ids": [
+        "ADR-CAND-23"
+      ],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-23"
+      ],
+      "arch_ids": [
+        "ARCH-002",
+        "ARCH-005",
+        "ARCH-012"
+      ],
+      "fnd_ids": [
+        "FND-018"
+      ],
+      "nfr_ids": [
+        "NFR-010"
+      ],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-21",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-014",
+        "BRULE-017",
+        "BRULE-018",
+        "BRULE-019",
+        "BRULE-049",
+        "BRULE-060"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-036-01",
+        "BR-036-02",
+        "BR-036-03"
+      ],
+      "ac_ids": [
+        "AC-036-01",
+        "AC-036-02",
+        "AC-036-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-037",
+      "domain_id": "DOM-06",
+      "domain_name": "AI FinOps",
+      "review_group": "G2",
+      "feature_name": "Two-Phase Pre-Request Budget Reservation, Streaming Delta Holds & Exact Settlement",
+      "placement_tier": "CORE_DATA_PLANE",
+      "owning_target_packages": "internal/pkg/fixedpoint;internal/finops/{pricing,ledger,rollup}",
+      "primary_architecture_doc": "06-FINOPS-ARITHMETIC-ADMISSION-SETTLEMENT-AND-RECONCILIATION.md",
+      "target_wave": "W1",
+      "proposed_adr_ids": [
+        "ADR-CAND-08",
+        "ADR-CAND-22"
+      ],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-08",
+        "DEC-CAND-22"
+      ],
+      "arch_ids": [
+        "ARCH-002",
+        "ARCH-005",
+        "ARCH-013"
+      ],
+      "fnd_ids": [],
+      "nfr_ids": [
+        "NFR-006"
+      ],
+      "innovation_ids": [
+        "INN-06"
+      ],
+      "lifecycle_id": "LC-05",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-017",
+        "BRULE-018",
+        "BRULE-019",
+        "BRULE-006",
+        "BRULE-007",
+        "BRULE-010",
+        "BRULE-033",
+        "BRULE-053"
+      ],
+      "ac_count": 4,
+      "br_ids": [
+        "BR-037-01",
+        "BR-037-02",
+        "BR-037-03"
+      ],
+      "ac_ids": [
+        "AC-037-01",
+        "AC-037-02",
+        "AC-037-03",
+        "AC-037-04"
+      ]
+    },
+    {
+      "feature_id": "FEAT-038",
+      "domain_id": "DOM-06",
+      "domain_name": "AI FinOps",
+      "review_group": "G2",
+      "feature_name": "Hierarchical Multi-Scope Budgets, Burn-Rate Forecasting & Budget Lifecycle Delete",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "internal/pkg/fixedpoint;internal/finops/{pricing,ledger,rollup}",
+      "primary_architecture_doc": "06-FINOPS-ARITHMETIC-ADMISSION-SETTLEMENT-AND-RECONCILIATION.md",
+      "target_wave": "W1",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-01",
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [
+        "ARCH-002"
+      ],
+      "fnd_ids": [
+        "FND-017"
+      ],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-05",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-019",
+        "BRULE-023",
+        "BRULE-017",
+        "BRULE-029",
+        "BRULE-030",
+        "BRULE-031",
+        "BRULE-034",
+        "BRULE-048",
+        "BRULE-049",
+        "BRULE-050",
+        "BRULE-060"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-038-01",
+        "BR-038-02",
+        "BR-038-03"
+      ],
+      "ac_ids": [
+        "AC-038-01",
+        "AC-038-02",
+        "AC-038-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-039",
+      "domain_id": "DOM-06",
+      "domain_name": "AI FinOps",
+      "review_group": "G2",
+      "feature_name": "Automated Budget Period Rollover, Timezone-Safe Attribution & Custom Date-Range Explorer",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "internal/pkg/fixedpoint;internal/finops/{pricing,ledger,rollup}",
+      "primary_architecture_doc": "06-FINOPS-ARITHMETIC-ADMISSION-SETTLEMENT-AND-RECONCILIATION.md",
+      "target_wave": "W1",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [
+        "ARCH-003"
+      ],
+      "fnd_ids": [
+        "FND-005"
+      ],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-05",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-019",
+        "BRULE-017",
+        "BRULE-049",
+        "BRULE-050",
+        "BRULE-060"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-039-01",
+        "BR-039-02",
+        "BR-039-03"
+      ],
+      "ac_ids": [
+        "AC-039-01",
+        "AC-039-02",
+        "AC-039-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-040",
+      "domain_id": "DOM-06",
+      "domain_name": "AI FinOps",
+      "review_group": "G2",
+      "feature_name": "Conditional Multi-Tier Pricing Evaluation (Cache TTLs, Context Cliffs, Service Tiers & GPU Amortization)",
+      "placement_tier": "CORE_DATA_PLANE",
+      "owning_target_packages": "internal/pkg/fixedpoint;internal/finops/{pricing,ledger,rollup}",
+      "primary_architecture_doc": "06-FINOPS-ARITHMETIC-ADMISSION-SETTLEMENT-AND-RECONCILIATION.md",
+      "target_wave": "W1",
+      "proposed_adr_ids": [
+        "ADR-CAND-08"
+      ],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-08"
+      ],
+      "arch_ids": [
+        "ARCH-003"
+      ],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-02",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-006",
+        "BRULE-007",
+        "BRULE-017",
+        "BRULE-019",
+        "BRULE-049",
+        "BRULE-052",
+        "BRULE-020"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-040-01",
+        "BR-040-02",
+        "BR-040-03"
+      ],
+      "ac_ids": [
+        "AC-040-01",
+        "AC-040-02",
+        "AC-040-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-041",
+      "domain_id": "DOM-06",
+      "domain_name": "AI FinOps",
+      "review_group": "G2",
+      "feature_name": "Cost-Center Attribution, Internal Platform Markups & FOCUS 1.1 Chargeback Export",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "internal/pkg/fixedpoint;internal/finops/{pricing,ledger,rollup}",
+      "primary_architecture_doc": "06-FINOPS-ARITHMETIC-ADMISSION-SETTLEMENT-AND-RECONCILIATION.md",
+      "target_wave": "W1",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-01",
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [
+        "ARCH-003"
+      ],
+      "fnd_ids": [
+        "FND-005",
+        "FND-015"
+      ],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-05",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-020",
+        "BRULE-017",
+        "BRULE-030",
+        "BRULE-034",
+        "BRULE-049",
+        "BRULE-050",
+        "BRULE-060"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-041-01",
+        "BR-041-02",
+        "BR-041-03"
+      ],
+      "ac_ids": [
+        "AC-041-01",
+        "AC-041-02",
+        "AC-041-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-042",
+      "domain_id": "DOM-06",
+      "domain_name": "AI FinOps",
+      "review_group": "G2",
+      "feature_name": "Tamper-Evident Signed FinOps Settlement & Monthly Chargeback Receipts",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "internal/pkg/fixedpoint;internal/finops/{pricing,ledger,rollup}",
+      "primary_architecture_doc": "06-FINOPS-ARITHMETIC-ADMISSION-SETTLEMENT-AND-RECONCILIATION.md",
+      "target_wave": "W1",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [
+        "ARCH-003"
+      ],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [
+        "INN-06"
+      ],
+      "lifecycle_id": "LC-05",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-035",
+        "BRULE-006",
+        "BRULE-017",
+        "BRULE-019",
+        "BRULE-025",
+        "BRULE-033",
+        "BRULE-049"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-042-01",
+        "BR-042-02",
+        "BR-042-03"
+      ],
+      "ac_ids": [
+        "AC-042-01",
+        "AC-042-02",
+        "AC-042-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-043",
+      "domain_id": "DOM-06",
+      "domain_name": "AI FinOps",
+      "review_group": "G2",
+      "feature_name": "Out-of-Band Cloud Provider Invoice & Usage Variance Reconciliation",
+      "placement_tier": "HYBRID_CORE_CONTRACT_PLUS_EXTENSION",
+      "owning_target_packages": "internal/pkg/fixedpoint;internal/finops/{pricing,ledger,rollup}",
+      "primary_architecture_doc": "06-FINOPS-ARITHMETIC-ADMISSION-SETTLEMENT-AND-RECONCILIATION.md",
+      "target_wave": "W1",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [
+        "ARCH-003",
+        "ARCH-008"
+      ],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-05",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-017",
+        "BRULE-018",
+        "BRULE-035",
+        "BRULE-044",
+        "BRULE-048",
+        "BRULE-049",
+        "BRULE-056",
+        "BRULE-006"
+      ],
+      "ac_count": 4,
+      "br_ids": [
+        "BR-043-01",
+        "BR-043-02",
+        "BR-043-03"
+      ],
+      "ac_ids": [
+        "AC-043-01",
+        "AC-043-02",
+        "AC-043-03",
+        "AC-043-04"
+      ]
+    },
+    {
+      "feature_id": "FEAT-044",
+      "domain_id": "DOM-07",
+      "domain_name": "Caching and Performance",
+      "review_group": "G2",
+      "feature_name": "Multi-Tier Encrypted Exact Response Cache, X-Tanpopo-No-Cache & Console Policy Controls",
+      "placement_tier": "CORE_DATA_PLANE",
+      "owning_target_packages": "internal/ingress/cache;internal/routing/resolver",
+      "primary_architecture_doc": "07-GATEWAY-PROTOCOLS-REALTIME-MEDIA-AND-ROUTING-ARCHITECTURE.md",
+      "target_wave": "W1",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [
+        "ARCH-004",
+        "ARCH-007"
+      ],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-03",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-021",
+        "BRULE-017",
+        "BRULE-033",
+        "BRULE-049",
+        "BRULE-050",
+        "BRULE-060",
+        "BRULE-026"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-044-01",
+        "BR-044-02",
+        "BR-044-03"
+      ],
+      "ac_ids": [
+        "AC-044-01",
+        "AC-044-02",
+        "AC-044-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-045",
+      "domain_id": "DOM-07",
+      "domain_name": "Caching and Performance",
+      "review_group": "G2",
+      "feature_name": "Tenant-Isolated Pluggable Semantic Response Cache (CACHE_STRATEGY)",
+      "placement_tier": "HYBRID_CORE_CONTRACT_PLUS_EXTENSION",
+      "owning_target_packages": "internal/ingress/cache;internal/routing/resolver",
+      "primary_architecture_doc": "07-GATEWAY-PROTOCOLS-REALTIME-MEDIA-AND-ROUTING-ARCHITECTURE.md",
+      "target_wave": "W1",
+      "proposed_adr_ids": [
+        "ADR-CAND-11"
+      ],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-11"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-18",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-021",
+        "BRULE-022",
+        "BRULE-017",
+        "BRULE-033",
+        "BRULE-044",
+        "BRULE-046",
+        "BRULE-049",
+        "BRULE-026"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-045-01",
+        "BR-045-02",
+        "BR-045-03"
+      ],
+      "ac_ids": [
+        "AC-045-01",
+        "AC-045-02",
+        "AC-045-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-046",
+      "domain_id": "DOM-07",
+      "domain_name": "Caching and Performance",
+      "review_group": "G2",
+      "feature_name": "Automated Upstream Prompt-Cache Breakpoint Injection & Prefix Canonicalization",
+      "placement_tier": "HYBRID_CORE_CONTRACT_PLUS_EXTENSION",
+      "owning_target_packages": "internal/ingress/cache;internal/routing/resolver",
+      "primary_architecture_doc": "07-GATEWAY-PROTOCOLS-REALTIME-MEDIA-AND-ROUTING-ARCHITECTURE.md",
+      "target_wave": "W1",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [
+        "ARCH-007"
+      ],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-03",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-024",
+        "BRULE-001",
+        "BRULE-013",
+        "BRULE-017",
+        "BRULE-049",
+        "BRULE-050"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-046-01",
+        "BR-046-02",
+        "BR-046-03"
+      ],
+      "ac_ids": [
+        "AC-046-01",
+        "AC-046-02",
+        "AC-046-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-047",
+      "domain_id": "DOM-08",
+      "domain_name": "Observability",
+      "review_group": "G3",
+      "feature_name": "Privacy-First 12-Stage Request Waterfall Metadata Tracing",
+      "placement_tier": "CORE_DATA_PLANE",
+      "owning_target_packages": "internal/telemetry/{otel,privacy,ttl};internal/admin/http",
+      "primary_architecture_doc": "10-OBSERVABILITY-RESILIENCE-GITOPS-BACKUP-AND-FLEET-ARCHITECTURE.md",
+      "target_wave": "W2",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [
+        "ARCH-005"
+      ],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-13",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-025",
+        "BRULE-017",
+        "BRULE-030",
+        "BRULE-033",
+        "BRULE-050"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-047-01",
+        "BR-047-02",
+        "BR-047-03"
+      ],
+      "ac_ids": [
+        "AC-047-01",
+        "AC-047-02",
+        "AC-047-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-048",
+      "domain_id": "DOM-08",
+      "domain_name": "Observability",
+      "review_group": "G3",
+      "feature_name": "Server-Side Multi-Dimensional Trace Search, Faceted Filtering & Metadata Export",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "internal/telemetry/{otel,privacy,ttl};internal/admin/http",
+      "primary_architecture_doc": "10-OBSERVABILITY-RESILIENCE-GITOPS-BACKUP-AND-FLEET-ARCHITECTURE.md",
+      "target_wave": "W2",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [
+        "ARCH-005"
+      ],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-13",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-025",
+        "BRULE-017",
+        "BRULE-029",
+        "BRULE-030",
+        "BRULE-050",
+        "BRULE-052"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-048-01",
+        "BR-048-02",
+        "BR-048-03"
+      ],
+      "ac_ids": [
+        "AC-048-01",
+        "AC-048-02",
+        "AC-048-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-049",
+      "domain_id": "DOM-08",
+      "domain_name": "Observability",
+      "review_group": "G3",
+      "feature_name": "Authenticated Bounded-Cardinality Prometheus /metrics & Scrape CLI Controls",
+      "placement_tier": "CORE_DATA_PLANE",
+      "owning_target_packages": "internal/telemetry/{otel,privacy,ttl};internal/admin/http",
+      "primary_architecture_doc": "10-OBSERVABILITY-RESILIENCE-GITOPS-BACKUP-AND-FLEET-ARCHITECTURE.md",
+      "target_wave": "W2",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-14"
+      ],
+      "arch_ids": [
+        "ARCH-002"
+      ],
+      "fnd_ids": [
+        "FND-016",
+        "FND-017"
+      ],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-21",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-025",
+        "BRULE-030",
+        "BRULE-049",
+        "BRULE-060"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-049-01",
+        "BR-049-02",
+        "BR-049-03"
+      ],
+      "ac_ids": [
+        "AC-049-01",
+        "AC-049-02",
+        "AC-049-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-050",
+      "domain_id": "DOM-08",
+      "domain_name": "Observability",
+      "review_group": "G3",
+      "feature_name": "OpenTelemetry gen_ai.* Semantic Exporter & Guarded Collector Presets",
+      "placement_tier": "CORE_DATA_PLANE",
+      "owning_target_packages": "internal/telemetry/{otel,privacy,ttl};internal/admin/http",
+      "primary_architecture_doc": "10-OBSERVABILITY-RESILIENCE-GITOPS-BACKUP-AND-FLEET-ARCHITECTURE.md",
+      "target_wave": "W2",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-10"
+      ],
+      "arch_ids": [
+        "ARCH-009"
+      ],
+      "fnd_ids": [
+        "FND-017"
+      ],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-21",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-025",
+        "BRULE-026",
+        "BRULE-029",
+        "BRULE-049",
+        "BRULE-054"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-050-01",
+        "BR-050-02",
+        "BR-050-03"
+      ],
+      "ac_ids": [
+        "AC-050-01",
+        "AC-050-02",
+        "AC-050-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-051",
+      "domain_id": "DOM-08",
+      "domain_name": "Observability",
+      "review_group": "G3",
+      "feature_name": "Configurable Telemetry Retention Policies, Automated TTL Reaping & Partition Lifecycle UI/API",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "internal/telemetry/{otel,privacy,ttl};internal/admin/http",
+      "primary_architecture_doc": "10-OBSERVABILITY-RESILIENCE-GITOPS-BACKUP-AND-FLEET-ARCHITECTURE.md",
+      "target_wave": "W2",
+      "proposed_adr_ids": [
+        "ADR-CAND-24"
+      ],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-24"
+      ],
+      "arch_ids": [
+        "ARCH-010"
+      ],
+      "fnd_ids": [
+        "FND-004",
+        "FND-006"
+      ],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-12",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-025",
+        "BRULE-031",
+        "BRULE-033",
+        "BRULE-034",
+        "BRULE-035"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-051-01",
+        "BR-051-02",
+        "BR-051-03"
+      ],
+      "ac_ids": [
+        "AC-051-01",
+        "AC-051-02",
+        "AC-051-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-052",
+      "domain_id": "DOM-08",
+      "domain_name": "Observability",
+      "review_group": "G3",
+      "feature_name": "Asynchronous Analytical Warehouse Offload (ClickHouse, S3 Parquet / Iceberg, Splunk)",
+      "placement_tier": "HYBRID_CORE_CONTRACT_PLUS_EXTENSION",
+      "owning_target_packages": "internal/telemetry/{otel,privacy,ttl};internal/admin/http",
+      "primary_architecture_doc": "10-OBSERVABILITY-RESILIENCE-GITOPS-BACKUP-AND-FLEET-ARCHITECTURE.md",
+      "target_wave": "W2",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-10"
+      ],
+      "arch_ids": [
+        "ARCH-008",
+        "ARCH-009"
+      ],
+      "fnd_ids": [
+        "FND-004"
+      ],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-18",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-025",
+        "BRULE-017",
+        "BRULE-026",
+        "BRULE-044",
+        "BRULE-046",
+        "BRULE-047"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-052-01",
+        "BR-052-02",
+        "BR-052-03"
+      ],
+      "ac_ids": [
+        "AC-052-01",
+        "AC-052-02",
+        "AC-052-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-053",
+      "domain_id": "DOM-08",
+      "domain_name": "Observability",
+      "review_group": "G3",
+      "feature_name": "Authenticated Real-Time Trace Tailing (tanpopo traces tail) & Live Error-Spike Stream",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "internal/telemetry/{otel,privacy,ttl};internal/admin/http",
+      "primary_architecture_doc": "10-OBSERVABILITY-RESILIENCE-GITOPS-BACKUP-AND-FLEET-ARCHITECTURE.md",
+      "target_wave": "W2",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-04",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-025",
+        "BRULE-028",
+        "BRULE-029",
+        "BRULE-030",
+        "BRULE-049",
+        "BRULE-050"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-053-01",
+        "BR-053-02",
+        "BR-053-03"
+      ],
+      "ac_ids": [
+        "AC-053-01",
+        "AC-053-02",
+        "AC-053-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-054",
+      "domain_id": "DOM-09",
+      "domain_name": "AI Security and Guardrails",
+      "review_group": "G3",
+      "feature_name": "Multi-Stage Runtime Guardrail Pipeline & Speculative Parallel Input Checks",
+      "placement_tier": "CORE_DATA_PLANE",
+      "owning_target_packages": "internal/guardrail;internal/security/{vault,kms,killswitch}",
+      "primary_architecture_doc": "05-SECURITY-PRIVACY-IAM-CRYPTO-AND-CONTAINMENT-ARCHITECTURE.md",
+      "target_wave": "W2",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [
+        "ARCH-014"
+      ],
+      "fnd_ids": [
+        "FND-004"
+      ],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-03",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-026",
+        "BRULE-027",
+        "BRULE-025",
+        "BRULE-018",
+        "BRULE-029",
+        "BRULE-044"
+      ],
+      "ac_count": 4,
+      "br_ids": [
+        "BR-054-01",
+        "BR-054-02",
+        "BR-054-03"
+      ],
+      "ac_ids": [
+        "AC-054-01",
+        "AC-054-02",
+        "AC-054-03",
+        "AC-054-04"
+      ]
+    },
+    {
+      "feature_id": "FEAT-055",
+      "domain_id": "DOM-09",
+      "domain_name": "AI Security and Guardrails",
+      "review_group": "G3",
+      "feature_name": "Built-In Deterministic PII, Secret & Invisible-Unicode (GlassWorm) Guardrails",
+      "placement_tier": "HYBRID_CORE_CONTRACT_PLUS_EXTENSION",
+      "owning_target_packages": "internal/guardrail;internal/security/{vault,kms,killswitch}",
+      "primary_architecture_doc": "05-SECURITY-PRIVACY-IAM-CRYPTO-AND-CONTAINMENT-ARCHITECTURE.md",
+      "target_wave": "W2",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-03",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-026",
+        "BRULE-027",
+        "BRULE-025",
+        "BRULE-029",
+        "BRULE-034"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-055-01",
+        "BR-055-02",
+        "BR-055-03"
+      ],
+      "ac_ids": [
+        "AC-055-01",
+        "AC-055-02",
+        "AC-055-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-056",
+      "domain_id": "DOM-09",
+      "domain_name": "AI Security and Guardrails",
+      "review_group": "G3",
+      "feature_name": "External & Sidecar Neural Guardrail Connectors (ONNX GLiNER, NeMo, Bedrock, Azure, ModelArmor, Lakera)",
+      "placement_tier": "OFFICIAL_BUNDLED_EXTENSION",
+      "owning_target_packages": "internal/guardrail;internal/security/{vault,kms,killswitch}",
+      "primary_architecture_doc": "05-SECURITY-PRIVACY-IAM-CRYPTO-AND-CONTAINMENT-ARCHITECTURE.md",
+      "target_wave": "W2",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [
+        "ARCH-008",
+        "ARCH-009"
+      ],
+      "fnd_ids": [
+        "FND-004"
+      ],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-18",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-026",
+        "BRULE-004",
+        "BRULE-013",
+        "BRULE-029",
+        "BRULE-044",
+        "BRULE-046"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-056-01",
+        "BR-056-02",
+        "BR-056-03"
+      ],
+      "ac_ids": [
+        "AC-056-01",
+        "AC-056-02",
+        "AC-056-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-057",
+      "domain_id": "DOM-09",
+      "domain_name": "AI Security and Guardrails",
+      "review_group": "G3",
+      "feature_name": "Indirect Tool-Output Injection Scanner & Hosted Remote-MCP Bypass Firewall",
+      "placement_tier": "CORE_DATA_PLANE",
+      "owning_target_packages": "internal/guardrail;internal/security/{vault,kms,killswitch}",
+      "primary_architecture_doc": "05-SECURITY-PRIVACY-IAM-CRYPTO-AND-CONTAINMENT-ARCHITECTURE.md",
+      "target_wave": "W2",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-03",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-026",
+        "BRULE-025",
+        "BRULE-029",
+        "BRULE-036",
+        "BRULE-038"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-057-01",
+        "BR-057-02",
+        "BR-057-03"
+      ],
+      "ac_ids": [
+        "AC-057-01",
+        "AC-057-02",
+        "AC-057-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-058",
+      "domain_id": "DOM-09",
+      "domain_name": "AI Security and Guardrails",
+      "review_group": "G3",
+      "feature_name": "Atomic 4-Tier Emergency Kill-Switch, Global Extension Quarantine & Instant Stream Termination",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "internal/security/killswitch;internal/extension/installer;internal/admin/http",
+      "primary_architecture_doc": "05-SECURITY-PRIVACY-IAM-CRYPTO-AND-CONTAINMENT-ARCHITECTURE.md",
+      "target_wave": "W0",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [
+        "ARCH-006",
+        "ARCH-011",
+        "ARCH-016"
+      ],
+      "fnd_ids": [
+        "FND-002",
+        "FND-008",
+        "FND-009",
+        "FND-017",
+        "FND-018"
+      ],
+      "nfr_ids": [
+        "NFR-003"
+      ],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-18",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-028",
+        "BRULE-051",
+        "BRULE-030",
+        "BRULE-031",
+        "BRULE-018",
+        "BRULE-048"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-058-01",
+        "BR-058-02",
+        "BR-058-03"
+      ],
+      "ac_ids": [
+        "AC-058-01",
+        "AC-058-02",
+        "AC-058-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-059",
+      "domain_id": "DOM-09",
+      "domain_name": "AI Security and Guardrails",
+      "review_group": "G3",
+      "feature_name": "3-Tier Envelope Vault, Cloud KMS BYOK Integration & Safe Multi-Node KEK Rotation/Retirement",
+      "placement_tier": "HYBRID_CORE_CONTRACT_PLUS_EXTENSION",
+      "owning_target_packages": "internal/security/{vault,kms};internal/admin/http;internal/cli/ops",
+      "primary_architecture_doc": "05-SECURITY-PRIVACY-IAM-CRYPTO-AND-CONTAINMENT-ARCHITECTURE.md",
+      "target_wave": "W0",
+      "proposed_adr_ids": [
+        "ADR-CAND-12",
+        "ADR-CAND-16",
+        "ADR-CAND-27"
+      ],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-12",
+        "DEC-CAND-16"
+      ],
+      "arch_ids": [
+        "ARCH-011"
+      ],
+      "fnd_ids": [
+        "FND-001",
+        "FND-004",
+        "FND-007"
+      ],
+      "nfr_ids": [
+        "NFR-011"
+      ],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-09",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-032",
+        "BRULE-031",
+        "BRULE-033",
+        "BRULE-049",
+        "BRULE-055",
+        "BRULE-060"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-059-01",
+        "BR-059-02",
+        "BR-059-03"
+      ],
+      "ac_ids": [
+        "AC-059-01",
+        "AC-059-02",
+        "AC-059-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-060",
+      "domain_id": "DOM-10",
+      "domain_name": "Identity and Access Management",
+      "review_group": "G3",
+      "feature_name": "Cluster-Persistent Admin Sessions, Local MFA (WebAuthn/Passkeys & TOTP), Self-Service & Org-Disambiguated Login",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "internal/iam/{auth,oidc,saml,scim,wif,rbac,vkey};internal/policy/engine",
+      "primary_architecture_doc": "05-SECURITY-PRIVACY-IAM-CRYPTO-AND-CONTAINMENT-ARCHITECTURE.md",
+      "target_wave": "W1",
+      "proposed_adr_ids": [
+        "ADR-CAND-12"
+      ],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-12"
+      ],
+      "arch_ids": [
+        "ARCH-011"
+      ],
+      "fnd_ids": [
+        "FND-002",
+        "FND-007"
+      ],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-04",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-028",
+        "BRULE-030",
+        "BRULE-031",
+        "BRULE-034",
+        "BRULE-049",
+        "BRULE-050"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-060-01",
+        "BR-060-02",
+        "BR-060-03"
+      ],
+      "ac_ids": [
+        "AC-060-01",
+        "AC-060-02",
+        "AC-060-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-061",
+      "domain_id": "DOM-10",
+      "domain_name": "Identity and Access Management",
+      "review_group": "G3",
+      "feature_name": "Multi-Tenant OIDC & Hardened SAML 2.0 Workforce Single Sign-On + Group-to-Role Mapping",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "internal/iam/{auth,oidc,saml,scim,wif,rbac,vkey};internal/policy/engine",
+      "primary_architecture_doc": "05-SECURITY-PRIVACY-IAM-CRYPTO-AND-CONTAINMENT-ARCHITECTURE.md",
+      "target_wave": "W1",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-01",
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [
+        "ARCH-009"
+      ],
+      "fnd_ids": [
+        "FND-004",
+        "FND-020"
+      ],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-10",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-028",
+        "BRULE-029",
+        "BRULE-030",
+        "BRULE-031",
+        "BRULE-034",
+        "BRULE-054"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-061-01",
+        "BR-061-02",
+        "BR-061-03"
+      ],
+      "ac_ids": [
+        "AC-061-01",
+        "AC-061-02",
+        "AC-061-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-062",
+      "domain_id": "DOM-10",
+      "domain_name": "Identity and Access Management",
+      "review_group": "G3",
+      "feature_name": "SCIM 2.0 Automated User/Group Provisioning & Cascading Offboarding Revocation",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "internal/iam/{auth,oidc,saml,scim,wif,rbac,vkey};internal/policy/engine",
+      "primary_architecture_doc": "05-SECURITY-PRIVACY-IAM-CRYPTO-AND-CONTAINMENT-ARCHITECTURE.md",
+      "target_wave": "W1",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-01",
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [],
+      "nfr_ids": [
+        "NFR-003"
+      ],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-04",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-028",
+        "BRULE-030",
+        "BRULE-033",
+        "BRULE-034",
+        "BRULE-054"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-062-01",
+        "BR-062-02",
+        "BR-062-03"
+      ],
+      "ac_ids": [
+        "AC-062-01",
+        "AC-062-02",
+        "AC-062-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-063",
+      "domain_id": "DOM-10",
+      "domain_name": "Identity and Access Management",
+      "review_group": "G3",
+      "feature_name": "Hierarchical Policy-as-Code (ABAC + Monotonic Parent Ceilings) & Policy Reset-to-Parent Lifecycle",
+      "placement_tier": "CORE_DATA_PLANE",
+      "owning_target_packages": "internal/iam/{auth,oidc,saml,scim,wif,rbac,vkey};internal/policy/engine",
+      "primary_architecture_doc": "05-SECURITY-PRIVACY-IAM-CRYPTO-AND-CONTAINMENT-ARCHITECTURE.md",
+      "target_wave": "W1",
+      "proposed_adr_ids": [
+        "ADR-CAND-09"
+      ],
+      "strategic_decision_ids": [
+        "DEC-CAND-01",
+        "DEC-CAND-02",
+        "DEC-CAND-09"
+      ],
+      "arch_ids": [
+        "ARCH-006"
+      ],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-03",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-029",
+        "BRULE-013",
+        "BRULE-030",
+        "BRULE-031",
+        "BRULE-034",
+        "BRULE-052"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-063-01",
+        "BR-063-02",
+        "BR-063-03"
+      ],
+      "ac_ids": [
+        "AC-063-01",
+        "AC-063-02",
+        "AC-063-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-064",
+      "domain_id": "DOM-10",
+      "domain_name": "Identity and Access Management",
+      "review_group": "G3",
+      "feature_name": "Secretless Inbound Workload Identity Federation (Kubernetes SA, SPIFFE/SPIRE, Cloud/CI OIDC) & /v1/sts/token",
+      "placement_tier": "CORE_DATA_PLANE",
+      "owning_target_packages": "internal/iam/{auth,oidc,saml,scim,wif,rbac,vkey};internal/policy/engine",
+      "primary_architecture_doc": "05-SECURITY-PRIVACY-IAM-CRYPTO-AND-CONTAINMENT-ARCHITECTURE.md",
+      "target_wave": "W1",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-01",
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [
+        "ARCH-009"
+      ],
+      "fnd_ids": [],
+      "nfr_ids": [
+        "NFR-005"
+      ],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-04",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-028",
+        "BRULE-029",
+        "BRULE-030",
+        "BRULE-054"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-064-01",
+        "BR-064-02",
+        "BR-064-03"
+      ],
+      "ac_ids": [
+        "AC-064-01",
+        "AC-064-02",
+        "AC-064-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-065",
+      "domain_id": "DOM-10",
+      "domain_name": "Identity and Access Management",
+      "review_group": "G3",
+      "feature_name": "Scoped Admin Service Accounts (sak_tp_*) & Personal Access Tokens (pat_tp_*)",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "internal/iam/{auth,oidc,saml,scim,wif,rbac,vkey};internal/policy/engine",
+      "primary_architecture_doc": "05-SECURITY-PRIVACY-IAM-CRYPTO-AND-CONTAINMENT-ARCHITECTURE.md",
+      "target_wave": "W1",
+      "proposed_adr_ids": [
+        "ADR-CAND-27"
+      ],
+      "strategic_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [
+        "FND-004",
+        "FND-012"
+      ],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-04",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-028",
+        "BRULE-029",
+        "BRULE-030",
+        "BRULE-049",
+        "BRULE-054"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-065-01",
+        "BR-065-02",
+        "BR-065-03"
+      ],
+      "ac_ids": [
+        "AC-065-01",
+        "AC-065-02",
+        "AC-065-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-066",
+      "domain_id": "DOM-10",
+      "domain_name": "Identity and Access Management",
+      "review_group": "G3",
+      "feature_name": "Multi-Level Organizational Hierarchy (Enterprise & OrgUnits), Delegated RBAC & Full Member Lifecycle",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "internal/iam/{auth,oidc,saml,scim,wif,rbac,vkey};internal/policy/engine",
+      "primary_architecture_doc": "05-SECURITY-PRIVACY-IAM-CRYPTO-AND-CONTAINMENT-ARCHITECTURE.md",
+      "target_wave": "W1",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-01",
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [
+        "ARCH-011",
+        "ARCH-012"
+      ],
+      "fnd_ids": [
+        "FND-002",
+        "FND-017"
+      ],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-10",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-029",
+        "BRULE-034",
+        "BRULE-030",
+        "BRULE-028",
+        "BRULE-049",
+        "BRULE-050"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-066-01",
+        "BR-066-02",
+        "BR-066-03"
+      ],
+      "ac_ids": [
+        "AC-066-01",
+        "AC-066-02",
+        "AC-066-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-067",
+      "domain_id": "DOM-10",
+      "domain_name": "Identity and Access Management",
+      "review_group": "G3",
+      "feature_name": "Complete Virtual Key Lifecycle, CIDR Allowlists, Attribution Tags & Explicit Plane Scoping",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "internal/iam/{auth,oidc,saml,scim,wif,rbac,vkey};internal/policy/engine",
+      "primary_architecture_doc": "05-SECURITY-PRIVACY-IAM-CRYPTO-AND-CONTAINMENT-ARCHITECTURE.md",
+      "target_wave": "W1",
+      "proposed_adr_ids": [
+        "ADR-CAND-27"
+      ],
+      "strategic_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [
+        "FND-002",
+        "FND-015",
+        "FND-017"
+      ],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-04",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-028",
+        "BRULE-029",
+        "BRULE-030",
+        "BRULE-020",
+        "BRULE-049",
+        "BRULE-053"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-067-01",
+        "BR-067-02",
+        "BR-067-03"
+      ],
+      "ac_ids": [
+        "AC-067-01",
+        "AC-067-02",
+        "AC-067-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-068",
+      "domain_id": "DOM-11",
+      "domain_name": "Governance and Compliance",
+      "review_group": "G3",
+      "feature_name": "End-to-End Four-Eyes Dual-Approval Workflow, Diff Preview & Console Approval Queue",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "internal/security/{audit,foureyes,tombstone};internal/ops/compliance",
+      "primary_architecture_doc": "05-SECURITY-PRIVACY-IAM-CRYPTO-AND-CONTAINMENT-ARCHITECTURE.md",
+      "target_wave": "W2",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-01",
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [
+        "ARCH-011"
+      ],
+      "fnd_ids": [
+        "FND-002",
+        "FND-018"
+      ],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-11",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-031",
+        "BRULE-030",
+        "BRULE-034",
+        "BRULE-051",
+        "BRULE-048",
+        "BRULE-050"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-068-01",
+        "BR-068-02",
+        "BR-068-03"
+      ],
+      "ac_ids": [
+        "AC-068-01",
+        "AC-068-02",
+        "AC-068-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-069",
+      "domain_id": "DOM-11",
+      "domain_name": "Governance and Compliance",
+      "review_group": "G3",
+      "feature_name": "Sovereign Data-Residency, HIPAA BAA & Upstream Zero-Data-Retention (ZDR) Routing Fences",
+      "placement_tier": "CORE_DATA_PLANE",
+      "owning_target_packages": "internal/security/{audit,foureyes,tombstone};internal/ops/compliance",
+      "primary_architecture_doc": "05-SECURITY-PRIVACY-IAM-CRYPTO-AND-CONTAINMENT-ARCHITECTURE.md",
+      "target_wave": "W2",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [
+        "FND-018"
+      ],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-03",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-013",
+        "BRULE-026",
+        "BRULE-029",
+        "BRULE-002",
+        "BRULE-035"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-069-01",
+        "BR-069-02",
+        "BR-069-03"
+      ],
+      "ac_ids": [
+        "AC-069-01",
+        "AC-069-02",
+        "AC-069-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-070",
+      "domain_id": "DOM-11",
+      "domain_name": "Governance and Compliance",
+      "review_group": "G3",
+      "feature_name": "Tamper-Evident ORG & SYSTEM Audit Log Explorer, Chain Verification & External WORM Witness",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "internal/security/{audit,foureyes,tombstone};internal/ops/compliance",
+      "primary_architecture_doc": "05-SECURITY-PRIVACY-IAM-CRYPTO-AND-CONTAINMENT-ARCHITECTURE.md",
+      "target_wave": "W2",
+      "proposed_adr_ids": [
+        "ADR-CAND-12",
+        "ADR-CAND-24"
+      ],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-12",
+        "DEC-CAND-24"
+      ],
+      "arch_ids": [
+        "ARCH-010",
+        "ARCH-011"
+      ],
+      "fnd_ids": [
+        "FND-002",
+        "FND-017"
+      ],
+      "nfr_ids": [
+        "NFR-007"
+      ],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-12",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-035",
+        "BRULE-033",
+        "BRULE-025",
+        "BRULE-030",
+        "BRULE-048"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-070-01",
+        "BR-070-02",
+        "BR-070-03"
+      ],
+      "ac_ids": [
+        "AC-070-01",
+        "AC-070-02",
+        "AC-070-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-071",
+      "domain_id": "DOM-11",
+      "domain_name": "Governance and Compliance",
+      "review_group": "G3",
+      "feature_name": "EU AI Act Provenance Response Headers & High-Risk Governance Logging Profile",
+      "placement_tier": "CORE_DATA_PLANE",
+      "owning_target_packages": "internal/security/{audit,foureyes,tombstone};internal/ops/compliance",
+      "primary_architecture_doc": "05-SECURITY-PRIVACY-IAM-CRYPTO-AND-CONTAINMENT-ARCHITECTURE.md",
+      "target_wave": "W2",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-01",
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-03",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-025",
+        "BRULE-029",
+        "BRULE-031",
+        "BRULE-033",
+        "BRULE-034",
+        "BRULE-035"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-071-01",
+        "BR-071-02",
+        "BR-071-03"
+      ],
+      "ac_ids": [
+        "AC-071-01",
+        "AC-071-02",
+        "AC-071-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-072",
+      "domain_id": "DOM-11",
+      "domain_name": "Governance and Compliance",
+      "review_group": "G3",
+      "feature_name": "Automated Signed Compliance Evidence Bundle Exporter (EU AI Act, ISO/IEC 42001, SOC 2, HIPAA)",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "internal/security/{audit,foureyes,tombstone};internal/ops/compliance",
+      "primary_architecture_doc": "05-SECURITY-PRIVACY-IAM-CRYPTO-AND-CONTAINMENT-ARCHITECTURE.md",
+      "target_wave": "W2",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-01",
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [
+        "ARCH-010"
+      ],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-12",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-035",
+        "BRULE-025",
+        "BRULE-030",
+        "BRULE-049",
+        "BRULE-054"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-072-01",
+        "BR-072-02",
+        "BR-072-03"
+      ],
+      "ac_ids": [
+        "AC-072-01",
+        "AC-072-02",
+        "AC-072-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-073",
+      "domain_id": "DOM-11",
+      "domain_name": "Governance and Compliance",
+      "review_group": "G3",
+      "feature_name": "Upstream Commercial ToS (DEC-004) & Model License Policy Gate",
+      "placement_tier": "CORE_DATA_PLANE",
+      "owning_target_packages": "internal/security/{audit,foureyes,tombstone};internal/ops/compliance",
+      "primary_architecture_doc": "05-SECURITY-PRIVACY-IAM-CRYPTO-AND-CONTAINMENT-ARCHITECTURE.md",
+      "target_wave": "W2",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [
+        "ARCH-008"
+      ],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-03",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-003",
+        "BRULE-013",
+        "BRULE-026",
+        "BRULE-029",
+        "BRULE-044"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-073-01",
+        "BR-073-02",
+        "BR-073-03"
+      ],
+      "ac_ids": [
+        "AC-073-01",
+        "AC-073-02",
+        "AC-073-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-074",
+      "domain_id": "DOM-11",
+      "domain_name": "Governance and Compliance",
+      "review_group": "G3",
+      "feature_name": "Immediate-Fence Tenant Offboarding, Crypto-Shredding & Verifiable Erasure Certificates",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "internal/security/{audit,foureyes,tombstone};internal/ops/compliance",
+      "primary_architecture_doc": "05-SECURITY-PRIVACY-IAM-CRYPTO-AND-CONTAINMENT-ARCHITECTURE.md",
+      "target_wave": "W2",
+      "proposed_adr_ids": [
+        "ADR-CAND-12",
+        "ADR-CAND-24",
+        "ADR-CAND-27"
+      ],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-12",
+        "DEC-CAND-24"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [
+        "FND-002",
+        "FND-007"
+      ],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-10",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-033",
+        "BRULE-028",
+        "BRULE-031",
+        "BRULE-035",
+        "BRULE-049",
+        "BRULE-053",
+        "BRULE-055"
+      ],
+      "ac_count": 4,
+      "br_ids": [
+        "BR-074-01",
+        "BR-074-02",
+        "BR-074-03"
+      ],
+      "ac_ids": [
+        "AC-074-01",
+        "AC-074-02",
+        "AC-074-03",
+        "AC-074-04"
+      ]
+    },
+    {
+      "feature_id": "FEAT-075",
+      "domain_id": "DOM-12",
+      "domain_name": "MCP Infrastructure",
+      "review_group": "G4",
+      "feature_name": "Dual-Stack MCP Gateway (2025-03-26 Stateful & 2026-07-28 Stateless HTTP), Resources/Prompts & Cached Discovery",
+      "placement_tier": "CORE_DATA_PLANE",
+      "owning_target_packages": "internal/ingress/mcp/{hub,approval,search,connector}",
+      "primary_architecture_doc": "08-AGENTIC-INFRASTRUCTURE-MCP-A2A-PROMPTS-EVALS-AND-RAG.md",
+      "target_wave": "W4",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [
+        "ARCH-004",
+        "ARCH-008",
+        "ARCH-009"
+      ],
+      "fnd_ids": [
+        "FND-018"
+      ],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-14",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-036",
+        "BRULE-037",
+        "BRULE-038",
+        "BRULE-026",
+        "BRULE-029",
+        "BRULE-004",
+        "BRULE-018"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-075-01",
+        "BR-075-02",
+        "BR-075-03"
+      ],
+      "ac_ids": [
+        "AC-075-01",
+        "AC-075-02",
+        "AC-075-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-076",
+      "domain_id": "DOM-12",
+      "domain_name": "MCP Infrastructure",
+      "review_group": "G4",
+      "feature_name": "MCP Tool Schema Pinning, Contract-Drift Classifier (Rug-Pull Detection) & Shadow Twin Canary Gate",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "internal/ingress/mcp/{hub,approval,search,connector}",
+      "primary_architecture_doc": "08-AGENTIC-INFRASTRUCTURE-MCP-A2A-PROMPTS-EVALS-AND-RAG.md",
+      "target_wave": "W4",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [
+        "INN-11"
+      ],
+      "lifecycle_id": "LC-14",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-038",
+        "BRULE-036",
+        "BRULE-037",
+        "BRULE-031",
+        "BRULE-053"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-076-01",
+        "BR-076-02",
+        "BR-076-03"
+      ],
+      "ac_ids": [
+        "AC-076-01",
+        "AC-076-02",
+        "AC-076-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-077",
+      "domain_id": "DOM-12",
+      "domain_name": "MCP Infrastructure",
+      "review_group": "G4",
+      "feature_name": "Complete MCP Server & Tool-Grant Lifecycle, Persistent Inventory & Official Registry Browser",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "internal/ingress/mcp/{hub,approval,search,connector}",
+      "primary_architecture_doc": "08-AGENTIC-INFRASTRUCTURE-MCP-A2A-PROMPTS-EVALS-AND-RAG.md",
+      "target_wave": "W4",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-20"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [
+        "FND-017"
+      ],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-14",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-037",
+        "BRULE-029",
+        "BRULE-028",
+        "BRULE-004",
+        "BRULE-049",
+        "BRULE-050",
+        "BRULE-056"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-077-01",
+        "BR-077-02",
+        "BR-077-03"
+      ],
+      "ac_ids": [
+        "AC-077-01",
+        "AC-077-02",
+        "AC-077-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-078",
+      "domain_id": "DOM-12",
+      "domain_name": "MCP Infrastructure",
+      "review_group": "G4",
+      "feature_name": "Synchronous & Asynchronous Human-in-the-Loop (SM-06) MCP Tool Approvals & Long-Running Tasks",
+      "placement_tier": "CORE_DATA_PLANE",
+      "owning_target_packages": "internal/ingress/mcp/{hub,approval,search,connector}",
+      "primary_architecture_doc": "08-AGENTIC-INFRASTRUCTURE-MCP-A2A-PROMPTS-EVALS-AND-RAG.md",
+      "target_wave": "W4",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [
+        "FND-015"
+      ],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-14",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-038",
+        "BRULE-037",
+        "BRULE-031",
+        "BRULE-036",
+        "BRULE-050"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-078-01",
+        "BR-078-02",
+        "BR-078-03"
+      ],
+      "ac_ids": [
+        "AC-078-01",
+        "AC-078-02",
+        "AC-078-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-079",
+      "domain_id": "DOM-12",
+      "domain_name": "MCP Infrastructure",
+      "review_group": "G4",
+      "feature_name": "Per-User Delegated MCP Tool OAuth & RFC 8693 On-Behalf-Of (OBO) Token Broker",
+      "placement_tier": "CORE_DATA_PLANE",
+      "owning_target_packages": "internal/ingress/mcp/{hub,approval,search,connector}",
+      "primary_architecture_doc": "08-AGENTIC-INFRASTRUCTURE-MCP-A2A-PROMPTS-EVALS-AND-RAG.md",
+      "target_wave": "W4",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-01",
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [
+        "ARCH-008",
+        "ARCH-009"
+      ],
+      "fnd_ids": [
+        "FND-004"
+      ],
+      "nfr_ids": [],
+      "innovation_ids": [
+        "INN-10"
+      ],
+      "lifecycle_id": "LC-04",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-039",
+        "BRULE-003",
+        "BRULE-028",
+        "BRULE-029",
+        "BRULE-025",
+        "BRULE-036"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-079-01",
+        "BR-079-02",
+        "BR-079-03"
+      ],
+      "ac_ids": [
+        "AC-079-01",
+        "AC-079-02",
+        "AC-079-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-080",
+      "domain_id": "DOM-12",
+      "domain_name": "MCP Infrastructure",
+      "review_group": "G4",
+      "feature_name": "Host-Governed Progressive MCP Tool Search & Schema Token Compaction",
+      "placement_tier": "HYBRID_CORE_CONTRACT_PLUS_EXTENSION",
+      "owning_target_packages": "internal/ingress/mcp/{hub,approval,search,connector}",
+      "primary_architecture_doc": "08-AGENTIC-INFRASTRUCTURE-MCP-A2A-PROMPTS-EVALS-AND-RAG.md",
+      "target_wave": "W4",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [
+        "INN-12"
+      ],
+      "lifecycle_id": "LC-14",
+      "br_count": 2,
+      "brule_ids": [
+        "BRULE-039",
+        "BRULE-036",
+        "BRULE-001",
+        "BRULE-029",
+        "BRULE-030",
+        "BRULE-044",
+        "BRULE-026"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-080-01",
+        "BR-080-02"
+      ],
+      "ac_ids": [
+        "AC-080-01",
+        "AC-080-02",
+        "AC-080-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-081",
+      "domain_id": "DOM-12",
+      "domain_name": "MCP Infrastructure",
+      "review_group": "G4",
+      "feature_name": "Declarative OpenAPI / GraphQL-to-MCP Virtualization Connectors (TOOL_CONNECTOR)",
+      "placement_tier": "HYBRID_CORE_CONTRACT_PLUS_EXTENSION",
+      "owning_target_packages": "internal/ingress/mcp/{hub,approval,search,connector}",
+      "primary_architecture_doc": "08-AGENTIC-INFRASTRUCTURE-MCP-A2A-PROMPTS-EVALS-AND-RAG.md",
+      "target_wave": "W4",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [
+        "ARCH-008",
+        "ARCH-009"
+      ],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-14",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-037",
+        "BRULE-036",
+        "BRULE-038",
+        "BRULE-039",
+        "BRULE-044",
+        "BRULE-046",
+        "BRULE-026"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-081-01",
+        "BR-081-02",
+        "BR-081-03"
+      ],
+      "ac_ids": [
+        "AC-081-01",
+        "AC-081-02",
+        "AC-081-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-082",
+      "domain_id": "DOM-12",
+      "domain_name": "MCP Infrastructure",
+      "review_group": "G4",
+      "feature_name": "Supervised Container/Sidecar stdio MCP Bridge & Per-Tool FinOps Metering",
+      "placement_tier": "HYBRID_CORE_CONTRACT_PLUS_EXTENSION",
+      "owning_target_packages": "internal/ingress/mcp/{hub,approval,search,connector}",
+      "primary_architecture_doc": "08-AGENTIC-INFRASTRUCTURE-MCP-A2A-PROMPTS-EVALS-AND-RAG.md",
+      "target_wave": "W4",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [
+        "FND-004"
+      ],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-14",
+      "br_count": 2,
+      "brule_ids": [
+        "BRULE-017",
+        "BRULE-018",
+        "BRULE-019",
+        "BRULE-020",
+        "BRULE-036",
+        "BRULE-044",
+        "BRULE-049",
+        "BRULE-026"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-082-01",
+        "BR-082-02"
+      ],
+      "ac_ids": [
+        "AC-082-01",
+        "AC-082-02",
+        "AC-082-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-083",
+      "domain_id": "DOM-13",
+      "domain_name": "Agent and A2A Infrastructure",
+      "review_group": "G4",
+      "feature_name": "Standard Linux Foundation A2A v1.0.1 Interoperability, Signed Agent Cards & True Streaming Relay *(realized via normative LF A2A v1.0.0 GA per ADR-CAND-26A)*",
+      "placement_tier": "CORE_DATA_PLANE",
+      "owning_target_packages": "internal/ingress/a2a",
+      "primary_architecture_doc": "08-AGENTIC-INFRASTRUCTURE-MCP-A2A-PROMPTS-EVALS-AND-RAG.md",
+      "target_wave": "W4",
+      "proposed_adr_ids": [
+        "ADR-CAND-26A"
+      ],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-05",
+        "DEC-CAND-26"
+      ],
+      "arch_ids": [
+        "ARCH-004",
+        "ARCH-008",
+        "ARCH-009"
+      ],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-15",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-040",
+        "BRULE-026",
+        "BRULE-018",
+        "BRULE-025",
+        "BRULE-036",
+        "BRULE-044"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-083-01",
+        "BR-083-02",
+        "BR-083-03"
+      ],
+      "ac_ids": [
+        "AC-083-01",
+        "AC-083-02",
+        "AC-083-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-084",
+      "domain_id": "DOM-13",
+      "domain_name": "Agent and A2A Infrastructure",
+      "review_group": "G4",
+      "feature_name": "Complete A2A Agent Registry Lifecycle, Runtime Activation Controls & Console Status Visibility",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "internal/ingress/a2a",
+      "primary_architecture_doc": "08-AGENTIC-INFRASTRUCTURE-MCP-A2A-PROMPTS-EVALS-AND-RAG.md",
+      "target_wave": "W4",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-15",
+      "br_count": 2,
+      "brule_ids": [
+        "BRULE-040",
+        "BRULE-049",
+        "BRULE-028",
+        "BRULE-029",
+        "BRULE-004",
+        "BRULE-050",
+        "BRULE-053"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-084-01",
+        "BR-084-02"
+      ],
+      "ac_ids": [
+        "AC-084-01",
+        "AC-084-02",
+        "AC-084-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-085",
+      "domain_id": "DOM-13",
+      "domain_name": "Agent and A2A Infrastructure",
+      "review_group": "G4",
+      "feature_name": "Monotonic SM-09 Agent Sub-Budget Carving, Delegation Depth Guards & Cancel Propagation",
+      "placement_tier": "CORE_DATA_PLANE",
+      "owning_target_packages": "internal/ingress/a2a",
+      "primary_architecture_doc": "08-AGENTIC-INFRASTRUCTURE-MCP-A2A-PROMPTS-EVALS-AND-RAG.md",
+      "target_wave": "W4",
+      "proposed_adr_ids": [
+        "ADR-CAND-26A"
+      ],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-26"
+      ],
+      "arch_ids": [
+        "ARCH-013"
+      ],
+      "fnd_ids": [
+        "FND-018"
+      ],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-15",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-040",
+        "BRULE-018",
+        "BRULE-017",
+        "BRULE-019",
+        "BRULE-020",
+        "BRULE-029",
+        "BRULE-026"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-085-01",
+        "BR-085-02",
+        "BR-085-03"
+      ],
+      "ac_ids": [
+        "AC-085-01",
+        "AC-085-02",
+        "AC-085-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-086",
+      "domain_id": "DOM-13",
+      "domain_name": "Agent and A2A Infrastructure",
+      "review_group": "G4",
+      "feature_name": "SSRF-Guarded Asynchronous A2A Task Push Notifications",
+      "placement_tier": "CORE_DATA_PLANE",
+      "owning_target_packages": "internal/ingress/a2a",
+      "primary_architecture_doc": "08-AGENTIC-INFRASTRUCTURE-MCP-A2A-PROMPTS-EVALS-AND-RAG.md",
+      "target_wave": "W4",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [
+        "ARCH-009",
+        "ARCH-016"
+      ],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-19",
+      "br_count": 2,
+      "brule_ids": [
+        "BRULE-040",
+        "BRULE-029",
+        "BRULE-030",
+        "BRULE-048",
+        "BRULE-025",
+        "BRULE-026"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-086-01",
+        "BR-086-02"
+      ],
+      "ac_ids": [
+        "AC-086-01",
+        "AC-086-02",
+        "AC-086-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-087",
+      "domain_id": "DOM-13",
+      "domain_name": "Agent and A2A Infrastructure",
+      "review_group": "G4",
+      "feature_name": "Cross-Plane (LLM + MCP + A2A) Causal Lineage Waterfall, Tree Budgets & 1-Click Swarm Containment",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "internal/ingress/a2a",
+      "primary_architecture_doc": "08-AGENTIC-INFRASTRUCTURE-MCP-A2A-PROMPTS-EVALS-AND-RAG.md",
+      "target_wave": "W4",
+      "proposed_adr_ids": [
+        "ADR-CAND-22"
+      ],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-22"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [
+        "INN-10"
+      ],
+      "lifecycle_id": "LC-15",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-020",
+        "BRULE-040",
+        "BRULE-018",
+        "BRULE-019",
+        "BRULE-029",
+        "BRULE-039",
+        "BRULE-051",
+        "BRULE-026"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-087-01",
+        "BR-087-02",
+        "BR-087-03"
+      ],
+      "ac_ids": [
+        "AC-087-01",
+        "AC-087-02",
+        "AC-087-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-088",
+      "domain_id": "DOM-14",
+      "domain_name": "Prompt Management",
+      "review_group": "G4",
+      "feature_name": "Versioned Encrypted Prompt Registry, Variables, Schema Binding & Environment Aliases",
+      "placement_tier": "CORE_DATA_PLANE",
+      "owning_target_packages": "internal/prompt",
+      "primary_architecture_doc": "08-AGENTIC-INFRASTRUCTURE-MCP-A2A-PROMPTS-EVALS-AND-RAG.md",
+      "target_wave": "W4",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-10"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-16",
+      "br_count": 2,
+      "brule_ids": [
+        "BRULE-041",
+        "BRULE-036",
+        "BRULE-001",
+        "BRULE-025",
+        "BRULE-031",
+        "BRULE-053"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-088-01",
+        "BR-088-02"
+      ],
+      "ac_ids": [
+        "AC-088-01",
+        "AC-088-02",
+        "AC-088-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-089",
+      "domain_id": "DOM-14",
+      "domain_name": "Prompt Management",
+      "review_group": "G4",
+      "feature_name": "Hierarchical Mandatory System Preambles & Guardrail Prompt Controls",
+      "placement_tier": "HYBRID_CORE_CONTRACT_PLUS_EXTENSION",
+      "owning_target_packages": "internal/prompt",
+      "primary_architecture_doc": "08-AGENTIC-INFRASTRUCTURE-MCP-A2A-PROMPTS-EVALS-AND-RAG.md",
+      "target_wave": "W4",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-10"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-16",
+      "br_count": 2,
+      "brule_ids": [
+        "BRULE-036",
+        "BRULE-029",
+        "BRULE-041",
+        "BRULE-025",
+        "BRULE-026"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-089-01",
+        "BR-089-02"
+      ],
+      "ac_ids": [
+        "AC-089-01",
+        "AC-089-02",
+        "AC-089-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-090",
+      "domain_id": "DOM-14",
+      "domain_name": "Prompt Management",
+      "review_group": "G4",
+      "feature_name": "GitOps Prompt Synchronization & Side-by-Side Playground Version Diffing",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "internal/prompt",
+      "primary_architecture_doc": "08-AGENTIC-INFRASTRUCTURE-MCP-A2A-PROMPTS-EVALS-AND-RAG.md",
+      "target_wave": "W4",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-10"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-16",
+      "br_count": 2,
+      "brule_ids": [
+        "BRULE-041",
+        "BRULE-054",
+        "BRULE-053",
+        "BRULE-025",
+        "BRULE-049",
+        "BRULE-050"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-090-01",
+        "BR-090-02"
+      ],
+      "ac_ids": [
+        "AC-090-01",
+        "AC-090-02",
+        "AC-090-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-091",
+      "domain_id": "DOM-15",
+      "domain_name": "AI Evaluation",
+      "review_group": "G4",
+      "feature_name": "Gateway-Native Deterministic Regression & Contract Cassette Runner (tanpopo eval run)",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "internal/eval",
+      "primary_architecture_doc": "08-AGENTIC-INFRASTRUCTURE-MCP-A2A-PROMPTS-EVALS-AND-RAG.md",
+      "target_wave": "W4",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-10"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-17",
+      "br_count": 2,
+      "brule_ids": [
+        "BRULE-041",
+        "BRULE-017",
+        "BRULE-019",
+        "BRULE-025",
+        "BRULE-036",
+        "BRULE-054",
+        "BRULE-018"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-091-01",
+        "BR-091-02"
+      ],
+      "ac_ids": [
+        "AC-091-01",
+        "AC-091-02",
+        "AC-091-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-092",
+      "domain_id": "DOM-15",
+      "domain_name": "AI Evaluation",
+      "review_group": "G4",
+      "feature_name": "Budget-Capped Asynchronous Shadow Canary Evaluation",
+      "placement_tier": "CORE_DATA_PLANE",
+      "owning_target_packages": "internal/eval",
+      "primary_architecture_doc": "08-AGENTIC-INFRASTRUCTURE-MCP-A2A-PROMPTS-EVALS-AND-RAG.md",
+      "target_wave": "W4",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-10"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-17",
+      "br_count": 2,
+      "brule_ids": [
+        "BRULE-015",
+        "BRULE-041",
+        "BRULE-013",
+        "BRULE-017",
+        "BRULE-025",
+        "BRULE-037"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-092-01",
+        "BR-092-02"
+      ],
+      "ac_ids": [
+        "AC-092-01",
+        "AC-092-02",
+        "AC-092-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-093",
+      "domain_id": "DOM-15",
+      "domain_name": "AI Evaluation",
+      "review_group": "G4",
+      "feature_name": "Online Structural Output Quality Scoring & OTel gen_ai.evaluation.result Telemetry",
+      "placement_tier": "CORE_DATA_PLANE",
+      "owning_target_packages": "internal/eval",
+      "primary_architecture_doc": "08-AGENTIC-INFRASTRUCTURE-MCP-A2A-PROMPTS-EVALS-AND-RAG.md",
+      "target_wave": "W4",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-10"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-17",
+      "br_count": 2,
+      "brule_ids": [
+        "BRULE-041",
+        "BRULE-025",
+        "BRULE-001",
+        "BRULE-036"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-093-01",
+        "BR-093-02"
+      ],
+      "ac_ids": [
+        "AC-093-01",
+        "AC-093-02",
+        "AC-093-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-094",
+      "domain_id": "DOM-15",
+      "domain_name": "AI Evaluation",
+      "review_group": "G4",
+      "feature_name": "Ephemeral CI OIDC Gate for External Evaluation & Red-Team Suites",
+      "placement_tier": "EXTERNAL_TOOLING_AND_INTEGRATION",
+      "owning_target_packages": "internal/eval",
+      "primary_architecture_doc": "08-AGENTIC-INFRASTRUCTURE-MCP-A2A-PROMPTS-EVALS-AND-RAG.md",
+      "target_wave": "W4",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-10"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-17",
+      "br_count": 2,
+      "brule_ids": [
+        "BRULE-041",
+        "BRULE-026",
+        "BRULE-029",
+        "BRULE-019",
+        "BRULE-048",
+        "BRULE-054",
+        "BRULE-018"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-094-01",
+        "BR-094-02"
+      ],
+      "ac_ids": [
+        "AC-094-01",
+        "AC-094-02",
+        "AC-094-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-095",
+      "domain_id": "DOM-16",
+      "domain_name": "Infrastructure Operations",
+      "review_group": "G6",
+      "feature_name": "Cluster Topology Health, Node Tombstones, KEK Inventory, Valkey/OTLP Degradation & Quorum Alerts",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "internal/admin/http;internal/cluster/valkey;cmd/tanpopo",
+      "primary_architecture_doc": "10-OBSERVABILITY-RESILIENCE-GITOPS-BACKUP-AND-FLEET-ARCHITECTURE.md",
+      "target_wave": "W0",
+      "proposed_adr_ids": [
+        "ADR-CAND-12"
+      ],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-12"
+      ],
+      "arch_ids": [
+        "ARCH-011",
+        "ARCH-013"
+      ],
+      "fnd_ids": [
+        "FND-001",
+        "FND-014",
+        "FND-017"
+      ],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-21",
+      "br_count": 4,
+      "brule_ids": [
+        "BRULE-058",
+        "BRULE-032",
+        "BRULE-030",
+        "BRULE-048",
+        "BRULE-050",
+        "BRULE-060"
+      ],
+      "ac_count": 4,
+      "br_ids": [
+        "BR-095-01",
+        "BR-095-02",
+        "BR-095-03",
+        "BR-095-04"
+      ],
+      "ac_ids": [
+        "AC-095-01",
+        "AC-095-02",
+        "AC-095-03",
+        "AC-095-04"
+      ]
+    },
+    {
+      "feature_id": "FEAT-096",
+      "domain_id": "DOM-16",
+      "domain_name": "Infrastructure Operations",
+      "review_group": "G6",
+      "feature_name": "Dual-Engine (SQLite & PostgreSQL) Operational Break-Glass CLI & Verified Backup/PITR Workflows",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "internal/ops/backup;internal/security/tombstone;internal/cli/ops",
+      "primary_architecture_doc": "10-OBSERVABILITY-RESILIENCE-GITOPS-BACKUP-AND-FLEET-ARCHITECTURE.md",
+      "target_wave": "W5",
+      "proposed_adr_ids": [
+        "ADR-CAND-16",
+        "ADR-CAND-27"
+      ],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-16"
+      ],
+      "arch_ids": [
+        "ARCH-010",
+        "ARCH-011",
+        "ARCH-012"
+      ],
+      "fnd_ids": [
+        "FND-001",
+        "FND-007",
+        "FND-018"
+      ],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-21",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-055",
+        "BRULE-032",
+        "BRULE-033",
+        "BRULE-035",
+        "BRULE-049",
+        "BRULE-060"
+      ],
+      "ac_count": 4,
+      "br_ids": [
+        "BR-096-01",
+        "BR-096-02",
+        "BR-096-03"
+      ],
+      "ac_ids": [
+        "AC-096-01",
+        "AC-096-02",
+        "AC-096-03",
+        "AC-096-04"
+      ]
+    },
+    {
+      "feature_id": "FEAT-097",
+      "domain_id": "DOM-16",
+      "domain_name": "Infrastructure Operations",
+      "review_group": "G6",
+      "feature_name": "Production Kubernetes Helm Chart, Multi-Arch Container Artifacts & Optional FIPS 140-3 Build Profile",
+      "placement_tier": "EXTERNAL_TOOLING_AND_INTEGRATION",
+      "owning_target_packages": "internal/security/vault;cmd/tanpopo",
+      "primary_architecture_doc": "05-SECURITY-PRIVACY-IAM-CRYPTO-AND-CONTAINMENT-ARCHITECTURE.md",
+      "target_wave": "W0",
+      "proposed_adr_ids": [
+        "ADR-CAND-16"
+      ],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-16"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-21",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-058",
+        "BRULE-056",
+        "BRULE-035",
+        "BRULE-060"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-097-01",
+        "BR-097-02",
+        "BR-097-03"
+      ],
+      "ac_ids": [
+        "AC-097-01",
+        "AC-097-02",
+        "AC-097-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-098",
+      "domain_id": "DOM-16",
+      "domain_name": "Infrastructure Operations",
+      "review_group": "G6",
+      "feature_name": "Dedicated Admin Plane Network Listener & Management Port Isolation (--admin-listen)",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "cmd/tanpopo;internal/admin/http;internal/ops/doctor",
+      "primary_architecture_doc": "02-SYSTEM-CONTEXT-PLANES-AND-DEPLOYMENT-TOPOLOGIES.md",
+      "target_wave": "W0",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-14"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [
+        "FND-019"
+      ],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-21",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-030",
+        "BRULE-049",
+        "BRULE-050",
+        "BRULE-060"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-098-01",
+        "BR-098-02",
+        "BR-098-03"
+      ],
+      "ac_ids": [
+        "AC-098-01",
+        "AC-098-02",
+        "AC-098-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-099",
+      "domain_id": "DOM-16",
+      "domain_name": "Infrastructure Operations",
+      "review_group": "G6",
+      "feature_name": "Built-In Live Smoke-Test Runner, Redacted Support-Bundle Generator & Interactive OpenAPI Spec Endpoint",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "internal/admin/http;internal/ops/doctor;internal/cli/support",
+      "primary_architecture_doc": "10-OBSERVABILITY-RESILIENCE-GITOPS-BACKUP-AND-FLEET-ARCHITECTURE.md",
+      "target_wave": "W0",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [
+        "FND-006"
+      ],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-21",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-025",
+        "BRULE-030",
+        "BRULE-049",
+        "BRULE-050",
+        "BRULE-054",
+        "BRULE-060"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-099-01",
+        "BR-099-02",
+        "BR-099-03"
+      ],
+      "ac_ids": [
+        "AC-099-01",
+        "AC-099-02",
+        "AC-099-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-100",
+      "domain_id": "DOM-17",
+      "domain_name": "Extension Platform and SDK",
+      "review_group": "G5",
+      "feature_name": "Multi-Category Extension Host Contracts (12 Backend/Declarative Categories Without Core Releases)",
+      "placement_tier": "HYBRID_CORE_CONTRACT_PLUS_EXTENSION",
+      "owning_target_packages": "internal/extension/{port,declarative,wasm,sidecar,tpkg,ui};sdk/{go,rust,ts}",
+      "primary_architecture_doc": "09-EXTENSION-HOST-POLYGLOT-SDK-DECLARATIVE-UI-AND-MARKETPLACE.md",
+      "target_wave": "W3",
+      "proposed_adr_ids": [
+        "ADR-CAND-04",
+        "ADR-CAND-11"
+      ],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-04",
+        "DEC-CAND-11"
+      ],
+      "arch_ids": [
+        "ARCH-008",
+        "ARCH-014",
+        "ARCH-015"
+      ],
+      "fnd_ids": [
+        "FND-003",
+        "FND-004"
+      ],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-18",
+      "br_count": 4,
+      "brule_ids": [
+        "BRULE-044",
+        "BRULE-012",
+        "BRULE-013",
+        "BRULE-007",
+        "BRULE-029",
+        "BRULE-054",
+        "BRULE-060"
+      ],
+      "ac_count": 4,
+      "br_ids": [
+        "BR-100-01",
+        "BR-100-02",
+        "BR-100-03",
+        "BR-100-04"
+      ],
+      "ac_ids": [
+        "AC-100-01",
+        "AC-100-02",
+        "AC-100-03",
+        "AC-100-04"
+      ]
+    },
+    {
+      "feature_id": "FEAT-101",
+      "domain_id": "DOM-17",
+      "domain_name": "Extension Platform and SDK",
+      "review_group": "G5",
+      "feature_name": "Supervised Tier-3 Sidecar Extension Runtime (UDS / mTLS Isolation & Resource Quotas)",
+      "placement_tier": "CORE_DATA_PLANE",
+      "owning_target_packages": "internal/extension/{port,declarative,wasm,sidecar,tpkg,ui};sdk/{go,rust,ts}",
+      "primary_architecture_doc": "09-EXTENSION-HOST-POLYGLOT-SDK-DECLARATIVE-UI-AND-MARKETPLACE.md",
+      "target_wave": "W3",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [
+        "ARCH-017"
+      ],
+      "fnd_ids": [
+        "FND-018"
+      ],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-18",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-044",
+        "BRULE-031",
+        "BRULE-049"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-101-01",
+        "BR-101-02",
+        "BR-101-03"
+      ],
+      "ac_ids": [
+        "AC-101-01",
+        "AC-101-02",
+        "AC-101-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-102",
+      "domain_id": "DOM-17",
+      "domain_name": "Extension Platform and SDK",
+      "review_group": "G5",
+      "feature_name": "Official Polyglot Extension Authoring SDKs (Go, Rust, TypeScript)",
+      "placement_tier": "EXTERNAL_TOOLING_AND_INTEGRATION",
+      "owning_target_packages": "internal/extension/{port,declarative,wasm,sidecar,tpkg,ui};sdk/{go,rust,ts}",
+      "primary_architecture_doc": "09-EXTENSION-HOST-POLYGLOT-SDK-DECLARATIVE-UI-AND-MARKETPLACE.md",
+      "target_wave": "W3",
+      "proposed_adr_ids": [
+        "ADR-CAND-11"
+      ],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-11"
+      ],
+      "arch_ids": [
+        "ARCH-014",
+        "ARCH-015",
+        "ARCH-017"
+      ],
+      "fnd_ids": [
+        "FND-003"
+      ],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-18",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-044",
+        "BRULE-045",
+        "BRULE-046",
+        "BRULE-054"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-102-01",
+        "BR-102-02",
+        "BR-102-03"
+      ],
+      "ac_ids": [
+        "AC-102-01",
+        "AC-102-02",
+        "AC-102-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-103",
+      "domain_id": "DOM-17",
+      "domain_name": "Extension Platform and SDK",
+      "review_group": "G5",
+      "feature_name": "Local Extension Developer CLI, Conformance Suite, Sandbox Profiler & Fuzz Harness",
+      "placement_tier": "EXTERNAL_TOOLING_AND_INTEGRATION",
+      "owning_target_packages": "internal/extension/{port,declarative,wasm,sidecar,tpkg,ui};sdk/{go,rust,ts}",
+      "primary_architecture_doc": "09-EXTENSION-HOST-POLYGLOT-SDK-DECLARATIVE-UI-AND-MARKETPLACE.md",
+      "target_wave": "W3",
+      "proposed_adr_ids": [
+        "ADR-CAND-04",
+        "ADR-CAND-11"
+      ],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-04",
+        "DEC-CAND-11"
+      ],
+      "arch_ids": [
+        "ARCH-015"
+      ],
+      "fnd_ids": [
+        "FND-003",
+        "FND-020"
+      ],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-18",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-044",
+        "BRULE-045",
+        "BRULE-046",
+        "BRULE-050",
+        "BRULE-060"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-103-01",
+        "BR-103-02",
+        "BR-103-03"
+      ],
+      "ac_ids": [
+        "AC-103-01",
+        "AC-103-02",
+        "AC-103-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-104",
+      "domain_id": "DOM-17",
+      "domain_name": "Extension Platform and SDK",
+      "review_group": "G5",
+      "feature_name": "Safe Declarative Extension-Contributed Console UI (Pages, Dashboard Widgets, Reports, Localized Settings & Contextual Actions)",
+      "placement_tier": "HYBRID_CORE_CONTRACT_PLUS_EXTENSION",
+      "owning_target_packages": "internal/extension/{port,declarative,wasm,sidecar,tpkg,ui};sdk/{go,rust,ts}",
+      "primary_architecture_doc": "09-EXTENSION-HOST-POLYGLOT-SDK-DECLARATIVE-UI-AND-MARKETPLACE.md",
+      "target_wave": "W3",
+      "proposed_adr_ids": [
+        "ADR-CAND-15"
+      ],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-15",
+        "DEC-CAND-17"
+      ],
+      "arch_ids": [
+        "ARCH-018"
+      ],
+      "fnd_ids": [],
+      "nfr_ids": [
+        "NFR-013",
+        "NFR-014"
+      ],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-18",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-045",
+        "BRULE-044",
+        "BRULE-050",
+        "BRULE-030",
+        "BRULE-025",
+        "BRULE-031"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-104-01",
+        "BR-104-02",
+        "BR-104-03"
+      ],
+      "ac_ids": [
+        "AC-104-01",
+        "AC-104-02",
+        "AC-104-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-105",
+      "domain_id": "DOM-18",
+      "domain_name": "Marketplace and Community Ecosystem",
+      "review_group": "G5",
+      "feature_name": "Public & Embedded Console Marketplace Discovery, Compatibility Filtering & Security Nutrition Labels",
+      "placement_tier": "HYBRID_CORE_CONTRACT_PLUS_EXTENSION",
+      "owning_target_packages": "internal/extension/{installer,builtin,lockfile,registry,tpkg};internal/cli/bundle",
+      "primary_architecture_doc": "09-EXTENSION-HOST-POLYGLOT-SDK-DECLARATIVE-UI-AND-MARKETPLACE.md",
+      "target_wave": "W3",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-01",
+        "DEC-CAND-02",
+        "DEC-CAND-03"
+      ],
+      "arch_ids": [
+        "ARCH-018"
+      ],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-18",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-046",
+        "BRULE-056",
+        "BRULE-012",
+        "BRULE-030",
+        "BRULE-050"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-105-01",
+        "BR-105-02",
+        "BR-105-03"
+      ],
+      "ac_ids": [
+        "AC-105-01",
+        "AC-105-02",
+        "AC-105-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-106",
+      "domain_id": "DOM-18",
+      "domain_name": "Marketplace and Community Ecosystem",
+      "review_group": "G5",
+      "feature_name": "Marketplace Publisher Onboarding, Domain Verification, Automated 7-Stage Validation & Package Lifecycle Portal",
+      "placement_tier": "EXTERNAL_TOOLING_AND_INTEGRATION",
+      "owning_target_packages": "internal/extension/{installer,builtin,lockfile,registry,tpkg};internal/cli/bundle",
+      "primary_architecture_doc": "09-EXTENSION-HOST-POLYGLOT-SDK-DECLARATIVE-UI-AND-MARKETPLACE.md",
+      "target_wave": "W3",
+      "proposed_adr_ids": [
+        "ADR-CAND-04"
+      ],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-03",
+        "DEC-CAND-04"
+      ],
+      "arch_ids": [
+        "ARCH-015"
+      ],
+      "fnd_ids": [
+        "FND-003"
+      ],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-18",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-046",
+        "BRULE-003",
+        "BRULE-044",
+        "BRULE-045",
+        "BRULE-047"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-106-01",
+        "BR-106-02",
+        "BR-106-03"
+      ],
+      "ac_ids": [
+        "AC-106-01",
+        "AC-106-02",
+        "AC-106-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-107",
+      "domain_id": "DOM-18",
+      "domain_name": "Marketplace and Community Ecosystem",
+      "review_group": "G5",
+      "feature_name": "Complete Extension Installation Lifecycle (Delta-P Consent, Canary Rings, Non-Incident Disable & Lockfile Rollback)",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "internal/extension/{installer,builtin,lockfile,registry,tpkg};internal/cli/bundle",
+      "primary_architecture_doc": "09-EXTENSION-HOST-POLYGLOT-SDK-DECLARATIVE-UI-AND-MARKETPLACE.md",
+      "target_wave": "W3",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [
+        "ARCH-006"
+      ],
+      "fnd_ids": [
+        "FND-015"
+      ],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-18",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-047",
+        "BRULE-046",
+        "BRULE-031",
+        "BRULE-049",
+        "BRULE-051"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-107-01",
+        "BR-107-02",
+        "BR-107-03"
+      ],
+      "ac_ids": [
+        "AC-107-01",
+        "AC-107-02",
+        "AC-107-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-108",
+      "domain_id": "DOM-18",
+      "domain_name": "Marketplace and Community Ecosystem",
+      "review_group": "G5",
+      "feature_name": "5-Tier Extension Trust Policy Governance & Console/CLI Allowlist Controls",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "internal/extension/{installer,tpkg};internal/admin/http;web/console",
+      "primary_architecture_doc": "09-EXTENSION-HOST-POLYGLOT-SDK-DECLARATIVE-UI-AND-MARKETPLACE.md",
+      "target_wave": "W0",
+      "proposed_adr_ids": [
+        "ADR-CAND-04"
+      ],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-04"
+      ],
+      "arch_ids": [
+        "ARCH-011",
+        "ARCH-015"
+      ],
+      "fnd_ids": [
+        "FND-002",
+        "FND-003",
+        "FND-006",
+        "FND-010",
+        "FND-020"
+      ],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-18",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-029",
+        "BRULE-031",
+        "BRULE-046",
+        "BRULE-047",
+        "BRULE-049"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-108-01",
+        "BR-108-02",
+        "BR-108-03"
+      ],
+      "ac_ids": [
+        "AC-108-01",
+        "AC-108-02",
+        "AC-108-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-109",
+      "domain_id": "DOM-18",
+      "domain_name": "Marketplace and Community Ecosystem",
+      "review_group": "G5",
+      "feature_name": "Tamper-Evident Update Metadata & Automated Extension Revocation / Quarantine Feed",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "internal/extension/{installer,builtin,lockfile,registry,tpkg};internal/cli/bundle",
+      "primary_architecture_doc": "09-EXTENSION-HOST-POLYGLOT-SDK-DECLARATIVE-UI-AND-MARKETPLACE.md",
+      "target_wave": "W3",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-03",
+        "DEC-CAND-20"
+      ],
+      "arch_ids": [
+        "ARCH-011",
+        "ARCH-016"
+      ],
+      "fnd_ids": [
+        "FND-008",
+        "FND-009"
+      ],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-18",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-056",
+        "BRULE-051",
+        "BRULE-028",
+        "BRULE-048",
+        "BRULE-046"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-109-01",
+        "BR-109-02",
+        "BR-109-03"
+      ],
+      "ac_ids": [
+        "AC-109-01",
+        "AC-109-02",
+        "AC-109-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-110",
+      "domain_id": "DOM-18",
+      "domain_name": "Marketplace and Community Ecosystem",
+      "review_group": "G5",
+      "feature_name": "Direct Private Extension Sources (Git Repositories, Local .tpkg Archives, Private OCI Registries & Enterprise Mirrors)",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "internal/extension/{installer,builtin,lockfile,registry,tpkg};internal/cli/bundle",
+      "primary_architecture_doc": "09-EXTENSION-HOST-POLYGLOT-SDK-DECLARATIVE-UI-AND-MARKETPLACE.md",
+      "target_wave": "W3",
+      "proposed_adr_ids": [
+        "ADR-CAND-04"
+      ],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-03",
+        "DEC-CAND-04",
+        "DEC-CAND-18"
+      ],
+      "arch_ids": [
+        "ARCH-009"
+      ],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-18",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-046",
+        "BRULE-044",
+        "BRULE-029",
+        "BRULE-054"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-110-01",
+        "BR-110-02",
+        "BR-110-03"
+      ],
+      "ac_ids": [
+        "AC-110-01",
+        "AC-110-02",
+        "AC-110-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-111",
+      "domain_id": "DOM-18",
+      "domain_name": "Marketplace and Community Ecosystem",
+      "review_group": "G5",
+      "feature_name": "Dual-Engine (SQLite & PostgreSQL) Offline Air-Gap .tpbundle Courier Export, Verification & Import",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "internal/extension/{installer,builtin,lockfile,registry,tpkg};internal/cli/bundle",
+      "primary_architecture_doc": "09-EXTENSION-HOST-POLYGLOT-SDK-DECLARATIVE-UI-AND-MARKETPLACE.md",
+      "target_wave": "W3",
+      "proposed_adr_ids": [
+        "ADR-CAND-04"
+      ],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-04"
+      ],
+      "arch_ids": [
+        "ARCH-015"
+      ],
+      "fnd_ids": [],
+      "nfr_ids": [
+        "NFR-012"
+      ],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-18",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-046",
+        "BRULE-056",
+        "BRULE-007",
+        "BRULE-031",
+        "BRULE-049"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-111-01",
+        "BR-111-02",
+        "BR-111-03"
+      ],
+      "ac_ids": [
+        "AC-111-01",
+        "AC-111-02",
+        "AC-111-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-112",
+      "domain_id": "DOM-19",
+      "domain_name": "Notifications and Integrations",
+      "review_group": "G5",
+      "feature_name": "In-App Console Notification Center, Actionable Inbox & Per-User / Role Routing Preferences",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "internal/notification;internal/webhook",
+      "primary_architecture_doc": "10-OBSERVABILITY-RESILIENCE-GITOPS-BACKUP-AND-FLEET-ARCHITECTURE.md",
+      "target_wave": "W3",
+      "proposed_adr_ids": [
+        "ADR-CAND-15"
+      ],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-15"
+      ],
+      "arch_ids": [
+        "ARCH-016"
+      ],
+      "fnd_ids": [
+        "FND-009"
+      ],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-19",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-048",
+        "BRULE-050",
+        "BRULE-030",
+        "BRULE-025",
+        "BRULE-049"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-112-01",
+        "BR-112-02",
+        "BR-112-03"
+      ],
+      "ac_ids": [
+        "AC-112-01",
+        "AC-112-02",
+        "AC-112-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-113",
+      "domain_id": "DOM-19",
+      "domain_name": "Notifications and Integrations",
+      "review_group": "G5",
+      "feature_name": "Native Email (SMTP / Transactional API) & Telegram Bot Notification Integrations",
+      "placement_tier": "HYBRID_CORE_CONTRACT_PLUS_EXTENSION",
+      "owning_target_packages": "internal/notification;internal/webhook",
+      "primary_architecture_doc": "10-OBSERVABILITY-RESILIENCE-GITOPS-BACKUP-AND-FLEET-ARCHITECTURE.md",
+      "target_wave": "W3",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [
+        "ARCH-009",
+        "ARCH-016"
+      ],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-19",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-048",
+        "BRULE-050",
+        "BRULE-054",
+        "BRULE-025",
+        "BRULE-049"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-113-01",
+        "BR-113-02",
+        "BR-113-03"
+      ],
+      "ac_ids": [
+        "AC-113-01",
+        "AC-113-02",
+        "AC-113-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-114",
+      "domain_id": "DOM-19",
+      "domain_name": "Notifications and Integrations",
+      "review_group": "G5",
+      "feature_name": "Signed Outbound Event Webhooks, Delivery History Inspector & Dead-Letter Replay",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "internal/notification;internal/webhook",
+      "primary_architecture_doc": "10-OBSERVABILITY-RESILIENCE-GITOPS-BACKUP-AND-FLEET-ARCHITECTURE.md",
+      "target_wave": "W3",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [
+        "ARCH-009",
+        "ARCH-011",
+        "ARCH-016"
+      ],
+      "fnd_ids": [
+        "FND-002",
+        "FND-009",
+        "FND-016",
+        "FND-018"
+      ],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-19",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-048",
+        "BRULE-049",
+        "BRULE-051",
+        "BRULE-054",
+        "BRULE-025"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-114-01",
+        "BR-114-02",
+        "BR-114-03"
+      ],
+      "ac_ids": [
+        "AC-114-01",
+        "AC-114-02",
+        "AC-114-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-115",
+      "domain_id": "DOM-19",
+      "domain_name": "Notifications and Integrations",
+      "review_group": "G5",
+      "feature_name": "ChatOps & Incident-Response Connectors (Slack, Teams, Discord, PagerDuty, Opsgenie, Jira, ServiceNow) with HITL Callbacks",
+      "placement_tier": "OFFICIAL_BUNDLED_EXTENSION",
+      "owning_target_packages": "internal/notification;internal/webhook",
+      "primary_architecture_doc": "10-OBSERVABILITY-RESILIENCE-GITOPS-BACKUP-AND-FLEET-ARCHITECTURE.md",
+      "target_wave": "W3",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [
+        "ARCH-016"
+      ],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-19",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-048",
+        "BRULE-031",
+        "BRULE-038",
+        "BRULE-044",
+        "BRULE-054"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-115-01",
+        "BR-115-02",
+        "BR-115-03"
+      ],
+      "ac_ids": [
+        "AC-115-01",
+        "AC-115-02",
+        "AC-115-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-116",
+      "domain_id": "DOM-19",
+      "domain_name": "Notifications and Integrations",
+      "review_group": "G5",
+      "feature_name": "Turnkey Notification, Observability & Enterprise Integration Setup Templates",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "internal/notification;internal/webhook",
+      "primary_architecture_doc": "10-OBSERVABILITY-RESILIENCE-GITOPS-BACKUP-AND-FLEET-ARCHITECTURE.md",
+      "target_wave": "W3",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-19",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-048",
+        "BRULE-004",
+        "BRULE-050",
+        "BRULE-054",
+        "BRULE-025"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-116-01",
+        "BR-116-02",
+        "BR-116-03"
+      ],
+      "ac_ids": [
+        "AC-116-01",
+        "AC-116-02",
+        "AC-116-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-117",
+      "domain_id": "DOM-19",
+      "domain_name": "Notifications and Integrations",
+      "review_group": "G5",
+      "feature_name": "Enterprise SIEM / SOAR & FinOps Warehouse Sinks (Splunk HEC, Sentinel, Datadog, Snowflake)",
+      "placement_tier": "OFFICIAL_BUNDLED_EXTENSION",
+      "owning_target_packages": "internal/notification;internal/webhook",
+      "primary_architecture_doc": "10-OBSERVABILITY-RESILIENCE-GITOPS-BACKUP-AND-FLEET-ARCHITECTURE.md",
+      "target_wave": "W3",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-10"
+      ],
+      "arch_ids": [
+        "ARCH-003"
+      ],
+      "fnd_ids": [
+        "FND-005"
+      ],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-19",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-044",
+        "BRULE-025",
+        "BRULE-017",
+        "BRULE-035",
+        "BRULE-048",
+        "BRULE-054"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-117-01",
+        "BR-117-02",
+        "BR-117-03"
+      ],
+      "ac_ids": [
+        "AC-117-01",
+        "AC-117-02",
+        "AC-117-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-118",
+      "domain_id": "DOM-19",
+      "domain_name": "Notifications and Integrations",
+      "review_group": "G5",
+      "feature_name": "Verified Developer IDE & Coding-Agent Onboarding Profiles (Claude Code, Cursor, Cline, Zed, GitHub Actions)",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "internal/cli/*;web/console;internal/admin/http",
+      "primary_architecture_doc": "11-API-CLI-GITOPS-UI-LOCALIZATION-AND-ACCESSIBILITY-CONTRACTS.md",
+      "target_wave": "W3",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-04",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-003",
+        "BRULE-028",
+        "BRULE-029",
+        "BRULE-049",
+        "BRULE-026"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-118-01",
+        "BR-118-02",
+        "BR-118-03"
+      ],
+      "ac_ids": [
+        "AC-118-01",
+        "AC-118-02",
+        "AC-118-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-119",
+      "domain_id": "DOM-20",
+      "domain_name": "Product and Developer Experience",
+      "review_group": "G5",
+      "feature_name": "Guided First-Time Quickstart (/setup & tanpopo init) & Deterministic Self-Healing Infrastructure Doctor",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "web/console;internal/webui;internal/cli/*;internal/ops/doctor",
+      "primary_architecture_doc": "11-API-CLI-GITOPS-UI-LOCALIZATION-AND-ACCESSIBILITY-CONTRACTS.md",
+      "target_wave": "W3",
+      "proposed_adr_ids": [
+        "ADR-CAND-04"
+      ],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-04",
+        "DEC-CAND-14"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [
+        "FND-003",
+        "FND-010",
+        "FND-019",
+        "FND-020"
+      ],
+      "nfr_ids": [],
+      "innovation_ids": [
+        "INN-09"
+      ],
+      "lifecycle_id": "LC-01",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-034",
+        "BRULE-003",
+        "BRULE-004",
+        "BRULE-007",
+        "BRULE-050",
+        "BRULE-056"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-119-01",
+        "BR-119-02",
+        "BR-119-03"
+      ],
+      "ac_ids": [
+        "AC-119-01",
+        "AC-119-02",
+        "AC-119-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-120",
+      "domain_id": "DOM-20",
+      "domain_name": "Product and Developer Experience",
+      "review_group": "G5",
+      "feature_name": "Unified Console/API/CLI Lifecycle Parity, Safe Deprecation, Drain & Resource Retirement Workflows",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "web/console;internal/webui;internal/cli/*;internal/ops/doctor",
+      "primary_architecture_doc": "11-API-CLI-GITOPS-UI-LOCALIZATION-AND-ACCESSIBILITY-CONTRACTS.md",
+      "target_wave": "W3",
+      "proposed_adr_ids": [
+        "ADR-CAND-15",
+        "ADR-CAND-21"
+      ],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-15",
+        "DEC-CAND-21"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [
+        "FND-006",
+        "FND-017"
+      ],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-01",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-049",
+        "BRULE-051",
+        "BRULE-031",
+        "BRULE-050",
+        "BRULE-060"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-120-01",
+        "BR-120-02",
+        "BR-120-03"
+      ],
+      "ac_ids": [
+        "AC-120-01",
+        "AC-120-02",
+        "AC-120-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-121",
+      "domain_id": "DOM-20",
+      "domain_name": "Product and Developer Experience",
+      "review_group": "G5",
+      "feature_name": "Progressive Astryx Neutral Enterprise Workspace Shell, Cmd+K Command Palette, Scope Persistence & 403-Safe UX",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "web/console;internal/webui;internal/cli/*;internal/ops/doctor",
+      "primary_architecture_doc": "11-API-CLI-GITOPS-UI-LOCALIZATION-AND-ACCESSIBILITY-CONTRACTS.md",
+      "target_wave": "W3",
+      "proposed_adr_ids": [
+        "ADR-CAND-15"
+      ],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-15"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [
+        "FND-015",
+        "FND-016",
+        "FND-017",
+        "FND-019"
+      ],
+      "nfr_ids": [
+        "NFR-013",
+        "NFR-015"
+      ],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-10",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-050",
+        "BRULE-030",
+        "BRULE-034",
+        "BRULE-029",
+        "BRULE-004"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-121-01",
+        "BR-121-02",
+        "BR-121-03"
+      ],
+      "ac_ids": [
+        "AC-121-01",
+        "AC-121-02",
+        "AC-121-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-122",
+      "domain_id": "DOM-20",
+      "domain_name": "Product and Developer Experience",
+      "review_group": "G5",
+      "feature_name": "15-Language Offline Localization, Localized Enum/Diagnostic Copy & Regional Formatting",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "web/console;internal/webui;internal/cli/*;internal/ops/doctor",
+      "primary_architecture_doc": "11-API-CLI-GITOPS-UI-LOCALIZATION-AND-ACCESSIBILITY-CONTRACTS.md",
+      "target_wave": "W3",
+      "proposed_adr_ids": [
+        "ADR-CAND-15"
+      ],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-15"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [
+        "FND-017"
+      ],
+      "nfr_ids": [
+        "NFR-014"
+      ],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-10",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-050",
+        "BRULE-045",
+        "BRULE-048",
+        "BRULE-004"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-122-01",
+        "BR-122-02",
+        "BR-122-03"
+      ],
+      "ac_ids": [
+        "AC-122-01",
+        "AC-122-02",
+        "AC-122-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-123",
+      "domain_id": "DOM-20",
+      "domain_name": "Product and Developer Experience",
+      "review_group": "G5",
+      "feature_name": "Complete Authenticated Remote CLI (tanpopo login, Full Read/Write Parity & 100% Flag/Env Documentation)",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "web/console;internal/webui;internal/cli/*;internal/ops/doctor",
+      "primary_architecture_doc": "11-API-CLI-GITOPS-UI-LOCALIZATION-AND-ACCESSIBILITY-CONTRACTS.md",
+      "target_wave": "W3",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-14"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [
+        "FND-012",
+        "FND-017",
+        "FND-019"
+      ],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-04",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-049",
+        "BRULE-051",
+        "BRULE-054",
+        "BRULE-028",
+        "BRULE-060"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-123-01",
+        "BR-123-02",
+        "BR-123-03"
+      ],
+      "ac_ids": [
+        "AC-123-01",
+        "AC-123-02",
+        "AC-123-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-124",
+      "domain_id": "DOM-20",
+      "domain_name": "Product and Developer Experience",
+      "review_group": "G5",
+      "feature_name": "Multi-Dialect Interactive Studio Playground, Side-by-Side Comparison, Live SDK Snippets & Instant Session Key Revocation",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "web/console;internal/webui;internal/cli/*;internal/ops/doctor",
+      "primary_architecture_doc": "11-API-CLI-GITOPS-UI-LOCALIZATION-AND-ACCESSIBILITY-CONTRACTS.md",
+      "target_wave": "W3",
+      "proposed_adr_ids": [
+        "ADR-CAND-15"
+      ],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-14",
+        "DEC-CAND-15"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [
+        "FND-017"
+      ],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-04",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-028",
+        "BRULE-025",
+        "BRULE-017",
+        "BRULE-050",
+        "BRULE-029"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-124-01",
+        "BR-124-02",
+        "BR-124-03"
+      ],
+      "ac_ids": [
+        "AC-124-01",
+        "AC-124-02",
+        "AC-124-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-125",
+      "domain_id": "DOM-21",
+      "domain_name": "Async, Batch, Realtime & Multimodal Media Workloads",
+      "review_group": "G1",
+      "feature_name": "Asynchronous Batch Inference (/v1/batches, /v1/messages/batches), Background Responses & BATCH_ESCROW Accounting",
+      "placement_tier": "CORE_DATA_PLANE",
+      "owning_target_packages": "internal/ingress/{batch,files,realtime,media,blob};internal/storage/staging",
+      "primary_architecture_doc": "07-GATEWAY-PROTOCOLS-REALTIME-MEDIA-AND-ROUTING-ARCHITECTURE.md",
+      "target_wave": "W2",
+      "proposed_adr_ids": [
+        "ADR-CAND-08",
+        "ADR-CAND-22",
+        "ADR-CAND-25"
+      ],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-08",
+        "DEC-CAND-22",
+        "DEC-CAND-25"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-06",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-001",
+        "BRULE-006",
+        "BRULE-009",
+        "BRULE-010",
+        "BRULE-011",
+        "BRULE-017",
+        "BRULE-018",
+        "BRULE-019",
+        "BRULE-026",
+        "BRULE-030"
+      ],
+      "ac_count": 6,
+      "br_ids": [
+        "BR-125-01",
+        "BR-125-02",
+        "BR-125-03"
+      ],
+      "ac_ids": [
+        "AC-125-01",
+        "AC-125-02",
+        "AC-125-03",
+        "AC-125-04",
+        "AC-125-05",
+        "AC-125-06"
+      ]
+    },
+    {
+      "feature_id": "FEAT-126",
+      "domain_id": "DOM-21",
+      "domain_name": "Async, Batch, Realtime & Multimodal Media Workloads",
+      "review_group": "G1",
+      "feature_name": "Tenant-Isolated, DLP-Scanned /v1/files & Resumable Upload Broker",
+      "placement_tier": "CORE_DATA_PLANE",
+      "owning_target_packages": "internal/ingress/{batch,files,realtime,media,blob};internal/storage/staging",
+      "primary_architecture_doc": "07-GATEWAY-PROTOCOLS-REALTIME-MEDIA-AND-ROUTING-ARCHITECTURE.md",
+      "target_wave": "W2",
+      "proposed_adr_ids": [
+        "ADR-CAND-25"
+      ],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-25"
+      ],
+      "arch_ids": [
+        "ARCH-017"
+      ],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-07",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-002",
+        "BRULE-009",
+        "BRULE-010",
+        "BRULE-013",
+        "BRULE-026",
+        "BRULE-030",
+        "BRULE-033",
+        "BRULE-044"
+      ],
+      "ac_count": 4,
+      "br_ids": [
+        "BR-126-01",
+        "BR-126-02",
+        "BR-126-03"
+      ],
+      "ac_ids": [
+        "AC-126-01",
+        "AC-126-02",
+        "AC-126-03",
+        "AC-126-04"
+      ]
+    },
+    {
+      "feature_id": "FEAT-127",
+      "domain_id": "DOM-21",
+      "domain_name": "Async, Batch, Realtime & Multimodal Media Workloads",
+      "review_group": "G1",
+      "feature_name": "Realtime Bidirectional Voice/Audio Gateway (/v1/realtime, BidiGenerateContent) & Constrained Ephemeral Session Tokens",
+      "placement_tier": "CORE_DATA_PLANE",
+      "owning_target_packages": "internal/ingress/{batch,files,realtime,media,blob};internal/storage/staging",
+      "primary_architecture_doc": "07-GATEWAY-PROTOCOLS-REALTIME-MEDIA-AND-ROUTING-ARCHITECTURE.md",
+      "target_wave": "W2",
+      "proposed_adr_ids": [
+        "ADR-CAND-08",
+        "ADR-CAND-22",
+        "ADR-CAND-23"
+      ],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-07",
+        "DEC-CAND-08",
+        "DEC-CAND-22",
+        "DEC-CAND-23"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-08",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-001",
+        "BRULE-003",
+        "BRULE-008",
+        "BRULE-009",
+        "BRULE-013",
+        "BRULE-017",
+        "BRULE-018",
+        "BRULE-019",
+        "BRULE-028",
+        "BRULE-044",
+        "BRULE-026"
+      ],
+      "ac_count": 4,
+      "br_ids": [
+        "BR-127-01",
+        "BR-127-02",
+        "BR-127-03"
+      ],
+      "ac_ids": [
+        "AC-127-01",
+        "AC-127-02",
+        "AC-127-03",
+        "AC-127-04"
+      ]
+    },
+    {
+      "feature_id": "FEAT-128",
+      "domain_id": "DOM-21",
+      "domain_name": "Async, Batch, Realtime & Multimodal Media Workloads",
+      "review_group": "G1",
+      "feature_name": "Unified & Native Image, Video, Speech Synthesis & Audio Transcription Endpoints with Multimodal Metering",
+      "placement_tier": "HYBRID_CORE_CONTRACT_PLUS_EXTENSION",
+      "owning_target_packages": "internal/ingress/{batch,files,realtime,media,blob};internal/storage/staging",
+      "primary_architecture_doc": "07-GATEWAY-PROTOCOLS-REALTIME-MEDIA-AND-ROUTING-ARCHITECTURE.md",
+      "target_wave": "W2",
+      "proposed_adr_ids": [
+        "ADR-CAND-08",
+        "ADR-CAND-25"
+      ],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-08",
+        "DEC-CAND-25"
+      ],
+      "arch_ids": [
+        "ARCH-017"
+      ],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-08",
+      "br_count": 4,
+      "brule_ids": [
+        "BRULE-001",
+        "BRULE-006",
+        "BRULE-007",
+        "BRULE-009",
+        "BRULE-010",
+        "BRULE-013",
+        "BRULE-017",
+        "BRULE-018",
+        "BRULE-019",
+        "BRULE-026",
+        "BRULE-044"
+      ],
+      "ac_count": 6,
+      "br_ids": [
+        "BR-128-01",
+        "BR-128-02",
+        "BR-128-03",
+        "BR-128-04"
+      ],
+      "ac_ids": [
+        "AC-128-01",
+        "AC-128-02",
+        "AC-128-03",
+        "AC-128-04",
+        "AC-128-05",
+        "AC-128-06"
+      ]
+    },
+    {
+      "feature_id": "FEAT-129",
+      "domain_id": "DOM-21",
+      "domain_name": "Async, Batch, Realtime & Multimodal Media Workloads",
+      "review_group": "G1",
+      "feature_name": "Per-Page Metered Document OCR & Structured Layout Extraction Plane (/v1/ocr)",
+      "placement_tier": "HYBRID_CORE_CONTRACT_PLUS_EXTENSION",
+      "owning_target_packages": "internal/ingress/{batch,files,realtime,media,blob};internal/storage/staging",
+      "primary_architecture_doc": "07-GATEWAY-PROTOCOLS-REALTIME-MEDIA-AND-ROUTING-ARCHITECTURE.md",
+      "target_wave": "W2",
+      "proposed_adr_ids": [
+        "ADR-CAND-08",
+        "ADR-CAND-25"
+      ],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-08",
+        "DEC-CAND-25"
+      ],
+      "arch_ids": [
+        "ARCH-017"
+      ],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-05",
+      "br_count": 2,
+      "brule_ids": [
+        "BRULE-001",
+        "BRULE-007",
+        "BRULE-009",
+        "BRULE-010",
+        "BRULE-013",
+        "BRULE-017",
+        "BRULE-019",
+        "BRULE-026",
+        "BRULE-044",
+        "BRULE-018"
+      ],
+      "ac_count": 4,
+      "br_ids": [
+        "BR-129-01",
+        "BR-129-02"
+      ],
+      "ac_ids": [
+        "AC-129-01",
+        "AC-129-02",
+        "AC-129-03",
+        "AC-129-04"
+      ]
+    },
+    {
+      "feature_id": "FEAT-130",
+      "domain_id": "DOM-22",
+      "domain_name": "Context, Memory, RAG & Vector Governance",
+      "review_group": "G4",
+      "feature_name": "Opt-In Encrypted Gateway Thread Hydration (previous_response_id, /v1/conversations) & Explicit Stateless Validation",
+      "placement_tier": "CORE_DATA_PLANE",
+      "owning_target_packages": "internal/conversation;internal/ingress/http",
+      "primary_architecture_doc": "07-GATEWAY-PROTOCOLS-REALTIME-MEDIA-AND-ROUTING-ARCHITECTURE.md",
+      "target_wave": "W1",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-06"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-10",
+      "br_count": 2,
+      "brule_ids": [
+        "BRULE-002",
+        "BRULE-001",
+        "BRULE-042",
+        "BRULE-029",
+        "BRULE-030",
+        "BRULE-033"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-130-01",
+        "BR-130-02"
+      ],
+      "ac_ids": [
+        "AC-130-01",
+        "AC-130-02",
+        "AC-130-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-131",
+      "domain_id": "DOM-22",
+      "domain_name": "Context, Memory, RAG & Vector Governance",
+      "review_group": "G4",
+      "feature_name": "Pre-Flight Token Counting (/count_tokens, /input_tokens) & Deterministic Context Compaction (/compact)",
+      "placement_tier": "CORE_DATA_PLANE",
+      "owning_target_packages": "internal/conversation;internal/ingress/http",
+      "primary_architecture_doc": "08-AGENTIC-INFRASTRUCTURE-MCP-A2A-PROMPTS-EVALS-AND-RAG.md",
+      "target_wave": "W4",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-03",
+      "br_count": 2,
+      "brule_ids": [
+        "BRULE-042",
+        "BRULE-001",
+        "BRULE-016",
+        "BRULE-017",
+        "BRULE-025",
+        "BRULE-036",
+        "BRULE-026",
+        "BRULE-018"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-131-01",
+        "BR-131-02"
+      ],
+      "ac_ids": [
+        "AC-131-01",
+        "AC-131-02",
+        "AC-131-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-132",
+      "domain_id": "DOM-22",
+      "domain_name": "Context, Memory, RAG & Vector Governance",
+      "review_group": "G4",
+      "feature_name": "Vector-Space-Locked Embedding & Rerank Governance (Dimension/Model Compatibility Fence & Unified Provider Coverage)",
+      "placement_tier": "HYBRID_CORE_CONTRACT_PLUS_EXTENSION",
+      "owning_target_packages": "internal/routing/resolver;internal/ingress/http",
+      "primary_architecture_doc": "07-GATEWAY-PROTOCOLS-REALTIME-MEDIA-AND-ROUTING-ARCHITECTURE.md",
+      "target_wave": "W4",
+      "proposed_adr_ids": [
+        "ADR-CAND-08"
+      ],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-08"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [
+        "FND-015"
+      ],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-03",
+      "br_count": 2,
+      "brule_ids": [
+        "BRULE-042",
+        "BRULE-001",
+        "BRULE-013",
+        "BRULE-017",
+        "BRULE-025"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-132-01",
+        "BR-132-02"
+      ],
+      "ac_ids": [
+        "AC-132-01",
+        "AC-132-02",
+        "AC-132-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-133",
+      "domain_id": "DOM-22",
+      "domain_name": "Context, Memory, RAG & Vector Governance",
+      "review_group": "G4",
+      "feature_name": "BlindBroker-Mediated Vector & RAG Context Enrichment Connectors (CONTEXT_TRANSFORMER)",
+      "placement_tier": "MARKETPLACE_OR_PRIVATE_EXTENSION",
+      "owning_target_packages": "internal/conversation;internal/ingress/http",
+      "primary_architecture_doc": "08-AGENTIC-INFRASTRUCTURE-MCP-A2A-PROMPTS-EVALS-AND-RAG.md",
+      "target_wave": "W4",
+      "proposed_adr_ids": [
+        "ADR-CAND-11"
+      ],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-11"
+      ],
+      "arch_ids": [
+        "ARCH-008",
+        "ARCH-009"
+      ],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-18",
+      "br_count": 2,
+      "brule_ids": [
+        "BRULE-043",
+        "BRULE-026",
+        "BRULE-036",
+        "BRULE-044",
+        "BRULE-047",
+        "BRULE-019",
+        "BRULE-025"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-133-01",
+        "BR-133-02"
+      ],
+      "ac_ids": [
+        "AC-133-01",
+        "AC-133-02",
+        "AC-133-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-134",
+      "domain_id": "DOM-23",
+      "domain_name": "Privacy Engineering, Data Sovereignty & Cryptographic Custody",
+      "review_group": "G3",
+      "feature_name": "Recipient-Key-Encrypted (HPKE) Failure Flight Recorder & Scoped Debug Capture Sessions",
+      "placement_tier": "CORE_DATA_PLANE",
+      "owning_target_packages": "internal/security/vault;internal/telemetry/otel;internal/admin/http",
+      "primary_architecture_doc": "05-SECURITY-PRIVACY-IAM-CRYPTO-AND-CONTAINMENT-ARCHITECTURE.md",
+      "target_wave": "W2",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-13"
+      ],
+      "arch_ids": [
+        "ARCH-008"
+      ],
+      "fnd_ids": [
+        "FND-004"
+      ],
+      "nfr_ids": [],
+      "innovation_ids": [
+        "INN-08"
+      ],
+      "lifecycle_id": "LC-13",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-025",
+        "BRULE-031",
+        "BRULE-033",
+        "BRULE-035",
+        "BRULE-054"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-134-01",
+        "BR-134-02",
+        "BR-134-03"
+      ],
+      "ac_ids": [
+        "AC-134-01",
+        "AC-134-02",
+        "AC-134-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-135",
+      "domain_id": "DOM-23",
+      "domain_name": "Privacy Engineering, Data Sovereignty & Cryptographic Custody",
+      "review_group": "G3",
+      "feature_name": "GDPR Art. 17 Subject Pseudonymization & Per-Subject HMAC Salt-Shredding Erasure",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "internal/security/{vault,tombstone};internal/admin/http",
+      "primary_architecture_doc": "05-SECURITY-PRIVACY-IAM-CRYPTO-AND-CONTAINMENT-ARCHITECTURE.md",
+      "target_wave": "W2",
+      "proposed_adr_ids": [
+        "ADR-CAND-24",
+        "ADR-CAND-27"
+      ],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-24"
+      ],
+      "arch_ids": [
+        "ARCH-010"
+      ],
+      "fnd_ids": [],
+      "nfr_ids": [
+        "NFR-007"
+      ],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-10",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-033",
+        "BRULE-025",
+        "BRULE-028",
+        "BRULE-031",
+        "BRULE-035",
+        "BRULE-053",
+        "BRULE-055"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-135-01",
+        "BR-135-02",
+        "BR-135-03"
+      ],
+      "ac_ids": [
+        "AC-135-01",
+        "AC-135-02",
+        "AC-135-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-136",
+      "domain_id": "DOM-23",
+      "domain_name": "Privacy Engineering, Data Sovereignty & Cryptographic Custody",
+      "review_group": "G3",
+      "feature_name": "Ephemeral In-Memory Reversible PII Tokenization & Streaming Rehydration",
+      "placement_tier": "HYBRID_CORE_CONTRACT_PLUS_EXTENSION",
+      "owning_target_packages": "internal/guardrail;internal/ingress/http",
+      "primary_architecture_doc": "05-SECURITY-PRIVACY-IAM-CRYPTO-AND-CONTAINMENT-ARCHITECTURE.md",
+      "target_wave": "W2",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-03",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-026",
+        "BRULE-027",
+        "BRULE-025",
+        "BRULE-029",
+        "BRULE-035"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-136-01",
+        "BR-136-02",
+        "BR-136-03"
+      ],
+      "ac_ids": [
+        "AC-136-01",
+        "AC-136-02",
+        "AC-136-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-137",
+      "domain_id": "DOM-23",
+      "domain_name": "Privacy Engineering, Data Sovereignty & Cryptographic Custody",
+      "review_group": "G3",
+      "feature_name": "Dual-Custody Public-Key-Encrypted WORM Legal-Hold Archiver",
+      "placement_tier": "HYBRID_CORE_CONTRACT_PLUS_EXTENSION",
+      "owning_target_packages": "internal/storage/worm;internal/security/{foureyes,vault}",
+      "primary_architecture_doc": "05-SECURITY-PRIVACY-IAM-CRYPTO-AND-CONTAINMENT-ARCHITECTURE.md",
+      "target_wave": "W2",
+      "proposed_adr_ids": [
+        "ADR-CAND-24"
+      ],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-13",
+        "DEC-CAND-24"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-12",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-033",
+        "BRULE-031",
+        "BRULE-025",
+        "BRULE-035",
+        "BRULE-048",
+        "BRULE-054"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-137-01",
+        "BR-137-02",
+        "BR-137-03"
+      ],
+      "ac_ids": [
+        "AC-137-01",
+        "AC-137-02",
+        "AC-137-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-138",
+      "domain_id": "DOM-23",
+      "domain_name": "Privacy Engineering, Data Sovereignty & Cryptographic Custody",
+      "review_group": "G3",
+      "feature_name": "Sovereign Cell-Based Multi-Region Data Planes & Regional Budget Envelopes",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "internal/ops/cell;internal/config/snapshot;internal/finops/ledger",
+      "primary_architecture_doc": "02-SYSTEM-CONTEXT-PLANES-AND-DEPLOYMENT-TOPOLOGIES.md",
+      "target_wave": "W5",
+      "proposed_adr_ids": [
+        "ADR-CAND-22",
+        "ADR-CAND-26B"
+      ],
+      "strategic_decision_ids": [
+        "DEC-CAND-01",
+        "DEC-CAND-02",
+        "DEC-CAND-19",
+        "DEC-CAND-22",
+        "DEC-CAND-26"
+      ],
+      "arch_ids": [
+        "ARCH-002",
+        "ARCH-006"
+      ],
+      "fnd_ids": [],
+      "nfr_ids": [
+        "NFR-008"
+      ],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-21",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-058",
+        "BRULE-019",
+        "BRULE-017",
+        "BRULE-020",
+        "BRULE-025",
+        "BRULE-029"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-138-01",
+        "BR-138-02",
+        "BR-138-03"
+      ],
+      "ac_ids": [
+        "AC-138-01",
+        "AC-138-02",
+        "AC-138-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-139",
+      "domain_id": "DOM-24",
+      "domain_name": "Resilience, Chaos Engineering & Pre-Flight Policy Simulation",
+      "review_group": "G6",
+      "feature_name": "Metadata-Only Historical Traffic Replay (\"What-If\" Policy, Routing & Cost Simulator)",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "internal/ops/{replay,topology,chaos,compliance}",
+      "primary_architecture_doc": "10-OBSERVABILITY-RESILIENCE-GITOPS-BACKUP-AND-FLEET-ARCHITECTURE.md",
+      "target_wave": "W5",
+      "proposed_adr_ids": [
+        "ADR-CAND-08",
+        "ADR-CAND-09"
+      ],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-08",
+        "DEC-CAND-09"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [],
+      "nfr_ids": [
+        "NFR-015"
+      ],
+      "innovation_ids": [
+        "INN-01"
+      ],
+      "lifecycle_id": "LC-20",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-052",
+        "BRULE-001",
+        "BRULE-013",
+        "BRULE-017",
+        "BRULE-025",
+        "BRULE-029",
+        "BRULE-030",
+        "BRULE-060"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-139-01",
+        "BR-139-02",
+        "BR-139-03"
+      ],
+      "ac_ids": [
+        "AC-139-01",
+        "AC-139-02",
+        "AC-139-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-140",
+      "domain_id": "DOM-24",
+      "domain_name": "Resilience, Chaos Engineering & Pre-Flight Policy Simulation",
+      "review_group": "G6",
+      "feature_name": "Live 8-Layer Dependency Topology & Pre-Mutation Blast-Radius Cut-Set Preview",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "internal/ops/{replay,topology,chaos,compliance}",
+      "primary_architecture_doc": "10-OBSERVABILITY-RESILIENCE-GITOPS-BACKUP-AND-FLEET-ARCHITECTURE.md",
+      "target_wave": "W5",
+      "proposed_adr_ids": [
+        "ADR-CAND-15"
+      ],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-15"
+      ],
+      "arch_ids": [
+        "ARCH-006",
+        "ARCH-011"
+      ],
+      "fnd_ids": [
+        "FND-002"
+      ],
+      "nfr_ids": [
+        "NFR-015"
+      ],
+      "innovation_ids": [
+        "INN-03"
+      ],
+      "lifecycle_id": "LC-20",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-051",
+        "BRULE-001",
+        "BRULE-013",
+        "BRULE-028",
+        "BRULE-030",
+        "BRULE-049",
+        "BRULE-050"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-140-01",
+        "BR-140-02",
+        "BR-140-03"
+      ],
+      "ac_ids": [
+        "AC-140-01",
+        "AC-140-02",
+        "AC-140-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-141",
+      "domain_id": "DOM-24",
+      "domain_name": "Resilience, Chaos Engineering & Pre-Flight Policy Simulation",
+      "review_group": "G6",
+      "feature_name": "Hermetic Loopback Chaos & Resilience Drill Studio",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "internal/ops/{replay,topology,chaos,compliance}",
+      "primary_architecture_doc": "10-OBSERVABILITY-RESILIENCE-GITOPS-BACKUP-AND-FLEET-ARCHITECTURE.md",
+      "target_wave": "W5",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [
+        "FND-004"
+      ],
+      "nfr_ids": [],
+      "innovation_ids": [
+        "INN-05"
+      ],
+      "lifecycle_id": "LC-21",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-059",
+        "BRULE-035",
+        "BRULE-049",
+        "BRULE-050",
+        "BRULE-060"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-141-01",
+        "BR-141-02",
+        "BR-141-03"
+      ],
+      "ac_ids": [
+        "AC-141-01",
+        "AC-141-02",
+        "AC-141-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-142",
+      "domain_id": "DOM-24",
+      "domain_name": "Resilience, Chaos Engineering & Pre-Flight Policy Simulation",
+      "review_group": "G6",
+      "feature_name": "Automated Security Incident & Quarantine Forensic Timeline Exporter",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "internal/ops/{replay,topology,chaos,compliance}",
+      "primary_architecture_doc": "10-OBSERVABILITY-RESILIENCE-GITOPS-BACKUP-AND-FLEET-ARCHITECTURE.md",
+      "target_wave": "W5",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [
+        "ARCH-011"
+      ],
+      "fnd_ids": [
+        "FND-002"
+      ],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-22",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-051",
+        "BRULE-025",
+        "BRULE-030",
+        "BRULE-033",
+        "BRULE-035",
+        "BRULE-048",
+        "BRULE-060"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-142-01",
+        "BR-142-02",
+        "BR-142-03"
+      ],
+      "ac_ids": [
+        "AC-142-01",
+        "AC-142-02",
+        "AC-142-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-143",
+      "domain_id": "DOM-25",
+      "domain_name": "GitOps, Terraform/IaC & Portable Declarative Solution Packs",
+      "review_group": "G6",
+      "feature_name": "Configuration Revision History, Side-by-Side Semantic Diff & 1-Click Resource/Workspace Rollback",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "internal/ops/revision;internal/admin/http;web/console",
+      "primary_architecture_doc": "10-OBSERVABILITY-RESILIENCE-GITOPS-BACKUP-AND-FLEET-ARCHITECTURE.md",
+      "target_wave": "W5",
+      "proposed_adr_ids": [
+        "ADR-CAND-15",
+        "ADR-CAND-21"
+      ],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-15",
+        "DEC-CAND-21"
+      ],
+      "arch_ids": [
+        "ARCH-006"
+      ],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-20",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-053",
+        "BRULE-054",
+        "BRULE-028",
+        "BRULE-029",
+        "BRULE-031",
+        "BRULE-033",
+        "BRULE-047",
+        "BRULE-050"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-143-01",
+        "BR-143-02",
+        "BR-143-03"
+      ],
+      "ac_ids": [
+        "AC-143-01",
+        "AC-143-02",
+        "AC-143-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-144",
+      "domain_id": "DOM-25",
+      "domain_name": "GitOps, Terraform/IaC & Portable Declarative Solution Packs",
+      "review_group": "G6",
+      "feature_name": "Database-Reconciling Declarative GitOps Engine (tanpopo config export | diff | plan | apply)",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "internal/ops/gitops;internal/cli/ops",
+      "primary_architecture_doc": "10-OBSERVABILITY-RESILIENCE-GITOPS-BACKUP-AND-FLEET-ARCHITECTURE.md",
+      "target_wave": "W5",
+      "proposed_adr_ids": [
+        "ADR-CAND-21"
+      ],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-21"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [
+        "FND-012"
+      ],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-20",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-054",
+        "BRULE-053",
+        "BRULE-029",
+        "BRULE-031",
+        "BRULE-046",
+        "BRULE-049",
+        "BRULE-060"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-144-01",
+        "BR-144-02",
+        "BR-144-03"
+      ],
+      "ac_ids": [
+        "AC-144-01",
+        "AC-144-02",
+        "AC-144-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-145",
+      "domain_id": "DOM-25",
+      "domain_name": "GitOps, Terraform/IaC & Portable Declarative Solution Packs",
+      "review_group": "G6",
+      "feature_name": "Official OpenTofu & Terraform Provider (terraform-provider-tanpopo)",
+      "placement_tier": "EXTERNAL_TOOLING_AND_INTEGRATION",
+      "owning_target_packages": "tools/terraform-provider-tanpopo;internal/admin/http",
+      "primary_architecture_doc": "10-OBSERVABILITY-RESILIENCE-GITOPS-BACKUP-AND-FLEET-ARCHITECTURE.md",
+      "target_wave": "W5",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-01",
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [
+        "FND-006"
+      ],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-20",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-054",
+        "BRULE-053",
+        "BRULE-029",
+        "BRULE-031",
+        "BRULE-049",
+        "BRULE-060"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-145-01",
+        "BR-145-02",
+        "BR-145-03"
+      ],
+      "ac_ids": [
+        "AC-145-01",
+        "AC-145-02",
+        "AC-145-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-146",
+      "domain_id": "DOM-25",
+      "domain_name": "GitOps, Terraform/IaC & Portable Declarative Solution Packs",
+      "review_group": "G6",
+      "feature_name": "Optional Kubernetes Operator & Custom Resource Controller (tanpopo-operator)",
+      "placement_tier": "EXTERNAL_TOOLING_AND_INTEGRATION",
+      "owning_target_packages": "tools/tanpopo-operator;internal/admin/http",
+      "primary_architecture_doc": "10-OBSERVABILITY-RESILIENCE-GITOPS-BACKUP-AND-FLEET-ARCHITECTURE.md",
+      "target_wave": "W5",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-20",
+      "br_count": 2,
+      "brule_ids": [
+        "BRULE-054",
+        "BRULE-029",
+        "BRULE-030",
+        "BRULE-049",
+        "BRULE-060"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-146-01",
+        "BR-146-02"
+      ],
+      "ac_ids": [
+        "AC-146-01",
+        "AC-146-02",
+        "AC-146-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-147",
+      "domain_id": "DOM-25",
+      "domain_name": "GitOps, Terraform/IaC & Portable Declarative Solution Packs",
+      "review_group": "G6",
+      "feature_name": "Signed Portable SOLUTION_PACK Blueprints (tanpopo pack plan | apply & Console Blueprint Wizard)",
+      "placement_tier": "HYBRID_CORE_CONTRACT_PLUS_EXTENSION",
+      "owning_target_packages": "internal/ops/gitops;internal/extension/tpkg;internal/cli/ops",
+      "primary_architecture_doc": "09-EXTENSION-HOST-POLYGLOT-SDK-DECLARATIVE-UI-AND-MARKETPLACE.md",
+      "target_wave": "W5",
+      "proposed_adr_ids": [
+        "ADR-CAND-04"
+      ],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-03",
+        "DEC-CAND-04"
+      ],
+      "arch_ids": [
+        "ARCH-015"
+      ],
+      "fnd_ids": [
+        "FND-003"
+      ],
+      "nfr_ids": [],
+      "innovation_ids": [
+        "INN-04"
+      ],
+      "lifecycle_id": "LC-20",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-044",
+        "BRULE-045",
+        "BRULE-046",
+        "BRULE-047",
+        "BRULE-050",
+        "BRULE-053",
+        "BRULE-054"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-147-01",
+        "BR-147-02",
+        "BR-147-03"
+      ],
+      "ac_ids": [
+        "AC-147-01",
+        "AC-147-02",
+        "AC-147-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-148",
+      "domain_id": "DOM-25",
+      "domain_name": "GitOps, Terraform/IaC & Portable Declarative Solution Packs",
+      "review_group": "G6",
+      "feature_name": "CI/CD Pull-Request Policy, Routing & FinOps Impact Gate",
+      "placement_tier": "EXTERNAL_TOOLING_AND_INTEGRATION",
+      "owning_target_packages": "internal/ops/replay;internal/ops/gitops;internal/cli/ops",
+      "primary_architecture_doc": "10-OBSERVABILITY-RESILIENCE-GITOPS-BACKUP-AND-FLEET-ARCHITECTURE.md",
+      "target_wave": "W5",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [
+        "INN-01"
+      ],
+      "lifecycle_id": "LC-20",
+      "br_count": 2,
+      "brule_ids": [
+        "BRULE-052",
+        "BRULE-054",
+        "BRULE-030",
+        "BRULE-046",
+        "BRULE-060"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-148-01",
+        "BR-148-02"
+      ],
+      "ac_ids": [
+        "AC-148-01",
+        "AC-148-02",
+        "AC-148-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-149",
+      "domain_id": "DOM-26",
+      "domain_name": "Multi-Instance Fleet & Release Lifecycle Management",
+      "review_group": "G6",
+      "feature_name": "Tanpopo Product Update Center, Release Channel Subscription & Offline Upgrade Readiness Advisor",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "internal/ops/update;internal/admin/http;web/console",
+      "primary_architecture_doc": "10-OBSERVABILITY-RESILIENCE-GITOPS-BACKUP-AND-FLEET-ARCHITECTURE.md",
+      "target_wave": "W5",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-20"
+      ],
+      "arch_ids": [
+        "ARCH-012"
+      ],
+      "fnd_ids": [
+        "FND-018"
+      ],
+      "nfr_ids": [
+        "NFR-012"
+      ],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-21",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-056",
+        "BRULE-030",
+        "BRULE-048",
+        "BRULE-049",
+        "BRULE-050",
+        "BRULE-060"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-149-01",
+        "BR-149-02",
+        "BR-149-03"
+      ],
+      "ac_ids": [
+        "AC-149-01",
+        "AC-149-02",
+        "AC-149-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-150",
+      "domain_id": "DOM-26",
+      "domain_name": "Multi-Instance Fleet & Release Lifecycle Management",
+      "review_group": "G6",
+      "feature_name": "Security Advisory Feed (TANPOPO-SA-*), Installed Extension Vulnerability Matching & Remediation Alerts",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "internal/ops/update;internal/extension/registry;web/console",
+      "primary_architecture_doc": "10-OBSERVABILITY-RESILIENCE-GITOPS-BACKUP-AND-FLEET-ARCHITECTURE.md",
+      "target_wave": "W5",
+      "proposed_adr_ids": [],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-20"
+      ],
+      "arch_ids": [
+        "ARCH-016"
+      ],
+      "fnd_ids": [
+        "FND-008"
+      ],
+      "nfr_ids": [
+        "NFR-012"
+      ],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-22",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-056",
+        "BRULE-051",
+        "BRULE-046",
+        "BRULE-047",
+        "BRULE-048",
+        "BRULE-050"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-150-01",
+        "BR-150-02",
+        "BR-150-03"
+      ],
+      "ac_ids": [
+        "AC-150-01",
+        "AC-150-02",
+        "AC-150-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-151",
+      "domain_id": "DOM-26",
+      "domain_name": "Multi-Instance Fleet & Release Lifecycle Management",
+      "review_group": "G6",
+      "feature_name": "Multi-Instance Fleet Registry, Federated Health Inventory & Cross-Instance Configuration Drift Detection",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "internal/ops/fleet;internal/admin/http;web/console",
+      "primary_architecture_doc": "10-OBSERVABILITY-RESILIENCE-GITOPS-BACKUP-AND-FLEET-ARCHITECTURE.md",
+      "target_wave": "W5",
+      "proposed_adr_ids": [
+        "ADR-CAND-26B"
+      ],
+      "strategic_decision_ids": [
+        "DEC-CAND-01",
+        "DEC-CAND-02",
+        "DEC-CAND-19",
+        "DEC-CAND-26"
+      ],
+      "arch_ids": [
+        "ARCH-006"
+      ],
+      "fnd_ids": [
+        "FND-014"
+      ],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-22",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-057",
+        "BRULE-058",
+        "BRULE-054",
+        "BRULE-025",
+        "BRULE-030",
+        "BRULE-050"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-151-01",
+        "BR-151-02",
+        "BR-151-03"
+      ],
+      "ac_ids": [
+        "AC-151-01",
+        "AC-151-02",
+        "AC-151-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-152",
+      "domain_id": "DOM-26",
+      "domain_name": "Multi-Instance Fleet & Release Lifecycle Management",
+      "review_group": "G6",
+      "feature_name": "Staged Environment Promotion Pipelines (dev -> staging -> prod & Air-Gap Courier Promotion Packs)",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "internal/ops/fleet;internal/ops/gitops;internal/cli/ops",
+      "primary_architecture_doc": "10-OBSERVABILITY-RESILIENCE-GITOPS-BACKUP-AND-FLEET-ARCHITECTURE.md",
+      "target_wave": "W5",
+      "proposed_adr_ids": [
+        "ADR-CAND-26B"
+      ],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-19",
+        "DEC-CAND-26"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-20",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-057",
+        "BRULE-054",
+        "BRULE-053",
+        "BRULE-052",
+        "BRULE-031",
+        "BRULE-046",
+        "BRULE-047"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-152-01",
+        "BR-152-02",
+        "BR-152-03"
+      ],
+      "ac_ids": [
+        "AC-152-01",
+        "AC-152-02",
+        "AC-152-03"
+      ]
+    },
+    {
+      "feature_id": "FEAT-153",
+      "domain_id": "DOM-26",
+      "domain_name": "Multi-Instance Fleet & Release Lifecycle Management",
+      "review_group": "G6",
+      "feature_name": "Fleet-Wide Emergency Broadcast (Global Advisory Pinning, Coordinated Extension Quarantine & Policy Baselines)",
+      "placement_tier": "CORE_CONTROL_PLANE",
+      "owning_target_packages": "internal/ops/fleet;internal/security/killswitch;internal/cli/ops",
+      "primary_architecture_doc": "10-OBSERVABILITY-RESILIENCE-GITOPS-BACKUP-AND-FLEET-ARCHITECTURE.md",
+      "target_wave": "W5",
+      "proposed_adr_ids": [
+        "ADR-CAND-09",
+        "ADR-CAND-26B"
+      ],
+      "strategic_decision_ids": [
+        "DEC-CAND-02",
+        "DEC-CAND-09",
+        "DEC-CAND-19",
+        "DEC-CAND-26"
+      ],
+      "arch_ids": [],
+      "fnd_ids": [
+        "FND-008"
+      ],
+      "nfr_ids": [],
+      "innovation_ids": [],
+      "lifecycle_id": "LC-22",
+      "br_count": 3,
+      "brule_ids": [
+        "BRULE-057",
+        "BRULE-051",
+        "BRULE-028",
+        "BRULE-029",
+        "BRULE-031",
+        "BRULE-048",
+        "BRULE-054"
+      ],
+      "ac_count": 3,
+      "br_ids": [
+        "BR-153-01",
+        "BR-153-02",
+        "BR-153-03"
+      ],
+      "ac_ids": [
+        "AC-153-01",
+        "AC-153-02",
+        "AC-153-03"
+      ]
+    }
+  ]
+}

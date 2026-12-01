@@ -1,0 +1,307 @@
+{
+  "mission": "TEEP-03",
+  "tp_imp_units_created": 0,
+  "total_features_sequenced": 153,
+  "waves": [
+    {
+      "wave_id": "W0",
+      "title": "Foundational Safety, PG16 FORCE RLS Scale, Uint128Pico Kernel & Canonical .tpkg Packaging",
+      "depends_on": [],
+      "prerequisite_adrs": [
+        "ADR-CAND-04",
+        "ADR-CAND-08",
+        "ADR-CAND-12",
+        "ADR-CAND-16",
+        "ADR-CAND-27"
+      ],
+      "fnd_ids": [
+        "FND-001",
+        "FND-002",
+        "FND-003",
+        "FND-006",
+        "FND-008",
+        "FND-010",
+        "FND-011",
+        "FND-012",
+        "FND-014",
+        "FND-019"
+      ],
+      "feature_count": 7,
+      "feature_ids": [
+        "FEAT-058",
+        "FEAT-059",
+        "FEAT-095",
+        "FEAT-097",
+        "FEAT-098",
+        "FEAT-099",
+        "FEAT-108"
+      ]
+    },
+    {
+      "wave_id": "W1",
+      "title": "Protocol Fidelity, Enterprise IAM/SSO/SCIM/ABAC, Routing & Conserved FinOps Leases",
+      "depends_on": [
+        "W0"
+      ],
+      "prerequisite_adrs": [
+        "ADR-CAND-09",
+        "ADR-CAND-22"
+      ],
+      "fnd_ids": [
+        "FND-004",
+        "FND-005",
+        "FND-013",
+        "FND-016"
+      ],
+      "feature_count": 55,
+      "feature_ids": [
+        "FEAT-001",
+        "FEAT-002",
+        "FEAT-003",
+        "FEAT-004",
+        "FEAT-005",
+        "FEAT-006",
+        "FEAT-007",
+        "FEAT-008",
+        "FEAT-009",
+        "FEAT-010",
+        "FEAT-011",
+        "FEAT-012",
+        "FEAT-013",
+        "FEAT-014",
+        "FEAT-015",
+        "FEAT-016",
+        "FEAT-017",
+        "FEAT-018",
+        "FEAT-019",
+        "FEAT-020",
+        "FEAT-021",
+        "FEAT-022",
+        "FEAT-023",
+        "FEAT-024",
+        "FEAT-025",
+        "FEAT-026",
+        "FEAT-027",
+        "FEAT-028",
+        "FEAT-029",
+        "FEAT-030",
+        "FEAT-031",
+        "FEAT-032",
+        "FEAT-033",
+        "FEAT-034",
+        "FEAT-035",
+        "FEAT-036",
+        "FEAT-037",
+        "FEAT-038",
+        "FEAT-039",
+        "FEAT-040",
+        "FEAT-041",
+        "FEAT-042",
+        "FEAT-043",
+        "FEAT-044",
+        "FEAT-045",
+        "FEAT-046",
+        "FEAT-060",
+        "FEAT-061",
+        "FEAT-062",
+        "FEAT-063",
+        "FEAT-064",
+        "FEAT-065",
+        "FEAT-066",
+        "FEAT-067",
+        "FEAT-130"
+      ]
+    },
+    {
+      "wave_id": "W2",
+      "title": "Pre-Egress Guardrails, Staged Files/Batch, Realtime/Media, HPKE Debugging & 5D Scoped WORM",
+      "depends_on": [
+        "W1"
+      ],
+      "prerequisite_adrs": [
+        "ADR-CAND-23",
+        "ADR-CAND-24",
+        "ADR-CAND-25",
+        "ADR-CAND-27"
+      ],
+      "fnd_ids": [
+        "FND-007"
+      ],
+      "feature_count": 27,
+      "feature_ids": [
+        "FEAT-047",
+        "FEAT-048",
+        "FEAT-049",
+        "FEAT-050",
+        "FEAT-051",
+        "FEAT-052",
+        "FEAT-053",
+        "FEAT-054",
+        "FEAT-055",
+        "FEAT-056",
+        "FEAT-057",
+        "FEAT-068",
+        "FEAT-069",
+        "FEAT-070",
+        "FEAT-071",
+        "FEAT-072",
+        "FEAT-073",
+        "FEAT-074",
+        "FEAT-125",
+        "FEAT-126",
+        "FEAT-127",
+        "FEAT-128",
+        "FEAT-129",
+        "FEAT-134",
+        "FEAT-135",
+        "FEAT-136",
+        "FEAT-137"
+      ]
+    },
+    {
+      "wave_id": "W3",
+      "title": "Polyglot (Go/Rust/TS) Extension Host, Host Declarative UI, Marketplace, Notifications & DX",
+      "depends_on": [
+        "W1"
+      ],
+      "prerequisite_adrs": [
+        "ADR-CAND-11",
+        "ADR-CAND-15"
+      ],
+      "fnd_ids": [
+        "FND-009",
+        "FND-015",
+        "FND-017"
+      ],
+      "feature_count": 24,
+      "feature_ids": [
+        "FEAT-100",
+        "FEAT-101",
+        "FEAT-102",
+        "FEAT-103",
+        "FEAT-104",
+        "FEAT-105",
+        "FEAT-106",
+        "FEAT-107",
+        "FEAT-109",
+        "FEAT-110",
+        "FEAT-111",
+        "FEAT-112",
+        "FEAT-113",
+        "FEAT-114",
+        "FEAT-115",
+        "FEAT-116",
+        "FEAT-117",
+        "FEAT-118",
+        "FEAT-119",
+        "FEAT-120",
+        "FEAT-121",
+        "FEAT-122",
+        "FEAT-123",
+        "FEAT-124"
+      ]
+    },
+    {
+      "wave_id": "W4",
+      "title": "Dual-Stack MCP (2025 + 2026-07-28), Official LF A2A v1.0.0, Prompts, Native Evals & Governed RAG",
+      "depends_on": [
+        "W2",
+        "W3"
+      ],
+      "prerequisite_adrs": [
+        "ADR-CAND-26A"
+      ],
+      "fnd_ids": [],
+      "feature_count": 23,
+      "feature_ids": [
+        "FEAT-075",
+        "FEAT-076",
+        "FEAT-077",
+        "FEAT-078",
+        "FEAT-079",
+        "FEAT-080",
+        "FEAT-081",
+        "FEAT-082",
+        "FEAT-083",
+        "FEAT-084",
+        "FEAT-085",
+        "FEAT-086",
+        "FEAT-087",
+        "FEAT-088",
+        "FEAT-089",
+        "FEAT-090",
+        "FEAT-091",
+        "FEAT-092",
+        "FEAT-093",
+        "FEAT-094",
+        "FEAT-131",
+        "FEAT-132",
+        "FEAT-133"
+      ]
+    },
+    {
+      "wave_id": "W5",
+      "title": "Revisions, GitOps/IaC, Solution Packs, What-If, Blast-Radius, Chaos, Sovereign Cells & Fleet",
+      "depends_on": [
+        "W2",
+        "W3",
+        "W4"
+      ],
+      "prerequisite_adrs": [
+        "ADR-CAND-21",
+        "ADR-CAND-26B"
+      ],
+      "fnd_ids": [],
+      "feature_count": 17,
+      "feature_ids": [
+        "FEAT-096",
+        "FEAT-138",
+        "FEAT-139",
+        "FEAT-140",
+        "FEAT-141",
+        "FEAT-142",
+        "FEAT-143",
+        "FEAT-144",
+        "FEAT-145",
+        "FEAT-146",
+        "FEAT-147",
+        "FEAT-148",
+        "FEAT-149",
+        "FEAT-150",
+        "FEAT-151",
+        "FEAT-152",
+        "FEAT-153"
+      ]
+    },
+    {
+      "wave_id": "W6",
+      "title": "End-to-End Enterprise Certification, >=4h Fuzz Soak, 3-OS/3-Browser Matrix & Pentest Readiness",
+      "depends_on": [
+        "W5"
+      ],
+      "prerequisite_adrs": [
+        "ADR-CAND-04",
+        "ADR-CAND-08",
+        "ADR-CAND-09",
+        "ADR-CAND-11",
+        "ADR-CAND-12",
+        "ADR-CAND-15",
+        "ADR-CAND-16",
+        "ADR-CAND-21",
+        "ADR-CAND-22",
+        "ADR-CAND-23",
+        "ADR-CAND-24",
+        "ADR-CAND-25",
+        "ADR-CAND-26A",
+        "ADR-CAND-26B",
+        "ADR-CAND-27"
+      ],
+      "fnd_ids": [
+        "FND-018",
+        "FND-020"
+      ],
+      "feature_count": 0,
+      "feature_ids": []
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "app_role_flags": {
+    "rolbypassrls": false,
+    "rolsuper": false
+  },
+  "concurrent_rewrap_insert_race_error": "ERROR: kek_not_active_for_wrapping: kek_v1 (state=DECRYPT_ONLY_REWRAPPING) (SQLSTATE 23514)",
+  "fnd001_runtime_reproduced": true,
+  "nobypassrls_definer_attempt_result": "ERROR: query would be affected by row-level security policy for table \"org_encryption_keys\" (SQLSTATE 42501)",
+  "nologin_bypassrls_definer_count": 2,
+  "operator_direct_select_row_leak_count": 0,
+  "post_rewrap_dependent_count": 0,
+  "postgres_version": "PostgreSQL 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)",
+  "rc9_operator_read_tx_observed_count": 0,
+  "rc9_single_org_tx_observed_count": 0,
+  "seeded_active_kek_v1_dependents": 2,
+  "spike_id": "SPIKE-T03-01",
+  "tenant_session_call_denied_error": "ERROR: operator_scope_required (SQLSTATE 42501)"
+}

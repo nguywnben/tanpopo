@@ -1,0 +1,92 @@
+{
+  "mission": "TEEP-03",
+  "entity_group_count": 8,
+  "entity_groups": [
+    {
+      "entity_group": "Tenancy & IAM",
+      "logical_tables": "enterprises, organizations, org_units, projects, environments, principals, principal_login_directory, role_bindings, admin_sessions, mfa_enrollments, idp_federations, scim_tokens, wif_trust_policies, admin_api_tokens, virtual_keys",
+      "sqlite_strategy": "WAL relational tables + FK constraints",
+      "postgres_strategy": "FORCE RLS + SYSTEM org_id IS NULL + tanpopo_definer principal_login_directory locator (3,346x speedup)",
+      "lifecycle_ids": [
+        "LC-04",
+        "LC-10"
+      ]
+    },
+    {
+      "entity_group": "Vault, KMS, Privacy & Tombstones",
+      "logical_tables": "vault_kek_registry, org_encryption_keys, project_encryption_keys, secret_credentials, subject_privacy_salts, hpke_debug_capsules, legal_hold_matters, legal_hold_custodians, tombstone_witness_entries",
+      "sqlite_strategy": "AES-256-GCM NewGCMWithRandomNonce + local/remote TombstoneWitness file",
+      "postgres_strategy": "FORCE RLS + tanpopo_count_kek_dependents SECURITY DEFINER + Matter-HPKE (P-256/ML-KEM) WORM + Out-of-Band Tombstone Witness",
+      "lifecycle_ids": [
+        "LC-09",
+        "LC-12",
+        "LC-13"
+      ]
+    },
+    {
+      "entity_group": "Catalog, Routing, Policy & Cache",
+      "logical_tables": "provider_adapters, provider_connections, logical_models, model_deployments, model_rate_tiers, ptu_capacity_commitments, catalog_packs, policies, route_policies, route_targets, config_changelog, response_cache_entries, idempotency_records",
+      "sqlite_strategy": "Atomic epoch bump + in-process/SQLite exact cache & idempotency",
+      "postgres_strategy": "FORCE RLS + 20 indexes (1 FND-001 + 7 ARCH-OBS-01 + 12 parity) + incremental config_changelog delta sync + Valkey cache/idempotency",
+      "lifecycle_ids": [
+        "LC-01",
+        "LC-02",
+        "LC-03"
+      ]
+    },
+    {
+      "entity_group": "FinOps Pico-USD Ledgers & Leases",
+      "logical_tables": "budget_ledgers, budget_lease_allocations (budget_pod_leases / regional_cell_leases), budget_reservations, budget_escrows, usage_settlements, usage_rollups_hourly, finops_period_seals, invoice_variance_lines",
+      "sqlite_strategy": "CHAR(38) zero-padded ASCII *_picos + BIGINT/INTEGER *_micros + INTEGER *_pico_rem (0..999,999) + single-writer 5ms group commit",
+      "postgres_strategy": "NUMERIC(38,0) *_picos + BIGINT *_micros + INTEGER *_pico_rem + monthly range partitions + pgx.CopyFrom + valkey_hold_checkpoints",
+      "lifecycle_ids": [
+        "LC-05"
+      ]
+    },
+    {
+      "entity_group": "Files, Batch, Realtime, Media & Threads",
+      "logical_tables": "tenant_staged_files, batch_jobs, batch_items, realtime_sessions, media_async_jobs, conversation_threads, conversation_items",
+      "sqlite_strategy": "Bounded local 64 KiB chunked AEAD StagingStore + Project-DEK thread rows",
+      "postgres_strategy": "FORCE RLS metadata + 64 KiB chunked AEAD S3/GCS/OCI StagingStore + Project-DEK conversation_threads",
+      "lifecycle_ids": [
+        "LC-06",
+        "LC-07",
+        "LC-08"
+      ]
+    },
+    {
+      "entity_group": "MCP, LF A2A, Prompts & Evaluations",
+      "logical_tables": "mcp_servers, mcp_sessions, mcp_tool_pins, mcp_drift_reports, mcp_tool_grants, approval_requests, agent_endpoints, a2a_tasks, a2a_push_configs, causal_trees, prompt_templates, prompt_versions, prompt_aliases, eval_suites, eval_runs, eval_cases",
+      "sqlite_strategy": "Local transactional tables + reversible in-place a2a_tasks migration (TASK_STATE_*)",
+      "postgres_strategy": "FORCE RLS + event-driven LISTEN/Valkey A2A streaming + reversible in-place a2a_tasks migration (TASK_STATE_*)",
+      "lifecycle_ids": [
+        "LC-11",
+        "LC-14",
+        "LC-15",
+        "LC-16",
+        "LC-17"
+      ]
+    },
+    {
+      "entity_group": "Extensions, Marketplace, Audit & Notifications",
+      "logical_tables": "extension_installations, org_extension_policies, extension_ui_descriptors, audit_events, audit_chain_heads, audit_partition_seals, emergency_kill_switches, notifications_inbox, notification_preferences, webhook_event_outbox, webhook_deliveries",
+      "sqlite_strategy": "O(1) audit_chain_heads + deduplicated transactional webhook_event_outbox",
+      "postgres_strategy": "Monthly partitioned audit_events + audit_chain_heads/seals + idx_outbox_org_pending (Heap Fetches: 0)",
+      "lifecycle_ids": [
+        "LC-18",
+        "LC-19"
+      ]
+    },
+    {
+      "entity_group": "Revisions, Cells, Drills, Advisories & Fleet",
+      "logical_tables": "config_jcs_blobs, config_entity_revisions, config_workspace_revisions, solution_pack_deployments, cluster_nodes, regional_cells, backup_verification_runs, chaos_drill_receipts, incident_dossiers, security_advisories, fleet_spokes, fleet_spoke_binding, fleet_promotions, fleet_directives, fleet_directive_watermarks",
+      "sqlite_strategy": "Content-addressed secret-free config_jcs_blobs + local spoke replay watermarks",
+      "postgres_strategy": "FORCE RLS / SYSTEM tables + STOPPED_TOMBSTONED cluster_nodes + monotonic fleet_directive_watermarks",
+      "lifecycle_ids": [
+        "LC-20",
+        "LC-21",
+        "LC-22"
+      ]
+    }
+  ]
+}

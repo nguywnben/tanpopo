@@ -1,0 +1,31 @@
+{
+  "faultguard_infinite_loop_killed_ms": 19.242,
+  "faultguard_termination_error": "module closed with context deadline exceeded",
+  "go_compile_ms": 1141.318,
+  "go_fits_within_16mib_default_cap": true,
+  "go_initial_linear_memory_bytes": 2424832,
+  "go_instantiate_mode": "",
+  "go_instantiate_us": 6487,
+  "go_post_1000_calls_memory_bytes": 2424832,
+  "go_required_wasi_imports": [
+    "wasi_snapshot_preview1.sched_yield",
+    "wasi_snapshot_preview1.proc_exit",
+    "wasi_snapshot_preview1.args_get",
+    "wasi_snapshot_preview1.args_sizes_get",
+    "wasi_snapshot_preview1.clock_time_get",
+    "wasi_snapshot_preview1.environ_get",
+    "wasi_snapshot_preview1.environ_sizes_get",
+    "wasi_snapshot_preview1.fd_write",
+    "wasi_snapshot_preview1.random_get",
+    "wasi_snapshot_preview1.poll_oneoff"
+  ],
+  "go_score_call_avg_ns": 1738,
+  "go_wasip1_binary_bytes": 1825548,
+  "policy_6_level_eval_avg_ns": 80,
+  "rust_compile_us": 14631,
+  "rust_guardrail_call_avg_ns": 20176,
+  "rust_instantiate_us": 3289,
+  "rust_linear_memory_bytes": 1114112,
+  "rust_wasm_binary_bytes": 14050,
+  "spike_id": "SPIKE-T03-05"
+}

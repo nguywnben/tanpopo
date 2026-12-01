@@ -1,0 +1,19 @@
+{
+  "explain_login_locator": "Limit  (cost=0.41..8.43 rows=1 width=44) (actual time=0.012..0.013 rows=1 loops=1)\n  Buffers: shared hit=4\n  -\u003e  Index Scan using principal_login_directory_pkey on principal_login_directory d  (cost=0.41..8.43 rows=1 width=44) (actual time=0.011..0.012 rows=1 loops=1)\n        Index Cond: (email_hmac = 'b9543bb96c8f2f97f3d3093f61c50ba7aef073121cb475ee6806db0787304986'::bpchar)\n        Buffers: shared hit=4\nPlanning:\n  Buffers: shared hit=32\nPlanning Time: 0.200 ms\nExecution Time: 0.023 ms",
+  "explain_outbox_pending": "Limit  (cost=9.53..9.59 rows=25 width=32) (actual time=0.022..0.024 rows=5 loops=1)\n  Buffers: shared hit=2\n  -\u003e  Sort  (cost=9.53..9.59 rows=25 width=32) (actual time=0.022..0.022 rows=5 loops=1)\n        Sort Key: (min(created_at_ms))\n        Sort Method: quicksort  Memory: 25kB\n        Buffers: shared hit=2\n        -\u003e  GroupAggregate  (cost=0.14..8.95 rows=25 width=32) (actual time=0.011..0.017 rows=5 loops=1)\n              Group Key: org_id\n              Buffers: shared hit=2\n              -\u003e  Index Only Scan using idx_outbox_org_pending on webhook_event_outbox w  (cost=0.14..8.51 rows=25 width=24) (actual time=0.005..0.008 rows=25 loops=1)\n                    Heap Fetches: 0\n                    Buffers: shared hit=2\nPlanning:\n  Buffers: shared hit=19\nPlanning Time: 0.175 ms\nExecution Time: 0.043 ms",
+  "fnd007_bootstrap_org1_fk_deadlock_error": "ERROR: update or delete on table \"principals\" violates foreign key constraint \"emergency_kill_switches_triggered_by_principal_id_fkey\" on table \"emergency_kill_switches\" (SQLSTATE 23503)",
+  "fnd007_decoupled_system_principal_delete": "PASS",
+  "login_lookup_candidate_hmac_locator_avg_us": 719,
+  "login_lookup_rc9_10000_orgs_us": 2406164,
+  "login_speedup_factor": 3346.542420027816,
+  "negative_rls_cross_tenant_insert_error": "ERROR: new row violates row-level security policy for table \"projects\" (SQLSTATE 42501)",
+  "negative_rls_projects_visible_of_10000": 1,
+  "outbox_claim_pending_5_orgs_of_10000_us": 1578,
+  "outbox_pending_orgs_claimed": 5,
+  "seed_elapsed_ms": 579,
+  "seeded_organizations": 10000,
+  "snapshot_candidate_epoch_delta_3_orgs_us": 2456,
+  "snapshot_rc9_1000_orgs_ms": 1003.28,
+  "snapshot_rc9_extrapolated_10000_orgs_ms": 10032.8,
+  "spike_id": "SPIKE-T03-02"
+}

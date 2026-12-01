@@ -1,0 +1,266 @@
+{
+  "mission": "TEEP-03",
+  "component_count": 24,
+  "components": [
+    {
+      "component_path": "cmd/tanpopo",
+      "dag_tier": 8,
+      "action": "REFACTOR",
+      "primary_domains": [
+        "DOM-05",
+        "DOM-16",
+        "DOM-20"
+      ],
+      "summary": "Wire 9 unwired subsystems (FND-004), <id>=<key> previous KEK parser (FND-001), stopped node tombstones (FND-014), deduplicate outbox (FND-009), add --admin-listen (DEC-CAND-14=A)."
+    },
+    {
+      "component_path": "internal/cli/{admin,bundle,ops,plugin,remote,sanitize,support}",
+      "dag_tier": 7,
+      "action": "REFACTOR",
+      "primary_domains": [
+        "DOM-16",
+        "DOM-18",
+        "DOM-19",
+        "DOM-20",
+        "DOM-25",
+        "DOM-26"
+      ],
+      "summary": "Dual-engine SQLite+PG16 local ops/bundle parity, tanpopo login + wired Remote CLI parity (FND-012), tanpopo eval/config/pack/traces tail, coding-agent onboarding (FEAT-118), explicit Break-Glass non-resurrection boundary."
+    },
+    {
+      "component_path": "internal/admin/http, web/console, internal/webui",
+      "dag_tier": 6,
+      "action": "REFACTOR",
+      "primary_domains": [
+        "DOM-08",
+        "DOM-16",
+        "DOM-17",
+        "DOM-20"
+      ],
+      "summary": "Fix 4 404 OpenAPI routes (FND-006), bidirectional spec==router CI, Astryx Neutral <=250KB gzip lazy chunks + host Declarative UI (ADR-CAND-15), close PG-001..014, 15-locale AST gate."
+    },
+    {
+      "component_path": "internal/ingress/{http,native,mcp,cache,idempotency,batch,files,realtime,media}",
+      "dag_tier": 6,
+      "action": "REFACTOR_AND_ADD",
+      "primary_domains": [
+        "DOM-01",
+        "DOM-07",
+        "DOM-12",
+        "DOM-21",
+        "DOM-22"
+      ],
+      "summary": "Multi-dialect fidelity, fixed /native/*, dual-stack MCP 2025+2026-07-28 (-32020 HeaderMismatch, Shadow Twin, progressive search, OBO), 64 KiB chunked staged /v1/files & /v1/batches, capability-gated /v1/realtime, media/OCR."
+    },
+    {
+      "component_path": "internal/ingress/a2a",
+      "dag_tier": 6,
+      "action": "REPLACE",
+      "primary_domains": [
+        "DOM-13"
+      ],
+      "summary": "Clean cutover from experimental /a2a/tasks & /.well-known/agent.json to official Linux Foundation A2A v1.0.0 + event-driven streaming + reversible in-place a2a_tasks migration (ADR-CAND-26A)."
+    },
+    {
+      "component_path": "internal/ops/gitops",
+      "dag_tier": 6,
+      "action": "REPLACE",
+      "primary_domains": [
+        "DOM-25"
+      ],
+      "summary": "Replace disk file-copy stub with database-reconciling tanpopo config export|diff|plan|apply & portable SOLUTION_PACK engine."
+    },
+    {
+      "component_path": "internal/ops/{backup,doctor,revision,replay,topology,chaos,compliance,cell,update,fleet}",
+      "dag_tier": 6,
+      "action": "REFACTOR_AND_ADD",
+      "primary_domains": [
+        "DOM-16",
+        "DOM-23",
+        "DOM-24",
+        "DOM-25",
+        "DOM-26"
+      ],
+      "summary": "Dual-DB backup/restore drills, Doctor, JCS Config Revisions/Rollback (ADR-CAND-21), What-If Replay, 8-layer Blast-Radius, Chaos Studio, Sovereign Cells (FEAT-138), Update/Advisory feeds, Fleet Hub/Spoke couriers (ADR-CAND-26B)."
+    },
+    {
+      "component_path": "internal/cluster/valkey",
+      "dag_tier": 6,
+      "action": "REFACTOR",
+      "primary_domains": [
+        "DOM-05",
+        "DOM-06",
+        "DOM-07",
+        "DOM-16"
+      ],
+      "summary": "Hash-tagged Valkey Lua pod leases, valkey_hold_checkpoints failover recovery (COND-PO-03), distributed idempotency/exact cache, cluster circuit-breakers, degradation telemetry (PG-007)."
+    },
+    {
+      "component_path": "internal/iam/{auth,oidc,saml,scim,wif,rbac,vkey}",
+      "dag_tier": 5,
+      "action": "REFACTOR_AND_ADD",
+      "primary_domains": [
+        "DOM-10"
+      ],
+      "summary": "SYSTEM operator decoupling, principal_login_directory HMAC locator (3,346x speedup), cluster sessions + TOTP/WebAuthn MFA, wired OIDC, SAML 2.0, SCIM 2.0, /v1/sts/token WIF, TokenVerifier (FND-012), Enterprise/OrgUnit RBAC."
+    },
+    {
+      "component_path": "internal/extension/{port,declarative,wasm,sidecar,tpkg,installer,builtin,lockfile,registry,ui}",
+      "dag_tier": 5,
+      "action": "REFACTOR_AND_ADD",
+      "primary_domains": [
+        "DOM-17",
+        "DOM-18"
+      ],
+      "summary": "Unified internal/extension/tpkg JCS Merkle packer (ADR-CAND-04), 12 backend categories + ui_contributions schema, polyglot Go/Rust/TS wazero ABI v1.1 + 13-symbol AllowedWASISymbolsV1_1 stub (ADR-CAND-11), OS-isolated Tier-3 sidecars, dual-engine .tpbundle."
+    },
+    {
+      "component_path": "internal/provider/catalog",
+      "dag_tier": 5,
+      "action": "REFACTOR",
+      "primary_domains": [
+        "DOM-02",
+        "DOM-03"
+      ],
+      "summary": "4-layer Model Intelligence Pack precedence, >25% price-swing quarantine, BlindBroker discovery, Migration Advisor, PTU capacity, full retire/delete lifecycle (PG-004)."
+    },
+    {
+      "component_path": "internal/policy/engine",
+      "dag_tier": 5,
+      "action": "REFACTOR",
+      "primary_domains": [
+        "DOM-04",
+        "DOM-10",
+        "DOM-11"
+      ],
+      "summary": "Compiled zero-alloc typed ABAC & routing predicate AST (80 ns/op, ADR-CAND-09), commercial license/ZDR/BAA gates, wired GuardrailHooks."
+    },
+    {
+      "component_path": "internal/routing/{resolver,breaker,failover} & internal/ratelimit",
+      "dag_tier": 5,
+      "action": "REFACTOR",
+      "primary_domains": [
+        "DOM-04",
+        "DOM-05",
+        "DOM-07"
+      ],
+      "summary": "SipHash prefix/KV affinity, TTFT/TPOT scoring, canary/shadow splits, ROUTING_STRATEGY hook, cluster breakers, wired deadlines, priority bulkheads, dual-hold hedging."
+    },
+    {
+      "component_path": "internal/finops/pricing",
+      "dag_tier": 5,
+      "action": "REPLACE",
+      "primary_domains": [
+        "DOM-03",
+        "DOM-06"
+      ],
+      "summary": "Replace int64 nano_usd_per_token truncation with Uint128Pico (10^-12 USD) multi-unit tiered rate-card calculator (ADR-CAND-08)."
+    },
+    {
+      "component_path": "internal/finops/{ledger,rollup}",
+      "dag_tier": 5,
+      "action": "REFACTOR",
+      "primary_domains": [
+        "DOM-06"
+      ],
+      "summary": "Conserved Pod-Slice Leases + LWM cutover + regional envelopes (ADR-CAND-22), budget_escrows, incurred-usage failure/cancel settlement (BRULE-018), watermarked rollups (ARCH-003), period seals vs invoice variance, FOCUS 1.1."
+    },
+    {
+      "component_path": "internal/guardrail",
+      "dag_tier": 5,
+      "action": "ADD",
+      "primary_domains": [
+        "DOM-09",
+        "DOM-23"
+      ],
+      "summary": "UTF-8 rune-safe streaming holdback, deterministic PII/secret/GlassWorm scanner, indirect tool/RAG injection shield, ephemeral in-RAM reversible PII tokenization."
+    },
+    {
+      "component_path": "internal/prompt, internal/eval, internal/conversation",
+      "dag_tier": 5,
+      "action": "ADD",
+      "primary_domains": [
+        "DOM-14",
+        "DOM-15",
+        "DOM-22"
+      ],
+      "summary": "Immutable encrypted prompt registry & preambles, cassette/shadow/online/red-team evaluators, opt-in Project-DEK conversation_threads, context overflow & caller-ACL RAG orchestration."
+    },
+    {
+      "component_path": "internal/telemetry/{otel,privacy,ttl} & internal/notification, internal/webhook",
+      "dag_tier": 5,
+      "action": "REFACTOR_AND_ADD",
+      "primary_domains": [
+        "DOM-08",
+        "DOM-19"
+      ],
+      "summary": "Metadata-only OTel gen_ai.*, wired ttl.Cleaner, faceted trace search & tail, deduplicated webhook_event_outbox + notifications_inbox In-App/Email/Telegram/ChatOps/SIEM dispatcher (ARCH-016)."
+    },
+    {
+      "component_path": "internal/config/snapshot",
+      "dag_tier": 4,
+      "action": "REFACTOR",
+      "primary_domains": [
+        "DOM-04",
+        "DOM-16",
+        "DOM-23"
+      ],
+      "summary": "Incremental config_changelog epoch delta hydration (2.46ms vs ~10.03s at 10k orgs, ARCH-006), wired request_timeout_ms (FND-004), signed regional cell snapshots (FEAT-138)."
+    },
+    {
+      "component_path": "internal/security/{vault,kms,broker,egress,audit,foureyes,killswitch,tombstone}",
+      "dag_tier": 3,
+      "action": "REFACTOR_AND_ADD",
+      "primary_domains": [
+        "DOM-02",
+        "DOM-09",
+        "DOM-11",
+        "DOM-23"
+      ],
+      "summary": "Pooled keep-alive BlindBroker (PoolKey incl. credential_version & egress_policy_digest, MaxIdleConnsPerHost=32, ARCH-004); SSRF metrics (ARCH-009); wired KMS + vault_kek_registry + NewGCMWithRandomNonce + HPKE P-256/ML-KEM + TombstoneWitnessPort (ADR-CAND-16,27); 1-TX kill-switch (FND-008)."
+    },
+    {
+      "component_path": "internal/storage/{sqlite,postgres,migrate,staging,worm}",
+      "dag_tier": 2,
+      "action": "REFACTOR_AND_ADD",
+      "primary_domains": [
+        "DOM-16",
+        "DOM-21",
+        "DOM-23"
+      ],
+      "summary": "Split SQLite WAL reader/writer + micro-batcher (ARCH-005); PG16 tanpopo_definer 8-fn allowlist + 20 indexes (ADR-CAND-12); 64 KiB chunked AEAD StagingStore (ADR-CAND-25) & 5D WORM adapter (ADR-CAND-24)."
+    },
+    {
+      "component_path": "internal/storage/port",
+      "dag_tier": 1,
+      "action": "REFACTOR",
+      "primary_domains": [
+        "DOM-11",
+        "DOM-16",
+        "DOM-21",
+        "DOM-23"
+      ],
+      "summary": "Decouple SYSTEM operator RLS (ADR-CAND-12); add StagingStore, WORMArchivePort, TombstoneWitnessPort, and BudgetLeaseBackend interfaces."
+    },
+    {
+      "component_path": "internal/pkg/{idgen,i18n,fixedpoint,jcs}",
+      "dag_tier": 0,
+      "action": "KEEP_AND_ADD",
+      "primary_domains": [
+        "DOM-06",
+        "DOM-20"
+      ],
+      "summary": "Keep UUIDv7 Crockford Base32 & 15-locale catalogs; add zero-float Uint128Pico fixedpoint (ADR-CAND-08) and shared RFC 8785 JCS canonicalizer."
+    },
+    {
+      "component_path": "sdk/{go,rust,ts}, tools/{terraform-provider-tanpopo,tanpopo-operator}",
+      "dag_tier": -2,
+      "action": "ADD_EXTERNAL_MODULES",
+      "primary_domains": [
+        "DOM-17",
+        "DOM-25"
+      ],
+      "summary": "Isolated Go/Rust/TS guest SDKs, OpenTofu/Terraform provider, and Kubernetes Operator modules kept outside root go.mod."
+    }
+  ]
+}
