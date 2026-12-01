@@ -21,24 +21,26 @@ Project-specific guidance for AI coding agents.
 <!-- TANPOPO-CONSOLE:END -->
 
 <!-- TANPOPO-HANDOFF:START -->
-## Tanpopo Cold-Start Agent Navigation & Governance Gate (Gate G4 Stage 2 Approved)
+## Tanpopo Cold-Start Agent Navigation & Single-`main` Governance Gate (`DEC-098`)
 
-**Current Product Owner directives (`DEC-060`, `DEC-072`, `DEC-086`):** **GPT-6 Luna** completed Units `TP-IMP-0031`–`0038` (`TP-IMP-0038` is DONE on `origin/main` `5ac0293d1c25dd7c69a011037cd0fb3e05e1b527` under `DEC-085`). Under **`DEC-086`**, **Gemini 4 Neon** is authorized to perform a dedicated blank-slate Tanpopo Web Console UX/UI overhaul (`ADR-0007`) on `develop` → PR to `main`, covering all Console workflows through Unit 38 without starting Unit 39 or creating tags/releases (`GATE-REL-07`).
+**Current Product Owner & Governance Directives (`DEC-097`, `DEC-098`):**
+- **Single-`main`-Branch Workflow (`DEC-098`):** **`main` (`origin/main`) is the sole permanent local and remote working branch.** All agents work, validate, commit (atomic Conventional Commits), and push **directly to `main`**. **Never** create or push `develop`, `feature/*`, `planning/*`, `qa/*`, or temporary branches, and **never** rewrite history or force-push (`git push --force*`).
+- **Consolidated Baseline & Active Stage Gate:** Pre-expansion implementation baseline `ac9ae87a68f095203de82968ac5d08729e33a531` (`Unsigned RC9 — BASELINE_STABLE`, `TP-IMP-0001`..`0046` `DONE`, `0047` `READY_FOR_GATE_REL_07`) and Enterprise Product Expansion Program (`TEEP-01`..`TEEP-03`) packages under [`docs/teep/`](./docs/teep/) (`9baa8ca6adb5e2a94a4d16a88bb872bd5aef8bdb`, plus historical QA/signing DAGs anchored via `-s ours` at `d499b5b8e913e2cec847aa8d954aa44cda299101`) are consolidated on `main`. **Execution is currently stopped at `TEEP-03 — ARCHITECTURE REVIEW GATE`** awaiting Founder & Coordinator approval — do **not** start `TEEP-04`, `TEEP-05`, or unapproved production implementation, and **never** create tags or publish releases (`GATE-REL-07` **`BLOCKED`**).
 
-If you are starting a fresh session with no prior chat context (e.g., executing a `TP-IMP-xxxx` unit):
-1. **Read [`docs/governance/execution-baseline.md`](./docs/governance/execution-baseline.md) FIRST** (`EXEC-BL-001-APPROVED`).
-   - Current Delivery Handoff Verdict: **`GO`** (`0001`..`0038` DONE; `0039`..`0047` BLOCKED pending sequential DoR; dedicated Web Console v2 overhaul active on `develop` under `DEC-086`). Preserve `snapshot.Manager` `CheckServingReady()` and explicit `BlindHostCredentialBroker` `Config.PolicyResolver` wiring for credentialed connections.
+If you are starting a fresh session with no prior chat context:
+1. **Read [`docs/governance/execution-baseline.md`](./docs/governance/execution-baseline.md) and [`docs/governance/repository-branch-consolidation.md`](./docs/governance/repository-branch-consolidation.md) FIRST** (`EXEC-BL-001-APPROVED`, `DEC-098`).
+   - Preserve stage gates (`TEEP-03 -> TEEP-04 -> TEEP-05`, `Gate G4`, `GATE-REL-07`), independent fresh-context reviews (`code-reviewer`, `security-auditor`), immutable commit SHA checkpoints, `snapshot.Manager` `CheckServingReady()`, and explicit `BlindHostCredentialBroker` `Config.PolicyResolver` wiring for credentialed connections.
    - Never tag or publish releases (`GATE-REL-07`).
-2. **Master Unit Index & Specs:** [`docs/planning/implementation-index.md`](./docs/planning/implementation-index.md) → `docs/planning/units/TP-IMP-xxxx.md`.
-3. **Contracts & Spike Evidence (`M0`):** [`proto/tanpopo/extension/v1/runtime.proto`](./proto/tanpopo/extension/v1/runtime.proto), [`openapi/`](./openapi), [`db/spec-check/`](./db/spec-check), and [`docs/architecture/spike-results.md`](./docs/architecture/spike-results.md).
+2. **TEEP Expansion Packages (`Consolidated on main`):** [`docs/teep/01-intelligence/`](./docs/teep/01-intelligence/), [`docs/teep/02-product/`](./docs/teep/02-product/), and [`docs/teep/03-architecture/00-ARCHITECTURE-INDEX.md`](./docs/teep/03-architecture/00-ARCHITECTURE-INDEX.md) (`15` `PROPOSED` `ADR-CAND-*` records).
+3. **RC9 Implementation Index & Contracts (`M0`–`M5`):** [`docs/planning/implementation-index.md`](./docs/planning/implementation-index.md) → `docs/planning/units/TP-IMP-xxxx.md`, [`proto/tanpopo/extension/v1/runtime.proto`](./proto/tanpopo/extension/v1/runtime.proto), [`openapi/`](./openapi), [`db/spec-check/`](./db/spec-check), and [`docs/architecture/spike-results.md`](./docs/architecture/spike-results.md).
 4. **Audit, Gap & Documentation Hubs:** [`docs/reviews/execution-readiness.md`](./docs/reviews/execution-readiness.md), [`docs/reviews/unresolved-gaps.md`](./docs/reviews/unresolved-gaps.md), [`README.md`](./README.md) & [`docs/README.md`](./docs/README.md).
 <!-- TANPOPO-HANDOFF:END -->
 
-## Repository Workspace Paths & Quality Contract (`TP-IMP-0005`, `ADR-0007`)
+## Repository Workspace Paths, Pre-Push Validation & Quality Contract (`TP-IMP-0005`, `ADR-0007`, `DEC-098`)
 
 - Read [`CONSTRAINTS.md`](./CONSTRAINTS.md) before writing code. Do not weaken it to make a change pass.
-- Web Console package root: [`web/console/`](./web/console/) (`package.json`, `package-lock.json`, `AGENTS.md`, `GEMINI.md`, `assets/fonts/`, `scripts/`, `src/`). Always run `npm ci --ignore-scripts`, keep `0` external runtime requests, and run `npm run build && npm run sync:embed` before committing UI updates so `internal/webui/dist/` stays synchronized with `web/console/src/`.
-- Cross-platform quality gate: run `go run ./scripts/ci/check.go --all` and `go test -v ./...` (`CGO_ENABLED=0`), plus `go test -v -race ./...` in environments with a C toolchain (`ubuntu-24.04`, `macos-15`).
+- **Work & Push Directly on `main` After Validation (`DEC-098`):** Commit and push directly to `main` (`origin/main`) with zero auxiliary branches. Before **every** push, run all applicable checks: `CGO_ENABLED=0 go run ./scripts/ci/check.go --all`, `CGO_ENABLED=0 go run ./scripts/docs/check_drift.go --skip-quickstart`, `CGO_ENABLED=0 go run ./scripts/release/pre_publish_check.go --mode dry-run`, plus `CGO_ENABLED=0 TANPOPO_TEST_HERMETIC=1 go test -v ./...` and `TANPOPO_TEST_HERMETIC=1 go test -v -race ./...` (on `ubuntu-24.04` / `macos-15`) whenever Go code or SQL/contracts change.
+- Web Console package root: [`web/console/`](./web/console/) (`package.json`, `package-lock.json`, `AGENTS.md`, `GEMINI.md`, `assets/fonts/`, `scripts/`, `src/`). Always run `npm ci --ignore-scripts`, keep `0` external runtime requests, and run `npm run typecheck && npm test && npm run build && npm run sync:embed` before committing/pushing UI updates so `internal/webui/dist/` stays synchronized with `web/console/src/`.
 
 <!-- ASTRYX:START -->
 Astryx v0.7.16 · 174 components

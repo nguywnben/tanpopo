@@ -1,6 +1,6 @@
 # Contributing to Tanpopo
 
-Thank you for contributing to **Tanpopo**! Before opening a pull request, please read [`CONSTRAINTS.md`](./CONSTRAINTS.md), [`AGENTS.md`](./AGENTS.md), and the compliance rules below.
+Thank you for contributing to **Tanpopo**! Before committing or pushing changes, please read [`CONSTRAINTS.md`](./CONSTRAINTS.md), [`AGENTS.md`](./AGENTS.md), [`docs/governance/repository-branch-consolidation.md`](./docs/governance/repository-branch-consolidation.md), and the compliance rules below.
 
 ---
 
@@ -62,4 +62,4 @@ npm run sync:embed
    - Maintain `<= 250 KB` gzip initial JS budget and `0` runtime external CDN requests.
 4. **Apache-2.0 Licensing (`GATE-REL-04`):** Only Apache-2.0 compatible dependencies (zero GPL/AGPL/SSPL crates or packages). Include the Apache-2.0 header on new source files.
 5. **Commercial API & Self-Hosted Boundary (`DEC-004`):** Do not submit adapters, scripts, or docs that scrape or repurpose personal consumer subscriptions (`ChatGPT Plus/Pro`, `Claude Pro/Max`, etc.).
-6. **Branch Workflow:** Target pull requests against `develop` (or follow active release unit governance when targeting `main` from `develop`). Ensure all local gates pass before pushing.
+6. **Single-`main`-Branch Workflow (`DEC-098`):** `main` (`origin/main`) is the sole permanent local and remote working branch for repository agents and maintainers (`no develop, feature/*, planning/*, qa/*, or temporary branches`; external fork contributors open pull requests directly against `main`). Always run all applicable validation gates before every push, preserve stage gates, independent reviews, immutable checkpoints, and Founder approval requirements, and never force-push or create tags/releases (`GATE-REL-07`).

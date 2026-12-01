@@ -159,8 +159,9 @@ Every fresh session MUST begin with the Governance, Readiness, and Execution Bas
 | `docs/operations/*` (`4` files) | **SRE Operations & CLI DX** | `installer-upgrades.md`, `backups-recovery.md`, `monitoring-incidents.md`, `developer-experience.md`. |
 | `docs/security/*` (`3` files) | **Security & Tenant Isolation** | `threat-model.md`, `plugin-sandbox-and-supply-chain.md`, `secrets-and-tenant-isolation.md`. |
 | `docs/quality/*` (`4` files) | **QA, Hermetic CI, SLOs & Gates** | `contract-test-matrix.md`, `test-strategy.md`, `nonfunctional-slo.md`, `release-readiness.md`. |
-| `docs/reviews/*` (`3` files) | **Independent Audits & Readiness** | `integrated-audit.md` (`Historical A08`), `unresolved-gaps.md` (`13/13 M0 CLOSED`, `CR-11..CR-13 IMPLEMENTED_AND_VERIFIED`), `execution-readiness.md` (`Stage 2: GO`). |
-| `docs/planning/*` (`51` files) | **Implementation Plan & Units** | `roadmap.md`, `milestone-map.md`, `dependency-graph.md`, `implementation-index.md`, and unit specs (`0001..0042 = DONE`, `0 READY`, `0043..0047 = BLOCKED`). |
+| `docs/reviews/*` (`3+` files) | **Independent Audits & Readiness** | `integrated-audit.md` (`Historical A08`), `unresolved-gaps.md` (`13/13 M0 CLOSED`, `CR-11..CR-13 IMPLEMENTED_AND_VERIFIED`), `execution-readiness.md` (`Stage 2: GO`). |
+| `docs/planning/*` (`51` files) | **RC9 Implementation Plan & Units** | `roadmap.md`, `milestone-map.md`, `dependency-graph.md`, `implementation-index.md`, and unit specs (`0001..0046 = DONE`, `0047 = READY_FOR_GATE_REL_07`). |
+| `docs/teep/*` (`190` files) | **Enterprise Product Expansion (`TEEP-01..03`)** | [`01-intelligence/`](./teep/01-intelligence/00-RESEARCH-INDEX.md), [`02-product/`](./teep/02-product/02b-scope-lock/00-SCOPE-LOCK-INDEX.md) (`SCEN-E` `153` features), and [`03-architecture/`](./teep/03-architecture/00-ARCHITECTURE-INDEX.md) (`15` `PROPOSED` ADRs — halted at `TEEP-03 — ARCHITECTURE REVIEW GATE`). |
 | `buf.yaml`, `proto/`, `openapi/`, `db/spec-check/`, `tools/spikes/` | **`M0` Contracts & Isolated Spikes** | Machine-verified `runtime.proto`, `dataplane-v1.yaml`, `admin-v1.yaml`, `sqlite_schema.sql` (live), `postgres_schema.sql` (static parity), and pure-Go `SPIKE-01..04`. |
 
 ---
@@ -177,7 +178,7 @@ Every fresh session MUST begin with the Governance, Readiness, and Execution Bas
 
 ---
 
-## 4. Current Git Posture (`HANDOFF = GO | TP-IMP-0001..0045 = DONE | READY = none`)
+## 4. Current Git Posture (`DEC-098` Single-`main`-Branch Workflow · `TEEP-03` Architecture Gate · `GATE-REL-07` `BLOCKED`)
 
-- **Active Delivery Branch:** Persistent `develop` (tracked against `origin/develop`, synchronized from `origin/main` at [`e7189be8`](https://github.com/nguywnben/tanpopo/commit/e7189be8820a374c0c98c89a94fd4a41186cf0f5)) executing `M5` units (`TP-IMP-0046` → `0047`) under `DEC-092`, stopping at human launch gate `GATE-REL-07`.
-- **Official Tanpopo Artifacts:** Root repository files (`README.md`, `SECURITY.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, `NOTICE`, `AGENTS.md`), 4-journey Guides Portal (`docs/guides/*.md` + 15-language role guides), architecture/security/ops specs (`docs/`), `buf.yaml`, `proto/`, `openapi/`, `db/migrations/`, Pure-Go gateway modules (`cmd/`, `internal/`), Astryx Neutral Web Console (`web/console/` → `internal/webui/dist/`), and drift/CI scripts (`scripts/ci/`, `scripts/docs/`, `scripts/release/`).
+- **Sole Permanent Working Branch (`DEC-098`):** **`main`** (`tracking origin/main` — zero `develop`, `feature/*`, `planning/*`, `qa/*`, or temporary branches; all agents validate, commit, and push directly to `main` without history rewrites or force-pushes; see [`docs/governance/repository-branch-consolidation.md`](./governance/repository-branch-consolidation.md) for all preserved historical QA/signing/TEEP checkpoint SHAs).
+- **Official Tanpopo Artifacts:** Root repository files (`README.md`, `SECURITY.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, `NOTICE`, `AGENTS.md`), 4-journey Guides Portal (`docs/guides/*.md` + 15-language role guides), Enterprise Product Expansion Program packages (`docs/teep/01-intelligence/`, `02-product/`, `03-architecture/`), architecture/security/ops specs (`docs/`), `buf.yaml`, `proto/`, `openapi/`, `db/migrations/`, Pure-Go gateway modules (`cmd/`, `internal/`), Astryx Neutral Web Console (`web/console/` → `internal/webui/dist/`), and drift/CI scripts (`scripts/ci/`, `scripts/docs/`, `scripts/release/`).
