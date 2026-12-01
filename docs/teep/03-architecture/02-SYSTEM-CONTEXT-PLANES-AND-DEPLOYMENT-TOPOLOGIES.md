@@ -15,7 +15,7 @@ flowchart TB
     subgraph Callers["External & Internal Callers (Untrusted / Authenticated)"]
         SDK["App & Agent SDKs<br/>(OpenAI / Anthropic / Gemini / Native)"]
         MCPCli["IDE & Agentic Clients<br/>(MCP 2025 + 2026-07-28 / LF A2A v1.0)"]
-        AdminUI["Human Operators & Reviewers<br/>(Astryx Neutral Web Console / Browser)"]
+        AdminUI["Human Operators & Reviewers<br/>(Tanpopo Design System Web Console / Browser)"]
         Automation["DevOps, CI/CD & IAM Sync<br/>(tanpopo CLI / Terraform / K8s Operator / SCIM)"]
     end
 
@@ -27,7 +27,7 @@ flowchart TB
         end
 
         subgraph CPListeners["Control-Plane Listener (Shared :8080 or Isolated --admin-listen :8443)"]
-            P4["Plane 4: Admin API, SCIM 2.0 & Embedded Console<br/>(/admin/v1/*, /scim/v2/*, Astryx SPA)"]
+            P4["Plane 4: Admin API, SCIM 2.0 & Embedded Console<br/>(/admin/v1/*, /scim/v2/*, TDS SPA)"]
         end
 
         Kernel["Core Security, Routing & FinOps Kernel<br/>(ConfigSnapshot + Monotonic ABAC + Uint128Pico Leases + Pre-Egress DLP)"]
@@ -36,7 +36,7 @@ flowchart TB
     end
 
     subgraph State["Persistence & Coordination Stores"]
-        DB[("SQLite WAL (Mode A)<br/>or PostgreSQL 16 FORCE RLS (Mode B/C)")]
+        DB[("SQLite WAL (Mode A)<br/>or PostgreSQL 16 5-Role FORCE RLS (Mode B/C)")]
         VK[("Optional Valkey 8+<br/>(Pod Leases, Rate Bulkheads, Pub/Sub, Cache)")]
         Stage[("Encrypted Staging & WORM Sink<br/>(Local Quota Dir or S3/GCS/OCI Object Lock)")]
         KMS["Root Key Custody<br/>(Env KEK / Cloud KMS / Vault Transit / HSM)"]
@@ -67,8 +67,8 @@ flowchart TB
 | **Plane 1: Unified & Multimodal AI** | `/v1/chat/completions`, `/v1/responses`, `/v1/conversations`, `/v1/messages`, `/v1beta/models/*`, `/v1/embeddings`, `/v1/rerank`, `/v1/fim/completions`, `/v1/moderations`, `/v1/files`, `/v1/batches`, `/v1/realtime`, `/v1/images/*`, `/v1/audio/*`, `/v1/videos/*`, `/v1/ocr`, `/v1/models`, `/v1/sts/token` | `vk_tp_*` (`PROVIDER` plane Virtual Keys) or exchanged short-lived WIF JWTs (`/v1/sts/token`); Admin cookies/PATs/SAKs **rejected (`401`)**. | Bound on `--listen` (`data-plane` & `all` roles). | Enforces `CheckServingReady()`, `BRULE-026` pre-egress inspection, monotonic `ABAC`, and two-phase `Uint128Pico` budget admission before `1` upstream byte leaves host memory. |
 | **Plane 2: Provider-Native Passthrough** | `/native/{dialect}/{upstreamPath}` (`GET`, `POST`, `DELETE` + allowlisted vendor query params such as Azure `?api-version=`) | `vk_tp_*` (`PROVIDER` plane); personal cookies/session tokens unconditionally stripped & rejected (`DEC-004`). | Bound on `--listen` (`data-plane` & `all` roles). | Remediates `FND-013` (`GET /v1/models`, `?api-version=`, Bedrock `/` prefix); runs identical governance, `BRULE-026` DLP, and `Uint128Pico` settlement as Plane 1. |
 | **Plane 3: Agentic Mesh (`MCP` + `LF A2A`)** | `POST/GET/DELETE /mcp` (`2025-*` + `2026-07-28`), `/.well-known/agent-card.json`, `/message:send`, `/message:stream`, `/tasks/{id}`, `/tasks/{id}:cancel`, `/extendedAgentCard` | `vk_tp_*` (`MCP` or `A2A` plane explicitly required — `PG-012`) or `RFC 8693` OBO delegated tokens. | Bound on `--listen` (`data-plane` & `all` roles). | Enforces `MCP-Protocol-Version` / `-32020 HeaderMismatch`, `Origin` `403`, `SM-06` `HITL` parameter digests, `X-Tanpopo-Trace-Root` hop/tree-budget fences (`FEAT-087`), and clean LF `A2A v1.0.0` cutover (`ADR-CAND-26A`). |
-| **Plane 4: Control Plane, SCIM & Console** | `/admin/v1/*`, `/scim/v2/*`, `/setup`, `/login`, embedded Astryx Neutral SPA | `__Host-tanpopo_session` + `X-CSRF-Token`, `pat_tp_*`, `sak_tp_*` (`TokenVerifier` wired, `FND-012`), or `scim_tp_*` (solely on `/scim/v2/*`); `vk_tp_*` **rejected (`401`)**. | Shared `--listen` by default in `Mode A`; physically isolated on `--admin-listen` (`TANPOPO_ADMIN_LISTEN_ADDR`) when configured (`FEAT-098`). | When `--admin-listen` is set, `--listen` returns a uniform non-disclosing `404` on `/admin/*`, `/scim/*`, `/setup`, and `/login`, has independent TLS cert/mTLS config, drains *after* `--listen` during shutdown, and `tanpopo doctor` verifies listener state `1:1` (`resolving FND-019`). |
-| **Telemetry / Probe Plane** | `/healthz`, `/readyz`, `/metrics` | Loopback / bearer `--metrics-scrape-token` (`PG-009`) on `--metrics-listen` (`:9090`). | Dedicated `--metrics-listen` (`127.0.0.1:9090` default). | `/readyz` fails closed (`503`) if `CheckServingReady()` fails, erasure tombstone replay (`ADR-CAND-27`) is incomplete, or `0` Data-Plane nodes are alive in split clusters (`FND-014`). |
+| **Plane 4: Control Plane, SCIM & Console** | `/admin/v1/*`, `/scim/v2/*`, `/setup`, `/login`, embedded `Tanpopo Design System` (`TDS`) SPA | `__Host-tanpopo_session` + `X-CSRF-Token`, `pat_tp_*`, `sak_tp_*` (`TokenVerifier` wired, `FND-012`), or `scim_tp_*` (solely on `/scim/v2/*`); `vk_tp_*` **rejected (`401`)**. | Shared `--listen` by default in `Mode A`; physically isolated on `--admin-listen` (`TANPOPO_ADMIN_LISTEN_ADDR`) when configured (`FEAT-098`). | When `--admin-listen` is set, `--listen` returns a uniform non-disclosing `404` on `/admin/*`, `/scim/*`, `/setup`, and `/login`, has independent TLS cert/mTLS config, drains *after* `--listen` during shutdown, and `tanpopo doctor` verifies listener state `1:1` (`targeting FND-019`). |
+| **Telemetry / Probe Plane** | `/healthz`, `/readyz`, `/metrics` | Loopback / bearer `--metrics-scrape-token` (`PG-009`) on `--metrics-listen` (`:9090`). | Dedicated `--metrics-listen` (`127.0.0.1:9090` default). | `/readyz` fails closed (`503`) if `CheckServingReady()` fails, `ADR-CAND-27` `WitnessTipAnchor` + tombstone replay is incomplete, or `0` Data-Plane nodes are alive in split clusters (`FND-014`). |
 
 ---
 
@@ -77,7 +77,7 @@ flowchart TB
 Every byte traversing Tanpopo crosses **five explicit trust boundaries (`TB-01` .. `TB-05`)**:
 
 1. **`TB-01` Caller Ingress Boundary:** All HTTP/1.1, HTTP/2, SSE, and WebSocket inputs are untrusted. Request body caps, header size limits, JSON depth limits, `Origin`/`X-CSRF-Token` validation, and plane-scoped credential authentication execute before tenant routing or payload parsing.
-2. **`TB-02` Tenant Isolation Boundary (`Memory + Storage + Cache`):** Every transaction, cache key (`BRULE-021`), `StagingStore` chunk (`ADR-CAND-25`), `blob.Store` handle, rate-limit bucket, and audit chain is cryptographically or relationally bound to `(org_id, project_id)`. On PostgreSQL 16, `tanpopo_app` runs with `NOBYPASSRLS` + `FORCE ROW LEVEL SECURITY` (`ADR-CAND-12`).
+2. **`TB-02` Tenant Isolation Boundary (`Memory + Storage + Cache`):** Every transaction, cache key (`BRULE-021`), `StagingStore` chunk (`ADR-CAND-25`), `blob.Store` handle, rate-limit bucket, and audit chain is cryptographically or relationally bound to `(org_id, project_id)`. On PostgreSQL 16, all `3` runtime pools (`tanpopo_dp_app`, `tanpopo_cp_tenant_app`, `tanpopo_cp_ops_app`) run with `NOBYPASSRLS NOINHERIT` + `FORCE ROW LEVEL SECURITY` (`ADR-CAND-12`).
 3. **`TB-03` Host-to-Extension Sandbox Boundary (`BRULE-044`):** Guest Tier-2 Wasm modules (`wazero`, `<= 16 MiB` default linear memory, `0` ambient filesystem/env/sockets) and Tier-3 OS-isolated sidecars (`FEAT-101`) are **mutually untrusted** with respect to host secrets and sibling tenants. Guests receive sanitized metadata/payload slices and logical `secret_slot` names only; raw credentials never enter guest memory.
 4. **`TB-04` Pre-Egress Confidentiality & Network Perimeter (`BRULE-026`, `ARCH-008`, `ARCH-009`):** Outbound connections to LLM providers, `/v1/files` & batch sinks, external guardrail/eval APIs, vector stores, MCP servers, A2A peers, Git/OCI registries, and webhooks must pass: (a) complete in-boundary `BRULE-026` confidentiality/DLP inspection, (b) `SSRFGuardDialer` connect-time DNS resolution + IP pinning + `169.254.0.0/16` IMDS blocking, and (c) `BlindHostCredentialBroker` edge credential injection and response-error secret scrubbing.
 5. **`TB-05` Multi-Instance Fleet & Offline Supply-Chain Boundary (`BRULE-046, 056, 057`):** Public Marketplace indexes, `.tpkg`/`.tpbundle` packages, Model Intelligence Packs, `TANPOPO-SA-*` advisories, and Fleet Hub `.tppromote`/`.tprevoke` envelopes are verified locally against pinned `Ed25519` trust roots and monotonic replay watermarks (`ADR-CAND-04`, `ADR-CAND-26B`). Compromise of an external registry or Fleet Hub never exposes spoke Vault `KEK`/`DEK` secrets.

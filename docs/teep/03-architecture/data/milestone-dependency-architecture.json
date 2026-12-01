@@ -1,16 +1,19 @@
 {
   "mission": "TEEP-03",
+  "teep_04_scope": "DETAILED_SPECIFICATION_ENGINEERING_ONLY",
+  "teep_05_scope": "IMPLEMENTATION_PLANNING_AND_TP_IMP_UNIT_DECOMPOSITION",
   "tp_imp_units_created": 0,
   "total_features_sequenced": 153,
   "waves": [
     {
       "wave_id": "W0",
-      "title": "Foundational Safety, PG16 FORCE RLS Scale, Uint128Pico Kernel & Canonical .tpkg Packaging",
+      "title": "Foundational Safety, Hardened 5-Role PG16 FORCE RLS, Uint128Pico Kernel, TDS Facade & Canonical .tpkg Packaging",
       "depends_on": [],
       "prerequisite_adrs": [
         "ADR-CAND-04",
         "ADR-CAND-08",
         "ADR-CAND-12",
+        "ADR-CAND-15",
         "ADR-CAND-16",
         "ADR-CAND-27"
       ],
@@ -39,7 +42,7 @@
     },
     {
       "wave_id": "W1",
-      "title": "Protocol Fidelity, Enterprise IAM/SSO/SCIM/ABAC, Routing & Conserved FinOps Leases",
+      "title": "Protocol Fidelity, Enterprise IAM/SSO/SCIM/ABAC, Routing & Epoch-Fenced Evidence-Gated FinOps Leases",
       "depends_on": [
         "W0"
       ],
@@ -160,7 +163,7 @@
     },
     {
       "wave_id": "W3",
-      "title": "Polyglot (Go/Rust/TS) Extension Host, Host Declarative UI, Marketplace, Notifications & DX",
+      "title": "Polyglot (Go/Rust/TS) Extension Host, tanpopo.ui.v1 Declarative UI, Marketplace, Notifications & DX",
       "depends_on": [
         "W1"
       ],
@@ -274,10 +277,23 @@
       ]
     },
     {
+      "wave_id": "W5B",
+      "title": "First-Party Tanpopo Design System (TDS) Native Cutover & Astryx Removal (Post-Core Google Stitch Visual Lock)",
+      "depends_on": [
+        "W5"
+      ],
+      "prerequisite_adrs": [
+        "ADR-CAND-15"
+      ],
+      "fnd_ids": [],
+      "feature_count": 0,
+      "feature_ids": []
+    },
+    {
       "wave_id": "W6",
       "title": "End-to-End Enterprise Certification, >=4h Fuzz Soak, 3-OS/3-Browser Matrix & Pentest Readiness",
       "depends_on": [
-        "W5"
+        "W5B"
       ],
       "prerequisite_adrs": [
         "ADR-CAND-04",

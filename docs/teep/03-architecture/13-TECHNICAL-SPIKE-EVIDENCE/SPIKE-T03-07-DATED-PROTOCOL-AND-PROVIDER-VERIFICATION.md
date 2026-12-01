@@ -3,6 +3,7 @@
 - **Spike ID:** `SPIKE-T03-07`
 - **Verification Date:** `2026-11-28`
 - **Evaluated Decisions & Rules:** [`ADR-CAND-23`](../12-ADR-REGISTER/ADR-CAND-23-REALTIME-TRANSPORT-ADMISSION-AND-DRAIN.md), [`ADR-CAND-26A`](../12-ADR-REGISTER/ADR-CAND-26A-OFFICIAL-LF-A2A-CUTOVER-AND-MIGRATION.md), `DEC-CAND-05=A`, `07=B`, `BRULE-001, 008, 038, 040`
+- **Epistemic Classification:** **`[PRIMARY_SOURCE_SPEC_VERIFIED]`** / **`[VENDOR_CLAIM]`** *(Grounded in dated official protocol specifications and provider API reference documentation inspected `2026-11-28`. Zero live paid external network calls were made to OpenAI, Google Gemini, AWS Bedrock, or Anthropic endpoints during `TEEP-03`; live wire cassette recording/verification against upstream provider accounts remains **`[UNVERIFIED]`** until post-`TEEP-05` provider adapter conformance testing.)*
 
 ---
 

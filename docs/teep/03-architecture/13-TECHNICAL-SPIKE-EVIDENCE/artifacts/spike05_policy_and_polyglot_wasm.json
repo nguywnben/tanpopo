@@ -1,4 +1,5 @@
 {
+  "evidence_class": "RUNTIME_VERIFIED_LINUX_WAZERO_RUST_GO__TS_SNAPSHOT_HYPOTHESIS_NATIVE_CROSS_OS_UNVERIFIED",
   "faultguard_infinite_loop_killed_ms": 19.242,
   "faultguard_termination_error": "module closed with context deadline exceeded",
   "go_compile_ms": 1141.318,
@@ -27,5 +28,9 @@
   "rust_instantiate_us": 3289,
   "rust_linear_memory_bytes": 1114112,
   "rust_wasm_binary_bytes": 14050,
-  "spike_id": "SPIKE-T03-05"
+  "spike_id": "SPIKE-T03-05",
+  "unverified_in_teep03": [
+    "quickjs_ng_snapshot_benchmark",
+    "native_windows_macos_wasm_ci"
+  ]
 }

@@ -180,7 +180,7 @@
       "title": "WCAG 2.2 AA Accessibility & Astryx Neutral Visual Parity",
       "epistemic_status": "STANDING_CONTRACT",
       "rc9_baseline": "0 axe-core violations and Light/Dark Astryx Neutral tokens verified across 15 RC9 Console screens ([RUNTIME_VERIFIED_SCOPED]).",
-      "target_architecture_realization": "Maintain 0 axe-core violations, full keyboard/screen-reader operability, Light/Dark parity, single <h1> per page, zero horizontal page overflow across 320-1920 px, and zero decorative badges across all new core and declarative extension UI views.",
+      "target_architecture_realization": "WCAG 2.2 AA (0 axe-core critical/serious violations across Chromium/Firefox/WebKit), Light/Dark parity, and 0 horizontal overflow (320-1920 px) across the First-Party Tanpopo Design System (TDS) & tanpopo.ui.v1 host renderer (transitional Astryx bridge in W0..W5 -> native Stitch-informed TDS in Wave W5B per ADR-CAND-15).",
       "linked_items": [
         "ARCH-018",
         "FEAT-104",
@@ -470,7 +470,7 @@
       "title": "ARCH-OBS-01 PostgreSQL Composite Index Pack & Scoped Cross-Org Lookup Views",
       "epistemic_status": "PROPOSED_ARCHITECTURE_ENABLER",
       "rc9_baseline": "18 sequential O(N_orgs) SetOrgRLSTx loops and 7 missing PostgreSQL composite/partial indexes identified in frozen RC9 ([SOURCE_VERIFIED], ARCH-OBS-01).",
-      "target_architecture_realization": "Adds the 7 missing PostgreSQL composite/partial indexes, blind HMAC login directory lookup, persisted staged_by_principal_id, and narrowly scoped cross-org operator metadata projections so multi-org lookups scale as O(1) or O(k_affected_orgs) without weakening tenant FORCE RLS.",
+      "target_architecture_realization": "Dedicated SCHEMA tanpopo, REVOKE TEMP/CREATE, 0-member NOLOGIN BYPASSRLS tanpopo_definer (SET search_path = pg_catalog, pg_temp) owning 8 audited SECURITY DEFINER functions, 3 least-privilege NOBYPASSRLS NOINHERIT pools (dp_app, cp_tenant_app, cp_ops_app), and 20 PG indexes (ADR-CAND-12).",
       "linked_items": [
         "FEAT-058",
         "FEAT-059",
@@ -614,7 +614,7 @@
       "title": "Host-Owned Declarative Extension UI Renderer & Sandbox Isolation Bridge",
       "epistemic_status": "PROPOSED_ARCHITECTURE_ENABLER",
       "rc9_baseline": "ABSENT_IN_RC9: Extensions have no mechanism to contribute settings forms, report views, widgets, or contextual actions in the Web Console.",
-      "target_architecture_realization": "Parses schema-validated declarative UI descriptors declared in .tpkg manifests and renders them exclusively through host-owned @astryxdesign/core components (forms, tables, metric strips, banners, drawers, row actions) bound to RBAC- and CSRF-enforced host proxy endpoints.",
+      "target_architecture_realization": "Framework-independent host-owned declarative extension UI schema (tanpopo.ui.v1) rendered through First-Party Tanpopo Design System (TDS) primitives & patterns (0 3P JS, 0 iframes, 0 Astryx lock-in; ADR-CAND-15).",
       "linked_items": [
         "FEAT-104",
         "FEAT-105",
@@ -629,7 +629,7 @@
       "id": "FND-001",
       "category": "Cryptographic Data Integrity (Vault & PostgreSQL RLS)",
       "title": "PostgreSQL handleRetireMasterKEK FORCE RLS Visibility Hazard & TANPOPO_MASTER_KEY_PREVIOUS Key-ID Mismatch",
-      "epistemic_status": "OPEN_PENDING_TEEP_04_RUNTIME_CLOSURE",
+      "epistemic_status": "OPEN_PENDING_POST_TEEP_05_RUNTIME_CLOSURE",
       "rc9_baseline": "SOURCE_VERIFIED — SUSPECTED RUNTIME RISK (REQUIRES NON-DESTRUCTIVE REPRODUCTION)",
       "target_architecture_realization": "1) Write a non-destructive multi-org PostgreSQL 16 integration test reproducing handleRetireMasterKEK with wrapped org_encryption_keys rows under FORCE RLS. 2) Remediate via a narrowly scoped RLS-safe KEK reference count + cluster-wide KEY_RETIRE epoch scrub + <id>=<base64> previous-key parsing before production PostgreSQL KEK retirement is used.",
       "linked_items": [
@@ -644,7 +644,7 @@
       "id": "FND-002",
       "category": "Multi-Tenant Control-Plane & Snapshot Scalability",
       "title": "ARCH-OBS-01: 18 Cross-Organization O(N_orgs) RLS Loops & 7 Missing PostgreSQL Indexes",
-      "epistemic_status": "OPEN_PENDING_TEEP_04_RUNTIME_CLOSURE",
+      "epistemic_status": "OPEN_PENDING_POST_TEEP_05_RUNTIME_CLOSURE",
       "rc9_baseline": "SOURCE_VERIFIED",
       "target_architecture_realization": "Implement incremental ConfigSnapshot delta sync (ARCH-006), AuditChainHead + AuditPartitionSeal (ARCH-010), the 7 PostgreSQL composite/partial indexes + scoped cross-org lookup views (ARCH-011), and SYSTEM operator principal decoupling (DEC-CAND-12).",
       "linked_items": [
@@ -670,7 +670,7 @@
       "id": "FND-003",
       "category": "Release Packaging & Supply-Chain Provenance",
       "title": "RR-001 / DEF-043: Canonical .tpkg Digest Non-Reproducibility Across Builtin Catalog, CLI Packer & OS Platforms",
-      "epistemic_status": "OPEN_PENDING_TEEP_04_RUNTIME_CLOSURE",
+      "epistemic_status": "OPEN_PENDING_POST_TEEP_05_RUNTIME_CLOSURE",
       "rc9_baseline": "RUNTIME_VERIFIED_SCOPED (Observed Digest Mismatch) & SOURCE_VERIFIED (Dual Packer Sensitivity); Historical Root Cause UNVERIFIED_ASSUMPTION",
       "target_architecture_realization": "Unify built-in and CLI packaging onto one deterministic packer, enforce LF normalization, container-pin Wasm builds including aws-bedrock, evaluate Merkle vs archive signing in TEEP-03 (DEC-CAND-04), and verify 3-OS SHA-256 parity prior to owner signing ceremony.",
       "linked_items": [
@@ -691,7 +691,7 @@
       "id": "FND-004",
       "category": "Unwired Production Subsystems",
       "title": "Nine Implemented Subsystems / Contracts Unwired or Uncalled in cmd/tanpopo/serve.go & Ingress",
-      "epistemic_status": "OPEN_PENDING_TEEP_04_RUNTIME_CLOSURE",
+      "epistemic_status": "OPEN_PENDING_POST_TEEP_05_RUNTIME_CLOSURE",
       "rc9_baseline": "SOURCE_VERIFIED",
       "target_architecture_realization": "Wire each subsystem cleanly into serve.go / ingress or replace per approved TEEP-02B/03 design, backed by end-to-end integration tests against real tanpopo serve processes (never httptest-only stubs).",
       "linked_items": [
@@ -717,7 +717,7 @@
       "id": "FND-005",
       "category": "FinOps Accounting & Rollup Integrity",
       "title": "DEF-078: Unwired usage_rollups_hourly, Chargeback Closed-Interval Skew & Cross-Midnight Stream Attribution",
-      "epistemic_status": "OPEN_PENDING_TEEP_04_RUNTIME_CLOSURE",
+      "epistemic_status": "OPEN_PENDING_POST_TEEP_05_RUNTIME_CLOSURE",
       "rc9_baseline": "HISTORICAL_NOT_RETESTED_ON_RC9 & SOURCE_VERIFIED",
       "target_architecture_realization": "Wire incremental rollups (ARCH-003), standardize half-open [from, to) windows, persist billing_period_ref_ms from hold creation, and run automated period rollover + custom date-range UI (FEAT-039).",
       "linked_items": [
@@ -732,7 +732,7 @@
       "id": "FND-006",
       "category": "API & Console Contract Drift",
       "title": "Four Unimplemented OpenAPI Admin Routes (HTTP 404) & 17 Admin Operations Missing Web Console UI",
-      "epistemic_status": "OPEN_PENDING_TEEP_04_RUNTIME_CLOSURE",
+      "epistemic_status": "OPEN_PENDING_POST_TEEP_05_RUNTIME_CLOSURE",
       "rc9_baseline": "SOURCE_VERIFIED",
       "target_architecture_realization": "Implement the 4 missing handlers, enforce a bidirectional spec == router CI contract test, and close all 17 Console UI lifecycle gaps.",
       "linked_items": [
@@ -749,7 +749,7 @@
       "id": "FND-007",
       "category": "Tenant Offboarding & Cryptographic Erasure",
       "title": "DEF-041: Crypto-Shred Partial-State Window, Bootstrap org_1 FK Deadlock & Cold-Backup Static-KEK Exposure",
-      "epistemic_status": "OPEN_PENDING_TEEP_04_RUNTIME_CLOSURE",
+      "epistemic_status": "OPEN_PENDING_POST_TEEP_05_RUNTIME_CLOSURE",
       "rc9_baseline": "HISTORICAL_NOT_RETESTED_ON_RC9 & SOURCE_VERIFIED",
       "target_architecture_realization": "Fence all org Virtual Keys, sessions, and active streams atomically upon entering DELETING state, run an idempotent background erasure finalizer, decouple SYSTEM operators from org_1, and wire external Cloud KMS / Vault Transit KEK providers.",
       "linked_items": [
@@ -764,7 +764,7 @@
       "id": "FND-008",
       "category": "Emergency Containment Atomicity",
       "title": "Non-Atomic Two-Transaction Global Extension Quarantine & Missing Direct Valkey Broadcast",
-      "epistemic_status": "OPEN_PENDING_TEEP_04_RUNTIME_CLOSURE",
+      "epistemic_status": "OPEN_PENDING_POST_TEEP_05_RUNTIME_CLOSURE",
       "rc9_baseline": "SOURCE_VERIFIED",
       "target_architecture_realization": "Collapse global quarantine + kill-switch + config_changelog bump + outbox insert into a single atomic transaction with canonical lock ordering and immediate Valkey Pub/Sub broadcast.",
       "linked_items": [
@@ -781,7 +781,7 @@
       "id": "FND-009",
       "category": "Notifications & RBAC",
       "title": "Duplicate Quarantine Webhook Outbox Insertion, ORG_OWNER Webhook 403 & Missing Pending Index",
-      "epistemic_status": "OPEN_PENDING_TEEP_04_RUNTIME_CLOSURE",
+      "epistemic_status": "OPEN_PENDING_POST_TEEP_05_RUNTIME_CLOSURE",
       "rc9_baseline": "SOURCE_VERIFIED",
       "target_architecture_realization": "Deduplicate outbox emission in ARCH-016, add partial pending index in ARCH-011, and restore ORG_OWNER webhook/notification management permissions in FEAT-114.",
       "linked_items": [
@@ -798,7 +798,7 @@
       "id": "FND-010",
       "category": "Day-0 Onboarding & Trust Policy",
       "title": "DEF-049 & Unsigned Build 403 org_trust_policy_denied Day-0 Dead-End",
-      "epistemic_status": "OPEN_PENDING_TEEP_04_RUNTIME_CLOSURE",
+      "epistemic_status": "OPEN_PENDING_POST_TEEP_05_RUNTIME_CLOSURE",
       "rc9_baseline": "HISTORICAL_NOT_RETESTED_ON_RC9 & RUNTIME_VERIFIED_SCOPED",
       "target_architecture_realization": "Populate /setup from built-in catalog with automatic stage/enable, expose org_extension_policies in Console & CLI (FEAT-108), resolve RR-001 signing (FND-003), and add an unsigned-binary E2E test slice (FND-020).",
       "linked_items": [
@@ -814,7 +814,7 @@
       "id": "FND-011",
       "category": "Database Schema Hygiene",
       "title": "DEF-086 Follow-Through: Automated SQLite <-> PostgreSQL Column-Width & Constraint Parity Gate",
-      "epistemic_status": "OPEN_PENDING_TEEP_04_RUNTIME_CLOSURE",
+      "epistemic_status": "OPEN_PENDING_POST_TEEP_05_RUNTIME_CLOSURE",
       "rc9_baseline": "RUNTIME_VERIFIED_SCOPED (RC8 Scoped Fix) / Prevention Open",
       "target_architecture_realization": "Add automated dual-engine schema catalog comparison in scripts/ci/check.go (ARCH-012).",
       "linked_items": [
@@ -826,7 +826,7 @@
       "id": "FND-012",
       "category": "CLI & Headless Authentication",
       "title": "DEF-004: Remote CLI Commands Fail HTTP 401 Because ServerConfig.TokenVerifier Is Nil",
-      "epistemic_status": "OPEN_PENDING_TEEP_04_RUNTIME_CLOSURE",
+      "epistemic_status": "OPEN_PENDING_POST_TEEP_05_RUNTIME_CLOSURE",
       "rc9_baseline": "HISTORICAL_NOT_RETESTED_ON_RC9 & SOURCE_VERIFIED",
       "target_architecture_realization": "Implement scoped Admin Service Accounts & PATs (FEAT-065), wire TokenVerifier in serve.go, and run CLI E2E tests against live tanpopo serve binaries.",
       "linked_items": [
@@ -841,7 +841,7 @@
       "id": "FND-013",
       "category": "Native Ingress & Provider Adapters",
       "title": "DEF-048 & Official Adapter Defects (Bedrock Multimodal/Probe/Slash/SigV4, Native Query/GET, Ollama :cloud)",
-      "epistemic_status": "OPEN_PENDING_TEEP_04_RUNTIME_CLOSURE",
+      "epistemic_status": "OPEN_PENDING_POST_TEEP_05_RUNTIME_CLOSURE",
       "rc9_baseline": "HISTORICAL_NOT_RETESTED_ON_RC9 & SOURCE_VERIFIED",
       "target_architecture_realization": "Fix all adapter and native-ingress defects and verify split control-plane/data-plane E2E across all bundled dialects.",
       "linked_items": [
@@ -856,7 +856,7 @@
       "id": "FND-014",
       "category": "Cluster Health & Degraded-State Visibility",
       "title": "DEF-072 / PG-007 / RR-010: False-Green Cluster Status When Data-Plane Nodes Disappear or Valkey Degrades",
-      "epistemic_status": "OPEN_PENDING_TEEP_04_RUNTIME_CLOSURE",
+      "epistemic_status": "OPEN_PENDING_POST_TEEP_05_RUNTIME_CLOSURE",
       "rc9_baseline": "HISTORICAL_NOT_RETESTED_ON_RC9 & SOURCE_VERIFIED",
       "target_architecture_realization": "Retain STOPPED/STALE node tombstones, enforce minimum DP quorum checks in split topologies, surface Valkey/OTLP degradation banners in OperationsPage (FEAT-095), and execute live Valkey failover reconciliation drills (ARCH-013).",
       "linked_items": [
@@ -870,7 +870,7 @@
       "id": "FND-015",
       "category": "QA-005 Preserved Partial Defects",
       "title": "Complete Closure of Remaining 8 Open PARTIAL QA-005 Defects (DEF-020, 027, 028, 036, 044, 050, 060, 077)",
-      "epistemic_status": "OPEN_PENDING_TEEP_04_RUNTIME_CLOSURE",
+      "epistemic_status": "OPEN_PENDING_POST_TEEP_05_RUNTIME_CLOSURE",
       "rc9_baseline": "HISTORICAL_NOT_RETESTED_ON_RC9 (QA-005 Preserved PARTIALs)",
       "target_architecture_realization": "Close each partial defect alongside its corresponding Console/API feature and add dedicated regression assertions in QA verification suites.",
       "linked_items": [
@@ -888,7 +888,7 @@
       "id": "FND-016",
       "category": "Diagnostics & SSRF Observability",
       "title": "PG-013 & RR-022: Silent HTTP 200 {valid:false} Provider Probe Failures & Missing SSRF Rejection Telemetry",
-      "epistemic_status": "OPEN_PENDING_TEEP_04_RUNTIME_CLOSURE",
+      "epistemic_status": "OPEN_PENDING_POST_TEEP_05_RUNTIME_CLOSURE",
       "rc9_baseline": "RUNTIME_VERIFIED_SCOPED & SOURCE_VERIFIED",
       "target_architecture_realization": "Return sanitized CheckDiagnosticCode + remediation guidance in probe responses, render explicit error banners in ProvidersPage (FEAT-012), and emit SSRF rejection metrics/audit events (ARCH-009).",
       "linked_items": [
@@ -904,7 +904,7 @@
       "id": "FND-017",
       "category": "Web Console & CLI Product Gaps",
       "title": "Complete Closure of Carbon Product Gaps PG-001 through PG-014",
-      "epistemic_status": "OPEN_PENDING_TEEP_04_RUNTIME_CLOSURE",
+      "epistemic_status": "OPEN_PENDING_POST_TEEP_05_RUNTIME_CLOSURE",
       "rc9_baseline": "RUNTIME_VERIFIED_SCOPED",
       "target_architecture_realization": "Verify 14/14 Carbon product gaps resolved with automated Playwright/CLI assertions.",
       "linked_items": [
@@ -931,9 +931,9 @@
       "id": "FND-018",
       "category": "Platform, Browser, DR & Security Assurance",
       "title": "Preserved Residual Risk & PO Condition Backlog (RR-002..RR-029, COND-PO-01..05)",
-      "epistemic_status": "OPEN_PENDING_TEEP_04_RUNTIME_CLOSURE",
+      "epistemic_status": "OPEN_PENDING_POST_TEEP_05_RUNTIME_CLOSURE",
       "rc9_baseline": "UNVERIFIED_ASSUMPTION / HISTORICAL_NOT_RETESTED_ON_RC9",
-      "target_architecture_realization": "Maintain explicit release-gate tracking across TEEP-03/04 verification campaigns without silent waiver; keep GATE-REL-07 blocked until human PO sign-off.",
+      "target_architecture_realization": "Maintain explicit release-gate tracking across post-TEEP-05 verification campaigns without silent waiver; keep GATE-REL-07 blocked until human PO sign-off.",
       "linked_items": [
         "FEAT-036",
         "FEAT-058",
@@ -955,9 +955,9 @@
       "id": "FND-019",
       "category": "Configuration & Frontend Asset Hygiene",
       "title": "Ghost TANPOPO_ADMIN_LISTEN_ADDR Doctor Check Alignment, Unused @fontsource-variable/inter Removal & Stale Governance Copy",
-      "epistemic_status": "OPEN_PENDING_TEEP_04_RUNTIME_CLOSURE",
+      "epistemic_status": "OPEN_PENDING_POST_TEEP_05_RUNTIME_CLOSURE",
       "rc9_baseline": "SOURCE_VERIFIED",
-      "target_architecture_realization": "Wire --admin-listen / TANPOPO_ADMIN_LISTEN_ADDR with 1:1 doctor parity (DEC-CAND-14=A), remove unused @fontsource/figtree from web/console/package.json while retaining offline Google Sans OFL .woff2 (CONF-T03-02), and align AGENTS.md Astryx layout rules per ADR-CAND-15.",
+      "target_architecture_realization": "Wire --admin-listen / TANPOPO_ADMIN_LISTEN_ADDR with 1:1 doctor parity (DEC-CAND-14=A), remove unused @fontsource/figtree while keeping offline Google Sans .woff2 as transitional W0..W5 baseline (final TDS font selection deferred to Google Stitch in Wave W5B per CONF-T03-02), and execute controlled AGENTS.md governance amendments in W0 & W5B per ADR-CAND-15.",
       "linked_items": [
         "FEAT-098",
         "FEAT-119",
@@ -972,7 +972,7 @@
       "id": "FND-020",
       "category": "CI Quality Gates",
       "title": "Continuous >=4h Fuzzing Harness, Real-Process CLI E2E & Unsigned-Binary Console E2E Gate",
-      "epistemic_status": "OPEN_PENDING_TEEP_04_RUNTIME_CLOSURE",
+      "epistemic_status": "OPEN_PENDING_POST_TEEP_05_RUNTIME_CLOSURE",
       "rc9_baseline": "SOURCE_VERIFIED",
       "target_architecture_realization": "Add scheduled >=4h fuzzing jobs, real-subprocess CLI E2E, populated-org non-English 320px/375px Playwright checks, and a mandatory unsigned-binary Day-0 quickstart E2E gate.",
       "linked_items": [

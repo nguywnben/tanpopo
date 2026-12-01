@@ -43,7 +43,7 @@ In frozen RC9 (`ac9ae87a`), [`internal/policy/engine/merge.go`](../../../../inte
 | Evaluation Dimension | Option A: Extend RC9 Static JSON Struct Fields Only | Option B: Dual Engine (`cedar-go` for ABAC + `cel-go` for Routing) | Option C: Standalone `google/cel-go` General Evaluator | Option D: Embedded `open-policy-agent/opa` (`Rego`) | Option E (`PROPOSED`): Compiled Typed Tanpopo Policy AST + Restricted CEL-Subset Predicate Compiler |
 |---|---|---|---|---|---|
 | **Monotonic `FORBID > PERMIT` Guarantees** | Strong on fixed fields; cannot express compound ABAC | Native in Cedar; manual wrapper needed around CEL | Requires custom `FORBID > PERMIT` lattice wrapper | Easy to accidentally write non-monotonic Rego rules | **Built-in `6`-tier monotonic ceiling lattice + write-time relaxation detector** |
-| **`6`-Level Eval Latency & Allocations (`SPIKE-T03-05`)** | `~35 ns/op`, `0` allocs (no predicates) | `~1.8–4.5 us/op`, multiple heap allocs | `~0.9–2.5 us/op`, `ref.Val` interface allocs | `~15–80 us/op`, heavy per-eval heap allocs | **`80 ns/op` (`0.00008 ms`), `0 B/op`, `0 allocs/op` (`[RUNTIME_VERIFIED_SCOPED]`)** |
+| **`6`-Level Eval Latency & Allocations (`SPIKE-T03-05`)** | `~35 ns/op`, `0` allocs (no predicates) | `~1.8–4.5 us/op`, multiple heap allocs | `~0.9–2.5 us/op`, `ref.Val` interface allocs | `~15–80 us/op`, heavy per-eval heap allocs | **`80 ns/op` (`0.00008 ms`), `0 B/op`, `0 allocs/op` (`[RUNTIME_VERIFIED_LINUX_IN_PROCESS_BENCHMARK]`)** |
 | **Static AST Inspectability (`INN-01` & `INN-03`)** | Trivial | Split across two external AST formats | Possible via `cel.Ast`, verbose protobuf expr walk | Difficult over compiled Datalog plans | **`100%` native `14`-node typed Go AST (`ReferencedFields()`, `CutSetTargets()`)** |
 | **Dependency & `Apache-2.0` Hygiene (`NFR-018`)** | `0` deps | Adds `cedar-go` + `cel-go` + `antlr4` (`Apache-2.0`) | Adds `cel-go` + `antlr4` + `genproto` (`Apache-2.0`) | Pulls `60+` transitive packages (`wasmtime`/net/yaml) | **`0` new runtime dependencies (`100%` Go stdlib, `CGO_ENABLED=0`)** |
 | **Operator UX (`Solo Mode A` vs `Enterprise Mode C`)** | Simple UI forms, hits wall in Enterprise | Confusing dual syntax (`Cedar` vs `CEL`) | Familiar CEL syntax | Steep Datalog (`Rego`) learning curve | **Progressive UX: visual form builder compiles to clean `1`-line CEL-subset `when` expressions** |
@@ -66,12 +66,12 @@ In frozen RC9 (`ac9ae87a`), [`internal/policy/engine/merge.go`](../../../../inte
 
 ## 3. Empirical Spike & Primary-Source Evidence (`SPIKE-T03-05`)
 
-In [`SPIKE-T03-05`](../13-TECHNICAL-SPIKE-EVIDENCE/SPIKE-T03-05-POLICY-ENGINE-AND-POLYGLOT-WASM.md) (`[RUNTIME_VERIFIED_SCOPED]`), we prototyped and benchmarked the Compiled Typed Policy AST across a full **`6`-level (`Enterprise -> Org -> OrgUnit -> Project -> Env -> VirtualKey`)** chain containing structural ceilings, `PERMIT` baselines, conditional `FORBID` rules (`cidrMatch`, group membership `in`, token threshold `>`, modality `==`), and conditional routing rules:
+In [`SPIKE-T03-05`](../13-TECHNICAL-SPIKE-EVIDENCE/SPIKE-T03-05-POLICY-ENGINE-AND-POLYGLOT-WASM.md) (`[RUNTIME_VERIFIED_LINUX_IN_PROCESS_BENCHMARK]`), we prototyped and benchmarked the Compiled Typed Policy AST across a full **`6`-level (`Enterprise -> Org -> OrgUnit -> Project -> Env -> VirtualKey`)** chain containing structural ceilings, `PERMIT` baselines, conditional `FORBID` rules (`cidrMatch`, group membership `in`, token threshold `>`, modality `==`), and conditional routing rules:
 
 | Metric | Target Bar (`DEC-CAND-09`) | Result & Epistemic Classification | Margin / Architectural Role |
 |---|---|---|---|
-| **Full `6`-Level Chain + Predicate Evaluation Latency (`SPIKE-T03-05`)** | `< 0.5 ms` (`500,000 ns`) `p99` `[HYPOTHESIS]` | **`80 ns/op` (`0.00008 ms`, `[RUNTIME_VERIFIED_SCOPED]`)** | **`> 6,250x` faster than `< 0.5 ms` budget** |
-| **Per-Request Heap Allocations (`SPIKE-T03-05`)** | Bounded / Minimal | **`0 B/op`, `0 allocs/op` (`[RUNTIME_VERIFIED_SCOPED]`)** | Zero GC pressure at `10,000+ RPS` |
+| **Full `6`-Level Chain + Predicate Evaluation Latency (`SPIKE-T03-05`)** | `< 0.5 ms` (`500,000 ns`) `p99` `[HYPOTHESIS]` | **`80 ns/op` (`0.00008 ms`, `[RUNTIME_VERIFIED_LINUX_IN_PROCESS_BENCHMARK]`)** | **`> 6,250x` faster than `< 0.5 ms` budget** |
+| **Per-Request Heap Allocations (`SPIKE-T03-05`)** | Bounded / Minimal | **`0 B/op`, `0 allocs/op` (`[RUNTIME_VERIFIED_LINUX_IN_PROCESS_BENCHMARK]`)** | Zero GC pressure at `10,000+ RPS` |
 | **Static AST Field & Cut-Set Extraction (`INN-01` / `INN-03`)** | Deterministic (`100%`) | **Single-pass AST walk (`< 1 us` `[HYPOTHESIS]` / `[DESIGN_PROPOSAL]`)** | Exact `BRULE-052` simulation confidence classification |
 | **Compilation Time (`per policy rule` on `ConfigSnapshot` build)** | `< 1 ms` | **`< 50 us/rule` target (`[HYPOTHESIS]`; incremental delta compiles only mutated rules)** | Fits `NFR-009` `< 25 ms` incremental snapshot refresh |
 
@@ -139,7 +139,7 @@ Every compiled `Program` precomputes a `64`-bit `FieldDependencyBitmask`:
 
 ## 6. Falsification Criteria & `COND-PO-05` Change-Request Trigger
 
-Engineering MUST halt and raise a `COND-PO-05` Change Request if any of the following occur in `TEEP-04+`:
+Engineering MUST halt and raise a `COND-PO-05` Change Request if any of the following occur during `TEEP-04` specification engineering, `TEEP-05` implementation planning, or authorized implementation execution:
 
 1. **Monotonicity Escape:** Property-based testing finds *any* child policy or conditional route rule capable of permitting a `(principal, request, target)` tuple that an ancestor scope forbade or excluded.
 2. **Latency or Allocation Regression:** Benchmark of a `6`-level policy chain (`10` rules/level, `60` rules total) exceeds `0.05 ms` (`50,000 ns`) `p99` or allocates `> 0` heap bytes per evaluation on the hot path.

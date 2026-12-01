@@ -10,31 +10,31 @@
     },
     {
       "item_id": "CONF-T03-02",
-      "kind": "BASELINE_DOC_VS_CODE_DRIFT",
+      "kind": "DESIGN_SYSTEM_FONT_DEFERRAL",
       "status": "AWAITING_FOUNDER_CONFIRMATION",
-      "title": "Bundled Offline Console Font Asset (Google Sans OFL .woff2 + unused @fontsource/figtree vs local-figtree-fonts.css)",
-      "recommended_ruling": "Retain offline Google Sans .woff2 (covering Latin/Cyrillic/Thai/Vietnamese), drop unused @fontsource/figtree, and align AGENTS.md in TEEP-04+."
+      "title": "Transitional Offline Google Sans .woff2 & Unused @fontsource/figtree vs Deferred Final TDS Font Selection",
+      "recommended_ruling": "Defer final Tanpopo Design System (TDS) font selection to Founder Google Stitch exploration (Wave W5B); keep offline Google Sans .woff2 solely as 0-CDN transitional W0..W5 baseline, drop unused @fontsource/figtree, and execute controlled AGENTS.md amendments in W0 & W5B."
     },
     {
       "item_id": "CONF-T03-03",
       "kind": "CONTRACT_FLOAT_CONFLICT",
       "status": "AWAITING_FOUNDER_CONFIRMATION",
-      "title": "Existing IEEE-754 double audio_*_seconds Fields in runtime.proto:200-201 vs DEC-CAND-08 Zero-Float Rule",
-      "recommended_ruling": "Deprecate fields 3..4 and add contiguous integer fields 7..12 (audio_input_millis=7, audio_output_millis=8, video_duration_millis=9, tts_utf8_chars=10, search_grounding_queries=11, raw_cost_override_pico_str=12) in additive runtime.proto v1.1."
+      "title": "Existing IEEE-754 double audio_*_seconds Fields in runtime.proto:197-204 vs DEC-CAND-08 Zero-Float Rule",
+      "recommended_ruling": "Deprecate fields 3..4, append non-float tags 7..12 (audio_input_millis=7..raw_cost_override_pico_str=12), reject floats on ABI >= 1.1, and bridge legacy ABI v1.0 finite 0..86400s floats once at Host ABI boundary to uint64 HalfEven milliseconds."
     },
     {
       "item_id": "TENS-T03-01",
-      "kind": "CAP_THEOREM_TRADEOFF",
+      "kind": "CAP_AND_RECOVERY_CONSERVATION_TRADEOFF",
       "status": "DOCUMENTED_IN_ADR_CAND_22",
-      "title": "0 micro-USD Global Hard-Cap Overrun vs 4h Sovereign Cell Partition Availability",
-      "recommended_ruling": "Enforce disjoint conserved regional/pod slices; isolated cells exhausting local slice fail closed (429) until WAN heal."
+      "title": "0 Pre-Hold Ceiling Overrun & Uncertain Crash Quarantine vs Availability",
+      "recommended_ruling": "Enforce epoch-fenced disjoint slices; quarantine uncheckpointed crash exposure into EXPIRED_UNCERTAIN_QUARANTINED (never reclaiming without non-execution proof); track provider-continuing excess via NegativeCarryover; isolated cells exhausting slice fail closed (429)."
     },
     {
       "item_id": "TENS-T03-02",
-      "kind": "DR_CRYPTO_TRADEOFF",
+      "kind": "DR_WITNESS_AND_ENCLAVE_TRADEOFF",
       "status": "DOCUMENTED_IN_ADR_CAND_16_27",
-      "title": "PITR Snapshot Rewind vs Permanent Erasure Non-Resurrection & Mode A Static-KEK Cold Backups",
-      "recommended_ruling": "Enforce Out-of-Band Tombstone Witness replay before /readyz + document Mode A static-KEK rotation requirement (COND-PO-02)."
+      "title": "PITR Rewind, Stale-Witness Rollback & Mode A/D Physical Boundaries",
+      "recommended_ruling": "Enforce Out-of-Band TombstoneWitnessPort + independent WitnessTipAnchorPort + 3-step crash-safe commit before /readyz (0 override), while explicitly disclosing Mode A single-disk VM-revert limits, Mode D separate WORM/HSM fault-domain requirements, and COND-PO-02 KEK rotation."
     },
     {
       "item_id": "TENS-T03-03",
@@ -47,15 +47,15 @@
       "item_id": "TENS-T03-04",
       "kind": "SANDBOX_MEMORY_LATENCY_TRADEOFF",
       "status": "DOCUMENTED_IN_ADR_CAND_11",
-      "title": "Full TypeScript VM Overhead vs <=16 MiB Wasm Ceiling & <0.5 ms Routing Scorers",
-      "recommended_ruling": "Provide QuickJS-ng dirty-page snapshot for general envelope plugins and AOT TypeScript subset for sub-ms hot-path scorers."
+      "title": "Full TypeScript VM Overhead vs <=16 MiB Wasm Ceiling & <1 ms Routing Scorers",
+      "recommended_ruling": "Provide QuickJS-ng dirty-page snapshot ([HYPOTHESIS] budget) for general envelope plugins and AOT TypeScript subset for sub-ms hot-path scorers."
     },
     {
       "item_id": "TENS-T03-05",
       "kind": "STAGING_QUOTA_TRADEOFF",
       "status": "DOCUMENTED_IN_ADR_CAND_25",
       "title": "100% Pre-Egress In-Boundary File/Batch Staging vs Mode A Standalone Disk Capacity",
-      "recommended_ruling": "Enforce bounded 64 KiB chunked AEAD StagingStore disk quotas with deterministic 413/507 backpressure (0 uninspected bytes sent)."
+      "recommended_ruling": "Enforce bounded 64 KiB + 4 KiB-overlap AEAD StagingStore disk quotas with deterministic 413/507 backpressure (0 uninspected bytes sent)."
     }
   ],
   "proposed_adr_ids": [

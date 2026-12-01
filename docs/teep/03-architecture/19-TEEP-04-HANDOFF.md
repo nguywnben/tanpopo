@@ -1,30 +1,29 @@
-# 19 — Downstream Contract & Planning Handoff to `TEEP-04` (`GATED`)
+# 19 — Downstream Specification Handoff to `TEEP-04` & Phase Boundary with `TEEP-05` (`GATED`)
 
 - **Document ID:** `TEEP-03-DOC-19`
 - **From:** `TEEP-03` — System Architecture, Technical Evaluation & ADRs (`planning/teep-03-architecture`)
-- **To:** `TEEP-04` — Detailed Technical Specifications, Contract Lock & Phased Implementation Planning *(Strictly Gated Behind Explicit Founder & Coordinator Approval at `TEEP-03 — ARCHITECTURE REVIEW GATE`)*
-- **Current Authorization State:** **`STOPPED AT TEEP-03 — ARCHITECTURE REVIEW GATE`**. Neither `TEEP-04` unit creation (`TP-IMP-*`) nor production code/DDL/contract modification is authorized until written gate sign-off is issued.
+- **To:** **`TEEP-04` — Detailed Specification Engineering & Formal Contract Lock** *(Strictly Gated Behind Explicit Founder & Coordinator Approval at `TEEP-03 — ARCHITECTURE REVIEW GATE`)*
+- **Subsequent Phase (`TEEP-05`):** **`TEEP-05` — Implementation Wave Planning & `TP-IMP-*` Work-Unit Decomposition** *(Strictly Downstream of `TEEP-04` Specification Review Gate)*
+- **Current Authorization State:** **`STOPPED AT TEEP-03 — ARCHITECTURE REVIEW GATE`**. Neither `TEEP-04` detailed specification authoring, `TEEP-05` `TP-IMP-*` unit decomposition, nor production code/DDL/contract modification is authorized until written gate sign-off is issued.
 
 ---
 
 ## 1. Authoritative Artifacts Delivered to `TEEP-04` Upon `TEEP-03` Gate Approval
 
 1. **End-to-End Target System Architecture (`DOC-01` .. `DOC-11`):**
-   - Monotonic `8`-tier Go package DAG (`DOC-03`), `6` deployment topologies (`Mode A..F` preserving `BRULE-058`, `DOC-02`), dual-engine `SQLite WAL <-> PostgreSQL 16 FORCE RLS` logical schema & `N-1` expand-and-contract migration blueprint (`DOC-04`), security/IAM/crypto/privacy architecture (`DOC-05`), `Uint128Pico` FinOps & conserved lease kernel (`DOC-06`), multi-dialect/realtime/staged-media gateway (`DOC-07`), dual-stack MCP `2026-07-28` + LF `A2A v1.0.0` + native prompts/evals/RAG (`DOC-08`), `12`-category polyglot extension host + JCS Merkle `.tpkg` + Marketplace (`DOC-09`), observability/notifications/GitOps/backup/Fleet architecture (`DOC-10`), and OpenAPI 3.1 / CLI / Astryx Neutral `<= 250 KB` gzip / `15`-locale / `WCAG 2.2 AA` surface contracts (`DOC-11`).
-2. **Fifteen Evidence-Backed ADRs (`12-ADR-REGISTER/ADR-CAND-04 .. 27`):**
-   - Upon Founder ratification, the `15` `PROPOSED` ADRs transition to accepted architectural contracts governing `TEEP-04` DDL migrations, `openapi/{admin-v1,dataplane-v1}.yaml`, `proto/tanpopo/extension/v1/runtime.proto`, `scripts/ci/check.go`, and `AGENTS.md` updates.
-3. **Empirical Spike & Dated Protocol Baselines (`13-TECHNICAL-SPIKE-EVIDENCE/`):**
-   - Live `PostgreSQL 16.15` `FND-001` reproduction & `10,000`-org `EXPLAIN (ANALYZE, BUFFERS)` benchmarks, `3`-OS canonical JCS Merkle `.tpkg` verification, `Uint128Pico` + `8`-pod `-race` lease conservation, `Rust` + `Go 1.26` `wazero` `16 MiB` benchmarks, `CGO_ENABLED=0 GOFIPS140=v1.0.0` primitive compatibility matrix, and dated `2026-11-28` MCP `2026-07-28` / LF `A2A v1.0.0` / provider capability matrices.
+   - Monotonic `8`-tier Go package DAG (`DOC-03`), `6` deployment topologies (`Mode A..F` preserving `BRULE-058`, `DOC-02`), dual-engine `SQLite WAL STRICT <-> PostgreSQL 16 5-Role FORCE RLS` logical schema & `N-1` expand-and-contract migration blueprint (`DOC-04`), security/IAM/crypto/privacy/witness architecture (`DOC-05`), `Uint128Pico` / `SubPicoAccumulator` FinOps & evidence-gated lease conservation kernel (`DOC-06`), multi-dialect/realtime/staged-media gateway (`DOC-07`), dual-stack MCP `2026-07-28` + LF `A2A v1.0.0` + native prompts/evals/RAG (`DOC-08`), `12`-category polyglot extension host + JCS Merkle `.tpkg` + Marketplace (`DOC-09`), observability/notifications/GitOps/backup/Fleet architecture (`DOC-10`), and OpenAPI 3.1 / CLI / First-Party `Tanpopo Design System` (`TDS`, `<= 250 KB` gzip, `15` offline locales, `WCAG 2.2 AA`, `tanpopo.ui.v1`) surface contracts (`DOC-11`).
+2. **Fifteen Evidence-Backed `PROPOSED` ADRs (`12-ADR-REGISTER/ADR-CAND-04 .. 27`):**
+   - Upon Founder ratification at the `TEEP-03` Gate, the `15` `PROPOSED` ADRs transition to accepted architectural baselines governing `TEEP-04` formal specifications.
+3. **Reproducible Empirical Spikes & Explicit Evidence Boundaries (`13-TECHNICAL-SPIKE-EVIDENCE/`):**
+   - Live `PostgreSQL 16.15` `FND-001` reproduction, `7/7` `SECURITY DEFINER` negative escalation blocks, & `10,000`-org `EXPLAIN (ANALYZE, BUFFERS)` benchmarks; Linux-simulated `.tpkg` JCS Merkle parity; independent Python (`Fraction`/`Decimal`) + `SQLite STRICT` + `PG16 NUMERIC(38,0)` `Uint128Pico` oracle + `6`-step multi-fault lease conservation; `Rust` + `Go 1.26` `wazero` `16 MiB` benchmarks; `CGO_ENABLED=0 GOFIPS140=v1.0.0` subprocess matrix + `6`-vector hardened witness anti-rollback/fork/rotation/crash replay; dated `2026-11-28` MCP `2026-07-28` / LF `A2A v1.0.0` / provider capability matrices; and explicit `[UNVERIFIED]` validation boundaries (`REPRODUCIBILITY-AND-EVIDENCE-BOUNDARIES.md`).
 4. **Validated Machine-Readable Architecture Registers (`data/*.{json,csv}`):**
    - `100%` programmatic traceability across `153` `FEAT`s, `419` `BR`s, `60` `BRULE`s, `480` `AC`s, `18` `ARCH`s, `18` `NFR`s, `20` `FND`s, `12` `INN`s, and `27` decision workstreams.
 
 ---
 
-## 2. Mandatory Scope & Guardrails for `TEEP-04` (Once Authorized)
+## 2. Strict Downstream Phase Boundaries (`TEEP-04` vs `TEEP-05`, `Finding 8`)
 
-1. **Wave `W0` First — Never Build Feature Waves Atop Unremediated Foundation Debt:**
-   - `TEEP-04` must sequence Wave `W0` (`FND-001` PG `KEK` count + `vault_kek_registry`, `FND-002` `tanpopo_definer` + `SYSTEM` operator + incremental `ConfigSnapshot` + `audit_chain_heads` + `1+7+12` (`20`) PG indexes, `FND-003` unified JCS Merkle `.tpkg` packer, `FND-006/011/012/014/019` contract/CI parity gates, `Uint128Pico` `fixedpoint` kernel, pooled keep-alive `BlindBroker`, split SQLite WAL + micro-batcher, and `TombstoneWitnessPort`) ahead of feature expansion waves `W1..W5`.
-2. **Contract-First Specification Before Implementation Units:**
-   - Author exact SQLite + PostgreSQL 16 DDL migrations (with automated AST parity verification), OpenAPI 3.1 specs (`bidirectional spec == router`), additive `runtime.proto` `v1.1` (replacing `double audio_*_seconds` with integer `audio_*_millis`), Declarative Extension UI JSON Schema, and `scripts/ci/check.go` DAG updates (`registering new Tier 0/2/3/5/6 packages`) before decomposing thin, TDD-verifiable implementation units.
-3. **Non-Negotiable Standing Constraints (`CONSTRAINTS.md` & `BRULE-060`):**
-   - `0` weakening of `CONSTRAINTS.md`; `100%` `Apache-2.0` permissive dependency tree; `CGO_ENABLED=0` across Linux/macOS/Windows; `CheckServingReady()` and explicit `BlindHostCredentialBroker` `Config.PolicyResolver` preserved; `COND-PO-05` (*Stop-and-CR on Disproof*) active at every milestone gate; and **`GATE-REL-07` remains strictly human-gated**.
+| Downstream Phase | Authorized Scope & Deliverables *(Once Gate-Approved)* | Explicitly Out-of-Scope for Phase |
+|---|---|---|
+| **`TEEP-04` — Detailed Specification Engineering** | Author exact machine-verifiable specifications across all `26` domains: (1) complete `SQLite STRICT` + `PostgreSQL 16` (`SCHEMA tanpopo`, `5`-role ACL) DDL & migration specifications; (2) full `openapi/admin-v1.yaml` & `openapi/dataplane-v1.yaml` `3.1` contracts; (3) additive `proto/tanpopo/extension/v1/runtime.proto` `v1.1` + `NormalizeMediaUsageAtHostBoundary` test vectors; (4) `tanpopo.ui.v1` JSON Schema + `TDS` semantic token/primitive/pattern interface contracts (`keeping visual identity & final font deferred to Google Stitch`); (5) formal state-machine tables, error codes, and `480` `AC-*` conformance vectors. | **`0` `TP-IMP-*` implementation units**, `0` production Go/React implementation, `0` premature locking of `TDS` visual palette/font, `0` release tags (`GATE-REL-07`). |
+| **`TEEP-05` — Implementation Planning & Unit Decomposition** | Decompose locked `TEEP-04` specifications into dependency-ordered execution waves (`W0 -> W1..W5 -> W5B native TDS cutover -> W6 certification`) and atomic, TDD-verifiable **`TP-IMP-*` implementation units** (`sequencing Wave W0 foundational safety/RLS/fixed-point/witness/TDS-facade remediations ahead of feature expansion waves W1..W5`), complete with per-unit DoR/DoD, `[UNVERIFIED]` CI/chaos test harnesses, and Governance Amendments A (`W0`) & B (`W5B`). | `0` scope reduction from `SCEN-E` (`153/153` features), `0` weakening of `CONSTRAINTS.md`, `0` release tags (`GATE-REL-07`). |

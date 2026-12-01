@@ -9,7 +9,7 @@
 | **Mission / Branch** | `TEEP-03` (`planning/teep-03-architecture`) |
 | **Impacted Features (`SCEN-E`)** | `FEAT-015`, `FEAT-021`, `FEAT-120`, `FEAT-143`, `FEAT-144` *(plus downstream lineage integration with `FEAT-068`, `FEAT-088`, `FEAT-139`, `FEAT-148`, `FEAT-152`)* |
 | **Architectural Enablers & Lifecycles** | `ARCH-006`, `ARCH-010`, `ARCH-011`, `ARCH-012` · `LC-01`, `LC-02`, `LC-03`, `LC-04`, `LC-09`, `LC-10`, `LC-11`, `LC-12`, `LC-16`, `LC-20` |
-| **Impacted NFRs** | `NFR-009` (`10,000`-org scale), `NFR-012` (Zero-egress air-gap), `NFR-013` / `NFR-014` (Astryx Neutral & `15`-locale diff UX), `NFR-016` (Dual-DB parity), `NFR-017` (`CGO_ENABLED=0`), `NFR-018` (`Apache-2.0`) |
+| **Impacted NFRs** | `NFR-009` (`10,000`-org scale), `NFR-012` (Zero-egress air-gap), `NFR-013` / `NFR-014` (`Tanpopo Design System` semantic diff UX & `15`-locale parity), `NFR-016` (Dual-DB parity), `NFR-017` (`CGO_ENABLED=0`), `NFR-018` (`Apache-2.0`) |
 | **Addressed Risks & QA Debt** | `FND-002` (`ARCH-OBS-01`), `FND-006` (`PG-004`, `PG-010`), `FND-007` (`DEF-041`), `FND-015` (`DEF-060`), `FND-017` (`PG-004`), `COND-PO-02`, `COND-PO-05` |
 | **Preserved Business Rules** | `BRULE-028`, `BRULE-029`, `BRULE-031`, `BRULE-033`, `BRULE-041`, `BRULE-049`, `BRULE-052`, `BRULE-053`, `BRULE-054` |
 
@@ -56,8 +56,8 @@ The **core architectural tension** is achieving `O(1)` per-edit write overhead a
 ## 3. Empirical Spike & Dated Primary-Source Evidence
 
 1. **`SPIKE-T03-06` — Tombstone Non-Resurrection & Canonical `RFC 8785 JCS` Hashing ([`00-SPIKE-INDEX.md`](../13-TECHNICAL-SPIKE-EVIDENCE/00-SPIKE-INDEX.md)):**
-   - Empirically verified in `SPIKE-T03-06` (`backup_restore_tombstone_resurrection_cnt: 0`, `[RUNTIME_VERIFIED_SCOPED]`) that replaying out-of-band tombstones over rewound state blocks resurrection of destroyed salts/keys, and verified deterministic `RFC 8785 JCS` canonicalization in `SPIKE-T03-03` (`[RUNTIME_VERIFIED_SCOPED]`).
-   - Derived the **four mandatory `[DESIGN_PROPOSAL]` `TEEP-04+` Conformance Vectors** governing `SecretSlotRef` stripping (`BRULE-054`) and **Non-Resurrecting Forward Rollback (`BRULE-053`)**:
+   - Empirically verified in `SPIKE-T03-06` (`backup_restore_tombstone_resurrection_cnt: 0`, **`[SIMULATED_IN_PROCESS_PROTOTYPE]`**) that replaying out-of-band tombstones over rewound state blocks resurrection of destroyed salts/keys, and verified deterministic `RFC 8785 JCS` canonicalization in `SPIKE-T03-03` (**`[RUNTIME_VERIFIED_LINUX_SIMULATED_OS_FIXTURES]`**).
+   - Derived the **four mandatory `[DESIGN_PROPOSAL]` Conformance Vectors** (`specified in TEEP-04 and decomposed into TP-IMP-* implementation units in TEEP-05`) governing `SecretSlotRef` stripping (`BRULE-054`) and **Non-Resurrecting Forward Rollback (`BRULE-053`)**:
      1. *Secret-Free Serialization Vector (`[DESIGN_PROPOSAL]`):* Any attempt to serialize raw `sk-*`, `Bearer`, `PEM`, or inline secret literals into a revision payload must fail closed prior to DB write (`0` plaintext secret bytes stored).
      2. *Revoked Virtual Key Vector (`[DESIGN_PROPOSAL]`):* Rolling back a workspace checkpoint to a pre-revocation revision must refuse to restore `REVOKED` key `vk_tp_*` (`preserving REVOKED terminal state per LC-04`).
      3. *Shredded Secret Slot Vector (`[DESIGN_PROPOSAL]`):* Rolling back a `provider_connection` whose referenced `secret_credentials` row (`sec_*`) was rotated/shredded must commit the restored connection in `DEGRADED` (`sub_state = 'REQUIRES_REBIND'`) rather than resurrecting destroyed ciphertext.
@@ -222,7 +222,7 @@ sequenceDiagram
 ## 5. Consequences, Residual Risks & Explicit Trade-Offs
 
 - **Positive Consequences:**
-  - Delivers `1:1` multi-surface revision history, semantic AST diffing, dry-run `plan`, and safe `If-Match` rollback across Web Console (`Astryx Neutral` side-by-side/unified semantic diff viewer, `0` horizontal overflow `320–1920 px`), Admin API, Remote CLI, GitOps, and `.tppromote` Fleet couriers (`BRULE-049`).
+  - Delivers `1:1` multi-surface revision history, semantic AST diffing, dry-run `plan`, and safe `If-Match` rollback across Web Console (`TDS` `SemanticDiffViewer` pattern via `src/ui/patterns`, `0` horizontal overflow `320–1920 px`, [`ADR-CAND-15`](./ADR-CAND-15-ASTRYX-NEUTRAL-LAYOUT-AND-DECLARATIVE-UI.md)), Admin API, Remote CLI, GitOps, and `.tppromote` Fleet couriers (`BRULE-049`).
   - Eliminates `O(N_entities)` snapshot write amplification via content-addressed `config_jcs_blobs` while feeding `ARCH-006` incremental `ConfigSnapshot` synchronization directly from `config_epoch`.
   - Guarantees mathematically that configuration rollback is an auditable forward transition (`rev_seq = N + 1`) that can never silently undo security revocations, Vault key destruction, or privacy erasures.
 - **Explicit Trade-Offs & Residual Risks:**
@@ -231,9 +231,11 @@ sequenceDiagram
 
 ---
 
-## 6. Falsification Criteria & `COND-PO-05` Change-Request Trigger
+## 6. Phase Boundaries, Falsification Criteria & `COND-PO-05` Change-Request Trigger
 
-Per `COND-PO-05` (*Stop-and-CR on Disproof*), implementation and `TEEP-04+` verification must **halt immediately and escalate a formal Change Request** (never weakening [`CONSTRAINTS.md`](../../../../CONSTRAINTS.md) or `BRULE-053`/`054`) if any of the following falsification conditions occur:
+- **Phase Boundaries:** `TEEP-04` defines exact SQL DDL, JCS AST schemas, and `:rollback` OpenAPI error contracts; `TEEP-05` defines implementation waves and `TP-IMP-*` work-unit decomposition.
+
+Per `COND-PO-05` (*Stop-and-CR on Disproof*), post-`TEEP-05` implementation and verification must **halt immediately and escalate a formal Change Request** (never weakening [`CONSTRAINTS.md`](../../../../CONSTRAINTS.md) or `BRULE-053`/`054`) if any of the following falsification conditions occur:
 1. **Non-Determinism Across Platforms (`NFR-017`):** `RFC 8785 JCS` canonicalization of identical configuration ASTs produces divergent `payload_jcs_sha256` digests across `linux/amd64`, `linux/arm64`, `darwin/arm64`, or `windows/amd64` under `CGO_ENABLED=0`.
 2. **Secret Leakage Vector (`BRULE-054`):** Fuzzing or security testing discovers any code path where a secret value, OAuth refresh token, or wrapped `DEK` ciphertext is persisted into `config_jcs_blobs` or emitted by `tanpopo config export` / semantic diff endpoints.
 3. **Resurrection Bypass (`BRULE-053`):** Any concurrent race between `RevokeVirtualKey` / `ShredOrgDEK` / `EraseSubject` and an in-flight `:rollback` transaction succeeds in restoring an active credential, resurrected tenant/subject state, or altered `usage_settlements` balance on either SQLite WAL or PostgreSQL 16.

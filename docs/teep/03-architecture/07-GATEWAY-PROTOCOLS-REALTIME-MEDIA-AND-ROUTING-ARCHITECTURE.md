@@ -48,7 +48,7 @@ flowchart TB
 
 ### 1.2 Eliminating the Hot-Path Keep-Alive & Connection Churn Bottleneck (`[SOURCE_VERIFIED]`)
 
-In frozen RC9, `internal/security/broker/blind_broker.go:872-890` allocates a fresh `http.Transport` with `DisableKeepAlives: true` on every outbound call (`56.86 req/s` 2-vCPU PG16 HA baseline `[RUNTIME_VERIFIED_SCOPED]`). The target Data Plane replaces per-request transport allocation with a **Keyed Connection-Pool Ring** inside `BlindHostCredentialBroker`:
+In frozen RC9, `internal/security/broker/blind_broker.go:872-890` allocates a fresh `http.Transport` with `DisableKeepAlives: true` on every outbound call (`56.86 req/s` 2-vCPU PG16 HA baseline `[HISTORICAL_QA005_OBSERVED]`). The target Data Plane replaces per-request transport allocation with a **Keyed Connection-Pool Ring** inside `BlindHostCredentialBroker`:
 - Pools are keyed by immutable `PoolKey` `(org_id, connection_id, credential_version, egress_policy_digest, config_epoch, origin)` with `MaxIdleConnsPerHost: 32`, `IdleConnTimeout: 90s`, HTTP/2 multiplexing enabled, and `SSRFGuardDialer` bound at `DialContext` connect time (re-verifying DNS TTL expiry and `169.254.0.0/16` IMDS blocks on every new socket).
 - Credentials (`Authorization`, `x-api-key`, `AWS_SIGV4` per-request headers, `RFC 8693` OBO tokens) are injected per HTTP request *above* the pooled TLS socket, while connection disable/shred/quarantine (`LC-01`, `LC-10`, `LC-18`) or `PoolKey` rotation deterministically calls `CloseIdleConnections()` and tears down active streams in `< 5s` (`[HYPOTHESIS]`, `BRULE-028`, `NFR-003`).
 

@@ -1,128 +1,117 @@
-# ADR-CAND-15: Astryx Neutral Console Layout Reconciliation, Lazy Bundle Budget (`<= 250 KB` Gzip) & Host-Rendered Declarative Extension UI (`tanpopo.ui.v1`)
+# ADR-CAND-15: First-Party Tanpopo Design System (`TDS`) Architecture, Transitional Astryx Bridge, Bundle Budget (`<= 250 KB` Gzip) & Framework-Independent Host Declarative UI (`tanpopo.ui.v1`)
 
 - **ADR ID:** `ADR-CAND-15`
-- **Upstream Decision ID:** `DEC-CAND-15` (`OQ-15` — Astryx Neutral Console Layout, Token & Declarative UI Rendering Architecture)
+- **Upstream Decision ID:** `DEC-CAND-15` (`OQ-15` — Console Design-System Architecture, Layout/Token Boundaries & Declarative Extension UI Rendering; revised per Founder First-Party Design System Directive)
 - **Constrained By Locked Strategic Decisions:** `DEC-CAND-01=A` (`100% Apache-2.0`), `DEC-CAND-14=A` (`--admin-listen` Isolation), `DEC-CAND-17=A` (`100%` Host-Rendered Declarative Extension UI, `0` 3P JS, `0` Iframes, `REJ-002`)
 - **Status:** **`PROPOSED — Awaiting Founder & Coordinator Approval at TEEP-03 Architecture Review Gate`**
 - **Mission & Branch:** `TEEP-03` · `planning/teep-03-architecture`
+- **Visual Identity & Font Selection Status:** **`INTENTIONALLY DEFERRED TO FOUNDER EXPLORATION IN GOOGLE STITCH`** *(This ADR architects the semantic token, component, theme, pattern, and declarative-UI contracts without locking final visual identity, color palette, typography/font family, or component aesthetics.)*
 - **Impacted Features (`8` Primary + `4` Companion):** `FEAT-104`, `FEAT-112`, `FEAT-120`, `FEAT-121`, `FEAT-122`, `FEAT-124`, `FEAT-140`, `FEAT-143` *(plus `FEAT-098`, `FEAT-106`, `FEAT-119`, `FEAT-139`)*
-- **Architectural Enablers:** `ARCH-018` (Host-Owned Declarative Astryx UI Schema Renderer & Route/Feature Chunk-Splitting Pipeline)
-- **Non-Functional Requirements:** `NFR-012` (`0` External CDN/Font/Script Requests), `NFR-013` (`WCAG 2.2 AA`, `0` `axe-core` Violations, `0` Horizontal Overflow `320–1920 px`), `NFR-014` (`15`-Locale Offline Parity, `0` Raw Enum Leaks), `NFR-015` (`<= 250 KB` Gzip Initial JS), `NFR-018` (`Apache-2.0` / `OFL-1.1` Cleanliness)
-- **Foundational Backlog & Historical QA Debt:** `FND-006` (`17` Missing UI Ops), `FND-017` (`PG-001..014`, incl. `PG-003` `vi` raw enum leaks & `PG-014` `403` empty-state leak), `FND-019` (`AGENTS.md` rule drift & unused font package), `FND-020` (Populated `320px`/`375px` localized E2E), `CONF-T03-01`, `CONF-T03-02`, `COND-PO-04`, `COND-PO-05`
+- **Architectural Enablers:** `ARCH-018` (Reconciled onto Framework-Independent `tanpopo.ui.v1` Host Schema Renderer & First-Party `TDS` Semantic UI Layer + Lazy Chunk Pipeline)
+- **Non-Functional Requirements:** `NFR-012` (`0` External CDN/Font/Script Requests), `NFR-013` (`WCAG 2.2 AA`, `0` `axe-core` Violations, Light/Dark Parity, `0` Horizontal Overflow `320–1920 px`), `NFR-014` (`15`-Locale Offline Parity, `0` Raw Enum Leaks), `NFR-015` (`<= 250 KB` Gzip Initial JS), `NFR-018` (`100%` `Apache-2.0` / `OFL-1.1` Cleanliness)
+- **Foundational Backlog & Historical QA Debt:** `FND-006` (`17` Missing UI Ops), `FND-017` (`PG-001..014`, incl. `PG-003` `vi` raw enum leaks & `PG-014` `403` empty-state leak), `FND-019` (`AGENTS.md` rule reconciliation & unused `@fontsource/figtree`), `FND-020` (Populated `320px`/`375px` localized E2E), `CONF-T03-01`, `CONF-T03-02`, `COND-PO-04`, `COND-PO-05`
 - **Preserved Business Rules:** `BRULE-030`, `BRULE-034`, `BRULE-044`, `BRULE-045`, `BRULE-049`, `BRULE-050`
-- **Relationship to Historical ADRs:** Reconciles and extends [`ADR-0007`](../../../architecture/adr/0007-tanpopo-console-v2-design-system.md) (`Tanpopo Console v2 & Astryx Neutral Integration`) without deleting `ADR-0007`.
+- **Relationship to Historical ADRs:** Preserves [`ADR-0007`](../../../architecture/adr/0007-tanpopo-console-v2-design-system.md) as historical record, reclassifies `@astryxdesign/*` as a **transitional baseline adapter**, and plans clean post-core replacement by the first-party **Tanpopo Design System (`TDS`)**.
 
 ---
 
-## 1. Context & Problem Statement
+## 1. Context, Founder Strategic Direction & Problem Statement
 
-### 1.1 Source-Verified RC9 Baseline & Four Architectural Tensions
+### 1.1 Source-Verified RC9 Baseline & Strategic Evolution
+Frozen RC9 (`ac9ae87a`, `[SOURCE_VERIFIED]`) ships `web/console/` on `React 19.3 + TypeScript 5.9 + Vite 7.3` coupled directly across pages and `AGENTS.md` to `@astryxdesign/core@0.7.16` and `@astryxdesign/theme-neutral@0.7.16`, measuring **`192.44 KB` / `250.00 KB` gzip** (`76.98%` of budget, `[RUNTIME_VERIFIED_LINUX_EPHEMERAL]`), bundling `15` offline locales (`en, zh-Hans, zh-Hant, de, es, fr, id, it, ja, ko, pt, ru, th, tr, vi` in `locales.ts` & `check.go:1457`, `CONF-T03-01`), and serving self-hosted `Google Sans` `.woff2` subsets (`while retaining an unused @fontsource/figtree dependency in package.json:29`, `CONF-T03-02`).
 
-Frozen RC9 (`ac9ae87a`) ships Tanpopo Web Console v2 in [`web/console/`](../../../../web/console/) built on `React 19.3 + TypeScript 5.9 + Vite 7.3 + @astryxdesign/core@0.7.16 + @astryxdesign/theme-neutral@0.7.16` (`ADR-0007`, `[SOURCE_VERIFIED]`). Measuring and auditing `web/console/` against `SCEN-E`'s `153`-feature scope surfaced four concrete architectural problems:
-
-1. **Rule Conflict Between Generic Astryx CLI Boilerplate & Operational `.tp-*` Layers (`FND-019`, `[SOURCE_VERIFIED]`):**
-   - `AGENTS.md` contains both Tanpopo's `ADR-0007` operational guidance (authorizing `@layer reset, astryx-base, astryx-theme, tokens, base, layout, components` for `< 768 px` stacked mobile tables, sidebar rail, and metric strips) *and* an auto-appended `<!-- ASTRYX:START -->` block stating `"No <div> — components handle all layout and spacing"`. Without an explicit, machine-enforced boundary, engineers/agents either introduce unstyled raw HTML `<div>` soup across new `SCEN-E` screens or break `320 px` zero-horizontal-scroll guarantees trying to force desktop tables into unstacked primitives.
-2. **Offline Font & Dependency Drift (`CONF-T03-02`, `FND-019`, `[SOURCE_VERIFIED]`):**
-   - [`web/console/vite.config.ts`](../../../../web/console/vite.config.ts) (`line 13`) aliases `@astryxdesign/theme-neutral/fonts.css` to `assets/fonts/local-google-sans-fonts.css` (`5` self-hosted `GoogleSans-{latin,latin-ext,cyrillic,thai,vietnamese}-wght400-700.woff2` subsets licensed under `OFL-1.1-GoogleSans.txt`), whereas [`web/console/package.json`](../../../../web/console/package.json) (`line 29`) retains an unused `"@fontsource/figtree": "5.3.0"` dependency and `ADR-0007:32`/`AGENTS.md` reference `local-figtree-fonts.css`.
-3. **Initial JS Bundle Headroom (`192.44 KB` vs `<= 250 KB` Gzip Ceiling, `NFR-015`):**
-   - RC9's initial JS entry measures **`192.44 KB` gzip** (`[RUNTIME_VERIFIED_SCOPED]`), with `rollupOptions.output.manualChunks: undefined` (`vite.config.ts:27`) and all `15` locale dictionaries imported eagerly if not split. Adding `SCEN-E`'s Declarative Extension UI & Chart renderer (`FEAT-104`), `8`-Layer Topology DAG (`FEAT-140`), What-If Replay Studio (`FEAT-139`), Curated Marketplace (`FEAT-106`), Multi-Modal Playground (`FEAT-124`), Semantic Revision Diff (`FEAT-143`), Chaos Studio (`FEAT-141`), and Fleet Console (`FEAT-151..153`) into the eager entry chunk would exceed `250 KB` gzip immediately.
-4. **Host-Rendered Declarative Extension UI (`DEC-CAND-17=A`, `BRULE-045`) & `15`-Locale Enum Safety (`CONF-T03-01`, `PG-003`):**
-   - `DEC-CAND-17=A` prohibits third-party JavaScript and custom `<iframe>`s on the Admin origin (`REJ-002`), requiring a rich, accessible, `15`-locale declarative UI schema rendered `100%` by host `@astryxdesign/core` components, while closing `PG-003` (raw English DTO enums leaking into `vi` and other non-English locales) and `PG-014` (`403` empty-state card leaks).
+**Founder Design-System Directive (`TEEP-03` Remediation):**
+- The Founder intends to **replace Astryx with an original, first-party Tanpopo Design System (`TDS`)** after core `SCEN-E` product implementation, and is independently exploring visual directions in **Google Stitch**.
+- If `SCEN-E`'s `40+` new enterprise Console workspaces (`MCP`, `A2A`, `Prompts`, `Evals`, `Staging/Batch`, `Realtime`, `Legal Holds`, `What-If Replay`, `Topology DAG`, `Revision Diff`, `Marketplace`, `Fleet`) and third-party `tanpopo.ui.v1` extension descriptors (`FEAT-104`) coupled directly to `@astryxdesign/core` component APIs, prop names, or CSS tokens, replacing Astryx post-core would trigger a massive, high-risk rewrite of every screen and break third-party extension manifests!
 
 ---
 
 ## 2. Evaluated Alternatives
 
-### 2.1 Comparison Matrix
-
-| Evaluation Dimension | Option A: Monolithic Eager SPA + Ad-Hoc Page CSS | Option B: Pure Zero-CSS `<Layout>` Only (Ban All `.tp-*` Operational Primitives) | Option C: Sandboxed `<iframe>` / External Charting Library (`echarts`/`recharts`) | Option D (`PROPOSED`): Astryx-Primary + Sanctioned `7`-Primitive `.tp-*` Layer Contract + Route/Locale Lazy Chunking + Schema-Validated `tanpopo.ui.v1` Host Renderer |
+| Evaluation Dimension | Option A: Permanent Direct `@astryxdesign/*` Coupling Across `SCEN-E` Pages & `tanpopo.ui.v1` | Option B: Halt Core `SCEN-E` Engineering Until Final Visual Identity & Custom Design System Are Built From Scratch | Option C: Adopt Another Third-Party UI Kit (`MUI` / `AntD` / `Radix+Tailwind`) | **Option D (`PROPOSED`): Five-Layer First-Party `TDS` Semantic Boundary (`Tokens -> Theme -> Primitives -> Patterns -> Framework-Independent tanpopo.ui.v1`) + Isolated Transitional Astryx Adapter -> Planned Post-Core Native `TDS` Cutover** |
 |---|---|---|---|---|
-| **Security & `DEC-CAND-17=A` Isolation** | Safe if no `eval`, high CSS drift risk | Safe | **Violates `DEC-CAND-17=A` / `REJ-002` (`0` iframes, `0` 3P JS)** | **Maximum:** `0` 3P JS, `0` iframes, strict JSON-Schema + CSP `script-src 'self'`, host CSRF/If-Match API proxy |
-| **Initial JS Gzip Budget (`<= 250 KB`, `NFR-015`)** | **Fails (`> 420 KB` gzip projected)** | Passes if lazy-split | **Fails** if `recharts`/`d3` (`+65–140 KB` gzip) eager-loaded | **Passes (`~162–188 KB` gzip projected initial entry — lower than `192.44 KB` RC9 baseline!)** |
-| **`320–1920 px` `0` Overflow & `WCAG 2.2 AA` (`NFR-013`)** | Fragile | **Fails `320 px` dense operational tables & `8`-layer DAG** | Breaks focus management & Light/Dark sync across iframe seam | **Pass (`0` horizontal overflow `320–1920 px`, `0` root `overflow-x: hidden`, `0` `axe` violations)** |
-| **`Apache-2.0` & Air-Gap Font Hygiene (`NFR-012`, `018`)** | Carries unused `@fontsource/figtree` | Clean | Adds heavy charting transitive deps | **Removes unused `@fontsource/figtree`; keeps `OFL-1.1` `Google Sans` `.woff2` (`0` CDN calls)** |
+| **Alignment with Founder Direction & Google Stitch Exploration** | **Fails:** Locks `153` features & ecosystem extensions to Astryx | Blocks parallel core platform delivery while visual exploration is active | Replaces one external design language with another | **Exact Fit:** Decouples `100%` of feature & extension code immediately while keeping visual identity, palette, & font unlocked for Stitch |
+| **Extension Ecosystem Longevity (`FEAT-104`, `DEC-CAND-17=A`)** | Breaks `.tpkg` UI schemas when Astryx is removed | Delayed | External schema leakage | **`0` `.tpkg` Breakage on Cutover:** `tanpopo.ui.v1` is `100%` framework- and vendor-independent JSON (`0` 3P JS, `0` iframes) |
+| **Post-Core Migration Blast Radius** | Rewrite `40+` workspaces (`thousands of call sites`) | N/A | High | **Contained strictly inside `web/console/src/ui/{tokens,theme,primitives}/` (`0` feature-page or `.tpkg` rewrites!)** |
+| **Initial JS Gzip Budget (`<= 250 KB`, `NFR-015`) & Air-Gap (`NFR-012`)** | `~185 KB` gzip | Unknown | Heavy (`MUI/AntD > 250 KB`) | **Transitional: `~162–188 KB` gzip; Native First-Party `TDS`: projected `~115–145 KB` gzip after dropping `@astryxdesign/*`!** |
 | **Verdict** | **Rejected** | **Rejected** | **Rejected** | **Recommended (`PROPOSED`)** |
 
-### 2.2 Detailed Evaluation of Options
+---
 
-1. **Option A — Eager Bundle + Unconstrained Custom CSS:** Fails `NFR-015` (`<= 250 KB` gzip) and causes visual fragmentation across `40+` `SCEN-E` screens.
-2. **Option B — Eliminate All `.tp-*` Operational CSS Layers:** `@astryxdesign/core` provides `174` rich UI components, but operational AI-gateway surfaces at `320 px` mobile width require `< 768 px` stacked responsive key-value table rows (`responsive-table`), proportional multi-plane trace waterfalls, and an `8`-layer interactive `topology-canvas` (`FEAT-140`). Banning token-bridged `.tp-*` primitives would force unusable horizontal scrolling or root `overflow-x: hidden` clipping (`forbidden by CONSTRAINTS.md`).
-3. **Option C — Third-Party Charting Libraries (`echarts` / `recharts`) or `<iframe>` Plugins:** `<iframe>` plugins are forbidden by `DEC-CAND-17=A` (`REJ-002`), and heavy charting libraries add `65–150 KB` gzip while often emitting inaccessible SVG trees lacking `WCAG 2.2 AA` keyboard/table fallbacks.
-4. **Option D (`PROPOSED`) — Reconciled Astryx-Primary Architecture + Sanctioned `7`-Primitive Token-Bridged `.tp-*` Contract + Strict Async Chunk & Locale Splitting + Host `tanpopo.ui.v1` Renderer:** Gives every Core and Extension screen `100%` visual, accessibility, and localization parity while reducing the initial boot JS below RC9's `192.44 KB` gzip baseline.
+## 3. Proposed Five-Layer First-Party `TDS` Architecture (`[DESIGN_PROPOSAL]`)
+
+```mermaid
+flowchart TB
+    subgraph L5["Layer 5: Framework-Independent Declarative Extension UI Contract (tanpopo.ui.v1 JSON Schema)"]
+        ExtDesc["Extension ui/*.json + locales/{15}.json (0 3P JS, 0 Iframes, 0 CSS/HTML, 0 Astryx Props)"]
+    end
+    subgraph L4["Layer 4: First-Party Operational Domain Patterns (src/ui/patterns/)"]
+        Pat["AppShell · NavRail · ScopeContextBar · PermissionBoundary · ResponsiveDataTable · MetricStrip · TopologyGraphCanvas · SemanticDiffViewer · OperationalChart"]
+    end
+    subgraph L3["Layer 3: First-Party Tanpopo Primitive Facade (src/ui/primitives/ — React 19 + Strict TS 5.9)"]
+        Prim["Button · IconButton · TextField · Select · MultiSelect · Combobox · CommandMenu · ActionMenu · BadgeCount · StatusLabel · AlertBanner · Tabs · Dialog · Drawer · CodeView · EmptyView · Skeleton"]
+    end
+    subgraph L2["Layer 2: Theme & Accessibility Mode Engine (src/ui/theme/)"]
+        Thm["Light / Dark / System Sync · Zero-FOUC Boot · High-Contrast / Forced-Colors · Reduced-Motion"]
+    end
+    subgraph L1["Layer 1: First-Party Semantic Design-Token Contract (src/ui/tokens/ — Visual Identity Unlocked)"]
+        Tok["--tp-surface-* · --tp-text-* · --tp-border-* · --tp-action-* · --tp-status-* · --tp-space-* · --tp-radius-* · --tp-font-{sans,mono}"]
+    end
+    subgraph Impl["Swappable Backing Implementation (Isolated Behind ESLint Boundary)"]
+        Trans["Core Waves W0..W5: Transitional Astryx Bridge (src/ui/adapters/astryx/)"]
+        Native["Post-Core Wave W5B: Native First-Party Tanpopo Design System (Google Stitch Direction — Astryx Removed)"]
+    end
+
+    ExtDesc --> Pat
+    Pat --> Prim
+    Prim --> Thm --> Tok
+    Prim & Tok --> Trans
+    Trans -.->|"Planned Post-Core Cutover (0 Page / Extension Rewrites)"| Native
+```
+
+### 3.1 Layer-by-Layer Contract Specification (Without Locking Visual Aesthetics)
+
+1. **Layer 1 — Semantic Design-Token Contract (`web/console/src/ui/tokens/`):**
+   - Defines **role- and intent-based semantic tokens** (`--tp-surface-{canvas,raised,overlay,sunken,selected}`, `--tp-text-{primary,secondary,muted,inverse,on-accent}`, `--tp-border-{subtle,default,strong,focus}`, `--tp-action-{primary,secondary,ghost,destructive}-*`, `--tp-status-{neutral,info,success,warning,danger}-*`, `--tp-space-{0..12}`, `--tp-radius-{none,sm,md,lg,full}`, `--tp-font-sans`, `--tp-font-mono`).
+   - **Deferred Visual Identity & Font Selection (`Findings 6 & 7`):** Zero hex values, brand hues, corner radii, or permanent font choices are locked in `TEEP-03`. During `W0..W5`, `src/ui/adapters/astryx/token-bridge.css` maps `--tp-*` onto the shipped neutral variables and retains the existing self-hosted `Google Sans` `.woff2` (`CONF-T03-02`, removing unused `@fontsource/figtree`) strictly as a zero-CDN transitional font; final `TDS` typography (`requiring 100% offline SIL OFL 1.1 / Apache-2.0 .woff2 coverage across all 15 shipped locales`) and palette will be populated from the Founder's approved **Google Stitch** design direction in `Wave W5B`.
+2. **Layer 2 — Theme & Accessibility Mode Engine (`web/console/src/ui/theme/`):**
+   - `<TanpopoThemeProvider>` owns Light/Dark/System mode persistence (`covering /setup, /login, and all post-login workspaces`), `prefers-reduced-motion`, `forced-colors` (`Windows High Contrast`), and `>= 4.5:1` (`AA`) contrast invariants.
+3. **Layer 3 — First-Party Primitive Component Facade (`web/console/src/ui/primitives/`):**
+   - Exports Tanpopo-owned TypeScript prop interfaces (`e.g., <Button tone="primary|neutral|danger" density="compact|default">`, `<BadgeCount value={number}>` strictly for numeric counts, `<StatusLabel tone="...">` for semantic status, `<Dialog>`, `<Drawer>`, `<Tabs>`, `<Select>`, `<MultiSelect>`, `<Combobox>`, `<CommandMenu>`).
+   - **Hard Import Firewall (`check.go --ui-layout` + ESLint `no-restricted-imports`):** Direct imports of `@astryxdesign/core/*` or `@astryxdesign/theme-neutral` are **statically forbidden** everywhere in `web/console/src/` *except* `web/console/src/ui/adapters/astryx/**`!
+4. **Layer 4 — First-Party Operational Domain Patterns (`web/console/src/ui/patterns/`):**
+   - Built `100%` on Layers 1–3 with **zero Astryx imports**: `AppShell`, `NavRail`, `ScopeContextBar` (`URL ?org=&project=&env= sync fixing PG-005`), `<PermissionBoundary>` (`short-circuiting 403 empty-state/CTA leaks fixing PG-014`), `ResponsiveDataTable` (`semantic <table> >= 768 px -> stacked <dl> rows 320–767 px; 0 horizontal page scroll without root overflow-x: hidden/clip`), `MetricStrip` (`tabular-nums` monospace for IDs, hashes, latencies, `Uint128Pico`/`micro-USD` amounts), `TopologyGraphCanvas` (`8`-layer keyboard-navigable DAG `FEAT-140`), `SemanticDiffViewer` (`JCS diff `FEAT-143`), and `OperationalChartPrimitive` (`accessible SVG + toggleable data-table equivalent`).
+5. **Layer 5 — Framework-Independent Semantic Declarative Extension UI (`tanpopo.ui.v1`, `FEAT-104`, `DEC-CAND-17=A`):**
+   - Validated against `schemas/tanpopo-ui-v1.schema.json` (`100%` independent of React, Astryx, HTML, or CSS). Supports `7` slots (`settings_form`, `standalone_page`, `entity_detail_tab`, `dashboard_widget`, `report_table`, `chart_panel`, `contextual_action`), semantic node descriptors (`section`, `form`, `field.{text,number,boolean,select,multi_select,secret_slot,code}`, `key_value_list`, `stat_group`, `data_table`, `chart`, `alert`, `action_button`), restricted JSONPath data bindings (`0` JS expressions), write-only `x-tanpopo-secret-slot` Vault bindings, `15`-locale `i18n_key` dictionaries, and RBAC/CSRF/`If-Match`-guarded `/admin/v1/extensions/{id}/ui-{data,actions}/*` host proxies (`0` 3P JS, `0` iframes, `0` direct external fetches).
+
+### 3.2 Canonical `15` Locales, Enum-Leak Gate (`PG-003`) & `<= 250 KB` Gzip Chunk Budget
+
+- **Canonical Shipped `15`-Locale Set (`CONF-T03-01`, Finding 7):** Preserves **`en` (canonical), `zh-Hans`, `zh-Hant`, `de`, `es`, `fr`, `id`, `it`, `ja`, `ko`, `pt`, `ru`, `th`, `tr`, `vi`** (`100%` offline-bundled, `pt-BR -> pt`, `zh-CN -> zh-Hans`, `zh-TW/HK -> zh-Hant` negotiation) + exhaustive `translateEnum(category, value)` AST lint gate closing `PG-003`.
+- **Bundle Budget (`NFR-015`):** Initial synchronous entry chunk (`React 19 + TDS shell + en.json + /login + /setup`) stays **`<= 195 KB` gzip** during the transitional Astryx bridge (`hard CI gate <= 250.00 KB`) and drops further once `@astryxdesign/*` is uninstalled in `Wave W5B`; the `14` non-English locales (`~8–14 KB` gzip each), domain workspaces, `DeclarativeUIRenderer`, `TopologyGraphCanvas`, `WhatIfStudio`, and `Playground` load as local `go:embed` async chunks.
 
 ---
 
-## 3. Empirical Baseline & Primary-Source Evidence
+## 4. Phased Astryx -> First-Party `TDS` Migration Plan & Required Governance Amendments
 
-1. **Measured RC9 Bundle Baseline (`[RUNTIME_VERIFIED_SCOPED]` & `[SOURCE_VERIFIED]`):**
-   - `web/console/scripts/check-bundle-size.mjs` enforces `maximumBytes = 250_000` (`250 KB` gzip) across all `<script src="...">` tags in `dist/index.html`. Frozen RC9 measures **`192.44 KB` gzip** (`57.56 KB` below the hard gate), with all non-default locale dictionaries and route modules eligible for dynamic `import()` chunking once `manualChunks` and lazy route boundaries are configured.
-2. **Verified Font & Locale Source Truth (`[SOURCE_VERIFIED]`, `CONF-T03-01` & `CONF-T03-02`):**
-   - `web/console/assets/fonts/` contains `99,720` bytes total across `5` `GoogleSans-*.woff2` subsets (`latin`, `latin-ext`, `cyrillic`, `thai`, `vietnamese`) + `OFL-1.1-GoogleSans.txt`, aliased cleanly in `vite.config.ts:13` (`0` external requests). `@fontsource/figtree` (`package.json:29`) has `0` imports across `web/console/src/**`.
-   - `web/console/src/i18n/locales.ts` and `scripts/ci/check.go:1457` enforce the `15` shipped locales: **`en`, `zh-Hans`, `zh-Hant`, `de`, `es`, `fr`, `id`, `it`, `ja`, `ko`, `pt`, `ru`, `th`, `tr`, `vi`** (with BCP-47 base-language fallback `pt-BR -> pt`, `zh-CN -> zh-Hans`, `zh-TW -> zh-Hant`).
+### 4.1 Three-Phase Migration Roadmap (Planned Now, Executed Post-`TEEP-03` Approval)
 
----
+| Phase | Target Program Stage | Scope & Exit Criteria |
+|---|---|---|
+| **Stage 1: Boundary Fence** | `TEEP-04` (Spec) -> `TEEP-05` Wave `W0` | Specify `TDS` token/primitive TypeScript & JSON schemas (`TEEP-04`); establish `src/ui/{tokens,theme,primitives,patterns,adapters/astryx}` + ESLint `no-restricted-imports` gate (`W0`). |
+| **Stage 2: Core `SCEN-E` Delivery on `TDS` Facade** | `TEEP-05` Waves `W1 .. W5` | Implement all `SCEN-E` workspaces & `tanpopo.ui.v1` renderer exclusively against `src/ui/*` (`0` direct `@astryxdesign/*` imports in pages/features). |
+| **Stage 3: First-Party `TDS` Visual Cutover & Astryx Removal** | **Dedicated Wave `W5B` (Post-Core `W5`, Pre-`W6` Certification)** | Ingest Founder-locked **Google Stitch** visual tokens, palette, offline `.woff2` font(s), and component specs; replace `src/ui/adapters/astryx/*` with zero-dependency first-party `WCAG 2.2 AA` primitives; remove `@astryxdesign/core`, `@astryxdesign/theme-neutral`, `astryx-themes.ts`, and `astryx` CLI; certify in `W6` across Chromium/Firefox/WebKit (`320–1920 px`, `15` locales, `0` `axe` violations, `<= 250 KB` gzip). |
 
-## 4. Proposed Architecture Decision & Specification (`[DESIGN_PROPOSAL]`)
+### 4.2 Required Governance & Policy Amendments (Recorded for Post-Gate Execution — Historical Files Preserved)
 
-### 4.1 Reconciled Astryx Neutral Component & CSS Layer Governance (`FND-019`)
-
-1. **Mandatory `@astryxdesign/core` Primary Components (`Zero Custom Re-Implementations`):**
-   - All standard controls, overlays, feedback, and navigation blocks MUST use official `@astryxdesign/core` components mounted inside root `<Theme theme={themes[defaultThemeSlug]} mode={theme}>`: `Button`, `IconButton`, `TextInput`, `TextArea`, `CheckboxInput`, `Selector`, `MultiSelector`, `Typeahead`, `CommandPalette`, `MoreMenu`, `MetadataList`, `Banner`, `Badge` (**numeric counts only** via `CountPill`), `Token`, `TabList`/`Tab`, `SegmentedControl`, `Stepper`, `Dialog`/`AlertDialog`, `Drawer`, `CodeBlock`, `EmptyState`, `Skeleton`, and `Kbd`.
-2. **Strictly Bounded `7`-Primitive `.tp-*` Operational Layout Whitelist (`web/console/src/styles/`):**
-   - Custom `.tp-*` classes inside `@layer layout, components` are **permitted ONLY** for the canonical **`7` operational layout primitives** (`shell`, `rail`, `topbar`, `responsive-table`, `metric-strip`, `topology-canvas`, `diff-viewer`):
-     1. **`shell` (`.tp-shell`):** Root responsive grid frame coordinating viewport landmarks (`0` horizontal overflow `320–1920 px`).
-     2. **`rail` (`.tp-rail`):** Collapsible vertical sidebar navigation rail (`neutral active state` via `--color-neutral` / `--color-surface-*`, `0` horizontal nav bar, `0` orange/ochre active stripe per `BRULE-050`, mobile drawer `< 1024 px`).
-     3. **`topbar` (`.tp-topbar`):** Sticky workspace context bar persisting Enterprise/Org/OrgUnit/Project/Env scope across `F5` reloads (`fixing PG-005`), search/CommandPalette trigger, and neutral notification/health indicators.
-     4. **`responsive-table` (`.tp-responsive-table`):** Semantic `<table>` at `>= 768 px` automatically reflowing to stacked `<dl>`-style labeled rows at `320–767 px` (`0` horizontal page scroll).
-     5. **`metric-strip` (`.tp-metric-strip`):** Hairline KPI strips (`tabular-nums` monospace for IDs, hashes, durations, `micro-USD`/`pico-USD` amounts), trace causal waterfalls (`FEAT-087`), and lightweight accessible SVG chart bars paired with toggleable data-table equivalents (`WCAG 2.2 AA`).
-     6. **`topology-canvas` (`.tp-topology-canvas`, `FEAT-140`):** Deterministic `8`-layer DAG layout (`zero physics-simulation library bloat`) with full keyboard roving `tabindex` + `SPOF` cut-set summary list.
-     7. **`diff-viewer` (`.tp-diff-viewer`, `FEAT-143`):** Side-by-side (`>= 768 px`) and unified (`< 768 px`) semantic JCS revision diff viewer.
-   - **Automated CI Gate (`scripts/ci/check.go --ui-layout`):** Rejects `:root` color overrides, raw `#hex` literals, `overflow-x: hidden`/`clip` on `html`/`body`, dotted status pills (`StatusPill` remains unframed typographic text), and any `.tp-*` class family outside the `7` sanctioned primitives above.
-3. **Font & Dependency Cleanup (`CONF-T03-02`):**
-   - Remove unused `"@fontsource/figtree"` from `web/console/package.json`, retain the self-hosted `Google Sans` (`OFL-1.1`) `.woff2` bundle, and update `AGENTS.md` / `ADR-0007` cross-references during `TEEP-04+` to reflect `local-google-sans-fonts.css`.
-
-### 4.2 Lazy Route & Locale Code-Splitting Budget (`<= 250 KB` Gzip Initial JS, `NFR-015`)
-
-| Bundle / Async Chunk | Contents | Gzip Budget Target (`[HYPOTHESIS]`) | Loaded When |
-|---|---|---:|---|
-| **`entry-initial` (Sync Boot Critical)** | `react`, `react-dom`, `openapi-fetch` + CSRF/If-Match client, core `@astryxdesign/core` shell primitives, `en.json` fallback dictionary, `/login`, `/setup`, `ConsoleShell`, `<PermissionBoundary>` (`PG-014` compliant) | **`<= 195 KB` gzip** *(hard gate `<= 250 KB`)* | Initial page load |
-| **`locale-{lang}` (`14` Async Chunks)** | Each non-English locale JSON (`zh-Hans` .. `vi`) | `~8–14 KB` gzip each | Only when active locale `!= en` |
-| **`chunk-monitor-finops`** | Overview, Traces + Waterfall, FinOps Budgets/Rollups/Chargeback/Invoices (`FEAT-037..043`), `OperationalChartPrimitive` | `<= 45 KB` gzip | Navigating to **Monitor / FinOps** |
-| **`chunk-gateway-routing`** | Connections + Sanitized Probe Banner (`PG-013`), Model Catalog, Routes + Conditional Builder, Deprecation Advisor (`FEAT-022`), Cache/Prompt/Eval | `<= 50 KB` gzip | Navigating to **Gateway / Agentic** |
-| **`chunk-playground`** | Multi-Modal / MCP / Realtime Playground (`FEAT-124`, ephemeral auto-revoking session key `PG-006`) | `<= 35 KB` gzip | Navigating to **Playground** |
-| **`chunk-marketplace-ext`** | Curated Marketplace (`FEAT-106`), Extension Installer, Delta-P Consent Modal, Solution Pack Wizard (`FEAT-147`) | `<= 40 KB` gzip | Navigating to **Ecosystem** |
-| **`chunk-declarative-ui`** | `DeclarativeUIRenderer` (`tanpopo.ui.v1`) for `FEAT-104` extension pages, tabs, forms, widgets, & charts | `<= 30 KB` gzip | Mounting any extension `ui_contributions` surface |
-| **`chunk-topology-whatif-diff`** | `8`-Layer `topology-canvas` (`FEAT-140`), What-If Replay Studio (`FEAT-139`), `diff-viewer` (`FEAT-143`), Chaos & Fleet | `<= 45 KB` gzip | Opening Topology, What-If, Revision Diff, Destructive Blast-Radius Modal, Chaos, or Fleet |
-
-### 4.3 Host-Rendered Declarative Extension UI Schema (`tanpopo.ui.v1`, `DEC-CAND-17=A`)
-
-Extensions declare `ui_contributions` in `manifest.yaml` pointing to `ui/*.json` validated at `tanpopo plugin pack` and install time against `schemas/tanpopo-ui-v1.schema.json`:
-1. **Seven Supported Surface Slots:** `settings_form` (auto-generated or layout-annotated connection/plugin config), `standalone_page` (under Ecosystem / Extension nav), `entity_detail_tab` (Route, Connection, Model, Trace, or MCP Server drawer tab), `dashboard_widget` (KPI / chart card), `report_table` (paginated `responsive-table`), `chart_panel` (`line | bar | stacked_bar | distribution` rendered via `OperationalChartPrimitive`), and `contextual_action` (confirmation-gated POST action with `If-Match` + `X-CSRF-Token`).
-2. **Zero-XSS / Zero-Exfiltration Security Contract (`BRULE-044`, `045`):**
-   - **No script, HTML, CSS, or URL injection:** Schema supports typed data bindings (`$.data.items[*].latency_ms` strict JSONPath subset — zero JS expressions), typed formatters (`integer`, `pico_usd`, `duration_ms`, `timestamp_utc`, `status_enum`, `monospace_id`, `badge_count`), and `i18n_key` references resolved strictly against the extension's offline `locales/{15}.json` files (`validated for 15-locale completeness at pack time!`).
-   - **Host-Proxied Data & Actions Only:** Data sources and action targets reference only declared relative extension proxy endpoints (**`/admin/v1/extensions/{id}/ui-data/{sourceId}`** and **`/admin/v1/extensions/{id}/ui-actions/{actionId}`**) gated by host RBAC (`BRULE-030`), `X-CSRF-Token`, `<= 1 MiB` JSON response cap, and `BlindHostCredentialBroker` (`0` direct browser-to-third-party fetches!).
-3. **Eliminating Raw Enum Leaks (`PG-003`) & `403` Empty-State Leaks (`PG-014`):**
-   - Add an exhaustive TypeScript `translateEnum(category, value)` helper checked by `npm run check:i18n` against all `openapi/admin-v1.yaml` `enum` arrays so adding a new OpenAPI enum without `15`-locale translations fails `npm run build`.
-   - Wrap every authorized route/panel in **`<PermissionBoundary>`** rendering a clean localized permission-guidance view (`0` misleading `"0 routes"` empty-state cards, `0` metric counters, and `0` mutation CTAs when `403`, `BRULE-030`).
+Upon Founder ratification at the `TEEP-03` Architecture Review Gate, `TEEP-04` / `TEEP-05` will execute two controlled governance amendments without altering historical `ADR-0004`/`ADR-0007`/`TEEP-01`/`TEEP-02` records:
+1. **Amendment A (`TEEP-04` / `W0`):** Update `AGENTS.md`, `GEMINI.md`, `web/console/AGENTS.md`, and `scripts/ci/check.go --ui-layout` to: (a) enforce `src/ui/*` facade imports and ban new direct `@astryxdesign/*` page imports, (b) reconcile the `<!-- ASTRYX:START -->` `"No <div>"` rule in favor of `src/ui/patterns/*`, (c) ratify the shipped `15`-locale list (`pt, ru, th`) and transitional font status (`dropping unused @fontsource/figtree`), and (d) mark `ADR-0007` as *Transitional Baseline (Pending `TDS` Supersession)*.
+2. **Amendment B (`Wave W5B` — Post-Stitch Lock):** Record the Founder's Stitch Visual Identity ADR superseding `ADR-0007`, remove the `<!-- ASTRYX:START -->` CLI block from `AGENTS.md`/`GEMINI.md`, and run `--ui-layout` natively against `TDS` tokens and primitives.
+3. **Upstream Requirement Reconciliation (`DOC-22` Alignment):** All upstream `TEEP-02` mentions of `Astryx` (`e.g., ARCH-018, FEAT-104, FEAT-120..124, BRULE-050`) were already classified in `TEEP-02C` `DOC-22` as `CANDIDATE_TECHNICAL_MECHANISM`; their durable `FOUNDER_APPROVED_PRODUCT_OUTCOME` invariants (`host-owned declarative extension UI, 0 3P JS/iframes, Light/Dark parity, 15 offline locales, WCAG 2.2 AA, 320–1920 px 0 overflow, <= 250 KB gzip, tabular-nums monospace`) are `100%` preserved by `TDS`.
 
 ---
 
-## 5. Consequences, Residual Risks & Explicit Trade-Offs
+## 5. Falsification Criteria & `COND-PO-05` Change-Request Trigger
 
-### 5.1 Positive Consequences
-- Keeps initial Console JS well under `250 KB` gzip (`projected ~162–188 KB`) across all `153` `SCEN-E` features while maintaining `0` external CDN requests (`NFR-012`), `WCAG 2.2 AA` (`NFR-013`), and `320–1920 px` zero overflow.
-- Gives extension authors (`PER-09`) instant Light/Dark, mobile-responsive, `WCAG 2.2 AA`, `15`-language Console UIs (`forms, tabs, pages, charts, tables, actions`) with **zero XSS or supply-chain JS risk** on the Admin origin (`DEC-CAND-17=A`).
-
-### 5.2 Trade-Offs & Residual Risks
-- **Expressiveness Ceiling of Declarative `tanpopo.ui.v1`:** Extensions cannot ship arbitrary bespoke WebGL canvases, custom rich-text code editors, or freeform pixel-positioned layouts (`by explicit Founder decision DEC-CAND-17=A / REJ-002`).
-- **Async Route Chunk Loading UX:** First navigation to lazy chunks (e.g., Topology or Playground) incurs a `< 50 ms` local embedded `.gz` asset fetch; `<Suspense>` boundaries must render layout-stable Astryx `<Skeleton>` placeholders to prevent Cumulative Layout Shift (`CLS = 0`).
-
----
-
-## 6. Falsification Criteria & `COND-PO-05` Change-Request Trigger
-
-Engineering MUST halt and raise a `COND-PO-05` Change Request if any of the following occur in `TEEP-04+`:
-
-1. **Initial Bundle Ceiling Breach (`NFR-015`):** `npm run build` (`check-bundle-size.mjs`) exceeds `250,000` bytes (`250 KB` gzip) on `dist/index.html` initial JS entries or exceeds `50 KB` gzip on initial CSS.
-2. **Viewport Overflow or Accessibility Violation (`NFR-013`, `COND-PO-04`):** Playwright verification across `Chromium`, `Firefox`, and `WebKit` at `320`, `375`, `768`, `1024`, `1440`, and `1920` px with **populated localized (`de`, `ru`, `th`, `vi`, `ja`) data** and mounted `tanpopo.ui.v1` extension widgets finds `scrollWidth > clientWidth` (`> 0` px overflow) or `> 0` critical/serious `axe-core` violations.
-3. **Declarative UI XSS or Network Escape:** Security fuzzing of `tanpopo.ui.v1` descriptors triggers any DOM script execution, inline style injection, or outbound browser network request outside `/admin/v1/*`.
+Engineering MUST halt and raise a `COND-PO-05` Change Request if:
+1. Any `W1..W5` workspace or `tanpopo.ui.v1` schema leaks Astryx-specific component/token identifiers outside `src/ui/adapters/astryx/**`, blocking clean `Wave W5B` removal.
+2. Either the transitional build or the `Wave W5B` native `TDS` build breaches `<= 250,000` bytes (`250 KB` gzip) initial JS (`NFR-015`), introduces `> 0` external runtime requests (`NFR-012`), fails `320–1920 px` zero-horizontal-scroll without `html/body overflow-x: hidden|clip`, or produces `> 0` `axe-core` `WCAG 2.2 AA` violations across Chromium, Firefox, and WebKit (`NFR-013`, `COND-PO-04`).

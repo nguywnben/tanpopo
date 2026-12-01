@@ -6,7 +6,7 @@
       "entity_group": "Tenancy & IAM",
       "logical_tables": "enterprises, organizations, org_units, projects, environments, principals, principal_login_directory, role_bindings, admin_sessions, mfa_enrollments, idp_federations, scim_tokens, wif_trust_policies, admin_api_tokens, virtual_keys",
       "sqlite_strategy": "WAL relational tables + FK constraints",
-      "postgres_strategy": "FORCE RLS + SYSTEM org_id IS NULL + tanpopo_definer principal_login_directory locator (3,346x speedup)",
+      "postgres_strategy": "SCHEMA tanpopo + 3 NOBYPASSRLS NOINHERIT pools + FORCE RLS + SYSTEM org_id IS NULL (MFA mandatory) + tanpopo_definer principal_login_directory locator (3,346x speedup)",
       "lifecycle_ids": [
         "LC-04",
         "LC-10"
@@ -15,8 +15,8 @@
     {
       "entity_group": "Vault, KMS, Privacy & Tombstones",
       "logical_tables": "vault_kek_registry, org_encryption_keys, project_encryption_keys, secret_credentials, subject_privacy_salts, hpke_debug_capsules, legal_hold_matters, legal_hold_custodians, tombstone_witness_entries",
-      "sqlite_strategy": "AES-256-GCM NewGCMWithRandomNonce + local/remote TombstoneWitness file",
-      "postgres_strategy": "FORCE RLS + tanpopo_count_kek_dependents SECURITY DEFINER + Matter-HPKE (P-256/ML-KEM) WORM + Out-of-Band Tombstone Witness",
+      "sqlite_strategy": "AES-256-GCM NewGCMWithRandomNonce + separate TombstoneWitness & WitnessTipAnchor files (MODE_A_LOCAL_NON_BYZANTINE_WITNESS disclosed)",
+      "postgres_strategy": "FORCE RLS + cp_ops_app-only tanpopo_count_kek_dependents + Matter-HPKE (P-256/ML-KEM) WORM + Out-of-Band TombstoneWitnessPort & independent WitnessTipAnchorPort",
       "lifecycle_ids": [
         "LC-09",
         "LC-12",
@@ -36,9 +36,9 @@
     },
     {
       "entity_group": "FinOps Pico-USD Ledgers & Leases",
-      "logical_tables": "budget_ledgers, budget_lease_allocations (budget_pod_leases / regional_cell_leases), budget_reservations, budget_escrows, usage_settlements, usage_rollups_hourly, finops_period_seals, invoice_variance_lines",
-      "sqlite_strategy": "CHAR(38) zero-padded ASCII *_picos + BIGINT/INTEGER *_micros + INTEGER *_pico_rem (0..999,999) + single-writer 5ms group commit",
-      "postgres_strategy": "NUMERIC(38,0) *_picos + BIGINT *_micros + INTEGER *_pico_rem + monthly range partitions + pgx.CopyFrom + valkey_hold_checkpoints",
+      "logical_tables": "budget_ledgers, budget_lease_allocations, budget_reservations, budget_escrows, usage_settlements, usage_rollups_hourly, finops_period_seals, invoice_variance_lines",
+      "sqlite_strategy": "STRICT tables: CHAR(38) zero-padded digit CHECK *_picos + INTEGER *_micros + INTEGER *_pico_rem (0..999,999) + carry-propagating SQL SUM + 5ms group commit",
+      "postgres_strategy": "NUMERIC(38,0) *_picos + BIGINT *_micros + INT *_pico_rem cross-checked + monthly partitions + fencing_epoch/valkey_run_id + EXPIRED_UNCERTAIN_QUARANTINED",
       "lifecycle_ids": [
         "LC-05"
       ]
@@ -46,8 +46,8 @@
     {
       "entity_group": "Files, Batch, Realtime, Media & Threads",
       "logical_tables": "tenant_staged_files, batch_jobs, batch_items, realtime_sessions, media_async_jobs, conversation_threads, conversation_items",
-      "sqlite_strategy": "Bounded local 64 KiB chunked AEAD StagingStore + Project-DEK thread rows",
-      "postgres_strategy": "FORCE RLS metadata + 64 KiB chunked AEAD S3/GCS/OCI StagingStore + Project-DEK conversation_threads",
+      "sqlite_strategy": "Bounded local 64 KiB + 4 KiB-overlap AEAD StagingStore + Project-DEK thread rows",
+      "postgres_strategy": "FORCE RLS metadata + 64 KiB + 4 KiB-overlap AEAD S3/GCS/OCI StagingStore + Project-DEK conversation_threads",
       "lifecycle_ids": [
         "LC-06",
         "LC-07",
@@ -70,8 +70,8 @@
     {
       "entity_group": "Extensions, Marketplace, Audit & Notifications",
       "logical_tables": "extension_installations, org_extension_policies, extension_ui_descriptors, audit_events, audit_chain_heads, audit_partition_seals, emergency_kill_switches, notifications_inbox, notification_preferences, webhook_event_outbox, webhook_deliveries",
-      "sqlite_strategy": "O(1) audit_chain_heads + deduplicated transactional webhook_event_outbox",
-      "postgres_strategy": "Monthly partitioned audit_events + audit_chain_heads/seals + idx_outbox_org_pending (Heap Fetches: 0)",
+      "sqlite_strategy": "O(1) audit_chain_heads + deduplicated webhook_event_outbox + tanpopo.ui.v1 descriptors",
+      "postgres_strategy": "Monthly partitioned audit_events + audit_chain_heads/seals + idx_outbox_org_pending (Heap Fetches: 0) + tanpopo.ui.v1 descriptors",
       "lifecycle_ids": [
         "LC-18",
         "LC-19"

@@ -3,7 +3,8 @@
 - **Spike ID:** `SPIKE-T03-02`
 - **Evaluated Decisions & Risks:** [`ADR-CAND-12`](../12-ADR-REGISTER/ADR-CAND-12-POSTGRES-FORCE-RLS-AND-OPERATOR-IDENTITY.md), `ARCH-OBS-01`, `FND-002` (`DEF-081`), `FND-007` (`DEF-041`), `ARCH-006`, `ARCH-010`, `ARCH-011`, `NFR-009`
 - **Raw Measured Output:** [`artifacts/spike02_arch_obs_01_10000_orgs.json`](./artifacts/spike02_arch_obs_01_10000_orgs.json)
-- **Hardware & Engine:** `2 vCPU Intel Xeon @ 2.30 GHz`, `7.8 GiB RAM`, `PostgreSQL 16.15` (`shared_buffers=256MB`, `fsync=on`), `tanpopo_app` (`NOBYPASSRLS`) with `10,000` seeded organizations, `10,000` projects, `10,000` principals, and `20,025` `webhook_event_outbox` rows (`20,000` dispatched + `25` pending across `5` orgs).
+- **Epistemic Classification:** **`[RUNTIME_VERIFIED_LINUX_EPHEMERAL_PG16]`** *(Single-host local TCP `127.0.0.1:15432` on `2 vCPU Intel Xeon @ 2.30 GHz`, `7.8 GiB RAM`, `PostgreSQL 16.15` `shared_buffers=256MB`, `fsync=on`. The `~10,032.8 ms` RC9 `10,000`-org baseline figure is `[HYPOTHESIS — linear extrapolation from 1,003.28 ms measured at 1,000 orgs]`; multi-AZ network RTT and concurrent multi-pod load on `PG16` remain `[UNVERIFIED]` in `TEEP-03`.)*
+- **Seeded Dataset:** `10,000` organizations, `10,000` projects, `10,000` principals, and `20,025` `webhook_event_outbox` rows (`20,000` dispatched + `25` pending across `5` orgs).
 
 ---
 
@@ -11,9 +12,9 @@
 
 | Operation (`10,000` Seeded Orgs) | RC9 Sequential `SetOrgRLSTx` Baseline | Candidate `O(1)` / `O(k_changed)` Architecture | Measured Speedup & `NFR-009` Fit |
 |---|---|---|---|
-| **1. Tenant Email Login Lookup (`auth/local.go:815`)** | **`2,406,164 us` (`2.41 s`)** across `10,000` sequential `set_config` + `SELECT` calls (`unauthenticated DoS vector`) | **`719 us` (`0.72 ms`)** (`tanpopo_lookup_login_candidates(email_hmac)` + `1` `SetOrgRLSTx` verification) | **`3,346.5x` faster** (`p99` well below interactive auth budget) |
-| **2. `ConfigSnapshot.Refresh` (`snapshot/manager.go:857`)** | **`1,003.28 ms` for `1,000` orgs** (`~10,032.8 ms` / **`10.03 s` per pod** extrapolated at `10,000` orgs = `70,002` queries/pod) | **`2,456 us` (`2.46 ms`)** via `config_changelog WHERE config_epoch > $last` hydrating `3` mutated orgs | **`~4,085x` faster** (`2.46 ms` vs `< 25 ms` `NFR-009` `[HYPOTHESIS]` target on 2-vCPU VM) |
-| **3. Pending Outbox Org Poll (`webhook_event_outbox`)** | `O(10,000)` sequential per-org polling | **`1,578 us` (`1.58 ms`)** claiming exact `5` pending orgs via `tanpopo_claim_pending_outbox_orgs(50)` | Constant-time `O(k_pending)` (`Heap Fetches: 0`) |
+| **1. Tenant Email Login Lookup (`auth/local.go:815`)** | **`2,406,164 us` (`2.41 s` measured at `10,000` orgs)** across `10,000` sequential `set_config` + `SELECT` calls | **`719 us` (`0.72 ms` measured)** (`tanpopo_lookup_login_candidates(email_hmac)` + `1` `SetOrgRLSTx` verification) | **`3,346.5x` faster** (`[RUNTIME_VERIFIED_LINUX_EPHEMERAL_PG16]`) |
+| **2. `ConfigSnapshot.Refresh` (`snapshot/manager.go:857`)** | **`1,003.28 ms` measured at `1,000` orgs** (`~10,032.8 ms` / `10.03 s` `[HYPOTHESIS — linear extrapolation at 10,000 orgs]` = `70,002` queries/pod) | **`2,456 us` (`2.46 ms` measured at `10,000` orgs)** via `config_changelog WHERE config_epoch > $last` hydrating `3` mutated orgs | **`~4,085x` projected speedup** vs `10k` extrapolation (`2.46 ms` local vs `< 25 ms` `NFR-009` `[HYPOTHESIS]` target) |
+| **3. Pending Outbox Org Poll (`webhook_event_outbox`)** | `O(10,000)` sequential per-org polling | **`1,578 us` (`1.58 ms` measured)** claiming exact `5` pending orgs via `tanpopo_claim_pending_outbox_orgs(50)` | Constant-time `O(k_pending)` (`Heap Fetches: 0`) |
 
 ---
 

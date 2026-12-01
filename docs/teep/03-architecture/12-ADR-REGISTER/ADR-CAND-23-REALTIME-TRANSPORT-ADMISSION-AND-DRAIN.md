@@ -17,10 +17,10 @@
 
 ## 1. Context & Problem Statement
 
-### 1.1 Frozen RC9 Baseline (`[SOURCE_VERIFIED]` & `[RUNTIME_VERIFIED_SCOPED]`)
+### 1.1 Frozen RC9 Baseline & Historical `QA-005` Evidence (`[SOURCE_VERIFIED]`)
 In frozen RC9 (`ac9ae87a68f095203de82968ac5d08729e33a531`):
 1. **Absence of `/v1/realtime` Transport & Session Broker:** RC9 implements unidirectional HTTP Server-Sent Events (`internal/ingress/sse/`) for text streaming, but contains zero `RFC 6455` WebSocket bidirectional proxy, zero ephemeral realtime session-token broker, and zero AWS `application/vnd.amazon.eventstream` CRC32 binary frame codec (`ARCH-017`, `FND-013`, `[SOURCE_VERIFIED]`).
-2. **Observed `0.17%` Rolling-Restart Drop (`RR-020`):** During Round 6 HA rolling-upgrade testing, `1 / 575` (`0.17%`) active requests failed at the load-balancer endpoint removal boundary (`[RUNTIME_VERIFIED_SCOPED]`, `NFR-010`) because closing or rejecting new sockets immediately upon `SIGTERM` races against Kubernetes `Endpoints`/`EndpointSlice` and L7 load-balancer health-probe propagation (`typically 1–5 seconds`). Furthermore, stopped DP nodes deleted their `cluster_nodes` rows (`FND-014`), and long-lived `15–60 minute` realtime/MCP streams lacked an explicit drain-handoff protocol when exceeding finite pod `terminationGracePeriodSeconds`.
+2. **Observed `0.17%` Rolling-Restart Drop (`RR-020`):** During historical `qa/qa-005-final-rc9` (`5ee28dc0cfd95aa990c3fbe878beadffed3b9b6f`, `[SOURCE_VERIFIED]`) Round 6 HA rolling-upgrade testing, `1 / 575` (`0.17%`) active requests failed at the load-balancer endpoint removal boundary (`NFR-010`) because closing or rejecting new sockets immediately upon `SIGTERM` races against Kubernetes `Endpoints`/`EndpointSlice` and L7 load-balancer health-probe propagation (`typically 1–5 seconds`). Furthermore, stopped DP nodes deleted their `cluster_nodes` rows (`FND-014`), and long-lived `15–60 minute` realtime/MCP streams lacked an explicit drain-handoff protocol when exceeding finite pod `terminationGracePeriodSeconds`.
 
 ### 1.2 Locked `DEC-CAND-07=B` & `BRULE-008` Security Honesty Invariant
 Under `DEC-CAND-07=B`, Tanpopo `v1.0.0` supports **both**:
@@ -59,8 +59,8 @@ Direct primary-source verification across the three flagship realtime voice/mult
 | **Authoritative Post-Session Usage Retrieval by Gateway?** | **Not guaranteed** on direct WebRTC without client cooperation (client owns data channel). | **Not guaranteed** on direct browser WS without proxy tap. | **Authoritative via Tanpopo proxy stream settlement.** |
 
 ### 3.2 `SPIKE-T03-06` Streaming Frame Holdback & `[DESIGN_PROPOSAL]` Capability-Gate Vectors ([`00-SPIKE-INDEX.md`](../13-TECHNICAL-SPIKE-EVIDENCE/00-SPIKE-INDEX.md))
-- Empirically verified in `SPIKE-T03-06` (`streaming_split_secret_outbound_bytes: 0`, `streaming_utf8_multibyte_split_preserved: true`, `[RUNTIME_VERIFIED_SCOPED]`) that a `24`-byte UTF-8 rune-safe holdback buffer intercepts secrets split across streaming chunk boundaries with **`0` leaked outbound bytes** (`powering GOVERNED_BIDI_PROXY frame inspection`).
-- Derived from `SPIKE-T03-07`'s primary-source provider matrix (`§3.1`), the deterministic `RealtimeCapabilityMatrix` (`§4.1` `[DESIGN_PROPOSAL]`, enforced by `TEEP-04+` unit/E2E gates) rejects unsafe `DIRECT_EPHEMERAL_BROKER` requests (`HTTP 422 realtime_direct_mode_policy_incompatible`) whenever route/org policy mandates `require_inline_dlp`, `require_immutable_instructions` (`OpenAI session.update gap`), `require_single_use_token` (`OpenAI multi-use gap`), `require_mid_session_revocation`, `require_authoritative_metering`, `require_vpc_egress_pinning`, or AWS Bedrock (`HTTP 422 provider_lacks_ephemeral_token_api`).
+- Empirically verified in `SPIKE-T03-06` (`streaming_split_secret_outbound_bytes: 0`, `streaming_utf8_multibyte_split_preserved: true`, **`[RUNTIME_VERIFIED_IN_PROCESS_MODEL]`**) that a `24`-byte UTF-8 rune-safe holdback buffer intercepts secrets split across streaming chunk boundaries with **`0` leaked outbound bytes** (`powering GOVERNED_BIDI_PROXY frame inspection`; live Kubernetes rolling-restart LB drain validation remains **`[UNVERIFIED]`** until post-`TEEP-05` HA certification).
+- Derived from `SPIKE-T03-07`'s primary-source provider matrix (`§3.1`), the deterministic `RealtimeCapabilityMatrix` (`§4.1` `[DESIGN_PROPOSAL]`, specified in `TEEP-04` and verified in post-`TEEP-05` E2E gates) rejects unsafe `DIRECT_EPHEMERAL_BROKER` requests (`HTTP 422 realtime_direct_mode_policy_incompatible`) whenever route/org policy mandates `require_inline_dlp`, `require_immutable_instructions` (`OpenAI session.update gap`), `require_single_use_token` (`OpenAI multi-use gap`), `require_mid_session_revocation`, `require_authoritative_metering`, `require_vpc_egress_pinning`, or AWS Bedrock (`HTTP 422 provider_lacks_ephemeral_token_api`).
 
 ---
 
@@ -130,7 +130,7 @@ sequenceDiagram
 ```
 
 - **Why Both Stages Are Required (`Architectural Honesty`):**
-  1. **Stage 1 (`--prestop-wait`, default `5s`):** Eliminates the exact `RR-020` `1 / 575` LB endpoint propagation race (`[RUNTIME_VERIFIED_SCOPED]`) by decoupling `/readyz -> 503` from `net.Listener.Close()`.
+  1. **Stage 1 (`--prestop-wait`, default `5s`):** Targets elimination of the historical `QA-005` `RR-020` `1 / 575` LB endpoint propagation race (`[SOURCE_VERIFIED]`, `[UNVERIFIED]` at multi-node K8s runtime in `TEEP-03`) by decoupling `/readyz -> 503` from `net.Listener.Close()`.
   2. **Stage 2 (`--drain-timeout`, default `90s`, configurable up to `300s` matching K8s `terminationGracePeriodSeconds`):** Guarantees **`0` dropped requests (`100.00%` completion, `NFR-010`) for all bounded HTTP, SSE, and batch turns `<= drain_timeout`**. Because `15–60 minute` interactive voice WebSockets and idle `/mcp` SSE streams can outlive any finite `90–300s` container drain budget, the explicit **`tanpopo.session.draining` + single-use HMAC `resume_ticket`** handoff at turn boundaries prevents mid-sentence truncation without wedging rolling deployments for `60` minutes.
 
 ---

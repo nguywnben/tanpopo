@@ -1,4 +1,4 @@
-# ADR-CAND-08: Zero-Float `Uint128Pico` / `Int128Pico` (`10^-12 USD`) Fixed-Point Monetary Arithmetic, Multi-Unit Rate Cards & Dual-Boundary Rounding
+# ADR-CAND-08: Zero-Float `Uint128Pico` / `Int128Pico` (`10^-12 USD`) Fixed-Point Monetary Arithmetic, Multi-Unit Rate Cards, Sub-Pico Accumulation & Dual-ABI `MediaUsage` Bridge
 
 - **ADR ID:** `ADR-CAND-08`
 - **Upstream Decision ID:** `DEC-CAND-08` (`OQ-08` — High-Precision Monetary Representation, Multi-Unit Rate Cards & Sub-Micro Rounding)
@@ -8,9 +8,9 @@
 - **Impacted Features (`11` Primary + `4` Downstream Rollup/Export):** `FEAT-017`, `FEAT-018`, `FEAT-020`, `FEAT-037`, `FEAT-040`, `FEAT-125`, `FEAT-127`, `FEAT-128`, `FEAT-129`, `FEAT-132`, `FEAT-139` *(plus `FEAT-039`, `FEAT-041`, `FEAT-042`, `FEAT-043`)*
 - **Architectural Enablers:** `ARCH-002` (Distributed Budget Leases), `ARCH-003` (Watermarked FinOps Rollup Pipeline), `ARCH-012` (Dual-Engine Schema Parity)
 - **Non-Functional Requirements:** `NFR-001` (Cluster Overhead), `NFR-002` (SQLite Throughput), `NFR-006` (`0 micro-USD` Hard-Cap Overrun), `NFR-016` (Fuzz & Dual-DB Parity), `NFR-017` (`CGO_ENABLED=0` Cross-OS)
-- **Foundational Backlog & Historical QA Debt:** `FND-005`, `FND-011`, `DEF-078`, `DEF-083`, `DEF-086`, `CONF-T03-03`, `COND-PO-01`, `COND-PO-03`, `COND-PO-05`
-- **Preserved Business Rules:** `BRULE-006`, `BRULE-007`, `BRULE-009`, `BRULE-010`, `BRULE-015`, `BRULE-017`, `BRULE-018`, `BRULE-019`, `BRULE-020`, `BRULE-035`, `BRULE-052`
-- **Relationship to Historical ADRs:** Evolves and extends [`ADR-0005`](../../../architecture/adr/0005-two-phase-budget-ledger-and-commercial-billing-separation.md) (`Micro-USD` Two-Phase Ledger & `DEC-004` Commercial-Only Separation) without deleting or weakening `ADR-0005`.
+- **Foundational Backlog & Historical QA Debt:** `FND-005` (`DEF-078`), `FND-011` (`DEF-086`), `CONF-T03-03` (`runtime.proto` float deprecation), `COND-PO-01`, `COND-PO-03`, `COND-PO-05`
+- **Preserved Business Rules:** `BRULE-006`, `BRULE-007`, `BRULE-017`, `BRULE-018`, `BRULE-019`, `BRULE-020`
+- **Relationship to Historical ADRs:** Evolves [`ADR-0005`](../../../architecture/adr/0005-two-phase-budget-ledger-and-commercial-billing-separation.md) (`Two-Phase Micro-USD Budget Ledger & Commercial Billing Separation`) while preserving `DEC-004` (`0` subscription/session-cookie pooling) and additive `micro-USD` OpenAPI backwards compatibility.
 
 ---
 
@@ -18,110 +18,83 @@
 
 ### 1.1 Source-Verified RC9 Baseline & Precision/Overflow Tensions
 
-Frozen RC9 (`ac9ae87a`) implements strict zero-float `int64` arithmetic in [`internal/finops/pricing/calculator.go`](../../../../internal/finops/pricing/calculator.go) (lines `23–89`, enforced by `TestNoFloatingPointInFinops` AST lint), storing `int64` `nano-USD` (`10^-9 USD`) rates and settling `int64` `micro-USD` (`10^-6 USD`) ledger entries via `CeilDiv`. Three concrete limitations require architectural resolution for `SCEN-E`:
+Frozen RC9 (`ac9ae87a`, `[SOURCE_VERIFIED]`) stores rate cards in integer `nano-USD per token` (`10^-9 USD`, e.g., `input_cost_nano_usd_per_token INTEGER` in `internal/finops/pricing/calculator.go`) and stores budget reservations, settlements, and rollups in signed `int64` `micro-USD` (`10^-6 USD`, `1 USD = 1,000,000 micro-USD` in `db/migrations/sqlite/0012_budget_ledger.sql`). Expanding to `SCEN-E` (`153` features) exposes five concrete arithmetic, storage, and ABI hazards:
 
-1. **Sub-Nano Per-Unit Rates & Per-Call `CeilMicros` Overbilling (`[SOURCE_VERIFIED]`):**
-   - Commercial economy, embedding, and prompt-cache read tiers routinely price tokens below `\$0.10 / 1M` tokens — e.g., `\$0.0075 / 1M` cached input tokens (`= 0.0075 nano-USD/token = 7.5 pico-USD/token`, or `7,500 pico-USD` for `1,000` tokens; `7.5` pico-USD for `1` token, and `\$0.015 / 1M = 15 pico-USD/token`). In RC9's `PricingSchemaVersion: 2` (`nano_usd_per_token`), rates `< 1 nano-USD/token` (`< \$1.00 / 1M`) cannot be expressed as integers per token, forcing fallback to `Per1MNanoUSD` (`10^-15 USD` implied scale) followed by per-call `CeilMicros` (`>= 1 micro-USD` minimum charge per call). On `1,000,000,000` (`10^9`) short embedding or cached-prefix calls costing `7,500 pico-USD` (`\$0.0000075`) or `7.5 pico-USD` each, rounding every call up to `1 micro-USD` (`\$0.000001`) distorts settled FinOps cost attribution (`FEAT-040`), chargeback invoices (`FEAT-042`), and vendor bill reconciliation (`FEAT-043`, `BRULE-017`) by orders of magnitude.
-2. **Signed `64`-Bit Integer Overflow on `pico-USD` Rollups (`[RUNTIME_VERIFIED_SCOPED]`):**
-   - Naively widening `int64` from `micro-USD` (`10^-6`) to `pico-USD` (`10^-12`) lowers the `math.MaxInt64` (`9,223,372,036,854,775,807`) ceiling to **`\$9,223,372.036854775807` (`~\$9.22M`)** — a fatal overflow hazard for enterprise multi-year organization ledgers, `10^9`-call analytical rollups, or large `BATCH_ESCROW` envelopes.
-3. **Residual IEEE-754 `double` Audio Fields in Extension Protobuf (`CONF-T03-03`, `[SOURCE_VERIFIED]`):**
-   - [`proto/tanpopo/extension/v1/runtime.proto`](../../../../proto/tanpopo/extension/v1/runtime.proto) (`MediaUsage`, lines `200–201`) declares `double audio_input_seconds = 3;` and `double audio_output_seconds = 4;`, violating the zero-IEEE-754-float invariant across Host↔Guest metering boundaries (`FEAT-127`, `FEAT-128`).
-4. **Expanded Multimodal Unit Dimensions (`BRULE-009`):**
-   - `SCEN-E` requires deterministic rate cards across `5` token dimensions (input, output, cache read, cache write, reasoning), plus images (count, megapixels, resolution/quality tiers), audio/realtime (`milliseconds`), video (`milliseconds` at resolution tier), TTS (`UTF-8 characters` / `codepoints`), document OCR (`pages`), rerank (`search units`), web-search/tool calls (`invocations`), and negotiated enterprise discounts/committed-use overrides (`FEAT-020`, `BRULE-006`).
-
-### 1.2 Locked Business & Financial Invariants
-
-- **Zero IEEE-754 Floating-Point Types (`ADR-0005`, `DEC-CAND-08`):** `0` `float32`/`float64` in Go pricing/ledger/rollup packages, SQL columns, or authoritative wire metering fields.
-- **Zero Budget Bypass on Sub-Micro Calls (`BRULE-019`, `NFR-006`):** Pre-request hard-cap admission MUST never allow an attacker to send millions of sub-micro calls against `0 micro-USD` reservations.
-- **Full Incurred-Usage Settlement & 4-State Cost Taxonomy (`BRULE-017`, `BRULE-018`):** Separate `ACTUAL`, `ESTIMATED`, `PROJECTED`, and `UNRECONCILED / UNMETERED_FLAGGED` usage-derived costs from external `INVOICE_RECONCILED` vendor costs (`FEAT-043`), and never release reservations/escrows solely due to failure.
-- **Historical Settlement Immutability (`BRULE-006`):** Every reservation and settlement freezes an immutable canonical snapshot of the applied rate card (`applied_rate_snapshot_jcs`); future catalog refreshes never rewrite past ledger rows.
+1. **Sub-Nano Per-Token Truncation & Per-Call Ceiling Overbilling (`[SOURCE_VERIFIED]`):**
+   - Current frontier cached-input and economy embedding tiers price below `\$0.01 / 1M` tokens — for example, **Gemini 2.5 Flash Lite cached input at `\$0.0075 / 1,000,000` tokens**:
+     $$\frac{\$0.0075}{1{,}000{,}000\text{ tokens}} = \$7.5 \times 10^{-9}\text{ / token} = 7.5\text{ nano-USD / token} = \mathbf{7{,}500\text{ pico-USD / token}}$$
+   - An integer `nano-USD/token` column cannot represent `7.5` (`truncating to 7 or rounding to 8` introduces a permanent `6.67%` rate error!). Furthermore, `1` cached token costs **`7,500` pico-USD** (`0.0075 micro-USD`), **`1,000` cached tokens cost `7,500,000` pico-USD (`7.5 micro-USD` = `7 micro-USD + 500,000 pico_rem`)**, and `1,000,000` cached tokens cost **`7,500,000,000` pico-USD (`7,500 micro-USD` = `\$0.0075`)**. Rounding every `1`-token call up to `1 micro-USD` (`1,000,000` pico-USD) at settlement overbills `1`-token micro-calls by **`133.33x`**, whereas rounding `1,000`-token calls (`7.5 micro-USD`) up to `8 micro-USD` instead of tracking exact `pico_rem` drifts `\$500` across `10^9` calls!
+2. **Sub-Pico Fractional Rates Across Streaming Chunks & Batch Items:**
+   - Ultra-low-cost tiers (`e.g., \$0.0005 / 1,000,000` tokens = `500,000` pico-USD per `1M` = **`0.5` pico-USD / token**) yield fractional picos on `1`-token streaming deltas or batch items. Prematurely rounding each `1`-token delta via round-half-to-even (`0.5 -> 0`) loses `100%` of spend, while computing pre-request budget holds *after* rounding `0.5 -> 0` would permit `0 micro-USD` pre-holds on non-zero billable traffic (`violating BRULE-019`)!
+3. **`int64` Pico-USD Overflow (`\$9.22M`) vs `Uint128` (`2^128 - 1`) vs `NUMERIC(38,0)` (`10^38 - 1`) vs `BIGINT` (`int64`) `*_micros` (`\$9.22T`) Bounds:**
+   - Signed `int64` in `pico-USD` (`10^-12 USD`) overflows at `math.MaxInt64 = 9,223,372,036,854,775,807` picos (**`\$9,223,372.04`**) — unacceptable for enterprise annual rollups.
+   - Conversely, raw unsigned `Uint128` (`2^128 - 1 = 340,282,366,920,938,463,463,374,607,431,768,211,455`, **`39` decimal digits**) exceeds PostgreSQL `NUMERIC(38,0)` and SQLite `CHAR(38)` (`max = 10^38 - 1`, **`38` decimal digits**, $\approx \$10^{26}$ USD), and projecting `floor(picos / 1_000_000)` into a signed `64`-bit `BIGINT` `*_micros` column overflows `int64` above **`9,223,372,036,854,775,807,999,999` picos (`~\$9.223 trillion`)** — or panics `bits.Div64(hi, lo, 1_000_000)` if `hi >= 1_000_000` (`~\$18.44 trillion`) unless full `128`-by-`64` division and explicit domain ceilings are enforced!
+4. **Multi-Dimensional & Tiered Modality Pricing (`FEAT-017`, `127..129`, `132`):**
+   - `SCEN-E` requires exact integer pricing across text/audio/video tokens, long-context prompt brackets (`<= 200k` vs `> 200k`), batch discounts, priority multipliers, image tiles/megapixels, audio/video milliseconds, TTS UTF-8 characters, OCR pages, rerank search units, and web-search grounding queries.
+5. **Existing IEEE-754 `double` Audio Fields in `runtime.proto:200-201` (`CONF-T03-03`, `[SOURCE_VERIFIED]`):**
+   - `MediaUsage` in [`proto/tanpopo/extension/v1/runtime.proto`](../../../../proto/tanpopo/extension/v1/runtime.proto) (`lines 200–201`) contains `double audio_input_seconds = 3` and `double audio_output_seconds = 4`, conflicting with `CONSTRAINTS.md`'s zero-float FinOps rule while requiring a clean compatibility bridge for legacy `abi_version == "1.0"` third-party `.tpkg` plugins.
 
 ---
 
 ## 2. Evaluated Alternatives
 
-### 2.1 Comparison Matrix
-
-| Evaluation Dimension | Option A: Retain RC9 `int64` Nano/Micro + Per-Call `CeilMicros` | Option B: Single `int64` `pico-USD` (`10^-12 USD`) Everywhere | Option C: Heap-Allocated `math/big.Int` / `decimal.Decimal` Strings | Option D (`PROPOSED`): Zero-Alloc `Int128Pico` (`math/bits`) + `(micros, pico_rem)` / `NUMERIC(38,0)` Dual-Boundary Model |
+| Evaluation Dimension | Option A: Retain RC9 `int64` Nano/Micro + Per-Call `CeilMicros` | Option B: Single `int64` `pico-USD` (`10^-12 USD`) | Option C: Heap-Allocated `math/big.Int` / `big.Rat` Everywhere | **Option D (`PROPOSED`): Stack-Allocated `Uint128Pico` / `Int128Pico` (`192`-Bit `MulDiv`, `MaxDecimal38Picos = 10^38 - 1`), `SubPicoAccumulator`, Rational Pre-Hold Ceiling & Dual-ABI `MediaUsage` Bridge** |
 |---|---|---|---|---|
-| **Financial Precision & Overflow Ceiling** | Overbills sub-micro calls up to `133x`; max `\$9.22T` in micros | **Fails:** overflows `int64` at **`\$9,223,372.04`** | Unbounded precision, zero overflow | **Exact `10^-12 USD` (`pico-USD`)**; max `~1.70 × 10^26 USD` (`Int128Pico`); `0` sub-micro drift |
-| **Hot-Path CPU & Heap Allocations (`NFR-001`)** | `0` allocs, `< 30 ns` | `0` allocs, `< 30 ns` (until overflow) | `4–12` heap allocs/op, GC pressure at `10k RPS` | **`0` heap allocs/op** (`2 × uint64` stack value via stdlib `math/bits`), `< 45 ns` |
-| **Dual-DB (`SQLite` + `PG16`) Portability** | Native `BIGINT` / `INTEGER` | Native `BIGINT` (overflows!) | `NUMERIC` in PG; slow string parsing in SQLite | **PG16 `NUMERIC(38,0)` + SQLite `CHAR(38)` zero-padded `*_picos` + projected `INTEGER *_micros` (`floor`) + `INTEGER *_pico_rem`** |
-| **RC9 OpenAPI / Ledger Migration Compatibility** | Zero change | Breaking scale change if reusing `*_micros` | Breaking string-only replacement | **`100%` backward-compatible:** preserves `int64 *_micros` + adds exact `*_pico_str` & `*_pico_rem` |
-| **`Apache-2.0` & `CGO_ENABLED=0` Hygiene** | Stdlib only | Stdlib only | Adds `shopspring/decimal` or `cockroachdb/apd` | **100% Go stdlib `math/bits` (`0` external deps)** |
-| **Pre-Hold Safety vs Settlement Honesty** | Safe holds, inaccurate settlement | Unsafe above `\$9.22M` | Requires explicit rounding policy | **Conservative `CeilMicros >= 1` pre-hold + exact `*_picos` (`floor *_micros + *_pico_rem`) settlement (`HalfEvenMicros` for rounded display/summary)** |
-| **Verdict** | **Rejected** | **Rejected (Overflow)** | **Rejected (GC / SQLite indexing)** | **Recommended (`PROPOSED`)** |
-
-### 2.2 Detailed Evaluation of Options
-
-1. **Option A — Retain RC9 `int64` `nano-USD` Rates & Per-Call `CeilMicros` Settlement:**
-   - *Analysis:* Preserves `budget_ledgers` simplicity, but violates `DEC-CAND-08` and `BRULE-017` whenever high-volume embeddings (`\$0.02/1M`), cached tokens (`\$0.0075–\$0.03/1M`), or per-character TTS calls execute individually — systematically inflating `ACTUAL` settled spend relative to provider invoices (`FEAT-043`).
-2. **Option B — Uniform `int64` `pico-USD` (`10^-12 USD`):**
-   - *Analysis:* `1 pico-USD = 10^-12 USD` cleanly represents `\$0.000001 / 1M` units (`1 pico-USD` per `1M` tokens = `10^-18 USD/token` when scaled per `1M`, or `1 pico-USD/unit` directly). However, `math.MaxInt64` (`9.22 × 10^18` pico-USD) equals **`\$9,223,372.04`**, which overflows on enterprise org/annual rollups, multi-year `usage_rollups_daily`, or `10^9`-request What-If simulations (`SPIKE-T03-04`).
-3. **Option C — Arbitrary-Precision `big.Int` / `apd.Decimal` Across Hot Path & String Columns:**
-   - *Analysis:* Eliminates overflow, but pointer-chasing `big.Int` limbs allocate on every token-component multiply/add in Data-Plane admission and `INN-01` What-If replay (`50,000+ traces/s`), and SQLite lacks a native fixed-point `DECIMAL` engine (storing unpadded `TEXT` breaks native lexicographic range comparisons, while custom C extensions are forbidden under `CGO_ENABLED=0`).
-4. **Option D (`PROPOSED`) — Stack-Allocated `Int128Pico` / `Uint128Pico` (`10^-12 USD`) + Dual-Boundary Rounding + Additive Wire/SQL Contracts:**
-   - *Analysis:* Uses a fixed-size `16`-byte stack value struct (`struct { hi int64; lo uint64 }` / `struct { hi, lo uint64 }`) implemented purely with Go stdlib `math/bits.Mul64`, `bits.Add64`, `bits.Sub64`, and `bits.Div64` (`0` heap allocations, `0` floats). Separates **budget reservation rounding** (strictly conservative `CeilMicros`, enforcing `>= 1 micro-USD` hold floor whenever any unit rate `> 0`) from **settlement accounting** (authoritative `*_picos` decomposed losslessly into projected `INTEGER *_micros = floor(picos / 1,000,000)` + unsigned `INTEGER *_pico_rem` `[0..999,999]`, reserving `HalfEvenMicros` strictly for rounded summary/display projections).
+| **Precision & Overflow Safety** | Truncates `7.5` nano/tok; overbills `1`-tok calls `133x` | **Fails:** overflows `int64` at **`\$9.22M`** | Exact, unbounded | **Exact to `10^-12 USD` (+ rational sub-pico accumulation); bounded cleanly at `10^38 - 1` picos (`NUMERIC(38,0)` / `CHAR(38)`) and `~\$9.22T` per `BIGINT` `*_micros` row** |
+| **Hot-Path Allocations (`NFR-001`)** | `0 B/op` | `0 B/op` | Heap allocs per op (`GC churn at 10k RPS`) | **`0 B/op`, `0 allocs/op` (`2 x uint64` stack value + `[3]uint64` stack `MulDiv`)** |
+| **Dual-Engine (`PG16` + `SQLite STRICT`) Parity** | Native `BIGINT` | Native `BIGINT` (`overflows \$9.22M`) | Custom `BLOB`/`TEXT` | **PG16 `NUMERIC(38,0)` + `BIGINT *_micros` + `INT *_pico_rem`; SQLite `STRICT` `CHAR(38)` (`CHECK` validated) + carry-propagating SQL `SUM` (`100%` parity verified)** |
+| **OpenAPI & `runtime.proto` Compatibility** | Existing | Breaks `int64` JSON expectations | String-only | **Preserves `int64 *_micros` + adds `*_pico_str`; deprecates `runtime.proto` `3..4` for tags `7..12` with deterministic `ABI v1.0` boundary bridge** |
+| **Verdict** | **Rejected** | **Rejected (`\$9.22M` overflow)** | **Rejected (GC pressure)** | **Recommended (`PROPOSED`)** |
 
 ---
 
-## 3. Empirical Spike & Primary-Source Evidence (`SPIKE-T03-04`)
+## 3. Empirical Spike & Independent Oracle Verification (`SPIKE-T03-04`)
 
-[`SPIKE-T03-04`](../13-TECHNICAL-SPIKE-EVIDENCE/SPIKE-T03-04-FINOPS-UINT128-PICO-AND-LEASES.md) (`[RUNTIME_VERIFIED_SCOPED]`) benchmarked and property-tested `Int128Pico` / `Uint128Pico` against `int64` pico-USD across boundary, micro-token, and enterprise-scale rollup workloads:
+In [`SPIKE-T03-04`](../13-TECHNICAL-SPIKE-EVIDENCE/SPIKE-T03-04-FINOPS-UINT128-PICO-AND-LEASES.md) ([`artifacts/spike04_finops_int128_and_leases.json`](../13-TECHNICAL-SPIKE-EVIDENCE/artifacts/spike04_finops_int128_and_leases.json)), all pricing, rounding, sub-pico accumulation, signed arithmetic, bounds, and dual-DB SQL aggregations were executed in Go (`CGO_ENABLED=0` and `go test -race`) and **independently cross-verified `1:1` by an external Python `3.12` `fractions.Fraction` + `decimal.Decimal(prec=80)` + `sqlite3 STRICT` + live `PostgreSQL 16.15 NUMERIC(38,0)` oracle** (`[RUNTIME_VERIFIED_LINUX_EPHEMERAL]` for SQLite/PG16/Go arithmetic):
 
-| Test Scenario (`SPIKE-T03-04`) | `int64` `pico-USD` Result | `PROPOSED` `Int128Pico` (`math/bits`) Result |
+| Verified Scenario (`SPIKE-T03-04` + Independent Python/SQLite/PG16 Oracle) | Exact Mathematical Value | Go `Uint128Pico` & Dual-DB Result |
 |---|---|---|
-| **Overflow Threshold** | **Overflows `math.MaxInt64` at `\$9,223,372.04`** (`9,223,372,036,854,775,808` pico-USD) | Exact up to **`\$170,141,183,460,469,231,731,687,303.71`** (`~1.70 × 10^26 USD`), **`0` overflow** |
-| **Sub-Micro Fixture (`1,000` Cached Tokens @ `\$0.0075 / 1M` = `7,500` pico-USD, or `1` Token @ `\$7.50 / 1M` = `7,500` pico-USD)** | Exact at small count (`7,500` pico-USD), overbills `133x` if rounded to `1 micro-USD` | **Exact `7,500` pico-USD (`settled_cost_micros = 0`, `settled_cost_pico_rem = 7500`), `0` underbilling, `>= 1 micro-USD` pre-hold enforced** |
-| **Enterprise Rollup: `10^9` (`1` Billion) Calls Settling `\$50,000,000.00` (`5 × 10^19` pico-USD)** | **OVERFLOW (`ErrArithmeticOverflow` at `18.4%` of run)** | **`\$50,000,000.000000000000` settled (`50,000,000,000,000` micro-USD, `0` `pico_rem`), `0` overflow, `0` drift** |
-| **Hot-Path Allocation & Latency** | `0 allocs/op` | **`0 B/op`, `0 allocs/op`** |
+| **`1` cached token @ `\$0.0075 / 1,000,000`** (`rate_pico = 7,500,000,000`, `denom = 10^6`) | `7,500` pico-USD (`0.0075 micro-USD`) | **`7,500` picos** (`floor_micros = 0`, `pico_rem = 7,500`, rational `ceil_hold = 1` micro-USD) |
+| **`1,000` cached tokens @ `\$0.0075 / 1,000,000`** | **`7,500,000` pico-USD (`7.5 micro-USD`)** | **`7,500,000` picos** (`floor_micros = 7`, `pico_rem = 500,000`, `ceil_hold = 8`, `HalfEvenMicros = 8`; vs `6,500,000` picos `HalfEvenMicros = 6`) |
+| **`1,000,000` cached tokens @ `\$0.0075 / 1,000,000`** | `7,500,000,000` pico-USD (`\$0.0075`) | **`7,500,000,000` picos** (`floor_micros = 7,500`, `pico_rem = 0`, `ceil_hold = 7,500`) |
+| **Sub-Pico Fractional Rate (`1` tok vs `1,000` x `1` tok @ `\$0.0005 / 1M` = `0.5` pico/tok)** | `1` tok = `0.5` pico (`hold >= 1 micro`); `1,000` x `1` tok = `500` picos | Rational pre-hold = **`1` micro-USD** (`never 0!`); `SubPicoAccumulator` across `1,000` chunks = **`500` picos** (`0` truncation loss) |
+| **`10^9` calls @ `\$0.05` (`\$50,000,000.00`) & `500`-Row Dual-DB Random Sum** | `50,000,000,000,000,000,000` picos (`> 5.4x` `int64` pico limit) | `0` overflow; **`500`-row sum `50,059,507,463,246,879,250` picos matched `100%`** across Go, Python `Decimal`, SQLite carry-`SUM`, and PG16 `SUM(NUMERIC(38,0))` |
+| **Upper Bounds (`10^38 - 1` vs `10^38` vs `MaxInt64` `*_micros`) & Signed `+0`** | `NUMERIC(38,0)` max = `10^38 - 1` (`< 2^128 - 1`) | PG16 & Go accept `10^38 - 1` (`38` nines) and reject `10^38` (`SQLSTATE 22003`); `SplitBigIntMicrosAndRem` guards `> \$9.223T`; `(+A)+(-A) == +0` (`Neg=false`) |
+| **SQLite `STRICT` Invalid Storage Rejection (`7` adversarial inputs)** | Reject len!=38, negative, alpha/hex, raw int type, `pico_rem >= 10^6` | **`7 / 7` rejected by SQLite `CHECK` constraints** |
 
 ---
 
 ## 4. Proposed Architecture Decision & Specification (`[DESIGN_PROPOSAL]`)
 
-### 4.1 Core Monetary Primitives (`internal/pkg/fixedpoint`)
+### 4.1 Core Monetary Primitives, Exact Ceilings & `192`-Bit `MulDiv` (`internal/pkg/fixedpoint`)
 
-1. **`Uint128Pico` & `Int128Pico` (`1 USD = 1,000,000 micro-USD = 1,000,000,000,000 pico-USD`):**
-   - Implemented in canonical package **`internal/pkg/fixedpoint`**: `type Uint128Pico struct { Hi uint64; Lo uint64 }` and signed `type Int128Pico struct { Neg bool; Mag Uint128Pico }` (for signed variance deltas in `INN-01` What-If and `FEAT-043` invoice reconciliation).
-   - Arithmetic operations (`AddChecked`, `SubChecked`, `Mul64Checked`, `MulDivU64HalfEven`, `MulDivU64Ceil`, `SplitMicrosAndPicoRem`, `FormatZeroPadded38`) use `math/bits` exclusively (`0` `float32`/`float64`, `0` `math/big` heap allocs) and return `ErrMonetaryOverflow` on `> 128`-bit (`> 38` decimal digits) overflow.
-   - CI AST gate (`scripts/ci/check.go --finops-no-float`) expands `TestNoFloatingPointInFinops` across `internal/finops/...`, `internal/admin/...`, `internal/ingress/...`, and `proto/...`.
+1. **`Uint128Pico` & Signed `Int128Pico` (`1 USD = 10^6 micro-USD = 10^12 pico-USD`):**
+   - `type Uint128Pico struct { Hi uint64; Lo uint64 }` and `type Int128Pico struct { Neg bool; Mag Uint128Pico }` (`constructor enforces canonical +0: Mag.IsZero() => Neg = false`).
+   - **Three Explicit Domain Ceilings:**
+     - `MaxRowMicrosBackedPicos = math.MaxInt64 * 1_000_000 + 999_999` (`9,223,372,036,854,775,807,999,999` picos $\approx \$9.223\text{ trillion}$): enforced on per-request settlements, reservations, escrows, and budget ledgers that maintain projected `BIGINT` (`int64`) `*_micros` columns.
+     - `MaxDecimal38Picos = 10^38 - 1` (`99,999,999,999,999,999,999,999,999,999,999,999,999` picos $\approx \$10^{26}\text{ USD}$): enforced by `AddPersistable` and `FormatZeroPadded38` so **no value in `[10^38, 2^128 - 1]` can ever reach PostgreSQL `NUMERIC(38,0)` or SQLite `CHAR(38)`** (`preventing SQLSTATE 22003`).
+     - **Two-Step `128`-by-`64` `DivModU64` & `192`-Bit `MulDiv`:** `DivModU64(d)` divides `Hi` first (`bits.Div64(0, a.Hi, d)`) then `(remHi, a.Lo)` (`never panicking when a.Hi >= 1_000_000`), and `MulDivU128ByU64HalfEven` / `MulDivCeilMicros` compute exact `192`-bit (`[3]uint64`) intermediate products before dividing by `unit_denominator`.
 
-### 4.2 Multi-Unit Rate Card Schema `v3` & `4`-Layer Precedence (`BRULE-006`)
+### 4.2 Multi-Unit Rate Card Schema `v3`, Rational Pre-Hold Ceiling & `SubPicoAccumulator` (`BRULE-006`, `007`, `019`)
 
-Rate Card `v3` (`pricing_schema_version: 3`) represents every commercial unit rate as an unsigned integer `rate_pico_usd` paired with an explicit exact integer `unit_denominator` (`1`, `1_000`, or `1_000_000`):
+1. **Rate Card `v3` (`rate_pico_usd` + `unit_denominator` $\in \{1, 1{,}000, 1{,}000{,}000\}$):**
+   - Eliminates all fractional rate strings at runtime (`e.g., \$0.0075 / 1M tokens -> rate_pico_usd = 7_500_000_000, unit_denominator = 1_000_000`; `\$0.0005 / 1M tokens -> rate_pico_usd = 500_000, unit_denominator = 1_000_000`), governed by `4`-layer precedence (`Immutable Historical Pin -> Org/Project Override -> Verified Model Pack -> Bundled Baseline`, quarantining `> 25%` pack price swings per `FEAT-020`).
+2. **Dual-Boundary Rounding & `SubPicoAccumulator` Contract:**
+   - **Pre-Dispatch Reservation Hold (`Reserve` / `Escrow` — Rational Ceiling Before Any Rounding):**
+     $$\text{HoldMicros} = \sum_{k} \left\lceil \frac{\text{EstimatedUnits}_k \times \text{RatePicoUSD}_k}{\text{UnitDenominator}_k \times 1{,}000{,}000} \right\rceil$$
+     Computed directly from the exact rational numerator *before* `HalfEven`, guaranteeing **`HoldMicros >= 1` (`1,000,000` picos) whenever `EstimatedUnits * RatePicoUSD > 0`** (even for `0.5`-pico calls, preventing `0`-hold hard-cap bypass!).
+   - **Intra-Stream / Intra-Batch `SubPicoAccumulator` + Settlement `HalfEven`:**
+     Within a streaming session or batch job, `SubPicoAccumulator` sums exact numerators `(WholePicos, RemNumerator < UnitDenominator)` across chunks/items per rate dimension and applies deterministic **round-half-to-even (`HalfEven`)** once at settlement line finalization, decomposing the settled `Uint128Pico` into `floor_micros = picos / 1_000_000` (`BIGINT`) + `pico_rem = picos % 1_000_000` (`INTEGER` in `[0..999,999]`), satisfying $\text{picos} \equiv \text{floor\_micros} \times 10^6 + \text{pico\_rem}$.
+   - **Display & `FOCUS 1.1` / Multi-Currency Isolation (`FEAT-041`):** Authoritative accounting executes `100%` in `USD` `Uint128Pico`; customer FX conversion (`integer rate_scaled * 10^-8`) applies strictly to read-time display/CSV columns (`display_currency_estimated`).
 
-$$\text{ComponentPico} = \operatorname{RoundMode}\!\left(\frac{\text{UsageUnits} \times \text{RatePicoUSD}}{\text{UnitDenominator}}\right)$$
+### 4.3 Dual-Engine SQL Validation, Carry-Propagating SQLite Rollups & Dual-ABI `MediaUsage` Migration (`CONF-T03-03`, Finding 7)
 
-computed via exact `192`-bit (`uint64 × uint128 / uint64`) intermediate division (`0` intermediate overflow):
-- **Token Dimensions (`unit_denominator = 1_000_000`):** `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens` (with TTL tier `5m` vs `1h`), `reasoning_tokens`, plus optional context-length tier brackets (`<= 128k` vs `> 128k` tokens) and batch discount multiplier (`basis_points`, `10_000 = 100.00%`). For example, `1,000` cached tokens @ `\$0.0075 / 1M` (or `1` token @ `\$7.50 / 1M`) = exact `7,500` pico-USD.
-- **Multimodal & Pass-Through Dimensions (`BRULE-009`):**
-  - `audio_input_millis`, `audio_output_millis` (`unit_denominator = 1_000` ms/sec);
-  - `video_duration_millis` by `(resolution_tier, fps_tier)` (`unit_denominator = 1_000` ms/sec);
-  - `image_count` by `(quality_tier, size_bracket)` (`unit_denominator = 1`) and `image_pixels` (`unit_denominator = 1_000_000`);
-  - `tts_utf8_chars` (`unit_denominator = 1_000_000` chars);
-  - `document_pages` (`unit_denominator = 1` or `1_000`);
-  - `rerank_search_units`, `search_grounding_queries`, `code_interpreter_sessions` (`unit_denominator = 1`), plus verified upstream pass-through cost override (`raw_cost_override_pico_str` when `BillingMode` authorizes upstream-reported exact cost).
-- **Negotiated Overrides (`FEAT-020`, `BRULE-006`):** Sticky Layer-1 enterprise overrides support either explicit `RateCard v3` field overrides or integer basis-point discount (`0..10_000`, e.g., `8_850 = 11.50%` PPA discount) applied before settlement rounding, stamping `applied_rate_snapshot_jcs` onto the ledger record.
-- **Display-Only Multi-Currency Isolation (`FEAT-041`):** Authoritative accounting, budgets, and settlements execute **`100%` in `USD` (`Int128Pico`)**. Optional Console/CSV local-currency rendering (`EUR`, `GBP`, `JPY`, `VND`, etc.) applies an operator-pinned static FX reference table strictly at the presentation/export edge, clearly labeled `DISPLAY_FX_ESTIMATE`.
-
-### 4.3 Dual-Boundary Rounding Contract (Pre-Hold vs Settlement vs Rollup)
-
-| Lifecycle Stage | Authoritative Representation | Rounding / Projection Rule | Rationale & Invariant |
-|---|---|---|---|
-| **1. Pre-Request Hold / `BATCH_ESCROW` (`FEAT-037`, `125`, `127`)** | `reserved_micros` (`int64 >= 0`) | **`CeilMicros(EstPico)` with `min 1 micro-USD` floor whenever `EstPico > 0` (or any target rate `> 0`)** | Prevents `0 micro-USD` reservation floods from bypassing hard budget caps (`BRULE-019`, `NFR-006`). |
-| **2. Per-Request / Per-Job Settlement (`usage_settlements`)** | Authoritative `settled_cost_picos` (`NUMERIC(38,0)` / `CHAR(38)`) + projected `settled_cost_micros = floor(picos / 1,000,000)` + `settled_cost_pico_rem` (`[0..999,999]`) | **Exact `pico-USD` preserved** (`settled_cost_picos == settled_cost_micros * 1_000_000 + settled_cost_pico_rem`); component sub-pico divisions use deterministic **`HalfEven`** | Zero cumulative sub-micro drift across `10^9` calls; `*_micros + *_pico_rem` decomposes `*_picos` losslessly (`floor` quotient + unsigned remainder). |
-| **3. Budget Spent Counter (`budget_ledgers`)** | `spent_picos` + `spent_micros` (`floor`) + `spent_pico_rem` (`[0..999,999]`) | Exact carry accumulation: whenever `spent_pico_rem >= 1_000_000`, `spent_micros += spent_pico_rem / 1_000_000` and `spent_pico_rem %= 1_000_000`; hard cap compares `(spent_picos + hold_micros * 10^6) <= limit_picos` | Eliminates both `133x` `CeilMicros` overcharge and `\$0` `FloorMicros` undercharge on real budgets! |
-| **4. Rollups, `FOCUS 1.1` & OpenAPI DTOs** | Authoritative `*_picos` (`NUMERIC(38,0)` / `CHAR(38)`) + OpenAPI additive `*_pico_str` | OpenAPI preserves integer `*_micros` (`floor` on decomposed ledger rows; **`HalfEvenMicros` used strictly for rounded single-integer summary/display projections**) alongside additive exact decimal string **`*_pico_str`** (e.g., `"7500"`) and `12`-decimal `FOCUS 1.1` `BilledCost` / `EffectiveCost` | `100%` backward compatibility for RC9 API consumers + exact FinOps auditability (`FEAT-042`, `043`). |
-
-### 4.4 Dual-Engine SQL Storage & Protobuf `runtime.proto` Remediation
-
-1. **PostgreSQL `16` Storage:**
-   - Authoritative `128`-bit columns use `NUMERIC(38, 0) NOT NULL DEFAULT 0` (`*_picos`, native base-`10000` fixed-point arithmetic supporting exact `SUM()`, `<`, `<=`, and B-tree indexing up to `10^38 - 1` pico-USD), paired with projected `*_micros BIGINT` (`floor(picos / 1,000,000)`) and unsigned `*_pico_rem INTEGER CHECK (*_pico_rem BETWEEN 0 AND 999999)` columns.
-2. **SQLite `WAL` Storage (`CGO_ENABLED=0`):**
-   - Stores **`CHAR(38)` zero-padded ASCII decimal `*_picos`** (e.g., `'00000000000000000000000000000000007500'`, matching PostgreSQL `NUMERIC(38,0)` B-tree sort and range-comparison order `1:1`!), paired with projected `INTEGER *_micros` (`floor(picos / 1,000,000)`, safe up to `\$9.22 trillion` in native `int64` `SUM()`) + unsigned `INTEGER *_pico_rem CHECK (*_pico_rem >= 0 AND *_pico_rem < 1000000)`.
-3. **Protobuf `runtime.proto` `v1.1` Float Deprecation (`CONF-T03-03`):**
-   - In `tanpopo.extension.v1.MediaUsage` (`runtime.proto:200-201`), mark `double audio_input_seconds = 3 [deprecated = true];` and `double audio_output_seconds = 4 [deprecated = true];`, and standardize tags `7..12`:
+1. **SQLite `STRICT` Storage Validation vs PostgreSQL `16` `NUMERIC(38,0)`:**
+   - **PostgreSQL `16`:** `cost_picos NUMERIC(38,0) NOT NULL CHECK (cost_picos >= 0)`, `cost_micros BIGINT NOT NULL CHECK (cost_micros >= 0)`, `cost_pico_rem INT NOT NULL CHECK (cost_pico_rem >= 0 AND cost_pico_rem <= 999999)`, plus cross-column invariant `CHECK (cost_picos = (cost_micros::numeric * 1000000) + cost_pico_rem::numeric)`.
+   - **SQLite (`STRICT` Tables):** `cost_picos TEXT NOT NULL CHECK (typeof(cost_picos) = 'text' AND length(cost_picos) = 38 AND cost_picos NOT GLOB '*[^0-9]*')`, `cost_micros INTEGER NOT NULL CHECK (typeof(cost_micros) = 'integer' AND cost_micros >= 0)`, `cost_pico_rem INTEGER NOT NULL CHECK (typeof(cost_pico_rem) = 'integer' AND cost_pico_rem >= 0 AND cost_pico_rem <= 999999)`.
+   - **Exact Dual-Engine Rollup Aggregation:** PostgreSQL aggregates `SUM(cost_picos)` directly in `NUMERIC(38,0)` (`and derives floor_micros = (SUM(cost_picos) / 1000000)::bigint` where `<= MaxInt64`, plus `total_cost_picos NUMERIC(38,0)` for multi-year rollups). SQLite `rollup.Aggregator` computes exact carry-propagating SQL sums (`SUM(cost_micros) + (SUM(cost_pico_rem) / 1000000)` and `SUM(cost_pico_rem) % 1000000` while under `\$9.223T`, verified `100%` bit-identical to PG16 in `SPIKE-T03-04`, and folds `cost_picos` via `Uint128Pico` in Go when writing `total_cost_picos CHAR(38)`).
+2. **Additive `runtime.proto` `v1.1` Integer `MediaUsage` & Legacy `ABI v1.0` Compatibility Bridge:**
+   - `TEEP-04` contract specification marks `double audio_input_seconds = 3` and `double audio_output_seconds = 4` `[deprecated = true]` and appends contiguous integer/string tags `7..12`:
      ```protobuf
      uint64 audio_input_millis = 7;
      uint64 audio_output_millis = 8;
@@ -130,27 +103,22 @@ computed via exact `192`-bit (`uint64 × uint128 / uint64`) intermediate divisio
      uint64 search_grounding_queries = 11;
      string raw_cost_override_pico_str = 12;
      ```
-     Host runtime rejects non-zero deprecated `double` fields from `abi_version >= "1.1"` guests with `ErrABIFloatForbidden`.
+   - **Host ABI Boundary Compatibility Rules (`verified in SPIKE-T03-04`):**
+     - **`abi_version >= "1.1"` (all bundled `v1.0.0` adapters & new SDKs):** Must use integer fields `7..12` only; any non-zero or `-0.0`/`NaN`/`Inf` bits in deprecated fields `3..4` fail closed at the Host ABI boundary (`ErrDeprecatedFloatMediaUsage`).
+     - **Legacy `abi_version == "1.0"` third-party `.tpkg` plugins:** Reject `NaN`, `±Inf`, `< 0.0`, `> 86,400s` (`24h`), or ambiguous simultaneous `audio_*_seconds > 0` + `audio_*_millis > 0`; otherwise convert finite `audio_*_seconds` **once** at the Host ABI boundary via fixed-precision decimal formatting (`strconv.FormatFloat(sec, 'f', 6, 64)` -> integer microseconds -> half-even `uint64` milliseconds), emit `DEPRECATED_ABI_V1_FLOAT_MEDIA_USAGE` telemetry + `Doctor` warning, and pass **exclusively integer `uint64` milliseconds** into `internal/finops/pricing` (`0` floating-point types in FinOps!).
 
 ---
 
-## 5. Consequences, Residual Risks & Explicit Trade-Offs
+## 5. Consequences, Residual Risks & Phase Boundaries
 
-### 5.1 Positive Consequences
-- Achieves exact zero-float `10^-12 USD` (`pico-USD`) accounting across sub-micro cached tokens, embeddings, multimodal meters, negotiated basis-point overrides, and `\$50M+` / `10^9`-call enterprise rollups (`0` heap allocations on hot path).
-- Preserves `100%` backward compatibility for RC9 `/admin/v1/*` `*_micros` fields via additive `*_pico_str` and `*_pico_rem` fields.
-- Closes `CONF-T03-03` by eradicating the last IEEE-754 `double` fields from `runtime.proto`.
-
-### 5.2 Trade-Offs & Residual Risks
-- **Carry-Remainder Reconciliation Complexity:** Splitting `(spent_micros, spent_pico_rem)` across distributed pod leases (`ADR-CAND-22`) requires pods to lease budget slices in whole `micro-USD` (`CeilMicros`) and reconcile exact `pico_rem` deltas asynchronously upon lease flush/settlement; transient in-flight holds therefore remain rounded up to the next `1 micro-USD` (`\$0.000001`) until settlement completes (`documented transparently as PROJECTED hold headroom`).
-- **SQLite `CHAR(38)` Multi-Year Rollup Aggregation:** On SQLite, exact range filters (`WHERE total_cost_picos >= '0000...'`) use native B-tree indexes directly via `CHAR(38)` zero-padding, while rollups exceeding `\$9.22 trillion` (`math.MaxInt64` micro-USD) combine `SUM(*_micros)` + `SUM(*_pico_rem)` or `fixedpoint.Uint128Pico` scan accumulators cleanly in `< 1 ms`.
+- **Positive Consequences:** Eliminates sub-micro truncation and `\$9.22M` `int64` pico overflow, closes the `0.5`-pico `0`-hold edge case, enforces strict `NUMERIC(38,0)` / `SQLite STRICT CHAR(38)` bounds, and preserves backward `ABI v1.0` `.tpkg` compatibility without allowing floats into FinOps.
+- **Phase Boundaries:** `TEEP-04` locks the normative `fixedpoint` math specification, `admin-v1.yaml` `*_pico_str` schemas, `runtime.proto` `v1.1`, and dual-DB DDL; `TEEP-05` decomposes implementation units (`TP-IMP-*`) and property-fuzz suites.
 
 ---
 
 ## 6. Falsification Criteria & `COND-PO-05` Change-Request Trigger
 
-Engineering MUST halt and raise a `COND-PO-05` Change Request if any of the following occur in `TEEP-04+`:
-
-1. **Conservation or Overflow Violation:** Differential property/fuzz testing (`>= 4h` soak, `NFR-016`) between `Int128Pico` and arbitrary-precision `math/big.Rat` reference math shows `> 0 pico-USD` discrepancy on exact rate-card inputs or `> 1 pico-USD` rounding error on `HalfEven` basis-point divisions across `[0, 10^15]` units.
-2. **Dual-Engine Rollup Drift:** Replaying `1,000,000` mixed-modality settlements (including cross-midnight streams and sub-micro cached calls) produces any mismatch (`!= 0 pico-USD`) between SQLite and PostgreSQL `16` `budget_ledgers`, `usage_rollups_hourly`, and `FOCUS 1.1` exports (`FND-005`, `FND-011`).
-3. **Sub-Micro Budget Bypass:** Any concurrent multi-pod test (`NFR-006`) succeeds in dispatching billable upstream requests against an exhausted hard budget by exploiting sub-micro unit rates.
+Engineering MUST halt and raise a `COND-PO-05` Change Request if during `TEEP-04` specification or post-`TEEP-05` verification:
+1. Differential fuzzing (`>= 4h`, `NFR-016`) against an independent rational/decimal oracle detects `>= 1 pico-USD` divergence or unguarded `NUMERIC(38,0)` / `BIGINT` overflow across `SQLite` and `PostgreSQL 16`.
+2. Any non-zero billable rate x non-zero estimated usage produces `HoldMicros == 0` (`violating BRULE-019`).
+3. `scripts/ci/check.go --finops-no-float` detects any floating-point arithmetic inside `internal/finops/...`.

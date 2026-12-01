@@ -1,18 +1,19 @@
 {
-  "app_role_flags": {
-    "rolbypassrls": false,
-    "rolsuper": false
-  },
-  "concurrent_rewrap_insert_race_error": "ERROR: kek_not_active_for_wrapping: kek_v1 (state=DECRYPT_ONLY_REWRAPPING) (SQLSTATE 23514)",
+  "adv_dataplane_role_exec_rejected": "ERROR: permission denied for function tanpopo_count_kek_dependents (SQLSTATE 42501)",
+  "adv_mixed_tenant_tx_in_ops_rejected": "ERROR: tenant_scoped_tx_forbidden_for_operator_counter (SQLSTATE 42501)",
+  "adv_pg_temp_table_hijack_rejected": "ERROR: permission denied to create temporary tables in database \"tanpopo_rc9_repro\" (SQLSTATE 42501)",
+  "adv_public_schema_create_rejected": "ERROR: permission denied for schema public (SQLSTATE 42501)",
+  "adv_set_role_definer_rejected": "ERROR: permission denied to set role \"tanpopo_definer\" (SQLSTATE 42501)",
+  "adv_strict_null_and_metachar_safe": true,
+  "adv_tenant_guc_spoof_rejected": "ERROR: permission denied for function tanpopo_count_kek_dependents (SQLSTATE 42501)",
+  "all_login_roles_nobypassrls_noinherit": true,
+  "concurrent_rewrap_insert_race_error": "ERROR: kek_not_active_for_wrapping: kek_v1 (SQLSTATE 23514)",
+  "direct_select_under_force_rls_row_leak_cnt": 0,
+  "evidence_class": "RUNTIME_VERIFIED_LINUX_EPHEMERAL_PG16",
   "fnd001_runtime_reproduced": true,
-  "nobypassrls_definer_attempt_result": "ERROR: query would be affected by row-level security policy for table \"org_encryption_keys\" (SQLSTATE 42501)",
-  "nologin_bypassrls_definer_count": 2,
-  "operator_direct_select_row_leak_count": 0,
-  "post_rewrap_dependent_count": 0,
-  "postgres_version": "PostgreSQL 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)",
-  "rc9_operator_read_tx_observed_count": 0,
-  "rc9_single_org_tx_observed_count": 0,
+  "hardened_definer_exact_count": 2,
+  "postgres_version": "16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)",
   "seeded_active_kek_v1_dependents": 2,
   "spike_id": "SPIKE-T03-01",
-  "tenant_session_call_denied_error": "ERROR: operator_scope_required (SQLSTATE 42501)"
+  "tanpopo_definer_member_count": 0
 }

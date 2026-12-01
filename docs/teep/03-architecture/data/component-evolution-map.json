@@ -37,7 +37,7 @@
         "DOM-17",
         "DOM-20"
       ],
-      "summary": "Fix 4 404 OpenAPI routes (FND-006), bidirectional spec==router CI, Astryx Neutral <=250KB gzip lazy chunks + host Declarative UI (ADR-CAND-15), close PG-001..014, 15-locale AST gate."
+      "summary": "Introduce 5-layer First-Party Tanpopo Design System (TDS src/ui/* isolating Astryx in adapters/astryx/ for Wave W5B Google Stitch native swap; visuals & font deferred, ADR-CAND-15), fix 4 404 OpenAPI routes (FND-006), close PG-001..014, <=250KB gzip lazy chunks + tanpopo.ui.v1 renderer, 15-locale AST gate."
     },
     {
       "component_path": "internal/ingress/{http,native,mcp,cache,idempotency,batch,files,realtime,media}",
@@ -50,7 +50,7 @@
         "DOM-21",
         "DOM-22"
       ],
-      "summary": "Multi-dialect fidelity, fixed /native/*, dual-stack MCP 2025+2026-07-28 (-32020 HeaderMismatch, Shadow Twin, progressive search, OBO), 64 KiB chunked staged /v1/files & /v1/batches, capability-gated /v1/realtime, media/OCR."
+      "summary": "Multi-dialect fidelity, fixed /native/*, dual-stack MCP 2025+2026-07-28 (-32020 HeaderMismatch, Shadow Twin, progressive search, OBO), 64 KiB + 4 KiB-overlap AEAD staged /v1/files & /v1/batches, capability-gated /v1/realtime, media/OCR."
     },
     {
       "component_path": "internal/ingress/a2a",
@@ -81,7 +81,7 @@
         "DOM-25",
         "DOM-26"
       ],
-      "summary": "Dual-DB backup/restore drills, Doctor, JCS Config Revisions/Rollback (ADR-CAND-21), What-If Replay, 8-layer Blast-Radius, Chaos Studio, Sovereign Cells (FEAT-138), Update/Advisory feeds, Fleet Hub/Spoke couriers (ADR-CAND-26B)."
+      "summary": "Dual-DB 5-gate backup/restore drills, Doctor, JCS Config Revisions/Rollback (ADR-CAND-21), What-If Replay, 8-layer Blast-Radius, Chaos Studio, Sovereign Cells (FEAT-138), Update/Advisory feeds, Fleet Hub/Spoke couriers (ADR-CAND-26B)."
     },
     {
       "component_path": "internal/cluster/valkey",
@@ -93,7 +93,7 @@
         "DOM-07",
         "DOM-16"
       ],
-      "summary": "Hash-tagged Valkey Lua pod leases, valkey_hold_checkpoints failover recovery (COND-PO-03), distributed idempotency/exact cache, cluster circuit-breakers, degradation telemetry (PG-007)."
+      "summary": "Epoch-fenced Valkey Lua pod leases + valkey_run_id failover fence + EXPIRED_UNCERTAIN_QUARANTINED recovery (ADR-CAND-22, COND-PO-03), distributed idempotency/exact cache, cluster circuit-breakers, degradation telemetry (PG-007)."
     },
     {
       "component_path": "internal/iam/{auth,oidc,saml,scim,wif,rbac,vkey}",
@@ -102,7 +102,7 @@
       "primary_domains": [
         "DOM-10"
       ],
-      "summary": "SYSTEM operator decoupling, principal_login_directory HMAC locator (3,346x speedup), cluster sessions + TOTP/WebAuthn MFA, wired OIDC, SAML 2.0, SCIM 2.0, /v1/sts/token WIF, TokenVerifier (FND-012), Enterprise/OrgUnit RBAC."
+      "summary": "SYSTEM operator Argon2id + mandatory MFA decoupling, principal_login_directory HMAC locator (3,346x speedup), cluster sessions + TOTP/WebAuthn MFA, wired OIDC, SAML 2.0, SCIM 2.0, /v1/sts/token WIF, TokenVerifier (FND-012), Enterprise/OrgUnit RBAC."
     },
     {
       "component_path": "internal/extension/{port,declarative,wasm,sidecar,tpkg,installer,builtin,lockfile,registry,ui}",
@@ -112,7 +112,7 @@
         "DOM-17",
         "DOM-18"
       ],
-      "summary": "Unified internal/extension/tpkg JCS Merkle packer (ADR-CAND-04), 12 backend categories + ui_contributions schema, polyglot Go/Rust/TS wazero ABI v1.1 + 13-symbol AllowedWASISymbolsV1_1 stub (ADR-CAND-11), OS-isolated Tier-3 sidecars, dual-engine .tpbundle."
+      "summary": "Unified internal/extension/tpkg JCS Merkle packer (ADR-CAND-04), 12 backend categories + tanpopo.ui.v1 schema, polyglot Go/Rust/TS wazero ABI v1.1 + AllowedWASISymbolsV1_1 + legacy ABI v1.0 MediaUsage bridge (ADR-CAND-11), OS-isolated Tier-3 sidecars, dual-engine .tpbundle."
     },
     {
       "component_path": "internal/provider/catalog",
@@ -154,7 +154,7 @@
         "DOM-03",
         "DOM-06"
       ],
-      "summary": "Replace int64 nano_usd_per_token truncation with Uint128Pico (10^-12 USD) multi-unit tiered rate-card calculator (ADR-CAND-08)."
+      "summary": "Replace int64 nano_usd_per_token truncation with Uint128Pico/Int128Pico + SubPicoAccumulator + rational pre-hold CeilMicros tiered calculator (ADR-CAND-08)."
     },
     {
       "component_path": "internal/finops/{ledger,rollup}",
@@ -163,7 +163,7 @@
       "primary_domains": [
         "DOM-06"
       ],
-      "summary": "Conserved Pod-Slice Leases + LWM cutover + regional envelopes (ADR-CAND-22), budget_escrows, incurred-usage failure/cancel settlement (BRULE-018), watermarked rollups (ARCH-003), period seals vs invoice variance, FOCUS 1.1."
+      "summary": "Epoch-fenced Budget Leases + EXPIRED_UNCERTAIN_QUARANTINED recovery + NegativeCarryover + regional envelopes (ADR-CAND-22), budget_escrows, incurred-usage settlement (BRULE-018), carry-propagating rollups (ARCH-003), period seals vs invoice variance, FOCUS 1.1."
     },
     {
       "component_path": "internal/guardrail",
@@ -205,7 +205,7 @@
         "DOM-16",
         "DOM-23"
       ],
-      "summary": "Incremental config_changelog epoch delta hydration (2.46ms vs ~10.03s at 10k orgs, ARCH-006), wired request_timeout_ms (FND-004), signed regional cell snapshots (FEAT-138)."
+      "summary": "Incremental config_changelog epoch delta hydration (2.46ms measured at 10k orgs vs 1,003.28ms at 1k orgs, ARCH-006), wired request_timeout_ms (FND-004), signed regional cell snapshots (FEAT-138)."
     },
     {
       "component_path": "internal/security/{vault,kms,broker,egress,audit,foureyes,killswitch,tombstone}",
@@ -217,7 +217,7 @@
         "DOM-11",
         "DOM-23"
       ],
-      "summary": "Pooled keep-alive BlindBroker (PoolKey incl. credential_version & egress_policy_digest, MaxIdleConnsPerHost=32, ARCH-004); SSRF metrics (ARCH-009); wired KMS + vault_kek_registry + NewGCMWithRandomNonce + HPKE P-256/ML-KEM + TombstoneWitnessPort (ADR-CAND-16,27); 1-TX kill-switch (FND-008)."
+      "summary": "Pooled keep-alive BlindBroker (ARCH-004); SSRF metrics (ARCH-009); wired KMS + vault_kek_registry + NewGCMWithRandomNonce + HPKE P-256/ML-KEM + TombstoneWitnessPort + WitnessTipAnchorPort (ADR-CAND-16,27); 1-TX kill-switch (FND-008)."
     },
     {
       "component_path": "internal/storage/{sqlite,postgres,migrate,staging,worm}",
@@ -228,7 +228,7 @@
         "DOM-21",
         "DOM-23"
       ],
-      "summary": "Split SQLite WAL reader/writer + micro-batcher (ARCH-005); PG16 tanpopo_definer 8-fn allowlist + 20 indexes (ADR-CAND-12); 64 KiB chunked AEAD StagingStore (ADR-CAND-25) & 5D WORM adapter (ADR-CAND-24)."
+      "summary": "Split SQLite STRICT WAL reader/writer + micro-batcher (ARCH-005); PG16 SCHEMA tanpopo + REVOKE TEMP/CREATE + 0-member tanpopo_definer + 3 NOBYPASSRLS NOINHERIT pools + 20 indexes (ADR-CAND-12); 64 KiB AEAD StagingStore (ADR-CAND-25) & 5D WORM adapter (ADR-CAND-24)."
     },
     {
       "component_path": "internal/storage/port",
@@ -240,7 +240,7 @@
         "DOM-21",
         "DOM-23"
       ],
-      "summary": "Decouple SYSTEM operator RLS (ADR-CAND-12); add StagingStore, WORMArchivePort, TombstoneWitnessPort, and BudgetLeaseBackend interfaces."
+      "summary": "Split DataPlaneStore/TenantAdminStore/SystemOpsStore (ADR-CAND-12); add StagingStore, WORMArchivePort, TombstoneWitnessPort, WitnessTipAnchorPort, and BudgetLeaseBackend interfaces."
     },
     {
       "component_path": "internal/pkg/{idgen,i18n,fixedpoint,jcs}",
@@ -250,7 +250,7 @@
         "DOM-06",
         "DOM-20"
       ],
-      "summary": "Keep UUIDv7 Crockford Base32 & 15-locale catalogs; add zero-float Uint128Pico fixedpoint (ADR-CAND-08) and shared RFC 8785 JCS canonicalizer."
+      "summary": "Keep UUIDv7 Crockford Base32 & 15-locale catalogs; add zero-float Uint128Pico/Int128Pico/SubPicoAccumulator fixedpoint (ADR-CAND-08) and shared RFC 8785 JCS canonicalizer."
     },
     {
       "component_path": "sdk/{go,rust,ts}, tools/{terraform-provider-tanpopo,tanpopo-operator}",

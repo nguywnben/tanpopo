@@ -23,8 +23,8 @@ In frozen RC9 (`ac9ae87a68f095203de82968ac5d08729e33a531`), Tanpopo verifies off
 1. **Dual Divergent Packers (`[SOURCE_VERIFIED]`):**
    - [`internal/extension/builtin/catalog.go`](../../../../internal/extension/builtin/catalog.go) (`buildOfficialPackage`, lines `165–245`) walks `embed.FS` for bundled `@tanpopo/*` extensions, packing only `2–3` embedded runtime files (`manifest.yaml`, `plugin.wasm`, or declarative YAML) into a `gzip.BestCompression` `.tar.gz` stream.
    - [`internal/extension/testharness/pack.go`](../../../../internal/extension/testharness/pack.go) (`collectDeterministicEntries`, lines `119–173`) walks the full extension directory on disk for `tanpopo plugin pack`, packing `10–14` files (including `README.md`, `src/*.c`, `Makefile`, and test fixtures) without filtering build-only artifacts or normalizing text line endings.
-2. **Observed `8 / 8` Official Package Digest Mismatch (`[RUNTIME_VERIFIED_SCOPED]` + `[UNVERIFIED_ASSUMPTION]`):**
-   - All `8 / 8` official `@tanpopo/*` package digests recorded in historical `signing/rc7-owner-manifest` (`7503607c2188e7a314d355864e813960244f6c15`) diverge from both `qa/qa-005-final-rc9` (`5ee28dc0cfd95aa990c3fbe878beadffed3b9b6f`) and local `builtin.NewCatalog` / `testharness.Pack` outputs (`[RUNTIME_VERIFIED_SCOPED]`), while `main` (`ac9ae87a`) carries an empty `release-signatures.json` (`FND-003`, `FND-010`). While dual packers, `CRLF` vs `LF` line endings, Go `compress/gzip` bitstream sensitivity, and unpinned `clang` versions are `[SOURCE_VERIFIED]`, the exact historical environmental combination that produced `7503607c` remains classified as `[UNVERIFIED_ASSUMPTION]`.
+2. **Observed `8 / 8` Official Package Digest Mismatch (`[SOURCE_VERIFIED]`, `[RUNTIME_VERIFIED_LINUX_SINGLE_HOST]` & `[UNVERIFIED]`):**
+   - All `8 / 8` official `@tanpopo/*` package digests recorded in historical `signing/rc7-owner-manifest` (`7503607c2188e7a314d355864e813960244f6c15`) diverge from both `qa/qa-005-final-rc9` (`5ee28dc0cfd95aa990c3fbe878beadffed3b9b6f`, `[SOURCE_VERIFIED]`) and local Linux single-host `builtin.NewCatalog` / `testharness.Pack` outputs (`[RUNTIME_VERIFIED_LINUX_SINGLE_HOST]`), while `main` (`ac9ae87a`) carries an empty `release-signatures.json` (`FND-003`, `FND-010`). While dual packers, `CRLF` vs `LF` line endings, Go `compress/gzip` bitstream sensitivity, and unpinned `clang` versions are `[SOURCE_VERIFIED]`, the exact historical environmental combination that produced `7503607c` remains classified as `[UNVERIFIED]`.
 3. **Unpinned Wasm Build Toolchain & Missing `aws-bedrock` Rebuild (`[SOURCE_VERIFIED]`):**
    - `scripts/build-wasm.sh` invokes host-installed `clang` without container digest pinning and omits `extensions/official/aws-bedrock` from its rebuild loop (`FND-003`, `FND-013`).
 4. **Multi-Transport Expansion in `SCEN-E` (`TEEP-02B` / `TEEP-02C`):**
@@ -70,9 +70,9 @@ Per `DEC-CAND-04`, `BRULE-046`, `BRULE-047`, `BRULE-056`, and `BRULE-060`, the t
 
 ## 3. Empirical Spike & Primary-Source Evidence (`SPIKE-T03-03`)
 
-In [`SPIKE-T03-03`](../13-TECHNICAL-SPIKE-EVIDENCE/SPIKE-T03-03-TPKG-CANONICAL-MERKLE-SIGNING.md) (`[RUNTIME_VERIFIED_SCOPED]`), a hermetic harness simulated packing and verifying an extension package (`manifest.yaml`, `README.md`, `ui/schema.json`, and `plugin.wasm` / `dist/adapter.wasm`) across three OS workspace representations (`Linux POSIX LF`, `Windows git autocrlf CRLF`, and `macOS non-lexicographic filesystem traversal + metadata xattrs`):
+In [`SPIKE-T03-03`](../13-TECHNICAL-SPIKE-EVIDENCE/SPIKE-T03-03-TPKG-CANONICAL-MERKLE-SIGNING.md) (**`[RUNTIME_VERIFIED_LINUX_SIMULATED_OS_FIXTURES]`**), a hermetic Go harness running on Linux (`ubuntu-24.04 x86_64`) simulated packing and verifying an extension package (`manifest.yaml`, `README.md`, `ui/schema.json`, and `plugin.wasm` / `dist/adapter.wasm`) across three synthetic OS workspace representations (`Linux POSIX LF`, `simulated Windows git autocrlf CRLF + backslash path inputs`, and `simulated macOS non-lexicographic filesystem traversal + .DS_Store/xattr noise`). **Explicit Boundary (`[UNVERIFIED]` in `TEEP-03`):** Native execution on physical/CI `macos-15` (`APFS` NFD/NFC unicode normalization) and `windows-2022` (`NTFS` volume semantics) runners was not executed in `TEEP-03` and remains **`[UNVERIFIED]`** until post-`TEEP-05` 3-OS CI certification:
 
-| Verification Target | Linux (`LF`, sorted) | Windows (`CRLF` text, `\` paths) | macOS (reverse FS order + `.DS_Store` noise) | `1`-Bit `.wasm` Flip Detection | Zip-Bomb (`2 MiB` zero stream vs `512 KiB` cap) |
+| Verification Target (`Simulated on Linux Host`) | Linux (`LF`, sorted) | Simulated Windows (`CRLF` text, `\` paths) | Simulated macOS (reverse order + `.DS_Store` noise) | `1`-Bit `.wasm` Flip Detection | Zip-Bomb (`2 MiB` zero stream vs `512 KiB` cap) |
 |---|---|---|---|---|---|
 | **RC9 Raw `.tar.gz` SHA-256** | `e55f9c6a...` | `4fd4fc76...` (**MISMATCH**) | `d89e5977...` (**MISMATCH**) | Detected | Vulnerable if unpacked before size check |
 | **`PROPOSED` `tanpopo.tpkg.manifest.v1` JCS Tree Root** | **`bfe71240...`** | **`bfe71240...` (`100%` MATCH)** | **`bfe71240...` (`100%` MATCH)** | **Detected (`100%` REJECT)** | **Rejected pre-allocation (`exceeds max 524288 bytes`) via `io.LimitReader` + manifest byte-sum fence** |
@@ -167,7 +167,7 @@ When reading an untrusted `.tpkg` (`.tar.gz` or `.tar.zst`), `.tpbundle`, or Git
 ## 5. Consequences, Residual Risks & Explicit Trade-Offs
 
 ### 5.1 Positive Consequences
-- Permanently closes `RR-001` / `FND-003` across `Linux`, `macOS`, `Windows`, Go compiler upgrades, `embed.FS`, `.tpkg`, OCI `1.1`, Git commit trees (`DEC-CAND-18=A`), and air-gap `.tpbundle` couriers (`NFR-012`).
+- Architecturally addresses `RR-001` / `FND-003` across `Linux`, `macOS`, `Windows`, Go compiler upgrades, `embed.FS`, `.tpkg`, OCI `1.1`, Git commit trees (`DEC-CAND-18=A`), and air-gap `.tpbundle` couriers (`NFR-012`), while keeping `FND-003`, `RR-001`, and `GATE-REL-07` explicitly open pending post-`TEEP-05` native 3-OS CI certification and human release signing (`BRULE-060`).
 - Removes boot-time `gzip.BestCompression` re-archiving overhead in `builtin.NewCatalog`.
 - Hardens pre-extraction security against zip-bombs, tar-slip, and unverified file smuggling with `0` third-party Go dependencies.
 
@@ -178,10 +178,12 @@ When reading an untrusted `.tpkg` (`.tar.gz` or `.tar.zst`), `.tpbundle`, or Git
 
 ---
 
-## 6. Falsification Criteria & `COND-PO-05` Change-Request Trigger
+## 6. Phase Boundaries, Falsification Criteria & `COND-PO-05` Change-Request Trigger
 
-Per `COND-PO-05` (*Mandatory Spike & Gate Accountability — Stop-and-CR on Disproof*), engineering MUST halt implementation and escalate a formal Change Request if any of the following conditions occur during `TEEP-04+`:
+- **Phase Boundaries:** `TEEP-04` specifies the formal `tanpopo.tpkg.manifest.v1` JSON Schema, `TEXT_UTF8_LF` canonicalization test vectors, and CLI verification exit codes; `TEEP-05` plans implementation waves and `TP-IMP-*` work-unit decomposition.
 
-1. **Cross-OS Digest Divergence (`> 0` mismatches):** Running `tanpopo plugin pack` and `tanpopo plugin verify` across `ubuntu-24.04`, `macos-15`, and `windows-2022` CI runners (including both `core.autocrlf=true` and `core.autocrlf=false` Git checkouts) produces any divergence in `tree_merkle_sha256` across any official or fixture `.tpkg` / Solution Pack (`NFR-017`).
+Per `COND-PO-05` (*Mandatory Spike & Gate Accountability — Stop-and-CR on Disproof*), engineering MUST halt implementation and escalate a formal Change Request if any of the following conditions occur during post-`TEEP-05` verification:
+
+1. **Native Cross-OS Digest Divergence (`> 0` mismatches):** Running `tanpopo plugin pack` and `tanpopo plugin verify` across native `ubuntu-24.04`, `macos-15` (`APFS`), and `windows-2022` (`NTFS`) CI runners (including both `core.autocrlf=true` and `core.autocrlf=false` Git checkouts) produces any divergence in `tree_merkle_sha256` across any official or fixture `.tpkg` / Solution Pack (`NFR-017`).
 2. **Containerized Wasm Non-Determinism:** Two independent runs of the `@sha256`-pinned Wasm builder container on `x86_64` vs `arm64` hosts produce non-identical `plugin.wasm` / `dist/*.wasm` SHA-256 digests for any bundled `@tanpopo/*` adapter (including `aws-bedrock`).
 3. **Pre-Extraction Memory Breach:** Fuzzing the `.tpkg` / `.tpbundle` reader (`>= 4h` soak, `NFR-016`) triggers `> 64 MiB` heap allocation or writes any byte to disk on an invalid, tampered, or unsigned archive.

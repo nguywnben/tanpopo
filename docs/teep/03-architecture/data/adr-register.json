@@ -35,13 +35,13 @@
         "NFR-017",
         "GATE-REL-07"
       ],
-      "recommended_mechanism": "Unified internal/extension/tpkg LF-normalizing packer + signed manifest.sig.jcs.json File-Tree Merkle manifest (tanpopo:tpkg-tree:v1\\x00 / tanpopo:tpkg-sig:v1\\x00, plugin.wasm or dist/*.wasm) + pinned Wasm build container (incl. aws-bedrock); GATE-REL-07 stays human-gated."
+      "recommended_mechanism": "Unified internal/extension/tpkg LF-normalizing packer + signed manifest.sig.jcs.json File-Tree Merkle manifest (verified across Linux-simulated LF/CRLF/order fixtures; native macOS/Windows CI marked [UNVERIFIED]) + pinned Wasm build container (incl. aws-bedrock); GATE-REL-07 stays human-gated."
     },
     {
       "adr_id": "ADR-CAND-08",
       "parent_decision_id": "DEC-CAND-08",
       "status": "PROPOSED",
-      "title": "128-Bit Fixed-Point Pico-USD (10^-12 USD) Arithmetic, Multi-Unit Rate Cards & Rounding",
+      "title": "128-Bit Fixed-Point Pico-USD (10^-12 USD) Arithmetic, SubPicoAccumulator & Dual-Engine Storage",
       "file": "12-ADR-REGISTER/ADR-CAND-08-FIXED-POINT-PICO-USD-AND-RATE-CARDS.md",
       "spike_ids": [
         "SPIKE-T03-04"
@@ -66,7 +66,7 @@
         "BRULE-007",
         "BRULE-017"
       ],
-      "recommended_mechanism": "Zero-float internal/pkg/fixedpoint Uint128Pico (10^-12 USD; PG NUMERIC(38,0) / SQLite CHAR(38) *_picos + int64 *_micros + unsigned 0..999,999 *_pico_rem), CeilMicros pre-hold, HalfEvenMicros display projection, additive *_pico_str DTOs, and MediaUsage tags 7..12 deprecating runtime.proto doubles."
+      "recommended_mechanism": "Zero-float internal/pkg/fixedpoint Uint128Pico/Int128Pico (192-bit MulDiv + two-step DivModU64; 1,000 tokens @ $0.0075/1M = 7,500,000 picos = 7 floor micros + 500,000 pico_rem, 1 token = 7,500 picos), SubPicoAccumulator, rational CeilMicros >= 1 pre-hold, MaxDecimal38Picos (10^38-1) vs MaxRowMicrosBackedPicos (~$9.223T), SQLite STRICT CHAR(38) carry-SUM == PG16 NUMERIC(38,0) parity, and MediaUsage tags 7..12."
     },
     {
       "adr_id": "ADR-CAND-09",
@@ -88,16 +88,17 @@
         "BRULE-029",
         "NFR-001"
       ],
-      "recommended_mechanism": "Zero-alloc compiled typed Tanpopo Policy AST with restricted CEL-compatible non-Turing-complete predicate grammar (measured 80 ns/op across 6-level Enterprise..Key chain; 100% statically inspectable for What-If & Blast-Radius)."
+      "recommended_mechanism": "Zero-alloc compiled typed Tanpopo Policy AST with restricted CEL-compatible non-Turing-complete predicate grammar (measured 80 ns/op, 0 B/op on Linux in-process benchmark across 6-level Enterprise..Key chain; 100% statically inspectable for What-If & Blast-Radius)."
     },
     {
       "adr_id": "ADR-CAND-11",
       "parent_decision_id": "DEC-CAND-11",
       "status": "PROPOSED",
-      "title": "Polyglot Guest SDK (Go, Rust, TypeScript) & Zero-Ambient-Authority wazero ABI v1.1",
+      "title": "Polyglot Guest SDK (Go, Rust, TypeScript), wazero ABI v1.1 & Legacy MediaUsage Bridge",
       "file": "12-ADR-REGISTER/ADR-CAND-11-POLYGLOT-WASM-GUEST-SDK-AND-ABI.md",
       "spike_ids": [
-        "SPIKE-T03-05"
+        "SPIKE-T03-05",
+        "SPIKE-T03-04"
       ],
       "impacted_features": [
         "FEAT-028",
@@ -114,13 +115,13 @@
         "NFR-017",
         "BRULE-044"
       ],
-      "recommended_mechanism": "wazero v1.11.0 pooled ABI v1.1 (<=16 MiB default cap) + 13-symbol Zero-Ambient-Authority WASI stub (incl. poll_oneoff & sched_yield): Rust (14 KB, 20.18 us), Go 1.26 wasip1 -buildmode=c-shared (2.31 MiB, 1.74 us), dual-tier TypeScript (AOT + QuickJS-ng dirty-page snapshot), external sdk/{go,rust,ts}."
+      "recommended_mechanism": "wazero v1.11.0 pooled ABI v1.1 (<=16 MiB default cap) + 13-symbol Zero-Ambient-Authority AllowedWASISymbolsV1_1 stub: Rust (14 KB, 20.18 us), Go 1.26 wasip1 -buildmode=c-shared (2.31 MiB, 1.74 us), dual-tier TypeScript (AOT + QuickJS-ng [HYPOTHESIS]), and deterministic legacy ABI v1.0 double -> uint64 ms MediaUsage host-boundary bridge (rejecting floats on ABI v1.1)."
     },
     {
       "adr_id": "ADR-CAND-12",
       "parent_decision_id": "DEC-CAND-12",
       "status": "PROPOSED",
-      "title": "PostgreSQL 16 FORCE RLS, NOLOGIN BYPASSRLS Definer Locators & SYSTEM Operator Separation",
+      "title": "PostgreSQL 16 FORCE RLS, Hardened tanpopo_definer, 3-Role Separation & SYSTEM MFA Identity",
       "file": "12-ADR-REGISTER/ADR-CAND-12-POSTGRES-FORCE-RLS-AND-OPERATOR-IDENTITY.md",
       "spike_ids": [
         "SPIKE-T03-01",
@@ -143,13 +144,13 @@
         "NFR-009",
         "NFR-011"
       ],
-      "recommended_mechanism": "Keep tanpopo_app NOBYPASSRLS; decouple SYSTEM operators (org_id IS NULL); provision NOLOGIN BYPASSRLS tanpopo_definer owning 8 CI-allowlisted SECURITY DEFINER functions (incl. principal_login_directory & tanpopo_count_kek_dependents) + vault_kek_registry trigger + incremental config_changelog deltas + 20 PG indexes."
+      "recommended_mechanism": "Dedicated SCHEMA tanpopo + REVOKE TEMP/CREATE; 0-member NOLOGIN BYPASSRLS tanpopo_definer (SET search_path = pg_catalog, pg_temp, STRICT, OPERATOR(pg_catalog.=)); 3 NOBYPASSRLS NOINHERIT pools (dp_app, cp_tenant_app, cp_ops_app — 7/7 adversarial escalations blocked on live PG16.15); SYSTEM operator Argon2id + mandatory MFA (org_id IS NULL); incremental config_changelog deltas + 20 PG indexes."
     },
     {
       "adr_id": "ADR-CAND-15",
       "parent_decision_id": "DEC-CAND-15",
       "status": "PROPOSED",
-      "title": "Astryx Neutral Layout Governance, <=250 KB Gzip Chunk Architecture & Host Declarative UI",
+      "title": "First-Party Tanpopo Design System (TDS), Transitional Astryx Bridge & Framework-Independent tanpopo.ui.v1",
       "file": "12-ADR-REGISTER/ADR-CAND-15-ASTRYX-NEUTRAL-LAYOUT-AND-DECLARATIVE-UI.md",
       "spike_ids": [],
       "impacted_features": [
@@ -172,7 +173,7 @@
         "BRULE-045",
         "BRULE-050"
       ],
-      "recommended_mechanism": "@astryxdesign/core components primary + 7 sanctioned token-bridged .tp-* layout primitives (0 :root palette overrides), Google Sans offline .woff2 (drop unused @fontsource/figtree), lazy per-route/Declarative-UI/locale (~8-14 KB) chunks <=250 KB gzip, /ui-data & /ui-actions host proxies (0 3P JS/iframes)."
+      "recommended_mechanism": "5-layer Tanpopo Design System (Tokens -> Theme -> Primitives -> Patterns -> tanpopo.ui.v1) isolating @astryxdesign/* inside src/ui/adapters/astryx/ during W0..W5 prior to Wave W5B Google Stitch-informed native TDS cutover (visual identity, palette, & final font explicitly deferred; canonical 15 offline locales, WCAG 2.2 AA, 320-1920 px, <=250 KB gzip, PermissionBoundary, 0 3P JS/iframes)."
     },
     {
       "adr_id": "ADR-CAND-16",
@@ -194,7 +195,7 @@
         "COND-PO-02",
         "BRULE-055"
       ],
-      "recommended_mechanism": "SQLite .tpop.enc + PG16 PITR envelope/chain/ledger verifier + isolated restore-drill receipts + ADR-CAND-27 tombstone replay; optional CGO_ENABLED=0 GOFIPS140=v1.0.0 (GODEBUG=fips140=on CMVP #5247) using NewGCMWithRandomNonce & HPKE P-256/ML-KEM-768 (with ECDH-P256+HKDF+NewGCMWithRandomNonce fallback if fips140=only)."
+      "recommended_mechanism": "SQLite .tpop.enc + PG16 PITR 5-gate verifier (envelope unwrap, audit chain, 128-bit ledger/quarantined-lease conservation, & hardened ADR-CAND-27 WitnessTipAnchor replay) + explicit Mode A/D & COND-PO-02 bounds; optional CGO_ENABLED=0 GOFIPS140=v1.0.0 (GODEBUG=fips140=on CMVP #5247) using NewGCMWithRandomNonce & HPKE P-256/ML-KEM-768."
     },
     {
       "adr_id": "ADR-CAND-21",
@@ -216,13 +217,13 @@
         "BRULE-053",
         "BRULE-054"
       ],
-      "recommended_mechanism": "Tier-6 internal/ops/revision engine storing content-addressed secret-free config_jcs_blobs + config_entity_revisions + config_workspace_revisions and executing 7-gate If-Match forward-revision rollback (never resurrecting keys, secrets, erased scopes, or settled ledgers)."
+      "recommended_mechanism": "Tier-6 internal/ops/revision engine storing content-addressed secret-free config_jcs_blobs + config_entity_revisions + config_workspace_revisions and executing 7-gate If-Match forward-revision rollback via semantic TDS DiffViewer (never resurrecting keys, secrets, erased scopes, or settled ledgers)."
     },
     {
       "adr_id": "ADR-CAND-22",
       "parent_decision_id": "DEC-CAND-22",
       "status": "PROPOSED",
-      "title": "Conserved Hierarchical Pod-Slice Budget Leases, LWM Cutover & Sovereign Cell Envelopes",
+      "title": "Epoch-Fenced Hierarchical Budget Leases, Evidence-Gated Quarantine & Sovereign Cell Envelopes",
       "file": "12-ADR-REGISTER/ADR-CAND-22-DISTRIBUTED-BUDGET-LEASES-AND-RECONCILIATION.md",
       "spike_ids": [
         "SPIKE-T03-04"
@@ -242,7 +243,7 @@
         "NFR-008",
         "COND-PO-03"
       ],
-      "recommended_mechanism": "Disjoint conserved pod budget slices (Uint128Pico, 90% local fast path) cutting over at Low-Water-Mark to centralized Valkey Lua/SQL, valkey_hold_checkpoints failover recovery, durable SQL budget_escrows, and fail-closed 429 partition envelopes."
+      "recommended_mechanism": "Epoch-fenced (fencing_epoch + valkey_run_id) disjoint pod budget slices cutting over at LWM to centralized Valkey Lua/SQL; never reclaims uncheckpointed crash exposure without deterministic non-execution proof (quarantining into EXPIRED_UNCERTAIN_QUARANTINED -> SETTLED_UNRECONCILED_EXPOSURE); captures provider-continuing work via NegativeCarryover."
     },
     {
       "adr_id": "ADR-CAND-23",
@@ -313,7 +314,7 @@
         "BRULE-010",
         "BRULE-026"
       ],
-      "recommended_mechanism": "Pluggable StagingStore + tenant_staged_files (bounded local disk quota in Mode A; encrypted S3/GCS/OCI in Mode C) sealing 64 KiB AEAD chunks via cipher.NewGCMWithRandomNonce (with 4 KiB cross-chunk overlap) and completing 100% MIME/malware/DLP inspection before 1 upstream byte leaves."
+      "recommended_mechanism": "Pluggable StagingStore + tenant_staged_files (bounded local disk quota in Mode A; encrypted S3/GCS/OCI in Mode C) sealing 64 KiB AEAD chunks via cipher.NewGCMWithRandomNonce (with 4 KiB cross-chunk overlap & AAD swap/truncation guards) and completing 100% MIME/malware/DLP inspection before 1 upstream byte leaves."
     },
     {
       "adr_id": "ADR-CAND-26A",
@@ -363,7 +364,7 @@
       "adr_id": "ADR-CAND-27",
       "parent_decision_id": "NEW-TEEP-03 (DEC-CAND-16/24)",
       "status": "PROPOSED",
-      "title": "Out-of-Band Cryptographic Erasure & Revocation Tombstone Witness Journal for PITR Non-Resurrection",
+      "title": "Hardened Out-of-Band Erasure Tombstone Witness & Independent WitnessTipAnchor",
       "file": "12-ADR-REGISTER/ADR-CAND-27-OUT-OF-BAND-ERASURE-TOMBSTONE-WITNESS-JOURNAL.md",
       "spike_ids": [
         "SPIKE-T03-06"
@@ -383,7 +384,7 @@
         "BRULE-053",
         "BRULE-055"
       ],
-      "recommended_mechanism": "Append-only Ed25519-chained TombstoneWitnessPort (tombstone_witness_entries + per-seq If-None-Match object keys) replicated outside primary DB backup timeline and replayed unconditionally before CheckServingReady() opens /readyz (0 break-glass override)."
+      "recommended_mechanism": "Append-only Ed25519-chained PII-free TombstoneWitnessPort + independent monotonic WitnessTipAnchorPort defeating stale-prefix rollback, missing-anchor downgrade, gaps, split forks, & forged key rotation; co-signed WITNESS_KEY_ROTATED + lock-free 3-step crash-safe commit + explicit Mode A/D physical bounds (0 break-glass override)."
     }
   ],
   "upstream_strategic_decisions_preserved": [

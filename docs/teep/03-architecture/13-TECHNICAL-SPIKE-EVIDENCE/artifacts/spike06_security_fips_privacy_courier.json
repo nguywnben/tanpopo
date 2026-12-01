@@ -1,10 +1,14 @@
 {
   "backup_restore_tombstone_resurrection_cnt": 0,
+  "chunked_64kib_random_nonce_4kib_overlap_dlp_block": true,
+  "chunked_64kib_swap_aad_rejected": "cipher: message authentication failed",
+  "chunked_64kib_truncation_aad_rejected": "cipher: message authentication failed",
+  "evidence_class": "RUNTIME_VERIFIED_LINUX_SUBPROCESS_PLUS_IN_PROCESS_PROTOTYPE",
   "fleet_courier_cross_spoke_aud_error": "cross_spoke_audience_mismatch",
   "fleet_courier_replay_error": "replay_sequence_rejected",
   "gofips140_v1_0_0_fips_on": {
-    "aes_256_gcm": "OK",
-    "ecdsa_p256_sha256": "OK",
+    "aes_gcm_caller_iv": "OK",
+    "aes_gcm_random_nonce": "OK",
     "ed25519_sign_verify": "OK",
     "fips140_enabled": true,
     "godebug": "fips140=on",
@@ -13,8 +17,8 @@
     "hpke_x25519_aes256gcm": "OK"
   },
   "gofips140_v1_0_0_fips_only": {
-    "aes_256_gcm": "ERR:crypto/cipher: use of GCM with arbitrary IVs is not allowed in FIPS 140-only mode, use NewGCMWithRandomNonce",
-    "ecdsa_p256_sha256": "OK",
+    "aes_gcm_caller_iv": "ERR:crypto/cipher: use of GCM with arbitrary IVs is not allowed in FIPS 140-only mode, use NewGCMWithRandomNonce",
+    "aes_gcm_random_nonce": "OK",
     "ed25519_sign_verify": "OK",
     "fips140_enabled": true,
     "godebug": "fips140=only",
@@ -30,5 +34,11 @@
   "scoped_hold_unrelated_subject_erased": true,
   "spike_id": "SPIKE-T03-06",
   "streaming_split_secret_outbound_bytes": 0,
-  "streaming_utf8_multibyte_split_preserved": true
+  "streaming_utf8_multibyte_split_preserved": true,
+  "witness_cosigned_key_rotation_and_crash_replay_ok": true,
+  "witness_forged_key_rotation_rejected": "ERR_INVALID_WITNESS_SIGNATURE at seq 3",
+  "witness_missing_anchor_rejected": "ERR_MISSING_WITNESS_FRESHNESS_ANCHOR",
+  "witness_sequence_gap_rejected": "ERR_WITNESS_SEQUENCE_GAP: want 2 got 3",
+  "witness_split_history_fork_rejected": "ERR_WITNESS_FORK_DETECTED at seq 2",
+  "witness_valid_stale_prefix_rollback_rejected": "ERR_WITNESS_TRUNCATED_BELOW_FRESHNESS_ANCHOR"
 }

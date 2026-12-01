@@ -18,7 +18,7 @@
    - **Live Trace Tail (`FEAT-053`):** `GET /admin/v1/traces/tail` fans out redacted metadata spans over Valkey Pub/Sub (`setting degraded_local_node_only: true when Valkey is unreachable so Console displays an explicit banner, targeting PG-007`).
    - **Wired Retention Cleaner (`FEAT-051`, `PUT /admin/v1/settings/retention`):** Schedules `ttl.NewCleaner` + `PartitionManager.DetachAndDropExpired` in `cmd/tanpopo/serve.go` (`targeting FND-004 #3` & `FND-006`), consulting active `5D` scoped `WORM` Legal Holds (`ADR-CAND-24` `PROPOSED`, `LC-12`) + `audit_partition_seals` so held records are preserved and dropped expired partitions never trigger false `ALT-AUDIT-TAMPER` alarms (`FND-002`).
    - **Async Warehouse Sinks (`FEAT-052`, `TELEMETRY_EXPORTER` `#7`):** Micro-batches trace/settlement metadata (`pseudonymizing principals via psu_* HMAC tokens`) to ClickHouse, S3 Parquet/Iceberg, or Snowflake completely off the inference hot path.
-   - **Recipient-Key Failure Flight Recorder (`INN-08`, `FEAT-134`, `LC-13`, `SPIKE-T03-06`):** Wires opt-in debug capture (`targeting FND-004 #4`) using Go 1.26 stdlib `RFC 9180` `crypto/hpke` (`DHKEM(P-256, HKDF-SHA256)` & hybrid PQ `ML-KEM-768+P-256` + `AES-256-GCM`), which **passes `GOFIPS140=v1.0.0` (`GODEBUG=fips140=on`, CMVP `#5247` production mode)** and **fails `GODEBUG=fips140=only`** (`because RFC 9180 XORs sequence counters into GCM IVs`); strict `fips140=only` test/audit profiles therefore fall back to **`ECDH(P-256) + HKDF-SHA256 + cipher.NewGCMWithRandomNonce`** (`matching DOC-05`, verified in `SPIKE-T03-06` `[RUNTIME_VERIFIED_SCOPED]`). Seals post-`BlindHostCredentialBroker`-scrubbed capsules in RAM to an offline Project Triage Public Key (`default TTL 24h, ceiling <= 72h`) and explicitly documents that stored capsules protect against DB/DBA/KEK compromise at rest, **never** against active host-RAM compromise (`DEC-CAND-13=A`).
+   - **Recipient-Key Failure Flight Recorder (`INN-08`, `FEAT-134`, `LC-13`, `SPIKE-T03-06`):** Wires opt-in debug capture (`targeting FND-004 #4`) using Go 1.26 stdlib `RFC 9180` `crypto/hpke` (`DHKEM(P-256, HKDF-SHA256)` & hybrid PQ `ML-KEM-768+P-256` + `AES-256-GCM`), which **passes `GOFIPS140=v1.0.0` (`GODEBUG=fips140=on`, CMVP `#5247` `[VENDOR_CLAIM]` production mode)** and **fails `GODEBUG=fips140=only`** (`because RFC 9180 XORs sequence counters into GCM IVs`); strict `fips140=only` test/audit profiles therefore fall back to **`ECDH(P-256) + HKDF-SHA256 + cipher.NewGCMWithRandomNonce`** (`matching DOC-05`, verified in `SPIKE-T03-06` `[RUNTIME_VERIFIED_LINUX_SUBPROCESS]`). Seals post-`BlindHostCredentialBroker`-scrubbed capsules in RAM to an offline Project Triage Public Key (`default TTL 24h, ceiling <= 72h`) and explicitly documents that stored capsules protect against DB/DBA/KEK compromise at rest, **never** against active host-RAM compromise (`DEC-CAND-13=A`).
 
 ---
 
@@ -43,7 +43,7 @@ flowchart LR
     DLQ -. "Operator Replay" .-> Fan
 ```
 
-- **Targeted Remediation of `FND-009`:** Eliminates the duplicate double-call in `cmd/tanpopo/serve.go:1046` (`which wrote 6x2 webhook_event_outbox rows in QA-005` `[RUNTIME_VERIFIED_SCOPED]`) via unique `(org_id, domain_event_id, subscription_id)` constraint across `webhook_event_outbox` and `notifications_inbox`, adds the missing PostgreSQL partial pending index (`WHERE dispatched_at_ms IS NULL`), fixes `ORG_OWNER` `403` RBAC on webhook endpoints, and verifies ChatOps `SM-06` `HITL` interactive callbacks via `HMAC-SHA256` + replay nonce + parameter-bound digest (`BRULE-038`).
+- **Targeted Remediation of `FND-009`:** Eliminates the duplicate double-call in `cmd/tanpopo/serve.go:1046` (`which wrote 6x2 webhook_event_outbox rows in historical QA-005` `[SOURCE_VERIFIED]`) via unique `(org_id, domain_event_id, subscription_id)` constraint across `webhook_event_outbox` and `notifications_inbox`, adds the missing PostgreSQL partial pending index (`WHERE dispatched_at_ms IS NULL`), fixes `ORG_OWNER` `403` RBAC on webhook endpoints, and verifies ChatOps `SM-06` `HITL` interactive callbacks via `HMAC-SHA256` + replay nonce + parameter-bound digest (`BRULE-038`).
 
 ---
 
@@ -81,19 +81,19 @@ sequenceDiagram
     participant Cron as "Backup / Drill Scheduler"
     participant Store as "SQLite (.tpop.enc) or PG16 PITR Archive"
     participant Drill as "Isolated Ephemeral Restore Sandbox"
-    participant Witness as "Out-of-Band Tombstone Witness (tombstone_witness_entries)"
+    participant Witness as "Out-of-Band TombstoneWitnessPort + WitnessTipAnchorPort"
     participant Ready as "CheckServingReady() (/readyz)"
 
-    Cron->>Store: "Create Encrypted Snapshot / Coordinate PG16 WAL Checkpoint"
+    Cron->>Store: "Create Encrypted Snapshot / Coordinate PG16 WAL Checkpoint (+ Witness Watermark)"
     Cron->>Drill: "Boot Non-Production Drill Instance (--restore-drill)"
-    Drill->>Drill: "Verify KEK->OrgDEK->ProjectDEK Unwrap + AuditPartitionSeals + Uint128Pico Checksums"
-    Witness->>Drill: "Replay Signed Erasure & Credential-Revocation Tombstones (0 Override)"
-    Drill->>Ready: "Open /readyz ONLY after Tombstone Replay = 100% Applied"
+    Drill->>Drill: "Verify KEK->OrgDEK->ProjectDEK Unwrap + AuditPartitionSeals + 128-Bit Ledger/Lease Conservation"
+    Witness->>Drill: "Verify WitnessTipAnchor Freshness/Gap/Fork/Key-Lineage & Replay Tombstones (0 Override)"
+    Drill->>Ready: "Open /readyz ONLY after All 5 Gates & Tombstone Replay = 100% Applied"
     Drill-->>Cron: "Emit Signed Restore-Drill Receipt (Observed RPO & Observed RTO)"
 ```
 
-- **Post-Erasure Non-Resurrection (`ADR-CAND-27` `PROPOSED`, `BRULE-033, 055`):** Restoring a pre-erasure backup into an isolated drill or DR recovery instance **must** replay the append-only Ed25519-signed **Tombstone Witness Journal (`tombstone_witness_entries`)** (re-shredding erased org/subject keys and re-fencing revoked credentials) *before* `CheckServingReady()` transitions `/readyz` to `200 OK` (`0` break-glass flag exists to bypass tombstone replay).
-- **Optional `FIPS 140-3` Pure-Go Build Profile (`FEAT-097`, `ADR-CAND-16` `PROPOSED`, `SPIKE-T03-06`):** Supports `CGO_ENABLED=0 GOFIPS140=v1.0.0` static builds using Go 1.26's native cryptographic module (`verified in SPIKE-T03-06: GODEBUG=fips140=on [CMVP #5247 production mode] passes AES-256-GCM, Ed25519 [FIPS 186-5], and stdlib crypto/hpke [P-256 & ML-KEM-768+P-256], whereas strict GODEBUG=fips140=only rejects X25519, caller-IV GCM.Seal, and RFC 9180 sequence-XOR IVs — requiring cipher.NewGCMWithRandomNonce for AEAD and ECDH(P-256) + HKDF-SHA256 + cipher.NewGCMWithRandomNonce for debug capsules`).
+- **Hardened Post-Erasure & Anti-Rollback Non-Resurrection (`ADR-CAND-27` `PROPOSED`, `BRULE-033, 035, 055`):** Restoring a pre-erasure backup into an isolated drill or DR recovery instance verifies an **independent monotonic `WitnessTipAnchorPort`** (`blocking missing anchors, valid-but-stale prefix rollbacks, gaps, split forks, and un-cosigned key switches`) and replays all un-applied or crash-interrupted entries from `TombstoneWitnessPort` *before* `CheckServingReady()` transitions `/readyz` to `200 OK` (`0` break-glass override; `Mode A` local-only single-disk witness bounds `MODE_A_LOCAL_NON_BYZANTINE_WITNESS`, `Mode D` separate `WORM`/HSM fault-domain requirements, and `COND-PO-02` `KEK` rotation obligations are disclosed transparently).
+- **Optional `FIPS 140-3` Pure-Go Build Profile (`FEAT-097`, `ADR-CAND-16` `PROPOSED`, `SPIKE-T03-06`):** Supports `CGO_ENABLED=0 GOFIPS140=v1.0.0` static builds using Go 1.26's native cryptographic module (`[RUNTIME_VERIFIED_LINUX_SUBPROCESS]` in `SPIKE-T03-06`, with native macOS/Windows `GOFIPS140` execution marked `[UNVERIFIED]` until 3-OS CI: `GODEBUG=fips140=on` [CMVP `#5247` `[VENDOR_CLAIM]`] passes `AES-256-GCM`, `Ed25519` [`FIPS 186-5`], and stdlib `crypto/hpke` [`P-256` & `ML-KEM-768+P-256`], whereas strict `GODEBUG=fips140=only` requires `cipher.NewGCMWithRandomNonce` for AEAD and `ECDH(P-256) + HKDF-SHA256 + cipher.NewGCMWithRandomNonce` for debug capsules).
 
 ---
 
