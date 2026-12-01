@@ -12,4 +12,4 @@
 - [ ] `CGO_ENABLED=0 go run ./scripts/docs/check_drift.go` (when CLI, config, or docs changed)
 - [ ] Web Console checks (`npm run typecheck`, `npm run check:i18n`, `npm test`, `npm run build`, `npm run sync:embed`, `npx astryx doctor --built dist`) when `web/console/` changed
 - [ ] `SECURITY.md` followed (no secrets, tokens, or unredacted internal hosts committed)
-- [ ] `DEC-099` workflow followed (`develop` → `main` via `--no-ff` merge commit only; no squash, rebase, force-push, or `develop` deletion; approved stage gate verified; fast-forward `develop` from `origin/main` post-merge)
+- [ ] `DEC-099` workflow followed (`develop` → `main` via `--no-ff` merge commit only; all `6` required status checks green; independent review recorded; explicit Founder merge authorization verified [`required_approving_review_count=0` does not waive Founder approval]; no squash, rebase, force-push, or `develop` deletion; fast-forward `develop` from `origin/main` post-merge)

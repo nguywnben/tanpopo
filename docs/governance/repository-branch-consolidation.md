@@ -36,7 +36,7 @@ All human contributors and AI agents operating in `https://github.com/nguywnben/
    git merge --ff-only origin/main
    git push origin develop
    ```
-8. **Preserved Stage Gates, Independent Reviews & Release Block:** Using `develop` → `main` Pull Requests does **not** relax any governance gate. Stage gates (`TEEP-03 — ARCHITECTURE REVIEW GATE`, `TEEP-04`, `TEEP-05`, `Gate G4`, `GATE-REL-07`), fresh-context independent adversarial reviews (`code-reviewer`, `security-auditor`), immutable commit SHA checkpoints, and explicit Founder approval requirements remain `100%` mandatory. **Never** merge unapproved milestones into `main` and **never** create Git tags or publish GitHub/OCI/npm releases (`GATE-REL-07` remains **`BLOCKED`**).
+8. **Preserved Stage Gates, Independent Reviews, Explicit Founder Approval & Release Block:** Using `develop` → `main` Pull Requests does **not** relax any governance gate. Stage gates (`TEEP-03 — ARCHITECTURE REVIEW GATE`, `TEEP-04`, `TEEP-05`, `Gate G4`, `GATE-REL-07`), fresh-context independent adversarial reviews (`code-reviewer`, `security-auditor`), immutable commit SHA checkpoints, and explicit human Founder approval requirements remain `100%` mandatory. **Governance Reconciliation (`required_approving_review_count = 0`):** GitHub Ruleset `#28474043` configures `required_approving_review_count = 0` solely because GitHub prohibits self-approval on a single-owner personal repository (`nguywnben/tanpopo`). **`required_approving_review_count = 0` NEVER waives explicit Founder approval or independent agent review** — agents must **never** merge a Pull Request into `main` autonomously (`even when mergeStateStatus = CLEAN`) without explicit Founder authorization/delegation, and must **never** create Git tags or publish GitHub/OCI/npm releases (`GATE-REL-07` remains **`BLOCKED`**).
 
 ---
 
@@ -80,15 +80,27 @@ git show 7503607c2188e7a314d355864e813960244f6c15:extensions/official/release-si
 
 ---
 
-## 4. Repository Merge Settings & Branch Protection Compatibility (`DEC-099`)
+## 4. Verified Live Repository Merge Settings & Active Branch Rulesets (`DEC-099`)
 
-| GitHub Setting / Ruleset Scope | Required Value under `DEC-099` | Live Audited Value (`2026-12-01`) | Status / Founder Action |
+> **Enforcement Mechanism Note:** Branch protection on `nguywnben/tanpopo` is enforced via modern **GitHub Repository Rulesets** (`/repos/nguywnben/tanpopo/rulesets` — `bypass_actors: []`, `current_user_can_bypass: "never"`), while legacy classic `/branches/*/protection` endpoints return `404` by design.
+
+| GitHub Setting / Active Ruleset | Required Policy under `DEC-099` | Verified Live GitHub Value (`2026-12-01`) | Compliance & Governance Status |
 |---|---|---|---|
-| `default_branch` | `"main"` | `"main"` | **COMPATIBLE** |
-| `allow_merge_commit` | `true` (`--no-ff` merge commits enabled) | `true` | **COMPATIBLE** |
-| `delete_branch_on_merge` | `false` (`develop` never auto-deleted on merge) | `false` | **COMPATIBLE** |
-| `allow_auto_merge` | `false` (no implicit unattended milestone merges) | `false` | **COMPATIBLE** |
-| `allow_squash_merge` | `false` (prevent SHA-collapsing squash merges) | `true` | **FOUNDER ACTION REQUIRED:** Disable squash merging in Repository Settings |
-| `allow_rebase_merge` | `false` (prevent SHA-rewriting rebase merges) | `true` | **FOUNDER ACTION REQUIRED:** Disable rebase merging in Repository Settings |
-| `main` Branch Protection / Ruleset | Require PR before merging, `>= 1` approval, required CI + Release Artifact Dry Run checks, block force-pushes & deletions | Unprotected (`404` / `[]` rulesets) | **FOUNDER ACTION REQUIRED:** Enable protected-branch rule / ruleset on `main` |
-| `develop` Branch Protection / Ruleset | Block force-pushes & branch deletion while permitting fast-forward pushes from single active writer | Unprotected (`[]` rulesets) | **FOUNDER ACTION REQUIRED:** Enable non-deletion & non-force-push rule / ruleset on `develop` |
+| `default_branch` | `"main"` | `"main"` | **ACTIVE & VERIFIED** |
+| `allow_merge_commit` | `true` (`--no-ff` merge commits enabled) | `true` (`merge_commit_title="MERGE_MESSAGE"`, `merge_commit_message="PR_TITLE"`) | **ACTIVE & VERIFIED** |
+| `allow_squash_merge` | `false` (prevent SHA-collapsing squash merges) | `false` | **ACTIVE & VERIFIED** |
+| `allow_rebase_merge` | `false` (prevent SHA-rewriting rebase merges) | `false` | **ACTIVE & VERIFIED** |
+| `delete_branch_on_merge` | `false` (`develop` never auto-deleted on merge) | `false` | **ACTIVE & VERIFIED** |
+| `allow_auto_merge` | `false` (no implicit unattended milestone merges) | `false` | **ACTIVE & VERIFIED** |
+| `allow_update_branch` | Keep `develop` linearly ahead of `main` via post-merge `--ff-only` sync | `true` | **COMPATIBLE WITH OPERATIONAL RULE:** Never click GitHub UI "Update branch" (which creates reverse merges); maintain linear alignment via Rule 7 (`git merge --ff-only origin/main`). |
+| **Ruleset `#28474043` (`Main Branch Protection`)** | Protect `~DEFAULT_BRANCH` (`main`): require PR, `--no-ff` merge only, thread resolution, strict `6` status checks, zero force-push/deletion, zero bypass | `enforcement="active"`, `bypass_actors=[]`, `current_user_can_bypass="never"`, rules: `deletion`, `non_fast_forward`, `pull_request` (`allowed_merge_methods=["merge"]`, `required_review_thread_resolution=true`, `require_extra_approval_for_unattributed_changes=true`, `required_approving_review_count=0`), `required_status_checks` (`strict=true`, `6` checks) | **ACTIVE & VERIFIED (`RECONCILED`):** `required_approving_review_count=0` avoids GitHub's single-owner self-approval deadlock on `nguywnben/tanpopo` while **project governance (`DEC-010`/`DEC-099`) strictly mandates recorded independent review AND explicit human Founder authorization before any merge**. |
+| **Ruleset `#28475512` (`Develop Branch Protection`)** | Protect `refs/heads/develop`: block force-pushes and branch deletion while permitting single-writer fast-forward pushes | `enforcement="active"`, `bypass_actors=[]`, `current_user_can_bypass="never"`, rules: `deletion`, `non_fast_forward` | **ACTIVE & VERIFIED** |
+
+### Six Required GitHub Status Checks Enforced by Ruleset `#28474043` (`strict_required_status_checks_policy = true`)
+
+1. `Stage 0 — Contract, Floor Guard, Astryx & License Gate`
+2. `Stage 1 — Pure-Go Build & Small Tests (ubuntu-24.04)`
+3. `Stage 1 — Pure-Go Build & Small Tests (macos-15)`
+4. `Stage 1 — Pure-Go Build & Small Tests (windows-2022)`
+5. `Stage 2 — Dual-DB PostgreSQL 16+ & CT-32 Parity`
+6. `Cross-platform, OCI, SBOM & signing dry run`
