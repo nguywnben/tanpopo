@@ -2,19 +2,23 @@
   "mission": "TEEP-04",
   "gate_status": "STOPPED_AT_TEEP_04_SPECIFICATION_REVIEW_GATE",
   "architecture_gate_authorization": "DEC-100 (APPROVED_AT_TEEP_03_GATE)",
+  "rr_t04_rev_01_status": "OPEN",
   "tds_wave_w5b_visual_identity_locked": false,
   "rc9_preserved_table_count": 57,
   "canonical_physical_table_count": 129,
   "checks": {
     "files_and_governance": {
-      "checked_file_count": 35,
-      "git_identity_verified": "Nguy\u1ec5n C\u00f4ng Ben <nben940665@gmail.com>",
+      "checked_file_count": 40,
+      "git_identity_requirement": "Nguy\u1ec5n C\u00f4ng Ben <nben940665@gmail.com>",
       "frozen_rc9_production_untouched": true,
-      "tp_imp_unit_count_unchanged": 47
+      "tp_imp_unit_count_unchanged": 47,
+      "witness_lock_terminology_reconciled": true
     },
     "dual_engine_sql": {
+      "sqlite_stdlib_engine_verified": true,
       "sqlite_strict_table_count": 129,
       "postgres16_base_table_count": 129,
+      "total_column_count_per_engine": 1776,
       "postgres16_child_partitions_force_rls": 12,
       "column_parity_verified_tables": 129,
       "inline_markdown_ddl_blocks_verified": 54,
@@ -23,7 +27,15 @@
       "postgres16_force_rls_tables": 109,
       "tanpopo_cp_tenant_app_non_rls_write_grants": 0,
       "pg16_div_mod_7500000_oracle": "7_micros_500000_rem_verified",
-      "pg16_f_sec_01_02_04_07_08_and_sec_t04_01_02_08_live_verified": true
+      "witness_negative_cases_zero_seq_consumed": 19,
+      "witness_positive_contiguous_seqs_verified": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ]
     },
     "contracts_openapi_proto_schemas": {
       "admin_target_openapi": "3.1.0",
@@ -44,7 +56,11 @@
       "domains_verified": 26,
       "business_requirements_verified": 419,
       "business_rules_verified": 60,
-      "acceptance_criteria_verified": 480,
+      "acceptance_criteria_specified": 480,
+      "acceptance_criteria_runtime_verified_in_production": 0,
+      "mission_gate_criteria_verified": 12,
+      "review_findings_persisted": 38,
+      "unrecovered_pre_compaction_ids_explicitly_disclosed": 5,
       "lifecycles_verified": 22,
       "ratified_adrs_verified": 15,
       "strategic_decisions_verified": 13,
@@ -52,12 +68,21 @@
       "nfrs_verified": 18,
       "fnds_verified": 20,
       "innovations_verified": 12,
-      "assurance_obligations_preserved_open": 102,
-      "conformance_vectors_verified": 53
+      "assurance_obligations_preserved_open": 103,
+      "conformance_vectors_registered": 58,
+      "conformance_vectors_structurally_validated": 58,
+      "conformance_vectors_oracle_executed": 58,
+      "conformance_vectors_oracle_executed_by_tier": {
+        "REFERENCE_ALGORITHM_AND_CRYPTO_ORACLE_EXECUTED": 34,
+        "LIVE_SQL_AND_ED25519_CONTRACT_EXECUTED": 18,
+        "JSON_SCHEMA_AJV_CONTRACT_EXECUTED": 6
+      },
+      "conformance_vectors_runtime_verified_in_production": 0,
+      "conformance_vectors_unverified_in_production_runtime": 58
     },
     "markdown_links": {
-      "teep_markdown_files_scanned": 139,
-      "verified_relative_links": 1413
+      "teep_markdown_files_scanned": 140,
+      "verified_relative_links": 1436
     }
   },
   "overall_pass": true

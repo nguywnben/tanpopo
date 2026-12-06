@@ -36,10 +36,10 @@ Forensic inspection of frozen RC9 (`ac9ae87a`) across `internal/ops/backup/archi
 
 ## 2. Evaluated Alternatives
 
-| Evaluation Axis | Option 1: Retain RC9 In-DB Tombstones Only | Option 2: `1` Cloud KMS CMK Per Subject, Project & Credential | Option 3: Un-Anchored External JSONL Log + In-Tx Network Put | **Option 4 (`PROPOSED`): Out-of-Band `TombstoneWitnessPort` + Independent `WitnessTipAnchorPort` Freshness Quorum + Co-Signed Key Rotation + 3-Step Lock-Free Crash-Safe Commit Protocol + Explicit Mode A/D Threat Disclosure** |
+| Evaluation Axis | Option 1: Retain RC9 In-DB Tombstones Only | Option 2: `1` Cloud KMS CMK Per Subject, Project & Credential | Option 3: Un-Anchored External JSONL Log + In-Tx Network Put | **Option 4 (`PROPOSED`): Out-of-Band `TombstoneWitnessPort` + Independent `WitnessTipAnchorPort` Freshness Quorum + Co-Signed Key Rotation + 3-Step Split-Transaction Crash-Safe Commit Protocol + Explicit Mode A/D Threat Disclosure** |
 |---|---|---|---|---|
 | **Resurrection Prevention Across `T - 24h` PITR (`BRULE-055`)** | **Fails 100%** | Fails for `10^7` subjects & `SHA-256` Virtual Keys | **Vulnerable** to valid-prefix rollback (`Vector A`) & missing-anchor downgrade (`Vector B`) | **Fail-Closed Across All 6 Vectors:** Verifies `WitnessTipAnchor` freshness, contiguous `1..head_seq` chain, fork freedom, & co-signed key lineage before `CheckServingReady()` |
-| **Crash Between Witness Write & DB Commit (`Vector F`)** | N/A | N/A | **Fails:** DB rollback orphans external `seq = N` & causes sequence fork | **Deterministic 3-Step Recovery:** Short local `PREPARED_PENDING_WITNESS` commit -> lock-free idempotent witness + tip anchor write -> idempotent DB execution & pre-`/readyz` replay |
+| **Crash Between Witness Write & DB Commit (`Vector F`)** | N/A | N/A | **Fails:** DB rollback orphans external `seq = N` & causes sequence fork | **Deterministic 3-Step Split-Transaction Recovery:** Short local `PREPARED_PENDING_WITNESS` staging commit (terminal `pg_advisory_xact_lock` / SQLite `BEGIN IMMEDIATE`, `< 2 ms`, `0` network I/O) -> zero-DB-lock idempotent witness + tip anchor write -> row-scoped idempotent DB finalization & pre-`/readyz` replay |
 | **Privacy of Witness Log (`GDPR` Paradox)** | N/A | Metadata tag leak risk | Zero-PII digests | **100% Zero-PII Salted/Domain-Separated Digests (`0` emails, names, prompts, or verifiers)** |
 | **Standalone (`Mode A`) & Air-Gap (`Mode D`) Honesty (`BRULE-035`)** | Broken | Fails air-gap (`REJ-004`) | Overclaims Byzantine resistance on local disk | **Explicit Physical Boundary Honesty:** Protects accidental DB restore in `Mode A`; discloses VM-snapshot/root & `Mode D` enclave storage-admin bounds + `COND-PO-02` KEK rotation |
 | **Verdict** | **Rejected** | **Rejected** | **Rejected (`Finding 3`)** | **Recommended (`PROPOSED`)** |
@@ -114,9 +114,13 @@ To defeat **valid-but-stale prefix rollback (`Vector A`)** and **missing-anchor 
    - **Invariant 5 (Cross-Mirror & Local-DB Fork Freedom):** For every `seq <= min(db_max_seq, journal.head_seq)` and across any secondary witness mirror, `entry_jcs_sha256` MUST match `1:1` (`ERR_WITNESS_FORK_DETECTED`).
    - **Invariant 6 (Key-Lineage Signature Validity):** Every entry's `ed25519_sig_b64` MUST verify against the exact `Ed25519` public key active at `witness_seq` along the verified `WITNESS_GENESIS_ANCHOR -> WITNESS_KEY_ROTATED` chain (`ERR_INVALID_WITNESS_SIGNATURE`).
 
-### 4.3 Crash-Safe 3-Step Write-Ahead Witness Commit Protocol (`Zero Network I/O Inside DB Locks`)
+### 4.3 Crash-Safe 3-Step Split-Transaction Witness Commit Protocol (`Bounded Sub-Millisecond Local Advisory-Lock Staging -> Zero-DB-Lock External I/O Flush -> Row-Scoped Local Finalization`)
 
-To eliminate **Vector F** (crashes between external witness writes and DB commits, plus connection-pool starvation under slow object storage), runtime erasures/revocations execute in **three short, idempotent, lock-free steps**:
+To eliminate **Vector F** (crashes between external witness writes and DB commits, plus connection-pool starvation under slow object storage), runtime erasures/revocations execute in **three short, split-transaction steps that strictly isolate database lock scope from external network I/O**:
+
+- **Step 1 (Local Staging Transaction — Bounded Sub-Millisecond Lock Scope, `< 2 ms`, `0` External Network I/O):** Inside a local SQL transaction (`tanpopo_stage_tenant_tombstone_witness` on PostgreSQL `tanpopo_cp_tenant_app`; `BEGIN IMMEDIATE` on SQLite), Tanpopo **first** validates active tenant GUC/actor principal, immutable `witness_org_digest` / `witness_project_digest` binding, RBAC/Four-Eyes `admin_change_requests`, target `DELETING_FENCED` / `REVOKED` state, and `5D` Legal-Hold exclusions **before** acquiring any sequence lock (`0` sequence numbers consumed on any validation failure). Only after authorization passes does Step 1 acquire **Terminal Leaf Lock Level `7`** (`pg_catalog.pg_advisory_xact_lock(7482910455182901)` on PostgreSQL; `BEGIN IMMEDIATE` write lock on SQLite), compute/verify the `Ed25519`-signed `RFC 8785 JCS` entry (`ed25519.Verify` self-check + SQL `entry_jcs_sha256` & `prev_entry_sha256 == head_sha256`), insert `PREPARED_PENDING_WITNESS` at `witness_seq = head_seq + 1`, and `COMMIT` — **immediately releasing the transaction-scoped advisory/write lock**.
+- **Step 2 (External Witness & Freshness Anchor Commit Point — Zero Database Transactions or Locks Held):** Outside any database transaction or lock, Tanpopo issues a conditional `PUT witness/{N_20d}.jcs.json` (`If-None-Match: "*"`) to `TombstoneWitnessPort` and advances `WitnessTipAnchorPort` monotonically (`min_required_seq = N`).
+- **Step 3 (Idempotent Local Finalization — Short Row-Scoped Local Transaction, `0` Global Witness Lock Needed):** Purges DEKs/salts/blobs idempotently and transitions `tombstone_witness_entries` from `PREPARED_PENDING_WITNESS` to `APPLIED_AND_SYNCED` (`trg_tombstone_witness_immutable`).
 
 ```mermaid
 sequenceDiagram
@@ -127,18 +131,18 @@ sequenceDiagram
     participant Tip as Independent WitnessTipAnchorPort
     participant Rec as Background Outbox Flusher & Pre-Readyz Boot Reconciler
 
-    Note over API,DB: Step 1 — Short Local Intent & Immediate Containment Tx (< 2 ms, ZERO External I/O)
-    API->>DB: BEGIN -> pg_advisory_xact_lock('tanpopo:witness_seq')\nAllocate witness_seq = N, fence target (DELETING_FENCED / REVOKED),\nINSERT tombstone_witness_entries(seq=N, state='PREPARED_PENDING_WITNESS') -> COMMIT
+    Note over API,DB: Step 1 — Short Local Staging Tx (< 2 ms, Terminal pg_advisory_xact_lock / BEGIN IMMEDIATE, ZERO External I/O)
+    API->>DB: BEGIN -> Pre-lock Tenant/RBAC/Four-Eyes/Legal-Hold/Fence Checks (0 seq consumed on error)\n-> pg_advisory_xact_lock(7482910455182901) [Level 7 Terminal Leaf Lock]\n-> Ed25519 sign + Verify + JCS SHA-256 -> INSERT(seq=N, state='PREPARED_PENDING_WITNESS') -> COMMIT (releases lock)
     API->>API: Broadcast immediate Valkey revocation / stream sever (BRULE-028, < 5s NFR-003)
 
-    Note over API,Tip: Step 2 — External Witness & Freshness Anchor Commit Point (ZERO DB Locks Held)
+    Note over API,Tip: Step 2 — External Witness & Freshness Anchor Commit Point (ZERO DB Transactions or Locks Held)
     API->>Wit: Conditional PUT witness/{N_20d}.jcs.json (If-None-Match: "*")
     Note right of Wit: On 412 retry: GET & verify entry_jcs_sha256 == local;\nif mismatch -> HALT ERR_WITNESS_FORK_DETECTED
     Wit-->>API: 200/201 Durable Object Ack
     API->>Tip: Advance monotonic WitnessTipAnchor(min_required_seq = N, head_sha256)
     Tip-->>API: Durable Anchor Ack (IRREVERSIBLE COMMIT POINT REACHED)
 
-    Note over API,DB: Step 3 — Idempotent Destructive Purge & Receipt Issuance
+    Note over API,DB: Step 3 — Idempotent Destructive Purge & Receipt Issuance (Row-Scoped Local Tx, ZERO Global Witness Lock)
     API->>DB: BEGIN -> Idempotent DELETE DEKs/salts/blobs, mark VKey REVOKED,\nUPDATE tombstone_witness_entries SET state='APPLIED_AND_SYNCED',\nADVANCE db_witness_applied_seq = N -> COMMIT
     API-->>API: Return HTTP 200 + Signed JCS ErasureReceipt
 
@@ -148,6 +152,8 @@ sequenceDiagram
 ```
 
 ```sql
+-- Authoritative physical DDL & 4-gate zero-trust tanpopo_stage_tenant_tombstone_witness defined in:
+-- docs/teep/04-specifications/contracts/sql/{postgres16_rls_v1_target,sqlite_strict_v1_target}.sql
 CREATE TABLE tanpopo.tombstone_witness_entries (
     witness_seq           BIGINT      PRIMARY KEY CHECK (witness_seq >= 1),
     instance_id           VARCHAR(64) NOT NULL,
@@ -165,10 +171,10 @@ CREATE TABLE tanpopo.tombstone_witness_entries (
     project_id_digest     VARCHAR(80),
     target_ref_digest     VARCHAR(80) NOT NULL,
     max_fenced_generation BIGINT      NOT NULL DEFAULT 1,
-    payload_jcs_json      TEXT        NOT NULL, -- Canonical RFC 8785 JCS; ZERO PII / ZERO raw secrets
+    payload_jcs_json      JSONB       NOT NULL, -- Canonical RFC 8785 JCS; ZERO PII / ZERO raw secrets
     ed25519_key_id        VARCHAR(64) NOT NULL,
-    ed25519_sig_b64       TEXT        NOT NULL,
-    new_key_pop_sig_b64   TEXT,                 -- Populated on WITNESS_KEY_ROTATED / EMERGENCY_RECOVERY
+    ed25519_sig_b64       TEXT        NOT NULL CHECK (ed25519_sig_b64 ~ '^[A-Za-z0-9+/]{86}==$' AND pg_catalog.octet_length(pg_catalog.decode(ed25519_sig_b64, 'base64')) = 64),
+    new_key_pop_sig_b64   TEXT        CHECK (new_key_pop_sig_b64 IS NULL OR (new_key_pop_sig_b64 ~ '^[A-Za-z0-9+/]{86}==$' AND pg_catalog.octet_length(pg_catalog.decode(new_key_pop_sig_b64, 'base64')) = 64)),
     state                 VARCHAR(32) NOT NULL
                           CHECK (state IN ('PREPARED_PENDING_WITNESS', 'APPLIED_AND_SYNCED')),
     external_witness_uri  TEXT,
@@ -192,7 +198,7 @@ Per `BRULE-035` and `COND-PO-02`, Tanpopo documents — and surfaces in `tanpopo
 
 - **Positive Consequences:**
   - Closes the **PITR Tombstone Paradox** and all **six** second-order witness rollback/truncation/fork/rotation/crash vectors (`verified in SPIKE-T03-06` in-process harness), preserving strict fail-closed restoration (`0` break-glass flags) and `100%` PII-free witness storage (`~320 bytes/entry`).
-  - Eliminates external network I/O inside PostgreSQL transactions/advisory locks via the 3-step `PREPARED_PENDING_WITNESS` commit protocol while keeping live containment `< 5 s` (`NFR-003` `[HYPOTHESIS]`).
+  - Strictly isolates Step 1's sub-millisecond local transaction-scoped advisory/write lock (`pg_advisory_xact_lock(7482910455182901)` / SQLite `BEGIN IMMEDIATE`) from Step 2's zero-DB-lock external object-storage I/O via the 3-step `PREPARED_PENDING_WITNESS` split-transaction commit protocol while keeping live containment `< 5 s` (`NFR-003` `[HYPOTHESIS]`).
 - **Explicit Trade-Offs & Residual Risks:**
   - **Fail-Closed Availability Hold Under Missing Anchor/Witness (`BRULE-055`):** If an operator loses both their primary DB and their `WitnessTipAnchor` / witness bucket simultaneously during DR, `CheckServingReady()` intentionally refuses to open (`503 restore_tombstone_witness_invalid`) until a signed Four-Eyes DR Witness Attestation (`FEAT-073`) reconciles the minimum sequence watermark against backup-repository manifests (`never silently defaulting to seq = 0`).
   - **Live Cloud Object-Lock & Hardware Counter Verification Boundary:** While cryptographic state transitions are `[SIMULATED_IN_PROCESS_PROTOTYPE]` verified in `SPIKE-T03-06`, live AWS S3 Governance/Compliance Object-Lock, GCS Retention Lock, and PKCS#11/TPM2 monotonic counter adapters remain `[UNVERIFIED]` until post-gate infrastructure integration tests.

@@ -42,11 +42,13 @@ CREATE TABLE organizations (
     compliance_profile                   TEXT NOT NULL DEFAULT 'STANDARD' CHECK (compliance_profile IN ('STANDARD', 'EU_AI_ACT_HIGH_RISK', 'HIPAA_COVERED', 'REGULATED_FINANCIAL')),
     retention_config_json                TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(retention_config_json)),
     license_policy_json                  TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(license_policy_json)),
+    witness_org_digest                   TEXT NOT NULL CHECK ((length(witness_org_digest) <= 80) AND (length(witness_org_digest) = 76 AND substr(witness_org_digest, 1, 12) = 'hmac-sha256:' AND trim(substr(witness_org_digest, 13), '0123456789abcdef') = '')),
     version                              INTEGER NOT NULL DEFAULT 1 CHECK (version >= 1),
     created_at_ms                        INTEGER NOT NULL,
     updated_at_ms                        INTEGER NOT NULL,
     PRIMARY KEY (id),
     UNIQUE (slug),
+    UNIQUE (witness_org_digest),
     FOREIGN KEY (enterprise_id) REFERENCES enterprises(id) ON DELETE SET NULL
 ) STRICT;
 
@@ -81,12 +83,14 @@ CREATE TABLE projects (
     enforced_region                      TEXT CHECK (enforced_region IS NULL OR (length(enforced_region) <= 32)),
     allow_stateful_threads               INTEGER NOT NULL DEFAULT 0 CHECK (allow_stateful_threads IN (0, 1)),
     default_thread_ttl_ms                INTEGER NOT NULL DEFAULT 86400000 CHECK (default_thread_ttl_ms >= 60000),
+    witness_project_digest               TEXT NOT NULL CHECK ((length(witness_project_digest) <= 80) AND (length(witness_project_digest) = 76 AND substr(witness_project_digest, 1, 12) = 'hmac-sha256:' AND trim(substr(witness_project_digest, 13), '0123456789abcdef') = '')),
     version                              INTEGER NOT NULL DEFAULT 1 CHECK (version >= 1),
     created_at_ms                        INTEGER NOT NULL,
     updated_at_ms                        INTEGER NOT NULL,
     PRIMARY KEY (org_id, id),
     UNIQUE (id),
     UNIQUE (org_id, slug),
+    UNIQUE (witness_project_digest),
     FOREIGN KEY (org_id) REFERENCES organizations(id) ON DELETE CASCADE,
     FOREIGN KEY (org_id, org_unit_id) REFERENCES org_units(org_id, id) ON DELETE SET NULL
 ) STRICT;
@@ -691,7 +695,9 @@ CREATE TABLE tombstone_witness_entries (
     UNIQUE (entry_jcs_sha256),
     CHECK (org_id_digest = 'SYSTEM' OR (length(org_id_digest) = 76 AND substr(org_id_digest, 1, 12) = 'hmac-sha256:' AND trim(substr(org_id_digest, 13), '0123456789abcdef') = '')),
     CHECK (project_id_digest IS NULL OR (length(project_id_digest) = 76 AND substr(project_id_digest, 1, 12) = 'hmac-sha256:' AND trim(substr(project_id_digest, 13), '0123456789abcdef') = '')),
-    CHECK (target_ref_digest = 'SYSTEM' OR (length(target_ref_digest) = 76 AND substr(target_ref_digest, 1, 12) = 'hmac-sha256:' AND trim(substr(target_ref_digest, 13), '0123456789abcdef') = ''))
+    CHECK (target_ref_digest = 'SYSTEM' OR (length(target_ref_digest) = 76 AND substr(target_ref_digest, 1, 12) = 'hmac-sha256:' AND trim(substr(target_ref_digest, 13), '0123456789abcdef') = '')),
+    CHECK (typeof(ed25519_sig_b64) = 'text' AND length(ed25519_sig_b64) = 88 AND substr(ed25519_sig_b64, 87, 2) = '==' AND trim(substr(ed25519_sig_b64, 1, 86), 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/') = ''),
+    CHECK (new_key_pop_sig_b64 IS NULL OR (typeof(new_key_pop_sig_b64) = 'text' AND length(new_key_pop_sig_b64) = 88 AND substr(new_key_pop_sig_b64, 87, 2) = '==' AND trim(substr(new_key_pop_sig_b64, 1, 86), 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/') = ''))
 ) STRICT;
 
 -- [034/129] (G7 | RC9) extension_packages — Extension package catalog across 12 backend/declarative categories (RC9 0006 + FEAT-100, FEAT-105)
@@ -2994,6 +3000,23 @@ WHEN NOT EXISTS (
 )
 BEGIN
     SELECT RAISE(ABORT, 'kek_not_active_for_wrapping');
+END;
+
+-- Immutable Tenant & Project Witness Digest Binding Triggers (GPT6-LUNA-T04-01)
+CREATE TRIGGER trg_org_witness_digest_immutable
+BEFORE UPDATE OF witness_org_digest ON organizations
+FOR EACH ROW
+WHEN OLD.witness_org_digest <> NEW.witness_org_digest
+BEGIN
+    SELECT RAISE(ABORT, 'witness_org_digest_immutable');
+END;
+
+CREATE TRIGGER trg_project_witness_digest_immutable
+BEFORE UPDATE OF witness_project_digest ON projects
+FOR EACH ROW
+WHEN OLD.witness_project_digest <> NEW.witness_project_digest
+BEGIN
+    SELECT RAISE(ABORT, 'witness_project_digest_immutable');
 END;
 
 CREATE INDEX idx_org_encryption_keys_kek_id ON org_encryption_keys (kek_key_id);

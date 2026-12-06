@@ -384,7 +384,7 @@
         "BRULE-053",
         "BRULE-055"
       ],
-      "recommended_mechanism": "Append-only Ed25519-chained PII-free TombstoneWitnessPort + independent monotonic WitnessTipAnchorPort defeating stale-prefix rollback, missing-anchor downgrade, gaps, split forks, & forged key rotation; co-signed WITNESS_KEY_ROTATED + lock-free 3-step crash-safe commit + explicit Mode A/D physical bounds (0 break-glass override)."
+      "recommended_mechanism": "Append-only Ed25519-chained PII-free TombstoneWitnessPort + independent monotonic WitnessTipAnchorPort defeating stale-prefix rollback, missing-anchor downgrade, gaps, split forks, & forged key rotation; co-signed WITNESS_KEY_ROTATED + split-transaction 3-step crash-safe commit (sub-ms local advisory-lock staging -> zero-DB-lock external flush -> row-scoped local finalization) + explicit Mode A/D physical bounds (0 break-glass override)."
     }
   ],
   "upstream_strategic_decisions_preserved": [

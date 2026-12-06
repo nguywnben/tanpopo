@@ -1,13 +1,32 @@
 {
   "mission": "TEEP-04",
-  "oracle_verified_with": "Python 3.12 fractions.Fraction + decimal.Decimal(prec=80)",
-  "vector_count": 53,
+  "remediation_ref": "GPT6-LUNA-T04-01 & GPT6-LUNA-T04-02 (Honest 5-Tier Conformance Coverage Taxonomy)",
+  "oracle_verified_with": "Python 3.12 stdlib sqlite3 + Fraction/Decimal(prec=80) + Node.js 22 crypto Ed25519 + ajv 2020-12 + live PostgreSQL 16",
+  "vector_count": 58,
+  "coverage_breakdown": {
+    "registered_count": 58,
+    "structurally_validated_count": 58,
+    "oracle_executed_count": 58,
+    "oracle_executed_by_tier": {
+      "REFERENCE_ALGORITHM_AND_CRYPTO_ORACLE_EXECUTED": 34,
+      "LIVE_SQL_AND_ED25519_CONTRACT_EXECUTED": 18,
+      "JSON_SCHEMA_AJV_CONTRACT_EXECUTED": 6
+    },
+    "runtime_verified_count": 0,
+    "unverified_in_production_runtime_count": 58
+  },
   "vectors": [
     {
       "vector_id": "CTV-FIN-01",
       "suite": "FINOPS_UINT128_PICO",
       "governing_spec": "ADR-CAND-08 / SPEC-RECON-01..02",
       "description": "1 cached token @ $0.0075/1M (7,500 picos; rational ceil hold = 1 micro-USD)",
+      "registered": true,
+      "structurally_validated": true,
+      "oracle_executed": true,
+      "validation_tier": "REFERENCE_ALGORITHM_AND_CRYPTO_ORACLE_EXECUTED",
+      "runtime_verified": false,
+      "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
       "input": {
         "units": 1,
         "rate_pico_usd": "7500000000",
@@ -27,6 +46,12 @@
       "suite": "FINOPS_UINT128_PICO",
       "governing_spec": "ADR-CAND-08 / SPEC-RECON-02",
       "description": "1,000 cached tokens @ $0.0075/1M == 7,500,000 picos (PG16 div=7, mod=500,000; NOT ::bigint=8!)",
+      "registered": true,
+      "structurally_validated": true,
+      "oracle_executed": true,
+      "validation_tier": "REFERENCE_ALGORITHM_AND_CRYPTO_ORACLE_EXECUTED",
+      "runtime_verified": false,
+      "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
       "input": {
         "units": 1000,
         "rate_pico_usd": "7500000000",
@@ -46,6 +71,12 @@
       "suite": "FINOPS_UINT128_PICO",
       "governing_spec": "ADR-CAND-08 / SPEC-RECON-02",
       "description": "1,000 tokens @ $0.0065/1M == 6,500,000 picos (HalfEven micro display = 6 vs PG ROUND = 7)",
+      "registered": true,
+      "structurally_validated": true,
+      "oracle_executed": true,
+      "validation_tier": "REFERENCE_ALGORITHM_AND_CRYPTO_ORACLE_EXECUTED",
+      "runtime_verified": false,
+      "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
       "input": {
         "units": 1000,
         "rate_pico_usd": "6500000000",
@@ -66,6 +97,12 @@
       "suite": "FINOPS_UINT128_PICO",
       "governing_spec": "ADR-CAND-08",
       "description": "1,000,000 cached tokens @ $0.0075/1M == 7,500,000,000 picos (7,500 micros, 0 rem)",
+      "registered": true,
+      "structurally_validated": true,
+      "oracle_executed": true,
+      "validation_tier": "REFERENCE_ALGORITHM_AND_CRYPTO_ORACLE_EXECUTED",
+      "runtime_verified": false,
+      "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
       "input": {
         "units": 1000000,
         "rate_pico_usd": "7500000000",
@@ -85,6 +122,12 @@
       "suite": "FINOPS_UINT128_PICO",
       "governing_spec": "ADR-CAND-08 / BRULE-019",
       "description": "1 token @ $0.0005/1M (0.5 pico): single-call HalfEven=0 pico, rational pre-hold MUST equal 1 micro-USD (never 0!)",
+      "registered": true,
+      "structurally_validated": true,
+      "oracle_executed": true,
+      "validation_tier": "REFERENCE_ALGORITHM_AND_CRYPTO_ORACLE_EXECUTED",
+      "runtime_verified": false,
+      "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
       "input": {
         "units": 1,
         "rate_pico_usd": "500000",
@@ -104,6 +147,12 @@
       "suite": "FINOPS_UINT128_PICO",
       "governing_spec": "ADR-CAND-08",
       "description": "SubPicoAccumulator folding 1,000 streaming 1-token chunks @ 0.5 pico/tok preserves exact 500 picos (0 truncation loss)",
+      "registered": true,
+      "structurally_validated": true,
+      "oracle_executed": true,
+      "validation_tier": "REFERENCE_ALGORITHM_AND_CRYPTO_ORACLE_EXECUTED",
+      "runtime_verified": false,
+      "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
       "input": {
         "chunks": 1000,
         "tokens_per_chunk": 1,
@@ -122,6 +171,12 @@
       "suite": "FINOPS_UINT128_PICO",
       "governing_spec": "ADR-CAND-08",
       "description": "3 tokens @ $0.0005/1M (1.5 picos -> HalfEven ties-to-even = 2 picos)",
+      "registered": true,
+      "structurally_validated": true,
+      "oracle_executed": true,
+      "validation_tier": "REFERENCE_ALGORITHM_AND_CRYPTO_ORACLE_EXECUTED",
+      "runtime_verified": false,
+      "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
       "input": {
         "units": 3,
         "rate_pico_usd": "500000",
@@ -141,6 +196,12 @@
       "suite": "FINOPS_UINT128_PICO",
       "governing_spec": "ADR-CAND-08",
       "description": "123,456,789 tokens @ $0.00375/1M == 462,962,958,750 picos (192-bit MulDiv exact)",
+      "registered": true,
+      "structurally_validated": true,
+      "oracle_executed": true,
+      "validation_tier": "REFERENCE_ALGORITHM_AND_CRYPTO_ORACLE_EXECUTED",
+      "runtime_verified": false,
+      "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
       "input": {
         "units": 123456789,
         "rate_pico_usd": "3750000000",
@@ -160,6 +221,12 @@
       "suite": "FINOPS_UINT128_PICO",
       "governing_spec": "SPEC-RECON-03",
       "description": "Multi-year rollup boundary: 9,223,372,036,854,775,807,999,999 + 1 picos -> total_floor_micros=null & micros_projection_overflowed=true",
+      "registered": true,
+      "structurally_validated": true,
+      "oracle_executed": true,
+      "validation_tier": "REFERENCE_ALGORITHM_AND_CRYPTO_ORACLE_EXECUTED",
+      "runtime_verified": false,
+      "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
       "input": {
         "sum_cost_picos": "9223372036854775808000000"
       },
@@ -175,6 +242,12 @@
       "suite": "FINOPS_UINT128_PICO",
       "governing_spec": "SPEC-RECON-01 / SPEC-RECON-03",
       "description": "Persistable ceiling & signed +0: 10^38 rejected (monetary_bound_exceeded); (+500)+(-500) canonicalizes to Neg=false, Mag=0",
+      "registered": true,
+      "structurally_validated": true,
+      "oracle_executed": true,
+      "validation_tier": "REFERENCE_ALGORITHM_AND_CRYPTO_ORACLE_EXECUTED",
+      "runtime_verified": false,
+      "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
       "input": {
         "overflow_candidate": "100000000000000000000000000000000000000",
         "signed_cancel_pair": [
@@ -193,6 +266,12 @@
       "suite": "MEDIA_USAGE_BRIDGE",
       "governing_spec": "CONF-T03-03 / ADR-CAND-11",
       "description": "Legacy ABI v1.0 finite audio_input_seconds=1.2355 normalized once at Host boundary to HalfEven 1,236 ms",
+      "registered": true,
+      "structurally_validated": true,
+      "oracle_executed": true,
+      "validation_tier": "REFERENCE_ALGORITHM_AND_CRYPTO_ORACLE_EXECUTED",
+      "runtime_verified": false,
+      "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
       "input": {
         "abi_version": "1.0",
         "audio_input_seconds": 1.2355,
@@ -210,6 +289,12 @@
       "suite": "MEDIA_USAGE_BRIDGE",
       "governing_spec": "CONF-T03-03 / ADR-CAND-11",
       "description": "ABI v1.1 guest setting non-zero audio_input_seconds=0.5 fails closed with deprecated_float_media_usage",
+      "registered": true,
+      "structurally_validated": true,
+      "oracle_executed": true,
+      "validation_tier": "REFERENCE_ALGORITHM_AND_CRYPTO_ORACLE_EXECUTED",
+      "runtime_verified": false,
+      "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
       "input": {
         "abi_version": "1.1",
         "audio_input_seconds": 0.5,
@@ -226,6 +311,12 @@
       "suite": "MEDIA_USAGE_BRIDGE",
       "governing_spec": "CONF-T03-03",
       "description": "ABI v1.1 guest setting IEEE-754 negative zero (-0.0, sign bit 0x8000000000000000) fails closed",
+      "registered": true,
+      "structurally_validated": true,
+      "oracle_executed": true,
+      "validation_tier": "REFERENCE_ALGORITHM_AND_CRYPTO_ORACLE_EXECUTED",
+      "runtime_verified": false,
+      "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
       "input": {
         "abi_version": "1.1",
         "audio_input_seconds_bits_hex": "8000000000000000"
@@ -241,6 +332,12 @@
       "suite": "MEDIA_USAGE_BRIDGE",
       "governing_spec": "CONF-T03-03",
       "description": "Legacy ABI v1.0 guest returning NaN, +Inf, < 0, or > 86,400s fails closed at Host boundary",
+      "registered": true,
+      "structurally_validated": true,
+      "oracle_executed": true,
+      "validation_tier": "REFERENCE_ALGORITHM_AND_CRYPTO_ORACLE_EXECUTED",
+      "runtime_verified": false,
+      "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
       "input": {
         "abi_version": "1.0",
         "audio_output_seconds": 90000.0
@@ -256,6 +353,12 @@
       "suite": "MEDIA_USAGE_BRIDGE",
       "governing_spec": "CONF-T03-03",
       "description": "Legacy ABI v1.0 guest populating both audio_input_seconds > 0 and audio_input_millis > 0 rejected as ambiguous",
+      "registered": true,
+      "structurally_validated": true,
+      "oracle_executed": true,
+      "validation_tier": "REFERENCE_ALGORITHM_AND_CRYPTO_ORACLE_EXECUTED",
+      "runtime_verified": false,
+      "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
       "input": {
         "abi_version": "1.0",
         "audio_input_seconds": 1.0,
@@ -272,6 +375,12 @@
       "suite": "BUDGET_LEASE_RECOVERY",
       "governing_spec": "ADR-CAND-22",
       "description": "Uncheckpointed pod SIGKILL quarantines full $2.00 slice into EXPIRED_UNCERTAIN_QUARANTINED (0 premature reclaim)",
+      "registered": true,
+      "structurally_validated": true,
+      "oracle_executed": true,
+      "validation_tier": "REFERENCE_ALGORITHM_AND_CRYPTO_ORACLE_EXECUTED",
+      "runtime_verified": false,
+      "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
       "input": {
         "hard_cap_micros": 10000000,
         "pod_slice_micros": 2000000,
@@ -289,6 +398,12 @@
       "suite": "BUDGET_LEASE_RECOVERY",
       "governing_spec": "ADR-CAND-22",
       "description": "Partitioned zombie pod attempting renew/surrender with superseded fencing_epoch=1 rejected",
+      "registered": true,
+      "structurally_validated": true,
+      "oracle_executed": true,
+      "validation_tier": "REFERENCE_ALGORITHM_AND_CRYPTO_ORACLE_EXECUTED",
+      "runtime_verified": false,
+      "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
       "input": {
         "current_epoch": 2,
         "holder_epoch": 1,
@@ -305,6 +420,12 @@
       "suite": "BUDGET_LEASE_RECOVERY",
       "governing_spec": "ADR-CAND-22 / COND-PO-03",
       "description": "Valkey async replica failover (valkey_run_A -> valkey_run_B) fences lost RAM holds inside quarantined LWM slice (0 cap overrun)",
+      "registered": true,
+      "structurally_validated": true,
+      "oracle_executed": true,
+      "validation_tier": "REFERENCE_ALGORITHM_AND_CRYPTO_ORACLE_EXECUTED",
+      "runtime_verified": false,
+      "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
       "input": {
         "valkey_slice_micros": 1200000,
         "sql_checkpointed_micros": 400000,
@@ -323,6 +444,12 @@
       "suite": "BUDGET_LEASE_RECOVERY",
       "governing_spec": "ADR-CAND-22 / BRULE-018",
       "description": "Late post-cancel provider continuation ($2.30 actual on $2.00 quarantined slice) books $0.30 to NegativeCarryover",
+      "registered": true,
+      "structurally_validated": true,
+      "oracle_executed": true,
+      "validation_tier": "REFERENCE_ALGORITHM_AND_CRYPTO_ORACLE_EXECUTED",
+      "runtime_verified": false,
+      "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
       "input": {
         "quarantined_slice_micros": 2000000,
         "late_incurred_actual_micros": 2300000
@@ -338,6 +465,12 @@
       "suite": "TPKG_JCS_MERKLE",
       "governing_spec": "ADR-CAND-04 / SPIKE-T03-03",
       "description": "Identical tree_merkle_sha256 across Linux LF, Windows CRLF text + backslash paths, and macOS .DS_Store noise",
+      "registered": true,
+      "structurally_validated": true,
+      "oracle_executed": true,
+      "validation_tier": "REFERENCE_ALGORITHM_AND_CRYPTO_ORACLE_EXECUTED",
+      "runtime_verified": false,
+      "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
       "input": {
         "workspaces": [
           "linux_lf",
@@ -359,6 +492,12 @@
       "suite": "TPKG_JCS_MERKLE",
       "governing_spec": "ADR-CAND-04",
       "description": "BINARY_VERBATIM preserves 0x0d0a byte sequence inside plugin.wasm while 1-bit flip fails closed",
+      "registered": true,
+      "structurally_validated": true,
+      "oracle_executed": true,
+      "validation_tier": "REFERENCE_ALGORITHM_AND_CRYPTO_ORACLE_EXECUTED",
+      "runtime_verified": false,
+      "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
       "input": {
         "file": "dist/adapter.wasm",
         "mode": "BINARY_VERBATIM",
@@ -375,6 +514,12 @@
       "suite": "TPKG_JCS_MERKLE",
       "governing_spec": "ADR-CAND-04",
       "description": "Pre-extraction io.LimitReader rejects 2 MiB zero-stream archive bomb against 512 KiB declared limit",
+      "registered": true,
+      "structurally_validated": true,
+      "oracle_executed": true,
+      "validation_tier": "REFERENCE_ALGORITHM_AND_CRYPTO_ORACLE_EXECUTED",
+      "runtime_verified": false,
+      "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
       "input": {
         "declared_size_bytes": 524288,
         "stream_uncompressed_bytes": 2097152
@@ -390,6 +535,12 @@
       "suite": "TPKG_JCS_MERKLE",
       "governing_spec": "ADR-CAND-04",
       "description": "Tarball missing manifest.sig.jcs.json at tar entry index 0 rejected before reading entry 1",
+      "registered": true,
+      "structurally_validated": true,
+      "oracle_executed": true,
+      "validation_tier": "REFERENCE_ALGORITHM_AND_CRYPTO_ORACLE_EXECUTED",
+      "runtime_verified": false,
+      "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
       "input": {
         "entry_0_path": "dist/adapter.wasm"
       },
@@ -403,6 +554,12 @@
       "suite": "WITNESS_ANTI_ROLLBACK",
       "governing_spec": "ADR-CAND-27 / SPIKE-T03-06",
       "description": "Vector A \u2014 Valid-but-stale witness prefix (1..3) rejected when WitnessTipAnchor.min_required_seq == 4",
+      "registered": true,
+      "structurally_validated": true,
+      "oracle_executed": true,
+      "validation_tier": "REFERENCE_ALGORITHM_AND_CRYPTO_ORACLE_EXECUTED",
+      "runtime_verified": false,
+      "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
       "input": {
         "journal_head_seq": 3,
         "tip_anchor_min_seq": 4,
@@ -419,6 +576,12 @@
       "suite": "WITNESS_ANTI_ROLLBACK",
       "governing_spec": "ADR-CAND-27 / SPIKE-T03-06",
       "description": "Vector B \u2014 Missing freshness anchor on non-genesis instance rejected (no silent seq=0 downgrade)",
+      "registered": true,
+      "structurally_validated": true,
+      "oracle_executed": true,
+      "validation_tier": "REFERENCE_ALGORITHM_AND_CRYPTO_ORACLE_EXECUTED",
+      "runtime_verified": false,
+      "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
       "input": {
         "organizations_count": 2,
         "tip_anchor": null
@@ -433,6 +596,12 @@
       "suite": "WITNESS_ANTI_ROLLBACK",
       "governing_spec": "ADR-CAND-27 / SPIKE-T03-06",
       "description": "Vector C \u2014 Mid-journal object deletion (seq 1, 3, 4 missing seq 2) rejected",
+      "registered": true,
+      "structurally_validated": true,
+      "oracle_executed": true,
+      "validation_tier": "REFERENCE_ALGORITHM_AND_CRYPTO_ORACLE_EXECUTED",
+      "runtime_verified": false,
+      "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
       "input": {
         "present_seqs": [
           1,
@@ -451,6 +620,12 @@
       "suite": "WITNESS_ANTI_ROLLBACK",
       "governing_spec": "ADR-CAND-27 / SPIKE-T03-06",
       "description": "Vector D \u2014 Split-history fork at witness_seq=2 between primary and mirror rejected",
+      "registered": true,
+      "structurally_validated": true,
+      "oracle_executed": true,
+      "validation_tier": "REFERENCE_ALGORITHM_AND_CRYPTO_ORACLE_EXECUTED",
+      "runtime_verified": false,
+      "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
       "input": {
         "seq": 2,
         "primary_sha256": "aaaa",
@@ -466,6 +641,12 @@
       "suite": "WITNESS_ANTI_ROLLBACK",
       "governing_spec": "ADR-CAND-27 / SPIKE-T03-06",
       "description": "Vector E1 \u2014 Un-cosigned witness key switch (wit_v1 -> wit_attacker at seq 3) rejected",
+      "registered": true,
+      "structurally_validated": true,
+      "oracle_executed": true,
+      "validation_tier": "REFERENCE_ALGORITHM_AND_CRYPTO_ORACLE_EXECUTED",
+      "runtime_verified": false,
+      "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
       "input": {
         "seq": 3,
         "signer": "wit_attacker",
@@ -481,6 +662,12 @@
       "suite": "WITNESS_ANTI_ROLLBACK",
       "governing_spec": "ADR-CAND-27 / SPIKE-T03-06",
       "description": "Vector E2+F \u2014 Co-signed wit_v1->wit_v2 rotation + crash after Wit.Put(4) replayed idempotently before CheckServingReady()",
+      "registered": true,
+      "structurally_validated": true,
+      "oracle_executed": true,
+      "validation_tier": "LIVE_SQL_AND_ED25519_CONTRACT_EXECUTED",
+      "runtime_verified": false,
+      "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
       "input": {
         "db_applied_seq": 3,
         "journal_head_seq": 4,
@@ -495,10 +682,148 @@
       }
     },
     {
+      "vector_id": "CTV-WIT-07",
+      "suite": "WITNESS_TENANT_AUTHZ",
+      "governing_spec": "ADR-CAND-27 / ADR-CAND-12 / GPT6-LUNA-T04-01",
+      "description": "Cross-tenant witness_org_digest / witness_project_digest forgery and witness_org_digest UPDATE mutation rejected with 0 sequence consumption",
+      "registered": true,
+      "structurally_validated": true,
+      "oracle_executed": true,
+      "validation_tier": "LIVE_SQL_AND_ED25519_CONTRACT_EXECUTED",
+      "runtime_verified": false,
+      "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
+      "input": {
+        "guc_org_id": "org_test1",
+        "forged_org_digest_owner": "org_test2",
+        "attempt_mutate_digest": true
+      },
+      "expected_output": {
+        "accepted": false,
+        "error": "cross_tenant_witness_digest_mismatch",
+        "digest_immutable_trigger_enforced": true,
+        "sequence_consumed": 0
+      }
+    },
+    {
+      "vector_id": "CTV-WIT-08",
+      "suite": "WITNESS_TENANT_AUTHZ",
+      "governing_spec": "ADR-CAND-27 / BRULE-031 / BRULE-033 / GPT6-LUNA-T04-01",
+      "description": "Unauthorized RBAC role (VIEWER), SYSTEM tombstone_kind from tenant pool, unfenced ACTIVE org/project, self-approved Four-Eyes request, and active 5D Legal Hold all rejected with 0 sequence consumption",
+      "registered": true,
+      "structurally_validated": true,
+      "oracle_executed": true,
+      "validation_tier": "LIVE_SQL_AND_ED25519_CONTRACT_EXECUTED",
+      "runtime_verified": false,
+      "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
+      "input": {
+        "cases": [
+          "viewer_role",
+          "system_kind_escalation",
+          "unfenced_active_org",
+          "self_approved_four_eyes",
+          "active_legal_hold"
+        ]
+      },
+      "expected_output": {
+        "all_rejected": true,
+        "sequence_consumed": 0
+      }
+    },
+    {
+      "vector_id": "CTV-WIT-09",
+      "suite": "WITNESS_TENANT_AUTHZ",
+      "governing_spec": "ADR-CAND-27 / BRULE-053 / GPT6-LUNA-T04-01",
+      "description": "CREDENTIAL_REVOKED witness for unrevoked ACTIVE key, cross-org key, non-owner DEVELOPER key, or forged target_ref_digest rejected with 0 sequence consumption",
+      "registered": true,
+      "structurally_validated": true,
+      "oracle_executed": true,
+      "validation_tier": "LIVE_SQL_AND_ED25519_CONTRACT_EXECUTED",
+      "runtime_verified": false,
+      "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
+      "input": {
+        "cases": [
+          "active_unrevoked_vkey",
+          "cross_org_vkey",
+          "non_owner_developer",
+          "forged_target_digest"
+        ]
+      },
+      "expected_output": {
+        "all_rejected": true,
+        "sequence_consumed": 0
+      }
+    },
+    {
+      "vector_id": "CTV-WIT-10",
+      "suite": "WITNESS_TENANT_AUTHZ",
+      "governing_spec": "ADR-CAND-27 / GPT6-LUNA-T04-01",
+      "description": "Dummy 'AA==' signature, 1-bit flipped 64-byte Ed25519 signature, wrong Ed25519 key, tampered RFC 8785 JCS entry_jcs_sha256, sequence gap, and broken prev_entry_sha256 rejected with 0 sequence consumption",
+      "registered": true,
+      "structurally_validated": true,
+      "oracle_executed": true,
+      "validation_tier": "LIVE_SQL_AND_ED25519_CONTRACT_EXECUTED",
+      "runtime_verified": false,
+      "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
+      "input": {
+        "cases": [
+          "dummy_aa_sig",
+          "one_bit_flipped_ed25519_sig",
+          "wrong_ed25519_key",
+          "bad_jcs_sha256",
+          "seq_gap_99",
+          "bad_prev_sha256"
+        ]
+      },
+      "expected_output": {
+        "all_rejected": true,
+        "sequence_consumed": 0
+      }
+    },
+    {
+      "vector_id": "CTV-WIT-11",
+      "suite": "WITNESS_TENANT_AUTHZ",
+      "governing_spec": "ADR-CAND-27 / GPT6-LUNA-T04-01 & 04",
+      "description": "Legitimate CREDENTIAL_REVOKED (seq=2), Four-Eyes PROJECT_CRYPTO_SHREDDED (seq=3), SUBJECT_SALT_ERASED (seq=4), co-signed WITNESS_KEY_ROTATED wit_v1->wit_v2 (seq=5), retired wit_v1 rejection (0 seq consumed), and Four-Eyes ORG_CRYPTO_SHREDDED under wit_v2 (seq=6) stage contiguously and pass full Ed25519 + JCS chain verification",
+      "registered": true,
+      "structurally_validated": true,
+      "oracle_executed": true,
+      "validation_tier": "LIVE_SQL_AND_ED25519_CONTRACT_EXECUTED",
+      "runtime_verified": false,
+      "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
+      "input": {
+        "prior_rejected_attempts": 15,
+        "head_before_legitimate": 1,
+        "staged_kinds": [
+          "CREDENTIAL_REVOKED",
+          "PROJECT_CRYPTO_SHREDDED",
+          "SUBJECT_SALT_ERASED",
+          "WITNESS_KEY_ROTATED",
+          "ORG_CRYPTO_SHREDDED"
+        ]
+      },
+      "expected_output": {
+        "contiguous_seqs": [
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "retired_wit_v1_rejected_at_seq_6": true,
+        "ed25519_chain_verified": true
+      }
+    },
+    {
       "vector_id": "CTV-RLS-01",
       "suite": "PG16_FORCE_RLS",
       "governing_spec": "ADR-CAND-12 / SPIKE-T03-01",
       "description": "SET ROLE tanpopo_definer from any runtime login role fails with SQLSTATE 42501 (0 role members)",
+      "registered": true,
+      "structurally_validated": true,
+      "oracle_executed": true,
+      "validation_tier": "LIVE_SQL_AND_ED25519_CONTRACT_EXECUTED",
+      "runtime_verified": false,
+      "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
       "input": {
         "role": "tanpopo_cp_ops_app",
         "sql": "SET ROLE tanpopo_definer"
@@ -513,6 +838,12 @@
       "suite": "PG16_FORCE_RLS",
       "governing_spec": "ADR-CAND-12 / SPIKE-T03-01",
       "description": "Compromised tanpopo_cp_tenant_app spoofing app.is_instance_operator='true' blocked by native ACL from tanpopo_count_kek_dependents",
+      "registered": true,
+      "structurally_validated": true,
+      "oracle_executed": true,
+      "validation_tier": "LIVE_SQL_AND_ED25519_CONTRACT_EXECUTED",
+      "runtime_verified": false,
+      "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
       "input": {
         "role": "tanpopo_cp_tenant_app",
         "spoof_guc": "app.is_instance_operator=true",
@@ -528,6 +859,12 @@
       "suite": "PG16_FORCE_RLS",
       "governing_spec": "ADR-CAND-12 / SPIKE-T03-01",
       "description": "Compromised tanpopo_dp_app blocked from invoking tanpopo_count_kek_dependents",
+      "registered": true,
+      "structurally_validated": true,
+      "oracle_executed": true,
+      "validation_tier": "LIVE_SQL_AND_ED25519_CONTRACT_EXECUTED",
+      "runtime_verified": false,
+      "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
       "input": {
         "role": "tanpopo_dp_app",
         "call": "tanpopo.tanpopo_count_kek_dependents('kek_v1')"
@@ -542,6 +879,12 @@
       "suite": "PG16_FORCE_RLS",
       "governing_spec": "ADR-CAND-12 / SPIKE-T03-01",
       "description": "tanpopo_cp_ops_app calling operator counter inside tenant-scoped tx (app.current_org_id != '') rejected",
+      "registered": true,
+      "structurally_validated": true,
+      "oracle_executed": true,
+      "validation_tier": "LIVE_SQL_AND_ED25519_CONTRACT_EXECUTED",
+      "runtime_verified": false,
+      "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
       "input": {
         "role": "tanpopo_cp_ops_app",
         "guc": "app.current_org_id=org_a",
@@ -558,6 +901,12 @@
       "suite": "PG16_FORCE_RLS",
       "governing_spec": "ADR-CAND-12 / SPIKE-T03-01",
       "description": "CREATE TEMP TABLE org_encryption_keys hijack attempt blocked by REVOKE TEMP ON DATABASE",
+      "registered": true,
+      "structurally_validated": true,
+      "oracle_executed": true,
+      "validation_tier": "LIVE_SQL_AND_ED25519_CONTRACT_EXECUTED",
+      "runtime_verified": false,
+      "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
       "input": {
         "role": "tanpopo_cp_tenant_app",
         "sql": "CREATE TEMP TABLE org_encryption_keys (id text)"
@@ -572,6 +921,12 @@
       "suite": "PG16_FORCE_RLS",
       "governing_spec": "ADR-CAND-12 / SPIKE-T03-01",
       "description": "CREATE TABLE/FUNCTION in schema public blocked by REVOKE CREATE ON SCHEMA public FROM PUBLIC",
+      "registered": true,
+      "structurally_validated": true,
+      "oracle_executed": true,
+      "validation_tier": "LIVE_SQL_AND_ED25519_CONTRACT_EXECUTED",
+      "runtime_verified": false,
+      "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
       "input": {
         "role": "tanpopo_cp_tenant_app",
         "sql": "CREATE TABLE public.exploit (id int)"
@@ -586,6 +941,12 @@
       "suite": "PG16_FORCE_RLS",
       "governing_spec": "ADR-CAND-12 / FND-001",
       "description": "Hardened tanpopo_count_kek_dependents('kek_v1') returns exact count 2 across FORCE RLS orgs while NULL/SQLi metachar returns NULL/0 safely",
+      "registered": true,
+      "structurally_validated": true,
+      "oracle_executed": true,
+      "validation_tier": "LIVE_SQL_AND_ED25519_CONTRACT_EXECUTED",
+      "runtime_verified": false,
+      "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
       "input": {
         "role": "tanpopo_cp_ops_app",
         "seeded_kek_v1_orgs": 2,
@@ -609,6 +970,12 @@
       "suite": "MONOTONIC_ABAC",
       "governing_spec": "ADR-CAND-09 / BRULE-013",
       "description": "Parent Org FORBID data_region != 'EU' overrides child Project PERMIT 'US' and rejects child widening at compile time",
+      "registered": true,
+      "structurally_validated": true,
+      "oracle_executed": true,
+      "validation_tier": "REFERENCE_ALGORITHM_AND_CRYPTO_ORACLE_EXECUTED",
+      "runtime_verified": false,
+      "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
       "input": {
         "parent_allowed_regions": [
           "EU"
@@ -629,6 +996,12 @@
       "suite": "MCP_2026_07_28",
       "governing_spec": "SPIKE-T03-07 / DOM-12",
       "description": "Stateless MCP 2026-07-28 POST with Mcp-Name: read_docs vs body params.name='drop_db' rejected with 400 / -32020 HeaderMismatch",
+      "registered": true,
+      "structurally_validated": true,
+      "oracle_executed": true,
+      "validation_tier": "REFERENCE_ALGORITHM_AND_CRYPTO_ORACLE_EXECUTED",
+      "runtime_verified": false,
+      "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
       "input": {
         "headers": {
           "MCP-Protocol-Version": "2026-07-28",
@@ -648,6 +1021,12 @@
       "suite": "MCP_2026_07_28",
       "governing_spec": "SPIKE-T03-07 / DOM-12",
       "description": "GET /mcp with MCP-Protocol-Version: 2026-07-28 returns HTTP 405 Method Not Allowed (Allow: POST)",
+      "registered": true,
+      "structurally_validated": true,
+      "oracle_executed": true,
+      "validation_tier": "REFERENCE_ALGORITHM_AND_CRYPTO_ORACLE_EXECUTED",
+      "runtime_verified": false,
+      "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
       "input": {
         "method": "GET",
         "path": "/mcp",
@@ -664,6 +1043,12 @@
       "suite": "MCP_SHADOW_TWIN",
       "governing_spec": "BRULE-037 / BRULE-038 / INN-11",
       "description": "MCP tool description mutated with hidden U+E0000 tag characters quarantined as SUSPECTED_RUG_PULL_HIGH_RISK",
+      "registered": true,
+      "structurally_validated": true,
+      "oracle_executed": true,
+      "validation_tier": "REFERENCE_ALGORITHM_AND_CRYPTO_ORACLE_EXECUTED",
+      "runtime_verified": false,
+      "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
       "input": {
         "tool": "search_kb",
         "hidden_unicode_tag_chars": true
@@ -679,6 +1064,12 @@
       "suite": "LF_A2A_V1_0_0",
       "governing_spec": "DEC-CAND-05=A / ADR-CAND-26A",
       "description": "Legacy RC9 POST /a2a/tasks returns HTTP 410 Gone pointing to /a2a/v1/message:send while /.well-known/agent-card.json serves JCS+JWS signed card",
+      "registered": true,
+      "structurally_validated": true,
+      "oracle_executed": true,
+      "validation_tier": "REFERENCE_ALGORITHM_AND_CRYPTO_ORACLE_EXECUTED",
+      "runtime_verified": false,
+      "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
       "input": {
         "legacy_path": "POST /a2a/tasks",
         "standard_discovery": "GET /.well-known/agent-card.json"
@@ -694,6 +1085,12 @@
       "suite": "LF_A2A_V1_0_0",
       "governing_spec": "ADR-CAND-26A / DEF-085 / BRULE-040",
       "description": "A2A SendMessage rejects call_chain_ids_json cycle, hop > 5, or subBudgetCapMicros == 0 before upstream dispatch",
+      "registered": true,
+      "structurally_validated": true,
+      "oracle_executed": true,
+      "validation_tier": "REFERENCE_ALGORITHM_AND_CRYPTO_ORACLE_EXECUTED",
+      "runtime_verified": false,
+      "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
       "input": {
         "call_chain_ids_json": [
           "agt_a",
@@ -716,6 +1113,12 @@
       "suite": "SECURITY_HARDENING",
       "governing_spec": "ADR-CAND-12 / F-SEC-01",
       "description": "tanpopo_cp_ops_app setting app.current_org_id='org_test1' gets SQLSTATE 42501 (0 grants) on TENANT tables (tanpopo.projects) and sees 0 rows in ORG_ROOT (organizations) and HYBRID_SYS (principals org rows)",
+      "registered": true,
+      "structurally_validated": true,
+      "oracle_executed": true,
+      "validation_tier": "LIVE_SQL_AND_ED25519_CONTRACT_EXECUTED",
+      "runtime_verified": false,
+      "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
       "input": {
         "role": "tanpopo_cp_ops_app",
         "guc": "app.current_org_id=org_test1",
@@ -736,6 +1139,12 @@
       "suite": "SECURITY_HARDENING",
       "governing_spec": "ADR-CAND-12 / F-SEC-02",
       "description": "Cross-scope admin_api_tokens INSERT binding a SYSTEM principal (org_key='__SYSTEM__') to scope_kind='TENANT' ('org_test1') fails composite FK",
+      "registered": true,
+      "structurally_validated": true,
+      "oracle_executed": true,
+      "validation_tier": "LIVE_SQL_AND_ED25519_CONTRACT_EXECUTED",
+      "runtime_verified": false,
+      "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
       "input": {
         "principal_scope": "SYSTEM",
         "principal_org_key": "__SYSTEM__",
@@ -752,6 +1161,12 @@
       "suite": "SECURITY_HARDENING",
       "governing_spec": "ADR-CAND-26B / F-SEC-03",
       "description": "Single-signature or single-role .tprevoke emergency courier rejected by JSON Schema & Spoke verifier (requires >= 2 M-of-N cosignatures: SECURITY_REVIEWER + OPERATOR + hub_epoch)",
+      "registered": true,
+      "structurally_validated": true,
+      "oracle_executed": true,
+      "validation_tier": "JSON_SCHEMA_AJV_CONTRACT_EXECUTED",
+      "runtime_verified": false,
+      "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
       "input": {
         "cosignatures_count": 1,
         "roles": [
@@ -768,6 +1183,12 @@
       "suite": "SECURITY_HARDENING",
       "governing_spec": "ADR-CAND-12 / F-SEC-04",
       "description": "tanpopo_migrator connection without explicit SET LOCAL app.migration_tx='on' sees 0 rows on FORCE RLS tenant tables",
+      "registered": true,
+      "structurally_validated": true,
+      "oracle_executed": true,
+      "validation_tier": "LIVE_SQL_AND_ED25519_CONTRACT_EXECUTED",
+      "runtime_verified": false,
+      "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
       "input": {
         "role": "tanpopo_migrator",
         "migration_tx_guc": ""
@@ -781,6 +1202,12 @@
       "suite": "SECURITY_HARDENING",
       "governing_spec": "ADR-CAND-04 / F-SEC-05",
       "description": ".tpkg MerkleFileEntry path containing '.' segment ('./plugin.wasm' or 'dist/./adapter.wasm') or ROUTING_STRATEGY declaring allowed_hosts rejected",
+      "registered": true,
+      "structurally_validated": true,
+      "oracle_executed": true,
+      "validation_tier": "JSON_SCHEMA_AJV_CONTRACT_EXECUTED",
+      "runtime_verified": false,
+      "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
       "input": {
         "bad_paths": [
           "./plugin.wasm",
@@ -800,6 +1227,12 @@
       "suite": "SECURITY_HARDENING",
       "governing_spec": "ADR-CAND-15 / F-SEC-06",
       "description": "tanpopo.ui.v1 descriptor containing prototype-pollution bind_path ('$.__proto__.polluted') or depth-5 nested SectionNode rejected",
+      "registered": true,
+      "structurally_validated": true,
+      "oracle_executed": true,
+      "validation_tier": "JSON_SCHEMA_AJV_CONTRACT_EXECUTED",
+      "runtime_verified": false,
+      "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
       "input": {
         "bad_bind_path": "$.__proto__.polluted",
         "section_nesting_depth": 5
@@ -814,6 +1247,12 @@
       "suite": "SECURITY_HARDENING",
       "governing_spec": "ADR-CAND-12 / SEC-T04-01",
       "description": "tanpopo_cp_tenant_app holds 0 INSERT/UPDATE/DELETE grants across 100% of relrowsecurity=false global tables (extension_packages, tombstone_witness_entries, etc.)",
+      "registered": true,
+      "structurally_validated": true,
+      "oracle_executed": true,
+      "validation_tier": "LIVE_SQL_AND_ED25519_CONTRACT_EXECUTED",
+      "runtime_verified": false,
+      "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
       "input": {
         "role": "tanpopo_cp_tenant_app",
         "target_table": "tanpopo.extension_packages",
@@ -829,6 +1268,12 @@
       "suite": "SECURITY_HARDENING",
       "governing_spec": "ADR-CAND-27 / SEC-T04-02 / SEC-T04-08",
       "description": "tombstone_witness_entries rejects non-HMAC org_id_digest, blocks 0-grant dp_app/cp_tenant_app writes, and trg_tombstone_witness_immutable blocks mutating max_fenced_generation during witness sync",
+      "registered": true,
+      "structurally_validated": true,
+      "oracle_executed": true,
+      "validation_tier": "LIVE_SQL_AND_ED25519_CONTRACT_EXECUTED",
+      "runtime_verified": false,
+      "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
       "input": {
         "bad_digest": "org_plaintext",
         "tampered_max_fenced_generation": 99
@@ -844,6 +1289,12 @@
       "suite": "SECURITY_HARDENING",
       "governing_spec": "ADR-CAND-26B / SEC-T04-04",
       "description": ".tprevoke courier reusing identical key_id or wrong role prefix across SECURITY_REVIEWER and OPERATOR cosignatures rejected by disjoint key-role binding",
+      "registered": true,
+      "structurally_validated": true,
+      "oracle_executed": true,
+      "validation_tier": "JSON_SCHEMA_AJV_CONTRACT_EXECUTED",
+      "runtime_verified": false,
+      "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
       "input": {
         "cosig_0": {
           "role": "SECURITY_REVIEWER",
@@ -864,6 +1315,12 @@
       "suite": "SECURITY_HARDENING",
       "governing_spec": "ADR-CAND-15 / SEC-T04-05",
       "description": "tanpopo.ui.v1 ActionDescriptor targeting host control-plane route (/admin/v1/virtual-keys) or MUTATING action missing confirm_dialog_i18n_key rejected",
+      "registered": true,
+      "structurally_validated": true,
+      "oracle_executed": true,
+      "validation_tier": "JSON_SCHEMA_AJV_CONTRACT_EXECUTED",
+      "runtime_verified": false,
+      "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
       "input": {
         "bad_endpoint_path": "/admin/v1/virtual-keys",
         "mutating_without_confirm": true
@@ -878,6 +1335,12 @@
       "suite": "SECURITY_HARDENING",
       "governing_spec": "ADR-CAND-21 / ADR-CAND-04 / SEC-T04-07 / SEC-T04-09",
       "description": "GitOps WorkspaceConfig with embedded substring secret or URL userinfo rejected, and @tanpopo/* .tpkg without OFFICIAL_ROOT signature rejected",
+      "registered": true,
+      "structurally_validated": true,
+      "oracle_executed": true,
+      "validation_tier": "JSON_SCHEMA_AJV_CONTRACT_EXECUTED",
+      "runtime_verified": false,
+      "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
       "input": {
         "embedded_expr_secret": "req.h == 'Bearer sk-live1234567890abcdef'",
         "bad_url": "https://user:pass@api.openai.com/v1",

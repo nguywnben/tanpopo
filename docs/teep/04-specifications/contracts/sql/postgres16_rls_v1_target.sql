@@ -163,11 +163,13 @@ CREATE TABLE tanpopo.organizations (
     compliance_profile                   VARCHAR(32) NOT NULL DEFAULT 'STANDARD' CHECK (compliance_profile IN ('STANDARD', 'EU_AI_ACT_HIGH_RISK', 'HIPAA_COVERED', 'REGULATED_FINANCIAL')),
     retention_config_json                JSONB NOT NULL DEFAULT '{}'::jsonb,
     license_policy_json                  JSONB NOT NULL DEFAULT '{}'::jsonb,
+    witness_org_digest                   VARCHAR(80) NOT NULL CHECK (witness_org_digest ~ '^hmac-sha256:[0-9a-f]{64}$'),
     version                              BIGINT NOT NULL DEFAULT 1 CHECK (version >= 1),
     created_at_ms                        BIGINT NOT NULL,
     updated_at_ms                        BIGINT NOT NULL,
     PRIMARY KEY (id),
     UNIQUE (slug),
+    UNIQUE (witness_org_digest),
     FOREIGN KEY (enterprise_id) REFERENCES tanpopo.enterprises(id) ON DELETE SET NULL
 );
 ALTER TABLE tanpopo.organizations OWNER TO tanpopo_migrator;
@@ -204,12 +206,14 @@ CREATE TABLE tanpopo.projects (
     enforced_region                      VARCHAR(32),
     allow_stateful_threads               BOOLEAN NOT NULL DEFAULT FALSE,
     default_thread_ttl_ms                BIGINT NOT NULL DEFAULT 86400000 CHECK (default_thread_ttl_ms >= 60000),
+    witness_project_digest               VARCHAR(80) NOT NULL CHECK (witness_project_digest ~ '^hmac-sha256:[0-9a-f]{64}$'),
     version                              BIGINT NOT NULL DEFAULT 1 CHECK (version >= 1),
     created_at_ms                        BIGINT NOT NULL,
     updated_at_ms                        BIGINT NOT NULL,
     PRIMARY KEY (org_id, id),
     UNIQUE (id),
     UNIQUE (org_id, slug),
+    UNIQUE (witness_project_digest),
     FOREIGN KEY (org_id) REFERENCES tanpopo.organizations(id) ON DELETE CASCADE,
     FOREIGN KEY (org_id, org_unit_id) REFERENCES tanpopo.org_units(org_id, id) ON DELETE SET NULL
 );
@@ -843,7 +847,9 @@ CREATE TABLE tanpopo.tombstone_witness_entries (
     UNIQUE (entry_jcs_sha256),
     CHECK (org_id_digest ~ '^(SYSTEM|hmac-sha256:[0-9a-f]{64})$'),
     CHECK (project_id_digest IS NULL OR project_id_digest ~ '^hmac-sha256:[0-9a-f]{64}$'),
-    CHECK (target_ref_digest ~ '^(SYSTEM|hmac-sha256:[0-9a-f]{64})$')
+    CHECK (target_ref_digest ~ '^(SYSTEM|hmac-sha256:[0-9a-f]{64})$'),
+    CHECK (ed25519_sig_b64 ~ '^[A-Za-z0-9+/]{86}==$' AND pg_catalog.octet_length(pg_catalog.decode(ed25519_sig_b64, 'base64')) = 64),
+    CHECK (new_key_pop_sig_b64 IS NULL OR (new_key_pop_sig_b64 ~ '^[A-Za-z0-9+/]{86}==$' AND pg_catalog.octet_length(pg_catalog.decode(new_key_pop_sig_b64, 'base64')) = 64))
 );
 ALTER TABLE tanpopo.tombstone_witness_entries OWNER TO tanpopo_migrator;
 
@@ -3150,6 +3156,32 @@ CREATE TRIGGER trg_tombstone_witness_immutable
 BEFORE UPDATE OR DELETE ON tanpopo.tombstone_witness_entries
 FOR EACH ROW EXECUTE FUNCTION tanpopo.tanpopo_enforce_witness_immutability();
 
+CREATE OR REPLACE FUNCTION tanpopo.tanpopo_enforce_org_witness_digest_immutable()
+RETURNS TRIGGER LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+    IF OLD.witness_org_digest IS DISTINCT FROM NEW.witness_org_digest THEN
+        RAISE EXCEPTION 'witness_org_digest_immutable' USING ERRCODE = 'integrity_constraint_violation';
+    END IF;
+    RETURN NEW;
+END; $$;
+ALTER FUNCTION tanpopo.tanpopo_enforce_org_witness_digest_immutable() OWNER TO tanpopo_migrator;
+CREATE TRIGGER trg_org_witness_digest_immutable
+BEFORE UPDATE OF witness_org_digest ON tanpopo.organizations
+FOR EACH ROW EXECUTE FUNCTION tanpopo.tanpopo_enforce_org_witness_digest_immutable();
+
+CREATE OR REPLACE FUNCTION tanpopo.tanpopo_enforce_project_witness_digest_immutable()
+RETURNS TRIGGER LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+    IF OLD.witness_project_digest IS DISTINCT FROM NEW.witness_project_digest THEN
+        RAISE EXCEPTION 'witness_project_digest_immutable' USING ERRCODE = 'integrity_constraint_violation';
+    END IF;
+    RETURN NEW;
+END; $$;
+ALTER FUNCTION tanpopo.tanpopo_enforce_project_witness_digest_immutable() OWNER TO tanpopo_migrator;
+CREATE TRIGGER trg_project_witness_digest_immutable
+BEFORE UPDATE OF witness_project_digest ON tanpopo.projects
+FOR EACH ROW EXECUTE FUNCTION tanpopo.tanpopo_enforce_project_witness_digest_immutable();
+
 CREATE INDEX IF NOT EXISTS idx_org_encryption_keys_kek_id ON tanpopo.org_encryption_keys (kek_key_id);
 CREATE INDEX IF NOT EXISTS idx_provider_connections_org_adapter ON tanpopo.provider_connections (org_id, adapter_id);
 CREATE INDEX IF NOT EXISTS idx_org_ext_policies_pkg_pinned ON tanpopo.org_extension_policies (package_id, org_id, pinned_installation_id);
@@ -4243,6 +4275,13 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE tanpopo.fleet_directive_watermarks
 -- Minimal table grants to 0-member NOLOGIN tanpopo_definer strictly for the 14 audited functions:
 GRANT SELECT ON TABLE
     tanpopo.organizations,
+    tanpopo.projects,
+    tanpopo.principals,
+    tanpopo.role_bindings,
+    tanpopo.admin_change_requests,
+    tanpopo.vault_shred_requests,
+    tanpopo.legal_hold_matters,
+    tanpopo.legal_hold_custodians,
     tanpopo.config_changelog,
     tanpopo.org_encryption_keys,
     tanpopo.backup_verification_runs,
@@ -4745,8 +4784,13 @@ ALTER FUNCTION tanpopo.tanpopo_resolve_saml_idp(VARCHAR, VARCHAR) OWNER TO tanpo
 REVOKE ALL ON FUNCTION tanpopo.tanpopo_resolve_saml_idp(VARCHAR, VARCHAR) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION tanpopo.tanpopo_resolve_saml_idp(VARCHAR, VARCHAR) TO tanpopo_cp_tenant_app;
 
--- [Definer 14/14] Tenant-Scoped Tombstone Witness Stager (SEC-T04-02; Advisory-Locked Monotonic Sequence)
+-- [Definer 14/14] Zero-Trust Tenant Tombstone Witness Stager (GPT6-LUNA-T04-01 & 04; 0 Sequence Consumption on Failure)
 CREATE OR REPLACE FUNCTION tanpopo.tanpopo_stage_tenant_tombstone_witness(
+    p_stage_mode VARCHAR,
+    p_actor_principal_id VARCHAR,
+    p_target_id VARCHAR,
+    p_project_id VARCHAR,
+    p_change_request_id VARCHAR,
     p_witness_seq BIGINT,
     p_instance_id VARCHAR,
     p_prev_entry_sha256 VARCHAR,
@@ -4761,34 +4805,376 @@ CREATE OR REPLACE FUNCTION tanpopo.tanpopo_stage_tenant_tombstone_witness(
     p_ed25519_key_id VARCHAR,
     p_ed25519_sig_b64 TEXT
 )
-RETURNS BIGINT
+RETURNS TABLE(
+    staged_witness_seq BIGINT,
+    next_witness_seq BIGINT,
+    head_entry_sha256 VARCHAR(64),
+    witness_instance_id VARCHAR(64),
+    active_ed25519_key_id VARCHAR(64),
+    active_ed25519_pubkey_b64 TEXT
+)
 LANGUAGE plpgsql
 SECURITY DEFINER
 PARALLEL RESTRICTED
 SET search_path = pg_catalog, pg_temp
 AS $$
 DECLARE
-    v_expected_seq BIGINT := 1;
+    v_org_id VARCHAR(40);
+    v_guc_principal VARCHAR(40);
+    v_org_status VARCHAR(40);
+    v_expected_org_digest VARCHAR(80);
+    v_proj_status VARCHAR(40);
+    v_expected_proj_digest VARCHAR(80);
+    v_actor_is_admin BOOLEAN := FALSE;
+    v_cred_authorized BOOLEAN := FALSE;
+    v_genesis_instance_id VARCHAR(64);
+    v_active_key_id VARCHAR(64);
+    v_active_pubkey_b64 TEXT;
+    v_expected_target_digest VARCHAR(80);
+    v_proj_json TEXT;
+    v_signed_jcs TEXT;
+    v_expected_entry_sha256 VARCHAR(64);
+    v_head_seq BIGINT := 0;
+    v_head_sha256 VARCHAR(64);
 BEGIN
-    IF COALESCE(pg_catalog.current_setting('app.current_org_id', true), '') OPERATOR(pg_catalog.=) '' THEN
+    IF p_stage_mode IS NULL OR p_stage_mode NOT IN ('PREPARE_SLOT', 'STAGE_SIGNED') THEN
+        RAISE EXCEPTION 'invalid_witness_stage_mode'
+            USING ERRCODE = 'invalid_parameter_value';
+    END IF;
+
+    -- Gate 1: Active Tenant GUC, Active Tenant Actor Principal & Immutable Org Digest Binding
+    v_org_id := COALESCE(pg_catalog.current_setting('app.current_org_id', true), '');
+    IF v_org_id OPERATOR(pg_catalog.=) '' THEN
         RAISE EXCEPTION 'active_tenant_tx_required_for_witness_staging'
             USING ERRCODE = 'insufficient_privilege';
     END IF;
-    IF p_tombstone_kind NOT IN ('ORG_CRYPTO_SHREDDED', 'PROJECT_CRYPTO_SHREDDED', 'SUBJECT_SALT_ERASED', 'CREDENTIAL_REVOKED') THEN
+    v_guc_principal := COALESCE(pg_catalog.current_setting('app.current_principal_id', true), '');
+    IF p_actor_principal_id IS NULL OR p_actor_principal_id OPERATOR(pg_catalog.=) ''
+       OR (v_guc_principal OPERATOR(pg_catalog.<>) '' AND v_guc_principal OPERATOR(pg_catalog.<>) p_actor_principal_id) THEN
+        RAISE EXCEPTION 'actor_principal_mismatch_or_missing'
+            USING ERRCODE = 'insufficient_privilege';
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM tanpopo.principals pr
+         WHERE pr.id OPERATOR(pg_catalog.=) p_actor_principal_id
+           AND pr.org_id OPERATOR(pg_catalog.=) v_org_id
+           AND pr.scope_kind OPERATOR(pg_catalog.=) 'TENANT'
+           AND pr.status OPERATOR(pg_catalog.=) 'ACTIVE'
+    ) THEN
+        RAISE EXCEPTION 'unauthorized_or_inactive_tenant_actor'
+            USING ERRCODE = 'insufficient_privilege';
+    END IF;
+    SELECT o.status, o.witness_org_digest
+      INTO v_org_status, v_expected_org_digest
+      FROM tanpopo.organizations o
+     WHERE o.id OPERATOR(pg_catalog.=) v_org_id;
+    IF NOT FOUND OR p_org_id_digest IS DISTINCT FROM v_expected_org_digest THEN
+        RAISE EXCEPTION 'cross_tenant_witness_digest_mismatch'
+            USING ERRCODE = 'insufficient_privilege';
+    END IF;
+
+    -- Gate 2: Kind Allowlist, RBAC Role Binding, Four-Eyes Change Request, Target Tombstone State & 5D Legal Hold
+    v_actor_is_admin := EXISTS (
+        SELECT 1 FROM tanpopo.role_bindings rb
+         WHERE rb.org_id OPERATOR(pg_catalog.=) v_org_id
+           AND rb.principal_id OPERATOR(pg_catalog.=) p_actor_principal_id
+           AND rb.scope_kind OPERATOR(pg_catalog.=) 'TENANT'
+           AND rb.role_name IN ('ORG_OWNER', 'SECURITY_REVIEWER', 'TEAM_ADMIN')
+    );
+    IF p_tombstone_kind OPERATOR(pg_catalog.=) 'ORG_CRYPTO_SHREDDED' THEN
+        IF p_target_id IS DISTINCT FROM v_org_id OR p_project_id IS NOT NULL OR p_project_id_digest IS NOT NULL
+           OR p_target_ref_digest IS DISTINCT FROM v_expected_org_digest THEN
+            RAISE EXCEPTION 'org_shred_witness_target_digest_mismatch'
+                USING ERRCODE = 'insufficient_privilege';
+        END IF;
+        IF v_org_status NOT IN ('DELETING_FENCED', 'CRYPTO_SHREDDED_TOMBSTONED') THEN
+            RAISE EXCEPTION 'org_not_fenced_for_shred_witness'
+                USING ERRCODE = 'insufficient_privilege';
+        END IF;
+        IF NOT EXISTS (
+            SELECT 1 FROM tanpopo.role_bindings rb
+             WHERE rb.org_id OPERATOR(pg_catalog.=) v_org_id
+               AND rb.principal_id OPERATOR(pg_catalog.=) p_actor_principal_id
+               AND rb.scope_kind OPERATOR(pg_catalog.=) 'TENANT'
+               AND rb.role_name OPERATOR(pg_catalog.=) 'ORG_OWNER'
+        ) THEN
+            RAISE EXCEPTION 'org_owner_role_required_for_org_shred_witness'
+                USING ERRCODE = 'insufficient_privilege';
+        END IF;
+        IF p_change_request_id IS NULL OR NOT EXISTS (
+            SELECT 1 FROM tanpopo.admin_change_requests c
+             WHERE c.id OPERATOR(pg_catalog.=) p_change_request_id
+               AND c.org_id OPERATOR(pg_catalog.=) v_org_id
+               AND c.target_type OPERATOR(pg_catalog.=) 'ORGANIZATION'
+               AND c.target_id OPERATOR(pg_catalog.=) v_org_id
+               AND c.state IN ('APPROVED_EXECUTING', 'APPROVED_APPLIED', 'EXECUTED')
+               AND c.approver_principal_id IS NOT NULL
+               AND c.approver_principal_id OPERATOR(pg_catalog.<>) c.initiator_principal_id
+               AND EXISTS (
+                   SELECT 1 FROM tanpopo.role_bindings rbi
+                    WHERE rbi.org_id OPERATOR(pg_catalog.=) v_org_id
+                      AND rbi.principal_id OPERATOR(pg_catalog.=) c.initiator_principal_id
+                      AND rbi.role_name IN ('ORG_OWNER', 'SECURITY_REVIEWER')
+               )
+               AND EXISTS (
+                   SELECT 1 FROM tanpopo.role_bindings rba
+                    WHERE rba.org_id OPERATOR(pg_catalog.=) v_org_id
+                      AND rba.principal_id OPERATOR(pg_catalog.=) c.approver_principal_id
+                      AND rba.role_name IN ('ORG_OWNER', 'SECURITY_REVIEWER')
+               )
+        ) THEN
+            RAISE EXCEPTION 'four_eyes_approval_required_for_org_shred_witness'
+                USING ERRCODE = 'insufficient_privilege';
+        END IF;
+        IF EXISTS (
+            SELECT 1 FROM tanpopo.legal_hold_matters hm
+             WHERE hm.org_id OPERATOR(pg_catalog.=) v_org_id
+               AND hm.state IN ('DUAL_CUSTODY_ACTIVE', 'PERIODIC_REVIEW_DUE', 'RELEASE_PENDING_SECOND_APPROVER')
+        ) THEN
+            RAISE EXCEPTION 'legal_hold_blocks_org_shred_witness'
+                USING ERRCODE = 'insufficient_privilege';
+        END IF;
+    ELSIF p_tombstone_kind OPERATOR(pg_catalog.=) 'PROJECT_CRYPTO_SHREDDED' THEN
+        IF NOT v_actor_is_admin OR p_project_id IS NULL OR p_target_id IS DISTINCT FROM p_project_id THEN
+            RAISE EXCEPTION 'unauthorized_or_invalid_project_shred_witness'
+                USING ERRCODE = 'insufficient_privilege';
+        END IF;
+        SELECT p.status, p.witness_project_digest
+          INTO v_proj_status, v_expected_proj_digest
+          FROM tanpopo.projects p
+         WHERE p.org_id OPERATOR(pg_catalog.=) v_org_id
+           AND p.id OPERATOR(pg_catalog.=) p_project_id;
+        IF NOT FOUND OR p_project_id_digest IS DISTINCT FROM v_expected_proj_digest
+           OR p_target_ref_digest IS DISTINCT FROM v_expected_proj_digest
+           OR v_proj_status NOT IN ('DELETING_FENCED', 'CRYPTO_SHREDDED_TOMBSTONED') THEN
+            RAISE EXCEPTION 'project_not_fenced_or_digest_mismatch_for_witness'
+                USING ERRCODE = 'insufficient_privilege';
+        END IF;
+        IF p_change_request_id IS NULL OR NOT EXISTS (
+            SELECT 1 FROM tanpopo.admin_change_requests c
+             WHERE c.id OPERATOR(pg_catalog.=) p_change_request_id
+               AND c.org_id OPERATOR(pg_catalog.=) v_org_id
+               AND c.target_type OPERATOR(pg_catalog.=) 'PROJECT'
+               AND c.target_id OPERATOR(pg_catalog.=) p_project_id
+               AND c.state IN ('APPROVED_EXECUTING', 'APPROVED_APPLIED', 'EXECUTED')
+               AND c.approver_principal_id IS NOT NULL
+               AND c.approver_principal_id OPERATOR(pg_catalog.<>) c.initiator_principal_id
+        ) THEN
+            RAISE EXCEPTION 'four_eyes_approval_required_for_project_shred_witness'
+                USING ERRCODE = 'insufficient_privilege';
+        END IF;
+        IF EXISTS (
+            SELECT 1 FROM tanpopo.legal_hold_matters hm
+             WHERE hm.org_id OPERATOR(pg_catalog.=) v_org_id
+               AND hm.state IN ('DUAL_CUSTODY_ACTIVE', 'PERIODIC_REVIEW_DUE', 'RELEASE_PENDING_SECOND_APPROVER')
+               AND (hm.scoped_project_ids_jcs OPERATOR(pg_catalog.=) '[]'::jsonb
+                    OR hm.scoped_project_ids_jcs OPERATOR(pg_catalog.@>) pg_catalog.jsonb_build_array(p_project_id))
+        ) THEN
+            RAISE EXCEPTION 'legal_hold_blocks_project_shred_witness'
+                USING ERRCODE = 'insufficient_privilege';
+        END IF;
+    ELSIF p_tombstone_kind OPERATOR(pg_catalog.=) 'SUBJECT_SALT_ERASED' THEN
+        IF NOT v_actor_is_admin OR p_project_id IS NULL OR p_target_id IS NULL THEN
+            RAISE EXCEPTION 'unauthorized_or_invalid_subject_erasure_witness'
+                USING ERRCODE = 'insufficient_privilege';
+        END IF;
+        SELECT p.witness_project_digest
+          INTO v_expected_proj_digest
+          FROM tanpopo.projects p
+         WHERE p.org_id OPERATOR(pg_catalog.=) v_org_id
+           AND p.id OPERATOR(pg_catalog.=) p_project_id;
+        IF NOT FOUND OR p_project_id_digest IS DISTINCT FROM v_expected_proj_digest THEN
+            RAISE EXCEPTION 'subject_erasure_project_digest_mismatch'
+                USING ERRCODE = 'insufficient_privilege';
+        END IF;
+        IF NOT EXISTS (
+            SELECT 1 FROM tanpopo.vault_shred_requests s
+             WHERE s.org_id OPERATOR(pg_catalog.=) v_org_id
+               AND s.project_id OPERATOR(pg_catalog.=) p_project_id
+               AND s.scope_key OPERATOR(pg_catalog.=) ('SUBJECT:' || p_target_id)
+        ) THEN
+            RAISE EXCEPTION 'subject_shred_request_not_staged_in_org'
+                USING ERRCODE = 'insufficient_privilege';
+        END IF;
+        IF EXISTS (
+            SELECT 1 FROM tanpopo.legal_hold_custodians hc
+              JOIN tanpopo.legal_hold_matters hm
+                ON hm.org_id OPERATOR(pg_catalog.=) hc.org_id
+               AND hm.id OPERATOR(pg_catalog.=) hc.matter_id
+             WHERE hc.org_id OPERATOR(pg_catalog.=) v_org_id
+               AND hc.project_id OPERATOR(pg_catalog.=) p_project_id
+               AND hc.custodian_pseudonym OPERATOR(pg_catalog.=) p_target_id
+               AND hm.state IN ('DUAL_CUSTODY_ACTIVE', 'PERIODIC_REVIEW_DUE', 'RELEASE_PENDING_SECOND_APPROVER')
+        ) THEN
+            RAISE EXCEPTION 'legal_hold_blocks_subject_salt_erasure_witness'
+                USING ERRCODE = 'insufficient_privilege';
+        END IF;
+        v_expected_target_digest := 'hmac-sha256:' || pg_catalog.encode(
+            pg_catalog.sha256(pg_catalog.convert_to('tanpopo:witness:psu:v1:' || v_expected_org_digest || ':' || p_project_id || ':' || p_target_id, 'UTF8')),
+            'hex'
+        );
+        IF p_target_ref_digest IS DISTINCT FROM v_expected_target_digest THEN
+            RAISE EXCEPTION 'subject_target_ref_digest_mismatch'
+                USING ERRCODE = 'check_violation';
+        END IF;
+    ELSIF p_tombstone_kind OPERATOR(pg_catalog.=) 'CREDENTIAL_REVOKED' THEN
+        IF p_change_request_id IS NOT NULL OR p_target_id IS NULL THEN
+            RAISE EXCEPTION 'invalid_credential_revocation_witness_params'
+                USING ERRCODE = 'insufficient_privilege';
+        END IF;
+        IF p_project_id IS NOT NULL THEN
+            SELECT p.witness_project_digest INTO v_expected_proj_digest
+              FROM tanpopo.projects p
+             WHERE p.org_id OPERATOR(pg_catalog.=) v_org_id
+               AND p.id OPERATOR(pg_catalog.=) p_project_id;
+            IF NOT FOUND OR p_project_id_digest IS DISTINCT FROM v_expected_proj_digest THEN
+                RAISE EXCEPTION 'credential_project_digest_mismatch'
+                    USING ERRCODE = 'insufficient_privilege';
+            END IF;
+        ELSIF p_project_id_digest IS NOT NULL THEN
+            RAISE EXCEPTION 'unexpected_project_digest_on_org_credential'
+                USING ERRCODE = 'insufficient_privilege';
+        END IF;
+        v_cred_authorized := (
+            EXISTS (
+                SELECT 1 FROM tanpopo.virtual_keys vk
+                 WHERE vk.org_id OPERATOR(pg_catalog.=) v_org_id
+                   AND vk.id OPERATOR(pg_catalog.=) p_target_id
+                   AND vk.state OPERATOR(pg_catalog.=) 'REVOKED'
+                   AND (v_actor_is_admin OR (
+                        vk.owner_principal_id OPERATOR(pg_catalog.=) p_actor_principal_id
+                        AND EXISTS (
+                            SELECT 1 FROM tanpopo.role_bindings rbd
+                             WHERE rbd.org_id OPERATOR(pg_catalog.=) v_org_id
+                               AND rbd.principal_id OPERATOR(pg_catalog.=) p_actor_principal_id
+                               AND rbd.role_name OPERATOR(pg_catalog.=) 'DEVELOPER'
+                        )
+                   ))
+            )
+            OR EXISTS (
+                SELECT 1 FROM tanpopo.admin_api_tokens atok
+                 WHERE atok.org_id OPERATOR(pg_catalog.=) v_org_id
+                   AND atok.scope_kind OPERATOR(pg_catalog.=) 'TENANT'
+                   AND atok.id OPERATOR(pg_catalog.=) p_target_id
+                   AND atok.state OPERATOR(pg_catalog.=) 'REVOKED'
+                   AND (v_actor_is_admin OR atok.principal_id OPERATOR(pg_catalog.=) p_actor_principal_id)
+            )
+            OR (v_actor_is_admin AND EXISTS (
+                SELECT 1 FROM tanpopo.scim_tokens stok
+                 WHERE stok.org_id OPERATOR(pg_catalog.=) v_org_id
+                   AND stok.id OPERATOR(pg_catalog.=) p_target_id
+                   AND stok.state OPERATOR(pg_catalog.=) 'REVOKED'
+            ))
+        );
+        IF NOT v_cred_authorized THEN
+            RAISE EXCEPTION 'credential_not_revoked_in_org_or_actor_unauthorized'
+                USING ERRCODE = 'insufficient_privilege';
+        END IF;
+        v_expected_target_digest := 'hmac-sha256:' || pg_catalog.encode(
+            pg_catalog.sha256(pg_catalog.convert_to('tanpopo:witness:cred:v1:' || v_expected_org_digest || ':' || p_target_id, 'UTF8')),
+            'hex'
+        );
+        IF p_target_ref_digest IS DISTINCT FROM v_expected_target_digest THEN
+            RAISE EXCEPTION 'credential_target_ref_digest_mismatch'
+                USING ERRCODE = 'check_violation';
+        END IF;
+    ELSE
         RAISE EXCEPTION 'system_tombstone_kind_forbidden_for_tenant_pool: %', p_tombstone_kind
             USING ERRCODE = 'insufficient_privilege';
     END IF;
-    IF p_org_id_digest IS NULL OR p_org_id_digest !~ '^hmac-sha256:[0-9a-f]{64}$' THEN
-        RAISE EXCEPTION 'invalid_tenant_org_id_digest'
+
+    -- Verify Genesis Anchor & Active 32-Byte Ed25519 Key Lineage Before Acquiring Terminal Leaf Lock
+    SELECT g.instance_id
+      INTO v_genesis_instance_id
+      FROM tanpopo.tombstone_witness_entries g
+     WHERE g.witness_seq OPERATOR(pg_catalog.=) 1
+       AND g.tombstone_kind OPERATOR(pg_catalog.=) 'WITNESS_GENESIS_ANCHOR';
+    IF NOT FOUND OR v_genesis_instance_id !~ '^[A-Za-z0-9_.:-]+$' THEN
+        RAISE EXCEPTION 'missing_or_invalid_witness_genesis_anchor'
+            USING ERRCODE = 'integrity_constraint_violation';
+    END IF;
+    SELECT COALESCE(k.payload_jcs_json OPERATOR(pg_catalog.->>) 'new_ed25519_key_id', k.ed25519_key_id),
+           COALESCE(k.payload_jcs_json OPERATOR(pg_catalog.->>) 'new_ed25519_pubkey_b64', k.payload_jcs_json OPERATOR(pg_catalog.->>) 'ed25519_pubkey_b64', '')
+      INTO v_active_key_id, v_active_pubkey_b64
+      FROM tanpopo.tombstone_witness_entries k
+     WHERE k.tombstone_kind IN ('WITNESS_GENESIS_ANCHOR', 'WITNESS_KEY_ROTATED', 'WITNESS_KEY_EMERGENCY_RECOVERY')
+     ORDER BY k.witness_seq DESC
+     LIMIT 1;
+    IF v_active_key_id !~ '^[A-Za-z0-9_.:-]+$' OR v_active_pubkey_b64 !~ '^[A-Za-z0-9+/]{43}=$'
+       OR pg_catalog.octet_length(pg_catalog.decode(v_active_pubkey_b64, 'base64')) OPERATOR(pg_catalog.<>) 32 THEN
+        RAISE EXCEPTION 'invalid_active_witness_ed25519_pubkey_lineage'
+            USING ERRCODE = 'integrity_constraint_violation';
+    END IF;
+
+    IF p_stage_mode OPERATOR(pg_catalog.=) 'PREPARE_SLOT' THEN
+        PERFORM pg_catalog.pg_advisory_xact_lock(7482910455182901::bigint);
+        SELECT w.witness_seq, w.entry_jcs_sha256
+          INTO v_head_seq, v_head_sha256
+          FROM tanpopo.tombstone_witness_entries w
+         ORDER BY w.witness_seq DESC
+         LIMIT 1;
+        RETURN QUERY SELECT 0::bigint, (v_head_seq + 1), v_head_sha256, v_genesis_instance_id, v_active_key_id, v_active_pubkey_b64;
+        RETURN;
+    END IF;
+
+    -- Gate 3 (STAGE_SIGNED): Zero-PII Payload, 64-Byte Ed25519 Signature Encoding, Key Lineage & Exact RFC 8785 JCS SHA-256
+    IF p_payload_jcs_json IS NULL OR p_payload_jcs_json OPERATOR(pg_catalog.<>) '{}'::jsonb THEN
+        RAISE EXCEPTION 'non_empty_tenant_witness_payload_forbidden'
             USING ERRCODE = 'check_violation';
     END IF;
+    IF p_instance_id IS DISTINCT FROM v_genesis_instance_id THEN
+        RAISE EXCEPTION 'witness_instance_id_mismatch'
+            USING ERRCODE = 'integrity_constraint_violation';
+    END IF;
+    IF p_ed25519_key_id IS DISTINCT FROM v_active_key_id THEN
+        RAISE EXCEPTION 'untrusted_or_retired_witness_key_id: %', p_ed25519_key_id
+            USING ERRCODE = 'insufficient_privilege';
+    END IF;
+    IF p_ed25519_sig_b64 IS NULL OR p_ed25519_sig_b64 !~ '^[A-Za-z0-9+/]{86}==$'
+       OR pg_catalog.octet_length(pg_catalog.decode(p_ed25519_sig_b64, 'base64')) OPERATOR(pg_catalog.<>) 64 THEN
+        RAISE EXCEPTION 'invalid_witness_ed25519_signature_encoding'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    IF p_witness_seq IS NULL OR p_witness_seq < 2 OR p_occurred_at_ms IS NULL OR p_max_fenced_generation IS NULL
+       OR p_max_fenced_generation < 1 OR p_prev_entry_sha256 IS NULL OR p_prev_entry_sha256 !~ '^[0-9a-f]{64}$' THEN
+        RAISE EXCEPTION 'invalid_witness_numeric_or_hash_fields'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    v_proj_json := CASE WHEN p_project_id_digest IS NULL THEN 'null' ELSE '"' || p_project_id_digest || '"' END;
+    v_signed_jcs := '{"ed25519_key_id":"' || p_ed25519_key_id
+        || '","ed25519_sig_b64":"' || p_ed25519_sig_b64
+        || '","instance_id":"' || p_instance_id
+        || '","max_fenced_generation":' || p_max_fenced_generation::text
+        || ',"occurred_at_ms":' || p_occurred_at_ms::text
+        || ',"org_id_digest":"' || p_org_id_digest
+        || '","payload_jcs":{},"prev_entry_sha256":"' || p_prev_entry_sha256
+        || '","project_id_digest":' || v_proj_json
+        || ',"target_ref_digest":"' || p_target_ref_digest
+        || '","tombstone_kind":"' || p_tombstone_kind
+        || '","witness_seq":' || p_witness_seq::text || '}';
+    v_expected_entry_sha256 := pg_catalog.encode(
+        pg_catalog.sha256(pg_catalog.convert_to(v_signed_jcs, 'UTF8')),
+        'hex'
+    );
+    IF p_entry_jcs_sha256 IS DISTINCT FROM v_expected_entry_sha256 THEN
+        RAISE EXCEPTION 'witness_entry_jcs_sha256_mismatch'
+            USING ERRCODE = 'check_violation';
+    END IF;
+
+    -- Gate 4: Terminal Leaf Lock (Level 7: pg_advisory_xact_lock) & Contiguous Hash-Chain Append (0 Sequence Consumed on Error)
     PERFORM pg_catalog.pg_advisory_xact_lock(7482910455182901::bigint);
-    SELECT COALESCE(pg_catalog.max(w.witness_seq), 0) + 1
-      INTO v_expected_seq
-      FROM tanpopo.tombstone_witness_entries w;
-    IF p_witness_seq OPERATOR(pg_catalog.<>) v_expected_seq THEN
-        RAISE EXCEPTION 'witness_sequence_gap_or_fork: expected %, got %', v_expected_seq, p_witness_seq
+    SELECT w.witness_seq, w.entry_jcs_sha256
+      INTO v_head_seq, v_head_sha256
+      FROM tanpopo.tombstone_witness_entries w
+     ORDER BY w.witness_seq DESC
+     LIMIT 1;
+    IF p_witness_seq OPERATOR(pg_catalog.<>) (v_head_seq + 1) THEN
+        RAISE EXCEPTION 'witness_sequence_gap_or_fork: expected %, got %', (v_head_seq + 1), p_witness_seq
             USING ERRCODE = 'serialization_failure';
+    END IF;
+    IF p_prev_entry_sha256 IS DISTINCT FROM v_head_sha256 THEN
+        RAISE EXCEPTION 'witness_prev_entry_sha256_chain_mismatch'
+            USING ERRCODE = 'integrity_constraint_violation';
     END IF;
     INSERT INTO tanpopo.tombstone_witness_entries (
         witness_seq, instance_id, prev_entry_sha256, entry_jcs_sha256, occurred_at_ms,
@@ -4799,9 +5185,9 @@ BEGIN
         p_tombstone_kind, p_org_id_digest, p_project_id_digest, p_target_ref_digest, p_max_fenced_generation,
         p_payload_jcs_json, p_ed25519_key_id, p_ed25519_sig_b64, 'PREPARED_PENDING_WITNESS'
     );
-    RETURN p_witness_seq;
+    RETURN QUERY SELECT p_witness_seq, (p_witness_seq + 1), p_entry_jcs_sha256, v_genesis_instance_id, v_active_key_id, v_active_pubkey_b64;
 END;
 $$;
-ALTER FUNCTION tanpopo.tanpopo_stage_tenant_tombstone_witness(BIGINT, VARCHAR, VARCHAR, VARCHAR, BIGINT, VARCHAR, VARCHAR, VARCHAR, VARCHAR, BIGINT, JSONB, VARCHAR, TEXT) OWNER TO tanpopo_definer;
-REVOKE ALL ON FUNCTION tanpopo.tanpopo_stage_tenant_tombstone_witness(BIGINT, VARCHAR, VARCHAR, VARCHAR, BIGINT, VARCHAR, VARCHAR, VARCHAR, VARCHAR, BIGINT, JSONB, VARCHAR, TEXT) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION tanpopo.tanpopo_stage_tenant_tombstone_witness(BIGINT, VARCHAR, VARCHAR, VARCHAR, BIGINT, VARCHAR, VARCHAR, VARCHAR, VARCHAR, BIGINT, JSONB, VARCHAR, TEXT) TO tanpopo_cp_tenant_app;
+ALTER FUNCTION tanpopo.tanpopo_stage_tenant_tombstone_witness(VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, BIGINT, VARCHAR, VARCHAR, VARCHAR, BIGINT, VARCHAR, VARCHAR, VARCHAR, VARCHAR, BIGINT, JSONB, VARCHAR, TEXT) OWNER TO tanpopo_definer;
+REVOKE ALL ON FUNCTION tanpopo.tanpopo_stage_tenant_tombstone_witness(VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, BIGINT, VARCHAR, VARCHAR, VARCHAR, BIGINT, VARCHAR, VARCHAR, VARCHAR, VARCHAR, BIGINT, JSONB, VARCHAR, TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION tanpopo.tanpopo_stage_tenant_tombstone_witness(VARCHAR, VARCHAR, VARCHAR, VARCHAR, VARCHAR, BIGINT, VARCHAR, VARCHAR, VARCHAR, BIGINT, VARCHAR, VARCHAR, VARCHAR, VARCHAR, BIGINT, JSONB, VARCHAR, TEXT) TO tanpopo_cp_tenant_app;

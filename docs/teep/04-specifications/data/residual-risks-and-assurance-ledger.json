@@ -3,7 +3,7 @@
   "reconciliation_rule": "SPEC-RECON-04 (Zero premature closures; GATE-REL-07 BLOCKED)",
   "gate_rel_07_status": "BLOCKED",
   "qa_005_status": "OPEN_INCOMPLETE_FOR_SCEN_E",
-  "obligation_count": 102,
+  "obligation_count": 103,
   "items": [
     {
       "id": "FND-001",
@@ -1012,10 +1012,21 @@
       "severity": "HIGH",
       "status": "OPEN",
       "epistemic_class": "POST_REMEDIATION_SELF_VERIFIED_ONLY",
-      "title": "Independent fresh-context post-remediation re-verification of TEEP-04 specification & contract deltas (CRITICAL-01..04, REQ-01..06, SEC-T04-01..09)",
-      "baseline_evidence": "Initial independent adversarial reviews completed by code-reviewer (fefd18e351f36586c7b34c7bfa1a5fc3) and security-auditor (5f4e695267b2f2660e945d7e8e5ea3b1); post-remediation verification performed sequentially by Gemini 4 Carbon High without subagent re-review per Founder quota directive.",
-      "target_specification_coverage": "All remediations programmatically verified via validate_teep04.py (SQLite STRICT + PG16.15 live RLS + openapi-typescript + ajv); independent fresh-context sign-off remains required before TEEP-05 / Gate G4 implementation merge.",
-      "required_verification_gate": "TEEP-04 Specification Review Gate / TEEP-05 Intake Independent Audit"
+      "title": "Independent fresh-context post-remediation re-verification of TEEP-04 specification & contract deltas (GPT6-LUNA-T04-01..04, CRITICAL-01..04, REQ-01..06, SEC-T04-01..10, and unrecovered pre-compaction subagent transcripts)",
+      "baseline_evidence": "Independent GPT-6 Luna audit of 680a5701 returned REQUEST_CHANGES across 4 findings (GPT6-LUNA-T04-01..04); pre-compaction subagent transcripts (fefd18e351f36586c7b34c7bfa1a5fc3, 5f4e695267b2f2660e945d7e8e5ea3b1) were not persisted prior to VM compaction (5 individual IDs recorded as UNRECOVERED_VERBATIM_TRANSCRIPT_POST_COMPACTION in DOC-15, never reconstructed as original); remediation executed sequentially by Gemini 4 Carbon High only per Founder directive.",
+      "target_specification_coverage": "All remediations programmatically verified via validate_teep04.py (stdlib sqlite3 STRICT + live PG16 FORCE RLS + Node Ed25519 + openapi-typescript + ajv + 58/58 oracle execution); independent fresh-context re-audit remains REQUIRED before TEEP-04 gate approval / TEEP-05 intake.",
+      "required_verification_gate": "TEEP-04 Specification Review Gate Independent Re-Audit"
+    },
+    {
+      "id": "RR-T04-CTV-01",
+      "category": "CONFORMANCE_RUNTIME_OBLIGATION",
+      "severity": "HIGH",
+      "status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "epistemic_class": "SPECIFICATION_ORACLE_EXECUTED_ONLY_0_PRODUCTION_RUNTIME",
+      "title": "Production Go/React/Wasm/Valkey/PostgreSQL runtime execution of all 58 TEEP-04 conformance vectors (CTV-*) and all 480 SCEN-E acceptance scenarios (AC-*)",
+      "baseline_evidence": "At TEEP-04 Specification Review Gate, 58/58 CTV-* vectors are registered, structurally_validated, and oracle_executed (18 live SQL+Ed25519, 6 ajv JSON Schema, 34 reference algorithm/crypto oracles), while 0/58 CTV-* and 0/480 SCEN-E AC-* are runtime_verified against production Go/React binaries because frozen RC9 (ac9ae87a) is untouched (GPT6-LUNA-T04-02).",
+      "target_specification_coverage": "Tracked with per-vector runtime_verified=false and per-AC runtime_verification_status='UNVERIFIED_IN_PRODUCTION_RUNTIME_PENDING_TEEP05' across conformance-test-vectors.json and specification-acceptance-criteria.json.",
+      "required_verification_gate": "Post-TEEP-05 Implementation Waves & Full v1.0.0 QA-005 Certification Gate"
     },
     {
       "id": "HYP-NFR-001",
