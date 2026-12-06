@@ -7,7 +7,7 @@
 - **Active Stage Gate:** **`STOPPED AT TEEP-04 — SPECIFICATION REVIEW GATE`** *(`RR-T04-REV-01` & `RR-T04-CTV-01` **`OPEN`**; `TEEP-05` not started; `GATE-REL-07` **`BLOCKED`**).*
 - **Machine-Readable Companion Registers:**
   - [`data/specification-acceptance-criteria.json`](./data/specification-acceptance-criteria.json) & [`.csv`](./data/specification-acceptance-criteria.csv) (`480` verbatim `TEEP-02C` `AC-*` scenarios + `12` `MAC-T04-*` mission gate criteria)
-  - [`data/review-findings-and-evidence-ledger.json`](./data/review-findings-and-evidence-ledger.json) & [`.csv`](./data/review-findings-and-evidence-ledger.csv) (`44` audited findings across `6` review/remediation passes + `13` verified git baseline SHAs)
+  - [`data/review-findings-and-evidence-ledger.json`](./data/review-findings-and-evidence-ledger.json) & [`.csv`](./data/review-findings-and-evidence-ledger.csv) (`44` audited findings across `6` review/remediation passes + `14` verified git baseline SHAs)
   - [`data/historical-gap-reassessment-matrix.json`](./data/historical-gap-reassessment-matrix.json) & [`.csv`](./data/historical-gap-reassessment-matrix.csv) (exhaustive forensic search record + `5`-dimension specification & contract reassessment compensating for the `5` unrecoverable pre-compaction subagent transcript items)
   - [`validation/conformance-execution-report.json`](./validation/conformance-execution-report.json) & [`validation/remediation-progress-checkpoint.json`](./validation/remediation-progress-checkpoint.json)
 
@@ -30,6 +30,7 @@
 | `680a57017b0985d5fe050181f46f97dede64f540` | `TEEP_04_PR53_INITIAL_DELIVERY` | `true` | Initial TEEP-04 Specification Package on develop (PR #53) audited by independent GPT-6 Luna -> REQUEST_CHANGES |
 | `3f79b3ac061b8d39aaf41a89f266209e51940336` | `TEEP_04_PASS_4A_REMEDIATION` | `true` | Initial Pass-4 remediation commit on develop prior to CI git-var guard and Independent Luna Re-verification |
 | `fb11ac041ae8205e8c3c220b292787ac43ba207e` | `TEEP_04_LUNA_REVERIFICATION_TARGET` | `true` | Independent GPT-6 Luna Re-verification checkpoint (verdict REQUEST_CHANGES: T04-04 PASS, T04-01 FAIL, T04-02/03 PARTIAL, validator reproducibility) |
+| `3ae1da3231ec59be51a57de6174a867393c035e0` | `TEEP_04_PASS_5_ARCHITECTURAL_REMEDIATION` | `true` | Pass-5 architectural & specification remediation commit on develop (in-DB RFC 8032 Ed25519 + SHA-256 caller preimage, 4-axis input-driven conformance suite, forensic search + 5D surface reassessment) |
 
 ---
 

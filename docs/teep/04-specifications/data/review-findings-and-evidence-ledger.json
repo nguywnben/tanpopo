@@ -80,6 +80,12 @@
       "role": "TEEP_04_LUNA_REVERIFICATION_TARGET",
       "reachable_from_head": true,
       "description": "Independent GPT-6 Luna Re-verification checkpoint (verdict REQUEST_CHANGES: T04-04 PASS, T04-01 FAIL, T04-02/03 PARTIAL, validator reproducibility)"
+    },
+    {
+      "commit_sha": "3ae1da3231ec59be51a57de6174a867393c035e0",
+      "role": "TEEP_04_PASS_5_ARCHITECTURAL_REMEDIATION",
+      "reachable_from_head": true,
+      "description": "Pass-5 architectural & specification remediation commit on develop (in-DB RFC 8032 Ed25519 + SHA-256 caller preimage, 4-axis input-driven conformance suite, forensic search + 5D surface reassessment)"
     }
   ],
   "finding_count": 44,
