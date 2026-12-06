@@ -174,11 +174,11 @@ def check_files_and_governance() -> dict:
                     raise AssertionError(f"CSV file has no data rows: {rel}")
             checked_files.append(rel)
 
-    # Check git identity (enforced locally; skipped cleanly in detached CI runners unless configured)
-    author_ident = run_cmd(["git", "var", "GIT_AUTHOR_IDENT"]).strip()
-    committer_ident = run_cmd(["git", "var", "GIT_COMMITTER_IDENT"]).strip()
+    # Check git identity (enforced locally; skipped cleanly on unconfigured detached CI runners)
     expected_prefix = "Nguyễn Công Ben <nben940665@gmail.com>"
     if os.environ.get("GITHUB_ACTIONS") != "true":
+        author_ident = run_cmd(["git", "var", "GIT_AUTHOR_IDENT"]).strip()
+        committer_ident = run_cmd(["git", "var", "GIT_COMMITTER_IDENT"]).strip()
         if not author_ident.startswith(expected_prefix) or not committer_ident.startswith(expected_prefix):
             raise AssertionError(f"Git identity mismatch: author={author_ident!r}, committer={committer_ident!r}")
 
