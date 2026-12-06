@@ -4,7 +4,7 @@
 |---|---|
 | **ADR ID** | `ADR-CAND-26A` |
 | **Upstream Decision ID** | `DEC-CAND-26` *(Parent Technical Decision ID, decomposed into `ADR-CAND-26A` & `ADR-CAND-26B` — implementing locked Strategic Decision `DEC-CAND-05=A`)* |
-| **Status** | **`PROPOSED — Awaiting Founder & Coordinator Approval at TEEP-03 Architecture Review Gate`** |
+| **Status** | **`ACCEPTED_AT_TEEP_03_GATE (DEC-100, 2026-12-01 — Governing TEEP-04 Formal Specifications)`** |
 | **Date** | `2026-11-29` |
 | **Mission / Branch** | `TEEP-03` (`planning/teep-03-architecture`) |
 | **Impacted Features (`SCEN-E`)** | `FEAT-083`, `FEAT-085` *(plus protocol & lineage alignment across `FEAT-084`, `FEAT-086`, `FEAT-087`)* |

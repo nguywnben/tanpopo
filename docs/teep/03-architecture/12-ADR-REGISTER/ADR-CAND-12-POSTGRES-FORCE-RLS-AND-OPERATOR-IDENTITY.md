@@ -3,7 +3,7 @@
 - **ADR ID:** `ADR-CAND-12`
 - **Upstream Decision ID:** `DEC-CAND-12` (`OQ-12` — PostgreSQL `FORCE RLS` & Instance-Operator Identity Architecture (`ARCH-OBS-01` & `FND-001`))
 - **Constrained By Locked Strategic Decisions:** `DEC-CAND-01=A` (`100% Apache-2.0`), `DEC-CAND-02=SCEN-E` (`153/153` features)
-- **Status:** **`PROPOSED — Awaiting Founder & Coordinator Approval at TEEP-03 Architecture Review Gate`**
+- **Status:** **`ACCEPTED_AT_TEEP_03_GATE (DEC-100, 2026-12-01 — Governing TEEP-04 Formal Specifications)`**
 - **Mission & Branch:** `TEEP-03` · `planning/teep-03-architecture`
 - **Impacted Features (`5` Primary + `2` Companion):** `FEAT-059`, `FEAT-060`, `FEAT-070`, `FEAT-074`, `FEAT-095` *(plus `FEAT-058`, `FEAT-114`)*
 - **Architectural Enablers:** `ARCH-006` (Incremental `ConfigSnapshot` Deltas), `ARCH-010` (`audit_chain_heads` & `audit_partition_seals`), `ARCH-011` (`tanpopo_definer` Hardened `SECURITY DEFINER` Functions, Role-Separated Pools & PG Index Pack), `ARCH-016` (Partitioned Outbox Claiming)
@@ -103,28 +103,34 @@ Executed against an isolated ephemeral **`PostgreSQL 16.15 (Ubuntu 16.15-0ubuntu
    - At startup (`before CheckServingReady()`), every configured pool (`dp`, `cp_tenant`, `cp_ops`) fails closed if `rolsuper`, `rolbypassrls`, `rolcreaterole`, `rolcreatedb`, or `rolinherit` is `true`, if `has_database_privilege(current_user, current_database(), 'TEMP')` is `true`, if `pg_has_role(current_user, 'tanpopo_definer', 'MEMBER')` is `true`, or if `tanpopo_definer.rolcanlogin` is `true`.
    - Every `pgxpool.Config` registers `AfterRelease` executing `DISCARD ALL` (or `RESET ALL; DEALLOCATE ALL` under transaction-pooled proxies) and sets `statement_timeout` + `lock_timeout`, guaranteeing `0` residual `app.*` GUCs across pooled borrows.
 
-### 4.2 Mandatory `SECURITY DEFINER` Function Hardening Contract (`8`-Function Allowlist)
+### 4.2 Mandatory `SECURITY DEFINER` Function Hardening Contract (`14`-Function Allowlist)
 
-Every function in the `8`-function allowlist MUST satisfy **all `8` compile-time & CI-checked invariants** (`enforced by scripts/ci/check.go --rls-definer-allowlist`):
+Every function in the `14`-function allowlist MUST satisfy **all `8` compile-time & CI-checked invariants** (`enforced by scripts/ci/check.go --rls-definer-allowlist`):
 1. Explicit schema placement (`CREATE FUNCTION tanpopo.tanpopo_<name>(...)`).
 2. **`SECURITY DEFINER`** owned by `tanpopo_definer` (`NOLOGIN BYPASSRLS`).
 3. **`SET search_path = pg_catalog, pg_temp`** (per PostgreSQL 16 `CREATE FUNCTION` security guidance: `pg_catalog` searched first, `pg_temp` searched last so temporary objects can never shadow system catalogs, and `public` **excluded completely**).
 4. **100% Schema-Qualified Identifiers & Operators:** Every table is referenced as `tanpopo.<table_name>`, every built-in function as `pg_catalog.<fn>`, and every comparison operator inside predicates as **`OPERATOR(pg_catalog.=)`** / `OPERATOR(pg_catalog.<=)`.
-5. **`STRICT` (`RETURNS NULL ON NULL INPUT`) + `PARALLEL RESTRICTED`** (`prevents parallel worker GUC bypasses and short-circuits NULL inputs before body execution`).
+5. **`PARALLEL RESTRICTED`** (`and STRICT on all non-nullable-arg locators/counters; explicit NOT NULL validation on nullable-project witness stager #14`).
 6. **Zero Dynamic SQL:** `LANGUAGE sql` or static `LANGUAGE plpgsql` **without** `EXECUTE` string interpolation.
 7. **`REVOKE ALL ON FUNCTION ... FROM PUBLIC`** followed by explicit per-role `GRANT EXECUTE` solely to the minimum required role(s) below (**never** relying on caller-settable `app.is_instance_operator` GUCs for privilege gating!).
-8. **Zero Secret or Payload Columns Returned:** Returns **only** `BIGINT` counts, global kill-switch metadata, or `(org_id)` routing locators.
+8. **Zero Secret or Payload Columns Returned:** Returns **only** `BIGINT` counts/sequences, global kill-switch metadata, or `(org_id)` / scope routing locators.
 
 | # | Audited Function (`SCHEMA tanpopo`) | Granted Runtime Role(s) | Exact Return Signature & Security Invariant |
 |---|---|---|---|
-| `1` | `tanpopo_count_kek_dependents(p_kek_id TEXT)` | **`tanpopo_cp_ops_app` ONLY** | Asserts `COALESCE(pg_catalog.current_setting('app.current_org_id', true), '') OPERATOR(pg_catalog.=) ''`; pairs with `tanpopo.vault_kek_registry` `FOR UPDATE` state lock (`'STAGED' -> 'ACTIVE_PRIMARY' -> 'DECRYPT_ONLY_REWRAPPING' -> 'RETIRED_SCRUBBED'`); returns `BIGINT` count across `tanpopo.org_encryption_keys` + active `tanpopo.backup_envelope_manifests` (`0` rows leaked). |
-| `2` | `tanpopo_lookup_login_candidates(p_identifier_hmac BYTEA)` | `tanpopo_cp_tenant_app`, `tanpopo_cp_ops_app` | Queries `tanpopo.principal_login_directory` (`HMAC-SHA256` blind index) returning `TABLE(principal_id TEXT, scope_kind TEXT, org_id TEXT)` (`LIMIT 32`; `0` Argon2id hashes or MFA secrets returned; password/MFA check runs inside `SetOrgRLSTx(org_id)` or `withSystemPrincipalTx` with constant-time dummy Argon2id verification on `0` matches per `BRULE-030`). |
-| `3` | `tanpopo_lookup_enrollment_org(p_token_or_cert_sha256 BYTEA)` | `tanpopo_dp_app`, `tanpopo_cp_tenant_app` | Resolves `pat_tp_*`, `sak_tp_*`, `scim_tp_*`, OAuth, or Fleet/WIF token `SHA-256` digest to `TABLE(org_id TEXT, credential_kind TEXT)` in `O(1)` (`0` verifiers returned; targeting `FND-012`). |
-| `4` | `tanpopo_claim_pending_outbox_orgs(p_queue_kind TEXT, p_now_ms BIGINT, p_limit INT)` | `tanpopo_cp_tenant_app` | Clamps `p_limit <= 256`; uses partial indexes on outbox/batch/TTL queues to return `TABLE(org_id TEXT)` with ready work; row claiming executes strictly inside `SetOrgRLSTx(org_id)` (`FOR UPDATE SKIP LOCKED`, targeting `FND-009`). |
-| `5` | `tanpopo_list_active_global_killswitches()` | `tanpopo_dp_app`, `tanpopo_cp_tenant_app`, `tanpopo_cp_ops_app` | Returns `TABLE(target_kind TEXT, target_id TEXT, reason_code TEXT, updated_at_ms BIGINT)` for global emergency extension/model containment (`FND-008`, `BRULE-051`). |
-| `6` | `tanpopo_count_extension_dependents(p_package_id TEXT, p_version TEXT)` | **`tanpopo_cp_ops_app` ONLY** | Asserts empty `app.current_org_id`; returns `BIGINT` cross-org reference count (`0` tenant names leaked) before purging unreferenced global `.tpkg` cache entries. |
-| `7` | `tanpopo_count_adapter_or_model_dependents(p_entity_kind TEXT, p_entity_id TEXT)` | **`tanpopo_cp_ops_app` ONLY** | Asserts empty `app.current_org_id`; returns `BIGINT` cross-org binding count before retiring a global catalog/adapter entry. |
-| `8` | `tanpopo_list_expired_rotation_orgs(p_now_ms BIGINT, p_limit INT)` | `tanpopo_cp_tenant_app` | Clamps `p_limit <= 256`; returns `TABLE(org_id TEXT)` with due automatic rotation schedules (`FEAT-059`, `065`), after which rotation runs inside `SetOrgRLSTx(org_id)`. |
+| `1` | `tanpopo_count_kek_dependents(p_kek_id VARCHAR)` | **`tanpopo_cp_ops_app` ONLY** | Asserts empty `app.current_org_id`; returns `BIGINT` count across `tanpopo.org_encryption_keys` + passed `tanpopo.backup_verification_runs` (`0` rows leaked; `FND-001`). |
+| `2` | `tanpopo_lookup_login_candidates(p_email_hmac BYTEA)` | `tanpopo_cp_tenant_app`, `tanpopo_cp_ops_app` | Queries `tanpopo.principal_login_directory` (`HMAC-SHA256` blind index) returning `TABLE(principal_id, scope_kind, org_id)` (`LIMIT 32`; `0` Argon2id/MFA secrets returned). |
+| `3` | `tanpopo_lookup_enrollment_org(p_token_hash BYTEA)` | `tanpopo_dp_app`, `tanpopo_cp_tenant_app`, `tanpopo_cp_ops_app` | Plane-isolated digest locator (`tanpopo_dp_app` resolves only `VIRTUAL_KEY`; `cp_*` resolves `MEMBER_ENROLLMENT`, `PAT`/`SAK`, `SCIM_TOKEN`; `0` verifiers returned). |
+| `4` | `tanpopo_list_active_global_killswitches()` | `tanpopo_dp_app`, `tanpopo_cp_tenant_app`, `tanpopo_cp_ops_app` | Returns active `SYSTEM` (`org_id IS NULL`) emergency kill-switches (`FND-008`, `BRULE-051`). |
+| `5` | `tanpopo_count_extension_dependents(p_package_id VARCHAR, p_installation_id VARCHAR)` | **`tanpopo_cp_ops_app` ONLY** | Asserts empty `app.current_org_id`; returns `BIGINT` cross-org reference count (`0` tenant names leaked). |
+| `6` | `tanpopo_count_adapter_or_model_dependents(p_entity_kind VARCHAR, p_entity_id VARCHAR)` | **`tanpopo_cp_ops_app` ONLY** | Asserts empty `app.current_org_id`; counts non-`DELETED` bindings via leading partial indexes before retiring global catalog/adapter entries. |
+| `7` | `tanpopo_claim_pending_outbox_orgs(p_queue_kind VARCHAR, p_now_ms BIGINT, p_limit INT)` | `tanpopo_dp_app`, `tanpopo_cp_tenant_app`, `tanpopo_cp_ops_app` | Clamps `p_limit <= 256`; starvation-free locator across `'WEBHOOK_OUTBOX'`, `'ROLLUP_DIRTY'`, `'BATCH_JOBS'`, `'MEDIA_JOBS'`, `'LEASE_QUARANTINE'`, and `'TTL_CLEANUP'` (`FND-005`, `FND-009`). |
+| `8` | `tanpopo_list_expired_rotation_orgs(p_now_ms BIGINT, p_limit INT)` | `tanpopo_cp_tenant_app`, `tanpopo_cp_ops_app` | Clamps `p_limit <= 256`; starvation-free reaper locator filtering out terminal `EXPIRED`/`REVOKED` `virtual_keys` (`FND-002`). |
+| `9` | `tanpopo_list_changelog_org_deltas(p_since_epoch BIGINT, p_limit INT)` | `tanpopo_dp_app`, `tanpopo_cp_tenant_app`, `tanpopo_cp_ops_app` | Cold-boot active `organizations` bootstrap (`p_since_epoch <= 0`) + monotonic `config_changelog` delta feed including `org_id IS NULL` global epochs (`ARCH-006`). |
+| `10` | `tanpopo_resolve_admin_session(p_session_token_sha256 BYTEA)` | `tanpopo_cp_tenant_app`, `tanpopo_cp_ops_app` | Pre-auth `__Host-tanpopo_session` digest -> `(session_id, scope_kind, org_id, principal_id)` locator (`0` CSRF secrets returned). |
+| `11` | `tanpopo_resolve_oauth_state(p_state VARCHAR)` | `tanpopo_cp_tenant_app` | Pre-auth OIDC / SAML `state` / `InResponseTo` -> `(session_id, org_id, target_kind, target_id)` locator (`0` PKCE verifiers returned). |
+| `12` | `tanpopo_resolve_wif_policy(p_issuer_url TEXT, p_audience VARCHAR)` | `tanpopo_dp_app`, `tanpopo_cp_tenant_app` | Pre-auth `/v1/sts/token` Workload Identity trust-policy `(policy_id, org_id, project_id)` locator. |
+| `13` | `tanpopo_resolve_saml_idp(p_org_slug VARCHAR, p_idp_slug VARCHAR)` | `tanpopo_cp_tenant_app` | Pre-auth tenant-namespaced `/admin/v1/auth/saml/{orgSlug}/{idpSlug}/*` `(org_id, idp_id)` locator. |
+| `14` | `tanpopo_stage_tenant_tombstone_witness(...)` | `tanpopo_cp_tenant_app` | Appends tenant-scoped `PREPARED_PENDING_WITNESS` rows inside an active `app.current_org_id` transaction without exposing global `tombstone_witness_entries` reads/updates. |
 
 ### 4.3 Decoupled `SYSTEM` Principal Identity, Strong Operator Auth & Multi-Org `role_bindings` (`FND-007`)
 

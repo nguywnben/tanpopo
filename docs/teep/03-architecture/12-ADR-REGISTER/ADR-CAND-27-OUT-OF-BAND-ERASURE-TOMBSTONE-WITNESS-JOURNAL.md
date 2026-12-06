@@ -4,7 +4,7 @@
 |---|---|
 | **ADR ID** | `ADR-CAND-27` |
 | **Upstream Decision ID** | **Net-New `TEEP-03` Architectural Decision** *(Surfaced by the **PITR Tombstone Paradox** during `TEEP-03` evaluation of `DEC-CAND-16`, `DEC-CAND-24`, `BRULE-033`, `BRULE-055` & `COND-PO-02`)* |
-| **Status** | **`PROPOSED — Awaiting Founder & Coordinator Approval at TEEP-03 Architecture Review Gate`** |
+| **Status** | **`ACCEPTED_AT_TEEP_03_GATE (DEC-100, 2026-12-01 — Governing TEEP-04 Formal Specifications)`** |
 | **Date** | `2026-12-01` |
 | **Mission / Branch** | `TEEP-03` (`planning/teep-03-architecture`) |
 | **Impacted Features (`SCEN-E`)** | `FEAT-059`, `FEAT-065`, `FEAT-067`, `FEAT-074`, `FEAT-096`, `FEAT-135` *(plus restore-gate coupling with `FEAT-095` `/readyz`, `FEAT-073` Four-Eyes recovery & `ADR-CAND-21` rollback)* |
@@ -75,9 +75,9 @@ Every entry is a canonical `RFC 8785 JCS` object chained via `SHA-256` from `seq
   "prev_entry_sha256": "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b",
   "occurred_at_ms": 1795916400000,
   "tombstone_kind": "SUBJECT_SALT_ERASED",
-  "org_id_digest": "sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
-  "project_id_digest": "sha256:4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce",
-  "target_ref_digest": "psu_8a4c92e10f73b44d19c0a2e5f6789012",
+  "org_id_digest": "hmac-sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+  "project_id_digest": "hmac-sha256:4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce",
+  "target_ref_digest": "hmac-sha256:8a4c92e10f73b44d19c0a2e5f67890128a4c92e10f73b44d19c0a2e5f6789012",
   "max_fenced_generation": 3,
   "ed25519_key_id": "wit_v2_01j9...",
   "ed25519_sig_b64": "base64..."

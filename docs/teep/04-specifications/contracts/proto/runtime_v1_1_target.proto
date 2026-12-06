@@ -1,0 +1,620 @@
+// Copyright 2026 The Tanpopo Authors. Licensed under Apache-2.0.
+// Canonical Host-Guest & Sidecar Runtime Contract v1.1 Target Specification (TEEP-04 / ADR-CAND-08 / ADR-CAND-11 / CONF-T03-03).
+// Backward-Compatibility & Security Invariants:
+//   1. Preserves 100% of RC9 proto/tanpopo/extension/v1/runtime.proto RPCs, enums, messages, and field tags verbatim.
+//   2. Zero Raw Secrets in Tier-1/Tier-2 Guest Memory (scoped_secret_unseal is strictly absent from Tier-2 Wasm).
+//   3. Out-of-Band Multimodal Streaming: Payloads > 64 KiB stay outside 16 MiB Wasm linear memory via BlobRef ("blob_ref://...") and tanpopo_host_v1.blob_read_range.
+//   4. DEC-004 Enforcement: Host Blind Broker unconditionally rejects "Cookie" and "Set-Cookie" in CredentialInjectInstruction.field_name
+//      and strips Set-Cookie/Cookie echoes from inbound upstream responses.
+//   5. CONF-T03-03 Zero-Float FinOps Bridge: MediaUsage tags 3..4 (double audio_*_seconds) are marked [deprecated = true];
+//      ABI >= 1.1 guests MUST populate integer/string tags 7..12 only (non-zero/-0.0/NaN/Inf bits in tags 3..4 fail closed at Host boundary).
+
+syntax = "proto3";
+
+package tanpopo.extension.v1;
+
+option go_package = "github.com/nguywnben/tanpopo/gen/proto/extension/v1;extensionv1";
+
+// ExtensionRuntimeService defines the canonical contract between Tanpopo Host Core
+// and isolated extensions across Tier-2 (wazero Wasm ABI v1.0/v1.1) and Tier-3 (ConnectRPC over UDS / mTLS)
+// covering all 12 canonical extension categories (REC-02B-04; Category #12 SOLUTION_PACK is pure-declarative Tier-1).
+service ExtensionRuntimeService {
+  // ==================== PRESERVED RC9 ABI v1.0 RPCs (VERBATIM) ====================
+
+  // Phase 1 of two-phase blind connection validation: Guest constructs an upstream HTTP probe without opening sockets or reading raw secrets.
+  rpc BuildValidationProbe(ValidationProbeInput) returns (UpstreamHttpSpec);
+
+  // Phase 2 of two-phase blind connection validation: Host executes the probe via BlindBroker + SSRFGuard and passes the sanitized response back to Guest.
+  rpc VerifyValidationResult(ValidationResultInput) returns (ValidationVerdict);
+
+  // Transforms a normalized inference request envelope into an upstream HTTP specification (Guest NEVER receives raw API keys or > 64 KiB inline blobs).
+  rpc TransformRequest(TransformRequestInput) returns (UpstreamHttpSpec);
+
+  // Transforms a non-streaming upstream HTTP response (chat stream=false, responses, embeddings, rerank) into a canonical normalized response.
+  rpc TransformResponse(TransformResponseInput) returns (NormalizedInferenceResponse);
+
+  // Incrementally transforms upstream SSE / chunked stream frames without full-stream buffering (<= 5 ms deadline ceiling per chunk — TARGET / UNVERIFIED).
+  rpc TransformStreamChunk(StreamChunkInput) returns (StreamChunkOutput);
+
+  // Maps upstream HTTP failure responses onto Tanpopo's canonical SM-02 / SM-04 state-machine error taxonomy.
+  rpc NormalizeError(NormalizeErrorInput) returns (CanonicalProviderError);
+
+  // Extracts multi-dimensional token and media usage counters and classifies settlement accuracy (EXACT, ESTIMATED, UNMETERED_FLAGGED).
+  rpc ExtractUsage(ExtractUsageInput) returns (NormalizedUsage);
+
+  // Inspects a lossless /native/{dialect}/{upstreamPath} request to extract routing hints (model, stream flag, required capabilities) without mutating body bytes.
+  rpc InspectNativeRequest(NativeRequestInput) returns (NativeRoutingHints);
+
+  // Evaluates policy filters or PII/content guardrails at pre-request or post-response hook stages.
+  rpc EvaluateGuardrail(GuardrailInput) returns (GuardrailVerdict);
+
+  // Signals per-request scratch resource release upon client disconnect or deadline expiry (Host tears down upstream sockets directly in < 500 ms — TARGET / UNVERIFIED).
+  rpc CancelExecution(CancelExecutionSignal) returns (CancelAck);
+
+  // ==================== ADDITIVE ABI v1.1 CATEGORY RPCs (REC-02B-04 #1..#11; #12 SOLUTION_PACK IS TIER-1 DECLARATIVE) ====================
+
+  // Category #1 (PROVIDER_ADAPTER — FEAT-019): Multi-step authenticated entitlement & model capability discovery via Host BlindBroker.
+  rpc DiscoverModels(DiscoverModelsInput) returns (DiscoverModelsOutput);
+
+  // Category #2 (AUTH_PROVIDER — FEAT-061..064): Evaluates custom IdP claim normalization, SAML/OIDC assertion mapping, or WIF subject projection (FAIL_CLOSED).
+  rpc EvaluateAuth(EvaluateAuthInput) returns (EvaluateAuthOutput);
+
+  // Category #3 (ROUTING_STRATEGY — FEAT-028): Scores already governance-approved candidate deployments in <= 1 ms with 0 network I/O (FAIL_OPEN_TO_CORE_SCORER; cannot widen BRULE-013/029).
+  rpc ScoreCandidates(ScoreCandidatesInput) returns (ScoreCandidatesOutput);
+
+  // Category #4 (GUARDRAIL_PROCESSOR — FEAT-055, BRULE-027): Evaluates UTF-8 rune-safe sliding stream windows for split-token DLP/PII/secret redaction or stream termination.
+  rpc EvaluateStreamWindow(EvaluateStreamWindowInput) returns (EvaluateStreamWindowOutput);
+
+  // Category #5 (CACHE_STRATEGY — FEAT-045, BRULE-022): Looks up tenant/project-partitioned semantic cache entries post-BRULE-026 DLP scrub (FAIL_OPEN_BYPASS_CACHE).
+  rpc LookupSemanticCache(LookupSemanticCacheInput) returns (LookupSemanticCacheOutput);
+
+  // Category #5 (CACHE_STRATEGY — FEAT-045, BRULE-022): Stores verified non-ZDR response embeddings/payloads inside (org_id, project_id) partition.
+  rpc StoreSemanticCache(StoreSemanticCacheInput) returns (StoreSemanticCacheOutput);
+
+  // Category #6 (CONTEXT_TRANSFORMER — FEAT-089, 133, 136): Injects mandatory system preambles, normalizes tokenization, or splices caller-ACL-filtered governed RAG context.
+  rpc TransformContext(TransformContextInput) returns (TransformContextOutput);
+
+  // Category #7 (TELEMETRY_EXPORTER — FEAT-052, 137): Formats async micro-batches of pseudonymized trace/settlement metadata for warehouse or WORM archival sinks.
+  rpc ExportTelemetryBatch(ExportTelemetryBatchInput) returns (ExportTelemetryBatchOutput);
+
+  // Category #8 (NOTIFICATION_SINK — FEAT-115..117): Formats deduplicated transactional outbox alerts for custom ChatOps, Pager, or SIEM HTTP endpoints.
+  rpc FormatNotification(FormatNotificationInput) returns (FormatNotificationOutput);
+
+  // Category #9 (CATALOG_FEED — FEAT-018, 020): Parses signed or upstream model/pricing feed documents into Rate Card v3 candidates (subject to Host >25% swing quarantine).
+  rpc ParseCatalogFeed(ParseCatalogFeedInput) returns (ParseCatalogFeedOutput);
+
+  // Category #10 (TOOL_CONNECTOR — FEAT-081, BRULE-037): Translates MCP tools/call into bounded outbound HTTP/GraphQL UpstreamHttpSpec (defaulting unknown ops to MUTATING/RESTRICTED).
+  rpc InvokeToolConnector(InvokeToolConnectorInput) returns (InvokeToolConnectorOutput);
+
+  // Category #11 (AGENT_MIDDLEWARE — FEAT-085..087, 094): Enforces A2A delegation guards, causal tree invariants, or budget-capped external eval/red-team harness hooks.
+  rpc EvaluateAgentMiddleware(EvaluateAgentMiddlewareInput) returns (EvaluateAgentMiddlewareOutput);
+}
+
+// ==================== PRESERVED RC9 ENUMS (VERBATIM) ====================
+
+// UsageAccuracy classifies FinOps settlement precision for the two-phase micro-USD / Uint128Pico ledger.
+enum UsageAccuracy {
+  USAGE_ACCURACY_UNSPECIFIED = 0;
+  USAGE_ACCURACY_EXACT = 1;
+  USAGE_ACCURACY_ESTIMATED = 2;
+  USAGE_ACCURACY_UNMETERED_FLAGGED = 3;
+}
+
+// SigningAlgorithm enumerates Host-executed cryptographic request-signing primitives (HMAC_SHA256, AWS_SIGV4, RSA_SHA256).
+enum SigningAlgorithm {
+  SIGNING_ALGORITHM_UNSPECIFIED = 0;
+  SIGNING_ALGORITHM_HMAC_SHA256 = 1;
+  SIGNING_ALGORITHM_AWS_SIGV4 = 2;
+  SIGNING_ALGORITHM_RSA_SHA256 = 3;
+}
+
+// SignatureEncoding controls how Host formats computed signature bytes before header/query attachment.
+enum SignatureEncoding {
+  SIGNATURE_ENCODING_UNSPECIFIED = 0;
+  SIGNATURE_ENCODING_HEX_LOWER = 1;
+  SIGNATURE_ENCODING_BASE64 = 2;
+  SIGNATURE_ENCODING_BASE64URL = 3;
+}
+
+// CredentialTargetLocation specifies where the Host Blind Credential Broker injects credentials at the network edge.
+enum CredentialTargetLocation {
+  CREDENTIAL_TARGET_LOCATION_UNSPECIFIED = 0;
+  CREDENTIAL_TARGET_LOCATION_HEADER = 1;
+  CREDENTIAL_TARGET_LOCATION_QUERY_PARAM = 2;
+  CREDENTIAL_TARGET_LOCATION_HOST_CRYPTO_SIGN = 3;
+}
+
+// GuardrailStage identifies the pipeline hook stage for policy and content guardrail extensions.
+enum GuardrailStage {
+  GUARDRAIL_STAGE_UNSPECIFIED = 0;
+  GUARDRAIL_STAGE_PRE_REQUEST = 1;
+  GUARDRAIL_STAGE_POST_RESPONSE = 2;
+}
+
+// ==================== ADDITIVE ABI v1.1 ENUMS ====================
+
+// ExtensionCategory enumerates all 12 canonical extension categories (REC-02B-04).
+// Category #12 (EXTENSION_CATEGORY_SOLUTION_PACK) is strictly Tier-1 pure-declarative (0 Wasm/Sidecar execution).
+enum ExtensionCategory {
+  EXTENSION_CATEGORY_UNSPECIFIED = 0;
+  EXTENSION_CATEGORY_PROVIDER_ADAPTER = 1;
+  EXTENSION_CATEGORY_AUTH_PROVIDER = 2;
+  EXTENSION_CATEGORY_ROUTING_STRATEGY = 3;
+  EXTENSION_CATEGORY_GUARDRAIL_PROCESSOR = 4;
+  EXTENSION_CATEGORY_CACHE_STRATEGY = 5;
+  EXTENSION_CATEGORY_CONTEXT_TRANSFORMER = 6;
+  EXTENSION_CATEGORY_TELEMETRY_EXPORTER = 7;
+  EXTENSION_CATEGORY_NOTIFICATION_SINK = 8;
+  EXTENSION_CATEGORY_CATALOG_FEED = 9;
+  EXTENSION_CATEGORY_TOOL_CONNECTOR = 10;
+  EXTENSION_CATEGORY_AGENT_MIDDLEWARE = 11;
+  EXTENSION_CATEGORY_SOLUTION_PACK = 12;
+}
+
+// ToolOperationRiskClass classifies MCP/Tool Connector side-effect posture (BRULE-037: unknown defaults to MUTATING).
+enum ToolOperationRiskClass {
+  TOOL_OPERATION_RISK_CLASS_UNSPECIFIED = 0;
+  TOOL_OPERATION_RISK_CLASS_READ_ONLY = 1;
+  TOOL_OPERATION_RISK_CLASS_MUTATING = 2;
+  TOOL_OPERATION_RISK_CLASS_DESTRUCTIVE = 3;
+  TOOL_OPERATION_RISK_CLASS_RESTRICTED = 4;
+}
+
+// ==================== PRESERVED RC9 MESSAGES (VERBATIM TAGS + MEDIAUSAGE v1.1 ADDITIONS) ====================
+
+// BlobRef represents an out-of-band multimodal payload handle (> 64 KiB up to 32 MiB) held in Host streaming buffers
+// so large images, audio, and PDFs never cross into Tier-2 Wasm's 16 MiB linear memory ceiling.
+message BlobRef {
+  string blob_id = 1;     // Unique Host-scoped handle ID (e.g., "blob_01jc8x9p2m4n6q8r0s2t4v6w8y_0")
+  string uri = 2;         // Canonical opaque URI ("blob_ref://<request_id>/<part_index>")
+  string mime_type = 3;   // Verified MIME type (e.g., "image/png", "audio/wav", "application/pdf")
+  int64 byte_length = 4;  // Decoded payload byte length verified by Host ingress
+  string sha256_hex = 5;  // 64-character lowercase hex SHA-256 digest of decoded bytes
+}
+
+// HostCryptoSignSpec instructs the Host Blind Broker to sign canonical payload bytes using a vault-sealed secret slot.
+message HostCryptoSignSpec {
+  SigningAlgorithm algorithm = 1;          // HMAC_SHA256, AWS_SIGV4, or RSA_SHA256
+  bytes canonical_payload = 2;             // HMAC/RSA payload from Guest; SigV4 canonicalizes the final Host request and ignores this field
+  SignatureEncoding output_encoding = 3;   // Output encoding for HMAC_SHA256 / RSA_SHA256 signatures
+  string aws_region = 4;                   // Target AWS region (required when algorithm == SIGNING_ALGORITHM_AWS_SIGV4)
+  string aws_service = 5;                  // Target AWS service, e.g., "bedrock" (required when algorithm == SIGNING_ALGORITHM_AWS_SIGV4)
+  int64 signing_timestamp_epoch_sec = 6;   // Legacy hint; SigV4 uses the trusted Host clock for its timestamp
+  repeated string signed_headers = 7;      // Lowercase header names included in the canonical signing string
+}
+
+// CredentialInjectInstruction binds an approved manifest secret slot to an outbound HTTP header, query parameter, or Host signature.
+// SECURITY INVARIANTS (DEC-004, BRULE-044, F-SEC-10):
+//   1. Exact Manifest Pinning: (secret_slot_name, target_location, field_name) MUST match a pre-declared entry in
+//      manifest.sig.jcs.json permissions.secret_slots[] — guests CANNOT redirect a secret slot to an undeclared header/query param at runtime.
+//   2. RFC 9110 tchar Syntax: field_name MUST match ^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,64}$ (zero CR/LF/NUL/whitespace).
+//   3. Smuggling & Cookie Ban: Host Blind Broker unconditionally rejects case-insensitively:
+//      Cookie, Cookie2, Set-Cookie, Set-Cookie2, Host, Transfer-Encoding, Content-Length, Connection, Keep-Alive, Upgrade, TE, Trailer, and Proxy-*.
+message CredentialInjectInstruction {
+  string secret_slot_name = 1;                 // Logical slot name from Manifest.permissions.secret_slots (e.g., "primary_api_key")
+  CredentialTargetLocation target_location = 2;
+  string field_name = 3;                       // Pinned header or query parameter name (e.g., "Authorization", "x-api-key")
+  string value_prefix = 4;                     // Optional static prefix (e.g., "Bearer ")
+  HostCryptoSignSpec crypto_sign = 5;          // Required when target_location == CREDENTIAL_TARGET_LOCATION_HOST_CRYPTO_SIGN
+}
+
+// UpstreamHttpSpec describes the outbound HTTP request to be executed by Tanpopo Host Core via SSRFGuard + BlindBroker.
+message UpstreamHttpSpec {
+  string method = 1;                                              // HTTP method ("POST", "GET")
+  string target_url = 2;                                          // Must match Manifest.permissions.networkEgress.allowedHosts
+  map<string, string> safe_headers = 3;                           // Non-secret RFC 9110 tchar headers (Cookie/Set-Cookie/Host/Transfer-Encoding/Content-Length/Connection/Upgrade/TE/Trailer/Proxy-* forbidden)
+  bytes body_bytes = 4;                                           // Outbound body or JSON template referencing blob_ref:// URIs
+  repeated BlobRef outbound_blob_splices = 5;                     // Out-of-band blobs spliced directly into the egress stream by Host
+  repeated CredentialInjectInstruction credential_injections = 6; // Edge-injected credentials resolved by Host Blind Broker
+  int32 timeout_override_ms = 7;                                  // Optional bounded timeout hint clamped by Deployment ceiling
+}
+
+// ValidationProbeInput initiates Phase 1 of blind connection validation.
+message ValidationProbeInput {
+  string request_id = 1;
+  string config_json = 2;               // Non-secret connection configuration validated against Manifest.configSchema
+  repeated string secret_slot_names = 3; // Bound slot names available in Host Vault (zero secret values)
+}
+
+// ValidationResultInput delivers the Host-sanitized probe response into Phase 2 of blind connection validation.
+message ValidationResultInput {
+  string request_id = 1;
+  int32 http_status = 2;
+  map<string, string> sanitized_headers = 3; // Sensitive headers and Set-Cookie stripped by Host
+  bytes response_body = 4;                   // Host-scrubbed response body (capped <= 1 MiB)
+}
+
+// ValidationVerdict reports whether connection credentials and endpoint configuration are healthy.
+message ValidationVerdict {
+  bool valid = 1;
+  repeated string detected_model_ids = 2;
+  string failure_code = 3;       // Canonical code when valid == false (e.g., "upstream_auth_failed")
+  string sanitized_message = 4;  // Operator-safe diagnostic message free of raw secrets
+}
+
+// TransformRequestInput carries the compact normalized request envelope (< 256 KiB) into Guest.
+message TransformRequestInput {
+  string request_id = 1;
+  string config_json = 2;                    // Non-secret Provider Connection configuration JSON
+  bytes normalized_request_json = 3;         // NormalizedInferenceRequestEnvelope JSON with > 64 KiB media replaced by blob_ref:// URIs
+  repeated BlobRef blob_refs = 4;            // Metadata descriptors for out-of-band multimodal blobs
+  map<string, string> secret_slot_refs = 5;  // Slot handle map (slot_name -> opaque handle ID; NEVER plaintext)
+}
+
+// TransformResponseInput carries a synchronous upstream HTTP response into Guest for canonical normalization.
+message TransformResponseInput {
+  string request_id = 1;
+  int32 http_status = 2;
+  map<string, string> sanitized_headers = 3; // Set-Cookie and echoed credentials stripped by Host prior to Guest entry
+  bytes raw_response_body = 4;
+  string modality = 5;                       // "chat" | "responses" | "embeddings" | "rerank" | "images" | "videos" | "audio" | "ocr"
+}
+
+// NormalizedInferenceResponse contains the OpenAI-compatible / Unified JSON payload and extracted usage counters.
+message NormalizedInferenceResponse {
+  bytes normalized_response_json = 1;
+  NormalizedUsage usage = 2;
+  string upstream_model_id = 3;
+  string finish_reason = 4;
+}
+
+// StreamChunkInput feeds an incremental upstream stream slice into TransformStreamChunk.
+message StreamChunkInput {
+  string request_id = 1;
+  bytes session_state = 2;      // Bounded per-stream Guest scratch state (hard ceiling <= 65536 bytes)
+  bytes raw_upstream_chunk = 3; // Raw SSE / chunked bytes read from upstream socket
+  bool is_eof = 4;
+}
+
+// StreamChunkOutput emits zero or more normalized SSE frames plus updated bounded scratch state.
+message StreamChunkOutput {
+  bytes next_session_state = 1;           // Hard ceiling <= 65536 bytes
+  repeated bytes normalized_sse_frames = 2;
+  NormalizedUsage incremental_usage = 3;  // Populated when upstream emits usage delta/trailer frame
+  bool stream_completed = 4;
+}
+
+// MediaUsage tracks non-text multimodal billing units for Uint128Pico / media_usage_json settlement (ADR-CAND-08, CONF-T03-03).
+message MediaUsage {
+  int32 image_count = 1;
+  int64 image_pixels = 2;
+  // DEPRECATED in ABI v1.1 (CONF-T03-03): ABI >= 1.1 guests MUST leave tags 3..4 unset/0 (any non-zero/-0.0/NaN/Inf bits fail closed).
+  // Legacy ABI == 1.0 guests are converted once at the Host ABI boundary into uint64 HalfEven milliseconds so 0 floats enter internal/finops.
+  double audio_input_seconds = 3 [deprecated = true];
+  double audio_output_seconds = 4 [deprecated = true];
+  int32 document_pages = 5;
+  int32 rerank_search_units = 6;
+  // Additive ABI v1.1 exact integer/decimal-string billing dimensions (tags 7..12):
+  uint64 audio_input_millis = 7;
+  uint64 audio_output_millis = 8;
+  uint64 video_duration_millis = 9;
+  uint64 tts_utf8_chars = 10;
+  uint64 search_grounding_queries = 11;
+  string raw_cost_override_pico_str = 12; // Canonical "^(0|[1-9][0-9]{0,37})$" when custom self-hosted/vendor pass-through override is policy-authorized
+}
+
+// NormalizedUsage standardizes 5-component token accounting plus multimodal unit usage.
+message NormalizedUsage {
+  int64 input_tokens = 1;
+  int64 output_tokens = 2;
+  int64 cache_read_tokens = 3;
+  int64 cache_write_tokens = 4;
+  int64 reasoning_tokens = 5;
+  UsageAccuracy accuracy = 6;
+  MediaUsage media_usage = 7;
+}
+
+// ExtractUsageInput provides raw upstream response/trailer payloads alongside Host byte-counter fallbacks.
+message ExtractUsageInput {
+  string request_id = 1;
+  string modality = 2;                       // "chat" | "responses" | "embeddings" | "rerank" | "images" | "videos" | "audio" | "ocr"
+  bytes raw_response_or_trailer_bytes = 3;   // Upstream response body or trailing SSE usage frame
+  int64 fallback_utf8_input_bytes = 4;       // Text-only UTF-8 input byte count tracked by Host (excludes BlobRef bytes)
+  int64 fallback_utf8_output_bytes = 5;      // Streamed UTF-8 output byte count tracked by Host
+  repeated BlobRef input_blobs = 6;          // Multimodal input blob descriptors for fallback media unit accounting
+}
+
+// NormalizeErrorInput supplies Host-scrubbed upstream HTTP failure details to NormalizeError.
+message NormalizeErrorInput {
+  string request_id = 1;
+  int32 http_status = 2;
+  map<string, string> sanitized_headers = 3; // Includes Retry-After and X-RateLimit-*; Set-Cookie stripped
+  bytes sanitized_body = 4;                  // Scrubbed by Host Canary/Secret redactor prior to Guest entry
+}
+
+// CanonicalProviderError drives deterministic SM-02 / SM-04 circuit-breaker and pre-stream failover decisions.
+message CanonicalProviderError {
+  string canonical_code = 1;           // e.g., "rate_limit_exceeded", "upstream_malformed_response"
+  string error_type = 2;               // e.g., "rate_limit_error", "upstream_error", "authentication_error"
+  bool retryable_pre_stream = 3;       // Ignored by Host once >= 1 SSE chunk has been flushed (FMEA-01)
+  int32 cooldown_ms = 4;               // Parsed Retry-After cooldown hint for SM-04 THROTTLED_COOLDOWN
+  bool trigger_connection_reauth = 5;  // Transitions SM-02/SM-03 to AUTH_EXPIRED_REAUTH_REQUIRED when true
+  string sanitized_public_message = 6;
+}
+
+// NativeRequestInput passes metadata and bounded headers/body of a /native/{dialect}/{upstreamPath} request for inspection.
+message NativeRequestInput {
+  string request_id = 1;
+  string dialect = 2;                        // e.g., "anthropic", "gemini", "azure-openai", "aws-bedrock"
+  string upstream_path = 3;                  // Canonicalized without duplicate leading "/" (e.g., "v1/messages")
+  map<string, string> sanitized_headers = 4; // Client Virtual Key already stripped by Host
+  bytes raw_request_body = 5;                // Compact JSON body (or metadata projection when > 64 KiB blobs are extracted)
+  repeated BlobRef blob_refs = 6;
+  string http_method = 7;                    // Additive ABI v1.1: "GET" | "POST" | "PUT" | "PATCH" | "DELETE" (fixes FND-013 / DEF-048)
+  string raw_query = 8;                      // Additive ABI v1.1: sanitized allowlisted vendor query string (e.g., "api-version=2025-04-01-preview")
+}
+
+// NativeRoutingHints enables Core policy, capability routing, and pre-hold budget estimation on /native/* passthrough calls.
+message NativeRoutingHints {
+  string target_model = 1;                                        // Extracted logical/vendor model identifier (empty allowed on collection GETs)
+  bool stream = 2;                                                // Whether upstream call streams SSE / chunked frames
+  repeated string required_capabilities = 3;                      // Canonical snake_case capability keys (e.g., "vision", "tool_calling", "reasoning")
+  int64 max_output_tokens_hint = 4;                               // Extracted max_tokens / maxOutputTokens for Phase-1 budget pre-hold
+  repeated CredentialInjectInstruction credential_injections = 5; // Edge credential injection instructions for this dialect
+}
+
+// GuardrailInput carries pre-request or post-response JSON payloads into a Policy / Guardrail extension.
+message GuardrailInput {
+  string request_id = 1;
+  GuardrailStage stage = 2;
+  bytes payload_json = 3;
+}
+
+// GuardrailVerdict determines whether the request/response passes policy inspection or is redacted/blocked.
+message GuardrailVerdict {
+  bool allowed = 1;
+  string violation_code = 2;
+  bytes redacted_payload_json = 3;
+  string sanitized_reason = 4;
+}
+
+// CancelExecutionSignal notifies Guest to release any per-request state associated with request_id.
+message CancelExecutionSignal {
+  string request_id = 1;
+  string reason = 2;
+}
+
+// CancelAck confirms Guest scratch state teardown.
+message CancelAck {
+  bool released = 1;
+}
+
+// ==================== ADDITIVE ABI v1.1 CATEGORY MESSAGES (#1 .. #11) ====================
+
+// Category #1: PROVIDER_ADAPTER — DiscoverModels
+message DiscoveredModelDescriptor {
+  string vendor_model_id = 1;
+  string display_name = 2;
+  int64 context_window_tokens = 3;
+  int64 max_output_tokens = 4;
+  repeated string capabilities = 5; // snake_case capability flags
+  bool entitled_for_connection = 6; // Distinguishes account entitlement vs public catalog (BRULE-005)
+}
+
+message DiscoverModelsInput {
+  string request_id = 1;
+  string config_json = 2;
+  int32 step_index = 3;                      // 0 = build upstream discovery probe; >= 1 = parse upstream discovery response
+  int32 previous_http_status = 4;
+  map<string, string> sanitized_headers = 5;
+  bytes previous_response_body = 6;
+  repeated string secret_slot_names = 7;
+}
+
+message DiscoverModelsOutput {
+  bool has_next_probe = 1;
+  UpstreamHttpSpec next_probe = 2;
+  repeated DiscoveredModelDescriptor discovered_models = 3;
+  string failure_code = 4;
+}
+
+// Category #2: AUTH_PROVIDER — EvaluateAuth (FAIL_CLOSED; covers both inbound IdP/WIF claim mapping & blind outbound auth grant resolution)
+message EvaluateAuthInput {
+  string request_id = 1;
+  string provider_config_json = 2;
+  string assertion_kind = 3;                 // "OIDC_JWT" | "SAML2_ASSERTION" | "WIF_SUBJECT_TOKEN" | "CUSTOM_HEADER" | "OUTBOUND_GRANT_RESOLVE"
+  bytes verified_claims_or_assertion = 4;    // Signature pre-verified by Host crypto kernel or sanitized outbound exchange response
+  map<string, string> request_metadata = 5;
+}
+
+message EvaluateAuthOutput {
+  bool authenticated = 1;
+  string external_subject_id = 2;
+  string email = 3;
+  repeated string mapped_groups = 4;
+  map<string, string> normalized_abac_claims = 5;
+  bool mfa_verified = 6;
+  int64 session_max_ttl_ms = 7;
+  string denial_code = 8;
+  repeated CredentialInjectInstruction outbound_credential_injections = 9; // Blind slot injections pinned to manifest secret_slots[] (0 raw secrets in guest)
+  UpstreamHttpSpec token_exchange_probe = 10;                              // Optional blind HTTP STS/token-exchange probe executed by BlindHostCredentialBroker
+}
+
+// Category #3: ROUTING_STRATEGY — ScoreCandidates (<= 1 ms, 0 network, FAIL_OPEN_TO_CORE_SCORER)
+message CandidateDeploymentTelemetry {
+  string deployment_id = 1;
+  string connection_id = 2;
+  string logical_model = 3;
+  string data_region = 4;
+  int64 ewma_ttft_ms = 5;
+  int64 ewma_tpot_ms = 6;
+  uint32 inflight_streams = 7;
+  string estimated_call_cost_pico_str = 8;
+  uint64 prefix_affinity_hash = 9;
+}
+
+message ScoreCandidatesInput {
+  string request_id = 1;
+  string strategy_config_json = 2;
+  int64 estimated_input_tokens = 3;
+  int64 max_output_tokens = 4;
+  map<string, string> request_tags = 5;
+  // Strictly pre-filtered by Host Resolver Steps 1..5 (ownership, health, residency, capability, monotonic ABAC).
+  repeated CandidateDeploymentTelemetry governance_approved_candidates = 6;
+}
+
+message ScoredCandidate {
+  string deployment_id = 1;
+  int64 score_millipoints = 2; // Deterministic integer score (higher wins; 0 floats!)
+  string rationale_code = 3;
+}
+
+message ScoreCandidatesOutput {
+  repeated ScoredCandidate ranked_candidates = 1;
+}
+
+// Category #4: GUARDRAIL_PROCESSOR — EvaluateStreamWindow (UTF-8 rune-safe streaming DLP)
+message EvaluateStreamWindowInput {
+  string request_id = 1;
+  GuardrailStage stage = 2;
+  bytes session_state = 3;        // Bounded <= 65536 bytes
+  bytes utf8_window_bytes = 4;    // Guaranteed valid UTF-8 rune boundary slice from Host holdback buffer (BRULE-027)
+  bool is_final_window = 5;
+}
+
+message EvaluateStreamWindowOutput {
+  bool allowed = 1;
+  bytes next_session_state = 2;
+  bytes safe_flush_utf8_bytes = 3; // Verified/redacted prefix safe for immediate downstream SSE/WS flush
+  int32 holdback_trailing_bytes = 4;
+  string violation_code = 5;
+  string sanitized_reason = 6;
+}
+
+// Category #5: CACHE_STRATEGY — LookupSemanticCache & StoreSemanticCache (Partitioned by org_id + project_id)
+message LookupSemanticCacheInput {
+  string request_id = 1;
+  string partition_key_sha256 = 2; // Host-computed HMAC(org_id, project_id, env_id, model, policy_epoch, tool_acl_hash)
+  bytes scrubbed_query_json = 3;   // Post-BRULE-026 DLP-scrubbed prompt projection
+  repeated int32 quantized_embedding_q15 = 4;
+  int32 min_similarity_bps = 5;    // e.g., 9600 = 96.00%
+}
+
+message LookupSemanticCacheOutput {
+  bool cache_hit = 1;
+  string cache_entry_id = 2;
+  int32 matched_similarity_bps = 3;
+  bytes cached_response_json = 4;
+  UpstreamHttpSpec external_vector_query = 5; // Optional Host BlindBroker vector-store lookup step
+}
+
+message StoreSemanticCacheInput {
+  string request_id = 1;
+  string partition_key_sha256 = 2;
+  bytes scrubbed_query_json = 3;
+  bytes normalized_response_json = 4;
+  repeated int32 quantized_embedding_q15 = 5;
+  int64 ttl_seconds = 6;
+}
+
+message StoreSemanticCacheOutput {
+  bool stored = 1;
+  string cache_entry_id = 2;
+  UpstreamHttpSpec external_vector_upsert = 3;
+}
+
+// Category #6: CONTEXT_TRANSFORMER — TransformContext (Preambles, Tokenization, Governed Caller-ACL RAG)
+message RagProvenanceCitation {
+  string source_id = 1;
+  string uri_sha256 = 2;
+  string chunk_id = 3;
+  int32 relevance_bps = 4;
+}
+
+message TransformContextInput {
+  string request_id = 1;
+  string transformer_config_json = 2;
+  bytes normalized_request_json = 3;
+  string caller_principal_id = 4;
+  repeated string caller_groups = 5;
+  map<string, string> caller_abac_claims = 6;
+  int64 max_context_tokens = 7;
+  bytes external_retrieval_response = 8; // Populated on step 2 after Host executes external_retrieval_spec + inbound guardrail scan
+}
+
+message TransformContextOutput {
+  bool requires_external_retrieval = 1;
+  UpstreamHttpSpec external_retrieval_spec = 2; // Executed via BlindBroker + OBO token + SSRFGuard
+  bytes transformed_request_json = 3;
+  bool context_compacted = 4;
+  repeated RagProvenanceCitation rag_citations = 5;
+}
+
+// Category #7: TELEMETRY_EXPORTER — ExportTelemetryBatch (Async metadata-only / pseudonymized psu_* sink)
+message ExportTelemetryBatchInput {
+  string batch_id = 1;
+  string exporter_config_json = 2;
+  string record_kind = 3;             // "REQUEST_TRACES_META" | "USAGE_SETTLEMENTS" | "AUDIT_EVENTS"
+  bytes records_ndjson = 4;           // Pseudonymized (psu_*), zero plaintext prompts/secrets (BRULE-025)
+  repeated string secret_slot_names = 5;
+}
+
+message ExportTelemetryBatchOutput {
+  UpstreamHttpSpec outbound_batch_spec = 1;
+  int32 exported_records_count = 2;
+}
+
+// Category #8: NOTIFICATION_SINK — FormatNotification (Transactional Outbox formatter)
+message FormatNotificationInput {
+  string delivery_id = 1;
+  string sink_config_json = 2;
+  string severity = 3;                // "INFO" | "WARNING" | "CRITICAL"
+  string event_type = 4;
+  string locale = 5;                  // One of 15 canonical locales
+  bytes redacted_event_json = 6;
+  string hitl_callback_nonce_hmac = 7;
+}
+
+message FormatNotificationOutput {
+  UpstreamHttpSpec outbound_webhook_spec = 1;
+}
+
+// Category #9: CATALOG_FEED — ParseCatalogFeed (Model Intelligence & Rate Card v3 parser)
+message ParseCatalogFeedInput {
+  string sync_id = 1;
+  string feed_config_json = 2;
+  bytes raw_feed_bytes = 3;
+}
+
+message ParseCatalogFeedOutput {
+  bytes normalized_rate_card_v3_json = 1; // Validated by Host against rate-card-v3-and-courier-v1.schema.json + >25% swing quarantine
+  int32 parsed_models_count = 2;
+}
+
+// Category #10: TOOL_CONNECTOR — InvokeToolConnector (OpenAPI / GraphQL -> MCP tool bridge, BRULE-037)
+message InvokeToolConnectorInput {
+  string request_id = 1;
+  string connector_config_json = 2;
+  string tool_name = 3;
+  ToolOperationRiskClass risk_class = 4; // Unknown operations forced to MUTATING/RESTRICTED by Host
+  bytes scrubbed_arguments_json = 5;     // Post-BRULE-026 DLP-scrubbed JSON arguments
+  int32 step_index = 6;                  // 0 = build outbound HTTP spec; 1 = normalize upstream response
+  int32 upstream_http_status = 7;
+  bytes sanitized_upstream_body = 8;
+}
+
+message InvokeToolConnectorOutput {
+  UpstreamHttpSpec outbound_http_spec = 1;
+  bytes mcp_structured_result_json = 2;
+  bool is_tool_error = 3;
+}
+
+// Category #11: AGENT_MIDDLEWARE — EvaluateAgentMiddleware (LF A2A v1.0.0 / Causal Tree / Budget-Capped Evals)
+message EvaluateAgentMiddlewareInput {
+  string request_id = 1;
+  string middleware_config_json = 2;
+  string hook_stage = 3;                       // "A2A_PRE_SEND" | "A2A_POST_ARTIFACT" | "EVAL_CASE_SCORE"
+  string causal_root_id = 4;
+  int32 hop_count = 5;
+  string remaining_tree_budget_pico_str = 6;
+  bytes scrubbed_payload_json = 7;             // Post-BRULE-026 DLP check
+}
+
+message EvaluateAgentMiddlewareOutput {
+  bool allowed = 1;
+  bytes transformed_payload_json = 2;
+  int32 eval_score_bps = 3;                    // 0..10000 basis points for deterministic eval scorers
+  bool eval_passed = 4;
+  string violation_code = 5;
+  string sanitized_reason = 6;
+}

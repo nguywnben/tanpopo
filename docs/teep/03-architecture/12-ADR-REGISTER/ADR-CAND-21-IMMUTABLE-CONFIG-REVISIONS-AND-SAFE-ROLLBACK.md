@@ -4,7 +4,7 @@
 |---|---|
 | **ADR ID** | `ADR-CAND-21` |
 | **Upstream Decision ID** | `DEC-CAND-21` *(Immutable Configuration Revision History, Semantic Diff & Rollback Storage Schema)* |
-| **Status** | **`PROPOSED — Awaiting Founder & Coordinator Approval at TEEP-03 Architecture Review Gate`** |
+| **Status** | **`ACCEPTED_AT_TEEP_03_GATE (DEC-100, 2026-12-01 — Governing TEEP-04 Formal Specifications)`** |
 | **Date** | `2026-11-29` |
 | **Mission / Branch** | `TEEP-03` (`planning/teep-03-architecture`) |
 | **Impacted Features (`SCEN-E`)** | `FEAT-015`, `FEAT-021`, `FEAT-120`, `FEAT-143`, `FEAT-144` *(plus downstream lineage integration with `FEAT-068`, `FEAT-088`, `FEAT-139`, `FEAT-148`, `FEAT-152`)* |

@@ -4,9 +4,9 @@
 |---|---|
 | **ADR ID** | `ADR-CAND-22` |
 | **Upstream Decision ID** | `DEC-CAND-22` *(Distributed Hot-Path Budget Admission & Lease Reconciliation Algorithm)* |
-| **Status** | **`PROPOSED — Awaiting Founder & Coordinator Approval at TEEP-03 Architecture Review Gate`** |
+| **Status** | **`ACCEPTED_AT_TEEP_03_GATE (DEC-100, 2026-12-01 — Governing TEEP-04 Formal Specifications)`** |
 | **Date** | `2026-12-01` |
-| **Mission / Branch** | `TEEP-03` (`planning/teep-03-architecture`) |
+| **Mission / Branch** | `TEEP-03` (reconciled at `TEEP-04` intake on `develop` per `DEC-100`) |
 | **Impacted Features (`SCEN-E`)** | `FEAT-037`, `FEAT-087`, `FEAT-125`, `FEAT-127`, `FEAT-138` *(plus companion `FEAT-036`, `FEAT-038`, `FEAT-085`)* |
 | **Architectural Enablers & Lifecycles** | `ARCH-002`, `ARCH-003`, `ARCH-005`, `ARCH-013` · `LC-05`, `LC-06`, `LC-08`, `LC-21` *(harmonized with `ADR-CAND-08` `Uint128Pico` precision)* |
 | **Impacted NFRs** | `NFR-001` (`>= 10,000 RPS` cluster `[HYPOTHESIS]`), `NFR-002` (`>= 1,500 RPS` SQLite `[HYPOTHESIS]`), `NFR-006` (`0 micro-USD` concurrent hard-cap overrun), `NFR-008` (`4h` Sovereign Cell WAN partition survivability `[HYPOTHESIS]`) |
@@ -81,38 +81,41 @@ $$\text{SettledActual}(L) + \text{SettledEstimated}(L) + \text{SettledUnreconcil
    - If Valkey crashes and an async replica promotes (`missing or mismatched valkey_run_id`), Lua scripts fail closed immediately (`ERR_VALKEY_RUN_ID_CHANGED_FENCED`), Control-Plane/Data-Plane fences the old `VALKEY_LWM_POOL` row into `EXPIRED_UNCERTAIN_QUARANTINED` (`bounding worst-case un-replicated Lua loss strictly within that pre-deducted slice!`), surfaces degraded banner `PG-007`, and either checks out a fresh `fencing_epoch + 1` slice from remaining `UnallocatedPool` or routes LWM admissions directly to serialized SQL!
 
 ```sql
--- Dual-Engine Schema: On PostgreSQL 16, CHAR(38) *_picos uses NUMERIC(38, 0) NOT NULL DEFAULT 0, and BIGINT is 64-bit INT8.
--- On SQLite STRICT, CHAR(38) enforces CHECK (typeof(col)='text' AND length(col)=38 AND col NOT GLOB '*[^0-9]*').
+-- Canonical SQLite STRICT DDL (SPEC-RECON-01: TEXT / INTEGER only; 0 CHAR/VARCHAR/BIGINT in STRICT tables):
+-- On PostgreSQL 16 (SCHEMA tanpopo), *_picos uses NUMERIC(38, 0) NOT NULL DEFAULT 0, *_micros / epochs / ms use BIGINT, and string keys use VARCHAR(N).
 CREATE TABLE budget_lease_allocations (
-    org_id                     VARCHAR(40) NOT NULL,
-    ledger_id                  VARCHAR(40) NOT NULL,
-    holder_kind                VARCHAR(24) NOT NULL CHECK (holder_kind IN ('DP_POD', 'REGIONAL_CELL', 'VALKEY_LWM_POOL')),
-    holder_id                  VARCHAR(64) NOT NULL,
-    fencing_epoch              BIGINT      NOT NULL CHECK (fencing_epoch >= 1),
-    valkey_run_id              VARCHAR(64),          -- Required when holder_kind = 'VALKEY_LWM_POOL'
-    parent_cell_id             VARCHAR(64),
-    granted_picos              CHAR(38)    NOT NULL DEFAULT '00000000000000000000000000000000000000',
-    granted_micros             BIGINT      NOT NULL DEFAULT 0 CHECK (granted_micros >= 0),
-    granted_pico_rem           INTEGER     NOT NULL DEFAULT 0 CHECK (granted_pico_rem >= 0 AND granted_pico_rem <= 999999),
-    settled_from_slice_picos   CHAR(38)    NOT NULL DEFAULT '00000000000000000000000000000000000000',
-    settled_from_slice_micros  BIGINT      NOT NULL DEFAULT 0 CHECK (settled_from_slice_micros >= 0),
-    settled_from_slice_rem     INTEGER     NOT NULL DEFAULT 0 CHECK (settled_from_slice_rem >= 0 AND settled_from_slice_rem <= 999999),
-    quarantined_picos          CHAR(38)    NOT NULL DEFAULT '00000000000000000000000000000000000000',
-    quarantined_micros         BIGINT      NOT NULL DEFAULT 0 CHECK (quarantined_micros >= 0),
-    quarantined_pico_rem       INTEGER     NOT NULL DEFAULT 0 CHECK (quarantined_pico_rem >= 0 AND quarantined_pico_rem <= 999999),
-    state                      VARCHAR(36) NOT NULL
+    org_id                     TEXT    NOT NULL CHECK (length(org_id) <= 40),
+    ledger_id                  TEXT    NOT NULL CHECK (length(ledger_id) <= 128),
+    holder_kind                TEXT    NOT NULL CHECK (holder_kind IN ('DP_POD', 'REGIONAL_CELL', 'VALKEY_LWM_POOL')),
+    holder_id                  TEXT    NOT NULL CHECK (length(holder_id) <= 64),
+    fencing_epoch              INTEGER NOT NULL CHECK (fencing_epoch >= 1),
+    valkey_run_id              TEXT    CHECK (valkey_run_id IS NULL OR length(valkey_run_id) <= 64), -- Required when holder_kind = 'VALKEY_LWM_POOL'
+    parent_cell_id             TEXT    CHECK (parent_cell_id IS NULL OR length(parent_cell_id) <= 64),
+    granted_picos              TEXT    NOT NULL DEFAULT '00000000000000000000000000000000000000'
+                               CHECK (length(granted_picos) = 38 AND granted_picos NOT GLOB '*[^0-9]*'),
+    granted_micros             INTEGER NOT NULL DEFAULT 0 CHECK (granted_micros >= 0),
+    granted_pico_rem           INTEGER NOT NULL DEFAULT 0 CHECK (granted_pico_rem >= 0 AND granted_pico_rem <= 999999),
+    settled_from_slice_picos   TEXT    NOT NULL DEFAULT '00000000000000000000000000000000000000'
+                               CHECK (length(settled_from_slice_picos) = 38 AND settled_from_slice_picos NOT GLOB '*[^0-9]*'),
+    settled_from_slice_micros  INTEGER NOT NULL DEFAULT 0 CHECK (settled_from_slice_micros >= 0),
+    settled_from_slice_rem     INTEGER NOT NULL DEFAULT 0 CHECK (settled_from_slice_rem >= 0 AND settled_from_slice_rem <= 999999),
+    quarantined_picos          TEXT    NOT NULL DEFAULT '00000000000000000000000000000000000000'
+                               CHECK (length(quarantined_picos) = 38 AND quarantined_picos NOT GLOB '*[^0-9]*'),
+    quarantined_micros         INTEGER NOT NULL DEFAULT 0 CHECK (quarantined_micros >= 0),
+    quarantined_pico_rem       INTEGER NOT NULL DEFAULT 0 CHECK (quarantined_pico_rem >= 0 AND quarantined_pico_rem <= 999999),
+    state                      TEXT    NOT NULL
                                CHECK (state IN (
                                    'ACTIVE', 'LWM_DRAINING', 'SURRENDERED',
                                    'EXPIRED_UNCERTAIN_QUARANTINED', 'SETTLED_UNRECONCILED_EXPOSURE'
                                )),
-    lease_expires_at_ms        BIGINT      NOT NULL,
-    quarantine_deadline_ms     BIGINT,
-    updated_at_ms              BIGINT      NOT NULL,
+    lease_expires_at_ms        INTEGER NOT NULL,
+    quarantine_deadline_ms     INTEGER,
+    updated_at_ms              INTEGER NOT NULL,
     PRIMARY KEY (org_id, ledger_id, holder_kind, holder_id, fencing_epoch),
     FOREIGN KEY (org_id, ledger_id) REFERENCES budget_ledgers(org_id, id) ON DELETE CASCADE
-);
+) STRICT;
 ```
-*(Durable `budget_escrows` for `/v1/batches`, `/v1/realtime`, async video, `A2A`, and eval suites likewise uses `BIGINT` `*_micros` + `NUMERIC(38,0)`/`CHAR(38)` `*_picos` + `INTEGER` `[0..999,999]` `*_pico_rem`, stamping `billing_period_ref_ms` at reservation time and never releasing escrow merely because a job failed or cancelled mid-execution per `BRULE-018`.)*
+*(Durable `budget_escrows` for `/v1/batches`, `/v1/realtime`, async video, `A2A`, and eval suites likewise uses `BIGINT`/`INTEGER` `*_micros` + `NUMERIC(38,0)`/`SQLite STRICT TEXT(38)` `*_picos` + `INT`/`INTEGER` `[0..999,999]` `*_pico_rem`, stamping `billing_period_ref_ms` at reservation time and never releasing escrow merely because a job failed or cancelled mid-execution per `BRULE-018`.)*
 
 ---
 

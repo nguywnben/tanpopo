@@ -1,0 +1,1187 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://schemas.tanpopo.dev/ui/tanpopo-ui-v1.schema.json",
+  "title": "Tanpopo Framework-Independent Declarative Extension UI Contract (tanpopo.ui.v1)",
+  "description": "Strict host-rendered declarative UI contract (ADR-CAND-15, DEC-CAND-17=A, BRULE-045, FEAT-104). Enforces 7 extension UI slots, 14 semantic node types, restricted JSONPath bindings, write-only Vault secret slots, 15-locale i18n keys, and zero HTML/CSS/JS/iframe/Astryx coupling.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "package_id",
+    "contributions"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "tanpopo.ui.v1"
+    },
+    "package_id": {
+      "type": "string",
+      "pattern": "^(@[a-z0-9][a-z0-9-]*/)?[a-z0-9][a-z0-9._-]{1,63}$",
+      "maxLength": 128
+    },
+    "supported_locales": {
+      "type": "array",
+      "minItems": 15,
+      "maxItems": 15,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/definitions/CanonicalLocale"
+      }
+    },
+    "data_sources": {
+      "type": "array",
+      "maxItems": 32,
+      "items": {
+        "$ref": "#/definitions/DataSourceDescriptor"
+      }
+    },
+    "actions": {
+      "type": "array",
+      "maxItems": 32,
+      "items": {
+        "$ref": "#/definitions/ActionDescriptor"
+      }
+    },
+    "contributions": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 32,
+      "items": {
+        "$ref": "#/definitions/SlotContribution"
+      }
+    }
+  },
+  "definitions": {
+    "CanonicalLocale": {
+      "type": "string",
+      "enum": [
+        "en",
+        "zh-Hans",
+        "zh-Hant",
+        "de",
+        "es",
+        "fr",
+        "id",
+        "it",
+        "ja",
+        "ko",
+        "pt",
+        "ru",
+        "th",
+        "tr",
+        "vi"
+      ]
+    },
+    "Identifier": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_.-]{1,63}$",
+      "maxLength": 64
+    },
+    "I18nKey": {
+      "type": "string",
+      "description": "Dot-delimited offline translation catalog key resolved against locales/{locale}.json with en fallback.",
+      "pattern": "^[a-z0-9_]+(\\.[a-z0-9_]+)+$",
+      "maxLength": 128
+    },
+    "RestrictedJsonPath": {
+      "type": "string",
+      "description": "Deterministic Turing-incomplete JSONPath subset (1..8 dot segments, bounded [0..999] array index, 0 filter scripts, 0 '..', 0 __proto__/constructor/prototype pollution; F-SEC-06).",
+      "pattern": "^\\$(\\.[a-zA-Z][a-zA-Z0-9_]{0,63}(\\[[0-9]{1,3}\\])?){1,8}$",
+      "not": {
+        "pattern": "(^|\\.)(__proto__|constructor|prototype)(\\.|\\[|$)"
+      },
+      "maxLength": 160
+    },
+    "PermissionCode": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*:[a-z][a-z0-9_]*:[a-z][a-z0-9_]*$",
+      "maxLength": 96
+    },
+    "UiSlotKind": {
+      "type": "string",
+      "description": "Canonical 7 extension UI mount slots (ADR-CAND-15 Layer 5).",
+      "enum": [
+        "settings_form",
+        "standalone_page",
+        "entity_detail_tab",
+        "dashboard_widget",
+        "report_table",
+        "chart_panel",
+        "contextual_action"
+      ]
+    },
+    "SemanticNodeType": {
+      "type": "string",
+      "description": "Canonical 14 framework-independent semantic UI node types mapped to TDS primitives/patterns.",
+      "enum": [
+        "section",
+        "field.text",
+        "field.number",
+        "field.boolean",
+        "field.select",
+        "field.multi_select",
+        "field.secret_slot",
+        "field.code",
+        "key_value_list",
+        "stat_group",
+        "data_table",
+        "chart",
+        "alert",
+        "action_button"
+      ]
+    },
+    "SemanticTone": {
+      "type": "string",
+      "enum": [
+        "neutral",
+        "info",
+        "success",
+        "warning",
+        "danger"
+      ]
+    },
+    "SafeIconId": {
+      "type": "string",
+      "description": "Host-bundled Lucide/TDS icon slug; external SVG/image URLs are prohibited.",
+      "pattern": "^[a-z][a-z0-9-]{1,47}$"
+    },
+    "VisibilityCondition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "bind_path",
+        "operator",
+        "equals_value"
+      ],
+      "properties": {
+        "bind_path": {
+          "$ref": "#/definitions/RestrictedJsonPath"
+        },
+        "operator": {
+          "type": "string",
+          "enum": [
+            "eq",
+            "neq"
+          ]
+        },
+        "equals_value": {
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "boolean"
+            }
+          ]
+        }
+      }
+    },
+    "DataSourceDescriptor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source_id",
+        "required_permission",
+        "max_payload_bytes"
+      ],
+      "properties": {
+        "source_id": {
+          "$ref": "#/definitions/Identifier"
+        },
+        "endpoint_path": {
+          "type": "string",
+          "description": "Optional explicit host proxy path constrained strictly to the extension's own ui-data namespace (SEC-T04-05; arbitrary /admin/v1/* paths prohibited).",
+          "pattern": "^/admin/v1/extensions/([a-zA-Z0-9_-]+|\\{installationId\\})/ui-data/[a-z][a-zA-Z0-9_-]{1,63}$",
+          "not": {
+            "pattern": "(\\.\\.|//)"
+          },
+          "maxLength": 160
+        },
+        "required_permission": {
+          "$ref": "#/definitions/PermissionCode"
+        },
+        "max_payload_bytes": {
+          "type": "integer",
+          "minimum": 256,
+          "maximum": 1048576
+        },
+        "cache_ttl_seconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3600
+        }
+      }
+    },
+    "ActionDescriptor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "action_id",
+        "risk_class",
+        "required_permission",
+        "requires_if_match",
+        "requires_csrf"
+      ],
+      "properties": {
+        "action_id": {
+          "$ref": "#/definitions/Identifier"
+        },
+        "endpoint_path": {
+          "type": "string",
+          "description": "Optional explicit host proxy path constrained strictly to the extension's own ui-actions namespace (SEC-T04-05; arbitrary /admin/v1/* paths prohibited).",
+          "pattern": "^/admin/v1/extensions/([a-zA-Z0-9_-]+|\\{installationId\\})/ui-actions/[a-z][a-zA-Z0-9_-]{1,63}$",
+          "not": {
+            "pattern": "(\\.\\.|//)"
+          },
+          "maxLength": 160
+        },
+        "risk_class": {
+          "type": "string",
+          "enum": [
+            "READ_SAFE",
+            "MUTATING",
+            "HIGH_RISK_FOUR_EYES"
+          ]
+        },
+        "required_permission": {
+          "$ref": "#/definitions/PermissionCode"
+        },
+        "requires_if_match": {
+          "type": "boolean",
+          "const": true
+        },
+        "requires_csrf": {
+          "type": "boolean",
+          "const": true
+        },
+        "confirm_dialog_i18n_key": {
+          "$ref": "#/definitions/I18nKey"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "risk_class": {
+                "enum": [
+                  "MUTATING",
+                  "HIGH_RISK_FOUR_EYES"
+                ]
+              }
+            },
+            "required": [
+              "risk_class"
+            ]
+          },
+          "then": {
+            "required": [
+              "confirm_dialog_i18n_key"
+            ]
+          }
+        }
+      ]
+    },
+    "SlotContribution": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "contribution_id",
+        "slot",
+        "title_i18n_key",
+        "required_permission",
+        "root_nodes"
+      ],
+      "properties": {
+        "contribution_id": {
+          "$ref": "#/definitions/Identifier"
+        },
+        "slot": {
+          "$ref": "#/definitions/UiSlotKind"
+        },
+        "title_i18n_key": {
+          "$ref": "#/definitions/I18nKey"
+        },
+        "subtitle_i18n_key": {
+          "$ref": "#/definitions/I18nKey"
+        },
+        "icon": {
+          "$ref": "#/definitions/SafeIconId"
+        },
+        "target_entity": {
+          "type": "string",
+          "enum": [
+            "PROVIDER_CONNECTION",
+            "LOGICAL_MODEL",
+            "ROUTE",
+            "MCP_SERVER",
+            "A2A_AGENT",
+            "TRACE",
+            "EVAL_RUN",
+            "EXTENSION_INSTALLATION"
+          ]
+        },
+        "data_source_id": {
+          "$ref": "#/definitions/Identifier"
+        },
+        "submit_action_id": {
+          "$ref": "#/definitions/Identifier"
+        },
+        "required_permission": {
+          "$ref": "#/definitions/PermissionCode"
+        },
+        "root_nodes": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "items": {
+            "$ref": "#/definitions/SemanticNode"
+          }
+        }
+      }
+    },
+    "SelectOption": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "value",
+        "i18n_key"
+      ],
+      "properties": {
+        "value": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_.:-]{1,64}$"
+        },
+        "i18n_key": {
+          "$ref": "#/definitions/I18nKey"
+        }
+      }
+    },
+    "TableColumn": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "column_id",
+        "i18n_key",
+        "bind_path",
+        "value_format"
+      ],
+      "properties": {
+        "column_id": {
+          "$ref": "#/definitions/Identifier"
+        },
+        "i18n_key": {
+          "$ref": "#/definitions/I18nKey"
+        },
+        "bind_path": {
+          "$ref": "#/definitions/RestrictedJsonPath"
+        },
+        "value_format": {
+          "type": "string",
+          "enum": [
+            "text",
+            "monospace_id",
+            "integer",
+            "duration_ms",
+            "timestamp_utc",
+            "micro_usd",
+            "pico_usd_str",
+            "enum_i18n",
+            "status_tone"
+          ]
+        },
+        "enum_i18n_prefix": {
+          "$ref": "#/definitions/I18nKey"
+        }
+      }
+    },
+    "StatItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "stat_id",
+        "i18n_key",
+        "bind_path",
+        "value_format"
+      ],
+      "properties": {
+        "stat_id": {
+          "$ref": "#/definitions/Identifier"
+        },
+        "i18n_key": {
+          "$ref": "#/definitions/I18nKey"
+        },
+        "bind_path": {
+          "$ref": "#/definitions/RestrictedJsonPath"
+        },
+        "value_format": {
+          "type": "string",
+          "enum": [
+            "integer",
+            "duration_ms",
+            "micro_usd",
+            "pico_usd_str",
+            "percentage_bps"
+          ]
+        }
+      }
+    },
+    "LeafSemanticNode": {
+      "oneOf": [
+        {
+          "$ref": "#/definitions/TextFieldNode"
+        },
+        {
+          "$ref": "#/definitions/NumberFieldNode"
+        },
+        {
+          "$ref": "#/definitions/BooleanFieldNode"
+        },
+        {
+          "$ref": "#/definitions/SelectFieldNode"
+        },
+        {
+          "$ref": "#/definitions/MultiSelectFieldNode"
+        },
+        {
+          "$ref": "#/definitions/SecretSlotFieldNode"
+        },
+        {
+          "$ref": "#/definitions/CodeFieldNode"
+        },
+        {
+          "$ref": "#/definitions/KeyValueListNode"
+        },
+        {
+          "$ref": "#/definitions/StatGroupNode"
+        },
+        {
+          "$ref": "#/definitions/DataTableNode"
+        },
+        {
+          "$ref": "#/definitions/ChartNode"
+        },
+        {
+          "$ref": "#/definitions/AlertNode"
+        },
+        {
+          "$ref": "#/definitions/ActionButtonNode"
+        }
+      ]
+    },
+    "SemanticNode": {
+      "oneOf": [
+        {
+          "$ref": "#/definitions/SectionNode"
+        },
+        {
+          "$ref": "#/definitions/LeafSemanticNode"
+        }
+      ]
+    },
+    "SectionNode": {
+      "type": "object",
+      "description": "Depth-1 section container (maximum section nesting depth <= 4 enforced structurally; F-SEC-06).",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "node_type",
+        "i18n_key",
+        "children"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/Identifier"
+        },
+        "node_type": {
+          "type": "string",
+          "const": "section"
+        },
+        "i18n_key": {
+          "$ref": "#/definitions/I18nKey"
+        },
+        "description_i18n_key": {
+          "$ref": "#/definitions/I18nKey"
+        },
+        "visible_when": {
+          "$ref": "#/definitions/VisibilityCondition"
+        },
+        "children": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "items": {
+            "oneOf": [
+              {
+                "$ref": "#/definitions/SectionNodeD2"
+              },
+              {
+                "$ref": "#/definitions/LeafSemanticNode"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "SectionNodeD2": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "node_type",
+        "i18n_key",
+        "children"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/Identifier"
+        },
+        "node_type": {
+          "type": "string",
+          "const": "section"
+        },
+        "i18n_key": {
+          "$ref": "#/definitions/I18nKey"
+        },
+        "description_i18n_key": {
+          "$ref": "#/definitions/I18nKey"
+        },
+        "visible_when": {
+          "$ref": "#/definitions/VisibilityCondition"
+        },
+        "children": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "items": {
+            "oneOf": [
+              {
+                "$ref": "#/definitions/SectionNodeD3"
+              },
+              {
+                "$ref": "#/definitions/LeafSemanticNode"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "SectionNodeD3": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "node_type",
+        "i18n_key",
+        "children"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/Identifier"
+        },
+        "node_type": {
+          "type": "string",
+          "const": "section"
+        },
+        "i18n_key": {
+          "$ref": "#/definitions/I18nKey"
+        },
+        "description_i18n_key": {
+          "$ref": "#/definitions/I18nKey"
+        },
+        "visible_when": {
+          "$ref": "#/definitions/VisibilityCondition"
+        },
+        "children": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "items": {
+            "oneOf": [
+              {
+                "$ref": "#/definitions/SectionNodeD4"
+              },
+              {
+                "$ref": "#/definitions/LeafSemanticNode"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "SectionNodeD4": {
+      "type": "object",
+      "description": "Depth-4 leaf section container: children MUST be non-section LeafSemanticNode items (depth 5 sections rejected).",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "node_type",
+        "i18n_key",
+        "children"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/Identifier"
+        },
+        "node_type": {
+          "type": "string",
+          "const": "section"
+        },
+        "i18n_key": {
+          "$ref": "#/definitions/I18nKey"
+        },
+        "description_i18n_key": {
+          "$ref": "#/definitions/I18nKey"
+        },
+        "visible_when": {
+          "$ref": "#/definitions/VisibilityCondition"
+        },
+        "children": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "items": {
+            "$ref": "#/definitions/LeafSemanticNode"
+          }
+        }
+      }
+    },
+    "TextFieldNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "node_type",
+        "i18n_key",
+        "bind_path"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/Identifier"
+        },
+        "node_type": {
+          "type": "string",
+          "const": "field.text"
+        },
+        "i18n_key": {
+          "$ref": "#/definitions/I18nKey"
+        },
+        "help_i18n_key": {
+          "$ref": "#/definitions/I18nKey"
+        },
+        "placeholder_i18n_key": {
+          "$ref": "#/definitions/I18nKey"
+        },
+        "bind_path": {
+          "$ref": "#/definitions/RestrictedJsonPath"
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "multiline": {
+          "type": "boolean"
+        },
+        "min_length": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 16384
+        },
+        "max_length": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16384
+        },
+        "visible_when": {
+          "$ref": "#/definitions/VisibilityCondition"
+        }
+      }
+    },
+    "NumberFieldNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "node_type",
+        "i18n_key",
+        "bind_path"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/Identifier"
+        },
+        "node_type": {
+          "type": "string",
+          "const": "field.number"
+        },
+        "i18n_key": {
+          "$ref": "#/definitions/I18nKey"
+        },
+        "help_i18n_key": {
+          "$ref": "#/definitions/I18nKey"
+        },
+        "bind_path": {
+          "$ref": "#/definitions/RestrictedJsonPath"
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "integer_only": {
+          "type": "boolean"
+        },
+        "minimum": {
+          "type": "number"
+        },
+        "maximum": {
+          "type": "number"
+        },
+        "visible_when": {
+          "$ref": "#/definitions/VisibilityCondition"
+        }
+      }
+    },
+    "BooleanFieldNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "node_type",
+        "i18n_key",
+        "bind_path"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/Identifier"
+        },
+        "node_type": {
+          "type": "string",
+          "const": "field.boolean"
+        },
+        "i18n_key": {
+          "$ref": "#/definitions/I18nKey"
+        },
+        "help_i18n_key": {
+          "$ref": "#/definitions/I18nKey"
+        },
+        "bind_path": {
+          "$ref": "#/definitions/RestrictedJsonPath"
+        },
+        "default_value": {
+          "type": "boolean"
+        },
+        "visible_when": {
+          "$ref": "#/definitions/VisibilityCondition"
+        }
+      }
+    },
+    "SelectFieldNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "node_type",
+        "i18n_key",
+        "bind_path",
+        "options"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/Identifier"
+        },
+        "node_type": {
+          "type": "string",
+          "const": "field.select"
+        },
+        "i18n_key": {
+          "$ref": "#/definitions/I18nKey"
+        },
+        "help_i18n_key": {
+          "$ref": "#/definitions/I18nKey"
+        },
+        "bind_path": {
+          "$ref": "#/definitions/RestrictedJsonPath"
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "options": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 100,
+          "items": {
+            "$ref": "#/definitions/SelectOption"
+          }
+        },
+        "visible_when": {
+          "$ref": "#/definitions/VisibilityCondition"
+        }
+      }
+    },
+    "MultiSelectFieldNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "node_type",
+        "i18n_key",
+        "bind_path",
+        "options"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/Identifier"
+        },
+        "node_type": {
+          "type": "string",
+          "const": "field.multi_select"
+        },
+        "i18n_key": {
+          "$ref": "#/definitions/I18nKey"
+        },
+        "help_i18n_key": {
+          "$ref": "#/definitions/I18nKey"
+        },
+        "bind_path": {
+          "$ref": "#/definitions/RestrictedJsonPath"
+        },
+        "min_selected": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 64
+        },
+        "max_selected": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 64
+        },
+        "options": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 100,
+          "items": {
+            "$ref": "#/definitions/SelectOption"
+          }
+        },
+        "visible_when": {
+          "$ref": "#/definitions/VisibilityCondition"
+        }
+      }
+    },
+    "SecretSlotFieldNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "node_type",
+        "i18n_key",
+        "x-tanpopo-secret-slot",
+        "write_only"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/Identifier"
+        },
+        "node_type": {
+          "type": "string",
+          "const": "field.secret_slot"
+        },
+        "i18n_key": {
+          "$ref": "#/definitions/I18nKey"
+        },
+        "help_i18n_key": {
+          "$ref": "#/definitions/I18nKey"
+        },
+        "x-tanpopo-secret-slot": {
+          "type": "string",
+          "description": "Write-only logical Vault secret slot bound via BlindHostCredentialBroker (0 plaintext readback).",
+          "pattern": "^[a-z][a-z0-9_-]{1,63}$"
+        },
+        "write_only": {
+          "type": "boolean",
+          "const": true
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "visible_when": {
+          "$ref": "#/definitions/VisibilityCondition"
+        }
+      }
+    },
+    "CodeFieldNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "node_type",
+        "i18n_key",
+        "bind_path",
+        "language"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/Identifier"
+        },
+        "node_type": {
+          "type": "string",
+          "const": "field.code"
+        },
+        "i18n_key": {
+          "$ref": "#/definitions/I18nKey"
+        },
+        "bind_path": {
+          "$ref": "#/definitions/RestrictedJsonPath"
+        },
+        "language": {
+          "type": "string",
+          "enum": [
+            "json",
+            "yaml",
+            "cel",
+            "text"
+          ]
+        },
+        "read_only": {
+          "type": "boolean"
+        },
+        "max_bytes": {
+          "type": "integer",
+          "minimum": 64,
+          "maximum": 65536
+        }
+      }
+    },
+    "KeyValueListNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "node_type",
+        "i18n_key",
+        "items"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/Identifier"
+        },
+        "node_type": {
+          "type": "string",
+          "const": "key_value_list"
+        },
+        "i18n_key": {
+          "$ref": "#/definitions/I18nKey"
+        },
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "items": {
+            "$ref": "#/definitions/TableColumn"
+          }
+        }
+      }
+    },
+    "StatGroupNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "node_type",
+        "i18n_key",
+        "stats"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/Identifier"
+        },
+        "node_type": {
+          "type": "string",
+          "const": "stat_group"
+        },
+        "i18n_key": {
+          "$ref": "#/definitions/I18nKey"
+        },
+        "stats": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "$ref": "#/definitions/StatItem"
+          }
+        }
+      }
+    },
+    "DataTableNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "node_type",
+        "i18n_key",
+        "rows_bind_path",
+        "row_key_field",
+        "columns",
+        "empty_i18n_key"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/Identifier"
+        },
+        "node_type": {
+          "type": "string",
+          "const": "data_table"
+        },
+        "i18n_key": {
+          "$ref": "#/definitions/I18nKey"
+        },
+        "rows_bind_path": {
+          "$ref": "#/definitions/RestrictedJsonPath"
+        },
+        "row_key_field": {
+          "$ref": "#/definitions/Identifier"
+        },
+        "empty_i18n_key": {
+          "$ref": "#/definitions/I18nKey"
+        },
+        "columns": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/definitions/TableColumn"
+          }
+        }
+      }
+    },
+    "ChartNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "node_type",
+        "i18n_key",
+        "chart_kind",
+        "series_bind_path",
+        "x_field",
+        "y_field",
+        "accessible_table_fallback"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/Identifier"
+        },
+        "node_type": {
+          "type": "string",
+          "const": "chart"
+        },
+        "i18n_key": {
+          "$ref": "#/definitions/I18nKey"
+        },
+        "chart_kind": {
+          "type": "string",
+          "enum": [
+            "line",
+            "bar",
+            "stacked_bar",
+            "area"
+          ]
+        },
+        "series_bind_path": {
+          "$ref": "#/definitions/RestrictedJsonPath"
+        },
+        "x_field": {
+          "$ref": "#/definitions/Identifier"
+        },
+        "y_field": {
+          "$ref": "#/definitions/Identifier"
+        },
+        "y_value_format": {
+          "type": "string",
+          "enum": [
+            "integer",
+            "duration_ms",
+            "micro_usd",
+            "pico_usd_str"
+          ]
+        },
+        "accessible_table_fallback": {
+          "type": "boolean",
+          "const": true
+        }
+      }
+    },
+    "AlertNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "node_type",
+        "tone",
+        "i18n_key"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/Identifier"
+        },
+        "node_type": {
+          "type": "string",
+          "const": "alert"
+        },
+        "tone": {
+          "$ref": "#/definitions/SemanticTone"
+        },
+        "i18n_key": {
+          "$ref": "#/definitions/I18nKey"
+        },
+        "body_i18n_key": {
+          "$ref": "#/definitions/I18nKey"
+        },
+        "visible_when": {
+          "$ref": "#/definitions/VisibilityCondition"
+        }
+      }
+    },
+    "ActionButtonNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "node_type",
+        "i18n_key",
+        "action_id",
+        "tone"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/Identifier"
+        },
+        "node_type": {
+          "type": "string",
+          "const": "action_button"
+        },
+        "i18n_key": {
+          "$ref": "#/definitions/I18nKey"
+        },
+        "action_id": {
+          "$ref": "#/definitions/Identifier"
+        },
+        "tone": {
+          "type": "string",
+          "enum": [
+            "primary",
+            "neutral",
+            "danger"
+          ]
+        },
+        "required_permission": {
+          "$ref": "#/definitions/PermissionCode"
+        },
+        "visible_when": {
+          "$ref": "#/definitions/VisibilityCondition"
+        }
+      }
+    }
+  }
+}

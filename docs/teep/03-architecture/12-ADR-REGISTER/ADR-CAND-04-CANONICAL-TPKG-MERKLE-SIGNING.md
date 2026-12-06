@@ -3,7 +3,7 @@
 - **ADR ID:** `ADR-CAND-04`
 - **Upstream Decision ID:** `DEC-CAND-04` (`OQ-04` — Canonical `.tpkg` Package Signature Target & Cross-OS Reproducibility Format)
 - **Constrained By Locked Strategic Decisions:** `DEC-CAND-01=A` (`100% Apache-2.0`), `DEC-CAND-03=A` (Signed Static/OCI Marketplace), `DEC-CAND-18=A` (Immutable Git/OCI/Local Sources Without Server-Side Build), `DEC-CAND-20=A` (Offline-by-Default Updates & Advisories)
-- **Status:** **`PROPOSED — Awaiting Founder & Coordinator Approval at TEEP-03 Architecture Review Gate`**
+- **Status:** **`ACCEPTED_AT_TEEP_03_GATE (DEC-100, 2026-12-01 — Governing TEEP-04 Formal Specifications)`**
 - **Mission & Branch:** `TEEP-03` · `planning/teep-03-architecture`
 - **Impacted Features (`11`):** `FEAT-009`, `FEAT-010`, `FEAT-018`, `FEAT-100`, `FEAT-103`, `FEAT-106`, `FEAT-108`, `FEAT-110`, `FEAT-111`, `FEAT-119`, `FEAT-147`
 - **Architectural Enablers:** `ARCH-015` (Canonical `.tpkg` Supply-Chain & Provenance Pipeline)
@@ -144,7 +144,7 @@ Every signed package carries `manifest.sig.jcs.json` at the package root:
 ```
 
 - **Canonical Tree Digest (`tree_merkle_sha256`):** `SHA-256("tanpopo:tpkg-tree:v1\x00" || JCS(unsigned_manifest_payload))` where `unsigned_manifest_payload` omits `tree_merkle_sha256` and `signatures`.
-- **Ed25519 Signing Input:** `"tanpopo:tpkg-sig:v1\x00" || hex(tree_merkle_sha256) || "\x00" || role || "\x00" || key_id`.
+- **Ed25519 Signing Input:** `"tanpopo:tpkg-sig:v1\x00" || hex(tree_merkle_sha256) || "\x00" || role || "\x00" || key_id || "\x00" || signed_at_utc`.
 - **Lockfile Pinning (`tanpopo.lock`, `BRULE-046`):** Records both **`tree_merkle_sha256`** (authoritative cross-transport cryptographic identity) and optional **`artifact_sha256`** (outer OCI manifest or `.tpkg` archive digest for HTTP/OCI transport cache validation).
 
 ### 4.3 Two-Stage Bounded Pre-Extraction Archive Verifier (Anti-Zip-Bomb & Anti-Tar-Slip)

@@ -3,9 +3,9 @@
 - **Document ID:** `TEEP-03-DOC-00`
 - **Mission:** `TEEP-03` — System Architecture, Technical Evaluation & ADRs
 - **Author:** Gemini 4 Carbon (Principal Product Strategist, Enterprise Business Analyst & AI Infrastructure Architect)
-- **Delivery Branch:** `planning/teep-03-architecture` *(based directly on accepted `TEEP-02C` head `d29ddd4da579e5a43b91ead012811b692eff60c7`)*
+- **Delivery Branch:** `develop` *(consolidated from `planning/teep-03-architecture` `9baa8ca6` and ratified at `TEEP-04` intake per `DEC-100`)*
 - **Frozen Implementation Baseline:** `ac9ae87a68f095203de82968ac5d08729e33a531` (`main` / `develop` — Unsigned RC9 `BASELINE_STABLE`, **not** release-certified; `QA-005` incomplete; `GATE-REL-07` **`BLOCKED`**)
-- **Review Gate Status:** **`STOPPED AT TEEP-03 — ARCHITECTURE REVIEW GATE`** *(All `15` ADRs carry status **`PROPOSED`**; `0` production files modified; `0` `TP-IMP-*` units created)*
+- **Review Gate Status:** **`APPROVED / RATIFIED AT TEEP-03 — ARCHITECTURE REVIEW GATE (DEC-100, 2026-12-01)`** *(All `15` `ADR-CAND-*` records ratified as **`ACCEPTED_AT_TEEP_03_GATE`** governing [`../04-specifications/00-SPECIFICATION-INDEX.md`](../04-specifications/00-SPECIFICATION-INDEX.md); execution now gated at **`TEEP-04 — SPECIFICATION REVIEW GATE`**; `0` production files modified; `0` `TP-IMP-*` units created)*
 
 ---
 
@@ -21,7 +21,7 @@ This package translates the Founder-locked **`SCEN-E`** product baseline (`153 /
 | **Business Rules (`BRULE-001..060`) & Lifecycles (`LC-01..22`)** | **`60 / 60` & `22 / 22`** | [`04-DATA-ARCHITECTURE`](./04-DATA-ARCHITECTURE-DUAL-ENGINE-STORAGE-AND-MIGRATIONS.md) .. [`11-API-CLI-GITOPS-UI`](./11-API-CLI-GITOPS-UI-LOCALIZATION-AND-ACCESSIBILITY-CONTRACTS.md) |
 | **Acceptance Scenarios (`AC-*`: `245 POS + 235 NEG`)** | **`480 / 480` (`100%`)** | [`14-NFR-BUDGETS-VALIDATION-PLANS-AND-RESIDUAL-RISKS.md`](./14-NFR-BUDGETS-VALIDATION-PLANS-AND-RESIDUAL-RISKS.md), [`16-ARCHITECTURE-TRACEABILITY-MATRIX.md`](./16-ARCHITECTURE-TRACEABILITY-MATRIX.md) |
 | **Locked Strategic Decisions (`DEC-CAND-*` Approved at `02B`)** | **`13 / 13` (`100%` Preserved)** | [`01-INTAKE-RECONCILIATION`](./01-INTAKE-RECONCILIATION-AND-ARCHITECTURAL-PRINCIPLES.md), [`12-ADR-REGISTER/00-ADR-INDEX.md`](./12-ADR-REGISTER/00-ADR-INDEX.md) |
-| **`PROPOSED` Architecture Decision Records (`ADR-CAND-*`)** | **`15` ADRs (`13` Deferred IDs -> `14` + `ADR-CAND-27`)** | [`12-ADR-REGISTER/00-ADR-INDEX.md`](./12-ADR-REGISTER/00-ADR-INDEX.md), [`data/adr-register.json`](./data/adr-register.json) |
+| **Ratified Architecture Decision Records (`ADR-CAND-*`)** | **`15` ADRs (`ACCEPTED_AT_TEEP_03_GATE` via `DEC-100`)** | [`12-ADR-REGISTER/00-ADR-INDEX.md`](./12-ADR-REGISTER/00-ADR-INDEX.md), [`data/adr-register.json`](./data/adr-register.json) |
 | **Disposable Empirical Spikes & Dated Protocol Verifications** | **`7` Spikes (`6` Raw JSONs + Dated Specs)** | [`13-TECHNICAL-SPIKE-EVIDENCE/00-SPIKE-INDEX.md`](./13-TECHNICAL-SPIKE-EVIDENCE/00-SPIKE-INDEX.md), [`data/technical-spike-results.json`](./data/technical-spike-results.json) |
 | **Innovations (`INN-01..12`), Enablers (`ARCH-001..018`) & NFRs (`NFR-001..018`)** | **`12 / 18 / 18` (`100%`)** | [`14-NFR-BUDGETS-VALIDATION-PLANS-AND-RESIDUAL-RISKS.md`](./14-NFR-BUDGETS-VALIDATION-PLANS-AND-RESIDUAL-RISKS.md) |
 | **Foundational Risks (`FND-001..020`) & Historical QA Obligations (`DEF/PG/RR/COND-PO`)** | **`20 / 20` Preserved Open (`0` Closed)** | [`14-NFR-BUDGETS-VALIDATION-PLANS-AND-RESIDUAL-RISKS.md`](./14-NFR-BUDGETS-VALIDATION-PLANS-AND-RESIDUAL-RISKS.md), [`15-DEPENDENCY-WAVES`](./15-DEPENDENCY-WAVES-AND-MILESTONE-ARCHITECTURE.md) |

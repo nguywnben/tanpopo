@@ -3,7 +3,7 @@
 - **ADR ID:** `ADR-CAND-09`
 - **Upstream Decision ID:** `DEC-CAND-09` (`OQ-09` — Policy-as-Code `ABAC` & Conditional Routing Expression Engine)
 - **Constrained By Locked Strategic Decisions:** `DEC-CAND-01=A` (`100% Apache-2.0`), `DEC-CAND-02=SCEN-E` (`153/153` features), `DEC-CAND-19=A` (Fleet Emergency/Policy Directives)
-- **Status:** **`PROPOSED — Awaiting Founder & Coordinator Approval at TEEP-03 Architecture Review Gate`**
+- **Status:** **`ACCEPTED_AT_TEEP_03_GATE (DEC-100, 2026-12-01 — Governing TEEP-04 Formal Specifications)`**
 - **Mission & Branch:** `TEEP-03` · `planning/teep-03-architecture`
 - **Impacted Features (`4` Primary + `6` Dependent):** `FEAT-027`, `FEAT-063`, `FEAT-139`, `FEAT-153` *(plus `FEAT-013`, `FEAT-056`, `FEAT-066`, `FEAT-080`, `FEAT-140`, `FEAT-148`)*
 - **Architectural Enablers:** `ARCH-001` (Unified Routing & Policy Kernel), `ARCH-006` (Incremental Copy-on-Write `ConfigSnapshot`)

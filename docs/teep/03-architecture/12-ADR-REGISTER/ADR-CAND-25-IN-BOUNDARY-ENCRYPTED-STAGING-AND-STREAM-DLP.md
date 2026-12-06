@@ -4,7 +4,7 @@
 |---|---|
 | **ADR ID** | `ADR-CAND-25` |
 | **Upstream Decision ID** | `DEC-CAND-25` *(In-Boundary Tenant-Encrypted Staging & Streaming Inspection Abstraction for `/v1/files`, Batch & Multimodal Assets)* |
-| **Status** | **`PROPOSED — Awaiting Founder & Coordinator Approval at TEEP-03 Architecture Review Gate`** |
+| **Status** | **`ACCEPTED_AT_TEEP_03_GATE (DEC-100, 2026-12-01 — Governing TEEP-04 Formal Specifications)`** |
 | **Date** | `2026-11-29` |
 | **Mission / Branch** | `TEEP-03` (`planning/teep-03-architecture`) |
 | **Impacted Features (`SCEN-E`)** | `FEAT-125`, `FEAT-126`, `FEAT-128`, `FEAT-129` *(plus pre-egress confidentiality enforcement for `FEAT-054`, `FEAT-055`, `FEAT-056`)* |

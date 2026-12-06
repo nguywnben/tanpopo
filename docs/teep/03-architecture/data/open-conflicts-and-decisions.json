@@ -4,56 +4,56 @@
     {
       "item_id": "CONF-T03-01",
       "kind": "BASELINE_DOC_VS_CODE_DRIFT",
-      "status": "AWAITING_FOUNDER_CONFIRMATION",
+      "status": "RATIFIED_AT_TEEP_03_GATE_DEC_100",
       "title": "Canonical 15-Locale Identifier Set (pt, ru, th in RC9 code/CI vs pt-BR, nl, pl in 2 prose lists)",
       "recommended_ruling": "Confirm shipped CI-enforced pt, ru, th set as canonical + add automatic pt-BR -> pt BCP-47 fallback."
     },
     {
       "item_id": "CONF-T03-02",
       "kind": "DESIGN_SYSTEM_FONT_DEFERRAL",
-      "status": "AWAITING_FOUNDER_CONFIRMATION",
+      "status": "RATIFIED_AT_TEEP_03_GATE_DEC_100",
       "title": "Transitional Offline Google Sans .woff2 & Unused @fontsource/figtree vs Deferred Final TDS Font Selection",
       "recommended_ruling": "Defer final Tanpopo Design System (TDS) font selection to Founder Google Stitch exploration (Wave W5B); keep offline Google Sans .woff2 solely as 0-CDN transitional W0..W5 baseline, drop unused @fontsource/figtree, and execute controlled AGENTS.md amendments in W0 & W5B."
     },
     {
       "item_id": "CONF-T03-03",
       "kind": "CONTRACT_FLOAT_CONFLICT",
-      "status": "AWAITING_FOUNDER_CONFIRMATION",
+      "status": "RATIFIED_AT_TEEP_03_GATE_DEC_100",
       "title": "Existing IEEE-754 double audio_*_seconds Fields in runtime.proto:197-204 vs DEC-CAND-08 Zero-Float Rule",
       "recommended_ruling": "Deprecate fields 3..4, append non-float tags 7..12 (audio_input_millis=7..raw_cost_override_pico_str=12), reject floats on ABI >= 1.1, and bridge legacy ABI v1.0 finite 0..86400s floats once at Host ABI boundary to uint64 HalfEven milliseconds."
     },
     {
       "item_id": "TENS-T03-01",
       "kind": "CAP_AND_RECOVERY_CONSERVATION_TRADEOFF",
-      "status": "DOCUMENTED_IN_ADR_CAND_22",
+      "status": "RATIFIED_AT_TEEP_03_GATE_DEC_100",
       "title": "0 Pre-Hold Ceiling Overrun & Uncertain Crash Quarantine vs Availability",
       "recommended_ruling": "Enforce epoch-fenced disjoint slices; quarantine uncheckpointed crash exposure into EXPIRED_UNCERTAIN_QUARANTINED (never reclaiming without non-execution proof); track provider-continuing excess via NegativeCarryover; isolated cells exhausting slice fail closed (429)."
     },
     {
       "item_id": "TENS-T03-02",
       "kind": "DR_WITNESS_AND_ENCLAVE_TRADEOFF",
-      "status": "DOCUMENTED_IN_ADR_CAND_16_27",
+      "status": "RATIFIED_AT_TEEP_03_GATE_DEC_100",
       "title": "PITR Rewind, Stale-Witness Rollback & Mode A/D Physical Boundaries",
       "recommended_ruling": "Enforce Out-of-Band TombstoneWitnessPort + independent WitnessTipAnchorPort + 3-step crash-safe commit before /readyz (0 override), while explicitly disclosing Mode A single-disk VM-revert limits, Mode D separate WORM/HSM fault-domain requirements, and COND-PO-02 KEK rotation."
     },
     {
       "item_id": "TENS-T03-03",
       "kind": "FINITE_DRAIN_TRADEOFF",
-      "status": "DOCUMENTED_IN_ADR_CAND_23",
+      "status": "RATIFIED_AT_TEEP_03_GATE_DEC_100",
       "title": "0-Drop Rolling Upgrades vs 15-60m Realtime/MCP/Tail Sessions Exceeding --drain-timeout",
       "recommended_ruling": "Guarantee 0-drop completion for bounded turns <= drain_timeout + structured drain/reconnect resumption frames for long-lived sessions."
     },
     {
       "item_id": "TENS-T03-04",
       "kind": "SANDBOX_MEMORY_LATENCY_TRADEOFF",
-      "status": "DOCUMENTED_IN_ADR_CAND_11",
+      "status": "RATIFIED_AT_TEEP_03_GATE_DEC_100",
       "title": "Full TypeScript VM Overhead vs <=16 MiB Wasm Ceiling & <1 ms Routing Scorers",
       "recommended_ruling": "Provide QuickJS-ng dirty-page snapshot ([HYPOTHESIS] budget) for general envelope plugins and AOT TypeScript subset for sub-ms hot-path scorers."
     },
     {
       "item_id": "TENS-T03-05",
       "kind": "STAGING_QUOTA_TRADEOFF",
-      "status": "DOCUMENTED_IN_ADR_CAND_25",
+      "status": "RATIFIED_AT_TEEP_03_GATE_DEC_100",
       "title": "100% Pre-Egress In-Boundary File/Batch Staging vs Mode A Standalone Disk Capacity",
       "recommended_ruling": "Enforce bounded 64 KiB + 4 KiB-overlap AEAD StagingStore disk quotas with deterministic 413/507 backpressure (0 uninspected bytes sent)."
     }
@@ -74,5 +74,6 @@
     "ADR-CAND-26A",
     "ADR-CAND-26B",
     "ADR-CAND-27"
-  ]
+  ],
+  "gate_status": "RATIFIED_AT_TEEP_03_GATE_DEC_100"
 }

@@ -3,7 +3,7 @@
 - **ADR ID:** `ADR-CAND-15`
 - **Upstream Decision ID:** `DEC-CAND-15` (`OQ-15` — Console Design-System Architecture, Layout/Token Boundaries & Declarative Extension UI Rendering; revised per Founder First-Party Design System Directive)
 - **Constrained By Locked Strategic Decisions:** `DEC-CAND-01=A` (`100% Apache-2.0`), `DEC-CAND-14=A` (`--admin-listen` Isolation), `DEC-CAND-17=A` (`100%` Host-Rendered Declarative Extension UI, `0` 3P JS, `0` Iframes, `REJ-002`)
-- **Status:** **`PROPOSED — Awaiting Founder & Coordinator Approval at TEEP-03 Architecture Review Gate`**
+- **Status:** **`ACCEPTED_AT_TEEP_03_GATE (DEC-100, 2026-12-01 — Governing TEEP-04 Formal Specifications)`**
 - **Mission & Branch:** `TEEP-03` · `planning/teep-03-architecture`
 - **Visual Identity & Font Selection Status:** **`INTENTIONALLY DEFERRED TO FOUNDER EXPLORATION IN GOOGLE STITCH`** *(This ADR architects the semantic token, component, theme, pattern, and declarative-UI contracts without locking final visual identity, color palette, typography/font family, or component aesthetics.)*
 - **Impacted Features (`8` Primary + `4` Companion):** `FEAT-104`, `FEAT-112`, `FEAT-120`, `FEAT-121`, `FEAT-122`, `FEAT-124`, `FEAT-140`, `FEAT-143` *(plus `FEAT-098`, `FEAT-106`, `FEAT-119`, `FEAT-139`)*

@@ -4,7 +4,7 @@
 |---|---|
 | **ADR ID** | `ADR-CAND-24` |
 | **Upstream Decision ID** | `DEC-CAND-24` *(Scoped `WORM` Legal-Hold Storage Adapter & Dual-Custody Cryptographic Hold-Token Design)* |
-| **Status** | **`PROPOSED — Awaiting Founder & Coordinator Approval at TEEP-03 Architecture Review Gate`** |
+| **Status** | **`ACCEPTED_AT_TEEP_03_GATE (DEC-100, 2026-12-01 — Governing TEEP-04 Formal Specifications)`** |
 | **Date** | `2026-11-29` |
 | **Mission / Branch** | `TEEP-03` (`planning/teep-03-architecture`) |
 | **Impacted Features (`SCEN-E`)** | `FEAT-051`, `FEAT-070`, `FEAT-074`, `FEAT-135`, `FEAT-137` *(plus cross-cutting interaction with `FEAT-134` HPKE debug capsules & `FEAT-142` forensic dossiers)* |

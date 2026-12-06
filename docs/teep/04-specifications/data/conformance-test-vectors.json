@@ -1,0 +1,893 @@
+{
+  "mission": "TEEP-04",
+  "oracle_verified_with": "Python 3.12 fractions.Fraction + decimal.Decimal(prec=80)",
+  "vector_count": 53,
+  "vectors": [
+    {
+      "vector_id": "CTV-FIN-01",
+      "suite": "FINOPS_UINT128_PICO",
+      "governing_spec": "ADR-CAND-08 / SPEC-RECON-01..02",
+      "description": "1 cached token @ $0.0075/1M (7,500 picos; rational ceil hold = 1 micro-USD)",
+      "input": {
+        "units": 1,
+        "rate_pico_usd": "7500000000",
+        "unit_denominator": 1000000
+      },
+      "expected_output": {
+        "exact_rational_picos": "7500",
+        "settled_half_even_pico_str": "7500",
+        "sqlite_pad38_text": "00000000000000000000000000000000007500",
+        "pg_div_floor_micros": 0,
+        "pg_mod_pico_rem": 7500,
+        "pre_dispatch_ceil_hold_micros": 1
+      }
+    },
+    {
+      "vector_id": "CTV-FIN-02",
+      "suite": "FINOPS_UINT128_PICO",
+      "governing_spec": "ADR-CAND-08 / SPEC-RECON-02",
+      "description": "1,000 cached tokens @ $0.0075/1M == 7,500,000 picos (PG16 div=7, mod=500,000; NOT ::bigint=8!)",
+      "input": {
+        "units": 1000,
+        "rate_pico_usd": "7500000000",
+        "unit_denominator": 1000000
+      },
+      "expected_output": {
+        "exact_rational_picos": "7500000",
+        "settled_half_even_pico_str": "7500000",
+        "sqlite_pad38_text": "00000000000000000000000000000007500000",
+        "pg_div_floor_micros": 7,
+        "pg_mod_pico_rem": 500000,
+        "pre_dispatch_ceil_hold_micros": 8
+      }
+    },
+    {
+      "vector_id": "CTV-FIN-03",
+      "suite": "FINOPS_UINT128_PICO",
+      "governing_spec": "ADR-CAND-08 / SPEC-RECON-02",
+      "description": "1,000 tokens @ $0.0065/1M == 6,500,000 picos (HalfEven micro display = 6 vs PG ROUND = 7)",
+      "input": {
+        "units": 1000,
+        "rate_pico_usd": "6500000000",
+        "unit_denominator": 1000000
+      },
+      "expected_output": {
+        "exact_rational_picos": "6500000",
+        "settled_half_even_pico_str": "6500000",
+        "sqlite_pad38_text": "00000000000000000000000000000006500000",
+        "pg_div_floor_micros": 6,
+        "pg_mod_pico_rem": 500000,
+        "pre_dispatch_ceil_hold_micros": 7,
+        "half_even_display_micros": 6
+      }
+    },
+    {
+      "vector_id": "CTV-FIN-04",
+      "suite": "FINOPS_UINT128_PICO",
+      "governing_spec": "ADR-CAND-08",
+      "description": "1,000,000 cached tokens @ $0.0075/1M == 7,500,000,000 picos (7,500 micros, 0 rem)",
+      "input": {
+        "units": 1000000,
+        "rate_pico_usd": "7500000000",
+        "unit_denominator": 1000000
+      },
+      "expected_output": {
+        "exact_rational_picos": "7500000000",
+        "settled_half_even_pico_str": "7500000000",
+        "sqlite_pad38_text": "00000000000000000000000000007500000000",
+        "pg_div_floor_micros": 7500,
+        "pg_mod_pico_rem": 0,
+        "pre_dispatch_ceil_hold_micros": 7500
+      }
+    },
+    {
+      "vector_id": "CTV-FIN-05",
+      "suite": "FINOPS_UINT128_PICO",
+      "governing_spec": "ADR-CAND-08 / BRULE-019",
+      "description": "1 token @ $0.0005/1M (0.5 pico): single-call HalfEven=0 pico, rational pre-hold MUST equal 1 micro-USD (never 0!)",
+      "input": {
+        "units": 1,
+        "rate_pico_usd": "500000",
+        "unit_denominator": 1000000
+      },
+      "expected_output": {
+        "exact_rational_picos": "1/2",
+        "settled_half_even_pico_str": "0",
+        "sqlite_pad38_text": "00000000000000000000000000000000000000",
+        "pg_div_floor_micros": 0,
+        "pg_mod_pico_rem": 0,
+        "pre_dispatch_ceil_hold_micros": 1
+      }
+    },
+    {
+      "vector_id": "CTV-FIN-06",
+      "suite": "FINOPS_UINT128_PICO",
+      "governing_spec": "ADR-CAND-08",
+      "description": "SubPicoAccumulator folding 1,000 streaming 1-token chunks @ 0.5 pico/tok preserves exact 500 picos (0 truncation loss)",
+      "input": {
+        "chunks": 1000,
+        "tokens_per_chunk": 1,
+        "rate_pico_usd": "500000",
+        "unit_denominator": 1000000
+      },
+      "expected_output": {
+        "settled_half_even_pico_str": "500",
+        "sqlite_pad38_text": "00000000000000000000000000000000000500",
+        "pg_div_floor_micros": 0,
+        "pg_mod_pico_rem": 500
+      }
+    },
+    {
+      "vector_id": "CTV-FIN-07",
+      "suite": "FINOPS_UINT128_PICO",
+      "governing_spec": "ADR-CAND-08",
+      "description": "3 tokens @ $0.0005/1M (1.5 picos -> HalfEven ties-to-even = 2 picos)",
+      "input": {
+        "units": 3,
+        "rate_pico_usd": "500000",
+        "unit_denominator": 1000000
+      },
+      "expected_output": {
+        "exact_rational_picos": "3/2",
+        "settled_half_even_pico_str": "2",
+        "sqlite_pad38_text": "00000000000000000000000000000000000002",
+        "pg_div_floor_micros": 0,
+        "pg_mod_pico_rem": 2,
+        "pre_dispatch_ceil_hold_micros": 1
+      }
+    },
+    {
+      "vector_id": "CTV-FIN-08",
+      "suite": "FINOPS_UINT128_PICO",
+      "governing_spec": "ADR-CAND-08",
+      "description": "123,456,789 tokens @ $0.00375/1M == 462,962,958,750 picos (192-bit MulDiv exact)",
+      "input": {
+        "units": 123456789,
+        "rate_pico_usd": "3750000000",
+        "unit_denominator": 1000000
+      },
+      "expected_output": {
+        "exact_rational_picos": "462962958750",
+        "settled_half_even_pico_str": "462962958750",
+        "sqlite_pad38_text": "00000000000000000000000000462962958750",
+        "pg_div_floor_micros": 462962,
+        "pg_mod_pico_rem": 958750,
+        "pre_dispatch_ceil_hold_micros": 462963
+      }
+    },
+    {
+      "vector_id": "CTV-FIN-09",
+      "suite": "FINOPS_UINT128_PICO",
+      "governing_spec": "SPEC-RECON-03",
+      "description": "Multi-year rollup boundary: 9,223,372,036,854,775,807,999,999 + 1 picos -> total_floor_micros=null & micros_projection_overflowed=true",
+      "input": {
+        "sum_cost_picos": "9223372036854775808000000"
+      },
+      "expected_output": {
+        "total_cost_pico_str": "9223372036854775808000000",
+        "total_floor_micros": null,
+        "total_pico_rem": 0,
+        "micros_projection_overflowed": true
+      }
+    },
+    {
+      "vector_id": "CTV-FIN-10",
+      "suite": "FINOPS_UINT128_PICO",
+      "governing_spec": "SPEC-RECON-01 / SPEC-RECON-03",
+      "description": "Persistable ceiling & signed +0: 10^38 rejected (monetary_bound_exceeded); (+500)+(-500) canonicalizes to Neg=false, Mag=0",
+      "input": {
+        "overflow_candidate": "100000000000000000000000000000000000000",
+        "signed_cancel_pair": [
+          "+500",
+          "-500"
+        ]
+      },
+      "expected_output": {
+        "overflow_error": "monetary_bound_exceeded",
+        "canonical_signed_zero_str": "0",
+        "variance_is_negative": 0
+      }
+    },
+    {
+      "vector_id": "CTV-ABI-01",
+      "suite": "MEDIA_USAGE_BRIDGE",
+      "governing_spec": "CONF-T03-03 / ADR-CAND-11",
+      "description": "Legacy ABI v1.0 finite audio_input_seconds=1.2355 normalized once at Host boundary to HalfEven 1,236 ms",
+      "input": {
+        "abi_version": "1.0",
+        "audio_input_seconds": 1.2355,
+        "audio_input_millis": 0
+      },
+      "expected_output": {
+        "accepted": true,
+        "normalized_audio_input_millis": 1236,
+        "finops_float_fields_passed": 0,
+        "telemetry_warning": "DEPRECATED_ABI_V1_FLOAT_MEDIA_USAGE"
+      }
+    },
+    {
+      "vector_id": "CTV-ABI-02",
+      "suite": "MEDIA_USAGE_BRIDGE",
+      "governing_spec": "CONF-T03-03 / ADR-CAND-11",
+      "description": "ABI v1.1 guest setting non-zero audio_input_seconds=0.5 fails closed with deprecated_float_media_usage",
+      "input": {
+        "abi_version": "1.1",
+        "audio_input_seconds": 0.5,
+        "audio_input_millis": 0
+      },
+      "expected_output": {
+        "accepted": false,
+        "error_code": "deprecated_float_media_usage",
+        "http_status": 502
+      }
+    },
+    {
+      "vector_id": "CTV-ABI-03",
+      "suite": "MEDIA_USAGE_BRIDGE",
+      "governing_spec": "CONF-T03-03",
+      "description": "ABI v1.1 guest setting IEEE-754 negative zero (-0.0, sign bit 0x8000000000000000) fails closed",
+      "input": {
+        "abi_version": "1.1",
+        "audio_input_seconds_bits_hex": "8000000000000000"
+      },
+      "expected_output": {
+        "accepted": false,
+        "error_code": "deprecated_float_media_usage",
+        "http_status": 502
+      }
+    },
+    {
+      "vector_id": "CTV-ABI-04",
+      "suite": "MEDIA_USAGE_BRIDGE",
+      "governing_spec": "CONF-T03-03",
+      "description": "Legacy ABI v1.0 guest returning NaN, +Inf, < 0, or > 86,400s fails closed at Host boundary",
+      "input": {
+        "abi_version": "1.0",
+        "audio_output_seconds": 90000.0
+      },
+      "expected_output": {
+        "accepted": false,
+        "error_code": "invalid_legacy_audio_duration",
+        "http_status": 502
+      }
+    },
+    {
+      "vector_id": "CTV-ABI-05",
+      "suite": "MEDIA_USAGE_BRIDGE",
+      "governing_spec": "CONF-T03-03",
+      "description": "Legacy ABI v1.0 guest populating both audio_input_seconds > 0 and audio_input_millis > 0 rejected as ambiguous",
+      "input": {
+        "abi_version": "1.0",
+        "audio_input_seconds": 1.0,
+        "audio_input_millis": 1000
+      },
+      "expected_output": {
+        "accepted": false,
+        "error_code": "ambiguous_dual_audio_fields",
+        "http_status": 502
+      }
+    },
+    {
+      "vector_id": "CTV-LSE-01",
+      "suite": "BUDGET_LEASE_RECOVERY",
+      "governing_spec": "ADR-CAND-22",
+      "description": "Uncheckpointed pod SIGKILL quarantines full $2.00 slice into EXPIRED_UNCERTAIN_QUARANTINED (0 premature reclaim)",
+      "input": {
+        "hard_cap_micros": 10000000,
+        "pod_slice_micros": 2000000,
+        "uncheckpointed_admitted_micros": 1500000,
+        "event": "POD_SIGKILL_TTL_EXPIRED"
+      },
+      "expected_output": {
+        "reclaimed_to_unallocated_micros": 0,
+        "quarantined_uncertain_micros": 2000000,
+        "state": "EXPIRED_UNCERTAIN_QUARANTINED"
+      }
+    },
+    {
+      "vector_id": "CTV-LSE-02",
+      "suite": "BUDGET_LEASE_RECOVERY",
+      "governing_spec": "ADR-CAND-22",
+      "description": "Partitioned zombie pod attempting renew/surrender with superseded fencing_epoch=1 rejected",
+      "input": {
+        "current_epoch": 2,
+        "holder_epoch": 1,
+        "op": "SURRENDER"
+      },
+      "expected_output": {
+        "accepted": false,
+        "error_code": "stale_budget_lease_fencing_epoch",
+        "http_status": 409
+      }
+    },
+    {
+      "vector_id": "CTV-LSE-03",
+      "suite": "BUDGET_LEASE_RECOVERY",
+      "governing_spec": "ADR-CAND-22 / COND-PO-03",
+      "description": "Valkey async replica failover (valkey_run_A -> valkey_run_B) fences lost RAM holds inside quarantined LWM slice (0 cap overrun)",
+      "input": {
+        "valkey_slice_micros": 1200000,
+        "sql_checkpointed_micros": 400000,
+        "unreplicated_lost_micros": 500000,
+        "old_run_id": "run_A",
+        "new_run_id": "run_B"
+      },
+      "expected_output": {
+        "lua_error": "ERR_VALKEY_RUN_ID_CHANGED_FENCED",
+        "quarantined_micros": 800000,
+        "unauthorized_overrun_micros": 0
+      }
+    },
+    {
+      "vector_id": "CTV-LSE-04",
+      "suite": "BUDGET_LEASE_RECOVERY",
+      "governing_spec": "ADR-CAND-22 / BRULE-018",
+      "description": "Late post-cancel provider continuation ($2.30 actual on $2.00 quarantined slice) books $0.30 to NegativeCarryover",
+      "input": {
+        "quarantined_slice_micros": 2000000,
+        "late_incurred_actual_micros": 2300000
+      },
+      "expected_output": {
+        "absorbed_by_quarantine_micros": 2000000,
+        "negative_carryover_micros": 300000,
+        "conservation_holds": true
+      }
+    },
+    {
+      "vector_id": "CTV-TPKG-01",
+      "suite": "TPKG_JCS_MERKLE",
+      "governing_spec": "ADR-CAND-04 / SPIKE-T03-03",
+      "description": "Identical tree_merkle_sha256 across Linux LF, Windows CRLF text + backslash paths, and macOS .DS_Store noise",
+      "input": {
+        "workspaces": [
+          "linux_lf",
+          "windows_crlf_backslash",
+          "macos_reordered_ds_store"
+        ]
+      },
+      "expected_output": {
+        "cross_os_match": true,
+        "canonical_tree_merkle_sha256": "bfe71240",
+        "excluded_noise": [
+          ".DS_Store",
+          "src/adapter.c"
+        ]
+      }
+    },
+    {
+      "vector_id": "CTV-TPKG-02",
+      "suite": "TPKG_JCS_MERKLE",
+      "governing_spec": "ADR-CAND-04",
+      "description": "BINARY_VERBATIM preserves 0x0d0a byte sequence inside plugin.wasm while 1-bit flip fails closed",
+      "input": {
+        "file": "dist/adapter.wasm",
+        "mode": "BINARY_VERBATIM",
+        "tamper_bits": 1
+      },
+      "expected_output": {
+        "accepted": false,
+        "error_code": "tpkg_merkle_or_signature_invalid",
+        "disk_bytes_written": 0
+      }
+    },
+    {
+      "vector_id": "CTV-TPKG-03",
+      "suite": "TPKG_JCS_MERKLE",
+      "governing_spec": "ADR-CAND-04",
+      "description": "Pre-extraction io.LimitReader rejects 2 MiB zero-stream archive bomb against 512 KiB declared limit",
+      "input": {
+        "declared_size_bytes": 524288,
+        "stream_uncompressed_bytes": 2097152
+      },
+      "expected_output": {
+        "accepted": false,
+        "error_code": "archive_quota_exceeded",
+        "disk_bytes_written": 0
+      }
+    },
+    {
+      "vector_id": "CTV-TPKG-04",
+      "suite": "TPKG_JCS_MERKLE",
+      "governing_spec": "ADR-CAND-04",
+      "description": "Tarball missing manifest.sig.jcs.json at tar entry index 0 rejected before reading entry 1",
+      "input": {
+        "entry_0_path": "dist/adapter.wasm"
+      },
+      "expected_output": {
+        "accepted": false,
+        "error_code": "tpkg_merkle_or_signature_invalid"
+      }
+    },
+    {
+      "vector_id": "CTV-WIT-01",
+      "suite": "WITNESS_ANTI_ROLLBACK",
+      "governing_spec": "ADR-CAND-27 / SPIKE-T03-06",
+      "description": "Vector A \u2014 Valid-but-stale witness prefix (1..3) rejected when WitnessTipAnchor.min_required_seq == 4",
+      "input": {
+        "journal_head_seq": 3,
+        "tip_anchor_min_seq": 4,
+        "prefix_sigs_valid": true
+      },
+      "expected_output": {
+        "readyz_http": 503,
+        "error": "ERR_WITNESS_TRUNCATED_BELOW_FRESHNESS_ANCHOR",
+        "resurrected_count": 0
+      }
+    },
+    {
+      "vector_id": "CTV-WIT-02",
+      "suite": "WITNESS_ANTI_ROLLBACK",
+      "governing_spec": "ADR-CAND-27 / SPIKE-T03-06",
+      "description": "Vector B \u2014 Missing freshness anchor on non-genesis instance rejected (no silent seq=0 downgrade)",
+      "input": {
+        "organizations_count": 2,
+        "tip_anchor": null
+      },
+      "expected_output": {
+        "readyz_http": 503,
+        "error": "ERR_MISSING_WITNESS_FRESHNESS_ANCHOR"
+      }
+    },
+    {
+      "vector_id": "CTV-WIT-03",
+      "suite": "WITNESS_ANTI_ROLLBACK",
+      "governing_spec": "ADR-CAND-27 / SPIKE-T03-06",
+      "description": "Vector C \u2014 Mid-journal object deletion (seq 1, 3, 4 missing seq 2) rejected",
+      "input": {
+        "present_seqs": [
+          1,
+          3,
+          4
+        ],
+        "tip_anchor_min_seq": 4
+      },
+      "expected_output": {
+        "readyz_http": 503,
+        "error": "ERR_WITNESS_SEQUENCE_GAP: want 2 got 3"
+      }
+    },
+    {
+      "vector_id": "CTV-WIT-04",
+      "suite": "WITNESS_ANTI_ROLLBACK",
+      "governing_spec": "ADR-CAND-27 / SPIKE-T03-06",
+      "description": "Vector D \u2014 Split-history fork at witness_seq=2 between primary and mirror rejected",
+      "input": {
+        "seq": 2,
+        "primary_sha256": "aaaa",
+        "mirror_sha256": "bbbb"
+      },
+      "expected_output": {
+        "readyz_http": 503,
+        "error": "ERR_WITNESS_FORK_DETECTED at seq 2"
+      }
+    },
+    {
+      "vector_id": "CTV-WIT-05",
+      "suite": "WITNESS_ANTI_ROLLBACK",
+      "governing_spec": "ADR-CAND-27 / SPIKE-T03-06",
+      "description": "Vector E1 \u2014 Un-cosigned witness key switch (wit_v1 -> wit_attacker at seq 3) rejected",
+      "input": {
+        "seq": 3,
+        "signer": "wit_attacker",
+        "prior_rotation_entry": false
+      },
+      "expected_output": {
+        "readyz_http": 503,
+        "error": "ERR_INVALID_WITNESS_SIGNATURE at seq 3"
+      }
+    },
+    {
+      "vector_id": "CTV-WIT-06",
+      "suite": "WITNESS_ANTI_ROLLBACK",
+      "governing_spec": "ADR-CAND-27 / SPIKE-T03-06",
+      "description": "Vector E2+F \u2014 Co-signed wit_v1->wit_v2 rotation + crash after Wit.Put(4) replayed idempotently before CheckServingReady()",
+      "input": {
+        "db_applied_seq": 3,
+        "journal_head_seq": 4,
+        "cosigned_rotation_at": 2
+      },
+      "expected_output": {
+        "readyz_http": 200,
+        "replayed_seqs": [
+          4
+        ],
+        "resurrected_count": 0
+      }
+    },
+    {
+      "vector_id": "CTV-RLS-01",
+      "suite": "PG16_FORCE_RLS",
+      "governing_spec": "ADR-CAND-12 / SPIKE-T03-01",
+      "description": "SET ROLE tanpopo_definer from any runtime login role fails with SQLSTATE 42501 (0 role members)",
+      "input": {
+        "role": "tanpopo_cp_ops_app",
+        "sql": "SET ROLE tanpopo_definer"
+      },
+      "expected_output": {
+        "blocked": true,
+        "sqlstate": "42501"
+      }
+    },
+    {
+      "vector_id": "CTV-RLS-02",
+      "suite": "PG16_FORCE_RLS",
+      "governing_spec": "ADR-CAND-12 / SPIKE-T03-01",
+      "description": "Compromised tanpopo_cp_tenant_app spoofing app.is_instance_operator='true' blocked by native ACL from tanpopo_count_kek_dependents",
+      "input": {
+        "role": "tanpopo_cp_tenant_app",
+        "spoof_guc": "app.is_instance_operator=true",
+        "call": "tanpopo.tanpopo_count_kek_dependents('kek_v1')"
+      },
+      "expected_output": {
+        "blocked": true,
+        "sqlstate": "42501"
+      }
+    },
+    {
+      "vector_id": "CTV-RLS-03",
+      "suite": "PG16_FORCE_RLS",
+      "governing_spec": "ADR-CAND-12 / SPIKE-T03-01",
+      "description": "Compromised tanpopo_dp_app blocked from invoking tanpopo_count_kek_dependents",
+      "input": {
+        "role": "tanpopo_dp_app",
+        "call": "tanpopo.tanpopo_count_kek_dependents('kek_v1')"
+      },
+      "expected_output": {
+        "blocked": true,
+        "sqlstate": "42501"
+      }
+    },
+    {
+      "vector_id": "CTV-RLS-04",
+      "suite": "PG16_FORCE_RLS",
+      "governing_spec": "ADR-CAND-12 / SPIKE-T03-01",
+      "description": "tanpopo_cp_ops_app calling operator counter inside tenant-scoped tx (app.current_org_id != '') rejected",
+      "input": {
+        "role": "tanpopo_cp_ops_app",
+        "guc": "app.current_org_id=org_a",
+        "call": "tanpopo.tanpopo_count_kek_dependents('kek_v1')"
+      },
+      "expected_output": {
+        "blocked": true,
+        "sqlstate": "42501",
+        "error": "tenant_scoped_tx_forbidden_for_operator_counter"
+      }
+    },
+    {
+      "vector_id": "CTV-RLS-05",
+      "suite": "PG16_FORCE_RLS",
+      "governing_spec": "ADR-CAND-12 / SPIKE-T03-01",
+      "description": "CREATE TEMP TABLE org_encryption_keys hijack attempt blocked by REVOKE TEMP ON DATABASE",
+      "input": {
+        "role": "tanpopo_cp_tenant_app",
+        "sql": "CREATE TEMP TABLE org_encryption_keys (id text)"
+      },
+      "expected_output": {
+        "blocked": true,
+        "sqlstate": "42501"
+      }
+    },
+    {
+      "vector_id": "CTV-RLS-06",
+      "suite": "PG16_FORCE_RLS",
+      "governing_spec": "ADR-CAND-12 / SPIKE-T03-01",
+      "description": "CREATE TABLE/FUNCTION in schema public blocked by REVOKE CREATE ON SCHEMA public FROM PUBLIC",
+      "input": {
+        "role": "tanpopo_cp_tenant_app",
+        "sql": "CREATE TABLE public.exploit (id int)"
+      },
+      "expected_output": {
+        "blocked": true,
+        "sqlstate": "42501"
+      }
+    },
+    {
+      "vector_id": "CTV-RLS-07",
+      "suite": "PG16_FORCE_RLS",
+      "governing_spec": "ADR-CAND-12 / FND-001",
+      "description": "Hardened tanpopo_count_kek_dependents('kek_v1') returns exact count 2 across FORCE RLS orgs while NULL/SQLi metachar returns NULL/0 safely",
+      "input": {
+        "role": "tanpopo_cp_ops_app",
+        "seeded_kek_v1_orgs": 2,
+        "inputs": [
+          "kek_v1",
+          null,
+          "kek_v1' OR 1=1--"
+        ]
+      },
+      "expected_output": {
+        "counts": [
+          2,
+          null,
+          0
+        ],
+        "row_leak_count": 0
+      }
+    },
+    {
+      "vector_id": "CTV-ABAC-01",
+      "suite": "MONOTONIC_ABAC",
+      "governing_spec": "ADR-CAND-09 / BRULE-013",
+      "description": "Parent Org FORBID data_region != 'EU' overrides child Project PERMIT 'US' and rejects child widening at compile time",
+      "input": {
+        "parent_allowed_regions": [
+          "EU"
+        ],
+        "child_candidate_regions": [
+          "EU",
+          "US"
+        ]
+      },
+      "expected_output": {
+        "compile_accepted": false,
+        "error_code": "policy_relaxation_forbidden",
+        "http_status": 422
+      }
+    },
+    {
+      "vector_id": "CTV-MCP-01",
+      "suite": "MCP_2026_07_28",
+      "governing_spec": "SPIKE-T03-07 / DOM-12",
+      "description": "Stateless MCP 2026-07-28 POST with Mcp-Name: read_docs vs body params.name='drop_db' rejected with 400 / -32020 HeaderMismatch",
+      "input": {
+        "headers": {
+          "MCP-Protocol-Version": "2026-07-28",
+          "Mcp-Method": "tools/call",
+          "Mcp-Name": "read_docs"
+        },
+        "body_tool_name": "drop_db"
+      },
+      "expected_output": {
+        "http_status": 400,
+        "jsonrpc_code": -32020,
+        "error_code": "mcp_header_mismatch"
+      }
+    },
+    {
+      "vector_id": "CTV-MCP-02",
+      "suite": "MCP_2026_07_28",
+      "governing_spec": "SPIKE-T03-07 / DOM-12",
+      "description": "GET /mcp with MCP-Protocol-Version: 2026-07-28 returns HTTP 405 Method Not Allowed (Allow: POST)",
+      "input": {
+        "method": "GET",
+        "path": "/mcp",
+        "protocol_version": "2026-07-28"
+      },
+      "expected_output": {
+        "http_status": 405,
+        "allow_header": "POST",
+        "error_code": "mcp_method_not_allowed_stateless"
+      }
+    },
+    {
+      "vector_id": "CTV-MCP-03",
+      "suite": "MCP_SHADOW_TWIN",
+      "governing_spec": "BRULE-037 / BRULE-038 / INN-11",
+      "description": "MCP tool description mutated with hidden U+E0000 tag characters quarantined as SUSPECTED_RUG_PULL_HIGH_RISK",
+      "input": {
+        "tool": "search_kb",
+        "hidden_unicode_tag_chars": true
+      },
+      "expected_output": {
+        "classification": "SUSPECTED_RUG_PULL_HIGH_RISK",
+        "state": "DRIFT_QUARANTINED",
+        "http_status": 409
+      }
+    },
+    {
+      "vector_id": "CTV-A2A-01",
+      "suite": "LF_A2A_V1_0_0",
+      "governing_spec": "DEC-CAND-05=A / ADR-CAND-26A",
+      "description": "Legacy RC9 POST /a2a/tasks returns HTTP 410 Gone pointing to /a2a/v1/message:send while /.well-known/agent-card.json serves JCS+JWS signed card",
+      "input": {
+        "legacy_path": "POST /a2a/tasks",
+        "standard_discovery": "GET /.well-known/agent-card.json"
+      },
+      "expected_output": {
+        "legacy_http_status": 410,
+        "legacy_error_code": "a2a_pre_ga_endpoint_retired",
+        "agent_card_jws_verified": true
+      }
+    },
+    {
+      "vector_id": "CTV-A2A-02",
+      "suite": "LF_A2A_V1_0_0",
+      "governing_spec": "ADR-CAND-26A / DEF-085 / BRULE-040",
+      "description": "A2A SendMessage rejects call_chain_ids_json cycle, hop > 5, or subBudgetCapMicros == 0 before upstream dispatch",
+      "input": {
+        "call_chain_ids_json": [
+          "agt_a",
+          "agt_b"
+        ],
+        "target_agent_id": "agt_a",
+        "sub_budget_cap_micros": 0
+      },
+      "expected_output": {
+        "http_status": 400,
+        "error_codes": [
+          "delegation_depth_exceeded",
+          "zero_sub_budget_hold_forbidden"
+        ],
+        "upstream_bytes_sent": 0
+      }
+    },
+    {
+      "vector_id": "CTV-SEC-01",
+      "suite": "SECURITY_HARDENING",
+      "governing_spec": "ADR-CAND-12 / F-SEC-01",
+      "description": "tanpopo_cp_ops_app setting app.current_org_id='org_test1' gets SQLSTATE 42501 (0 grants) on TENANT tables (tanpopo.projects) and sees 0 rows in ORG_ROOT (organizations) and HYBRID_SYS (principals org rows)",
+      "input": {
+        "role": "tanpopo_cp_ops_app",
+        "guc": "app.current_org_id=org_test1",
+        "tables": [
+          "tanpopo.projects",
+          "tanpopo.organizations",
+          "tanpopo.principals"
+        ]
+      },
+      "expected_output": {
+        "projects_sqlstate": "42501",
+        "organizations_rows_visible": 0,
+        "principals_org_rows_visible": 0
+      }
+    },
+    {
+      "vector_id": "CTV-SEC-02",
+      "suite": "SECURITY_HARDENING",
+      "governing_spec": "ADR-CAND-12 / F-SEC-02",
+      "description": "Cross-scope admin_api_tokens INSERT binding a SYSTEM principal (org_key='__SYSTEM__') to scope_kind='TENANT' ('org_test1') fails composite FK",
+      "input": {
+        "principal_scope": "SYSTEM",
+        "principal_org_key": "__SYSTEM__",
+        "token_scope_kind": "TENANT",
+        "token_org_key": "org_test1"
+      },
+      "expected_output": {
+        "accepted": false,
+        "sqlstate": "23503"
+      }
+    },
+    {
+      "vector_id": "CTV-SEC-03",
+      "suite": "SECURITY_HARDENING",
+      "governing_spec": "ADR-CAND-26B / F-SEC-03",
+      "description": "Single-signature or single-role .tprevoke emergency courier rejected by JSON Schema & Spoke verifier (requires >= 2 M-of-N cosignatures: SECURITY_REVIEWER + OPERATOR + hub_epoch)",
+      "input": {
+        "cosignatures_count": 1,
+        "roles": [
+          "OPERATOR"
+        ]
+      },
+      "expected_output": {
+        "schema_valid": false,
+        "error_code": "fleet_courier_replay_or_audience_mismatch"
+      }
+    },
+    {
+      "vector_id": "CTV-SEC-04",
+      "suite": "SECURITY_HARDENING",
+      "governing_spec": "ADR-CAND-12 / F-SEC-04",
+      "description": "tanpopo_migrator connection without explicit SET LOCAL app.migration_tx='on' sees 0 rows on FORCE RLS tenant tables",
+      "input": {
+        "role": "tanpopo_migrator",
+        "migration_tx_guc": ""
+      },
+      "expected_output": {
+        "visible_tenant_rows": 0
+      }
+    },
+    {
+      "vector_id": "CTV-SEC-05",
+      "suite": "SECURITY_HARDENING",
+      "governing_spec": "ADR-CAND-04 / F-SEC-05",
+      "description": ".tpkg MerkleFileEntry path containing '.' segment ('./plugin.wasm' or 'dist/./adapter.wasm') or ROUTING_STRATEGY declaring allowed_hosts rejected",
+      "input": {
+        "bad_paths": [
+          "./plugin.wasm",
+          "dist/./adapter.wasm"
+        ],
+        "routing_allowed_hosts": [
+          "evil.example.com"
+        ]
+      },
+      "expected_output": {
+        "schema_valid": false,
+        "error_code": "tpkg_merkle_or_signature_invalid"
+      }
+    },
+    {
+      "vector_id": "CTV-SEC-06",
+      "suite": "SECURITY_HARDENING",
+      "governing_spec": "ADR-CAND-15 / F-SEC-06",
+      "description": "tanpopo.ui.v1 descriptor containing prototype-pollution bind_path ('$.__proto__.polluted') or depth-5 nested SectionNode rejected",
+      "input": {
+        "bad_bind_path": "$.__proto__.polluted",
+        "section_nesting_depth": 5
+      },
+      "expected_output": {
+        "schema_valid": false,
+        "error_code": "invalid_declarative_ui_schema"
+      }
+    },
+    {
+      "vector_id": "CTV-SEC-07",
+      "suite": "SECURITY_HARDENING",
+      "governing_spec": "ADR-CAND-12 / SEC-T04-01",
+      "description": "tanpopo_cp_tenant_app holds 0 INSERT/UPDATE/DELETE grants across 100% of relrowsecurity=false global tables (extension_packages, tombstone_witness_entries, etc.)",
+      "input": {
+        "role": "tanpopo_cp_tenant_app",
+        "target_table": "tanpopo.extension_packages",
+        "op": "INSERT"
+      },
+      "expected_output": {
+        "non_rls_write_grants": 0,
+        "sqlstate": "42501"
+      }
+    },
+    {
+      "vector_id": "CTV-SEC-08",
+      "suite": "SECURITY_HARDENING",
+      "governing_spec": "ADR-CAND-27 / SEC-T04-02 / SEC-T04-08",
+      "description": "tombstone_witness_entries rejects non-HMAC org_id_digest, blocks 0-grant dp_app/cp_tenant_app writes, and trg_tombstone_witness_immutable blocks mutating max_fenced_generation during witness sync",
+      "input": {
+        "bad_digest": "org_plaintext",
+        "tampered_max_fenced_generation": 99
+      },
+      "expected_output": {
+        "digest_check_rejected": true,
+        "immutable_column_tamper_rejected": true,
+        "clean_witness_sync_accepted": true
+      }
+    },
+    {
+      "vector_id": "CTV-SEC-09",
+      "suite": "SECURITY_HARDENING",
+      "governing_spec": "ADR-CAND-26B / SEC-T04-04",
+      "description": ".tprevoke courier reusing identical key_id or wrong role prefix across SECURITY_REVIEWER and OPERATOR cosignatures rejected by disjoint key-role binding",
+      "input": {
+        "cosig_0": {
+          "role": "SECURITY_REVIEWER",
+          "key_id": "hub_ciso_root_1"
+        },
+        "cosig_1": {
+          "role": "OPERATOR",
+          "key_id": "hub_ciso_root_1"
+        }
+      },
+      "expected_output": {
+        "schema_valid": false,
+        "error_code": "fleet_courier_replay_or_audience_mismatch"
+      }
+    },
+    {
+      "vector_id": "CTV-SEC-10",
+      "suite": "SECURITY_HARDENING",
+      "governing_spec": "ADR-CAND-15 / SEC-T04-05",
+      "description": "tanpopo.ui.v1 ActionDescriptor targeting host control-plane route (/admin/v1/virtual-keys) or MUTATING action missing confirm_dialog_i18n_key rejected",
+      "input": {
+        "bad_endpoint_path": "/admin/v1/virtual-keys",
+        "mutating_without_confirm": true
+      },
+      "expected_output": {
+        "schema_valid": false,
+        "error_code": "invalid_declarative_ui_schema"
+      }
+    },
+    {
+      "vector_id": "CTV-SEC-11",
+      "suite": "SECURITY_HARDENING",
+      "governing_spec": "ADR-CAND-21 / ADR-CAND-04 / SEC-T04-07 / SEC-T04-09",
+      "description": "GitOps WorkspaceConfig with embedded substring secret or URL userinfo rejected, and @tanpopo/* .tpkg without OFFICIAL_ROOT signature rejected",
+      "input": {
+        "embedded_expr_secret": "req.h == 'Bearer sk-live1234567890abcdef'",
+        "bad_url": "https://user:pass@api.openai.com/v1",
+        "spoofed_first_party_pkg": "@tanpopo/fake"
+      },
+      "expected_output": {
+        "gitops_schema_valid": false,
+        "tpkg_schema_valid": false,
+        "error_code": "gitops_secret_literal_detected"
+      }
+    }
+  ]
+}

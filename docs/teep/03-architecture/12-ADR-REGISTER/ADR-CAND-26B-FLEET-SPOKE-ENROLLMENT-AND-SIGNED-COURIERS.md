@@ -4,9 +4,9 @@
 |---|---|
 | **ADR ID** | `ADR-CAND-26B` |
 | **Upstream Decision ID** | `DEC-CAND-26` *(Parent Technical Decision ID, decomposed into `ADR-CAND-26A` & `ADR-CAND-26B` — implementing locked Strategic Decision `DEC-CAND-19=A`)* |
-| **Status** | **`PROPOSED — Awaiting Founder & Coordinator Approval at TEEP-03 Architecture Review Gate`** |
-| **Date** | `2026-11-29` |
-| **Mission / Branch** | `TEEP-03` (`planning/teep-03-architecture`) |
+| **Status** | **`ACCEPTED_AT_TEEP_03_GATE (DEC-100, 2026-12-01 — Governing TEEP-04 Formal Specifications)`** |
+| **Date** | `2026-11-29` *(ratified `2026-12-01` via `DEC-100`)* |
+| **Mission / Branch** | `TEEP-03` (reconciled at `TEEP-04` intake on `develop` per `DEC-100`) |
 | **Impacted Features (`SCEN-E`)** | `FEAT-138`, `FEAT-151`, `FEAT-152`, `FEAT-153` *(plus offline courier parity with `FEAT-111`, `FEAT-149`, `FEAT-150`)* |
 | **Architectural Enablers & Lifecycles** | `ARCH-006`, `ARCH-008`, `ARCH-009`, `ARCH-012`, `ARCH-015` · `LC-20`, `LC-21`, `LC-22` |
 | **Impacted NFRs** | `NFR-003` (Connected emergency directive speed), `NFR-008` (Regional cell distinction), `NFR-012` (`0` unsolicited air-gap egress), `NFR-017` (`CGO_ENABLED=0`), `NFR-018` (`Apache-2.0`) |
@@ -74,7 +74,9 @@ All three fleet artifacts use domain-separated `Ed25519` signatures over `RFC 87
 | **2. `.tppromote`** *(Staged Config & Lockfile Promotion)* | `Hub -> Spoke`<br/>`"tanpopo:fleet-promote:v1\x00"` | `fleet_id`, `target_spoke_id`, `source_stage` (`staging`), `target_stage` (`prod`), `monotonic_seq`, `issued_at_ms`, `expires_at_ms`, `four_eyes_approval_token` (for `PROD`, `BRULE-031`), `workspace_manifest_jcs` (`ADR-CAND-21` secret-slot-only), `tanpopo_lock_jcs`, optional embedded `.tpkg` `@sha256` blobs | Applied on spoke via `ADR-CAND-21` dry-run semantic diff + **Spoke Local Constitution Gate** + `7`-Gate Non-Resurrection Rollback/Apply engine (`FEAT-152`). Missing local Vault secret slots surface `REQUIRES_REBIND` cleanly. |
 | **3. `.tprevoke`** *(Signed Emergency Directive)* | `Hub -> Spoke`<br/>`"tanpopo:fleet-revoke:v1\x00"` | `fleet_id`, `target_spoke_id` (`or explicit spoke_list_merkle_proof`), `monotonic_seq`, `issued_at_ms`, `expires_at_ms`, `directive_kind` (`QUARANTINE_EXTENSION`, `BLOCK_PROVIDER_HOST`, `APPLY_FORBID_POLICY`, `IMPORT_ADVISORY_SA`, `REVOKE_SPOKE_ENROLLMENT`), `payload_jcs` | **Strictly narrowing-only (`FORBID` / quarantine):** Cannot add permissive routes, read data, or touch Vault keys (`FEAT-153`, `BRULE-051`). Executes in `< 5 s` on connected poll/SSE spokes and immediately on CLI/Console courier import for air-gapped spokes. |
 
-### 4.3 Dual-Engine Fleet Schema (`Hub` & `Spoke` Tables)
+### 4.3 Dual-Engine Fleet Schema (`Hub` & `Spoke` Tables — `SPEC-RECON-01`, `SPEC-RECON-05`)
+
+*(Note per `SPEC-RECON-01` & `SPEC-RECON-05`: All five Fleet tables (`fleet_spoke_binding`, `fleet_spokes`, `fleet_promotions`, `fleet_directives`, `fleet_directive_watermarks`) are canonical physical tables in `G8` (`contracts/sql/*_v1_target.sql`); on `SQLite STRICT`, `VARCHAR`/`CHAR`/`BIGINT` map to `TEXT`/`INTEGER` with `CHECK` constraints.)*
 
 ```sql
 -- SPOKE-SIDE TABLE: Persistent Anti-Replay Watermarks & Local Constitution Fence
