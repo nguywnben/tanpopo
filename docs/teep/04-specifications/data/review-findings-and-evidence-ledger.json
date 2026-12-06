@@ -86,6 +86,12 @@
       "role": "TEEP_04_PASS_5_ARCHITECTURAL_REMEDIATION",
       "reachable_from_head": true,
       "description": "Pass-5 architectural & specification remediation commit on develop (in-DB RFC 8032 Ed25519 + SHA-256 caller preimage, 4-axis input-driven conformance suite, forensic search + 5D surface reassessment)"
+    },
+    {
+      "commit_sha": "f5716db11928d72acc9daf305b7653de32653a3c",
+      "role": "TEEP_04_PASS_5B_SHALLOW_AND_SHARED_PG_COMPAT",
+      "reachable_from_head": true,
+      "description": "Shallow CI checkout & shared PostgreSQL cluster role-scoping compatibility commit on develop"
     }
   ],
   "finding_count": 44,

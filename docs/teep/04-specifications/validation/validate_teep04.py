@@ -282,13 +282,18 @@ def check_files_and_governance(require_local_git_identity: bool) -> dict[str, An
     commit_lines = [
         ln
         for ln in run_cmd(
-            ["git", "log", "--no-merges", rev_spec, "--format=%H|%an <%ae>|%cn <%ce>"]
+            ["git", "log", "--no-merges", rev_spec, "--format=%H|%an <%ae>|%cn <%ce>|%s"]
         ).splitlines()
         if ln.strip()
     ]
     for ln in commit_lines:
-        sha, auth_id, comm_id = ln.split("|", 2)
-        if auth_id != EXPECTED_GIT_IDENTITY or comm_id != EXPECTED_GIT_IDENTITY:
+        sha, auth_id, comm_id, subj = ln.split("|", 3)
+        is_shallow_gh_pr_merge = (
+            not has_upstream_anchor
+            and comm_id == "GitHub <noreply@github.com>"
+            and bool(re.fullmatch(r"Merge [0-9a-f]{40} into [0-9a-f]{40}", subj))
+        )
+        if auth_id != EXPECTED_GIT_IDENTITY or (not is_shallow_gh_pr_merge and comm_id != EXPECTED_GIT_IDENTITY):
             raise AssertionError(f"Commit {sha} violated DEC-100 git identity: author={auth_id!r}, committer={comm_id!r}")
 
     if require_local_git_identity or os.environ.get("TANPOPO_ENFORCE_LOCAL_GIT_IDENTITY") == "1":
