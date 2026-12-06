@@ -29,17 +29,17 @@
       "gate_criterion_id": "MAC-T04-03",
       "category": "DUAL_ENGINE_DDL_AND_RLS",
       "title": "Dual-Engine 129-Table Parity & PG16 5-Role FORCE RLS Isolation",
-      "requirement": "129 STRICT SQLite tables (stdlib sqlite3 verified) == 129 PG16 SCHEMA tanpopo tables (1,776 identical columns, 74 indexes, 109 FORCE RLS base tables + 100% FORCE RLS child partitions, 0 non-RLS tenant write grants, 14 hardened tanpopo_definer functions).",
+      "requirement": "129 STRICT SQLite tables (stdlib sqlite3 verified) == 129 PG16 SCHEMA tanpopo tables (1,776 identical columns, 74 indexes, 109 FORCE RLS base tables + 100% FORCE RLS child partitions, 0 non-RLS tenant write grants, 0 direct runtime witness write grants, 16 hardened tanpopo_definer functions).",
       "verification_status": "VERIFIED_LIVE_SQLITE_AND_PG16",
       "evidence_artifacts": "contracts/sql/sqlite_strict_v1_target.sql, contracts/sql/postgres16_rls_v1_target.sql"
     },
     {
       "gate_criterion_id": "MAC-T04-04",
-      "category": "ZERO_TRUST_WITNESS_AUTHZ",
-      "title": "Zero-Trust Tenant Tombstone Witness Authorization, Ed25519 Validation & 0 Sequence Consumption on Failure",
-      "requirement": "Definer 14 (tanpopo_stage_tenant_tombstone_witness) + Host WitnessAuthority enforce immutable witness_org_digest/witness_project_digest binding, RBAC/Four-Eyes/Legal-Hold/target-fence checks, 64-byte Ed25519 signature + active genesis/rotated key lineage + exact RFC 8785 JCS SHA-256, and terminal Level-7 pg_advisory_xact_lock with 0 sequence consumption on rejected attempts (GPT6-LUNA-T04-01 & 04).",
-      "verification_status": "VERIFIED_LIVE_PG16_AND_NODE_ED25519",
-      "evidence_artifacts": "contracts/sql/postgres16_rls_v1_target.sql, validation/validate_teep04.py (CTV-WIT-07..11)"
+      "category": "DB_BOUNDARY_WITNESS_CRYPTO_AUTHZ",
+      "title": "Database-Boundary Tombstone Witness Cryptographic Verification, Caller Preimage Binding & 0 Sequence Consumption on Failure",
+      "requirement": "Definers 14..16 + pure PL/pgSQL tanpopo.ed25519_verify_rfc8032 enforce SHA-256 caller credential preimage (blocking GUC spoofing & SQLi digest replay), <=900s Step-Up MFA, RBAC/Four-Eyes/Legal-Hold/generation gates, in-database RFC 8032 Ed25519 verification (strict 0<=S<L, [8]A!=O, rotation PoP, 2-of-N emergency quorum), and <2ms Level-7 pg_advisory_xact_lock with 0 sequence consumption on failure (GPT6-LUNA-T04-01 & 04).",
+      "verification_status": "VERIFIED_LIVE_PG16_AND_SQLITE_STRICT",
+      "evidence_artifacts": "contracts/sql/postgres16_rls_v1_target.sql, contracts/sql/sqlite_strict_v1_target.sql, validation/validate_teep04.py (CTV-WIT-07..11)"
     },
     {
       "gate_criterion_id": "MAC-T04-05",
@@ -53,7 +53,7 @@
       "gate_criterion_id": "MAC-T04-06",
       "category": "PROTO_AND_JSON_SCHEMAS",
       "title": "Protobuf ABI v1.1 Tag Compatibility & JSON Schema Adversarial Proofs",
-      "requirement": "runtime_v1_1_target.proto preserves 126/126 frozen RC9 field tags and enforces NormalizeMediaUsageAtHostBoundary; all 5 JSON Schemas (2020-12) pass positive and adversarial negative ajv proofs.",
+      "requirement": "runtime_v1_1_target.proto preserves 126/126 frozen RC9 field tags and enforces NormalizeMediaUsageAtHostBoundary; all 5 JSON Schemas (2020-12) pass positive and input-driven negative ajv proofs.",
       "verification_status": "VERIFIED_PROTO_AST_AND_AJV",
       "evidence_artifacts": "contracts/proto/runtime_v1_1_target.proto, contracts/schemas/*.schema.json"
     },
@@ -67,26 +67,26 @@
     },
     {
       "gate_criterion_id": "MAC-T04-08",
-      "category": "HONEST_CONFORMANCE_COVERAGE",
-      "title": "Non-Inflated 5-Tier Conformance Coverage Taxonomy",
-      "requirement": "58/58 CTV-* vectors distinguished across registered (58), structurally_validated (58), oracle_executed (58: 18 live SQL+Ed25519, 6 ajv, 34 reference/crypto oracles), runtime_verified (0 in production code), and unverified_in_production_runtime (58 tracked under RR-T04-CTV-01; GPT6-LUNA-T04-02).",
+      "category": "FOUR_AXIS_CONFORMANCE_EXECUTION",
+      "title": "Input-Driven 4-Axis Conformance Taxonomy & Zero Hardcoded Evidence Counters",
+      "requirement": "58/58 CTV-* vectors executed via TrackedInput (0 unread keys), expected_output-blind runners, 100% expected-key deep equality, and mutation self-check across 4 explicit axes: structural_validation (58), executable_contract_verification (33), reference_oracle_verification (40), and production_runtime_verification (0 \u2014 tracked under RR-T04-CTV-01; GPT6-LUNA-T04-02).",
       "verification_status": "VERIFIED_BY_VALIDATE_TEEP04",
-      "evidence_artifacts": "data/conformance-test-vectors.json, validation/validation-summary.json"
+      "evidence_artifacts": "data/conformance-test-vectors.json, validation/conformance-execution-report.json, validation/validation-summary.json"
     },
     {
       "gate_criterion_id": "MAC-T04-09",
-      "category": "HISTORICAL_REVIEW_LINEAGE",
-      "title": "Persisted Acceptance Criteria, Review-Evidence Ledger & Non-Reconstruction Integrity",
-      "requirement": "480 verbatim TEEP-02C AC-* scenarios and 38 review findings persisted in data/; lost pre-compaction subagent verbatim transcripts explicitly marked UNRECOVERED_VERBATIM_TRANSCRIPT_POST_COMPACTION (never fabricated); RR-T04-REV-01 maintained OPEN (GPT6-LUNA-T04-03).",
+      "category": "HISTORICAL_LINEAGE_AND_REASSESSMENT",
+      "title": "Forensic Transcript Search Record, Non-Fabrication Integrity & Full 5-Dimension Surface Reassessment",
+      "requirement": "480 verbatim TEEP-02C AC-* scenarios, audited findings ledger, forensic search log confirming 0 surviving .system_generated transcripts post-compaction, and complete 5-Dimension Reassessment Matrix persisted without fabricating lost transcripts; RR-T04-REV-01 maintained OPEN (GPT6-LUNA-T04-03).",
       "verification_status": "VERIFIED_BY_VALIDATE_TEEP04",
-      "evidence_artifacts": "15-REVIEW-EVIDENCE-ACCEPTANCE-CRITERIA-AND-AUDIT-LINEAGE.md, data/review-findings-and-evidence-ledger.json"
+      "evidence_artifacts": "15-REVIEW-EVIDENCE-ACCEPTANCE-CRITERIA-AND-AUDIT-LINEAGE.md, data/review-findings-and-evidence-ledger.json, data/historical-gap-reassessment-matrix.json"
     },
     {
       "gate_criterion_id": "MAC-T04-10",
-      "category": "CI_REPRODUCIBILITY",
-      "title": "Hermetic Validator Reproducibility & CI Stage 2 PostgreSQL 16 Integration",
-      "requirement": "validate_teep04.py uses Python stdlib sqlite3, supports --pg-admin-dsn / ephemeral PG16 discovery and --check-summary-sync, and runs automatically in .github/workflows/ci.yml Stage 2.",
-      "verification_status": "VERIFIED_LOCAL_AND_GITHUB_ACTIONS",
+      "category": "HERMETIC_AUDITOR_REPRODUCIBILITY",
+      "title": "Git-Config-Independent Auditor Reproducibility & CI Stage 2 PostgreSQL 16 Integration",
+      "requirement": "validate_teep04.py verifies committed 032e7d5d..HEAD commit history without requiring local git var configuration on auditor workstations, supports root-container postgres privilege drop + --pg-admin-dsn, and runs in .github/workflows/ci.yml Stage 2.",
+      "verification_status": "VERIFIED_HERMETIC_LOCAL_AND_GITHUB_ACTIONS",
       "evidence_artifacts": "validation/validate_teep04.py, .github/workflows/ci.yml"
     },
     {
@@ -7980,6 +7980,7 @@
         "CTV-SEC-01",
         "CTV-SEC-02",
         "CTV-SEC-04",
+        "CTV-WIT-07",
         "CTV-WIT-09"
       ],
       "specification_status": "SPECIFIED_AND_TRACEABILITY_LINKED",
@@ -8040,6 +8041,7 @@
         "CTV-SEC-01",
         "CTV-SEC-02",
         "CTV-SEC-04",
+        "CTV-WIT-07",
         "CTV-WIT-09"
       ],
       "specification_status": "SPECIFIED_AND_TRACEABILITY_LINKED",
@@ -8099,6 +8101,7 @@
         "CTV-SEC-01",
         "CTV-SEC-02",
         "CTV-SEC-04",
+        "CTV-WIT-07",
         "CTV-WIT-09"
       ],
       "specification_status": "SPECIFIED_AND_TRACEABILITY_LINKED",
@@ -8160,6 +8163,7 @@
         "CTV-SEC-01",
         "CTV-SEC-02",
         "CTV-SEC-04",
+        "CTV-WIT-07",
         "CTV-WIT-09"
       ],
       "specification_status": "SPECIFIED_AND_TRACEABILITY_LINKED",
@@ -8219,6 +8223,7 @@
         "CTV-SEC-01",
         "CTV-SEC-02",
         "CTV-SEC-04",
+        "CTV-WIT-07",
         "CTV-WIT-09"
       ],
       "specification_status": "SPECIFIED_AND_TRACEABILITY_LINKED",
@@ -8279,6 +8284,7 @@
         "CTV-SEC-01",
         "CTV-SEC-02",
         "CTV-SEC-04",
+        "CTV-WIT-07",
         "CTV-WIT-09"
       ],
       "specification_status": "SPECIFIED_AND_TRACEABILITY_LINKED",
@@ -8340,6 +8346,7 @@
         "CTV-SEC-01",
         "CTV-SEC-02",
         "CTV-SEC-04",
+        "CTV-WIT-07",
         "CTV-WIT-09"
       ],
       "specification_status": "SPECIFIED_AND_TRACEABILITY_LINKED",
@@ -8400,6 +8407,7 @@
         "CTV-SEC-01",
         "CTV-SEC-02",
         "CTV-SEC-04",
+        "CTV-WIT-07",
         "CTV-WIT-09"
       ],
       "specification_status": "SPECIFIED_AND_TRACEABILITY_LINKED",
@@ -8461,6 +8469,7 @@
         "CTV-SEC-01",
         "CTV-SEC-02",
         "CTV-SEC-04",
+        "CTV-WIT-07",
         "CTV-WIT-09"
       ],
       "specification_status": "SPECIFIED_AND_TRACEABILITY_LINKED",
@@ -8521,6 +8530,7 @@
         "CTV-SEC-01",
         "CTV-SEC-02",
         "CTV-SEC-04",
+        "CTV-WIT-07",
         "CTV-WIT-09"
       ],
       "specification_status": "SPECIFIED_AND_TRACEABILITY_LINKED",
@@ -8582,6 +8592,7 @@
         "CTV-SEC-01",
         "CTV-SEC-02",
         "CTV-SEC-04",
+        "CTV-WIT-07",
         "CTV-WIT-09"
       ],
       "specification_status": "SPECIFIED_AND_TRACEABILITY_LINKED",
@@ -8642,6 +8653,7 @@
         "CTV-SEC-01",
         "CTV-SEC-02",
         "CTV-SEC-04",
+        "CTV-WIT-07",
         "CTV-WIT-09"
       ],
       "specification_status": "SPECIFIED_AND_TRACEABILITY_LINKED",
@@ -8702,6 +8714,7 @@
         "CTV-SEC-01",
         "CTV-SEC-02",
         "CTV-SEC-04",
+        "CTV-WIT-07",
         "CTV-WIT-09"
       ],
       "specification_status": "SPECIFIED_AND_TRACEABILITY_LINKED",
@@ -8763,6 +8776,7 @@
         "CTV-SEC-01",
         "CTV-SEC-02",
         "CTV-SEC-04",
+        "CTV-WIT-07",
         "CTV-WIT-09"
       ],
       "specification_status": "SPECIFIED_AND_TRACEABILITY_LINKED",
@@ -8822,6 +8836,7 @@
         "CTV-SEC-01",
         "CTV-SEC-02",
         "CTV-SEC-04",
+        "CTV-WIT-07",
         "CTV-WIT-09"
       ],
       "specification_status": "SPECIFIED_AND_TRACEABILITY_LINKED",
@@ -8883,6 +8898,7 @@
         "CTV-SEC-01",
         "CTV-SEC-02",
         "CTV-SEC-04",
+        "CTV-WIT-07",
         "CTV-WIT-09"
       ],
       "specification_status": "SPECIFIED_AND_TRACEABILITY_LINKED",
@@ -8944,6 +8960,7 @@
         "CTV-SEC-01",
         "CTV-SEC-02",
         "CTV-SEC-04",
+        "CTV-WIT-07",
         "CTV-WIT-09"
       ],
       "specification_status": "SPECIFIED_AND_TRACEABILITY_LINKED",
@@ -9005,6 +9022,7 @@
         "CTV-SEC-01",
         "CTV-SEC-02",
         "CTV-SEC-04",
+        "CTV-WIT-07",
         "CTV-WIT-09"
       ],
       "specification_status": "SPECIFIED_AND_TRACEABILITY_LINKED",
@@ -9068,6 +9086,7 @@
         "CTV-SEC-01",
         "CTV-SEC-02",
         "CTV-SEC-04",
+        "CTV-WIT-07",
         "CTV-WIT-09"
       ],
       "specification_status": "SPECIFIED_AND_TRACEABILITY_LINKED",
@@ -9131,6 +9150,7 @@
         "CTV-SEC-01",
         "CTV-SEC-02",
         "CTV-SEC-04",
+        "CTV-WIT-07",
         "CTV-WIT-09"
       ],
       "specification_status": "SPECIFIED_AND_TRACEABILITY_LINKED",
@@ -9191,6 +9211,7 @@
         "CTV-SEC-01",
         "CTV-SEC-02",
         "CTV-SEC-04",
+        "CTV-WIT-07",
         "CTV-WIT-09"
       ],
       "specification_status": "SPECIFIED_AND_TRACEABILITY_LINKED",
@@ -9253,6 +9274,7 @@
         "CTV-SEC-01",
         "CTV-SEC-02",
         "CTV-SEC-04",
+        "CTV-WIT-07",
         "CTV-WIT-09"
       ],
       "specification_status": "SPECIFIED_AND_TRACEABILITY_LINKED",
@@ -9314,6 +9336,7 @@
         "CTV-SEC-01",
         "CTV-SEC-02",
         "CTV-SEC-04",
+        "CTV-WIT-07",
         "CTV-WIT-09"
       ],
       "specification_status": "SPECIFIED_AND_TRACEABILITY_LINKED",
@@ -9375,6 +9398,7 @@
         "CTV-SEC-01",
         "CTV-SEC-02",
         "CTV-SEC-04",
+        "CTV-WIT-07",
         "CTV-WIT-09"
       ],
       "specification_status": "SPECIFIED_AND_TRACEABILITY_LINKED",
@@ -9425,6 +9449,7 @@
         "CTV-WIT-01",
         "CTV-WIT-07",
         "CTV-WIT-08",
+        "CTV-WIT-10",
         "CTV-WIT-11"
       ],
       "specification_status": "SPECIFIED_AND_TRACEABILITY_LINKED",
@@ -9473,6 +9498,7 @@
         "CTV-WIT-01",
         "CTV-WIT-07",
         "CTV-WIT-08",
+        "CTV-WIT-10",
         "CTV-WIT-11"
       ],
       "specification_status": "SPECIFIED_AND_TRACEABILITY_LINKED",
@@ -9521,6 +9547,7 @@
         "CTV-WIT-01",
         "CTV-WIT-07",
         "CTV-WIT-08",
+        "CTV-WIT-10",
         "CTV-WIT-11"
       ],
       "specification_status": "SPECIFIED_AND_TRACEABILITY_LINKED",
@@ -9573,6 +9600,7 @@
         "CTV-WIT-01",
         "CTV-WIT-07",
         "CTV-WIT-08",
+        "CTV-WIT-10",
         "CTV-WIT-11"
       ],
       "specification_status": "SPECIFIED_AND_TRACEABILITY_LINKED",
@@ -9621,6 +9649,7 @@
         "CTV-WIT-01",
         "CTV-WIT-07",
         "CTV-WIT-08",
+        "CTV-WIT-10",
         "CTV-WIT-11"
       ],
       "specification_status": "SPECIFIED_AND_TRACEABILITY_LINKED",
@@ -9671,6 +9700,7 @@
         "CTV-WIT-01",
         "CTV-WIT-07",
         "CTV-WIT-08",
+        "CTV-WIT-10",
         "CTV-WIT-11"
       ],
       "specification_status": "SPECIFIED_AND_TRACEABILITY_LINKED",
@@ -9722,6 +9752,7 @@
         "CTV-WIT-01",
         "CTV-WIT-07",
         "CTV-WIT-08",
+        "CTV-WIT-10",
         "CTV-WIT-11"
       ],
       "specification_status": "SPECIFIED_AND_TRACEABILITY_LINKED",
@@ -9771,6 +9802,7 @@
         "CTV-WIT-01",
         "CTV-WIT-07",
         "CTV-WIT-08",
+        "CTV-WIT-10",
         "CTV-WIT-11"
       ],
       "specification_status": "SPECIFIED_AND_TRACEABILITY_LINKED",
@@ -9821,6 +9853,7 @@
         "CTV-WIT-01",
         "CTV-WIT-07",
         "CTV-WIT-08",
+        "CTV-WIT-10",
         "CTV-WIT-11"
       ],
       "specification_status": "SPECIFIED_AND_TRACEABILITY_LINKED",
@@ -9872,6 +9905,7 @@
         "CTV-WIT-01",
         "CTV-WIT-07",
         "CTV-WIT-08",
+        "CTV-WIT-10",
         "CTV-WIT-11"
       ],
       "specification_status": "SPECIFIED_AND_TRACEABILITY_LINKED",
@@ -9922,6 +9956,7 @@
         "CTV-WIT-01",
         "CTV-WIT-07",
         "CTV-WIT-08",
+        "CTV-WIT-10",
         "CTV-WIT-11"
       ],
       "specification_status": "SPECIFIED_AND_TRACEABILITY_LINKED",
@@ -9970,6 +10005,7 @@
         "CTV-WIT-01",
         "CTV-WIT-07",
         "CTV-WIT-08",
+        "CTV-WIT-10",
         "CTV-WIT-11"
       ],
       "specification_status": "SPECIFIED_AND_TRACEABILITY_LINKED",
@@ -10021,6 +10057,7 @@
         "CTV-WIT-01",
         "CTV-WIT-07",
         "CTV-WIT-08",
+        "CTV-WIT-10",
         "CTV-WIT-11"
       ],
       "specification_status": "SPECIFIED_AND_TRACEABILITY_LINKED",
@@ -10070,6 +10107,7 @@
         "CTV-WIT-01",
         "CTV-WIT-07",
         "CTV-WIT-08",
+        "CTV-WIT-10",
         "CTV-WIT-11"
       ],
       "specification_status": "SPECIFIED_AND_TRACEABILITY_LINKED",
@@ -10120,6 +10158,7 @@
         "CTV-WIT-01",
         "CTV-WIT-07",
         "CTV-WIT-08",
+        "CTV-WIT-10",
         "CTV-WIT-11"
       ],
       "specification_status": "SPECIFIED_AND_TRACEABILITY_LINKED",
@@ -10172,6 +10211,7 @@
         "CTV-WIT-01",
         "CTV-WIT-07",
         "CTV-WIT-08",
+        "CTV-WIT-10",
         "CTV-WIT-11"
       ],
       "specification_status": "SPECIFIED_AND_TRACEABILITY_LINKED",
@@ -10224,6 +10264,7 @@
         "CTV-WIT-01",
         "CTV-WIT-07",
         "CTV-WIT-08",
+        "CTV-WIT-10",
         "CTV-WIT-11"
       ],
       "specification_status": "SPECIFIED_AND_TRACEABILITY_LINKED",
@@ -10272,6 +10313,7 @@
         "CTV-WIT-01",
         "CTV-WIT-07",
         "CTV-WIT-08",
+        "CTV-WIT-10",
         "CTV-WIT-11"
       ],
       "specification_status": "SPECIFIED_AND_TRACEABILITY_LINKED",
@@ -10323,6 +10365,7 @@
         "CTV-WIT-01",
         "CTV-WIT-07",
         "CTV-WIT-08",
+        "CTV-WIT-10",
         "CTV-WIT-11"
       ],
       "specification_status": "SPECIFIED_AND_TRACEABILITY_LINKED",
@@ -10371,6 +10414,7 @@
         "CTV-WIT-01",
         "CTV-WIT-07",
         "CTV-WIT-08",
+        "CTV-WIT-10",
         "CTV-WIT-11"
       ],
       "specification_status": "SPECIFIED_AND_TRACEABILITY_LINKED",
@@ -10422,6 +10466,7 @@
         "CTV-WIT-01",
         "CTV-WIT-07",
         "CTV-WIT-08",
+        "CTV-WIT-10",
         "CTV-WIT-11"
       ],
       "specification_status": "SPECIFIED_AND_TRACEABILITY_LINKED",
@@ -10473,6 +10518,7 @@
         "CTV-WIT-01",
         "CTV-WIT-07",
         "CTV-WIT-08",
+        "CTV-WIT-10",
         "CTV-WIT-11"
       ],
       "specification_status": "SPECIFIED_AND_TRACEABILITY_LINKED",

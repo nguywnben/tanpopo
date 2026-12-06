@@ -658,7 +658,10 @@ CREATE TABLE legal_hold_matters (
     FOREIGN KEY (org_id) REFERENCES organizations(id) ON DELETE RESTRICT,
     CHECK (window_to_ms >= window_from_ms),
     CHECK (approver_principal_id IS NULL OR approver_principal_id <> proposer_principal_id),
-    CHECK (release_approver_id IS NULL OR release_approver_id <> release_proposer_id)
+    CHECK (release_approver_id IS NULL OR release_approver_id <> release_proposer_id),
+    CHECK (typeof(proposer_ed25519_sig_b64) = 'text' AND length(proposer_ed25519_sig_b64) = 88 AND substr(proposer_ed25519_sig_b64, 87, 2) = '==' AND trim(substr(proposer_ed25519_sig_b64, 1, 86), 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/') = ''),
+    CHECK (approver_ed25519_sig_b64 IS NULL OR (typeof(approver_ed25519_sig_b64) = 'text' AND length(approver_ed25519_sig_b64) = 88 AND substr(approver_ed25519_sig_b64, 87, 2) = '==' AND trim(substr(approver_ed25519_sig_b64, 1, 86), 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/') = '')),
+    CHECK (state NOT IN ('DUAL_CUSTODY_ACTIVE', 'PERIODIC_REVIEW_DUE', 'RELEASE_PENDING_SECOND_APPROVER', 'RELEASED_RETENTION_RESUMED') OR (approver_principal_id IS NOT NULL AND approver_ed25519_sig_b64 IS NOT NULL))
 ) STRICT;
 
 -- [032/129] (G2 | SCEN-E) legal_hold_custodians — Normalized per-(matter, project, custodian psu_*) scope bindings for O(1) non-blanket erasure checks (ADR-CAND-24)
@@ -672,7 +675,7 @@ CREATE TABLE legal_hold_custodians (
     FOREIGN KEY (org_id, matter_id) REFERENCES legal_hold_matters(org_id, id) ON DELETE RESTRICT
 ) STRICT;
 
--- [033/129] (G2 | SCEN-E) tombstone_witness_entries — Zero-PII 8-kind cryptographic erasure & revocation Tombstone Witness mirror (ADR-CAND-27, BRULE-055)
+-- [033/129] (G2 | SCEN-E) tombstone_witness_entries — Zero-PII 8-kind cryptographic erasure & revocation Tombstone Witness mirror (ADR-CAND-27, BRULE-055, GPT6-LUNA-T04-01)
 CREATE TABLE tombstone_witness_entries (
     witness_seq                          INTEGER NOT NULL CHECK (witness_seq >= 1),
     instance_id                          TEXT NOT NULL CHECK (length(instance_id) <= 64),
@@ -697,7 +700,11 @@ CREATE TABLE tombstone_witness_entries (
     CHECK (project_id_digest IS NULL OR (length(project_id_digest) = 76 AND substr(project_id_digest, 1, 12) = 'hmac-sha256:' AND trim(substr(project_id_digest, 13), '0123456789abcdef') = '')),
     CHECK (target_ref_digest = 'SYSTEM' OR (length(target_ref_digest) = 76 AND substr(target_ref_digest, 1, 12) = 'hmac-sha256:' AND trim(substr(target_ref_digest, 13), '0123456789abcdef') = '')),
     CHECK (typeof(ed25519_sig_b64) = 'text' AND length(ed25519_sig_b64) = 88 AND substr(ed25519_sig_b64, 87, 2) = '==' AND trim(substr(ed25519_sig_b64, 1, 86), 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/') = ''),
-    CHECK (new_key_pop_sig_b64 IS NULL OR (typeof(new_key_pop_sig_b64) = 'text' AND length(new_key_pop_sig_b64) = 88 AND substr(new_key_pop_sig_b64, 87, 2) = '==' AND trim(substr(new_key_pop_sig_b64, 1, 86), 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/') = ''))
+    CHECK (new_key_pop_sig_b64 IS NULL OR (typeof(new_key_pop_sig_b64) = 'text' AND length(new_key_pop_sig_b64) = 88 AND substr(new_key_pop_sig_b64, 87, 2) = '==' AND trim(substr(new_key_pop_sig_b64, 1, 86), 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/') = '')),
+    CHECK ((witness_seq = 1 AND tombstone_kind = 'WITNESS_GENESIS_ANCHOR' AND prev_entry_sha256 = '0000000000000000000000000000000000000000000000000000000000000000') OR (witness_seq >= 2 AND tombstone_kind <> 'WITNESS_GENESIS_ANCHOR' AND prev_entry_sha256 <> '0000000000000000000000000000000000000000000000000000000000000000')),
+    CHECK ((tombstone_kind IN ('WITNESS_GENESIS_ANCHOR', 'MASTER_KEK_RETIRED', 'WITNESS_KEY_ROTATED', 'WITNESS_KEY_EMERGENCY_RECOVERY') AND org_id_digest = 'SYSTEM' AND project_id_digest IS NULL) OR (tombstone_kind IN ('ORG_CRYPTO_SHREDDED', 'PROJECT_CRYPTO_SHREDDED', 'SUBJECT_SALT_ERASED', 'CREDENTIAL_REVOKED') AND org_id_digest <> 'SYSTEM' AND target_ref_digest <> 'SYSTEM' AND payload_jcs_json = '{}' AND new_key_pop_sig_b64 IS NULL)),
+    CHECK ((tombstone_kind IN ('WITNESS_KEY_ROTATED', 'WITNESS_KEY_EMERGENCY_RECOVERY') AND target_ref_digest = 'SYSTEM' AND new_key_pop_sig_b64 IS NOT NULL) OR (tombstone_kind NOT IN ('WITNESS_KEY_ROTATED', 'WITNESS_KEY_EMERGENCY_RECOVERY') AND new_key_pop_sig_b64 IS NULL)),
+    CHECK ((state = 'PREPARED_PENDING_WITNESS' AND external_witness_uri IS NULL AND witness_synced_at_ms IS NULL) OR (state = 'APPLIED_AND_SYNCED' AND external_witness_uri IS NOT NULL AND instr(external_witness_uri, '://') > 1 AND witness_synced_at_ms IS NOT NULL AND witness_synced_at_ms >= occurred_at_ms))
 ) STRICT;
 
 -- [034/129] (G7 | RC9) extension_packages — Extension package catalog across 12 backend/declarative categories (RC9 0006 + FEAT-100, FEAT-105)
@@ -2353,7 +2360,8 @@ CREATE TABLE audit_partition_seals (
     ed25519_seal_sig_b64                 TEXT NOT NULL,
     sealed_at_ms                         INTEGER NOT NULL,
     PRIMARY KEY (partition_name, chain_key),
-    CHECK (terminal_seq_no >= first_seq_no AND window_to_ms > window_from_ms)
+    CHECK (terminal_seq_no >= first_seq_no AND window_to_ms > window_from_ms),
+    CHECK (typeof(ed25519_seal_sig_b64) = 'text' AND length(ed25519_seal_sig_b64) = 88 AND substr(ed25519_seal_sig_b64, 87, 2) = '==' AND trim(substr(ed25519_seal_sig_b64, 1, 86), 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/') = '')
 ) STRICT;
 
 CREATE TRIGGER trg_audit_partition_seals_immutable
@@ -2947,7 +2955,88 @@ CREATE UNIQUE INDEX idx_member_enroll_sha256
     ON member_enrollment_tokens (token_sha256)
     WHERE token_sha256 IS NOT NULL;
 
--- Tombstone Witness Append-Only + Full 14-Column Sync-Transition Trigger (ADR-CAND-27 / F-SEC-08 / SEC-T04-02)
+-- Tombstone Witness Chain Continuity, Key Lineage, Authorization & Immutability Triggers (ADR-CAND-27 / F-SEC-08 / SEC-T04-02 / GPT6-LUNA-T04-01)
+CREATE TRIGGER trg_tombstone_witness_chain_insert
+BEFORE INSERT ON tombstone_witness_entries
+FOR EACH ROW
+BEGIN
+    SELECT CASE
+        WHEN NEW.witness_seq <> COALESCE((SELECT MAX(witness_seq) FROM tombstone_witness_entries), 0) + 1
+            THEN RAISE(ABORT, 'witness_sequence_gap_or_fork')
+        WHEN NEW.witness_seq >= 2 AND NEW.instance_id <> (SELECT instance_id FROM tombstone_witness_entries WHERE witness_seq = 1)
+            THEN RAISE(ABORT, 'witness_instance_id_mismatch')
+        WHEN NEW.witness_seq >= 2 AND NEW.prev_entry_sha256 <> (SELECT entry_jcs_sha256 FROM tombstone_witness_entries WHERE witness_seq = NEW.witness_seq - 1)
+            THEN RAISE(ABORT, 'witness_prev_entry_sha256_chain_mismatch')
+        WHEN NEW.witness_seq >= 2 AND NEW.tombstone_kind <> 'WITNESS_KEY_EMERGENCY_RECOVERY'
+             AND NEW.ed25519_key_id <> (
+                 SELECT COALESCE(json_extract(payload_jcs_json, '$.new_ed25519_key_id'), ed25519_key_id)
+                 FROM tombstone_witness_entries
+                 WHERE tombstone_kind IN ('WITNESS_GENESIS_ANCHOR', 'WITNESS_KEY_ROTATED', 'WITNESS_KEY_EMERGENCY_RECOVERY')
+                 ORDER BY witness_seq DESC LIMIT 1
+             )
+            THEN RAISE(ABORT, 'untrusted_or_retired_witness_key_id')
+        WHEN NEW.tombstone_kind IN ('WITNESS_KEY_ROTATED', 'WITNESS_KEY_EMERGENCY_RECOVERY')
+             AND (json_extract(NEW.payload_jcs_json, '$.new_ed25519_key_id') IS NULL
+                  OR EXISTS (
+                      SELECT 1 FROM tombstone_witness_entries
+                      WHERE ed25519_key_id = json_extract(NEW.payload_jcs_json, '$.new_ed25519_key_id')
+                         OR json_extract(payload_jcs_json, '$.new_ed25519_key_id') = json_extract(NEW.payload_jcs_json, '$.new_ed25519_key_id')
+                  ))
+            THEN RAISE(ABORT, 'witness_rotated_key_id_reuse_forbidden')
+        WHEN NEW.tombstone_kind IN ('ORG_CRYPTO_SHREDDED', 'PROJECT_CRYPTO_SHREDDED', 'SUBJECT_SALT_ERASED', 'CREDENTIAL_REVOKED', 'MASTER_KEK_RETIRED')
+             AND EXISTS (
+                 SELECT 1 FROM tombstone_witness_entries
+                 WHERE tombstone_kind = NEW.tombstone_kind
+                   AND org_id_digest = NEW.org_id_digest
+                   AND target_ref_digest = NEW.target_ref_digest
+                   AND max_fenced_generation = NEW.max_fenced_generation
+             )
+            THEN RAISE(ABORT, 'duplicate_tombstone_witness_target_replay')
+        WHEN NEW.org_id_digest <> 'SYSTEM' AND NOT EXISTS (SELECT 1 FROM organizations WHERE witness_org_digest = NEW.org_id_digest)
+            THEN RAISE(ABORT, 'cross_tenant_witness_digest_mismatch')
+        WHEN NEW.tombstone_kind = 'ORG_CRYPTO_SHREDDED' AND (
+             NEW.project_id_digest IS NOT NULL OR NEW.target_ref_digest <> NEW.org_id_digest
+             OR NOT EXISTS (
+                 SELECT 1 FROM organizations o
+                 WHERE o.witness_org_digest = NEW.org_id_digest
+                   AND o.status IN ('DELETING_FENCED', 'CRYPTO_SHREDDED_TOMBSTONED')
+                   AND EXISTS (
+                       SELECT 1 FROM admin_change_requests c
+                       WHERE c.org_id = o.id AND c.target_type = 'ORGANIZATION' AND c.target_id = o.id
+                         AND c.state IN ('APPROVED_EXECUTING', 'APPROVED_APPLIED', 'EXECUTED')
+                         AND c.approver_principal_id IS NOT NULL AND c.approver_principal_id <> c.initiator_principal_id
+                         AND c.expires_at_ms > NEW.occurred_at_ms
+                   )
+                   AND NOT EXISTS (
+                       SELECT 1 FROM legal_hold_matters hm
+                       WHERE hm.org_id = o.id AND hm.state IN ('DUAL_CUSTODY_ACTIVE', 'PERIODIC_REVIEW_DUE', 'RELEASE_PENDING_SECOND_APPROVER')
+                   )
+             ))
+            THEN RAISE(ABORT, 'org_shred_witness_unauthorized_or_held')
+        WHEN NEW.tombstone_kind = 'PROJECT_CRYPTO_SHREDDED' AND (
+             NEW.project_id_digest IS NULL OR NEW.target_ref_digest <> NEW.project_id_digest
+             OR NOT EXISTS (
+                 SELECT 1 FROM projects p JOIN organizations o ON o.id = p.org_id
+                 WHERE o.witness_org_digest = NEW.org_id_digest
+                   AND p.witness_project_digest = NEW.project_id_digest
+                   AND p.status IN ('DELETING_FENCED', 'CRYPTO_SHREDDED_TOMBSTONED')
+                   AND EXISTS (
+                       SELECT 1 FROM admin_change_requests c
+                       WHERE c.org_id = o.id AND c.target_type = 'PROJECT' AND c.target_id = p.id
+                         AND c.state IN ('APPROVED_EXECUTING', 'APPROVED_APPLIED', 'EXECUTED')
+                         AND c.approver_principal_id IS NOT NULL AND c.approver_principal_id <> c.initiator_principal_id
+                         AND c.expires_at_ms > NEW.occurred_at_ms
+                   )
+                   AND NOT EXISTS (
+                       SELECT 1 FROM legal_hold_matters hm
+                       WHERE hm.org_id = o.id AND hm.state IN ('DUAL_CUSTODY_ACTIVE', 'PERIODIC_REVIEW_DUE', 'RELEASE_PENDING_SECOND_APPROVER')
+                         AND (hm.scoped_project_ids_jcs = '[]' OR EXISTS (SELECT 1 FROM json_each(hm.scoped_project_ids_jcs) je WHERE je.value = p.id))
+                   )
+             ))
+            THEN RAISE(ABORT, 'project_shred_witness_unauthorized_or_held')
+    END;
+END;
+
 CREATE TRIGGER trg_tombstone_witness_no_delete
 BEFORE DELETE ON tombstone_witness_entries
 FOR EACH ROW
@@ -2960,7 +3049,9 @@ BEFORE UPDATE ON tombstone_witness_entries
 FOR EACH ROW
 WHEN NOT (OLD.state = 'PREPARED_PENDING_WITNESS' AND NEW.state = 'APPLIED_AND_SYNCED'
           AND NEW.external_witness_uri IS NOT NULL
+          AND instr(NEW.external_witness_uri, '://') > 1
           AND NEW.witness_synced_at_ms IS NOT NULL
+          AND NEW.witness_synced_at_ms >= OLD.occurred_at_ms
           AND OLD.witness_seq = NEW.witness_seq
           AND OLD.instance_id = NEW.instance_id
           AND OLD.prev_entry_sha256 = NEW.prev_entry_sha256

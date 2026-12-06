@@ -298,7 +298,10 @@ CREATE TABLE legal_hold_matters (
     FOREIGN KEY (org_id) REFERENCES organizations(id) ON DELETE RESTRICT,
     CHECK (window_to_ms >= window_from_ms),
     CHECK (approver_principal_id IS NULL OR approver_principal_id <> proposer_principal_id),
-    CHECK (release_approver_id IS NULL OR release_approver_id <> release_proposer_id)
+    CHECK (release_approver_id IS NULL OR release_approver_id <> release_proposer_id),
+    CHECK (typeof(proposer_ed25519_sig_b64) = 'text' AND length(proposer_ed25519_sig_b64) = 88 AND substr(proposer_ed25519_sig_b64, 87, 2) = '==' AND trim(substr(proposer_ed25519_sig_b64, 1, 86), 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/') = ''),
+    CHECK (approver_ed25519_sig_b64 IS NULL OR (typeof(approver_ed25519_sig_b64) = 'text' AND length(approver_ed25519_sig_b64) = 88 AND substr(approver_ed25519_sig_b64, 87, 2) = '==' AND trim(substr(approver_ed25519_sig_b64, 1, 86), 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/') = '')),
+    CHECK (state NOT IN ('DUAL_CUSTODY_ACTIVE', 'PERIODIC_REVIEW_DUE', 'RELEASE_PENDING_SECOND_APPROVER', 'RELEASED_RETENTION_RESUMED') OR (approver_principal_id IS NOT NULL AND approver_ed25519_sig_b64 IS NOT NULL))
 ) STRICT;
 
 CREATE TABLE legal_hold_custodians (

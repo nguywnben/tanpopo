@@ -59,3 +59,21 @@ rollback_resurrection_blocked,410,-32009,FAILED_PRECONDITION,22,False,GITOPS,BRU
 fleet_courier_replay_or_audience_mismatch,422,-32602,PERMISSION_DENIED,22,False,FLEET,BRULE-057 / ADR-CAND-26B,"Signed .tppromote/.tprevoke/.tpinventory courier failed target_spoke_id, hub_epoch, disjoint M-of-N cosignature, or monotonic_seq check."
 fleet_floor_enforced,403,-32001,PERMISSION_DENIED,14,False,FLEET,ADR-CAND-26B / FEAT-153,Spoke local admin attempted to re-enable an extension or host quarantined under an active Hub .tprevoke fleet floor.
 upstream_provider_error,502,-32603,UNAVAILABLE,10,True,UPSTREAM,DOM-01 / DOM-05,Sanitized upstream provider 5xx or malformed response after pre-stream failover exhaustion.
+tombstoned_resource_non_resurrectable,410,-32009,FAILED_PRECONDITION,22,False,LIFECYCLE,BRULE-053 / LC-01 / LC-02,Deleted connection or model with shredded bindings/tombstone cannot be resurrected.
+immutable_revision_mutation_forbidden,409,-32009,ABORTED,22,False,GITOPS,ADR-CAND-21 / LC-03,SUPERSEDED route or config revision is immutable; rollback must emit a new forward revision.
+credential_expired_non_renewable,409,-32009,FAILED_PRECONDITION,22,False,IAM,LC-04,EXPIRED Virtual Key or API token cannot be reactivated; issue or rotate a fresh credential.
+period_seal_immutable,409,-32009,FAILED_PRECONDITION,22,False,FINOPS,FEAT-042 / LC-05,Sealed accounting period is append-only immutable; late adjustments book to next open period.
+dlp_unscanned_file_egress_blocked,422,-32602,FAILED_PRECONDITION,14,False,SECURITY_DLP,BRULE-026 / ADR-CAND-25 / LC-06,Batch or inference job cannot dispatch until staged input file completes in-boundary DLP scan (status == READY).
+quarantined_file_unusable,422,-32602,FAILED_PRECONDITION,14,False,SECURITY_DLP,ADR-CAND-25 / LC-07,Quarantined DLP-violating upload is wiped immediately and cannot transition to READY.
+active_session_not_unredeemed,409,-32009,FAILED_PRECONDITION,22,False,REALTIME,BRULE-008 / BRULE-018 / LC-08,Handshake token expiry never retroactively marks an established Realtime/media session unredeemed.
+crypto_shredded_irreversible,410,-32009,FAILED_PRECONDITION,22,False,VAULT,BRULE-033 / ADR-CAND-27 / LC-09,Destroyed DEK or retired scrubbed KEK is permanently unrecoverable.
+tenant_crypto_shredded_tombstoned,410,-32009,FAILED_PRECONDITION,22,False,PRIVACY_WITNESS,BRULE-055 / ADR-CAND-27 / LC-10,"Crypto-shredded organization, project, or subject salt cannot be resurrected across PITR or break-glass."
+legal_hold_single_actor_release_forbidden,403,-32001,PERMISSION_DENIED,14,False,LEGAL_HOLD,BRULE-031 / ADR-CAND-24 / LC-12,Single actor cannot unilaterally release an active dual-custody WORM legal hold.
+debug_capsule_shredded,410,-32009,FAILED_PRECONDITION,22,False,PRIVACY,FEAT-133 / LC-13,Shredded HPKE debug capsule ciphertext is permanently destroyed.
+mcp_schema_drift_unapproved,409,-32009,FAILED_PRECONDITION,22,False,MCP,BRULE-038 / LC-14,Drifted MCP tool schema cannot auto-promote without explicit operator pin approval.
+a2a_task_already_terminal,409,-32009,FAILED_PRECONDITION,22,False,A2A,ADR-CAND-26A / LC-15,Terminal LF A2A v1.0.0 task is immutable; start a new task within contextId.
+prompt_version_immutable,409,-32009,FAILED_PRECONDITION,22,False,PROMPTS,FEAT-089 / LC-16,Published content-addressed prompt version is immutable.
+eval_halted_budget_cap,409,-32009,RESOURCE_EXHAUSTED,22,False,EVALS,BRULE-041 / LC-17,Budget-halted incomplete evaluation run cannot be marked PASSED for promotion gates.
+quarantined_direct_enable_forbidden,409,-32009,FAILED_PRECONDITION,22,False,EXTENSIONS,DEF-082 / LC-18,Quarantined extension must be explicitly unquarantined to INSTALLED_DISABLED before re-enabling.
+critical_alert_quiet_hold_forbidden,422,-32602,INVALID_ARGUMENT,22,False,NOTIFICATIONS,BRULE-048 / LC-19,"CRITICAL security, budget, or kill-switch alerts cannot be held or muted by quiet-hours rules."
+spoke_identity_revoked_irreversible,410,-32009,PERMISSION_DENIED,14,False,FLEET,ADR-CAND-26B / LC-22,Revoked Fleet spoke identity cannot be reactivated; re-enrollment requires a fresh keypair and slot.

@@ -1,7 +1,7 @@
 {
   "mission": "TEEP-04",
   "envelope_schema": "CanonicalErrorEnvelope",
-  "error_count": 60,
+  "error_count": 78,
   "errors": [
     {
       "error_code": "invalid_request_payload",
@@ -662,6 +662,204 @@
       "category": "UPSTREAM",
       "governing_brule_or_adr": "DOM-01 / DOM-05",
       "description": "Sanitized upstream provider 5xx or malformed response after pre-stream failover exhaustion."
+    },
+    {
+      "error_code": "tombstoned_resource_non_resurrectable",
+      "http_status": 410,
+      "mcp_jsonrpc_code": -32009,
+      "a2a_code": "FAILED_PRECONDITION",
+      "cli_exit_code": 22,
+      "retryable": false,
+      "category": "LIFECYCLE",
+      "governing_brule_or_adr": "BRULE-053 / LC-01 / LC-02",
+      "description": "Deleted connection or model with shredded bindings/tombstone cannot be resurrected."
+    },
+    {
+      "error_code": "immutable_revision_mutation_forbidden",
+      "http_status": 409,
+      "mcp_jsonrpc_code": -32009,
+      "a2a_code": "ABORTED",
+      "cli_exit_code": 22,
+      "retryable": false,
+      "category": "GITOPS",
+      "governing_brule_or_adr": "ADR-CAND-21 / LC-03",
+      "description": "SUPERSEDED route or config revision is immutable; rollback must emit a new forward revision."
+    },
+    {
+      "error_code": "credential_expired_non_renewable",
+      "http_status": 409,
+      "mcp_jsonrpc_code": -32009,
+      "a2a_code": "FAILED_PRECONDITION",
+      "cli_exit_code": 22,
+      "retryable": false,
+      "category": "IAM",
+      "governing_brule_or_adr": "LC-04",
+      "description": "EXPIRED Virtual Key or API token cannot be reactivated; issue or rotate a fresh credential."
+    },
+    {
+      "error_code": "period_seal_immutable",
+      "http_status": 409,
+      "mcp_jsonrpc_code": -32009,
+      "a2a_code": "FAILED_PRECONDITION",
+      "cli_exit_code": 22,
+      "retryable": false,
+      "category": "FINOPS",
+      "governing_brule_or_adr": "FEAT-042 / LC-05",
+      "description": "Sealed accounting period is append-only immutable; late adjustments book to next open period."
+    },
+    {
+      "error_code": "dlp_unscanned_file_egress_blocked",
+      "http_status": 422,
+      "mcp_jsonrpc_code": -32602,
+      "a2a_code": "FAILED_PRECONDITION",
+      "cli_exit_code": 14,
+      "retryable": false,
+      "category": "SECURITY_DLP",
+      "governing_brule_or_adr": "BRULE-026 / ADR-CAND-25 / LC-06",
+      "description": "Batch or inference job cannot dispatch until staged input file completes in-boundary DLP scan (status == READY)."
+    },
+    {
+      "error_code": "quarantined_file_unusable",
+      "http_status": 422,
+      "mcp_jsonrpc_code": -32602,
+      "a2a_code": "FAILED_PRECONDITION",
+      "cli_exit_code": 14,
+      "retryable": false,
+      "category": "SECURITY_DLP",
+      "governing_brule_or_adr": "ADR-CAND-25 / LC-07",
+      "description": "Quarantined DLP-violating upload is wiped immediately and cannot transition to READY."
+    },
+    {
+      "error_code": "active_session_not_unredeemed",
+      "http_status": 409,
+      "mcp_jsonrpc_code": -32009,
+      "a2a_code": "FAILED_PRECONDITION",
+      "cli_exit_code": 22,
+      "retryable": false,
+      "category": "REALTIME",
+      "governing_brule_or_adr": "BRULE-008 / BRULE-018 / LC-08",
+      "description": "Handshake token expiry never retroactively marks an established Realtime/media session unredeemed."
+    },
+    {
+      "error_code": "crypto_shredded_irreversible",
+      "http_status": 410,
+      "mcp_jsonrpc_code": -32009,
+      "a2a_code": "FAILED_PRECONDITION",
+      "cli_exit_code": 22,
+      "retryable": false,
+      "category": "VAULT",
+      "governing_brule_or_adr": "BRULE-033 / ADR-CAND-27 / LC-09",
+      "description": "Destroyed DEK or retired scrubbed KEK is permanently unrecoverable."
+    },
+    {
+      "error_code": "tenant_crypto_shredded_tombstoned",
+      "http_status": 410,
+      "mcp_jsonrpc_code": -32009,
+      "a2a_code": "FAILED_PRECONDITION",
+      "cli_exit_code": 22,
+      "retryable": false,
+      "category": "PRIVACY_WITNESS",
+      "governing_brule_or_adr": "BRULE-055 / ADR-CAND-27 / LC-10",
+      "description": "Crypto-shredded organization, project, or subject salt cannot be resurrected across PITR or break-glass."
+    },
+    {
+      "error_code": "legal_hold_single_actor_release_forbidden",
+      "http_status": 403,
+      "mcp_jsonrpc_code": -32001,
+      "a2a_code": "PERMISSION_DENIED",
+      "cli_exit_code": 14,
+      "retryable": false,
+      "category": "LEGAL_HOLD",
+      "governing_brule_or_adr": "BRULE-031 / ADR-CAND-24 / LC-12",
+      "description": "Single actor cannot unilaterally release an active dual-custody WORM legal hold."
+    },
+    {
+      "error_code": "debug_capsule_shredded",
+      "http_status": 410,
+      "mcp_jsonrpc_code": -32009,
+      "a2a_code": "FAILED_PRECONDITION",
+      "cli_exit_code": 22,
+      "retryable": false,
+      "category": "PRIVACY",
+      "governing_brule_or_adr": "FEAT-133 / LC-13",
+      "description": "Shredded HPKE debug capsule ciphertext is permanently destroyed."
+    },
+    {
+      "error_code": "mcp_schema_drift_unapproved",
+      "http_status": 409,
+      "mcp_jsonrpc_code": -32009,
+      "a2a_code": "FAILED_PRECONDITION",
+      "cli_exit_code": 22,
+      "retryable": false,
+      "category": "MCP",
+      "governing_brule_or_adr": "BRULE-038 / LC-14",
+      "description": "Drifted MCP tool schema cannot auto-promote without explicit operator pin approval."
+    },
+    {
+      "error_code": "a2a_task_already_terminal",
+      "http_status": 409,
+      "mcp_jsonrpc_code": -32009,
+      "a2a_code": "FAILED_PRECONDITION",
+      "cli_exit_code": 22,
+      "retryable": false,
+      "category": "A2A",
+      "governing_brule_or_adr": "ADR-CAND-26A / LC-15",
+      "description": "Terminal LF A2A v1.0.0 task is immutable; start a new task within contextId."
+    },
+    {
+      "error_code": "prompt_version_immutable",
+      "http_status": 409,
+      "mcp_jsonrpc_code": -32009,
+      "a2a_code": "FAILED_PRECONDITION",
+      "cli_exit_code": 22,
+      "retryable": false,
+      "category": "PROMPTS",
+      "governing_brule_or_adr": "FEAT-089 / LC-16",
+      "description": "Published content-addressed prompt version is immutable."
+    },
+    {
+      "error_code": "eval_halted_budget_cap",
+      "http_status": 409,
+      "mcp_jsonrpc_code": -32009,
+      "a2a_code": "RESOURCE_EXHAUSTED",
+      "cli_exit_code": 22,
+      "retryable": false,
+      "category": "EVALS",
+      "governing_brule_or_adr": "BRULE-041 / LC-17",
+      "description": "Budget-halted incomplete evaluation run cannot be marked PASSED for promotion gates."
+    },
+    {
+      "error_code": "quarantined_direct_enable_forbidden",
+      "http_status": 409,
+      "mcp_jsonrpc_code": -32009,
+      "a2a_code": "FAILED_PRECONDITION",
+      "cli_exit_code": 22,
+      "retryable": false,
+      "category": "EXTENSIONS",
+      "governing_brule_or_adr": "DEF-082 / LC-18",
+      "description": "Quarantined extension must be explicitly unquarantined to INSTALLED_DISABLED before re-enabling."
+    },
+    {
+      "error_code": "critical_alert_quiet_hold_forbidden",
+      "http_status": 422,
+      "mcp_jsonrpc_code": -32602,
+      "a2a_code": "INVALID_ARGUMENT",
+      "cli_exit_code": 22,
+      "retryable": false,
+      "category": "NOTIFICATIONS",
+      "governing_brule_or_adr": "BRULE-048 / LC-19",
+      "description": "CRITICAL security, budget, or kill-switch alerts cannot be held or muted by quiet-hours rules."
+    },
+    {
+      "error_code": "spoke_identity_revoked_irreversible",
+      "http_status": 410,
+      "mcp_jsonrpc_code": -32009,
+      "a2a_code": "PERMISSION_DENIED",
+      "cli_exit_code": 14,
+      "retryable": false,
+      "category": "FLEET",
+      "governing_brule_or_adr": "ADR-CAND-26B / LC-22",
+      "description": "Revoked Fleet spoke identity cannot be reactivated; re-enrollment requires a fresh keypair and slot."
     }
   ]
 }

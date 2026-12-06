@@ -470,7 +470,7 @@
       "title": "ARCH-OBS-01 PostgreSQL Composite Index Pack & Scoped Cross-Org Lookup Views",
       "epistemic_status": "PROPOSED_ARCHITECTURE_ENABLER",
       "rc9_baseline": "18 sequential O(N_orgs) SetOrgRLSTx loops and 7 missing PostgreSQL composite/partial indexes identified in frozen RC9 ([SOURCE_VERIFIED], ARCH-OBS-01).",
-      "target_architecture_realization": "Dedicated SCHEMA tanpopo, REVOKE TEMP/CREATE, 0-member NOLOGIN BYPASSRLS tanpopo_definer (SET search_path = pg_catalog, pg_temp) owning 8 audited SECURITY DEFINER functions, 3 least-privilege NOBYPASSRLS NOINHERIT pools (dp_app, cp_tenant_app, cp_ops_app), and 20 PG indexes (ADR-CAND-12).",
+      "target_architecture_realization": "Dedicated SCHEMA tanpopo, REVOKE TEMP/CREATE, 0-member NOLOGIN BYPASSRLS tanpopo_definer (SET search_path = pg_catalog, pg_temp) owning 16 audited SECURITY DEFINER functions, 3 least-privilege NOBYPASSRLS NOINHERIT pools (dp_app, cp_tenant_app, cp_ops_app), and 20 PG indexes (ADR-CAND-12).",
       "linked_items": [
         "FEAT-058",
         "FEAT-059",

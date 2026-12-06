@@ -1,6 +1,6 @@
 {
   "mission": "TEEP-04",
-  "remediation_ref": "GPT6-LUNA-T04-03 (Historical Review Lineage & Non-Reconstruction Integrity)",
+  "remediation_ref": "GPT6-LUNA-T04-03 (Historical Review Lineage, Non-Fabrication Integrity & Pass-5 Reassessment)",
   "rr_t04_rev_01_status": "OPEN",
   "verified_git_checkpoints": [
     {
@@ -68,16 +68,33 @@
       "role": "TEEP_04_PR53_INITIAL_DELIVERY",
       "reachable_from_head": true,
       "description": "Initial TEEP-04 Specification Package on develop (PR #53) audited by independent GPT-6 Luna -> REQUEST_CHANGES"
+    },
+    {
+      "commit_sha": "3f79b3ac061b8d39aaf41a89f266209e51940336",
+      "role": "TEEP_04_PASS_4A_REMEDIATION",
+      "reachable_from_head": true,
+      "description": "Initial Pass-4 remediation commit on develop prior to CI git-var guard and Independent Luna Re-verification"
+    },
+    {
+      "commit_sha": "fb11ac041ae8205e8c3c220b292787ac43ba207e",
+      "role": "TEEP_04_LUNA_REVERIFICATION_TARGET",
+      "reachable_from_head": true,
+      "description": "Independent GPT-6 Luna Re-verification checkpoint (verdict REQUEST_CHANGES: T04-04 PASS, T04-01 FAIL, T04-02/03 PARTIAL, validator reproducibility)"
     }
   ],
-  "finding_count": 38,
+  "finding_count": 44,
   "provenance_breakdown": {
     "COMMITTED_CODE_ANNOTATION_AT_680A5701": 10,
     "RECOVERED_FROM_COMMITTED_CODE_ANNOTATIONS_NOT_VERBATIM_TRANSCRIPT": 15,
     "UNRECOVERED_VERBATIM_TRANSCRIPT_POST_COMPACTION": 5,
     "RECOVERED_FROM_BUILD_SCRIPT_AND_SPEC_ANNOTATIONS_NOT_VERBATIM_TRANSCRIPT": 3,
     "CARBON_SELF_AUDIT_AT_680A5701": 1,
-    "ORIGINAL_INDEPENDENT_AUDIT_REQUEST_CHANGES": 4
+    "ORIGINAL_INDEPENDENT_AUDIT_REQUEST_CHANGES": 3,
+    "INDEPENDENT_REVERIFICATION_PASS_AT_FB11AC04": 1,
+    "INDEPENDENT_REVERIFICATION_FAIL_AT_FB11AC04": 1,
+    "INDEPENDENT_REVERIFICATION_PARTIAL_AT_FB11AC04": 2,
+    "INDEPENDENT_REVERIFICATION_FINDING_AT_FB11AC04": 1,
+    "CARBON_PASS_5_5D_REASSESSMENT": 2
   },
   "findings": [
     {
@@ -86,7 +103,7 @@
       "reviewer": "Gemini 4 Carbon (Pre-680a5701 Hardening)",
       "severity": "HIGH",
       "provenance_class": "COMMITTED_CODE_ANNOTATION_AT_680A5701",
-      "resolution_status": "REMEDIATED_AND_ORACLE_VERIFIED",
+      "resolution_status": "REMEDIATED_AND_EXECUTABLE_CONTRACT_VERIFIED",
       "finding_summary": "Block tanpopo_cp_ops_app from reading TENANT tables or seeing ORG_ROOT / HYBRID_SYS tenant rows under spoofed app.current_org_id.",
       "remediation_summary": "Revoked all TENANT table privileges from tanpopo_cp_ops_app (SQLSTATE 42501) and gated ORG_ROOT/ENT_ROOT visibility on app.system_principal_tx = 'on'.",
       "evidence_locations": "contracts/sql/postgres16_rls_v1_target.sql, validation/validate_teep04.py (CTV-SEC-01)"
@@ -97,7 +114,7 @@
       "reviewer": "Gemini 4 Carbon (Pre-680a5701 Hardening)",
       "severity": "HIGH",
       "provenance_class": "COMMITTED_CODE_ANNOTATION_AT_680A5701",
-      "resolution_status": "REMEDIATED_AND_ORACLE_VERIFIED",
+      "resolution_status": "REMEDIATED_AND_EXECUTABLE_CONTRACT_VERIFIED",
       "finding_summary": "Prevent cross-scope IAM binding of SYSTEM principals (org_key='__SYSTEM__') to TENANT sessions, MFA enrollments, role bindings, or API tokens.",
       "remediation_summary": "Enforced UNIQUE(id, scope_kind, org_key) on principals and composite FKs (principal_id, scope_kind, org_key) across role_bindings, admin_sessions, mfa_enrollments, and admin_api_tokens.",
       "evidence_locations": "contracts/sql/{sqlite_strict_v1_target,postgres16_rls_v1_target}.sql, validation/validate_teep04.py (CTV-SEC-02)"
@@ -108,7 +125,7 @@
       "reviewer": "Gemini 4 Carbon (Pre-680a5701 Hardening)",
       "severity": "HIGH",
       "provenance_class": "COMMITTED_CODE_ANNOTATION_AT_680A5701",
-      "resolution_status": "REMEDIATED_AND_ORACLE_VERIFIED",
+      "resolution_status": "REMEDIATED_AND_EXECUTABLE_CONTRACT_VERIFIED",
       "finding_summary": "Require M-of-N (>= 2) dual-custody cosignatures spanning SECURITY_REVIEWER + OPERATOR and hub_epoch binding on .tprevoke emergency fleet couriers.",
       "remediation_summary": "Enforced minItems: 2 + allOf contains role checks + hub_epoch in rate-card-v3-and-courier-v1.schema.json.",
       "evidence_locations": "contracts/schemas/rate-card-v3-and-courier-v1.schema.json, validation/validate_teep04.py (CTV-SEC-03)"
@@ -119,7 +136,7 @@
       "reviewer": "Gemini 4 Carbon (Pre-680a5701 Hardening)",
       "severity": "MEDIUM",
       "provenance_class": "COMMITTED_CODE_ANNOTATION_AT_680A5701",
-      "resolution_status": "REMEDIATED_AND_ORACLE_VERIFIED",
+      "resolution_status": "REMEDIATED_AND_EXECUTABLE_CONTRACT_VERIFIED",
       "finding_summary": "Require explicit per-transaction SET LOCAL app.migration_tx = 'on' fence on tanpopo_migrator RLS maintenance policies.",
       "remediation_summary": "Guarded migrator_maintenance RLS policies with current_user = 'tanpopo_migrator' AND current_setting('app.migration_tx', true) = 'on'.",
       "evidence_locations": "contracts/sql/postgres16_rls_v1_target.sql, validation/validate_teep04.py (CTV-SEC-04)"
@@ -130,7 +147,7 @@
       "reviewer": "Gemini 4 Carbon (Pre-680a5701 Hardening)",
       "severity": "MEDIUM",
       "provenance_class": "COMMITTED_CODE_ANNOTATION_AT_680A5701",
-      "resolution_status": "REMEDIATED_AND_ORACLE_VERIFIED",
+      "resolution_status": "REMEDIATED_AND_EXECUTABLE_CONTRACT_VERIFIED",
       "finding_summary": "Reject '.' / '..' path segments in .tpkg MerkleFileEntry paths and forbid allowed_hosts network egress on ROUTING_STRATEGY extensions.",
       "remediation_summary": "Hardened RelativePosixPath regex and conditional category egress fence in tpkg-merkle-manifest-v1.1.schema.json.",
       "evidence_locations": "contracts/schemas/tpkg-merkle-manifest-v1.1.schema.json, validation/validate_teep04.py (CTV-SEC-05)"
@@ -141,7 +158,7 @@
       "reviewer": "Gemini 4 Carbon (Pre-680a5701 Hardening)",
       "severity": "MEDIUM",
       "provenance_class": "COMMITTED_CODE_ANNOTATION_AT_680A5701",
-      "resolution_status": "REMEDIATED_AND_ORACLE_VERIFIED",
+      "resolution_status": "REMEDIATED_AND_EXECUTABLE_CONTRACT_VERIFIED",
       "finding_summary": "Block __proto__/constructor/prototype JSONPath pollution and cap SectionNode nesting depth <= 4 in tanpopo.ui.v1.",
       "remediation_summary": "Added negative lookahead JSONPath regex and structural SectionNodeDepth1..4 definitions in tanpopo-ui-v1.schema.json.",
       "evidence_locations": "contracts/schemas/tanpopo-ui-v1.schema.json, validation/validate_teep04.py (CTV-SEC-06)"
@@ -152,7 +169,7 @@
       "reviewer": "Gemini 4 Carbon (Pre-680a5701 Hardening)",
       "severity": "HIGH",
       "provenance_class": "COMMITTED_CODE_ANNOTATION_AT_680A5701",
-      "resolution_status": "REMEDIATED_AND_ORACLE_VERIFIED",
+      "resolution_status": "REMEDIATED_AND_EXECUTABLE_CONTRACT_VERIFIED",
       "finding_summary": "Ensure 100% of PostgreSQL child range partitions explicitly enable and FORCE ROW LEVEL SECURITY.",
       "remediation_summary": "Applied ENABLE + FORCE ROW LEVEL SECURITY on all child partitions in postgres16_rls_v1_target.sql and verified relforcerowsecurity = true.",
       "evidence_locations": "contracts/sql/postgres16_rls_v1_target.sql, validation/validate_teep04.py"
@@ -163,7 +180,7 @@
       "reviewer": "Gemini 4 Carbon (Pre-680a5701 Hardening)",
       "severity": "HIGH",
       "provenance_class": "COMMITTED_CODE_ANNOTATION_AT_680A5701",
-      "resolution_status": "REMEDIATED_AND_ORACLE_VERIFIED",
+      "resolution_status": "REMEDIATED_AND_EXECUTABLE_CONTRACT_VERIFIED",
       "finding_summary": "Prevent DELETE and post-insert tampering on tombstone_witness_entries.",
       "remediation_summary": "Added BEFORE UPDATE OR DELETE trigger trg_tombstone_witness_immutable in both SQLite STRICT and PostgreSQL 16.",
       "evidence_locations": "contracts/sql/{sqlite_strict_v1_target,postgres16_rls_v1_target}.sql, validation/validate_teep04.py (CTV-SEC-08)"
@@ -174,7 +191,7 @@
       "reviewer": "Gemini 4 Carbon (Pre-680a5701 Hardening)",
       "severity": "MEDIUM",
       "provenance_class": "COMMITTED_CODE_ANNOTATION_AT_680A5701",
-      "resolution_status": "REMEDIATED_AND_ORACLE_VERIFIED",
+      "resolution_status": "REMEDIATED_AND_EXECUTABLE_CONTRACT_VERIFIED",
       "finding_summary": "Enforce __Host-tanpopo_session cookie name and attach StepUpMfaHeader + ApprovalIdHeader on destructive Admin OpenAPI endpoints.",
       "remediation_summary": "Hardened AdminSessionCookie securityScheme and destructive operation parameters in admin-v1-target.yaml.",
       "evidence_locations": "contracts/openapi/admin-v1-target.yaml, validation/validate_teep04.py"
@@ -185,7 +202,7 @@
       "reviewer": "Gemini 4 Carbon (Pre-680a5701 Hardening)",
       "severity": "HIGH",
       "provenance_class": "COMMITTED_CODE_ANNOTATION_AT_680A5701",
-      "resolution_status": "REMEDIATED_AND_ORACLE_VERIFIED",
+      "resolution_status": "REMEDIATED_AND_EXECUTABLE_CONTRACT_VERIFIED",
       "finding_summary": "Block Cookie/Set-Cookie and HTTP request-smuggling headers (Host, Transfer-Encoding, Content-Length, Upgrade, Proxy-*) in BlindHostCredentialBroker & .tpkg secret_slots.",
       "remediation_summary": "Added RFC 9110 tchar + smuggling header blocklist in runtime_v1_1_target.proto, tpkg-merkle-manifest-v1.1.schema.json, and CanonicalError catalog.",
       "evidence_locations": "contracts/proto/runtime_v1_1_target.proto, contracts/schemas/tpkg-merkle-manifest-v1.1.schema.json"
@@ -208,7 +225,7 @@
       "severity": "CRITICAL",
       "provenance_class": "RECOVERED_FROM_COMMITTED_CODE_ANNOTATIONS_NOT_VERBATIM_TRANSCRIPT",
       "resolution_status": "REMEDIATED_AT_680A5701_PENDING_INDEPENDENT_REAUDIT",
-      "finding_summary": "Background outbox/reaper/ConfigSnapshot tanpopo_definer locators risked starvation, terminal-row rescan, or empty cold-boot snapshot (annotated at postgres16_rls_v1_target.sql:4318,4509,4582,4632 & DOC-09:47,55-57).",
+      "finding_summary": "Background outbox/reaper/ConfigSnapshot tanpopo_definer locators risked starvation, terminal-row rescan, or empty cold-boot snapshot (annotated at postgres16_rls_v1_target.sql & DOC-09).",
       "remediation_summary": "Hardened Definers 7, 8, and 9 with starvation-free ordering, active-state filters, and p_since_epoch <= 0 cold-boot organizations + global NULL-org delta hydration.",
       "evidence_locations": "contracts/sql/postgres16_rls_v1_target.sql, 09-DATA-STORAGE-DUAL-ENGINE-DDL-AND-MIGRATION-SPECIFICATION.md"
     },
@@ -218,10 +235,10 @@
       "reviewer": "code-reviewer (fefd18e351f36586c7b34c7bfa1a5fc3)",
       "severity": "CRITICAL",
       "provenance_class": "UNRECOVERED_VERBATIM_TRANSCRIPT_POST_COMPACTION",
-      "resolution_status": "OPEN_PENDING_INDEPENDENT_REAUDIT_RR_T04_REV_01",
-      "finding_summary": "[UNRECOVERED VERBATIM TRANSCRIPT] Ephemeral subagent log fefd18e351f36586c7b34c7bfa1a5fc3/.system_generated/logs/transcript.jsonl was cleared during VM conversation compaction before repository persistence and lacks a standalone CRITICAL-03 code tag in 680a5701. Intentionally NOT reconstructed as if original per GPT6-LUNA-T04-03.",
-      "remediation_summary": "Recorded transparently without reconstruction; full specification & contract surface remains subject to fresh-context independent re-audit under open obligation RR-T04-REV-01.",
-      "evidence_locations": "data/residual-risks-and-assurance-ledger.json (RR-T04-REV-01)"
+      "resolution_status": "SURFACE_REASSESSED_IN_PASS_5_OPEN_PENDING_RR_T04_REV_01",
+      "finding_summary": "[UNRECOVERED VERBATIM TRANSCRIPT] Forensic search of ~/.gemini, /tmp, /var/tmp, scratch/, and git fsck --lost-found confirmed 0 surviving transcript.jsonl files post-compaction and no standalone CRITICAL-03 tag in 680a5701. Never fabricated per GPT6-LUNA-T04-03.",
+      "remediation_summary": "Compensated via full Pass-5 5-Dimension Reassessment (REASSESS-DIM-01..04) across all 16 DOC-* files and 10 contracts while keeping RR-T04-REV-01 OPEN for independent re-audit.",
+      "evidence_locations": "data/historical-gap-reassessment-matrix.json, data/residual-risks-and-assurance-ledger.json (RR-T04-REV-01)"
     },
     {
       "finding_id": "CRITICAL-04",
@@ -230,7 +247,7 @@
       "severity": "CRITICAL",
       "provenance_class": "RECOVERED_FROM_BUILD_SCRIPT_AND_SPEC_ANNOTATIONS_NOT_VERBATIM_TRANSCRIPT",
       "resolution_status": "REMEDIATED_AT_680A5701_PENDING_INDEPENDENT_REAUDIT",
-      "finding_summary": "Enum and constraint drift between Admin OpenAPI schemas and canonical dual-engine SQL DDL / domain specs across HPKE suites, 18 RateCard dimensions, 5 service tiers, LegalHold record classes, escrows, causal trees, and fleet directives (annotated in build_openapi_v2.js:1433).",
+      "finding_summary": "Enum and constraint drift between Admin OpenAPI schemas and canonical dual-engine SQL DDL / domain specs across HPKE suites, 18 RateCard dimensions, 5 service tiers, LegalHold record classes, escrows, causal trees, and fleet directives.",
       "remediation_summary": "Synchronized all OpenAPI enum sets and integer bounds 1:1 with sqlite_strict_v1_target.sql and postgres16_rls_v1_target.sql.",
       "evidence_locations": "contracts/openapi/admin-v1-target.yaml"
     },
@@ -241,7 +258,7 @@
       "severity": "REQUIRED",
       "provenance_class": "RECOVERED_FROM_BUILD_SCRIPT_AND_SPEC_ANNOTATIONS_NOT_VERBATIM_TRANSCRIPT",
       "resolution_status": "REMEDIATED_AT_680A5701_PENDING_INDEPENDENT_REAUDIT",
-      "finding_summary": "Cross-contract enum/field alignment across Admin & Data-Plane OpenAPI schemas and SQL DDL (paired with CRITICAL-04 at build_openapi_v2.js:1433).",
+      "finding_summary": "Cross-contract enum/field alignment across Admin & Data-Plane OpenAPI schemas and SQL DDL (paired with CRITICAL-04).",
       "remediation_summary": "Aligned AdminApiTokenResource, IdpFederationResource, RegionalCellResource, McpDriftReportResource, and PriceQuarantineResource enums with SQL CHECK constraints.",
       "evidence_locations": "contracts/openapi/admin-v1-target.yaml, contracts/openapi/dataplane-v1-target.yaml"
     },
@@ -252,7 +269,7 @@
       "severity": "REQUIRED",
       "provenance_class": "RECOVERED_FROM_COMMITTED_CODE_ANNOTATIONS_NOT_VERBATIM_TRANSCRIPT",
       "resolution_status": "REMEDIATED_AT_680A5701_PENDING_INDEPENDENT_REAUDIT",
-      "finding_summary": "RFC 9728 \u00a73.1 path-appended MCP Protected Resource Metadata routes (/.well-known/oauth-protected-resource/mcp & /{serverSlug}) and tenant-namespaced SAML 2.0 / SCIM RFC 7644 / Device Poll schemas (annotated at DOC-10:87 & build_openapi_v2.js:1552,2485).",
+      "finding_summary": "RFC 9728 \u00a73.1 path-appended MCP Protected Resource Metadata routes (/.well-known/oauth-protected-resource/mcp & /{serverSlug}) and tenant-namespaced SAML 2.0 / SCIM RFC 7644 / Device Poll schemas.",
       "remediation_summary": "Added path-appended RFC 9728 endpoints to dataplane-v1-target.yaml and tenant-namespaced /admin/v1/auth/saml/{orgSlug}/{idpSlug}/* + SCIM/Device schemas to admin-v1-target.yaml.",
       "evidence_locations": "10-OPENAPI-CONTROL-AND-DATA-PLANE-SPECIFICATION.md, contracts/openapi/{admin-v1-target,dataplane-v1-target}.yaml"
     },
@@ -262,10 +279,10 @@
       "reviewer": "code-reviewer (fefd18e351f36586c7b34c7bfa1a5fc3)",
       "severity": "REQUIRED",
       "provenance_class": "UNRECOVERED_VERBATIM_TRANSCRIPT_POST_COMPACTION",
-      "resolution_status": "OPEN_PENDING_INDEPENDENT_REAUDIT_RR_T04_REV_01",
-      "finding_summary": "[UNRECOVERED VERBATIM TRANSCRIPT] Ephemeral subagent log fefd18e351f36586c7b34c7bfa1a5fc3 cleared during VM compaction; no standalone REQ-03 code tag preserved in 680a5701. Intentionally NOT reconstructed as original.",
-      "remediation_summary": "Preserved under open independent re-verification obligation RR-T04-REV-01.",
-      "evidence_locations": "data/residual-risks-and-assurance-ledger.json (RR-T04-REV-01)"
+      "resolution_status": "SURFACE_REASSESSED_IN_PASS_5_OPEN_PENDING_RR_T04_REV_01",
+      "finding_summary": "[UNRECOVERED VERBATIM TRANSCRIPT] Forensic search confirmed 0 surviving transcript.jsonl files post-compaction; no standalone REQ-03 tag in 680a5701. Never fabricated.",
+      "remediation_summary": "Compensated via Pass-5 5-Dimension Reassessment (REASSESS-DIM-02..05) and preserved OPEN under RR-T04-REV-01.",
+      "evidence_locations": "data/historical-gap-reassessment-matrix.json, data/residual-risks-and-assurance-ledger.json (RR-T04-REV-01)"
     },
     {
       "finding_id": "REQ-04",
@@ -273,10 +290,10 @@
       "reviewer": "code-reviewer (fefd18e351f36586c7b34c7bfa1a5fc3)",
       "severity": "REQUIRED",
       "provenance_class": "UNRECOVERED_VERBATIM_TRANSCRIPT_POST_COMPACTION",
-      "resolution_status": "OPEN_PENDING_INDEPENDENT_REAUDIT_RR_T04_REV_01",
-      "finding_summary": "[UNRECOVERED VERBATIM TRANSCRIPT] Ephemeral subagent log fefd18e351f36586c7b34c7bfa1a5fc3 cleared during VM compaction; no standalone REQ-04 code tag preserved in 680a5701. Intentionally NOT reconstructed as original.",
-      "remediation_summary": "Preserved under open independent re-verification obligation RR-T04-REV-01.",
-      "evidence_locations": "data/residual-risks-and-assurance-ledger.json (RR-T04-REV-01)"
+      "resolution_status": "SURFACE_REASSESSED_IN_PASS_5_OPEN_PENDING_RR_T04_REV_01",
+      "finding_summary": "[UNRECOVERED VERBATIM TRANSCRIPT] Forensic search confirmed 0 surviving transcript.jsonl files post-compaction; no standalone REQ-04 tag in 680a5701. Never fabricated.",
+      "remediation_summary": "Compensated via Pass-5 5-Dimension Reassessment (REASSESS-DIM-02..05) and preserved OPEN under RR-T04-REV-01.",
+      "evidence_locations": "data/historical-gap-reassessment-matrix.json, data/residual-risks-and-assurance-ledger.json (RR-T04-REV-01)"
     },
     {
       "finding_id": "REQ-05",
@@ -285,7 +302,7 @@
       "severity": "REQUIRED",
       "provenance_class": "RECOVERED_FROM_COMMITTED_CODE_ANNOTATIONS_NOT_VERBATIM_TRANSCRIPT",
       "resolution_status": "REMEDIATED_AT_680A5701_PENDING_INDEPENDENT_REAUDIT",
-      "finding_summary": "Cross-org active dependent check and leading partial indexes for provider_adapters / logical_models retirement under FORCE RLS (annotated at postgres16_rls_v1_target.sql:4470 & DOC-09:54).",
+      "finding_summary": "Cross-org active dependent check and leading partial indexes for provider_adapters / logical_models retirement under FORCE RLS.",
       "remediation_summary": "Added Definer 6 (tanpopo_count_adapter_or_model_dependents) and leading partial indexes on non-DELETED provider_connections and model_deployments.",
       "evidence_locations": "contracts/sql/{sqlite_strict_v1_target,postgres16_rls_v1_target}.sql, 09-DATA-STORAGE-DUAL-ENGINE-DDL-AND-MIGRATION-SPECIFICATION.md"
     },
@@ -296,7 +313,7 @@
       "severity": "REQUIRED",
       "provenance_class": "RECOVERED_FROM_COMMITTED_CODE_ANNOTATIONS_NOT_VERBATIM_TRANSCRIPT",
       "resolution_status": "REMEDIATED_AT_680A5701_PENDING_INDEPENDENT_REAUDIT",
-      "finding_summary": "Remove unauthenticated `- {}` fallback on GET /metrics and specify --metrics-listen / --metrics-scrape-token-file fail-closed auth (annotated at DOC-04:61, DOC-10:25 & build_openapi_v2.js:1836,2444).",
+      "finding_summary": "Remove unauthenticated `- {}` fallback on GET /metrics and specify --metrics-listen / --metrics-scrape-token-file fail-closed auth.",
       "remediation_summary": "Enforced mandatory MetricsScraperBearer on GET /metrics across dataplane-v1-target.yaml and admin-v1-target.yaml with 403 metrics_token_unconfigured / 401 metrics_unauthorized.",
       "evidence_locations": "04-SPEC-DOM-08-TO-11-OBSERVABILITY-SECURITY-IAM-AND-GOVERNANCE.md, 10-OPENAPI-CONTROL-AND-DATA-PLANE-SPECIFICATION.md, contracts/openapi/{admin-v1-target,dataplane-v1-target}.yaml"
     },
@@ -307,7 +324,7 @@
       "severity": "OPTIONAL",
       "provenance_class": "RECOVERED_FROM_COMMITTED_CODE_ANNOTATIONS_NOT_VERBATIM_TRANSCRIPT",
       "resolution_status": "REMEDIATED_AT_680A5701_PENDING_INDEPENDENT_REAUDIT",
-      "finding_summary": "Enforce SQLite STRICT tuple decomposition parity between 38-char *_picos TEXT and (*_micros, *_pico_rem) INTEGER columns (annotated at DOC-09:22 & validate_teep04.py:265).",
+      "finding_summary": "Enforce SQLite STRICT tuple decomposition parity between 38-char *_picos TEXT and (*_micros, *_pico_rem) INTEGER columns.",
       "remediation_summary": "Added SQLite CHECK (picos <= '00000000000009223372036854775807999999' AND picos = printf('%032d%06d', micros, rem)) matching PG16.",
       "evidence_locations": "contracts/sql/sqlite_strict_v1_target.sql, 09-DATA-STORAGE-DUAL-ENGINE-DDL-AND-MIGRATION-SPECIFICATION.md"
     },
@@ -317,10 +334,10 @@
       "reviewer": "code-reviewer (fefd18e351f36586c7b34c7bfa1a5fc3)",
       "severity": "OPTIONAL",
       "provenance_class": "UNRECOVERED_VERBATIM_TRANSCRIPT_POST_COMPACTION",
-      "resolution_status": "OPEN_PENDING_INDEPENDENT_REAUDIT_RR_T04_REV_01",
-      "finding_summary": "[UNRECOVERED VERBATIM TRANSCRIPT] Ephemeral subagent log fefd18e351f36586c7b34c7bfa1a5fc3 cleared during VM compaction; no standalone OPT-02 code tag preserved in 680a5701. Intentionally NOT reconstructed as original.",
-      "remediation_summary": "Preserved under open independent re-verification obligation RR-T04-REV-01.",
-      "evidence_locations": "data/residual-risks-and-assurance-ledger.json (RR-T04-REV-01)"
+      "resolution_status": "SURFACE_REASSESSED_IN_PASS_5_OPEN_PENDING_RR_T04_REV_01",
+      "finding_summary": "[UNRECOVERED VERBATIM TRANSCRIPT] Forensic search confirmed 0 surviving transcript.jsonl files post-compaction; no standalone OPT-02 tag in 680a5701. Never fabricated.",
+      "remediation_summary": "Compensated via Pass-5 5-Dimension Reassessment (REASSESS-DIM-01, 02, 05) and preserved OPEN under RR-T04-REV-01.",
+      "evidence_locations": "data/historical-gap-reassessment-matrix.json, data/residual-risks-and-assurance-ledger.json (RR-T04-REV-01)"
     },
     {
       "finding_id": "OPT-03",
@@ -328,10 +345,10 @@
       "reviewer": "code-reviewer (fefd18e351f36586c7b34c7bfa1a5fc3)",
       "severity": "OPTIONAL",
       "provenance_class": "UNRECOVERED_VERBATIM_TRANSCRIPT_POST_COMPACTION",
-      "resolution_status": "OPEN_PENDING_INDEPENDENT_REAUDIT_RR_T04_REV_01",
-      "finding_summary": "[UNRECOVERED VERBATIM TRANSCRIPT] Ephemeral subagent log fefd18e351f36586c7b34c7bfa1a5fc3 cleared during VM compaction; no standalone OPT-03 code tag preserved in 680a5701. Intentionally NOT reconstructed as original.",
-      "remediation_summary": "Preserved under open independent re-verification obligation RR-T04-REV-01.",
-      "evidence_locations": "data/residual-risks-and-assurance-ledger.json (RR-T04-REV-01)"
+      "resolution_status": "SURFACE_REASSESSED_IN_PASS_5_OPEN_PENDING_RR_T04_REV_01",
+      "finding_summary": "[UNRECOVERED VERBATIM TRANSCRIPT] Forensic search confirmed 0 surviving transcript.jsonl files post-compaction; no standalone OPT-03 tag in 680a5701. Never fabricated.",
+      "remediation_summary": "Compensated via Pass-5 5-Dimension Reassessment (REASSESS-DIM-01, 02, 05) and preserved OPEN under RR-T04-REV-01.",
+      "evidence_locations": "data/historical-gap-reassessment-matrix.json, data/residual-risks-and-assurance-ledger.json (RR-T04-REV-01)"
     },
     {
       "finding_id": "NIT-01",
@@ -340,7 +357,7 @@
       "severity": "NIT",
       "provenance_class": "RECOVERED_FROM_BUILD_SCRIPT_AND_SPEC_ANNOTATIONS_NOT_VERBATIM_TRANSCRIPT",
       "resolution_status": "REMEDIATED_AT_680A5701_PENDING_INDEPENDENT_REAUDIT",
-      "finding_summary": "Align retired legacy RC9 A2A 410 error code name to canonical a2a_pre_ga_endpoint_retired instead of legacy_a2a_v0_retired (annotated in build_openapi_v2.js:2437).",
+      "finding_summary": "Align retired legacy RC9 A2A 410 error code name to canonical a2a_pre_ga_endpoint_retired instead of legacy_a2a_v0_retired.",
       "remediation_summary": "Standardized on a2a_pre_ga_endpoint_retired across dataplane-v1-target.yaml, DOC-05, and canonical-error-catalog.json.",
       "evidence_locations": "contracts/openapi/dataplane-v1-target.yaml, data/canonical-error-catalog.json"
     },
@@ -351,7 +368,7 @@
       "severity": "HIGH",
       "provenance_class": "RECOVERED_FROM_COMMITTED_CODE_ANNOTATIONS_NOT_VERBATIM_TRANSCRIPT",
       "resolution_status": "REMEDIATED_AT_680A5701_PENDING_INDEPENDENT_REAUDIT",
-      "finding_summary": "Privilege escalation / global table poisoning if tanpopo_cp_tenant_app retains INSERT/UPDATE/DELETE on relrowsecurity=false tables (annotated at validate_teep04.py:395,408 & DOC-14:167).",
+      "finding_summary": "Privilege escalation / global table poisoning if tanpopo_cp_tenant_app retains INSERT/UPDATE/DELETE on relrowsecurity=false tables.",
       "remediation_summary": "Enforced 0 INSERT/UPDATE/DELETE grants for tanpopo_cp_tenant_app on all 20 non-RLS tables in postgres16_rls_v1_target.sql.",
       "evidence_locations": "contracts/sql/postgres16_rls_v1_target.sql, validation/validate_teep04.py (CTV-SEC-07)"
     },
@@ -361,9 +378,9 @@
       "reviewer": "security-auditor (5f4e695267b2f2660e945d7e8e5ea3b1)",
       "severity": "HIGH",
       "provenance_class": "RECOVERED_FROM_COMMITTED_CODE_ANNOTATIONS_NOT_VERBATIM_TRANSCRIPT",
-      "resolution_status": "FURTHER_HARDENED_BY_GPT6_LUNA_T04_01",
-      "finding_summary": "Lock all 14 cryptographic/metadata columns of tombstone_witness_entries immutable in trg_tombstone_witness_immutable and isolate tenant staging via SECURITY DEFINER (annotated at DOC-09:92,111 & sqlite_strict_v1_target.sql:2950; subsequently hardened for full zero-trust tenant authz in GPT6-LUNA-T04-01).",
-      "remediation_summary": "Locked all 14 columns immutable in SQLite & PG16 triggers and upgraded Definer 14 with 4-gate zero-trust tenant/RBAC/Four-Eyes/Legal-Hold/Ed25519/JCS validation.",
+      "resolution_status": "FURTHER_HARDENED_IN_PASS_5_DB_CRYPTO_BOUNDARY",
+      "finding_summary": "Lock all 14 cryptographic/metadata columns of tombstone_witness_entries immutable in trg_tombstone_witness_immutable and isolate witness writes to SECURITY DEFINER.",
+      "remediation_summary": "Locked all 14 columns immutable in SQLite & PG16 triggers, revoked direct INSERT/UPDATE/DELETE from all 3 runtime roles, and enforced SHA-256 caller preimage + in-DB RFC 8032 Ed25519 in Definers 14..16.",
       "evidence_locations": "contracts/sql/{sqlite_strict_v1_target,postgres16_rls_v1_target}.sql, validation/validate_teep04.py (CTV-SEC-08, CTV-WIT-07..11)"
     },
     {
@@ -372,9 +389,9 @@
       "reviewer": "security-auditor (5f4e695267b2f2660e945d7e8e5ea3b1)",
       "severity": "HIGH",
       "provenance_class": "RECOVERED_FROM_COMMITTED_CODE_ANNOTATIONS_NOT_VERBATIM_TRANSCRIPT",
-      "resolution_status": "REMEDIATED_AT_680A5701_PENDING_INDEPENDENT_REAUDIT",
-      "finding_summary": "Pre-authentication session, OIDC/SAML state, WIF issuer/audience, and SAML IdP lookups cannot query FORCE RLS tables directly without app.current_org_id (annotated at postgres16_rls_v1_target.sql:4669-4748 & DOC-09:107-110).",
-      "remediation_summary": "Added hardened 0-secret-returning Definers 10..13 (tanpopo_resolve_admin_session, tanpopo_resolve_oauth_state, tanpopo_resolve_wif_policy, tanpopo_resolve_saml_idp) rejecting tenant-scoped GUC misuse.",
+      "resolution_status": "FURTHER_HARDENED_IN_PASS_5_PLANE_ISOLATION",
+      "finding_summary": "Pre-authentication session, OIDC/SAML state, WIF issuer/audience, and SAML IdP lookups cannot query FORCE RLS tables directly without app.current_org_id.",
+      "remediation_summary": "Added hardened 0-secret-returning Definers 10..13 and further plane-isolated Definers 2, 3, 10, 11, 12 by SESSION_USER and ACTIVE org/principal status in Pass 5.",
       "evidence_locations": "contracts/sql/postgres16_rls_v1_target.sql, 09-DATA-STORAGE-DUAL-ENGINE-DDL-AND-MIGRATION-SPECIFICATION.md"
     },
     {
@@ -384,7 +401,7 @@
       "severity": "MEDIUM",
       "provenance_class": "RECOVERED_FROM_COMMITTED_CODE_ANNOTATIONS_NOT_VERBATIM_TRANSCRIPT",
       "resolution_status": "REMEDIATED_AT_680A5701_PENDING_INDEPENDENT_REAUDIT",
-      "finding_summary": "Single emergency key signing twice under both SECURITY_REVIEWER and OPERATOR roles could bypass M-of-N dual custody in .tprevoke couriers (annotated at rate-card-v3-and-courier-v1.schema.json:61,108 & validate_teep04.py:649).",
+      "finding_summary": "Single emergency key signing twice under both SECURITY_REVIEWER and OPERATOR roles could bypass M-of-N dual custody in .tprevoke couriers.",
       "remediation_summary": "Bound SECURITY_REVIEWER keys to hub_ciso_root_* and OPERATOR keys to hub_ops_root_* with disjoint role-prefixed domain-separated signatures.",
       "evidence_locations": "contracts/schemas/rate-card-v3-and-courier-v1.schema.json, validation/validate_teep04.py (CTV-SEC-09)"
     },
@@ -395,7 +412,7 @@
       "severity": "MEDIUM",
       "provenance_class": "RECOVERED_FROM_COMMITTED_CODE_ANNOTATIONS_NOT_VERBATIM_TRANSCRIPT",
       "resolution_status": "REMEDIATED_AT_680A5701_PENDING_INDEPENDENT_REAUDIT",
-      "finding_summary": "Declarative tanpopo.ui.v1 DataSource/ActionDescriptor endpoint_path SSRF/confused-deputy against host /admin/v1/* routes or unconfirmed MUTATING actions (annotated at tanpopo-ui-v1.schema.json:197,235 & validate_teep04.py:753,756).",
+      "finding_summary": "Declarative tanpopo.ui.v1 DataSource/ActionDescriptor endpoint_path SSRF/confused-deputy against host /admin/v1/* routes or unconfirmed MUTATING actions.",
       "remediation_summary": "Constrained endpoint_path strictly to ^/admin/v1/extensions/\\{installationId\\}/ui-(data|actions)/... and required confirm_dialog_i18n_key on MUTATING/DESTRUCTIVE_CONFIRM actions.",
       "evidence_locations": "contracts/schemas/tanpopo-ui-v1.schema.json, validation/validate_teep04.py (CTV-SEC-10)"
     },
@@ -406,7 +423,7 @@
       "severity": "MEDIUM",
       "provenance_class": "RECOVERED_FROM_COMMITTED_CODE_ANNOTATIONS_NOT_VERBATIM_TRANSCRIPT",
       "resolution_status": "REMEDIATED_AT_680A5701_PENDING_INDEPENDENT_REAUDIT",
-      "finding_summary": "Missing StepUpMfaHeader on preserved destructive Admin endpoints (e.g., /admin/v1/ops/keys/retire) and missing auth schemes on non-POST /native/{dialect}/{upstreamPath} methods (annotated at DOC-10:37 & build_openapi_v2.js:1396,2453).",
+      "finding_summary": "Missing StepUpMfaHeader on preserved destructive Admin endpoints and missing auth schemes on non-POST /native/{dialect}/{upstreamPath} methods.",
       "remediation_summary": "Attached StepUpMfaHeader + ApprovalIdHeader across all destructive Admin ops and 4-scheme VirtualKey auth across all /native/{dialect}/{upstreamPath} HTTP methods.",
       "evidence_locations": "10-OPENAPI-CONTROL-AND-DATA-PLANE-SPECIFICATION.md, contracts/openapi/{admin-v1-target,dataplane-v1-target}.yaml"
     },
@@ -417,7 +434,7 @@
       "severity": "MEDIUM",
       "provenance_class": "RECOVERED_FROM_COMMITTED_CODE_ANNOTATIONS_NOT_VERBATIM_TRANSCRIPT",
       "resolution_status": "REMEDIATED_AT_680A5701_PENDING_INDEPENDENT_REAUDIT",
-      "finding_summary": "Embedded substring secret literals inside expressions or URL userinfo (https://user:pass@host) bypassing anchored GitOps secret-free checks (annotated at gitops-workspace-v1.schema.json:49 & validate_teep04.py:715,718).",
+      "finding_summary": "Embedded substring secret literals inside expressions or URL userinfo bypassing anchored GitOps secret-free checks.",
       "remediation_summary": "Added unanchored token-prefix secret detector and SafeHttpsEndpointUri forbidding RFC 3986 userinfo in gitops-workspace-v1.schema.json.",
       "evidence_locations": "contracts/schemas/gitops-workspace-v1.schema.json, validation/validate_teep04.py (CTV-SEC-11)"
     },
@@ -428,8 +445,8 @@
       "severity": "LOW",
       "provenance_class": "RECOVERED_FROM_COMMITTED_CODE_ANNOTATIONS_NOT_VERBATIM_TRANSCRIPT",
       "resolution_status": "REMEDIATED_AT_680A5701_PENDING_INDEPENDENT_REAUDIT",
-      "finding_summary": "Unsalted SHA-256 org_id_digest / project_id_digest / target_ref_digest in tombstone_witness_entries risked low-entropy ID rainbow-table correlation (annotated at DOC-09:92 & DOC-14:168).",
-      "remediation_summary": "Enforced 'SYSTEM' or 'hmac-sha256:' || <64-lowercase-hex> CHECK constraints on witness digest columns.",
+      "finding_summary": "Unsalted SHA-256 org_id_digest / project_id_digest / target_ref_digest in tombstone_witness_entries risked low-entropy ID rainbow-table correlation.",
+      "remediation_summary": "Enforced 'SYSTEM' or 'hmac-sha256:' || <64-lowercase-hex> CHECK constraints on witness digest columns (and synchronized ADR-CAND-27:92 in Pass 5).",
       "evidence_locations": "contracts/sql/{sqlite_strict_v1_target,postgres16_rls_v1_target}.sql, validation/validate_teep04.py (CTV-SEC-08)"
     },
     {
@@ -439,7 +456,7 @@
       "severity": "LOW",
       "provenance_class": "RECOVERED_FROM_COMMITTED_CODE_ANNOTATIONS_NOT_VERBATIM_TRANSCRIPT",
       "resolution_status": "REMEDIATED_AT_680A5701_PENDING_INDEPENDENT_REAUDIT",
-      "finding_summary": "Reserve @tanpopo/* first-party .tpkg namespace to OFFICIAL_ROOT trust tier and bound RealtimeSessionCreateRequest handshake_ttl_seconds <= 60s (annotated at dataplane-v1-target.yaml:1354 & validate_teep04.py:690).",
+      "finding_summary": "Reserve @tanpopo/* first-party .tpkg namespace to OFFICIAL_ROOT trust tier and bound RealtimeSessionCreateRequest handshake_ttl_seconds <= 60s.",
       "remediation_summary": "Enforced OFFICIAL_ROOT requirement on @tanpopo/* in tpkg-merkle-manifest-v1.1.schema.json and maximum: 60 on handshake_ttl_seconds in dataplane-v1-target.yaml.",
       "evidence_locations": "contracts/schemas/tpkg-merkle-manifest-v1.1.schema.json, contracts/openapi/dataplane-v1-target.yaml"
     },
@@ -456,47 +473,113 @@
     },
     {
       "finding_id": "GPT6-LUNA-T04-01",
-      "review_pass": "PASS_4_INDEPENDENT_GPT6_LUNA_AUDIT",
+      "review_pass": "PASS_4A_INDEPENDENT_GPT6_LUNA_AUDIT",
       "reviewer": "GPT-6 Luna (Independent Auditor \u2014 PR #53 @ 680a5701)",
       "severity": "CRITICAL",
       "provenance_class": "ORIGINAL_INDEPENDENT_AUDIT_REQUEST_CHANGES",
-      "resolution_status": "REMEDIATED_BY_CARBON_PENDING_INDEPENDENT_REAUDIT",
-      "finding_summary": "Tenant Witness Authorization: tanpopo_stage_tenant_tombstone_witness in 680a5701 checked only app.current_org_id <> '' and regex format \u2014 failing to bind app.current_org_id to p_org_id_digest (allowing cross-tenant witness forgery), omitting RBAC/Four-Eyes/target-fenced-or-revoked/5D-Legal-Hold checks, omitting WITNESS_GENESIS_ANCHOR active Ed25519 key lineage & prev_entry_sha256 == head_sha256 checks, and seeding dummy 1-byte 'AA==' signatures.",
-      "remediation_summary": "Added immutable UNIQUE witness_org_digest (organizations) & witness_project_digest (projects) with BEFORE UPDATE immutability triggers in SQLite STRICT & PG16; enforced 64-byte Base64 Ed25519 CHECK constraints on ed25519_sig_b64 & new_key_pop_sig_b64; upgraded Definer 14 (PREPARE_SLOT + STAGE_SIGNED) with 4 pre-insert zero-trust gates (tenant/actor/digest binding, RBAC + Four-Eyes + target DELETING_FENCED/REVOKED + 5D Legal-Hold exclusion + domain-separated target_ref_digest, '{}' payload + 64B Ed25519 encoding + 32B active genesis/rotated pubkey lineage + exact RFC 8785 JCS SHA-256, and terminal Level-7 pg_advisory_xact_lock + head_seq+1 & head_sha256 continuity) plus Host WitnessAuthority in-memory ed25519.Verify pre-stage gate; proved 15+ adversarial negative cases consume 0 sequence numbers and legitimate staging succeeds contiguously at seq 2..6 in validate_teep04.py.",
-      "evidence_locations": "contracts/sql/{sqlite_strict_v1_target,postgres16_rls_v1_target}.sql, 04-SPEC-DOM-08-TO-11-OBSERVABILITY-SECURITY-IAM-AND-GOVERNANCE.md, 09-DATA-STORAGE-DUAL-ENGINE-DDL-AND-MIGRATION-SPECIFICATION.md, data/conformance-test-vectors.json (CTV-WIT-07..11), validation/validate_teep04.py"
+      "resolution_status": "SUPERSEDED_BY_PASS_5_DB_BOUNDARY_REMEDIATION",
+      "finding_summary": "Tenant Witness Authorization at 680a5701 omitted witness_org_digest binding, RBAC/Four-Eyes/target-fence/5D-Legal-Hold checks, key lineage, and seeded dummy 'AA==' signatures.",
+      "remediation_summary": "Initial Pass-4A remediation (fb11ac04) added digest binding & RBAC/Four-Eyes/hold gates but relied on Node pre-stage Ed25519 verification, spoofable app.* GUCs, and direct cp_ops_app writes \u2014 fully remediated at the PostgreSQL RDBMS trust boundary in Pass 5 (see GPT6-LUNA-T04-01-REVERIFY).",
+      "evidence_locations": "contracts/sql/{sqlite_strict_v1_target,postgres16_rls_v1_target}.sql, validation/validate_teep04.py"
     },
     {
       "finding_id": "GPT6-LUNA-T04-02",
-      "review_pass": "PASS_4_INDEPENDENT_GPT6_LUNA_AUDIT",
+      "review_pass": "PASS_4A_INDEPENDENT_GPT6_LUNA_AUDIT",
       "reviewer": "GPT-6 Luna (Independent Auditor \u2014 PR #53 @ 680a5701)",
       "severity": "HIGH",
       "provenance_class": "ORIGINAL_INDEPENDENT_AUDIT_REQUEST_CHANGES",
-      "resolution_status": "REMEDIATED_BY_CARBON_PENDING_INDEPENDENT_REAUDIT",
-      "finding_summary": "Conformance Validation Coverage: validation-summary.json at 680a5701 claimed conformance_vectors_verified = 53 (len(ctv_items)), while check_traceability_and_vectors only executed oracle assertions on 12/53 vectors (7 FinOps + 5 MediaUsage), skipping CTV-FIN-06/09/10 and 6 suites and failing to separate specification-time oracle execution from production runtime verification (0 in TEEP-04).",
-      "remediation_summary": "Established explicit 5-tier conformance taxonomy across conformance-test-vectors.{json,csv}, DOC-00, DOC-14, and validation-summary.json: 58 registered, 58 structurally_validated, 58/58 oracle_executed (18 live SQL+Ed25519, 6 ajv JSON Schema, 34 reference algorithm/crypto oracles executing 100% of all 8 suites), 0 runtime_verified in production Go/React binaries, and 58 unverified_in_production_runtime tracked under open obligation RR-T04-CTV-01.",
-      "evidence_locations": "data/conformance-test-vectors.{json,csv}, data/residual-risks-and-assurance-ledger.{json,csv} (RR-T04-CTV-01), 00-SPECIFICATION-INDEX.md, 14-STATE-MODELS-CONFORMANCE-VECTORS-AND-TRACEABILITY.md, validation/validate_teep04.py, validation/validation-summary.json"
+      "resolution_status": "SUPERSEDED_BY_PASS_5_FOUR_AXIS_CONFORMANCE_OVERHAUL",
+      "finding_summary": "Conformance Validation Coverage at 680a5701 executed only 12/53 vectors and conflated specification checks with production runtime verification.",
+      "remediation_summary": "Initial Pass-4A remediation (fb11ac04) separated production_runtime_verified=0 but retained hardcoded runner inputs, partial expected_output checks, and hardcoded counters \u2014 fully remediated in Pass 5 (see GPT6-LUNA-T04-02-REVERIFY).",
+      "evidence_locations": "data/conformance-test-vectors.json, validation/conformance-execution-report.json, validation/validate_teep04.py"
     },
     {
       "finding_id": "GPT6-LUNA-T04-03",
-      "review_pass": "PASS_4_INDEPENDENT_GPT6_LUNA_AUDIT",
+      "review_pass": "PASS_4A_INDEPENDENT_GPT6_LUNA_AUDIT",
       "reviewer": "GPT-6 Luna (Independent Auditor \u2014 PR #53 @ 680a5701)",
       "severity": "HIGH",
       "provenance_class": "ORIGINAL_INDEPENDENT_AUDIT_REQUEST_CHANGES",
-      "resolution_status": "REMEDIATED_BY_CARBON_PENDING_INDEPENDENT_REAUDIT",
-      "finding_summary": "Historical Review Evidence and Acceptance Criteria: data/ lacked persisted 480-row acceptance criteria mapped to TEEP-04 contracts and lacked a persisted review-findings-and-evidence ledger; pre-compaction subagent transcripts (fefd18e351f36586c7b34c7bfa1a5fc3, 5f4e695267b2f2660e945d7e8e5ea3b1) were not saved in repository files before VM compaction.",
-      "remediation_summary": "Persisted verbatim 480 TEEP-02C AC-* scenarios (SHA-256 verified against d29ddd4d) + 12 MAC-T04-* gate criteria in data/specification-acceptance-criteria.{json,csv}, created data/review-findings-and-evidence-ledger.{json,csv} and DOC-15 documenting all 11 verified git checkpoint SHAs and all 38 review findings, explicitly marked the 5 unrecovered pre-compaction code-reviewer IDs (CRITICAL-03, REQ-03, REQ-04, OPT-02, OPT-03) as UNRECOVERED_VERBATIM_TRANSCRIPT_POST_COMPACTION without fabricating reconstructions, and kept RR-T04-REV-01 OPEN.",
-      "evidence_locations": "15-REVIEW-EVIDENCE-ACCEPTANCE-CRITERIA-AND-AUDIT-LINEAGE.md, data/specification-acceptance-criteria.{json,csv}, data/review-findings-and-evidence-ledger.{json,csv}, data/residual-risks-and-assurance-ledger.{json,csv} (RR-T04-REV-01)"
+      "resolution_status": "SUPERSEDED_BY_PASS_5_FORENSIC_AND_5D_REASSESSMENT",
+      "finding_summary": "Historical Review Evidence and Acceptance Criteria at 680a5701 lacked persisted 480 AC-* rows and lacked a persisted review-evidence ledger.",
+      "remediation_summary": "Persisted 480 verbatim AC-* rows and 38 findings in fb11ac04, and expanded in Pass 5 with exhaustive forensic search proof + 5-Dimension Surface Reassessment Matrix (see GPT6-LUNA-T04-03-REVERIFY).",
+      "evidence_locations": "15-REVIEW-EVIDENCE-ACCEPTANCE-CRITERIA-AND-AUDIT-LINEAGE.md, data/specification-acceptance-criteria.json, data/historical-gap-reassessment-matrix.json"
     },
     {
       "finding_id": "GPT6-LUNA-T04-04",
-      "review_pass": "PASS_4_INDEPENDENT_GPT6_LUNA_AUDIT",
-      "reviewer": "GPT-6 Luna (Independent Auditor \u2014 PR #53 @ 680a5701)",
+      "review_pass": "PASS_4A_INDEPENDENT_GPT6_LUNA_AUDIT",
+      "reviewer": "GPT-6 Luna (Independent Auditor \u2014 PR #53 @ 680a5701 & fb11ac04)",
       "severity": "MEDIUM",
-      "provenance_class": "ORIGINAL_INDEPENDENT_AUDIT_REQUEST_CHANGES",
-      "resolution_status": "REMEDIATED_BY_CARBON_PENDING_INDEPENDENT_REAUDIT",
-      "finding_summary": "Witness Transaction Locking Terminology: ADR-CAND-27, TEEP-03 DOC-05/DOC-17/adr-register, and TEEP-04 DOC-04 called the 3-step witness commit protocol 'lock-free' despite Step 1 acquiring transaction-scoped pg_advisory_xact_lock(7482910455182901) (SQLite BEGIN IMMEDIATE), and DOC-09 \u00a74.1 omitted pg_advisory_xact_lock(7482910455182901) from the canonical lock order.",
-      "remediation_summary": "Replaced all witness 'lock-free' claims across ADR-CAND-27, 00-ADR-INDEX.md, adr-register.{json,csv}, TEEP-03 DOC-05 & DOC-17, and TEEP-04 DOC-04 with '3-Step Split-Transaction Crash-Safe Commit Protocol (Bounded Sub-Millisecond Local Advisory-Lock Staging -> Zero-DB-Lock External I/O Flush -> Row-Scoped Local Finalization)', and added Level (7) pg_advisory_xact_lock(7482910455182901) (SQLite BEGIN IMMEDIATE) as the Terminal Leaf Lock in DOC-09 \u00a74.1.",
-      "evidence_locations": "docs/teep/03-architecture/12-ADR-REGISTER/{ADR-CAND-27-OUT-OF-BAND-ERASURE-TOMBSTONE-WITNESS-JOURNAL.md,00-ADR-INDEX.md}, docs/teep/03-architecture/data/adr-register.{json,csv}, docs/teep/03-architecture/{05-SECURITY-PRIVACY-IAM-CRYPTO-AND-CONTAINMENT-ARCHITECTURE.md,17-OPEN-CONFLICTS-AND-FOUNDER-DECISION-AGENDA.md}, 04-SPEC-DOM-08-TO-11-OBSERVABILITY-SECURITY-IAM-AND-GOVERNANCE.md, 09-DATA-STORAGE-DUAL-ENGINE-DDL-AND-MIGRATION-SPECIFICATION.md"
+      "provenance_class": "INDEPENDENT_REVERIFICATION_PASS_AT_FB11AC04",
+      "resolution_status": "VERIFIED_PASS_BY_GPT6_LUNA_PRESERVED_IN_PASS_5",
+      "finding_summary": "Witness Transaction Locking Terminology: 'lock-free' prose conflicted with Step 1 transaction-scoped pg_advisory_xact_lock(7482910455182901) / SQLite BEGIN IMMEDIATE, and DOC-09 \u00a74.1 omitted Level 7 lock order.",
+      "remediation_summary": "Synchronized '3-Step Split-Transaction Crash-Safe Commit Protocol' and Level (7) Terminal Leaf Lock pg_advisory_xact_lock(7482910455182901) across all architecture & spec docs \u2014 confirmed PASS by Independent Luna Re-verification at fb11ac04 and preserved without regression in Pass 5.",
+      "evidence_locations": "docs/teep/03-architecture/12-ADR-REGISTER/ADR-CAND-27-OUT-OF-BAND-ERASURE-TOMBSTONE-WITNESS-JOURNAL.md, 04-SPEC-DOM-08-TO-11-OBSERVABILITY-SECURITY-IAM-AND-GOVERNANCE.md, 09-DATA-STORAGE-DUAL-ENGINE-DDL-AND-MIGRATION-SPECIFICATION.md"
+    },
+    {
+      "finding_id": "GPT6-LUNA-T04-01-REVERIFY",
+      "review_pass": "PASS_4B_INDEPENDENT_LUNA_REVERIFICATION",
+      "reviewer": "GPT-6 Luna (Independent Re-Verification \u2014 PR #53 @ fb11ac04)",
+      "severity": "CRITICAL",
+      "provenance_class": "INDEPENDENT_REVERIFICATION_FAIL_AT_FB11AC04",
+      "resolution_status": "REMEDIATED_BY_CARBON_PASS_5_PENDING_INDEPENDENT_REAUDIT",
+      "finding_summary": "FAIL at fb11ac04: PostgreSQL database trust boundary checked only 64-byte Base64 length (accepting arbitrary 64-byte non-signatures when SQL was called directly), trusted caller-settable session GUCs app.current_org_id / app.current_principal_id on shared tanpopo_cp_tenant_app, and left direct INSERT/UPDATE grants on tombstone_witness_entries to tanpopo_cp_ops_app.",
+      "remediation_summary": "Implemented pure PL/pgSQL tanpopo.ed25519_verify_rfc8032 (RFC 8032 \u00a75.1.7 strict 0<=S<L + [8]A!=O, zero C extensions), enforced SHA-256 caller credential preimage (p_caller_raw_token against admin_sessions/admin_api_tokens digests) + <=900s Step-Up MFA + 3-way GUC/actor match, revoked direct INSERT/UPDATE/DELETE on tombstone_witness_entries from ALL runtime roles (dp_app, cp_tenant_app, cp_ops_app), added Definers 15 & 16 + trg_tombstone_witness_chain_insert, and live-verified direct SQL rejection of bit-flipped, wrong-key, malleable S+L, bad-PoP, and GUC-spoofed attempts with 0 sequence consumption.",
+      "evidence_locations": "contracts/sql/{postgres16_rls_v1_target,sqlite_strict_v1_target}.sql, 04-SPEC-DOM-08-TO-11-OBSERVABILITY-SECURITY-IAM-AND-GOVERNANCE.md, 09-DATA-STORAGE-DUAL-ENGINE-DDL-AND-MIGRATION-SPECIFICATION.md, validation/validate_teep04.py (CTV-WIT-07..11)"
+    },
+    {
+      "finding_id": "GPT6-LUNA-T04-02-REVERIFY",
+      "review_pass": "PASS_4B_INDEPENDENT_LUNA_REVERIFICATION",
+      "reviewer": "GPT-6 Luna (Independent Re-Verification \u2014 PR #53 @ fb11ac04)",
+      "severity": "HIGH",
+      "provenance_class": "INDEPENDENT_REVERIFICATION_PARTIAL_AT_FB11AC04",
+      "resolution_status": "REMEDIATED_BY_CARBON_PASS_5_PENDING_INDEPENDENT_REAUDIT",
+      "finding_summary": "PARTIAL at fb11ac04: 58/58 oracle-executed conflated reference models with executable contracts, ignored recorded vector inputs or hardcoded test inputs (CTV-TPKG-01..02, CTV-MCP-03, SQL/Ajv suites), skipped expected_output fields or asserted tautologies (CTV-A2A-01, truncated 8-char Merkle hash), and hardcoded evidence counters.",
+      "remediation_summary": "Separated 4 explicit axes (58 structural_validation, 33 executable_contract_verification, 40 reference_oracle_verification, 0 production_runtime_verification), wrapped every vector input in TrackedInput (0 unread keys), made all vector runners blind to expected_output, asserted 100% expected_output deep equality + negative mutation self-checks, derived all summary counters dynamically from live execution, and emitted validation/conformance-execution-report.json.",
+      "evidence_locations": "data/conformance-test-vectors.{json,csv}, 14-STATE-MODELS-CONFORMANCE-VECTORS-AND-TRACEABILITY.md, validation/validate_teep04.py, validation/conformance-execution-report.json, validation/validation-summary.json"
+    },
+    {
+      "finding_id": "GPT6-LUNA-T04-03-REVERIFY",
+      "review_pass": "PASS_4B_INDEPENDENT_LUNA_REVERIFICATION",
+      "reviewer": "GPT-6 Luna (Independent Re-Verification \u2014 PR #53 @ fb11ac04)",
+      "severity": "HIGH",
+      "provenance_class": "INDEPENDENT_REVERIFICATION_PARTIAL_AT_FB11AC04",
+      "resolution_status": "REMEDIATED_BY_CARBON_PASS_5_PENDING_INDEPENDENT_REAUDIT",
+      "finding_summary": "PARTIAL at fb11ac04: 5 pre-compaction subagent transcript items (CRITICAL-03, REQ-03, REQ-04, OPT-02, OPT-03) remained missing without an exhaustive forensic search record or systematic reassessment of the affected specification/contract surface.",
+      "remediation_summary": "Executed and recorded exhaustive forensic search across ~/.gemini, /tmp, /var/tmp, scratch/, and git fsck --lost-found (confirming 0 surviving transcript.jsonl files; never fabricating transcripts), logged SHA-256 provenance of surviving pre-review v1 generator scripts, and persisted a complete 5-Dimension Reassessment Matrix (data/historical-gap-reassessment-matrix.{json,csv}) while keeping RR-T04-REV-01 OPEN.",
+      "evidence_locations": "15-REVIEW-EVIDENCE-ACCEPTANCE-CRITERIA-AND-AUDIT-LINEAGE.md, data/historical-gap-reassessment-matrix.{json,csv}, data/review-findings-and-evidence-ledger.{json,csv}"
+    },
+    {
+      "finding_id": "GPT6-LUNA-T04-05-REPRO",
+      "review_pass": "PASS_4B_INDEPENDENT_LUNA_REVERIFICATION",
+      "reviewer": "GPT-6 Luna (Independent Re-Verification \u2014 PR #53 @ fb11ac04)",
+      "severity": "MEDIUM",
+      "provenance_class": "INDEPENDENT_REVERIFICATION_FINDING_AT_FB11AC04",
+      "resolution_status": "REMEDIATED_BY_CARBON_PASS_5_PENDING_INDEPENDENT_REAUDIT",
+      "finding_summary": "Validator Reproducibility at fb11ac04: local non-GitHub-Actions runs checked git var GIT_AUTHOR_IDENT / GIT_COMMITTER_IDENT against Nguy\u1ec5n C\u00f4ng Ben, failing on independent auditor clones with different or unset local git config, and ephemeral PG16 initdb lacked root-container privilege drop.",
+      "remediation_summary": "Changed default validate_teep04.py git check to verify committed 032e7d5d..HEAD commit history (100% reproducible on any auditor clone regardless of local git config), gated working-tree git var check behind --require-local-git-identity / TANPOPO_ENFORCE_LOCAL_GIT_IDENTITY=1, and added automatic postgres user drop when os.geteuid() == 0.",
+      "evidence_locations": "validation/validate_teep04.py, 15-REVIEW-EVIDENCE-ACCEPTANCE-CRITERIA-AND-AUDIT-LINEAGE.md"
+    },
+    {
+      "finding_id": "CARBON-REASSESS-T04-01",
+      "review_pass": "PASS_5_CARBON_5D_SURFACE_REASSESSMENT",
+      "reviewer": "Gemini 4 Carbon (Self-Audit During 5D Reassessment \u2014 NOT Independent Review)",
+      "severity": "HIGH",
+      "provenance_class": "CARBON_PASS_5_5D_REASSESSMENT",
+      "resolution_status": "REMEDIATED_BY_CARBON_PASS_5_PENDING_INDEPENDENT_REAUDIT",
+      "finding_summary": "Sibling Boundary Sweep: pre-auth SECURITY DEFINER locators (Definers 2, 3, 10, 11, 12) lacked SESSION_USER SYSTEM vs TENANT plane isolation and ACTIVE org/principal/token filters; legal_hold_matters and audit_partition_seals lacked 64-byte Base64 Ed25519 CHECK constraints; witness key rotation/recovery lacked Ed25519 public-key non-reuse and Four-Eyes SYSTEM role_bindings checks.",
+      "remediation_summary": "Hardened Definers 2, 3, 10, 11, 12 with SESSION_USER plane isolation + ACTIVE filters, added 64-byte Base64 Ed25519 CHECKs on legal_hold_matters & audit_partition_seals in both SQLite STRICT & PG16, and enforced Ed25519 key-ID + pubkey non-reuse and SYSTEM Four-Eyes role checks in Definer 15 & trg_tombstone_witness_chain_insert.",
+      "evidence_locations": "contracts/sql/{sqlite_strict_v1_target,postgres16_rls_v1_target}.sql, 09-DATA-STORAGE-DUAL-ENGINE-DDL-AND-MIGRATION-SPECIFICATION.md"
+    },
+    {
+      "finding_id": "CARBON-REASSESS-T04-02",
+      "review_pass": "PASS_5_CARBON_5D_SURFACE_REASSESSMENT",
+      "reviewer": "Gemini 4 Carbon (Self-Audit During 5D Reassessment \u2014 NOT Independent Review)",
+      "severity": "MEDIUM",
+      "provenance_class": "CARBON_PASS_5_5D_REASSESSMENT",
+      "resolution_status": "REMEDIATED_BY_CARBON_PASS_5_PENDING_INDEPENDENT_REAUDIT",
+      "finding_summary": "Cross-Document Consistency Sweep: ADR-CAND-27:92 wrote unsalted SHA256('tanpopo:witness:cred_id:v1\\x00' || credential_id) diverging from SQL's tenant-salted 'hmac-sha256:' || SHA256('tanpopo:witness:cred:v1:' || witness_org_digest || ':' || credential_id), and ADR-CAND-12:98 / 04-DATA-ARCHITECTURE:152 / nfr-and-assurance-architecture retained stale 8-function tanpopo_definer counts.",
+      "remediation_summary": "Synchronized ADR-CAND-27:92 to the tenant-salted credential digest formula and aligned all architecture & specification references to the 16-function tanpopo_definer allowlist.",
+      "evidence_locations": "docs/teep/03-architecture/12-ADR-REGISTER/{ADR-CAND-12-POSTGRES-FORCE-RLS-AND-OPERATOR-IDENTITY,ADR-CAND-27-OUT-OF-BAND-ERASURE-TOMBSTONE-WITNESS-JOURNAL}.md, docs/teep/03-architecture/04-DATA-ARCHITECTURE-DUAL-ENGINE-STORAGE-AND-MIGRATIONS.md, docs/teep/03-architecture/data/nfr-and-assurance-architecture.{json,csv}"
     }
   ]
 }
