@@ -236,7 +236,7 @@ CREATE TABLE principal_login_directory (
 -- [011/129] (G1 | SCEN-E) admin_sessions — Cluster-persistent browser admin sessions __Host-tanpopo_session with CSRF & step-up MFA tracking (FEAT-060)
 CREATE TABLE admin_sessions (
     id                                   TEXT NOT NULL CHECK (length(id) <= 40),
-    session_token_sha256                 BLOB NOT NULL CHECK (length(session_token_sha256) <= 32),
+    session_token_sha256                 BLOB NOT NULL CHECK (length(session_token_sha256) = 32),
     principal_id                         TEXT NOT NULL CHECK (length(principal_id) <= 40),
     scope_kind                           TEXT NOT NULL CHECK (scope_kind IN ('TENANT', 'SYSTEM')),
     org_id                               TEXT CHECK (org_id IS NULL OR (length(org_id) <= 40)),
@@ -255,7 +255,10 @@ CREATE TABLE admin_sessions (
     UNIQUE (session_token_sha256),
     FOREIGN KEY (principal_id, scope_kind, org_key) REFERENCES principals(id, scope_kind, org_key) ON DELETE CASCADE,
     FOREIGN KEY (org_id) REFERENCES organizations(id) ON DELETE CASCADE,
-    CHECK ((scope_kind = 'SYSTEM' AND org_id IS NULL AND org_key = '__SYSTEM__') OR (scope_kind = 'TENANT' AND org_id IS NOT NULL AND org_key = org_id))
+    CHECK ((scope_kind = 'SYSTEM' AND org_id IS NULL AND org_key = '__SYSTEM__') OR (scope_kind = 'TENANT' AND org_id IS NOT NULL AND org_key = org_id)),
+    CHECK (created_at_ms > 0 AND idle_expires_at_ms > created_at_ms AND expires_at_ms >= idle_expires_at_ms),
+    CHECK ((scope_kind = 'SYSTEM' AND expires_at_ms <= created_at_ms + 28800000) OR (scope_kind = 'TENANT' AND expires_at_ms <= created_at_ms + 86400000)),
+    CHECK ((mfa_verified = 0 AND mfa_verified_at_ms IS NULL) OR (mfa_verified = 1 AND mfa_verified_at_ms IS NOT NULL AND mfa_verified_at_ms >= created_at_ms AND mfa_verified_at_ms <= expires_at_ms))
 ) STRICT;
 
 -- [012/129] (G1 | SCEN-E) mfa_enrollments — WebAuthn/Passkey COSE keys, AEAD-sealed RFC 6238 TOTP secrets & recovery code digests (FEAT-060)
@@ -659,9 +662,10 @@ CREATE TABLE legal_hold_matters (
     CHECK (window_to_ms >= window_from_ms),
     CHECK (approver_principal_id IS NULL OR approver_principal_id <> proposer_principal_id),
     CHECK (release_approver_id IS NULL OR release_approver_id <> release_proposer_id),
-    CHECK (typeof(proposer_ed25519_sig_b64) = 'text' AND length(proposer_ed25519_sig_b64) = 88 AND substr(proposer_ed25519_sig_b64, 87, 2) = '==' AND trim(substr(proposer_ed25519_sig_b64, 1, 86), 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/') = ''),
-    CHECK (approver_ed25519_sig_b64 IS NULL OR (typeof(approver_ed25519_sig_b64) = 'text' AND length(approver_ed25519_sig_b64) = 88 AND substr(approver_ed25519_sig_b64, 87, 2) = '==' AND trim(substr(approver_ed25519_sig_b64, 1, 86), 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/') = '')),
-    CHECK (state NOT IN ('DUAL_CUSTODY_ACTIVE', 'PERIODIC_REVIEW_DUE', 'RELEASE_PENDING_SECOND_APPROVER', 'RELEASED_RETENTION_RESUMED') OR (approver_principal_id IS NOT NULL AND approver_ed25519_sig_b64 IS NOT NULL))
+    CHECK (typeof(proposer_ed25519_sig_b64) = 'text' AND length(proposer_ed25519_sig_b64) = 88 AND substr(proposer_ed25519_sig_b64, 87, 2) = '==' AND substr(proposer_ed25519_sig_b64, 86, 1) IN ('A', 'Q', 'g', 'w') AND trim(substr(proposer_ed25519_sig_b64, 1, 85), 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/') = ''),
+    CHECK (approver_ed25519_sig_b64 IS NULL OR (typeof(approver_ed25519_sig_b64) = 'text' AND length(approver_ed25519_sig_b64) = 88 AND substr(approver_ed25519_sig_b64, 87, 2) = '==' AND substr(approver_ed25519_sig_b64, 86, 1) IN ('A', 'Q', 'g', 'w') AND trim(substr(approver_ed25519_sig_b64, 1, 85), 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/') = '')),
+    CHECK (state NOT IN ('DUAL_CUSTODY_ACTIVE', 'PERIODIC_REVIEW_DUE', 'RELEASE_PENDING_SECOND_APPROVER', 'RELEASED_RETENTION_RESUMED') OR (approver_principal_id IS NOT NULL AND approver_ed25519_sig_b64 IS NOT NULL)),
+    CHECK (state <> 'RELEASED_RETENTION_RESUMED' OR (release_proposer_id IS NOT NULL AND release_approver_id IS NOT NULL AND release_proposer_id <> release_approver_id AND release_token_jcs_json IS NOT NULL AND released_at_ms IS NOT NULL))
 ) STRICT;
 
 -- [032/129] (G2 | SCEN-E) legal_hold_custodians — Normalized per-(matter, project, custodian psu_*) scope bindings for O(1) non-blanket erasure checks (ADR-CAND-24)
@@ -699,8 +703,8 @@ CREATE TABLE tombstone_witness_entries (
     CHECK (org_id_digest = 'SYSTEM' OR (length(org_id_digest) = 76 AND substr(org_id_digest, 1, 12) = 'hmac-sha256:' AND trim(substr(org_id_digest, 13), '0123456789abcdef') = '')),
     CHECK (project_id_digest IS NULL OR (length(project_id_digest) = 76 AND substr(project_id_digest, 1, 12) = 'hmac-sha256:' AND trim(substr(project_id_digest, 13), '0123456789abcdef') = '')),
     CHECK (target_ref_digest = 'SYSTEM' OR (length(target_ref_digest) = 76 AND substr(target_ref_digest, 1, 12) = 'hmac-sha256:' AND trim(substr(target_ref_digest, 13), '0123456789abcdef') = '')),
-    CHECK (typeof(ed25519_sig_b64) = 'text' AND length(ed25519_sig_b64) = 88 AND substr(ed25519_sig_b64, 87, 2) = '==' AND trim(substr(ed25519_sig_b64, 1, 86), 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/') = ''),
-    CHECK (new_key_pop_sig_b64 IS NULL OR (typeof(new_key_pop_sig_b64) = 'text' AND length(new_key_pop_sig_b64) = 88 AND substr(new_key_pop_sig_b64, 87, 2) = '==' AND trim(substr(new_key_pop_sig_b64, 1, 86), 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/') = '')),
+    CHECK (typeof(ed25519_sig_b64) = 'text' AND length(ed25519_sig_b64) = 88 AND substr(ed25519_sig_b64, 87, 2) = '==' AND substr(ed25519_sig_b64, 86, 1) IN ('A', 'Q', 'g', 'w') AND trim(substr(ed25519_sig_b64, 1, 85), 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/') = ''),
+    CHECK (new_key_pop_sig_b64 IS NULL OR (typeof(new_key_pop_sig_b64) = 'text' AND length(new_key_pop_sig_b64) = 88 AND substr(new_key_pop_sig_b64, 87, 2) = '==' AND substr(new_key_pop_sig_b64, 86, 1) IN ('A', 'Q', 'g', 'w') AND trim(substr(new_key_pop_sig_b64, 1, 85), 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/') = '')),
     CHECK ((witness_seq = 1 AND tombstone_kind = 'WITNESS_GENESIS_ANCHOR' AND prev_entry_sha256 = '0000000000000000000000000000000000000000000000000000000000000000') OR (witness_seq >= 2 AND tombstone_kind <> 'WITNESS_GENESIS_ANCHOR' AND prev_entry_sha256 <> '0000000000000000000000000000000000000000000000000000000000000000')),
     CHECK ((tombstone_kind IN ('WITNESS_GENESIS_ANCHOR', 'MASTER_KEK_RETIRED', 'WITNESS_KEY_ROTATED', 'WITNESS_KEY_EMERGENCY_RECOVERY') AND org_id_digest = 'SYSTEM' AND project_id_digest IS NULL) OR (tombstone_kind IN ('ORG_CRYPTO_SHREDDED', 'PROJECT_CRYPTO_SHREDDED', 'SUBJECT_SALT_ERASED', 'CREDENTIAL_REVOKED') AND org_id_digest <> 'SYSTEM' AND target_ref_digest <> 'SYSTEM' AND payload_jcs_json = '{}' AND new_key_pop_sig_b64 IS NULL)),
     CHECK ((tombstone_kind IN ('WITNESS_KEY_ROTATED', 'WITNESS_KEY_EMERGENCY_RECOVERY') AND target_ref_digest = 'SYSTEM' AND new_key_pop_sig_b64 IS NOT NULL) OR (tombstone_kind NOT IN ('WITNESS_KEY_ROTATED', 'WITNESS_KEY_EMERGENCY_RECOVERY') AND new_key_pop_sig_b64 IS NULL)),
@@ -866,7 +870,8 @@ CREATE TABLE model_intelligence_packs (
     imported_at_ms                       INTEGER NOT NULL,
     PRIMARY KEY (id),
     UNIQUE (pack_version),
-    UNIQUE (manifest_sha256)
+    UNIQUE (manifest_sha256),
+    CHECK (typeof(ed25519_sig_b64) = 'text' AND length(ed25519_sig_b64) = 88 AND substr(ed25519_sig_b64, 87, 2) = '==' AND substr(ed25519_sig_b64, 86, 1) IN ('A', 'Q', 'g', 'w') AND trim(substr(ed25519_sig_b64, 1, 85), 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/') = '')
 ) STRICT;
 
 -- [042/129] (G3 | RC9) logical_models — Logical model catalog with sunset radar & SPDX license gate metadata (RC9 0007 + 0025 + FEAT-021..023, LC-02)
@@ -1432,7 +1437,8 @@ CREATE TABLE finops_period_seals (
     PRIMARY KEY (org_id, id),
     UNIQUE (id),
     UNIQUE (org_id, ledger_id, period_start_ms),
-    FOREIGN KEY (org_id, ledger_id) REFERENCES budget_ledgers(org_id, id) ON DELETE RESTRICT
+    FOREIGN KEY (org_id, ledger_id) REFERENCES budget_ledgers(org_id, id) ON DELETE RESTRICT,
+    CHECK (typeof(ed25519_sig_b64) = 'text' AND length(ed25519_sig_b64) = 88 AND substr(ed25519_sig_b64, 87, 2) = '==' AND substr(ed25519_sig_b64, 86, 1) IN ('A', 'Q', 'g', 'w') AND trim(substr(ed25519_sig_b64, 1, 85), 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/') = '')
 ) STRICT;
 
 CREATE TRIGGER trg_finops_period_seals_immutable
@@ -2361,7 +2367,7 @@ CREATE TABLE audit_partition_seals (
     sealed_at_ms                         INTEGER NOT NULL,
     PRIMARY KEY (partition_name, chain_key),
     CHECK (terminal_seq_no >= first_seq_no AND window_to_ms > window_from_ms),
-    CHECK (typeof(ed25519_seal_sig_b64) = 'text' AND length(ed25519_seal_sig_b64) = 88 AND substr(ed25519_seal_sig_b64, 87, 2) = '==' AND trim(substr(ed25519_seal_sig_b64, 1, 86), 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/') = '')
+    CHECK (typeof(ed25519_seal_sig_b64) = 'text' AND length(ed25519_seal_sig_b64) = 88 AND substr(ed25519_seal_sig_b64, 87, 2) = '==' AND substr(ed25519_seal_sig_b64, 86, 1) IN ('A', 'Q', 'g', 'w') AND trim(substr(ed25519_seal_sig_b64, 1, 85), 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/') = '')
 ) STRICT;
 
 CREATE TRIGGER trg_audit_partition_seals_immutable
@@ -2787,7 +2793,8 @@ CREATE TABLE chaos_drill_receipts (
     ed25519_sig_b64                      TEXT NOT NULL,
     executed_by_principal_id             TEXT NOT NULL CHECK (length(executed_by_principal_id) <= 40),
     completed_at_ms                      INTEGER NOT NULL,
-    PRIMARY KEY (id)
+    PRIMARY KEY (id),
+    CHECK (typeof(ed25519_sig_b64) = 'text' AND length(ed25519_sig_b64) = 88 AND substr(ed25519_sig_b64, 87, 2) = '==' AND substr(ed25519_sig_b64, 86, 1) IN ('A', 'Q', 'g', 'w') AND trim(substr(ed25519_sig_b64, 1, 85), 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/') = '')
 ) STRICT;
 
 CREATE TRIGGER trg_chaos_drill_receipts_immutable
@@ -2819,7 +2826,8 @@ CREATE TABLE incident_dossiers (
     created_at_ms                        INTEGER NOT NULL,
     updated_at_ms                        INTEGER NOT NULL,
     PRIMARY KEY (org_id, id),
-    FOREIGN KEY (org_id) REFERENCES organizations(id) ON DELETE CASCADE
+    FOREIGN KEY (org_id) REFERENCES organizations(id) ON DELETE CASCADE,
+    CHECK (typeof(ed25519_sig_b64) = 'text' AND length(ed25519_sig_b64) = 88 AND substr(ed25519_sig_b64, 87, 2) = '==' AND substr(ed25519_sig_b64, 86, 1) IN ('A', 'Q', 'g', 'w') AND trim(substr(ed25519_sig_b64, 1, 85), 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/') = '')
 ) STRICT;
 
 -- [124/129] (G8 | SCEN-E) security_advisories — Signed OSV-compatible security advisories TANPOPO-SA-* (DOC-08 §1, FEAT-150, LC-22)
@@ -2856,7 +2864,8 @@ CREATE TABLE fleet_spokes (
     created_at_ms                        INTEGER NOT NULL,
     updated_at_ms                        INTEGER NOT NULL,
     PRIMARY KEY (org_id, spoke_id),
-    FOREIGN KEY (org_id) REFERENCES organizations(id) ON DELETE CASCADE
+    FOREIGN KEY (org_id) REFERENCES organizations(id) ON DELETE CASCADE,
+    CHECK (typeof(spoke_ed25519_pub_b64) = 'text' AND length(spoke_ed25519_pub_b64) = 44 AND substr(spoke_ed25519_pub_b64, 44, 1) = '=' AND substr(spoke_ed25519_pub_b64, 43, 1) IN ('A', 'E', 'I', 'M', 'Q', 'U', 'Y', 'c', 'g', 'k', 'o', 's', 'w', '0', '4', '8') AND trim(substr(spoke_ed25519_pub_b64, 1, 42), 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/') = '')
 ) STRICT;
 
 -- [126/129] (G8 | SCEN-E) fleet_spoke_binding — Spoke-side Hub trust roots, local constitution ceiling & anti-replay sequence state (ADR-CAND-26B, DOC-08 §1)
@@ -2896,7 +2905,8 @@ CREATE TABLE fleet_promotions (
     PRIMARY KEY (org_id, id),
     UNIQUE (org_id, target_spoke_id, monotonic_seq),
     FOREIGN KEY (org_id) REFERENCES organizations(id) ON DELETE CASCADE,
-    CHECK (approver_principal_id IS NULL OR approver_principal_id <> proposer_principal_id)
+    CHECK (approver_principal_id IS NULL OR approver_principal_id <> proposer_principal_id),
+    CHECK (typeof(ed25519_sig_b64) = 'text' AND length(ed25519_sig_b64) = 88 AND substr(ed25519_sig_b64, 87, 2) = '==' AND substr(ed25519_sig_b64, 86, 1) IN ('A', 'Q', 'g', 'w') AND trim(substr(ed25519_sig_b64, 1, 85), 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/') = '')
 ) STRICT;
 
 -- [128/129] (G8 | SCEN-E) fleet_directives — Co-signed restrictive-only .tprevoke emergency fleet directives (ADR-CAND-26B, DOC-08 §1, FEAT-153, LC-22)
@@ -2955,7 +2965,7 @@ CREATE UNIQUE INDEX idx_member_enroll_sha256
     ON member_enrollment_tokens (token_sha256)
     WHERE token_sha256 IS NOT NULL;
 
--- Tombstone Witness Chain Continuity, Key Lineage, Authorization & Immutability Triggers (ADR-CAND-27 / F-SEC-08 / SEC-T04-02 / GPT6-LUNA-T04-01)
+-- Tombstone Witness Chain Continuity, Key Lineage, Clock Authority, Authorization & Immutability Triggers (ADR-CAND-27 / AUDIT-P5-01..03)
 CREATE TRIGGER trg_tombstone_witness_chain_insert
 BEFORE INSERT ON tombstone_witness_entries
 FOR EACH ROW
@@ -2963,10 +2973,28 @@ BEGIN
     SELECT CASE
         WHEN NEW.witness_seq <> COALESCE((SELECT MAX(witness_seq) FROM tombstone_witness_entries), 0) + 1
             THEN RAISE(ABORT, 'witness_sequence_gap_or_fork')
+        WHEN NEW.occurred_at_ms < (CAST(unixepoch('subsec') * 1000 AS INTEGER) - 300000)
+             OR NEW.occurred_at_ms > (CAST(unixepoch('subsec') * 1000 AS INTEGER) + 60000)
+            THEN RAISE(ABORT, 'witness_occurred_at_clock_skew_exceeded')
+        WHEN NEW.witness_seq >= 2 AND NEW.occurred_at_ms < (SELECT occurred_at_ms FROM tombstone_witness_entries WHERE witness_seq = NEW.witness_seq - 1)
+            THEN RAISE(ABORT, 'witness_occurred_at_non_monotonic')
         WHEN NEW.witness_seq >= 2 AND NEW.instance_id <> (SELECT instance_id FROM tombstone_witness_entries WHERE witness_seq = 1)
             THEN RAISE(ABORT, 'witness_instance_id_mismatch')
         WHEN NEW.witness_seq >= 2 AND NEW.prev_entry_sha256 <> (SELECT entry_jcs_sha256 FROM tombstone_witness_entries WHERE witness_seq = NEW.witness_seq - 1)
             THEN RAISE(ABORT, 'witness_prev_entry_sha256_chain_mismatch')
+        WHEN NEW.tombstone_kind = 'WITNESS_GENESIS_ANCHOR'
+             AND (json_type(NEW.payload_jcs_json, '$.root_recovery_quorum_pubkeys') <> 'array'
+                  OR json_array_length(NEW.payload_jcs_json, '$.root_recovery_quorum_pubkeys') NOT BETWEEN 2 AND 8
+                  OR EXISTS (
+                      SELECT 1 FROM json_each(NEW.payload_jcs_json, '$.root_recovery_quorum_pubkeys') q1
+                      JOIN json_each(NEW.payload_jcs_json, '$.root_recovery_quorum_pubkeys') q2 ON q2.key = q1.key + 1
+                      WHERE CAST(q2.value AS TEXT) COLLATE BINARY <= CAST(q1.value AS TEXT) COLLATE BINARY
+                  )
+                  OR EXISTS (
+                      SELECT 1 FROM json_each(NEW.payload_jcs_json, '$.root_recovery_quorum_pubkeys') q
+                      WHERE CAST(q.value AS TEXT) = COALESCE(json_extract(NEW.payload_jcs_json, '$.ed25519_pubkey_b64'), '')
+                  ))
+            THEN RAISE(ABORT, 'invalid_witness_genesis_quorum_pubkeys')
         WHEN NEW.witness_seq >= 2 AND NEW.tombstone_kind <> 'WITNESS_KEY_EMERGENCY_RECOVERY'
              AND NEW.ed25519_key_id <> (
                  SELECT COALESCE(json_extract(payload_jcs_json, '$.new_ed25519_key_id'), ed25519_key_id)
@@ -2977,12 +3005,23 @@ BEGIN
             THEN RAISE(ABORT, 'untrusted_or_retired_witness_key_id')
         WHEN NEW.tombstone_kind IN ('WITNESS_KEY_ROTATED', 'WITNESS_KEY_EMERGENCY_RECOVERY')
              AND (json_extract(NEW.payload_jcs_json, '$.new_ed25519_key_id') IS NULL
+                  OR json_extract(NEW.payload_jcs_json, '$.new_ed25519_pubkey_b64') IS NULL
                   OR EXISTS (
                       SELECT 1 FROM tombstone_witness_entries
                       WHERE ed25519_key_id = json_extract(NEW.payload_jcs_json, '$.new_ed25519_key_id')
                          OR json_extract(payload_jcs_json, '$.new_ed25519_key_id') = json_extract(NEW.payload_jcs_json, '$.new_ed25519_key_id')
+                         OR json_extract(payload_jcs_json, '$.ed25519_pubkey_b64') = json_extract(NEW.payload_jcs_json, '$.new_ed25519_pubkey_b64')
+                         OR json_extract(payload_jcs_json, '$.new_ed25519_pubkey_b64') = json_extract(NEW.payload_jcs_json, '$.new_ed25519_pubkey_b64')
+                  )
+                  OR EXISTS (
+                      SELECT 1 FROM tombstone_witness_entries g, json_each(g.payload_jcs_json, '$.root_recovery_quorum_pubkeys') q
+                      WHERE g.witness_seq = 1 AND CAST(q.value AS TEXT) = json_extract(NEW.payload_jcs_json, '$.new_ed25519_pubkey_b64')
                   ))
-            THEN RAISE(ABORT, 'witness_rotated_key_id_reuse_forbidden')
+            THEN RAISE(ABORT, 'witness_rotated_key_id_or_pubkey_reuse_forbidden')
+        WHEN NEW.tombstone_kind = 'WITNESS_KEY_EMERGENCY_RECOVERY'
+             AND (json_type(NEW.payload_jcs_json, '$.quorum_cosignatures') <> 'array'
+                  OR json_array_length(NEW.payload_jcs_json, '$.quorum_cosignatures') NOT BETWEEN 2 AND 8)
+            THEN RAISE(ABORT, 'emergency_recovery_quorum_threshold_not_met')
         WHEN NEW.tombstone_kind IN ('ORG_CRYPTO_SHREDDED', 'PROJECT_CRYPTO_SHREDDED', 'SUBJECT_SALT_ERASED', 'CREDENTIAL_REVOKED', 'MASTER_KEK_RETIRED')
              AND EXISTS (
                  SELECT 1 FROM tombstone_witness_entries
@@ -3005,7 +3044,7 @@ BEGIN
                        WHERE c.org_id = o.id AND c.target_type = 'ORGANIZATION' AND c.target_id = o.id
                          AND c.state IN ('APPROVED_EXECUTING', 'APPROVED_APPLIED', 'EXECUTED')
                          AND c.approver_principal_id IS NOT NULL AND c.approver_principal_id <> c.initiator_principal_id
-                         AND c.expires_at_ms > NEW.occurred_at_ms
+                         AND c.expires_at_ms > CAST(unixepoch('subsec') * 1000 AS INTEGER)
                    )
                    AND NOT EXISTS (
                        SELECT 1 FROM legal_hold_matters hm
@@ -3025,7 +3064,7 @@ BEGIN
                        WHERE c.org_id = o.id AND c.target_type = 'PROJECT' AND c.target_id = p.id
                          AND c.state IN ('APPROVED_EXECUTING', 'APPROVED_APPLIED', 'EXECUTED')
                          AND c.approver_principal_id IS NOT NULL AND c.approver_principal_id <> c.initiator_principal_id
-                         AND c.expires_at_ms > NEW.occurred_at_ms
+                         AND c.expires_at_ms > CAST(unixepoch('subsec') * 1000 AS INTEGER)
                    )
                    AND NOT EXISTS (
                        SELECT 1 FROM legal_hold_matters hm
@@ -3052,6 +3091,7 @@ WHEN NOT (OLD.state = 'PREPARED_PENDING_WITNESS' AND NEW.state = 'APPLIED_AND_SY
           AND instr(NEW.external_witness_uri, '://') > 1
           AND NEW.witness_synced_at_ms IS NOT NULL
           AND NEW.witness_synced_at_ms >= OLD.occurred_at_ms
+          AND NEW.witness_synced_at_ms <= (CAST(unixepoch('subsec') * 1000 AS INTEGER) + 60000)
           AND OLD.witness_seq = NEW.witness_seq
           AND OLD.instance_id = NEW.instance_id
           AND OLD.prev_entry_sha256 = NEW.prev_entry_sha256
@@ -3068,6 +3108,74 @@ WHEN NOT (OLD.state = 'PREPARED_PENDING_WITNESS' AND NEW.state = 'APPLIED_AND_SY
           AND OLD.new_key_pop_sig_b64 IS NEW.new_key_pop_sig_b64)
 BEGIN
     SELECT RAISE(ABORT, 'tombstone_witness_immutable_update_prohibited');
+END;
+
+-- Legal Hold WORM & Dual-Custody Release Enforcement Triggers (AUDIT-P5-02)
+CREATE TRIGGER trg_legal_hold_matters_no_delete
+BEFORE DELETE ON legal_hold_matters
+FOR EACH ROW
+BEGIN
+    SELECT RAISE(ABORT, 'legal_hold_matter_worm_delete_prohibited');
+END;
+
+CREATE TRIGGER trg_legal_hold_matters_worm_update
+BEFORE UPDATE ON legal_hold_matters
+FOR EACH ROW
+BEGIN
+    SELECT CASE
+        WHEN OLD.id <> NEW.id OR OLD.org_id <> NEW.org_id OR OLD.scope_jcs_sha256 <> NEW.scope_jcs_sha256
+             OR OLD.window_from_ms <> NEW.window_from_ms OR OLD.window_to_ms <> NEW.window_to_ms
+             OR OLD.proposer_principal_id <> NEW.proposer_principal_id
+             OR OLD.proposer_ed25519_sig_b64 <> NEW.proposer_ed25519_sig_b64
+             OR OLD.created_at_ms <> NEW.created_at_ms
+            THEN RAISE(ABORT, 'legal_hold_matter_immutable_scope_mutation_prohibited')
+        WHEN OLD.state IN ('DUAL_CUSTODY_ACTIVE', 'PERIODIC_REVIEW_DUE', 'RELEASE_PENDING_SECOND_APPROVER')
+             AND NEW.state = 'PROPOSED_SCOPED'
+            THEN RAISE(ABORT, 'legal_hold_matter_state_downgrade_prohibited')
+        WHEN OLD.state IN ('DUAL_CUSTODY_ACTIVE', 'PERIODIC_REVIEW_DUE', 'RELEASE_PENDING_SECOND_APPROVER')
+             AND NEW.state = 'EXPIRED_PURGED'
+            THEN RAISE(ABORT, 'legal_hold_matter_unreleased_purge_prohibited')
+        WHEN NEW.state = 'RELEASED_RETENTION_RESUMED'
+             AND (NEW.release_proposer_id IS NULL OR NEW.release_approver_id IS NULL
+                  OR NEW.release_proposer_id = NEW.release_approver_id
+                  OR NEW.release_token_jcs_json IS NULL OR NEW.released_at_ms IS NULL)
+            THEN RAISE(ABORT, 'legal_hold_dual_custody_release_required')
+    END;
+END;
+
+CREATE TRIGGER trg_legal_hold_custodians_no_update
+BEFORE UPDATE ON legal_hold_custodians
+FOR EACH ROW
+BEGIN
+    SELECT RAISE(ABORT, 'legal_hold_custodians_immutable');
+END;
+
+CREATE TRIGGER trg_legal_hold_custodians_no_delete
+BEFORE DELETE ON legal_hold_custodians
+FOR EACH ROW
+BEGIN
+    SELECT RAISE(ABORT, 'legal_hold_custodians_immutable');
+END;
+
+-- Master KEK Registry Non-Deletion & Non-Resurrection Lifecycle Triggers (AUDIT-P5-02)
+CREATE TRIGGER trg_vault_kek_registry_no_delete
+BEFORE DELETE ON vault_kek_registry
+FOR EACH ROW
+BEGIN
+    SELECT RAISE(ABORT, 'vault_kek_registry_delete_prohibited');
+END;
+
+CREATE TRIGGER trg_vault_kek_registry_lifecycle_update
+BEFORE UPDATE ON vault_kek_registry
+FOR EACH ROW
+BEGIN
+    SELECT CASE
+        WHEN OLD.kek_key_id <> NEW.kek_key_id OR OLD.provider_kind <> NEW.provider_kind OR OLD.created_at_ms <> NEW.created_at_ms
+            THEN RAISE(ABORT, 'vault_kek_registry_identity_immutable')
+        WHEN OLD.state IN ('RETIRED_SCRUBBED', 'CRYPTO_SHREDDED')
+             AND NEW.state NOT IN ('RETIRED_SCRUBBED', 'CRYPTO_SHREDDED')
+            THEN RAISE(ABORT, 'vault_kek_resurrection_prohibited')
+    END;
 END;
 
 -- Master KEK Active-Wrapping Enforcement Trigger (SPIKE-T03-01 / FND-001)

@@ -32,7 +32,7 @@
     },
     "Ed25519SigBase64": {
       "type": "string",
-      "pattern": "^[A-Za-z0-9+/=]{86,90}$"
+      "pattern": "^[A-Za-z0-9+/]{85}[AQgw]==$"
     },
     "Ed25519DetachedSignature": {
       "type": "object",
@@ -95,8 +95,7 @@
               },
               "ed25519_pub_b64": {
                 "type": "string",
-                "minLength": 40,
-                "maxLength": 64
+                "pattern": "^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$"
               }
             }
           }

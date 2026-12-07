@@ -314,7 +314,7 @@ All portable archive/envelope formats enforce strict pre-allocation `io.LimitRea
      },
      "cosignatures": [
        { "key_id": "hub_ciso_root_1", "role": "SECURITY_REVIEWER", "alg": "Ed25519", "sig_b64": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==" },
-       { "key_id": "hub_sre_root_2", "role": "OPERATOR", "alg": "Ed25519", "sig_b64": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB==" }
+       { "key_id": "hub_sre_root_2", "role": "OPERATOR", "alg": "Ed25519", "sig_b64": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBA==" }
      ]
    }
    ```

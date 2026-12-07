@@ -1,33 +1,56 @@
 {
   "mission": "TEEP-04",
-  "remediation_ref": "GPT6-LUNA-T04-02 (Dynamic Input-Driven 4-Axis Conformance Execution Report)",
+  "remediation_ref": "AUDIT-P5-01..04 & GPT6-LUNA-T04-02 (Execution-Traced 5-Way Conformance & 100% Counterfactual Leaf-Sensitivity Report)",
   "harness_self_check": {
-    "unread_input_detection_verified": true,
-    "expected_output_mutation_detection_verified": true
+    "unread_dict_key_detection_verified": true,
+    "unread_list_index_detection_verified": true,
+    "expected_output_mutation_detection_verified": true,
+    "decorative_read_counterfactual_detection_verified": true
   },
-  "total_vectors": 58,
-  "structural_validation_count": 58,
-  "executable_contract_verification_count": 33,
-  "reference_oracle_verification_count": 40,
+  "five_way_verification_distinction": {
+    "intended_coverage_count": 61,
+    "actual_execution_coverage_count": 61,
+    "reference_model_verification_count": 38,
+    "executable_contract_verification_count": 37,
+    "dual_contract_and_oracle_verification_count": 14,
+    "production_runtime_verification_count": 0
+  },
+  "total_vectors": 61,
+  "structural_validation_count": 61,
+  "executable_contract_verification_count": 37,
+  "reference_oracle_verification_count": 38,
+  "dual_contract_and_oracle_verification_count": 14,
   "production_runtime_verification_count": 0,
+  "intended_vs_actual_axis_drift_count": 0,
   "verification_method_breakdown": {
-    "EXECUTABLE_SQL_AND_REFERENCE_ORACLE": 15,
-    "REFERENCE_SPEC_MODEL_ORACLE": 25,
-    "EXECUTABLE_SQL_CONTRACT": 12,
+    "EXECUTABLE_SQL_AND_REFERENCE_ORACLE": 13,
+    "REFERENCE_SPEC_MODEL_ORACLE": 24,
+    "EXECUTABLE_SQL_CONTRACT": 17,
+    "EXECUTABLE_OPENAPI_AND_REFERENCE_ORACLE": 1,
     "EXECUTABLE_JSON_SCHEMA_CONTRACT": 6
   },
   "unread_input_keys_total": 0,
+  "total_input_leaves_perturbed": 301,
+  "causally_sensitive_input_leaves_verified": 301,
+  "perturbation_unverified_leaf_count": 0,
   "partial_expected_output_matches": 0,
   "vectors": [
     {
       "vector_id": "CTV-FIN-01",
       "suite": "FINOPS_UINT128_PICO",
+      "engines_invoked": [
+        "POSTGRES16_SQL",
+        "PYTHON_REFERENCE_ORACLE",
+        "SQLITE_STRICT_SQL"
+      ],
       "verification_method": "EXECUTABLE_SQL_AND_REFERENCE_ORACLE",
       "structurally_validated": true,
       "reference_oracle_verified": true,
       "executable_contract_verified": true,
       "production_runtime_verified": false,
       "unread_input_key_count": 0,
+      "input_leaf_count": 3,
+      "causally_sensitive_leaf_count": 3,
       "expected_output_key_count": 7,
       "verified_output_key_count": 7,
       "exact_deep_equality_verified": true
@@ -35,12 +58,19 @@
     {
       "vector_id": "CTV-FIN-02",
       "suite": "FINOPS_UINT128_PICO",
+      "engines_invoked": [
+        "POSTGRES16_SQL",
+        "PYTHON_REFERENCE_ORACLE",
+        "SQLITE_STRICT_SQL"
+      ],
       "verification_method": "EXECUTABLE_SQL_AND_REFERENCE_ORACLE",
       "structurally_validated": true,
       "reference_oracle_verified": true,
       "executable_contract_verified": true,
       "production_runtime_verified": false,
       "unread_input_key_count": 0,
+      "input_leaf_count": 3,
+      "causally_sensitive_leaf_count": 3,
       "expected_output_key_count": 7,
       "verified_output_key_count": 7,
       "exact_deep_equality_verified": true
@@ -48,12 +78,19 @@
     {
       "vector_id": "CTV-FIN-03",
       "suite": "FINOPS_UINT128_PICO",
+      "engines_invoked": [
+        "POSTGRES16_SQL",
+        "PYTHON_REFERENCE_ORACLE",
+        "SQLITE_STRICT_SQL"
+      ],
       "verification_method": "EXECUTABLE_SQL_AND_REFERENCE_ORACLE",
       "structurally_validated": true,
       "reference_oracle_verified": true,
       "executable_contract_verified": true,
       "production_runtime_verified": false,
       "unread_input_key_count": 0,
+      "input_leaf_count": 3,
+      "causally_sensitive_leaf_count": 3,
       "expected_output_key_count": 7,
       "verified_output_key_count": 7,
       "exact_deep_equality_verified": true
@@ -61,12 +98,19 @@
     {
       "vector_id": "CTV-FIN-04",
       "suite": "FINOPS_UINT128_PICO",
+      "engines_invoked": [
+        "POSTGRES16_SQL",
+        "PYTHON_REFERENCE_ORACLE",
+        "SQLITE_STRICT_SQL"
+      ],
       "verification_method": "EXECUTABLE_SQL_AND_REFERENCE_ORACLE",
       "structurally_validated": true,
       "reference_oracle_verified": true,
       "executable_contract_verified": true,
       "production_runtime_verified": false,
       "unread_input_key_count": 0,
+      "input_leaf_count": 3,
+      "causally_sensitive_leaf_count": 3,
       "expected_output_key_count": 7,
       "verified_output_key_count": 7,
       "exact_deep_equality_verified": true
@@ -74,12 +118,19 @@
     {
       "vector_id": "CTV-FIN-05",
       "suite": "FINOPS_UINT128_PICO",
+      "engines_invoked": [
+        "POSTGRES16_SQL",
+        "PYTHON_REFERENCE_ORACLE",
+        "SQLITE_STRICT_SQL"
+      ],
       "verification_method": "EXECUTABLE_SQL_AND_REFERENCE_ORACLE",
       "structurally_validated": true,
       "reference_oracle_verified": true,
       "executable_contract_verified": true,
       "production_runtime_verified": false,
       "unread_input_key_count": 0,
+      "input_leaf_count": 3,
+      "causally_sensitive_leaf_count": 3,
       "expected_output_key_count": 7,
       "verified_output_key_count": 7,
       "exact_deep_equality_verified": true
@@ -87,12 +138,19 @@
     {
       "vector_id": "CTV-FIN-06",
       "suite": "FINOPS_UINT128_PICO",
+      "engines_invoked": [
+        "POSTGRES16_SQL",
+        "PYTHON_REFERENCE_ORACLE",
+        "SQLITE_STRICT_SQL"
+      ],
       "verification_method": "EXECUTABLE_SQL_AND_REFERENCE_ORACLE",
       "structurally_validated": true,
       "reference_oracle_verified": true,
       "executable_contract_verified": true,
       "production_runtime_verified": false,
       "unread_input_key_count": 0,
+      "input_leaf_count": 4,
+      "causally_sensitive_leaf_count": 4,
       "expected_output_key_count": 4,
       "verified_output_key_count": 4,
       "exact_deep_equality_verified": true
@@ -100,12 +158,19 @@
     {
       "vector_id": "CTV-FIN-07",
       "suite": "FINOPS_UINT128_PICO",
+      "engines_invoked": [
+        "POSTGRES16_SQL",
+        "PYTHON_REFERENCE_ORACLE",
+        "SQLITE_STRICT_SQL"
+      ],
       "verification_method": "EXECUTABLE_SQL_AND_REFERENCE_ORACLE",
       "structurally_validated": true,
       "reference_oracle_verified": true,
       "executable_contract_verified": true,
       "production_runtime_verified": false,
       "unread_input_key_count": 0,
+      "input_leaf_count": 3,
+      "causally_sensitive_leaf_count": 3,
       "expected_output_key_count": 7,
       "verified_output_key_count": 7,
       "exact_deep_equality_verified": true
@@ -113,12 +178,19 @@
     {
       "vector_id": "CTV-FIN-08",
       "suite": "FINOPS_UINT128_PICO",
+      "engines_invoked": [
+        "POSTGRES16_SQL",
+        "PYTHON_REFERENCE_ORACLE",
+        "SQLITE_STRICT_SQL"
+      ],
       "verification_method": "EXECUTABLE_SQL_AND_REFERENCE_ORACLE",
       "structurally_validated": true,
       "reference_oracle_verified": true,
       "executable_contract_verified": true,
       "production_runtime_verified": false,
       "unread_input_key_count": 0,
+      "input_leaf_count": 3,
+      "causally_sensitive_leaf_count": 3,
       "expected_output_key_count": 7,
       "verified_output_key_count": 7,
       "exact_deep_equality_verified": true
@@ -126,12 +198,19 @@
     {
       "vector_id": "CTV-FIN-09",
       "suite": "FINOPS_UINT128_PICO",
+      "engines_invoked": [
+        "POSTGRES16_SQL",
+        "PYTHON_REFERENCE_ORACLE",
+        "SQLITE_STRICT_SQL"
+      ],
       "verification_method": "EXECUTABLE_SQL_AND_REFERENCE_ORACLE",
       "structurally_validated": true,
       "reference_oracle_verified": true,
       "executable_contract_verified": true,
       "production_runtime_verified": false,
       "unread_input_key_count": 0,
+      "input_leaf_count": 1,
+      "causally_sensitive_leaf_count": 1,
       "expected_output_key_count": 4,
       "verified_output_key_count": 4,
       "exact_deep_equality_verified": true
@@ -139,12 +218,19 @@
     {
       "vector_id": "CTV-FIN-10",
       "suite": "FINOPS_UINT128_PICO",
+      "engines_invoked": [
+        "POSTGRES16_SQL",
+        "PYTHON_REFERENCE_ORACLE",
+        "SQLITE_STRICT_SQL"
+      ],
       "verification_method": "EXECUTABLE_SQL_AND_REFERENCE_ORACLE",
       "structurally_validated": true,
       "reference_oracle_verified": true,
       "executable_contract_verified": true,
       "production_runtime_verified": false,
       "unread_input_key_count": 0,
+      "input_leaf_count": 3,
+      "causally_sensitive_leaf_count": 3,
       "expected_output_key_count": 6,
       "verified_output_key_count": 6,
       "exact_deep_equality_verified": true
@@ -152,12 +238,17 @@
     {
       "vector_id": "CTV-ABI-01",
       "suite": "MEDIA_USAGE_BRIDGE",
+      "engines_invoked": [
+        "PYTHON_REFERENCE_ORACLE"
+      ],
       "verification_method": "REFERENCE_SPEC_MODEL_ORACLE",
       "structurally_validated": true,
       "reference_oracle_verified": true,
       "executable_contract_verified": false,
       "production_runtime_verified": false,
       "unread_input_key_count": 0,
+      "input_leaf_count": 3,
+      "causally_sensitive_leaf_count": 3,
       "expected_output_key_count": 4,
       "verified_output_key_count": 4,
       "exact_deep_equality_verified": true
@@ -165,12 +256,17 @@
     {
       "vector_id": "CTV-ABI-02",
       "suite": "MEDIA_USAGE_BRIDGE",
+      "engines_invoked": [
+        "PYTHON_REFERENCE_ORACLE"
+      ],
       "verification_method": "REFERENCE_SPEC_MODEL_ORACLE",
       "structurally_validated": true,
       "reference_oracle_verified": true,
       "executable_contract_verified": false,
       "production_runtime_verified": false,
       "unread_input_key_count": 0,
+      "input_leaf_count": 3,
+      "causally_sensitive_leaf_count": 3,
       "expected_output_key_count": 3,
       "verified_output_key_count": 3,
       "exact_deep_equality_verified": true
@@ -178,12 +274,17 @@
     {
       "vector_id": "CTV-ABI-03",
       "suite": "MEDIA_USAGE_BRIDGE",
+      "engines_invoked": [
+        "PYTHON_REFERENCE_ORACLE"
+      ],
       "verification_method": "REFERENCE_SPEC_MODEL_ORACLE",
       "structurally_validated": true,
       "reference_oracle_verified": true,
       "executable_contract_verified": false,
       "production_runtime_verified": false,
       "unread_input_key_count": 0,
+      "input_leaf_count": 3,
+      "causally_sensitive_leaf_count": 3,
       "expected_output_key_count": 3,
       "verified_output_key_count": 3,
       "exact_deep_equality_verified": true
@@ -191,12 +292,17 @@
     {
       "vector_id": "CTV-ABI-04",
       "suite": "MEDIA_USAGE_BRIDGE",
+      "engines_invoked": [
+        "PYTHON_REFERENCE_ORACLE"
+      ],
       "verification_method": "REFERENCE_SPEC_MODEL_ORACLE",
       "structurally_validated": true,
       "reference_oracle_verified": true,
       "executable_contract_verified": false,
       "production_runtime_verified": false,
       "unread_input_key_count": 0,
+      "input_leaf_count": 3,
+      "causally_sensitive_leaf_count": 3,
       "expected_output_key_count": 3,
       "verified_output_key_count": 3,
       "exact_deep_equality_verified": true
@@ -204,12 +310,17 @@
     {
       "vector_id": "CTV-ABI-05",
       "suite": "MEDIA_USAGE_BRIDGE",
+      "engines_invoked": [
+        "PYTHON_REFERENCE_ORACLE"
+      ],
       "verification_method": "REFERENCE_SPEC_MODEL_ORACLE",
       "structurally_validated": true,
       "reference_oracle_verified": true,
       "executable_contract_verified": false,
       "production_runtime_verified": false,
       "unread_input_key_count": 0,
+      "input_leaf_count": 3,
+      "causally_sensitive_leaf_count": 3,
       "expected_output_key_count": 3,
       "verified_output_key_count": 3,
       "exact_deep_equality_verified": true
@@ -217,25 +328,35 @@
     {
       "vector_id": "CTV-LSE-01",
       "suite": "BUDGET_LEASE_RECOVERY",
+      "engines_invoked": [
+        "PYTHON_REFERENCE_ORACLE"
+      ],
       "verification_method": "REFERENCE_SPEC_MODEL_ORACLE",
       "structurally_validated": true,
       "reference_oracle_verified": true,
       "executable_contract_verified": false,
       "production_runtime_verified": false,
       "unread_input_key_count": 0,
-      "expected_output_key_count": 5,
-      "verified_output_key_count": 5,
+      "input_leaf_count": 4,
+      "causally_sensitive_leaf_count": 4,
+      "expected_output_key_count": 6,
+      "verified_output_key_count": 6,
       "exact_deep_equality_verified": true
     },
     {
       "vector_id": "CTV-LSE-02",
       "suite": "BUDGET_LEASE_RECOVERY",
+      "engines_invoked": [
+        "PYTHON_REFERENCE_ORACLE"
+      ],
       "verification_method": "REFERENCE_SPEC_MODEL_ORACLE",
       "structurally_validated": true,
       "reference_oracle_verified": true,
       "executable_contract_verified": false,
       "production_runtime_verified": false,
       "unread_input_key_count": 0,
+      "input_leaf_count": 3,
+      "causally_sensitive_leaf_count": 3,
       "expected_output_key_count": 3,
       "verified_output_key_count": 3,
       "exact_deep_equality_verified": true
@@ -243,12 +364,17 @@
     {
       "vector_id": "CTV-LSE-03",
       "suite": "BUDGET_LEASE_RECOVERY",
+      "engines_invoked": [
+        "PYTHON_REFERENCE_ORACLE"
+      ],
       "verification_method": "REFERENCE_SPEC_MODEL_ORACLE",
       "structurally_validated": true,
       "reference_oracle_verified": true,
       "executable_contract_verified": false,
       "production_runtime_verified": false,
       "unread_input_key_count": 0,
+      "input_leaf_count": 5,
+      "causally_sensitive_leaf_count": 5,
       "expected_output_key_count": 4,
       "verified_output_key_count": 4,
       "exact_deep_equality_verified": true
@@ -256,12 +382,17 @@
     {
       "vector_id": "CTV-LSE-04",
       "suite": "BUDGET_LEASE_RECOVERY",
+      "engines_invoked": [
+        "PYTHON_REFERENCE_ORACLE"
+      ],
       "verification_method": "REFERENCE_SPEC_MODEL_ORACLE",
       "structurally_validated": true,
       "reference_oracle_verified": true,
       "executable_contract_verified": false,
       "production_runtime_verified": false,
       "unread_input_key_count": 0,
+      "input_leaf_count": 2,
+      "causally_sensitive_leaf_count": 2,
       "expected_output_key_count": 3,
       "verified_output_key_count": 3,
       "exact_deep_equality_verified": true
@@ -269,12 +400,17 @@
     {
       "vector_id": "CTV-TPKG-01",
       "suite": "TPKG_JCS_MERKLE",
+      "engines_invoked": [
+        "PYTHON_REFERENCE_ORACLE"
+      ],
       "verification_method": "REFERENCE_SPEC_MODEL_ORACLE",
       "structurally_validated": true,
       "reference_oracle_verified": true,
       "executable_contract_verified": false,
       "production_runtime_verified": false,
       "unread_input_key_count": 0,
+      "input_leaf_count": 24,
+      "causally_sensitive_leaf_count": 24,
       "expected_output_key_count": 3,
       "verified_output_key_count": 3,
       "exact_deep_equality_verified": true
@@ -282,25 +418,35 @@
     {
       "vector_id": "CTV-TPKG-02",
       "suite": "TPKG_JCS_MERKLE",
+      "engines_invoked": [
+        "PYTHON_REFERENCE_ORACLE"
+      ],
       "verification_method": "REFERENCE_SPEC_MODEL_ORACLE",
       "structurally_validated": true,
       "reference_oracle_verified": true,
       "executable_contract_verified": false,
       "production_runtime_verified": false,
       "unread_input_key_count": 0,
-      "expected_output_key_count": 3,
-      "verified_output_key_count": 3,
+      "input_leaf_count": 5,
+      "causally_sensitive_leaf_count": 5,
+      "expected_output_key_count": 5,
+      "verified_output_key_count": 5,
       "exact_deep_equality_verified": true
     },
     {
       "vector_id": "CTV-TPKG-03",
       "suite": "TPKG_JCS_MERKLE",
+      "engines_invoked": [
+        "PYTHON_REFERENCE_ORACLE"
+      ],
       "verification_method": "REFERENCE_SPEC_MODEL_ORACLE",
       "structurally_validated": true,
       "reference_oracle_verified": true,
       "executable_contract_verified": false,
       "production_runtime_verified": false,
       "unread_input_key_count": 0,
+      "input_leaf_count": 2,
+      "causally_sensitive_leaf_count": 2,
       "expected_output_key_count": 3,
       "verified_output_key_count": 3,
       "exact_deep_equality_verified": true
@@ -308,25 +454,35 @@
     {
       "vector_id": "CTV-TPKG-04",
       "suite": "TPKG_JCS_MERKLE",
+      "engines_invoked": [
+        "PYTHON_REFERENCE_ORACLE"
+      ],
       "verification_method": "REFERENCE_SPEC_MODEL_ORACLE",
       "structurally_validated": true,
       "reference_oracle_verified": true,
       "executable_contract_verified": false,
       "production_runtime_verified": false,
       "unread_input_key_count": 0,
-      "expected_output_key_count": 3,
-      "verified_output_key_count": 3,
+      "input_leaf_count": 2,
+      "causally_sensitive_leaf_count": 2,
+      "expected_output_key_count": 4,
+      "verified_output_key_count": 4,
       "exact_deep_equality_verified": true
     },
     {
       "vector_id": "CTV-WIT-01",
       "suite": "WITNESS_ANTI_ROLLBACK",
+      "engines_invoked": [
+        "NODE_CRYPTO_REFERENCE_ORACLE"
+      ],
       "verification_method": "REFERENCE_SPEC_MODEL_ORACLE",
       "structurally_validated": true,
       "reference_oracle_verified": true,
       "executable_contract_verified": false,
       "production_runtime_verified": false,
       "unread_input_key_count": 0,
+      "input_leaf_count": 4,
+      "causally_sensitive_leaf_count": 4,
       "expected_output_key_count": 3,
       "verified_output_key_count": 3,
       "exact_deep_equality_verified": true
@@ -334,12 +490,17 @@
     {
       "vector_id": "CTV-WIT-02",
       "suite": "WITNESS_ANTI_ROLLBACK",
+      "engines_invoked": [
+        "NODE_CRYPTO_REFERENCE_ORACLE"
+      ],
       "verification_method": "REFERENCE_SPEC_MODEL_ORACLE",
       "structurally_validated": true,
       "reference_oracle_verified": true,
       "executable_contract_verified": false,
       "production_runtime_verified": false,
       "unread_input_key_count": 0,
+      "input_leaf_count": 3,
+      "causally_sensitive_leaf_count": 3,
       "expected_output_key_count": 3,
       "verified_output_key_count": 3,
       "exact_deep_equality_verified": true
@@ -347,12 +508,17 @@
     {
       "vector_id": "CTV-WIT-03",
       "suite": "WITNESS_ANTI_ROLLBACK",
+      "engines_invoked": [
+        "NODE_CRYPTO_REFERENCE_ORACLE"
+      ],
       "verification_method": "REFERENCE_SPEC_MODEL_ORACLE",
       "structurally_validated": true,
       "reference_oracle_verified": true,
       "executable_contract_verified": false,
       "production_runtime_verified": false,
       "unread_input_key_count": 0,
+      "input_leaf_count": 6,
+      "causally_sensitive_leaf_count": 6,
       "expected_output_key_count": 3,
       "verified_output_key_count": 3,
       "exact_deep_equality_verified": true
@@ -360,12 +526,17 @@
     {
       "vector_id": "CTV-WIT-04",
       "suite": "WITNESS_ANTI_ROLLBACK",
+      "engines_invoked": [
+        "NODE_CRYPTO_REFERENCE_ORACLE"
+      ],
       "verification_method": "REFERENCE_SPEC_MODEL_ORACLE",
       "structurally_validated": true,
       "reference_oracle_verified": true,
       "executable_contract_verified": false,
       "production_runtime_verified": false,
       "unread_input_key_count": 0,
+      "input_leaf_count": 4,
+      "causally_sensitive_leaf_count": 4,
       "expected_output_key_count": 3,
       "verified_output_key_count": 3,
       "exact_deep_equality_verified": true
@@ -373,12 +544,17 @@
     {
       "vector_id": "CTV-WIT-05",
       "suite": "WITNESS_ANTI_ROLLBACK",
+      "engines_invoked": [
+        "NODE_CRYPTO_REFERENCE_ORACLE"
+      ],
       "verification_method": "REFERENCE_SPEC_MODEL_ORACLE",
       "structurally_validated": true,
       "reference_oracle_verified": true,
       "executable_contract_verified": false,
       "production_runtime_verified": false,
       "unread_input_key_count": 0,
+      "input_leaf_count": 5,
+      "causally_sensitive_leaf_count": 5,
       "expected_output_key_count": 3,
       "verified_output_key_count": 3,
       "exact_deep_equality_verified": true
@@ -386,12 +562,17 @@
     {
       "vector_id": "CTV-WIT-06",
       "suite": "WITNESS_ANTI_ROLLBACK",
+      "engines_invoked": [
+        "NODE_CRYPTO_REFERENCE_ORACLE"
+      ],
       "verification_method": "REFERENCE_SPEC_MODEL_ORACLE",
       "structurally_validated": true,
       "reference_oracle_verified": true,
       "executable_contract_verified": false,
       "production_runtime_verified": false,
       "unread_input_key_count": 0,
+      "input_leaf_count": 3,
+      "causally_sensitive_leaf_count": 3,
       "expected_output_key_count": 4,
       "verified_output_key_count": 4,
       "exact_deep_equality_verified": true
@@ -399,12 +580,18 @@
     {
       "vector_id": "CTV-WIT-07",
       "suite": "WITNESS_TENANT_AUTHZ",
-      "verification_method": "EXECUTABLE_SQL_AND_REFERENCE_ORACLE",
+      "engines_invoked": [
+        "POSTGRES16_SQL",
+        "SQLITE_STRICT_SQL"
+      ],
+      "verification_method": "EXECUTABLE_SQL_CONTRACT",
       "structurally_validated": true,
-      "reference_oracle_verified": true,
+      "reference_oracle_verified": false,
       "executable_contract_verified": true,
       "production_runtime_verified": false,
       "unread_input_key_count": 0,
+      "input_leaf_count": 8,
+      "causally_sensitive_leaf_count": 8,
       "expected_output_key_count": 5,
       "verified_output_key_count": 5,
       "exact_deep_equality_verified": true
@@ -412,12 +599,18 @@
     {
       "vector_id": "CTV-WIT-08",
       "suite": "WITNESS_TENANT_AUTHZ",
-      "verification_method": "EXECUTABLE_SQL_AND_REFERENCE_ORACLE",
+      "engines_invoked": [
+        "POSTGRES16_SQL",
+        "SQLITE_STRICT_SQL"
+      ],
+      "verification_method": "EXECUTABLE_SQL_CONTRACT",
       "structurally_validated": true,
-      "reference_oracle_verified": true,
+      "reference_oracle_verified": false,
       "executable_contract_verified": true,
       "production_runtime_verified": false,
       "unread_input_key_count": 0,
+      "input_leaf_count": 8,
+      "causally_sensitive_leaf_count": 8,
       "expected_output_key_count": 4,
       "verified_output_key_count": 4,
       "exact_deep_equality_verified": true
@@ -425,12 +618,17 @@
     {
       "vector_id": "CTV-WIT-09",
       "suite": "WITNESS_TENANT_AUTHZ",
-      "verification_method": "EXECUTABLE_SQL_AND_REFERENCE_ORACLE",
+      "engines_invoked": [
+        "POSTGRES16_SQL"
+      ],
+      "verification_method": "EXECUTABLE_SQL_CONTRACT",
       "structurally_validated": true,
-      "reference_oracle_verified": true,
+      "reference_oracle_verified": false,
       "executable_contract_verified": true,
       "production_runtime_verified": false,
       "unread_input_key_count": 0,
+      "input_leaf_count": 7,
+      "causally_sensitive_leaf_count": 7,
       "expected_output_key_count": 2,
       "verified_output_key_count": 2,
       "exact_deep_equality_verified": true
@@ -438,38 +636,115 @@
     {
       "vector_id": "CTV-WIT-10",
       "suite": "WITNESS_TENANT_AUTHZ",
+      "engines_invoked": [
+        "NODE_CRYPTO_REFERENCE_ORACLE",
+        "POSTGRES16_SQL",
+        "SQLITE_STRICT_SQL"
+      ],
       "verification_method": "EXECUTABLE_SQL_AND_REFERENCE_ORACLE",
       "structurally_validated": true,
       "reference_oracle_verified": true,
       "executable_contract_verified": true,
       "production_runtime_verified": false,
       "unread_input_key_count": 0,
-      "expected_output_key_count": 7,
-      "verified_output_key_count": 7,
+      "input_leaf_count": 11,
+      "causally_sensitive_leaf_count": 11,
+      "expected_output_key_count": 11,
+      "verified_output_key_count": 11,
       "exact_deep_equality_verified": true
     },
     {
       "vector_id": "CTV-WIT-11",
       "suite": "WITNESS_TENANT_AUTHZ",
+      "engines_invoked": [
+        "NODE_CRYPTO_REFERENCE_ORACLE",
+        "POSTGRES16_SQL",
+        "SQLITE_STRICT_SQL"
+      ],
       "verification_method": "EXECUTABLE_SQL_AND_REFERENCE_ORACLE",
       "structurally_validated": true,
       "reference_oracle_verified": true,
       "executable_contract_verified": true,
       "production_runtime_verified": false,
       "unread_input_key_count": 0,
-      "expected_output_key_count": 8,
-      "verified_output_key_count": 8,
+      "input_leaf_count": 16,
+      "causally_sensitive_leaf_count": 16,
+      "expected_output_key_count": 14,
+      "verified_output_key_count": 14,
       "exact_deep_equality_verified": true
     },
     {
-      "vector_id": "CTV-RLS-01",
-      "suite": "PG16_FORCE_RLS",
+      "vector_id": "CTV-WIT-12",
+      "suite": "WITNESS_TEMPORAL_BOUNDARY",
+      "engines_invoked": [
+        "POSTGRES16_SQL",
+        "SQLITE_STRICT_SQL"
+      ],
       "verification_method": "EXECUTABLE_SQL_CONTRACT",
       "structurally_validated": true,
       "reference_oracle_verified": false,
       "executable_contract_verified": true,
       "production_runtime_verified": false,
       "unread_input_key_count": 0,
+      "input_leaf_count": 9,
+      "causally_sensitive_leaf_count": 9,
+      "expected_output_key_count": 9,
+      "verified_output_key_count": 9,
+      "exact_deep_equality_verified": true
+    },
+    {
+      "vector_id": "CTV-WIT-13",
+      "suite": "WITNESS_CRYPTO_GOVERNANCE",
+      "engines_invoked": [
+        "POSTGRES16_SQL",
+        "SQLITE_STRICT_SQL"
+      ],
+      "verification_method": "EXECUTABLE_SQL_CONTRACT",
+      "structurally_validated": true,
+      "reference_oracle_verified": false,
+      "executable_contract_verified": true,
+      "production_runtime_verified": false,
+      "unread_input_key_count": 0,
+      "input_leaf_count": 11,
+      "causally_sensitive_leaf_count": 11,
+      "expected_output_key_count": 9,
+      "verified_output_key_count": 9,
+      "exact_deep_equality_verified": true
+    },
+    {
+      "vector_id": "CTV-WIT-14",
+      "suite": "WITNESS_LOCALE_CANONICALIZATION",
+      "engines_invoked": [
+        "NODE_CRYPTO_REFERENCE_ORACLE",
+        "POSTGRES16_SQL",
+        "SQLITE_STRICT_SQL"
+      ],
+      "verification_method": "EXECUTABLE_SQL_AND_REFERENCE_ORACLE",
+      "structurally_validated": true,
+      "reference_oracle_verified": true,
+      "executable_contract_verified": true,
+      "production_runtime_verified": false,
+      "unread_input_key_count": 0,
+      "input_leaf_count": 10,
+      "causally_sensitive_leaf_count": 10,
+      "expected_output_key_count": 9,
+      "verified_output_key_count": 9,
+      "exact_deep_equality_verified": true
+    },
+    {
+      "vector_id": "CTV-RLS-01",
+      "suite": "PG16_FORCE_RLS",
+      "engines_invoked": [
+        "POSTGRES16_SQL"
+      ],
+      "verification_method": "EXECUTABLE_SQL_CONTRACT",
+      "structurally_validated": true,
+      "reference_oracle_verified": false,
+      "executable_contract_verified": true,
+      "production_runtime_verified": false,
+      "unread_input_key_count": 0,
+      "input_leaf_count": 5,
+      "causally_sensitive_leaf_count": 5,
       "expected_output_key_count": 3,
       "verified_output_key_count": 3,
       "exact_deep_equality_verified": true
@@ -477,25 +752,35 @@
     {
       "vector_id": "CTV-RLS-02",
       "suite": "PG16_FORCE_RLS",
+      "engines_invoked": [
+        "POSTGRES16_SQL"
+      ],
       "verification_method": "EXECUTABLE_SQL_CONTRACT",
       "structurally_validated": true,
       "reference_oracle_verified": false,
       "executable_contract_verified": true,
       "production_runtime_verified": false,
       "unread_input_key_count": 0,
-      "expected_output_key_count": 2,
-      "verified_output_key_count": 2,
+      "input_leaf_count": 4,
+      "causally_sensitive_leaf_count": 4,
+      "expected_output_key_count": 3,
+      "verified_output_key_count": 3,
       "exact_deep_equality_verified": true
     },
     {
       "vector_id": "CTV-RLS-03",
       "suite": "PG16_FORCE_RLS",
+      "engines_invoked": [
+        "POSTGRES16_SQL"
+      ],
       "verification_method": "EXECUTABLE_SQL_CONTRACT",
       "structurally_validated": true,
       "reference_oracle_verified": false,
       "executable_contract_verified": true,
       "production_runtime_verified": false,
       "unread_input_key_count": 0,
+      "input_leaf_count": 2,
+      "causally_sensitive_leaf_count": 2,
       "expected_output_key_count": 2,
       "verified_output_key_count": 2,
       "exact_deep_equality_verified": true
@@ -503,12 +788,17 @@
     {
       "vector_id": "CTV-RLS-04",
       "suite": "PG16_FORCE_RLS",
+      "engines_invoked": [
+        "POSTGRES16_SQL"
+      ],
       "verification_method": "EXECUTABLE_SQL_CONTRACT",
       "structurally_validated": true,
       "reference_oracle_verified": false,
       "executable_contract_verified": true,
       "production_runtime_verified": false,
       "unread_input_key_count": 0,
+      "input_leaf_count": 4,
+      "causally_sensitive_leaf_count": 4,
       "expected_output_key_count": 3,
       "verified_output_key_count": 3,
       "exact_deep_equality_verified": true
@@ -516,12 +806,17 @@
     {
       "vector_id": "CTV-RLS-05",
       "suite": "PG16_FORCE_RLS",
+      "engines_invoked": [
+        "POSTGRES16_SQL"
+      ],
       "verification_method": "EXECUTABLE_SQL_CONTRACT",
       "structurally_validated": true,
       "reference_oracle_verified": false,
       "executable_contract_verified": true,
       "production_runtime_verified": false,
       "unread_input_key_count": 0,
+      "input_leaf_count": 2,
+      "causally_sensitive_leaf_count": 2,
       "expected_output_key_count": 2,
       "verified_output_key_count": 2,
       "exact_deep_equality_verified": true
@@ -529,12 +824,17 @@
     {
       "vector_id": "CTV-RLS-06",
       "suite": "PG16_FORCE_RLS",
+      "engines_invoked": [
+        "POSTGRES16_SQL"
+      ],
       "verification_method": "EXECUTABLE_SQL_CONTRACT",
       "structurally_validated": true,
       "reference_oracle_verified": false,
       "executable_contract_verified": true,
       "production_runtime_verified": false,
       "unread_input_key_count": 0,
+      "input_leaf_count": 2,
+      "causally_sensitive_leaf_count": 2,
       "expected_output_key_count": 2,
       "verified_output_key_count": 2,
       "exact_deep_equality_verified": true
@@ -542,12 +842,17 @@
     {
       "vector_id": "CTV-RLS-07",
       "suite": "PG16_FORCE_RLS",
+      "engines_invoked": [
+        "POSTGRES16_SQL"
+      ],
       "verification_method": "EXECUTABLE_SQL_CONTRACT",
       "structurally_validated": true,
       "reference_oracle_verified": false,
       "executable_contract_verified": true,
       "production_runtime_verified": false,
       "unread_input_key_count": 0,
+      "input_leaf_count": 5,
+      "causally_sensitive_leaf_count": 5,
       "expected_output_key_count": 2,
       "verified_output_key_count": 2,
       "exact_deep_equality_verified": true
@@ -555,38 +860,53 @@
     {
       "vector_id": "CTV-ABAC-01",
       "suite": "MONOTONIC_ABAC",
+      "engines_invoked": [
+        "PYTHON_REFERENCE_ORACLE"
+      ],
       "verification_method": "REFERENCE_SPEC_MODEL_ORACLE",
       "structurally_validated": true,
       "reference_oracle_verified": true,
       "executable_contract_verified": false,
       "production_runtime_verified": false,
       "unread_input_key_count": 0,
-      "expected_output_key_count": 4,
-      "verified_output_key_count": 4,
+      "input_leaf_count": 4,
+      "causally_sensitive_leaf_count": 4,
+      "expected_output_key_count": 5,
+      "verified_output_key_count": 5,
       "exact_deep_equality_verified": true
     },
     {
       "vector_id": "CTV-MCP-01",
       "suite": "MCP_2026_07_28",
+      "engines_invoked": [
+        "PYTHON_REFERENCE_ORACLE"
+      ],
       "verification_method": "REFERENCE_SPEC_MODEL_ORACLE",
       "structurally_validated": true,
       "reference_oracle_verified": true,
       "executable_contract_verified": false,
       "production_runtime_verified": false,
       "unread_input_key_count": 0,
-      "expected_output_key_count": 3,
-      "verified_output_key_count": 3,
+      "input_leaf_count": 7,
+      "causally_sensitive_leaf_count": 7,
+      "expected_output_key_count": 5,
+      "verified_output_key_count": 5,
       "exact_deep_equality_verified": true
     },
     {
       "vector_id": "CTV-MCP-02",
       "suite": "MCP_2026_07_28",
+      "engines_invoked": [
+        "PYTHON_REFERENCE_ORACLE"
+      ],
       "verification_method": "REFERENCE_SPEC_MODEL_ORACLE",
       "structurally_validated": true,
       "reference_oracle_verified": true,
       "executable_contract_verified": false,
       "production_runtime_verified": false,
       "unread_input_key_count": 0,
+      "input_leaf_count": 3,
+      "causally_sensitive_leaf_count": 3,
       "expected_output_key_count": 3,
       "verified_output_key_count": 3,
       "exact_deep_equality_verified": true
@@ -594,64 +914,91 @@
     {
       "vector_id": "CTV-MCP-03",
       "suite": "MCP_SHADOW_TWIN",
+      "engines_invoked": [
+        "PYTHON_REFERENCE_ORACLE"
+      ],
       "verification_method": "REFERENCE_SPEC_MODEL_ORACLE",
       "structurally_validated": true,
       "reference_oracle_verified": true,
       "executable_contract_verified": false,
       "production_runtime_verified": false,
       "unread_input_key_count": 0,
-      "expected_output_key_count": 4,
-      "verified_output_key_count": 4,
+      "input_leaf_count": 13,
+      "causally_sensitive_leaf_count": 13,
+      "expected_output_key_count": 6,
+      "verified_output_key_count": 6,
       "exact_deep_equality_verified": true
     },
     {
       "vector_id": "CTV-A2A-01",
       "suite": "LF_A2A_V1_0_0",
-      "verification_method": "REFERENCE_SPEC_MODEL_ORACLE",
+      "engines_invoked": [
+        "NODE_CRYPTO_REFERENCE_ORACLE",
+        "OPENAPI_3_1_AST"
+      ],
+      "verification_method": "EXECUTABLE_OPENAPI_AND_REFERENCE_ORACLE",
       "structurally_validated": true,
       "reference_oracle_verified": true,
-      "executable_contract_verified": false,
+      "executable_contract_verified": true,
       "production_runtime_verified": false,
       "unread_input_key_count": 0,
-      "expected_output_key_count": 5,
-      "verified_output_key_count": 5,
+      "input_leaf_count": 9,
+      "causally_sensitive_leaf_count": 9,
+      "expected_output_key_count": 7,
+      "verified_output_key_count": 7,
       "exact_deep_equality_verified": true
     },
     {
       "vector_id": "CTV-A2A-02",
       "suite": "LF_A2A_V1_0_0",
+      "engines_invoked": [
+        "PYTHON_REFERENCE_ORACLE"
+      ],
       "verification_method": "REFERENCE_SPEC_MODEL_ORACLE",
       "structurally_validated": true,
       "reference_oracle_verified": true,
       "executable_contract_verified": false,
       "production_runtime_verified": false,
       "unread_input_key_count": 0,
-      "expected_output_key_count": 3,
-      "verified_output_key_count": 3,
+      "input_leaf_count": 5,
+      "causally_sensitive_leaf_count": 5,
+      "expected_output_key_count": 6,
+      "verified_output_key_count": 6,
       "exact_deep_equality_verified": true
     },
     {
       "vector_id": "CTV-SEC-01",
       "suite": "SECURITY_HARDENING",
+      "engines_invoked": [
+        "POSTGRES16_SQL"
+      ],
       "verification_method": "EXECUTABLE_SQL_CONTRACT",
       "structurally_validated": true,
       "reference_oracle_verified": false,
       "executable_contract_verified": true,
       "production_runtime_verified": false,
       "unread_input_key_count": 0,
-      "expected_output_key_count": 3,
-      "verified_output_key_count": 3,
+      "input_leaf_count": 6,
+      "causally_sensitive_leaf_count": 6,
+      "expected_output_key_count": 4,
+      "verified_output_key_count": 4,
       "exact_deep_equality_verified": true
     },
     {
       "vector_id": "CTV-SEC-02",
       "suite": "SECURITY_HARDENING",
+      "engines_invoked": [
+        "POSTGRES16_SQL",
+        "SQLITE_STRICT_SQL"
+      ],
       "verification_method": "EXECUTABLE_SQL_CONTRACT",
       "structurally_validated": true,
       "reference_oracle_verified": false,
       "executable_contract_verified": true,
       "production_runtime_verified": false,
       "unread_input_key_count": 0,
+      "input_leaf_count": 5,
+      "causally_sensitive_leaf_count": 5,
       "expected_output_key_count": 3,
       "verified_output_key_count": 3,
       "exact_deep_equality_verified": true
@@ -659,12 +1006,17 @@
     {
       "vector_id": "CTV-SEC-03",
       "suite": "SECURITY_HARDENING",
+      "engines_invoked": [
+        "AJV_JSON_SCHEMA"
+      ],
       "verification_method": "EXECUTABLE_JSON_SCHEMA_CONTRACT",
       "structurally_validated": true,
       "reference_oracle_verified": false,
       "executable_contract_verified": true,
       "production_runtime_verified": false,
       "unread_input_key_count": 0,
+      "input_leaf_count": 2,
+      "causally_sensitive_leaf_count": 2,
       "expected_output_key_count": 3,
       "verified_output_key_count": 3,
       "exact_deep_equality_verified": true
@@ -672,12 +1024,17 @@
     {
       "vector_id": "CTV-SEC-04",
       "suite": "SECURITY_HARDENING",
+      "engines_invoked": [
+        "POSTGRES16_SQL"
+      ],
       "verification_method": "EXECUTABLE_SQL_CONTRACT",
       "structurally_validated": true,
       "reference_oracle_verified": false,
       "executable_contract_verified": true,
       "production_runtime_verified": false,
       "unread_input_key_count": 0,
+      "input_leaf_count": 3,
+      "causally_sensitive_leaf_count": 3,
       "expected_output_key_count": 1,
       "verified_output_key_count": 1,
       "exact_deep_equality_verified": true
@@ -685,12 +1042,17 @@
     {
       "vector_id": "CTV-SEC-05",
       "suite": "SECURITY_HARDENING",
+      "engines_invoked": [
+        "AJV_JSON_SCHEMA"
+      ],
       "verification_method": "EXECUTABLE_JSON_SCHEMA_CONTRACT",
       "structurally_validated": true,
       "reference_oracle_verified": false,
       "executable_contract_verified": true,
       "production_runtime_verified": false,
       "unread_input_key_count": 0,
+      "input_leaf_count": 6,
+      "causally_sensitive_leaf_count": 6,
       "expected_output_key_count": 4,
       "verified_output_key_count": 4,
       "exact_deep_equality_verified": true
@@ -698,12 +1060,17 @@
     {
       "vector_id": "CTV-SEC-06",
       "suite": "SECURITY_HARDENING",
+      "engines_invoked": [
+        "AJV_JSON_SCHEMA"
+      ],
       "verification_method": "EXECUTABLE_JSON_SCHEMA_CONTRACT",
       "structurally_validated": true,
       "reference_oracle_verified": false,
       "executable_contract_verified": true,
       "production_runtime_verified": false,
       "unread_input_key_count": 0,
+      "input_leaf_count": 2,
+      "causally_sensitive_leaf_count": 2,
       "expected_output_key_count": 3,
       "verified_output_key_count": 3,
       "exact_deep_equality_verified": true
@@ -711,12 +1078,17 @@
     {
       "vector_id": "CTV-SEC-07",
       "suite": "SECURITY_HARDENING",
+      "engines_invoked": [
+        "POSTGRES16_SQL"
+      ],
       "verification_method": "EXECUTABLE_SQL_CONTRACT",
       "structurally_validated": true,
       "reference_oracle_verified": false,
       "executable_contract_verified": true,
       "production_runtime_verified": false,
       "unread_input_key_count": 0,
+      "input_leaf_count": 3,
+      "causally_sensitive_leaf_count": 3,
       "expected_output_key_count": 2,
       "verified_output_key_count": 2,
       "exact_deep_equality_verified": true
@@ -724,12 +1096,18 @@
     {
       "vector_id": "CTV-SEC-08",
       "suite": "SECURITY_HARDENING",
+      "engines_invoked": [
+        "POSTGRES16_SQL",
+        "SQLITE_STRICT_SQL"
+      ],
       "verification_method": "EXECUTABLE_SQL_CONTRACT",
       "structurally_validated": true,
       "reference_oracle_verified": false,
       "executable_contract_verified": true,
       "production_runtime_verified": false,
       "unread_input_key_count": 0,
+      "input_leaf_count": 3,
+      "causally_sensitive_leaf_count": 3,
       "expected_output_key_count": 6,
       "verified_output_key_count": 6,
       "exact_deep_equality_verified": true
@@ -737,25 +1115,35 @@
     {
       "vector_id": "CTV-SEC-09",
       "suite": "SECURITY_HARDENING",
+      "engines_invoked": [
+        "AJV_JSON_SCHEMA"
+      ],
       "verification_method": "EXECUTABLE_JSON_SCHEMA_CONTRACT",
       "structurally_validated": true,
       "reference_oracle_verified": false,
       "executable_contract_verified": true,
       "production_runtime_verified": false,
       "unread_input_key_count": 0,
-      "expected_output_key_count": 2,
-      "verified_output_key_count": 2,
+      "input_leaf_count": 4,
+      "causally_sensitive_leaf_count": 4,
+      "expected_output_key_count": 4,
+      "verified_output_key_count": 4,
       "exact_deep_equality_verified": true
     },
     {
       "vector_id": "CTV-SEC-10",
       "suite": "SECURITY_HARDENING",
+      "engines_invoked": [
+        "AJV_JSON_SCHEMA"
+      ],
       "verification_method": "EXECUTABLE_JSON_SCHEMA_CONTRACT",
       "structurally_validated": true,
       "reference_oracle_verified": false,
       "executable_contract_verified": true,
       "production_runtime_verified": false,
       "unread_input_key_count": 0,
+      "input_leaf_count": 2,
+      "causally_sensitive_leaf_count": 2,
       "expected_output_key_count": 3,
       "verified_output_key_count": 3,
       "exact_deep_equality_verified": true
@@ -763,12 +1151,17 @@
     {
       "vector_id": "CTV-SEC-11",
       "suite": "SECURITY_HARDENING",
+      "engines_invoked": [
+        "AJV_JSON_SCHEMA"
+      ],
       "verification_method": "EXECUTABLE_JSON_SCHEMA_CONTRACT",
       "structurally_validated": true,
       "reference_oracle_verified": false,
       "executable_contract_verified": true,
       "production_runtime_verified": false,
       "unread_input_key_count": 0,
+      "input_leaf_count": 4,
+      "causally_sensitive_leaf_count": 4,
       "expected_output_key_count": 4,
       "verified_output_key_count": 4,
       "exact_deep_equality_verified": true

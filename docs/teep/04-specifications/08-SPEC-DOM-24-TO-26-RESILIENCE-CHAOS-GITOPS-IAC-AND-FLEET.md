@@ -123,7 +123,8 @@ CREATE TABLE chaos_drill_receipts (
     ed25519_sig_b64                      TEXT NOT NULL,
     executed_by_principal_id             TEXT NOT NULL CHECK (length(executed_by_principal_id) <= 40),
     completed_at_ms                      INTEGER NOT NULL,
-    PRIMARY KEY (id)
+    PRIMARY KEY (id),
+    CHECK (typeof(ed25519_sig_b64) = 'text' AND length(ed25519_sig_b64) = 88 AND substr(ed25519_sig_b64, 87, 2) = '==' AND substr(ed25519_sig_b64, 86, 1) IN ('A', 'Q', 'g', 'w') AND trim(substr(ed25519_sig_b64, 1, 85), 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/') = '')
 ) STRICT;
 
 CREATE TABLE incident_dossiers (
@@ -140,7 +141,8 @@ CREATE TABLE incident_dossiers (
     created_at_ms                        INTEGER NOT NULL,
     updated_at_ms                        INTEGER NOT NULL,
     PRIMARY KEY (org_id, id),
-    FOREIGN KEY (org_id) REFERENCES organizations(id) ON DELETE CASCADE
+    FOREIGN KEY (org_id) REFERENCES organizations(id) ON DELETE CASCADE,
+    CHECK (typeof(ed25519_sig_b64) = 'text' AND length(ed25519_sig_b64) = 88 AND substr(ed25519_sig_b64, 87, 2) = '==' AND substr(ed25519_sig_b64, 86, 1) IN ('A', 'Q', 'g', 'w') AND trim(substr(ed25519_sig_b64, 1, 85), 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/') = '')
 ) STRICT;
 
 -- 7. Security Advisories (TANPOPO-SA-*) & Multi-Instance Fleet Tables (FEAT-150..153, ADR-CAND-26B)
@@ -176,7 +178,8 @@ CREATE TABLE fleet_spokes (
     created_at_ms                        INTEGER NOT NULL,
     updated_at_ms                        INTEGER NOT NULL,
     PRIMARY KEY (org_id, spoke_id),
-    FOREIGN KEY (org_id) REFERENCES organizations(id) ON DELETE CASCADE
+    FOREIGN KEY (org_id) REFERENCES organizations(id) ON DELETE CASCADE,
+    CHECK (typeof(spoke_ed25519_pub_b64) = 'text' AND length(spoke_ed25519_pub_b64) = 44 AND substr(spoke_ed25519_pub_b64, 44, 1) = '=' AND substr(spoke_ed25519_pub_b64, 43, 1) IN ('A', 'E', 'I', 'M', 'Q', 'U', 'Y', 'c', 'g', 'k', 'o', 's', 'w', '0', '4', '8') AND trim(substr(spoke_ed25519_pub_b64, 1, 42), 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/') = '')
 ) STRICT;
 
 CREATE TABLE fleet_spoke_binding (
@@ -214,7 +217,8 @@ CREATE TABLE fleet_promotions (
     PRIMARY KEY (org_id, id),
     UNIQUE (org_id, target_spoke_id, monotonic_seq),
     FOREIGN KEY (org_id) REFERENCES organizations(id) ON DELETE CASCADE,
-    CHECK (approver_principal_id IS NULL OR approver_principal_id <> proposer_principal_id)
+    CHECK (approver_principal_id IS NULL OR approver_principal_id <> proposer_principal_id),
+    CHECK (typeof(ed25519_sig_b64) = 'text' AND length(ed25519_sig_b64) = 88 AND substr(ed25519_sig_b64, 87, 2) = '==' AND substr(ed25519_sig_b64, 86, 1) IN ('A', 'Q', 'g', 'w') AND trim(substr(ed25519_sig_b64, 1, 85), 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/') = '')
 ) STRICT;
 
 CREATE TABLE fleet_directives (

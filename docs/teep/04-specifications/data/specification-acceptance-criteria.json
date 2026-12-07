@@ -29,17 +29,17 @@
       "gate_criterion_id": "MAC-T04-03",
       "category": "DUAL_ENGINE_DDL_AND_RLS",
       "title": "Dual-Engine 129-Table Parity & PG16 5-Role FORCE RLS Isolation",
-      "requirement": "129 STRICT SQLite tables (stdlib sqlite3 verified) == 129 PG16 SCHEMA tanpopo tables (1,776 identical columns, 74 indexes, 109 FORCE RLS base tables + 100% FORCE RLS child partitions, 0 non-RLS tenant write grants, 0 direct runtime witness write grants, 16 hardened tanpopo_definer functions).",
+      "requirement": "129 STRICT SQLite tables (stdlib sqlite3 verified) == 129 PG16 SCHEMA tanpopo tables (1,776 identical columns, 74 indexes, 109 FORCE RLS base tables + 100% FORCE RLS child partitions, 0 non-RLS tenant write grants, 0 direct runtime witness write grants, 0 runtime DELETE grants on 20 WORM/lifecycle/audit/identity tables, 16 hardened tanpopo_definer functions).",
       "verification_status": "VERIFIED_LIVE_SQLITE_AND_PG16",
       "evidence_artifacts": "contracts/sql/sqlite_strict_v1_target.sql, contracts/sql/postgres16_rls_v1_target.sql"
     },
     {
       "gate_criterion_id": "MAC-T04-04",
       "category": "DB_BOUNDARY_WITNESS_CRYPTO_AUTHZ",
-      "title": "Database-Boundary Tombstone Witness Cryptographic Verification, Caller Preimage Binding & 0 Sequence Consumption on Failure",
-      "requirement": "Definers 14..16 + pure PL/pgSQL tanpopo.ed25519_verify_rfc8032 enforce SHA-256 caller credential preimage (blocking GUC spoofing & SQLi digest replay), <=900s Step-Up MFA, RBAC/Four-Eyes/Legal-Hold/generation gates, in-database RFC 8032 Ed25519 verification (strict 0<=S<L, [8]A!=O, rotation PoP, 2-of-N emergency quorum), and <2ms Level-7 pg_advisory_xact_lock with 0 sequence consumption on failure (GPT6-LUNA-T04-01 & 04).",
-      "verification_status": "VERIFIED_LIVE_PG16_AND_SQLITE_STRICT",
-      "evidence_artifacts": "contracts/sql/postgres16_rls_v1_target.sql, contracts/sql/sqlite_strict_v1_target.sql, validation/validate_teep04.py (CTV-WIT-07..11)"
+      "title": "Database-Boundary Witness Temporal Authority, Private Bounded Ed25519, Cross-Locale JCS Canonicalization & 0 Sequence Consumption on Failure",
+      "requirement": "Definers 14..16 enforce authoritative RDBMS tanpopo.db_unix_now_ms() (clock_timestamp()) for session/idle/PAT/Four-Eyes expiry, <=900s Step-Up MFA, & [-300s,+60s] skew; SHA-256 caller credential preimage; private 0-runtime-grant tanpopo.ed25519_* (<=256/253-step bounds, proconfig 2s/5s timeouts, strict 0<=S<L, [8]A!=O, <=8 COLLATE 'C' quorum & prev_entry_sha256-bound cosigs); byte-exact UTF-8 p_payload_jcs_text TEXT + canonical RFC 4648 §3.5 Base64; and <2ms Level-7 pg_advisory_xact_lock with 0 sequence consumption on failure (GPT6-LUNA-T04-01/04, AUDIT-P5-01..03).",
+      "verification_status": "VERIFIED_LIVE_DUAL_LOCALE_PG16_AND_SQLITE_STRICT",
+      "evidence_artifacts": "contracts/sql/postgres16_rls_v1_target.sql, contracts/sql/sqlite_strict_v1_target.sql, validation/validate_teep04.py (CTV-WIT-07..14)"
     },
     {
       "gate_criterion_id": "MAC-T04-05",
@@ -53,7 +53,7 @@
       "gate_criterion_id": "MAC-T04-06",
       "category": "PROTO_AND_JSON_SCHEMAS",
       "title": "Protobuf ABI v1.1 Tag Compatibility & JSON Schema Adversarial Proofs",
-      "requirement": "runtime_v1_1_target.proto preserves 126/126 frozen RC9 field tags and enforces NormalizeMediaUsageAtHostBoundary; all 5 JSON Schemas (2020-12) pass positive and input-driven negative ajv proofs.",
+      "requirement": "runtime_v1_1_target.proto preserves 126/126 frozen RC9 field tags and enforces NormalizeMediaUsageAtHostBoundary; all 5 JSON Schemas (2020-12) pass positive and input-driven negative ajv proofs (including canonical RFC 4648 §3.5 Base64 patterns).",
       "verification_status": "VERIFIED_PROTO_AST_AND_AJV",
       "evidence_artifacts": "contracts/proto/runtime_v1_1_target.proto, contracts/schemas/*.schema.json"
     },
@@ -67,9 +67,9 @@
     },
     {
       "gate_criterion_id": "MAC-T04-08",
-      "category": "FOUR_AXIS_CONFORMANCE_EXECUTION",
-      "title": "Input-Driven 4-Axis Conformance Taxonomy & Zero Hardcoded Evidence Counters",
-      "requirement": "58/58 CTV-* vectors executed via TrackedInput (0 unread keys), expected_output-blind runners, 100% expected-key deep equality, and mutation self-check across 4 explicit axes: structural_validation (58), executable_contract_verification (33), reference_oracle_verification (40), and production_runtime_verification (0 \u2014 tracked under RR-T04-CTV-01; GPT6-LUNA-T04-02).",
+      "category": "FIVE_WAY_EXECUTION_TRACED_CONFORMANCE",
+      "title": "Execution-Traced 5-Way Conformance Taxonomy & 100% Counterfactual Input-Sensitivity Proof",
+      "requirement": "61/61 CTV-* vectors executed via TrackedInput+TrackedList (0 .to_plain(), 0 unread keys, 0 decorative reads), ExecutionLedger live engine measurement (0 static metadata copying; 0 axis drift), 100% expected_output deep equality, and 301/301 (100%) counterfactual single-leaf perturbation across 5 explicit dimensions: intended_coverage (61), actual_execution_coverage (61), executable_contract_verification (37), reference_model_verification (38; 14 dual), and production_runtime_verification (0 — RR-T04-CTV-01; AUDIT-P5-04).",
       "verification_status": "VERIFIED_BY_VALIDATE_TEEP04",
       "evidence_artifacts": "data/conformance-test-vectors.json, validation/conformance-execution-report.json, validation/validation-summary.json"
     },
@@ -84,8 +84,8 @@
     {
       "gate_criterion_id": "MAC-T04-10",
       "category": "HERMETIC_AUDITOR_REPRODUCIBILITY",
-      "title": "Git-Config-Independent Auditor Reproducibility & CI Stage 2 PostgreSQL 16 Integration",
-      "requirement": "validate_teep04.py verifies committed 032e7d5d..HEAD commit history without requiring local git var configuration on auditor workstations, supports root-container postgres privilege drop + --pg-admin-dsn, and runs in .github/workflows/ci.yml Stage 2.",
+      "title": "Git-Config/Locale/Timezone-Independent Auditor Reproducibility & CI Stage 2 PostgreSQL 16 Integration",
+      "requirement": "validate_teep04.py verifies committed 032e7d5d..HEAD commit history without requiring local git var configuration on auditor workstations, verifies dual LC_COLLATE=C & en_US.UTF-8 PG16 databases across isolated timezones/locales, supports root-container postgres privilege drop + --pg-admin-dsn, and runs in .github/workflows/ci.yml Stage 2.",
       "verification_status": "VERIFIED_HERMETIC_LOCAL_AND_GITHUB_ACTIONS",
       "evidence_artifacts": "validation/validate_teep04.py, .github/workflows/ci.yml"
     },

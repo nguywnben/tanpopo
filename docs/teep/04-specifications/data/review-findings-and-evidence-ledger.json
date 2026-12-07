@@ -92,9 +92,15 @@
       "role": "TEEP_04_PASS_5B_SHALLOW_AND_SHARED_PG_COMPAT",
       "reachable_from_head": true,
       "description": "Shallow CI checkout & shared PostgreSQL cluster role-scoping compatibility commit on develop"
+    },
+    {
+      "commit_sha": "505de1bd5840678dd89188a9e931dc22b6a4923b",
+      "role": "TEEP_04_PASS_5C_LUNA_REAUDIT_TARGET",
+      "reachable_from_head": true,
+      "description": "Pass-5C checkpoint audited by Independent GPT-6 Luna Re-audit (verdict REQUEST_CHANGES: AUDIT-P5-01..03 HIGH, AUDIT-P5-04 MEDIUM, RR-T04-REV-01 OPEN)"
     }
   ],
-  "finding_count": 44,
+  "finding_count": 48,
   "provenance_breakdown": {
     "COMMITTED_CODE_ANNOTATION_AT_680A5701": 10,
     "RECOVERED_FROM_COMMITTED_CODE_ANNOTATIONS_NOT_VERBATIM_TRANSCRIPT": 15,
@@ -106,7 +112,8 @@
     "INDEPENDENT_REVERIFICATION_FAIL_AT_FB11AC04": 1,
     "INDEPENDENT_REVERIFICATION_PARTIAL_AT_FB11AC04": 2,
     "INDEPENDENT_REVERIFICATION_FINDING_AT_FB11AC04": 1,
-    "CARBON_PASS_5_5D_REASSESSMENT": 2
+    "CARBON_PASS_5_5D_REASSESSMENT": 2,
+    "INDEPENDENT_REAUDIT_FINDING_AT_505DE1BD": 4
   },
   "findings": [
     {
@@ -592,6 +599,50 @@
       "finding_summary": "Cross-Document Consistency Sweep: ADR-CAND-27:92 wrote unsalted SHA256('tanpopo:witness:cred_id:v1\\x00' || credential_id) diverging from SQL's tenant-salted 'hmac-sha256:' || SHA256('tanpopo:witness:cred:v1:' || witness_org_digest || ':' || credential_id), and ADR-CAND-12:98 / 04-DATA-ARCHITECTURE:152 / nfr-and-assurance-architecture retained stale 8-function tanpopo_definer counts.",
       "remediation_summary": "Synchronized ADR-CAND-27:92 to the tenant-salted credential digest formula and aligned all architecture & specification references to the 16-function tanpopo_definer allowlist.",
       "evidence_locations": "docs/teep/03-architecture/12-ADR-REGISTER/{ADR-CAND-12-POSTGRES-FORCE-RLS-AND-OPERATOR-IDENTITY,ADR-CAND-27-OUT-OF-BAND-ERASURE-TOMBSTONE-WITNESS-JOURNAL}.md, docs/teep/03-architecture/04-DATA-ARCHITECTURE-DUAL-ENGINE-STORAGE-AND-MIGRATIONS.md, docs/teep/03-architecture/data/nfr-and-assurance-architecture.{json,csv}"
+    },
+    {
+      "finding_id": "AUDIT-P5-01",
+      "review_pass": "PASS_5B_INDEPENDENT_LUNA_REAUDIT",
+      "reviewer": "GPT-6 Luna (Independent Re-Audit \u2014 PR #53 @ 505de1bd)",
+      "severity": "HIGH",
+      "provenance_class": "INDEPENDENT_REAUDIT_FINDING_AT_505DE1BD",
+      "resolution_status": "REMEDIATED_BY_CARBON_PASS_6_PENDING_INDEPENDENT_LUNA_REAUDIT",
+      "finding_summary": "Temporal trust boundary at 505de1bd trusted caller-supplied p_occurred_at_ms / p_now_ms when evaluating admin_sessions absolute/idle expiry, <=900s Step-Up MFA freshness, admin_api_tokens expiry, and Four-Eyes admin_change_requests expiry (enabling backdated timestamp replay of expired sessions/stale MFA), and lacked SQLite unixepoch() skew/expiry guards and admin_sessions max TTL CHECKs.",
+      "remediation_summary": "Introduced 0-runtime-grant tanpopo.db_unix_now_ms() (pg_catalog.clock_timestamp()) across Definers #3, #7, #8, #10, #11, #14, #15, #16, enforced 0<=(v_db_now_ms-mfa_verified_at_ms)<=900000, enforced [-300s,+60s] witness skew + >=head-60s monotonicity in both PG16 and SQLite STRICT (unixepoch('subsec')), and added <=8h SYSTEM / <=24h TENANT & <=30m idle TTL CHECKs on admin_sessions (verified in CTV-WIT-12).",
+      "evidence_locations": "contracts/sql/{postgres16_rls_v1_target,sqlite_strict_v1_target}.sql, 04-SPEC-DOM-08-TO-11-OBSERVABILITY-SECURITY-IAM-AND-GOVERNANCE.md, 09-DATA-STORAGE-DUAL-ENGINE-DDL-AND-MIGRATION-SPECIFICATION.md, validation/sql_conformance_runner.py (CTV-WIT-12)"
+    },
+    {
+      "finding_id": "AUDIT-P5-02",
+      "review_pass": "PASS_5B_INDEPENDENT_LUNA_REAUDIT",
+      "reviewer": "GPT-6 Luna (Independent Re-Audit \u2014 PR #53 @ 505de1bd)",
+      "severity": "HIGH",
+      "provenance_class": "INDEPENDENT_REAUDIT_FINDING_AT_505DE1BD",
+      "resolution_status": "REMEDIATED_BY_CARBON_PASS_6_PENDING_INDEPENDENT_LUNA_REAUDIT",
+      "finding_summary": "Cryptographic resource governance & privilege boundaries at 505de1bd left default PUBLIC EXECUTE grants on internal ed25519_* NUMERIC functions (allowing runtime CPU amplification), lacked function/role kernel timeouts and quorum upper bounds, lacked explicit [8]A!=O torsion check on Genesis/rotated/quorum pubkeys, and left DELETE grants / missing WORM triggers on legal_hold_matters, legal_hold_custodians, vault_kek_registry, admin_sessions, admin_change_requests, and audit tables.",
+      "remediation_summary": "Revoked all PUBLIC/runtime EXECUTE grants on ed25519_* and db_unix_now_ms(), enforced hard <=256/253-step domain bounds (SQLSTATE 22003), pinned proconfig lock_timeout=2000ms & statement_timeout=5000ms on all 16 SECURITY DEFINER functions + role-level timeouts on all 3 runtime roles, capped quorum/cosigs at 2..8 with ed25519_pubkey_is_canonical_non_torsion ([8]A!=O), added WORM triggers on legal_hold_matters/custodians & vault_kek_registry, and revoked runtime DELETE across 20 WORM/lifecycle/audit/identity tables (verified in CTV-WIT-13).",
+      "evidence_locations": "contracts/sql/{postgres16_rls_v1_target,sqlite_strict_v1_target}.sql, docs/teep/03-architecture/12-ADR-REGISTER/ADR-CAND-12-POSTGRES-FORCE-RLS-AND-OPERATOR-IDENTITY.md, 09-DATA-STORAGE-DUAL-ENGINE-DDL-AND-MIGRATION-SPECIFICATION.md, validation/sql_conformance_runner.py (CTV-WIT-13)"
+    },
+    {
+      "finding_id": "AUDIT-P5-03",
+      "review_pass": "PASS_5B_INDEPENDENT_LUNA_REAUDIT",
+      "reviewer": "GPT-6 Luna (Independent Re-Audit \u2014 PR #53 @ 505de1bd)",
+      "severity": "HIGH",
+      "provenance_class": "INDEPENDENT_REAUDIT_FINDING_AT_505DE1BD",
+      "resolution_status": "REMEDIATED_BY_CARBON_PASS_6_PENDING_INDEPENDENT_LUNA_REAUDIT",
+      "finding_summary": "Canonicalization & quorum key-set hash at 505de1bd relied on database default LC_COLLATE ORDER BY (causing '+'/'/' vs alphanumeric Base64 sort divergence between LC_COLLATE=C and en_US.UTF-8!), accepted JSONB parameters (silently stripping whitespace, reordering keys, and collapsing duplicate JSON keys before JCS check), allowed optional Genesis quorum list, omitted prev_entry_sha256 in emergency quorum cosignature preimages, and permitted non-zero RFC 4648 §3.5 Base64 trailing bits.",
+      "remediation_summary": "Enforced explicit COLLATE 'C' across all quorum/cosignature sorting & comparisons, switched Definers #14 & #15 to p_payload_jcs_text TEXT with byte-exact UTF-8 canonical comparison, required mandatory 2..8 COLLATE 'C'-sorted root_recovery_quorum_pubkeys in Genesis + COLLATE 'C' prev_entry_sha256-bound emergency cosignatures, tightened all 8 SQL tables + OpenAPI + JSON Schemas to canonical RFC 4648 §3.5 Base64 regexes, and verified bit-identical hashes across live PG16 LC_COLLATE=C, PG16 en_US.UTF-8, SQLite STRICT, and Node JCS (verified in CTV-WIT-14).",
+      "evidence_locations": "contracts/sql/{postgres16_rls_v1_target,sqlite_strict_v1_target}.sql, contracts/schemas/{tpkg-merkle-manifest-v1.1,rate-card-v3-and-courier-v1}.schema.json, contracts/openapi/admin-v1-target.yaml, docs/teep/03-architecture/12-ADR-REGISTER/ADR-CAND-27-OUT-OF-BAND-ERASURE-TOMBSTONE-WITNESS-JOURNAL.md, validation/sql_conformance_runner.py (CTV-WIT-14)"
+    },
+    {
+      "finding_id": "AUDIT-P5-04",
+      "review_pass": "PASS_5B_INDEPENDENT_LUNA_REAUDIT",
+      "reviewer": "GPT-6 Luna (Independent Re-Audit \u2014 PR #53 @ 505de1bd)",
+      "severity": "MEDIUM",
+      "provenance_class": "INDEPENDENT_REAUDIT_FINDING_AT_505DE1BD",
+      "resolution_status": "REMEDIATED_BY_CARBON_PASS_6_PENDING_INDEPENDENT_LUNA_REAUDIT",
+      "finding_summary": "Conformance verification axes & input-dependency evidence at 505de1bd copied static JSON booleans into summary reports (marking pure SQL authz vectors CTV-WIT-07..09 as reference_oracle_verified=true and dual CTV-A2A-01 as executable_contract_verified=false) and used .to_plain() / decorative `_ = inp[...]` reads without counterfactual leaf-sensitivity execution proof.",
+      "remediation_summary": "Replaced static axis reporting with live ExecutionLedger engine measurement (0 intended-vs-actual axis drift across 5 explicit dimensions: 61 intended, 61 executed, 37 executable contract, 38 reference model, 0 prod runtime), removed 100% of .to_plain() and decorative reads (enforced statically), and executed live counterfactual single-leaf perturbation across all 301/301 scalar input leaves across all 61 vectors (0 insensitive leaves).",
+      "evidence_locations": "data/conformance-test-vectors.{json,csv}, validation/{validate_teep04,conformance_engine,sql_conformance_runner}.py, validation/{conformance-execution-report,validation-summary}.json, 14-STATE-MODELS-CONFORMANCE-VECTORS-AND-TRACEABILITY.md"
     }
   ]
 }

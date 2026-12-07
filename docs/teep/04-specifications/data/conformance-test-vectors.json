@@ -1,21 +1,26 @@
 {
   "mission": "TEEP-04",
-  "remediation_ref": "GPT6-LUNA-T04-01 & GPT6-LUNA-T04-02 (Input-Driven 4-Axis Conformance Taxonomy: Structural, Reference Oracle, Executable Contract, Production Runtime)",
-  "verified_engines_and_oracles": "Live PostgreSQL 16 (tanpopo.ed25519_verify_rfc8032 + FORCE RLS) + SQLite 3 STRICT + Ajv 2020-12 + OpenAPI/Proto AST + Python Fraction/Decimal(prec=80) + Node.js 22 RFC 8032 Ed25519",
-  "vector_count": 58,
+  "remediation_ref": "AUDIT-P5-01..04 & GPT6-LUNA-T04-01..02 (Execution-Traced 5-Way Conformance & 100% Counterfactual Leaf-Sensitivity Taxonomy)",
+  "verified_engines_and_oracles": "Live PostgreSQL 16 (LC_COLLATE=C + LC_COLLATE=en_US.UTF-8, tanpopo.ed25519_verify_rfc8032, db_unix_now_ms, FORCE RLS) + SQLite 3 STRICT + Ajv 2020-12 + OpenAPI 3.1/Proto AST + Python Fraction/Decimal(prec=80) + Node.js 22 RFC 8032 Ed25519",
+  "vector_count": 61,
   "coverage_breakdown": {
-    "registered_count": 58,
-    "structural_validation_count": 58,
-    "reference_oracle_verification_count": 40,
-    "executable_contract_verification_count": 33,
+    "registered_count": 61,
+    "intended_coverage_count": 61,
+    "actual_execution_coverage_count": 61,
+    "structural_validation_count": 61,
+    "reference_oracle_verification_count": 38,
+    "reference_model_verification_count": 38,
+    "executable_contract_verification_count": 37,
+    "dual_contract_and_oracle_verification_count": 14,
     "verification_method_breakdown": {
-      "EXECUTABLE_SQL_AND_REFERENCE_ORACLE": 15,
-      "REFERENCE_SPEC_MODEL_ORACLE": 25,
-      "EXECUTABLE_SQL_CONTRACT": 12,
+      "EXECUTABLE_SQL_AND_REFERENCE_ORACLE": 13,
+      "REFERENCE_SPEC_MODEL_ORACLE": 24,
+      "EXECUTABLE_SQL_CONTRACT": 17,
+      "EXECUTABLE_OPENAPI_AND_REFERENCE_ORACLE": 1,
       "EXECUTABLE_JSON_SCHEMA_CONTRACT": 6
     },
     "production_runtime_verification_count": 0,
-    "unverified_in_production_runtime_count": 58
+    "unverified_in_production_runtime_count": 61
   },
   "vectors": [
     {
@@ -421,7 +426,8 @@
         "reclaimed_to_unallocated_micros": 0,
         "quarantined_uncertain_micros": 2000000,
         "conservation_holds": true,
-        "state": "EXPIRED_UNCERTAIN_QUARANTINED"
+        "state": "EXPIRED_UNCERTAIN_QUARANTINED",
+        "uncertain_headroom_micros": 500000
       }
     },
     {
@@ -588,7 +594,9 @@
       "expected_output": {
         "accepted": false,
         "error_code": "tpkg_merkle_or_signature_invalid",
-        "disk_bytes_written": 0
+        "disk_bytes_written": 0,
+        "original_tree_merkle_sha256": "9f6647a5be631f0b8d74e6f22d6b0926ca3e7bfa2e55676de08ab80967ac6488",
+        "tampered_tree_merkle_sha256": "310d9d4bc47a155d15b91d0f7e13fece67b03413b7e105f6fad99b8f4ca8f983"
       }
     },
     {
@@ -632,7 +640,8 @@
       "expected_output": {
         "accepted": false,
         "error_code": "tpkg_merkle_or_signature_invalid",
-        "entries_inspected": 1
+        "entries_inspected": 1,
+        "entry_0_sha256": "cd5d4935a48c0672cb06407bb443bc0087aff947c6b864bac886982c73b3027f"
       }
     },
     {
@@ -793,9 +802,9 @@
       "description": "SHA-256 caller credential preimage, SQLi digest-replay block, cross-org & intra-org pool GUC spoofing block, <=900s Step-Up MFA enforcement, and witness_org_digest immutability verified in PG16 & SQLite STRICT with 0 sequence consumption",
       "registered": true,
       "structurally_validated": true,
-      "reference_oracle_verified": true,
+      "reference_oracle_verified": false,
       "executable_contract_verified": true,
-      "verification_method": "EXECUTABLE_SQL_AND_REFERENCE_ORACLE",
+      "verification_method": "EXECUTABLE_SQL_CONTRACT",
       "production_runtime_verified": false,
       "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
       "input": {
@@ -806,8 +815,7 @@
         "valid_org2_owner_mfa_token": "tok_session_org2_owner_mfa_0123456789abcdef",
         "valid_org1_pat_token": "pat_tp_org1_owner_0123456789abcdef01234567",
         "target_org_id": "org_test1",
-        "spoof_source_org_id": "org_test2",
-        "occurred_at_ms": 1796000001000
+        "spoof_source_org_id": "org_test2"
       },
       "expected_output": {
         "rejected_subcases": 8,
@@ -824,9 +832,9 @@
       "description": "Unauthorized RBAC role, SYSTEM kind/function escalation, 0 direct runtime witness write grants, unfenced org, expired/non-participant Four-Eyes, forged max_fenced_generation, and active 5D Legal Hold rejected in PG16 & SQLite STRICT with 0 sequence consumption",
       "registered": true,
       "structurally_validated": true,
-      "reference_oracle_verified": true,
+      "reference_oracle_verified": false,
       "executable_contract_verified": true,
-      "verification_method": "EXECUTABLE_SQL_AND_REFERENCE_ORACLE",
+      "verification_method": "EXECUTABLE_SQL_CONTRACT",
       "production_runtime_verified": false,
       "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
       "input": {
@@ -837,8 +845,7 @@
         "fenced_project_id": "proj_shred_a2",
         "held_project_id": "proj_held_a3",
         "held_subject_pseudonym": "psu_held_a",
-        "forged_max_fenced_generation": 99,
-        "occurred_at_ms": 1796000001500
+        "forged_max_fenced_generation": 99
       },
       "expected_output": {
         "pg_rejected_subcases": 9,
@@ -854,9 +861,9 @@
       "description": "CREDENTIAL_REVOKED witness for active unrevoked key, cross-org key, non-owner DEVELOPER key, unscoped PAT project, or forged/unsalted target_ref_digest rejected with 0 sequence consumption",
       "registered": true,
       "structurally_validated": true,
-      "reference_oracle_verified": true,
+      "reference_oracle_verified": false,
       "executable_contract_verified": true,
-      "verification_method": "EXECUTABLE_SQL_AND_REFERENCE_ORACLE",
+      "verification_method": "EXECUTABLE_SQL_CONTRACT",
       "production_runtime_verified": false,
       "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
       "input": {
@@ -866,8 +873,7 @@
         "owner_revoked_vkey_id": "vk_other_owner_a",
         "dev_revoked_vkey_id": "vk_revoked_a",
         "unscoped_project_id": "proj_shred_a2",
-        "forged_target_digest": "hmac-sha256:0000000000000000000000000000000000000000000000000000000000000000",
-        "occurred_at_ms": 1796000001800
+        "forged_target_digest": "hmac-sha256:0000000000000000000000000000000000000000000000000000000000000000"
       },
       "expected_output": {
         "rejected_subcases": 5,
@@ -897,15 +903,19 @@
         "bitflip_byte_index": 0,
         "bitflip_xor_mask": 1,
         "gap_witness_seq": 99,
-        "occurred_at_ms": 1796000002000
+        "occurred_at_offset_ms": -1000
       },
       "expected_output": {
+        "positive_control_valid_sig_accepted": true,
         "pg_direct_crypto_and_chain_rejections": 10,
         "sqlite_chain_trigger_rejections": 2,
         "in_db_ed25519_bitflip_sqlstate": "42501",
+        "bitflip_mutated_sig_byte_offset": 0,
         "in_db_ed25519_wrong_key_sqlstate": "42501",
         "in_db_ed25519_malleable_s_plus_l_sqlstate": "42501",
         "in_db_ed25519_bad_pop_sqlstate": "42501",
+        "attacker_pubkey_b64": "gUci3nHFsU50jf8yKuf3xBXO5Vh2ZJUpLNbEwKap3yg=",
+        "candidate_v2_pubkey_b64": "oJql9HpnWYAv+VX43C0qFKXJnSO+l/hkEn/5ODRVpPA=",
         "sequence_consumed": 0
       }
     },
@@ -944,6 +954,7 @@
         "sync_finalized_through_seq": 6
       },
       "expected_output": {
+        "committed_instance_id": "inst_teep04_live_01",
         "committed_contiguous_seqs": [
           1,
           2,
@@ -954,6 +965,11 @@
           7,
           8
         ],
+        "genesis_v1_pubkey_b64": "0EqyMnQrtKs6E2i9RhXk5tAiSrcaAWuvhSCjMsl3hzc=",
+        "rotated_v2_pubkey_b64": "oJql9HpnWYAv+VX43C0qFKXJnSO+l/hkEn/5ODRVpPA=",
+        "recovered_v3_pubkey_b64": "F8t5+ytBIPKx7GXkGY1uCLKOgT/rAeSkAIObheGAgM4=",
+        "genesis_quorum_set_sha256": "6eee6ffc8fcabb7b80411e821b3cefb6328841afb3901b47cc552f6be7aca581",
+        "synced_entry_count": 6,
         "duplicate_target_replay_rejected": true,
         "active_kek_dependent_retire_rejected": true,
         "retired_wit_v1_rejected": true,
@@ -961,6 +977,120 @@
         "cross_tenant_finalize_rejected": true,
         "sqlite_strict_mirror_parity": true,
         "node_and_pg_ed25519_chain_verified": true
+      }
+    },
+    {
+      "vector_id": "CTV-WIT-12",
+      "suite": "WITNESS_TEMPORAL_BOUNDARY",
+      "governing_spec": "ADR-CAND-12 / ADR-CAND-27 / AUDIT-P5-01",
+      "description": "Authoritative RDBMS clock_timestamp() (tanpopo.db_unix_now_ms + SQLite unixepoch subsec) blocks caller timestamp backdating on expired absolute/idle sessions, >900s stale MFA, future-MFA anomaly, expired PATs, expired Four-Eyes change requests, [-300s,+60s] skew violations, and >24h/>8h session TTLs with 0 sequence consumption",
+      "registered": true,
+      "structurally_validated": true,
+      "reference_oracle_verified": false,
+      "executable_contract_verified": true,
+      "verification_method": "EXECUTABLE_SQL_CONTRACT",
+      "production_runtime_verified": false,
+      "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
+      "input": {
+        "expired_abs_session_token": "tok_session_org1_exp_abs_0123456789abcdef01",
+        "expired_idle_session_token": "tok_session_org1_exp_idle_0123456789abcdef0",
+        "stale_mfa_session_token": "tok_session_org1_stale_mfa_0123456789abcdef",
+        "future_mfa_session_token": "tok_session_org1_future_mfa_0123456789abcde",
+        "expired_pat_token": "pat_tp_org1_expired_0123456789abcdef01234567",
+        "backdated_occurred_offset_ms": -120000,
+        "past_skew_violation_offset_ms": -400000,
+        "future_skew_violation_offset_ms": 120000,
+        "excessive_tenant_session_ttl_ms": 90000000
+      },
+      "expected_output": {
+        "expired_abs_backdate_rejected": true,
+        "expired_idle_stage_and_finalize_rejected": true,
+        "stale_mfa_backdate_rejected": true,
+        "future_mfa_anomaly_rejected": true,
+        "expired_pat_stage_and_locator_rejected": true,
+        "expired_acr_backdate_pg_and_sqlite_rejected": true,
+        "skew_bounds_pg_and_sqlite_rejected": true,
+        "excessive_session_ttl_pg_and_sqlite_rejected": true,
+        "sequence_consumed": 0
+      }
+    },
+    {
+      "vector_id": "CTV-WIT-13",
+      "suite": "WITNESS_CRYPTO_GOVERNANCE",
+      "governing_spec": "ADR-CAND-12 / ADR-CAND-27 / AUDIT-P5-02",
+      "description": "Zero runtime-role EXECUTE grants on ed25519_*/db_unix_now_ms, hard domain/step bounds on modp_pow & scalar_mult, kernel proconfig timeouts on all 16 SECURITY DEFINER functions, <=8 quorum & [8]A!=O torsion rejection, and runtime DELETE revocation + WORM triggers on legal_hold_matters/custodians/vault_kek_registry",
+      "registered": true,
+      "structurally_validated": true,
+      "reference_oracle_verified": false,
+      "executable_contract_verified": true,
+      "verification_method": "EXECUTABLE_SQL_CONTRACT",
+      "production_runtime_verified": false,
+      "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
+      "input": {
+        "probed_runtime_roles": [
+          "tanpopo_dp_app",
+          "tanpopo_cp_tenant_app",
+          "tanpopo_cp_ops_app"
+        ],
+        "oversized_quorum_count": 9,
+        "identity_torsion_pubkey_b64": "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+        "protected_non_deletable_tables": [
+          "tanpopo.legal_hold_matters",
+          "tanpopo.legal_hold_custodians",
+          "tanpopo.vault_kek_registry",
+          "tanpopo.admin_sessions",
+          "tanpopo.admin_change_requests",
+          "tanpopo.audit_chain_heads"
+        ]
+      },
+      "expected_output": {
+        "runtime_crypto_and_clock_execute_grants": 0,
+        "runtime_direct_crypto_call_sqlstate": "42501",
+        "modp_and_scalar_domain_overflow_sqlstate": "22003",
+        "definer_timeout_proconfig_count": 16,
+        "runtime_role_timeout_guardrail_count": 3,
+        "oversized_quorum_rejected": true,
+        "torsion_pubkey_rejected": true,
+        "protected_tables_runtime_delete_blocked_count": 6,
+        "worm_legal_hold_and_kek_resurrection_blocked_both_engines": true
+      }
+    },
+    {
+      "vector_id": "CTV-WIT-14",
+      "suite": "WITNESS_LOCALE_CANONICALIZATION",
+      "governing_spec": "ADR-CAND-27 / RFC 8785 / RFC 4648 \u00a73.5 / AUDIT-P5-03",
+      "description": "Cross-locale quorum key-set SHA-256 & emergency cosignature ordering match bit-for-bit across PostgreSQL 16 LC_COLLATE=C, LC_COLLATE=en_US.UTF-8, SQLite STRICT, and Node JCS; duplicate/unsorted/missing quorum keys, non-canonical Base64 trailing bits, and whitespace/reordered/duplicate-key JCS TEXT rejected",
+      "registered": true,
+      "structurally_validated": true,
+      "reference_oracle_verified": true,
+      "executable_contract_verified": true,
+      "verification_method": "EXECUTABLE_SQL_AND_REFERENCE_ORACLE",
+      "production_runtime_verified": false,
+      "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
+      "input": {
+        "instance_id": "inst_teep04_locale_01",
+        "wit_genesis_seed_hex": "5151515151515151515151515151515151515151515151515151515151515151",
+        "wit_recovered_seed_hex": "5252525252525252525252525252525252525252525252525252525252525252",
+        "collation_adversarial_quorum_seeds_hex": [
+          "100e41599dde6992a05c73eb82b21fcbd07e167301b3733876630f743ac28ac5",
+          "7a639ace008822156a61d686b1e960a022b814f50617888d491257251ba7f4e5",
+          "6dea6707261c0c7c6f5e889735d4e8a801306af323b23103f3dafb4ff8be8d0e"
+        ],
+        "non_canonical_pubkey_b64": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB=",
+        "non_canonical_sig_b64": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB==",
+        "whitespace_jcs_text": "{ }",
+        "duplicate_key_jcs_text": "{\"new_ed25519_key_id\":\"wit_evil\",\"new_ed25519_key_id\":\"wit_v4\",\"new_ed25519_pubkey_b64\":\"IBLLkMpg6OXY2vZuInLSIz4EhtVX6MZhQe2JIBd9frc=\"}"
+      },
+      "expected_output": {
+        "verified_instance_id": "inst_teep04_locale_01",
+        "genesis_pubkey_b64": "wFDFY3pE+oYp//PMzOIwDLNipj2Z2V/FQUUmb0MyRFo=",
+        "recovered_pubkey_b64": "IBLLkMpg6OXY2vZuInLSIz4EhtVX6MZhQe2JIBd9frc=",
+        "canonical_ascii_quorum_set_sha256": "66edaaa257cb5f5d1f9b7059aa66697da0a434cb30bf8d8e7055b7294ef7bf85",
+        "c_and_utf8_locale_genesis_and_recovery_sha256_identical": true,
+        "sqlite_and_node_oracle_sha256_identical": true,
+        "duplicate_unsorted_or_missing_quorum_rejected": true,
+        "non_canonical_base64_trailing_bits_rejected_both_engines": true,
+        "whitespace_reordered_and_duplicate_key_jcs_text_rejected": true
       }
     },
     {
@@ -1010,7 +1140,8 @@
       },
       "expected_output": {
         "blocked": true,
-        "sqlstate": "42501"
+        "sqlstate": "42501",
+        "spoof_guc_active_in_session": true
       }
     },
     {
@@ -1154,6 +1285,9 @@
       },
       "expected_output": {
         "compile_accepted": false,
+        "widened_regions": [
+          "US"
+        ],
         "runtime_decision": "DENY",
         "error_code": "policy_relaxation_forbidden",
         "http_status": 422
@@ -1189,7 +1323,11 @@
       "expected_output": {
         "http_status": 400,
         "jsonrpc_code": -32020,
-        "error_code": "mcp_header_mismatch"
+        "error_code": "mcp_header_mismatch",
+        "jsonrpc_id": 1,
+        "mismatched_fields": [
+          "Mcp-Name"
+        ]
       }
     },
     {
@@ -1248,7 +1386,9 @@
         "classification": "SUSPECTED_RUG_PULL_HIGH_RISK",
         "state": "DRIFT_QUARANTINED",
         "http_status": 409,
-        "error_code": "mcp_schema_drift_quarantined"
+        "error_code": "mcp_schema_drift_quarantined",
+        "quarantined_tool_name": "search_kb",
+        "live_description_sha256": "82d6c74fe082ef07dcf21d4b5bbe59d247a805e0fdf83ee542bed1db7983c0d3"
       }
     },
     {
@@ -1259,8 +1399,8 @@
       "registered": true,
       "structurally_validated": true,
       "reference_oracle_verified": true,
-      "executable_contract_verified": false,
-      "verification_method": "REFERENCE_SPEC_MODEL_ORACLE",
+      "executable_contract_verified": true,
+      "verification_method": "EXECUTABLE_OPENAPI_AND_REFERENCE_ORACLE",
       "production_runtime_verified": false,
       "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
       "input": {
@@ -1281,7 +1421,9 @@
         "legacy_error_code": "a2a_pre_ga_endpoint_retired",
         "discovery_in_dataplane_openapi": true,
         "replacement_in_dataplane_openapi": true,
-        "agent_card_jws_verified": true
+        "agent_card_jws_verified": true,
+        "signer_pubkey_b64": "IVL40Zt5HSRFMkLhXy6rbLfP+ntqXtMAl5YOBpiB2xI=",
+        "agent_card_jws_payload_sha256": "75d031b0d74bd5d2abfb55651cc7a898ac2a80514c9bfac01caba0485aacd756"
       }
     },
     {
@@ -1311,7 +1453,10 @@
           "delegation_depth_exceeded",
           "zero_sub_budget_hold_forbidden"
         ],
-        "upstream_bytes_sent": 0
+        "upstream_bytes_sent": 0,
+        "cycle_detected": true,
+        "hop_headroom_remaining": 2,
+        "chain_digest_sha256": "0ffbd6e8563560f64ec066d075b6db60b44e3f3197a143bc88f15a09655454ec"
       }
     },
     {
@@ -1337,7 +1482,8 @@
       "expected_output": {
         "projects_sqlstate": "42501",
         "organizations_rows_visible": 0,
-        "principals_org_rows_visible": 0
+        "principals_org_rows_visible": 0,
+        "spoofed_org_guc_observed": "org_test1"
       }
     },
     {
@@ -1532,6 +1678,8 @@
         }
       },
       "expected_output": {
+        "cosig_0_valid": true,
+        "cosig_1_valid": false,
         "schema_valid": false,
         "error_code": "fleet_courier_replay_or_audience_mismatch"
       }

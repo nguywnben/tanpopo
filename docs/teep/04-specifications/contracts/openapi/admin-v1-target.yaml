@@ -3564,6 +3564,7 @@ components:
           pattern: ^[a-f0-9]{64}$
         ed25519_sig_b64:
           type: string
+          pattern: ^[A-Za-z0-9+/]{85}[AQgw]==$
     InvoiceReconciliationResource:
       type: object
       required:
@@ -4417,6 +4418,7 @@ components:
                 const: Ed25519
               sig_b64:
                 type: string
+                pattern: ^[A-Za-z0-9+/]{85}[AQgw]==$
         signature:
           type: object
           additionalProperties: false
@@ -4432,6 +4434,7 @@ components:
               const: Ed25519
             sig_b64:
               type: string
+              pattern: ^[A-Za-z0-9+/]{85}[AQgw]==$
     FleetCourierImportReceipt:
       type: object
       additionalProperties: false

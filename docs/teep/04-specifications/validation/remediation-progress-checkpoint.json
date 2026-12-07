@@ -1,7 +1,7 @@
 {
   "mission": "TEEP-04",
-  "remediation_pass": "PASS_5_COMPREHENSIVE_ARCHITECTURAL_AND_SPECIFICATION_REMEDIATION",
-  "base_commit_on_develop": "fb11ac041ae8205e8c3c220b292787ac43ba207e",
+  "remediation_pass": "PASS_6_SYSTEMIC_ARCHITECTURE_AND_ASSURANCE_REMEDIATION",
+  "base_commit_on_develop": "505de1bd5840678dd89188a9e931dc22b6a4923b",
   "upstream_main_commit": "032e7d5d742134833abd0eb85aa262da8ea39d69",
   "execution_mode": "DIRECT_CARBON_ONLY_ZERO_SUBAGENTS",
   "governance_invariants": {
@@ -11,42 +11,18 @@
     "rc9_frozen_production_untouched": true,
     "teep05_started": false,
     "tds_wave_w5b_visual_identity_locked": false,
+    "ratified_adr_change_required": false,
     "rr_t04_rev_01_status": "OPEN",
     "rr_t04_ctv_01_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
     "gate_rel_07_status": "BLOCKED"
   },
+  "meta_root_cause_diagnosis": "Pass 4A->Pass 5 incrementally pushed procedural authz, cryptography, and JSON canonicalization into SQL/PLpgSQL without conducting a systemic RDBMS boundary audit across (1) clock authority (trusting caller p_occurred_at_ms/p_now_ms instead of RDBMS clock_timestamp()), (2) cryptographic CPU/timeout/ACL governance (exposing internal ed25519_* primitives to runtime roles, unbounded quorum arrays, and DELETE on WORM/lifecycle tables), (3) cross-locale collation & JCS/Base64 canonicalization (relying on default LC_COLLATE ORDER BY and JSONB tree equality instead of COLLATE 'C', canonical RFC 4648 trailing-bit bijection, and byte-exact UTF-8 JCS TEXT), and (4) execution-traced conformance & counterfactual input-sensitivity proof (copying static metadata booleans and using decorative reads / .to_plain() without leaf-perturbation sensitivity runs).",
   "checkpoints": {
-    "CP0_FORENSIC_ROOT_CAUSE_AND_DESIGN": "COMPLETED",
-    "CP1_DUAL_ENGINE_WITNESS_CRYPTO_AND_SIBLING_BOUNDARIES": "COMPLETED",
-    "CP2_58_VECTOR_INPUT_DRIVEN_CONFORMANCE_AND_ZERO_HARDCODED_COUNTERS": "COMPLETED",
-    "CP3_HISTORICAL_EVIDENCE_SEARCH_AND_5D_REASSESSMENT": "COMPLETED",
-    "CP4_HERMETIC_VALIDATOR_REPRODUCIBILITY_AND_CROSS_DOC_SYNC": "COMPLETED",
-    "CP5_SELF_AUDIT_REGRESSION_COMMIT_PUSH_AND_CI_VERIFICATION": "COMPLETED"
-  },
-  "verified_evidence": {
-    "pure_plpgsql_rfc8032_ed25519_verifier": {
-      "rfc8032_tv1_empty_msg": true,
-      "rfc8032_tv2_0x72_msg": true,
-      "node_crypto_domain_separated_jcs": true,
-      "one_bit_flipped_sig_rejected": true,
-      "wrong_pubkey_rejected": true,
-      "malleable_s_plus_l_rejected": true,
-      "small_order_torsion_pubkey_rejected": true,
-      "measured_avg_ms_per_verify_pg16": 34.24
-    },
-    "conformance_four_axis_execution": {
-      "registered_count": 58,
-      "structural_validation_count": 58,
-      "executable_contract_verification_count": 33,
-      "reference_oracle_verification_count": 40,
-      "production_runtime_verification_count": 0,
-      "unread_input_keys_total": 0,
-      "partial_expected_output_matches": 0,
-      "negative_mutation_self_check_passed": true
-    },
-    "hermetic_external_auditor_simulation": {
-      "empty_home_and_overridden_git_env_passed": true,
-      "root_uid0_postgres_drop_supported": true
-    }
+    "CP6_0_SYSTEMIC_ROOT_CAUSE_AND_TRADEOFF_ANALYSIS": "COMPLETED",
+    "CP6_1_TEMPORAL_CRYPTO_GOVERNANCE_PRIVILEGE_AND_CANONICALIZATION_CONTRACTS": "COMPLETED",
+    "CP6_2_EXECUTION_TRACED_CONFORMANCE_AND_COUNTERFACTUAL_INPUT_SENSITIVITY": "COMPLETED",
+    "CP6_3_CROSS_DOCUMENT_ADR_SPEC_AND_LEDGER_SYNCHRONIZATION": "COMPLETED",
+    "CP6_4_ISOLATED_MULTI_LOCALE_REPRODUCIBILITY_AND_REGRESSION_VERIFICATION": "COMPLETED",
+    "CP6_5_COMMIT_PUSH_CI_AND_GATE_HANDOFF": "COMPLETED"
   }
 }

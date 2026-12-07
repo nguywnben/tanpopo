@@ -1012,9 +1012,9 @@
       "severity": "HIGH",
       "status": "OPEN",
       "epistemic_class": "POST_REMEDIATION_SELF_VERIFIED_ONLY",
-      "title": "Independent fresh-context post-remediation re-verification of TEEP-04 specification & contract deltas (GPT6-LUNA-T04-01..04, Pass 5 DB-boundary Ed25519/preimage remediation, 4-axis conformance overhaul, and 5-dimension reassessment of unrecovered pre-compaction transcripts)",
-      "baseline_evidence": "Independent GPT-6 Luna audit & re-verification (at 680a5701 and fb11ac04) returned REQUEST_CHANGES; 5 pre-compaction subagent transcript items remain permanently absent on disk post-compaction (CRITICAL-03, REQ-03, REQ-04, OPT-02, OPT-03 \u2014 recorded transparently in DOC-15 without fabrication and covered by a full 5-dimension Carbon reassessment); Pass-5 remediation executed sequentially by Carbon only per Founder directive.",
-      "target_specification_coverage": "All remediations programmatically verified via hermetic validate_teep04.py (live PG16 tanpopo.ed25519_verify_rfc8032 + SHA-256 caller preimage + FORCE RLS + SQLite 3 STRICT + Ajv 2020-12 + openapi-typescript + 100% input-driven conformance execution); independent fresh-context re-audit remains REQUIRED before TEEP-04 gate approval / TEEP-05 intake.",
+      "title": "Independent fresh-context post-remediation re-verification of TEEP-04 specification & contract deltas (GPT6-LUNA-T04-01..04, AUDIT-P5-01..04 Pass-6 systemic temporal/crypto/locale/conformance remediation, and 5-dimension reassessment of unrecovered pre-compaction transcripts)",
+      "baseline_evidence": "Independent GPT-6 Luna audits (at 680a5701, fb11ac04, and 505de1bd) returned REQUEST_CHANGES; 5 pre-compaction subagent transcript items remain permanently absent on disk post-compaction (CRITICAL-03, REQ-03, REQ-04, OPT-02, OPT-03 — recorded transparently in DOC-15 without fabrication and covered by a full 5-dimension Carbon reassessment); Pass-6 systemic remediation executed sequentially by Carbon only per Founder directive.",
+      "target_specification_coverage": "All remediations programmatically verified via hermetic multi-locale validate_teep04.py (dual LC_COLLATE=C & en_US.UTF-8 PG16 + authoritative db_unix_now_ms() + private bounded tanpopo.ed25519_* + SHA-256 caller preimage + FORCE RLS + SQLite 3 STRICT + Ajv 2020-12 + openapi-typescript + 61/61 execution-traced conformance vectors & 301/301 counterfactual leaf perturbations); independent fresh-context re-audit remains REQUIRED before TEEP-04 gate approval / TEEP-05 intake.",
       "required_verification_gate": "TEEP-04 Specification Review Gate Independent Re-Audit"
     },
     {
@@ -1023,8 +1023,8 @@
       "severity": "HIGH",
       "status": "OPEN_UNVERIFIED_IN_PRODUCTION",
       "epistemic_class": "SPECIFICATION_CONTRACT_AND_ORACLE_VERIFIED_0_PRODUCTION_RUNTIME",
-      "title": "Production Go/React/Wasm/Valkey/PostgreSQL runtime execution of all 58 TEEP-04 conformance vectors (CTV-*) and all 480 SCEN-E acceptance scenarios (AC-*)",
-      "baseline_evidence": "At TEEP-04 Specification Review Gate, 58/58 CTV-* vectors pass structural_validation, 33/58 pass executable_contract_verification against live PG16/SQLite STRICT/Ajv contracts, and 40/58 pass reference_oracle_verification, while 0/58 CTV-* and 0/480 SCEN-E AC-* are verified against production Go/React binaries because frozen RC9 (ac9ae87a) is untouched (GPT6-LUNA-T04-02).",
+      "title": "Production Go/React/Wasm/Valkey/PostgreSQL runtime execution of all 61 TEEP-04 conformance vectors (CTV-*) and all 480 SCEN-E acceptance scenarios (AC-*)",
+      "baseline_evidence": "At TEEP-04 Specification Review Gate, 61/61 CTV-* vectors pass actual_execution_coverage (with 301/301 causally sensitive input leaves), 37/61 pass executable_contract_verification against live PG16/SQLite STRICT/Ajv/OpenAPI contracts, and 38/61 pass reference_model_verification (14 dual), while 0/61 CTV-* and 0/480 SCEN-E AC-* are verified against production Go/React binaries because frozen RC9 (ac9ae87a) is untouched (GPT6-LUNA-T04-02, AUDIT-P5-04).",
       "target_specification_coverage": "Tracked with per-vector production_runtime_verified=false and per-AC runtime_verification_status='UNVERIFIED_IN_PRODUCTION_RUNTIME_PENDING_TEEP05' across conformance-test-vectors.json, conformance-execution-report.json, and specification-acceptance-criteria.json.",
       "required_verification_gate": "Post-TEEP-05 Implementation Waves & Full v1.0.0 QA-005 Certification Gate"
     },
