@@ -268,6 +268,12 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # TEEP-04 Pass 9 (RA-01): full history so checkpoint ancestry
+          # verification (merge-base --is-ancestor) can see every verified
+          # baseline commit. A depth-1 checkout makes historical objects
+          # unreachable and the consistency gate fails closed.
+          fetch-depth: 0
 
       - name: Setup Go 1.24
         uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5

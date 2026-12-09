@@ -7,7 +7,7 @@
       "commit_sha": "ac9ae87a68f095203de82968ac5d08729e33a531",
       "role": "FROZEN_RC9_IMPLEMENTATION_BASELINE",
       "reachable_from_head": true,
-      "description": "Unsigned RC9 \u2014 BASELINE_STABLE (57 SQLite / PG migrations; NOT release-certified; QA-005 incomplete)"
+      "description": "Unsigned RC9 — BASELINE_STABLE (57 SQLite / PG migrations; NOT release-certified; QA-005 incomplete)"
     },
     {
       "commit_sha": "5ee28dc0cfd95aa990c3fbe878beadffed3b9b6f",
@@ -110,9 +110,21 @@
       "role": "TEEP_04_PASS_7_INDEPENDENT_PRELIMINARY_VERIFICATION_TARGET",
       "reachable_from_head": true,
       "description": "Pass-7 verification-harness hardening commit on develop subject to Independent Preliminary Verification (verdict READY_FOR_FINAL_AUDIT with confirmed findings AUDIT-PV71-01 MEDIUM, AUDIT-PV71-02..03 LOW; RR-T04-REV-01 OPEN; GATE-REL-07 BLOCKED)"
+    },
+    {
+      "commit_sha": "29ec0f79b8cb6a010b26e5483a6825152b40f7bb",
+      "role": "TEEP_04_PASS_7_1_FINAL_AUDIT_TARGET",
+      "reachable_from_head": true,
+      "description": "Pass-7.1 targeted remediation commit on develop audited by the Final Independent Specification Audit (verdict REQUEST_CHANGES: AF-01 LOW, AF-02 LOW, AF-03 NIT; RR-T04-REV-01 OPEN; GATE-REL-07 BLOCKED)"
+    },
+    {
+      "commit_sha": "6968212756219df9bcbe3402fedc1e12bd2dc786",
+      "role": "TEEP_04_PASS_8_REAUDIT_TARGET",
+      "reachable_from_head": true,
+      "description": "Pass-8 final-audit remediation commit on develop audited by the Pass 8 Independent Specification Re-audit (verdict REQUEST_CHANGES: RA-01 HIGH, RA-02..04 LOW, RA-05 NIT; RR-T04-REV-01 OPEN; GATE-REL-07 BLOCKED)"
     }
   ],
-  "finding_count": 53,
+  "finding_count": 61,
   "provenance_breakdown": {
     "COMMITTED_CODE_ANNOTATION_AT_680A5701": 10,
     "RECOVERED_FROM_COMMITTED_CODE_ANNOTATIONS_NOT_VERBATIM_TRANSCRIPT": 15,
@@ -127,7 +139,9 @@
     "CARBON_PASS_5_5D_REASSESSMENT": 2,
     "INDEPENDENT_REAUDIT_FINDING_AT_505DE1BD": 4,
     "INDEPENDENT_REAUDIT_FINDING_AT_8ED585B0": 2,
-    "INDEPENDENT_PRELIMINARY_VERIFICATION_AT_BF7FE8C5": 3
+    "INDEPENDENT_PRELIMINARY_VERIFICATION_AT_BF7FE8C5": 3,
+    "FINAL_INDEPENDENT_AUDIT_AT_29EC0F79": 3,
+    "PASS_8_INDEPENDENT_REAUDIT_AT_69682127": 5
   },
   "findings": [
     {
@@ -302,7 +316,7 @@
       "severity": "REQUIRED",
       "provenance_class": "RECOVERED_FROM_COMMITTED_CODE_ANNOTATIONS_NOT_VERBATIM_TRANSCRIPT",
       "resolution_status": "REMEDIATED_AT_680A5701_PENDING_INDEPENDENT_REAUDIT",
-      "finding_summary": "RFC 9728 \u00a73.1 path-appended MCP Protected Resource Metadata routes (/.well-known/oauth-protected-resource/mcp & /{serverSlug}) and tenant-namespaced SAML 2.0 / SCIM RFC 7644 / Device Poll schemas.",
+      "finding_summary": "RFC 9728 §3.1 path-appended MCP Protected Resource Metadata routes (/.well-known/oauth-protected-resource/mcp & /{serverSlug}) and tenant-namespaced SAML 2.0 / SCIM RFC 7644 / Device Poll schemas.",
       "remediation_summary": "Added path-appended RFC 9728 endpoints to dataplane-v1-target.yaml and tenant-namespaced /admin/v1/auth/saml/{orgSlug}/{idpSlug}/* + SCIM/Device schemas to admin-v1-target.yaml.",
       "evidence_locations": "10-OPENAPI-CONTROL-AND-DATA-PLANE-SPECIFICATION.md, contracts/openapi/{admin-v1-target,dataplane-v1-target}.yaml"
     },
@@ -496,7 +510,7 @@
     {
       "finding_id": "SEC-T04-10",
       "review_pass": "PASS_3_CARBON_SEQUENTIAL_SELF_AUDIT",
-      "reviewer": "Gemini 4 Carbon High (Self-Audit \u2014 NOT Independent Review)",
+      "reviewer": "Gemini 4 Carbon High (Self-Audit — NOT Independent Review)",
       "severity": "MEDIUM",
       "provenance_class": "CARBON_SELF_AUDIT_AT_680A5701",
       "resolution_status": "REMEDIATED_AT_680A5701_PENDING_INDEPENDENT_REAUDIT",
@@ -507,29 +521,29 @@
     {
       "finding_id": "GPT6-LUNA-T04-01",
       "review_pass": "PASS_4A_INDEPENDENT_GPT6_LUNA_AUDIT",
-      "reviewer": "GPT-6 Luna (Independent Auditor \u2014 PR #53 @ 680a5701)",
+      "reviewer": "GPT-6 Luna (Independent Auditor — PR #53 @ 680a5701)",
       "severity": "CRITICAL",
       "provenance_class": "ORIGINAL_INDEPENDENT_AUDIT_REQUEST_CHANGES",
       "resolution_status": "SUPERSEDED_BY_PASS_5_DB_BOUNDARY_REMEDIATION",
       "finding_summary": "Tenant Witness Authorization at 680a5701 omitted witness_org_digest binding, RBAC/Four-Eyes/target-fence/5D-Legal-Hold checks, key lineage, and seeded dummy 'AA==' signatures.",
-      "remediation_summary": "Initial Pass-4A remediation (fb11ac04) added digest binding & RBAC/Four-Eyes/hold gates but relied on Node pre-stage Ed25519 verification, spoofable app.* GUCs, and direct cp_ops_app writes \u2014 fully remediated at the PostgreSQL RDBMS trust boundary in Pass 5 (see GPT6-LUNA-T04-01-REVERIFY).",
+      "remediation_summary": "Initial Pass-4A remediation (fb11ac04) added digest binding & RBAC/Four-Eyes/hold gates but relied on Node pre-stage Ed25519 verification, spoofable app.* GUCs, and direct cp_ops_app writes — fully remediated at the PostgreSQL RDBMS trust boundary in Pass 5 (see GPT6-LUNA-T04-01-REVERIFY).",
       "evidence_locations": "contracts/sql/{sqlite_strict_v1_target,postgres16_rls_v1_target}.sql, validation/validate_teep04.py"
     },
     {
       "finding_id": "GPT6-LUNA-T04-02",
       "review_pass": "PASS_4A_INDEPENDENT_GPT6_LUNA_AUDIT",
-      "reviewer": "GPT-6 Luna (Independent Auditor \u2014 PR #53 @ 680a5701)",
+      "reviewer": "GPT-6 Luna (Independent Auditor — PR #53 @ 680a5701)",
       "severity": "HIGH",
       "provenance_class": "ORIGINAL_INDEPENDENT_AUDIT_REQUEST_CHANGES",
       "resolution_status": "SUPERSEDED_BY_PASS_5_FOUR_AXIS_CONFORMANCE_OVERHAUL",
       "finding_summary": "Conformance Validation Coverage at 680a5701 executed only 12/53 vectors and conflated specification checks with production runtime verification.",
-      "remediation_summary": "Initial Pass-4A remediation (fb11ac04) separated production_runtime_verified=0 but retained hardcoded runner inputs, partial expected_output checks, and hardcoded counters \u2014 fully remediated in Pass 5 (see GPT6-LUNA-T04-02-REVERIFY).",
+      "remediation_summary": "Initial Pass-4A remediation (fb11ac04) separated production_runtime_verified=0 but retained hardcoded runner inputs, partial expected_output checks, and hardcoded counters — fully remediated in Pass 5 (see GPT6-LUNA-T04-02-REVERIFY).",
       "evidence_locations": "data/conformance-test-vectors.json, validation/conformance-execution-report.json, validation/validate_teep04.py"
     },
     {
       "finding_id": "GPT6-LUNA-T04-03",
       "review_pass": "PASS_4A_INDEPENDENT_GPT6_LUNA_AUDIT",
-      "reviewer": "GPT-6 Luna (Independent Auditor \u2014 PR #53 @ 680a5701)",
+      "reviewer": "GPT-6 Luna (Independent Auditor — PR #53 @ 680a5701)",
       "severity": "HIGH",
       "provenance_class": "ORIGINAL_INDEPENDENT_AUDIT_REQUEST_CHANGES",
       "resolution_status": "SUPERSEDED_BY_PASS_5_FORENSIC_AND_5D_REASSESSMENT",
@@ -540,29 +554,29 @@
     {
       "finding_id": "GPT6-LUNA-T04-04",
       "review_pass": "PASS_4A_INDEPENDENT_GPT6_LUNA_AUDIT",
-      "reviewer": "GPT-6 Luna (Independent Auditor \u2014 PR #53 @ 680a5701 & fb11ac04)",
+      "reviewer": "GPT-6 Luna (Independent Auditor — PR #53 @ 680a5701 & fb11ac04)",
       "severity": "MEDIUM",
       "provenance_class": "INDEPENDENT_REVERIFICATION_PASS_AT_FB11AC04",
       "resolution_status": "VERIFIED_PASS_BY_GPT6_LUNA_PRESERVED_IN_PASS_5",
-      "finding_summary": "Witness Transaction Locking Terminology: 'lock-free' prose conflicted with Step 1 transaction-scoped pg_advisory_xact_lock(7482910455182901) / SQLite BEGIN IMMEDIATE, and DOC-09 \u00a74.1 omitted Level 7 lock order.",
-      "remediation_summary": "Synchronized '3-Step Split-Transaction Crash-Safe Commit Protocol' and Level (7) Terminal Leaf Lock pg_advisory_xact_lock(7482910455182901) across all architecture & spec docs \u2014 confirmed PASS by Independent Luna Re-verification at fb11ac04 and preserved without regression in Pass 5.",
+      "finding_summary": "Witness Transaction Locking Terminology: 'lock-free' prose conflicted with Step 1 transaction-scoped pg_advisory_xact_lock(7482910455182901) / SQLite BEGIN IMMEDIATE, and DOC-09 §4.1 omitted Level 7 lock order.",
+      "remediation_summary": "Synchronized '3-Step Split-Transaction Crash-Safe Commit Protocol' and Level (7) Terminal Leaf Lock pg_advisory_xact_lock(7482910455182901) across all architecture & spec docs — confirmed PASS by Independent Luna Re-verification at fb11ac04 and preserved without regression in Pass 5.",
       "evidence_locations": "docs/teep/03-architecture/12-ADR-REGISTER/ADR-CAND-27-OUT-OF-BAND-ERASURE-TOMBSTONE-WITNESS-JOURNAL.md, 04-SPEC-DOM-08-TO-11-OBSERVABILITY-SECURITY-IAM-AND-GOVERNANCE.md, 09-DATA-STORAGE-DUAL-ENGINE-DDL-AND-MIGRATION-SPECIFICATION.md"
     },
     {
       "finding_id": "GPT6-LUNA-T04-01-REVERIFY",
       "review_pass": "PASS_4B_INDEPENDENT_LUNA_REVERIFICATION",
-      "reviewer": "GPT-6 Luna (Independent Re-Verification \u2014 PR #53 @ fb11ac04)",
+      "reviewer": "GPT-6 Luna (Independent Re-Verification — PR #53 @ fb11ac04)",
       "severity": "CRITICAL",
       "provenance_class": "INDEPENDENT_REVERIFICATION_FAIL_AT_FB11AC04",
       "resolution_status": "REMEDIATED_BY_CARBON_PASS_5_PENDING_INDEPENDENT_REAUDIT",
       "finding_summary": "FAIL at fb11ac04: PostgreSQL database trust boundary checked only 64-byte Base64 length (accepting arbitrary 64-byte non-signatures when SQL was called directly), trusted caller-settable session GUCs app.current_org_id / app.current_principal_id on shared tanpopo_cp_tenant_app, and left direct INSERT/UPDATE grants on tombstone_witness_entries to tanpopo_cp_ops_app.",
-      "remediation_summary": "Implemented pure PL/pgSQL tanpopo.ed25519_verify_rfc8032 (RFC 8032 \u00a75.1.7 strict 0<=S<L + [8]A!=O, zero C extensions), enforced SHA-256 caller credential preimage (p_caller_raw_token against admin_sessions/admin_api_tokens digests) + <=900s Step-Up MFA + 3-way GUC/actor match, revoked direct INSERT/UPDATE/DELETE on tombstone_witness_entries from ALL runtime roles (dp_app, cp_tenant_app, cp_ops_app), added Definers 15 & 16 + trg_tombstone_witness_chain_insert, and live-verified direct SQL rejection of bit-flipped, wrong-key, malleable S+L, bad-PoP, and GUC-spoofed attempts with 0 sequence consumption.",
+      "remediation_summary": "Implemented pure PL/pgSQL tanpopo.ed25519_verify_rfc8032 (RFC 8032 §5.1.7 strict 0<=S<L + [8]A!=O, zero C extensions), enforced SHA-256 caller credential preimage (p_caller_raw_token against admin_sessions/admin_api_tokens digests) + <=900s Step-Up MFA + 3-way GUC/actor match, revoked direct INSERT/UPDATE/DELETE on tombstone_witness_entries from ALL runtime roles (dp_app, cp_tenant_app, cp_ops_app), added Definers 15 & 16 + trg_tombstone_witness_chain_insert, and live-verified direct SQL rejection of bit-flipped, wrong-key, malleable S+L, bad-PoP, and GUC-spoofed attempts with 0 sequence consumption.",
       "evidence_locations": "contracts/sql/{postgres16_rls_v1_target,sqlite_strict_v1_target}.sql, 04-SPEC-DOM-08-TO-11-OBSERVABILITY-SECURITY-IAM-AND-GOVERNANCE.md, 09-DATA-STORAGE-DUAL-ENGINE-DDL-AND-MIGRATION-SPECIFICATION.md, validation/validate_teep04.py (CTV-WIT-07..11)"
     },
     {
       "finding_id": "GPT6-LUNA-T04-02-REVERIFY",
       "review_pass": "PASS_4B_INDEPENDENT_LUNA_REVERIFICATION",
-      "reviewer": "GPT-6 Luna (Independent Re-Verification \u2014 PR #53 @ fb11ac04)",
+      "reviewer": "GPT-6 Luna (Independent Re-Verification — PR #53 @ fb11ac04)",
       "severity": "HIGH",
       "provenance_class": "INDEPENDENT_REVERIFICATION_PARTIAL_AT_FB11AC04",
       "resolution_status": "REMEDIATED_BY_CARBON_PASS_5_PENDING_INDEPENDENT_REAUDIT",
@@ -573,7 +587,7 @@
     {
       "finding_id": "GPT6-LUNA-T04-03-REVERIFY",
       "review_pass": "PASS_4B_INDEPENDENT_LUNA_REVERIFICATION",
-      "reviewer": "GPT-6 Luna (Independent Re-Verification \u2014 PR #53 @ fb11ac04)",
+      "reviewer": "GPT-6 Luna (Independent Re-Verification — PR #53 @ fb11ac04)",
       "severity": "HIGH",
       "provenance_class": "INDEPENDENT_REVERIFICATION_PARTIAL_AT_FB11AC04",
       "resolution_status": "REMEDIATED_BY_CARBON_PASS_5_PENDING_INDEPENDENT_REAUDIT",
@@ -584,18 +598,18 @@
     {
       "finding_id": "GPT6-LUNA-T04-05-REPRO",
       "review_pass": "PASS_4B_INDEPENDENT_LUNA_REVERIFICATION",
-      "reviewer": "GPT-6 Luna (Independent Re-Verification \u2014 PR #53 @ fb11ac04)",
+      "reviewer": "GPT-6 Luna (Independent Re-Verification — PR #53 @ fb11ac04)",
       "severity": "MEDIUM",
       "provenance_class": "INDEPENDENT_REVERIFICATION_FINDING_AT_FB11AC04",
       "resolution_status": "REMEDIATED_BY_CARBON_PASS_5_PENDING_INDEPENDENT_REAUDIT",
-      "finding_summary": "Validator Reproducibility at fb11ac04: local non-GitHub-Actions runs checked git var GIT_AUTHOR_IDENT / GIT_COMMITTER_IDENT against Nguy\u1ec5n C\u00f4ng Ben, failing on independent auditor clones with different or unset local git config, and ephemeral PG16 initdb lacked root-container privilege drop.",
+      "finding_summary": "Validator Reproducibility at fb11ac04: local non-GitHub-Actions runs checked git var GIT_AUTHOR_IDENT / GIT_COMMITTER_IDENT against Nguyễn Công Ben, failing on independent auditor clones with different or unset local git config, and ephemeral PG16 initdb lacked root-container privilege drop.",
       "remediation_summary": "Changed default validate_teep04.py git check to verify committed 032e7d5d..HEAD commit history (100% reproducible on any auditor clone regardless of local git config), gated working-tree git var check behind --require-local-git-identity / TANPOPO_ENFORCE_LOCAL_GIT_IDENTITY=1, and added automatic postgres user drop when os.geteuid() == 0.",
       "evidence_locations": "validation/validate_teep04.py, 15-REVIEW-EVIDENCE-ACCEPTANCE-CRITERIA-AND-AUDIT-LINEAGE.md"
     },
     {
       "finding_id": "CARBON-REASSESS-T04-01",
       "review_pass": "PASS_5_CARBON_5D_SURFACE_REASSESSMENT",
-      "reviewer": "Gemini 4 Carbon (Self-Audit During 5D Reassessment \u2014 NOT Independent Review)",
+      "reviewer": "Gemini 4 Carbon (Self-Audit During 5D Reassessment — NOT Independent Review)",
       "severity": "HIGH",
       "provenance_class": "CARBON_PASS_5_5D_REASSESSMENT",
       "resolution_status": "REMEDIATED_BY_CARBON_PASS_5_PENDING_INDEPENDENT_REAUDIT",
@@ -606,7 +620,7 @@
     {
       "finding_id": "CARBON-REASSESS-T04-02",
       "review_pass": "PASS_5_CARBON_5D_SURFACE_REASSESSMENT",
-      "reviewer": "Gemini 4 Carbon (Self-Audit During 5D Reassessment \u2014 NOT Independent Review)",
+      "reviewer": "Gemini 4 Carbon (Self-Audit During 5D Reassessment — NOT Independent Review)",
       "severity": "MEDIUM",
       "provenance_class": "CARBON_PASS_5_5D_REASSESSMENT",
       "resolution_status": "REMEDIATED_BY_CARBON_PASS_5_PENDING_INDEPENDENT_REAUDIT",
@@ -617,7 +631,7 @@
     {
       "finding_id": "AUDIT-P5-01",
       "review_pass": "PASS_5B_INDEPENDENT_LUNA_REAUDIT",
-      "reviewer": "GPT-6 Luna (Independent Re-Audit \u2014 PR #53 @ 505de1bd)",
+      "reviewer": "GPT-6 Luna (Independent Re-Audit — PR #53 @ 505de1bd)",
       "severity": "HIGH",
       "provenance_class": "INDEPENDENT_REAUDIT_FINDING_AT_505DE1BD",
       "resolution_status": "REMEDIATED_BY_CARBON_PASS_6_PENDING_INDEPENDENT_LUNA_REAUDIT",
@@ -628,7 +642,7 @@
     {
       "finding_id": "AUDIT-P5-02",
       "review_pass": "PASS_5B_INDEPENDENT_LUNA_REAUDIT",
-      "reviewer": "GPT-6 Luna (Independent Re-Audit \u2014 PR #53 @ 505de1bd)",
+      "reviewer": "GPT-6 Luna (Independent Re-Audit — PR #53 @ 505de1bd)",
       "severity": "HIGH",
       "provenance_class": "INDEPENDENT_REAUDIT_FINDING_AT_505DE1BD",
       "resolution_status": "REMEDIATED_BY_CARBON_PASS_6_PENDING_INDEPENDENT_LUNA_REAUDIT",
@@ -639,18 +653,18 @@
     {
       "finding_id": "AUDIT-P5-03",
       "review_pass": "PASS_5B_INDEPENDENT_LUNA_REAUDIT",
-      "reviewer": "GPT-6 Luna (Independent Re-Audit \u2014 PR #53 @ 505de1bd)",
+      "reviewer": "GPT-6 Luna (Independent Re-Audit — PR #53 @ 505de1bd)",
       "severity": "HIGH",
       "provenance_class": "INDEPENDENT_REAUDIT_FINDING_AT_505DE1BD",
       "resolution_status": "REMEDIATED_BY_CARBON_PASS_6_PENDING_INDEPENDENT_LUNA_REAUDIT",
-      "finding_summary": "Canonicalization & quorum key-set hash at 505de1bd relied on database default LC_COLLATE ORDER BY (causing '+'/'/' vs alphanumeric Base64 sort divergence between LC_COLLATE=C and en_US.UTF-8!), accepted JSONB parameters (silently stripping whitespace, reordering keys, and collapsing duplicate JSON keys before JCS check), allowed optional Genesis quorum list, omitted prev_entry_sha256 in emergency quorum cosignature preimages, and permitted non-zero RFC 4648 \u00a73.5 Base64 trailing bits.",
-      "remediation_summary": "Enforced explicit COLLATE 'C' across all quorum/cosignature sorting & comparisons, switched Definers #14 & #15 to p_payload_jcs_text TEXT with byte-exact UTF-8 canonical comparison, required mandatory 2..8 COLLATE 'C'-sorted root_recovery_quorum_pubkeys in Genesis + COLLATE 'C' prev_entry_sha256-bound emergency cosignatures, tightened all 8 SQL tables + OpenAPI + JSON Schemas to canonical RFC 4648 \u00a73.5 Base64 regexes, and verified bit-identical hashes across live PG16 LC_COLLATE=C, PG16 en_US.UTF-8, SQLite STRICT, and Node JCS (verified in CTV-WIT-14).",
+      "finding_summary": "Canonicalization & quorum key-set hash at 505de1bd relied on database default LC_COLLATE ORDER BY (causing '+'/'/' vs alphanumeric Base64 sort divergence between LC_COLLATE=C and en_US.UTF-8!), accepted JSONB parameters (silently stripping whitespace, reordering keys, and collapsing duplicate JSON keys before JCS check), allowed optional Genesis quorum list, omitted prev_entry_sha256 in emergency quorum cosignature preimages, and permitted non-zero RFC 4648 §3.5 Base64 trailing bits.",
+      "remediation_summary": "Enforced explicit COLLATE 'C' across all quorum/cosignature sorting & comparisons, switched Definers #14 & #15 to p_payload_jcs_text TEXT with byte-exact UTF-8 canonical comparison, required mandatory 2..8 COLLATE 'C'-sorted root_recovery_quorum_pubkeys in Genesis + COLLATE 'C' prev_entry_sha256-bound emergency cosignatures, tightened all 8 SQL tables + OpenAPI + JSON Schemas to canonical RFC 4648 §3.5 Base64 regexes, and verified bit-identical hashes across live PG16 LC_COLLATE=C, PG16 en_US.UTF-8, SQLite STRICT, and Node JCS (verified in CTV-WIT-14).",
       "evidence_locations": "contracts/sql/{postgres16_rls_v1_target,sqlite_strict_v1_target}.sql, contracts/schemas/{tpkg-merkle-manifest-v1.1,rate-card-v3-and-courier-v1}.schema.json, contracts/openapi/admin-v1-target.yaml, docs/teep/03-architecture/12-ADR-REGISTER/ADR-CAND-27-OUT-OF-BAND-ERASURE-TOMBSTONE-WITNESS-JOURNAL.md, validation/sql_conformance_runner.py (CTV-WIT-14)"
     },
     {
       "finding_id": "AUDIT-P5-04",
       "review_pass": "PASS_5B_INDEPENDENT_LUNA_REAUDIT",
-      "reviewer": "GPT-6 Luna (Independent Re-Audit \u2014 PR #53 @ 505de1bd)",
+      "reviewer": "GPT-6 Luna (Independent Re-Audit — PR #53 @ 505de1bd)",
       "severity": "MEDIUM",
       "provenance_class": "INDEPENDENT_REAUDIT_FINDING_AT_505DE1BD",
       "resolution_status": "REMEDIATED_BY_CARBON_PASS_6_PENDING_INDEPENDENT_LUNA_REAUDIT",
@@ -661,7 +675,7 @@
     {
       "finding_id": "AUDIT-P6-01",
       "review_pass": "PASS_6B_INDEPENDENT_LUNA_REAUDIT",
-      "reviewer": "GPT-6 Luna (Independent Re-Audit \u2014 PR #53 @ 8ed585b0)",
+      "reviewer": "GPT-6 Luna (Independent Re-Audit — PR #53 @ 8ed585b0)",
       "severity": "HIGH",
       "provenance_class": "INDEPENDENT_REAUDIT_FINDING_AT_8ED585B0",
       "resolution_status": "REMEDIATED_BY_CARBON_PASS_7_PENDING_INDEPENDENT_LUNA_REAUDIT",
@@ -672,7 +686,7 @@
     {
       "finding_id": "AUDIT-P6-02",
       "review_pass": "PASS_6B_INDEPENDENT_LUNA_REAUDIT",
-      "reviewer": "GPT-6 Luna (Independent Re-Audit \u2014 PR #53 @ 8ed585b0)",
+      "reviewer": "GPT-6 Luna (Independent Re-Audit — PR #53 @ 8ed585b0)",
       "severity": "MEDIUM",
       "provenance_class": "INDEPENDENT_REAUDIT_FINDING_AT_8ED585B0",
       "resolution_status": "REMEDIATED_BY_CARBON_PASS_7_PENDING_INDEPENDENT_LUNA_REAUDIT",
@@ -712,6 +726,94 @@
       "finding_summary": "multi_locale_utf8_collation_verified and divergent_collation_pair_verified were hardcoded True literals, and CTV-WIT-14 glibc_match defaulted True when no glibc locale DB existed (musl), presenting a vacuous truth under a glibc-suggesting name without per-backend qualification.",
       "remediation_summary": "Both summary flags are now computed from measured setup sorts (LC_COLLATE=C false vs ICU en-US true, fail-closed before summary construction) with the glibc leg recorded as runtime-only _collation_evidence (byte-stable across musl/glibc rendered artifacts); glibc_match vacuous-true is explicit and commented as applying only when no glibc DB exists on host, with the ICU leg measured every run.",
       "evidence_locations": "validation/sql_conformance_runner.py (setup collation sorts/_collation_evidence, computed sql_summary flags, CTV-WIT-14 glibc_match), validation/remediation-progress-checkpoint.json (per-backend run matrix)"
+    },
+    {
+      "finding_id": "AF-01",
+      "review_pass": "PASS_7_1_FINAL_INDEPENDENT_AUDIT",
+      "reviewer": "Final Independent Specification Audit (fresh-context, PR #53 @ 29ec0f79)",
+      "severity": "LOW",
+      "provenance_class": "FINAL_INDEPENDENT_AUDIT_AT_29EC0F79",
+      "resolution_status": "REMEDIATED_BY_PASS_8_REGISTERED_IN_PASS_9_PENDING_INDEPENDENT_REAUDIT",
+      "finding_summary": "Verification harness assumed POSIX at import/exec boundaries (unconditional pwd import in sql_conformance_runner.py, POSIX .bin shim exec for openapi-typescript, locale-codepage decoding of git identity output, locale-mode NodeWorker pipes, POSIX-only libpq/PG-binary discovery), breaking clean-checkout reproducibility on Windows.",
+      "remediation_summary": "Pass 8: guarded pwd import with non-POSIX fallback; openapi-typescript invoked via node cli.js on all platforms; explicit UTF-8 decoding + NFC-normalized identity comparison; NodeWorker pinned to utf-8; %ProgramFiles%/PostgreSQL libpq discovery added. Live-PG leg remains fail-closed when prerequisites are absent. Registered in the authoritative ledger by Pass 9.",
+      "evidence_locations": "validation/sql_conformance_runner.py (guarded pwd import), validation/validate_teep04.py (node cli.js invocation, utf-8/NFC identity), validation/conformance_engine.py (libpq.dll discovery, NodeWorker encoding)"
+    },
+    {
+      "finding_id": "AF-02",
+      "review_pass": "PASS_7_1_FINAL_INDEPENDENT_AUDIT",
+      "reviewer": "Final Independent Specification Audit (fresh-context, PR #53 @ 29ec0f79)",
+      "severity": "LOW",
+      "provenance_class": "FINAL_INDEPENDENT_AUDIT_AT_29EC0F79",
+      "resolution_status": "REMEDIATED_BY_PASS_8_REGISTERED_IN_PASS_9_PENDING_INDEPENDENT_REAUDIT",
+      "finding_summary": "DOC-15 header counts and the §1 checkpoint table were hand-maintained prose updated per pass in different places (Pass 7.1 left the header at 50 findings / 9 passes / 17 SHAs and omitted bf7fe8c5 from §1), so prose drift survived review.",
+      "remediation_summary": "Pass 8: header and §1 corrected and an executable anti-drift consistency gate installed in CI Stage 2. Pass 9: gate extended with golden counts, ledger-derived AF/RA disposition sets and true ancestry semantics; AF-01..03 registered in the authoritative §4 ledger.",
+      "evidence_locations": "15-REVIEW-EVIDENCE-ACCEPTANCE-CRITERIA-AND-AUDIT-LINEAGE.md (§6, §6.1), validation/check_teep04_consistency.py, .github/workflows/ci.yml (Stage 2)"
+    },
+    {
+      "finding_id": "AF-03",
+      "review_pass": "PASS_7_1_FINAL_INDEPENDENT_AUDIT",
+      "reviewer": "Final Independent Specification Audit (fresh-context, PR #53 @ 29ec0f79)",
+      "severity": "NIT",
+      "provenance_class": "FINAL_INDEPENDENT_AUDIT_AT_29EC0F79",
+      "resolution_status": "REMEDIATED_BY_PASS_8_REGISTERED_IN_PASS_9_PENDING_INDEPENDENT_REAUDIT",
+      "finding_summary": "CSV registers lacked a shared strict serialization contract (capitalized True/False booleans in canonical-error-catalog.csv; _json-suffixed payload columns in conformance-test-vectors.csv diverging from JSON key names).",
+      "remediation_summary": "Pass 8: serialization contract fixed package-wide (lowercase true/false booleans, semicolon-joined lists, JSON-text payloads under JSON key names, LC derived count columns) with validator updated in lockstep. Pass 9 adds boolean-schema, homogeneous-type and unambiguous-encoding enforcement.",
+      "evidence_locations": "data/canonical-error-catalog.csv, data/conformance-test-vectors.csv, validation/validate_teep04.py (CTV parity input/expected_output), validation/check_teep04_consistency.py"
+    },
+    {
+      "finding_id": "RA-01",
+      "review_pass": "PASS_8_INDEPENDENT_REAUDIT",
+      "reviewer": "Pass 8 Independent Specification Re-audit (fresh-context, PR #53 @ 69682127)",
+      "severity": "HIGH",
+      "provenance_class": "PASS_8_INDEPENDENT_REAUDIT_AT_69682127",
+      "resolution_status": "REMEDIATED_BY_PASS_9_PENDING_INDEPENDENT_REAUDIT",
+      "finding_summary": "CI Stage 2 red at 69682127: the Pass 8 consistency gate verified checkpoint reachability via git cat-file object existence, which fails for all 18 historical checkpoints in the default depth-1 actions/checkout. CI run 48302148483 log proves the validator --check-summary-sync sub-step passed and the gate sub-step failed on 18 missing checkpoint objects; the Pass 8 handoff CI-PASS claim came from a stale previous-head check snapshot.",
+      "remediation_summary": "Pass 9: true ancestry semantics (object exists, is a commit, and merge-base --is-ancestor passes against HEAD) with fail-closed UNVERIFIED_SHALLOW diagnostics for shallow checkouts; CI Stage 2 checkout pinned to fetch-depth: 0; clean-checkout procedure updated. Unverified evidence is never reported as PASS.",
+      "evidence_locations": ".github/workflows/ci.yml (Stage 2 fetch-depth: 0), validation/check_teep04_consistency.py (git_checkpoint_error, git_is_shallow), CI run 48302148483 Stage 2 log @ 69682127"
+    },
+    {
+      "finding_id": "RA-02",
+      "review_pass": "PASS_8_INDEPENDENT_REAUDIT",
+      "reviewer": "Pass 8 Independent Specification Re-audit (fresh-context, PR #53 @ 69682127)",
+      "severity": "LOW",
+      "provenance_class": "PASS_8_INDEPENDENT_REAUDIT_AT_69682127",
+      "resolution_status": "REMEDIATED_BY_PASS_9_PENDING_INDEPENDENT_REAUDIT",
+      "finding_summary": "Consistency checker collapsed rows into dicts by id with no golden counts, so duplicate-id appends and dual-side row deletions applied to both serializations passed undetected (contradicting the DOC-15 §6.1 fail-on-drift claim); top-level count fields such as error_count were ignored.",
+      "remediation_summary": "Pass 9: unique-identity enforcement on both serializations, golden row counts per register, top-level count-field recomputation (including traceability distinct counts), CTV five-way axis goldens, and cross-register invariants (LC forbidden codes subset of error catalog; traceability AC/LC unions equal register id sets).",
+      "evidence_locations": "validation/check_teep04_consistency.py (EXPECTED_ROW_COUNTS, check_golden_counts, check_top_level_counts, duplicate-id detection)"
+    },
+    {
+      "finding_id": "RA-03",
+      "review_pass": "PASS_8_INDEPENDENT_REAUDIT",
+      "reviewer": "Pass 8 Independent Specification Re-audit (fresh-context, PR #53 @ 69682127)",
+      "severity": "LOW",
+      "provenance_class": "PASS_8_INDEPENDENT_REAUDIT_AT_69682127",
+      "resolution_status": "REMEDIATED_BY_PASS_9_PENDING_INDEPENDENT_REAUDIT",
+      "finding_summary": "git_reachable proved only object existence in the ODB, not ancestry: a dangling non-ancestor commit passed the gate, while DOC-15 §1 claimed Reachable-From-HEAD / Ancestor=true semantics that were never actually verified.",
+      "remediation_summary": "Pass 9: ancestry defined as commit-type check plus merge-base --is-ancestor <sha> HEAD; missing objects classified UNVERIFIED_SHALLOW in shallow checkouts versus unreachable in full checkouts, both fail-closed with precise diagnostics; dangling-commit rejection covered by the committed end-to-end scratch mutation suite.",
+      "evidence_locations": "validation/check_teep04_consistency.py (git_checkpoint_error, git_is_shallow), validation/consistency_e2e_tests.py"
+    },
+    {
+      "finding_id": "RA-04",
+      "review_pass": "PASS_8_INDEPENDENT_REAUDIT",
+      "reviewer": "Pass 8 Independent Specification Re-audit (fresh-context, PR #53 @ 69682127)",
+      "severity": "LOW",
+      "provenance_class": "PASS_8_INDEPENDENT_REAUDIT_AT_69682127",
+      "resolution_status": "REMEDIATED_BY_PASS_9_PENDING_INDEPENDENT_REAUDIT",
+      "finding_summary": "AF-01..03 were externalized from the Complete §4 register (recorded only in DOC-15 §6 and the checkpoint JSON) and the §1 chain excluded audited commits 29ec0f79 and 69682127; the gate hardcoded the AF id set, fragmenting finding accounting across artifacts.",
+      "remediation_summary": "Pass 9: authoritative register completed to 61 findings (53 historical + AF-01..03 + RA-01..05) across ledger JSON/CSV and DOC-15 §1/§4/§6/SS7 with provenance, severity, dispositions, evidence references, audit checkpoints and per-row reviewer attribution preserved; §1 chain extended to 20 checkpoints; gate derives AF/RA sets from ledger id prefixes with no hardcoded finding sets; validation artifacts regenerated to the true counts.",
+      "evidence_locations": "data/review-findings-and-evidence-ledger.json, data/review-findings-and-evidence-ledger.csv, 15-REVIEW-EVIDENCE-ACCEPTANCE-CRITERIA-AND-AUDIT-LINEAGE.md (§1, §4, §6, SS7), validation/check_teep04_consistency.py (derived AF/RA sets)"
+    },
+    {
+      "finding_id": "RA-05",
+      "review_pass": "PASS_8_INDEPENDENT_REAUDIT",
+      "reviewer": "Pass 8 Independent Specification Re-audit (fresh-context, PR #53 @ 69682127)",
+      "severity": "NIT",
+      "provenance_class": "PASS_8_INDEPENDENT_REAUDIT_AT_69682127",
+      "resolution_status": "REMEDIATED_BY_PASS_9_PENDING_INDEPENDENT_REAUDIT",
+      "finding_summary": "Checker robustness gaps: semicolon list-join ambiguity, bool/string type collision, dict values compared through a repr fallback, uncaught tracebacks on missing files, §4 parser blind to non-backticked rows, and CRLF scan excluding .github/workflows/ci.yml and AGENTS.md.",
+      "remediation_summary": "Pass 9: boolean field schema plus homogeneous field-type enforcement; unambiguous-encoding invariant for list elements (no separator/escape/edge-whitespace); generic JSON payload parity for any nested field; ConsistencyLoadError clean diagnostics instead of tracebacks; strict §4 row-count accounting; CRLF scope extended to ci.yml and AGENTS.md; expanded --self-test suite (16 cases) and a committed end-to-end scratch mutation suite.",
+      "evidence_locations": "validation/check_teep04_consistency.py (BOOL_FIELDS, ConsistencyLoadError, parse_doc15_finding_rows), validation/consistency_e2e_tests.py"
     }
   ]
 }

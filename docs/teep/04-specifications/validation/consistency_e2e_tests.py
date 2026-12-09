@@ -1,0 +1,234 @@
+#!/usr/bin/env python3
+# Copyright 2026 The Tanpopo Authors. Licensed under Apache-2.0.
+"""TEEP-04 consistency-gate end-to-end adversarial mutation suite (Pass 9).
+
+Clones this repository into temporary scratch directories (full history via
+``git clone --shared`` and a depth-1 shallow clone via ``file://``), runs
+``validation/check_teep04_consistency.py`` against the pristine scratch
+trees, then applies one tamper class at a time and requires the gate to
+reject it. The repository under test is never modified; all mutations
+happen on scratch clones that are deleted on exit.
+
+Usage (from a full-history checkout, Python >= 3.11, git on PATH):
+
+    python3 docs/teep/04-specifications/validation/consistency_e2e_tests.py
+
+Exit code 0 iff every scenario behaves as expected.
+"""
+
+from __future__ import annotations
+
+import csv
+import json
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[4]
+SPEC_REL = "docs/teep/04-specifications"
+GATE_REL = f"{SPEC_REL}/validation/check_teep04_consistency.py"
+ERR_REL = f"{SPEC_REL}/data/canonical-error-catalog"
+ACC_REL = f"{SPEC_REL}/data/specification-acceptance-criteria"
+CTV_REL = f"{SPEC_REL}/data/conformance-test-vectors"
+LEDGER_REL = f"{SPEC_REL}/data/review-findings-and-evidence-ledger"
+DOC15_REL = f"{SPEC_REL}/15-REVIEW-EVIDENCE-ACCEPTANCE-CRITERIA-AND-AUDIT-LINEAGE.md"
+
+RESULTS: list[tuple[str, bool, str]] = []
+
+
+def record(name: str, ok: bool, detail: str = "") -> None:
+    RESULTS.append((name, ok, detail))
+    print(f"{name}: {'PASS' if ok else 'FAIL'} {detail}", flush=True)
+
+
+def run_gate(clone: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, str(clone / GATE_REL), "--self-test"],
+        cwd=str(clone), capture_output=True, text=True, encoding="utf-8", timeout=600, check=False,
+    )
+
+
+def restore(clone: Path) -> None:
+    subprocess.run(["git", "-C", str(clone), "checkout", "--", "."], capture_output=True, check=False)
+    subprocess.run(["git", "-C", str(clone), "clean", "-fd"], capture_output=True, check=False)
+
+
+def read_json(p: Path) -> dict:
+    return json.loads(p.read_text(encoding="utf-8"))
+
+
+def write_json(p: Path, doc: dict) -> None:
+    p.write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+
+
+def edit_csv(p: Path, fn) -> None:
+    with p.open(encoding="utf-8", newline="") as fh:
+        rows = list(csv.DictReader(fh))
+        fields = list(rows[0].keys())
+    fn(rows)
+    with p.open("w", encoding="utf-8", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=fields, lineterminator="\n")
+        w.writeheader()
+        w.writerows(rows)
+
+
+def expect_reject(clone: Path, name: str, needle: str | None = None) -> None:
+    proc = run_gate(clone)
+    ok = proc.returncode != 0
+    if needle is not None:
+        ok = ok and needle in (proc.stdout + proc.stderr)
+    record(name, ok, f"(rc={proc.returncode})")
+    restore(clone)
+
+
+def main() -> int:
+    if subprocess.run(["git", "--version"], capture_output=True).returncode != 0:
+        print("git is required for the e2e suite", file=sys.stderr)
+        return 2
+    with tempfile.TemporaryDirectory(prefix="teep04-e2e-") as tmp:
+        tmp_p = Path(tmp)
+        full = tmp_p / "full"
+        shallow = tmp_p / "shallow"
+        subprocess.run(["git", "clone", "--shared", str(REPO_ROOT), str(full)], capture_output=True, check=True)
+        subprocess.run(
+            ["git", "clone", "--depth", "1", REPO_ROOT.as_uri(), str(shallow)],
+            capture_output=True, check=True,
+        )
+
+        # S0/S1: pristine clones. Full history must pass; shallow must fail
+        # closed with UNVERIFIED_SHALLOW (RA-01) and never PASS.
+        proc = run_gate(full)
+        record("S0_pristine_full_clone_passes", proc.returncode == 0, f"(rc={proc.returncode})")
+        proc = run_gate(shallow)
+        record(
+            "S1_shallow_clone_fails_closed_unverified",
+            proc.returncode != 0 and "UNVERIFIED_SHALLOW" in (proc.stdout + proc.stderr),
+            f"(rc={proc.returncode})",
+        )
+
+        # S2: duplicate id appended to BOTH serializations (RA-02).
+        jp, cp = full / f"{ERR_REL}.json", full / f"{ERR_REL}.csv"
+        doc = read_json(jp)
+        doc["errors"].append(dict(doc["errors"][0]))
+        write_json(jp, doc)
+        edit_csv(cp, lambda rows: rows.append(dict(rows[0])))
+        expect_reject(full, "S2_duplicate_id_both_serializations")
+
+        # S3: one row deleted from BOTH serializations (RA-02 dual-side deletion).
+        doc = read_json(jp)
+        removed = doc["errors"].pop(0)
+        write_json(jp, doc)
+        def delete_row(rows) -> None:
+            rows[:] = [r for r in rows if r["error_code"] != removed["error_code"]]
+
+        edit_csv(cp, delete_row)
+        expect_reject(full, "S3_dual_side_row_deletion")
+
+        # S4: bool swapped to string "true" in JSON only (RA-05 type collision).
+        doc = read_json(jp)
+        doc["errors"][0]["retryable"] = "true"
+        write_json(jp, doc)
+        expect_reject(full, "S4_bool_to_string_type_swap")
+
+        # S5: ambiguous semicolon list element (RA-05).
+        ap = full / f"{ACC_REL}.json"
+        doc = read_json(ap)
+
+        def poison(rows):
+            for r in rows:
+                for f, v in r.items():
+                    if isinstance(v, list) and v and isinstance(v[0], str):
+                        v.append("probe;semicolon")
+                        return
+            raise AssertionError("no string-list field found")
+
+        poison(doc["acceptance_criteria"])
+        write_json(ap, doc)
+        expect_reject(full, "S5_semicolon_list_element")
+
+        # S6: DOC-15 header count tamper (AF-02 class).
+        dp = full / DOC15_REL
+        orig = dp.read_text(encoding="utf-8")
+        dp.write_text(orig.replace("`61` audited findings", "`60` audited findings", 1), encoding="utf-8", newline="\n")
+        expect_reject(full, "S6_doc15_header_count_tamper")
+
+        # S7: injected non-backticked SS4 row (RA-05).
+        dp.write_text(orig.replace("## 5. Hermetic", "| FAKE-99 | PASS_X | LOW | X | Y | fake row | z | w |\n\n## 5. Hermetic", 1), encoding="utf-8", newline="\n")
+        expect_reject(full, "S7_s4_extra_row_no_backticks")
+
+        # S8: dropped backticks on a genuine SS4 row (RA-05).
+        dp.write_text(orig.replace("| `AF-01` | `PASS_7_1_FINAL_INDEPENDENT_AUDIT`", "| AF-01 | `PASS_7_1_FINAL_INDEPENDENT_AUDIT`", 1), encoding="utf-8", newline="\n")
+        expect_reject(full, "S8_s4_row_dropped_backticks")
+
+        # S9: dangling non-ancestor checkpoint present in BOTH ledger and
+        # DOC-15 SS1 (set equality holds; only ancestry can reject) (RA-03).
+        dangling_proc = subprocess.run(
+            ["git", "-C", str(full), "-c", "user.name=E2E Probe", "-c", "user.email=e2e@example.invalid",
+             "commit", "--allow-empty", "-m", "e2e-dangling-probe"],
+            capture_output=True, text=True, encoding="utf-8", check=False,
+        )
+        dangling = subprocess.run(
+            ["git", "-C", str(full), "rev-parse", "HEAD"], capture_output=True, text=True, encoding="utf-8"
+        ).stdout.strip()
+        subprocess.run(["git", "-C", str(full), "reset", "--hard", "HEAD~1"], capture_output=True, check=False)
+        old_sha = "bf7fe8c5563bf3ce905c4fc066063b4ee63f5ad2"
+        lp = full / f"{LEDGER_REL}.json"
+        doc = read_json(lp)
+        for row in doc["verified_git_checkpoints"]:
+            if row["commit_sha"] == old_sha:
+                row["commit_sha"] = dangling
+        write_json(lp, doc)
+        dp.write_text(orig.replace(old_sha, dangling, 1), encoding="utf-8", newline="\n")
+        expect_reject(full, "S9_dangling_nonancestor_checkpoint", needle="NOT an ancestor")
+        del dangling_proc
+
+        # S10: MAC status tamper in DOC-15 SS2.
+        dp.write_text(
+            orig.replace("`VERIFIED_BY_VALIDATE_TEEP04` | `data/specification-traceability-matrix.json",
+                         "`PENDING_REAUDIT` | `data/specification-traceability-matrix.json", 1),
+            encoding="utf-8", newline="\n")
+        expect_reject(full, "S10_mac_status_tamper")
+
+        # S11: missing register file must fail with a clean diagnostic (no traceback) (RA-05).
+        (full / f"{ERR_REL}.csv").unlink()
+        proc = run_gate(full)
+        combined = proc.stdout + proc.stderr
+        record(
+            "S11_missing_file_clean_diagnostic",
+            proc.returncode != 0 and "CONSISTENCY_ERROR" in combined and "Traceback" not in combined,
+            f"(rc={proc.returncode})",
+        )
+        restore(full)
+
+        # S12: CTV axis flipped in BOTH serializations (golden-axis drift, RA-02).
+        vp = full / f"{CTV_REL}.json"
+        doc = read_json(vp)
+        target = None
+        for v in doc["vectors"]:
+            if v.get("executable_contract_verified") is False:
+                v["executable_contract_verified"] = True
+                target = v["vector_id"]
+                break
+        assert target is not None
+        write_json(vp, doc)
+
+        def flip(rows):
+            for r in rows:
+                if r["vector_id"] == target:
+                    r["executable_contract_verified"] = "true"
+
+        edit_csv(full / f"{CTV_REL}.csv", flip)
+        expect_reject(full, "S12_ctv_axis_golden_drift")
+
+        # S13: final pristine state passes again after all restores.
+        proc = run_gate(full)
+        record("S13_pristine_after_restores_passes", proc.returncode == 0, f"(rc={proc.returncode})")
+
+    failed = [n for n, ok, _ in RESULTS if not ok]
+    print(f"E2E_SUMMARY total={len(RESULTS)} failed={failed}")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
