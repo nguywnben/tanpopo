@@ -1,11 +1,18 @@
 {
   "mission": "TEEP-04",
-  "remediation_ref": "AUDIT-P5-01..04 & GPT6-LUNA-T04-02 (Execution-Traced 5-Way Conformance & 100% Counterfactual Leaf-Sensitivity Report)",
+  "remediation_ref": "AUDIT-P6-01..02, AUDIT-P5-01..04 & GPT6-LUNA-T04-02 (Wire-Protocol Isolated 5-Way Conformance & Zero-Exception Counterfactual Sensitivity Report)",
   "harness_self_check": {
     "unread_dict_key_detection_verified": true,
     "unread_list_index_detection_verified": true,
     "expected_output_mutation_detection_verified": true,
-    "decorative_read_counterfactual_detection_verified": true
+    "decorative_read_counterfactual_detection_verified": true,
+    "counterfactual_harness_exception_rejection_verified": true,
+    "libpq_literal_error_payload_immunity_verified": true,
+    "libpq_open_tx_leak_detection_verified": true,
+    "libpq_failed_tx_and_role_reset_verified": true,
+    "sqlstate_firewall_non_business_error_rejection_verified": true,
+    "dsn_dbname_replacement_shapes_verified": true,
+    "shuffled_order_determinism_and_state_invariance_verified": true
   },
   "five_way_verification_distinction": {
     "intended_coverage_count": 61,
@@ -32,8 +39,10 @@
   "unread_input_keys_total": 0,
   "total_input_leaves_perturbed": 301,
   "causally_sensitive_input_leaves_verified": 301,
+  "counterfactual_harness_or_infra_exceptions": 0,
   "perturbation_unverified_leaf_count": 0,
   "partial_expected_output_matches": 0,
+  "shuffled_execution_order_determinism_verified": true,
   "vectors": [
     {
       "vector_id": "CTV-FIN-01",

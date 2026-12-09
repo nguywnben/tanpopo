@@ -12,7 +12,9 @@
     "frozen_rc9_production_untouched": true,
     "tp_imp_unit_count_unchanged": 47,
     "witness_lock_terminology_reconciled": true,
-    "zero_decorative_input_reads_enforced": true
+    "zero_decorative_input_reads_enforced": true,
+    "zero_trigger_disable_bypass_enforced": true,
+    "zero_counterfactual_exception_swallow_enforced": true
   },
   "markdown_links": {
     "teep_markdown_files_scanned": 140,
@@ -31,6 +33,8 @@
     "direct_runtime_witness_write_grants": 0,
     "in_db_plpgsql_ed25519_rfc8032_verified": true,
     "multi_locale_utf8_collation_verified": true,
+    "divergent_collation_pair_verified": true,
+    "zero_trigger_disable_isolation_verified": true,
     "witness_contiguous_seqs_verified": [
       1,
       2,
@@ -79,10 +83,12 @@
     "conformance_unread_input_keys": 0,
     "conformance_input_leaves_perturbed": 301,
     "conformance_causally_sensitive_leaves_verified": 301,
+    "conformance_counterfactual_exceptions": 0,
     "conformance_perturbation_unverified_leaves": 0,
     "conformance_partial_output_matches": 0,
+    "conformance_shuffled_order_determinism_verified": true,
     "historical_reassessment_dimensions_verified": 5,
-    "audited_review_findings_logged": 48,
+    "audited_review_findings_logged": 50,
     "open_assurance_obligations_preserved": 103,
     "premature_closures": 0,
     "rr_t04_rev_01_status": "OPEN",

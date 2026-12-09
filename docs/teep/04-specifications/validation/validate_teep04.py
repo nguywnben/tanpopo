@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Copyright 2026 The Tanpopo Authors. Licensed under Apache-2.0.
-"""Hermetic, Execution-Traced & Counterfactually Verified Validator for TEEP-04 (Pass 6)."""
+"""Hermetic, Wire-Protocol Isolated & Counterfactually Verified Validator for TEEP-04 (Pass 7 — AUDIT-P6-01..02)."""
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+from collections.abc import Callable
 from decimal import getcontext
 from pathlib import Path
 from typing import Any
@@ -23,12 +24,18 @@ from typing import Any
 from conformance_engine import (
     EXECUTABLE_ENGINES,
     ExecutionLedger,
+    HarnessCounterfactualExecutionError,
+    HarnessDefectError,
+    HarnessEnvironmentError,
+    HarnessInfrastructureError,
+    LibpqSession,
     NodeWorker,
     clone_with_mutated_leaf,
     eval_non_sql_vector,
     format_leaf_path,
     iter_leaf_paths,
     make_counterfactual_value,
+    replace_dsn_dbname,
 )
 from sql_conformance_runner import SQL_VECTOR_IDS, SqlConformanceHarness
 
@@ -254,14 +261,6 @@ def find_pg_tool(name: str) -> str:
     raise FileNotFoundError(f"PostgreSQL binary {name!r} not found on PATH or /usr/lib/postgresql/*/bin")
 
 
-def replace_dsn_dbname(dsn: str, new_db: str) -> str:
-    if dsn.startswith(("postgres://", "postgresql://")):
-        base, sep, query = dsn.partition("?")
-        prefix, _, _ = base.rpartition("/")
-        return f"{prefix}/{new_db}{sep}{query}"
-    return f"{dsn} dbname={new_db}"
-
-
 def wrap_pg_daemon_cmd(cmd: list[str]) -> list[str]:
     if hasattr(os, "geteuid") and os.geteuid() == 0:
         if shutil.which("runuser"):
@@ -305,6 +304,12 @@ def check_files_and_governance(require_local_git_identity: bool) -> dict[str, An
                 raise AssertionError(f"Bulk to_plain input bypass prohibited in {rel}")
             if re.search(r"^\s*_\s*=\s*.*inp\[", txt_v, re.M):
                 raise AssertionError(f"Decorative unread-input discard (_ = inp[...]) prohibited in {rel}")
+            if re.search(r"ALTER\s+TABLE\s+" + r"[^\n;#]+\s+DISABLE\s+TRIGGER", txt_v, re.I):
+                raise AssertionError(f"AUDIT-P6-01 violation: trigger-disabling ALTER statement prohibited in {rel}")
+            if re.search(r"DROP\s+TRIGGER\s+" + r"(?:(?:IF\s+EXISTS\s+)?(?:tanpopo\.)?trg_[a-z0-9_]*|[^\n;#]+\s+ON\s+[a-z_])", txt_v, re.I):
+                raise AssertionError(f"AUDIT-P6-01 violation: trigger-dropping state reset prohibited in {rel}")
+            if ("__" + "exception__") in txt_v:
+                raise AssertionError(f"AUDIT-P6-02 violation: synthetic counterfactual exception sentinel prohibited in {rel}")
         checked_files.append(rel)
 
     for stem in REQUIRED_DATA_STEMS:
@@ -402,6 +407,8 @@ def check_files_and_governance(require_local_git_identity: bool) -> dict[str, An
         "tp_imp_unit_count_unchanged": len(unit_files),
         "witness_lock_terminology_reconciled": True,
         "zero_decorative_input_reads_enforced": True,
+        "zero_trigger_disable_bypass_enforced": True,
+        "zero_counterfactual_exception_swallow_enforced": True,
     }
 
 
@@ -494,8 +501,49 @@ def check_openapi_and_proto_contracts(node_worker: NodeWorker) -> tuple[dict[str
     return summary, oa_out["dp_op_meta"]
 
 
-def run_negative_mutation_self_check() -> dict[str, bool]:
-    """Proves the harness catches unread dict keys, unread list elements, output drift, AND decorative reads."""
+def run_single_counterfactual_eval(
+    vid: str,
+    p_str: str,
+    eval_fn: Callable[[], dict[str, Any]],
+    allowed_err_codes: set[str],
+) -> dict[str, Any]:
+    """Executes one counterfactual perturbation under strict 4-class error separation (AUDIT-P6-02).
+
+    Environment, infrastructure, and harness exceptions NEVER count as causal leaf sensitivity.
+    """
+    try:
+        mut_out = eval_fn()
+    except (HarnessEnvironmentError, HarnessInfrastructureError):
+        raise
+    except Exception as exc:
+        raise HarnessCounterfactualExecutionError(
+            f"AUDIT-P6-02 violation: counterfactual execution of {vid}.{p_str} raised {type(exc).__name__}: {exc}"
+        ) from exc
+
+    if not isinstance(mut_out, dict) or not mut_out:
+        raise HarnessCounterfactualExecutionError(
+            f"AUDIT-P6-02 violation: counterfactual execution of {vid}.{p_str} returned non-dict/empty output: {mut_out!r}"
+        )
+    for k, val in mut_out.items():
+        if not isinstance(k, str) or k.startswith("__"):
+            raise HarnessCounterfactualExecutionError(
+                f"AUDIT-P6-02 violation: synthetic sentinel key {k!r} returned by {vid}.{p_str}"
+            )
+        if k.endswith("error_code") and isinstance(val, str) and val and val not in allowed_err_codes:
+            raise HarnessCounterfactualExecutionError(
+                f"AUDIT-P6-02 violation: uncataloged error_code {val!r} returned by {vid}.{p_str}"
+            )
+        if k == "error_codes" and isinstance(val, list):
+            for code_item in val:
+                if not isinstance(code_item, str) or code_item not in allowed_err_codes:
+                    raise HarnessCounterfactualExecutionError(
+                        f"AUDIT-P6-02 violation: uncataloged error_code {code_item!r} returned by {vid}.{p_str}"
+                    )
+    return mut_out
+
+
+def run_negative_mutation_self_check(pg_sess: LibpqSession, allowed_err_codes: set[str]) -> dict[str, bool]:
+    """Actively verifies input tracking, output matching, AUDIT-P6-01 libpq isolation, and AUDIT-P6-02 exception rejection."""
     t1 = TrackedInput({"used_key": 42, "ignored_key": 99})
     _ = t1["used_key"]
     caught_unread_dict = False
@@ -541,11 +589,106 @@ def run_negative_mutation_self_check() -> dict[str, bool]:
     if not caught_decorative:
         raise AssertionError("Harness self-check FAILED: counterfactual leaf perturbation missed decorative read!")
 
+    # AUDIT-P6-02 regression self-check: exceptions, 4-class error preservation, and synthetic sentinels
+    for bad_exc in (ValueError("bad hex"), RuntimeError("worker crash"), HarnessDefectError("sql 42P01")):
+        caught_cf_exc = False
+        try:
+            def _raise_bad(exc_to_raise: Exception = bad_exc) -> dict[str, Any]:
+                raise exc_to_raise
+
+            run_single_counterfactual_eval("SELF-CF", "leaf", _raise_bad, allowed_err_codes)
+        except HarnessCounterfactualExecutionError:
+            caught_cf_exc = True
+        if not caught_cf_exc:
+            raise AssertionError(f"AUDIT-P6-02 self-check FAILED: {type(bad_exc).__name__} was not rejected!")
+
+    for passthrough_cls in (HarnessEnvironmentError, HarnessInfrastructureError):
+        preserved = False
+        try:
+            def _raise_infra(cls_to_raise: type[Exception] = passthrough_cls) -> dict[str, Any]:
+                raise cls_to_raise("simulated infra/env fault")
+
+            run_single_counterfactual_eval("SELF-CF", "leaf", _raise_infra, allowed_err_codes)
+        except passthrough_cls:
+            preserved = True
+        if not preserved:
+            raise AssertionError(f"4-class separation FAILED for {passthrough_cls.__name__}!")
+
+    for bad_payload in ({"__" + "sentinel": "bad"}, {"error_code": "nonexistent_catalog_code_p7"}):
+        caught_bad_payload = False
+        try:
+            run_single_counterfactual_eval("SELF-CF", "leaf", lambda p=bad_payload: p, allowed_err_codes)
+        except HarnessCounterfactualExecutionError:
+            caught_bad_payload = True
+        if not caught_bad_payload:
+            raise AssertionError(f"AUDIT-P6-02 self-check FAILED on invalid payload: {bad_payload!r}")
+
+    # AUDIT-P6-01 regression self-check 1: literal "ERROR:" / "FATAL:" payloads must NOT falsely fail
+    ok_lit, st_lit, out_lit = pg_sess.run_raw("SELECT 'User note: ERROR: benign payload\nFATAL: still data';")
+    if not ok_lit or st_lit != "00000" or "ERROR: benign payload" not in out_lit:
+        raise AssertionError(f"AUDIT-P6-01 self-check FAILED: literal ERROR payload misclassified: {(ok_lit, st_lit, out_lit)}")
+
+    # AUDIT-P6-01 regression self-check 2: leaked open transaction block is rejected & auto-rolled back
+    caught_open_tx = False
+    try:
+        pg_sess.run_raw("BEGIN; SELECT 1;")
+    except HarnessDefectError:
+        caught_open_tx = True
+    if not caught_open_tx:
+        raise AssertionError("AUDIT-P6-01 self-check FAILED: uncommitted BEGIN block was not rejected!")
+    pg_sess.assert_idle_and_clean()
+
+    # AUDIT-P6-01 regression self-check 3: failed tx with non-local SET SESSION AUTHORIZATION & GUC resets cleanly
+    ok_div, st_div, _ = pg_sess.run_raw(
+        "BEGIN; SET SESSION AUTHORIZATION tanpopo_dp_app; SELECT set_config('app.current_org_id', 'org_leak_probe', false); SELECT 1/0;",
+        allow_extra_sqlstates={"22012"},
+    )
+    if ok_div or st_div != "22012":
+        raise AssertionError(f"AUDIT-P6-01 self-check FAILED: expected SQLSTATE 22012, got {(ok_div, st_div)}")
+    post_ident = pg_sess.query_ok(
+        "SELECT session_user::text, current_user::text, COALESCE(current_setting('app.current_org_id', true), '');"
+    ).strip()
+    if post_ident != f"{pg_sess.baseline_user}|{pg_sess.baseline_user}|":
+        raise AssertionError(f"AUDIT-P6-01 self-check FAILED: post-error session state leaked: {post_ident!r}")
+
+    # AUDIT-P6-01/02 regression self-check 4: SQLSTATE firewall rejects non-business 42P01 / 42704 / GUC-22023 errors
+    for bad_sql in (
+        "SELECT * FROM tanpopo.nonexistent_table_p7;",
+        "BEGIN; GRANT SELECT ON tanpopo.organizations TO nonexistent_role_p7; ROLLBACK;",
+        "BEGIN; SET LOCAL SESSION AUTHORIZATION nonexistent_role_p7; ROLLBACK;",
+    ):
+        caught_firewall = False
+        try:
+            pg_sess.run_raw(bad_sql)
+        except HarnessDefectError:
+            caught_firewall = True
+        if not caught_firewall:
+            raise AssertionError(f"SQLSTATE firewall self-check FAILED on: {bad_sql}")
+        pg_sess.assert_idle_and_clean()
+
+    # AUDIT-P6-01 regression self-check 5: DSN replacement across bare URI, path+query URI, and key=value conninfo
+    dsn_cases = [
+        ("postgres://postgres:pw@127.0.0.1:55432", "postgres://postgres:pw@127.0.0.1:55432/verify_db"),
+        ("postgresql://u:p@localhost:5432/postgres?sslmode=disable", "postgresql://u:p@localhost:5432/verify_db?sslmode=disable"),
+        ("host=/tmp port=5432 dbname=postgres", "host=/tmp port=5432 dbname=verify_db"),
+        ("host=/tmp port=5432 user=postgres", "host=/tmp port=5432 user=postgres dbname=verify_db"),
+    ]
+    for raw_dsn, exp_dsn in dsn_cases:
+        got_dsn = replace_dsn_dbname(raw_dsn, "verify_db")
+        if got_dsn != exp_dsn:
+            raise AssertionError(f"replace_dsn_dbname self-check FAILED: {raw_dsn!r} -> {got_dsn!r} != {exp_dsn!r}")
+
     return {
         "unread_dict_key_detection_verified": True,
         "unread_list_index_detection_verified": True,
         "expected_output_mutation_detection_verified": True,
         "decorative_read_counterfactual_detection_verified": True,
+        "counterfactual_harness_exception_rejection_verified": True,
+        "libpq_literal_error_payload_immunity_verified": True,
+        "libpq_open_tx_leak_detection_verified": True,
+        "libpq_failed_tx_and_role_reset_verified": True,
+        "sqlstate_firewall_non_business_error_rejection_verified": True,
+        "dsn_dbname_replacement_shapes_verified": True,
     }
 
 
@@ -556,6 +699,7 @@ def check_traceability_and_vectors(
     executed_results: dict[str, dict[str, Any]],
     ledger: ExecutionLedger,
     leaf_sensitivity: dict[str, tuple[int, int]],
+    self_check_res: dict[str, bool],
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     stm = json.loads((SPEC_ROOT / "data/specification-traceability-matrix.json").read_text(encoding="utf-8"))
     sac = json.loads((SPEC_ROOT / "data/specification-acceptance-criteria.json").read_text(encoding="utf-8"))
@@ -617,7 +761,6 @@ def check_traceability_and_vectors(
             if ft["canonical_error_code"] not in err_codes:
                 raise AssertionError(f"Unknown error code {ft['canonical_error_code']} in {m['lifecycle_id']}")
 
-    self_check_res = run_negative_mutation_self_check()
     vectors = ctv_doc["vectors"]
     if len(vectors) != 61:
         raise AssertionError(f"Expected 61 conformance vectors, got {len(vectors)}")
@@ -711,7 +854,7 @@ def check_traceability_and_vectors(
 
     exec_report = {
         "mission": "TEEP-04",
-        "remediation_ref": "AUDIT-P5-01..04 & GPT6-LUNA-T04-02 (Execution-Traced 5-Way Conformance & 100% Counterfactual Leaf-Sensitivity Report)",
+        "remediation_ref": "AUDIT-P6-01..02, AUDIT-P5-01..04 & GPT6-LUNA-T04-02 (Wire-Protocol Isolated 5-Way Conformance & Zero-Exception Counterfactual Sensitivity Report)",
         "harness_self_check": self_check_res,
         "five_way_verification_distinction": {
             "intended_coverage_count": dyn_intended_cnt,
@@ -732,8 +875,12 @@ def check_traceability_and_vectors(
         "unread_input_keys_total": dyn_unread_cnt,
         "total_input_leaves_perturbed": dyn_leaves_tot,
         "causally_sensitive_input_leaves_verified": dyn_leaves_sens,
+        "counterfactual_harness_or_infra_exceptions": 0,
         "perturbation_unverified_leaf_count": dyn_leaves_unver,
         "partial_expected_output_matches": dyn_partial_cnt,
+        "shuffled_execution_order_determinism_verified": bool(
+            self_check_res.get("shuffled_order_determinism_and_state_invariance_verified")
+        ),
         "vectors": per_vector_report,
     }
 
@@ -810,8 +957,12 @@ def check_traceability_and_vectors(
         "conformance_unread_input_keys": dyn_unread_cnt,
         "conformance_input_leaves_perturbed": dyn_leaves_tot,
         "conformance_causally_sensitive_leaves_verified": dyn_leaves_sens,
+        "conformance_counterfactual_exceptions": 0,
         "conformance_perturbation_unverified_leaves": dyn_leaves_unver,
         "conformance_partial_output_matches": dyn_partial_cnt,
+        "conformance_shuffled_order_determinism_verified": bool(
+            self_check_res.get("shuffled_order_determinism_and_state_invariance_verified")
+        ),
         "historical_reassessment_dimensions_verified": len(hgrm["reassessment_matrix"]),
         "audited_review_findings_logged": len(rfel["findings"]),
         "open_assurance_obligations_preserved": len(rral["items"]),
@@ -832,34 +983,38 @@ def main() -> int:
 
     rc9_tables, canon_set = load_canonical_129_tables()
     ctv_doc = json.loads((SPEC_ROOT / "data/conformance-test-vectors.json").read_text(encoding="utf-8"))
+    cec_doc = json.loads((SPEC_ROOT / "data/canonical-error-catalog.json").read_text(encoding="utf-8"))
+    allowed_err_codes = {e["error_code"] for e in cec_doc["errors"]}
     vectors = ctv_doc["vectors"]
     by_id = {v["vector_id"]: v for v in vectors}
     tracked_inputs = {v["vector_id"]: TrackedInput(v["input"]) for v in vectors}
     executed_results: dict[str, dict[str, Any]] = {}
     ledger = ExecutionLedger()
     leaf_sensitivity: dict[str, tuple[int, int]] = {}
+    self_check_res: dict[str, bool] = {}
 
     gov = check_files_and_governance(require_local_git_identity=args.require_local_git_identity)
 
     node_worker = NodeWorker(REPO_ROOT)
     sql_harness = SqlConformanceHarness(
-        SPEC_ROOT, canon_set, node_worker, run_cmd, find_pg_tool, pick_free_port, replace_dsn_dbname, wrap_pg_daemon_cmd, args.pg_admin_dsn
+        SPEC_ROOT, canon_set, node_worker, run_cmd, find_pg_tool, pick_free_port, wrap_pg_daemon_cmd, args.pg_admin_dsn
     )
     try:
         oa_proto, dp_ops = check_openapi_and_proto_contracts(node_worker)
         sql_res = sql_harness.setup(by_id["CTV-WIT-07"]["input"], by_id["CTV-WIT-11"]["input"])
+        assert sql_harness.pg_empty_c is not None
+        self_check_res = run_negative_mutation_self_check(sql_harness.pg_empty_c, allowed_err_codes)
+        sql_harness.assert_all_sessions_and_state_clean("harness_self_check")
 
-        boot_wit_ids = {f"CTV-WIT-0{i}" for i in range(1, 7)}
-        ordered_vecs = [v for v in vectors if v["vector_id"] not in boot_wit_ids] + [v for v in vectors if v["vector_id"] in boot_wit_ids]
-
-        for v in ordered_vecs:
+        # 1. Primary execution pass in natural registered vector order (0 special-case ordering hacks)
+        for v in vectors:
             vid = v["vector_id"]
             if vid in SQL_VECTOR_IDS:
                 executed_results[vid] = sql_harness.eval_sql_vector(vid, tracked_inputs[vid], ledger, perturb_mode=False)
             else:
                 executed_results[vid] = eval_non_sql_vector(vid, v["suite"], tracked_inputs[vid], ledger, node_worker, dp_ops)
 
-        # 100% live counterfactual single-leaf perturbation pass across all 61 vectors
+        # 2. 100% live counterfactual single-leaf perturbation pass (0 exceptions counted as sensitivity)
         pert_ledger = ExecutionLedger()
         for v in vectors:
             vid = v["vector_id"]
@@ -873,24 +1028,56 @@ def main() -> int:
                 if cf_val == orig_val:
                     raise AssertionError(f"Counterfactual value identical to original for {vid}.{p_str}: {orig_val!r}")
                 mut_inp = clone_with_mutated_leaf(v["input"], path_tup, cf_val)
-                try:
-                    if vid in SQL_VECTOR_IDS:
-                        mut_out = sql_harness.eval_sql_vector(vid, mut_inp, pert_ledger, perturb_mode=True)
-                    else:
-                        mut_out = eval_non_sql_vector(vid, v["suite"], mut_inp, pert_ledger, node_worker, dp_ops)
-                except Exception as exc:
-                    mut_out = {"__exception__": type(exc).__name__}
+                if vid in SQL_VECTOR_IDS:
+                    mut_out = run_single_counterfactual_eval(
+                        vid,
+                        p_str,
+                        lambda m_in=mut_inp, v_id=vid: sql_harness.eval_sql_vector(v_id, m_in, pert_ledger, perturb_mode=True),
+                        allowed_err_codes,
+                    )
+                else:
+                    mut_out = run_single_counterfactual_eval(
+                        vid,
+                        p_str,
+                        lambda m_in=mut_inp, v_id=vid, v_suite=v["suite"]: eval_non_sql_vector(
+                            v_id, v_suite, m_in, pert_ledger, node_worker, dp_ops
+                        ),
+                        allowed_err_codes,
+                    )
                 if mut_out == v["expected_output"]:
                     raise InsensitiveInputLeafError(
                         f"AUDIT-P5-04 violation: mutating {vid}.{p_str} ({orig_val!r} -> {cf_val!r}) did NOT alter output {mut_out}"
                     )
                 sens_cnt += 1
             leaf_sensitivity[vid] = (len(leaves), sens_cnt)
+
+        # 3. Shuffled-order determinism & database state-fingerprint invariance pass across all 61 vectors
+        shuffled_vecs = sorted(
+            vectors,
+            key=lambda item: hashlib.sha256(f"teep04-pass7-shuffle:{item['vector_id']}".encode("utf-8")).hexdigest(),
+        )
+        shuffled_ledger = ExecutionLedger()
+        for v in shuffled_vecs:
+            vid = v["vector_id"]
+            shuf_tr = TrackedInput(v["input"])
+            if vid in SQL_VECTOR_IDS:
+                shuf_out = sql_harness.eval_sql_vector(vid, shuf_tr, shuffled_ledger, perturb_mode=False)
+            else:
+                shuf_out = eval_non_sql_vector(vid, v["suite"], shuf_tr, shuffled_ledger, node_worker, dp_ops)
+            verify_vector_result(vid, shuf_tr, shuf_out, executed_results[vid])
+            if shuffled_ledger.engines_for(vid) != ledger.engines_for(vid):
+                raise HarnessDefectError(
+                    f"Engine invocation drift under shuffled execution order for {vid}: {shuffled_ledger.engines_for(vid)} != {ledger.engines_for(vid)}"
+                )
+        sql_harness.assert_all_sessions_and_state_clean("shuffled_order_determinism_pass")
+        self_check_res["shuffled_order_determinism_and_state_invariance_verified"] = True
     finally:
         sql_harness.close()
         node_worker.close()
 
-    trace_res, exec_report = check_traceability_and_vectors(canon_set, ctv_doc, tracked_inputs, executed_results, ledger, leaf_sensitivity)
+    trace_res, exec_report = check_traceability_and_vectors(
+        canon_set, ctv_doc, tracked_inputs, executed_results, ledger, leaf_sensitivity, self_check_res
+    )
 
     report_path = SPEC_ROOT / "validation/conformance-execution-report.json"
     summary_path = SPEC_ROOT / "validation/validation-summary.json"

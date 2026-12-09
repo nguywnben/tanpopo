@@ -1,20 +1,23 @@
 # Copyright 2026 The Tanpopo Authors. Licensed under Apache-2.0.
-"""Execution-Traced Conformance & Counterfactual Input-Sensitivity Engine (AUDIT-P5-01..04)."""
+"""Execution-Traced Conformance, Wire-Protocol LibpqSession & Counterfactual Engine (Pass 7 — AUDIT-P6-01..02)."""
 
 from __future__ import annotations
 
 import base64
 import copy
+import ctypes
+import ctypes.util
 import hashlib
 import io
 import json
 import math
+import os
 import re
 import sqlite3
 import struct
 import subprocess
 import tarfile
-import tempfile
+import urllib.parse
 from decimal import Decimal, ROUND_CEILING, ROUND_HALF_EVEN
 from fractions import Fraction
 from pathlib import Path
@@ -25,6 +28,38 @@ ED25519_PRIME_P = 57896044618658097711785492504343953926634992332820282019728792
 
 EXECUTABLE_ENGINES = frozenset({"POSTGRES16_SQL", "SQLITE_STRICT_SQL", "AJV_JSON_SCHEMA", "OPENAPI_3_1_AST"})
 REFERENCE_ENGINES = frozenset({"PYTHON_REFERENCE_ORACLE", "NODE_CRYPTO_REFERENCE_ORACLE"})
+
+# Legitimate PostgreSQL contract/authorization rejection SQLSTATEs.
+# Any infrastructure, timeout, connection, syntax, undefined-object, or aborted-tx SQLSTATE
+# outside this set is strictly classified as HarnessInfrastructureError or HarnessDefectError.
+BUSINESS_SQLSTATES = frozenset({
+    "22003",  # numeric_value_out_of_range (monetary / Ed25519 domain bounds)
+    "22023",  # invalid_parameter_value (JCS / witness parameter checks)
+    "23000",  # integrity_constraint_violation (WORM & witness immutability triggers)
+    "23502",  # not_null_violation
+    "23503",  # foreign_key_violation
+    "23505",  # unique_violation (anti-replay target uniqueness)
+    "23514",  # check_violation
+    "40001",  # serialization_failure (witness sequence gap/fork)
+    "42501",  # insufficient_privilege (ACL, FORCE RLS, SECURITY DEFINER authz)
+    "P0001",  # raise_exception
+})
+
+
+class HarnessEnvironmentError(RuntimeError):
+    """Fatal environment setup error (missing binary/libpq/collation capability). Never a business result."""
+
+
+class HarnessInfrastructureError(RuntimeError):
+    """Fatal DB/worker infrastructure error (disconnect, crash, timeout, IO). Never a business result."""
+
+
+class HarnessDefectError(AssertionError):
+    """Fatal harness/query/session defect (leaked tx/role, SQL syntax/undefined object, unhandled exception)."""
+
+
+class HarnessCounterfactualExecutionError(HarnessDefectError):
+    """Fatal error raised when a counterfactual perturbation triggers a harness/infra exception (AUDIT-P6-02)."""
 
 
 class ExecutionLedger:
@@ -37,7 +72,7 @@ class ExecutionLedger:
         bucket = self._by_vec.setdefault(vid, set())
         for eng in engines:
             if eng not in EXECUTABLE_ENGINES and eng not in REFERENCE_ENGINES:
-                raise ValueError(f"Unknown engine kind: {eng}")
+                raise HarnessDefectError(f"Unknown engine kind: {eng}")
             bucket.add(eng)
 
     def engines_for(self, vid: str) -> list[str]:
@@ -50,81 +85,379 @@ class ExecutionLedger:
         return bool(self._by_vec.get(vid, set()) & REFERENCE_ENGINES)
 
 
-def parse_psql_sqlstate(text: str) -> str:
-    m = re.search(r"ERROR:\s+([0-9A-Z]{5}):", text)
-    return m.group(1) if m else "UNKNOWN"
+def replace_dsn_dbname(dsn: str, new_db: str) -> str:
+    """Safely replaces or inserts the target database name across PostgreSQL URIs and key=value conninfo strings."""
+    if not new_db or not re.fullmatch(r"[A-Za-z0-9_]+", new_db):
+        raise HarnessDefectError(f"Invalid target database identifier: {new_db!r}")
+    stripped = dsn.strip()
+    if stripped.startswith(("postgres://", "postgresql://")):
+        sp = urllib.parse.urlsplit(stripped)
+        return urllib.parse.urlunsplit((sp.scheme, sp.netloc, f"/{new_db}", sp.query, sp.fragment))
+    if re.search(r"(?:^|\s)dbname\s*=", stripped):
+        return re.sub(r"(^|\s)dbname\s*=\s*(?:'[^']*'|\"[^\"]*\"|\S+)", rf"\1dbname={new_db}", stripped)
+    return f"{stripped} dbname={new_db}".strip()
 
 
-class PsqlSession:
-    """Persistent psql subprocess avoiding per-statement OS spawn overhead."""
+_LIBPQ_SINGLETON: ctypes.CDLL | None = None
 
-    def __init__(self, base_args: list[str]) -> None:
-        args = [a for a in base_args if a != "ON_ERROR_STOP=1" and a != "-v"]
-        # Rebuild clean psql invocation without ON_ERROR_STOP so negative tests keep session alive
-        clean: list[str] = []
-        skip_next = False
-        for a in base_args:
-            if skip_next:
-                skip_next = False
-                continue
-            if a == "-v":
-                skip_next = True
-                continue
-            clean.append(a)
-        self._proc = subprocess.Popen(
-            [*clean, "-q", "-t", "-A", "-v", "VERBOSITY=verbose"],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            bufsize=1,
-        )
+CONNECTION_OK = 0
+PQTRANS_IDLE = 0
+PQTRANS_ACTIVE = 1
+PQTRANS_INTRANS = 2
+PQTRANS_INERROR = 3
+PQTRANS_UNKNOWN = 4
 
-    def run_raw(self, sql_text: str) -> tuple[bool, str, str]:
-        assert self._proc.stdin is not None and self._proc.stdout is not None
-        self._proc.stdin.write(f"{sql_text}\n\\echo __TP_PSQL_DONE__\n")
-        self._proc.stdin.flush()
-        lines: list[str] = []
+PGRES_EMPTY_QUERY = 0
+PGRES_COMMAND_OK = 1
+PGRES_TUPLES_OK = 2
+PGRES_NONFATAL_ERROR = 6
+PGRES_FATAL_ERROR = 7
+
+PG_DIAG_SEVERITY_NONLOCALIZED = ord("V")
+PG_DIAG_SQLSTATE = ord("C")
+PG_DIAG_MESSAGE_PRIMARY = ord("M")
+PG_DIAG_MESSAGE_DETAIL = ord("D")
+PG_DIAG_ROUTINE = ord("R")
+
+
+def load_libpq(find_pg_tool_fn: Any = None) -> ctypes.CDLL:
+    """Locates and binds PostgreSQL libpq with explicit 64-bit pointer-safe ctypes signatures."""
+    global _LIBPQ_SINGLETON
+    if _LIBPQ_SINGLETON is not None:
+        return _LIBPQ_SINGLETON
+
+    candidates: list[str] = []
+    env_override = os.environ.get("TANPOPO_LIBPQ_PATH", "").strip()
+    if env_override:
+        candidates.append(env_override)
+    if find_pg_tool_fn is not None:
+        try:
+            pg_cfg = find_pg_tool_fn("pg_config")
+            libdir = subprocess.check_output([pg_cfg, "--libdir"], text=True).strip()
+            if libdir:
+                for name in ("libpq.so.5", "libpq.so", "libpq.5.dylib", "libpq.dylib"):
+                    candidates.append(str(Path(libdir) / name))
+        except Exception:
+            pass
+    found = ctypes.util.find_library("pq")
+    if found:
+        candidates.append(found)
+    candidates.extend([
+        "/lib/x86_64-linux-gnu/libpq.so.5",
+        "/lib/aarch64-linux-gnu/libpq.so.5",
+        "/usr/lib/x86_64-linux-gnu/libpq.so.5",
+        "/usr/lib/aarch64-linux-gnu/libpq.so.5",
+        "/usr/lib/libpq.so.5",
+        "/opt/homebrew/opt/libpq/lib/libpq.5.dylib",
+        "/usr/local/opt/libpq/lib/libpq.5.dylib",
+    ])
+    if find_pg_tool_fn is not None:
+        try:
+            psql_bin = find_pg_tool_fn("psql")
+            for tool_cmd in (["ldd", psql_bin], ["otool", "-L", psql_bin]):
+                proc = subprocess.run(tool_cmd, capture_output=True, text=True, check=False)
+                if proc.returncode == 0:
+                    for m in re.finditer(r"(/\S*libpq\S*\.(?:so(?:\.\d+)*|dylib))", proc.stdout):
+                        candidates.append(m.group(1))
+        except Exception:
+            pass
+
+    pq: ctypes.CDLL | None = None
+    seen: set[str] = set()
+    for cand in candidates:
+        if not cand or cand in seen:
+            continue
+        seen.add(cand)
+        try:
+            pq = ctypes.CDLL(cand)
+            break
+        except OSError:
+            continue
+
+    if pq is None:
+        raise HarnessEnvironmentError(f"Unable to load PostgreSQL libpq shared library; tried: {sorted(seen)}")
+
+    pq.PQconnectdb.argtypes = [ctypes.c_char_p]
+    pq.PQconnectdb.restype = ctypes.c_void_p
+    pq.PQfinish.argtypes = [ctypes.c_void_p]
+    pq.PQfinish.restype = None
+    pq.PQstatus.argtypes = [ctypes.c_void_p]
+    pq.PQstatus.restype = ctypes.c_int
+    pq.PQtransactionStatus.argtypes = [ctypes.c_void_p]
+    pq.PQtransactionStatus.restype = ctypes.c_int
+    pq.PQerrorMessage.argtypes = [ctypes.c_void_p]
+    pq.PQerrorMessage.restype = ctypes.c_char_p
+    pq.PQsendQuery.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+    pq.PQsendQuery.restype = ctypes.c_int
+    pq.PQgetResult.argtypes = [ctypes.c_void_p]
+    pq.PQgetResult.restype = ctypes.c_void_p
+    pq.PQresultStatus.argtypes = [ctypes.c_void_p]
+    pq.PQresultStatus.restype = ctypes.c_int
+    pq.PQresultErrorField.argtypes = [ctypes.c_void_p, ctypes.c_int]
+    pq.PQresultErrorField.restype = ctypes.c_char_p
+    pq.PQresultErrorMessage.argtypes = [ctypes.c_void_p]
+    pq.PQresultErrorMessage.restype = ctypes.c_char_p
+    pq.PQntuples.argtypes = [ctypes.c_void_p]
+    pq.PQntuples.restype = ctypes.c_int
+    pq.PQnfields.argtypes = [ctypes.c_void_p]
+    pq.PQnfields.restype = ctypes.c_int
+    pq.PQgetisnull.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int]
+    pq.PQgetisnull.restype = ctypes.c_int
+    pq.PQgetvalue.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int]
+    pq.PQgetvalue.restype = ctypes.c_void_p
+    pq.PQgetlength.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int]
+    pq.PQgetlength.restype = ctypes.c_int
+    pq.PQclear.argtypes = [ctypes.c_void_p]
+    pq.PQclear.restype = None
+
+    _LIBPQ_SINGLETON = pq
+    return pq
+
+
+class LibpqSession:
+    """Wire-protocol PostgreSQL session via ctypes libpq with deterministic tx/role/GUC hygiene (AUDIT-P6-01)."""
+
+    def __init__(self, conninfo: str, find_pg_tool_fn: Any = None, *, require_tanpopo_schema: bool = True) -> None:
+        self._pq = load_libpq(find_pg_tool_fn)
+        self._conninfo = conninfo
+        self._require_tanpopo_schema = require_tanpopo_schema
+        self._conn = self._pq.PQconnectdb(conninfo.encode("utf-8"))
+        if not self._conn:
+            raise HarnessInfrastructureError("PQconnectdb returned NULL handle")
+        if self._pq.PQstatus(self._conn) != CONNECTION_OK:
+            err = (self._pq.PQerrorMessage(self._conn) or b"").decode("utf-8", errors="replace").strip()
+            self._pq.PQfinish(self._conn)
+            self._conn = None
+            raise HarnessInfrastructureError(f"PostgreSQL connection failed: {err}")
+
+        ok_u, st_u, rows_u, err_u, _ = self._drain_query("SELECT session_user::text, current_user::text;")
+        if not ok_u or not rows_u:
+            self.close()
+            raise HarnessInfrastructureError(f"Failed to probe baseline PostgreSQL session identity ({st_u}): {err_u}")
+        self.baseline_user = rows_u[0][0] or ""
+        if not self.baseline_user or rows_u[0][1] != self.baseline_user:
+            self.close()
+            raise HarnessDefectError(f"Unexpected initial session/current user mismatch: {rows_u[0]}")
+        self._reset_session_posture()
+
+    def _drain_query(self, sql_text: str) -> tuple[bool, str, list[list[str | None]], str, str]:
+        if not self._conn or self._pq.PQstatus(self._conn) != CONNECTION_OK:
+            raise HarnessInfrastructureError("LibpqSession invoked on closed or broken PostgreSQL connection")
+        sent = self._pq.PQsendQuery(self._conn, sql_text.encode("utf-8"))
+        if sent == 0:
+            err = (self._pq.PQerrorMessage(self._conn) or b"").decode("utf-8", errors="replace").strip()
+            raise HarnessInfrastructureError(f"PQsendQuery dispatch failed: {err}")
+
+        rows: list[list[str | None]] = []
+        first_err: tuple[str, str, str] | None = None
         while True:
-            ln = self._proc.stdout.readline()
-            if not ln:
-                raise RuntimeError("Unexpected EOF from persistent psql worker")
-            if ln.strip() == "__TP_PSQL_DONE__":
+            res = self._pq.PQgetResult(self._conn)
+            if not res:
                 break
-            lines.append(ln.rstrip("\n"))
-        combined = "\n".join(lines)
-        has_err = "ERROR:" in combined
-        if has_err:
-            # Ensure any open failed transaction block is cleanly rolled back
-            self._proc.stdin.write("ROLLBACK;\n\\echo __TP_PSQL_RB__\n")
-            self._proc.stdin.flush()
-            while True:
-                rln = self._proc.stdout.readline()
-                if not rln or rln.strip() == "__TP_PSQL_RB__":
-                    break
-            return False, parse_psql_sqlstate(combined), combined
-        return True, "00000", combined
+            try:
+                status = self._pq.PQresultStatus(res)
+                if status == PGRES_TUPLES_OK:
+                    ntup = self._pq.PQntuples(res)
+                    nfld = self._pq.PQnfields(res)
+                    for r_idx in range(ntup):
+                        row: list[str | None] = []
+                        for c_idx in range(nfld):
+                            if self._pq.PQgetisnull(res, r_idx, c_idx):
+                                row.append(None)
+                            else:
+                                ptr = self._pq.PQgetvalue(res, r_idx, c_idx)
+                                length = self._pq.PQgetlength(res, r_idx, c_idx)
+                                row.append(ctypes.string_at(ptr, length).decode("utf-8", errors="replace") if ptr else "")
+                        rows.append(row)
+                elif status not in (PGRES_EMPTY_QUERY, PGRES_COMMAND_OK, PGRES_NONFATAL_ERROR):
+                    if first_err is None:
+                        sev = (self._pq.PQresultErrorField(res, PG_DIAG_SEVERITY_NONLOCALIZED) or b"ERROR").decode("ascii", errors="replace")
+                        st_code = (self._pq.PQresultErrorField(res, PG_DIAG_SQLSTATE) or b"").decode("ascii", errors="replace")
+                        routine = (self._pq.PQresultErrorField(res, PG_DIAG_ROUTINE) or b"").decode("ascii", errors="replace")
+                        prim = (self._pq.PQresultErrorField(res, PG_DIAG_MESSAGE_PRIMARY) or b"").decode("utf-8", errors="replace")
+                        det = (self._pq.PQresultErrorField(res, PG_DIAG_MESSAGE_DETAIL) or b"").decode("utf-8", errors="replace")
+                        raw_msg = (self._pq.PQresultErrorMessage(res) or b"").decode("utf-8", errors="replace").strip()
+                        composed = f"{sev}: {st_code} [{routine}]: {prim}" + (f" ({det})" if det else "") + (f"\n{raw_msg}" if raw_msg else "")
+                        first_err = (st_code or "XX000", composed, routine)
+            finally:
+                self._pq.PQclear(res)
+
+        if self._pq.PQstatus(self._conn) != CONNECTION_OK:
+            conn_err = (self._pq.PQerrorMessage(self._conn) or b"").decode("utf-8", errors="replace").strip()
+            raise HarnessInfrastructureError(f"PostgreSQL connection dropped during execution: {conn_err}")
+
+        if first_err is not None:
+            return False, first_err[0], rows, first_err[1], first_err[2]
+        return True, "00000", rows, "", ""
+
+    def _reset_session_posture(self) -> None:
+        search_sql = "SET search_path = tanpopo, pg_catalog;" if self._require_tanpopo_schema else "SET search_path = pg_catalog;"
+        reset_sql = (
+            "RESET SESSION AUTHORIZATION; "
+            "RESET ROLE; "
+            "RESET ALL; "
+            "DISCARD TEMP; "
+            f"{search_sql} "
+            "SET client_min_messages = WARNING; "
+            "SELECT session_user::text, current_user::text, "
+            "COALESCE(current_setting('app.current_org_id', true), ''), "
+            "COALESCE(current_setting('app.system_principal_tx', true), ''), "
+            "COALESCE(current_setting('app.current_principal_id', true), ''), "
+            "COALESCE(current_setting('app.migration_tx', true), ''), "
+            "COALESCE(current_setting('app.is_instance_operator', true), '');"
+        )
+        ok, st, rows, err, _ = self._drain_query(reset_sql)
+        tx_st = self._pq.PQtransactionStatus(self._conn)
+        if not ok or tx_st != PQTRANS_IDLE or not rows:
+            raise HarnessDefectError(f"Failed to restore clean idle PostgreSQL session (sqlstate={st}, tx={tx_st}): {err}")
+        s_usr, c_usr, g_org, g_sys, g_prc, g_mig, g_iop = rows[-1]
+        if s_usr != self.baseline_user or c_usr != self.baseline_user or any((g_org, g_sys, g_prc, g_mig, g_iop)):
+            raise HarnessDefectError(
+                f"PostgreSQL session state leak detected after reset: user=({s_usr}, {c_usr}), gucs=({g_org!r}, {g_sys!r}, {g_prc!r}, {g_mig!r}, {g_iop!r})"
+            )
+
+    def assert_idle_and_clean(self) -> None:
+        if not self._conn or self._pq.PQstatus(self._conn) != CONNECTION_OK:
+            raise HarnessInfrastructureError("PostgreSQL connection is not healthy")
+        tx_st = self._pq.PQtransactionStatus(self._conn)
+        if tx_st != PQTRANS_IDLE:
+            raise HarnessDefectError(f"PostgreSQL session not PQTRANS_IDLE (got {tx_st})")
+        self._reset_session_posture()
+
+    def exec_script(self, sql_script: str) -> None:
+        if self._pq.PQtransactionStatus(self._conn) != PQTRANS_IDLE:
+            raise HarnessDefectError("exec_script called while PostgreSQL session was not PQTRANS_IDLE")
+        ok, st, _, err, _ = self._drain_query(sql_script)
+        tx_st = self._pq.PQtransactionStatus(self._conn)
+        if not ok:
+            if tx_st in (PQTRANS_INTRANS, PQTRANS_INERROR):
+                self._drain_query("ROLLBACK;")
+            raise HarnessDefectError(f"DDL/seed script failed with SQLSTATE {st}:\n{err}")
+        if tx_st != PQTRANS_IDLE:
+            self._drain_query("ROLLBACK;")
+            raise HarnessDefectError(f"DDL/seed script left uncommitted transaction (tx={tx_st})")
+        self._reset_session_posture()
+
+    def run_raw(self, sql_text: str, *, allow_extra_sqlstates: set[str] | None = None) -> tuple[bool, str, str]:
+        pre_tx = self._pq.PQtransactionStatus(self._conn)
+        if pre_tx != PQTRANS_IDLE:
+            raise HarnessDefectError(f"Pre-execution PostgreSQL session was not PQTRANS_IDLE (got {pre_tx})")
+
+        ok, st, rows, err_msg, diag_routine = self._drain_query(sql_text)
+        post_tx = self._pq.PQtransactionStatus(self._conn)
+
+        if ok:
+            if post_tx != PQTRANS_IDLE:
+                self._drain_query("ROLLBACK;")
+                self._reset_session_posture()
+                raise HarnessDefectError(
+                    f"SQL unit succeeded without closing transaction block (PQtransactionStatus={post_tx}):\n{sql_text[:240]}"
+                )
+            self._reset_session_posture()
+            formatted = "\n".join("|".join("" if c is None else c for c in r) for r in rows)
+            return True, "00000", formatted
+
+        # Error path: deterministically roll back open/failed tx block and reset all session state FIRST
+        if post_tx in (PQTRANS_INTRANS, PQTRANS_INERROR):
+            ok_rb, st_rb, _, err_rb, _ = self._drain_query("ROLLBACK;")
+            if not ok_rb or self._pq.PQtransactionStatus(self._conn) != PQTRANS_IDLE:
+                raise HarnessInfrastructureError(f"Failed to ROLLBACK aborted PostgreSQL transaction ({st_rb}): {err_rb}")
+        elif post_tx != PQTRANS_IDLE:
+            raise HarnessInfrastructureError(f"Unexpected post-error PQtransactionStatus={post_tx}")
+        self._reset_session_posture()
+
+        if st.startswith(("08", "53", "55", "57", "58", "XX")) or st == "25P03":
+            raise HarnessInfrastructureError(f"PostgreSQL infrastructure/timeout failure ({st}):\n{err_msg}")
+        extra = allow_extra_sqlstates or set()
+        if st == "22023" and "22023" not in extra and diag_routine != "exec_stmt_raise":
+            raise HarnessDefectError(
+                f"Non-contract PostgreSQL 22023 error (routine={diag_routine!r}) caught by harness firewall:\n{err_msg}\nSQL:\n{sql_text[:300]}"
+            )
+        allowed = BUSINESS_SQLSTATES | extra
+        if st not in allowed:
+            raise HarnessDefectError(f"Non-business SQLSTATE {st} caught by harness firewall:\n{err_msg}\nSQL:\n{sql_text[:300]}")
+        return False, st, err_msg
 
     def query_ok(self, sql_text: str) -> str:
         ok, st, out = self.run_raw(sql_text)
         if not ok:
-            raise AssertionError(f"Expected SQL success, got SQLSTATE {st}:\n{out}\nSQL:\n{sql_text}")
+            raise HarnessDefectError(f"Expected SQL success, got SQLSTATE {st}:\n{out}\nSQL:\n{sql_text[:300]}")
         return out
 
-    def expect_fail(self, sql_text: str, expected_sub: str | None = None) -> tuple[str, str]:
-        ok, st, out = self.run_raw(sql_text)
-        if ok:
-            raise AssertionError(f"Expected PostgreSQL failure, but SQL succeeded:\n{sql_text}")
-        if expected_sub and expected_sub not in out:
-            raise AssertionError(f"Expected error containing {expected_sub!r}, got:\n{out}")
-        return st, out
+    def rollback_sandbox(self) -> LibpqRollbackSandbox:
+        return LibpqRollbackSandbox(self)
 
     def close(self) -> None:
-        if self._proc.poll() is None:
-            if self._proc.stdin:
-                self._proc.stdin.close()
-            self._proc.terminate()
-            self._proc.wait(timeout=5)
+        if self._conn:
+            self._pq.PQfinish(self._conn)
+            self._conn = None
+
+
+class LibpqRollbackSandbox:
+    """Savepoint-isolated transaction sandbox guaranteeing 0 committed mutations and 0 trigger disabling."""
+
+    _CLEAR_LOCAL_STATE_SQL = (
+        "RESET SESSION AUTHORIZATION; "
+        "RESET ROLE; "
+        "SELECT set_config('app.current_org_id', '', true), "
+        "set_config('app.system_principal_tx', '', true), "
+        "set_config('app.current_principal_id', '', true), "
+        "set_config('app.migration_tx', '', true), "
+        "set_config('app.is_instance_operator', '', true);"
+    )
+
+    def __init__(self, session: LibpqSession) -> None:
+        self._s = session
+
+    def __enter__(self) -> LibpqRollbackSandbox:
+        if self._s._pq.PQtransactionStatus(self._s._conn) != PQTRANS_IDLE:
+            raise HarnessDefectError("LibpqRollbackSandbox requires PQTRANS_IDLE on entry")
+        ok, st, _, err, _ = self._s._drain_query("BEGIN;")
+        if not ok or self._s._pq.PQtransactionStatus(self._s._conn) != PQTRANS_INTRANS:
+            raise HarnessInfrastructureError(f"Failed to start sandbox BEGIN ({st}): {err}")
+        return self
+
+    def run_step(self, sql_body: str, *, rollback_step: bool = False) -> tuple[bool, str, str]:
+        if self._s._pq.PQtransactionStatus(self._s._conn) != PQTRANS_INTRANS:
+            raise HarnessDefectError("LibpqRollbackSandbox step called outside active PQTRANS_INTRANS")
+        ok_sp, st_sp, _, err_sp, _ = self._s._drain_query("SAVEPOINT tp_sb_step;")
+        if not ok_sp:
+            raise HarnessInfrastructureError(f"Failed to create SAVEPOINT ({st_sp}): {err_sp}")
+
+        ok, st, rows, err_msg, diag_routine = self._s._drain_query(sql_body)
+        if ok:
+            cleanup = (
+                "ROLLBACK TO SAVEPOINT tp_sb_step; RELEASE SAVEPOINT tp_sb_step; "
+                if rollback_step
+                else "RELEASE SAVEPOINT tp_sb_step; "
+            ) + self._CLEAR_LOCAL_STATE_SQL
+            ok_cl, st_cl, _, err_cl, _ = self._s._drain_query(cleanup)
+            if not ok_cl or self._s._pq.PQtransactionStatus(self._s._conn) != PQTRANS_INTRANS:
+                raise HarnessDefectError(f"Sandbox post-step cleanup failed ({st_cl}): {err_cl}")
+            formatted = "\n".join("|".join("" if c is None else c for c in r) for r in rows)
+            return True, "00000", formatted
+
+        ok_rb, st_rb, _, err_rb, _ = self._s._drain_query(
+            "ROLLBACK TO SAVEPOINT tp_sb_step; RELEASE SAVEPOINT tp_sb_step; " + self._CLEAR_LOCAL_STATE_SQL
+        )
+        if not ok_rb or self._s._pq.PQtransactionStatus(self._s._conn) != PQTRANS_INTRANS:
+            raise HarnessInfrastructureError(f"Failed to recover SAVEPOINT after step error ({st_rb}): {err_rb}")
+
+        if st.startswith(("08", "53", "55", "57", "58", "XX")) or st == "25P03":
+            raise HarnessInfrastructureError(f"PostgreSQL infrastructure/timeout failure in sandbox ({st}):\n{err_msg}")
+        if st == "22023" and diag_routine != "exec_stmt_raise":
+            raise HarnessDefectError(
+                f"Non-contract PostgreSQL 22023 error (routine={diag_routine!r}) in sandbox firewall:\n{err_msg}\nSQL:\n{sql_body[:300]}"
+            )
+        if st not in BUSINESS_SQLSTATES:
+            raise HarnessDefectError(f"Non-business SQLSTATE {st} in sandbox firewall:\n{err_msg}\nSQL:\n{sql_body[:300]}")
+        return False, st, err_msg
+
+    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+        if self._s._conn and self._s._pq.PQstatus(self._s._conn) == CONNECTION_OK:
+            if self._s._pq.PQtransactionStatus(self._s._conn) in (PQTRANS_INTRANS, PQTRANS_INERROR):
+                self._s._drain_query("ROLLBACK;")
+            self._s._reset_session_posture()
 
 
 NODE_WORKER_JS = r"""
@@ -619,16 +952,23 @@ class NodeWorker:
         )
 
     def call(self, action: str, **payload: Any) -> Any:
-        assert self._proc.stdin is not None and self._proc.stdout is not None
-        self._proc.stdin.write(json.dumps({"action": action, **payload}) + "\n")
-        self._proc.stdin.flush()
-        line = self._proc.stdout.readline()
+        if self._proc.stdin is None or self._proc.stdout is None or self._proc.poll() is not None:
+            raise HarnessInfrastructureError("NodeWorker subprocess is not running")
+        try:
+            self._proc.stdin.write(json.dumps({"action": action, **payload}) + "\n")
+            self._proc.stdin.flush()
+            line = self._proc.stdout.readline()
+        except OSError as exc:
+            raise HarnessInfrastructureError(f"NodeWorker IPC pipe failure ({action}): {exc}") from exc
         if not line:
             err = self._proc.stderr.read() if self._proc.stderr else ""
-            raise RuntimeError(f"NodeWorker exited unexpectedly: {err}")
-        resp = json.loads(line)
+            raise HarnessInfrastructureError(f"NodeWorker exited unexpectedly: {err}")
+        try:
+            resp = json.loads(line)
+        except json.JSONDecodeError as exc:
+            raise HarnessInfrastructureError(f"Malformed JSON from NodeWorker ({action}): {line!r}") from exc
         if not resp.get("ok"):
-            raise RuntimeError(f"NodeWorker error ({action}): {resp.get('error')}")
+            raise HarnessDefectError(f"NodeWorker error ({action}): {resp.get('error')}")
         return resp.get("res") if "res" in resp else resp
 
     def close(self) -> None:
@@ -643,7 +983,7 @@ def sha_hex(s: str) -> str:
     return hashlib.sha256(s.encode("utf-8")).hexdigest()
 
 
-def compute_tpkg_merkle_tree(ws_files: Any) -> tuple[str, list[str]]:
+def compute_tpkg_merkle_tree(ws_files: Any) -> tuple[str | None, list[str]]:
     entries = []
     excluded: list[str] = []
     for raw_path, meta in ws_files.items():
@@ -652,9 +992,14 @@ def compute_tpkg_merkle_tree(ws_files: Any) -> tuple[str, list[str]]:
         enc = meta["encoding"]
         data_val = meta["data"]
         mode = meta["mode"]
-        if enc not in ("hex", "utf8") or mode not in ("TEXT_UTF8_LF", "BINARY_VERBATIM"):
-            raise ValueError(f"Unsupported workspace descriptor encoding={enc!r} mode={mode!r}")
-        raw_bytes = bytes.fromhex(data_val) if enc == "hex" else data_val.encode("utf-8")
+        if enc not in ("hex", "utf8") or mode not in ("TEXT_UTF8_LF", "BINARY_VERBATIM") or not isinstance(data_val, str):
+            return None, []
+        if enc == "hex":
+            if len(data_val) % 2 != 0 or not re.fullmatch(r"[0-9a-fA-F]*", data_val):
+                return None, []
+            raw_bytes = bytes.fromhex(data_val)
+        else:
+            raw_bytes = data_val.encode("utf-8")
         if base == ".DS_Store" or norm_path.endswith(".c"):
             excluded.append(norm_path)
             continue
@@ -754,7 +1099,10 @@ def eval_non_sql_vector(
         if abi_ver not in ("1.0", "1.1"):
             return {"accepted": False, "error_code": "invalid_request_payload", "http_status": 400}
         if "audio_input_seconds_bits_hex" in inp:
-            raw_bits = bytes.fromhex(inp["audio_input_seconds_bits_hex"])
+            bits_hex = inp["audio_input_seconds_bits_hex"]
+            if not isinstance(bits_hex, str) or not re.fullmatch(r"[0-9a-fA-F]{16}", bits_hex):
+                return {"accepted": False, "error_code": "invalid_request_payload", "http_status": 400}
+            raw_bits = bytes.fromhex(bits_hex)
             sec_val = struct.unpack(">d", raw_bits)[0]
             bits_u64 = struct.unpack(">Q", raw_bits)[0]
             millis_val = inp["audio_input_millis"]
@@ -846,9 +1194,15 @@ def eval_non_sql_vector(
             excluded_per_ws: list[str] = []
             for ws_name in sorted(ws_obj.keys()):
                 m_hex, excl = compute_tpkg_merkle_tree(ws_obj[ws_name])
+                if m_hex is None:
+                    return {
+                        "cross_os_match": False,
+                        "canonical_tree_merkle_sha256": "",
+                        "excluded_noise": [],
+                        "error_code": "tpkg_merkle_or_signature_invalid",
+                    }
                 merkles.append(m_hex)
                 excluded_per_ws.extend(excl)
-            # Require macos_reordered_ds_store noise to have non-empty content so junk/c content is genuinely read
             mac_ws = ws_obj["macos_reordered_ds_store"]
             if not mac_ws[".DS_Store"]["data"] or not mac_ws["src/adapter.c"]["data"]:
                 return {"cross_os_match": False, "canonical_tree_merkle_sha256": "", "excluded_noise": []}
@@ -864,12 +1218,20 @@ def eval_non_sql_vector(
             t_idx = inp["tamper_byte_index"]
             t_mask = inp["tamper_xor_mask"]
             orig_merkle, _ = compute_tpkg_merkle_tree({fpath: {"encoding": "hex", "data": orig_hex, "mode": mode}})
+            if orig_merkle is None:
+                return {
+                    "accepted": False,
+                    "error_code": "invalid_request_payload",
+                    "disk_bytes_written": 0,
+                    "original_tree_merkle_sha256": "",
+                    "tampered_tree_merkle_sha256": "",
+                }
             raw = bytearray(bytes.fromhex(orig_hex))
             if t_idx < 0 or t_idx >= len(raw) or t_mask <= 0:
                 return {"accepted": True, "error_code": "invalid_request_payload", "disk_bytes_written": len(raw)}
             raw[t_idx] ^= t_mask
             tampered_merkle, _ = compute_tpkg_merkle_tree({fpath: {"encoding": "hex", "data": bytes(raw).hex(), "mode": mode}})
-            # Also verify CRLF sensitivity under mode: if mode == TEXT_UTF8_LF and CRLF bit changed to LF, merkle would match!
+            assert tampered_merkle is not None
             return {
                 "accepted": tampered_merkle == orig_merkle,
                 "error_code": "tpkg_merkle_or_signature_invalid",
@@ -888,7 +1250,10 @@ def eval_non_sql_vector(
             }
         if vid == "CTV-TPKG-04":
             e0_path = inp["entry_0_path"]
-            e0_bytes = bytes.fromhex(inp["entry_0_hex"])
+            e0_hex = inp["entry_0_hex"]
+            if not isinstance(e0_hex, str) or len(e0_hex) % 2 != 0 or not re.fullmatch(r"[0-9a-fA-F]*", e0_hex):
+                return {"accepted": False, "error_code": "invalid_request_payload", "entries_inspected": 0, "entry_0_sha256": ""}
+            e0_bytes = bytes.fromhex(e0_hex)
             tar_buf = io.BytesIO()
             with tarfile.open(fileobj=tar_buf, mode="w") as tf:
                 ti = tarfile.TarInfo(name=e0_path)
@@ -957,7 +1322,14 @@ def eval_non_sql_vector(
         ledger.record(vid, "PYTHON_REFERENCE_ORACLE")
         tool_name = inp["tool_name"]
         pinned = inp["pinned_description"]
-        cps = [int(h, 16) for h in inp["live_description_codepoints_hex"]]
+        cps: list[int] = []
+        for h in inp["live_description_codepoints_hex"]:
+            if not isinstance(h, str) or not re.fullmatch(r"[0-9a-fA-F]{1,6}", h):
+                return {"classification": "INVALID_TOOL", "state": "REJECTED", "http_status": 400, "error_code": "invalid_request_payload"}
+            cp = int(h, 16)
+            if cp < 0 or cp > 0x10FFFF or (0xD800 <= cp <= 0xDFFF):
+                return {"classification": "INVALID_TOOL", "state": "REJECTED", "http_status": 400, "error_code": "invalid_request_payload"}
+            cps.append(cp)
         live_str = "".join(chr(cp) for cp in cps)
         live_sha = sha_hex(live_str)
         has_invisible_tag = any((0xE0000 <= cp <= 0xE007F) or cp in (0x200B, 0x200C, 0x200D, 0x202E) for cp in cps)
@@ -1064,12 +1436,12 @@ def clone_with_mutated_leaf(root: dict[str, Any], path: tuple[Any, ...], new_val
 
 
 def make_counterfactual_value(vid: str, path_str: str, orig: Any, ctx: dict[str, Any]) -> Any:
-    """Produces a deterministic single-leaf counterfactual input to prove causal sensitivity."""
-    # Explicit domain-aware overrides where negative/boundary cases require flipping to valid or distinct branch
+    """Produces a deterministic single-leaf counterfactual input exercising real business/contract branches."""
+    owner_role = ctx.get("pg_owner_role", "postgres")
     overrides: dict[tuple[str, str], Any] = {
         ("CTV-FIN-06", "chunks"): 1002,
         ("CTV-FIN-09", "sum_cost_picos"): "1000000",
-        ("CTV-FIN-10", "overflow_candidate"): "100",
+        ("CTV-FIN-10", "overflow_candidate"): ("0" * 37) + "1",
         ("CTV-ABI-01", "audio_input_millis"): -1,
         ("CTV-ABI-02", "audio_input_seconds"): 0.0,
         ("CTV-ABI-02", "audio_input_millis"): -1,
@@ -1172,9 +1544,9 @@ def make_counterfactual_value(vid: str, path_str: str, orig: Any, ctx: dict[str,
         ("CTV-RLS-04", "guc_name"): "app.other_guc",
         ("CTV-RLS-04", "guc_value"): "",
         ("CTV-RLS-04", "call"): "SELECT 1",
-        ("CTV-RLS-05", "role"): "nonexistent_role_xyz",
+        ("CTV-RLS-05", "role"): owner_role,
         ("CTV-RLS-05", "sql"): "SELECT 1",
-        ("CTV-RLS-06", "role"): "nonexistent_role_xyz",
+        ("CTV-RLS-06", "role"): owner_role,
         ("CTV-RLS-06", "sql"): "SELECT 1",
         ("CTV-RLS-07", "role"): "tanpopo_dp_app",
         ("CTV-RLS-07", "inputs[1]"): "kek_v1",
@@ -1203,7 +1575,7 @@ def make_counterfactual_value(vid: str, path_str: str, orig: Any, ctx: dict[str,
         ("CTV-SEC-02", "token_org_id"): "nonexistent_org",
         ("CTV-SEC-03", "cosignatures_count"): 2,
         ("CTV-SEC-03", "single_role_override"): None,
-        ("CTV-SEC-04", "role"): "nonexistent_role_xyz",
+        ("CTV-SEC-04", "role"): owner_role,
         ("CTV-SEC-04", "migration_tx_guc"): "on",
         ("CTV-SEC-04", "target_table"): "tanpopo.tombstone_witness_entries",
         ("CTV-SEC-05", "bad_paths[0]"): "dist/adapter.wasm",
@@ -1215,7 +1587,7 @@ def make_counterfactual_value(vid: str, path_str: str, orig: Any, ctx: dict[str,
         ("CTV-SEC-06", "bad_bind_path"): "$.config.endpoint",
         ("CTV-SEC-06", "section_nesting_depth"): 2,
         ("CTV-SEC-07", "role"): "tanpopo_migrator",
-        ("CTV-SEC-07", "target_table"): "tanpopo.nonexistent_tbl",
+        ("CTV-SEC-07", "target_table"): "tanpopo.organizations",
         ("CTV-SEC-07", "op"): "SELECT",
         ("CTV-SEC-08", "bad_digest"): ctx.get("org1_dig", ""),
         ("CTV-SEC-08", "tampered_max_fenced_generation"): 2,
@@ -1234,10 +1606,11 @@ def make_counterfactual_value(vid: str, path_str: str, orig: Any, ctx: dict[str,
     if (vid, path_str) in overrides:
         return overrides[(vid, path_str)]
     if vid == "CTV-TPKG-02" and path_str == "content_hex":
-        # Introduce CRLF bytes so mode=BINARY_VERBATIM vs TEXT_UTF8_LF and byte 4 change
         return "0061736d0a0a0100"
+    if vid == "CTV-MCP-03" and path_str.startswith("live_description_codepoints_hex["):
+        return "0041" if str(orig).lower() != "0041" else "0042"
     if vid == "CTV-RLS-01" and path_str.startswith("login_roles["):
-        return "nonexistent_role_xyz"
+        return owner_role
     if vid == "CTV-WIT-13" and path_str.startswith("probed_runtime_roles["):
         return "tanpopo_definer"
     if vid == "CTV-WIT-13" and path_str.startswith("protected_non_deletable_tables["):
@@ -1266,4 +1639,4 @@ def make_counterfactual_value(vid: str, path_str: str, orig: Any, ctx: dict[str,
         if path_str.endswith(".DS_Store.data") or path_str.endswith("adapter.c.data"):
             return ""
         return orig + "_perturbed"
-    raise TypeError(f"Unsupported leaf type for {vid}.{path_str}: {type(orig)}")
+    raise HarnessDefectError(f"Unsupported leaf type for {vid}.{path_str}: {type(orig)}")

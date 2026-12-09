@@ -1,6 +1,6 @@
 {
   "mission": "TEEP-04",
-  "remediation_ref": "GPT6-LUNA-T04-03 (Historical Review Lineage, Non-Fabrication Integrity & Pass-5 Reassessment)",
+  "remediation_ref": "GPT6-LUNA-T04-03, AUDIT-P5-01..04 & AUDIT-P6-01..02 (Historical Review Lineage, Non-Fabrication Integrity & Pass-7 Harness Hardening)",
   "rr_t04_rev_01_status": "OPEN",
   "verified_git_checkpoints": [
     {
@@ -98,9 +98,15 @@
       "role": "TEEP_04_PASS_5C_LUNA_REAUDIT_TARGET",
       "reachable_from_head": true,
       "description": "Pass-5C checkpoint audited by Independent GPT-6 Luna Re-audit (verdict REQUEST_CHANGES: AUDIT-P5-01..03 HIGH, AUDIT-P5-04 MEDIUM, RR-T04-REV-01 OPEN)"
+    },
+    {
+      "commit_sha": "8ed585b08999a1348e1360625ddc39772f847c91",
+      "role": "TEEP_04_PASS_6_SYSTEMIC_LUNA_REAUDIT_TARGET",
+      "reachable_from_head": true,
+      "description": "Pass-6 systemic architecture & assurance remediation commit on develop audited by Independent GPT-6 Luna Re-audit (verdict REQUEST_CHANGES: AUDIT-P6-01 HIGH, AUDIT-P6-02 MEDIUM, RR-T04-REV-01 OPEN)"
     }
   ],
-  "finding_count": 48,
+  "finding_count": 50,
   "provenance_breakdown": {
     "COMMITTED_CODE_ANNOTATION_AT_680A5701": 10,
     "RECOVERED_FROM_COMMITTED_CODE_ANNOTATIONS_NOT_VERBATIM_TRANSCRIPT": 15,
@@ -113,7 +119,8 @@
     "INDEPENDENT_REVERIFICATION_PARTIAL_AT_FB11AC04": 2,
     "INDEPENDENT_REVERIFICATION_FINDING_AT_FB11AC04": 1,
     "CARBON_PASS_5_5D_REASSESSMENT": 2,
-    "INDEPENDENT_REAUDIT_FINDING_AT_505DE1BD": 4
+    "INDEPENDENT_REAUDIT_FINDING_AT_505DE1BD": 4,
+    "INDEPENDENT_REAUDIT_FINDING_AT_8ED585B0": 2
   },
   "findings": [
     {
@@ -629,8 +636,8 @@
       "severity": "HIGH",
       "provenance_class": "INDEPENDENT_REAUDIT_FINDING_AT_505DE1BD",
       "resolution_status": "REMEDIATED_BY_CARBON_PASS_6_PENDING_INDEPENDENT_LUNA_REAUDIT",
-      "finding_summary": "Canonicalization & quorum key-set hash at 505de1bd relied on database default LC_COLLATE ORDER BY (causing '+'/'/' vs alphanumeric Base64 sort divergence between LC_COLLATE=C and en_US.UTF-8!), accepted JSONB parameters (silently stripping whitespace, reordering keys, and collapsing duplicate JSON keys before JCS check), allowed optional Genesis quorum list, omitted prev_entry_sha256 in emergency quorum cosignature preimages, and permitted non-zero RFC 4648 §3.5 Base64 trailing bits.",
-      "remediation_summary": "Enforced explicit COLLATE 'C' across all quorum/cosignature sorting & comparisons, switched Definers #14 & #15 to p_payload_jcs_text TEXT with byte-exact UTF-8 canonical comparison, required mandatory 2..8 COLLATE 'C'-sorted root_recovery_quorum_pubkeys in Genesis + COLLATE 'C' prev_entry_sha256-bound emergency cosignatures, tightened all 8 SQL tables + OpenAPI + JSON Schemas to canonical RFC 4648 §3.5 Base64 regexes, and verified bit-identical hashes across live PG16 LC_COLLATE=C, PG16 en_US.UTF-8, SQLite STRICT, and Node JCS (verified in CTV-WIT-14).",
+      "finding_summary": "Canonicalization & quorum key-set hash at 505de1bd relied on database default LC_COLLATE ORDER BY (causing '+'/'/' vs alphanumeric Base64 sort divergence between LC_COLLATE=C and en_US.UTF-8!), accepted JSONB parameters (silently stripping whitespace, reordering keys, and collapsing duplicate JSON keys before JCS check), allowed optional Genesis quorum list, omitted prev_entry_sha256 in emergency quorum cosignature preimages, and permitted non-zero RFC 4648 \u00a73.5 Base64 trailing bits.",
+      "remediation_summary": "Enforced explicit COLLATE 'C' across all quorum/cosignature sorting & comparisons, switched Definers #14 & #15 to p_payload_jcs_text TEXT with byte-exact UTF-8 canonical comparison, required mandatory 2..8 COLLATE 'C'-sorted root_recovery_quorum_pubkeys in Genesis + COLLATE 'C' prev_entry_sha256-bound emergency cosignatures, tightened all 8 SQL tables + OpenAPI + JSON Schemas to canonical RFC 4648 \u00a73.5 Base64 regexes, and verified bit-identical hashes across live PG16 LC_COLLATE=C, PG16 en_US.UTF-8, SQLite STRICT, and Node JCS (verified in CTV-WIT-14).",
       "evidence_locations": "contracts/sql/{postgres16_rls_v1_target,sqlite_strict_v1_target}.sql, contracts/schemas/{tpkg-merkle-manifest-v1.1,rate-card-v3-and-courier-v1}.schema.json, contracts/openapi/admin-v1-target.yaml, docs/teep/03-architecture/12-ADR-REGISTER/ADR-CAND-27-OUT-OF-BAND-ERASURE-TOMBSTONE-WITNESS-JOURNAL.md, validation/sql_conformance_runner.py (CTV-WIT-14)"
     },
     {
@@ -643,6 +650,28 @@
       "finding_summary": "Conformance verification axes & input-dependency evidence at 505de1bd copied static JSON booleans into summary reports (marking pure SQL authz vectors CTV-WIT-07..09 as reference_oracle_verified=true and dual CTV-A2A-01 as executable_contract_verified=false) and used .to_plain() / decorative `_ = inp[...]` reads without counterfactual leaf-sensitivity execution proof.",
       "remediation_summary": "Replaced static axis reporting with live ExecutionLedger engine measurement (0 intended-vs-actual axis drift across 5 explicit dimensions: 61 intended, 61 executed, 37 executable contract, 38 reference model, 0 prod runtime), removed 100% of .to_plain() and decorative reads (enforced statically), and executed live counterfactual single-leaf perturbation across all 301/301 scalar input leaves across all 61 vectors (0 insensitive leaves).",
       "evidence_locations": "data/conformance-test-vectors.{json,csv}, validation/{validate_teep04,conformance_engine,sql_conformance_runner}.py, validation/{conformance-execution-report,validation-summary}.json, 14-STATE-MODELS-CONFORMANCE-VECTORS-AND-TRACEABILITY.md"
+    },
+    {
+      "finding_id": "AUDIT-P6-01",
+      "review_pass": "PASS_6B_INDEPENDENT_LUNA_REAUDIT",
+      "reviewer": "GPT-6 Luna (Independent Re-Audit \u2014 PR #53 @ 8ed585b0)",
+      "severity": "HIGH",
+      "provenance_class": "INDEPENDENT_REAUDIT_FINDING_AT_8ED585B0",
+      "resolution_status": "REMEDIATED_BY_CARBON_PASS_7_PENDING_INDEPENDENT_LUNA_REAUDIT",
+      "finding_summary": "PostgreSQL session lifecycle, error recovery, and test isolation at 8ed585b0 relied on interactive psql stdout scraping ('ERROR:' / '\\\\echo'), leaked open transactions and non-local SET SESSION AUTHORIZATION/GUC state on errors, truncated bare postgres://user:pass@host:port DSNs lacking '/dbname', silently fell back to LC_COLLATE='C' on postgres:16-alpine (musl libc) while claiming multi_locale_utf8_collation_verified=true, and mutated shared witness tables via non-transactional ALTER TABLE ... DISABLE TRIGGER / SQLite DROP TRIGGER resets.",
+      "remediation_summary": "Replaced PsqlSession with native wire-protocol LibpqSession + LibpqRollbackSandbox via ctypes libpq (PQsendQuery/PQgetResult, PG_DIAG_SEVERITY_NONLOCALIZED, PG_DIAG_SQLSTATE, PG_DIAG_ROUTINE, PQtransactionStatus, deterministic ROLLBACK + RESET SESSION AUTHORIZATION/ROLE/ALL + DISCARD TEMP), fixed RFC 3986 urlsplit replace_dsn_dbname across all URI/conninfo forms, provisioned isolated template0 fixture databases (empty_c, genesis_c, chain_c, ICU en-US empty_icu + optional glibc UTF-8) with fail-closed runtime 'aA'<'Ab' collation-divergence proof, eliminated 100% of DISABLE/DROP TRIGGER calls, and enforced SHA-256 database state-fingerprint invariance + shuffled-order determinism across all 61 vectors.",
+      "evidence_locations": "validation/{conformance_engine,sql_conformance_runner,validate_teep04}.py, validation/{conformance-execution-report,validation-summary}.json"
+    },
+    {
+      "finding_id": "AUDIT-P6-02",
+      "review_pass": "PASS_6B_INDEPENDENT_LUNA_REAUDIT",
+      "reviewer": "GPT-6 Luna (Independent Re-Audit \u2014 PR #53 @ 8ed585b0)",
+      "severity": "MEDIUM",
+      "provenance_class": "INDEPENDENT_REAUDIT_FINDING_AT_8ED585B0",
+      "resolution_status": "REMEDIATED_BY_CARBON_PASS_7_PENDING_INDEPENDENT_LUNA_REAUDIT",
+      "finding_summary": "Counterfactual sensitivity verification at 8ed585b0 wrapped all 301 single-leaf perturbation runs (and CTV-WIT-11) in blanket 'except Exception' blocks converting unhandled exceptions into {'__exception__': ...} != expected_output, counting 15 Python ValueError crashes (7 in CTV-TPKG-01, 8 in CTV-MCP-03) and 8 CTV-WIT-11 AssertionError crashes as verified causal leaf sensitivity, and injected nonexistent_role_xyz / nonexistent_tbl / missing-column schema errors (42704/42P01/42703) in make_counterfactual_value.",
+      "remediation_summary": "Eliminated 100% of blanket 'except Exception' counterfactual wrappers and '__exception__' sentinels (enforced statically), introduced strict 4-class error classification (HarnessEnvironmentError, HarnessInfrastructureError, HarnessDefectError/HarnessCounterfactualExecutionError, and allowlisted BUSINESS_SQLSTATES + PG_DIAG_ROUTINE=='exec_stmt_raise'), hardened TPKG/MEDIA/MCP evaluators and make_counterfactual_value to exercise strictly domain-valid counterfactual inputs, added 11 active negative self-checks, and verified 301/301 causally sensitive leaves with 0 exceptions across repeated multi-environment runs.",
+      "evidence_locations": "validation/{validate_teep04,conformance_engine,sql_conformance_runner}.py, validation/conformance-execution-report.json"
     }
   ]
 }
