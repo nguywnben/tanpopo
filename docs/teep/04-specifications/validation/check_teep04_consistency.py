@@ -615,6 +615,13 @@ def run_self_tests() -> dict[str, bool]:
 
 
 def main() -> int:
+    # Diagnostics contain non-ASCII (e.g. section signs); pin UTF-8 streams
+    # so output is decodable on Windows cp1252 consoles exactly as on POSIX.
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8")  # type: ignore[attr-defined]
+        except (AttributeError, ValueError, OSError):
+            pass
     parser = argparse.ArgumentParser(description="TEEP-04 cross-artifact consistency & anti-drift gate (Pass 8, hardened Pass 9).")
     parser.add_argument("--self-test", action="store_true", help="also run negative tamper self-tests")
     args = parser.parse_args()

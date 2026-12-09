@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import csv
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -43,9 +44,13 @@ def record(name: str, ok: bool, detail: str = "") -> None:
 
 
 def run_gate(clone: Path) -> subprocess.CompletedProcess[str]:
+    env = dict(os.environ)
+    env["PYTHONUTF8"] = "1"
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
     return subprocess.run(
         [sys.executable, str(clone / GATE_REL), "--self-test"],
-        cwd=str(clone), capture_output=True, text=True, encoding="utf-8", timeout=600, check=False,
+        cwd=str(clone), capture_output=True, text=True, encoding="utf-8", errors="replace",
+        env=env, timeout=600, check=False,
     )
 
 
