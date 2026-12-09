@@ -32,6 +32,7 @@ from conformance_engine import (
     NodeWorker,
     clone_with_mutated_leaf,
     eval_non_sql_vector,
+    find_tx_control_keyword,
     format_leaf_path,
     iter_leaf_paths,
     make_counterfactual_value,
@@ -678,6 +679,46 @@ def run_negative_mutation_self_check(pg_sess: LibpqSession, allowed_err_codes: s
         if got_dsn != exp_dsn:
             raise AssertionError(f"replace_dsn_dbname self-check FAILED: {raw_dsn!r} -> {got_dsn!r} != {exp_dsn!r}")
 
+    # AUDIT-PV71-F2 regression: transaction-control starters in sandbox steps are rejected BEFORE execution
+    tx_control_cases = [
+        ("COMMIT;", "COMMIT"),
+        ("begin; SELECT 1;", "BEGIN"),
+        ("SELECT 1; /*x*/ ROLLBACK;", "ROLLBACK"),
+        ("START TRANSACTION; SELECT 1;", "START"),
+        (
+            "INSERT INTO tanpopo.organizations (id, slug, display_name, status, witness_org_digest, version, created_at_ms, updated_at_ms) "
+            "VALUES ('org_pv71_probe', 'pv71-probe', 'PV71 Probe', 'ACTIVE', 'hmac-sha256:' || repeat('88', 32), 1, 1700000000000, 1700000000000); COMMIT;",
+            "COMMIT",
+        ),
+    ]
+    for bad_body, expect_kw in tx_control_cases:
+        if find_tx_control_keyword(bad_body) != expect_kw:
+            raise AssertionError(f"AUDIT-PV71-F2 self-check FAILED: keyword detection for {bad_body[:60]!r} != {expect_kw}")
+        caught_tx_ctrl = False
+        try:
+            with pg_sess.rollback_sandbox() as sb_rej:
+                sb_rej.run_step(bad_body)
+        except HarnessDefectError:
+            caught_tx_ctrl = True
+        if not caught_tx_ctrl:
+            raise AssertionError(f"AUDIT-PV71-F2 self-check FAILED: sandbox accepted transaction-control body {bad_body[:60]!r}")
+        pg_sess.assert_idle_and_clean()
+    for benign_body in (
+        "SELECT 'COMMIT; ROLLBACK; BEGIN;';",
+        "SELECT $$COMMIT$$, 'END'; -- ROLLBACK;\nSELECT 1;",
+        "SELECT CASE WHEN true THEN 'RELEASE SAVEPOINT x' END;",
+    ):
+        if find_tx_control_keyword(benign_body) is not None:
+            raise AssertionError(f"AUDIT-PV71-F2 self-check FAILED: literal/comment transaction keyword falsely detected in {benign_body[:60]!r}")
+    with pg_sess.rollback_sandbox() as sb_ok:
+        ok_benign, _, _ = sb_ok.run_step("SELECT 'COMMIT; ROLLBACK; BEGIN; RELEASE SAVEPOINT x;';")
+        if not ok_benign:
+            raise AssertionError("AUDIT-PV71-F2 self-check FAILED: benign literal transaction keywords inside sandbox step were rejected")
+    pg_sess.assert_idle_and_clean()
+    probe_cnt = pg_sess.query_ok("SELECT count(*)::text FROM tanpopo.organizations WHERE id='org_pv71_probe';").strip()
+    if probe_cnt != "0":
+        raise AssertionError("AUDIT-PV71-F2 self-check FAILED: rejected sandbox INSERT+COMMIT step persisted org_pv71_probe!")
+
     return {
         "unread_dict_key_detection_verified": True,
         "unread_list_index_detection_verified": True,
@@ -689,6 +730,8 @@ def run_negative_mutation_self_check(pg_sess: LibpqSession, allowed_err_codes: s
         "libpq_failed_tx_and_role_reset_verified": True,
         "sqlstate_firewall_non_business_error_rejection_verified": True,
         "dsn_dbname_replacement_shapes_verified": True,
+        "libpq_sandbox_tx_control_rejection_verified": True,
+        "libpq_sandbox_literal_tx_keyword_immunity_verified": True,
     }
 
 
@@ -1005,6 +1048,8 @@ def main() -> int:
         assert sql_harness.pg_empty_c is not None
         self_check_res = run_negative_mutation_self_check(sql_harness.pg_empty_c, allowed_err_codes)
         sql_harness.assert_all_sessions_and_state_clean("harness_self_check")
+        self_check_res.update(sql_harness.verify_fingerprint_sensitivity())
+        sql_harness.assert_all_sessions_and_state_clean("fingerprint_sensitivity_probe")
 
         # 1. Primary execution pass in natural registered vector order (0 special-case ordering hacks)
         for v in vectors:

@@ -393,8 +393,101 @@ class LibpqSession:
             self._conn = None
 
 
+_TX_CONTROL_STARTERS = frozenset({"BEGIN", "COMMIT", "ROLLBACK", "END", "START", "SAVEPOINT", "RELEASE"})
+
+
+def _strip_sql_literals_and_comments(sql_text: str) -> str:
+    """Replaces string literals, quoted identifiers, dollar-quoted bodies, and comments with spaces."""
+    out: list[str] = []
+    i, n = 0, len(sql_text)
+    while i < n:
+        ch = sql_text[i]
+        two = sql_text[i : i + 2]
+        if two == "--":
+            j = sql_text.find("\n", i)
+            if j == -1:
+                break
+            out.append("\n")
+            i = j + 1
+            continue
+        if two == "/*":
+            depth = 1
+            i += 2
+            while i < n and depth:
+                if sql_text[i : i + 2] == "/*":
+                    depth += 1
+                    i += 2
+                elif sql_text[i : i + 2] == "*/":
+                    depth -= 1
+                    i += 2
+                else:
+                    i += 1
+            out.append(" ")
+            continue
+        if ch == "'":
+            is_escape_string = i > 0 and sql_text[i - 1] in "Ee" and (i < 2 or not (sql_text[i - 2].isalnum() or sql_text[i - 2] == "_"))
+            i += 1
+            while i < n:
+                c = sql_text[i]
+                if is_escape_string and c == "\\":
+                    i += 2
+                    continue
+                if c == "'":
+                    if sql_text[i + 1 : i + 2] == "'":
+                        i += 2
+                        continue
+                    i += 1
+                    break
+                i += 1
+            out.append(" ")
+            continue
+        if ch == '"':
+            i += 1
+            while i < n:
+                if sql_text[i] == '"':
+                    if sql_text[i + 1 : i + 2] == '"':
+                        i += 2
+                        continue
+                    i += 1
+                    break
+                i += 1
+            out.append(" ")
+            continue
+        if ch == "$":
+            m = re.match(r"\$([A-Za-z_][A-Za-z0-9_]*)?\$", sql_text[i:])
+            if m:
+                delim = m.group(0)
+                j = sql_text.find(delim, i + len(delim))
+                i = n if j == -1 else j + len(delim)
+                out.append(" ")
+                continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def find_tx_control_keyword(sql_text: str) -> str | None:
+    """Returns the transaction-control starter keyword opening any statement in sql_text, else None.
+
+    Only statement-initial tokens (after stripping literals/comments/quoted identifiers) count, so
+    transaction keywords inside string values or comments never trigger a false rejection.
+    """
+    cleaned = _strip_sql_literals_and_comments(sql_text)
+    for segment in cleaned.split(";"):
+        m = re.match(r"\s*([A-Za-z_]+)", segment)
+        if m and m.group(1).upper() in _TX_CONTROL_STARTERS:
+            return m.group(1).upper()
+    return None
+
+
 class LibpqRollbackSandbox:
-    """Savepoint-isolated transaction sandbox guaranteeing 0 committed mutations and 0 trigger disabling."""
+    """Savepoint-isolated transaction sandbox with 0 trigger disabling and pre-execution tx-control rejection.
+
+    Step bodies whose statements start with transaction-control keywords (BEGIN/COMMIT/ROLLBACK/END/START/
+    SAVEPOINT/RELEASE, outside literals/comments) are rejected BEFORE any statement executes (AUDIT-PV71-F2);
+    accepted steps run under a savepoint, post-step transaction state is verified, and __exit__ always rolls
+    back, so accepted steps commit 0 mutations.
+    """
 
     _CLEAR_LOCAL_STATE_SQL = (
         "RESET SESSION AUTHORIZATION; "
@@ -420,6 +513,11 @@ class LibpqRollbackSandbox:
     def run_step(self, sql_body: str, *, rollback_step: bool = False) -> tuple[bool, str, str]:
         if self._s._pq.PQtransactionStatus(self._s._conn) != PQTRANS_INTRANS:
             raise HarnessDefectError("LibpqRollbackSandbox step called outside active PQTRANS_INTRANS")
+        tx_kw = find_tx_control_keyword(sql_body)
+        if tx_kw is not None:
+            raise HarnessDefectError(
+                f"LibpqRollbackSandbox rejects transaction-control starter {tx_kw!r} in step body before execution (AUDIT-PV71-F2):\n{sql_body[:300]}"
+            )
         ok_sp, st_sp, _, err_sp, _ = self._s._drain_query("SAVEPOINT tp_sb_step;")
         if not ok_sp:
             raise HarnessInfrastructureError(f"Failed to create SAVEPOINT ({st_sp}): {err_sp}")

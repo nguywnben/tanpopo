@@ -12,6 +12,10 @@
     "libpq_failed_tx_and_role_reset_verified": true,
     "sqlstate_firewall_non_business_error_rejection_verified": true,
     "dsn_dbname_replacement_shapes_verified": true,
+    "libpq_sandbox_tx_control_rejection_verified": true,
+    "libpq_sandbox_literal_tx_keyword_immunity_verified": true,
+    "pg_content_mutation_fingerprint_detection_verified": true,
+    "sqlite_content_mutation_fingerprint_detection_verified": true,
     "shuffled_order_determinism_and_state_invariance_verified": true
   },
   "five_way_verification_distinction": {

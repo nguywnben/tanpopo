@@ -1,7 +1,8 @@
 {
   "mission": "TEEP-04",
-  "remediation_pass": "PASS_7_VERIFICATION_HARNESS_HARDENING_AND_EVIDENCE_INTEGRITY",
-  "base_commit_on_develop": "8ed585b08999a1348e1360625ddc39772f847c91",
+  "remediation_pass": "PASS_7_1_TARGETED_REMEDIATION_OF_AUDIT_PV71_01_03",
+  "base_commit_on_develop": "bf7fe8c5563bf3ce905c4fc066063b4ee63f5ad2",
+  "pass_7_base_commit": "8ed585b08999a1348e1360625ddc39772f847c91",
   "upstream_main_commit": "032e7d5d742134833abd0eb85aa262da8ea39d69",
   "execution_mode": "DIRECT_CARBON_ONLY_ZERO_SUBAGENTS",
   "governance_invariants": {
@@ -39,7 +40,7 @@
       "HarnessDefectError / HarnessCounterfactualExecutionError",
       "BusinessVerificationOutcome (0 exceptions across 301/301 counterfactual leaf perturbations)"
     ],
-    "fixture_isolation": "Dedicated template0-derived per-run PostgreSQL 16 databases (empty_c, genesis_c, chain_c on LC_COLLATE='C'; empty_icu on LOCALE_PROVIDER='icu' ICU_LOCALE='en-US'; optional empty_glibc on glibc UTF-8) + 3 isolated SQLite STRICT in-memory databases; 0 DISABLE/DROP TRIGGER calls; SHA-256 DB state-fingerprint invariance + SHA-256 shuffled-order determinism verified across all 61 vectors.",
+    "fixture_isolation": "Dedicated template0-derived per-run PostgreSQL 16 databases (empty_c, genesis_c, chain_c on LC_COLLATE='C'; empty_icu on LOCALE_PROVIDER='icu' ICU_LOCALE='en-US'; optional empty_glibc on glibc UTF-8) + 3 isolated SQLite STRICT in-memory databases; 0 DISABLE/DROP TRIGGER calls; full-content SHA-256 DB state-fingerprint invariance (every row of all 129 canonical tables, PostgreSQL & SQLite; AUDIT-PV71-F1) + SHA-256 shuffled-order determinism verified across all 61 vectors.",
     "repeated_independent_runs_verified": 7,
     "validation_summary_sha256": "ec5f45fb324baddb714ff86c1ef6779debee91c6d84ba5f39de9bc0cdf020b90",
     "conformance_execution_report_sha256": "9e142683495a48ad3784d7ac89633d84e013187d006b5b4284f695514bb81305",
@@ -99,12 +100,74 @@
       }
     ]
   },
+  "pass_7_1_targeted_remediation": {
+      "source_finding_set": "AUDIT-PV71-01 (MEDIUM), AUDIT-PV71-02 (LOW), AUDIT-PV71-03 (LOW)",
+      "preliminary_verification_commit": "bf7fe8c5563bf3ce905c4fc066063b4ee63f5ad2",
+      "preliminary_verification_verdict": "READY_FOR_FINAL_AUDIT with confirmed findings F1/F2/F3 carried to final audit",
+      "dispositions": {
+          "AUDIT-PV71-01_F1_FINGERPRINT_COVERAGE": "REMEDIATED: full-content SHA-256 fingerprints over every row of all 129 canonical tables on PostgreSQL (single-query md5(row::text) aggregation) and SQLite (sorted-row hashing); live verify_fingerprint_sensitivity probe commits/reverts a count-preserving organizations UPDATE on both engines every run and fails unless fingerprints change and restore.",
+          "AUDIT-PV71-02_F2_SANDBOX_TX_CONTROL": "REMEDIATED: find_tx_control_keyword strips literals/quoted identifiers/dollar-quoted bodies/comments and rejects statement-initial BEGIN/COMMIT/ROLLBACK/END/START/SAVEPOINT/RELEASE in sandbox steps BEFORE execution; sandbox guarantee narrowed to accepted steps; self-checks prove rejection, literal immunity, and probe-row absence.",
+          "AUDIT-PV71-03_F3_COLLATION_EVIDENCE": "REMEDIATED: multi_locale_utf8_collation_verified/divergent_collation_pair_verified computed from measured fail-closed setup sorts (never literals); glibc leg recorded as runtime-only _collation_evidence (byte-stable rendered artifacts across musl/glibc); glibc_match vacuous-true explicit only when no glibc DB exists on host, ICU leg measured every run."
+      },
+      "regression_self_check_keys": [
+          "pg_content_mutation_fingerprint_detection_verified",
+          "sqlite_content_mutation_fingerprint_detection_verified",
+          "libpq_sandbox_tx_control_rejection_verified",
+          "libpq_sandbox_literal_tx_keyword_immunity_verified"
+      ],
+      "runs": [
+          {
+              "run_id": "RUN_PV71_A1",
+              "pg_backend": "PostgreSQL 16.16 (postgres:16-alpine musl libc)",
+              "dsn_shape": "key=value conninfo",
+              "env": "LC_ALL=C TZ=UTC",
+              "collations_verified": [
+                  "LC_COLLATE=C ('aA'<'Ab'==false)",
+                  "ICU en-US ('aA'<'Ab'==true)"
+              ],
+              "result": "PASS (regenerated artifacts)"
+          },
+          {
+              "run_id": "RUN_PV71_A2",
+              "pg_backend": "PostgreSQL 16.16 (postgres:16-alpine musl libc, consecutive)",
+              "dsn_shape": "bare URI postgres://user:pass@host:port",
+              "env": "LC_ALL=C.UTF-8 TZ=Asia/Ho_Chi_Minh",
+              "collations_verified": [
+                  "LC_COLLATE=C ('aA'<'Ab'==false)",
+                  "ICU en-US ('aA'<'Ab'==true)"
+              ],
+              "result": "PASS (byte-identical --check-summary-sync)"
+          },
+          {
+              "run_id": "RUN_PV71_B1",
+              "pg_backend": "PostgreSQL 16.16 (postgres:16 Debian glibc)",
+              "dsn_shape": "URI with path+query",
+              "env": "LC_ALL=C TZ=America/Los_Angeles",
+              "collations_verified": [
+                  "LC_COLLATE=C ('aA'<'Ab'==false)",
+                  "ICU en-US ('aA'<'Ab'==true)",
+                  "glibc en_US.utf8 ('aA'<'Ab'==true)"
+              ],
+              "result": "PASS (byte-identical --check-summary-sync)"
+          }
+      ],
+      "validation_summary_sha256": "157e50082c146b914025cc734ac732dde9665601e7bd2c2ca96664cefb50dfe2",
+      "conformance_execution_report_sha256": "7f29ee8473fc3afb1871e103384a2dd2e1e428b249395c32f215be431c346dbd",
+      "findings_logged": 53,
+      "resolution_status": "REMEDIATED_BY_CARBON_PASS_7_1_PENDING_INDEPENDENT_REAUDIT"
+  },
   "checkpoints": {
     "CP7_0_ROOT_CAUSE_REPRODUCTION_AND_HARNESS_REDESIGN": "COMPLETED",
     "CP7_1_LIBPQ_WIRE_PROTOCOL_SESSION_AND_4_CLASS_ERROR_FIREWALL": "COMPLETED",
     "CP7_2_ISOLATED_MULTI_DB_COLLATION_AND_STATE_INVARIANCE_RUNNER": "COMPLETED",
     "CP7_3_MULTI_RUN_MULTI_ENVIRONMENT_REPRODUCIBILITY_PROOF": "COMPLETED",
     "CP7_4_DOCUMENTATION_LEDGER_SYNC_AND_PRE_PUSH_GATES": "COMPLETED",
-    "CP7_5_COMMIT_PUSH_CI_VERIFICATION_AND_GATE_HANDOFF": "READY_FOR_COMMIT_AND_CI"
+    "CP7_5_COMMIT_PUSH_CI_VERIFICATION_AND_GATE_HANDOFF": "READY_FOR_COMMIT_AND_CI",
+    "CP7_1_0_PRELIMINARY_VERIFICATION_FINDINGS_F1_F3_TRIAGE": "COMPLETED",
+    "CP7_1_1_F1_FULL_CONTENT_FINGERPRINT_AND_SENSITIVITY_PROBE": "COMPLETED",
+    "CP7_1_2_F2_SANDBOX_TX_CONTROL_REJECTION": "COMPLETED",
+    "CP7_1_3_F3_COMPUTED_COLLATION_EVIDENCE": "COMPLETED",
+    "CP7_1_4_MULTIBACKEND_REVALIDATION_AND_ARTIFACT_SYNC": "COMPLETED",
+    "CP7_1_5_COMMIT_PUSH_CI_AND_PR53_UPDATE": "IN_PROGRESS"
   }
 }

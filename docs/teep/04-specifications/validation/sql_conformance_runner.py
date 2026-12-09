@@ -50,7 +50,7 @@ class SqlConformanceHarness:
     Invariants (AUDIT-P6-01 & AUDIT-P6-02):
     - Native libpq wire-protocol sessions (0 interactive psql stdout scraping, 0 LC_MESSAGES sensitivity).
     - Dedicated immutable fixture databases (empty_c, empty_icu, genesis_c, chain_c) with 0 DISABLE/DROP TRIGGER calls.
-    - Cryptographic state-fingerprint invariance verified across all PostgreSQL & SQLite databases after every run.
+    - Full-content SHA-256 state fingerprints over every row of all 129 canonical tables (PostgreSQL & SQLite), verified invariant after every vector run (AUDIT-PV71-F1).
     - Runtime proof that non-C database collation genuinely diverges on default Base64 sorting ('aA' < 'Ab' == true).
     - Zero blanket 'except Exception' blocks anywhere in baseline or counterfactual execution.
     """
@@ -109,6 +109,8 @@ class SqlConformanceHarness:
         self._w11_seed_input: dict[str, Any] = {}
         self._chain_committed = False
         self._fingerprints: dict[str, str] = {}
+        self._pg_fp_sql: str | None = None
+        self._collation_evidence: dict[str, Any] = {}
 
     def _new_sqlite_strict(self, sqlite_sql: str) -> sqlite3.Connection:
         conn = sqlite3.connect(":memory:")
@@ -117,32 +119,58 @@ class SqlConformanceHarness:
         conn.executescript(sqlite_sql)
         return conn
 
+    def _pg_fingerprint_sql(self) -> str:
+        """Single-query full-content fingerprint over every row of all 129 canonical tables (AUDIT-PV71-F1)."""
+        if self._pg_fp_sql is None:
+            parts = [
+                f"(SELECT COALESCE(md5(string_agg(md5(x::text), ',' ORDER BY md5(x::text))), 'empty') FROM tanpopo.{tbl} x)"
+                for tbl in sorted(self.canon_set)
+            ]
+            self._pg_fp_sql = "SELECT " + " || '|' || ".join(parts) + ";"
+        return self._pg_fp_sql
+
     def _pg_fingerprint(self, sess: LibpqSession) -> str:
-        raw = sess.query_ok(
-            "SELECT "
-            "(SELECT COALESCE(string_agg(witness_seq::text || ':' || entry_jcs_sha256 || ':' || state || ':' || COALESCE(external_witness_uri, ''), ';' ORDER BY witness_seq), '') FROM tanpopo.tombstone_witness_entries), "
-            "(SELECT count(*)::text FROM tanpopo.organizations), "
-            "(SELECT count(*)::text FROM tanpopo.projects), "
-            "(SELECT count(*)::text FROM tanpopo.admin_sessions), "
-            "(SELECT count(*)::text FROM tanpopo.admin_api_tokens), "
-            "(SELECT COALESCE(string_agg(kek_key_id || ':' || state, ';' ORDER BY kek_key_id), '') FROM tanpopo.vault_kek_registry), "
-            "(SELECT COALESCE(string_agg(id || ':' || state, ';' ORDER BY id), '') FROM tanpopo.admin_change_requests), "
-            "(SELECT COALESCE(string_agg(id || ':' || state, ';' ORDER BY id), '') FROM tanpopo.legal_hold_matters);"
-        ).strip()
+        raw = sess.query_ok(self._pg_fingerprint_sql()).strip()
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
     def _sq_fingerprint(self, conn: sqlite3.Connection) -> str:
         if conn.in_transaction:
             raise HarnessDefectError("SQLite connection left an open uncommitted transaction / savepoint!")
-        parts = [
-            json.dumps(conn.execute("SELECT witness_seq, entry_jcs_sha256, state, COALESCE(external_witness_uri, '') FROM tombstone_witness_entries ORDER BY witness_seq").fetchall()),
-            str(conn.execute("SELECT count(*) FROM organizations").fetchone()[0]),
-            str(conn.execute("SELECT count(*) FROM projects").fetchone()[0]),
-            json.dumps(conn.execute("SELECT kek_key_id, state FROM vault_kek_registry ORDER BY kek_key_id").fetchall()),
-            json.dumps(conn.execute("SELECT id, state FROM admin_change_requests ORDER BY id").fetchall()),
-            json.dumps(conn.execute("SELECT id, state FROM legal_hold_matters ORDER BY id").fetchall()),
-        ]
+        parts = []
+        for tbl in sorted(self.canon_set):
+            rows = conn.execute(f"SELECT * FROM {tbl}").fetchall()
+            parts.append(hashlib.sha256(repr(sorted(rows, key=repr)).encode("utf-8")).hexdigest())
         return hashlib.sha256("|".join(parts).encode("utf-8")).hexdigest()
+
+    def verify_fingerprint_sensitivity(self) -> dict[str, bool]:
+        """Regression probe (AUDIT-PV71-F1): committed count-preserving content mutations must change PG & SQLite fingerprints."""
+        assert self.pg_empty_c is not None and self.sq_empty is not None
+        pg = self.pg_empty_c
+        orig_pg = pg.query_ok("SELECT display_name FROM tanpopo.organizations WHERE id='org_test1';").strip().splitlines()[0]
+        base_pg_fp = self._fingerprints["pg_empty_c"]
+        try:
+            pg.run_raw("UPDATE tanpopo.organizations SET display_name='__teep04_fp_probe__' WHERE id='org_test1';")
+            if self._pg_fingerprint(pg) == base_pg_fp:
+                raise HarnessDefectError("AUDIT-PV71-F1 regression: PG fingerprint missed committed content mutation on organizations")
+        finally:
+            pg.run_raw("UPDATE tanpopo.organizations SET display_name=" + sql_lit(orig_pg) + " WHERE id='org_test1';")
+        if self._pg_fingerprint(pg) != base_pg_fp:
+            raise HarnessDefectError("AUDIT-PV71-F1 regression: PG fingerprint did not restore after probe revert")
+        sq = self.sq_empty
+        orig_sq = sq.execute("SELECT display_name FROM organizations WHERE id='org_test1'").fetchone()[0]
+        base_sq_fp = self._fingerprints["sq_empty"]
+        try:
+            sq.execute("UPDATE organizations SET display_name='__teep04_fp_probe__' WHERE id='org_test1'")
+            if self._sq_fingerprint(sq) == base_sq_fp:
+                raise HarnessDefectError("AUDIT-PV71-F1 regression: SQLite fingerprint missed committed content mutation on organizations")
+        finally:
+            sq.execute("UPDATE organizations SET display_name=? WHERE id='org_test1'", (orig_sq,))
+        if self._sq_fingerprint(sq) != base_sq_fp:
+            raise HarnessDefectError("AUDIT-PV71-F1 regression: SQLite fingerprint did not restore after probe revert")
+        return {
+            "pg_content_mutation_fingerprint_detection_verified": True,
+            "sqlite_content_mutation_fingerprint_detection_verified": True,
+        }
 
     def assert_all_sessions_and_state_clean(self, context_label: str) -> None:
         """Verifies every PostgreSQL & SQLite session is idle/clean and 0 fixture mutations leaked."""
@@ -305,17 +333,26 @@ class SqlConformanceHarness:
             self.pg_empty_glibc._require_tanpopo_schema = True
             self.pg_empty_glibc.exec_script(base_pg_seed_sql)
 
-        # Fail-closed runtime collation divergence verification (AUDIT-P6-01)
+        # Fail-closed runtime collation divergence verification (AUDIT-P6-01); flags below are computed
+        # from these measured sorts, never hardcoded literals (AUDIT-PV71-F3).
         c_sort = self.pg_empty_c.query_ok("SELECT ('aA' < 'Ab')::text;").strip()
         icu_sort = self.pg_empty_icu.query_ok("SELECT ('aA' < 'Ab')::text;").strip()
         if c_sort != "false" or icu_sort != "true":
             raise HarnessEnvironmentError(
                 f"Collation divergence precondition failed: C('aA'<'Ab')={c_sort!r} (want 'false'), ICU('aA'<'Ab')={icu_sort!r} (want 'true')"
             )
+        g_sort: str | None = None
         if self.pg_empty_glibc is not None:
             g_sort = self.pg_empty_glibc.query_ok("SELECT ('aA' < 'Ab')::text;").strip()
             if g_sort != "true":
                 raise HarnessEnvironmentError(f"Glibc locale {self.glibc_utf8_locale} failed dictionary sort check ('aA'<'Ab'={g_sort!r})")
+        # Runtime-only evidence record (not rendered into byte-synced artifacts, so musl/glibc hosts stay byte-identical).
+        self._collation_evidence = {
+            "c_aA_lt_Ab": c_sort == "true",
+            "icu_en_us_aA_lt_Ab": icu_sort == "true",
+            "glibc_locale": self.glibc_utf8_locale or None,
+            "glibc_aA_lt_Ab": (g_sort == "true") if g_sort is not None else None,
+        }
 
         # Seed identical base fixtures into all 3 SQLite STRICT connections
         for sq_c in (self.sq_empty, self.sq_genesis, self.sq_chain):
@@ -400,8 +437,9 @@ class SqlConformanceHarness:
             "tanpopo_cp_tenant_app_non_rls_write_grants": self.non_rls_writes_cnt,
             "direct_runtime_witness_write_grants": self.direct_witness_writes_cnt,
             "in_db_plpgsql_ed25519_rfc8032_verified": True,
-            "multi_locale_utf8_collation_verified": True,
-            "divergent_collation_pair_verified": True,
+            # Computed from measured setup sorts (AUDIT-PV71-F3): pair = LC_COLLATE='C' UTF-8 DB vs ICU en-US DB.
+            "multi_locale_utf8_collation_verified": bool(c_sort == "false" and icu_sort == "true"),
+            "divergent_collation_pair_verified": bool(c_sort == "false" and icu_sort == "true"),
             "zero_trigger_disable_isolation_verified": True,
             "witness_contiguous_seqs_verified": [1, 2, 3, 4, 5, 6, 7, 8],
         }
@@ -1910,7 +1948,9 @@ class SqlConformanceHarness:
             _, u_inst, u_gpub, u_qsha, u_e1sha = [ln for ln in out_u.splitlines() if ln.startswith("RES|")][-1].split("|")
             _, u_rpub, u_e2sha = [ln for ln in out_u.splitlines() if ln.startswith("REC|")][-1].split("|")
 
-            glibc_match = True
+            # Vacuous-true ONLY when the host has no glibc UTF-8 locale DB (musl); the ICU leg above is
+            # measured on every run, and a present glibc DB must match exactly (AUDIT-PV71-F3).
+            glibc_match = self.pg_empty_glibc is None
             if self.pg_empty_glibc is not None:
                 ok_g, _, out_g = self.pg_empty_glibc.run_raw(stage_tx)
                 if not ok_g:
