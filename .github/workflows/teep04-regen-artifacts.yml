@@ -15,9 +15,6 @@ on:
 
 jobs:
   regen:
-    # Runs only when this workflow file itself is modified by the push
-    # (never on the later deletion commit that lands the artifacts).
-    if: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.modified, '.github/workflows/teep04-regen-artifacts.yml') }}
     name: Regenerate TEEP-04 validation artifacts on PostgreSQL 16
     runs-on: ubuntu-24.04
     timeout-minutes: 20
