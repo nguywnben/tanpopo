@@ -346,3 +346,4 @@ jobs:
         run: |
           set -euo pipefail
           python3 docs/teep/04-specifications/validation/validate_teep04.py --check-summary-sync
+          python3 docs/teep/04-specifications/validation/check_teep04_consistency.py --self-test

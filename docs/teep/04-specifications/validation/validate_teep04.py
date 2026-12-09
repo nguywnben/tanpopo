@@ -16,6 +16,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import unicodedata
 from collections.abc import Callable
 from decimal import getcontext
 from pathlib import Path
@@ -237,8 +238,8 @@ def derive_method_from_engines(engines: list[str]) -> str:
     raise AssertionError(f"No recognized engine invocations recorded: {engines}")
 
 
-def run_cmd(cmd: list[str], cwd: Path = REPO_ROOT, input_text: str | None = None) -> str:
-    proc = subprocess.run(cmd, cwd=str(cwd), input=input_text, text=True, capture_output=True, check=False)
+def run_cmd(cmd: list[str], cwd: Path = REPO_ROOT, input_text: str | None = None, encoding: str | None = None) -> str:
+    proc = subprocess.run(cmd, cwd=str(cwd), input=input_text, text=True, encoding=encoding, capture_output=True, check=False)
     if proc.returncode != 0:
         raise RuntimeError(
             f"Command failed (exit {proc.returncode}): {' '.join(cmd)}\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
@@ -259,7 +260,12 @@ def find_pg_tool(name: str) -> str:
     for candidate in sorted(Path("/usr/lib/postgresql").glob(f"*/bin/{name}"), reverse=True):
         if candidate.is_file() and os.access(candidate, os.X_OK):
             return str(candidate)
-    raise FileNotFoundError(f"PostgreSQL binary {name!r} not found on PATH or /usr/lib/postgresql/*/bin")
+    program_files = os.environ.get("ProgramFiles", "")
+    if program_files:
+        for candidate in sorted(Path(program_files).glob(f"PostgreSQL/*/bin/{name}.exe"), reverse=True):
+            if candidate.is_file():
+                return str(candidate)
+    raise FileNotFoundError(f"PostgreSQL binary {name!r} not found on PATH, /usr/lib/postgresql/*/bin, or %ProgramFiles%/PostgreSQL/*/bin")
 
 
 def wrap_pg_daemon_cmd(cmd: list[str]) -> list[str]:
@@ -342,9 +348,10 @@ def check_files_and_governance(require_local_git_identity: bool) -> dict[str, An
     rev_spec = f"{UPSTREAM_MAIN_ANCHOR}..HEAD" if has_upstream_anchor else "-1"
     commit_lines = [
         ln
-        for ln in run_cmd(["git", "log", "--no-merges", rev_spec, "--format=%H|%an <%ae>|%cn <%ce>|%s"]).splitlines()
+        for ln in run_cmd(["git", "log", "--no-merges", rev_spec, "--format=%H|%an <%ae>|%cn <%ce>|%s"], encoding="utf-8").splitlines()
         if ln.strip()
     ]
+    expected_identity_nfc = unicodedata.normalize("NFC", EXPECTED_GIT_IDENTITY)
     for ln in commit_lines:
         sha, auth_id, comm_id, subj = ln.split("|", 3)
         is_shallow_gh_pr_merge = (
@@ -352,13 +359,15 @@ def check_files_and_governance(require_local_git_identity: bool) -> dict[str, An
             and comm_id == "GitHub <noreply@github.com>"
             and bool(re.fullmatch(r"Merge [0-9a-f]{40} into [0-9a-f]{40}", subj))
         )
-        if auth_id != EXPECTED_GIT_IDENTITY or (not is_shallow_gh_pr_merge and comm_id != EXPECTED_GIT_IDENTITY):
+        if unicodedata.normalize("NFC", auth_id) != expected_identity_nfc or (
+            not is_shallow_gh_pr_merge and unicodedata.normalize("NFC", comm_id) != expected_identity_nfc
+        ):
             raise AssertionError(f"Commit {sha} violated DEC-100 git identity: author={auth_id!r}, committer={comm_id!r}")
 
     if require_local_git_identity or os.environ.get("TANPOPO_ENFORCE_LOCAL_GIT_IDENTITY") == "1":
-        author_ident = run_cmd(["git", "var", "GIT_AUTHOR_IDENT"]).strip()
-        committer_ident = run_cmd(["git", "var", "GIT_COMMITTER_IDENT"]).strip()
-        if not author_ident.startswith(EXPECTED_GIT_IDENTITY) or not committer_ident.startswith(EXPECTED_GIT_IDENTITY):
+        author_ident = unicodedata.normalize("NFC", run_cmd(["git", "var", "GIT_AUTHOR_IDENT"], encoding="utf-8").strip())
+        committer_ident = unicodedata.normalize("NFC", run_cmd(["git", "var", "GIT_COMMITTER_IDENT"], encoding="utf-8").strip())
+        if not author_ident.startswith(expected_identity_nfc) or not committer_ident.startswith(expected_identity_nfc):
             raise AssertionError(f"Local git var mismatch: author={author_ident!r}, committer={committer_ident!r}")
 
     for line in run_cmd(["git", "status", "--porcelain"]).splitlines():
@@ -443,12 +452,16 @@ def check_markdown_links() -> dict[str, Any]:
 
 
 def check_openapi_and_proto_contracts(node_worker: NodeWorker) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
-    oats_bin = REPO_ROOT / "web/console/node_modules/.bin/openapi-typescript"
+    # Invoke the package entrypoint via node directly: node_modules/.bin/openapi-typescript
+    # is a POSIX shell shim that cannot be exec'd on Windows (WinError 193).
+    oats_cli = REPO_ROOT / "web/console/node_modules/openapi-typescript/bin/cli.js"
+    if not oats_cli.is_file():
+        raise AssertionError(f"openapi-typescript CLI missing at {oats_cli}; run 'npm ci --ignore-scripts' in web/console first")
     with tempfile.TemporaryDirectory(prefix="tanpopo_oats_") as tmpd:
         admin_ts = Path(tmpd) / "admin.d.ts"
         dp_ts = Path(tmpd) / "dp.d.ts"
-        run_cmd([str(oats_bin), str(SPEC_ROOT / "contracts/openapi/admin-v1-target.yaml"), "-o", str(admin_ts)])
-        run_cmd([str(oats_bin), str(SPEC_ROOT / "contracts/openapi/dataplane-v1-target.yaml"), "-o", str(dp_ts)])
+        run_cmd(["node", str(oats_cli), str(SPEC_ROOT / "contracts/openapi/admin-v1-target.yaml"), "-o", str(admin_ts)])
+        run_cmd(["node", str(oats_cli), str(SPEC_ROOT / "contracts/openapi/dataplane-v1-target.yaml"), "-o", str(dp_ts)])
         if admin_ts.stat().st_size < 1000 or dp_ts.stat().st_size < 1000:
             raise AssertionError("openapi-typescript generated unexpectedly small output")
 
@@ -760,7 +773,7 @@ def check_traceability_and_vectors(
     for cr, jv in zip(csv_rows, ctv_doc["vectors"]):
         if cr["vector_id"] != jv["vector_id"] or cr["verification_method"] != jv["verification_method"]:
             raise AssertionError(f"CSV/JSON drift on vector {jv['vector_id']}")
-        if json.loads(cr["input_json"]) != jv["input"] or json.loads(cr["expected_output_json"]) != jv["expected_output"]:
+        if json.loads(cr["input"]) != jv["input"] or json.loads(cr["expected_output"]) != jv["expected_output"]:
             raise AssertionError(f"CSV/JSON payload drift on vector {jv['vector_id']}")
 
     afs = {f["feature_id"] for f in json.loads((PROD_ROOT / "02c-business-analysis/data/authoritative-feature-scope.json").read_text())["features"]}

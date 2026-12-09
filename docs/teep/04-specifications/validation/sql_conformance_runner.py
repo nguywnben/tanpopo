@@ -8,7 +8,6 @@ import copy
 import hashlib
 import json
 import os
-import pwd
 import re
 import shutil
 import sqlite3
@@ -19,6 +18,11 @@ from decimal import Decimal, ROUND_CEILING, ROUND_HALF_EVEN
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
+
+try:
+    import pwd
+except ImportError:  # Windows has no pwd module; only used for ephemeral-PG root-drop on POSIX
+    pwd = None  # type: ignore[assignment]
 
 from conformance_engine import (
     ED25519_ORDER_L,
@@ -258,7 +262,12 @@ class SqlConformanceHarness:
                 pg_super = "postgres"
             else:
                 os.chmod(self.pg_tmp, 0o700)
-                pg_super = pwd.getpwuid(os.getuid()).pw_name
+                if pwd is not None and hasattr(os, "getuid"):
+                    pg_super = pwd.getpwuid(os.getuid()).pw_name
+                else:
+                    # Windows / non-POSIX: ephemeral-PG bootstrap is POSIX-oriented;
+                    # initdb -U names the superuser only, no local account lookup needed.
+                    pg_super = "postgres"
             self.run_cmd(self.wrap_pg_cmd([initdb, "-D", str(self.pg_tmp), "-A", "trust", "-U", pg_super, "--encoding=UTF8", "--locale=C"]))
             self.run_cmd(self.wrap_pg_cmd([self.pg_ctl, "-D", str(self.pg_tmp), "-l", str(self.pg_tmp / "pg.log"), "-o", f"-F -p {pg_port} -k /tmp", "start"]))
             self.pg_started = True

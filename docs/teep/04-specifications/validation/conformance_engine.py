@@ -135,10 +135,15 @@ def load_libpq(find_pg_tool_fn: Any = None) -> ctypes.CDLL:
             pg_cfg = find_pg_tool_fn("pg_config")
             libdir = subprocess.check_output([pg_cfg, "--libdir"], text=True).strip()
             if libdir:
-                for name in ("libpq.so.5", "libpq.so", "libpq.5.dylib", "libpq.dylib"):
+                for name in ("libpq.so.5", "libpq.so", "libpq.5.dylib", "libpq.dylib", "libpq.dll"):
                     candidates.append(str(Path(libdir) / name))
         except Exception:
             pass
+    candidates.append("libpq.dll")
+    program_files = os.environ.get("ProgramFiles", "")
+    if program_files:
+        for cand in sorted(Path(program_files).glob("PostgreSQL/*/bin/libpq.dll"), reverse=True):
+            candidates.append(str(cand))
     found = ctypes.util.find_library("pq")
     if found:
         candidates.append(found)
@@ -1046,6 +1051,7 @@ class NodeWorker:
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
+            encoding="utf-8",
             bufsize=1,
         )
 
