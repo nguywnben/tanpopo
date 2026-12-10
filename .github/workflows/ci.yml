@@ -354,3 +354,4 @@ jobs:
           python3 docs/teep/04-specifications/validation/preflight_teep04_environment.py
           python3 docs/teep/04-specifications/validation/validate_teep04.py --check-summary-sync
           python3 docs/teep/04-specifications/validation/check_teep04_consistency.py --self-test
+          python3 docs/teep/04-specifications/validation/consistency_e2e_tests.py

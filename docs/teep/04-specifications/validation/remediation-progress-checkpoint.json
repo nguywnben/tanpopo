@@ -371,7 +371,7 @@
       "classification": "ENVIRONMENT_BLOCKER_NOT_SPECIFICATION_DEFECT",
       "status": "OPEN_ON_REMEDIATION_WORKSTATION",
       "detail": "Remediation/auditor workstation has no PostgreSQL 16/libpq/ICU and external installation is policy-denied; the validator fails closed naming the missing prerequisite (never a vacuous PASS). The PG16 leg executes on the canonical CI PostgreSQL 16 service (Stage 2 + temporary regen workflow) with retained logs. P9-ENV-01 is NOT recorded in the 64-finding specification register and is NOT claimed resolved on this host.",
-      "provisioning_procedure": "DOC-15 §8.4 (per-OS PG16+libpq provisioning) enforced by validation/preflight_teep04_environment.py (wired into CI Stage 2 before the validator)"
+      "provisioning_procedure": "DOC-15 §8.3 (per-OS PG16+libpq provisioning) enforced by validation/preflight_teep04_environment.py (wired into CI Stage 2 before the validator). Cross-reference corrected from §8.4 in Pass 11 (P10-05); §8.4 is Remaining limitations."
     },
     "contract_modification_accounting": {
       "sql_contracts_modified": 0,
@@ -399,13 +399,134 @@
     },
     "verification_evidence": {
       "consistency_gate": "check_teep04_consistency.py --self-test at Pass 10 HEAD (incl. P9-01/P9-02 helper self-tests)",
-      "e2e_mutation_suite": "validation/consistency_e2e_tests.py on scratch full + shallow clones (S0-S17 classes rejected; pristine passes before/after)",
+      "e2e_mutation_suite": "validation/consistency_e2e_tests.py on scratch full + shallow clones (S0-S18 as numbered at Pass 10, with the S13 numbering gap later assigned in Pass 11 and the final pristine renumbered S24; pristine passes before/after). Range claim annotated in Pass 11 (P10-05).",
       "preflight_local": "preflight_teep04_environment.py on remediation workstation: PG16 prerequisite BLOCKER reported explicitly (exit 2), all other prerequisites PASS — P9-ENV-01 remains open on this host by design",
       "postgresql_leg": "Full PG16 validator executed on CI PostgreSQL 16 service (temporary regen workflow + Stage 2 at exact Pass 10 SHA, logs retained); local independent legs: governance, markdown links, OpenAPI/Proto, SQLite execution",
       "ci_at_exact_sha": "Regen run 48474445653 success at a555283627e603516946e021bc0ea1a720569ca0: preflight PREFLIGHT_OK (DSN mode, libpq.so.5) + full PG16 validator ALL_AUTOMATED_SPECIFICATION_CHECKS_PASSED; regenerated validation-summary.json (audited_review_findings_logged 64, verified_relative_links 1449) and conformance-execution-report.json (byte-identical) landed verbatim in the follow-up commit that deletes the temporary regen workflow; final Stage 2 verification at that exact follow-up SHA is recorded on PR #53 (PENDING at checkpoint write time, updated by PR evidence)"
     },
     "findings_logged": 64,
     "resolution_status": "REMEDIATED_BY_PASS_10_PENDING_INDEPENDENT_REAUDIT",
+    "governance_invariants": {
+      "rr_t04_rev_01_status": "OPEN",
+      "rr_t04_ctv_01_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "gate_rel_07_status": "BLOCKED",
+      "teep05_started": false,
+      "pr53_merged": false,
+      "contracts_modified": 0
+    }
+  },
+  "pass_11_verification_integrity_remediation": {
+    "audit_base_commit": "f2ec80834b691f7b751c943822a492dea20d58d5",
+    "previous_audited_commit": "4f31fb05cc359a5600b65076a5ea62c6fb72a54e",
+    "protected_main": "032e7d5d742134833abd0eb85aa262da8ea39d69",
+    "execution_mode": "DIRECT_SINGLE_WRITER_ZERO_SUBAGENTS",
+    "re_audited_verdict": "REQUEST_CHANGES (P10-01 LOW, P10-02 LOW, P10-03 LOW, P10-04 MEDIUM, P10-05 NIT; supply-chain SC-01..03 recorded as downstream obligations); zero defects in current specification/contract data; Pass 10 audit independently recomputed all quantitative claims and CI Stage 2 at f2ec8083 corroborates the PG16 leg. Baseline bypasses (gate probes A1/A2/A3/A4/A7, ragged row B7, PG17.12 preflight+validator RC=0) reproduced independently at Pass 11 start on the qualified host before remediation.",
+    "dispositions": {
+      "P10-01": {
+        "root_cause": "Checkpoint lineage pinned only by cardinality (21), uniqueness, ancestry, and ledger-to-DOC-15 set equality; no golden SHA set and no role/description cell comparison, so consistent substitution by a genuine ancestor (A1/B1) and JSON-only role swap (A7) passed both layers.",
+        "remediation": "EXPECTED_CHECKPOINTS ordered golden (SHA, role) set in check_teep04_consistency.py (single source of truth, imported and independently asserted by validate_teep04.py); DOC-15 section 1 ordered (SHA, role, description) triple equality vs ledger; three drifted section-1 descriptions (29ec0f79, 69682127, 4f31fb05) synchronized to canonical ledger text. Regression: e2e S19/S22; gate self-tests checkpoint_golden_exact_accepted/substitution/role_swap.",
+        "evidence_locations": "validation/check_teep04_consistency.py, validation/validate_teep04.py, validation/consistency_e2e_tests.py (S19, S22), DOC-15 section 9"
+      },
+      "P10-02": {
+        "root_cause": "Gate checked derived-field presence/consistency instead of pinning values: severities non-empty only (A2/B2 dual-side swap passed), MAC statuses doc-to-JSON only with no golden map (A3/B3 passed), want() skipped absent top-level counts (A4 passed; validator B6 failed only via KeyError traceback).",
+        "remediation": "EXPECTED_SEVERITIES golden map + SEVERITY_ENUM + DOC-15 section 4 severity-cell parsing; EXPECTED_MAC_STATUSES golden map at gate and validator; required-presence want() for every top-level count field and required execution-report five-way fields; validator VALIDATION_ERROR structured diagnostics (exit 1, no traceback). Regression: e2e S20/S21/S23; gate self-tests severity_*/mac_golden_*/missing_count_field_rejected.",
+        "evidence_locations": "validation/check_teep04_consistency.py, validation/validate_teep04.py, validation/consistency_e2e_tests.py (S20, S21, S23), DOC-15 section 9"
+      },
+      "P10-03": {
+        "root_cause": "csv_keys derived from data row 0 only; DictReader surplus cells sit under a per-row None restkey that was inspected only when present in row 0. Extra cell at data row 6 passed (B7); JSON loading also collapsed duplicate keys.",
+        "remediation": "Strict CSV arity at load (csv.reader strict mode; header-width enforced for every row; duplicate/blank header and blank-row rejection) plus None restkey/restval rejection in check_register and all-rows column union; duplicate JSON keys rejected by strict object_pairs_hook in all gate JSON loads. Regression: e2e S13; gate self-tests ragged_row_rejected/missing_csv_cell_rejected/duplicate_json_key_rejected.",
+        "evidence_locations": "validation/check_teep04_consistency.py, validation/consistency_e2e_tests.py (S13), DOC-15 section 9"
+      },
+      "P10-04": {
+        "root_cause": "PostgreSQL major version never measured: preflight DSN mode checked libpq loadability only, harness setup never read server_version_num, ephemeral discovery preferred the newest /usr/lib/postgresql/*/bin. PG17.12 minted postgres16_* evidence with exit 0.",
+        "remediation": "Fail-closed attestation: harness asserts server_version_num major == 16 (HarnessEnvironmentError naming actual vs required) in DSN and ephemeral modes before fixture DDL; preflight DSN mode runs a real libpq connection probe (server_version_num + ICU count); ephemeral discovery requires a --version-checked PostgreSQL 16 server binary (find_pg_tool require_major16). Server identity is runtime-only evidence (_pg_environment_evidence) so PG16.x artifacts stay byte-identical. Regression: PG17 negative (preflight BLOCKER + validator VALIDATION_ERROR) and PG16 positive on qualified host.",
+        "evidence_locations": "validation/sql_conformance_runner.py, validation/validate_teep04.py, validation/preflight_teep04_environment.py, .github/workflows/ci.yml (Stage 2), DOC-15 section 9"
+      },
+      "P10-05": {
+        "root_cause": "Wiring/diagnostic cluster: e2e suite not in CI; S13 numbering gap with stale S0-S17 checkpoint claim; checkpoint cited DOC-15 section 8.4 for section 8.3 provisioning; DOC-15 section 8.1 L4 wording broader than implementation (A6); validator tracebacks for known failures; NodeWorker readline() without timeout; domains_mapped/premature_closures literals.",
+        "remediation": "E2E wired into CI Stage 2 after the consistency gate; S13 assigned to ragged-row case and final pristine renumbered S24 (sequential S0-S24); section 8.3 citation corrected and Pass-10 range claim annotated in place; DOC-15 sections 8.1/9.2 state the exact L4/L5 boundary; NodeWorker bounded reader-thread queue with 120s default timeout (TANPOPO_NODEWORKER_TIMEOUT_S); domains_mapped and premature_closures computed from primary rows.",
+        "evidence_locations": ".github/workflows/ci.yml (Stage 2), validation/consistency_e2e_tests.py, validation/validate_teep04.py, validation/conformance_engine.py, validation/remediation-progress-checkpoint.json, DOC-15 sections 8.1 and 9"
+      }
+    },
+    "supply_chain": {
+      "source": "Pass 10 fresh npm audit (pass10-fresh-npm-audit.json: 1 critical, 2 moderate) reproduced against the unchanged web/console lockfile in Pass 11; production dependency lockfile and frozen RC9 intentionally untouched pending Founder authorization",
+      "findings": [
+        {
+          "id": "SC-01",
+          "package": "cross-spawn@7.0.6",
+          "severity": "CRITICAL",
+          "advisories": ["GHSA-ghv9-86vm-4v8m", "GHSA-m6qr-m48x-3xhh", "GHSA-w3gc-668g-rf8f"],
+          "chain": "@modelcontextprotocol/sdk@1.32.2 -> cross-spawn (MCP reference-client test dependencies)",
+          "assessment": "Windows-only command/argument injection (.bat/.cmd, backslash-quote) with attacker-controlled spawn arguments; absent from production binary (Go embed dist/) and validator path (NodeWorker spawns node directly). Dev-environment obligation, not a gate blocker.",
+          "obligation": "RR-T04-SC-01"
+        },
+        {
+          "id": "SC-02",
+          "package": "css-what@8.0.0",
+          "severity": "MODERATE",
+          "advisories": ["GHSA-4x64-245j-54h4", "GHSA-2xp8-p559-r942", "GHSA-9j36-46c5-8qff"],
+          "chain": "@astryxdesign/cli@0.7.16 -> linkedom -> css-select -> css-what (build/theme tooling)",
+          "assessment": "Selector scope-escape/re-emit and stack exhaustion on deeply nested selectors; requires attacker-controlled CSS at build time; no runtime or validator path. Fix available upstream.",
+          "obligation": "RR-T04-SC-02"
+        },
+        {
+          "id": "SC-03",
+          "package": "terser@5.51.2",
+          "severity": "MODERATE",
+          "advisories": ["GHSA-6jpm-p5cq-9q44"],
+          "chain": "direct devDependency pin in web/console/package.json (+ vite optional peer, deduped)",
+          "assessment": "sourcemap sourcesContent source disclosure if such maps are published; build-time only and repository is Apache-2.0 open source. Fix 5.51.4 available per audit metadata (no major bump).",
+          "obligation": "RR-T04-SC-03"
+        }
+      ]
+    },
+    "p9_env_01_resolution": {
+      "id": "P9-ENV-01",
+      "classification": "ENVIRONMENT_BLOCKER_NOT_SPECIFICATION_DEFECT",
+      "status": "RESOLVED_ON_QUALIFIED_AUDIT_HOST_OPEN_ON_POLICY_DENIED_WORKSTATION",
+      "detail": "Resolved for the qualified independent-audit environment: provisioned VPS host vmi2944619 (ENVIRONMENT_READY qualification; digest-pinned PostgreSQL 16.16 with 871 ICU collations; full-history checkout) executed the complete L1-L5 stack fresh in the Pass 10 independent re-audit and again in Pass 11 (PG16 positive artifacts plus PG17 negative attestation). Remains open on the policy-denied remediation workstation where preflight exit 2 / validator fail-closed are correct. P9-ENV-01 is NOT in the 69-finding specification register; this scoping closes no assurance obligation (RR-T04-REV-01 remains OPEN).",
+      "provisioning_procedure": "DOC-15 §8.3 enforced by validation/preflight_teep04_environment.py with real DSN attestation (Pass 11)"
+    },
+    "contract_modification_accounting": {
+      "sql_contracts_modified": 0,
+      "openapi_modified": 0,
+      "proto_modified": 0,
+      "json_schemas_modified": 0,
+      "production_lockfile_modified": 0,
+      "csv_registers_modified": [
+        "review-findings-and-evidence-ledger.csv (+5 rows: P10-01..05)",
+        "residual-risks-and-assurance-ledger.csv (+3 rows: RR-T04-SC-01..03)"
+      ],
+      "json_registers_modified": [
+        "review-findings-and-evidence-ledger.json (finding_count 69, provenance +5 PASS_10_INDEPENDENT_REAUDIT_AT_F2EC8083, 1 checkpoint appended: f2ec8083, 22 total)",
+        "residual-risks-and-assurance-ledger.json (obligation_count 106, +RR-T04-SC-01..03 OPEN)"
+      ],
+      "harness_files_modified": [
+        "validation/check_teep04_consistency.py (Pass 11 goldens, strict CSV/JSON loading, required-presence counts, P10 derivation)",
+        "validation/validate_teep04.py (PG16 version-checked discovery, golden asserts, computed counters, VALIDATION_ERROR diagnostics)",
+        "validation/sql_conformance_runner.py (server_version_num attestation, ephemeral PG16 requirement)",
+        "validation/conformance_engine.py (NodeWorker bounded IPC timeout)",
+        "validation/preflight_teep04_environment.py (real DSN connection attestation, PG16 ephemeral discovery)",
+        "validation/consistency_e2e_tests.py (S13 ragged row, S19-S23 Pass-11 mutations, S24 renumber)",
+        "validation/remediation-progress-checkpoint.json (this block; Pass-10 xref/range annotations)",
+        ".github/workflows/ci.yml (Stage 2 e2e step)"
+      ],
+      "harness_files_added": [],
+      "ci_modified": [
+        ".github/workflows/ci.yml (Stage 2 runs consistency_e2e_tests.py)"
+      ],
+      "artifacts_regenerated": "validation/validation-summary.json and validation/conformance-execution-report.json via full PostgreSQL 16.16 write-mode validator run on the qualified host (isolated remediation workspace/database), committed verbatim (audited_review_findings_logged 64->69, open_assurance_obligations_preserved 103->106)"
+    },
+    "verification_evidence": {
+      "baseline_reproduction": "Pass-11 start on qualified host remediation clone @ f2ec8083: gate probes A1/A2/A3/A4/A7 bypassed (rc=0), A5/A8 rejected as designed, B7 ragged row 6 rc=0, PG17.12 preflight RC=0 and validator RC=0 (logs retained in remediation evidence, outside source repo)",
+      "consistency_gate": "check_teep04_consistency.py --self-test at Pass 11 HEAD (incl. P10-01..03 helper self-tests)",
+      "e2e_mutation_suite": "validation/consistency_e2e_tests.py on scratch full + shallow clones (S0-S24 sequential; pristine passes before/after); wired into CI Stage 2",
+      "preflight_local": "preflight on policy-denied workstation: PG16 prerequisite BLOCKER exit 2 (honest P9-ENV-01 workstation outcome); on qualified host PG16 DSN attested PASS",
+      "postgresql_leg": "Full PG16.16 validator (write-mode regeneration + --check-summary-sync determinism x2) on qualified host isolated remediation PG16 container; PG17.12 negative: preflight BLOCKER + validator VALIDATION_ERROR fail-closed",
+      "ci_at_exact_sha": "PENDING at checkpoint write time; updated by PR #53 evidence after push (Stage 2 includes preflight + validator + gate + e2e)"
+    },
+    "findings_logged": 69,
+    "resolution_status": "REMEDIATED_BY_PASS_11_PENDING_INDEPENDENT_REAUDIT",
     "governance_invariants": {
       "rr_t04_rev_01_status": "OPEN",
       "rr_t04_ctv_01_status": "OPEN_UNVERIFIED_IN_PRODUCTION",

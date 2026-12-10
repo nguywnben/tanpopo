@@ -12,11 +12,13 @@ import io
 import json
 import math
 import os
+import queue
 import re
 import sqlite3
 import struct
 import subprocess
 import tarfile
+import threading
 import urllib.parse
 from decimal import Decimal, ROUND_CEILING, ROUND_HALF_EVEN
 from fractions import Fraction
@@ -1041,7 +1043,14 @@ rl.on('line', (line) => {
 
 
 class NodeWorker:
-    """Persistent Node.js worker for Ajv JSON Schemas, OpenAPI AST, and Ed25519/JCS oracle."""
+    """Persistent Node.js worker for Ajv JSON Schemas, OpenAPI AST, and Ed25519/JCS oracle.
+
+    Pass 11 (P10-05): stdout is pumped by a daemon reader thread into a
+    queue so every call is bounded by a timeout (default 120s,
+    TANPOPO_NODEWORKER_TIMEOUT_S) instead of blocking forever on
+    readline() behind the CI job timeout. A timeout is a fatal
+    infrastructure failure — the run aborts fail-closed rather than
+    risking response desynchronization."""
 
     def __init__(self, repo_root: Path) -> None:
         self._proc = subprocess.Popen(
@@ -1054,6 +1063,26 @@ class NodeWorker:
             encoding="utf-8",
             bufsize=1,
         )
+        try:
+            self._timeout_s = max(1.0, float(os.environ.get("TANPOPO_NODEWORKER_TIMEOUT_S", "120")))
+        except ValueError:
+            self._timeout_s = 120.0
+        self._responses: queue.Queue[str | None] = queue.Queue()
+        self._reader = threading.Thread(target=self._pump_stdout, name="nodeworker-stdout", daemon=True)
+        self._reader.start()
+
+    def _pump_stdout(self) -> None:
+        try:
+            if self._proc.stdout is not None:
+                while True:
+                    line = self._proc.stdout.readline()
+                    if not line:
+                        break
+                    self._responses.put(line)
+        except (OSError, ValueError):
+            pass
+        finally:
+            self._responses.put(None)
 
     def call(self, action: str, **payload: Any) -> Any:
         if self._proc.stdin is None or self._proc.stdout is None or self._proc.poll() is not None:
@@ -1061,9 +1090,14 @@ class NodeWorker:
         try:
             self._proc.stdin.write(json.dumps({"action": action, **payload}) + "\n")
             self._proc.stdin.flush()
-            line = self._proc.stdout.readline()
         except OSError as exc:
             raise HarnessInfrastructureError(f"NodeWorker IPC pipe failure ({action}): {exc}") from exc
+        try:
+            line = self._responses.get(timeout=self._timeout_s)
+        except queue.Empty as exc:
+            raise HarnessInfrastructureError(
+                f"NodeWorker call ({action}) timed out after {self._timeout_s}s (P10-05 bounded IPC)"
+            ) from exc
         if not line:
             err = self._proc.stderr.read() if self._proc.stderr else ""
             raise HarnessInfrastructureError(f"NodeWorker exited unexpectedly: {err}")

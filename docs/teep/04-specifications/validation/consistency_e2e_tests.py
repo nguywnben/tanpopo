@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Copyright 2026 The Tanpopo Authors. Licensed under Apache-2.0.
-"""TEEP-04 consistency-gate end-to-end adversarial mutation suite (Pass 9/10).
+"""TEEP-04 consistency-gate end-to-end adversarial mutation suite (Pass 9/10/11).
 
 Clones this repository into temporary scratch directories (full history via
 ``git clone --shared`` and a depth-1 shallow clone via ``file://``), runs
@@ -155,7 +155,7 @@ def main() -> int:
         # S6: DOC-15 header count tamper (AF-02 class).
         dp = full / DOC15_REL
         orig = dp.read_text(encoding="utf-8")
-        dp.write_text(orig.replace("`64` audited findings", "`63` audited findings", 1), encoding="utf-8", newline="\n")
+        dp.write_text(orig.replace("`69` audited findings", "`68` audited findings", 1), encoding="utf-8", newline="\n")
         expect_reject(full, "S6_doc15_header_count_tamper")
 
         # S7: injected non-backticked SS4 row (RA-05).
@@ -226,6 +226,17 @@ def main() -> int:
         edit_csv(full / f"{CTV_REL}.csv", flip)
         expect_reject(full, "S12_ctv_axis_golden_drift")
 
+        # S13: ragged CSV extra cell at data row 6 (P10-03). The first
+        # data row is untouched, so row-0-derived column sets cannot see
+        # it; strict per-row arity at load must reject with a ragged
+        # diagnostic. (S13 was the historical numbering gap; assigned
+        # here in Pass 11 so S0..S24 are sequential.)
+        cp13 = full / f"{ERR_REL}.csv"
+        raw13 = cp13.read_text(encoding="utf-8").splitlines(True)
+        raw13[6] = raw13[6].rstrip("\n") + ",EXTRA_RAGGED_CELL\n"
+        cp13.write_text("".join(raw13), encoding="utf-8", newline="\n")
+        expect_reject(full, "S13_csv_ragged_row_beyond_first", needle="ragged")
+
         # S14: duplicate checkpoint row on BOTH sides (P9-01). Set equality
         # alone would pass; the golden lineage count + unique-SHA rule and
         # the DOC-15 SS1 row accounting must reject it.
@@ -268,9 +279,95 @@ def main() -> int:
         dp.write_text(orig.replace(removed_row, "", 1), encoding="utf-8", newline="\n")
         expect_reject(full, "S17_checkpoint_deletion_dual_side")
 
-        # S18: final pristine state passes again after all restores.
+        # S19: checkpoint substitution with a genuine non-listed ancestor
+        # in the ledger JSON checkpoints + DOC-15 (P10-01; checkpoints
+        # live only in the JSON serialization — the findings CSV carries
+        # no checkpoint rows). Count, uniqueness, ancestry, and set
+        # equality all still hold; only the golden (SHA, role) identity
+        # set rejects it.
+        lp19 = full / f"{LEDGER_REL}.json"
+        doc19 = read_json(lp19)
+        sub_old = "bf7fe8c5563bf3ce905c4fc066063b4ee63f5ad2"
+        sub_new = "a555283627e603516946e021bc0ea1a720569ca0"
+        for row19 in doc19["verified_git_checkpoints"]:
+            if row19["commit_sha"] == sub_old:
+                row19["commit_sha"] = sub_new
+        write_json(lp19, doc19)
+
+        def sub19(rows) -> None:
+            for r in rows:
+                for k, v in list(r.items()):
+                    if v == sub_old:
+                        r[k] = sub_new
+
+        edit_csv(full / f"{LEDGER_REL}.csv", sub19)
+        dp.write_text(orig.replace(sub_old, sub_new), encoding="utf-8", newline="\n")
+        expect_reject(full, "S19_checkpoint_substitution_genuine_ancestor", needle="golden")
+
+        # S20: severity swap AF-01 LOW<->RA-01 HIGH on BOTH serializations
+        # + DOC-15 section 4 (P10-02a). Only golden severities reject it.
+        doc20 = read_json(lp19)
+        for r20 in doc20["findings"]:
+            if r20["finding_id"] == "AF-01":
+                r20["severity"] = "HIGH"
+            if r20["finding_id"] == "RA-01":
+                r20["severity"] = "LOW"
+        write_json(lp19, doc20)
+
+        def sev20(rows) -> None:
+            for r in rows:
+                if r.get("finding_id") == "AF-01":
+                    r["severity"] = "HIGH"
+                if r.get("finding_id") == "RA-01":
+                    r["severity"] = "LOW"
+
+        edit_csv(full / f"{LEDGER_REL}.csv", sev20)
+        lines20 = orig.splitlines(True)
+        for i20, ln20 in enumerate(lines20):
+            if ln20.startswith("| `AF-01` |"):
+                lines20[i20] = ln20.replace("`LOW`", "`HIGH`", 1)
+            if ln20.startswith("| `RA-01` |"):
+                lines20[i20] = ln20.replace("`HIGH`", "`LOW`", 1)
+        dp.write_text("".join(lines20), encoding="utf-8", newline="\n")
+        expect_reject(full, "S20_severity_swap_dual_side", needle="severity")
+
+        # S21: MAC status dual-side tamper (P10-02b): acceptance JSON +
+        # DOC-15 section 2 both downgraded consistently.
+        ap21 = full / f"{ACC_REL}.json"
+        doc21 = read_json(ap21)
+        for r21 in doc21["mission_gate_criteria"]:
+            if r21["gate_criterion_id"] == "MAC-T04-03":
+                r21["verification_status"] = "PENDING_REAUDIT"
+        write_json(ap21, doc21)
+        dp.write_text(
+            orig.replace("`VERIFIED_LIVE_SQLITE_AND_PG16`", "`PENDING_REAUDIT`", 1),
+            encoding="utf-8", newline="\n")
+        expect_reject(full, "S21_mac_status_dual_side_tamper", needle="golden map")
+
+        # S22: checkpoint role swap in JSON only, DOC-15 stale (P10-01).
+        # The SHA set is untouched; golden roles + section-1 triple
+        # equality reject it.
+        doc22 = read_json(lp19)
+        cks22 = doc22["verified_git_checkpoints"]
+        cks22[0]["role"], cks22[1]["role"] = cks22[1]["role"], cks22[0]["role"]
+        write_json(lp19, doc22)
+        expect_reject(full, "S22_checkpoint_role_swap_json_only", needle="golden")
+
+        # S23: required top-level count fields deleted (P10-02c):
+        # finding_count + error_count removed from JSON registers.
+        doc23 = read_json(lp19)
+        doc23.pop("finding_count", None)
+        write_json(lp19, doc23)
+        ep23 = full / f"{ERR_REL}.json"
+        edoc23 = read_json(ep23)
+        edoc23.pop("error_count", None)
+        write_json(ep23, edoc23)
+        expect_reject(full, "S23_missing_top_level_count_fields", needle="missing required top-level")
+
+        # S24: final pristine state passes again after all restores
+        # (renumbered from S18 in Pass 11 so labels stay sequential).
         proc = run_gate(full)
-        record("S18_pristine_after_restores_passes", proc.returncode == 0, f"(rc={proc.returncode})")
+        record("S24_pristine_after_restores_passes", proc.returncode == 0, f"(rc={proc.returncode})")
 
     failed = [n for n, ok, _ in RESULTS if not ok]
     print(f"E2E_SUMMARY total={len(RESULTS)} failed={failed}")

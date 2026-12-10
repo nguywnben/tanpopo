@@ -3,14 +3,14 @@
   "reconciliation_rule": "SPEC-RECON-04 (Zero premature closures; GATE-REL-07 BLOCKED)",
   "gate_rel_07_status": "BLOCKED",
   "qa_005_status": "OPEN_INCOMPLETE_FOR_SCEN_E",
-  "obligation_count": 103,
+  "obligation_count": 106,
   "items": [
     {
       "id": "FND-001",
       "category": "FOUNDATIONAL_RISK",
       "severity": "P0-Blocker",
       "status": "OPEN_UNVERIFIED_IN_PRODUCTION",
-      "epistemic_class": "SOURCE_VERIFIED \u2014 SUSPECTED RUNTIME RISK (REQUIRES NON-DESTRUCTIVE REPRODUCTION)",
+      "epistemic_class": "SOURCE_VERIFIED — SUSPECTED RUNTIME RISK (REQUIRES NON-DESTRUCTIVE REPRODUCTION)",
       "title": "PostgreSQL handleRetireMasterKEK FORCE RLS Visibility Hazard & TANPOPO_MASTER_KEY_PREVIOUS Key-ID Mismatch",
       "baseline_evidence": "internal/admin/http/ops_lifecycle.go:169-208; db/migrations/postgres/0001_full_schema_rls_partitions.sql:1363-1367; cmd/tanpopo/serve.go:359.",
       "target_specification_coverage": "Specified in TEEP-04 (FEAT-059, FEAT-095, FEAT-096, NFR-011); production code untouched at TEEP-04 gate.",
@@ -1137,6 +1137,39 @@
       "baseline_evidence": "Documented in TEEP-03 DOC-14 / TEEP-04 DOC-01.",
       "target_specification_coverage": "Explicitly disclosed and bounded by COND-PO-05 falsification triggers.",
       "required_verification_gate": "Wave W5B / M5 Empirical Benchmark Gate"
+    },
+    {
+      "id": "RR-T04-SC-01",
+      "category": "SUPPLY_CHAIN_OBLIGATION",
+      "severity": "CRITICAL",
+      "status": "OPEN",
+      "epistemic_class": "SUPPLY_CHAIN_ADVISORY_CONFIRMED_BY_FRESH_NPM_AUDIT_PENDING_AUTHORIZED_LOCKFILE_REMEDIATION",
+      "title": "cross-spawn@7.0.6 Windows command/argument injection advisories GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f via @modelcontextprotocol/sdk@1.32.2 test dependencies",
+      "baseline_evidence": "Pass 10 fresh npm audit on the qualified VPS (pass10-fresh-npm-audit.json): cross-spawn@7.0.6 critical; dependency chain @modelcontextprotocol/sdk@1.32.2 -> cross-spawn (MCP reference-client test dependencies). Exploitation requires Windows plus attacker-controlled command/arguments with .bat/.cmd or backslash-quote smuggling. Absent from the production binary (Go-embedded web/console/dist) and from the TEEP-04 validator path (NodeWorker spawns node directly).",
+      "target_specification_coverage": "Recorded as a downstream supply-chain obligation at the TEEP-04 gate. Remediation (SDK bump or npm override) requires a Founder-authorized web/console lockfile change and is intentionally not performed in Pass 11; no production dependency or frozen RC9 asset is modified.",
+      "required_verification_gate": "Next Founder-authorized web/console lockfile remediation; re-run npm audit and confirm advisory cleared"
+    },
+    {
+      "id": "RR-T04-SC-02",
+      "category": "SUPPLY_CHAIN_OBLIGATION",
+      "severity": "MODERATE",
+      "status": "OPEN",
+      "epistemic_class": "SUPPLY_CHAIN_ADVISORY_CONFIRMED_BY_FRESH_NPM_AUDIT_PENDING_AUTHORIZED_LOCKFILE_REMEDIATION",
+      "title": "css-what@8.0.0 selector scope-escape and stack-exhaustion advisories GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942, GHSA-9j36-46c5-8qff via @astryxdesign/cli@0.7.16 build tooling",
+      "baseline_evidence": "Pass 10 fresh npm audit: css-what@8.0.0 moderate; dependency chain @astryxdesign/cli@0.7.16 -> linkedom -> css-select -> css-what (build/theme tooling). Exploitation requires attacker-controlled CSS selectors parsed/serialized by linkedom/css-select at build time; no path to production runtime or to the TEEP-04 validator (which never parses CSS selectors).",
+      "target_specification_coverage": "Recorded as a downstream supply-chain obligation at the TEEP-04 gate; fix available upstream. Remediation rides the next Founder-authorized web/console lockfile change; no lockfile is modified in Pass 11.",
+      "required_verification_gate": "Next Founder-authorized web/console lockfile remediation; re-run npm audit and confirm advisory cleared"
+    },
+    {
+      "id": "RR-T04-SC-03",
+      "category": "SUPPLY_CHAIN_OBLIGATION",
+      "severity": "MODERATE",
+      "status": "OPEN",
+      "epistemic_class": "SUPPLY_CHAIN_ADVISORY_CONFIRMED_BY_FRESH_NPM_AUDIT_PENDING_AUTHORIZED_LOCKFILE_REMEDIATION",
+      "title": "terser@5.51.2 sourcemap sourcesContent disclosure advisory GHSA-6jpm-p5cq-9q44 (direct devDependency pin)",
+      "baseline_evidence": "Pass 10 fresh npm audit: terser@5.51.2 moderate; direct devDependency pin in web/console/package.json (also vite optional peer, deduped). Build-time only; source disclosure occurs only if sourcemaps carrying sourcesContent are published, and this repository is Apache-2.0 open source, so impact is low. Fix 5.51.4 available per audit metadata (not a major bump).",
+      "target_specification_coverage": "Recorded as a downstream supply-chain obligation at the TEEP-04 gate. Remediation rides the next Founder-authorized web/console lockfile change (with RR-T04-SC-01/SC-02); no lockfile is modified in Pass 11.",
+      "required_verification_gate": "Next Founder-authorized web/console lockfile remediation; re-run npm audit and confirm advisory cleared"
     }
   ]
 }

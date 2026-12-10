@@ -128,9 +128,15 @@
       "role": "TEEP_04_PASS_9_REAUDIT_TARGET",
       "reachable_from_head": true,
       "description": "Pass-9 remediation commit on develop audited by the Pass 9 Comprehensive Independent Specification & Assurance Re-Audit (verdict REQUEST_CHANGES: P9-01 LOW, P9-02 LOW, P9-03 NIT; P9-ENV-01 environment blocker; RR-T04-REV-01 OPEN; GATE-REL-07 BLOCKED)"
+    },
+    {
+      "commit_sha": "f2ec80834b691f7b751c943822a492dea20d58d5",
+      "role": "TEEP_04_PASS_10_REAUDIT_TARGET",
+      "reachable_from_head": true,
+      "description": "Pass-10 evidence-model completion commit on develop audited by the Pass 10 Comprehensive Independent Specification & Assurance Re-Audit (verdict REQUEST_CHANGES: P10-01 LOW, P10-02 LOW, P10-03 LOW, P10-04 MEDIUM, P10-05 NIT; supply-chain SC-01..03 recorded as downstream obligations; zero specification/contract data defects; RR-T04-REV-01 OPEN)"
     }
   ],
-  "finding_count": 64,
+  "finding_count": 69,
   "provenance_breakdown": {
     "COMMITTED_CODE_ANNOTATION_AT_680A5701": 10,
     "RECOVERED_FROM_COMMITTED_CODE_ANNOTATIONS_NOT_VERBATIM_TRANSCRIPT": 15,
@@ -148,7 +154,8 @@
     "INDEPENDENT_PRELIMINARY_VERIFICATION_AT_BF7FE8C5": 3,
     "FINAL_INDEPENDENT_AUDIT_AT_29EC0F79": 3,
     "PASS_8_INDEPENDENT_REAUDIT_AT_69682127": 5,
-    "PASS_9_INDEPENDENT_REAUDIT_AT_4F31FB05": 3
+    "PASS_9_INDEPENDENT_REAUDIT_AT_4F31FB05": 3,
+    "PASS_10_INDEPENDENT_REAUDIT_AT_F2EC8083": 5
   },
   "findings": [
     {
@@ -854,6 +861,61 @@
       "finding_summary": "DOC-15 introductory prose still described 'The complete 18-row immutable chain' while §1 tabulated 20 checkpoint rows (header line already carried the correct 20); the stale sentence was outside every machine-checked parse.",
       "remediation_summary": "Pass 10 corrects the sentence to the true lineage count (21-row chain after registering the Pass-9 audited commit 4f31fb05) as part of the checkpoint-lineage synchronization; §1 row-count accounting (P9-01) now machine-checks the table the sentence describes.",
       "evidence_locations": "15-REVIEW-EVIDENCE-ACCEPTANCE-CRITERIA-AND-AUDIT-LINEAGE.md (intro + §1 + §8), validation/check_teep04_consistency.py (parse_doc15_checkpoint_rows)"
+    },
+    {
+      "finding_id": "P10-01",
+      "review_pass": "PASS_10_INDEPENDENT_REAUDIT",
+      "reviewer": "Pass 10 Independent Specification & Assurance Re-Audit (fresh-context, PR #53 @ f2ec8083)",
+      "severity": "LOW",
+      "provenance_class": "PASS_10_INDEPENDENT_REAUDIT_AT_F2EC8083",
+      "resolution_status": "REMEDIATED_BY_PASS_11_PENDING_INDEPENDENT_REAUDIT",
+      "finding_summary": "Git-checkpoint lineage was pinned only by cardinality (21), uniqueness, ancestry, and ledger-to-DOC-15 set equality, with no golden SHA set and no role/description cell comparison. Substituting listed checkpoint bf7fe8c5 with genuine non-listed ancestor a5552836 consistently across ledger JSON+CSV and DOC-15 §1 passed both the gate and the validator (Pass-10 probes A1/B1, rc=0); swapping two checkpoint roles in JSON also passed with DOC-15 stale (A7). The current 21-checkpoint data was independently verified correct (21/21 ancestors).",
+      "remediation_summary": "The gate now pins the ordered golden checkpoint identity set EXPECTED_CHECKPOINTS (commit SHA + role), shared as the single source of truth with the validator, and parses DOC-15 §1 rows as ordered (SHA, role, description) triples requiring exact equality with the ledger; the three historical section-1 descriptions that had drifted from the ledger text (29ec0f79, 69682127, 4f31fb05) are synchronized to the canonical ledger wording. The validator independently asserts the same golden set. Regression: e2e S19 (genuine-ancestor substitution, dual-side) and S22 (role swap); gate self-tests for substitution/role-swap/exact-set.",
+      "evidence_locations": "validation/check_teep04_consistency.py, validation/validate_teep04.py, validation/consistency_e2e_tests.py (S19, S22), 15-REVIEW-EVIDENCE-ACCEPTANCE-CRITERIA-AND-AUDIT-LINEAGE.md §9"
+    },
+    {
+      "finding_id": "P10-02",
+      "review_pass": "PASS_10_INDEPENDENT_REAUDIT",
+      "reviewer": "Pass 10 Independent Specification & Assurance Re-Audit (fresh-context, PR #53 @ f2ec8083)",
+      "severity": "LOW",
+      "provenance_class": "PASS_10_INDEPENDENT_REAUDIT_AT_F2EC8083",
+      "resolution_status": "REMEDIATED_BY_PASS_11_PENDING_INDEPENDENT_REAUDIT",
+      "finding_summary": "Derived-metadata pinning was incomplete at the gate: severities were checked only for non-emptiness (dual-side AF-01 LOW/HIGH swap with RA-01 passed both layers, A2/B2); MAC verification statuses had no golden map (dual-side MAC-T04-03 downgrade passed both layers, A3/B3); and want() silently skipped absent top-level count fields (deleting finding_count/error_count passed the gate, A4, while the validator failed only via a raw KeyError traceback, B6).",
+      "remediation_summary": "Golden per-finding severity map EXPECTED_SEVERITIES plus a typed severity enum and DOC-15 §4 severity-cell parsing in the gate; golden MAC status map EXPECTED_MAC_STATUSES enforced at the gate and asserted by the validator; required-presence semantics for every top-level count field (absent field is an error, never a skip) including execution-report five-way fields; validator entrypoint converts known data/environment failures into structured VALIDATION_ERROR diagnostics with exit 1 and no traceback. Regression: e2e S20 (severity swap), S21 (MAC dual-side tamper), S23 (missing count fields); gate self-tests.",
+      "evidence_locations": "validation/check_teep04_consistency.py, validation/validate_teep04.py, validation/consistency_e2e_tests.py (S20, S21, S23), 15-REVIEW-EVIDENCE-ACCEPTANCE-CRITERIA-AND-AUDIT-LINEAGE.md §9"
+    },
+    {
+      "finding_id": "P10-03",
+      "review_pass": "PASS_10_INDEPENDENT_REAUDIT",
+      "reviewer": "Pass 10 Independent Specification & Assurance Re-Audit (fresh-context, PR #53 @ f2ec8083)",
+      "severity": "LOW",
+      "provenance_class": "PASS_10_INDEPENDENT_REAUDIT_AT_F2EC8083",
+      "resolution_status": "REMEDIATED_BY_PASS_11_PENDING_INDEPENDENT_REAUDIT",
+      "finding_summary": "Serialization parity derived the CSV column set from data row 0 only; DictReader collects surplus cells under a per-row None restkey that nothing inspected beyond the first data row. An extra trailing cell on the first data row was rejected (A5) but the identical tamper on data row 6 passed the gate (B7, rc=0). Current CSV registers were independently verified well-formed; register JSON loading likewise silently collapsed duplicate object keys.",
+      "remediation_summary": "load_register now enforces strict CSV arity at parse time (header plus every row exactly header-width via csv.reader in strict mode; duplicate/blank headers and blank rows rejected) before DictReader mapping, and check_register independently rejects any None restkey or missing-cell value. Register JSON loading rejects duplicate object keys via a strict object_pairs_hook. Regression: e2e S13 (ragged extra cell at data row 6); gate self-test ragged_row_rejected.",
+      "evidence_locations": "validation/check_teep04_consistency.py, validation/consistency_e2e_tests.py (S13), 15-REVIEW-EVIDENCE-ACCEPTANCE-CRITERIA-AND-AUDIT-LINEAGE.md §9"
+    },
+    {
+      "finding_id": "P10-04",
+      "review_pass": "PASS_10_INDEPENDENT_REAUDIT",
+      "reviewer": "Pass 10 Independent Specification & Assurance Re-Audit (fresh-context, PR #53 @ f2ec8083)",
+      "severity": "MEDIUM",
+      "provenance_class": "PASS_10_INDEPENDENT_REAUDIT_AT_F2EC8083",
+      "resolution_status": "REMEDIATED_BY_PASS_11_PENDING_INDEPENDENT_REAUDIT",
+      "finding_summary": "No layer asserted the PostgreSQL major version: DSN-mode preflight checked only libpq loadability, harness setup never read server_version_num, and ephemeral discovery preferred the newest /usr/lib/postgresql/*/bin directory. A validator run against PostgreSQL 17.12 therefore exited 0 producing byte-identical artifacts still labelled postgres16_* (Pass-10 PG17 probe, independently reproduced at Pass-11 baseline: preflight RC=0 and validator RC=0 on PG 17.12).",
+      "remediation_summary": "Environment attestation is now measured, never assumed. Harness setup asserts server_version_num major == 16 fail-closed (HarnessEnvironmentError naming actual vs required version) in both DSN and ephemeral modes before any fixture DDL; preflight DSN mode performs a real libpq connection probe of server_version_num and ICU collation count; ephemeral server-binary discovery requires a PostgreSQL 16 binary (version-checked). Server identity is kept as runtime-only evidence so PostgreSQL 16.x artifacts remain byte-identical, and non-16 servers can no longer mint postgres16_*-labelled evidence. Regression: live PG17 negative (preflight BLOCKER + validator fail-closed) and PG16 positive on the qualified audit host; CI Stage 2 service remains postgres:16.",
+      "evidence_locations": "validation/sql_conformance_runner.py, validation/validate_teep04.py, validation/preflight_teep04_environment.py, .github/workflows/ci.yml (Stage 2), 15-REVIEW-EVIDENCE-ACCEPTANCE-CRITERIA-AND-AUDIT-LINEAGE.md §9"
+    },
+    {
+      "finding_id": "P10-05",
+      "review_pass": "PASS_10_INDEPENDENT_REAUDIT",
+      "reviewer": "Pass 10 Independent Specification & Assurance Re-Audit (fresh-context, PR #53 @ f2ec8083)",
+      "severity": "NIT",
+      "provenance_class": "PASS_10_INDEPENDENT_REAUDIT_AT_F2EC8083",
+      "resolution_status": "REMEDIATED_BY_PASS_11_PENDING_INDEPENDENT_REAUDIT",
+      "finding_summary": "Diagnostic and wiring cluster: the consistency e2e mutation suite was not wired into CI; e2e scenario numbering skipped S13 without explanation while the remediation checkpoint claimed S0-S17 classes; the checkpoint JSON cited DOC-15 §8.4 for provisioning located in §8.3; DOC-15 section 8.1 described L4 summary/report recomputation more broadly than the gate implements (traceability block only; probe A6); the validator surfaced raw tracebacks for known data failures and NodeWorker.call blocked on readline() without a timeout; domains_mapped=26 and premature_closures=0 remained literals in the summary construction.",
+      "remediation_summary": "E2E suite wired into CI Stage 2 immediately after the consistency gate; S13 assigned to the P10-03 ragged-row case and the final pristine scenario renumbered S24 so S0-S24 are sequential; checkpoint §8.4 citation corrected to §8.3 and the Pass-10 S-range claim annotated; DOC-15 sections 8.1/9 state the exact L4/L5 boundary (gate recomputes the traceability block and report-internal totals; remaining summary fields are L5-owned under mandatory byte-sync); NodeWorker IPC uses a bounded reader-thread queue (default 120s, TANPOPO_NODEWORKER_TIMEOUT_S); domains_mapped and premature_closures are computed from primary rows.",
+      "evidence_locations": ".github/workflows/ci.yml (Stage 2), validation/consistency_e2e_tests.py, validation/validate_teep04.py, validation/conformance_engine.py, validation/remediation-progress-checkpoint.json, 15-REVIEW-EVIDENCE-ACCEPTANCE-CRITERIA-AND-AUDIT-LINEAGE.md §8.1 and §9"
     }
   ]
 }

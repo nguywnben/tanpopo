@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Copyright 2026 The Tanpopo Authors. Licensed under Apache-2.0.
-"""Hermetic, Wire-Protocol Isolated & Counterfactually Verified Validator for TEEP-04 (Pass 7 — AUDIT-P6-01..02)."""
+"""Hermetic, Wire-Protocol Isolated & Counterfactually Verified Validator for TEEP-04 (Pass 7 — AUDIT-P6-01..02; Pass 11 — PG16 environment attestation P10-04, golden identity/severity/MAC asserts P10-01/02, structured diagnostics P10-05)."""
 
 from __future__ import annotations
 
@@ -40,6 +40,12 @@ from conformance_engine import (
     replace_dsn_dbname,
 )
 from sql_conformance_runner import SQL_VECTOR_IDS, SqlConformanceHarness
+
+# Pass 11 (P10-01/P10-02): golden identity/severity/MAC maps live in the
+# hermetic gate module (single source of truth) and are independently
+# asserted here at the L5 layer. The gate module is stdlib-only with no
+# import-time side effects beyond constants.
+from check_teep04_consistency import EXPECTED_CHECKPOINTS, EXPECTED_MAC_STATUSES, EXPECTED_SEVERITIES
 
 getcontext().prec = 80
 
@@ -253,19 +259,53 @@ def pick_free_port() -> int:
         return int(s.getsockname()[1])
 
 
-def find_pg_tool(name: str) -> str:
+def _pg_tool_major(path: str) -> int | None:
+    """Major version of a PostgreSQL binary via ``--version`` (None when
+    unparsable). Used only for environment attestation (P10-04)."""
+    try:
+        proc = subprocess.run([path, "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    m = re.search(r"\(PostgreSQL\)\s+(\d+)", proc.stdout or "")
+    if m:
+        return int(m.group(1))
+    m = re.search(r"PostgreSQL\s+(\d+)", proc.stdout or "")
+    return int(m.group(1)) if m else None
+
+
+def find_pg_tool(name: str, require_major16: bool = False) -> str:
+    """Locate a PostgreSQL binary. With require_major16 (ephemeral server
+    binaries initdb/pg_ctl/postgres), only a PostgreSQL 16 binary is
+    acceptable: PATH and versioned directories are all probed by actual
+    ``--version`` major, and absence of any 16 binary fails closed with
+    the majors that were found (P10-04 — never silently newest-wins).
+    Client tools (psql/pg_config) keep the any-major discovery."""
+    candidates: list[str] = []
     found = shutil.which(name)
     if found:
-        return found
+        candidates.append(found)
     for candidate in sorted(Path("/usr/lib/postgresql").glob(f"*/bin/{name}"), reverse=True):
         if candidate.is_file() and os.access(candidate, os.X_OK):
-            return str(candidate)
+            candidates.append(str(candidate))
     program_files = os.environ.get("ProgramFiles", "")
     if program_files:
         for candidate in sorted(Path(program_files).glob(f"PostgreSQL/*/bin/{name}.exe"), reverse=True):
             if candidate.is_file():
-                return str(candidate)
-    raise FileNotFoundError(f"PostgreSQL binary {name!r} not found on PATH, /usr/lib/postgresql/*/bin, or %ProgramFiles%/PostgreSQL/*/bin")
+                candidates.append(str(candidate))
+    if not require_major16:
+        if candidates:
+            return candidates[0]
+        raise FileNotFoundError(f"PostgreSQL binary {name!r} not found on PATH, /usr/lib/postgresql/*/bin, or %ProgramFiles%/PostgreSQL/*/bin")
+    seen: list[tuple[str, int | None]] = []
+    for cand in candidates:
+        major = _pg_tool_major(cand)
+        seen.append((cand, major))
+        if major == 16:
+            return cand
+    raise FileNotFoundError(
+        f"PostgreSQL 16 server binary {name!r} required for ephemeral-mode evidence but none found; "
+        f"candidates probed (path, major): {seen}. Install PostgreSQL 16 or use TANPOPO_TEEP04_PG_ADMIN_DSN (P10-04)"
+    )
 
 
 def wrap_pg_daemon_cmd(cmd: list[str]) -> list[str]:
@@ -972,8 +1012,21 @@ def check_traceability_and_vectors(
     if fsr["surviving_subagent_transcript_files_found"] != 0 or fsr["verbatim_recovery_possible"] is not False:
         raise AssertionError("Forensic search record inconsistent with post-compaction disk state")
 
-    if rfel["rr_t04_rev_01_status"] != "OPEN" or rfel["finding_count"] != len(rfel["findings"]):
-        raise AssertionError("review-findings-and-evidence-ledger.json must preserve RR-T04-REV-01 OPEN")
+    if rfel.get("rr_t04_rev_01_status") != "OPEN" or rfel.get("finding_count") != len(rfel["findings"]):
+        raise AssertionError("review-findings-and-evidence-ledger.json must preserve RR-T04-REV-01 OPEN and a finding_count equal to its rows")
+    # P10-01/P10-02 (L5 defense in depth; goldens owned by the gate module):
+    # checkpoint identities, issued severities, and MAC statuses must
+    # match the golden maps even when every artifact was tampered
+    # consistently. Missing fields fail here with a named diagnostic.
+    actual_checkpoints = [(c.get("commit_sha"), c.get("role")) for c in rfel["verified_git_checkpoints"]]
+    if actual_checkpoints != list(EXPECTED_CHECKPOINTS):
+        raise AssertionError(f"Checkpoint (SHA, role) identities drift from golden set (P10-01): {actual_checkpoints} != {list(EXPECTED_CHECKPOINTS)}")
+    actual_severities = {f["finding_id"]: f.get("severity") for f in rfel["findings"]}
+    if actual_severities != EXPECTED_SEVERITIES:
+        raise AssertionError(f"Finding severities drift from golden issued severities (P10-02a): {actual_severities}")
+    actual_mac = {m["gate_criterion_id"]: m.get("verification_status") for m in sac["mission_gate_criteria"]}
+    if actual_mac != EXPECTED_MAC_STATUSES:
+        raise AssertionError(f"MAC verification statuses drift from golden map (P10-02b): {actual_mac}")
     for c_row in rfel["verified_git_checkpoints"]:
         sha = c_row["commit_sha"]
         if not re.fullmatch(r"[0-9a-f]{40}", sha):
@@ -984,6 +1037,9 @@ def check_traceability_and_vectors(
 
     obligations_by_id = {o["id"]: o for o in rral["items"]}
     allowed_statuses = {"OPEN", "OPEN_UNVERIFIED_IN_PRODUCTION", "BLOCKED"}
+    # P10-05: premature_closures is computed from primary rows (never a
+    # literal); the fail-closed assert below guards it.
+    premature_closures = sum(1 for o in rral["items"] if o.get("status") not in allowed_statuses)
     for o in rral["items"]:
         if o["status"] not in allowed_statuses:
             raise AssertionError(f"Prematurely closed assurance item {o['id']}: {o['status']}")
@@ -992,7 +1048,8 @@ def check_traceability_and_vectors(
 
     trace_summary = {
         "features_mapped": len(rows),
-        "domains_mapped": 26,
+        # P10-05: computed from primary traceability rows, never a literal.
+        "domains_mapped": len({str(r.get("domain_id")) for r in rows}),
         "br_mapped": len(brs),
         "brule_mapped": len(brules),
         "ac_mapped_and_persisted": len(sac_by_id),
@@ -1022,7 +1079,7 @@ def check_traceability_and_vectors(
         "historical_reassessment_dimensions_verified": len(hgrm["reassessment_matrix"]),
         "audited_review_findings_logged": len(rfel["findings"]),
         "open_assurance_obligations_preserved": len(rral["items"]),
-        "premature_closures": 0,
+        "premature_closures": premature_closures,
         "rr_t04_rev_01_status": obligations_by_id["RR-T04-REV-01"]["status"],
         "rr_t04_ctv_01_status": obligations_by_id["RR-T04-CTV-01"]["status"],
         "gate_rel_07_status": obligations_by_id["GATE-REL-07"]["status"],
@@ -1031,6 +1088,11 @@ def check_traceability_and_vectors(
 
 
 def main() -> int:
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8")  # type: ignore[attr-defined]
+        except (AttributeError, ValueError, OSError):
+            pass
     parser = argparse.ArgumentParser(description="Validate TEEP-04 specification & contract package.")
     parser.add_argument("--pg-admin-dsn", default=os.environ.get("TANPOPO_TEEP04_PG_ADMIN_DSN", ""))
     parser.add_argument("--check-summary-sync", action="store_true")
@@ -1173,4 +1235,12 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    # P10-05: known data/environment failures surface as one structured
+    # diagnostic with a nonzero exit — never a raw traceback (which
+    # conflates auditor-fixable input defects with harness bugs).
+    # Unexpected programming errors still propagate as tracebacks.
+    try:
+        sys.exit(main())
+    except (AssertionError, RuntimeError, OSError, KeyError, ValueError) as exc:
+        print(f"VALIDATION_ERROR: {type(exc).__name__}: {exc}", file=sys.stderr)
+        sys.exit(1)

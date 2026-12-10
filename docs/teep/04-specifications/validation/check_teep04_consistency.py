@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Copyright 2026 The Tanpopo Authors. Licensed under Apache-2.0.
-"""TEEP-04 cross-artifact consistency & anti-drift gate (Pass 8; hardened Pass 9; evidence-model completion Pass 10).
+"""TEEP-04 cross-artifact consistency & anti-drift gate (Pass 8; hardened Pass 9; evidence-model completion Pass 10; verification-integrity & environment-attestation remediation Pass 11).
 
 Stdlib-only: verifies that prose documents, machine-readable registers,
 JSON/CSV serializations, validation artifacts, and git checkpoints agree
@@ -18,6 +18,15 @@ per-class provenance recomputation, CTV coverage_breakdown recomputation,
 validation-summary ↔ conformance-execution-report cross-checks, and
 P9 disposition derivation (numeric P9 ids only; P9-ENV-01 is an
 environment blocker recorded outside the finding register).
+
+Pass 11 completion (P10-01..05): golden ordered checkpoint identity set
+(SHA + role) shared with the validator, DOC-15 §1 ordered
+(SHA, role, description) triple equality, golden per-finding severities
+with §4 severity-cell parsing, golden MAC statuses, required-presence
+top-level count fields, strict CSV arity + duplicate-JSON-key rejection,
+required execution-report five-way fields, and P10 disposition derivation
+(numeric P10 ids only). Golden maps in this module are the single source
+of truth; validate_teep04.py imports and independently asserts them.
 
 Pass 9 hardening (RA-01..05): unique-ID enforcement, golden row counts and
 top-level count-field cross-checks, true git ancestry semantics
@@ -69,11 +78,11 @@ REGISTERS: dict[str, tuple[str, str, frozenset[str]]] = {
 # Legitimate growth requires updating this map together with the registers
 # and prose ledgers in the same change.
 EXPECTED_ROW_COUNTS: dict[str, int] = {
-    "review-findings-and-evidence-ledger": 64,
+    "review-findings-and-evidence-ledger": 69,
     "specification-acceptance-criteria": 480,
     "conformance-test-vectors": 61,
     "historical-gap-reassessment-matrix": 5,
-    "residual-risks-and-assurance-ledger": 103,
+    "residual-risks-and-assurance-ledger": 106,
     "canonical-error-catalog": 78,
     "lifecycle-state-machines": 22,
     "specification-traceability-matrix": 153,
@@ -102,11 +111,136 @@ EXPECTED_CTV_AXES: dict[str, int] = {
 }
 EXPECTED_CTV_DUAL: int = 14
 
-# Golden checkpoint lineage (P9-01): legitimate growth requires updating
-# this constant together with the ledger, DOC-15 §1, DOC-00, and prose
-# counts in the same change. Dual-side duplicate/deletion tampering of
-# checkpoint rows must fail even when every prose count is kept consistent.
-EXPECTED_CHECKPOINT_COUNT: int = 21
+# Golden checkpoint lineage (P9-01, identity-pinned Pass 11 / P10-01):
+# legitimate growth requires updating these constants together with the
+# ledger, DOC-15 §1, DOC-00, and prose counts in the same change.
+# Dual-side duplicate/deletion/substitution tampering of checkpoint rows
+# must fail even when every prose count is kept consistent. Historical
+# identities are immutable; growth is append-only via authorized
+# governance transitions (each audited commit appended by the next pass).
+EXPECTED_CHECKPOINT_COUNT: int = 22
+
+# Ordered golden checkpoint identities (commit SHA, role). Single source
+# of truth: validate_teep04.py imports and independently asserts this set.
+EXPECTED_CHECKPOINTS: tuple[tuple[str, str], ...] = (
+    ("ac9ae87a68f095203de82968ac5d08729e33a531", "FROZEN_RC9_IMPLEMENTATION_BASELINE"),
+    ("5ee28dc0cfd95aa990c3fbe878beadffed3b9b6f", "HISTORICAL_QA005_EVIDENCE"),
+    ("7503607c2188e7a314d355864e813960244f6c15", "HISTORICAL_SIGNING_EVIDENCE"),
+    ("a9f8467ddfd10f2a7962aae8f213e7f3277f2bdd", "TEEP_01_INTELLIGENCE_BASELINE"),
+    ("164a2f751266257c1da7f2379dc90063fd1df2f2", "TEEP_02A_MASTER_CATALOG"),
+    ("1e64d87cc555c72ecf7d21412cadab9e07d78c3f", "TEEP_02B_SCOPE_LOCK"),
+    ("d29ddd4da579e5a43b91ead012811b692eff60c7", "TEEP_02C_ACCEPTED_REMEDIATION"),
+    ("7b35cdeab2914a55231e307b130f99900bc8e3d2", "TEEP_03_INITIAL_DELIVERY"),
+    ("9baa8ca6adb5e2a94a4d16a88bb872bd5aef8bdb", "TEEP_03_RATIFIED_ARCHITECTURE"),
+    ("032e7d5d742134833abd0eb85aa262da8ea39d69", "DEC_099_PROTECTED_WORKFLOW_MERGE"),
+    ("680a57017b0985d5fe050181f46f97dede64f540", "TEEP_04_PR53_INITIAL_DELIVERY"),
+    ("3f79b3ac061b8d39aaf41a89f266209e51940336", "TEEP_04_PASS_4A_REMEDIATION"),
+    ("fb11ac041ae8205e8c3c220b292787ac43ba207e", "TEEP_04_LUNA_REVERIFICATION_TARGET"),
+    ("3ae1da3231ec59be51a57de6174a867393c035e0", "TEEP_04_PASS_5_ARCHITECTURAL_REMEDIATION"),
+    ("f5716db11928d72acc9daf305b7653de32653a3c", "TEEP_04_PASS_5B_SHALLOW_AND_SHARED_PG_COMPAT"),
+    ("505de1bd5840678dd89188a9e931dc22b6a4923b", "TEEP_04_PASS_5C_LUNA_REAUDIT_TARGET"),
+    ("8ed585b08999a1348e1360625ddc39772f847c91", "TEEP_04_PASS_6_SYSTEMIC_LUNA_REAUDIT_TARGET"),
+    ("bf7fe8c5563bf3ce905c4fc066063b4ee63f5ad2", "TEEP_04_PASS_7_INDEPENDENT_PRELIMINARY_VERIFICATION_TARGET"),
+    ("29ec0f79b8cb6a010b26e5483a6825152b40f7bb", "TEEP_04_PASS_7_1_FINAL_AUDIT_TARGET"),
+    ("6968212756219df9bcbe3402fedc1e12bd2dc786", "TEEP_04_PASS_8_REAUDIT_TARGET"),
+    ("4f31fb05cc359a5600b65076a5ea62c6fb72a54e", "TEEP_04_PASS_9_REAUDIT_TARGET"),
+    ("f2ec80834b691f7b751c943822a492dea20d58d5", "TEEP_04_PASS_10_REAUDIT_TARGET"),
+)
+
+# Golden per-finding severities (P10-02a). Historical severities are
+# immutable audit facts; new findings are appended with their issued
+# severity in the same change that registers them.
+SEVERITY_ENUM: frozenset[str] = frozenset(
+    {"CRITICAL", "HIGH", "MEDIUM", "LOW", "REQUIRED", "OPTIONAL", "NIT"}
+)
+EXPECTED_SEVERITIES: dict[str, str] = {
+    "AF-01": "LOW",
+    "AF-02": "LOW",
+    "AF-03": "NIT",
+    "AUDIT-P5-01": "HIGH",
+    "AUDIT-P5-02": "HIGH",
+    "AUDIT-P5-03": "HIGH",
+    "AUDIT-P5-04": "MEDIUM",
+    "AUDIT-P6-01": "HIGH",
+    "AUDIT-P6-02": "MEDIUM",
+    "AUDIT-PV71-01": "MEDIUM",
+    "AUDIT-PV71-02": "LOW",
+    "AUDIT-PV71-03": "LOW",
+    "CARBON-REASSESS-T04-01": "HIGH",
+    "CARBON-REASSESS-T04-02": "MEDIUM",
+    "CRITICAL-01": "CRITICAL",
+    "CRITICAL-02": "CRITICAL",
+    "CRITICAL-03": "CRITICAL",
+    "CRITICAL-04": "CRITICAL",
+    "F-SEC-01": "HIGH",
+    "F-SEC-02": "HIGH",
+    "F-SEC-03": "HIGH",
+    "F-SEC-04": "MEDIUM",
+    "F-SEC-05": "MEDIUM",
+    "F-SEC-06": "MEDIUM",
+    "F-SEC-07": "HIGH",
+    "F-SEC-08": "HIGH",
+    "F-SEC-09": "MEDIUM",
+    "F-SEC-10": "HIGH",
+    "GPT6-LUNA-T04-01": "CRITICAL",
+    "GPT6-LUNA-T04-01-REVERIFY": "CRITICAL",
+    "GPT6-LUNA-T04-02": "HIGH",
+    "GPT6-LUNA-T04-02-REVERIFY": "HIGH",
+    "GPT6-LUNA-T04-03": "HIGH",
+    "GPT6-LUNA-T04-03-REVERIFY": "HIGH",
+    "GPT6-LUNA-T04-04": "MEDIUM",
+    "GPT6-LUNA-T04-05-REPRO": "MEDIUM",
+    "NIT-01": "NIT",
+    "OPT-01": "OPTIONAL",
+    "OPT-02": "OPTIONAL",
+    "OPT-03": "OPTIONAL",
+    "P10-01": "LOW",
+    "P10-02": "LOW",
+    "P10-03": "LOW",
+    "P10-04": "MEDIUM",
+    "P10-05": "NIT",
+    "P9-01": "LOW",
+    "P9-02": "LOW",
+    "P9-03": "NIT",
+    "RA-01": "HIGH",
+    "RA-02": "LOW",
+    "RA-03": "LOW",
+    "RA-04": "LOW",
+    "RA-05": "NIT",
+    "REQ-01": "REQUIRED",
+    "REQ-02": "REQUIRED",
+    "REQ-03": "REQUIRED",
+    "REQ-04": "REQUIRED",
+    "REQ-05": "REQUIRED",
+    "REQ-06": "REQUIRED",
+    "SEC-T04-01": "HIGH",
+    "SEC-T04-02": "HIGH",
+    "SEC-T04-03": "HIGH",
+    "SEC-T04-04": "MEDIUM",
+    "SEC-T04-05": "MEDIUM",
+    "SEC-T04-06": "MEDIUM",
+    "SEC-T04-07": "MEDIUM",
+    "SEC-T04-08": "LOW",
+    "SEC-T04-09": "LOW",
+    "SEC-T04-10": "MEDIUM",
+}
+
+# Golden MAC verification statuses (P10-02b). Statuses change only via
+# authorized governance transitions recorded in DOC-15, never by drift.
+EXPECTED_MAC_STATUSES: dict[str, str] = {
+    "MAC-T04-01": "VERIFIED_BY_VALIDATE_TEEP04",
+    "MAC-T04-02": "VERIFIED_BY_VALIDATE_TEEP04",
+    "MAC-T04-03": "VERIFIED_LIVE_SQLITE_AND_PG16",
+    "MAC-T04-04": "VERIFIED_LIVE_DUAL_LOCALE_PG16_AND_SQLITE_STRICT",
+    "MAC-T04-05": "VERIFIED_OPENAPI_TYPESCRIPT",
+    "MAC-T04-06": "VERIFIED_PROTO_AST_AND_AJV",
+    "MAC-T04-07": "VERIFIED_SCHEMA_CONST_AND_DOC13",
+    "MAC-T04-08": "VERIFIED_BY_VALIDATE_TEEP04",
+    "MAC-T04-09": "VERIFIED_BY_VALIDATE_TEEP04",
+    "MAC-T04-10": "VERIFIED_HERMETIC_LOCAL_AND_GITHUB_ACTIONS",
+    "MAC-T04-11": "VERIFIED_GIT_AND_GH_CHECKS",
+    "MAC-T04-12": "VERIFIED_GIT_DIFF_AND_GATE_CHECK",
+}
 
 EXTRA_CRLF_FILES: tuple[Path, ...] = (
     REPO_ROOT / ".github" / "workflows" / "ci.yml",
@@ -129,25 +263,66 @@ def norm(v: Any) -> str:
     return str(v)
 
 
+def _strict_object_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """object_pairs_hook rejecting duplicate JSON object keys (P10-03):
+    silently collapsing duplicates would hide a tampered second value."""
+    obj: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in obj:
+            raise ValueError(f"duplicate JSON object key {key!r}")
+        obj[key] = value
+    return obj
+
+
+def strict_json_loads(text: str) -> Any:
+    return json.loads(text, object_pairs_hook=_strict_object_pairs)
+
+
 def load_register(stem: str) -> tuple[Any, list[dict[str, Any]], list[dict[str, Any]]]:
     """Return (document, json_rows, csv_rows); raise ConsistencyLoadError
-    with a clean diagnostic when any input is unreadable or malformed."""
+    with a clean diagnostic when any input is unreadable or malformed.
+
+    Pass 11 (P10-03): CSV loading enforces strict per-row arity (every
+    data row must have exactly as many cells as the header) so a ragged
+    row beyond the first data row can never slip past parity checks, and
+    JSON loading rejects duplicate object keys."""
     selector, _id_key, _nested = REGISTERS[stem]
     json_path = DATA_ROOT / f"{stem}.json"
     csv_path = DATA_ROOT / f"{stem}.csv"
     try:
-        doc = json.loads(json_path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        doc = strict_json_loads(json_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, ValueError) as exc:
         raise ConsistencyLoadError(f"{stem}: cannot load JSON register {json_path.name}: {exc}") from exc
     try:
         json_rows = doc if isinstance(doc, list) else doc[selector]
     except (KeyError, TypeError) as exc:
         raise ConsistencyLoadError(f"{stem}: JSON register has no list selector {selector!r}: {exc}") from exc
+    if not isinstance(json_rows, list) or not all(isinstance(r, dict) for r in json_rows):
+        raise ConsistencyLoadError(f"{stem}: JSON register selector {selector!r} is not a list of objects")
     try:
         with csv_path.open(encoding="utf-8", newline="") as fh:
-            csv_rows = list(csv.DictReader(fh))
+            reader = csv.reader(fh, strict=True)
+            try:
+                header = next(reader)
+            except StopIteration as exc:
+                raise ConsistencyLoadError(f"{stem}: CSV register {csv_path.name} is empty (no header)") from exc
+            if not header or any(h == "" for h in header):
+                raise ConsistencyLoadError(f"{stem}: CSV register {csv_path.name} has a blank header cell")
+            if len(set(header)) != len(header):
+                raise ConsistencyLoadError(f"{stem}: CSV register {csv_path.name} has duplicate header cells")
+            raw_rows: list[list[str]] = []
+            for lineno, row in enumerate(reader, start=2):
+                if len(row) != len(header):
+                    raise ConsistencyLoadError(
+                        f"{stem}: CSV register {csv_path.name} line {lineno} is ragged "
+                        f"({len(row)} cells, header has {len(header)})"
+                    )
+                raw_rows.append(row)
+    except ConsistencyLoadError:
+        raise
     except (OSError, UnicodeDecodeError, csv.Error) as exc:
         raise ConsistencyLoadError(f"{stem}: cannot load CSV register {csv_path.name}: {exc}") from exc
+    csv_rows = [dict(zip(header, row)) for row in raw_rows]
     return doc, json_rows, csv_rows
 
 
@@ -173,6 +348,19 @@ def check_register(stem: str, json_rows: list[dict[str, Any]], csv_rows: list[di
     errors: list[str] = []
     _selector, id_key, nested = REGISTERS[stem]
     bool_fields = BOOL_FIELDS.get(stem, frozenset())
+
+    # P10-03 (defense in depth for in-memory/self-test rows): a DictReader
+    # restkey (None key) or restval (None cell) on ANY row is a ragged-row
+    # defect, never silently ignored. Non-dict rows are malformed input.
+    if not all(isinstance(r, dict) for r in json_rows):
+        return [f"{stem}: JSON rows must all be objects"]
+    if not all(isinstance(r, dict) for r in csv_rows):
+        return [f"{stem}: CSV rows must all be objects"]
+    for idx, r in enumerate(csv_rows):
+        if None in r:
+            errors.append(f"{stem}: CSV data row {idx + 1} has surplus cells (None restkey); ragged row rejected")
+        elif any(v is None for v in r.values()):
+            errors.append(f"{stem}: CSV data row {idx + 1} has missing cells (None value); ragged row rejected")
 
     # RA-02: unique identities on both sides. Dict collapse must never hide
     # a duplicated id appended to both serializations.
@@ -218,7 +406,9 @@ def check_register(stem: str, json_rows: list[dict[str, Any]], csv_rows: list[di
         )
         return errors
     json_keys = set().union(*(set(r) for r in json_rows)) if json_rows else set()
-    csv_keys = set(csv_rows[0]) if csv_rows else set()
+    # P10-03: the CSV column set is the union over ALL rows (None restkey
+    # excluded; it was already reported above), never row 0 alone.
+    csv_keys = set().union(*({k for k in r if k is not None} for r in csv_rows)) if csv_rows else set()
     allowed_csv_extra = {"transition_count", "forbidden_transition_count"} if stem == "lifecycle-state-machines" else set()
     unexpected_csv = csv_keys - json_keys - allowed_csv_extra
     unexpected_json = json_keys - csv_keys - set(nested)
@@ -319,6 +509,30 @@ def parse_doc15_mac_statuses(text: str) -> dict[str, str]:
     return out
 
 
+def parse_doc15_checkpoint_tuples(text: str) -> list[tuple[str, str, str]]:
+    """P10-01: ordered (SHA, role, description) triples from DOC-15 §1
+    data rows. Unlike the SHA-set parse, order and every cell must match
+    the ledger exactly, so role/description drift cannot hide."""
+    section = text.split("## 1. Immutable Git Baseline", 1)[-1].split("## 2.", 1)[0]
+    out: list[tuple[str, str, str]] = []
+    for line in section.splitlines():
+        m = re.match(r"^\| `([0-9a-f]{40})` \| `([^`]+)` \| `(?:true|false)` \| (.*) \|$", line)
+        if m:
+            out.append((m.group(1), m.group(2), m.group(3)))
+    return out
+
+
+def parse_doc15_finding_severities(text: str) -> dict[str, str]:
+    """P10-02a: finding_id -> severity cell from DOC-15 §4 rows."""
+    section = text.split("## 4. Complete Findings-to-Evidence Register", 1)[-1].split("## 5.", 1)[0]
+    out: dict[str, str] = {}
+    for line in section.splitlines():
+        m = re.match(r"^\| `([A-Za-z0-9][A-Za-z0-9\-]*)` \| `[^`]+` \| `([^`]+)` \|", line)
+        if m:
+            out[m.group(1)] = m.group(2)
+    return out
+
+
 def _git(*args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         ["git", *args], cwd=str(REPO_ROOT), capture_output=True, text=True, encoding="utf-8", check=False
@@ -362,8 +576,8 @@ def _read_text_guarded(path: Path, label: str, errors: list[str]) -> str:
 
 def _read_json_guarded(path: Path, label: str, errors: list[str]) -> Any:
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        return strict_json_loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, ValueError) as exc:
         errors.append(f"UNREADABLE {label} {path}: {exc}")
         return {}
 
@@ -377,8 +591,13 @@ def check_top_level_counts(stem: str, doc: Any, json_rows: list[dict[str, Any]])
         return errors
 
     def want(field: str, computed: int) -> None:
+        # P10-02c: absence is a defect, never a skip. Every declared
+        # count field in the register contract is required-present.
+        if field not in doc:
+            errors.append(f"{stem}: missing required top-level field {field} (recomputed {computed})")
+            return
         declared = doc.get(field)
-        if declared is not None and declared != computed:
+        if declared != computed:
             errors.append(f"{stem}: top-level {field}={declared} != recomputed {computed}")
 
     def distinct(field: str, id_field: str) -> int:
@@ -430,7 +649,10 @@ def check_top_level_counts(stem: str, doc: Any, json_rows: list[dict[str, Any]])
 
 
 def check_checkpoint_integrity(checkpoints: list[dict[str, Any]]) -> list[str]:
-    """P9-01: golden lineage count + unique SHAs + non-blank fields."""
+    """P9-01 + P10-01: golden lineage count + unique SHAs + non-blank
+    fields + ordered golden (SHA, role) identity set. Substituting a
+    listed checkpoint with any other commit — even a genuine ancestor —
+    fails here regardless of prose-count consistency."""
     errors: list[str] = []
     shas = [str(r.get("commit_sha", "")) for r in checkpoints]
     if len(shas) != EXPECTED_CHECKPOINT_COUNT:
@@ -446,7 +668,59 @@ def check_checkpoint_integrity(checkpoints: list[dict[str, Any]]) -> list[str]:
         if not r.get("role") or not r.get("description"):
             errors.append(f"findings ledger: checkpoint {r.get('commit_sha', '?')} missing role/description")
             break
+    actual_identities = [(str(r.get("commit_sha", "")), str(r.get("role", ""))) for r in checkpoints]
+    if actual_identities != list(EXPECTED_CHECKPOINTS):
+        drift = [
+            f"index {i}: ledger={actual_identities[i] if i < len(actual_identities) else None} "
+            f"golden={EXPECTED_CHECKPOINTS[i] if i < len(EXPECTED_CHECKPOINTS) else None}"
+            for i in range(max(len(actual_identities), len(EXPECTED_CHECKPOINTS)))
+            if (actual_identities[i] if i < len(actual_identities) else None)
+            != (EXPECTED_CHECKPOINTS[i] if i < len(EXPECTED_CHECKPOINTS) else None)
+        ][:3]
+        errors.append(
+            "findings ledger: checkpoint (SHA, role) identities drift from the golden ordered set "
+            f"(P10-01 substitution guard): {drift}"
+        )
     return errors
+
+
+def check_severity_goldens(findings: list[dict[str, Any]]) -> list[str]:
+    """P10-02a: every finding severity must match the golden issued
+    severity for its id and belong to the typed severity enum. A
+    dual-side severity swap (ledger + DOC-15 kept consistent) fails."""
+    errors: list[str] = []
+    actual: dict[str, str] = {}
+    for r in findings:
+        fid = str(r.get("finding_id", ""))
+        sev = str(r.get("severity", ""))
+        actual[fid] = sev
+        if sev not in SEVERITY_ENUM:
+            errors.append(f"findings ledger: {fid} severity {sev!r} outside the typed severity enum")
+    if actual != EXPECTED_SEVERITIES:
+        drift = sorted(
+            k for k in set(actual) | set(EXPECTED_SEVERITIES)
+            if actual.get(k) != EXPECTED_SEVERITIES.get(k)
+        )[:5]
+        errors.append(
+            f"findings ledger: severity drift vs golden issued severities in {drift} "
+            f"(ledger={{k: actual.get(k) for k in drift}}, golden={{k: EXPECTED_SEVERITIES.get(k) for k in drift}})"
+        )
+    return errors
+
+
+def check_mac_goldens(mac_statuses: dict[str, str]) -> list[str]:
+    """P10-02b: MAC verification statuses must equal the golden map.
+    A dual-side status downgrade (JSON + DOC-15 kept consistent) fails."""
+    if mac_statuses != EXPECTED_MAC_STATUSES:
+        drift = sorted(
+            k for k in set(mac_statuses) | set(EXPECTED_MAC_STATUSES)
+            if mac_statuses.get(k) != EXPECTED_MAC_STATUSES.get(k)
+        )[:5]
+        return [
+            f"MAC statuses drift from golden map in {drift} "
+            f"(register={{k: mac_statuses.get(k) for k in drift}}, golden={{k: EXPECTED_MAC_STATUSES.get(k) for k in drift}})"
+        ]
+    return []
 
 
 def check_provenance_breakdown(findings: list[dict[str, Any]], declared: Any) -> list[str]:
@@ -525,7 +799,9 @@ def check_execution_report_totals(report: Any) -> list[str]:
         "production_runtime_verification_count": five.get("production_runtime_verification_count"),
     }
     for field, val in sorted(field_map.items()):
-        if val is not None and val != EXPECTED_CTV_AXES.get(
+        # P10-02c same-class sweep: a missing five-way field is drift,
+        # never a skip (None can never enter a golden comparison).
+        if val != EXPECTED_CTV_AXES.get(
             {"structural_validation_count": "structurally_validated",
              "executable_contract_verification_count": "executable_contract_verified",
              "reference_oracle_verification_count": "reference_oracle_verified",
@@ -580,6 +856,8 @@ def run_checks() -> tuple[dict[str, Any], list[str]]:
     checks["git_checkpoints"] = len(checkpoints)
     # P9-01: golden checkpoint lineage + unique SHAs.
     errors.extend(check_checkpoint_integrity(checkpoints))
+    # P10-02a: golden issued severities (dual-side swap guard).
+    errors.extend(check_severity_goldens(findings))
     for r in findings:
         if not r.get("resolution_status"):
             errors.append(f"findings ledger: {r.get('finding_id')} has empty resolution_status")
@@ -601,12 +879,39 @@ def run_checks() -> tuple[dict[str, Any], list[str]]:
     _s1_shas, s1_rows = parse_doc15_checkpoint_rows(doc15_text)
     if s1_rows != len(checkpoints):
         errors.append(f"DOC-15 §1 checkpoint rows {s1_rows} != ledger checkpoints {len(checkpoints)} (duplicate/missing row)")
+    # P10-01: ordered (SHA, role, description) triple equality between
+    # DOC-15 §1 and the ledger. Role/description drift that preserves
+    # the SHA set (e.g. a JSON-only role swap) fails here.
+    doc15_triples = parse_doc15_checkpoint_tuples(doc15_text)
+    ledger_triples = [
+        (str(r.get("commit_sha", "")), str(r.get("role", "")), str(r.get("description", "")))
+        for r in checkpoints
+    ]
+    if doc15_triples != ledger_triples:
+        drift = [
+            f"index {i}: doc15={doc15_triples[i] if i < len(doc15_triples) else None} "
+            f"ledger={ledger_triples[i] if i < len(ledger_triples) else None}"
+            for i in range(max(len(doc15_triples), len(ledger_triples)))
+            if (doc15_triples[i] if i < len(doc15_triples) else None)
+            != (ledger_triples[i] if i < len(ledger_triples) else None)
+        ][:3]
+        errors.append(f"DOC-15 §1 ordered (SHA, role, description) triples drift from ledger (P10-01): {drift}")
     doc15_ids, doc15_rows = parse_doc15_finding_rows(doc15_text)
     ledger_ids = {r["finding_id"] for r in findings if r.get("finding_id")}
     if doc15_ids != ledger_ids:
         errors.append(f"DOC-15 §4 finding IDs drift: doc-only={sorted(doc15_ids - ledger_ids)[:3]} ledger-only={sorted(ledger_ids - doc15_ids)[:3]}")
     if doc15_rows != len(ledger_ids):
         errors.append(f"DOC-15 §4 data rows {doc15_rows} != ledger findings {len(ledger_ids)} (injected/dropped row)")
+    # P10-02a: DOC-15 §4 severity cells must equal ledger severities
+    # (which are themselves golden-pinned by check_severity_goldens).
+    doc15_severities = parse_doc15_finding_severities(doc15_text)
+    ledger_severities = {str(r.get("finding_id")): str(r.get("severity", "")) for r in findings if r.get("finding_id")}
+    if doc15_severities != ledger_severities:
+        sev_drift = sorted(
+            k for k in set(doc15_severities) | set(ledger_severities)
+            if doc15_severities.get(k) != ledger_severities.get(k)
+        )[:5]
+        errors.append(f"DOC-15 §4 severity cells drift from ledger in {sev_drift} (P10-02a)")
 
     doc00_text = _read_text_guarded(DOC00, "DOC-00", errors)
     m00 = re.search(r"`(\d+)` verified immutable git baseline SHAs", doc00_text)
@@ -614,10 +919,17 @@ def run_checks() -> tuple[dict[str, Any], list[str]]:
         errors.append(f"DOC-00 checkpoint count {m00.group(1) if m00 else None} != ledger {len(checkpoints)}")
 
     ac_doc = docs.get("specification-acceptance-criteria") or {}
-    mac_json = {r["gate_criterion_id"]: r["verification_status"] for r in (ac_doc.get("mission_gate_criteria") or [])}
+    mac_json = {
+        str(r.get("gate_criterion_id")): str(r.get("verification_status", ""))
+        for r in (ac_doc.get("mission_gate_criteria") or [])
+        if isinstance(r, dict) and r.get("gate_criterion_id")
+    }
     mac_doc = parse_doc15_mac_statuses(doc15_text)
     if mac_doc != mac_json:
         errors.append(f"DOC-15 §2 MAC statuses drift: doc-only={sorted(set(mac_doc) - set(mac_json))} json-only={sorted(set(mac_json) - set(mac_doc))} value-drift={[k for k in mac_doc.keys() & mac_json.keys() if mac_doc[k] != mac_json[k]][:3]}")
+    # P10-02b: golden MAC status map (dual-side downgrade guard). DOC-15
+    # is pinned transitively through the doc==register equality above.
+    errors.extend(check_mac_goldens(mac_json))
     checks["mac_criteria"] = len(mac_json)
 
     # Cross-register invariants (RA-02 same-class sweep).
@@ -663,6 +975,12 @@ def run_checks() -> tuple[dict[str, Any], list[str]]:
         "RR-T04-REV-01": "OPEN",
         "RR-T04-CTV-01": "OPEN_UNVERIFIED_IN_PRODUCTION",
         "GATE-REL-07": "BLOCKED",
+        # P10 supply-chain downstream obligations (SC-01..03): recorded
+        # OPEN at the TEEP-04 gate; closure requires a Founder-authorized
+        # lockfile remediation, never silent drift.
+        "RR-T04-SC-01": "OPEN",
+        "RR-T04-SC-02": "OPEN",
+        "RR-T04-SC-03": "OPEN",
     }
     for oid, want_status in expected_statuses.items():
         if obligations.get(oid) != want_status:
@@ -725,7 +1043,7 @@ def run_checks() -> tuple[dict[str, Any], list[str]]:
         errors.append(f"AF disposition drift: ledger={sorted(ledger_af)} doc15={sorted(doc_af)} checkpoint={sorted(ckpt_af)}")
     if not (ledger_ra == doc_ra == ckpt_ra):
         errors.append(f"RA disposition drift: ledger={sorted(ledger_ra)} doc15={sorted(doc_ra)} checkpoint={sorted(ckpt_ra)}")
-    for block_name in ("pass_8_final_audit_remediation", "pass_9_evidence_integrity_remediation", "pass_10_evidence_model_remediation"):
+    for block_name in ("pass_8_final_audit_remediation", "pass_9_evidence_integrity_remediation", "pass_10_evidence_model_remediation", "pass_11_verification_integrity_remediation"):
         gov = (checkpoint_doc.get(block_name, {}) or {}).get("governance_invariants", {}) or {}
         if gov.get("rr_t04_rev_01_status") not in (None, "OPEN"):
             errors.append(f"checkpoint {block_name} governance: rr_t04_rev_01_status must remain OPEN")
@@ -747,6 +1065,21 @@ def run_checks() -> tuple[dict[str, Any], list[str]]:
     if not (ledger_p9 == doc_p9 == ckpt_p9):
         errors.append(f"P9 disposition drift: ledger={sorted(ledger_p9)} doc15={sorted(doc_p9)} checkpoint={sorted(ckpt_p9)}")
     checks["p9_findings"] = len(ledger_p9)
+
+    # P10-01..05 (Pass 11): numeric P10 finding ids derived from the
+    # ledger, DOC-15 §9 rows, and checkpoint dispositions, mirroring the
+    # P9 derivation. Supply-chain SC-01..03 are residual-ledger
+    # obligations (RR-T04-SC-01..03), never register findings.
+    ledger_p10 = {i for i in ledger_ids if re.fullmatch(r"P10-\d+", i)}
+    section9 = doc15_text.split("## 9. Pass 11", 1)[-1] if "## 9. Pass 11" in doc15_text else ""
+    doc_p10 = set(re.findall(r"^\| `(P10-\d+)`", section9, re.M))
+    ckpt_p10 = {
+        k for k in ((checkpoint_doc.get("pass_11_verification_integrity_remediation", {}) or {}).get("dispositions", {}) or {})
+        if re.fullmatch(r"P10-\d+", str(k))
+    }
+    if not (ledger_p10 == doc_p10 == ckpt_p10):
+        errors.append(f"P10 disposition drift: ledger={sorted(ledger_p10)} doc15={sorted(doc_p10)} checkpoint={sorted(ckpt_p10)}")
+    checks["p10_findings"] = len(ledger_p10)
 
     if shutil.which("git") is None:
         errors.append("git executable required for checkpoint ancestry verification but not found on PATH")
@@ -795,7 +1128,7 @@ def run_self_tests() -> dict[str, bool]:
     results["heterogeneous_type_rejected"] = len(check_register("canonical-error-catalog", [{"error_code": "a", "retryable": True}, {"error_code": "b", "retryable": "true"}], [{"error_code": "a", "retryable": "true"}, {"error_code": "b", "retryable": "true"}])) > 0
 
     tampered_header = "(`50` audited findings across `9` review/remediation passes + `17` verified git baseline SHAs)"
-    results["stale_header_count_rejected"] = parse_doc15_header_counts(tampered_header) != (64, 13, 21)
+    results["stale_header_count_rejected"] = parse_doc15_header_counts(tampered_header) != (69, 14, 22)
 
     synthetic_doc = "## 1. Immutable Git Baseline\n| `" + "a" * 40 + "` |\n## 2. Next\n"
     results["checkpoint_set_shrink_rejected"] = parse_doc15_checkpoint_shas(synthetic_doc) != {"b" * 40}
@@ -847,6 +1180,46 @@ def run_self_tests() -> dict[str, bool]:
     results["execution_report_total_tamper_rejected"] = len(check_execution_report_totals(fake_report)) > 0
     results["summary_trace_tamper_rejected"] = len(check_summary_trace_counts({"features_mapped": 152}, {"features_mapped": 153})) > 0
     results["summary_trace_exact_accepted"] = len(check_summary_trace_counts({"features_mapped": 153}, {"features_mapped": 153})) == 0
+
+    # Pass 11 (P10-01..03) self-tests.
+    results["ragged_row_rejected"] = len(check_register(
+        "canonical-error-catalog",
+        [{"error_code": "x_err", "retryable": True}],
+        [{"error_code": "x_err", "retryable": "true", None: ["EXTRA_RAGGED_CELL"]}],
+    )) > 0
+    results["missing_csv_cell_rejected"] = len(check_register(
+        "canonical-error-catalog",
+        [{"error_code": "x_err", "retryable": True}],
+        [{"error_code": "x_err", "retryable": None}],
+    )) > 0
+    results["missing_count_field_rejected"] = len(check_top_level_counts("canonical-error-catalog", {}, [{"error_code": "x_err"}])) > 0
+    results["present_count_field_accepted"] = len(check_top_level_counts(
+        "canonical-error-catalog", {"error_count": 1}, [{"error_code": "x_err"}]
+    )) == 0
+    golden_ckpts = [{"commit_sha": s, "role": r, "description": "x"} for s, r in EXPECTED_CHECKPOINTS]
+    results["checkpoint_golden_exact_accepted"] = len(check_checkpoint_integrity(golden_ckpts)) == 0
+    substituted_ckpts = [dict(c) for c in golden_ckpts]
+    substituted_ckpts[-2]["commit_sha"] = "a555283627e603516946e021bc0ea1a720569ca0"
+    results["checkpoint_substitution_rejected"] = len(check_checkpoint_integrity(substituted_ckpts)) > 0
+    role_swapped_ckpts = [dict(c) for c in golden_ckpts]
+    role_swapped_ckpts[0]["role"], role_swapped_ckpts[1]["role"] = role_swapped_ckpts[1]["role"], role_swapped_ckpts[0]["role"]
+    results["checkpoint_role_swap_rejected"] = len(check_checkpoint_integrity(role_swapped_ckpts)) > 0
+    good_sevs = [{"finding_id": k, "severity": v} for k, v in EXPECTED_SEVERITIES.items()]
+    results["severity_golden_exact_accepted"] = len(check_severity_goldens(good_sevs)) == 0
+    swapped_sevs = [dict(r) for r in good_sevs]
+    for r in swapped_sevs:
+        if r["finding_id"] == "AF-01":
+            r["severity"] = "HIGH"
+        if r["finding_id"] == "RA-01":
+            r["severity"] = "LOW"
+    results["severity_swap_rejected"] = len(check_severity_goldens(swapped_sevs)) > 0
+    results["mac_golden_exact_accepted"] = len(check_mac_goldens(dict(EXPECTED_MAC_STATUSES))) == 0
+    results["mac_golden_tamper_rejected"] = len(check_mac_goldens({**EXPECTED_MAC_STATUSES, "MAC-T04-03": "PENDING_REAUDIT"})) > 0
+    try:
+        strict_json_loads('{"a": 1, "a": 2}')
+        results["duplicate_json_key_rejected"] = False
+    except ValueError:
+        results["duplicate_json_key_rejected"] = True
 
     global DATA_ROOT
     saved_root = DATA_ROOT

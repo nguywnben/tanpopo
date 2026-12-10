@@ -115,6 +115,10 @@ class SqlConformanceHarness:
         self._fingerprints: dict[str, str] = {}
         self._pg_fp_sql: str | None = None
         self._collation_evidence: dict[str, Any] = {}
+        # P10-04: measured server identity (runtime-only evidence; never
+        # rendered into byte-synced artifacts so PG16.x patches stay
+        # byte-identical across hosts).
+        self._pg_environment_evidence: dict[str, Any] = {}
 
     def _new_sqlite_strict(self, sqlite_sql: str) -> sqlite3.Connection:
         conn = sqlite3.connect(":memory:")
@@ -251,8 +255,10 @@ class SqlConformanceHarness:
         if self.pg_admin_dsn:
             self.base_admin_conninfo = self.pg_admin_dsn
         else:
-            initdb = self.find_pg_tool("initdb")
-            self.pg_ctl = self.find_pg_tool("pg_ctl")
+            # P10-04: ephemeral clusters must come from PostgreSQL 16
+            # server binaries (version-checked discovery, never newest).
+            initdb = self.find_pg_tool("initdb", require_major16=True)
+            self.pg_ctl = self.find_pg_tool("pg_ctl", require_major16=True)
             self.pg_tmp = Path(tempfile.mkdtemp(prefix="tanpopo_pg16_teep04_"))
             pg_port = self.pick_free_port()
             if is_root:
@@ -275,6 +281,32 @@ class SqlConformanceHarness:
 
         admin_sess = LibpqSession(self.base_admin_conninfo, self.find_pg_tool, require_tanpopo_schema=False)
         try:
+            # P10-04 environment attestation (fail-closed, both modes):
+            # the connected server must actually be PostgreSQL 16 before
+            # any postgres16_*-labelled evidence can be produced. The
+            # major is measured from server_version_num, never assumed
+            # from the DSN, the client libpq, or binary discovery.
+            ver_num_raw = admin_sess.query_ok("SELECT current_setting('server_version_num');").strip()
+            ver_str_raw = admin_sess.query_ok("SELECT current_setting('server_version');").strip()
+            try:
+                ver_num = int(ver_num_raw)
+            except ValueError as exc:
+                raise HarnessEnvironmentError(
+                    f"Cannot attest PostgreSQL major version: server_version_num={ver_num_raw!r} is not an integer"
+                ) from exc
+            if ver_num // 10000 != 16:
+                raise HarnessEnvironmentError(
+                    f"PostgreSQL 16 required for postgres16_* evidence; connected server reports "
+                    f"version {ver_str_raw!r} (server_version_num={ver_num}). Refusing to mint "
+                    "PostgreSQL 16-labelled evidence on a non-16 server (P10-04)"
+                )
+            self._pg_environment_evidence = {
+                "server_version_num": ver_num,
+                "server_version": ver_str_raw,
+                "major": 16,
+                "mode": "dsn" if self.pg_admin_dsn else "ephemeral",
+            }
+
             # Verify ICU provider availability and optional glibc dictionary locale
             icu_avail = admin_sess.query_ok(
                 "SELECT count(*)::text FROM pg_catalog.pg_collation WHERE collprovider = 'i';"
