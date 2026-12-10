@@ -18,7 +18,7 @@
   },
   "markdown_links": {
     "teep_markdown_files_scanned": 140,
-    "verified_relative_links": 1448
+    "verified_relative_links": 1449
   },
   "dual_engine_sql_and_rls": {
     "sqlite_strict_table_count": 129,
@@ -88,7 +88,7 @@
     "conformance_partial_output_matches": 0,
     "conformance_shuffled_order_determinism_verified": true,
     "historical_reassessment_dimensions_verified": 5,
-    "audited_review_findings_logged": 61,
+    "audited_review_findings_logged": 64,
     "open_assurance_obligations_preserved": 103,
     "premature_closures": 0,
     "rr_t04_rev_01_status": "OPEN",

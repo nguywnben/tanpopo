@@ -402,7 +402,7 @@
       "e2e_mutation_suite": "validation/consistency_e2e_tests.py on scratch full + shallow clones (S0-S17 classes rejected; pristine passes before/after)",
       "preflight_local": "preflight_teep04_environment.py on remediation workstation: PG16 prerequisite BLOCKER reported explicitly (exit 2), all other prerequisites PASS — P9-ENV-01 remains open on this host by design",
       "postgresql_leg": "Full PG16 validator executed on CI PostgreSQL 16 service (temporary regen workflow + Stage 2 at exact Pass 10 SHA, logs retained); local independent legs: governance, markdown links, OpenAPI/Proto, SQLite execution",
-      "ci_at_exact_sha": "PENDING_FINAL_PUSH_VERIFICATION (updated after push by run id)"
+      "ci_at_exact_sha": "Regen run 48474445653 success at a555283627e603516946e021bc0ea1a720569ca0: preflight PREFLIGHT_OK (DSN mode, libpq.so.5) + full PG16 validator ALL_AUTOMATED_SPECIFICATION_CHECKS_PASSED; regenerated validation-summary.json (audited_review_findings_logged 64, verified_relative_links 1449) and conformance-execution-report.json (byte-identical) landed verbatim in the follow-up commit that deletes the temporary regen workflow; final Stage 2 verification at that exact follow-up SHA is recorded on PR #53 (PENDING at checkpoint write time, updated by PR evidence)"
     },
     "findings_logged": 64,
     "resolution_status": "REMEDIATED_BY_PASS_10_PENDING_INDEPENDENT_REAUDIT",
