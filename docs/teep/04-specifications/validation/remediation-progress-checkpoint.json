@@ -444,7 +444,7 @@
       },
       "P10-05": {
         "root_cause": "Wiring/diagnostic cluster: e2e suite not in CI; S13 numbering gap with stale S0-S17 checkpoint claim; checkpoint cited DOC-15 section 8.4 for section 8.3 provisioning; DOC-15 section 8.1 L4 wording broader than implementation (A6); validator tracebacks for known failures; NodeWorker readline() without timeout; domains_mapped/premature_closures literals.",
-        "remediation": "E2E wired into CI Stage 2 after the consistency gate; S13 assigned to ragged-row case and final pristine renumbered S24 (sequential S0-S24); section 8.3 citation corrected and Pass-10 range claim annotated in place; DOC-15 sections 8.1/9.2 state the exact L4/L5 boundary; NodeWorker bounded reader-thread queue with 120s default timeout (TANPOPO_NODEWORKER_TIMEOUT_S); domains_mapped and premature_closures computed from primary rows.",
+        "remediation": "E2E wired into CI Stage 2 after the consistency gate; S13 assigned to ragged-row case and final pristine renumbered S24 (sequential S0-S24); section 8.3 citation corrected and Pass-10 range claim annotated in place; DOC-15 sections 8.1/9.2 state the exact L4/L5 boundary; NodeWorker bounded reader-thread queue with 120s default timeout (TANPOPO_NODEWORKER_TIMEOUT_S); domains_mapped and premature_closures computed from primary rows. Label-set correction (Pass 13, P12-02): actual Pass 11 labels were S0-S17 and S19-S24; S18 retired when the final pristine scenario renumbered to S24.",
         "evidence_locations": ".github/workflows/ci.yml (Stage 2), validation/consistency_e2e_tests.py, validation/validate_teep04.py, validation/conformance_engine.py, validation/remediation-progress-checkpoint.json, DOC-15 sections 8.1 and 9"
       }
     },
@@ -455,7 +455,11 @@
           "id": "SC-01",
           "package": "cross-spawn@7.0.6",
           "severity": "CRITICAL",
-          "advisories": ["GHSA-ghv9-86vm-4v8m", "GHSA-m6qr-m48x-3xhh", "GHSA-w3gc-668g-rf8f"],
+          "advisories": [
+            "GHSA-ghv9-86vm-4v8m",
+            "GHSA-m6qr-m48x-3xhh",
+            "GHSA-w3gc-668g-rf8f"
+          ],
           "chain": "@modelcontextprotocol/sdk@1.32.2 -> cross-spawn (MCP reference-client test dependencies)",
           "assessment": "Windows-only command/argument injection (.bat/.cmd, backslash-quote) with attacker-controlled spawn arguments; absent from production binary (Go embed dist/) and validator path (NodeWorker spawns node directly). Dev-environment obligation, not a gate blocker.",
           "obligation": "RR-T04-SC-01"
@@ -464,7 +468,11 @@
           "id": "SC-02",
           "package": "css-what@8.0.0",
           "severity": "MODERATE",
-          "advisories": ["GHSA-4x64-245j-54h4", "GHSA-2xp8-p559-r942", "GHSA-9j36-46c5-8qff"],
+          "advisories": [
+            "GHSA-4x64-245j-54h4",
+            "GHSA-2xp8-p559-r942",
+            "GHSA-9j36-46c5-8qff"
+          ],
           "chain": "@astryxdesign/cli@0.7.16 -> linkedom -> css-select -> css-what (build/theme tooling)",
           "assessment": "Selector scope-escape/re-emit and stack exhaustion on deeply nested selectors; requires attacker-controlled CSS at build time; no runtime or validator path. Fix available upstream.",
           "obligation": "RR-T04-SC-02"
@@ -473,7 +481,9 @@
           "id": "SC-03",
           "package": "terser@5.51.2",
           "severity": "MODERATE",
-          "advisories": ["GHSA-6jpm-p5cq-9q44"],
+          "advisories": [
+            "GHSA-6jpm-p5cq-9q44"
+          ],
           "chain": "direct devDependency pin in web/console/package.json (+ vite optional peer, deduped)",
           "assessment": "sourcemap sourcesContent source disclosure if such maps are published; build-time only and repository is Apache-2.0 open source. Fix 5.51.4 available per audit metadata (no major bump).",
           "obligation": "RR-T04-SC-03"
@@ -520,13 +530,98 @@
     "verification_evidence": {
       "baseline_reproduction": "Pass-11 start on qualified host remediation clone @ f2ec8083: gate probes A1/A2/A3/A4/A7 bypassed (rc=0), A5/A8 rejected as designed, B7 ragged row 6 rc=0, PG17.12 preflight RC=0 and validator RC=0 (logs retained in remediation evidence, outside source repo)",
       "consistency_gate": "check_teep04_consistency.py --self-test at Pass 11 HEAD (incl. P10-01..03 helper self-tests)",
-      "e2e_mutation_suite": "validation/consistency_e2e_tests.py on scratch full + shallow clones (S0-S24 sequential; pristine passes before/after); wired into CI Stage 2",
+      "e2e_mutation_suite": "validation/consistency_e2e_tests.py on scratch full + shallow clones (S0-S24 sequential; pristine passes before/after); wired into CI Stage 2 Label-set correction (Pass 13, P12-02): actual Pass 11 labels were S0-S17 and S19-S24; S18 retired when the final pristine scenario renumbered to S24.",
       "preflight_local": "preflight on policy-denied workstation: PG16 prerequisite BLOCKER exit 2 (honest P9-ENV-01 workstation outcome); on qualified host PG16 DSN attested PASS",
       "postgresql_leg": "Full PG16.16 validator (write-mode regeneration + --check-summary-sync determinism x2) on qualified host isolated remediation PG16 container; PG17.12 negative: preflight BLOCKER + validator VALIDATION_ERROR fail-closed",
       "ci_at_exact_sha": "PENDING at checkpoint write time; updated by PR #53 evidence after push (Stage 2 includes preflight + validator + gate + e2e)"
     },
     "findings_logged": 69,
     "resolution_status": "REMEDIATED_BY_PASS_11_PENDING_INDEPENDENT_REAUDIT",
+    "governance_invariants": {
+      "rr_t04_rev_01_status": "OPEN",
+      "rr_t04_ctv_01_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "gate_rel_07_status": "BLOCKED",
+      "teep05_started": false,
+      "pr53_merged": false,
+      "contracts_modified": 0
+    }
+  },
+  "pass_13_historical_evidence_authenticity": {
+    "audit_base_commit": "a94ac43a2aca5a7205b20237ed65d78072fea7cd",
+    "previous_audited_commit": "f2ec80834b691f7b751c943822a492dea20d58d5",
+    "protected_main": "032e7d5d742134833abd0eb85aa262da8ea39d69",
+    "execution_mode": "DIRECT_SINGLE_WRITER_ZERO_SUBAGENTS",
+    "re_audited_verdict": "REQUEST_CHANGES (P12-01 LOW, P12-02 NIT, P12-03 NIT, P12-04 NIT; zero defects in current specification/contract data; P10-04 and remaining Pass 11 scope verified by fresh execution in Pass 12; SC-01..03 remain downstream obligations)",
+    "dispositions": {
+      "P12-01": {
+        "root_cause": "Checkpoint descriptions were compared ledger-to-DOC-15 only and never golden-pinned; the same self-consistency gap class as P10-01 survived at the description cell (dual-side tamper passed gate and validator, probes G2/V3). Baseline probes also showed provenance/reviewer/text/resolution dual-side tampering passing both layers, and obligation statuses beyond REV/CTV/REL/SC not golden-pinned.",
+        "remediation": "EXPECTED_CHECKPOINTS extended to ordered golden (SHA, role, description) triples asserted by gate and validator; per-finding SHA-256 text hashes over (review_pass, reviewer, provenance_class, finding_summary, remediation_summary, evidence_locations) and per-obligation text hashes, plus governance-controlled EXPECTED_RESOLUTION_STATUSES and EXPECTED_OBLIGATION_STATUSES maps generated from the verified register state and anchored to first-seen git-history stability; DOC-15 section 4 structured-cell parity (review_pass/provenance_class/resolution_status) enforced. Regression: e2e S25/S26/S27/S31/S32; gate self-tests checkpoint_description_tamper_rejected, finding_hash_*, resolution_status_*, obligation_golden_*.",
+        "evidence_locations": "validation/check_teep04_consistency.py, validation/validate_teep04.py, validation/consistency_e2e_tests.py (S25, S26, S27, S31, S32), DOC-15 section 10"
+      },
+      "P12-02": {
+        "root_cause": "Pass 11 renumbered the final pristine e2e scenario S18 to S24 leaving label S18 retired, while DOC-15 and checkpoint prose claimed a gap-free S0-S24 sequence (same defect class as P9-03/P10-05).",
+        "remediation": "Historical labels kept stable so citations remain valid; current-state claims corrected to the actual label set (S0-S17 and S19-S24 at Pass 11, plus S25-S32 appended in Pass 13, final pristine remains S24 last); superseded Pass 11 claims annotated in place in this checkpoint and DOC-15 section 9.1; correction recorded in DOC-15 section 10.3. Scenario accounting is by executed count, never label arithmetic.",
+        "evidence_locations": "validation/consistency_e2e_tests.py, validation/remediation-progress-checkpoint.json, DOC-15 sections 9.1 and 10"
+      },
+      "P12-03": {
+        "root_cause": "load_register validated CSV arity but not header schema; BOM/renamed headers reached id-indexing and crashed with uncaught KeyError, and a missing finding_id key in a JSON row crashed identically (baseline probe B5). Fail-closed exit preserved; clean-diagnostic contract violated.",
+        "remediation": "Exact EXPECTED_CSV_HEADERS per register enforced at parse time with named diagnostics; UTF-8 BOM explicitly rejected on JSON and CSV registers; defensive identity indexing (missing/blank identities are named errors); residual data-shape exceptions from run_checks converted to CONSISTENCY_ERROR in main. Regression: e2e S28/S29 assert clean CONSISTENCY_ERROR without traceback; gate self-tests missing_identity_clean_error, csv_bom_clean_error, csv_header_mismatch_clean_error.",
+        "evidence_locations": "validation/check_teep04_consistency.py, validation/consistency_e2e_tests.py (S28, S29), DOC-15 section 10"
+      },
+      "P12-04": {
+        "root_cause": "Count comparisons used numeric equality, so integral floats such as 69.0 passed because 69.0 == 69 in Python (finding_count probe G4a, obligation_count baseline probe B7); bool is an int subclass needing explicit exclusion.",
+        "remediation": "Strict integer typing (type(v) is int) enforced for every top-level count field in check_top_level_counts, CTV coverage_breakdown counts, execution-report totals/five-way fields, and summary trace counts at the gate; validator asserts exact-int finding_count. Regression: e2e S30; gate self-tests float_count_rejected, bool_count_rejected, strict_int_count_accepted.",
+        "evidence_locations": "validation/check_teep04_consistency.py, validation/validate_teep04.py, validation/consistency_e2e_tests.py (S30), DOC-15 section 10"
+      }
+    },
+    "e2e_numbering_correction": {
+      "actual_labels_pass11": "S0-S17, S19-S24 (24 scenarios; S18 retired when final pristine renumbered to S24)",
+      "actual_labels_pass13": "S0-S17, S19-S32 (32 scenarios; S18 retired; final pristine remains S24 executed last)",
+      "claim_corrected": "Pass 11 DOC-15/checkpoint sequential S0-S24 claims annotated in place; DOC-15 section 10.3 is the correcting record"
+    },
+    "supply_chain": {
+      "source": "Pass 12 fresh npm audit reproduced in Pass 13 against the unchanged web/console lockfile (1 critical, 2 moderate); production lockfile intentionally untouched pending Founder authorization",
+      "obligations": [
+        "RR-T04-SC-01 OPEN",
+        "RR-T04-SC-02 OPEN",
+        "RR-T04-SC-03 OPEN"
+      ]
+    },
+    "p9_env_01_resolution": {
+      "id": "P9-ENV-01",
+      "classification": "ENVIRONMENT_BLOCKER_NOT_SPECIFICATION_DEFECT",
+      "status": "RESOLVED_ON_QUALIFIED_AUDIT_HOST_OPEN_ON_POLICY_DENIED_WORKSTATION",
+      "detail": "Unchanged scoping from Pass 11, re-executed in Pass 13: the qualified VPS host ran the complete L1-L5 stack fresh on PostgreSQL 16.16; the policy-denied workstation outcome (preflight exit 2, validator fail-closed) remains correct there. P9-ENV-01 stays outside the 73-finding register and closes no obligation."
+    },
+    "contract_modification_accounting": {
+      "sql_contracts_modified": 0,
+      "openapi_modified": 0,
+      "proto_modified": 0,
+      "json_schemas_modified": 0,
+      "production_lockfile_modified": 0,
+      "csv_registers_modified": [
+        "review-findings-and-evidence-ledger.csv (+4 rows: P12-01..04)"
+      ],
+      "json_registers_modified": [
+        "review-findings-and-evidence-ledger.json (finding_count 73, provenance +4 PASS_12_INDEPENDENT_REAUDIT_AT_A94AC43A, 1 checkpoint appended: a94ac43a, 23 total)",
+        "residual-risks-and-assurance-ledger.json (unchanged: 106 items, statuses golden-pinned in Pass 13)"
+      ],
+      "harness_files_modified": [
+        "validation/check_teep04_consistency.py (golden triples, finding/obligation hashes and status maps, CSV header schemas + BOM rejection, defensive indexing, strict-int counts, DOC-15 s4 structured parity, clean diagnostics)",
+        "validation/validate_teep04.py (triple/hash/status asserts, strict-int finding_count)",
+        "validation/consistency_e2e_tests.py (S25-S32 Pass-13 mutations, S24 comment correction)",
+        "validation/remediation-progress-checkpoint.json (this block; Pass-11 numbering annotations)"
+      ]
+    },
+    "verification_evidence": {
+      "baseline_reproduction": "Pass-13 start at a94ac43a on remediation clone: gate probes B1/B2/B3/B7/B8 accepted (dual-side tampering), B5 crashed with traceback, B4 clean-rejected; PG17.12 negative already attested in Pass 12 and re-verified by PG16-positive/PG17-negative runs in Pass 13",
+      "consistency_gate": "check_teep04_consistency.py --self-test at Pass 13 HEAD (incl. P12 helper self-tests)",
+      "e2e_mutation_suite": "validation/consistency_e2e_tests.py on scratch full + shallow clones (32 scenarios: S0-S17, S19-S32; S18 retired; pristine passes before/after)",
+      "postgresql_leg": "Full PG16.16 validator (write-mode regeneration + --check-summary-sync) on qualified host isolated remediation PG16 container",
+      "ci_at_exact_sha": "PENDING at checkpoint write time; updated by PR #53 evidence after push (Stage 2 runs preflight + validator + gate + e2e)"
+    },
+    "findings_logged": 73,
+    "resolution_status": "REMEDIATED_BY_PASS_13_PENDING_INDEPENDENT_REAUDIT",
     "governance_invariants": {
       "rr_t04_rev_01_status": "OPEN",
       "rr_t04_ctv_01_status": "OPEN_UNVERIFIED_IN_PRODUCTION",

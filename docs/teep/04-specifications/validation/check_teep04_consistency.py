@@ -28,6 +28,13 @@ required execution-report five-way fields, and P10 disposition derivation
 (numeric P10 ids only). Golden maps in this module are the single source
 of truth; validate_teep04.py imports and independently asserts them.
 
+Pass 13 completion (P12-01..04): golden ordered checkpoint
+(SHA, role, description) triples, per-finding/per-obligation SHA-256
+text hashes and governance-controlled status maps, exact CSV header
+schemas with BOM rejection, defensive identity indexing with clean
+diagnostics, strict integer count typing, and DOC-15 section 4
+structured-cell parity.
+
 Pass 9 hardening (RA-01..05): unique-ID enforcement, golden row counts and
 top-level count-field cross-checks, true git ancestry semantics
 (merge-base --is-ancestor, fail-closed UNVERIFIED_SHALLOW on shallow
@@ -42,7 +49,9 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import json
+import tempfile
 import re
 import shutil
 import subprocess
@@ -78,7 +87,7 @@ REGISTERS: dict[str, tuple[str, str, frozenset[str]]] = {
 # Legitimate growth requires updating this map together with the registers
 # and prose ledgers in the same change.
 EXPECTED_ROW_COUNTS: dict[str, int] = {
-    "review-findings-and-evidence-ledger": 69,
+    "review-findings-and-evidence-ledger": 73,
     "specification-acceptance-criteria": 480,
     "conformance-test-vectors": 61,
     "historical-gap-reassessment-matrix": 5,
@@ -86,6 +95,19 @@ EXPECTED_ROW_COUNTS: dict[str, int] = {
     "canonical-error-catalog": 78,
     "lifecycle-state-machines": 22,
     "specification-traceability-matrix": 153,
+}
+
+# P12-03: exact CSV header schema per register (names and order). Any
+# rename, reorder, or BOM-corrupted header is a clean load error.
+EXPECTED_CSV_HEADERS: dict[str, tuple[str, ...]] = {
+    'canonical-error-catalog': ('error_code', 'http_status', 'mcp_jsonrpc_code', 'a2a_code', 'cli_exit_code', 'retryable', 'category', 'governing_brule_or_adr', 'description'),
+    'conformance-test-vectors': ('vector_id', 'suite', 'governing_spec', 'registered', 'structurally_validated', 'reference_oracle_verified', 'executable_contract_verified', 'verification_method', 'production_runtime_verified', 'production_verification_status', 'description', 'input', 'expected_output'),
+    'historical-gap-reassessment-matrix': ('reassessment_id', 'dimension', 'inspected_surface', 'compensates_unrecovered_ids', 'verification_performed', 'findings_and_remediations', 'assurance_status'),
+    'lifecycle-state-machines': ('lifecycle_id', 'resource_name', 'governed_features', 'states', 'initial_states', 'terminal_states', 'transition_count', 'forbidden_transition_count', 'owning_tables', 'fencing_mechanism'),
+    'residual-risks-and-assurance-ledger': ('id', 'category', 'severity', 'status', 'epistemic_class', 'title', 'baseline_evidence', 'target_specification_coverage', 'required_verification_gate'),
+    'review-findings-and-evidence-ledger': ('finding_id', 'review_pass', 'reviewer', 'severity', 'provenance_class', 'resolution_status', 'finding_summary', 'remediation_summary', 'evidence_locations'),
+    'specification-acceptance-criteria': ('ac_id', 'feature_id', 'domain_id', 'review_group', 'scenario_type', 'title', 'verifies_br_ids', 'verifies_rule_ids', 'journey_ids', 'upstream_provenance_commit', 'teep04_spec_doc', 'sql_tables', 'openapi_operations', 'linked_conformance_vector_ids', 'specification_status', 'runtime_verification_status', 'given_when_then'),
+    'specification-traceability-matrix': ('feature_id', 'domain_id', 'name', 'spec_doc', 'br_ids', 'brule_ids', 'ac_ids', 'lifecycle_ids', 'adr_ids', 'strategic_decision_ids', 'arch_ids', 'nfr_ids', 'fnd_ids', 'inn_ids', 'sql_tables', 'openapi_operations', 'cli_commands'),
 }
 
 # Fields whose JSON type is boolean in the authoritative schema (RA-05):
@@ -118,33 +140,34 @@ EXPECTED_CTV_DUAL: int = 14
 # must fail even when every prose count is kept consistent. Historical
 # identities are immutable; growth is append-only via authorized
 # governance transitions (each audited commit appended by the next pass).
-EXPECTED_CHECKPOINT_COUNT: int = 22
+EXPECTED_CHECKPOINT_COUNT: int = 23
 
-# Ordered golden checkpoint identities (commit SHA, role). Single source
+# Ordered golden checkpoint identities (commit SHA, role, description). Single source
 # of truth: validate_teep04.py imports and independently asserts this set.
-EXPECTED_CHECKPOINTS: tuple[tuple[str, str], ...] = (
-    ("ac9ae87a68f095203de82968ac5d08729e33a531", "FROZEN_RC9_IMPLEMENTATION_BASELINE"),
-    ("5ee28dc0cfd95aa990c3fbe878beadffed3b9b6f", "HISTORICAL_QA005_EVIDENCE"),
-    ("7503607c2188e7a314d355864e813960244f6c15", "HISTORICAL_SIGNING_EVIDENCE"),
-    ("a9f8467ddfd10f2a7962aae8f213e7f3277f2bdd", "TEEP_01_INTELLIGENCE_BASELINE"),
-    ("164a2f751266257c1da7f2379dc90063fd1df2f2", "TEEP_02A_MASTER_CATALOG"),
-    ("1e64d87cc555c72ecf7d21412cadab9e07d78c3f", "TEEP_02B_SCOPE_LOCK"),
-    ("d29ddd4da579e5a43b91ead012811b692eff60c7", "TEEP_02C_ACCEPTED_REMEDIATION"),
-    ("7b35cdeab2914a55231e307b130f99900bc8e3d2", "TEEP_03_INITIAL_DELIVERY"),
-    ("9baa8ca6adb5e2a94a4d16a88bb872bd5aef8bdb", "TEEP_03_RATIFIED_ARCHITECTURE"),
-    ("032e7d5d742134833abd0eb85aa262da8ea39d69", "DEC_099_PROTECTED_WORKFLOW_MERGE"),
-    ("680a57017b0985d5fe050181f46f97dede64f540", "TEEP_04_PR53_INITIAL_DELIVERY"),
-    ("3f79b3ac061b8d39aaf41a89f266209e51940336", "TEEP_04_PASS_4A_REMEDIATION"),
-    ("fb11ac041ae8205e8c3c220b292787ac43ba207e", "TEEP_04_LUNA_REVERIFICATION_TARGET"),
-    ("3ae1da3231ec59be51a57de6174a867393c035e0", "TEEP_04_PASS_5_ARCHITECTURAL_REMEDIATION"),
-    ("f5716db11928d72acc9daf305b7653de32653a3c", "TEEP_04_PASS_5B_SHALLOW_AND_SHARED_PG_COMPAT"),
-    ("505de1bd5840678dd89188a9e931dc22b6a4923b", "TEEP_04_PASS_5C_LUNA_REAUDIT_TARGET"),
-    ("8ed585b08999a1348e1360625ddc39772f847c91", "TEEP_04_PASS_6_SYSTEMIC_LUNA_REAUDIT_TARGET"),
-    ("bf7fe8c5563bf3ce905c4fc066063b4ee63f5ad2", "TEEP_04_PASS_7_INDEPENDENT_PRELIMINARY_VERIFICATION_TARGET"),
-    ("29ec0f79b8cb6a010b26e5483a6825152b40f7bb", "TEEP_04_PASS_7_1_FINAL_AUDIT_TARGET"),
-    ("6968212756219df9bcbe3402fedc1e12bd2dc786", "TEEP_04_PASS_8_REAUDIT_TARGET"),
-    ("4f31fb05cc359a5600b65076a5ea62c6fb72a54e", "TEEP_04_PASS_9_REAUDIT_TARGET"),
-    ("f2ec80834b691f7b751c943822a492dea20d58d5", "TEEP_04_PASS_10_REAUDIT_TARGET"),
+EXPECTED_CHECKPOINTS: tuple[tuple[str, str, str], ...] = (
+    ('ac9ae87a68f095203de82968ac5d08729e33a531', 'FROZEN_RC9_IMPLEMENTATION_BASELINE', 'Unsigned RC9 — BASELINE_STABLE (57 SQLite / PG migrations; NOT release-certified; QA-005 incomplete)'),
+    ('5ee28dc0cfd95aa990c3fbe878beadffed3b9b6f', 'HISTORICAL_QA005_EVIDENCE', 'Historical QA-005 campaign evidence preserved reachable from consolidated main without importing obsolete code'),
+    ('7503607c2188e7a314d355864e813960244f6c15', 'HISTORICAL_SIGNING_EVIDENCE', 'Historical signing dry-run evidence preserved reachable without activating release tags (GATE-REL-07 BLOCKED)'),
+    ('a9f8467ddfd10f2a7962aae8f213e7f3277f2bdd', 'TEEP_01_INTELLIGENCE_BASELINE', 'TEEP-01 Market, Protocol & Forensic RC9 Codebase Intelligence Package'),
+    ('164a2f751266257c1da7f2379dc90063fd1df2f2', 'TEEP_02A_MASTER_CATALOG', 'TEEP-02A Master Feature Catalog (153 features across 26 domains)'),
+    ('1e64d87cc555c72ecf7d21412cadab9e07d78c3f', 'TEEP_02B_SCOPE_LOCK', 'TEEP-02B Authoritative SCEN-E v1.0.0 Scope Lock & 13 Strategic Decisions'),
+    ('d29ddd4da579e5a43b91ead012811b692eff60c7', 'TEEP_02C_ACCEPTED_REMEDIATION', 'TEEP-02C Accepted Business Analysis Baseline (419 BRs, 60 BRULEs, 480 ACs, 22 LCs)'),
+    ('7b35cdeab2914a55231e307b130f99900bc8e3d2', 'TEEP_03_INITIAL_DELIVERY', 'Initial TEEP-03 Architecture Package delivery prior to targeted arithmetic/lease/witness remediation'),
+    ('9baa8ca6adb5e2a94a4d16a88bb872bd5aef8bdb', 'TEEP_03_RATIFIED_ARCHITECTURE', 'Remediated TEEP-03 Architecture Package & 15 ADR-CAND-* records ratified via DEC-100'),
+    ('032e7d5d742134833abd0eb85aa262da8ea39d69', 'DEC_099_PROTECTED_WORKFLOW_MERGE', 'PR #52 --no-ff merge commit establishing protected main & develop two-branch workflow (DEC-099)'),
+    ('680a57017b0985d5fe050181f46f97dede64f540', 'TEEP_04_PR53_INITIAL_DELIVERY', 'Initial TEEP-04 Specification Package on develop (PR #53) audited by independent GPT-6 Luna -> REQUEST_CHANGES'),
+    ('3f79b3ac061b8d39aaf41a89f266209e51940336', 'TEEP_04_PASS_4A_REMEDIATION', 'Initial Pass-4 remediation commit on develop prior to CI git-var guard and Independent Luna Re-verification'),
+    ('fb11ac041ae8205e8c3c220b292787ac43ba207e', 'TEEP_04_LUNA_REVERIFICATION_TARGET', 'Independent GPT-6 Luna Re-verification checkpoint (verdict REQUEST_CHANGES: T04-04 PASS, T04-01 FAIL, T04-02/03 PARTIAL, validator reproducibility)'),
+    ('3ae1da3231ec59be51a57de6174a867393c035e0', 'TEEP_04_PASS_5_ARCHITECTURAL_REMEDIATION', 'Pass-5 architectural & specification remediation commit on develop (in-DB RFC 8032 Ed25519 + SHA-256 caller preimage, 4-axis input-driven conformance suite, forensic search + 5D surface reassessment)'),
+    ('f5716db11928d72acc9daf305b7653de32653a3c', 'TEEP_04_PASS_5B_SHALLOW_AND_SHARED_PG_COMPAT', 'Shallow CI checkout & shared PostgreSQL cluster role-scoping compatibility commit on develop'),
+    ('505de1bd5840678dd89188a9e931dc22b6a4923b', 'TEEP_04_PASS_5C_LUNA_REAUDIT_TARGET', 'Pass-5C checkpoint audited by Independent GPT-6 Luna Re-audit (verdict REQUEST_CHANGES: AUDIT-P5-01..03 HIGH, AUDIT-P5-04 MEDIUM, RR-T04-REV-01 OPEN)'),
+    ('8ed585b08999a1348e1360625ddc39772f847c91', 'TEEP_04_PASS_6_SYSTEMIC_LUNA_REAUDIT_TARGET', 'Pass-6 systemic architecture & assurance remediation commit on develop audited by Independent GPT-6 Luna Re-audit (verdict REQUEST_CHANGES: AUDIT-P6-01 HIGH, AUDIT-P6-02 MEDIUM, RR-T04-REV-01 OPEN)'),
+    ('bf7fe8c5563bf3ce905c4fc066063b4ee63f5ad2', 'TEEP_04_PASS_7_INDEPENDENT_PRELIMINARY_VERIFICATION_TARGET', 'Pass-7 verification-harness hardening commit on develop subject to Independent Preliminary Verification (verdict READY_FOR_FINAL_AUDIT with confirmed findings AUDIT-PV71-01 MEDIUM, AUDIT-PV71-02..03 LOW; RR-T04-REV-01 OPEN; GATE-REL-07 BLOCKED)'),
+    ('29ec0f79b8cb6a010b26e5483a6825152b40f7bb', 'TEEP_04_PASS_7_1_FINAL_AUDIT_TARGET', 'Pass-7.1 targeted remediation commit on develop audited by the Final Independent Specification Audit (verdict REQUEST_CHANGES: AF-01 LOW, AF-02 LOW, AF-03 NIT; RR-T04-REV-01 OPEN; GATE-REL-07 BLOCKED)'),
+    ('6968212756219df9bcbe3402fedc1e12bd2dc786', 'TEEP_04_PASS_8_REAUDIT_TARGET', 'Pass-8 final-audit remediation commit on develop audited by the Pass 8 Independent Specification Re-audit (verdict REQUEST_CHANGES: RA-01 HIGH, RA-02..04 LOW, RA-05 NIT; RR-T04-REV-01 OPEN; GATE-REL-07 BLOCKED)'),
+    ('4f31fb05cc359a5600b65076a5ea62c6fb72a54e', 'TEEP_04_PASS_9_REAUDIT_TARGET', 'Pass-9 remediation commit on develop audited by the Pass 9 Comprehensive Independent Specification & Assurance Re-Audit (verdict REQUEST_CHANGES: P9-01 LOW, P9-02 LOW, P9-03 NIT; P9-ENV-01 environment blocker; RR-T04-REV-01 OPEN; GATE-REL-07 BLOCKED)'),
+    ('f2ec80834b691f7b751c943822a492dea20d58d5', 'TEEP_04_PASS_10_REAUDIT_TARGET', 'Pass-10 evidence-model completion commit on develop audited by the Pass 10 Comprehensive Independent Specification & Assurance Re-Audit (verdict REQUEST_CHANGES: P10-01 LOW, P10-02 LOW, P10-03 LOW, P10-04 MEDIUM, P10-05 NIT; supply-chain SC-01..03 recorded as downstream obligations; zero specification/contract data defects; RR-T04-REV-01 OPEN)'),
+    ('a94ac43a2aca5a7205b20237ed65d78072fea7cd', 'TEEP_04_PASS_12_REAUDIT_TARGET', 'Pass-11 verification-integrity and environment-attestation remediation commit on develop audited by the Pass 12 Comprehensive Independent Specification & Assurance Re-Audit (verdict REQUEST_CHANGES: P12-01 LOW, P12-02 NIT, P12-03 NIT, P12-04 NIT; P10-04 verified; RR-T04-REV-01 OPEN)'),
 )
 
 # Golden per-finding severities (P10-02a). Historical severities are
@@ -199,6 +222,14 @@ EXPECTED_SEVERITIES: dict[str, str] = {
     "P10-03": "LOW",
     "P10-04": "MEDIUM",
     "P10-05": "NIT",
+    "P12-01": "LOW",
+    "P12-02": "NIT",
+    "P12-03": "NIT",
+    "P12-04": "NIT",
+    "P12-01": "LOW",
+    "P12-02": "NIT",
+    "P12-03": "NIT",
+    "P12-04": "NIT",
     "P9-01": "LOW",
     "P9-02": "LOW",
     "P9-03": "NIT",
@@ -242,6 +273,379 @@ EXPECTED_MAC_STATUSES: dict[str, str] = {
     "MAC-T04-12": "VERIFIED_GIT_DIFF_AND_GATE_CHECK",
 }
 
+# P12-01: governance-controlled resolution statuses and per-obligation
+# statuses/hashes. Legitimate transitions update these maps in the same
+# reviewed change with a DOC-15-recorded reason; silent drift fails.
+EXPECTED_RESOLUTION_STATUSES: dict[str, str] = {
+    'F-SEC-01': 'REMEDIATED_AND_EXECUTABLE_CONTRACT_VERIFIED',
+    'F-SEC-02': 'REMEDIATED_AND_EXECUTABLE_CONTRACT_VERIFIED',
+    'F-SEC-03': 'REMEDIATED_AND_EXECUTABLE_CONTRACT_VERIFIED',
+    'F-SEC-04': 'REMEDIATED_AND_EXECUTABLE_CONTRACT_VERIFIED',
+    'F-SEC-05': 'REMEDIATED_AND_EXECUTABLE_CONTRACT_VERIFIED',
+    'F-SEC-06': 'REMEDIATED_AND_EXECUTABLE_CONTRACT_VERIFIED',
+    'F-SEC-07': 'REMEDIATED_AND_EXECUTABLE_CONTRACT_VERIFIED',
+    'F-SEC-08': 'REMEDIATED_AND_EXECUTABLE_CONTRACT_VERIFIED',
+    'F-SEC-09': 'REMEDIATED_AND_EXECUTABLE_CONTRACT_VERIFIED',
+    'F-SEC-10': 'REMEDIATED_AND_EXECUTABLE_CONTRACT_VERIFIED',
+    'CRITICAL-01': 'REMEDIATED_AT_680A5701_PENDING_INDEPENDENT_REAUDIT',
+    'CRITICAL-02': 'REMEDIATED_AT_680A5701_PENDING_INDEPENDENT_REAUDIT',
+    'CRITICAL-03': 'SURFACE_REASSESSED_IN_PASS_5_OPEN_PENDING_RR_T04_REV_01',
+    'CRITICAL-04': 'REMEDIATED_AT_680A5701_PENDING_INDEPENDENT_REAUDIT',
+    'REQ-01': 'REMEDIATED_AT_680A5701_PENDING_INDEPENDENT_REAUDIT',
+    'REQ-02': 'REMEDIATED_AT_680A5701_PENDING_INDEPENDENT_REAUDIT',
+    'REQ-03': 'SURFACE_REASSESSED_IN_PASS_5_OPEN_PENDING_RR_T04_REV_01',
+    'REQ-04': 'SURFACE_REASSESSED_IN_PASS_5_OPEN_PENDING_RR_T04_REV_01',
+    'REQ-05': 'REMEDIATED_AT_680A5701_PENDING_INDEPENDENT_REAUDIT',
+    'REQ-06': 'REMEDIATED_AT_680A5701_PENDING_INDEPENDENT_REAUDIT',
+    'OPT-01': 'REMEDIATED_AT_680A5701_PENDING_INDEPENDENT_REAUDIT',
+    'OPT-02': 'SURFACE_REASSESSED_IN_PASS_5_OPEN_PENDING_RR_T04_REV_01',
+    'OPT-03': 'SURFACE_REASSESSED_IN_PASS_5_OPEN_PENDING_RR_T04_REV_01',
+    'NIT-01': 'REMEDIATED_AT_680A5701_PENDING_INDEPENDENT_REAUDIT',
+    'SEC-T04-01': 'REMEDIATED_AT_680A5701_PENDING_INDEPENDENT_REAUDIT',
+    'SEC-T04-02': 'FURTHER_HARDENED_IN_PASS_5_DB_CRYPTO_BOUNDARY',
+    'SEC-T04-03': 'FURTHER_HARDENED_IN_PASS_5_PLANE_ISOLATION',
+    'SEC-T04-04': 'REMEDIATED_AT_680A5701_PENDING_INDEPENDENT_REAUDIT',
+    'SEC-T04-05': 'REMEDIATED_AT_680A5701_PENDING_INDEPENDENT_REAUDIT',
+    'SEC-T04-06': 'REMEDIATED_AT_680A5701_PENDING_INDEPENDENT_REAUDIT',
+    'SEC-T04-07': 'REMEDIATED_AT_680A5701_PENDING_INDEPENDENT_REAUDIT',
+    'SEC-T04-08': 'REMEDIATED_AT_680A5701_PENDING_INDEPENDENT_REAUDIT',
+    'SEC-T04-09': 'REMEDIATED_AT_680A5701_PENDING_INDEPENDENT_REAUDIT',
+    'SEC-T04-10': 'REMEDIATED_AT_680A5701_PENDING_INDEPENDENT_REAUDIT',
+    'GPT6-LUNA-T04-01': 'SUPERSEDED_BY_PASS_5_DB_BOUNDARY_REMEDIATION',
+    'GPT6-LUNA-T04-02': 'SUPERSEDED_BY_PASS_5_FOUR_AXIS_CONFORMANCE_OVERHAUL',
+    'GPT6-LUNA-T04-03': 'SUPERSEDED_BY_PASS_5_FORENSIC_AND_5D_REASSESSMENT',
+    'GPT6-LUNA-T04-04': 'VERIFIED_PASS_BY_GPT6_LUNA_PRESERVED_IN_PASS_5',
+    'GPT6-LUNA-T04-01-REVERIFY': 'REMEDIATED_BY_CARBON_PASS_5_PENDING_INDEPENDENT_REAUDIT',
+    'GPT6-LUNA-T04-02-REVERIFY': 'REMEDIATED_BY_CARBON_PASS_5_PENDING_INDEPENDENT_REAUDIT',
+    'GPT6-LUNA-T04-03-REVERIFY': 'REMEDIATED_BY_CARBON_PASS_5_PENDING_INDEPENDENT_REAUDIT',
+    'GPT6-LUNA-T04-05-REPRO': 'REMEDIATED_BY_CARBON_PASS_5_PENDING_INDEPENDENT_REAUDIT',
+    'CARBON-REASSESS-T04-01': 'REMEDIATED_BY_CARBON_PASS_5_PENDING_INDEPENDENT_REAUDIT',
+    'CARBON-REASSESS-T04-02': 'REMEDIATED_BY_CARBON_PASS_5_PENDING_INDEPENDENT_REAUDIT',
+    'AUDIT-P5-01': 'REMEDIATED_BY_CARBON_PASS_6_PENDING_INDEPENDENT_LUNA_REAUDIT',
+    'AUDIT-P5-02': 'REMEDIATED_BY_CARBON_PASS_6_PENDING_INDEPENDENT_LUNA_REAUDIT',
+    'AUDIT-P5-03': 'REMEDIATED_BY_CARBON_PASS_6_PENDING_INDEPENDENT_LUNA_REAUDIT',
+    'AUDIT-P5-04': 'REMEDIATED_BY_CARBON_PASS_6_PENDING_INDEPENDENT_LUNA_REAUDIT',
+    'AUDIT-P6-01': 'REMEDIATED_BY_CARBON_PASS_7_PENDING_INDEPENDENT_LUNA_REAUDIT',
+    'AUDIT-P6-02': 'REMEDIATED_BY_CARBON_PASS_7_PENDING_INDEPENDENT_LUNA_REAUDIT',
+    'AUDIT-PV71-01': 'REMEDIATED_BY_CARBON_PASS_7_1_PENDING_INDEPENDENT_REAUDIT',
+    'AUDIT-PV71-02': 'REMEDIATED_BY_CARBON_PASS_7_1_PENDING_INDEPENDENT_REAUDIT',
+    'AUDIT-PV71-03': 'REMEDIATED_BY_CARBON_PASS_7_1_PENDING_INDEPENDENT_REAUDIT',
+    'AF-01': 'REMEDIATED_BY_PASS_8_REGISTERED_IN_PASS_9_PENDING_INDEPENDENT_REAUDIT',
+    'AF-02': 'REMEDIATED_BY_PASS_8_REGISTERED_IN_PASS_9_PENDING_INDEPENDENT_REAUDIT',
+    'AF-03': 'REMEDIATED_BY_PASS_8_REGISTERED_IN_PASS_9_PENDING_INDEPENDENT_REAUDIT',
+    'RA-01': 'REMEDIATED_BY_PASS_9_PENDING_INDEPENDENT_REAUDIT',
+    'RA-02': 'REMEDIATED_BY_PASS_9_PENDING_INDEPENDENT_REAUDIT',
+    'RA-03': 'REMEDIATED_BY_PASS_9_PENDING_INDEPENDENT_REAUDIT',
+    'RA-04': 'REMEDIATED_BY_PASS_9_PENDING_INDEPENDENT_REAUDIT',
+    'RA-05': 'REMEDIATED_BY_PASS_9_PENDING_INDEPENDENT_REAUDIT',
+    'P9-01': 'REMEDIATED_BY_PASS_10_PENDING_INDEPENDENT_REAUDIT',
+    'P9-02': 'REMEDIATED_BY_PASS_10_PENDING_INDEPENDENT_REAUDIT',
+    'P9-03': 'REMEDIATED_BY_PASS_10_PENDING_INDEPENDENT_REAUDIT',
+    'P10-01': 'REMEDIATED_BY_PASS_11_PENDING_INDEPENDENT_REAUDIT',
+    'P10-02': 'REMEDIATED_BY_PASS_11_PENDING_INDEPENDENT_REAUDIT',
+    'P10-03': 'REMEDIATED_BY_PASS_11_PENDING_INDEPENDENT_REAUDIT',
+    'P10-04': 'REMEDIATED_BY_PASS_11_PENDING_INDEPENDENT_REAUDIT',
+    'P10-05': 'REMEDIATED_BY_PASS_11_PENDING_INDEPENDENT_REAUDIT',
+    'P12-01': 'REMEDIATED_BY_PASS_13_PENDING_INDEPENDENT_REAUDIT',
+    'P12-02': 'REMEDIATED_BY_PASS_13_PENDING_INDEPENDENT_REAUDIT',
+    'P12-03': 'REMEDIATED_BY_PASS_13_PENDING_INDEPENDENT_REAUDIT',
+    'P12-04': 'REMEDIATED_BY_PASS_13_PENDING_INDEPENDENT_REAUDIT',
+}
+
+EXPECTED_OBLIGATION_STATUSES: dict[str, str] = {
+    'FND-001': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'FND-002': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'FND-003': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'FND-004': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'FND-005': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'FND-006': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'FND-007': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'FND-008': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'FND-009': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'FND-010': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'FND-011': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'FND-012': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'FND-013': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'FND-014': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'FND-015': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'FND-016': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'FND-017': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'FND-018': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'FND-019': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'FND-020': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'PG-001': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'PG-002': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'PG-003': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'PG-004': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'PG-005': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'PG-006': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'PG-007': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'PG-008': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'PG-009': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'PG-010': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'PG-011': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'PG-012': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'PG-013': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'PG-014': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'RR-001': 'BLOCKED',
+    'RR-002': 'BLOCKED',
+    'RR-003': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'RR-004': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'RR-005': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'RR-006': 'BLOCKED',
+    'RR-007': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'RR-008': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'RR-009': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'RR-010': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'RR-011': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'RR-012': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'RR-013': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'RR-014': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'RR-015': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'RR-016': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'RR-017': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'RR-018': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'RR-019': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'RR-020': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'RR-021': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'RR-022': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'RR-023': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'RR-024': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'RR-025': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'RR-026': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'RR-027': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'RR-028': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'RR-029': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'DEF-004': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'DEF-020': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'DEF-027': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'DEF-028': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'DEF-036': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'DEF-041': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'DEF-043': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'DEF-044': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'DEF-048': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'DEF-049': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'DEF-050': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'DEF-060': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'DEF-072': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'DEF-077': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'DEF-078': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'DEF-080': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'DEF-081': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'DEF-082': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'DEF-083': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'DEF-085': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'DEF-086': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'COND-PO-01': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'COND-PO-02': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'COND-PO-03': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'COND-PO-04': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'COND-PO-05': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'QA-005': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'GATE-REL-07': 'BLOCKED',
+    'RR-T04-REV-01': 'OPEN',
+    'RR-T04-CTV-01': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'HYP-NFR-001': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'HYP-NFR-002': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'HYP-NFR-003': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'HYP-NFR-009': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'HYP-W5B-TDS': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'TENS-T03-01': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'TENS-T03-02': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'TENS-T03-03': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'TENS-T03-04': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'TENS-T03-05': 'OPEN_UNVERIFIED_IN_PRODUCTION',
+    'RR-T04-SC-01': 'OPEN',
+    'RR-T04-SC-02': 'OPEN',
+    'RR-T04-SC-03': 'OPEN',
+}
+
+EXPECTED_FINDING_HASHES: dict[str, str] = {
+    'F-SEC-01': '915d998cca37ee6ba16b2b9c5a3005595386463fb2c29acdc66e290603a32a86',
+    'F-SEC-02': 'cf8f98a4c941290de77dee8408104a1cc9cac0bc000e32dd7c76b0cbe8c1bacf',
+    'F-SEC-03': '7d66a8c353cb902d070bd41a0d944eee1f5bb1277d613e83f65f2a33f7ae55be',
+    'F-SEC-04': 'b0ac2d85417e9120d554169242649be38804c182b1238b43cefccc30cd748d64',
+    'F-SEC-05': '42ce5479bb86c09e911834136d0a99bf14cbc301007d208088c00cd56c448736',
+    'F-SEC-06': '542b46b44e30278cd0282848d83998a4b4a194e8ad30f72ae2e429b4b033a811',
+    'F-SEC-07': '0f09bc618ce6f5aebe4992978e8a3a64c06ea0dab3600e320442419ae27701cc',
+    'F-SEC-08': '82ab8d324b30d9f9bdd5a0e2a66aa48a2586239d8bcc209a7386fcfac8a44b52',
+    'F-SEC-09': 'c8db931be6a8e95e9d453f9de8c304e63b046678302480079a80bb183c93ee7e',
+    'F-SEC-10': '5f1f328d7809c646cfb72ac7c3b6890c92f174abdf05764308f8777d8228a096',
+    'CRITICAL-01': 'de5bfc6258894acb69396a3d4e16162880dad879e7d55da60e53286304468d62',
+    'CRITICAL-02': '14a54677f21e4f7df5694bbf29ebe676904d8900f777fdb7f063f9f09bf8367e',
+    'CRITICAL-03': '027587f256b1c3f94b2416fe3a36ffcdfa0a28d793a6c27bf23bebff5a8809b8',
+    'CRITICAL-04': '60eac148859ff1c5788979fd606c670d7f89fdbcfc939c0ac33d67ec9179eda7',
+    'REQ-01': '4f7d43f6f265cd925766450079b91c1866dc108d9937b83711d7ebe7e7b40630',
+    'REQ-02': 'f32f850ef6613daebd08594f707f7992e7ecb02b805522c560140d8aa5794b6b',
+    'REQ-03': '357262de9c6d0c813bd48a9bd774b37a47610eef51bb7c1237fbb6bd8c928b5c',
+    'REQ-04': 'b2aea603ee494bc94211e1477a7bfeff8b2b0dd9548e8323298fbef7c7e50cf8',
+    'REQ-05': 'e4a3701c805673244b31b7c85b9a42682f3b49c1f4f47428caa2dc9b6d5f5847',
+    'REQ-06': 'a8c63c1467db9ed2818b4b7ebcf3a699ab675459d50be4e021b701ca3fe0e682',
+    'OPT-01': '3670744031a03d2adcd3b72334d7f5c862fc2e0a50ec3cb94151882a37433710',
+    'OPT-02': '2becca2f5369e583db22aa39fec8f496b1bd91272148bb9e81179218d05e5a12',
+    'OPT-03': '63fc912818c1481cd78961341ab6d426623dd72df22fbd8d40b71f7ef52ec8af',
+    'NIT-01': '251ceae3877dc3b4741b77b1f867d1f222fb1e7acf98ac16ba206f2f7675994e',
+    'SEC-T04-01': 'adc9f00e211b747303388d028acece961e2dc54664c379c7e82b3f1ca22a5b6f',
+    'SEC-T04-02': 'd887cda3ebcec8def2e68670080b9bcb6b5779be7b76b96deec1d840a13393c0',
+    'SEC-T04-03': '2c9a211e2caeb54d5cde08f109042fc906a9af59cd19698717192267f528d834',
+    'SEC-T04-04': 'e30068245e8eceb7d3355e2df375c11ddd65664c95c14243d5cc936309c494e2',
+    'SEC-T04-05': '50d937bf24b5a4af820ba00e49367ad51e9818ce159d0baee587a9bb824d5f1f',
+    'SEC-T04-06': '89f72c492ea77a67e49f82e9a9ea39df04ec8ff9101e65323f986fd917cc3963',
+    'SEC-T04-07': '6387a92b866553533d6b86133fb43b6c548f56cee2e3721f0202148374924954',
+    'SEC-T04-08': 'eccdd0b62ee94f6b9b49d172fc8ffd45da7e4cef7c6f9a1915b9843da1198577',
+    'SEC-T04-09': '89dba65211c20f96f1eec26298361eb9d2ca76c3386f106c5ca007dbeaa443c7',
+    'SEC-T04-10': '8dd2e48be3db3c910ea870862b40eae16f3870d2eb572a943825b8885d213f79',
+    'GPT6-LUNA-T04-01': '3cc9a0fbc7ef83e656560b5583b4851be6ed6977d92a5c8e58944781aa224c15',
+    'GPT6-LUNA-T04-02': 'e49f88ec7aff5d84daff36b4a0848b931d6a9256718e3caac8833ac7c1b17396',
+    'GPT6-LUNA-T04-03': '0d3b2de6c4a8e77c6b313369aa60282c70992a90c28bb7d04cce806e05f76b0e',
+    'GPT6-LUNA-T04-04': '0afd6dbfc964e4d7033b16ab664c80ca6ee840ed66a6cd3c2ed08ad3084894ae',
+    'GPT6-LUNA-T04-01-REVERIFY': 'bdc3756d5b2e476564acf05858d6436904fd3b7654846220a0a12efad0ebdf5f',
+    'GPT6-LUNA-T04-02-REVERIFY': '11778fc641b6a114d158bf9a139e81df9b84833ad106049b30a3d375c0fe4036',
+    'GPT6-LUNA-T04-03-REVERIFY': 'd323caff5e66af4e001703756231cd73a70d77448137c6e965f1b9d9b013b6bb',
+    'GPT6-LUNA-T04-05-REPRO': '71eab24dd23a4f84257a95a2c189689a20b7dd796237b6806ba568693592ef26',
+    'CARBON-REASSESS-T04-01': '9c6ede9bac070d206ed33515fbbccee59b8b39c4b8b9a4af52cb62a8f67e152d',
+    'CARBON-REASSESS-T04-02': '90ae720928d43ce61d1330ff84c7a3e046676a2658fb25b2bce1a4d47c4caa49',
+    'AUDIT-P5-01': 'a46aed9c13533e9830c5176bc5608f0a7e89c78607f9b9c67c91a5b5d205ed17',
+    'AUDIT-P5-02': '7301f7fcad4d94efb2cfb963ba523b08c5e64b21acd6ba222e8dca7317e55c6e',
+    'AUDIT-P5-03': '06da2dfd3d2dbfa8ddf989a2dcf5118280f7f975eb067b3cc7a3aa129c1e0ae1',
+    'AUDIT-P5-04': '764ba2e33c0b7b0938368362d65899655aed9244e29d5b64cbdfcd028dbb67cd',
+    'AUDIT-P6-01': '78b3e947d93d744e781fa5edfee288f38e4b899dca380c4a08e10232bfd88a53',
+    'AUDIT-P6-02': 'fd0134fb7a8789c3fbb80d73e001bdfe133ca4fb8675b9cab4afa0c874813f92',
+    'AUDIT-PV71-01': '5a0c220db5b8385ab790ec74d57ccff1b9677cdc36c3dbddbbc70461752a1f71',
+    'AUDIT-PV71-02': 'e4b79d2957f948d04a21bd5573cc78020618388e0fa3faaf6395af1ae75e0bc8',
+    'AUDIT-PV71-03': '3e12f68cea41a1a3bc9c846d2b5e75c1eb0815d5ba51874e0abb8617c201ddff',
+    'AF-01': 'f23a540e4eb03c45d2f8ea17a006a1c7b34b81bc23971e4cbb7b8044d6d4bc70',
+    'AF-02': '14c07b748bba8dd489ef850cc1dd984a6d1fc40c8c1434090f7d686a2aca3b78',
+    'AF-03': '0e963c5eb9cf5f5811817a33a96a4804fc19abea55dbfc17bdffc5336f11bd22',
+    'RA-01': '1c89d870da1ba039b7476cd22b643127a432bbec22dd240ead1b0e341e6991ea',
+    'RA-02': '87e193e28e392ca5e6198edb56f5bc1350d14a93c94363b63547c119a4aff147',
+    'RA-03': '1239d4d170d0cc4f9d85beebcf5d1e6435c827160284c8cf62e2bce99df8b751',
+    'RA-04': 'ab6ea131ea370b7e805fcabf9ada1e196194030b5f412c6a8f842cf0a2177b44',
+    'RA-05': 'c54a94cbe69182e03d426edb48381ea80c3d077c59e8c51ff649d583369f7e59',
+    'P9-01': '6bd1c767ef7b49ca2892f5ac8a54f03bb442f7c34128ac2112a84a6a48aa9bff',
+    'P9-02': 'c2b80b5424cb25a147bbbd52b9d44aad21acde59c8d5a2e58baf4f191b092d34',
+    'P9-03': '93a8843ebc89e730bdc795b256416748c7901fcb27521aa2a4f407deeeb9ce99',
+    'P10-01': '5c3c2cc9526213ebdd5ff4c495722c9d96a38650a7cad203dcebb709bda84cb1',
+    'P10-02': '6318df8d3c5e4c40eb83380733e5579ff31272fc6e38626c6817aa4a6f079464',
+    'P10-03': 'd147fb84fa779adaad49aae543acbc54b64131047634770f9e9ddfd667c35da7',
+    'P10-04': 'c8a27744b5ecab3b04d1aa7f7aeaca5b02cf20d5899455ee6f90b3e5ac67f82a',
+    'P10-05': '3387d421fdc16ea86741036d3b87aac869d29684815d3448e652232ff4b399ac',
+    'P12-01': '2a4f0e9af6be1d4b4ca381bb1c850e90a048fb70396b821bf326471bf660ca80',
+    'P12-02': '868d9b25074dcd40e3e6f81e1063f44877bc5e51d0489c21ebe1d944fcbcabd4',
+    'P12-03': '6808eb9b2023f5a99a1a7fa1208a63e50ab5851ee45f719f07c67059b4e92829',
+    'P12-04': '7903d377836d3eb0680141e532c08a56dbff77587887716ceb0023e5a5673e18',
+}
+
+EXPECTED_OBLIGATION_HASHES: dict[str, str] = {
+    'FND-001': '34aebe9cad61368a693c40530704bcfb6d866b9c1e1d3cbeeee4edc0ec79609c',
+    'FND-002': '58420fa21bb7fd5534f049f1d828948f374e934fd7150a4cb959fcfcf69805a5',
+    'FND-003': '1a78e7ca475f37fd74c78915e4f503d37d46ffc8d3d65196dd1d65ab774fc9de',
+    'FND-004': '29239b800bf5170140e52fab512af9c3bba64e0e8beb6d870301a9f46dd9c491',
+    'FND-005': '9eee1099f0d588b6c5470963ca706dc1534d6f0d598c970de3083277ffbecc09',
+    'FND-006': '4d60ffdb6308d390161a0e4743cc19143bbbd3d7f8c211479eb064e688c7a8ea',
+    'FND-007': 'd781d71d9fa475678b31c8660bae48c8e1e587678b464c1fba02609c844f97bc',
+    'FND-008': 'b1bc755a02559c87cdf9e9b43345b1c4bb5d82ccacac26fb9735826fabefda19',
+    'FND-009': 'b336e36b664e4c32c062be5cdc9e6fbe793e3aee1c44e019b600f452aec44e62',
+    'FND-010': '68d8146a3ab1d2cb1a59f0eb6ae1b6938a485283de64a8bf8555842b2a68c120',
+    'FND-011': 'b6a059a5bfaf09f9fb691cf943e40f73b79e9686f08f2e5780e5f046425aebb1',
+    'FND-012': 'efbe7d64cf1f80edef0f59fa028ad20bc82a0c6b90407c1492be4e58eba593cf',
+    'FND-013': 'eef624c3ed379815cb096edf6f70a43b35e710173891da43f41b5f19ccd485fe',
+    'FND-014': 'b304515300641d6c69ae4f58aad3bbf7f394d4852e342b11aec1f6c7707aa35b',
+    'FND-015': '2894db59602eca7fcd44f7c4b82eafe0d2a49be04107c8936ec2fedf36d54436',
+    'FND-016': 'eac10973c5f4fd982bcd55ed67661626756dc362b886d360f56382f6da0c3ba8',
+    'FND-017': '3e7eaddc8ebe97319fb175deaca2fa65a4ada2cf315c346e1968ff9c96bf1ddf',
+    'FND-018': '0c819f3c739c4eeca2f33779abe2eca2ff2520a4b0c0a11d7a0ed798497dea9f',
+    'FND-019': '3e42025f43e89d3461de1f7ecda729b9fbd03e289c785a3f589c3949c3fbae77',
+    'FND-020': 'c1aafaff3e16fa6880c96229d843e442c4090e3ff8c5ae97d0392f22d6db6481',
+    'PG-001': '100ea2a5f6475ba65ae6174929ea77bf30e91c1451680d10134b4a678decd9a0',
+    'PG-002': '2fe059852a1d1db3342ae47f82f4a6c2b709c5ec37f501cc179da5216e2cc5cf',
+    'PG-003': '7906b3eb0ec2836e2d8e53566c442d6f10dd02ecc2985d12c18c31b195e30351',
+    'PG-004': '767bfc911de153c35632c8a6b2e7f5adf1ca269d586a2a0a360389bcebd17a98',
+    'PG-005': '39184e28a250649f00223d6400a8fdc9f9b5ad3d7ded14df2ffd971055225ae6',
+    'PG-006': 'c7fb58c4a50299ea19968c5d36f2219145f0760f408ec3dc9336da59a6a4186a',
+    'PG-007': 'ab44c5c5ba8160bb9a47298b78d0fe48351a07a83defce2b352c30ab2cda90b8',
+    'PG-008': '9c9ffbc662b4c800980c1eeaf86f3ca6f84a16cc65e5a9e6e2c6568b9544e328',
+    'PG-009': 'b561c3bca0e3aed45abab25a5a74a72ac1203cb50d00e2f7c90cee3ea69ed16e',
+    'PG-010': '58ab4250fdc212c48b52468fbb181d352f97240cc5e30b0ec75c1aed196af722',
+    'PG-011': '491bbd6c46459f6ddc21a7dad64dac41c4263be8b17e5bfae7153c736fb72499',
+    'PG-012': '8b2344e48ba3d82be111473c8563c0500414a66e534db22add7cad298493cc00',
+    'PG-013': '9dc1b17939df459eda87e24c10d76263fec0ac480c6cd7993f181120c21ea062',
+    'PG-014': '3a2c594dfacbdc64cf7a0c43649e85b2dfba1d5f2067d4c69b51c3e9ee10fc3e',
+    'RR-001': 'be72ff4c4d3f7ad1f16b317c2370555b38f778f12de7f1fa27a6a73721383494',
+    'RR-002': '10e0d3069a6be8d4d9b69c052270cfe989fe0fb775d648a74d4996a86cfa9d51',
+    'RR-003': '7315e1ab606b0061ee196ab3761138bdfdbe0848263a8cbd466268f243388d27',
+    'RR-004': '4abeb5664739cb5cc88cf34f97fb00c107960af055eb10457c7643665c4871e5',
+    'RR-005': '6346af4397db74155063a7938ee381265d7ecb3d58022c31e80995a7d304a0ac',
+    'RR-006': '1c3ef04209a5160c7996af43bc90fb62d7d51215d3edb8f99e6ff15c28aceff8',
+    'RR-007': '2c44a59094442eed9ffa5e4249f4503b2543d0fa981b0e753ab8183039483871',
+    'RR-008': 'ec1535cab37f16e4f414bed81f52fbf482b094778a1b127b6a303c924772fdd6',
+    'RR-009': 'f61428d3d6af4225273a874d640643eaa0ceaaa512d0f98431b61f6f52581517',
+    'RR-010': '88bc32edf3c1cc55dde6459d6ceca5ebd67f5616e1259030136e2b1e265a89c4',
+    'RR-011': 'ce276bd7df3f2285881c07c6a8f74f43434a6484cade033d546924159ca8b56b',
+    'RR-012': 'd7a766629ec9a37969981427318cf5213f503daf24cbde636f55fc76df7b4cdb',
+    'RR-013': '5edf77e0d533c2953737c24ff1b19ebfb912ab037df1046c776c88a2ad5c36c7',
+    'RR-014': 'd6d142f11391618b273a5ba82796fa2458b713908fa175c5bf521b165924d324',
+    'RR-015': 'e042b46818c301c3f18be9a525ef9e32cdff6d2f9ab09107b1d03dee91801d77',
+    'RR-016': '817b9f3467b355e1df30b45526baa77698d332f7be77c5f45b8bfddfbd609160',
+    'RR-017': '2e4ab567f6d22f2a1d31615c12c41332a94240f6cc8f0c3e23e3bb6aff5a7319',
+    'RR-018': 'aad671de6791fa14a5bb770a1269c0797d8a760ea1cc7f7bc5db9a8e7d29e003',
+    'RR-019': 'c34c5513ea598dd3197e98a4a4751e67ef06360a098fb8a64fe417454e4dadbd',
+    'RR-020': 'aced2d2076a8684f2dc17a1cd9e4a4c71e939ff1affe4448c68a686e814f7aea',
+    'RR-021': '0971356e3e85e67303aed94cbbc25b6dc56a9b2818a5ff2a638e1d399050a49c',
+    'RR-022': '6d25e7a7434a3af97712edbfcefbac50a9db6c37973e66981948b10cb53fe1c0',
+    'RR-023': '9ffc777309d79d46b44d7c2848514e4fb7c6c47f692ee3a0ba019f07b1c43210',
+    'RR-024': '220796b247f45b62cfa076b8f89a124e69aa4a6b067092d241245a27c9ec89c5',
+    'RR-025': 'f7cff49a1464f8acdbb3153565cf58e7f5b04b5ddd5584aec350386404d045d1',
+    'RR-026': '4f51926ead96959a58cc3dcecda8a722eb3a9d50f8d1af35a99937aeec72e27b',
+    'RR-027': '2918efecdb54fbe028638cd9cdeda3028714a2b49a6679b53a8f5cfdb87a8286',
+    'RR-028': '3ff3d0c728dadca74d0a1327466611f93721a1799ea6dfa353dcdf77145b7b99',
+    'RR-029': '47a7f284d0445a507ef3e20ea262eca31caa8c802b78e3a913a2dd48eb99e4e9',
+    'DEF-004': '1ec31f2c42de2e2c5dcb91b3113959db5cb9a4146993704adf62eaf1e9bb1874',
+    'DEF-020': '8f4b05e79861c1c1bf6c4fb59950cb83c950ab057980216a4c88cd3f8d7d5232',
+    'DEF-027': '9582c27711e56164d796889676259efb336115fc9d831f019c905977bf7f4509',
+    'DEF-028': '361bcbdd0826e78030866aa795fbc6874623e2620d417e47ae4c805e7b1652a3',
+    'DEF-036': '0efd79503e022e26983d29ae1291e6c24a71166076737333950934718312119a',
+    'DEF-041': 'dbcd465182d83a6f96a6a387a75ff91e589af5df3f517566be1159b8b392ccb9',
+    'DEF-043': '2c756a8c5ea40c2fdce106ee56ac00d4b03080cfc5ec557e15bbfa332b124299',
+    'DEF-044': '0944b3de6a84da3034e7f14d667af5740bf0c1ffd5ab02b3ff74311420db1f6b',
+    'DEF-048': 'a8a60b803154048d480542f2ed6b16ac7a42bb6549e2e0fb8df5c80417ec3a43',
+    'DEF-049': '3bcdd3a1d10e6f48a91929f10458a50ef53d6b67a9af36041868bed09d421621',
+    'DEF-050': 'af13d41038a752dbddf3387c56f9d44cf2376f862d2e1810b0f50f8bcc7726ad',
+    'DEF-060': '563b5529092d5b7da23e8c2a44e89324af19feeee4b8abcda8b923dc55a5ebff',
+    'DEF-072': '69583a10fbf079a1c118c5be9bc727447742808f4cf7e156800dbf004099b1e9',
+    'DEF-077': '236c326ca5e1514db1531b405257b56d8317133f7a7fd8acf9dc172dab665b3d',
+    'DEF-078': 'b43752cbeb5a4f98ad3b2c1189f9e85b202648788cd1d26032692ea3744981ed',
+    'DEF-080': '7ea51cf49d966b53f7f602b0b498e50675017b7d86e2344b86b8b64c928b92fd',
+    'DEF-081': 'e5ca64ff6acc9608ad523ecb3ccc5bb35bd207858a0d27d84068f384c0cddb66',
+    'DEF-082': '624400f4cd324cb1c3fff9533294bbc4b6f894335127b9a2f66e91c56037834c',
+    'DEF-083': 'ed940806b8ab0ea5f9537566e2370cec8eff92f1a35265ef06bd59b99b46ebe5',
+    'DEF-085': '8a3fd6e9f6cf015942996dd7e2053f06ded7894274d3e789c977f3abc837ea4c',
+    'DEF-086': 'ef9fe58277127b7c6e8de0ed48750fd1f137f7905dd2b4b9063df764063b43e6',
+    'COND-PO-01': 'ca7f9d3f0d8edaef9e3207f8fba67e6ddbd658a75b16fc089fe96c5293c6308b',
+    'COND-PO-02': 'bdc98ad4ac3cfba03d507160b5a90c0f6c4edaac5121d0f8e8fda8904c82dfac',
+    'COND-PO-03': '9675dffd935dbc23f82f972a93d87833cdb75ab1b07bc6914eb38f6e226f55ac',
+    'COND-PO-04': 'eba7076935736aa673e7c5894e02c605eac69843b5bfd370e71a81dbd45e9382',
+    'COND-PO-05': '83c836b0cae036136aa2ddbf9d400187e3da364b4e0c1a17140cb06c28335a10',
+    'QA-005': '22eba7ff964e1ddea8ed6d1e5d5481f93beadaa8da6b6b449b45bda414746528',
+    'GATE-REL-07': 'a23062f5295428149eda0776ffec5de648e31da6c6ef9d8d38e05124b6ac176f',
+    'RR-T04-REV-01': '798d87715a1c27ea28dbfaa99b1dcaff19c48d161ed83f8f7189f3038831112f',
+    'RR-T04-CTV-01': '3be52100917932ea127dee33ef7cf3ee5951a47d73a9de73158275b55ce75977',
+    'HYP-NFR-001': '5589fa9e5a447259c5da5b4e07fdf3c333aece29413e496fe18d24d4f5c6248e',
+    'HYP-NFR-002': '71bb7af1e1d77f6f8d7669441b5e889cca85e5c24de48be15b7c3dd862c219b2',
+    'HYP-NFR-003': '9199970723ea0648beb887b3f2bac95460179f36aa46a2262880b75f4625d92a',
+    'HYP-NFR-009': 'cccdb7039275c486652b868b2770a49a51c96bbe10732b3aa66cc80f5ec7ecef',
+    'HYP-W5B-TDS': 'cfce29ac66e6184cb9f5229493031ca6cffbebab891129e2b03b0057c549ae01',
+    'TENS-T03-01': '5d382aa221a8ee28b9868462a37edcfabf95e61bd874ece8571ebe8a17efd84f',
+    'TENS-T03-02': 'fbc3cceb04bd95d6cc902c2c04e1bb056d7706df26b0675a39f80de1bc4cd109',
+    'TENS-T03-03': '2b4979b30e17caf9627e4f212eff3bc4c291233737e960fd442d6e13019d30d0',
+    'TENS-T03-04': '8c3d75f65b3847eaa1509bdafcb592401681ffcc0d538f4bb7619fcf44425253',
+    'TENS-T03-05': '6c51d36c63fdb73340d0da4f04735ee96f63ea79126b484801680c209d835697',
+    'RR-T04-SC-01': '8c01ef81f9cdca0608fd3773c5b3e96449d6abfdb7fdc17821935c99774b438c',
+    'RR-T04-SC-02': 'a7c03b6aa450516881e115678cac27ca11462652740ed143bccf87017abeb8eb',
+    'RR-T04-SC-03': '2a133f1fa646bd8325e9cbdc1dc44bae77c8bd373f8f537d639297217653f95c',
+}
+
 EXTRA_CRLF_FILES: tuple[Path, ...] = (
     REPO_ROOT / ".github" / "workflows" / "ci.yml",
     REPO_ROOT / "AGENTS.md",
@@ -278,6 +682,39 @@ def strict_json_loads(text: str) -> Any:
     return json.loads(text, object_pairs_hook=_strict_object_pairs)
 
 
+FINDING_HASH_FIELDS: tuple[str, ...] = (
+    "review_pass", "reviewer", "provenance_class",
+    "finding_summary", "remediation_summary", "evidence_locations",
+)
+OBLIGATION_HASH_FIELDS: tuple[str, ...] = (
+    "category", "severity", "epistemic_class", "title",
+    "baseline_evidence", "target_specification_coverage", "required_verification_gate",
+)
+
+
+def _row_text_hash(row: dict[str, Any], fields: tuple[str, ...]) -> str:
+    """P12-01: SHA-256 over the canonical JSON of an immutable text record.
+    Field values are taken verbatim (missing field hashes as null, which
+    can never collide with a golden issued record)."""
+    payload = {f: row.get(f) for f in fields}
+    canonical = json.dumps(payload, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def finding_row_hash(row: dict[str, Any]) -> str:
+    return _row_text_hash(row, FINDING_HASH_FIELDS)
+
+
+def obligation_row_hash(row: dict[str, Any]) -> str:
+    return _row_text_hash(row, OBLIGATION_HASH_FIELDS)
+
+
+def _strict_int_eq(value: Any, want: int) -> bool:
+    """P12-04: exact-int equality. bool (subclass of int) and integral
+    floats (69.0 == 69) are type drift, never acceptable counts."""
+    return type(value) is int and value == want
+
+
 def load_register(stem: str) -> tuple[Any, list[dict[str, Any]], list[dict[str, Any]]]:
     """Return (document, json_rows, csv_rows); raise ConsistencyLoadError
     with a clean diagnostic when any input is unreadable or malformed.
@@ -290,8 +727,14 @@ def load_register(stem: str) -> tuple[Any, list[dict[str, Any]], list[dict[str, 
     json_path = DATA_ROOT / f"{stem}.json"
     csv_path = DATA_ROOT / f"{stem}.csv"
     try:
-        doc = strict_json_loads(json_path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, ValueError) as exc:
+        raw_json = json_path.read_bytes()
+    except OSError as exc:
+        raise ConsistencyLoadError(f"{stem}: cannot load JSON register {json_path.name}: {exc}") from exc
+    if raw_json.startswith(b"\xef\xbb\xbf"):
+        raise ConsistencyLoadError(f"{stem}: JSON register {json_path.name} starts with a UTF-8 BOM; re-save as plain UTF-8 (P12-03)")
+    try:
+        doc = strict_json_loads(raw_json.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError) as exc:
         raise ConsistencyLoadError(f"{stem}: cannot load JSON register {json_path.name}: {exc}") from exc
     try:
         json_rows = doc if isinstance(doc, list) else doc[selector]
@@ -299,6 +742,14 @@ def load_register(stem: str) -> tuple[Any, list[dict[str, Any]], list[dict[str, 
         raise ConsistencyLoadError(f"{stem}: JSON register has no list selector {selector!r}: {exc}") from exc
     if not isinstance(json_rows, list) or not all(isinstance(r, dict) for r in json_rows):
         raise ConsistencyLoadError(f"{stem}: JSON register selector {selector!r} is not a list of objects")
+    try:
+        with csv_path.open("rb") as bh:
+            if bh.read(3) == b"\xef\xbb\xbf":
+                raise ConsistencyLoadError(f"{stem}: CSV register {csv_path.name} starts with a UTF-8 BOM; re-save as plain UTF-8 (P12-03)")
+    except ConsistencyLoadError:
+        raise
+    except OSError as exc:
+        raise ConsistencyLoadError(f"{stem}: cannot load CSV register {csv_path.name}: {exc}") from exc
     try:
         with csv_path.open(encoding="utf-8", newline="") as fh:
             reader = csv.reader(fh, strict=True)
@@ -310,6 +761,12 @@ def load_register(stem: str) -> tuple[Any, list[dict[str, Any]], list[dict[str, 
                 raise ConsistencyLoadError(f"{stem}: CSV register {csv_path.name} has a blank header cell")
             if len(set(header)) != len(header):
                 raise ConsistencyLoadError(f"{stem}: CSV register {csv_path.name} has duplicate header cells")
+            expected_header = EXPECTED_CSV_HEADERS.get(stem)
+            if expected_header is not None and list(header) != list(expected_header):
+                raise ConsistencyLoadError(
+                    f"{stem}: CSV register {csv_path.name} header mismatch: expected {list(expected_header)}, "
+                    f"got {list(header)}; header schema drift rejected (P12-03)"
+                )
             raw_rows: list[list[str]] = []
             for lineno, row in enumerate(reader, start=2):
                 if len(row) != len(header):
@@ -393,12 +850,26 @@ def check_register(stem: str, json_rows: list[dict[str, Any]], csv_rows: list[di
     if len(json_rows) != len(csv_rows):
         errors.append(f"{stem}: JSON rows {len(json_rows)} != CSV rows {len(csv_rows)}")
         return errors
+    # P12-03: index defensively. A row missing its identity field is a
+    # named malformed-input error, never an uncaught KeyError traceback.
     json_by_id: dict[str, dict[str, Any]] = {}
     for r in json_rows:
-        json_by_id.setdefault(str(r[id_key]), r)
+        rid = r.get(id_key)
+        if rid is None:
+            errors.append(f"{stem}: JSON row missing identity field {id_key} (malformed row rejected, P12-03)")
+            continue
+        if isinstance(rid, str) and rid == "":
+            continue
+        json_by_id.setdefault(str(rid), r)
     csv_by_id: dict[str, dict[str, Any]] = {}
     for r in csv_rows:
-        csv_by_id.setdefault(str(r[id_key]), r)
+        rid = r.get(id_key)
+        if rid is None:
+            errors.append(f"{stem}: CSV row missing identity field {id_key} (malformed row rejected, P12-03)")
+            continue
+        if isinstance(rid, str) and rid == "":
+            continue
+        csv_by_id.setdefault(str(rid), r)
     if set(json_by_id) != set(csv_by_id):
         errors.append(
             f"{stem}: id set drift json-only={sorted(set(json_by_id) - set(csv_by_id))[:3]} "
@@ -533,6 +1004,19 @@ def parse_doc15_finding_severities(text: str) -> dict[str, str]:
     return out
 
 
+def parse_doc15_finding_structured(text: str) -> dict[str, tuple[str, str, str]]:
+    """P12-01: finding_id -> (review_pass, provenance_class, resolution_status)
+    structured cells from DOC-15 section 4 rows. Free-text cells remain
+    non-authoritative paraphrase; structured cells must equal the ledger."""
+    section = text.split("## 4. Complete Findings-to-Evidence Register", 1)[-1].split("## 5.", 1)[0]
+    out: dict[str, tuple[str, str, str]] = {}
+    for line in section.splitlines():
+        m = re.match(r"^\| `([A-Za-z0-9][A-Za-z0-9\-]*)` \| `([^`]+)` \| `[^`]+` \| `([^`]+)` \| `([^`]+)` \|", line)
+        if m:
+            out[m.group(1)] = (m.group(2), m.group(3), m.group(4))
+    return out
+
+
 def _git(*args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         ["git", *args], cwd=str(REPO_ROOT), capture_output=True, text=True, encoding="utf-8", check=False
@@ -597,7 +1081,9 @@ def check_top_level_counts(stem: str, doc: Any, json_rows: list[dict[str, Any]])
             errors.append(f"{stem}: missing required top-level field {field} (recomputed {computed})")
             return
         declared = doc.get(field)
-        if declared != computed:
+        if type(declared) is not int:
+            errors.append(f"{stem}: top-level {field}={declared!r} is not a strict int (recomputed {computed}; P12-04)")
+        elif declared != computed:
             errors.append(f"{stem}: top-level {field}={declared} != recomputed {computed}")
 
     def distinct(field: str, id_field: str) -> int:
@@ -649,8 +1135,8 @@ def check_top_level_counts(stem: str, doc: Any, json_rows: list[dict[str, Any]])
 
 
 def check_checkpoint_integrity(checkpoints: list[dict[str, Any]]) -> list[str]:
-    """P9-01 + P10-01: golden lineage count + unique SHAs + non-blank
-    fields + ordered golden (SHA, role) identity set. Substituting a
+    """P9-01 + P10-01 + P12-01: golden lineage count + unique SHAs + non-blank
+    fields + ordered golden (SHA, role, description) identity set. Substituting a
     listed checkpoint with any other commit — even a genuine ancestor —
     fails here regardless of prose-count consistency."""
     errors: list[str] = []
@@ -668,18 +1154,22 @@ def check_checkpoint_integrity(checkpoints: list[dict[str, Any]]) -> list[str]:
         if not r.get("role") or not r.get("description"):
             errors.append(f"findings ledger: checkpoint {r.get('commit_sha', '?')} missing role/description")
             break
-    actual_identities = [(str(r.get("commit_sha", "")), str(r.get("role", ""))) for r in checkpoints]
-    if actual_identities != list(EXPECTED_CHECKPOINTS):
+    for r in checkpoints:
+        if r.get("reachable_from_head") is not True:
+            errors.append(f"findings ledger: checkpoint {r.get('commit_sha', '?')} reachable_from_head is not true (derived claim drift)")
+            break
+    actual_triples = [(str(r.get("commit_sha", "")), str(r.get("role", "")), str(r.get("description", ""))) for r in checkpoints]
+    if actual_triples != list(EXPECTED_CHECKPOINTS):
         drift = [
-            f"index {i}: ledger={actual_identities[i] if i < len(actual_identities) else None} "
+            f"index {i}: ledger={actual_triples[i] if i < len(actual_triples) else None} "
             f"golden={EXPECTED_CHECKPOINTS[i] if i < len(EXPECTED_CHECKPOINTS) else None}"
-            for i in range(max(len(actual_identities), len(EXPECTED_CHECKPOINTS)))
-            if (actual_identities[i] if i < len(actual_identities) else None)
+            for i in range(max(len(actual_triples), len(EXPECTED_CHECKPOINTS)))
+            if (actual_triples[i] if i < len(actual_triples) else None)
             != (EXPECTED_CHECKPOINTS[i] if i < len(EXPECTED_CHECKPOINTS) else None)
         ][:3]
         errors.append(
-            "findings ledger: checkpoint (SHA, role) identities drift from the golden ordered set "
-            f"(P10-01 substitution guard): {drift}"
+            "findings ledger: checkpoint (SHA, role, description) identities drift from the golden ordered set "
+            f"(P12-01 substitution guard): {drift}"
         )
     return errors
 
@@ -723,6 +1213,63 @@ def check_mac_goldens(mac_statuses: dict[str, str]) -> list[str]:
     return []
 
 
+def check_finding_goldens(
+    findings: list[dict[str, Any]],
+    expected_hashes: dict[str, str] | None = None,
+    expected_statuses: dict[str, str] | None = None,
+) -> list[str]:
+    """P12-01: per-finding immutable-text hashes and governance-controlled
+    resolution statuses must equal the golden maps. Dual-side tampering
+    of provenance, reviewer, summaries, evidence locations, or resolution
+    status (ledger JSON+CSV kept consistent) fails here."""
+    if expected_hashes is None:
+        expected_hashes = EXPECTED_FINDING_HASHES
+    if expected_statuses is None:
+        expected_statuses = EXPECTED_RESOLUTION_STATUSES
+    errors: list[str] = []
+    actual_hashes: dict[str, str] = {}
+    actual_statuses: dict[str, str] = {}
+    for r in findings:
+        fid = str(r.get("finding_id") or "")
+        actual_hashes[fid] = finding_row_hash(r)
+        actual_statuses[fid] = str(r.get("resolution_status", ""))
+    if actual_hashes != expected_hashes:
+        drift = sorted(k for k in set(actual_hashes) | set(expected_hashes) if actual_hashes.get(k) != expected_hashes.get(k))[:5]
+        errors.append(f"findings ledger: immutable-text hash drift vs golden pinning in {drift} (P12-01)")
+    if actual_statuses != expected_statuses:
+        drift = sorted(k for k in set(actual_statuses) | set(expected_statuses) if actual_statuses.get(k) != expected_statuses.get(k))[:5]
+        errors.append(f"findings ledger: resolution_status drift vs governance golden map in {drift} (P12-01)")
+    return errors
+
+
+def check_obligation_goldens(
+    items: list[dict[str, Any]],
+    expected_hashes: dict[str, str] | None = None,
+    expected_statuses: dict[str, str] | None = None,
+) -> list[str]:
+    """P12-01 same-class sweep: every assurance obligation text record and
+    status must equal its golden pin. A dual-side status downgrade of any
+    obligation (not only REV/CTV/REL/SC) fails here."""
+    if expected_hashes is None:
+        expected_hashes = EXPECTED_OBLIGATION_HASHES
+    if expected_statuses is None:
+        expected_statuses = EXPECTED_OBLIGATION_STATUSES
+    errors: list[str] = []
+    actual_hashes: dict[str, str] = {}
+    actual_statuses: dict[str, str] = {}
+    for o in items:
+        oid = str(o.get("id") or "")
+        actual_hashes[oid] = obligation_row_hash(o)
+        actual_statuses[oid] = str(o.get("status", ""))
+    if actual_hashes != expected_hashes:
+        drift = sorted(k for k in set(actual_hashes) | set(expected_hashes) if actual_hashes.get(k) != expected_hashes.get(k))[:5]
+        errors.append(f"residual ledger: obligation text-hash drift vs golden pinning in {drift} (P12-01)")
+    if actual_statuses != expected_statuses:
+        drift = sorted(k for k in set(actual_statuses) | set(expected_statuses) if actual_statuses.get(k) != expected_statuses.get(k))[:5]
+        errors.append(f"residual ledger: obligation status drift vs governance golden map in {drift} (P12-01)")
+    return errors
+
+
 def check_provenance_breakdown(findings: list[dict[str, Any]], declared: Any) -> list[str]:
     """P9-02: provenance_breakdown must equal per-class recomputation,
     not merely sum to the finding count."""
@@ -764,7 +1311,7 @@ def check_ctv_coverage_breakdown(rows: list[dict[str, Any]], coverage: Any) -> l
         "unverified_in_production_runtime_count": unverified,
     }
     for field, want in sorted(expected.items()):
-        if coverage.get(field) != want:
+        if not _strict_int_eq(coverage.get(field), want):
             errors.append(f"conformance-test-vectors: coverage_breakdown.{field}={coverage.get(field)} != recomputed {want}")
     methods = Counter(str(v.get("verification_method", "")) for v in rows)
     if coverage.get("verification_method_breakdown") != dict(methods):
@@ -779,16 +1326,16 @@ def check_execution_report_totals(report: Any) -> list[str]:
         return ["conformance-execution-report: not an object"]
     errors: list[str] = []
     vectors = report.get("vectors") or []
-    if report.get("total_vectors") != len(vectors):
+    if not _strict_int_eq(report.get("total_vectors"), len(vectors)):
         errors.append(f"conformance-execution-report: total_vectors={report.get('total_vectors')} != rows {len(vectors)}")
     leaf_tot = sum(int(v.get("input_leaf_count", 0)) for v in vectors)
     leaf_sens = sum(int(v.get("causally_sensitive_leaf_count", 0)) for v in vectors)
     unread = sum(int(v.get("unread_input_key_count", 0)) for v in vectors)
-    if report.get("total_input_leaves_perturbed") != leaf_tot:
+    if not _strict_int_eq(report.get("total_input_leaves_perturbed"), leaf_tot):
         errors.append(f"conformance-execution-report: total_input_leaves_perturbed={report.get('total_input_leaves_perturbed')} != sum {leaf_tot}")
-    if report.get("causally_sensitive_input_leaves_verified") != leaf_sens:
+    if not _strict_int_eq(report.get("causally_sensitive_input_leaves_verified"), leaf_sens):
         errors.append(f"conformance-execution-report: causally_sensitive={report.get('causally_sensitive_input_leaves_verified')} != sum {leaf_sens}")
-    if report.get("unread_input_keys_total") != unread:
+    if not _strict_int_eq(report.get("unread_input_keys_total"), unread):
         errors.append(f"conformance-execution-report: unread_input_keys_total={report.get('unread_input_keys_total')} != sum {unread}")
     five = report.get("five_way_verification_distinction") or {}
     field_map = {
@@ -801,14 +1348,14 @@ def check_execution_report_totals(report: Any) -> list[str]:
     for field, val in sorted(field_map.items()):
         # P10-02c same-class sweep: a missing five-way field is drift,
         # never a skip (None can never enter a golden comparison).
-        if val != EXPECTED_CTV_AXES.get(
+        if not _strict_int_eq(val, EXPECTED_CTV_AXES.get(
             {"structural_validation_count": "structurally_validated",
              "executable_contract_verification_count": "executable_contract_verified",
              "reference_oracle_verification_count": "reference_oracle_verified",
              "dual_contract_and_oracle_verification_count": "dual",
              "production_runtime_verification_count": "production_runtime_verified"}[field],
             val,
-        ):
+        )):
             errors.append(f"conformance-execution-report: {field}={val} drifts from golden CTV axes")
     return errors
 
@@ -820,7 +1367,7 @@ def check_summary_trace_counts(trace: Any, expected: dict[str, int]) -> list[str
         return ["validation-summary: traceability_conformance_and_risks is not an object"]
     errors: list[str] = []
     for field, want in sorted(expected.items()):
-        if trace.get(field) != want:
+        if not _strict_int_eq(trace.get(field), want):
             errors.append(f"validation-summary: traceability.{field}={trace.get(field)} != recomputed {want}")
     return errors
 
@@ -858,6 +1405,8 @@ def run_checks() -> tuple[dict[str, Any], list[str]]:
     errors.extend(check_checkpoint_integrity(checkpoints))
     # P10-02a: golden issued severities (dual-side swap guard).
     errors.extend(check_severity_goldens(findings))
+    # P12-01: golden immutable-text hashes + resolution statuses.
+    errors.extend(check_finding_goldens(findings))
     for r in findings:
         if not r.get("resolution_status"):
             errors.append(f"findings ledger: {r.get('finding_id')} has empty resolution_status")
@@ -912,6 +1461,19 @@ def run_checks() -> tuple[dict[str, Any], list[str]]:
             if doc15_severities.get(k) != ledger_severities.get(k)
         )[:5]
         errors.append(f"DOC-15 §4 severity cells drift from ledger in {sev_drift} (P10-02a)")
+    # P12-01: DOC-15 section 4 structured cells must equal the ledger
+    # (which is itself hash/status golden-pinned above).
+    doc15_struct = parse_doc15_finding_structured(doc15_text)
+    ledger_struct = {
+        str(r.get("finding_id")): (str(r.get("review_pass", "")), str(r.get("provenance_class", "")), str(r.get("resolution_status", "")))
+        for r in findings if r.get("finding_id")
+    }
+    if doc15_struct != ledger_struct:
+        struct_drift = sorted(
+            k for k in set(doc15_struct) | set(ledger_struct)
+            if doc15_struct.get(k) != ledger_struct.get(k)
+        )[:5]
+        errors.append(f"DOC-15 §4 structured cells (review_pass/provenance_class/resolution_status) drift from ledger in {struct_drift} (P12-01)")
 
     doc00_text = _read_text_guarded(DOC00, "DOC-00", errors)
     m00 = re.search(r"`(\d+)` verified immutable git baseline SHAs", doc00_text)
@@ -969,6 +1531,8 @@ def run_checks() -> tuple[dict[str, Any], list[str]]:
 
     residual_rows = register_rows.get("residual-risks-and-assurance-ledger", [])
     obligations = {str(o.get("id")): o.get("status") for o in residual_rows}
+    # P12-01 same-class sweep: every obligation hash/status golden-pinned.
+    errors.extend(check_obligation_goldens(residual_rows))
     summary = _read_json_guarded(SUMMARY_JSON, "validation-summary", errors)
     trace = summary.get("traceability_conformance_and_risks", {}) if isinstance(summary, dict) else {}
     expected_statuses = {
@@ -1196,7 +1760,7 @@ def run_self_tests() -> dict[str, bool]:
     results["present_count_field_accepted"] = len(check_top_level_counts(
         "canonical-error-catalog", {"error_count": 1}, [{"error_code": "x_err"}]
     )) == 0
-    golden_ckpts = [{"commit_sha": s, "role": r, "description": "x"} for s, r in EXPECTED_CHECKPOINTS]
+    golden_ckpts = [{"commit_sha": s, "role": r, "description": d, "reachable_from_head": True} for s, r, d in EXPECTED_CHECKPOINTS]
     results["checkpoint_golden_exact_accepted"] = len(check_checkpoint_integrity(golden_ckpts)) == 0
     substituted_ckpts = [dict(c) for c in golden_ckpts]
     substituted_ckpts[-2]["commit_sha"] = "a555283627e603516946e021bc0ea1a720569ca0"
@@ -1221,6 +1785,27 @@ def run_self_tests() -> dict[str, bool]:
     except ValueError:
         results["duplicate_json_key_rejected"] = True
 
+    # Pass 13 (P12-01/P12-03/P12-04) self-tests.
+    desc_tampered_ckpts = [dict(c) for c in golden_ckpts]
+    desc_tampered_ckpts[3]["description"] = "tampered description"
+    results["checkpoint_description_tamper_rejected"] = len(check_checkpoint_integrity(desc_tampered_ckpts)) > 0
+    results["float_count_rejected"] = len(check_top_level_counts("canonical-error-catalog", {"error_count": 1.0}, [{"error_code": "x_err"}])) > 0
+    results["bool_count_rejected"] = len(check_top_level_counts("canonical-error-catalog", {"error_count": True}, [{"error_code": "x_err"}])) > 0
+    results["strict_int_count_accepted"] = len(check_top_level_counts("canonical-error-catalog", {"error_count": 1}, [{"error_code": "x_err"}])) == 0
+    results["missing_identity_clean_error"] = len(check_register("canonical-error-catalog", [{"retryable": True}], [{"retryable": "true"}])) > 0
+    _fh_row = {"finding_id": "T-01", "review_pass": "P", "reviewer": "R", "provenance_class": "C", "finding_summary": "s", "remediation_summary": "r", "evidence_locations": "e", "resolution_status": "OPENISH", "severity": "LOW"}
+    _fh_map = {"T-01": finding_row_hash(_fh_row)}
+    _fs_map = {"T-01": "OPENISH"}
+    results["finding_golden_exact_accepted"] = len(check_finding_goldens([_fh_row], _fh_map, _fs_map)) == 0
+    results["finding_hash_tamper_rejected"] = len(check_finding_goldens([{**_fh_row, "finding_summary": "tampered"}], _fh_map, _fs_map)) > 0
+    results["resolution_status_tamper_rejected"] = len(check_finding_goldens([{**_fh_row, "resolution_status": "CLOSED"}], _fh_map, _fs_map)) > 0
+    _oh_row = {"id": "O-01", "category": "C", "severity": "LOW", "epistemic_class": "E", "title": "t", "baseline_evidence": "b", "target_specification_coverage": "g", "required_verification_gate": "v", "status": "OPEN"}
+    _oh_map = {"O-01": obligation_row_hash(_oh_row)}
+    _os_map = {"O-01": "OPEN"}
+    results["obligation_golden_exact_accepted"] = len(check_obligation_goldens([_oh_row], _oh_map, _os_map)) == 0
+    results["obligation_status_tamper_rejected"] = len(check_obligation_goldens([{**_oh_row, "status": "BLOCKED"}], _oh_map, _os_map)) > 0
+    results["obligation_hash_tamper_rejected"] = len(check_obligation_goldens([{**_oh_row, "title": "tampered"}], _oh_map, _os_map)) > 0
+
     global DATA_ROOT
     saved_root = DATA_ROOT
     DATA_ROOT = SPEC_ROOT / "data-does-not-exist-probe"
@@ -1231,6 +1816,37 @@ def run_self_tests() -> dict[str, bool]:
         results["missing_file_clean_error"] = True
     finally:
         DATA_ROOT = saved_root
+    with tempfile.TemporaryDirectory(prefix="teep04-gate-bom-") as _td:
+        _p = Path(_td)
+        _bom_ready = True
+        try:
+            for _ext in ("json", "csv"):
+                shutil.copy(DATA_ROOT / f"canonical-error-catalog.{_ext}", _p / f"canonical-error-catalog.{_ext}")
+        except OSError:
+            _bom_ready = False
+        if not _bom_ready:
+            results["csv_bom_clean_error"] = False
+            results["csv_header_mismatch_clean_error"] = False
+        else:
+            _csv_path = _p / "canonical-error-catalog.csv"
+            _raw_csv = _csv_path.read_bytes()
+            _saved_root2 = DATA_ROOT
+            DATA_ROOT = _p
+            try:
+                _csv_path.write_bytes(b"\xef\xbb\xbf" + _raw_csv)
+                try:
+                    load_register("canonical-error-catalog")
+                    results["csv_bom_clean_error"] = False
+                except ConsistencyLoadError:
+                    results["csv_bom_clean_error"] = True
+                _csv_path.write_bytes(_raw_csv.replace(b"error_code,", b"error_idx,", 1))
+                try:
+                    load_register("canonical-error-catalog")
+                    results["csv_header_mismatch_clean_error"] = False
+                except ConsistencyLoadError:
+                    results["csv_header_mismatch_clean_error"] = True
+            finally:
+                DATA_ROOT = _saved_root2
     return results
 
 
@@ -1250,6 +1866,10 @@ def main() -> int:
         summary, errors = run_checks()
     except ConsistencyLoadError as exc:
         summary, errors = {"checks": {}}, [f"UNREADABLE: {exc}"]
+    except (KeyError, TypeError, AttributeError) as exc:
+        # P12-03 defense in depth: malformed evidence shapes surface as a
+        # clean diagnostic, never an uncaught traceback/crash.
+        summary, errors = {"checks": {}}, [f"UNREADABLE malformed evidence shape: {type(exc).__name__}: {exc} (P12-03)"]
     self_test: dict[str, bool] = {}
     if args.self_test:
         self_test = run_self_tests()

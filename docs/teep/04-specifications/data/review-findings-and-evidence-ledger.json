@@ -134,9 +134,15 @@
       "role": "TEEP_04_PASS_10_REAUDIT_TARGET",
       "reachable_from_head": true,
       "description": "Pass-10 evidence-model completion commit on develop audited by the Pass 10 Comprehensive Independent Specification & Assurance Re-Audit (verdict REQUEST_CHANGES: P10-01 LOW, P10-02 LOW, P10-03 LOW, P10-04 MEDIUM, P10-05 NIT; supply-chain SC-01..03 recorded as downstream obligations; zero specification/contract data defects; RR-T04-REV-01 OPEN)"
+    },
+    {
+      "commit_sha": "a94ac43a2aca5a7205b20237ed65d78072fea7cd",
+      "role": "TEEP_04_PASS_12_REAUDIT_TARGET",
+      "description": "Pass-11 verification-integrity and environment-attestation remediation commit on develop audited by the Pass 12 Comprehensive Independent Specification & Assurance Re-Audit (verdict REQUEST_CHANGES: P12-01 LOW, P12-02 NIT, P12-03 NIT, P12-04 NIT; P10-04 verified; RR-T04-REV-01 OPEN)",
+      "reachable_from_head": true
     }
   ],
-  "finding_count": 69,
+  "finding_count": 73,
   "provenance_breakdown": {
     "COMMITTED_CODE_ANNOTATION_AT_680A5701": 10,
     "RECOVERED_FROM_COMMITTED_CODE_ANNOTATIONS_NOT_VERBATIM_TRANSCRIPT": 15,
@@ -155,7 +161,8 @@
     "FINAL_INDEPENDENT_AUDIT_AT_29EC0F79": 3,
     "PASS_8_INDEPENDENT_REAUDIT_AT_69682127": 5,
     "PASS_9_INDEPENDENT_REAUDIT_AT_4F31FB05": 3,
-    "PASS_10_INDEPENDENT_REAUDIT_AT_F2EC8083": 5
+    "PASS_10_INDEPENDENT_REAUDIT_AT_F2EC8083": 5,
+    "PASS_12_INDEPENDENT_REAUDIT_AT_A94AC43A": 4
   },
   "findings": [
     {
@@ -916,6 +923,50 @@
       "finding_summary": "Diagnostic and wiring cluster: the consistency e2e mutation suite was not wired into CI; e2e scenario numbering skipped S13 without explanation while the remediation checkpoint claimed S0-S17 classes; the checkpoint JSON cited DOC-15 §8.4 for provisioning located in §8.3; DOC-15 section 8.1 described L4 summary/report recomputation more broadly than the gate implements (traceability block only; probe A6); the validator surfaced raw tracebacks for known data failures and NodeWorker.call blocked on readline() without a timeout; domains_mapped=26 and premature_closures=0 remained literals in the summary construction.",
       "remediation_summary": "E2E suite wired into CI Stage 2 immediately after the consistency gate; S13 assigned to the P10-03 ragged-row case and the final pristine scenario renumbered S24 so S0-S24 are sequential; checkpoint §8.4 citation corrected to §8.3 and the Pass-10 S-range claim annotated; DOC-15 sections 8.1/9 state the exact L4/L5 boundary (gate recomputes the traceability block and report-internal totals; remaining summary fields are L5-owned under mandatory byte-sync); NodeWorker IPC uses a bounded reader-thread queue (default 120s, TANPOPO_NODEWORKER_TIMEOUT_S); domains_mapped and premature_closures are computed from primary rows.",
       "evidence_locations": ".github/workflows/ci.yml (Stage 2), validation/consistency_e2e_tests.py, validation/validate_teep04.py, validation/conformance_engine.py, validation/remediation-progress-checkpoint.json, 15-REVIEW-EVIDENCE-ACCEPTANCE-CRITERIA-AND-AUDIT-LINEAGE.md §8.1 and §9"
+    },
+    {
+      "finding_id": "P12-01",
+      "review_pass": "PASS_12_INDEPENDENT_REAUDIT",
+      "reviewer": "Pass 12 Independent Specification & Assurance Re-Audit (fresh-context, PR #53 @ a94ac43a)",
+      "severity": "LOW",
+      "provenance_class": "PASS_12_INDEPENDENT_REAUDIT_AT_A94AC43A",
+      "resolution_status": "REMEDIATED_BY_PASS_13_PENDING_INDEPENDENT_REAUDIT",
+      "finding_summary": "Checkpoint descriptions were not golden-pinned: substituting a checkpoint description consistently across ledger JSON and DOC-15 section 1 passed both the consistency gate and the L5 validator (Pass 12 probes G2/V3, rc=0). Current 22 descriptions were verified correct against full git history; the gap was authenticity protection for the description cells (residual of P10-01).",
+      "remediation_summary": "Pass 13 extends EXPECTED_CHECKPOINTS to ordered (SHA, role, description) triples as the single golden source asserted by both layers, adds per-finding and per-obligation SHA-256 text hashes plus governance-controlled resolution and obligation status maps, and enforces DOC-15 section 1 triples against the golden set. Regression: e2e S25; gate self-test checkpoint_description_tamper_rejected.",
+      "evidence_locations": "validation/check_teep04_consistency.py, validation/validate_teep04.py, validation/consistency_e2e_tests.py (S25), 15-REVIEW-EVIDENCE-ACCEPTANCE-CRITERIA-AND-AUDIT-LINEAGE.md section 10"
+    },
+    {
+      "finding_id": "P12-02",
+      "review_pass": "PASS_12_INDEPENDENT_REAUDIT",
+      "reviewer": "Pass 12 Independent Specification & Assurance Re-Audit (fresh-context, PR #53 @ a94ac43a)",
+      "severity": "NIT",
+      "provenance_class": "PASS_12_INDEPENDENT_REAUDIT_AT_A94AC43A",
+      "resolution_status": "REMEDIATED_BY_PASS_13_PENDING_INDEPENDENT_REAUDIT",
+      "finding_summary": "E2E numbering claims in DOC-15 and the remediation checkpoint stated an S0-S24 sequential label set with no gaps, but scenario S18 does not exist (the final pristine scenario was renumbered from S18 to S24 in Pass 11, leaving a retired label). Twenty-four scenarios execute; the label-continuity claim was false (Pass 12 e2e run).",
+      "remediation_summary": "Pass 13 keeps historical scenario labels stable, corrects current-state numbering claims to the actual label set (S0-S17 and S19-S24, S18 retired), annotates the superseded Pass 11 claims in place, and records the correction in DOC-15 section 10. Regression: e2e S25-S32 appended after S24 with the retired-label note in code.",
+      "evidence_locations": "validation/consistency_e2e_tests.py, validation/remediation-progress-checkpoint.json, 15-REVIEW-EVIDENCE-ACCEPTANCE-CRITERIA-AND-AUDIT-LINEAGE.md section 10"
+    },
+    {
+      "finding_id": "P12-03",
+      "review_pass": "PASS_12_INDEPENDENT_REAUDIT",
+      "reviewer": "Pass 12 Independent Specification & Assurance Re-Audit (fresh-context, PR #53 @ a94ac43a)",
+      "severity": "NIT",
+      "provenance_class": "PASS_12_INDEPENDENT_REAUDIT_AT_A94AC43A",
+      "resolution_status": "REMEDIATED_BY_PASS_13_PENDING_INDEPENDENT_REAUDIT",
+      "finding_summary": "Gate crashed with an uncaught KeyError traceback when a CSV header was mutated (UTF-8 BOM probe G7 and header-rename probe): load_register validated arity but not header schema, and check_register indexed rows by an id key that malformed headers no longer provided. A missing finding_id key in a JSON row crashed the same way (Pass 13 baseline probe B5). Fail-closed exit code was preserved; diagnostics violated the clean CONSISTENCY_ERROR contract.",
+      "remediation_summary": "Pass 13 pinpoints exact expected CSV headers per register with clean load diagnostics, rejects UTF-8 BOMs explicitly on JSON and CSV inputs, indexes rows defensively with named errors for missing identities, and converts residual data-shape exceptions in run_checks to CONSISTENCY_ERROR. Regression: e2e S28/S29 plus gate self-test missing_identity_clean_error.",
+      "evidence_locations": "validation/check_teep04_consistency.py, validation/consistency_e2e_tests.py (S28, S29), 15-REVIEW-EVIDENCE-ACCEPTANCE-CRITERIA-AND-AUDIT-LINEAGE.md section 10"
+    },
+    {
+      "finding_id": "P12-04",
+      "review_pass": "PASS_12_INDEPENDENT_REAUDIT",
+      "reviewer": "Pass 12 Independent Specification & Assurance Re-Audit (fresh-context, PR #53 @ a94ac43a)",
+      "severity": "NIT",
+      "provenance_class": "PASS_12_INDEPENDENT_REAUDIT_AT_A94AC43A",
+      "resolution_status": "REMEDIATED_BY_PASS_13_PENDING_INDEPENDENT_REAUDIT",
+      "finding_summary": "Strict integer typing was incomplete for top-level counts: finding_count set to 69.0 (and obligation_count to 106.0 in baseline probe B7) passed the gate because comparisons used numeric equality without a type check. String counts were already rejected.",
+      "remediation_summary": "Pass 13 enforces strict int typing (exact int type, excluding bool and float) for every top-level count field, CTV coverage counts, execution-report totals and summary trace counts at the gate, mirrored by validator type assertions for finding and obligation counts. Regression: e2e S30; gate self-tests float_count_rejected and bool_count_rejected.",
+      "evidence_locations": "validation/check_teep04_consistency.py, validation/validate_teep04.py, validation/consistency_e2e_tests.py (S30), 15-REVIEW-EVIDENCE-ACCEPTANCE-CRITERIA-AND-AUDIT-LINEAGE.md section 10"
     }
   ]
 }

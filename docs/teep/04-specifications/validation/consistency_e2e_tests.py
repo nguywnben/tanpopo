@@ -155,7 +155,10 @@ def main() -> int:
         # S6: DOC-15 header count tamper (AF-02 class).
         dp = full / DOC15_REL
         orig = dp.read_text(encoding="utf-8")
-        dp.write_text(orig.replace("`69` audited findings", "`68` audited findings", 1), encoding="utf-8", newline="\n")
+        _fc6 = read_json(full / f"{LEDGER_REL}.json")["finding_count"]
+        _tampered6 = orig.replace(f"`{_fc6}` audited findings", f"`{_fc6 - 1}` audited findings", 1)
+        assert _tampered6 != orig, "S6 header tamper anchor not found in DOC-15"
+        dp.write_text(_tampered6, encoding="utf-8", newline="\n")
         expect_reject(full, "S6_doc15_header_count_tamper")
 
         # S7: injected non-backticked SS4 row (RA-05).
@@ -229,8 +232,8 @@ def main() -> int:
         # S13: ragged CSV extra cell at data row 6 (P10-03). The first
         # data row is untouched, so row-0-derived column sets cannot see
         # it; strict per-row arity at load must reject with a ragged
-        # diagnostic. (S13 was the historical numbering gap; assigned
-        # here in Pass 11 so S0..S24 are sequential.)
+        # diagnostic. (Label S13 assigned to this case in Pass 11; the
+        # full label set is documented in DOC-15 section 10.3, S18 retired.)
         cp13 = full / f"{ERR_REL}.csv"
         raw13 = cp13.read_text(encoding="utf-8").splitlines(True)
         raw13[6] = raw13[6].rstrip("\n") + ",EXTRA_RAGGED_CELL\n"
@@ -364,8 +367,142 @@ def main() -> int:
         write_json(ep23, edoc23)
         expect_reject(full, "S23_missing_top_level_count_fields", needle="missing required top-level")
 
+        # S25: checkpoint description dual-side tamper (P12-01): ledger
+        # JSON + DOC-15 section 1 description edited consistently. Only
+        # the golden (SHA, role, description) triples reject it.
+        doc25 = read_json(lp19)
+        sha25 = doc25["verified_git_checkpoints"][10]["commit_sha"]
+        doc25["verified_git_checkpoints"][10]["description"] = "PASS13 TAMPERED DESCRIPTION"
+        write_json(lp19, doc25)
+        lines25 = dp.read_text(encoding="utf-8").splitlines()
+        for i25, ln25 in enumerate(lines25):
+            if ln25.startswith(f"| `{sha25}` |"):
+                parts25 = ln25.split("|")
+                parts25[-2] = " PASS13 TAMPERED DESCRIPTION "
+                lines25[i25] = "|".join(parts25)
+                break
+        dp.write_text("\n".join(lines25) + "\n", encoding="utf-8", newline="\n")
+        expect_reject(full, "S25_checkpoint_description_dual_side", needle="golden")
+
+        # S26: provenance swap AF-01<->RA-01 on BOTH serializations
+        # (P12-01 class counts preserved). Only per-finding text hashes
+        # (provenance_class is hash-covered) reject it.
+        doc26 = read_json(lp19)
+        by26 = {r["finding_id"]: r for r in doc26["findings"]}
+        prov26a, prov26b = by26["AF-01"]["provenance_class"], by26["RA-01"]["provenance_class"]
+        by26["AF-01"]["provenance_class"], by26["RA-01"]["provenance_class"] = prov26b, prov26a
+        write_json(lp19, doc26)
+
+        def prov26(rows) -> None:
+            for r in rows:
+                if r.get("finding_id") == "AF-01":
+                    r["provenance_class"] = prov26b
+                if r.get("finding_id") == "RA-01":
+                    r["provenance_class"] = prov26a
+
+        edit_csv(full / f"{LEDGER_REL}.csv", prov26)
+        expect_reject(full, "S26_provenance_swap_dual_side", needle="hash")
+
+        # S27: finding_summary tamper on BOTH serializations + DOC-15
+        # section 4 summary cell (P12-01). Only the golden text hash
+        # over the ledger row rejects it.
+        doc27 = read_json(lp19)
+        for r27 in doc27["findings"]:
+            if r27["finding_id"] == "AF-01":
+                r27["finding_summary"] = r27["finding_summary"] + " PASS13 TAMPER."
+        write_json(lp19, doc27)
+
+        def summ27(rows) -> None:
+            for r in rows:
+                if r.get("finding_id") == "AF-01":
+                    r["finding_summary"] = r["finding_summary"] + " PASS13 TAMPER."
+
+        edit_csv(full / f"{LEDGER_REL}.csv", summ27)
+        lines27 = dp.read_text(encoding="utf-8").splitlines()
+        for i27, ln27 in enumerate(lines27):
+            if ln27.startswith("| `AF-01` |"):
+                parts27 = ln27.split("|")
+                parts27[6] = parts27[6].rstrip() + " PASS13 TAMPER. "
+                lines27[i27] = "|".join(parts27)
+                break
+        dp.write_text("\n".join(lines27) + "\n", encoding="utf-8", newline="\n")
+        expect_reject(full, "S27_finding_summary_tamper_dual_side", needle="hash")
+
+        # S28: CSV header rename (P12-03). Must reject with a clean
+        # CONSISTENCY_ERROR diagnostic, never a traceback.
+        cp28 = full / f"{LEDGER_REL}.csv"
+        cp28.write_bytes(cp28.read_bytes().replace(b"finding_id,", b"finding_idx,", 1))
+        proc28 = run_gate(full)
+        out28 = proc28.stdout + proc28.stderr
+        record("S28_csv_header_rename_clean_reject",
+               proc28.returncode != 0 and "CONSISTENCY_ERROR" in out28 and "Traceback" not in out28,
+               f"(rc={proc28.returncode})")
+        restore(full)
+
+        # S29: CSV UTF-8 BOM (P12-03). Same clean-diagnostic contract.
+        cp29 = full / f"{LEDGER_REL}.csv"
+        cp29.write_bytes(b"\xef\xbb\xbf" + cp29.read_bytes())
+        proc29 = run_gate(full)
+        out29 = proc29.stdout + proc29.stderr
+        record("S29_csv_bom_clean_reject",
+               proc29.returncode != 0 and "CONSISTENCY_ERROR" in out29 and "Traceback" not in out29,
+               f"(rc={proc29.returncode})")
+        restore(full)
+
+        # S30: float top-level count (P12-04): finding_count as 73.0.
+        doc30 = read_json(lp19)
+        doc30["finding_count"] = float(doc30["finding_count"])
+        write_json(lp19, doc30)
+        expect_reject(full, "S30_float_top_level_count", needle="strict int")
+
+        # S31: resolution_status dual-side tamper (P12-01) on both
+        # serializations + DOC-15 section 4 structured cell.
+        doc31 = read_json(lp19)
+        for r31 in doc31["findings"]:
+            if r31["finding_id"] == "AF-01":
+                r31["resolution_status"] = "PASS13_TAMPERED_STATUS"
+        write_json(lp19, doc31)
+
+        def status31(rows) -> None:
+            for r in rows:
+                if r.get("finding_id") == "AF-01":
+                    r["resolution_status"] = "PASS13_TAMPERED_STATUS"
+
+        edit_csv(full / f"{LEDGER_REL}.csv", status31)
+        lines31 = dp.read_text(encoding="utf-8").splitlines()
+        for i31, ln31 in enumerate(lines31):
+            if ln31.startswith("| `AF-01` |"):
+                parts31 = ln31.split("|")
+                parts31[5] = " `PASS13_TAMPERED_STATUS` "
+                lines31[i31] = "|".join(parts31)
+                break
+        dp.write_text("\n".join(lines31) + "\n", encoding="utf-8", newline="\n")
+        expect_reject(full, "S31_resolution_status_dual_side", needle="resolution_status")
+
+        # S32: obligation status downgrade dual-side (P12-01 sweep):
+        # first OPEN_UNVERIFIED_IN_PRODUCTION item flipped to OPEN in
+        # ledger JSON + CSV. Only the golden obligation status map
+        # rejects it.
+        op32 = full / f"{SPEC_REL}/data/residual-risks-and-assurance-ledger.json"
+        doc32 = read_json(op32)
+        target32 = next(o["id"] for o in doc32["items"] if o["status"] == "OPEN_UNVERIFIED_IN_PRODUCTION")
+        for o32 in doc32["items"]:
+            if o32["id"] == target32:
+                o32["status"] = "OPEN"
+        write_json(op32, doc32)
+
+        def obstat32(rows) -> None:
+            for r in rows:
+                if r.get("id") == target32:
+                    r["status"] = "OPEN"
+
+        edit_csv(full / f"{SPEC_REL}/data/residual-risks-and-assurance-ledger.csv", obstat32)
+        expect_reject(full, "S32_obligation_status_downgrade_dual_side", needle="obligation status")
+
         # S24: final pristine state passes again after all restores
-        # (renumbered from S18 in Pass 11 so labels stay sequential).
+        # (renumbered from S18 in Pass 11; label S18 retired. Pass 13 appends
+        # S25-S32 above and keeps this final pristine check last under S24;
+        # labels are identities, not execution positions — DOC-15 §10.3.)
         proc = run_gate(full)
         record("S24_pristine_after_restores_passes", proc.returncode == 0, f"(rc={proc.returncode})")
 

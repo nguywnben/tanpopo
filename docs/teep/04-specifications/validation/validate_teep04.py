@@ -45,7 +45,17 @@ from sql_conformance_runner import SQL_VECTOR_IDS, SqlConformanceHarness
 # hermetic gate module (single source of truth) and are independently
 # asserted here at the L5 layer. The gate module is stdlib-only with no
 # import-time side effects beyond constants.
-from check_teep04_consistency import EXPECTED_CHECKPOINTS, EXPECTED_MAC_STATUSES, EXPECTED_SEVERITIES
+from check_teep04_consistency import (
+    EXPECTED_CHECKPOINTS,
+    EXPECTED_FINDING_HASHES,
+    EXPECTED_MAC_STATUSES,
+    EXPECTED_OBLIGATION_HASHES,
+    EXPECTED_OBLIGATION_STATUSES,
+    EXPECTED_RESOLUTION_STATUSES,
+    EXPECTED_SEVERITIES,
+    finding_row_hash,
+    obligation_row_hash,
+)
 
 getcontext().prec = 80
 
@@ -1012,21 +1022,36 @@ def check_traceability_and_vectors(
     if fsr["surviving_subagent_transcript_files_found"] != 0 or fsr["verbatim_recovery_possible"] is not False:
         raise AssertionError("Forensic search record inconsistent with post-compaction disk state")
 
-    if rfel.get("rr_t04_rev_01_status") != "OPEN" or rfel.get("finding_count") != len(rfel["findings"]):
-        raise AssertionError("review-findings-and-evidence-ledger.json must preserve RR-T04-REV-01 OPEN and a finding_count equal to its rows")
-    # P10-01/P10-02 (L5 defense in depth; goldens owned by the gate module):
-    # checkpoint identities, issued severities, and MAC statuses must
-    # match the golden maps even when every artifact was tampered
-    # consistently. Missing fields fail here with a named diagnostic.
-    actual_checkpoints = [(c.get("commit_sha"), c.get("role")) for c in rfel["verified_git_checkpoints"]]
+    if rfel.get("rr_t04_rev_01_status") != "OPEN" or type(rfel.get("finding_count")) is not int or rfel.get("finding_count") != len(rfel["findings"]):
+        raise AssertionError("review-findings-and-evidence-ledger.json must preserve RR-T04-REV-01 OPEN and a strict-int finding_count equal to its rows (P12-04)")
+    # P10-01/P12-01 (L5 defense in depth; goldens owned by the gate module):
+    # checkpoint (SHA, role, description) triples, issued severities,
+    # per-finding text hashes and resolution statuses, per-obligation
+    # hashes and statuses, and MAC statuses must match the golden maps
+    # even when every artifact was tampered consistently. Missing fields
+    # fail here with a named diagnostic.
+    actual_checkpoints = [(c.get("commit_sha"), c.get("role"), c.get("description")) for c in rfel["verified_git_checkpoints"]]
     if actual_checkpoints != list(EXPECTED_CHECKPOINTS):
-        raise AssertionError(f"Checkpoint (SHA, role) identities drift from golden set (P10-01): {actual_checkpoints} != {list(EXPECTED_CHECKPOINTS)}")
+        raise AssertionError(f"Checkpoint (SHA, role, description) identities drift from golden set (P12-01): {actual_checkpoints} != {list(EXPECTED_CHECKPOINTS)}")
+    for c_row in rfel["verified_git_checkpoints"]:
+        if c_row.get("reachable_from_head") is not True:
+            raise AssertionError(f"Checkpoint {c_row.get('commit_sha')} reachable_from_head is not true (derived claim drift)")
     actual_severities = {f["finding_id"]: f.get("severity") for f in rfel["findings"]}
     if actual_severities != EXPECTED_SEVERITIES:
         raise AssertionError(f"Finding severities drift from golden issued severities (P10-02a): {actual_severities}")
     actual_mac = {m["gate_criterion_id"]: m.get("verification_status") for m in sac["mission_gate_criteria"]}
     if actual_mac != EXPECTED_MAC_STATUSES:
         raise AssertionError(f"MAC verification statuses drift from golden map (P10-02b): {actual_mac}")
+    # P12-01 (L5): immutable-text hashes and governance-controlled
+    # resolution statuses for every finding, mirrored at the gate.
+    actual_finding_hashes = {f["finding_id"]: finding_row_hash(f) for f in rfel["findings"]}
+    if actual_finding_hashes != EXPECTED_FINDING_HASHES:
+        drift = sorted(k for k in set(actual_finding_hashes) | set(EXPECTED_FINDING_HASHES) if actual_finding_hashes.get(k) != EXPECTED_FINDING_HASHES.get(k))[:5]
+        raise AssertionError(f"Finding immutable-text hashes drift from golden pinning in {drift} (P12-01)")
+    actual_resolutions = {f["finding_id"]: f.get("resolution_status") for f in rfel["findings"]}
+    if actual_resolutions != EXPECTED_RESOLUTION_STATUSES:
+        drift = sorted(k for k in set(actual_resolutions) | set(EXPECTED_RESOLUTION_STATUSES) if actual_resolutions.get(k) != EXPECTED_RESOLUTION_STATUSES.get(k))[:5]
+        raise AssertionError(f"Finding resolution_statuses drift from governance golden map in {drift} (P12-01)")
     for c_row in rfel["verified_git_checkpoints"]:
         sha = c_row["commit_sha"]
         if not re.fullmatch(r"[0-9a-f]{40}", sha):
@@ -1036,6 +1061,15 @@ def check_traceability_and_vectors(
                 raise AssertionError(f"Missing historical git commit {sha}")
 
     obligations_by_id = {o["id"]: o for o in rral["items"]}
+    # P12-01 same-class sweep (L5): every obligation text/status golden-pinned.
+    actual_obligation_hashes = {o["id"]: obligation_row_hash(o) for o in rral["items"]}
+    if actual_obligation_hashes != EXPECTED_OBLIGATION_HASHES:
+        drift = sorted(k for k in set(actual_obligation_hashes) | set(EXPECTED_OBLIGATION_HASHES) if actual_obligation_hashes.get(k) != EXPECTED_OBLIGATION_HASHES.get(k))[:5]
+        raise AssertionError(f"Obligation text hashes drift from golden pinning in {drift} (P12-01)")
+    actual_obligation_statuses = {o["id"]: o.get("status") for o in rral["items"]}
+    if actual_obligation_statuses != EXPECTED_OBLIGATION_STATUSES:
+        drift = sorted(k for k in set(actual_obligation_statuses) | set(EXPECTED_OBLIGATION_STATUSES) if actual_obligation_statuses.get(k) != EXPECTED_OBLIGATION_STATUSES.get(k))[:5]
+        raise AssertionError(f"Obligation statuses drift from governance golden map in {drift} (P12-01)")
     allowed_statuses = {"OPEN", "OPEN_UNVERIFIED_IN_PRODUCTION", "BLOCKED"}
     # P10-05: premature_closures is computed from primary rows (never a
     # literal); the fail-closed assert below guards it.
