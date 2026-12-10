@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Copyright 2026 The Tanpopo Authors. Licensed under Apache-2.0.
-"""TEEP-04 consistency-gate end-to-end adversarial mutation suite (Pass 9).
+"""TEEP-04 consistency-gate end-to-end adversarial mutation suite (Pass 9/10).
 
 Clones this repository into temporary scratch directories (full history via
 ``git clone --shared`` and a depth-1 shallow clone via ``file://``), runs
@@ -155,7 +155,7 @@ def main() -> int:
         # S6: DOC-15 header count tamper (AF-02 class).
         dp = full / DOC15_REL
         orig = dp.read_text(encoding="utf-8")
-        dp.write_text(orig.replace("`61` audited findings", "`60` audited findings", 1), encoding="utf-8", newline="\n")
+        dp.write_text(orig.replace("`64` audited findings", "`63` audited findings", 1), encoding="utf-8", newline="\n")
         expect_reject(full, "S6_doc15_header_count_tamper")
 
         # S7: injected non-backticked SS4 row (RA-05).
@@ -226,9 +226,51 @@ def main() -> int:
         edit_csv(full / f"{CTV_REL}.csv", flip)
         expect_reject(full, "S12_ctv_axis_golden_drift")
 
-        # S13: final pristine state passes again after all restores.
+        # S14: duplicate checkpoint row on BOTH sides (P9-01). Set equality
+        # alone would pass; the golden lineage count + unique-SHA rule and
+        # the DOC-15 SS1 row accounting must reject it.
+        lp = full / f"{LEDGER_REL}.json"
+        doc = read_json(lp)
+        doc["verified_git_checkpoints"].append(dict(doc["verified_git_checkpoints"][-1]))
+        dup_sha = doc["verified_git_checkpoints"][-1]["commit_sha"]
+        write_json(lp, doc)
+        dup_row = next(line for line in orig.splitlines() if dup_sha in line)
+        dp.write_text(orig.replace(dup_row, dup_row + "\n" + dup_row, 1), encoding="utf-8", newline="\n")
+        expect_reject(full, "S14_duplicate_checkpoint_dual_side")
+
+        # S15: provenance per-class swap preserving the total (P9-02).
+        # The breakdown sum is unchanged; only per-class recomputation rejects.
+        doc = read_json(lp)
+        prov = doc["provenance_breakdown"]
+        donor = next(k for k, v in prov.items() if isinstance(v, int) and v >= 2)
+        receiver = next(k for k in prov if k != donor)
+        prov[donor] -= 1
+        prov[receiver] += 1
+        write_json(lp, doc)
+        expect_reject(full, "S15_provenance_per_class_swap_sum_preserved")
+
+        # S16: CTV coverage_breakdown derived-object tamper (P9-02). The
+        # vector rows are untouched; only recomputing the breakdown from
+        # the rows rejects the drifted declared count.
+        vp = full / f"{CTV_REL}.json"
+        doc = read_json(vp)
+        doc["coverage_breakdown"]["executable_contract_verification_count"] += 1
+        write_json(vp, doc)
+        expect_reject(full, "S16_ctv_coverage_breakdown_tamper")
+
+        # S17: checkpoint deleted on BOTH sides (P9-01). Ledger, DOC-15 SS1
+        # row, and prose all shrink together; the golden lineage count must
+        # still reject the shortened chain.
+        doc = read_json(lp)
+        removed_sha = doc["verified_git_checkpoints"].pop()["commit_sha"]
+        write_json(lp, doc)
+        removed_row = next(line for line in orig.splitlines() if removed_sha in line)
+        dp.write_text(orig.replace(removed_row, "", 1), encoding="utf-8", newline="\n")
+        expect_reject(full, "S17_checkpoint_deletion_dual_side")
+
+        # S18: final pristine state passes again after all restores.
         proc = run_gate(full)
-        record("S13_pristine_after_restores_passes", proc.returncode == 0, f"(rc={proc.returncode})")
+        record("S18_pristine_after_restores_passes", proc.returncode == 0, f"(rc={proc.returncode})")
 
     failed = [n for n, ok, _ in RESULTS if not ok]
     print(f"E2E_SUMMARY total={len(RESULTS)} failed={failed}")

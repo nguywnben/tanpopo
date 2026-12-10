@@ -122,9 +122,15 @@
       "role": "TEEP_04_PASS_8_REAUDIT_TARGET",
       "reachable_from_head": true,
       "description": "Pass-8 final-audit remediation commit on develop audited by the Pass 8 Independent Specification Re-audit (verdict REQUEST_CHANGES: RA-01 HIGH, RA-02..04 LOW, RA-05 NIT; RR-T04-REV-01 OPEN; GATE-REL-07 BLOCKED)"
+    },
+    {
+      "commit_sha": "4f31fb05cc359a5600b65076a5ea62c6fb72a54e",
+      "role": "TEEP_04_PASS_9_REAUDIT_TARGET",
+      "reachable_from_head": true,
+      "description": "Pass-9 remediation commit on develop audited by the Pass 9 Comprehensive Independent Specification & Assurance Re-Audit (verdict REQUEST_CHANGES: P9-01 LOW, P9-02 LOW, P9-03 NIT; P9-ENV-01 environment blocker; RR-T04-REV-01 OPEN; GATE-REL-07 BLOCKED)"
     }
   ],
-  "finding_count": 61,
+  "finding_count": 64,
   "provenance_breakdown": {
     "COMMITTED_CODE_ANNOTATION_AT_680A5701": 10,
     "RECOVERED_FROM_COMMITTED_CODE_ANNOTATIONS_NOT_VERBATIM_TRANSCRIPT": 15,
@@ -141,7 +147,8 @@
     "INDEPENDENT_REAUDIT_FINDING_AT_8ED585B0": 2,
     "INDEPENDENT_PRELIMINARY_VERIFICATION_AT_BF7FE8C5": 3,
     "FINAL_INDEPENDENT_AUDIT_AT_29EC0F79": 3,
-    "PASS_8_INDEPENDENT_REAUDIT_AT_69682127": 5
+    "PASS_8_INDEPENDENT_REAUDIT_AT_69682127": 5,
+    "PASS_9_INDEPENDENT_REAUDIT_AT_4F31FB05": 3
   },
   "findings": [
     {
@@ -814,6 +821,39 @@
       "finding_summary": "Checker robustness gaps: semicolon list-join ambiguity, bool/string type collision, dict values compared through a repr fallback, uncaught tracebacks on missing files, §4 parser blind to non-backticked rows, and CRLF scan excluding .github/workflows/ci.yml and AGENTS.md.",
       "remediation_summary": "Pass 9: boolean field schema plus homogeneous field-type enforcement; unambiguous-encoding invariant for list elements (no separator/escape/edge-whitespace); generic JSON payload parity for any nested field; ConsistencyLoadError clean diagnostics instead of tracebacks; strict §4 row-count accounting; CRLF scope extended to ci.yml and AGENTS.md; expanded --self-test suite (16 cases) and a committed end-to-end scratch mutation suite.",
       "evidence_locations": "validation/check_teep04_consistency.py (BOOL_FIELDS, ConsistencyLoadError, parse_doc15_finding_rows), validation/consistency_e2e_tests.py"
+    },
+    {
+      "finding_id": "P9-01",
+      "review_pass": "PASS_9_INDEPENDENT_REAUDIT",
+      "reviewer": "Pass 9 Independent Specification & Assurance Re-Audit (fresh-context, PR #53 @ 4f31fb05)",
+      "severity": "LOW",
+      "provenance_class": "PASS_9_INDEPENDENT_REAUDIT_AT_4F31FB05",
+      "resolution_status": "REMEDIATED_BY_PASS_10_PENDING_INDEPENDENT_REAUDIT",
+      "finding_summary": "Consistency gate lacked golden git-checkpoint lineage count and unique-SHA enforcement: duplicate-checkpoint and deleted-checkpoint dual-side tampering (ledger + DOC-15 §1 + header/DOC-00 prose counts kept mutually consistent) passed the gate (Pass-9 Probe B1/B4, rc=0). Current lineage data was correct (20 unique ancestors); the gap was future-drift resistance in the same class as RA-02.",
+      "remediation_summary": "Pass 10 adds EXPECTED_CHECKPOINT_COUNT=21 golden lineage, unique-SHA and non-blank field enforcement (check_checkpoint_integrity), and DOC-15 §1 row-count accounting (parse_doc15_checkpoint_rows), so duplicate/deleted checkpoint rows fail closed even under set-equality-preserving tampering. Regression: e2e S14 (duplicate) and S17 (deletion); gate self-tests duplicate_checkpoint_rejected / checkpoint_golden_deletion_rejected.",
+      "evidence_locations": "validation/check_teep04_consistency.py (EXPECTED_CHECKPOINT_COUNT, check_checkpoint_integrity, parse_doc15_checkpoint_rows), validation/consistency_e2e_tests.py (S14, S17), DOC-15 §8"
+    },
+    {
+      "finding_id": "P9-02",
+      "reviewer": "Pass 9 Independent Specification & Assurance Re-Audit (fresh-context, PR #53 @ 4f31fb05)",
+      "review_pass": "PASS_9_INDEPENDENT_REAUDIT",
+      "severity": "LOW",
+      "provenance_class": "PASS_9_INDEPENDENT_REAUDIT_AT_4F31FB05",
+      "resolution_status": "REMEDIATED_BY_PASS_10_PENDING_INDEPENDENT_REAUDIT",
+      "finding_summary": "Derived metadata objects were not recomputed by the consistency gate: provenance_breakdown was checked only by sum (per-class swap preserving the total passed, Probe B2) and CTV coverage_breakdown was not cross-checked (executable count 37->38 passed, Probe B3); validation-summary/conformance-execution-report mutual consistency was likewise unchecked. Current values were correct; gaps were gate completeness on the derived-metadata layer.",
+      "remediation_summary": "Pass 10 adds per-class provenance recomputation (check_provenance_breakdown), row-derivable CTV coverage_breakdown recomputation incl. method breakdown (check_ctv_coverage_breakdown), execution-report internal totals (check_execution_report_totals), validation-summary trace-count cross-checks against registers/report (check_summary_trace_counts), forensic-record invariants, and non-empty severity/reviewer enforcement. Regression: e2e S15/S16; gate self-tests provenance_*, coverage_breakdown_*, execution_report_total_*, summary_trace_*.",
+      "evidence_locations": "validation/check_teep04_consistency.py (check_provenance_breakdown, check_ctv_coverage_breakdown, check_execution_report_totals, check_summary_trace_counts), validation/consistency_e2e_tests.py (S15, S16), DOC-15 §8"
+    },
+    {
+      "finding_id": "P9-03",
+      "reviewer": "Pass 9 Independent Specification & Assurance Re-Audit (fresh-context, PR #53 @ 4f31fb05)",
+      "review_pass": "PASS_9_INDEPENDENT_REAUDIT",
+      "severity": "NIT",
+      "provenance_class": "PASS_9_INDEPENDENT_REAUDIT_AT_4F31FB05",
+      "resolution_status": "REMEDIATED_BY_PASS_10_PENDING_INDEPENDENT_REAUDIT",
+      "finding_summary": "DOC-15 introductory prose still described 'The complete 18-row immutable chain' while §1 tabulated 20 checkpoint rows (header line already carried the correct 20); the stale sentence was outside every machine-checked parse.",
+      "remediation_summary": "Pass 10 corrects the sentence to the true lineage count (21-row chain after registering the Pass-9 audited commit 4f31fb05) as part of the checkpoint-lineage synchronization; §1 row-count accounting (P9-01) now machine-checks the table the sentence describes.",
+      "evidence_locations": "15-REVIEW-EVIDENCE-ACCEPTANCE-CRITERIA-AND-AUDIT-LINEAGE.md (intro + §1 + §8), validation/check_teep04_consistency.py (parse_doc15_checkpoint_rows)"
     }
   ]
 }

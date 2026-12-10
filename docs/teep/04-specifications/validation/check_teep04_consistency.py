@@ -1,11 +1,23 @@
 #!/usr/bin/env python3
 # Copyright 2026 The Tanpopo Authors. Licensed under Apache-2.0.
-"""TEEP-04 cross-artifact consistency & anti-drift gate (Pass 8; hardened Pass 9).
+"""TEEP-04 cross-artifact consistency & anti-drift gate (Pass 8; hardened Pass 9; evidence-model completion Pass 10).
 
 Stdlib-only: verifies that prose documents, machine-readable registers,
 JSON/CSV serializations, validation artifacts, and git checkpoints agree
 with each other. Runs on any OS with Python >= 3.11; no PostgreSQL, Node,
 or network required. This script never modifies the repository.
+
+Evidence model (DOC-15 §8.1): this gate owns the structural-integrity,
+serialization-parity, referential-integrity, and derived-metadata layers
+(L1-L4). Semantic/executable verification (L5) belongs to
+``validate_teep04.py``; production-runtime assurance (L6) is explicitly
+zero at the TEEP-04 gate under RR-T04-CTV-01.
+
+Pass 10 completion (P9-01..03): golden checkpoint count + uniqueness,
+per-class provenance recomputation, CTV coverage_breakdown recomputation,
+validation-summary ↔ conformance-execution-report cross-checks, and
+P9 disposition derivation (numeric P9 ids only; P9-ENV-01 is an
+environment blocker recorded outside the finding register).
 
 Pass 9 hardening (RA-01..05): unique-ID enforcement, golden row counts and
 top-level count-field cross-checks, true git ancestry semantics
@@ -37,6 +49,7 @@ DATA_ROOT = SPEC_ROOT / "data"
 DOC00 = SPEC_ROOT / "00-SPECIFICATION-INDEX.md"
 DOC15 = SPEC_ROOT / "15-REVIEW-EVIDENCE-ACCEPTANCE-CRITERIA-AND-AUDIT-LINEAGE.md"
 SUMMARY_JSON = SPEC_ROOT / "validation" / "validation-summary.json"
+REPORT_JSON = SPEC_ROOT / "validation" / "conformance-execution-report.json"
 CHECKPOINT_JSON = SPEC_ROOT / "validation" / "remediation-progress-checkpoint.json"
 
 # Register contract: stem -> (json list selector, id key, nested JSON-only fields)
@@ -56,7 +69,7 @@ REGISTERS: dict[str, tuple[str, str, frozenset[str]]] = {
 # Legitimate growth requires updating this map together with the registers
 # and prose ledgers in the same change.
 EXPECTED_ROW_COUNTS: dict[str, int] = {
-    "review-findings-and-evidence-ledger": 61,
+    "review-findings-and-evidence-ledger": 64,
     "specification-acceptance-criteria": 480,
     "conformance-test-vectors": 61,
     "historical-gap-reassessment-matrix": 5,
@@ -88,6 +101,12 @@ EXPECTED_CTV_AXES: dict[str, int] = {
     "production_runtime_verified": 0,
 }
 EXPECTED_CTV_DUAL: int = 14
+
+# Golden checkpoint lineage (P9-01): legitimate growth requires updating
+# this constant together with the ledger, DOC-15 §1, DOC-00, and prose
+# counts in the same change. Dual-side duplicate/deletion tampering of
+# checkpoint rows must fail even when every prose count is kept consistent.
+EXPECTED_CHECKPOINT_COUNT: int = 21
 
 EXTRA_CRLF_FILES: tuple[Path, ...] = (
     REPO_ROOT / ".github" / "workflows" / "ci.yml",
@@ -255,6 +274,18 @@ def parse_doc15_checkpoint_shas(text: str) -> set[str]:
     return set(re.findall(r"\b[0-9a-f]{40}\b", section))
 
 
+def parse_doc15_checkpoint_rows(text: str) -> tuple[set[str], int]:
+    """Return (unique §1 SHAs, §1 data-row count). Row count includes
+    duplicated rows, so a duplicated §1 row makes rows != len(unique)
+    and fails closed (P9-01)."""
+    section = text.split("## 1. Immutable Git Baseline", 1)[-1].split("## 2.", 1)[0]
+    rows = 0
+    for line in section.splitlines():
+        if re.match(r"^\| `[0-9a-f]{40}` \|", line):
+            rows += 1
+    return set(re.findall(r"\b[0-9a-f]{40}\b", section)), rows
+
+
 def parse_doc15_finding_ids(text: str) -> set[str]:
     ids, _rows = parse_doc15_finding_rows(text)
     return ids
@@ -398,6 +429,126 @@ def check_top_level_counts(stem: str, doc: Any, json_rows: list[dict[str, Any]])
     return errors
 
 
+def check_checkpoint_integrity(checkpoints: list[dict[str, Any]]) -> list[str]:
+    """P9-01: golden lineage count + unique SHAs + non-blank fields."""
+    errors: list[str] = []
+    shas = [str(r.get("commit_sha", "")) for r in checkpoints]
+    if len(shas) != EXPECTED_CHECKPOINT_COUNT:
+        errors.append(
+            f"findings ledger: checkpoints {len(shas)} != golden {EXPECTED_CHECKPOINT_COUNT} (duplicate/deletion drift)"
+        )
+    dups = sorted(k for k, c in Counter(shas).items() if c > 1)
+    if dups:
+        errors.append(f"findings ledger: duplicate checkpoint SHAs {dups[:3]} (unique-identity invariant violated)")
+    if "" in shas:
+        errors.append("findings ledger: blank checkpoint commit_sha present")
+    for r in checkpoints:
+        if not r.get("role") or not r.get("description"):
+            errors.append(f"findings ledger: checkpoint {r.get('commit_sha', '?')} missing role/description")
+            break
+    return errors
+
+
+def check_provenance_breakdown(findings: list[dict[str, Any]], declared: Any) -> list[str]:
+    """P9-02: provenance_breakdown must equal per-class recomputation,
+    not merely sum to the finding count."""
+    if not isinstance(declared, dict):
+        return ["findings ledger: provenance_breakdown is not an object"]
+    actual = Counter(str(r.get("provenance_class", "")) for r in findings)
+    if dict(actual) != declared:
+        drift = sorted(
+            k for k in set(actual) | set(declared) if actual.get(k, 0) != declared.get(k, 0)
+        )[:3]
+        return [f"findings ledger: provenance_breakdown per-class drift in {drift} (recomputed from finding rows)"]
+    return []
+
+
+def check_ctv_coverage_breakdown(rows: list[dict[str, Any]], coverage: Any) -> list[str]:
+    """P9-02: row-derivable CTV coverage_breakdown fields must equal
+    recomputation from vector rows. actual_execution_coverage_count is
+    execution-derived (validator layer L5) and is intentionally not
+    recomputed here; the gate verifies its row-derivable neighbours,
+    the golden axes, and the method breakdown."""
+    if not isinstance(coverage, dict):
+        return ["conformance-test-vectors: coverage_breakdown is not an object"]
+    errors: list[str] = []
+    structural = sum(1 for v in rows if v.get("structurally_validated") is True)
+    ref = sum(1 for v in rows if v.get("reference_oracle_verified") is True)
+    exe = sum(1 for v in rows if v.get("executable_contract_verified") is True)
+    dual = sum(1 for v in rows if v.get("reference_oracle_verified") and v.get("executable_contract_verified"))
+    prod = sum(1 for v in rows if v.get("production_runtime_verified") is True)
+    unverified = sum(1 for v in rows if v.get("production_verification_status") == "UNVERIFIED_IN_PRODUCTION_RUNTIME")
+    expected = {
+        "registered_count": len(rows),
+        "intended_coverage_count": len(rows),
+        "structural_validation_count": structural,
+        "reference_oracle_verification_count": ref,
+        "reference_model_verification_count": ref,
+        "executable_contract_verification_count": exe,
+        "dual_contract_and_oracle_verification_count": dual,
+        "production_runtime_verification_count": prod,
+        "unverified_in_production_runtime_count": unverified,
+    }
+    for field, want in sorted(expected.items()):
+        if coverage.get(field) != want:
+            errors.append(f"conformance-test-vectors: coverage_breakdown.{field}={coverage.get(field)} != recomputed {want}")
+    methods = Counter(str(v.get("verification_method", "")) for v in rows)
+    if coverage.get("verification_method_breakdown") != dict(methods):
+        errors.append("conformance-test-vectors: coverage_breakdown.verification_method_breakdown != recomputed method counts")
+    return errors
+
+
+def check_execution_report_totals(report: Any) -> list[str]:
+    """P9-02 (L4): conformance-execution-report internal totals must
+    equal recomputation from its per-vector rows."""
+    if not isinstance(report, dict):
+        return ["conformance-execution-report: not an object"]
+    errors: list[str] = []
+    vectors = report.get("vectors") or []
+    if report.get("total_vectors") != len(vectors):
+        errors.append(f"conformance-execution-report: total_vectors={report.get('total_vectors')} != rows {len(vectors)}")
+    leaf_tot = sum(int(v.get("input_leaf_count", 0)) for v in vectors)
+    leaf_sens = sum(int(v.get("causally_sensitive_leaf_count", 0)) for v in vectors)
+    unread = sum(int(v.get("unread_input_key_count", 0)) for v in vectors)
+    if report.get("total_input_leaves_perturbed") != leaf_tot:
+        errors.append(f"conformance-execution-report: total_input_leaves_perturbed={report.get('total_input_leaves_perturbed')} != sum {leaf_tot}")
+    if report.get("causally_sensitive_input_leaves_verified") != leaf_sens:
+        errors.append(f"conformance-execution-report: causally_sensitive={report.get('causally_sensitive_input_leaves_verified')} != sum {leaf_sens}")
+    if report.get("unread_input_keys_total") != unread:
+        errors.append(f"conformance-execution-report: unread_input_keys_total={report.get('unread_input_keys_total')} != sum {unread}")
+    five = report.get("five_way_verification_distinction") or {}
+    field_map = {
+        "structural_validation_count": report.get("structural_validation_count"),
+        "executable_contract_verification_count": five.get("executable_contract_verification_count"),
+        "reference_oracle_verification_count": report.get("reference_oracle_verification_count"),
+        "dual_contract_and_oracle_verification_count": five.get("dual_contract_and_oracle_verification_count"),
+        "production_runtime_verification_count": five.get("production_runtime_verification_count"),
+    }
+    for field, val in sorted(field_map.items()):
+        if val is not None and val != EXPECTED_CTV_AXES.get(
+            {"structural_validation_count": "structurally_validated",
+             "executable_contract_verification_count": "executable_contract_verified",
+             "reference_oracle_verification_count": "reference_oracle_verified",
+             "dual_contract_and_oracle_verification_count": "dual",
+             "production_runtime_verification_count": "production_runtime_verified"}[field],
+            val,
+        ):
+            errors.append(f"conformance-execution-report: {field}={val} drifts from golden CTV axes")
+    return errors
+
+
+def check_summary_trace_counts(trace: Any, expected: dict[str, int]) -> list[str]:
+    """P9-02 (L4): selected validation-summary traceability counts must
+    equal values recomputed from the registers / execution report."""
+    if not isinstance(trace, dict):
+        return ["validation-summary: traceability_conformance_and_risks is not an object"]
+    errors: list[str] = []
+    for field, want in sorted(expected.items()):
+        if trace.get(field) != want:
+            errors.append(f"validation-summary: traceability.{field}={trace.get(field)} != recomputed {want}")
+    return errors
+
+
 def run_checks() -> tuple[dict[str, Any], list[str]]:
     errors: list[str] = []
     checks: dict[str, Any] = {}
@@ -422,15 +573,20 @@ def run_checks() -> tuple[dict[str, Any], list[str]]:
     findings = findings_doc.get("findings") or []
     checkpoints = findings_doc.get("verified_git_checkpoints") or []
     checks["findings_logged"] = len(findings)
-    prov_sum = sum((findings_doc.get("provenance_breakdown") or {}).values())
-    if prov_sum != len(findings):
-        errors.append(f"findings ledger: provenance_breakdown sum {prov_sum} != {len(findings)}")
+    # P9-02: per-class provenance recomputation (sum-only was insufficient).
+    errors.extend(check_provenance_breakdown(findings, findings_doc.get("provenance_breakdown")))
     distinct_passes = len({r["review_pass"] for r in findings if r.get("review_pass")})
     checks["review_passes"] = distinct_passes
     checks["git_checkpoints"] = len(checkpoints)
+    # P9-01: golden checkpoint lineage + unique SHAs.
+    errors.extend(check_checkpoint_integrity(checkpoints))
     for r in findings:
         if not r.get("resolution_status"):
             errors.append(f"findings ledger: {r.get('finding_id')} has empty resolution_status")
+        if not r.get("severity"):
+            errors.append(f"findings ledger: {r.get('finding_id')} has empty severity")
+        if not r.get("reviewer"):
+            errors.append(f"findings ledger: {r.get('finding_id')} has empty reviewer")
 
     doc15_text = _read_text_guarded(DOC15, "DOC-15", errors)
     header = parse_doc15_header_counts(doc15_text)
@@ -440,6 +596,11 @@ def run_checks() -> tuple[dict[str, Any], list[str]]:
     ledger_shas = {r["commit_sha"] for r in checkpoints if r.get("commit_sha")}
     if table_shas != ledger_shas:
         errors.append(f"DOC-15 §1 checkpoint set drift: table-only={sorted(table_shas - ledger_shas)[:3]} ledger-only={sorted(ledger_shas - table_shas)[:3]}")
+    # P9-01: §1 row count must equal ledger checkpoint count (a duplicated
+    # §1 row collapses in the set comparison above but not in row count).
+    _s1_shas, s1_rows = parse_doc15_checkpoint_rows(doc15_text)
+    if s1_rows != len(checkpoints):
+        errors.append(f"DOC-15 §1 checkpoint rows {s1_rows} != ledger checkpoints {len(checkpoints)} (duplicate/missing row)")
     doc15_ids, doc15_rows = parse_doc15_finding_rows(doc15_text)
     ledger_ids = {r["finding_id"] for r in findings if r.get("finding_id")}
     if doc15_ids != ledger_ids:
@@ -490,6 +651,9 @@ def run_checks() -> tuple[dict[str, Any], list[str]]:
     if dual != EXPECTED_CTV_DUAL:
         errors.append(f"CTV dual-verified={dual} != golden {EXPECTED_CTV_DUAL}")
     checks["ctv_dual_verified"] = dual
+    # P9-02: coverage_breakdown object recomputed from rows (row-derivable fields).
+    ctv_doc_obj = docs.get("conformance-test-vectors") or {}
+    errors.extend(check_ctv_coverage_breakdown(vec_rows, ctv_doc_obj.get("coverage_breakdown")))
 
     residual_rows = register_rows.get("residual-risks-and-assurance-ledger", [])
     obligations = {str(o.get("id")): o.get("status") for o in residual_rows}
@@ -511,6 +675,40 @@ def run_checks() -> tuple[dict[str, Any], list[str]]:
         errors.append("validation-summary audited_review_findings_logged drifted from ledger")
     checks["assurance_obligations"] = len(obligations)
 
+    # P9-02 (L4): execution-report internal totals + summary↔report↔register
+    # cross-checks. actual_execution coverage remains validator-layer (L5);
+    # here we verify every count that is derivable from registers/report rows.
+    report = _read_json_guarded(REPORT_JSON, "conformance-execution-report", errors)
+    errors.extend(check_execution_report_totals(report))
+    report_rows = report.get("vectors") or [] if isinstance(report, dict) else []
+    expected_trace: dict[str, int] = {
+        "features_mapped": len(trace_rows),
+        "domains_mapped": len({str(r.get("domain_id")) for r in trace_rows}),
+        "ac_mapped_and_persisted": len(ac_ids),
+        "mission_gate_criteria_persisted": len(mac_json),
+        "canonical_errors_verified": len(error_codes),
+        "conformance_vectors_intended_coverage": len(vec_rows),
+        "conformance_vectors_registered": len(vec_rows),
+        "conformance_vectors_structurally_validated": EXPECTED_CTV_AXES["structurally_validated"],
+        "conformance_vectors_executable_contract_verified": EXPECTED_CTV_AXES["executable_contract_verified"],
+        "conformance_vectors_reference_oracle_verified": EXPECTED_CTV_AXES["reference_oracle_verified"],
+        "conformance_vectors_dual_contract_and_oracle_verified": EXPECTED_CTV_DUAL,
+        "conformance_vectors_production_runtime_verified": EXPECTED_CTV_AXES["production_runtime_verified"],
+        "conformance_unread_input_keys": sum(int(v.get("unread_input_key_count", 0)) for v in report_rows),
+        "conformance_input_leaves_perturbed": sum(int(v.get("input_leaf_count", 0)) for v in report_rows),
+        "conformance_causally_sensitive_leaves_verified": sum(int(v.get("causally_sensitive_leaf_count", 0)) for v in report_rows),
+        "historical_reassessment_dimensions_verified": len(register_rows.get("historical-gap-reassessment-matrix", [])),
+        "open_assurance_obligations_preserved": len(obligations),
+    }
+    errors.extend(check_summary_trace_counts(trace, expected_trace))
+    checks["ctv_report_vectors"] = len(report_rows)
+
+    # Forensic-search record invariants (mirror validator; L3/L4).
+    hgrm_doc = docs.get("historical-gap-reassessment-matrix") or {}
+    fsr = hgrm_doc.get("forensic_search_record") or {}
+    if fsr.get("surviving_subagent_transcript_files_found") != 0 or fsr.get("verbatim_recovery_possible") is not False:
+        errors.append("historical-gap forensic_search_record inconsistent (surviving transcripts / verbatim recovery)")
+
     # RA-04: AF/RA disposition sets are DERIVED from the ledger prefixes and
     # must agree across ledger, DOC-15 §6/§7, and checkpoint dispositions.
     # No finding set is hardcoded in this gate.
@@ -527,12 +725,28 @@ def run_checks() -> tuple[dict[str, Any], list[str]]:
         errors.append(f"AF disposition drift: ledger={sorted(ledger_af)} doc15={sorted(doc_af)} checkpoint={sorted(ckpt_af)}")
     if not (ledger_ra == doc_ra == ckpt_ra):
         errors.append(f"RA disposition drift: ledger={sorted(ledger_ra)} doc15={sorted(doc_ra)} checkpoint={sorted(ckpt_ra)}")
-    for block_name in ("pass_8_final_audit_remediation", "pass_9_evidence_integrity_remediation"):
+    for block_name in ("pass_8_final_audit_remediation", "pass_9_evidence_integrity_remediation", "pass_10_evidence_model_remediation"):
         gov = (checkpoint_doc.get(block_name, {}) or {}).get("governance_invariants", {}) or {}
         if gov.get("rr_t04_rev_01_status") not in (None, "OPEN"):
             errors.append(f"checkpoint {block_name} governance: rr_t04_rev_01_status must remain OPEN")
     checks["af_findings"] = len(ledger_af)
     checks["ra_findings"] = len(ledger_ra)
+
+    # P9-01..03 (Pass 10): numeric P9 finding ids derived from the ledger,
+    # DOC-15 §8 rows, and checkpoint dispositions. P9-ENV-01 is deliberately
+    # excluded by the numeric pattern: it is an environment blocker, not a
+    # specification finding, and is recorded separately (checkpoint
+    # pass_10 block + DOC-15 §8.4), never in the authoritative register.
+    ledger_p9 = {i for i in ledger_ids if re.fullmatch(r"P9-\d+", i)}
+    section8 = doc15_text.split("## 8. Pass 10", 1)[-1] if "## 8. Pass 10" in doc15_text else ""
+    doc_p9 = set(re.findall(r"^\| `(P9-\d+)` ", section8, re.M))
+    ckpt_p9 = {
+        k for k in ((checkpoint_doc.get("pass_10_evidence_model_remediation", {}) or {}).get("dispositions", {}) or {})
+        if re.fullmatch(r"P9-\d+", str(k))
+    }
+    if not (ledger_p9 == doc_p9 == ckpt_p9):
+        errors.append(f"P9 disposition drift: ledger={sorted(ledger_p9)} doc15={sorted(doc_p9)} checkpoint={sorted(ckpt_p9)}")
+    checks["p9_findings"] = len(ledger_p9)
 
     if shutil.which("git") is None:
         errors.append("git executable required for checkpoint ancestry verification but not found on PATH")
@@ -581,7 +795,7 @@ def run_self_tests() -> dict[str, bool]:
     results["heterogeneous_type_rejected"] = len(check_register("canonical-error-catalog", [{"error_code": "a", "retryable": True}, {"error_code": "b", "retryable": "true"}], [{"error_code": "a", "retryable": "true"}, {"error_code": "b", "retryable": "true"}])) > 0
 
     tampered_header = "(`50` audited findings across `9` review/remediation passes + `17` verified git baseline SHAs)"
-    results["stale_header_count_rejected"] = parse_doc15_header_counts(tampered_header) != (61, 12, 20)
+    results["stale_header_count_rejected"] = parse_doc15_header_counts(tampered_header) != (64, 13, 21)
 
     synthetic_doc = "## 1. Immutable Git Baseline\n| `" + "a" * 40 + "` |\n## 2. Next\n"
     results["checkpoint_set_shrink_rejected"] = parse_doc15_checkpoint_shas(synthetic_doc) != {"b" * 40}
@@ -600,6 +814,39 @@ def run_self_tests() -> dict[str, bool]:
     results["lc_derived_count_tamper_rejected"] = len(check_register("lifecycle-state-machines", lc_json, lc_csv_bad)) > 0
 
     results["missing_checkpoint_rejected"] = (shutil.which("git") is None) or (git_checkpoint_error("0" * 40) is not None)
+
+    # Pass 10 (P9-01/P9-02) self-tests.
+    dup_ckpts = [{"commit_sha": "a" * 40, "role": "X", "description": "x"}] * 2
+    results["duplicate_checkpoint_rejected"] = len(check_checkpoint_integrity(dup_ckpts)) > 0
+    short_ckpts = [{"commit_sha": str(i) * 40, "role": "X", "description": "x"} for i in range(EXPECTED_CHECKPOINT_COUNT - 1)]
+    results["checkpoint_golden_deletion_rejected"] = len(check_checkpoint_integrity(short_ckpts)) > 0
+    prov_rows = [{"provenance_class": "A"}, {"provenance_class": "B"}]
+    results["provenance_swap_rejected"] = len(check_provenance_breakdown(prov_rows, {"A": 2, "B": 0})) > 0
+    results["provenance_exact_accepted"] = len(check_provenance_breakdown(prov_rows, {"A": 1, "B": 1})) == 0
+    cov_rows = [{
+        "structurally_validated": True, "reference_oracle_verified": True,
+        "executable_contract_verified": False, "production_runtime_verified": False,
+        "production_verification_status": "UNVERIFIED_IN_PRODUCTION_RUNTIME",
+        "verification_method": "REFERENCE_SPEC_MODEL_ORACLE",
+    }]
+    good_cov = {
+        "registered_count": 1, "intended_coverage_count": 1, "structural_validation_count": 1,
+        "reference_oracle_verification_count": 1, "reference_model_verification_count": 1,
+        "executable_contract_verification_count": 0, "dual_contract_and_oracle_verification_count": 0,
+        "production_runtime_verification_count": 0, "unverified_in_production_runtime_count": 1,
+        "verification_method_breakdown": {"REFERENCE_SPEC_MODEL_ORACLE": 1},
+    }
+    results["coverage_breakdown_tamper_rejected"] = len(check_ctv_coverage_breakdown(cov_rows, {**good_cov, "executable_contract_verification_count": 1})) > 0
+    results["coverage_breakdown_exact_accepted"] = len(check_ctv_coverage_breakdown(cov_rows, good_cov)) == 0
+    fake_report = {
+        "total_vectors": 99,
+        "vectors": [{"input_leaf_count": 3, "causally_sensitive_leaf_count": 3, "unread_input_key_count": 0}],
+        "total_input_leaves_perturbed": 3, "causally_sensitive_input_leaves_verified": 3,
+        "unread_input_keys_total": 0,
+    }
+    results["execution_report_total_tamper_rejected"] = len(check_execution_report_totals(fake_report)) > 0
+    results["summary_trace_tamper_rejected"] = len(check_summary_trace_counts({"features_mapped": 152}, {"features_mapped": 153})) > 0
+    results["summary_trace_exact_accepted"] = len(check_summary_trace_counts({"features_mapped": 153}, {"features_mapped": 153})) == 0
 
     global DATA_ROOT
     saved_root = DATA_ROOT

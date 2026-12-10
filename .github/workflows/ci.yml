@@ -351,5 +351,6 @@ jobs:
           TANPOPO_TEEP04_PG_ADMIN_DSN: "postgres://postgres:tanpopo_pg_admin@127.0.0.1:5432/postgres?sslmode=disable"
         run: |
           set -euo pipefail
+          python3 docs/teep/04-specifications/validation/preflight_teep04_environment.py
           python3 docs/teep/04-specifications/validation/validate_teep04.py --check-summary-sync
           python3 docs/teep/04-specifications/validation/check_teep04_consistency.py --self-test

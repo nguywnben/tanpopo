@@ -342,5 +342,77 @@
       "pr53_merged": false,
       "contracts_modified": 0
     }
+  },
+  "pass_10_evidence_model_remediation": {
+    "audit_base_commit": "4f31fb05cc359a5600b65076a5ea62c6fb72a54e",
+    "previous_audited_commit": "6968212756219df9bcbe3402fedc1e12bd2dc786",
+    "protected_main": "032e7d5d742134833abd0eb85aa262da8ea39d69",
+    "execution_mode": "DIRECT_SINGLE_WRITER_ZERO_SUBAGENTS",
+    "re_audited_verdict": "REQUEST_CHANGES (P9-01 LOW, P9-02 LOW, P9-03 NIT; P9-ENV-01 environment blocker); zero defects in current specification/contract data; Pass 9 audit independently recomputed all quantitative claims and CI Stage 2 log at 4f31fb05 corroborates the PG16 leg",
+    "dispositions": {
+      "P9-01": {
+        "root_cause": "Checkpoint lineage was compared as sets plus dynamic prose counts; set equality collapses duplicates and follows deletions, with no golden lineage count or §1 row accounting.",
+        "remediation": "EXPECTED_CHECKPOINT_COUNT=21 golden + unique-SHA/non-blank enforcement (check_checkpoint_integrity) + DOC-15 §1 row-count accounting (parse_doc15_checkpoint_rows); e2e S14/S17.",
+        "evidence_locations": "validation/check_teep04_consistency.py, validation/consistency_e2e_tests.py, DOC-15 §8"
+      },
+      "P9-02": {
+        "root_cause": "Derived-metadata layer checked sums/asserted statuses only: provenance_breakdown per-class values, CTV coverage_breakdown object, and summary↔report mutual consistency were never recomputed by the hermetic gate.",
+        "remediation": "Per-class provenance recomputation; row-derivable CTV coverage recomputation incl. method breakdown; execution-report internal totals; summary trace-count cross-checks vs registers/report; forensic invariants; severity/reviewer non-empty. e2e S15/S16 + gate self-tests.",
+        "evidence_locations": "validation/check_teep04_consistency.py, validation/consistency_e2e_tests.py, DOC-15 §8"
+      },
+      "P9-03": {
+        "root_cause": "Hand-maintained DOC-15 introductory prose outside every machine parse retained the Pass-8-era '18-row' chain description after §1 grew to 20 rows.",
+        "remediation": "Sentence corrected to the true lineage count (21 after registering 4f31fb05); §1 table now row-count machine-checked under P9-01.",
+        "evidence_locations": "15-REVIEW-EVIDENCE-ACCEPTANCE-CRITERIA-AND-AUDIT-LINEAGE.md, DOC-15 §8"
+      }
+    },
+    "environment_blocker": {
+      "id": "P9-ENV-01",
+      "classification": "ENVIRONMENT_BLOCKER_NOT_SPECIFICATION_DEFECT",
+      "status": "OPEN_ON_REMEDIATION_WORKSTATION",
+      "detail": "Remediation/auditor workstation has no PostgreSQL 16/libpq/ICU and external installation is policy-denied; the validator fails closed naming the missing prerequisite (never a vacuous PASS). The PG16 leg executes on the canonical CI PostgreSQL 16 service (Stage 2 + temporary regen workflow) with retained logs. P9-ENV-01 is NOT recorded in the 64-finding specification register and is NOT claimed resolved on this host.",
+      "provisioning_procedure": "DOC-15 §8.4 (per-OS PG16+libpq provisioning) enforced by validation/preflight_teep04_environment.py (wired into CI Stage 2 before the validator)"
+    },
+    "contract_modification_accounting": {
+      "sql_contracts_modified": 0,
+      "openapi_modified": 0,
+      "proto_modified": 0,
+      "json_schemas_modified": 0,
+      "csv_registers_modified": [
+        "review-findings-and-evidence-ledger.csv (+3 rows: P9-01..03)"
+      ],
+      "json_registers_modified": [
+        "review-findings-and-evidence-ledger.json (finding_count 64, provenance +3, 1 checkpoint appended: 4f31fb05)"
+      ],
+      "harness_files_modified": [
+        "validation/check_teep04_consistency.py (Pass 10 evidence-model completion)",
+        "validation/consistency_e2e_tests.py (S14-S17 + final pristine renumber)",
+        ".github/workflows/ci.yml (Stage 2 preflight step)"
+      ],
+      "harness_files_added": [
+        "validation/preflight_teep04_environment.py"
+      ],
+      "ci_modified": [
+        ".github/workflows/ci.yml (Stage 2 environment preflight)"
+      ],
+      "artifacts_regenerated": "validation/validation-summary.json and validation/conformance-execution-report.json via full PostgreSQL 16 write-mode validator run on CI service, committed verbatim (audited_review_findings_logged 61->64)"
+    },
+    "verification_evidence": {
+      "consistency_gate": "check_teep04_consistency.py --self-test at Pass 10 HEAD (incl. P9-01/P9-02 helper self-tests)",
+      "e2e_mutation_suite": "validation/consistency_e2e_tests.py on scratch full + shallow clones (S0-S17 classes rejected; pristine passes before/after)",
+      "preflight_local": "preflight_teep04_environment.py on remediation workstation: PG16 prerequisite BLOCKER reported explicitly (exit 2), all other prerequisites PASS — P9-ENV-01 remains open on this host by design",
+      "postgresql_leg": "Full PG16 validator executed on CI PostgreSQL 16 service (temporary regen workflow + Stage 2 at exact Pass 10 SHA, logs retained); local independent legs: governance, markdown links, OpenAPI/Proto, SQLite execution",
+      "ci_at_exact_sha": "PENDING_FINAL_PUSH_VERIFICATION (updated after push by run id)"
+    },
+    "findings_logged": 64,
+    "resolution_status": "REMEDIATED_BY_PASS_10_PENDING_INDEPENDENT_REAUDIT",
+    "governance_invariants": {
+      "rr_t04_rev_01_status": "OPEN",
+      "rr_t04_ctv_01_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "gate_rel_07_status": "BLOCKED",
+      "teep05_started": false,
+      "pr53_merged": false,
+      "contracts_modified": 0
+    }
   }
 }

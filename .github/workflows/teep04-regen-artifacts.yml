@@ -1,0 +1,70 @@
+name: TEEP-04 Artifact Regen (Pass 10 temporary)
+
+# TEMPORARY workflow (TEEP-04 Pass 10, P9-02/P9-ENV-01): regenerates the
+# byte-synced validation artifacts with a full PostgreSQL 16 write-mode
+# validator run and uploads them for verbatim commit. The remediation
+# workstation has no local PostgreSQL 16 (install denied by execution
+# policy; preflight reports this as an explicit BLOCKER, never a PASS),
+# so the PG16 leg executes on this CI service environment with retained
+# logs — the same environment CI Stage 2 uses. This file is deleted in
+# the follow-up commit that lands the regenerated artifacts; it is never
+# part of the steady-state CI.
+
+on:
+  push:
+    branches: [develop]
+  workflow_dispatch:
+
+jobs:
+  regen:
+    name: Regenerate TEEP-04 validation artifacts on PostgreSQL 16
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: tanpopo_pg_admin
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d postgres"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    steps:
+      - name: Checkout repository (full history)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22.x"
+          cache: npm
+          cache-dependency-path: web/console/package-lock.json
+
+      - name: Install Web Console dependencies (validator Node worker)
+        working-directory: web/console
+        run: npm ci --ignore-scripts
+
+      - name: Preflight + full validator in write mode on PostgreSQL 16
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+          TANPOPO_TEEP04_PG_ADMIN_DSN: "postgres://postgres:tanpopo_pg_admin@127.0.0.1:5432/postgres?sslmode=disable"
+        run: |
+          set -euo pipefail
+          python3 docs/teep/04-specifications/validation/preflight_teep04_environment.py
+          python3 docs/teep/04-specifications/validation/validate_teep04.py
+
+      - name: Upload regenerated artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: teep04-regen-artifacts
+          path: |
+            docs/teep/04-specifications/validation/validation-summary.json
+            docs/teep/04-specifications/validation/conformance-execution-report.json
+          if-no-files-found: error
