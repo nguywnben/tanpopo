@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Copyright 2026 The Tanpopo Authors. Licensed under Apache-2.0.
-"""Hermetic, Wire-Protocol Isolated & Counterfactually Verified Validator for TEEP-04 (Pass 7 — AUDIT-P6-01..02; Pass 11 — PG16 environment attestation P10-04, golden identity/severity/MAC asserts P10-01/02, structured diagnostics P10-05; Pass 15 — nested-dict strict-int mirrors P14-01; DEC-101 — scoped Go 1.26.12 / x/net v0.64.0 security-maintenance exception for exactly two frozen-prefix files)."""
+"""Hermetic, Wire-Protocol Isolated & Counterfactually Verified Validator for TEEP-04 (Pass 7 — AUDIT-P6-01..02; Pass 11 — PG16 environment attestation P10-04, golden identity/severity/MAC asserts P10-01/02, structured diagnostics P10-05; Pass 15 — nested-dict strict-int mirrors P14-01; DEC-101 — scoped Go 1.26.12 / x/net v0.64.0 security-maintenance exception for exactly two frozen-prefix files; Pass 17 — P16-01 mirrors (canonical count vs live canonical set, forensic recorded-value pins, checkpoint findings_logged goldens) and P16-03 byte-exact DEC-101 delta)."""
 
 from __future__ import annotations
 
@@ -48,7 +48,9 @@ from sql_conformance_runner import SQL_VECTOR_IDS, SqlConformanceHarness
 # import-time side effects beyond constants.
 from check_teep04_consistency import (
     EXPECTED_CHECKPOINTS,
+    EXPECTED_CHECKPOINT_FINDINGS_LOGGED,
     EXPECTED_FINDING_HASHES,
+    EXPECTED_FORENSIC_ARTIFACTS,
     EXPECTED_MAC_STATUSES,
     EXPECTED_OBLIGATION_HASHES,
     EXPECTED_OBLIGATION_STATUSES,
@@ -128,7 +130,11 @@ FORBIDDEN_MODIFIED_PREFIXES = (
 # when go.mod pins the patched golang.org/x/net release. Every other
 # frozen-prefix deviation — any other path, any other moved line, any
 # other image tag/digest — fails closed exactly as before. The frozen
-# prefixes themselves are NOT removed or narrowed.
+# prefixes themselves are NOT removed or narrowed. Pass 17 (P16-03)
+# precision: the delta is verified BYTE-exact (whole-file bytes with
+# the single authorized pin-line bytes replaced), exactly as DEC-101's
+# "byte-exact old/new strings" authorizes — no line-ending or
+# final-newline normalization is applied before comparison.
 SEC_MAINTENANCE_EXCEPTION_ID = "DEC-101-GO-1.26.12-XNET-v0.64.0"
 SEC_MAINTENANCE_GO_TOOLCHAIN = "go1.26.12"
 SEC_MAINTENANCE_GOLANG_IMAGE = (
@@ -144,7 +150,9 @@ SEC_MAINTENANCE_EXCEPTION_FILES = frozenset({
 })
 
 
-def _git_show_at(rev: str, rel: str) -> str | None:
+def _git_show_bytes_at(rev: str, rel: str) -> bytes | None:
+    """Pass 17 (P16-03): raw blob bytes at rev (no decoding, no newline
+    normalization). None on any git failure — callers fail closed."""
     proc = subprocess.run(
         ["git", "show", f"{rev}:{rel}"],
         cwd=str(REPO_ROOT),
@@ -153,34 +161,42 @@ def _git_show_at(rev: str, rel: str) -> str | None:
     )
     if proc.returncode != 0:
         return None
-    try:
-        return proc.stdout.decode("utf-8")
-    except UnicodeDecodeError:
-        return None
+    return proc.stdout
 
 
-def _sec_maintenance_delta_ok(rel: str, anchor_text: str, current_text: str) -> bool:
-    """DEC-101: True iff current differs from anchor by exactly the single
-    authorized toolchain-pin line for rel (no other line may move)."""
-    a_lines = anchor_text.splitlines()
-    c_lines = current_text.splitlines()
-    if len(a_lines) != len(c_lines):
+# Byte-exact authorized pin replacements (DEC-101): the complete old
+# pin-line bytes must occur exactly once in the anchor blob and be the
+# ONLY byte difference in the current content.
+_SEC_MAINTENANCE_PIN_BYTES: dict[str, tuple[bytes, bytes]] = {
+    "deploy/docker/Dockerfile": (
+        f"FROM {SEC_MAINTENANCE_GOLANG_IMAGE_ANCHOR} AS build".encode("utf-8"),
+        f"FROM {SEC_MAINTENANCE_GOLANG_IMAGE} AS build".encode("utf-8"),
+    ),
+    "web/console/e2e/console_e2e.py": (
+        b'        env_build.setdefault("GOTOOLCHAIN", "go1.26.11")',
+        b'        env_build.setdefault("GOTOOLCHAIN", "go1.26.12")',
+    ),
+}
+
+
+def _sec_maintenance_delta_ok(rel: str, anchor_bytes: bytes, current_bytes: bytes) -> bool:
+    """DEC-101, Pass 17 precision (P16-03): True iff current_bytes equal
+    anchor_bytes with exactly the single authorized pin-line bytes
+    replaced — byte for byte over the whole file. CRLF conversion,
+    final-newline changes, blank-line insertions, trailing-space edits,
+    or any second moved line therefore fail closed, matching the
+    byte-exact old/new strings authorized in DEC-101. Cross-platform
+    semantics: committed checks compare git blob bytes (platform-
+    independent; .gitattributes enforces eol=lf so blobs and checkouts
+    coincide on every OS); the working-tree check compares raw file
+    bytes under the same eol=lf invariant."""
+    pins = _SEC_MAINTENANCE_PIN_BYTES.get(rel)
+    if pins is None:
         return False
-    diff = [i for i, (a, c) in enumerate(zip(a_lines, c_lines)) if a != c]
-    if len(diff) != 1:
+    old_bytes, new_bytes = pins
+    if anchor_bytes.count(old_bytes) != 1:
         return False
-    a_line, c_line = a_lines[diff[0]], c_lines[diff[0]]
-    if rel == "deploy/docker/Dockerfile":
-        return (
-            a_line == f"FROM {SEC_MAINTENANCE_GOLANG_IMAGE_ANCHOR} AS build"
-            and c_line == f"FROM {SEC_MAINTENANCE_GOLANG_IMAGE} AS build"
-        )
-    if rel == "web/console/e2e/console_e2e.py":
-        return (
-            a_line == '        env_build.setdefault("GOTOOLCHAIN", "go1.26.11")'
-            and c_line == '        env_build.setdefault("GOTOOLCHAIN", "go1.26.12")'
-        )
-    return False
+    return current_bytes == anchor_bytes.replace(old_bytes, new_bytes, 1)
 
 
 class UnreadInputKeyError(AssertionError):
@@ -490,13 +506,13 @@ def check_files_and_governance(require_local_git_identity: bool) -> dict[str, An
         path_part = line[3:].strip().split(" -> ")[-1]
         if path_part.startswith(FORBIDDEN_MODIFIED_PREFIXES):
             if path_part in SEC_MAINTENANCE_EXCEPTION_FILES and has_upstream_anchor:
-                anchor_text = _git_show_at(UPSTREAM_MAIN_ANCHOR, path_part)
+                anchor_bytes = _git_show_bytes_at(UPSTREAM_MAIN_ANCHOR, path_part)
                 wt_path = REPO_ROOT / path_part
-                current_text = wt_path.read_text(encoding="utf-8") if wt_path.is_file() else None
+                current_bytes = wt_path.read_bytes() if wt_path.is_file() else None
                 if (
-                    anchor_text is not None
-                    and current_text is not None
-                    and _sec_maintenance_delta_ok(path_part, anchor_text, current_text)
+                    anchor_bytes is not None
+                    and current_bytes is not None
+                    and _sec_maintenance_delta_ok(path_part, anchor_bytes, current_bytes)
                 ):
                     sec_maintenance_files_seen.add(path_part)
                     continue
@@ -507,12 +523,12 @@ def check_files_and_governance(require_local_git_identity: bool) -> dict[str, An
             if line.strip().startswith(FORBIDDEN_MODIFIED_PREFIXES):
                 rel = line.strip()
                 if rel in SEC_MAINTENANCE_EXCEPTION_FILES:
-                    anchor_text = _git_show_at(UPSTREAM_MAIN_ANCHOR, rel)
-                    head_text = _git_show_at("HEAD", rel)
+                    anchor_bytes = _git_show_bytes_at(UPSTREAM_MAIN_ANCHOR, rel)
+                    head_bytes = _git_show_bytes_at("HEAD", rel)
                     if (
-                        anchor_text is not None
-                        and head_text is not None
-                        and _sec_maintenance_delta_ok(rel, anchor_text, head_text)
+                        anchor_bytes is not None
+                        and head_bytes is not None
+                        and _sec_maintenance_delta_ok(rel, anchor_bytes, head_bytes)
                     ):
                         sec_maintenance_files_seen.add(rel)
                         continue
@@ -965,6 +981,15 @@ def check_traceability_and_vectors(
     assert set().union(*(r["fnd_ids"] for r in rows)) == fnds
     assert set().union(*(r["inn_ids"] for r in rows)) == inns
     assert set().union(*(r["sql_tables"] for r in rows)) == canon_set
+    # Pass 17 (P16-01): the traceability register's declared canonical
+    # count must strict-int equal the live canonical set size (the gate
+    # anchors it hermetically to the rows union, the golden, and the
+    # SQLite contract; this mirror anchors it to executed reality).
+    if not strict_int_eq(stm.get("canonical_sql_table_count"), len(canon_set)):
+        raise AssertionError(
+            f"specification-traceability-matrix.json canonical_sql_table_count={stm.get('canonical_sql_table_count')!r} "
+            f"is not a strict int equal to the live canonical set {len(canon_set)} (P16-01)"
+        )
     assert {m["lifecycle_id"] for m in lsm["lifecycles"]} == lcs
 
     err_codes = {e["error_code"] for e in cec["errors"]}
@@ -1147,6 +1172,33 @@ def check_traceability_and_vectors(
     fsr = hgrm["forensic_search_record"]
     if not strict_int_eq(fsr.get("surviving_subagent_transcript_files_found"), 0) or fsr["verbatim_recovery_possible"] is not False:
         raise AssertionError("Forensic search record inconsistent with post-compaction disk state (strict-int surviving count required, P14-01)")
+    # Pass 17 (P16-01): surviving generator-artifact RECORDED values
+    # (filename, byte_size, sha256) must strict-int/exact equal the
+    # golden pins anchored to DOC-15 section 3.1 and git history. The
+    # original files are absent from the repository; this verifies the
+    # recorded values, never the absent artifacts' bytes.
+    _actual_artifacts = fsr.get("surviving_prereview_v1_generator_artifacts")
+    _actual_artifact_tuples = (
+        [
+            (a.get("filename"), a.get("byte_size"), a.get("sha256"))
+            if isinstance(a, dict) else (None, None, None)
+            for a in _actual_artifacts
+        ]
+        if isinstance(_actual_artifacts, list) else None
+    )
+    _artifacts_ok = (
+        _actual_artifact_tuples is not None
+        and len(_actual_artifact_tuples) == len(EXPECTED_FORENSIC_ARTIFACTS)
+        and all(
+            _fn == _wfn and strict_int_eq(_sz, _wsz) and _sha == _wsha
+            for (_fn, _sz, _sha), (_wfn, _wsz, _wsha) in zip(_actual_artifact_tuples, EXPECTED_FORENSIC_ARTIFACTS)
+        )
+    )
+    if not _artifacts_ok:
+        raise AssertionError(
+            "historical-gap forensic surviving artifact recorded values drift from golden pins "
+            f"(actual={_actual_artifact_tuples!r}, P16-01)"
+        )
 
     if rfel.get("rr_t04_rev_01_status") != "OPEN" or type(rfel.get("finding_count")) is not int or rfel.get("finding_count") != len(rfel["findings"]):
         raise AssertionError("review-findings-and-evidence-ledger.json must preserve RR-T04-REV-01 OPEN and a strict-int finding_count equal to its rows (P12-04)")
@@ -1156,6 +1208,19 @@ def check_traceability_and_vectors(
     _actual_prov = Counter(str(f.get("provenance_class", "")) for f in rfel["findings"])
     if not strict_int_dict_eq(rfel.get("provenance_breakdown"), dict(_actual_prov)):
         raise AssertionError("review-findings-and-evidence-ledger.json provenance_breakdown is not strict-int equal to per-class recomputation from finding rows (P14-01)")
+    # Pass 17 (P16-01): checkpoint findings_logged goldens mirrored at
+    # L5 (strict-int + value). The gate additionally anchors each block
+    # to the ledger at its own historical commit; this mirror ensures
+    # the validator layer alone also rejects float/wrong/missing drift.
+    _ckpt_doc = json.loads((SPEC_ROOT / "validation/remediation-progress-checkpoint.json").read_text(encoding="utf-8"))
+    for _block, (_anchor, _golden_logged) in sorted(EXPECTED_CHECKPOINT_FINDINGS_LOGGED.items()):
+        _blk = _ckpt_doc.get(_block) if isinstance(_ckpt_doc, dict) else None
+        _declared_logged = _blk.get("findings_logged") if isinstance(_blk, dict) else None
+        if not strict_int_eq(_declared_logged, _golden_logged):
+            raise AssertionError(
+                f"remediation-progress-checkpoint.json {_block}.findings_logged={_declared_logged!r} "
+                f"is not a strict int equal to golden {_golden_logged} (P16-01)"
+            )
     # P10-01/P12-01 (L5 defense in depth; goldens owned by the gate module):
     # checkpoint (SHA, role, description) triples, issued severities,
     # per-finding text hashes and resolution statuses, per-obligation

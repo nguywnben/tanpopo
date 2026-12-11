@@ -35,6 +35,9 @@ CTV_REL = f"{SPEC_REL}/data/conformance-test-vectors"
 LEDGER_REL = f"{SPEC_REL}/data/review-findings-and-evidence-ledger"
 HIST_REL = f"{SPEC_REL}/data/historical-gap-reassessment-matrix"
 REPORT_REL = f"{SPEC_REL}/validation/conformance-execution-report"
+TRACE_REL = f"{SPEC_REL}/data/specification-traceability-matrix"
+CKPT_REL = f"{SPEC_REL}/validation/remediation-progress-checkpoint"
+SUMM_REL = f"{SPEC_REL}/validation/validation-summary"
 DOC15_REL = f"{SPEC_REL}/15-REVIEW-EVIDENCE-ACCEPTANCE-CRITERIA-AND-AUDIT-LINEAGE.md"
 
 RESULTS: list[tuple[str, bool, str]] = []
@@ -554,11 +557,91 @@ def main() -> int:
         write_json(lp33, doc38)
         expect_reject(full, "S38_provenance_breakdown_bool_value", needle="provenance_breakdown")
 
+        # S39: canonical_sql_table_count wrong value (P16-01). The
+        # declared traceability count joins want() recomputation plus
+        # golden/contract anchors; 999 must reject by name.
+        tp39 = full / f"{TRACE_REL}.json"
+        doc39 = read_json(tp39)
+        doc39["canonical_sql_table_count"] = 999
+        write_json(tp39, doc39)
+        expect_reject(full, "S39_canonical_table_count_wrong_value", needle="canonical_sql_table_count")
+
+        # S40: canonical_sql_table_count missing (P16-01). Absence is a
+        # required-presence defect, never a skip.
+        doc40 = read_json(tp39)
+        doc40.pop("canonical_sql_table_count", None)
+        write_json(tp39, doc40)
+        expect_reject(full, "S40_canonical_table_count_missing", needle="canonical_sql_table_count")
+
+        # S41: forensic artifact byte_size as integral float (P16-01).
+        # Recorded historical values are strict-int golden-pinned.
+        hp41 = full / f"{HIST_REL}.json"
+        doc41 = read_json(hp41)
+        doc41["forensic_search_record"]["surviving_prereview_v1_generator_artifacts"][0]["byte_size"] = float(
+            doc41["forensic_search_record"]["surviving_prereview_v1_generator_artifacts"][0]["byte_size"]
+        )
+        write_json(hp41, doc41)
+        expect_reject(full, "S41_forensic_byte_size_float", needle="byte_size")
+
+        # S42: checkpoint findings_logged as float (P16-01), historical block.
+        kp42 = full / f"{CKPT_REL}.json"
+        doc42 = read_json(kp42)
+        doc42["pass_9_evidence_integrity_remediation"]["findings_logged"] = float(
+            doc42["pass_9_evidence_integrity_remediation"]["findings_logged"]
+        )
+        write_json(kp42, doc42)
+        expect_reject(full, "S42_checkpoint_findings_logged_float", needle="findings_logged")
+
+        # S43: historical findings_logged replaced by the CURRENT count
+        # (P16-01). Pass 9 logged 61 at its own commit; writing today's
+        # total must reject because the anchor is the historical ledger
+        # tree, not the current ledger.
+        doc43 = read_json(kp42)
+        doc43["pass_9_evidence_integrity_remediation"]["findings_logged"] = read_json(
+            full / f"{LEDGER_REL}.json"
+        )["finding_count"]
+        write_json(kp42, doc43)
+        expect_reject(full, "S43_checkpoint_findings_logged_current_count_confusion", needle="findings_logged")
+
+        # S44: five-way dual count wrong value in execution report
+        # (P16-02). The degenerate .get("dual", val) fallback accepted
+        # 999 at the gate; explicit EXPECTED_CTV_DUAL must reject it.
+        rp44 = full / f"{REPORT_REL}.json"
+        doc44 = read_json(rp44)
+        doc44["five_way_verification_distinction"]["dual_contract_and_oracle_verification_count"] = 999
+        write_json(rp44, doc44)
+        expect_reject(full, "S44_report_dual_wrong_value", needle="dual_contract_and_oracle_verification_count")
+
+        # S45: top-level dual mirror wrong value (P16-02 same-class).
+        # Generated top-level mirrors are golden-checked independently.
+        doc45 = read_json(rp44)
+        doc45["dual_contract_and_oracle_verification_count"] = 999
+        write_json(rp44, doc45)
+        expect_reject(full, "S45_report_top_dual_mirror_wrong_value", needle="top-level dual_contract_and_oracle_verification_count")
+
+        # S46: summary trace extended field as float (P16-02/O-1).
+        # br_mapped joins the full numeric trace recomputation.
+        sp46 = full / f"{SUMM_REL}.json"
+        doc46 = read_json(sp46)
+        doc46["traceability_conformance_and_risks"]["br_mapped"] = float(
+            doc46["traceability_conformance_and_risks"]["br_mapped"]
+        )
+        write_json(sp46, doc46)
+        expect_reject(full, "S46_summary_trace_extended_float", needle="br_mapped")
+
+        # S47: P16 disposition dropped from checkpoint only (P16-01..03
+        # derivation). Ledger and DOC-15 section 12 still carry P16-02;
+        # the derived three-way disposition equality must reject.
+        doc47 = read_json(kp42)
+        doc47["pass_17_evidence_coverage_completion"]["dispositions"].pop("P16-02", None)
+        write_json(kp42, doc47)
+        expect_reject(full, "S47_p16_disposition_drift_checkpoint", needle="P16 disposition drift")
+
         # S24: final pristine state passes again after all restores
         # (renumbered from S18 in Pass 11; label S18 retired. Pass 13 appends
-        # S25-S32 and Pass 15 appends S33-S38 above, keeping this final
-        # pristine check last under S24; labels are identities, not
-        # execution positions — DOC-15 §10.3/§11.)
+        # S25-S32, Pass 15 appends S33-S38, and Pass 17 appends S39-S47
+        # above, keeping this final pristine check last under S24; labels
+        # are identities, not execution positions — DOC-15 §10.3/§11/§12.)
         proc = run_gate(full)
         record("S24_pristine_after_restores_passes", proc.returncode == 0, f"(rc={proc.returncode})")
 

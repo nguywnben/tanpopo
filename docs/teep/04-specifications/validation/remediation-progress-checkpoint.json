@@ -696,5 +696,83 @@
       "pr53_merged": false,
       "contracts_modified": 0
     }
+  },
+  "pass_17_evidence_coverage_completion": {
+    "audit_base_commit": "3ce0f195f90c9383ec274aa838451b6ee26fc610",
+    "previous_audited_commit": "138feeec2a799b08c1c0ac1b01fac048e843ce3f",
+    "protected_main": "032e7d5d742134833abd0eb85aa262da8ea39d69",
+    "execution_mode": "DIRECT_SINGLE_WRITER_ZERO_SUBAGENTS",
+    "re_audited_verdict": "REQUEST_CHANGES (P16-01 LOW declared evidence surfaces verified at neither layer, gate-blocking; P16-02 NIT degenerate five-way dual golden lookup at the gate, gate-blocking with P16-01 at the inventory-claim level; P16-03 NIT DEC-101 byte-exact wording vs line-exact mechanism, non-blocking alone; zero specification/contract data defects; P12-01..04 and P14-01 verified closed; DEC-101 delta, effective x/net v0.64.0 resolution, govulncheck 0 reachable/called with disclosed GO-2026-7038, and 6/6 CI at exact SHA independently confirmed). Baseline bypasses reproduced independently at Pass 17 start (gate: canonical 999/float/missing and byte_size float accepted, feature_count float control rejected; validator bundle and DEC-101 line-ending probes on the qualified host).",
+    "dispositions": {
+      "P16-01": {
+        "root_cause": "Verification sweeps enumerated surfaces by checker read-reachability, so declared evidence fields no checker read were invisible to the inventory: canonical_sql_table_count absent from want(), forensic byte_size and checkpoint findings_logged outside every inventory. DOC-15 section 10.2 (all top-level counts, strict-int recomputation) and section 11.2 (completeness framing) therefore overclaimed the mechanism while all values were numerically correct.",
+        "remediation": "Declared-surface inventory completed and classified (DOC-15 section 12.2: historical immutable / row-derived / execution-derived / governance-controlled / descriptive, with authoritative source and owner per surface). canonical_sql_table_count: gate want() over sql_tables union + golden 129 + SQLite-contract static table set, validator strict-int mirror vs live canonical set. Forensic byte_size/sha256: ordered golden recorded-value pins at both layers anchored to DOC-15 section 3.1 and git history (originals absent from the repository — recorded-value integrity only, no fabricated byte re-verification). findings_logged: per-block golden anchors verified at the gate against the ledger at each block's own remediation commit in immutable git history (HEAD for the newest block), strict-int mirrored in the validator; historical counts never compared with the current ledger.",
+        "evidence_locations": "validation/check_teep04_consistency.py, validation/validate_teep04.py, validation/consistency_e2e_tests.py (S39-S43), DOC-15 section 12"
+      },
+      "P16-02": {
+        "root_cause": "Expected-value resolution defaulted to the actual value: EXPECTED_CTV_AXES.get('dual', val) with no 'dual' key in the axes map (dual lives in EXPECTED_CTV_DUAL), degenerating gate verification of the five-way dual to a type check (999/-5 accepted; only L5 byte-sync caught file mutation). Latent same-shape skips: unpinned row-count/header golden lookups returned None and skipped silently.",
+        "remediation": "All report golden resolutions (dual, intended, reference-model, top-level mirrors) use explicit expected constants; no expected-value resolution in gate or validator defaults to actual — the rule is codified at the golden definitions and unpinned stems fail closed for row counts and CSV headers. Same-class completion: report method breakdown, unverified-leaf remainder, zero-exception invariant, shuffled/harness invariants, per-vector register consistency with drift counter, and the full numeric summary trace block join gate recomputation from registers/persisted rows (closing Pass 16 observation O-1); live-execution values remain L5-owned and byte-synced, with no assurance claim widened.",
+        "evidence_locations": "validation/check_teep04_consistency.py, validation/validate_teep04.py, validation/consistency_e2e_tests.py (S44-S47), DOC-15 sections 12.1-12.3"
+      },
+      "P16-03": {
+        "root_cause": "DEC-101 text authorizes byte-exact old/new pin strings, but _sec_maintenance_delta_ok normalized both sides through splitlines() (and universal-newline text reads on the working-tree path), so CRLF conversion and final-newline changes passed the exception. Every content-line change was rejected; impact inert, but governance claim and machine mechanism disagreed.",
+        "remediation": "Byte-level DEC-101 verification with zero scope change: anchor blob bytes with the single authorized pin-line bytes replaced exactly once must equal current bytes, on committed (anchor..HEAD) and working-tree (raw bytes) paths, without decoding or newline normalization. Cross-platform semantics via git blob bytes plus .gitattributes eol=lf (checkouts coincide with blobs on all OSes); gate CRLF scan extended to both pin files. Two authorized files, pin lines, go.mod x/net v0.64.0 gate, and forbidden prefixes unchanged; DEC-101 row text preserved and now mechanism-true.",
+        "evidence_locations": "validation/validate_teep04.py (DEC-101 byte-exact block), validation/check_teep04_consistency.py (EXTRA_CRLF_FILES), DOC-15 sections 12.1/12.3, docs/governance/decisions.md DEC-101 (text preserved)"
+      }
+    },
+    "e2e_numbering": {
+      "actual_labels_pass15": "S0-S17, S19-S38 (38 scenarios; S18 retired; final pristine S24 executed last)",
+      "actual_labels_pass17": "S0-S17, S19-S47 (47 scenarios; S18 retired; final pristine remains S24 executed last)",
+      "claim_corrected": "DOC-15 section 12.3 states the executed label set; accounting is by E2E_SUMMARY total, never label arithmetic"
+    },
+    "p9_env_01_resolution": {
+      "id": "P9-ENV-01",
+      "classification": "ENVIRONMENT_BLOCKER_NOT_SPECIFICATION_DEFECT",
+      "status": "RESOLVED_ON_QUALIFIED_AUDIT_HOST_OPEN_ON_POLICY_DENIED_WORKSTATION",
+      "detail": "Unchanged scoping from Pass 11/13/15/16, re-executed in Pass 17 on the qualified VPS host (digest-pinned PostgreSQL 16.16, isolated remediation container) and CI Stage 2; the policy-denied workstation outcome (preflight exit 2, validator fail-closed) remains correct there. P9-ENV-01 stays outside the 77-finding register and closes no obligation."
+    },
+    "contract_modification_accounting": {
+      "sql_contracts_modified": 0,
+      "openapi_modified": 0,
+      "proto_modified": 0,
+      "json_schemas_modified": 0,
+      "production_lockfile_modified": 0,
+      "dependency_versions_modified": 0,
+      "production_source_modified": 0,
+      "dec101_exception_files_modified": 0,
+      "csv_registers_modified": [
+        "review-findings-and-evidence-ledger.csv (+3 rows: P16-01..03)"
+      ],
+      "json_registers_modified": [
+        "review-findings-and-evidence-ledger.json (finding_count 77, provenance +3 PASS_16_INDEPENDENT_REAUDIT_AT_3CE0F195, 1 checkpoint appended: 3ce0f195, 25 total; 74 historical finding rows bit-identical)"
+      ],
+      "harness_files_modified": [
+        "validation/check_teep04_consistency.py (canonical/forensic/findings_logged verification, degenerate-lookup closure, report-mirror and full-trace recomputation, register consistency, P16 derivation, CRLF scan extension, goldens for P16-01..03/checkpoint 3ce0f195)",
+        "validation/validate_teep04.py (P16-01 mirrors; DEC-101 byte-exact delta)",
+        "validation/consistency_e2e_tests.py (S39-S47 Pass-17 mutations)",
+        "validation/remediation-progress-checkpoint.json (this block)"
+      ],
+      "ci_modified": [],
+      "artifacts_regenerated": "validation/validation-summary.json and validation/conformance-execution-report.json via full PostgreSQL 16.16 write-mode validator run on the qualified host (isolated remediation workspace/database), committed verbatim (audited_review_findings_logged 74->77)"
+    },
+    "verification_evidence": {
+      "baseline_reproduction": "Pass-17 start at 3ce0f195: gate probes accepted canonical 999/float/missing, byte_size float, report dual 999 (control feature_count float rejected); validator bundle probe and DEC-101 line-ending probes executed on qualified host scratch (see DOC-15 section 12.1). Logs in remediation evidence-pass17, outside source repo.",
+      "consistency_gate": "check_teep04_consistency.py --self-test at Pass 17 HEAD (incl. P16-01/P16-02 helper self-tests with mechanism-named diagnostics)",
+      "e2e_mutation_suite": "validation/consistency_e2e_tests.py on scratch full + shallow clones (47 scenarios: S0-S17, S19-S47; S18 retired; pristine passes before/after); wired into CI Stage 2",
+      "preflight_local": "preflight on policy-denied workstation: PG16 prerequisite BLOCKER exit 2 (honest P9-ENV-01 workstation outcome); on qualified host PG16 DSN attested PASS",
+      "postgresql_leg": "Full PG16.16 validator (write-mode regeneration + --check-summary-sync determinism, 61 vectors / 301 leaves) on qualified host isolated remediation PG16 container; PG17 negative attestation re-executed fail-closed",
+      "dec101_probes": "Scratch-copy probes on qualified host: pristine authorized delta accepted (working-tree and committed blob paths); CRLF full/mixed, final-newline removal/addition, trailing-space, second-line, wrong-digest, wrong-path, forbidden-file, and go.mod downgrade mutations rejected",
+      "ci_at_exact_sha": "PENDING at checkpoint write time; updated by PR #53 evidence after push (Stage 2 includes preflight + validator + gate + e2e)"
+    },
+    "findings_logged": 77,
+    "resolution_status": "REMEDIATED_BY_PASS_17_PENDING_INDEPENDENT_REAUDIT",
+    "governance_invariants": {
+      "rr_t04_rev_01_status": "OPEN",
+      "rr_t04_ctv_01_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "gate_rel_07_status": "BLOCKED",
+      "teep05_started": false,
+      "pr53_merged": false,
+      "contracts_modified": 0
+    }
   }
 }

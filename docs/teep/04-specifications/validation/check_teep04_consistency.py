@@ -35,6 +35,19 @@ fields, summary findings-logged), mirrored by the validator; P14
 finding ids derived across ledger, DOC-15 §11, and checkpoint
 dispositions (numeric P14 ids only).
 
+Pass 17 completion (P16-01..03): the declared-surface inventory is now
+complete by construction — canonical_sql_table_count (rows-union +
+golden + SQLite-contract static count), forensic generator-artifact
+byte_size/sha256 golden pins (recorded values; original artifacts are
+absent from the repository), and per-block checkpoint findings_logged
+verified against each block's own historical ledger commit (never the
+current ledger) close the read-at-neither-layer class; the five-way
+dual golden lookup no longer degenerates to the actual value and no
+golden lookup may fall back to actuals; remaining register/report-
+derivable summary-trace and report-mirror surfaces join the gate
+recomputation (live-execution values stay L5-owned); P16 finding ids
+derived across ledger, DOC-15 §12, and checkpoint dispositions.
+
 Pass 13 completion (P12-01..04): golden ordered checkpoint
 (SHA, role, description) triples, per-finding/per-obligation SHA-256
 text hashes and governance-controlled status maps, exact CSV header
@@ -55,6 +68,7 @@ diagnostics for unreadable inputs.
 from __future__ import annotations
 
 import argparse
+import copy
 import csv
 import hashlib
 import json
@@ -94,7 +108,7 @@ REGISTERS: dict[str, tuple[str, str, frozenset[str]]] = {
 # Legitimate growth requires updating this map together with the registers
 # and prose ledgers in the same change.
 EXPECTED_ROW_COUNTS: dict[str, int] = {
-    "review-findings-and-evidence-ledger": 74,
+    "review-findings-and-evidence-ledger": 77,
     "specification-acceptance-criteria": 480,
     "conformance-test-vectors": 61,
     "historical-gap-reassessment-matrix": 5,
@@ -140,6 +154,54 @@ EXPECTED_CTV_AXES: dict[str, int] = {
 }
 EXPECTED_CTV_DUAL: int = 14
 
+# Pass 17 (P16-01): canonical SQL table count. The declared traceability
+# field is recomputed hermetically at the gate from the rows' sql_tables
+# union AND statically from the SQLite STRICT contract (distinct CREATE
+# TABLE names — the engine-symmetric canonical set; the PostgreSQL
+# contract additionally declares child partitions). Both derivations and
+# the declared field must equal this golden; the validator mirrors the
+# declared field against the live canonical set from both engines.
+EXPECTED_CANONICAL_SQL_TABLE_COUNT: int = 129
+
+# Pass 17 (P16-01): forensic surviving-artifact recorded values, ordered
+# (filename, byte_size, sha256). Authority chain: the original pre-review
+# generator files are absent from the repository, so automation verifies
+# the RECORDED values (strict-int byte_size + exact sha256) against pins
+# anchored to DOC-15 section 3.1 and first-seen git history; it never
+# claims to re-verify bytes of files that do not exist in the tree.
+EXPECTED_FORENSIC_ARTIFACTS: tuple[tuple[str, int, str], ...] = (
+    ("gen_dual_ddl.py", 242675, "20a397944d5488a6c4acaaea97a9827198042ed30c4ea56b82773a9b061c02b9"),
+    ("build_openapi.js", 130177, "f4f9a69f91ea2d3e3c992fd552af07493dac3ecc3a0ffbdf3bb6d0a61445d346"),
+    ("build_registers.py", 123755, "e26b86196fa67ead0e966a23eeb03f2e04317821a404732db530c495c5837040"),
+)
+
+# Pass 17 (P16-01): per-pass-block findings_logged in
+# remediation-progress-checkpoint.json, mapped block -> (anchor commit,
+# expected count). The anchor is the remediation commit whose OWN ledger
+# tree contains exactly that many findings (verified against immutable
+# git history): historical counts are compared with the ledger at their
+# own commit, never mechanically with the current ledger. The newest
+# block anchors to HEAD because its remediation tree is the tree under
+# test. The validator mirrors the golden counts (type + value).
+EXPECTED_CHECKPOINT_FINDINGS_LOGGED: dict[str, tuple[str, int]] = {
+    "pass_7_1_targeted_remediation": ("29ec0f79b8cb6a010b26e5483a6825152b40f7bb", 53),
+    "pass_8_final_audit_remediation": ("6968212756219df9bcbe3402fedc1e12bd2dc786", 53),
+    "pass_9_evidence_integrity_remediation": ("4f31fb05cc359a5600b65076a5ea62c6fb72a54e", 61),
+    "pass_10_evidence_model_remediation": ("f2ec80834b691f7b751c943822a492dea20d58d5", 64),
+    "pass_11_verification_integrity_remediation": ("a94ac43a2aca5a7205b20237ed65d78072fea7cd", 69),
+    "pass_13_historical_evidence_authenticity": ("138feeec2a799b08c1c0ac1b01fac048e843ce3f", 73),
+    "pass_15_nested_dict_strict_int_remediation": ("6c306b4de24558265600d2574bd605ea3fa4609f", 74),
+    "pass_17_evidence_coverage_completion": ("HEAD", 77),
+}
+
+# P16-02 same-class rule: every golden lookup in this module and the
+# validator must resolve through an explicit expected value. A missing
+# golden key is a checker defect that fails closed at that surface —
+# never a fallback to the actual value (which would degenerate the
+# comparison to a type check). Drift-listing comprehensions that read
+# both maps with .get(k) are diagnostics only (the governing comparison
+# is whole-map equality) and are not expected-value resolution.
+
 # Golden checkpoint lineage (P9-01, identity-pinned Pass 11 / P10-01):
 # legitimate growth requires updating these constants together with the
 # ledger, DOC-15 §1, DOC-00, and prose counts in the same change.
@@ -147,7 +209,7 @@ EXPECTED_CTV_DUAL: int = 14
 # must fail even when every prose count is kept consistent. Historical
 # identities are immutable; growth is append-only via authorized
 # governance transitions (each audited commit appended by the next pass).
-EXPECTED_CHECKPOINT_COUNT: int = 24
+EXPECTED_CHECKPOINT_COUNT: int = 25
 
 # Ordered golden checkpoint identities (commit SHA, role, description). Single source
 # of truth: validate_teep04.py imports and independently asserts this set.
@@ -176,6 +238,7 @@ EXPECTED_CHECKPOINTS: tuple[tuple[str, str, str], ...] = (
     ('f2ec80834b691f7b751c943822a492dea20d58d5', 'TEEP_04_PASS_10_REAUDIT_TARGET', 'Pass-10 evidence-model completion commit on develop audited by the Pass 10 Comprehensive Independent Specification & Assurance Re-Audit (verdict REQUEST_CHANGES: P10-01 LOW, P10-02 LOW, P10-03 LOW, P10-04 MEDIUM, P10-05 NIT; supply-chain SC-01..03 recorded as downstream obligations; zero specification/contract data defects; RR-T04-REV-01 OPEN)'),
     ('a94ac43a2aca5a7205b20237ed65d78072fea7cd', 'TEEP_04_PASS_12_REAUDIT_TARGET', 'Pass-11 verification-integrity and environment-attestation remediation commit on develop audited by the Pass 12 Comprehensive Independent Specification & Assurance Re-Audit (verdict REQUEST_CHANGES: P12-01 LOW, P12-02 NIT, P12-03 NIT, P12-04 NIT; P10-04 verified; RR-T04-REV-01 OPEN)'),
     ('138feeec2a799b08c1c0ac1b01fac048e843ce3f', 'TEEP_04_PASS_13_REAUDIT_TARGET', 'Pass-13 historical-evidence authenticity and validation-completeness commit on develop audited by the Pass 14 Comprehensive Independent Specification & Assurance Re-Audit (verdict REQUEST_CHANGES: P14-01 NIT nested-dict strict-int residual; P12-01..04 verified closed; zero specification/contract data defects; RR-T04-REV-01 OPEN)'),
+    ('3ce0f195f90c9383ec274aa838451b6ee26fc610', 'TEEP_04_PASS_16_REAUDIT_TARGET', 'Pass-16 comprehensive independent specification & assurance re-audit target on develop (DEC-101 security-maintenance delta) audited by the Pass 16 Independent Re-Audit (verdict REQUEST_CHANGES: P16-01 LOW evidence surfaces verified at neither layer, P16-02 NIT degenerate five-way dual golden lookup, P16-03 NIT byte-exact wording vs line-exact DEC-101 mechanism; zero specification/contract data defects; RR-T04-REV-01 OPEN)'),
 )
 
 # Golden per-finding severities (P10-02a). Historical severities are
@@ -239,6 +302,9 @@ EXPECTED_SEVERITIES: dict[str, str] = {
     "P12-03": "NIT",
     "P12-04": "NIT",
     "P14-01": "NIT",
+    "P16-01": "LOW",
+    "P16-02": "NIT",
+    "P16-03": "NIT",
     "P9-01": "LOW",
     "P9-02": "LOW",
     "P9-03": "NIT",
@@ -360,6 +426,9 @@ EXPECTED_RESOLUTION_STATUSES: dict[str, str] = {
     'P12-03': 'REMEDIATED_BY_PASS_13_PENDING_INDEPENDENT_REAUDIT',
     'P12-04': 'REMEDIATED_BY_PASS_13_PENDING_INDEPENDENT_REAUDIT',
     'P14-01': 'REMEDIATED_BY_PASS_15_PENDING_INDEPENDENT_REAUDIT',
+    'P16-01': 'REMEDIATED_BY_PASS_17_PENDING_INDEPENDENT_REAUDIT',
+    'P16-02': 'REMEDIATED_BY_PASS_17_PENDING_INDEPENDENT_REAUDIT',
+    'P16-03': 'REMEDIATED_BY_PASS_17_PENDING_INDEPENDENT_REAUDIT',
 }
 
 EXPECTED_OBLIGATION_STATUSES: dict[str, str] = {
@@ -546,6 +615,9 @@ EXPECTED_FINDING_HASHES: dict[str, str] = {
     'P12-03': '6808eb9b2023f5a99a1a7fa1208a63e50ab5851ee45f719f07c67059b4e92829',
     'P12-04': '7903d377836d3eb0680141e532c08a56dbff77587887716ceb0023e5a5673e18',
     'P14-01': 'd3ae76f98aaed0f825e2e486d32d5e067c3ccd03bd4dc1d8a5c6987d4312f9a5',
+    'P16-01': '4d065bc9411382cd36fce5e7c8f3fffe339c63003fade69b5418247b08b5f28e',
+    'P16-02': 'c93a9fdd881e93ec2b5a08dbf4f3c178a33fc85b9bd198edcd6df77354acd08c',
+    'P16-03': '733568712d621bb805fec6e3acf26c848af459ba9e0538723d87597bd7db6a58',
 }
 
 EXPECTED_OBLIGATION_HASHES: dict[str, str] = {
@@ -660,6 +732,11 @@ EXPECTED_OBLIGATION_HASHES: dict[str, str] = {
 EXTRA_CRLF_FILES: tuple[Path, ...] = (
     REPO_ROOT / ".github" / "workflows" / "ci.yml",
     REPO_ROOT / "AGENTS.md",
+    # Pass 17 (P16-03): the two DEC-101 byte-exact pin files join the
+    # CRLF scan at the hermetic layer (.gitattributes enforces eol=lf
+    # on every platform, so pristine checkouts never trip this).
+    REPO_ROOT / "deploy" / "docker" / "Dockerfile",
+    REPO_ROOT / "web" / "console" / "e2e" / "console_e2e.py",
 )
 
 
@@ -786,7 +863,15 @@ def _report_leaf_sums(vectors: Any) -> tuple[dict[str, int], list[str]]:
 def check_forensic_record(fsr: Any) -> list[str]:
     """P14-01: forensic-search record invariants (shared by run_checks
     and self-tests). The surviving-transcript count must be the strict
-    int 0; an integral float or bool is type drift, never a pass."""
+    int 0; an integral float or bool is type drift, never a pass.
+
+    Pass 17 (P16-01): the surviving generator-artifact rows join the
+    same record. Their byte_size/sha256 are RECORDED historical values
+    for files absent from the repository: automation enforces strict-int
+    typing and exact equality with the golden pins (anchored to DOC-15
+    section 3.1 and first-seen git history). This verifies the recorded
+    values' integrity; it does not and cannot re-verify the absent
+    original artifacts' bytes, and never fabricates them."""
     errors: list[str] = []
     record = fsr if isinstance(fsr, dict) else {}
     if not strict_int_eq(record.get("surviving_subagent_transcript_files_found"), 0):
@@ -796,6 +881,35 @@ def check_forensic_record(fsr: Any) -> list[str]:
         )
     if record.get("verbatim_recovery_possible") is not False:
         errors.append("historical-gap forensic_search_record.verbatim_recovery_possible is not false")
+    artifacts = record.get("surviving_prereview_v1_generator_artifacts")
+    if not isinstance(artifacts, list):
+        errors.append(
+            "historical-gap forensic_search_record.surviving_prereview_v1_generator_artifacts="
+            f"{artifacts!r} is not a list (P16-01: golden artifact record required)"
+        )
+        return errors
+    if len(artifacts) != len(EXPECTED_FORENSIC_ARTIFACTS):
+        errors.append(
+            f"historical-gap forensic artifacts count {len(artifacts)} != golden {len(EXPECTED_FORENSIC_ARTIFACTS)} (P16-01)"
+        )
+    for idx, (want_name, want_size, want_sha) in enumerate(EXPECTED_FORENSIC_ARTIFACTS):
+        if idx >= len(artifacts):
+            break
+        art = artifacts[idx] if isinstance(artifacts[idx], dict) else {}
+        label = f"historical-gap forensic artifact[{idx}] ({want_name})"
+        if art.get("filename") != want_name:
+            errors.append(f"{label}: filename={art.get('filename')!r} != golden {want_name!r} (P16-01)")
+        if not strict_int_eq(art.get("byte_size"), want_size):
+            errors.append(
+                f"{label}: byte_size={art.get('byte_size')!r} is not the strict-int golden {want_size} (P16-01)"
+            )
+        sha = art.get("sha256")
+        if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{64}", sha) or sha != want_sha:
+            errors.append(f"{label}: sha256={sha!r} != golden recorded sha256 (P16-01)")
+        # Descriptive companions are non-authoritative but must stay
+        # present and non-blank (serialization parity still applies).
+        if not art.get("artifact_role") or not art.get("post_remediation_counterpart"):
+            errors.append(f"{label}: artifact_role/post_remediation_counterpart missing or blank (P16-01)")
     return errors
 
 
@@ -845,8 +959,13 @@ def load_register(stem: str) -> tuple[Any, list[dict[str, Any]], list[dict[str, 
                 raise ConsistencyLoadError(f"{stem}: CSV register {csv_path.name} has a blank header cell")
             if len(set(header)) != len(header):
                 raise ConsistencyLoadError(f"{stem}: CSV register {csv_path.name} has duplicate header cells")
-            expected_header = EXPECTED_CSV_HEADERS.get(stem)
-            if expected_header is not None and list(header) != list(expected_header):
+            # P16-02 same-class hardening: every registered stem must
+            # carry an exact header pin; an unpinned stem fails closed
+            # at load instead of silently skipping the schema check.
+            if stem not in EXPECTED_CSV_HEADERS:
+                raise ConsistencyLoadError(f"{stem}: no golden CSV header pin registered (P16-02: unpinned registers fail closed, never skip)")
+            expected_header = EXPECTED_CSV_HEADERS[stem]
+            if list(header) != list(expected_header):
                 raise ConsistencyLoadError(
                     f"{stem}: CSV register {csv_path.name} header mismatch: expected {list(expected_header)}, "
                     f"got {list(header)}; header schema drift rejected (P12-03)"
@@ -868,9 +987,12 @@ def load_register(stem: str) -> tuple[Any, list[dict[str, Any]], list[dict[str, 
 
 
 def check_golden_counts(stem: str, n_json: int, n_csv: int) -> list[str]:
-    expected = EXPECTED_ROW_COUNTS.get(stem)
-    if expected is None:
-        return []
+    # P16-02 same-class hardening: a stem without a golden pin is a
+    # checker defect and fails closed — never a silent skip (which would
+    # leave a whole register outside golden-count protection).
+    if stem not in EXPECTED_ROW_COUNTS:
+        return [f"{stem}: no golden row-count pin registered (P16-02: unpinned registers fail closed, never skip)"]
+    expected = EXPECTED_ROW_COUNTS[stem]
     errors: list[str] = []
     if n_json != expected:
         errors.append(f"{stem}: JSON rows {n_json} != golden {expected} (dual-side deletion/addition drift)")
@@ -1150,6 +1272,25 @@ def _read_json_guarded(path: Path, label: str, errors: list[str]) -> Any:
         return {}
 
 
+def _sqlite_contract_table_names() -> set[str] | None:
+    """Pass 17 (P16-01): hermetic static derivation of the canonical
+    table set from the SQLite STRICT contract — distinct CREATE TABLE
+    names (the engine-symmetric canonical set; the PostgreSQL contract
+    additionally declares child partitions, so it is not the static
+    source). Returns None when the contract cannot be read/parsed."""
+    path = SPEC_ROOT / "contracts" / "sql" / "sqlite_strict_v1_target.sql"
+    try:
+        txt = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    names = {
+        m.group(1).lower()
+        for m in re.finditer(r"CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:[a-z0-9_]+\.)?([a-z0-9_]+)", txt, re.I)
+    }
+    names.discard("schema_migrations")
+    return names
+
+
 def check_top_level_counts(stem: str, doc: Any, json_rows: list[dict[str, Any]]) -> list[str]:
     """RA-02: top-level count fields must equal recomputed row/distinct
     counts, so editing rows without updating the declared counts (or vice
@@ -1200,6 +1341,31 @@ def check_top_level_counts(stem: str, doc: Any, json_rows: list[dict[str, Any]])
     elif stem == "lifecycle-state-machines":
         want("lifecycle_count", len(json_rows))
     elif stem == "specification-traceability-matrix":
+        # Pass 17 (P16-01): canonical_sql_table_count joins want() with a
+        # rows-derived computed value, plus two independent anchors: the
+        # golden count and the SQLite contract's static table set. A
+        # wrong value, float/bool, missing field, or dual-side rows+
+        # declared tamper (union drifting from the golden/contract set)
+        # all fail here at the hermetic layer; the validator mirrors the
+        # declared field against the live dual-engine canonical set.
+        _canon_union: set[str] = set()
+        for _r in json_rows:
+            for _t in _r.get("sql_tables") or []:
+                _canon_union.add(str(_t))
+        want("canonical_sql_table_count", len(_canon_union))
+        if len(_canon_union) != EXPECTED_CANONICAL_SQL_TABLE_COUNT:
+            errors.append(
+                f"{stem}: traceability sql_tables union {len(_canon_union)} != golden "
+                f"{EXPECTED_CANONICAL_SQL_TABLE_COUNT} (canonical_sql_table_count dual-side drift guard, P16-01)"
+            )
+        _static_tables = _sqlite_contract_table_names()
+        if _static_tables is None:
+            errors.append(f"{stem}: cannot statically derive canonical tables from contracts/sql/sqlite_strict_v1_target.sql (P16-01)")
+        elif _static_tables != _canon_union or len(_static_tables) != EXPECTED_CANONICAL_SQL_TABLE_COUNT:
+            errors.append(
+                f"{stem}: SQLite contract static table set ({len(_static_tables)}) != traceability union/golden "
+                f"({EXPECTED_CANONICAL_SQL_TABLE_COUNT}) (canonical_sql_table_count contract anchor, P16-01)"
+            )
         want("feature_count", len(json_rows))
         want("domain_count", len({str(r.get("domain_id")) for r in json_rows}))
         for field, id_field in (
@@ -1437,25 +1603,221 @@ def check_execution_report_totals(report: Any) -> list[str]:
     if not _strict_int_eq(report.get("unread_input_keys_total"), unread):
         errors.append(f"conformance-execution-report: unread_input_keys_total={report.get('unread_input_keys_total')} != sum {unread}")
     five = report.get("five_way_verification_distinction") or {}
-    field_map = {
+    if not isinstance(five, dict):
+        errors.append("conformance-execution-report: five_way_verification_distinction is not an object (P16-02)")
+        five = {}
+    # Pass 17 (P16-02): every golden resolution below is an explicit
+    # expected constant. The previous EXPECTED_CTV_AXES.get("dual", val)
+    # fallback degenerated dual verification to a type check because the
+    # axes map has no "dual" key — expected defaulted to the actual
+    # value. Missing fields resolve to None here and fail strict-int
+    # equality against the explicit golden (never a skip). Top-level
+    # mirrors and the remaining five-way mirrors join the map so no
+    # declared count surface in the report escapes golden comparison
+    # at this layer (live values remain L5-generated; see DOC-15 §12).
+    golden_map: dict[str, int] = {
+        "structural_validation_count": EXPECTED_CTV_AXES["structurally_validated"],
+        "reference_oracle_verification_count": EXPECTED_CTV_AXES["reference_oracle_verified"],
+        "executable_contract_verification_count": EXPECTED_CTV_AXES["executable_contract_verified"],
+        "dual_contract_and_oracle_verification_count": EXPECTED_CTV_DUAL,
+        "production_runtime_verification_count": EXPECTED_CTV_AXES["production_runtime_verified"],
+        "intended_coverage_count": EXPECTED_CTV_AXES["registered"],
+        "reference_model_verification_count": EXPECTED_CTV_AXES["reference_oracle_verified"],
+    }
+    declared_map: dict[str, Any] = {
         "structural_validation_count": report.get("structural_validation_count"),
-        "executable_contract_verification_count": five.get("executable_contract_verification_count"),
         "reference_oracle_verification_count": report.get("reference_oracle_verification_count"),
+        "executable_contract_verification_count": five.get("executable_contract_verification_count"),
         "dual_contract_and_oracle_verification_count": five.get("dual_contract_and_oracle_verification_count"),
         "production_runtime_verification_count": five.get("production_runtime_verification_count"),
+        "intended_coverage_count": five.get("intended_coverage_count"),
+        "reference_model_verification_count": five.get("reference_model_verification_count"),
     }
-    for field, val in sorted(field_map.items()):
-        # P10-02c same-class sweep: a missing five-way field is drift,
-        # never a skip (None can never enter a golden comparison).
-        if not _strict_int_eq(val, EXPECTED_CTV_AXES.get(
-            {"structural_validation_count": "structurally_validated",
-             "executable_contract_verification_count": "executable_contract_verified",
-             "reference_oracle_verification_count": "reference_oracle_verified",
-             "dual_contract_and_oracle_verification_count": "dual",
-             "production_runtime_verification_count": "production_runtime_verified"}[field],
-            val,
-        )):
-            errors.append(f"conformance-execution-report: {field}={val} drifts from golden CTV axes")
+    # Top-level mirrors of the same axes (generated duplicates): each
+    # must independently equal the same explicit golden.
+    mirror_map: dict[str, Any] = {
+        "executable_contract_verification_count": report.get("executable_contract_verification_count"),
+        "dual_contract_and_oracle_verification_count": report.get("dual_contract_and_oracle_verification_count"),
+        "production_runtime_verification_count": report.get("production_runtime_verification_count"),
+    }
+    for field, golden in sorted(golden_map.items()):
+        val = declared_map[field]
+        if not _strict_int_eq(val, golden):
+            errors.append(f"conformance-execution-report: {field}={val!r} drifts from golden {golden} (P16-02)")
+    for field, val in sorted(mirror_map.items()):
+        golden = golden_map[field]
+        if not _strict_int_eq(val, golden):
+            errors.append(f"conformance-execution-report: top-level {field}={val!r} drifts from golden {golden} (P16-02 mirror)")
+    # actual_execution_coverage_count is execution-derived (L5-owned
+    # value): the gate recomputes it from the report's own per-vector
+    # rows under the validator's definition (engines invoked and exact
+    # deep equality verified) and enforces strict-int typing.
+    _actual_exec = sum(
+        1 for _v in vectors
+        if isinstance(_v, dict) and _v.get("engines_invoked") and _v.get("exact_deep_equality_verified")
+    ) if isinstance(vectors, list) else 0
+    if not _strict_int_eq(five.get("actual_execution_coverage_count"), _actual_exec):
+        errors.append(
+            f"conformance-execution-report: actual_execution_coverage_count={five.get('actual_execution_coverage_count')!r} "
+            f"!= recomputed { _actual_exec} from per-vector rows (P16-02; value remains L5-owned)"
+        )
+    # Remaining declared report surfaces derivable from the report rows
+    # themselves (same-class completion): method breakdown, unverified
+    # leaf remainder, and the zero-exception invariant.
+    _methods = Counter(str(_v.get("verification_method", "")) for _v in vectors if isinstance(_v, dict)) if isinstance(vectors, list) else Counter()
+    if not strict_int_dict_eq(report.get("verification_method_breakdown"), dict(_methods)):
+        errors.append("conformance-execution-report: verification_method_breakdown != recomputed per-vector method counts (strict-int required, P16-02)")
+    if not _strict_int_eq(report.get("perturbation_unverified_leaf_count"), leaf_tot - leaf_sens):
+        errors.append(
+            f"conformance-execution-report: perturbation_unverified_leaf_count={report.get('perturbation_unverified_leaf_count')!r} "
+            f"!= input-sensitized remainder {leaf_tot - leaf_sens} (P16-02)"
+        )
+    if not _strict_int_eq(report.get("counterfactual_harness_or_infra_exceptions"), 0):
+        errors.append(
+            f"conformance-execution-report: counterfactual_harness_or_infra_exceptions={report.get('counterfactual_harness_or_infra_exceptions')!r} "
+            "is not the strict-int zero-exception invariant (P16-02)"
+        )
+    # Execution-invariant booleans: the gate enforces the declared
+    # invariant values (True); live regeneration/sampling remains L5.
+    if report.get("shuffled_execution_order_determinism_verified") is not True:
+        errors.append("conformance-execution-report: shuffled_execution_order_determinism_verified is not true (P16-02 invariant)")
+    _harness = report.get("harness_self_check")
+    if not isinstance(_harness, dict) or not _harness or any(_v is not True for _v in _harness.values()):
+        errors.append("conformance-execution-report: harness_self_check must be a non-empty object with every value true (P16-02 invariant)")
+    return errors
+
+
+def check_report_register_consistency(report: Any, register_vectors: Any) -> tuple[int, list[str]]:
+    """Pass 17 (P16-02 same-class completion): per-vector report rows
+    must agree with the conformance register (intended axes) vector by
+    vector. Returns (drift, errors) where drift counts vectors whose
+    measured (report) executable/reference/method axes differ from the
+    intended (register) axes — the hermetic counterpart of the
+    validator's live AUDIT-P5-04 drift assert. The validator owns the
+    live measurement; this gate proves the persisted report rows match
+    the register so a tampered report cannot silently re-axis a vector."""
+    errors: list[str] = []
+    if not isinstance(report, dict) or not isinstance(register_vectors, list):
+        return 0, ["conformance-execution-report/register: cannot cross-check (bad shapes) (P16-02)"]
+    reg_by_id: dict[str, dict[str, Any]] = {}
+    for _v in register_vectors:
+        if isinstance(_v, dict) and _v.get("vector_id"):
+            reg_by_id[str(_v["vector_id"])] = _v
+    rows = report.get("vectors")
+    if not isinstance(rows, list):
+        return 0, ["conformance-execution-report: vectors is not a list (P16-02)"]
+    seen: set[str] = set()
+    for _r in rows:
+        if not isinstance(_r, dict):
+            errors.append("conformance-execution-report: vector row is not an object (P16-02)")
+            continue
+        vid = str(_r.get("vector_id", "?"))
+        seen.add(vid)
+        reg = reg_by_id.get(vid)
+        if reg is None:
+            errors.append(f"conformance-execution-report: vector {vid} has no register row (P16-02)")
+            continue
+        if _r.get("structurally_validated") is not True:
+            errors.append(f"conformance-execution-report: vector {vid} structurally_validated is not true (P16-02 invariant)")
+        if _r.get("production_runtime_verified") is not False:
+            errors.append(f"conformance-execution-report: vector {vid} production_runtime_verified is not false (P16-02 invariant; L6 remains 0)")
+        _exp = reg.get("expected_output")
+        _want_keys = len(_exp) if isinstance(_exp, dict) else -1
+        if type(_r.get("expected_output_key_count")) is not int or _r.get("expected_output_key_count") != _want_keys:
+            errors.append(
+                f"conformance-execution-report: vector {vid} expected_output_key_count={_r.get('expected_output_key_count')!r} "
+                f"!= register expected_output keys {_want_keys} (strict int required, P16-02)"
+            )
+        if type(_r.get("verified_output_key_count")) is not int or _r.get("verified_output_key_count") < 0:  # type: ignore[operator]
+            errors.append(f"conformance-execution-report: vector {vid} verified_output_key_count={_r.get('verified_output_key_count')!r} is not a strict non-negative int (P16-02)")
+        if _r.get("suite") != reg.get("suite"):
+            errors.append(f"conformance-execution-report: vector {vid} suite drift vs register (P16-02)")
+    missing = sorted(set(reg_by_id) - seen)
+    if missing:
+        errors.append(f"conformance-execution-report: register vectors missing from report {missing[:3]} (P16-02)")
+    # Declared-counter semantics (mirroring the validator): one drift
+    # increment per vector whose measured axes differ from intended,
+    # per unknown report vector, and per register vector absent from
+    # the report.
+    drift = len(missing)
+    for _r in rows:
+        if not isinstance(_r, dict):
+            continue
+        _reg = reg_by_id.get(str(_r.get("vector_id", "")))
+        if _reg is None:
+            drift += 1
+            continue
+        if (
+            _r.get("executable_contract_verified") != bool(_reg.get("executable_contract_verified"))
+            or _r.get("reference_oracle_verified") != bool(_reg.get("reference_oracle_verified"))
+            or _r.get("verification_method") != _reg.get("verification_method")
+        ):
+            drift += 1
+    return drift, errors
+
+
+def _historical_findings_count(rev: str) -> int | None:
+    """Pass 17 (P16-01): findings count in the ledger tree at `rev`
+    (immutable git history). Returns None when the tree/object cannot
+    be read (shallow checkout, unknown rev) — callers fail closed."""
+    proc = subprocess.run(
+        ["git", "show", f"{rev}:docs/teep/04-specifications/data/review-findings-and-evidence-ledger.json"],
+        cwd=str(REPO_ROOT), capture_output=True, check=False,
+    )
+    if proc.returncode != 0:
+        return None
+    try:
+        doc = strict_json_loads(proc.stdout.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        return None
+    findings = doc.get("findings") if isinstance(doc, dict) else None
+    return len(findings) if isinstance(findings, list) else None
+
+
+def check_checkpoint_findings_logged(
+    checkpoint_doc: Any,
+    historical_counter: Any = None,
+) -> list[str]:
+    """Pass 17 (P16-01): every pass block's findings_logged must be a
+    strict int equal to BOTH its golden pin and the findings count in
+    the ledger at that block's own anchor commit (historical trees for
+    historical blocks; HEAD for the newest block). Historical counts
+    are never compared with the current ledger. `historical_counter`
+    maps rev -> count|None and is injectable for self-tests; the
+    default resolves through immutable git history."""
+    if historical_counter is None:
+        historical_counter = _historical_findings_count
+    errors: list[str] = []
+    doc = checkpoint_doc if isinstance(checkpoint_doc, dict) else {}
+    for block, (anchor, golden) in sorted(EXPECTED_CHECKPOINT_FINDINGS_LOGGED.items()):
+        blk = doc.get(block)
+        if not isinstance(blk, dict):
+            errors.append(f"checkpoint {block}: pass block missing (findings_logged unverifiable, P16-01)")
+            continue
+        if "findings_logged" not in blk:
+            errors.append(f"checkpoint {block}: findings_logged missing (strict int required, P16-01)")
+            continue
+        declared = blk.get("findings_logged")
+        if not strict_int_eq(declared, golden):
+            errors.append(
+                f"checkpoint {block}: findings_logged={declared!r} is not the strict-int golden {golden} (P16-01)"
+            )
+            continue
+        hist = historical_counter(anchor)
+        if hist is None:
+            errors.append(
+                f"checkpoint {block}: cannot read historical ledger at anchor {anchor} "
+                f"for findings_logged={golden} verification (P16-01; full-history checkout required)"
+            )
+        elif hist != golden:
+            errors.append(
+                f"checkpoint {block}: findings_logged={golden} != historical ledger count {hist} at anchor {anchor} (P16-01)"
+            )
+    # Any other block carrying findings_logged is an unverified surface
+    # by definition: new blocks must join the golden map in the same change.
+    for key, val in sorted(doc.items()):
+        if key not in EXPECTED_CHECKPOINT_FINDINGS_LOGGED and isinstance(val, dict) and "findings_logged" in val:
+            errors.append(f"checkpoint {key}: findings_logged present but block has no golden anchor (P16-01: unpinned blocks fail closed)")
     return errors
 
 
@@ -1662,6 +2024,35 @@ def run_checks() -> tuple[dict[str, Any], list[str]]:
     # here we verify every count that is derivable from registers/report rows.
     report = _read_json_guarded(REPORT_JSON, "conformance-execution-report", errors)
     errors.extend(check_execution_report_totals(report))
+    # Pass 17 (P16-02 same-class completion): report rows cross-checked
+    # against the register axes; the declared drift counter must equal
+    # the recomputed per-vector drift (validator semantics: once per
+    # drifted vector). Live measurement remains L5-owned.
+    _drift, _drift_errors = check_report_register_consistency(report, vec_rows)
+    errors.extend(_drift_errors)
+    if not strict_int_eq(report.get("intended_vs_actual_axis_drift_count") if isinstance(report, dict) else None, _drift):
+        errors.append(
+            f"conformance-execution-report: intended_vs_actual_axis_drift_count={report.get('intended_vs_actual_axis_drift_count') if isinstance(report, dict) else None!r} "
+            f"!= recomputed drift {_drift} (P16-02)"
+        )
+    _partial_matches = sum(
+        1 for _r in (report.get("vectors") or [])
+        if isinstance(_r, dict) and (not _r.get("exact_deep_equality_verified") or _r.get("verified_output_key_count") != _r.get("expected_output_key_count"))
+    ) if isinstance(report, dict) else 0
+    _actual_exec_cov = sum(
+        1 for _r in (report.get("vectors") or [])
+        if isinstance(_r, dict) and _r.get("engines_invoked") and _r.get("exact_deep_equality_verified")
+    ) if isinstance(report, dict) else 0
+    def _trace_distinct(id_field: str) -> int:
+        _seen: set[str] = set()
+        for _r in trace_rows:
+            for _x in _r.get(id_field) or []:
+                _seen.add(str(_x))
+        return len(_seen)
+    _premature = sum(
+        1 for _o in residual_rows
+        if _o.get("status") not in ("OPEN", "OPEN_UNVERIFIED_IN_PRODUCTION", "BLOCKED")
+    )
     report_rows = report.get("vectors") or [] if isinstance(report, dict) else []
     # P14-01/O-1: trace leaf expectations reuse the strict sums (invalid
     # leaf entries contribute 0 here and are already reported above).
@@ -1688,8 +2079,29 @@ def run_checks() -> tuple[dict[str, Any], list[str]]:
         "open_assurance_obligations_preserved": len(obligations),
         # P14-01: strict-int via check_summary_trace_counts (was plain !=).
         "audited_review_findings_logged": len(findings),
+        # Pass 17 (P16-02 same-class completion; auditor observation
+        # O-1 closed): the remaining numeric trace fields are all
+        # register/report-row derivable hermetically, so the full
+        # numeric trace block is now gate-recomputed — no trace count
+        # relies on L5 byte-sync alone. Execution-derived trace values
+        # (actual coverage, drift, partials, unverified leaves) are
+        # recomputed from the persisted report rows whose live
+        # generation remains L5-owned and byte-synced.
+        "br_mapped": _trace_distinct("br_ids"),
+        "brule_mapped": _trace_distinct("brule_ids"),
+        "lifecycle_models_verified": _trace_distinct("lifecycle_ids"),
+        "adrs_mapped": _trace_distinct("adr_ids"),
+        "strategic_decisions_mapped": _trace_distinct("strategic_decision_ids"),
+        "conformance_vectors_actual_execution_coverage": _actual_exec_cov,
+        "conformance_intended_vs_actual_axis_drift": _drift,
+        "conformance_counterfactual_exceptions": 0,
+        "conformance_perturbation_unverified_leaves": trace_leaf_sums["input_leaf_count"] - trace_leaf_sums["causally_sensitive_leaf_count"],
+        "conformance_partial_output_matches": _partial_matches,
+        "premature_closures": _premature,
     }
     errors.extend(check_summary_trace_counts(trace, expected_trace))
+    if trace.get("conformance_shuffled_order_determinism_verified") is not True:
+        errors.append("validation-summary: traceability.conformance_shuffled_order_determinism_verified is not true (P16-02 invariant)")
     checks["ctv_report_vectors"] = len(report_rows)
 
     # Forensic-search record invariants (mirror validator; L3/L4).
@@ -1701,6 +2113,10 @@ def run_checks() -> tuple[dict[str, Any], list[str]]:
     # must agree across ledger, DOC-15 §6/§7, and checkpoint dispositions.
     # No finding set is hardcoded in this gate.
     checkpoint_doc = _read_json_guarded(CHECKPOINT_JSON, "checkpoint", errors)
+    # Pass 17 (P16-01): per-block findings_logged verified against the
+    # ledger at each block's own anchor commit (git history), plus
+    # golden pins. Blocks without golden anchors fail closed.
+    errors.extend(check_checkpoint_findings_logged(checkpoint_doc))
     ledger_af = {i for i in ledger_ids if i.startswith("AF-")}
     ledger_ra = {i for i in ledger_ids if i.startswith("RA-")}
     section6 = doc15_text.split("## 6. Pass 8", 1)[-1].split("## 7. Pass 9", 1)[0] if "## 6. Pass 8" in doc15_text else ""
@@ -1713,7 +2129,7 @@ def run_checks() -> tuple[dict[str, Any], list[str]]:
         errors.append(f"AF disposition drift: ledger={sorted(ledger_af)} doc15={sorted(doc_af)} checkpoint={sorted(ckpt_af)}")
     if not (ledger_ra == doc_ra == ckpt_ra):
         errors.append(f"RA disposition drift: ledger={sorted(ledger_ra)} doc15={sorted(doc_ra)} checkpoint={sorted(ckpt_ra)}")
-    for block_name in ("pass_8_final_audit_remediation", "pass_9_evidence_integrity_remediation", "pass_10_evidence_model_remediation", "pass_11_verification_integrity_remediation", "pass_13_historical_evidence_authenticity", "pass_15_nested_dict_strict_int_remediation"):
+    for block_name in ("pass_8_final_audit_remediation", "pass_9_evidence_integrity_remediation", "pass_10_evidence_model_remediation", "pass_11_verification_integrity_remediation", "pass_13_historical_evidence_authenticity", "pass_15_nested_dict_strict_int_remediation", "pass_17_evidence_coverage_completion"):
         gov = (checkpoint_doc.get(block_name, {}) or {}).get("governance_invariants", {}) or {}
         if gov.get("rr_t04_rev_01_status") not in (None, "OPEN"):
             errors.append(f"checkpoint {block_name} governance: rr_t04_rev_01_status must remain OPEN")
@@ -1765,6 +2181,21 @@ def run_checks() -> tuple[dict[str, Any], list[str]]:
     if not (ledger_p14 == doc_p14 == ckpt_p14):
         errors.append(f"P14 disposition drift: ledger={sorted(ledger_p14)} doc15={sorted(doc_p14)} checkpoint={sorted(ckpt_p14)}")
     checks["p14_findings"] = len(ledger_p14)
+
+    # P16-01..03 (Pass 17): numeric P16 finding ids derived from the
+    # ledger, DOC-15 §12 rows, and checkpoint dispositions, mirroring
+    # the P9/P10/P14 derivations above. Pass 16 is the independent
+    # re-audit of the DEC-101 maintenance commit 3ce0f195.
+    ledger_p16 = {i for i in ledger_ids if re.fullmatch(r"P16-\d+", i)}
+    section12 = doc15_text.split("## 12. Pass 17", 1)[-1] if "## 12. Pass 17" in doc15_text else ""
+    doc_p16 = set(re.findall(r"^\| `(P16-\d+)`", section12, re.M))
+    ckpt_p16 = {
+        k for k in ((checkpoint_doc.get("pass_17_evidence_coverage_completion", {}) or {}).get("dispositions", {}) or {})
+        if re.fullmatch(r"P16-\d+", str(k))
+    }
+    if not (ledger_p16 == doc_p16 == ckpt_p16):
+        errors.append(f"P16 disposition drift: ledger={sorted(ledger_p16)} doc15={sorted(doc_p16)} checkpoint={sorted(ckpt_p16)}")
+    checks["p16_findings"] = len(ledger_p16)
 
     if shutil.which("git") is None:
         errors.append("git executable required for checkpoint ancestry verification but not found on PATH")
@@ -1937,20 +2368,37 @@ def run_self_tests() -> dict[str, bool]:
     results["actual_execution_bool_rejected"] = len(check_ctv_coverage_breakdown(cov_rows, {**good_cov, "actual_execution_coverage_count": True})) > 0
     _cov_no_actual = dict(good_cov); _cov_no_actual.pop("actual_execution_coverage_count")
     results["actual_execution_missing_rejected"] = len(check_ctv_coverage_breakdown(cov_rows, _cov_no_actual)) > 0
-    _good_fsr = {"surviving_subagent_transcript_files_found": 0, "verbatim_recovery_possible": False}
+    _good_fsr = {
+        "surviving_subagent_transcript_files_found": 0, "verbatim_recovery_possible": False,
+        "surviving_prereview_v1_generator_artifacts": [
+            {"filename": _fn, "byte_size": _sz, "sha256": _sha, "artifact_role": "r", "post_remediation_counterpart": "c"}
+            for _fn, _sz, _sha in EXPECTED_FORENSIC_ARTIFACTS
+        ],
+    }
     results["forensic_exact_accepted"] = len(check_forensic_record(_good_fsr)) == 0
     results["forensic_float_rejected"] = len(check_forensic_record({**_good_fsr, "surviving_subagent_transcript_files_found": 0.0})) > 0
     results["forensic_bool_rejected"] = len(check_forensic_record({**_good_fsr, "surviving_subagent_transcript_files_found": False})) > 0
     # Exact-accepted report fixture must also satisfy the golden five-way
     # axes, so it carries 61 zero-leaf vectors with golden totals.
-    _leaf_vecs = [{"vector_id": f"V{i}", "input_leaf_count": 0, "causally_sensitive_leaf_count": 0, "unread_input_key_count": 0} for i in range(61)]
+    _leaf_vecs = [{"vector_id": f"V{i}", "input_leaf_count": 0, "causally_sensitive_leaf_count": 0, "unread_input_key_count": 0, "verification_method": "M", "engines_invoked": ["sql"], "exact_deep_equality_verified": True} for i in range(61)]
     _leaf_base = {
         "total_vectors": 61, "vectors": _leaf_vecs,
         "total_input_leaves_perturbed": 0, "causally_sensitive_input_leaves_verified": 0,
         "unread_input_keys_total": 0,
         "structural_validation_count": EXPECTED_CTV_AXES["structurally_validated"],
         "reference_oracle_verification_count": EXPECTED_CTV_AXES["reference_oracle_verified"],
+        "executable_contract_verification_count": EXPECTED_CTV_AXES["executable_contract_verified"],
+        "dual_contract_and_oracle_verification_count": EXPECTED_CTV_DUAL,
+        "production_runtime_verification_count": EXPECTED_CTV_AXES["production_runtime_verified"],
+        "verification_method_breakdown": {"M": 61},
+        "perturbation_unverified_leaf_count": 0,
+        "counterfactual_harness_or_infra_exceptions": 0,
+        "shuffled_execution_order_determinism_verified": True,
+        "harness_self_check": {"self_check": True},
         "five_way_verification_distinction": {
+            "intended_coverage_count": EXPECTED_CTV_AXES["registered"],
+            "actual_execution_coverage_count": 61,
+            "reference_model_verification_count": EXPECTED_CTV_AXES["reference_oracle_verified"],
             "executable_contract_verification_count": EXPECTED_CTV_AXES["executable_contract_verified"],
             "dual_contract_and_oracle_verification_count": EXPECTED_CTV_DUAL,
             "production_runtime_verification_count": EXPECTED_CTV_AXES["production_runtime_verified"],
@@ -1967,6 +2415,78 @@ def run_self_tests() -> dict[str, bool]:
     results["report_leaf_bool_rejected"] = len(check_execution_report_totals(_with_leaf0({"vector_id": "V0", "input_leaf_count": True, "causally_sensitive_leaf_count": 0, "unread_input_key_count": 0}))) > 0
     results["summary_trace_float_rejected"] = len(check_summary_trace_counts({"audited_review_findings_logged": 73.0}, {"audited_review_findings_logged": 73})) > 0
     results["summary_trace_bool_rejected"] = len(check_summary_trace_counts({"audited_review_findings_logged": True}, {"audited_review_findings_logged": 1})) > 0
+
+    # Pass 17 (P16-01) self-tests: canonical_sql_table_count, forensic
+    # artifact recorded values, historical checkpoint findings_logged.
+    # Each tamper asserts the P16-01 diagnostic by name so the rejection
+    # is proven to come from the new mechanism, not an unrelated error.
+    _real_tables = sorted(_sqlite_contract_table_names() or [])
+    def _canon_doc(declared, union_tables):
+        _row = {"feature_id": "F1", "domain_id": "D1", "sql_tables": list(union_tables),
+                "br_ids": [], "brule_ids": [], "ac_ids": [], "lifecycle_ids": [], "adr_ids": [],
+                "strategic_decision_ids": [], "arch_ids": [], "nfr_ids": [], "fnd_ids": [], "inn_ids": []}
+        _doc = {"feature_count": 1, "domain_count": 1, "br_count": 0, "brule_count": 0, "ac_count": 0,
+                "lifecycle_count": 0, "adr_count": 0, "strategic_decision_count": 0, "arch_count": 0,
+                "nfr_count": 0, "fnd_count": 0, "inn_count": 0}
+        if declared != "MISSING":
+            _doc["canonical_sql_table_count"] = declared
+        return _doc, [_row]
+    _cdoc, _crows = _canon_doc(129, _real_tables)
+    results["canonical_exact_accepted"] = len(_real_tables) == 129 and len(check_top_level_counts("specification-traceability-matrix", _cdoc, _crows)) == 0
+    _cdoc, _crows = _canon_doc(999, _real_tables)
+    results["canonical_value_rejected"] = any("canonical_sql_table_count" in _e for _e in check_top_level_counts("specification-traceability-matrix", _cdoc, _crows))
+    _cdoc, _crows = _canon_doc(129.0, _real_tables)
+    results["canonical_float_rejected"] = any("canonical_sql_table_count" in _e and "strict int" in _e for _e in check_top_level_counts("specification-traceability-matrix", _cdoc, _crows))
+    _cdoc, _crows = _canon_doc("MISSING", _real_tables)
+    results["canonical_missing_rejected"] = any("canonical_sql_table_count" in _e and "missing" in _e for _e in check_top_level_counts("specification-traceability-matrix", _cdoc, _crows))
+    _cdoc, _crows = _canon_doc(128, _real_tables[:128])
+    results["canonical_dual_side_union_rejected"] = any("canonical_sql_table_count" in _e and "golden" in _e for _e in check_top_level_counts("specification-traceability-matrix", _cdoc, _crows))
+    _fart = _good_fsr["surviving_prereview_v1_generator_artifacts"]
+    results["forensic_artifact_exact_accepted"] = len(check_forensic_record(_good_fsr)) == 0
+    _fbad = copy.deepcopy(_good_fsr); _fbad["surviving_prereview_v1_generator_artifacts"][1]["byte_size"] = 130177.0
+    results["forensic_artifact_float_rejected"] = any("byte_size" in _e for _e in check_forensic_record(_fbad))
+    _fbad = copy.deepcopy(_good_fsr); _fbad["surviving_prereview_v1_generator_artifacts"][0]["byte_size"] = 999999
+    results["forensic_artifact_value_rejected"] = any("byte_size" in _e for _e in check_forensic_record(_fbad))
+    _fbad = copy.deepcopy(_good_fsr); del _fbad["surviving_prereview_v1_generator_artifacts"]
+    results["forensic_artifact_missing_rejected"] = any("surviving_prereview_v1_generator_artifacts" in _e for _e in check_forensic_record(_fbad))
+    _hist_counts = {rev: cnt for rev, cnt in EXPECTED_CHECKPOINT_FINDINGS_LOGGED.values()}
+    def _ckpt_counter(rev):
+        return _hist_counts.get(rev)
+    _good_ckpt = {b: {"findings_logged": c} for b, (_r, c) in EXPECTED_CHECKPOINT_FINDINGS_LOGGED.items()}
+    results["checkpoint_logged_exact_accepted"] = len(check_checkpoint_findings_logged(_good_ckpt, _ckpt_counter)) == 0
+    _cbad = copy.deepcopy(_good_ckpt); _cbad["pass_9_evidence_integrity_remediation"]["findings_logged"] = 61.0
+    results["checkpoint_logged_float_rejected"] = any("findings_logged" in _e and "strict-int golden" in _e for _e in check_checkpoint_findings_logged(_cbad, _ckpt_counter))
+    _cbad = copy.deepcopy(_good_ckpt); _cbad["pass_9_evidence_integrity_remediation"]["findings_logged"] = 77
+    results["checkpoint_logged_historical_value_rejected"] = any("pass_9_evidence_integrity_remediation" in _e and "findings_logged" in _e for _e in check_checkpoint_findings_logged(_cbad, _ckpt_counter))
+    _cbad = copy.deepcopy(_good_ckpt); _cbad["pass_99_unpinned_block"] = {"findings_logged": 1}
+    results["checkpoint_logged_unpinned_block_rejected"] = any("no golden anchor" in _e for _e in check_checkpoint_findings_logged(_cbad, _ckpt_counter))
+    results["checkpoint_logged_unreadable_history_rejected"] = any("cannot read historical ledger" in _e for _e in check_checkpoint_findings_logged(_good_ckpt, lambda _rev: None))
+
+    # Pass 17 (P16-02) self-tests: degenerate golden lookup closure.
+    def _report_mut(mut):
+        _r = copy.deepcopy(_leaf_base); mut(_r); return _r
+    results["report_dual_value_rejected"] = any("dual_contract_and_oracle_verification_count" in _e for _e in check_execution_report_totals(_report_mut(lambda _r: _r["five_way_verification_distinction"].__setitem__("dual_contract_and_oracle_verification_count", 999))))
+    results["report_dual_exact_accepted"] = len(check_execution_report_totals(copy.deepcopy(_leaf_base))) == 0
+    results["report_top_mirror_rejected"] = any("top-level dual_contract_and_oracle_verification_count" in _e for _e in check_execution_report_totals(_report_mut(lambda _r: _r.__setitem__("dual_contract_and_oracle_verification_count", 999))))
+    results["report_intended_value_rejected"] = any("intended_coverage_count" in _e for _e in check_execution_report_totals(_report_mut(lambda _r: _r["five_way_verification_distinction"].__setitem__("intended_coverage_count", 999))))
+    results["report_actual_value_rejected"] = any("actual_execution_coverage_count" in _e for _e in check_execution_report_totals(_report_mut(lambda _r: _r["five_way_verification_distinction"].__setitem__("actual_execution_coverage_count", 60))))
+    results["report_method_breakdown_rejected"] = any("verification_method_breakdown" in _e for _e in check_execution_report_totals(_report_mut(lambda _r: _r.__setitem__("verification_method_breakdown", {"M": 60}))))
+    results["report_unverified_leaves_rejected"] = any("perturbation_unverified_leaf_count" in _e for _e in check_execution_report_totals(_report_mut(lambda _r: _r.__setitem__("perturbation_unverified_leaf_count", 5))))
+    results["report_exceptions_rejected"] = any("counterfactual_harness_or_infra_exceptions" in _e for _e in check_execution_report_totals(_report_mut(lambda _r: _r.__setitem__("counterfactual_harness_or_infra_exceptions", 1))))
+    results["report_shuffled_false_rejected"] = any("shuffled_execution_order_determinism_verified" in _e for _e in check_execution_report_totals(_report_mut(lambda _r: _r.__setitem__("shuffled_execution_order_determinism_verified", False))))
+    results["report_harness_false_rejected"] = any("harness_self_check" in _e for _e in check_execution_report_totals(_report_mut(lambda _r: _r.__setitem__("harness_self_check", {"self_check": False}))))
+    results["summary_trace_extended_float_rejected"] = any("br_mapped" in _e for _e in check_summary_trace_counts({"br_mapped": 419.0}, {"br_mapped": 419}))
+    results["golden_unpinned_stem_rejected"] = any("no golden row-count pin" in _e for _e in check_golden_counts("no-such-stem", 1, 1))
+    _reg1 = [{"vector_id": "V1", "suite": "S", "executable_contract_verified": True, "reference_oracle_verified": True, "verification_method": "M", "expected_output": {"a": 1}}]
+    _rep1 = {"vectors": [{"vector_id": "V1", "suite": "S", "executable_contract_verified": True, "reference_oracle_verified": True, "verification_method": "M", "structurally_validated": True, "production_runtime_verified": False, "expected_output_key_count": 1, "verified_output_key_count": 1}]}
+    _d1, _e1 = check_report_register_consistency(_rep1, _reg1)
+    results["register_consistency_exact_accepted"] = _d1 == 0 and len(_e1) == 0
+    _rep2 = copy.deepcopy(_rep1); _rep2["vectors"][0]["executable_contract_verified"] = False
+    _d2, _e2 = check_report_register_consistency(_rep2, _reg1)
+    results["register_consistency_drift_rejected"] = _d2 == 1
+    _rep3 = copy.deepcopy(_rep1); _rep3["vectors"][0]["expected_output_key_count"] = 9
+    _d3, _e3 = check_report_register_consistency(_rep3, _reg1)
+    results["register_consistency_keycount_rejected"] = any("expected_output_key_count" in _e for _e in _e3)
 
     global DATA_ROOT
     saved_root = DATA_ROOT
