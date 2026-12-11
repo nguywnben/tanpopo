@@ -119,6 +119,21 @@ def _load_libpq() -> ctypes.CDLL:
     return lib
 
 
+def with_default_connect_timeout(dsn: str, seconds: int = 5) -> str:
+    """Pass 15 (Pass 12/14 observation O-6): bound connection attempts.
+
+    A DSN without an explicit connect_timeout otherwise waits for the
+    operating-system TCP timeout (potentially minutes) before the
+    fail-closed BLOCKER surfaces. Only fills the parameter when absent;
+    an explicit caller value always wins."""
+    if "connect_timeout" in dsn:
+        return dsn
+    if dsn.startswith(("postgres://", "postgresql://")):
+        sep = "&" if "?" in dsn else "?"
+        return f"{dsn}{sep}connect_timeout={seconds}"
+    return f"{dsn} connect_timeout={seconds}"
+
+
 def probe_postgres_dsn(dsn: str) -> tuple[bool, str]:
     """P10-04: real DSN attestation — connect via libpq and require
     server_version_num major == 16 with ICU collations present."""
@@ -126,7 +141,7 @@ def probe_postgres_dsn(dsn: str) -> tuple[bool, str]:
         lib = _load_libpq()
     except OSError as exc:
         return False, f"libpq not loadable ({exc}); install PostgreSQL 16 client/libpq or set TANPOPO_LIBPQ_PATH (DOC-15 §8.3)"
-    conn = lib.PQconnectdb(dsn.encode("utf-8"))
+    conn = lib.PQconnectdb(with_default_connect_timeout(dsn).encode("utf-8"))
     if not conn:
         return False, "PQconnectdb returned NULL handle"
     try:

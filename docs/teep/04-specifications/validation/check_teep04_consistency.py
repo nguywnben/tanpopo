@@ -28,6 +28,13 @@ required execution-report five-way fields, and P10 disposition derivation
 (numeric P10 ids only). Golden maps in this module are the single source
 of truth; validate_teep04.py imports and independently asserts them.
 
+Pass 15 completion (P14-01 + O-1): strict-int typing closed over every
+nested count surface (provenance/method breakdown dicts, coverage
+actual_execution type, forensic surviving count, per-vector report leaf
+fields, summary findings-logged), mirrored by the validator; P14
+finding ids derived across ledger, DOC-15 §11, and checkpoint
+dispositions (numeric P14 ids only).
+
 Pass 13 completion (P12-01..04): golden ordered checkpoint
 (SHA, role, description) triples, per-finding/per-obligation SHA-256
 text hashes and governance-controlled status maps, exact CSV header
@@ -87,7 +94,7 @@ REGISTERS: dict[str, tuple[str, str, frozenset[str]]] = {
 # Legitimate growth requires updating this map together with the registers
 # and prose ledgers in the same change.
 EXPECTED_ROW_COUNTS: dict[str, int] = {
-    "review-findings-and-evidence-ledger": 73,
+    "review-findings-and-evidence-ledger": 74,
     "specification-acceptance-criteria": 480,
     "conformance-test-vectors": 61,
     "historical-gap-reassessment-matrix": 5,
@@ -140,7 +147,7 @@ EXPECTED_CTV_DUAL: int = 14
 # must fail even when every prose count is kept consistent. Historical
 # identities are immutable; growth is append-only via authorized
 # governance transitions (each audited commit appended by the next pass).
-EXPECTED_CHECKPOINT_COUNT: int = 23
+EXPECTED_CHECKPOINT_COUNT: int = 24
 
 # Ordered golden checkpoint identities (commit SHA, role, description). Single source
 # of truth: validate_teep04.py imports and independently asserts this set.
@@ -168,6 +175,7 @@ EXPECTED_CHECKPOINTS: tuple[tuple[str, str, str], ...] = (
     ('4f31fb05cc359a5600b65076a5ea62c6fb72a54e', 'TEEP_04_PASS_9_REAUDIT_TARGET', 'Pass-9 remediation commit on develop audited by the Pass 9 Comprehensive Independent Specification & Assurance Re-Audit (verdict REQUEST_CHANGES: P9-01 LOW, P9-02 LOW, P9-03 NIT; P9-ENV-01 environment blocker; RR-T04-REV-01 OPEN; GATE-REL-07 BLOCKED)'),
     ('f2ec80834b691f7b751c943822a492dea20d58d5', 'TEEP_04_PASS_10_REAUDIT_TARGET', 'Pass-10 evidence-model completion commit on develop audited by the Pass 10 Comprehensive Independent Specification & Assurance Re-Audit (verdict REQUEST_CHANGES: P10-01 LOW, P10-02 LOW, P10-03 LOW, P10-04 MEDIUM, P10-05 NIT; supply-chain SC-01..03 recorded as downstream obligations; zero specification/contract data defects; RR-T04-REV-01 OPEN)'),
     ('a94ac43a2aca5a7205b20237ed65d78072fea7cd', 'TEEP_04_PASS_12_REAUDIT_TARGET', 'Pass-11 verification-integrity and environment-attestation remediation commit on develop audited by the Pass 12 Comprehensive Independent Specification & Assurance Re-Audit (verdict REQUEST_CHANGES: P12-01 LOW, P12-02 NIT, P12-03 NIT, P12-04 NIT; P10-04 verified; RR-T04-REV-01 OPEN)'),
+    ('138feeec2a799b08c1c0ac1b01fac048e843ce3f', 'TEEP_04_PASS_13_REAUDIT_TARGET', 'Pass-13 historical-evidence authenticity and validation-completeness commit on develop audited by the Pass 14 Comprehensive Independent Specification & Assurance Re-Audit (verdict REQUEST_CHANGES: P14-01 NIT nested-dict strict-int residual; P12-01..04 verified closed; zero specification/contract data defects; RR-T04-REV-01 OPEN)'),
 )
 
 # Golden per-finding severities (P10-02a). Historical severities are
@@ -230,6 +238,7 @@ EXPECTED_SEVERITIES: dict[str, str] = {
     "P12-02": "NIT",
     "P12-03": "NIT",
     "P12-04": "NIT",
+    "P14-01": "NIT",
     "P9-01": "LOW",
     "P9-02": "LOW",
     "P9-03": "NIT",
@@ -350,6 +359,7 @@ EXPECTED_RESOLUTION_STATUSES: dict[str, str] = {
     'P12-02': 'REMEDIATED_BY_PASS_13_PENDING_INDEPENDENT_REAUDIT',
     'P12-03': 'REMEDIATED_BY_PASS_13_PENDING_INDEPENDENT_REAUDIT',
     'P12-04': 'REMEDIATED_BY_PASS_13_PENDING_INDEPENDENT_REAUDIT',
+    'P14-01': 'REMEDIATED_BY_PASS_15_PENDING_INDEPENDENT_REAUDIT',
 }
 
 EXPECTED_OBLIGATION_STATUSES: dict[str, str] = {
@@ -535,6 +545,7 @@ EXPECTED_FINDING_HASHES: dict[str, str] = {
     'P12-02': '868d9b25074dcd40e3e6f81e1063f44877bc5e51d0489c21ebe1d944fcbcabd4',
     'P12-03': '6808eb9b2023f5a99a1a7fa1208a63e50ab5851ee45f719f07c67059b4e92829',
     'P12-04': '7903d377836d3eb0680141e532c08a56dbff77587887716ceb0023e5a5673e18',
+    'P14-01': 'd3ae76f98aaed0f825e2e486d32d5e067c3ccd03bd4dc1d8a5c6987d4312f9a5',
 }
 
 EXPECTED_OBLIGATION_HASHES: dict[str, str] = {
@@ -709,10 +720,83 @@ def obligation_row_hash(row: dict[str, Any]) -> str:
     return _row_text_hash(row, OBLIGATION_HASH_FIELDS)
 
 
-def _strict_int_eq(value: Any, want: int) -> bool:
+def strict_int_eq(value: Any, want: int) -> bool:
     """P12-04: exact-int equality. bool (subclass of int) and integral
     floats (69.0 == 69) are type drift, never acceptable counts."""
     return type(value) is int and value == want
+
+
+# Backwards-compatible private alias (internal call sites predate Pass 15).
+_strict_int_eq = strict_int_eq
+
+
+def strict_int_dict_eq(declared: Any, expected: dict[str, int]) -> bool:
+    """P14-01: dict-of-counts equality under strict-int typing. Plain
+    dict equality accepts integral floats and bools (4.0 == 4, True == 1);
+    every declared value must be an exact int with the recomputed value."""
+    if not isinstance(declared, dict):
+        return False
+    if set(declared) != set(expected):
+        return False
+    return all(type(declared[k]) is int and declared[k] == expected[k] for k in expected)
+
+
+def _strict_dict_drift_keys(declared: dict[str, Any], expected: dict[str, int]) -> list[str]:
+    keys = set(declared) | set(expected)
+    return sorted(
+        k for k in keys
+        if k not in declared or k not in expected
+        or type(declared[k]) is not int or declared[k] != expected[k]
+    )[:5]
+
+
+REPORT_LEAF_FIELDS: tuple[str, ...] = (
+    "input_leaf_count",
+    "causally_sensitive_leaf_count",
+    "unread_input_key_count",
+)
+
+
+def _report_leaf_sums(vectors: Any) -> tuple[dict[str, int], list[str]]:
+    """P14-01/O-1: per-vector report leaf fields must be strict
+    non-negative ints. The previous int() coercion silently truncated
+    fractions (3.5 -> 3) and accepted numeric strings; invalid entries
+    contribute 0 to the sums and are reported by name."""
+    sums = {f: 0 for f in REPORT_LEAF_FIELDS}
+    errors: list[str] = []
+    if not isinstance(vectors, list):
+        return sums, [f"conformance-execution-report: vectors is not a list (got {type(vectors).__name__})"]
+    for idx, v in enumerate(vectors):
+        if not isinstance(v, dict):
+            errors.append(f"conformance-execution-report: vectors[{idx}] is not an object")
+            continue
+        vid = str(v.get("vector_id", "?"))
+        for field in REPORT_LEAF_FIELDS:
+            if field not in v:
+                errors.append(f"conformance-execution-report: vector {vid} missing leaf field {field} (strict-int required, P14-01)")
+                continue
+            val = v[field]
+            if type(val) is not int or val < 0:
+                errors.append(f"conformance-execution-report: vector {vid} {field}={val!r} is not a strict non-negative int (P14-01)")
+            else:
+                sums[field] += val
+    return sums, errors
+
+
+def check_forensic_record(fsr: Any) -> list[str]:
+    """P14-01: forensic-search record invariants (shared by run_checks
+    and self-tests). The surviving-transcript count must be the strict
+    int 0; an integral float or bool is type drift, never a pass."""
+    errors: list[str] = []
+    record = fsr if isinstance(fsr, dict) else {}
+    if not strict_int_eq(record.get("surviving_subagent_transcript_files_found"), 0):
+        errors.append(
+            "historical-gap forensic_search_record.surviving_subagent_transcript_files_found="
+            f"{record.get('surviving_subagent_transcript_files_found')!r} is not the strict int 0 (P14-01)"
+        )
+    if record.get("verbatim_recovery_possible") is not False:
+        errors.append("historical-gap forensic_search_record.verbatim_recovery_possible is not false")
+    return errors
 
 
 def load_register(stem: str) -> tuple[Any, list[dict[str, Any]], list[dict[str, Any]]]:
@@ -1276,20 +1360,22 @@ def check_provenance_breakdown(findings: list[dict[str, Any]], declared: Any) ->
     if not isinstance(declared, dict):
         return ["findings ledger: provenance_breakdown is not an object"]
     actual = Counter(str(r.get("provenance_class", "")) for r in findings)
-    if dict(actual) != declared:
-        drift = sorted(
-            k for k in set(actual) | set(declared) if actual.get(k, 0) != declared.get(k, 0)
-        )[:3]
-        return [f"findings ledger: provenance_breakdown per-class drift in {drift} (recomputed from finding rows)"]
+    # P14-01: strict-int dict equality (floats/bools are type drift even
+    # when numerically equal, e.g. 4.0 == 4 or True == 1).
+    if not strict_int_dict_eq(declared, dict(actual)):
+        drift = _strict_dict_drift_keys(declared, dict(actual))
+        return [f"findings ledger: provenance_breakdown per-class drift in {drift} (recomputed from finding rows; strict-int required, P14-01)"]
     return []
 
 
 def check_ctv_coverage_breakdown(rows: list[dict[str, Any]], coverage: Any) -> list[str]:
     """P9-02: row-derivable CTV coverage_breakdown fields must equal
     recomputation from vector rows. actual_execution_coverage_count is
-    execution-derived (validator layer L5) and is intentionally not
-    recomputed here; the gate verifies its row-derivable neighbours,
-    the golden axes, and the method breakdown."""
+    execution-derived (validator layer L5): its value is intentionally
+    not recomcomputed here, but P14-01 requires it to be present as a
+    strict int (L1 typing is the gate's, value equality is L5's).
+    The gate verifies its row-derivable neighbours, the golden axes,
+    and the method breakdown (strict-int dict, P14-01)."""
     if not isinstance(coverage, dict):
         return ["conformance-test-vectors: coverage_breakdown is not an object"]
     errors: list[str] = []
@@ -1314,8 +1400,18 @@ def check_ctv_coverage_breakdown(rows: list[dict[str, Any]], coverage: Any) -> l
         if not _strict_int_eq(coverage.get(field), want):
             errors.append(f"conformance-test-vectors: coverage_breakdown.{field}={coverage.get(field)} != recomputed {want}")
     methods = Counter(str(v.get("verification_method", "")) for v in rows)
-    if coverage.get("verification_method_breakdown") != dict(methods):
-        errors.append("conformance-test-vectors: coverage_breakdown.verification_method_breakdown != recomputed method counts")
+    # P14-01: strict-int dict equality for the method breakdown.
+    if not strict_int_dict_eq(coverage.get("verification_method_breakdown"), dict(methods)):
+        errors.append("conformance-test-vectors: coverage_breakdown.verification_method_breakdown != recomputed method counts (strict-int required, P14-01)")
+    # P14-01: actual_execution_coverage_count is L5-owned for value, but
+    # its presence and strict-int type are L1 and enforced here.
+    if "actual_execution_coverage_count" not in coverage:
+        errors.append("conformance-test-vectors: coverage_breakdown.actual_execution_coverage_count missing (strict int required, P14-01)")
+    elif type(coverage.get("actual_execution_coverage_count")) is not int:
+        errors.append(
+            f"conformance-test-vectors: coverage_breakdown.actual_execution_coverage_count="
+            f"{coverage.get('actual_execution_coverage_count')!r} is not a strict int (P14-01)"
+        )
     return errors
 
 
@@ -1328,9 +1424,12 @@ def check_execution_report_totals(report: Any) -> list[str]:
     vectors = report.get("vectors") or []
     if not _strict_int_eq(report.get("total_vectors"), len(vectors)):
         errors.append(f"conformance-execution-report: total_vectors={report.get('total_vectors')} != rows {len(vectors)}")
-    leaf_tot = sum(int(v.get("input_leaf_count", 0)) for v in vectors)
-    leaf_sens = sum(int(v.get("causally_sensitive_leaf_count", 0)) for v in vectors)
-    unread = sum(int(v.get("unread_input_key_count", 0)) for v in vectors)
+    # P14-01/O-1: strict non-negative int leaf fields (no int() coercion).
+    leaf_sums, leaf_errors = _report_leaf_sums(vectors)
+    errors.extend(leaf_errors)
+    leaf_tot = leaf_sums["input_leaf_count"]
+    leaf_sens = leaf_sums["causally_sensitive_leaf_count"]
+    unread = leaf_sums["unread_input_key_count"]
     if not _strict_int_eq(report.get("total_input_leaves_perturbed"), leaf_tot):
         errors.append(f"conformance-execution-report: total_input_leaves_perturbed={report.get('total_input_leaves_perturbed')} != sum {leaf_tot}")
     if not _strict_int_eq(report.get("causally_sensitive_input_leaves_verified"), leaf_sens):
@@ -1553,8 +1652,9 @@ def run_checks() -> tuple[dict[str, Any], list[str]]:
         errors.append("findings ledger rr_t04_rev_01_status != OPEN")
     if trace.get("rr_t04_rev_01_status") != "OPEN" or trace.get("rr_t04_ctv_01_status") != "OPEN_UNVERIFIED_IN_PRODUCTION" or trace.get("gate_rel_07_status") != "BLOCKED":
         errors.append("validation-summary assurance statuses drifted from ledgers")
-    if trace.get("audited_review_findings_logged") != len(findings):
-        errors.append("validation-summary audited_review_findings_logged drifted from ledger")
+    # P14-01: audited_review_findings_logged is strict-int checked via
+    # check_summary_trace_counts below (added to expected_trace); the
+    # previous plain != comparison accepted integral floats (73.0).
     checks["assurance_obligations"] = len(obligations)
 
     # P9-02 (L4): execution-report internal totals + summary↔report↔register
@@ -1563,6 +1663,11 @@ def run_checks() -> tuple[dict[str, Any], list[str]]:
     report = _read_json_guarded(REPORT_JSON, "conformance-execution-report", errors)
     errors.extend(check_execution_report_totals(report))
     report_rows = report.get("vectors") or [] if isinstance(report, dict) else []
+    # P14-01/O-1: trace leaf expectations reuse the strict sums (invalid
+    # leaf entries contribute 0 here and are already reported above).
+    trace_leaf_sums, _trace_leaf_errors = _report_leaf_sums(report_rows)
+    if not isinstance(report_rows, list):
+        trace_leaf_sums = {f: 0 for f in REPORT_LEAF_FIELDS}
     expected_trace: dict[str, int] = {
         "features_mapped": len(trace_rows),
         "domains_mapped": len({str(r.get("domain_id")) for r in trace_rows}),
@@ -1576,20 +1681,21 @@ def run_checks() -> tuple[dict[str, Any], list[str]]:
         "conformance_vectors_reference_oracle_verified": EXPECTED_CTV_AXES["reference_oracle_verified"],
         "conformance_vectors_dual_contract_and_oracle_verified": EXPECTED_CTV_DUAL,
         "conformance_vectors_production_runtime_verified": EXPECTED_CTV_AXES["production_runtime_verified"],
-        "conformance_unread_input_keys": sum(int(v.get("unread_input_key_count", 0)) for v in report_rows),
-        "conformance_input_leaves_perturbed": sum(int(v.get("input_leaf_count", 0)) for v in report_rows),
-        "conformance_causally_sensitive_leaves_verified": sum(int(v.get("causally_sensitive_leaf_count", 0)) for v in report_rows),
+        "conformance_unread_input_keys": trace_leaf_sums["unread_input_key_count"],
+        "conformance_input_leaves_perturbed": trace_leaf_sums["input_leaf_count"],
+        "conformance_causally_sensitive_leaves_verified": trace_leaf_sums["causally_sensitive_leaf_count"],
         "historical_reassessment_dimensions_verified": len(register_rows.get("historical-gap-reassessment-matrix", [])),
         "open_assurance_obligations_preserved": len(obligations),
+        # P14-01: strict-int via check_summary_trace_counts (was plain !=).
+        "audited_review_findings_logged": len(findings),
     }
     errors.extend(check_summary_trace_counts(trace, expected_trace))
     checks["ctv_report_vectors"] = len(report_rows)
 
     # Forensic-search record invariants (mirror validator; L3/L4).
+    # P14-01: strict-int surviving count via the shared helper.
     hgrm_doc = docs.get("historical-gap-reassessment-matrix") or {}
-    fsr = hgrm_doc.get("forensic_search_record") or {}
-    if fsr.get("surviving_subagent_transcript_files_found") != 0 or fsr.get("verbatim_recovery_possible") is not False:
-        errors.append("historical-gap forensic_search_record inconsistent (surviving transcripts / verbatim recovery)")
+    errors.extend(check_forensic_record(hgrm_doc.get("forensic_search_record")))
 
     # RA-04: AF/RA disposition sets are DERIVED from the ledger prefixes and
     # must agree across ledger, DOC-15 §6/§7, and checkpoint dispositions.
@@ -1607,7 +1713,7 @@ def run_checks() -> tuple[dict[str, Any], list[str]]:
         errors.append(f"AF disposition drift: ledger={sorted(ledger_af)} doc15={sorted(doc_af)} checkpoint={sorted(ckpt_af)}")
     if not (ledger_ra == doc_ra == ckpt_ra):
         errors.append(f"RA disposition drift: ledger={sorted(ledger_ra)} doc15={sorted(doc_ra)} checkpoint={sorted(ckpt_ra)}")
-    for block_name in ("pass_8_final_audit_remediation", "pass_9_evidence_integrity_remediation", "pass_10_evidence_model_remediation", "pass_11_verification_integrity_remediation"):
+    for block_name in ("pass_8_final_audit_remediation", "pass_9_evidence_integrity_remediation", "pass_10_evidence_model_remediation", "pass_11_verification_integrity_remediation", "pass_13_historical_evidence_authenticity", "pass_15_nested_dict_strict_int_remediation"):
         gov = (checkpoint_doc.get(block_name, {}) or {}).get("governance_invariants", {}) or {}
         if gov.get("rr_t04_rev_01_status") not in (None, "OPEN"):
             errors.append(f"checkpoint {block_name} governance: rr_t04_rev_01_status must remain OPEN")
@@ -1644,6 +1750,21 @@ def run_checks() -> tuple[dict[str, Any], list[str]]:
     if not (ledger_p10 == doc_p10 == ckpt_p10):
         errors.append(f"P10 disposition drift: ledger={sorted(ledger_p10)} doc15={sorted(doc_p10)} checkpoint={sorted(ckpt_p10)}")
     checks["p10_findings"] = len(ledger_p10)
+
+    # P14-01 (Pass 15): numeric P14 finding ids derived from the ledger,
+    # DOC-15 §11 rows, and checkpoint dispositions, mirroring the P9/P10
+    # derivations above. Pass 14 is the independent re-audit of the
+    # Pass 13 remediation commit 138feeec.
+    ledger_p14 = {i for i in ledger_ids if re.fullmatch(r"P14-\d+", i)}
+    section11 = doc15_text.split("## 11. Pass 15", 1)[-1] if "## 11. Pass 15" in doc15_text else ""
+    doc_p14 = set(re.findall(r"^\| `(P14-\d+)`", section11, re.M))
+    ckpt_p14 = {
+        k for k in ((checkpoint_doc.get("pass_15_nested_dict_strict_int_remediation", {}) or {}).get("dispositions", {}) or {})
+        if re.fullmatch(r"P14-\d+", str(k))
+    }
+    if not (ledger_p14 == doc_p14 == ckpt_p14):
+        errors.append(f"P14 disposition drift: ledger={sorted(ledger_p14)} doc15={sorted(doc_p14)} checkpoint={sorted(ckpt_p14)}")
+    checks["p14_findings"] = len(ledger_p14)
 
     if shutil.which("git") is None:
         errors.append("git executable required for checkpoint ancestry verification but not found on PATH")
@@ -1731,6 +1852,7 @@ def run_self_tests() -> dict[str, bool]:
         "reference_oracle_verification_count": 1, "reference_model_verification_count": 1,
         "executable_contract_verification_count": 0, "dual_contract_and_oracle_verification_count": 0,
         "production_runtime_verification_count": 0, "unverified_in_production_runtime_count": 1,
+        "actual_execution_coverage_count": 1,
         "verification_method_breakdown": {"REFERENCE_SPEC_MODEL_ORACLE": 1},
     }
     results["coverage_breakdown_tamper_rejected"] = len(check_ctv_coverage_breakdown(cov_rows, {**good_cov, "executable_contract_verification_count": 1})) > 0
@@ -1805,6 +1927,46 @@ def run_self_tests() -> dict[str, bool]:
     results["obligation_golden_exact_accepted"] = len(check_obligation_goldens([_oh_row], _oh_map, _os_map)) == 0
     results["obligation_status_tamper_rejected"] = len(check_obligation_goldens([{**_oh_row, "status": "BLOCKED"}], _oh_map, _os_map)) > 0
     results["obligation_hash_tamper_rejected"] = len(check_obligation_goldens([{**_oh_row, "title": "tampered"}], _oh_map, _os_map)) > 0
+
+    # Pass 15 (P14-01 + O-1) self-tests: nested-dict strict-int closure.
+    results["provenance_float_rejected"] = len(check_provenance_breakdown(prov_rows, {"A": 1.0, "B": 1})) > 0
+    results["provenance_bool_rejected"] = len(check_provenance_breakdown(prov_rows, {"A": True, "B": 1})) > 0
+    results["method_breakdown_float_rejected"] = len(check_ctv_coverage_breakdown(cov_rows, {**good_cov, "verification_method_breakdown": {"REFERENCE_SPEC_MODEL_ORACLE": 1.0}})) > 0
+    results["method_breakdown_bool_rejected"] = len(check_ctv_coverage_breakdown(cov_rows, {**good_cov, "verification_method_breakdown": {"REFERENCE_SPEC_MODEL_ORACLE": True}})) > 0
+    results["actual_execution_float_rejected"] = len(check_ctv_coverage_breakdown(cov_rows, {**good_cov, "actual_execution_coverage_count": 1.0})) > 0
+    results["actual_execution_bool_rejected"] = len(check_ctv_coverage_breakdown(cov_rows, {**good_cov, "actual_execution_coverage_count": True})) > 0
+    _cov_no_actual = dict(good_cov); _cov_no_actual.pop("actual_execution_coverage_count")
+    results["actual_execution_missing_rejected"] = len(check_ctv_coverage_breakdown(cov_rows, _cov_no_actual)) > 0
+    _good_fsr = {"surviving_subagent_transcript_files_found": 0, "verbatim_recovery_possible": False}
+    results["forensic_exact_accepted"] = len(check_forensic_record(_good_fsr)) == 0
+    results["forensic_float_rejected"] = len(check_forensic_record({**_good_fsr, "surviving_subagent_transcript_files_found": 0.0})) > 0
+    results["forensic_bool_rejected"] = len(check_forensic_record({**_good_fsr, "surviving_subagent_transcript_files_found": False})) > 0
+    # Exact-accepted report fixture must also satisfy the golden five-way
+    # axes, so it carries 61 zero-leaf vectors with golden totals.
+    _leaf_vecs = [{"vector_id": f"V{i}", "input_leaf_count": 0, "causally_sensitive_leaf_count": 0, "unread_input_key_count": 0} for i in range(61)]
+    _leaf_base = {
+        "total_vectors": 61, "vectors": _leaf_vecs,
+        "total_input_leaves_perturbed": 0, "causally_sensitive_input_leaves_verified": 0,
+        "unread_input_keys_total": 0,
+        "structural_validation_count": EXPECTED_CTV_AXES["structurally_validated"],
+        "reference_oracle_verification_count": EXPECTED_CTV_AXES["reference_oracle_verified"],
+        "five_way_verification_distinction": {
+            "executable_contract_verification_count": EXPECTED_CTV_AXES["executable_contract_verified"],
+            "dual_contract_and_oracle_verification_count": EXPECTED_CTV_DUAL,
+            "production_runtime_verification_count": EXPECTED_CTV_AXES["production_runtime_verified"],
+        },
+    }
+    results["report_leaf_exact_accepted"] = len(check_execution_report_totals(_leaf_base)) == 0
+    def _with_leaf0(mutated):
+        vecs = [dict(v) for v in _leaf_vecs]
+        vecs[0] = mutated
+        return {**_leaf_base, "vectors": vecs}
+    results["report_leaf_fraction_rejected"] = len(check_execution_report_totals(_with_leaf0({"vector_id": "V0", "input_leaf_count": 0.5, "causally_sensitive_leaf_count": 0, "unread_input_key_count": 0}))) > 0
+    results["report_leaf_string_rejected"] = len(check_execution_report_totals(_with_leaf0({"vector_id": "V0", "input_leaf_count": "0", "causally_sensitive_leaf_count": 0, "unread_input_key_count": 0}))) > 0
+    results["report_leaf_missing_rejected"] = len(check_execution_report_totals(_with_leaf0({"vector_id": "V0", "causally_sensitive_leaf_count": 0, "unread_input_key_count": 0}))) > 0
+    results["report_leaf_bool_rejected"] = len(check_execution_report_totals(_with_leaf0({"vector_id": "V0", "input_leaf_count": True, "causally_sensitive_leaf_count": 0, "unread_input_key_count": 0}))) > 0
+    results["summary_trace_float_rejected"] = len(check_summary_trace_counts({"audited_review_findings_logged": 73.0}, {"audited_review_findings_logged": 73})) > 0
+    results["summary_trace_bool_rejected"] = len(check_summary_trace_counts({"audited_review_findings_logged": True}, {"audited_review_findings_logged": 1})) > 0
 
     global DATA_ROOT
     saved_root = DATA_ROOT

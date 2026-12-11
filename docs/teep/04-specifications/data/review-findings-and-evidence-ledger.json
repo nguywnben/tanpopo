@@ -140,9 +140,15 @@
       "role": "TEEP_04_PASS_12_REAUDIT_TARGET",
       "description": "Pass-11 verification-integrity and environment-attestation remediation commit on develop audited by the Pass 12 Comprehensive Independent Specification & Assurance Re-Audit (verdict REQUEST_CHANGES: P12-01 LOW, P12-02 NIT, P12-03 NIT, P12-04 NIT; P10-04 verified; RR-T04-REV-01 OPEN)",
       "reachable_from_head": true
+    },
+    {
+      "commit_sha": "138feeec2a799b08c1c0ac1b01fac048e843ce3f",
+      "role": "TEEP_04_PASS_13_REAUDIT_TARGET",
+      "description": "Pass-13 historical-evidence authenticity and validation-completeness commit on develop audited by the Pass 14 Comprehensive Independent Specification & Assurance Re-Audit (verdict REQUEST_CHANGES: P14-01 NIT nested-dict strict-int residual; P12-01..04 verified closed; zero specification/contract data defects; RR-T04-REV-01 OPEN)",
+      "reachable_from_head": true
     }
   ],
-  "finding_count": 73,
+  "finding_count": 74,
   "provenance_breakdown": {
     "COMMITTED_CODE_ANNOTATION_AT_680A5701": 10,
     "RECOVERED_FROM_COMMITTED_CODE_ANNOTATIONS_NOT_VERBATIM_TRANSCRIPT": 15,
@@ -162,7 +168,8 @@
     "PASS_8_INDEPENDENT_REAUDIT_AT_69682127": 5,
     "PASS_9_INDEPENDENT_REAUDIT_AT_4F31FB05": 3,
     "PASS_10_INDEPENDENT_REAUDIT_AT_F2EC8083": 5,
-    "PASS_12_INDEPENDENT_REAUDIT_AT_A94AC43A": 4
+    "PASS_12_INDEPENDENT_REAUDIT_AT_A94AC43A": 4,
+    "PASS_14_INDEPENDENT_REAUDIT_AT_138FEEEC": 1
   },
   "findings": [
     {
@@ -967,6 +974,17 @@
       "finding_summary": "Strict integer typing was incomplete for top-level counts: finding_count set to 69.0 (and obligation_count to 106.0 in baseline probe B7) passed the gate because comparisons used numeric equality without a type check. String counts were already rejected.",
       "remediation_summary": "Pass 13 enforces strict int typing (exact int type, excluding bool and float) for every top-level count field, CTV coverage counts, execution-report totals and summary trace counts at the gate, mirrored by validator type assertions for finding and obligation counts. Regression: e2e S30; gate self-tests float_count_rejected and bool_count_rejected.",
       "evidence_locations": "validation/check_teep04_consistency.py, validation/validate_teep04.py, validation/consistency_e2e_tests.py (S30), 15-REVIEW-EVIDENCE-ACCEPTANCE-CRITERIA-AND-AUDIT-LINEAGE.md section 10"
+    },
+    {
+      "finding_id": "P14-01",
+      "review_pass": "PASS_14_INDEPENDENT_REAUDIT",
+      "reviewer": "Pass 14 Independent Specification & Assurance Re-Audit (fresh-context, PR #53 @ 138feeec)",
+      "severity": "NIT",
+      "provenance_class": "PASS_14_INDEPENDENT_REAUDIT_AT_138FEEEC",
+      "resolution_status": "REMEDIATED_BY_PASS_15_PENDING_INDEPENDENT_REAUDIT",
+      "finding_summary": "Strict-int typing (the P12-04 remediation in Pass 13) covered scalar top-level, coverage, report-total, and selected summary-trace counts, but not nested dict-of-counts surfaces: provenance_breakdown and verification_method_breakdown values accepted integral floats and booleans under plain dict equality at both layers, coverage_breakdown.actual_execution_coverage_count accepted 61.0 in the gate and the validator, and forensic_search_record.surviving_subagent_transcript_files_found accepted 0.0 at both layers; the validator never recomputed provenance_breakdown at all. DOC-15 sections 10.1/10.2 claimed strict-int coverage of these derived helpers more broadly than the implementation provided. All current values are numerically correct; no specification or contract data defect (Pass 14 probes G-P1..P4, G-P33, G-P34, V-P1, V-P3, V-P33, V-P34 at 138feeec, independently reproduced at the Pass 15 baseline).",
+      "remediation_summary": "Strict-int closure for every nested count surface: strict_int_dict_eq (each value must satisfy type(v) is int) for provenance_breakdown and verification_method_breakdown at the gate; validator mirrors for both breakdowns (including a new provenance_breakdown recomputation from finding rows), all coverage scalar counts including actual_execution_coverage_count, vector_count, obligation_count, production_runtime_verified_count, reassessment_dimension_count, and the forensic surviving count; the gate enforces actual_execution presence/type while its value remains L5-owned, strict non-negative-int per-vector report leaf fields replacing int() coercion (Pass 14 observation O-1), and audited_review_findings_logged joining the strict summary-trace recomputation. DOC-15 section 11 records the section 10.1/10.2 claim corrections. Regression: gate self-tests provenance_*, method_breakdown_*, actual_execution_*, forensic_*, report_leaf_*, summary_trace_*; e2e S33-S38; validator-layer probes on the qualified PostgreSQL 16 host. The preflight DSN probe also gained a default connect_timeout (Pass 12/14 observation O-6).",
+      "evidence_locations": "validation/check_teep04_consistency.py, validation/validate_teep04.py, validation/preflight_teep04_environment.py, validation/consistency_e2e_tests.py (S33-S38), 15-REVIEW-EVIDENCE-ACCEPTANCE-CRITERIA-AND-AUDIT-LINEAGE.md section 11"
     }
   ]
 }

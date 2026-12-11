@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Copyright 2026 The Tanpopo Authors. Licensed under Apache-2.0.
-"""Hermetic, Wire-Protocol Isolated & Counterfactually Verified Validator for TEEP-04 (Pass 7 — AUDIT-P6-01..02; Pass 11 — PG16 environment attestation P10-04, golden identity/severity/MAC asserts P10-01/02, structured diagnostics P10-05)."""
+"""Hermetic, Wire-Protocol Isolated & Counterfactually Verified Validator for TEEP-04 (Pass 7 — AUDIT-P6-01..02; Pass 11 — PG16 environment attestation P10-04, golden identity/severity/MAC asserts P10-01/02, structured diagnostics P10-05; Pass 15 — nested-dict strict-int mirrors P14-01)."""
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import unicodedata
+from collections import Counter
 from collections.abc import Callable
 from decimal import getcontext
 from pathlib import Path
@@ -55,6 +56,8 @@ from check_teep04_consistency import (
     EXPECTED_SEVERITIES,
     finding_row_hash,
     obligation_row_hash,
+    strict_int_dict_eq,
+    strict_int_eq,
 )
 
 getcontext().prec = 80
@@ -945,18 +948,34 @@ def check_traceability_and_vectors(
         raise AssertionError(f"Found {dyn_leaves_unver} input leaves without causal perturbation proof!")
 
     cov = ctv_doc["coverage_breakdown"]
-    if (
-        cov["intended_coverage_count"] != dyn_intended_cnt
-        or cov["actual_execution_coverage_count"] != dyn_actual_exec_cov
-        or cov["structural_validation_count"] != dyn_struct_cnt
-        or cov["reference_oracle_verification_count"] != dyn_ref_cnt
-        or cov["reference_model_verification_count"] != dyn_ref_cnt
-        or cov["executable_contract_verification_count"] != dyn_exec_cnt
-        or cov["dual_contract_and_oracle_verification_count"] != dyn_dual_cnt
-        or cov["production_runtime_verification_count"] != dyn_prod_cnt
-        or cov["verification_method_breakdown"] != dyn_methods
+    # P14-01: strict-int equality for every declared coverage count
+    # (integral floats/bools are type drift, never acceptable), including
+    # actual_execution_coverage_count and the method-breakdown dict.
+    for _field, _dyn in (
+        ("intended_coverage_count", dyn_intended_cnt),
+        ("actual_execution_coverage_count", dyn_actual_exec_cov),
+        ("structural_validation_count", dyn_struct_cnt),
+        ("reference_oracle_verification_count", dyn_ref_cnt),
+        ("reference_model_verification_count", dyn_ref_cnt),
+        ("executable_contract_verification_count", dyn_exec_cnt),
+        ("dual_contract_and_oracle_verification_count", dyn_dual_cnt),
+        ("production_runtime_verification_count", dyn_prod_cnt),
     ):
-        raise AssertionError(f"conformance-test-vectors.json coverage_breakdown out of sync with live execution: {cov}")
+        if not strict_int_eq(cov.get(_field), _dyn):
+            raise AssertionError(
+                f"conformance-test-vectors.json coverage_breakdown.{_field}={cov.get(_field)!r} "
+                f"is not strict-int equal to live execution {_dyn} (P14-01)"
+            )
+    if not strict_int_dict_eq(cov.get("verification_method_breakdown"), dyn_methods):
+        raise AssertionError(
+            "conformance-test-vectors.json coverage_breakdown.verification_method_breakdown "
+            f"is not strict-int equal to live execution {dyn_methods} (P14-01)"
+        )
+    if not strict_int_eq(ctv_doc.get("vector_count"), len(vectors)):
+        raise AssertionError(
+            f"conformance-test-vectors.json vector_count={ctv_doc.get('vector_count')!r} "
+            f"is not a strict int equal to its rows {len(vectors)} (P14-01)"
+        )
 
     exec_report = {
         "mission": "TEEP-04",
@@ -1009,21 +1028,27 @@ def check_traceability_and_vectors(
         if hashlib.sha256(d29_ac_raw).hexdigest() != hashlib.sha256(upstream_ac_raw).hexdigest():
             raise AssertionError("Upstream TEEP-02C acceptance-criteria.json diverged from d29ddd4da579e5a43b91ead012811b692eff60c7!")
     sac_by_id = {a["ac_id"]: a for a in sac["acceptance_criteria"]}
-    if set(sac_by_id.keys()) != acs or len(sac["acceptance_criteria"]) != 480 or sac["production_runtime_verified_count"] != 0:
-        raise AssertionError("specification-acceptance-criteria.json count or runtime status mismatch!")
+    if set(sac_by_id.keys()) != acs or len(sac["acceptance_criteria"]) != 480 or not strict_int_eq(sac.get("production_runtime_verified_count"), 0):
+        raise AssertionError("specification-acceptance-criteria.json count or runtime status mismatch (strict-int production_runtime_verified_count required, P14-01)!")
     for up_ac in upstream_acs:
         persisted = sac_by_id[up_ac["ac_id"]]
         if persisted["given_when_then"] != up_ac["given_when_then"] or persisted["title"] != up_ac["title"]:
             raise AssertionError(f"AC text drift in {up_ac['ac_id']}")
 
-    if hgrm["rr_t04_rev_01_status"] != "OPEN" or hgrm["reassessment_dimension_count"] != 5:
-        raise AssertionError("historical-gap-reassessment-matrix.json invalid status or dimension count")
+    if hgrm["rr_t04_rev_01_status"] != "OPEN" or not strict_int_eq(hgrm.get("reassessment_dimension_count"), 5) or not strict_int_eq(hgrm.get("reassessment_dimension_count"), len(hgrm.get("reassessment_matrix") or [])):
+        raise AssertionError("historical-gap-reassessment-matrix.json invalid status or dimension count (strict-int required, P14-01)")
     fsr = hgrm["forensic_search_record"]
-    if fsr["surviving_subagent_transcript_files_found"] != 0 or fsr["verbatim_recovery_possible"] is not False:
-        raise AssertionError("Forensic search record inconsistent with post-compaction disk state")
+    if not strict_int_eq(fsr.get("surviving_subagent_transcript_files_found"), 0) or fsr["verbatim_recovery_possible"] is not False:
+        raise AssertionError("Forensic search record inconsistent with post-compaction disk state (strict-int surviving count required, P14-01)")
 
     if rfel.get("rr_t04_rev_01_status") != "OPEN" or type(rfel.get("finding_count")) is not int or rfel.get("finding_count") != len(rfel["findings"]):
         raise AssertionError("review-findings-and-evidence-ledger.json must preserve RR-T04-REV-01 OPEN and a strict-int finding_count equal to its rows (P12-04)")
+    # P14-01: the validator previously never recomputed
+    # provenance_breakdown; mirror the gate's strict-int per-class
+    # recomputation so both layers reject float/bool dict drift.
+    _actual_prov = Counter(str(f.get("provenance_class", "")) for f in rfel["findings"])
+    if not strict_int_dict_eq(rfel.get("provenance_breakdown"), dict(_actual_prov)):
+        raise AssertionError("review-findings-and-evidence-ledger.json provenance_breakdown is not strict-int equal to per-class recomputation from finding rows (P14-01)")
     # P10-01/P12-01 (L5 defense in depth; goldens owned by the gate module):
     # checkpoint (SHA, role, description) triples, issued severities,
     # per-finding text hashes and resolution statuses, per-obligation
@@ -1060,6 +1085,13 @@ def check_traceability_and_vectors(
             if run_cmd(["git", "cat-file", "-t", sha]).strip() != "commit":
                 raise AssertionError(f"Missing historical git commit {sha}")
 
+    # P14-01: DOC-15 §10.1 already claimed a validator obligation_count
+    # assert; DOC-15 §11 corrects the record and this mirror makes it true.
+    if not strict_int_eq(rral.get("obligation_count"), len(rral["items"])):
+        raise AssertionError(
+            f"residual-risks-and-assurance-ledger.json obligation_count={rral.get('obligation_count')!r} "
+            f"is not a strict int equal to its rows {len(rral['items'])} (P14-01)"
+        )
     obligations_by_id = {o["id"]: o for o in rral["items"]}
     # P12-01 same-class sweep (L5): every obligation text/status golden-pinned.
     actual_obligation_hashes = {o["id"]: obligation_row_hash(o) for o in rral["items"]}

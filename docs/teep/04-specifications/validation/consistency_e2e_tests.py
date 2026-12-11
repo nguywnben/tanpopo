@@ -33,6 +33,8 @@ ERR_REL = f"{SPEC_REL}/data/canonical-error-catalog"
 ACC_REL = f"{SPEC_REL}/data/specification-acceptance-criteria"
 CTV_REL = f"{SPEC_REL}/data/conformance-test-vectors"
 LEDGER_REL = f"{SPEC_REL}/data/review-findings-and-evidence-ledger"
+HIST_REL = f"{SPEC_REL}/data/historical-gap-reassessment-matrix"
+REPORT_REL = f"{SPEC_REL}/validation/conformance-execution-report"
 DOC15_REL = f"{SPEC_REL}/15-REVIEW-EVIDENCE-ACCEPTANCE-CRITERIA-AND-AUDIT-LINEAGE.md"
 
 RESULTS: list[tuple[str, bool, str]] = []
@@ -449,7 +451,7 @@ def main() -> int:
                f"(rc={proc29.returncode})")
         restore(full)
 
-        # S30: float top-level count (P12-04): finding_count as 73.0.
+        # S30: float top-level count (P12-04): finding_count as integral float.
         doc30 = read_json(lp19)
         doc30["finding_count"] = float(doc30["finding_count"])
         write_json(lp19, doc30)
@@ -499,10 +501,64 @@ def main() -> int:
         edit_csv(full / f"{SPEC_REL}/data/residual-risks-and-assurance-ledger.csv", obstat32)
         expect_reject(full, "S32_obligation_status_downgrade_dual_side", needle="obligation status")
 
+        # S33: provenance_breakdown value as integral float (P14-01).
+        # Numerically equal (4.0 == 4); only strict-int dict equality
+        # rejects it.
+        lp33 = full / f"{LEDGER_REL}.json"
+        doc33 = read_json(lp33)
+        _pk33 = next(iter(doc33["provenance_breakdown"]))
+        doc33["provenance_breakdown"][_pk33] = float(doc33["provenance_breakdown"][_pk33])
+        write_json(lp33, doc33)
+        expect_reject(full, "S33_provenance_breakdown_float_value", needle="provenance_breakdown")
+
+        # S34: verification_method_breakdown value as integral float
+        # (P14-01).
+        vp34 = full / f"{CTV_REL}.json"
+        doc34 = read_json(vp34)
+        _mk34 = next(iter(doc34["coverage_breakdown"]["verification_method_breakdown"]))
+        doc34["coverage_breakdown"]["verification_method_breakdown"][_mk34] = float(
+            doc34["coverage_breakdown"]["verification_method_breakdown"][_mk34]
+        )
+        write_json(vp34, doc34)
+        expect_reject(full, "S34_method_breakdown_float_value", needle="verification_method_breakdown")
+
+        # S35: forensic surviving-transcript count as float 0.0 (P14-01).
+        hp35 = full / f"{HIST_REL}.json"
+        doc35 = read_json(hp35)
+        doc35["forensic_search_record"]["surviving_subagent_transcript_files_found"] = 0.0
+        write_json(hp35, doc35)
+        expect_reject(full, "S35_forensic_surviving_count_float", needle="forensic_search_record")
+
+        # S36: coverage actual_execution_coverage_count as float (P14-01;
+        # gate enforces L1 type, validator enforces the value at L5).
+        doc36 = read_json(vp34)
+        doc36["coverage_breakdown"]["actual_execution_coverage_count"] = float(
+            doc36["coverage_breakdown"]["actual_execution_coverage_count"]
+        )
+        write_json(vp34, doc36)
+        expect_reject(full, "S36_actual_execution_count_float", needle="actual_execution_coverage_count")
+
+        # S37: execution-report per-vector leaf as fraction (P14-01/O-1).
+        # int() coercion previously truncated 3.5 to 3 and passed.
+        rp37 = full / f"{REPORT_REL}.json"
+        doc37 = read_json(rp37)
+        doc37["vectors"][0]["input_leaf_count"] = doc37["vectors"][0]["input_leaf_count"] + 0.5
+        write_json(rp37, doc37)
+        expect_reject(full, "S37_report_leaf_fractional_value", needle="strict non-negative int")
+
+        # S38: provenance_breakdown bool value for a count-1 class
+        # (P14-01; True == 1 numerically, rejected on type).
+        doc38 = read_json(lp33)
+        _bk38 = next(k for k, v in doc38["provenance_breakdown"].items() if type(v) is int and v == 1)
+        doc38["provenance_breakdown"][_bk38] = True
+        write_json(lp33, doc38)
+        expect_reject(full, "S38_provenance_breakdown_bool_value", needle="provenance_breakdown")
+
         # S24: final pristine state passes again after all restores
         # (renumbered from S18 in Pass 11; label S18 retired. Pass 13 appends
-        # S25-S32 above and keeps this final pristine check last under S24;
-        # labels are identities, not execution positions — DOC-15 §10.3.)
+        # S25-S32 and Pass 15 appends S33-S38 above, keeping this final
+        # pristine check last under S24; labels are identities, not
+        # execution positions — DOC-15 §10.3/§11.)
         proc = run_gate(full)
         record("S24_pristine_after_restores_passes", proc.returncode == 0, f"(rc={proc.returncode})")
 

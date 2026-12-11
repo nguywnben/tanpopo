@@ -630,5 +630,71 @@
       "pr53_merged": false,
       "contracts_modified": 0
     }
+  },
+  "pass_15_nested_dict_strict_int_remediation": {
+    "audit_base_commit": "138feeec2a799b08c1c0ac1b01fac048e843ce3f",
+    "previous_audited_commit": "a94ac43a2aca5a7205b20237ed65d78072fea7cd",
+    "protected_main": "032e7d5d742134833abd0eb85aa262da8ea39d69",
+    "execution_mode": "DIRECT_SINGLE_WRITER_ZERO_SUBAGENTS",
+    "re_audited_verdict": "REQUEST_CHANGES (P14-01 NIT nested-dict strict-int residual at both layers plus DOC-15 section 10.1/10.2 overclaim; P12-01..04 verified closed; zero defects in current specification/contract data; Pass 14 independently recomputed all quantitative claims and CI Stage 2 at 138feeec corroborates). Baseline bypasses reproduced independently at Pass 15 start on the qualified host before remediation (gate probes: provenance/method/actual-execution/forensic floats, report-leaf float/fraction/string, summary findings-logged float all accepted rc=0; validator probes likewise).",
+    "dispositions": {
+      "P14-01": {
+        "root_cause": "Strict-int typing covered scalar counts only: provenance_breakdown and verification_method_breakdown were compared with plain dict equality (integral floats and bools pass), actual_execution_coverage_count used plain != in the validator and was unchecked in the gate, the forensic surviving count used plain != 0 at both layers, the validator never recomputed provenance_breakdown, per-vector report leaves were coerced through int(), and audited_review_findings_logged used plain != at the gate. DOC-15 section 10.1/10.2 claimed strict-int coverage of these derived surfaces more broadly than the implementation.",
+        "remediation": "strict_int_dict_eq (exact-int per value) for provenance_breakdown and verification_method_breakdown at the gate, mirrored in the validator including a new provenance recomputation from finding rows; validator strict-int mirrors for all coverage scalars (including actual_execution_coverage_count), vector_count, obligation_count, production_runtime_verified_count, reassessment_dimension_count, and the forensic surviving count; gate enforces actual_execution presence/type (value remains L5-owned); per-vector report leaves are strict non-negative ints; audited_review_findings_logged joins the strict summary-trace recomputation; preflight DSN probe gained a default connect_timeout (observation O-6). Corrections of record in DOC-15 section 11.3. Regression: gate self-tests, e2e S33-S38, validator-layer probes.",
+        "evidence_locations": "validation/check_teep04_consistency.py, validation/validate_teep04.py, validation/preflight_teep04_environment.py, validation/consistency_e2e_tests.py (S33-S38), DOC-15 section 11"
+      }
+    },
+    "e2e_numbering": {
+      "actual_labels_pass13": "S0-S17, S19-S32 (32 scenarios; S18 retired; final pristine S24 executed last)",
+      "actual_labels_pass15": "S0-S17, S19-S38 (38 scenarios; S18 retired; final pristine remains S24 executed last)",
+      "claim_corrected": "DOC-15 section 5 and section 11.3 state the executed label set; accounting is by E2E_SUMMARY total, never label arithmetic"
+    },
+    "p9_env_01_resolution": {
+      "id": "P9-ENV-01",
+      "classification": "ENVIRONMENT_BLOCKER_NOT_SPECIFICATION_DEFECT",
+      "status": "RESOLVED_ON_QUALIFIED_AUDIT_HOST_OPEN_ON_POLICY_DENIED_WORKSTATION",
+      "detail": "Unchanged scoping from Pass 11/13, re-executed in Pass 15 on the qualified VPS host (digest-pinned PostgreSQL 16.16, isolated remediation container) and CI Stage 2; the policy-denied workstation outcome (preflight exit 2, validator fail-closed) remains correct there. P9-ENV-01 stays outside the 74-finding register and closes no obligation."
+    },
+    "contract_modification_accounting": {
+      "sql_contracts_modified": 0,
+      "openapi_modified": 0,
+      "proto_modified": 0,
+      "json_schemas_modified": 0,
+      "production_lockfile_modified": 0,
+      "csv_registers_modified": [
+        "review-findings-and-evidence-ledger.csv (+1 row: P14-01)"
+      ],
+      "json_registers_modified": [
+        "review-findings-and-evidence-ledger.json (finding_count 74, provenance +1 PASS_14_INDEPENDENT_REAUDIT_AT_138FEEEC, 1 checkpoint appended: 138feeec, 24 total)",
+        "residual-risks-and-assurance-ledger.json (unchanged: 106 items)"
+      ],
+      "harness_files_modified": [
+        "validation/check_teep04_consistency.py (strict_int_dict_eq, provenance/method strict dicts, actual_execution type+presence, strict report leaves, forensic helper, P14 derivation, goldens for P14-01/checkpoint 138feeec)",
+        "validation/validate_teep04.py (coverage/provenance/vector/obligation/production/reassessment/forensic strict-int mirrors)",
+        "validation/preflight_teep04_environment.py (default connect_timeout for DSN probes)",
+        "validation/consistency_e2e_tests.py (S33-S38 nested-dict strict-int mutations)",
+        "validation/remediation-progress-checkpoint.json (this block)"
+      ],
+      "ci_modified": [],
+      "artifacts_regenerated": "validation/validation-summary.json and validation/conformance-execution-report.json via full PostgreSQL 16.16 write-mode validator run on the qualified host (isolated remediation workspace/database), committed verbatim (audited_review_findings_logged 73->74)"
+    },
+    "verification_evidence": {
+      "baseline_reproduction": "Pass-15 start at 138feeec on qualified host remediation clone: gate probes B15-G1..G9 accepted (rc=0), validator probes V1/V3/V34/V33 and declared-count float probes accepted (rc=0); controls (finding_count float) rejected. Logs in remediation evidence-pass15, outside source repo.",
+      "consistency_gate": "check_teep04_consistency.py --self-test at Pass 15 HEAD (incl. P14-01 helper self-tests)",
+      "e2e_mutation_suite": "validation/consistency_e2e_tests.py on scratch full + shallow clones (38 scenarios: S0-S17, S19-S38; S18 retired; pristine passes before/after); wired into CI Stage 2",
+      "preflight_local": "preflight on policy-denied workstation: PG16 prerequisite BLOCKER exit 2 (honest P9-ENV-01 workstation outcome); on qualified host PG16 DSN attested PASS",
+      "postgresql_leg": "Full PG16.16 validator (write-mode regeneration + --check-summary-sync determinism) on qualified host isolated remediation PG16 container; PG17 negative: preflight BLOCKER + validator VALIDATION_ERROR fail-closed",
+      "ci_at_exact_sha": "PENDING at checkpoint write time; updated by PR #53 evidence after push (Stage 2 includes preflight + validator + gate + e2e)"
+    },
+    "findings_logged": 74,
+    "resolution_status": "REMEDIATED_BY_PASS_15_PENDING_INDEPENDENT_REAUDIT",
+    "governance_invariants": {
+      "rr_t04_rev_01_status": "OPEN",
+      "rr_t04_ctv_01_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "gate_rel_07_status": "BLOCKED",
+      "teep05_started": false,
+      "pr53_merged": false,
+      "contracts_modified": 0
+    }
   }
 }
