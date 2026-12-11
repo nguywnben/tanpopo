@@ -13,7 +13,7 @@ Every upstream baseline ref specified by the Founder directive was cryptographic
 
 | Baseline Artifact | Git Ref / Branch | Verified Commit SHA (`40`-char) | Authoritative Role in `TEEP-03` |
 |---|---|---|---|
-| **Frozen Implementation Baseline** | `main` & `develop` | `ac9ae87a68f095203de82968ac5d08729e33a531` | Unsigned RC9 — `BASELINE_STABLE` (**not** release-certified; `QA-005` incomplete; `100%` byte-identical to `HEAD` outside `docs/teep/*`). |
+| **Frozen Implementation Baseline** | `main` & `develop` | `ac9ae87a68f095203de82968ac5d08729e33a531` | Unsigned RC9 — `BASELINE_STABLE` (**not** release-certified; `QA-005` incomplete; `100%` byte-identical to `HEAD` outside `docs/teep/*` (scoped `DEC-101` security-maintenance delta excepted — see [`execution-baseline.md`](../../governance/execution-baseline.md))). |
 | **Accepted Intelligence Baseline** | `planning/teep-01-intelligence` | `a9f8467ddfd10f2a7962aae8f213e7f3277f2bdd` | Primary market, competitor (`58` platforms), protocol, persona, innovation (`INN-01..12`), and QA-debt evidence base. |
 | **Proposed Feature Catalog Baseline** | `planning/teep-02a-feature-catalog` | `164a2f751266257c1da7f2379dc90063fd1df2f2` | Candidate capability taxonomy, `ARCH-001..018` enablers, `NFR-001..018`, and `FND-001..020` foundational backlog. |
 | **Founder Product Scope Lock** | `TEEP-02B` (`planning/teep-02b-02c-product-requirements`) | `1e64d87cc555c72ecf7d21412cadab9e07d78c3f` | Locks **`SCEN-E`** (`153/153` `v1.0.0` features across `26` domains, `0` deferrals), `13` approved strategic product decisions, and `REC-02B-01..06`. |

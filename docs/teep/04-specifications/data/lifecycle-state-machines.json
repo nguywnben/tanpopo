@@ -1,0 +1,2492 @@
+{
+  "mission": "TEEP-04",
+  "lifecycle_count": 22,
+  "lifecycles": [
+    {
+      "lifecycle_id": "LC-01",
+      "resource_name": "Provider Connection",
+      "governed_features": [
+        "FEAT-011",
+        "FEAT-012",
+        "FEAT-013",
+        "FEAT-014",
+        "FEAT-119",
+        "FEAT-120"
+      ],
+      "states": [
+        "DRAFT",
+        "UNVERIFIED",
+        "ACTIVE",
+        "DEGRADED",
+        "DRAINING",
+        "DISABLED",
+        "RETIRED",
+        "DELETED"
+      ],
+      "initial_states": [
+        "DRAFT",
+        "UNVERIFIED"
+      ],
+      "terminal_states": [
+        "DELETED"
+      ],
+      "transitions": [
+        {
+          "from_state": "DRAFT",
+          "to_state": "UNVERIFIED",
+          "trigger": "POST /admin/v1/connections",
+          "authorized_actors": [
+            "ORG_OWNER",
+            "TEAM_ADMIN"
+          ],
+          "guard": "SecretSlotRef bound; SSRFGuard endpoint valid",
+          "side_effects": "Audit event + config_changelog++"
+        },
+        {
+          "from_state": "UNVERIFIED",
+          "to_state": "ACTIVE",
+          "trigger": "POST /admin/v1/connections/{id}/test (valid=true)",
+          "authorized_actors": [
+            "ORG_OWNER",
+            "TEAM_ADMIN"
+          ],
+          "guard": "2-phase BlindBroker probe healthy",
+          "side_effects": "Status -> ACTIVE; PG-013 banner cleared"
+        },
+        {
+          "from_state": "ACTIVE",
+          "to_state": "DEGRADED",
+          "trigger": "Passive health / Retry-After cooldown",
+          "authorized_actors": [
+            "SYSTEM_HEALTH_CONTROLLER"
+          ],
+          "guard": "Error rate or 429 threshold tripped",
+          "side_effects": "Routing weight penalized"
+        },
+        {
+          "from_state": "ACTIVE",
+          "to_state": "DRAINING",
+          "trigger": "POST /admin/v1/connections/{id}/lifecycle (drain)",
+          "authorized_actors": [
+            "ORG_OWNER",
+            "TEAM_ADMIN"
+          ],
+          "guard": "If-Match matches current version",
+          "side_effects": "New admissions halted; in-flight streams finish"
+        },
+        {
+          "from_state": "DRAINING",
+          "to_state": "DISABLED",
+          "trigger": "In-flight count == 0 or manual disable",
+          "authorized_actors": [
+            "ORG_OWNER",
+            "TEAM_ADMIN",
+            "SYSTEM"
+          ],
+          "guard": "0 active upstream streams",
+          "side_effects": "Removed from active ConfigSnapshot"
+        },
+        {
+          "from_state": "DISABLED",
+          "to_state": "RETIRED",
+          "trigger": "POST /admin/v1/connections/{id}/lifecycle (retire)",
+          "authorized_actors": [
+            "ORG_OWNER",
+            "TEAM_ADMIN"
+          ],
+          "guard": "0 active route_targets or force_detach=true",
+          "side_effects": "Marked permanently retired from routing"
+        },
+        {
+          "from_state": "RETIRED",
+          "to_state": "DELETED",
+          "trigger": "DELETE /admin/v1/connections/{id}",
+          "authorized_actors": [
+            "ORG_OWNER",
+            "TEAM_ADMIN"
+          ],
+          "guard": "0 active route_targets + If-Match",
+          "side_effects": "Shreds unshared connection secrets; preserves usage_settlements"
+        }
+      ],
+      "forbidden_transitions": [
+        {
+          "from_state": "ACTIVE",
+          "to_state": "DELETED",
+          "canonical_error_code": "resource_in_use",
+          "http_status": 409,
+          "reason": "Active connection must be drained/retired and detached from routes before deletion (BRULE-049)."
+        },
+        {
+          "from_state": "DELETED",
+          "to_state": "ACTIVE",
+          "canonical_error_code": "tombstoned_resource_non_resurrectable",
+          "http_status": 410,
+          "reason": "Deleted connection with shredded Vault bindings cannot be resurrected (BRULE-053)."
+        }
+      ],
+      "owning_tables": [
+        "provider_connections",
+        "connection_secret_bindings",
+        "oauth_token_states"
+      ],
+      "fencing_mechanism": "If-Match ETag (version INTEGER CAS) + active route consumer FK/Blast-Radius check (409 resource_in_use) + config_changelog epoch bump"
+    },
+    {
+      "lifecycle_id": "LC-02",
+      "resource_name": "Logical Model & Deployment Target",
+      "governed_features": [
+        "FEAT-016",
+        "FEAT-017",
+        "FEAT-019",
+        "FEAT-020",
+        "FEAT-021",
+        "FEAT-022",
+        "FEAT-023",
+        "FEAT-032",
+        "FEAT-040"
+      ],
+      "states": [
+        "DISCOVERED",
+        "ACTIVE",
+        "DEPRECATED",
+        "DRAINING",
+        "DISABLED",
+        "RETIRED",
+        "DELETED"
+      ],
+      "initial_states": [
+        "DISCOVERED"
+      ],
+      "terminal_states": [
+        "DELETED"
+      ],
+      "transitions": [
+        {
+          "from_state": "DISCOVERED",
+          "to_state": "ACTIVE",
+          "trigger": "POST /admin/v1/models or bulk-onboard",
+          "authorized_actors": [
+            "ORG_OWNER",
+            "TEAM_ADMIN"
+          ],
+          "guard": "entitled_for_connection == true (BRULE-005)",
+          "side_effects": "Model exposed in /v1/models"
+        },
+        {
+          "from_state": "ACTIVE",
+          "to_state": "DEPRECATED",
+          "trigger": "POST /admin/v1/models/{id}/lifecycle (deprecate)",
+          "authorized_actors": [
+            "ORG_OWNER",
+            "TEAM_ADMIN"
+          ],
+          "guard": "If-Match + optional replacement_id",
+          "side_effects": "Emits Sunset header & Migration Advisor notice (FEAT-022)"
+        },
+        {
+          "from_state": "DEPRECATED",
+          "to_state": "DRAINING",
+          "trigger": "Sunset reached or manual drain",
+          "authorized_actors": [
+            "ORG_OWNER",
+            "TEAM_ADMIN"
+          ],
+          "guard": "If-Match",
+          "side_effects": "Blocks new route bindings"
+        },
+        {
+          "from_state": "DRAINING",
+          "to_state": "DISABLED",
+          "trigger": "Active streams == 0",
+          "authorized_actors": [
+            "ORG_OWNER",
+            "TEAM_ADMIN",
+            "SYSTEM"
+          ],
+          "guard": "In-flight == 0",
+          "side_effects": "Hidden from /v1/models"
+        },
+        {
+          "from_state": "DISABLED",
+          "to_state": "RETIRED",
+          "trigger": "POST /admin/v1/models/{id}/lifecycle (retire)",
+          "authorized_actors": [
+            "ORG_OWNER",
+            "TEAM_ADMIN"
+          ],
+          "guard": "0 active route_targets",
+          "side_effects": "Frozen for historical trace/settlement joins"
+        },
+        {
+          "from_state": "RETIRED",
+          "to_state": "DELETED",
+          "trigger": "DELETE /admin/v1/models/{id}",
+          "authorized_actors": [
+            "ORG_OWNER",
+            "TEAM_ADMIN"
+          ],
+          "guard": "0 active routes + If-Match (PG-004)",
+          "side_effects": "Soft-tombstoned; historical usage_settlements immutable"
+        }
+      ],
+      "forbidden_transitions": [
+        {
+          "from_state": "ACTIVE",
+          "to_state": "DELETED",
+          "canonical_error_code": "resource_in_use",
+          "http_status": 409,
+          "reason": "Cannot delete active model referenced by routes (PG-004, BRULE-049)."
+        },
+        {
+          "from_state": "DELETED",
+          "to_state": "ACTIVE",
+          "canonical_error_code": "tombstoned_resource_non_resurrectable",
+          "http_status": 410,
+          "reason": "Deleted model ID cannot be resurrected."
+        }
+      ],
+      "owning_tables": [
+        "logical_models",
+        "model_deployments",
+        "model_intelligence_packs"
+      ],
+      "fencing_mechanism": "If-Match ETag (version CAS) + 8-layer SPOF/Blast-Radius check (409 resource_in_use)"
+    },
+    {
+      "lifecycle_id": "LC-03",
+      "resource_name": "Routing Policy & Target Binding",
+      "governed_features": [
+        "FEAT-005",
+        "FEAT-024",
+        "FEAT-025",
+        "FEAT-026",
+        "FEAT-027",
+        "FEAT-029",
+        "FEAT-030",
+        "FEAT-031",
+        "FEAT-033",
+        "FEAT-035",
+        "FEAT-044",
+        "FEAT-046",
+        "FEAT-054",
+        "FEAT-055",
+        "FEAT-057",
+        "FEAT-063",
+        "FEAT-069",
+        "FEAT-071",
+        "FEAT-073",
+        "FEAT-131",
+        "FEAT-132",
+        "FEAT-136"
+      ],
+      "states": [
+        "DRAFT",
+        "SIMULATED",
+        "CANARY_ACTIVE",
+        "ACTIVE",
+        "DISABLED",
+        "SUPERSEDED",
+        "DELETED"
+      ],
+      "initial_states": [
+        "DRAFT"
+      ],
+      "terminal_states": [
+        "DELETED"
+      ],
+      "transitions": [
+        {
+          "from_state": "DRAFT",
+          "to_state": "SIMULATED",
+          "trigger": "POST /admin/v1/routes/simulate",
+          "authorized_actors": [
+            "ORG_OWNER",
+            "TEAM_ADMIN"
+          ],
+          "guard": "Shared Resolver.Resolve kernel dry-run passes",
+          "side_effects": "Records What-If simulation receipt (FEAT-139)"
+        },
+        {
+          "from_state": "SIMULATED",
+          "to_state": "CANARY_ACTIVE",
+          "trigger": "PUT /admin/v1/routes/{id} (canary weight)",
+          "authorized_actors": [
+            "ORG_OWNER",
+            "TEAM_ADMIN"
+          ],
+          "guard": "If-Match + monotonic ABAC ceiling valid (BRULE-013)",
+          "side_effects": "Appends config_entity_revisions + bumps config_changelog"
+        },
+        {
+          "from_state": "CANARY_ACTIVE",
+          "to_state": "ACTIVE",
+          "trigger": "POST /admin/v1/routes/{id}/lifecycle (promote_canary)",
+          "authorized_actors": [
+            "ORG_OWNER",
+            "TEAM_ADMIN"
+          ],
+          "guard": "If-Match",
+          "side_effects": "100% traffic promoted"
+        },
+        {
+          "from_state": "ACTIVE",
+          "to_state": "DISABLED",
+          "trigger": "POST /admin/v1/routes/{id}/lifecycle (disable)",
+          "authorized_actors": [
+            "ORG_OWNER",
+            "TEAM_ADMIN"
+          ],
+          "guard": "If-Match",
+          "side_effects": "Removed from hot-path Resolver"
+        },
+        {
+          "from_state": "ACTIVE",
+          "to_state": "SUPERSEDED",
+          "trigger": "New route revision committed",
+          "authorized_actors": [
+            "ORG_OWNER",
+            "TEAM_ADMIN"
+          ],
+          "guard": "If-Match",
+          "side_effects": "Prior revision immutable in config_entity_revisions"
+        },
+        {
+          "from_state": "DISABLED",
+          "to_state": "DELETED",
+          "trigger": "DELETE /admin/v1/routes/{id}",
+          "authorized_actors": [
+            "ORG_OWNER",
+            "TEAM_ADMIN"
+          ],
+          "guard": "If-Match",
+          "side_effects": "Audit event + epoch bump"
+        }
+      ],
+      "forbidden_transitions": [
+        {
+          "from_state": "SUPERSEDED",
+          "to_state": "ACTIVE",
+          "canonical_error_code": "immutable_revision_mutation_forbidden",
+          "http_status": 409,
+          "reason": "Rollback must emit a new forward revision rather than mutating SUPERSEDED revision (ADR-CAND-21)."
+        }
+      ],
+      "owning_tables": [
+        "route_policies",
+        "route_targets",
+        "config_entity_revisions",
+        "config_changelog"
+      ],
+      "fencing_mechanism": "If-Match ETag (rev_seq CAS) + monotonic ABAC compile gate + config_changelog epoch increment"
+    },
+    {
+      "lifecycle_id": "LC-04",
+      "resource_name": "Virtual Key, PAT & Service Account Credential",
+      "governed_features": [
+        "FEAT-053",
+        "FEAT-060",
+        "FEAT-062",
+        "FEAT-064",
+        "FEAT-065",
+        "FEAT-067",
+        "FEAT-079",
+        "FEAT-118",
+        "FEAT-123",
+        "FEAT-124"
+      ],
+      "states": [
+        "ISSUED_ACTIVE",
+        "ROTATING_GRACE",
+        "SUSPENDED",
+        "EXPIRED",
+        "REVOKED"
+      ],
+      "initial_states": [
+        "ISSUED_ACTIVE"
+      ],
+      "terminal_states": [
+        "REVOKED"
+      ],
+      "transitions": [
+        {
+          "from_state": "ISSUED_ACTIVE",
+          "to_state": "ROTATING_GRACE",
+          "trigger": "POST /admin/v1/virtual-keys/{id}/rotate",
+          "authorized_actors": [
+            "ORG_OWNER",
+            "TEAM_ADMIN",
+            "DEVELOPER"
+          ],
+          "guard": "Grace TTL bounded <= policy ceiling",
+          "side_effects": "Mints successor key; schedules old key expiry"
+        },
+        {
+          "from_state": "ISSUED_ACTIVE",
+          "to_state": "SUSPENDED",
+          "trigger": "POST /admin/v1/virtual-keys/{id}/suspend",
+          "authorized_actors": [
+            "ORG_OWNER",
+            "TEAM_ADMIN",
+            "SECURITY_REVIEWER"
+          ],
+          "guard": "If-Match",
+          "side_effects": "Immediate 401/403 block; reversible"
+        },
+        {
+          "from_state": "SUSPENDED",
+          "to_state": "ISSUED_ACTIVE",
+          "trigger": "PATCH /admin/v1/virtual-keys/{id} (resume)",
+          "authorized_actors": [
+            "ORG_OWNER",
+            "TEAM_ADMIN"
+          ],
+          "guard": "expires_at_ms > now_ms + If-Match",
+          "side_effects": "Restores active serving"
+        },
+        {
+          "from_state": "ROTATING_GRACE",
+          "to_state": "EXPIRED",
+          "trigger": "expires_at_ms <= now_ms (DTO projection + reaper; PG-002)",
+          "authorized_actors": [
+            "SYSTEM_REAPER"
+          ],
+          "guard": "Clock >= expires_at_ms",
+          "side_effects": "Status projected/persisted EXPIRED"
+        },
+        {
+          "from_state": "ISSUED_ACTIVE",
+          "to_state": "REVOKED",
+          "trigger": "POST /admin/v1/virtual-keys/{id}/revoke or Playground end-session (PG-006)",
+          "authorized_actors": [
+            "ORG_OWNER",
+            "TEAM_ADMIN",
+            "SECURITY_REVIEWER",
+            "DEVELOPER"
+          ],
+          "guard": "Always allowed (emergency containment)",
+          "side_effects": "Appends CREDENTIAL_REVOKED witness + severs active SSE/WS/MCP streams in < 5s"
+        }
+      ],
+      "forbidden_transitions": [
+        {
+          "from_state": "REVOKED",
+          "to_state": "ISSUED_ACTIVE",
+          "canonical_error_code": "credential_revoked_irreversible",
+          "http_status": 410,
+          "reason": "REVOKED credentials can never be un-revoked via API, GitOps rollback, backup restore, or break-glass CLI (BRULE-053, ADR-CAND-27)."
+        },
+        {
+          "from_state": "EXPIRED",
+          "to_state": "ISSUED_ACTIVE",
+          "canonical_error_code": "credential_expired_non_renewable",
+          "http_status": 409,
+          "reason": "Expired credentials cannot be reactivated; issue or rotate a new key."
+        }
+      ],
+      "owning_tables": [
+        "virtual_keys",
+        "admin_api_tokens",
+        "scim_tokens",
+        "tombstone_witness_entries"
+      ],
+      "fencing_mechanism": "Atomic WHERE status <> 'REVOKED' CAS + Valkey Pub/Sub < 5s stream sever + TombstoneWitness CREDENTIAL_REVOKED"
+    },
+    {
+      "lifecycle_id": "LC-05",
+      "resource_name": "Budget Ledger, Reservation/Escrow, Gateway Settlement & Vendor Invoice Reconciliation",
+      "governed_features": [
+        "FEAT-001",
+        "FEAT-002",
+        "FEAT-003",
+        "FEAT-004",
+        "FEAT-006",
+        "FEAT-007",
+        "FEAT-008",
+        "FEAT-037",
+        "FEAT-038",
+        "FEAT-039",
+        "FEAT-041",
+        "FEAT-042",
+        "FEAT-043",
+        "FEAT-129"
+      ],
+      "states": [
+        "RESERVATION_HELD",
+        "ESCROW_ACTIVE",
+        "RELEASED_ABORTED",
+        "SETTLED_ACTUAL",
+        "SETTLED_ESTIMATED",
+        "SETTLED_UNRECONCILED",
+        "PERIOD_SEALED_GATEWAY_METERED",
+        "INVOICE_RECONCILED",
+        "INVOICE_VARIANCE_FLAGGED"
+      ],
+      "initial_states": [
+        "RESERVATION_HELD",
+        "ESCROW_ACTIVE"
+      ],
+      "terminal_states": [
+        "RELEASED_ABORTED",
+        "INVOICE_RECONCILED"
+      ],
+      "transitions": [
+        {
+          "from_state": "RESERVATION_HELD",
+          "to_state": "RELEASED_ABORTED",
+          "trigger": "Pre-dispatch policy/auth/DLP rejection (0 bytes written upstream)",
+          "authorized_actors": [
+            "DATA_PLANE_KERNEL"
+          ],
+          "guard": "upstream_bytes_written == 0",
+          "side_effects": "Returns 100% hold to slice/pool (BRULE-018)"
+        },
+        {
+          "from_state": "RESERVATION_HELD",
+          "to_state": "SETTLED_ACTUAL",
+          "trigger": "Authoritative provider usage received",
+          "authorized_actors": [
+            "DATA_PLANE_KERNEL"
+          ],
+          "guard": "HalfEven Uint128Pico computed in Go fixedpoint",
+          "side_effects": "Appends immutable usage_settlements row; debits slice/escrow"
+        },
+        {
+          "from_state": "RESERVATION_HELD",
+          "to_state": "SETTLED_ESTIMATED",
+          "trigger": "Mid-stream disconnect with UTF-8/frame byte fallback",
+          "authorized_actors": [
+            "DATA_PLANE_KERNEL"
+          ],
+          "guard": "upstream_bytes_written > 0 && exact usage absent",
+          "side_effects": "Appends ESTIMATED settlement; excess > hold booked to NegativeCarryover"
+        },
+        {
+          "from_state": "ESCROW_ACTIVE",
+          "to_state": "SETTLED_UNRECONCILED",
+          "trigger": "Crashed pod / unresolved upstream exposure past grace window",
+          "authorized_actors": [
+            "FINOPS_RECONCILER"
+          ],
+          "guard": "EXPIRED_UNCERTAIN_QUARANTINED deadline elapsed",
+          "side_effects": "Books conservative SETTLED_UNRECONCILED row (0 silent $0 release; BRULE-018)"
+        },
+        {
+          "from_state": "SETTLED_ACTUAL",
+          "to_state": "PERIOD_SEALED_GATEWAY_METERED",
+          "trigger": "POST /admin/v1/finops/seals",
+          "authorized_actors": [
+            "ORG_OWNER",
+            "FINOPS_ADMIN"
+          ],
+          "guard": "Four-Eyes + rollup watermark caught up",
+          "side_effects": "Signs Ed25519 FinOpsPeriodSealReceiptV1 over settlement Merkle root (FEAT-042)"
+        },
+        {
+          "from_state": "PERIOD_SEALED_GATEWAY_METERED",
+          "to_state": "INVOICE_RECONCILED",
+          "trigger": "POST /admin/v1/finops/invoices (variance within tolerance)",
+          "authorized_actors": [
+            "ORG_OWNER",
+            "FINOPS_VIEWER"
+          ],
+          "guard": "abs(variance_picos) <= threshold",
+          "side_effects": "Persists invoice_reconciliation_imports (FEAT-043)"
+        },
+        {
+          "from_state": "PERIOD_SEALED_GATEWAY_METERED",
+          "to_state": "INVOICE_VARIANCE_FLAGGED",
+          "trigger": "POST /admin/v1/finops/invoices (variance exceeds tolerance)",
+          "authorized_actors": [
+            "ORG_OWNER",
+            "FINOPS_VIEWER"
+          ],
+          "guard": "abs(variance_picos) > threshold",
+          "side_effects": "Flags invoice_variance_lines for dispute/audit"
+        }
+      ],
+      "forbidden_transitions": [
+        {
+          "from_state": "ESCROW_ACTIVE",
+          "to_state": "RELEASED_ABORTED",
+          "canonical_error_code": "post_dispatch_escrow_release_forbidden",
+          "http_status": 409,
+          "reason": "Once >= 1 byte or upstream job item dispatches, escrow can NEVER release to $0 merely due to timeout/cancel/failure (BRULE-018)."
+        },
+        {
+          "from_state": "PERIOD_SEALED_GATEWAY_METERED",
+          "to_state": "SETTLED_ACTUAL",
+          "canonical_error_code": "period_seal_immutable",
+          "http_status": 409,
+          "reason": "Sealed accounting periods are append-only immutable; late adjustments book to next open period."
+        }
+      ],
+      "owning_tables": [
+        "budget_ledgers",
+        "budget_lease_allocations",
+        "budget_reservations",
+        "budget_escrows",
+        "usage_settlements",
+        "finops_period_seals",
+        "invoice_reconciliation_imports",
+        "invoice_variance_lines"
+      ],
+      "fencing_mechanism": "Monotonic fencing_epoch + valkey_run_id CAS + UNIQUE(request_id) append-only settlement + Ed25519 period seal Merkle root"
+    },
+    {
+      "lifecycle_id": "LC-06",
+      "resource_name": "Asynchronous Batch Job (/v1/batches & Background Responses)",
+      "governed_features": [
+        "FEAT-125"
+      ],
+      "states": [
+        "VALIDATING",
+        "QUEUED",
+        "IN_PROGRESS",
+        "CANCELLING",
+        "FINALIZING",
+        "COMPLETED",
+        "FAILED",
+        "CANCELLED",
+        "EXPIRED"
+      ],
+      "initial_states": [
+        "VALIDATING"
+      ],
+      "terminal_states": [
+        "COMPLETED",
+        "FAILED",
+        "CANCELLED",
+        "EXPIRED"
+      ],
+      "transitions": [
+        {
+          "from_state": "VALIDATING",
+          "to_state": "QUEUED",
+          "trigger": "POST /v1/batches",
+          "authorized_actors": [
+            "VIRTUAL_KEY_CALLER"
+          ],
+          "guard": "Input file READY (DLP passed) + BATCH_ESCROW reserved",
+          "side_effects": "Enqueues batch_jobs row"
+        },
+        {
+          "from_state": "QUEUED",
+          "to_state": "IN_PROGRESS",
+          "trigger": "Batch worker claim",
+          "authorized_actors": [
+            "BATCH_WORKER"
+          ],
+          "guard": "Lease active + route healthy",
+          "side_effects": "Dispatches items via BlindHostCredentialBroker"
+        },
+        {
+          "from_state": "IN_PROGRESS",
+          "to_state": "CANCELLING",
+          "trigger": "POST /v1/batches/{id}/cancel",
+          "authorized_actors": [
+            "VIRTUAL_KEY_CALLER",
+            "TEAM_ADMIN"
+          ],
+          "guard": "Job non-terminal",
+          "side_effects": "Halts unstarted items; signals upstream cancel"
+        },
+        {
+          "from_state": "IN_PROGRESS",
+          "to_state": "FINALIZING",
+          "trigger": "All items terminal",
+          "authorized_actors": [
+            "BATCH_WORKER"
+          ],
+          "guard": "Every item settled via SubPicoAccumulator",
+          "side_effects": "Writes encrypted output file"
+        },
+        {
+          "from_state": "FINALIZING",
+          "to_state": "COMPLETED",
+          "trigger": "Escrow reconciliation committed",
+          "authorized_actors": [
+            "BATCH_WORKER"
+          ],
+          "guard": "All incurred usage settled",
+          "side_effects": "Releases strictly unexecuted item escrow remainder"
+        },
+        {
+          "from_state": "CANCELLING",
+          "to_state": "CANCELLED",
+          "trigger": "In-flight items settled/unreconciled",
+          "authorized_actors": [
+            "BATCH_WORKER"
+          ],
+          "guard": "Incurred provider continuation accounted (BRULE-018)",
+          "side_effects": "Terminal audit & settlement receipt"
+        }
+      ],
+      "forbidden_transitions": [
+        {
+          "from_state": "VALIDATING",
+          "to_state": "IN_PROGRESS",
+          "canonical_error_code": "dlp_unscanned_file_egress_blocked",
+          "http_status": 422,
+          "reason": "Batch cannot dispatch unless staged input file completed in-boundary DLP scan (status == READY; BRULE-026)."
+        }
+      ],
+      "owning_tables": [
+        "batch_jobs",
+        "batch_job_items",
+        "budget_escrows",
+        "usage_settlements"
+      ],
+      "fencing_mechanism": "Durable SQL BATCH_ESCROW + per-item idempotency key + worker lease fencing_epoch"
+    },
+    {
+      "lifecycle_id": "LC-07",
+      "resource_name": "Tenant Uploaded File (/v1/files \u2014 In-Boundary Pre-Egress Inspected)",
+      "governed_features": [
+        "FEAT-126"
+      ],
+      "states": [
+        "UPLOADING_STAGED",
+        "DLP_SCANNING",
+        "QUARANTINED_DLP",
+        "READY",
+        "EXPIRING",
+        "SHREDDED_DELETED"
+      ],
+      "initial_states": [
+        "UPLOADING_STAGED"
+      ],
+      "terminal_states": [
+        "SHREDDED_DELETED"
+      ],
+      "transitions": [
+        {
+          "from_state": "UPLOADING_STAGED",
+          "to_state": "DLP_SCANNING",
+          "trigger": "Upload stream EOF",
+          "authorized_actors": [
+            "VIRTUAL_KEY_CALLER"
+          ],
+          "guard": "Quota <= project StagingStore cap (TENS-T03-05)",
+          "side_effects": "Runs streaming MIME/secret/PII scanner across 4 KiB overlaps"
+        },
+        {
+          "from_state": "DLP_SCANNING",
+          "to_state": "READY",
+          "trigger": "Scan clean",
+          "authorized_actors": [
+            "DLP_SCANNER_KERNEL"
+          ],
+          "guard": "0 BRULE-026 violations",
+          "side_effects": "Eligible for /v1/batches or /v1/responses"
+        },
+        {
+          "from_state": "DLP_SCANNING",
+          "to_state": "QUARANTINED_DLP",
+          "trigger": "Secret/PII/malware match",
+          "authorized_actors": [
+            "DLP_SCANNER_KERNEL"
+          ],
+          "guard": "Violation detected inside boundary",
+          "side_effects": "0 bytes ever sent externally; staged chunks wiped + security event"
+        },
+        {
+          "from_state": "READY",
+          "to_state": "EXPIRING",
+          "trigger": "TTL reached",
+          "authorized_actors": [
+            "TTL_CLEANER"
+          ],
+          "guard": "Not under scoped LC-12 legal hold",
+          "side_effects": "Fences new batch references"
+        },
+        {
+          "from_state": "EXPIRING",
+          "to_state": "SHREDDED_DELETED",
+          "trigger": "DELETE /v1/files/{id} or TTL purge",
+          "authorized_actors": [
+            "VIRTUAL_KEY_CALLER",
+            "TTL_CLEANER"
+          ],
+          "guard": "Zero active hold",
+          "side_effects": "Zeroizes DEK-wrapped chunks + upstream copy if any"
+        }
+      ],
+      "forbidden_transitions": [
+        {
+          "from_state": "QUARANTINED_DLP",
+          "to_state": "READY",
+          "canonical_error_code": "quarantined_file_unusable",
+          "http_status": 422,
+          "reason": "Quarantined DLP-violating uploads are wiped immediately and cannot be promoted to READY (ADR-CAND-25)."
+        }
+      ],
+      "owning_tables": [
+        "tenant_staged_files"
+      ],
+      "fencing_mechanism": "64 KiB + 4 KiB-overlap AES-256-GCM chunk AAD (file_id || chunk_idx || is_final) + Project DEK"
+    },
+    {
+      "lifecycle_id": "LC-08",
+      "resource_name": "Realtime Session (Connect Token vs Active Session) & Multimodal Async Media Job",
+      "governed_features": [
+        "FEAT-127",
+        "FEAT-128"
+      ],
+      "states": [
+        "CONNECT_TOKEN_ISSUED",
+        "ACTIVE_STREAMING_OR_RENDERING",
+        "CLOSING_SETTLING",
+        "COMPLETED",
+        "TERMINATED_POLICY",
+        "FAILED",
+        "CONNECT_TOKEN_EXPIRED_UNREDEEMED",
+        "ASSET_TTL_EXPIRED"
+      ],
+      "initial_states": [
+        "CONNECT_TOKEN_ISSUED"
+      ],
+      "terminal_states": [
+        "COMPLETED",
+        "TERMINATED_POLICY",
+        "FAILED",
+        "CONNECT_TOKEN_EXPIRED_UNREDEEMED",
+        "ASSET_TTL_EXPIRED"
+      ],
+      "transitions": [
+        {
+          "from_state": "CONNECT_TOKEN_ISSUED",
+          "to_state": "CONNECT_TOKEN_EXPIRED_UNREDEEMED",
+          "trigger": "Handshake TTL elapsed with 0 connections",
+          "authorized_actors": [
+            "SYSTEM_REAPER"
+          ],
+          "guard": "redeemed == false && provider uses==1 verified",
+          "side_effects": "Releases unredeemed pre-dispatch escrow"
+        },
+        {
+          "from_state": "CONNECT_TOKEN_ISSUED",
+          "to_state": "ACTIVE_STREAMING_OR_RENDERING",
+          "trigger": "GET /v1/realtime WS upgrade or async render start",
+          "authorized_actors": [
+            "VIRTUAL_KEY_CALLER"
+          ],
+          "guard": "RealtimeCapabilityMatrix satisfied (BRULE-008)",
+          "side_effects": "Registers socket in ActiveStreamRegistry"
+        },
+        {
+          "from_state": "ACTIVE_STREAMING_OR_RENDERING",
+          "to_state": "CLOSING_SETTLING",
+          "trigger": "Client WS 1000 close or render completion",
+          "authorized_actors": [
+            "DATA_PLANE_KERNEL"
+          ],
+          "guard": "Final audio/video millis extracted",
+          "side_effects": "Computes integer millis Uint128Pico settlement"
+        },
+        {
+          "from_state": "ACTIVE_STREAMING_OR_RENDERING",
+          "to_state": "TERMINATED_POLICY",
+          "trigger": "Revocation, DLP violation, or budget cap exhausted",
+          "authorized_actors": [
+            "DATA_PLANE_KERNEL"
+          ],
+          "guard": "Kill-switch / VKey revoke / guardrail trip",
+          "side_effects": "Sends WS 4401/4429, severs socket in < 5s, settles incurred turn usage"
+        },
+        {
+          "from_state": "CLOSING_SETTLING",
+          "to_state": "COMPLETED",
+          "trigger": "Settlement committed",
+          "authorized_actors": [
+            "DATA_PLANE_KERNEL"
+          ],
+          "guard": "Escrow reconciled",
+          "side_effects": "Session finalized"
+        }
+      ],
+      "forbidden_transitions": [
+        {
+          "from_state": "ACTIVE_STREAMING_OR_RENDERING",
+          "to_state": "CONNECT_TOKEN_EXPIRED_UNREDEEMED",
+          "canonical_error_code": "active_session_not_unredeemed",
+          "http_status": 409,
+          "reason": "Handshake token expiry never retroactively marks an established session unredeemed (BRULE-008, BRULE-018)."
+        }
+      ],
+      "owning_tables": [
+        "realtime_sessions",
+        "media_async_jobs",
+        "budget_escrows"
+      ],
+      "fencing_mechanism": "Single-use HMAC handshake nonce + ActiveStreamRegistry pod registration + SESSION_ESCROW / MEDIA_RENDER_ESCROW"
+    },
+    {
+      "lifecycle_id": "LC-09",
+      "resource_name": "Vault KEK / Org DEK / Project DEK",
+      "governed_features": [
+        "FEAT-015",
+        "FEAT-059"
+      ],
+      "states": [
+        "STAGED",
+        "ACTIVE_PRIMARY",
+        "DECRYPT_ONLY_REWRAPPING",
+        "RETIRED_SCRUBBED",
+        "CRYPTO_SHREDDED"
+      ],
+      "initial_states": [
+        "STAGED"
+      ],
+      "terminal_states": [
+        "RETIRED_SCRUBBED",
+        "CRYPTO_SHREDDED"
+      ],
+      "transitions": [
+        {
+          "from_state": "STAGED",
+          "to_state": "ACTIVE_PRIMARY",
+          "trigger": "POST /admin/v1/vault/keks/{kekId}/rewrap",
+          "authorized_actors": [
+            "SYSTEM_OPERATOR"
+          ],
+          "guard": "Four-Eyes + MFA step-up <= 900s",
+          "side_effects": "Prior primary moves to DECRYPT_ONLY_REWRAPPING"
+        },
+        {
+          "from_state": "ACTIVE_PRIMARY",
+          "to_state": "DECRYPT_ONLY_REWRAPPING",
+          "trigger": "Successor KEK promoted",
+          "authorized_actors": [
+            "SYSTEM_OPERATOR"
+          ],
+          "guard": "DB CHECK blocks new wraps on old KEK",
+          "side_effects": "Background rewrapper migrates org_encryption_keys"
+        },
+        {
+          "from_state": "DECRYPT_ONLY_REWRAPPING",
+          "to_state": "RETIRED_SCRUBBED",
+          "trigger": "POST /admin/v1/vault/keks/{kekId}/retire",
+          "authorized_actors": [
+            "SYSTEM_OPERATOR"
+          ],
+          "guard": "tanpopo_count_kek_dependents(kek_id) == 0 + Four-Eyes (FND-001)",
+          "side_effects": "Broadcasts KEY_RETIRE RAM zeroization + witness entry"
+        },
+        {
+          "from_state": "ACTIVE_PRIMARY",
+          "to_state": "CRYPTO_SHREDDED",
+          "trigger": "DELETE /admin/v1/organizations/{orgId} or project delete",
+          "authorized_actors": [
+            "ORG_OWNER",
+            "SYSTEM_OPERATOR"
+          ],
+          "guard": "Four-Eyes + zero blocking scoped LC-12 custodian hold",
+          "side_effects": "Destroys Org/Project DEK + WAL truncate + ORG_CRYPTO_SHREDDED witness"
+        }
+      ],
+      "forbidden_transitions": [
+        {
+          "from_state": "DECRYPT_ONLY_REWRAPPING",
+          "to_state": "RETIRED_SCRUBBED",
+          "canonical_error_code": "kek_has_active_dependents",
+          "http_status": 409,
+          "reason": "Cannot retire KEK when tanpopo_count_kek_dependents > 0 across org_encryption_keys or backup manifests (BRULE-032, FND-001)."
+        },
+        {
+          "from_state": "CRYPTO_SHREDDED",
+          "to_state": "ACTIVE_PRIMARY",
+          "canonical_error_code": "crypto_shredded_irreversible",
+          "http_status": 410,
+          "reason": "Destroyed DEKs are permanently unrecoverable (BRULE-033, ADR-CAND-27)."
+        }
+      ],
+      "owning_tables": [
+        "vault_kek_registry",
+        "org_encryption_keys",
+        "project_encryption_keys",
+        "vault_key_generations",
+        "tombstone_witness_entries"
+      ],
+      "fencing_mechanism": "SELECT ... FOR UPDATE on tanpopo.vault_kek_registry + tanpopo_definer.tanpopo_count_kek_dependents == 0 + TombstoneWitness MASTER_KEK_RETIRED"
+    },
+    {
+      "lifecycle_id": "LC-10",
+      "resource_name": "Organization, OrgUnit & Subject Operational / Erasure State (Orthogonal to LC-12 Scoped Holds)",
+      "governed_features": [
+        "FEAT-061",
+        "FEAT-066",
+        "FEAT-074",
+        "FEAT-121",
+        "FEAT-122",
+        "FEAT-130",
+        "FEAT-135"
+      ],
+      "states": [
+        "PROVISIONING",
+        "ACTIVE",
+        "SUSPENDED",
+        "OFFBOARDING_SCOPED_HOLD_RETAINED",
+        "DELETING_FENCED",
+        "CRYPTO_SHREDDED_TOMBSTONED"
+      ],
+      "initial_states": [
+        "PROVISIONING"
+      ],
+      "terminal_states": [
+        "CRYPTO_SHREDDED_TOMBSTONED"
+      ],
+      "transitions": [
+        {
+          "from_state": "PROVISIONING",
+          "to_state": "ACTIVE",
+          "trigger": "POST /admin/v1/organizations",
+          "authorized_actors": [
+            "SYSTEM_OPERATOR"
+          ],
+          "guard": "Org DEK minted",
+          "side_effects": "Genesis audit_chain_heads row created"
+        },
+        {
+          "from_state": "ACTIVE",
+          "to_state": "SUSPENDED",
+          "trigger": "POST /admin/v1/organizations/{orgId}/suspend",
+          "authorized_actors": [
+            "SYSTEM_OPERATOR",
+            "ORG_OWNER"
+          ],
+          "guard": "Orthogonal to Legal Hold (always allowed; BRULE-033)",
+          "side_effects": "Blocks all auth/VKeys within < 5s"
+        },
+        {
+          "from_state": "SUSPENDED",
+          "to_state": "ACTIVE",
+          "trigger": "POST /admin/v1/organizations/{orgId}/resume",
+          "authorized_actors": [
+            "SYSTEM_OPERATOR"
+          ],
+          "guard": "If-Match",
+          "side_effects": "Restores tenant access"
+        },
+        {
+          "from_state": "ACTIVE",
+          "to_state": "OFFBOARDING_SCOPED_HOLD_RETAINED",
+          "trigger": "DELETE /admin/v1/organizations/{orgId} when >=1 project has active LC-12 hold",
+          "authorized_actors": [
+            "SYSTEM_OPERATOR",
+            "ORG_OWNER"
+          ],
+          "guard": "Four-Eyes approved",
+          "side_effects": "Shreds all non-held projects/subjects; fences held subset read-only"
+        },
+        {
+          "from_state": "OFFBOARDING_SCOPED_HOLD_RETAINED",
+          "to_state": "DELETING_FENCED",
+          "trigger": "Last blocking LC-12 hold released",
+          "authorized_actors": [
+            "SYSTEM_LEGAL_CONTROLLER"
+          ],
+          "guard": "active_holds_count == 0",
+          "side_effects": "Proceeds to full Org DEK destruction"
+        },
+        {
+          "from_state": "ACTIVE",
+          "to_state": "DELETING_FENCED",
+          "trigger": "DELETE /admin/v1/organizations/{orgId} (0 holds)",
+          "authorized_actors": [
+            "SYSTEM_OPERATOR",
+            "ORG_OWNER"
+          ],
+          "guard": "Four-Eyes + 0 active LC-12 holds",
+          "side_effects": "Step-1 PREPARED_PENDING_WITNESS + immediate VKey/session sever"
+        },
+        {
+          "from_state": "DELETING_FENCED",
+          "to_state": "CRYPTO_SHREDDED_TOMBSTONED",
+          "trigger": "WitnessTipAnchor ack + DEK wipe committed",
+          "authorized_actors": [
+            "ERASURE_FINALIZER"
+          ],
+          "guard": "Witness seq >= N durable",
+          "side_effects": "Emits signed JCS CryptoShredReceipt; preserves SYSTEM/Org audit chain"
+        }
+      ],
+      "forbidden_transitions": [
+        {
+          "from_state": "CRYPTO_SHREDDED_TOMBSTONED",
+          "to_state": "ACTIVE",
+          "canonical_error_code": "tenant_crypto_shredded_tombstoned",
+          "http_status": 410,
+          "reason": "Crypto-shredded tenants/subjects can never be resurrected across PITR or break-glass (BRULE-055, ADR-CAND-27)."
+        }
+      ],
+      "owning_tables": [
+        "organizations",
+        "org_units",
+        "subject_privacy_salts",
+        "tombstone_witness_entries"
+      ],
+      "fencing_mechanism": "Immediate DELETING_FENCED admission barrier + 5D scoped Legal Hold dependency check + 3-step TombstoneWitness commit"
+    },
+    {
+      "lifecycle_id": "LC-11",
+      "resource_name": "Four-Eyes Change Approval Request",
+      "governed_features": [
+        "FEAT-068"
+      ],
+      "states": [
+        "PENDING_APPROVAL",
+        "APPROVED_EXECUTING",
+        "EXECUTED",
+        "REJECTED",
+        "CANCELLED_BY_PROPOSER",
+        "EXPIRED_STALE_DIFF"
+      ],
+      "initial_states": [
+        "PENDING_APPROVAL"
+      ],
+      "terminal_states": [
+        "EXECUTED",
+        "REJECTED",
+        "CANCELLED_BY_PROPOSER",
+        "EXPIRED_STALE_DIFF"
+      ],
+      "transitions": [
+        {
+          "from_state": "PENDING_APPROVAL",
+          "to_state": "APPROVED_EXECUTING",
+          "trigger": "POST /admin/v1/change-requests/{id}/decide (approve)",
+          "authorized_actors": [
+            "ORG_OWNER",
+            "SECURITY_REVIEWER",
+            "SYSTEM_OPERATOR"
+          ],
+          "guard": "approver != proposer (BRULE-031) && target ETag unchanged && MFA fresh",
+          "side_effects": "Acquires target row lock and executes mutation"
+        },
+        {
+          "from_state": "APPROVED_EXECUTING",
+          "to_state": "EXECUTED",
+          "trigger": "Target transaction committed",
+          "authorized_actors": [
+            "CONTROL_PLANE_KERNEL"
+          ],
+          "guard": "ACID commit succeeded",
+          "side_effects": "Decrements Console rail numeric badge (DEF-020)"
+        },
+        {
+          "from_state": "PENDING_APPROVAL",
+          "to_state": "REJECTED",
+          "trigger": "POST /admin/v1/change-requests/{id}/decide (reject)",
+          "authorized_actors": [
+            "ORG_OWNER",
+            "SECURITY_REVIEWER"
+          ],
+          "guard": "Request pending",
+          "side_effects": "Records audit rejection"
+        },
+        {
+          "from_state": "PENDING_APPROVAL",
+          "to_state": "CANCELLED_BY_PROPOSER",
+          "trigger": "Proposer cancels request",
+          "authorized_actors": [
+            "PROPOSER"
+          ],
+          "guard": "Caller == proposer_principal_id",
+          "side_effects": "Closes request"
+        },
+        {
+          "from_state": "PENDING_APPROVAL",
+          "to_state": "EXPIRED_STALE_DIFF",
+          "trigger": "Target entity modified concurrently or TTL elapsed",
+          "authorized_actors": [
+            "SYSTEM_REAPER",
+            "CONTROL_PLANE_KERNEL"
+          ],
+          "guard": "target ETag != snapshot_etag || now >= expires_at_ms",
+          "side_effects": "Prevents stale TOCTOU execution"
+        }
+      ],
+      "forbidden_transitions": [
+        {
+          "from_state": "PENDING_APPROVAL",
+          "to_state": "APPROVED_EXECUTING",
+          "canonical_error_code": "self_approval_forbidden",
+          "http_status": 403,
+          "reason": "Proposer cannot approve their own Four-Eyes change request (BRULE-031)."
+        }
+      ],
+      "owning_tables": [
+        "admin_change_requests",
+        "approval_requests",
+        "audit_events"
+      ],
+      "fencing_mechanism": "CHECK (approver_principal_id <> proposer_principal_id) + target ETag & mutation_jcs_sha256 CAS"
+    },
+    {
+      "lifecycle_id": "LC-12",
+      "resource_name": "Scoped WORM Legal-Hold Matter & Archive Record (Matter/Custodian/Project/Class/Window Bounded)",
+      "governed_features": [
+        "FEAT-051",
+        "FEAT-070",
+        "FEAT-072",
+        "FEAT-137"
+      ],
+      "states": [
+        "PROPOSED_SCOPED",
+        "DUAL_CUSTODY_ACTIVE",
+        "PERIODIC_REVIEW_DUE",
+        "RELEASE_PENDING_SECOND_APPROVER",
+        "RELEASED_RETENTION_RESUMED",
+        "EXPIRED_PURGED"
+      ],
+      "initial_states": [
+        "PROPOSED_SCOPED"
+      ],
+      "terminal_states": [
+        "EXPIRED_PURGED"
+      ],
+      "transitions": [
+        {
+          "from_state": "PROPOSED_SCOPED",
+          "to_state": "DUAL_CUSTODY_ACTIVE",
+          "trigger": "POST /admin/v1/legal-holds/{id}/approve",
+          "authorized_actors": [
+            "SECURITY_REVIEWER",
+            "ORG_OWNER"
+          ],
+          "guard": "Second custodian != proposer + all 5 scope dimensions non-empty (ADR-CAND-24)",
+          "side_effects": "Pins covered records & Matter-HPKE key"
+        },
+        {
+          "from_state": "DUAL_CUSTODY_ACTIVE",
+          "to_state": "PERIODIC_REVIEW_DUE",
+          "trigger": "Clock >= review_due_at_ms",
+          "authorized_actors": [
+            "SYSTEM_SCHEDULER"
+          ],
+          "guard": "Hold remains enforced while review alert fires",
+          "side_effects": "Enqueues CRITICAL governance notification"
+        },
+        {
+          "from_state": "PERIODIC_REVIEW_DUE",
+          "to_state": "DUAL_CUSTODY_ACTIVE",
+          "trigger": "PATCH /admin/v1/legal-holds/{id} (renew review)",
+          "authorized_actors": [
+            "SECURITY_REVIEWER",
+            "ORG_OWNER"
+          ],
+          "guard": "Dual-custody attestation",
+          "side_effects": "Advances review_due_at_ms"
+        },
+        {
+          "from_state": "DUAL_CUSTODY_ACTIVE",
+          "to_state": "RELEASE_PENDING_SECOND_APPROVER",
+          "trigger": "First custodian initiates release",
+          "authorized_actors": [
+            "SECURITY_REVIEWER"
+          ],
+          "guard": "If-Match",
+          "side_effects": "Hold remains active until second custodian signs"
+        },
+        {
+          "from_state": "RELEASE_PENDING_SECOND_APPROVER",
+          "to_state": "RELEASED_RETENTION_RESUMED",
+          "trigger": "POST /admin/v1/legal-holds/{id}/release",
+          "authorized_actors": [
+            "ORG_OWNER",
+            "SECURITY_REVIEWER"
+          ],
+          "guard": "Second custodian != release initiator",
+          "side_effects": "Resumes standard TTL cleaner & pending offboarding"
+        },
+        {
+          "from_state": "RELEASED_RETENTION_RESUMED",
+          "to_state": "EXPIRED_PURGED",
+          "trigger": "Standard retention TTL elapsed",
+          "authorized_actors": [
+            "TTL_CLEANER"
+          ],
+          "guard": "0 other overlapping LC-12 holds",
+          "side_effects": "Purges expired records"
+        }
+      ],
+      "forbidden_transitions": [
+        {
+          "from_state": "DUAL_CUSTODY_ACTIVE",
+          "to_state": "RELEASED_RETENTION_RESUMED",
+          "canonical_error_code": "legal_hold_single_actor_release_forbidden",
+          "http_status": 403,
+          "reason": "Single actor cannot unilaterally release an active WORM legal hold (ADR-CAND-24, BRULE-031)."
+        }
+      ],
+      "owning_tables": [
+        "legal_hold_matters",
+        "legal_hold_custodians",
+        "audit_partition_seals"
+      ],
+      "fencing_mechanism": "5D mandatory scope CHECK + dual-custody distinct-principal signatures + WORM Object-Lock retention"
+    },
+    {
+      "lifecycle_id": "LC-13",
+      "resource_name": "Failure Debug Capsule & Capture Session",
+      "governed_features": [
+        "FEAT-047",
+        "FEAT-048",
+        "FEAT-134"
+      ],
+      "states": [
+        "POLICY_ARMED",
+        "SEALED_STORED",
+        "EXPORTED_AUDITED",
+        "TTL_EXPIRED_PURGED",
+        "SHREDDED"
+      ],
+      "initial_states": [
+        "POLICY_ARMED"
+      ],
+      "terminal_states": [
+        "TTL_EXPIRED_PURGED",
+        "SHREDDED"
+      ],
+      "transitions": [
+        {
+          "from_state": "POLICY_ARMED",
+          "to_state": "SEALED_STORED",
+          "trigger": "Matching failure sampled on Data Plane",
+          "authorized_actors": [
+            "DATA_PLANE_KERNEL"
+          ],
+          "guard": "BlindBroker secret scrub completed + TTL <= 72h (DEC-CAND-13=A)",
+          "side_effects": "Encrypts under recipient HPKE public key"
+        },
+        {
+          "from_state": "SEALED_STORED",
+          "to_state": "EXPORTED_AUDITED",
+          "trigger": "POST /admin/v1/debug-capsules/{id}/export",
+          "authorized_actors": [
+            "SECURITY_REVIEWER",
+            "ORG_OWNER"
+          ],
+          "guard": "RBAC + JCS audit append",
+          "side_effects": "Returns ciphertext only (gateway holds 0 private key)"
+        },
+        {
+          "from_state": "SEALED_STORED",
+          "to_state": "TTL_EXPIRED_PURGED",
+          "trigger": "Clock >= expires_at_ms",
+          "authorized_actors": [
+            "TTL_CLEANER"
+          ],
+          "guard": "Not under scoped LC-12 hold",
+          "side_effects": "Deletes ciphertext row"
+        },
+        {
+          "from_state": "EXPORTED_AUDITED",
+          "to_state": "SHREDDED",
+          "trigger": "DELETE /admin/v1/debug-capsules/{id} or subject/project erasure",
+          "authorized_actors": [
+            "ORG_OWNER",
+            "SECURITY_REVIEWER"
+          ],
+          "guard": "Always allowed unless held",
+          "side_effects": "Immediate cryptographic wipe"
+        }
+      ],
+      "forbidden_transitions": [
+        {
+          "from_state": "SHREDDED",
+          "to_state": "SEALED_STORED",
+          "canonical_error_code": "debug_capsule_shredded",
+          "http_status": 410,
+          "reason": "Shredded debug capsules are permanently destroyed."
+        }
+      ],
+      "owning_tables": [
+        "hpke_debug_capsules",
+        "debug_payload_blobs",
+        "audit_events"
+      ],
+      "fencing_mechanism": "RFC 9180 HPKE recipient public key pin + hard TTL <= 72h + post-BlindBroker credential scrub"
+    },
+    {
+      "lifecycle_id": "LC-14",
+      "resource_name": "MCP Server, Tool Schema Pin & SM-06 HITL Request",
+      "governed_features": [
+        "FEAT-075",
+        "FEAT-076",
+        "FEAT-077",
+        "FEAT-078",
+        "FEAT-080",
+        "FEAT-081",
+        "FEAT-082"
+      ],
+      "states": [
+        "REGISTERED_UNPROBED",
+        "ACTIVE_PINNED",
+        "DRIFT_DETECTED_SHADOW",
+        "DRIFT_QUARANTINED",
+        "DRAINING",
+        "DISABLED",
+        "RETIRED",
+        "DELETED"
+      ],
+      "initial_states": [
+        "REGISTERED_UNPROBED"
+      ],
+      "terminal_states": [
+        "DELETED"
+      ],
+      "transitions": [
+        {
+          "from_state": "REGISTERED_UNPROBED",
+          "to_state": "ACTIVE_PINNED",
+          "trigger": "POST /admin/v1/mcp/servers/{id}/sync-tools + approve-schema",
+          "authorized_actors": [
+            "ORG_OWNER",
+            "TEAM_ADMIN"
+          ],
+          "guard": "JCS pin computed including outputSchema (BRULE-038)",
+          "side_effects": "Tools eligible for explicit mcp_tool_grants"
+        },
+        {
+          "from_state": "ACTIVE_PINNED",
+          "to_state": "DRIFT_DETECTED_SHADOW",
+          "trigger": "Upstream schema hash changed (Shadow Twin posture)",
+          "authorized_actors": [
+            "MCP_HUB_VERIFIER"
+          ],
+          "guard": "BENIGN_ADDITIVE / BREAKING_CONTRACT diff",
+          "side_effects": "Blocks unpinned live mutations; records mcp_drift_reports"
+        },
+        {
+          "from_state": "ACTIVE_PINNED",
+          "to_state": "DRIFT_QUARANTINED",
+          "trigger": "SUSPECTED_RUG_PULL_HIGH_RISK or strict quarantine posture",
+          "authorized_actors": [
+            "MCP_HUB_VERIFIER"
+          ],
+          "guard": "GlassWorm/override/URL injection or strict pin policy",
+          "side_effects": "Halts tool calls; fires CRITICAL alert"
+        },
+        {
+          "from_state": "DRIFT_QUARANTINED",
+          "to_state": "ACTIVE_PINNED",
+          "trigger": "POST /admin/v1/mcp/pins/{pinId}/approve-drift",
+          "authorized_actors": [
+            "ORG_OWNER",
+            "SECURITY_REVIEWER"
+          ],
+          "guard": "Four-Eyes + If-Match",
+          "side_effects": "Updates JCS pin"
+        },
+        {
+          "from_state": "ACTIVE_PINNED",
+          "to_state": "DRAINING",
+          "trigger": "POST /admin/v1/mcp/servers/{id}/lifecycle (drain)",
+          "authorized_actors": [
+            "ORG_OWNER",
+            "TEAM_ADMIN"
+          ],
+          "guard": "If-Match",
+          "side_effects": "Closes pooled 2025-* sessions after active calls finish"
+        },
+        {
+          "from_state": "DRAINING",
+          "to_state": "DISABLED",
+          "trigger": "Active MCP calls == 0",
+          "authorized_actors": [
+            "ORG_OWNER",
+            "TEAM_ADMIN",
+            "SYSTEM"
+          ],
+          "guard": "0 active calls",
+          "side_effects": "Server disabled"
+        },
+        {
+          "from_state": "DISABLED",
+          "to_state": "RETIRED",
+          "trigger": "POST /admin/v1/mcp/servers/{id}/lifecycle (retire)",
+          "authorized_actors": [
+            "ORG_OWNER",
+            "TEAM_ADMIN"
+          ],
+          "guard": "0 active grants/routes",
+          "side_effects": "Server retired"
+        },
+        {
+          "from_state": "RETIRED",
+          "to_state": "DELETED",
+          "trigger": "DELETE /admin/v1/mcp/servers/{id}",
+          "authorized_actors": [
+            "ORG_OWNER",
+            "TEAM_ADMIN"
+          ],
+          "guard": "0 active grants + If-Match (PG-004)",
+          "side_effects": "Tombstoned cleanly"
+        }
+      ],
+      "forbidden_transitions": [
+        {
+          "from_state": "DRIFT_QUARANTINED",
+          "to_state": "ACTIVE_PINNED",
+          "canonical_error_code": "mcp_schema_drift_unapproved",
+          "http_status": 409,
+          "reason": "Drifted MCP tool schemas cannot auto-promote without explicit operator pin approval (BRULE-038)."
+        }
+      ],
+      "owning_tables": [
+        "mcp_servers",
+        "mcp_tools",
+        "mcp_tool_pins",
+        "mcp_drift_reports",
+        "mcp_tool_grants",
+        "mcp_sessions"
+      ],
+      "fencing_mechanism": "SHA256(JCS({name, description, inputSchema, outputSchema, annotations})) schema_pin_sha256 + If-Match ETag"
+    },
+    {
+      "lifecycle_id": "LC-15",
+      "resource_name": "A2A Registered Agent & Delegated Task",
+      "governed_features": [
+        "FEAT-083",
+        "FEAT-084",
+        "FEAT-085",
+        "FEAT-087"
+      ],
+      "states": [
+        "SUBMITTED",
+        "WORKING",
+        "INPUT_REQUIRED",
+        "AUTH_REQUIRED",
+        "COMPLETED",
+        "CANCELED",
+        "FAILED",
+        "REJECTED"
+      ],
+      "initial_states": [
+        "SUBMITTED"
+      ],
+      "terminal_states": [
+        "COMPLETED",
+        "CANCELED",
+        "FAILED",
+        "REJECTED"
+      ],
+      "transitions": [
+        {
+          "from_state": "SUBMITTED",
+          "to_state": "WORKING",
+          "trigger": "SendMessage / SendStreamingMessage accepted",
+          "authorized_actors": [
+            "A2A_COORDINATOR"
+          ],
+          "guard": "BRULE-026 DLP passed + hop <= max_hops + carved budget > 0",
+          "side_effects": "Publishes event-driven SSE statusUpdate (0 1s SQL polling)"
+        },
+        {
+          "from_state": "SUBMITTED",
+          "to_state": "REJECTED",
+          "trigger": "Policy, residency, cycle, or capability rejection",
+          "authorized_actors": [
+            "A2A_COORDINATOR"
+          ],
+          "guard": "Pre-dispatch rejection",
+          "side_effects": "Releases pre-dispatch escrow"
+        },
+        {
+          "from_state": "WORKING",
+          "to_state": "INPUT_REQUIRED",
+          "trigger": "Upstream agent requests multi-turn input",
+          "authorized_actors": [
+            "UPSTREAM_AGENT"
+          ],
+          "guard": "Valid LF A2A v1.0.0 statusUpdate",
+          "side_effects": "Awaits SendMessage with same taskId + contextId"
+        },
+        {
+          "from_state": "WORKING",
+          "to_state": "AUTH_REQUIRED",
+          "trigger": "Upstream agent requires step-up OBO auth",
+          "authorized_actors": [
+            "UPSTREAM_AGENT"
+          ],
+          "guard": "Valid LF A2A v1.0.0 statusUpdate",
+          "side_effects": "Pauses task pending token exchange"
+        },
+        {
+          "from_state": "INPUT_REQUIRED",
+          "to_state": "WORKING",
+          "trigger": "POST /a2a/v1/message:send (same taskId + contextId)",
+          "authorized_actors": [
+            "VIRTUAL_KEY_CALLER"
+          ],
+          "guard": "Caller owns task scope (IDOR fence)",
+          "side_effects": "Resumes agent turn"
+        },
+        {
+          "from_state": "WORKING",
+          "to_state": "COMPLETED",
+          "trigger": "Final artifactUpdate + terminal status",
+          "authorized_actors": [
+            "A2A_COORDINATOR"
+          ],
+          "guard": "Inbound DLP scan passed",
+          "side_effects": "Settles leaf cost_picos (no parent/child double counting; BRULE-020)"
+        },
+        {
+          "from_state": "WORKING",
+          "to_state": "CANCELED",
+          "trigger": "POST /a2a/v1/tasks/{id}:cancel or /admin/v1/a2a/trees/{rootId}/abort",
+          "authorized_actors": [
+            "VIRTUAL_KEY_CALLER",
+            "ORG_OWNER",
+            "SECURITY_REVIEWER"
+          ],
+          "guard": "Task non-terminal",
+          "side_effects": "Propagates cancel to descendant tasks; settles incurred leaf work (BRULE-018)"
+        },
+        {
+          "from_state": "WORKING",
+          "to_state": "FAILED",
+          "trigger": "Upstream failure or timeout",
+          "authorized_actors": [
+            "A2A_COORDINATOR"
+          ],
+          "guard": "Incurred leaf work settled/unreconciled",
+          "side_effects": "Emits sanitized error status"
+        }
+      ],
+      "forbidden_transitions": [
+        {
+          "from_state": "COMPLETED",
+          "to_state": "WORKING",
+          "canonical_error_code": "a2a_task_already_terminal",
+          "http_status": 409,
+          "reason": "Completed LF A2A v1.0.0 tasks are immutable; start a new task within contextId."
+        }
+      ],
+      "owning_tables": [
+        "agent_endpoints",
+        "a2a_tasks",
+        "a2a_push_configs",
+        "causal_trees",
+        "budget_escrows"
+      ],
+      "fencing_mechanism": "Signed X-Tanpopo-Causal-Envelope (hop <= 5, visited_agent_ids cycle check) + A2A_TREE_ESCROW (non-zero hold DEF-085)"
+    },
+    {
+      "lifecycle_id": "LC-16",
+      "resource_name": "Versioned Prompt & Environment Alias",
+      "governed_features": [
+        "FEAT-088",
+        "FEAT-089",
+        "FEAT-090"
+      ],
+      "states": [
+        "DRAFT",
+        "PUBLISHED_IMMUTABLE",
+        "ALIAS_BOUND_CANARY",
+        "ALIAS_BOUND_ACTIVE",
+        "DEPRECATED",
+        "ARCHIVED"
+      ],
+      "initial_states": [
+        "DRAFT"
+      ],
+      "terminal_states": [
+        "ARCHIVED"
+      ],
+      "transitions": [
+        {
+          "from_state": "DRAFT",
+          "to_state": "PUBLISHED_IMMUTABLE",
+          "trigger": "POST /admin/v1/prompts/{id}/versions",
+          "authorized_actors": [
+            "ORG_OWNER",
+            "TEAM_ADMIN",
+            "DEVELOPER"
+          ],
+          "guard": "Variables JSON Schema valid; sealed with Project DEK",
+          "side_effects": "Freezes immutable version row"
+        },
+        {
+          "from_state": "PUBLISHED_IMMUTABLE",
+          "to_state": "ALIAS_BOUND_CANARY",
+          "trigger": "PUT /admin/v1/prompts/{id}/aliases/{alias} (canary_weight_bps > 0)",
+          "authorized_actors": [
+            "ORG_OWNER",
+            "TEAM_ADMIN"
+          ],
+          "guard": "If-Match",
+          "side_effects": "Splits traffic with active alias target"
+        },
+        {
+          "from_state": "ALIAS_BOUND_CANARY",
+          "to_state": "ALIAS_BOUND_ACTIVE",
+          "trigger": "PUT /admin/v1/prompts/{id}/aliases/prod",
+          "authorized_actors": [
+            "ORG_OWNER",
+            "TEAM_ADMIN"
+          ],
+          "guard": "Optional passing eval_run_id + Four-Eyes for prod",
+          "side_effects": "O(1) pointer swap"
+        },
+        {
+          "from_state": "ALIAS_BOUND_ACTIVE",
+          "to_state": "DEPRECATED",
+          "trigger": "PATCH /admin/v1/prompts/{id}",
+          "authorized_actors": [
+            "ORG_OWNER",
+            "TEAM_ADMIN"
+          ],
+          "guard": "If-Match",
+          "side_effects": "Marks template deprecated"
+        },
+        {
+          "from_state": "DEPRECATED",
+          "to_state": "ARCHIVED",
+          "trigger": "PATCH /admin/v1/prompts/{id} (archive)",
+          "authorized_actors": [
+            "ORG_OWNER",
+            "TEAM_ADMIN"
+          ],
+          "guard": "0 active routes referencing prompt",
+          "side_effects": "Archived read-only"
+        }
+      ],
+      "forbidden_transitions": [
+        {
+          "from_state": "PUBLISHED_IMMUTABLE",
+          "to_state": "DRAFT",
+          "canonical_error_code": "prompt_version_immutable",
+          "http_status": 409,
+          "reason": "Published prompt versions are content-addressed and immutable (LC-16)."
+        }
+      ],
+      "owning_tables": [
+        "prompt_templates",
+        "prompt_versions",
+        "prompt_aliases",
+        "system_preambles"
+      ],
+      "fencing_mechanism": "Content-addressed prompt_version_sha256 (JCS) + Project-DEK AES-256-GCM + If-Match on prompt_aliases"
+    },
+    {
+      "lifecycle_id": "LC-17",
+      "resource_name": "Evaluation Suite Run (Cassette / Shadow / Red-Team)",
+      "governed_features": [
+        "FEAT-091",
+        "FEAT-092",
+        "FEAT-093",
+        "FEAT-094"
+      ],
+      "states": [
+        "QUEUED",
+        "RUNNING_BUDGET_CAPPED",
+        "PASSED",
+        "FAILED_THRESHOLD",
+        "HALTED_BUDGET_CAP",
+        "ABORTED"
+      ],
+      "initial_states": [
+        "QUEUED"
+      ],
+      "terminal_states": [
+        "PASSED",
+        "FAILED_THRESHOLD",
+        "HALTED_BUDGET_CAP",
+        "ABORTED"
+      ],
+      "transitions": [
+        {
+          "from_state": "QUEUED",
+          "to_state": "RUNNING_BUDGET_CAPPED",
+          "trigger": "POST /admin/v1/evals/runs",
+          "authorized_actors": [
+            "ORG_OWNER",
+            "TEAM_ADMIN",
+            "DEVELOPER"
+          ],
+          "guard": "EVAL_SUITE_ESCROW reserved (DEC-CAND-10=A, BRULE-041)",
+          "side_effects": "Executes cases with BRULE-026 real-secret DLP active"
+        },
+        {
+          "from_state": "RUNNING_BUDGET_CAPPED",
+          "to_state": "PASSED",
+          "trigger": "All cases evaluated >= threshold",
+          "authorized_actors": [
+            "EVAL_RUNNER"
+          ],
+          "guard": "pass_rate_bps >= min_pass_rate_bps",
+          "side_effects": "Settles incurred usage; emits pass receipt"
+        },
+        {
+          "from_state": "RUNNING_BUDGET_CAPPED",
+          "to_state": "FAILED_THRESHOLD",
+          "trigger": "All cases evaluated < threshold",
+          "authorized_actors": [
+            "EVAL_RUNNER"
+          ],
+          "guard": "pass_rate_bps < min_pass_rate_bps",
+          "side_effects": "Settles incurred usage; blocks gated prod alias promotion"
+        },
+        {
+          "from_state": "RUNNING_BUDGET_CAPPED",
+          "to_state": "HALTED_BUDGET_CAP",
+          "trigger": "Next case pre-hold exceeds max_suite_budget",
+          "authorized_actors": [
+            "EVAL_RUNNER"
+          ],
+          "guard": "settled + active_reserved + next_hold > max_suite_budget",
+          "side_effects": "Halts unstarted cases cleanly; settles in-flight work (0 prod impact)"
+        },
+        {
+          "from_state": "RUNNING_BUDGET_CAPPED",
+          "to_state": "ABORTED",
+          "trigger": "POST /admin/v1/evals/runs/{id}/abort",
+          "authorized_actors": [
+            "ORG_OWNER",
+            "TEAM_ADMIN",
+            "DEVELOPER"
+          ],
+          "guard": "Run active",
+          "side_effects": "Cancels remaining cases; settles incurred work"
+        }
+      ],
+      "forbidden_transitions": [
+        {
+          "from_state": "HALTED_BUDGET_CAP",
+          "to_state": "PASSED",
+          "canonical_error_code": "eval_halted_budget_cap",
+          "http_status": 409,
+          "reason": "Budget-halted incomplete evaluation run cannot be marked PASSED for promotion gates (BRULE-041)."
+        }
+      ],
+      "owning_tables": [
+        "eval_suites",
+        "eval_cases",
+        "eval_runs",
+        "eval_case_results",
+        "budget_escrows"
+      ],
+      "fencing_mechanism": "EVAL_SUITE_ESCROW hard ceiling (settled + active_reserved + next_hold <= max_suite_budget_picos) + BRULE-026 pre-egress DLP"
+    },
+    {
+      "lifecycle_id": "LC-18",
+      "resource_name": "Extension Installation & Marketplace Package Version",
+      "governed_features": [
+        "FEAT-009",
+        "FEAT-010",
+        "FEAT-018",
+        "FEAT-028",
+        "FEAT-045",
+        "FEAT-052",
+        "FEAT-056",
+        "FEAT-058",
+        "FEAT-100",
+        "FEAT-101",
+        "FEAT-102",
+        "FEAT-103",
+        "FEAT-104",
+        "FEAT-105",
+        "FEAT-106",
+        "FEAT-107",
+        "FEAT-108",
+        "FEAT-109",
+        "FEAT-110",
+        "FEAT-111",
+        "FEAT-133"
+      ],
+      "states": [
+        "DISCOVERED",
+        "STAGED_PENDING_CONSENT",
+        "CANARY_ACTIVE",
+        "ENABLED_ACTIVE",
+        "INSTALLED_DISABLED",
+        "QUARANTINED",
+        "UNINSTALLED"
+      ],
+      "initial_states": [
+        "DISCOVERED"
+      ],
+      "terminal_states": [
+        "UNINSTALLED"
+      ],
+      "transitions": [
+        {
+          "from_state": "DISCOVERED",
+          "to_state": "STAGED_PENDING_CONSENT",
+          "trigger": "POST /admin/v1/extensions/install",
+          "authorized_actors": [
+            "ORG_OWNER",
+            "SYSTEM_OPERATOR"
+          ],
+          "guard": "Pre-extraction JCS Merkle & Ed25519 verified (ADR-CAND-04)",
+          "side_effects": "Computes Delta-P permission diff (BRULE-047)"
+        },
+        {
+          "from_state": "STAGED_PENDING_CONSENT",
+          "to_state": "CANARY_ACTIVE",
+          "trigger": "POST /admin/v1/extensions/{id}/approve-permissions (canary)",
+          "authorized_actors": [
+            "ORG_OWNER",
+            "SECURITY_REVIEWER"
+          ],
+          "guard": "Explicit Delta-P consent + If-Match",
+          "side_effects": "Warms wazero Reactor pool"
+        },
+        {
+          "from_state": "STAGED_PENDING_CONSENT",
+          "to_state": "ENABLED_ACTIVE",
+          "trigger": "POST /admin/v1/extensions/{id}/approve-permissions",
+          "authorized_actors": [
+            "ORG_OWNER",
+            "SECURITY_REVIEWER"
+          ],
+          "guard": "Explicit Delta-P consent",
+          "side_effects": "Pins tree_merkle_sha256 in tanpopo.lock"
+        },
+        {
+          "from_state": "ENABLED_ACTIVE",
+          "to_state": "INSTALLED_DISABLED",
+          "trigger": "PATCH /admin/v1/extensions/{id} (disable)",
+          "authorized_actors": [
+            "ORG_OWNER",
+            "TEAM_ADMIN"
+          ],
+          "guard": "Graceful non-incident disable (DEF-044)",
+          "side_effects": "Drains active Wasm slots without incident alarm"
+        },
+        {
+          "from_state": "INSTALLED_DISABLED",
+          "to_state": "ENABLED_ACTIVE",
+          "trigger": "PATCH /admin/v1/extensions/{id} (enable)",
+          "authorized_actors": [
+            "ORG_OWNER"
+          ],
+          "guard": "Not revoked/quarantined + permissions unchanged",
+          "side_effects": "Re-enables extension"
+        },
+        {
+          "from_state": "ENABLED_ACTIVE",
+          "to_state": "QUARANTINED",
+          "trigger": "POST /admin/v1/extensions/{id}/quarantine or FaultGuard auto-quarantine or .tprevoke",
+          "authorized_actors": [
+            "ORG_OWNER",
+            "SECURITY_REVIEWER",
+            "FAULT_GUARD"
+          ],
+          "guard": "Single atomic TX + Valkey broadcast (FND-008)",
+          "side_effects": "Destroys Wasm/Sidecar instances in < 5s"
+        },
+        {
+          "from_state": "QUARANTINED",
+          "to_state": "INSTALLED_DISABLED",
+          "trigger": "POST /admin/v1/extensions/{id}/unquarantine",
+          "authorized_actors": [
+            "ORG_OWNER",
+            "SECURITY_REVIEWER"
+          ],
+          "guard": "Four-Eyes; clearing kill-switch never auto-enables (DEF-082)",
+          "side_effects": "Moves to INSTALLED_DISABLED requiring explicit enable"
+        },
+        {
+          "from_state": "INSTALLED_DISABLED",
+          "to_state": "UNINSTALLED",
+          "trigger": "DELETE /admin/v1/extensions/{id}",
+          "authorized_actors": [
+            "ORG_OWNER"
+          ],
+          "guard": "0 active connections/routes/policies referencing package",
+          "side_effects": "Removes installation"
+        }
+      ],
+      "forbidden_transitions": [
+        {
+          "from_state": "QUARANTINED",
+          "to_state": "ENABLED_ACTIVE",
+          "canonical_error_code": "quarantined_direct_enable_forbidden",
+          "http_status": 409,
+          "reason": "Quarantined extensions must be explicitly unquarantined to INSTALLED_DISABLED before re-enabling (DEF-082)."
+        },
+        {
+          "from_state": "ENABLED_ACTIVE",
+          "to_state": "ENABLED_ACTIVE",
+          "canonical_error_code": "delta_p_consent_required",
+          "http_status": 409,
+          "reason": "Upgrading to a version with widened Delta-P permissions must stage in STAGED_PENDING_CONSENT (BRULE-047)."
+        }
+      ],
+      "owning_tables": [
+        "extension_packages",
+        "extension_versions",
+        "extension_installations",
+        "extension_ui_descriptors",
+        "extension_revocations",
+        "org_extension_policies"
+      ],
+      "fencing_mechanism": "JCS tree_merkle_sha256 + Ed25519 trust policy + single-TX quarantine + Valkey broadcast + Delta-P consent check"
+    },
+    {
+      "lifecycle_id": "LC-19",
+      "resource_name": "Notification Event & Outbox Delivery",
+      "governed_features": [
+        "FEAT-086",
+        "FEAT-112",
+        "FEAT-113",
+        "FEAT-114",
+        "FEAT-115",
+        "FEAT-116",
+        "FEAT-117"
+      ],
+      "states": [
+        "ENQUEUED_TX",
+        "DEDUPLICATED_OR_QUIET_HELD",
+        "DISPATCHING",
+        "DELIVERED_ACKED",
+        "RETRY_BACKOFF",
+        "DEAD_LETTERED",
+        "REPLAYED"
+      ],
+      "initial_states": [
+        "ENQUEUED_TX"
+      ],
+      "terminal_states": [
+        "DELIVERED_ACKED"
+      ],
+      "transitions": [
+        {
+          "from_state": "ENQUEUED_TX",
+          "to_state": "DEDUPLICATED_OR_QUIET_HELD",
+          "trigger": "Outbox worker claim",
+          "authorized_actors": [
+            "OUTBOX_DISPATCHER"
+          ],
+          "guard": "Non-CRITICAL event during principal quiet hours (CRITICAL always bypasses; BRULE-048)",
+          "side_effects": "Holds until quiet window ends or deduplicates"
+        },
+        {
+          "from_state": "ENQUEUED_TX",
+          "to_state": "DISPATCHING",
+          "trigger": "Immediate dispatch (CRITICAL or active window)",
+          "authorized_actors": [
+            "OUTBOX_DISPATCHER"
+          ],
+          "guard": "SSRFGuardDialer + BlindBroker HMAC signature",
+          "side_effects": "Sends redacted JCS payload"
+        },
+        {
+          "from_state": "DISPATCHING",
+          "to_state": "DELIVERED_ACKED",
+          "trigger": "Upstream HTTP 2xx",
+          "authorized_actors": [
+            "OUTBOX_DISPATCHER"
+          ],
+          "guard": "2xx within timeout",
+          "side_effects": "Stamps dispatched_at_ms"
+        },
+        {
+          "from_state": "DISPATCHING",
+          "to_state": "RETRY_BACKOFF",
+          "trigger": "Transient 429/5xx or network timeout",
+          "authorized_actors": [
+            "OUTBOX_DISPATCHER"
+          ],
+          "guard": "attempt < max_attempts",
+          "side_effects": "Schedules jittered exponential backoff"
+        },
+        {
+          "from_state": "RETRY_BACKOFF",
+          "to_state": "DEAD_LETTERED",
+          "trigger": "attempt >= max_attempts or permanent 4xx",
+          "authorized_actors": [
+            "OUTBOX_DISPATCHER"
+          ],
+          "guard": "Retries exhausted",
+          "side_effects": "Surfaces in Dead-Letter queue + Console alert"
+        },
+        {
+          "from_state": "DEAD_LETTERED",
+          "to_state": "REPLAYED",
+          "trigger": "POST /admin/v1/webhooks/{subId}/deliveries/{delId}/replay",
+          "authorized_actors": [
+            "ORG_OWNER",
+            "TEAM_ADMIN"
+          ],
+          "guard": "Subscription active",
+          "side_effects": "Re-queues delivery"
+        }
+      ],
+      "forbidden_transitions": [
+        {
+          "from_state": "ENQUEUED_TX",
+          "to_state": "DEDUPLICATED_OR_QUIET_HELD",
+          "canonical_error_code": "critical_alert_quiet_hold_forbidden",
+          "http_status": 422,
+          "reason": "CRITICAL security/budget/kill-switch events must bypass quiet-hours suppression (BRULE-048)."
+        }
+      ],
+      "owning_tables": [
+        "webhook_subscriptions",
+        "webhook_event_outbox",
+        "webhook_deliveries",
+        "notifications_inbox",
+        "notification_preferences"
+      ],
+      "fencing_mechanism": "UNIQUE(org_id, event_id, subscription_id) transactional outbox deduplication (FND-009) + FOR UPDATE SKIP LOCKED"
+    },
+    {
+      "lifecycle_id": "LC-20",
+      "resource_name": "Configuration Revision, GitOps Plan & Solution Pack Installation",
+      "governed_features": [
+        "FEAT-034",
+        "FEAT-139",
+        "FEAT-140",
+        "FEAT-143",
+        "FEAT-144",
+        "FEAT-145",
+        "FEAT-146",
+        "FEAT-147",
+        "FEAT-148",
+        "FEAT-152"
+      ],
+      "states": [
+        "PLANNED_DIFFED",
+        "SIMULATED_WHAT_IF",
+        "APPROVAL_PENDING",
+        "APPLIED_COMMITTED",
+        "SUPERSEDED",
+        "ROLLED_BACK_FORWARD_REV"
+      ],
+      "initial_states": [
+        "PLANNED_DIFFED"
+      ],
+      "terminal_states": [
+        "SUPERSEDED",
+        "ROLLED_BACK_FORWARD_REV"
+      ],
+      "transitions": [
+        {
+          "from_state": "PLANNED_DIFFED",
+          "to_state": "SIMULATED_WHAT_IF",
+          "trigger": "POST /admin/v1/gitops/plans (with What-If)",
+          "authorized_actors": [
+            "ORG_OWNER",
+            "TEAM_ADMIN"
+          ],
+          "guard": "0 raw secrets in manifest (BRULE-054)",
+          "side_effects": "Attaches What-If cost/block delta"
+        },
+        {
+          "from_state": "SIMULATED_WHAT_IF",
+          "to_state": "APPROVAL_PENDING",
+          "trigger": "Prod Four-Eyes policy requires second approver",
+          "authorized_actors": [
+            "ORG_OWNER",
+            "TEAM_ADMIN"
+          ],
+          "guard": "Plan hash pinned",
+          "side_effects": "Creates AdminChangeRequest"
+        },
+        {
+          "from_state": "PLANNED_DIFFED",
+          "to_state": "APPLIED_COMMITTED",
+          "trigger": "POST /admin/v1/gitops/applies",
+          "authorized_actors": [
+            "ORG_OWNER",
+            "TEAM_ADMIN"
+          ],
+          "guard": "If-Match + 0 out-of-band drift + 7-Gate Validator pass",
+          "side_effects": "Single ACID commit + config_changelog++"
+        },
+        {
+          "from_state": "APPLIED_COMMITTED",
+          "to_state": "SUPERSEDED",
+          "trigger": "Newer revision committed",
+          "authorized_actors": [
+            "CONTROL_PLANE_KERNEL"
+          ],
+          "guard": "Append-only rev_seq + 1",
+          "side_effects": "Retains immutable JCS blob"
+        },
+        {
+          "from_state": "APPLIED_COMMITTED",
+          "to_state": "ROLLED_BACK_FORWARD_REV",
+          "trigger": "POST /admin/v1/rollback",
+          "authorized_actors": [
+            "ORG_OWNER",
+            "TEAM_ADMIN"
+          ],
+          "guard": "7-Gate Validator confirms 0 shredded secrets, 0 REVOKED keys, 0 erased orgs/subjects referenced",
+          "side_effects": "Writes new forward rev_seq = N+1"
+        }
+      ],
+      "forbidden_transitions": [
+        {
+          "from_state": "SUPERSEDED",
+          "to_state": "ROLLED_BACK_FORWARD_REV",
+          "canonical_error_code": "rollback_resurrection_blocked",
+          "http_status": 410,
+          "reason": "Rollback referencing destroyed Vault secret slots, REVOKED keys, or erased tenants/subjects fails closed (BRULE-053, 055)."
+        }
+      ],
+      "owning_tables": [
+        "config_jcs_blobs",
+        "config_entity_revisions",
+        "config_workspace_revisions",
+        "solution_pack_deployments",
+        "config_changelog"
+      ],
+      "fencing_mechanism": "3-way base/live/desired JCS SHA-256 + If-Match workspace ETag + 7-Gate Non-Resurrection Validator (ADR-CAND-21)"
+    },
+    {
+      "lifecycle_id": "LC-21",
+      "resource_name": "Cluster Node, Sovereign Regional Cell (FEAT-138), Backup Artifact & Chaos Drill",
+      "governed_features": [
+        "FEAT-036",
+        "FEAT-049",
+        "FEAT-050",
+        "FEAT-095",
+        "FEAT-096",
+        "FEAT-097",
+        "FEAT-098",
+        "FEAT-099",
+        "FEAT-138",
+        "FEAT-141",
+        "FEAT-149"
+      ],
+      "states": [
+        "PREFLIGHT",
+        "READY_SERVING",
+        "WAN_PARTITIONED_AUTONOMOUS",
+        "RECONCILING",
+        "DEGRADED",
+        "MAINTENANCE_DRAINING",
+        "STOPPED_TOMBSTONED",
+        "STALE_LOST"
+      ],
+      "initial_states": [
+        "PREFLIGHT"
+      ],
+      "terminal_states": [
+        "STOPPED_TOMBSTONED"
+      ],
+      "transitions": [
+        {
+          "from_state": "PREFLIGHT",
+          "to_state": "READY_SERVING",
+          "trigger": "Startup CheckServingReady() passes",
+          "authorized_actors": [
+            "NODE_BOOT_KERNEL"
+          ],
+          "guard": "WitnessTipAnchor verified (6 invariants) + NOBYPASSRLS verified + initial ConfigSnapshot loaded",
+          "side_effects": "/readyz -> 200"
+        },
+        {
+          "from_state": "READY_SERVING",
+          "to_state": "DEGRADED",
+          "trigger": "Valkey fallback, OTLP drops, or DP nodes < quorum",
+          "authorized_actors": [
+            "CLUSTER_MONITOR"
+          ],
+          "guard": "Degradation detected",
+          "side_effects": "Surfaces prominent warning banner (PG-007)"
+        },
+        {
+          "from_state": "READY_SERVING",
+          "to_state": "WAN_PARTITIONED_AUTONOMOUS",
+          "trigger": "Mode E Sovereign Regional Cell loses WAN to hub",
+          "authorized_actors": [
+            "CELL_CONTROLLER"
+          ],
+          "guard": "Pre-allocated REGIONAL_CELL budget lease unexpired (<= 4h)",
+          "side_effects": "Serves regional traffic autonomously"
+        },
+        {
+          "from_state": "WAN_PARTITIONED_AUTONOMOUS",
+          "to_state": "RECONCILING",
+          "trigger": "WAN restored",
+          "authorized_actors": [
+            "CELL_CONTROLLER"
+          ],
+          "guard": "mTLS + monotonic epoch handshake",
+          "side_effects": "Flushes regional settlements & replays witness tombstones"
+        },
+        {
+          "from_state": "RECONCILING",
+          "to_state": "READY_SERVING",
+          "trigger": "Reconciliation complete",
+          "authorized_actors": [
+            "CELL_CONTROLLER"
+          ],
+          "guard": "0 witness/ledger conflicts",
+          "side_effects": "Resumes steady-state lease renewal"
+        },
+        {
+          "from_state": "READY_SERVING",
+          "to_state": "MAINTENANCE_DRAINING",
+          "trigger": "SIGTERM received (Stage 1 --prestop-wait -> Stage 2 --drain-timeout)",
+          "authorized_actors": [
+            "ORCHESTRATOR",
+            "SYSTEM_OPERATOR"
+          ],
+          "guard": "/readyz -> 503 for 5s before closing listener (RR-020)",
+          "side_effects": "Drains bounded turns; emits tanpopo.session.draining + resume_ticket"
+        },
+        {
+          "from_state": "MAINTENANCE_DRAINING",
+          "to_state": "STOPPED_TOMBSTONED",
+          "trigger": "Clean shutdown complete",
+          "authorized_actors": [
+            "NODE_BOOT_KERNEL"
+          ],
+          "guard": "Checkpoints flushed",
+          "side_effects": "Retains STOPPED_TOMBSTONED row in cluster_nodes (fixes FND-014)"
+        }
+      ],
+      "forbidden_transitions": [
+        {
+          "from_state": "PREFLIGHT",
+          "to_state": "READY_SERVING",
+          "canonical_error_code": "restore_tombstone_witness_invalid",
+          "http_status": 503,
+          "reason": "Node refuses /readyz if WitnessTipAnchor is missing, truncated, gapped, or forked (ADR-CAND-27)."
+        }
+      ],
+      "owning_tables": [
+        "cluster_nodes",
+        "regional_cells",
+        "backup_verification_runs",
+        "tombstone_witness_entries"
+      ],
+      "fencing_mechanism": "CheckServingReady() gate (VerifyAndReplayWitness + PG 5-role check + snapshot load) + Stage-1/2 drain fence"
+    },
+    {
+      "lifecycle_id": "LC-22",
+      "resource_name": "Security Incident/Forensic Dossier (FEAT-142), Advisory & Managed Fleet Spoke / Directive",
+      "governed_features": [
+        "FEAT-142",
+        "FEAT-150",
+        "FEAT-151",
+        "FEAT-153"
+      ],
+      "states": [
+        "ENROLLED_HEALTHY",
+        "DETECTED",
+        "CONTAINED",
+        "REMEDIATING",
+        "RECOVERY_VERIFIED",
+        "DOSSIER_SEALED",
+        "DRIFT_DETECTED",
+        "DELAYED_HEARTBEAT",
+        "OFFLINE_AIRGAPPED",
+        "DIRECTIVE_PENDING_ACK",
+        "DIRECTIVE_ACKED",
+        "IDENTITY_REVOKED"
+      ],
+      "initial_states": [
+        "ENROLLED_HEALTHY",
+        "DETECTED"
+      ],
+      "terminal_states": [
+        "RECOVERY_VERIFIED",
+        "DOSSIER_SEALED",
+        "IDENTITY_REVOKED"
+      ],
+      "transitions": [
+        {
+          "from_state": "ENROLLED_HEALTHY",
+          "to_state": "DRIFT_DETECTED",
+          "trigger": "POST /admin/v1/fleet/spokes/inventory-import (.tpinventory)",
+          "authorized_actors": [
+            "FLEET_HUB"
+          ],
+          "guard": "Spoke Ed25519 sig valid && config_manifest_merkle_root != expected",
+          "side_effects": "Flags spoke drift in Hub Console"
+        },
+        {
+          "from_state": "ENROLLED_HEALTHY",
+          "to_state": "DELAYED_HEARTBEAT",
+          "trigger": "Heartbeat age > threshold",
+          "authorized_actors": [
+            "FLEET_HUB"
+          ],
+          "guard": "Connected spoke missed heartbeat window",
+          "side_effects": "Surfaces transparent delayed status (DEC-CAND-19=A)"
+        },
+        {
+          "from_state": "ENROLLED_HEALTHY",
+          "to_state": "OFFLINE_AIRGAPPED",
+          "trigger": "Courier-mode spoke awaiting manual .tpinventory",
+          "authorized_actors": [
+            "FLEET_HUB"
+          ],
+          "guard": "Enrollment mode == COURIER",
+          "side_effects": "Tracks last imported inventory_seq"
+        },
+        {
+          "from_state": "ENROLLED_HEALTHY",
+          "to_state": "DIRECTIVE_PENDING_ACK",
+          "trigger": "POST /admin/v1/fleet/directives (.tprevoke issued)",
+          "authorized_actors": [
+            "SYSTEM_OPERATOR",
+            "ORG_OWNER"
+          ],
+          "guard": "Four-Eyes + narrowing-only directive_kind",
+          "side_effects": "Increments hub monotonic_seq"
+        },
+        {
+          "from_state": "DIRECTIVE_PENDING_ACK",
+          "to_state": "DIRECTIVE_ACKED",
+          "trigger": "Spoke imports courier & returns signed .tpinventory ack",
+          "authorized_actors": [
+            "FLEET_SPOKE",
+            "FLEET_HUB"
+          ],
+          "guard": "acked_revoke_seq >= directive.monotonic_seq",
+          "side_effects": "Marks directive acknowledged"
+        },
+        {
+          "from_state": "ENROLLED_HEALTHY",
+          "to_state": "IDENTITY_REVOKED",
+          "trigger": "DELETE /admin/v1/fleet/spokes/{spokeId}",
+          "authorized_actors": [
+            "SYSTEM_OPERATOR"
+          ],
+          "guard": "Four-Eyes",
+          "side_effects": "Permanently fences spoke mTLS/Ed25519 identity without accessing spoke Vault secrets"
+        },
+        {
+          "from_state": "DETECTED",
+          "to_state": "DOSSIER_SEALED",
+          "trigger": "POST /admin/v1/ops/incidents/dossiers (DETECTED -> CONTAINED -> REMEDIATING -> RECOVERY_VERIFIED -> DOSSIER_SEALED)",
+          "authorized_actors": [
+            "SECURITY_REVIEWER",
+            "SYSTEM_OPERATOR"
+          ],
+          "guard": "Redacted JCS evidence compiled",
+          "side_effects": "Seals immutable forensic dossier (stamping PARTIAL_COLD_BOUNDARY if applicable)"
+        }
+      ],
+      "forbidden_transitions": [
+        {
+          "from_state": "IDENTITY_REVOKED",
+          "to_state": "ENROLLED_HEALTHY",
+          "canonical_error_code": "spoke_identity_revoked_irreversible",
+          "http_status": 410,
+          "reason": "Revoked Fleet spoke identities cannot be re-activated; re-enrollment requires a fresh keypair and slot (ADR-CAND-26B)."
+        }
+      ],
+      "owning_tables": [
+        "fleet_spokes",
+        "fleet_spoke_binding",
+        "fleet_promotions",
+        "fleet_directives",
+        "fleet_directive_watermarks",
+        "incident_dossiers"
+      ],
+      "fencing_mechanism": "Domain-separated Ed25519 courier signatures + spoke_id audience binding + strictly monotonic sequence watermarks (ADR-CAND-26B)"
+    }
+  ]
+}

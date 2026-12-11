@@ -1,6 +1,6 @@
 {
   "mission": "TEEP-03",
-  "gate_status": "PROPOSED_PENDING_TEEP_03_REVIEW_GATE",
+  "gate_status": "ACCEPTED_AT_TEEP_03_GATE_DEC_100",
   "upstream_deferred_decision_id_count": 13,
   "proposed_adr_count": 15,
   "locked_strategic_decision_count": 13,
@@ -8,7 +8,7 @@
     {
       "adr_id": "ADR-CAND-04",
       "parent_decision_id": "DEC-CAND-04",
-      "status": "PROPOSED",
+      "status": "ACCEPTED_AT_TEEP_03_GATE",
       "title": "Canonical RFC 8785 JCS File-Tree Merkle .tpkg Signing & Reproducible Build Pipeline",
       "file": "12-ADR-REGISTER/ADR-CAND-04-CANONICAL-TPKG-MERKLE-SIGNING.md",
       "spike_ids": [
@@ -40,7 +40,7 @@
     {
       "adr_id": "ADR-CAND-08",
       "parent_decision_id": "DEC-CAND-08",
-      "status": "PROPOSED",
+      "status": "ACCEPTED_AT_TEEP_03_GATE",
       "title": "128-Bit Fixed-Point Pico-USD (10^-12 USD) Arithmetic, SubPicoAccumulator & Dual-Engine Storage",
       "file": "12-ADR-REGISTER/ADR-CAND-08-FIXED-POINT-PICO-USD-AND-RATE-CARDS.md",
       "spike_ids": [
@@ -66,12 +66,12 @@
         "BRULE-007",
         "BRULE-017"
       ],
-      "recommended_mechanism": "Zero-float internal/pkg/fixedpoint Uint128Pico/Int128Pico (192-bit MulDiv + two-step DivModU64; 1,000 tokens @ $0.0075/1M = 7,500,000 picos = 7 floor micros + 500,000 pico_rem, 1 token = 7,500 picos), SubPicoAccumulator, rational CeilMicros >= 1 pre-hold, MaxDecimal38Picos (10^38-1) vs MaxRowMicrosBackedPicos (~$9.223T), SQLite STRICT CHAR(38) carry-SUM == PG16 NUMERIC(38,0) parity, and MediaUsage tags 7..12."
+      "recommended_mechanism": "Zero-float internal/pkg/fixedpoint Uint128Pico/Int128Pico (192-bit MulDiv + two-step DivModU64; 1,000 tokens @ $0.0075/1M = 7,500,000 picos = 7 floor micros + 500,000 pico_rem, 1 token = 7,500 picos), SubPicoAccumulator, rational CeilMicros >= 1 pre-hold, MaxDecimal38Picos (10^38-1) vs MaxRowMicrosBackedPicos (~$9.223T), SQLite STRICT TEXT(38) + Go Uint128Pico folding == PG16 NUMERIC(38,0) + div/mod parity, and MediaUsage tags 7..12."
     },
     {
       "adr_id": "ADR-CAND-09",
       "parent_decision_id": "DEC-CAND-09",
-      "status": "PROPOSED",
+      "status": "ACCEPTED_AT_TEEP_03_GATE",
       "title": "Compiled Typed Monotonic ABAC & Conditional Routing Predicate Engine",
       "file": "12-ADR-REGISTER/ADR-CAND-09-MONOTONIC-ABAC-AND-ROUTING-EXPRESSION-ENGINE.md",
       "spike_ids": [
@@ -93,7 +93,7 @@
     {
       "adr_id": "ADR-CAND-11",
       "parent_decision_id": "DEC-CAND-11",
-      "status": "PROPOSED",
+      "status": "ACCEPTED_AT_TEEP_03_GATE",
       "title": "Polyglot Guest SDK (Go, Rust, TypeScript), wazero ABI v1.1 & Legacy MediaUsage Bridge",
       "file": "12-ADR-REGISTER/ADR-CAND-11-POLYGLOT-WASM-GUEST-SDK-AND-ABI.md",
       "spike_ids": [
@@ -120,7 +120,7 @@
     {
       "adr_id": "ADR-CAND-12",
       "parent_decision_id": "DEC-CAND-12",
-      "status": "PROPOSED",
+      "status": "ACCEPTED_AT_TEEP_03_GATE",
       "title": "PostgreSQL 16 FORCE RLS, Hardened tanpopo_definer, 3-Role Separation & SYSTEM MFA Identity",
       "file": "12-ADR-REGISTER/ADR-CAND-12-POSTGRES-FORCE-RLS-AND-OPERATOR-IDENTITY.md",
       "spike_ids": [
@@ -144,12 +144,12 @@
         "NFR-009",
         "NFR-011"
       ],
-      "recommended_mechanism": "Dedicated SCHEMA tanpopo + REVOKE TEMP/CREATE; 0-member NOLOGIN BYPASSRLS tanpopo_definer (SET search_path = pg_catalog, pg_temp, STRICT, OPERATOR(pg_catalog.=)); 3 NOBYPASSRLS NOINHERIT pools (dp_app, cp_tenant_app, cp_ops_app — 7/7 adversarial escalations blocked on live PG16.15); SYSTEM operator Argon2id + mandatory MFA (org_id IS NULL); incremental config_changelog deltas + 20 PG indexes."
+      "recommended_mechanism": "Dedicated SCHEMA tanpopo + REVOKE TEMP/CREATE; 0-member NOLOGIN BYPASSRLS tanpopo_definer (SET search_path = pg_catalog, pg_temp, STRICT, OPERATOR(pg_catalog.=)); 3 NOBYPASSRLS NOINHERIT pools (dp_app, cp_tenant_app, cp_ops_app \u2014 7/7 adversarial escalations blocked on live PG16.15); SYSTEM operator Argon2id + mandatory MFA (org_id IS NULL); incremental config_changelog deltas + 20 PG indexes."
     },
     {
       "adr_id": "ADR-CAND-15",
       "parent_decision_id": "DEC-CAND-15",
-      "status": "PROPOSED",
+      "status": "ACCEPTED_AT_TEEP_03_GATE",
       "title": "First-Party Tanpopo Design System (TDS), Transitional Astryx Bridge & Framework-Independent tanpopo.ui.v1",
       "file": "12-ADR-REGISTER/ADR-CAND-15-ASTRYX-NEUTRAL-LAYOUT-AND-DECLARATIVE-UI.md",
       "spike_ids": [],
@@ -178,7 +178,7 @@
     {
       "adr_id": "ADR-CAND-16",
       "parent_decision_id": "DEC-CAND-16",
-      "status": "PROPOSED",
+      "status": "ACCEPTED_AT_TEEP_03_GATE",
       "title": "Dual-Engine Verified Backup/Restore Orchestration & CGO_ENABLED=0 GOFIPS140=v1.0.0 Profile",
       "file": "12-ADR-REGISTER/ADR-CAND-16-PG-BACKUP-RESTORE-AND-GOFIPS140-PROFILE.md",
       "spike_ids": [
@@ -200,7 +200,7 @@
     {
       "adr_id": "ADR-CAND-21",
       "parent_decision_id": "DEC-CAND-21",
-      "status": "PROPOSED",
+      "status": "ACCEPTED_AT_TEEP_03_GATE",
       "title": "Immutable Secret-Free JCS Configuration Revisions, Semantic Diff & Non-Resurrecting Rollback",
       "file": "12-ADR-REGISTER/ADR-CAND-21-IMMUTABLE-CONFIG-REVISIONS-AND-SAFE-ROLLBACK.md",
       "spike_ids": [
@@ -222,7 +222,7 @@
     {
       "adr_id": "ADR-CAND-22",
       "parent_decision_id": "DEC-CAND-22",
-      "status": "PROPOSED",
+      "status": "ACCEPTED_AT_TEEP_03_GATE",
       "title": "Epoch-Fenced Hierarchical Budget Leases, Evidence-Gated Quarantine & Sovereign Cell Envelopes",
       "file": "12-ADR-REGISTER/ADR-CAND-22-DISTRIBUTED-BUDGET-LEASES-AND-RECONCILIATION.md",
       "spike_ids": [
@@ -248,7 +248,7 @@
     {
       "adr_id": "ADR-CAND-23",
       "parent_decision_id": "DEC-CAND-23",
-      "status": "PROPOSED",
+      "status": "ACCEPTED_AT_TEEP_03_GATE",
       "title": "Capability-Gated Realtime Direct Broker vs BiDi Proxy Transport & Rolling-Drain Protocol",
       "file": "12-ADR-REGISTER/ADR-CAND-23-REALTIME-TRANSPORT-ADMISSION-AND-DRAIN.md",
       "spike_ids": [
@@ -271,7 +271,7 @@
     {
       "adr_id": "ADR-CAND-24",
       "parent_decision_id": "DEC-CAND-24",
-      "status": "PROPOSED",
+      "status": "ACCEPTED_AT_TEEP_03_GATE",
       "title": "5-Dimension Scoped WORM Legal-Hold Adapter, Matter-HPKE Custody & Non-Blanket Erasure",
       "file": "12-ADR-REGISTER/ADR-CAND-24-SCOPED-WORM-LEGAL-HOLD-AND-DUAL-CUSTODY.md",
       "spike_ids": [
@@ -295,7 +295,7 @@
     {
       "adr_id": "ADR-CAND-25",
       "parent_decision_id": "DEC-CAND-25",
-      "status": "PROPOSED",
+      "status": "ACCEPTED_AT_TEEP_03_GATE",
       "title": "In-Boundary Chunked AES-256-GCM Staging & Pre-Egress Inspection for Files, Batch & Media",
       "file": "12-ADR-REGISTER/ADR-CAND-25-IN-BOUNDARY-ENCRYPTED-STAGING-AND-STREAM-DLP.md",
       "spike_ids": [
@@ -319,7 +319,7 @@
     {
       "adr_id": "ADR-CAND-26A",
       "parent_decision_id": "DEC-CAND-26",
-      "status": "PROPOSED",
+      "status": "ACCEPTED_AT_TEEP_03_GATE",
       "title": "Clean Cutover to Official Linux Foundation A2A v1.0.0 Wire Standard & Reversible RC9 Migration",
       "file": "12-ADR-REGISTER/ADR-CAND-26A-OFFICIAL-LF-A2A-CUTOVER-AND-MIGRATION.md",
       "spike_ids": [
@@ -339,7 +339,7 @@
     {
       "adr_id": "ADR-CAND-26B",
       "parent_decision_id": "DEC-CAND-26",
-      "status": "PROPOSED",
+      "status": "ACCEPTED_AT_TEEP_03_GATE",
       "title": "Pull-Based & Signed-Courier Fleet Governance (.tpinventory, .tppromote, .tprevoke) & Replay Watermarks",
       "file": "12-ADR-REGISTER/ADR-CAND-26B-FLEET-SPOKE-ENROLLMENT-AND-SIGNED-COURIERS.md",
       "spike_ids": [
@@ -363,7 +363,7 @@
     {
       "adr_id": "ADR-CAND-27",
       "parent_decision_id": "NEW-TEEP-03 (DEC-CAND-16/24)",
-      "status": "PROPOSED",
+      "status": "ACCEPTED_AT_TEEP_03_GATE",
       "title": "Hardened Out-of-Band Erasure Tombstone Witness & Independent WitnessTipAnchor",
       "file": "12-ADR-REGISTER/ADR-CAND-27-OUT-OF-BAND-ERASURE-TOMBSTONE-WITNESS-JOURNAL.md",
       "spike_ids": [
@@ -384,7 +384,7 @@
         "BRULE-053",
         "BRULE-055"
       ],
-      "recommended_mechanism": "Append-only Ed25519-chained PII-free TombstoneWitnessPort + independent monotonic WitnessTipAnchorPort defeating stale-prefix rollback, missing-anchor downgrade, gaps, split forks, & forged key rotation; co-signed WITNESS_KEY_ROTATED + lock-free 3-step crash-safe commit + explicit Mode A/D physical bounds (0 break-glass override)."
+      "recommended_mechanism": "Append-only Ed25519-chained PII-free TombstoneWitnessPort + independent monotonic WitnessTipAnchorPort defeating stale-prefix rollback, missing-anchor downgrade, gaps, split forks, & forged key rotation; co-signed WITNESS_KEY_ROTATED + split-transaction 3-step crash-safe commit (sub-ms local advisory-lock staging -> zero-DB-lock external flush -> row-scoped local finalization) + explicit Mode A/D physical bounds (0 break-glass override)."
     }
   ],
   "upstream_strategic_decisions_preserved": [
@@ -396,8 +396,8 @@
       "status": "APPROVED",
       "decided_at_gate": "TEEP-02B",
       "decision_authority": "Founder & Coordinator",
-      "selected_option": "OPTION A — Commercial Open Source Strategy (100% Apache-2.0 Self-Hosted Platform)",
-      "binding_ruling": "All first-party Tanpopo self-hosted product capabilities — including Enterprise IAM, OIDC/SAML SSO, SCIM 2.0, hierarchical ABAC, AI FinOps, compliance evidence tooling, sovereign multi-region cells, multi-instance fleet management, polyglot extension SDKs, and offline air-gap bundles — shall be distributed under Apache-2.0. Zero commercial-license feature gating, zero proprietary 'Enterprise Edition' fork, and zero mandatory paid Uchuusen cloud dependency are permitted for approved self-hosted capabilities.",
+      "selected_option": "OPTION A \u2014 Commercial Open Source Strategy (100% Apache-2.0 Self-Hosted Platform)",
+      "binding_ruling": "All first-party Tanpopo self-hosted product capabilities \u2014 including Enterprise IAM, OIDC/SAML SSO, SCIM 2.0, hierarchical ABAC, AI FinOps, compliance evidence tooling, sovereign multi-region cells, multi-instance fleet management, polyglot extension SDKs, and offline air-gap bundles \u2014 shall be distributed under Apache-2.0. Zero commercial-license feature gating, zero proprietary 'Enterprise Edition' fork, and zero mandatory paid Uchuusen cloud dependency are permitted for approved self-hosted capabilities.",
       "constraints_and_boundaries": "Must respect compatible permissive third-party dependency licenses (Apache-2.0, MIT, BSD, ISC; zero copyleft GPL/AGPL/SSPL in Core/Console) and preserve independently published community extension licenses in Marketplace metadata. Future managed hosting, professional services, support, and SLA offerings under Uchuusen are separate out-of-scope commercial workstreams.",
       "teep_03_boundary": "CI license-gate rules (scripts/ci/check.go --license) and third-party dependency SBOM verification carry forward as mandatory constraints.",
       "impacted_features": [
@@ -430,7 +430,7 @@
       "status": "APPROVED",
       "decided_at_gate": "TEEP-02B",
       "decision_authority": "Founder & Coordinator",
-      "selected_option": "SCEN-E — Complete Enterprise Flagship (153/153 Approved Features in v1.0.0)",
+      "selected_option": "SCEN-E \u2014 Complete Enterprise Flagship (153/153 Approved Features in v1.0.0)",
       "binding_ruling": "All 153 product features (FEAT-001 through FEAT-153) across all 26 functional domains (G1: 28/28, G2: 23/23, G3: 33/33, G4: 24/24, G5: 25/25, G6: 20/20) are approved for Tanpopo v1.0.0 under SCEN-E, superseding SCEN-A..D (which are preserved as historical alternatives). Unlike SCEN-A, SCEN-E explicitly includes FEAT-094 (External Evaluation & Red-Team Integration), FEAT-133 (RAG Context Enrichment Connectors), and FEAT-137 (WORM Legal-Hold Archiver) in v1.0.0. Priority labels (P0/P1/P2/P3) govern internal dependency sequencing and assurance emphasis only and never authorize post-GA deferral.",
       "constraints_and_boundaries": "Execution uses internally phased, dependency-driven development with independently gated milestones. Official extensions, SDKs, integrations, IaC providers, and Solution Packs are encouraged to maintain independent versioning and distribution cadences, provided every approved v1.0.0 capability is available, compatible, documented, and certified as part of the GA product ecosystem. Any material scope change requires explicit documented Founder approval.",
       "teep_03_boundary": "Internal milestone architecture sequencing and component boundaries are refined in TEEP-03/TEEP-04 without dropping any of the 153 features.",
@@ -599,8 +599,8 @@
       "status": "APPROVED",
       "decided_at_gate": "TEEP-02B",
       "decision_authority": "Founder & Coordinator",
-      "selected_option": "OPTION A — Curated Public Marketplace via Signed Metadata, CI Validation & OCI Artifacts",
-      "binding_ruling": "Deliver a curated public Marketplace discovery experience and embedded Console Marketplace backed by signed registry metadata, automated CI-based publisher validation, independently distributed OCI artifacts, and governed private distribution — without requiring a complex stateful Marketplace SaaS backend at GA. Must support publisher profiles, documentation, compatibility matrices, security nutrition labels, namespace registration, publishing, updates, deprecation, revocation, and actionable validation feedback.",
+      "selected_option": "OPTION A \u2014 Curated Public Marketplace via Signed Metadata, CI Validation & OCI Artifacts",
+      "binding_ruling": "Deliver a curated public Marketplace discovery experience and embedded Console Marketplace backed by signed registry metadata, automated CI-based publisher validation, independently distributed OCI artifacts, and governed private distribution \u2014 without requiring a complex stateful Marketplace SaaS backend at GA. Must support publisher profiles, documentation, compatibility matrices, security nutrition labels, namespace registration, publishing, updates, deprecation, revocation, and actionable validation feedback.",
       "constraints_and_boundaries": "Gateway instances must never depend on live public Marketplace uptime to boot or serve traffic; offline mirrors and air-gap bundles remain first-class.",
       "teep_03_boundary": "Final technical index topology, static hosting/CDN cache verification, and CI moderation workflow mechanics remain subject to TEEP-03 evaluation.",
       "impacted_features": [
@@ -620,7 +620,7 @@
       "status": "APPROVED",
       "decided_at_gate": "TEEP-02B",
       "decision_authority": "Founder & Coordinator",
-      "selected_option": "OPTION A — Clean Cutover to Official A2A Standard Before v1.0.0 GA",
+      "selected_option": "OPTION A \u2014 Clean Cutover to Official A2A Standard Before v1.0.0 GA",
       "binding_ruling": "Replace the experimental RC9 pre-standard /a2a/tasks and /.well-known/agent.json wire contract with the official Linux Foundation A2A standard before v1.0.0 GA so zero unnecessary pre-GA protocol debt is carried into v1.0.0, while preserving existing registered agent/task metadata through a documented migration path.",
       "constraints_and_boundaries": "Data migration for pre-GA agent registry rows must be deterministic, reversible in backup drills, and explicitly documented for RC upgraders.",
       "teep_03_boundary": "Exact applicable official A2A specification version (e.g., v1.0.1+) and wire-level JSON-RPC/HTTP+SSE/gRPC binding details must be revalidated during TEEP-03.",
@@ -637,7 +637,7 @@
       "status": "APPROVED",
       "decided_at_gate": "TEEP-02B",
       "decision_authority": "Founder & Coordinator",
-      "selected_option": "OPTION A — Stateless Gateway Default with Explicit Per-Project Opt-In Encrypted Thread Storage",
+      "selected_option": "OPTION A \u2014 Stateless Gateway Default with Explicit Per-Project Opt-In Encrypted Thread Storage",
       "binding_ruling": "Gateway operation is stateless and zero-prompt-persistence by default. Projects may explicitly opt in to TTL-bounded, tenant-isolated, encrypted gateway conversation/thread storage, or explicitly permit governed provider-native stateful passthrough where compatible with residency and ZDR policies. Unsupported conversation identifiers, encrypted reasoning state, or required protocol fields must never be silently discarded.",
       "constraints_and_boundaries": "When stateful mode is disabled, stateful parameters (such as previous_response_id or conversation_id) must fail deterministically with an actionable error rather than silently dropping conversation history.",
       "teep_03_boundary": "Thread state storage schema, Project-DEK envelope encryption layout, and compaction mechanics are deferred to TEEP-03.",
@@ -656,7 +656,7 @@
       "status": "APPROVED",
       "decided_at_gate": "TEEP-02B",
       "decision_authority": "Founder & Coordinator",
-      "selected_option": "OPTION B — Support Both Constrained Ephemeral Session Token Brokering AND Governed BiDi Realtime Proxying",
+      "selected_option": "OPTION B \u2014 Support Both Constrained Ephemeral Session Token Brokering AND Governed BiDi Realtime Proxying",
       "binding_ruling": "Tanpopo v1.0.0 supports both (1) constrained ephemeral realtime session token brokering for low-latency direct client-to-provider WebRTC/WebSocket connections and (2) fully governed bidirectional realtime WebSocket proxying through Tanpopo Data Plane nodes. Product UX, policies, and documentation must unambiguously distinguish which security, DLP, metering, mid-session cancellation, and residency controls apply to proxied sessions versus direct-provider brokered sessions, and must never promise inline controls that cannot be enforced on direct-provider connections.",
       "constraints_and_boundaries": "Direct-provider brokered sessions enforce pre-issuance policy/residency checks, constrained token TTL/model/modality scopes, and bounded escrow reservation + post-session reconciliation, whereas inline frame guardrails and immediate socket-sever cancellation require Governed BiDi Proxy mode.",
       "teep_03_boundary": "WebSocket/WebRTC transport architecture, frame-buffering backpressure, and cluster session routing are deferred to TEEP-03 (see DEC-CAND-23).",
@@ -673,8 +673,8 @@
       "status": "APPROVED",
       "decided_at_gate": "TEEP-02B",
       "decision_authority": "Founder & Coordinator",
-      "selected_option": "OPTION A — Gateway-Native Prompt Management & Evaluation + External Platform Interoperability",
-      "binding_ruling": "Deliver all approved prompt management and evaluation capabilities (FEAT-088..FEAT-094) — versioned encrypted prompts, mandatory preambles, GitOps sync, deterministic regression cassettes, budget-capped shadow evaluation, online structural quality scoring, and external CI/red-team evaluation integration — natively on SQLite/PostgreSQL without building a general-purpose human-annotation SaaS suite or requiring a mandatory analytical warehouse (REJ-004). Specialized external observability/evaluation platforms remain optional OTel/API integrations.",
+      "selected_option": "OPTION A \u2014 Gateway-Native Prompt Management & Evaluation + External Platform Interoperability",
+      "binding_ruling": "Deliver all approved prompt management and evaluation capabilities (FEAT-088..FEAT-094) \u2014 versioned encrypted prompts, mandatory preambles, GitOps sync, deterministic regression cassettes, budget-capped shadow evaluation, online structural quality scoring, and external CI/red-team evaluation integration \u2014 natively on SQLite/PostgreSQL without building a general-purpose human-annotation SaaS suite or requiring a mandatory analytical warehouse (REJ-004). Specialized external observability/evaluation platforms remain optional OTel/API integrations.",
       "constraints_and_boundaries": "Shadow and CI evaluation runs must obey explicit tenant/project FinOps budget caps and zero-silent-PII-leakage telemetry defaults.",
       "teep_03_boundary": "Cassette storage format, online evaluator worker isolation, and OTel gen_ai.evaluation.* span mapping details are deferred to TEEP-03.",
       "impacted_features": [
@@ -700,7 +700,7 @@
       "status": "APPROVED",
       "decided_at_gate": "TEEP-02B",
       "decision_authority": "Founder & Coordinator",
-      "selected_option": "OPTION A — Metadata-Only Observability Default; Bounded Recipient-Public-Key Debug Capture Primary",
+      "selected_option": "OPTION A \u2014 Metadata-Only Observability Default; Bounded Recipient-Public-Key Debug Capture Primary",
       "binding_ruling": "Observability is strictly metadata-only by default and payload debugging is disabled by default. When explicitly enabled under bounded TTL, sampling, byte-size, and approval controls, recipient-public-key encryption is the primary debug-capture posture (so gateway operators/DBAs do not hold private decryption keys at rest), complemented by optional governed Four-Eyes Vault-based debug capture sessions. Documentation must never claim that encrypted stored capsules protect plaintext against every form of live host/memory runtime compromise.",
       "constraints_and_boundaries": "All debug capture modes must run after BlindHostCredentialBroker credential scrubbing, enforce hard TTL expiration, record JCS audit trail entries, and respect GDPR erasure / legal-hold policies.",
       "teep_03_boundary": "Exact cryptographic encapsulation suite (RFC 9180 HPKE vs equivalent vetted public-key construction) and complete runtime threat model are evaluated in TEEP-03.",
@@ -718,7 +718,7 @@
       "status": "APPROVED",
       "decided_at_gate": "TEEP-02B",
       "decision_authority": "Founder & Coordinator",
-      "selected_option": "OPTION A — Support Optional Dedicated Admin Plane Network Listener & Interface Isolation",
+      "selected_option": "OPTION A \u2014 Support Optional Dedicated Admin Plane Network Listener & Interface Isolation",
       "binding_ruling": "Support optional physical network listener and interface separation (--admin-listen / TANPOPO_ADMIN_LISTEN_ADDR) for /admin/v1/* and the Web Console while preserving both zero-config unified single-port single-process deployment and distributed --role control-plane / --role data-plane deployment.",
       "constraints_and_boundaries": "When --admin-listen is configured, Data-Plane listener ports must reject /admin/v1/* and Console routes at the router boundary without leaking admin endpoint existence, and tanpopo doctor must accurately report listener isolation state (resolving FND-019).",
       "teep_03_boundary": "TLS certificate binding per listener and graceful reload semantics are specified in TEEP-03.",
@@ -741,7 +741,7 @@
       "status": "APPROVED",
       "decided_at_gate": "TEEP-02B",
       "decision_authority": "Founder & Coordinator",
-      "selected_option": "OPTION A — 100% Host-Rendered Declarative Extension UI Using Astryx Neutral (Zero 3P JS, Zero Iframe Escape Hatch in v1.0.0)",
+      "selected_option": "OPTION A \u2014 100% Host-Rendered Declarative Extension UI Using Astryx Neutral (Zero 3P JS, Zero Iframe Escape Hatch in v1.0.0)",
       "binding_ruling": "Extension-contributed Console UI runs exclusively via host-rendered declarative descriptors built on the Astryx Design System (Neutral theme, Light/Dark parity, 15 locales, WCAG 2.2 AA), supporting localized configuration forms, standalone pages, entity detail tabs, dashboard widgets, charts, reports, tables, and contextual actions. Arbitrary third-party JavaScript execution on the Admin origin is prohibited (REJ-002), and no custom iframe escape hatch is included in v1.0.0.",
       "constraints_and_boundaries": "All extension UI data fetches and action invocations traverse host-authenticated, RBAC-gated, CSRF-protected Admin API proxies with strict response-size and rate bounds; zero external CDN/font/script requests.",
       "teep_03_boundary": "Declarative UI JSON/YAML schema grammar, chart/report primitive catalog, and DEC-CAND-15 Astryx layout token rules are designed in TEEP-03.",
@@ -761,7 +761,7 @@
       "status": "APPROVED",
       "decided_at_gate": "TEEP-02B",
       "decision_authority": "Founder & Coordinator",
-      "selected_option": "OPTION A — Governed Direct Git (Immutable Commit / Verified Signed Tag), Local, OCI & Mirror Sources Without Server-Side Compilation",
+      "selected_option": "OPTION A \u2014 Governed Direct Git (Immutable Commit / Verified Signed Tag), Local, OCI & Mirror Sources Without Server-Side Compilation",
       "binding_ruling": "Support direct extension and Solution Pack installation from immutable commit-pinned or verified signed-tag Git repositories, local .tpkg packages, OCI registries, and enterprise mirrors across public and private sources under explicit organization trust and permission policies. Require verifiable pre-built artifacts or pure declarative packages; arbitrary server-side source compilation, build scripts, or package-manager dependency installation on production Gateway nodes are strictly prohibited.",
       "constraints_and_boundaries": "Git and OCI fetches must traverse SSRFGuardDialer + BlindHostCredentialBroker (Vault-sealed deploy tokens / SSH keys / OCI_REGISTRY_AUTH), reject mutable unpinned branch refs in production policies, and lock resolved content digests in tanpopo.lock.",
       "teep_03_boundary": "Git packfile/archive fetch protocol implementation (pure-Go git smart-HTTP/SSH subset vs archive API) and DEC-CAND-04 signature verification are evaluated in TEEP-03.",
@@ -778,7 +778,7 @@
       "status": "APPROVED",
       "decided_at_gate": "TEEP-02B",
       "decision_authority": "Founder & Coordinator",
-      "selected_option": "OPTION A — Pull-Based & Signed-Courier Fleet Governance Without Hub Possession of Spoke Root Secrets",
+      "selected_option": "OPTION A \u2014 Pull-Based & Signed-Courier Fleet Governance Without Hub Possession of Spoke Root Secrets",
       "binding_ruling": "Govern multi-instance fleets through pull-based synchronization and signed offline courier bundles (.tppromote), cryptographically verified emergency/policy directives, and authenticated spoke health/drift reporting. The Fleet Hub must never require unrestricted administrative root credentials or spoke Vault KEK/DEK secrets. Must support connected and air-gapped spokes, staged environment promotion pipelines, signed emergency directives, spoke enrollment/revocation, explicit command acknowledgment, replay protection, and transparent reporting of offline, delayed, and unacknowledged spoke states.",
       "constraints_and_boundaries": "Compromise of a Fleet Hub must not grant silent plaintext decryption of spoke Vault secrets or unverified arbitrary secret exfiltration from spoke instances.",
       "teep_03_boundary": "Spoke identity mTLS/Ed25519 enrollment protocol, monotonic directive sequence watermarks, and drift digest canonicalization are deferred to TEEP-03 (see DEC-CAND-26).",
@@ -798,7 +798,7 @@
       "status": "APPROVED",
       "decided_at_gate": "TEEP-02B",
       "decision_authority": "Founder & Coordinator",
-      "selected_option": "OPTION A — Offline-by-Default Product Update & Security Advisory Posture with Zero-Telemetry Opt-In",
+      "selected_option": "OPTION A \u2014 Offline-by-Default Product Update & Security Advisory Posture with Zero-Telemetry Opt-In",
       "binding_ruling": "Product Update Center and Security Advisory feeds are offline-by-default (zero unsolicited outbound calls on boot). Onboarding (/setup and Operations settings) provides a prominent, explicit opt-in toggle to retrieve signed static release/advisory metadata with zero usage analytics, prompt disclosure, or installation telemetry, alongside first-class offline manifest/advisory file import. Tanpopo must never automatically replace binaries or restart production instances, and automatic extension quarantine on critical advisories remains strictly governed by explicit admin-configured trust policies.",
       "constraints_and_boundaries": "Preserves NFR-012 zero-egress air-gap compliance out of the box while giving connected operators frictionless 1-toggle signed update and TANPOPO-SA-* vulnerability visibility.",
       "teep_03_boundary": "Signed advisory feed schema (OSV/CSAF-compatible JCS JSON) and Ed25519 offline root rotation mechanics are specified in TEEP-03.",

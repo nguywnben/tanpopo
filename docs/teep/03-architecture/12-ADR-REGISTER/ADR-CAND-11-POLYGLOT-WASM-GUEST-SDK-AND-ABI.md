@@ -3,7 +3,7 @@
 - **ADR ID:** `ADR-CAND-11`
 - **Upstream Decision ID:** `DEC-CAND-11` (`OQ-11` — Polyglot Extension SDK Guest Runtime & ABI Architecture (`Go`, `Rust`, `TypeScript`))
 - **Constrained By Locked Strategic Decisions:** `DEC-CAND-01=A` (`100% Apache-2.0`), `DEC-CAND-02=SCEN-E` (`REC-02B-04`: `12` backend/declarative extension categories + `ui_contributions`), `DEC-CAND-17=A` (`100%` Host-Rendered Declarative Extension UI, `0` 3P JS)
-- **Status:** **`PROPOSED — Awaiting Founder & Coordinator Approval at TEEP-03 Architecture Review Gate`**
+- **Status:** **`ACCEPTED_AT_TEEP_03_GATE (DEC-100, 2026-12-01 — Governing TEEP-04 Formal Specifications)`**
 - **Mission & Branch:** `TEEP-03` · `planning/teep-03-architecture`
 - **Impacted Features (`6` Core SDK/Runtime + `6` Category Consumers):** `FEAT-028`, `FEAT-045`, `FEAT-100`, `FEAT-102`, `FEAT-103`, `FEAT-133` *(plus `FEAT-009`, `FEAT-010`, `FEAT-054`, `FEAT-055`, `FEAT-077`, `FEAT-114`)*
 - **Architectural Enablers:** `ARCH-014` (Polyglot Tier-2 `wazero` Sandbox & DRR Scheduler), `ARCH-008` (`BlindHostCredentialBroker`), `ARCH-017` (Out-of-Band `blob.Store` Streaming Handle)

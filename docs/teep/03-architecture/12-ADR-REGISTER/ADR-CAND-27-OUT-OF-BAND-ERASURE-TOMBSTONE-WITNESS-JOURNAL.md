@@ -4,7 +4,7 @@
 |---|---|
 | **ADR ID** | `ADR-CAND-27` |
 | **Upstream Decision ID** | **Net-New `TEEP-03` Architectural Decision** *(Surfaced by the **PITR Tombstone Paradox** during `TEEP-03` evaluation of `DEC-CAND-16`, `DEC-CAND-24`, `BRULE-033`, `BRULE-055` & `COND-PO-02`)* |
-| **Status** | **`PROPOSED — Awaiting Founder & Coordinator Approval at TEEP-03 Architecture Review Gate`** |
+| **Status** | **`ACCEPTED_AT_TEEP_03_GATE (DEC-100, 2026-12-01 — Governing TEEP-04 Formal Specifications)`** |
 | **Date** | `2026-12-01` |
 | **Mission / Branch** | `TEEP-03` (`planning/teep-03-architecture`) |
 | **Impacted Features (`SCEN-E`)** | `FEAT-059`, `FEAT-065`, `FEAT-067`, `FEAT-074`, `FEAT-096`, `FEAT-135` *(plus restore-gate coupling with `FEAT-095` `/readyz`, `FEAT-073` Four-Eyes recovery & `ADR-CAND-21` rollback)* |
@@ -36,10 +36,10 @@ Forensic inspection of frozen RC9 (`ac9ae87a`) across `internal/ops/backup/archi
 
 ## 2. Evaluated Alternatives
 
-| Evaluation Axis | Option 1: Retain RC9 In-DB Tombstones Only | Option 2: `1` Cloud KMS CMK Per Subject, Project & Credential | Option 3: Un-Anchored External JSONL Log + In-Tx Network Put | **Option 4 (`PROPOSED`): Out-of-Band `TombstoneWitnessPort` + Independent `WitnessTipAnchorPort` Freshness Quorum + Co-Signed Key Rotation + 3-Step Lock-Free Crash-Safe Commit Protocol + Explicit Mode A/D Threat Disclosure** |
+| Evaluation Axis | Option 1: Retain RC9 In-DB Tombstones Only | Option 2: `1` Cloud KMS CMK Per Subject, Project & Credential | Option 3: Un-Anchored External JSONL Log + In-Tx Network Put | **Option 4 (`PROPOSED`): Out-of-Band `TombstoneWitnessPort` + Independent `WitnessTipAnchorPort` Freshness Quorum + Co-Signed Key Rotation + 3-Step Split-Transaction Crash-Safe Commit Protocol + Explicit Mode A/D Threat Disclosure** |
 |---|---|---|---|---|
 | **Resurrection Prevention Across `T - 24h` PITR (`BRULE-055`)** | **Fails 100%** | Fails for `10^7` subjects & `SHA-256` Virtual Keys | **Vulnerable** to valid-prefix rollback (`Vector A`) & missing-anchor downgrade (`Vector B`) | **Fail-Closed Across All 6 Vectors:** Verifies `WitnessTipAnchor` freshness, contiguous `1..head_seq` chain, fork freedom, & co-signed key lineage before `CheckServingReady()` |
-| **Crash Between Witness Write & DB Commit (`Vector F`)** | N/A | N/A | **Fails:** DB rollback orphans external `seq = N` & causes sequence fork | **Deterministic 3-Step Recovery:** Short local `PREPARED_PENDING_WITNESS` commit -> lock-free idempotent witness + tip anchor write -> idempotent DB execution & pre-`/readyz` replay |
+| **Crash Between Witness Write & DB Commit (`Vector F`)** | N/A | N/A | **Fails:** DB rollback orphans external `seq = N` & causes sequence fork | **Deterministic 3-Step Split-Transaction Recovery:** Short local `PREPARED_PENDING_WITNESS` staging commit (terminal `pg_advisory_xact_lock` / SQLite `BEGIN IMMEDIATE`, `< 2 ms`, `0` network I/O) -> zero-DB-lock idempotent witness + tip anchor write -> row-scoped idempotent DB finalization & pre-`/readyz` replay |
 | **Privacy of Witness Log (`GDPR` Paradox)** | N/A | Metadata tag leak risk | Zero-PII digests | **100% Zero-PII Salted/Domain-Separated Digests (`0` emails, names, prompts, or verifiers)** |
 | **Standalone (`Mode A`) & Air-Gap (`Mode D`) Honesty (`BRULE-035`)** | Broken | Fails air-gap (`REJ-004`) | Overclaims Byzantine resistance on local disk | **Explicit Physical Boundary Honesty:** Protects accidental DB restore in `Mode A`; discloses VM-snapshot/root & `Mode D` enclave storage-admin bounds + `COND-PO-02` KEK rotation |
 | **Verdict** | **Rejected** | **Rejected** | **Rejected (`Finding 3`)** | **Recommended (`PROPOSED`)** |
@@ -75,9 +75,9 @@ Every entry is a canonical `RFC 8785 JCS` object chained via `SHA-256` from `seq
   "prev_entry_sha256": "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b",
   "occurred_at_ms": 1795916400000,
   "tombstone_kind": "SUBJECT_SALT_ERASED",
-  "org_id_digest": "sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
-  "project_id_digest": "sha256:4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce",
-  "target_ref_digest": "psu_8a4c92e10f73b44d19c0a2e5f6789012",
+  "org_id_digest": "hmac-sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+  "project_id_digest": "hmac-sha256:4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce",
+  "target_ref_digest": "hmac-sha256:8a4c92e10f73b44d19c0a2e5f67890128a4c92e10f73b44d19c0a2e5f6789012",
   "max_fenced_generation": 3,
   "ed25519_key_id": "wit_v2_01j9...",
   "ed25519_sig_b64": "base64..."
@@ -85,14 +85,14 @@ Every entry is a canonical `RFC 8785 JCS` object chained via `SHA-256` from `seq
 ```
 
 **Canonical `tombstone_kind` Taxonomy (`8` Deterministic Types — `100%` PII-Free):**
-1. **`WITNESS_GENESIS_ANCHOR` (`seq = 1`):** Binds immutable `instance_id`, initial `wit_v1` `Ed25519` public key, and `root_recovery_quorum_pubkey_set_sha256`.
+1. **`WITNESS_GENESIS_ANCHOR` (`seq = 1`):** Binds immutable `instance_id`, initial `wit_v1` `Ed25519` public key (`canonical RFC 4648 §3.5 Base64`, non-torsion `[8]A != O`), mandatory `2..8` strictly ascending **`COLLATE "C"`** (ASCII/UTF-8 code-point sorted, disjoint from `wit_v1`) `root_recovery_quorum_pubkeys`, and `root_recovery_quorum_pubkey_set_sha256` (`SHA-256` of the compact `COLLATE "C"` JSON array).
 2. **`ORG_CRYPTO_SHREDDED`:** Irreversibly fences `org_id_digest` (`max_fenced_generation`); purges `org_encryption_keys`, `project_encryption_keys`, `secret_credentials`, `subject_privacy_salts`, `tenant_staged_files`, `response_cache_entries`, `debug_payload_blobs`, and revokes all org credentials while preserving aggregate `usage_settlements` and `audit_events` hash chains (`BRULE-033`).
 3. **`PROJECT_CRYPTO_SHREDDED`:** Irreversibly fences `(org_id_digest, project_id_digest)` up to `max_fenced_generation`.
 4. **`SUBJECT_SALT_ERASED`:** Irreversibly deletes `subject_privacy_salts` matching `target_ref_digest` (`psu_*`) across all non-held `(org, project)` scopes (`respecting scoped Legal Hold exclusions per ADR-CAND-24`).
-5. **`CREDENTIAL_REVOKED`:** Irreversibly forces `REVOKED` (`LC-04`) on `virtual_keys`, `personal_access_tokens`, `service_account_keys`, or `scim_tokens` matching `SHA256("tanpopo:witness:cred_id:v1\x00" || credential_id)` (`0` raw token verifier hashes exposed).
+5. **`CREDENTIAL_REVOKED`:** Irreversibly forces `REVOKED` (`LC-04`) on `virtual_keys`, `admin_api_tokens` (`pat_tp_*`, `sak_tp_*`), or `scim_tokens` matching the tenant-salted digest `'hmac-sha256:' || encode(SHA256("tanpopo:witness:cred:v1:" || witness_org_digest || ":" || credential_id), 'hex')` (`0` raw token verifier hashes or unsalted cross-tenant credential IDs exposed).
 6. **`MASTER_KEK_RETIRED`:** Irreversibly marks `kek_key_id` `RETIRED_SCRUBBED` (`LC-09`).
-7. **`WITNESS_KEY_ROTATED` (Routine Planned Rotation):** Introduces `new_ed25519_key_id` + `new_ed25519_pubkey_b64` and **MUST carry two valid signatures**: `ed25519_sig_b64` from the currently active `wit_prev` key **AND** `new_key_pop_sig_b64` (proof-of-possession over the same JCS digest) from `wit_new`. From `witness_seq + 1` onward, `wit_prev` is permanently retired for signing new entries while remaining trusted exclusively for historical entries `<= witness_seq`!
-8. **`WITNESS_KEY_EMERGENCY_RECOVERY` (Compromised / Lost Signing Key):** Requires an offline **Four-Eyes (`2-of-N`) Root Recovery Quorum signature (`FEAT-073`)** matching `root_recovery_quorum_pubkey_set_sha256` pinned in `WITNESS_GENESIS_ANCHOR`, fencing the compromised witness key from `seq_compromise_cutoff` forward and emitting a permanent `SECURITY_CRITICAL` audit event.
+7. **`WITNESS_KEY_ROTATED` (Routine Planned Rotation):** Introduces `new_ed25519_key_id` + `new_ed25519_pubkey_b64` (`canonical non-torsion [8]A != O, disjoint from all historical active and Genesis quorum keys`) and **MUST carry two valid signatures**: `ed25519_sig_b64` from the currently active `wit_prev` key **AND** `new_key_pop_sig_b64` (proof-of-possession over the same JCS digest) from `wit_new`. From `witness_seq + 1` onward, `wit_prev` is permanently retired for signing new entries while remaining trusted exclusively for historical entries `<= witness_seq`!
+8. **`WITNESS_KEY_EMERGENCY_RECOVERY` (Compromised / Lost Signing Key):** Requires an offline **Four-Eyes (`2-of-N`, `2..8` distinct `COLLATE "C"`-sorted cosignatures) Root Recovery Quorum signature (`FEAT-073`)** bound to `"tanpopo:tombstone-witness-quorum:v1\x00" || instance_id || ":" || witness_seq || ":" || prev_entry_sha256 || ":" || compromised_key_id || ":" || new_key_id || ":" || new_pubkey_b64` and verified against the `COLLATE "C"`-rehashed `root_recovery_quorum_pubkey_set_sha256` pinned in `WITNESS_GENESIS_ANCHOR`, plus `new_key_pop_sig_b64` and a live non-expired `SYSTEM` Four-Eyes `admin_change_requests` row.
 
 ### 4.2 Anti-Rollback Freshness Anchor (`WitnessTipAnchorPort`) & Full-Chain Verification Rules
 
@@ -114,9 +114,13 @@ To defeat **valid-but-stale prefix rollback (`Vector A`)** and **missing-anchor 
    - **Invariant 5 (Cross-Mirror & Local-DB Fork Freedom):** For every `seq <= min(db_max_seq, journal.head_seq)` and across any secondary witness mirror, `entry_jcs_sha256` MUST match `1:1` (`ERR_WITNESS_FORK_DETECTED`).
    - **Invariant 6 (Key-Lineage Signature Validity):** Every entry's `ed25519_sig_b64` MUST verify against the exact `Ed25519` public key active at `witness_seq` along the verified `WITNESS_GENESIS_ANCHOR -> WITNESS_KEY_ROTATED` chain (`ERR_INVALID_WITNESS_SIGNATURE`).
 
-### 4.3 Crash-Safe 3-Step Write-Ahead Witness Commit Protocol (`Zero Network I/O Inside DB Locks`)
+### 4.3 Crash-Safe 3-Step Split-Transaction Witness Commit Protocol (`Bounded Sub-Millisecond Local Advisory-Lock Staging -> Zero-DB-Lock External I/O Flush -> Row-Scoped Local Finalization`)
 
-To eliminate **Vector F** (crashes between external witness writes and DB commits, plus connection-pool starvation under slow object storage), runtime erasures/revocations execute in **three short, idempotent, lock-free steps**:
+To eliminate **Vector F** (crashes between external witness writes and DB commits, plus connection-pool starvation under slow object storage) and close **direct SQL / locale / temporal / CPU-amplification boundary attacks (`AUDIT-P5-01..03`)**, runtime erasures/revocations execute in **three short, split-transaction steps across a defense-in-depth two-layer trust boundary** *(Layer 1: PostgreSQL RDBMS boundary enforcing authoritative `clock_timestamp()` session/MFA/Four-Eyes freshness, caller `SHA-256` token preimage, byte-exact `COLLATE "C"` `RFC 8785 JCS` `TEXT`, and private `tanpopo_definer` `RFC 8032 Ed25519` curve verification against Genesis-pinned key lineage; Layer 2: external KMS/HSM Witness Signer + independent WORM `TombstoneWitnessPort` / `WitnessTipAnchorPort` + offline `2-of-N` Root Recovery Quorum isolating private signing keys from SQL and pod memory)*:
+
+- **Step 1 (Local Staging Transaction — Pre-Lock Authoritative-Clock DB Authz, Byte-Exact `COLLATE "C"` JCS & Private `RFC 8032 Ed25519` Verification, `< 2 ms` Advisory Lock Hold, `0` External Network I/O):** Inside a local SQL transaction (`tanpopo_stage_tenant_tombstone_witness` / `tanpopo_stage_system_tombstone_witness` on PostgreSQL with kernel `proconfig` `lock_timeout=2000ms, statement_timeout=5000ms`, where `dp_app`, `cp_tenant_app`, and `cp_ops_app` hold **`0` direct `INSERT`/`UPDATE`/`DELETE` privileges** on `tombstone_witness_entries` and **`0` `EXECUTE` grants** on internal `ed25519_*` / `db_unix_now_ms()`; `BEGIN IMMEDIATE` on SQLite), Tanpopo **first** evaluates authoritative RDBMS `v_db_now_ms := tanpopo.db_unix_now_ms()` (`clock_timestamp()`), enforces `p_occurred_at_ms IN [v_db_now_ms - 300000, v_db_now_ms + 60000]`, validates `SHA-256` caller session/token preimage (`expires_at_ms > v_db_now_ms AND idle_expires_at_ms > v_db_now_ms`), `0 <= (v_db_now_ms - mfa_verified_at_ms) <= 900000` Step-Up MFA + `mfa_enrollments`, 3-way `(org_id, principal_id)` GUC/actor binding, immutable `witness_org_digest` / `witness_project_digest`, RBAC / live non-expired Four-Eyes `admin_change_requests` (`expires_at_ms > v_db_now_ms`), exact `max_fenced_generation`, target `DELETING_FENCED` / `REVOKED` state, `5D` Legal-Hold exclusions, **byte-exact UTF-8 `p_payload_jcs_text TEXT` canonical reconstruction** (`rejecting whitespace, reordered keys, and duplicate JSON keys prior to ::jsonb storage`), **canonical `RFC 4648 §3.5` zero-trailing-bit Base64 bijection**, **and in-database private `tanpopo.ed25519_verify_rfc8032` cryptographic signature verification** (`strict 0 <= S < L`, cofactor `[8]A != O`, `<= 256`/`253`-step bounded loops, dual active + PoP signatures on rotation, `2..8` `COLLATE "C"` `prev_entry_sha256`-bound quorum cosignatures on emergency recovery) **before** acquiring any sequence lock (`0` sequence numbers consumed on any validation or signature failure). Only after all pre-lock gates pass does Step 1 acquire **Terminal Leaf Lock Level `7`** (`pg_catalog.pg_advisory_xact_lock(7482910455182901)` on PostgreSQL; `BEGIN IMMEDIATE` write lock on SQLite), re-verify active key ID + `head_seq + 1`, `prev_entry_sha256 == head_sha256`, & `p_occurred_at_ms >= head.occurred_at_ms - 60000` (`trg_tombstone_witness_chain_insert`), insert `PREPARED_PENDING_WITNESS`, and `COMMIT` — **immediately releasing the transaction-scoped advisory/write lock**.
+- **Step 2 (External Witness & Freshness Anchor Commit Point — Zero Database Transactions or Locks Held):** Outside any database transaction or lock, Tanpopo issues a conditional `PUT witness/{N_20d}.jcs.json` (`If-None-Match: "*"`) to `TombstoneWitnessPort` and advances `WitnessTipAnchorPort` monotonically (`min_required_seq = N`).
+- **Step 3 (Idempotent Local Finalization — Short Row-Scoped Local Transaction via `tanpopo_finalize_tombstone_witness_sync`, `0` Global Witness Lock Needed):** Verifies caller credential preimage against authoritative `tanpopo.db_unix_now_ms()`, enforces `p_witness_synced_at_ms IN [v_db_now_ms - 300000, v_db_now_ms + 60000]` & `>= occurred_at_ms`, isolates tenant callers to `org_id_digest == witness_org_digest`, purges DEKs/salts/blobs idempotently, and transitions `tombstone_witness_entries` from `PREPARED_PENDING_WITNESS` to `APPLIED_AND_SYNCED` (`trg_tombstone_witness_immutable`).
 
 ```mermaid
 sequenceDiagram
@@ -127,19 +131,19 @@ sequenceDiagram
     participant Tip as Independent WitnessTipAnchorPort
     participant Rec as Background Outbox Flusher & Pre-Readyz Boot Reconciler
 
-    Note over API,DB: Step 1 — Short Local Intent & Immediate Containment Tx (< 2 ms, ZERO External I/O)
-    API->>DB: BEGIN -> pg_advisory_xact_lock('tanpopo:witness_seq')\nAllocate witness_seq = N, fence target (DELETING_FENCED / REVOKED),\nINSERT tombstone_witness_entries(seq=N, state='PREPARED_PENDING_WITNESS') -> COMMIT
+    Note over API,DB: Step 1 — Short Local Staging Tx (< 2 ms Lock Hold, DB clock_timestamp() + Pre-Lock Private Ed25519 + Byte-Exact JCS, ZERO External I/O)
+    API->>DB: BEGIN -> Authoritative db_unix_now_ms() + SHA-256 Caller Preimage + <=900s MFA + RBAC/Four-Eyes/Legal-Hold/Fence\n+ Byte-Exact COLLATE "C" JCS TEXT + Private tanpopo.ed25519_verify_rfc8032 (0 seq consumed on error)\n-> pg_advisory_xact_lock(7482910455182901) [Level 7 Terminal Leaf Lock]\n-> INSERT(seq=N, state='PREPARED_PENDING_WITNESS') -> COMMIT (releases lock)
     API->>API: Broadcast immediate Valkey revocation / stream sever (BRULE-028, < 5s NFR-003)
 
-    Note over API,Tip: Step 2 — External Witness & Freshness Anchor Commit Point (ZERO DB Locks Held)
+    Note over API,Tip: Step 2 — External Witness & Freshness Anchor Commit Point (ZERO DB Transactions or Locks Held)
     API->>Wit: Conditional PUT witness/{N_20d}.jcs.json (If-None-Match: "*")
     Note right of Wit: On 412 retry: GET & verify entry_jcs_sha256 == local;\nif mismatch -> HALT ERR_WITNESS_FORK_DETECTED
     Wit-->>API: 200/201 Durable Object Ack
     API->>Tip: Advance monotonic WitnessTipAnchor(min_required_seq = N, head_sha256)
     Tip-->>API: Durable Anchor Ack (IRREVERSIBLE COMMIT POINT REACHED)
 
-    Note over API,DB: Step 3 — Idempotent Destructive Purge & Receipt Issuance
-    API->>DB: BEGIN -> Idempotent DELETE DEKs/salts/blobs, mark VKey REVOKED,\nUPDATE tombstone_witness_entries SET state='APPLIED_AND_SYNCED',\nADVANCE db_witness_applied_seq = N -> COMMIT
+    Note over API,DB: Step 3 — Idempotent Destructive Purge & Receipt Issuance (Row-Scoped Local Tx, ZERO Global Witness Lock)
+    API->>DB: BEGIN -> Idempotent DELETE DEKs/salts/blobs, mark VKey REVOKED,\ntanpopo_finalize_tombstone_witness_sync(seq=N, state='APPLIED_AND_SYNCED') -> COMMIT
     API-->>API: Return HTTP 200 + Signed JCS ErasureReceipt
 
     Note over DB,Rec: Deterministic Crash & PITR Recovery Across Every Fault Window (Including Wit.Put -> Tip.Advance Sub-Window)
@@ -148,6 +152,8 @@ sequenceDiagram
 ```
 
 ```sql
+-- Authoritative physical DDL, private PL/pgSQL tanpopo.ed25519_verify_rfc8032, & Definers 14..16 defined in:
+-- docs/teep/04-specifications/contracts/sql/{postgres16_rls_v1_target,sqlite_strict_v1_target}.sql
 CREATE TABLE tanpopo.tombstone_witness_entries (
     witness_seq           BIGINT      PRIMARY KEY CHECK (witness_seq >= 1),
     instance_id           VARCHAR(64) NOT NULL,
@@ -165,10 +171,10 @@ CREATE TABLE tanpopo.tombstone_witness_entries (
     project_id_digest     VARCHAR(80),
     target_ref_digest     VARCHAR(80) NOT NULL,
     max_fenced_generation BIGINT      NOT NULL DEFAULT 1,
-    payload_jcs_json      TEXT        NOT NULL, -- Canonical RFC 8785 JCS; ZERO PII / ZERO raw secrets
+    payload_jcs_json      JSONB       NOT NULL, -- Verified from byte-exact UTF-8 p_payload_jcs_text TEXT; ZERO PII / ZERO raw secrets
     ed25519_key_id        VARCHAR(64) NOT NULL,
-    ed25519_sig_b64       TEXT        NOT NULL,
-    new_key_pop_sig_b64   TEXT,                 -- Populated on WITNESS_KEY_ROTATED / EMERGENCY_RECOVERY
+    ed25519_sig_b64       TEXT        NOT NULL CHECK (ed25519_sig_b64 ~ '^[A-Za-z0-9+/]{85}[AQgw]==$' AND pg_catalog.octet_length(pg_catalog.decode(ed25519_sig_b64, 'base64')) = 64),
+    new_key_pop_sig_b64   TEXT        CHECK (new_key_pop_sig_b64 IS NULL OR (new_key_pop_sig_b64 ~ '^[A-Za-z0-9+/]{85}[AQgw]==$' AND pg_catalog.octet_length(pg_catalog.decode(new_key_pop_sig_b64, 'base64')) = 64)),
     state                 VARCHAR(32) NOT NULL
                           CHECK (state IN ('PREPARED_PENDING_WITNESS', 'APPLIED_AND_SYNCED')),
     external_witness_uri  TEXT,
@@ -182,7 +188,7 @@ Per `BRULE-035` and `COND-PO-02`, Tanpopo documents — and surfaces in `tanpopo
 
 | Deployment Topology | What `ADR-CAND-27` + `ADR-CAND-16` Cryptographically Guarantee | Explicit Physical / Adversarial Limitation (`Disclosed per BRULE-035`) | Required Operational Mitigation |
 |---|---|---|---|
-| **`Mode A` (Single-Host Standalone SQLite)** | Prevents accidental `tanpopo backup restore` of an older `.tpop.enc` from resurrecting erased orgs/subjects/keys via separate `--tombstone-witness-dir` + `--witness-anchor-path` (`os.OpenRoot` + `fsync`). | **Cannot defeat full-VM / hypervisor disk-snapshot revert** (`EBS/ZFS/VMware revert rewinds DB, local witness dir, and local anchor simultaneously`), **root OS compromise**, or **single-disk loss**. Classified in `tanpopo doctor` as `MODE_A_LOCAL_NON_BYZANTINE_WITNESS`. | Configure optional off-host S3 Object-Lock witness/anchor (`even in Mode A`), or enroll spoke into `Mode F` Fleet Hub anchor; rotate static `TANPOPO_MASTER_KEY` + purge pre-rotation `.tpop.enc` archives (`COND-PO-02`). |
+| **`Mode A` (Single-Host Standalone SQLite)** | Prevents accidental `tanpopo backup restore` of an older `.tpop.enc` from resurrecting erased orgs/subjects/keys via separate `--tombstone-witness-dir` + `--witness-anchor-path` (`os.OpenRoot` + `fsync`) and SQLite `STRICT` `trg_tombstone_witness_chain_insert` / `trg_tombstone_witness_immutable`. | **Cannot defeat full-VM / hypervisor disk-snapshot revert**, **root OS compromise**, or **direct local SQLite file tampering with forged `64`-byte signatures** (`SQLite runs in-process without pure-SQL Ed25519 curve arithmetic; curve verification executes in the single Go host process — MODE_A_IN_PROCESS_SQLITE_TRUST_BOUNDARY`). Classified in `tanpopo doctor` as `MODE_A_LOCAL_NON_BYZANTINE_WITNESS`. | Configure optional off-host S3 Object-Lock witness/anchor (`even in Mode A`), or enroll spoke into `Mode F` Fleet Hub anchor; rotate static `TANPOPO_MASTER_KEY` + purge pre-rotation `.tpop.enc` archives (`COND-PO-02`). |
 | **`Mode D` (Zero-Egress Air-Gapped Enclave)** | Full gap/fork/freshness verification with `0` internet or cloud KMS traffic (`NFR-012`) using internal on-prem S3 Object-Lock (`MinIO`/`Ceph`/`NetApp` Compliance WORM) + separate internal Vault/HSM anchor. | Without **separate administrative fault domains** inside the air-gap (e.g., if the same enclave root admin controls both the DB hypervisor and non-Compliance storage array), a privileged insider can roll back both domains simultaneously. Hardware TPM2/HSM NVRAM monotonic counter integration is `[UNVERIFIED]` at runtime in `TEEP-03`. | Deploy witness on a separate internal Compliance-mode `WORM` storage appliance (`distinct admin RBAC domain`) + hardware HSM `KEK` rotation (`PKCS#11`, `FEAT-059`). |
 | **`Mode B / C` (Enterprise Cloud / Multi-Region HA)** | Defeats DB PITR rewind, stale witness prefix rollback (`Vector A`), mid-log truncation (`Vector C`), split forks (`Vector D`), forged key rotation (`Vector E`), and mid-commit pod crashes (`Vector F`). | Does **not** prevent an attacker who **already exfiltrated** an offline `T - 24h` ciphertext backup *and* compromised an un-rotated static `KEK` from decrypting the stolen file outside Tanpopo (`COND-PO-02`). | Destroy/rotate Cloud KMS / Vault Transit `KEK` versions (`Mode C`) or execute `tanpopo vault rotate-kek` + `RetireKEK` and purge pre-rotation backup objects (`tracked via pending_kek_rotation_obligation` and surfaced as a semantic `TDS` warning `Banner`: `WARN_STATIC_KEK_POST_SHRED_ROTATION_REQUIRED`). |
 
@@ -192,7 +198,7 @@ Per `BRULE-035` and `COND-PO-02`, Tanpopo documents — and surfaces in `tanpopo
 
 - **Positive Consequences:**
   - Closes the **PITR Tombstone Paradox** and all **six** second-order witness rollback/truncation/fork/rotation/crash vectors (`verified in SPIKE-T03-06` in-process harness), preserving strict fail-closed restoration (`0` break-glass flags) and `100%` PII-free witness storage (`~320 bytes/entry`).
-  - Eliminates external network I/O inside PostgreSQL transactions/advisory locks via the 3-step `PREPARED_PENDING_WITNESS` commit protocol while keeping live containment `< 5 s` (`NFR-003` `[HYPOTHESIS]`).
+  - Strictly isolates Step 1's sub-millisecond local transaction-scoped advisory/write lock (`pg_advisory_xact_lock(7482910455182901)` / SQLite `BEGIN IMMEDIATE`) from Step 2's zero-DB-lock external object-storage I/O via the 3-step `PREPARED_PENDING_WITNESS` split-transaction commit protocol while keeping live containment `< 5 s` (`NFR-003` `[HYPOTHESIS]`).
 - **Explicit Trade-Offs & Residual Risks:**
   - **Fail-Closed Availability Hold Under Missing Anchor/Witness (`BRULE-055`):** If an operator loses both their primary DB and their `WitnessTipAnchor` / witness bucket simultaneously during DR, `CheckServingReady()` intentionally refuses to open (`503 restore_tombstone_witness_invalid`) until a signed Four-Eyes DR Witness Attestation (`FEAT-073`) reconciles the minimum sequence watermark against backup-repository manifests (`never silently defaulting to seq = 0`).
   - **Live Cloud Object-Lock & Hardware Counter Verification Boundary:** While cryptographic state transitions are `[SIMULATED_IN_PROCESS_PROTOTYPE]` verified in `SPIKE-T03-06`, live AWS S3 Governance/Compliance Object-Lock, GCS Retention Lock, and PKCS#11/TPM2 monotonic counter adapters remain `[UNVERIFIED]` until post-gate infrastructure integration tests.

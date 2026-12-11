@@ -55,7 +55,7 @@ const (
 	maxPubKeyFileBytes       = 16 * 1024
 	minGoMajor               = 1
 	minGoMinor               = 26
-	minGoPatch               = 11
+	minGoPatch               = 12
 
 	releaseSigningVerified        = "SIGNED_VERIFIED"
 	releaseSigningUnsignedRC      = "UNSIGNED_INTERNAL_RC"
@@ -434,7 +434,10 @@ func printTextReport(w io.Writer, r *PrePublishReport) {
 	fmt.Fprintf(w, "  SHA-256 Manifest Entries: %d\n", len(r.Manifest))
 }
 
-// CheckMinGoToolchainVersion enforces >= go1.26.11 (eliminating 41 Go <=1.26.0 stdlib CVEs).
+// CheckMinGoToolchainVersion enforces >= go1.26.12 (eliminating 41 Go <=1.26.0 stdlib CVEs and GO-2026-7037/7039/7049/7051/7052).
+// GO-2026-7038 (encoding/json/v2) has no go1.26.x fix in the Go vulnerability
+// database (fixed go1.27.5) and remains a package-level finding on go1.26.12;
+// it is disclosed in SECURITY.md / DEC-101, not suppressed.
 func CheckMinGoToolchainVersion(version string) error {
 	trimmed := strings.TrimSpace(version)
 	trimmed = strings.TrimPrefix(trimmed, "go")
@@ -981,7 +984,7 @@ func evaluateGates01To06(rootFS *os.Root, toolchainVer string) ([]GateResult, er
 				for _, requiredMarker := range []string{
 					"GATE-REL-01", "GATE-REL-02", "GATE-REL-03", "GATE-REL-04",
 					"GATE-REL-05", "GATE-REL-06", "GATE-REL-07", "COND-PO-01",
-					"DR-04", "UNVERIFIED", "1.26.11", "web/console/e2e/console_e2e.py",
+					"DR-04", "UNVERIFIED", "1.26.12", "web/console/e2e/console_e2e.py",
 				} {
 					if !strings.Contains(dossier, requiredMarker) {
 						return nil, fmt.Errorf("docs/releases/v1.0.0-readiness-dossier.md missing required marker %q", requiredMarker)

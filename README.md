@@ -9,7 +9,7 @@
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](./LICENSE)
 [![CI (Stage 0-2)](https://github.com/nguywnben/tanpopo/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/nguywnben/tanpopo/actions/workflows/ci.yml)
 [![Release Artifact Dry Run](https://github.com/nguywnben/tanpopo/actions/workflows/release-dry-run.yml/badge.svg?branch=main)](https://github.com/nguywnben/tanpopo/actions/workflows/release-dry-run.yml)
-[![Go Version](https://img.shields.io/badge/Go-1.26.11%2B_(CGO__ENABLED%3D0)-00ADD8.svg)](./go.mod)
+[![Go Version](https://img.shields.io/badge/Go-1.26.12%2B_(CGO__ENABLED%3D0)-00ADD8.svg)](./go.mod)
 [![M8ven Score](https://m8ven.ai/badge/mcp/nguywnben-tanpopo-4xf4w2?v=aa7f45efff8dc06d26b665eff741f809)](https://m8ven.ai/mcp/nguywnben-tanpopo-4xf4w2?s=readme)
 
 [Quickstart](#quickstart) · [Capabilities](#why-tanpopo) · [Docs by Role](#documentation) · [Benchmarks & Scope](#performance-and-scope) · [Security](./SECURITY.md)
@@ -48,7 +48,7 @@ Run a single `SQLite WAL` instance locally with an embedded 15-language **Astryx
 
 ### Prerequisites & Build from Source
 
-- **Go `>= 1.26.11`** (`CGO_ENABLED=0` static build; no C compiler required).
+- **Go `>= 1.26.12`** (`CGO_ENABLED=0` static build; no C compiler required).
 - Pre-built Web Console static assets are committed in [`internal/webui/dist/`](./internal/webui/dist/) for direct Go builds. To modify or rebuild the frontend bundle (requires **Node.js `>= 22.13`**):
 
 ```bash

@@ -1,0 +1,1055 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://schemas.tanpopo.dev/finops-fleet/rate-card-v3-and-courier-v1.schema.json",
+  "title": "Tanpopo Rate Card v3 (.tpmpack), FinOps Period Seal & Fleet Signed Courier Envelopes Schema (v1)",
+  "description": "Strict zero-float FinOps & Fleet JCS envelope contract (ADR-CAND-08, SPEC-RECON-01..03, ADR-CAND-26B, F-SEC-03, BRULE-006/007/017/054/057). Covers .tpmpack Rate Card v3 (18 canonical unit_kind meters, 5 service_tier classes, rate_pico_usd + unit_denominator in {1, 1000, 1000000}), FinOps Period Seal receipts, and Fleet .tpinventory / .tppromote / .tprevoke signed couriers.",
+  "oneOf": [
+    {
+      "$ref": "#/definitions/ModelPackRateCardV3"
+    },
+    {
+      "$ref": "#/definitions/FinOpsPeriodSealReceiptV1"
+    },
+    {
+      "$ref": "#/definitions/FleetInventoryCourierV1"
+    },
+    {
+      "$ref": "#/definitions/FleetPromoteCourierV1"
+    },
+    {
+      "$ref": "#/definitions/FleetRevokeCourierV1"
+    }
+  ],
+  "definitions": {
+    "Sha256Hex": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "PicoUsdStr": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]{0,37})$",
+      "description": "Exact non-negative integer pico-USD string (0 .. 10^38 - 1); decimal points and floats are forbidden."
+    },
+    "Ed25519SigBase64": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9+/]{85}[AQgw]==$"
+    },
+    "Ed25519DetachedSignature": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "key_id",
+        "alg",
+        "sig_b64"
+      ],
+      "properties": {
+        "key_id": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9._:-]{3,64}$"
+        },
+        "alg": {
+          "type": "string",
+          "const": "Ed25519"
+        },
+        "sig_b64": {
+          "$ref": "#/definitions/Ed25519SigBase64"
+        }
+      }
+    },
+    "HubTrustRootSetV1": {
+      "type": "object",
+      "description": "Spoke-side hub_trust_roots_jcs_json pinning each emergency root key_id to a single mutually-exclusive role (SEC-T04-04).",
+      "additionalProperties": false,
+      "required": [
+        "hub_epoch",
+        "emergency_roots"
+      ],
+      "properties": {
+        "hub_epoch": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "emergency_roots": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 16,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "key_id",
+              "allowed_role",
+              "ed25519_pub_b64"
+            ],
+            "properties": {
+              "key_id": {
+                "type": "string",
+                "pattern": "^(hub_ciso_root_|sec_root_|hub_sre_root_|ops_root_)[a-zA-Z0-9._:-]{1,50}$"
+              },
+              "allowed_role": {
+                "type": "string",
+                "enum": [
+                  "SECURITY_REVIEWER",
+                  "OPERATOR"
+                ]
+              },
+              "ed25519_pub_b64": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$"
+              }
+            }
+          }
+        }
+      }
+    },
+    "EmergencyCosignature": {
+      "type": "object",
+      "description": "Ed25519 signature over 'tanpopo:fleet-revoke:v1\\x00' || role || '\\x00' || key_id || '\\x00' || JCS(unsigned_envelope) with disjoint role-bound key prefixes preventing single-key dual-role bypass (SEC-T04-04).",
+      "additionalProperties": false,
+      "required": [
+        "key_id",
+        "role",
+        "alg",
+        "sig_b64"
+      ],
+      "properties": {
+        "key_id": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9._:-]{3,64}$"
+        },
+        "role": {
+          "type": "string",
+          "enum": [
+            "SECURITY_REVIEWER",
+            "OPERATOR"
+          ]
+        },
+        "alg": {
+          "type": "string",
+          "const": "Ed25519"
+        },
+        "sig_b64": {
+          "$ref": "#/definitions/Ed25519SigBase64"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "role": {
+                "const": "SECURITY_REVIEWER"
+              }
+            },
+            "required": [
+              "role"
+            ]
+          },
+          "then": {
+            "properties": {
+              "key_id": {
+                "pattern": "^(hub_ciso_root_|sec_root_)[a-zA-Z0-9._:-]{1,50}$"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "role": {
+                "const": "OPERATOR"
+              }
+            },
+            "required": [
+              "role"
+            ]
+          },
+          "then": {
+            "properties": {
+              "key_id": {
+                "pattern": "^(hub_sre_root_|ops_root_)[a-zA-Z0-9._:-]{1,50}$"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "RateTierV3": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "unit_kind",
+        "rate_pico_usd",
+        "unit_denominator",
+        "service_tier"
+      ],
+      "properties": {
+        "unit_kind": {
+          "type": "string",
+          "description": "Canonical 18 rate_card_tiers.unit_kind meters matching sqlite_strict_v1_target.sql and postgres16_rls_v1_target.sql 1:1.",
+          "enum": [
+            "INPUT_TOKEN",
+            "OUTPUT_TOKEN",
+            "CACHE_READ_5M",
+            "CACHE_READ_1H",
+            "CACHE_WRITE",
+            "CACHE_WRITE_5M",
+            "CACHE_WRITE_1H",
+            "REASONING_TOKEN",
+            "AUDIO_IN_MS",
+            "AUDIO_OUT_MS",
+            "IMAGE_COUNT",
+            "IMAGE_MPX",
+            "VIDEO_MS",
+            "OCR_PAGE",
+            "TTS_UTF8_CHAR",
+            "SEARCH_GROUNDING_QUERY",
+            "RERANK_SEARCH",
+            "MCP_TOOL_CALL"
+          ]
+        },
+        "rate_pico_usd": {
+          "$ref": "#/definitions/PicoUsdStr"
+        },
+        "unit_denominator": {
+          "type": "integer",
+          "description": "Exact integer unit denominator (1 = per unit/ms/char/query, 1000 = per 1K, 1000000 = per 1M).",
+          "enum": [
+            1,
+            1000,
+            1000000
+          ]
+        },
+        "service_tier": {
+          "type": "string",
+          "description": "Canonical 5 rate_card_tiers.service_tier classes matching SQL DDL 1:1.",
+          "enum": [
+            "STANDARD",
+            "BATCH",
+            "PRIORITY",
+            "FLEX",
+            "PROVISIONED_PTU"
+          ]
+        },
+        "min_context_tokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max_context_tokens": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "ModelRateEntryV3": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "canonical_model_id",
+        "provider_family",
+        "effective_from_ms",
+        "rate_tiers"
+      ],
+      "properties": {
+        "canonical_model_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "provider_family": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "effective_from_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "deprecated_sunset_ms": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "recommended_replacement_model_id": {
+          "oneOf": [
+            {
+              "type": "string",
+              "maxLength": 128
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rate_tiers": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 36,
+          "items": {
+            "$ref": "#/definitions/RateTierV3"
+          }
+        }
+      }
+    },
+    "ModelPackRateCardV3": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "envelope_kind",
+        "pack_id",
+        "pack_version",
+        "issued_at_ms",
+        "expires_at_ms",
+        "models",
+        "payload_jcs_sha256",
+        "ed25519_key_id",
+        "ed25519_sig_b64"
+      ],
+      "properties": {
+        "envelope_kind": {
+          "type": "string",
+          "const": "tanpopo.tpmpack.rate_card.v3"
+        },
+        "pack_id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9._-]{2,63}$"
+        },
+        "pack_version": {
+          "type": "string",
+          "pattern": "^[0-9]{4}\\.[0-9]{2}\\.[0-9]{1,3}$"
+        },
+        "issued_at_ms": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "expires_at_ms": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "models": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 2048,
+          "items": {
+            "$ref": "#/definitions/ModelRateEntryV3"
+          }
+        },
+        "payload_jcs_sha256": {
+          "$ref": "#/definitions/Sha256Hex"
+        },
+        "ed25519_key_id": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64
+        },
+        "ed25519_sig_b64": {
+          "$ref": "#/definitions/Ed25519SigBase64"
+        }
+      }
+    },
+    "FinOpsPeriodSealReceiptV1": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "envelope_kind",
+        "seal_id",
+        "org_id",
+        "period_start_ms",
+        "period_end_ms",
+        "seal_state",
+        "settled_actual_pico_str",
+        "settled_estimated_pico_str",
+        "settled_unreconciled_pico_str",
+        "total_settled_pico_str",
+        "total_settled_floor_micros",
+        "total_settled_pico_rem",
+        "micros_projection_overflowed",
+        "settlement_merkle_root_sha256",
+        "sealed_at_ms",
+        "ed25519_key_id",
+        "ed25519_sig_b64"
+      ],
+      "properties": {
+        "envelope_kind": {
+          "type": "string",
+          "const": "tanpopo.finops.period_seal.v1"
+        },
+        "seal_id": {
+          "type": "string",
+          "pattern": "^fps_[0-9a-hjkmnp-tv-z]{26}$"
+        },
+        "org_id": {
+          "type": "string",
+          "pattern": "^org_[0-9a-hjkmnp-tv-z]{26}$"
+        },
+        "period_start_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "period_end_ms": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "seal_state": {
+          "type": "string",
+          "const": "PERIOD_SEALED_GATEWAY_METERED"
+        },
+        "settled_actual_pico_str": {
+          "$ref": "#/definitions/PicoUsdStr"
+        },
+        "settled_estimated_pico_str": {
+          "$ref": "#/definitions/PicoUsdStr"
+        },
+        "settled_unreconciled_pico_str": {
+          "$ref": "#/definitions/PicoUsdStr"
+        },
+        "total_settled_pico_str": {
+          "$ref": "#/definitions/PicoUsdStr"
+        },
+        "total_settled_floor_micros": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "total_settled_pico_rem": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 999999
+        },
+        "micros_projection_overflowed": {
+          "type": "boolean"
+        },
+        "settlement_merkle_root_sha256": {
+          "$ref": "#/definitions/Sha256Hex"
+        },
+        "sealed_at_ms": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "ed25519_key_id": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64
+        },
+        "ed25519_sig_b64": {
+          "$ref": "#/definitions/Ed25519SigBase64"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "micros_projection_overflowed": {
+                "const": true
+              }
+            },
+            "required": [
+              "micros_projection_overflowed"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "total_settled_floor_micros": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "CourierSecretSlotRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "logical_slot_name",
+        "expected_secret_kind"
+      ],
+      "properties": {
+        "logical_slot_name": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]{1,63}$"
+        },
+        "expected_secret_kind": {
+          "type": "string",
+          "enum": [
+            "API_KEY",
+            "AWS_CREDENTIALS",
+            "MTLS_KEYPAIR",
+            "OAUTH_CLIENT",
+            "WEBHOOK_HMAC",
+            "OCI_REGISTRY_AUTH",
+            "WIF_AUDIENCE_BINDING"
+          ]
+        }
+      }
+    },
+    "FleetInventoryCourierV1": {
+      "type": "object",
+      "description": "Signed Spoke -> Hub .tpinventory heartbeat, drift digest & directive ack receipt (0 secrets, 0 prompts, 0 PII; DOC-12 §7.2).",
+      "additionalProperties": false,
+      "required": [
+        "envelope_kind",
+        "domain_separator",
+        "fleet_id",
+        "spoke_id",
+        "hub_epoch",
+        "inventory_seq",
+        "captured_at_ms",
+        "tanpopo_version",
+        "crypto_profile",
+        "storage_engine",
+        "config_manifest_merkle_root",
+        "lockfile_sha256",
+        "acked_promote_seq",
+        "acked_revoke_seq",
+        "health_summary",
+        "signature"
+      ],
+      "properties": {
+        "envelope_kind": {
+          "type": "string",
+          "const": "tanpopo.fleet.inventory.v1"
+        },
+        "domain_separator": {
+          "type": "string",
+          "const": "tanpopo:fleet-inventory:v1"
+        },
+        "fleet_id": {
+          "type": "string",
+          "pattern": "^flt_[0-9a-hjkmnp-tv-z]{26}$"
+        },
+        "spoke_id": {
+          "type": "string",
+          "pattern": "^spk_[0-9a-hjkmnp-tv-z]{26}$"
+        },
+        "hub_epoch": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "inventory_seq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "captured_at_ms": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "tanpopo_version": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "crypto_profile": {
+          "type": "string",
+          "enum": [
+            "GOFIPS140_V1_ON",
+            "STANDARD_GO_CRYPTO"
+          ]
+        },
+        "storage_engine": {
+          "type": "string",
+          "enum": [
+            "sqlite_wal",
+            "postgres16"
+          ]
+        },
+        "config_manifest_merkle_root": {
+          "$ref": "#/definitions/Sha256Hex"
+        },
+        "lockfile_sha256": {
+          "$ref": "#/definitions/Sha256Hex"
+        },
+        "advisory_watermark_id": {
+          "type": "string",
+          "pattern": "^TANPOPO-SA-[0-9]{4}-[0-9]{4}$"
+        },
+        "acked_promote_seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "acked_revoke_seq": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "health_summary": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "overall",
+            "ready_dataplane_nodes",
+            "valkey_status"
+          ],
+          "properties": {
+            "overall": {
+              "type": "string",
+              "enum": [
+                "HEALTHY",
+                "DEGRADED",
+                "UNHEALTHY"
+              ]
+            },
+            "ready_dataplane_nodes": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "valkey_status": {
+              "type": "string",
+              "enum": [
+                "HEALTHY",
+                "DEGRADED_LOCAL_FALLBACK",
+                "NOT_CONFIGURED"
+              ]
+            }
+          }
+        },
+        "signature": {
+          "$ref": "#/definitions/Ed25519DetachedSignature"
+        }
+      }
+    },
+    "FleetPromoteCourierV1": {
+      "type": "object",
+      "description": "Signed Hub -> Spoke .tppromote staged configuration & @sha256 lockfile promotion bundle (ADR-CAND-26B, DOC-12 §7.2).",
+      "additionalProperties": false,
+      "required": [
+        "envelope_kind",
+        "domain_separator",
+        "promotion_id",
+        "fleet_id",
+        "hub_epoch",
+        "target_spoke_id",
+        "source_stage",
+        "target_stage",
+        "monotonic_seq",
+        "issued_at_ms",
+        "expires_at_ms",
+        "workspace_manifest_merkle_root",
+        "secret_slot_refs",
+        "lockfile_sha256",
+        "signature"
+      ],
+      "properties": {
+        "envelope_kind": {
+          "type": "string",
+          "const": "tanpopo.fleet.promote.v1"
+        },
+        "domain_separator": {
+          "type": "string",
+          "const": "tanpopo:fleet-promote:v1"
+        },
+        "promotion_id": {
+          "type": "string",
+          "pattern": "^fpr_[0-9a-hjkmnp-tv-z]{26}$"
+        },
+        "fleet_id": {
+          "type": "string",
+          "pattern": "^flt_[0-9a-hjkmnp-tv-z]{26}$"
+        },
+        "hub_epoch": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "target_spoke_id": {
+          "type": "string",
+          "pattern": "^spk_[0-9a-hjkmnp-tv-z]{26}$"
+        },
+        "source_stage": {
+          "type": "string",
+          "enum": [
+            "DEV",
+            "STAGING",
+            "PROD_CANARY"
+          ]
+        },
+        "target_stage": {
+          "type": "string",
+          "enum": [
+            "STAGING",
+            "PROD_CANARY",
+            "PROD",
+            "AIRGAP"
+          ]
+        },
+        "monotonic_seq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "issued_at_ms": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "expires_at_ms": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "four_eyes_approval_id": {
+          "type": "string",
+          "pattern": "^apr_[0-9a-hjkmnp-tv-z]{26}$"
+        },
+        "workspace_manifest_merkle_root": {
+          "$ref": "#/definitions/Sha256Hex"
+        },
+        "secret_slot_refs": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "$ref": "#/definitions/CourierSecretSlotRef"
+          }
+        },
+        "slot_remappings": {
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^[a-z][a-z0-9_-]{1,63}$"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^sec_[0-9a-hjkmnp-tv-z]{26}$"
+          }
+        },
+        "lockfile_sha256": {
+          "$ref": "#/definitions/Sha256Hex"
+        },
+        "bundled_artifacts": {
+          "type": "array",
+          "maxItems": 256,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "path",
+              "tree_merkle_sha256",
+              "size_bytes"
+            ],
+            "properties": {
+              "path": {
+                "type": "string",
+                "pattern": "^artifacts\\/[a-zA-Z0-9._-]+\\.(tpkg|tpsol)$"
+              },
+              "tree_merkle_sha256": {
+                "$ref": "#/definitions/Sha256Hex"
+              },
+              "size_bytes": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 67108864
+              }
+            }
+          }
+        },
+        "signature": {
+          "$ref": "#/definitions/Ed25519DetachedSignature"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "target_stage": {
+                "type": "string",
+                "enum": [
+                  "PROD_CANARY",
+                  "PROD",
+                  "AIRGAP"
+                ]
+              }
+            },
+            "required": [
+              "target_stage"
+            ]
+          },
+          "then": {
+            "required": [
+              "four_eyes_approval_id"
+            ]
+          }
+        }
+      ]
+    },
+    "FleetRevokeCourierV1": {
+      "type": "object",
+      "description": "Signed Hub -> Spoke .tprevoke M-of-N co-signed emergency quarantine/revocation directive (ADR-CAND-26B, F-SEC-03, DOC-12 §7.2).",
+      "additionalProperties": false,
+      "required": [
+        "envelope_kind",
+        "domain_separator",
+        "directive_id",
+        "fleet_id",
+        "hub_epoch",
+        "target_spoke_id",
+        "monotonic_seq",
+        "issued_at_ms",
+        "expires_at_ms",
+        "directive_kind",
+        "directive_payload",
+        "cosignatures"
+      ],
+      "properties": {
+        "envelope_kind": {
+          "type": "string",
+          "const": "tanpopo.fleet.revoke.v1"
+        },
+        "domain_separator": {
+          "type": "string",
+          "const": "tanpopo:fleet-revoke:v1"
+        },
+        "directive_id": {
+          "type": "string",
+          "pattern": "^fdr_[0-9a-hjkmnp-tv-z]{26}$"
+        },
+        "fleet_id": {
+          "type": "string",
+          "pattern": "^flt_[0-9a-hjkmnp-tv-z]{26}$"
+        },
+        "hub_epoch": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Monotonic Hub key-rotation epoch preventing replay across Hub emergency key rotations."
+        },
+        "target_spoke_id": {
+          "type": "string",
+          "pattern": "^spk_[0-9a-hjkmnp-tv-z]{26}$"
+        },
+        "monotonic_seq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "issued_at_ms": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "expires_at_ms": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "directive_kind": {
+          "type": "string",
+          "enum": [
+            "QUARANTINE_EXTENSION",
+            "BLOCK_PROVIDER_HOST",
+            "APPLY_FORBID_POLICY",
+            "IMPORT_ADVISORY_SA",
+            "REVOKE_SPOKE_ENROLLMENT",
+            "LIFT_DIRECTIVE"
+          ]
+        },
+        "directive_payload": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "reason"
+          ],
+          "properties": {
+            "package_id": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "tree_merkle_sha256": {
+              "$ref": "#/definitions/Sha256Hex"
+            },
+            "blocked_host": {
+              "type": "string",
+              "maxLength": 255
+            },
+            "forbid_when_expr": {
+              "type": "string",
+              "maxLength": 2048
+            },
+            "advisory_id": {
+              "type": "string",
+              "pattern": "^TANPOPO-SA-[0-9]{4}-[0-9]{4}$"
+            },
+            "target_directive_id": {
+              "type": "string",
+              "pattern": "^fdr_[0-9a-hjkmnp-tv-z]{26}$"
+            },
+            "enforce_fleet_floor": {
+              "type": "boolean"
+            },
+            "reason": {
+              "type": "string",
+              "minLength": 5,
+              "maxLength": 512
+            }
+          }
+        },
+        "cosignatures": {
+          "type": "array",
+          "description": "Mandatory M-of-N (>= 2) dual-custody emergency root signatures spanning SECURITY_REVIEWER + OPERATOR (F-SEC-03).",
+          "minItems": 2,
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/definitions/EmergencyCosignature"
+          }
+        }
+      },
+      "allOf": [
+        {
+          "properties": {
+            "cosignatures": {
+              "contains": {
+                "type": "object",
+                "properties": {
+                  "role": {
+                    "const": "SECURITY_REVIEWER"
+                  }
+                },
+                "required": [
+                  "role"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "properties": {
+            "cosignatures": {
+              "contains": {
+                "type": "object",
+                "properties": {
+                  "role": {
+                    "const": "OPERATOR"
+                  }
+                },
+                "required": [
+                  "role"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "directive_kind": {
+                "const": "QUARANTINE_EXTENSION"
+              }
+            },
+            "required": [
+              "directive_kind"
+            ]
+          },
+          "then": {
+            "properties": {
+              "directive_payload": {
+                "required": [
+                  "package_id",
+                  "tree_merkle_sha256",
+                  "reason"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "directive_kind": {
+                "const": "BLOCK_PROVIDER_HOST"
+              }
+            },
+            "required": [
+              "directive_kind"
+            ]
+          },
+          "then": {
+            "properties": {
+              "directive_payload": {
+                "required": [
+                  "blocked_host",
+                  "reason"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "directive_kind": {
+                "const": "APPLY_FORBID_POLICY"
+              }
+            },
+            "required": [
+              "directive_kind"
+            ]
+          },
+          "then": {
+            "properties": {
+              "directive_payload": {
+                "required": [
+                  "forbid_when_expr",
+                  "reason"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "directive_kind": {
+                "const": "IMPORT_ADVISORY_SA"
+              }
+            },
+            "required": [
+              "directive_kind"
+            ]
+          },
+          "then": {
+            "properties": {
+              "directive_payload": {
+                "required": [
+                  "advisory_id",
+                  "reason"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "directive_kind": {
+                "const": "LIFT_DIRECTIVE"
+              }
+            },
+            "required": [
+              "directive_kind"
+            ]
+          },
+          "then": {
+            "properties": {
+              "directive_payload": {
+                "required": [
+                  "target_directive_id",
+                  "reason"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

@@ -79,7 +79,7 @@ func TestPrePublishCheckDryRunPassesGates01To06AndNeverMarksREL07Pass(t *testing
 		RootDir:          root,
 		Mode:             ModeDryRun,
 		TargetVersion:    "v1.0.0",
-		ToolchainVersion: "go1.26.11",
+		ToolchainVersion: "go1.26.12",
 		IsCI:             true,
 		ManifestOutPath:  manifestPath,
 	})
@@ -120,7 +120,7 @@ func TestPrePublishCheckDryRunPassesGates01To06AndNeverMarksREL07Pass(t *testing
 		Mode:              ModeDryRun,
 		TargetVersion:     "v1.0.0",
 		ExpectedCommitSHA: rec.CommitSHA,
-		ToolchainVersion:  "go1.26.11",
+		ToolchainVersion:  "go1.26.12",
 		ApprovalJSON:      signApprovalForTest(t, priv, rec),
 		TrustedPublicKey:  pub,
 		IsCI:              false,
@@ -141,7 +141,7 @@ func TestPrePublishCheckNEG1FailClosedWithoutHumanApproval(t *testing.T) {
 		Mode:              ModePublish,
 		TargetVersion:     "v1.0.0",
 		ExpectedCommitSHA: "c8a2ea1433d6c8e0feb5dbef2248db80ac5933d7",
-		ToolchainVersion:  "go1.26.11",
+		ToolchainVersion:  "go1.26.12",
 		IsCI:              false,
 	})
 	var appErr *ApprovalError
@@ -202,7 +202,7 @@ func TestPrePublishCheckNEG1RejectsTamperingReplayCIAndEdgeCases(t *testing.T) {
 		Mode:              ModePublish,
 		TargetVersion:     "v1.0.0",
 		ExpectedCommitSHA: baseRec.CommitSHA,
-		ToolchainVersion:  "go1.26.11",
+		ToolchainVersion:  "go1.26.12",
 		ApprovalJSON:      signedValid,
 		TrustedPublicKey:  pub,
 		IsCI:              true,
@@ -217,7 +217,7 @@ func TestPrePublishCheckNEG1RejectsTamperingReplayCIAndEdgeCases(t *testing.T) {
 		Mode:              ModePublish,
 		TargetVersion:     "v1.0.0",
 		ExpectedCommitSHA: "",
-		ToolchainVersion:  "go1.26.11",
+		ToolchainVersion:  "go1.26.12",
 		ApprovalJSON:      signedValid,
 		TrustedPublicKey:  pub,
 		IsCI:              false,
@@ -233,7 +233,7 @@ func TestPrePublishCheckNEG1RejectsTamperingReplayCIAndEdgeCases(t *testing.T) {
 		Mode:              ModePublish,
 		TargetVersion:     "v1.0.0",
 		ExpectedCommitSHA: baseRec.CommitSHA,
-		ToolchainVersion:  "go1.26.11",
+		ToolchainVersion:  "go1.26.12",
 		ApprovalJSON:      []byte(tamperedConds),
 		TrustedPublicKey:  pub,
 		IsCI:              false,
@@ -248,7 +248,7 @@ func TestPrePublishCheckNEG1RejectsTamperingReplayCIAndEdgeCases(t *testing.T) {
 		Mode:              ModePublish,
 		TargetVersion:     "v1.0.0",
 		ExpectedCommitSHA: baseRec.CommitSHA,
-		ToolchainVersion:  "go1.26.11",
+		ToolchainVersion:  "go1.26.12",
 		ApprovalJSON:      append(append([]byte{}, signedValid...), []byte(`{"extra":1}`)...),
 		TrustedPublicKey:  pub,
 		IsCI:              false,
@@ -263,7 +263,7 @@ func TestPrePublishCheckNEG1RejectsTamperingReplayCIAndEdgeCases(t *testing.T) {
 		Mode:              ModePublish,
 		TargetVersion:     "v1.0.0",
 		ExpectedCommitSHA: baseRec.CommitSHA,
-		ToolchainVersion:  "go1.26.11",
+		ToolchainVersion:  "go1.26.12",
 		ApprovalJSON:      []byte(unknownJSON),
 		TrustedPublicKey:  pub,
 		IsCI:              false,
@@ -293,7 +293,7 @@ func TestPrePublishCheckNEG1RejectsTamperingReplayCIAndEdgeCases(t *testing.T) {
 			Mode:              ModePublish,
 			TargetVersion:     "v1.0.0",
 			ExpectedCommitSHA: baseRec.CommitSHA,
-			ToolchainVersion:  "go1.26.11",
+			ToolchainVersion:  "go1.26.12",
 			ApprovalJSON:      signApprovalForTest(t, priv, mut),
 			TrustedPublicKey:  pub,
 			IsCI:              false,
@@ -324,19 +324,19 @@ func TestPrePublishCheckNEG1RejectsTamperingReplayCIAndEdgeCases(t *testing.T) {
 		t.Fatalf("symlink --approval-file must exit %d, got %d (stderr=%s)", exitCodeApprovalRequired, rc, errBuf.String())
 	}
 
-	// 7. Insecure Go toolchain (< go1.26.11) blocked in publish mode.
+	// 7. Insecure Go toolchain (< go1.26.12) blocked in publish mode.
 	_, tcErr := RunPrePublishCheck(PrePublishConfig{
 		RootDir:           root,
 		Mode:              ModePublish,
 		TargetVersion:     "v1.0.0",
 		ExpectedCommitSHA: baseRec.CommitSHA,
-		ToolchainVersion:  "go1.26.0",
+		ToolchainVersion:  "go1.26.11",
 		ApprovalJSON:      signedValid,
 		TrustedPublicKey:  pub,
 		IsCI:              false,
 	})
-	if tcErr == nil || !strings.Contains(tcErr.Error(), "1.26.11") {
-		t.Fatalf("expected < go1.26.11 toolchain rejection in publish mode, got %v", tcErr)
+	if tcErr == nil || !strings.Contains(tcErr.Error(), "1.26.12") {
+		t.Fatalf("expected < go1.26.12 toolchain rejection in publish mode, got %v", tcErr)
 	}
 }
 
@@ -374,7 +374,7 @@ func TestPrePublishCheckInteractiveHumanSignOffUnlocksPublish(t *testing.T) {
 		Mode:                       ModePublish,
 		TargetVersion:              "v1.0.0",
 		ExpectedCommitSHA:          rec.CommitSHA,
-		ToolchainVersion:           "go1.26.11",
+		ToolchainVersion:           "go1.26.12",
 		ApprovalJSON:               signApprovalForTest(t, priv, rec),
 		TrustedPublicKey:           pub,
 		ReleaseSignaturesJSON:      sigManifestRaw,
@@ -384,7 +384,7 @@ func TestPrePublishCheckInteractiveHumanSignOffUnlocksPublish(t *testing.T) {
 		ManifestOutPath:            manifestTarget,
 	})
 	if err != nil {
-		t.Fatalf("expected signed non-CI publish with go1.26.11 and valid release signing to succeed, got %v", err)
+		t.Fatalf("expected signed non-CI publish with go1.26.12 and valid release signing to succeed, got %v", err)
 	}
 	if rep.GateREL07Status != "APPROVED_BY_PRODUCT_OWNER" || rep.ApprovedBy != "nguywnben" || len(rep.Conditions) != 1 {
 		t.Fatalf("unexpected approved report fields: %+v", rep)
@@ -537,7 +537,7 @@ func TestPrePublishCheckPublishFailsClosedOnMissingOrInvalidReleaseSigning(t *te
 				Mode:                       ModePublish,
 				TargetVersion:              "v1.0.0",
 				ExpectedCommitSHA:          rec.CommitSHA,
-				ToolchainVersion:           "go1.26.11",
+				ToolchainVersion:           "go1.26.12",
 				ApprovalJSON:               signedApproval,
 				TrustedPublicKey:           poPub,
 				ReleaseSignaturesJSON:      tc.sigs,
@@ -559,7 +559,7 @@ func TestPrePublishCheckPublishFailsClosedOnMissingOrInvalidReleaseSigning(t *te
 		RootDir:               root,
 		Mode:                  ModeDryRun,
 		TargetVersion:         "v1.0.0",
-		ToolchainVersion:      "go1.26.11",
+		ToolchainVersion:      "go1.26.12",
 		ReleaseSignaturesJSON: partial,
 		IsCI:                  true,
 	}); dryErr == nil {
@@ -667,7 +667,7 @@ func TestPrePublishCLI_SignApprovalAndBOMPublishRoundtrip(t *testing.T) {
 		t.Fatalf("unexpected dry-run signed report status: %+v", dryRep)
 	}
 
-	// Publish verification with go1.26.11 unlocks cleanly using the CLI-generated files.
+	// Publish verification with go1.26.12 unlocks cleanly using the CLI-generated files.
 	approvalBytes, err := readBoundedRegularFile(approvalFile, maxApprovalFileBytes)
 	if err != nil {
 		t.Fatalf("read signed approval: %v", err)
@@ -685,7 +685,7 @@ func TestPrePublishCLI_SignApprovalAndBOMPublishRoundtrip(t *testing.T) {
 		Mode:                  ModePublish,
 		TargetVersion:         "v1.0.0",
 		ExpectedCommitSHA:     commitSHA,
-		ToolchainVersion:      "go1.26.11",
+		ToolchainVersion:      "go1.26.12",
 		ApprovalJSON:          approvalBytes,
 		TrustedPublicKey:      poPub,
 		ReleaseSignaturesJSON: sigsBytes,

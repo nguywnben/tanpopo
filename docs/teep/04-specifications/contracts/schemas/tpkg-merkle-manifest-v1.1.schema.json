@@ -1,0 +1,449 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://schemas.tanpopo.dev/extension/tpkg-merkle-manifest-v1.1.schema.json",
+  "title": "Tanpopo Canonical .tpkg RFC 8785 JCS File-Tree Merkle Manifest Schema (v1.1)",
+  "description": "Strict schema for manifest.sig.jcs.json inside .tpkg packages, OCI 1.1 artifacts, Git commit trees, and .tpbundle couriers (ADR-CAND-04, ADR-CAND-11, REC-02B-04, NFR-017, NFR-018). Covers all 12 extension categories, ABI v1.0/v1.1, sorted Merkle file inventory, zero-secret capability permissions, and Ed25519 signatures.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "envelope_version",
+    "package_id",
+    "version",
+    "category",
+    "execution_tier",
+    "abi_version",
+    "min_gateway_version",
+    "license",
+    "files",
+    "total_uncompressed_bytes",
+    "permissions",
+    "tree_merkle_sha256",
+    "signatures"
+  ],
+  "properties": {
+    "envelope_version": {
+      "type": "string",
+      "enum": [
+        "tanpopo.tpkg.manifest.v1",
+        "tanpopo.tpkg.manifest.v1.1"
+      ]
+    },
+    "package_id": {
+      "type": "string",
+      "pattern": "^(@[a-z0-9][a-z0-9-]*/)?[a-z0-9][a-z0-9._-]{1,63}$",
+      "maxLength": 128
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
+    },
+    "category": {
+      "type": "string",
+      "description": "Canonical 12 extension categories (REC-02B-04 / DOC-11 §1.1).",
+      "enum": [
+        "PROVIDER_ADAPTER",
+        "AUTH_PROVIDER",
+        "ROUTING_STRATEGY",
+        "GUARDRAIL_PROCESSOR",
+        "CACHE_STRATEGY",
+        "CONTEXT_TRANSFORMER",
+        "TELEMETRY_EXPORTER",
+        "NOTIFICATION_SINK",
+        "CATALOG_FEED",
+        "TOOL_CONNECTOR",
+        "AGENT_MIDDLEWARE",
+        "SOLUTION_PACK"
+      ]
+    },
+    "execution_tier": {
+      "type": "string",
+      "enum": [
+        "TIER_1_DECLARATIVE",
+        "TIER_2_WASM",
+        "TIER_3_SIDECAR"
+      ]
+    },
+    "sdk_profile": {
+      "type": "string",
+      "enum": [
+        "DECLARATIVE_ONLY",
+        "RUST_WASM",
+        "GO_WASIP1_REACTOR",
+        "TS_AOT",
+        "TS_JS_SNAPSHOT",
+        "NATIVE_SIDECAR"
+      ]
+    },
+    "abi_version": {
+      "type": "string",
+      "enum": [
+        "1.0",
+        "1.1"
+      ]
+    },
+    "min_gateway_version": {
+      "type": "string",
+      "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-[0-9A-Za-z.-]+)?$"
+    },
+    "license": {
+      "type": "string",
+      "description": "Permissive Apache-2.0-compatible SPDX license identifier (NFR-018; GPL/AGPL/SSPL prohibited).",
+      "enum": [
+        "Apache-2.0",
+        "MIT",
+        "BSD-2-Clause",
+        "BSD-3-Clause",
+        "ISC",
+        "0BSD"
+      ]
+    },
+    "files": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 256,
+      "items": {
+        "$ref": "#/definitions/MerkleFileEntry"
+      }
+    },
+    "total_uncompressed_bytes": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 67108864
+    },
+    "permissions": {
+      "$ref": "#/definitions/ExtensionPermissions"
+    },
+    "ui_contributions": {
+      "type": "array",
+      "maxItems": 16,
+      "items": {
+        "$ref": "#/definitions/UiContributionManifestEntry"
+      }
+    },
+    "tree_merkle_sha256": {
+      "type": "string",
+      "description": "SHA-256('tanpopo:tpkg-tree:v1\\x00' || JCS(unsigned_manifest_payload)).",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "signatures": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 8,
+      "items": {
+        "$ref": "#/definitions/Ed25519ManifestSignature"
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "type": "object",
+        "properties": {
+          "category": {
+            "const": "SOLUTION_PACK"
+          }
+        },
+        "required": [
+          "category"
+        ]
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "execution_tier": {
+            "const": "TIER_1_DECLARATIVE"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "type": "object",
+        "properties": {
+          "package_id": {
+            "pattern": "^@tanpopo(-[a-z0-9]+)?/"
+          }
+        },
+        "required": [
+          "package_id"
+        ]
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "signatures": {
+            "contains": {
+              "type": "object",
+              "required": [
+                "role"
+              ],
+              "properties": {
+                "role": {
+                  "const": "OFFICIAL_ROOT"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "type": "object",
+        "properties": {
+          "category": {
+            "const": "ROUTING_STRATEGY"
+          }
+        },
+        "required": [
+          "category"
+        ]
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "execution_tier": {
+            "const": "TIER_2_WASM"
+          },
+          "sdk_profile": {
+            "not": {
+              "const": "TS_JS_SNAPSHOT"
+            }
+          },
+          "permissions": {
+            "type": "object",
+            "properties": {
+              "network_egress": {
+                "type": "object",
+                "properties": {
+                  "allowed_hosts": {
+                    "maxItems": 0
+                  }
+                }
+              },
+              "secret_slots": {
+                "maxItems": 0
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "definitions": {
+    "MerkleFileEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "mode",
+        "size_bytes",
+        "sha256"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "Safe canonical POSIX '/' relative path (rejects '.', '..', './x', 'a/./b', leading '/', double '//', src/, node_modules/).",
+          "maxLength": 240,
+          "pattern": "^(?!\\/)(?!.*(?:^|\\/)\\.\\.?(?:\\/|$))(?!.*\\/\\/)[A-Za-z0-9._-]+(\\/[A-Za-z0-9._-]+)*$",
+          "not": {
+            "pattern": "^(\\.git\\/|src\\/|node_modules\\/|target\\/|manifest\\.sig\\.jcs\\.json$)"
+          }
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "TEXT_UTF8_LF",
+            "BINARY_VERBATIM"
+          ]
+        },
+        "size_bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 67108864
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      }
+    },
+    "ExtensionPermissions": {
+      "type": "object",
+      "description": "Zero-ambient-authority capability manifest (BRULE-044, BRULE-047). scoped_secret_unseal is banned in Tier 1/2.",
+      "additionalProperties": false,
+      "required": [
+        "network_egress",
+        "secret_slots",
+        "max_memory_pages",
+        "max_call_timeout_ms"
+      ],
+      "properties": {
+        "network_egress": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "allowed_hosts"
+          ],
+          "properties": {
+            "allowed_hosts": {
+              "type": "array",
+              "maxItems": 32,
+              "items": {
+                "type": "string",
+                "pattern": "^(\\*\\.)?[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$"
+              }
+            }
+          }
+        },
+        "secret_slots": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "slot_name",
+              "target_location"
+            ],
+            "properties": {
+              "slot_name": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_-]{1,63}$"
+              },
+              "target_location": {
+                "type": "string",
+                "enum": [
+                  "HEADER",
+                  "QUERY_PARAM",
+                  "HOST_CRYPTO_SIGN"
+                ]
+              },
+              "header_or_param_name": {
+                "type": "string",
+                "description": "RFC 9110 tchar token (1..64 chars); smuggling/cookie headers unconditionally prohibited (DEC-004, F-SEC-10).",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,64}$",
+                "not": {
+                  "pattern": "^([Cc][Oo][Oo][Kk][Ii][Ee]2?|[Ss][Ee][Tt]-[Cc][Oo][Oo][Kk][Ii][Ee]2?|[Hh][Oo][Ss][Tt]|[Tt][Rr][Aa][Nn][Ss][Ff][Ee][Rr]-[Ee][Nn][Cc][Oo][Dd][Ii][Nn][Gg]|[Cc][Oo][Nn][Tt][Ee][Nn][Tt]-[Ll][Ee][Nn][Gg][Tt][Hh]|[Cc][Oo][Nn][Nn][Ee][Cc][Tt][Ii][Oo][Nn]|[Kk][Ee][Ee][Pp]-[Aa][Ll][Ii][Vv][Ee]|[Uu][Pp][Gg][Rr][Aa][Dd][Ee]|[Tt][Ee]|[Tt][Rr][Aa][Ii][Ll][Ee][Rr]|[Pp][Rr][Oo][Xx][Yy]-.*)$"
+                }
+              }
+            },
+            "allOf": [
+              {
+                "if": {
+                  "type": "object",
+                  "properties": {
+                    "target_location": {
+                      "enum": [
+                        "HEADER",
+                        "QUERY_PARAM"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "target_location"
+                  ]
+                },
+                "then": {
+                  "required": [
+                    "header_or_param_name"
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        "allow_blob_read_range": {
+          "type": "boolean"
+        },
+        "allow_authoritative_upstream_cost_override": {
+          "type": "boolean",
+          "default": false,
+          "description": "Explicit capability gate required before Host accepts MediaUsage.raw_cost_override_pico_str (ADR-CAND-08, CONF-T03-03)."
+        },
+        "max_memory_pages": {
+          "type": "integer",
+          "description": "64 KiB Wasm pages; default ceiling 256 pages (16 MiB), explicit enterprise cap 1024 pages (64 MiB).",
+          "minimum": 1,
+          "maximum": 1024
+        },
+        "max_call_timeout_ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50000
+        }
+      }
+    },
+    "UiContributionManifestEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "slot",
+        "descriptor_path",
+        "locales_dir"
+      ],
+      "properties": {
+        "slot": {
+          "type": "string",
+          "enum": [
+            "settings_form",
+            "standalone_page",
+            "entity_detail_tab",
+            "dashboard_widget",
+            "report_table",
+            "chart_panel",
+            "contextual_action"
+          ]
+        },
+        "descriptor_path": {
+          "type": "string",
+          "pattern": "^ui\\/[a-z0-9._-]+\\.json$"
+        },
+        "locales_dir": {
+          "type": "string",
+          "const": "locales"
+        }
+      }
+    },
+    "Ed25519ManifestSignature": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "key_id",
+        "role",
+        "alg",
+        "signed_at_utc",
+        "sig_base64"
+      ],
+      "properties": {
+        "key_id": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9._:-]{3,64}$"
+        },
+        "role": {
+          "type": "string",
+          "enum": [
+            "OFFICIAL_ROOT",
+            "VERIFIED_PUBLISHER",
+            "ENTERPRISE_SIGNER"
+          ]
+        },
+        "alg": {
+          "type": "string",
+          "const": "Ed25519"
+        },
+        "signed_at_utc": {
+          "type": "string",
+          "description": "RFC 3339 UTC timestamp cryptographically bound into Ed25519 signing input ('tanpopo:tpkg-sig:v1\\x00' || hex(tree_merkle_sha256) || '\\x00' || role || '\\x00' || key_id || '\\x00' || signed_at_utc).",
+          "format": "date-time"
+        },
+        "sig_base64": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9+/]{85}[AQgw]==$"
+        }
+      }
+    }
+  }
+}

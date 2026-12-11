@@ -31,10 +31,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - name: Setup Go 1.24
+      - name: Setup Go 1.26.12
         uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
-          go-version: "1.26.x"
+          go-version: "1.26.12"
           cache-dependency-path: |
             go.mod
             tools/spikes/go.mod
@@ -95,10 +95,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - name: Setup Go 1.24
+      - name: Setup Go 1.26.12
         uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
-          go-version: "1.26.x"
+          go-version: "1.26.12"
           cache-dependency-path: go.mod
 
       - name: Setup Node.js 22
@@ -268,11 +268,17 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # TEEP-04 Pass 9 (RA-01): full history so checkpoint ancestry
+          # verification (merge-base --is-ancestor) can see every verified
+          # baseline commit. A depth-1 checkout makes historical objects
+          # unreachable and the consistency gate fails closed.
+          fetch-depth: 0
 
-      - name: Setup Go 1.24
+      - name: Setup Go 1.26.12
         uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
-          go-version: "1.26.x"
+          go-version: "1.26.12"
           cache-dependency-path: go.mod
 
       - name: Setup Node.js 22
@@ -338,3 +344,14 @@ jobs:
           go test -v -race -coverprofile=pg-storage.cov ./internal/storage/postgres/...
           go tool cover -func=pg-storage.cov | awk '/^total:/ {pct=$NF; sub(/%/,"",pct); if (pct+0 < 85.0) { printf "postgres storage coverage %.1f%% < 85.0%%\n", pct; exit 1 }}'
           go test -v -race ./internal/finops/ledger/... ./internal/security/audit/... ./internal/security/vault/... ./internal/ops/migrate/... ./internal/ops/upgrade/... ./internal/cli/support/... ./internal/cli/ops/... ./internal/cli/admin/... ./internal/cluster/valkey/... ./internal/config/snapshot/... ./internal/iam/vkey/... ./internal/iam/auth/... ./internal/iam/bootstrap/... ./internal/policy/engine/... ./internal/provider/catalog/... ./internal/admin/http/... ./cmd/tanpopo/...
+
+      - name: Verify TEEP-04 Specification Contracts, Dual-Engine DDL, RLS & Conformance Oracles
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+          TANPOPO_TEEP04_PG_ADMIN_DSN: "postgres://postgres:tanpopo_pg_admin@127.0.0.1:5432/postgres?sslmode=disable"
+        run: |
+          set -euo pipefail
+          python3 docs/teep/04-specifications/validation/preflight_teep04_environment.py
+          python3 docs/teep/04-specifications/validation/validate_teep04.py --check-summary-sync
+          python3 docs/teep/04-specifications/validation/check_teep04_consistency.py --self-test
+          python3 docs/teep/04-specifications/validation/consistency_e2e_tests.py

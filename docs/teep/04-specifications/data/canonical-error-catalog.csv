@@ -1,0 +1,79 @@
+error_code,http_status,mcp_jsonrpc_code,a2a_code,cli_exit_code,retryable,category,governing_brule_or_adr,description
+invalid_request_payload,400,-32602,INVALID_ARGUMENT,2,false,VALIDATION,NFR-016,"Malformed JSON, unknown strict field, or schema constraint violation."
+idempotency_payload_mismatch,422,-32602,ALREADY_EXISTS,22,false,CONCURRENCY,BRULE-011,Reused Idempotency-Key presented with a different canonical request payload SHA-256.
+payload_mismatch,422,-32602,ALREADY_EXISTS,22,false,CONCURRENCY,BRULE-011 / FEAT-006,Incoming request payload_sha256 differed from active idempotency_records entry.
+idempotency_in_flight,409,-32000,ABORTED,10,true,CONCURRENCY,BRULE-011,Concurrent duplicate request with identical Idempotency-Key while original execution is still IN_FLIGHT / IN_PROGRESS.
+idempotency_indeterminate_conflict,409,-32009,ABORTED,22,false,CONCURRENCY,BRULE-011 / BRULE-018,Retry blocked because prior post-dispatch stream/call ended in indeterminate outcome (SETTLED_UNRECONCILED retained).
+stateful_mode_disabled,400,-32602,FAILED_PRECONDITION,2,false,PRIVACY,DEC-CAND-06=A,previous_response_id supplied on a project using STATELESS_DEFAULT posture.
+stateful_thread_disabled,400,-32602,FAILED_PRECONDITION,2,false,PRIVACY,DEC-CAND-06=A / FEAT-130,Conversation thread creation or attachment attempted when project stateful_thread_mode == STATELESS_DEFAULT.
+context_window_exceeded,400,-32602,INVALID_ARGUMENT,2,false,ROUTING,BRULE-042,Input + reserved output tokens exceed deployment context window under FAIL_CLOSED_400 policy.
+context_length_exceeded,400,-32602,INVALID_ARGUMENT,2,false,ROUTING,BRULE-042 / FEAT-131,OpenAI-compatible alias code when input tokens exceed model context ceiling without compaction opt-in.
+unauthorized_missing_or_invalid_token,401,-32001,UNAUTHENTICATED,14,false,AUTH,BRULE-030,"Missing, malformed, expired, or signature-invalid session cookie, bearer token, or Virtual Key."
+invalid_credential_plane,401,-32001,UNAUTHENTICATED,14,false,AUTH,PG-012 / DEC-CAND-14=A,"Credential used on an unauthorized plane (e.g., vk_tp_* on /admin/v1/*, scim_tp_* outside /scim/v2/*, or PROVIDER-only VKey on /mcp or /a2a)."
+credential_revoked_irreversible,401,-32001,UNAUTHENTICATED,14,false,AUTH,BRULE-053 / LC-04,Credential is permanently REVOKED (or tombstoned in TombstoneWitnessPort) and cannot authenticate or be reactivated.
+csrf_validation_failed,403,-32001,PERMISSION_DENIED,14,false,SECURITY,DEC-004 / AUTH-03,State-mutating cookie-authenticated Admin request lacked matching X-CSRF-Token or allowed Origin.
+mfa_step_up_required,403,-32001,PERMISSION_DENIED,14,false,AUTH,ADR-CAND-12,SYSTEM operator or destructive action requires X-Tanpopo-Step-Up-Token minted within <= 900s.
+permission_denied_rbac_or_abac,403,-32001,PERMISSION_DENIED,14,false,AUTHZ,BRULE-029 / ADR-CAND-09,Caller lacks RBAC permission or is denied by compiled monotonic ABAC FORBID predicate.
+policy_relaxation_forbidden,422,-32602,INVALID_ARGUMENT,22,false,GOVERNANCE,BRULE-013 / ADR-CAND-09,"Child OrgUnit/Project/Env policy attempted to widen parent data-region, model, or trust ceiling."
+self_approval_forbidden,403,-32001,PERMISSION_DENIED,14,false,GOVERNANCE,BRULE-031 / LC-11,Proposer attempted to approve their own Four-Eyes AdminChangeRequest or Legal Hold.
+four_eyes_approval_required,202,-32002,FAILED_PRECONDITION,0,false,GOVERNANCE,BRULE-031 / LC-11,High-risk mutation staged as 202 Accepted AdminChangeRequest awaiting distinct second approver.
+resource_not_found,404,-32004,NOT_FOUND,2,false,RESOURCE,BRULE-030,Requested resource does not exist or is masked behind non-disclosing cross-tenant isolation.
+optimistic_lock_conflict,412,-32009,ABORTED,22,false,CONCURRENCY,NFR-016,If-Match header did not match current entity/workspace opaque ETag; current_resource attached for diff.
+resource_in_use,409,-32009,FAILED_PRECONDITION,22,false,LIFECYCLE,BRULE-049 / PG-004,"DELETE/retire blocked because active routes, deployments, or grants still reference the resource."
+monetary_bound_exceeded,422,-32602,OUT_OF_RANGE,22,false,FINOPS,SPEC-RECON-03 / ADR-CAND-08,"Monetary value exceeds MaxSingleCallPicos (10^18), MaxRowMicrosBackedPicos (~9.223T USD), or MaxDecimal38Picos (10^38 - 1)."
+deprecated_float_media_usage,502,-32603,INTERNAL,22,false,EXTENSION_ABI,CONF-T03-03 / ADR-CAND-08,ABI >= 1.1 extension populated non-zero/-0.0/NaN/Inf bits in deprecated MediaUsage float tags 3..4.
+extension_abi_float_prohibited,502,-32603,INTERNAL,22,false,EXTENSION_ABI,CONF-T03-03 / DOC-11,Alias/subtype surfaced when an ABI >= 1.1 guest emits IEEE-754 float media usage.
+invalid_legacy_audio_duration,502,-32603,INTERNAL,22,false,EXTENSION_ABI,CONF-T03-03 / DOC-11,"Legacy ABI 1.0 guest emitted NaN, Inf, < 0, -0.0, or > 86,400s in audio_*_seconds."
+ambiguous_dual_audio_fields,502,-32603,INTERNAL,22,false,EXTENSION_ABI,CONF-T03-03 / DOC-11,Legacy ABI 1.0 guest populated both deprecated audio_*_seconds and v1.1 audio_*_millis simultaneously.
+unauthorized_cost_override,403,-32001,PERMISSION_DENIED,14,false,EXTENSION_ABI,ADR-CAND-08 / DOC-11,Extension populated raw_cost_override_pico_str without allow_authoritative_upstream_cost_override == true in manifest.
+project_budget_exceeded,429,-32029,RESOURCE_EXHAUSTED,10,false,FINOPS,BRULE-019 / ADR-CAND-22,Rational pre-dispatch ceiling hold exceeds available hierarchical Org/OU/Project/Env/VKey budget.
+stale_budget_lease_fencing_epoch,409,-32009,ABORTED,22,true,FINOPS,ADR-CAND-22,"Pod or cell presented a superseded fencing_epoch on budget lease renew, checkpoint, or surrender."
+valkey_run_id_changed_fenced,503,-32029,UNAVAILABLE,10,true,FINOPS,ADR-CAND-22 / COND-PO-03,Valkey primary->replica async promotion changed valkey_run_id; prior VALKEY_LWM_POOL slice quarantined.
+post_dispatch_escrow_release_forbidden,409,-32009,FAILED_PRECONDITION,22,false,FINOPS,BRULE-018 / LC-05,Attempted to release escrow to $0 after >= 1 upstream byte or job item was dispatched.
+rate_limit_exceeded,429,-32029,RESOURCE_EXHAUSTED,10,true,RELIABILITY,DOM-05,"Tenant, Virtual Key, or deployment RPM/TPM/concurrency limit exceeded; inspect Retry-After."
+dlp_pre_egress_blocked,422,-32602,FAILED_PRECONDITION,14,false,SECURITY_DLP,BRULE-026 / ADR-CAND-25,"Canary secret, credential, or prohibited PII detected inside trust boundary; 0 bytes transmitted upstream."
+ssrf_blocked_destination,403,-32001,PERMISSION_DENIED,14,false,SECURITY,ARCH-009 / CR-10,"Outbound dial to cloud IMDS (169.254.169.254), self-admin port, or unauthorized private CIDR blocked by SSRFGuardDialer."
+blind_broker_cookie_header_forbidden,502,-32603,INTERNAL,14,false,SECURITY,DEC-004 / F-SEC-10,Extension attempted to inject Cookie or Set-Cookie via CredentialInjectInstruction.
+forbidden_outbound_header,400,-32602,INVALID_ARGUMENT,14,false,SECURITY,DEC-004 / F-SEC-10,"Extension or upstream spec supplied non-tchar header or forbidden smuggling header (Host, Transfer-Encoding, Content-Length, Connection, Upgrade, TE, Trailer, Proxy-*)."
+credential_slot_target_mismatch,403,-32001,PERMISSION_DENIED,14,false,SECURITY,BRULE-044 / F-SEC-10,"CredentialInjectInstruction (slot_name, target_location, field_name) did not match pinned manifest.sig.jcs.json secret_slots entry."
+realtime_direct_mode_capability_mismatch,422,-32602,FAILED_PRECONDITION,22,false,REALTIME,BRULE-008 / ADR-CAND-23,"DIRECT_EPHEMERAL_BROKER requested under policies requiring inline DLP, locked instructions/tools, VPC pinning, or < 5s revocation."
+mcp_header_mismatch,400,-32020,INVALID_ARGUMENT,22,false,MCP,SPIKE-T03-07 / DOM-12,"Stateless MCP 2026-07-28 Mcp-Method, Mcp-Name, or Mcp-Param-* header diverged from JSON-RPC body."
+mcp_method_not_allowed_stateless,405,-32600,INVALID_ARGUMENT,2,false,MCP,SPIKE-T03-07 / DOM-12,GET or DELETE /mcp called with MCP-Protocol-Version: 2026-07-28 (POST-only stateless revision).
+mcp_schema_drift_quarantined,409,-32009,FAILED_PRECONDITION,22,false,MCP,BRULE-038 / INN-11,Upstream MCP tool JCS schema hash drifted from approved pin (or SUSPECTED_RUG_PULL_HIGH_RISK).
+a2a_pre_ga_endpoint_retired,410,-32601,FAILED_PRECONDITION,22,false,A2A,DEC-CAND-05=A / ADR-CAND-26A,Experimental RC9 /.well-known/agent.json or /a2a/tasks* endpoint retired; migrate to Official LF A2A v1.0.0.
+a2a_version_not_supported,400,-32600,UNIMPLEMENTED,2,false,A2A,ADR-CAND-26A,Unsupported major A2A-Version header supplied (supported: 1.0).
+delegation_depth_exceeded,400,-32602,INVALID_ARGUMENT,22,false,A2A,BRULE-040 / ADR-CAND-26A,Cross-plane causal hop count exceeded ceiling (max 5) or target_agent_id already in call_chain_ids_json.
+zero_sub_budget_hold_forbidden,400,-32602,INVALID_ARGUMENT,22,false,A2A,DEF-085 / BRULE-040,Sub-agent task attempted to carve a <= 0 sub-budget hold.
+wasm_unapproved_wasi_import,422,-32602,FAILED_PRECONDITION,22,false,EXTENSION_ABI,ADR-CAND-11,Tier-2 Wasm module imported a symbol outside tanpopo_host_v1 and the 13-symbol AllowedWASISymbolsV1_1 allowlist.
+wasm_sandbox_fault_timeout_or_oom,502,-32603,UNAVAILABLE,30,true,EXTENSION_ABI,ADR-CAND-11,Tier-2 Wasm guest exceeded deadline or Wasm linear-memory cap; slot destroyed and recycled by FaultGuard.
+tpkg_merkle_or_signature_invalid,422,-32602,FAILED_PRECONDITION,22,false,SUPPLY_CHAIN,ADR-CAND-04 / BRULE-046,"manifest.sig.jcs.json missing at tar index 0, dot-segment path, CRLF/sha256 mismatch, or Ed25519 signature invalid."
+archive_quota_exceeded,422,-32602,RESOURCE_EXHAUSTED,22,false,SUPPLY_CHAIN,ADR-CAND-04,"Compressed/uncompressed archive size, file count, or compression ratio exceeded pre-extraction bomb fence."
+delta_p_consent_required,409,-32009,FAILED_PRECONDITION,22,false,EXTENSIONS,BRULE-047 / LC-18,Extension upgrade widens network_egress or secret_slots permissions and awaits explicit operator consent.
+invalid_declarative_ui_schema,422,-32602,INVALID_ARGUMENT,22,false,EXTENSION_UI,ADR-CAND-15 / F-SEC-06,"Declarative tanpopo.ui.v1 descriptor violated JSON Schema, __proto__ JSONPath fence, sandboxed endpoint_path, or SectionNode depth <= 4 cap."
+kek_has_active_dependents,409,-32009,FAILED_PRECONDITION,22,false,VAULT,BRULE-032 / FND-001 / ADR-CAND-12,Master KEK retirement blocked because tanpopo_count_kek_dependents > 0.
+legal_hold_scoped_retention_active,409,-32009,FAILED_PRECONDITION,22,false,LEGAL_HOLD,BRULE-033 / ADR-CAND-24,Targeted custodian/project record is covered by an active dual-custody 5D WORM Legal Hold.
+restore_tombstone_witness_invalid,503,-32603,UNAVAILABLE,31,false,WITNESS,BRULE-055 / ADR-CAND-27,"CheckServingReady() blocked because WitnessTipAnchor is missing, truncated below HWM, gapped, forked, or signature-invalid."
+gitops_secret_literal_detected,422,-32602,INVALID_ARGUMENT,14,false,GITOPS,BRULE-054 / ADR-CAND-21,Declarative GitOps manifest or .tpsol Solution Pack contained an inline secret literal or URL userinfo instead of SecretSlotRef.
+gitops_out_of_band_drift,409,-32009,ABORTED,22,false,GITOPS,FEAT-144 / ADR-CAND-21,Live state diverged from last GitOps baseline under FAIL_ON_DRIFT mode (CLI diff --exit-code returns 22 ExitContract).
+rollback_resurrection_blocked,410,-32009,FAILED_PRECONDITION,22,false,GITOPS,BRULE-053 / ADR-CAND-21,"7-Gate Rollback Validator blocked forward rollback referencing shredded secrets, REVOKED keys, or erased subjects/orgs."
+fleet_courier_replay_or_audience_mismatch,422,-32602,PERMISSION_DENIED,22,false,FLEET,BRULE-057 / ADR-CAND-26B,"Signed .tppromote/.tprevoke/.tpinventory courier failed target_spoke_id, hub_epoch, disjoint M-of-N cosignature, or monotonic_seq check."
+fleet_floor_enforced,403,-32001,PERMISSION_DENIED,14,false,FLEET,ADR-CAND-26B / FEAT-153,Spoke local admin attempted to re-enable an extension or host quarantined under an active Hub .tprevoke fleet floor.
+upstream_provider_error,502,-32603,UNAVAILABLE,10,true,UPSTREAM,DOM-01 / DOM-05,Sanitized upstream provider 5xx or malformed response after pre-stream failover exhaustion.
+tombstoned_resource_non_resurrectable,410,-32009,FAILED_PRECONDITION,22,false,LIFECYCLE,BRULE-053 / LC-01 / LC-02,Deleted connection or model with shredded bindings/tombstone cannot be resurrected.
+immutable_revision_mutation_forbidden,409,-32009,ABORTED,22,false,GITOPS,ADR-CAND-21 / LC-03,SUPERSEDED route or config revision is immutable; rollback must emit a new forward revision.
+credential_expired_non_renewable,409,-32009,FAILED_PRECONDITION,22,false,IAM,LC-04,EXPIRED Virtual Key or API token cannot be reactivated; issue or rotate a fresh credential.
+period_seal_immutable,409,-32009,FAILED_PRECONDITION,22,false,FINOPS,FEAT-042 / LC-05,Sealed accounting period is append-only immutable; late adjustments book to next open period.
+dlp_unscanned_file_egress_blocked,422,-32602,FAILED_PRECONDITION,14,false,SECURITY_DLP,BRULE-026 / ADR-CAND-25 / LC-06,Batch or inference job cannot dispatch until staged input file completes in-boundary DLP scan (status == READY).
+quarantined_file_unusable,422,-32602,FAILED_PRECONDITION,14,false,SECURITY_DLP,ADR-CAND-25 / LC-07,Quarantined DLP-violating upload is wiped immediately and cannot transition to READY.
+active_session_not_unredeemed,409,-32009,FAILED_PRECONDITION,22,false,REALTIME,BRULE-008 / BRULE-018 / LC-08,Handshake token expiry never retroactively marks an established Realtime/media session unredeemed.
+crypto_shredded_irreversible,410,-32009,FAILED_PRECONDITION,22,false,VAULT,BRULE-033 / ADR-CAND-27 / LC-09,Destroyed DEK or retired scrubbed KEK is permanently unrecoverable.
+tenant_crypto_shredded_tombstoned,410,-32009,FAILED_PRECONDITION,22,false,PRIVACY_WITNESS,BRULE-055 / ADR-CAND-27 / LC-10,"Crypto-shredded organization, project, or subject salt cannot be resurrected across PITR or break-glass."
+legal_hold_single_actor_release_forbidden,403,-32001,PERMISSION_DENIED,14,false,LEGAL_HOLD,BRULE-031 / ADR-CAND-24 / LC-12,Single actor cannot unilaterally release an active dual-custody WORM legal hold.
+debug_capsule_shredded,410,-32009,FAILED_PRECONDITION,22,false,PRIVACY,FEAT-133 / LC-13,Shredded HPKE debug capsule ciphertext is permanently destroyed.
+mcp_schema_drift_unapproved,409,-32009,FAILED_PRECONDITION,22,false,MCP,BRULE-038 / LC-14,Drifted MCP tool schema cannot auto-promote without explicit operator pin approval.
+a2a_task_already_terminal,409,-32009,FAILED_PRECONDITION,22,false,A2A,ADR-CAND-26A / LC-15,Terminal LF A2A v1.0.0 task is immutable; start a new task within contextId.
+prompt_version_immutable,409,-32009,FAILED_PRECONDITION,22,false,PROMPTS,FEAT-089 / LC-16,Published content-addressed prompt version is immutable.
+eval_halted_budget_cap,409,-32009,RESOURCE_EXHAUSTED,22,false,EVALS,BRULE-041 / LC-17,Budget-halted incomplete evaluation run cannot be marked PASSED for promotion gates.
+quarantined_direct_enable_forbidden,409,-32009,FAILED_PRECONDITION,22,false,EXTENSIONS,DEF-082 / LC-18,Quarantined extension must be explicitly unquarantined to INSTALLED_DISABLED before re-enabling.
+critical_alert_quiet_hold_forbidden,422,-32602,INVALID_ARGUMENT,22,false,NOTIFICATIONS,BRULE-048 / LC-19,"CRITICAL security, budget, or kill-switch alerts cannot be held or muted by quiet-hours rules."
+spoke_identity_revoked_irreversible,410,-32009,PERMISSION_DENIED,14,false,FLEET,ADR-CAND-26B / LC-22,Revoked Fleet spoke identity cannot be reactivated; re-enrollment requires a fresh keypair and slot.

@@ -3,7 +3,7 @@
 - **ADR ID:** `ADR-CAND-16`
 - **Upstream Decision ID:** `DEC-CAND-16` (`OQ-16` — PostgreSQL Backup/Restore Envelope Verification & Optional `FIPS 140-3` Crypto Build Profile)
 - **Constrained By Locked Strategic Decisions:** `DEC-CAND-01=A` (`100% Apache-2.0`), `DEC-CAND-13=A` (`RFC 9180 HPKE` Primary Debug Capture), paired with [`ADR-CAND-27`](./ADR-CAND-27-OUT-OF-BAND-ERASURE-TOMBSTONE-WITNESS-JOURNAL.md) (Hardened Out-of-Band Tombstone Witness & `WitnessTipAnchor` Replay)
-- **Status:** **`PROPOSED — Awaiting Founder & Coordinator Approval at TEEP-03 Architecture Review Gate`**
+- **Status:** **`ACCEPTED_AT_TEEP_03_GATE (DEC-100, 2026-12-01 — Governing TEEP-04 Formal Specifications)`**
 - **Mission & Branch:** `TEEP-03` · `planning/teep-03-architecture`
 - **Impacted Features (`3` Primary + `3` Crypto/Erasure Companions):** `FEAT-059`, `FEAT-096`, `FEAT-097` *(plus `FEAT-074`, `FEAT-134`, `FEAT-135`)*
 - **Architectural Enablers:** `ARCH-010` (`audit_chain_heads` & `audit_partition_seals`), `ARCH-011` (`tanpopo_definer` Envelope Counters), `ARCH-012` (Dual-Engine Operational Parity)

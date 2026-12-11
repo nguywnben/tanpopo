@@ -4,7 +4,7 @@
 - **Evaluated Decisions & Rules:** [`ADR-CAND-08`](../12-ADR-REGISTER/ADR-CAND-08-FIXED-POINT-PICO-USD-AND-RATE-CARDS.md), [`ADR-CAND-22`](../12-ADR-REGISTER/ADR-CAND-22-DISTRIBUTED-BUDGET-LEASES-AND-RECONCILIATION.md), [`ADR-CAND-11`](../12-ADR-REGISTER/ADR-CAND-11-POLYGLOT-WASM-GUEST-SDK-AND-ABI.md), `ARCH-002`, `NFR-006`, `NFR-008`, `BRULE-006, 007, 015, 017..020`
 - **Raw Measured Output:** [`artifacts/spike04_finops_int128_and_leases.json`](./artifacts/spike04_finops_int128_and_leases.json) *(verified under `CGO_ENABLED=0`, `go test -race`, and independent Python `3.12` `fractions.Fraction` + `decimal.Decimal(prec=80)` + live `SQLite 3 STRICT` + live `PostgreSQL 16.15` oracle)*
 - **Epistemic Classification:**
-  - **`[RUNTIME_VERIFIED_DUAL_DB_ORACLE]`:** `128`-bit fixed-point arithmetic, `SubPicoAccumulator`, `SQLite STRICT CHAR(38)` validation & carry-propagating `SUM`, and `PostgreSQL 16.15 NUMERIC(38,0)` `500`-row aggregation parity.
+  - **`[RUNTIME_VERIFIED_DUAL_DB_ORACLE]`:** `128`-bit fixed-point arithmetic, `SubPicoAccumulator`, `SQLite STRICT TEXT` (`length=38` zero-padded digit `CHECK`) validation & carry-propagating `SUM`, and `PostgreSQL 16.15 NUMERIC(38,0)` `500`-row aggregation parity.
   - **`[SIMULATED_IN_PROCESS_PROTOTYPE]`:** `8`-pod `200`-goroutine concurrent lease admission and `6`-step crash/stale-holder/Valkey-failover/delayed-settlement lease conservation state machine (`in-process Go goroutines + mutexes`).
   - **`[UNVERIFIED]` in `TEEP-03`:** Multi-container network partitions (`Toxiproxy`/`iptables`) and live `valkey-server` process `DEBUG SEGFAULT` / Sentinel failover (`scheduled post-TEEP-05 per COND-PO-03`).
 
@@ -16,7 +16,7 @@
 
 At a cached-token rate of **`\$0.0075` per `1,000,000` tokens** (`rate_pico = 7,500,000,000` pico-USD per `denominator = 1,000,000` tokens; **`7,500` pico-USD per `1` single token**):
 
-| Quantity (`units`) | Exact Rational Calculation `(units * 7,500,000,000) / 1,000,000` | Exact `Uint128Pico` (`go_half_even_picos`) | Projected `floor_micros` + `pico_rem` | Rational Pre-Hold `CeilMicros` | `38`-Digit Zero-Padded `CHAR(38)` |
+| Quantity (`units`) | Exact Rational Calculation `(units * 7,500,000,000) / 1,000,000` | Exact `Uint128Pico` (`go_half_even_picos`) | Projected `floor_micros` + `pico_rem` | Rational Pre-Hold `CeilMicros` | `38`-Digit Zero-Padded `SQLite STRICT TEXT` |
 |---:|---|---:|---|---:|---|
 | **`1` token** | `7,500` pico-USD (`\$0.0000000075`) | **`7,500`** | `0` micros + `7,500` `pico_rem` | **`1`** micro-USD | `00000000000000000000000000000000007500` |
 | **`1,000` tokens** | **`7,500,000` pico-USD (`\$0.0000075`)** | **`7,500,000`** *(remediating prior `7,500` error)* | **`7` micros + `500,000` `pico_rem`** | **`8`** micro-USD | `00000000000000000000000000000007500000` |
@@ -27,7 +27,7 @@ At a cached-token rate of **`\$0.0075` per `1,000,000` tokens** (`rate_pico = 7,
 
 1. **`Uint128` vs `NUMERIC(38,0)` vs `BIGINT *_micros` Bounds (`Verified`):**
    - `int64` pico-USD overflows at `\$9,223,372.036854775807` (`REJECTED`).
-   - Raw $2^{128}-1$ has `39` digits and overflows `NUMERIC(38,0)` / `CHAR(38)`; `Uint128Pico` enforces **`MaxDecimal38Picos = 10^38 - 1`** (`pg16_numeric38_max_10e38_minus_1_accepted: true`; `10^38` rejected with `ERROR: numeric field overflow` and `uint128_overflow_above_10e38_rejected: true`) and **`MaxRowMicrosBackedPicos = 9,223,372,036,854,775,807,999,999`** (`~\$9.223T`) on rows projecting `BIGINT *_micros`.
+   - Raw $2^{128}-1$ has `39` digits and overflows `NUMERIC(38,0)` / `SQLite STRICT TEXT(38)`; `Uint128Pico` enforces **`MaxDecimal38Picos = 10^38 - 1`** (`pg16_numeric38_max_10e38_minus_1_accepted: true`; `10^38` rejected with `ERROR: numeric field overflow` and `uint128_overflow_above_10e38_rejected: true`) and **`MaxRowMicrosBackedPicos = 9,223,372,036,854,775,807,999,999`** (`~\$9.223T`) on rows projecting `BIGINT`/`INTEGER` `*_micros`.
    - Two-step `128-by-64` `DivModU64` and `192`-bit `MulDiv` settled `10^9` calls (`\$50,000,000.00` = `50,000,000,000,000` micro-USD) with `0` overflow and `0` `bits.Div64` quotient panics.
 2. **Fractional-Pico Accumulation & Signed `Int128Pico`:** Streaming `1,000` tokens one-by-one at `0.5` pico/token via `SubPicoAccumulator` accumulated exact **`500` pico-USD** (`vs 0` under naive per-chunk rounding), and signed `Int128Pico` canonicalized `-0 -> +0` (`signed_int128_zero_canonical_pass: true`).
 3. **Legacy `ABI v1.0` `MediaUsage` Bridge (`Finding 7`):** Converted legacy `ABI v1.0` `audio_input_seconds = 1.2355` (`runtime.proto:200`) via canonical `strconv.FormatFloat(sec, 'f', 6, 64)` -> integer microseconds -> `HalfEven` `uint64` milliseconds (`matching ADR-CAND-08 §4.3`) to **`1,236 ms`** (`media_usage_abi_v1_0_float_to_millis_bridge_ms: 1236`) and hard-rejected float fields on `ABI v1.1` (`deprecated_float_media_usage_rejected_in_abi_v1_1`).

@@ -3,8 +3,8 @@
 - **ADR ID:** `ADR-CAND-08`
 - **Upstream Decision ID:** `DEC-CAND-08` (`OQ-08` — High-Precision Monetary Representation, Multi-Unit Rate Cards & Sub-Micro Rounding)
 - **Constrained By Locked Strategic Decisions:** `DEC-CAND-01=A` (`100% Apache-2.0`), `DEC-CAND-02=SCEN-E` (`153/153` features incl. Batch, Multimodal, Realtime, FinOps), `DEC-CAND-10=A` (Budget-Capped Native Evals)
-- **Status:** **`PROPOSED — Awaiting Founder & Coordinator Approval at TEEP-03 Architecture Review Gate`**
-- **Mission & Branch:** `TEEP-03` · `planning/teep-03-architecture`
+- **Status:** **`ACCEPTED_AT_TEEP_03_GATE (DEC-100, 2026-12-01 — Governing TEEP-04 Formal Specifications)`**
+- **Mission & Branch:** `TEEP-03` (reconciled at `TEEP-04` intake on `develop` per `DEC-100`)
 - **Impacted Features (`11` Primary + `4` Downstream Rollup/Export):** `FEAT-017`, `FEAT-018`, `FEAT-020`, `FEAT-037`, `FEAT-040`, `FEAT-125`, `FEAT-127`, `FEAT-128`, `FEAT-129`, `FEAT-132`, `FEAT-139` *(plus `FEAT-039`, `FEAT-041`, `FEAT-042`, `FEAT-043`)*
 - **Architectural Enablers:** `ARCH-002` (Distributed Budget Leases), `ARCH-003` (Watermarked FinOps Rollup Pipeline), `ARCH-012` (Dual-Engine Schema Parity)
 - **Non-Functional Requirements:** `NFR-001` (Cluster Overhead), `NFR-002` (SQLite Throughput), `NFR-006` (`0 micro-USD` Hard-Cap Overrun), `NFR-016` (Fuzz & Dual-DB Parity), `NFR-017` (`CGO_ENABLED=0` Cross-OS)
@@ -28,7 +28,7 @@ Frozen RC9 (`ac9ae87a`, `[SOURCE_VERIFIED]`) stores rate cards in integer `nano-
    - Ultra-low-cost tiers (`e.g., \$0.0005 / 1,000,000` tokens = `500,000` pico-USD per `1M` = **`0.5` pico-USD / token**) yield fractional picos on `1`-token streaming deltas or batch items. Prematurely rounding each `1`-token delta via round-half-to-even (`0.5 -> 0`) loses `100%` of spend, while computing pre-request budget holds *after* rounding `0.5 -> 0` would permit `0 micro-USD` pre-holds on non-zero billable traffic (`violating BRULE-019`)!
 3. **`int64` Pico-USD Overflow (`\$9.22M`) vs `Uint128` (`2^128 - 1`) vs `NUMERIC(38,0)` (`10^38 - 1`) vs `BIGINT` (`int64`) `*_micros` (`\$9.22T`) Bounds:**
    - Signed `int64` in `pico-USD` (`10^-12 USD`) overflows at `math.MaxInt64 = 9,223,372,036,854,775,807` picos (**`\$9,223,372.04`**) — unacceptable for enterprise annual rollups.
-   - Conversely, raw unsigned `Uint128` (`2^128 - 1 = 340,282,366,920,938,463,463,374,607,431,768,211,455`, **`39` decimal digits**) exceeds PostgreSQL `NUMERIC(38,0)` and SQLite `CHAR(38)` (`max = 10^38 - 1`, **`38` decimal digits**, $\approx \$10^{26}$ USD), and projecting `floor(picos / 1_000_000)` into a signed `64`-bit `BIGINT` `*_micros` column overflows `int64` above **`9,223,372,036,854,775,807,999,999` picos (`~\$9.223 trillion`)** — or panics `bits.Div64(hi, lo, 1_000_000)` if `hi >= 1_000_000` (`~\$18.44 trillion`) unless full `128`-by-`64` division and explicit domain ceilings are enforced!
+   - Conversely, raw unsigned `Uint128` (`2^128 - 1 = 340,282,366,920,938,463,463,374,607,431,768,211,455`, **`39` decimal digits**) exceeds PostgreSQL `NUMERIC(38,0)` and `SQLite STRICT TEXT` (`38`-digit zero-padded ASCII decimal, `max = 10^38 - 1`, **`38` decimal digits**, $\approx \$10^{26}$ USD; `SPEC-RECON-01`), and projecting `floor(picos / 1_000_000)` into a signed `64`-bit `BIGINT`/`INTEGER` `*_micros` column overflows `int64` above **`9,223,372,036,854,775,807,999,999` picos (`~\$9.223 trillion`)** — or panics `bits.Div64(hi, lo, 1_000_000)` if `hi >= 1_000_000` (`~\$18.44 trillion`) unless full `128`-by-`64` division and explicit domain ceilings are enforced!
 4. **Multi-Dimensional & Tiered Modality Pricing (`FEAT-017`, `127..129`, `132`):**
    - `SCEN-E` requires exact integer pricing across text/audio/video tokens, long-context prompt brackets (`<= 200k` vs `> 200k`), batch discounts, priority multipliers, image tiles/megapixels, audio/video milliseconds, TTS UTF-8 characters, OCR pages, rerank search units, and web-search grounding queries.
 5. **Existing IEEE-754 `double` Audio Fields in `runtime.proto:200-201` (`CONF-T03-03`, `[SOURCE_VERIFIED]`):**
@@ -38,13 +38,13 @@ Frozen RC9 (`ac9ae87a`, `[SOURCE_VERIFIED]`) stores rate cards in integer `nano-
 
 ## 2. Evaluated Alternatives
 
-| Evaluation Dimension | Option A: Retain RC9 `int64` Nano/Micro + Per-Call `CeilMicros` | Option B: Single `int64` `pico-USD` (`10^-12 USD`) | Option C: Heap-Allocated `math/big.Int` / `big.Rat` Everywhere | **Option D (`PROPOSED`): Stack-Allocated `Uint128Pico` / `Int128Pico` (`192`-Bit `MulDiv`, `MaxDecimal38Picos = 10^38 - 1`), `SubPicoAccumulator`, Rational Pre-Hold Ceiling & Dual-ABI `MediaUsage` Bridge** |
+| Evaluation Dimension | Option A: Retain RC9 `int64` Nano/Micro + Per-Call `CeilMicros` | Option B: Single `int64` `pico-USD` (`10^-12 USD`) | Option C: Heap-Allocated `math/big.Int` / `big.Rat` Everywhere | **Option D (`ACCEPTED_AT_TEEP_03_GATE`): Stack-Allocated `Uint128Pico` / `Int128Pico` (`192`-Bit `MulDiv`, `MaxDecimal38Picos = 10^38 - 1`), `SubPicoAccumulator`, Rational Pre-Hold Ceiling & Dual-ABI `MediaUsage` Bridge** |
 |---|---|---|---|---|
-| **Precision & Overflow Safety** | Truncates `7.5` nano/tok; overbills `1`-tok calls `133x` | **Fails:** overflows `int64` at **`\$9.22M`** | Exact, unbounded | **Exact to `10^-12 USD` (+ rational sub-pico accumulation); bounded cleanly at `10^38 - 1` picos (`NUMERIC(38,0)` / `CHAR(38)`) and `~\$9.22T` per `BIGINT` `*_micros` row** |
+| **Precision & Overflow Safety** | Truncates `7.5` nano/tok; overbills `1`-tok calls `133x` | **Fails:** overflows `int64` at **`\$9.22M`** | Exact, unbounded | **Exact to `10^-12 USD` (+ rational sub-pico accumulation); bounded cleanly at `10^38 - 1` picos (`NUMERIC(38,0)` / `SQLite STRICT TEXT(38)`) and `~\$9.22T` per `BIGINT`/`INTEGER` `*_micros` row** |
 | **Hot-Path Allocations (`NFR-001`)** | `0 B/op` | `0 B/op` | Heap allocs per op (`GC churn at 10k RPS`) | **`0 B/op`, `0 allocs/op` (`2 x uint64` stack value + `[3]uint64` stack `MulDiv`)** |
-| **Dual-Engine (`PG16` + `SQLite STRICT`) Parity** | Native `BIGINT` | Native `BIGINT` (`overflows \$9.22M`) | Custom `BLOB`/`TEXT` | **PG16 `NUMERIC(38,0)` + `BIGINT *_micros` + `INT *_pico_rem`; SQLite `STRICT` `CHAR(38)` (`CHECK` validated) + carry-propagating SQL `SUM` (`100%` parity verified)** |
+| **Dual-Engine (`PG16` + `SQLite STRICT`) Parity** | Native `BIGINT` | Native `BIGINT` (`overflows \$9.22M`) | Custom `BLOB`/`TEXT` | **PG16 `NUMERIC(38,0)` + `div/mod` `BIGINT *_micros` + `INT *_pico_rem`; SQLite `STRICT` `TEXT` (`length=38` digit `CHECK`) + Go `Uint128Pico` folding (`100%` parity verified)** |
 | **OpenAPI & `runtime.proto` Compatibility** | Existing | Breaks `int64` JSON expectations | String-only | **Preserves `int64 *_micros` + adds `*_pico_str`; deprecates `runtime.proto` `3..4` for tags `7..12` with deterministic `ABI v1.0` boundary bridge** |
-| **Verdict** | **Rejected** | **Rejected (`\$9.22M` overflow)** | **Rejected (GC pressure)** | **Recommended (`PROPOSED`)** |
+| **Verdict** | **Rejected** | **Rejected (`\$9.22M` overflow)** | **Rejected (GC pressure)** | **Accepted (`DEC-100`)** |
 
 ---
 
@@ -64,15 +64,16 @@ In [`SPIKE-T03-04`](../13-TECHNICAL-SPIKE-EVIDENCE/SPIKE-T03-04-FINOPS-UINT128-P
 
 ---
 
-## 4. Proposed Architecture Decision & Specification (`[DESIGN_PROPOSAL]`)
+## 4. Ratified Architecture Decision & Specification (`[DESIGN_PROPOSAL]`, `SPEC-RECON-01..03`)
 
 ### 4.1 Core Monetary Primitives, Exact Ceilings & `192`-Bit `MulDiv` (`internal/pkg/fixedpoint`)
 
 1. **`Uint128Pico` & Signed `Int128Pico` (`1 USD = 10^6 micro-USD = 10^12 pico-USD`):**
    - `type Uint128Pico struct { Hi uint64; Lo uint64 }` and `type Int128Pico struct { Neg bool; Mag Uint128Pico }` (`constructor enforces canonical +0: Mag.IsZero() => Neg = false`).
-   - **Three Explicit Domain Ceilings:**
-     - `MaxRowMicrosBackedPicos = math.MaxInt64 * 1_000_000 + 999_999` (`9,223,372,036,854,775,807,999,999` picos $\approx \$9.223\text{ trillion}$): enforced on per-request settlements, reservations, escrows, and budget ledgers that maintain projected `BIGINT` (`int64`) `*_micros` columns.
-     - `MaxDecimal38Picos = 10^38 - 1` (`99,999,999,999,999,999,999,999,999,999,999,999,999` picos $\approx \$10^{26}\text{ USD}$): enforced by `AddPersistable` and `FormatZeroPadded38` so **no value in `[10^38, 2^128 - 1]` can ever reach PostgreSQL `NUMERIC(38,0)` or SQLite `CHAR(38)`** (`preventing SQLSTATE 22003`).
+   - **Three Explicit Domain Ceilings (`SPEC-RECON-03`):**
+     - `MaxSingleCallPicos = 1_000_000_000_000_000_000` (`10^18` picos = `\$1,000,000.00` per single inference/batch item sanity ceiling).
+     - `MaxRowMicrosBackedPicos = math.MaxInt64 * 1_000_000 + 999_999` (`9,223,372,036,854,775,807,999,999` picos $\approx \$9.223\text{ trillion}$): enforced on per-request settlements, reservations, escrows, and budget ledgers that maintain non-null projected `BIGINT`/`INTEGER` (`int64`) `*_micros` columns.
+     - `MaxDecimal38Picos = 10^38 - 1` (`99,999,999,999,999,999,999,999,999,999,999,999,999` picos $\approx \$10^{26}\text{ USD}$): enforced by `AddPersistable` and `FormatZeroPadded38` so **no value in `[10^38, 2^128 - 1]` can ever reach PostgreSQL `NUMERIC(38,0)` or `SQLite STRICT TEXT` (`length=38`)** (`preventing SQLSTATE 22003`).
      - **Two-Step `128`-by-`64` `DivModU64` & `192`-Bit `MulDiv`:** `DivModU64(d)` divides `Hi` first (`bits.Div64(0, a.Hi, d)`) then `(remHi, a.Lo)` (`never panicking when a.Hi >= 1_000_000`), and `MulDivU128ByU64HalfEven` / `MulDivCeilMicros` compute exact `192`-bit (`[3]uint64`) intermediate products before dividing by `unit_denominator`.
 
 ### 4.2 Multi-Unit Rate Card Schema `v3`, Rational Pre-Hold Ceiling & `SubPicoAccumulator` (`BRULE-006`, `007`, `019`)
@@ -84,15 +85,17 @@ In [`SPIKE-T03-04`](../13-TECHNICAL-SPIKE-EVIDENCE/SPIKE-T03-04-FINOPS-UINT128-P
      $$\text{HoldMicros} = \sum_{k} \left\lceil \frac{\text{EstimatedUnits}_k \times \text{RatePicoUSD}_k}{\text{UnitDenominator}_k \times 1{,}000{,}000} \right\rceil$$
      Computed directly from the exact rational numerator *before* `HalfEven`, guaranteeing **`HoldMicros >= 1` (`1,000,000` picos) whenever `EstimatedUnits * RatePicoUSD > 0`** (even for `0.5`-pico calls, preventing `0`-hold hard-cap bypass!).
    - **Intra-Stream / Intra-Batch `SubPicoAccumulator` + Settlement `HalfEven`:**
-     Within a streaming session or batch job, `SubPicoAccumulator` sums exact numerators `(WholePicos, RemNumerator < UnitDenominator)` across chunks/items per rate dimension and applies deterministic **round-half-to-even (`HalfEven`)** once at settlement line finalization, decomposing the settled `Uint128Pico` into `floor_micros = picos / 1_000_000` (`BIGINT`) + `pico_rem = picos % 1_000_000` (`INTEGER` in `[0..999,999]`), satisfying $\text{picos} \equiv \text{floor\_micros} \times 10^6 + \text{pico\_rem}$.
+     Within a streaming session or batch job, `SubPicoAccumulator` sums exact numerators `(WholePicos, RemNumerator < UnitDenominator)` across chunks/items per rate dimension and applies deterministic **round-half-to-even (`HalfEven`)** once at settlement line finalization, decomposing the settled `Uint128Pico` into `floor_micros = picos / 1_000_000` (`BIGINT`/`INTEGER`) + `pico_rem = picos % 1_000_000` (`INT`/`INTEGER` in `[0..999,999]`), satisfying $\text{picos} \equiv \text{floor\_micros} \times 10^6 + \text{pico\_rem}$.
    - **Display & `FOCUS 1.1` / Multi-Currency Isolation (`FEAT-041`):** Authoritative accounting executes `100%` in `USD` `Uint128Pico`; customer FX conversion (`integer rate_scaled * 10^-8`) applies strictly to read-time display/CSV columns (`display_currency_estimated`).
 
-### 4.3 Dual-Engine SQL Validation, Carry-Propagating SQLite Rollups & Dual-ABI `MediaUsage` Migration (`CONF-T03-03`, Finding 7)
+### 4.3 Dual-Engine SQL Validation, Overflow-Safe Rollups & Dual-ABI `MediaUsage` Migration (`CONF-T03-03`, `SPEC-RECON-01..03`)
 
-1. **SQLite `STRICT` Storage Validation vs PostgreSQL `16` `NUMERIC(38,0)`:**
+1. **SQLite `STRICT` Storage Validation vs PostgreSQL `16` `NUMERIC(38,0)` (`SPEC-RECON-01`):**
    - **PostgreSQL `16`:** `cost_picos NUMERIC(38,0) NOT NULL CHECK (cost_picos >= 0)`, `cost_micros BIGINT NOT NULL CHECK (cost_micros >= 0)`, `cost_pico_rem INT NOT NULL CHECK (cost_pico_rem >= 0 AND cost_pico_rem <= 999999)`, plus cross-column invariant `CHECK (cost_picos = (cost_micros::numeric * 1000000) + cost_pico_rem::numeric)`.
-   - **SQLite (`STRICT` Tables):** `cost_picos TEXT NOT NULL CHECK (typeof(cost_picos) = 'text' AND length(cost_picos) = 38 AND cost_picos NOT GLOB '*[^0-9]*')`, `cost_micros INTEGER NOT NULL CHECK (typeof(cost_micros) = 'integer' AND cost_micros >= 0)`, `cost_pico_rem INTEGER NOT NULL CHECK (typeof(cost_pico_rem) = 'integer' AND cost_pico_rem >= 0 AND cost_pico_rem <= 999999)`.
-   - **Exact Dual-Engine Rollup Aggregation:** PostgreSQL aggregates `SUM(cost_picos)` directly in `NUMERIC(38,0)` (`and derives floor_micros = (SUM(cost_picos) / 1000000)::bigint` where `<= MaxInt64`, plus `total_cost_picos NUMERIC(38,0)` for multi-year rollups). SQLite `rollup.Aggregator` computes exact carry-propagating SQL sums (`SUM(cost_micros) + (SUM(cost_pico_rem) / 1000000)` and `SUM(cost_pico_rem) % 1000000` while under `\$9.223T`, verified `100%` bit-identical to PG16 in `SPIKE-T03-04`, and folds `cost_picos` via `Uint128Pico` in Go when writing `total_cost_picos CHAR(38)`).
+   - **SQLite (`STRICT` Tables — `TEXT`/`INTEGER`/`BLOB` Only):** Because `SQLite STRICT` rejects `CHAR(38)`, `VARCHAR`, `BIGINT`, and `BOOLEAN` (`Parse error: unknown datatype`), `SQLite STRICT` DDL declares `cost_picos TEXT NOT NULL CHECK (typeof(cost_picos) = 'text' AND length(cost_picos) = 38 AND cost_picos NOT GLOB '*[^0-9]*')`, `cost_micros INTEGER NOT NULL CHECK (typeof(cost_micros) = 'integer' AND cost_micros >= 0)`, and `cost_pico_rem INTEGER NOT NULL CHECK (typeof(cost_pico_rem) = 'integer' AND cost_pico_rem >= 0 AND cost_pico_rem <= 999999)`.
+   - **Exact Overflow-Safe Dual-Engine Rollup Aggregation (`SPEC-RECON-02`, `SPEC-RECON-03`):**
+     - **PostgreSQL `16` (`div`/`mod` Floor Truncation — Never `(numeric / 1000000)::bigint`):** Because PostgreSQL `(picos / 1000000)::bigint` performs fractional `NUMERIC` division and rounds half-away-from-zero on `::bigint` cast (`turning 7,500,000 into 8 instead of 7!`) and PG `ROUND(numeric)` is half-away-from-zero rather than `HalfEven`, all `HalfEven`/`CeilMicros` arithmetic executes strictly in Go `internal/pkg/fixedpoint`, and PostgreSQL projections use **`CASE WHEN SUM(cost_picos) <= 9223372036854775807999999::numeric THEN div(SUM(cost_picos), 1000000::numeric)::bigint ELSE NULL END`** alongside `mod(SUM(cost_picos), 1000000::numeric)::integer` and `total_cost_picos NUMERIC(38,0)` (`surfacing micros_projection_overflowed = true above ~\$9.223T`).
+     - **SQLite (`Go Uint128Pico` Folding Over `38`-Char `TEXT`):** While SQLite carry-propagating `(SUM(cost_micros) + (SUM(cost_pico_rem) / 1000000), SUM(cost_pico_rem) % 1000000)` matches PG16 `1:1` below `MaxRowMicrosBackedPicos` (`verified in SPIKE-T03-04`), multi-row `SUM(cost_micros)` overflows SQLite's `64`-bit signed `INTEGER` (`SQLITE_ERROR: integer overflow`) above `~\$9.223T`. Therefore, authoritative multi-row SQLite `rollup.Aggregator`, period-seal, and multi-year queries stream `cost_picos` (`38`-char `TEXT`) in keyset chunks and fold via `fixedpoint.Uint128Pico.AddPersistable` in Go before persisting `total_cost_picos TEXT` (`with nullable floor_micros when total > MaxRowMicrosBackedPicos`).
 2. **Additive `runtime.proto` `v1.1` Integer `MediaUsage` & Legacy `ABI v1.0` Compatibility Bridge:**
    - `TEEP-04` contract specification marks `double audio_input_seconds = 3` and `double audio_output_seconds = 4` `[deprecated = true]` and appends contiguous integer/string tags `7..12`:
      ```protobuf
@@ -111,8 +114,8 @@ In [`SPIKE-T03-04`](../13-TECHNICAL-SPIKE-EVIDENCE/SPIKE-T03-04-FINOPS-UINT128-P
 
 ## 5. Consequences, Residual Risks & Phase Boundaries
 
-- **Positive Consequences:** Eliminates sub-micro truncation and `\$9.22M` `int64` pico overflow, closes the `0.5`-pico `0`-hold edge case, enforces strict `NUMERIC(38,0)` / `SQLite STRICT CHAR(38)` bounds, and preserves backward `ABI v1.0` `.tpkg` compatibility without allowing floats into FinOps.
-- **Phase Boundaries:** `TEEP-04` locks the normative `fixedpoint` math specification, `admin-v1.yaml` `*_pico_str` schemas, `runtime.proto` `v1.1`, and dual-DB DDL; `TEEP-05` decomposes implementation units (`TP-IMP-*`) and property-fuzz suites.
+- **Positive Consequences:** Eliminates sub-micro truncation and `\$9.22M` `int64` pico overflow, closes the `0.5`-pico `0`-hold edge case, enforces strict `NUMERIC(38,0)` + `div/mod` / `SQLite STRICT TEXT(38)` + Go `Uint128Pico` folding bounds (`SPEC-RECON-01..03`), and preserves backward `ABI v1.0` `.tpkg` compatibility without allowing floats into FinOps.
+- **Phase Boundaries:** `TEEP-04` (`docs/teep/04-specifications/`) locks the normative `fixedpoint` math specification, `admin-v1-target.yaml` `*_pico_str` schemas, `runtime_v1_1_target.proto`, and dual-DB DDL; `TEEP-05` decomposes implementation units (`TP-IMP-*`) and property-fuzz suites.
 
 ---
 

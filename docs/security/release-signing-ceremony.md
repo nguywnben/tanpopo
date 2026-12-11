@@ -110,7 +110,7 @@ go run ./scripts/release/pre_publish_check.go \
 
 ## 3. Windows PowerShell Offline Signing Ceremony (Pre-Tag)
 
-Execute these commands exclusively in an offline/air-gapped **Windows PowerShell (`pwsh` or Windows PowerShell 5.1)** session with Go `>= 1.26.11` and OpenSSL (bundled with Git for Windows at `C:\Program Files\Git\usr\bin\openssl.exe` or installed via `winget install ShiningLight.OpenSSL.Light`) before creating any release tag:
+Execute these commands exclusively in an offline/air-gapped **Windows PowerShell (`pwsh` or Windows PowerShell 5.1)** session with Go `>= 1.26.12` and OpenSSL (bundled with Git for Windows at `C:\Program Files\Git\usr\bin\openssl.exe` or installed via `winget install ShiningLight.OpenSSL.Light`) before creating any release tag:
 
 ```powershell
 $ErrorActionPreference = "Stop"
@@ -224,6 +224,6 @@ if ($LASTEXITCODE -ne 0) { throw "signed release build failed" }
 - [ ] Product Owner generates offline Ed25519 root and approval keypairs outside repository/CI.
 - [ ] `tanpopo plugin release-sign --builtin` populates `extensions/official/release-signatures.json`.
 - [ ] `tanpopo plugin release-verify --builtin` exits `0` for all built-in packages.
-- [ ] `pre_publish_check.go --mode publish` verifies all official package signatures, matching trusted release root public key(s), Go `>= 1.26.11`, and signed `GATE-REL-07` approval record.
+- [ ] `pre_publish_check.go --mode publish` verifies all official package signatures, matching trusted release root public key(s), Go `>= 1.26.12`, and signed `GATE-REL-07` approval record.
 - [ ] Release build sets `ReleaseRootPublicKeysHex` (`TANPOPO_RELEASE_ROOT_PUBKEYS` in GoReleaser) to the matching 64-hex public key.
 - [ ] Fresh startup confirms official adapters surface `origin_trust_tier: "official"` and `signature_verified: true`.
