@@ -1174,7 +1174,7 @@ def main() -> int:
 
     try:
         env_build = os.environ.copy()
-        env_build.setdefault("GOTOOLCHAIN", "go1.26.11")
+        env_build.setdefault("GOTOOLCHAIN", "go1.26.12")
         env_build["CGO_ENABLED"] = "0"
 
         bin_path = Path(args.binary) if args.binary else tmpdir / "tanpopo"
