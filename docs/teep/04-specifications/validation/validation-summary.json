@@ -9,7 +9,18 @@
     "branch_commit_identities_verified": true,
     "git_identity_requirement": "Nguy\u1ec5n C\u00f4ng Ben <nben940665@gmail.com>",
     "hermetic_auditor_git_config_independent": true,
-    "frozen_rc9_production_untouched": true,
+    "production_tree_delta_vs_anchor": "SCOPED_SECURITY_MAINTENANCE_EXCEPTION_APPLIED",
+    "security_maintenance_exception": {
+      "id": "DEC-101-GO-1.26.12-XNET-v0.64.0",
+      "anchor_commit": "032e7d5d742134833abd0eb85aa262da8ea39d69",
+      "files": [
+        "deploy/docker/Dockerfile",
+        "web/console/e2e/console_e2e.py"
+      ],
+      "go_toolchain": "go1.26.12",
+      "golang_image": "golang:1.26.12-alpine@sha256:e48d0fb2a2d1aa6959b08cc4424ac6ec0f166af3812b6beec13b56dfc401c674",
+      "golang_x_net_version": "v0.64.0"
+    },
     "tp_imp_unit_count_unchanged": 47,
     "witness_lock_terminology_reconciled": true,
     "zero_decorative_input_reads_enforced": true,
@@ -18,7 +29,7 @@
   },
   "markdown_links": {
     "teep_markdown_files_scanned": 140,
-    "verified_relative_links": 1449
+    "verified_relative_links": 1450
   },
   "dual_engine_sql_and_rls": {
     "sqlite_strict_table_count": 129,

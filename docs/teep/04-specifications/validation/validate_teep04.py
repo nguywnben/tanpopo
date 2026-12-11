@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Copyright 2026 The Tanpopo Authors. Licensed under Apache-2.0.
-"""Hermetic, Wire-Protocol Isolated & Counterfactually Verified Validator for TEEP-04 (Pass 7 — AUDIT-P6-01..02; Pass 11 — PG16 environment attestation P10-04, golden identity/severity/MAC asserts P10-01/02, structured diagnostics P10-05; Pass 15 — nested-dict strict-int mirrors P14-01)."""
+"""Hermetic, Wire-Protocol Isolated & Counterfactually Verified Validator for TEEP-04 (Pass 7 — AUDIT-P6-01..02; Pass 11 — PG16 environment attestation P10-04, golden identity/severity/MAC asserts P10-01/02, structured diagnostics P10-05; Pass 15 — nested-dict strict-int mirrors P14-01; DEC-101 — scoped Go 1.26.12 / x/net v0.64.0 security-maintenance exception for exactly two frozen-prefix files)."""
 
 from __future__ import annotations
 
@@ -121,6 +121,66 @@ REQUIRED_DATA_STEMS = [
 FORBIDDEN_MODIFIED_PREFIXES = (
     "cmd/", "internal/", "pkg/", "web/console/", "db/", "openapi/", "proto/", "sdk/", "deploy/",
 )
+
+# DEC-101 scoped security-maintenance exception (Founder-authorized,
+# 2026-12-11): exactly two frozen-prefix files may carry the single-line
+# Go 1.26.12 toolchain-pin delta against UPSTREAM_MAIN_ANCHOR, and only
+# when go.mod pins the patched golang.org/x/net release. Every other
+# frozen-prefix deviation — any other path, any other moved line, any
+# other image tag/digest — fails closed exactly as before. The frozen
+# prefixes themselves are NOT removed or narrowed.
+SEC_MAINTENANCE_EXCEPTION_ID = "DEC-101-GO-1.26.12-XNET-v0.64.0"
+SEC_MAINTENANCE_GO_TOOLCHAIN = "go1.26.12"
+SEC_MAINTENANCE_GOLANG_IMAGE = (
+    "golang:1.26.12-alpine@sha256:e48d0fb2a2d1aa6959b08cc4424ac6ec0f166af3812b6beec13b56dfc401c674"
+)
+SEC_MAINTENANCE_GOLANG_IMAGE_ANCHOR = (
+    "golang:1.26.11-alpine@sha256:ecb67f987aa1a57794c91d19ade7ae0209f2f0f5496aaef9e6ae85ddf92d02ab"
+)
+SEC_MAINTENANCE_XNET_VERSION = "v0.64.0"
+SEC_MAINTENANCE_EXCEPTION_FILES = frozenset({
+    "deploy/docker/Dockerfile",
+    "web/console/e2e/console_e2e.py",
+})
+
+
+def _git_show_at(rev: str, rel: str) -> str | None:
+    proc = subprocess.run(
+        ["git", "show", f"{rev}:{rel}"],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        return None
+    try:
+        return proc.stdout.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+
+
+def _sec_maintenance_delta_ok(rel: str, anchor_text: str, current_text: str) -> bool:
+    """DEC-101: True iff current differs from anchor by exactly the single
+    authorized toolchain-pin line for rel (no other line may move)."""
+    a_lines = anchor_text.splitlines()
+    c_lines = current_text.splitlines()
+    if len(a_lines) != len(c_lines):
+        return False
+    diff = [i for i, (a, c) in enumerate(zip(a_lines, c_lines)) if a != c]
+    if len(diff) != 1:
+        return False
+    a_line, c_line = a_lines[diff[0]], c_lines[diff[0]]
+    if rel == "deploy/docker/Dockerfile":
+        return (
+            a_line == f"FROM {SEC_MAINTENANCE_GOLANG_IMAGE_ANCHOR} AS build"
+            and c_line == f"FROM {SEC_MAINTENANCE_GOLANG_IMAGE} AS build"
+        )
+    if rel == "web/console/e2e/console_e2e.py":
+        return (
+            a_line == '        env_build.setdefault("GOTOOLCHAIN", "go1.26.11")'
+            and c_line == '        env_build.setdefault("GOTOOLCHAIN", "go1.26.12")'
+        )
+    return False
 
 
 class UnreadInputKeyError(AssertionError):
@@ -423,17 +483,48 @@ def check_files_and_governance(require_local_git_identity: bool) -> dict[str, An
         if not author_ident.startswith(expected_identity_nfc) or not committer_ident.startswith(expected_identity_nfc):
             raise AssertionError(f"Local git var mismatch: author={author_ident!r}, committer={committer_ident!r}")
 
+    sec_maintenance_files_seen: set[str] = set()
     for line in run_cmd(["git", "status", "--porcelain"]).splitlines():
         if not line.strip():
             continue
         path_part = line[3:].strip().split(" -> ")[-1]
         if path_part.startswith(FORBIDDEN_MODIFIED_PREFIXES):
+            if path_part in SEC_MAINTENANCE_EXCEPTION_FILES and has_upstream_anchor:
+                anchor_text = _git_show_at(UPSTREAM_MAIN_ANCHOR, path_part)
+                wt_path = REPO_ROOT / path_part
+                current_text = wt_path.read_text(encoding="utf-8") if wt_path.is_file() else None
+                if (
+                    anchor_text is not None
+                    and current_text is not None
+                    and _sec_maintenance_delta_ok(path_part, anchor_text, current_text)
+                ):
+                    sec_maintenance_files_seen.add(path_part)
+                    continue
             raise AssertionError(f"Forbidden production/baseline file modification detected: {path_part}")
 
     if has_upstream_anchor:
         for line in run_cmd(["git", "diff", "--name-only", f"{UPSTREAM_MAIN_ANCHOR}..HEAD"]).splitlines():
             if line.strip().startswith(FORBIDDEN_MODIFIED_PREFIXES):
+                rel = line.strip()
+                if rel in SEC_MAINTENANCE_EXCEPTION_FILES:
+                    anchor_text = _git_show_at(UPSTREAM_MAIN_ANCHOR, rel)
+                    head_text = _git_show_at("HEAD", rel)
+                    if (
+                        anchor_text is not None
+                        and head_text is not None
+                        and _sec_maintenance_delta_ok(rel, anchor_text, head_text)
+                    ):
+                        sec_maintenance_files_seen.add(rel)
+                        continue
                 raise AssertionError(f"Forbidden committed production modification since {UPSTREAM_MAIN_ANCHOR}: {line}")
+
+    if sec_maintenance_files_seen:
+        gomod_text = (REPO_ROOT / "go.mod").read_text(encoding="utf-8")
+        if not re.search(r"(?m)^\s*golang\.org/x/net\s+v0\.64\.0\s", gomod_text):
+            raise AssertionError(
+                "DEC-101 security-maintenance exception claimed but go.mod does not pin "
+                f"golang.org/x/net {SEC_MAINTENANCE_XNET_VERSION}"
+            )
 
     unit_files = sorted((REPO_ROOT / "docs/planning/units").glob("TP-IMP-*.md"))
     if len(unit_files) != 47:
@@ -466,7 +557,23 @@ def check_files_and_governance(require_local_git_identity: bool) -> dict[str, An
         "branch_commit_identities_verified": True,
         "git_identity_requirement": EXPECTED_GIT_IDENTITY,
         "hermetic_auditor_git_config_independent": True,
-        "frozen_rc9_production_untouched": True,
+        "production_tree_delta_vs_anchor": (
+            "SCOPED_SECURITY_MAINTENANCE_EXCEPTION_APPLIED"
+            if sec_maintenance_files_seen
+            else "NONE_BYTE_IDENTICAL_TO_ANCHOR"
+        ),
+        "security_maintenance_exception": (
+            {
+                "id": SEC_MAINTENANCE_EXCEPTION_ID,
+                "anchor_commit": UPSTREAM_MAIN_ANCHOR,
+                "files": sorted(sec_maintenance_files_seen),
+                "go_toolchain": SEC_MAINTENANCE_GO_TOOLCHAIN,
+                "golang_image": SEC_MAINTENANCE_GOLANG_IMAGE,
+                "golang_x_net_version": SEC_MAINTENANCE_XNET_VERSION,
+            }
+            if sec_maintenance_files_seen
+            else None
+        ),
         "tp_imp_unit_count_unchanged": len(unit_files),
         "witness_lock_terminology_reconciled": True,
         "zero_decorative_input_reads_enforced": True,
