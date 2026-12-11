@@ -47,6 +47,8 @@ from sql_conformance_runner import SQL_VECTOR_IDS, SqlConformanceHarness
 # asserted here at the L5 layer. The gate module is stdlib-only with no
 # import-time side effects beyond constants.
 from check_teep04_consistency import (
+    ACCEPTANCE_CLOSED_STATUS,
+    ACCEPTANCE_JSON,
     EXPECTED_CHECKPOINTS,
     EXPECTED_CHECKPOINT_FINDINGS_LOGGED,
     EXPECTED_FINDING_HASHES,
@@ -56,10 +58,12 @@ from check_teep04_consistency import (
     EXPECTED_OBLIGATION_STATUSES,
     EXPECTED_RESOLUTION_STATUSES,
     EXPECTED_SEVERITIES,
+    check_formal_acceptance,
     finding_row_hash,
     obligation_row_hash,
     strict_int_dict_eq,
     strict_int_eq,
+    unauthorized_closures,
 )
 
 getcontext().prec = 80
@@ -1167,8 +1171,8 @@ def check_traceability_and_vectors(
         if persisted["given_when_then"] != up_ac["given_when_then"] or persisted["title"] != up_ac["title"]:
             raise AssertionError(f"AC text drift in {up_ac['ac_id']}")
 
-    if hgrm["rr_t04_rev_01_status"] != "OPEN" or not strict_int_eq(hgrm.get("reassessment_dimension_count"), 5) or not strict_int_eq(hgrm.get("reassessment_dimension_count"), len(hgrm.get("reassessment_matrix") or [])):
-        raise AssertionError("historical-gap-reassessment-matrix.json invalid status or dimension count (strict-int required, P14-01)")
+    if hgrm["rr_t04_rev_01_status"] != EXPECTED_OBLIGATION_STATUSES["RR-T04-REV-01"] or not strict_int_eq(hgrm.get("reassessment_dimension_count"), 5) or not strict_int_eq(hgrm.get("reassessment_dimension_count"), len(hgrm.get("reassessment_matrix") or [])):
+        raise AssertionError("historical-gap-reassessment-matrix.json invalid status or dimension count (strict-int required, P14-01); RR-T04-REV-01 mirror must equal the DEC-102 golden status")
     fsr = hgrm["forensic_search_record"]
     if not strict_int_eq(fsr.get("surviving_subagent_transcript_files_found"), 0) or fsr["verbatim_recovery_possible"] is not False:
         raise AssertionError("Forensic search record inconsistent with post-compaction disk state (strict-int surviving count required, P14-01)")
@@ -1200,8 +1204,8 @@ def check_traceability_and_vectors(
             f"(actual={_actual_artifact_tuples!r}, P16-01)"
         )
 
-    if rfel.get("rr_t04_rev_01_status") != "OPEN" or type(rfel.get("finding_count")) is not int or rfel.get("finding_count") != len(rfel["findings"]):
-        raise AssertionError("review-findings-and-evidence-ledger.json must preserve RR-T04-REV-01 OPEN and a strict-int finding_count equal to its rows (P12-04)")
+    if rfel.get("rr_t04_rev_01_status") != EXPECTED_OBLIGATION_STATUSES["RR-T04-REV-01"] or type(rfel.get("finding_count")) is not int or rfel.get("finding_count") != len(rfel["findings"]):
+        raise AssertionError("review-findings-and-evidence-ledger.json must mirror the DEC-102 golden RR-T04-REV-01 status and carry a strict-int finding_count equal to its rows (P12-04, DEC-102)")
     # P14-01: the validator previously never recomputed
     # provenance_breakdown; mirror the gate's strict-int per-class
     # recomputation so both layers reject float/bool dict drift.
@@ -1274,14 +1278,24 @@ def check_traceability_and_vectors(
     if actual_obligation_statuses != EXPECTED_OBLIGATION_STATUSES:
         drift = sorted(k for k in set(actual_obligation_statuses) | set(EXPECTED_OBLIGATION_STATUSES) if actual_obligation_statuses.get(k) != EXPECTED_OBLIGATION_STATUSES.get(k))[:5]
         raise AssertionError(f"Obligation statuses drift from governance golden map in {drift} (P12-01)")
-    allowed_statuses = {"OPEN", "OPEN_UNVERIFIED_IN_PRODUCTION", "BLOCKED"}
+    # DEC-102 (L5 mirror of the hermetic guard): the single authorized
+    # closure is RR-T04-REV-01 carrying ACCEPTANCE_CLOSED_STATUS while
+    # the durable formal-acceptance record verifies against its golden
+    # identity. Any other non-open status is a premature closure.
+    try:
+        _acceptance_doc = json.loads(ACCEPTANCE_JSON.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, ValueError):
+        _acceptance_doc = None
+    _acceptance_errors = check_formal_acceptance(_acceptance_doc)
+    if _acceptance_errors:
+        raise AssertionError(f"Formal acceptance record invalid (DEC-102 fail-closed): {_acceptance_errors[:3]}")
     # P10-05: premature_closures is computed from primary rows (never a
     # literal); the fail-closed assert below guards it.
-    premature_closures = sum(1 for o in rral["items"] if o.get("status") not in allowed_statuses)
-    for o in rral["items"]:
-        if o["status"] not in allowed_statuses:
-            raise AssertionError(f"Prematurely closed assurance item {o['id']}: {o['status']}")
-    if obligations_by_id["GATE-REL-07"]["status"] != "BLOCKED" or obligations_by_id["RR-T04-REV-01"]["status"] != "OPEN" or obligations_by_id["RR-T04-CTV-01"]["status"] != "OPEN_UNVERIFIED_IN_PRODUCTION":
+    premature_closures = unauthorized_closures(rral["items"], True)
+    if premature_closures:
+        _offenders = [o["id"] for o in rral["items"] if o.get("status") not in {"OPEN", "OPEN_UNVERIFIED_IN_PRODUCTION", "BLOCKED"} and not (o.get("id") == "RR-T04-REV-01" and o.get("status") == ACCEPTANCE_CLOSED_STATUS)]
+        raise AssertionError(f"Prematurely closed assurance item(s) {_offenders[:5]}: closure requires DEC-102 formal acceptance record")
+    if obligations_by_id["GATE-REL-07"]["status"] != "BLOCKED" or obligations_by_id["RR-T04-REV-01"]["status"] != ACCEPTANCE_CLOSED_STATUS or obligations_by_id["RR-T04-CTV-01"]["status"] != "OPEN_UNVERIFIED_IN_PRODUCTION":
         raise AssertionError("Mandatory governance/review/runtime obligations altered!")
 
     trace_summary = {
@@ -1448,7 +1462,7 @@ def main() -> int:
     summary = {
         "mission": "TEEP-04",
         "status": "ALL_AUTOMATED_SPECIFICATION_CHECKS_PASSED",
-        "gate_state": "STOPPED_AT_TEEP_04_SPECIFICATION_REVIEW_GATE",
+        "gate_state": "TEEP_04_SPECIFICATION_APPROVED_DEC_102_TEEP_05_NOT_STARTED",
         "rc9_baseline_tables_preserved": len(rc9_tables),
         "canonical_v1_tables_verified": len(canon_set),
         "governance_and_files": gov,

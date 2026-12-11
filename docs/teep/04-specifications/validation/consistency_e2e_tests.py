@@ -39,6 +39,8 @@ TRACE_REL = f"{SPEC_REL}/data/specification-traceability-matrix"
 CKPT_REL = f"{SPEC_REL}/validation/remediation-progress-checkpoint"
 SUMM_REL = f"{SPEC_REL}/validation/validation-summary"
 DOC15_REL = f"{SPEC_REL}/15-REVIEW-EVIDENCE-ACCEPTANCE-CRITERIA-AND-AUDIT-LINEAGE.md"
+RES_REL = f"{SPEC_REL}/data/residual-risks-and-assurance-ledger"
+ACCEPT_REL = f"{SPEC_REL}/data/formal-acceptance-record"
 
 RESULTS: list[tuple[str, bool, str]] = []
 
@@ -637,9 +639,59 @@ def main() -> int:
         write_json(kp42, doc47)
         expect_reject(full, "S47_p16_disposition_drift_checkpoint", needle="P16 disposition drift")
 
+        # S48: DEC-102 formal-acceptance record removed (DEC-102 guard).
+        # The RR-T04-REV-01 closure is unauthorized without the durable
+        # record and must fail closed by name.
+        ap48 = full / f"{ACCEPT_REL}.json"
+        ap48.unlink()
+        expect_reject(full, "S48_acceptance_record_missing", needle="formal acceptance")
+
+        # S49: acceptance verdict tampered to REQUEST_CHANGES (DEC-102).
+        doc49 = read_json(ap48)
+        doc49["independent_audit"]["verdict"] = "REQUEST_CHANGES"
+        write_json(ap48, doc49)
+        expect_reject(full, "S49_acceptance_verdict_tampered", needle="verdict")
+
+        # S50: acceptance audit-report SHA-256 tampered (DEC-102).
+        doc50 = read_json(ap48)
+        doc50["independent_audit"]["report_sha256"] = "0" * 64
+        write_json(ap48, doc50)
+        expect_reject(full, "S50_acceptance_sha256_tampered", needle="SHA-256")
+
+        # S51: unauthorized closure of RR-T04-CTV-01 in BOTH
+        # serializations (DEC-102 guard). Only RR-T04-REV-01 may carry
+        # the closed status, and only with a verifying record; any
+        # other closure is premature and must reject by name.
+        rp51 = full / f"{RES_REL}.json"
+        doc51 = read_json(rp51)
+        _row51 = next(o for o in doc51["items"] if o["id"] == "RR-T04-CTV-01")
+        _row51["status"] = "CLOSED_BY_DEC_102_FORMAL_ACCEPTANCE"
+        write_json(rp51, doc51)
+        def _close51(rows):
+            for _r in rows:
+                if _r["id"] == "RR-T04-CTV-01":
+                    _r["status"] = "CLOSED_BY_DEC_102_FORMAL_ACCEPTANCE"
+        edit_csv(full / f"{RES_REL}.csv", _close51)
+        expect_reject(full, "S51_unauthorized_ctv_closure", needle="premature")
+
+        # S52: RR-T04-REV-01 silently reopened to OPEN in BOTH
+        # serializations (DEC-102 guard). The golden status map and
+        # the verifying acceptance record must reject the drift.
+        doc52 = read_json(rp51)
+        _row52 = next(o for o in doc52["items"] if o["id"] == "RR-T04-REV-01")
+        _row52["status"] = "OPEN"
+        write_json(rp51, doc52)
+        def _reopen52(rows):
+            for _r in rows:
+                if _r["id"] == "RR-T04-REV-01":
+                    _r["status"] = "OPEN"
+        edit_csv(full / f"{RES_REL}.csv", _reopen52)
+        expect_reject(full, "S52_rev01_reopened_drift", needle="RR-T04-REV-01")
+
         # S24: final pristine state passes again after all restores
         # (renumbered from S18 in Pass 11; label S18 retired. Pass 13 appends
-        # S25-S32, Pass 15 appends S33-S38, and Pass 17 appends S39-S47
+        # S25-S32, Pass 15 appends S33-S38, Pass 17 appends S39-S47,
+        # and DEC-102 formal acceptance appends S48-S52
         # above, keeping this final pristine check last under S24; labels
         # are identities, not execution positions — DOC-15 §10.3/§11/§12.)
         proc = run_gate(full)

@@ -90,6 +90,7 @@ DOC15 = SPEC_ROOT / "15-REVIEW-EVIDENCE-ACCEPTANCE-CRITERIA-AND-AUDIT-LINEAGE.md
 SUMMARY_JSON = SPEC_ROOT / "validation" / "validation-summary.json"
 REPORT_JSON = SPEC_ROOT / "validation" / "conformance-execution-report.json"
 CHECKPOINT_JSON = SPEC_ROOT / "validation" / "remediation-progress-checkpoint.json"
+ACCEPTANCE_JSON = SPEC_ROOT / "data" / "formal-acceptance-record.json"
 
 # Register contract: stem -> (json list selector, id key, nested JSON-only fields)
 REGISTERS: dict[str, tuple[str, str, frozenset[str]]] = {
@@ -192,6 +193,10 @@ EXPECTED_CHECKPOINT_FINDINGS_LOGGED: dict[str, tuple[str, int]] = {
     "pass_13_historical_evidence_authenticity": ("138feeec2a799b08c1c0ac1b01fac048e843ce3f", 73),
     "pass_15_nested_dict_strict_int_remediation": ("6c306b4de24558265600d2574bd605ea3fa4609f", 74),
     "pass_17_evidence_coverage_completion": ("HEAD", 77),
+    # DEC-102 formal acceptance: no new findings are created; the block
+    # anchors to the independently audited commit cc6bedb7, whose ledger
+    # tree holds the same 77 findings (append-only; count unchanged).
+    "pass_18_formal_acceptance_dec_102": ("cc6bedb7a0d2eeba61d57634fcb77a0e0081407c", 77),
 }
 
 # P16-02 same-class rule: every golden lookup in this module and the
@@ -209,7 +214,7 @@ EXPECTED_CHECKPOINT_FINDINGS_LOGGED: dict[str, tuple[str, int]] = {
 # must fail even when every prose count is kept consistent. Historical
 # identities are immutable; growth is append-only via authorized
 # governance transitions (each audited commit appended by the next pass).
-EXPECTED_CHECKPOINT_COUNT: int = 25
+EXPECTED_CHECKPOINT_COUNT: int = 26
 
 # Ordered golden checkpoint identities (commit SHA, role, description). Single source
 # of truth: validate_teep04.py imports and independently asserts this set.
@@ -239,6 +244,7 @@ EXPECTED_CHECKPOINTS: tuple[tuple[str, str, str], ...] = (
     ('a94ac43a2aca5a7205b20237ed65d78072fea7cd', 'TEEP_04_PASS_12_REAUDIT_TARGET', 'Pass-11 verification-integrity and environment-attestation remediation commit on develop audited by the Pass 12 Comprehensive Independent Specification & Assurance Re-Audit (verdict REQUEST_CHANGES: P12-01 LOW, P12-02 NIT, P12-03 NIT, P12-04 NIT; P10-04 verified; RR-T04-REV-01 OPEN)'),
     ('138feeec2a799b08c1c0ac1b01fac048e843ce3f', 'TEEP_04_PASS_13_REAUDIT_TARGET', 'Pass-13 historical-evidence authenticity and validation-completeness commit on develop audited by the Pass 14 Comprehensive Independent Specification & Assurance Re-Audit (verdict REQUEST_CHANGES: P14-01 NIT nested-dict strict-int residual; P12-01..04 verified closed; zero specification/contract data defects; RR-T04-REV-01 OPEN)'),
     ('3ce0f195f90c9383ec274aa838451b6ee26fc610', 'TEEP_04_PASS_16_REAUDIT_TARGET', 'Pass-16 comprehensive independent specification & assurance re-audit target on develop (DEC-101 security-maintenance delta) audited by the Pass 16 Independent Re-Audit (verdict REQUEST_CHANGES: P16-01 LOW evidence surfaces verified at neither layer, P16-02 NIT degenerate five-way dual golden lookup, P16-03 NIT byte-exact wording vs line-exact DEC-101 mechanism; zero specification/contract data defects; RR-T04-REV-01 OPEN)'),
+    ('cc6bedb7a0d2eeba61d57634fcb77a0e0081407c', 'TEEP_04_PASS_18_FORMAL_ACCEPTANCE_TARGET', 'Pass-17 remediation commit audited by the Pass 18 Comprehensive Independent Specification & Assurance Re-Audit (verdict APPROVE: zero gate-blocking defects; twelve MAC-T04 met under the DEC-101 MAC-T04-12 reading; RR-T04-REV-01 closed by DEC-102 formal acceptance; GATE-REL-07 BLOCKED)'),
 )
 
 # Golden per-finding severities (P10-02a). Historical severities are
@@ -523,7 +529,7 @@ EXPECTED_OBLIGATION_STATUSES: dict[str, str] = {
     'COND-PO-05': 'OPEN_UNVERIFIED_IN_PRODUCTION',
     'QA-005': 'OPEN_UNVERIFIED_IN_PRODUCTION',
     'GATE-REL-07': 'BLOCKED',
-    'RR-T04-REV-01': 'OPEN',
+    'RR-T04-REV-01': 'CLOSED_BY_DEC_102_FORMAL_ACCEPTANCE',
     'RR-T04-CTV-01': 'OPEN_UNVERIFIED_IN_PRODUCTION',
     'HYP-NFR-001': 'OPEN_UNVERIFIED_IN_PRODUCTION',
     'HYP-NFR-002': 'OPEN_UNVERIFIED_IN_PRODUCTION',
@@ -712,7 +718,7 @@ EXPECTED_OBLIGATION_HASHES: dict[str, str] = {
     'COND-PO-05': '83c836b0cae036136aa2ddbf9d400187e3da364b4e0c1a17140cb06c28335a10',
     'QA-005': '22eba7ff964e1ddea8ed6d1e5d5481f93beadaa8da6b6b449b45bda414746528',
     'GATE-REL-07': 'a23062f5295428149eda0776ffec5de648e31da6c6ef9d8d38e05124b6ac176f',
-    'RR-T04-REV-01': '798d87715a1c27ea28dbfaa99b1dcaff19c48d161ed83f8f7189f3038831112f',
+    'RR-T04-REV-01': '25402ef4eec426b1bc54f5dca5df8a16c0233fc1ccd77f29d6e6d7aa6faa53b1',
     'RR-T04-CTV-01': '3be52100917932ea127dee33ef7cf3ee5951a47d73a9de73158275b55ce75977',
     'HYP-NFR-001': '5589fa9e5a447259c5da5b4e07fdf3c333aece29413e496fe18d24d4f5c6248e',
     'HYP-NFR-002': '71bb7af1e1d77f6f8d7669441b5e889cca85e5c24de48be15b7c3dd862c219b2',
@@ -737,6 +743,20 @@ EXTRA_CRLF_FILES: tuple[Path, ...] = (
     # on every platform, so pristine checkouts never trip this).
     REPO_ROOT / "deploy" / "docker" / "Dockerfile",
     REPO_ROOT / "web" / "console" / "e2e" / "console_e2e.py",
+)
+
+# DEC-102 formal acceptance goldens (single source of truth; the
+# validator imports and independently asserts the same values at L5).
+# RR-T04-REV-01 may carry ACCEPTANCE_CLOSED_STATUS only while the
+# durable formal-acceptance record verifies against these pins; every
+# other non-open obligation status is an unauthorized closure.
+ACCEPTANCE_DECISION: str = "DEC-102"
+ACCEPTANCE_OBLIGATION_ID: str = "RR-T04-REV-01"
+ACCEPTANCE_CLOSED_STATUS: str = "CLOSED_BY_DEC_102_FORMAL_ACCEPTANCE"
+ACCEPTANCE_AUDITED_COMMIT: str = "cc6bedb7a0d2eeba61d57634fcb77a0e0081407c"
+ACCEPTANCE_REPORT_SHA256: str = "06901213f610f0e3eb61b706df790d6ece928f16c32f2c69a4b4ae21164626d5"
+ACCEPTANCE_OPEN_STATUSES: frozenset[str] = frozenset(
+    {"OPEN", "OPEN_UNVERIFIED_IN_PRODUCTION", "BLOCKED"}
 )
 
 
@@ -1821,6 +1841,80 @@ def check_checkpoint_findings_logged(
     return errors
 
 
+def check_formal_acceptance(record: Any) -> list[str]:
+    """DEC-102: the durable formal-acceptance record must verify against
+    the golden identity (decision, independent APPROVE verdict, exact
+    audited commit, audit-report SHA-256, MAC-T04-12-under-DEC-101
+    confirmation, mandatory dispositions). Any drift fails closed, which
+    also invalidates the one authorized RR-T04-REV-01 closure."""
+    errors: list[str] = []
+    doc = record if isinstance(record, dict) else {}
+    if not isinstance(record, dict):
+        errors.append("formal acceptance record missing or not an object (DEC-102 fail-closed)")
+        return errors
+    if doc.get("decision") != ACCEPTANCE_DECISION:
+        errors.append(f"formal acceptance decision={doc.get('decision')!r} != golden {ACCEPTANCE_DECISION}")
+    audit = doc.get("independent_audit") if isinstance(doc.get("independent_audit"), dict) else {}
+    if audit.get("verdict") != "APPROVE":
+        errors.append(f"formal acceptance independent-audit verdict={audit.get('verdict')!r} != APPROVE (DEC-102)")
+    if audit.get("audited_commit") != ACCEPTANCE_AUDITED_COMMIT:
+        errors.append(f"formal acceptance audited_commit={audit.get('audited_commit')!r} != golden {ACCEPTANCE_AUDITED_COMMIT}")
+    if audit.get("report_sha256") != ACCEPTANCE_REPORT_SHA256:
+        errors.append("formal acceptance audit-report SHA-256 != golden pin (DEC-102)")
+    auth = doc.get("authorization") if isinstance(doc.get("authorization"), dict) else {}
+    if auth.get("mac_t04_12_dec101_reading_confirmed") is not True:
+        errors.append("formal acceptance lacks Founder & Coordinator confirmation of the MAC-T04-12 reading under DEC-101")
+    conds = doc.get("mandatory_criterion_dispositions")
+    met_conds = {
+        str(c.get("id")) for c in conds if isinstance(c, dict) and c.get("disposition") == "MET"
+    } if isinstance(conds, list) else set()
+    want_conds = {f"COND-{i}" for i in range(1, 7)}
+    if not want_conds.issubset(met_conds):
+        errors.append(f"formal acceptance mandatory dispositions incomplete: met={sorted(met_conds)} (DEC-102)")
+    macs = doc.get("mac_dispositions")
+    met_macs = {
+        str(m.get("id")) for m in macs
+        if isinstance(m, dict) and str(m.get("disposition", "")).startswith("MET")
+    } if isinstance(macs, list) else set()
+    want_macs = {f"MAC-T04-{i:02d}" for i in range(1, 13)}
+    if not want_macs.issubset(met_macs):
+        errors.append(f"formal acceptance MAC dispositions incomplete: met={sorted(met_macs)} (DEC-102)")
+    closure = doc.get("closure") if isinstance(doc.get("closure"), dict) else {}
+    if closure.get("obligation_id") != ACCEPTANCE_OBLIGATION_ID:
+        errors.append(f"formal acceptance closure obligation_id={closure.get('obligation_id')!r} != {ACCEPTANCE_OBLIGATION_ID}")
+    if closure.get("to_status") != ACCEPTANCE_CLOSED_STATUS:
+        errors.append(f"formal acceptance closure to_status={closure.get('to_status')!r} != golden {ACCEPTANCE_CLOSED_STATUS}")
+    invariants = doc.get("preserved_invariants") if isinstance(doc.get("preserved_invariants"), dict) else {}
+    if not strict_int_eq(invariants.get("findings_logged"), 77):
+        errors.append("formal acceptance preserved findings_logged != strict-int 77 (DEC-102)")
+    if not strict_int_eq(invariants.get("assurance_obligations_total"), 106):
+        errors.append("formal acceptance preserved assurance obligations != strict-int 106 (DEC-102)")
+    return errors
+
+
+def unauthorized_closures(rows: Any, acceptance_valid: bool) -> int:
+    """Count obligation rows whose status is neither an open status nor
+    the single authorized DEC-102 closure (RR-T04-REV-01 carrying the
+    closed status while the formal-acceptance record verifies). This is
+    the computed premature_closures quantity at both layers."""
+    count = 0
+    for row in rows or []:
+        if not isinstance(row, dict):
+            count += 1
+            continue
+        status = row.get("status")
+        if status in ACCEPTANCE_OPEN_STATUSES:
+            continue
+        if (
+            acceptance_valid
+            and row.get("id") == ACCEPTANCE_OBLIGATION_ID
+            and status == ACCEPTANCE_CLOSED_STATUS
+        ):
+            continue
+        count += 1
+    return count
+
+
 def check_summary_trace_counts(trace: Any, expected: dict[str, int]) -> list[str]:
     """P9-02 (L4): selected validation-summary traceability counts must
     equal values recomputed from the registers / execution report."""
@@ -1996,8 +2090,17 @@ def run_checks() -> tuple[dict[str, Any], list[str]]:
     errors.extend(check_obligation_goldens(residual_rows))
     summary = _read_json_guarded(SUMMARY_JSON, "validation-summary", errors)
     trace = summary.get("traceability_conformance_and_risks", {}) if isinstance(summary, dict) else {}
+    # DEC-102: the RR-T04-REV-01 closure is authorized only while the
+    # durable formal-acceptance record verifies against its golden
+    # identity; a missing/tampered record fails closed here and makes
+    # the closure an unauthorized (premature) closure below.
+    acceptance_doc = _read_json_guarded(ACCEPTANCE_JSON, "formal-acceptance-record", errors)
+    acceptance_errors = check_formal_acceptance(acceptance_doc)
+    errors.extend(acceptance_errors)
+    acceptance_valid = not acceptance_errors
+    checks["formal_acceptance_dec_102"] = acceptance_valid
     expected_statuses = {
-        "RR-T04-REV-01": "OPEN",
+        "RR-T04-REV-01": EXPECTED_OBLIGATION_STATUSES[ACCEPTANCE_OBLIGATION_ID],
         "RR-T04-CTV-01": "OPEN_UNVERIFIED_IN_PRODUCTION",
         "GATE-REL-07": "BLOCKED",
         # P10 supply-chain downstream obligations (SC-01..03): recorded
@@ -2010,9 +2113,9 @@ def run_checks() -> tuple[dict[str, Any], list[str]]:
     for oid, want_status in expected_statuses.items():
         if obligations.get(oid) != want_status:
             errors.append(f"residual ledger {oid}={obligations.get(oid)} != {want_status}")
-    if findings_doc.get("rr_t04_rev_01_status") != "OPEN":
-        errors.append("findings ledger rr_t04_rev_01_status != OPEN")
-    if trace.get("rr_t04_rev_01_status") != "OPEN" or trace.get("rr_t04_ctv_01_status") != "OPEN_UNVERIFIED_IN_PRODUCTION" or trace.get("gate_rel_07_status") != "BLOCKED":
+    if findings_doc.get("rr_t04_rev_01_status") != obligations.get(ACCEPTANCE_OBLIGATION_ID):
+        errors.append("findings ledger rr_t04_rev_01_status != residual ledger RR-T04-REV-01 status (DEC-102)")
+    if trace.get("rr_t04_rev_01_status") != obligations.get(ACCEPTANCE_OBLIGATION_ID) or trace.get("rr_t04_ctv_01_status") != "OPEN_UNVERIFIED_IN_PRODUCTION" or trace.get("gate_rel_07_status") != "BLOCKED":
         errors.append("validation-summary assurance statuses drifted from ledgers")
     # P14-01: audited_review_findings_logged is strict-int checked via
     # check_summary_trace_counts below (added to expected_trace); the
@@ -2049,10 +2152,9 @@ def run_checks() -> tuple[dict[str, Any], list[str]]:
             for _x in _r.get(id_field) or []:
                 _seen.add(str(_x))
         return len(_seen)
-    _premature = sum(
-        1 for _o in residual_rows
-        if _o.get("status") not in ("OPEN", "OPEN_UNVERIFIED_IN_PRODUCTION", "BLOCKED")
-    )
+    _premature = unauthorized_closures(residual_rows, acceptance_valid)
+    if _premature != 0:
+        errors.append(f"unauthorized (premature) obligation closures detected: {_premature} (DEC-102 guard)")
     report_rows = report.get("vectors") or [] if isinstance(report, dict) else []
     # P14-01/O-1: trace leaf expectations reuse the strict sums (invalid
     # leaf entries contribute 0 here and are already reported above).
@@ -2108,6 +2210,8 @@ def run_checks() -> tuple[dict[str, Any], list[str]]:
     # P14-01: strict-int surviving count via the shared helper.
     hgrm_doc = docs.get("historical-gap-reassessment-matrix") or {}
     errors.extend(check_forensic_record(hgrm_doc.get("forensic_search_record")))
+    if hgrm_doc.get("rr_t04_rev_01_status") != obligations.get(ACCEPTANCE_OBLIGATION_ID):
+        errors.append("reassessment matrix rr_t04_rev_01_status != residual ledger RR-T04-REV-01 status (DEC-102)")
 
     # RA-04: AF/RA disposition sets are DERIVED from the ledger prefixes and
     # must agree across ledger, DOC-15 §6/§7, and checkpoint dispositions.
@@ -2133,6 +2237,14 @@ def run_checks() -> tuple[dict[str, Any], list[str]]:
         gov = (checkpoint_doc.get(block_name, {}) or {}).get("governance_invariants", {}) or {}
         if gov.get("rr_t04_rev_01_status") not in (None, "OPEN"):
             errors.append(f"checkpoint {block_name} governance: rr_t04_rev_01_status must remain OPEN")
+    # DEC-102: historical blocks above keep their at-the-time OPEN
+    # snapshots (immutable history). Only the acceptance block may
+    # record the closed status, and only with TEEP-05 still not started.
+    _acc_gov = (checkpoint_doc.get("pass_18_formal_acceptance_dec_102", {}) or {}).get("governance_invariants", {}) or {}
+    if _acc_gov.get("rr_t04_rev_01_status") != ACCEPTANCE_CLOSED_STATUS:
+        errors.append("checkpoint pass_18_formal_acceptance_dec_102 governance: rr_t04_rev_01_status != DEC-102 closed status")
+    if _acc_gov.get("teep05_started") is not False:
+        errors.append("checkpoint pass_18_formal_acceptance_dec_102 governance: teep05_started must be false (DEC-102 does not start TEEP-05)")
     checks["af_findings"] = len(ledger_af)
     checks["ra_findings"] = len(ledger_ra)
 
@@ -2487,6 +2599,48 @@ def run_self_tests() -> dict[str, bool]:
     _rep3 = copy.deepcopy(_rep1); _rep3["vectors"][0]["expected_output_key_count"] = 9
     _d3, _e3 = check_report_register_consistency(_rep3, _reg1)
     results["register_consistency_keycount_rejected"] = any("expected_output_key_count" in _e for _e in _e3)
+
+    # DEC-102 self-tests: formal-acceptance record guard + closure counter.
+    _good_acceptance = {
+        "decision": ACCEPTANCE_DECISION,
+        "independent_audit": {
+            "verdict": "APPROVE",
+            "audited_commit": ACCEPTANCE_AUDITED_COMMIT,
+            "report_sha256": ACCEPTANCE_REPORT_SHA256,
+        },
+        "authorization": {"mac_t04_12_dec101_reading_confirmed": True},
+        "mandatory_criterion_dispositions": [
+            {"id": f"COND-{i}", "disposition": "MET"} for i in range(1, 7)
+        ],
+        "mac_dispositions": [
+            {"id": f"MAC-T04-{i:02d}", "disposition": "MET"} for i in range(1, 13)
+        ],
+        "closure": {
+            "obligation_id": ACCEPTANCE_OBLIGATION_ID,
+            "to_status": ACCEPTANCE_CLOSED_STATUS,
+        },
+        "preserved_invariants": {
+            "findings_logged": 77,
+            "assurance_obligations_total": 106,
+        },
+    }
+    results["acceptance_record_valid_accepted"] = len(check_formal_acceptance(_good_acceptance)) == 0
+    _abad = copy.deepcopy(_good_acceptance); _abad["independent_audit"]["verdict"] = "REQUEST_CHANGES"
+    results["acceptance_wrong_verdict_rejected"] = any("verdict" in _e for _e in check_formal_acceptance(_abad))
+    _abad = copy.deepcopy(_good_acceptance); _abad["independent_audit"]["report_sha256"] = "0" * 64
+    results["acceptance_wrong_sha256_rejected"] = any("SHA-256" in _e for _e in check_formal_acceptance(_abad))
+    _abad = copy.deepcopy(_good_acceptance); _abad["independent_audit"]["audited_commit"] = "0" * 40
+    results["acceptance_wrong_commit_rejected"] = any("audited_commit" in _e for _e in check_formal_acceptance(_abad))
+    results["acceptance_missing_record_rejected"] = len(check_formal_acceptance(None)) > 0
+    _abad = copy.deepcopy(_good_acceptance); _abad["authorization"]["mac_t04_12_dec101_reading_confirmed"] = False
+    results["acceptance_mac12_reading_missing_rejected"] = any("MAC-T04-12" in _e for _e in check_formal_acceptance(_abad))
+    results["authorized_closure_not_premature"] = unauthorized_closures(
+        [{"id": ACCEPTANCE_OBLIGATION_ID, "status": ACCEPTANCE_CLOSED_STATUS},
+         {"id": "RR-T04-CTV-01", "status": "OPEN_UNVERIFIED_IN_PRODUCTION"}], True) == 0
+    results["closed_without_acceptance_is_premature"] = unauthorized_closures(
+        [{"id": ACCEPTANCE_OBLIGATION_ID, "status": ACCEPTANCE_CLOSED_STATUS}], False) == 1
+    results["other_obligation_closure_is_premature"] = unauthorized_closures(
+        [{"id": "RR-T04-CTV-01", "status": ACCEPTANCE_CLOSED_STATUS}], True) == 1
 
     global DATA_ROOT
     saved_root = DATA_ROOT

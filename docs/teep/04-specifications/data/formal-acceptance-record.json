@@ -1,0 +1,114 @@
+{
+  "record_id": "TEEP04-FORMAL-ACCEPTANCE-DEC-102",
+  "decision": "DEC-102",
+  "mission": "TEEP-04",
+  "record_type": "FORMAL_SPECIFICATION_ACCEPTANCE_AND_INTEGRATION",
+  "independent_audit": {
+    "pass": 18,
+    "title": "Pass 18 Comprehensive Independent Specification & Assurance Re-Audit",
+    "verdict": "APPROVE",
+    "audited_commit": "cc6bedb7a0d2eeba61d57634fcb77a0e0081407c",
+    "audited_commit_subject": "test(teep-04): land PG16-regenerated artifacts (77 findings) (Pass 17)",
+    "previous_audited_commit": "3ce0f195f90c9383ec274aa838451b6ee26fc610",
+    "protected_main": "032e7d5d742134833abd0eb85aa262da8ea39d69",
+    "report_sha256": "06901213f610f0e3eb61b706df790d6ece928f16c32f2c69a4b4ae21164626d5",
+    "report_bytes": 102146,
+    "report_lines": 349,
+    "evidence_location": "/home/ubuntu/tanpopo-audit/evidence-pass18/",
+    "scripts_location": "/home/ubuntu/tanpopo-audit/scripts-pass18/",
+    "independence": "Fresh-context single-writer auditor on qualified VPS host vmi2944619 (ZERO SUBAGENTS): fresh clone at the exact audited commit, dedicated PostgreSQL 16.16 container (port 55490), auditor-built recomputation/inventory/adversarial probes. Pass 17 implementer containers untouched; Multica PostgreSQL untouched. Verdict rests on the auditor's own execution, not on CI PASS or implementer reports."
+  },
+  "authorization": {
+    "founder_decision": "APPROVE TEEP-04 Comprehensive Specification Engineering; confirm the MAC-T04-12 reading under the DEC-101 scoped security-maintenance exception; authorize formal acceptance, RR-T04-REV-01 closure, the DEC-102 governance record, and integration of PR #53 into protected main under DEC-099.",
+    "coordinator_decision": "APPROVE, based on Pass 18 independent audit results and direct verification of the exact GitHub commit, required CI checks, historical evidence preservation and governance status.",
+    "mac_t04_12_dec101_reading_confirmed": true,
+    "authorization_date": "2026-12-11",
+    "scope_boundary": "Formal acceptance and integration only. Not a new remediation pass; not TEEP-05 implementation. TEEP-05 remains not started pending separate Founder authorization."
+  },
+  "mandatory_criterion_dispositions": [
+    {
+      "id": "COND-1",
+      "criterion": "All P12/P14/P16 findings and prior remediations independently re-audited and confirmed closed at the mechanism",
+      "disposition": "MET",
+      "evidence": "Pass 18 sections 5 and 10: P12-01..04 and P14-01 re-confirmed; P16-01..03 confirmed closed at the mechanism in both layers (gate + validator) by three-layer adversarial probes."
+    },
+    {
+      "id": "COND-2",
+      "criterion": "No specification/contract data defect remains",
+      "disposition": "MET",
+      "evidence": "Pass 18 section 3 independent recomputation (RECOMPUTE_FAILS empty); canonical table count 129 by three independent anchors; contracts unchanged by the Pass 17 delta."
+    },
+    {
+      "id": "COND-3",
+      "criterion": "No gate-blocking defect in verification infrastructure or evidence-model claims remains",
+      "disposition": "MET",
+      "evidence": "Pass 18 sections 9 and 10.4: independent declared-surface inventory found no derived-count surface outside a verification layer; no degenerate fallback or silent skip at current-contract assurance surfaces; DEC-101 text and byte-exact mechanism now agree."
+    },
+    {
+      "id": "COND-4",
+      "criterion": "MAC-T04 statuses are truthful",
+      "disposition": "MET",
+      "evidence": "Pass 18 section 8: 12/12 MAC-T04 met in substance and evidence chain with MAC-T04-12 read under the DEC-101 amendment; the reading is confirmed by Founder & Coordinator sign-off in this record."
+    },
+    {
+      "id": "COND-5",
+      "criterion": "5-dimension reassessment and forensic non-fabrication hold",
+      "disposition": "MET",
+      "evidence": "Pass 18 section 7: five unrecoverable transcript items preserved unrecovered and never fabricated; reassessment compensated by fresh execution; forensic artifacts verified only at recorded-value level against golden pins anchored to DOC-15 section 3.1 and git history."
+    },
+    {
+      "id": "COND-6",
+      "criterion": "Stage and containment invariants hold",
+      "disposition": "MET",
+      "evidence": "Pass 18 sections 1, 8 (MAC-T04-12) and 15: execution stopped at the TEEP-04 gate, 47 TP-IMP units unchanged, TEEP-05 not started, GATE-REL-07 BLOCKED, PR #53 unmerged at audit time, no tags or releases, DEC-100 identity on every PR commit."
+    }
+  ],
+  "mac_dispositions": [
+    {"id": "MAC-T04-01", "disposition": "MET", "note": "100% bidirectional SCEN-E coverage; canonical_sql_table_count=129 verified by three anchors."},
+    {"id": "MAC-T04-02", "disposition": "MET", "note": "SPEC-RECON-01..05 closure; full numeric trace block gate-recomputed in Pass 17/18."},
+    {"id": "MAC-T04-03", "disposition": "MET", "note": "Live dual-engine 129==129 parity, FORCE RLS, zero non-RLS/direct witness writes."},
+    {"id": "MAC-T04-04", "disposition": "MET", "note": "DB-boundary witness crypto executed live in dual locale; collation pair false|true measured."},
+    {"id": "MAC-T04-05", "disposition": "MET", "note": "OpenAPI 3.1 compilation (389+107 ops) in fresh validator run."},
+    {"id": "MAC-T04-06", "disposition": "MET", "note": "126/126 frozen RC9 proto tags preserved; 5 JSON Schemas Ajv positive+negative proofs."},
+    {"id": "MAC-T04-07", "disposition": "MET", "note": "visual_identity_locked=false schema const verified; TDS Wave W5B untouched."},
+    {"id": "MAC-T04-08", "disposition": "MET", "note": "61/61 executed, 301/301 sensitive leaves, zero exceptions/drift; dual=14 under explicit golden."},
+    {"id": "MAC-T04-09", "disposition": "MET", "note": "480 verbatim ACs, 77-finding ledger, forensic 0-surviving record, 5-dimension matrix; transcript gaps preserved unrecovered."},
+    {"id": "MAC-T04-10", "disposition": "MET", "note": "Hermetic reproducibility; PG17/no-ICU/NodeWorker negative branches exercised live; CI Stage 2 green at exact SHA."},
+    {"id": "MAC-T04-11", "disposition": "MET", "note": "DEC-100 git identity on 28/28 PR commits; rulesets active; PR #53 OPEN/CLEAN at audit time."},
+    {"id": "MAC-T04-12", "disposition": "MET_UNDER_DEC_101_READING_CONFIRMED", "note": "Stage-gate containment as amended by DEC-101: exactly two byte-exact pin files may differ from anchor 032e7d5d; Founder & Coordinator confirm this reading at sign-off."}
+  ],
+  "closure": {
+    "obligation_id": "RR-T04-REV-01",
+    "from_status": "OPEN",
+    "to_status": "CLOSED_BY_DEC_102_FORMAL_ACCEPTANCE",
+    "scope": "Closes only the independent-review obligation for the TEEP-04 specification package at cc6bedb7, on the strength of the Pass 18 APPROVE verdict and this formal Founder & Coordinator acceptance. The five historical transcript gaps remain unrecovered by design (compensated by the 5-dimension reassessment); closure accepts that reassessment in place of verbatim transcripts and does not claim transcript recovery.",
+    "guard": "The closed status is valid only while this record verifies against its golden identity (DEC-102, APPROVE, audited commit cc6bedb7, report SHA-256 06901213) in both the hermetic gate and the PostgreSQL validator. Any other obligation leaving its open status is an unauthorized (premature) closure and fails closed."
+  },
+  "preserved_open_obligations": [
+    {"id": "RR-T04-CTV-01", "status_preserved": "OPEN_UNVERIFIED_IN_PRODUCTION"},
+    {"id": "RR-T04-SC-01", "status_preserved": "OPEN"},
+    {"id": "RR-T04-SC-02", "status_preserved": "OPEN"},
+    {"id": "RR-T04-SC-03", "status_preserved": "OPEN"},
+    {"id": "GATE-REL-07", "status_preserved": "BLOCKED"}
+  ],
+  "non_blocking_observations": [
+    {"id": "O-1", "summary": "Checkpoint companions in remediation-progress-checkpoint.json remain descriptive metadata without recomputation; spot-checked true at cc6bedb7. If a companion is ever used as closure basis it must first be promoted to a golden/recomputed surface."},
+    {"id": "O-2", "summary": "Pass 18 auditor script defects in early recompute runs were corrected and re-run transparently; no conclusion rests on the erroneous runs. First PG16 container attempt collided with the implementer port 55480 and was moved to 55490 without touching the implementer container."},
+    {"id": "O-3", "summary": "govulncheck classifies GO-2026-7038 under Module Results while governance prose says package-level imported-not-called; substance identical (0 reachable/called, disclosed, never suppressed). Wording to be synced opportunistically; historical records not rewritten for it."},
+    {"id": "O-4", "summary": "CTV business numerics accept integral floats at representation level while fractional values are rejected; values remain protected by live execution equality plus JSON/CSV parity. Correct boundary between derived counts and business data."},
+    {"id": "O-5", "summary": "Dockerfile pin e48d0fb2 is an OCI index digest; CI OCI build green at the exact audited SHA confirms the pinned build path. No action required."}
+  ],
+  "preserved_invariants": {
+    "findings_logged": 77,
+    "historical_checkpoints_preserved": 25,
+    "checkpoints_total_after_append": 26,
+    "assurance_obligations_total": 106,
+    "production_runtime_ctv_verified": "0/61",
+    "production_runtime_ac_verified": "0/480",
+    "tp_imp_units": 47,
+    "teep05_started": false,
+    "gate_rel_07": "BLOCKED",
+    "tags": 0
+  },
+  "register_label_decision": "Historical finding rows and their resolution_status labels (including *_PENDING_INDEPENDENT_REAUDIT) are preserved byte-identical. The current accepted disposition (Pass 18 confirms P12/P14/P16 mechanisms closed; TEEP-04 gate approved) is recorded in this record and DOC-15 section 13 rather than by rewriting historical register rows. Historical records remain distinguishable from the current accepted disposition."
+}

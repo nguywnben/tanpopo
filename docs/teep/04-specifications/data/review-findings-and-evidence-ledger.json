@@ -1,7 +1,7 @@
 {
   "mission": "TEEP-04",
   "remediation_ref": "GPT6-LUNA-T04-03, AUDIT-P5-01..04, AUDIT-P6-01..02 & AUDIT-PV71-01..03 (Historical Review Lineage, Non-Fabrication Integrity, Pass-7 Harness Hardening & Pass-7.1 Targeted Remediation)",
-  "rr_t04_rev_01_status": "OPEN",
+  "rr_t04_rev_01_status": "CLOSED_BY_DEC_102_FORMAL_ACCEPTANCE",
   "verified_git_checkpoints": [
     {
       "commit_sha": "ac9ae87a68f095203de82968ac5d08729e33a531",
@@ -151,6 +151,12 @@
       "commit_sha": "3ce0f195f90c9383ec274aa838451b6ee26fc610",
       "role": "TEEP_04_PASS_16_REAUDIT_TARGET",
       "description": "Pass-16 comprehensive independent specification & assurance re-audit target on develop (DEC-101 security-maintenance delta) audited by the Pass 16 Independent Re-Audit (verdict REQUEST_CHANGES: P16-01 LOW evidence surfaces verified at neither layer, P16-02 NIT degenerate five-way dual golden lookup, P16-03 NIT byte-exact wording vs line-exact DEC-101 mechanism; zero specification/contract data defects; RR-T04-REV-01 OPEN)",
+      "reachable_from_head": true
+    },
+    {
+      "commit_sha": "cc6bedb7a0d2eeba61d57634fcb77a0e0081407c",
+      "role": "TEEP_04_PASS_18_FORMAL_ACCEPTANCE_TARGET",
+      "description": "Pass-17 remediation commit audited by the Pass 18 Comprehensive Independent Specification & Assurance Re-Audit (verdict APPROVE: zero gate-blocking defects; twelve MAC-T04 met under the DEC-101 MAC-T04-12 reading; RR-T04-REV-01 closed by DEC-102 formal acceptance; GATE-REL-07 BLOCKED)",
       "reachable_from_head": true
     }
   ],

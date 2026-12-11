@@ -1010,12 +1010,12 @@
       "id": "RR-T04-REV-01",
       "category": "INDEPENDENT_REVIEW_OBLIGATION",
       "severity": "HIGH",
-      "status": "OPEN",
+      "status": "CLOSED_BY_DEC_102_FORMAL_ACCEPTANCE",
       "epistemic_class": "POST_REMEDIATION_SELF_VERIFIED_ONLY",
       "title": "Independent fresh-context post-remediation re-verification of TEEP-04 specification & contract deltas (GPT6-LUNA-T04-01..04, AUDIT-P5-01..04 Pass-6 systemic temporal/crypto/locale/conformance remediation, and 5-dimension reassessment of unrecovered pre-compaction transcripts)",
-      "baseline_evidence": "Independent GPT-6 Luna audits (at 680a5701, fb11ac04, and 505de1bd) returned REQUEST_CHANGES; 5 pre-compaction subagent transcript items remain permanently absent on disk post-compaction (CRITICAL-03, REQ-03, REQ-04, OPT-02, OPT-03 — recorded transparently in DOC-15 without fabrication and covered by a full 5-dimension Carbon reassessment); Pass-6 systemic remediation executed sequentially by Carbon only per Founder directive.",
-      "target_specification_coverage": "All remediations programmatically verified via hermetic multi-locale validate_teep04.py (dual LC_COLLATE=C & en_US.UTF-8 PG16 + authoritative db_unix_now_ms() + private bounded tanpopo.ed25519_* + SHA-256 caller preimage + FORCE RLS + SQLite 3 STRICT + Ajv 2020-12 + openapi-typescript + 61/61 execution-traced conformance vectors & 301/301 counterfactual leaf perturbations); independent fresh-context re-audit remains REQUIRED before TEEP-04 gate approval / TEEP-05 intake.",
-      "required_verification_gate": "TEEP-04 Specification Review Gate Independent Re-Audit"
+      "baseline_evidence": "Independent GPT-6 Luna audits (at 680a5701, fb11ac04, and 505de1bd) returned REQUEST_CHANGES; 5 pre-compaction subagent transcript items remain permanently absent on disk post-compaction (CRITICAL-03, REQ-03, REQ-04, OPT-02, OPT-03 — recorded transparently in DOC-15 without fabrication and covered by a full 5-dimension Carbon reassessment); Pass-6 systemic remediation executed sequentially by Carbon only per Founder directive. Closure (DEC-102 formal acceptance, 2026-12-11): independent Pass 18 re-audit at cc6bedb7a0d2eeba61d57634fcb77a0e0081407c returned APPROVE (audit report SHA-256 06901213f610f0e3eb61b706df790d6ece928f16c32f2c69a4b4ae21164626d5); Founder & Coordinator sign-off recorded in data/formal-acceptance-record.json.",
+      "target_specification_coverage": "All remediations programmatically verified via hermetic multi-locale validate_teep04.py (dual LC_COLLATE=C & en_US.UTF-8 PG16 + authoritative db_unix_now_ms() + private bounded tanpopo.ed25519_* + SHA-256 caller preimage + FORCE RLS + SQLite 3 STRICT + Ajv 2020-12 + openapi-typescript + 61/61 execution-traced conformance vectors & 301/301 counterfactual leaf perturbations); independent fresh-context re-audit completed in Pass 18 (APPROVE at cc6bedb7) and this obligation closed by DEC-102 formal acceptance; TEEP-05 intake still requires separate Founder authorization.",
+      "required_verification_gate": "TEEP-04 Specification Review Gate Independent Re-Audit - COMPLETED Pass 18 APPROVE (cc6bedb7); closure by DEC-102 Formal Acceptance"
     },
     {
       "id": "RR-T04-CTV-01",
