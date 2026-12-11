@@ -24,7 +24,7 @@ To report a suspected vulnerability privately:
 ## Supported Release Branches & Toolchain Baseline
 
 - **Active Development:** `main` (release-gated trunk) and `develop`.
-- **Minimum Go Toolchain:** Go **`1.26.11+`** recommended for builds (`govulncheck` stdlib CVE clean baseline per [`docs/security/pentest-v1.0-remediation-report.md`](./docs/security/pentest-v1.0-remediation-report.md)).
+- **Minimum Go Toolchain:** Go **`1.26.12+`** recommended for builds (`govulncheck` stdlib CVE clean baseline per [`docs/security/pentest-v1.0-remediation-report.md`](./docs/security/pentest-v1.0-remediation-report.md)).
 - **Web Console Supply Chain:** Dependencies are pinned via `web/console/package-lock.json` and installed with `npm ci --ignore-scripts`.
 
 ---

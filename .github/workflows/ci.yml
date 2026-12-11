@@ -31,10 +31,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - name: Setup Go 1.24
+      - name: Setup Go 1.26.12
         uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
-          go-version: "1.26.x"
+          go-version: "1.26.12"
           cache-dependency-path: |
             go.mod
             tools/spikes/go.mod
@@ -95,10 +95,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - name: Setup Go 1.24
+      - name: Setup Go 1.26.12
         uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
-          go-version: "1.26.x"
+          go-version: "1.26.12"
           cache-dependency-path: go.mod
 
       - name: Setup Node.js 22
@@ -275,10 +275,10 @@ jobs:
           # unreachable and the consistency gate fails closed.
           fetch-depth: 0
 
-      - name: Setup Go 1.24
+      - name: Setup Go 1.26.12
         uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
-          go-version: "1.26.x"
+          go-version: "1.26.12"
           cache-dependency-path: go.mod
 
       - name: Setup Node.js 22

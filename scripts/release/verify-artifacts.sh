@@ -7,6 +7,10 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT_DIR"
 
+# Deterministic patched toolchain (GO-2026-7037/7039/7049/7051/7052 fixed in go1.26.12):
+# force the exact release-line toolchain for builds, SBOMs and govulncheck alike.
+export GOTOOLCHAIN=go1.26.12
+
 require() {
   if ! command -v "$1" >/dev/null 2>&1; then
     echo "required release verification tool is missing: $1" >&2
