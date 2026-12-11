@@ -24,7 +24,7 @@ To report a suspected vulnerability privately:
 ## Supported Release Branches & Toolchain Baseline
 
 - **Active Development:** `main` (release-gated trunk) and `develop`.
-- **Minimum Go Toolchain:** Go **`1.26.12+`** recommended for builds (`govulncheck` stdlib CVE clean baseline per [`docs/security/pentest-v1.0-remediation-report.md`](./docs/security/pentest-v1.0-remediation-report.md)).
+- **Minimum Go Toolchain:** Go **`1.26.12+`** minimum for builds, with **`golang.org/x/net v0.64.0`** (`DEC-101`). Run `govulncheck` against the current Go vulnerability database for every release candidate and read the result at the correct level: on `go1.26.12` + `x/net v0.64.0` the 2026-12-10 database snapshot reports **`0` reachable/called findings** (`GO-2026-7051`/`7052` fixed), with `GO-2026-7038` (`encoding/json/v2` decoder-error memory exhaustion, fixed only in `go1.27.5`, which is not adopted) remaining as **1 package-level imported-not-called** stdlib finding — disclosed, never suppressed. Point-in-time historical scans such as [`docs/security/pentest-v1.0-remediation-report.md`](./docs/security/pentest-v1.0-remediation-report.md) (Go `1.26.11` era, database of that date) describe that scan only and must not be read as current clearance; a scanner PASS alone is never proof that every imported dependency is vulnerability-free.
 - **Web Console Supply Chain:** Dependencies are pinned via `web/console/package-lock.json` and installed with `npm ci --ignore-scripts`.
 
 ---

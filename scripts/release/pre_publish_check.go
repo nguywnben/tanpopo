@@ -435,6 +435,9 @@ func printTextReport(w io.Writer, r *PrePublishReport) {
 }
 
 // CheckMinGoToolchainVersion enforces >= go1.26.12 (eliminating 41 Go <=1.26.0 stdlib CVEs and GO-2026-7037/7039/7049/7051/7052).
+// GO-2026-7038 (encoding/json/v2) has no go1.26.x fix in the Go vulnerability
+// database (fixed go1.27.5) and remains a package-level finding on go1.26.12;
+// it is disclosed in SECURITY.md / DEC-101, not suppressed.
 func CheckMinGoToolchainVersion(version string) error {
 	trimmed := strings.TrimSpace(version)
 	trimmed = strings.TrimPrefix(trimmed, "go")
