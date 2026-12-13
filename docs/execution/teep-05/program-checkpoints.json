@@ -98,6 +98,36 @@
       "verdict_sha256": "839cbb101e5e9b150cb0a1ccf2d29fa38c179c815d0e93b54ac51add9009157a",
       "read_only_attestation": true,
       "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-DEC106-AMEND-CR",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "verdict": "APPROVE",
+      "reviewed_sha": "eb4518a6bf2309acda90c923e17ab5b87fb3f479",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-84",
+      "multica_comment_id": "01a2708e-5ab5-7d64-b87a-d2936556d884",
+      "verdict_sha256": "bdac6e83a839607d6eec6a9fb17c900a83022056ca449d742688736419a1afa6",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-DEC106-AMEND-SA",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "verdict": "APPROVE",
+      "reviewed_sha": "eb4518a6bf2309acda90c923e17ab5b87fb3f479",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-84",
+      "multica_comment_id": "01a27094-96ff-7815-9a08-9fc0dc0afd69",
+      "verdict_sha256": "3da27e63dbf88d676ca72fd27a2735d5e257c8e5727ced555407c683cb1f83c0",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
     }
   ],
   "program_findings": [
@@ -131,6 +161,13 @@
       "code_reviewer_review_id": "REV-S3-AMEND-CR",
       "security_auditor_review_id": "REV-S3-AMEND-SA",
       "reason": "Normalize active-validator fixture seed (build_pristine/_normalize_seed) to the pristine PENDING baseline; test harness only, no assertion removed or loosened, validator source and qualification records untouched"
+    },
+    {
+      "amendment_id": "DEC-106-NATIVE-MULTICA",
+      "commit_sha": "eb4518a6bf2309acda90c923e17ab5b87fb3f479",
+      "code_reviewer_review_id": "REV-DEC106-AMEND-CR",
+      "security_auditor_review_id": "REV-DEC106-AMEND-SA",
+      "reason": "DEC-106 native Multica cutover C_dec106: lossless v1-to-v2 sharding of execution state, hardened multi-slice validator v2 (no check weakened), dual-workflow [main, develop] triggers with strict Step D and main-only provenance guards, DEC-106 governance across 6 docs"
     }
   ]
 }
