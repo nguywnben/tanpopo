@@ -250,8 +250,21 @@ jobs:
     name: Stage 2 — Dual-DB PostgreSQL 16+ & CT-32 Parity
     runs-on: ubuntu-24.04
     needs: [stage0-contract-floor-supply-chain]
-    timeout-minutes: 10
+    timeout-minutes: 20
     services:
+      postgres-teep04:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: tanpopo_pg_admin
+          POSTGRES_DB: postgres
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d postgres"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
       postgres:
         image: postgres:16-alpine
         env:
@@ -291,6 +304,34 @@ jobs:
       - name: Install Web Console and MCP reference-client test dependencies
         working-directory: web/console
         run: npm ci --ignore-scripts
+
+      - name: Materialize Hermetic DEC-102 (784a0c8e) Node Tooling Cache
+        id: teep04-nm-key
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/tanpopo-teep04-node-modules
+          git show 784a0c8e6f98ce467b1d809bec3e9aad6a0d2207:web/console/package.json > /tmp/tanpopo-teep04-node-modules/package.json
+          git show 784a0c8e6f98ce467b1d809bec3e9aad6a0d2207:web/console/package-lock.json > /tmp/tanpopo-teep04-node-modules/package-lock.json
+          echo "key=tanpopo-teep04-nm-$(sha256sum /tmp/tanpopo-teep04-node-modules/package-lock.json | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore Hermetic DEC-102 (784a0c8e) Node Tooling Cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: /tmp/tanpopo-teep04-node-modules/node_modules
+          key: ${{ steps.teep04-nm-key.outputs.key }}
+
+      - name: Populate Hermetic DEC-102 (784a0c8e) Node Tooling Cache On Miss
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ ! -f /tmp/tanpopo-teep04-node-modules/node_modules/openapi-typescript/bin/cli.js ]; then
+            npm ci --ignore-scripts --prefix /tmp/tanpopo-teep04-node-modules
+          fi
+          test -f /tmp/tanpopo-teep04-node-modules/node_modules/openapi-typescript/bin/cli.js
+          test -d /tmp/tanpopo-teep04-node-modules/node_modules/js-yaml
+          test -d /tmp/tanpopo-teep04-node-modules/node_modules/ajv
+          test -d /tmp/tanpopo-teep04-node-modules/node_modules/ajv-formats
 
       - name: Provision Non-Privileged PostgreSQL Role & Test Database
         run: |
@@ -345,21 +386,34 @@ jobs:
           go tool cover -func=pg-storage.cov | awk '/^total:/ {pct=$NF; sub(/%/,"",pct); if (pct+0 < 85.0) { printf "postgres storage coverage %.1f%% < 85.0%%\n", pct; exit 1 }}'
           go test -v -race ./internal/finops/ledger/... ./internal/security/audit/... ./internal/security/vault/... ./internal/ops/migrate/... ./internal/ops/upgrade/... ./internal/cli/support/... ./internal/cli/ops/... ./internal/cli/admin/... ./internal/cluster/valkey/... ./internal/config/snapshot/... ./internal/iam/vkey/... ./internal/iam/auth/... ./internal/iam/bootstrap/... ./internal/policy/engine/... ./internal/provider/catalog/... ./internal/admin/http/... ./cmd/tanpopo/...
 
-      - name: Verify TEEP-04 Specification Contracts, Dual-Engine DDL, RLS & Conformance Oracles
+      - name: Verify Historical Checkpoint Reproducibility & Frozen-Corpus Immutability (Step A)
         env:
           PYTHONDONTWRITEBYTECODE: "1"
-          TANPOPO_TEEP04_PG_ADMIN_DSN: "postgres://postgres:tanpopo_pg_admin@127.0.0.1:5432/postgres?sslmode=disable"
+          TANPOPO_TEEP04_PG_ADMIN_DSN: "postgres://postgres:tanpopo_pg_admin@127.0.0.1:5433/postgres?sslmode=disable"
         run: |
           set -euo pipefail
-          python3 docs/teep/04-specifications/validation/preflight_teep04_environment.py
-          python3 docs/teep/04-specifications/validation/validate_teep04.py --check-summary-sync
-          python3 docs/teep/04-specifications/validation/check_teep04_consistency.py --self-test
-          python3 docs/teep/04-specifications/validation/consistency_e2e_tests.py
+          PYTHONDONTWRITEBYTECODE=1 TANPOPO_TEEP04_PG_ADMIN_DSN="postgres://postgres:tanpopo_pg_admin@127.0.0.1:5433/postgres?sslmode=disable" python3 scripts/validation/verify_historical_checkpoints.py --require-git --teep04-node-modules /tmp/tanpopo-teep04-node-modules/node_modules
 
-      - name: Verify TEEP-05 Implementation Program Contracts, Traceability & Registers
+      - name: Verify Live-HEAD TEEP-04 Consistency & Adversarial E2E Suite (Step B)
         env:
           PYTHONDONTWRITEBYTECODE: "1"
         run: |
           set -euo pipefail
-          python3 docs/planning/teep-05/validation/validate_teep05.py
-          python3 -m unittest docs/planning/teep-05/validation/test_validate_teep05.py
+          PYTHONDONTWRITEBYTECODE=1 python3 docs/teep/04-specifications/validation/check_teep04_consistency.py --self-test
+          PYTHONDONTWRITEBYTECODE=1 python3 docs/teep/04-specifications/validation/consistency_e2e_tests.py
+
+      - name: Verify Hardened TEEP-05 Planning-Baseline Validator & Mutation Suite (Step C)
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          set -euo pipefail
+          PYTHONDONTWRITEBYTECODE=1 python3 docs/planning/teep-05/validation/validate_teep05.py --require-git
+          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest docs/planning/teep-05/validation/test_validate_teep05.py
+
+      - name: Verify Active Implementation Lifecycle Validator & Test Suites (Step D)
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          set -euo pipefail
+          PYTHONDONTWRITEBYTECODE=1 python3 scripts/validation/validate_active_implementation.py --require-git
+          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/validation/test_validate_active_implementation.py scripts/validation/test_verify_historical_checkpoints.py
