@@ -230,7 +230,110 @@ def build_pristine(root: Path) -> str:
     for p in sorted(src_exec.iterdir()):
         if p.is_file():
             shutil.copyfile(p, dst_exec / p.name)
+    _normalize_seed(dst_exec)
     return commit_all(root, "fixture anchor baseline")
+
+
+def _normalize_seed(exec_dir: Path):
+    """Reset copied live ledgers to the pristine PENDING baseline.
+
+    The fixture must stay self-contained at the Section 3 landing
+    state (S3-1 initial bundle semantics) regardless of how far the
+    real program-state has since advanced (e.g. the S3-4 QUALIFIED
+    records reference real-repo SHAs that fixture repos cannot
+    resolve, and seeded transitions/reviews break pre-transition
+    cases). Live qualification records in the real tree are never
+    touched; only the copied fixture seed is normalized. No
+    validator assertion depends on this helper - it only restores
+    the seed the cases were written against (gate/phase/PR nulls,
+    TP-IMP-0048 blocked, zero verified counters, empty review
+    history beyond the four DEC checkpoints)."""
+    def load(name):
+        return json.loads((exec_dir / name).read_text(encoding="utf-8"))
+
+    def save(name, payload):
+        (exec_dir / name).write_text(
+            json.dumps(payload, indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8", newline="\n")
+
+    ps = load("program-state.json")
+    ps["program_phase"] = "SECTION_3_TRANSITION_PENDING_QUALIFICATION"
+    ps["lifecycle_transition_gate"] = {
+        "status": "PENDING_INDEPENDENT_REVIEW", "transition_sha": None,
+        "code_reviewer_review_id": None, "security_auditor_review_id": None,
+        "qualified_at_utc": None, "qualified_by": None}
+    pr = ps.get("cumulative_integration_pr", {})
+    pr.update({"number": None, "url": None, "last_verified_head_sha": None,
+               "last_verified_ci_all_6_green": False, "merged": False,
+               "auto_merge": False, "base_branch": "main",
+               "head_branch": "develop"})
+    ps["cumulative_integration_pr"] = pr
+    ps["active_writer_grant"] = None
+    ps["path_refinements"] = []
+    ps["migration_refinements"] = []
+    ps["boundaries"] = {
+        "visual_identity_locked": False, "gate_rel_07": "BLOCKED",
+        "w5b_started": False, "w6_started": False, "tags_count": 0,
+        "founder_final_acceptance_granted": False}
+    cov = ps.get("verification_coverage", {})
+    for field in ("features_unit_verified", "features_integration_verified",
+                  "features_wave_gate_qualified", "ac_unit_verified",
+                  "ac_integration_verified", "ac_wave_gate_qualified",
+                  "ac_w6_enterprise_certified", "ctv_unit_verified",
+                  "ctv_integration_verified", "ctv_wave_gate_qualified",
+                  "ctv_w6_enterprise_certified"):
+        cov[field] = 0
+    ps["verification_coverage"] = cov
+    for wave, row in (ps.get("waves") or {}).items():
+        row["status"] = (
+            "OUT_OF_SCOPE_UNSTARTED" if wave in ("W5B", "W6")
+            else "AUTHORIZED_AWAITING_TRANSITION_GATE" if wave == "W0"
+            else "AUTHORIZED_BLOCKED_ON_WAVE_DEPS")
+        row["exit_gate_qualified_sha"] = None
+        row["exit_gate_qualified_at_utc"] = None
+    save("program-state.json", ps)
+
+    ledger = load("unit-lifecycle-ledger.json")
+    for u in ledger.get("units", []):
+        n = int(str(u.get("unit_id", "")).split("-")[-1])
+        excluded = n >= 108
+        u.update({
+            "lifecycle_state": ("OUT_OF_SCOPE_UNSTARTED" if excluded
+                                else "AUTHORIZED_BLOCKED_ON_DEPS"),
+            "authorized_scope": not excluded,
+            "authorized_by_dec": None if excluded else "DEC-105",
+            "attempt": 0, "multica_issue_key": None, "multica_issue_id": None,
+            "starting_checkpoint_sha": None, "implementation_sha": None,
+            "qualified_sha": None, "implementer_agent_id": None,
+            "writer_grant_id": None, "verification_status": "NOT_STARTED",
+            "verification_evidence": [], "independent_review_ids": [],
+            "blocker_or_failure": None, "acceptance_authority": None,
+            "accepted_by_role": None, "accepted_comment_id": None,
+            "founder_final_acceptance": False,
+            "w6_production_runtime_certified": False,
+        })
+    save("unit-lifecycle-ledger.json", ledger)
+
+    assurance = load("assurance-disposition-ledger.json")
+    for o in assurance.get("obligations", []):
+        o["active_status"] = o.get("preserved_teep04_status")
+        o["closed_in_w0_w5"] = False
+        o["evidence_records"] = []
+    assurance["premature_closures"] = 0
+    save("assurance-disposition-ledger.json", assurance)
+
+    rl = load("review-and-checkpoint-ledger.json")
+    keep = {"CKPT-DEC-099", "CKPT-DEC-102", "CKPT-DEC-104-PLAN",
+            "CKPT-DEC-104-MERGE"}
+    rl["historical_checkpoints"] = [
+        c for c in rl.get("historical_checkpoints", [])
+        if isinstance(c, dict) and c.get("checkpoint_id") in keep]
+    rl["transitions"] = []
+    rl["reviews"] = []
+    rl["findings"] = []
+    rl["wave_gates"] = []
+    rl["validator_amendments"] = []
+    save("review-and-checkpoint-ledger.json", rl)
 
 
 def _fm_counts() -> dict:
