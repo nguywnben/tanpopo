@@ -74,6 +74,34 @@
       "verdict_sha256": "b8ee6b0cc9aaa1429cce5beeaff214337ee0b94b00d253425f694d6e393ae7fd",
       "read_only_attestation": true,
       "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-S3-AMEND-CR",
+      "unit_id": "TP-IMP-0048",
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "verdict": "APPROVE",
+      "reviewed_sha": "9d710e99bd82b4c86b5cce49066082edb190621e",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-84",
+      "multica_comment_id": "01a26fba-941e-747a-8fd5-0e9bf307aca3",
+      "verdict_sha256": "aeb8d12f8e8bff61707dd7b72f9a787f0b38ce019d15a2efab43821c58604a51",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-S3-AMEND-SA",
+      "unit_id": "TP-IMP-0048",
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "verdict": "APPROVE",
+      "reviewed_sha": "9d710e99bd82b4c86b5cce49066082edb190621e",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-84",
+      "multica_comment_id": "01a26fbd-f82d-7ae3-9cb4-f10b2cb0f977",
+      "verdict_sha256": "839cbb101e5e9b150cb0a1ccf2d29fa38c179c815d0e93b54ac51add9009157a",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
     }
   ],
   "findings": [
@@ -99,5 +127,13 @@
     }
   ],
   "wave_gates": [],
-  "validator_amendments": []
+  "validator_amendments": [
+    {
+      "amendment_id": "S3-FIXTURE-SEED",
+      "commit_sha": "9d710e99bd82b4c86b5cce49066082edb190621e",
+      "code_reviewer_review_id": "REV-S3-AMEND-CR",
+      "security_auditor_review_id": "REV-S3-AMEND-SA",
+      "reason": "Normalize active-validator fixture seed (build_pristine/_normalize_seed) to the pristine PENDING baseline; test harness only, no assertion removed or loosened, validator source and qualification records untouched"
+    }
+  ]
 }
