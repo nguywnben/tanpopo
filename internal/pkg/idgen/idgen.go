@@ -47,6 +47,28 @@ const (
 	PrefixAgent            = "agt"
 	PrefixTask             = "tsk"
 	PrefixOAuthSession     = "oas"
+	// SCEN-E extension prefixes (TEEP-03 DOC-03 component-evolution
+	// row for internal/pkg/{idgen,i18n}: "Add prefixes bat_, fil_,
+	// prm_, evl_, rev_, hld_, spk_, psu_"). Shipped RC9 codes above
+	// are never renamed: TEEP-04 DOC-01 §3.1 lists alternate target
+	// wire codes for some entities (mdl_/dep_/brv_/stl_/lhm_…),
+	// which later units own at their wire surfaces; this registry
+	// keeps the minted RC9 codes for compatibility and adds only
+	// the DOC-03 extension set.
+	PrefixBatchJob         = "bat" // Batch job
+	PrefixStagedFile       = "fil" // Staged file / batch item escrow file
+	PrefixPromptTemplate   = "prm" // Prompt template
+	PrefixEval             = "evl" // Evaluation (suite/run family)
+	PrefixConfigRevision   = "rev" // Config revision (GitOps)
+	PrefixLegalHold        = "hld" // Legal hold matter
+	PrefixFleetSpoke       = "spk" // Fleet spoke
+	PrefixSubjectPseudonym = "psu" // Subject privacy pseudonym
+	// NOTE on "rev": internal/extension/registry mints legacy
+	// extension-revision IDs as "rev_"+hex(sha256) stable IDs. That
+	// pre-existing scheme (outside this package) shares the prefix
+	// string with different encoding; idgen "rev" denotes config
+	// revisions per DOC-01 §3.1. Consumers must namespace by
+	// context - Parse/Valid here only accept the UUIDv7 form.
 )
 
 var canonicalPrefixes = []string{
@@ -55,6 +77,8 @@ var canonicalPrefixes = []string{
 	PrefixLogicalModel, PrefixDeployment, PrefixPolicy, PrefixRoute, PrefixBudget,
 	PrefixReservation, PrefixSettlement, PrefixTrace, PrefixAudit, PrefixKillSwitch,
 	PrefixMCP, PrefixApproval, PrefixWebhook, PrefixAgent, PrefixTask, PrefixOAuthSession,
+	PrefixBatchJob, PrefixStagedFile, PrefixPromptTemplate, PrefixEval,
+	PrefixConfigRevision, PrefixLegalHold, PrefixFleetSpoke, PrefixSubjectPseudonym,
 }
 
 var (
@@ -102,12 +126,12 @@ func NewGenerator(nowFn func() time.Time) *Generator {
 	return &Generator{nowFn: nowFn}
 }
 
-// IsValidPrefix reports whether prefix is one of the 26 canonical domain prefixes.
+// IsValidPrefix reports whether prefix is one of the 35 canonical domain prefixes (27 RC9 + 8 SCEN-E extension).
 func IsValidPrefix(prefix string) bool {
 	return validPrefixSet[prefix]
 }
 
-// AllPrefixes returns a defensive slice of all 26 canonical domain prefixes.
+// AllPrefixes returns a defensive slice of all 35 canonical domain prefixes.
 func AllPrefixes() []string {
 	out := make([]string, len(canonicalPrefixes))
 	copy(out, canonicalPrefixes)
