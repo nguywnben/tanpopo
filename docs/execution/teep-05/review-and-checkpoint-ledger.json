@@ -38,9 +38,66 @@
       "decision": "DEC-104"
     }
   ],
-  "transitions": [],
-  "reviews": [],
-  "findings": [],
+  "transitions": [
+    {
+      "unit_id": "TP-IMP-0048",
+      "from_state": "AUTHORIZED_BLOCKED_ON_DEPS",
+      "to_state": "READY_FOR_EXECUTION",
+      "commit_sha": "4c4a74fc13abef9e50f44754f500cc67f7a2c55e"
+    }
+  ],
+  "reviews": [
+    {
+      "review_id": "REV-S3-CR",
+      "unit_id": "TP-IMP-0048",
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "verdict": "APPROVE",
+      "reviewed_sha": "4c4a74fc13abef9e50f44754f500cc67f7a2c55e",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-84",
+      "multica_comment_id": "01a26f96-0409-790d-971f-602acc6b7c70",
+      "verdict_sha256": "293c86796ef2277ef1b3dc0ab244938b09c9adc7a27f89f97c13117c6236f202",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-S3-SA",
+      "unit_id": "TP-IMP-0048",
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "verdict": "APPROVE",
+      "reviewed_sha": "4c4a74fc13abef9e50f44754f500cc67f7a2c55e",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-84",
+      "multica_comment_id": "01a26f9a-bc86-7bdc-b375-132cf012f71a",
+      "verdict_sha256": "b8ee6b0cc9aaa1429cce5beeaff214337ee0b94b00d253425f694d6e393ae7fd",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    }
+  ],
+  "findings": [
+    {
+      "finding_id": "S3-F1",
+      "unit_id": "TP-IMP-0048",
+      "severity": "BLOCKING",
+      "status": "RESOLVED",
+      "title": "Synthetic-PR effective tip resolved to HEAD^1 (base) instead of HEAD^2 (PR head)",
+      "found_at_sha": "548f6a0acedf220ae244904d5494612332c74111",
+      "remediation_sha": "4c4a74fc13abef9e50f44754f500cc67f7a2c55e",
+      "source_comment_id": "01a26f7b-3fa5-7a65-8658-8e763418591b"
+    },
+    {
+      "finding_id": "S3-F2",
+      "unit_id": "TP-IMP-0048",
+      "severity": "BLOCKING",
+      "status": "RESOLVED",
+      "title": "Ledger SHA fields interpolated into git argv without 40-hex validation",
+      "found_at_sha": "548f6a0acedf220ae244904d5494612332c74111",
+      "remediation_sha": "4c4a74fc13abef9e50f44754f500cc67f7a2c55e",
+      "source_comment_id": "01a26f7b-3fa5-7a65-8658-8e763418591b"
+    }
+  ],
   "wave_gates": [],
   "validator_amendments": []
 }

@@ -27,11 +27,11 @@
       "dependencies": [
         "TP-IMP-0046"
       ],
-      "lifecycle_state": "AUTHORIZED_BLOCKED_ON_DEPS",
+      "lifecycle_state": "READY_FOR_EXECUTION",
       "attempt": 0,
       "multica_issue_key": null,
       "multica_issue_id": null,
-      "starting_checkpoint_sha": null,
+      "starting_checkpoint_sha": "4c4a74fc13abef9e50f44754f500cc67f7a2c55e",
       "implementation_sha": null,
       "qualified_sha": null,
       "implementer_agent_id": null,
