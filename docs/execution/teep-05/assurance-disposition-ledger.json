@@ -1,0 +1,2436 @@
+{
+  "schema": "tanpopo/teep05-assurance-disposition-ledger-v1",
+  "oracle_teep04_ledger_sha": "784a0c8e6f98ce467b1d809bec3e9aad6a0d2207",
+  "oracle_teep05_plan_sha": "57b20aaa57233522eea63be796d2314323629c66",
+  "obligation_count": 106,
+  "premature_closures": 0,
+  "eligibility_class_counts": {
+    "W5B_W6_ONLY_FROZEN_IN_W0_W5": 11,
+    "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT": 88,
+    "PERMANENTLY_BLOCKED_IN_W0_W5": 4,
+    "HISTORICAL_ARCHIVED_CLOSED_DEC_102": 1,
+    "W0_W5_REMEDIABLE_PENDING_FOUNDER_ACCEPTANCE": 2
+  },
+  "obligations": [
+    {
+      "obligation_id": "COND-PO-01",
+      "category": "PRODUCT_OWNER_CONDITION",
+      "severity": "CRITICAL",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Pre-GA Owner Verification Gate",
+      "mapped_units_all": [
+        "TP-IMP-0111",
+        "TP-IMP-0114"
+      ],
+      "mapped_units_w0_w5": [],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0111",
+        "TP-IMP-0114"
+      ],
+      "required_w0_w5_wave_exit_gate": null,
+      "w0_w5_eligibility_class": "W5B_W6_ONLY_FROZEN_IN_W0_W5",
+      "max_allowed_w0_w5_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "COND-PO-02",
+      "category": "PRODUCT_OWNER_CONDITION",
+      "severity": "CRITICAL",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Pre-GA Owner Verification Gate",
+      "mapped_units_all": [
+        "TP-IMP-0052",
+        "TP-IMP-0084",
+        "TP-IMP-0114"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0052",
+        "TP-IMP-0084"
+      ],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0114"
+      ],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0084",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "COND-PO-03",
+      "category": "PRODUCT_OWNER_CONDITION",
+      "severity": "CRITICAL",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Pre-GA Owner Verification Gate",
+      "mapped_units_all": [
+        "TP-IMP-0071",
+        "TP-IMP-0074",
+        "TP-IMP-0114"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0071",
+        "TP-IMP-0074"
+      ],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0114"
+      ],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0074",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "COND-PO-04",
+      "category": "PRODUCT_OWNER_CONDITION",
+      "severity": "CRITICAL",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Pre-GA Owner Verification Gate",
+      "mapped_units_all": [
+        "TP-IMP-0095",
+        "TP-IMP-0101",
+        "TP-IMP-0110",
+        "TP-IMP-0112",
+        "TP-IMP-0114"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0095",
+        "TP-IMP-0101"
+      ],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0110",
+        "TP-IMP-0112",
+        "TP-IMP-0114"
+      ],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0101",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "COND-PO-05",
+      "category": "PRODUCT_OWNER_CONDITION",
+      "severity": "CRITICAL",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Pre-GA Owner Verification Gate",
+      "mapped_units_all": [
+        "TP-IMP-0048",
+        "TP-IMP-0114"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0048"
+      ],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0114"
+      ],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0058",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "DEF-004",
+      "category": "HISTORICAL_QA_DEFECT_PARTIAL",
+      "severity": "MODERATE",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Post-TEEP-05 Regression & E2E Suite",
+      "mapped_units_all": [
+        "TP-IMP-0056",
+        "TP-IMP-0111"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0056"
+      ],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0111"
+      ],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0058",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "DEF-020",
+      "category": "HISTORICAL_QA_DEFECT_PARTIAL",
+      "severity": "MODERATE",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Post-TEEP-05 Regression & E2E Suite",
+      "mapped_units_all": [
+        "TP-IMP-0092",
+        "TP-IMP-0111"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0092"
+      ],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0111"
+      ],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0094",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "DEF-027",
+      "category": "HISTORICAL_QA_DEFECT_PARTIAL",
+      "severity": "MODERATE",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Post-TEEP-05 Regression & E2E Suite",
+      "mapped_units_all": [
+        "TP-IMP-0069",
+        "TP-IMP-0111"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0069"
+      ],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0111"
+      ],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0074",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "DEF-028",
+      "category": "HISTORICAL_QA_DEFECT_PARTIAL",
+      "severity": "MODERATE",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Post-TEEP-05 Regression & E2E Suite",
+      "mapped_units_all": [
+        "TP-IMP-0069",
+        "TP-IMP-0111"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0069"
+      ],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0111"
+      ],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0074",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "DEF-036",
+      "category": "HISTORICAL_QA_DEFECT_PARTIAL",
+      "severity": "LOW",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Post-TEEP-05 Regression & E2E Suite",
+      "mapped_units_all": [
+        "TP-IMP-0088",
+        "TP-IMP-0111"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0088"
+      ],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0111"
+      ],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0094",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "DEF-041",
+      "category": "HISTORICAL_QA_DEFECT_PARTIAL",
+      "severity": "MODERATE",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Post-TEEP-05 Regression & E2E Suite",
+      "mapped_units_all": [
+        "TP-IMP-0080",
+        "TP-IMP-0084",
+        "TP-IMP-0111"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0080",
+        "TP-IMP-0084"
+      ],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0111"
+      ],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0084",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "DEF-043",
+      "category": "HISTORICAL_QA_DEFECT_PARTIAL",
+      "severity": "MODERATE",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Post-TEEP-05 Regression & E2E Suite",
+      "mapped_units_all": [
+        "TP-IMP-0054",
+        "TP-IMP-0111"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0054"
+      ],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0111"
+      ],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0058",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "DEF-044",
+      "category": "HISTORICAL_QA_DEFECT_PARTIAL",
+      "severity": "LOW",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Post-TEEP-05 Regression & E2E Suite",
+      "mapped_units_all": [
+        "TP-IMP-0088",
+        "TP-IMP-0111"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0088"
+      ],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0111"
+      ],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0094",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "DEF-048",
+      "category": "HISTORICAL_QA_DEFECT_PARTIAL",
+      "severity": "HIGH",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Post-TEEP-05 Regression & E2E Suite",
+      "mapped_units_all": [
+        "TP-IMP-0061",
+        "TP-IMP-0066",
+        "TP-IMP-0111"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0061",
+        "TP-IMP-0066"
+      ],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0111"
+      ],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0074",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "DEF-049",
+      "category": "HISTORICAL_QA_DEFECT_PARTIAL",
+      "severity": "LOW",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Post-TEEP-05 Regression & E2E Suite",
+      "mapped_units_all": [
+        "TP-IMP-0054",
+        "TP-IMP-0111"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0054"
+      ],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0111"
+      ],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0058",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "DEF-050",
+      "category": "HISTORICAL_QA_DEFECT_PARTIAL",
+      "severity": "LOW",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Post-TEEP-05 Regression & E2E Suite",
+      "mapped_units_all": [
+        "TP-IMP-0069",
+        "TP-IMP-0111"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0069"
+      ],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0111"
+      ],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0074",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "DEF-060",
+      "category": "HISTORICAL_QA_DEFECT_PARTIAL",
+      "severity": "MODERATE",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Post-TEEP-05 Regression & E2E Suite",
+      "mapped_units_all": [
+        "TP-IMP-0088",
+        "TP-IMP-0111"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0088"
+      ],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0111"
+      ],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0094",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "DEF-072",
+      "category": "HISTORICAL_QA_DEFECT_PARTIAL",
+      "severity": "MAJOR",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Post-TEEP-05 Regression & E2E Suite",
+      "mapped_units_all": [
+        "TP-IMP-0052",
+        "TP-IMP-0056",
+        "TP-IMP-0111"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0052",
+        "TP-IMP-0056"
+      ],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0111"
+      ],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0058",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "DEF-077",
+      "category": "HISTORICAL_QA_DEFECT_PARTIAL",
+      "severity": "MODERATE",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Post-TEEP-05 Regression & E2E Suite",
+      "mapped_units_all": [
+        "TP-IMP-0072",
+        "TP-IMP-0111"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0072"
+      ],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0111"
+      ],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0074",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "DEF-078",
+      "category": "HISTORICAL_QA_DEFECT_PARTIAL",
+      "severity": "MODERATE",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Post-TEEP-05 Regression & E2E Suite",
+      "mapped_units_all": [
+        "TP-IMP-0072",
+        "TP-IMP-0111"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0072"
+      ],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0111"
+      ],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0074",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "DEF-080",
+      "category": "HISTORICAL_DEFECT_REGRESSION_GUARD",
+      "severity": "MODERATE",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Post-TEEP-05 Conformance Gate",
+      "mapped_units_all": [
+        "TP-IMP-0092",
+        "TP-IMP-0111"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0092"
+      ],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0111"
+      ],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0094",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "DEF-081",
+      "category": "HISTORICAL_DEFECT_REGRESSION_GUARD",
+      "severity": "MODERATE",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Post-TEEP-05 Conformance Gate",
+      "mapped_units_all": [
+        "TP-IMP-0050",
+        "TP-IMP-0053",
+        "TP-IMP-0111"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0050",
+        "TP-IMP-0053"
+      ],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0111"
+      ],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0058",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "DEF-082",
+      "category": "HISTORICAL_DEFECT_REGRESSION_GUARD",
+      "severity": "MODERATE",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Post-TEEP-05 Conformance Gate",
+      "mapped_units_all": [
+        "TP-IMP-0053",
+        "TP-IMP-0111"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0053"
+      ],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0111"
+      ],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0058",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "DEF-083",
+      "category": "HISTORICAL_DEFECT_REGRESSION_GUARD",
+      "severity": "MODERATE",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Post-TEEP-05 Conformance Gate",
+      "mapped_units_all": [
+        "TP-IMP-0065",
+        "TP-IMP-0111"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0065"
+      ],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0111"
+      ],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0074",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "DEF-085",
+      "category": "HISTORICAL_DEFECT_REGRESSION_GUARD",
+      "severity": "MODERATE",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Post-TEEP-05 Conformance Gate",
+      "mapped_units_all": [
+        "TP-IMP-0097",
+        "TP-IMP-0101",
+        "TP-IMP-0111"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0097",
+        "TP-IMP-0101"
+      ],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0111"
+      ],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0101",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "DEF-086",
+      "category": "HISTORICAL_DEFECT_REGRESSION_GUARD",
+      "severity": "MODERATE",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Post-TEEP-05 Conformance Gate",
+      "mapped_units_all": [
+        "TP-IMP-0049",
+        "TP-IMP-0051",
+        "TP-IMP-0111"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0049",
+        "TP-IMP-0051"
+      ],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0111"
+      ],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0058",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "FND-001",
+      "category": "FOUNDATIONAL_RISK",
+      "severity": "P0-Blocker",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Post-TEEP-05 Implementation & Runtime Certification",
+      "mapped_units_all": [
+        "TP-IMP-0050",
+        "TP-IMP-0052",
+        "TP-IMP-0058"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0050",
+        "TP-IMP-0052",
+        "TP-IMP-0058"
+      ],
+      "mapped_units_w5b_w6": [],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0058",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "FND-002",
+      "category": "FOUNDATIONAL_RISK",
+      "severity": "P0-Blocker",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Post-TEEP-05 Implementation & Runtime Certification",
+      "mapped_units_all": [
+        "TP-IMP-0050",
+        "TP-IMP-0053",
+        "TP-IMP-0058"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0050",
+        "TP-IMP-0053",
+        "TP-IMP-0058"
+      ],
+      "mapped_units_w5b_w6": [],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0058",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "FND-003",
+      "category": "FOUNDATIONAL_RISK",
+      "severity": "P0-Blocker",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Post-TEEP-05 Implementation & Runtime Certification",
+      "mapped_units_all": [
+        "TP-IMP-0054",
+        "TP-IMP-0058"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0054",
+        "TP-IMP-0058"
+      ],
+      "mapped_units_w5b_w6": [],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0058",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "FND-004",
+      "category": "FOUNDATIONAL_RISK",
+      "severity": "P0-Blocker",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Post-TEEP-05 Implementation & Runtime Certification",
+      "mapped_units_all": [
+        "TP-IMP-0052",
+        "TP-IMP-0060",
+        "TP-IMP-0070",
+        "TP-IMP-0074",
+        "TP-IMP-0076",
+        "TP-IMP-0077",
+        "TP-IMP-0078"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0052",
+        "TP-IMP-0060",
+        "TP-IMP-0070",
+        "TP-IMP-0074",
+        "TP-IMP-0076",
+        "TP-IMP-0077",
+        "TP-IMP-0078"
+      ],
+      "mapped_units_w5b_w6": [],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0084",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "FND-005",
+      "category": "FOUNDATIONAL_RISK",
+      "severity": "P0-Blocker",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Post-TEEP-05 Implementation & Runtime Certification",
+      "mapped_units_all": [
+        "TP-IMP-0072",
+        "TP-IMP-0074"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0072",
+        "TP-IMP-0074"
+      ],
+      "mapped_units_w5b_w6": [],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0074",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "FND-006",
+      "category": "FOUNDATIONAL_RISK",
+      "severity": "P0-Blocker",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Post-TEEP-05 Implementation & Runtime Certification",
+      "mapped_units_all": [
+        "TP-IMP-0048",
+        "TP-IMP-0056",
+        "TP-IMP-0058",
+        "TP-IMP-0076"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0048",
+        "TP-IMP-0056",
+        "TP-IMP-0058",
+        "TP-IMP-0076"
+      ],
+      "mapped_units_w5b_w6": [],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0084",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "FND-007",
+      "category": "FOUNDATIONAL_RISK",
+      "severity": "P0-Blocker",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Post-TEEP-05 Implementation & Runtime Certification",
+      "mapped_units_all": [
+        "TP-IMP-0052",
+        "TP-IMP-0080",
+        "TP-IMP-0084"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0052",
+        "TP-IMP-0080",
+        "TP-IMP-0084"
+      ],
+      "mapped_units_w5b_w6": [],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0084",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "FND-008",
+      "category": "FOUNDATIONAL_RISK",
+      "severity": "P0-Blocker",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Post-TEEP-05 Implementation & Runtime Certification",
+      "mapped_units_all": [
+        "TP-IMP-0053",
+        "TP-IMP-0058"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0053",
+        "TP-IMP-0058"
+      ],
+      "mapped_units_w5b_w6": [],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0058",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "FND-009",
+      "category": "FOUNDATIONAL_RISK",
+      "severity": "P0-Blocker",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Post-TEEP-05 Implementation & Runtime Certification",
+      "mapped_units_all": [
+        "TP-IMP-0053",
+        "TP-IMP-0090",
+        "TP-IMP-0094"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0053",
+        "TP-IMP-0090",
+        "TP-IMP-0094"
+      ],
+      "mapped_units_w5b_w6": [],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0094",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "FND-010",
+      "category": "FOUNDATIONAL_RISK",
+      "severity": "P0-Blocker",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Post-TEEP-05 Implementation & Runtime Certification",
+      "mapped_units_all": [
+        "TP-IMP-0054",
+        "TP-IMP-0058"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0054",
+        "TP-IMP-0058"
+      ],
+      "mapped_units_w5b_w6": [],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0058",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "FND-011",
+      "category": "FOUNDATIONAL_RISK",
+      "severity": "P1-High",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Post-TEEP-05 Implementation & Runtime Certification",
+      "mapped_units_all": [
+        "TP-IMP-0048",
+        "TP-IMP-0051",
+        "TP-IMP-0058"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0048",
+        "TP-IMP-0051",
+        "TP-IMP-0058"
+      ],
+      "mapped_units_w5b_w6": [],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0058",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "FND-012",
+      "category": "FOUNDATIONAL_RISK",
+      "severity": "P0-Blocker",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Post-TEEP-05 Implementation & Runtime Certification",
+      "mapped_units_all": [
+        "TP-IMP-0056",
+        "TP-IMP-0058"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0056",
+        "TP-IMP-0058"
+      ],
+      "mapped_units_w5b_w6": [],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0058",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "FND-013",
+      "category": "FOUNDATIONAL_RISK",
+      "severity": "P0-Blocker",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Post-TEEP-05 Implementation & Runtime Certification",
+      "mapped_units_all": [
+        "TP-IMP-0061",
+        "TP-IMP-0066",
+        "TP-IMP-0074"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0061",
+        "TP-IMP-0066",
+        "TP-IMP-0074"
+      ],
+      "mapped_units_w5b_w6": [],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0074",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "FND-014",
+      "category": "FOUNDATIONAL_RISK",
+      "severity": "P0-Blocker",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Post-TEEP-05 Implementation & Runtime Certification",
+      "mapped_units_all": [
+        "TP-IMP-0056",
+        "TP-IMP-0058"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0056",
+        "TP-IMP-0058"
+      ],
+      "mapped_units_w5b_w6": [],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0058",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "FND-015",
+      "category": "FOUNDATIONAL_RISK",
+      "severity": "P1-High",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Post-TEEP-05 Implementation & Runtime Certification",
+      "mapped_units_all": [
+        "TP-IMP-0092",
+        "TP-IMP-0094"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0092",
+        "TP-IMP-0094"
+      ],
+      "mapped_units_w5b_w6": [],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0094",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "FND-016",
+      "category": "FOUNDATIONAL_RISK",
+      "severity": "P0-Blocker",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Post-TEEP-05 Implementation & Runtime Certification",
+      "mapped_units_all": [
+        "TP-IMP-0061",
+        "TP-IMP-0074"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0061",
+        "TP-IMP-0074"
+      ],
+      "mapped_units_w5b_w6": [],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0074",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "FND-017",
+      "category": "FOUNDATIONAL_RISK",
+      "severity": "P0-Blocker",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Post-TEEP-05 Implementation & Runtime Certification",
+      "mapped_units_all": [
+        "TP-IMP-0092",
+        "TP-IMP-0094"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0092",
+        "TP-IMP-0094"
+      ],
+      "mapped_units_w5b_w6": [],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0094",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "FND-018",
+      "category": "FOUNDATIONAL_RISK",
+      "severity": "P1-High",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Post-TEEP-05 Implementation & Runtime Certification",
+      "mapped_units_all": [
+        "TP-IMP-0111"
+      ],
+      "mapped_units_w0_w5": [],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0111"
+      ],
+      "required_w0_w5_wave_exit_gate": null,
+      "w0_w5_eligibility_class": "W5B_W6_ONLY_FROZEN_IN_W0_W5",
+      "max_allowed_w0_w5_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "FND-019",
+      "category": "FOUNDATIONAL_RISK",
+      "severity": "P1-High",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Post-TEEP-05 Implementation & Runtime Certification",
+      "mapped_units_all": [
+        "TP-IMP-0055",
+        "TP-IMP-0056",
+        "TP-IMP-0058"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0055",
+        "TP-IMP-0056",
+        "TP-IMP-0058"
+      ],
+      "mapped_units_w5b_w6": [],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0058",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "FND-020",
+      "category": "FOUNDATIONAL_RISK",
+      "severity": "P0-Blocker",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Post-TEEP-05 Implementation & Runtime Certification",
+      "mapped_units_all": [
+        "TP-IMP-0093",
+        "TP-IMP-0111",
+        "TP-IMP-0112"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0093"
+      ],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0111",
+        "TP-IMP-0112"
+      ],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0094",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "GATE-REL-07",
+      "category": "HUMAN_RELEASE_GATE",
+      "severity": "CRITICAL",
+      "preserved_teep04_status": "BLOCKED",
+      "required_verification_gate": "Explicit Founder Authorization (GATE-REL-07)",
+      "mapped_units_all": [
+        "TP-IMP-0114"
+      ],
+      "mapped_units_w0_w5": [],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0114"
+      ],
+      "required_w0_w5_wave_exit_gate": null,
+      "w0_w5_eligibility_class": "PERMANENTLY_BLOCKED_IN_W0_W5",
+      "max_allowed_w0_w5_status": "BLOCKED",
+      "active_status": "BLOCKED",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "HYP-NFR-001",
+      "category": "EPISTEMIC_HYPOTHESIS_OR_TRADEOFF",
+      "severity": "MODERATE",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Wave W5B / M5 Empirical Benchmark Gate",
+      "mapped_units_all": [
+        "TP-IMP-0074",
+        "TP-IMP-0111"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0074"
+      ],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0111"
+      ],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0074",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "HYP-NFR-002",
+      "category": "EPISTEMIC_HYPOTHESIS_OR_TRADEOFF",
+      "severity": "MODERATE",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Wave W5B / M5 Empirical Benchmark Gate",
+      "mapped_units_all": [
+        "TP-IMP-0074",
+        "TP-IMP-0111"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0074"
+      ],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0111"
+      ],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0074",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "HYP-NFR-003",
+      "category": "EPISTEMIC_HYPOTHESIS_OR_TRADEOFF",
+      "severity": "MODERATE",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Wave W5B / M5 Empirical Benchmark Gate",
+      "mapped_units_all": [
+        "TP-IMP-0060",
+        "TP-IMP-0074",
+        "TP-IMP-0111"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0060",
+        "TP-IMP-0074"
+      ],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0111"
+      ],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0074",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "HYP-NFR-009",
+      "category": "EPISTEMIC_HYPOTHESIS_OR_TRADEOFF",
+      "severity": "MODERATE",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Wave W5B / M5 Empirical Benchmark Gate",
+      "mapped_units_all": [
+        "TP-IMP-0053",
+        "TP-IMP-0111"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0053"
+      ],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0111"
+      ],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0058",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "HYP-W5B-TDS",
+      "category": "EPISTEMIC_HYPOTHESIS_OR_TRADEOFF",
+      "severity": "MODERATE",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Wave W5B / M5 Empirical Benchmark Gate",
+      "mapped_units_all": [
+        "TP-IMP-0055",
+        "TP-IMP-0108",
+        "TP-IMP-0110"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0055"
+      ],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0108",
+        "TP-IMP-0110"
+      ],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0058",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "PG-001",
+      "category": "PRODUCT_GAP",
+      "severity": "MODERATE",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Post-TEEP-05 UI/API E2E Gate",
+      "mapped_units_all": [
+        "TP-IMP-0059",
+        "TP-IMP-0111"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0059"
+      ],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0111"
+      ],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0074",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "PG-002",
+      "category": "PRODUCT_GAP",
+      "severity": "MODERATE",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Post-TEEP-05 UI/API E2E Gate",
+      "mapped_units_all": [
+        "TP-IMP-0059",
+        "TP-IMP-0111"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0059"
+      ],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0111"
+      ],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0074",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "PG-003",
+      "category": "PRODUCT_GAP",
+      "severity": "MODERATE",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Post-TEEP-05 UI/API E2E Gate",
+      "mapped_units_all": [
+        "TP-IMP-0092",
+        "TP-IMP-0111"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0092"
+      ],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0111"
+      ],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0094",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "PG-004",
+      "category": "PRODUCT_GAP",
+      "severity": "MODERATE",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Post-TEEP-05 UI/API E2E Gate",
+      "mapped_units_all": [
+        "TP-IMP-0064",
+        "TP-IMP-0095",
+        "TP-IMP-0111"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0064",
+        "TP-IMP-0095"
+      ],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0111"
+      ],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0101",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "PG-005",
+      "category": "PRODUCT_GAP",
+      "severity": "MODERATE",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Post-TEEP-05 UI/API E2E Gate",
+      "mapped_units_all": [
+        "TP-IMP-0092",
+        "TP-IMP-0111"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0092"
+      ],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0111"
+      ],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0094",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "PG-006",
+      "category": "PRODUCT_GAP",
+      "severity": "MODERATE",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Post-TEEP-05 UI/API E2E Gate",
+      "mapped_units_all": [
+        "TP-IMP-0092",
+        "TP-IMP-0111"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0092"
+      ],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0111"
+      ],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0094",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "PG-007",
+      "category": "PRODUCT_GAP",
+      "severity": "MODERATE",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Post-TEEP-05 UI/API E2E Gate",
+      "mapped_units_all": [
+        "TP-IMP-0056",
+        "TP-IMP-0111"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0056"
+      ],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0111"
+      ],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0058",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "PG-008",
+      "category": "PRODUCT_GAP",
+      "severity": "MODERATE",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Post-TEEP-05 UI/API E2E Gate",
+      "mapped_units_all": [
+        "TP-IMP-0076",
+        "TP-IMP-0111"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0076"
+      ],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0111"
+      ],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0084",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "PG-009",
+      "category": "PRODUCT_GAP",
+      "severity": "MODERATE",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Post-TEEP-05 UI/API E2E Gate",
+      "mapped_units_all": [
+        "TP-IMP-0075",
+        "TP-IMP-0111"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0075"
+      ],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0111"
+      ],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0084",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "PG-010",
+      "category": "PRODUCT_GAP",
+      "severity": "MODERATE",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Post-TEEP-05 UI/API E2E Gate",
+      "mapped_units_all": [
+        "TP-IMP-0080",
+        "TP-IMP-0111"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0080"
+      ],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0111"
+      ],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0084",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "PG-011",
+      "category": "PRODUCT_GAP",
+      "severity": "MODERATE",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Post-TEEP-05 UI/API E2E Gate",
+      "mapped_units_all": [
+        "TP-IMP-0059",
+        "TP-IMP-0111"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0059"
+      ],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0111"
+      ],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0074",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "PG-012",
+      "category": "PRODUCT_GAP",
+      "severity": "MODERATE",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Post-TEEP-05 UI/API E2E Gate",
+      "mapped_units_all": [
+        "TP-IMP-0059",
+        "TP-IMP-0111"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0059"
+      ],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0111"
+      ],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0074",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "PG-013",
+      "category": "PRODUCT_GAP",
+      "severity": "MODERATE",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Post-TEEP-05 UI/API E2E Gate",
+      "mapped_units_all": [
+        "TP-IMP-0061",
+        "TP-IMP-0111"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0061"
+      ],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0111"
+      ],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0074",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "PG-014",
+      "category": "PRODUCT_GAP",
+      "severity": "MODERATE",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Post-TEEP-05 UI/API E2E Gate",
+      "mapped_units_all": [
+        "TP-IMP-0092",
+        "TP-IMP-0111"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0092"
+      ],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0111"
+      ],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0094",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "QA-005",
+      "category": "RELEASE_QA_CAMPAIGN",
+      "severity": "CRITICAL",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Full v1.0.0 QA Certification Gate",
+      "mapped_units_all": [
+        "TP-IMP-0111",
+        "TP-IMP-0114"
+      ],
+      "mapped_units_w0_w5": [],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0111",
+        "TP-IMP-0114"
+      ],
+      "required_w0_w5_wave_exit_gate": null,
+      "w0_w5_eligibility_class": "W5B_W6_ONLY_FROZEN_IN_W0_W5",
+      "max_allowed_w0_w5_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "RR-001",
+      "category": "RESIDUAL_RISK",
+      "severity": "CRITICAL",
+      "preserved_teep04_status": "BLOCKED",
+      "required_verification_gate": "M5 / v1.0.0 GA Assurance Gate",
+      "mapped_units_all": [
+        "TP-IMP-0054"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0054"
+      ],
+      "mapped_units_w5b_w6": [],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0058",
+      "w0_w5_eligibility_class": "PERMANENTLY_BLOCKED_IN_W0_W5",
+      "max_allowed_w0_w5_status": "BLOCKED",
+      "active_status": "BLOCKED",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "RR-002",
+      "category": "RESIDUAL_RISK",
+      "severity": "HIGH",
+      "preserved_teep04_status": "BLOCKED",
+      "required_verification_gate": "M5 / v1.0.0 GA Assurance Gate",
+      "mapped_units_all": [
+        "TP-IMP-0114"
+      ],
+      "mapped_units_w0_w5": [],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0114"
+      ],
+      "required_w0_w5_wave_exit_gate": null,
+      "w0_w5_eligibility_class": "PERMANENTLY_BLOCKED_IN_W0_W5",
+      "max_allowed_w0_w5_status": "BLOCKED",
+      "active_status": "BLOCKED",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "RR-003",
+      "category": "RESIDUAL_RISK",
+      "severity": "MODERATE",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "M5 / v1.0.0 GA Assurance Gate",
+      "mapped_units_all": [
+        "TP-IMP-0057",
+        "TP-IMP-0112"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0057"
+      ],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0112"
+      ],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0058",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "RR-004",
+      "category": "RESIDUAL_RISK",
+      "severity": "MODERATE",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "M5 / v1.0.0 GA Assurance Gate",
+      "mapped_units_all": [
+        "TP-IMP-0112"
+      ],
+      "mapped_units_w0_w5": [],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0112"
+      ],
+      "required_w0_w5_wave_exit_gate": null,
+      "w0_w5_eligibility_class": "W5B_W6_ONLY_FROZEN_IN_W0_W5",
+      "max_allowed_w0_w5_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "RR-005",
+      "category": "RESIDUAL_RISK",
+      "severity": "HIGH",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "M5 / v1.0.0 GA Assurance Gate",
+      "mapped_units_all": [
+        "TP-IMP-0112"
+      ],
+      "mapped_units_w0_w5": [],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0112"
+      ],
+      "required_w0_w5_wave_exit_gate": null,
+      "w0_w5_eligibility_class": "W5B_W6_ONLY_FROZEN_IN_W0_W5",
+      "max_allowed_w0_w5_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "RR-006",
+      "category": "RESIDUAL_RISK",
+      "severity": "CRITICAL",
+      "preserved_teep04_status": "BLOCKED",
+      "required_verification_gate": "M5 / v1.0.0 GA Assurance Gate",
+      "mapped_units_all": [
+        "TP-IMP-0114"
+      ],
+      "mapped_units_w0_w5": [],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0114"
+      ],
+      "required_w0_w5_wave_exit_gate": null,
+      "w0_w5_eligibility_class": "PERMANENTLY_BLOCKED_IN_W0_W5",
+      "max_allowed_w0_w5_status": "BLOCKED",
+      "active_status": "BLOCKED",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "RR-007",
+      "category": "RESIDUAL_RISK",
+      "severity": "MODERATE",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "M5 / v1.0.0 GA Assurance Gate",
+      "mapped_units_all": [
+        "TP-IMP-0111"
+      ],
+      "mapped_units_w0_w5": [],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0111"
+      ],
+      "required_w0_w5_wave_exit_gate": null,
+      "w0_w5_eligibility_class": "W5B_W6_ONLY_FROZEN_IN_W0_W5",
+      "max_allowed_w0_w5_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "RR-008",
+      "category": "RESIDUAL_RISK",
+      "severity": "MODERATE",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "M5 / v1.0.0 GA Assurance Gate",
+      "mapped_units_all": [
+        "TP-IMP-0110"
+      ],
+      "mapped_units_w0_w5": [],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0110"
+      ],
+      "required_w0_w5_wave_exit_gate": null,
+      "w0_w5_eligibility_class": "W5B_W6_ONLY_FROZEN_IN_W0_W5",
+      "max_allowed_w0_w5_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "RR-009",
+      "category": "RESIDUAL_RISK",
+      "severity": "MODERATE",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "M5 / v1.0.0 GA Assurance Gate",
+      "mapped_units_all": [
+        "TP-IMP-0112"
+      ],
+      "mapped_units_w0_w5": [],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0112"
+      ],
+      "required_w0_w5_wave_exit_gate": null,
+      "w0_w5_eligibility_class": "W5B_W6_ONLY_FROZEN_IN_W0_W5",
+      "max_allowed_w0_w5_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "RR-010",
+      "category": "RESIDUAL_RISK",
+      "severity": "HIGH",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "M5 / v1.0.0 GA Assurance Gate",
+      "mapped_units_all": [
+        "TP-IMP-0071",
+        "TP-IMP-0074",
+        "TP-IMP-0111"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0071",
+        "TP-IMP-0074"
+      ],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0111"
+      ],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0074",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "RR-011",
+      "category": "RESIDUAL_RISK",
+      "severity": "MODERATE",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "M5 / v1.0.0 GA Assurance Gate",
+      "mapped_units_all": [
+        "TP-IMP-0094",
+        "TP-IMP-0110"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0094"
+      ],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0110"
+      ],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0094",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "RR-012",
+      "category": "RESIDUAL_RISK",
+      "severity": "LOW",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "M5 / v1.0.0 GA Assurance Gate",
+      "mapped_units_all": [
+        "TP-IMP-0092",
+        "TP-IMP-0094",
+        "TP-IMP-0110"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0092",
+        "TP-IMP-0094"
+      ],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0110"
+      ],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0094",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "RR-013",
+      "category": "RESIDUAL_RISK",
+      "severity": "MODERATE",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "M5 / v1.0.0 GA Assurance Gate",
+      "mapped_units_all": [
+        "TP-IMP-0097",
+        "TP-IMP-0101"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0097",
+        "TP-IMP-0101"
+      ],
+      "mapped_units_w5b_w6": [],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0101",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "RR-014",
+      "category": "RESIDUAL_RISK",
+      "severity": "MODERATE",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "M5 / v1.0.0 GA Assurance Gate",
+      "mapped_units_all": [
+        "TP-IMP-0065",
+        "TP-IMP-0074",
+        "TP-IMP-0111"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0065",
+        "TP-IMP-0074"
+      ],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0111"
+      ],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0074",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "RR-015",
+      "category": "RESIDUAL_RISK",
+      "severity": "HIGH",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "M5 / v1.0.0 GA Assurance Gate",
+      "mapped_units_all": [
+        "TP-IMP-0084",
+        "TP-IMP-0102",
+        "TP-IMP-0107"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0084",
+        "TP-IMP-0102",
+        "TP-IMP-0107"
+      ],
+      "mapped_units_w5b_w6": [],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0107",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "RR-016",
+      "category": "RESIDUAL_RISK",
+      "severity": "MODERATE",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "M5 / v1.0.0 GA Assurance Gate",
+      "mapped_units_all": [
+        "TP-IMP-0102",
+        "TP-IMP-0107"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0102",
+        "TP-IMP-0107"
+      ],
+      "mapped_units_w5b_w6": [],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0107",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "RR-017",
+      "category": "RESIDUAL_RISK",
+      "severity": "MODERATE",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "M5 / v1.0.0 GA Assurance Gate",
+      "mapped_units_all": [
+        "TP-IMP-0112"
+      ],
+      "mapped_units_w0_w5": [],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0112"
+      ],
+      "required_w0_w5_wave_exit_gate": null,
+      "w0_w5_eligibility_class": "W5B_W6_ONLY_FROZEN_IN_W0_W5",
+      "max_allowed_w0_w5_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "RR-018",
+      "category": "RESIDUAL_RISK",
+      "severity": "MODERATE",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "M5 / v1.0.0 GA Assurance Gate",
+      "mapped_units_all": [
+        "TP-IMP-0069",
+        "TP-IMP-0111"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0069"
+      ],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0111"
+      ],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0074",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "RR-019",
+      "category": "RESIDUAL_RISK",
+      "severity": "MODERATE",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "M5 / v1.0.0 GA Assurance Gate",
+      "mapped_units_all": [
+        "TP-IMP-0102",
+        "TP-IMP-0107"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0102",
+        "TP-IMP-0107"
+      ],
+      "mapped_units_w5b_w6": [],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0107",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "RR-020",
+      "category": "RESIDUAL_RISK",
+      "severity": "HIGH",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "M5 / v1.0.0 GA Assurance Gate",
+      "mapped_units_all": [
+        "TP-IMP-0070",
+        "TP-IMP-0074",
+        "TP-IMP-0111"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0070",
+        "TP-IMP-0074"
+      ],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0111"
+      ],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0074",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "RR-021",
+      "category": "RESIDUAL_RISK",
+      "severity": "MODERATE",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "M5 / v1.0.0 GA Assurance Gate",
+      "mapped_units_all": [
+        "TP-IMP-0070",
+        "TP-IMP-0082"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0070",
+        "TP-IMP-0082"
+      ],
+      "mapped_units_w5b_w6": [],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0084",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "RR-022",
+      "category": "RESIDUAL_RISK",
+      "severity": "MODERATE",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "M5 / v1.0.0 GA Assurance Gate",
+      "mapped_units_all": [
+        "TP-IMP-0061",
+        "TP-IMP-0074",
+        "TP-IMP-0111"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0061",
+        "TP-IMP-0074"
+      ],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0111"
+      ],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0074",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "RR-023",
+      "category": "RESIDUAL_RISK",
+      "severity": "MODERATE",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "M5 / v1.0.0 GA Assurance Gate",
+      "mapped_units_all": [
+        "TP-IMP-0085",
+        "TP-IMP-0094"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0085",
+        "TP-IMP-0094"
+      ],
+      "mapped_units_w5b_w6": [],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0094",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "RR-024",
+      "category": "RESIDUAL_RISK",
+      "severity": "MODERATE",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "M5 / v1.0.0 GA Assurance Gate",
+      "mapped_units_all": [
+        "TP-IMP-0066",
+        "TP-IMP-0074",
+        "TP-IMP-0111"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0066",
+        "TP-IMP-0074"
+      ],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0111"
+      ],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0074",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "RR-025",
+      "category": "RESIDUAL_RISK",
+      "severity": "MODERATE",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "M5 / v1.0.0 GA Assurance Gate",
+      "mapped_units_all": [
+        "TP-IMP-0086",
+        "TP-IMP-0094"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0086",
+        "TP-IMP-0094"
+      ],
+      "mapped_units_w5b_w6": [],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0094",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "RR-026",
+      "category": "RESIDUAL_RISK",
+      "severity": "MODERATE",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "M5 / v1.0.0 GA Assurance Gate",
+      "mapped_units_all": [
+        "TP-IMP-0078",
+        "TP-IMP-0084"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0078",
+        "TP-IMP-0084"
+      ],
+      "mapped_units_w5b_w6": [],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0084",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "RR-027",
+      "category": "RESIDUAL_RISK",
+      "severity": "MODERATE",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "M5 / v1.0.0 GA Assurance Gate",
+      "mapped_units_all": [
+        "TP-IMP-0072",
+        "TP-IMP-0074",
+        "TP-IMP-0111"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0072",
+        "TP-IMP-0074"
+      ],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0111"
+      ],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0074",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "RR-028",
+      "category": "RESIDUAL_RISK",
+      "severity": "MODERATE",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "M5 / v1.0.0 GA Assurance Gate",
+      "mapped_units_all": [
+        "TP-IMP-0095",
+        "TP-IMP-0101"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0095",
+        "TP-IMP-0101"
+      ],
+      "mapped_units_w5b_w6": [],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0101",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "RR-029",
+      "category": "RESIDUAL_RISK",
+      "severity": "HIGH",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "M5 / v1.0.0 GA Assurance Gate",
+      "mapped_units_all": [
+        "TP-IMP-0111"
+      ],
+      "mapped_units_w0_w5": [],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0111"
+      ],
+      "required_w0_w5_wave_exit_gate": null,
+      "w0_w5_eligibility_class": "W5B_W6_ONLY_FROZEN_IN_W0_W5",
+      "max_allowed_w0_w5_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "RR-T04-CTV-01",
+      "category": "CONFORMANCE_RUNTIME_OBLIGATION",
+      "severity": "HIGH",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Post-TEEP-05 Implementation Waves & Full v1.0.0 QA-005 Certification Gate",
+      "mapped_units_all": [
+        "TP-IMP-0111"
+      ],
+      "mapped_units_w0_w5": [],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0111"
+      ],
+      "required_w0_w5_wave_exit_gate": null,
+      "w0_w5_eligibility_class": "W5B_W6_ONLY_FROZEN_IN_W0_W5",
+      "max_allowed_w0_w5_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "RR-T04-REV-01",
+      "category": "INDEPENDENT_REVIEW_OBLIGATION",
+      "severity": "HIGH",
+      "preserved_teep04_status": "CLOSED_BY_DEC_102_FORMAL_ACCEPTANCE",
+      "required_verification_gate": "TEEP-04 Specification Review Gate Independent Re-Audit - COMPLETED Pass 18 APPROVE (cc6bedb7); closure by DEC-102 Formal Acceptance",
+      "mapped_units_all": [],
+      "mapped_units_w0_w5": [],
+      "mapped_units_w5b_w6": [],
+      "required_w0_w5_wave_exit_gate": null,
+      "w0_w5_eligibility_class": "HISTORICAL_ARCHIVED_CLOSED_DEC_102",
+      "max_allowed_w0_w5_status": "CLOSED_BY_DEC_102_FORMAL_ACCEPTANCE",
+      "active_status": "CLOSED_BY_DEC_102_FORMAL_ACCEPTANCE",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "RR-T04-SC-01",
+      "category": "SUPPLY_CHAIN_OBLIGATION",
+      "severity": "CRITICAL",
+      "preserved_teep04_status": "OPEN",
+      "required_verification_gate": "Next Founder-authorized web/console lockfile remediation; re-run npm audit and confirm advisory cleared",
+      "mapped_units_all": [
+        "TP-IMP-0048"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0048"
+      ],
+      "mapped_units_w5b_w6": [],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0058",
+      "w0_w5_eligibility_class": "W0_W5_REMEDIABLE_PENDING_FOUNDER_ACCEPTANCE",
+      "max_allowed_w0_w5_status": "REMEDIATED_AND_VERIFIED_W0_W5_PENDING_FOUNDER_ACCEPTANCE",
+      "active_status": "OPEN",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "RR-T04-SC-02",
+      "category": "SUPPLY_CHAIN_OBLIGATION",
+      "severity": "MODERATE",
+      "preserved_teep04_status": "OPEN",
+      "required_verification_gate": "Next Founder-authorized web/console lockfile remediation; re-run npm audit and confirm advisory cleared",
+      "mapped_units_all": [
+        "TP-IMP-0048",
+        "TP-IMP-0109"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0048"
+      ],
+      "mapped_units_w5b_w6": [
+        "TP-IMP-0109"
+      ],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0058",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "RR-T04-SC-03",
+      "category": "SUPPLY_CHAIN_OBLIGATION",
+      "severity": "MODERATE",
+      "preserved_teep04_status": "OPEN",
+      "required_verification_gate": "Next Founder-authorized web/console lockfile remediation; re-run npm audit and confirm advisory cleared",
+      "mapped_units_all": [
+        "TP-IMP-0048"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0048"
+      ],
+      "mapped_units_w5b_w6": [],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0058",
+      "w0_w5_eligibility_class": "W0_W5_REMEDIABLE_PENDING_FOUNDER_ACCEPTANCE",
+      "max_allowed_w0_w5_status": "REMEDIATED_AND_VERIFIED_W0_W5_PENDING_FOUNDER_ACCEPTANCE",
+      "active_status": "OPEN",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "TENS-T03-01",
+      "category": "EPISTEMIC_HYPOTHESIS_OR_TRADEOFF",
+      "severity": "MODERATE",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Wave W5B / M5 Empirical Benchmark Gate",
+      "mapped_units_all": [
+        "TP-IMP-0071",
+        "TP-IMP-0102"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0071",
+        "TP-IMP-0102"
+      ],
+      "mapped_units_w5b_w6": [],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0107",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "TENS-T03-02",
+      "category": "EPISTEMIC_HYPOTHESIS_OR_TRADEOFF",
+      "severity": "MODERATE",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Wave W5B / M5 Empirical Benchmark Gate",
+      "mapped_units_all": [
+        "TP-IMP-0052",
+        "TP-IMP-0102"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0052",
+        "TP-IMP-0102"
+      ],
+      "mapped_units_w5b_w6": [],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0107",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "TENS-T03-03",
+      "category": "EPISTEMIC_HYPOTHESIS_OR_TRADEOFF",
+      "severity": "MODERATE",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Wave W5B / M5 Empirical Benchmark Gate",
+      "mapped_units_all": [
+        "TP-IMP-0070"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0070"
+      ],
+      "mapped_units_w5b_w6": [],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0074",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "TENS-T03-04",
+      "category": "EPISTEMIC_HYPOTHESIS_OR_TRADEOFF",
+      "severity": "MODERATE",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Wave W5B / M5 Empirical Benchmark Gate",
+      "mapped_units_all": [
+        "TP-IMP-0086"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0086"
+      ],
+      "mapped_units_w5b_w6": [],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0094",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    },
+    {
+      "obligation_id": "TENS-T03-05",
+      "category": "EPISTEMIC_HYPOTHESIS_OR_TRADEOFF",
+      "severity": "MODERATE",
+      "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "required_verification_gate": "Wave W5B / M5 Empirical Benchmark Gate",
+      "mapped_units_all": [
+        "TP-IMP-0081"
+      ],
+      "mapped_units_w0_w5": [
+        "TP-IMP-0081"
+      ],
+      "mapped_units_w5b_w6": [],
+      "required_w0_w5_wave_exit_gate": "TP-IMP-0084",
+      "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+      "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+      "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "closed_in_w0_w5": false,
+      "evidence_records": []
+    }
+  ]
+}

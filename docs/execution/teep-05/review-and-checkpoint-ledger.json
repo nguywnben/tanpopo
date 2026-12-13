@@ -1,0 +1,46 @@
+{
+  "schema": "tanpopo/teep05-review-and-checkpoint-ledger-v1",
+  "historical_checkpoints": [
+    {
+      "checkpoint_id": "CKPT-DEC-099",
+      "commit_sha": "032e7d5d742134833abd0eb85aa262da8ea39d69",
+      "role": "DEC_099_PROTECTED_WORKFLOW_ANCHOR",
+      "pr_number": 52,
+      "decision": "DEC-099"
+    },
+    {
+      "checkpoint_id": "CKPT-DEC-102",
+      "commit_sha": "784a0c8e6f98ce467b1d809bec3e9aad6a0d2207",
+      "role": "TEEP_04_FORMAL_ACCEPTANCE_MERGE",
+      "audited_sha": "cc6bedb7a0d2eeba61d57634fcb77a0e0081407c",
+      "pr_number": 53,
+      "decision": "DEC-102"
+    },
+    {
+      "checkpoint_id": "CKPT-DEC-104-PLAN",
+      "commit_sha": "6d13799b74c9114ccf7dd3fe3fc97cfa1f2acce0",
+      "role": "TEEP_05_ACCEPTED_PLANNING_SHA",
+      "code_reviewer_issue": "PAND-74",
+      "security_auditor_issue": "PAND-75",
+      "pr_number": 54,
+      "decision": "DEC-104"
+    },
+    {
+      "checkpoint_id": "CKPT-DEC-104-MERGE",
+      "commit_sha": "57b20aaa57233522eea63be796d2314323629c66",
+      "role": "TEEP_05_INTEGRATION_MERGE_BASELINE",
+      "pr_number": 54,
+      "merged_at_utc": "2026-12-13T11:01:14Z",
+      "ci_runs": [
+        49091521477,
+        49091521465
+      ],
+      "decision": "DEC-104"
+    }
+  ],
+  "transitions": [],
+  "reviews": [],
+  "findings": [],
+  "wave_gates": [],
+  "validator_amendments": []
+}
