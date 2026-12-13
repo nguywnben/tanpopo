@@ -27,22 +27,35 @@
       "dependencies": [
         "TP-IMP-0046"
       ],
-      "lifecycle_state": "IMPLEMENTATION_IN_PROGRESS",
+      "lifecycle_state": "TECHNICALLY_ACCEPTED_DELEGATED",
       "attempt": 1,
       "multica_issue_key": null,
       "multica_issue_id": null,
       "starting_checkpoint_sha": "ad80632bb9bdb4babf11f5f153c188644699c47b",
-      "implementation_sha": null,
-      "qualified_sha": null,
+      "implementation_sha": "6648e55739bbbcf6f7c0f6eabe1857504813f526",
+      "qualified_sha": "6648e55739bbbcf6f7c0f6eabe1857504813f526",
       "implementer_agent_id": "ecebccba-4009-40ec-805d-e35bb8a89616",
       "writer_grant_id": "grant-TP-IMP-0048-W0",
-      "verification_status": "NOT_STARTED",
-      "verification_evidence": [],
-      "independent_review_ids": [],
+      "verification_status": "PASS",
+      "verification_evidence": [
+        {
+          "kind": "QA_VERIFICATION",
+          "verdict": "PASS",
+          "reviewed_sha": "6648e55739bbbcf6f7c0f6eabe1857504813f526",
+          "reviewer_agent_id": "68a835d6-e39f-4869-8190-bf9146aea8a0",
+          "multica_issue_key": "PAND-84",
+          "multica_comment_id": "01a26fe9-de50-746d-bd8b-41b55d0db1bc",
+          "verdict_sha256": "b20dd5fe4691c60ca379e7f86c17d80c5a3518f6bd82c0b1d5b5d56fccc1f794"
+        }
+      ],
+      "independent_review_ids": [
+        "REV-TP-IMP-0048-CR",
+        "REV-TP-IMP-0048-SA"
+      ],
       "blocker_or_failure": null,
-      "acceptance_authority": null,
-      "accepted_by_role": null,
-      "accepted_comment_id": null,
+      "acceptance_authority": "DELEGATED_ENGINEERING_TEAM_DEC_105",
+      "accepted_by_role": "Tech Lead",
+      "accepted_comment_id": "01a26fef-5792-7229-9a18-0dcdcd13bb91",
       "founder_final_acceptance": false,
       "w6_production_runtime_certified": false,
       "feature_count": 0,
@@ -70,11 +83,11 @@
       "dependencies": [
         "TP-IMP-0048"
       ],
-      "lifecycle_state": "AUTHORIZED_BLOCKED_ON_DEPS",
+      "lifecycle_state": "READY_FOR_EXECUTION",
       "attempt": 0,
       "multica_issue_key": null,
       "multica_issue_id": null,
-      "starting_checkpoint_sha": null,
+      "starting_checkpoint_sha": "6648e55739bbbcf6f7c0f6eabe1857504813f526",
       "implementation_sha": null,
       "qualified_sha": null,
       "implementer_agent_id": null,
@@ -336,11 +349,11 @@
       "dependencies": [
         "TP-IMP-0048"
       ],
-      "lifecycle_state": "AUTHORIZED_BLOCKED_ON_DEPS",
+      "lifecycle_state": "READY_FOR_EXECUTION",
       "attempt": 0,
       "multica_issue_key": null,
       "multica_issue_id": null,
-      "starting_checkpoint_sha": null,
+      "starting_checkpoint_sha": "6648e55739bbbcf6f7c0f6eabe1857504813f526",
       "implementation_sha": null,
       "qualified_sha": null,
       "implementer_agent_id": null,
