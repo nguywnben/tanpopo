@@ -153,8 +153,8 @@ func (a Uint128Pico) String() string {
 // Add returns a+b, failing on raw unsigned 128-bit overflow.
 func (a Uint128Pico) Add(b Uint128Pico) (Uint128Pico, error) {
 	lo, carry := bits.Add64(a.Lo, b.Lo, 0)
-	hi, _ := bits.Add64(a.Hi, b.Hi, carry)
-	if hi < a.Hi { // high word wrapped past 2^64
+	hi, carryOut := bits.Add64(a.Hi, b.Hi, carry)
+	if carryOut != 0 { // high-word addition carried past 2^64
 		return ZeroPico, fmt.Errorf("%w: addition overflows uint128", ErrMonetaryBoundExceeded)
 	}
 	return Uint128Pico{Hi: hi, Lo: lo}, nil
@@ -233,7 +233,9 @@ func (a Uint128Pico) ValidatePersistable() error {
 
 // ParseDecimalStr parses the canonical unpadded decimal form
 // ^(0|[1-9][0-9]{0,37})$ (DOC-01 §3.3 *_pico_str wire convention).
-// Values above MaxDecimal38Picos cannot occur in this grammar.
+// All-digit canonical-form values above MaxDecimal38Picos (39+
+// digits) fail with ErrMonetaryBoundExceeded; malformed forms
+// (non-digits, leading zeros) fail with ErrInvalidPicoString.
 func ParseDecimalStr(s string) (Uint128Pico, error) {
 	if s == "0" {
 		return ZeroPico, nil

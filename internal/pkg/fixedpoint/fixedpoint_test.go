@@ -189,6 +189,32 @@ func TestCTVFIN10OverflowAndSignedZero(t *testing.T) {
 	}
 }
 
+func TestAddHighWordCarryOut(t *testing.T) {
+	t.Parallel()
+	const maxU64 = ^uint64(0)
+	// Reviewer probe cases: b.Hi == MaxUint64 with a low-word carry
+	// wraps the high word back to a.Hi, defeating any hi<a.Hi
+	// heuristic. Only the discarded carryOut detects these.
+	probes := []struct {
+		name string
+		a, b Uint128Pico
+	}{
+		{"probe-zero-hi", Uint128Pico{Hi: 0, Lo: maxU64}, Uint128Pico{Hi: maxU64, Lo: 1}},
+		{"probe-five-hi", Uint128Pico{Hi: 5, Lo: maxU64}, Uint128Pico{Hi: maxU64, Lo: 1}},
+		{"max-plus-one", Uint128Pico{Hi: maxU64, Lo: maxU64}, Uint128Pico{Hi: 0, Lo: 1}},
+	}
+	for _, p := range probes {
+		if _, err := p.a.Add(p.b); !errors.Is(err, ErrMonetaryBoundExceeded) {
+			t.Errorf("%s: Add err = %v, want ErrMonetaryBoundExceeded", p.name, err)
+		}
+	}
+	// Near-boundary success: carry into a non-wrapping high word.
+	got, err := Uint128Pico{Hi: maxU64 - 1, Lo: maxU64}.Add(Uint128Pico{Hi: 0, Lo: 1})
+	if err != nil || got != (Uint128Pico{Hi: maxU64, Lo: 0}) {
+		t.Fatalf("near-boundary Add = (%v,%v), want ({MaxUint64 0}, nil)", got, err)
+	}
+}
+
 func TestBoundsThreeTier(t *testing.T) {
 	t.Parallel()
 	if err := MaxSingleCallPicos.ValidateSingleCall(); err != nil {
