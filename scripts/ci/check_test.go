@@ -348,7 +348,7 @@ func TestLicenseLockfilesUILayoutAndCanary(t *testing.T) {
 		assertViolationsContainRule(t, root, checkOptions{uiLayout: true}, "air-gap-no-external-assets")
 
 		writeTestFile(t, root, "web/console/src/legacy.tsx", "export const ok = true;\n")
-		writeTestFile(t, root, "web/console/src/App.tsx", "export const title = 'Xin ch" + "\u00e0" + "o';\n")
+		writeTestFile(t, root, "web/console/src/App.tsx", "export const title = 'Xin ch"+"\u00e0"+"o';\n")
 		assertViolationsContainRule(t, root, checkOptions{uiLayout: true}, "english-ui-copy")
 	})
 
@@ -417,6 +417,91 @@ func TestUnsealCapabilityMintASTGuard(t *testing.T) {
 		writeTestFile(t, root6, "pkg/sneaky/sneaky.go", "package sneaky\nimport \"github.com/nguywnben/tanpopo/internal/security/vault\"\nfunc cap() any { return vault.MintUnsealCapabilityFor"+"Broker() }\n")
 		assertViolationsContainRule(t, root6, checkOptions{floorGuard: true}, "ban-unseal-capability-mint-outside-cmd")
 	})
+}
+
+// TP-IMP-0048: net-new expansion packages are pre-registered at tier 5 so
+// their first creating commits pass the DAG floor guard.
+func TestPackageTierRegistersFutureExpansionPackages(t *testing.T) {
+	for _, pkg := range []string{
+		"internal/conversation", "internal/conversation/threads",
+		"internal/guardrail", "internal/notification",
+		"internal/prompt", "internal/eval",
+	} {
+		tier, known := packageTier(pkg)
+		if !known || tier != 5 {
+			t.Fatalf("packageTier(%q) = (%d, %v), want (5, true)", pkg, tier, known)
+		}
+	}
+	if _, known := packageTier("internal/bogusnew"); known {
+		t.Fatalf("packageTier(internal/bogusnew) unexpectedly known")
+	}
+}
+
+func TestDAGRejectsUnregisteredInternalPackage(t *testing.T) {
+	root := seedCleanRepo(t)
+	writeTestFile(t, root, "internal/bogusnew/x.go", "package bogusnew\n")
+	assertViolationsContainRule(t, root, checkOptions{dag: true}, "unregistered-internal-package")
+}
+
+func TestFinopsNoFloatGate(t *testing.T) {
+	clean := seedCleanRepo(t)
+	writeTestFile(t, clean, "internal/finops/pricing/calc.go", "package pricing\n\ntype Amount struct{ Picos int64 }\n")
+	violations, err := runChecks(checkOptions{rootDir: clean, finopsNoFloat: true})
+	if err != nil {
+		t.Fatalf("unexpected execution error: %v", err)
+	}
+	if len(violations) != 0 {
+		t.Fatalf("clean finops fixture violations: %v", violations)
+	}
+
+	dirty := seedCleanRepo(t)
+	writeTestFile(t, dirty, "internal/finops/pricing/calc.go", "package pricing\n\ntype Amount struct{ Dollars float64 }\n")
+	assertViolationsContainRule(t, dirty, checkOptions{finopsNoFloat: true}, "finops-float-type")
+}
+
+func TestOpenapiRouterParityGate(t *testing.T) {
+	seedParity := func(t *testing.T, adminRoute, dataplaneRoute string) string {
+		t.Helper()
+		root := seedCleanRepo(t)
+		writeTestFile(t, root, "openapi/admin-v1.yaml", "openapi: 3.1.0\npaths:\n  /admin/v1/widgets:\n    get:\n      responses: {}\n  /admin/v1/widgets/{id}:\n    post:\n      responses: {}\n")
+		writeTestFile(t, root, "openapi/dataplane-v1.yaml", "openapi: 3.1.0\npaths:\n  /v1/models:\n    get:\n      responses: {}\n  /native/{dialect}/{upstreamPath}:\n    post:\n      responses: {}\n")
+		writeTestFile(t, root, "internal/admin/http/server.go", "package http\n\nvar routes = []struct{ Method, Path string }{\n"+adminRoute+"\n}\n")
+		writeTestFile(t, root, "internal/ingress/http/server.go", "package http\n\nfunc register(mux interface{ HandleFunc(string, func()) }) {\n"+dataplaneRoute+"\n}\n")
+		return root
+	}
+
+	green := seedParity(t,
+		"{Method: http.MethodGet, Path: \"/admin/v1/widgets\"},\n{Method: http.MethodPost, Path: \"/admin/v1/widgets/{id}\"}",
+		"mux.HandleFunc(\"/v1/models\", func() {})\n\tmux.HandleFunc(\"/native/\", func() {})")
+	violations, err := runChecks(checkOptions{rootDir: green, openapiParity: true})
+	if err != nil {
+		t.Fatalf("unexpected execution error: %v", err)
+	}
+	if len(violations) != 0 {
+		t.Fatalf("documented parity fixture violations: %v", violations)
+	}
+
+	drift := seedParity(t,
+		"{Method: http.MethodDelete, Path: \"/admin/v1/widgets/{id}\"}",
+		"mux.HandleFunc(\"/v1/models\", func() {})")
+	assertViolationsContainRule(t, drift, checkOptions{openapiParity: true}, "router-route-undocumented")
+
+	driftDP := seedParity(t,
+		"{Method: http.MethodGet, Path: \"/admin/v1/widgets\"}",
+		"mux.HandleFunc(\"/v1/undocumented\", func() {})")
+	assertViolationsContainRule(t, driftDP, checkOptions{openapiParity: true}, "router-route-undocumented")
+}
+
+func TestStagedGatesReportInactive(t *testing.T) {
+	for _, args := range [][]string{{"--db-parity"}, {"--tds-boundaries"}} {
+		var out, errBuf bytes.Buffer
+		if code := runCLI(args, &out, &errBuf); code == 0 {
+			t.Fatalf("staged gate %v exited 0 (vacuous pass), want fail-closed non-zero", args)
+		}
+		if !strings.Contains(errBuf.String(), "STAGED-INACTIVE") {
+			t.Fatalf("staged gate %v stderr %q missing STAGED-INACTIVE", args, errBuf.String())
+		}
+	}
 }
 
 func TestActualWorkspacePassesAllChecks(t *testing.T) {

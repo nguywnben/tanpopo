@@ -43,7 +43,11 @@
     "qualified_at_utc": "2026-12-13T13:34:06Z",
     "qualified_by": "Tech Lead"
   },
-  "active_writer_grant": null,
+  "active_writer_grant": {
+    "unit_id": "TP-IMP-0048",
+    "writer_agent_id": "ecebccba-4009-40ec-805d-e35bb8a89616",
+    "grant_id": "grant-TP-IMP-0048-W0"
+  },
   "cumulative_integration_pr": {
     "number": 55,
     "url": "https://github.com/nguywnben/tanpopo/pull/55",

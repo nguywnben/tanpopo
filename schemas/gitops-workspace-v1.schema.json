@@ -1,0 +1,997 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://schemas.tanpopo.dev/gitops/gitops-workspace-v1.schema.json",
+  "title": "Tanpopo Secret-Free Declarative GitOps Workspace & .tpsol Solution Pack Schema (v1)",
+  "description": "Strict secret-free declarative manifest schema governing both GitOps workspace reconciliations (apiVersion: config.tanpopo.io/v1, kind: WorkspaceConfig — FEAT-144, ADR-CAND-21, DOC-12 §4) and Category #12 .tpsol Solution Pack blueprints (kind: SolutionPack — FEAT-147, BRULE-046). Raw secrets, inline API keys, OAuth tokens, and private keys are unconditionally forbidden; credentials MUST bind via Vault SecretSlotRef.",
+  "oneOf": [
+    {
+      "$ref": "#/definitions/GitOpsWorkspaceManifest"
+    },
+    {
+      "$ref": "#/definitions/SolutionPackBlueprint"
+    }
+  ],
+  "definitions": {
+    "Slug": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{1,63}$",
+      "maxLength": 64
+    },
+    "Sha256Hex": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "PicoUsdStr": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]{0,37})$",
+      "description": "Canonical non-negative Uint128Pico ASCII integer string (0 .. 10^38 - 1)."
+    },
+    "DataRegion": {
+      "type": "string",
+      "description": "Canonical residency region matching SQL DDL (GLOBAL, EU, US, APAC, ON_PREM, or sovereign cell code).",
+      "enum": [
+        "GLOBAL",
+        "EU",
+        "US",
+        "APAC",
+        "ON_PREM"
+      ]
+    },
+    "SafeNonSecretString": {
+      "type": "string",
+      "maxLength": 4096,
+      "not": {
+        "pattern": "(\\bsk-[A-Za-z0-9_-]{12,}|\\b(vk|pat|sak|scim|wst)_tp_[A-Za-z0-9_-]+|\\bAKIA[0-9A-Z]{16}\\b|\\bAIza[0-9A-Za-z_-]{35}\\b|\\b(ghp|gho|ghs|hf)_[A-Za-z0-9]{30,}|\\bgithub_pat_[A-Za-z0-9_]{22,}|\\bxox[baprs]-[A-Za-z0-9-]{10,}|\\bBearer\\s+[A-Za-z0-9._~+/=-]{12,}|-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----)"
+      }
+    },
+    "SafeUri": {
+      "type": "string",
+      "description": "RFC 3986 URI strictly forbidding embedded userinfo credentials (user:secret@host; SEC-T04-07).",
+      "format": "uri",
+      "maxLength": 512,
+      "not": {
+        "pattern": "^[a-zA-Z][a-zA-Z0-9+.-]*://[^/?#]*@"
+      }
+    },
+    "SecretKind": {
+      "type": "string",
+      "enum": [
+        "API_KEY",
+        "AWS_CREDENTIALS",
+        "MTLS_KEYPAIR",
+        "OAUTH_CLIENT",
+        "WEBHOOK_HMAC",
+        "OCI_REGISTRY_AUTH",
+        "WIF_AUDIENCE_BINDING"
+      ]
+    },
+    "SecretSlotRef": {
+      "type": "object",
+      "description": "Secret-free Vault credential slot binding (ADR-CAND-21 §4.2, BRULE-054). Never carries plaintext secret values.",
+      "additionalProperties": false,
+      "required": [
+        "logical_slot_name",
+        "expected_secret_kind"
+      ],
+      "anyOf": [
+        {
+          "required": [
+            "slot_id"
+          ]
+        },
+        {
+          "required": [
+            "env_placeholder"
+          ]
+        }
+      ],
+      "properties": {
+        "slot_id": {
+          "type": "string",
+          "pattern": "^sec_[0-9a-hjkmnp-tv-z]{26}$"
+        },
+        "env_placeholder": {
+          "type": "string",
+          "pattern": "^\\$\\{ENV:[A-Z][A-Z0-9_]{1,63}\\}$"
+        },
+        "logical_slot_name": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]{1,63}$"
+        },
+        "expected_secret_kind": {
+          "$ref": "#/definitions/SecretKind"
+        },
+        "bound_audience": {
+          "$ref": "#/definitions/SafeUri"
+        },
+        "min_key_generation": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "DeclarativeOrgUnitSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "slug",
+        "display_name"
+      ],
+      "properties": {
+        "slug": {
+          "$ref": "#/definitions/Slug"
+        },
+        "parent_ou_slug": {
+          "$ref": "#/definitions/Slug"
+        },
+        "display_name": {
+          "$ref": "#/definitions/SafeNonSecretString"
+        },
+        "cost_center_code": {
+          "$ref": "#/definitions/SafeNonSecretString"
+        }
+      }
+    },
+    "DeclarativeProjectSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "slug",
+        "display_name"
+      ],
+      "properties": {
+        "slug": {
+          "$ref": "#/definitions/Slug"
+        },
+        "org_unit_slug": {
+          "$ref": "#/definitions/Slug"
+        },
+        "display_name": {
+          "$ref": "#/definitions/SafeNonSecretString"
+        },
+        "stateful_thread_mode": {
+          "type": "string",
+          "enum": [
+            "STATELESS_DEFAULT",
+            "GATEWAY_ENCRYPTED_THREADS",
+            "GOVERNED_PROVIDER_PASSTHROUGH"
+          ]
+        },
+        "zdr_enforced": {
+          "type": "boolean"
+        }
+      }
+    },
+    "DeclarativeEnvironmentSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "slug",
+        "project_slug",
+        "tier"
+      ],
+      "properties": {
+        "slug": {
+          "$ref": "#/definitions/Slug"
+        },
+        "project_slug": {
+          "$ref": "#/definitions/Slug"
+        },
+        "tier": {
+          "type": "string",
+          "enum": [
+            "DEV",
+            "STAGING",
+            "PROD_CANARY",
+            "PROD"
+          ]
+        }
+      }
+    },
+    "DeclarativeSecretSlotSpec": {
+      "type": "object",
+      "description": "Logical Vault secret slot metadata only (zero secret bytes).",
+      "additionalProperties": false,
+      "required": [
+        "slug",
+        "secret_kind"
+      ],
+      "properties": {
+        "slug": {
+          "$ref": "#/definitions/Slug"
+        },
+        "secret_kind": {
+          "$ref": "#/definitions/SecretKind"
+        },
+        "description": {
+          "$ref": "#/definitions/SafeNonSecretString"
+        }
+      }
+    },
+    "LockedExtensionRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "package_id",
+        "version",
+        "tree_merkle_sha256"
+      ],
+      "properties": {
+        "package_id": {
+          "type": "string",
+          "pattern": "^(@[a-z0-9][a-z0-9-]*/)?[a-z0-9][a-z0-9._-]{1,63}$"
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-[0-9A-Za-z.-]+)?$"
+        },
+        "tree_merkle_sha256": {
+          "$ref": "#/definitions/Sha256Hex"
+        },
+        "artifact_sha256": {
+          "$ref": "#/definitions/Sha256Hex"
+        }
+      }
+    },
+    "DeclarativeConnectionSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "slug",
+        "adapter_package_id",
+        "billing_mode",
+        "endpoint_url",
+        "data_region",
+        "credential_bindings"
+      ],
+      "properties": {
+        "slug": {
+          "$ref": "#/definitions/Slug"
+        },
+        "display_name": {
+          "$ref": "#/definitions/SafeNonSecretString"
+        },
+        "adapter_package_id": {
+          "type": "string",
+          "pattern": "^(@[a-z0-9][a-z0-9-]*/)?[a-z0-9][a-z0-9._-]{1,63}$"
+        },
+        "billing_mode": {
+          "type": "string",
+          "enum": [
+            "COMMERCIAL_API",
+            "SELF_HOSTED_INFRA"
+          ]
+        },
+        "endpoint_url": {
+          "$ref": "#/definitions/SafeUri"
+        },
+        "data_region": {
+          "$ref": "#/definitions/DataRegion"
+        },
+        "zdr_verified": {
+          "type": "boolean"
+        },
+        "baa_covered": {
+          "type": "boolean"
+        },
+        "allow_private_ip": {
+          "type": "boolean"
+        },
+        "allowed_cidrs": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F:./]{3,43}$"
+          }
+        },
+        "credential_bindings": {
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 8,
+          "items": {
+            "$ref": "#/definitions/SecretSlotRef"
+          }
+        }
+      }
+    },
+    "DeclarativeLogicalModelSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "slug",
+        "display_name",
+        "modality"
+      ],
+      "properties": {
+        "slug": {
+          "$ref": "#/definitions/Slug"
+        },
+        "display_name": {
+          "$ref": "#/definitions/SafeNonSecretString"
+        },
+        "modality": {
+          "type": "string",
+          "enum": [
+            "TEXT",
+            "MULTIMODAL",
+            "EMBEDDING",
+            "RERANK",
+            "AUDIO_SPEECH",
+            "AUDIO_TRANSCRIPTION",
+            "REALTIME",
+            "IMAGE",
+            "VIDEO",
+            "OCR"
+          ]
+        },
+        "max_context_tokens": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "DeclarativeDeploymentSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "slug",
+        "connection_slug",
+        "logical_model_slug",
+        "upstream_model_id"
+      ],
+      "properties": {
+        "slug": {
+          "$ref": "#/definitions/Slug"
+        },
+        "connection_slug": {
+          "$ref": "#/definitions/Slug"
+        },
+        "logical_model_slug": {
+          "$ref": "#/definitions/Slug"
+        },
+        "upstream_model_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      }
+    },
+    "DeclarativeRouteSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "slug",
+        "environment_slug",
+        "strategy",
+        "targets"
+      ],
+      "properties": {
+        "slug": {
+          "$ref": "#/definitions/Slug"
+        },
+        "environment_slug": {
+          "$ref": "#/definitions/Slug"
+        },
+        "strategy": {
+          "type": "string",
+          "enum": [
+            "PRIORITY_FAILOVER",
+            "WEIGHTED",
+            "ROUND_ROBIN",
+            "LOWEST_LATENCY",
+            "LOWEST_TTFT",
+            "COST_OPTIMIZED",
+            "PREFIX_AFFINITY_SIPHASH",
+            "CUSTOM_WASM"
+          ]
+        },
+        "when_expr": {
+          "$ref": "#/definitions/SafeNonSecretString"
+        },
+        "context_overflow_policy": {
+          "type": "string",
+          "enum": [
+            "FAIL_CLOSED_400",
+            "EXPLICIT_SLIDING_COMPACT",
+            "FALLBACK_LONG_CONTEXT_MODEL"
+          ]
+        },
+        "request_timeout_ms": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 300000
+        },
+        "targets": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "deployment_slug",
+              "priority"
+            ],
+            "properties": {
+              "deployment_slug": {
+                "$ref": "#/definitions/Slug"
+              },
+              "priority": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
+              "weight": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10000
+              }
+            }
+          }
+        }
+      }
+    },
+    "DeclarativePolicySpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "slug",
+        "scope_level",
+        "effect"
+      ],
+      "properties": {
+        "slug": {
+          "$ref": "#/definitions/Slug"
+        },
+        "scope_level": {
+          "type": "string",
+          "enum": [
+            "ENTERPRISE",
+            "ORG",
+            "ORG_UNIT",
+            "PROJECT",
+            "ENVIRONMENT"
+          ]
+        },
+        "effect": {
+          "type": "string",
+          "enum": [
+            "PERMIT",
+            "FORBID"
+          ]
+        },
+        "when_expr": {
+          "$ref": "#/definitions/SafeNonSecretString"
+        },
+        "allowed_data_regions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/DataRegion"
+          }
+        },
+        "allowed_models": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 128
+          }
+        },
+        "min_plugin_trust": {
+          "type": "string",
+          "enum": [
+            "OFFICIAL",
+            "VERIFIED",
+            "ENTERPRISE_SIGNED",
+            "UNVERIFIED"
+          ]
+        }
+      }
+    },
+    "DeclarativeGuardrailSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "slug",
+        "extension_package_id",
+        "stage",
+        "fail_mode"
+      ],
+      "properties": {
+        "slug": {
+          "$ref": "#/definitions/Slug"
+        },
+        "extension_package_id": {
+          "type": "string",
+          "pattern": "^(@[a-z0-9][a-z0-9-]*/)?[a-z0-9][a-z0-9._-]{1,63}$"
+        },
+        "stage": {
+          "type": "string",
+          "enum": [
+            "PRE_REQUEST",
+            "POST_RESPONSE",
+            "STREAM_WINDOW"
+          ]
+        },
+        "fail_mode": {
+          "type": "string",
+          "enum": [
+            "FAIL_CLOSED",
+            "FAIL_OPEN_LOG_ONLY"
+          ]
+        }
+      }
+    },
+    "DeclarativeBudgetSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "slug",
+        "scope_level",
+        "period_kind",
+        "hard_limit_micros",
+        "hard_limit_pico_str"
+      ],
+      "properties": {
+        "slug": {
+          "$ref": "#/definitions/Slug"
+        },
+        "scope_level": {
+          "type": "string",
+          "enum": [
+            "ENTERPRISE",
+            "ORG",
+            "ORG_UNIT",
+            "PROJECT",
+            "ENVIRONMENT",
+            "VIRTUAL_KEY",
+            "USER"
+          ]
+        },
+        "period_kind": {
+          "type": "string",
+          "enum": [
+            "HOURLY",
+            "DAILY",
+            "WEEKLY",
+            "MONTHLY",
+            "QUARTERLY",
+            "ANNUAL",
+            "TOTAL",
+            "CUSTOM"
+          ]
+        },
+        "hard_limit_micros": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "hard_limit_pico_str": {
+          "$ref": "#/definitions/PicoUsdStr"
+        },
+        "soft_alert_thresholds_pct": {
+          "type": "array",
+          "maxItems": 5,
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        }
+      }
+    },
+    "DeclarativePromptAliasSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "template_slug",
+        "project_slug",
+        "alias_slug",
+        "version_num"
+      ],
+      "properties": {
+        "template_slug": {
+          "$ref": "#/definitions/Slug"
+        },
+        "project_slug": {
+          "$ref": "#/definitions/Slug"
+        },
+        "alias_slug": {
+          "$ref": "#/definitions/Slug"
+        },
+        "version_num": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "content_jcs_sha256": {
+          "$ref": "#/definitions/Sha256Hex"
+        }
+      }
+    },
+    "DeclarativeMcpServerSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "slug",
+        "project_slug",
+        "transport",
+        "endpoint_url"
+      ],
+      "properties": {
+        "slug": {
+          "$ref": "#/definitions/Slug"
+        },
+        "project_slug": {
+          "$ref": "#/definitions/Slug"
+        },
+        "transport": {
+          "type": "string",
+          "enum": [
+            "STREAMABLE_HTTP_2026",
+            "STREAMABLE_HTTP_2025",
+            "SIDECAR_STDIO",
+            "TOOL_CONNECTOR"
+          ]
+        },
+        "endpoint_url": {
+          "$ref": "#/definitions/SafeUri"
+        },
+        "credential_binding": {
+          "$ref": "#/definitions/SecretSlotRef"
+        }
+      }
+    },
+    "DeclarativeA2AAgentSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "slug",
+        "project_slug",
+        "protocol_binding",
+        "upstream_url",
+        "data_region"
+      ],
+      "properties": {
+        "slug": {
+          "$ref": "#/definitions/Slug"
+        },
+        "project_slug": {
+          "$ref": "#/definitions/Slug"
+        },
+        "protocol_binding": {
+          "type": "string",
+          "enum": [
+            "HTTP+JSON",
+            "JSONRPC",
+            "GRPC"
+          ]
+        },
+        "upstream_url": {
+          "$ref": "#/definitions/SafeUri"
+        },
+        "data_region": {
+          "$ref": "#/definitions/DataRegion"
+        },
+        "max_delegation_hops": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5,
+          "default": 5
+        },
+        "credential_binding": {
+          "$ref": "#/definitions/SecretSlotRef"
+        }
+      }
+    },
+    "DeclarativeNotificationRuleSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "slug",
+        "event_types",
+        "target_url",
+        "signing_secret_slot"
+      ],
+      "properties": {
+        "slug": {
+          "$ref": "#/definitions/Slug"
+        },
+        "event_types": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "maxLength": 64
+          }
+        },
+        "target_url": {
+          "$ref": "#/definitions/SafeUri"
+        },
+        "signing_secret_slot": {
+          "$ref": "#/definitions/SecretSlotRef"
+        }
+      }
+    },
+    "WorkspaceEntities": {
+      "type": "object",
+      "description": "All 12-stage declarative workspace entity groups matching DOC-12 §4.1 1:1.",
+      "additionalProperties": false,
+      "properties": {
+        "org_units": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/DeclarativeOrgUnitSpec"
+          }
+        },
+        "projects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/DeclarativeProjectSpec"
+          }
+        },
+        "environments": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/DeclarativeEnvironmentSpec"
+          }
+        },
+        "secret_slots": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/DeclarativeSecretSlotSpec"
+          }
+        },
+        "extensions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/LockedExtensionRef"
+          }
+        },
+        "connections": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/DeclarativeConnectionSpec"
+          }
+        },
+        "logical_models": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/DeclarativeLogicalModelSpec"
+          }
+        },
+        "deployments": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/DeclarativeDeploymentSpec"
+          }
+        },
+        "policies": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/DeclarativePolicySpec"
+          }
+        },
+        "guardrails": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/DeclarativeGuardrailSpec"
+          }
+        },
+        "budgets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/DeclarativeBudgetSpec"
+          }
+        },
+        "prompts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/DeclarativePromptAliasSpec"
+          }
+        },
+        "routes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/DeclarativeRouteSpec"
+          }
+        },
+        "mcp_servers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/DeclarativeMcpServerSpec"
+          }
+        },
+        "a2a_agents": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/DeclarativeA2AAgentSpec"
+          }
+        },
+        "notification_rules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/DeclarativeNotificationRuleSpec"
+          }
+        }
+      }
+    },
+    "GitOpsWorkspaceManifest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "apiVersion",
+        "kind",
+        "metadata",
+        "reconcilePolicy",
+        "spec"
+      ],
+      "properties": {
+        "apiVersion": {
+          "type": "string",
+          "const": "config.tanpopo.io/v1"
+        },
+        "kind": {
+          "type": "string",
+          "const": "WorkspaceConfig"
+        },
+        "metadata": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "org_slug"
+          ],
+          "properties": {
+            "org_slug": {
+              "$ref": "#/definitions/Slug"
+            },
+            "project_slug": {
+              "$ref": "#/definitions/Slug"
+            },
+            "label": {
+              "$ref": "#/definitions/SafeNonSecretString"
+            },
+            "expected_workspace_etag": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "lockfile_sha256": {
+              "$ref": "#/definitions/Sha256Hex"
+            }
+          }
+        },
+        "reconcilePolicy": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "drift_mode",
+            "allow_credential_resurrection"
+          ],
+          "properties": {
+            "drift_mode": {
+              "type": "string",
+              "enum": [
+                "FAIL_ON_DRIFT",
+                "TARGETED_RECONCILE",
+                "PRUNE_MANAGED_ONLY"
+              ]
+            },
+            "allow_credential_resurrection": {
+              "type": "boolean",
+              "const": false
+            }
+          }
+        },
+        "spec": {
+          "$ref": "#/definitions/WorkspaceEntities"
+        }
+      }
+    },
+    "SolutionPackVariable": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "type",
+        "title_i18n_key",
+        "required"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{1,63}$"
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "string",
+            "integer",
+            "boolean",
+            "data_region",
+            "pico_usd_str",
+            "secret_slot_ref"
+          ]
+        },
+        "title_i18n_key": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]+(\\.[a-z0-9_]+)+$"
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "default_value": {
+          "oneOf": [
+            {
+              "$ref": "#/definitions/SafeNonSecretString"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "boolean"
+            }
+          ]
+        }
+      }
+    },
+    "SolutionPackBlueprint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "apiVersion",
+        "kind",
+        "pack_id",
+        "version",
+        "executable_code_allowed",
+        "variables",
+        "required_secret_slots",
+        "extension_dependencies",
+        "workspace_template"
+      ],
+      "properties": {
+        "apiVersion": {
+          "type": "string",
+          "const": "config.tanpopo.io/v1"
+        },
+        "kind": {
+          "type": "string",
+          "const": "SolutionPack"
+        },
+        "pack_id": {
+          "type": "string",
+          "pattern": "^(@[a-z0-9][a-z0-9-]*/)?[a-z0-9][a-z0-9._-]{1,63}$"
+        },
+        "version": {
+          "type": "string",
+          "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-[0-9A-Za-z.-]+)?$"
+        },
+        "executable_code_allowed": {
+          "type": "boolean",
+          "const": false
+        },
+        "variables": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "$ref": "#/definitions/SolutionPackVariable"
+          }
+        },
+        "required_secret_slots": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/definitions/SecretSlotRef"
+          }
+        },
+        "extension_dependencies": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "$ref": "#/definitions/LockedExtensionRef"
+          }
+        },
+        "workspace_template": {
+          "$ref": "#/definitions/WorkspaceEntities"
+        }
+      }
+    }
+  }
+}

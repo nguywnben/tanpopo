@@ -44,6 +44,12 @@
       "from_state": "AUTHORIZED_BLOCKED_ON_DEPS",
       "to_state": "READY_FOR_EXECUTION",
       "commit_sha": "4c4a74fc13abef9e50f44754f500cc67f7a2c55e"
+    },
+    {
+      "unit_id": "TP-IMP-0048",
+      "from_state": "READY_FOR_EXECUTION",
+      "to_state": "IMPLEMENTATION_IN_PROGRESS",
+      "commit_sha": "ad80632bb9bdb4babf11f5f153c188644699c47b"
     }
   ],
   "reviews": [

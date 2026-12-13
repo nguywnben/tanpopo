@@ -49,15 +49,19 @@ func (v Violation) String() string {
 }
 
 type checkOptions struct {
-	rootDir     string
-	runAll      bool
-	pureGoBuild bool
-	dag         bool
-	floorGuard  bool
-	license     bool
-	lockfiles   bool
-	canary      bool
-	uiLayout    bool
+	rootDir       string
+	runAll        bool
+	pureGoBuild   bool
+	dag           bool
+	floorGuard    bool
+	license       bool
+	lockfiles     bool
+	canary        bool
+	uiLayout      bool
+	finopsNoFloat bool
+	openapiParity bool
+	dbParity      bool
+	tdsBoundaries bool
 }
 
 func main() {
@@ -77,6 +81,10 @@ func runCLI(args []string, stdout, stderr io.Writer) int {
 	fsFlags.BoolVar(&opts.lockfiles, "lockfiles", false, "verify single-lockfile discipline across npm and Go")
 	fsFlags.BoolVar(&opts.canary, "canary", false, "verify zero leaked secrets or canary tokens")
 	fsFlags.BoolVar(&opts.uiLayout, "ui-layout", false, "verify Tanpopo Console v2 tokens, English strings, air-gap hygiene, and zero root overflow-x hacks")
+	fsFlags.BoolVar(&opts.finopsNoFloat, "finops-no-float", false, "verify zero float32/float64 money types under internal/finops (TP-IMP-0048, active)")
+	fsFlags.BoolVar(&opts.openapiParity, "openapi-router-parity", false, "verify every registered Go router route is documented in OpenAPI (TP-IMP-0048, progressive)")
+	fsFlags.BoolVar(&opts.dbParity, "db-parity", false, "verify SQLite/PostgreSQL schema parity (STAGED-INACTIVE until TP-IMP-0051)")
+	fsFlags.BoolVar(&opts.tdsBoundaries, "tds-boundaries", false, "verify zero raw Astryx imports outside adapters/astryx quarantine (STAGED-INACTIVE until TP-IMP-0055)")
 
 	if err := fsFlags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -85,7 +93,19 @@ func runCLI(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	if opts.runAll || (!opts.pureGoBuild && !opts.dag && !opts.floorGuard && !opts.license && !opts.lockfiles && !opts.canary && !opts.uiLayout) {
+	// Staged-inactive gates (TP-IMP-0048): --db-parity (TP-IMP-0051) and
+	// --tds-boundaries (TP-IMP-0055) are registered but must never pass
+	// vacuously before their activation units. They are excluded from --all.
+	if opts.dbParity {
+		fmt.Fprintln(stderr, "STAGED-INACTIVE: --db-parity activates in TP-IMP-0051 (129 expand-only tables + 5-role RLS live); refusing vacuous pass")
+		return 2
+	}
+	if opts.tdsBoundaries {
+		fmt.Fprintln(stderr, "STAGED-INACTIVE: --tds-boundaries activates in TP-IMP-0055 (TDS facade exists, before first W0 UI); refusing vacuous pass")
+		return 2
+	}
+
+	if opts.runAll || (!opts.pureGoBuild && !opts.dag && !opts.floorGuard && !opts.license && !opts.lockfiles && !opts.canary && !opts.uiLayout && !opts.finopsNoFloat && !opts.openapiParity) {
 		opts.pureGoBuild = true
 		opts.dag = true
 		opts.floorGuard = true
@@ -93,6 +113,8 @@ func runCLI(args []string, stdout, stderr io.Writer) int {
 		opts.lockfiles = true
 		opts.canary = true
 		opts.uiLayout = true
+		opts.finopsNoFloat = true
+		opts.openapiParity = true
 	}
 
 	absRoot, err := filepath.Abs(opts.rootDir)
@@ -180,8 +202,207 @@ func runChecks(opts checkOptions) ([]Violation, error) {
 		}
 		all = append(all, v...)
 	}
+	if opts.finopsNoFloat {
+		v, err := checkFinopsNoFloat(opts.rootDir)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, v...)
+	}
+	if opts.openapiParity {
+		v, err := checkOpenapiRouterParity(opts.rootDir)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, v...)
+	}
 
 	return all, nil
+}
+
+// checkFinopsNoFloat denies float32/float64 types anywhere under
+// internal/finops (TP-IMP-0048 staged gate, active immediately). Money paths
+// must use integer picounits (Uint128Pico kernel lands in TP-IMP-0049);
+// non-money packages are out of scope and unaffected.
+func checkFinopsNoFloat(rootDir string) ([]Violation, error) {
+	var violations []Violation
+	scope := filepath.Join(rootDir, "internal", "finops")
+	if _, err := os.Stat(scope); os.IsNotExist(err) {
+		return violations, nil
+	}
+	fset := token.NewFileSet()
+	err := filepath.WalkDir(scope, func(path string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if d.IsDir() || !strings.HasSuffix(d.Name(), ".go") {
+			return nil
+		}
+		relFile, relErr := filepath.Rel(rootDir, path)
+		if relErr != nil {
+			return relErr
+		}
+		relFile = filepath.ToSlash(relFile)
+		fileAST, parseErr := parser.ParseFile(fset, path, nil, 0)
+		if parseErr != nil {
+			violations = append(violations, Violation{
+				Check: "finops-no-float", Rule: "go-parse", File: relFile,
+				Message: fmt.Sprintf("failed parsing Go source: %v", parseErr),
+			})
+			return nil
+		}
+		ast.Inspect(fileAST, func(node ast.Node) bool {
+			ident, ok := node.(*ast.Ident)
+			if ok && (ident.Name == "float32" || ident.Name == "float64") {
+				pos := fset.Position(ident.Pos())
+				violations = append(violations, Violation{
+					Check: "finops-no-float", Rule: "finops-float-type", File: relFile, Line: pos.Line,
+					Message: fmt.Sprintf("float money type %q forbidden under internal/finops; use integer picounits", ident.Name),
+				})
+			}
+			return true
+		})
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return violations, nil
+}
+
+var (
+	openapiPathLineRe   = regexp.MustCompile(`^  (/[^:\s]+):\s*(#.*)?$`)
+	openapiMethodLineRe = regexp.MustCompile(`^    (get|put|post|delete|options|head|patch|trace):\s*(#.*)?$`)
+	parityParamRe       = regexp.MustCompile(`\{[^}]+\}`)
+	adminRouteRe        = regexp.MustCompile(`Method:\s*http\.Method(\w+),\s*Path:\s*"([^"]+)"`)
+	dataplaneRouteRe    = regexp.MustCompile(`\.(?:HandleFunc|Handle)\(\s*"([^"]+)"`)
+)
+
+func normalizeParityPath(p string) string {
+	return parityParamRe.ReplaceAllString(p, "{}")
+}
+
+// openapiOps extracts "METHOD /normalized/path" keys plus the bare path set
+// from an OpenAPI YAML document via a structure-aware line scan (paths:
+// section at 2-space indent, operations at 4-space indent).
+func openapiOps(specPath string) (map[string]bool, error) {
+	raw, err := os.ReadFile(specPath)
+	if err != nil {
+		return nil, err
+	}
+	ops := make(map[string]bool)
+	inPaths := false
+	currentPath := ""
+	for _, ln := range strings.Split(string(raw), "\n") {
+		if strings.HasPrefix(ln, "paths:") {
+			inPaths = true
+			continue
+		}
+		if inPaths && ln != "" && ln[0] != ' ' && ln[0] != '#' {
+			break
+		}
+		if !inPaths {
+			continue
+		}
+		if m := openapiPathLineRe.FindStringSubmatch(ln); m != nil {
+			currentPath = normalizeParityPath(m[1])
+			continue
+		}
+		if m := openapiMethodLineRe.FindStringSubmatch(ln); m != nil && currentPath != "" {
+			ops[strings.ToUpper(m[1])+" "+currentPath] = true
+		}
+	}
+	return ops, nil
+}
+
+// checkOpenapiRouterParity (TP-IMP-0048, progressive per wave) denies any
+// registered Go router route that is not documented in OpenAPI: admin route
+// table (method+path) against admin-v1.yaml, dataplane mux patterns against
+// dataplane-v1.yaml paths (subtree mounts allowed as path prefixes). OpenAPI
+// operations not yet promoted to the router are the progressive backlog and
+// do not fail until exact parity at TP-IMP-0106.
+func checkOpenapiRouterParity(rootDir string) ([]Violation, error) {
+	var violations []Violation
+	adminOps, err := openapiOps(filepath.Join(rootDir, "openapi", "admin-v1.yaml"))
+	if err != nil {
+		return []Violation{{Check: "openapi-router-parity", Rule: "openapi-spec-missing", File: "openapi/admin-v1.yaml", Message: fmt.Sprintf("unable to read admin OpenAPI spec: %v", err)}}, nil
+	}
+	dataplaneOps, err := openapiOps(filepath.Join(rootDir, "openapi", "dataplane-v1.yaml"))
+	if err != nil {
+		return []Violation{{Check: "openapi-router-parity", Rule: "openapi-spec-missing", File: "openapi/dataplane-v1.yaml", Message: fmt.Sprintf("unable to read dataplane OpenAPI spec: %v", err)}}, nil
+	}
+	dataplanePaths := make(map[string]bool)
+	for key := range dataplaneOps {
+		if _, p, ok := strings.Cut(key, " "); ok {
+			dataplanePaths[p] = true
+		}
+	}
+
+	scan := func(relDir string, onMatch func(key string, file string)) error {
+		dir := filepath.Join(rootDir, filepath.FromSlash(relDir))
+		if _, err := os.Stat(dir); os.IsNotExist(err) {
+			return nil
+		}
+		return filepath.WalkDir(dir, func(path string, d fs.DirEntry, walkErr error) error {
+			if walkErr != nil {
+				return walkErr
+			}
+			if d.IsDir() || !strings.HasSuffix(d.Name(), ".go") || strings.HasSuffix(d.Name(), "_test.go") {
+				return nil
+			}
+			raw, readErr := os.ReadFile(path)
+			if readErr != nil {
+				return readErr
+			}
+			relFile, _ := filepath.Rel(rootDir, path)
+			relFile = filepath.ToSlash(relFile)
+			text := string(raw)
+			if relDir == "internal/admin/http" {
+				for _, m := range adminRouteRe.FindAllStringSubmatch(text, -1) {
+					onMatch(strings.ToUpper(m[1])+" "+normalizeParityPath(m[2]), relFile)
+				}
+			} else {
+				for _, m := range dataplaneRouteRe.FindAllStringSubmatch(text, -1) {
+					onMatch(normalizeParityPath(m[1]), relFile)
+				}
+			}
+			return nil
+		})
+	}
+
+	if err := scan("internal/admin/http", func(key, file string) {
+		if !adminOps[key] {
+			violations = append(violations, Violation{
+				Check: "openapi-router-parity", Rule: "router-route-undocumented", File: file,
+				Message: fmt.Sprintf("registered admin route %s is not documented in openapi/admin-v1.yaml", key),
+			})
+		}
+	}); err != nil {
+		return nil, err
+	}
+	if err := scan("internal/ingress/http", func(pat, file string) {
+		if pat != "/" {
+			pat = strings.TrimSuffix(pat, "/")
+		}
+		if pat == "/" {
+			return // catch-all 404 handler, not an API operation
+		}
+		if dataplanePaths[pat] {
+			return
+		}
+		for ypath := range dataplanePaths {
+			if strings.HasPrefix(ypath, pat+"/") {
+				return // subtree mount (e.g. /native over /native/{dialect}/{upstreamPath})
+			}
+		}
+		violations = append(violations, Violation{
+			Check: "openapi-router-parity", Rule: "router-route-undocumented", File: file,
+			Message: fmt.Sprintf("registered dataplane pattern %s is not documented in openapi/dataplane-v1.yaml", pat),
+		})
+	}); err != nil {
+		return nil, err
+	}
+	return violations, nil
 }
 
 func checkPureGoBuild(rootDir string) ([]Violation, error) {
@@ -227,9 +448,13 @@ func packageTier(relPkg string) (int, bool) {
 		return 4, true
 	case p == "internal/testkit" || strings.HasPrefix(p, "internal/testkit/"):
 		return -1, true
+	// Tier 5 registrations include the TP-IMP-0048 pre-registered net-new
+	// expansion packages (conversation, guardrail, notification, prompt,
+	// eval) so their first creating commits pass --dag floor guard.
 	case hasAnyPrefix(p,
 		"internal/iam", "internal/extension", "internal/provider", "internal/policy",
-		"internal/ratelimit", "internal/routing", "internal/finops", "internal/telemetry", "internal/webhook"):
+		"internal/ratelimit", "internal/routing", "internal/finops", "internal/telemetry", "internal/webhook",
+		"internal/conversation", "internal/guardrail", "internal/notification", "internal/prompt", "internal/eval"):
 		return 5, true
 	case hasAnyPrefix(p, "internal/ingress", "internal/admin", "internal/webui", "internal/ops", "internal/cluster"):
 		return 6, true
@@ -681,7 +906,7 @@ func checkBannedGoStdlibHTTP(relFile string, src []byte) ([]Violation, error) {
 		}}, nil
 	}
 
-	isNetguardImpl := relFile == "internal/testkit/netguard/netguard.go"         // CONSTRAINTS.md E3
+	isNetguardImpl := relFile == "internal/testkit/netguard/netguard.go"                  // CONSTRAINTS.md E3
 	isNetguardDefTests := relFile == "internal/testkit/netguard/netguard_default_test.go" // CONSTRAINTS.md E4
 
 	var violations []Violation
@@ -1276,10 +1501,10 @@ func checkCanaryAndSecrets(rootDir string) ([]Violation, error) {
 }
 
 var (
-	vnDiacriticRe       = regexp.MustCompile("[\u00e0-\u00e3\u00e8-\u00ea\u00ec-\u00ed\u00f2-\u00f5\u00f9-\u00fa\u00fd\u0103\u0111\u0129\u0169\u01a1\u01b0\u1ea0-\u1ef9\u00c0-\u00c3\u00c8-\u00ca\u00cc-\u00cd\u00d2-\u00d5\u00d9-\u00da\u00dd\u0102\u0110\u0128\u0168\u01a0\u01af]")
-	externalAssetURLRe  = regexp.MustCompile(`(?i)https?://(?:fonts\.googleapis\.com|fonts\.gstatic\.com|cdn\.jsdelivr\.net|unpkg\.com|cdnjs\.cloudflare\.com)`)
-	legacyOchreHexRe    = regexp.MustCompile(`(?i)#(?:f7f6f2|f3f1eb|f1efe9|b26508|d48312|f0ab35|ebb03d)\b`)
-	rootOverflowHackRe  = regexp.MustCompile(`(?is)(?:^|[}\s,])(?:html|body)(?:\s*,\s*(?:html|body))*\s*\{[^}]*overflow-x\s*:\s*(?:hidden|clip)`)
+	vnDiacriticRe      = regexp.MustCompile("[\u00e0-\u00e3\u00e8-\u00ea\u00ec-\u00ed\u00f2-\u00f5\u00f9-\u00fa\u00fd\u0103\u0111\u0129\u0169\u01a1\u01b0\u1ea0-\u1ef9\u00c0-\u00c3\u00c8-\u00ca\u00cc-\u00cd\u00d2-\u00d5\u00d9-\u00da\u00dd\u0102\u0110\u0128\u0168\u01a0\u01af]")
+	externalAssetURLRe = regexp.MustCompile(`(?i)https?://(?:fonts\.googleapis\.com|fonts\.gstatic\.com|cdn\.jsdelivr\.net|unpkg\.com|cdnjs\.cloudflare\.com)`)
+	legacyOchreHexRe   = regexp.MustCompile(`(?i)#(?:f7f6f2|f3f1eb|f1efe9|b26508|d48312|f0ab35|ebb03d)\b`)
+	rootOverflowHackRe = regexp.MustCompile(`(?is)(?:^|[}\s,])(?:html|body)(?:\s*,\s*(?:html|body))*\s*\{[^}]*overflow-x\s*:\s*(?:hidden|clip)`)
 )
 
 func checkUILayout(rootDir string) ([]Violation, error) {

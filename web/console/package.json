@@ -37,10 +37,14 @@
     "axe-core": "4.14.1",
     "jsdom": "31.0.1",
     "openapi-typescript": "7.13.0",
-    "terser": "5.51.2",
+    "terser": "5.51.4",
     "typescript": "5.9.3",
     "vite": "7.3.8",
     "vitest": "5.1.0",
     "yaml": "2.9.1"
+  },
+  "overrides": {
+    "cross-spawn": "^7.1.2",
+    "css-what": "^8.1.0"
   }
 }
