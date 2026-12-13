@@ -134,6 +134,20 @@ Delivery paths are owned exactly as listed in frontmatter `target_paths` (the ma
 
 **Console obligations (production-UI unit):** all user-visible copy goes through `web/console/src/i18n/locales/*.json` (15 locales, `en` canonical; zero hardcoded non-English copy in components) and the built output is synchronized to `internal/webui/dist/` via `npm run sync:embed`; initial JS stays `<= 250 KB` gzip with zero external runtime requests. Transitional Astryx usage stays quarantined under `web/console/src/ui/adapters/astryx/`; final visual identity remains unlocked (`visual_identity_locked: false`) until Wave `W5B`.
 
+**Stage 3 UI enrichment (Frontend Engineer, `PAND-71`):** the generic console paragraph above is bound to this unit as follows (frontmatter unchanged):
+
+| UI obligation | Binding for this unit |
+|---|---|
+| Console surface | `web/console/src/pages/setup/` (guided quickstart) |
+| TDS Layer 4 patterns | `Stepper` (2-step), `Dialog` (`FirstKeyDialog`), `PermissionBoundary` consumption (pre-login shell from `TP-IMP-0092`) |
+| TDS Layer 3 primitives | `Select` (preset), `Switch` (trust opt-in), `Button`, `StatusLabel`, `Banner`, `CodeBlock` (doctor hints) |
+| i18n namespace | `web/console/src/i18n/locales/*.json` — `setup.*`, `doctor.*`; enums/errors only via `tEnum`/`tErrorCode` (15-locale parity, `en` canonical) |
+| States contract | loading = `Skeleton`; empty = `EmptyState` (never on HTTP 403); error = `Banner` + `tErrorCode`; denied = `PermissionBoundary` chrome only (owned by `TP-IMP-0092`/`PG-014` consumption) |
+| `PG-*` / obligation UI side | No `PG-*` owned; consumes `TP-IMP-0092` shell/scope/i18n contracts (dependency `TP-IMP-0092`) |
+
+- Quickstart is a strict 2-step `Stepper` (principal/org/project → preset + probe + first key) with `< 90s` as a labelled hypothesis in copy review, never a hard-coded progress claim; post-bootstrap `410 Gone` renders a localized already-bootstrapped state.
+- Unsigned-build trust consent (`FND-010`/`DEF-049`) is an explicit unchecked `Switch` with consequence copy in all 15 locales; doctor check results render grouped by domain with `tErrorCode` remediation hints and 1:1 `--admin-listen` parity states.
+
 ## 4. Data, State Machine & Invariant Rules
 
 **Direct SQL tables owned (2):** `admin_api_tokens`, `organizations`.
@@ -165,6 +179,7 @@ Delivery paths are owned exactly as listed in frontmatter `target_paths` (the ma
 - Mandatory local matrix for this unit's implementation PR: `CGO_ENABLED=0 go run ./scripts/ci/check.go --all`, `CGO_ENABLED=0 go run ./scripts/docs/check_drift.go --skip-quickstart`, `CGO_ENABLED=0 go run ./scripts/release/pre_publish_check.go --mode dry-run`, plus `TANPOPO_TEST_HERMETIC=1 go test ./...` and `-race` on Linux/macOS where Go/SQL/contracts change.
 - Wave exit verification is owned by `TP-IMP-0094`; this unit's tests must be green before that gate runs. Negative cases (denied, expired, drifted, over-budget) are first-class: every canonical error in §4 has a denying test.
 - Console verification: `npm run typecheck && npm test && npm run build && npm run sync:embed` inside `web/console/`; `0` axe-core WCAG 2.2 AA violations; zero page-level horizontal scrollbar at 320/375/768/1024/1440/1920 CSS px.
+- Stage 3 UI verification (in addition to the console line above): `node web/console/scripts/check-tds-boundaries.mjs` green (0 `@astryxdesign/*` imports in this unit's pages); `npm run check:i18n` green for the bound namespace; axe + six-viewport sweep executed on this unit's routes in `en` plus one expanded locale (`de`/`ru`/`vi`).
 
 ## 7. Assurance Obligation & Defect Closure Mapping
 

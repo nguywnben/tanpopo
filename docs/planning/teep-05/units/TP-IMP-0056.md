@@ -164,6 +164,21 @@ Delivery paths are owned exactly as listed in frontmatter `target_paths` (the ma
 
 **Console obligations (production-UI unit):** all user-visible copy goes through `web/console/src/i18n/locales/*.json` (15 locales, `en` canonical; zero hardcoded non-English copy in components) and the built output is synchronized to `internal/webui/dist/` via `npm run sync:embed`; initial JS stays `<= 250 KB` gzip with zero external runtime requests. Transitional Astryx usage stays quarantined under `web/console/src/ui/adapters/astryx/`; final visual identity remains unlocked (`visual_identity_locked: false`) until Wave `W5B`.
 
+**Stage 3 UI enrichment (Frontend Engineer, `PAND-71`):** the generic console paragraph above is bound to this unit as follows (frontmatter unchanged):
+
+| UI obligation | Binding for this unit |
+|---|---|
+| Console surface | `web/console/src/pages/operations/` (cluster topology, smoke-test, support-bundle, interactive OpenAPI views) |
+| TDS Layer 4 patterns | `WorkspaceShell`, `MetricStrip`, `PermissionBoundary` |
+| TDS Layer 3 primitives | `Banner`, `StatusLabel`, `CodeBlock`, `Table`/`StackedResponsiveTable`, `Badge` (counts only) |
+| i18n namespace | `web/console/src/i18n/locales/*.json` — `operations.*` (plus shared `errors.*` via `tErrorCode`); enums/errors only via `tEnum`/`tErrorCode` (15-locale parity, `en` canonical) |
+| States contract | loading = `Skeleton`; empty = `EmptyState` (never on HTTP 403); error = `Banner` + `tErrorCode`; denied = `PermissionBoundary` chrome only (owned by `TP-IMP-0092`/`PG-014` consumption) |
+| `PG-*` / obligation UI side | `PG-007` (Valkey/quorum degradation banners) owned here; `FND-019` listener parity surfaced in doctor/smoke views |
+
+- Topology/health readouts render `STOPPED_TOMBSTONED` nodes with `StatusLabel` (never hidden, never resurrectable actions); degraded Valkey/OTLP quorum shows warning/danger `Banner` with localized remediation copy (`PG-007`).
+- Smoke-test and support-bundle actions are `PermissionBoundary`-gated mutations with `X-CSRF-Token` + `If-Match`; bundle download is a blob link with localized filename/labels — no secret values in rendered redacted bundles.
+- Interactive OpenAPI view renders spec JSON in bounded `CodeBlock` (local scroll only) so long schemas never widen the page at 320px.
+
 ## 4. Data, State Machine & Invariant Rules
 
 **Direct SQL tables owned (3):** `cluster_nodes`, `distributed_leases`, `vault_kek_registry`.
@@ -195,6 +210,7 @@ Delivery paths are owned exactly as listed in frontmatter `target_paths` (the ma
 - Mandatory local matrix for this unit's implementation PR: `CGO_ENABLED=0 go run ./scripts/ci/check.go --all`, `CGO_ENABLED=0 go run ./scripts/docs/check_drift.go --skip-quickstart`, `CGO_ENABLED=0 go run ./scripts/release/pre_publish_check.go --mode dry-run`, plus `TANPOPO_TEST_HERMETIC=1 go test ./...` and `-race` on Linux/macOS where Go/SQL/contracts change.
 - Wave exit verification is owned by `TP-IMP-0058`; this unit's tests must be green before that gate runs. Negative cases (denied, expired, drifted, over-budget) are first-class: every canonical error in §4 has a denying test.
 - Console verification: `npm run typecheck && npm test && npm run build && npm run sync:embed` inside `web/console/`; `0` axe-core WCAG 2.2 AA violations; zero page-level horizontal scrollbar at 320/375/768/1024/1440/1920 CSS px.
+- Stage 3 UI verification (in addition to the console line above): `node web/console/scripts/check-tds-boundaries.mjs` green (0 `@astryxdesign/*` imports in this unit's pages); `npm run check:i18n` green for the bound namespace; axe + six-viewport sweep executed on this unit's routes in `en` plus one expanded locale (`de`/`ru`/`vi`).
 
 ## 7. Assurance Obligation & Defect Closure Mapping
 

@@ -156,6 +156,21 @@ Delivery paths are owned exactly as listed in frontmatter `target_paths` (the ma
 
 **Console obligations (production-UI unit):** all user-visible copy goes through `web/console/src/i18n/locales/*.json` (15 locales, `en` canonical; zero hardcoded non-English copy in components) and the built output is synchronized to `internal/webui/dist/` via `npm run sync:embed`; initial JS stays `<= 250 KB` gzip with zero external runtime requests. Transitional Astryx usage stays quarantined under `web/console/src/ui/adapters/astryx/`; final visual identity remains unlocked (`visual_identity_locked: false`) until Wave `W5B`.
 
+**Stage 3 UI enrichment (Frontend Engineer, `PAND-71`):** the generic console paragraph above is bound to this unit as follows (frontmatter unchanged):
+
+| UI obligation | Binding for this unit |
+|---|---|
+| Console surface | `web/console/src/pages/extensions/` (marketplace) |
+| TDS Layer 4 patterns | `StackedResponsiveTable`, `Dialog`, `PermissionBoundary`, `MetricStrip` (catalog stats) |
+| TDS Layer 3 primitives | `TextInput` (search), `Select`/`MultiSelect` (filters), `Badge` (counts), `StatusLabel`, `Banner`, `AlertDialog` |
+| i18n namespace | `web/console/src/i18n/locales/*.json` — `extensions.marketplace.*`; enums/errors only via `tEnum`/`tErrorCode` (15-locale parity, `en` canonical) |
+| States contract | loading = `Skeleton`; empty = `EmptyState` (never on HTTP 403); error = `Banner` + `tErrorCode`; denied = `PermissionBoundary` chrome only (owned by `TP-IMP-0092`/`PG-014` consumption) |
+| `PG-*` / obligation UI side | No `PG-*` owned; declarative slots consume `TP-IMP-0087` (ADR-dictated: renderer never reaches Astryx adapter) |
+
+- Nutrition labels render fixed security attributes with `StatusLabel` tones + text (never color-only); publisher verification (domain/7-stage) progress is a `Stepper` state list, not a single pass/fail badge.
+- Install/Delta-P consent, canary-ring, and rollback flows are explicit dialogs; concurrent-install `409` and lockfile-version conflicts show diffs — no silent overwrite of `tanpopo.lock`.
+- Compatibility filters (ABI/host versions) disable incompatible installs with localized reasons; air-gap bundle import surfaces courier provenance metadata via `MetadataList`.
+
 ## 4. Data, State Machine & Invariant Rules
 
 **Direct SQL tables owned (5):** `extension_installations`, `extension_packages`, `extension_versions`, `marketplace_feed_cursors`, `marketplace_index_entries`.
@@ -187,6 +202,7 @@ Delivery paths are owned exactly as listed in frontmatter `target_paths` (the ma
 - Mandatory local matrix for this unit's implementation PR: `CGO_ENABLED=0 go run ./scripts/ci/check.go --all`, `CGO_ENABLED=0 go run ./scripts/docs/check_drift.go --skip-quickstart`, `CGO_ENABLED=0 go run ./scripts/release/pre_publish_check.go --mode dry-run`, plus `TANPOPO_TEST_HERMETIC=1 go test ./...` and `-race` on Linux/macOS where Go/SQL/contracts change.
 - Wave exit verification is owned by `TP-IMP-0094`; this unit's tests must be green before that gate runs. Negative cases (denied, expired, drifted, over-budget) are first-class: every canonical error in §4 has a denying test.
 - Console verification: `npm run typecheck && npm test && npm run build && npm run sync:embed` inside `web/console/`; `0` axe-core WCAG 2.2 AA violations; zero page-level horizontal scrollbar at 320/375/768/1024/1440/1920 CSS px.
+- Stage 3 UI verification (in addition to the console line above): `node web/console/scripts/check-tds-boundaries.mjs` green (0 `@astryxdesign/*` imports in this unit's pages); `npm run check:i18n` green for the bound namespace; axe + six-viewport sweep executed on this unit's routes in `en` plus one expanded locale (`de`/`ru`/`vi`).
 
 ## 7. Assurance Obligation & Defect Closure Mapping
 
