@@ -1,0 +1,26 @@
+{
+  "schema": "tanpopo/teep05-assurance-item-v1",
+  "oracle_teep04_ledger_sha": "784a0c8e6f98ce467b1d809bec3e9aad6a0d2207",
+  "oracle_teep05_plan_sha": "57b20aaa57233522eea63be796d2314323629c66",
+  "obligation_id": "RR-003",
+  "category": "RESIDUAL_RISK",
+  "severity": "MODERATE",
+  "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+  "required_verification_gate": "M5 / v1.0.0 GA Assurance Gate",
+  "mapped_units_all": [
+    "TP-IMP-0057",
+    "TP-IMP-0112"
+  ],
+  "mapped_units_w0_w5": [
+    "TP-IMP-0057"
+  ],
+  "mapped_units_w5b_w6": [
+    "TP-IMP-0112"
+  ],
+  "required_w0_w5_wave_exit_gate": "TP-IMP-0058",
+  "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+  "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+  "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+  "closed_in_w0_w5": false,
+  "evidence_records": []
+}

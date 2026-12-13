@@ -1,0 +1,51 @@
+{
+  "schema": "tanpopo/teep05-unit-state-v2",
+  "oracle_planning_sha": "57b20aaa57233522eea63be796d2314323629c66",
+  "unit_id": "TP-IMP-0059",
+  "wave": "W1",
+  "title": "Enterprise IAM Core (DOM-10 Part 1): Cluster-Persistent Admin Sessions, Local WebAuthn/TOTP MFA + Step-Up, Org-Disambiguated Login, Enterprise/OrgUnit Hierarchy, PAT/SAK & Plane-Scoped Virtual Keys",
+  "authorized_scope": true,
+  "authorized_by_dec": "DEC-105",
+  "owner_role": "Software Engineer",
+  "owner_agent_id": "4e5d6e08-6e28-4c49-b17a-c10a8b58fb96",
+  "secondary_roles": [
+    "Frontend Engineer"
+  ],
+  "size": "L",
+  "review_tier": "REQUIRES_STRONG_REVIEW",
+  "effective_review_tier": "REQUIRES_STRONG_REVIEW",
+  "required_review_roles": [
+    "Code Reviewer",
+    "Security Auditor"
+  ],
+  "is_wave_exit_gate": false,
+  "dependencies": [
+    "TP-IMP-0058"
+  ],
+  "lifecycle_state": "AUTHORIZED_BLOCKED_ON_DEPS",
+  "attempt": 0,
+  "multica_issue_key": null,
+  "multica_issue_id": null,
+  "slice_branch": null,
+  "slice_pr_number": null,
+  "starting_checkpoint_sha": null,
+  "implementation_sha": null,
+  "qualified_sha": null,
+  "implementer_agent_id": null,
+  "writer_grant_id": null,
+  "verification_status": "NOT_STARTED",
+  "verification_evidence": [],
+  "independent_review_ids": [],
+  "path_refinements": [],
+  "migration_refinements": [],
+  "blocker_or_failure": null,
+  "acceptance_authority": null,
+  "accepted_by_role": null,
+  "accepted_comment_id": null,
+  "founder_final_acceptance": false,
+  "w6_production_runtime_certified": false,
+  "feature_count": 4,
+  "ac_count": 12,
+  "ctv_count": 0,
+  "obligation_count": 4
+}

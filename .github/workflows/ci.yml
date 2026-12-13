@@ -9,9 +9,14 @@ name: CI (Stage 0-1 Contract, Floor, Supply-Chain & Small Tests)
 
 on:
   push:
-    branches: [main]
+    branches: [main, develop]
   pull_request:
-    branches: [main]
+    branches: [main, develop]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 
 permissions:
   contents: read
@@ -415,5 +420,5 @@ jobs:
           PYTHONDONTWRITEBYTECODE: "1"
         run: |
           set -euo pipefail
-          PYTHONDONTWRITEBYTECODE=1 python3 scripts/validation/validate_active_implementation.py --require-git
+          PYTHONDONTWRITEBYTECODE=1 python3 scripts/validation/validate_active_implementation.py --require-git --strict-integration-branch
           PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/validation/test_validate_active_implementation.py scripts/validation/test_verify_historical_checkpoints.py

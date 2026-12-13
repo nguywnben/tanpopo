@@ -1,0 +1,51 @@
+{
+  "schema": "tanpopo/teep05-unit-state-v2",
+  "oracle_planning_sha": "57b20aaa57233522eea63be796d2314323629c66",
+  "unit_id": "TP-IMP-0050",
+  "wave": "W0",
+  "title": "Dual-Engine Storage Kernel Part 1 (Steps 1-3: SQLite 0028..0030 / PG 0008..0010): --tanpopo:no-tx Runner, SCHEMA public->tanpopo Upgrade, 5-Role Bootstrap, 16 Definers, In-DB Ed25519 & 3-Pool Port",
+  "authorized_scope": true,
+  "authorized_by_dec": "DEC-105",
+  "owner_role": "Software Engineer",
+  "owner_agent_id": "4e5d6e08-6e28-4c49-b17a-c10a8b58fb96",
+  "secondary_roles": [
+    "Platform & Release"
+  ],
+  "size": "L",
+  "review_tier": "REQUIRES_STRONG_REVIEW",
+  "effective_review_tier": "REQUIRES_STRONG_REVIEW",
+  "required_review_roles": [
+    "Code Reviewer",
+    "Security Auditor"
+  ],
+  "is_wave_exit_gate": false,
+  "dependencies": [
+    "TP-IMP-0049"
+  ],
+  "lifecycle_state": "READY_FOR_EXECUTION",
+  "attempt": 0,
+  "multica_issue_key": null,
+  "multica_issue_id": null,
+  "slice_branch": null,
+  "slice_pr_number": null,
+  "starting_checkpoint_sha": null,
+  "implementation_sha": null,
+  "qualified_sha": null,
+  "implementer_agent_id": null,
+  "writer_grant_id": null,
+  "verification_status": "NOT_STARTED",
+  "verification_evidence": [],
+  "independent_review_ids": [],
+  "path_refinements": [],
+  "migration_refinements": [],
+  "blocker_or_failure": null,
+  "acceptance_authority": null,
+  "accepted_by_role": null,
+  "accepted_comment_id": null,
+  "founder_final_acceptance": false,
+  "w6_production_runtime_certified": false,
+  "feature_count": 0,
+  "ac_count": 0,
+  "ctv_count": 20,
+  "obligation_count": 3
+}

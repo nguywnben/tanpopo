@@ -1,20 +1,31 @@
 #!/usr/bin/env python3
-"""Active implementation lifecycle validator (Section 3, Layer 3).
+"""Active implementation lifecycle validator — v2 sharded layout (DEC-106).
 
-Fail-closed guard evaluation of docs/execution/teep-05/ against the frozen
-TEEP-04/TEEP-05 oracles and live HEAD contracts. Six pillars:
-schema/oracle parity, W5B/W6 scope exclusion, the 10-state unit FSM
-(single-writer cap, SHA-bound Multica reviews, git-derived
-zero-code-drift), live contract compatibility (proto/OpenAPI/
-migrations), assurance honesty (106 obligations), and
-pre-transition freeze / per-unit path attribution / git+Multica
-hygiene / CI zero-weakening. Stdlib-only Python; YAML is parsed by
-Node's web/console `yaml` package through a tiny read-only helper.
+Fail-closed guard evaluation of docs/execution/teep-05/ (v2 sharded
+state: program-state.json + program-checkpoints.json + per-unit
+units/ and reviews/ shards + per-obligation assurance/ shards)
+against the frozen TEEP-04/TEEP-05 oracles and live HEAD contracts,
+under the DEC-106 native-Multica parallel-slice model: many
+independent units may be in flight simultaneously on separate
+pand-* slice branches, integrating into develop via --no-ff PR
+merges. Pillars: schema/oracle parity over shards, W5B/W6 scope
+exclusion, multi-slice lifecycle (DAG progression, SHA-bound
+reviews, git-derived zero-code-drift via unique-transition search,
+slice isolation), 3-way blob-OID evil-merge auditing, global
+commit accountability, live contract compatibility (proto/OpenAPI/
+migrations), assurance honesty (106 obligations), and portable
+C-03 hygiene + CI zero-weakening. Stdlib-only Python; YAML is
+parsed by Node's web/console `yaml` package via a read-only helper.
 
 Usage:
   python3 validate_active_implementation.py [--repo-root PATH]
       [--format text|json] [--require-git | --allow-fixture-no-git]
-Exit code 0 iff no findings.
+      [--strict-integration-branch | --allow-in-flight]
+Exit code 0 iff no findings. --strict-integration-branch fails any
+in-flight unit with UNACCEPTED-SLICE (CI Stage 2 mode);
+--allow-in-flight permits in-flight slices (local WIP checks).
+Without an explicit flag, strict mode auto-activates on pushes to
+develop/main and on pull_requests targeting main.
 """
 from __future__ import annotations
 
@@ -34,9 +45,16 @@ ANCHOR_032E = "032e7d5d742134833abd0eb85aa262da8ea39d69"
 ANCHOR_784A = "784a0c8e6f98ce467b1d809bec3e9aad6a0d2207"
 ANCHOR_6D13 = "6d13799b74c9114ccf7dd3fe3fc97cfa1f2acce0"
 ANCHOR_57B2 = "57b20aaa57233522eea63be796d2314323629c66"
+ANCHOR_PRE_DEC106 = "26dfadab2edca19ee65af97b38da2e613202bad8"
 DEC100_NAME = "Nguyễn Công Ben"
 DEC100_EMAIL = "nben940665@gmail.com"
 EXEC_DIR = Path("docs/execution/teep-05")
+PS_REL = "docs/execution/teep-05/program-state.json"
+CKPT_REL = "docs/execution/teep-05/program-checkpoints.json"
+LEGACY_REVIEW_REL = "docs/execution/teep-05/review-and-checkpoint-ledger.json"
+LEGACY_UNIT_REL = "docs/execution/teep-05/unit-lifecycle-ledger.json"
+MONOLITHS = ("unit-lifecycle-ledger.json", "review-and-checkpoint-ledger.json",
+             "assurance-disposition-ledger.json")
 CANONICAL_AGENT_IDS = {
     "Tech Lead": "60c0562b-31d3-4561-bf8a-44b626c9f97c",
     "Product Architect": "f0093515-ad32-4515-8624-4a6c8bc2df69",
@@ -129,9 +147,13 @@ SENSITIVE_PREFIXES = (
     "db/migrations/",
 )
 SENSITIVE_EXACT = {"CONSTRAINTS.md", "go.mod", "go.sum"}
-# Split literals (same technique as the check.go canary token): committed
-# sources must not contain the runtime marker as contiguous text, or the
-# C-03 pre-commit hook and this validator's own HEAD grep reject them.
+BROAD_REFINEMENT_PREFIXES = {
+    "internal/", "db/", "docs/", "web/", "scripts/", "cmd/", "proto/",
+    "openapi/",
+}
+# Split literals (canary-style): committed sources must not contain
+# the runtime marker as contiguous text, or the C-03 hook and this
+# validator's own history grep reject them.
 RUNTIME_MARKER = "MULTICA" + "-RUNTIME"
 RUNTIME_BEGIN = "<!-- BEGIN " + RUNTIME_MARKER
 AGENTS_MARKERS = [
@@ -149,8 +171,6 @@ SIDECAR_RE = re.compile(
 REQUIRED_CHECK_NAMES = [
     "Stage 0 — Contract, Floor Guard, Astryx & License Gate",
     "Stage 2 — Dual-DB PostgreSQL 16+ & CT-32 Parity",
-    # The sixth required context (Cross-platform dry run) lives in
-    # release-dry-run.yml and is checked there separately.
 ]
 STAGE2_REQUIRED_SUBSTRINGS = [
     "verify_historical_checkpoints.py --require-git",
@@ -163,6 +183,9 @@ STAGE2_REQUIRED_SUBSTRINGS = [
     "test_verify_historical_checkpoints.py",
     "PYTHONDONTWRITEBYTECODE",
 ]
+SLICE_BRANCH_RE = re.compile(r"^pand-[a-z0-9][a-z0-9._/-]*$")
+ISSUE_KEY_RE = re.compile(r"^PAND-\d+$")
+UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
 
 @dataclass(frozen=True)
@@ -180,7 +203,7 @@ def is_strict_int(v) -> bool:
 
 
 def strict_json_loads(text: str):
-    """json.loads rejecting duplicate object keys (fail-closed pillars)."""
+    """json.loads rejecting duplicate object keys (fail-closed)."""
     def hook(pairs):
         obj = {}
         for k, v in pairs:
@@ -199,13 +222,10 @@ def _sha40(v) -> bool:
 
 
 def _ledger_sha_ok(ctx, value, path, label) -> bool:
-    """F2: every ledger SHA must be 40 lowercase hex before any git use.
-
-    Execution is argv-list only, so the residual class is git option /
-    revspec injection from a crafted value (e.g. beginning with '-').
-    Fail closed with a SCHEMA finding; callers guard git use with
-    _sha40 so an invalid value never reaches a git argv/range. None is
-    permitted here; required-field presence is enforced separately."""
+    """Every ledger SHA must be 40 lowercase hex before any git use
+    (argv-list execution bounds the class to git option/revspec
+    injection). None is permitted here; required-field presence is
+    enforced separately by lifecycle rules."""
     if value is None:
         return True
     if _sha40(value):
@@ -286,6 +306,11 @@ def wave_of(uid: str):
     return None
 
 
+def unit_num(uid: str) -> int:
+    m = re.fullmatch(r"TP-IMP-(\d{4})", uid or "")
+    return int(m.group(1)) if m else -1
+
+
 def run_git(root: Path, args: list[str], timeout: int = 180) -> tuple[int, str, str]:
     try:
         proc = subprocess.run(["git", "-C", str(root), *args],
@@ -310,11 +335,15 @@ def git_ls_tree(root: Path, ref: str, rel: str) -> list[str]:
 
 
 def git_object_present(root: Path, sha: str) -> bool:
+    if not _sha40(sha):
+        return False
     rc, _, _ = run_git(root, ["cat-file", "-e", f"{sha}^{{commit}}"])
     return rc == 0
 
 
 def git_is_ancestor(root: Path, a: str, b: str) -> bool:
+    if not (_sha40(a) and _sha40(b)):
+        return False
     rc, _, _ = run_git(root, ["merge-base", "--is-ancestor", a, b])
     return rc == 0
 
@@ -332,11 +361,36 @@ def git_head_sha(root: Path) -> str:
     return out.strip()
 
 
-def effective_tip_sha(root: Path) -> str:
-    """HEAD^2 for a GitHub synthetic pull_request merge, else HEAD."""
+def git_parents(root: Path, commit: str) -> list[str]:
+    _, out, _ = run_git(root, ["rev-list", "--parents", "-n", "1", commit])
+    parts = out.split()
+    return parts[1:] if len(parts) >= 1 else []
+
+
+def git_commit_files(root: Path, commit: str) -> list[str]:
+    """Files changed by a non-merge commit (vs its first parent)."""
+    rc, out, _ = run_git(root, ["diff-tree", "--no-commit-id", "-r", "--name-only", commit])
+    return [ln for ln in out.splitlines() if ln.strip()] if rc == 0 else []
+
+
+def git_tree_of(root: Path, commit: str) -> str:
+    _, out, _ = run_git(root, ["rev-parse", f"{commit}^{{tree}}"])
+    return out.strip()
+
+
+def git_merge_tree(root: Path, p1: str, p2: str) -> tuple[int, str]:
+    rc, out, _ = run_git(root, ["merge-tree", "--write-tree", p1, p2], timeout=300)
+    first = out.splitlines()[0].strip() if out.splitlines() else ""
+    return rc, first
+
+
+def effective_tips(root: Path) -> tuple[str, str]:
+    """(tree_tip, pr_head): tree_tip is the checked-out HEAD;
+    pr_head is HEAD^2 for a verified GitHub synthetic pull_request
+    merge, else tree_tip (DEC-106 §5.1)."""
     head = git_head_sha(root)
     if not head:
-        return head
+        return head, head
     env = os.environ.get("GITHUB_EVENT_NAME", "")
     _, parents_out, _ = run_git(root, ["rev-list", "--parents", "-n", "1", "HEAD"])
     parts = parents_out.split()
@@ -345,17 +399,17 @@ def effective_tip_sha(root: Path) -> str:
         bits = fmt.rstrip("\n").split("\x00")
         if len(bits) == 3 and bits[0] == "GitHub" and bits[1] == "noreply@github.com" \
                 and re.match(r"^Merge [0-9a-f]{40} into [0-9a-f]{40}$", bits[2]):
-            # rev-list --parents: parts[0]=merge, parts[1]=HEAD^1 (base),
-            # parts[2]=HEAD^2 (PR head) - the effective tip in PR context.
-            return parts[2]
-    return head
+            # parts[0]=merge, parts[1]=HEAD^1 (base), parts[2]=HEAD^2 (PR head)
+            return head, parts[2]
+    return head, head
 
 
 def _ancestry_ok(root: Path) -> bool:
     head = git_head_sha(root)
     if not head:
         return False
-    chain = [ANCHOR_032E, ANCHOR_784A, ANCHOR_6D13, ANCHOR_57B2, head]
+    chain = [ANCHOR_032E, ANCHOR_784A, ANCHOR_6D13, ANCHOR_57B2,
+             ANCHOR_PRE_DEC106, head]
     if any(not git_object_present(root, a) for a in chain[:-1]):
         return False
     return all(git_is_ancestor(root, a, b) for a, b in zip(chain, chain[1:]))
@@ -374,21 +428,48 @@ process.stdout.write(JSON.stringify(out));
 
 
 class Ctx:
-    def __init__(self, root: Path, git_mode: str):
+    def __init__(self, root: Path, git_mode: str, strict_integration=None):
         self.root = root
         self.git_mode = git_mode
+        self.strict_integration = self._resolve_strict(strict_integration)
         self.findings: list[Finding] = []
         self.notes: list[str] = []
         self.git_ok = False
-        self.tip = ""
+        self.tree_tip = ""
+        self.pr_head = ""
         self.ps: dict = {}
+        self.checkpoints: dict = {}
         self.units: dict[str, dict] = {}
+        self.unit_reviews: dict[str, dict] = {}
+        self.program_reviews: list = []
+        self.program_findings: list = []
+        self.amendments: list = []
+        self.historical_checkpoints: list = []
+        self.obligations: dict[str, dict] = {}
         self.fm: dict[str, dict] = {}
-        self.obligations: list = []
-        self.review_ledger: dict = {}
         self.yamls: dict = {}
+        self.derived_coverage: dict = {}
+        self.derived_waves: dict = {}
+        self.acceptance_commit: dict[str, str] = {}
+        self.amendment_records_r: dict[str, str] = {}
+        self.exclusive_by_unit: dict[str, set] = {}
+        self.merge_conflicts: dict[str, list] = {}
         self._yaml_cache = None
         self._tmpdir = None
+
+    @staticmethod
+    def _resolve_strict(explicit):
+        if explicit is not None:
+            return bool(explicit)
+        event = os.environ.get("GITHUB_EVENT_NAME", "")
+        if event == "push":
+            ref = os.environ.get("GITHUB_REF", "")
+            ref_name = os.environ.get("GITHUB_REF_NAME", "")
+            return ref in ("refs/heads/develop", "refs/heads/main") \
+                or ref_name in ("develop", "main")
+        if event == "pull_request":
+            return os.environ.get("GITHUB_BASE_REF", "") == "main"
+        return False
 
     def add(self, code: str, path: str, message: str):
         self.findings.append(Finding(code, path, message))
@@ -407,10 +488,6 @@ class Ctx:
         return p
 
     def yaml_docs(self, files: dict[str, Path]):
-        """Parse YAML files via Node web/console `yaml` (one batch call).
-
-        Returns {label: parsed} or None when node/tooling is unavailable
-        (a TOOLING-MISSING finding is recorded exactly once)."""
         if self._yaml_cache is not None:
             return self._yaml_cache
         module_dir = self.root / "web/console/node_modules/yaml"
@@ -429,35 +506,18 @@ class Ctx:
             parsed = json.loads(proc.stdout) if proc.returncode == 0 else {}
         except (OSError, subprocess.TimeoutExpired, ValueError):
             parsed = {}
-        result = {}
-        for label, p in zip(labels, paths):
-            result[label] = parsed.get(p)
-        self._yaml_cache = result
-        return result
+        self._yaml_cache = {label: parsed.get(p) for label, p in zip(labels, paths)}
+        return self._yaml_cache
 
 
-def _load_exec_json(ctx: Ctx, name: str):
-    rel = f"{EXEC_DIR}/{name}"
-    p = ctx.root / rel
-    if not p.is_file():
-        ctx.add("SCHEMA", rel, "execution ledger file missing")
+def _load_json_at(ctx: Ctx, path: Path, rel: str, code: str = "SCHEMA"):
+    if not path.is_file():
+        ctx.add(code, rel, "execution state file missing")
         return None
     try:
-        return strict_json_loads(p.read_text(encoding="utf-8"))
+        return strict_json_loads(path.read_text(encoding="utf-8"))
     except (ValueError, UnicodeDecodeError) as exc:
-        ctx.add("SCHEMA", rel, f"execution ledger unreadable or duplicate keys: {exc}")
-        return None
-
-
-def _load_json_file(ctx: Ctx, rel: str, code: str = "SCHEMA"):
-    p = ctx.root / rel
-    if not p.is_file():
-        ctx.add(code, rel, "frozen oracle register missing")
-        return None
-    try:
-        return strict_json_loads(p.read_text(encoding="utf-8"))
-    except (ValueError, UnicodeDecodeError) as exc:
-        ctx.add(code, rel, f"frozen oracle register unreadable: {exc}")
+        ctx.add(code, rel, f"execution state unreadable or duplicate keys: {exc}")
         return None
 
 
@@ -477,27 +537,84 @@ def _load_frontmatter_units(ctx: Ctx) -> None:
 
 
 def _load_state(ctx: Ctx) -> None:
-    ps = _load_exec_json(ctx, "program-state.json")
+    root = ctx.root
+    # Retired monoliths must not exist in v2 layout (M-2).
+    for name in MONOLITHS:
+        if (root / EXEC_DIR / name).exists():
+            ctx.add("SCHEMA", f"{EXEC_DIR}/{name}",
+                    "retired monolithic v1 ledger must not exist in DEC-106 v2 layout")
+    ps = _load_json_at(ctx, root / PS_REL, PS_REL)
     ctx.ps = ps if isinstance(ps, dict) else {}
-    ledger = _load_exec_json(ctx, "unit-lifecycle-ledger.json")
-    raw_units = ledger.get("units", []) if isinstance(ledger, dict) else []
-    for u in raw_units if isinstance(raw_units, list) else []:
-        if isinstance(u, dict) and isinstance(u.get("unit_id"), str):
-            if u["unit_id"] in ctx.units:
-                ctx.add("SCHEMA", f"{EXEC_DIR}/unit-lifecycle-ledger.json",
-                        f"duplicate unit row {u['unit_id']}")
-            ctx.units[u["unit_id"]] = u
-    if isinstance(ledger, dict):
-        ctx.review_ledger = {k: ledger.get(k) for k in ledger}
-    obl = _load_exec_json(ctx, "assurance-disposition-ledger.json")
-    ctx.obligations = obl.get("obligations", []) if isinstance(obl, dict) else []
-    if not isinstance(ctx.obligations, list):
-        ctx.obligations = []
-    rev = _load_exec_json(ctx, "review-and-checkpoint-ledger.json")
-    if isinstance(rev, dict):
-        for k, v in rev.items():
-            ctx.review_ledger[k] = v
+    ck = _load_json_at(ctx, root / CKPT_REL, CKPT_REL)
+    ctx.checkpoints = ck if isinstance(ck, dict) else {}
+    ctx.program_reviews = ctx.checkpoints.get("program_reviews") or []
+    ctx.program_findings = ctx.checkpoints.get("program_findings") or []
+    ctx.amendments = ctx.checkpoints.get("validator_amendments") or []
+    ctx.historical_checkpoints = ctx.checkpoints.get("historical_checkpoints") or []
+    if not isinstance(ctx.program_reviews, list):
+        ctx.program_reviews = []
+    if not isinstance(ctx.program_findings, list):
+        ctx.program_findings = []
+    if not isinstance(ctx.amendments, list):
+        ctx.amendments = []
+    expected_units = [f"TP-IMP-{n:04d}" for n in range(48, 115)]
+    for subdir, want_ids in (("units", expected_units), ("reviews", expected_units)):
+        d = root / EXEC_DIR / subdir
+        present = sorted(p.name for p in d.iterdir() if p.is_file()) if d.is_dir() else []
+        want_names = sorted(f"{u}.json" for u in want_ids)
+        if present != want_names:
+            ctx.add("SCHEMA", f"{EXEC_DIR}/{subdir}",
+                    f"shard inventory drift: {len(present)} files, expected exact 67 "
+                    f"(missing={sorted(set(want_names)-set(present))[:4]}, "
+                    f"stray={sorted(set(present)-set(want_names))[:4]})")
+    for uid in expected_units:
+        rel = f"{EXEC_DIR}/units/{uid}.json"
+        doc = _load_json_at(ctx, root / rel, rel)
+        if isinstance(doc, dict):
+            if doc.get("unit_id") != uid:
+                ctx.add("SCHEMA", rel,
+                        f"filename stem != unit_id {doc.get('unit_id')!r}")
+            ctx.units[uid] = doc
+        rrel = f"{EXEC_DIR}/reviews/{uid}.json"
+        rdoc = _load_json_at(ctx, root / rrel, rrel)
+        if isinstance(rdoc, dict):
+            if rdoc.get("unit_id") != uid:
+                ctx.add("SCHEMA", rrel,
+                        f"filename stem != unit_id {rdoc.get('unit_id')!r}")
+            ctx.unit_reviews[uid] = rdoc
+        else:
+            ctx.unit_reviews[uid] = {}
+    # assurance shards: exact 106 matching the TEEP-04 oracle.
+    oracle = _oracle_obligation_ids(ctx)
+    adir = root / EXEC_DIR / "assurance"
+    apresent = sorted(p.name for p in adir.iterdir() if p.is_file()) if adir.is_dir() else []
+    if oracle is not None:
+        want_names = sorted(f"{o}.json" for o in oracle)
+        if apresent != want_names:
+            ctx.add("SCHEMA", f"{EXEC_DIR}/assurance",
+                    f"assurance shard inventory drift: {len(apresent)} files, expected exact "
+                    f"{len(oracle)} oracle obligations "
+                    f"(missing={sorted(set(want_names)-set(apresent))[:4]}, "
+                    f"stray={sorted(set(apresent)-set(want_names))[:4]})")
+    for name in apresent:
+        stem = name[:-5] if name.endswith(".json") else name
+        rel = f"{EXEC_DIR}/assurance/{name}"
+        doc = _load_json_at(ctx, adir / name, rel)
+        if isinstance(doc, dict):
+            if doc.get("obligation_id") != stem:
+                ctx.add("SCHEMA", rel,
+                        f"filename stem != obligation_id {doc.get('obligation_id')!r}")
+            ctx.obligations[stem] = doc
     _load_frontmatter_units(ctx)
+
+
+def _oracle_obligation_ids(ctx: Ctx):
+    p = ctx.root / "docs/teep/04-specifications/data/residual-risks-and-assurance-ledger.json"
+    try:
+        doc = strict_json_loads(p.read_text(encoding="utf-8"))
+        return sorted(i["id"] for i in doc.get("items", []))
+    except (OSError, ValueError, UnicodeDecodeError, KeyError, AttributeError):
+        return None
 
 
 def _gate_qualified(ctx: Ctx) -> bool:
@@ -505,27 +622,93 @@ def _gate_qualified(ctx: Ctx) -> bool:
     return isinstance(gate, dict) and gate.get("status") == "QUALIFIED"
 
 
-def _expected_wave_status(ctx: Ctx, wave: str, milestone_waves: dict) -> str:
-    if wave not in AUTHORIZED_WAVES:
-        return "OUT_OF_SCOPE_UNSTARTED"
-    exit_unit = ctx.units.get(WAVE_EXIT_GATES[wave], {})
-    if exit_unit.get("lifecycle_state") == "TECHNICALLY_ACCEPTED_DELEGATED":
-        return "EXIT_GATE_ACCEPTED"
-    if not _gate_qualified(ctx):
-        return ("AUTHORIZED_AWAITING_TRANSITION_GATE" if wave == "W0"
-                else "AUTHORIZED_BLOCKED_ON_WAVE_DEPS")
-    deps = milestone_waves.get(wave, {}).get("depends_on", [])
-    def _accepted(w):
-        return ctx.units.get(WAVE_EXIT_GATES[w], {}).get("lifecycle_state") == \
-            "TECHNICALLY_ACCEPTED_DELEGATED"
-    if all(_accepted(d) for d in deps):
-        return "AUTHORIZED_READY"
-    return "AUTHORIZED_BLOCKED_ON_WAVE_DEPS"
+def _compute_derived(ctx: Ctx, milestone_waves: dict) -> None:
+    """Live counters + wave statuses derived from unit shards (§4.2A)."""
+    def fm_count(uid, key):
+        return len(ctx.fm.get(uid, {}).get(key, []))
+    auth_ids = [u for u in ctx.fm if wave_of(u) in AUTHORIZED_WAVES]
+    def state_sum(states, key, waves=None):
+        total = 0
+        for uid, u in ctx.units.items():
+            if u.get("lifecycle_state") in states and (
+                    waves is None or wave_of(uid) in waves):
+                total += fm_count(uid, key)
+        return total
+    cov = {
+        "authorized_features_total": sum(fm_count(u, "features") for u in auth_ids),
+        "features_unit_verified": state_sum(COMPLETED_PLUS_STATES, "features"),
+        "features_integration_verified":
+            state_sum({"TECHNICALLY_ACCEPTED_DELEGATED"}, "features"),
+        "authorized_ac_total": sum(fm_count(u, "ac_ids") for u in auth_ids),
+        "ac_unit_verified": state_sum(COMPLETED_PLUS_STATES, "ac_ids"),
+        "ac_integration_verified":
+            state_sum({"TECHNICALLY_ACCEPTED_DELEGATED"}, "ac_ids"),
+        "ac_w6_enterprise_certified": 0,
+        "authorized_ctv_implementing_total":
+            sum(fm_count(u, "ctv_ids") for u in auth_ids),
+        "ctv_unit_verified": state_sum(COMPLETED_PLUS_STATES, "ctv_ids", AUTHORIZED_WAVES),
+        "ctv_integration_verified":
+            state_sum({"TECHNICALLY_ACCEPTED_DELEGATED"}, "ctv_ids", AUTHORIZED_WAVES),
+        "ctv_w6_enterprise_certified": 0,
+    }
+    for suffix, key in (("features", "features"), ("ac", "ac_ids"), ("ctv", "ctv_ids")):
+        total_q = 0
+        for wave in AUTHORIZED_WAVES:
+            gate = ctx.units.get(WAVE_EXIT_GATES[wave], {})
+            if gate.get("lifecycle_state") == "TECHNICALLY_ACCEPTED_DELEGATED":
+                total_q += sum(fm_count(u, key) for u in auth_ids if wave_of(u) == wave)
+        cov[f"{suffix}_wave_gate_qualified"] = total_q
+    ctx.derived_coverage = cov
+    waves = {}
+    for wave in [w for w, _, _ in WAVE_RANGES]:
+        row = {"wave_id": wave}
+        if wave not in AUTHORIZED_WAVES:
+            row["status"] = "OUT_OF_SCOPE_UNSTARTED"
+            row["exit_gate_qualified_sha"] = None
+        else:
+            gate_unit = ctx.units.get(WAVE_EXIT_GATES[wave], {})
+            if gate_unit.get("lifecycle_state") == "TECHNICALLY_ACCEPTED_DELEGATED":
+                row["status"] = "EXIT_GATE_ACCEPTED"
+                row["exit_gate_qualified_sha"] = gate_unit.get("qualified_sha")
+            elif not _gate_qualified(ctx):
+                row["status"] = ("AUTHORIZED_AWAITING_TRANSITION_GATE" if wave == "W0"
+                                 else "AUTHORIZED_BLOCKED_ON_WAVE_DEPS")
+                row["exit_gate_qualified_sha"] = None
+            else:
+                deps = milestone_waves.get(wave, {}).get("depends_on", [])
+                def _acc(w, _g=WAVE_EXIT_GATES):
+                    return ctx.units.get(_g[w], {}).get("lifecycle_state") == \
+                        "TECHNICALLY_ACCEPTED_DELEGATED"
+                row["status"] = ("AUTHORIZED_READY" if all(_acc(d) for d in deps)
+                                 else "AUTHORIZED_BLOCKED_ON_WAVE_DEPS")
+                row["exit_gate_qualified_sha"] = None
+        waves[wave] = row
+    ctx.derived_waves = waves
 
 
 def _pillar1_schema_oracle(ctx: Ctx) -> None:
-    ps_rel = f"{EXEC_DIR}/program-state.json"
+    ps_rel = PS_REL
     ps = ctx.ps
+    if ps.get("schema") != "tanpopo/teep05-program-state-v2":
+        ctx.add("SCHEMA", ps_rel,
+                f"program-state schema {ps.get('schema')!r} != tanpopo/teep05-program-state-v2")
+    if ps.get("workflow_mode") != "NATIVE_MULTICA_PARALLEL_SLICES_DEC_106":
+        ctx.add("SCHEMA", ps_rel, "workflow_mode != NATIVE_MULTICA_PARALLEL_SLICES_DEC_106")
+    # Forbidden legacy mutable keys (M-2).
+    for key in ("active_writer_grant", "path_refinements",
+                "migration_refinements", "verification_coverage"):
+        if key in ps:
+            ctx.add("SCHEMA", ps_rel, f"legacy v1 key {key!r} must not exist in program-state v2")
+    pr = ps.get("cumulative_integration_pr", {}) or {}
+    for key in ("last_verified_head_sha", "last_verified_ci_all_6_green"):
+        if key in pr:
+            ctx.add("SCHEMA", ps_rel,
+                    f"legacy cumulative_integration_pr key {key!r} must not exist in v2")
+    for wave, wrow in (ps.get("waves") or {}).items():
+        for key in ("status", "exit_gate_qualified_sha", "exit_gate_qualified_at_utc"):
+            if isinstance(wrow, dict) and key in wrow:
+                ctx.add("SCHEMA", ps_rel,
+                        f"legacy waves.{wave}.{key} must not exist in v2 (derived live)")
     want_decisions = {
         "repository_workflow": "DEC-099", "teep_01_03_ratification": "DEC-100",
         "scoped_security_maintenance": "DEC-101",
@@ -533,12 +716,10 @@ def _pillar1_schema_oracle(ctx: Ctx) -> None:
         "teep_05_planning_authorization": "DEC-103",
         "teep_05_formal_acceptance": "DEC-104",
         "active_w0_w5_implementation_authorization": "DEC-105",
+        "native_multica_parallel_workflow": "DEC-106",
     }
     if ps.get("governing_decisions") != want_decisions:
-        ctx.add("SCHEMA", ps_rel, "governing_decisions != DEC-099..DEC-105 pinned mapping")
-    anchors = ps.get("immutable_anchors", {})
-    # Historical anchors in program-state are frozen facts, pinned as
-    # literals here (independent of the patchable ANCHOR_* git roles).
+        ctx.add("SCHEMA", ps_rel, "governing_decisions != DEC-099..DEC-106 pinned mapping")
     want_anchors = {
         "dec_099_main_anchor_sha": "032e7d5d742134833abd0eb85aa262da8ea39d69",
         "rc9_baseline_sha": "ac9ae87a68f095203de82968ac5d08729e33a531",
@@ -547,9 +728,10 @@ def _pillar1_schema_oracle(ctx: Ctx) -> None:
         "teep_05_accepted_planning_sha": "6d13799b74c9114ccf7dd3fe3fc97cfa1f2acce0",
         "teep_05_accepted_merge_sha": "57b20aaa57233522eea63be796d2314323629c66",
         "teep_05_integration_pr": 54,
+        "pre_dec_106_anchor_sha": "26dfadab2edca19ee65af97b38da2e613202bad8",
     }
-    if anchors != want_anchors:
-        ctx.add("SCHEMA", ps_rel, f"immutable_anchors drift: {anchors!r}")
+    if ps.get("immutable_anchors") != want_anchors:
+        ctx.add("SCHEMA", ps_rel, f"immutable_anchors drift: {ps.get('immutable_anchors')!r}")
     if ps.get("canonical_agent_ids") != CANONICAL_AGENT_IDS:
         ctx.add("SCHEMA", ps_rel, "canonical_agent_ids != pinned Multica agent UUIDs")
     if ps.get("authorizing_issue", {}).get("identifier") != "PAND-84":
@@ -558,17 +740,53 @@ def _pillar1_schema_oracle(ctx: Ctx) -> None:
             "SECTION_3_TRANSITION_PENDING_QUALIFICATION",
             "ACTIVE_IMPLEMENTATION_W0_W5"):
         ctx.add("SCHEMA", ps_rel, f"program_phase {ps.get('program_phase')!r} not in closed enum")
-    # --- unit inventory + frozen-frontmatter parity
-    ledger_rel = f"{EXEC_DIR}/unit-lifecycle-ledger.json"
+    # coverage invariants (strict-int totals + w6 zeros, M-2 fix).
+    inv = ps.get("verification_coverage_invariants", {}) or {}
+    _compute_derived(ctx, {})
+    want_inv = {
+        "authorized_features_total": ctx.derived_coverage.get("authorized_features_total"),
+        "authorized_ac_total": ctx.derived_coverage.get("authorized_ac_total"),
+        "authorized_ctv_implementing_total":
+            ctx.derived_coverage.get("authorized_ctv_implementing_total"),
+    }
+    for field, exp in want_inv.items():
+        got = inv.get(field)
+        if not is_strict_int(got) or got != exp:
+            ctx.add("COUNTERS", ps_rel,
+                    f"verification_coverage_invariants.{field} {got!r} != recomputed {exp!r}")
+    for field in ("ac_w6_enterprise_certified", "ctv_w6_enterprise_certified"):
+        v = inv.get(field)
+        if not is_strict_int(v) or v != 0:
+            ctx.add("EPISTEMIC-INTEGRITY", ps_rel,
+                    f"verification_coverage_invariants.{field} must be strict int 0 (got {v!r})")
+    # checkpoints file shape + historical SHA validation.
+    if ctx.checkpoints.get("schema") != "tanpopo/teep05-program-checkpoints-v1":
+        ctx.add("SCHEMA", CKPT_REL,
+                f"program-checkpoints schema {ctx.checkpoints.get('schema')!r} != tanpopo/teep05-program-checkpoints-v1")
+    for ckpt in ctx.historical_checkpoints:
+        if isinstance(ckpt, dict):
+            _ledger_sha_ok(ctx, ckpt.get("commit_sha"), CKPT_REL,
+                           f"historical_checkpoints[{ckpt.get('checkpoint_id')!r}].commit_sha")
+            if ckpt.get("audited_sha") is not None:
+                _ledger_sha_ok(ctx, ckpt.get("audited_sha"), CKPT_REL,
+                               f"historical_checkpoints[{ckpt.get('checkpoint_id')!r}].audited_sha")
+    _ledger_sha_ok(ctx, (ps.get("lifecycle_transition_gate") or {}).get("transition_sha"),
+                   ps_rel, "lifecycle_transition_gate.transition_sha")
+    # --- unit shard parity vs frozen frontmatter
     expected_ids = [f"TP-IMP-{n:04d}" for n in range(48, 115)]
     if sorted(ctx.units) != expected_ids:
-        ctx.add("SCHEMA", ledger_rel,
-                f"unit inventory drift: {len(ctx.units)} rows, expected TP-IMP-0048..0114 (67)")
+        ctx.add("SCHEMA", f"{EXEC_DIR}/units",
+                f"unit shard inventory drift: {len(ctx.units)} rows, expected TP-IMP-0048..0114 (67)")
     for uid in expected_ids:
         u = ctx.units.get(uid)
         fm = ctx.fm.get(uid)
         if u is None or fm is None:
             continue
+        rel = f"{EXEC_DIR}/units/{uid}.json"
+        if u.get("schema") != "tanpopo/teep05-unit-state-v2":
+            ctx.add("SCHEMA", rel, f"{uid} schema != tanpopo/teep05-unit-state-v2")
+        if u.get("oracle_planning_sha") != "57b20aaa57233522eea63be796d2314323629c66":
+            ctx.add("SCHEMA", rel, f"{uid} oracle_planning_sha drift")
         checks = {
             "wave": fm.get("wave"), "title": fm.get("title"),
             "owner_role": fm.get("owner_role"),
@@ -586,31 +804,32 @@ def _pillar1_schema_oracle(ctx: Ctx) -> None:
         }
         for field, want in checks.items():
             if u.get(field) != want:
-                ctx.add("ORACLE-PARITY", ledger_rel,
-                        f"{uid} field {field!r} drift: ledger {u.get(field)!r} != frozen frontmatter {want!r}")
+                ctx.add("ORACLE-PARITY", rel,
+                        f"{uid} field {field!r} drift: shard {u.get(field)!r} != frozen frontmatter {want!r}")
                 break
         for field in ("feature_count", "ac_count", "ctv_count",
                       "obligation_count", "attempt"):
             if field in u and not is_strict_int(u.get(field)):
-                ctx.add("SCHEMA", ledger_rel,
-                        f"{uid} field {field!r} is not a strict int: {u.get(field)!r}")
+                ctx.add("SCHEMA", rel, f"{uid} field {field!r} is not a strict int: {u.get(field)!r}")
         if u.get("lifecycle_state") not in LIFECYCLE_STATES:
-            ctx.add("SCHEMA", ledger_rel,
+            ctx.add("SCHEMA", rel,
                     f"{uid} lifecycle_state {u.get('lifecycle_state')!r} not in closed 10-state enum")
         if u.get("review_tier") not in REVIEW_TIERS:
-            ctx.add("SCHEMA", ledger_rel,
-                    f"{uid} review_tier {u.get('review_tier')!r} not in closed enum")
-    # --- waves parity vs milestone oracle + recomputed status
-    milestone = _load_json_file(
-        ctx, "docs/teep/03-architecture/data/milestone-dependency-architecture.json")
+            ctx.add("SCHEMA", rel, f"{uid} review_tier {u.get('review_tier')!r} not in closed enum")
+    # --- static waves parity vs milestone oracle
+    milestone = _load_json_at(
+        ctx, ctx.root / "docs/teep/03-architecture/data/milestone-dependency-architecture.json",
+        "docs/teep/03-architecture/data/milestone-dependency-architecture.json")
     ms_waves = {}
     if isinstance(milestone, dict):
         ms_waves = {w.get("wave_id"): w for w in milestone.get("waves", [])}
     for wave, ps_wave in (ps.get("waves", {}) or {}).items():
+        if not isinstance(ps_wave, dict):
+            continue
         ms = ms_waves.get(wave, {})
-        want_deps = list(ms.get("depends_on", []))
         checks = {
-            "title": ms.get("title"), "depends_on_waves": want_deps,
+            "title": ms.get("title"),
+            "depends_on_waves": list(ms.get("depends_on", [])),
             "exit_gate_unit": WAVE_EXIT_GATES.get(wave),
             "unit_count": sum(1 for f in ctx.fm.values() if f.get("wave") == wave),
             "feature_count": len(ms.get("feature_ids", [])),
@@ -622,89 +841,13 @@ def _pillar1_schema_oracle(ctx: Ctx) -> None:
                 ctx.add("ORACLE-PARITY", ps_rel,
                         f"wave {wave} field {field!r} drift: program-state {ps_wave.get(field)!r} != recomputed {want!r}")
                 break
-        want_status = _expected_wave_status(ctx, wave, ms_waves)
-        if ps_wave.get("status") != want_status:
-            ctx.add("COUNTERS", ps_rel,
-                    f"wave {wave} status {ps_wave.get('status')!r} != recomputed {want_status!r}")
-        exit_unit = ctx.units.get(WAVE_EXIT_GATES.get(wave, ""), {})
-        if exit_unit.get("lifecycle_state") == "TECHNICALLY_ACCEPTED_DELEGATED":
-            if ps_wave.get("exit_gate_qualified_sha") != exit_unit.get("qualified_sha"):
-                ctx.add("COUNTERS", ps_rel,
-                        f"wave {wave} exit_gate_qualified_sha != exit unit qualified_sha")
-    for ckpt in ctx.review_ledger.get("historical_checkpoints", []) or []:
-        if isinstance(ckpt, dict):
-            _ledger_sha_ok(
-                ctx, ckpt.get("commit_sha"),
-                f"{EXEC_DIR}/review-and-checkpoint-ledger.json",
-                f"historical_checkpoints[{ckpt.get('checkpoint_id')!r}].commit_sha")
-            if ckpt.get("audited_sha") is not None:
-                _ledger_sha_ok(
-                    ctx, ckpt.get("audited_sha"),
-                    f"{EXEC_DIR}/review-and-checkpoint-ledger.json",
-                    f"historical_checkpoints[{ckpt.get('checkpoint_id')!r}].audited_sha")
-    _pillar1_counters(ctx)
-
-
-def _pillar1_counters(ctx: Ctx) -> None:
-    ps = ctx.ps
-    cov = ps.get("verification_coverage", {})
-    if not isinstance(cov, dict):
-        ctx.add("SCHEMA", f"{EXEC_DIR}/program-state.json",
-                "verification_coverage missing")
-        return
-    def fm_count(uid, key):
-        return len(ctx.fm.get(uid, {}).get(key, []))
-    auth_ids = [u for u in ctx.fm if wave_of(u) in AUTHORIZED_WAVES]
-    totals = {
-        "authorized_features_total": sum(fm_count(u, "features") for u in auth_ids),
-        "authorized_ac_total": sum(fm_count(u, "ac_ids") for u in auth_ids),
-        "authorized_ctv_implementing_total":
-            sum(fm_count(u, "ctv_ids") for u in auth_ids),
-    }
-    def state_sum(states, key, waves=None):
-        total = 0
-        for uid, u in ctx.units.items():
-            if u.get("lifecycle_state") in states and (
-                    waves is None or wave_of(uid) in waves):
-                total += fm_count(uid, key)
-        return total
-    wave_qualified_feats = wave_qualified_acs = wave_qualified_ctvs = 0
-    for wave in AUTHORIZED_WAVES:
-        gate = ctx.units.get(WAVE_EXIT_GATES[wave], {})
-        if gate.get("lifecycle_state") == "TECHNICALLY_ACCEPTED_DELEGATED":
-            members = [u for u in auth_ids if wave_of(u) == wave]
-            wave_qualified_feats += sum(fm_count(u, "features") for u in members)
-            wave_qualified_acs += sum(fm_count(u, "ac_ids") for u in members)
-            wave_qualified_ctvs += sum(fm_count(u, "ctv_ids") for u in members)
-    want = dict(totals)
-    want.update({
-        "features_unit_verified": state_sum(COMPLETED_PLUS_STATES, "features"),
-        "features_integration_verified":
-            state_sum({"TECHNICALLY_ACCEPTED_DELEGATED"}, "features"),
-        "features_wave_gate_qualified": wave_qualified_feats,
-        "ac_unit_verified": state_sum(COMPLETED_PLUS_STATES, "ac_ids"),
-        "ac_integration_verified":
-            state_sum({"TECHNICALLY_ACCEPTED_DELEGATED"}, "ac_ids"),
-        "ac_wave_gate_qualified": wave_qualified_acs,
-        "ctv_unit_verified": state_sum(COMPLETED_PLUS_STATES, "ctv_ids",
-                                       AUTHORIZED_WAVES),
-        "ctv_integration_verified":
-            state_sum({"TECHNICALLY_ACCEPTED_DELEGATED"}, "ctv_ids",
-                      AUTHORIZED_WAVES),
-        "ctv_wave_gate_qualified": wave_qualified_ctvs,
-    })
-    for field, exp in want.items():
-        got = cov.get(field)
-        if not is_strict_int(got) or got != exp:
-            ctx.add("COUNTERS", f"{EXEC_DIR}/program-state.json",
-                    f"verification_coverage.{field} {got!r} != recomputed {exp!r} "
-                    "(strict-int recomputation from unit ledger + frozen frontmatter)")
+    _compute_derived(ctx, ms_waves)
 
 
 def _pillar2_scope_boundaries(ctx: Ctx) -> None:
-    ledger_rel = f"{EXEC_DIR}/unit-lifecycle-ledger.json"
     for n in range(108, 115):
         uid = f"TP-IMP-{n:04d}"
+        rel = f"{EXEC_DIR}/units/{uid}.json"
         u = ctx.units.get(uid, {})
         bad = []
         if u.get("lifecycle_state") != "OUT_OF_SCOPE_UNSTARTED":
@@ -719,25 +862,20 @@ def _pillar2_scope_boundaries(ctx: Ctx) -> None:
         if u.get("w6_production_runtime_certified") is not False:
             bad.append("w6_production_runtime_certified not false")
         if bad:
-            ctx.add("SCOPE-EXCLUSION", ledger_rel,
+            ctx.add("SCOPE-EXCLUSION", rel,
                     f"{uid} (W5B/W6) must stay OUT_OF_SCOPE_UNSTARTED: {bad}")
     b = ctx.ps.get("boundaries", {})
-    b_rel = f"{EXEC_DIR}/program-state.json"
     if b.get("visual_identity_locked") is not False:
-        ctx.add("W5B-BOUNDARY", b_rel, "boundaries.visual_identity_locked must be false")
+        ctx.add("W5B-BOUNDARY", PS_REL, "boundaries.visual_identity_locked must be false")
     if b.get("gate_rel_07") != "BLOCKED":
-        ctx.add("W5B-BOUNDARY", b_rel, "boundaries.gate_rel_07 must be BLOCKED")
+        ctx.add("W5B-BOUNDARY", PS_REL, "boundaries.gate_rel_07 must be BLOCKED")
     if b.get("w5b_started") is not False or b.get("w6_started") is not False:
-        ctx.add("W5B-BOUNDARY", b_rel, "boundaries w5b_started/w6_started must be false during W0-W5")
+        ctx.add("W5B-BOUNDARY", PS_REL, "boundaries w5b_started/w6_started must be false during W0-W5")
     if not is_strict_int(b.get("tags_count")) or b.get("tags_count") != 0:
-        ctx.add("W5B-BOUNDARY", b_rel, "boundaries.tags_count must be strict int 0")
+        ctx.add("W5B-BOUNDARY", PS_REL, "boundaries.tags_count must be strict int 0")
     if b.get("founder_final_acceptance_granted") is not False:
-        ctx.add("EPISTEMIC-INTEGRITY", b_rel,
+        ctx.add("EPISTEMIC-INTEGRITY", PS_REL,
                 "boundaries.founder_final_acceptance_granted must be false during PAND-84")
-    cov = ctx.ps.get("verification_coverage", {})
-    if cov.get("ac_w6_enterprise_certified") != 0 or cov.get("ctv_w6_enterprise_certified") != 0:
-        ctx.add("EPISTEMIC-INTEGRITY", b_rel,
-                "ac_w6_enterprise_certified and ctv_w6_enterprise_certified must remain 0 throughout W0-W5")
     root = ctx.root
     locked_schema = root / "schemas/tds-semantic-tokens-v2-locked.schema.json"
     if locked_schema.exists():
@@ -750,8 +888,8 @@ def _pillar2_scope_boundaries(ctx: Ctx) -> None:
     if not (root / "web/console/src/astryx-themes.ts").is_file():
         ctx.add("W5B-BOUNDARY", "web/console/src/astryx-themes.ts",
                 "transitional Astryx theme entry must exist until W5B")
-    pkg_path = root / "web/console/package.json"
-    pkg = _load_json_file(ctx, "web/console/package.json", "W5B-BOUNDARY")
+    pkg = _load_json_at(ctx, root / "web/console/package.json",
+                        "web/console/package.json", "W5B-BOUNDARY")
     deps = {}
     if isinstance(pkg, dict):
         deps = {**(pkg.get("dependencies") or {}), **(pkg.get("devDependencies") or {})}
@@ -761,7 +899,8 @@ def _pillar2_scope_boundaries(ctx: Ctx) -> None:
                     f"required transitional dependency {dep} missing")
     v1_schema = root / "schemas/tds-semantic-tokens-v1.schema.json"
     if v1_schema.is_file():
-        doc = _load_json_file(ctx, "schemas/tds-semantic-tokens-v1.schema.json", "W5B-BOUNDARY")
+        doc = _load_json_at(ctx, v1_schema,
+                            "schemas/tds-semantic-tokens-v1.schema.json", "W5B-BOUNDARY")
         const = None
         if isinstance(doc, dict):
             const = (((doc.get("properties") or {}).get("visual_identity_locked") or {}).get("const"))
@@ -770,8 +909,8 @@ def _pillar2_scope_boundaries(ctx: Ctx) -> None:
                     "visual_identity_locked.const must be false")
     contract = root / "web/console/src/ui/tokens/tds-tokens.contract.json"
     if contract.is_file():
-        doc = _load_json_file(ctx, "web/console/src/ui/tokens/tds-tokens.contract.json",
-                              "W5B-BOUNDARY")
+        doc = _load_json_at(ctx, contract,
+                            "web/console/src/ui/tokens/tds-tokens.contract.json", "W5B-BOUNDARY")
         if isinstance(doc, dict):
             if doc.get("visual_identity_locked") is not False:
                 ctx.add("W5B-BOUNDARY", "web/console/src/ui/tokens/tds-tokens.contract.json",
@@ -796,8 +935,7 @@ def _pillar2_scope_boundaries(ctx: Ctx) -> None:
             ctx.add("W5B-BOUNDARY", pat, "W6 certification/release tree must not exist during W0-W5")
     if ctx.git_ok:
         dossier = "docs/releases/v1.0.0-readiness-dossier.md"
-        changed = git_diff_paths(root, ANCHOR_57B2, ctx.tip)
-        if dossier in changed:
+        if dossier in git_diff_paths(root, ANCHOR_57B2, ctx.tree_tip):
             ctx.add("W5B-BOUNDARY", dossier,
                     f"historical readiness dossier mutated since {ANCHOR_57B2[:8]}")
     pre = root / "scripts/release/pre_publish_check.go"
@@ -813,22 +951,34 @@ def _pillar2_scope_boundaries(ctx: Ctx) -> None:
 
 
 def _refinements_for(ctx: Ctx, uid: str) -> list:
-    out = []
-    for e in ctx.ps.get("path_refinements", []) or []:
-        if isinstance(e, dict) and e.get("unit_id") == uid:
-            out.append(e)
-    return out
+    return [e for e in (ctx.units.get(uid, {}).get("path_refinements") or [])
+            if isinstance(e, dict)]
 
 
-def _effective_tier(ctx: Ctx, uid: str) -> str:
+def _sensitive_overlap(path: str) -> bool:
+    if path in SENSITIVE_EXACT:
+        return True
+    for s in SENSITIVE_PREFIXES:
+        if path.startswith(s) or (path.endswith("/") and s.startswith(path)):
+            return True
+    return False
+
+
+def _effective_tier(ctx: Ctx, uid: str, actual_files=()) -> str:
     u = ctx.units.get(uid, {})
     base = u.get("review_tier", "")
     if base != "STANDARD_REVIEW":
         return base
     for e in _refinements_for(ctx, uid):
         for p in e.get("paths", []) or []:
-            if p in SENSITIVE_EXACT or any(p.startswith(s) for s in SENSITIVE_PREFIXES):
+            if _sensitive_overlap(str(p)):
                 return "REQUIRES_STRONG_REVIEW"
+    for m in ctx.units.get(uid, {}).get("migration_refinements") or []:
+        fn = str(m.get("filename", "")) if isinstance(m, dict) else ""
+        if fn and _sensitive_overlap(f"db/migrations/sqlite/{fn}"):
+            return "REQUIRES_STRONG_REVIEW"
+    if any(_sensitive_overlap(str(p)) for p in actual_files):
+        return "REQUIRES_STRONG_REVIEW"
     return base
 
 
@@ -842,48 +992,156 @@ def _state_at_commit(ctx: Ctx, commit: str, rel: str):
         return None
 
 
-def _earliest_commit_with(ctx: Ctx, rng: str, rel: str, predicate):
-    rc, out, _ = run_git(ctx.root, ["rev-list", "--reverse", rng])
+def _find_unique_transition(ctx: Ctx, start_sha: str, paths: list[str], predicate):
+    """H-3 unique-transition search: exacty one commit in
+    start..tree_tip touching `paths` (full-history) whose predicate
+    holds while every real parent's predicate fails. Returns the
+    match list (caller asserts len == 1)."""
+    if not _sha40(start_sha):
+        return []
+    rc, out, _ = run_git(ctx.root, ["log", "--full-history", "--format=%H",
+                                    f"{start_sha}..{ctx.tree_tip}", "--", *paths])
     if rc != 0:
-        return None
+        return []
+    matches = []
     for commit in [ln.strip() for ln in out.splitlines() if ln.strip()]:
-        payload = _state_at_commit(ctx, commit, rel)
-        if payload is not None and predicate(payload):
-            return commit
-    return None
+        if not predicate(commit):
+            continue
+        parents = git_parents(ctx.root, commit)
+        if all(not predicate(p) for p in parents):
+            matches.append(commit)
+    return matches
+
+
+def _gate_pred(ctx: Ctx):
+    def pred(commit):
+        ps = _state_at_commit(ctx, commit, PS_REL)
+        return isinstance(ps, dict) and \
+            (ps.get("lifecycle_transition_gate") or {}).get("status") == "QUALIFIED"
+    return pred
+
+
+def _amendment_pred(ctx: Ctx, amendment_id: str):
+    def _has(doc):
+        return isinstance(doc, dict) and any(
+            isinstance(a, dict) and a.get("amendment_id") == amendment_id
+            for a in (doc.get("validator_amendments") or []))
+    def pred(commit):
+        return _has(_state_at_commit(ctx, commit, CKPT_REL)) or \
+            _has(_state_at_commit(ctx, commit, LEGACY_REVIEW_REL))
+    return pred
+
+
+def _unit_accepted_pred(ctx: Ctx, uid: str):
+    def pred(commit):
+        doc = _state_at_commit(ctx, commit, f"{EXEC_DIR}/units/{uid}.json")
+        if isinstance(doc, dict):
+            return doc.get("lifecycle_state") == "TECHNICALLY_ACCEPTED_DELEGATED"
+        legacy = _state_at_commit(ctx, commit, LEGACY_UNIT_REL)
+        if isinstance(legacy, dict):
+            for row in legacy.get("units", []) or []:
+                if isinstance(row, dict) and row.get("unit_id") == uid:
+                    return row.get("lifecycle_state") == "TECHNICALLY_ACCEPTED_DELEGATED"
+        return False
+    return pred
+
+
+def _validate_review_record(ctx: Ctx, r, rel: str, implementer, by_id: dict):
+    if not isinstance(r, dict):
+        ctx.add("SCHEMA", rel, "review record is not an object")
+        return
+    by_id[r.get("review_id")] = r
+    _ledger_sha_ok(ctx, r.get("reviewed_sha"), rel,
+                   f"review {r.get('review_id')}.reviewed_sha")
+    role = r.get("reviewer_role")
+    if r.get("review_channel") != "MULTICA_SPECIALIST_ISSUE":
+        ctx.add("REVIEW-INDEPENDENCE", rel,
+                f"review {r.get('review_id')} channel {r.get('review_channel')!r} != "
+                "MULTICA_SPECIALIST_ISSUE (native subagents are not independent gates)")
+    if role not in ("Code Reviewer", "Security Auditor") or \
+            r.get("reviewer_agent_id") != CANONICAL_AGENT_IDS.get(role or ""):
+        ctx.add("REVIEW-INDEPENDENCE", rel,
+                f"review {r.get('review_id')} reviewer_agent_id "
+                f"{r.get('reviewer_agent_id')!r} is not the canonical {role} UUID")
+    if implementer and r.get("reviewer_agent_id") == implementer:
+        ctx.add("REVIEW-INDEPENDENCE", rel,
+                f"review {r.get('review_id')} is a self-review (reviewer == implementer)")
+    if r.get("read_only_attestation") is not True:
+        ctx.add("REVIEW-INDEPENDENCE", rel,
+                f"review {r.get('review_id')} lacks read_only_attestation=true")
+    if not re.fullmatch(r"[0-9a-f]{64}", str(r.get("verdict_sha256") or "")):
+        ctx.add("REVIEW-SHA-BINDING", rel,
+                f"review {r.get('review_id')} verdict_sha256 is not a 64-hex digest")
+    if not r.get("multica_issue_key") or not r.get("multica_comment_id"):
+        ctx.add("REVIEW-SHA-BINDING", rel,
+                f"review {r.get('review_id')} lacks multica_issue_key/multica_comment_id")
+    if not is_strict_int(r.get("blocking_findings_remaining")):
+        ctx.add("SCHEMA", rel,
+                f"review {r.get('review_id')} blocking_findings_remaining is not a strict int")
+    elif r.get("verdict") == "APPROVE" and r.get("blocking_findings_remaining") != 0:
+        ctx.add("REVIEW-SHA-BINDING", rel,
+                f"review {r.get('review_id')} APPROVE with blocking_findings_remaining="
+                f"{r.get('blocking_findings_remaining')!r}")
+    if r.get("verdict") not in ("APPROVE", "REQUEST_CHANGES"):
+        ctx.add("SCHEMA", rel,
+                f"review {r.get('review_id')} verdict {r.get('verdict')!r} not in closed enum")
 
 
 def _pillar3_lifecycle(ctx: Ctx) -> None:
-    ledger_rel = f"{EXEC_DIR}/unit-lifecycle-ledger.json"
-    rev_rel = f"{EXEC_DIR}/review-and-checkpoint-ledger.json"
     units = ctx.units
-    # --- per-state field requirements
+    # --- per-state field requirements (adapted multi-slice)
     for uid, u in sorted(units.items()):
+        rel = f"{EXEC_DIR}/units/{uid}.json"
         st = u.get("lifecycle_state")
-        rel = ledger_rel
+        n = unit_num(uid)
+        for sf in ("starting_checkpoint_sha", "implementation_sha", "qualified_sha"):
+            _ledger_sha_ok(ctx, u.get(sf), rel, f"{uid}.{sf}")
         if st == "FOUNDER_ACCEPTED":
             ctx.add("EPISTEMIC-INTEGRITY", rel,
-                    f"{uid} carries FOUNDER_ACCEPTED while founder_final_acceptance_granted is false "
-                    "(autonomous FOUNDER_ACCEPTED is forbidden during PAND-84)")
-        for _sf in ("starting_checkpoint_sha", "implementation_sha", "qualified_sha"):
-            _ledger_sha_ok(ctx, u.get(_sf), rel, f"{uid}.{_sf}")
+                    f"{uid} carries FOUNDER_ACCEPTED while founder_final_acceptance_granted "
+                    "is false (autonomous FOUNDER_ACCEPTED is forbidden during PAND-84)")
         if u.get("founder_final_acceptance") is not False and st != "FOUNDER_ACCEPTED":
             ctx.add("SCHEMA", rel, f"{uid} founder_final_acceptance must be false")
         if u.get("w6_production_runtime_certified") is not False:
             ctx.add("EPISTEMIC-INTEGRITY", rel,
                     f"{uid} w6_production_runtime_certified must be false during W0-W5")
-        if st == "IMPLEMENTATION_IN_PROGRESS":
-            if not u.get("starting_checkpoint_sha"):
-                ctx.add("LIFECYCLE", rel, f"{uid} IMPLEMENTATION_IN_PROGRESS requires starting_checkpoint_sha")
+        if st in ADVANCED_STATES:
+            if not _sha40(u.get("starting_checkpoint_sha")):
+                ctx.add("LIFECYCLE", rel,
+                        f"{uid} {st} requires a valid 40-hex starting_checkpoint_sha")
             if not u.get("implementer_agent_id"):
-                ctx.add("LIFECYCLE", rel, f"{uid} IMPLEMENTATION_IN_PROGRESS requires implementer_agent_id")
-            if not u.get("writer_grant_id"):
-                ctx.add("LIFECYCLE", rel, f"{uid} IMPLEMENTATION_IN_PROGRESS requires writer_grant_id")
-            if not is_strict_int(u.get("attempt")) or u.get("attempt", 0) < 1:
-                ctx.add("LIFECYCLE", rel, f"{uid} IMPLEMENTATION_IN_PROGRESS requires attempt >= 1")
-        if st in COMPLETED_PLUS_STATES or st == "BLOCKED_OR_FAILED":
-            if st in COMPLETED_PLUS_STATES and not u.get("implementation_sha"):
-                ctx.add("LIFECYCLE", rel, f"{uid} {st} requires implementation_sha")
+                ctx.add("LIFECYCLE", rel, f"{uid} {st} requires implementer_agent_id")
+            if not is_strict_int(u.get("attempt")) or (u.get("attempt") or 0) < 1:
+                ctx.add("LIFECYCLE", rel, f"{uid} {st} requires strict-int attempt >= 1")
+        if n >= 50 and st in ADVANCED_STATES:
+            if u.get("writer_grant_id") is not None:
+                ctx.add("LIFECYCLE", rel,
+                        f"{uid} post-DEC-106 advanced units must retire writer_grant_id (null)")
+            sb = u.get("slice_branch")
+            if not (isinstance(sb, str) and SLICE_BRANCH_RE.match(sb)):
+                ctx.add("LIFECYCLE", rel,
+                        f"{uid} requires slice_branch matching ^pand-[a-z0-9][a-z0-9._/-]*$ (got {sb!r})")
+            ik = u.get("multica_issue_key")
+            if not (isinstance(ik, str) and ISSUE_KEY_RE.match(ik)):
+                ctx.add("LIFECYCLE", rel,
+                        f"{uid} requires multica_issue_key matching ^PAND-\\d+$ (got {ik!r})")
+            iid = u.get("multica_issue_id")
+            if not (isinstance(iid, str) and UUID_RE.match(iid)):
+                ctx.add("LIFECYCLE", rel,
+                        f"{uid} requires UUID multica_issue_id (got {iid!r})")
+            if st == "TECHNICALLY_ACCEPTED_DELEGATED":
+                sp = u.get("slice_pr_number")
+                if not is_strict_int(sp) or sp < 56:
+                    ctx.add("LIFECYCLE", rel,
+                            f"{uid} accepted slice requires strict-int slice_pr_number >= 56 (got {sp!r})")
+        if n < 50:
+            # Historical pre-DEC-106 units keep writer_grant verbatim
+            # and slice fields null.
+            if u.get("slice_branch") is not None or u.get("slice_pr_number") is not None:
+                ctx.add("LIFECYCLE", rel,
+                        f"{uid} pre-DEC-106 unit must preserve slice_branch/slice_pr_number null")
+        if st in COMPLETED_PLUS_STATES and not u.get("implementation_sha"):
+            ctx.add("LIFECYCLE", rel, f"{uid} {st} requires implementation_sha")
         if st == "TECHNICALLY_ACCEPTED_DELEGATED":
             if not u.get("qualified_sha") or u.get("qualified_sha") != u.get("implementation_sha"):
                 ctx.add("LIFECYCLE", rel,
@@ -908,51 +1166,145 @@ def _pillar3_lifecycle(ctx: Ctx) -> None:
         if st == "READY_FOR_EXECUTION" and uid == "TP-IMP-0048" and not _gate_qualified(ctx):
             ctx.add("DAG-PROGRESSION", rel,
                     "TP-IMP-0048 READY_FOR_EXECUTION requires lifecycle_transition_gate QUALIFIED")
-        # effective tier recomputation
-        want_tier = _effective_tier(ctx, uid)
-        if u.get("effective_review_tier") != want_tier:
-            ctx.add("TIER-ESCALATION", ledger_rel,
-                    f"{uid} effective_review_tier {u.get('effective_review_tier')!r} != recomputed "
-                    f"{want_tier!r} (sensitive path refinement escalates STANDARD_REVIEW)")
-    # --- transitions chain continuity
-    by_unit: dict[str, list] = defaultdict(list)
-    for t in ctx.review_ledger.get("transitions", []) or []:
-        if isinstance(t, dict) and t.get("unit_id"):
-            by_unit[t["unit_id"]].append(t)
-    for uid, chain in by_unit.items():
+    # --- strict integration gate (C-1)
+    if ctx.strict_integration:
+        for uid, u in sorted(units.items()):
+            if u.get("lifecycle_state") in IN_FLIGHT_STATES:
+                ctx.add("UNACCEPTED-SLICE", f"{EXEC_DIR}/units/{uid}.json",
+                        f"{uid} is {u.get('lifecycle_state')} on the integration branch; "
+                        "standalone acceptance must land before strict integration validation passes")
+    # --- transitions + reviews per unit shard
+    all_reviews_by_id: dict = {}
+    for uid, shard in sorted(ctx.unit_reviews.items()):
+        rel = f"{EXEC_DIR}/reviews/{uid}.json"
+        u = units.get(uid, {})
         prev_to = None
-        for t in chain:
+        seen_accepted_to = False
+        for t in shard.get("transitions") or []:
+            if not isinstance(t, dict):
+                ctx.add("SCHEMA", rel, f"{uid} transition record is not an object")
+                continue
+            if t.get("unit_id") != uid:
+                ctx.add("SCHEMA", rel,
+                        f"transition unit_id {t.get('unit_id')!r} != shard {uid}")
+            _ledger_sha_ok(ctx, t.get("commit_sha"), rel,
+                           f"{uid} transition commit_sha")
             if prev_to is not None and t.get("from_state") != prev_to:
-                ctx.add("LIFECYCLE", rev_rel,
+                ctx.add("LIFECYCLE", rel,
                         f"{uid} transition chain broken: {t.get('from_state')!r} != previous {prev_to!r}")
-            if t.get("from_state") not in LIFECYCLE_STATES or t.get("to_state") not in LIFECYCLE_STATES:
-                ctx.add("LIFECYCLE", rev_rel, f"{uid} transition uses unknown lifecycle state")
+            if t.get("from_state") not in LIFECYCLE_STATES or \
+                    t.get("to_state") not in LIFECYCLE_STATES:
+                ctx.add("LIFECYCLE", rel, f"{uid} transition uses unknown lifecycle state")
+            if prev_to == "TECHNICALLY_ACCEPTED_DELEGATED" \
+                    and t.get("to_state") != "TECHNICALLY_ACCEPTED_DELEGATED":
+                ctx.add("ZERO-CODE-DRIFT", rel,
+                        f"{uid} un-accept transition recorded "
+                        f"({prev_to} -> {t.get('to_state')}); accepted units are terminal")
+            if t.get("to_state") == "TECHNICALLY_ACCEPTED_DELEGATED":
+                if seen_accepted_to:
+                    ctx.add("ZERO-CODE-DRIFT", rel,
+                            f"{uid} has multiple acceptance transitions (re-accept cycle)")
+                seen_accepted_to = True
             prev_to = t.get("to_state")
-        current = units.get(uid, {}).get("lifecycle_state")
-        if prev_to is not None and current != prev_to:
-            ctx.add("LIFECYCLE", rev_rel,
-                    f"{uid} transition chain ends at {prev_to!r} but ledger state is {current!r}")
-    # --- single-writer cap + active grant match
-    in_flight = [uid for uid, u in units.items()
-                 if u.get("lifecycle_state") in IN_FLIGHT_STATES]
-    if len(in_flight) > 1:
-        ctx.add("SINGLE-WRITER", ledger_rel,
-                f"{len(in_flight)} units in flight {sorted(in_flight)}; at most 1 repo-wide")
-    grant = ctx.ps.get("active_writer_grant")
-    in_progress = [uid for uid, u in units.items()
-                   if u.get("lifecycle_state") == "IMPLEMENTATION_IN_PROGRESS"]
-    if in_progress:
-        uid = in_progress[0]
-        u = units[uid]
-        if not isinstance(grant, dict) or grant.get("unit_id") != uid \
-                or grant.get("writer_agent_id") != u.get("implementer_agent_id") \
-                or grant.get("grant_id") != u.get("writer_grant_id"):
-            ctx.add("SINGLE-WRITER", f"{EXEC_DIR}/program-state.json",
-                    f"active_writer_grant must match {uid} (unit_id/writer_agent_id/grant_id)")
-    elif grant is not None:
-        ctx.add("SINGLE-WRITER", f"{EXEC_DIR}/program-state.json",
-                "active_writer_grant must be null when no unit is IMPLEMENTATION_IN_PROGRESS")
-    # --- dependency progression
+        if prev_to is not None and u.get("lifecycle_state") != prev_to:
+            ctx.add("LIFECYCLE", rel,
+                    f"{uid} transition chain ends at {prev_to!r} but shard state is "
+                    f"{u.get('lifecycle_state')!r}")
+        for r in shard.get("reviews") or []:
+            if isinstance(r, dict) and r.get("unit_id") != uid:
+                ctx.add("SCHEMA", rel,
+                        f"review unit_id {r.get('unit_id')!r} != shard {uid}")
+            _validate_review_record(ctx, r, rel, u.get("implementer_agent_id"),
+                                    all_reviews_by_id)
+        for f in shard.get("findings") or []:
+            if isinstance(f, dict) and f.get("unit_id") != uid:
+                ctx.add("SCHEMA", rel,
+                        f"finding unit_id {f.get('unit_id')!r} != shard {uid}")
+    # wave_gate shape: null for non-exit units; exit gates checked in reviews pass.
+    for uid, shard in sorted(ctx.unit_reviews.items()):
+        wg = shard.get("wave_gate")
+        if uid not in WAVE_EXIT_GATES.values() and wg is not None:
+            ctx.add("SCHEMA", f"{EXEC_DIR}/reviews/{uid}.json",
+                    f"{uid} is not a wave exit gate; wave_gate must be null")
+    # --- program reviews/findings (H-4)
+    program_by_id: dict = {}
+    for r in ctx.program_reviews:
+        _validate_review_record(ctx, r, CKPT_REL, None, program_by_id)
+    all_reviews_by_id.update(program_by_id)
+    gate = ctx.ps.get("lifecycle_transition_gate", {}) or {}
+    transition_sha = gate.get("transition_sha")
+    if _gate_qualified(ctx):
+        for label, rid in (("code_reviewer", gate.get("code_reviewer_review_id")),
+                           ("security_auditor", gate.get("security_auditor_review_id"))):
+            rec = program_by_id.get(rid) or all_reviews_by_id.get(rid)
+            if not rec or rec.get("verdict") != "APPROVE" \
+                    or rec.get("reviewed_sha") != transition_sha:
+                ctx.add("REVIEW-SHA-BINDING", CKPT_REL,
+                        f"gate {label} review {rid!r} is not an APPROVE bound to "
+                        f"transition_sha {str(transition_sha)[:8]}")
+        for f in ctx.program_findings:
+            if isinstance(f, dict) and str(f.get("finding_id", "")).startswith("S3-"):
+                _ledger_sha_ok(ctx, f.get("remediation_sha"), CKPT_REL,
+                               f"program finding {f.get('finding_id')}.remediation_sha")
+                ok = f.get("status") == "RESOLVED" and _sha40(f.get("remediation_sha")) \
+                    and _sha40(transition_sha) and \
+                    git_is_ancestor(ctx.root, f["remediation_sha"], transition_sha) \
+                    if ctx.git_ok else f.get("status") == "RESOLVED"
+                if not ok:
+                    ctx.add("SCHEMA", CKPT_REL,
+                            f"program finding {f.get('finding_id')} must be RESOLVED "
+                            "at/before transition_sha")
+    for amend in ctx.amendments:
+        if isinstance(amend, dict):
+            _ledger_sha_ok(ctx, amend.get("commit_sha"), CKPT_REL,
+                           f"validator_amendment {amend.get('amendment_id')!r}.commit_sha")
+            for cov_sha in amend.get("covered_commits") or []:
+                _ledger_sha_ok(ctx, cov_sha, CKPT_REL,
+                               f"validator_amendment {amend.get('amendment_id')!r}.covered_commits")
+    # --- accepted-unit review binding
+    for uid, u in sorted(units.items()):
+        if u.get("lifecycle_state") != "TECHNICALLY_ACCEPTED_DELEGATED":
+            continue
+        rel = f"{EXEC_DIR}/reviews/{uid}.json"
+        qualified = u.get("qualified_sha")
+        eff_tier = _effective_tier(ctx, uid)
+        required_roles = TIER_ROLES.get(eff_tier, [])
+        mine = [all_reviews_by_id.get(i) for i in (u.get("independent_review_ids") or [])]
+        mine = [r for r in mine if isinstance(r, dict)]
+        for role in required_roles:
+            approves = [r for r in mine if r.get("reviewer_role") == role
+                        and r.get("verdict") == "APPROVE" and r.get("reviewed_sha") == qualified]
+            if not approves:
+                ctx.add("REVIEW-SHA-BINDING", rel,
+                        f"{uid} ({eff_tier}) lacks {role} APPROVE bound to exact qualified_sha "
+                        f"{str(qualified)[:8]} (stale/partial reviews are invalid)")
+            else:
+                if ctx.git_ok and _sha40(qualified) and ctx.tree_tip and \
+                        not git_is_ancestor(ctx.root, qualified, ctx.tree_tip):
+                    ctx.add("REVIEW-SHA-BINDING", rel,
+                            f"{uid} qualified_sha {str(qualified)[:8]} is not an ancestor "
+                            "of the tree tip")
+        for f in (ctx.unit_reviews.get(uid, {}).get("findings") or []):
+            if not isinstance(f, dict) or f.get("severity") != "BLOCKING":
+                continue
+            _ledger_sha_ok(ctx, f.get("found_at_sha"), rel,
+                           f"finding {f.get('finding_id')}.found_at_sha")
+            _ledger_sha_ok(ctx, f.get("remediation_sha"), rel,
+                           f"finding {f.get('finding_id')}.remediation_sha")
+            if f.get("status") != "RESOLVED" or not f.get("remediation_sha"):
+                ctx.add("REVIEW-SHA-BINDING", rel,
+                        f"{uid} BLOCKING finding {f.get('finding_id')} is not RESOLVED "
+                        "with remediation_sha")
+                continue
+            if ctx.git_ok and _sha40(f.get("found_at_sha")) and _sha40(f.get("remediation_sha")):
+                if not git_is_ancestor(ctx.root, f["found_at_sha"], f["remediation_sha"]):
+                    ctx.add("REVIEW-SHA-BINDING", rel,
+                            f"{uid} finding {f.get('finding_id')} remediation_sha precedes found_at_sha")
+                if _sha40(qualified) and not git_is_ancestor(ctx.root, f["remediation_sha"], qualified):
+                    ctx.add("REVIEW-SHA-BINDING", rel,
+                            f"{uid} finding {f.get('finding_id')} remediation is not "
+                            "covered by the final qualified_sha approvals")
+    # --- DAG progression (preserved)
     for uid, u in sorted(units.items()):
         if u.get("lifecycle_state") not in DEP_CHECK_STATES:
             continue
@@ -962,179 +1314,156 @@ def _pillar3_lifecycle(ctx: Ctx) -> None:
                 continue
             dep_state = units.get(dep, {}).get("lifecycle_state")
             if dep_state != "TECHNICALLY_ACCEPTED_DELEGATED":
-                ctx.add("DAG-PROGRESSION", ledger_rel,
+                ctx.add("DAG-PROGRESSION", f"{EXEC_DIR}/units/{uid}.json",
                         f"{uid} is {u.get('lifecycle_state')} but dependency {dep} is "
                         f"{dep_state!r}, not TECHNICALLY_ACCEPTED_DELEGATED")
                 break
-    _pillar3_reviews(ctx)
     _pillar3_zero_drift(ctx)
+    # Tier escalation against actual changed files runs inside
+    # _accountability_and_attribution (exclusive sets computed there).
 
 
-def _pillar3_reviews(ctx: Ctx) -> None:
-    rev_rel = f"{EXEC_DIR}/review-and-checkpoint-ledger.json"
-    reviews = ctx.review_ledger.get("reviews", []) or []
-    findings_list = ctx.review_ledger.get("findings", []) or []
-    by_id = {}
-    for r in reviews:
-        if not isinstance(r, dict):
-            ctx.add("SCHEMA", rev_rel, "review record is not an object")
-            continue
-        by_id[r.get("review_id")] = r
-        _ledger_sha_ok(ctx, r.get("reviewed_sha"), rev_rel,
-                       f"review {r.get('review_id')}.reviewed_sha")
-        uid = r.get("unit_id")
-        implementer = ctx.units.get(uid, {}).get("implementer_agent_id")
-        role = r.get("reviewer_role")
-        if r.get("review_channel") != "MULTICA_SPECIALIST_ISSUE":
-            ctx.add("REVIEW-INDEPENDENCE", rev_rel,
-                    f"review {r.get('review_id')} channel {r.get('review_channel')!r} != MULTICA_SPECIALIST_ISSUE "
-                    "(native subagent reviews are not independent gates)")
-        if role not in ("Code Reviewer", "Security Auditor") or \
-                r.get("reviewer_agent_id") != CANONICAL_AGENT_IDS.get(role or ""):
-            ctx.add("REVIEW-INDEPENDENCE", rev_rel,
-                    f"review {r.get('review_id')} reviewer_agent_id {r.get('reviewer_agent_id')!r} "
-                    f"is not the canonical {role} UUID")
-        if implementer and r.get("reviewer_agent_id") == implementer:
-            ctx.add("REVIEW-INDEPENDENCE", rev_rel,
-                    f"review {r.get('review_id')} is a self-review (reviewer == implementer of {uid})")
-        if r.get("read_only_attestation") is not True:
-            ctx.add("REVIEW-INDEPENDENCE", rev_rel,
-                    f"review {r.get('review_id')} lacks read_only_attestation=true")
-        if not re.fullmatch(r"[0-9a-f]{64}", str(r.get("verdict_sha256") or "")):
-            ctx.add("REVIEW-SHA-BINDING", rev_rel,
-                    f"review {r.get('review_id')} verdict_sha256 is not a 64-hex digest")
-        if not r.get("multica_issue_key") or not r.get("multica_comment_id"):
-            ctx.add("REVIEW-SHA-BINDING", rev_rel,
-                    f"review {r.get('review_id')} lacks multica_issue_key/multica_comment_id")
-        if not is_strict_int(r.get("blocking_findings_remaining")):
-            ctx.add("SCHEMA", rev_rel,
-                    f"review {r.get('review_id')} blocking_findings_remaining is not a strict int")
-        elif r.get("verdict") == "APPROVE" and r.get("blocking_findings_remaining") != 0:
-            ctx.add("REVIEW-SHA-BINDING", rev_rel,
-                    f"review {r.get('review_id')} APPROVE with blocking_findings_remaining="
-                    f"{r.get('blocking_findings_remaining')!r}")
-        if r.get("verdict") not in ("APPROVE", "REQUEST_CHANGES"):
-            ctx.add("SCHEMA", rev_rel,
-                    f"review {r.get('review_id')} verdict {r.get('verdict')!r} not in closed enum")
-    for uid, u in sorted(ctx.units.items()):
-        if u.get("lifecycle_state") != "TECHNICALLY_ACCEPTED_DELEGATED":
-            continue
-        qualified = u.get("qualified_sha")
-        eff_tier = _effective_tier(ctx, uid)
-        required_roles = TIER_ROLES.get(eff_tier, [])
-        mine = [by_id[i] for i in (u.get("independent_review_ids") or []) if i in by_id]
-        for role in required_roles:
-            approves = [r for r in mine if r.get("reviewer_role") == role
-                        and r.get("verdict") == "APPROVE" and r.get("reviewed_sha") == qualified]
-            if not approves:
-                ctx.add("REVIEW-SHA-BINDING", rev_rel,
-                        f"{uid} ({eff_tier}) lacks {role} APPROVE bound to exact qualified_sha "
-                        f"{str(qualified)[:8]} (stale/partial reviews are invalid)")
-            else:
-                r = approves[0]
-                if ctx.git_ok and _sha40(r.get("reviewed_sha")) and ctx.tip and \
-                        not git_is_ancestor(ctx.root, r["reviewed_sha"], ctx.tip):
-                    ctx.add("REVIEW-SHA-BINDING", rev_rel,
-                            f"{uid} {role} reviewed_sha {str(r.get('reviewed_sha'))[:8]} "
-                            "is not an ancestor of the effective tip")
-        for f in findings_list:
-            if not isinstance(f, dict) or f.get("unit_id") != uid:
-                continue
-            _ledger_sha_ok(ctx, f.get("found_at_sha"), rev_rel,
-                           f"finding {f.get('finding_id')}.found_at_sha")
-            _ledger_sha_ok(ctx, f.get("remediation_sha"), rev_rel,
-                           f"finding {f.get('finding_id')}.remediation_sha")
-            if f.get("severity") != "BLOCKING":
-                continue
-            if f.get("status") != "RESOLVED" or not f.get("remediation_sha"):
-                ctx.add("REVIEW-SHA-BINDING", rev_rel,
-                        f"{uid} BLOCKING finding {f.get('finding_id')} is not RESOLVED with remediation_sha")
-                continue
-            if ctx.git_ok and _sha40(f.get("found_at_sha")) and _sha40(f.get("remediation_sha")):
-                if not git_is_ancestor(ctx.root, f["found_at_sha"], f["remediation_sha"]):
-                    ctx.add("REVIEW-SHA-BINDING", rev_rel,
-                            f"{uid} finding {f.get('finding_id')} remediation_sha precedes found_at_sha")
-                if _sha40(qualified) and not git_is_ancestor(ctx.root, f["remediation_sha"], qualified):
-                    ctx.add("REVIEW-SHA-BINDING", rev_rel,
-                            f"{uid} finding {f.get('finding_id')} remediation is not "
-                            "covered by the final qualified_sha approvals")
-
-
-    for amend in ctx.review_ledger.get("validator_amendments", []) or []:
-        if isinstance(amend, dict):
-            _ledger_sha_ok(ctx, amend.get("commit_sha"), rev_rel,
-                           f"validator_amendment {amend.get('amendment_id')!r}.commit_sha")
+def _dual_approved(ctx: Ctx, amend: dict, reviews_by_id: dict) -> bool:
+    if not isinstance(amend, dict):
+        return False
+    sha = amend.get("commit_sha")
+    cr = reviews_by_id.get(amend.get("code_reviewer_review_id"), {})
+    sa = reviews_by_id.get(amend.get("security_auditor_review_id"), {})
+    return (cr.get("verdict") == "APPROVE" and cr.get("reviewed_sha") == sha
+            and cr.get("reviewer_role") == "Code Reviewer"
+            and sa.get("verdict") == "APPROVE" and sa.get("reviewed_sha") == sha
+            and sa.get("reviewer_role") == "Security Auditor")
 
 
 def _pillar3_zero_drift(ctx: Ctx) -> None:
-    if not ctx.git_ok or not ctx.tip:
+    if not ctx.git_ok or not ctx.tree_tip:
         return
     gate = ctx.ps.get("lifecycle_transition_gate", {})
     transition_sha = gate.get("transition_sha") if isinstance(gate, dict) else None
     if _gate_qualified(ctx):
         if transition_sha is not None:
-            _ledger_sha_ok(ctx, transition_sha, f"{EXEC_DIR}/program-state.json",
-                           "lifecycle_transition_gate.transition_sha")
+            _ledger_sha_ok(ctx, transition_sha, PS_REL, "lifecycle_transition_gate.transition_sha")
         if not transition_sha or not _sha40(transition_sha) \
                 or not git_object_present(ctx.root, str(transition_sha)):
-            ctx.add("ZERO-CODE-DRIFT", f"{EXEC_DIR}/program-state.json",
+            ctx.add("ZERO-CODE-DRIFT", PS_REL,
                     "gate QUALIFIED requires a resolvable transition_sha")
         else:
-            q = _earliest_commit_with(
-                ctx, f"{transition_sha}..{ctx.tip}", f"{EXEC_DIR}/program-state.json",
-                lambda p: isinstance(p.get("lifecycle_transition_gate"), dict)
-                and p["lifecycle_transition_gate"].get("status") == "QUALIFIED")
-            if q is None:
-                ctx.add("ZERO-CODE-DRIFT", f"{EXEC_DIR}/program-state.json",
-                        "no commit at/after transition_sha first records gate QUALIFIED")
+            matches = _find_unique_transition(
+                ctx, str(transition_sha), [PS_REL], _gate_pred(ctx))
+            if len(matches) != 1:
+                ctx.add("ZERO-CODE-DRIFT", PS_REL,
+                        f"qualification transition must have exactly 1 unique commit "
+                        f"(found {len(matches)}) in {str(transition_sha)[:8]}..tree_tip")
             else:
+                q = matches[0]
                 drift = git_diff_paths(ctx.root, str(transition_sha), q, exclude_exec=True)
                 if drift:
-                    ctx.add("ZERO-CODE-DRIFT", f"{EXEC_DIR}/program-state.json",
+                    ctx.add("ZERO-CODE-DRIFT", PS_REL,
                             f"qualification commit range {str(transition_sha)[:8]}..{q[:8]} "
                             f"modifies non-execution paths: {drift[:5]}")
-            _validator_lock(ctx, str(transition_sha))
+        _validator_lock(ctx, str(transition_sha) if _sha40(transition_sha) else "")
+    # amendment recording commits R (dual-format, H-3 uniqueness)
+    for amend in ctx.amendments:
+        if not isinstance(amend, dict) or not _sha40(amend.get("commit_sha")):
+            continue
+        aid = amend.get("amendment_id")
+        matches = _find_unique_transition(
+            ctx, amend["commit_sha"], [CKPT_REL, LEGACY_REVIEW_REL],
+            _amendment_pred(ctx, aid))
+        if len(matches) != 1:
+            ctx.add("ZERO-CODE-DRIFT", CKPT_REL,
+                    f"validator_amendment {aid!r} recording commit must be unique "
+                    f"(found {len(matches)}) after {str(amend['commit_sha'])[:8]}")
+            continue
+        r_commit = matches[0]
+        ctx.amendment_records_r[aid] = r_commit
+        drift = git_diff_paths(ctx.root, amend["commit_sha"], r_commit, exclude_exec=True)
+        if drift:
+            ctx.add("ZERO-CODE-DRIFT", CKPT_REL,
+                    f"amendment {aid!r} recording range modifies non-execution paths: {drift[:5]}")
+        post_dec106 = not git_is_ancestor(ctx.root, amend["commit_sha"], ANCHOR_PRE_DEC106) \
+            if git_object_present(ctx.root, ANCHOR_PRE_DEC106) else False
+        if post_dec106:
+            touched = git_diff_paths(ctx.root, amend["commit_sha"], r_commit)
+            if any(p != CKPT_REL for p in touched):
+                ctx.add("ZERO-CODE-DRIFT", CKPT_REL,
+                        f"post-DEC-106 amendment {aid!r} recording commit must touch ONLY "
+                        f"{CKPT_REL}: {[p for p in touched if p != CKPT_REL][:5]}")
+    # accepted units: unique A + slice isolation
     for uid, u in sorted(ctx.units.items()):
         if u.get("lifecycle_state") != "TECHNICALLY_ACCEPTED_DELEGATED":
             continue
         qualified = u.get("qualified_sha")
         if not _sha40(qualified) or not git_object_present(ctx.root, str(qualified)):
             continue
-        rel = f"{EXEC_DIR}/unit-lifecycle-ledger.json"
-        def _accepted(payload, uid=uid):
-            for row in payload.get("units", []) if isinstance(payload, dict) else []:
-                if isinstance(row, dict) and row.get("unit_id") == uid:
-                    return row.get("lifecycle_state") == "TECHNICALLY_ACCEPTED_DELEGATED"
-            return False
-        at_qualified = _state_at_commit(ctx, str(qualified), rel)
-        if at_qualified is not None and _accepted(at_qualified):
-            a = str(qualified)
-            _, parent_out, _ = run_git(ctx.root, ["rev-parse", f"{qualified}^"])
-            parent = parent_out.strip()
-            if parent:
-                drift = git_diff_paths(ctx.root, parent, a, exclude_exec=True)
-                if drift:
-                    ctx.add("ZERO-CODE-DRIFT", rel,
-                            f"{uid} bundled acceptance into implementation commit {a[:8]} "
-                            f"modifies non-execution paths: {drift[:5]} (acceptance must be standalone)")
-            continue
-        a = _earliest_commit_with(ctx, f"{qualified}..{ctx.tip}", rel, _accepted)
-        if a is None:
+        rel = f"{EXEC_DIR}/units/{uid}.json"
+        pred = _unit_accepted_pred(ctx, uid)
+        paths = [f"{EXEC_DIR}/units/{uid}.json"]
+        if unit_num(uid) < 50:
+            paths.append(LEGACY_UNIT_REL)
+        if unit_num(uid) >= 50 and pred(str(qualified)):
             ctx.add("ZERO-CODE-DRIFT", rel,
-                    f"{uid} qualified at {str(qualified)[:8]} but no later commit first "
-                    "records TECHNICALLY_ACCEPTED_DELEGATED")
+                    f"{uid} self-bundled acceptance inside qualified_sha "
+                    f"{str(qualified)[:8]} is forbidden post-DEC-106")
             continue
-        drift = git_diff_paths(ctx.root, str(qualified), a, exclude_exec=True)
+        matches = _find_unique_transition(ctx, str(qualified), paths, pred)
+        if len(matches) != 1:
+            ctx.add("ZERO-CODE-DRIFT", rel,
+                    f"{uid} acceptance transition must be unique (found {len(matches)}) "
+                    f"after qualified {str(qualified)[:8]}")
+            continue
+        a_commit = matches[0]
+        ctx.acceptance_commit[uid] = a_commit
+        drift = git_diff_paths(ctx.root, str(qualified), a_commit, exclude_exec=True)
         if drift:
             ctx.add("ZERO-CODE-DRIFT", rel,
-                    f"{uid} post-review drift {str(qualified)[:8]}..{a[:8]} modifies "
-                    f"non-execution paths: {drift[:5]} (unreviewed edits invalidate approvals)")
+                    f"{uid} post-review drift {str(qualified)[:8]}..{a_commit[:8]} modifies "
+                    f"non-execution paths: {drift[:5]}")
+        if unit_num(uid) >= 50:
+            touched = git_diff_paths(ctx.root, str(qualified), a_commit)
+            allowed = _allowed_exec_paths(ctx, uid)
+            bad = [p for p in touched if p not in allowed]
+            if bad:
+                ctx.add("SLICE-ISOLATION", rel,
+                        f"{uid} acceptance range touches paths outside its slice "
+                        f"ownership: {bad[:5]}")
 
 
 def _validator_lock(ctx: Ctx, transition_sha: str) -> None:
-    rev_rel = f"{EXEC_DIR}/review-and-checkpoint-ledger.json"
+    if not _sha40(transition_sha):
+        return
+    reviews_by_id: dict = {}
+    for r in ctx.program_reviews:
+        if isinstance(r, dict):
+            reviews_by_id[r.get("review_id")] = r
+    for shard in ctx.unit_reviews.values():
+        for r in shard.get("reviews") or []:
+            if isinstance(r, dict):
+                reviews_by_id[r.get("review_id")] = r
+    # validate covered_commits ancestry once
+    covered_ok: set[str] = set()
+    for amend in ctx.amendments:
+        if not isinstance(amend, dict):
+            continue
+        for cov in amend.get("covered_commits") or []:
+            if _sha40(cov) and _sha40(amend.get("commit_sha")) and \
+                    git_is_ancestor(ctx.root, cov, amend["commit_sha"]) and \
+                    cov != amend["commit_sha"]:
+                covered_ok.add(cov)
+            else:
+                ctx.add("VALIDATOR-LOCK", CKPT_REL,
+                        f"amendment {amend.get('amendment_id')!r} covered_commits entry "
+                        f"{cov!r} is not a valid ancestor of the amendment commit")
+    amend_shas = {a.get("commit_sha") for a in ctx.amendments if isinstance(a, dict)}
+    dual_shas = {a.get("commit_sha") for a in ctx.amendments
+                 if isinstance(a, dict) and _dual_approved(ctx, a, reviews_by_id)}
+    covered_dual: set[str] = set()
+    for amend in ctx.amendments:
+        if isinstance(amend, dict) and amend.get("commit_sha") in dual_shas:
+            covered_dual.update(c for c in (amend.get("covered_commits") or [])
+                                if c in covered_ok)
     rc, out, _ = run_git(ctx.root, ["log", "--format=%H", "--name-only",
-                                   f"{transition_sha}..{ctx.tip}"])
+                                    f"{transition_sha}..{ctx.tree_tip}"])
     if rc != 0:
         return
     touches: dict[str, list[str]] = defaultdict(list)
@@ -1145,29 +1474,424 @@ def _validator_lock(ctx: Ctx, transition_sha: str) -> None:
             current = s
         elif s and current:
             touches[current].append(s)
-    amendments = {a.get("commit_sha"): a
-                  for a in (ctx.review_ledger.get("validator_amendments", []) or [])
-                  if isinstance(a, dict)}
-    reviews = {r.get("review_id"): r
-               for r in (ctx.review_ledger.get("reviews", []) or [])
-               if isinstance(r, dict)}
     for commit, paths in touches.items():
         locked = [p for p in paths if p.startswith(VALIDATOR_LOCK_PREFIXES)]
         if not locked:
             continue
-        amend = amendments.get(commit)
-        ok = False
-        if amend:
-            cr = reviews.get(amend.get("code_reviewer_review_id"), {})
-            sa = reviews.get(amend.get("security_auditor_review_id"), {})
-            ok = (cr.get("verdict") == "APPROVE" and cr.get("reviewed_sha") == commit
-                  and cr.get("reviewer_role") == "Code Reviewer"
-                  and sa.get("verdict") == "APPROVE" and sa.get("reviewed_sha") == commit
-                  and sa.get("reviewer_role") == "Security Auditor")
-        if not ok:
-            ctx.add("VALIDATOR-LOCK", rev_rel,
-                    f"commit {commit[:8]} modifies validator paths {locked[:3]} after "
-                    f"transition without a dual-approved validator_amendments record")
+        if commit in dual_shas or commit in covered_dual:
+            continue
+        ctx.add("VALIDATOR-LOCK", CKPT_REL,
+                f"commit {commit[:8]} modifies validator paths {locked[:3]} after "
+                "transition without a dual-approved validator_amendments record "
+                f"(amendment commits={sorted(s[:8] for s in amend_shas if s)})")
+
+
+def _blob_state(root: Path, treeish: str, path: str):
+    """(mode, blob_oid) for path in treeish, or None when absent."""
+    rc, out, _ = run_git(root, ["ls-tree", treeish, "--", path])
+    if rc != 0 or not out.strip():
+        return None
+    parts = out.split()
+    if len(parts) < 3:
+        return None
+    return (parts[0], parts[2])
+
+
+def _changed_paths(root: Path, base: str, head: str) -> set:
+    rc, out, _ = run_git(root, ["diff-tree", "-r", "--raw", "--no-commit-id", base, head])
+    paths = set()
+    if rc != 0:
+        return paths
+    for ln in out.splitlines():
+        if "\t" in ln:
+            paths.add(ln.rsplit("\t", 1)[1])
+    return paths
+
+
+def _audit_merge_commit(ctx: Ctx, m: str, p1: str, p2: str) -> None:
+    root = ctx.root
+    rc, out, _ = run_git(root, ["merge-base", "--all", p1, p2])
+    bases = [ln.strip() for ln in out.splitlines() if ln.strip()] if rc == 0 else []
+    if rc != 0 or len(bases) != 1:
+        ctx.add("EVIL-MERGE", m,
+                f"merge {m[:8]} has {len(bases)} merge bases (criss-cross or unrelated)")
+        return
+    base = bases[0]
+    c1 = _changed_paths(root, base, p1)
+    c2 = _changed_paths(root, base, p2)
+    cm = _changed_paths(root, base, m)
+    reviews_by_id: dict = {}
+    for r in ctx.program_reviews:
+        if isinstance(r, dict):
+            reviews_by_id[r.get("review_id")] = r
+    for shard in ctx.unit_reviews.values():
+        for r in shard.get("reviews") or []:
+            if isinstance(r, dict):
+                reviews_by_id[r.get("review_id")] = r
+    dual_cov = set()
+    for amend in ctx.amendments:
+        if isinstance(amend, dict) and _dual_approved(ctx, amend, reviews_by_id):
+            dual_cov.add(amend.get("commit_sha"))
+            dual_cov.update(amend.get("covered_commits") or [])
+    conflicts = []
+    for p in sorted(c1 | c2 | cm):
+        in1, in2, inm = p in c1, p in c2, p in cm
+        b_state = _blob_state(root, base, p)
+        if not in1 and not in2:
+            if inm:
+                ctx.add("EVIL-MERGE", m,
+                        f"path {p} changed by merge {m[:8]} though neither parent changed it")
+                if p.startswith(VALIDATOR_LOCK_PREFIXES):
+                    ctx.add("VALIDATOR-LOCK", m,
+                            f"evil-merge touched locked validator path {p}")
+            continue
+        if in1 and in2:
+            conflicts.append(p)
+            if p.startswith(VALIDATOR_LOCK_PREFIXES) and m not in dual_cov:
+                ctx.add("VALIDATOR-LOCK", m,
+                        f"merge conflict on locked validator path {p} without a "
+                        "dual-approved amendment covering this merge")
+            continue
+        parent_state = _blob_state(root, p1 if in1 else p2, p)
+        merge_state = _blob_state(root, m, p)
+        if merge_state != parent_state:
+            ctx.add("EVIL-MERGE", m,
+                    f"path {p} silently reverted/clobbered by merge {m[:8]} "
+                    f"(merge blob {merge_state} != changed-parent blob {parent_state})")
+    ctx.merge_conflicts[m] = conflicts
+    # Post-acceptance clean-sync rule (C-6): if the merge brings in an
+    # acceptance commit A that the base did not have, the merge tree
+    # must equal the pure 3-way merge tree (no manual edits).
+    brought_acceptance = False
+    for uid, a_commit in ctx.acceptance_commit.items():
+        if _sha40(a_commit) and git_is_ancestor(root, a_commit, m) \
+                and not git_is_ancestor(root, a_commit, base):
+            brought_acceptance = True
+            break
+    if brought_acceptance:
+        rc2, tree_oid = git_merge_tree(root, p1, p2)
+        if rc2 != 0 or tree_oid != git_tree_of(root, m):
+            ctx.add("EVIL-MERGE", m,
+                    f"post-acceptance merge {m[:8]} tree != pure merge-tree(P1,P2) "
+                    "(manual conflict edits after review are forbidden)")
+
+
+def _audit_merges(ctx: Ctx) -> None:
+    """Merge-commit policy + 3-way blob-OID auditor (C-2/C-6/C-7)."""
+    if not ctx.git_ok:
+        return
+    rc, out, _ = run_git(ctx.root, ["log", "--merges",
+                                    "--format=%H%x00%P%x00%an%x00%ae%x00%cn%x00%ce",
+                                    f"{ANCHOR_032E}..{ctx.tree_tip}"])
+    if rc != 0:
+        return
+    for ln in out.splitlines():
+        bits = ln.split("\x00")
+        if len(bits) != 6:
+            continue
+        m, parents_s, an, ae, cn, ce = bits
+        parents = parents_s.split()
+        is_synthetic_head = (m == ctx.tree_tip and ctx.pr_head != ctx.tree_tip
+                             and len(parents) == 2 and parents[1] == ctx.pr_head)
+        if git_is_ancestor(ctx.root, m, ANCHOR_PRE_DEC106):
+            if m not in (ANCHOR_784A, ANCHOR_57B2):
+                ctx.add("GIT-IDENTITY", m,
+                        "pre-DEC-106 merge commit outside {784a0c8e, 57b20aaa}")
+            continue
+        if is_synthetic_head:
+            rc2, tree_oid = git_merge_tree(ctx.root, parents[0], parents[1])
+            if rc2 != 0 or tree_oid != git_tree_of(ctx.root, m):
+                ctx.add("EVIL-MERGE", m,
+                        "synthetic PR merge tree != git merge-tree HEAD^1 HEAD^2")
+            continue
+        if len(parents) != 2:
+            ctx.add("GIT-IDENTITY", m,
+                    f"post-DEC-106 merge {m[:8]} must have exactly 2 parents "
+                    f"(octopus merges forbidden), got {len(parents)}")
+            continue
+        if an != DEC100_NAME or ae != DEC100_EMAIL:
+            ctx.add("GIT-IDENTITY", m,
+                    f"merge {m[:8]} author {an} <{ae}> is not DEC-100 identity")
+        if not ((cn == DEC100_NAME and ce == DEC100_EMAIL)
+                or (cn == "GitHub" and ce == "noreply@github.com")):
+            ctx.add("GIT-IDENTITY", m,
+                    f"merge {m[:8]} committer {cn} <{ce}> is neither DEC-100 nor GitHub")
+        _audit_merge_commit(ctx, m, parents[0], parents[1])
+    # Non-merge DEC-100 identity over the full range (v1 preserved).
+    rc, log, _ = run_git(ctx.root, ["log", "--no-merges",
+                                    "--format=%an%x00%ae%x00%cn%x00%ce",
+                                    f"{ANCHOR_032E}..{ctx.tree_tip}"])
+    if rc == 0:
+        bad = 0
+        first = ""
+        for line in log.splitlines():
+            parts = line.split("\x00")
+            if len(parts) != 4:
+                continue
+            an, ae, cn, ce = parts
+            if an != DEC100_NAME or cn != DEC100_NAME or ae != DEC100_EMAIL or ce != DEC100_EMAIL:
+                bad += 1
+                first = first or f"author {an} <{ae}> committer {cn} <{ce}>"
+        if bad:
+            ctx.add("GIT-IDENTITY", "HEAD",
+                    f"{bad} non-merge commit(s) lack DEC-100 identity (first: {first})")
+
+
+def _allowed_exec_paths(ctx: Ctx, uid: str) -> set:
+    allowed = {f"{EXEC_DIR}/units/{uid}.json", f"{EXEC_DIR}/reviews/{uid}.json"}
+    if uid in WAVE_EXIT_GATES.values():
+        for oid, o in ctx.obligations.items():
+            if o.get("required_w0_w5_wave_exit_gate") == uid and \
+                    o.get("w0_w5_eligibility_class") in (
+                        "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+                        "W0_W5_REMEDIABLE_PENDING_FOUNDER_ACCEPTANCE"):
+                allowed.add(f"{EXEC_DIR}/assurance/{oid}.json")
+    return allowed
+
+
+def _is_denied_refinement_path(path: str, uid: str) -> bool:
+    if path in ("", ".", "/", "..") or path.startswith("/"):
+        return True
+    if path in BROAD_REFINEMENT_PREFIXES:
+        return True
+    if path.startswith(FROZEN_DELTA_PREFIXES) or path in TEEP05_CORE_PATHS:
+        return True
+    if path.startswith(VALIDATOR_LOCK_PREFIXES):
+        return True
+    if path.startswith(("schemas/tds-semantic-tokens-v2",
+                        "web/console/src/ui/adapters/tanpopo-native")):
+        return True
+    if uid == "TP-IMP-0105" and path in ("go.mod", "go.sum"):
+        return True
+    return False
+
+
+def _refinement_overlap_denied(ctx: Ctx, uid: str, path: str) -> bool:
+    """Bidirectional prefix overlap against denied zones (H-1)."""
+    zones = list(FROZEN_DELTA_PREFIXES) + list(VALIDATOR_LOCK_PREFIXES) + \
+        ["schemas/tds-semantic-tokens-v2", "web/console/src/ui/adapters/tanpopo-native"]
+    if path in TEEP05_CORE_PATHS:
+        return True
+    if uid == "TP-IMP-0105" and path in ("go.mod", "go.sum"):
+        return True
+    for z in zones:
+        if path.startswith(z) or (path.endswith("/") and z.startswith(path)):
+            return True
+    return False
+
+
+def _attributed(ctx: Ctx, uid: str, path: str) -> bool:
+    if path.startswith("docs/execution/teep-05/"):
+        if unit_num(uid) >= 50:
+            return path in _allowed_exec_paths(ctx, uid)
+        return True  # legacy units: v1 exec rule
+    if _is_denied_refinement_path(path, uid):
+        return False
+    targets = ctx.fm.get(uid, {}).get("target_paths", [])
+    if not isinstance(targets, list):
+        targets = []
+    for t in targets:
+        if t.endswith("/") and path.startswith(t):
+            return True
+        if path == t:
+            return True
+    if path.endswith("_test.go"):
+        for t in targets:
+            if t.endswith("/") and path.startswith(t):
+                return True
+    if path in ("web/console/src/api/generated.ts",
+                "web/console/src/api/operation-policy.generated.ts") \
+            or path.startswith("internal/webui/dist/"):
+        if any(t == "openapi/admin-v1.yaml" or t.startswith("web/console/")
+               for t in targets):
+            return True
+    for e in _refinements_for(ctx, uid):
+        for rp in e.get("paths", []) or []:
+            rp = str(rp)
+            if rp.endswith("/") and path.startswith(rp):
+                return True
+            if path == rp:
+                return True
+    return False
+
+
+def _validate_refinement_entries(ctx: Ctx) -> None:
+    seen_migrations: dict[str, str] = {}
+    for uid in sorted(ctx.units):
+        rel = f"{EXEC_DIR}/units/{uid}.json"
+        for e in _refinements_for(ctx, uid):
+            if e.get("unit_id") != uid:
+                ctx.add("SCHEMA", rel,
+                        f"{uid} path_refinements entry unit_id {e.get('unit_id')!r} != owner")
+            if e.get("approved_by") != "Tech Lead":
+                ctx.add("SCHEMA", rel,
+                        f"{uid} path_refinements entry approved_by must be 'Tech Lead'")
+            if not str(e.get("reason") or "").strip():
+                ctx.add("SCHEMA", rel, f"{uid} path_refinements entry requires a reason")
+            for p in e.get("paths", []) or []:
+                p = str(p)
+                if _is_denied_refinement_path(p, uid) or _refinement_overlap_denied(ctx, uid, p):
+                    ctx.add("PATH-ATTRIBUTION", rel,
+                            f"{uid} path_refinements illegally covers {p!r} (frozen corpora / "
+                            "validators / W5B-W6 / broad prefixes are never refinable)")
+        for m in ctx.units.get(uid, {}).get("migration_refinements") or []:
+            if not isinstance(m, dict):
+                ctx.add("SCHEMA", rel, f"{uid} migration_refinements entry is not an object")
+                continue
+            if m.get("unit_id") != uid or m.get("approved_by") != "Tech Lead" \
+                    or not str(m.get("reason") or "").strip():
+                ctx.add("SCHEMA", rel,
+                        f"{uid} migration_refinements entry requires unit_id match, "
+                        "approved_by 'Tech Lead', and a reason")
+            fn = m.get("filename")
+            if fn in seen_migrations and seen_migrations.get(fn) != uid:
+                ctx.add("SCHEMA", rel,
+                        f"migration_refinements filename {fn!r} claimed by both "
+                        f"{seen_migrations[fn]} and {uid}")
+            if fn:
+                seen_migrations[fn] = uid
+
+
+def _accountability_and_attribution(ctx: Ctx) -> None:
+    """Exclusive-commit attribution + global commit accountability
+    (C-3/H-1/H-2) + tier escalation on actual files."""
+    _validate_refinement_entries(ctx)
+    ctx._actual_files_by_unit = {}
+    if not _gate_qualified(ctx):
+        # Pre-qualification landing phase: the Section 3 allowlist in
+        # pillar 6 governs; slice accountability activates at QUALIFIED.
+        for uid, u in sorted(ctx.units.items()):
+            want = _effective_tier(ctx, uid)
+            if u.get("effective_review_tier") != want:
+                ctx.add("TIER-ESCALATION", f"{EXEC_DIR}/units/{uid}.json",
+                        f"{uid} effective_review_tier {u.get('effective_review_tier')!r} != {want!r}")
+        return
+    if not ctx.git_ok:
+        for uid, u in sorted(ctx.units.items()):
+            want = _effective_tier(ctx, uid)
+            if u.get("effective_review_tier") != want:
+                ctx.add("TIER-ESCALATION", f"{EXEC_DIR}/units/{uid}.json",
+                        f"{uid} effective_review_tier {u.get('effective_review_tier')!r} != {want!r}")
+        return
+    root = ctx.root
+    r_commits = set(ctx.amendment_records_r.values())
+    accounted: set[str] = set()
+    # amendment commits + covered commits are accounted by definition
+    for amend in ctx.amendments:
+        if isinstance(amend, dict):
+            if _sha40(amend.get("commit_sha")):
+                accounted.add(amend["commit_sha"])
+            for cov in amend.get("covered_commits") or []:
+                if _sha40(cov):
+                    accounted.add(cov)
+    accounted.update(r for r in r_commits if _sha40(r))
+    advanced = {uid: u for uid, u in ctx.units.items()
+                if u.get("lifecycle_state") in ADVANCED_STATES}
+    # Exclusive sets are computed iteratively in oldest-first topo
+    # order: a peer's exclusive commits (already computed) are
+    # subtracted, never reachable-from-A_v (which would erase
+    # predecessor commits in sequential history). R commits are
+    # subtracted as singletons (accounted via clause 3).
+    rc_topo, out_topo, _ = run_git(root, ["rev-list", "--topo-order",
+                                          f"{ANCHOR_PRE_DEC106}..{ctx.tree_tip}"])
+    topo_pos = {c: i for i, c in enumerate(
+        [ln.strip() for ln in out_topo.splitlines() if ln.strip()])} \
+        if rc_topo == 0 else {}
+
+    def _range_commits(u):
+        start = u.get("starting_checkpoint_sha")
+        if not _sha40(start):
+            return []
+        end = u.get("qualified_sha") if u.get("lifecycle_state") == \
+            "TECHNICALLY_ACCEPTED_DELEGATED" else ctx.tree_tip
+        if not _sha40(end):
+            end = ctx.tree_tip
+        rc2, out2, _ = run_git(root, ["rev-list", "--no-merges", f"{start}..{end}"])
+        return [ln.strip() for ln in out2.splitlines() if ln.strip()] if rc2 == 0 else []
+
+    ranges = {uid: _range_commits(u) for uid, u in advanced.items()}
+
+    def _order_key(item):
+        _uid, commits = item
+        return max((topo_pos.get(c, 10 ** 9) for c in commits), default=10 ** 9)
+
+    # Peer acceptance commits A_v and recording commits R are
+    # subtracted as singletons (accounted via clauses 2/3), so a
+    # sync-merged peer acceptance never lands in a later slice's
+    # exclusive set.
+    processed_exclusive: set[str] = set(ctx.acceptance_commit.values()) | set(r_commits)
+    for amend in ctx.amendments:
+        if isinstance(amend, dict):
+            if _sha40(amend.get("commit_sha")):
+                processed_exclusive.add(amend["commit_sha"])
+            for cov in amend.get("covered_commits") or []:
+                if _sha40(cov):
+                    processed_exclusive.add(cov)
+    for uid, u in sorted(advanced.items(), key=lambda kv: _order_key((kv[0], ranges.get(kv[0], [])))):
+        commits = [c for c in ranges.get(uid, [])
+                   if c not in processed_exclusive and c not in r_commits]
+        excl = set(commits)
+        ctx.exclusive_by_unit[uid] = excl
+        processed_exclusive.update(excl)
+        files_all: set[str] = set()
+        in_flight_uids = [x for x, xu in advanced.items()
+                         if xu.get("lifecycle_state") in IN_FLIGHT_STATES]
+        for c in commits:
+            files = git_commit_files(root, c)
+            files_all.update(files)
+            if u.get("lifecycle_state") == "TECHNICALLY_ACCEPTED_DELEGATED":
+                bad = [p for p in files if not _attributed(ctx, uid, p)]
+            else:
+                # In-flight slices share one checkout/history: a path
+                # is attributed when ANY in-flight unit owns it (§5.6).
+                bad = [p for p in files if not any(
+                    _attributed(ctx, other, p) for other in in_flight_uids)]
+            for p in bad:
+                code = "SLICE-ISOLATION" if (unit_num(uid) >= 50
+                        and p.startswith("docs/execution/teep-05/")) else "PATH-ATTRIBUTION"
+                ctx.add(code, p,
+                        f"{uid} exclusive commit {c[:8]} modifies unattributed path {p}")
+            if not bad:
+                accounted.add(c)
+        # merge conflict paths inside this unit's range count as its files
+        end = u.get("qualified_sha") if u.get("lifecycle_state") == \
+            "TECHNICALLY_ACCEPTED_DELEGATED" else ctx.tree_tip
+        if not _sha40(end):
+            end = ctx.tree_tip
+        for m, cpaths in ctx.merge_conflicts.items():
+            if m in excl or git_is_ancestor(root, m, end):
+                for p in cpaths:
+                    files_all.add(p)
+                    if not _attributed(ctx, uid, p):
+                        code = "SLICE-ISOLATION" if (unit_num(uid) >= 50
+                                and p.startswith("docs/execution/teep-05/")) else "PATH-ATTRIBUTION"
+                        ctx.add(code, p,
+                                f"{uid} merge {m[:8]} conflict path unattributed")
+        ctx._actual_files_by_unit[uid] = files_all
+    # Clause 2: exec-only commits touching only one advanced unit's
+    # allowed exec paths.
+    rc, out, _ = run_git(root, ["rev-list", "--no-merges",
+                                f"{ANCHOR_PRE_DEC106}..{ctx.tree_tip}"])
+    all_post = [ln.strip() for ln in out.splitlines() if ln.strip()] if rc == 0 else []
+    for c in all_post:
+        if c in accounted:
+            continue
+        files = git_commit_files(root, c)
+        if files and any(set(files) <= _allowed_exec_paths(ctx, uid)
+                         for uid in advanced):
+            accounted.add(c)
+    for c in all_post:
+        if c not in accounted:
+            ctx.add("UNATTRIBUTED-COMMIT", c,
+                    f"commit {c[:8]} in ANCHOR_PRE_DEC106..tree_tip is not accounted to "
+                    "any unit slice, exec-only commit, or dual-approved amendment")
+    # Tier escalation now that actual files are known.
+    for uid, u in sorted(ctx.units.items()):
+        want = _effective_tier(ctx, uid, ctx._actual_files_by_unit.get(uid, set()))
+        if u.get("effective_review_tier") != want:
+            ctx.add("TIER-ESCALATION", f"{EXEC_DIR}/units/{uid}.json",
+                    f"{uid} effective_review_tier {u.get('effective_review_tier')!r} != recomputed "
+                    f"{want!r} (refinement or actual sensitive-path change escalates)")
 
 
 def _strip_proto_comment(line: str) -> str:
@@ -1335,7 +2059,6 @@ def _pillar4_openapi(ctx: Ctx) -> None:
             if invented:
                 ctx.add("CONTRACT-COMPAT", f"openapi/{label}-v1.yaml",
                         f"operations beyond RC9 absent from frozen target: {invented[:5]}")
-    # AdminSessionCookie lifecycle gate (TP-IMP-0059)
     cookie = _cookie_name(yamls.get("head_admin"))
     st59 = ctx.units.get("TP-IMP-0059", {}).get("lifecycle_state")
     if cookie is None:
@@ -1353,7 +2076,6 @@ def _pillar4_openapi(ctx: Ctx) -> None:
         if cookie not in (OLD_COOKIE, NEW_COOKIE):
             ctx.add("CONTRACT-COMPAT", "openapi/admin-v1.yaml",
                     f"AdminSessionCookie.name {cookie!r} outside the TP-IMP-0059 transition set")
-    # Legacy A2A 410 retirement (ops stubbed in the frozen target)
     st97 = ctx.units.get("TP-IMP-0097", {}).get("lifecycle_state")
     if st97 == "TECHNICALLY_ACCEPTED_DELEGATED":
         for key, op in sorted(dp_tgt.items()):
@@ -1361,7 +2083,7 @@ def _pillar4_openapi(ctx: Ctx) -> None:
                 continue
             head_op = dp_head.get(key)
             if head_op is None:
-                continue  # deletion already reported vs RC9 baseline
+                continue
             responses = {str(k) for k in (head_op.get("responses") or {})}
             if head_op.get("deprecated") is not True \
                     or head_op.get("x-tanpopo-lifecycle") != A2A_RETIREMENT \
@@ -1370,7 +2092,6 @@ def _pillar4_openapi(ctx: Ctx) -> None:
                         f"legacy A2A operation {key[0]} {key[1]} must be a deprecated "
                         f"{A2A_RETIREMENT} 410 Gone stub after TP-IMP-0097")
                 break
-    # 496/496 target parity once TP-IMP-0106 is accepted
     st106 = ctx.units.get("TP-IMP-0106", {}).get("lifecycle_state")
     if st106 == "TECHNICALLY_ACCEPTED_DELEGATED":
         if set(admin_head) != set(admin_tgt) or set(dp_head) != set(dp_tgt):
@@ -1389,8 +2110,12 @@ def _pillar4_migrations(ctx: Ctx) -> None:
                          11: "TP-IMP-0051", 12: "TP-IMP-0051", 13: "TP-IMP-0051",
                          14: "TP-IMP-0051", 15: "TP-IMP-0051"}, (16, "TP-IMP-0097")),
     ]
-    refinements = ctx.ps.get("migration_refinements", []) or []
-    refined_names = {e.get("filename") for e in refinements if isinstance(e, dict)}
+    refined: dict[str, str] = {}
+    for uid, u in ctx.units.items():
+        for m in u.get("migration_refinements") or []:
+            if isinstance(m, dict) and m.get("filename"):
+                refined[m["filename"]] = uid
+    refined_names = set(refined)
     for sub, base_max, owners, (contract_num, contract_owner) in plans:
         rel_dir = f"db/migrations/{sub}"
         disk = {}
@@ -1428,9 +2153,13 @@ def _pillar4_migrations(ctx: Ctx) -> None:
             if num > contract_num and p.name not in refined_names:
                 ctx.add("CONTRACT-COMPAT", str(p.relative_to(root)),
                         f"migration beyond {contract_num:04d} requires a reviewed "
-                        "program-state migration_refinements[] entry (never renumber)")
-        # shipped-migration freeze after owner acceptance
-        for owner in {contract_owner, *owners.values()}:
+                        "per-unit migration_refinements[] entry (never renumber)")
+        freeze_owners = {contract_owner, *owners.values()}
+        # refined migrations freeze under their owning unit too (H-1)
+        for fn, owner in refined.items():
+            if (root / rel_dir / fn).is_file():
+                freeze_owners.add(owner)
+        for owner in freeze_owners:
             u = ctx.units.get(owner, {})
             if u.get("lifecycle_state") != "TECHNICALLY_ACCEPTED_DELEGATED":
                 continue
@@ -1440,6 +2169,7 @@ def _pillar4_migrations(ctx: Ctx) -> None:
             owned = [n for n, o in owners.items() if o == owner]
             if owner == contract_owner:
                 owned.append(contract_num)
+            owned += [n for n, p in disk.items() if refined.get(p.name) == owner]
             for num in owned:
                 p = disk.get(num)
                 if p is None:
@@ -1461,38 +2191,39 @@ def _obligation_class(oid: str, mapped_w0w5: list) -> tuple[str, str]:
         return ("W0_W5_REMEDIABLE_PENDING_FOUNDER_ACCEPTANCE",
                 "REMEDIATED_AND_VERIFIED_W0_W5_PENDING_FOUNDER_ACCEPTANCE")
     if not mapped_w0w5:
-        return "W5B_W6_ONLY_FROZEN_IN_W0_W5", None  # max = preserved status
+        return "W5B_W6_ONLY_FROZEN_IN_W0_W5", None
     return ("W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
             "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION")
 
 
 def _pillar5_assurance(ctx: Ctx) -> None:
-    rel = f"{EXEC_DIR}/assurance-disposition-ledger.json"
-    ledger = _load_json_file(
-        ctx, "docs/teep/04-specifications/data/residual-risks-and-assurance-ledger.json")
+    rel_base = f"{EXEC_DIR}/assurance"
+    ledger = _load_json_at(
+        ctx, ctx.root / "docs/teep/04-specifications/data/residual-risks-and-assurance-ledger.json",
+        "docs/teep/04-specifications/data/residual-risks-and-assurance-ledger.json")
     oracle = {}
     if isinstance(ledger, dict):
         oracle = {i.get("id"): i for i in ledger.get("items", [])}
-    plan = _load_json_file(
-        ctx, "docs/planning/teep-05/data/assurance-obligation-closure-plan.json")
+    plan = _load_json_at(
+        ctx, ctx.root / "docs/planning/teep-05/data/assurance-obligation-closure-plan.json",
+        "docs/planning/teep-05/data/assurance-obligation-closure-plan.json")
     plan_by_id = {}
     if isinstance(plan, dict):
         plan_by_id = {o.get("obligation_id"): o for o in plan.get("obligations", [])}
-    by_id = {}
-    for o in ctx.obligations:
-        if isinstance(o, dict) and o.get("obligation_id"):
-            by_id[o["obligation_id"]] = o
-    if sorted(by_id) != sorted(oracle):
-        ctx.add("ORACLE-PARITY", rel,
-                f"obligation inventory drift vs TEEP-04 ledger oracle ({len(by_id)} vs {len(oracle)} rows)")
+    by_id = ctx.obligations
+    if oracle and sorted(by_id) != sorted(oracle):
+        ctx.add("ORACLE-PARITY", rel_base,
+                f"obligation shard inventory drift vs TEEP-04 oracle ({len(by_id)} vs {len(oracle)} rows)")
     for oid, o in sorted(by_id.items()):
+        rel = f"{rel_base}/{oid}.json"
         item = oracle.get(oid, {})
         planned = plan_by_id.get(oid, {})
         mapped_all = planned.get("mapped_units", []) if isinstance(planned, dict) else []
-        split05 = [u for u in mapped_all if 48 <= int(str(u).split("-")[-1] or 0) <= 107] \
-            if all(str(u).split("-")[-1].isdigit() for u in mapped_all) else []
-        splitb6 = [u for u in mapped_all if str(u).split("-")[-1].isdigit()
-                   and int(str(u).split("-")[-1]) >= 108]
+        def _num(u):
+            tail = str(u).rsplit("-", 1)[-1]
+            return int(tail) if tail.isdigit() else -1
+        split05 = [u for u in mapped_all if 48 <= _num(u) <= 107]
+        splitb6 = [u for u in mapped_all if _num(u) >= 108]
         parity = {
             "category": item.get("category"),
             "severity": item.get("severity"),
@@ -1505,7 +2236,7 @@ def _pillar5_assurance(ctx: Ctx) -> None:
         for field, want in parity.items():
             if want is not None and o.get(field) != want:
                 ctx.add("ORACLE-PARITY", rel,
-                        f"{oid} field {field!r} drift: ledger {o.get(field)!r} != oracle {want!r}")
+                        f"{oid} field {field!r} drift: shard {o.get(field)!r} != oracle {want!r}")
                 break
         cls, mx = _obligation_class(oid, split05)
         if o.get("w0_w5_eligibility_class") != cls:
@@ -1555,7 +2286,7 @@ def _pillar5_assurance(ctx: Ctx) -> None:
                             "with live evidence records")
             else:
                 ctx.add("ASSURANCE-CAP", rel, f"{oid} active_status {active!r} exceeds W0-W5 cap")
-        else:  # intermediate GA-gated
+        else:
             if active == preserved:
                 pass
             elif active == "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION":
@@ -1569,166 +2300,86 @@ def _pillar5_assurance(ctx: Ctx) -> None:
         if o.get("closed_in_w0_w5") is not False:
             ctx.add("ASSURANCE-CAP", rel,
                     f"{oid} closed_in_w0_w5 must be false (premature closure)")
-    counts = Counter(o.get("w0_w5_eligibility_class") for o in by_id.values())
-    premature = sum(1 for o in by_id.values() if o.get("closed_in_w0_w5") is True)
-    # header parity is checked against the assurance ledger file header
-    obl_doc = _load_exec_json_cached(ctx)
-    if isinstance(obl_doc, dict):
-        if obl_doc.get("obligation_count") != len(by_id):
-            ctx.add("SCHEMA", rel,
-                    f"obligation_count {obl_doc.get('obligation_count')!r} != {len(by_id)} rows")
-        if obl_doc.get("premature_closures") != premature:
-            ctx.add("SCHEMA", rel,
-                    f"premature_closures {obl_doc.get('premature_closures')!r} != recomputed {premature}")
-        if obl_doc.get("eligibility_class_counts") != dict(counts):
-            ctx.add("SCHEMA", rel,
-                    f"eligibility_class_counts {obl_doc.get('eligibility_class_counts')!r} != recomputed {dict(counts)!r}")
-
-
-def _load_exec_json_cached(ctx: Ctx):
-    p = ctx.root / EXEC_DIR / "assurance-disposition-ledger.json"
-    try:
-        return strict_json_loads(p.read_text(encoding="utf-8"))
-    except (OSError, ValueError, UnicodeDecodeError):
-        return None
-
-
-def _is_denied_refinement_path(path: str, uid: str) -> bool:
-    if path.startswith(FROZEN_DELTA_PREFIXES) or path in TEEP05_CORE_PATHS:
-        return True
-    if path.startswith(VALIDATOR_LOCK_PREFIXES):
-        return True
-    if path.startswith(("schemas/tds-semantic-tokens-v2", "web/console/src/ui/adapters/tanpopo-native")):
-        return True
-    if uid == "TP-IMP-0105" and path in ("go.mod", "go.sum"):
-        return True
-    return False
-
-
-def _attributed(ctx: Ctx, uid: str, path: str) -> bool:
-    if path.startswith("docs/execution/teep-05/"):
-        return True
-    if _is_denied_refinement_path(path, uid):
-        return False
-    targets = ctx.fm.get(uid, {}).get("target_paths", [])
-    if not isinstance(targets, list):
-        targets = []
-    for t in targets:
-        if t.endswith("/") and path.startswith(t):
-            return True
-        if path == t:
-            return True
-    if path.endswith("_test.go"):
-        for t in targets:
-            if t.endswith("/") and path.startswith(t):
-                return True
-    if path in ("web/console/src/api/generated.ts",
-                "web/console/src/api/operation-policy.generated.ts") \
-            or path.startswith("internal/webui/dist/"):
-        if any(t == "openapi/admin-v1.yaml" or t.startswith("web/console/")
-               for t in targets):
-            return True
-    for e in _refinements_for(ctx, uid):
-        for rp in e.get("paths", []) or []:
-            if rp.endswith("/") and path.startswith(rp):
-                return True
-            if path == rp:
-                return True
-    return False
 
 
 def _pillar6_hygiene_ci(ctx: Ctx) -> None:
     root = ctx.root
-    # refinement denylist (all units)
-    for e in ctx.ps.get("path_refinements", []) or []:
-        if not isinstance(e, dict):
-            continue
-        for p in e.get("paths", []) or []:
-            if _is_denied_refinement_path(str(p), str(e.get("unit_id", ""))):
-                ctx.add("PATH-ATTRIBUTION", f"{EXEC_DIR}/program-state.json",
-                        f"path_refinements entry for {e.get('unit_id')} illegally covers {p} "
-                        "(frozen corpora / validators / W5B-W6 / TP-IMP-0105 go.mod are never refinable)")
     if not ctx.git_ok:
         return
-    tip = ctx.tip
-    # pre-transition allowlist
+    # Pre-transition allowlist (only while gate not QUALIFIED; the
+    # synthetic fixture seed exercises this path).
     if not _gate_qualified(ctx):
-        changed = git_diff_paths(root, ANCHOR_57B2, tip)
+        changed = git_diff_paths(root, ANCHOR_57B2, ctx.tree_tip)
         bad = [p for p in changed
                if p not in PRE_TRANSITION_ALLOWLIST_EXACT
                and not p.startswith(PRE_TRANSITION_ALLOWLIST_PREFIXES)]
         if bad:
             ctx.add("PRE-TRANSITION-FREEZE", bad[0],
                     f"pre-qualification changes outside the Section 3 allowlist: {bad[:5]}")
-    else:
-        # per-unit path attribution
-        for uid, u in sorted(ctx.units.items()):
-            st = u.get("lifecycle_state")
-            start = u.get("starting_checkpoint_sha")
-            if not _sha40(start):
-                continue
-            paths = []
-            if st == "TECHNICALLY_ACCEPTED_DELEGATED" and _sha40(u.get("qualified_sha")):
-                paths = git_diff_paths(root, str(start), str(u["qualified_sha"]))
-            elif st == "IMPLEMENTATION_IN_PROGRESS":
-                paths = git_diff_paths(root, str(start), tip)
-            for p in paths:
-                if not _attributed(ctx, uid, p):
-                    ctx.add("PATH-ATTRIBUTION", p,
-                            f"{uid} delta path not attributable to frozen target_paths, "
-                            "generated/dist rules, docs/execution, or a reviewed path_refinements entry")
-    # git identity + merge allowlist
-    rc, log, _ = run_git(root, ["log", "--no-merges",
-                                f"--format=%an%x00%ae%x00%cn%x00%ce",
-                                f"{ANCHOR_032E}..{tip}"])
-    if rc == 0:
-        bad = 0
-        first = ""
-        for line in log.splitlines():
-            bits = line.split("\x00")
-            if len(bits) != 4:
-                continue
-            an, ae, cn, ce = bits
-            if an != DEC100_NAME or cn != DEC100_NAME or ae != DEC100_EMAIL or ce != DEC100_EMAIL:
-                bad += 1
-                first = first or f"author {an} <{ae}> committer {cn} <{ce}>"
-        if bad:
-            ctx.add("GIT-IDENTITY", "HEAD",
-                    f"{bad} non-merge commit(s) lack DEC-100 identity (first: {first})")
-    rc, merges, _ = run_git(root, ["log", "--merges", "--format=%H",
-                                   f"{ANCHOR_032E}..{git_head_sha(root)}"])
-    if rc == 0:
-        allowed = {ANCHOR_784A, ANCHOR_57B2}
-        head = git_head_sha(root)
-        if tip != head:
-            allowed.add(head)  # synthetic pull_request merge at HEAD
-        for m in [ln.strip() for ln in merges.splitlines() if ln.strip()]:
-            if m not in allowed:
-                ctx.add("GIT-IDENTITY", m,
-                        "merge commit outside {784a0c8e, 57b20aaa, synthetic pull_request HEAD}")
-                break
-    # Multica sidecar hygiene
-    rc, tracked, _ = run_git(root, ["ls-files"])
-    if rc == 0:
-        for p in tracked.splitlines():
-            if SIDECAR_RE.match(p.strip()):
-                ctx.add("HYGIENE", p.strip(), "tracked Multica runtime sidecar must never be committed")
-                break
+    _hygiene_checks(ctx)
+    _agents_checks(ctx)
+    _ci_checks(ctx)
+
+
+def _hygiene_checks(ctx: Ctx) -> None:
+    root = ctx.root
+    # 1. tracked/staged sidecar paths (tree_tip + index).
+    tracked = git_ls_tree(root, ctx.tree_tip, ".")
+    for p in tracked:
+        if SIDECAR_RE.match(p):
+            ctx.add("HYGIENE", p, "tracked Multica runtime sidecar must never be committed")
+            break
     rc, staged, _ = run_git(root, ["diff", "--cached", "--name-only"])
-    if rc == 0:
-        bad = [p for p in staged.splitlines() if SIDECAR_RE.match(p.strip())]
-        if bad:
-            ctx.add("HYGIENE", bad[0], "staged Multica runtime sidecar")
-    rc, grep_out, _ = run_git(root, ["grep", "-l", RUNTIME_MARKER, "HEAD", "--", "."])
+    staged_list = [ln.strip() for ln in staged.splitlines() if ln.strip()] if rc == 0 else []
+    bad = [p for p in staged_list if SIDECAR_RE.match(p)]
+    if bad:
+        ctx.add("HYGIENE", bad[0], "staged Multica runtime sidecar")
+    # 2. newly added .agents/skills|rules paths vs ANCHOR_57B2 (R-1/S-1
+    # bundle guard ported from the local pre-commit hook).
+    def _agents_paths(ref):
+        out = set()
+        for sub in (".agents/skills", ".agents/rules"):
+            out.update(git_ls_tree(root, ref, sub))
+        return out
+    new_agents = _agents_paths(ctx.tree_tip) - _agents_paths(ANCHOR_57B2)
+    if new_agents:
+        ctx.add("HYGIENE", sorted(new_agents)[0],
+                "newly added .agents/skills|rules path(s) vs 57b20aaa: "
+                f"{sorted(new_agents)[:3]} (bundle-materialized skills arrive via "
+                "governance-controlled updates only)")
+    staged_new_agents = [p for p in staged_list
+                         if p.startswith((".agents/skills/", ".agents/rules/"))]
+    if staged_new_agents:
+        ctx.add("HYGIENE", staged_new_agents[0],
+                "staged new .agents/skills|rules path")
+    # 3. runtime marker: committed tree, staged diff, full history.
+    rc, grep_out, _ = run_git(root, ["grep", "-l", RUNTIME_MARKER, ctx.tree_tip, "--", "."])
     if rc == 0 and grep_out.strip():
         ctx.add("HYGIENE", grep_out.splitlines()[0].strip(),
-                f"committed {RUNTIME_MARKER} block found in HEAD tree")
+                f"committed {RUNTIME_MARKER} block found in tree tip")
+    rc, staged_marker, _ = run_git(root, ["diff", "--cached", "--name-only",
+                                          f"-S{RUNTIME_MARKER}"])
+    if rc == 0 and staged_marker.strip():
+        ctx.add("HYGIENE", staged_marker.splitlines()[0].strip(),
+                f"staged {RUNTIME_MARKER} occurrence in index")
+    rc, hist, _ = run_git(root, ["log", "-m", "-S", RUNTIME_MARKER,
+                                 "--format=%H", f"{ANCHOR_57B2}..{ctx.tree_tip}"])
+    if rc == 0 and hist.strip():
+        ctx.add("HYGIENE", hist.splitlines()[0].strip(),
+                f"{RUNTIME_MARKER} occurrence changed in history since 57b20aaa "
+                f"(commit {hist.splitlines()[0][:12]})")
+    rc, added, _ = run_git(root, ["log", "--diff-filter=A", "--name-only",
+                                  "--format=", f"{ANCHOR_57B2}..{ctx.tree_tip}"])
+    if rc == 0:
+        for p in [ln.strip() for ln in added.splitlines() if ln.strip()]:
+            if SIDECAR_RE.match(p):
+                ctx.add("HYGIENE", p,
+                        "sidecar path added in history since 57b20aaa (even if later deleted)")
+                break
     rc, tags, _ = run_git(root, ["tag", "--list"])
     if rc == 0 and tags.strip():
         ctx.add("HYGIENE", "git tag",
                 f"release tags are forbidden during PAND-84: {tags.splitlines()[:3]}")
-    _agents_checks(ctx)
-    _ci_checks(ctx)
 
 
 def _agents_checks(ctx: Ctx) -> None:
@@ -1741,19 +2392,21 @@ def _agents_checks(ctx: Ctx) -> None:
         for marker in AGENTS_MARKERS:
             if marker not in text:
                 ctx.add("HYGIENE", rel, f"{where} AGENTS.md missing governance marker: {marker!r}")
-        if transition_recorded:
-            for dec in ("DEC-104", "DEC-105"):
-                if dec not in text:
-                    ctx.add("HYGIENE", rel,
-                            f"{where} AGENTS.md missing {dec} (required once transition_sha is recorded; "
-                            "S3 landing state precedes the S3-2 governance sync)")
+        for dec in ("DEC-104", "DEC-105"):
+            if transition_recorded and dec not in text:
+                ctx.add("HYGIENE", rel,
+                        f"{where} AGENTS.md missing {dec} (required once transition_sha is recorded)")
+        if "DEC-106" not in text:
+            ctx.add("HYGIENE", rel,
+                    f"{where} AGENTS.md missing DEC-106 (required by DEC-106 §5.7)")
         if "\r" in text:
             ctx.add("HYGIENE", rel, f"{where} AGENTS.md has non-LF line endings")
-    raw_head = git_show_bytes(root, ctx.tip, rel) if ctx.git_ok else None
+    raw_head = git_show_bytes(root, ctx.tree_tip, rel) if ctx.git_ok else None
     if raw_head is not None:
         head_text = raw_head.decode("utf-8", errors="replace")
         if RUNTIME_MARKER in head_text:
-            ctx.add("HYGIENE", rel, f"committed HEAD:AGENTS.md contains a {RUNTIME_MARKER} block")
+            ctx.add("HYGIENE", rel,
+                    f"committed tree-tip AGENTS.md contains a {RUNTIME_MARKER} block")
         _check_text(head_text, "committed")
     work = root / rel
     if work.is_file():
@@ -1764,74 +2417,120 @@ def _agents_checks(ctx: Ctx) -> None:
         idx = text.find(RUNTIME_BEGIN)
         if idx > 0:
             text = text[:idx]
-        _check_text(text, "working-tree (trailing Multica block stripped)")
+        _check_text(text, "working-tree (trailing runtime block stripped)")
 
 
 def _ci_checks(ctx: Ctx) -> None:
     root = ctx.root
-    rel = ".github/workflows/ci.yml"
-    try:
-        ci_text = (root / rel).read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
-        ci_text = ""
-    for needle in ("continue-on-error: true", "if: false", "--allow-fixture-no-git"):
-        if needle in ci_text:
-            ctx.add("CI-INTEGRITY", rel, f"CI weakening marker present: {needle}")
-    # `|| true` is baseline-relative: the one benign netns grep idiom at
-    # 57b20aaa (Stage 1 `grep -vx "lo" || true`) is grandfathered; any NEW
-    # failure-masking occurrence vs the frozen baseline fails closed.
-    head_lines = Counter(ln.strip() for ln in ci_text.splitlines() if "|| true" in ln)
-    if ctx.git_ok:
-        raw = git_show_bytes(root, ANCHOR_57B2, rel)
-        base_text = raw.decode("utf-8", errors="replace") if raw else ""
-        base_lines = Counter(ln.strip() for ln in base_text.splitlines() if "|| true" in ln)
-        novel = head_lines - base_lines
-        if novel:
-            ctx.add("CI-INTEGRITY", rel,
-                    f"new failure-masking `|| true` vs frozen baseline: {list(novel)[:2]}")
+    ci_rel = ".github/workflows/ci.yml"
+    rel_rel = ".github/workflows/release-dry-run.yml"
+    texts = {}
+    for rel in (ci_rel, rel_rel):
+        try:
+            texts[rel] = (root / rel).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            texts[rel] = ""
+    for rel, text in texts.items():
+        for needle in ("continue-on-error: true", "if: false", "--allow-fixture-no-git"):
+            if needle in text:
+                ctx.add("CI-INTEGRITY", rel, f"CI weakening marker present: {needle}")
+        # baseline-relative || true per workflow file (v1 refinement kept)
+        head_lines = Counter(ln.strip() for ln in text.splitlines() if "|| true" in ln)
+        if ctx.git_ok:
+            raw = git_show_bytes(root, ANCHOR_57B2, rel)
+            base_text = raw.decode("utf-8", errors="replace") if raw else ""
+            base_lines = Counter(ln.strip() for ln in base_text.splitlines() if "|| true" in ln)
+            novel = head_lines - base_lines
+            if novel:
+                ctx.add("CI-INTEGRITY", rel,
+                        f"new failure-masking `|| true` vs frozen baseline: {list(novel)[:2]}")
+    ci_text = texts[ci_rel]
     if "fetch-depth: 0" not in ci_text or "fetch-depth: 1" in ci_text:
-        ctx.add("CI-INTEGRITY", rel, "Stage 2 checkout must retain fetch-depth: 0 (full history)")
+        ctx.add("CI-INTEGRITY", ci_rel, "Stage 2 checkout must retain fetch-depth: 0 (full history)")
     thresholds = set()
     for ln in ci_text.splitlines():
         if "coverage" in ln:
             for m in re.finditer(r"<\s*(\d+\.\d+)", ln):
                 thresholds.add(float(m.group(1)))
     if 90.0 not in thresholds or 85.0 not in thresholds:
-        ctx.add("CI-INTEGRITY", rel,
+        ctx.add("CI-INTEGRITY", ci_rel,
                 f"coverage floors must retain 90.0/85.0 thresholds (found {sorted(thresholds)})")
-    # structural job-name checks via parsed YAML
+    # Structural trigger + job-name checks on both workflows (M-3).
+    def _branches(doc, event):
+        on = doc.get("on") if isinstance(doc, dict) else None
+        if on is None and isinstance(doc, dict):
+            on = doc.get(True)  # YAML 1.1 `on` -> boolean True key fallback
+        if not isinstance(on, dict):
+            return []
+        ev = on.get(event) or {}
+        if isinstance(ev, dict):
+            return list(ev.get("branches") or [])
+        return []
+    for label, rel in (("ci_head", ci_rel), ("release_head", rel_rel)):
+        doc = ctx.yamls.get(label) if isinstance(ctx.yamls.get(label), dict) else {}
+        for event in ("push", "pull_request"):
+            branches = _branches(doc, event)
+            if "main" not in branches or "develop" not in branches:
+                ctx.add("CI-INTEGRITY", rel,
+                        f"{event} branches must contain both main and develop (got {branches})")
     ci_doc = ctx.yamls.get("ci_head") if isinstance(ctx.yamls.get("ci_head"), dict) else {}
     jobs = ci_doc.get("jobs") or {}
     names = [str(j.get("name", "")) for j in jobs.values() if isinstance(j, dict)]
     for want in REQUIRED_CHECK_NAMES:
         if want not in names:
-            ctx.add("CI-INTEGRITY", rel, f"required check name missing from ci.yml jobs: {want!r}")
+            ctx.add("CI-INTEGRITY", ci_rel, f"required check name missing from ci.yml jobs: {want!r}")
     if not any(n.startswith("Stage 1 — Pure-Go Build & Small Tests") for n in names):
-        ctx.add("CI-INTEGRITY", rel,
+        ctx.add("CI-INTEGRITY", ci_rel,
                 "required Stage 1 check name missing (matrix.os template must be preserved)")
     release_doc = ctx.yamls.get("release_head") if isinstance(ctx.yamls.get("release_head"), dict) else {}
     release_names = [str(j.get("name", "")) for j in (release_doc.get("jobs") or {}).values()
                      if isinstance(j, dict)]
     if "Cross-platform, OCI, SBOM & signing dry run" not in release_names:
-        ctx.add("CI-INTEGRITY", ".github/workflows/release-dry-run.yml",
-                "required release-dry-run check name missing")
-    # S3-2 wiring substrings activate once transition_sha is recorded.
+        ctx.add("CI-INTEGRITY", rel_rel, "required release-dry-run check name missing")
+    # provenance guard on both trusted steps (M-3)
+    guard = "github.event_name == 'push' && github.ref == 'refs/heads/main'"
+    seen_upload = seen_attest = False
+    for job in (release_doc.get("jobs") or {}).values():
+        if not isinstance(job, dict):
+            continue
+        job_guard = str(job.get("if", "")).strip() == guard
+        for step in job.get("steps") or []:
+            if not isinstance(step, dict):
+                continue
+            nm = str(step.get("name", ""))
+            uses = str(step.get("uses", ""))
+            step_guard = str(step.get("if", "")).strip() == guard or job_guard
+            if "Upload verified artifacts" in nm or "upload-artifact" in uses:
+                seen_upload = True
+                if not step_guard:
+                    ctx.add("CI-INTEGRITY", rel_rel,
+                            "artifact upload step must keep refs/heads/main provenance guard")
+            if "attest-build-provenance" in uses or "attest-provenance" in nm.lower():
+                seen_attest = True
+                if not step_guard:
+                    ctx.add("CI-INTEGRITY", rel_rel,
+                            "attest-provenance step must keep refs/heads/main provenance guard")
+    if not seen_upload or not seen_attest:
+        ctx.add("CI-INTEGRITY", rel_rel,
+                "trusted provenance upload/attest steps must both exist with main-only guard")
+    # Stage 2 wiring (conditional substrings once transition recorded, kept from v1)
     gate = ctx.ps.get("lifecycle_transition_gate", {})
     if isinstance(gate, dict) and gate.get("transition_sha") is not None:
+        if "validate_active_implementation.py --require-git --strict-integration-branch" not in ci_text:
+            ctx.add("CI-INTEGRITY", ci_rel,
+                    "Stage 2 Step D must run validate_active_implementation.py "
+                    "--require-git --strict-integration-branch")
         stage2 = jobs.get("stage2-dual-db-postgres") or {}
         services = stage2.get("services") or {}
         if "postgres-teep04" not in services:
-            ctx.add("CI-INTEGRITY", rel,
+            ctx.add("CI-INTEGRITY", ci_rel,
                     "Stage 2 must define the isolated postgres-teep04 service (S3-2 wiring)")
         run_text = "\n".join(str(s.get("run", "")) for s in (stage2.get("steps") or [])
                              if isinstance(s, dict))
         for sub in STAGE2_REQUIRED_SUBSTRINGS:
             if sub not in run_text and sub not in ci_text:
-                ctx.add("CI-INTEGRITY", rel,
+                ctx.add("CI-INTEGRITY", ci_rel,
                         f"Stage 2 required step substring missing after transition: {sub}")
-        if "verify_historical_checkpoints.py --require-git" not in run_text:
-            ctx.add("CI-INTEGRITY", rel,
-                    "Stage 2 must run verify_historical_checkpoints.py --require-git")
 
 
 def _prepare_yamls(ctx: Ctx) -> None:
@@ -1845,10 +2544,12 @@ def _prepare_yamls(ctx: Ctx) -> None:
         "release_head": root / ".github/workflows/release-dry-run.yml",
     }
     if ctx.git_ok:
-        for label, rel in (("base_admin", "openapi/admin-v1.yaml"),
-                           ("base_dp", "openapi/dataplane-v1.yaml"),
-                           ("ci_anchor", ".github/workflows/ci.yml")):
-            raw = git_show_bytes(root, ANCHOR_784A if label.startswith("base") else ANCHOR_57B2, rel)
+        for label, ref, rel in (
+                ("base_admin", ANCHOR_784A, "openapi/admin-v1.yaml"),
+                ("base_dp", ANCHOR_784A, "openapi/dataplane-v1.yaml"),
+                ("ci_anchor", ANCHOR_57B2, ".github/workflows/ci.yml"),
+                ("release_anchor", ANCHOR_57B2, ".github/workflows/release-dry-run.yml")):
+            raw = git_show_bytes(root, ref, rel)
             if raw is not None:
                 files[label] = ctx.tmp_path(f"{label}.yaml", raw.decode("utf-8", errors="replace"))
     present = {k: v for k, v in files.items() if v.is_file()}
@@ -1860,11 +2561,11 @@ def _prepare_yamls(ctx: Ctx) -> None:
                     f"YAML parse error: {doc['__yaml_error__']}")
 
 
-def validate(root: Path, git_mode: str = "require") -> tuple[list[Finding], list[str]]:
-    ctx = Ctx(root.resolve(), git_mode)
+def validate(root: Path, git_mode: str = "require",
+             strict_integration=None) -> tuple[list[Finding], list[str]]:
+    ctx = Ctx(root.resolve(), git_mode, strict_integration)
     try:
         _load_state(ctx)
-        # git history posture (fail-closed in require mode)
         if not (ctx.root / ".git").exists():
             if git_mode == "require":
                 ctx.add("GIT-HISTORY", ".git",
@@ -1880,17 +2581,20 @@ def validate(root: Path, git_mode: str = "require") -> tuple[list[Finding], list
                     ctx.notes.append("git checks skipped: shallow repository (test fixture mode)")
             elif _ancestry_ok(ctx.root):
                 ctx.git_ok = True
-                ctx.tip = effective_tip_sha(ctx.root)
+                ctx.tree_tip, ctx.pr_head = effective_tips(ctx.root)
             else:
                 if git_mode == "require":
                     ctx.add("GIT-HISTORY", ".git",
-                            "missing baseline ancestry 032e7d5d -> 784a0c8e -> 6d13799b -> 57b20aaa -> HEAD")
+                            "missing baseline ancestry 032e7d5d -> 784a0c8e -> 6d13799b -> "
+                            "57b20aaa -> 26dfadab -> HEAD")
                 else:
                     ctx.notes.append("git checks skipped: baseline ancestry absent (test fixture mode)")
         _prepare_yamls(ctx)
         _pillar1_schema_oracle(ctx)
         _pillar2_scope_boundaries(ctx)
         _pillar3_lifecycle(ctx)
+        _audit_merges(ctx)
+        _accountability_and_attribution(ctx)
         _pillar4_contracts(ctx)
         _pillar5_assurance(ctx)
         _pillar6_hygiene_ci(ctx)
@@ -1902,7 +2606,7 @@ def validate(root: Path, git_mode: str = "require") -> tuple[list[Finding], list
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Validate active W0-W5 implementation lifecycle state (fail-closed).")
+        description="Validate active W0-W5 implementation lifecycle state v2 (fail-closed).")
     parser.add_argument("--repo-root", default=None,
                         help="repository root (default: derived from this script's location)")
     parser.add_argument("--format", choices=("text", "json"), default="text")
@@ -1911,16 +2615,38 @@ def main(argv: list[str] | None = None) -> int:
                            help="fail closed on missing/shallow git history or baseline objects (CI; default)")
     git_group.add_argument("--allow-fixture-no-git", action="store_true",
                            help="synthetic unit-test fixtures only: degrade git checks to notes")
+    mode_group = parser.add_mutually_exclusive_group()
+    mode_group.add_argument("--strict-integration-branch", action="store_true",
+                            help="fail any in-flight unit with UNACCEPTED-SLICE (CI Stage 2)")
+    mode_group.add_argument("--allow-in-flight", action="store_true",
+                            help="permit in-flight slices (local WIP verification)")
     args = parser.parse_args(argv)
     git_mode = "allow_fixture" if args.allow_fixture_no_git else "require"
+    strict = True if args.strict_integration_branch else \
+        False if args.allow_in_flight else None
     root = Path(args.repo_root) if args.repo_root else Path(__file__).resolve().parents[2]
-    findings, notes = validate(root, git_mode)
+    findings, notes = validate(root, git_mode, strict)
     if args.format == "json":
+        # Recompute derived view for output (cheap; state already loaded
+        # inside validate, recompute light-weight from files via a
+        # throwaway Ctx-free derivation is avoided by re-running the
+        # pure derivation on a fresh load).
+        probe = Ctx(root.resolve(), git_mode, strict)
+        try:
+            _load_state(probe)
+            _compute_derived(probe, {})
+            derived_cov, derived_waves = probe.derived_coverage, probe.derived_waves
+            strict_resolved = probe.strict_integration
+        finally:
+            probe.cleanup()
         print(json.dumps({
             "repo_root": str(root),
             "finding_count": len(findings),
             "findings": [{"code": f.code, "path": f.path, "message": f.message} for f in findings],
             "notes": notes,
+            "strict_integration": strict_resolved,
+            "derived_verification_coverage": derived_cov,
+            "derived_waves": derived_waves,
         }, indent=2, ensure_ascii=False))
     else:
         for f in findings:

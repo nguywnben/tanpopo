@@ -1,5 +1,6 @@
 {
-  "schema": "tanpopo/teep05-program-state-v1",
+  "schema": "tanpopo/teep05-program-state-v2",
+  "workflow_mode": "NATIVE_MULTICA_PARALLEL_SLICES_DEC_106",
   "governing_decisions": {
     "repository_workflow": "DEC-099",
     "teep_01_03_ratification": "DEC-100",
@@ -7,7 +8,8 @@
     "teep_04_formal_acceptance": "DEC-102",
     "teep_05_planning_authorization": "DEC-103",
     "teep_05_formal_acceptance": "DEC-104",
-    "active_w0_w5_implementation_authorization": "DEC-105"
+    "active_w0_w5_implementation_authorization": "DEC-105",
+    "native_multica_parallel_workflow": "DEC-106"
   },
   "authorizing_issue": {
     "identifier": "PAND-84",
@@ -22,7 +24,8 @@
     "teep_04_accepted_merge_sha": "784a0c8e6f98ce467b1d809bec3e9aad6a0d2207",
     "teep_05_accepted_planning_sha": "6d13799b74c9114ccf7dd3fe3fc97cfa1f2acce0",
     "teep_05_accepted_merge_sha": "57b20aaa57233522eea63be796d2314323629c66",
-    "teep_05_integration_pr": 54
+    "teep_05_integration_pr": 54,
+    "pre_dec_106_anchor_sha": "26dfadab2edca19ee65af97b38da2e613202bad8"
   },
   "program_phase": "ACTIVE_IMPLEMENTATION_W0_W5",
   "authorized_unit_range": {
@@ -43,16 +46,13 @@
     "qualified_at_utc": "2026-12-13T13:34:06Z",
     "qualified_by": "Tech Lead"
   },
-  "active_writer_grant": null,
   "cumulative_integration_pr": {
     "number": 55,
     "url": "https://github.com/nguywnben/tanpopo/pull/55",
     "base_branch": "main",
     "head_branch": "develop",
     "auto_merge": false,
-    "merged": false,
-    "last_verified_head_sha": "4c4a74fc13abef9e50f44754f500cc67f7a2c55e",
-    "last_verified_ci_all_6_green": true
+    "merged": false
   },
   "boundaries": {
     "visual_identity_locked": false,
@@ -62,22 +62,13 @@
     "tags_count": 0,
     "founder_final_acceptance_granted": false
   },
-  "verification_coverage": {
+  "verification_coverage_invariants": {
     "authorized_features_total": 153,
-    "features_unit_verified": 0,
-    "features_integration_verified": 0,
-    "features_wave_gate_qualified": 0,
     "authorized_ac_total": 480,
-    "ac_unit_verified": 0,
-    "ac_integration_verified": 0,
-    "ac_wave_gate_qualified": 0,
-    "ac_w6_enterprise_certified": 0,
     "authorized_ctv_implementing_total": 61,
-    "ctv_unit_verified": 10,
-    "ctv_integration_verified": 10,
-    "ctv_wave_gate_qualified": 0,
+    "ac_w6_enterprise_certified": 0,
     "ctv_w6_enterprise_certified": 0,
-    "epistemic_note": "W0-W5 tracks unit, integration, and QA wave-gate qualification only; ac_w6_enterprise_certified and ctv_w6_enterprise_certified MUST remain 0 until Wave W6 (TP-IMP-0111/0112) under separate Founder authorization."
+    "epistemic_note": "Live unit/integration/wave-gate progress counters and wave statuses are deterministically derived by validate_active_implementation.py from docs/execution/teep-05/units/*.json; ac_w6_enterprise_certified and ctv_w6_enterprise_certified MUST remain strict int 0 until Wave W6 under separate Founder authorization."
   },
   "waves": {
     "W0": {
@@ -88,10 +79,7 @@
       "depends_on_waves": [],
       "exit_gate_unit": "TP-IMP-0058",
       "unit_count": 11,
-      "feature_count": 7,
-      "status": "AUTHORIZED_READY",
-      "exit_gate_qualified_sha": null,
-      "exit_gate_qualified_at_utc": null
+      "feature_count": 7
     },
     "W1": {
       "wave_id": "W1",
@@ -103,10 +91,7 @@
       ],
       "exit_gate_unit": "TP-IMP-0074",
       "unit_count": 16,
-      "feature_count": 55,
-      "status": "AUTHORIZED_BLOCKED_ON_WAVE_DEPS",
-      "exit_gate_qualified_sha": null,
-      "exit_gate_qualified_at_utc": null
+      "feature_count": 55
     },
     "W2": {
       "wave_id": "W2",
@@ -118,10 +103,7 @@
       ],
       "exit_gate_unit": "TP-IMP-0084",
       "unit_count": 10,
-      "feature_count": 27,
-      "status": "AUTHORIZED_BLOCKED_ON_WAVE_DEPS",
-      "exit_gate_qualified_sha": null,
-      "exit_gate_qualified_at_utc": null
+      "feature_count": 27
     },
     "W3": {
       "wave_id": "W3",
@@ -133,10 +115,7 @@
       ],
       "exit_gate_unit": "TP-IMP-0094",
       "unit_count": 10,
-      "feature_count": 24,
-      "status": "AUTHORIZED_BLOCKED_ON_WAVE_DEPS",
-      "exit_gate_qualified_sha": null,
-      "exit_gate_qualified_at_utc": null
+      "feature_count": 24
     },
     "W4": {
       "wave_id": "W4",
@@ -149,10 +128,7 @@
       ],
       "exit_gate_unit": "TP-IMP-0101",
       "unit_count": 7,
-      "feature_count": 23,
-      "status": "AUTHORIZED_BLOCKED_ON_WAVE_DEPS",
-      "exit_gate_qualified_sha": null,
-      "exit_gate_qualified_at_utc": null
+      "feature_count": 23
     },
     "W5": {
       "wave_id": "W5",
@@ -166,10 +142,7 @@
       ],
       "exit_gate_unit": "TP-IMP-0107",
       "unit_count": 6,
-      "feature_count": 17,
-      "status": "AUTHORIZED_BLOCKED_ON_WAVE_DEPS",
-      "exit_gate_qualified_sha": null,
-      "exit_gate_qualified_at_utc": null
+      "feature_count": 17
     },
     "W5B": {
       "wave_id": "W5B",
@@ -181,10 +154,7 @@
       ],
       "exit_gate_unit": "TP-IMP-0110",
       "unit_count": 3,
-      "feature_count": 0,
-      "status": "OUT_OF_SCOPE_UNSTARTED",
-      "exit_gate_qualified_sha": null,
-      "exit_gate_qualified_at_utc": null
+      "feature_count": 0
     },
     "W6": {
       "wave_id": "W6",
@@ -196,14 +166,9 @@
       ],
       "exit_gate_unit": "TP-IMP-0114",
       "unit_count": 4,
-      "feature_count": 0,
-      "status": "OUT_OF_SCOPE_UNSTARTED",
-      "exit_gate_qualified_sha": null,
-      "exit_gate_qualified_at_utc": null
+      "feature_count": 0
     }
   },
-  "path_refinements": [],
-  "migration_refinements": [],
   "canonical_agent_ids": {
     "Tech Lead": "60c0562b-31d3-4561-bf8a-44b626c9f97c",
     "Product Architect": "f0093515-ad32-4515-8624-4a6c8bc2df69",

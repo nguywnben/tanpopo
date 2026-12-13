@@ -1,0 +1,51 @@
+{
+  "schema": "tanpopo/teep05-unit-state-v2",
+  "oracle_planning_sha": "57b20aaa57233522eea63be796d2314323629c66",
+  "unit_id": "TP-IMP-0093",
+  "wave": "W3",
+  "title": "Guided First-Time Quickstart (/setup & tanpopo init), Self-Healing Infrastructure Doctor & Complete Authenticated Remote CLI (DOM-20 CLI/Onboarding Part: FEAT-119, 123)",
+  "authorized_scope": true,
+  "authorized_by_dec": "DEC-105",
+  "owner_role": "Software Engineer",
+  "owner_agent_id": "4e5d6e08-6e28-4c49-b17a-c10a8b58fb96",
+  "secondary_roles": [
+    "Frontend Engineer"
+  ],
+  "size": "M",
+  "review_tier": "STANDARD_REVIEW",
+  "effective_review_tier": "STANDARD_REVIEW",
+  "required_review_roles": [
+    "Code Reviewer"
+  ],
+  "is_wave_exit_gate": false,
+  "dependencies": [
+    "TP-IMP-0089",
+    "TP-IMP-0092"
+  ],
+  "lifecycle_state": "AUTHORIZED_BLOCKED_ON_DEPS",
+  "attempt": 0,
+  "multica_issue_key": null,
+  "multica_issue_id": null,
+  "slice_branch": null,
+  "slice_pr_number": null,
+  "starting_checkpoint_sha": null,
+  "implementation_sha": null,
+  "qualified_sha": null,
+  "implementer_agent_id": null,
+  "writer_grant_id": null,
+  "verification_status": "NOT_STARTED",
+  "verification_evidence": [],
+  "independent_review_ids": [],
+  "path_refinements": [],
+  "migration_refinements": [],
+  "blocker_or_failure": null,
+  "acceptance_authority": null,
+  "accepted_by_role": null,
+  "accepted_comment_id": null,
+  "founder_final_acceptance": false,
+  "w6_production_runtime_certified": false,
+  "feature_count": 2,
+  "ac_count": 6,
+  "ctv_count": 0,
+  "obligation_count": 1
+}
