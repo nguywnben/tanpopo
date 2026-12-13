@@ -539,30 +539,43 @@ class TestActiveImplementation(unittest.TestCase):
         codes, findings = self._codes()
         self.assertEqual([], [f.line() for f in findings])
 
-    # ---- P-ACT-03
-    def test_p_act_03_cookie_a2a_contraction_and_synthetic_pr_merge_green(self):
-        qualify_transition(self.root)
-        accept_chain(self.root, ["TP-IMP-0059", "TP-IMP-0097"])
-        # synthetic GitHub pull_request merge on top
-        main_sha = head_sha(self.root)
-        git(self.root, "checkout", "-q", "-b", "pr-branch")
-        readme = self.root / "docs/execution/teep-05/README.md"
-        readme.write_text(readme.read_text(encoding="utf-8") + "pr branch line\n",
-                          encoding="utf-8", newline="\n")
-        branch_sha = commit_all(self.root, "pr branch execution touch")
+    def _synthetic_pr_merge(self, branch="pr-branch"):
+        """Merge `branch` (already checked out history) into main with a
+        GitHub-style synthetic merge commit; returns the branch tip SHA.
+        HEAD^1 is the base (main), HEAD^2 is the branch tip."""
+        branch_sha = head_sha(self.root)
         git(self.root, "checkout", "-q", "main")
-        git(self.root, "merge", "-q", "--no-ff", "pr-branch",
+        main_sha = head_sha(self.root)
+        git(self.root, "merge", "-q", "--no-ff", branch,
             "-m", f"Merge {branch_sha} into {main_sha}",
             name="GitHub", email="noreply@github.com")
+        return branch_sha
+
+    def _pr_mode_validate(self):
+        """Validate under GITHUB_EVENT_NAME=pull_request; returns
+        (effective_tip_sha, findings) without leaking the env var."""
         old = os.environ.get("GITHUB_EVENT_NAME")
         os.environ["GITHUB_EVENT_NAME"] = "pull_request"
         try:
-            codes, findings = self._codes()
+            tip = validator.effective_tip_sha(self.root)
+            findings, _notes = validator.validate(self.root, "require")
+            return tip, findings
         finally:
             if old is None:
                 os.environ.pop("GITHUB_EVENT_NAME", None)
             else:
                 os.environ["GITHUB_EVENT_NAME"] = old
+
+    # ---- P-ACT-03 (strengthened S3-3B F1: tip==branch_sha + QUALIFIED
+    # simulated entirely on the PR branch, merged into a base that does
+    # not contain transition_sha, so a HEAD^1 tip fails zero-drift)
+    def test_p_act_03_cookie_a2a_contraction_and_synthetic_pr_merge_green(self):
+        git(self.root, "checkout", "-q", "-b", "pr-branch")
+        qualify_transition(self.root)
+        accept_chain(self.root, ["TP-IMP-0059", "TP-IMP-0097"])
+        branch_sha = self._synthetic_pr_merge("pr-branch")
+        tip, findings = self._pr_mode_validate()
+        self.assertEqual(branch_sha, tip)
         self.assertEqual([], [f.line() for f in findings])
 
     # ---- P-ACT-04
@@ -879,6 +892,49 @@ class TestActiveImplementation(unittest.TestCase):
         commit_all(root6, "docs: wrong identity fixture",
                    name="Wrong Person", email="wrong@example.com")
         self._assert_code("GIT-IDENTITY", root=root6)
+
+    # ---- N-ACT-13 (S3-3B F1 negative: out-of-allowlist PR-branch commit
+    # must fail in PR mode; with a HEAD^1 tip the diff is vacuous)
+    def test_n_act_13_pr_mode_out_of_allowlist_branch_commit_fails(self):
+        git(self.root, "checkout", "-q", "-b", "pr-branch")
+        write(self.root / "go.mod", "module example.com/fixture\n")
+        commit_all(self.root, "feat: out-of-allowlist branch commit")
+        branch_sha = self._synthetic_pr_merge("pr-branch")
+        tip, findings = self._pr_mode_validate()
+        self.assertEqual(branch_sha, tip)
+        codes = {f.code for f in findings}
+        self.assertIn("PRE-TRANSITION-FREEZE", codes, [f.line() for f in findings])
+
+    # ---- N-ACT-14 (S3-3B F2 negative: crafted ledger SHA rejected
+    # before any git use)
+    def test_n_act_14_invalid_ledger_sha_rejected_before_git_use(self):
+        canary = self.root / "pwned-canary"
+        qualify_transition(self.root)
+        accept_chain(self.root, ["TP-IMP-0048"])
+        # (a) git-option-like transition_sha
+        ps = _load(self.root, "program-state.json")
+        ps["lifecycle_transition_gate"]["transition_sha"] = \
+            f"--upload-pack=touch {canary}"
+        _save(self.root, "program-state.json", ps)
+        commit_all(self.root, "chore(execution): fixture crafted transition sha")
+        codes, findings = self._codes()
+        self.assertIn("SCHEMA", codes, [f.line() for f in findings])
+        self.assertTrue(any("transition_sha" in f.message and "40 lowercase hex" in f.message
+                            for f in findings), [f.line() for f in findings])
+        self.assertFalse(canary.exists())
+        # (b) malformed qualified_sha on an accepted unit
+        root2 = self._fresh_copy()
+        qualify_transition(root2)
+        accept_chain(root2, ["TP-IMP-0048"])
+        ledger = _load(root2, "unit-lifecycle-ledger.json")
+        row = next(u for u in ledger["units"] if u["unit_id"] == "TP-IMP-0048")
+        row["qualified_sha"] = "not-a-40-hex-sha"
+        _save(root2, "unit-lifecycle-ledger.json", ledger)
+        commit_all(root2, "chore(execution): fixture crafted qualified sha")
+        codes, findings = self._codes(root=root2)
+        self.assertIn("SCHEMA", codes, [f.line() for f in findings])
+        self.assertTrue(any("TP-IMP-0048.qualified_sha" in f.message
+                            for f in findings), [f.line() for f in findings])
 
 
 if __name__ == "__main__":

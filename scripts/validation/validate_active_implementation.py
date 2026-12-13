@@ -191,6 +191,30 @@ def strict_json_loads(text: str):
     return json.loads(text, object_pairs_hook=hook)
 
 
+_SHA40_RE = re.compile(r"^[0-9a-f]{40}$")
+
+
+def _sha40(v) -> bool:
+    return isinstance(v, str) and bool(_SHA40_RE.match(v))
+
+
+def _ledger_sha_ok(ctx, value, path, label) -> bool:
+    """F2: every ledger SHA must be 40 lowercase hex before any git use.
+
+    Execution is argv-list only, so the residual class is git option /
+    revspec injection from a crafted value (e.g. beginning with '-').
+    Fail closed with a SCHEMA finding; callers guard git use with
+    _sha40 so an invalid value never reaches a git argv/range. None is
+    permitted here; required-field presence is enforced separately."""
+    if value is None:
+        return True
+    if _sha40(value):
+        return True
+    ctx.add("SCHEMA", path,
+            f"{label}: invalid ledger SHA (must be 40 lowercase hex): {value!r}")
+    return False
+
+
 def parse_frontmatter(text: str):
     """Restricted unit-frontmatter dialect (frozen planning oracle)."""
     if not text.startswith("---\n"):
@@ -321,7 +345,9 @@ def effective_tip_sha(root: Path) -> str:
         bits = fmt.rstrip("\n").split("\x00")
         if len(bits) == 3 and bits[0] == "GitHub" and bits[1] == "noreply@github.com" \
                 and re.match(r"^Merge [0-9a-f]{40} into [0-9a-f]{40}$", bits[2]):
-            return parts[1]
+            # rev-list --parents: parts[0]=merge, parts[1]=HEAD^1 (base),
+            # parts[2]=HEAD^2 (PR head) - the effective tip in PR context.
+            return parts[2]
     return head
 
 
@@ -605,6 +631,17 @@ def _pillar1_schema_oracle(ctx: Ctx) -> None:
             if ps_wave.get("exit_gate_qualified_sha") != exit_unit.get("qualified_sha"):
                 ctx.add("COUNTERS", ps_rel,
                         f"wave {wave} exit_gate_qualified_sha != exit unit qualified_sha")
+    for ckpt in ctx.review_ledger.get("historical_checkpoints", []) or []:
+        if isinstance(ckpt, dict):
+            _ledger_sha_ok(
+                ctx, ckpt.get("commit_sha"),
+                f"{EXEC_DIR}/review-and-checkpoint-ledger.json",
+                f"historical_checkpoints[{ckpt.get('checkpoint_id')!r}].commit_sha")
+            if ckpt.get("audited_sha") is not None:
+                _ledger_sha_ok(
+                    ctx, ckpt.get("audited_sha"),
+                    f"{EXEC_DIR}/review-and-checkpoint-ledger.json",
+                    f"historical_checkpoints[{ckpt.get('checkpoint_id')!r}].audited_sha")
     _pillar1_counters(ctx)
 
 
@@ -828,6 +865,8 @@ def _pillar3_lifecycle(ctx: Ctx) -> None:
             ctx.add("EPISTEMIC-INTEGRITY", rel,
                     f"{uid} carries FOUNDER_ACCEPTED while founder_final_acceptance_granted is false "
                     "(autonomous FOUNDER_ACCEPTED is forbidden during PAND-84)")
+        for _sf in ("starting_checkpoint_sha", "implementation_sha", "qualified_sha"):
+            _ledger_sha_ok(ctx, u.get(_sf), rel, f"{uid}.{_sf}")
         if u.get("founder_final_acceptance") is not False and st != "FOUNDER_ACCEPTED":
             ctx.add("SCHEMA", rel, f"{uid} founder_final_acceptance must be false")
         if u.get("w6_production_runtime_certified") is not False:
@@ -855,7 +894,8 @@ def _pillar3_lifecycle(ctx: Ctx) -> None:
             if u.get("accepted_by_role") != "Tech Lead" or not u.get("accepted_comment_id"):
                 ctx.add("LIFECYCLE", rel,
                         f"{uid} TECHNICALLY_ACCEPTED_DELEGATED requires accepted_by_role Tech Lead + accepted_comment_id")
-            if ctx.git_ok and u.get("starting_checkpoint_sha") and u.get("implementation_sha"):
+            if ctx.git_ok and _sha40(u.get("starting_checkpoint_sha")) \
+                    and _sha40(u.get("implementation_sha")):
                 if not git_is_ancestor(ctx.root, u["starting_checkpoint_sha"],
                                        u["implementation_sha"]):
                     ctx.add("LIFECYCLE", rel,
@@ -940,6 +980,8 @@ def _pillar3_reviews(ctx: Ctx) -> None:
             ctx.add("SCHEMA", rev_rel, "review record is not an object")
             continue
         by_id[r.get("review_id")] = r
+        _ledger_sha_ok(ctx, r.get("reviewed_sha"), rev_rel,
+                       f"review {r.get('review_id')}.reviewed_sha")
         uid = r.get("unit_id")
         implementer = ctx.units.get(uid, {}).get("implementer_agent_id")
         role = r.get("reviewer_role")
@@ -990,7 +1032,7 @@ def _pillar3_reviews(ctx: Ctx) -> None:
                         f"{str(qualified)[:8]} (stale/partial reviews are invalid)")
             else:
                 r = approves[0]
-                if ctx.git_ok and r.get("reviewed_sha") and ctx.tip and \
+                if ctx.git_ok and _sha40(r.get("reviewed_sha")) and ctx.tip and \
                         not git_is_ancestor(ctx.root, r["reviewed_sha"], ctx.tip):
                     ctx.add("REVIEW-SHA-BINDING", rev_rel,
                             f"{uid} {role} reviewed_sha {str(r.get('reviewed_sha'))[:8]} "
@@ -998,20 +1040,30 @@ def _pillar3_reviews(ctx: Ctx) -> None:
         for f in findings_list:
             if not isinstance(f, dict) or f.get("unit_id") != uid:
                 continue
+            _ledger_sha_ok(ctx, f.get("found_at_sha"), rev_rel,
+                           f"finding {f.get('finding_id')}.found_at_sha")
+            _ledger_sha_ok(ctx, f.get("remediation_sha"), rev_rel,
+                           f"finding {f.get('finding_id')}.remediation_sha")
             if f.get("severity") != "BLOCKING":
                 continue
             if f.get("status") != "RESOLVED" or not f.get("remediation_sha"):
                 ctx.add("REVIEW-SHA-BINDING", rev_rel,
                         f"{uid} BLOCKING finding {f.get('finding_id')} is not RESOLVED with remediation_sha")
                 continue
-            if ctx.git_ok and f.get("found_at_sha") and f.get("remediation_sha"):
+            if ctx.git_ok and _sha40(f.get("found_at_sha")) and _sha40(f.get("remediation_sha")):
                 if not git_is_ancestor(ctx.root, f["found_at_sha"], f["remediation_sha"]):
                     ctx.add("REVIEW-SHA-BINDING", rev_rel,
                             f"{uid} finding {f.get('finding_id')} remediation_sha precedes found_at_sha")
-                if qualified and not git_is_ancestor(ctx.root, f["remediation_sha"], qualified):
+                if _sha40(qualified) and not git_is_ancestor(ctx.root, f["remediation_sha"], qualified):
                     ctx.add("REVIEW-SHA-BINDING", rev_rel,
                             f"{uid} finding {f.get('finding_id')} remediation is not "
                             "covered by the final qualified_sha approvals")
+
+
+    for amend in ctx.review_ledger.get("validator_amendments", []) or []:
+        if isinstance(amend, dict):
+            _ledger_sha_ok(ctx, amend.get("commit_sha"), rev_rel,
+                           f"validator_amendment {amend.get('amendment_id')!r}.commit_sha")
 
 
 def _pillar3_zero_drift(ctx: Ctx) -> None:
@@ -1020,7 +1072,11 @@ def _pillar3_zero_drift(ctx: Ctx) -> None:
     gate = ctx.ps.get("lifecycle_transition_gate", {})
     transition_sha = gate.get("transition_sha") if isinstance(gate, dict) else None
     if _gate_qualified(ctx):
-        if not transition_sha or not git_object_present(ctx.root, str(transition_sha)):
+        if transition_sha is not None:
+            _ledger_sha_ok(ctx, transition_sha, f"{EXEC_DIR}/program-state.json",
+                           "lifecycle_transition_gate.transition_sha")
+        if not transition_sha or not _sha40(transition_sha) \
+                or not git_object_present(ctx.root, str(transition_sha)):
             ctx.add("ZERO-CODE-DRIFT", f"{EXEC_DIR}/program-state.json",
                     "gate QUALIFIED requires a resolvable transition_sha")
         else:
@@ -1042,7 +1098,7 @@ def _pillar3_zero_drift(ctx: Ctx) -> None:
         if u.get("lifecycle_state") != "TECHNICALLY_ACCEPTED_DELEGATED":
             continue
         qualified = u.get("qualified_sha")
-        if not qualified or not git_object_present(ctx.root, str(qualified)):
+        if not _sha40(qualified) or not git_object_present(ctx.root, str(qualified)):
             continue
         rel = f"{EXEC_DIR}/unit-lifecycle-ledger.json"
         def _accepted(payload, uid=uid):
@@ -1379,7 +1435,7 @@ def _pillar4_migrations(ctx: Ctx) -> None:
             if u.get("lifecycle_state") != "TECHNICALLY_ACCEPTED_DELEGATED":
                 continue
             qualified = u.get("qualified_sha")
-            if not qualified or not ctx.git_ok:
+            if not _sha40(qualified) or not ctx.git_ok:
                 continue
             owned = [n for n, o in owners.items() if o == owner]
             if owner == contract_owner:
@@ -1609,10 +1665,10 @@ def _pillar6_hygiene_ci(ctx: Ctx) -> None:
         for uid, u in sorted(ctx.units.items()):
             st = u.get("lifecycle_state")
             start = u.get("starting_checkpoint_sha")
-            if not start:
+            if not _sha40(start):
                 continue
             paths = []
-            if st == "TECHNICALLY_ACCEPTED_DELEGATED" and u.get("qualified_sha"):
+            if st == "TECHNICALLY_ACCEPTED_DELEGATED" and _sha40(u.get("qualified_sha")):
                 paths = git_diff_paths(root, str(start), str(u["qualified_sha"]))
             elif st == "IMPLEMENTATION_IN_PROGRESS":
                 paths = git_diff_paths(root, str(start), tip)
