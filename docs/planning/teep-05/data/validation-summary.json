@@ -1,0 +1,103 @@
+{
+  "schema": "teep05/validation-summary-v1",
+  "stage": "TEEP-05 Stage 5 (PAND-73, Platform & Release final assembly)",
+  "recorded_at_freeze": "Stage 5 local check matrix, run on the developer checkout at head c40e10f262308f719e3fc355a1898cac01b91fe3 plus the Stage 5 assembly changes, before the single authorized push",
+  "freeze_head_note": "SHA_1 is the pushed origin/develop head produced by the single Stage 5 push; this summary is committed in the Stage 5 assembly commit(s) it describes, so it records the verified range and parent chain instead of its own SHA. Stage 6/7 reviews must verify origin/develop == the reviewed SHA directly in git.",
+  "parent_chain": {
+    "accepted_baseline": "784a0c8e6f98ce467b1d809bec3e9aad6a0d2207",
+    "stage2_commit": "c0fec2b8b4d4c47ee21bbac30761153a6b0e62c8",
+    "stage3_commit": "ff30bca4b3d7b763a4e3ea6304cd5f12576e6ac9",
+    "stage4_head_at_stage5_entry": "c40e10f262308f719e3fc355a1898cac01b91fe3"
+  },
+  "identity_audit": {
+    "command": "git log --no-merges --format='%an%x00%ae%x00%cn%x00%ce' 032e7d5d742134833abd0eb85aa262da8ea39d69..HEAD",
+    "expected": "Nguyễn Công Ben <nben940665@gmail.com> author and committer on every non-merge commit (DEC-100)",
+    "pre_assembly_result": "33 non-merge commits in range, 0 non-DEC-100 (audited before Stage 5 commits were created)",
+    "post_assembly_result": "re-audited after Stage 5 assembly commits and before the single push; see Stage 5 issue report for the exact count and output"
+  },
+  "checks": {
+    "validate_teep05": {
+      "command": "PYTHONDONTWRITEBYTECODE=1 python3 docs/planning/teep-05/validation/validate_teep05.py",
+      "result": "exit 0, 0 findings (UNIT-SET 67/67, FRONTMATTER, WAVE, DAG-MONOTONIC/CYCLE/CROSSWAVE 10/10, DOC03-ADJACENCY, CRITICAL-PATH 41, COVERAGE/DISJOINT/CAPS/FEAT-WAVE/CTV-CERT, LOCKS, STRUCTURE, UI-OWNERSHIP, ENRICHMENT, CLOSURE-CLAIMS, LF, LINKS, FROZEN-CORPUS 47/140, REGISTRY, GIT-FROZEN, GIT-IDENTITY)"
+    },
+    "test_validate_teep05": {
+      "command": "PYTHONDONTWRITEBYTECODE=1 python3 -m unittest docs/planning/teep-05/validation/test_validate_teep05.py",
+      "result": "32 tests OK (positive complete-fixture green; every negative mutation fails closed)"
+    },
+    "check_teep04_consistency_self_test": {
+      "command": "PYTHONDONTWRITEBYTECODE=1 python3 docs/teep/04-specifications/validation/check_teep04_consistency.py --self-test",
+      "result": "exit 0, status TEEP04_CONSISTENCY_OK"
+    },
+    "consistency_e2e_tests": {
+      "command": "PYTHONDONTWRITEBYTECODE=1 python3 docs/teep/04-specifications/validation/consistency_e2e_tests.py",
+      "result": "exit 0, E2E_SUMMARY total=52 failed=[]"
+    },
+    "validate_teep04_pg16": {
+      "command": "TANPOPO_TEEP04_PG_ADMIN_DSN=<isolated PG16 container> PYTHONDONTWRITEBYTECODE=1 python3 docs/teep/04-specifications/validation/validate_teep04.py --check-summary-sync (after preflight_teep04_environment.py: PREFLIGHT_OK, server_version_num=160016, ICU collations=908)",
+      "result": "exit 0; premature_closures=0, gate_rel_07_status=BLOCKED, rr_t04_rev_01_status=CLOSED_BY_DEC_102_FORMAL_ACCEPTANCE (Stage 2-4 PG16 carry-forward closed locally with PostgreSQL 16.16)"
+    },
+    "check_go_all": {
+      "command": "CGO_ENABLED=0 go run ./scripts/ci/check.go --all",
+      "result": "exit 0, PASS: all selected Tanpopo quality gates succeeded"
+    },
+    "check_drift": {
+      "command": "CGO_ENABLED=0 go run ./scripts/docs/check_drift.go --skip-quickstart",
+      "result": "exit 0, PASS check_drift: cli_cmds=53 cli_refs=196 openapi_paths=107 inc_runbooks=7 md_links=193 quickstart=0s"
+    },
+    "pre_publish_dry_run": {
+      "command": "CGO_ENABLED=0 go run ./scripts/release/pre_publish_check.go --mode dry-run",
+      "result": "exit 0; GATE-REL-01..06 evaluated, GATE-REL-07 BLOCKED_PENDING_HUMAN_SIGN_OFF (HTTP 403 human_release_approval_required), DRY-RUN ONLY"
+    },
+    "go_test_hermetic": {
+      "command": "TANPOPO_TEST_HERMETIC=1 CGO_ENABLED=0 go test ./...",
+      "result": "exit 0 (86 ok packages, 0 FAIL); Stage 5 changes no Go code, so the -race condition in AGENTS.md does not attach"
+    },
+    "ci_yml_wiring": {
+      "command": "python3 yaml.safe_load(.github/workflows/ci.yml) assertions",
+      "result": "Stage 2 job carries fetch-depth: 0, PYTHONDONTWRITEBYTECODE=1, and the TEEP-05 validator+tests step; Stage 0 untouched; file LF-only"
+    },
+    "register_determinism": {
+      "command": "run Stage 5 register generation twice; sha256sum data/* + 00 index; diff",
+      "result": "byte-identical across consecutive runs (DETERMINISTIC-OK)"
+    }
+  },
+  "coverage": {
+    "units": "67/67 (TP-IMP-0048..0114 contiguous)",
+    "waves": "8 (W0,W1,W2,W3,W4,W5,W5B,W6)",
+    "dag_edges_total": 108,
+    "dag_edges_in_program": 107,
+    "cross_wave_edges": "10/10 exact TEEP-03 parity",
+    "critical_path_length": 41,
+    "features": "153/153",
+    "domains": "26/26",
+    "business_requirements": "419/419",
+    "business_rules": "60/60",
+    "acceptance_criteria": "480/480",
+    "lifecycles": "22/22",
+    "ratified_adrs": "15/15",
+    "strategic_decisions": "13/13",
+    "arch_enablers": "18/18",
+    "nfrs": "18/18",
+    "innovations": "12/12",
+    "canonical_sql_tables": "129/129",
+    "canonical_errors": "78/78",
+    "conformance_vectors_implementing": "61/61",
+    "conformance_vectors_certifying": "61/61 (TP-IMP-0111)",
+    "conformance_vectors_production_runtime_verified": "0/61",
+    "acceptance_criteria_production_runtime_verified": "0/480",
+    "assurance_obligations_open_or_blocked_mapped": "105/105",
+    "assurance_obligations_historical_preserved": "1/1 (RR-T04-REV-01 CLOSED_BY_DEC_102_FORMAL_ACCEPTANCE, owned by no unit)",
+    "premature_obligation_closures": 0,
+    "owner_distribution": {"Software Engineer": 47, "Frontend Engineer": 5, "QA & Debugger": 9, "Platform & Release": 6}
+  },
+  "locks": {
+    "visual_identity_locked": false,
+    "gate_rel_07": "BLOCKED",
+    "production_runtime_verified_anywhere": false
+  },
+  "frozen_corpora": {
+    "docs_teep_markdown_files": 140,
+    "rc9_units": 47,
+    "git_frozen_diff_vs_baseline": "empty (validator GIT-FROZEN green)"
+  }
+}
