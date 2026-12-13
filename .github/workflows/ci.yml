@@ -355,3 +355,11 @@ jobs:
           python3 docs/teep/04-specifications/validation/validate_teep04.py --check-summary-sync
           python3 docs/teep/04-specifications/validation/check_teep04_consistency.py --self-test
           python3 docs/teep/04-specifications/validation/consistency_e2e_tests.py
+
+      - name: Verify TEEP-05 Implementation Program Contracts, Traceability & Registers
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          set -euo pipefail
+          python3 docs/planning/teep-05/validation/validate_teep05.py
+          python3 -m unittest docs/planning/teep-05/validation/test_validate_teep05.py

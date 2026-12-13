@@ -1,0 +1,1190 @@
+{
+  "schema": "teep05/assurance-obligation-closure-plan-v1",
+  "generated_from": "docs/teep/04-specifications/data/residual-risks-and-assurance-ledger.json (preserved statuses) + unit frontmatter obligations (mapped units)",
+  "premature_closures": 0,
+  "obligation_count": 106,
+  "obligations": [
+    {
+      "obligation_id": "COND-PO-01",
+      "category": "PRODUCT_OWNER_CONDITION",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0111",
+        "TP-IMP-0114"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "COND-PO-02",
+      "category": "PRODUCT_OWNER_CONDITION",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0052",
+        "TP-IMP-0084",
+        "TP-IMP-0114"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "COND-PO-03",
+      "category": "PRODUCT_OWNER_CONDITION",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0071",
+        "TP-IMP-0074",
+        "TP-IMP-0114"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "COND-PO-04",
+      "category": "PRODUCT_OWNER_CONDITION",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0095",
+        "TP-IMP-0101",
+        "TP-IMP-0110",
+        "TP-IMP-0112",
+        "TP-IMP-0114"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "COND-PO-05",
+      "category": "PRODUCT_OWNER_CONDITION",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0048",
+        "TP-IMP-0114"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "DEF-004",
+      "category": "HISTORICAL_QA_DEFECT_PARTIAL",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0056",
+        "TP-IMP-0111"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "DEF-020",
+      "category": "HISTORICAL_QA_DEFECT_PARTIAL",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0092",
+        "TP-IMP-0111"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "DEF-027",
+      "category": "HISTORICAL_QA_DEFECT_PARTIAL",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0069",
+        "TP-IMP-0111"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "DEF-028",
+      "category": "HISTORICAL_QA_DEFECT_PARTIAL",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0069",
+        "TP-IMP-0111"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "DEF-036",
+      "category": "HISTORICAL_QA_DEFECT_PARTIAL",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0088",
+        "TP-IMP-0111"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "DEF-041",
+      "category": "HISTORICAL_QA_DEFECT_PARTIAL",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0080",
+        "TP-IMP-0084",
+        "TP-IMP-0111"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "DEF-043",
+      "category": "HISTORICAL_QA_DEFECT_PARTIAL",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0054",
+        "TP-IMP-0111"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "DEF-044",
+      "category": "HISTORICAL_QA_DEFECT_PARTIAL",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0088",
+        "TP-IMP-0111"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "DEF-048",
+      "category": "HISTORICAL_QA_DEFECT_PARTIAL",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0061",
+        "TP-IMP-0066",
+        "TP-IMP-0111"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "DEF-049",
+      "category": "HISTORICAL_QA_DEFECT_PARTIAL",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0054",
+        "TP-IMP-0111"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "DEF-050",
+      "category": "HISTORICAL_QA_DEFECT_PARTIAL",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0069",
+        "TP-IMP-0111"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "DEF-060",
+      "category": "HISTORICAL_QA_DEFECT_PARTIAL",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0088",
+        "TP-IMP-0111"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "DEF-072",
+      "category": "HISTORICAL_QA_DEFECT_PARTIAL",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0052",
+        "TP-IMP-0056",
+        "TP-IMP-0111"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "DEF-077",
+      "category": "HISTORICAL_QA_DEFECT_PARTIAL",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0072",
+        "TP-IMP-0111"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "DEF-078",
+      "category": "HISTORICAL_QA_DEFECT_PARTIAL",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0072",
+        "TP-IMP-0111"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "DEF-080",
+      "category": "HISTORICAL_DEFECT_REGRESSION_GUARD",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0092",
+        "TP-IMP-0111"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "DEF-081",
+      "category": "HISTORICAL_DEFECT_REGRESSION_GUARD",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0050",
+        "TP-IMP-0053",
+        "TP-IMP-0111"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "DEF-082",
+      "category": "HISTORICAL_DEFECT_REGRESSION_GUARD",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0053",
+        "TP-IMP-0111"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "DEF-083",
+      "category": "HISTORICAL_DEFECT_REGRESSION_GUARD",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0065",
+        "TP-IMP-0111"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "DEF-085",
+      "category": "HISTORICAL_DEFECT_REGRESSION_GUARD",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0097",
+        "TP-IMP-0101",
+        "TP-IMP-0111"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "DEF-086",
+      "category": "HISTORICAL_DEFECT_REGRESSION_GUARD",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0049",
+        "TP-IMP-0051",
+        "TP-IMP-0111"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "FND-001",
+      "category": "FOUNDATIONAL_RISK",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0050",
+        "TP-IMP-0052",
+        "TP-IMP-0058"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "FND-002",
+      "category": "FOUNDATIONAL_RISK",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0050",
+        "TP-IMP-0053",
+        "TP-IMP-0058"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "FND-003",
+      "category": "FOUNDATIONAL_RISK",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0054",
+        "TP-IMP-0058"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "FND-004",
+      "category": "FOUNDATIONAL_RISK",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0052",
+        "TP-IMP-0060",
+        "TP-IMP-0070",
+        "TP-IMP-0074",
+        "TP-IMP-0076",
+        "TP-IMP-0077",
+        "TP-IMP-0078"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "FND-005",
+      "category": "FOUNDATIONAL_RISK",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0072",
+        "TP-IMP-0074"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "FND-006",
+      "category": "FOUNDATIONAL_RISK",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0048",
+        "TP-IMP-0056",
+        "TP-IMP-0058",
+        "TP-IMP-0076"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "FND-007",
+      "category": "FOUNDATIONAL_RISK",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0052",
+        "TP-IMP-0080",
+        "TP-IMP-0084"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "FND-008",
+      "category": "FOUNDATIONAL_RISK",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0053",
+        "TP-IMP-0058"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "FND-009",
+      "category": "FOUNDATIONAL_RISK",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0053",
+        "TP-IMP-0090",
+        "TP-IMP-0094"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "FND-010",
+      "category": "FOUNDATIONAL_RISK",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0054",
+        "TP-IMP-0058"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "FND-011",
+      "category": "FOUNDATIONAL_RISK",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0048",
+        "TP-IMP-0051",
+        "TP-IMP-0058"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "FND-012",
+      "category": "FOUNDATIONAL_RISK",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0056",
+        "TP-IMP-0058"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "FND-013",
+      "category": "FOUNDATIONAL_RISK",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0061",
+        "TP-IMP-0066",
+        "TP-IMP-0074"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "FND-014",
+      "category": "FOUNDATIONAL_RISK",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0056",
+        "TP-IMP-0058"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "FND-015",
+      "category": "FOUNDATIONAL_RISK",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0092",
+        "TP-IMP-0094"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "FND-016",
+      "category": "FOUNDATIONAL_RISK",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0061",
+        "TP-IMP-0074"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "FND-017",
+      "category": "FOUNDATIONAL_RISK",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0092",
+        "TP-IMP-0094"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "FND-018",
+      "category": "FOUNDATIONAL_RISK",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0111"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "FND-019",
+      "category": "FOUNDATIONAL_RISK",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0055",
+        "TP-IMP-0056",
+        "TP-IMP-0058"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "FND-020",
+      "category": "FOUNDATIONAL_RISK",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0093",
+        "TP-IMP-0111",
+        "TP-IMP-0112"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "GATE-REL-07",
+      "category": "HUMAN_RELEASE_GATE",
+      "preserved_status": "BLOCKED",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0114"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "HYP-NFR-001",
+      "category": "EPISTEMIC_HYPOTHESIS_OR_TRADEOFF",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0074",
+        "TP-IMP-0111"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "HYP-NFR-002",
+      "category": "EPISTEMIC_HYPOTHESIS_OR_TRADEOFF",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0074",
+        "TP-IMP-0111"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "HYP-NFR-003",
+      "category": "EPISTEMIC_HYPOTHESIS_OR_TRADEOFF",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0060",
+        "TP-IMP-0074",
+        "TP-IMP-0111"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "HYP-NFR-009",
+      "category": "EPISTEMIC_HYPOTHESIS_OR_TRADEOFF",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0053",
+        "TP-IMP-0111"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "HYP-W5B-TDS",
+      "category": "EPISTEMIC_HYPOTHESIS_OR_TRADEOFF",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0055",
+        "TP-IMP-0108",
+        "TP-IMP-0110"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "PG-001",
+      "category": "PRODUCT_GAP",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0059",
+        "TP-IMP-0111"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "PG-002",
+      "category": "PRODUCT_GAP",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0059",
+        "TP-IMP-0111"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "PG-003",
+      "category": "PRODUCT_GAP",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0092",
+        "TP-IMP-0111"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "PG-004",
+      "category": "PRODUCT_GAP",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0064",
+        "TP-IMP-0095",
+        "TP-IMP-0111"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "PG-005",
+      "category": "PRODUCT_GAP",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0092",
+        "TP-IMP-0111"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "PG-006",
+      "category": "PRODUCT_GAP",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0092",
+        "TP-IMP-0111"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "PG-007",
+      "category": "PRODUCT_GAP",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0056",
+        "TP-IMP-0111"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "PG-008",
+      "category": "PRODUCT_GAP",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0076",
+        "TP-IMP-0111"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "PG-009",
+      "category": "PRODUCT_GAP",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0075",
+        "TP-IMP-0111"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "PG-010",
+      "category": "PRODUCT_GAP",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0080",
+        "TP-IMP-0111"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "PG-011",
+      "category": "PRODUCT_GAP",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0059",
+        "TP-IMP-0111"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "PG-012",
+      "category": "PRODUCT_GAP",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0059",
+        "TP-IMP-0111"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "PG-013",
+      "category": "PRODUCT_GAP",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0061",
+        "TP-IMP-0111"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "PG-014",
+      "category": "PRODUCT_GAP",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0092",
+        "TP-IMP-0111"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "QA-005",
+      "category": "RELEASE_QA_CAMPAIGN",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0111",
+        "TP-IMP-0114"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "RR-001",
+      "category": "RESIDUAL_RISK",
+      "preserved_status": "BLOCKED",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0054"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "RR-002",
+      "category": "RESIDUAL_RISK",
+      "preserved_status": "BLOCKED",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0114"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "RR-003",
+      "category": "RESIDUAL_RISK",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0057",
+        "TP-IMP-0112"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "RR-004",
+      "category": "RESIDUAL_RISK",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0112"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "RR-005",
+      "category": "RESIDUAL_RISK",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0112"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "RR-006",
+      "category": "RESIDUAL_RISK",
+      "preserved_status": "BLOCKED",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0114"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "RR-007",
+      "category": "RESIDUAL_RISK",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0111"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "RR-008",
+      "category": "RESIDUAL_RISK",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0110"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "RR-009",
+      "category": "RESIDUAL_RISK",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0112"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "RR-010",
+      "category": "RESIDUAL_RISK",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0071",
+        "TP-IMP-0074",
+        "TP-IMP-0111"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "RR-011",
+      "category": "RESIDUAL_RISK",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0094",
+        "TP-IMP-0110"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "RR-012",
+      "category": "RESIDUAL_RISK",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0092",
+        "TP-IMP-0094",
+        "TP-IMP-0110"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "RR-013",
+      "category": "RESIDUAL_RISK",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0097",
+        "TP-IMP-0101"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "RR-014",
+      "category": "RESIDUAL_RISK",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0065",
+        "TP-IMP-0074",
+        "TP-IMP-0111"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "RR-015",
+      "category": "RESIDUAL_RISK",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0084",
+        "TP-IMP-0102",
+        "TP-IMP-0107"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "RR-016",
+      "category": "RESIDUAL_RISK",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0102",
+        "TP-IMP-0107"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "RR-017",
+      "category": "RESIDUAL_RISK",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0112"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "RR-018",
+      "category": "RESIDUAL_RISK",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0069",
+        "TP-IMP-0111"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "RR-019",
+      "category": "RESIDUAL_RISK",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0102",
+        "TP-IMP-0107"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "RR-020",
+      "category": "RESIDUAL_RISK",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0070",
+        "TP-IMP-0074",
+        "TP-IMP-0111"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "RR-021",
+      "category": "RESIDUAL_RISK",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0070",
+        "TP-IMP-0082"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "RR-022",
+      "category": "RESIDUAL_RISK",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0061",
+        "TP-IMP-0074",
+        "TP-IMP-0111"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "RR-023",
+      "category": "RESIDUAL_RISK",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0085",
+        "TP-IMP-0094"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "RR-024",
+      "category": "RESIDUAL_RISK",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0066",
+        "TP-IMP-0074",
+        "TP-IMP-0111"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "RR-025",
+      "category": "RESIDUAL_RISK",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0086",
+        "TP-IMP-0094"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "RR-026",
+      "category": "RESIDUAL_RISK",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0078",
+        "TP-IMP-0084"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "RR-027",
+      "category": "RESIDUAL_RISK",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0072",
+        "TP-IMP-0074",
+        "TP-IMP-0111"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "RR-028",
+      "category": "RESIDUAL_RISK",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0095",
+        "TP-IMP-0101"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "RR-029",
+      "category": "RESIDUAL_RISK",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0111"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "RR-T04-CTV-01",
+      "category": "CONFORMANCE_RUNTIME_OBLIGATION",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0111"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "RR-T04-REV-01",
+      "category": "INDEPENDENT_REVIEW_OBLIGATION",
+      "preserved_status": "CLOSED_BY_DEC_102_FORMAL_ACCEPTANCE",
+      "historical_archive_preserved": true,
+      "mapped_units": [],
+      "evidence_required_before_status_change": "none — archived historical record; preserved verbatim, owned by no TEEP-05 unit"
+    },
+    {
+      "obligation_id": "RR-T04-SC-01",
+      "category": "SUPPLY_CHAIN_OBLIGATION",
+      "preserved_status": "OPEN",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0048"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "RR-T04-SC-02",
+      "category": "SUPPLY_CHAIN_OBLIGATION",
+      "preserved_status": "OPEN",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0048",
+        "TP-IMP-0109"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "RR-T04-SC-03",
+      "category": "SUPPLY_CHAIN_OBLIGATION",
+      "preserved_status": "OPEN",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0048"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "TENS-T03-01",
+      "category": "EPISTEMIC_HYPOTHESIS_OR_TRADEOFF",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0071",
+        "TP-IMP-0102"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "TENS-T03-02",
+      "category": "EPISTEMIC_HYPOTHESIS_OR_TRADEOFF",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0052",
+        "TP-IMP-0102"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "TENS-T03-03",
+      "category": "EPISTEMIC_HYPOTHESIS_OR_TRADEOFF",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0070"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "TENS-T03-04",
+      "category": "EPISTEMIC_HYPOTHESIS_OR_TRADEOFF",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0086"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    },
+    {
+      "obligation_id": "TENS-T03-05",
+      "category": "EPISTEMIC_HYPOTHESIS_OR_TRADEOFF",
+      "preserved_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+      "historical_archive_preserved": false,
+      "mapped_units": [
+        "TP-IMP-0081"
+      ],
+      "evidence_required_before_status_change": "live execution evidence at the mapped unit(s) in the post-TEEP-05 implementation program, recorded at execution time; planning/mapping alone changes nothing"
+    }
+  ]
+}

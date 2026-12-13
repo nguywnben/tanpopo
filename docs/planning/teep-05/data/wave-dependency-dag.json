@@ -1,0 +1,972 @@
+{
+  "schema": "teep05/wave-dependency-dag-v1",
+  "generated_from": "unit frontmatter dependencies + docs/teep/03-architecture/data/milestone-dependency-architecture.json",
+  "waves": [
+    {
+      "wave_id": "W0",
+      "title": "Foundational Safety, Hardened 5-Role PG16 FORCE RLS, Uint128Pico Kernel, TDS Facade & Canonical .tpkg Packaging",
+      "depends_on": [],
+      "unit_ids": [
+        "TP-IMP-0048",
+        "TP-IMP-0049",
+        "TP-IMP-0050",
+        "TP-IMP-0051",
+        "TP-IMP-0052",
+        "TP-IMP-0053",
+        "TP-IMP-0054",
+        "TP-IMP-0055",
+        "TP-IMP-0056",
+        "TP-IMP-0057",
+        "TP-IMP-0058"
+      ],
+      "unit_count": 11,
+      "feature_count": 7,
+      "exit_gate_unit": "TP-IMP-0058"
+    },
+    {
+      "wave_id": "W1",
+      "title": "Protocol Fidelity, Enterprise IAM/SSO/SCIM/ABAC, Routing & Epoch-Fenced Evidence-Gated FinOps Leases",
+      "depends_on": [
+        "W0"
+      ],
+      "unit_ids": [
+        "TP-IMP-0059",
+        "TP-IMP-0060",
+        "TP-IMP-0061",
+        "TP-IMP-0062",
+        "TP-IMP-0063",
+        "TP-IMP-0064",
+        "TP-IMP-0065",
+        "TP-IMP-0066",
+        "TP-IMP-0067",
+        "TP-IMP-0068",
+        "TP-IMP-0069",
+        "TP-IMP-0070",
+        "TP-IMP-0071",
+        "TP-IMP-0072",
+        "TP-IMP-0073",
+        "TP-IMP-0074"
+      ],
+      "unit_count": 16,
+      "feature_count": 55,
+      "exit_gate_unit": "TP-IMP-0074"
+    },
+    {
+      "wave_id": "W2",
+      "title": "Pre-Egress Guardrails, Staged Files/Batch, Realtime/Media, HPKE Debugging & 5D Scoped WORM",
+      "depends_on": [
+        "W1"
+      ],
+      "unit_ids": [
+        "TP-IMP-0075",
+        "TP-IMP-0076",
+        "TP-IMP-0077",
+        "TP-IMP-0078",
+        "TP-IMP-0079",
+        "TP-IMP-0080",
+        "TP-IMP-0081",
+        "TP-IMP-0082",
+        "TP-IMP-0083",
+        "TP-IMP-0084"
+      ],
+      "unit_count": 10,
+      "feature_count": 27,
+      "exit_gate_unit": "TP-IMP-0084"
+    },
+    {
+      "wave_id": "W3",
+      "title": "Polyglot (Go/Rust/TS) Extension Host, tanpopo.ui.v1 Declarative UI, Marketplace, Notifications & DX",
+      "depends_on": [
+        "W1"
+      ],
+      "unit_ids": [
+        "TP-IMP-0085",
+        "TP-IMP-0086",
+        "TP-IMP-0087",
+        "TP-IMP-0088",
+        "TP-IMP-0089",
+        "TP-IMP-0090",
+        "TP-IMP-0091",
+        "TP-IMP-0092",
+        "TP-IMP-0093",
+        "TP-IMP-0094"
+      ],
+      "unit_count": 10,
+      "feature_count": 24,
+      "exit_gate_unit": "TP-IMP-0094"
+    },
+    {
+      "wave_id": "W4",
+      "title": "Dual-Stack MCP (2025 + 2026-07-28), Official LF A2A v1.0.0, Prompts, Native Evals & Governed RAG",
+      "depends_on": [
+        "W2",
+        "W3"
+      ],
+      "unit_ids": [
+        "TP-IMP-0095",
+        "TP-IMP-0096",
+        "TP-IMP-0097",
+        "TP-IMP-0098",
+        "TP-IMP-0099",
+        "TP-IMP-0100",
+        "TP-IMP-0101"
+      ],
+      "unit_count": 7,
+      "feature_count": 23,
+      "exit_gate_unit": "TP-IMP-0101"
+    },
+    {
+      "wave_id": "W5",
+      "title": "Revisions, GitOps/IaC, Solution Packs, What-If, Blast-Radius, Chaos, Sovereign Cells & Fleet",
+      "depends_on": [
+        "W2",
+        "W3",
+        "W4"
+      ],
+      "unit_ids": [
+        "TP-IMP-0102",
+        "TP-IMP-0103",
+        "TP-IMP-0104",
+        "TP-IMP-0105",
+        "TP-IMP-0106",
+        "TP-IMP-0107"
+      ],
+      "unit_count": 6,
+      "feature_count": 17,
+      "exit_gate_unit": "TP-IMP-0107"
+    },
+    {
+      "wave_id": "W5B",
+      "title": "First-Party Tanpopo Design System (TDS) Native Cutover & Astryx Removal (Post-Core Google Stitch Visual Lock)",
+      "depends_on": [
+        "W5"
+      ],
+      "unit_ids": [
+        "TP-IMP-0108",
+        "TP-IMP-0109",
+        "TP-IMP-0110"
+      ],
+      "unit_count": 3,
+      "feature_count": 0,
+      "exit_gate_unit": "TP-IMP-0110"
+    },
+    {
+      "wave_id": "W6",
+      "title": "End-to-End Enterprise Certification, >=4h Fuzz Soak, 3-OS/3-Browser Matrix & Pentest Readiness",
+      "depends_on": [
+        "W5B"
+      ],
+      "unit_ids": [
+        "TP-IMP-0111",
+        "TP-IMP-0112",
+        "TP-IMP-0113",
+        "TP-IMP-0114"
+      ],
+      "unit_count": 4,
+      "feature_count": 0,
+      "exit_gate_unit": "TP-IMP-0114"
+    }
+  ],
+  "edge_count": 108,
+  "in_program_edge_count": 107,
+  "cross_wave_edges": [
+    [
+      "W0",
+      "W1"
+    ],
+    [
+      "W1",
+      "W2"
+    ],
+    [
+      "W1",
+      "W3"
+    ],
+    [
+      "W2",
+      "W4"
+    ],
+    [
+      "W2",
+      "W5"
+    ],
+    [
+      "W3",
+      "W4"
+    ],
+    [
+      "W3",
+      "W5"
+    ],
+    [
+      "W4",
+      "W5"
+    ],
+    [
+      "W5",
+      "W5B"
+    ],
+    [
+      "W5B",
+      "W6"
+    ]
+  ],
+  "external_edges": [
+    {
+      "from_unit": "TP-IMP-0048",
+      "to_unit": "TP-IMP-0046",
+      "note": "sole edge leaving the program; frozen RC9 DONE baseline"
+    }
+  ],
+  "edges": [
+    {
+      "from_unit": "TP-IMP-0048",
+      "to_unit": "TP-IMP-0049",
+      "from_wave": "W0",
+      "to_wave": "W0",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0049",
+      "to_unit": "TP-IMP-0050",
+      "from_wave": "W0",
+      "to_wave": "W0",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0050",
+      "to_unit": "TP-IMP-0051",
+      "from_wave": "W0",
+      "to_wave": "W0",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0050",
+      "to_unit": "TP-IMP-0052",
+      "from_wave": "W0",
+      "to_wave": "W0",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0051",
+      "to_unit": "TP-IMP-0052",
+      "from_wave": "W0",
+      "to_wave": "W0",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0051",
+      "to_unit": "TP-IMP-0053",
+      "from_wave": "W0",
+      "to_wave": "W0",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0052",
+      "to_unit": "TP-IMP-0053",
+      "from_wave": "W0",
+      "to_wave": "W0",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0049",
+      "to_unit": "TP-IMP-0054",
+      "from_wave": "W0",
+      "to_wave": "W0",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0051",
+      "to_unit": "TP-IMP-0054",
+      "from_wave": "W0",
+      "to_wave": "W0",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0053",
+      "to_unit": "TP-IMP-0054",
+      "from_wave": "W0",
+      "to_wave": "W0",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0048",
+      "to_unit": "TP-IMP-0055",
+      "from_wave": "W0",
+      "to_wave": "W0",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0052",
+      "to_unit": "TP-IMP-0056",
+      "from_wave": "W0",
+      "to_wave": "W0",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0053",
+      "to_unit": "TP-IMP-0056",
+      "from_wave": "W0",
+      "to_wave": "W0",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0055",
+      "to_unit": "TP-IMP-0056",
+      "from_wave": "W0",
+      "to_wave": "W0",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0056",
+      "to_unit": "TP-IMP-0057",
+      "from_wave": "W0",
+      "to_wave": "W0",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0054",
+      "to_unit": "TP-IMP-0058",
+      "from_wave": "W0",
+      "to_wave": "W0",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0057",
+      "to_unit": "TP-IMP-0058",
+      "from_wave": "W0",
+      "to_wave": "W0",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0058",
+      "to_unit": "TP-IMP-0059",
+      "from_wave": "W0",
+      "to_wave": "W1",
+      "cross_wave": true
+    },
+    {
+      "from_unit": "TP-IMP-0059",
+      "to_unit": "TP-IMP-0060",
+      "from_wave": "W1",
+      "to_wave": "W1",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0060",
+      "to_unit": "TP-IMP-0061",
+      "from_wave": "W1",
+      "to_wave": "W1",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0061",
+      "to_unit": "TP-IMP-0062",
+      "from_wave": "W1",
+      "to_wave": "W1",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0062",
+      "to_unit": "TP-IMP-0063",
+      "from_wave": "W1",
+      "to_wave": "W1",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0063",
+      "to_unit": "TP-IMP-0064",
+      "from_wave": "W1",
+      "to_wave": "W1",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0060",
+      "to_unit": "TP-IMP-0065",
+      "from_wave": "W1",
+      "to_wave": "W1",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0061",
+      "to_unit": "TP-IMP-0065",
+      "from_wave": "W1",
+      "to_wave": "W1",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0063",
+      "to_unit": "TP-IMP-0065",
+      "from_wave": "W1",
+      "to_wave": "W1",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0065",
+      "to_unit": "TP-IMP-0066",
+      "from_wave": "W1",
+      "to_wave": "W1",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0065",
+      "to_unit": "TP-IMP-0067",
+      "from_wave": "W1",
+      "to_wave": "W1",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0060",
+      "to_unit": "TP-IMP-0068",
+      "from_wave": "W1",
+      "to_wave": "W1",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0064",
+      "to_unit": "TP-IMP-0068",
+      "from_wave": "W1",
+      "to_wave": "W1",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0065",
+      "to_unit": "TP-IMP-0068",
+      "from_wave": "W1",
+      "to_wave": "W1",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0068",
+      "to_unit": "TP-IMP-0069",
+      "from_wave": "W1",
+      "to_wave": "W1",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0069",
+      "to_unit": "TP-IMP-0070",
+      "from_wave": "W1",
+      "to_wave": "W1",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0063",
+      "to_unit": "TP-IMP-0071",
+      "from_wave": "W1",
+      "to_wave": "W1",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0070",
+      "to_unit": "TP-IMP-0071",
+      "from_wave": "W1",
+      "to_wave": "W1",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0071",
+      "to_unit": "TP-IMP-0072",
+      "from_wave": "W1",
+      "to_wave": "W1",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0065",
+      "to_unit": "TP-IMP-0073",
+      "from_wave": "W1",
+      "to_wave": "W1",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0068",
+      "to_unit": "TP-IMP-0073",
+      "from_wave": "W1",
+      "to_wave": "W1",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0071",
+      "to_unit": "TP-IMP-0073",
+      "from_wave": "W1",
+      "to_wave": "W1",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0066",
+      "to_unit": "TP-IMP-0074",
+      "from_wave": "W1",
+      "to_wave": "W1",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0067",
+      "to_unit": "TP-IMP-0074",
+      "from_wave": "W1",
+      "to_wave": "W1",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0072",
+      "to_unit": "TP-IMP-0074",
+      "from_wave": "W1",
+      "to_wave": "W1",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0073",
+      "to_unit": "TP-IMP-0074",
+      "from_wave": "W1",
+      "to_wave": "W1",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0074",
+      "to_unit": "TP-IMP-0075",
+      "from_wave": "W1",
+      "to_wave": "W2",
+      "cross_wave": true
+    },
+    {
+      "from_unit": "TP-IMP-0075",
+      "to_unit": "TP-IMP-0076",
+      "from_wave": "W2",
+      "to_wave": "W2",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0074",
+      "to_unit": "TP-IMP-0077",
+      "from_wave": "W1",
+      "to_wave": "W2",
+      "cross_wave": true
+    },
+    {
+      "from_unit": "TP-IMP-0076",
+      "to_unit": "TP-IMP-0078",
+      "from_wave": "W2",
+      "to_wave": "W2",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0077",
+      "to_unit": "TP-IMP-0078",
+      "from_wave": "W2",
+      "to_wave": "W2",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0078",
+      "to_unit": "TP-IMP-0079",
+      "from_wave": "W2",
+      "to_wave": "W2",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0079",
+      "to_unit": "TP-IMP-0080",
+      "from_wave": "W2",
+      "to_wave": "W2",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0077",
+      "to_unit": "TP-IMP-0081",
+      "from_wave": "W2",
+      "to_wave": "W2",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0078",
+      "to_unit": "TP-IMP-0081",
+      "from_wave": "W2",
+      "to_wave": "W2",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0077",
+      "to_unit": "TP-IMP-0082",
+      "from_wave": "W2",
+      "to_wave": "W2",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0081",
+      "to_unit": "TP-IMP-0082",
+      "from_wave": "W2",
+      "to_wave": "W2",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0081",
+      "to_unit": "TP-IMP-0083",
+      "from_wave": "W2",
+      "to_wave": "W2",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0080",
+      "to_unit": "TP-IMP-0084",
+      "from_wave": "W2",
+      "to_wave": "W2",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0082",
+      "to_unit": "TP-IMP-0084",
+      "from_wave": "W2",
+      "to_wave": "W2",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0083",
+      "to_unit": "TP-IMP-0084",
+      "from_wave": "W2",
+      "to_wave": "W2",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0074",
+      "to_unit": "TP-IMP-0085",
+      "from_wave": "W1",
+      "to_wave": "W3",
+      "cross_wave": true
+    },
+    {
+      "from_unit": "TP-IMP-0085",
+      "to_unit": "TP-IMP-0086",
+      "from_wave": "W3",
+      "to_wave": "W3",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0085",
+      "to_unit": "TP-IMP-0087",
+      "from_wave": "W3",
+      "to_wave": "W3",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0085",
+      "to_unit": "TP-IMP-0088",
+      "from_wave": "W3",
+      "to_wave": "W3",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0087",
+      "to_unit": "TP-IMP-0088",
+      "from_wave": "W3",
+      "to_wave": "W3",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0088",
+      "to_unit": "TP-IMP-0089",
+      "from_wave": "W3",
+      "to_wave": "W3",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0074",
+      "to_unit": "TP-IMP-0090",
+      "from_wave": "W1",
+      "to_wave": "W3",
+      "cross_wave": true
+    },
+    {
+      "from_unit": "TP-IMP-0087",
+      "to_unit": "TP-IMP-0090",
+      "from_wave": "W3",
+      "to_wave": "W3",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0090",
+      "to_unit": "TP-IMP-0091",
+      "from_wave": "W3",
+      "to_wave": "W3",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0074",
+      "to_unit": "TP-IMP-0092",
+      "from_wave": "W1",
+      "to_wave": "W3",
+      "cross_wave": true
+    },
+    {
+      "from_unit": "TP-IMP-0087",
+      "to_unit": "TP-IMP-0092",
+      "from_wave": "W3",
+      "to_wave": "W3",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0088",
+      "to_unit": "TP-IMP-0092",
+      "from_wave": "W3",
+      "to_wave": "W3",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0090",
+      "to_unit": "TP-IMP-0092",
+      "from_wave": "W3",
+      "to_wave": "W3",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0089",
+      "to_unit": "TP-IMP-0093",
+      "from_wave": "W3",
+      "to_wave": "W3",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0092",
+      "to_unit": "TP-IMP-0093",
+      "from_wave": "W3",
+      "to_wave": "W3",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0086",
+      "to_unit": "TP-IMP-0094",
+      "from_wave": "W3",
+      "to_wave": "W3",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0091",
+      "to_unit": "TP-IMP-0094",
+      "from_wave": "W3",
+      "to_wave": "W3",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0093",
+      "to_unit": "TP-IMP-0094",
+      "from_wave": "W3",
+      "to_wave": "W3",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0084",
+      "to_unit": "TP-IMP-0095",
+      "from_wave": "W2",
+      "to_wave": "W4",
+      "cross_wave": true
+    },
+    {
+      "from_unit": "TP-IMP-0094",
+      "to_unit": "TP-IMP-0095",
+      "from_wave": "W3",
+      "to_wave": "W4",
+      "cross_wave": true
+    },
+    {
+      "from_unit": "TP-IMP-0095",
+      "to_unit": "TP-IMP-0096",
+      "from_wave": "W4",
+      "to_wave": "W4",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0095",
+      "to_unit": "TP-IMP-0097",
+      "from_wave": "W4",
+      "to_wave": "W4",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0084",
+      "to_unit": "TP-IMP-0098",
+      "from_wave": "W2",
+      "to_wave": "W4",
+      "cross_wave": true
+    },
+    {
+      "from_unit": "TP-IMP-0094",
+      "to_unit": "TP-IMP-0098",
+      "from_wave": "W3",
+      "to_wave": "W4",
+      "cross_wave": true
+    },
+    {
+      "from_unit": "TP-IMP-0098",
+      "to_unit": "TP-IMP-0099",
+      "from_wave": "W4",
+      "to_wave": "W4",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0096",
+      "to_unit": "TP-IMP-0100",
+      "from_wave": "W4",
+      "to_wave": "W4",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0098",
+      "to_unit": "TP-IMP-0100",
+      "from_wave": "W4",
+      "to_wave": "W4",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0096",
+      "to_unit": "TP-IMP-0101",
+      "from_wave": "W4",
+      "to_wave": "W4",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0097",
+      "to_unit": "TP-IMP-0101",
+      "from_wave": "W4",
+      "to_wave": "W4",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0099",
+      "to_unit": "TP-IMP-0101",
+      "from_wave": "W4",
+      "to_wave": "W4",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0100",
+      "to_unit": "TP-IMP-0101",
+      "from_wave": "W4",
+      "to_wave": "W4",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0084",
+      "to_unit": "TP-IMP-0102",
+      "from_wave": "W2",
+      "to_wave": "W5",
+      "cross_wave": true
+    },
+    {
+      "from_unit": "TP-IMP-0101",
+      "to_unit": "TP-IMP-0102",
+      "from_wave": "W4",
+      "to_wave": "W5",
+      "cross_wave": true
+    },
+    {
+      "from_unit": "TP-IMP-0094",
+      "to_unit": "TP-IMP-0103",
+      "from_wave": "W3",
+      "to_wave": "W5",
+      "cross_wave": true
+    },
+    {
+      "from_unit": "TP-IMP-0101",
+      "to_unit": "TP-IMP-0103",
+      "from_wave": "W4",
+      "to_wave": "W5",
+      "cross_wave": true
+    },
+    {
+      "from_unit": "TP-IMP-0102",
+      "to_unit": "TP-IMP-0104",
+      "from_wave": "W5",
+      "to_wave": "W5",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0103",
+      "to_unit": "TP-IMP-0104",
+      "from_wave": "W5",
+      "to_wave": "W5",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0104",
+      "to_unit": "TP-IMP-0105",
+      "from_wave": "W5",
+      "to_wave": "W5",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0104",
+      "to_unit": "TP-IMP-0106",
+      "from_wave": "W5",
+      "to_wave": "W5",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0105",
+      "to_unit": "TP-IMP-0107",
+      "from_wave": "W5",
+      "to_wave": "W5",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0106",
+      "to_unit": "TP-IMP-0107",
+      "from_wave": "W5",
+      "to_wave": "W5",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0107",
+      "to_unit": "TP-IMP-0108",
+      "from_wave": "W5",
+      "to_wave": "W5B",
+      "cross_wave": true
+    },
+    {
+      "from_unit": "TP-IMP-0108",
+      "to_unit": "TP-IMP-0109",
+      "from_wave": "W5B",
+      "to_wave": "W5B",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0109",
+      "to_unit": "TP-IMP-0110",
+      "from_wave": "W5B",
+      "to_wave": "W5B",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0110",
+      "to_unit": "TP-IMP-0111",
+      "from_wave": "W5B",
+      "to_wave": "W6",
+      "cross_wave": true
+    },
+    {
+      "from_unit": "TP-IMP-0110",
+      "to_unit": "TP-IMP-0112",
+      "from_wave": "W5B",
+      "to_wave": "W6",
+      "cross_wave": true
+    },
+    {
+      "from_unit": "TP-IMP-0111",
+      "to_unit": "TP-IMP-0113",
+      "from_wave": "W6",
+      "to_wave": "W6",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0112",
+      "to_unit": "TP-IMP-0113",
+      "from_wave": "W6",
+      "to_wave": "W6",
+      "cross_wave": false
+    },
+    {
+      "from_unit": "TP-IMP-0113",
+      "to_unit": "TP-IMP-0114",
+      "from_wave": "W6",
+      "to_wave": "W6",
+      "cross_wave": false
+    }
+  ]
+}
