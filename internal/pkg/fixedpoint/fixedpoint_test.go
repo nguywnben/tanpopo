@@ -155,8 +155,11 @@ func TestCTVFIN09MicrosProjectionOverflow(t *testing.T) {
 func TestCTVFIN10OverflowAndSignedZero(t *testing.T) {
 	t.Parallel()
 	_, err := ParseDecimalStr("100000000000000000000000000000000000000")
-	if !errors.Is(err, ErrMonetaryBoundExceeded) && !errors.Is(err, ErrInvalidPicoString) {
-		t.Fatalf("overflow candidate error = %v, want monetary_bound_exceeded family", err)
+	if !errors.Is(err, ErrMonetaryBoundExceeded) {
+		t.Fatalf("overflow candidate error = %v, want ErrMonetaryBoundExceeded (CTV-FIN-10 overflow_error)", err)
+	}
+	if _, serr := ParseInt128PicoStr("-100000000000000000000000000000000000000"); !errors.Is(serr, ErrMonetaryBoundExceeded) {
+		t.Fatalf("signed overflow candidate error = %v, want ErrMonetaryBoundExceeded", serr)
 	}
 	plus, err := ParseInt128PicoStr("+500")
 	if err != nil {

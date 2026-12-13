@@ -238,15 +238,28 @@ func ParseDecimalStr(s string) (Uint128Pico, error) {
 	if s == "0" {
 		return ZeroPico, nil
 	}
-	if len(s) == 0 || len(s) > 38 || s[0] < '1' || s[0] > '9' {
+	if len(s) == 0 {
 		return ZeroPico, fmt.Errorf("%w: %q", ErrInvalidPicoString, s)
+	}
+	// Classification (CTV-FIN-10): malformed canonical form (non-digit
+	// bytes, leading zeros) is ErrInvalidPicoString; an all-digit
+	// canonical-form value above MaxDecimal38Picos (>= 10^38, i.e.
+	// 39+ digits with a non-zero first digit) is
+	// ErrMonetaryBoundExceeded - the frozen overflow_error identity.
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return ZeroPico, fmt.Errorf("%w: %q", ErrInvalidPicoString, s)
+		}
+	}
+	if s[0] == '0' {
+		return ZeroPico, fmt.Errorf("%w: %q (leading zero)", ErrInvalidPicoString, s)
+	}
+	if len(s) > 38 {
+		return ZeroPico, fmt.Errorf("%w: %q exceeds MaxDecimal38Picos", ErrMonetaryBoundExceeded, s)
 	}
 	v := ZeroPico
 	for i := 0; i < len(s); i++ {
 		c := s[i]
-		if c < '0' || c > '9' {
-			return ZeroPico, fmt.Errorf("%w: %q", ErrInvalidPicoString, s)
-		}
 		var err error
 		v, err = v.MulU64(10)
 		if err != nil {
