@@ -83,22 +83,35 @@
       "dependencies": [
         "TP-IMP-0048"
       ],
-      "lifecycle_state": "IMPLEMENTATION_IN_PROGRESS",
+      "lifecycle_state": "TECHNICALLY_ACCEPTED_DELEGATED",
       "attempt": 1,
       "multica_issue_key": null,
       "multica_issue_id": null,
       "starting_checkpoint_sha": "e4435ce1b317dce10d343a0de8af9c223f7334e7",
-      "implementation_sha": null,
-      "qualified_sha": null,
+      "implementation_sha": "9231070568247d5d077421db0053d27481450f57",
+      "qualified_sha": "9231070568247d5d077421db0053d27481450f57",
       "implementer_agent_id": "4e5d6e08-6e28-4c49-b17a-c10a8b58fb96",
       "writer_grant_id": "grant-TP-IMP-0049-W0",
-      "verification_status": "NOT_STARTED",
-      "verification_evidence": [],
-      "independent_review_ids": [],
+      "verification_status": "PASS",
+      "verification_evidence": [
+        {
+          "kind": "QA_VERIFICATION",
+          "verdict": "PASS",
+          "reviewed_sha": "9231070568247d5d077421db0053d27481450f57",
+          "reviewer_agent_id": "68a835d6-e39f-4869-8190-bf9146aea8a0",
+          "multica_issue_key": "PAND-84",
+          "multica_comment_id": "01a2705c-a5bf-70c6-a691-9e63728b6eb6",
+          "verdict_sha256": "76ee2de51912864861711ab0848af90713084eebb462d6d934a62220d7b62ed6"
+        }
+      ],
+      "independent_review_ids": [
+        "REV-TP-IMP-0049-CR",
+        "REV-TP-IMP-0049-SA"
+      ],
       "blocker_or_failure": null,
-      "acceptance_authority": null,
-      "accepted_by_role": null,
-      "accepted_comment_id": null,
+      "acceptance_authority": "DELEGATED_ENGINEERING_TEAM_DEC_105",
+      "accepted_by_role": "Tech Lead",
+      "accepted_comment_id": "01a27061-0556-729d-9c85-5bbc4173f472",
       "founder_final_acceptance": false,
       "w6_production_runtime_certified": false,
       "feature_count": 0,
@@ -128,11 +141,11 @@
       "dependencies": [
         "TP-IMP-0049"
       ],
-      "lifecycle_state": "AUTHORIZED_BLOCKED_ON_DEPS",
+      "lifecycle_state": "READY_FOR_EXECUTION",
       "attempt": 0,
       "multica_issue_key": null,
       "multica_issue_id": null,
-      "starting_checkpoint_sha": null,
+      "starting_checkpoint_sha": "9231070568247d5d077421db0053d27481450f57",
       "implementation_sha": null,
       "qualified_sha": null,
       "implementer_agent_id": null,

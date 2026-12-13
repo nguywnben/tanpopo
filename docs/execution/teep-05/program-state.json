@@ -43,11 +43,7 @@
     "qualified_at_utc": "2026-12-13T13:34:06Z",
     "qualified_by": "Tech Lead"
   },
-  "active_writer_grant": {
-    "unit_id": "TP-IMP-0049",
-    "writer_agent_id": "4e5d6e08-6e28-4c49-b17a-c10a8b58fb96",
-    "grant_id": "grant-TP-IMP-0049-W0"
-  },
+  "active_writer_grant": null,
   "cumulative_integration_pr": {
     "number": 55,
     "url": "https://github.com/nguywnben/tanpopo/pull/55",
@@ -77,8 +73,8 @@
     "ac_wave_gate_qualified": 0,
     "ac_w6_enterprise_certified": 0,
     "authorized_ctv_implementing_total": 61,
-    "ctv_unit_verified": 0,
-    "ctv_integration_verified": 0,
+    "ctv_unit_verified": 10,
+    "ctv_integration_verified": 10,
     "ctv_wave_gate_qualified": 0,
     "ctv_w6_enterprise_certified": 0,
     "epistemic_note": "W0-W5 tracks unit, integration, and QA wave-gate qualification only; ac_w6_enterprise_certified and ctv_w6_enterprise_certified MUST remain 0 until Wave W6 (TP-IMP-0111/0112) under separate Founder authorization."
