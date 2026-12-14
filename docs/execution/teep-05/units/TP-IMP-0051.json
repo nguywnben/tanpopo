@@ -36,7 +36,16 @@
   "verification_status": "NOT_STARTED",
   "verification_evidence": [],
   "independent_review_ids": [],
-  "path_refinements": [],
+  "path_refinements": [
+    {
+      "unit_id": "TP-IMP-0051",
+      "approved_by": "Tech Lead",
+      "reason": "Caps-only CI timeout remedy under Tech Lead Ruling 2 (2026-12-14): Stage 2 on frozen head f6bc3d82 timeout-cancelled four consecutive attempts at the 20m job cap with postgres ok and vault/snapshot panic timeouts under runner load. Raise Stage 1 timeout-minutes 25->40 and Stage 2 20->45 and add -timeout 30m to the 10 multi-package go test invocations in .github/workflows/ci.yml. Timeouts only: every package, check name, and coverage floor (90.0/85.0) unchanged; a hung package still panics at the raised 30m bound. No check weakened, no package skipped.",
+      "paths": [
+        ".github/workflows/ci.yml"
+      ]
+    }
+  ],
   "migration_refinements": [],
   "blocker_or_failure": null,
   "acceptance_authority": null,
