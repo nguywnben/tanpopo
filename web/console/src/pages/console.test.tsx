@@ -12,7 +12,7 @@ import {OverviewPage} from './overview/OverviewPage';
 import {PlaygroundPage} from './playground/PlaygroundPage';
 import {SetupPage} from './setup/SetupPage';
 import {SelectField, formatMicroUSD} from '../ui/primitives';
-import {MultiSelectField} from '../ui/MultiSelectField';
+import {MultiSelectField} from '../ui/primitives/MultiSelectField';
 
 function jsonResponse(body: unknown, status = 200, headers: Record<string, string> = {}) {
   return new Response(JSON.stringify(body), {

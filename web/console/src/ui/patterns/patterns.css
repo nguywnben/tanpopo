@@ -1,0 +1,131 @@
+/*
+ * Layer 4 operational patterns. Semantic `--tp-*` tokens only.
+ */
+@layer components {
+  .tp-workspace-shell {
+    display: flex;
+    min-height: 100dvh;
+  }
+
+  .tp-workspace-nav {
+    flex: none;
+  }
+
+  .tp-workspace-main {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .tp-skip-link {
+    position: absolute;
+    left: var(--tp-space-2);
+    top: var(--tp-space-2);
+    z-index: var(--tp-z-toast);
+    padding: var(--tp-space-2) var(--tp-space-3);
+    border-radius: var(--tp-radius-sm);
+    background: var(--tp-surface-overlay);
+    color: var(--tp-text-primary);
+  }
+
+  .tp-scope-switcher {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--tp-space-2);
+    align-items: end;
+  }
+
+  .tp-pico-amount {
+    font-family: var(--tp-font-mono);
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+
+  .tp-trace-waterfall {
+    display: flex;
+    flex-direction: column;
+    gap: var(--tp-space-1);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .tp-trace-stage {
+    display: grid;
+    grid-template-columns: minmax(8rem, 14rem) 1fr auto;
+    gap: var(--tp-space-2);
+    align-items: center;
+    min-height: 24px;
+  }
+
+  .tp-trace-bar-track {
+    height: 10px;
+    border-radius: var(--tp-radius-sm);
+    background: var(--tp-surface-sunken);
+    overflow: hidden;
+  }
+
+  .tp-trace-bar {
+    height: 100%;
+    background: var(--tp-action-primary-bg);
+  }
+
+  .tp-trace-duration {
+    font-family: var(--tp-font-mono);
+    font-variant-numeric: tabular-nums;
+    color: var(--tp-text-secondary);
+  }
+
+  @media (max-width: 767px) {
+    .tp-trace-stage {
+      grid-template-columns: 1fr auto;
+    }
+
+    .tp-trace-bar-track {
+      grid-column: 1 / -1;
+    }
+  }
+
+  .tp-diff-viewer {
+    display: grid;
+    gap: var(--tp-space-3);
+  }
+
+  @media (min-width: 768px) {
+    .tp-diff-viewer {
+      grid-template-columns: 1fr 1fr;
+    }
+  }
+
+  .tp-diff-pane {
+    min-width: 0;
+  }
+
+  .tp-topology-layers {
+    display: flex;
+    flex-direction: column;
+    gap: var(--tp-space-3);
+  }
+
+  .tp-topology-node-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--tp-space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .tp-topology-node {
+    padding: var(--tp-space-2) var(--tp-space-3);
+    border: 1px solid var(--tp-border-default);
+    border-radius: var(--tp-radius-md);
+    background: var(--tp-surface-raised);
+    color: var(--tp-text-primary);
+  }
+
+  .tp-chart-svg {
+    width: 100%;
+    height: auto;
+    color: var(--tp-action-primary-bg);
+  }
+}

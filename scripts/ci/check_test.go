@@ -493,14 +493,25 @@ func TestOpenapiRouterParityGate(t *testing.T) {
 }
 
 func TestStagedGatesReportInactive(t *testing.T) {
-	for _, args := range [][]string{{"--db-parity"}, {"--tds-boundaries"}} {
-		var out, errBuf bytes.Buffer
-		if code := runCLI(args, &out, &errBuf); code == 0 {
-			t.Fatalf("staged gate %v exited 0 (vacuous pass), want fail-closed non-zero", args)
-		}
-		if !strings.Contains(errBuf.String(), "STAGED-INACTIVE") {
-			t.Fatalf("staged gate %v stderr %q missing STAGED-INACTIVE", args, errBuf.String())
-		}
+	// --db-parity stays staged-inactive until TP-IMP-0051. The
+	// --tds-boundaries gate activated in TP-IMP-0055: it must fail
+	// closed on a missing console tree but never report STAGED-INACTIVE,
+	// and it passes on the actual workspace (TestActualWorkspacePassesAllChecks).
+	var out, errBuf bytes.Buffer
+	if code := runCLI([]string{"--db-parity"}, &out, &errBuf); code == 0 {
+		t.Fatalf("staged gate [--db-parity] exited 0 (vacuous pass), want fail-closed non-zero")
+	}
+	if !strings.Contains(errBuf.String(), "STAGED-INACTIVE") {
+		t.Fatalf("staged gate [--db-parity] stderr %q missing STAGED-INACTIVE", errBuf.String())
+	}
+
+	out.Reset()
+	errBuf.Reset()
+	if code := runCLI([]string{"--tds-boundaries"}, &out, &errBuf); code == 0 {
+		t.Fatalf("active gate [--tds-boundaries] on missing console tree exited 0, want fail-closed non-zero")
+	}
+	if strings.Contains(errBuf.String(), "STAGED-INACTIVE") {
+		t.Fatalf("active gate [--tds-boundaries] stderr %q must not report STAGED-INACTIVE after TP-IMP-0055 activation", errBuf.String())
 	}
 }
 
