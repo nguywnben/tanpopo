@@ -13,9 +13,75 @@
       "from_state": "READY_FOR_EXECUTION",
       "to_state": "IMPLEMENTATION_IN_PROGRESS",
       "commit_sha": "86e7579535eaf7848d13dd01ba65ad89ad926a62"
+    },
+    {
+      "unit_id": "TP-IMP-0051",
+      "from_state": "IMPLEMENTATION_IN_PROGRESS",
+      "to_state": "IMPLEMENTATION_COMPLETED",
+      "commit_sha": "80228a74e310332b91b91df88ef2cc9a6a490d0d"
+    },
+    {
+      "unit_id": "TP-IMP-0051",
+      "from_state": "IMPLEMENTATION_COMPLETED",
+      "to_state": "VERIFICATION_PENDING",
+      "commit_sha": "80228a74e310332b91b91df88ef2cc9a6a490d0d"
+    },
+    {
+      "unit_id": "TP-IMP-0051",
+      "from_state": "VERIFICATION_PENDING",
+      "to_state": "INDEPENDENT_REVIEW_PENDING",
+      "commit_sha": "80228a74e310332b91b91df88ef2cc9a6a490d0d"
+    },
+    {
+      "unit_id": "TP-IMP-0051",
+      "from_state": "INDEPENDENT_REVIEW_PENDING",
+      "to_state": "TECHNICALLY_ACCEPTED_DELEGATED",
+      "commit_sha": "80228a74e310332b91b91df88ef2cc9a6a490d0d"
     }
   ],
-  "reviews": [],
-  "findings": [],
+  "reviews": [
+    {
+      "review_id": "REV-TP-IMP-0051-CR",
+      "unit_id": "TP-IMP-0051",
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "verdict": "APPROVE",
+      "reviewed_sha": "80228a74e310332b91b91df88ef2cc9a6a490d0d",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-90",
+      "multica_comment_id": "01a2757c-3c1b-77cc-b73a-290dfbf1913d",
+      "verdict_sha256": "53c234ec4d725c89877e1a4f29a80ff328e6cb31acfc8b4a3f0c940c0a66b8c1",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TP-IMP-0051-SA",
+      "unit_id": "TP-IMP-0051",
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "verdict": "APPROVE",
+      "reviewed_sha": "80228a74e310332b91b91df88ef2cc9a6a490d0d",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-90",
+      "multica_comment_id": "01a2757a-b806-7674-9627-76c7c71e2708",
+      "verdict_sha256": "b65dba8ae62e779aa31558a4816e288e8fd380f8817812263ef9d87fe1239f9f",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    }
+  ],
+  "findings": [
+    {
+      "unit_id": "TP-IMP-0051",
+      "finding_id": "TP-IMP-0051-RESIDUAL-MEDIUM3",
+      "severity": "NON_BLOCKING_RESIDUAL",
+      "summary": "MEDIUM-3 residual accepted by Security Auditor: config_changelog operator fence is scoped TO the three serving roles (dp/tenant/ops) with Go-asserted app.is_instance_operator under the RC9/TP-IMP-0050 fence trust model; a compromised serving-pool session asserting the operator GUC can cross orgs on config_changelog only (table grants fence every other table). Hardening option: move tenancy changelog append to ops pool and narrow fence. Non-blocking per SA re-gate APPROVE on 80228a74."
+    },
+    {
+      "unit_id": "TP-IMP-0051",
+      "finding_id": "TP-IMP-0051-OPTIONAL-FIXTURE-DRIFT",
+      "severity": "NON_BLOCKING_OPTIONAL",
+      "summary": "Code Reviewer optional: db/spec-check/postgres_schema.sql ops-policy lines still show target form (cp_ops_app only, system_principal_tx) while shipped 0011 uses serving-roles + is_instance_operator and adds hybrid_owner_access; column parity unaffected (129 tables/1776 columns live-pinned). Align fixture or annotate deviation in a later unit. Non-blocking per CR re-gate APPROVE on 80228a74."
+    }
+  ],
   "wave_gate": null
 }
