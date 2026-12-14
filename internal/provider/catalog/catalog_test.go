@@ -1206,6 +1206,14 @@ adapter:
 	if _, err := h.repo.ResolveConnectionPolicy(h.ctx, orgA, validConn.ID); err != nil {
 		t.Fatalf("expected resolution to stay healthy after rejected corruption, got %v", err)
 	}
+	// Wrong-shape valid JSON ('"x"' where a CIDR array is expected) passes
+	// the DB CHECK but must still fail closed at the app decode layer.
+	if _, err := h.store.RawDB().ExecContext(h.ctx, `UPDATE provider_connections SET allowed_cidrs_json = '"x"' WHERE id = ?`, validConn.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.repo.ResolveConnectionPolicy(h.ctx, orgA, validConn.ID); !errors.Is(err, port.ErrInvalidInput) {
+		t.Fatalf("expected fail-closed ErrInvalidInput on wrong-shape allowed_cidrs_json, got %v", err)
+	}
 	if _, err := h.store.RawDB().ExecContext(h.ctx, `UPDATE provider_connections SET allowed_cidrs_json = '[]' WHERE id = ?`, validConn.ID); err != nil {
 		t.Fatal(err)
 	}

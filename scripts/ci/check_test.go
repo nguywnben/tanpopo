@@ -532,7 +532,7 @@ func TestTdsBoundariesNegativeCases(t *testing.T) {
 	}
 }
 
-func TestStagedGatesReportInactive(t *testing.T) {
+func TestActiveGatesFailClosedOnMissingTree(t *testing.T) {
 	// Both formerly staged gates are now active: --db-parity activated in
 	// TP-IMP-0051 and --tds-boundaries in TP-IMP-0055. Each must fail
 	// closed on a missing tree but never report STAGED-INACTIVE, and each

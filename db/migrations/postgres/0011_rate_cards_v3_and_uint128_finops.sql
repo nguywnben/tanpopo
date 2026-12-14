@@ -102,6 +102,7 @@ BEGIN
     RETURN NEW;
 END;
 $$;
+REVOKE ALL ON FUNCTION tanpopo.tanpopo_derive_budget_ledgers_picos() FROM PUBLIC;
 DROP TRIGGER IF EXISTS trg_budget_ledgers_derive_picos ON budget_ledgers;
 CREATE TRIGGER trg_budget_ledgers_derive_picos BEFORE INSERT OR UPDATE OF hard_limit_micros, hard_limit_pico_rem, hard_limit_picos, negative_carryover_micros, negative_carryover_pico_rem, negative_carryover_picos, reserved_hold_micros, reserved_hold_pico_rem, reserved_hold_picos, settled_actual_pico_rem, settled_actual_picos, settled_estimated_micros, settled_estimated_pico_rem, settled_estimated_picos, settled_exact_micros ON budget_ledgers
 FOR EACH ROW EXECUTE FUNCTION tanpopo.tanpopo_derive_budget_ledgers_picos();
@@ -133,6 +134,7 @@ BEGIN
     RETURN NEW;
 END;
 $$;
+REVOKE ALL ON FUNCTION tanpopo.tanpopo_derive_budget_reservations_picos() FROM PUBLIC;
 DROP TRIGGER IF EXISTS trg_budget_reservations_derive_picos ON budget_reservations;
 CREATE TRIGGER trg_budget_reservations_derive_picos BEFORE INSERT OR UPDATE OF hold_micros, hold_pico_rem, hold_picos ON budget_reservations
 FOR EACH ROW EXECUTE FUNCTION tanpopo.tanpopo_derive_budget_reservations_picos();
@@ -158,6 +160,7 @@ BEGIN
     RETURN NEW;
 END;
 $$;
+REVOKE ALL ON FUNCTION tanpopo.tanpopo_derive_budget_reservation_ledgers_picos() FROM PUBLIC;
 DROP TRIGGER IF EXISTS trg_budget_reservation_ledgers_derive_picos ON budget_reservation_ledgers;
 CREATE TRIGGER trg_budget_reservation_ledgers_derive_picos BEFORE INSERT OR UPDATE OF held_micros, held_pico_rem, held_picos ON budget_reservation_ledgers
 FOR EACH ROW EXECUTE FUNCTION tanpopo.tanpopo_derive_budget_reservation_ledgers_picos();
@@ -188,6 +191,7 @@ BEGIN
     RETURN NEW;
 END;
 $$;
+REVOKE ALL ON FUNCTION tanpopo.tanpopo_derive_usage_settlements_picos() FROM PUBLIC;
 DROP TRIGGER IF EXISTS trg_usage_settlements_derive_picos ON usage_settlements;
 CREATE TRIGGER trg_usage_settlements_derive_picos BEFORE INSERT OR UPDATE OF total_cost_micros, total_cost_pico_rem, total_cost_picos ON usage_settlements
 FOR EACH ROW EXECUTE FUNCTION tanpopo.tanpopo_derive_usage_settlements_picos();
@@ -221,6 +225,7 @@ BEGIN
     RETURN NEW;
 END;
 $$;
+REVOKE ALL ON FUNCTION tanpopo.tanpopo_derive_usage_rollups_hourly_picos() FROM PUBLIC;
 DROP TRIGGER IF EXISTS trg_usage_rollups_hourly_derive_picos ON usage_rollups_hourly;
 CREATE TRIGGER trg_usage_rollups_hourly_derive_picos BEFORE INSERT OR UPDATE OF estimated_micro_usd, estimated_pico_rem, estimated_picos, exact_micro_usd, exact_pico_rem, exact_picos ON usage_rollups_hourly
 FOR EACH ROW EXECUTE FUNCTION tanpopo.tanpopo_derive_usage_rollups_hourly_picos();
@@ -244,6 +249,7 @@ BEGIN
     RETURN NEW;
 END;
 $$;
+REVOKE ALL ON FUNCTION tanpopo.tanpopo_derive_valkey_hold_checkpoints_picos() FROM PUBLIC;
 DROP TRIGGER IF EXISTS trg_valkey_hold_checkpoints_derive_picos ON valkey_hold_checkpoints;
 CREATE TRIGGER trg_valkey_hold_checkpoints_derive_picos BEFORE INSERT OR UPDATE OF active_hold_micro_usd, active_hold_pico_rem, active_hold_picos ON valkey_hold_checkpoints
 FOR EACH ROW EXECUTE FUNCTION tanpopo.tanpopo_derive_valkey_hold_checkpoints_picos();

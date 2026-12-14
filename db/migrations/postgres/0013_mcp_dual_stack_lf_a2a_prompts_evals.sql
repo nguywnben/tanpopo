@@ -38,6 +38,7 @@ BEGIN
     RETURN NEW;
 END;
 $$;
+REVOKE ALL ON FUNCTION tanpopo.tanpopo_derive_a2a_tasks_picos() FROM PUBLIC;
 DROP TRIGGER IF EXISTS trg_a2a_tasks_derive_picos ON a2a_tasks;
 CREATE TRIGGER trg_a2a_tasks_derive_picos BEFORE INSERT OR UPDATE OF settled_cost_micros, settled_cost_pico_rem, settled_cost_picos, sub_budget_cap_micros, sub_budget_cap_pico_rem, sub_budget_cap_picos ON a2a_tasks
 FOR EACH ROW EXECUTE FUNCTION tanpopo.tanpopo_derive_a2a_tasks_picos();

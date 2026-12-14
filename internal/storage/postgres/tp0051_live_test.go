@@ -112,7 +112,15 @@ func tp0051ParsePGFixtureColumns(t *testing.T) map[string][]string {
 		if len(name) > 8 {
 			suf := name[len(name)-8:]
 			if suf[0] == '_' && suf[5] == '_' {
-				isChild = true
+				isDigits := func(x string) bool {
+					for _, c := range x {
+						if c < '0' || c > '9' {
+							return false
+						}
+					}
+					return true
+				}
+				isChild = isDigits(suf[1:5]) && isDigits(suf[6:8])
 			}
 		}
 		open := strings.Index(rest, "(")
