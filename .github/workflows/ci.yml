@@ -91,7 +91,7 @@ jobs:
     name: Stage 1 — Pure-Go Build & Small Tests (${{ matrix.os }})
     needs: stage0-contract-floor-supply-chain
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
@@ -177,7 +177,7 @@ jobs:
           CGO_ENABLED=0 go test -timeout 30m -v -short ./...
           CGO_ENABLED=0 go test -v -count=3 ./internal/testkit/...
           CGO_ENABLED=0 go run ./cmd/tanpopo --version
-          go test -timeout 30m -v -race -short ./...
+          go test -timeout 60m -v -race -short ./...
           go test -v -race -count=3 -coverprofile=/tmp/testkit-linux.cov ./internal/testkit/...
           TOTAL_COV=$(go tool cover -func=/tmp/testkit-linux.cov | awk '/^total:/ {print $NF}' | tr -d '%')
           echo "Linux -race -count=3 ./internal/testkit/... statement coverage: ${TOTAL_COV}%"
@@ -224,7 +224,7 @@ jobs:
         if: matrix.os == 'macos-15'
         run: |
           set -euo pipefail
-          go test -timeout 30m -v -race -short ./...
+          go test -timeout 60m -v -race -short ./...
           go test -v -race -count=3 -coverprofile=/tmp/testkit-macos.cov ./internal/testkit/...
           TOTAL_COV=$(go tool cover -func=/tmp/testkit-macos.cov | awk '/^total:/ {print $NF}' | tr -d '%')
           echo "macOS -race -count=3 ./internal/testkit/... statement coverage: ${TOTAL_COV}%"

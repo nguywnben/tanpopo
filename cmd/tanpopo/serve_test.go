@@ -445,7 +445,7 @@ func TestDataPlaneRoleDoesNotMountControlPlaneOrMintBootstrapToken(t *testing.T)
 		}
 	}()
 
-	deadline := time.Now().Add(30 * time.Second)
+	deadline := time.Now().Add(110 * time.Second)
 	ready := false
 	for time.Now().Before(deadline) {
 		if _, err := os.Stat(readyPath); err == nil {

@@ -129,6 +129,14 @@
       "paths": [
         "scripts/ci/check_test.go"
       ]
+    },
+    {
+      "unit_id": "TP-IMP-0051",
+      "approved_by": "Tech Lead",
+      "reason": "Test-only shutdown-wait extension under Tech Lead package-level remedy ruling (2026-12-14, Stage 1 failure evidence run 49362081849): TestDataPlaneRoleDoesNotMountControlPlaneOrMintBootstrapToken expired its 40s shutdown-check wait under runner load (serve_test.go:475). Extend the ready-marker poll deadline 30s->110s so total wait is 40s->120s including the existing 10s tail; same condition and same failure paths, no assertion condition changed, no check weakened.",
+      "paths": [
+        "cmd/tanpopo/serve_test.go"
+      ]
     }
   ],
   "migration_refinements": [],
