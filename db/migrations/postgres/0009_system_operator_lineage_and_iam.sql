@@ -27,6 +27,10 @@ ALTER TABLE principals ADD COLUMN idp_federation_id VARCHAR(40);
 ALTER TABLE principals ADD COLUMN scim_external_id VARCHAR(128);
 ALTER TABLE principals ADD COLUMN mfa_required BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE principals ADD COLUMN password_must_rotate BOOLEAN NOT NULL DEFAULT FALSE;
+-- Backfill under DISABLED row security: FORCE RLS would filter the UPDATE
+-- to zero rows for an unfenced owner/migrator session (legacy upgrades run
+-- as table owner; see 0008 header). Re-enabled with FORCE below.
+ALTER TABLE principals DISABLE ROW LEVEL SECURITY;
 UPDATE principals SET scope_kind = 'SYSTEM', org_key = '__SYSTEM__' WHERE org_id IS NULL;
 UPDATE principals SET scope_kind = 'TENANT', org_key = org_id WHERE org_id IS NOT NULL;
 DO $tanpopo_dropchecks$
@@ -60,6 +64,7 @@ ALTER TABLE role_bindings ADD COLUMN org_key VARCHAR(40) NOT NULL DEFAULT '__SYS
 ALTER TABLE role_bindings ADD COLUMN scope_kind VARCHAR(16) NOT NULL DEFAULT 'TENANT' CHECK (scope_kind IN ('TENANT', 'SYSTEM'));
 ALTER TABLE role_bindings ALTER COLUMN scope_id TYPE VARCHAR(128);
 ALTER TABLE role_bindings DROP CONSTRAINT IF EXISTS role_bindings_check;
+ALTER TABLE role_bindings DISABLE ROW LEVEL SECURITY;
 UPDATE role_bindings rb SET scope_kind = p.scope_kind, org_key = p.org_key, org_id = CASE WHEN rb.scope_type IN ('INSTANCE', 'SYSTEM', 'ENTERPRISE') THEN NULL ELSE p.org_id END
 FROM principals p WHERE p.id = rb.principal_id;
 UPDATE role_bindings rb SET scope_type = 'SYSTEM'
@@ -75,6 +80,13 @@ ALTER TABLE role_bindings ADD CONSTRAINT role_bindings_scope_type_check CHECK (s
 ALTER TABLE role_bindings DROP CONSTRAINT IF EXISTS role_bindings_principal_id_fkey;
 ALTER TABLE role_bindings ADD CONSTRAINT role_bindings_principal_scope_fk FOREIGN KEY (principal_id, scope_kind, org_key) REFERENCES principals (id, scope_kind, org_key) ON DELETE CASCADE;
 ALTER TABLE role_bindings ADD CONSTRAINT role_bindings_principal_scope_role_uq UNIQUE (principal_id, scope_type, scope_id, role_name);
+-- Re-enable enforcement only after composite-FK validation: RI lookups on
+-- principals run under the caller's policies and would false-fail while
+-- FORCE RLS hides referenced rows from an unfenced migration session.
+ALTER TABLE principals ENABLE ROW LEVEL SECURITY;
+ALTER TABLE principals FORCE ROW LEVEL SECURITY;
+ALTER TABLE role_bindings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE role_bindings FORCE ROW LEVEL SECURITY;
 
 CREATE OR REPLACE FUNCTION tanpopo.tanpopo_derive_role_binding_scope()
 RETURNS TRIGGER LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$

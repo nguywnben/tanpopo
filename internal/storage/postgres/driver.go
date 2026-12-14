@@ -411,8 +411,13 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 			// must DROP the invalid index before re-running (documented in
 			// the migration header). The ledger row is written only after
 			// the whole file succeeds, keeping retries resumable.
-			if _, execErr := conn.Conn().PgConn().Exec(ctx, mig.SQL).ReadAll(); execErr != nil {
-				return fmt.Errorf("postgres: apply migration %04d_%s (no-tx): %w", mig.Version, mig.Name, execErr)
+			// Execute statement-by-statement in autocommit: a single simple-
+			// protocol multi-statement string runs in an implicit transaction
+			// block, which CREATE INDEX CONCURRENTLY rejects (SQLSTATE 25001).
+			for i, stmt := range splitSQLStatements(mig.SQL) {
+				if _, execErr := conn.Exec(ctx, stmt); execErr != nil {
+					return fmt.Errorf("postgres: apply migration %04d_%s (no-tx) statement %d: %w", mig.Version, mig.Name, i+1, execErr)
+				}
 			}
 			if _, err := conn.Exec(
 				ctx,
@@ -570,4 +575,120 @@ func (s *Store) WithOperatorTx(ctx context.Context, fn func(tx *sql.Tx) error) e
 		return err
 	}
 	return tx.Commit()
+}
+
+// splitSQLStatements splits a PostgreSQL script into top-level statements
+// for autocommit execution (TP-IMP-0050 no-tx migrations). The scanner is
+// aware of single-quoted strings (including E” escapes), line and (nested)
+// block comments, and dollar-quoted bodies ($$...$$, $tag$...$tag$), while
+// positional parameters ($1) are not mistaken for quote openers. Semicolons
+// inside any quoted/comment region do not split. Returned statements keep
+// their terminating semicolons; whitespace-only fragments are dropped.
+func splitSQLStatements(script string) []string {
+	var out []string
+	start := 0
+	i := 0
+	n := len(script)
+	for i < n {
+		c := script[i]
+		switch {
+		case c == '\'':
+			// Determine E'' escape-string mode: preceding E/e token.
+			escape := false
+			j := i - 1
+			for j >= 0 && (script[j] == ' ' || script[j] == '\t' || script[j] == '\n') {
+				j--
+			}
+			if j >= 0 && (script[j] == 'E' || script[j] == 'e') && (j == 0 || !isSQLIdentByte(script[j-1])) {
+				escape = true
+			}
+			i++
+			for i < n {
+				if escape && script[i] == '\\' {
+					i += 2
+					continue
+				}
+				if script[i] == '\'' {
+					if i+1 < n && script[i+1] == '\'' {
+						i += 2
+						continue
+					}
+					i++
+					break
+				}
+				i++
+			}
+		case c == '-' && i+1 < n && script[i+1] == '-':
+			for i < n && script[i] != '\n' {
+				i++
+			}
+		case c == '/' && i+1 < n && script[i+1] == '*':
+			depth := 0
+			for i < n {
+				if script[i] == '/' && i+1 < n && script[i+1] == '*' {
+					depth++
+					i += 2
+					continue
+				}
+				if script[i] == '*' && i+1 < n && script[i+1] == '/' {
+					depth--
+					i += 2
+					if depth == 0 {
+						break
+					}
+					continue
+				}
+				i++
+			}
+		case c == '$':
+			tag, ok := scanDollarTag(script, i)
+			if !ok {
+				i++
+				continue
+			}
+			end := strings.Index(script[i+len(tag):], tag)
+			if end < 0 {
+				i = n
+				break
+			}
+			i += len(tag) + end + len(tag)
+		case c == ';':
+			stmt := strings.TrimSpace(script[start : i+1])
+			if stmt != "" && stmt != ";" {
+				out = append(out, stmt)
+			}
+			i++
+			start = i
+		default:
+			i++
+		}
+	}
+	if tail := strings.TrimSpace(script[start:]); tail != "" {
+		out = append(out, tail)
+	}
+	return out
+}
+
+func isSQLIdentByte(c byte) bool {
+	return c == '_' || (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+}
+
+// scanDollarTag returns the dollar-quote tag starting at i (e.g. "$$" or
+// "$fn$"), or false when the $ introduces a positional parameter ($1) or
+// plain text.
+func scanDollarTag(s string, i int) (string, bool) {
+	j := i + 1
+	if j < len(s) && s[j] == '$' {
+		return "$$", true
+	}
+	if j >= len(s) || !(s[j] == '_' || (s[j] >= 'a' && s[j] <= 'z') || (s[j] >= 'A' && s[j] <= 'Z')) {
+		return "", false
+	}
+	for j < len(s) && isSQLIdentByte(s[j]) {
+		j++
+	}
+	if j < len(s) && s[j] == '$' {
+		return s[i : j+1], true
+	}
+	return "", false
 }

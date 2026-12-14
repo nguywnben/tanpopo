@@ -34,6 +34,7 @@ ALTER TABLE organizations ADD COLUMN compliance_profile VARCHAR(32) NOT NULL DEF
 ALTER TABLE organizations ADD COLUMN retention_config_json JSONB NOT NULL DEFAULT '{}'::jsonb;
 ALTER TABLE organizations ADD COLUMN license_policy_json JSONB NOT NULL DEFAULT '{}'::jsonb;
 ALTER TABLE organizations ADD COLUMN witness_org_digest VARCHAR(80);
+ALTER TABLE organizations DISABLE ROW LEVEL SECURITY;
 UPDATE organizations SET witness_org_digest = 'hmac-sha256:' || pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to('tanpopo:witness:org:v1:' || id, 'UTF8')), 'hex');
 ALTER TABLE organizations ALTER COLUMN witness_org_digest SET NOT NULL;
 ALTER TABLE organizations ADD CONSTRAINT organizations_witness_org_digest_format CHECK (witness_org_digest ~ '^hmac-sha256:[0-9a-f]{64}$');
@@ -54,10 +55,15 @@ ALTER TABLE projects ADD CONSTRAINT projects_status_check CHECK (status IN ('PRO
 ALTER TABLE projects ADD COLUMN allow_stateful_threads BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE projects ADD COLUMN default_thread_ttl_ms BIGINT NOT NULL DEFAULT 86400000 CHECK (default_thread_ttl_ms >= 60000);
 ALTER TABLE projects ADD COLUMN witness_project_digest VARCHAR(80);
+ALTER TABLE projects DISABLE ROW LEVEL SECURITY;
 UPDATE projects SET witness_project_digest = 'hmac-sha256:' || pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to('tanpopo:witness:project:v1:' || org_id || ':' || id, 'UTF8')), 'hex');
 ALTER TABLE projects ALTER COLUMN witness_project_digest SET NOT NULL;
 ALTER TABLE projects ADD CONSTRAINT projects_witness_project_digest_format CHECK (witness_project_digest ~ '^hmac-sha256:[0-9a-f]{64}$');
 ALTER TABLE projects ADD CONSTRAINT projects_witness_project_digest_uq UNIQUE (witness_project_digest);
+ALTER TABLE organizations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE organizations FORCE ROW LEVEL SECURITY;
+ALTER TABLE projects ENABLE ROW LEVEL SECURITY;
+ALTER TABLE projects FORCE ROW LEVEL SECURITY;
 
 CREATE OR REPLACE FUNCTION tanpopo.tanpopo_enforce_org_witness_digest_immutable()
 RETURNS TRIGGER LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$

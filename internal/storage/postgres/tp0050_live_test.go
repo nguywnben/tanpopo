@@ -145,23 +145,26 @@ func TestTP0050LiveBootstrapPoolsDefinersAndRLS(t *testing.T) {
 		t.Fatalf("fresh schema shape: tanpopo=%d public=%d, want >=80/0", tanpopoTables, publicTables)
 	}
 
-	// Seed tenant + system principals and two KEK-bound DEKs as migrator
-	// under the maintenance fence.
-	seed := func(t *testing.T, db *sql.DB) {
+	// Seed tenant + system principals and a KEK-bound DEK as superuser
+	// (runtime keeps RC9 policies for existing tables until TP-IMP-0051
+	// adopts target policies; the migrator has no maintenance policy on
+	// organizations yet, so the CTV-SEC-04 unfenced-invisibility half is
+	// asserted via the migrator read below instead).
+	seed := func(t *testing.T, superDB *sql.DB) {
 		t.Helper()
-		conn, err := db.Conn(ctx)
+		conn, err := superDB.Conn(ctx)
 		if err != nil {
 			t.Fatalf("seed conn: %v", err)
 		}
 		defer func() { _ = conn.Close() }()
-		if _, err := conn.ExecContext(ctx, `SELECT set_config('app.migration_tx', 'on', false)`); err != nil {
-			t.Fatalf("seed fence: %v", err)
+		if _, err := conn.ExecContext(ctx, `SET search_path = tanpopo, pg_catalog`); err != nil {
+			t.Fatalf("seed search_path: %v", err)
 		}
 		stmts := []string{
-			`INSERT INTO organizations (id, slug, display_name, status, min_plugin_trust, require_four_eyes_approval, version, created_at_ms, updated_at_ms)
-			 VALUES ('org_test1', 'tp0050', 'TP0050', 'ACTIVE', 'ANY_APPROVED', false, 1, 1700000000000, 1700000000000)`,
-			`INSERT INTO projects (id, org_id, slug, display_name, status, version, created_at_ms, updated_at_ms)
-			 VALUES ('prj_test1', 'org_test1', 'tp0050', 'TP0050 Proj', 'ACTIVE', 1, 1700000000000, 1700000000000)`,
+			fmt.Sprintf(`INSERT INTO organizations (id, slug, display_name, status, min_plugin_trust, require_four_eyes_approval, witness_org_digest, version, created_at_ms, updated_at_ms)
+			 VALUES ('org_test1', 'tp0050', 'TP0050', 'ACTIVE', 'ANY_APPROVED', false, '%s', 1, 1700000000000, 1700000000000)`, port.WitnessOrgDigest("org_test1")),
+			fmt.Sprintf(`INSERT INTO projects (id, org_id, slug, display_name, status, enforced_region, witness_project_digest, version, created_at_ms, updated_at_ms)
+			 VALUES ('prj_test1', 'org_test1', 'tp0050', 'TP0050 Proj', 'ACTIVE', NULL, '%s', 1, 1700000000000, 1700000000000)`, port.WitnessProjectDigest("org_test1", "prj_test1")),
 			`INSERT INTO principals (id, org_id, kind, email_or_sub, status, version, created_at_ms, updated_at_ms)
 			 VALUES ('prc_tenant1', 'org_test1', 'HUMAN_LOCAL', 'tenant@example.com', 'ACTIVE', 1, 1700000000000, 1700000000000)`,
 			`INSERT INTO principals (id, org_id, kind, email_or_sub, status, version, created_at_ms, updated_at_ms)
@@ -175,7 +178,12 @@ func TestTP0050LiveBootstrapPoolsDefinersAndRLS(t *testing.T) {
 			}
 		}
 	}
-	seed(t, migrator.DB())
+	superDB := tp0050AdminDB(t, func() string {
+		u, _ := url.Parse(adminDSN)
+		u.Path = "/" + dbName
+		return u.String()
+	}())
+	seed(t, superDB)
 
 	// CTV-SEC-04: migrator without the fence sees zero tenant rows.
 	var visible int
@@ -195,7 +203,9 @@ func TestTP0050LiveBootstrapPoolsDefinersAndRLS(t *testing.T) {
 	if err != nil {
 		t.Fatalf("OpenPools: %v", err)
 	}
-	defer func() { _ = pools.Close() }()
+	// Registered BEFORE poolDB checkouts below so LIFO cleanup returns the
+	// checked-out connections first; a deferred pool Close would deadlock.
+	t.Cleanup(func() { _ = pools.Close() })
 
 	// Wrong-role DSN fails closed.
 	_, err = postgres.OpenPools(ctx, postgres.PoolsOptions{
@@ -282,11 +292,6 @@ func TestTP0050LiveBootstrapPoolsDefinersAndRLS(t *testing.T) {
 
 	// CTV-SEC-02 (PG): cross-scope token binding fails the composite FK;
 	// the matching tenant binding succeeds (superuser conn, fresh DB).
-	superDB := tp0050AdminDB(t, func() string {
-		u, _ := url.Parse(adminDSN)
-		u.Path = "/" + dbName
-		return u.String()
-	}())
 	now := time.Now().UTC().UnixMilli()
 	tokenSQL := `INSERT INTO tanpopo.admin_api_tokens (id, org_id, org_key, principal_id, scope_kind, token_kind, name, token_prefix, last_four, token_sha256, expires_at_ms, created_at_ms, updated_at_ms)
 		VALUES ($1, 'org_test1', 'org_test1', $2, 'TENANT', 'PAT', 't', $3, '1234', $4, $5, $5, $5)`
@@ -353,14 +358,13 @@ func TestTP0050LiveBootstrapPoolsDefinersAndRLS(t *testing.T) {
 		"tanpopo_finalize_tombstone_witness_sync",
 	}
 	for _, name := range definers {
-		var cfg []string
+		var joined string
 		if err := superDB.QueryRowContext(ctx,
-			`SELECT COALESCE(p.proconfig, '{}') FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'tanpopo' AND p.proname = $1 LIMIT 1`, name).Scan(&cfg); err != nil {
+			`SELECT array_to_string(COALESCE(p.proconfig, ARRAY[]::text[]), ';') FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'tanpopo' AND p.proname = $1 LIMIT 1`, name).Scan(&joined); err != nil {
 			t.Fatalf("definer %s proconfig: %v", name, err)
 		}
-		joined := strings.Join(cfg, ";")
 		if !strings.Contains(joined, "lock_timeout=2000ms") || !strings.Contains(joined, "statement_timeout=5000ms") {
-			t.Fatalf("definer %s missing kernel timeouts: %v", name, cfg)
+			t.Fatalf("definer %s missing kernel timeouts: %s", name, joined)
 		}
 	}
 
@@ -440,8 +444,10 @@ END $$`); err != nil {
 	if err != nil {
 		t.Fatalf("app acquire: %v", err)
 	}
-	defer appConn.Release()
-	defer pool.Close()
+	defer func() {
+		appConn.Release()
+		pool.Close()
+	}()
 	entries, err := fs.ReadDir(postgresmigrations.FS, ".")
 	if err != nil {
 		t.Fatalf("read embed: %v", err)
@@ -465,6 +471,9 @@ END $$`); err != nil {
 		`INSERT INTO public.principals (id, org_id, kind, email_or_sub, status, version, created_at_ms, updated_at_ms) VALUES ('prc_system1', NULL, 'HUMAN_LOCAL', 'root@example.com', 'ACTIVE', 1, 1700000000000, 1700000000000)`,
 		`INSERT INTO public.role_bindings (id, org_id, principal_id, scope_type, scope_id, role_name, version, created_at_ms) VALUES ('rb_owner1', 'org_legacy1', 'prc_tenant1', 'ORG', 'org_legacy1', 'ORG_OWNER', 1, 1700000000000)`,
 		`INSERT INTO public.role_bindings (id, org_id, principal_id, scope_type, scope_id, role_name, version, created_at_ms) VALUES ('rb_oper1', NULL, 'prc_tenant1', 'INSTANCE', 'instance', 'OPERATOR', 1, 1700000000000)`,
+	}
+	if _, err := appConn.Conn().PgConn().Exec(ctx, `SELECT set_config('app.current_org_id', 'org_legacy1', false), set_config('app.is_instance_operator', 'true', false)`).ReadAll(); err != nil {
+		t.Fatalf("legacy seed GUCs: %v", err)
 	}
 	// Legacy ledger rows for 0001..0007 (produced by the RC9 runner shape):
 	// record them so the TP-IMP-0050 runner honours the upgrade path.
@@ -493,8 +502,6 @@ END $$`); err != nil {
 			t.Fatalf("legacy ledger %s: %v", ent.Name(), err)
 		}
 	}
-	appConn.Release()
-	pool.Close()
 
 	// Phase 2: normal Open() upgrade (pinned search_path + legacy detection).
 	st, err := postgres.Open(ctx, postgres.Options{DSN: appDSN, SkipMigrate: false, PartitionLookaheadMonths: -1})
@@ -510,8 +517,13 @@ END $$`); err != nil {
 	if want := port.WitnessOrgDigest("org_legacy1"); org.WitnessOrgDigest != want {
 		t.Fatalf("legacy org digest: got %q want %q", org.WitnessOrgDigest, want)
 	}
+	superDB := tp0050AdminDB(t, func() string {
+		u, _ := url.Parse(adminDSN)
+		u.Path = "/" + dbName
+		return u.String()
+	}())
 	var scopeKind, orgKey string
-	if err := st.DB().QueryRowContext(ctx, `SELECT scope_kind, org_key FROM principals WHERE id = 'prc_system1'`).Scan(&scopeKind, &orgKey); err != nil || scopeKind != "SYSTEM" || orgKey != "__SYSTEM__" {
+	if err := superDB.QueryRowContext(ctx, `SELECT scope_kind, org_key FROM tanpopo.principals WHERE id = 'prc_system1'`).Scan(&scopeKind, &orgKey); err != nil || scopeKind != "SYSTEM" || orgKey != "__SYSTEM__" {
 		t.Fatalf("legacy system principal scope: %q/%q err=%v", scopeKind, orgKey, err)
 	}
 	var modern, legacy int
