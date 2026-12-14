@@ -18,12 +18,38 @@ import (
 type partitionedTableSpec struct {
 	name            string
 	allowSystemExpr bool
+	// grants are the exact per-role child-partition ACLs from the DOC-09
+	// section 3 dictionary (TP-IMP-0051): RW = SELECT/INSERT/UPDATE,
+	// RO = SELECT. Zero-DELETE is invariant: RW_NO_DELETE never includes
+	// DELETE. Roles are granted only when they exist in the cluster
+	// (isolated-schema tests may run before role bootstrap).
+	grants []partitionGrant
 }
 
+type partitionGrant struct {
+	role  string
+	privs string // e.g. "SELECT, INSERT, UPDATE"
+}
+
+var (
+	partitionPrivsRW = "SELECT, INSERT, UPDATE"
+	partitionPrivsRO = "SELECT"
+)
+
 var canonicalPartitionedTables = []partitionedTableSpec{
-	{name: "usage_settlements", allowSystemExpr: false},
-	{name: "request_traces_meta", allowSystemExpr: false},
-	{name: "audit_events", allowSystemExpr: true},
+	{name: "usage_settlements", allowSystemExpr: false, grants: []partitionGrant{
+		{role: "tanpopo_dp_app", privs: partitionPrivsRW},
+		{role: "tanpopo_cp_tenant_app", privs: partitionPrivsRO},
+	}},
+	{name: "request_traces_meta", allowSystemExpr: false, grants: []partitionGrant{
+		{role: "tanpopo_dp_app", privs: partitionPrivsRW},
+		{role: "tanpopo_cp_tenant_app", privs: partitionPrivsRO},
+	}},
+	{name: "audit_events", allowSystemExpr: true, grants: []partitionGrant{
+		{role: "tanpopo_dp_app", privs: partitionPrivsRW},
+		{role: "tanpopo_cp_tenant_app", privs: partitionPrivsRW},
+		{role: "tanpopo_cp_ops_app", privs: partitionPrivsRW},
+	}},
 }
 
 // PartitionManager manages monthly UTC RANGE partitions for usage_settlements,
@@ -65,6 +91,28 @@ func (pm *PartitionManager) EnsureMonth(ctx context.Context, monthTime time.Time
 		return fmt.Errorf("postgres partitions: advisory xact lock: %w", err)
 	}
 
+	// Roles present in this cluster (grants below are emitted only for
+	// existing roles, inside the same DDL transaction as the partition
+	// creation, per DOC-09 section 2.1.3).
+	presentRoles := map[string]bool{}
+	roleRows, err := tx.QueryContext(ctx,
+		`SELECT rolname FROM pg_catalog.pg_roles WHERE rolname IN ('tanpopo_dp_app', 'tanpopo_cp_tenant_app', 'tanpopo_cp_ops_app')`)
+	if err != nil {
+		return fmt.Errorf("postgres partitions: list grant roles: %w", err)
+	}
+	for roleRows.Next() {
+		var rolname string
+		if err := roleRows.Scan(&rolname); err != nil {
+			roleRows.Close()
+			return fmt.Errorf("postgres partitions: scan grant role: %w", err)
+		}
+		presentRoles[rolname] = true
+	}
+	roleRows.Close()
+	if err := roleRows.Err(); err != nil {
+		return fmt.Errorf("postgres partitions: list grant roles: %w", err)
+	}
+
 	for _, tbl := range canonicalPartitionedTables {
 		child := fmt.Sprintf("%s_%s", tbl.name, suffix)
 		createDDL := fmt.Sprintf(
@@ -100,6 +148,23 @@ func (pm *PartitionManager) EnsureMonth(ctx context.Context, monthTime time.Time
 			)
 			if _, err := tx.ExecContext(ctx, policyDDL); err != nil {
 				return fmt.Errorf("postgres partitions: create RLS policy on %s: %w", child, err)
+			}
+		}
+
+		// Exact zero-DELETE child grants (DOC-09 sections 2.1.3/3): no
+		// DELETE privilege is ever emitted for partitioned children, and
+		// PUBLIC holds nothing.
+		quotedChild := pgx.Identifier{child}.Sanitize()
+		if _, err := tx.ExecContext(ctx, fmt.Sprintf(`REVOKE ALL ON TABLE %s FROM PUBLIC`, quotedChild)); err != nil {
+			return fmt.Errorf("postgres partitions: revoke public on %s: %w", child, err)
+		}
+		for _, g := range tbl.grants {
+			if !presentRoles[g.role] {
+				continue
+			}
+			grantDDL := fmt.Sprintf(`GRANT %s ON TABLE %s TO %s`, g.privs, quotedChild, g.role)
+			if _, err := tx.ExecContext(ctx, grantDDL); err != nil {
+				return fmt.Errorf("postgres partitions: grant on %s to %s: %w", child, g.role, err)
 			}
 		}
 	}

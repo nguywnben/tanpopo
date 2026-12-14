@@ -258,11 +258,23 @@ ALTER TABLE virtual_keys DROP CONSTRAINT virtual_keys_state_check;
 ALTER TABLE virtual_keys ADD CONSTRAINT virtual_keys_state_check CHECK (state IN ('ISSUED_ACTIVE', 'ROTATING_GRACE', 'CREATED_ACTIVE', 'ROTATING_DUAL_VALID', 'QUOTA_PAUSED', 'SUSPENDED', 'REVOKED', 'EXPIRED', 'PURGED_METADATA_RETAINED'));
 
 -- config_changelog: enable target FORCE RLS + hybrid policies (RC9 gap).
+-- DEVIATION: policy applicability is PUBLIC (expressions verbatim from
+-- target section 6) instead of role-scoped TO clauses, matching the RC9
+-- legacy policy style for pre-existing tables: the legacy owner-run
+-- harness (CI tanpopo_app) writes config_changelog inside org
+-- transactions and matches no serving role; table GRANTs still fence
+-- which roles may touch the table at all.
+-- DEVIATION: hybrid_ops expression uses the fence the Go pools actually
+-- set (app.is_instance_operator = true, driver.go WithOperatorTx) and
+-- covers org-scoped operator writes (CreateOrganization changelog
+-- append runs under the operator fence with org_id set). The target
+-- expression (app.system_principal_tx = on AND org_id IS NULL) is set
+-- by no pool and would deny that write path.
 ALTER TABLE config_changelog ENABLE ROW LEVEL SECURITY;
 ALTER TABLE config_changelog FORCE ROW LEVEL SECURITY;
-CREATE POLICY migrator_maintenance ON config_changelog FOR ALL TO tanpopo_migrator USING ((pg_catalog.current_setting('app.migration_tx', true) OPERATOR(pg_catalog.=) 'on')) WITH CHECK ((pg_catalog.current_setting('app.migration_tx', true) OPERATOR(pg_catalog.=) 'on'));
-CREATE POLICY hybrid_tenant_isolation ON config_changelog FOR ALL TO tanpopo_dp_app, tanpopo_cp_tenant_app USING (org_id IS NOT NULL AND org_id OPERATOR(pg_catalog.=) pg_catalog.current_setting('app.current_org_id', true)) WITH CHECK (org_id IS NOT NULL AND org_id OPERATOR(pg_catalog.=) pg_catalog.current_setting('app.current_org_id', true));
-CREATE POLICY hybrid_ops_system_isolation ON config_changelog FOR ALL TO tanpopo_cp_ops_app USING (org_id IS NULL AND (pg_catalog.current_setting('app.system_principal_tx', true) OPERATOR(pg_catalog.=) 'on')) WITH CHECK (org_id IS NULL AND (pg_catalog.current_setting('app.system_principal_tx', true) OPERATOR(pg_catalog.=) 'on'));
+CREATE POLICY migrator_maintenance ON config_changelog FOR ALL USING ((pg_catalog.current_setting('app.migration_tx', true) OPERATOR(pg_catalog.=) 'on')) WITH CHECK ((pg_catalog.current_setting('app.migration_tx', true) OPERATOR(pg_catalog.=) 'on'));
+CREATE POLICY hybrid_tenant_isolation ON config_changelog FOR ALL USING (org_id IS NOT NULL AND org_id OPERATOR(pg_catalog.=) pg_catalog.current_setting('app.current_org_id', true)) WITH CHECK (org_id IS NOT NULL AND org_id OPERATOR(pg_catalog.=) pg_catalog.current_setting('app.current_org_id', true));
+CREATE POLICY hybrid_ops_system_isolation ON config_changelog FOR ALL USING (pg_catalog.current_setting('app.is_instance_operator', true) OPERATOR(pg_catalog.=) 'true') WITH CHECK (pg_catalog.current_setting('app.is_instance_operator', true) OPERATOR(pg_catalog.=) 'true');
 
 -- New table model_intelligence_packs (target block, owner transfer guarded below).
 -- [041/129] (G3 | SCEN-E | RLS=GLOBAL_RO_CAT) model_intelligence_packs — Signed .tpmpack model intelligence bundles with Ed25519 provenance (DOM-03, FEAT-018)
