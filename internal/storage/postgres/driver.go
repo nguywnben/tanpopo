@@ -305,7 +305,14 @@ func RunMigrations(ctx context.Context, pool *pgxpool.Pool, nowMs func() int64) 
 	if err != nil {
 		return fmt.Errorf("postgres: acquire migration connection: %w", err)
 	}
-	defer conn.Release()
+	defer func() {
+		// Session state set mid-file (check_function_bodies=off, legacy
+		// search_path switches) must not persist on the released backend.
+		resetCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_, _ = conn.Exec(resetCtx, "RESET ALL")
+		conn.Release()
+	}()
 
 	// Poll with pg_try_advisory_lock instead of one blocking
 	// pg_advisory_lock call: CREATE INDEX CONCURRENTLY (TP-IMP-0050 0008)

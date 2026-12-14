@@ -219,6 +219,27 @@ func TestTP0050LiveBootstrapPoolsDefinersAndRLS(t *testing.T) {
 		t.Fatalf("OpenPools wrong-role: want ErrWrongPoolRole, got %v", err)
 	}
 
+	// Tenant-slot wrong role fails after the data-plane pool opened
+	// (partial-open cleanup closes it) and still fails closed.
+	_, err = postgres.OpenPools(ctx, postgres.PoolsOptions{
+		DataPlaneDSN:     tp0050RoleDSN(t, adminDSN, dbName, "tanpopo_dp_app"),
+		ControlTenantDSN: tp0050RoleDSN(t, adminDSN, dbName, "tanpopo_dp_app"),
+		ControlOpsDSN:    tp0050RoleDSN(t, adminDSN, dbName, "tanpopo_cp_ops_app"),
+	})
+	if !errors.Is(err, port.ErrWrongPoolRole) {
+		t.Fatalf("OpenPools tenant wrong-role: want ErrWrongPoolRole, got %v", err)
+	}
+
+	// Migrator store with a serving-pool DSN fails role verification.
+	if _, err := postgres.OpenMigratorStore(ctx, postgres.Options{
+		DSN:                      tp0050RoleDSN(t, adminDSN, dbName, "tanpopo_dp_app"),
+		SkipMigrate:              true,
+		PartitionLookaheadMonths: -1,
+		PartitionRefreshInterval: -1,
+	}); !errors.Is(err, port.ErrWrongPoolRole) {
+		t.Fatalf("OpenMigratorStore wrong-role: want ErrWrongPoolRole, got %v", err)
+	}
+
 	poolDB := func(t *testing.T, st *postgres.Store) *sql.Conn {
 		t.Helper()
 		c, err := st.DB().Conn(ctx)
@@ -275,6 +296,27 @@ func TestTP0050LiveBootstrapPoolsDefinersAndRLS(t *testing.T) {
 	}
 	if _, err := adminDB.ExecContext(ctx, `ALTER ROLE tanpopo_dp_app NOCREATEROLE`); err != nil {
 		t.Fatalf("restore dp_app NOCREATEROLE: %v", err)
+	}
+
+	// Remaining CheckPoolRole matrix drifts (each restored inline + cleanup).
+	roleDrifts := []struct{ alter, restore, what string }{
+		{`ALTER ROLE tanpopo_dp_app INHERIT`, `ALTER ROLE tanpopo_dp_app NOINHERIT`, "INHERIT drift"},
+		{`ALTER ROLE tanpopo_dp_app BYPASSRLS`, `ALTER ROLE tanpopo_dp_app NOBYPASSRLS`, "BYPASSRLS drift"},
+		{`ALTER ROLE tanpopo_dp_app SUPERUSER`, `ALTER ROLE tanpopo_dp_app NOSUPERUSER`, "SUPERUSER drift"},
+		{`GRANT tanpopo_definer TO tanpopo_dp_app`, `REVOKE tanpopo_definer FROM tanpopo_dp_app`, "definer membership drift"},
+	}
+	for _, d := range roleDrifts {
+		if _, err := adminDB.ExecContext(ctx, d.alter); err != nil {
+			t.Fatalf("%s alter: %v", d.what, err)
+		}
+		restore := d.restore
+		t.Cleanup(func() { _, _ = adminDB.ExecContext(context.Background(), restore) })
+		if err := postgres.CheckPoolRole(ctx, pools.DataPlane.DB(), port.PoolRoleDataPlane); !errors.Is(err, port.ErrWrongPoolRole) {
+			t.Fatalf("%s: want ErrWrongPoolRole, got %v", d.what, err)
+		}
+		if _, err := adminDB.ExecContext(ctx, d.restore); err != nil {
+			t.Fatalf("%s restore: %v", d.what, err)
+		}
 	}
 
 	// CTV-RLS-01: SET ROLE tanpopo_definer denied from every login pool.
@@ -435,6 +477,88 @@ func TestTP0050LiveBootstrapPoolsDefinersAndRLS(t *testing.T) {
 	}
 	mustContain(t, tp0050ExecErr(ctx, superDB, `UPDATE tanpopo.organizations SET witness_org_digest = $1 WHERE id = 'org_pool1'`, port.WitnessOrgDigest("org_evil")),
 		"immutable", "witness digest immutability")
+
+	// SA High-2: post-0009 role_bindings writes through the tenant pool must
+	// derive scope from the principal (trigger body qualifies
+	// tanpopo.principals under its pinned search_path) instead of erroring
+	// with relation "principals" does not exist. Caller-supplied org is
+	// overwritten by derivation for tenant-scope bindings.
+	if _, err := tenant.ExecContext(ctx, `SELECT set_config('app.current_org_id', 'org_test1', false)`); err != nil {
+		t.Fatalf("tenant org GUC for binding insert: %v", err)
+	}
+	if _, err := tenant.ExecContext(ctx,
+		`INSERT INTO tanpopo.role_bindings (id, org_id, principal_id, scope_type, scope_id, role_name, version, created_at_ms)
+		 VALUES ('rb_pool_tenant1', 'org_bogus', 'prc_tenant1', 'ORG', 'org_test1', 'ORG_OWNER', 1, $1)`, now); err != nil {
+		t.Fatalf("post-upgrade tenant-pool role_bindings insert (derivation trigger): %v", err)
+	}
+	var derivedOrg, derivedKind, derivedKey string
+	if err := superDB.QueryRowContext(ctx,
+		`SELECT org_id, scope_kind, org_key FROM tanpopo.role_bindings WHERE id = 'rb_pool_tenant1'`).Scan(&derivedOrg, &derivedKind, &derivedKey); err != nil {
+		t.Fatalf("read derived binding: %v", err)
+	}
+	if derivedOrg != "org_test1" || derivedKind != "TENANT" || derivedKey != "org_test1" {
+		t.Fatalf("derived binding scope: org=%q kind=%q key=%q, want org_test1/TENANT/org_test1", derivedOrg, derivedKind, derivedKey)
+	}
+	// Cross-scope FK negative: the derivation trigger fires only on
+	// principal_id changes, so an org_key rewrite that points the binding
+	// outside its principal's scope tuple fails the composite FK.
+	mustContain(t, tp0050ExecErr(ctx, superDB,
+		`UPDATE tanpopo.role_bindings SET org_key = 'org_other' WHERE id = 'rb_pool_tenant1'`),
+		"foreign key", "cross-scope org_key rewrite")
+	// Missing-principal negative: composite FK rejects the derived row.
+	mustContain(t, tp0050ExecErr(ctx, superDB,
+		`INSERT INTO tanpopo.role_bindings (id, org_id, principal_id, scope_type, scope_id, role_name, version, created_at_ms)
+		 VALUES ('rb_pool_missing1', 'org_test1', 'prc_missing1', 'ORG', 'org_test1', 'ORG_OWNER', 1, $1)`, now),
+		"foreign key", "binding with missing principal")
+
+	// Coverage-gate branches: dirty ledger and checksum tamper both fail
+	// the migrator open closed (restored inline afterwards).
+	var maxVer int64
+	var origChecksum string
+	if err := superDB.QueryRowContext(ctx, `SELECT max(version) FROM tanpopo.schema_migrations`).Scan(&maxVer); err != nil {
+		t.Fatalf("read max migration version: %v", err)
+	}
+	if err := superDB.QueryRowContext(ctx, `SELECT checksum_sha256 FROM tanpopo.schema_migrations WHERE version = $1`, maxVer).Scan(&origChecksum); err != nil {
+		t.Fatalf("read orig checksum: %v", err)
+	}
+	if _, err := superDB.ExecContext(ctx, `UPDATE tanpopo.schema_migrations SET dirty = TRUE WHERE version = $1`, maxVer); err != nil {
+		t.Fatalf("set dirty: %v", err)
+	}
+	if _, err := postgres.OpenMigratorStore(ctx, postgres.Options{DSN: migratorDSN, SkipMigrate: false, PartitionLookaheadMonths: -1}); !errors.Is(err, port.ErrDirtyMigration) {
+		t.Fatalf("dirty ledger open: want ErrDirtyMigration, got %v", err)
+	}
+	if _, err := superDB.ExecContext(ctx, `UPDATE tanpopo.schema_migrations SET dirty = FALSE WHERE version = $1`, maxVer); err != nil {
+		t.Fatalf("clear dirty: %v", err)
+	}
+	if _, err := superDB.ExecContext(ctx, `UPDATE tanpopo.schema_migrations SET checksum_sha256 = $1 WHERE version = $2`, strings.Repeat("0", 64), maxVer); err != nil {
+		t.Fatalf("tamper checksum: %v", err)
+	}
+	mustContain(t, func() error {
+		_, err := postgres.OpenMigratorStore(ctx, postgres.Options{DSN: migratorDSN, SkipMigrate: false, PartitionLookaheadMonths: -1})
+		return err
+	}(), "checksum", "tampered checksum open")
+	if _, err := superDB.ExecContext(ctx, `UPDATE tanpopo.schema_migrations SET checksum_sha256 = $1 WHERE version = $2`, origChecksum, maxVer); err != nil {
+		t.Fatalf("restore checksum: %v", err)
+	}
+
+	// Owner-convergence failure branches: empty schema (0 of 16) and a
+	// partial definer set via full bootstrap both fail closed.
+	scratchDBName := tp0050FreshDB(t, adminDB, "tanpopo_migrator")
+	scratchAdminDSN := func() string {
+		u, _ := url.Parse(adminDSN)
+		u.Path = "/" + scratchDBName
+		return u.String()
+	}()
+	scratchSuper := tp0050AdminDB(t, scratchAdminDSN)
+	mustContain(t, postgres.ConvergeDefinerOwnership(ctx, scratchSuper), "found 0 of 16", "converge on empty schema")
+	if _, err := scratchSuper.ExecContext(ctx, `CREATE SCHEMA tanpopo`); err != nil {
+		t.Fatalf("scratch schema: %v", err)
+	}
+	if _, err := scratchSuper.ExecContext(ctx, `CREATE FUNCTION tanpopo.tanpopo_count_kek_dependents(text) RETURNS bigint LANGUAGE sql AS 'SELECT 1'`); err != nil {
+		t.Fatalf("scratch partial definer: %v", err)
+	}
+	mustContain(t, postgres.BootstrapPostgresRoles(ctx, postgres.PostgresRolesConfig{AdminDSN: scratchAdminDSN}),
+		"definer functions", "bootstrap with partial definer set")
 }
 
 func reverseBytes(b []byte) []byte {

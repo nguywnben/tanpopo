@@ -92,7 +92,7 @@ CREATE OR REPLACE FUNCTION tanpopo.tanpopo_derive_role_binding_scope()
 RETURNS TRIGGER LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 DECLARE v_scope VARCHAR(16); v_key VARCHAR(40); v_org VARCHAR(40);
 BEGIN
-    SELECT scope_kind, org_key, org_id INTO v_scope, v_key, v_org FROM principals WHERE id = NEW.principal_id;
+    SELECT scope_kind, org_key, org_id INTO v_scope, v_key, v_org FROM tanpopo.principals WHERE id = NEW.principal_id;
     IF FOUND THEN
         NEW.scope_kind := v_scope; NEW.org_key := v_key;
         NEW.org_id := CASE WHEN NEW.scope_type IN ('INSTANCE', 'SYSTEM', 'ENTERPRISE') THEN NULL ELSE v_org END;
