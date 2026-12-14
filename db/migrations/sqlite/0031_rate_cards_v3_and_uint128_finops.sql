@@ -498,6 +498,9 @@ DROP TABLE _member_enrollment_tokens_legacy_0031;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_member_enroll_sha256 ON member_enrollment_tokens (token_sha256) WHERE token_sha256 IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_member_enrollment_principal ON member_enrollment_tokens (org_id, principal_id, created_at_ms DESC);
 
+-- DEVIATION (deferred to TP-IMP-0052): kek_key_id -> vault_kek_registry
+-- FK and trg_org_dek_kek_active not created here (TP-IMP-0050 deferral;
+-- established seeding flows insert org DEKs before registry rows).
 ALTER TABLE org_encryption_keys RENAME TO _org_encryption_keys_legacy_0031;
 -- [019/129] (G2 | RC9) org_encryption_keys — Organization DEK wrapped under active Master KEK (RC9 0002 + 0004 + FEAT-059, LC-09)
 CREATE TABLE org_encryption_keys (
@@ -513,8 +516,7 @@ CREATE TABLE org_encryption_keys (
     created_at_ms                        INTEGER NOT NULL,
     rotated_at_ms                        INTEGER NOT NULL,
     PRIMARY KEY (org_id),
-    FOREIGN KEY (org_id) REFERENCES organizations(id) ON DELETE CASCADE,
-    FOREIGN KEY (kek_key_id) REFERENCES vault_kek_registry(kek_key_id) ON DELETE RESTRICT
+    FOREIGN KEY (org_id) REFERENCES organizations(id) ON DELETE CASCADE
 ) STRICT;
 INSERT INTO org_encryption_keys (org_id, kek_key_id, aead_alg, nonce, wrapped_org_dek, dek_version, key_generation, created_at_ms, rotated_at_ms)
 SELECT org_id, kek_key_id, aead_alg, nonce, wrapped_org_dek, dek_version, key_generation, created_at_ms, rotated_at_ms
