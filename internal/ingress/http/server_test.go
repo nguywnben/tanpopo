@@ -95,6 +95,47 @@ type ingressHarness struct {
 	workDir  string
 }
 
+// ingressTemplateDB builds the fully migrated SQLite template once per
+// test process (TP-IMP-0050 path refinement): setupIngressHarness runs
+// ~45 times per package, and a fresh sqlite.Open re-applies all 30
+// migrations each time — under -race on ubuntu that cumulative DDL cost
+// exceeded the 10m package timeout (Stage 1 ubuntu-24.04 on 5c9df08d,
+// both attempts). The template is checkpoint-truncated and closed before
+// any copy; each harness copies the main file and still Opens with its
+// own Config, so migration-ledger/checksum verification runs per test.
+var (
+	ingressTemplateOnce sync.Once
+	ingressTemplatePath string
+	ingressTemplateErr  error
+)
+
+func ingressTemplateDB() (string, error) {
+	ingressTemplateOnce.Do(func() {
+		dir, err := os.MkdirTemp("", "tanpopo-ingress-template-")
+		if err != nil {
+			ingressTemplateErr = err
+			return
+		}
+		path := filepath.Join(dir, "tanpopo.db")
+		st, err := sqlite.Open(context.Background(), sqlite.Config{DBPath: path})
+		if err != nil {
+			ingressTemplateErr = err
+			return
+		}
+		if _, cpErr := st.RawDB().ExecContext(context.Background(), "PRAGMA wal_checkpoint(TRUNCATE)"); cpErr != nil {
+			ingressTemplateErr = cpErr
+			_ = st.Close()
+			return
+		}
+		if closeErr := st.Close(); closeErr != nil {
+			ingressTemplateErr = closeErr
+			return
+		}
+		ingressTemplatePath = path
+	})
+	return ingressTemplatePath, ingressTemplateErr
+}
+
 func setupIngressHarness(t *testing.T, maxBodyBytes int64) *ingressHarness {
 	t.Helper()
 	t.Cleanup(func() {
@@ -110,8 +151,21 @@ func setupIngressHarness(t *testing.T, maxBodyBytes int64) *ingressHarness {
 		t.Fatal(err)
 	}
 
+	templatePath, terr := ingressTemplateDB()
+	if terr != nil {
+		t.Fatalf("ingress template DB: %v", terr)
+	}
+	dbPath := filepath.Join(tmp, "tanpopo.db")
+	rawTemplate, err := os.ReadFile(templatePath)
+	if err != nil {
+		t.Fatalf("read ingress template DB: %v", err)
+	}
+	if err := os.WriteFile(dbPath, rawTemplate, 0o600); err != nil {
+		t.Fatalf("copy ingress template DB: %v", err)
+	}
+
 	st, err := sqlite.Open(ctx, sqlite.Config{
-		DBPath: filepath.Join(tmp, "tanpopo.db"),
+		DBPath: dbPath,
 		NowMs:  nowFn,
 	})
 	if err != nil {

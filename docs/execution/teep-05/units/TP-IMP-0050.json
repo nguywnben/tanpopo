@@ -22,33 +22,20 @@
   "dependencies": [
     "TP-IMP-0049"
   ],
-  "lifecycle_state": "TECHNICALLY_ACCEPTED_DELEGATED",
+  "lifecycle_state": "IMPLEMENTATION_IN_PROGRESS",
   "attempt": 1,
   "multica_issue_key": "PAND-88",
   "multica_issue_id": "01a2735e-8d81-7a1b-85fd-eb05b649f87b",
   "slice_branch": "pand-tp-imp-0050",
-  "slice_pr_number": 57,
+  "slice_pr_number": null,
   "starting_checkpoint_sha": "ee9718f9aa049c2cc4ea2e21c39e07ae80af00ec",
-  "implementation_sha": "45a69c0e7e819980c5a811937bf1d06fb9ddd90e",
-  "qualified_sha": "45a69c0e7e819980c5a811937bf1d06fb9ddd90e",
+  "implementation_sha": null,
+  "qualified_sha": null,
   "implementer_agent_id": "4e5d6e08-6e28-4c49-b17a-c10a8b58fb96",
   "writer_grant_id": null,
-  "verification_status": "PASS",
-  "verification_evidence": [
-    {
-      "kind": "QA_VERIFICATION",
-      "verdict": "PASS",
-      "reviewed_sha": "45a69c0e7e819980c5a811937bf1d06fb9ddd90e",
-      "reviewer_agent_id": "68a835d6-e39f-4869-8190-bf9146aea8a0",
-      "multica_issue_key": "PAND-88",
-      "multica_comment_id": "01a27439-c7f6-7196-859f-b95c7163f9e3",
-      "verdict_sha256": "f4f61c7cf84dc5db0e6fb0d13b11f9c288ff8ecd5dc6b2ed256327a328f3fa15"
-    }
-  ],
-  "independent_review_ids": [
-    "REV-TP-IMP-0050-CR",
-    "REV-TP-IMP-0050-SA"
-  ],
+  "verification_status": "NOT_STARTED",
+  "verification_evidence": [],
+  "independent_review_ids": [],
   "path_refinements": [
     {
       "unit_id": "TP-IMP-0050",
@@ -65,13 +52,21 @@
       "paths": [
         "internal/cli/support/doctor_test.go"
       ]
+    },
+    {
+      "unit_id": "TP-IMP-0050",
+      "approved_by": "Tech Lead",
+      "reason": "Test-only harness template fix in internal/ingress/http/server_test.go: setupIngressHarness (~45 setups) re-applied all 30 migrations per fresh sqlite.Open; with migrations 0028-0030 the cumulative DDL cost under -race exceeded the 10m package timeout on Stage 1 ubuntu-24.04 (both attempts on 5c9df08d). Build the fully migrated template once per process (checkpoint-truncate + Close), copy the main file per test, and still Open per-harness Config so ledger/checksum verification runs per test. No timeout, coverage, skip, or assertion changes.",
+      "paths": [
+        "internal/ingress/http/server_test.go"
+      ]
     }
   ],
   "migration_refinements": [],
   "blocker_or_failure": null,
-  "acceptance_authority": "DELEGATED_ENGINEERING_TEAM_DEC_105",
-  "accepted_by_role": "Tech Lead",
-  "accepted_comment_id": "01a27436-75c5-7583-80b5-6729551d418a",
+  "acceptance_authority": null,
+  "accepted_by_role": null,
+  "accepted_comment_id": null,
   "founder_final_acceptance": false,
   "w6_production_runtime_certified": false,
   "feature_count": 0,
