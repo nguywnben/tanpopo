@@ -418,21 +418,17 @@ func TestTP0050LiveLegacyPublicUpgrade(t *testing.T) {
 		t.Fatalf("BootstrapPostgresRoles: %v", err)
 	}
 	adminDB := tp0050AdminDB(t, adminDSN)
-	// Legacy app role (CI convention) owns the database, as in RC9 setups.
-	if _, err := adminDB.ExecContext(ctx, `DO $$
-BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'tanpopo_app') THEN
-        CREATE ROLE tanpopo_app WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD 'tanpopo_app_secret';
-    END IF;
-END $$`); err != nil {
-		t.Fatalf("ensure tanpopo_app: %v", err)
+	// Dedicated throwaway owner role (never mutate the shared CI tanpopo_app
+	// password: later tests in this package authenticate with it).
+	legacyRole := fmt.Sprintf("tp0050_app_%d", time.Now().UnixNano()%100000000)
+	t.Cleanup(func() {
+		_, _ = adminDB.ExecContext(context.Background(), fmt.Sprintf(`DROP ROLE IF EXISTS %s`, legacyRole))
+	})
+	if _, err := adminDB.ExecContext(ctx, fmt.Sprintf(`CREATE ROLE %s WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD '%s'`, legacyRole, tp0050TestPassword)); err != nil {
+		t.Fatalf("create legacy owner role: %v", err)
 	}
-	dbName := tp0050FreshDB(t, adminDB, "tanpopo_app")
-	appDSN := tp0050RoleDSN(t, adminDSN, dbName, "tanpopo_app")
-	// tp0050RoleDSN uses the pool test password; align the app role password.
-	if _, err := adminDB.ExecContext(ctx, `ALTER ROLE tanpopo_app PASSWORD '`+tp0050TestPassword+`'`); err != nil {
-		t.Fatalf("align tanpopo_app password: %v", err)
-	}
+	dbName := tp0050FreshDB(t, adminDB, legacyRole)
+	appDSN := tp0050RoleDSN(t, adminDSN, dbName, legacyRole)
 
 	// Phase 1: apply 0001..0007 in SCHEMA public as the app role via simple
 	// protocol (multi-statement files), then seed legacy rows.

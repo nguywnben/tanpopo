@@ -305,8 +305,25 @@ func RunMigrations(ctx context.Context, pool *pgxpool.Pool, nowMs func() int64) 
 	}
 	defer conn.Release()
 
-	if _, err := conn.Exec(ctx, "SELECT pg_advisory_lock($1)", pgMigrationLockKey); err != nil {
-		return fmt.Errorf("postgres: acquire migration advisory lock: %w", err)
+	// Poll with pg_try_advisory_lock instead of one blocking
+	// pg_advisory_lock call: CREATE INDEX CONCURRENTLY (TP-IMP-0050 0008)
+	// waits for every pre-existing snapshot, so waiters parked inside a
+	// single long-running SELECT would deadlock against the index build
+	// (FMEA-06 concurrent cluster Open). Short try-lock polls hold snapshots
+	// only transiently, letting concurrent builds proceed between polls.
+	for {
+		var acquired bool
+		if err := conn.QueryRow(ctx, "SELECT pg_try_advisory_lock($1)", pgMigrationLockKey).Scan(&acquired); err != nil {
+			return fmt.Errorf("postgres: acquire migration advisory lock: %w", err)
+		}
+		if acquired {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("postgres: acquire migration advisory lock: %w", ctx.Err())
+		case <-time.After(100 * time.Millisecond):
+		}
 	}
 	defer func() {
 		unlockCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -415,8 +432,23 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 			// protocol multi-statement string runs in an implicit transaction
 			// block, which CREATE INDEX CONCURRENTLY rejects (SQLSTATE 25001).
 			for i, stmt := range splitSQLStatements(mig.SQL) {
+				// In an isolated custom schema (search_path=<test schema>),
+				// a migration's SET search_path = tanpopo would strand later
+				// unqualified statements (indexes) away from the tables that
+				// 0001..0007 created in the test schema. Skip the switch there;
+				// fresh (pinned tanpopo) and legacy (switched to public, then
+				// moved by 0008) contexts execute it as written.
+				if isTanpopoSearchPathSet(stmt) {
+					skip, serr := customSearchPathSession(ctx, conn)
+					if serr != nil {
+						return fmt.Errorf("postgres: apply migration %04d_%s (no-tx) statement %d: %w", mig.Version, mig.Name, i+1, serr)
+					}
+					if skip {
+						continue
+					}
+				}
 				if _, execErr := conn.Exec(ctx, stmt); execErr != nil {
-					return fmt.Errorf("postgres: apply migration %04d_%s (no-tx) statement %d: %w", mig.Version, mig.Name, i+1, execErr)
+					return fmt.Errorf("postgres: apply migration %04d_%s (no-tx) statement %d [%s]: %w", mig.Version, mig.Name, i+1, stmtPreview(stmt), execErr)
 				}
 			}
 			if _, err := conn.Exec(
@@ -691,4 +723,33 @@ func scanDollarTag(s string, i int) (string, bool) {
 		return s[i : j+1], true
 	}
 	return "", false
+}
+
+// isTanpopoSearchPathSet reports whether stmt is exactly a
+// `SET search_path = tanpopo, pg_catalog` statement (comment-tolerant).
+func isTanpopoSearchPathSet(stmt string) bool {
+	normalized := strings.Join(strings.Fields(stmt), " ")
+	return strings.EqualFold(normalized, "SET search_path = tanpopo, pg_catalog;") ||
+		strings.EqualFold(normalized, "SET search_path = tanpopo,pg_catalog;")
+}
+
+// customSearchPathSession reports whether the migration connection's
+// search_path is pinned to a custom (non-tanpopo, non-public) first schema,
+// i.e. an isolated per-test schema.
+func customSearchPathSession(ctx context.Context, conn *pgxpool.Conn) (bool, error) {
+	var searchPath string
+	if err := conn.QueryRow(ctx, `SELECT COALESCE(current_setting('search_path', true), '')`).Scan(&searchPath); err != nil {
+		return false, fmt.Errorf("read search_path: %w", err)
+	}
+	first := strings.TrimSpace(strings.Split(searchPath, ",")[0])
+	return !strings.EqualFold(first, "tanpopo") && !strings.EqualFold(first, "public"), nil
+}
+
+// stmtPreview truncates a statement for error context (first line, 100 chars).
+func stmtPreview(stmt string) string {
+	oneLine := strings.Join(strings.Fields(stmt), " ")
+	if len(oneLine) > 100 {
+		return oneLine[:100] + "..."
+	}
+	return oneLine
 }

@@ -497,7 +497,33 @@ REVOKE ALL ON FUNCTION tanpopo.ed25519_verify_rfc8032(BYTEA, BYTEA, BYTEA) FROM 
 GRANT EXECUTE ON FUNCTION tanpopo.ed25519_verify_rfc8032(BYTEA, BYTEA, BYTEA) TO tanpopo_migrator, tanpopo_definer;
 
 
+-- Canonical immutable-mutation trigger function in SCHEMA tanpopo (RC9
+-- created it in the migration schema; G2 table triggers reference it
+-- tanpopo-qualified in every context).
+CREATE OR REPLACE FUNCTION tanpopo.tanpopo_prevent_immutable_mutation()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SET search_path = pg_catalog, pg_temp
+AS $$
+BEGIN
+    RAISE EXCEPTION '%_immutable: UPDATE and DELETE are prohibited on append-only table %', TG_TABLE_NAME, TG_TABLE_NAME
+        USING ERRCODE = 'integrity_constraint_violation';
+END;
+$$;
+DO $tanpopo_owner$
+BEGIN
+BEGIN EXECUTE 'ALTER FUNCTION tanpopo.tanpopo_prevent_immutable_mutation() OWNER TO tanpopo_migrator';
+EXCEPTION WHEN insufficient_privilege THEN RAISE NOTICE 'tanpopo: owner transfer deferred to superuser bootstrap for tanpopo.tanpopo_prevent_immutable_mutation()';
+END;
+END $tanpopo_owner$;
+REVOKE ALL ON FUNCTION tanpopo.tanpopo_prevent_immutable_mutation() FROM PUBLIC;
+
 -- 16 hardened SECURITY DEFINER functions (target section 8, verbatim bodies).
+-- check_function_bodies=off: Definer 4 is LANGUAGE sql over tanpopo.* tables;
+-- in legacy isolated-test schemas those tables live in per-test schemas, so
+-- creation-time validation would false-fail; bodies are nonetheless the
+-- live-verified target text and validate naturally in SCHEMA tanpopo.
+SET check_function_bodies = off;
 -- -----------------------------------------------------------------------------
 -- 8. Hardened 16-Function SECURITY DEFINER Allowlist Owned by tanpopo_definer
 --    Invariants (ADR-CAND-12 §4.2, AUDIT-P5-01..03, GPT6-LUNA-T04-01 & 04):
@@ -2503,6 +2529,8 @@ END;
 END $tanpopo_owner$;
 REVOKE ALL ON FUNCTION tanpopo.tanpopo_finalize_tombstone_witness_sync(VARCHAR, TEXT, BIGINT, VARCHAR, TEXT, BIGINT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION tanpopo.tanpopo_finalize_tombstone_witness_sync(VARCHAR, TEXT, BIGINT, VARCHAR, TEXT, BIGINT) TO tanpopo_cp_tenant_app, tanpopo_cp_ops_app;
+
+RESET check_function_bodies;
 
 
 -- ARCH-011 hot-path indexes (CONCURRENTLY => -- tanpopo:no-tx).
