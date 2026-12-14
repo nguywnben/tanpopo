@@ -1,6 +1,6 @@
 import {render, screen} from '@testing-library/react';
 import {describe, expect, it} from 'vitest';
-import {PicoAmountDisplay, escapeInvisibleCharacters, formatPicoAmount} from './index';
+import {PicoAmountDisplay, diffLines, escapeInvisibleCharacters, formatPicoAmount} from './index';
 
 describe('formatPicoAmount (string/BigInt decimal placement, zero float loss)', () => {
   it('places the pico decimal point by string slicing', () => {
@@ -25,6 +25,29 @@ describe('formatPicoAmount (string/BigInt decimal placement, zero float loss)', 
   it('renders tabular-nums mono output', () => {
     render(<PicoAmountDisplay value="1234567890123" />);
     expect(screen.getByText('1.234567890123')).toBeInTheDocument();
+  });
+});
+
+describe('diffLines (WhatIfDiffViewer)', () => {
+  it('classifies context, removed, and added lines via LCS', () => {
+    const {beforeLines, afterLines} = diffLines('a\nb\nc', 'a\nx\nc');
+    expect(beforeLines).toEqual([
+      {kind: 'context', text: 'a'},
+      {kind: 'removed', text: 'b'},
+      {kind: 'context', text: 'c'},
+    ]);
+    expect(afterLines).toEqual([
+      {kind: 'context', text: 'a'},
+      {kind: 'added', text: 'x'},
+      {kind: 'context', text: 'c'},
+    ]);
+  });
+
+  it('caps oversized payloads and reports truncation', () => {
+    const big = Array.from({length: 500}, (_, i) => `line-${i}`).join('\n');
+    const result = diffLines(big, 'short');
+    expect(result.truncated).toBe(true);
+    expect(result.beforeLines.length).toBeLessThanOrEqual(400);
   });
 });
 

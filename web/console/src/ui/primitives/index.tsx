@@ -152,15 +152,7 @@ export function TextField({
   const stringValue = value === undefined || value === null ? '' : String(value);
 
   const handleInputChange = (_: string, event: ChangeEvent<HTMLInputElement>) => {
-    if (!onChange) return;
-    if (isNumber && min !== undefined && event.target.value !== '') {
-      const parsed = Number(event.target.value);
-      if (!Number.isNaN(parsed) && typeof min === 'number' && parsed < min) {
-        onChange(event);
-        return;
-      }
-    }
-    onChange(event);
+    onChange?.(event);
   };
 
   if (isPassword) {

@@ -3,6 +3,8 @@ export {
   ScopeSwitcher,
   readScopeFromSearchParams,
   buildScopeSearchParams,
+  readStoredScope,
+  storeScope,
   type ScopeOptions,
   type ScopeSelection,
 } from './shell';
@@ -16,6 +18,8 @@ export {
   TopologyBlastRadiusCanvas,
   OperationalChart,
   escapeInvisibleCharacters,
+  diffLines,
+  type DiffLine,
   type ChartSeries,
   type TopologyNode,
   type TraceStage,

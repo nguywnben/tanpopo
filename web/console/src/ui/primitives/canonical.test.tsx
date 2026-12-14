@@ -32,6 +32,31 @@ describe('canonical TDS primitives', () => {
     expect(screen.getByRole('radio', {name: '24h'})).toHaveAttribute('aria-checked', 'true');
     fireEvent.click(screen.getByRole('radio', {name: '1h'}));
     expect(onChange).toHaveBeenCalledWith('1h');
+    // Roving tabindex: only the active option is in the tab order.
+    expect(screen.getByRole('radio', {name: '24h'})).toHaveAttribute('tabindex', '0');
+    expect(screen.getByRole('radio', {name: '1h'})).toHaveAttribute('tabindex', '-1');
+  });
+
+  it('SegmentedControl supports Arrow/Home/End keyboard navigation', () => {
+    const onChange = vi.fn();
+    render(
+      <SegmentedControl
+        ariaLabel="Window"
+        options={[
+          {value: '1h', label: '1h'},
+          {value: '24h', label: '24h'},
+          {value: '7d', label: '7d'},
+        ]}
+        value="1h"
+        onChange={onChange}
+      />,
+    );
+    fireEvent.keyDown(screen.getByRole('radio', {name: '1h'}), {key: 'ArrowRight'});
+    expect(onChange).toHaveBeenCalledWith('24h');
+    fireEvent.keyDown(screen.getByRole('radio', {name: '1h'}), {key: 'End'});
+    expect(onChange).toHaveBeenCalledWith('7d');
+    fireEvent.keyDown(screen.getByRole('radio', {name: '1h'}), {key: 'ArrowLeft'});
+    expect(onChange).toHaveBeenCalledWith('7d');
   });
 
   it('Stepper marks the current step and disables upcoming steps', () => {

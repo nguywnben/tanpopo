@@ -42,6 +42,7 @@ export function Button({
   style,
   icon,
   endContent,
+  ...rest
 }: ButtonHTMLAttributes<HTMLButtonElement> & {
   /** Leading decorative icon (forwarded to the backing adapter). */
   icon?: ReactNode;
@@ -88,6 +89,7 @@ export function Button({
       style={style}
       icon={icon}
       endContent={endContent}
+      {...rest}
     >
       {isPlainText ? undefined : <span className="tp-btn-content">{children}</span>}
     </AstryxButton>

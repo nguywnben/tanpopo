@@ -492,6 +492,46 @@ func TestOpenapiRouterParityGate(t *testing.T) {
 	assertViolationsContainRule(t, driftDP, checkOptions{openapiParity: true}, "router-route-undocumented")
 }
 
+// TestTdsBoundariesNegativeCases proves the activated --tds-boundaries
+// gate fails closed on bypass forms (TP-IMP-0055 security review):
+// B multiline specifier, C template-literal import, D concatenated
+// specifier, E direct adapter import from a gated dir, F .js file.
+func TestTdsBoundariesNegativeCases(t *testing.T) {
+	root := t.TempDir()
+	contract := `{"visual_identity_locked":false,"token_roles":{}}`
+	writeTestFile(t, root, "web/console/src/ui/tokens/tds-tokens.contract.json", contract)
+	writeTestFile(t, root, "web/console/src/pages/b.tsx", "import {Button} from\n  '@astryxdesign/core/Button';\nexport const x = Button;\n")
+	writeTestFile(t, root, "web/console/src/pages/c.tsx", "export const load = () => import(`@astryxdesign/core`);\n")
+	writeTestFile(t, root, "web/console/src/pages/d.tsx", "export const load = () => import('@astryxdesign/' + 'core');\n")
+	writeTestFile(t, root, "web/console/src/pages/e.tsx", "import {Button} from '../../ui/adapters/astryx/primitives-astryx';\nexport const x = Button;\n")
+	writeTestFile(t, root, "web/console/src/pages/f.js", "import {Button} from '@astryxdesign/core/Button';\nexport const x = Button;\n")
+	writeTestFile(t, root, "web/console/src/pages/g.tsx", "import {Button} from '../../ui/primitives/index';\nexport const x = Button;\n")
+
+	violations, err := checkTdsBoundaries(root)
+	if err != nil {
+		t.Fatalf("checkTdsBoundaries error: %v", err)
+	}
+	byFile := map[string]string{}
+	for _, v := range violations {
+		byFile[v.File] = v.Rule
+	}
+	want := map[string]string{
+		"web/console/src/pages/b.tsx": "astryx-import-outside-quarantine",
+		"web/console/src/pages/c.tsx": "astryx-import-outside-quarantine",
+		"web/console/src/pages/d.tsx": "astryx-import-outside-quarantine",
+		"web/console/src/pages/e.tsx": "direct-adapter-import",
+		"web/console/src/pages/f.js":  "astryx-import-outside-quarantine",
+	}
+	for file, rule := range want {
+		if byFile[file] != rule {
+			t.Fatalf("expected %s rule %s, violations=%v", file, rule, violations)
+		}
+	}
+	if _, bad := byFile["web/console/src/pages/g.tsx"]; bad {
+		t.Fatalf("clean facade import must not be flagged, violations=%v", violations)
+	}
+}
+
 func TestStagedGatesReportInactive(t *testing.T) {
 	// --db-parity stays staged-inactive until TP-IMP-0051. The
 	// --tds-boundaries gate activated in TP-IMP-0055: it must fail

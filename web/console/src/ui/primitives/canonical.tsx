@@ -224,17 +224,49 @@ export function SegmentedControl<T extends string>({
   value: T;
   onChange: (value: T) => void;
 }) {
+  const buttonRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const activeIndex = Math.max(0, options.findIndex(option => option.value === value));
+
+  const focusAndSelect = (index: number) => {
+    const target = options[index];
+    if (!target) return;
+    onChange(target.value);
+    buttonRefs.current[index]?.focus();
+  };
+
+  const handleKeyDown = (event: {key: string; preventDefault: () => void}, index: number) => {
+    const last = options.length - 1;
+    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+      event.preventDefault();
+      focusAndSelect(index >= last ? 0 : index + 1);
+    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      focusAndSelect(index <= 0 ? last : index - 1);
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      focusAndSelect(0);
+    } else if (event.key === 'End') {
+      event.preventDefault();
+      focusAndSelect(last);
+    }
+  };
+
   return (
     <div className="tp-segmented" role="radiogroup" aria-label={ariaLabel}>
-      {options.map(option => (
+      {options.map((option, index) => (
         <button
           key={option.value}
+          ref={el => {
+            buttonRefs.current[index] = el;
+          }}
           type="button"
           role="radio"
           aria-checked={option.value === value}
+          tabIndex={index === activeIndex ? 0 : -1}
           data-active={option.value === value ? 'true' : 'false'}
           className="tp-segmented-item"
           onClick={() => onChange(option.value)}
+          onKeyDown={event => handleKeyDown(event, index)}
         >
           {option.label}
         </button>

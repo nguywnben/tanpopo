@@ -1520,7 +1520,7 @@ func checkTdsBoundaries(rootDir string) ([]Violation, error) {
 	var violations []Violation
 	srcRoot := filepath.Join(rootDir, "web", "console", "src")
 	adapterDir := filepath.Join(srcRoot, "ui", "adapters", "astryx")
-	importSpecRe := regexp.MustCompile(`(?:from|import|require|@import)[^\n'"]*['"]([^'"]+)['"]`)
+	importSpecRe := regexp.MustCompile("(?:from|import|require|@import)[^'\"`]*['\"`]([^'\"`]+)['\"`]")
 	rawColorRe := regexp.MustCompile(`#[0-9a-fA-F]{3,8}\b|\b(?:rgb|hsl|oklch)\(|--color-[a-z0-9-]+`)
 	gatedDirs := []string{
 		filepath.Join(srcRoot, "pages"),
@@ -1547,7 +1547,7 @@ func checkTdsBoundaries(rootDir string) ([]Violation, error) {
 			return nil
 		}
 		ext := filepath.Ext(path)
-		if ext != ".ts" && ext != ".tsx" && ext != ".css" && ext != ".json" {
+		if ext != ".ts" && ext != ".tsx" && ext != ".js" && ext != ".jsx" && ext != ".mts" && ext != ".mjs" && ext != ".cts" && ext != ".cjs" && ext != ".css" && ext != ".json" {
 			return nil
 		}
 		raw, readErr := os.ReadFile(path)
@@ -1572,28 +1572,38 @@ func checkTdsBoundaries(rootDir string) ([]Violation, error) {
 			}
 			return nil
 		}
+		gated := false
+		for _, dir := range gatedDirs {
+			if strings.HasPrefix(path, dir+string(filepath.Separator)) {
+				gated = true
+				break
+			}
+		}
 		// The historical src/astryx-themes.ts shim re-exports the adapter
-		// module for the locked W5B-BOUNDARY validator rule; it contains no
-		// @astryxdesign/* import itself and is the sole exempt path.
+		// module for the locked W5B-BOUNDARY validator rule. It is exempt
+		// only from the `astryx-themes` specifier check; an
+		// `@astryxdesign/*` specifier inside it still fails closed.
 		isThemeShim := rel == "web/console/src/astryx-themes.ts"
-		if !inAdapter && !isThemeShim {
+		if !inAdapter {
 			for _, m := range importSpecRe.FindAllStringSubmatch(text, -1) {
 				spec := m[1]
-				if strings.HasPrefix(spec, "@astryxdesign/") || strings.Contains(spec, "astryx-themes") {
+				if strings.HasPrefix(spec, "@astryxdesign/") || (!isThemeShim && strings.Contains(spec, "astryx-themes")) {
 					violations = append(violations, Violation{
 						Check:   "tds-boundaries",
 						Rule:    "astryx-import-outside-quarantine",
 						File:    rel,
 						Message: fmt.Sprintf("quarantined import %q outside ui/adapters/astryx/", spec),
 					})
+					continue
 				}
-			}
-		}
-		gated := false
-		for _, dir := range gatedDirs {
-			if strings.HasPrefix(path, dir+string(filepath.Separator)) {
-				gated = true
-				break
+				if gated && tdsResolvesIntoAdapter(spec, path, adapterDir) {
+					violations = append(violations, Violation{
+						Check:   "tds-boundaries",
+						Rule:    "direct-adapter-import",
+						File:    rel,
+						Message: fmt.Sprintf("direct adapter import %q from gated dir; consume Layers 1-3 instead", spec),
+					})
+				}
 			}
 		}
 		if gated {
@@ -1651,6 +1661,21 @@ func checkTdsBoundaries(rootDir string) ([]Violation, error) {
 		}
 	}
 	return violations, nil
+}
+
+// tdsResolvesIntoAdapter reports whether a module specifier resolves into
+// the Astryx adapter quarantine directory (relative specifiers resolved
+// against the importing file; any specifier containing the adapter path
+// segment counts, covering alias-style imports).
+func tdsResolvesIntoAdapter(spec, fromPath, adapterDir string) bool {
+	if strings.Contains(filepath.ToSlash(spec), "ui/adapters/astryx") {
+		return true
+	}
+	if !strings.HasPrefix(spec, ".") {
+		return false
+	}
+	resolved := filepath.Clean(filepath.Join(filepath.Dir(fromPath), spec))
+	return resolved == adapterDir || strings.HasPrefix(resolved, adapterDir+string(filepath.Separator))
 }
 
 func checkUILayout(rootDir string) ([]Violation, error) {

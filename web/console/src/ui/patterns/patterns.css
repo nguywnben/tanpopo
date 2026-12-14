@@ -11,6 +11,12 @@
     flex: none;
   }
 
+  @media (max-width: 1023px) {
+    .tp-workspace-nav[data-open='false'] {
+      display: none;
+    }
+  }
+
   .tp-workspace-main {
     flex: 1;
     min-width: 0;

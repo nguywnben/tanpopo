@@ -1,6 +1,5 @@
 import {useLayoutEffect, type ReactNode} from 'react';
 import {Theme} from '@astryxdesign/core/theme';
-import './astryx-themes';
 import {defaultThemeSlug, themes} from './astryx-themes';
 
 export {defaultThemeSlug, themes};
