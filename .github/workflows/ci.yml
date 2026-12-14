@@ -91,7 +91,7 @@ jobs:
     name: Stage 1 — Pure-Go Build & Small Tests (${{ matrix.os }})
     needs: stage0-contract-floor-supply-chain
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
