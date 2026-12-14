@@ -5,8 +5,8 @@ import {createOrganization, deleteOrganization, finalizeOrganizationErasure} fro
 import type {components} from '../../api/generated';
 import {useI18n} from '../../i18n/I18nProvider';
 import {useRouter} from '../../router/RouterContext';
-import {DataTable} from '../../ui/DataTable';
-import {ConfirmDialog, Modal} from '../../ui/Overlays';
+import {DataTable} from '../../ui/primitives/DataTable';
+import {ConfirmDialog, Modal} from '../../ui/primitives/Overlays';
 import {
   Banner,
   Button,

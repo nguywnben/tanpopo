@@ -8,13 +8,13 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import {InternationalizationProvider, type ProviderMessagesByLocale} from '@astryxdesign/core/i18n';
+import {AstryxI18nBridge, type ProviderMessagesByLocale} from '../ui/adapters/astryx/AstryxI18nBridge';
 import {
   ASTRYX_LOCALE_OVERRIDES,
   getLoadedAstryxMessages,
   preloadAstryxLocale,
   toAstryxLocaleTag,
-} from './astryxLocales';
+} from '../ui/adapters/astryx/astryxLocales';
 import {
   formatLocalizedDateTime,
   formatLocalizedMicroUSD,
@@ -174,13 +174,13 @@ export function I18nProvider({children}: {children: ReactNode}) {
 
   return (
     <I18nContext.Provider value={value}>
-      <InternationalizationProvider
-        locale={toAstryxLocaleTag(locale)}
+      <AstryxI18nBridge
+        localeTag={toAstryxLocaleTag(locale)}
         messages={astryxMessages}
         overrides={ASTRYX_LOCALE_OVERRIDES}
       >
         {children}
-      </InternationalizationProvider>
+      </AstryxI18nBridge>
     </I18nContext.Provider>
   );
 }

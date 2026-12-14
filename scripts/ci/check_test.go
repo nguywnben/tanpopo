@@ -492,15 +492,66 @@ func TestOpenapiRouterParityGate(t *testing.T) {
 	assertViolationsContainRule(t, driftDP, checkOptions{openapiParity: true}, "router-route-undocumented")
 }
 
+// TestTdsBoundariesNegativeCases proves the activated --tds-boundaries
+// gate fails closed on bypass forms (TP-IMP-0055 security review):
+// B multiline specifier, C template-literal import, D concatenated
+// specifier, E direct adapter import from a gated dir, F .js file.
+func TestTdsBoundariesNegativeCases(t *testing.T) {
+	root := t.TempDir()
+	contract := `{"visual_identity_locked":false,"token_roles":{}}`
+	writeTestFile(t, root, "web/console/src/ui/tokens/tds-tokens.contract.json", contract)
+	writeTestFile(t, root, "web/console/src/pages/b.tsx", "import {Button} from\n  '@astryxdesign/core/Button';\nexport const x = Button;\n")
+	writeTestFile(t, root, "web/console/src/pages/c.tsx", "export const load = () => import(`@astryxdesign/core`);\n")
+	writeTestFile(t, root, "web/console/src/pages/d.tsx", "export const load = () => import('@astryxdesign/' + 'core');\n")
+	writeTestFile(t, root, "web/console/src/pages/e.tsx", "import {Button} from '../../ui/adapters/astryx/primitives-astryx';\nexport const x = Button;\n")
+	writeTestFile(t, root, "web/console/src/pages/f.js", "import {Button} from '@astryxdesign/core/Button';\nexport const x = Button;\n")
+	writeTestFile(t, root, "web/console/src/pages/g.tsx", "import {Button} from '../../ui/primitives/index';\nexport const x = Button;\n")
+
+	violations, err := checkTdsBoundaries(root)
+	if err != nil {
+		t.Fatalf("checkTdsBoundaries error: %v", err)
+	}
+	byFile := map[string]string{}
+	for _, v := range violations {
+		byFile[v.File] = v.Rule
+	}
+	want := map[string]string{
+		"web/console/src/pages/b.tsx": "astryx-import-outside-quarantine",
+		"web/console/src/pages/c.tsx": "astryx-import-outside-quarantine",
+		"web/console/src/pages/d.tsx": "astryx-import-outside-quarantine",
+		"web/console/src/pages/e.tsx": "direct-adapter-import",
+		"web/console/src/pages/f.js":  "astryx-import-outside-quarantine",
+	}
+	for file, rule := range want {
+		if byFile[file] != rule {
+			t.Fatalf("expected %s rule %s, violations=%v", file, rule, violations)
+		}
+	}
+	if _, bad := byFile["web/console/src/pages/g.tsx"]; bad {
+		t.Fatalf("clean facade import must not be flagged, violations=%v", violations)
+	}
+}
+
 func TestStagedGatesReportInactive(t *testing.T) {
-	for _, args := range [][]string{{"--db-parity"}, {"--tds-boundaries"}} {
-		var out, errBuf bytes.Buffer
-		if code := runCLI(args, &out, &errBuf); code == 0 {
-			t.Fatalf("staged gate %v exited 0 (vacuous pass), want fail-closed non-zero", args)
-		}
-		if !strings.Contains(errBuf.String(), "STAGED-INACTIVE") {
-			t.Fatalf("staged gate %v stderr %q missing STAGED-INACTIVE", args, errBuf.String())
-		}
+	// --db-parity stays staged-inactive until TP-IMP-0051. The
+	// --tds-boundaries gate activated in TP-IMP-0055: it must fail
+	// closed on a missing console tree but never report STAGED-INACTIVE,
+	// and it passes on the actual workspace (TestActualWorkspacePassesAllChecks).
+	var out, errBuf bytes.Buffer
+	if code := runCLI([]string{"--db-parity"}, &out, &errBuf); code == 0 {
+		t.Fatalf("staged gate [--db-parity] exited 0 (vacuous pass), want fail-closed non-zero")
+	}
+	if !strings.Contains(errBuf.String(), "STAGED-INACTIVE") {
+		t.Fatalf("staged gate [--db-parity] stderr %q missing STAGED-INACTIVE", errBuf.String())
+	}
+
+	out.Reset()
+	errBuf.Reset()
+	if code := runCLI([]string{"--tds-boundaries"}, &out, &errBuf); code == 0 {
+		t.Fatalf("active gate [--tds-boundaries] on missing console tree exited 0, want fail-closed non-zero")
+	}
+	if strings.Contains(errBuf.String(), "STAGED-INACTIVE") {
+		t.Fatalf("active gate [--tds-boundaries] stderr %q must not report STAGED-INACTIVE after TP-IMP-0055 activation", errBuf.String())
 	}
 }
 
