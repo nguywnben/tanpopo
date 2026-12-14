@@ -51,6 +51,14 @@ SELECT id, org_id,
 FROM _principals_legacy_0029;
 DROP TABLE _principals_legacy_0029;
 
+-- Recreate RC9 partial-unique indexes dropped by the rebuild (Step 2).
+CREATE UNIQUE INDEX IF NOT EXISTS idx_principals_org_unique
+    ON principals (org_id, kind, email_or_sub)
+    WHERE org_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_principals_instance_operator_unique
+    ON principals (kind, email_or_sub)
+    WHERE org_id IS NULL;
+
 CREATE TRIGGER trg_principals_derive_scope_ins
 AFTER INSERT ON principals
 BEGIN
