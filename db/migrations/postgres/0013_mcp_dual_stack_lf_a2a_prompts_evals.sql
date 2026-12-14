@@ -22,8 +22,11 @@ ALTER TABLE a2a_tasks ADD COLUMN sub_budget_cap_pico_rem INTEGER NOT NULL DEFAUL
 ALTER TABLE a2a_tasks ADD COLUMN settled_cost_picos NUMERIC(38, 0) NOT NULL DEFAULT 0 CHECK (settled_cost_picos >= 0 AND settled_cost_picos <= 9223372036854775807999999::numeric);
 ALTER TABLE a2a_tasks ADD COLUMN settled_cost_pico_rem INTEGER NOT NULL DEFAULT 0 CHECK (settled_cost_pico_rem >= 0 AND settled_cost_pico_rem <= 999999);
 ALTER TABLE a2a_tasks ADD COLUMN history_messages_aead BYTEA;
-UPDATE a2a_tasks SET sub_budget_cap_picos = (sub_budget_cap_micros)::numeric * 1000000 + sub_budget_cap_pico_rem;
-UPDATE a2a_tasks SET settled_cost_picos = (settled_cost_micros)::numeric * 1000000 + settled_cost_pico_rem;
+-- Backfill under DISABLED row security (cf. 0009 principals).
+ALTER TABLE a2a_tasks DISABLE ROW LEVEL SECURITY;
+UPDATE a2a_tasks SET sub_budget_cap_picos = (sub_budget_cap_micros)::numeric * 1000000 + sub_budget_cap_pico_rem, settled_cost_picos = (settled_cost_micros)::numeric * 1000000 + settled_cost_pico_rem;
+ALTER TABLE a2a_tasks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE a2a_tasks FORCE ROW LEVEL SECURITY;
 ALTER TABLE a2a_tasks ADD CONSTRAINT a2a_tasks_sub_budget_cap_picos_tuple_check CHECK (sub_budget_cap_picos = (sub_budget_cap_micros::numeric * 1000000) + sub_budget_cap_pico_rem::numeric);
 ALTER TABLE a2a_tasks ADD CONSTRAINT a2a_tasks_settled_cost_picos_tuple_check CHECK (settled_cost_picos = (settled_cost_micros::numeric * 1000000) + settled_cost_pico_rem::numeric);
 

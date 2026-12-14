@@ -80,11 +80,11 @@ ALTER TABLE budget_ledgers ADD COLUMN quarantined_uncertain_micros BIGINT NOT NU
 ALTER TABLE budget_ledgers ADD COLUMN quarantined_uncertain_pico_rem INTEGER NOT NULL DEFAULT 0 CHECK (quarantined_uncertain_pico_rem >= 0 AND quarantined_uncertain_pico_rem <= 999999);
 ALTER TABLE budget_ledgers ADD COLUMN negative_carryover_picos NUMERIC(38, 0) NOT NULL DEFAULT 0 CHECK (negative_carryover_picos >= 0 AND negative_carryover_picos <= 9223372036854775807999999::numeric);
 ALTER TABLE budget_ledgers ADD COLUMN negative_carryover_pico_rem INTEGER NOT NULL DEFAULT 0 CHECK (negative_carryover_pico_rem >= 0 AND negative_carryover_pico_rem <= 999999);
-UPDATE budget_ledgers SET hard_limit_picos = (hard_limit_micros)::numeric * 1000000 + hard_limit_pico_rem;
-UPDATE budget_ledgers SET reserved_hold_picos = (reserved_hold_micros)::numeric * 1000000 + reserved_hold_pico_rem;
-UPDATE budget_ledgers SET settled_actual_picos = (settled_exact_micros)::numeric * 1000000 + settled_actual_pico_rem;
-UPDATE budget_ledgers SET settled_estimated_picos = (settled_estimated_micros)::numeric * 1000000 + settled_estimated_pico_rem;
-UPDATE budget_ledgers SET negative_carryover_picos = (negative_carryover_micros)::numeric * 1000000 + negative_carryover_pico_rem;
+-- Backfill under DISABLED row security (cf. 0009 principals).
+ALTER TABLE budget_ledgers DISABLE ROW LEVEL SECURITY;
+UPDATE budget_ledgers SET hard_limit_picos = (hard_limit_micros)::numeric * 1000000 + hard_limit_pico_rem, reserved_hold_picos = (reserved_hold_micros)::numeric * 1000000 + reserved_hold_pico_rem, settled_actual_picos = (settled_exact_micros)::numeric * 1000000 + settled_actual_pico_rem, settled_estimated_picos = (settled_estimated_micros)::numeric * 1000000 + settled_estimated_pico_rem, negative_carryover_picos = (negative_carryover_micros)::numeric * 1000000 + negative_carryover_pico_rem;
+ALTER TABLE budget_ledgers ENABLE ROW LEVEL SECURITY;
+ALTER TABLE budget_ledgers FORCE ROW LEVEL SECURITY;
 ALTER TABLE budget_ledgers ADD CONSTRAINT budget_ledgers_hard_limit_picos_tuple_check CHECK (hard_limit_picos = (hard_limit_micros::numeric * 1000000) + hard_limit_pico_rem::numeric);
 ALTER TABLE budget_ledgers ADD CONSTRAINT budget_ledgers_reserved_hold_picos_tuple_check CHECK (reserved_hold_picos = (reserved_hold_micros::numeric * 1000000) + reserved_hold_pico_rem::numeric);
 ALTER TABLE budget_ledgers ADD CONSTRAINT budget_ledgers_settled_actual_picos_tuple_check CHECK (settled_actual_picos = (settled_exact_micros::numeric * 1000000) + settled_actual_pico_rem::numeric);
@@ -104,7 +104,11 @@ ALTER TABLE budget_reservations ADD COLUMN billing_period_ref_ms BIGINT NOT NULL
 ALTER TABLE budget_reservations ADD COLUMN holder_id VARCHAR(128);
 ALTER TABLE budget_reservations ADD COLUMN fencing_epoch BIGINT NOT NULL DEFAULT 1 CHECK (fencing_epoch >= 1);
 ALTER TABLE budget_reservations ADD COLUMN dispatched_upstream BOOLEAN NOT NULL DEFAULT FALSE;
+-- Backfill under DISABLED row security (cf. 0009 principals).
+ALTER TABLE budget_reservations DISABLE ROW LEVEL SECURITY;
 UPDATE budget_reservations SET hold_picos = (hold_micros)::numeric * 1000000 + hold_pico_rem;
+ALTER TABLE budget_reservations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE budget_reservations FORCE ROW LEVEL SECURITY;
 ALTER TABLE budget_reservations ADD CONSTRAINT budget_reservations_hold_picos_tuple_check CHECK (hold_picos = (hold_micros::numeric * 1000000) + hold_pico_rem::numeric);
 -- widen budget_reservations_state_check: target superset ['ESCROW_ACTIVE', 'RELEASED_ABORTED', 'RESERVATION_HELD', 'SETTLED_ACTUAL', 'SETTLED_UNRECONCILED']
 ALTER TABLE budget_reservations DROP CONSTRAINT budget_reservations_state_check;
@@ -114,7 +118,11 @@ ALTER TABLE budget_reservations ADD CONSTRAINT budget_reservations_state_check C
 ALTER TABLE budget_reservation_ledgers ADD COLUMN held_picos NUMERIC(38, 0) NOT NULL DEFAULT 0 CHECK (held_picos >= 0 AND held_picos <= 9223372036854775807999999::numeric);
 ALTER TABLE budget_reservation_ledgers ADD COLUMN held_pico_rem INTEGER NOT NULL DEFAULT 0 CHECK (held_pico_rem >= 0 AND held_pico_rem <= 999999);
 ALTER TABLE budget_reservation_ledgers ADD COLUMN billing_period_ref_ms BIGINT NOT NULL DEFAULT 0 CHECK (billing_period_ref_ms >= 0);
+-- Backfill under DISABLED row security (cf. 0009 principals).
+ALTER TABLE budget_reservation_ledgers DISABLE ROW LEVEL SECURITY;
 UPDATE budget_reservation_ledgers SET held_picos = (held_micros)::numeric * 1000000 + held_pico_rem;
+ALTER TABLE budget_reservation_ledgers ENABLE ROW LEVEL SECURITY;
+ALTER TABLE budget_reservation_ledgers FORCE ROW LEVEL SECURITY;
 ALTER TABLE budget_reservation_ledgers ADD CONSTRAINT budget_reservation_ledgers_held_picos_tuple_check CHECK (held_picos = (held_micros::numeric * 1000000) + held_pico_rem::numeric);
 
 -- Expand usage_settlements to the DOC-09 target dictionary (+11 columns).
@@ -129,7 +137,11 @@ ALTER TABLE usage_settlements ADD COLUMN capacity_tier VARCHAR(24) NOT NULL DEFA
 ALTER TABLE usage_settlements ADD COLUMN platform_fee_bps INTEGER NOT NULL DEFAULT 0 CHECK (platform_fee_bps >= 0 AND platform_fee_bps <= 10000);
 ALTER TABLE usage_settlements ADD COLUMN total_cost_picos NUMERIC(38, 0) NOT NULL DEFAULT 0 CHECK (total_cost_picos >= 0 AND total_cost_picos <= 9223372036854775807999999::numeric);
 ALTER TABLE usage_settlements ADD COLUMN total_cost_pico_rem INTEGER NOT NULL DEFAULT 0 CHECK (total_cost_pico_rem >= 0 AND total_cost_pico_rem <= 999999);
+-- Backfill under DISABLED row security (cf. 0009 principals).
+ALTER TABLE usage_settlements DISABLE ROW LEVEL SECURITY;
 UPDATE usage_settlements SET total_cost_picos = (total_cost_micros)::numeric * 1000000 + total_cost_pico_rem;
+ALTER TABLE usage_settlements ENABLE ROW LEVEL SECURITY;
+ALTER TABLE usage_settlements FORCE ROW LEVEL SECURITY;
 ALTER TABLE usage_settlements ADD CONSTRAINT usage_settlements_total_cost_picos_tuple_check CHECK (total_cost_picos = (total_cost_micros::numeric * 1000000) + total_cost_pico_rem::numeric);
 -- widen usage_settlements_usage_accuracy_check: target superset ['ACTUAL', 'UNRECONCILED']
 ALTER TABLE usage_settlements DROP CONSTRAINT usage_settlements_usage_accuracy_check;
@@ -147,15 +159,22 @@ ALTER TABLE usage_rollups_hourly ADD COLUMN total_cost_picos NUMERIC(38, 0) NOT 
 ALTER TABLE usage_rollups_hourly ADD COLUMN total_floor_micros BIGINT DEFAULT 0 CHECK (total_floor_micros IS NULL OR (total_floor_micros >= 0));
 ALTER TABLE usage_rollups_hourly ADD COLUMN total_pico_rem INTEGER NOT NULL DEFAULT 0 CHECK (total_pico_rem >= 0 AND total_pico_rem <= 999999);
 ALTER TABLE usage_rollups_hourly ADD COLUMN micros_projection_overflowed BOOLEAN NOT NULL DEFAULT FALSE;
-UPDATE usage_rollups_hourly SET exact_picos = (COALESCE(exact_micro_usd, 0))::numeric * 1000000 + exact_pico_rem;
-UPDATE usage_rollups_hourly SET estimated_picos = (COALESCE(estimated_micro_usd, 0))::numeric * 1000000 + estimated_pico_rem;
+-- Backfill under DISABLED row security (cf. 0009 principals).
+ALTER TABLE usage_rollups_hourly DISABLE ROW LEVEL SECURITY;
+UPDATE usage_rollups_hourly SET exact_picos = (COALESCE(exact_micro_usd, 0))::numeric * 1000000 + exact_pico_rem, estimated_picos = (COALESCE(estimated_micro_usd, 0))::numeric * 1000000 + estimated_pico_rem;
+ALTER TABLE usage_rollups_hourly ENABLE ROW LEVEL SECURITY;
+ALTER TABLE usage_rollups_hourly FORCE ROW LEVEL SECURITY;
 
 -- Expand valkey_hold_checkpoints to the DOC-09 target dictionary (+4 columns).
 ALTER TABLE valkey_hold_checkpoints ADD COLUMN valkey_run_id VARCHAR(64) NOT NULL DEFAULT '';
 ALTER TABLE valkey_hold_checkpoints ADD COLUMN fencing_epoch BIGINT NOT NULL DEFAULT 1 CHECK (fencing_epoch >= 1);
 ALTER TABLE valkey_hold_checkpoints ADD COLUMN active_hold_picos NUMERIC(38, 0) NOT NULL DEFAULT 0 CHECK (active_hold_picos >= 0 AND active_hold_picos <= 9223372036854775807999999::numeric);
 ALTER TABLE valkey_hold_checkpoints ADD COLUMN active_hold_pico_rem INTEGER NOT NULL DEFAULT 0 CHECK (active_hold_pico_rem >= 0 AND active_hold_pico_rem <= 999999);
+-- Backfill under DISABLED row security (cf. 0009 principals).
+ALTER TABLE valkey_hold_checkpoints DISABLE ROW LEVEL SECURITY;
 UPDATE valkey_hold_checkpoints SET active_hold_picos = (active_hold_micro_usd)::numeric * 1000000 + active_hold_pico_rem;
+ALTER TABLE valkey_hold_checkpoints ENABLE ROW LEVEL SECURITY;
+ALTER TABLE valkey_hold_checkpoints FORCE ROW LEVEL SECURITY;
 ALTER TABLE valkey_hold_checkpoints ADD CONSTRAINT valkey_hold_checkpoints_active_hold_picos_tuple_check CHECK (active_hold_picos = (active_hold_micro_usd::numeric * 1000000) + active_hold_pico_rem::numeric);
 
 -- Expand provider_connections to the DOC-09 target dictionary (+4 columns).
