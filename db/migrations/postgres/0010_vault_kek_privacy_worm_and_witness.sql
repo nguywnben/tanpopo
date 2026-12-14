@@ -104,6 +104,52 @@ CREATE TRIGGER trg_project_witness_digest_immutable
 BEFORE UPDATE OF witness_project_digest ON projects
 FOR EACH ROW EXECUTE FUNCTION tanpopo.tanpopo_enforce_project_witness_digest_immutable();
 
+-- Digest derivation for legacy raw-SQL inserters (CI Stage 2 line-2 test
+-- seeds and operator tooling) that do not populate the digest columns:
+-- BEFORE INSERT fills the canonical in-kernel digest when the caller
+-- supplies NULL/'', byte-identical to the backfill above and to
+-- port.WitnessOrgDigest/WitnessProjectDigest. Production repositories
+-- always supply the digest, so this is a no-op on the serving path;
+-- format CHECK + UNIQUE + immutability still govern the stored value.
+CREATE OR REPLACE FUNCTION tanpopo.tanpopo_derive_org_witness_digest()
+RETURNS TRIGGER LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+    IF NEW.witness_org_digest IS NULL OR NEW.witness_org_digest = '' THEN
+        NEW.witness_org_digest := 'hmac-sha256:' || pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to('tanpopo:witness:org:v1:' || NEW.id, 'UTF8')), 'hex');
+    END IF;
+    RETURN NEW;
+END; $$;
+DO $tanpopo_owner$
+BEGIN
+BEGIN EXECUTE 'ALTER FUNCTION tanpopo.tanpopo_derive_org_witness_digest() OWNER TO tanpopo_migrator';
+EXCEPTION WHEN insufficient_privilege THEN RAISE NOTICE 'tanpopo: owner transfer deferred to superuser bootstrap for tanpopo.tanpopo_derive_org_witness_digest()';
+END;
+END $tanpopo_owner$;
+REVOKE ALL ON FUNCTION tanpopo.tanpopo_derive_org_witness_digest() FROM PUBLIC;
+
+CREATE OR REPLACE FUNCTION tanpopo.tanpopo_derive_project_witness_digest()
+RETURNS TRIGGER LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+    IF NEW.witness_project_digest IS NULL OR NEW.witness_project_digest = '' THEN
+        NEW.witness_project_digest := 'hmac-sha256:' || pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to('tanpopo:witness:project:v1:' || NEW.org_id || ':' || NEW.id, 'UTF8')), 'hex');
+    END IF;
+    RETURN NEW;
+END; $$;
+DO $tanpopo_owner$
+BEGIN
+BEGIN EXECUTE 'ALTER FUNCTION tanpopo.tanpopo_derive_project_witness_digest() OWNER TO tanpopo_migrator';
+EXCEPTION WHEN insufficient_privilege THEN RAISE NOTICE 'tanpopo: owner transfer deferred to superuser bootstrap for tanpopo.tanpopo_derive_project_witness_digest()';
+END;
+END $tanpopo_owner$;
+REVOKE ALL ON FUNCTION tanpopo.tanpopo_derive_project_witness_digest() FROM PUBLIC;
+
+CREATE TRIGGER trg_org_witness_digest_derive
+BEFORE INSERT ON organizations
+FOR EACH ROW EXECUTE FUNCTION tanpopo.tanpopo_derive_org_witness_digest();
+CREATE TRIGGER trg_project_witness_digest_derive
+BEFORE INSERT ON projects
+FOR EACH ROW EXECUTE FUNCTION tanpopo.tanpopo_derive_project_witness_digest();
+
 -- [018/129] (G2 | SCEN-E | RLS=GLOBAL_OPS) vault_kek_registry — Master KEK lifecycle & KMS provider registry enforcing trg_org_dek_kek_active (ADR-CAND-12, FEAT-059, FND-001, LC-09)
 CREATE TABLE vault_kek_registry (
     kek_key_id                           VARCHAR(128) NOT NULL,

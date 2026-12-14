@@ -18,21 +18,25 @@ SET lock_timeout = '2s';
 
 DO $tanpopo_roles$
 BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'tanpopo_migrator') THEN
-        CREATE ROLE tanpopo_migrator LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT NOBYPASSRLS;
-    END IF;
-    IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'tanpopo_definer') THEN
-        CREATE ROLE tanpopo_definer NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT BYPASSRLS;
-    END IF;
-    IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'tanpopo_dp_app') THEN
-        CREATE ROLE tanpopo_dp_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT NOBYPASSRLS;
-    END IF;
-    IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'tanpopo_cp_tenant_app') THEN
-        CREATE ROLE tanpopo_cp_tenant_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT NOBYPASSRLS;
-    END IF;
-    IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'tanpopo_cp_ops_app') THEN
-        CREATE ROLE tanpopo_cp_ops_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT NOBYPASSRLS;
-    END IF;
+    BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'tanpopo_migrator') THEN
+            CREATE ROLE tanpopo_migrator LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT NOBYPASSRLS;
+        END IF;
+        IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'tanpopo_definer') THEN
+            CREATE ROLE tanpopo_definer NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT BYPASSRLS;
+        END IF;
+        IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'tanpopo_dp_app') THEN
+            CREATE ROLE tanpopo_dp_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT NOBYPASSRLS;
+        END IF;
+        IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'tanpopo_cp_tenant_app') THEN
+            CREATE ROLE tanpopo_cp_tenant_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT NOBYPASSRLS;
+        END IF;
+        IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'tanpopo_cp_ops_app') THEN
+            CREATE ROLE tanpopo_cp_ops_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT NOBYPASSRLS;
+        END IF;
+    EXCEPTION WHEN insufficient_privilege THEN
+        RAISE NOTICE 'tanpopo: role creation deferred to superuser bootstrap (runner lacks CREATEROLE)';
+    END;
     BEGIN
         ALTER ROLE tanpopo_dp_app SET lock_timeout = '2000ms';
         ALTER ROLE tanpopo_dp_app SET idle_in_transaction_session_timeout = '15000ms';
@@ -65,8 +69,15 @@ BEGIN
     END IF;
 END $tanpopo_schema$;
 
-REVOKE ALL ON SCHEMA tanpopo FROM PUBLIC;
-GRANT USAGE ON SCHEMA tanpopo TO tanpopo_migrator, tanpopo_definer, tanpopo_dp_app, tanpopo_cp_tenant_app, tanpopo_cp_ops_app;
+DO $tanpopo_schema_grants$
+BEGIN
+    BEGIN
+        REVOKE ALL ON SCHEMA tanpopo FROM PUBLIC;
+        GRANT USAGE ON SCHEMA tanpopo TO tanpopo_migrator, tanpopo_definer, tanpopo_dp_app, tanpopo_cp_tenant_app, tanpopo_cp_ops_app;
+    EXCEPTION WHEN insufficient_privilege THEN
+        RAISE NOTICE 'tanpopo: schema grants deferred to superuser bootstrap (runner is not schema owner)';
+    END;
+END $tanpopo_schema_grants$;
 
 -- Idempotent RC9 upgrade: move non-extension objects from SCHEMA public into
 -- SCHEMA tanpopo. In isolated test schemas (search_path=<test schema>) public

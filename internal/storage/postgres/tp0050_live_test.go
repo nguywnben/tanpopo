@@ -82,6 +82,28 @@ func tp0050FreshDB(t *testing.T, adminDB *sql.DB, owner string) string {
 	return name
 }
 
+// tp0050BootstrapDSN returns an admin DSN pointed at a dedicated scratch
+// database for BootstrapPostgresRoles. Roles and passwords are
+// cluster-global, but the bootstrap's per-database statements (schema
+// ownership transfer to tanpopo_migrator, REVOKEs) must not run against
+// the shared tanpopo_test database: Stage 2 line-2 packages run app-role
+// migrations there afterwards and hit 42501 on 0008's schema REVOKE once
+// the runner no longer owns SCHEMA tanpopo (CI red on 9d11e182).
+func tp0050BootstrapDSN(t *testing.T, adminDB *sql.DB, adminDSN string) string {
+	t.Helper()
+	u, err := url.Parse(adminDSN)
+	if err != nil {
+		t.Fatalf("parse admin DSN: %v", err)
+	}
+	owner := "postgres"
+	if u.User != nil && u.User.Username() != "" {
+		owner = u.User.Username()
+	}
+	scratch := tp0050FreshDB(t, adminDB, owner)
+	u.Path = "/" + scratch
+	return u.String()
+}
+
 func tp0050AdminDB(t *testing.T, dsn string) *sql.DB {
 	t.Helper()
 	db, err := sql.Open("pgx", dsn)
@@ -119,14 +141,16 @@ func TestTP0050LiveBootstrapPoolsDefinersAndRLS(t *testing.T) {
 	}
 	ctx := context.Background()
 
+	adminDB := tp0050AdminDB(t, adminDSN)
+	bootstrapDSN := tp0050BootstrapDSN(t, adminDB, adminDSN)
+
 	// Superuser bootstrap is idempotent and sets pool passwords.
-	if err := postgres.BootstrapPostgresRoles(ctx, postgres.PostgresRolesConfig{AdminDSN: adminDSN, Passwords: tp0050Passwords()}); err != nil {
+	if err := postgres.BootstrapPostgresRoles(ctx, postgres.PostgresRolesConfig{AdminDSN: bootstrapDSN, Passwords: tp0050Passwords()}); err != nil {
 		t.Fatalf("BootstrapPostgresRoles: %v", err)
 	}
-	if err := postgres.BootstrapPostgresRoles(ctx, postgres.PostgresRolesConfig{AdminDSN: adminDSN, Passwords: tp0050Passwords()}); err != nil {
+	if err := postgres.BootstrapPostgresRoles(ctx, postgres.PostgresRolesConfig{AdminDSN: bootstrapDSN, Passwords: tp0050Passwords()}); err != nil {
 		t.Fatalf("BootstrapPostgresRoles re-run (idempotency): %v", err)
 	}
-	adminDB := tp0050AdminDB(t, adminDSN)
 	dbName := tp0050FreshDB(t, adminDB, "tanpopo_migrator")
 
 	migratorDSN := tp0050RoleDSN(t, adminDSN, dbName, "tanpopo_migrator")
@@ -511,6 +535,23 @@ func TestTP0050LiveBootstrapPoolsDefinersAndRLS(t *testing.T) {
 		 VALUES ('rb_pool_missing1', 'org_test1', 'prc_missing1', 'ORG', 'org_test1', 'ORG_OWNER', 1, $1)`, now),
 		"foreign key", "binding with missing principal")
 
+	// Legacy raw-SQL inserters that omit witness digests get the canonical
+	// in-kernel derivation (0010 BEFORE INSERT triggers) instead of a
+	// NOT NULL violation — Stage 2 line-2 seed compatibility (CI red on
+	// 9d11e182: audit CT30 seed projects insert).
+	if _, err := superDB.ExecContext(ctx,
+		`INSERT INTO tanpopo.projects (id, org_id, slug, display_name, status, enforced_region, version, created_at_ms, updated_at_ms)
+		 VALUES ('prj_rawdigest1', 'org_test1', 'rawdigest', 'Raw Digest', 'ACTIVE', NULL, 1, $1, $1)`, now); err != nil {
+		t.Fatalf("raw project insert without digest (derivation trigger): %v", err)
+	}
+	var derivedDigest string
+	if err := superDB.QueryRowContext(ctx, `SELECT witness_project_digest FROM tanpopo.projects WHERE id = 'prj_rawdigest1'`).Scan(&derivedDigest); err != nil {
+		t.Fatalf("read derived project digest: %v", err)
+	}
+	if want := port.WitnessProjectDigest("org_test1", "prj_rawdigest1"); derivedDigest != want {
+		t.Fatalf("derived project digest = %q, want canonical %q", derivedDigest, want)
+	}
+
 	// Coverage-gate branches: dirty ledger and checksum tamper both fail
 	// the migrator open closed (restored inline afterwards).
 	var maxVer int64
@@ -585,10 +626,11 @@ func TestTP0050LiveLegacyPublicUpgrade(t *testing.T) {
 		return
 	}
 	ctx := context.Background()
-	if err := postgres.BootstrapPostgresRoles(ctx, postgres.PostgresRolesConfig{AdminDSN: adminDSN, Passwords: tp0050Passwords()}); err != nil {
+	adminDB := tp0050AdminDB(t, adminDSN)
+	bootstrapDSN := tp0050BootstrapDSN(t, adminDB, adminDSN)
+	if err := postgres.BootstrapPostgresRoles(ctx, postgres.PostgresRolesConfig{AdminDSN: bootstrapDSN, Passwords: tp0050Passwords()}); err != nil {
 		t.Fatalf("BootstrapPostgresRoles: %v", err)
 	}
-	adminDB := tp0050AdminDB(t, adminDSN)
 	// Dedicated throwaway owner role (never mutate the shared CI tanpopo_app
 	// password: later tests in this package authenticate with it).
 	legacyRole := fmt.Sprintf("tp0050_app_%d", time.Now().UnixNano()%100000000)

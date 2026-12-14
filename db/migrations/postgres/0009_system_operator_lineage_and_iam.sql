@@ -87,19 +87,53 @@ ALTER TABLE principals ENABLE ROW LEVEL SECURITY;
 ALTER TABLE principals FORCE ROW LEVEL SECURITY;
 ALTER TABLE role_bindings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE role_bindings FORCE ROW LEVEL SECURITY;
+-- Operator transactions must be able to read tenant principals: bootstrap
+-- Complete inserts the OPERATOR binding inside an operator-tenancy tx
+-- (app.current_org_id=''), and the derivation trigger below reads the
+-- principal row to derive binding scope. The RC9 tenant_isolation USING
+-- clause hid tenant principals from operator txs (system rows only),
+-- which broke that flow with a composite-FK violation. WITH CHECK is
+-- unchanged; serving-pool org transactions set is_instance_operator=false
+-- (storage tenancy helpers), so tenant isolation is preserved there.
+DROP POLICY IF EXISTS tenant_isolation ON principals;
+CREATE POLICY tenant_isolation ON principals
+    USING (
+        org_id = current_setting('app.current_org_id', true)
+        OR current_setting('app.is_instance_operator', true) = 'true'
+    )
+    WITH CHECK (
+        org_id = current_setting('app.current_org_id', true)
+        OR (org_id IS NULL AND current_setting('app.is_instance_operator', true) = 'true')
+    );
 
 CREATE OR REPLACE FUNCTION tanpopo.tanpopo_derive_role_binding_scope()
 RETURNS TRIGGER LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 DECLARE v_scope VARCHAR(16); v_key VARCHAR(40); v_org VARCHAR(40);
 BEGIN
-    SELECT scope_kind, org_key, org_id INTO v_scope, v_key, v_org FROM tanpopo.principals WHERE id = NEW.principal_id;
-    IF FOUND THEN
+    -- TG_TABLE_SCHEMA (never the caller's search_path) locates the
+    -- principals table beside the triggering role_bindings table: the
+    -- production tanpopo schema and legacy isolated-test schemas both
+    -- resolve correctly under the pinned search_path above. Operator
+    -- transactions read the principal via the tenant_isolation USING
+    -- expansion above.
+    EXECUTE pg_catalog.format('SELECT scope_kind, org_key, org_id FROM %I.principals WHERE id = $1', TG_TABLE_SCHEMA)
+        INTO v_scope, v_key, v_org USING NEW.principal_id;
+    -- EXECUTE INTO does not set FOUND; scope_kind is NOT NULL on every
+    -- principals row, so its presence is the found signal.
+    IF v_scope IS NOT NULL THEN
         NEW.scope_kind := v_scope; NEW.org_key := v_key;
         NEW.org_id := CASE WHEN NEW.scope_type IN ('INSTANCE', 'SYSTEM', 'ENTERPRISE') THEN NULL ELSE v_org END;
     END IF;
     RETURN NEW;
 END;
 $$;
+DO $tanpopo_owner$
+BEGIN
+BEGIN EXECUTE 'ALTER FUNCTION tanpopo.tanpopo_derive_role_binding_scope() OWNER TO tanpopo_migrator';
+EXCEPTION WHEN insufficient_privilege THEN RAISE NOTICE 'tanpopo: owner transfer deferred to superuser bootstrap for tanpopo.tanpopo_derive_role_binding_scope()';
+END;
+END $tanpopo_owner$;
+REVOKE ALL ON FUNCTION tanpopo.tanpopo_derive_role_binding_scope() FROM PUBLIC;
 DROP TRIGGER IF EXISTS trg_role_bindings_derive_scope ON role_bindings;
 CREATE TRIGGER trg_role_bindings_derive_scope BEFORE INSERT OR UPDATE OF principal_id ON role_bindings
 FOR EACH ROW EXECUTE FUNCTION tanpopo.tanpopo_derive_role_binding_scope();
