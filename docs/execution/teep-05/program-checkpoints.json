@@ -128,6 +128,36 @@
       "verdict_sha256": "3da27e63dbf88d676ca72fd27a2735d5e257c8e5727ced555407c683cb1f83c0",
       "read_only_attestation": true,
       "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TPIMP0051-90M-CR",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "verdict": "APPROVE",
+      "reviewed_sha": "fdf31566937859414e87be35636374e0c0f879a3",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-90",
+      "multica_comment_id": "01a27638-5336-750b-8706-d398204ce8ea",
+      "verdict_sha256": "edb0c82b691c3721ebc2c27f0003a6f60bc93f7875906f53c872d7e71f48904c",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TPIMP0051-90M-SA",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "verdict": "APPROVE",
+      "reviewed_sha": "fdf31566937859414e87be35636374e0c0f879a3",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-90",
+      "multica_comment_id": "01a27636-2f63-79b7-ab58-904ff45ea3e3",
+      "verdict_sha256": "6544cc695137b7c648d578cee9b8f9eab808dd0a6453642b17a2981f121f1808",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
     }
   ],
   "program_findings": [
@@ -168,6 +198,17 @@
       "code_reviewer_review_id": "REV-DEC106-AMEND-CR",
       "security_auditor_review_id": "REV-DEC106-AMEND-SA",
       "reason": "DEC-106 native Multica cutover C_dec106: lossless v1-to-v2 sharding of execution state, hardened multi-slice validator v2 (no check weakened), dual-workflow [main, develop] triggers with strict Step D and main-only provenance guards, DEC-106 governance across 6 docs"
+    },
+    {
+      "amendment_id": "TPIMP0051-STAGE1-90M-REMEDY",
+      "commit_sha": "fdf31566937859414e87be35636374e0c0f879a3",
+      "code_reviewer_review_id": "REV-TPIMP0051-90M-CR",
+      "security_auditor_review_id": "REV-TPIMP0051-90M-SA",
+      "covered_commits": [
+        "c702cbc6ef60a79589e122dee0421fd4e1612ccb",
+        "800f464efc5676c34c95931f81a9f914f53aa539"
+      ],
+      "reason": "TP-IMP-0051 post-acceptance Stage 1 timeout remedy under Tech Lead bounded ladder: Stage 1 cap 40->120m (c702cbc6 40->90, 800f464e package remedy, fdf31566 retargets 60m to ubuntu hermetic invocation and child shutdown wait 40s->120s). Timeout and test-wait bounds only; every package, check name, coverage floor, and assertion condition unchanged. Acceptance shards bound to qualified 80228a74 untouched; dual-approved by Code Reviewer and Security Auditor verdicts bound to fdf31566."
     }
   ]
 }
