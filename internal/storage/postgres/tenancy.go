@@ -254,13 +254,13 @@ func (r *tenancyRepo) CreateOrganization(ctx context.Context, params port.Create
 			`INSERT INTO organizations (
 				id, slug, display_name, status, default_data_region,
 				min_plugin_trust, require_four_eyes_approval, version,
-				created_at_ms, updated_at_ms
-			) VALUES ($1, $2, $3, $4, $5, $6, $7, 1, $8, $8)
+				created_at_ms, updated_at_ms, witness_org_digest
+			) VALUES ($1, $2, $3, $4, $5, $6, $7, 1, $8, $8, $9)
 			RETURNING id, slug, display_name, status, default_data_region,
 				min_plugin_trust, require_four_eyes_approval, version,
-				created_at_ms, updated_at_ms`,
+				created_at_ms, updated_at_ms, witness_org_digest`,
 			id, params.Slug, params.DisplayName, port.OrgStatusActive,
-			nullStringPtr(params.DefaultDataRegion), minTrust, params.RequireFourEyesApproval, now,
+			nullStringPtr(params.DefaultDataRegion), minTrust, params.RequireFourEyesApproval, now, port.WitnessOrgDigest(id),
 		)
 		org, scanErr := scanOrganization(row)
 		if scanErr != nil {
@@ -291,7 +291,7 @@ func (r *tenancyRepo) GetOrganization(ctx context.Context, orgID string) (*port.
 			ctx,
 			`SELECT id, slug, display_name, status, default_data_region,
 				min_plugin_trust, require_four_eyes_approval, version,
-				created_at_ms, updated_at_ms
+				created_at_ms, updated_at_ms, witness_org_digest
 			 FROM organizations WHERE id = $1`,
 			orgID,
 		)
@@ -318,7 +318,7 @@ func (r *tenancyRepo) GetOrganizationBySlug(ctx context.Context, slug string) (*
 			ctx,
 			`SELECT id, slug, display_name, status, default_data_region,
 				min_plugin_trust, require_four_eyes_approval, version,
-				created_at_ms, updated_at_ms
+				created_at_ms, updated_at_ms, witness_org_digest
 			 FROM organizations WHERE slug = $1`,
 			slug,
 		)
@@ -345,7 +345,7 @@ func (r *tenancyRepo) ListOrganizations(ctx context.Context, limit int) ([]port.
 			ctx,
 			`SELECT id, slug, display_name, status, default_data_region,
 				min_plugin_trust, require_four_eyes_approval, version,
-				created_at_ms, updated_at_ms
+				created_at_ms, updated_at_ms, witness_org_digest
 			 FROM organizations ORDER BY id ASC LIMIT $1`,
 			limit,
 		)
@@ -378,7 +378,7 @@ func (r *tenancyRepo) UpdateOrganization(ctx context.Context, orgID string, expe
 			ctx,
 			`SELECT id, slug, display_name, status, default_data_region,
 				min_plugin_trust, require_four_eyes_approval, version,
-				created_at_ms, updated_at_ms
+				created_at_ms, updated_at_ms, witness_org_digest
 			 FROM organizations WHERE id = $1 FOR UPDATE`,
 			orgID,
 		))
@@ -423,7 +423,7 @@ func (r *tenancyRepo) UpdateOrganization(ctx context.Context, orgID string, expe
 			 WHERE id = $7 AND version = $8
 			 RETURNING id, slug, display_name, status, default_data_region,
 				min_plugin_trust, require_four_eyes_approval, version,
-				created_at_ms, updated_at_ms`,
+				created_at_ms, updated_at_ms, witness_org_digest`,
 			displayName, status, nullStringPtr(reg), minTrust, fourEyes, now, orgID, expectedVersion,
 		)
 		updated, err := scanOrganization(row)
@@ -469,12 +469,12 @@ func (r *tenancyRepo) CreateProject(ctx context.Context, orgID string, params po
 			ctx,
 			`INSERT INTO projects (
 				id, org_id, slug, display_name, status, enforced_region,
-				version, created_at_ms, updated_at_ms
-			) VALUES ($1, $2, $3, $4, $5, $6, 1, $7, $7)
+				version, created_at_ms, updated_at_ms, witness_project_digest
+			) VALUES ($1, $2, $3, $4, $5, $6, 1, $7, $7, $8)
 			RETURNING id, org_id, slug, display_name, status, enforced_region,
-				version, created_at_ms, updated_at_ms`,
+				version, created_at_ms, updated_at_ms, witness_project_digest`,
 			id, orgID, params.Slug, params.DisplayName, port.ProjectStatusActive,
-			nullStringPtr(params.EnforcedRegion), now,
+			nullStringPtr(params.EnforcedRegion), now, port.WitnessProjectDigest(orgID, id),
 		)
 		prj, scanErr := scanProject(row)
 		if scanErr != nil {
@@ -504,7 +504,7 @@ func (r *tenancyRepo) GetProject(ctx context.Context, orgID, projectID string) (
 		row := exec.QueryRowContext(
 			ctx,
 			`SELECT id, org_id, slug, display_name, status, enforced_region,
-				version, created_at_ms, updated_at_ms
+				version, created_at_ms, updated_at_ms, witness_project_digest
 			 FROM projects WHERE org_id = $1 AND id = $2`,
 			orgID, projectID,
 		)
@@ -530,7 +530,7 @@ func (r *tenancyRepo) GetProjectBySlug(ctx context.Context, orgID, slug string) 
 		row := exec.QueryRowContext(
 			ctx,
 			`SELECT id, org_id, slug, display_name, status, enforced_region,
-				version, created_at_ms, updated_at_ms
+				version, created_at_ms, updated_at_ms, witness_project_digest
 			 FROM projects WHERE org_id = $1 AND slug = $2`,
 			orgID, slug,
 		)
@@ -559,7 +559,7 @@ func (r *tenancyRepo) ListProjects(ctx context.Context, orgID string, limit int)
 		rows, err := exec.QueryContext(
 			ctx,
 			`SELECT id, org_id, slug, display_name, status, enforced_region,
-				version, created_at_ms, updated_at_ms
+				version, created_at_ms, updated_at_ms, witness_project_digest
 			 FROM projects WHERE org_id = $1 ORDER BY id ASC LIMIT $2`,
 			orgID, limit,
 		)
@@ -591,7 +591,7 @@ func (r *tenancyRepo) UpdateProject(ctx context.Context, orgID, projectID string
 		cur, err := scanProject(exec.QueryRowContext(
 			ctx,
 			`SELECT id, org_id, slug, display_name, status, enforced_region,
-				version, created_at_ms, updated_at_ms
+				version, created_at_ms, updated_at_ms, witness_project_digest
 			 FROM projects WHERE org_id = $1 AND id = $2 FOR UPDATE`,
 			orgID, projectID,
 		))
@@ -626,7 +626,7 @@ func (r *tenancyRepo) UpdateProject(ctx context.Context, orgID, projectID string
 				 version = version + 1, updated_at_ms = $4
 			 WHERE org_id = $5 AND id = $6 AND version = $7
 			 RETURNING id, org_id, slug, display_name, status, enforced_region,
-				version, created_at_ms, updated_at_ms`,
+				version, created_at_ms, updated_at_ms, witness_project_digest`,
 			displayName, status, nullStringPtr(reg), now, orgID, projectID, expectedVersion,
 		)
 		updated, err := scanProject(row)
@@ -1180,7 +1180,7 @@ func scanOrganization(row rowScanner) (*port.Organization, error) {
 	if err := row.Scan(
 		&org.ID, &org.Slug, &org.DisplayName, &org.Status, &reg,
 		&org.MinPluginTrust, &org.RequireFourEyesApproval, &org.Version,
-		&org.CreatedAtMs, &org.UpdatedAtMs,
+		&org.CreatedAtMs, &org.UpdatedAtMs, &org.WitnessOrgDigest,
 	); err != nil {
 		return nil, mapPGError(err)
 	}
@@ -1198,7 +1198,7 @@ func scanProject(row rowScanner) (*port.Project, error) {
 	)
 	if err := row.Scan(
 		&prj.ID, &prj.OrgID, &prj.Slug, &prj.DisplayName, &prj.Status,
-		&reg, &prj.Version, &prj.CreatedAtMs, &prj.UpdatedAtMs,
+		&reg, &prj.Version, &prj.CreatedAtMs, &prj.UpdatedAtMs, &prj.WitnessProjectDigest,
 	); err != nil {
 		return nil, mapPGError(err)
 	}

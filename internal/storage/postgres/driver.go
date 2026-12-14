@@ -28,6 +28,7 @@ import (
 	"github.com/jackc/pgx/v5/stdlib"
 
 	postgresmigrations "github.com/nguywnben/tanpopo/db/migrations/postgres"
+	"github.com/nguywnben/tanpopo/internal/storage/migrate"
 	"github.com/nguywnben/tanpopo/internal/storage/port"
 )
 
@@ -91,6 +92,16 @@ func Open(ctx context.Context, opts Options) (*Store, error) {
 		cfg.MaxConns = opts.MaxConns
 	} else if cfg.MaxConns <= 0 {
 		cfg.MaxConns = 16
+	}
+	// Pin the application search_path to SCHEMA tanpopo (TP-IMP-0050 Step 1
+	// upgrade) unless the DSN already selects one (isolated test schemas,
+	// explicit operator configuration). pg_catalog stays second so operator
+	// functions remain resolvable without qualifying every call site.
+	if cfg.ConnConfig.RuntimeParams == nil {
+		cfg.ConnConfig.RuntimeParams = map[string]string{}
+	}
+	if _, ok := cfg.ConnConfig.RuntimeParams["search_path"]; !ok {
+		cfg.ConnConfig.RuntimeParams["search_path"] = "tanpopo, pg_catalog"
 	}
 	if opts.MinConns >= 0 {
 		cfg.MinConns = opts.MinConns
@@ -268,6 +279,9 @@ type pgMigration struct {
 	Name     string
 	SQL      string
 	Checksum string
+	// NoTx reports whether the file declared "-- tanpopo:no-tx" (TP-IMP-0050):
+	// it executes outside a transaction so CREATE INDEX CONCURRENTLY works.
+	NoTx bool
 }
 
 // RunMigrations applies all embedded PostgreSQL DDL migrations atomically under
@@ -299,6 +313,13 @@ func RunMigrations(ctx context.Context, pool *pgxpool.Pool, nowMs func() int64) 
 		defer cancel()
 		_, _ = conn.Exec(unlockCtx, "SELECT pg_advisory_unlock($1)", pgMigrationLockKey)
 	}()
+
+	// Ensure SCHEMA tanpopo exists before the ledger DDL resolves through a
+	// pinned search_path (TP-IMP-0050). No-op when present; in isolated test
+	// schemas the shared tanpopo schema is simply ensured alongside.
+	if _, err := conn.Exec(ctx, `CREATE SCHEMA IF NOT EXISTS tanpopo`); err != nil {
+		return fmt.Errorf("postgres: ensure schema tanpopo: %w", err)
+	}
 
 	const createLedgerSQL = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -359,6 +380,29 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 			continue
 		}
 
+		if mig.NoTx {
+			// Execute outside a transaction (CREATE INDEX CONCURRENTLY in
+			// TP-IMP-0050 Step 1). Advisory lock still serializes runners.
+			// A failed CONCURRENTLY build can leave an INVALID index behind;
+			// IF NOT EXISTS then skips the rebuild on retry, so operators
+			// must DROP the invalid index before re-running (documented in
+			// the migration header). The ledger row is written only after
+			// the whole file succeeds, keeping retries resumable.
+			if _, execErr := conn.Conn().PgConn().Exec(ctx, mig.SQL).ReadAll(); execErr != nil {
+				return fmt.Errorf("postgres: apply migration %04d_%s (no-tx): %w", mig.Version, mig.Name, execErr)
+			}
+			if _, err := conn.Exec(
+				ctx,
+				`INSERT INTO schema_migrations (version, name, checksum_sha256, dirty, applied_at_ms)
+				 VALUES ($1, $2, $3, FALSE, $4)
+				 ON CONFLICT (version) DO NOTHING`,
+				mig.Version, mig.Name, mig.Checksum, nowMs(),
+			); err != nil {
+				return fmt.Errorf("postgres: record migration %04d_%s (no-tx): %w", mig.Version, mig.Name, err)
+			}
+			continue
+		}
+
 		tx, err := conn.Begin(ctx)
 		if err != nil {
 			return fmt.Errorf("postgres: begin migration tx %d: %w", mig.Version, err)
@@ -409,12 +453,20 @@ func loadEmbeddedMigrations() ([]pgMigration, error) {
 			return nil, fmt.Errorf("postgres: read migration %q: %w", e.Name(), err)
 		}
 		normalized := bytes.ReplaceAll(raw, []byte("\r\n"), []byte("\n"))
+		noTx := false
+		for _, line := range strings.Split(string(normalized), "\n") {
+			if strings.TrimSpace(line) == migrate.NoTxDirective {
+				noTx = true
+				break
+			}
+		}
 		sum := sha256.Sum256(normalized)
 		out = append(out, pgMigration{
 			Version:  ver,
 			Name:     m[2],
 			SQL:      string(normalized),
 			Checksum: hex.EncodeToString(sum[:]),
+			NoTx:     noTx,
 		})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Version < out[j].Version })
