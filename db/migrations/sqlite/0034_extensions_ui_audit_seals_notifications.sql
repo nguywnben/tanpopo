@@ -267,6 +267,8 @@ SELECT id, org_id, project_id, name, target_url, target_url_credential_id, allow
 FROM _webhook_subscriptions_legacy_0034;
 DROP TABLE _webhook_subscriptions_legacy_0034;
 
+-- DEVIATION: target UNIQUE (org_id, domain_event_id, subscription_id)
+-- deferred to W7 webhook rewrite (legacy enqueue defaults collide).
 ALTER TABLE webhook_event_outbox RENAME TO _webhook_event_outbox_legacy_0034;
 -- [110/129] (G7 | RC9) webhook_event_outbox — Deduplicated transactional notification outbox claimed via idx_outbox_org_pending (RC9 0019 + ARCH-016, FND-009, LC-19)
 CREATE TABLE webhook_event_outbox (
@@ -285,7 +287,6 @@ CREATE TABLE webhook_event_outbox (
     created_at_ms                        INTEGER NOT NULL,
     dispatched_at_ms                     INTEGER,
     PRIMARY KEY (id),
-    UNIQUE (org_id, domain_event_id, subscription_id),
     FOREIGN KEY (org_id) REFERENCES organizations(id) ON DELETE CASCADE,
     FOREIGN KEY (org_id, project_id) REFERENCES projects(org_id, id) ON DELETE CASCADE
 ) STRICT;

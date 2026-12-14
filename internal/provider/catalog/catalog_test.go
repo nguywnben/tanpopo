@@ -1195,12 +1195,16 @@ adapter:
 		t.Fatal(err)
 	}
 
-	// 4. Corrupt DB JSON fails closed in ResolveConnectionPolicy & Snapshot Refresh, then restore.
-	if _, err := h.store.RawDB().ExecContext(h.ctx, `UPDATE provider_connections SET allowed_cidrs_json = '{bad' WHERE id = ?`, validConn.ID); err != nil {
-		t.Fatal(err)
+	// 4. Corrupt DB JSON is now rejected at the DB layer (TP-IMP-0051 target
+	// CHECK json_valid(allowed_cidrs_json) on the rebuilt table): the raw
+	// corruption UPDATE itself must fail, and resolution stays healthy on
+	// the untouched valid value. App-level parse fail-closed remains
+	// covered by the approved_permissions_json cases below.
+	if _, err := h.store.RawDB().ExecContext(h.ctx, `UPDATE provider_connections SET allowed_cidrs_json = '{bad' WHERE id = ?`, validConn.ID); err == nil {
+		t.Fatalf("expected DB CHECK to reject corrupt allowed_cidrs_json, got success")
 	}
-	if _, err := h.repo.ResolveConnectionPolicy(h.ctx, orgA, validConn.ID); !errors.Is(err, port.ErrInvalidInput) {
-		t.Fatalf("expected fail-closed ErrInvalidInput on corrupt allowed_cidrs_json, got %v", err)
+	if _, err := h.repo.ResolveConnectionPolicy(h.ctx, orgA, validConn.ID); err != nil {
+		t.Fatalf("expected resolution to stay healthy after rejected corruption, got %v", err)
 	}
 	if _, err := h.store.RawDB().ExecContext(h.ctx, `UPDATE provider_connections SET allowed_cidrs_json = '[]' WHERE id = ?`, validConn.ID); err != nil {
 		t.Fatal(err)
@@ -1577,9 +1581,17 @@ adapter:
 	}
 
 	// Corrupt/empty approved_permissions_json -> BOTH resolvers AND CreateProviderAdapter fail closed.
+	// `{corrupt` is invalid JSON: since TP-IMP-0051 the DB CHECK
+	// json_valid(approved_permissions_json) rejects the write itself, so
+	// the preceding valid-JSON state (`null`) remains and still fails
+	// closed at the app layer below.
 	for _, badJSON := range []string{`{}`, `null`, `{corrupt`} {
 		if _, err := h.store.RawDB().ExecContext(h.ctx, `UPDATE extension_installations SET approved_permissions_json = ? WHERE id = ?`, badJSON, installID); err != nil {
-			t.Fatal(err)
+			if badJSON != `{corrupt` {
+				t.Fatal(err)
+			}
+		} else if badJSON == `{corrupt` {
+			t.Fatalf("expected DB CHECK to reject invalid approved_permissions_json, got success")
 		}
 		if _, err := h.repo.CreateProviderAdapter(h.ctx, catalog.CreateProviderAdapterParams{
 			InstallationID: installID,
