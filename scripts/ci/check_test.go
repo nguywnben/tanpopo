@@ -533,16 +533,17 @@ func TestTdsBoundariesNegativeCases(t *testing.T) {
 }
 
 func TestStagedGatesReportInactive(t *testing.T) {
-	// --db-parity stays staged-inactive until TP-IMP-0051. The
-	// --tds-boundaries gate activated in TP-IMP-0055: it must fail
-	// closed on a missing console tree but never report STAGED-INACTIVE,
-	// and it passes on the actual workspace (TestActualWorkspacePassesAllChecks).
+	// Both formerly staged gates are now active: --db-parity activated in
+	// TP-IMP-0051 and --tds-boundaries in TP-IMP-0055. Each must fail
+	// closed on a missing tree but never report STAGED-INACTIVE, and each
+	// passes on the actual workspace (TestActualWorkspacePassesAllChecks,
+	// TestDBParityGate).
 	var out, errBuf bytes.Buffer
 	if code := runCLI([]string{"--db-parity"}, &out, &errBuf); code == 0 {
-		t.Fatalf("staged gate [--db-parity] exited 0 (vacuous pass), want fail-closed non-zero")
+		t.Fatalf("active gate [--db-parity] on missing tree exited 0 (vacuous pass), want fail-closed non-zero")
 	}
-	if !strings.Contains(errBuf.String(), "STAGED-INACTIVE") {
-		t.Fatalf("staged gate [--db-parity] stderr %q missing STAGED-INACTIVE", errBuf.String())
+	if strings.Contains(errBuf.String(), "STAGED-INACTIVE") {
+		t.Fatalf("active gate [--db-parity] stderr %q must not report STAGED-INACTIVE after TP-IMP-0051 activation", errBuf.String())
 	}
 
 	out.Reset()
@@ -552,6 +553,65 @@ func TestStagedGatesReportInactive(t *testing.T) {
 	}
 	if strings.Contains(errBuf.String(), "STAGED-INACTIVE") {
 		t.Fatalf("active gate [--tds-boundaries] stderr %q must not report STAGED-INACTIVE after TP-IMP-0055 activation", errBuf.String())
+	}
+}
+
+// TestDBParityGate proves the TP-IMP-0051 --db-parity gate fails closed on
+// a missing tree and detects fixture drift against the live chain.
+func TestDBParityGate(t *testing.T) {
+	// Missing tree: execution error, never a vacuous pass.
+	root := seedCleanRepo(t)
+	if _, err := runChecks(checkOptions{rootDir: root, dbParity: true}); err == nil {
+		t.Fatalf("db-parity on tree without db/spec-check must fail closed with an error")
+	}
+
+	// Drift: copy the real fixtures + sqlite chain into a temp root, then
+	// rename one PG fixture column. The live chain inventory must no
+	// longer match the PG fixture (ordered parity violation).
+	repoRoot := filepath.Join("..", "..")
+	driftRoot := t.TempDir()
+	copyTreeForDBParityTest(t, repoRoot, driftRoot)
+	pgPath := filepath.Join(driftRoot, "db", "spec-check", "postgres_schema.sql")
+	raw, err := os.ReadFile(pgPath)
+	if err != nil {
+		t.Fatalf("read pg fixture copy: %v", err)
+	}
+	mutated := strings.Replace(string(raw), "witness_org_digest", "witness_org_digesz", 1)
+	if mutated == string(raw) {
+		t.Fatalf("drift mutation did not apply to pg fixture copy")
+	}
+	if err := os.WriteFile(pgPath, []byte(mutated), 0o600); err != nil {
+		t.Fatalf("write mutated pg fixture: %v", err)
+	}
+	assertViolationsContainRule(t, driftRoot, checkOptions{dbParity: true}, "schema-parity")
+}
+
+func copyTreeForDBParityTest(t *testing.T, srcRoot, dstRoot string) {
+	t.Helper()
+	for _, rel := range []string{
+		"db/spec-check/sqlite_schema.sql",
+		"db/spec-check/postgres_schema.sql",
+	} {
+		raw, err := os.ReadFile(filepath.Join(srcRoot, filepath.FromSlash(rel)))
+		if err != nil {
+			t.Fatalf("read %s: %v", rel, err)
+		}
+		writeTestFile(t, dstRoot, rel, string(raw))
+	}
+	migDir := filepath.Join(srcRoot, "db", "migrations", "sqlite")
+	entries, err := os.ReadDir(migDir)
+	if err != nil {
+		t.Fatalf("read migrations: %v", err)
+	}
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".sql") {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(migDir, e.Name()))
+		if err != nil {
+			t.Fatalf("read migration %s: %v", e.Name(), err)
+		}
+		writeTestFile(t, dstRoot, "db/migrations/sqlite/"+e.Name(), string(raw))
 	}
 }
 

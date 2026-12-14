@@ -6,6 +6,7 @@
 package main
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -22,6 +23,8 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+
+	_ "modernc.org/sqlite"
 )
 
 const (
@@ -83,7 +86,7 @@ func runCLI(args []string, stdout, stderr io.Writer) int {
 	fsFlags.BoolVar(&opts.uiLayout, "ui-layout", false, "verify Tanpopo Console v2 tokens, English strings, air-gap hygiene, and zero root overflow-x hacks")
 	fsFlags.BoolVar(&opts.finopsNoFloat, "finops-no-float", false, "verify zero float32/float64 money types under internal/finops (TP-IMP-0048, active)")
 	fsFlags.BoolVar(&opts.openapiParity, "openapi-router-parity", false, "verify every registered Go router route is documented in OpenAPI (TP-IMP-0048, progressive)")
-	fsFlags.BoolVar(&opts.dbParity, "db-parity", false, "verify SQLite/PostgreSQL schema parity (STAGED-INACTIVE until TP-IMP-0051)")
+	fsFlags.BoolVar(&opts.dbParity, "db-parity", false, "verify SQLite/PostgreSQL schema parity: live migration chain vs db/spec-check fixtures, 129 tables / 1,776 columns (TP-IMP-0051, active)")
 	fsFlags.BoolVar(&opts.tdsBoundaries, "tds-boundaries", false, "verify zero raw Astryx imports outside adapters/astryx quarantine (TP-IMP-0055, active)")
 
 	if err := fsFlags.Parse(args); err != nil {
@@ -93,15 +96,7 @@ func runCLI(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	// Staged-inactive gates (TP-IMP-0048): --db-parity (TP-IMP-0051) and
-	// --db-parity (TP-IMP-0051) is registered but must never pass
-	// vacuously before their activation units. They are excluded from --all.
-	if opts.dbParity {
-		fmt.Fprintln(stderr, "STAGED-INACTIVE: --db-parity activates in TP-IMP-0051 (129 expand-only tables + 5-role RLS live); refusing vacuous pass")
-		return 2
-	}
-
-	if opts.runAll || (!opts.pureGoBuild && !opts.dag && !opts.floorGuard && !opts.license && !opts.lockfiles && !opts.canary && !opts.uiLayout && !opts.finopsNoFloat && !opts.openapiParity && !opts.tdsBoundaries) {
+	if opts.runAll || (!opts.pureGoBuild && !opts.dag && !opts.floorGuard && !opts.license && !opts.lockfiles && !opts.canary && !opts.uiLayout && !opts.finopsNoFloat && !opts.openapiParity && !opts.dbParity && !opts.tdsBoundaries) {
 		opts.pureGoBuild = true
 		opts.dag = true
 		opts.floorGuard = true
@@ -111,6 +106,7 @@ func runCLI(args []string, stdout, stderr io.Writer) int {
 		opts.uiLayout = true
 		opts.finopsNoFloat = true
 		opts.openapiParity = true
+		opts.dbParity = true
 		opts.tdsBoundaries = true
 	}
 
@@ -215,6 +211,13 @@ func runChecks(opts checkOptions) ([]Violation, error) {
 	}
 	if opts.openapiParity {
 		v, err := checkOpenapiRouterParity(opts.rootDir)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, v...)
+	}
+	if opts.dbParity {
+		v, err := checkDBParity(opts.rootDir)
 		if err != nil {
 			return nil, err
 		}
@@ -1955,4 +1958,335 @@ func checkI18nCatalogIntegrity(rootDir string) []Violation {
 	}
 
 	return violations
+}
+
+// --- TP-IMP-0051: --db-parity activation (FND-011) ---
+//
+// The gate is LIVE on the SQLite engine: the full db/migrations/sqlite chain
+// executes on in-memory modernc.org/sqlite and its ordered table/column
+// inventory must equal (a) the executed db/spec-check/sqlite_schema.sql
+// fixture inventory and (b) the parsed db/spec-check/postgres_schema.sql
+// fixture inventory, exactly 129 tables / 1,776 columns on both sides.
+// PostgreSQL execution of the PG chain is proven live in CI Stage 2
+// (internal/storage/postgres tp0051 tests); Stage 0 has no PG service, so
+// the PG side is verified by ordered parsing of the canonical fixture,
+// which the PG live tests in turn pin against information_schema.
+
+const (
+	dbParityWantTables = 129
+	dbParityWantCols   = 1776
+)
+
+func checkDBParity(rootDir string) ([]Violation, error) {
+	violations := []Violation{}
+	add := func(file, format string, args ...any) {
+		violations = append(violations, Violation{
+			Check:   "db-parity",
+			Rule:    "schema-parity",
+			File:    file,
+			Message: fmt.Sprintf(format, args...),
+		})
+	}
+
+	pgPath := filepath.Join(rootDir, "db", "spec-check", "postgres_schema.sql")
+	pgRaw, err := os.ReadFile(pgPath)
+	if err != nil {
+		return nil, fmt.Errorf("db-parity: read postgres_schema.sql: %w", err)
+	}
+	pgInv := parseDBParityPGColumns(string(pgRaw))
+	if len(pgInv) != dbParityWantTables {
+		add("db/spec-check/postgres_schema.sql", "parsed %d base tables, want %d", len(pgInv), dbParityWantTables)
+	}
+
+	chainInv, err := dbParitySQLiteChainInventory(rootDir)
+	if err != nil {
+		return nil, fmt.Errorf("db-parity: live sqlite migration chain: %w", err)
+	}
+	fixtureInv, err := dbParitySQLiteFixtureInventory(rootDir)
+	if err != nil {
+		return nil, fmt.Errorf("db-parity: live sqlite spec-check fixture: %w", err)
+	}
+
+	if msg := dbParityDiff(chainInv, fixtureInv); msg != "" {
+		add("db/spec-check/sqlite_schema.sql", "fixture inventory differs from live migration chain: %s", msg)
+	}
+	if len(chainInv) != dbParityWantTables {
+		add("db/migrations/sqlite", "migration chain produced %d tables, want %d", len(chainInv), dbParityWantTables)
+	}
+	total := 0
+	for _, cols := range chainInv {
+		total += len(cols)
+	}
+	if total != dbParityWantCols {
+		add("db/migrations/sqlite", "migration chain produced %d columns, want %d", total, dbParityWantCols)
+	}
+	if msg := dbParityDiff(chainInv, pgInv); msg != "" {
+		add("db/spec-check/postgres_schema.sql", "postgres fixture inventory differs from live migration chain: %s", msg)
+	}
+	return violations, nil
+}
+
+func dbParityDiff(a, b map[string][]string) string {
+	if len(a) != len(b) {
+		return fmt.Sprintf("table counts %d vs %d", len(a), len(b))
+	}
+	names := make([]string, 0, len(a))
+	for n := range a {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		bc, ok := b[n]
+		if !ok {
+			return fmt.Sprintf("table %s missing on other side", n)
+		}
+		ac := a[n]
+		if len(ac) != len(bc) {
+			return fmt.Sprintf("table %s has %d columns vs %d", n, len(ac), len(bc))
+		}
+		for i := range ac {
+			if ac[i] != bc[i] {
+				return fmt.Sprintf("table %s column %d: %q vs %q (ordered)", n, i, ac[i], bc[i])
+			}
+		}
+	}
+	return ""
+}
+
+func dbParityOpenSQLite() (*sql.DB, error) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	return db, nil
+}
+
+func dbParitySQLiteChainInventory(rootDir string) (map[string][]string, error) {
+	dir := filepath.Join(rootDir, "db", "migrations", "sqlite")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, fmt.Errorf("read migrations dir: %w", err)
+	}
+	var files []string
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		name := e.Name()
+		if len(name) > 4 && name[:1] >= "0" && name[:1] <= "9" && strings.HasSuffix(name, ".sql") {
+			files = append(files, name)
+		}
+	}
+	sort.Strings(files)
+	if len(files) == 0 {
+		return nil, fmt.Errorf("no numbered migrations found in %s", dir)
+	}
+	db, err := dbParityOpenSQLite()
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+	if _, err := db.Exec(`PRAGMA foreign_keys = OFF;`); err != nil {
+		return nil, err
+	}
+	for _, name := range files {
+		raw, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			return nil, err
+		}
+		if _, err := db.Exec(string(raw)); err != nil {
+			return nil, fmt.Errorf("apply %s: %w", name, err)
+		}
+	}
+	return dbParityInventory(db)
+}
+
+func dbParitySQLiteFixtureInventory(rootDir string) (map[string][]string, error) {
+	raw, err := os.ReadFile(filepath.Join(rootDir, "db", "spec-check", "sqlite_schema.sql"))
+	if err != nil {
+		return nil, fmt.Errorf("read sqlite_schema.sql: %w", err)
+	}
+	db, err := dbParityOpenSQLite()
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+	if _, err := db.Exec(string(raw)); err != nil {
+		return nil, fmt.Errorf("execute sqlite_schema.sql: %w", err)
+	}
+	return dbParityInventory(db)
+}
+
+func dbParityInventory(db *sql.DB) (map[string][]string, error) {
+	out := map[string][]string{}
+	rows, err := db.Query(`SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name <> 'schema_migrations' ORDER BY name`)
+	if err != nil {
+		return nil, err
+	}
+	var tables []string
+	for rows.Next() {
+		var n string
+		if err := rows.Scan(&n); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		tables = append(tables, n)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for _, tbl := range tables {
+		crows, err := db.Query(`PRAGMA table_info("` + tbl + `")`)
+		if err != nil {
+			return nil, err
+		}
+		var cols []string
+		for crows.Next() {
+			var cid, notNull, pk int
+			var name, typ string
+			var dflt sql.NullString
+			if err := crows.Scan(&cid, &name, &typ, &notNull, &dflt, &pk); err != nil {
+				crows.Close()
+				return nil, err
+			}
+			cols = append(cols, name)
+		}
+		crows.Close()
+		if err := crows.Err(); err != nil {
+			return nil, err
+		}
+		out[tbl] = cols
+	}
+	return out, nil
+}
+
+func dbParityIsPartitionChild(name string) bool {
+	if strings.HasSuffix(name, "_default") {
+		return true
+	}
+	if len(name) > 8 {
+		suffix := name[len(name)-8:]
+		if suffix[0] == '_' && suffix[5] == '_' {
+			isDigits := func(s string) bool {
+				for _, c := range s {
+					if c < '0' || c > '9' {
+						return false
+					}
+				}
+				return true
+			}
+			return isDigits(suffix[1:5]) && isDigits(suffix[6:8])
+		}
+	}
+	return false
+}
+
+// parseDBParityPGColumns extracts ordered column names per base table from
+// CREATE TABLE tanpopo.<name> blocks in the PostgreSQL spec-check fixture.
+func parseDBParityPGColumns(pgSQL string) map[string][]string {
+	out := map[string][]string{}
+	const marker = "CREATE TABLE tanpopo."
+	for idx := 0; idx < len(pgSQL); {
+		m := strings.Index(pgSQL[idx:], marker)
+		if m < 0 {
+			break
+		}
+		start := idx + m
+		rest := pgSQL[start:]
+		after := rest[len(marker):]
+		nameEnd := len(after)
+		for i, c := range after {
+			if c == ' ' || c == '(' || c == '\n' || c == '\t' {
+				nameEnd = i
+				break
+			}
+		}
+		name := after[:nameEnd]
+		open := strings.Index(rest, "(")
+		if dbParityIsPartitionChild(name) || open < 0 {
+			idx = start + len(marker) + len(name)
+			continue
+		}
+		body, consumed := dbParityBalancedBody(rest[open:])
+		if consumed < 0 {
+			break
+		}
+		var cols []string
+		for _, part := range dbParitySplitTopLevelCommas(body) {
+			fields := strings.Fields(strings.TrimSpace(part))
+			if len(fields) == 0 {
+				continue
+			}
+			head := strings.Trim(fields[0], `"`)
+			switch strings.ToUpper(head) {
+			case "PRIMARY", "UNIQUE", "CHECK", "CONSTRAINT", "FOREIGN", "EXCLUDE", "LIKE":
+				continue
+			}
+			cols = append(cols, head)
+		}
+		out[name] = cols
+		idx = start + open + consumed
+	}
+	return out
+}
+
+func dbParityBalancedBody(s string) (string, int) {
+	depth := 0
+	inString := false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if inString {
+			if c == '\'' {
+				inString = false
+			}
+			continue
+		}
+		switch c {
+		case '\'':
+			inString = true
+		case '(':
+			depth++
+		case ')':
+			depth--
+			if depth == 0 {
+				return s[1:i], i + 1
+			}
+		}
+	}
+	return "", -1
+}
+
+func dbParitySplitTopLevelCommas(body string) []string {
+	var parts []string
+	depth := 0
+	inString := false
+	start := 0
+	for i := 0; i < len(body); i++ {
+		c := body[i]
+		if inString {
+			if c == '\'' {
+				inString = false
+			}
+			continue
+		}
+		switch c {
+		case '\'':
+			inString = true
+		case '(':
+			depth++
+		case ')':
+			depth--
+		case ',':
+			if depth == 0 {
+				parts = append(parts, body[start:i])
+				start = i + 1
+			}
+		}
+	}
+	if strings.TrimSpace(body[start:]) != "" {
+		parts = append(parts, body[start:])
+	}
+	return parts
 }
