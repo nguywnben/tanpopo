@@ -94,11 +94,11 @@ ALTER TABLE budget_ledgers ADD CONSTRAINT budget_ledgers_negative_carryover_pico
 CREATE OR REPLACE FUNCTION tanpopo.tanpopo_derive_budget_ledgers_picos()
 RETURNS TRIGGER LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
-    NEW.hard_limit_picos := (hard_limit_micros)::numeric * 1000000 + NEW.hard_limit_pico_rem;
-    NEW.reserved_hold_picos := (reserved_hold_micros)::numeric * 1000000 + NEW.reserved_hold_pico_rem;
-    NEW.settled_actual_picos := (settled_exact_micros)::numeric * 1000000 + NEW.settled_actual_pico_rem;
-    NEW.settled_estimated_picos := (settled_estimated_micros)::numeric * 1000000 + NEW.settled_estimated_pico_rem;
-    NEW.negative_carryover_picos := (negative_carryover_micros)::numeric * 1000000 + NEW.negative_carryover_pico_rem;
+    NEW.hard_limit_picos := (NEW.hard_limit_micros)::numeric * 1000000 + NEW.hard_limit_pico_rem;
+    NEW.reserved_hold_picos := (NEW.reserved_hold_micros)::numeric * 1000000 + NEW.reserved_hold_pico_rem;
+    NEW.settled_actual_picos := (NEW.settled_exact_micros)::numeric * 1000000 + NEW.settled_actual_pico_rem;
+    NEW.settled_estimated_picos := (NEW.settled_estimated_micros)::numeric * 1000000 + NEW.settled_estimated_pico_rem;
+    NEW.negative_carryover_picos := (NEW.negative_carryover_micros)::numeric * 1000000 + NEW.negative_carryover_pico_rem;
     RETURN NEW;
 END;
 $$;
@@ -129,7 +129,7 @@ ALTER TABLE budget_reservations ADD CONSTRAINT budget_reservations_hold_picos_tu
 CREATE OR REPLACE FUNCTION tanpopo.tanpopo_derive_budget_reservations_picos()
 RETURNS TRIGGER LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
-    NEW.hold_picos := (hold_micros)::numeric * 1000000 + NEW.hold_pico_rem;
+    NEW.hold_picos := (NEW.hold_micros)::numeric * 1000000 + NEW.hold_pico_rem;
     RETURN NEW;
 END;
 $$;
@@ -154,7 +154,7 @@ ALTER TABLE budget_reservation_ledgers ADD CONSTRAINT budget_reservation_ledgers
 CREATE OR REPLACE FUNCTION tanpopo.tanpopo_derive_budget_reservation_ledgers_picos()
 RETURNS TRIGGER LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
-    NEW.held_picos := (held_micros)::numeric * 1000000 + NEW.held_pico_rem;
+    NEW.held_picos := (NEW.held_micros)::numeric * 1000000 + NEW.held_pico_rem;
     RETURN NEW;
 END;
 $$;
@@ -184,7 +184,7 @@ ALTER TABLE usage_settlements ADD CONSTRAINT usage_settlements_total_cost_picos_
 CREATE OR REPLACE FUNCTION tanpopo.tanpopo_derive_usage_settlements_picos()
 RETURNS TRIGGER LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
-    NEW.total_cost_picos := (total_cost_micros)::numeric * 1000000 + NEW.total_cost_pico_rem;
+    NEW.total_cost_picos := (NEW.total_cost_micros)::numeric * 1000000 + NEW.total_cost_pico_rem;
     RETURN NEW;
 END;
 $$;
@@ -216,8 +216,8 @@ ALTER TABLE usage_rollups_hourly FORCE ROW LEVEL SECURITY;
 CREATE OR REPLACE FUNCTION tanpopo.tanpopo_derive_usage_rollups_hourly_picos()
 RETURNS TRIGGER LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
-    NEW.exact_picos := (COALESCE(exact_micro_usd, 0))::numeric * 1000000 + NEW.exact_pico_rem;
-    NEW.estimated_picos := (COALESCE(estimated_micro_usd, 0))::numeric * 1000000 + NEW.estimated_pico_rem;
+    NEW.exact_picos := (COALESCE(NEW.exact_micro_usd, 0))::numeric * 1000000 + NEW.exact_pico_rem;
+    NEW.estimated_picos := (COALESCE(NEW.estimated_micro_usd, 0))::numeric * 1000000 + NEW.estimated_pico_rem;
     RETURN NEW;
 END;
 $$;
@@ -240,7 +240,7 @@ ALTER TABLE valkey_hold_checkpoints ADD CONSTRAINT valkey_hold_checkpoints_activ
 CREATE OR REPLACE FUNCTION tanpopo.tanpopo_derive_valkey_hold_checkpoints_picos()
 RETURNS TRIGGER LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
-    NEW.active_hold_picos := (active_hold_micro_usd)::numeric * 1000000 + NEW.active_hold_pico_rem;
+    NEW.active_hold_picos := (NEW.active_hold_micro_usd)::numeric * 1000000 + NEW.active_hold_pico_rem;
     RETURN NEW;
 END;
 $$;
@@ -348,23 +348,34 @@ ALTER TABLE virtual_keys DROP CONSTRAINT virtual_keys_state_check;
 ALTER TABLE virtual_keys ADD CONSTRAINT virtual_keys_state_check CHECK (state IN ('ISSUED_ACTIVE', 'ROTATING_GRACE', 'CREATED_ACTIVE', 'ROTATING_DUAL_VALID', 'QUOTA_PAUSED', 'SUSPENDED', 'REVOKED', 'EXPIRED', 'PURGED_METADATA_RETAINED'));
 
 -- config_changelog: enable target FORCE RLS + hybrid policies (RC9 gap).
--- DEVIATION: policy applicability is PUBLIC (expressions verbatim from
--- target section 6) instead of role-scoped TO clauses, matching the RC9
--- legacy policy style for pre-existing tables: the legacy owner-run
--- harness (CI tanpopo_app) writes config_changelog inside org
--- transactions and matches no serving role; table GRANTs still fence
--- which roles may touch the table at all.
--- DEVIATION: hybrid_ops expression uses the fence the Go pools actually
--- set (app.is_instance_operator = true, driver.go WithOperatorTx) and
--- covers org-scoped operator writes (CreateOrganization changelog
--- append runs under the operator fence with org_id set). The target
--- expression (app.system_principal_tx = on AND org_id IS NULL) is set
--- by no pool and would deny that write path.
+-- Per-role TO clauses restored per target section 6 (Security Auditor
+-- MEDIUM-3): policies apply only to the named serving roles, never
+-- PUBLIC. The operator-fence policy covers all three serving roles
+-- because tenancy writes (incl. CreateOrganization) run under the
+-- operator fence on the control-tenant pool by design (RC9 legacy
+-- fence semantics; an ops-only TO clause breaks that prod path).
+-- DEVIATION (retained): hybrid_ops expression uses the fence the Go
+-- pools actually set (app.is_instance_operator = true, driver.go
+-- WithOperatorTx) and covers org-scoped operator writes
+-- (CreateOrganization changelog append runs under the operator
+-- fence with org_id set). The target expression
+-- (app.system_principal_tx = on AND org_id IS NULL) is set by no
+-- pool and would deny that write path.
+-- DEVIATION: hybrid_owner_access policy scoped TO the table owner
+-- (created dynamically below) so owner-run legacy harnesses
+-- (CI tanpopo_app) keep working under FORCE; serving pools are
+-- not the owner and remain fenced by the role policies above.
 ALTER TABLE config_changelog ENABLE ROW LEVEL SECURITY;
 ALTER TABLE config_changelog FORCE ROW LEVEL SECURITY;
-CREATE POLICY migrator_maintenance ON config_changelog FOR ALL USING ((pg_catalog.current_setting('app.migration_tx', true) OPERATOR(pg_catalog.=) 'on')) WITH CHECK ((pg_catalog.current_setting('app.migration_tx', true) OPERATOR(pg_catalog.=) 'on'));
-CREATE POLICY hybrid_tenant_isolation ON config_changelog FOR ALL USING (org_id IS NOT NULL AND org_id OPERATOR(pg_catalog.=) pg_catalog.current_setting('app.current_org_id', true)) WITH CHECK (org_id IS NOT NULL AND org_id OPERATOR(pg_catalog.=) pg_catalog.current_setting('app.current_org_id', true));
-CREATE POLICY hybrid_ops_system_isolation ON config_changelog FOR ALL USING (pg_catalog.current_setting('app.is_instance_operator', true) OPERATOR(pg_catalog.=) 'true') WITH CHECK (pg_catalog.current_setting('app.is_instance_operator', true) OPERATOR(pg_catalog.=) 'true');
+CREATE POLICY migrator_maintenance ON config_changelog FOR ALL TO tanpopo_migrator USING ((pg_catalog.current_setting('app.migration_tx', true) OPERATOR(pg_catalog.=) 'on')) WITH CHECK ((pg_catalog.current_setting('app.migration_tx', true) OPERATOR(pg_catalog.=) 'on'));
+CREATE POLICY hybrid_tenant_isolation ON config_changelog FOR ALL TO tanpopo_dp_app, tanpopo_cp_tenant_app USING (org_id IS NOT NULL AND org_id OPERATOR(pg_catalog.=) pg_catalog.current_setting('app.current_org_id', true)) WITH CHECK (org_id IS NOT NULL AND org_id OPERATOR(pg_catalog.=) pg_catalog.current_setting('app.current_org_id', true));
+CREATE POLICY hybrid_ops_system_isolation ON config_changelog FOR ALL TO tanpopo_dp_app, tanpopo_cp_tenant_app, tanpopo_cp_ops_app USING (pg_catalog.current_setting('app.is_instance_operator', true) OPERATOR(pg_catalog.=) 'true') WITH CHECK (pg_catalog.current_setting('app.is_instance_operator', true) OPERATOR(pg_catalog.=) 'true');
+DO $tanpopo_cc_owner$
+DECLARE owner_name text;
+BEGIN
+    SELECT c.relowner::pg_catalog.regrole::pg_catalog.text INTO owner_name FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = pg_catalog.current_schema() AND c.relname = 'config_changelog';
+    IF owner_name IS NOT NULL THEN EXECUTE pg_catalog.format('CREATE POLICY hybrid_owner_access ON config_changelog FOR ALL TO %I USING (true) WITH CHECK (true)', owner_name); END IF;
+END $tanpopo_cc_owner$;
 
 -- New table model_intelligence_packs (target block, owner transfer guarded below).
 -- [041/129] (G3 | SCEN-E | RLS=GLOBAL_RO_CAT) model_intelligence_packs — Signed .tpmpack model intelligence bundles with Ed25519 provenance (DOM-03, FEAT-018)

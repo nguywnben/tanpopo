@@ -33,8 +33,8 @@ ALTER TABLE a2a_tasks ADD CONSTRAINT a2a_tasks_settled_cost_picos_tuple_check CH
 CREATE OR REPLACE FUNCTION tanpopo.tanpopo_derive_a2a_tasks_picos()
 RETURNS TRIGGER LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
-    NEW.sub_budget_cap_picos := (sub_budget_cap_micros)::numeric * 1000000 + NEW.sub_budget_cap_pico_rem;
-    NEW.settled_cost_picos := (settled_cost_micros)::numeric * 1000000 + NEW.settled_cost_pico_rem;
+    NEW.sub_budget_cap_picos := (NEW.sub_budget_cap_micros)::numeric * 1000000 + NEW.sub_budget_cap_pico_rem;
+    NEW.settled_cost_picos := (NEW.settled_cost_micros)::numeric * 1000000 + NEW.settled_cost_pico_rem;
     RETURN NEW;
 END;
 $$;

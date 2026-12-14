@@ -71,10 +71,10 @@ FROM _budget_ledgers_legacy_0031;
 DROP TABLE _budget_ledgers_legacy_0031;
 CREATE INDEX IF NOT EXISTS idx_ledgers_scope_active ON budget_ledgers (org_id, scope_type, scope_id, period_start_ms, period_end_ms);
 CREATE TRIGGER trg_budget_ledgers_derive_picos_ins AFTER INSERT ON budget_ledgers BEGIN
-    UPDATE budget_ledgers SET hard_limit_picos = printf('%032d%06d', hard_limit_micros, 0), reserved_hold_picos = printf('%032d%06d', reserved_hold_micros, 0), settled_actual_picos = printf('%032d%06d', settled_exact_micros, 0), settled_estimated_picos = printf('%032d%06d', settled_estimated_micros, 0), negative_carryover_picos = printf('%032d%06d', negative_carryover_micros, 0) WHERE rowid = NEW.rowid AND (hard_limit_picos <> (printf('%032d%06d', hard_limit_micros, 0)) OR reserved_hold_picos <> (printf('%032d%06d', reserved_hold_micros, 0)) OR settled_actual_picos <> (printf('%032d%06d', settled_exact_micros, 0)) OR settled_estimated_picos <> (printf('%032d%06d', settled_estimated_micros, 0)) OR negative_carryover_picos <> (printf('%032d%06d', negative_carryover_micros, 0)));
+    UPDATE budget_ledgers SET hard_limit_picos = printf('%032d%06d', hard_limit_micros, hard_limit_pico_rem), reserved_hold_picos = printf('%032d%06d', reserved_hold_micros, reserved_hold_pico_rem), settled_actual_picos = printf('%032d%06d', settled_exact_micros, settled_actual_pico_rem), settled_estimated_picos = printf('%032d%06d', settled_estimated_micros, settled_estimated_pico_rem), negative_carryover_picos = printf('%032d%06d', negative_carryover_micros, negative_carryover_pico_rem) WHERE rowid = NEW.rowid AND (hard_limit_picos <> (printf('%032d%06d', hard_limit_micros, hard_limit_pico_rem)) OR reserved_hold_picos <> (printf('%032d%06d', reserved_hold_micros, reserved_hold_pico_rem)) OR settled_actual_picos <> (printf('%032d%06d', settled_exact_micros, settled_actual_pico_rem)) OR settled_estimated_picos <> (printf('%032d%06d', settled_estimated_micros, settled_estimated_pico_rem)) OR negative_carryover_picos <> (printf('%032d%06d', negative_carryover_micros, negative_carryover_pico_rem)));
 END;
-CREATE TRIGGER trg_budget_ledgers_derive_picos_upd AFTER UPDATE OF hard_limit_micros, hard_limit_picos, negative_carryover_micros, negative_carryover_picos, reserved_hold_micros, reserved_hold_picos, settled_actual_picos, settled_estimated_micros, settled_estimated_picos, settled_exact_micros ON budget_ledgers BEGIN
-    UPDATE budget_ledgers SET hard_limit_picos = printf('%032d%06d', hard_limit_micros, 0), reserved_hold_picos = printf('%032d%06d', reserved_hold_micros, 0), settled_actual_picos = printf('%032d%06d', settled_exact_micros, 0), settled_estimated_picos = printf('%032d%06d', settled_estimated_micros, 0), negative_carryover_picos = printf('%032d%06d', negative_carryover_micros, 0) WHERE rowid = NEW.rowid AND (hard_limit_picos <> (printf('%032d%06d', hard_limit_micros, 0)) OR reserved_hold_picos <> (printf('%032d%06d', reserved_hold_micros, 0)) OR settled_actual_picos <> (printf('%032d%06d', settled_exact_micros, 0)) OR settled_estimated_picos <> (printf('%032d%06d', settled_estimated_micros, 0)) OR negative_carryover_picos <> (printf('%032d%06d', negative_carryover_micros, 0)));
+CREATE TRIGGER trg_budget_ledgers_derive_picos_upd AFTER UPDATE OF hard_limit_micros, hard_limit_pico_rem, hard_limit_picos, negative_carryover_micros, negative_carryover_pico_rem, negative_carryover_picos, reserved_hold_micros, reserved_hold_pico_rem, reserved_hold_picos, settled_actual_pico_rem, settled_actual_picos, settled_estimated_micros, settled_estimated_pico_rem, settled_estimated_picos, settled_exact_micros ON budget_ledgers BEGIN
+    UPDATE budget_ledgers SET hard_limit_picos = printf('%032d%06d', hard_limit_micros, hard_limit_pico_rem), reserved_hold_picos = printf('%032d%06d', reserved_hold_micros, reserved_hold_pico_rem), settled_actual_picos = printf('%032d%06d', settled_exact_micros, settled_actual_pico_rem), settled_estimated_picos = printf('%032d%06d', settled_estimated_micros, settled_estimated_pico_rem), negative_carryover_picos = printf('%032d%06d', negative_carryover_micros, negative_carryover_pico_rem) WHERE rowid = NEW.rowid AND (hard_limit_picos <> (printf('%032d%06d', hard_limit_micros, hard_limit_pico_rem)) OR reserved_hold_picos <> (printf('%032d%06d', reserved_hold_micros, reserved_hold_pico_rem)) OR settled_actual_picos <> (printf('%032d%06d', settled_exact_micros, settled_actual_pico_rem)) OR settled_estimated_picos <> (printf('%032d%06d', settled_estimated_micros, settled_estimated_pico_rem)) OR negative_carryover_picos <> (printf('%032d%06d', negative_carryover_micros, negative_carryover_pico_rem)));
 END;
 
 -- DEVIATION: budget_reservations tuple-parity CHECKs enforced by derivation triggers
@@ -109,10 +109,10 @@ FROM _budget_reservations_legacy_0031;
 DROP TABLE _budget_reservations_legacy_0031;
 CREATE INDEX IF NOT EXISTS idx_rsv_orphan_lease ON budget_reservations (lease_expires_at_ms, org_id) WHERE state IN ('RESERVATION_HELD', 'RESERVED_HOLD', 'STREAMING_ACCRUING');
 CREATE TRIGGER trg_budget_reservations_derive_picos_ins AFTER INSERT ON budget_reservations BEGIN
-    UPDATE budget_reservations SET hold_picos = printf('%032d%06d', hold_micros, 0) WHERE rowid = NEW.rowid AND (hold_picos <> (printf('%032d%06d', hold_micros, 0)));
+    UPDATE budget_reservations SET hold_picos = printf('%032d%06d', hold_micros, hold_pico_rem) WHERE rowid = NEW.rowid AND (hold_picos <> (printf('%032d%06d', hold_micros, hold_pico_rem)));
 END;
-CREATE TRIGGER trg_budget_reservations_derive_picos_upd AFTER UPDATE OF hold_micros, hold_picos ON budget_reservations BEGIN
-    UPDATE budget_reservations SET hold_picos = printf('%032d%06d', hold_micros, 0) WHERE rowid = NEW.rowid AND (hold_picos <> (printf('%032d%06d', hold_micros, 0)));
+CREATE TRIGGER trg_budget_reservations_derive_picos_upd AFTER UPDATE OF hold_micros, hold_pico_rem, hold_picos ON budget_reservations BEGIN
+    UPDATE budget_reservations SET hold_picos = printf('%032d%06d', hold_micros, hold_pico_rem) WHERE rowid = NEW.rowid AND (hold_picos <> (printf('%032d%06d', hold_micros, hold_pico_rem)));
 END;
 
 -- DEVIATION: budget_reservation_ledgers tuple-parity CHECKs enforced by derivation triggers
@@ -137,10 +137,10 @@ FROM _budget_reservation_ledgers_legacy_0031;
 DROP TABLE _budget_reservation_ledgers_legacy_0031;
 CREATE INDEX IF NOT EXISTS idx_rsv_ledgers_ledger ON budget_reservation_ledgers (org_id, ledger_id);
 CREATE TRIGGER trg_budget_reservation_ledgers_derive_picos_ins AFTER INSERT ON budget_reservation_ledgers BEGIN
-    UPDATE budget_reservation_ledgers SET held_picos = printf('%032d%06d', held_micros, 0) WHERE rowid = NEW.rowid AND (held_picos <> (printf('%032d%06d', held_micros, 0)));
+    UPDATE budget_reservation_ledgers SET held_picos = printf('%032d%06d', held_micros, held_pico_rem) WHERE rowid = NEW.rowid AND (held_picos <> (printf('%032d%06d', held_micros, held_pico_rem)));
 END;
-CREATE TRIGGER trg_budget_reservation_ledgers_derive_picos_upd AFTER UPDATE OF held_micros, held_picos ON budget_reservation_ledgers BEGIN
-    UPDATE budget_reservation_ledgers SET held_picos = printf('%032d%06d', held_micros, 0) WHERE rowid = NEW.rowid AND (held_picos <> (printf('%032d%06d', held_micros, 0)));
+CREATE TRIGGER trg_budget_reservation_ledgers_derive_picos_upd AFTER UPDATE OF held_micros, held_pico_rem, held_picos ON budget_reservation_ledgers BEGIN
+    UPDATE budget_reservation_ledgers SET held_picos = printf('%032d%06d', held_micros, held_pico_rem) WHERE rowid = NEW.rowid AND (held_picos <> (printf('%032d%06d', held_micros, held_pico_rem)));
 END;
 
 -- DEVIATION: usage_settlements tuple-parity CHECKs enforced by derivation triggers
@@ -255,10 +255,10 @@ SELECT org_id, project_id, env_id, virtual_key_id, logical_model_slug, bucket_st
 FROM _usage_rollups_hourly_legacy_0031;
 DROP TABLE _usage_rollups_hourly_legacy_0031;
 CREATE TRIGGER trg_usage_rollups_hourly_derive_picos_ins AFTER INSERT ON usage_rollups_hourly BEGIN
-    UPDATE usage_rollups_hourly SET exact_picos = printf('%032d%06d', COALESCE(exact_micro_usd, 0), 0), estimated_picos = printf('%032d%06d', COALESCE(estimated_micro_usd, 0), 0) WHERE rowid = NEW.rowid AND (exact_picos <> (printf('%032d%06d', COALESCE(exact_micro_usd, 0), 0)) OR estimated_picos <> (printf('%032d%06d', COALESCE(estimated_micro_usd, 0), 0)));
+    UPDATE usage_rollups_hourly SET exact_picos = printf('%032d%06d', COALESCE(exact_micro_usd, 0), exact_pico_rem), estimated_picos = printf('%032d%06d', COALESCE(estimated_micro_usd, 0), estimated_pico_rem) WHERE rowid = NEW.rowid AND (exact_picos <> (printf('%032d%06d', COALESCE(exact_micro_usd, 0), exact_pico_rem)) OR estimated_picos <> (printf('%032d%06d', COALESCE(estimated_micro_usd, 0), estimated_pico_rem)));
 END;
-CREATE TRIGGER trg_usage_rollups_hourly_derive_picos_upd AFTER UPDATE OF estimated_micro_usd, estimated_picos, exact_micro_usd, exact_picos ON usage_rollups_hourly BEGIN
-    UPDATE usage_rollups_hourly SET exact_picos = printf('%032d%06d', COALESCE(exact_micro_usd, 0), 0), estimated_picos = printf('%032d%06d', COALESCE(estimated_micro_usd, 0), 0) WHERE rowid = NEW.rowid AND (exact_picos <> (printf('%032d%06d', COALESCE(exact_micro_usd, 0), 0)) OR estimated_picos <> (printf('%032d%06d', COALESCE(estimated_micro_usd, 0), 0)));
+CREATE TRIGGER trg_usage_rollups_hourly_derive_picos_upd AFTER UPDATE OF estimated_micro_usd, estimated_pico_rem, estimated_picos, exact_micro_usd, exact_pico_rem, exact_picos ON usage_rollups_hourly BEGIN
+    UPDATE usage_rollups_hourly SET exact_picos = printf('%032d%06d', COALESCE(exact_micro_usd, 0), exact_pico_rem), estimated_picos = printf('%032d%06d', COALESCE(estimated_micro_usd, 0), estimated_pico_rem) WHERE rowid = NEW.rowid AND (exact_picos <> (printf('%032d%06d', COALESCE(exact_micro_usd, 0), exact_pico_rem)) OR estimated_picos <> (printf('%032d%06d', COALESCE(estimated_micro_usd, 0), estimated_pico_rem)));
 END;
 
 -- DEVIATION: valkey_hold_checkpoints tuple-parity CHECKs enforced by derivation triggers
@@ -285,10 +285,10 @@ FROM _valkey_hold_checkpoints_legacy_0031;
 DROP TABLE _valkey_hold_checkpoints_legacy_0031;
 CREATE INDEX IF NOT EXISTS idx_hold_checkpoints_updated ON valkey_hold_checkpoints (org_id, ledger_id, updated_at_ms DESC);
 CREATE TRIGGER trg_valkey_hold_checkpoints_derive_picos_ins AFTER INSERT ON valkey_hold_checkpoints BEGIN
-    UPDATE valkey_hold_checkpoints SET active_hold_picos = printf('%032d%06d', active_hold_micro_usd, 0) WHERE rowid = NEW.rowid AND (active_hold_picos <> (printf('%032d%06d', active_hold_micro_usd, 0)));
+    UPDATE valkey_hold_checkpoints SET active_hold_picos = printf('%032d%06d', active_hold_micro_usd, active_hold_pico_rem) WHERE rowid = NEW.rowid AND (active_hold_picos <> (printf('%032d%06d', active_hold_micro_usd, active_hold_pico_rem)));
 END;
-CREATE TRIGGER trg_valkey_hold_checkpoints_derive_picos_upd AFTER UPDATE OF active_hold_micro_usd, active_hold_picos ON valkey_hold_checkpoints BEGIN
-    UPDATE valkey_hold_checkpoints SET active_hold_picos = printf('%032d%06d', active_hold_micro_usd, 0) WHERE rowid = NEW.rowid AND (active_hold_picos <> (printf('%032d%06d', active_hold_micro_usd, 0)));
+CREATE TRIGGER trg_valkey_hold_checkpoints_derive_picos_upd AFTER UPDATE OF active_hold_micro_usd, active_hold_pico_rem, active_hold_picos ON valkey_hold_checkpoints BEGIN
+    UPDATE valkey_hold_checkpoints SET active_hold_picos = printf('%032d%06d', active_hold_micro_usd, active_hold_pico_rem) WHERE rowid = NEW.rowid AND (active_hold_picos <> (printf('%032d%06d', active_hold_micro_usd, active_hold_pico_rem)));
 END;
 
 ALTER TABLE provider_connections RENAME TO _provider_connections_legacy_0031;

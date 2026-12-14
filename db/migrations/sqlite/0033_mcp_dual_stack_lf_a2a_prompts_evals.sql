@@ -69,10 +69,10 @@ FROM _a2a_tasks_legacy_0033;
 DROP TABLE _a2a_tasks_legacy_0033;
 CREATE INDEX IF NOT EXISTS idx_a2a_tasks_org_project_state ON a2a_tasks (org_id, project_id, state, created_at_ms);
 CREATE TRIGGER trg_a2a_tasks_derive_picos_ins AFTER INSERT ON a2a_tasks BEGIN
-    UPDATE a2a_tasks SET sub_budget_cap_picos = printf('%032d%06d', sub_budget_cap_micros, 0), settled_cost_picos = printf('%032d%06d', settled_cost_micros, 0) WHERE rowid = NEW.rowid AND (sub_budget_cap_picos <> (printf('%032d%06d', sub_budget_cap_micros, 0)) OR settled_cost_picos <> (printf('%032d%06d', settled_cost_micros, 0)));
+    UPDATE a2a_tasks SET sub_budget_cap_picos = printf('%032d%06d', sub_budget_cap_micros, sub_budget_cap_pico_rem), settled_cost_picos = printf('%032d%06d', settled_cost_micros, settled_cost_pico_rem) WHERE rowid = NEW.rowid AND (sub_budget_cap_picos <> (printf('%032d%06d', sub_budget_cap_micros, sub_budget_cap_pico_rem)) OR settled_cost_picos <> (printf('%032d%06d', settled_cost_micros, settled_cost_pico_rem)));
 END;
-CREATE TRIGGER trg_a2a_tasks_derive_picos_upd AFTER UPDATE OF settled_cost_micros, settled_cost_picos, sub_budget_cap_micros, sub_budget_cap_picos ON a2a_tasks BEGIN
-    UPDATE a2a_tasks SET sub_budget_cap_picos = printf('%032d%06d', sub_budget_cap_micros, 0), settled_cost_picos = printf('%032d%06d', settled_cost_micros, 0) WHERE rowid = NEW.rowid AND (sub_budget_cap_picos <> (printf('%032d%06d', sub_budget_cap_micros, 0)) OR settled_cost_picos <> (printf('%032d%06d', settled_cost_micros, 0)));
+CREATE TRIGGER trg_a2a_tasks_derive_picos_upd AFTER UPDATE OF settled_cost_micros, settled_cost_pico_rem, settled_cost_picos, sub_budget_cap_micros, sub_budget_cap_pico_rem, sub_budget_cap_picos ON a2a_tasks BEGIN
+    UPDATE a2a_tasks SET sub_budget_cap_picos = printf('%032d%06d', sub_budget_cap_micros, sub_budget_cap_pico_rem), settled_cost_picos = printf('%032d%06d', settled_cost_micros, settled_cost_pico_rem) WHERE rowid = NEW.rowid AND (sub_budget_cap_picos <> (printf('%032d%06d', sub_budget_cap_micros, sub_budget_cap_pico_rem)) OR settled_cost_picos <> (printf('%032d%06d', settled_cost_micros, settled_cost_pico_rem)));
 END;
 
 ALTER TABLE agent_endpoints RENAME TO _agent_endpoints_legacy_0033;

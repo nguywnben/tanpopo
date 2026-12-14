@@ -517,3 +517,125 @@ func TestTP0051LivePartitionChildGrants(t *testing.T) {
 		t.Fatalf("dp_app DELETE on usage_settlements child must be denied (zero-DELETE)")
 	}
 }
+
+// TestTP0051LiveDerivationTriggersOriginWrites pins HIGH-1/MEDIUM-3 from the
+// Security Auditor review of 696be4a6: post-migration writes in ORIGIN mode
+// (triggers enabled) on every derived table must derive *_picos from
+// NEW.*_micros + NEW.*_pico_rem, and a tenant session spoofing the operator
+// GUC must not widen config_changelog visibility.
+func TestTP0051LiveDerivationTriggersOriginWrites(t *testing.T) {
+	adminDSN, ok := tp0050AdminDSN(t)
+	if !ok {
+		return
+	}
+	ctx := context.Background()
+	adminDB := tp0051Bootstrap(t, ctx, adminDSN)
+	dbName := tp0050FreshDB(t, adminDB, "tanpopo_migrator")
+	migratorDSN := tp0050RoleDSN(t, adminDSN, dbName, "tanpopo_migrator")
+	migrator, err := postgres.OpenMigratorStore(ctx, postgres.Options{DSN: migratorDSN, SkipMigrate: false, PartitionLookaheadMonths: -1})
+	if err != nil {
+		t.Fatalf("OpenMigratorStore: %v", err)
+	}
+	defer func() { _ = migrator.Close() }()
+
+	super := tp0051SuperConn(t, ctx, adminDSN, dbName)
+	// Seed FK parents under replica (fixture plumbing only); every write
+	// under test below runs in ORIGIN mode with triggers live.
+	tp0051Exec(t, ctx, super, `SET session_replication_role = replica`)
+	tp0051Exec(t, ctx, super, `INSERT INTO organizations (id, slug, display_name, witness_org_digest, created_at_ms, updated_at_ms) VALUES ('org_53','tp0053','TP0053','hmac-sha256:`+strings.Repeat("a", 64)+`',1700000000000,1700000000000)`)
+	tp0051Exec(t, ctx, super, `INSERT INTO organizations (id, slug, display_name, witness_org_digest, created_at_ms, updated_at_ms) VALUES ('org_54','tp0054','TP0054','hmac-sha256:`+strings.Repeat("b", 64)+`',1700000000000,1700000000000)`)
+	tp0051Exec(t, ctx, super, `INSERT INTO projects (id, org_id, slug, display_name, witness_project_digest, created_at_ms, updated_at_ms) VALUES ('prj_53','org_53','tp0053','P','hmac-sha256:`+strings.Repeat("c", 64)+`',1700000000000,1700000000000)`)
+	tp0051Exec(t, ctx, super, `INSERT INTO environments (id, org_id, project_id, slug, created_at_ms, updated_at_ms) VALUES ('env_53','org_53','prj_53','prod',1700000000000,1700000000000)`)
+	tp0051Exec(t, ctx, super, `INSERT INTO virtual_keys (id, org_id, project_id, env_id, name, key_prefix, last_four, active_key_hash, state, created_at_ms, updated_at_ms) VALUES ('vk_53','org_53','prj_53','env_53','k1','vk_tp_prod_','1234',decode('aabb','hex'),'CREATED_ACTIVE',1700000000000,1700000000000)`)
+	tp0051Exec(t, ctx, super, `INSERT INTO secret_credentials (id, org_id, owner_project_id, name, secret_kind, aead_alg, nonce, ciphertext, bound_audience, key_fingerprint, created_at_ms, updated_at_ms) VALUES ('cred_53','org_53','prj_53','c1','API_KEY','AES-256-GCM',decode('0001','hex'),decode('0203','hex'),'aud','fp',1700000000000,1700000000000)`)
+	tp0051Exec(t, ctx, super, `INSERT INTO agent_endpoints (id, org_id, project_id, agent_slug, endpoint_url, allow_private_ip, allowed_cidrs_json, credential_id, data_region, agent_card_json, max_delegation_hops, status, created_at_ms, updated_at_ms) VALUES ('ep_53','org_53','prj_53','a1','https://example.com/a2a',false,'[]','cred_53','US','{}',5,'ACTIVE',1700000000000,1700000000000)`)
+	tp0051Exec(t, ctx, super, `SET session_replication_role = origin`)
+
+	assertPicos := func(query, want string) {
+		t.Helper()
+		var got string
+		if err := super.QueryRowContext(ctx, query).Scan(&got); err != nil {
+			t.Fatalf("read derived picos (%s): %v", query, err)
+		}
+		if got != want {
+			t.Fatalf("derived picos = %s, want %s (%s)", got, want, query)
+		}
+	}
+
+	// budget_ledgers: micros-only insert derives; rem survives; update re-derives.
+	tp0051Exec(t, ctx, super, `INSERT INTO budget_ledgers (id, org_id, scope_type, scope_id, period_kind, period_start_ms, period_end_ms, hard_limit_micros, hard_limit_pico_rem, created_at_ms, updated_at_ms) VALUES ('led_53','org_53','ORG','org_53','MONTHLY',0,100000,5,7,1700000000000,1700000000000)`)
+	assertPicos(`SELECT hard_limit_picos::text FROM budget_ledgers WHERE id='led_53'`, "5000007")
+	tp0051Exec(t, ctx, super, `UPDATE budget_ledgers SET hard_limit_micros = 6 WHERE id='led_53'`)
+	assertPicos(`SELECT hard_limit_picos::text FROM budget_ledgers WHERE id='led_53'`, "6000007")
+
+	// budget_reservations + budget_reservation_ledgers.
+	tp0051Exec(t, ctx, super, `INSERT INTO budget_reservations (id, request_id, org_id, project_id, env_id, virtual_key_id, state, hold_micros, hold_pico_rem, lease_expires_at_ms, created_at_ms, updated_at_ms) VALUES ('res_53','req_53','org_53','prj_53','env_53','vk_53','RESERVATION_HELD',3,2,1700003600000,1700000000000,1700000000000)`)
+	assertPicos(`SELECT hold_picos::text FROM budget_reservations WHERE id='res_53'`, "3000002")
+	tp0051Exec(t, ctx, super, `INSERT INTO budget_reservation_ledgers (org_id, reservation_id, ledger_id, held_micros, held_pico_rem) VALUES ('org_53','res_53','led_53',4,1)`)
+	assertPicos(`SELECT held_picos::text FROM budget_reservation_ledgers WHERE reservation_id='res_53'`, "4000001")
+
+	// usage_settlements (partitioned parent; default/month partition routing).
+	tp0051Exec(t, ctx, super, `INSERT INTO usage_settlements (id, settled_at_ms, request_id, reservation_id, org_id, project_id, env_id, virtual_key_id, plane, billing_mode, usage_accuracy, total_cost_micros, total_cost_pico_rem) VALUES ('set_53',1796169600000,'req_53','res_53','org_53','prj_53','env_53','vk_53','PROVIDER','COMMERCIAL_API','EXACT',9,3)`)
+	assertPicos(`SELECT total_cost_picos::text FROM usage_settlements WHERE id='set_53'`, "9000003")
+
+	// usage_rollups_hourly.
+	tp0051Exec(t, ctx, super, `INSERT INTO usage_rollups_hourly (org_id, project_id, env_id, virtual_key_id, logical_model_slug, bucket_start_ms, exact_micro_usd, exact_pico_rem, updated_at_ms) VALUES ('org_53','prj_53','env_53','vk_53','accept-chat',1796169600000,2,5,1700000000000)`)
+	assertPicos(`SELECT exact_picos::text FROM usage_rollups_hourly WHERE org_id='org_53'`, "2000005")
+
+	// valkey_hold_checkpoints.
+	tp0051Exec(t, ctx, super, `INSERT INTO valkey_hold_checkpoints (org_id, ledger_id, node_id, active_hold_micro_usd, active_hold_pico_rem, updated_at_ms) VALUES ('org_53','led_53','node_1',8,4,1700000000000)`)
+	assertPicos(`SELECT active_hold_picos::text FROM valkey_hold_checkpoints WHERE ledger_id='led_53'`, "8000004")
+
+	// a2a_tasks: micros+rem insert derives both picos columns.
+	tp0051Exec(t, ctx, super, `INSERT INTO a2a_tasks (id, org_id, project_id, env_id, agent_endpoint_id, caller_virtual_key_id, trace_root_id, hop_count, call_chain_ids_json, sub_budget_cap_micros, sub_budget_cap_pico_rem, settled_cost_micros, state, created_at_ms, updated_at_ms) VALUES ('task_53','org_53','prj_53','env_53','ep_53','vk_53','trace_53',1,'[]',42,6,0,'SUBMITTED',1700000000000,1700000000000)`)
+	assertPicos(`SELECT sub_budget_cap_picos::text FROM a2a_tasks WHERE id='task_53'`, "42000006")
+
+	// MEDIUM-3: tenant session spoofing the operator GUC must not see other
+	// orgs' config_changelog rows (per-role policy applicability).
+	tp0051Exec(t, ctx, super, `INSERT INTO config_changelog (org_id, entity_kind, entity_id, mutation_type, emergency, created_at_ms) VALUES ('org_53','policy','pol_a','UPSERT',false,1700000000000)`)
+	tp0051Exec(t, ctx, super, `INSERT INTO config_changelog (org_id, entity_kind, entity_id, mutation_type, emergency, created_at_ms) VALUES ('org_54','policy','pol_b','UPSERT',false,1700000000000)`)
+	tenantDB, err := sql.Open("pgx", tp0050RoleDSN(t, adminDSN, dbName, "tanpopo_cp_tenant_app"))
+	if err != nil {
+		t.Fatalf("tenant open: %v", err)
+	}
+	defer func() { _ = tenantDB.Close() }()
+	tconn, err := tenantDB.Conn(ctx)
+	if err != nil {
+		t.Fatalf("tenant conn: %v", err)
+	}
+	defer func() { _ = tconn.Close() }()
+	if _, err := tconn.ExecContext(ctx, `SELECT set_config('app.current_org_id', 'org_53', false), set_config('app.is_instance_operator', 'true', false)`); err != nil {
+		t.Fatalf("tenant spoof GUCs: %v", err)
+	}
+	// Without the operator fence (session GUC spoof cleared), the tenant
+	// session must still be fenced to its own org by the role policy.
+	if _, err := tconn.ExecContext(ctx, `SELECT set_config('app.is_instance_operator', 'false', false)`); err != nil {
+		t.Fatalf("tenant clear fence: %v", err)
+	}
+	var otherOrgRows int
+	if err := tconn.QueryRowContext(ctx, `SELECT count(*) FROM tanpopo.config_changelog WHERE org_id='org_54'`).Scan(&otherOrgRows); err != nil {
+		t.Fatalf("tenant config_changelog count: %v", err)
+	}
+	if otherOrgRows != 0 {
+		t.Fatalf("tenant session without operator fence leaked %d rows of org_54 (per-role fence broken)", otherOrgRows)
+	}
+	// With the operator fence set (the app-asserted WithOperatorTx path
+	// tenancy writes run under, incl. CreateOrganization on the tenant
+	// pool), cross-org visibility is the documented RC9 fence semantics.
+	if _, err := tconn.ExecContext(ctx, `SELECT set_config('app.is_instance_operator', 'true', false)`); err != nil {
+		t.Fatalf("tenant set fence: %v", err)
+	}
+	if err := tconn.QueryRowContext(ctx, `SELECT count(*) FROM tanpopo.config_changelog WHERE org_id='org_54'`).Scan(&otherOrgRows); err != nil {
+		t.Fatalf("tenant fenced config_changelog count: %v", err)
+	}
+	if otherOrgRows != 1 {
+		t.Fatalf("operator-fenced tenant session must see org_54 row (documented fence semantics), got %d", otherOrgRows)
+	}
+	var ownRows int
+	if err := tconn.QueryRowContext(ctx, `SELECT count(*) FROM tanpopo.config_changelog WHERE org_id='org_53'`).Scan(&ownRows); err != nil {
+		t.Fatalf("tenant config_changelog own count: %v", err)
+	}
+	if ownRows < 1 {
+		t.Fatalf("tenant must still see own-org changelog rows, got %d", ownRows)
+	}
+}
