@@ -22,7 +22,6 @@ func TestDoctorCommandReportsEightEnvironmentalChecksAsJSON(t *testing.T) {
 	t.Setenv("TANPOPO_LISTEN_ADDR", "127.0.0.1:0")
 	t.Setenv("TANPOPO_MASTER_KEY", "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
 	t.Setenv("TANPOPO_MASTER_KEY_FILE", "")
-	t.Setenv("TANPOPO_EXPECTED_TIME", time.Now().UTC().Format(time.RFC3339))
 	rootDir := t.TempDir()
 	store, err := sqlite.Open(t.Context(), sqlite.Config{DBPath: filepath.Join(rootDir, "tanpopo.db")})
 	if err != nil {
@@ -39,6 +38,7 @@ func TestDoctorCommandReportsEightEnvironmentalChecksAsJSON(t *testing.T) {
 	root := &cobra.Command{Use: "tanpopo"}
 	root.AddCommand(NewDoctorCommand(Options{RootDir: rootDir, OutputFormat: &format, Stdout: &output}))
 	root.SetArgs([]string{"doctor"})
+	t.Setenv("TANPOPO_EXPECTED_TIME", time.Now().UTC().Format(time.RFC3339))
 	if err := root.Execute(); err != nil {
 		t.Fatal(err)
 	}

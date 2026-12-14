@@ -44,6 +44,14 @@
       "paths": [
         "internal/finops/ledger/ledger_test.go"
       ]
+    },
+    {
+      "unit_id": "TP-IMP-0050",
+      "approved_by": "Tech Lead",
+      "reason": "Test-only fixture-timing fix in internal/cli/support/doctor_test.go: TANPOPO_EXPECTED_TIME was set before the sqlite.Open fixture, so the doctor clock-skew probe (>5s fail) measured test setup (now 30 migrations at Open, exceeding 5s under -race parallel load) instead of doctor execution. Move that single t.Setenv line to immediately before root.Execute(); probe, threshold, and assertions unchanged.",
+      "paths": [
+        "internal/cli/support/doctor_test.go"
+      ]
     }
   ],
   "migration_refinements": [],
