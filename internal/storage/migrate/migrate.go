@@ -4,6 +4,21 @@
 // Package migrate executes sequential Expand-Only SQL migrations with SHA-256
 // checksum verification and fail-closed dirty state detection (FMEA-06 -> exit 31).
 //
+// No-transaction directive (TP-IMP-0050): a migration file containing the
+// exact comment line "-- tanpopo:no-tx" executes outside the runner-managed
+// transaction. SQLite rebuild migrations use it to run PRAGMA foreign_keys=OFF
+// table rebuilds with foreign_key_check (the file owns its BEGIN IMMEDIATE
+// block); PostgreSQL migrations use it for CREATE INDEX CONCURRENTLY. Dirty
+// recording (dirty=1 before execution, cleared after) is unchanged, so a
+// mid-flight failure still fails closed with exit code 31 for manual recovery.
+//
+// Backfill directive (TP-IMP-0050): a no-tx migration may declare
+// "-- tanpopo:backfill <name>" to invoke a Go backfill hook registered via
+// ApplyOptions after the SQL succeeds and before the dirty flag clears.
+// Engines without an in-SQL capability (SHA-256 on SQLite) use the hook for
+// data backfills that cannot be expressed in pure SQL. A declared hook with
+// no registered implementation fails closed before the migration starts.
+//
 // DAG Boundary (Tier 2): May import stdlib, internal/pkg, and internal/storage/port.
 package migrate
 
@@ -35,6 +50,58 @@ type Migration struct {
 	Name           string
 	SQL            string
 	ChecksumSHA256 string
+	// NoTx reports whether the file declared "-- tanpopo:no-tx" and must run
+	// outside the runner-managed transaction (TP-IMP-0050).
+	NoTx bool
+	// BackfillHook names the Go backfill hook declared by the file via
+	// "-- tanpopo:backfill <name>", or "" when none is declared.
+	BackfillHook string
+}
+
+// NoTxDirective is the exact comment line that opts a migration out of the
+// runner-managed transaction (TP-IMP-0050).
+const NoTxDirective = "-- tanpopo:no-tx"
+
+// BackfillDirectivePrefix introduces a Go backfill hook declaration:
+// "-- tanpopo:backfill <name>" (TP-IMP-0050).
+const BackfillDirectivePrefix = "-- tanpopo:backfill "
+
+// BackfillFunc runs after a no-tx migration's SQL succeeds and before its
+// dirty flag clears. Implementations must be idempotent and must manage
+// their own transaction on db when atomicity is required.
+type BackfillFunc func(ctx context.Context, db *sql.DB) error
+
+// ApplyOptions configures ApplyWithOptions.
+type ApplyOptions struct {
+	// Backfills registers Go backfill hooks by declared name.
+	Backfills map[string]BackfillFunc
+}
+
+var backfillNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
+
+// parseDirectives extracts the no-tx flag and backfill hook declaration from
+// migration SQL. Duplicate or malformed backfill markers are invalid input.
+func parseDirectives(sqlText string) (bool, string, error) {
+	noTx := false
+	hook := ""
+	for _, line := range strings.Split(sqlText, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == NoTxDirective {
+			noTx = true
+			continue
+		}
+		if strings.HasPrefix(trimmed, BackfillDirectivePrefix) {
+			name := strings.TrimSpace(strings.TrimPrefix(trimmed, BackfillDirectivePrefix))
+			if !backfillNameRe.MatchString(name) {
+				return false, "", fmt.Errorf("%w: malformed tanpopo backfill directive %q", port.ErrInvalidInput, trimmed)
+			}
+			if hook != "" && hook != name {
+				return false, "", fmt.Errorf("%w: conflicting tanpopo backfill directives %q and %q", port.ErrInvalidInput, hook, name)
+			}
+			hook = name
+		}
+	}
+	return noTx, hook, nil
 }
 
 // AppliedRecord captures one persisted row in schema_migrations.
@@ -141,12 +208,18 @@ func LoadMigrations(migrationsFS fs.FS) ([]Migration, error) {
 		if strings.TrimSpace(normalized) == "" {
 			return nil, fmt.Errorf("%w: migration %q is empty", port.ErrInvalidInput, name)
 		}
+		noTx, hook, directiveErr := parseDirectives(normalized)
+		if directiveErr != nil {
+			return nil, fmt.Errorf("migrate: %s: %w", name, directiveErr)
+		}
 		sum := sha256.Sum256([]byte(normalized))
 		migrations = append(migrations, Migration{
 			Version:        ver,
 			Name:           m[2],
 			SQL:            normalized,
 			ChecksumSHA256: hex.EncodeToString(sum[:]),
+			NoTx:           noTx,
+			BackfillHook:   hook,
 		})
 	}
 
@@ -169,6 +242,22 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 // exit code 31 on dirty state or SHA-256 checksum drift) and sequentially applies any
 // pending migrations from migrationsFS.
 func Apply(ctx context.Context, db *sql.DB, migrationsFS fs.FS, nowMsFn func() int64) (Summary, error) {
+	return ApplyWithOptions(ctx, db, migrationsFS, nowMsFn, ApplyOptions{})
+}
+
+// ApplyWithOptions is Apply with registered Go backfill hooks for migrations
+// that declare "-- tanpopo:backfill <name>" (TP-IMP-0050). A declared hook
+// with no registered implementation fails closed before that migration runs.
+func ApplyWithOptions(ctx context.Context, db *sql.DB, migrationsFS fs.FS, nowMsFn func() int64, opts ApplyOptions) (Summary, error) {
+	// Default registry: the TP-IMP-0050 witness-digest backfill (migration
+	// 0030) ships with the runner so legacy Apply callers converge legacy
+	// rows without bespoke wiring. Callers passing a non-nil Backfills map
+	// take full responsibility for registering every declared hook.
+	if opts.Backfills == nil {
+		opts.Backfills = map[string]BackfillFunc{
+			WitnessDigestsHookName: WitnessDigestsBackfill,
+		}
+	}
 	var summary Summary
 	if db == nil {
 		return summary, fmt.Errorf("%w: nil *sql.DB", port.ErrInvalidInput)
@@ -249,12 +338,63 @@ func Apply(ctx context.Context, db *sql.DB, migrationsFS fs.FS, nowMsFn func() i
 			}
 		}
 
+		// Fail closed before starting a migration whose declared backfill
+		// hook is unusable: hooks only run for no-tx migrations, and a
+		// declared hook must have a registered implementation (TP-IMP-0050).
+		var backfill BackfillFunc
+		if m.BackfillHook != "" {
+			if !m.NoTx {
+				return summary, fmt.Errorf("%w: migration %d (%s) declares backfill hook %q without %s; backfill hooks require no-tx execution", port.ErrInvalidInput, m.Version, m.Name, m.BackfillHook, NoTxDirective)
+			}
+			hookFn, ok := opts.Backfills[m.BackfillHook]
+			if !ok || hookFn == nil {
+				return summary, fmt.Errorf("%w: migration %d (%s) requires registered backfill hook %q", port.ErrInvalidInput, m.Version, m.Name, m.BackfillHook)
+			}
+			backfill = hookFn
+		}
+
 		// Record dirty=1 prior to executing DDL so mid-flight failure persists dirty state (FMEA-06).
 		if _, err := db.ExecContext(ctx,
 			`INSERT INTO schema_migrations (version, name, checksum_sha256, dirty, applied_at_ms) VALUES (?, ?, ?, 1, ?)`,
 			m.Version, m.Name, m.ChecksumSHA256, nowMsFn(),
 		); err != nil {
 			return summary, fmt.Errorf("migrate: record dirty start v%d: %w", m.Version, err)
+		}
+
+		if m.NoTx {
+			// Execute outside a runner-managed transaction (SQLite PRAGMA
+			// rebuilds, PostgreSQL CONCURRENTLY indexes in the PG runner).
+			// The migration file owns any explicit transaction block.
+			if _, execErr := db.ExecContext(ctx, m.SQL); execErr != nil {
+				return summary, &DirtyError{
+					Version: m.Version,
+					Name:    m.Name,
+					Reason:  "migration_sql_failed_dirty_persisted",
+					Cause:   errors.Join(port.ErrDirtyMigration, execErr),
+				}
+			}
+			if backfill != nil {
+				if hookErr := backfill(ctx, db); hookErr != nil {
+					return summary, &DirtyError{
+						Version: m.Version,
+						Name:    m.Name,
+						Reason:  "backfill_hook_failed_dirty_persisted",
+						Cause:   errors.Join(port.ErrDirtyMigration, hookErr),
+					}
+				}
+			}
+			if _, clearErr := db.ExecContext(ctx, `UPDATE schema_migrations SET dirty = 0 WHERE version = ?`, m.Version); clearErr != nil {
+				return summary, &DirtyError{
+					Version: m.Version,
+					Name:    m.Name,
+					Reason:  "clear_dirty_flag_failed",
+					Cause:   errors.Join(port.ErrDirtyMigration, clearErr),
+				}
+			}
+			summary.NewlyApplied++
+			summary.LatestVersion = m.Version
+			maxApplied = m.Version
+			continue
 		}
 
 		tx, err := db.BeginTx(ctx, nil)
