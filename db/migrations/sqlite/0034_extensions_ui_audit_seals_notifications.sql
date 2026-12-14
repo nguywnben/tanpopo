@@ -427,19 +427,9 @@ CREATE TABLE notification_preferences (
     FOREIGN KEY (org_id) REFERENCES organizations(id) ON DELETE CASCADE
 ) STRICT;
 
--- audit_events immutability triggers (PG parity; RC9 SQLite gap).
-CREATE TRIGGER IF NOT EXISTS trg_audit_events_immutable
-BEFORE UPDATE ON audit_events
-FOR EACH ROW
-BEGIN
-    SELECT RAISE(ABORT, 'audit_events_immutable');
-END;
-CREATE TRIGGER IF NOT EXISTS trg_audit_events_immutable_del
-BEFORE DELETE ON audit_events
-FOR EACH ROW
-BEGIN
-    SELECT RAISE(ABORT, 'audit_events_immutable');
-END;
+-- NOTE: audit_events immutability stays on RC9 triggers
+-- (trg_audit_events_no_update/no_delete); target-named duplicates
+-- intentionally not added (see TP-IMP-0051 deviations).
 
 PRAGMA foreign_key_check;
 COMMIT;
