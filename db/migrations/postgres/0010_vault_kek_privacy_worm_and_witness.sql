@@ -477,6 +477,7 @@ CREATE POLICY migrator_maintenance ON legal_hold_custodians FOR ALL TO tanpopo_m
 CREATE POLICY tenant_isolation ON legal_hold_custodians FOR ALL TO tanpopo_dp_app, tanpopo_cp_tenant_app USING (org_id OPERATOR(pg_catalog.=) pg_catalog.current_setting('app.current_org_id', true)) WITH CHECK (org_id OPERATOR(pg_catalog.=) pg_catalog.current_setting('app.current_org_id', true));
 
 -- Per-role grants (target section 7) for G2-new tables.
+REVOKE ALL ON TABLE enterprises FROM PUBLIC;
 GRANT SELECT ON TABLE enterprises TO tanpopo_dp_app;
 GRANT SELECT ON TABLE enterprises TO tanpopo_cp_tenant_app;
 GRANT SELECT, INSERT, UPDATE ON TABLE enterprises TO tanpopo_cp_ops_app;
@@ -722,6 +723,37 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE cluster_nodes TO tanpopo_cp_ops_ap
 REVOKE ALL ON TABLE distributed_leases FROM PUBLIC;
 GRANT SELECT, INSERT, UPDATE ON TABLE distributed_leases TO tanpopo_dp_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE distributed_leases TO tanpopo_cp_ops_app;
+GRANT SELECT ON TABLE organizations TO tanpopo_definer;
+GRANT SELECT ON TABLE projects TO tanpopo_definer;
+GRANT SELECT ON TABLE principals TO tanpopo_definer;
+GRANT SELECT ON TABLE role_bindings TO tanpopo_definer;
+GRANT SELECT ON TABLE mfa_enrollments TO tanpopo_definer;
+GRANT SELECT ON TABLE admin_change_requests TO tanpopo_definer;
+GRANT SELECT ON TABLE vault_kek_registry TO tanpopo_definer;
+GRANT SELECT ON TABLE org_encryption_keys TO tanpopo_definer;
+GRANT SELECT ON TABLE project_encryption_keys TO tanpopo_definer;
+GRANT SELECT ON TABLE vault_shred_requests TO tanpopo_definer;
+GRANT SELECT ON TABLE legal_hold_matters TO tanpopo_definer;
+GRANT SELECT ON TABLE legal_hold_custodians TO tanpopo_definer;
+GRANT SELECT ON TABLE config_changelog TO tanpopo_definer;
+GRANT SELECT ON TABLE principal_login_directory TO tanpopo_definer;
+GRANT SELECT ON TABLE admin_sessions TO tanpopo_definer;
+GRANT SELECT ON TABLE oauth_authorization_sessions TO tanpopo_definer;
+GRANT SELECT ON TABLE wif_trust_policies TO tanpopo_definer;
+GRANT SELECT ON TABLE idp_federations TO tanpopo_definer;
+GRANT SELECT ON TABLE member_enrollment_tokens TO tanpopo_definer;
+GRANT SELECT ON TABLE admin_api_tokens TO tanpopo_definer;
+GRANT SELECT ON TABLE scim_tokens TO tanpopo_definer;
+GRANT SELECT ON TABLE virtual_keys TO tanpopo_definer;
+GRANT SELECT ON TABLE emergency_kill_switches TO tanpopo_definer;
+GRANT SELECT ON TABLE org_extension_policies TO tanpopo_definer;
+GRANT SELECT ON TABLE provider_connections TO tanpopo_definer;
+GRANT SELECT ON TABLE model_deployments TO tanpopo_definer;
+GRANT SELECT ON TABLE webhook_event_outbox TO tanpopo_definer;
+GRANT SELECT ON TABLE hpke_debug_capsules TO tanpopo_definer;
+GRANT SELECT ON TABLE budget_reservations TO tanpopo_definer;
+GRANT SELECT ON TABLE approval_requests TO tanpopo_definer;
+GRANT SELECT ON TABLE tombstone_witness_entries TO tanpopo_definer;
 GRANT INSERT, UPDATE ON TABLE tombstone_witness_entries TO tanpopo_definer;
 
 -- Zero direct runtime writes on the witness chain (CTV-SEC-08), asserted explicitly.

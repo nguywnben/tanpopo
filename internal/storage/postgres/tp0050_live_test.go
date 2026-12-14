@@ -171,6 +171,8 @@ func TestTP0050LiveBootstrapPoolsDefinersAndRLS(t *testing.T) {
 			 VALUES ('prc_system1', NULL, 'HUMAN_LOCAL', 'root@example.com', 'ACTIVE', 1, 1700000000000, 1700000000000)`,
 			`INSERT INTO org_encryption_keys (org_id, kek_key_id, nonce, wrapped_org_dek, dek_version, key_generation, created_at_ms, rotated_at_ms)
 			 VALUES ('org_test1', 'kek_v1', '\x0011', '\x2233', 1, 1, 1700000000000, 1700000000000)`,
+			`INSERT INTO emergency_kill_switches (id, org_id, level, target_id, active, abort_active_streams, reason, triggered_by_principal_id, triggered_at_ms)
+			 VALUES ('ksw_tp0050test1', NULL, 'PROJECT_OR_ORG_FREEZE', 'org_test1', TRUE, TRUE, 'tp0050 verification seed', 'prc_system1', 1700000000000)`,
 		}
 		for _, stmt := range stmts {
 			if _, err := conn.ExecContext(ctx, stmt); err != nil {
@@ -229,6 +231,51 @@ func TestTP0050LiveBootstrapPoolsDefinersAndRLS(t *testing.T) {
 	dp := poolDB(t, pools.DataPlane)
 	tenant := poolDB(t, pools.ControlTenant)
 	ops := poolDB(t, pools.ControlOps)
+
+	// SA High: migrator-run definers are migrator-owned (NOBYPASSRLS) behind
+	// the maintenance fence, so the ops killswitch read sees nothing until
+	// superuser owner convergence transfers them to tanpopo_definer.
+	var ksCount int
+	if err := ops.QueryRowContext(ctx, `SELECT count(*) FROM tanpopo.tanpopo_list_active_global_killswitches()`).Scan(&ksCount); err != nil {
+		t.Fatalf("pre-convergence killswitch read: %v", err)
+	}
+	if ksCount != 0 {
+		t.Fatalf("pre-convergence: ops killswitch read = %d, want 0 (migrator-owned definer behind fence)", ksCount)
+	}
+	if err := postgres.ConvergeDefinerOwnership(ctx, superDB); err != nil {
+		t.Fatalf("ConvergeDefinerOwnership: %v", err)
+	}
+	var owned int
+	if err := superDB.QueryRowContext(ctx, `
+		SELECT count(*) FROM pg_catalog.pg_proc p
+		JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+		JOIN pg_catalog.pg_roles r ON r.oid = p.proowner
+		WHERE n.nspname = 'tanpopo' AND r.rolname = 'tanpopo_definer'`).Scan(&owned); err != nil {
+		t.Fatalf("count definer-owned functions: %v", err)
+	}
+	if owned < 16 {
+		t.Fatalf("definer-owned functions after convergence: %d, want >=16", owned)
+	}
+	if err := ops.QueryRowContext(ctx, `SELECT count(*) FROM tanpopo.tanpopo_list_active_global_killswitches()`).Scan(&ksCount); err != nil {
+		t.Fatalf("post-convergence killswitch read: %v", err)
+	}
+	if ksCount < 1 {
+		t.Fatalf("post-convergence: ops killswitch read = %d, want >=1 (definer BYPASSRLS)", ksCount)
+	}
+
+	// SA Medium: a serving role drifted to CREATEROLE fails CheckPoolRole.
+	if _, err := adminDB.ExecContext(ctx, `ALTER ROLE tanpopo_dp_app CREATEROLE`); err != nil {
+		t.Fatalf("drift dp_app to CREATEROLE: %v", err)
+	}
+	t.Cleanup(func() {
+		_, _ = adminDB.ExecContext(context.Background(), `ALTER ROLE tanpopo_dp_app NOCREATEROLE`)
+	})
+	if err := postgres.CheckPoolRole(ctx, pools.DataPlane.DB(), port.PoolRoleDataPlane); !errors.Is(err, port.ErrWrongPoolRole) {
+		t.Fatalf("CREATEROLE drift: want ErrWrongPoolRole, got %v", err)
+	}
+	if _, err := adminDB.ExecContext(ctx, `ALTER ROLE tanpopo_dp_app NOCREATEROLE`); err != nil {
+		t.Fatalf("restore dp_app NOCREATEROLE: %v", err)
+	}
 
 	// CTV-RLS-01: SET ROLE tanpopo_definer denied from every login pool.
 	for name, c := range map[string]*sql.Conn{"dp": dp, "tenant": tenant, "ops": ops} {

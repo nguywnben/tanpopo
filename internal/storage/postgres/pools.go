@@ -45,13 +45,16 @@ type PoolSet struct {
 // tanpopo_cp_ops_app) with NOINHERIT and no tanpopo_definer membership;
 // any mismatch fails closed with port.ErrWrongPoolRole.
 func OpenPools(ctx context.Context, opts PoolsOptions) (*PoolSet, error) {
-	for role, dsn := range map[port.PoolRole]string{
-		port.PoolRoleDataPlane:     opts.DataPlaneDSN,
-		port.PoolRoleControlTenant: opts.ControlTenantDSN,
-		port.PoolRoleControlOps:    opts.ControlOpsDSN,
+	for _, required := range []struct {
+		role port.PoolRole
+		dsn  string
+	}{
+		{port.PoolRoleDataPlane, opts.DataPlaneDSN},
+		{port.PoolRoleControlTenant, opts.ControlTenantDSN},
+		{port.PoolRoleControlOps, opts.ControlOpsDSN},
 	} {
-		if role == "" || strings.TrimSpace(dsn) == "" {
-			return nil, fmt.Errorf("%w: %s DSN is required for the 3-pool topology", port.ErrInvalidInput, role)
+		if strings.TrimSpace(required.dsn) == "" {
+			return nil, fmt.Errorf("%w: %s DSN is required for the 3-pool topology", port.ErrInvalidInput, required.role)
 		}
 	}
 	open := func(dsn string, maxConns int32, want port.PoolRole) (*Store, error) {
@@ -156,23 +159,31 @@ func CheckPoolRole(ctx context.Context, db *sql.DB, want port.PoolRole) error {
 		return fmt.Errorf("%w: unknown pool role %q", port.ErrInvalidInput, want)
 	}
 	var (
-		roleName     string
-		rolSuper     bool
-		rolBypass    bool
-		rolInherit   bool
-		rolCanLogin  bool
-		definerMemb  bool
-		isSuperLevel string
+		roleName      string
+		rolSuper      bool
+		rolBypass     bool
+		rolInherit    bool
+		rolCanLogin   bool
+		rolCreateDB   bool
+		rolCreateRole bool
+		rolRepl       bool
+		definerMemb   bool
+		isSuperLevel  string
 	)
 	const query = `
 		SELECT r.rolname, r.rolsuper, r.rolbypassrls, r.rolinherit, r.rolcanlogin,
+		       r.rolcreatedb, r.rolcreaterole, r.rolreplication,
 		       pg_catalog.pg_has_role(r.rolname, 'tanpopo_definer', 'MEMBER'),
 		       COALESCE(current_setting('is_superuser', true), 'off')
 		FROM pg_catalog.pg_roles r
 		WHERE r.rolname = current_user
 	`
-	if err := db.QueryRowContext(ctx, query).Scan(&roleName, &rolSuper, &rolBypass, &rolInherit, &rolCanLogin, &definerMemb, &isSuperLevel); err != nil {
+	if err := db.QueryRowContext(ctx, query).Scan(&roleName, &rolSuper, &rolBypass, &rolInherit, &rolCanLogin, &rolCreateDB, &rolCreateRole, &rolRepl, &definerMemb, &isSuperLevel); err != nil {
 		return fmt.Errorf("postgres: inspect pool role: %w", err)
+	}
+	if rolCreateDB || rolCreateRole || rolRepl {
+		return fmt.Errorf("%w: role %q must be NOCREATEDB NOCREATEROLE NOREPLICATION (createdb=%t createrole=%t replication=%t)",
+			port.ErrWrongPoolRole, roleName, rolCreateDB, rolCreateRole, rolRepl)
 	}
 	if roleName != string(want) {
 		return fmt.Errorf("%w: authenticated role %q, want pool role %q", port.ErrWrongPoolRole, roleName, want)

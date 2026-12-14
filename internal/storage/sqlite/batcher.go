@@ -105,6 +105,10 @@ func NewWriteBatcher(db *sql.DB, insert string, argCount int, cfg BatcherConfig)
 // Submit queues one row for group commit and blocks until its batch COMMIT
 // succeeds, the batch fails, ctx is done, the queue saturates
 // (ErrBatchSaturated), or the batcher is closed (ErrBatcherClosed).
+// Cancellation after enqueue is at-least-once: ctx.Err() is returned to the
+// caller, but the queued row still commits on the next flush (the slot is
+// held until the batch ack). Callers needing exactly-once must use
+// idempotent row keys and reconcile on ctx cancellation.
 func (b *WriteBatcher) Submit(ctx context.Context, args ...any) error {
 	if b == nil {
 		return fmt.Errorf("%w: nil WriteBatcher", port.ErrInvalidInput)

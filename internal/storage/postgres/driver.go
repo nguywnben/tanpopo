@@ -24,6 +24,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 
@@ -422,12 +424,27 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 
 		if mig.NoTx {
 			// Execute outside a transaction (CREATE INDEX CONCURRENTLY in
-			// TP-IMP-0050 Step 1). Advisory lock still serializes runners.
-			// A failed CONCURRENTLY build can leave an INVALID index behind;
-			// IF NOT EXISTS then skips the rebuild on retry, so operators
-			// must DROP the invalid index before re-running (documented in
-			// the migration header). The ledger row is written only after
-			// the whole file succeeds, keeping retries resumable.
+			// TP-IMP-0050 Step 1), mirroring the SQLite runner's dirty-state
+			// contract: pre-record dirty=TRUE so a mid-file crash fails
+			// closed on the next run (ErrDirtyMigration) instead of retrying
+			// blindly, and clear it only after every statement succeeds.
+			if _, err := conn.Exec(
+				ctx,
+				`INSERT INTO schema_migrations (version, name, checksum_sha256, dirty, applied_at_ms)
+				 VALUES ($1, $2, $3, TRUE, $4)
+				 ON CONFLICT (version) DO NOTHING`,
+				mig.Version, mig.Name, mig.Checksum, nowMs(),
+			); err != nil {
+				return fmt.Errorf("postgres: record migration %04d_%s dirty (no-tx): %w", mig.Version, mig.Name, err)
+			}
+			// A previously killed CONCURRENTLY build can leave an INVALID
+			// index whose name would make CREATE INDEX IF NOT EXISTS skip
+			// the rebuild forever. Drop same-name invalid indexes first,
+			// then assert none remain invalid after execution.
+			indexNames := migrationIndexNames(mig.SQL)
+			if err := dropInvalidIndexes(ctx, conn, indexNames); err != nil {
+				return fmt.Errorf("postgres: apply migration %04d_%s (no-tx): %w", mig.Version, mig.Name, err)
+			}
 			// Execute statement-by-statement in autocommit: a single simple-
 			// protocol multi-statement string runs in an implicit transaction
 			// block, which CREATE INDEX CONCURRENTLY rejects (SQLSTATE 25001).
@@ -441,7 +458,7 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 				if isTanpopoSearchPathSet(stmt) {
 					skip, serr := customSearchPathSession(ctx, conn)
 					if serr != nil {
-						return fmt.Errorf("postgres: apply migration %04d_%s (no-tx) statement %d: %w", mig.Version, mig.Name, i+1, serr)
+						return fmt.Errorf("postgres: apply migration %04d_%s (no-tx) statement %d [%s]: %w", mig.Version, mig.Name, i+1, stmtPreview(stmt), serr)
 					}
 					if skip {
 						continue
@@ -451,14 +468,15 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 					return fmt.Errorf("postgres: apply migration %04d_%s (no-tx) statement %d [%s]: %w", mig.Version, mig.Name, i+1, stmtPreview(stmt), execErr)
 				}
 			}
+			if err := assertIndexesValid(ctx, conn, indexNames); err != nil {
+				return fmt.Errorf("postgres: apply migration %04d_%s (no-tx): %w", mig.Version, mig.Name, err)
+			}
 			if _, err := conn.Exec(
 				ctx,
-				`INSERT INTO schema_migrations (version, name, checksum_sha256, dirty, applied_at_ms)
-				 VALUES ($1, $2, $3, FALSE, $4)
-				 ON CONFLICT (version) DO NOTHING`,
-				mig.Version, mig.Name, mig.Checksum, nowMs(),
+				`UPDATE schema_migrations SET dirty = FALSE WHERE version = $1`,
+				mig.Version,
 			); err != nil {
-				return fmt.Errorf("postgres: record migration %04d_%s (no-tx): %w", mig.Version, mig.Name, err)
+				return fmt.Errorf("postgres: clear migration %04d_%s dirty (no-tx): %w", mig.Version, mig.Name, err)
 			}
 			continue
 		}
@@ -515,9 +533,13 @@ func loadEmbeddedMigrations() ([]pgMigration, error) {
 		normalized := bytes.ReplaceAll(raw, []byte("\r\n"), []byte("\n"))
 		noTx := false
 		for _, line := range strings.Split(string(normalized), "\n") {
-			if strings.TrimSpace(line) == migrate.NoTxDirective {
+			trimmed := strings.TrimSpace(line)
+			if trimmed == migrate.NoTxDirective {
 				noTx = true
-				break
+				continue
+			}
+			if strings.HasPrefix(trimmed, migrate.BackfillDirectivePrefix) {
+				return nil, fmt.Errorf("%w: migration %s declares a Go backfill hook, which PostgreSQL migrations do not support (backfill in-kernel in SQL instead)", port.ErrInvalidInput, e.Name())
 			}
 		}
 		sum := sha256.Sum256(normalized)
@@ -752,4 +774,79 @@ func stmtPreview(stmt string) string {
 		return oneLine[:100] + "..."
 	}
 	return oneLine
+}
+
+var migrationIndexNameRe = regexp.MustCompile(`(?i)CREATE\s+(?:UNIQUE\s+)?INDEX\s+(?:CONCURRENTLY\s+)?(?:IF\s+NOT\s+EXISTS\s+)?([a-zA-Z_][a-zA-Z0-9_]*)`)
+
+// migrationIndexNames extracts index names a migration file creates.
+func migrationIndexNames(sqlText string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, m := range migrationIndexNameRe.FindAllStringSubmatch(sqlText, -1) {
+		if !seen[m[1]] {
+			seen[m[1]] = true
+			out = append(out, m[1])
+		}
+	}
+	return out
+}
+
+type indexQuerier interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+	Exec(ctx context.Context, sql string, arguments ...any) (pgconn.CommandTag, error)
+}
+
+// dropInvalidIndexes drops same-name INVALID indexes (leftovers of killed
+// CONCURRENTLY builds) so CREATE INDEX IF NOT EXISTS can rebuild them.
+func dropInvalidIndexes(ctx context.Context, conn indexQuerier, names []string) error {
+	for _, name := range names {
+		rows, err := conn.Query(ctx, `
+			SELECT n.nspname, c.relname
+			FROM pg_index i
+			JOIN pg_class c ON c.oid = i.indexrelid
+			JOIN pg_namespace n ON n.oid = c.relnamespace
+			WHERE NOT i.indisvalid AND c.relname = $1`, name)
+		if err != nil {
+			return fmt.Errorf("find invalid index %s: %w", name, err)
+		}
+		type target struct{ schema, index string }
+		var targets []target
+		for rows.Next() {
+			var t target
+			if err := rows.Scan(&t.schema, &t.index); err != nil {
+				rows.Close()
+				return fmt.Errorf("scan invalid index %s: %w", name, err)
+			}
+			targets = append(targets, t)
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return fmt.Errorf("iterate invalid index %s: %w", name, err)
+		}
+		rows.Close()
+		for _, t := range targets {
+			if _, err := conn.Exec(ctx, fmt.Sprintf(`DROP INDEX CONCURRENTLY IF EXISTS %s.%s`, pgx.Identifier{t.schema}.Sanitize(), pgx.Identifier{t.index}.Sanitize())); err != nil {
+				return fmt.Errorf("drop invalid index %s.%s: %w", t.schema, t.index, err)
+			}
+		}
+	}
+	return nil
+}
+
+// assertIndexesValid fails when any named index exists but is INVALID.
+func assertIndexesValid(ctx context.Context, conn indexQuerier, names []string) error {
+	for _, name := range names {
+		var invalid int
+		if err := conn.QueryRow(ctx, `
+			SELECT count(*) FROM pg_index i
+			JOIN pg_class c ON c.oid = i.indexrelid
+			WHERE NOT i.indisvalid AND c.relname = $1`, name).Scan(&invalid); err != nil {
+			return fmt.Errorf("verify index %s validity: %w", name, err)
+		}
+		if invalid > 0 {
+			return fmt.Errorf("%w: index %s is INVALID after migration", port.ErrDirtyMigration, name)
+		}
+	}
+	return nil
 }

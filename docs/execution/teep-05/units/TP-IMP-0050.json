@@ -36,7 +36,16 @@
   "verification_status": "NOT_STARTED",
   "verification_evidence": [],
   "independent_review_ids": [],
-  "path_refinements": [],
+  "path_refinements": [
+    {
+      "unit_id": "TP-IMP-0050",
+      "approved_by": "Tech Lead",
+      "reason": "Test-only seed fix in internal/finops/ledger/ledger_test.go: the tenancy repository now populates witness_org_digest (migration 0030), which the pre-0028 subset schema in TestFreshAndUpgradeMigration0011To0012 lacks. Seed the org with raw SQL at the 0011 shape instead; no production files, no assertion/intent change beyond the seed mechanism.",
+      "paths": [
+        "internal/finops/ledger/ledger_test.go"
+      ]
+    }
+  ],
   "migration_refinements": [],
   "blocker_or_failure": null,
   "acceptance_authority": null,

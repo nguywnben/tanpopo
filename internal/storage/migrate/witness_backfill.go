@@ -11,8 +11,6 @@ import (
 	"github.com/nguywnben/tanpopo/internal/storage/port"
 )
 
-// witnessBackfillHookName is the hook declared by migration 0030 via
-// "-- tanpopo:backfill witness-digests" (TP-IMP-0050).
 // WitnessDigestsHookName is the hook declared by SQLite migration 0030
 // via "-- tanpopo:backfill witness-digests" (TP-IMP-0050).
 const WitnessDigestsHookName = "witness-digests"
@@ -39,7 +37,7 @@ END;`
 )
 
 // WitnessDigestsBackfill populates witness digests for legacy rows rebuilt
-// with the ” placeholder by migration 0030 (SQLite has no SHA-256 builtin,
+// with the empty-string placeholder by migration 0030 (SQLite has no SHA-256 builtin,
 // so port.WitnessOrgDigest/WitnessProjectDigest compute the values in Go —
 // byte-identical to the PostgreSQL in-kernel backfill). It then recreates
 // the immutability triggers and adds the UNIQUE digest indexes. Idempotent:

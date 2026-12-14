@@ -29,3 +29,13 @@ func BootstrapPostgresRoles(ctx context.Context, cfg postgres.PostgresRolesConfi
 func EnsurePostgresRoles(ctx context.Context, db *sql.DB, passwords map[port.PoolRole]string) error {
 	return postgres.EnsurePostgresRoles(ctx, db, passwords)
 }
+
+// ConvergeDefinerOwnership transfers the 16 SECURITY DEFINER functions to
+// tanpopo_definer and verifies proowner (superuser connection required).
+// Canonical order: BootstrapPostgresRoles -> migrator migrations ->
+// ConvergeDefinerOwnership. Migrations run as tanpopo_migrator cannot
+// perform the transfer themselves (0-member invariant), so this step is
+// what makes the definers execute with BYPASSRLS in production shape.
+func ConvergeDefinerOwnership(ctx context.Context, db *sql.DB) error {
+	return postgres.ConvergeDefinerOwnership(ctx, db)
+}
