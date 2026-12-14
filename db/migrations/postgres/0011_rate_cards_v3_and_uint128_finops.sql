@@ -90,6 +90,21 @@ ALTER TABLE budget_ledgers ADD CONSTRAINT budget_ledgers_reserved_hold_picos_tup
 ALTER TABLE budget_ledgers ADD CONSTRAINT budget_ledgers_settled_actual_picos_tuple_check CHECK (settled_actual_picos = (settled_exact_micros::numeric * 1000000) + settled_actual_pico_rem::numeric);
 ALTER TABLE budget_ledgers ADD CONSTRAINT budget_ledgers_settled_estimated_picos_tuple_check CHECK (settled_estimated_picos = (settled_estimated_micros::numeric * 1000000) + settled_estimated_pico_rem::numeric);
 ALTER TABLE budget_ledgers ADD CONSTRAINT budget_ledgers_negative_carryover_picos_tuple_check CHECK (negative_carryover_picos = (negative_carryover_micros::numeric * 1000000) + negative_carryover_pico_rem::numeric);
+-- Derivation trigger: legacy micros-only writers converge to tuple parity.
+CREATE OR REPLACE FUNCTION tanpopo.tanpopo_derive_budget_ledgers_picos()
+RETURNS TRIGGER LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+    NEW.hard_limit_picos := (hard_limit_micros)::numeric * 1000000 + NEW.hard_limit_pico_rem;
+    NEW.reserved_hold_picos := (reserved_hold_micros)::numeric * 1000000 + NEW.reserved_hold_pico_rem;
+    NEW.settled_actual_picos := (settled_exact_micros)::numeric * 1000000 + NEW.settled_actual_pico_rem;
+    NEW.settled_estimated_picos := (settled_estimated_micros)::numeric * 1000000 + NEW.settled_estimated_pico_rem;
+    NEW.negative_carryover_picos := (negative_carryover_micros)::numeric * 1000000 + NEW.negative_carryover_pico_rem;
+    RETURN NEW;
+END;
+$$;
+DROP TRIGGER IF EXISTS trg_budget_ledgers_derive_picos ON budget_ledgers;
+CREATE TRIGGER trg_budget_ledgers_derive_picos BEFORE INSERT OR UPDATE OF hard_limit_micros, hard_limit_pico_rem, hard_limit_picos, negative_carryover_micros, negative_carryover_pico_rem, negative_carryover_picos, reserved_hold_micros, reserved_hold_pico_rem, reserved_hold_picos, settled_actual_pico_rem, settled_actual_picos, settled_estimated_micros, settled_estimated_pico_rem, settled_estimated_picos, settled_exact_micros ON budget_ledgers
+FOR EACH ROW EXECUTE FUNCTION tanpopo.tanpopo_derive_budget_ledgers_picos();
 -- widen budget_ledgers_scope_type_check: target superset ['ENTERPRISE', 'ORG_UNIT', 'PRINCIPAL']
 ALTER TABLE budget_ledgers DROP CONSTRAINT budget_ledgers_scope_type_check;
 ALTER TABLE budget_ledgers ADD CONSTRAINT budget_ledgers_scope_type_check CHECK (scope_type IN ('ENTERPRISE', 'ORG', 'ORG_UNIT', 'PROJECT', 'ENV', 'PRINCIPAL', 'VIRTUAL_KEY'));
@@ -110,6 +125,17 @@ UPDATE budget_reservations SET hold_picos = (hold_micros)::numeric * 1000000 + h
 ALTER TABLE budget_reservations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE budget_reservations FORCE ROW LEVEL SECURITY;
 ALTER TABLE budget_reservations ADD CONSTRAINT budget_reservations_hold_picos_tuple_check CHECK (hold_picos = (hold_micros::numeric * 1000000) + hold_pico_rem::numeric);
+-- Derivation trigger: legacy micros-only writers converge to tuple parity.
+CREATE OR REPLACE FUNCTION tanpopo.tanpopo_derive_budget_reservations_picos()
+RETURNS TRIGGER LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+    NEW.hold_picos := (hold_micros)::numeric * 1000000 + NEW.hold_pico_rem;
+    RETURN NEW;
+END;
+$$;
+DROP TRIGGER IF EXISTS trg_budget_reservations_derive_picos ON budget_reservations;
+CREATE TRIGGER trg_budget_reservations_derive_picos BEFORE INSERT OR UPDATE OF hold_micros, hold_pico_rem, hold_picos ON budget_reservations
+FOR EACH ROW EXECUTE FUNCTION tanpopo.tanpopo_derive_budget_reservations_picos();
 -- widen budget_reservations_state_check: target superset ['ESCROW_ACTIVE', 'RELEASED_ABORTED', 'RESERVATION_HELD', 'SETTLED_ACTUAL', 'SETTLED_UNRECONCILED']
 ALTER TABLE budget_reservations DROP CONSTRAINT budget_reservations_state_check;
 ALTER TABLE budget_reservations ADD CONSTRAINT budget_reservations_state_check CHECK (state IN ('RESERVATION_HELD', 'ESCROW_ACTIVE', 'RELEASED_ABORTED', 'SETTLED_ACTUAL', 'SETTLED_ESTIMATED', 'SETTLED_UNRECONCILED', 'RESERVED_HOLD', 'RELEASED_UNUSED', 'STREAMING_ACCRUING', 'SETTLED_EXACT', 'SETTLED_UNMETERED_FLAGGED', 'EXPIRED_RECLAIMED'));
@@ -124,6 +150,17 @@ UPDATE budget_reservation_ledgers SET held_picos = (held_micros)::numeric * 1000
 ALTER TABLE budget_reservation_ledgers ENABLE ROW LEVEL SECURITY;
 ALTER TABLE budget_reservation_ledgers FORCE ROW LEVEL SECURITY;
 ALTER TABLE budget_reservation_ledgers ADD CONSTRAINT budget_reservation_ledgers_held_picos_tuple_check CHECK (held_picos = (held_micros::numeric * 1000000) + held_pico_rem::numeric);
+-- Derivation trigger: legacy micros-only writers converge to tuple parity.
+CREATE OR REPLACE FUNCTION tanpopo.tanpopo_derive_budget_reservation_ledgers_picos()
+RETURNS TRIGGER LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+    NEW.held_picos := (held_micros)::numeric * 1000000 + NEW.held_pico_rem;
+    RETURN NEW;
+END;
+$$;
+DROP TRIGGER IF EXISTS trg_budget_reservation_ledgers_derive_picos ON budget_reservation_ledgers;
+CREATE TRIGGER trg_budget_reservation_ledgers_derive_picos BEFORE INSERT OR UPDATE OF held_micros, held_pico_rem, held_picos ON budget_reservation_ledgers
+FOR EACH ROW EXECUTE FUNCTION tanpopo.tanpopo_derive_budget_reservation_ledgers_picos();
 
 -- Expand usage_settlements to the DOC-09 target dictionary (+11 columns).
 ALTER TABLE usage_settlements ADD COLUMN billing_period_ref_ms BIGINT NOT NULL DEFAULT 0 CHECK (billing_period_ref_ms >= 0);
@@ -143,6 +180,17 @@ UPDATE usage_settlements SET total_cost_picos = (total_cost_micros)::numeric * 1
 ALTER TABLE usage_settlements ENABLE ROW LEVEL SECURITY;
 ALTER TABLE usage_settlements FORCE ROW LEVEL SECURITY;
 ALTER TABLE usage_settlements ADD CONSTRAINT usage_settlements_total_cost_picos_tuple_check CHECK (total_cost_picos = (total_cost_micros::numeric * 1000000) + total_cost_pico_rem::numeric);
+-- Derivation trigger: legacy micros-only writers converge to tuple parity.
+CREATE OR REPLACE FUNCTION tanpopo.tanpopo_derive_usage_settlements_picos()
+RETURNS TRIGGER LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+    NEW.total_cost_picos := (total_cost_micros)::numeric * 1000000 + NEW.total_cost_pico_rem;
+    RETURN NEW;
+END;
+$$;
+DROP TRIGGER IF EXISTS trg_usage_settlements_derive_picos ON usage_settlements;
+CREATE TRIGGER trg_usage_settlements_derive_picos BEFORE INSERT OR UPDATE OF total_cost_micros, total_cost_pico_rem, total_cost_picos ON usage_settlements
+FOR EACH ROW EXECUTE FUNCTION tanpopo.tanpopo_derive_usage_settlements_picos();
 -- widen usage_settlements_usage_accuracy_check: target superset ['ACTUAL', 'UNRECONCILED']
 ALTER TABLE usage_settlements DROP CONSTRAINT usage_settlements_usage_accuracy_check;
 ALTER TABLE usage_settlements ADD CONSTRAINT usage_settlements_usage_accuracy_check CHECK (usage_accuracy IN ('EXACT', 'ACTUAL', 'ESTIMATED', 'UNMETERED_FLAGGED', 'UNRECONCILED'));
@@ -164,6 +212,18 @@ ALTER TABLE usage_rollups_hourly DISABLE ROW LEVEL SECURITY;
 UPDATE usage_rollups_hourly SET exact_picos = (COALESCE(exact_micro_usd, 0))::numeric * 1000000 + exact_pico_rem, estimated_picos = (COALESCE(estimated_micro_usd, 0))::numeric * 1000000 + estimated_pico_rem;
 ALTER TABLE usage_rollups_hourly ENABLE ROW LEVEL SECURITY;
 ALTER TABLE usage_rollups_hourly FORCE ROW LEVEL SECURITY;
+-- Derivation trigger: legacy micros-only writers converge to tuple parity.
+CREATE OR REPLACE FUNCTION tanpopo.tanpopo_derive_usage_rollups_hourly_picos()
+RETURNS TRIGGER LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+    NEW.exact_picos := (COALESCE(exact_micro_usd, 0))::numeric * 1000000 + NEW.exact_pico_rem;
+    NEW.estimated_picos := (COALESCE(estimated_micro_usd, 0))::numeric * 1000000 + NEW.estimated_pico_rem;
+    RETURN NEW;
+END;
+$$;
+DROP TRIGGER IF EXISTS trg_usage_rollups_hourly_derive_picos ON usage_rollups_hourly;
+CREATE TRIGGER trg_usage_rollups_hourly_derive_picos BEFORE INSERT OR UPDATE OF estimated_micro_usd, estimated_pico_rem, estimated_picos, exact_micro_usd, exact_pico_rem, exact_picos ON usage_rollups_hourly
+FOR EACH ROW EXECUTE FUNCTION tanpopo.tanpopo_derive_usage_rollups_hourly_picos();
 
 -- Expand valkey_hold_checkpoints to the DOC-09 target dictionary (+4 columns).
 ALTER TABLE valkey_hold_checkpoints ADD COLUMN valkey_run_id VARCHAR(64) NOT NULL DEFAULT '';
@@ -176,6 +236,17 @@ UPDATE valkey_hold_checkpoints SET active_hold_picos = (active_hold_micro_usd)::
 ALTER TABLE valkey_hold_checkpoints ENABLE ROW LEVEL SECURITY;
 ALTER TABLE valkey_hold_checkpoints FORCE ROW LEVEL SECURITY;
 ALTER TABLE valkey_hold_checkpoints ADD CONSTRAINT valkey_hold_checkpoints_active_hold_picos_tuple_check CHECK (active_hold_picos = (active_hold_micro_usd::numeric * 1000000) + active_hold_pico_rem::numeric);
+-- Derivation trigger: legacy micros-only writers converge to tuple parity.
+CREATE OR REPLACE FUNCTION tanpopo.tanpopo_derive_valkey_hold_checkpoints_picos()
+RETURNS TRIGGER LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+    NEW.active_hold_picos := (active_hold_micro_usd)::numeric * 1000000 + NEW.active_hold_pico_rem;
+    RETURN NEW;
+END;
+$$;
+DROP TRIGGER IF EXISTS trg_valkey_hold_checkpoints_derive_picos ON valkey_hold_checkpoints;
+CREATE TRIGGER trg_valkey_hold_checkpoints_derive_picos BEFORE INSERT OR UPDATE OF active_hold_micro_usd, active_hold_pico_rem, active_hold_picos ON valkey_hold_checkpoints
+FOR EACH ROW EXECUTE FUNCTION tanpopo.tanpopo_derive_valkey_hold_checkpoints_picos();
 
 -- Expand provider_connections to the DOC-09 target dictionary (+4 columns).
 ALTER TABLE provider_connections ADD COLUMN baa_covered BOOLEAN NOT NULL DEFAULT FALSE;

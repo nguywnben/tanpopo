@@ -29,6 +29,18 @@ ALTER TABLE a2a_tasks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE a2a_tasks FORCE ROW LEVEL SECURITY;
 ALTER TABLE a2a_tasks ADD CONSTRAINT a2a_tasks_sub_budget_cap_picos_tuple_check CHECK (sub_budget_cap_picos = (sub_budget_cap_micros::numeric * 1000000) + sub_budget_cap_pico_rem::numeric);
 ALTER TABLE a2a_tasks ADD CONSTRAINT a2a_tasks_settled_cost_picos_tuple_check CHECK (settled_cost_picos = (settled_cost_micros::numeric * 1000000) + settled_cost_pico_rem::numeric);
+-- Derivation trigger: legacy micros-only writers converge to tuple parity.
+CREATE OR REPLACE FUNCTION tanpopo.tanpopo_derive_a2a_tasks_picos()
+RETURNS TRIGGER LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+    NEW.sub_budget_cap_picos := (sub_budget_cap_micros)::numeric * 1000000 + NEW.sub_budget_cap_pico_rem;
+    NEW.settled_cost_picos := (settled_cost_micros)::numeric * 1000000 + NEW.settled_cost_pico_rem;
+    RETURN NEW;
+END;
+$$;
+DROP TRIGGER IF EXISTS trg_a2a_tasks_derive_picos ON a2a_tasks;
+CREATE TRIGGER trg_a2a_tasks_derive_picos BEFORE INSERT OR UPDATE OF settled_cost_micros, settled_cost_pico_rem, settled_cost_picos, sub_budget_cap_micros, sub_budget_cap_pico_rem, sub_budget_cap_picos ON a2a_tasks
+FOR EACH ROW EXECUTE FUNCTION tanpopo.tanpopo_derive_a2a_tasks_picos();
 
 -- Expand agent_endpoints to the DOC-09 target dictionary (+5 columns).
 ALTER TABLE agent_endpoints ADD COLUMN a2a_spec_version VARCHAR(16) NOT NULL DEFAULT '1.0';

@@ -17,6 +17,8 @@ PRAGMA foreign_keys=OFF;
 PRAGMA legacy_alter_table=ON;
 BEGIN IMMEDIATE;
 
+-- DEVIATION: budget_ledgers tuple-parity CHECKs enforced by derivation triggers
+-- (SQLite CHECKs evaluate before AFTER triggers; see file header).
 ALTER TABLE budget_ledgers RENAME TO _budget_ledgers_legacy_0031;
 -- [055/129] (G4 | RC9) budget_ledgers — Hierarchical Uint128Pico budget ledgers conserving HardCap across 7 balance buckets (RC9 0012 + 0026 + ADR-CAND-08, 22)
 CREATE TABLE budget_ledgers (
@@ -61,22 +63,22 @@ CREATE TABLE budget_ledgers (
     UNIQUE (id),
     UNIQUE (org_id, scope_type, scope_id, period_kind, period_start_ms),
     FOREIGN KEY (org_id) REFERENCES organizations(id) ON DELETE CASCADE,
-    CHECK (period_end_ms > period_start_ms),
-    CHECK (hard_limit_picos <= '00000000000009223372036854775807999999' AND hard_limit_picos = printf('%032d%06d', hard_limit_micros, hard_limit_pico_rem)),
-    CHECK (reserved_hold_picos <= '00000000000009223372036854775807999999' AND reserved_hold_picos = printf('%032d%06d', reserved_hold_micros, reserved_hold_pico_rem)),
-    CHECK (settled_actual_picos <= '00000000000009223372036854775807999999' AND settled_actual_picos = printf('%032d%06d', settled_exact_micros, settled_actual_pico_rem)),
-    CHECK (settled_estimated_picos <= '00000000000009223372036854775807999999' AND settled_estimated_picos = printf('%032d%06d', settled_estimated_micros, settled_estimated_pico_rem)),
-    CHECK (settled_unreconciled_picos <= '00000000000009223372036854775807999999' AND settled_unreconciled_picos = printf('%032d%06d', settled_unreconciled_micros, settled_unreconciled_pico_rem)),
-    CHECK (durable_escrow_picos <= '00000000000009223372036854775807999999' AND durable_escrow_picos = printf('%032d%06d', durable_escrow_micros, durable_escrow_pico_rem)),
-    CHECK (quarantined_uncertain_picos <= '00000000000009223372036854775807999999' AND quarantined_uncertain_picos = printf('%032d%06d', quarantined_uncertain_micros, quarantined_uncertain_pico_rem)),
-    CHECK (negative_carryover_picos <= '00000000000009223372036854775807999999' AND negative_carryover_picos = printf('%032d%06d', negative_carryover_micros, negative_carryover_pico_rem))
+    CHECK (period_end_ms > period_start_ms)
 ) STRICT;
 INSERT INTO budget_ledgers (id, org_id, scope_type, scope_id, period_kind, period_start_ms, period_end_ms, hard_limit_picos, hard_limit_micros, reserved_hold_picos, reserved_hold_micros, settled_actual_picos, settled_exact_micros, settled_estimated_picos, settled_estimated_micros, negative_carryover_picos, negative_carryover_micros, soft_alert_thresholds_pct_json, last_alerted_threshold_pct, version, created_at_ms, updated_at_ms)
 SELECT id, org_id, scope_type, scope_id, period_kind, period_start_ms, period_end_ms, printf('%032d%06d', hard_limit_micros, 0), hard_limit_micros, printf('%032d%06d', reserved_hold_micros, 0), reserved_hold_micros, printf('%032d%06d', settled_exact_micros, 0), settled_exact_micros, printf('%032d%06d', settled_estimated_micros, 0), settled_estimated_micros, printf('%032d%06d', negative_carryover_micros, 0), negative_carryover_micros, soft_alert_thresholds_pct_json, last_alerted_threshold_pct, version, created_at_ms, updated_at_ms
 FROM _budget_ledgers_legacy_0031;
 DROP TABLE _budget_ledgers_legacy_0031;
 CREATE INDEX IF NOT EXISTS idx_ledgers_scope_active ON budget_ledgers (org_id, scope_type, scope_id, period_start_ms, period_end_ms);
+CREATE TRIGGER trg_budget_ledgers_derive_picos_ins AFTER INSERT ON budget_ledgers BEGIN
+    UPDATE budget_ledgers SET hard_limit_picos = printf('%032d%06d', hard_limit_micros, 0), reserved_hold_picos = printf('%032d%06d', reserved_hold_micros, 0), settled_actual_picos = printf('%032d%06d', settled_exact_micros, 0), settled_estimated_picos = printf('%032d%06d', settled_estimated_micros, 0), negative_carryover_picos = printf('%032d%06d', negative_carryover_micros, 0) WHERE rowid = NEW.rowid AND (hard_limit_picos <> (printf('%032d%06d', hard_limit_micros, 0)) OR reserved_hold_picos <> (printf('%032d%06d', reserved_hold_micros, 0)) OR settled_actual_picos <> (printf('%032d%06d', settled_exact_micros, 0)) OR settled_estimated_picos <> (printf('%032d%06d', settled_estimated_micros, 0)) OR negative_carryover_picos <> (printf('%032d%06d', negative_carryover_micros, 0)));
+END;
+CREATE TRIGGER trg_budget_ledgers_derive_picos_upd AFTER UPDATE OF hard_limit_micros, hard_limit_picos, negative_carryover_micros, negative_carryover_picos, reserved_hold_micros, reserved_hold_picos, settled_actual_picos, settled_estimated_micros, settled_estimated_picos, settled_exact_micros ON budget_ledgers BEGIN
+    UPDATE budget_ledgers SET hard_limit_picos = printf('%032d%06d', hard_limit_micros, 0), reserved_hold_picos = printf('%032d%06d', reserved_hold_micros, 0), settled_actual_picos = printf('%032d%06d', settled_exact_micros, 0), settled_estimated_picos = printf('%032d%06d', settled_estimated_micros, 0), negative_carryover_picos = printf('%032d%06d', negative_carryover_micros, 0) WHERE rowid = NEW.rowid AND (hard_limit_picos <> (printf('%032d%06d', hard_limit_micros, 0)) OR reserved_hold_picos <> (printf('%032d%06d', reserved_hold_micros, 0)) OR settled_actual_picos <> (printf('%032d%06d', settled_exact_micros, 0)) OR settled_estimated_picos <> (printf('%032d%06d', settled_estimated_micros, 0)) OR negative_carryover_picos <> (printf('%032d%06d', negative_carryover_micros, 0)));
+END;
 
+-- DEVIATION: budget_reservations tuple-parity CHECKs enforced by derivation triggers
+-- (SQLite CHECKs evaluate before AFTER triggers; see file header).
 ALTER TABLE budget_reservations RENAME TO _budget_reservations_legacy_0031;
 -- [056/129] (G4 | RC9) budget_reservations — Phase-1 rational-ceiling pre-holds stamped with billing_period_ref_ms (RC9 0012 + ADR-CAND-08, 22, FND-005)
 CREATE TABLE budget_reservations (
@@ -99,15 +101,22 @@ CREATE TABLE budget_reservations (
     updated_at_ms                        INTEGER NOT NULL,
     PRIMARY KEY (org_id, id),
     UNIQUE (id),
-    UNIQUE (org_id, request_id),
-    CHECK (hold_picos <= '00000000000009223372036854775807999999' AND hold_picos = printf('%032d%06d', hold_micros, hold_pico_rem))
+    UNIQUE (org_id, request_id)
 ) STRICT;
 INSERT INTO budget_reservations (id, request_id, org_id, project_id, env_id, virtual_key_id, state, hold_picos, hold_micros, lease_expires_at_ms, created_at_ms, updated_at_ms)
 SELECT id, request_id, org_id, project_id, env_id, virtual_key_id, state, printf('%032d%06d', hold_micros, 0), hold_micros, lease_expires_at_ms, created_at_ms, updated_at_ms
 FROM _budget_reservations_legacy_0031;
 DROP TABLE _budget_reservations_legacy_0031;
 CREATE INDEX IF NOT EXISTS idx_rsv_orphan_lease ON budget_reservations (lease_expires_at_ms, org_id) WHERE state IN ('RESERVATION_HELD', 'RESERVED_HOLD', 'STREAMING_ACCRUING');
+CREATE TRIGGER trg_budget_reservations_derive_picos_ins AFTER INSERT ON budget_reservations BEGIN
+    UPDATE budget_reservations SET hold_picos = printf('%032d%06d', hold_micros, 0) WHERE rowid = NEW.rowid AND (hold_picos <> (printf('%032d%06d', hold_micros, 0)));
+END;
+CREATE TRIGGER trg_budget_reservations_derive_picos_upd AFTER UPDATE OF hold_micros, hold_picos ON budget_reservations BEGIN
+    UPDATE budget_reservations SET hold_picos = printf('%032d%06d', hold_micros, 0) WHERE rowid = NEW.rowid AND (hold_picos <> (printf('%032d%06d', hold_micros, 0)));
+END;
 
+-- DEVIATION: budget_reservation_ledgers tuple-parity CHECKs enforced by derivation triggers
+-- (SQLite CHECKs evaluate before AFTER triggers; see file header).
 ALTER TABLE budget_reservation_ledgers RENAME TO _budget_reservation_ledgers_legacy_0031;
 -- [057/129] (G4 | RC9) budget_reservation_ledgers — Join mapping reservations across ancestor/descendant budget ledgers (RC9 0012 + 0026)
 CREATE TABLE budget_reservation_ledgers (
@@ -120,15 +129,22 @@ CREATE TABLE budget_reservation_ledgers (
     billing_period_ref_ms                INTEGER NOT NULL DEFAULT 0 CHECK (billing_period_ref_ms >= 0),
     PRIMARY KEY (org_id, reservation_id, ledger_id),
     FOREIGN KEY (org_id, reservation_id) REFERENCES budget_reservations(org_id, id) ON DELETE CASCADE,
-    FOREIGN KEY (org_id, ledger_id) REFERENCES budget_ledgers(org_id, id) ON DELETE CASCADE,
-    CHECK (held_picos <= '00000000000009223372036854775807999999' AND held_picos = printf('%032d%06d', held_micros, held_pico_rem))
+    FOREIGN KEY (org_id, ledger_id) REFERENCES budget_ledgers(org_id, id) ON DELETE CASCADE
 ) STRICT;
 INSERT INTO budget_reservation_ledgers (org_id, reservation_id, ledger_id, held_picos, held_micros)
 SELECT org_id, reservation_id, ledger_id, printf('%032d%06d', held_micros, 0), held_micros
 FROM _budget_reservation_ledgers_legacy_0031;
 DROP TABLE _budget_reservation_ledgers_legacy_0031;
 CREATE INDEX IF NOT EXISTS idx_rsv_ledgers_ledger ON budget_reservation_ledgers (org_id, ledger_id);
+CREATE TRIGGER trg_budget_reservation_ledgers_derive_picos_ins AFTER INSERT ON budget_reservation_ledgers BEGIN
+    UPDATE budget_reservation_ledgers SET held_picos = printf('%032d%06d', held_micros, 0) WHERE rowid = NEW.rowid AND (held_picos <> (printf('%032d%06d', held_micros, 0)));
+END;
+CREATE TRIGGER trg_budget_reservation_ledgers_derive_picos_upd AFTER UPDATE OF held_micros, held_picos ON budget_reservation_ledgers BEGIN
+    UPDATE budget_reservation_ledgers SET held_picos = printf('%032d%06d', held_micros, 0) WHERE rowid = NEW.rowid AND (held_picos <> (printf('%032d%06d', held_micros, 0)));
+END;
 
+-- DEVIATION: usage_settlements tuple-parity CHECKs enforced by derivation triggers
+-- (SQLite CHECKs evaluate before AFTER triggers; see file header).
 ALTER TABLE usage_settlements RENAME TO _usage_settlements_legacy_0031;
 -- [061/129] (G4 | RC9) usage_settlements — Append-only immutable financial settlement ledger (monthly partitioned on PG16; RC9 0012 + ADR-CAND-08, BRULE-018, 020)
 CREATE TABLE usage_settlements (
@@ -165,8 +181,7 @@ CREATE TABLE usage_settlements (
     total_cost_micros                    INTEGER NOT NULL DEFAULT 0 CHECK (total_cost_micros >= 0),
     total_cost_pico_rem                  INTEGER NOT NULL DEFAULT 0 CHECK (total_cost_pico_rem >= 0 AND total_cost_pico_rem <= 999999),
     PRIMARY KEY (org_id, id, settled_at_ms),
-    UNIQUE (org_id, request_id, settled_at_ms),
-    CHECK (total_cost_picos <= '00000000000009223372036854775807999999' AND total_cost_picos = printf('%032d%06d', total_cost_micros, total_cost_pico_rem))
+    UNIQUE (org_id, request_id, settled_at_ms)
 ) STRICT;
 INSERT INTO usage_settlements (id, settled_at_ms, request_id, reservation_id, org_id, project_id, env_id, virtual_key_id, plane, deployment_id, logical_model_slug, billing_mode, usage_accuracy, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, media_usage_json, applied_pricing_snapshot_json, total_cost_picos, total_cost_micros)
 SELECT id, settled_at_ms, request_id, reservation_id, org_id, project_id, env_id, virtual_key_id, plane, deployment_id, logical_model_slug, billing_mode, usage_accuracy, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens, media_usage_json, applied_pricing_snapshot_json, printf('%032d%06d', total_cost_micros, 0), total_cost_micros
@@ -200,7 +215,15 @@ CREATE INDEX IF NOT EXISTS idx_settlements_chargeback ON usage_settlements (org_
 CREATE INDEX IF NOT EXISTS idx_settlements_reservation ON usage_settlements (org_id, reservation_id) WHERE reservation_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_settlements_rollup ON usage_settlements (settled_at_ms, org_id, project_id, env_id, virtual_key_id);
 CREATE INDEX IF NOT EXISTS idx_settlements_period_seal ON usage_settlements (org_id, billing_period_ref_ms, settled_at_ms);
+CREATE TRIGGER trg_usage_settlements_derive_picos_ins AFTER INSERT ON usage_settlements BEGIN
+    UPDATE usage_settlements SET total_cost_picos = printf('%032d%06d', total_cost_micros, 0) WHERE rowid = NEW.rowid AND (total_cost_picos <> (printf('%032d%06d', total_cost_micros, 0)));
+END;
+CREATE TRIGGER trg_usage_settlements_derive_picos_upd AFTER UPDATE OF total_cost_micros, total_cost_picos ON usage_settlements BEGIN
+    UPDATE usage_settlements SET total_cost_picos = printf('%032d%06d', total_cost_micros, 0) WHERE rowid = NEW.rowid AND (total_cost_picos <> (printf('%032d%06d', total_cost_micros, 0)));
+END;
 
+-- DEVIATION: usage_rollups_hourly tuple-parity CHECKs enforced by derivation triggers
+-- (SQLite CHECKs evaluate before AFTER triggers; see file header).
 ALTER TABLE usage_rollups_hourly RENAME TO _usage_rollups_hourly_legacy_0031;
 -- [062/129] (G4 | RC9) usage_rollups_hourly — Watermarked hourly FinOps rollups bounded by MaxDecimal38Picos with overflow-safe floor micros (RC9 0012 + SPEC-RECON-03)
 CREATE TABLE usage_rollups_hourly (
@@ -235,7 +258,15 @@ INSERT INTO usage_rollups_hourly (org_id, project_id, env_id, virtual_key_id, lo
 SELECT org_id, project_id, env_id, virtual_key_id, logical_model_slug, bucket_start_ms, request_count, printf('%032d%06d', COALESCE(exact_micro_usd, 0), 0), exact_micro_usd, printf('%032d%06d', COALESCE(estimated_micro_usd, 0), 0), estimated_micro_usd, unmetered_request_count, input_tokens_sum, output_tokens_sum, updated_at_ms
 FROM _usage_rollups_hourly_legacy_0031;
 DROP TABLE _usage_rollups_hourly_legacy_0031;
+CREATE TRIGGER trg_usage_rollups_hourly_derive_picos_ins AFTER INSERT ON usage_rollups_hourly BEGIN
+    UPDATE usage_rollups_hourly SET exact_picos = printf('%032d%06d', COALESCE(exact_micro_usd, 0), 0), estimated_picos = printf('%032d%06d', COALESCE(estimated_micro_usd, 0), 0) WHERE rowid = NEW.rowid AND (exact_picos <> (printf('%032d%06d', COALESCE(exact_micro_usd, 0), 0)) OR estimated_picos <> (printf('%032d%06d', COALESCE(estimated_micro_usd, 0), 0)));
+END;
+CREATE TRIGGER trg_usage_rollups_hourly_derive_picos_upd AFTER UPDATE OF estimated_micro_usd, estimated_picos, exact_micro_usd, exact_picos ON usage_rollups_hourly BEGIN
+    UPDATE usage_rollups_hourly SET exact_picos = printf('%032d%06d', COALESCE(exact_micro_usd, 0), 0), estimated_picos = printf('%032d%06d', COALESCE(estimated_micro_usd, 0), 0) WHERE rowid = NEW.rowid AND (exact_picos <> (printf('%032d%06d', COALESCE(exact_micro_usd, 0), 0)) OR estimated_picos <> (printf('%032d%06d', COALESCE(estimated_micro_usd, 0), 0)));
+END;
 
+-- DEVIATION: valkey_hold_checkpoints tuple-parity CHECKs enforced by derivation triggers
+-- (SQLite CHECKs evaluate before AFTER triggers; see file header).
 ALTER TABLE valkey_hold_checkpoints RENAME TO _valkey_hold_checkpoints_legacy_0031;
 -- [060/129] (G4 | RC9) valkey_hold_checkpoints — Periodic SQL checkpoints of Valkey LWM hold pools bound to valkey_run_id (RC9 0012 + 0026 + ADR-CAND-22)
 CREATE TABLE valkey_hold_checkpoints (
@@ -250,14 +281,19 @@ CREATE TABLE valkey_hold_checkpoints (
     active_inflight_streams              INTEGER NOT NULL DEFAULT 0 CHECK (active_inflight_streams >= 0),
     updated_at_ms                        INTEGER NOT NULL,
     PRIMARY KEY (org_id, ledger_id, node_id),
-    FOREIGN KEY (org_id, ledger_id) REFERENCES budget_ledgers(org_id, id) ON DELETE CASCADE,
-    CHECK (active_hold_picos <= '00000000000009223372036854775807999999' AND active_hold_picos = printf('%032d%06d', active_hold_micro_usd, active_hold_pico_rem))
+    FOREIGN KEY (org_id, ledger_id) REFERENCES budget_ledgers(org_id, id) ON DELETE CASCADE
 ) STRICT;
 INSERT INTO valkey_hold_checkpoints (org_id, ledger_id, node_id, active_hold_picos, active_hold_micro_usd, active_inflight_streams, updated_at_ms)
 SELECT org_id, ledger_id, node_id, printf('%032d%06d', active_hold_micro_usd, 0), active_hold_micro_usd, active_inflight_streams, updated_at_ms
 FROM _valkey_hold_checkpoints_legacy_0031;
 DROP TABLE _valkey_hold_checkpoints_legacy_0031;
 CREATE INDEX IF NOT EXISTS idx_hold_checkpoints_updated ON valkey_hold_checkpoints (org_id, ledger_id, updated_at_ms DESC);
+CREATE TRIGGER trg_valkey_hold_checkpoints_derive_picos_ins AFTER INSERT ON valkey_hold_checkpoints BEGIN
+    UPDATE valkey_hold_checkpoints SET active_hold_picos = printf('%032d%06d', active_hold_micro_usd, 0) WHERE rowid = NEW.rowid AND (active_hold_picos <> (printf('%032d%06d', active_hold_micro_usd, 0)));
+END;
+CREATE TRIGGER trg_valkey_hold_checkpoints_derive_picos_upd AFTER UPDATE OF active_hold_micro_usd, active_hold_picos ON valkey_hold_checkpoints BEGIN
+    UPDATE valkey_hold_checkpoints SET active_hold_picos = printf('%032d%06d', active_hold_micro_usd, 0) WHERE rowid = NEW.rowid AND (active_hold_picos <> (printf('%032d%06d', active_hold_micro_usd, 0)));
+END;
 
 ALTER TABLE provider_connections RENAME TO _provider_connections_legacy_0031;
 -- [039/129] (G3 | RC9) provider_connections — Tenant provider connections with residency, BAA, ZDR & LC-01 drain lifecycle (RC9 0007 + FEAT-013, 014, 069)

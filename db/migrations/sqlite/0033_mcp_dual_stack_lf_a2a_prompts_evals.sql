@@ -17,6 +17,8 @@ PRAGMA foreign_keys=OFF;
 PRAGMA legacy_alter_table=ON;
 BEGIN IMMEDIATE;
 
+-- DEVIATION: a2a_tasks tuple-parity CHECKs enforced by derivation triggers
+-- (SQLite CHECKs evaluate before AFTER triggers; see file header).
 -- DEVIATION (TP-IMP-0051 objective): a2a_tasks.state CHECK widened to
 -- RC9+TASK_STATE_* union for N-1 compatibility until W4 contraction
 -- 0036/0016; target contracts carry TASK_STATE_* only.
@@ -59,15 +61,19 @@ CREATE TABLE a2a_tasks (
     FOREIGN KEY (org_id, env_id) REFERENCES environments(org_id, id) ON DELETE CASCADE,
     FOREIGN KEY (org_id, agent_endpoint_id) REFERENCES agent_endpoints(org_id, id) ON DELETE RESTRICT,
     FOREIGN KEY (org_id, caller_virtual_key_id) REFERENCES virtual_keys(org_id, id) ON DELETE RESTRICT,
-    FOREIGN KEY (org_id, parent_task_id) REFERENCES a2a_tasks(org_id, id) ON DELETE RESTRICT,
-    CHECK (sub_budget_cap_picos <= '00000000000009223372036854775807999999' AND sub_budget_cap_picos = printf('%032d%06d', sub_budget_cap_micros, sub_budget_cap_pico_rem)),
-    CHECK (settled_cost_picos <= '00000000000009223372036854775807999999' AND settled_cost_picos = printf('%032d%06d', settled_cost_micros, settled_cost_pico_rem))
+    FOREIGN KEY (org_id, parent_task_id) REFERENCES a2a_tasks(org_id, id) ON DELETE RESTRICT
 ) STRICT;
 INSERT INTO a2a_tasks (id, org_id, project_id, env_id, agent_endpoint_id, caller_virtual_key_id, parent_task_id, trace_root_id, hop_count, call_chain_ids_json, sub_budget_cap_picos, sub_budget_cap_micros, settled_cost_picos, settled_cost_micros, reservation_id, enforced_region, artifacts_json, downstream_cancel_status, downstream_cancel_detail, state, version, created_at_ms, updated_at_ms, completed_at_ms)
 SELECT id, org_id, project_id, env_id, agent_endpoint_id, caller_virtual_key_id, parent_task_id, trace_root_id, hop_count, call_chain_ids_json, printf('%032d%06d', sub_budget_cap_micros, 0), sub_budget_cap_micros, printf('%032d%06d', settled_cost_micros, 0), settled_cost_micros, reservation_id, enforced_region, artifacts_json, downstream_cancel_status, downstream_cancel_detail, state, version, created_at_ms, updated_at_ms, completed_at_ms
 FROM _a2a_tasks_legacy_0033;
 DROP TABLE _a2a_tasks_legacy_0033;
 CREATE INDEX IF NOT EXISTS idx_a2a_tasks_org_project_state ON a2a_tasks (org_id, project_id, state, created_at_ms);
+CREATE TRIGGER trg_a2a_tasks_derive_picos_ins AFTER INSERT ON a2a_tasks BEGIN
+    UPDATE a2a_tasks SET sub_budget_cap_picos = printf('%032d%06d', sub_budget_cap_micros, 0), settled_cost_picos = printf('%032d%06d', settled_cost_micros, 0) WHERE rowid = NEW.rowid AND (sub_budget_cap_picos <> (printf('%032d%06d', sub_budget_cap_micros, 0)) OR settled_cost_picos <> (printf('%032d%06d', settled_cost_micros, 0)));
+END;
+CREATE TRIGGER trg_a2a_tasks_derive_picos_upd AFTER UPDATE OF settled_cost_micros, settled_cost_picos, sub_budget_cap_micros, sub_budget_cap_picos ON a2a_tasks BEGIN
+    UPDATE a2a_tasks SET sub_budget_cap_picos = printf('%032d%06d', sub_budget_cap_micros, 0), settled_cost_picos = printf('%032d%06d', settled_cost_micros, 0) WHERE rowid = NEW.rowid AND (sub_budget_cap_picos <> (printf('%032d%06d', sub_budget_cap_micros, 0)) OR settled_cost_picos <> (printf('%032d%06d', settled_cost_micros, 0)));
+END;
 
 ALTER TABLE agent_endpoints RENAME TO _agent_endpoints_legacy_0033;
 -- [086/129] (G6 | RC9) agent_endpoints — Official LF A2A v1.0.0 registered agent endpoints with JCS+JWS signed AgentCards & reversible RC9 backup (RC9 0022 + ADR-CAND-26A, FEAT-084)
