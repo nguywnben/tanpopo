@@ -552,6 +552,38 @@ func TestTP0050LiveBootstrapPoolsDefinersAndRLS(t *testing.T) {
 		t.Fatalf("derived project digest = %q, want canonical %q", derivedDigest, want)
 	}
 
+	// SA delta Medium spoof-negative: the operator principal-read policy
+	// is scoped TO ops/migrator/legacy roles, so a cp_tenant session that
+	// spoofs is_instance_operator=true still sees only its own org's
+	// principals (org-only tenant_isolation), and nothing with no org GUC.
+	if _, err := tenant.ExecContext(ctx, `SELECT set_config('app.is_instance_operator', 'true', false), set_config('app.current_org_id', 'org_test1', false)`); err != nil {
+		t.Fatalf("spoof operator GUCs: %v", err)
+	}
+	var spoofVisible int
+	if err := tenant.QueryRowContext(ctx, `SELECT count(*) FROM tanpopo.principals`).Scan(&spoofVisible); err != nil {
+		t.Fatalf("spoofed principals read: %v", err)
+	}
+	if spoofVisible != 1 {
+		t.Fatalf("cp_tenant spoof: %d principals visible, want 1 (org_test1 only)", spoofVisible)
+	}
+	if _, err := tenant.ExecContext(ctx, `SELECT set_config('app.current_org_id', '', false)`); err != nil {
+		t.Fatalf("clear org GUC: %v", err)
+	}
+	if err := tenant.QueryRowContext(ctx, `SELECT count(*) FROM tanpopo.principals`).Scan(&spoofVisible); err != nil {
+		t.Fatalf("spoofed principals read (no org): %v", err)
+	}
+	if spoofVisible != 0 {
+		t.Fatalf("cp_tenant spoof without org GUC: %d principals visible, want 0", spoofVisible)
+	}
+	if _, err := tenant.ExecContext(ctx, `SELECT set_config('app.is_instance_operator', 'false', false), set_config('app.current_org_id', 'org_test1', false)`); err != nil {
+		t.Fatalf("restore tenant GUCs: %v", err)
+	}
+	// Data-plane pool holds no principals grants at all.
+	mustContain(t, func() error {
+		var n int
+		return dp.QueryRowContext(ctx, `SELECT count(*) FROM tanpopo.principals`).Scan(&n)
+	}(), "permission denied", "dp principals read")
+
 	// Coverage-gate branches: dirty ledger and checksum tamper both fail
 	// the migrator open closed (restored inline afterwards).
 	var maxVer int64

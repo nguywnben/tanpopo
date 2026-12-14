@@ -92,19 +92,37 @@ ALTER TABLE role_bindings FORCE ROW LEVEL SECURITY;
 -- (app.current_org_id=''), and the derivation trigger below reads the
 -- principal row to derive binding scope. The RC9 tenant_isolation USING
 -- clause hid tenant principals from operator txs (system rows only),
--- which broke that flow with a composite-FK violation. WITH CHECK is
--- unchanged; serving-pool org transactions set is_instance_operator=false
--- (storage tenancy helpers), so tenant isolation is preserved there.
+-- which broke that flow with a composite-FK violation. Narrowing (SA
+-- delta Medium): tenant_isolation stays org-only for every role; a
+-- separate SELECT policy grants operator visibility only to
+-- operator/migrator/legacy handles, so a cp_tenant session gains nothing
+-- from spoofing is_instance_operator (spoof-negative proven live in the
+-- TP-IMP-0050 suite). WITH CHECK is unchanged from RC9.
 DROP POLICY IF EXISTS tenant_isolation ON principals;
 CREATE POLICY tenant_isolation ON principals
     USING (
         org_id = current_setting('app.current_org_id', true)
-        OR current_setting('app.is_instance_operator', true) = 'true'
     )
     WITH CHECK (
         org_id = current_setting('app.current_org_id', true)
         OR (org_id IS NULL AND current_setting('app.is_instance_operator', true) = 'true')
     );
+DROP POLICY IF EXISTS operator_principal_read ON principals;
+DO $tanpopo_operator_policy$
+DECLARE v_roles text;
+BEGIN
+    SELECT pg_catalog.string_agg(pg_catalog.quote_ident(rolname), ', ' ORDER BY rolname)
+      INTO v_roles
+      FROM pg_catalog.pg_roles
+     WHERE rolname IN ('tanpopo_cp_ops_app', 'tanpopo_migrator', 'tanpopo_app');
+    IF v_roles IS NOT NULL THEN
+        EXECUTE pg_catalog.format(
+            'CREATE POLICY operator_principal_read ON principals FOR SELECT TO %s USING (current_setting(''app.is_instance_operator'', true) = ''true'')',
+            v_roles);
+    ELSE
+        RAISE NOTICE 'tanpopo: operator principal-read policy deferred to superuser bootstrap (no operator roles exist yet)';
+    END IF;
+END $tanpopo_operator_policy$;
 
 CREATE OR REPLACE FUNCTION tanpopo.tanpopo_derive_role_binding_scope()
 RETURNS TRIGGER LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
