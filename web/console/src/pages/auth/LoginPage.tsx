@@ -4,9 +4,9 @@ import {enrollLocalMember, loginAdmin} from '../../api/client';
 import {useI18n} from '../../i18n/I18nProvider';
 import {LanguageSelector} from '../../i18n/LanguageSelector';
 import {Link, useRouter} from '../../router/RouterContext';
-import {useTheme} from '../../styles/theme';
+import {useThemeMode} from '../../ui/theme';
 import {Banner, Button, IconButton, Tabs, TextField} from '../../ui/primitives';
-import {TanpopoBrand} from '../../ui/TanpopoBrand';
+import {TanpopoBrand} from '../../ui/primitives/TanpopoBrand';
 
 function readLoginQueryParams(): {enrollToken: string; sessionExpired: boolean; hasUrlEnroll: boolean} {
   if (typeof window === 'undefined') return {enrollToken: '', sessionExpired: false, hasUrlEnroll: false};
@@ -28,7 +28,7 @@ function readLoginQueryParams(): {enrollToken: string; sessionExpired: boolean; 
 
 export function LoginPage() {
   const {navigate} = useRouter();
-  const {theme, toggleTheme} = useTheme();
+  const {theme, toggleTheme} = useThemeMode();
   const {t} = useI18n();
   const [initialQuery] = useState(() => readLoginQueryParams());
   const [mode, setMode] = useState<'login' | 'enroll'>(initialQuery.enrollToken ? 'enroll' : 'login');

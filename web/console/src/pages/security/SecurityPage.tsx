@@ -13,8 +13,8 @@ import {
 import type {components} from '../../api/generated';
 import {useI18n} from '../../i18n/I18nProvider';
 import {useRouter} from '../../router/RouterContext';
-import {DataTable} from '../../ui/DataTable';
-import {ConfirmDialog, Drawer} from '../../ui/Overlays';
+import {DataTable} from '../../ui/primitives/DataTable';
+import {ConfirmDialog, Drawer} from '../../ui/primitives/Overlays';
 import {
   Banner,
   Button,
@@ -562,7 +562,7 @@ export function SecurityPage({pathname, roles}: {pathname: string; roles: Role[]
                   label: t('security.eventHash'),
                   value: (
                     <span className="tp-row">
-                      <CheckCircle2 size={14} style={{color: 'var(--color-success)', flexShrink: 0}} aria-hidden="true" />
+                      <CheckCircle2 size={14} style={{color: 'var(--tp-status-success-fg)', flexShrink: 0}} aria-hidden="true" />
                       <span className="mono">{inspectedEvent.event_hash}</span>
                     </span>
                   ),

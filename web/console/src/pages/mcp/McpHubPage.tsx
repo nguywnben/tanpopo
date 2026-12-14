@@ -15,8 +15,8 @@ import {
 } from '../../api/managementClient';
 import type {components} from '../../api/generated';
 import {useI18n} from '../../i18n/I18nProvider';
-import {DataTable} from '../../ui/DataTable';
-import {Drawer, Modal} from '../../ui/Overlays';
+import {DataTable} from '../../ui/primitives/DataTable';
+import {Drawer, Modal} from '../../ui/primitives/Overlays';
 import {
   Banner,
   Button,

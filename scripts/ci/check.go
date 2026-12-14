@@ -84,7 +84,7 @@ func runCLI(args []string, stdout, stderr io.Writer) int {
 	fsFlags.BoolVar(&opts.finopsNoFloat, "finops-no-float", false, "verify zero float32/float64 money types under internal/finops (TP-IMP-0048, active)")
 	fsFlags.BoolVar(&opts.openapiParity, "openapi-router-parity", false, "verify every registered Go router route is documented in OpenAPI (TP-IMP-0048, progressive)")
 	fsFlags.BoolVar(&opts.dbParity, "db-parity", false, "verify SQLite/PostgreSQL schema parity (STAGED-INACTIVE until TP-IMP-0051)")
-	fsFlags.BoolVar(&opts.tdsBoundaries, "tds-boundaries", false, "verify zero raw Astryx imports outside adapters/astryx quarantine (STAGED-INACTIVE until TP-IMP-0055)")
+	fsFlags.BoolVar(&opts.tdsBoundaries, "tds-boundaries", false, "verify zero raw Astryx imports outside adapters/astryx quarantine (TP-IMP-0055, active)")
 
 	if err := fsFlags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -94,18 +94,14 @@ func runCLI(args []string, stdout, stderr io.Writer) int {
 	}
 
 	// Staged-inactive gates (TP-IMP-0048): --db-parity (TP-IMP-0051) and
-	// --tds-boundaries (TP-IMP-0055) are registered but must never pass
+	// --db-parity (TP-IMP-0051) is registered but must never pass
 	// vacuously before their activation units. They are excluded from --all.
 	if opts.dbParity {
 		fmt.Fprintln(stderr, "STAGED-INACTIVE: --db-parity activates in TP-IMP-0051 (129 expand-only tables + 5-role RLS live); refusing vacuous pass")
 		return 2
 	}
-	if opts.tdsBoundaries {
-		fmt.Fprintln(stderr, "STAGED-INACTIVE: --tds-boundaries activates in TP-IMP-0055 (TDS facade exists, before first W0 UI); refusing vacuous pass")
-		return 2
-	}
 
-	if opts.runAll || (!opts.pureGoBuild && !opts.dag && !opts.floorGuard && !opts.license && !opts.lockfiles && !opts.canary && !opts.uiLayout && !opts.finopsNoFloat && !opts.openapiParity) {
+	if opts.runAll || (!opts.pureGoBuild && !opts.dag && !opts.floorGuard && !opts.license && !opts.lockfiles && !opts.canary && !opts.uiLayout && !opts.finopsNoFloat && !opts.openapiParity && !opts.tdsBoundaries) {
 		opts.pureGoBuild = true
 		opts.dag = true
 		opts.floorGuard = true
@@ -115,6 +111,7 @@ func runCLI(args []string, stdout, stderr io.Writer) int {
 		opts.uiLayout = true
 		opts.finopsNoFloat = true
 		opts.openapiParity = true
+		opts.tdsBoundaries = true
 	}
 
 	absRoot, err := filepath.Abs(opts.rootDir)
@@ -183,6 +180,13 @@ func runChecks(opts checkOptions) ([]Violation, error) {
 	}
 	if opts.canary {
 		v, err := checkCanaryAndSecrets(opts.rootDir)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, v...)
+	}
+	if opts.tdsBoundaries {
+		v, err := checkTdsBoundaries(opts.rootDir)
 		if err != nil {
 			return nil, err
 		}
@@ -1507,6 +1511,173 @@ var (
 	rootOverflowHackRe = regexp.MustCompile(`(?is)(?:^|[}\s,])(?:html|body)(?:\s*,\s*(?:html|body))*\s*\{[^}]*overflow-x\s*:\s*(?:hidden|clip)`)
 )
 
+// checkTdsBoundaries enforces the TP-IMP-0055 TDS quarantine (DOC-13
+// §4.1): @astryxdesign/* and astryx-themes imports only inside
+// web/console/src/ui/adapters/astryx/**, no raw colors or Astryx
+// --color-* variables under pages/shell/patterns/declarative, and the
+// Layer-1 token contract stays unlocked with null locked values.
+func checkTdsBoundaries(rootDir string) ([]Violation, error) {
+	var violations []Violation
+	srcRoot := filepath.Join(rootDir, "web", "console", "src")
+	adapterDir := filepath.Join(srcRoot, "ui", "adapters", "astryx")
+	importSpecRe := regexp.MustCompile("(?:from|import|require|@import)[^'\"`]*['\"`]([^'\"`]+)['\"`]")
+	rawColorRe := regexp.MustCompile(`#[0-9a-fA-F]{3,8}\b|\b(?:rgb|hsl|oklch)\(|--color-[a-z0-9-]+`)
+	gatedDirs := []string{
+		filepath.Join(srcRoot, "pages"),
+		filepath.Join(srcRoot, "shell"),
+		filepath.Join(srcRoot, "ui", "patterns"),
+		filepath.Join(srcRoot, "ui", "declarative"),
+	}
+	if _, err := os.Stat(srcRoot); err != nil {
+		return []Violation{{
+			Check:   "tds-boundaries",
+			Rule:    "console-src-missing",
+			File:    "web/console/src",
+			Message: fmt.Sprintf("console src missing: %v", err),
+		}}, nil
+	}
+	err := filepath.WalkDir(srcRoot, func(path string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if d.IsDir() {
+			if d.Name() == "node_modules" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		ext := filepath.Ext(path)
+		if ext != ".ts" && ext != ".tsx" && ext != ".js" && ext != ".jsx" && ext != ".mts" && ext != ".mjs" && ext != ".cts" && ext != ".cjs" && ext != ".css" && ext != ".json" {
+			return nil
+		}
+		raw, readErr := os.ReadFile(path)
+		if readErr != nil {
+			return readErr
+		}
+		text := string(raw)
+		rel, relErr := filepath.Rel(rootDir, path)
+		if relErr != nil {
+			rel = path
+		}
+		rel = filepath.ToSlash(rel)
+		inAdapter := strings.HasPrefix(path, adapterDir+string(filepath.Separator))
+		if ext == ".json" {
+			if !inAdapter && strings.Contains(text, "@astryxdesign/") {
+				violations = append(violations, Violation{
+					Check:   "tds-boundaries",
+					Rule:    "astryx-json-descriptor-leakage",
+					File:    rel,
+					Message: "Astryx package reference in JSON descriptor (tanpopo.ui.v1 leakage)",
+				})
+			}
+			return nil
+		}
+		gated := false
+		for _, dir := range gatedDirs {
+			if strings.HasPrefix(path, dir+string(filepath.Separator)) {
+				gated = true
+				break
+			}
+		}
+		// The historical src/astryx-themes.ts shim re-exports the adapter
+		// module for the locked W5B-BOUNDARY validator rule. It is exempt
+		// only from the `astryx-themes` specifier check; an
+		// `@astryxdesign/*` specifier inside it still fails closed.
+		isThemeShim := rel == "web/console/src/astryx-themes.ts"
+		if !inAdapter {
+			for _, m := range importSpecRe.FindAllStringSubmatch(text, -1) {
+				spec := m[1]
+				if strings.HasPrefix(spec, "@astryxdesign/") || (!isThemeShim && strings.Contains(spec, "astryx-themes")) {
+					violations = append(violations, Violation{
+						Check:   "tds-boundaries",
+						Rule:    "astryx-import-outside-quarantine",
+						File:    rel,
+						Message: fmt.Sprintf("quarantined import %q outside ui/adapters/astryx/", spec),
+					})
+					continue
+				}
+				if gated && tdsResolvesIntoAdapter(spec, path, adapterDir) {
+					violations = append(violations, Violation{
+						Check:   "tds-boundaries",
+						Rule:    "direct-adapter-import",
+						File:    rel,
+						Message: fmt.Sprintf("direct adapter import %q from gated dir; consume Layers 1-3 instead", spec),
+					})
+				}
+			}
+		}
+		if gated {
+			for i, line := range strings.Split(text, "\n") {
+				if rawColorRe.MatchString(line) {
+					violations = append(violations, Violation{
+						Check:   "tds-boundaries",
+						Rule:    "raw-color-in-gated-dir",
+						File:    rel,
+						Line:    i + 1,
+						Message: "raw color or Astryx --color-* variable; use --tp-* tokens",
+					})
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return violations, err
+	}
+	contractRel := "web/console/src/ui/tokens/tds-tokens.contract.json"
+	contractRaw, contractErr := os.ReadFile(filepath.Join(rootDir, filepath.FromSlash(contractRel)))
+	if contractErr != nil {
+		violations = append(violations, Violation{
+			Check:   "tds-boundaries",
+			Rule:    "token-contract-missing",
+			File:    contractRel,
+			Message: fmt.Sprintf("missing Layer-1 token contract: %v", contractErr),
+		})
+	} else {
+		contractText := string(contractRaw)
+		if !regexp.MustCompile(`"visual_identity_locked"\s*:\s*false`).MatchString(contractText) {
+			violations = append(violations, Violation{
+				Check:   "tds-boundaries",
+				Rule:    "visual-identity-locked",
+				File:    contractRel,
+				Message: "visual_identity_locked must be false until W5B",
+			})
+		}
+		lockedNonNull := false
+		for _, key := range []string{`"locked_visual_value"`, `"locked_font_family"`} {
+			for _, loc := range regexp.MustCompile(regexp.QuoteMeta(key)+`\s*:\s*`).FindAllStringIndex(contractText, -1) {
+				if !strings.HasPrefix(contractText[loc[1]:], "null") {
+					lockedNonNull = true
+				}
+			}
+		}
+		if lockedNonNull {
+			violations = append(violations, Violation{
+				Check:   "tds-boundaries",
+				Rule:    "locked-visual-value",
+				File:    contractRel,
+				Message: "every locked_visual_value/locked_font_family must be null until W5B",
+			})
+		}
+	}
+	return violations, nil
+}
+
+// tdsResolvesIntoAdapter reports whether a module specifier resolves into
+// the Astryx adapter quarantine directory (relative specifiers resolved
+// against the importing file; any specifier containing the adapter path
+// segment counts, covering alias-style imports).
+func tdsResolvesIntoAdapter(spec, fromPath, adapterDir string) bool {
+	if strings.Contains(filepath.ToSlash(spec), "ui/adapters/astryx") {
+		return true
+	}
+	if !strings.HasPrefix(spec, ".") {
+		return false
+	}
+	resolved := filepath.Clean(filepath.Join(filepath.Dir(fromPath), spec))
+	return resolved == adapterDir || strings.HasPrefix(resolved, adapterDir+string(filepath.Separator))
+}
+
 func checkUILayout(rootDir string) ([]Violation, error) {
 	var violations []Violation
 
@@ -1539,13 +1710,13 @@ func checkUILayout(rootDir string) ([]Violation, error) {
 		}
 	}
 
-	themesPath := filepath.Join(rootDir, "web", "console", "src", "astryx-themes.ts")
+	themesPath := filepath.Join(rootDir, "web", "console", "src", "ui", "adapters", "astryx", "astryx-themes.ts")
 	themesRaw, themesErr := os.ReadFile(themesPath)
 	if themesErr != nil {
 		violations = append(violations, Violation{
 			Check:   "ui-layout",
 			Rule:    "astryx-neutral-theme-record",
-			File:    "web/console/src/astryx-themes.ts",
+			File:    "web/console/src/ui/adapters/astryx/astryx-themes.ts",
 			Message: fmt.Sprintf("missing CLI-generated Astryx Neutral theme module: %v (DEC-087)", themesErr),
 		})
 	} else {
@@ -1554,16 +1725,16 @@ func checkUILayout(rootDir string) ([]Violation, error) {
 			violations = append(violations, Violation{
 				Check:   "ui-layout",
 				Rule:    "astryx-themes-must-be-lf",
-				File:    "web/console/src/astryx-themes.ts",
-				Message: "web/console/src/astryx-themes.ts must use LF line endings",
+				File:    "web/console/src/ui/adapters/astryx/astryx-themes.ts",
+				Message: "web/console/src/ui/adapters/astryx/astryx-themes.ts must use LF line endings",
 			})
 		}
 		if !strings.Contains(ts, "@astryxdesign/theme-neutral") || !strings.Contains(ts, "defaultThemeSlug") || (!strings.Contains(ts, `"neutral"`) && !strings.Contains(ts, `'neutral'`)) {
 			violations = append(violations, Violation{
 				Check:   "ui-layout",
 				Rule:    "astryx-neutral-theme-record",
-				File:    "web/console/src/astryx-themes.ts",
-				Message: "web/console/src/astryx-themes.ts must register @astryxdesign/theme-neutral with defaultThemeSlug = \"neutral\" (DEC-087)",
+				File:    "web/console/src/ui/adapters/astryx/astryx-themes.ts",
+				Message: "web/console/src/ui/adapters/astryx/astryx-themes.ts must register @astryxdesign/theme-neutral with defaultThemeSlug = \"neutral\" (DEC-087)",
 			})
 		}
 	}

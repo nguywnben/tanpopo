@@ -6,7 +6,7 @@ import {notifySecurityStateChanged, subscribeSecurityStateChanged} from '../api/
 import {I18nProvider} from '../i18n/I18nProvider';
 import {RouterProvider} from '../router/RouterContext';
 import {ThemeProvider} from '../styles/theme';
-import {ConfirmDialog} from '../ui/Overlays';
+import {ConfirmDialog} from '../ui/primitives/Overlays';
 import {AccessPage} from './access/AccessPage';
 import {LoginPage} from './auth/LoginPage';
 import {ExtensionsPage} from './extensions/ExtensionsPage';

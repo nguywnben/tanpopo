@@ -1,7 +1,6 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {ArrowRight, RefreshCw} from 'lucide-react';
-import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
-import {Skeleton} from '@astryxdesign/core/Skeleton';
+import {SegmentedControl, Skeleton} from '../../ui/primitives/canonical';
 import {getOverviewSummary, listActiveAlerts, listUnhealthyDeployments} from '../../api/client';
 import type {components} from '../../api/generated';
 import {useI18n} from '../../i18n/I18nProvider';
@@ -93,15 +92,11 @@ export function OverviewPage() {
 
         <div className="tp-page-actions">
           <SegmentedControl
-            size="sm"
-            label={t('overview.windowLabel')}
+            ariaLabel={t('overview.windowLabel')}
+            options={windows.map(item => ({value: item, label: item}))}
             value={timeWindow}
-            onChange={next => setTimeWindow(next as WindowRange)}
-          >
-            {windows.map(item => (
-              <SegmentedControlItem key={item} value={item} label={item} />
-            ))}
-          </SegmentedControl>
+            onChange={next => setTimeWindow(next)}
+          />
           <Button variant="secondary" size="sm" onClick={() => void refresh(timeWindow)}>
             <RefreshCw size={14} aria-hidden="true" />
             <span>{t('common.refresh')}</span>
