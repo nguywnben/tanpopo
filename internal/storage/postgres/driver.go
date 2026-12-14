@@ -321,6 +321,29 @@ func RunMigrations(ctx context.Context, pool *pgxpool.Pool, nowMs func() int64) 
 		return fmt.Errorf("postgres: ensure schema tanpopo: %w", err)
 	}
 
+	// Legacy-upgrade continuity: a pre-TP-IMP-0050 database has its ledger in
+	// SCHEMA public. When this connection's search_path is pinned to tanpopo
+	// (the Open default) and only the public ledger exists, run the migration
+	// session against public so applied versions 1..7 are honoured; migration
+	// 0008 then moves every object (ledger included) into tanpopo and sets
+	// search_path=tanpopo for the remaining files. Isolated test schemas
+	// (search_path=<test schema>) never trigger this switch.
+	var searchPath string
+	if err := conn.QueryRow(ctx, `SELECT COALESCE(current_setting('search_path', true), '')`).Scan(&searchPath); err != nil {
+		return fmt.Errorf("postgres: read search_path: %w", err)
+	}
+	if first := strings.TrimSpace(strings.Split(searchPath, ",")[0]); strings.EqualFold(first, "tanpopo") {
+		var legacyLedger, modernLedger sql.NullString
+		if err := conn.QueryRow(ctx, `SELECT to_regclass('public.schema_migrations')::text, to_regclass('tanpopo.schema_migrations')::text`).Scan(&legacyLedger, &modernLedger); err != nil {
+			return fmt.Errorf("postgres: detect legacy schema_migrations ledger: %w", err)
+		}
+		if legacyLedger.Valid && !modernLedger.Valid {
+			if _, err := conn.Exec(ctx, `SET search_path = public, pg_catalog`); err != nil {
+				return fmt.Errorf("postgres: switch migration search_path to legacy public: %w", err)
+			}
+		}
+	}
+
 	const createLedgerSQL = `
 CREATE TABLE IF NOT EXISTS schema_migrations (
     version         BIGINT PRIMARY KEY,

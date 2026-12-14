@@ -347,6 +347,39 @@ jobs:
           psql "$ADMIN_DSN" -v ON_ERROR_STOP=1 -c "CREATE ROLE tanpopo_webhook_worker NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;"
           psql "$ADMIN_DSN" -v ON_ERROR_STOP=1 -c "GRANT tanpopo_webhook_worker TO tanpopo_app;"
           psql "$ADMIN_DSN" -v ON_ERROR_STOP=1 -c "CREATE DATABASE tanpopo_test OWNER tanpopo_app;"
+          # TP-IMP-0050 five-role topology (ADR-CAND-12): superuser pre-provisions
+          # the 5 least-privilege roles so app-run isolated-schema migrations find
+          # them (CREATE ROLE itself requires CREATEROLE/superuser). Serving-pool
+          # passwords are set by the live Go bootstrap tests via TANPOPO_TEST_PG_ADMIN_DSN.
+          psql "$ADMIN_DSN" -v ON_ERROR_STOP=1 <<'TP0050ROLES'
+          DO $$
+          DECLARE r record;
+          BEGIN
+              FOR r IN SELECT * FROM (VALUES
+                  ('tanpopo_migrator', 'LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT NOBYPASSRLS'),
+                  ('tanpopo_definer', 'NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT BYPASSRLS'),
+                  ('tanpopo_dp_app', 'LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT NOBYPASSRLS'),
+                  ('tanpopo_cp_tenant_app', 'LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT NOBYPASSRLS'),
+                  ('tanpopo_cp_ops_app', 'LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT NOBYPASSRLS')
+              ) AS v(rolename, attrs) LOOP
+                  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = r.rolename) THEN
+                      EXECUTE pg_catalog.format('CREATE ROLE %I %s', r.rolename, r.attrs);
+                  ELSE
+                      EXECUTE pg_catalog.format('ALTER ROLE %I %s', r.rolename, r.attrs);
+                  END IF;
+              END LOOP;
+          END $$;
+          ALTER ROLE tanpopo_dp_app SET lock_timeout = '2000ms';
+          ALTER ROLE tanpopo_dp_app SET idle_in_transaction_session_timeout = '15000ms';
+          ALTER ROLE tanpopo_dp_app SET statement_timeout = '30000ms';
+          ALTER ROLE tanpopo_cp_tenant_app SET lock_timeout = '2000ms';
+          ALTER ROLE tanpopo_cp_tenant_app SET idle_in_transaction_session_timeout = '15000ms';
+          ALTER ROLE tanpopo_cp_tenant_app SET statement_timeout = '30000ms';
+          ALTER ROLE tanpopo_cp_ops_app SET lock_timeout = '2000ms';
+          ALTER ROLE tanpopo_cp_ops_app SET idle_in_transaction_session_timeout = '15000ms';
+          ALTER ROLE tanpopo_cp_ops_app SET statement_timeout = '30000ms';
+          REVOKE TEMP ON DATABASE tanpopo_test FROM PUBLIC;
+          TP0050ROLES
           psql "$TEST_ADMIN_DSN" -v ON_ERROR_STOP=1 -c "GRANT USAGE ON SCHEMA public TO tanpopo_webhook_worker; ALTER DEFAULT PRIVILEGES FOR ROLE tanpopo_app IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO tanpopo_webhook_worker;"
 
       - name: Lint & Render HA Helm Chart (deploy/helm/tanpopo)

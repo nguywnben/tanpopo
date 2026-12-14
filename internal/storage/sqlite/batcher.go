@@ -54,7 +54,9 @@ type WriteBatcher struct {
 	interval time.Duration
 	maxBatch int
 
+	mu     sync.RWMutex
 	queue  chan batchItem
+	slots  chan struct{}
 	done   chan struct{}
 	closed chan struct{}
 	once   sync.Once
@@ -92,6 +94,7 @@ func NewWriteBatcher(db *sql.DB, insert string, argCount int, cfg BatcherConfig)
 		db: db, insert: trimmed, argCount: argCount,
 		capacity: cfg.Capacity, interval: cfg.FlushInterval, maxBatch: cfg.MaxBatch,
 		queue: make(chan batchItem, cfg.Capacity),
+		slots: make(chan struct{}, cfg.Capacity),
 		done:  make(chan struct{}), closed: make(chan struct{}),
 	}
 	b.wg.Add(1)
@@ -110,13 +113,10 @@ func (b *WriteBatcher) Submit(ctx context.Context, args ...any) error {
 		return fmt.Errorf("%w: batcher submission has %d args, want %d", port.ErrInvalidInput, len(args), b.argCount)
 	}
 	item := batchItem{args: append([]any(nil), args...), done: make(chan error, 1)}
+	// Acquire an outstanding-work slot first: the bound covers queued AND
+	// pending items, so a fast-draining loop cannot defeat saturation.
 	select {
-	case <-b.closed:
-		return ErrBatcherClosed
-	default:
-	}
-	select {
-	case b.queue <- item:
+	case b.slots <- struct{}{}:
 	case <-b.closed:
 		return ErrBatcherClosed
 	case <-ctx.Done():
@@ -124,20 +124,30 @@ func (b *WriteBatcher) Submit(ctx context.Context, args ...any) error {
 	default:
 		return ErrBatchSaturated
 	}
+	// Enqueue under the read lock so Close (write lock) cannot interleave
+	// with the drain loop: every enqueued item is guaranteed an ack.
+	b.mu.RLock()
+	select {
+	case <-b.closed:
+		b.mu.RUnlock()
+		<-b.slots
+		return ErrBatcherClosed
+	default:
+	}
+	select {
+	case b.queue <- item:
+		b.mu.RUnlock()
+	case <-ctx.Done():
+		b.mu.RUnlock()
+		<-b.slots
+		return ctx.Err()
+	}
+	// The flush loop acks every enqueued item, including during Close drain.
 	select {
 	case err := <-item.done:
 		return err
 	case <-ctx.Done():
 		return ctx.Err()
-	case <-b.closed:
-		// Close drains queued items before signalling, so an ack raced
-		// with closure is still delivered first on the buffered channel.
-		select {
-		case err := <-item.done:
-			return err
-		default:
-			return ErrBatcherClosed
-		}
 	}
 }
 
@@ -147,7 +157,11 @@ func (b *WriteBatcher) Close() error {
 	if b == nil {
 		return nil
 	}
-	b.once.Do(func() { close(b.closed) })
+	b.once.Do(func() {
+		b.mu.Lock()
+		close(b.closed)
+		b.mu.Unlock()
+	})
 	b.wg.Wait()
 	return nil
 }
@@ -177,6 +191,7 @@ func (b *WriteBatcher) loop() {
 		err := b.execBatch(batch)
 		for _, it := range batch {
 			it.done <- err
+			<-b.slots
 		}
 	}
 	for {
