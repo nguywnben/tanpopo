@@ -215,12 +215,8 @@ CREATE INDEX IF NOT EXISTS idx_settlements_chargeback ON usage_settlements (org_
 CREATE INDEX IF NOT EXISTS idx_settlements_reservation ON usage_settlements (org_id, reservation_id) WHERE reservation_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_settlements_rollup ON usage_settlements (settled_at_ms, org_id, project_id, env_id, virtual_key_id);
 CREATE INDEX IF NOT EXISTS idx_settlements_period_seal ON usage_settlements (org_id, billing_period_ref_ms, settled_at_ms);
-CREATE TRIGGER trg_usage_settlements_derive_picos_ins AFTER INSERT ON usage_settlements BEGIN
-    UPDATE usage_settlements SET total_cost_picos = printf('%032d%06d', total_cost_micros, 0) WHERE rowid = NEW.rowid AND (total_cost_picos <> (printf('%032d%06d', total_cost_micros, 0)));
-END;
-CREATE TRIGGER trg_usage_settlements_derive_picos_upd AFTER UPDATE OF total_cost_micros, total_cost_picos ON usage_settlements BEGIN
-    UPDATE usage_settlements SET total_cost_picos = printf('%032d%06d', total_cost_micros, 0) WHERE rowid = NEW.rowid AND (total_cost_picos <> (printf('%032d%06d', total_cost_micros, 0)));
-END;
+-- NOTE: no derive-picos trigger here (immutability trigger would
+-- abort the convergence UPDATE); see PG 0011 BEFORE derivation.
 
 -- DEVIATION: usage_rollups_hourly tuple-parity CHECKs enforced by derivation triggers
 -- (SQLite CHECKs evaluate before AFTER triggers; see file header).
