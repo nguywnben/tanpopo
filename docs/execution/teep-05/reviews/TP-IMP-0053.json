@@ -19,9 +19,56 @@
       "from_state": "IMPLEMENTATION_IN_PROGRESS",
       "to_state": "IMPLEMENTATION_COMPLETED",
       "commit_sha": "29b8515d354108a6b489ff52fba825f3780fd527"
+    },
+    {
+      "unit_id": "TP-IMP-0053",
+      "from_state": "IMPLEMENTATION_COMPLETED",
+      "to_state": "VERIFICATION_PENDING",
+      "commit_sha": "29b8515d354108a6b489ff52fba825f3780fd527"
+    },
+    {
+      "unit_id": "TP-IMP-0053",
+      "from_state": "VERIFICATION_PENDING",
+      "to_state": "INDEPENDENT_REVIEW_PENDING",
+      "commit_sha": "29b8515d354108a6b489ff52fba825f3780fd527"
+    },
+    {
+      "unit_id": "TP-IMP-0053",
+      "from_state": "INDEPENDENT_REVIEW_PENDING",
+      "to_state": "TECHNICALLY_ACCEPTED_DELEGATED",
+      "commit_sha": "29b8515d354108a6b489ff52fba825f3780fd527"
     }
   ],
-  "reviews": [],
+  "reviews": [
+    {
+      "review_id": "REV-TP-IMP-0053-CR",
+      "unit_id": "TP-IMP-0053",
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "verdict": "APPROVE",
+      "reviewed_sha": "29b8515d354108a6b489ff52fba825f3780fd527",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-92",
+      "multica_comment_id": "01a279d0-c440-76a6-b259-d343dedcff4b",
+      "verdict_sha256": "c40aadaa00427f1dbc076487a419e22e59369062094bbbcd054080d0dc5e3e42",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TP-IMP-0053-SA",
+      "unit_id": "TP-IMP-0053",
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "verdict": "APPROVE",
+      "reviewed_sha": "29b8515d354108a6b489ff52fba825f3780fd527",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-92",
+      "multica_comment_id": "01a279d1-1890-7ba2-bdaa-49ea96ac17f1",
+      "verdict_sha256": "86fb6cfcdfa19bd4b2399a95801c8e1fe5a6c91127160361b4ec6541773c87f6",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    }
+  ],
   "findings": [],
   "wave_gate": null
 }
