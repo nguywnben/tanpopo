@@ -243,29 +243,15 @@ func (l *Logger) appendWithTx(ctx context.Context, tx *sql.Tx, ev port.AuditEven
 		}
 	}
 
-	// Read current chain tip (MAX seq_no + its entry_hash) inside this transaction.
-	var (
-		lastSeq  sql.NullInt64
-		lastHash sql.NullString
-	)
-	err = tx.QueryRowContext(ctx, port.Rebind(l.dialect, `
-		SELECT seq_no, entry_hash
-		FROM audit_events
-		WHERE chain_key = ?
-		ORDER BY seq_no DESC
-		LIMIT 1`),
-		chainKey,
-	).Scan(&lastSeq, &lastHash)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return fmt.Errorf("audit: read chain tip for %q: %w", chainKey, err)
+	// Read the current chain tip in O(1) from audit_chain_heads inside this
+	// transaction (TP-IMP-0053/FND-002); heads.go seeds legacy chains once.
+	tip, err := l.loadChainTipTx(ctx, tx, chainKey)
+	if err != nil {
+		return err
 	}
 
-	nextSeq := int64(1)
-	prevHash := GenesisHash(chainKey)
-	if lastSeq.Valid {
-		nextSeq = lastSeq.Int64 + 1
-		prevHash = lastHash.String
-	}
+	nextSeq := tip.seqNo + 1
+	prevHash := tip.entryHash
 
 	envelopeBytes, err := CanonicalEnvelopeBytes(normalized, parsedMeta)
 	if err != nil {
@@ -284,6 +270,9 @@ func (l *Logger) appendWithTx(ctx context.Context, tx *sql.Tx, ev port.AuditEven
 		reqArg, string(canonMeta), prevHash, entryHash,
 	); err != nil {
 		return fmt.Errorf("audit: insert event into %q seq=%d: %w", chainKey, nextSeq, err)
+	}
+	if err := l.advanceChainHeadTx(ctx, tx, chainKey, tip, nextSeq, entryHash); err != nil {
+		return err
 	}
 	return nil
 }
