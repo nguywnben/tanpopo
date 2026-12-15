@@ -20,6 +20,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -828,7 +829,12 @@ func writeConfigFileAtomic(path string, data []byte) error {
 	if err := os.Rename(tmpName, path); err != nil {
 		return err
 	}
-	// Sync the directory so the rename itself is durable.
+	// Sync the directory so the rename itself is durable. Directory
+	// fsync is unsupported on Windows (Sync errors there); the rename
+	// itself is still atomic on that platform.
+	if runtime.GOOS == "windows" {
+		return nil
+	}
 	dirFile, err := os.Open(dir)
 	if err != nil {
 		return err
