@@ -439,7 +439,8 @@ func TestOpenAPIRouteAndPayloadConformancePart2(t *testing.T) {
 	ctx := context.Background()
 
 	// Verify all registered v0.2/v0.3 Control Plane routes and 100% OpenAPI conformance.
-	const expectedRoutes = 108
+	// TP-IMP-0052 adds the 3 frozen-target /admin/v1/vault/keks/* routes (108 -> 111).
+	const expectedRoutes = 111
 	if got := len(h.srv.Routes()); got != expectedRoutes {
 		t.Fatalf("expected %d registered Control Plane routes, got %d", expectedRoutes, got)
 	}
