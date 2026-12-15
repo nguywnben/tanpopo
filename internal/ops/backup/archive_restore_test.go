@@ -10,10 +10,12 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/nguywnben/tanpopo/internal/security/audit"
@@ -404,4 +406,49 @@ func makeTestSQLiteArchiveVariant(t *testing.T, tamperAudit bool) (string, *arch
 		t.Fatalf("invalid archive fixture checksum: %v", err)
 	}
 	return filepath.Join(root, "archives", receipt.ArchiveFilename), keys
+}
+
+// TestValidateEnvelopeHeaderWrappedKeyLengths pins the dual-read contract for
+// the wrapped archive key: v1 seals (external nonce column, 32-byte key +
+// 16-byte tag = 48 bytes) and v2 seals from TP-IMP-0052 (module nonce embedded
+// in the ciphertext, +12 bytes = 60 bytes) are both valid envelope shapes;
+// every other length is rejected. Regression: macOS/Windows Stage 1 failed
+// with "backup: invalid wrapped archive key" because only 48 was accepted.
+func TestValidateEnvelopeHeaderWrappedKeyLengths(t *testing.T) {
+	header := func(wrappedLen int) envelopeHeader {
+		return envelopeHeader{
+			FormatVersion:   1,
+			BackupID:        strings.Repeat("ab", 16),
+			CreatedAt:       "2026-12-15T00:00:00Z",
+			Compression:     "zstd",
+			KeyID:           "kek_test_v1",
+			WrappedKeyNonce: base64.RawStdEncoding.EncodeToString(make([]byte, 12)),
+			WrappedKey:      base64.RawStdEncoding.EncodeToString(make([]byte, wrappedLen)),
+			NoncePrefix:     base64.RawStdEncoding.EncodeToString(make([]byte, 4)),
+			ChunkSize:       chunkSize,
+		}
+	}
+	for _, tc := range []struct {
+		name       string
+		wrappedLen int
+		wantErr    bool
+	}{
+		{"v1 external-nonce 48", 48, false},
+		{"v2 embedded-nonce 60", 60, false},
+		{"empty", 0, true},
+		{"v1-truncated 47", 47, true},
+		{"v1-extended 49", 49, true},
+		{"v2-truncated 59", 59, true},
+		{"v2-extended 61", 61, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := validateEnvelopeHeader(header(tc.wrappedLen))
+			if tc.wantErr && err == nil {
+				t.Fatalf("wrappedLen=%d: expected error, got nil", tc.wrappedLen)
+			}
+			if !tc.wantErr && err != nil {
+				t.Fatalf("wrappedLen=%d: expected nil error, got %v", tc.wrappedLen, err)
+			}
+		})
+	}
 }

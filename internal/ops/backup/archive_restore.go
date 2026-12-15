@@ -518,7 +518,12 @@ func validateEnvelopeHeader(h envelopeHeader) error {
 		return errors.New("backup: invalid key wrapping nonce")
 	}
 	ciphertext, err := base64.RawStdEncoding.DecodeString(h.WrappedKey)
-	if err != nil || len(ciphertext) != 32+16 {
+	// Wrapped archive key is a sealed 32-byte data key: v1 rows carry the
+	// nonce in the header column (32+16), v2 rows from sealAESGCM embed the
+	// 12-byte module nonce in the ciphertext itself (32+12+16). Unwrap
+	// dual-reads both shapes (openAESGCM), so validation accepts exactly
+	// these two lengths and rejects everything else.
+	if err != nil || (len(ciphertext) != 32+16 && len(ciphertext) != 32+12+16) {
 		return errors.New("backup: invalid wrapped archive key")
 	}
 	return nil
