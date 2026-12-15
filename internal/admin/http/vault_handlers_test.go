@@ -72,16 +72,16 @@ type vaultKEKListItem struct {
 
 func listVaultKEKs(t *testing.T, h *part2Harness, cookie *http.Cookie) map[string]vaultKEKListItem {
 	t.Helper()
-	rec := h.doAuthedCookie(t, http.MethodGet, "/admin/v1/ops/vault/keks", cookie, "", "", nil)
+	rec := h.doAuthedCookie(t, http.MethodGet, "/admin/v1/vault/keks", cookie, "", "", nil)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET vault keks = %d body=%s", rec.Code, rec.Body.String())
 	}
 	var resp struct {
-		KEKs []vaultKEKListItem `json:"keks"`
+		Items []vaultKEKListItem `json:"items"`
 	}
 	mustDecodeJSON(t, rec.Body.Bytes(), &resp)
-	out := make(map[string]vaultKEKListItem, len(resp.KEKs))
-	for _, k := range resp.KEKs {
+	out := make(map[string]vaultKEKListItem, len(resp.Items))
+	for _, k := range resp.Items {
 		out[k.KekID] = k
 	}
 	return out
@@ -124,7 +124,7 @@ func TestVaultKEKHandlers_FourEyesRetire_AC059_02_03(t *testing.T) {
 		t.Fatalf("kek_v2 listing = %+v", cur)
 	}
 
-	retirePath := "/admin/v1/ops/vault/keks/kek_part2_v1/retire"
+	retirePath := "/admin/v1/vault/keks/kek_part2_v1/retire"
 	crID, version := stageVaultKEKChange(t, h, ownerCookie, boot.CSRFToken, retirePath, map[string]any{})
 
 	// AC-059-03: initiator self-approval is forbidden outright.
@@ -190,7 +190,7 @@ func TestVaultKEKHandlers_RetireBlockedByDependents_AC059_01(t *testing.T) {
 		t.Fatalf("kek_part2_v1 dependents = %d, want 1 (listing %+v)", got, keks["kek_part2_v1"])
 	}
 
-	retirePath := "/admin/v1/ops/vault/keks/kek_part2_v1/retire"
+	retirePath := "/admin/v1/vault/keks/kek_part2_v1/retire"
 	crID, version := stageVaultKEKChange(t, h, ownerCookie, boot.CSRFToken, retirePath, map[string]any{})
 	rec := decideVaultKEKChange(t, h, retirePath, map[string]any{
 		"change_request_id": crID,
@@ -240,7 +240,7 @@ func TestVaultKEKHandlers_RewrapThenRetire_AC059_02(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	rewrapPath := "/admin/v1/ops/vault/rewrap"
+	rewrapPath := "/admin/v1/vault/keks/kek_v2/rewrap"
 	crID, version := stageVaultKEKChange(t, h, ownerCookie, boot.CSRFToken, rewrapPath, map[string]any{
 		"old_kek_id": "kek_part2_v1",
 		"new_kek_id": "kek_v2",
@@ -268,7 +268,7 @@ func TestVaultKEKHandlers_RewrapThenRetire_AC059_02(t *testing.T) {
 	}
 
 	// AC-059-02 tail: a second reviewer now retires the drained KEK.
-	retirePath := "/admin/v1/ops/vault/keks/kek_part2_v1/retire"
+	retirePath := "/admin/v1/vault/keks/kek_part2_v1/retire"
 	crID2, version2 := stageVaultKEKChange(t, h, ownerCookie, boot.CSRFToken, retirePath, map[string]any{})
 	recRetire := decideVaultKEKChange(t, h, retirePath, map[string]any{
 		"change_request_id": crID2,

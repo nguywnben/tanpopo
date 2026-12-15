@@ -612,9 +612,9 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		{Method: http.MethodGet, Path: "/admin/v1/ops/cluster-status", Action: rbac.ActionOpsRead, Handler: s.handleGetClusterOpsStatus},
 		{Method: http.MethodPost, Path: "/admin/v1/ops/backups", Action: rbac.ActionOpsWrite, Handler: s.handleCreateEncryptedBackup},
 		{Method: http.MethodPost, Path: "/admin/v1/ops/keys/retire", Action: rbac.ActionOpsWrite, Handler: s.handleRetireMasterKEK},
-		{Method: http.MethodGet, Path: "/admin/v1/ops/vault/keks", Action: rbac.ActionOpsRead, Handler: s.handleListVaultKEKs},
-		{Method: http.MethodPost, Path: "/admin/v1/ops/vault/rewrap", Action: rbac.ActionOpsWrite, Handler: s.handleVaultKEKRewrap},
-		{Method: http.MethodPost, Path: "/admin/v1/ops/vault/keks/{kekId}/retire", Action: rbac.ActionOpsWrite, Handler: s.handleRetireVaultKEK},
+		{Method: http.MethodGet, Path: "/admin/v1/vault/keks", Action: rbac.ActionOpsRead, Handler: s.handleListVaultKEKs},
+		{Method: http.MethodPost, Path: "/admin/v1/vault/keks/{kekId}/rewrap", Action: rbac.ActionOpsWrite, Handler: s.handleVaultKEKRewrap},
+		{Method: http.MethodPost, Path: "/admin/v1/vault/keks/{kekId}/retire", Action: rbac.ActionOpsWrite, Handler: s.handleRetireVaultKEK},
 		{Method: http.MethodPost, Path: "/admin/v1/ops/upgrades/preflight", Action: rbac.ActionOpsWrite, Handler: s.handleRunUpgradePreflight},
 		{Method: http.MethodPost, Path: "/admin/v1/playground/sessions", Action: rbac.ActionPlaygroundCreate, Handler: s.handleCreatePlaygroundSession},
 	}

@@ -35,7 +35,20 @@
   "verification_status": "NOT_STARTED",
   "verification_evidence": [],
   "independent_review_ids": [],
-  "path_refinements": [],
+  "path_refinements": [
+    {
+      "unit_id": "TP-IMP-0052",
+      "approved_by": "Tech Lead",
+      "reason": "TP-IMP-0052 slice-boundary refinements: (1) internal/admin/http/server.go registers the frozen-target /admin/v1/vault/keks/* routes and carries Witness/WitnessSigner config (vault_handlers.go cannot self-register); (2) internal/admin/http/ops_lifecycle.go legacy retire delegates to the LC-09 registry core so both surfaces share dependent-count/convergence checks and canonical codes; (3) internal/security/foureyes/service.go adds VAULT_KEK_RETIRE/VAULT_KEK_REWRAP governed action types (BR-059-03); (4) internal/admin/http/vault_handlers_test.go is the directly-imported test sibling of vault_handlers.go (spec section 3); (5) internal/admin/http/round4_def_regressions_test.go DEF-072 expectations updated to canonical cluster_nodes_not_converged/loaded_kek_ids semantics. Tech Lead ratification requested on parent at PR open; acceptance binds the exact head SHA.",
+      "paths": [
+        "internal/admin/http/server.go",
+        "internal/admin/http/ops_lifecycle.go",
+        "internal/security/foureyes/service.go",
+        "internal/admin/http/vault_handlers_test.go",
+        "internal/admin/http/round4_def_regressions_test.go"
+      ]
+    }
+  ],
   "migration_refinements": [],
   "blocker_or_failure": null,
   "acceptance_authority": null,

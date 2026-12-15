@@ -1536,7 +1536,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Retire superseded Master KEK after verifying all cluster nodes synchronized post-rotation (DR-03, OPERATOR only; legacy alias of retireVaultKEK without Four-Eyes staging) */
+        /** Retire superseded Master KEK after verifying all cluster nodes synchronized post-rotation (DR-03, OPERATOR only; legacy alias of retireVaultKekById without Four-Eyes staging) */
         post: operations["retireMasterKEK"];
         delete?: never;
         options?: never;
@@ -1544,7 +1544,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/v1/ops/vault/keks": {
+    "/admin/v1/vault/keks": {
         parameters: {
             query?: never;
             header?: never;
@@ -1552,10 +1552,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Master KEK registry lifecycle states with dependent counts (TP-IMP-0052, OPERATOR only)
-         * @description Returns every vault_kek_registry row (LC-09 states, provider kind/URI, primary/loaded flags) with its live tanpopo_count_kek_dependents total (org DEKs + PASSED backup manifests). Key material is never returned.
+         * List Master KEK registry lifecycle states with RLS-safe dependent counts (TP-IMP-0052, OPERATOR only)
+         * @description Frozen-target shape (LC-09): items carry kek_id, provider_kind, kms_key_uri, state, dependent_dek_count (tanpopo_count_kek_dependents: org DEKs + PASSED backup manifests), updated_at. Key material is never returned.
          */
-        get: operations["listVaultKEKs"];
+        get: operations["listVaultKeks"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1564,7 +1564,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/v1/ops/vault/rewrap": {
+    "/admin/v1/vault/keks/{kekId}/rewrap": {
         parameters: {
             query?: never;
             header?: never;
@@ -1575,16 +1575,16 @@ export interface paths {
         put?: never;
         /**
          * Promote successor Master KEK and rewrap org DEKs (TP-IMP-0052, OPERATOR + Four-Eyes)
-         * @description Two-step Four-Eyes protocol: POST without change_request_id stages the promotion (202 admin_change_requests entry); a second operator POSTs change_request_id + expected_version to execute. Self-approval returns 403 self_approval_forbidden. Execution promotes new_kek_id to ACTIVE_PRIMARY (previous drops to DECRYPT_ONLY_REWRAPPING) and rewraps every org DEK from old_kek_id.
+         * @description kekId is the successor KEK. Two-step Four-Eyes protocol: POST without change_request_id stages the promotion (202 admin_change_requests entry); a second operator POSTs change_request_id + expected_version to execute. Self-approval returns 403 self_approval_forbidden. Execution promotes kekId to ACTIVE_PRIMARY (previous drops to DECRYPT_ONLY_REWRAPPING) and rewraps every org DEK from old_kek_id.
          */
-        post: operations["rewrapMasterKEK"];
+        post: operations["rewrapOrgDeksToKek"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/admin/v1/ops/vault/keks/{kekId}/retire": {
+    "/admin/v1/vault/keks/{kekId}/retire": {
         parameters: {
             query?: never;
             header?: never;
@@ -1595,9 +1595,9 @@ export interface paths {
         put?: never;
         /**
          * Retire a DECRYPT_ONLY_REWRAPPING Master KEK (TP-IMP-0052, OPERATOR + Four-Eyes)
-         * @description Two-step Four-Eyes protocol (see rewrapMasterKEK). Execution requires tanpopo_count_kek_dependents == 0 (else 409 kek_has_active_dependents), scrubs the key from local RAM, verifies no live cluster heartbeat still lists it in loaded_kek_ids_json (else 409 cluster_nodes_not_converged, retryable), then transitions the registry row to RETIRED_SCRUBBED. Retired/shredded keys answer 410 crypto_shredded_irreversible.
+         * @description Two-step Four-Eyes protocol (see rewrapOrgDeksToKek). Execution requires tanpopo_count_kek_dependents == 0 (else 409 kek_has_active_dependents), scrubs the key from local RAM, verifies no cluster heartbeat row still lists it in loaded_kek_ids_json (else 409 cluster_nodes_not_converged, retryable), then transitions the registry row to RETIRED_SCRUBBED. Retired/shredded keys answer 410 crypto_shredded_irreversible.
          */
-        post: operations["retireVaultKEK"];
+        post: operations["retireVaultKekById"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6544,7 +6544,7 @@ export interface operations {
             };
         };
     };
-    listVaultKEKs: {
+    listVaultKeks: {
         parameters: {
             query?: never;
             header?: never;
@@ -6560,19 +6560,27 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        keks: {
+                        items: {
                             kek_id: string;
                             /** @enum {string} */
                             provider_kind: "LOCAL_ENV" | "AWS_KMS" | "GCP_KMS" | "AZURE_KV" | "VAULT_TRANSIT" | "PKCS11";
-                            key_uri: string;
+                            kms_key_uri: string;
+                            key_uri?: string;
                             /** @enum {string} */
                             state: "STAGED" | "ACTIVE_PRIMARY" | "DECRYPT_ONLY_REWRAPPING" | "RETIRED_SCRUBBED" | "CRYPTO_SHREDDED";
-                            is_active: boolean;
-                            loaded: boolean;
-                            dependents_count: number;
+                            dependent_dek_count: number;
+                            dependents_count?: number;
+                            is_active?: boolean;
+                            loaded?: boolean;
                             envelope_format_version?: number;
+                            /** Format: date-time */
+                            updated_at?: string;
                             version?: number;
                         }[];
+                        page: {
+                            next_cursor?: string | null;
+                            has_more: boolean;
+                        };
                     };
                 };
             };
@@ -6587,21 +6595,22 @@ export interface operations {
             };
         };
     };
-    rewrapMasterKEK: {
+    rewrapOrgDeksToKek: {
         parameters: {
             query?: never;
             header?: {
                 /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
                 "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
             };
-            path?: never;
+            path: {
+                kekId: string;
+            };
             cookie?: never;
         };
         requestBody: {
             content: {
                 "application/json": {
                     old_kek_id: string;
-                    new_kek_id: string;
                     change_request_id?: string;
                     expected_version?: number;
                 };
@@ -6615,8 +6624,10 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        old_kek_id: string;
-                        new_kek_id: string;
+                        ok?: boolean;
+                        resource_id?: string;
+                        old_kek_id?: string;
+                        new_kek_id?: string;
                         rewrapped: number;
                         change_request_id: string;
                     };
@@ -6632,7 +6643,7 @@ export interface operations {
                     "application/json": components["schemas"]["AdminChangeRequestResource"];
                 };
             };
-            /** @description Invalid request (ids missing/equal, stale version) */
+            /** @description Invalid request (old_kek_id missing/equal, stale version) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -6670,7 +6681,7 @@ export interface operations {
             };
         };
     };
-    retireVaultKEK: {
+    retireVaultKekById: {
         parameters: {
             query?: never;
             header?: {

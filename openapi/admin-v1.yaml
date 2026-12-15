@@ -4267,7 +4267,7 @@ paths:
     post:
       tags: [DevToolsAndOps]
       operationId: retireMasterKEK
-      summary: Retire superseded Master KEK after verifying all cluster nodes synchronized post-rotation (DR-03, OPERATOR only; legacy alias of retireVaultKEK without Four-Eyes staging)
+      summary: Retire superseded Master KEK after verifying all cluster nodes synchronized post-rotation (DR-03, OPERATOR only; legacy alias of retireVaultKekById without Four-Eyes staging)
       parameters:
         - $ref: "#/components/parameters/CsrfTokenHeader"
       requestBody:
@@ -4299,12 +4299,12 @@ paths:
               schema:
                 $ref: "#/components/schemas/CanonicalErrorEnvelope"
 
-  /admin/v1/ops/vault/keks:
+  /admin/v1/vault/keks:
     get:
       tags: [DevToolsAndOps]
-      operationId: listVaultKEKs
-      summary: List Master KEK registry lifecycle states with dependent counts (TP-IMP-0052, OPERATOR only)
-      description: "Returns every vault_kek_registry row (LC-09 states, provider kind/URI, primary/loaded flags) with its live tanpopo_count_kek_dependents total (org DEKs + PASSED backup manifests). Key material is never returned."
+      operationId: listVaultKeks
+      summary: List Master KEK registry lifecycle states with RLS-safe dependent counts (TP-IMP-0052, OPERATOR only)
+      description: "Frozen-target shape (LC-09): items carry kek_id, provider_kind, kms_key_uri, state, dependent_dek_count (tanpopo_count_kek_dependents: org DEKs + PASSED backup manifests), updated_at. Key material is never returned."
       responses:
         "200":
           description: Master KEK registry inventory
@@ -4312,36 +4312,49 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [keks]
+                required: [items, page]
                 properties:
-                  keks:
+                  items:
                     type: array
                     items:
                       type: object
-                      required: [kek_id, provider_kind, key_uri, state, is_active, loaded, dependents_count]
+                      required: [kek_id, provider_kind, kms_key_uri, state, dependent_dek_count]
                       properties:
                         kek_id: { type: string }
                         provider_kind: { type: string, enum: [LOCAL_ENV, AWS_KMS, GCP_KMS, AZURE_KV, VAULT_TRANSIT, PKCS11] }
+                        kms_key_uri: { type: string }
                         key_uri: { type: string }
                         state: { type: string, enum: [STAGED, ACTIVE_PRIMARY, DECRYPT_ONLY_REWRAPPING, RETIRED_SCRUBBED, CRYPTO_SHREDDED] }
+                        dependent_dek_count: { type: integer, minimum: 0 }
+                        dependents_count: { type: integer, minimum: 0 }
                         is_active: { type: boolean }
                         loaded: { type: boolean }
-                        dependents_count: { type: integer, minimum: 0 }
                         envelope_format_version: { type: integer }
+                        updated_at: { type: string, format: date-time }
                         version: { type: integer }
+                  page:
+                    type: object
+                    required: [has_more]
+                    properties:
+                      next_cursor: { type: string, nullable: true }
+                      has_more: { type: boolean }
         "403":
           description: Operator role required
           content:
             application/json:
               schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
 
-  /admin/v1/ops/vault/rewrap:
+  /admin/v1/vault/keks/{kekId}/rewrap:
     post:
       tags: [DevToolsAndOps]
-      operationId: rewrapMasterKEK
+      operationId: rewrapOrgDeksToKek
       summary: Promote successor Master KEK and rewrap org DEKs (TP-IMP-0052, OPERATOR + Four-Eyes)
-      description: "Two-step Four-Eyes protocol: POST without change_request_id stages the promotion (202 admin_change_requests entry); a second operator POSTs change_request_id + expected_version to execute. Self-approval returns 403 self_approval_forbidden. Execution promotes new_kek_id to ACTIVE_PRIMARY (previous drops to DECRYPT_ONLY_REWRAPPING) and rewraps every org DEK from old_kek_id."
+      description: "kekId is the successor KEK. Two-step Four-Eyes protocol: POST without change_request_id stages the promotion (202 admin_change_requests entry); a second operator POSTs change_request_id + expected_version to execute. Self-approval returns 403 self_approval_forbidden. Execution promotes kekId to ACTIVE_PRIMARY (previous drops to DECRYPT_ONLY_REWRAPPING) and rewraps every org DEK from old_kek_id."
       parameters:
+        - name: kekId
+          in: path
+          required: true
+          schema: { type: string }
         - $ref: "#/components/parameters/CsrfTokenHeader"
       requestBody:
         required: true
@@ -4349,10 +4362,9 @@ paths:
           application/json:
             schema:
               type: object
-              required: [old_kek_id, new_kek_id]
+              required: [old_kek_id]
               properties:
                 old_kek_id: { type: string }
-                new_kek_id: { type: string }
                 change_request_id: { type: string }
                 expected_version: { type: integer, minimum: 1 }
       responses:
@@ -4362,8 +4374,10 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [old_kek_id, new_kek_id, rewrapped, change_request_id]
+                required: [rewrapped, change_request_id]
                 properties:
+                  ok: { type: boolean }
+                  resource_id: { type: string }
                   old_kek_id: { type: string }
                   new_kek_id: { type: string }
                   rewrapped: { type: integer, minimum: 0 }
@@ -4376,7 +4390,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/AdminChangeRequestResource" }
         "400":
-          description: Invalid request (ids missing/equal, stale version)
+          description: Invalid request (old_kek_id missing/equal, stale version)
           content:
             application/json:
               schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
@@ -4396,12 +4410,12 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
 
-  /admin/v1/ops/vault/keks/{kekId}/retire:
+  /admin/v1/vault/keks/{kekId}/retire:
     post:
       tags: [DevToolsAndOps]
-      operationId: retireVaultKEK
+      operationId: retireVaultKekById
       summary: Retire a DECRYPT_ONLY_REWRAPPING Master KEK (TP-IMP-0052, OPERATOR + Four-Eyes)
-      description: "Two-step Four-Eyes protocol (see rewrapMasterKEK). Execution requires tanpopo_count_kek_dependents == 0 (else 409 kek_has_active_dependents), scrubs the key from local RAM, verifies no live cluster heartbeat still lists it in loaded_kek_ids_json (else 409 cluster_nodes_not_converged, retryable), then transitions the registry row to RETIRED_SCRUBBED. Retired/shredded keys answer 410 crypto_shredded_irreversible."
+      description: "Two-step Four-Eyes protocol (see rewrapOrgDeksToKek). Execution requires tanpopo_count_kek_dependents == 0 (else 409 kek_has_active_dependents), scrubs the key from local RAM, verifies no cluster heartbeat row still lists it in loaded_kek_ids_json (else 409 cluster_nodes_not_converged, retryable), then transitions the registry row to RETIRED_SCRUBBED. Retired/shredded keys answer 410 crypto_shredded_irreversible."
       parameters:
         - name: kekId
           in: path

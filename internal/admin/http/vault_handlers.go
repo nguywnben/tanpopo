@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/nguywnben/tanpopo/internal/iam/rbac"
 	"github.com/nguywnben/tanpopo/internal/security/foureyes"
@@ -78,7 +79,7 @@ func (s *Server) executeVaultKEKRetire(ctx context.Context, kekKeyID string) ([]
 	return s.vault.RetireMasterKEK(ctx, kekKeyID)
 }
 
-// handleListVaultKEKs serves GET /admin/v1/ops/vault/keks.
+// handleListVaultKEKs serves GET /admin/v1/vault/keks (frozen target listVaultKeks).
 func (s *Server) handleListVaultKEKs(w http.ResponseWriter, r *http.Request) {
 	sc, ok := s.authenticate(w, r)
 	if !ok || !s.requireInstanceOperator(w, r, sc, rbac.ActionOpsRead) {
@@ -101,7 +102,7 @@ func (s *Server) handleListVaultKEKs(w http.ResponseWriter, r *http.Request) {
 	for _, id := range s.vault.LoadedKeyIDs(ctx) {
 		loaded[id] = struct{}{}
 	}
-	keks := make([]map[string]any, 0, len(entries))
+	items := make([]map[string]any, 0, len(entries))
 	for _, e := range entries {
 		deps, err := s.vault.CountKEKDependents(ctx, e.KeyID)
 		if err != nil {
@@ -109,19 +110,25 @@ func (s *Server) handleListVaultKEKs(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		_, isLoaded := loaded[e.KeyID]
-		keks = append(keks, map[string]any{
+		items = append(items, map[string]any{
 			"kek_id":                  e.KeyID,
 			"provider_kind":           e.ProviderKind,
+			"kms_key_uri":             e.KeyURI,
 			"key_uri":                 e.KeyURI,
 			"state":                   e.State,
+			"dependent_dek_count":     deps,
+			"dependents_count":        deps,
 			"is_active":               e.IsPrimary,
 			"loaded":                  isLoaded,
-			"dependents_count":        deps,
 			"envelope_format_version": e.EnvelopeFormatVersion,
+			"updated_at":              time.UnixMilli(e.UpdatedAtMs).UTC().Format(time.RFC3339),
 			"version":                 e.Version,
 		})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"keks": keks})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"items": items,
+		"page":  map[string]any{"next_cursor": nil, "has_more": false},
+	})
 }
 
 type vaultKEKChangeRequestBody struct {
@@ -202,7 +209,7 @@ func (s *Server) vaultFourEyesDecide(w http.ResponseWriter, r *http.Request, sc 
 	return true
 }
 
-// handleRetireVaultKEK serves POST /admin/v1/ops/vault/keks/{kekId}/retire.
+// handleRetireVaultKEK serves POST /admin/v1/vault/keks/{kekId}/retire (frozen target retireVaultKekById).
 func (s *Server) handleRetireVaultKEK(w http.ResponseWriter, r *http.Request) {
 	sc, ok := s.authenticate(w, r)
 	if !ok || !s.requireInstanceOperator(w, r, sc, rbac.ActionOpsWrite) {
@@ -250,7 +257,7 @@ func (s *Server) handleRetireVaultKEK(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleVaultKEKRewrap serves POST /admin/v1/ops/vault/rewrap: promote the
+// handleVaultKEKRewrap serves POST /admin/v1/vault/keks/{kekId}/rewrap (frozen target rewrapOrgDeksToKek; kekId is the successor): promote the
 // successor KEK to ACTIVE_PRIMARY (LC-09), then rewrap every org DEK from
 // the old KEK to the new one. Retirement of the old KEK remains a separate
 // Four-Eyes operation once its dependent count reaches zero.
@@ -264,9 +271,13 @@ func (s *Server) handleVaultKEKRewrap(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	oldKEKID := strings.TrimSpace(body.OldKEKID)
-	newKEKID := strings.TrimSpace(body.NewKEKID)
+	newKEKID := strings.TrimSpace(r.PathValue("kekId"))
+	if bodyKEK := strings.TrimSpace(body.NewKEKID); bodyKEK != "" && bodyKEK != newKEKID {
+		writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "new_kek_id in body conflicts with kekId path parameter", false, nil)
+		return
+	}
 	if oldKEKID == "" || newKEKID == "" || oldKEKID == newKEKID {
-		writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "old_kek_id and new_kek_id are required and must differ", false, nil)
+		writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "old_kek_id is required and must differ from the kekId path parameter", false, nil)
 		return
 	}
 	if !s.vaultKEKBackendReady(w, r) {
