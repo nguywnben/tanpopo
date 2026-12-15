@@ -606,11 +606,6 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		{Method: http.MethodGet, Path: "/admin/v1/kill-switches", Action: rbac.ActionKillSwitchTrigger, Handler: s.handleListKillSwitches},
 		{Method: http.MethodPost, Path: "/admin/v1/kill-switches", Action: rbac.ActionKillSwitchTrigger, Handler: s.handleTriggerKillSwitch},
 		{Method: http.MethodDelete, Path: "/admin/v1/kill-switches/{switchId}", Action: rbac.ActionKillSwitchTrigger, Handler: s.handleClearKillSwitch},
-		// FEAT-058 canonical security-surface aliases (TP-IMP-0053): same
-		// handlers under /admin/v1/security/kill-switches.
-		{Method: http.MethodGet, Path: "/admin/v1/security/kill-switches", Action: rbac.ActionKillSwitchTrigger, Handler: s.handleListKillSwitches},
-		{Method: http.MethodPost, Path: "/admin/v1/security/kill-switches", Action: rbac.ActionKillSwitchTrigger, Handler: s.handleTriggerKillSwitch},
-		{Method: http.MethodDelete, Path: "/admin/v1/security/kill-switches/{switchId}", Action: rbac.ActionKillSwitchTrigger, Handler: s.handleClearKillSwitch},
 		{Method: http.MethodGet, Path: "/admin/v1/blast-radius", Action: rbac.ActionAuditReadVerify, Handler: s.handleQueryBlastRadius},
 
 		// Group L: Minimum reusable Unit 32 lifecycle core required by Unit 30 Operations.
