@@ -54,6 +54,7 @@ import (
 	"github.com/nguywnben/tanpopo/internal/security/oauth"
 	"github.com/nguywnben/tanpopo/internal/security/trust"
 	"github.com/nguywnben/tanpopo/internal/security/vault"
+	vaultkms "github.com/nguywnben/tanpopo/internal/security/vault/kms"
 	"github.com/nguywnben/tanpopo/internal/storage/port"
 	"github.com/nguywnben/tanpopo/internal/storage/postgres"
 	"github.com/nguywnben/tanpopo/internal/storage/sqlite"
@@ -343,27 +344,16 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 	}
 	var ledgerService *ledger.Service
 	activeKEKID := envOr("TANPOPO_MASTER_KEY_ID", "kek_v1")
-	kek, err := vault.LoadStaticKEKFromEnv(activeKEKID, os.LookupEnv)
+	// TP-IMP-0052 (BR-059-02): boot the multi-key ring — active primary
+	// from static material/file or a KMS/Vault URI, plus every previous
+	// <kek_id>=<material_or_uri> decryption-only key. Fail-closed: any
+	// malformed or unavailable ring entry aborts boot before serving.
+	kek, err := vaultkms.NewMasterKEKRing(activeKEKID, os.LookupEnv)
 	if err != nil {
 		closeStore()
-		return nil, nil, nil, fmt.Errorf("load Master KEK: %w", err)
+		return nil, nil, nil, fmt.Errorf("load Master KEK ring: %w", err)
 	}
 	closeKeys := func() { kek.Close() }
-	for idx, rawPrev := range parseEnvCSV("TANPOPO_MASTER_KEY_PREVIOUS") {
-		prevKey, parseErr := vault.ParseMasterKeyString(rawPrev)
-		if parseErr != nil {
-			closeKeys()
-			closeStore()
-			return nil, nil, nil, fmt.Errorf("parse TANPOPO_MASTER_KEY_PREVIOUS[%d]: %w", idx, parseErr)
-		}
-		regErr := kek.RegisterKey(fmt.Sprintf("kek_prev_%d", idx), prevKey, false)
-		clear(prevKey)
-		if regErr != nil {
-			closeKeys()
-			closeStore()
-			return nil, nil, nil, fmt.Errorf("register previous Master KEK[%d]: %w", idx, regErr)
-		}
-	}
 	vaultStore, err := vault.NewStore(vault.Config{DB: db, KEK: kek, PostShredHook: postShredHook})
 	if err != nil {
 		closeKeys()

@@ -494,6 +494,13 @@ func validate256BitKey(key []byte) error {
 	return nil
 }
 
+// OrgKEKWrapAAD is the exported org-DEK wrap AAD constructor shared with
+// external KMS providers (TP-IMP-0052) so every provider binds wraps to the
+// identical canonical context instead of duplicating the format string.
+func OrgKEKWrapAAD(kekKeyID, orgID string, dekVersion int64) ([]byte, error) {
+	return orgDEKWrapAAD(kekKeyID, orgID, dekVersion)
+}
+
 func orgDEKWrapAAD(kekKeyID, orgID string, dekVersion int64) ([]byte, error) {
 	if err := validateValidKeyID(kekKeyID); err != nil {
 		return nil, err
