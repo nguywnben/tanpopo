@@ -24,6 +24,19 @@ type chainTip struct {
 	headsOK   bool // false when audit_chain_heads is absent (minimal schemas): legacy MAX-scan fallback
 }
 
+// isHeadsFKError reports a foreign-key rejection of a head-row write,
+// which happens when an organization erasure appends its terminal audit
+// receipt after deleting the organization row in the same transaction.
+// The append then continues on the legacy tip-scan path (the org, and
+// therefore its chain, no longer exists).
+func isHeadsFKError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "foreign key") || strings.Contains(msg, "violates foreign key")
+}
+
 func isMissingHeadsTableErr(err error) bool {
 	if err == nil {
 		return false
@@ -84,7 +97,7 @@ func (l *Logger) loadChainTipTx(ctx context.Context, tx *sql.Tx, chainKey string
 	if _, serr := tx.ExecContext(ctx, port.Rebind(l.dialect, `
 		INSERT INTO audit_chain_heads (chain_key, org_id, last_seq_no, last_entry_hash, updated_at_ms)
 		VALUES (?, ?, ?, ?, ?)`), chainKey, orgArg, tip.seqNo, seedHash, l.nowMs()); serr != nil {
-		if isMissingHeadsTableErr(serr) {
+		if isMissingHeadsTableErr(serr) || isHeadsFKError(serr) {
 			tip.headsOK = false
 			return tip, nil
 		}

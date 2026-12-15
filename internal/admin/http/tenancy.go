@@ -1540,6 +1540,14 @@ func cleanupOrgRestrictedFKsTx(ctx context.Context, tx *sql.Tx, dialect port.Dia
 			query: `DELETE FROM mcp_servers WHERE org_id = ?`,
 			args:  []any{orgID},
 		},
+		{
+			// TP-IMP-0053/FND-002: audit_chain_heads rows are FK-restricted
+			// to organizations; the org teardown must drop the chain head
+			// (audit_events themselves ride their own lifecycle).
+			table: "audit_chain_heads",
+			query: `DELETE FROM audit_chain_heads WHERE org_id = ?`,
+			args:  []any{orgID},
+		},
 	}
 	for _, st := range optionalSteps {
 		exists, err := tableExistsTx(ctx, tx, dialect, st.table)
