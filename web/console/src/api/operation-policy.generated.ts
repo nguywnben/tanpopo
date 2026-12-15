@@ -416,10 +416,6 @@ export const operationPolicy = {
     "csrf": true,
     "ifMatch": false
   },
-  "POST /admin/v1/playground/dispatch": {
-    "csrf": true,
-    "ifMatch": false
-  },
   "GET /admin/v1/openapi.json": {
     "csrf": false,
     "ifMatch": false

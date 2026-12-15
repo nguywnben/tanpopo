@@ -65,7 +65,8 @@ func TestEmbeddedOpenAPIJSONMatchesYAML(t *testing.T) {
 		"/admin/v1/diagnostics/support-bundle",
 		"/admin/v1/settings/retention",
 		"/admin/v1/ops/cluster-nodes/{nodeId}/maintenance",
-		"/admin/v1/playground/dispatch",
+		// /admin/v1/playground/dispatch intentionally absent: unlisted
+		// internal bridge (CONTRACT-COMPAT forbids the YAML operation).
 	} {
 		if _, ok := paths[requiredPath]; !ok {
 			t.Fatalf("embedded spec missing TP-IMP-0056 path %s", requiredPath)

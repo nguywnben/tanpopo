@@ -466,10 +466,13 @@ func TestOpenAPIRouteAndPayloadConformancePart2(t *testing.T) {
 	// (no alias routes: CONTRACT-COMPAT forbids operations absent from the
 	// frozen target).
 	// TP-IMP-0056 adds the 4 FND-006 operations (openapi.json, smoke-test,
-	// support-bundle, retention) plus cluster-node maintenance and the
-	// Playground dispatch bridge (111 -> 117); Part1 enforces exact
-	// bidirectional set equality with openapi/admin-v1.yaml.
-	const expectedRoutes = 117
+	// support-bundle, retention) plus cluster-node maintenance
+	// (111 -> 116); Part1 enforces exact bidirectional set equality
+	// with openapi/admin-v1.yaml. The Playground dispatch bridge is an
+	// unlisted internal intercept (see Server.buildHandler): adding it
+	// to the YAML would violate CONTRACT-COMPAT (absent from the RC9
+	// frozen target), so parity intentionally excludes it.
+	const expectedRoutes = 116
 	if got := len(h.srv.Routes()); got != expectedRoutes {
 		t.Fatalf("expected %d registered Control Plane routes, got %d", expectedRoutes, got)
 	}

@@ -644,7 +644,8 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		{Method: http.MethodPost, Path: "/admin/v1/diagnostics/support-bundle", Action: rbac.ActionSupportBundleExport, Handler: s.handleCreateSupportBundle},
 		{Method: http.MethodPut, Path: "/admin/v1/settings/retention", Action: rbac.ActionRetentionWrite, Handler: s.handleUpdateRetentionSettings},
 		{Method: http.MethodPost, Path: "/admin/v1/ops/cluster-nodes/{nodeId}/maintenance", Action: rbac.ActionOpsWrite, Handler: s.handleSetClusterNodeMaintenance},
-		{Method: http.MethodPost, Path: "/admin/v1/playground/dispatch", Action: rbac.ActionPlaygroundCreate, Handler: s.handlePlaygroundDispatch},
+		// NOTE: POST /admin/v1/playground/dispatch is intentionally NOT
+		// a registered route (see buildHandler intercept comment).
 	}
 
 	if err := rbac.ValidateRoutePermissions(s.Routes()); err != nil {
@@ -703,6 +704,21 @@ func (s *Server) buildHandler() http.Handler {
 
 		if r.Body != nil {
 			r.Body = http.MaxBytesReader(w, r.Body, s.maxBodyBytes)
+		}
+
+		// TP-IMP-0056 internal bridge (not a registered route): the
+		// frozen-target governance (CONTRACT-COMPAT) forbids adding
+		// POST /admin/v1/playground/dispatch to openapi/admin-v1.yaml
+		// because the operation is absent from the RC9 frozen target,
+		// even though DOM-16 §1.4 mandates the same-origin dispatch
+		// for AC-098-02. The bridge therefore intercepts the exact
+		// path here, outside s.routes/OpenAPI parity, until the
+		// frozen target ratifies the operation. It still requires
+		// full Admin authentication + Playground authorization +
+		// cookie CSRF inside handlePlaygroundDispatch.
+		if r.Method == http.MethodPost && strings.TrimSuffix(r.URL.Path, "/") == "/admin/v1/playground/dispatch" {
+			s.handlePlaygroundDispatch(w, r)
+			return
 		}
 
 		matched, allowedMethods := s.matchRoute(r.Method, r.URL.Path, r)

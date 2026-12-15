@@ -1439,23 +1439,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/v1/playground/dispatch": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Same-origin in-process Data Plane dispatch for Studio Playground on --admin-listen (FEAT-098, AC-098-02) */
-        post: operations["dispatchPlaygroundPrompt"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/admin/v1/openapi.json": {
         parameters: {
             query?: never;
@@ -6373,70 +6356,6 @@ export interface operations {
             };
             /** @description Forbidden for FINOPS_VIEWER or unauthorized project scope */
             403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
-                };
-            };
-        };
-    };
-    dispatchPlaygroundPrompt: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
-                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    /** @description Data Plane path; must start with /v1/ (loopback dispatch only, no absolute URLs) */
-                    target_path: string;
-                    /**
-                     * @default POST
-                     * @enum {string}
-                     */
-                    method?: "GET" | "POST";
-                    /** @description JSON request payload forwarded verbatim to the Data Plane handler */
-                    body: Record<string, never>;
-                };
-            };
-        };
-        responses: {
-            /** @description Data Plane response streamed through the authenticated Admin session (status and body pass through) */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": Record<string, never>;
-                };
-            };
-            /** @description invalid_request_payload — malformed dispatch envelope or non-/v1/ target */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
-                };
-            };
-            /** @description Forbidden — Playground capability or session scope denied */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
-                };
-            };
-            /** @description playground_unavailable — Data Plane handler not wired on this node */
-            503: {
                 headers: {
                     [name: string]: unknown;
                 };

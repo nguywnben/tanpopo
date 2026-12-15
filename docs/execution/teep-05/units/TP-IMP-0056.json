@@ -54,6 +54,15 @@
       "paths": [
         "internal/pkg/i18n/locales/"
       ]
+    },
+    {
+      "unit_id": "TP-IMP-0056",
+      "approved_by": "Tech Lead",
+      "reason": "Test siblings of owned cmd/tanpopo/serve.go: serve_test.go tombstone assertion update (FND-014) and new serve_adminlisten_test.go split-listener/token-verifier integration tests. The serve.go file target does not prefix-attribute sibling _test.go files.",
+      "paths": [
+        "cmd/tanpopo/serve_test.go",
+        "cmd/tanpopo/serve_adminlisten_test.go"
+      ]
     }
   ],
   "migration_refinements": [],
