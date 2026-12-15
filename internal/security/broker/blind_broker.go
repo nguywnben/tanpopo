@@ -218,6 +218,13 @@ type Config struct {
 	HostResolver              egress.HostResolver
 	ControlHook               func(network, address string, c syscall.RawConn) error
 	TLSRootCAs                *x509.CertPool
+	// EpochProvider returns the current config epoch for pool fencing
+	// (TP-IMP-0053/ARCH-004). Nil fences every pool at epoch 0; callers
+	// with a snapshot manager should wire its current epoch so credential
+	// rotations evict pooled transports on the next dispatch.
+	EpochProvider func() int64
+	// PoolMaxEntries bounds pooled transports (LRU eviction). <=0 uses 128.
+	PoolMaxEntries int
 }
 
 // EgressRequest represents an adapter-produced intermediate HTTP request carrying zero
@@ -280,6 +287,10 @@ type BlindHostCredentialBroker struct {
 	hostResolver              egress.HostResolver
 	controlHook               func(network, address string, c syscall.RawConn) error
 	tlsRootCAs                *x509.CertPool
+	epochProvider             func() int64
+	poolMaxEntries            int
+	poolMu                    sync.Mutex
+	pool                      map[poolKey]*poolEntry
 }
 
 // NewBlindBroker constructs a BlindHostCredentialBroker, failing closed on missing dependencies.
@@ -335,6 +346,9 @@ func NewBlindBroker(cfg Config) (*BlindHostCredentialBroker, error) {
 		hostResolver:              cfg.HostResolver,
 		controlHook:               cfg.ControlHook,
 		tlsRootCAs:                cfg.TLSRootCAs,
+		epochProvider:             cfg.EpochProvider,
+		poolMaxEntries:            cfg.PoolMaxEntries,
+		pool:                      make(map[poolKey]*poolEntry),
 	}, nil
 }
 
@@ -619,7 +633,7 @@ func (b *BlindHostCredentialBroker) sendOutbound(ctx context.Context, req Egress
 				})
 				return nil, &egress.Error{
 					HTTPStatus: http.StatusForbidden,
-					Code:       "egress_host_denied",
+					Code:       "credential_slot_target_mismatch",
 					Message:    "resolved credential slot organization mismatch",
 					Err:        egress.ErrHostDenied,
 				}
@@ -630,7 +644,7 @@ func (b *BlindHostCredentialBroker) sendOutbound(ctx context.Context, req Egress
 				})
 				return nil, &egress.Error{
 					HTTPStatus: http.StatusForbidden,
-					Code:       "egress_host_denied",
+					Code:       "credential_slot_target_mismatch",
 					Message:    "resolved credential slot connection mismatch",
 					Err:        egress.ErrHostDenied,
 				}
@@ -642,7 +656,7 @@ func (b *BlindHostCredentialBroker) sendOutbound(ctx context.Context, req Egress
 				})
 				return nil, &Error{
 					HTTPStatus: http.StatusForbidden,
-					Code:       "credential_binding_mode_denied",
+					Code:       "credential_slot_target_mismatch",
 					Message:    "credential injection does not match the resolved slot binding mode",
 					Err:        ErrInvalidEgressRequest,
 				}
@@ -722,7 +736,8 @@ func (b *BlindHostCredentialBroker) sendOutbound(ctx context.Context, req Egress
 		copy(bodyCopy, req.BodyBytes)
 		bodyReader = bytes.NewReader(bodyCopy)
 	}
-	httpReq, err := http.NewRequestWithContext(ctx, method, outURL.String(), bodyReader)
+	dispatch := &dispatchState{req: req, parsedURL: parsedURL, rawURL: rawURL, plans: plans, constraint: constraint}
+	httpReq, err := http.NewRequestWithContext(withDispatchState(ctx, dispatch), method, outURL.String(), bodyReader)
 	if err != nil {
 		return nil, fmt.Errorf("%w: construct outbound request: %v", ErrInvalidEgressRequest, err)
 	}
@@ -734,6 +749,7 @@ func (b *BlindHostCredentialBroker) sendOutbound(ctx context.Context, req Egress
 	// capture transient scrubber variants, and immediately zeroize unsealed secret memory.
 	scrubber := &secretScrubber{}
 	failZeroize = scrubber
+	dispatch.scrubber = scrubber
 
 	injectedSensitiveHeaders := make([]string, 0, len(plans))
 	for _, item := range plans {
@@ -854,42 +870,20 @@ func (b *BlindHostCredentialBroker) sendOutbound(ctx context.Context, req Egress
 		return nil, scrubber.sanitizeError(verr)
 	}
 
-	effectiveControlHook := func(network, address string, c syscall.RawConn) error {
-		if rerr := b.reverifyAuthorizationBeforeDispatch(ctx, req, parsedURL, rawURL, plans, constraint, address); rerr != nil {
-			_ = b.recordAudit(ctx, req, "broker.egress_revoked_pre_connect", map[string]any{
-				"target_host": parsedURL.Host,
-				"dial_addr":   address,
-				"reason":      scrubber.scrubString(rerr.Error()),
-			})
-			return rerr
-		}
-		if b.controlHook != nil {
-			return b.controlHook(network, address, c)
-		}
-		return nil
-	}
-
-	clientCfg := egress.ClientConfig{
-		Policy:                   mergedPolicy,
-		Timeout:                  timeout,
-		DisableTotalTimeout:      streaming,
-		DisableKeepAlives:        true,
-		DenyCrossOriginRedirects: !b.allowCrossOriginRedirects,
-		Resolver:                 b.hostResolver,
-		ControlHook:              effectiveControlHook,
-		RootCAs:                  b.tlsRootCAs,
-	}
-	if streaming {
-		clientCfg.ResponseHeaderTimeout = timeout
-	}
-	client, err := egress.NewGuardedHTTPClient(clientCfg)
+	// Pooled epoch-fenced transport (TP-IMP-0053/ARCH-004): reuse the
+	// guarded client for this (org, conn, policy_digest, epoch) fence
+	// instead of building a DisableKeepAlives transport per call. The
+	// pre-dispatch reverify above still runs per request; dial-time
+	// reauthorization runs through pooledDialHook for fresh sockets.
+	poolKey := b.poolKeyFor(req, mergedPolicy, plans, timeout, streaming)
+	client, err := b.acquirePooledClient(poolKey, mergedPolicy, timeout, streaming)
 	if err != nil {
 		return nil, scrubber.sanitizeError(err)
 	}
 
 	resp, doErr := client.Do(httpReq)
 	if doErr != nil {
-		client.CloseIdleConnections()
+		b.EvictPooledTransports(req.OrgID, req.ConnectionID)
 		_ = b.recordAudit(ctx, req, "broker.egress_transport_blocked", map[string]any{
 			"target_host": parsedURL.Host,
 			"reason":      scrubber.scrubString(doErr.Error()),
@@ -903,7 +897,7 @@ func (b *BlindHostCredentialBroker) sendOutbound(ctx context.Context, req Egress
 		resp:             resp,
 		sanitizedHeaders: sanitizedHeaders,
 		scrubber:         scrubber,
-		closeIdle:        client.CloseIdleConnections,
+		closeIdle:        func() {},
 	}, nil
 }
 
@@ -1099,6 +1093,9 @@ func isValidHTTPToken(s string) bool {
 }
 
 func isProhibitedFramingOrHopHeader(name string) bool {
+	if strings.HasPrefix(strings.ToLower(name), "proxy-") {
+		return true
+	}
 	switch strings.ToLower(name) {
 	case "host", "connection", "transfer-encoding", "te", "trailer", "upgrade",
 		"content-length", "keep-alive", "proxy-connection", "proxy-authorization":
@@ -1128,23 +1125,23 @@ func validateOutboundHeadersAndInjections(safeHeaders map[string]string, injecti
 		if !isValidHTTPToken(tk) || strings.ContainsAny(v, "\r\n\x00") {
 			return &Error{
 				HTTPStatus: http.StatusBadRequest,
-				Code:       "invalid_safe_header",
+				Code:       "forbidden_outbound_header",
 				Message:    fmt.Sprintf("invalid safe header %q", k),
 				Err:        ErrInvalidEgressRequest,
 			}
 		}
 		if isCookieHeader(tk) {
 			return &Error{
-				HTTPStatus: http.StatusUnprocessableEntity,
-				Code:       "prohibited_cookie_injection",
+				HTTPStatus: http.StatusBadGateway,
+				Code:       "blind_broker_cookie_header_forbidden",
 				Message:    fmt.Sprintf("header %q is prohibited by DEC-004", k),
 				Err:        ErrProhibitedCookieInjection,
 			}
 		}
 		if isProhibitedFramingOrHopHeader(tk) || strings.EqualFold(tk, "authorization") {
 			return &Error{
-				HTTPStatus: http.StatusUnprocessableEntity,
-				Code:       "prohibited_safe_header",
+				HTTPStatus: http.StatusBadRequest,
+				Code:       "forbidden_outbound_header",
 				Message:    fmt.Sprintf("header %q cannot be set in safe_headers", k),
 				Err:        ErrInvalidEgressRequest,
 			}
@@ -1176,8 +1173,8 @@ func validateOutboundHeadersAndInjections(safeHeaders map[string]string, injecti
 		}
 		if isCookieHeader(field) {
 			return &Error{
-				HTTPStatus: http.StatusUnprocessableEntity,
-				Code:       "prohibited_cookie_injection",
+				HTTPStatus: http.StatusBadGateway,
+				Code:       "blind_broker_cookie_header_forbidden",
 				Message:    fmt.Sprintf("credential injection targeting %q is unconditionally prohibited by DEC-004", inj.FieldName),
 				Err:        ErrProhibitedCookieInjection,
 			}
@@ -1195,8 +1192,8 @@ func validateOutboundHeadersAndInjections(safeHeaders map[string]string, injecti
 		case TargetBearer, TargetHeader, TargetBasic:
 			if !isValidHTTPToken(field) || isProhibitedFramingOrHopHeader(field) {
 				return &Error{
-					HTTPStatus: http.StatusUnprocessableEntity,
-					Code:       "prohibited_credential_header",
+					HTTPStatus: http.StatusBadRequest,
+					Code:       "forbidden_outbound_header",
 					Message:    fmt.Sprintf("credential injection header %q is invalid or prohibited", inj.FieldName),
 					Err:        ErrInvalidEgressRequest,
 				}
@@ -1235,8 +1232,8 @@ func validateOutboundHeadersAndInjections(safeHeaders map[string]string, injecti
 		case TargetHostCryptoSign:
 			if !isValidHTTPToken(field) || isProhibitedFramingOrHopHeader(field) {
 				return &Error{
-					HTTPStatus: http.StatusUnprocessableEntity,
-					Code:       "prohibited_credential_header",
+					HTTPStatus: http.StatusBadRequest,
+					Code:       "forbidden_outbound_header",
 					Message:    fmt.Sprintf("signature header %q is invalid or prohibited", inj.FieldName),
 					Err:        ErrInvalidEgressRequest,
 				}
