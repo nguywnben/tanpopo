@@ -1090,5 +1090,3 @@ func TestDEF063_064_065_072_InternalMetricsListenerOTLPAndClusterNodes(t *testin
 		t.Fatalf("expected control-plane /metrics 200, got %d body=%s", cpRec.Code, cpRec.Body.String())
 	}
 }
-
-

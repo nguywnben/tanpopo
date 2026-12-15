@@ -68,8 +68,7 @@ type clusterNodeRow struct {
 // Valkey posture, loaded KEK ring). Fixture schemas predating the state
 // columns fall back to the legacy heartbeat-only projection; a missing
 // table yields an empty inventory (never a fabricated row).
-func (s *Server) loadClusterNodeRows(ctx context.Context, currentEpoch int64) ([]clusterNodeRow, error) {
-	nowMs := s.nowMs()
+func (s *Server) loadClusterNodeRows(ctx context.Context) ([]clusterNodeRow, error) {
 	var rows []clusterNodeRow
 	err := s.withOperatorReadTx(ctx, func(q adminDBQuerier) error {
 		rows = rows[:0]
@@ -114,8 +113,6 @@ func (s *Server) loadClusterNodeRows(ctx context.Context, currentEpoch int64) ([
 		}
 		return detailed.Err()
 	})
-	_ = nowMs
-	_ = currentEpoch
 	return rows, err
 }
 
@@ -146,17 +143,24 @@ func (s *Server) loadClusterNodeRowsLegacy(ctx context.Context, q adminDBQuerier
 }
 
 func parseLoadedKEKIDsForStatus(raw []byte) []string {
+	ids, _ := parseLoadedKEKIDsStrict(raw)
+	return ids
+}
+
+// parseLoadedKEKIDsStrict reports whether the stored ring parsed at
+// all; emptiness is only trustworthy when ok is true (SA Low-1).
+func parseLoadedKEKIDsStrict(raw []byte) ([]string, bool) {
 	if len(bytes.TrimSpace(raw)) == 0 || string(raw) == "null" {
-		return []string{}
+		return []string{}, true
 	}
 	var ids []string
 	if err := json.Unmarshal(raw, &ids); err != nil {
-		return []string{}
+		return nil, false
 	}
 	if ids == nil {
-		return []string{}
+		return []string{}, true
 	}
-	return ids
+	return ids, true
 }
 
 // clusterNodeStatusMap projects one inventory row into its API shape:
@@ -211,6 +215,23 @@ func clusterNodeStatusMap(r clusterNodeRow, nowMs, currentEpoch int64) map[strin
 // live Data Plane nodes are READY_SERVING rows in DP roles; zero live
 // DP is CRITICAL_NO_DATAPLANE (no synthetic rows are ever fabricated),
 // below-minimum quorum or Valkey/OTLP degradation is DEGRADED.
+func valkeyStatusRank(status string) int {
+	switch status {
+	case "DISABLED_STANDALONE":
+		return 0
+	case "HEALTHY":
+		return 1
+	case "DISCONNECTED":
+		return 2
+	case "DEGRADED_SQL_FALLBACK":
+		return 3
+	case "DEGRADED_LOCAL_FALLBACK":
+		return 4
+	default:
+		return 2
+	}
+}
+
 func clusterOverallRollup(nodes []map[string]any, minDP int) (overall string, liveDP int, valkeyOverall string) {
 	valkeyOverall = "DISABLED_STANDALONE"
 	degraded := false
@@ -220,14 +241,13 @@ func clusterOverallRollup(nodes []map[string]any, minDP int) (overall string, li
 		if (role == "all" || role == "data-plane") && state == "READY_SERVING" {
 			liveDP++
 		}
+		// Deterministic worst-of rollup (CR nit): never depend on
+		// heartbeat row order for the reported Valkey posture.
+		if vs, ok := n["valkey_status"].(string); ok && valkeyStatusRank(vs) > valkeyStatusRank(valkeyOverall) {
+			valkeyOverall = vs
+		}
 		switch n["valkey_status"] {
-		case "DISABLED_STANDALONE":
-		case "HEALTHY":
-			if valkeyOverall == "DISABLED_STANDALONE" {
-				valkeyOverall = "HEALTHY"
-			}
-		default:
-			valkeyOverall, _ = n["valkey_status"].(string)
+		case "DEGRADED_LOCAL_FALLBACK", "DEGRADED_SQL_FALLBACK", "DISCONNECTED":
 			degraded = true
 		}
 		if drops, ok := n["otlp_dropped_spans"].(int64); ok && drops > 0 {
@@ -273,7 +293,7 @@ func (s *Server) fetchClusterStatusDoc(ctx context.Context) (map[string]any, err
 		}
 	}
 	backupSupported, backupReason := s.backupAvailability()
-	rows, err := s.loadClusterNodeRows(ctx, dbEpoch)
+	rows, err := s.loadClusterNodeRows(ctx)
 	if err != nil {
 		return nil, err
 	}

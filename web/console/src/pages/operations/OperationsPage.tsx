@@ -41,15 +41,9 @@ type WebhookSub = components['schemas']['WebhookSubscriptionResource'];
 type WebhookEvent = components['schemas']['WebhookEvents'][number];
 type SecretMeta = components['schemas']['SecretMetadata'];
 
-// TP-IMP-0056 diagnostics surface: the three operations below are not
-// yet in the generated client types, so they are called through a
-// narrow local view of the shared typed client (same CSRF pipeline).
-type DiagnosticsApi = {
-  POST(path: '/admin/v1/diagnostics/smoke-test', init?: {body?: {check_kind?: string; target_id?: string}}): Promise<{data?: unknown; error?: unknown; response: Response}>;
-  POST(path: '/admin/v1/diagnostics/support-bundle', init?: {body?: {since?: string}}): Promise<{data?: unknown; error?: unknown; response: Response}>;
-  GET(path: '/admin/v1/openapi.json', init?: Record<string, unknown>): Promise<{data?: unknown; error?: unknown; response: Response}>;
-};
-const diagnosticsApi = api as unknown as DiagnosticsApi;
+// TP-IMP-0056 diagnostics operations are part of the generated client
+// types (regenerated from openapi/admin-v1.yaml in-slice), so they are
+// called directly on the shared typed client (same CSRF pipeline).
 
 function lifecycleTone(state: string): ReturnType<typeof stateTone> {
   switch (state) {
@@ -170,9 +164,9 @@ export function OperationsPage({pathname, projectId, roles}: {pathname: string; 
     setDiagBusy(true);
     setError('');
     try {
-      const result = await diagnosticsApi.POST('/admin/v1/diagnostics/smoke-test', {body: {}});
+      const result = await api.POST('/admin/v1/diagnostics/smoke-test', {body: {}});
       if (!result.response.ok || result.error) throw apiError(result.response, result.error);
-      setSmokeResult((result.data ?? {}) as Record<string, unknown>);
+      setSmokeResult((result.data ?? {}) as unknown as Record<string, unknown>);
     } catch (cause) {
       setError(errText(cause, t));
     } finally {
@@ -184,7 +178,7 @@ export function OperationsPage({pathname, projectId, roles}: {pathname: string; 
     setDiagBusy(true);
     setError('');
     try {
-      const result = await diagnosticsApi.POST('/admin/v1/diagnostics/support-bundle', {body: {since: '24h'}});
+      const result = await api.POST('/admin/v1/diagnostics/support-bundle', {body: {since: '24h'}});
       if (!result.response.ok) throw apiError(result.response, result.error);
       const blob = await result.response.blob();
       const url = URL.createObjectURL(blob);
@@ -192,7 +186,9 @@ export function OperationsPage({pathname, projectId, roles}: {pathname: string; 
       anchor.href = url;
       anchor.download = 'tanpopo-support.tar.gz';
       anchor.click();
-      URL.revokeObjectURL(url);
+      // Deferred revoke: an immediate revoke can cancel the download
+      // in some browsers before the click dispatch completes.
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (cause) {
       setError(errText(cause, t));
     } finally {
@@ -204,7 +200,7 @@ export function OperationsPage({pathname, projectId, roles}: {pathname: string; 
     setDiagBusy(true);
     setError('');
     try {
-      const result = await diagnosticsApi.GET('/admin/v1/openapi.json');
+      const result = await api.GET('/admin/v1/openapi.json');
       if (!result.response.ok || result.error) throw apiError(result.response, result.error);
       setOpenapiText(JSON.stringify(result.data ?? {}, null, 2));
     } catch (cause) {
@@ -291,21 +287,12 @@ export function OperationsPage({pathname, projectId, roles}: {pathname: string; 
   }
 
   const nodes = cluster?.nodes ?? [];
-  // TP-IMP-0056 truthful rollup fields ride alongside the generated
-  // cluster-status type until the client types regenerate.
-  const clusterExt = (cluster ?? {}) as {
-    overall_status?: string;
-    live_dp_count?: number;
-    min_dataplane_nodes?: number;
-    valkey_status?: string;
-    nodes?: Array<{id?: string; state?: string}>;
-  };
-  const nodeStates = new Map((clusterExt.nodes ?? []).map(n => [n.id ?? '', n.state ?? '']));
-  const overallStatus = clusterExt.overall_status ?? '';
+  const nodeStates = new Map((cluster?.nodes ?? []).map(n => [n.id ?? '', n.state ?? '']));
+  const overallStatus = cluster?.overall_status ?? '';
   const valkeyDegraded =
-    clusterExt.valkey_status === 'DEGRADED_LOCAL_FALLBACK' ||
-    clusterExt.valkey_status === 'DEGRADED_SQL_FALLBACK' ||
-    clusterExt.valkey_status === 'DISCONNECTED';
+    cluster?.valkey_status === 'DEGRADED_LOCAL_FALLBACK' ||
+    cluster?.valkey_status === 'DEGRADED_SQL_FALLBACK' ||
+    cluster?.valkey_status === 'DISCONNECTED';
 
   return (
     <div className="tp-stack">
@@ -379,7 +366,7 @@ export function OperationsPage({pathname, projectId, roles}: {pathname: string; 
               },
               {
                 label: t('operations.quorum.label'),
-                value: clusterExt.live_dp_count === undefined ? '—' : `${clusterExt.live_dp_count} / ${clusterExt.min_dataplane_nodes ?? 1}`,
+                value: cluster?.live_dp_count === undefined ? '—' : `${cluster?.live_dp_count} / ${cluster?.min_dataplane_nodes ?? 1}`,
                 detail: overallStatus ? formatOperationalState(overallStatus) : '',
               },
             ]}

@@ -470,20 +470,20 @@ func (s *Store) finalizeKEKRetirementTx(ctx context.Context, tx *sql.Tx, kekKeyI
 }
 
 // clusterKEKConvergence verifies that no active cluster heartbeat row
-// still loads kekKeyID (TP-IMP-0056/BR-095-02 scope refinement: only
-// READY_SERVING, DEGRADED, and MAINTENANCE_DRAINING nodes fence
-// retirement; STOPPED_TOMBSTONED rows are retained history (FND-014)
-// and must not block retirement forever). There is no staleness
-// exemption among active rows: a stale row listing the KEK blocks (it
-// may be a partitioned holder), and an unparseable loaded set fails
-// closed. Returns every active node ID whose heartbeat was verified
-// clean.
+// still loads kekKeyID (TP-IMP-0056/BR-095-02 scope refinement: every
+// state except STOPPED_TOMBSTONED fences retirement — SA Low-1
+// fail-closed direction; STOPPED_TOMBSTONED rows are retained history
+// (FND-014) and must not block retirement forever). There is no
+// staleness exemption among active rows: a stale row listing the KEK
+// blocks (it may be a partitioned holder), and an unparseable loaded
+// set fails closed. Returns every active node ID whose heartbeat was
+// verified clean.
 func (s *Store) clusterKEKConvergence(ctx context.Context, kekKeyID string) ([]string, error) {
 	verified := []string{}
 	err := s.withOperatorReadTx(ctx, func(q sqlQueryRowExecutor, _ port.Dialect) error {
 		rows, err := q.QueryContext(ctx, s.q(ctx, `
 			SELECT node_id, loaded_kek_ids_json, last_heartbeat_ms FROM cluster_nodes
-			WHERE state IN ('READY_SERVING', 'DEGRADED', 'MAINTENANCE_DRAINING')
+			WHERE state <> 'STOPPED_TOMBSTONED'
 			ORDER BY node_id ASC`))
 		if err != nil {
 			return fmt.Errorf("vault: read cluster nodes for kek convergence: %w", err)

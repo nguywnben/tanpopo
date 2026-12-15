@@ -248,30 +248,29 @@ func serveWithConfig(ctx context.Context, role, listen string, cfg serveRuntimeC
 			timer := time.NewTimer(preStopWait)
 			<-timer.C
 		}
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), drainTimeout)
-		defer cancel()
 		var shutdownErr error
 		// Ordered multi-listener drain (BR-098-02): workload listener
-		// completes first, then --admin-listen, then --metrics-listen.
+		// completes first, then --admin-listen, then --metrics-listen,
+		// each with its own fresh drain budget so the first server
+		// cannot starve the rest of the shutdown window.
 		// The STOPPED_TOMBSTONED row write happens in runtime cleanup.
-		if err := server.Shutdown(shutdownCtx); err != nil {
-			_ = server.Close()
-			shutdownErr = errors.Join(shutdownErr, err)
-		}
-		if adminServer != nil {
-			if aErr := adminServer.Shutdown(shutdownCtx); aErr != nil {
-				_ = adminServer.Close()
-				shutdownErr = errors.Join(shutdownErr, aErr)
+		shutdownOne := func(srv *http.Server) {
+			shutdownCtx, cancel := context.WithTimeout(context.Background(), drainTimeout)
+			defer cancel()
+			if err := srv.Shutdown(shutdownCtx); err != nil {
+				_ = srv.Close()
+				shutdownErr = errors.Join(shutdownErr, err)
 			}
+		}
+		shutdownOne(server)
+		if adminServer != nil {
+			shutdownOne(adminServer)
 			if aErr := <-adminDone; aErr != nil && !errors.Is(aErr, http.ErrServerClosed) {
 				shutdownErr = errors.Join(shutdownErr, aErr)
 			}
 		}
 		if metricsServer != nil {
-			if mErr := metricsServer.Shutdown(shutdownCtx); mErr != nil {
-				_ = metricsServer.Close()
-				shutdownErr = errors.Join(shutdownErr, mErr)
-			}
+			shutdownOne(metricsServer)
 		}
 		err := <-done
 		if errors.Is(err, http.ErrServerClosed) {
@@ -304,7 +303,7 @@ func resolvedAdminListen(cfg serveRuntimeConfig) string {
 // isWorkloadPlanePath reports Data Plane / workload mounts. In split
 // mode these paths are unmounted (bare 404) on --admin-listen.
 func isWorkloadPlanePath(p string) bool {
-	if p == "/metrics" || p == "/native" || p == "/mcp" {
+	if p == "/metrics" || p == "/native" || p == "/mcp" || p == "/v1" || p == "/a2a" {
 		return true
 	}
 	for _, prefix := range []string{"/v1/", "/native/", "/a2a/", "/.well-known/"} {
@@ -1234,6 +1233,10 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 		if vkClient != nil {
 			valkeyPinger = vkClient.Ping
 		}
+		if err := validateAdminServiceToken(os.Getenv("TANPOPO_ADMIN_TOKEN")); err != nil {
+			cleanup()
+			return nil, nil, nil, err
+		}
 		minDataPlaneNodes := 1
 		if rawMinDP := strings.TrimSpace(os.Getenv("TANPOPO_MIN_DATAPLANE_NODES")); rawMinDP != "" {
 			parsedMinDP, perr := strconv.Atoi(rawMinDP)
@@ -1602,6 +1605,22 @@ func writeWitnessAppliedSeq(path string, seq int64) error {
 	return os.Rename(tmp, path)
 }
 
+// minAdminServiceTokenLen is the startup strength floor for the static
+// Admin service token (SA Medium-1): a set-but-short operator token
+// fails boot instead of offering a brute-forceable OPERATOR credential.
+const minAdminServiceTokenLen = 32
+
+func validateAdminServiceToken(raw string) error {
+	token := strings.TrimSpace(raw)
+	if token == "" {
+		return nil
+	}
+	if len(token) < minAdminServiceTokenLen {
+		return fmt.Errorf("TANPOPO_ADMIN_TOKEN must be at least %d characters when set", minAdminServiceTokenLen)
+	}
+	return nil
+}
+
 // staticAdminTokenVerifier wires ServerConfig.TokenVerifier for the
 // documented TANPOPO_ADMIN_TOKEN remote-CLI credential (FND-012/DEF-004).
 // Unset token disables bearer auth entirely (fail-closed: the Admin
@@ -1900,6 +1919,12 @@ func startClusterNodeHeartbeat(
 		if strings.TrimSpace(adminListen) != "" {
 			adminListenArg = strings.TrimSpace(adminListen)
 		}
+		// State precedence (CR Critical): a locally signaled drain
+		// (excluded.state = MAINTENANCE_DRAINING) always wins; an
+		// externally set MAINTENANCE_DRAINING (Admin maintenance API)
+		// is preserved across heartbeat ticks until cleared through
+		// the API, which writes READY_SERVING back. STOPPED_TOMBSTONED
+		// stays terminal within the same incarnation (started_at_ms).
 		query := port.Rebind(dialect, `
 			INSERT INTO cluster_nodes (
 				node_id, role, state, listen_addr, admin_listen_addr, config_epoch, snapshot_age_ms,
@@ -1911,6 +1936,8 @@ func startClusterNodeHeartbeat(
 				state = CASE
 					WHEN cluster_nodes.state = 'STOPPED_TOMBSTONED' AND cluster_nodes.started_at_ms = excluded.started_at_ms
 					THEN cluster_nodes.state
+					WHEN cluster_nodes.state = 'MAINTENANCE_DRAINING' AND excluded.state <> 'MAINTENANCE_DRAINING'
+					THEN 'MAINTENANCE_DRAINING'
 					ELSE excluded.state
 				END,
 				listen_addr = excluded.listen_addr,

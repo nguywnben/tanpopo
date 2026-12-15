@@ -30,6 +30,7 @@ import (
 	"fmt"
 	"io"
 	"mime"
+	"net"
 	"net/http"
 	"net/netip"
 	"strings"
@@ -290,6 +291,8 @@ type Server struct {
 	valkeyPinger             func(ctx context.Context) error
 	dataPlaneHandler         http.Handler
 	retentionMu              sync.Mutex
+	bearerFailMu             sync.Mutex
+	bearerFailures           map[string]*bearerFailBucket
 	hostResolver             egress.HostResolver
 	blockedPorts             map[int]bool
 	offlineMode              bool
@@ -902,6 +905,69 @@ func writeErrorEnvelope(w http.ResponseWriter, r *http.Request, status int, code
 	})
 }
 
+// SA Medium-1: failed bearer attempts are throttled per client IP so
+// the static Admin service token cannot be brute-forced online.
+const (
+	bearerMaxFailures   = 10
+	bearerFailureWindow = time.Minute
+)
+
+type bearerFailBucket struct {
+	count     int
+	resetAtMs int64
+}
+
+func bearerClientIP(r *http.Request) string {
+	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil && host != "" {
+		return host
+	}
+	return strings.TrimSpace(r.RemoteAddr)
+}
+
+func (s *Server) bearerThrottled(r *http.Request) bool {
+	s.bearerFailMu.Lock()
+	defer s.bearerFailMu.Unlock()
+	if s.bearerFailures == nil {
+		return false
+	}
+	win, ok := s.bearerFailures[bearerClientIP(r)]
+	if !ok {
+		return false
+	}
+	if s.nowMs() >= win.resetAtMs {
+		delete(s.bearerFailures, bearerClientIP(r))
+		return false
+	}
+	return win.count >= bearerMaxFailures
+}
+
+func (s *Server) recordBearerFailure(r *http.Request) {
+	s.bearerFailMu.Lock()
+	defer s.bearerFailMu.Unlock()
+	if s.bearerFailures == nil {
+		s.bearerFailures = map[string]*bearerFailBucket{}
+	}
+	if len(s.bearerFailures) > 10000 {
+		s.bearerFailures = map[string]*bearerFailBucket{}
+	}
+	now := s.nowMs()
+	key := bearerClientIP(r)
+	win, ok := s.bearerFailures[key]
+	if !ok || now >= win.resetAtMs {
+		win = &bearerFailBucket{resetAtMs: now + bearerFailureWindow.Milliseconds()}
+		s.bearerFailures[key] = win
+	}
+	win.count++
+}
+
+func (s *Server) clearBearerFailures(r *http.Request) {
+	s.bearerFailMu.Lock()
+	defer s.bearerFailMu.Unlock()
+	if s.bearerFailures != nil {
+		delete(s.bearerFailures, bearerClientIP(r))
+	}
+}
+
 type authSessionContext struct {
 	Actor       *rbac.Actor
 	Email       string
@@ -928,11 +994,17 @@ func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) (*authSess
 			writeErrorEnvelope(w, r, http.StatusUnauthorized, "unauthenticated", "authentication_error", "invalid or unsupported bearer token", false, nil)
 			return nil, false
 		}
+		if s.bearerThrottled(r) {
+			writeErrorEnvelope(w, r, http.StatusTooManyRequests, "rate_limit_exceeded", "rate_limit_error", "too many failed bearer authentication attempts", true, nil)
+			return nil, false
+		}
 		actor, meta, err := s.tokenVerifier(r.Context(), rawToken)
 		if err != nil || actor == nil {
+			s.recordBearerFailure(r)
 			s.writeAuthError(w, r, err)
 			return nil, false
 		}
+		s.clearBearerFailures(r)
 		email := "service-account"
 		expMs := s.nowMs() + int64(time.Hour/time.Millisecond)
 		if meta != nil {

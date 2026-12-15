@@ -4167,7 +4167,7 @@ paths:
           application/json:
             schema:
               type: object
-              required: [check_kind, target_id]
+              description: Empty body runs the hermetic subsystem probe only; check_kind and target_id together run one targeted check.
               properties:
                 check_kind: { type: string, enum: [VIRTUAL_KEY, CONNECTION, ROUTE] }
                 target_id: { type: string }

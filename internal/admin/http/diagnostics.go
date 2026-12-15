@@ -14,6 +14,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -658,7 +659,7 @@ func (s *Server) handleUpdateRetentionSettings(w http.ResponseWriter, r *http.Re
 	}
 
 	s.retentionMu.Lock()
-	doc, current, lerr := s.loadRetentionDocLocked()
+	_, current, lerr := s.loadRetentionDocLocked()
 	if lerr != nil {
 		s.retentionMu.Unlock()
 		writeErrorEnvelope(w, r, http.StatusServiceUnavailable, "ops_backend_unavailable", "upstream_error", "retention settings are unreadable", true, nil)
@@ -678,15 +679,19 @@ func (s *Server) handleUpdateRetentionSettings(w http.ResponseWriter, r *http.Re
 	}
 	next.Version = current.Version + 1
 	next.UpdatedAtMs = s.nowMs()
-	doc["retention"] = map[string]any{
-		"trace_metadata_ttl_days":       next.TraceMetadataTTLDays,
-		"audit_ledger_ttl_days":         next.AuditLedgerTTLDays,
-		"debug_payload_capture_enabled": next.DebugPayloadCaptureEnabled,
-		"debug_payload_ttl_hours":       next.DebugPayloadTTLHours,
-		"version":                       next.Version,
-		"updated_at_ms":                 next.UpdatedAtMs,
+	// CR Required: edit the YAML node tree in place so unrelated keys,
+	// comments, order, and anchors survive the PUT (a map round-trip
+	// silently destroys them). Snapshot prior bytes first so an audit
+	// failure can restore the exact previous file (SA Medium-2): the
+	// response and the persisted state must always agree.
+	priorBytes, priorErr := os.ReadFile(s.configPath)
+	priorExisted := priorErr == nil
+	if priorErr != nil && !errors.Is(priorErr, os.ErrNotExist) {
+		s.retentionMu.Unlock()
+		writeErrorEnvelope(w, r, http.StatusServiceUnavailable, "ops_backend_unavailable", "upstream_error", "retention settings are unreadable", true, nil)
+		return
 	}
-	encoded, merr := yaml.Marshal(doc)
+	encoded, merr := upsertRetentionInYAML(priorBytes, next)
 	if merr != nil {
 		s.retentionMu.Unlock()
 		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed encoding retention settings", true, nil)
@@ -701,6 +706,13 @@ func (s *Server) handleUpdateRetentionSettings(w http.ResponseWriter, r *http.Re
 	if err := s.appendOpsAudit(r, sc.Actor.PrincipalID, "settings.retention_updated", "retention_settings", map[string]any{
 		"version": next.Version,
 	}); err != nil {
+		// Restore prior bytes so a reported failure never leaves a
+		// committed-but-unrecorded change live.
+		if priorExisted {
+			_ = writeConfigFileAtomic(s.configPath, priorBytes)
+		} else {
+			_ = os.Remove(s.configPath)
+		}
 		writeErrorEnvelope(w, r, http.StatusInternalServerError, "audit_failed", "upstream_error", "retention update could not be recorded", true, nil)
 		return
 	}
@@ -713,6 +725,75 @@ func (s *Server) handleUpdateRetentionSettings(w http.ResponseWriter, r *http.Re
 		"version":                       next.Version,
 		"updated_at_ms":                 next.UpdatedAtMs,
 	})
+}
+
+// upsertRetentionInYAML edits only the retention mapping inside the
+// existing YAML document node tree, preserving comments, key order,
+// anchors, and every unrelated key byte-for-byte at the node level.
+func upsertRetentionInYAML(prior []byte, next retentionSettings) ([]byte, error) {
+	var doc yaml.Node
+	if len(bytes.TrimSpace(prior)) > 0 {
+		if err := yaml.Unmarshal(prior, &doc); err != nil {
+			return nil, err
+		}
+	}
+	var root *yaml.Node
+	if doc.Kind == yaml.DocumentNode && len(doc.Content) > 0 {
+		root = doc.Content[0]
+	}
+	if root == nil {
+		doc = yaml.Node{Kind: yaml.DocumentNode}
+		root = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+		doc.Content = []*yaml.Node{root}
+	}
+	if root.Kind != yaml.MappingNode {
+		return nil, errors.New("config root is not a mapping")
+	}
+	retention := findYAMLMappingValue(root, "retention")
+	if retention == nil {
+		retention = &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+		root.Content = append(root.Content,
+			&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "retention"},
+			retention)
+	}
+	if retention.Kind != yaml.MappingNode {
+		retention.Kind = yaml.MappingNode
+		retention.Tag = "!!map"
+		retention.Value = ""
+		retention.Content = nil
+	}
+	setYAMLMappingValue(retention, "trace_metadata_ttl_days", next.TraceMetadataTTLDays)
+	setYAMLMappingValue(retention, "audit_ledger_ttl_days", next.AuditLedgerTTLDays)
+	setYAMLMappingValue(retention, "debug_payload_capture_enabled", next.DebugPayloadCaptureEnabled)
+	setYAMLMappingValue(retention, "debug_payload_ttl_hours", next.DebugPayloadTTLHours)
+	setYAMLMappingValue(retention, "version", next.Version)
+	setYAMLMappingValue(retention, "updated_at_ms", next.UpdatedAtMs)
+	return yaml.Marshal(&doc)
+}
+
+func findYAMLMappingValue(m *yaml.Node, key string) *yaml.Node {
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		if m.Content[i].Value == key {
+			return m.Content[i+1]
+		}
+	}
+	return nil
+}
+
+func setYAMLMappingValue(m *yaml.Node, key string, value any) {
+	var valueNode yaml.Node
+	_ = valueNode.Encode(value)
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		if m.Content[i].Value == key {
+			valueNode.HeadComment = m.Content[i+1].HeadComment
+			valueNode.LineComment = m.Content[i+1].LineComment
+			m.Content[i+1] = &valueNode
+			return
+		}
+	}
+	m.Content = append(m.Content,
+		&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: key},
+		&valueNode)
 }
 
 func writeConfigFileAtomic(path string, data []byte) error {
@@ -731,13 +812,28 @@ func writeConfigFileAtomic(path string, data []byte) error {
 		_ = tmp.Close()
 		return err
 	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmpName, path)
+	if err := os.Rename(tmpName, path); err != nil {
+		return err
+	}
+	// Sync the directory so the rename itself is durable.
+	dirFile, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = dirFile.Close() }()
+	return dirFile.Sync()
 }
 
 // --- Cluster-node maintenance (POST /admin/v1/ops/cluster-nodes/{nodeId}/maintenance) ---
+
+var errMaintenanceAudit = errors.New("maintenance audit append failed")
 
 type clusterNodeMaintenanceRequest struct {
 	Draining               *bool `json:"draining"`
@@ -768,13 +864,40 @@ func (s *Server) handleSetClusterNodeMaintenance(w http.ResponseWriter, r *http.
 	}
 	ctx := r.Context()
 	nowMs := s.nowMs()
+	// SA Medium-2 / CR Required: the maintenance audit row joins the
+	// mutation transaction, so response and persisted state can never
+	// disagree (a committed change is always recorded, a failed audit
+	// rolls the change back).
+	txAudit, txAuditOK := s.audit.(port.TxAuditSink)
+	if !txAuditOK {
+		writeErrorEnvelope(w, r, http.StatusInternalServerError, "audit_failed", "upstream_error", "maintenance change could not be recorded", true, nil)
+		return
+	}
 	var (
-		newState  string
-		updated   bool
-		nodeErr   error
-		conflict  string
-		conflictR any
+		newState    string
+		updated     bool
+		auditedInTx bool
+		nodeErr     error
+		conflict    string
+		conflictR   any
 	)
+	appendMaintenanceAuditTx := func(tx *sql.Tx, state string) error {
+		metadataJSON, merr := json.Marshal(map[string]any{
+			"draining": *req.Draining,
+			"state":    state,
+			"forced":   req.ForceMaintenanceOutage,
+		})
+		if merr != nil {
+			return merr
+		}
+		return txAudit.AppendTx(ctx, tx, port.AuditEvent{
+			CreatedAtMs: s.nowMs(), ActorKind: "PRINCIPAL",
+			ActorID: sc.Actor.PrincipalID, EntryPoint: port.AuditEntryPointAdminAPI,
+			RequestID: ptrOrNil(requestIDFromContext(r.Context())),
+			EventType: "ops.cluster_node_maintenance", TargetType: "instance_ops", TargetID: nodeID,
+			MetadataJSON: string(metadataJSON),
+		})
+	}
 	nodeErr = s.withOperatorTx(ctx, func(tx *sql.Tx) error {
 		var role, state string
 		var lastHeartbeatMs int64
@@ -799,9 +922,28 @@ func (s *Server) handleSetClusterNodeMaintenance(w http.ResponseWriter, r *http.
 			}
 			if isDP && effective == "READY_SERVING" {
 				var count int64
-				cerr := tx.QueryRowContext(ctx, s.rebind(`SELECT COUNT(*) FROM cluster_nodes WHERE role IN ('all', 'data-plane') AND state = 'READY_SERVING' AND last_heartbeat_ms >= ?`), nowMs-clusterNodeStaleThresholdMs).Scan(&count)
-				if cerr != nil {
-					return cerr
+				if s.dialect == port.DialectPostgres {
+					// Lock the live DP rows so two concurrent drains of
+					// the last two nodes cannot both pass the quorum
+					// guard (CR optional race). SQLite serializes writers.
+					lockRows, lerr := tx.QueryContext(ctx, s.rebind(`SELECT node_id FROM cluster_nodes WHERE role IN ('all', 'data-plane') AND state = 'READY_SERVING' AND last_heartbeat_ms >= ? ORDER BY node_id FOR UPDATE`), nowMs-clusterNodeStaleThresholdMs)
+					if lerr != nil {
+						return lerr
+					}
+					for lockRows.Next() {
+						count++
+					}
+					if cerr := lockRows.Close(); cerr != nil {
+						return cerr
+					}
+					if cerr := lockRows.Err(); cerr != nil {
+						return cerr
+					}
+				} else {
+					cerr := tx.QueryRowContext(ctx, s.rebind(`SELECT COUNT(*) FROM cluster_nodes WHERE role IN ('all', 'data-plane') AND state = 'READY_SERVING' AND last_heartbeat_ms >= ?`), nowMs-clusterNodeStaleThresholdMs).Scan(&count)
+					if cerr != nil {
+						return cerr
+					}
 				}
 				if count-1 == 0 && !req.ForceMaintenanceOutage {
 					conflict = "quorum_would_drop_to_zero"
@@ -812,6 +954,10 @@ func (s *Server) handleSetClusterNodeMaintenance(w http.ResponseWriter, r *http.
 			if _, uerr := tx.ExecContext(ctx, s.rebind(`UPDATE cluster_nodes SET state = 'MAINTENANCE_DRAINING' WHERE node_id = ?`), nodeID); uerr != nil {
 				return uerr
 			}
+			if aerr := appendMaintenanceAuditTx(tx, "MAINTENANCE_DRAINING"); aerr != nil {
+				return fmt.Errorf("%w: %w", errMaintenanceAudit, aerr)
+			}
+			auditedInTx = true
 			newState = "MAINTENANCE_DRAINING"
 			updated = true
 			return nil
@@ -823,6 +969,10 @@ func (s *Server) handleSetClusterNodeMaintenance(w http.ResponseWriter, r *http.
 			if _, uerr := tx.ExecContext(ctx, s.rebind(`UPDATE cluster_nodes SET state = 'READY_SERVING' WHERE node_id = ?`), nodeID); uerr != nil {
 				return uerr
 			}
+			if aerr := appendMaintenanceAuditTx(tx, "READY_SERVING"); aerr != nil {
+				return fmt.Errorf("%w: %w", errMaintenanceAudit, aerr)
+			}
+			auditedInTx = true
 			newState = "READY_SERVING"
 			updated = true
 		case "READY_SERVING", "DEGRADED", "PREFLIGHT", "RECONCILING", "WAN_PARTITIONED_AUTONOMOUS":
@@ -836,6 +986,10 @@ func (s *Server) handleSetClusterNodeMaintenance(w http.ResponseWriter, r *http.
 	})
 	if errors.Is(nodeErr, sql.ErrNoRows) {
 		writeErrorEnvelope(w, r, http.StatusNotFound, "resource_not_found", "not_found_error", "cluster node not found", false, nil)
+		return
+	}
+	if errors.Is(nodeErr, errMaintenanceAudit) {
+		writeErrorEnvelope(w, r, http.StatusInternalServerError, "audit_failed", "upstream_error", "maintenance change could not be recorded", true, nil)
 		return
 	}
 	if nodeErr != nil {
@@ -854,7 +1008,9 @@ func (s *Server) handleSetClusterNodeMaintenance(w http.ResponseWriter, r *http.
 		writeErrorEnvelope(w, r, http.StatusConflict, conflict, "conflict_error", msg, false, conflictR)
 		return
 	}
-	if updated {
+	if updated && !auditedInTx {
+		// Idempotent clear with no mutation: nothing to roll back, so
+		// the standalone audit append is coherent here.
 		if err := s.appendOpsAudit(r, sc.Actor.PrincipalID, "ops.cluster_node_maintenance", nodeID, map[string]any{
 			"draining": *req.Draining,
 			"state":    newState,
@@ -900,10 +1056,74 @@ func (d *dispatchResponseRecorder) Write(p []byte) (int, error) {
 		d.WriteHeader(http.StatusOK)
 	}
 	n, err := d.w.Write(p)
+	d.Flush()
+	return n, err
+}
+
+// Flush forwards to the underlying writer so Data Plane handlers that
+// assert http.Flusher (SSE streaming) behave correctly through the bridge.
+func (d *dispatchResponseRecorder) Flush() {
 	if f, ok := d.w.(http.Flusher); ok {
 		f.Flush()
 	}
-	return n, err
+}
+
+type boundPlaygroundKey struct {
+	KeyID string
+	OrgID string
+	Owner string
+}
+
+// resolvePlaygroundDispatchKey binds a presented playground key to the
+// caller (SA High-1): the SHA-256 digest must resolve to an ephemeral
+// playground row that is active, unrevoked, and unexpired. Tenant
+// callers additionally require key org == authorized org and key owner
+// == caller principal; operators derive the org from the key.
+// ok=false means reject with canonical 403 (no oracle detail leaked).
+func (s *Server) resolvePlaygroundDispatchKey(ctx context.Context, secret, principalID string, isOperator bool, authorizedOrg string) (boundPlaygroundKey, bool, error) {
+	digest := sha256.Sum256([]byte(secret))
+	defer clear(digest[:])
+	var bound boundPlaygroundKey
+	var state string
+	var owner sql.NullString
+	var expiresAtMs, revokedAtMs sql.NullInt64
+	found := false
+	err := s.withOperatorReadTx(ctx, func(q adminDBQuerier) error {
+		qerr := q.QueryRowContext(ctx, s.rebind(`
+			SELECT id, org_id, owner_principal_id, state, expires_at_ms, revoked_at_ms
+			FROM virtual_keys
+			WHERE active_key_hash = ? AND is_ephemeral_playground = `+port.BoolExpr(s.dialect, true)), digest[:]).Scan(
+			&bound.KeyID, &bound.OrgID, &owner, &state, &expiresAtMs, &revokedAtMs)
+		if errors.Is(qerr, sql.ErrNoRows) {
+			return nil
+		}
+		if qerr != nil {
+			return qerr
+		}
+		found = true
+		return nil
+	})
+	if err != nil {
+		return boundPlaygroundKey{}, false, err
+	}
+	if !found {
+		return boundPlaygroundKey{}, false, nil
+	}
+	if owner.Valid {
+		bound.Owner = owner.String
+	}
+	if state != "CREATED_ACTIVE" || revokedAtMs.Valid || !expiresAtMs.Valid || expiresAtMs.Int64 <= s.nowMs() {
+		return boundPlaygroundKey{}, false, nil
+	}
+	if !isOperator {
+		if bound.OrgID != authorizedOrg {
+			return boundPlaygroundKey{}, false, nil
+		}
+		if bound.Owner != "" && bound.Owner != principalID {
+			return boundPlaygroundKey{}, false, nil
+		}
+	}
+	return bound, true, nil
 }
 
 // handlePlaygroundDispatch invokes the in-process Data Plane handler
@@ -918,6 +1138,7 @@ func (s *Server) handlePlaygroundDispatch(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return
 	}
+	authorizedOrg := ""
 	if sc.IsOperator {
 		if !s.authorize(w, r, sc, rbac.ActionPlaygroundCreate, rbac.TargetScope{}) {
 			return
@@ -927,6 +1148,7 @@ func (s *Server) handlePlaygroundDispatch(w http.ResponseWriter, r *http.Request
 		if !ok {
 			return
 		}
+		authorizedOrg = resolved
 		if !s.authorize(w, r, sc, rbac.ActionPlaygroundCreate, rbac.TargetScope{OrgID: resolved}) {
 			return
 		}
@@ -969,6 +1191,31 @@ func (s *Server) handlePlaygroundDispatch(w http.ResponseWriter, r *http.Request
 	}
 	if !json.Valid(req.Body) {
 		writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request_payload", "invalid_request_error", "dispatch body must be valid JSON", false, nil)
+		return
+	}
+	// SA High-1: bind the presented key to this caller before any
+	// Data Plane invocation. Production, foreign-org, expired, or
+	// revoked keys never reach the handler.
+	boundKey, keyBound, bindErr := s.resolvePlaygroundDispatchKey(r.Context(), vkey, sc.Actor.PrincipalID, sc.IsOperator, authorizedOrg)
+	if bindErr != nil {
+		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed resolving playground key", true, nil)
+		return
+	}
+	if !keyBound {
+		writeErrorEnvelope(w, r, http.StatusForbidden, "playground_key_not_bound", "permission_error", "playground key is not an active ephemeral key bound to this caller", false, nil)
+		return
+	}
+	if sc.IsOperator {
+		authorizedOrg = boundKey.OrgID
+	}
+	// SA Low-2: audit every dispatch on the Admin plane (actor, org,
+	// target path — never the key secret).
+	if err := s.appendOpsAudit(r, sc.Actor.PrincipalID, "playground.dispatch", boundKey.KeyID, map[string]any{
+		"org_id":      authorizedOrg,
+		"target_path": parsed.Path,
+		"method":      method,
+	}); err != nil {
+		writeErrorEnvelope(w, r, http.StatusInternalServerError, "audit_failed", "upstream_error", "playground dispatch could not be recorded", true, nil)
 		return
 	}
 	dispatchURL := "http://tanpopo.internal" + parsed.Path

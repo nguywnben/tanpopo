@@ -9,16 +9,21 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nguywnben/tanpopo/internal/iam/rbac"
+	"github.com/nguywnben/tanpopo/internal/iam/vkey"
+	"github.com/nguywnben/tanpopo/internal/storage/port"
 	"gopkg.in/yaml.v3"
 )
 
@@ -459,20 +464,69 @@ func TestClusterOverallRollupTable(t *testing.T) {
 }
 
 func TestPlaygroundDispatchBridge(t *testing.T) {
-	h := newAdminTestHarness(t)
-	registerDiagnosticsOperator(t, h)
+	h := newPart2TestHarness(t, 20)
+	registerDiagnosticsOperator(t, h.adminTestHarness)
+	boot, ownerCookie := h.bootstrapOwner(t, "Dispatch Org", "dispatch-proj")
+	ctx := context.Background()
+	// Foreign org seeded directly (bootstrap token is single-use).
+	org2, err := h.st.Tenancy().CreateOrganization(ctx, port.CreateOrgParams{Slug: "dispatch-two", DisplayName: "Dispatch Two"})
+	if err != nil {
+		t.Fatalf("seed foreign org: %v", err)
+	}
+	proj2, err := h.st.Tenancy().CreateProject(ctx, org2.ID, port.CreateProjectParams{Slug: "dispatch-two-proj", DisplayName: "Dispatch Two Proj"})
+	if err != nil {
+		t.Fatalf("seed foreign project: %v", err)
+	}
+	env2, err := h.st.Tenancy().CreateEnvironment(ctx, org2.ID, proj2.ID, port.CreateEnvironmentParams{Slug: "prod"})
+	if err != nil {
+		t.Fatalf("seed foreign environment: %v", err)
+	}
+	nowMs := h.fk.Now().UTC().UnixMilli()
+	futureMs := nowMs + 600_000
 
-	// Unwired Data Plane handler answers 503, never a silent pass.
-	rec := h.doBearer(t, http.MethodPost, "/admin/v1/playground/dispatch", "tok_diag_operator", "", map[string]any{
-		"target_path": "/v1/models",
-		"body":        map[string]any{},
-	})
-	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "playground_unavailable") {
-		t.Fatalf("unwired dispatch code=%d body=%s want 503 playground_unavailable", rec.Code, rec.Body.String())
+	mintKey := func(orgID, projectID, envID, owner string, ephemeral bool, expiresMs int64) *vkey.CreatedVirtualKey {
+		t.Helper()
+		params := vkey.CreateParams{
+			OrgID: orgID, ProjectID: projectID, EnvID: envID,
+			Name: "dispatch-probe", IsEphemeralPlayground: ephemeral,
+			ActorID: owner,
+		}
+		if owner != "" {
+			params.OwnerPrincipalID = &owner
+		}
+		if expiresMs > 0 {
+			params.ExpiresAtMs = &expiresMs
+		}
+		created, err := h.vkeys.Create(ctx, params)
+		if err != nil {
+			t.Fatalf("mint dispatch key (org=%s ephemeral=%t): %v", orgID, ephemeral, err)
+		}
+		return created
+	}
+	ephemeralKey := mintKey(boot.OrgID, boot.ProjectID, boot.EnvID, boot.OwnerPrincipalID, true, futureMs)
+	productionKey := mintKey(boot.OrgID, boot.ProjectID, boot.EnvID, boot.OwnerPrincipalID, false, 0)
+	foreignKey := mintKey(org2.ID, proj2.ID, env2.ID, "", true, futureMs)
+	expiredKey := mintKey(boot.OrgID, boot.ProjectID, boot.EnvID, boot.OwnerPrincipalID, true, futureMs)
+	if _, err := h.st.RawDB().ExecContext(ctx, `UPDATE virtual_keys SET expires_at_ms = ? WHERE id = ?`, nowMs-1000, expiredKey.Summary.ID); err != nil {
+		t.Fatalf("expire key: %v", err)
+	}
+	revokedKey := mintKey(boot.OrgID, boot.ProjectID, boot.EnvID, boot.OwnerPrincipalID, true, futureMs)
+	if _, err := h.st.RawDB().ExecContext(ctx, `UPDATE virtual_keys SET revoked_at_ms = ?, state = 'REVOKED' WHERE id = ?`, nowMs, revokedKey.Summary.ID); err != nil {
+		t.Fatalf("revoke key: %v", err)
+	}
+	otherOwnerKey := mintKey(boot.OrgID, boot.ProjectID, boot.EnvID, boot.OwnerPrincipalID, true, futureMs)
+	const otherPrincipalID = "prc_dispatch_other"
+	if _, err := h.st.RawDB().ExecContext(ctx, `INSERT INTO principals (id, org_id, kind, email_or_sub, status, version, created_at_ms, updated_at_ms) VALUES (?, ?, 'HUMAN_LOCAL', 'other@example.test', 'ACTIVE', 1, ?, ?)`, otherPrincipalID, boot.OrgID, nowMs, nowMs); err != nil {
+		t.Fatalf("seed other principal: %v", err)
+	}
+	if _, err := h.st.RawDB().ExecContext(ctx, `UPDATE virtual_keys SET owner_principal_id = ? WHERE id = ?`, otherPrincipalID, otherOwnerKey.Summary.ID); err != nil {
+		t.Fatalf("reassign key owner: %v", err)
 	}
 
+	dispatchCalls := 0
 	var sawAuth, sawPath string
-	h.srv.dataPlaneHandler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	stub := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		dispatchCalls++
 		sawAuth = r.Header.Get("Authorization")
 		sawPath = r.URL.Path
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -484,29 +538,165 @@ func TestPlaygroundDispatchBridge(t *testing.T) {
 		_, _ = w.Write([]byte("data: chunk-2\n\n"))
 	})
 
-	req := httptest.NewRequest(http.MethodPost, "/admin/v1/playground/dispatch", strings.NewReader(`{"target_path":"/v1/chat/completions","method":"POST","body":{"model":"m1","messages":[]}}`))
-	req.Header.Set("Authorization", "Bearer tok_diag_operator")
-	req.Header.Set("X-Playground-VKey", "vk_tp_ephemeral_test")
-	req.Header.Set("Content-Type", "application/json")
-	dispatchRec := httptest.NewRecorder()
-	h.srv.ServeHTTP(dispatchRec, req)
-	if dispatchRec.Code != http.StatusOK {
-		t.Fatalf("dispatch code=%d body=%s", dispatchRec.Code, dispatchRec.Body.String())
-	}
-	if sawAuth != "Bearer vk_tp_ephemeral_test" {
-		t.Fatalf("dispatch Authorization=%q want ephemeral vkey bearer", sawAuth)
-	}
-	if sawPath != "/v1/chat/completions" {
-		t.Fatalf("dispatch path=%q want /v1/chat/completions", sawPath)
-	}
-	if !strings.Contains(dispatchRec.Body.String(), "chunk-1") || !strings.Contains(dispatchRec.Body.String(), "chunk-2") {
-		t.Fatalf("dispatch body=%q want streamed chunks", dispatchRec.Body.String())
+	dispatchAsOwner := func(secret string) *httptest.ResponseRecorder {
+		return h.doRaw(t, http.MethodPost, "/admin/v1/playground/dispatch", map[string]any{
+			"target_path": "/v1/chat/completions",
+			"method":      "POST",
+			"body":        map[string]any{"model": "m1", "messages": []any{}},
+		}, map[string]string{
+			"X-CSRF-Token":      boot.CSRFToken,
+			"X-Playground-VKey": secret,
+			"Content-Type":      "application/json",
+		}, []*http.Cookie{ownerCookie})
 	}
 
-	// Non-/v1/ targets and missing vkey are canonical 400s.
+	// Unwired Data Plane handler answers 503 playground_unavailable.
+	h.srv.dataPlaneHandler = nil
+	if unwired := dispatchAsOwner(ephemeralKey.SecretKey); unwired.Code != http.StatusServiceUnavailable || !strings.Contains(unwired.Body.String(), "playground_unavailable") {
+		t.Fatalf("unwired dispatch code=%d body=%s want 503 playground_unavailable", unwired.Code, unwired.Body.String())
+	}
+	h.srv.dataPlaneHandler = stub
+
+	// Positive: bound ephemeral key streams through, bearer forwarded.
+	rec := dispatchAsOwner(ephemeralKey.SecretKey)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("bound dispatch code=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if dispatchCalls != 1 || sawAuth != "Bearer "+ephemeralKey.SecretKey || sawPath != "/v1/chat/completions" {
+		t.Fatalf("dispatch forwarding wrong: calls=%d auth=%q path=%q", dispatchCalls, sawAuth, sawPath)
+	}
+	if !strings.Contains(rec.Body.String(), "chunk-1") || !strings.Contains(rec.Body.String(), "chunk-2") {
+		t.Fatalf("dispatch body=%q want streamed chunks", rec.Body.String())
+	}
+
+	// SA High-1 negatives for the operator session (bootstrap owner
+	// holds instance OPERATOR): production, expired, revoked, and
+	// unknown keys reject 403 and never reach the handler.
+	negatives := []struct {
+		name   string
+		secret string
+	}{
+		{"production key", productionKey.SecretKey},
+		{"expired ephemeral", expiredKey.SecretKey},
+		{"revoked ephemeral", revokedKey.SecretKey},
+		{"unknown secret", "vk_tp_never_minted_anywhere"},
+	}
+	for _, neg := range negatives {
+		before := dispatchCalls
+		negRec := dispatchAsOwner(neg.secret)
+		if negRec.Code != http.StatusForbidden || !strings.Contains(negRec.Body.String(), "playground_key_not_bound") {
+			t.Fatalf("%s dispatch code=%d body=%s want 403 playground_key_not_bound", neg.name, negRec.Code, negRec.Body.String())
+		}
+		if dispatchCalls != before {
+			t.Fatalf("%s dispatch reached Data Plane handler (calls %d -> %d)", neg.name, before, dispatchCalls)
+		}
+	}
+
+	// Operator presenting a foreign-org ephemeral key: the org derives
+	// from the key (SA-prescribed OPERATOR rule) and dispatch proceeds.
+	if foreignRec := dispatchAsOwner(foreignKey.SecretKey); foreignRec.Code != http.StatusOK {
+		t.Fatalf("operator foreign-org dispatch code=%d body=%s want 200 (org derived from key)", foreignRec.Code, foreignRec.Body.String())
+	}
+
+	// Non-operator DEVELOPER session: org + owner binding is enforced.
+	recMember := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/members", ownerCookie, boot.CSRFToken, "", map[string]any{
+		"email": "dev-dispatch@pg-test.local",
+		"roles": []string{"DEVELOPER"},
+	})
+	if recMember.Code != http.StatusCreated {
+		t.Fatalf("create developer member code=%d body=%s", recMember.Code, recMember.Body.String())
+	}
+	var memberResp struct {
+		ID string `json:"id"`
+	}
+	mustDecodeJSON(t, recMember.Body.Bytes(), &memberResp)
+	recTok := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/members/"+memberResp.ID+"/enrollment-token", ownerCookie, boot.CSRFToken, "", map[string]any{})
+	if recTok.Code != http.StatusCreated {
+		t.Fatalf("developer enrollment token code=%d body=%s", recTok.Code, recTok.Body.String())
+	}
+	var tokResp struct {
+		EnrollmentToken string `json:"enrollment_token"`
+	}
+	mustDecodeJSON(t, recTok.Body.Bytes(), &tokResp)
+	recEnroll := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/auth/enroll", nil, "", "", map[string]any{
+		"token":    tokResp.EnrollmentToken,
+		"password": "DevStrong#2026!",
+	})
+	if recEnroll.Code != http.StatusOK {
+		t.Fatalf("developer enroll code=%d body=%s", recEnroll.Code, recEnroll.Body.String())
+	}
+	recLoginDev := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/auth/login", nil, "", "", map[string]any{
+		"email":    "dev-dispatch@pg-test.local",
+		"password": "DevStrong#2026!",
+	})
+	if recLoginDev.Code != http.StatusOK {
+		t.Fatalf("developer login code=%d body=%s", recLoginDev.Code, recLoginDev.Body.String())
+	}
+	var devLoginResp struct {
+		CSRFToken string `json:"csrf_token"`
+	}
+	mustDecodeJSON(t, recLoginDev.Body.Bytes(), &devLoginResp)
+	devCookie := findCookie(t, recLoginDev.Result().Cookies(), "__Host-tanpopo_admin_session")
+
+	devKey := mintKey(boot.OrgID, boot.ProjectID, boot.EnvID, memberResp.ID, true, futureMs)
+	dispatchAsDev := func(secret string) *httptest.ResponseRecorder {
+		return h.doRaw(t, http.MethodPost, "/admin/v1/playground/dispatch", map[string]any{
+			"target_path": "/v1/chat/completions",
+			"method":      "POST",
+			"body":        map[string]any{"model": "m1", "messages": []any{}},
+		}, map[string]string{
+			"X-CSRF-Token":      devLoginResp.CSRFToken,
+			"X-Playground-VKey": secret,
+			"Content-Type":      "application/json",
+		}, []*http.Cookie{devCookie})
+	}
+	if devRec := dispatchAsDev(devKey.SecretKey); devRec.Code != http.StatusOK {
+		t.Fatalf("developer own-key dispatch code=%d body=%s want 200", devRec.Code, devRec.Body.String())
+	}
+	devNegatives := []struct {
+		name   string
+		secret string
+	}{
+		{"developer foreign-org ephemeral", foreignKey.SecretKey},
+		{"developer other-owner ephemeral", otherOwnerKey.SecretKey},
+		{"developer production key", productionKey.SecretKey},
+	}
+	for _, neg := range devNegatives {
+		before := dispatchCalls
+		negRec := dispatchAsDev(neg.secret)
+		if negRec.Code != http.StatusForbidden || !strings.Contains(negRec.Body.String(), "playground_key_not_bound") {
+			t.Fatalf("%s dispatch code=%d body=%s want 403 playground_key_not_bound", neg.name, negRec.Code, negRec.Body.String())
+		}
+		if dispatchCalls != before {
+			t.Fatalf("%s dispatch reached Data Plane handler (calls %d -> %d)", neg.name, before, dispatchCalls)
+		}
+	}
+
+	// Operator presenting a tenant ephemeral key: org derives from the
+	// key and the dispatch proceeds (audited under the key org).
+	opReq := httptest.NewRequest(http.MethodPost, "/admin/v1/playground/dispatch", strings.NewReader(`{"target_path":"/v1/models","body":{}}`))
+	opReq.Header.Set("Authorization", "Bearer tok_diag_operator")
+	opReq.Header.Set("X-Playground-VKey", ephemeralKey.SecretKey)
+	opReq.Header.Set("Content-Type", "application/json")
+	opRec := httptest.NewRecorder()
+	h.srv.ServeHTTP(opRec, opReq)
+	if opRec.Code != http.StatusOK {
+		t.Fatalf("operator bound dispatch code=%d body=%s", opRec.Code, opRec.Body.String())
+	}
+
+	// SA Low-2: every successful dispatch is audit-recorded.
+	var dispatchAudits int
+	if err := h.st.RawDB().QueryRowContext(ctx, `SELECT COUNT(*) FROM audit_events WHERE event_type = 'playground.dispatch'`).Scan(&dispatchAudits); err != nil {
+		t.Fatalf("query dispatch audit: %v", err)
+	}
+	if dispatchAudits < 2 {
+		t.Fatalf("expected >=2 playground.dispatch audit rows (tenant + operator), got %d", dispatchAudits)
+	}
+
+	// Envelope validation: absolute targets and missing vkey are 400s.
 	badReq := httptest.NewRequest(http.MethodPost, "/admin/v1/playground/dispatch", strings.NewReader(`{"target_path":"https://evil.example/v1/models","body":{}}`))
 	badReq.Header.Set("Authorization", "Bearer tok_diag_operator")
-	badReq.Header.Set("X-Playground-VKey", "vk_tp_ephemeral_test")
+	badReq.Header.Set("X-Playground-VKey", ephemeralKey.SecretKey)
 	badReq.Header.Set("Content-Type", "application/json")
 	badRec := httptest.NewRecorder()
 	h.srv.ServeHTTP(badRec, badReq)
@@ -520,5 +710,117 @@ func TestPlaygroundDispatchBridge(t *testing.T) {
 	h.srv.ServeHTTP(noKeyRec, noKeyReq)
 	if noKeyRec.Code != http.StatusBadRequest {
 		t.Fatalf("missing playground vkey code=%d want 400 body=%s", noKeyRec.Code, noKeyRec.Body.String())
+	}
+}
+
+// --- SA Medium-2 / CR Required: audit coherence ---------------------------
+
+type failingAuditSink struct{}
+
+func (failingAuditSink) Append(context.Context, port.AuditEvent) error {
+	return errors.New("audit sink unavailable")
+}
+
+type failingTxAuditSink struct{ inner port.AuditSink }
+
+func (f *failingTxAuditSink) Append(ctx context.Context, ev port.AuditEvent) error {
+	return f.inner.Append(ctx, ev)
+}
+
+func (f *failingTxAuditSink) AppendTx(context.Context, *sql.Tx, port.AuditEvent) error {
+	return errors.New("tx audit sink unavailable")
+}
+
+func TestRetentionPreservesUnrelatedYAMLAndRestoresOnAuditFailure(t *testing.T) {
+	h := newAdminTestHarness(t)
+	registerDiagnosticsOperator(t, h)
+	original := "# operator comment\ndata_dir: /var/lib/tanpopo\nunrelated:\n  nested: keep-me # inline note\nretention:\n  trace_metadata_ttl_days: 7 # old trace window\n"
+	if err := os.WriteFile(h.srv.configPath, []byte(original), 0o600); err != nil {
+		t.Fatalf("rewrite config fixture: %v", err)
+	}
+	validBody := map[string]any{
+		"trace_metadata_ttl_days":       21,
+		"audit_ledger_ttl_days":         365,
+		"debug_payload_capture_enabled": false,
+		"debug_payload_ttl_hours":       24,
+	}
+	rec := h.doBearer(t, http.MethodPut, "/admin/v1/settings/retention", "tok_diag_operator", `"v1"`, validBody)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("retention round-trip PUT code=%d body=%s", rec.Code, rec.Body.String())
+	}
+	rawCfg, err := os.ReadFile(h.srv.configPath)
+	if err != nil {
+		t.Fatalf("read config after PUT: %v", err)
+	}
+	for _, want := range []string{"# operator comment", "nested: keep-me", "trace_metadata_ttl_days: 21", "version: 2"} {
+		if !strings.Contains(string(rawCfg), want) {
+			t.Fatalf("round-trip lost %q; config:\n%s", want, string(rawCfg))
+		}
+	}
+
+	// Failing audit sink: PUT reports failure AND the file is restored
+	// to the exact prior bytes (response/state coherence).
+	priorBytes, _ := os.ReadFile(h.srv.configPath)
+	realAudit := h.srv.audit
+	h.srv.audit = failingAuditSink{}
+	defer func() { h.srv.audit = realAudit }()
+	rec = h.doBearer(t, http.MethodPut, "/admin/v1/settings/retention", "tok_diag_operator", `"v2"`, validBody)
+	if rec.Code != http.StatusInternalServerError || !strings.Contains(rec.Body.String(), "audit_failed") {
+		t.Fatalf("failing-audit retention PUT code=%d body=%s want 500 audit_failed", rec.Code, rec.Body.String())
+	}
+	restored, _ := os.ReadFile(h.srv.configPath)
+	if string(restored) != string(priorBytes) {
+		t.Fatalf("retention file not restored after audit failure:\n%s\nwant:\n%s", string(restored), string(priorBytes))
+	}
+}
+
+func TestMaintenanceAuditFailureRollsBack(t *testing.T) {
+	h := newAdminTestHarness(t)
+	registerDiagnosticsOperator(t, h)
+	nowMs := h.fk.Now().UTC().UnixMilli()
+	seedClusterNodeForDiag(t, h, "dp-audit-1", "data-plane", "READY_SERVING", nowMs)
+
+	realAudit := h.srv.audit
+	h.srv.audit = &failingTxAuditSink{inner: realAudit}
+	defer func() { h.srv.audit = realAudit }()
+
+	rec := h.doBearer(t, http.MethodPost, "/admin/v1/ops/cluster-nodes/dp-audit-1/maintenance", "tok_diag_operator", "", map[string]any{
+		"draining": true, "force_maintenance_outage": true,
+	})
+	if rec.Code != http.StatusInternalServerError || !strings.Contains(rec.Body.String(), "audit_failed") {
+		t.Fatalf("failing-audit maintenance code=%d body=%s want 500 audit_failed", rec.Code, rec.Body.String())
+	}
+	var state string
+	if err := h.st.RawDB().QueryRowContext(context.Background(), `SELECT state FROM cluster_nodes WHERE node_id = 'dp-audit-1'`).Scan(&state); err != nil {
+		t.Fatalf("read node state after rollback: %v", err)
+	}
+	if state != "READY_SERVING" {
+		t.Fatalf("maintenance mutation committed despite audit failure: state=%q want READY_SERVING", state)
+	}
+}
+
+func TestBearerFailureThrottle(t *testing.T) {
+	h := newAdminTestHarness(t)
+	registerDiagnosticsOperator(t, h)
+	for i := 0; i < bearerMaxFailures; i++ {
+		rec := h.doBearer(t, http.MethodGet, "/admin/v1/ops/cluster-status", "wrong-token", "", nil)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("failure %d code=%d want 401 body=%s", i+1, rec.Code, rec.Body.String())
+		}
+	}
+	rec := h.doBearer(t, http.MethodGet, "/admin/v1/ops/cluster-status", "wrong-token", "", nil)
+	if rec.Code != http.StatusTooManyRequests || !strings.Contains(rec.Body.String(), "rate_limit_exceeded") {
+		t.Fatalf("throttled code=%d body=%s want 429 rate_limit_exceeded", rec.Code, rec.Body.String())
+	}
+	// Even the correct token is throttled inside the window, then the
+	// window expiry restores access.
+	rec = h.doBearer(t, http.MethodGet, "/admin/v1/ops/cluster-status", "tok_diag_operator", "", nil)
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("correct token during throttle code=%d want 429 body=%s", rec.Code, rec.Body.String())
+	}
+	h.fk.Advance(time.Minute + time.Second)
+	rec = h.doBearer(t, http.MethodGet, "/admin/v1/ops/cluster-status", "tok_diag_operator", "", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("correct token after window code=%d want 200 body=%s", rec.Code, rec.Body.String())
 	}
 }

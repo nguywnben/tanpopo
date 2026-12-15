@@ -6399,8 +6399,8 @@ export interface operations {
             content: {
                 "application/json": {
                     /** @enum {string} */
-                    check_kind: "VIRTUAL_KEY" | "CONNECTION" | "ROUTE";
-                    target_id: string;
+                    check_kind?: "VIRTUAL_KEY" | "CONNECTION" | "ROUTE";
+                    target_id?: string;
                 };
             };
         };

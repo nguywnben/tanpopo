@@ -48,14 +48,17 @@ func (e *kekRingSkewError) Error() string {
 	return "kek ring skew: nodes still load retiring kek " + e.KekID + ": " + strings.Join(e.NodeIDs, ",")
 }
 
-// activeKEKSkewNodes lists READY_SERVING/DEGRADED/MAINTENANCE_DRAINING
-// nodes whose heartbeat-reported loaded KEK ring still contains kekID.
+// activeKEKSkewNodes lists every non-tombstoned node whose
+// heartbeat-reported loaded KEK ring still contains kekID. An
+// unparseable loaded set counts as skewed (fail-closed, SA Low-1):
+// the vault backstop stops retirement either way, but the named 409
+// must not silently miss a holder.
 func (s *Server) activeKEKSkewNodes(ctx context.Context, kekID string) ([]string, error) {
 	var skewed []string
 	err := s.withOperatorReadTx(ctx, func(q adminDBQuerier) error {
 		rows, qerr := q.QueryContext(ctx, s.rebind(`
 			SELECT node_id, loaded_kek_ids_json FROM cluster_nodes
-			WHERE state IN ('READY_SERVING', 'DEGRADED', 'MAINTENANCE_DRAINING')
+			WHERE state <> 'STOPPED_TOMBSTONED'
 			ORDER BY node_id ASC`))
 		if qerr != nil {
 			return qerr
@@ -78,7 +81,12 @@ func (s *Server) activeKEKSkewNodes(ctx context.Context, kekID string) ([]string
 			default:
 				return fmt.Errorf("unsupported loaded_kek_ids type %T", raw)
 			}
-			for _, id := range parseLoadedKEKIDsForStatus(rawBytes) {
+			ids, parseOK := parseLoadedKEKIDsStrict(rawBytes)
+			if !parseOK {
+				skewed = append(skewed, nodeID)
+				continue
+			}
+			for _, id := range ids {
 				if id == kekID {
 					skewed = append(skewed, nodeID)
 					break
