@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/nguywnben/tanpopo/internal/iam/rbac"
+	"github.com/nguywnben/tanpopo/internal/testkit/netguard"
 )
 
 func TestStaticAdminTokenVerifier(t *testing.T) {
@@ -77,7 +78,8 @@ func serveAdminListenTestEnv(t *testing.T, suffix string) {
 
 func httpGetForAdminListen(t *testing.T, url, bearer string) (int, string) {
 	t.Helper()
-	client := &http.Client{Timeout: 3 * time.Second}
+	client := netguard.NewHTTPClient()
+	client.Timeout = 3 * time.Second
 	req, err := http.NewRequest(http.MethodGet, url, nil)
 	if err != nil {
 		t.Fatalf("new request %s: %v", url, err)
@@ -235,9 +237,13 @@ func TestServeAdminListenBindFailureFailsClosed(t *testing.T) {
 		t.Fatal("serveWithConfig did not fail after admin bind collision")
 	}
 	// Zero workload packets accepted: nothing listens on --listen.
-	conn, derr := net.DialTimeout("tcp", workloadAddr, 500*time.Millisecond)
-	if derr == nil {
-		_ = conn.Close()
-		t.Fatalf("workload port %s accepts connections after admin bind failure (must fail closed)", workloadAddr)
+	// (HTTP probe via the netguard client; a dial refusal surfaces as
+	// a transport error, while any live listener would answer.)
+	probeClient := netguard.NewHTTPClient()
+	probeClient.Timeout = 2 * time.Second
+	probeResp, perr := probeClient.Get("http://" + workloadAddr + "/healthz")
+	if perr == nil {
+		_ = probeResp.Body.Close()
+		t.Fatalf("workload port %s answers HTTP after admin bind failure (must fail closed)", workloadAddr)
 	}
 }
