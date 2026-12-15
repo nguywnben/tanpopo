@@ -553,3 +553,19 @@ func TestVaultKEKHandlers_WitnessPublishInvariants(t *testing.T) {
 		t.Fatalf("phase D journal entries = %d, want still 1 (no duplicate on retry)", n)
 	}
 }
+
+// SA Medium-5 PG blocker regression: the audit-trail query must rebind
+// placeholders for PostgreSQL ($1), matching every neighboring raw query.
+// On PG the unrebound '?' form errored, breaking both already-retired
+// outcomes (fresh 410 and same-request retry 200).
+func TestVaultKEKHandlers_AuditQueryRebindsForPostgres(t *testing.T) {
+	srv := &Server{dialect: port.DialectPostgres}
+	got := srv.rebind(`SELECT metadata_json FROM audit_events WHERE target_id = ? AND event_type IN ('ops.kek_retired', 'ops.kek_retire_apply_started')`)
+	if !strings.Contains(got, "$1") || strings.Contains(got, "?") {
+		t.Fatalf("rebound query = %q, want $1 placeholders and no '?'", got)
+	}
+	sqliteSrv := &Server{dialect: port.DialectSQLite}
+	if got := sqliteSrv.rebind(`SELECT metadata_json FROM audit_events WHERE target_id = ?`); !strings.Contains(got, "?") {
+		t.Fatalf("sqlite rebind = %q, want '?' preserved", got)
+	}
+}

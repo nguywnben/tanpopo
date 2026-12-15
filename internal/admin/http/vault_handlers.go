@@ -171,7 +171,7 @@ func (s *Server) auditHasKEKRetireRequest(ctx context.Context, kekKeyID, changeR
 	}
 	found := false
 	err := s.withOperatorReadTx(ctx, func(q adminDBQuerier) error {
-		rows, err := q.QueryContext(ctx, `SELECT metadata_json FROM audit_events WHERE target_id = ? AND event_type IN ('ops.kek_retired', 'ops.kek_retire_apply_started')`, kekKeyID)
+		rows, err := q.QueryContext(ctx, s.rebind(`SELECT metadata_json FROM audit_events WHERE target_id = ? AND event_type IN ('ops.kek_retired', 'ops.kek_retire_apply_started')`), kekKeyID)
 		if err != nil {
 			return err
 		}
