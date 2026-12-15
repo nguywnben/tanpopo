@@ -135,15 +135,35 @@ func loadRoutesSQL(ctx context.Context, tx *sql.Tx) *RouteCatalogView {
 }
 
 func loadRoutesIntoSQL(ctx context.Context, tx *sql.Tx, cat *RouteCatalogView) {
+	loadRoutesFilteredSQL(ctx, tx, cat, "", false)
+}
+
+func loadRoutesForOrgIntoSQL(ctx context.Context, tx *sql.Tx, orgID string, cat *RouteCatalogView) {
+	loadRoutesFilteredSQL(ctx, tx, cat, orgID, true)
+}
+
+func loadRoutesFilteredSQL(ctx context.Context, tx *sql.Tx, cat *RouteCatalogView, orgID string, filterOrg bool) {
 	if cat.corruptErr != nil {
 		return
 	}
-	rows, err := tx.QueryContext(ctx, `
+	routesQuery := `
 		SELECT id, org_id, project_id, env_id, route_slug, strategy,
 		       max_failover_hops, required_region, version, created_at_ms, updated_at_ms
 		FROM route_policies
+	`
+	if filterOrg {
+		routesQuery += ` WHERE org_id = ?`
+	}
+	routesQuery += `
 		ORDER BY created_at_ms ASC, id ASC
-	`)
+	`
+	var rows *sql.Rows
+	var err error
+	if filterOrg {
+		rows, err = tx.QueryContext(ctx, routesQuery, orgID)
+	} else {
+		rows, err = tx.QueryContext(ctx, routesQuery)
+	}
 	if err != nil {
 		cat.corruptErr = fmt.Errorf("query route_policies: %w", err)
 		return
@@ -202,11 +222,22 @@ func loadRoutesIntoSQL(ctx context.Context, tx *sql.Tx, cat *RouteCatalogView) {
 	}
 	rows.Close()
 
-	tRows, err := tx.QueryContext(ctx, `
+	targetsQuery := `
 		SELECT org_id, route_id, deployment_id, priority_order, weight
 		FROM route_targets
+	`
+	if filterOrg {
+		targetsQuery += ` WHERE org_id = ?`
+	}
+	targetsQuery += `
 		ORDER BY route_id ASC, priority_order ASC, deployment_id ASC
-	`)
+	`
+	var tRows *sql.Rows
+	if filterOrg {
+		tRows, err = tx.QueryContext(ctx, targetsQuery, orgID)
+	} else {
+		tRows, err = tx.QueryContext(ctx, targetsQuery)
+	}
 	if err != nil {
 		cat.corruptErr = fmt.Errorf("query route_targets: %w", err)
 		return

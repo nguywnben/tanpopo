@@ -50,6 +50,12 @@ var (
 	ErrLockfileIntegrity = errors.New("installer: tanpopo.lock verification failed")
 	// ErrLockfileSyncFailed indicates SQLite committed the state transition but post-commit tanpopo.lock sync failed.
 	ErrLockfileSyncFailed = errors.New("installer: committed in database but tanpopo.lock sync failed")
+	// ErrQuarantinedDirectEnable is the canonical
+	// quarantined_direct_enable_forbidden (409) condition
+	// (TP-IMP-0053/DEF-082): a QUARANTINED installation must be explicitly
+	// unquarantined to INSTALLED_DISABLED before re-enabling; kill-switch
+	// clear alone never re-enables it.
+	ErrQuarantinedDirectEnable = errors.New("installer: quarantined installation must be unquarantined before enabling")
 )
 
 var validSM01Transitions = map[string]map[string]bool{
@@ -1898,6 +1904,9 @@ func (s *LifecycleService) EnableDisabledInstallation(ctx context.Context, insta
 	}
 	if rowData.version != expectedVersion {
 		return nil, port.ErrVersionConflict
+	}
+	if rowData.state == StateQuarantined {
+		return nil, fmt.Errorf("%w: installation %q is QUARANTINED", ErrQuarantinedDirectEnable, installationID)
 	}
 	if rowData.state != StateInstalledDisabled || !IsValidSM01Transition(rowData.state, StateEnabledActive) {
 		return nil, fmt.Errorf("%w: cannot enable installation from state %s", ErrInvalidStateTransition, rowData.state)

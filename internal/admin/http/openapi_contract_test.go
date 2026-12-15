@@ -441,6 +441,9 @@ func TestOpenAPIRouteAndPayloadConformancePart2(t *testing.T) {
 	// Verify all registered v0.2/v0.3 Control Plane routes and 100% OpenAPI conformance.
 	// TP-IMP-0052 adds the 3 frozen-target /admin/v1/vault/keks/* routes
 	// (108 -> 111); the legacy retire route remains as a 410 Gone stub (SA High-1).
+	// TP-IMP-0053 keeps the frozen-target /admin/v1/kill-switches surface
+	// (no alias routes: CONTRACT-COMPAT forbids operations absent from the
+	// frozen target).
 	const expectedRoutes = 111
 	if got := len(h.srv.Routes()); got != expectedRoutes {
 		t.Fatalf("expected %d registered Control Plane routes, got %d", expectedRoutes, got)

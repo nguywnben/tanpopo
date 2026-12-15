@@ -675,6 +675,19 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 	closeWebhookDispatcher = webhookDispatcher.Close
 	killSwitch, err := killswitch.NewRegistry(ctx, killswitch.RegistryConfig{
 		DB: db, Audit: auditLog, Streams: killswitch.NewStreamRegistry(),
+		// TP-IMP-0053/FND-008: immediate post-commit Valkey emergency
+		// broadcast; nil without Valkey (DB-epoch fallback still severs).
+		EmergencyBroadcast: func(pubCtx context.Context, ev killswitch.EmergencyEvent) error {
+			if vkClient == nil {
+				return nil
+			}
+			bg, cancel := context.WithTimeout(context.WithoutCancel(pubCtx), 2*time.Second)
+			defer cancel()
+			return vkcluster.PublishEmergency(bg, vkClient, vkcluster.EmergencyMessage{
+				Action: ev.Action, KillSwitchID: ev.KillSwitchID, Level: string(ev.Level),
+				TargetID: ev.TargetID, OrgID: ev.OrgID, TriggeredAtMs: ev.TriggeredAtMs,
+			})
+		},
 		RecordWebhookTx: func(ctx context.Context, tx *sql.Tx, orgID, projectID, eventKey, eventType string, payload []byte) error {
 			if orgID == "" {
 				var body struct {
@@ -696,6 +709,19 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 		return nil, nil, nil, fmt.Errorf("initialize kill switches: %w", err)
 	}
 	snaps.RegisterKillSwitchSync(killSwitch.RefreshFromDB)
+	// TP-IMP-0053/FND-008: peer pods sever streams on Valkey emergency
+	// broadcast without waiting for the DB poll; refresh is idempotent
+	// and the DB-epoch fallback covers missed broadcasts.
+	if vkClient != nil && !parseEnvBool("TANPOPO_DISABLE_VALKEY_PUBSUB", false) {
+		go func() {
+			_ = vkcluster.SubscribeEmergency(runtimeCtx, vkClient, func(vkcluster.EmergencyMessage) {
+				refreshCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				_ = killSwitch.RefreshFromDB(refreshCtx)
+				snaps.Notify()
+			})
+		}()
+	}
 	ledgerService, err = ledger.NewService(ledger.Config{
 		DB: db, Audit: auditLog,
 		AlertOutbox: func(ctx context.Context, tx *sql.Tx, ev ledger.AlertEvent) error {
@@ -797,6 +823,13 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 	blindBroker, err := broker.NewBlindBroker(broker.Config{
 		Resolver: brokerResolver, PolicyResolver: brokerResolver, Vault: vaultStore,
 		UnsealCap: brokerUnsealCap, Audit: auditLog, OAuthTokens: oauthService,
+		// TP-IMP-0053/ARCH-004: pooled transports fence on snapshot epoch.
+		EpochProvider: func() int64 {
+			if cur := snaps.Current(); cur != nil {
+				return cur.Epoch
+			}
+			return 0
+		},
 	})
 	if err != nil {
 		cleanup()

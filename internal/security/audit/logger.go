@@ -243,29 +243,15 @@ func (l *Logger) appendWithTx(ctx context.Context, tx *sql.Tx, ev port.AuditEven
 		}
 	}
 
-	// Read current chain tip (MAX seq_no + its entry_hash) inside this transaction.
-	var (
-		lastSeq  sql.NullInt64
-		lastHash sql.NullString
-	)
-	err = tx.QueryRowContext(ctx, port.Rebind(l.dialect, `
-		SELECT seq_no, entry_hash
-		FROM audit_events
-		WHERE chain_key = ?
-		ORDER BY seq_no DESC
-		LIMIT 1`),
-		chainKey,
-	).Scan(&lastSeq, &lastHash)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return fmt.Errorf("audit: read chain tip for %q: %w", chainKey, err)
+	// Read the current chain tip in O(1) from audit_chain_heads inside this
+	// transaction (TP-IMP-0053/FND-002); heads.go seeds legacy chains once.
+	tip, err := l.loadChainTipTx(ctx, tx, chainKey)
+	if err != nil {
+		return err
 	}
 
-	nextSeq := int64(1)
-	prevHash := GenesisHash(chainKey)
-	if lastSeq.Valid {
-		nextSeq = lastSeq.Int64 + 1
-		prevHash = lastHash.String
-	}
+	nextSeq := tip.seqNo + 1
+	prevHash := tip.entryHash
 
 	envelopeBytes, err := CanonicalEnvelopeBytes(normalized, parsedMeta)
 	if err != nil {
@@ -273,17 +259,53 @@ func (l *Logger) appendWithTx(ctx context.Context, tx *sql.Tx, ev port.AuditEven
 	}
 	entryHash := ComputeEntryHash(chainKey, nextSeq, prevHash, envelopeBytes)
 
-	if _, err := tx.ExecContext(ctx, port.Rebind(l.dialect, `
-		INSERT INTO audit_events (
-			id, created_at_ms, org_id, chain_key, seq_no,
-			actor_kind, actor_id, entry_point, event_type, target_type, target_id,
-			request_id, metadata_json, prev_hash, entry_hash
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
-		normalized.ID, normalized.CreatedAtMs, orgArg, chainKey, nextSeq,
-		normalized.ActorKind, normalized.ActorID, normalized.EntryPoint, normalized.EventType, normalized.TargetType, normalized.TargetID,
-		reqArg, string(canonMeta), prevHash, entryHash,
-	); err != nil {
-		return fmt.Errorf("audit: insert event into %q seq=%d: %w", chainKey, nextSeq, err)
+	insertEvent := func(seq int64, prev, hash string) error {
+		_, ierr := tx.ExecContext(ctx, port.Rebind(l.dialect, `
+			INSERT INTO audit_events (
+				id, created_at_ms, org_id, chain_key, seq_no,
+				actor_kind, actor_id, entry_point, event_type, target_type, target_id,
+				request_id, metadata_json, prev_hash, entry_hash
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
+			normalized.ID, normalized.CreatedAtMs, orgArg, chainKey, seq,
+			normalized.ActorKind, normalized.ActorID, normalized.EntryPoint, normalized.EventType, normalized.TargetType, normalized.TargetID,
+			reqArg, string(canonMeta), prev, hash,
+		)
+		return ierr
+	}
+	if ierr := insertEvent(nextSeq, prevHash, entryHash); ierr != nil {
+		// Self-heal a head row left behind by a writer that bypassed the
+		// logger (direct INSERT): resync from the events tip and retry
+		// once. PostgreSQL cannot retry inside an aborted transaction;
+		// there the per-chain advisory lock + head row make the fork
+		// unreachable for logger-mediated writers.
+		if !isAuditSeqUniqueErr(ierr) || l.dialect == port.DialectPostgres {
+			return fmt.Errorf("audit: insert event into %q seq=%d: %w", chainKey, nextSeq, ierr)
+		}
+		resynced, rerr := l.loadEventTipTx(ctx, tx, chainKey)
+		if rerr != nil {
+			return rerr
+		}
+		if resynced.seqNo < nextSeq {
+			return fmt.Errorf("audit: insert event into %q seq=%d: %w", chainKey, nextSeq, ierr)
+		}
+		nextSeq = resynced.seqNo + 1
+		prevHash = resynced.entryHash
+		tip.headsOK = tip.headsOK || resynced.seqNo > 0
+		entryHash = ComputeEntryHash(chainKey, nextSeq, prevHash, envelopeBytes)
+		if ierr := insertEvent(nextSeq, prevHash, entryHash); ierr != nil {
+			return fmt.Errorf("audit: insert event into %q seq=%d: %w", chainKey, nextSeq, ierr)
+		}
+		// Advance also repairs the stale head row to the true tip.
+		if tip.headsOK {
+			if _, uerr := tx.ExecContext(ctx, port.Rebind(l.dialect, `
+				UPDATE audit_chain_heads SET last_seq_no = ?, last_entry_hash = ?, updated_at_ms = ?
+				WHERE chain_key = ?`), resynced.seqNo, resynced.entryHash, l.nowMs(), chainKey); uerr != nil && !isMissingHeadsTableErr(uerr) && !isHeadsFKError(uerr) && !isHeadsRLSDenied(uerr) {
+				return fmt.Errorf("audit: resync chain head for %q: %w", chainKey, uerr)
+			}
+		}
+	}
+	if err := l.advanceChainHeadTx(ctx, tx, chainKey, tip, nextSeq, entryHash); err != nil {
+		return err
 	}
 	return nil
 }

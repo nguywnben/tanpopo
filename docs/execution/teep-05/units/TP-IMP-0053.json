@@ -21,26 +21,56 @@
     "TP-IMP-0051",
     "TP-IMP-0052"
   ],
-  "lifecycle_state": "AUTHORIZED_BLOCKED_ON_DEPS",
-  "attempt": 0,
-  "multica_issue_key": null,
-  "multica_issue_id": null,
-  "slice_branch": null,
-  "slice_pr_number": null,
-  "starting_checkpoint_sha": null,
-  "implementation_sha": null,
-  "qualified_sha": null,
-  "implementer_agent_id": null,
+  "lifecycle_state": "TECHNICALLY_ACCEPTED_DELEGATED",
+  "attempt": 1,
+  "multica_issue_key": "PAND-92",
+  "multica_issue_id": "01a2735e-a748-7bd2-95f4-f49051926f6c",
+  "slice_branch": "pand-tp-imp-0053",
+  "slice_pr_number": 60,
+  "starting_checkpoint_sha": "f77bc9e7cea6e1e910a1c773d92389560e44d98f",
+  "implementation_sha": "29b8515d354108a6b489ff52fba825f3780fd527",
+  "qualified_sha": "29b8515d354108a6b489ff52fba825f3780fd527",
+  "implementer_agent_id": "4e5d6e08-6e28-4c49-b17a-c10a8b58fb96",
   "writer_grant_id": null,
-  "verification_status": "NOT_STARTED",
-  "verification_evidence": [],
-  "independent_review_ids": [],
-  "path_refinements": [],
+  "verification_status": "PASS",
+  "verification_evidence": [
+    {
+      "kind": "QA_VERIFICATION",
+      "verdict": "PASS",
+      "reviewed_sha": "29b8515d354108a6b489ff52fba825f3780fd527",
+      "reviewer_agent_id": "68a835d6-e39f-4869-8190-bf9146aea8a0",
+      "multica_issue_key": "PAND-92",
+      "multica_comment_id": "01a279d5-0416-7266-a316-552ff20ea630",
+      "verdict_sha256": "552e8c9f50037feba1b9aba9f85df6f1e9b1490cf9557a3c1023ce6d17d05855"
+    }
+  ],
+  "independent_review_ids": [
+    "REV-TP-IMP-0053-CR",
+    "REV-TP-IMP-0053-SA"
+  ],
+  "path_refinements": [
+    {
+      "unit_id": "TP-IMP-0053",
+      "approved_by": "Tech Lead",
+      "reason": "TP-IMP-0053 slice-boundary refinements: (1) internal/security/egress/ssrf_dialer.go adds ContextControlHook so pooled broker transports (ARCH-004) can run per-request dial-time reauthorization without baking per-request closures into shared transports, plus MaxIdleConnsPerHost=32; (2) internal/admin/http/ops.go kill-switch handlers moved verbatim to owned internal/admin/http/killswitch_handlers.go (DTOs, trigger/list/clear, level mapping, affected-count); (3) internal/admin/http/extensions.go quarantine handler moved to killswitch_handlers.go and rewired to the single-TX killswitch.TriggerExtensionQuarantine (FND-008), and writeInstallerError maps ErrQuarantinedDirectEnable to canonical 409 quarantined_direct_enable_forbidden; (4) internal/admin/http/server.go route registrations reviewed for the moved handlers (handler symbols unchanged, no route delta: frozen-target /admin/v1/kill-switches surface retained per CONTRACT-COMPAT); (5) internal/admin/http/openapi_contract_test.go comment records the retained 111-route frozen surface (no alias operations added); (6) internal/admin/http/tenancy.go deletes audit_chain_heads rows during org teardown/finalize (FND-002 heads are FK-restricted to organizations; consequence of O(1) heads); (7) internal/extension/installer/lifecycle.go ErrQuarantinedDirectEnable sentinel on the direct-enable path (DEF-082 canonical error); (8) internal/extension/installer/quarantined_enable_test.go is the directly-imported test sibling pinning the sentinel; (9) internal/ops/backup/archive_restore_test.go seed deletes chain-head rows before simulating shredded-org deletion, mirroring production teardown. Tech Lead ratification requested on parent at PR open; acceptance binds the exact head SHA.",
+      "paths": [
+        "internal/security/egress/ssrf_dialer.go",
+        "internal/admin/http/ops.go",
+        "internal/admin/http/extensions.go",
+        "internal/admin/http/server.go",
+        "internal/admin/http/openapi_contract_test.go",
+        "internal/admin/http/tenancy.go",
+        "internal/extension/installer/lifecycle.go",
+        "internal/extension/installer/quarantined_enable_test.go",
+        "internal/ops/backup/archive_restore_test.go"
+      ]
+    }
+  ],
   "migration_refinements": [],
   "blocker_or_failure": null,
-  "acceptance_authority": null,
-  "accepted_by_role": null,
-  "accepted_comment_id": null,
+  "acceptance_authority": "DELEGATED_ENGINEERING_TEAM_DEC_105",
+  "accepted_by_role": "Tech Lead",
+  "accepted_comment_id": "01a279de-209c-7a57-97a2-1bda4f2f93a7",
   "founder_final_acceptance": false,
   "w6_production_runtime_certified": false,
   "feature_count": 1,
