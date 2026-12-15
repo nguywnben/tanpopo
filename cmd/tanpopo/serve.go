@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"crypto/ed25519"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -397,6 +398,31 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 				return writeWitnessAppliedSeq(appliedPath, e.Seq)
 			},
 		}
+	}
+	// TP-IMP-0052: bootstrap vault_kek_registry rows for the loaded ring
+	// (fail-soft at boot: handlers re-sync idempotently and retire/promote
+	// fail closed without rows, so a transient registry write error must
+	// not brick an otherwise serving node).
+	if err := vaultStore.SyncLoadedKEKRegistry(ctx); err != nil {
+		slog.Error("vault kek registry boot sync failed; lifecycle handlers will retry", "error", err)
+	}
+	// Optional witness signing identity for MASTER_KEK_RETIRED journal
+	// publication: TANPOPO_WITNESS_SIGNING_SEED (32-byte ed25519 seed,
+	// hex64/base64) + TANPOPO_WITNESS_KEY_ID (default wit_v1). Malformed
+	// seed material fails boot closed; unset disables publication.
+	var witnessSigner *tombstone.Signer
+	if rawSeed := strings.TrimSpace(os.Getenv("TANPOPO_WITNESS_SIGNING_SEED")); rawSeed != "" {
+		seed, serr := vault.ParseMasterKeyString(rawSeed)
+		if serr != nil {
+			closeKeys()
+			closeStore()
+			return nil, nil, nil, fmt.Errorf("parse TANPOPO_WITNESS_SIGNING_SEED: %w", serr)
+		}
+		witnessSigner = &tombstone.Signer{
+			KeyID:      envOr("TANPOPO_WITNESS_KEY_ID", "wit_v1"),
+			PrivateKey: ed25519.NewKeyFromSeed(seed),
+		}
+		clear(seed)
 	}
 	builtinCatalog, err := builtin.NewCatalog()
 	if err != nil {
@@ -1035,7 +1061,7 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 		}
 		adminServer, err := adminhttp.NewServer(adminhttp.ServerConfig{
 			Store: store, DB: db, Bootstrap: bootstrapManager, Auth: authService, VKeys: vkeys, Ledgers: ledgerService,
-			Vault: vaultStore, Snapshots: snaps, KillSwitch: killSwitch, Catalog: catalogRepo,
+			Vault: vaultStore, Witness: witnessVerifier, WitnessSigner: witnessSigner, Snapshots: snaps, KillSwitch: killSwitch, Catalog: catalogRepo,
 			Installer: installerService, MarketplaceCatalog: marketplaceCatalog,
 			LockfilePath: lockfile, ConfigPath: configPath,
 			ArchiveResolver: newRuntimeArchiveResolverWithBuiltins(archiveRoot, offlineMode, registryStore, vaultOCIRegistryCredentialResolver{db: db, vault: vaultStore, cap: brokerUnsealCap}, builtinCatalog, builtinSigner),

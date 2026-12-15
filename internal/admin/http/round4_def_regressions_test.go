@@ -468,7 +468,7 @@ func TestDEF072_ClusterNodesAndDR03KeyRetirementGate(t *testing.T) {
 	ctx := context.Background()
 	nowMs := h.fk.Now().UTC().UnixMilli()
 
-	// Stage kek_v2, promote active, and rewrap org DEKs from kek_v1 -> kek_v2.
+	// Stage kek_v2, promote active, and rewrap org DEKs from kek_part2_v1 -> kek_v2.
 	key2 := make([]byte, 32)
 	for i := range key2 {
 		key2[i] = byte(i + 1)
@@ -476,7 +476,7 @@ func TestDEF072_ClusterNodesAndDR03KeyRetirementGate(t *testing.T) {
 	if err := h.kek.RegisterKey("kek_v2", key2, true); err != nil {
 		t.Fatalf("RegisterKey kek_v2: %v", err)
 	}
-	if _, err := h.vault.RewrapAllOrgDEKs(ctx, "kek_v1", "kek_v2"); err != nil {
+	if _, err := h.vault.RewrapAllOrgDEKs(ctx, "kek_part2_v1", "kek_v2"); err != nil {
 		t.Fatalf("RewrapAllOrgDEKs: %v", err)
 	}
 
@@ -495,7 +495,7 @@ func TestDEF072_ClusterNodesAndDR03KeyRetirementGate(t *testing.T) {
 				node_id, role, listen_addr, config_epoch, snapshot_age_ms,
 				health, storage_engine, wal_bytes, loaded_kek_ids_json,
 				last_heartbeat_ms, started_at_ms
-			) VALUES (?, ?, ?, ?, 15, ?, 'sqlite_wal', 4096, '["kek_v1","kek_v2"]', ?, ?)
+			) VALUES (?, ?, ?, ?, 15, ?, 'sqlite_wal', 4096, '["kek_part2_v1","kek_v2"]', ?, ?)
 			ON CONFLICT(node_id) DO UPDATE SET
 				config_epoch = excluded.config_epoch,
 				health = excluded.health,
@@ -516,10 +516,12 @@ func TestDEF072_ClusterNodesAndDR03KeyRetirementGate(t *testing.T) {
 	}
 
 	recRetireLagging := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/ops/keys/retire", ownerCookie, boot.CSRFToken, "", map[string]any{
-		"key_id": "kek_v1",
+		"key_id": "kek_part2_v1",
 	})
-	if recRetireLagging.Code != http.StatusConflict || !strings.Contains(recRetireLagging.Body.String(), "cluster_node_sync_incomplete") {
-		t.Fatalf("DEF-072 expected 409 cluster_node_sync_incomplete while dp-node-1 lags, got %d body=%s", recRetireLagging.Code, recRetireLagging.Body.String())
+	// TP-IMP-0052: retirement now keys on loaded_kek_ids_json convergence
+	// (canonical cluster_nodes_not_converged), not epoch lag.
+	if recRetireLagging.Code != http.StatusConflict || !strings.Contains(recRetireLagging.Body.String(), "cluster_nodes_not_converged") {
+		t.Fatalf("DEF-072 expected 409 cluster_nodes_not_converged while dp-node-1 still loads kek_part2_v1, got %d body=%s", recRetireLagging.Code, recRetireLagging.Body.String())
 	}
 
 	// Stale node heartbeat (> 15s old) must also block KEK retirement and surface stale=true.
@@ -529,31 +531,37 @@ func TestDEF072_ClusterNodesAndDR03KeyRetirementGate(t *testing.T) {
 		t.Fatalf("DEF-072 expected cluster-status to surface stale=true, got %d body=%s", recStaleStatus.Code, recStaleStatus.Body.String())
 	}
 	recRetireStale := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/ops/keys/retire", ownerCookie, boot.CSRFToken, "", map[string]any{
-		"key_id": "kek_v1",
+		"key_id": "kek_part2_v1",
 	})
-	if recRetireStale.Code != http.StatusConflict || !strings.Contains(recRetireStale.Body.String(), "cluster_node_sync_incomplete") {
-		t.Fatalf("DEF-072 expected 409 cluster_node_sync_incomplete while dp-node-1 stale, got %d body=%s", recRetireStale.Code, recRetireStale.Body.String())
+	// Stale heartbeat still lists kek_part2_v1 (ON CONFLICT keeps loaded set):
+	// no staleness exemption — a partitioned holder blocks retirement.
+	if recRetireStale.Code != http.StatusConflict || !strings.Contains(recRetireStale.Body.String(), "cluster_nodes_not_converged") {
+		t.Fatalf("DEF-072 expected 409 cluster_nodes_not_converged while stale dp-node-1 still loads kek_part2_v1, got %d body=%s", recRetireStale.Code, recRetireStale.Body.String())
 	}
 
-	// Once all nodes are synchronized and healthy, retiring kek_v1 succeeds while kek_v2 remains active.
+	// Once every node's heartbeat proves kek_part2_v1 scrubbed (loaded set no
+	// longer lists it), retiring kek_part2_v1 succeeds while kek_v2 remains active.
 	insertNode("dp-node-1", "data-plane", currentEpoch, nowMs, "ok")
+	if _, err := h.st.RawDB().ExecContext(ctx, `UPDATE cluster_nodes SET loaded_kek_ids_json = '["kek_v2"]'`); err != nil {
+		t.Fatalf("scrub loaded_kek_ids_json: %v", err)
+	}
 	recRetireOK := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/ops/keys/retire", ownerCookie, boot.CSRFToken, "", map[string]any{
-		"key_id": "kek_v1",
+		"key_id": "kek_part2_v1",
 	})
 	if recRetireOK.Code != http.StatusOK {
-		t.Fatalf("DEF-072 expected 200 retiring kek_v1 after 100%% node sync, got %d body=%s", recRetireOK.Code, recRetireOK.Body.String())
+		t.Fatalf("DEF-072 expected 200 retiring kek_part2_v1 after 100%% node sync, got %d body=%s", recRetireOK.Code, recRetireOK.Body.String())
 	}
 	var retireResp struct {
 		RetiredKeyID  string   `json:"retired_key_id"`
 		VerifiedNodes []string `json:"verified_nodes"`
 	}
 	mustDecodeJSON(t, recRetireOK.Body.Bytes(), &retireResp)
-	if retireResp.RetiredKeyID != "kek_v1" || len(retireResp.VerifiedNodes) != 2 {
+	if retireResp.RetiredKeyID != "kek_part2_v1" || len(retireResp.VerifiedNodes) != 2 {
 		t.Fatalf("unexpected retire response: %+v", retireResp)
 	}
 	loaded := strings.Join(h.vault.LoadedKeyIDs(ctx), ",")
-	if strings.Contains(loaded, "kek_v1") || !strings.Contains(loaded, "kek_v2") {
-		t.Fatalf("expected kek_v1 retired and kek_v2 active, loaded=%q", loaded)
+	if strings.Contains(loaded, "kek_part2_v1") || !strings.Contains(loaded, "kek_v2") {
+		t.Fatalf("expected kek_part2_v1 retired and kek_v2 active, loaded=%q", loaded)
 	}
 }
 
@@ -856,5 +864,3 @@ func TestAuditRound4_UnquarantineOrgSwitchAndConnectionSecretKinds(t *testing.T)
 		}
 	}
 }
-
-

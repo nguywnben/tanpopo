@@ -56,6 +56,7 @@ import (
 	"github.com/nguywnben/tanpopo/internal/security/foureyes"
 	"github.com/nguywnben/tanpopo/internal/security/killswitch"
 	"github.com/nguywnben/tanpopo/internal/security/oauth"
+	"github.com/nguywnben/tanpopo/internal/security/tombstone"
 	"github.com/nguywnben/tanpopo/internal/security/vault"
 	"github.com/nguywnben/tanpopo/internal/storage/port"
 )
@@ -111,45 +112,47 @@ type rawDBProvider interface {
 
 // ServerConfig configures the Control Plane Admin HTTP server fail-closed.
 type ServerConfig struct {
-	Store                   port.Store
-	DB                      *sql.DB
-	Bootstrap               *bootstrap.Manager
-	Auth                    *auth.LocalService
-	OIDC                    *oidc.Provider
-	FourEyes                *foureyes.Service
-	VKeys                   *vkey.Service
-	Vault                   *vault.Store
-	Ledgers                 *ledger.Service
-	Snapshots               *snapshot.Manager
-	KillSwitch              *killswitch.Registry
-	Catalog                 *catalog.Repository
-	Installer               *installer.LifecycleService
-	Policies                *policyengine.Store
-	RouteResolver           *resolver.Resolver
-	Broker                  *broker.BlindHostCredentialBroker
-	OAuth                   *oauth.Service
-	A2ACoordinator          *a2a.TaskCoordinator
-	ProviderRuntime         extport.ProviderRuntime
-	ProviderRuntimeFactory  func(context.Context, string, string) (extport.ProviderRuntime, func(), error)
-	MarketplaceCatalog      []MarketplaceCatalogEntry
-	ArchiveResolver         ExtensionArchiveResolver
+	Store                    port.Store
+	DB                       *sql.DB
+	Bootstrap                *bootstrap.Manager
+	Auth                     *auth.LocalService
+	OIDC                     *oidc.Provider
+	FourEyes                 *foureyes.Service
+	VKeys                    *vkey.Service
+	Vault                    *vault.Store
+	Witness                  *tombstone.Verifier
+	WitnessSigner            *tombstone.Signer
+	Ledgers                  *ledger.Service
+	Snapshots                *snapshot.Manager
+	KillSwitch               *killswitch.Registry
+	Catalog                  *catalog.Repository
+	Installer                *installer.LifecycleService
+	Policies                 *policyengine.Store
+	RouteResolver            *resolver.Resolver
+	Broker                   *broker.BlindHostCredentialBroker
+	OAuth                    *oauth.Service
+	A2ACoordinator           *a2a.TaskCoordinator
+	ProviderRuntime          extport.ProviderRuntime
+	ProviderRuntimeFactory   func(context.Context, string, string) (extport.ProviderRuntime, func(), error)
+	MarketplaceCatalog       []MarketplaceCatalogEntry
+	ArchiveResolver          ExtensionArchiveResolver
 	WebhookEnqueue           WebhookEnqueue
 	OnConfigChange           func(context.Context, snapshot.ChangeEvent)
 	OnExtensionUnquarantined func(installationID string)
 	LockfilePath             string
-	ConfigPath              string
-	ProbeRateLimitPerMinute int
-	Audit                   port.AuditSink
-	NowMs                   func() int64
-	MaxRequestBodyBytes     int64
-	PaginationSecret        []byte
-	TokenVerifier           BearerTokenVerifier
-	HostResolver            egress.HostResolver
-	BlockedAdminPorts       []int
-	OfflineMode             bool
-	MultiOrgDisabled        bool
-	TrustedProxyCIDRs       []string
-	Version                 string
+	ConfigPath               string
+	ProbeRateLimitPerMinute  int
+	Audit                    port.AuditSink
+	NowMs                    func() int64
+	MaxRequestBodyBytes      int64
+	PaginationSecret         []byte
+	TokenVerifier            BearerTokenVerifier
+	HostResolver             egress.HostResolver
+	BlockedAdminPorts        []int
+	OfflineMode              bool
+	MultiOrgDisabled         bool
+	TrustedProxyCIDRs        []string
+	Version                  string
 }
 
 type routeEntry struct {
@@ -237,49 +240,51 @@ func (l *slidingWindowLimiter) Allow(key string, nowMs int64) bool {
 
 // Server serves /admin/v1/* Control Plane REST endpoints.
 type Server struct {
-	db                     *sql.DB
-	dialect                port.Dialect
-	storage                port.Store
-	bootstrap              *bootstrap.Manager
-	auth                   *auth.LocalService
-	oidc                   *oidc.Provider
-	fourEyes               *foureyes.Service
-	vkeys                  *vkey.Service
-	vault                  *vault.Store
-	ledgers                *ledger.Service
-	snapshots              *snapshot.Manager
-	killSwitch             *killswitch.Registry
-	catalog                *catalog.Repository
-	installer              *installer.LifecycleService
-	policies               *policyengine.Store
-	routeResolver          *resolver.Resolver
-	broker                 *broker.BlindHostCredentialBroker
-	oauth                  *oauth.Service
-	a2aCoordinator         *a2a.TaskCoordinator
-	providerRuntime        extport.ProviderRuntime
-	providerRuntimeFactory func(context.Context, string, string) (extport.ProviderRuntime, func(), error)
-	marketplace            []MarketplaceCatalogEntry
-	archiveResolver        ExtensionArchiveResolver
+	db                       *sql.DB
+	dialect                  port.Dialect
+	storage                  port.Store
+	bootstrap                *bootstrap.Manager
+	auth                     *auth.LocalService
+	oidc                     *oidc.Provider
+	fourEyes                 *foureyes.Service
+	vkeys                    *vkey.Service
+	vault                    *vault.Store
+	witnessVerifier          *tombstone.Verifier
+	witnessSigner            *tombstone.Signer
+	ledgers                  *ledger.Service
+	snapshots                *snapshot.Manager
+	killSwitch               *killswitch.Registry
+	catalog                  *catalog.Repository
+	installer                *installer.LifecycleService
+	policies                 *policyengine.Store
+	routeResolver            *resolver.Resolver
+	broker                   *broker.BlindHostCredentialBroker
+	oauth                    *oauth.Service
+	a2aCoordinator           *a2a.TaskCoordinator
+	providerRuntime          extport.ProviderRuntime
+	providerRuntimeFactory   func(context.Context, string, string) (extport.ProviderRuntime, func(), error)
+	marketplace              []MarketplaceCatalogEntry
+	archiveResolver          ExtensionArchiveResolver
 	webhookEnqueue           WebhookEnqueue
 	onConfigChange           func(context.Context, snapshot.ChangeEvent)
 	onExtensionUnquarantined func(installationID string)
 	lockfilePath             string
-	configPath             string
-	probeLimiter           *slidingWindowLimiter
-	audit                  port.AuditSink
-	txAudit                port.TxAuditSink
-	nowMs                  func() int64
-	maxBodyBytes           int64
-	cursorSecret           []byte
-	tokenVerifier          BearerTokenVerifier
-	hostResolver           egress.HostResolver
-	blockedPorts           map[int]bool
-	offlineMode            bool
-	multiOrgDisabled       bool
-	trustedProxyCIDRs      []netip.Prefix
-	version                string
-	quarantineMu           sync.Mutex
-	orgErasureMu           sync.Mutex
+	configPath               string
+	probeLimiter             *slidingWindowLimiter
+	audit                    port.AuditSink
+	txAudit                  port.TxAuditSink
+	nowMs                    func() int64
+	maxBodyBytes             int64
+	cursorSecret             []byte
+	tokenVerifier            BearerTokenVerifier
+	hostResolver             egress.HostResolver
+	blockedPorts             map[int]bool
+	offlineMode              bool
+	multiOrgDisabled         bool
+	trustedProxyCIDRs        []netip.Prefix
+	version                  string
+	quarantineMu             sync.Mutex
+	orgErasureMu             sync.Mutex
 
 	routes  []routeEntry
 	handler http.Handler
@@ -428,47 +433,49 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 	}
 
 	s := &Server{
-		db:                     db,
-		dialect:                port.DetectDialect(context.Background(), db),
-		storage:                cfg.Store,
-		bootstrap:              cfg.Bootstrap,
-		auth:                   cfg.Auth,
-		oidc:                   cfg.OIDC,
-		fourEyes:               fourEyesSvc,
-		vkeys:                  cfg.VKeys,
-		vault:                  cfg.Vault,
-		ledgers:                ledgerSvc,
-		snapshots:              cfg.Snapshots,
-		killSwitch:             cfg.KillSwitch,
-		catalog:                catalogRepo,
-		installer:              cfg.Installer,
-		policies:               policyStore,
-		routeResolver:          routeResolver,
-		broker:                 cfg.Broker,
-		oauth:                  cfg.OAuth,
-		a2aCoordinator:         cfg.A2ACoordinator,
-		providerRuntime:        cfg.ProviderRuntime,
-		providerRuntimeFactory: cfg.ProviderRuntimeFactory,
-		marketplace:            marketplace,
-		archiveResolver:        cfg.ArchiveResolver,
+		db:                       db,
+		dialect:                  port.DetectDialect(context.Background(), db),
+		storage:                  cfg.Store,
+		bootstrap:                cfg.Bootstrap,
+		auth:                     cfg.Auth,
+		oidc:                     cfg.OIDC,
+		fourEyes:                 fourEyesSvc,
+		vkeys:                    cfg.VKeys,
+		vault:                    cfg.Vault,
+		witnessVerifier:          cfg.Witness,
+		witnessSigner:            cfg.WitnessSigner,
+		ledgers:                  ledgerSvc,
+		snapshots:                cfg.Snapshots,
+		killSwitch:               cfg.KillSwitch,
+		catalog:                  catalogRepo,
+		installer:                cfg.Installer,
+		policies:                 policyStore,
+		routeResolver:            routeResolver,
+		broker:                   cfg.Broker,
+		oauth:                    cfg.OAuth,
+		a2aCoordinator:           cfg.A2ACoordinator,
+		providerRuntime:          cfg.ProviderRuntime,
+		providerRuntimeFactory:   cfg.ProviderRuntimeFactory,
+		marketplace:              marketplace,
+		archiveResolver:          cfg.ArchiveResolver,
 		webhookEnqueue:           cfg.WebhookEnqueue,
 		onConfigChange:           cfg.OnConfigChange,
 		onExtensionUnquarantined: cfg.OnExtensionUnquarantined,
 		lockfilePath:             strings.TrimSpace(cfg.LockfilePath),
-		configPath:             strings.TrimSpace(cfg.ConfigPath),
-		probeLimiter:           newSlidingWindowLimiter(cfg.ProbeRateLimitPerMinute, time.Minute),
-		audit:                  auditSink,
-		txAudit:                txAudit,
-		nowMs:                  nowFn,
-		maxBodyBytes:           maxBody,
-		cursorSecret:           cursorSecret,
-		tokenVerifier:          cfg.TokenVerifier,
-		hostResolver:           hostResolver,
-		blockedPorts:           blockedPorts,
-		offlineMode:            cfg.OfflineMode,
-		multiOrgDisabled:       cfg.MultiOrgDisabled,
-		trustedProxyCIDRs:      trustedProxies,
-		version:                version,
+		configPath:               strings.TrimSpace(cfg.ConfigPath),
+		probeLimiter:             newSlidingWindowLimiter(cfg.ProbeRateLimitPerMinute, time.Minute),
+		audit:                    auditSink,
+		txAudit:                  txAudit,
+		nowMs:                    nowFn,
+		maxBodyBytes:             maxBody,
+		cursorSecret:             cursorSecret,
+		tokenVerifier:            cfg.TokenVerifier,
+		hostResolver:             hostResolver,
+		blockedPorts:             blockedPorts,
+		offlineMode:              cfg.OfflineMode,
+		multiOrgDisabled:         cfg.MultiOrgDisabled,
+		trustedProxyCIDRs:        trustedProxies,
+		version:                  version,
 	}
 	if s.installer != nil && s.catalog != nil {
 		s.installer.SetSyncAdaptersTx(s.catalog.SyncExtensionProviderAdaptersTx)
@@ -605,6 +612,9 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		{Method: http.MethodGet, Path: "/admin/v1/ops/cluster-status", Action: rbac.ActionOpsRead, Handler: s.handleGetClusterOpsStatus},
 		{Method: http.MethodPost, Path: "/admin/v1/ops/backups", Action: rbac.ActionOpsWrite, Handler: s.handleCreateEncryptedBackup},
 		{Method: http.MethodPost, Path: "/admin/v1/ops/keys/retire", Action: rbac.ActionOpsWrite, Handler: s.handleRetireMasterKEK},
+		{Method: http.MethodGet, Path: "/admin/v1/ops/vault/keks", Action: rbac.ActionOpsRead, Handler: s.handleListVaultKEKs},
+		{Method: http.MethodPost, Path: "/admin/v1/ops/vault/rewrap", Action: rbac.ActionOpsWrite, Handler: s.handleVaultKEKRewrap},
+		{Method: http.MethodPost, Path: "/admin/v1/ops/vault/keks/{kekId}/retire", Action: rbac.ActionOpsWrite, Handler: s.handleRetireVaultKEK},
 		{Method: http.MethodPost, Path: "/admin/v1/ops/upgrades/preflight", Action: rbac.ActionOpsWrite, Handler: s.handleRunUpgradePreflight},
 		{Method: http.MethodPost, Path: "/admin/v1/playground/sessions", Action: rbac.ActionPlaygroundCreate, Handler: s.handleCreatePlaygroundSession},
 	}

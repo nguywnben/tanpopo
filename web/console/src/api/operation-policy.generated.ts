@@ -440,6 +440,18 @@ export const operationPolicy = {
     "csrf": true,
     "ifMatch": false
   },
+  "GET /admin/v1/ops/vault/keks": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "POST /admin/v1/ops/vault/rewrap": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "POST /admin/v1/ops/vault/keks/{kekId}/retire": {
+    "csrf": true,
+    "ifMatch": false
+  },
   "POST /admin/v1/ops/upgrades/preflight": {
     "csrf": true,
     "ifMatch": false
