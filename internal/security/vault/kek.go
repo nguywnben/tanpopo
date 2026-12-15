@@ -507,6 +507,15 @@ func orgDEKWrapAAD(kekKeyID, orgID string, dekVersion int64) ([]byte, error) {
 	return []byte(fmt.Sprintf("tanpopo:v1:org-dek:%s:%s:%d", kekKeyID, orgID, dekVersion)), nil
 }
 
+// gcmTagSizeBytes is the AES-GCM authentication tag length appended by Seal.
+const gcmTagSizeBytes = 16
+
+// sealAESGCM seals with cipher.NewGCMWithRandomNonce (ADR-CAND-16 §4.2,
+// TP-IMP-0052): the crypto module generates the 96-bit SP 800-38D nonce and
+// prepends it to the ciphertext, which keeps the seal legal under
+// GODEBUG=fips140=only (caller-supplied IVs are rejected there). The stored
+// nonce column duplicates the embedded nonce so existing (nonce, ciphertext)
+// storage shapes and v1 readers keep working unchanged.
 func sealAESGCM(key, aad, plaintext []byte) ([]byte, []byte, error) {
 	if err := validate256BitKey(key); err != nil {
 		return nil, nil, err
@@ -515,19 +524,12 @@ func sealAESGCM(key, aad, plaintext []byte) ([]byte, []byte, error) {
 	if err != nil {
 		return nil, nil, fmt.Errorf("vault: init AES cipher: %w", err)
 	}
-	aead, err := cipher.NewGCM(block)
+	aead, err := cipher.NewGCMWithRandomNonce(block)
 	if err != nil {
 		return nil, nil, fmt.Errorf("vault: init GCM: %w", err)
 	}
-	nonce := make([]byte, NonceSizeBytes)
-	if _, err := rand.Read(nonce); err != nil {
-		return nil, nil, fmt.Errorf("vault: generate nonce: %w", err)
-	}
-	var zeroNonce [NonceSizeBytes]byte
-	if subtle.ConstantTimeCompare(nonce, zeroNonce[:]) == 1 {
-		return nil, nil, errors.New("vault: degenerate zero nonce generated")
-	}
-	ct := aead.Seal(nil, nonce, plaintext, aad)
+	ct := aead.Seal(nil, nil, plaintext, aad)
+	nonce := append([]byte(nil), ct[:NonceSizeBytes]...)
 	return nonce, ct, nil
 }
 
@@ -535,12 +537,34 @@ func openAESGCM(key, aad, nonce, ciphertext []byte) ([]byte, error) {
 	if err := validate256BitKey(key); err != nil {
 		return nil, err
 	}
-	if len(nonce) != NonceSizeBytes || len(ciphertext) == 0 {
+	if len(ciphertext) == 0 {
 		return nil, fmt.Errorf("%w: invalid nonce/ciphertext length", ErrDecryptionFailed)
 	}
 	block, err := aes.NewCipher(key)
 	if err != nil {
 		return nil, fmt.Errorf("vault: init AES cipher: %w", err)
+	}
+	// V2 rows written by sealAESGCM carry the module nonce both as the
+	// ciphertext prefix and in the nonce column. A prefix/column match is
+	// unambiguous (2^-96 collision) and selects the random-nonce reader;
+	// any authentication failure there is terminal (no v1 downgrade trial).
+	if len(nonce) == NonceSizeBytes && len(ciphertext) >= NonceSizeBytes+gcmTagSizeBytes &&
+		subtle.ConstantTimeCompare(nonce, ciphertext[:NonceSizeBytes]) == 1 {
+		aead, err := cipher.NewGCMWithRandomNonce(block)
+		if err != nil {
+			return nil, fmt.Errorf("vault: init GCM: %w", err)
+		}
+		pt, err := aead.Open(nil, nil, ciphertext, aad)
+		if err != nil {
+			// Never expose key bytes or plaintext fragments in decryption error messages (NEG-3).
+			return nil, fmt.Errorf("%w: %v", ErrDecryptionFailed, err)
+		}
+		return pt, nil
+	}
+	// Legacy v1 rows (explicit nonce column, ciphertext without prefix)
+	// remain readable for seamless RC9 upgrade (ADR-CAND-16 §4.2).
+	if len(nonce) != NonceSizeBytes {
+		return nil, fmt.Errorf("%w: invalid nonce/ciphertext length", ErrDecryptionFailed)
 	}
 	aead, err := cipher.NewGCM(block)
 	if err != nil {

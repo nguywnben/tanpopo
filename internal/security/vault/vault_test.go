@@ -124,7 +124,10 @@ func TestArchiveKeyWrapUnwrapAndFailures(t *testing.T) {
 	if err != nil {
 		t.Fatalf("WrapArchiveKey: %v", err)
 	}
-	if keyID != "kek_v1" || len(nonce) != NonceSizeBytes || len(ciphertext) != KeySizeBytes+16 {
+	// TP-IMP-0052 v2 random-nonce format: ciphertext embeds the 12-byte
+	// module nonce prefix (nonce column duplicates it); legacy v1 rows
+	// (KeySizeBytes+16) remain readable via openAESGCM dual-read.
+	if keyID != "kek_v1" || len(nonce) != NonceSizeBytes || len(ciphertext) != KeySizeBytes+NonceSizeBytes+16 || !bytes.Equal(ciphertext[:NonceSizeBytes], nonce) {
 		t.Fatalf("unexpected wrapped archive key shape: keyID=%q nonce=%d ciphertext=%d", keyID, len(nonce), len(ciphertext))
 	}
 	opened, err := env.vault.UnwrapArchiveKey(ctx, keyID, nonce, ciphertext)
