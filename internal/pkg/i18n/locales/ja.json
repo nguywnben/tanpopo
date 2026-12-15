@@ -17,6 +17,7 @@
   "cli.serve.short": "単一バイナリから Tanpopo サービスを起動",
   "cli.serve.flag.role": "サービスロール (all|data-plane|control-plane)",
   "cli.serve.flag.listen": "HTTP リッスンアドレス（既定 127.0.0.1:8080）",
+  "cli.serve.flag.admin_listen": "管理プレーン (プレーン4) の HTTP リッスンアドレス。空欄の場合は --listen 上で Admin を提供 (TANPOPO_ADMIN_LISTEN_ADDR)",
   "cli.serve.err.invalid_role": "無効な --role {{role}} です。all、data-plane、または control-plane を指定してください。",
   "cli.serve.err.invalid_drain": "ドレインタイムアウト設定が無効です。TANPOPO_DRAIN_TIMEOUT（0s〜300s）を確認してください。",
   "cli.serve.err.failed": "Tanpopo サーバーの起動に失敗しました",

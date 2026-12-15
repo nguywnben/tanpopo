@@ -416,6 +416,10 @@ export const operationPolicy = {
     "csrf": true,
     "ifMatch": false
   },
+  "POST /admin/v1/playground/dispatch": {
+    "csrf": true,
+    "ifMatch": false
+  },
   "GET /admin/v1/openapi.json": {
     "csrf": false,
     "ifMatch": false
@@ -430,6 +434,10 @@ export const operationPolicy = {
   },
   "GET /admin/v1/ops/cluster-status": {
     "csrf": false,
+    "ifMatch": false
+  },
+  "POST /admin/v1/ops/cluster-nodes/{nodeId}/maintenance": {
+    "csrf": true,
     "ifMatch": false
   },
   "POST /admin/v1/ops/backups": {

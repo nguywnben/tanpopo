@@ -12,6 +12,8 @@ import {
   runUpgradePreflight,
   updateWebhook,
 } from '../../api/managementClient';
+import {api, apiError} from '../../api/client';
+import {PermissionBoundary} from '../../ui/patterns';
 import type {components} from '../../api/generated';
 import {useI18n} from '../../i18n/I18nProvider';
 import {useRouter} from '../../router/RouterContext';
@@ -38,6 +40,32 @@ type AuditEvent = components['schemas']['AuditEventResource'];
 type WebhookSub = components['schemas']['WebhookSubscriptionResource'];
 type WebhookEvent = components['schemas']['WebhookEvents'][number];
 type SecretMeta = components['schemas']['SecretMetadata'];
+
+// TP-IMP-0056 diagnostics surface: the three operations below are not
+// yet in the generated client types, so they are called through a
+// narrow local view of the shared typed client (same CSRF pipeline).
+type DiagnosticsApi = {
+  POST(path: '/admin/v1/diagnostics/smoke-test', init?: {body?: {check_kind?: string; target_id?: string}}): Promise<{data?: unknown; error?: unknown; response: Response}>;
+  POST(path: '/admin/v1/diagnostics/support-bundle', init?: {body?: {since?: string}}): Promise<{data?: unknown; error?: unknown; response: Response}>;
+  GET(path: '/admin/v1/openapi.json', init?: Record<string, unknown>): Promise<{data?: unknown; error?: unknown; response: Response}>;
+};
+const diagnosticsApi = api as unknown as DiagnosticsApi;
+
+function lifecycleTone(state: string): ReturnType<typeof stateTone> {
+  switch (state) {
+    case 'READY_SERVING':
+      return 'ok';
+    case 'DEGRADED':
+    case 'MAINTENANCE_DRAINING':
+      return 'warn';
+    case 'STOPPED_TOMBSTONED':
+      return 'neutral';
+    case 'STALE_LOST':
+      return 'danger';
+    default:
+      return stateTone(state);
+  }
+}
 
 const webhookEventOptions: WebhookEvent[] = [
   'budget.threshold',
@@ -78,6 +106,9 @@ export function OperationsPage({pathname, projectId, roles}: {pathname: string; 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [smokeResult, setSmokeResult] = useState<Record<string, unknown> | null>(null);
+  const [openapiText, setOpenapiText] = useState('');
+  const [diagBusy, setDiagBusy] = useState(false);
   const refreshSeqRef = useRef(0);
 
   const authorized = roles.includes('OPERATOR');
@@ -132,6 +163,54 @@ export function OperationsPage({pathname, projectId, roles}: {pathname: string; 
       setError(t('operations.backupFailed', {error: errText(cause, t)}));
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function handleSmokeTest() {
+    setDiagBusy(true);
+    setError('');
+    try {
+      const result = await diagnosticsApi.POST('/admin/v1/diagnostics/smoke-test', {body: {}});
+      if (!result.response.ok || result.error) throw apiError(result.response, result.error);
+      setSmokeResult((result.data ?? {}) as Record<string, unknown>);
+    } catch (cause) {
+      setError(errText(cause, t));
+    } finally {
+      setDiagBusy(false);
+    }
+  }
+
+  async function handleSupportBundle() {
+    setDiagBusy(true);
+    setError('');
+    try {
+      const result = await diagnosticsApi.POST('/admin/v1/diagnostics/support-bundle', {body: {since: '24h'}});
+      if (!result.response.ok) throw apiError(result.response, result.error);
+      const blob = await result.response.blob();
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = 'tanpopo-support.tar.gz';
+      anchor.click();
+      URL.revokeObjectURL(url);
+    } catch (cause) {
+      setError(errText(cause, t));
+    } finally {
+      setDiagBusy(false);
+    }
+  }
+
+  async function handleViewOpenAPI() {
+    setDiagBusy(true);
+    setError('');
+    try {
+      const result = await diagnosticsApi.GET('/admin/v1/openapi.json');
+      if (!result.response.ok || result.error) throw apiError(result.response, result.error);
+      setOpenapiText(JSON.stringify(result.data ?? {}, null, 2));
+    } catch (cause) {
+      setError(errText(cause, t));
+    } finally {
+      setDiagBusy(false);
     }
   }
 
@@ -212,6 +291,21 @@ export function OperationsPage({pathname, projectId, roles}: {pathname: string; 
   }
 
   const nodes = cluster?.nodes ?? [];
+  // TP-IMP-0056 truthful rollup fields ride alongside the generated
+  // cluster-status type until the client types regenerate.
+  const clusterExt = (cluster ?? {}) as {
+    overall_status?: string;
+    live_dp_count?: number;
+    min_dataplane_nodes?: number;
+    valkey_status?: string;
+    nodes?: Array<{id?: string; state?: string}>;
+  };
+  const nodeStates = new Map((clusterExt.nodes ?? []).map(n => [n.id ?? '', n.state ?? '']));
+  const overallStatus = clusterExt.overall_status ?? '';
+  const valkeyDegraded =
+    clusterExt.valkey_status === 'DEGRADED_LOCAL_FALLBACK' ||
+    clusterExt.valkey_status === 'DEGRADED_SQL_FALLBACK' ||
+    clusterExt.valkey_status === 'DISCONNECTED';
 
   return (
     <div className="tp-stack">
@@ -252,6 +346,15 @@ export function OperationsPage({pathname, projectId, roles}: {pathname: string; 
 
       {activeTab === 'health' ? (
         <div className="tp-stack">
+          {overallStatus === 'CRITICAL_NO_DATAPLANE' ? (
+            <Banner tone="danger" title={t('operations.overall.critical')}>{t('operations.overall.criticalDesc')}</Banner>
+          ) : null}
+          {overallStatus === 'DEGRADED' ? (
+            <Banner tone="warn" title={t('operations.overall.degraded')}>{t('operations.overall.degradedDesc')}</Banner>
+          ) : null}
+          {valkeyDegraded ? (
+            <Banner tone="warn" title={t('operations.banner.valkeyTitle')}>{t('operations.banner.valkeyDesc')}</Banner>
+          ) : null}
           <MetricStrip
             items={[
               {
@@ -274,6 +377,11 @@ export function OperationsPage({pathname, projectId, roles}: {pathname: string; 
                 value: cluster?.storage_engine ?? '—',
                 detail: t('operations.kpi.persistenceBackend'),
               },
+              {
+                label: t('operations.quorum.label'),
+                value: clusterExt.live_dp_count === undefined ? '—' : `${clusterExt.live_dp_count} / ${clusterExt.min_dataplane_nodes ?? 1}`,
+                detail: overallStatus ? formatOperationalState(overallStatus) : '',
+              },
             ]}
           />
 
@@ -291,9 +399,41 @@ export function OperationsPage({pathname, projectId, roles}: {pathname: string; 
                 {id: 'epoch', header: t('operations.kpi.configEpoch'), width: '12%', render: row => <span className="num mono">{row.config_epoch ?? '—'}</span>},
                 {id: 'age', header: t('operations.kpi.snapshotAge'), width: '16%', render: row => <span className="num">{t('common.ms', {value: formatNumber(row.snapshot_age_ms ?? 0)})}</span>},
                 {id: 'heartbeat', header: t('operations.col.lastHeartbeat'), width: '18%', render: row => <span className="num tp-muted">{row.last_heartbeat_ms ? formatDateTime(row.last_heartbeat_ms) : '—'}</span>},
+                {id: 'state', header: t('operations.col.state'), width: '16%', render: row => { const s = nodeStates.get(row.id ?? '') ?? ''; return <StatusPill tone={lifecycleTone(s || 'unknown')} label={formatOperationalState(s || (row.health ?? 'unknown'))} />; }},
                 {id: 'health', header: t('operations.col.health'), width: '16%', render: row => <StatusPill tone={stateTone(row.health ?? 'unknown')} label={formatOperationalState(row.health ?? 'unknown')} />},
               ]}
             />
+          </section>
+
+          <section className="tp-section">
+            <SectionHeader title={t('operations.diag.title')} />
+            <PermissionBoundary hasPermission={authorized}>
+              <div className="tp-cluster-actions">
+                <Button type="button" onClick={() => void handleSmokeTest()} disabled={diagBusy}>
+                  {t('operations.diag.smokeRun')}
+                </Button>
+                <Button type="button" onClick={() => void handleSupportBundle()} disabled={diagBusy}>
+                  {t('operations.diag.bundleDownload')}
+                </Button>
+                <Button type="button" onClick={() => void handleViewOpenAPI()} disabled={diagBusy}>
+                  {t('operations.diag.openapiView')}
+                </Button>
+              </div>
+            </PermissionBoundary>
+            {smokeResult ? (
+              <div className="tp-stack" style={{marginTop: 12}}>
+                <StatusPill
+                  tone={smokeResult.passed === true ? 'ok' : 'danger'}
+                  label={smokeResult.passed === true ? t('operations.diag.passed') : t('operations.diag.failed')}
+                />
+                <CodeBlock title={t('operations.diag.smokeRun')} code={JSON.stringify(smokeResult, null, 2)} />
+              </div>
+            ) : null}
+            {openapiText ? (
+              <div style={{marginTop: 12, maxHeight: 420, overflow: 'auto'}}>
+                <CodeBlock title={t('operations.diag.openapiTitle')} code={openapiText} />
+              </div>
+            ) : null}
           </section>
         </div>
       ) : null}

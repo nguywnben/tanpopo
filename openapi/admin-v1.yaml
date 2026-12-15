@@ -4142,6 +4142,46 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
 
+  /admin/v1/playground/dispatch:
+    post:
+      tags: [DevToolsAndOps]
+      operationId: dispatchPlaygroundPrompt
+      summary: Same-origin in-process Data Plane dispatch for Studio Playground on --admin-listen (FEAT-098, AC-098-02)
+      parameters:
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [target_path, body]
+              properties:
+                target_path: { type: string, description: "Data Plane path; must start with /v1/ (loopback dispatch only, no absolute URLs)" }
+                method: { type: string, enum: [GET, POST], default: POST }
+                body: { type: object, description: "JSON request payload forwarded verbatim to the Data Plane handler" }
+      responses:
+        "200":
+          description: Data Plane response streamed through the authenticated Admin session (status and body pass through)
+          content:
+            application/json:
+              schema: { type: object }
+        "400":
+          description: invalid_request_payload — malformed dispatch envelope or non-/v1/ target
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "403":
+          description: Forbidden — Playground capability or session scope denied
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "503":
+          description: playground_unavailable — Data Plane handler not wired on this node
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
   /admin/v1/openapi.json:
     get:
       tags: [DevToolsAndOps]
@@ -4173,7 +4213,7 @@ paths:
                 target_id: { type: string }
       responses:
         "200":
-          description: Smoke diagnostic result
+          description: Smoke diagnostic result (hermetic subsystem probe plus optional targeted check; TP-IMP-0056/FND-006)
           content:
             application/json:
               schema:
@@ -4181,6 +4221,8 @@ paths:
                 required: [passed, checks]
                 properties:
                   passed: { type: boolean }
+                  overall: { type: string, enum: [PASS, FAIL] }
+                  duration_ms: { type: integer, minimum: 0 }
                   checks: { type: array, items: { type: object } }
 
   /admin/v1/diagnostics/support-bundle:
@@ -4200,10 +4242,15 @@ paths:
                 since: { type: string, default: 2h }
       responses:
         "200":
-          description: Redacted tar.gz diagnostic bundle
+          description: Redacted tar.gz diagnostic bundle (OPERATOR only; canary-scanned, <= 25 MiB; TP-IMP-0056/FND-006)
           content:
             application/gzip:
               schema: { type: string, format: binary }
+        "403":
+          description: Operator role required (ORG_OWNER bundles are strictly org-scoped; system internals require OPERATOR)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
 
   /admin/v1/ops/cluster-status:
     get:
@@ -4220,6 +4267,10 @@ paths:
                 required: [current_epoch, storage_engine, backup_supported, backup_unavailable_reason, nodes]
                 properties:
                   current_epoch: { type: integer }
+                  overall_status: { type: string, enum: [HEALTHY, DEGRADED, CRITICAL_NO_DATAPLANE], description: "Truthful quorum rollup (TP-IMP-0056/FND-014): CRITICAL_NO_DATAPLANE when 0 live Data Plane nodes, DEGRADED below min_dataplane_nodes or on Valkey/OTLP degradation" }
+                  live_dp_count: { type: integer, minimum: 0 }
+                  min_dataplane_nodes: { type: integer, minimum: 1 }
+                  valkey_status: { type: string, enum: [DISABLED_STANDALONE, HEALTHY, DEGRADED_LOCAL_FALLBACK, DEGRADED_SQL_FALLBACK, DISCONNECTED] }
                   storage_engine: { type: string, enum: [sqlite_wal, postgres] }
                   backup_supported: { type: boolean, description: "True on Linux with verified /dev/shm tmpfs and swap disabled; on macOS with OS-encrypted swap; and on Windows when NtfsEncryptPagingFile=1 was applied before the current boot. macOS and Windows use in-memory SQLite snapshots." }
                   backup_unavailable_reason: { type: string, description: "Empty when backup_supported is true; otherwise explains the missing secure staging or encrypted-paging prerequisite." }
@@ -4231,13 +4282,66 @@ paths:
                       properties:
                         id: { type: string }
                         role: { type: string }
+                        state: { type: string, enum: [PREFLIGHT, READY_SERVING, WAN_PARTITIONED_AUTONOMOUS, RECONCILING, DEGRADED, MAINTENANCE_DRAINING, STOPPED_TOMBSTONED, STALE_LOST], description: "LC-21 lifecycle state; STOPPED_TOMBSTONED rows are retained, never deleted (FND-014)" }
                         listen_addr: { type: string }
+                        admin_listen_addr: { type: string }
                         config_epoch: { type: integer }
                         snapshot_age_ms: { type: integer }
                         health: { type: string }
+                        valkey_status: { type: string, enum: [DISABLED_STANDALONE, HEALTHY, DEGRADED_LOCAL_FALLBACK, DEGRADED_SQL_FALLBACK, DISCONNECTED] }
+                        valkey_checkpoint_lag_ms: { type: integer, minimum: 0 }
+                        otlp_dropped_spans: { type: integer, minimum: 0 }
+                        active_streams: { type: integer, minimum: 0 }
+                        loaded_kek_ids: { type: array, items: { type: string } }
                         wal_bytes: { type: integer, minimum: 0 }
                         last_heartbeat_ms: { type: integer }
+                        started_at_ms: { type: integer }
+                        stopped_at_ms: { type: [integer, "null"] }
                         stale: { type: boolean }
+
+  /admin/v1/ops/cluster-nodes/{nodeId}/maintenance:
+    post:
+      tags: [DevToolsAndOps]
+      operationId: setClusterNodeMaintenanceMode
+      summary: Place cluster node into MAINTENANCE_DRAINING or clear it back to READY_SERVING (LC-21, FND-014; TP-IMP-0056)
+      parameters:
+        - name: nodeId
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [draining]
+              properties:
+                draining: { type: boolean, description: "true enters MAINTENANCE_DRAINING; false returns a draining node to READY_SERVING. STOPPED_TOMBSTONED is terminal and never resurrectable." }
+                force_maintenance_outage: { type: boolean, default: false, description: "Explicitly allow draining the last live Data Plane node (otherwise 409 quorum_would_drop_to_zero)" }
+      responses:
+        "200":
+          description: Maintenance state updated
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, node_id, state]
+                properties:
+                  ok: { type: boolean }
+                  node_id: { type: string }
+                  state: { type: string }
+        "404":
+          description: resource_not_found — unknown node_id
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "409":
+          description: quorum_would_drop_to_zero or terminal-state conflict
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
 
   /admin/v1/ops/backups:
     post:

@@ -17,6 +17,7 @@
   "cli.serve.short": "通过单一二进制启动 Tanpopo 服务",
   "cli.serve.flag.role": "服务角色 (all|data-plane|control-plane)",
   "cli.serve.flag.listen": "HTTP 监听地址（默认 127.0.0.1:8080）",
+  "cli.serve.flag.admin_listen": "管理平面（平面 4）HTTP 监听地址；留空时管理面仍在 --listen 上（TANPOPO_ADMIN_LISTEN_ADDR）",
   "cli.serve.err.invalid_role": "无效的 --role {{role}}；可选值为 all、data-plane 或 control-plane。",
   "cli.serve.err.invalid_drain": "排空超时配置无效，请检查 TANPOPO_DRAIN_TIMEOUT（0s 至 300s）。",
   "cli.serve.err.failed": "启动 Tanpopo 服务器失败",

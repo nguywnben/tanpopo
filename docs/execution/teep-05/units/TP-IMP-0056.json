@@ -38,7 +38,24 @@
   "verification_status": "NOT_STARTED",
   "verification_evidence": [],
   "independent_review_ids": [],
-  "path_refinements": [],
+  "path_refinements": [
+    {
+      "unit_id": "TP-IMP-0056",
+      "approved_by": "Tech Lead",
+      "reason": "FND-014 tombstone retention makes STOPPED_TOMBSTONED rows permanent history; vault clusterKEKConvergence must scope its fence to active LC-21 states (READY_SERVING/DEGRADED/MAINTENANCE_DRAINING) or retained tombstones block KEK retirement forever (BR-095-02/AC-095-03). No staleness exemption among active rows; existing vault convergence tests pass unchanged.",
+      "paths": [
+        "internal/security/vault/registry.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0056",
+      "approved_by": "Tech Lead",
+      "reason": "--admin-listen flag help (cli.serve.flag.admin_listen) must exist in all 15 embedded Go i18n catalogs: internal/pkg/i18n TestAllEmbeddedCatalogsCompleteAndParity requires complete key parity. Flag itself lives in owned cmd/tanpopo/serve.go.",
+      "paths": [
+        "internal/pkg/i18n/locales/"
+      ]
+    }
+  ],
   "migration_refinements": [],
   "blocker_or_failure": null,
   "acceptance_authority": null,

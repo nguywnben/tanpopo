@@ -1,0 +1,243 @@
+// Copyright 2026 The Tanpopo Authors.
+// Licensed under the Apache License, Version 2.0.
+
+package main
+
+import (
+	"context"
+	"io"
+	"net"
+	"net/http"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/nguywnben/tanpopo/internal/iam/rbac"
+)
+
+func TestStaticAdminTokenVerifier(t *testing.T) {
+	if got := staticAdminTokenVerifier(""); got != nil {
+		t.Fatalf("unset token must disable the verifier (fail-closed), got %T", got)
+	}
+	verifier := staticAdminTokenVerifier("test-admin-token-56")
+	actor, _, err := verifier(context.Background(), "test-admin-token-56")
+	if err != nil {
+		t.Fatalf("matching token rejected: %v", err)
+	}
+	if actor.PrincipalID != "svc_admin_token" || actor.CredentialPlane != rbac.CredentialPlaneAdminService {
+		t.Fatalf("unexpected service actor: %+v", actor)
+	}
+	if len(actor.Bindings) != 1 || actor.Bindings[0].ScopeType != rbac.ScopeInstance || actor.Bindings[0].RoleName != rbac.RoleOperator || actor.Bindings[0].OrgID != nil {
+		t.Fatalf("service actor must hold exactly one instance OPERATOR binding: %+v", actor.Bindings)
+	}
+	if _, _, err := verifier(context.Background(), "test-admin-token-57"); err == nil {
+		t.Fatalf("wrong token accepted")
+	}
+	if _, _, err := verifier(context.Background(), ""); err == nil {
+		t.Fatalf("empty token accepted")
+	}
+}
+
+func TestResolvedAdminListenPrecedence(t *testing.T) {
+	t.Setenv("TANPOPO_ADMIN_LISTEN_ADDR", "127.0.0.1:18081")
+	if got := resolvedAdminListen(serveRuntimeConfig{}); got != "127.0.0.1:18081" {
+		t.Fatalf("env fallback = %q want 127.0.0.1:18081", got)
+	}
+	if got := resolvedAdminListen(serveRuntimeConfig{HasAdminListen: true, AdminListen: "127.0.0.1:18082"}); got != "127.0.0.1:18082" {
+		t.Fatalf("flag override = %q want 127.0.0.1:18082", got)
+	}
+	if got := resolvedAdminListen(serveRuntimeConfig{HasAdminListen: true, AdminListen: "  "}); got != "" {
+		t.Fatalf("explicit empty flag must disable split, got %q", got)
+	}
+}
+
+func serveAdminListenTestEnv(t *testing.T, suffix string) {
+	t.Helper()
+	dataDir := filepath.Join(t.TempDir(), suffix+"-data")
+	t.Setenv("TANPOPO_DATA_DIR", dataDir)
+	t.Setenv("TANPOPO_PLUGINS_DIR", filepath.Join(dataDir, "plugins"))
+	t.Setenv("TANPOPO_DB_PATH", filepath.Join(dataDir, "tanpopo.db"))
+	t.Setenv("TANPOPO_LOCK_FILE", filepath.Join(dataDir, "tanpopo.lock"))
+	t.Setenv("TANPOPO_BOOTSTRAP_TOKEN_FILE", filepath.Join(dataDir, "bootstrap.token"))
+	t.Setenv("TANPOPO_MASTER_KEY", "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
+	t.Setenv("TANPOPO_LOG_OUT", "discard")
+	t.Setenv("TANPOPO_NODE_ID", "node-adminlisten-"+suffix)
+	t.Setenv("TANPOPO_ADMIN_TOKEN", "test-admin-token-56")
+	t.Setenv("TANPOPO_MIN_DATAPLANE_NODES", "2")
+	t.Setenv("TANPOPO_VAULT_PERSISTENT_KEK", "tanpopo-test-kek-v1")
+	t.Setenv("TANPOPO_OTLP_ENDPOINT", "")
+	t.Setenv("TANPOPO_CORS_ORIGINS", "")
+	t.Setenv("TANPOPO_AUTH_HMAC_SECRET", "")
+	t.Setenv("TANPOPO_BOOTSTRAP_OWNER_EMAIL", "")
+	t.Setenv("TANPOPO_BOOTSTRAP_OWNER_PASSWORD", "")
+	t.Setenv("TANPOPO_BOOTSTRAP_NAME", "")
+	t.Setenv("TANPOPO_BOOTSTRAP_SLUG", "")
+}
+
+func httpGetForAdminListen(t *testing.T, url, bearer string) (int, string) {
+	t.Helper()
+	client := &http.Client{Timeout: 3 * time.Second}
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		t.Fatalf("new request %s: %v", url, err)
+	}
+	if bearer != "" {
+		req.Header.Set("Authorization", "Bearer "+bearer)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("GET %s: %v", url, err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, string(body)
+}
+
+func TestServeAdminListenPlaneIsolation(t *testing.T) {
+	serveAdminListenTestEnv(t, "iso")
+	// Env path proves doctor parity: TANPOPO_ADMIN_LISTEN_ADDR is the
+	// same variable doctor probes (FND-019).
+	t.Setenv("TANPOPO_ADMIN_LISTEN_ADDR", "127.0.0.1:0")
+
+	srvCtx, cancelSrv := context.WithCancel(context.Background())
+	defer cancelSrv()
+	workloadAddrCh := make(chan string, 1)
+	adminAddrCh := make(chan string, 1)
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- serveWithConfig(srvCtx, "all", "127.0.0.1:0", serveRuntimeConfig{
+			MetricsListen:    "127.0.0.1:0",
+			HasMetricsListen: true,
+			OnListen: func(mainAddr, _ string) {
+				select {
+				case workloadAddrCh <- mainAddr:
+				default:
+				}
+			},
+			OnAdminListen: func(adminAddr string) {
+				select {
+				case adminAddrCh <- adminAddr:
+				default:
+				}
+			},
+		})
+	}()
+	var workloadAddr, adminAddr string
+	select {
+	case workloadAddr = <-workloadAddrCh:
+	case err := <-errCh:
+		t.Fatalf("serve failed before workload listen: %v", err)
+	case <-time.After(20 * time.Second):
+		t.Fatal("workload OnListen never fired")
+	}
+	select {
+	case adminAddr = <-adminAddrCh:
+	case err := <-errCh:
+		t.Fatalf("serve failed before admin listen: %v", err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("admin OnListen never fired in split mode")
+	}
+	if workloadAddr == adminAddr {
+		t.Fatalf("split listeners must differ, both %s", workloadAddr)
+	}
+	workloadBase := "http://" + workloadAddr
+	adminBase := "http://" + adminAddr
+
+	// Workload port: Admin plane + console are bare 404 (zero
+	// disclosure); health + data plane stay mounted.
+	if code, body := httpGetForAdminListen(t, workloadBase+"/admin/v1/ops/cluster-status", "test-admin-token-56"); code != http.StatusNotFound || !strings.Contains(body, "404 page not found") {
+		t.Fatalf("workload admin path code=%d body=%q want bare 404", code, body)
+	}
+	if code, _ := httpGetForAdminListen(t, workloadBase+"/login", ""); code != http.StatusNotFound {
+		t.Fatalf("workload /login code=%d want 404", code)
+	}
+	if code, _ := httpGetForAdminListen(t, workloadBase+"/", ""); code != http.StatusNotFound {
+		t.Fatalf("workload console root code=%d want 404", code)
+	}
+	if code, _ := httpGetForAdminListen(t, workloadBase+"/healthz", ""); code != http.StatusOK {
+		t.Fatalf("workload /healthz code=%d want 200", code)
+	}
+	if code, _ := httpGetForAdminListen(t, workloadBase+"/v1/models", ""); code == http.StatusNotFound {
+		t.Fatalf("workload /v1/models must stay mounted on --listen (got 404)")
+	}
+
+	// Admin port: workload unmounted (bare 404); Admin + console +
+	// shared liveness mounted; static token verifier wired (FND-012).
+	if code, body := httpGetForAdminListen(t, adminBase+"/v1/models", ""); code != http.StatusNotFound || !strings.Contains(body, "404 page not found") {
+		t.Fatalf("admin /v1/models code=%d body=%q want bare 404", code, body)
+	}
+	if code, _ := httpGetForAdminListen(t, adminBase+"/healthz", ""); code != http.StatusOK {
+		t.Fatalf("admin /healthz code=%d want 200", code)
+	}
+	if code, _ := httpGetForAdminListen(t, adminBase+"/login", ""); code != http.StatusOK {
+		t.Fatalf("admin /login console code=%d want 200", code)
+	}
+	if code, body := httpGetForAdminListen(t, adminBase+"/admin/v1/ops/cluster-status", "test-admin-token-56"); code != http.StatusOK || !strings.Contains(body, `"min_dataplane_nodes":2`) {
+		t.Fatalf("admin cluster-status code=%d body=%s want 200 with min_dataplane_nodes=2", code, body)
+	}
+	if code, _ := httpGetForAdminListen(t, adminBase+"/admin/v1/ops/cluster-status", "wrong-token"); code != http.StatusUnauthorized {
+		t.Fatalf("wrong service token code=%d want 401 (TokenVerifier wired)", code)
+	}
+	if code, _ := httpGetForAdminListen(t, adminBase+"/admin/v1/openapi.json", "test-admin-token-56"); code != http.StatusOK {
+		t.Fatalf("admin openapi.json code=%d want 200", code)
+	}
+
+	cancelSrv()
+	select {
+	case err := <-errCh:
+		if err != nil {
+			t.Fatalf("serve shutdown error: %v", err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("serve did not shut down after cancel")
+	}
+}
+
+func TestServeAdminListenBindFailureFailsClosed(t *testing.T) {
+	serveAdminListenTestEnv(t, "bindfail")
+	// Occupy the admin port so the split bind must fail.
+	occupier, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("occupy admin port: %v", err)
+	}
+	defer occupier.Close()
+	adminAddr := occupier.Addr().String()
+
+	// Reserve-then-release a workload port to probe post-failure.
+	probeListener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("reserve workload port: %v", err)
+	}
+	workloadAddr := probeListener.Addr().String()
+	_ = probeListener.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- serveWithConfig(ctx, "all", workloadAddr, serveRuntimeConfig{
+			AdminListen:      adminAddr,
+			HasAdminListen:   true,
+			MetricsListen:    "127.0.0.1:0",
+			HasMetricsListen: true,
+		})
+	}()
+	select {
+	case serveErr := <-errCh:
+		if serveErr == nil {
+			t.Fatal("serve with occupied admin port must fail closed, got nil error")
+		}
+		if !strings.Contains(serveErr.Error(), "listen admin") {
+			t.Fatalf("error should name the admin bind failure, got: %v", serveErr)
+		}
+	case <-time.After(75 * time.Second):
+		t.Fatal("serveWithConfig did not fail after admin bind collision")
+	}
+	// Zero workload packets accepted: nothing listens on --listen.
+	conn, derr := net.DialTimeout("tcp", workloadAddr, 500*time.Millisecond)
+	if derr == nil {
+		_ = conn.Close()
+		t.Fatalf("workload port %s accepts connections after admin bind failure (must fail closed)", workloadAddr)
+	}
+}

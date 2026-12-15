@@ -1045,15 +1045,19 @@ func TestDEF063_064_065_072_InternalMetricsListenerOTLPAndClusterNodes(t *testin
 		t.Fatalf("serveWithConfig shutdown error: %v", sErr)
 	}
 
-	// Verify cluster_nodes cleaned up self entry on graceful shutdown and OTLP signals exported.
+	// TP-IMP-0056/FND-014: graceful shutdown tombstones the self row
+	// (LC-21 STOPPED_TOMBSTONED, retained with stopped_at_ms) instead
+	// of deleting it; OTLP signals still export on shutdown.
 	var remaining int
-	if err := roDB.QueryRow(`SELECT COUNT(*) FROM cluster_nodes WHERE node_id = ?`, "node-r4-all").Scan(&remaining); err != nil {
+	var tombstoneState string
+	var stoppedAtMs sql.NullInt64
+	if err := roDB.QueryRow(`SELECT COUNT(*), COALESCE(MAX(state), ''), MAX(stopped_at_ms) FROM cluster_nodes WHERE node_id = ?`, "node-r4-all").Scan(&remaining, &tombstoneState, &stoppedAtMs); err != nil {
 		_ = roDB.Close()
 		t.Fatalf("count cluster_nodes post-shutdown: %v", err)
 	}
 	_ = roDB.Close()
-	if remaining != 0 {
-		t.Fatalf("DEF-072 expected clean cluster_nodes self-deregistration on shutdown, remaining=%d", remaining)
+	if remaining != 1 || tombstoneState != "STOPPED_TOMBSTONED" || !stoppedAtMs.Valid {
+		t.Fatalf("DEF-072/FND-014 expected retained STOPPED_TOMBSTONED self row with stopped_at_ms, remaining=%d state=%q stopped_valid=%t", remaining, tombstoneState, stoppedAtMs.Valid)
 	}
 
 	mu.Lock()

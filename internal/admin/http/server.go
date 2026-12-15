@@ -147,12 +147,21 @@ type ServerConfig struct {
 	MaxRequestBodyBytes      int64
 	PaginationSecret         []byte
 	TokenVerifier            BearerTokenVerifier
-	HostResolver             egress.HostResolver
-	BlockedAdminPorts        []int
-	OfflineMode              bool
-	MultiOrgDisabled         bool
-	TrustedProxyCIDRs        []string
-	Version                  string
+	// MinDataPlaneNodes is the configured Data Plane quorum floor for
+	// cluster-status rollup (TP-IMP-0056/FND-014); values < 1 clamp to 1.
+	MinDataPlaneNodes int
+	// ValkeyPinger optionally probes Valkey reachability for the smoke
+	// diagnostic; nil reports the valkey_ping check as SKIPPED.
+	ValkeyPinger func(ctx context.Context) error
+	// DataPlaneHandler, when wired, backs the same-origin Playground
+	// dispatch bridge (POST /admin/v1/playground/dispatch); nil yields 503.
+	DataPlaneHandler  http.Handler
+	HostResolver      egress.HostResolver
+	BlockedAdminPorts []int
+	OfflineMode       bool
+	MultiOrgDisabled  bool
+	TrustedProxyCIDRs []string
+	Version           string
 }
 
 type routeEntry struct {
@@ -277,6 +286,10 @@ type Server struct {
 	maxBodyBytes             int64
 	cursorSecret             []byte
 	tokenVerifier            BearerTokenVerifier
+	minDataPlaneNodes        int
+	valkeyPinger             func(ctx context.Context) error
+	dataPlaneHandler         http.Handler
+	retentionMu              sync.Mutex
 	hostResolver             egress.HostResolver
 	blockedPorts             map[int]bool
 	offlineMode              bool
@@ -412,6 +425,11 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		}
 	}
 
+	minDataPlaneNodes := cfg.MinDataPlaneNodes
+	if minDataPlaneNodes < 1 {
+		minDataPlaneNodes = 1
+	}
+
 	marketplace := append([]MarketplaceCatalogEntry(nil), cfg.MarketplaceCatalog...)
 
 	fourEyesSvc := cfg.FourEyes
@@ -470,6 +488,9 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		maxBodyBytes:             maxBody,
 		cursorSecret:             cursorSecret,
 		tokenVerifier:            cfg.TokenVerifier,
+		minDataPlaneNodes:        minDataPlaneNodes,
+		valkeyPinger:             cfg.ValkeyPinger,
+		dataPlaneHandler:         cfg.DataPlaneHandler,
 		hostResolver:             hostResolver,
 		blockedPorts:             blockedPorts,
 		offlineMode:              cfg.OfflineMode,
@@ -617,6 +638,13 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		{Method: http.MethodPost, Path: "/admin/v1/vault/keks/{kekId}/retire", Action: rbac.ActionOpsWrite, Handler: s.handleRetireVaultKEK},
 		{Method: http.MethodPost, Path: "/admin/v1/ops/upgrades/preflight", Action: rbac.ActionOpsWrite, Handler: s.handleRunUpgradePreflight},
 		{Method: http.MethodPost, Path: "/admin/v1/playground/sessions", Action: rbac.ActionPlaygroundCreate, Handler: s.handleCreatePlaygroundSession},
+		// Group M: TP-IMP-0056 diagnostics, retention & cluster-node maintenance (FND-006/FND-014).
+		{Method: http.MethodGet, Path: "/admin/v1/openapi.json", Action: rbac.ActionOpsRead, Handler: s.handleGetOpenAPIJSON},
+		{Method: http.MethodPost, Path: "/admin/v1/diagnostics/smoke-test", Action: rbac.ActionOpsRead, Handler: s.handleRunSmokeTest},
+		{Method: http.MethodPost, Path: "/admin/v1/diagnostics/support-bundle", Action: rbac.ActionSupportBundleExport, Handler: s.handleCreateSupportBundle},
+		{Method: http.MethodPut, Path: "/admin/v1/settings/retention", Action: rbac.ActionRetentionWrite, Handler: s.handleUpdateRetentionSettings},
+		{Method: http.MethodPost, Path: "/admin/v1/ops/cluster-nodes/{nodeId}/maintenance", Action: rbac.ActionOpsWrite, Handler: s.handleSetClusterNodeMaintenance},
+		{Method: http.MethodPost, Path: "/admin/v1/playground/dispatch", Action: rbac.ActionPlaygroundCreate, Handler: s.handlePlaygroundDispatch},
 	}
 
 	if err := rbac.ValidateRoutePermissions(s.Routes()); err != nil {

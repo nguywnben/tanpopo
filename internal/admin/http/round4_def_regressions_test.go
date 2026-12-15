@@ -529,10 +529,11 @@ func TestDEF072_ClusterNodesAndDR03KeyRetirementGate(t *testing.T) {
 		})
 	}
 	recRetireLagging := decideRetire()
-	// TP-IMP-0052: retirement now keys on loaded_kek_ids_json convergence
-	// (canonical cluster_nodes_not_converged), not epoch lag.
-	if recRetireLagging.Code != http.StatusConflict || !strings.Contains(recRetireLagging.Body.String(), "cluster_nodes_not_converged") {
-		t.Fatalf("DEF-072 expected 409 cluster_nodes_not_converged while dp-node-1 still loads kek_part2_v1, got %d body=%s", recRetireLagging.Code, recRetireLagging.Body.String())
+	// TP-IMP-0056/BR-095-02: retirement keys on loaded_kek_ids_json ring
+	// skew across active nodes (409 kek_ring_skew_detected identifying
+	// every skewed node), not epoch lag.
+	if recRetireLagging.Code != http.StatusConflict || !strings.Contains(recRetireLagging.Body.String(), "kek_ring_skew_detected") || !strings.Contains(recRetireLagging.Body.String(), "dp-node-1") {
+		t.Fatalf("DEF-072 expected 409 kek_ring_skew_detected naming dp-node-1 while it still loads kek_part2_v1, got %d body=%s", recRetireLagging.Code, recRetireLagging.Body.String())
 	}
 
 	// Stale node heartbeat (> 15s old) must also block KEK retirement and surface stale=true.
@@ -544,8 +545,8 @@ func TestDEF072_ClusterNodesAndDR03KeyRetirementGate(t *testing.T) {
 	recRetireStale := decideRetire()
 	// Stale heartbeat still lists kek_part2_v1 (ON CONFLICT keeps loaded set):
 	// no staleness exemption — a partitioned holder blocks retirement.
-	if recRetireStale.Code != http.StatusConflict || !strings.Contains(recRetireStale.Body.String(), "cluster_nodes_not_converged") {
-		t.Fatalf("DEF-072 expected 409 cluster_nodes_not_converged while stale dp-node-1 still loads kek_part2_v1, got %d body=%s", recRetireStale.Code, recRetireStale.Body.String())
+	if recRetireStale.Code != http.StatusConflict || !strings.Contains(recRetireStale.Body.String(), "kek_ring_skew_detected") || !strings.Contains(recRetireStale.Body.String(), "dp-node-1") {
+		t.Fatalf("DEF-072 expected 409 kek_ring_skew_detected naming stale dp-node-1 while it still loads kek_part2_v1, got %d body=%s", recRetireStale.Code, recRetireStale.Body.String())
 	}
 
 	// Once every node's heartbeat proves kek_part2_v1 scrubbed (loaded set no

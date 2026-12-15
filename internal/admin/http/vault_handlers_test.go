@@ -527,8 +527,8 @@ func TestVaultKEKHandlers_WitnessPublishInvariants(t *testing.T) {
 		VALUES ('dp-node-wit', 'data-plane', '127.0.0.1:0', 1, 0, 'ok', 'sqlite', 0, '["kek_part2_v1","kek_v2"]', ?, ?)`, now, now); err != nil {
 		t.Fatal(err)
 	}
-	if rec := decide(); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "cluster_nodes_not_converged") {
-		t.Fatalf("phase B = %d body=%s, want 409 cluster_nodes_not_converged", rec.Code, rec.Body.String())
+	if rec := decide(); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "kek_ring_skew_detected") || !strings.Contains(rec.Body.String(), "dp-node-wit") {
+		t.Fatalf("phase B = %d body=%s, want 409 kek_ring_skew_detected naming dp-node-wit", rec.Code, rec.Body.String())
 	}
 	if n := countMasterKEKRetiredEntries(t, journal); n != 0 {
 		t.Fatalf("phase B journal entries = %d, want 0 (unconverged retire publishes nothing)", n)

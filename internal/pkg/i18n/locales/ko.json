@@ -17,6 +17,7 @@
   "cli.serve.short": "단일 바이너리에서 Tanpopo 서비스 실행",
   "cli.serve.flag.role": "서비스 역할 (all|data-plane|control-plane)",
   "cli.serve.flag.listen": "HTTP 수신 주소 (기본값 127.0.0.1:8080)",
+  "cli.serve.flag.admin_listen": "관리 영역(영역 4) HTTP 수신 주소; 비워 두면 --listen에서 Admin 제공 (TANPOPO_ADMIN_LISTEN_ADDR)",
   "cli.serve.err.invalid_role": "올바르지 않은 --role {{role}}입니다. all, data-plane 또는 control-plane을 지정하세요.",
   "cli.serve.err.invalid_drain": "드레인 타임아웃 구성이 올바르지 않습니다. TANPOPO_DRAIN_TIMEOUT(0s~300s)을 확인하세요.",
   "cli.serve.err.failed": "Tanpopo 서버 시작에 실패했습니다",
