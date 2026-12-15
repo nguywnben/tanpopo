@@ -18,25 +18,25 @@
       "unit_id": "TP-IMP-0052",
       "from_state": "IMPLEMENTATION_IN_PROGRESS",
       "to_state": "IMPLEMENTATION_COMPLETED",
-      "commit_sha": "14378575e9659a9a3882df02ce842348adade06c"
+      "commit_sha": "57bdc27641fce92e97e1848cc10934da88048ab1"
     },
     {
       "unit_id": "TP-IMP-0052",
       "from_state": "IMPLEMENTATION_COMPLETED",
       "to_state": "VERIFICATION_PENDING",
-      "commit_sha": "14378575e9659a9a3882df02ce842348adade06c"
+      "commit_sha": "57bdc27641fce92e97e1848cc10934da88048ab1"
     },
     {
       "unit_id": "TP-IMP-0052",
       "from_state": "VERIFICATION_PENDING",
       "to_state": "INDEPENDENT_REVIEW_PENDING",
-      "commit_sha": "14378575e9659a9a3882df02ce842348adade06c"
+      "commit_sha": "57bdc27641fce92e97e1848cc10934da88048ab1"
     },
     {
       "unit_id": "TP-IMP-0052",
       "from_state": "INDEPENDENT_REVIEW_PENDING",
       "to_state": "TECHNICALLY_ACCEPTED_DELEGATED",
-      "commit_sha": "14378575e9659a9a3882df02ce842348adade06c"
+      "commit_sha": "57bdc27641fce92e97e1848cc10934da88048ab1"
     }
   ],
   "reviews": [
@@ -46,11 +46,11 @@
       "reviewer_role": "Code Reviewer",
       "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
       "verdict": "APPROVE",
-      "reviewed_sha": "14378575e9659a9a3882df02ce842348adade06c",
+      "reviewed_sha": "57bdc27641fce92e97e1848cc10934da88048ab1",
       "review_channel": "MULTICA_SPECIALIST_ISSUE",
       "multica_issue_key": "PAND-91",
-      "multica_comment_id": "01a27818-557f-7549-948f-cda574197895",
-      "verdict_sha256": "4027b5db50ca84c0e1e6c3a50d14656959ff7c02deb05b75277df78c4eeaa3c4",
+      "multica_comment_id": "01a278e3-1e5a-7068-8bf0-e3ea6455320b",
+      "verdict_sha256": "1cf8f26d4d88325b34b9ca1b4d427954b377d7def1f8fda0ba69afe558b1287a",
       "read_only_attestation": true,
       "blocking_findings_remaining": 0
     },
@@ -60,11 +60,11 @@
       "reviewer_role": "Security Auditor",
       "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
       "verdict": "APPROVE",
-      "reviewed_sha": "14378575e9659a9a3882df02ce842348adade06c",
+      "reviewed_sha": "57bdc27641fce92e97e1848cc10934da88048ab1",
       "review_channel": "MULTICA_SPECIALIST_ISSUE",
       "multica_issue_key": "PAND-91",
-      "multica_comment_id": "01a27817-ed68-7622-8aa5-3cf9dd0fbf11",
-      "verdict_sha256": "511bce59c22d26a3229fea73dac41858c2586d0c8ffb9eb0a2ee3dbf9b9a713f",
+      "multica_comment_id": "01a278e1-932a-76b7-9b9a-ece3e6c2a9a1",
+      "verdict_sha256": "9dca50a8fa12e981cdad308402cb5b836ddd8f7e06fb4d988d462bf232860b9e",
       "read_only_attestation": true,
       "blocking_findings_remaining": 0
     }
@@ -74,25 +74,31 @@
       "unit_id": "TP-IMP-0052",
       "finding_id": "TP-IMP-0052-RESIDUAL-MEDIUM6-PROMOTE-ACTIVE-SKIP",
       "severity": "NON_BLOCKING_RESIDUAL",
-      "summary": "SA Low residual carried at APPROVE on 14378575: PromoteKEK already-ACTIVE_PRIMARY early return skips provider verification, so a prior crash-window registry/provider divergence would not self-repair on re-promote. Deterministic path is pre-commit checked (Medium-6 closed). Follow-up hardening only."
+      "summary": "SA Low residual carried at APPROVE on 57bdc276: PromoteKEK already-ACTIVE_PRIMARY early return skips provider verification, so a prior crash-window registry/provider divergence would not self-repair on re-promote. Deterministic path is pre-commit checked (Medium-6 closed). Follow-up hardening only."
     },
     {
       "unit_id": "TP-IMP-0052",
       "finding_id": "TP-IMP-0052-RESIDUAL-LOW1-RECOUNT-TOCTOU",
       "severity": "NON_BLOCKING_RESIDUAL",
-      "summary": "SA Info residual carried at APPROVE on 14378575: final-transaction dependent recount (Low-1 closed) takes no dependent-row lock, leaving a narrow recount-to-commit window. Bounded and fail-closed on retry; follow-up hardening only."
+      "summary": "SA Info residual carried at APPROVE on 57bdc276: final-transaction dependent recount (Low-1 closed) takes no dependent-row lock, leaving a narrow recount-to-commit window. Bounded and fail-closed on retry; follow-up hardening only."
     },
     {
       "unit_id": "TP-IMP-0052",
       "finding_id": "TP-IMP-0052-OPTIONAL-REBIND-TEST-LITERAL",
       "severity": "NON_BLOCKING_OPTIONAL",
-      "summary": "CR Optional on 14378575: TestVaultKEKHandlers_AuditQueryRebindsForPostgres exercises Server.rebind on a duplicated SQL literal rather than the production query string (SA Info concurs), so reverting the call site would not fail it. Production fix verified by inspection at vault_handlers.go:174 and QA call-site inspection. Extract a shared query constant as follow-up hardening."
+      "summary": "CR Optional on 57bdc276: TestVaultKEKHandlers_AuditQueryRebindsForPostgres exercises Server.rebind on a duplicated SQL literal rather than the production query string (SA Info concurs), so reverting the call site would not fail it. Production fix verified by inspection at vault_handlers.go:174 and QA call-site inspection. Extract a shared query constant as follow-up hardening."
     },
     {
       "unit_id": "TP-IMP-0052",
       "finding_id": "TP-IMP-0052-OPTIONAL-WITNESS-INTENT-RACE",
       "severity": "NON_BLOCKING_OPTIONAL",
-      "summary": "CR Optional carried from d9a9173a review, unchanged at 14378575: in the concurrent-retire race branch the losing attempt's intent row can satisfy the same-request check for another request's commit. Both requests are Four-Eyes approved for the same key; impact bounded to a duplicate completion audit. Optional hardening: require a completion row in that branch."
+      "summary": "CR Optional carried from d9a9173a review, unchanged at 57bdc276: in the concurrent-retire race branch the losing attempt's intent row can satisfy the same-request check for another request's commit. Both requests are Four-Eyes approved for the same key; impact bounded to a duplicate completion audit. Optional hardening: require a completion row in that branch."
+    },
+    {
+      "unit_id": "TP-IMP-0052",
+      "finding_id": "TP-IMP-0052-OPTIONAL-PKCS11-LABEL-ECHO",
+      "severity": "NON_BLOCKING_OPTIONAL",
+      "summary": "SA Info at APPROVE on 57bdc276 (test-only delta): the PKCS#11 branch of the KMS URI factory formats the key reference (label) into its unavailable-backend error (uri.go:130). Dispositioned acceptable: a label is a key identifier in the same class as kek_id/ARN/key names stored in vault_kek_registry.key_uri, distinct from Medium-3 secret material; credentials never travel in URIs. Optional hygiene for a future slice: scheme-only errors in the URI factory, including the invalid-URI branch (uri.go:49), so even a mistakenly embedded userinfo segment cannot reach boot logs. Production untouched in this slice."
     }
   ],
   "wave_gate": null
