@@ -369,6 +369,17 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 	// journal lives beside the journal; per-kind replay effects (SQL
 	// staging/finalize) are owned by FEAT-074 — here replay advances the
 	// watermark idempotently after full journal verification.
+	// Witness pairing (CR optional hardening): journal directory and
+	// signing seed must be configured together — a half-configured posture
+	// would either verify a journal nobody can append to or retire KEKs
+	// silently unwitnessed. Fail boot closed on exactly-one configuration.
+	witnessDirSet := strings.TrimSpace(os.Getenv("TANPOPO_WITNESS_DIR")) != ""
+	witnessSeedSet := strings.TrimSpace(os.Getenv("TANPOPO_WITNESS_SIGNING_SEED")) != ""
+	if witnessDirSet != witnessSeedSet {
+		closeKeys()
+		closeStore()
+		return nil, nil, nil, fmt.Errorf("witness pairing: TANPOPO_WITNESS_DIR and TANPOPO_WITNESS_SIGNING_SEED must be set together (both or neither)")
+	}
 	var witnessVerifier *tombstone.Verifier
 	if witnessDir := strings.TrimSpace(os.Getenv("TANPOPO_WITNESS_DIR")); witnessDir != "" {
 		genesisKeys, gerr := tombstone.ParseGenesisPubkeys(os.Getenv("TANPOPO_WITNESS_GENESIS_PUBKEYS"))
@@ -1075,7 +1086,7 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 					dataServer.FaultGuard().Reset(installationID)
 				}
 			},
-			Broker:         blindBroker, OAuth: oauthService, A2ACoordinator: a2aCoordinator, ProviderRuntimeFactory: providerRuntimeFactory, Audit: auditLog,
+			Broker: blindBroker, OAuth: oauthService, A2ACoordinator: a2aCoordinator, ProviderRuntimeFactory: providerRuntimeFactory, Audit: auditLog,
 			OfflineMode: offlineMode, MultiOrgDisabled: multiOrgDisabled,
 			TrustedProxyCIDRs: parseEnvCSV("TANPOPO_TRUSTED_PROXY_CIDRS"),
 			Version:           version,

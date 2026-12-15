@@ -6,7 +6,6 @@ package http
 import (
 	"context"
 	"crypto/ed25519"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -118,9 +117,6 @@ func decideVaultKEKChange(t *testing.T, h *part2Harness, path string, body map[s
 
 func TestVaultKEKHandlers_FourEyesRetire_AC059_02_03(t *testing.T) {
 	h, boot, ownerCookie := setupVaultKEKHarness(t)
-	ctx := context.Background()
-	_ = ctx
-
 	// Registry listing reflects boot sync: previous decrypt-only, successor primary.
 	keks := listVaultKEKs(t, h, ownerCookie)
 	prev, ok := keks["kek_part2_v1"]
@@ -277,11 +273,6 @@ func TestVaultKEKHandlers_RewrapThenRetire_AC059_02(t *testing.T) {
 	if recRetire.Code != http.StatusOK {
 		t.Fatalf("retire after rewrap = %d body=%s", recRetire.Code, recRetire.Body.String())
 	}
-	var raw map[string]any
-	if err := json.Unmarshal(recRetire.Body.Bytes(), &raw); err != nil {
-		t.Fatal(err)
-	}
-	_ = raw
 	keks = listVaultKEKs(t, h, ownerCookie)
 	if keks["kek_part2_v1"].State != "RETIRED_SCRUBBED" {
 		t.Fatalf("post-rewrap-retire listing = %+v", keks["kek_part2_v1"])
@@ -437,5 +428,128 @@ func TestVaultKEKHandlers_RetireRetryAfterPartialApply(t *testing.T) {
 	}
 	if n := countRetiredEntries(); n != 1 {
 		t.Fatalf("MASTER_KEK_RETIRED entries after re-execute = %d, want 1", n)
+	}
+}
+
+// wireVaultWitnessMemory installs an in-memory witness journal+signer on
+// the harness server and returns the journal for assertions.
+func wireVaultWitnessMemory(t *testing.T, h *part2Harness) *tombstone.MemoryJournal {
+	t.Helper()
+	seed := make([]byte, ed25519.SeedSize)
+	for i := range seed {
+		seed[i] = 0x42
+	}
+	signer := tombstone.Signer{KeyID: "wit_v1", PrivateKey: ed25519.NewKeyFromSeed(seed)}
+	journal := tombstone.NewMemoryJournal()
+	h.srv.witnessVerifier = &tombstone.Verifier{
+		Journal:     journal,
+		Anchor:      tombstone.NewMemoryAnchor(),
+		InstanceID:  "inst_witness_test",
+		GenesisKeys: map[string]ed25519.PublicKey{"wit_v1": signer.PrivateKey.Public().(ed25519.PublicKey)},
+	}
+	h.srv.witnessSigner = &signer
+	return journal
+}
+
+func countMasterKEKRetiredEntries(t *testing.T, journal *tombstone.MemoryJournal) int {
+	t.Helper()
+	entries, err := journal.Entries(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, e := range entries {
+		if e.Kind == tombstone.KindMasterKEKRetired {
+			n++
+		}
+	}
+	return n
+}
+
+// CR Critical invariant (cac5ac2e review, fixed since): blocked retire =>
+// zero journal entries; successful retire => exactly one; already-retired
+// retry adds none. Exercises dependents-blocked, not-converged,
+// already-retired, and success cases with verifier+signer wired.
+func TestVaultKEKHandlers_WitnessPublishInvariants(t *testing.T) {
+	h, boot, ownerCookie := setupVaultKEKHarness(t)
+	ctx := context.Background()
+	journal := wireVaultWitnessMemory(t, h)
+
+	org, err := h.st.Tenancy().CreateOrganization(ctx, port.CreateOrgParams{Slug: "vault-wit-org", DisplayName: "Vault Wit Org"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.vault.EnsureOrgDEK(ctx, org.ID); err != nil {
+		t.Fatal(err)
+	}
+	var dekVersion int64
+	var nonce, wrapped []byte
+	if err := h.st.RawDB().QueryRowContext(ctx, `SELECT dek_version, nonce, wrapped_org_dek FROM org_encryption_keys WHERE org_id = ?`, org.ID).Scan(&dekVersion, &nonce, &wrapped); err != nil {
+		t.Fatal(err)
+	}
+	dek, err := h.kek.UnwrapDEK(ctx, "kek_v2", org.ID, dekVersion, nonce, wrapped)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nonceOld, wrappedOld, err := h.kek.WrapDEK(ctx, "kek_part2_v1", org.ID, dekVersion, dek)
+	clear(dek)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.st.RawDB().ExecContext(ctx, `UPDATE org_encryption_keys SET kek_key_id = 'kek_part2_v1', nonce = ?, wrapped_org_dek = ? WHERE org_id = ?`, nonceOld, wrappedOld, org.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	retirePath := "/admin/v1/vault/keks/kek_part2_v1/retire"
+	decide := func() *httptest.ResponseRecorder {
+		crID, version := stageVaultKEKChange(t, h, ownerCookie, boot.CSRFToken, retirePath, map[string]any{})
+		return decideVaultKEKChange(t, h, retirePath, map[string]any{
+			"change_request_id": crID,
+			"expected_version":  version,
+		})
+	}
+
+	// Phase A: dependents-blocked => 409, zero journal entries.
+	if rec := decide(); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "kek_has_active_dependents") {
+		t.Fatalf("phase A = %d body=%s, want 409 kek_has_active_dependents", rec.Code, rec.Body.String())
+	}
+	if n := countMasterKEKRetiredEntries(t, journal); n != 0 {
+		t.Fatalf("phase A journal entries = %d, want 0 (blocked retire publishes nothing)", n)
+	}
+
+	// Unblock dependents, then Phase B: not-converged => 409, zero entries.
+	if _, err := h.vault.RewrapAllOrgDEKs(ctx, "kek_part2_v1", "kek_v2"); err != nil {
+		t.Fatal(err)
+	}
+	now := h.fk.Now().UTC().UnixMilli()
+	if _, err := h.st.RawDB().ExecContext(ctx, `
+		INSERT INTO cluster_nodes (node_id, role, listen_addr, config_epoch, snapshot_age_ms, health, storage_engine, wal_bytes, loaded_kek_ids_json, last_heartbeat_ms, started_at_ms)
+		VALUES ('dp-node-wit', 'data-plane', '127.0.0.1:0', 1, 0, 'ok', 'sqlite', 0, '["kek_part2_v1","kek_v2"]', ?, ?)`, now, now); err != nil {
+		t.Fatal(err)
+	}
+	if rec := decide(); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "cluster_nodes_not_converged") {
+		t.Fatalf("phase B = %d body=%s, want 409 cluster_nodes_not_converged", rec.Code, rec.Body.String())
+	}
+	if n := countMasterKEKRetiredEntries(t, journal); n != 0 {
+		t.Fatalf("phase B journal entries = %d, want 0 (unconverged retire publishes nothing)", n)
+	}
+
+	// Phase C: scrubbed heartbeat => success publishes exactly one entry.
+	if _, err := h.st.RawDB().ExecContext(ctx, `UPDATE cluster_nodes SET loaded_kek_ids_json = '["kek_v2"]' WHERE node_id = 'dp-node-wit'`); err != nil {
+		t.Fatal(err)
+	}
+	if rec := decide(); rec.Code != http.StatusOK {
+		t.Fatalf("phase C = %d body=%s, want 200", rec.Code, rec.Body.String())
+	}
+	if n := countMasterKEKRetiredEntries(t, journal); n != 1 {
+		t.Fatalf("phase C journal entries = %d, want exactly 1", n)
+	}
+
+	// Phase D: fresh already-retired attempt => 410, still exactly one entry.
+	if rec := decide(); rec.Code != http.StatusGone || !strings.Contains(rec.Body.String(), "crypto_shredded_irreversible") {
+		t.Fatalf("phase D = %d body=%s, want 410 crypto_shredded_irreversible", rec.Code, rec.Body.String())
+	}
+	if n := countMasterKEKRetiredEntries(t, journal); n != 1 {
+		t.Fatalf("phase D journal entries = %d, want still 1 (no duplicate on retry)", n)
 	}
 }
