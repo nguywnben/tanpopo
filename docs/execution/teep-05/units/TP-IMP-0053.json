@@ -28,7 +28,7 @@
   "slice_branch": "pand-tp-imp-0053",
   "slice_pr_number": 60,
   "starting_checkpoint_sha": "f77bc9e7cea6e1e910a1c773d92389560e44d98f",
-  "implementation_sha": "f98e0b1255a36fb78b7c7145871c462f916e0230",
+  "implementation_sha": "29b8515d354108a6b489ff52fba825f3780fd527",
   "qualified_sha": null,
   "implementer_agent_id": "4e5d6e08-6e28-4c49-b17a-c10a8b58fb96",
   "writer_grant_id": null,
