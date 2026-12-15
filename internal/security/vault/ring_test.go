@@ -160,3 +160,24 @@ func TestRingKEKProvider_DispatchRetireClose(t *testing.T) {
 		t.Fatal("ActiveKeyID after Close must fail")
 	}
 }
+
+// SA Medium-3: boot errors must never echo previous-key entry material.
+func TestParsePreviousKeySpecs_ErrorsNeverEchoMaterial(t *testing.T) {
+	raw := testDEK(9)
+	enc := base64.StdEncoding.EncodeToString(raw)
+	cases := []string{
+		enc,                                // bare legacy material (contains '=' padding)
+		"bad+id/with=" + enc,               // invalid id charset, material after '='
+		"kek_ok=" + enc[:20],               // truncated material
+		"kek_ok=" + enc + ",kek_ok=" + enc, // duplicate id
+	}
+	for _, spec := range cases {
+		_, err := ParsePreviousKeySpecs(spec)
+		if err == nil {
+			t.Fatalf("spec %q unexpectedly parsed", spec[:12])
+		}
+		if strings.Contains(err.Error(), enc) || strings.Contains(err.Error(), enc[:20]) {
+			t.Fatalf("error echoes key material for spec prefix %q: %v", spec[:12], err)
+		}
+	}
+}

@@ -160,9 +160,10 @@ func TestKEKRegistry_RetireLifecycleAndConvergence(t *testing.T) {
 	if ids := ring.LoadedKeyIDs(); len(ids) != 1 || ids[0] != "kek_v2" {
 		t.Fatalf("ring after retire = %v", ids)
 	}
-	// Re-retire is irreversible (410 class).
-	if _, err := store.RetireMasterKEK(ctx, "kek_v1"); !errors.Is(err, ErrCryptoShreddedIrreversible) {
-		t.Fatalf("re-retire err = %v, want ErrCryptoShreddedIrreversible", err)
+	// Re-retire reports the distinct already-retired sentinel (handlers map
+	// it to 410 unless the retry carries the original change request).
+	if _, err := store.RetireMasterKEK(ctx, "kek_v1"); !errors.Is(err, ErrKEKAlreadyRetired) {
+		t.Fatalf("re-retire err = %v, want ErrKEKAlreadyRetired", err)
 	}
 }
 
@@ -213,5 +214,66 @@ func TestKEKRegistry_PromoteRotatesPrimary(t *testing.T) {
 	}
 	if err := store.PromoteKEK(ctx, "kek_missing"); err == nil {
 		t.Fatal("promote missing key succeeded")
+	}
+}
+
+// SA Medium-6: promotion must fail before commit when the provider cannot
+// switch (static single-key provider, target only in registry).
+func TestKEKRegistry_PromoteFailsPreCommitWhenProviderCannotSwitch(t *testing.T) {
+	ctx := context.Background()
+	env := newVaultTestEnv(t, 0)
+	// Static provider loads only kek_v1 (active). Seed a kek_v2 registry row
+	// via sync infos so the registry knows a key the provider cannot activate.
+	if err := env.vault.SyncKEKRegistry(ctx, []KEKProviderInfo{
+		{KeyID: "kek_v1", ProviderKind: "LOCAL_ENV", KeyURI: "kek_v1"},
+		{KeyID: "kek_v2", ProviderKind: "LOCAL_ENV", KeyURI: "kek_v2"},
+	}, "kek_v1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.vault.PromoteKEK(ctx, "kek_v2"); !errors.Is(err, ErrKEKInvalidState) {
+		t.Fatalf("promote err = %v, want ErrKEKInvalidState (pre-commit refusal)", err)
+	}
+	entries, err := env.vault.ListKEKRegistry(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if e.KeyID == "kek_v2" && e.State == KEKStateActivePrimary {
+			t.Fatalf("registry diverged: kek_v2 promoted despite provider refusal: %+v", e)
+		}
+		if e.KeyID == "kek_v1" && e.State != KEKStateActivePrimary {
+			t.Fatalf("kek_v1 demoted despite refused promotion: %+v", e)
+		}
+	}
+}
+
+// SA Low-1: the final committing transaction recounts dependents and
+// aborts if a dependent appeared after the pre-check.
+func TestKEKRegistry_FinalizeRecountBlocks(t *testing.T) {
+	ctx := context.Background()
+	env, store, ring := registryRingEnv(t)
+	if err := store.SyncKEKRegistry(ctx, ring.LoadedInfos(), "kek_v2"); err != nil {
+		t.Fatal(err)
+	}
+	orgID := mustRegistryOrg(t, env, "org-finalize-recount")
+	if _, err := store.EnsureOrgDEK(ctx, orgID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.db.ExecContext(ctx, `UPDATE org_encryption_keys SET kek_key_id = 'kek_v1' WHERE org_id = ?`, orgID); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := store.registryWriteTx(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.finalizeKEKRetirementTx(ctx, tx, "kek_v1"); !errors.Is(err, ErrKEKHasActiveDependents) {
+		t.Fatalf("finalize err = %v, want ErrKEKHasActiveDependents (recount)", err)
+	}
+	_ = tx.Rollback()
+	entries, _ := store.ListKEKRegistry(ctx)
+	for _, e := range entries {
+		if e.KeyID == "kek_v1" && e.State != KEKStateDecryptOnlyRewrapping {
+			t.Fatalf("kek_v1 state after aborted finalize = %+v", e)
+		}
 	}
 }

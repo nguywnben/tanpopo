@@ -52,7 +52,9 @@ func ParsePreviousKeySpecs(spec string) ([]PreviousKeySpec, error) {
 		}
 		idx := strings.Index(entry, "=")
 		if idx <= 0 {
-			return nil, fmt.Errorf("%w: TANPOPO_MASTER_KEY_PREVIOUS entry %q must use <kek_id>=<material_or_uri> form", ErrInvalidMasterKey, entry)
+			// Never echo entry text: a bare legacy entry is raw key
+			// material and boot errors land in logs (SA Medium-3).
+			return nil, fmt.Errorf("%w: TANPOPO_MASTER_KEY_PREVIOUS entry (length %d) must use <kek_id>=<material_or_uri> form", ErrInvalidMasterKey, len(entry))
 		}
 		keyID := strings.TrimSpace(entry[:idx])
 		value := strings.TrimSpace(entry[idx+1:])
@@ -60,10 +62,10 @@ func ParsePreviousKeySpecs(spec string) ([]PreviousKeySpec, error) {
 			return nil, err
 		}
 		if value == "" {
-			return nil, fmt.Errorf("%w: TANPOPO_MASTER_KEY_PREVIOUS entry %q must use <kek_id>=<material_or_uri> form (empty material/URI)", ErrInvalidMasterKey, keyID)
+			return nil, fmt.Errorf("%w: TANPOPO_MASTER_KEY_PREVIOUS entry (length %d) must use <kek_id>=<material_or_uri> form (empty material/URI)", ErrInvalidMasterKey, len(entry))
 		}
 		if _, dup := seen[keyID]; dup {
-			return nil, fmt.Errorf("%w: TANPOPO_MASTER_KEY_PREVIOUS duplicates kek_id %q", ErrInvalidMasterKey, keyID)
+			return nil, fmt.Errorf("%w: TANPOPO_MASTER_KEY_PREVIOUS duplicates kek_id (length %d)", ErrInvalidMasterKey, len(keyID))
 		}
 		seen[keyID] = struct{}{}
 		if strings.Contains(value, "://") {
@@ -74,7 +76,7 @@ func ParsePreviousKeySpecs(spec string) ([]PreviousKeySpec, error) {
 		// provider is constructed from a malformed ring.
 		raw, err := ParseMasterKeyString(value)
 		if err != nil {
-			return nil, fmt.Errorf("%w: TANPOPO_MASTER_KEY_PREVIOUS[%s]: %w", ErrInvalidMasterKey, keyID, err)
+			return nil, fmt.Errorf("%w: TANPOPO_MASTER_KEY_PREVIOUS entry (kek_id length %d): %w", ErrInvalidMasterKey, len(keyID), err)
 		}
 		clear(raw)
 		out = append(out, PreviousKeySpec{KeyID: keyID, Material: value})
@@ -82,17 +84,23 @@ func ParsePreviousKeySpecs(spec string) ([]PreviousKeySpec, error) {
 	return out, nil
 }
 
+// validateRingKeyID validates a ring kek_id without ever echoing the
+// input: in TANPOPO_MASTER_KEY_PREVIOUS the would-be id segment of a bare
+// legacy entry is key material itself, and boot errors reach logs.
 func validateRingKeyID(keyID string) error {
-	if err := validateValidKeyID(keyID); err != nil {
-		return err
+	if len(keyID) == 0 || len(keyID) > 128 {
+		return fmt.Errorf("%w: invalid kek_id length %d (want 1..128)", ErrInvalidMasterKey, len(keyID))
 	}
 	for _, r := range keyID {
 		switch {
 		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
 		case r == '_' || r == '-' || r == '.':
 		default:
-			return fmt.Errorf("%w: invalid kek_id %q in TANPOPO_MASTER_KEY_PREVIOUS (allowed: letters, digits, '_', '-', '.')", ErrInvalidMasterKey, keyID)
+			return fmt.Errorf("%w: invalid kek_id (length %d) in TANPOPO_MASTER_KEY_PREVIOUS (allowed: letters, digits, '_', '-', '.')", ErrInvalidMasterKey, len(keyID))
 		}
+	}
+	if err := validateValidKeyID(keyID); err != nil {
+		return fmt.Errorf("%w: invalid kek_id (length %d)", ErrInvalidMasterKey, len(keyID))
 	}
 	return nil
 }

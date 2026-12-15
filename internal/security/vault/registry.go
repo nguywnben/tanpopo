@@ -35,6 +35,12 @@ var (
 	ErrCryptoShreddedIrreversible = errors.New("vault: crypto-shredded or retired-scrubbed key material is irreversible")
 	ErrKEKInvalidState            = errors.New("vault: kek registry state does not allow this operation")
 	ErrKEKRegistryNotFound        = errors.New("vault: kek registry entry not found")
+	// ErrKEKAlreadyRetired marks a RETIRED_SCRUBBED key distinctly from
+	// CRYPTO_SHREDDDED so a Four-Eyes retry of the SAME partially-applied
+	// request can succeed idempotently instead of stranding at 410
+	// (SA Medium-5). Handlers map it to 410 unless the retry carries the
+	// original change_request_id with its audit record.
+	ErrKEKAlreadyRetired = errors.New("vault: kek already retired-scrubbed")
 )
 
 // Convergence has no staleness exemption (DEF-072): a partitioned node
@@ -294,6 +300,11 @@ func (s *Store) PromoteKEK(ctx context.Context, newKeyID string) error {
 	default:
 		return fmt.Errorf("%w: kek_id %q state %q", ErrKEKInvalidState, newKeyID, state)
 	}
+	// SA Medium-6: fail BEFORE commit when the provider cannot make the
+	// target active — registry/provider divergence must never commit.
+	if err := s.checkPromoteProvider(ctx, newKeyID); err != nil {
+		return err
+	}
 	now := s.nowMs()
 	if _, err := tx.ExecContext(ctx, s.q(ctx, `
 		UPDATE vault_kek_registry SET state = 'DECRYPT_ONLY_REWRAPPING', is_primary_wrap_key = ?, updated_at_ms = ?, version = version + 1
@@ -314,6 +325,32 @@ func (s *Store) PromoteKEK(ctx context.Context, newKeyID string) error {
 		if err := switcher.SetActive(newKeyID); err != nil {
 			return fmt.Errorf("vault: activate kek %q in provider: %w", newKeyID, err)
 		}
+	}
+	return nil
+}
+
+// checkPromoteProvider verifies, before any registry mutation commits,
+// that the loaded provider can actually make newKeyID active: either it
+// already is active, or the provider supports SetActive switching and has
+// the key loaded.
+func (s *Store) checkPromoteProvider(ctx context.Context, newKeyID string) error {
+	activeID, err := s.kek.ActiveKeyID(ctx)
+	if err != nil {
+		return fmt.Errorf("%w: cannot read provider active kek: %w", ErrKEKInvalidState, err)
+	}
+	if activeID == newKeyID {
+		return nil
+	}
+	if _, canSwitch := s.kek.(interface{ SetActive(string) error }); !canSwitch {
+		return fmt.Errorf("%w: provider cannot switch active kek to %q", ErrKEKInvalidState, newKeyID)
+	}
+	if loader, ok := s.kek.(interface{ LoadedKeyIDs() []string }); ok {
+		for _, id := range loader.LoadedKeyIDs() {
+			if id == newKeyID {
+				return nil
+			}
+		}
+		return fmt.Errorf("%w: provider has not loaded kek %q", ErrKEKInvalidState, newKeyID)
 	}
 	return nil
 }
@@ -348,7 +385,10 @@ func (s *Store) RetireMasterKEK(ctx context.Context, kekKeyID string) ([]string,
 		return nil, fmt.Errorf("vault: read kek registry %q: %w", kekKeyID, err)
 	}
 	switch state {
-	case KEKStateRetiredScrubbed, KEKStateCryptoShredded:
+	case KEKStateRetiredScrubbed:
+		_ = tx.Rollback()
+		return nil, fmt.Errorf("%w: kek_id %q", ErrKEKAlreadyRetired, kekKeyID)
+	case KEKStateCryptoShredded:
 		_ = tx.Rollback()
 		return nil, fmt.Errorf("%w: kek_id %q is %s", ErrCryptoShreddedIrreversible, kekKeyID, state)
 	case KEKStateDecryptOnlyRewrapping:
@@ -387,25 +427,46 @@ func (s *Store) RetireMasterKEK(ctx context.Context, kekKeyID string) ([]string,
 		return nil, err
 	}
 	defer func() { _ = tx2.Rollback() }()
-	now := s.nowMs()
-	res, err := tx2.ExecContext(ctx, s.q(ctx, `
-		UPDATE vault_kek_registry SET state = 'RETIRED_SCRUBBED', is_primary_wrap_key = ?, retired_at_ms = ?, updated_at_ms = ?, version = version + 1
-		WHERE kek_key_id = ? AND state = 'DECRYPT_ONLY_REWRAPPING'`), false, now, now, kekKeyID)
-	if err != nil {
-		return nil, fmt.Errorf("vault: retire kek %q: %w", kekKeyID, err)
-	}
-	if affected, err := res.RowsAffected(); err != nil || affected != 1 {
-		var current string
-		qerr := tx2.QueryRowContext(ctx, s.q(ctx, `SELECT state FROM vault_kek_registry WHERE kek_key_id = ?`), kekKeyID).Scan(&current)
-		if qerr == nil && (current == KEKStateRetiredScrubbed || current == KEKStateCryptoShredded) {
-			return nil, fmt.Errorf("%w: kek_id %q is %s", ErrCryptoShreddedIrreversible, kekKeyID, current)
-		}
-		return nil, fmt.Errorf("%w: kek_id %q changed state concurrently", ErrKEKInvalidState, kekKeyID)
+	if err := s.finalizeKEKRetirementTx(ctx, tx2, kekKeyID); err != nil {
+		return nil, err
 	}
 	if err := tx2.Commit(); err != nil {
 		return nil, fmt.Errorf("vault: commit kek retirement: %w", err)
 	}
 	return verified, nil
+}
+
+// finalizeKEKRetirementTx recounts dependents inside the committing
+// transaction (SA Low-1: a dependent created between the pre-check and
+// the final transition must still abort with kek_has_active_dependents),
+// then applies the terminal RETIRED_SCRUBBED transition.
+func (s *Store) finalizeKEKRetirementTx(ctx context.Context, tx *sql.Tx, kekKeyID string) error {
+	dependents, err := s.countKEKDependentsTx(ctx, tx, kekKeyID)
+	if err != nil {
+		return err
+	}
+	if dependents > 0 {
+		return fmt.Errorf("%w: kek_id %q still wraps %d dependent(s)", ErrKEKHasActiveDependents, kekKeyID, dependents)
+	}
+	now := s.nowMs()
+	res, err := tx.ExecContext(ctx, s.q(ctx, `
+		UPDATE vault_kek_registry SET state = 'RETIRED_SCRUBBED', is_primary_wrap_key = ?, retired_at_ms = ?, updated_at_ms = ?, version = version + 1
+		WHERE kek_key_id = ? AND state = 'DECRYPT_ONLY_REWRAPPING'`), false, now, now, kekKeyID)
+	if err != nil {
+		return fmt.Errorf("vault: retire kek %q: %w", kekKeyID, err)
+	}
+	if affected, err := res.RowsAffected(); err != nil || affected != 1 {
+		var current string
+		qerr := tx.QueryRowContext(ctx, s.q(ctx, `SELECT state FROM vault_kek_registry WHERE kek_key_id = ?`), kekKeyID).Scan(&current)
+		if qerr == nil && current == KEKStateRetiredScrubbed {
+			return fmt.Errorf("%w: kek_id %q", ErrKEKAlreadyRetired, kekKeyID)
+		}
+		if qerr == nil && current == KEKStateCryptoShredded {
+			return fmt.Errorf("%w: kek_id %q is %s", ErrCryptoShreddedIrreversible, kekKeyID, current)
+		}
+		return fmt.Errorf("%w: kek_id %q changed state concurrently", ErrKEKInvalidState, kekKeyID)
+	}
+	return nil
 }
 
 // clusterKEKConvergence verifies that no cluster heartbeat row still
