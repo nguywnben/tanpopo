@@ -1536,8 +1536,68 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Retire superseded Master KEK after verifying all cluster nodes synchronized post-rotation (DR-03, OPERATOR only) */
+        /** RETIRED legacy alias (410 Gone stub) — single-operator KEK retirement closed per SA High-1; use retireVaultKekById with Four-Eyes approval */
         post: operations["retireMasterKEK"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/vault/keks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Master KEK registry lifecycle states with RLS-safe dependent counts (TP-IMP-0052, OPERATOR only)
+         * @description Frozen-target shape (LC-09): items carry kek_id, provider_kind, kms_key_uri, state, dependent_dek_count (tanpopo_count_kek_dependents: org DEKs + PASSED backup manifests), updated_at. Key material is never returned.
+         */
+        get: operations["listVaultKeks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/vault/keks/{kekId}/rewrap": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Promote successor Master KEK and rewrap org DEKs (TP-IMP-0052, OPERATOR + Four-Eyes)
+         * @description kekId is the successor KEK. Two-step Four-Eyes protocol: POST without change_request_id stages the promotion (202 admin_change_requests entry); a second operator POSTs change_request_id + expected_version to execute. Self-approval returns 403 self_approval_forbidden. Execution promotes kekId to ACTIVE_PRIMARY (previous drops to DECRYPT_ONLY_REWRAPPING) and rewraps every org DEK from old_kek_id.
+         */
+        post: operations["rewrapOrgDeksToKek"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/vault/keks/{kekId}/retire": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retire a DECRYPT_ONLY_REWRAPPING Master KEK (TP-IMP-0052, OPERATOR + Four-Eyes)
+         * @description Two-step Four-Eyes protocol (see rewrapOrgDeksToKek). Execution requires tanpopo_count_kek_dependents == 0 (else 409 kek_has_active_dependents), scrubs the key from local RAM, verifies no cluster heartbeat row still lists it in loaded_kek_ids_json (else 409 cluster_nodes_not_converged, retryable), then transitions the registry row to RETIRED_SCRUBBED. Retired/shredded keys answer 410 crypto_shredded_irreversible.
+         */
+        post: operations["retireVaultKekById"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6461,7 +6521,176 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Superseded Master KEK retired after 100%-node verification */
+            /** @description legacy_endpoint_retired — use POST /admin/v1/vault/keks/{kekId}/retire (Four-Eyes) */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listVaultKeks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Master KEK registry inventory */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            kek_id: string;
+                            /** @enum {string} */
+                            provider_kind: "LOCAL_ENV" | "AWS_KMS" | "GCP_KMS" | "AZURE_KV" | "VAULT_TRANSIT" | "PKCS11";
+                            kms_key_uri: string;
+                            key_uri?: string;
+                            /** @enum {string} */
+                            state: "STAGED" | "ACTIVE_PRIMARY" | "DECRYPT_ONLY_REWRAPPING" | "RETIRED_SCRUBBED" | "CRYPTO_SHREDDED";
+                            dependent_dek_count: number;
+                            dependents_count?: number;
+                            is_active?: boolean;
+                            loaded?: boolean;
+                            envelope_format_version?: number;
+                            /** Format: date-time */
+                            updated_at?: string;
+                            version?: number;
+                        }[];
+                        page: {
+                            next_cursor?: string | null;
+                            has_more: boolean;
+                        };
+                    };
+                };
+            };
+            /** @description Operator role required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    rewrapOrgDeksToKek: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                kekId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    old_kek_id: string;
+                    change_request_id?: string;
+                    expected_version?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Successor promoted and org DEKs rewrapped */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok?: boolean;
+                        resource_id?: string;
+                        old_kek_id?: string;
+                        new_kek_id?: string;
+                        rewrapped: number;
+                        change_request_id: string;
+                    };
+                };
+            };
+            /** @description Promotion staged pending second-operator approval */
+            202: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminChangeRequestResource"];
+                };
+            };
+            /** @description Invalid request (old_kek_id missing/equal, stale version) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description self_approval_forbidden or insufficient role */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description kek_not_found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description version_conflict, change request state, or kek_invalid_state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    retireVaultKekById: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                kekId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    change_request_id?: string;
+                    expected_version?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Master KEK retired-scrubbed after dependent and convergence verification */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6470,11 +6699,58 @@ export interface operations {
                     "application/json": {
                         retired_key_id: string;
                         verified_nodes: string[];
+                        change_request_id: string;
                     };
                 };
             };
-            /** @description Cluster nodes have not synchronized or DEKs still reference key_id */
+            /** @description Retirement staged pending second-operator approval */
+            202: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminChangeRequestResource"];
+                };
+            };
+            /** @description Invalid request (stale version) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description self_approval_forbidden or insufficient role */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description kek_not_found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description kek_has_active_dependents, cluster_nodes_not_converged, kek_invalid_state, version_conflict, or change request state */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description crypto_shredded_irreversible */
+            410: {
                 headers: {
                     [name: string]: unknown;
                 };

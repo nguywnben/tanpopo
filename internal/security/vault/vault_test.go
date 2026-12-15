@@ -124,7 +124,10 @@ func TestArchiveKeyWrapUnwrapAndFailures(t *testing.T) {
 	if err != nil {
 		t.Fatalf("WrapArchiveKey: %v", err)
 	}
-	if keyID != "kek_v1" || len(nonce) != NonceSizeBytes || len(ciphertext) != KeySizeBytes+16 {
+	// TP-IMP-0052 v2 random-nonce format: ciphertext embeds the 12-byte
+	// module nonce prefix (nonce column duplicates it); legacy v1 rows
+	// (KeySizeBytes+16) remain readable via openAESGCM dual-read.
+	if keyID != "kek_v1" || len(nonce) != NonceSizeBytes || len(ciphertext) != KeySizeBytes+NonceSizeBytes+16 || !bytes.Equal(ciphertext[:NonceSizeBytes], nonce) {
 		t.Fatalf("unexpected wrapped archive key shape: keyID=%q nonce=%d ciphertext=%d", keyID, len(nonce), len(ciphertext))
 	}
 	opened, err := env.vault.UnwrapArchiveKey(ctx, keyID, nonce, ciphertext)
@@ -3529,3 +3532,150 @@ func TestVaultLoadedKeyIDsAndRetireKEKBranches(t *testing.T) {
 	}
 }
 
+func TestLoadStaticKEK_NilLookupAndFileErrors(t *testing.T) {
+	t.Setenv(EnvMasterKey, "")
+	t.Setenv(EnvMasterKeyFile, "")
+	if _, err := LoadStaticKEKFromEnv("kek_v1", nil); !errors.Is(err, ErrInvalidMasterKey) {
+		t.Fatalf("nil-lookup no-env err = %v, want ErrInvalidMasterKey", err)
+	}
+	dir := t.TempDir()
+	if _, err := LoadStaticKEKFromFile("kek_v1", filepath.Join(dir, "missing.key")); !errors.Is(err, ErrInvalidMasterKey) {
+		t.Fatalf("missing keyfile err = %v, want ErrInvalidMasterKey", err)
+	}
+	if _, err := LoadStaticKEKFromFile("kek_v1", ""); !errors.Is(err, ErrInvalidMasterKey) {
+		t.Fatalf("empty keyfile path err = %v, want ErrInvalidMasterKey", err)
+	}
+	shortPath := filepath.Join(dir, "short.key")
+	if err := os.WriteFile(shortPath, []byte("abcd"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadStaticKEKFromFile("kek_v1", shortPath); err == nil {
+		t.Fatal("short keyfile content accepted")
+	}
+	zeroPath := filepath.Join(dir, "zero.key")
+	if err := os.WriteFile(zeroPath, make([]byte, KeySizeBytes), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadStaticKEKFromFile("kek_v1", zeroPath); !errors.Is(err, ErrInvalidMasterKey) {
+		t.Fatalf("all-zero raw keyfile err = %v, want ErrInvalidMasterKey", err)
+	}
+	if runtime.GOOS != "windows" {
+		permPath := filepath.Join(dir, "perm.key")
+		if err := os.WriteFile(permPath, []byte(hex.EncodeToString(random32Key(t))), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := LoadStaticKEKFromFile("kek_v1", permPath); !errors.Is(err, ErrInsecureKeyfilePermissions) {
+			t.Fatalf("0644 keyfile err = %v, want ErrInsecureKeyfilePermissions", err)
+		}
+	}
+}
+
+func TestStoreEffectiveDialectDetectsFromDB(t *testing.T) {
+	env := newVaultTestEnv(t, 0)
+	s := &Store{db: env.sqlite.RawDB()}
+	if got := s.effectiveDialect(context.Background()); got != port.DialectSQLite {
+		t.Fatalf("detected dialect = %q, want sqlite", got)
+	}
+	var nilStore *Store
+	if got := nilStore.effectiveDialect(context.Background()); got != port.DialectSQLite {
+		t.Fatalf("nil-store dialect = %q, want sqlite default", got)
+	}
+}
+
+func TestVerifyTxTamperBranches(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	env := newVaultTestEnv(t, 0)
+	org, err := env.sqlite.Tenancy().CreateOrganization(ctx, port.CreateOrgParams{Slug: "verify-tamper-org", DisplayName: "Verify Tamper Org"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	project, err := env.sqlite.Tenancy().CreateProject(ctx, org.ID, port.CreateProjectParams{Slug: "verify-tamper-project", DisplayName: "Verify Tamper Project"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.vault.EnsureProjectDEK(ctx, org.ID, project.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.vault.SealSecret(ctx, SealSecretParams{
+		OrgID: org.ID, Name: "tamper-target", SecretKind: SecretKindAPIKey,
+		Plaintext: []byte("tamper-target-secret-value"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Clean Tx verification passes for both DEK and secret envelopes.
+	tx, err := env.vault.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := env.vault.VerifyAllDEKEnvelopesTx(ctx, tx, port.DialectSQLite); err != nil {
+		_ = tx.Rollback()
+		t.Fatalf("clean Tx DEK verify: %v", err)
+	}
+	_ = tx.Rollback()
+	tx, err = env.vault.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := env.vault.VerifyAllSecretEnvelopesTx(ctx, tx, port.DialectSQLite); err != nil || n < 1 {
+		_ = tx.Rollback()
+		t.Fatalf("clean Tx secret verify n=%d err=%v", n, err)
+	}
+	_ = tx.Rollback()
+	// Tampered secret ciphertext must fail AEAD verification.
+	if _, err := env.vault.db.ExecContext(ctx, `UPDATE secret_credentials SET ciphertext = zeroblob(32) WHERE org_id = ?`, org.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.vault.VerifyAllSecretEnvelopes(ctx); err == nil {
+		t.Fatal("tampered secret ciphertext passed verification")
+	}
+	// NOTE: an unsupported aead_alg cannot be seeded — the CHECK domain
+	// rejects it at write time, so the verifier's algorithm guard is
+	// defensive-only on both dialects.
+	// Tampered org DEK envelope must fail the Tx DEK verification. The
+	// DEK cache is evicted first so verification re-reads the row.
+	if _, err := env.vault.db.ExecContext(ctx, `UPDATE org_encryption_keys SET wrapped_org_dek = zeroblob(48) WHERE org_id = ?`, org.ID); err != nil {
+		t.Fatal(err)
+	}
+	env.vault.EvictAllDEKs()
+	tx, err = env.vault.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := env.vault.VerifyAllDEKEnvelopesTx(ctx, tx, port.DialectSQLite); err == nil {
+		t.Fatal("tampered org DEK envelope passed Tx verification")
+	}
+}
+
+func TestStoreClosedSurfacesFailClosed(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	env := newVaultTestEnv(t, 0)
+	org, err := env.sqlite.Tenancy().CreateOrganization(ctx, port.CreateOrgParams{Slug: "closed-surfaces-org", DisplayName: "Closed Surfaces Org"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.vault.EnsureOrgDEK(ctx, org.ID); err != nil {
+		t.Fatal(err)
+	}
+	// Store-level archive wrap surfaces provider errors unchanged.
+	if _, _, _, err := env.vault.WrapArchiveKey(ctx, []byte("short")); err == nil {
+		t.Fatal("Store.WrapArchiveKey accepted short plaintext")
+	}
+	if err := env.vault.db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.vault.EnsureOrgDEK(ctx, "org-never-cached"); err == nil {
+		t.Fatal("EnsureOrgDEK on closed DB succeeded")
+	}
+	if _, err := env.vault.GetOrgKeyMetadata(ctx, org.ID); err == nil {
+		t.Fatal("GetOrgKeyMetadata on closed DB succeeded")
+	}
+	if _, err := env.vault.SealSecret(ctx, SealSecretParams{
+		OrgID: org.ID, Name: "closed-seal", SecretKind: SecretKindAPIKey,
+		Plaintext: []byte("closed-db-secret-value"),
+	}); err == nil {
+		t.Fatal("SealSecret on closed DB succeeded")
+	}
+}

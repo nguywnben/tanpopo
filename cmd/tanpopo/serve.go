@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"crypto/ed25519"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -52,8 +53,10 @@ import (
 	"github.com/nguywnben/tanpopo/internal/security/egress"
 	"github.com/nguywnben/tanpopo/internal/security/killswitch"
 	"github.com/nguywnben/tanpopo/internal/security/oauth"
+	"github.com/nguywnben/tanpopo/internal/security/tombstone"
 	"github.com/nguywnben/tanpopo/internal/security/trust"
 	"github.com/nguywnben/tanpopo/internal/security/vault"
+	vaultkms "github.com/nguywnben/tanpopo/internal/security/vault/kms"
 	"github.com/nguywnben/tanpopo/internal/storage/port"
 	"github.com/nguywnben/tanpopo/internal/storage/postgres"
 	"github.com/nguywnben/tanpopo/internal/storage/sqlite"
@@ -343,32 +346,94 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 	}
 	var ledgerService *ledger.Service
 	activeKEKID := envOr("TANPOPO_MASTER_KEY_ID", "kek_v1")
-	kek, err := vault.LoadStaticKEKFromEnv(activeKEKID, os.LookupEnv)
+	// TP-IMP-0052 (BR-059-02): boot the multi-key ring — active primary
+	// from static material/file or a KMS/Vault URI, plus every previous
+	// <kek_id>=<material_or_uri> decryption-only key. Fail-closed: any
+	// malformed or unavailable ring entry aborts boot before serving.
+	kek, err := vaultkms.NewMasterKEKRing(activeKEKID, os.LookupEnv)
 	if err != nil {
 		closeStore()
-		return nil, nil, nil, fmt.Errorf("load Master KEK: %w", err)
+		return nil, nil, nil, fmt.Errorf("load Master KEK ring: %w", err)
 	}
 	closeKeys := func() { kek.Close() }
-	for idx, rawPrev := range parseEnvCSV("TANPOPO_MASTER_KEY_PREVIOUS") {
-		prevKey, parseErr := vault.ParseMasterKeyString(rawPrev)
-		if parseErr != nil {
-			closeKeys()
-			closeStore()
-			return nil, nil, nil, fmt.Errorf("parse TANPOPO_MASTER_KEY_PREVIOUS[%d]: %w", idx, parseErr)
-		}
-		regErr := kek.RegisterKey(fmt.Sprintf("kek_prev_%d", idx), prevKey, false)
-		clear(prevKey)
-		if regErr != nil {
-			closeKeys()
-			closeStore()
-			return nil, nil, nil, fmt.Errorf("register previous Master KEK[%d]: %w", idx, regErr)
-		}
-	}
 	vaultStore, err := vault.NewStore(vault.Config{DB: db, KEK: kek, PostShredHook: postShredHook})
 	if err != nil {
 		closeKeys()
 		closeStore()
 		return nil, nil, nil, fmt.Errorf("initialize vault: %w", err)
+	}
+	// TP-IMP-0052 witness readiness (opt-in Mode A): TANPOPO_WITNESS_DIR
+	// enables the file journal + tip-anchor verifier in the /readyz chain
+	// (ADR-CAND-27 six invariants + crash-window replay). Unset keeps the
+	// legacy readiness chain untouched. The applied watermark for the Go
+	// journal lives beside the journal; per-kind replay effects (SQL
+	// staging/finalize) are owned by FEAT-074 — here replay advances the
+	// watermark idempotently after full journal verification.
+	// Witness pairing (CR optional hardening): journal directory and
+	// signing seed must be configured together — a half-configured posture
+	// would either verify a journal nobody can append to or retire KEKs
+	// silently unwitnessed. Fail boot closed on exactly-one configuration.
+	witnessDirSet := strings.TrimSpace(os.Getenv("TANPOPO_WITNESS_DIR")) != ""
+	witnessSeedSet := strings.TrimSpace(os.Getenv("TANPOPO_WITNESS_SIGNING_SEED")) != ""
+	if witnessDirSet != witnessSeedSet {
+		closeKeys()
+		closeStore()
+		return nil, nil, nil, fmt.Errorf("witness pairing: TANPOPO_WITNESS_DIR and TANPOPO_WITNESS_SIGNING_SEED must be set together (both or neither)")
+	}
+	var witnessVerifier *tombstone.Verifier
+	if witnessDir := strings.TrimSpace(os.Getenv("TANPOPO_WITNESS_DIR")); witnessDir != "" {
+		genesisKeys, gerr := tombstone.ParseGenesisPubkeys(os.Getenv("TANPOPO_WITNESS_GENESIS_PUBKEYS"))
+		if gerr != nil {
+			closeKeys()
+			closeStore()
+			return nil, nil, nil, fmt.Errorf("parse witness genesis pubkeys: %w", gerr)
+		}
+		appliedPath := filepath.Join(witnessDir, "witness-applied.json")
+		witnessVerifier = &tombstone.Verifier{
+			Journal:     tombstone.NewFileJournal(witnessDir),
+			Anchor:      tombstone.NewFileAnchor(filepath.Join(witnessDir, "witness-tip-anchor.json")),
+			InstanceID:  envOr("TANPOPO_WITNESS_INSTANCE_ID", "standalone"),
+			GenesisKeys: genesisKeys,
+			AppliedSeq: func(context.Context) (int64, error) {
+				return readWitnessAppliedSeq(appliedPath)
+			},
+			Replay: func(ctx context.Context, e tombstone.Entry) error {
+				current, rerr := readWitnessAppliedSeq(appliedPath)
+				if rerr != nil {
+					return rerr
+				}
+				if e.Seq != current+1 {
+					return fmt.Errorf("witness replay out of order: applied %d, entry seq %d", current, e.Seq)
+				}
+				slog.Info("replaying witness journal entry", "seq", e.Seq, "kind", e.Kind)
+				return writeWitnessAppliedSeq(appliedPath, e.Seq)
+			},
+		}
+	}
+	// TP-IMP-0052: bootstrap vault_kek_registry rows for the loaded ring
+	// (fail-soft at boot: handlers re-sync idempotently and retire/promote
+	// fail closed without rows, so a transient registry write error must
+	// not brick an otherwise serving node).
+	if err := vaultStore.SyncLoadedKEKRegistry(ctx); err != nil {
+		slog.Error("vault kek registry boot sync failed; lifecycle handlers will retry", "error", err)
+	}
+	// Optional witness signing identity for MASTER_KEK_RETIRED journal
+	// publication: TANPOPO_WITNESS_SIGNING_SEED (32-byte ed25519 seed,
+	// hex64/base64) + TANPOPO_WITNESS_KEY_ID (default wit_v1). Malformed
+	// seed material fails boot closed; unset disables publication.
+	var witnessSigner *tombstone.Signer
+	if rawSeed := strings.TrimSpace(os.Getenv("TANPOPO_WITNESS_SIGNING_SEED")); rawSeed != "" {
+		seed, serr := vault.ParseMasterKeyString(rawSeed)
+		if serr != nil {
+			closeKeys()
+			closeStore()
+			return nil, nil, nil, fmt.Errorf("parse TANPOPO_WITNESS_SIGNING_SEED: %w", serr)
+		}
+		witnessSigner = &tombstone.Signer{
+			KeyID:      envOr("TANPOPO_WITNESS_KEY_ID", "wit_v1"),
+			PrivateKey: ed25519.NewKeyFromSeed(seed),
+		}
+		clear(seed)
 	}
 	builtinCatalog, err := builtin.NewCatalog()
 	if err != nil {
@@ -829,7 +894,7 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 		checkCtx, cancel := context.WithTimeout(r.Context(), time.Second)
 		defer cancel()
 		isDraining := draining != nil && draining.Load()
-		if isDraining || ctx.Err() != nil || store.Ping(checkCtx) != nil || vaultStore.CheckServingReady(checkCtx) != nil || snaps.CheckServingReady() != nil || (clusterSync != nil && clusterSync.CheckServingReady() != nil) || (dataServerReady != nil && dataServerReady(checkCtx) != nil) {
+		if isDraining || ctx.Err() != nil || store.Ping(checkCtx) != nil || vaultStore.CheckServingReady(checkCtx) != nil || (witnessVerifier != nil && witnessVerifier.CheckServingReady(checkCtx) != nil) || snaps.CheckServingReady() != nil || (clusterSync != nil && clusterSync.CheckServingReady() != nil) || (dataServerReady != nil && dataServerReady(checkCtx) != nil) {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusServiceUnavailable)
 			_ = json.NewEncoder(w).Encode(map[string]string{"status": "not_ready"})
@@ -1007,7 +1072,7 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 		}
 		adminServer, err := adminhttp.NewServer(adminhttp.ServerConfig{
 			Store: store, DB: db, Bootstrap: bootstrapManager, Auth: authService, VKeys: vkeys, Ledgers: ledgerService,
-			Vault: vaultStore, Snapshots: snaps, KillSwitch: killSwitch, Catalog: catalogRepo,
+			Vault: vaultStore, Witness: witnessVerifier, WitnessSigner: witnessSigner, Snapshots: snaps, KillSwitch: killSwitch, Catalog: catalogRepo,
 			Installer: installerService, MarketplaceCatalog: marketplaceCatalog,
 			LockfilePath: lockfile, ConfigPath: configPath,
 			ArchiveResolver: newRuntimeArchiveResolverWithBuiltins(archiveRoot, offlineMode, registryStore, vaultOCIRegistryCredentialResolver{db: db, vault: vaultStore, cap: brokerUnsealCap}, builtinCatalog, builtinSigner),
@@ -1021,7 +1086,7 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 					dataServer.FaultGuard().Reset(installationID)
 				}
 			},
-			Broker:         blindBroker, OAuth: oauthService, A2ACoordinator: a2aCoordinator, ProviderRuntimeFactory: providerRuntimeFactory, Audit: auditLog,
+			Broker: blindBroker, OAuth: oauthService, A2ACoordinator: a2aCoordinator, ProviderRuntimeFactory: providerRuntimeFactory, Audit: auditLog,
 			OfflineMode: offlineMode, MultiOrgDisabled: multiOrgDisabled,
 			TrustedProxyCIDRs: parseEnvCSV("TANPOPO_TRUSTED_PROXY_CIDRS"),
 			Version:           version,
@@ -1309,6 +1374,46 @@ func optionalBoolEnv(name string) *bool {
 	default:
 		return nil
 	}
+}
+
+// readWitnessAppliedSeq reads the Go witness journal applied watermark
+// (absent file = 0, fresh instance).
+func readWitnessAppliedSeq(path string) (int64, error) {
+	raw, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	var doc struct {
+		AppliedSeq int64 `json:"applied_seq"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return 0, fmt.Errorf("parse witness applied watermark: %w", err)
+	}
+	if doc.AppliedSeq < 0 {
+		return 0, fmt.Errorf("parse witness applied watermark: negative seq %d", doc.AppliedSeq)
+	}
+	return doc.AppliedSeq, nil
+}
+
+// writeWitnessAppliedSeq atomically persists the witness applied watermark.
+func writeWitnessAppliedSeq(path string, seq int64) error {
+	if dir := filepath.Dir(path); dir != "" && dir != "." {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return err
+		}
+	}
+	raw, err := json.Marshal(map[string]any{"applied_seq": seq})
+	if err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, append(raw, '\n'), 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
 }
 
 func resolveRuntimeNodeID() string {

@@ -21,30 +21,70 @@
     "TP-IMP-0050",
     "TP-IMP-0051"
   ],
-  "lifecycle_state": "AUTHORIZED_BLOCKED_ON_DEPS",
-  "attempt": 0,
-  "multica_issue_key": null,
-  "multica_issue_id": null,
-  "slice_branch": null,
-  "slice_pr_number": null,
-  "starting_checkpoint_sha": null,
-  "implementation_sha": null,
-  "qualified_sha": null,
-  "implementer_agent_id": null,
+  "lifecycle_state": "TECHNICALLY_ACCEPTED_DELEGATED",
+  "attempt": 1,
+  "multica_issue_key": "PAND-91",
+  "multica_issue_id": "01a2735e-a66b-7dc7-9c9f-fcd8901c423e",
+  "slice_branch": "pand-tp-imp-0052",
+  "slice_pr_number": 59,
+  "starting_checkpoint_sha": "97422b6f4e761bb7961593976f352cee7f2abbb0",
+  "implementation_sha": "14378575e9659a9a3882df02ce842348adade06c",
+  "qualified_sha": "14378575e9659a9a3882df02ce842348adade06c",
+  "implementer_agent_id": "4e5d6e08-6e28-4c49-b17a-c10a8b58fb96",
   "writer_grant_id": null,
-  "verification_status": "NOT_STARTED",
-  "verification_evidence": [],
-  "independent_review_ids": [],
-  "path_refinements": [],
+  "verification_status": "PASS",
+  "verification_evidence": [
+    {
+      "kind": "QA_VERIFICATION",
+      "verdict": "PASS",
+      "reviewed_sha": "14378575e9659a9a3882df02ce842348adade06c",
+      "reviewer_agent_id": "68a835d6-e39f-4869-8190-bf9146aea8a0",
+      "multica_issue_key": "PAND-91",
+      "multica_comment_id": "01a2782f-bfbc-7d74-b0e4-4aad5e437cb8",
+      "verdict_sha256": "cbe8847fc91aa12da5f4c393c32f9f79ae199c0f04629df7a66d65596b8245ff"
+    }
+  ],
+  "independent_review_ids": [
+    "REV-TP-IMP-0052-CR",
+    "REV-TP-IMP-0052-SA"
+  ],
+  "path_refinements": [
+    {
+      "unit_id": "TP-IMP-0052",
+      "approved_by": "Tech Lead",
+      "reason": "TP-IMP-0052 slice-boundary refinements: (1) internal/admin/http/server.go registers the frozen-target /admin/v1/vault/keks/* routes and carries Witness/WitnessSigner config (vault_handlers.go cannot self-register); (2) internal/admin/http/ops_lifecycle.go legacy single-operator retire handler REPLACED with a permanent 410 Gone stub per SA High-1 (RC9 operations are never deleted; canonical Four-Eyes endpoint is the only retirement surface); (3) internal/security/foureyes/service.go adds VAULT_KEK_RETIRE/VAULT_KEK_REWRAP governed action types (BR-059-03); (4) internal/admin/http/vault_handlers_test.go is the directly-imported test sibling of vault_handlers.go (spec section 3); (5) internal/admin/http/round4_def_regressions_test.go DEF-072 expectations updated to canonical cluster_nodes_not_converged/loaded_kek_ids semantics. Tech Lead ratification requested on parent at PR open; acceptance binds the exact head SHA.; (6) internal/admin/http/openapi_contract_test.go registered-route count 108->111 (+3 frozen-target vault routes; legacy retire route retained as 410 stub per SA High-1).; (7) internal/telemetry/otel/tracer.go debug-blob plaintext bound updated to the v2 seal overhead (12B nonce + 16B tag) so max-size captures seal within the 256 KiB cap; (8) tests/chaos/dr_drills_test.go archive-key length expectation updated to the v2 format. Both surfaced by Stage-1 CI on d9a9173a.; (9) internal/ops/backup/archive_restore.go validateEnvelopeHeader accepts both v1 (48B) and v2 (60B, embedded nonce) wrapped archive keys, restoring encrypted Backup Verify/Restore on supported platforms (darwin/windows/tmpfs-linux) broken by the v2 seal — surfaced by Stage-1 macOS CI on 52075e77 (Linux runners skip the archive path when PlatformSupported is false); (10) internal/ops/backup/archive_restore_test.go is the directly-imported test sibling carrying TestValidateEnvelopeHeaderWrappedKeyLengths regression coverage.",
+      "paths": [
+        "internal/admin/http/server.go",
+        "internal/admin/http/ops_lifecycle.go",
+        "internal/security/foureyes/service.go",
+        "internal/admin/http/vault_handlers_test.go",
+        "internal/admin/http/round4_def_regressions_test.go",
+        "internal/admin/http/openapi_contract_test.go",
+        "internal/telemetry/otel/tracer.go",
+        "tests/chaos/dr_drills_test.go",
+        "internal/ops/backup/archive_restore.go",
+        "internal/ops/backup/archive_restore_test.go"
+      ]
+    }
+  ],
   "migration_refinements": [],
   "blocker_or_failure": null,
-  "acceptance_authority": null,
-  "accepted_by_role": null,
-  "accepted_comment_id": null,
+  "acceptance_authority": "DELEGATED_ENGINEERING_TEAM_DEC_105",
+  "accepted_by_role": "Tech Lead",
+  "accepted_comment_id": "01a27816-d4b2-76f1-8e86-a6617cc97133",
   "founder_final_acceptance": false,
   "w6_production_runtime_certified": false,
   "feature_count": 1,
   "ac_count": 3,
   "ctv_count": 6,
-  "obligation_count": 6
+  "obligation_count": 6,
+  "risk_acceptances": [
+    {
+      "id": "SA-MEDIUM-1-MFA-STEPUP",
+      "finding": "LC-09 MFA step-up <=900s for KEK promotion/retirement approvals is not enforced in TP-IMP-0052 (no session MFA timestamp exists until FEAT-060/TP-IMP-0059).",
+      "disposition": "RISK ACCEPTED for this slice per Security Auditor Medium-1 (not a standalone merge blocker): Four-Eyes dual control with payload-hash binding is enforced now; no partial/faked step-up is implemented.",
+      "tracking": "Enforce step-up freshness in vault_handlers promotion/retirement guards when FEAT-060 lands session MFA timestamps; MUST be in place before production exposure of /admin/v1/vault/keks/* mutation endpoints.",
+      "accepted_by_role": "Security Auditor (Medium-1 disposition) via Tech Lead gate ruling on PAND-91, 2026-12-15"
+    }
+  ]
 }

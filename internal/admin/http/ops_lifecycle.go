@@ -5,10 +5,8 @@ package http
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -18,7 +16,6 @@ import (
 	"github.com/nguywnben/tanpopo/internal/ops/backup"
 	"github.com/nguywnben/tanpopo/internal/ops/upgrade"
 	"github.com/nguywnben/tanpopo/internal/pkg/idgen"
-	"github.com/nguywnben/tanpopo/internal/security/vault"
 	"github.com/nguywnben/tanpopo/internal/storage/port"
 )
 
@@ -166,89 +163,17 @@ func (s *Server) handleGetClusterOpsStatus(w http.ResponseWriter, r *http.Reques
 	})
 }
 
+// handleRetireMasterKEK is the retired legacy alias (SA High-1): the
+// single-operator retirement path is permanently closed. The route and
+// its RC9 OpenAPI operation remain as a 410 Gone stub (operations are
+// never deleted) directing callers to the Four-Eyes canonical endpoint
+// POST /admin/v1/vault/keks/{kekId}/retire.
 func (s *Server) handleRetireMasterKEK(w http.ResponseWriter, r *http.Request) {
 	sc, ok := s.authenticate(w, r)
 	if !ok || !s.requireInstanceOperator(w, r, sc, rbac.ActionOpsWrite) {
 		return
 	}
-	var req struct {
-		KeyID string `json:"key_id"`
-	}
-	if !s.decodeJSONAndCheckOrgSpoofing(w, r, sc, &req) {
-		return
-	}
-	keyID := strings.TrimSpace(req.KeyID)
-	if keyID == "" {
-		writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "key_id is required", false, nil)
-		return
-	}
-	if s.vault == nil {
-		writeErrorEnvelope(w, r, http.StatusServiceUnavailable, "ops_backend_unavailable", "upstream_error", "vault is not initialized", true, nil)
-		return
-	}
-
-	var currentEpoch int64
-	var remainingDEKs int
-	if err := s.withOperatorReadTx(r.Context(), func(q adminDBQuerier) error {
-		if err := q.QueryRowContext(r.Context(), `SELECT COALESCE(MAX(config_epoch), 0) FROM config_changelog`).Scan(&currentEpoch); err != nil {
-			return err
-		}
-		err := q.QueryRowContext(r.Context(), s.rebind(`SELECT COUNT(*) FROM org_encryption_keys WHERE kek_key_id = ?`), keyID).Scan(&remainingDEKs)
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil
-		}
-		return err
-	}); err != nil {
-		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed checking remaining encrypted org DEKs", true, nil)
-		return
-	}
-	if remainingDEKs > 0 {
-		writeErrorEnvelope(w, r, http.StatusConflict, "org_deks_not_rewrapped", "conflict_error", fmt.Sprintf("cannot retire Master KEK %q while %d organization DEK(s) remain wrapped under it", keyID, remainingDEKs), false, nil)
-		return
-	}
-
-	nodes, err := s.loadClusterNodes(r.Context(), currentEpoch)
-	if err != nil {
-		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed inspecting cluster nodes before KEK retirement", true, nil)
-		return
-	}
-	verifiedNodes := make([]string, 0, len(nodes))
-	var laggingNodes []string
-	for _, node := range nodes {
-		id, _ := node["id"].(string)
-		health, _ := node["health"].(string)
-		stale, _ := node["stale"].(bool)
-		nodeEpoch, _ := node["config_epoch"].(int64)
-		if stale || health != "ok" || nodeEpoch < currentEpoch {
-			laggingNodes = append(laggingNodes, fmt.Sprintf("%s(%s@%d)", id, health, nodeEpoch))
-			continue
-		}
-		verifiedNodes = append(verifiedNodes, id)
-	}
-	if len(laggingNodes) > 0 {
-		writeErrorEnvelope(w, r, http.StatusConflict, "cluster_node_sync_incomplete", "conflict_error", fmt.Sprintf("cannot retire Master KEK %q until 100%% of cluster nodes synchronize to epoch %d: %s", keyID, currentEpoch, strings.Join(laggingNodes, ", ")), true, map[string]any{"incomplete_nodes": laggingNodes, "required_epoch": currentEpoch})
-		return
-	}
-
-	if err := s.vault.RetireKEK(r.Context(), keyID); err != nil {
-		if errors.Is(err, vault.ErrInvalidMasterKey) {
-			writeErrorEnvelope(w, r, http.StatusConflict, "cannot_retire_active_key", "conflict_error", "cannot retire active or invalid Master KEK", false, nil)
-			return
-		}
-		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed retiring Master KEK", true, nil)
-		return
-	}
-	if err := s.appendOpsAudit(r, sc.Actor.PrincipalID, "ops.kek_retired", keyID, map[string]any{
-		"verified_nodes": verifiedNodes,
-		"required_epoch": currentEpoch,
-	}); err != nil {
-		writeErrorEnvelope(w, r, http.StatusInternalServerError, "audit_failed", "upstream_error", "failed recording KEK retirement audit event", true, nil)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"retired_key_id": keyID,
-		"verified_nodes": verifiedNodes,
-	})
+	writeErrorEnvelope(w, r, http.StatusGone, "legacy_endpoint_retired", "conflict_error", "legacy single-operator KEK retirement is retired; use POST /admin/v1/vault/keks/{kekId}/retire with Four-Eyes approval", false, nil)
 }
 
 func (s *Server) backupAvailability() (bool, string) {
