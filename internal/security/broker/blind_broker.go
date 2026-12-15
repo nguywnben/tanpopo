@@ -939,7 +939,7 @@ func (b *BlindHostCredentialBroker) reverifyAuthorizationBeforeDispatch(
 			if slot.SecretID != item.slot.SecretID || slot.InjectMode != item.slot.InjectMode || !allowsInjectionMode(slot.InjectMode, item.inj.Location) {
 				return &Error{
 					HTTPStatus: http.StatusForbidden,
-					Code:       "credential_binding_mode_denied",
+					Code:       "credential_slot_target_mismatch",
 					Message:    "credential binding changed or no longer permitted prior to dispatch",
 					Err:        ErrInvalidEgressRequest,
 				}

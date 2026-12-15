@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/nguywnben/tanpopo/internal/storage/port"
@@ -220,6 +221,11 @@ func (m *Manager) loadDeltaCatalogs(ctx context.Context, tx *sql.Tx, cur *Config
 	if m.dialect == port.DialectPostgres {
 		providers = cur.providers
 		if d.reloadProviders {
+			// C1 fix (TP-IMP-0053 CR): RLS-scoped provider loaders only
+			// return the GUC org's rows, so a fresh provider view must be
+			// hydrated for ALL organizations (mirroring the legacy full
+			// reload), not just the delta's affected orgs. Global-only
+			// deltas (orgIDs empty) must still reload every org.
 			providers = newProviderCatalogView()
 			if err := loadAdaptersSQL(ctx, tx, providers); err != nil {
 				return nil, nil, nil, nil, nil, nil, nil, err
@@ -227,12 +233,24 @@ func (m *Manager) loadDeltaCatalogs(ctx context.Context, tx *sql.Tx, cur *Config
 			if err := loadLogicalModelsSQL(ctx, tx, providers); err != nil {
 				return nil, nil, nil, nil, nil, nil, nil, err
 			}
+			allOrgIDs, lerr := listOrgIDsTx(ctx, tx)
+			if lerr != nil {
+				return nil, nil, nil, nil, nil, nil, nil, lerr
+			}
+			for _, oid := range allOrgIDs {
+				if serr := setOrgRLSTx(ctx, tx, m.dialect, oid); serr != nil {
+					return nil, nil, nil, nil, nil, nil, nil, serr
+				}
+				if perr := loadProviderCatalogScopedSQL(ctx, tx, m.dialect, providers, m.keyring); perr != nil {
+					return nil, nil, nil, nil, nil, nil, nil, perr
+				}
+			}
 		}
 		orgIDs := make([]string, 0, len(d.orgIDs))
 		for oid := range d.orgIDs {
 			orgIDs = append(orgIDs, oid)
 		}
-		sortStrings(orgIDs)
+		slices.Sort(orgIDs)
 		for _, oid := range orgIDs {
 			if serr := setOrgRLSTx(ctx, tx, m.dialect, oid); serr != nil {
 				return nil, nil, nil, nil, nil, nil, nil, serr
@@ -242,11 +260,6 @@ func (m *Manager) loadDeltaCatalogs(ctx context.Context, tx *sql.Tx, cur *Config
 			}
 			if verr := loadVirtualKeysIntoSQL(ctx, tx, byActive, byPrev, byID); verr != nil {
 				return nil, nil, nil, nil, nil, nil, nil, verr
-			}
-			if d.reloadProviders {
-				if perr := loadProviderCatalogScopedSQL(ctx, tx, m.dialect, providers, m.keyring); perr != nil {
-					return nil, nil, nil, nil, nil, nil, nil, perr
-				}
 			}
 			loadPoliciesIntoSQL(ctx, tx, m.dialect, policies)
 			loadRoutesIntoSQL(ctx, tx, routes)
@@ -275,10 +288,4 @@ func (m *Manager) loadDeltaCatalogs(ctx context.Context, tx *sql.Tx, cur *Config
 	return effective, byActive, byPrev, byID, providers, policies, routes, nil
 }
 
-func sortStrings(s []string) {
-	for i := 1; i < len(s); i++ {
-		for j := i; j > 0 && s[j] < s[j-1]; j-- {
-			s[j], s[j-1] = s[j-1], s[j]
-		}
-	}
-}
+

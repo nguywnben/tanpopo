@@ -57,7 +57,10 @@ func dispatchStateFrom(ctx context.Context) *dispatchState {
 // It re-runs the same pre-connect authorization re-verification the legacy
 // per-call transport performed, using the dispatch state carried by the
 // dial context. Missing state (redirect to a fresh context, direct misuse)
-// fails closed.
+// fails closed. Reused pooled sockets skip dial-time checks by design:
+// the per-request pre-dispatch reverify already authorized the original
+// URL, cross-origin redirects are denied by client policy, and epoch /
+// policy-digest fences evict the socket after any authorization change.
 func (b *BlindHostCredentialBroker) pooledDialHook(ctx context.Context, network, address string, c syscall.RawConn) error {
 	st := dispatchStateFrom(ctx)
 	if st == nil {
@@ -138,7 +141,15 @@ func policyDigestFor(p egress.Policy, plans []brokerSlotPlan) string {
 	for _, pl := range plans {
 		lines = append(lines, slotLine{pl.slot.SecretID, strings.TrimSpace(pl.inj.FieldName), string(pl.inj.Location) + ":" + pl.slot.InjectMode})
 	}
-	sort.Slice(lines, func(i, j int) bool { return lines[i].secretID < lines[j].secretID })
+	sort.Slice(lines, func(i, j int) bool {
+		if lines[i].secretID != lines[j].secretID {
+			return lines[i].secretID < lines[j].secretID
+		}
+		if lines[i].field != lines[j].field {
+			return lines[i].field < lines[j].field
+		}
+		return lines[i].mode < lines[j].mode
+	})
 	for _, l := range lines {
 		fmt.Fprintf(h, "slot=%s|%s|%s\n", l.secretID, l.field, l.mode)
 	}

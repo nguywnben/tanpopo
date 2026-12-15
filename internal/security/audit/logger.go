@@ -299,7 +299,7 @@ func (l *Logger) appendWithTx(ctx context.Context, tx *sql.Tx, ev port.AuditEven
 		if tip.headsOK {
 			if _, uerr := tx.ExecContext(ctx, port.Rebind(l.dialect, `
 				UPDATE audit_chain_heads SET last_seq_no = ?, last_entry_hash = ?, updated_at_ms = ?
-				WHERE chain_key = ?`), resynced.seqNo, resynced.entryHash, l.nowMs(), chainKey); uerr != nil && !isMissingHeadsTableErr(uerr) && !isHeadsFKError(uerr) {
+				WHERE chain_key = ?`), resynced.seqNo, resynced.entryHash, l.nowMs(), chainKey); uerr != nil && !isMissingHeadsTableErr(uerr) && !isHeadsFKError(uerr) && !isHeadsRLSDenied(uerr) {
 				return fmt.Errorf("audit: resync chain head for %q: %w", chainKey, uerr)
 			}
 		}

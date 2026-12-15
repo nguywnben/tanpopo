@@ -24,6 +24,23 @@ type chainTip struct {
 	headsOK   bool // false when audit_chain_heads is absent (minimal schemas): legacy MAX-scan fallback
 }
 
+// isHeadsRLSDenied reports a PostgreSQL RLS rejection (42501) of a
+// head-row read/write. The frozen audit_chain_heads policies grant the
+// dp/cp serving roles; connections authenticated as the legacy
+// tanpopo_app role (single-pool deployments and the live-PG test DSN)
+// hold no policy on the table. Those appends transparently fall back
+// to the events-tip scan under the same per-chain advisory lock, so
+// correctness never depends on the connecting role, while cp/dp-role
+// deployments get the O(1) path.
+func isHeadsRLSDenied(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "violates row-level security policy") ||
+		strings.Contains(msg, "42501")
+}
+
 // isHeadsFKError reports a foreign-key rejection of a head-row write,
 // which happens when an organization erasure appends its terminal audit
 // receipt after deleting the organization row in the same transaction.
@@ -52,8 +69,45 @@ func isMissingHeadsTableErr(err error) bool {
 // callers already hold the per-chain advisory lock (see appendWithTx); the
 // head row is additionally row-locked FOR UPDATE so the tip read is
 // serialized against concurrent appenders on other connections.
+// headsAccessibleOnPG probes, without touching audit_chain_heads, whether
+// the frozen RLS policies cover the connecting role AND the transaction
+// GUCs match this chain. Any failed head write aborts a PostgreSQL
+// transaction outright, so accessibility must be established before the
+// first heads statement; when it is absent the caller falls back to the
+// events-tip scan under the same advisory lock.
+func (l *Logger) headsAccessibleOnPG(ctx context.Context, tx *sql.Tx, chainKey string) bool {
+	var policyCount int
+	err := tx.QueryRowContext(ctx, `
+		SELECT count(*) FROM pg_policies
+		WHERE schemaname = current_schema() AND tablename = 'audit_chain_heads'
+		  AND current_user = ANY (roles)`).Scan(&policyCount)
+	if err != nil || policyCount == 0 {
+		return false
+	}
+	if chainKey == SystemChainKey {
+		var guc string
+		if err := tx.QueryRowContext(ctx, `SELECT current_setting('app.system_principal_tx', true)`).Scan(&guc); err != nil {
+			return false
+		}
+		return guc == "on"
+	}
+	var guc string
+	if err := tx.QueryRowContext(ctx, `SELECT current_setting('app.current_org_id', true)`).Scan(&guc); err != nil {
+		return false
+	}
+	return guc == chainKey
+}
+
 func (l *Logger) loadChainTipTx(ctx context.Context, tx *sql.Tx, chainKey string) (chainTip, error) {
 	genesis := GenesisHash(chainKey)
+	if l.dialect == port.DialectPostgres && !l.headsAccessibleOnPG(ctx, tx, chainKey) {
+		tip, lerr := l.loadEventTipTx(ctx, tx, chainKey)
+		if lerr != nil {
+			return chainTip{}, lerr
+		}
+		tip.headsOK = false
+		return tip, nil
+	}
 	var seq sql.NullInt64
 	var hash sql.NullString
 	q := `SELECT last_seq_no, last_entry_hash FROM audit_chain_heads WHERE chain_key = ?`
@@ -97,7 +151,10 @@ func (l *Logger) loadChainTipTx(ctx context.Context, tx *sql.Tx, chainKey string
 	if _, serr := tx.ExecContext(ctx, port.Rebind(l.dialect, `
 		INSERT INTO audit_chain_heads (chain_key, org_id, last_seq_no, last_entry_hash, updated_at_ms)
 		VALUES (?, ?, ?, ?, ?)`), chainKey, orgArg, tip.seqNo, seedHash, l.nowMs()); serr != nil {
-		if isMissingHeadsTableErr(serr) || isHeadsFKError(serr) {
+		if isMissingHeadsTableErr(serr) || isHeadsFKError(serr) || isHeadsRLSDenied(serr) || isAuditSeqUniqueErr(serr) {
+			// Unique-conflict here means a head row exists but is not
+			// visible/writable under this connection's RLS role: fall
+			// back to the events-tip scan for this append.
 			tip.headsOK = false
 			return tip, nil
 		}
@@ -148,10 +205,10 @@ func (l *Logger) advanceChainHeadTx(ctx context.Context, tx *sql.Tx, chainKey st
 	return nil
 }
 
-// ReadChainHeadTx exposes the O(1) chain tip for verification/monitoring
-// callers running inside their own transaction. It never scans audit_events
+// readChainHeadTx exposes the O(1) chain tip for in-package callers
+// running inside their own transaction. It never scans audit_events
 // (except the documented one-time seed of a missing head row).
-func (l *Logger) ReadChainHeadTx(ctx context.Context, tx *sql.Tx, chainKey string) (seqNo int64, entryHash string, err error) {
+func (l *Logger) readChainHeadTx(ctx context.Context, tx *sql.Tx, chainKey string) (seqNo int64, entryHash string, err error) {
 	tip, err := l.loadChainTipTx(ctx, tx, chainKey)
 	if err != nil {
 		return 0, "", err
