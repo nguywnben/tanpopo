@@ -13,9 +13,87 @@
       "from_state": "READY_FOR_EXECUTION",
       "to_state": "IMPLEMENTATION_IN_PROGRESS",
       "commit_sha": "97422b6f4e761bb7961593976f352cee7f2abbb0"
+    },
+    {
+      "unit_id": "TP-IMP-0052",
+      "from_state": "IMPLEMENTATION_IN_PROGRESS",
+      "to_state": "IMPLEMENTATION_COMPLETED",
+      "commit_sha": "14378575e9659a9a3882df02ce842348adade06c"
+    },
+    {
+      "unit_id": "TP-IMP-0052",
+      "from_state": "IMPLEMENTATION_COMPLETED",
+      "to_state": "VERIFICATION_PENDING",
+      "commit_sha": "14378575e9659a9a3882df02ce842348adade06c"
+    },
+    {
+      "unit_id": "TP-IMP-0052",
+      "from_state": "VERIFICATION_PENDING",
+      "to_state": "INDEPENDENT_REVIEW_PENDING",
+      "commit_sha": "14378575e9659a9a3882df02ce842348adade06c"
+    },
+    {
+      "unit_id": "TP-IMP-0052",
+      "from_state": "INDEPENDENT_REVIEW_PENDING",
+      "to_state": "TECHNICALLY_ACCEPTED_DELEGATED",
+      "commit_sha": "14378575e9659a9a3882df02ce842348adade06c"
     }
   ],
-  "reviews": [],
-  "findings": [],
+  "reviews": [
+    {
+      "review_id": "REV-TP-IMP-0052-CR",
+      "unit_id": "TP-IMP-0052",
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "verdict": "APPROVE",
+      "reviewed_sha": "14378575e9659a9a3882df02ce842348adade06c",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-91",
+      "multica_comment_id": "01a27818-557f-7549-948f-cda574197895",
+      "verdict_sha256": "4027b5db50ca84c0e1e6c3a50d14656959ff7c02deb05b75277df78c4eeaa3c4",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TP-IMP-0052-SA",
+      "unit_id": "TP-IMP-0052",
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "verdict": "APPROVE",
+      "reviewed_sha": "14378575e9659a9a3882df02ce842348adade06c",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-91",
+      "multica_comment_id": "01a27817-ed68-7622-8aa5-3cf9dd0fbf11",
+      "verdict_sha256": "511bce59c22d26a3229fea73dac41858c2586d0c8ffb9eb0a2ee3dbf9b9a713f",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    }
+  ],
+  "findings": [
+    {
+      "unit_id": "TP-IMP-0052",
+      "finding_id": "TP-IMP-0052-RESIDUAL-MEDIUM6-PROMOTE-ACTIVE-SKIP",
+      "severity": "NON_BLOCKING_RESIDUAL",
+      "summary": "SA Low residual carried at APPROVE on 14378575: PromoteKEK already-ACTIVE_PRIMARY early return skips provider verification, so a prior crash-window registry/provider divergence would not self-repair on re-promote. Deterministic path is pre-commit checked (Medium-6 closed). Follow-up hardening only."
+    },
+    {
+      "unit_id": "TP-IMP-0052",
+      "finding_id": "TP-IMP-0052-RESIDUAL-LOW1-RECOUNT-TOCTOU",
+      "severity": "NON_BLOCKING_RESIDUAL",
+      "summary": "SA Info residual carried at APPROVE on 14378575: final-transaction dependent recount (Low-1 closed) takes no dependent-row lock, leaving a narrow recount-to-commit window. Bounded and fail-closed on retry; follow-up hardening only."
+    },
+    {
+      "unit_id": "TP-IMP-0052",
+      "finding_id": "TP-IMP-0052-OPTIONAL-REBIND-TEST-LITERAL",
+      "severity": "NON_BLOCKING_OPTIONAL",
+      "summary": "CR Optional on 14378575: TestVaultKEKHandlers_AuditQueryRebindsForPostgres exercises Server.rebind on a duplicated SQL literal rather than the production query string (SA Info concurs), so reverting the call site would not fail it. Production fix verified by inspection at vault_handlers.go:174 and QA call-site inspection. Extract a shared query constant as follow-up hardening."
+    },
+    {
+      "unit_id": "TP-IMP-0052",
+      "finding_id": "TP-IMP-0052-OPTIONAL-WITNESS-INTENT-RACE",
+      "severity": "NON_BLOCKING_OPTIONAL",
+      "summary": "CR Optional carried from d9a9173a review, unchanged at 14378575: in the concurrent-retire race branch the losing attempt's intent row can satisfy the same-request check for another request's commit. Both requests are Four-Eyes approved for the same key; impact bounded to a duplicate completion audit. Optional hardening: require a completion row in that branch."
+    }
+  ],
   "wave_gate": null
 }
