@@ -371,12 +371,19 @@ func TestTP0050LiveBootstrapPoolsDefinersAndRLS(t *testing.T) {
 	if _, err := ops.ExecContext(ctx, `SELECT set_config('app.current_org_id', '', false)`); err != nil {
 		t.Fatalf("ops clear GUC: %v", err)
 	}
-	// CTV-RLS-07 (deferred subcase): ops EXECUTE is granted and the definer
-	// executes, but backup_verification_runs lands in Step 8 (TP-IMP-0051).
-	mustContain(t, func() error {
+	// CTV-RLS-07: backup_verification_runs landed in TP-IMP-0051 Step 8, so
+	// the authorized ops EXECUTE now completes through the definer (the
+	// former deferred-table error subcase is retired here; exact dependent
+	// counting incl. backup rows is pinned by TP-IMP-0051 live tests).
+	{
 		var n int
-		return ops.QueryRowContext(ctx, `SELECT tanpopo.tanpopo_count_kek_dependents('kek_v1')`).Scan(&n)
-	}(), "backup_verification_runs", "CTV-RLS-07 deferred-table")
+		if err := ops.QueryRowContext(ctx, `SELECT tanpopo.tanpopo_count_kek_dependents('kek_v1')`).Scan(&n); err != nil {
+			t.Fatalf("CTV-RLS-07: ops EXECUTE must succeed post-TP-IMP-0051: %v", err)
+		}
+		if n < 1 {
+			t.Fatalf("CTV-RLS-07: dependent count = %d, want >= 1 (seeded org key)", n)
+		}
+	}
 	// CTV-RLS-05: TEMP table hijack blocked (REVOKE TEMP).
 	mustContain(t, tp0050ExecErr(ctx, dp, `CREATE TEMP TABLE org_encryption_keys (id int)`), "permission denied", "CTV-RLS-05")
 	// CTV-RLS-06: CREATE in public blocked.

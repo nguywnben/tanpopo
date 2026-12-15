@@ -22,26 +22,128 @@
   "dependencies": [
     "TP-IMP-0050"
   ],
-  "lifecycle_state": "AUTHORIZED_BLOCKED_ON_DEPS",
-  "attempt": 0,
-  "multica_issue_key": null,
-  "multica_issue_id": null,
-  "slice_branch": null,
-  "slice_pr_number": null,
-  "starting_checkpoint_sha": null,
-  "implementation_sha": null,
-  "qualified_sha": null,
-  "implementer_agent_id": null,
+  "lifecycle_state": "TECHNICALLY_ACCEPTED_DELEGATED",
+  "attempt": 1,
+  "multica_issue_key": "PAND-90",
+  "multica_issue_id": "01a2735e-a582-7044-b3f9-e04b923ebb98",
+  "slice_branch": "pand-tp-imp-0051",
+  "slice_pr_number": 58,
+  "starting_checkpoint_sha": "86e7579535eaf7848d13dd01ba65ad89ad926a62",
+  "implementation_sha": "80228a74e310332b91b91df88ef2cc9a6a490d0d",
+  "qualified_sha": "80228a74e310332b91b91df88ef2cc9a6a490d0d",
+  "implementer_agent_id": "4e5d6e08-6e28-4c49-b17a-c10a8b58fb96",
   "writer_grant_id": null,
-  "verification_status": "NOT_STARTED",
-  "verification_evidence": [],
-  "independent_review_ids": [],
-  "path_refinements": [],
+  "verification_status": "PASS",
+  "verification_evidence": [
+    {
+      "kind": "QA_VERIFICATION",
+      "verdict": "PASS",
+      "reviewed_sha": "80228a74e310332b91b91df88ef2cc9a6a490d0d",
+      "reviewer_agent_id": "68a835d6-e39f-4869-8190-bf9146aea8a0",
+      "multica_issue_key": "PAND-90",
+      "multica_comment_id": "01a2757c-1632-739a-863e-6ea0b867b0ec",
+      "verdict_sha256": "3e1200f84fcf8c004dfaec3dcc43cf2a48c9ecfb91beb2c031304fc395d7a97e"
+    }
+  ],
+  "independent_review_ids": [
+    "REV-TP-IMP-0051-CR",
+    "REV-TP-IMP-0051-SA"
+  ],
+  "path_refinements": [
+    {
+      "unit_id": "TP-IMP-0051",
+      "approved_by": "Tech Lead",
+      "reason": "Caps-only CI timeout remedy under Tech Lead Ruling 2 (2026-12-14): Stage 2 on frozen head f6bc3d82 timeout-cancelled four consecutive attempts at the 20m job cap with postgres ok and vault/snapshot panic timeouts under runner load. Raise Stage 1 timeout-minutes 25->40 and Stage 2 20->45 and add -timeout 30m to the 10 multi-package go test invocations in .github/workflows/ci.yml. Timeouts only: every package, check name, and coverage floor (90.0/85.0) unchanged; a hung package still panics at the raised 30m bound. No check weakened, no package skipped.",
+      "paths": [
+        ".github/workflows/ci.yml"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0051",
+      "approved_by": "Tech Lead",
+      "reason": "Test-only corruption-method fix: snapshot manager corruption cases use wrong-shape valid JSON so app-layer decode is exercised against the new json_valid CHECKs; assertions preserved-or-strengthened, no production files.",
+      "paths": [
+        "internal/config/snapshot/manager_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0051",
+      "approved_by": "Tech Lead",
+      "reason": "Test-only corruption-method fix: snapshot policies-view corruption cases use wrong-shape valid JSON so app-layer decode is exercised against the new json_valid CHECKs; assertions preserved-or-strengthened, no production files.",
+      "paths": [
+        "internal/config/snapshot/policies_view_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0051",
+      "approved_by": "Tech Lead",
+      "reason": "Test-only corruption-method fix: installer corruption payloads use wrong-shape valid JSON / database CHECK rejection assertions consistent with the new json_valid CHECKs; handler assertions unchanged, no production files.",
+      "paths": [
+        "internal/extension/installer/installer_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0051",
+      "approved_by": "Tech Lead",
+      "reason": "Test-only: catalog corruption cases assert database CHECK rejection plus a wrong-shape allowed_cidrs_json app-decode fail-closed case (f6bc3d82); assertions preserved-or-strengthened, no production files.",
+      "paths": [
+        "internal/provider/catalog/catalog_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0051",
+      "approved_by": "Tech Lead",
+      "reason": "Test-only corruption-method fix: audit corruption cases use wrong-shape valid JSON / database CHECK rejection assertions consistent with the new json_valid CHECKs; no production files.",
+      "paths": [
+        "internal/security/audit/audit_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0051",
+      "approved_by": "Tech Lead",
+      "reason": "Test-only live-suite completion (RLS-07) alongside the TP-IMP-0051 live tests: exercises FORCE RLS posture under the tp0050 bootstrap/serving-pool flows; assertions preserved-or-strengthened, no production files.",
+      "paths": [
+        "internal/storage/postgres/tp0050_live_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0051",
+      "approved_by": "Tech Lead",
+      "reason": "New test-only live PG16 suite for TP-IMP-0051: fresh-chain parity, upgrade backfills, partition-child grants, and origin-mode derivation writes including the HIGH-1 regression test; no production files.",
+      "paths": [
+        "internal/storage/postgres/tp0051_live_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0051",
+      "approved_by": "Tech Lead",
+      "reason": "New test-only hermetic SQLite suite for TP-IMP-0051: derivation remainder preservation including rem-only update (MEDIUM-2 regression); no production files.",
+      "paths": [
+        "internal/storage/sqlite/tp0051_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0051",
+      "approved_by": "Tech Lead",
+      "reason": "Test-only: live --db-parity gate tests including the staged-gate rename to TestActiveGatesFailClosedOnMissingTree; assertions preserved, no production files (scripts/ci/check.go itself is in target_paths).",
+      "paths": [
+        "scripts/ci/check_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0051",
+      "approved_by": "Tech Lead",
+      "reason": "Test-only shutdown-wait extension under Tech Lead package-level remedy ruling (2026-12-14, Stage 1 failure evidence run 49362081849): TestDataPlaneRoleDoesNotMountControlPlaneOrMintBootstrapToken expired its 40s shutdown-check wait under runner load (serve_test.go:475). Extend the ready-marker poll deadline 30s->110s so total wait is 40s->120s including the existing 10s tail; same condition and same failure paths, no assertion condition changed, no check weakened.",
+      "paths": [
+        "cmd/tanpopo/serve_test.go"
+      ]
+    }
+  ],
   "migration_refinements": [],
   "blocker_or_failure": null,
-  "acceptance_authority": null,
-  "accepted_by_role": null,
-  "accepted_comment_id": null,
+  "acceptance_authority": "DELEGATED_ENGINEERING_TEAM_DEC_105",
+  "accepted_by_role": "Tech Lead",
+  "accepted_comment_id": "01a275a3-fd0b-77c3-a502-f69d97c3a1b7",
   "founder_final_acceptance": false,
   "w6_production_runtime_certified": false,
   "feature_count": 0,

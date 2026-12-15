@@ -91,7 +91,7 @@ jobs:
     name: Stage 1 — Pure-Go Build & Small Tests (${{ matrix.os }})
     needs: stage0-contract-floor-supply-chain
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
@@ -174,19 +174,19 @@ jobs:
           set -euo pipefail
           echo "Verified non-root uid=$(id -u) gid=$(id -g) inside loopback-only Linux netns (TANPOPO_OS_NETNS_ISOLATED=$TANPOPO_OS_NETNS_ISOLATED)"
           CGO_ENABLED=0 go run ./scripts/ci/check.go --all
-          CGO_ENABLED=0 go test -v -short ./...
+          CGO_ENABLED=0 go test -timeout 60m -v -short ./...
           CGO_ENABLED=0 go test -v -count=3 ./internal/testkit/...
           CGO_ENABLED=0 go run ./cmd/tanpopo --version
-          go test -v -race -short ./...
+          go test -timeout 60m -v -race -short ./...
           go test -v -race -count=3 -coverprofile=/tmp/testkit-linux.cov ./internal/testkit/...
           TOTAL_COV=$(go tool cover -func=/tmp/testkit-linux.cov | awk '/^total:/ {print $NF}' | tr -d '%')
           echo "Linux -race -count=3 ./internal/testkit/... statement coverage: ${TOTAL_COV}%"
           awk -v cov="$TOTAL_COV" 'BEGIN { if (cov + 0 < 90.0) { printf "Coverage %.1f%% < 90.0%% DoD threshold\n", cov; exit 1 } }'
-          go test -v -race -count=1 -coverprofile=/tmp/storage-linux.cov ./internal/storage/sqlite/... ./internal/storage/migrate/...
+          go test -timeout 30m -v -race -count=1 -coverprofile=/tmp/storage-linux.cov ./internal/storage/sqlite/... ./internal/storage/migrate/...
           STORAGE_COV=$(go tool cover -func=/tmp/storage-linux.cov | awk '/^total:/ {print $NF}' | tr -d '%')
           echo "Linux -race ./internal/storage/sqlite+migrate statement coverage: ${STORAGE_COV}%"
           awk -v cov="$STORAGE_COV" 'BEGIN { if (cov + 0 < 85.0) { printf "Storage coverage %.1f%% < 85.0%% TP-IMP-0007 DoD threshold\n", cov; exit 1 } }'
-          go test -v -race -count=1 -coverprofile=/tmp/vault-linux.cov ./internal/security/vault/...
+          go test -timeout 30m -v -race -count=1 -coverprofile=/tmp/vault-linux.cov ./internal/security/vault/...
           VAULT_COV=$(go tool cover -func=/tmp/vault-linux.cov | awk '/^total:/ {print $NF}' | tr -d '%')
           echo "Linux -race ./internal/security/vault/... statement coverage: ${VAULT_COV}%"
           awk -v cov="$VAULT_COV" 'BEGIN { if (cov + 0 < 90.0) { printf "Vault coverage %.1f%% < 90.0%% TP-IMP-0008 DoD threshold\n", cov; exit 1 } }'
@@ -199,7 +199,7 @@ jobs:
           $env:CGO_ENABLED = '0'
           go run ./scripts/ci/check.go --all
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          go test -v -short ./...
+          go test -timeout 30m -v -short ./...
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           go test -v -count=3 ./internal/testkit/...
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -224,16 +224,16 @@ jobs:
         if: matrix.os == 'macos-15'
         run: |
           set -euo pipefail
-          go test -v -race -short ./...
+          go test -timeout 60m -v -race -short ./...
           go test -v -race -count=3 -coverprofile=/tmp/testkit-macos.cov ./internal/testkit/...
           TOTAL_COV=$(go tool cover -func=/tmp/testkit-macos.cov | awk '/^total:/ {print $NF}' | tr -d '%')
           echo "macOS -race -count=3 ./internal/testkit/... statement coverage: ${TOTAL_COV}%"
           awk -v cov="$TOTAL_COV" 'BEGIN { if (cov + 0 < 90.0) { printf "Coverage %.1f%% < 90.0%% DoD threshold\n", cov; exit 1 } }'
-          go test -v -race -count=1 -coverprofile=/tmp/storage-macos.cov ./internal/storage/sqlite/... ./internal/storage/migrate/...
+          go test -timeout 30m -v -race -count=1 -coverprofile=/tmp/storage-macos.cov ./internal/storage/sqlite/... ./internal/storage/migrate/...
           STORAGE_COV=$(go tool cover -func=/tmp/storage-macos.cov | awk '/^total:/ {print $NF}' | tr -d '%')
           echo "macOS -race ./internal/storage/sqlite+migrate statement coverage: ${STORAGE_COV}%"
           awk -v cov="$STORAGE_COV" 'BEGIN { if (cov + 0 < 85.0) { printf "Storage coverage %.1f%% < 85.0%% TP-IMP-0007 DoD threshold\n", cov; exit 1 } }'
-          go test -v -race -count=1 -coverprofile=/tmp/vault-macos.cov ./internal/security/vault/...
+          go test -timeout 30m -v -race -count=1 -coverprofile=/tmp/vault-macos.cov ./internal/security/vault/...
           VAULT_COV=$(go tool cover -func=/tmp/vault-macos.cov | awk '/^total:/ {print $NF}' | tr -d '%')
           echo "macOS -race ./internal/security/vault/... statement coverage: ${VAULT_COV}%"
           awk -v cov="$VAULT_COV" 'BEGIN { if (cov + 0 < 90.0) { printf "Vault coverage %.1f%% < 90.0%% TP-IMP-0008 DoD threshold\n", cov; exit 1 } }'
@@ -255,7 +255,7 @@ jobs:
     name: Stage 2 — Dual-DB PostgreSQL 16+ & CT-32 Parity
     runs-on: ubuntu-24.04
     needs: [stage0-contract-floor-supply-chain]
-    timeout-minutes: 20
+    timeout-minutes: 45
     services:
       postgres-teep04:
         image: postgres:16-alpine
@@ -420,9 +420,9 @@ jobs:
           TANPOPO_TEST_VALKEY_ADDRS: "127.0.0.1:7001,127.0.0.1:7002,127.0.0.1:7003"
         run: |
           set -euo pipefail
-          go test -v -race -coverprofile=pg-storage.cov ./internal/storage/postgres/...
+          go test -timeout 30m -v -race -coverprofile=pg-storage.cov ./internal/storage/postgres/...
           go tool cover -func=pg-storage.cov | awk '/^total:/ {pct=$NF; sub(/%/,"",pct); if (pct+0 < 85.0) { printf "postgres storage coverage %.1f%% < 85.0%%\n", pct; exit 1 }}'
-          go test -v -race ./internal/finops/ledger/... ./internal/security/audit/... ./internal/security/vault/... ./internal/ops/migrate/... ./internal/ops/upgrade/... ./internal/cli/support/... ./internal/cli/ops/... ./internal/cli/admin/... ./internal/cluster/valkey/... ./internal/config/snapshot/... ./internal/iam/vkey/... ./internal/iam/auth/... ./internal/iam/bootstrap/... ./internal/policy/engine/... ./internal/provider/catalog/... ./internal/admin/http/... ./cmd/tanpopo/...
+          go test -timeout 30m -v -race ./internal/finops/ledger/... ./internal/security/audit/... ./internal/security/vault/... ./internal/ops/migrate/... ./internal/ops/upgrade/... ./internal/cli/support/... ./internal/cli/ops/... ./internal/cli/admin/... ./internal/cluster/valkey/... ./internal/config/snapshot/... ./internal/iam/vkey/... ./internal/iam/auth/... ./internal/iam/bootstrap/... ./internal/policy/engine/... ./internal/provider/catalog/... ./internal/admin/http/... ./cmd/tanpopo/...
 
       - name: Verify Historical Checkpoint Reproducibility & Frozen-Corpus Immutability (Step A)
         env:

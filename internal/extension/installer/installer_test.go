@@ -1378,7 +1378,11 @@ adapter:
 	}
 
 	// Corrupt approved_permissions_json in DB fails GetInstallation cleanly (never silently swallowed).
-	_, _ = h.st.RawDB().ExecContext(ctx, `UPDATE extension_installations SET approved_permissions_json = '{bad-json' WHERE id = ?`, disabledRec.InstallationID)
+	// Invalid JSON can no longer be written (TP-IMP-0051 target CHECK
+	// json_valid(approved_permissions_json)), so use valid JSON with the
+	// wrong shape ('[]' cannot decode into the permissions struct) to keep
+	// exercising the app-level fail-closed path.
+	_, _ = h.st.RawDB().ExecContext(ctx, `UPDATE extension_installations SET approved_permissions_json = '[]' WHERE id = ?`, disabledRec.InstallationID)
 	if _, gerr := h.svc.GetInstallation(ctx, disabledRec.InstallationID); gerr == nil {
 		t.Fatalf("expected GetInstallation to fail closed on corrupt approved_permissions_json")
 	}

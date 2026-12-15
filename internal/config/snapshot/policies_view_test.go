@@ -115,7 +115,10 @@ func TestConfigSnapshotPoliciesLoadAndFailClosedCorruption(t *testing.T) {
 	now := nowFn()
 
 	// Insert disabled invalid row (should be ignored) and enabled valid row.
-	if _, err := db.ExecContext(ctx, `INSERT INTO policies (id, org_id, scope_type, scope_id, policy_type, failure_mode, rules_json, enabled, version, created_at_ms, updated_at_ms) VALUES ('pol_disabled', ?, 'ORG', ?, 'RATE_LIMIT', 'FAIL_CLOSED', '{bad json', 0, 1, ?, ?)`, org.ID, org.ID, now, now); err != nil {
+	// The disabled row carries a JSON string where a rules object is
+	// expected: valid JSON (passes the TP-IMP-0051 json_valid CHECK) that
+	// would fail decode if enabled, proving disabled rows are never parsed.
+	if _, err := db.ExecContext(ctx, `INSERT INTO policies (id, org_id, scope_type, scope_id, policy_type, failure_mode, rules_json, enabled, version, created_at_ms, updated_at_ms) VALUES ('pol_disabled', ?, 'ORG', ?, 'RATE_LIMIT', 'FAIL_CLOSED', '"bad json"', 0, 1, ?, ?)`, org.ID, org.ID, now, now); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.ExecContext(ctx, `INSERT INTO policies (id, org_id, scope_type, scope_id, policy_type, failure_mode, rules_json, enabled, version, created_at_ms, updated_at_ms) VALUES ('pol_valid', ?, 'ORG', ?, 'DATA_RESIDENCY', 'FAIL_CLOSED', '{"allowed_data_regions":["EU-CENTRAL-1"]}', 1, 1, ?, ?)`, org.ID, org.ID, now, now); err != nil {
