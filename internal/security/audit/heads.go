@@ -158,3 +158,14 @@ func (l *Logger) ReadChainHeadTx(ctx context.Context, tx *sql.Tx, chainKey strin
 	}
 	return tip.seqNo, tip.entryHash, nil
 }
+
+// isAuditSeqUniqueErr detects the (chain_key, seq_no) uniqueness fork caused
+// by a writer that bypassed the heads-tracked logger.
+func isAuditSeqUniqueErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "unique constraint failed: audit_events") ||
+		strings.Contains(msg, "duplicate key value violates unique constraint")
+}

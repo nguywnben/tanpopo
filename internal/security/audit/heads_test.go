@@ -97,3 +97,50 @@ func assertHeadMatchesTip(t *testing.T, db *sql.DB, chainKey string, wantSeq int
 		t.Fatalf("head/tip divergence for %q: head=(%d,%s) tip=(%d,%s)", chainKey, headSeq, headHash, tipSeq, tipHash)
 	}
 }
+
+// A writer that bypasses the logger (direct INSERT) can leave the head
+// behind; the next logger append resyncs and retries instead of forking.
+func TestChainHeadsSelfHealAfterDirectInsert(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	fk := clock.NewFakeClock(clock.DefaultFakeStart())
+	st, _ := openAuditTestDB(t, fk)
+	db := st.RawDB()
+	orgA, err := st.Tenancy().CreateOrganization(ctx, port.CreateOrgParams{Slug: "heads-org-heal", DisplayName: "Heal Org"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lg, err := NewLogger(LoggerConfig{DB: db, NowMs: func() int64 { return fk.Now().UTC().UnixMilli() }})
+	if err != nil {
+		t.Fatalf("NewLogger: %v", err)
+	}
+	appendEv := func(id string) {
+		t.Helper()
+		fk.Advance(10)
+		if err := lg.Append(ctx, port.AuditEvent{
+			ID: id, CreatedAtMs: fk.Now().UTC().UnixMilli(), OrgID: &orgA.ID,
+			ActorKind: "PRINCIPAL", ActorID: "prn_heal", EntryPoint: port.AuditEntryPointAdminAPI,
+			EventType: "chain_head.test", TargetType: "virtual_key", TargetID: "vk_heal",
+			MetadataJSON: `{"ok":true}`,
+		}); err != nil {
+			t.Fatalf("Append %s: %v", id, err)
+		}
+	}
+	appendEv("aud_heal_0000000000000001")
+	// Direct insert at seq 2 bypassing the logger (head stays at 1).
+	fk.Advance(10)
+	if _, err := db.ExecContext(ctx, `INSERT INTO audit_events (id, created_at_ms, org_id, chain_key, seq_no, actor_kind, actor_id, entry_point, event_type, target_type, target_id, metadata_json, prev_hash, entry_hash) VALUES (?, ?, ?, ?, 2, 'PRINCIPAL', 'prn_heal', 'admin_api', 'chain_head.direct', 'virtual_key', 'vk_heal', '{}', ?, ?)`,
+		"aud_heal_0000000000000002", fk.Now().UTC().UnixMilli(), orgA.ID, orgA.ID,
+		GenesisHash(orgA.ID), GenesisHash("direct-seed")); err != nil {
+		t.Fatalf("direct insert: %v", err)
+	}
+	appendEv("aud_heal_0000000000000003")
+	assertHeadMatchesTip(t, db, orgA.ID, 3)
+	var seq int64
+	if err := db.QueryRowContext(ctx, `SELECT seq_no FROM audit_events WHERE id = 'aud_heal_0000000000000003'`).Scan(&seq); err != nil {
+		t.Fatal(err)
+	}
+	if seq != 3 {
+		t.Fatalf("self-healed append seq = %d, want 3", seq)
+	}
+}
