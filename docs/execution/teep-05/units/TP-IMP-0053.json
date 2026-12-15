@@ -21,21 +21,38 @@
     "TP-IMP-0051",
     "TP-IMP-0052"
   ],
-  "lifecycle_state": "IMPLEMENTATION_IN_PROGRESS",
+  "lifecycle_state": "IMPLEMENTATION_COMPLETED",
   "attempt": 1,
   "multica_issue_key": "PAND-92",
   "multica_issue_id": "01a2735e-a748-7bd2-95f4-f49051926f6c",
   "slice_branch": "pand-tp-imp-0053",
   "slice_pr_number": null,
   "starting_checkpoint_sha": "f77bc9e7cea6e1e910a1c773d92389560e44d98f",
-  "implementation_sha": null,
+  "implementation_sha": "f98e0b1255a36fb78b7c7145871c462f916e0230",
   "qualified_sha": null,
   "implementer_agent_id": "4e5d6e08-6e28-4c49-b17a-c10a8b58fb96",
   "writer_grant_id": null,
   "verification_status": "NOT_STARTED",
   "verification_evidence": [],
   "independent_review_ids": [],
-  "path_refinements": [],
+  "path_refinements": [
+    {
+      "unit_id": "TP-IMP-0053",
+      "approved_by": "Tech Lead",
+      "reason": "TP-IMP-0053 slice-boundary refinements: (1) internal/security/egress/ssrf_dialer.go adds ContextControlHook so pooled broker transports (ARCH-004) can run per-request dial-time reauthorization without baking per-request closures into shared transports, plus MaxIdleConnsPerHost=32; (2) internal/admin/http/ops.go kill-switch handlers moved verbatim to owned internal/admin/http/killswitch_handlers.go (DTOs, trigger/list/clear, level mapping, affected-count); (3) internal/admin/http/extensions.go quarantine handler moved to killswitch_handlers.go and rewired to the single-TX killswitch.TriggerExtensionQuarantine (FND-008), and writeInstallerError maps ErrQuarantinedDirectEnable to canonical 409 quarantined_direct_enable_forbidden; (4) internal/admin/http/server.go route registrations reviewed for the moved handlers (handler symbols unchanged, no route delta: frozen-target /admin/v1/kill-switches surface retained per CONTRACT-COMPAT); (5) internal/admin/http/openapi_contract_test.go comment records the retained 111-route frozen surface (no alias operations added); (6) internal/admin/http/tenancy.go deletes audit_chain_heads rows during org teardown/finalize (FND-002 heads are FK-restricted to organizations; consequence of O(1) heads); (7) internal/extension/installer/lifecycle.go ErrQuarantinedDirectEnable sentinel on the direct-enable path (DEF-082 canonical error); (8) internal/extension/installer/quarantined_enable_test.go is the directly-imported test sibling pinning the sentinel; (9) internal/ops/backup/archive_restore_test.go seed deletes chain-head rows before simulating shredded-org deletion, mirroring production teardown. Tech Lead ratification requested on parent at PR open; acceptance binds the exact head SHA.",
+      "paths": [
+        "internal/security/egress/ssrf_dialer.go",
+        "internal/admin/http/ops.go",
+        "internal/admin/http/extensions.go",
+        "internal/admin/http/server.go",
+        "internal/admin/http/openapi_contract_test.go",
+        "internal/admin/http/tenancy.go",
+        "internal/extension/installer/lifecycle.go",
+        "internal/extension/installer/quarantined_enable_test.go",
+        "internal/ops/backup/archive_restore_test.go"
+      ]
+    }
+  ],
   "migration_refinements": [],
   "blocker_or_failure": null,
   "acceptance_authority": null,
