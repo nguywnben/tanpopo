@@ -49,8 +49,12 @@ const (
 	MaxDebugCaptureTTLHours int64 = 72
 	// MaxDebugBlobCiphertextBytes enforces the 256 KiB cap on encrypted debug_payload_blobs payloads.
 	MaxDebugBlobCiphertextBytes = 256 * 1024
-	// aesGCMTagBytes accounts for the 16-byte GCM authentication tag when bounding plaintext.
-	aesGCMTagBytes = 16
+	// aesGCMTagBytes accounts for the vault v2 seal overhead when bounding
+	// plaintext: 12-byte module nonce embedded in the ciphertext plus the
+	// 16-byte GCM tag (TP-IMP-0052 NewGCMWithRandomNonce format). Legacy v1
+	// rows carry the nonce in a separate column (16-byte overhead) and
+	// remain readable; new seals are v2.
+	aesGCMTagBytes = 16 + 12
 	// MaxActiveDebugSessions bounds the in-memory debug session registry.
 	MaxActiveDebugSessions = 4096
 	// DefaultMaxPersistQueueBytes caps the async trace/blob DB persistence queue at 8 MiB.
