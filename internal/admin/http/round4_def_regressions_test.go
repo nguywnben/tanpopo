@@ -8,6 +8,7 @@ import (
 	"encoding/csv"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -515,9 +516,19 @@ func TestDEF072_ClusterNodesAndDR03KeyRetirementGate(t *testing.T) {
 		t.Fatalf("DEF-072 expected cluster-status to report lagging node, got %d body=%s", recLaggingStatus.Code, recLaggingStatus.Body.String())
 	}
 
-	recRetireLagging := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/ops/keys/retire", ownerCookie, boot.CSRFToken, "", map[string]any{
-		"key_id": "kek_part2_v1",
-	})
+	// SA High-1: retirement runs the canonical two-step Four-Eyes flow
+	// (stage as owner, decide as second operator); the single-operator
+	// legacy route no longer exists.
+	registerVaultKEKSecondOperator(t, h)
+	retirePath := "/admin/v1/vault/keks/kek_part2_v1/retire"
+	decideRetire := func() *httptest.ResponseRecorder {
+		crID, version := stageVaultKEKChange(t, h, ownerCookie, boot.CSRFToken, retirePath, map[string]any{})
+		return decideVaultKEKChange(t, h, retirePath, map[string]any{
+			"change_request_id": crID,
+			"expected_version":  version,
+		})
+	}
+	recRetireLagging := decideRetire()
 	// TP-IMP-0052: retirement now keys on loaded_kek_ids_json convergence
 	// (canonical cluster_nodes_not_converged), not epoch lag.
 	if recRetireLagging.Code != http.StatusConflict || !strings.Contains(recRetireLagging.Body.String(), "cluster_nodes_not_converged") {
@@ -530,9 +541,7 @@ func TestDEF072_ClusterNodesAndDR03KeyRetirementGate(t *testing.T) {
 	if recStaleStatus.Code != http.StatusOK || !strings.Contains(recStaleStatus.Body.String(), `"stale":true`) {
 		t.Fatalf("DEF-072 expected cluster-status to surface stale=true, got %d body=%s", recStaleStatus.Code, recStaleStatus.Body.String())
 	}
-	recRetireStale := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/ops/keys/retire", ownerCookie, boot.CSRFToken, "", map[string]any{
-		"key_id": "kek_part2_v1",
-	})
+	recRetireStale := decideRetire()
 	// Stale heartbeat still lists kek_part2_v1 (ON CONFLICT keeps loaded set):
 	// no staleness exemption — a partitioned holder blocks retirement.
 	if recRetireStale.Code != http.StatusConflict || !strings.Contains(recRetireStale.Body.String(), "cluster_nodes_not_converged") {
@@ -545,9 +554,7 @@ func TestDEF072_ClusterNodesAndDR03KeyRetirementGate(t *testing.T) {
 	if _, err := h.st.RawDB().ExecContext(ctx, `UPDATE cluster_nodes SET loaded_kek_ids_json = '["kek_v2"]'`); err != nil {
 		t.Fatalf("scrub loaded_kek_ids_json: %v", err)
 	}
-	recRetireOK := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/ops/keys/retire", ownerCookie, boot.CSRFToken, "", map[string]any{
-		"key_id": "kek_part2_v1",
-	})
+	recRetireOK := decideRetire()
 	if recRetireOK.Code != http.StatusOK {
 		t.Fatalf("DEF-072 expected 200 retiring kek_part2_v1 after 100%% node sync, got %d body=%s", recRetireOK.Code, recRetireOK.Body.String())
 	}

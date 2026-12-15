@@ -4267,7 +4267,7 @@ paths:
     post:
       tags: [DevToolsAndOps]
       operationId: retireMasterKEK
-      summary: Retire superseded Master KEK after verifying all cluster nodes synchronized post-rotation (DR-03, OPERATOR only; legacy alias of retireVaultKekById without Four-Eyes staging)
+      summary: RETIRED legacy alias (410 Gone stub) — single-operator KEK retirement closed per SA High-1; use retireVaultKekById with Four-Eyes approval
       parameters:
         - $ref: "#/components/parameters/CsrfTokenHeader"
       requestBody:
@@ -4280,24 +4280,11 @@ paths:
               properties:
                 key_id: { type: string }
       responses:
-        "200":
-          description: Superseded Master KEK retired after 100%-node verification
+        "410":
+          description: legacy_endpoint_retired — use POST /admin/v1/vault/keks/{kekId}/retire (Four-Eyes)
           content:
             application/json:
-              schema:
-                type: object
-                required: [retired_key_id, verified_nodes]
-                properties:
-                  retired_key_id: { type: string }
-                  verified_nodes:
-                    type: array
-                    items: { type: string }
-        "409":
-          description: Cluster nodes have not synchronized or DEKs still reference key_id
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/CanonicalErrorEnvelope"
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
 
   /admin/v1/vault/keks:
     get:

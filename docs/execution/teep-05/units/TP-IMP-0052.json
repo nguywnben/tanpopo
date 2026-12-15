@@ -39,7 +39,7 @@
     {
       "unit_id": "TP-IMP-0052",
       "approved_by": "Tech Lead",
-      "reason": "TP-IMP-0052 slice-boundary refinements: (1) internal/admin/http/server.go registers the frozen-target /admin/v1/vault/keks/* routes and carries Witness/WitnessSigner config (vault_handlers.go cannot self-register); (2) internal/admin/http/ops_lifecycle.go legacy retire delegates to the LC-09 registry core so both surfaces share dependent-count/convergence checks and canonical codes; (3) internal/security/foureyes/service.go adds VAULT_KEK_RETIRE/VAULT_KEK_REWRAP governed action types (BR-059-03); (4) internal/admin/http/vault_handlers_test.go is the directly-imported test sibling of vault_handlers.go (spec section 3); (5) internal/admin/http/round4_def_regressions_test.go DEF-072 expectations updated to canonical cluster_nodes_not_converged/loaded_kek_ids semantics. Tech Lead ratification requested on parent at PR open; acceptance binds the exact head SHA.; (6) internal/admin/http/openapi_contract_test.go registered-route count 108->111 for the three new vault routes.",
+      "reason": "TP-IMP-0052 slice-boundary refinements: (1) internal/admin/http/server.go registers the frozen-target /admin/v1/vault/keks/* routes and carries Witness/WitnessSigner config (vault_handlers.go cannot self-register); (2) internal/admin/http/ops_lifecycle.go legacy single-operator retire handler REPLACED with a permanent 410 Gone stub per SA High-1 (RC9 operations are never deleted; canonical Four-Eyes endpoint is the only retirement surface); (3) internal/security/foureyes/service.go adds VAULT_KEK_RETIRE/VAULT_KEK_REWRAP governed action types (BR-059-03); (4) internal/admin/http/vault_handlers_test.go is the directly-imported test sibling of vault_handlers.go (spec section 3); (5) internal/admin/http/round4_def_regressions_test.go DEF-072 expectations updated to canonical cluster_nodes_not_converged/loaded_kek_ids semantics. Tech Lead ratification requested on parent at PR open; acceptance binds the exact head SHA.; (6) internal/admin/http/openapi_contract_test.go registered-route count 108->111 (+3 frozen-target vault routes; legacy retire route retained as 410 stub per SA High-1).",
       "paths": [
         "internal/admin/http/server.go",
         "internal/admin/http/ops_lifecycle.go",
@@ -60,5 +60,14 @@
   "feature_count": 1,
   "ac_count": 3,
   "ctv_count": 6,
-  "obligation_count": 6
+  "obligation_count": 6,
+  "risk_acceptances": [
+    {
+      "id": "SA-MEDIUM-1-MFA-STEPUP",
+      "finding": "LC-09 MFA step-up <=900s for KEK promotion/retirement approvals is not enforced in TP-IMP-0052 (no session MFA timestamp exists until FEAT-060/TP-IMP-0059).",
+      "disposition": "RISK ACCEPTED for this slice per Security Auditor Medium-1 (not a standalone merge blocker): Four-Eyes dual control with payload-hash binding is enforced now; no partial/faked step-up is implemented.",
+      "tracking": "Enforce step-up freshness in vault_handlers promotion/retirement guards when FEAT-060 lands session MFA timestamps; MUST be in place before production exposure of /admin/v1/vault/keks/* mutation endpoints.",
+      "accepted_by_role": "Security Auditor (Medium-1 disposition) via Tech Lead gate ruling on PAND-91, 2026-12-15"
+    }
+  ]
 }

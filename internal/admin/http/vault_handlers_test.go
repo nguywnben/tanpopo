@@ -5,6 +5,7 @@ package http
 
 import (
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/nguywnben/tanpopo/internal/iam/rbac"
 	"github.com/nguywnben/tanpopo/internal/pkg/idgen"
+	"github.com/nguywnben/tanpopo/internal/security/tombstone"
 	"github.com/nguywnben/tanpopo/internal/storage/port"
 )
 
@@ -37,6 +39,12 @@ func setupVaultKEKHarness(t *testing.T) (*part2Harness, bootstrapCompleteRespons
 	if _, err := h.vault.RewrapAllOrgDEKs(context.Background(), "kek_part2_v1", "kek_v2"); err != nil {
 		t.Fatalf("setup RewrapAllOrgDEKs: %v", err)
 	}
+	registerVaultKEKSecondOperator(t, h)
+	return h, boot, ownerCookie
+}
+
+func registerVaultKEKSecondOperator(t *testing.T, h *part2Harness) {
+	t.Helper()
 	// Second operator must be a real principal row (admin_change_requests
 	// approver FK), mirroring the part2 four-eyes test pattern.
 	op2ID := idgen.MustNew(idgen.PrefixPrincipal)
@@ -58,7 +66,6 @@ func setupVaultKEKHarness(t *testing.T) (*part2Harness, bootstrapCompleteRespons
 		CredentialPlane: rbac.CredentialPlaneAdminService,
 		Bindings:        []rbac.RoleBinding{{ScopeType: rbac.ScopeInstance, ScopeID: "instance", RoleName: rbac.RoleOperator}},
 	})
-	return h, boot, ownerCookie
 }
 
 type vaultKEKListItem struct {
@@ -200,13 +207,6 @@ func TestVaultKEKHandlers_RetireBlockedByDependents_AC059_01(t *testing.T) {
 		t.Fatalf("retire with dependents = %d body=%s, want 409 kek_has_active_dependents", rec.Code, rec.Body.String())
 	}
 
-	// Legacy alias surfaces the same canonical code.
-	recLegacy := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/ops/keys/retire", ownerCookie, boot.CSRFToken, "", map[string]any{
-		"key_id": "kek_part2_v1",
-	})
-	if recLegacy.Code != http.StatusConflict || !strings.Contains(recLegacy.Body.String(), "kek_has_active_dependents") {
-		t.Fatalf("legacy retire with dependents = %d body=%s, want 409 kek_has_active_dependents", recLegacy.Code, recLegacy.Body.String())
-	}
 }
 
 func TestVaultKEKHandlers_RewrapThenRetire_AC059_02(t *testing.T) {
@@ -285,5 +285,157 @@ func TestVaultKEKHandlers_RewrapThenRetire_AC059_02(t *testing.T) {
 	keks = listVaultKEKs(t, h, ownerCookie)
 	if keks["kek_part2_v1"].State != "RETIRED_SCRUBBED" {
 		t.Fatalf("post-rewrap-retire listing = %+v", keks["kek_part2_v1"])
+	}
+}
+
+// SA High-1 regression: the single-operator legacy retire route is a
+// permanent 410 Gone stub; one operator cannot retire through it.
+func TestVaultKEKHandlers_LegacyRetireRouteGone(t *testing.T) {
+	h, boot, ownerCookie := setupVaultKEKHarness(t)
+	rec := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/ops/keys/retire", ownerCookie, boot.CSRFToken, "", map[string]any{
+		"key_id": "kek_part2_v1",
+	})
+	if rec.Code != http.StatusGone || !strings.Contains(rec.Body.String(), "legacy_endpoint_retired") {
+		t.Fatalf("legacy retire = %d body=%s, want 410 legacy_endpoint_retired", rec.Code, rec.Body.String())
+	}
+	keks := listVaultKEKs(t, h, ownerCookie)
+	if keks["kek_part2_v1"].State != "DECRYPT_ONLY_REWRAPPING" || !keks["kek_part2_v1"].Loaded {
+		t.Fatalf("kek_part2_v1 after legacy attempt = %+v", keks["kek_part2_v1"])
+	}
+}
+
+// SA Medium-2 regression: the approver cannot substitute old_kek_id; the
+// staged payload (old_kek_id/new_kek_id) is parsed inside apply and any
+// mismatch rejects without executing promotion/rewrap.
+func TestVaultKEKHandlers_RewrapPayloadSubstitutionRejected(t *testing.T) {
+	h, boot, ownerCookie := setupVaultKEKHarness(t)
+	ctx := context.Background()
+
+	key3 := make([]byte, 32)
+	for i := range key3 {
+		key3[i] = byte(i + 61)
+	}
+	if err := h.kek.RegisterKey("kek_v3", key3, false); err != nil {
+		t.Fatal(err)
+	}
+	org, err := h.st.Tenancy().CreateOrganization(ctx, port.CreateOrgParams{Slug: "vault-subst-org", DisplayName: "Vault Subst Org"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.vault.EnsureOrgDEK(ctx, org.ID); err != nil {
+		t.Fatal(err)
+	}
+	var dekVersion int64
+	var nonce, wrapped []byte
+	if err := h.st.RawDB().QueryRowContext(ctx, `SELECT dek_version, nonce, wrapped_org_dek FROM org_encryption_keys WHERE org_id = ?`, org.ID).Scan(&dekVersion, &nonce, &wrapped); err != nil {
+		t.Fatal(err)
+	}
+	dek, err := h.kek.UnwrapDEK(ctx, "kek_v2", org.ID, dekVersion, nonce, wrapped)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nonceOld, wrappedOld, err := h.kek.WrapDEK(ctx, "kek_part2_v1", org.ID, dekVersion, dek)
+	clear(dek)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.st.RawDB().ExecContext(ctx, `UPDATE org_encryption_keys SET kek_key_id = 'kek_part2_v1', nonce = ?, wrapped_org_dek = ? WHERE org_id = ?`, nonceOld, wrappedOld, org.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	rewrapPath := "/admin/v1/vault/keks/kek_v2/rewrap"
+	crID, version := stageVaultKEKChange(t, h, ownerCookie, boot.CSRFToken, rewrapPath, map[string]any{
+		"old_kek_id": "kek_part2_v1",
+	})
+	// Approver substitutes a different source KEK in the decide body.
+	rec := decideVaultKEKChange(t, h, rewrapPath, map[string]any{
+		"old_kek_id":        "kek_v3",
+		"change_request_id": crID,
+		"expected_version":  version,
+	})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("substituted rewrap decide = %d body=%s, want 400 payload mismatch", rec.Code, rec.Body.String())
+	}
+	keks := listVaultKEKs(t, h, ownerCookie)
+	if got := keks["kek_part2_v1"].Dependents; got != 1 {
+		t.Fatalf("kek_part2_v1 dependents after substitution attempt = %d, want 1 (no execution)", got)
+	}
+}
+
+// SA Medium-4/5 regression: witness publication happens only after the
+// registry commit and is idempotent; a same-request retry after a partial
+// apply (transition committed, crash before publish/final audit) succeeds
+// instead of stranding at 410.
+func TestVaultKEKHandlers_RetireRetryAfterPartialApply(t *testing.T) {
+	h, boot, ownerCookie := setupVaultKEKHarness(t)
+	ctx := context.Background()
+
+	seed := make([]byte, ed25519.SeedSize)
+	for i := range seed {
+		seed[i] = 0x42
+	}
+	signer := tombstone.Signer{KeyID: "wit_v1", PrivateKey: ed25519.NewKeyFromSeed(seed)}
+	journal := tombstone.NewMemoryJournal()
+	verifier := &tombstone.Verifier{
+		Journal:     journal,
+		Anchor:      tombstone.NewMemoryAnchor(),
+		InstanceID:  "inst_retry_test",
+		GenesisKeys: map[string]ed25519.PublicKey{"wit_v1": signer.PrivateKey.Public().(ed25519.PublicKey)},
+	}
+	h.srv.witnessVerifier = verifier
+	h.srv.witnessSigner = &signer
+
+	retirePath := "/admin/v1/vault/keks/kek_part2_v1/retire"
+	crID, version := stageVaultKEKChange(t, h, ownerCookie, boot.CSRFToken, retirePath, map[string]any{})
+
+	// Simulate the partial apply: intent audit + registry commit landed,
+	// then the process died before witness publication/final audit.
+	if err := h.srv.appendOpsAudit(httptest.NewRequest(http.MethodPost, retirePath, nil), boot.OwnerPrincipalID, "ops.kek_retire_apply_started", "kek_part2_v1", map[string]any{
+		"initiator_principal_id": boot.OwnerPrincipalID,
+		"change_request_id":      crID,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.vault.SyncLoadedKEKRegistry(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.vault.RetireMasterKEK(ctx, "kek_part2_v1"); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := journal.Entries(ctx)
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("journal before retry = %v entries err=%v, want empty (no pre-commit entry)", len(entries), err)
+	}
+
+	// Same-request retry through the HTTP decide path succeeds (not 410).
+	rec := decideVaultKEKChange(t, h, retirePath, map[string]any{
+		"change_request_id": crID,
+		"expected_version":  version,
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("retry decide = %d body=%s, want 200 same-request success", rec.Code, rec.Body.String())
+	}
+	countRetiredEntries := func() int {
+		es, err := journal.Entries(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, e := range es {
+			if e.Kind == tombstone.KindMasterKEKRetired {
+				n++
+			}
+		}
+		return n
+	}
+	if n := countRetiredEntries(); n != 1 {
+		t.Fatalf("MASTER_KEK_RETIRED entries = %d, want exactly 1", n)
+	}
+	// A further same-request execute stays idempotent (no duplicate entry).
+	if _, err := h.srv.executeVaultKEKRetire(ctx, "kek_part2_v1", crID, nil); err != nil {
+		t.Fatalf("idempotent re-execute: %v", err)
+	}
+	if n := countRetiredEntries(); n != 1 {
+		t.Fatalf("MASTER_KEK_RETIRED entries after re-execute = %d, want 1", n)
 	}
 }

@@ -1536,7 +1536,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Retire superseded Master KEK after verifying all cluster nodes synchronized post-rotation (DR-03, OPERATOR only; legacy alias of retireVaultKekById without Four-Eyes staging) */
+        /** RETIRED legacy alias (410 Gone stub) — single-operator KEK retirement closed per SA High-1; use retireVaultKekById with Four-Eyes approval */
         post: operations["retireMasterKEK"];
         delete?: never;
         options?: never;
@@ -6521,20 +6521,8 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Superseded Master KEK retired after 100%-node verification */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        retired_key_id: string;
-                        verified_nodes: string[];
-                    };
-                };
-            };
-            /** @description Cluster nodes have not synchronized or DEKs still reference key_id */
-            409: {
+            /** @description legacy_endpoint_retired — use POST /admin/v1/vault/keks/{kekId}/retire (Four-Eyes) */
+            410: {
                 headers: {
                     [name: string]: unknown;
                 };

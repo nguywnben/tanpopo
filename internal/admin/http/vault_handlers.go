@@ -26,10 +26,15 @@ import (
 // admin_change_requests entry (202, initiator bound); a second operator's
 // POST with change_request_id + expected_version executes via
 // foureyes.Decide, whose service-level initiator != approver check yields
-// 403 self_approval_forbidden on self-approval (AC-059-03). The LC-09
-// guard also names an MFA step-up <= 900s for promotion; session MFA
-// timestamps arrive with FEAT-060 (TP-IMP-0059), so step-up enforcement is
-// deliberately deferred there rather than faked here.
+// 403 self_approval_forbidden on self-approval (AC-059-03).
+//
+// MFA step-up risk acceptance (SA Medium-1, recorded TP-IMP-0052): LC-09
+// names an MFA step-up <= 900s for promotion, but session context carries
+// no MFA timestamp until FEAT-060 (TP-IMP-0059) lands one. Accepted risk
+// for this slice: Four-Eyes dual control (two distinct operators bound to
+// the payload hash) is enforced now; step-up enforcement MUST land with
+// FEAT-060 before production exposure of these endpoints. No partial
+// step-up is faked here.
 
 // writeVaultKEKError maps vault registry failures to canonical envelopes:
 // kek_has_active_dependents (409, canonical error catalog / BRULE-032),
@@ -41,7 +46,7 @@ func writeVaultKEKError(w http.ResponseWriter, r *http.Request, err error) {
 		writeErrorEnvelope(w, r, http.StatusConflict, "kek_has_active_dependents", "conflict_error", "master KEK retirement blocked: an active dependent still wraps under it", false, nil)
 	case errors.Is(err, vault.ErrClusterNodesNotConverged):
 		writeErrorEnvelope(w, r, http.StatusConflict, "cluster_nodes_not_converged", "conflict_error", "master KEK retirement blocked: live cluster nodes still load it", true, nil)
-	case errors.Is(err, vault.ErrCryptoShreddedIrreversible):
+	case errors.Is(err, vault.ErrKEKAlreadyRetired), errors.Is(err, vault.ErrCryptoShreddedIrreversible):
 		writeErrorEnvelope(w, r, http.StatusGone, "crypto_shredded_irreversible", "conflict_error", "key material is retired-scrubbed or crypto-shredded and permanently unrecoverable", false, nil)
 	case errors.Is(err, vault.ErrKEKInvalidState):
 		writeErrorEnvelope(w, r, http.StatusConflict, "kek_invalid_state", "conflict_error", "KEK registry state does not allow this operation", false, nil)
@@ -60,23 +65,136 @@ func (s *Server) vaultKEKBackendReady(w http.ResponseWriter, r *http.Request) bo
 	return true
 }
 
-// executeVaultKEKRetire runs the shared retirement core (canonical endpoint
-// and legacy alias): registry sync, witness publish (Step 2, only when a
-// witness signer is configured), then the LC-09 registry retirement with
-// dependent counting, local scrub, and cluster convergence. Publishing
-// precedes the registry transition, mirroring the 3-step witness commit
-// (stage -> publish -> finalize); a publish failure aborts before any
-// irreversible registry change.
-func (s *Server) executeVaultKEKRetire(ctx context.Context, kekKeyID string) ([]string, error) {
+// executeVaultKEKRetire runs the LC-09 retirement core for the canonical
+// Four-Eyes endpoint: registry sync, dependent counting, local scrub,
+// cluster convergence, terminal transition — and only AFTER the registry
+// commit succeeds, witness publication (SA Medium-4: no signed entry on
+// dependents/convergence failure). Publication is idempotent per kek_id:
+// an existing MASTER_KEK_RETIRED journal entry for the key suppresses
+// duplicates on retry. A retry of the SAME change request whose earlier
+// apply committed the transition but crashed before finishing (SA
+// Medium-5) succeeds via the intent-audit check instead of stranding at
+// 410; any other already-retired attempt maps to 410.
+func (s *Server) executeVaultKEKRetire(ctx context.Context, kekKeyID, changeRequestID string, intentAudit func() error) ([]string, error) {
 	if err := s.vault.SyncLoadedKEKRegistry(ctx); err != nil {
 		return nil, err
 	}
+	// Peek BEFORE appending this attempt's intent row: a fresh request for
+	// an already-retired key must not mint its own same-request evidence.
+	// Only a retry of the request that recorded intent/completion earlier
+	// (crashed partial apply) qualifies for idempotent success.
+	if state, serr := s.vaultKEKState(ctx, kekKeyID); serr == nil && state == vault.KEKStateRetiredScrubbed {
+		same, qerr := s.auditHasKEKRetireRequest(ctx, kekKeyID, changeRequestID)
+		if qerr != nil {
+			return nil, qerr
+		}
+		if !same {
+			return nil, fmt.Errorf("%w: kek_id %q already retired by another request", vault.ErrCryptoShreddedIrreversible, kekKeyID)
+		}
+		if s.witnessVerifier != nil && s.witnessSigner != nil {
+			if err := s.publishMasterKEKRetiredIdempotent(ctx, kekKeyID); err != nil {
+				return nil, fmt.Errorf("publish MASTER_KEK_RETIRED witness entry: %w", err)
+			}
+		}
+		return []string{}, nil
+	}
+	if intentAudit != nil {
+		if err := intentAudit(); err != nil {
+			return nil, err
+		}
+	}
+	verified, err := s.vault.RetireMasterKEK(ctx, kekKeyID)
+	if errors.Is(err, vault.ErrKEKAlreadyRetired) {
+		// Lost a race with a concurrent same-request retry that committed
+		// after our peek; the intent row above now legitimately binds us.
+		same, qerr := s.auditHasKEKRetireRequest(ctx, kekKeyID, changeRequestID)
+		if qerr != nil {
+			return nil, qerr
+		}
+		if !same {
+			return nil, fmt.Errorf("%w: kek_id %q already retired by another request", vault.ErrCryptoShreddedIrreversible, kekKeyID)
+		}
+		verified = []string{}
+	} else if err != nil {
+		return nil, err
+	}
 	if s.witnessVerifier != nil && s.witnessSigner != nil {
-		if _, err := s.witnessVerifier.Publish(ctx, tombstone.KindMasterKEKRetired, map[string]any{"kek_id": kekKeyID}, *s.witnessSigner, nil, nil); err != nil {
+		if err := s.publishMasterKEKRetiredIdempotent(ctx, kekKeyID); err != nil {
 			return nil, fmt.Errorf("publish MASTER_KEK_RETIRED witness entry: %w", err)
 		}
 	}
-	return s.vault.RetireMasterKEK(ctx, kekKeyID)
+	if verified == nil {
+		verified = []string{}
+	}
+	return verified, nil
+}
+
+// vaultKEKState peeks one registry row's lifecycle state (empty when absent).
+func (s *Server) vaultKEKState(ctx context.Context, kekKeyID string) (string, error) {
+	entries, err := s.vault.ListKEKRegistry(ctx)
+	if err != nil {
+		return "", err
+	}
+	for _, e := range entries {
+		if e.KeyID == kekKeyID {
+			return e.State, nil
+		}
+	}
+	return "", nil
+}
+
+// publishMasterKEKRetiredIdempotent appends the MASTER_KEK_RETIRED journal
+// entry unless one for kekKeyID already exists (retry-safe Step 2).
+func (s *Server) publishMasterKEKRetiredIdempotent(ctx context.Context, kekKeyID string) error {
+	entries, err := s.witnessVerifier.Journal.Entries(ctx)
+	if err != nil {
+		return fmt.Errorf("read witness journal: %w", err)
+	}
+	for _, e := range entries {
+		if e.Kind != tombstone.KindMasterKEKRetired {
+			continue
+		}
+		if v, ok := e.Payload["kek_id"].(string); ok && v == kekKeyID {
+			return nil
+		}
+	}
+	_, err = s.witnessVerifier.Publish(ctx, tombstone.KindMasterKEKRetired, map[string]any{"kek_id": kekKeyID}, *s.witnessSigner, nil, nil)
+	return err
+}
+
+// auditHasKEKRetireRequest reports whether an apply-intent or completion
+// audit row already binds changeRequestID to kekKeyID (same-request retry
+// detection for partially applied retirements).
+func (s *Server) auditHasKEKRetireRequest(ctx context.Context, kekKeyID, changeRequestID string) (bool, error) {
+	if strings.TrimSpace(changeRequestID) == "" {
+		return false, nil
+	}
+	found := false
+	err := s.withOperatorReadTx(ctx, func(q adminDBQuerier) error {
+		rows, err := q.QueryContext(ctx, `SELECT metadata_json FROM audit_events WHERE target_id = ? AND event_type IN ('ops.kek_retired', 'ops.kek_retire_apply_started')`, kekKeyID)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			var metadata string
+			if err := rows.Scan(&metadata); err != nil {
+				return err
+			}
+			var decoded map[string]any
+			if err := json.Unmarshal([]byte(metadata), &decoded); err != nil {
+				continue
+			}
+			if v, ok := decoded["change_request_id"].(string); ok && v == changeRequestID {
+				found = true
+			}
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return false, fmt.Errorf("check kek retire audit trail: %w", err)
+	}
+	return found, nil
 }
 
 // handleListVaultKEKs serves GET /admin/v1/vault/keks (frozen target listVaultKeks).
@@ -234,7 +352,23 @@ func (s *Server) handleRetireVaultKEK(w http.ResponseWriter, r *http.Request) {
 	body.ChangeRequestID = strings.TrimSpace(body.ChangeRequestID)
 	var verified []string
 	if !s.vaultFourEyesDecide(w, r, sc, foureyes.ActionVaultKEKRetire, kekID, body, func(ctx context.Context, req *foureyes.ChangeRequest) error {
-		v, err := s.executeVaultKEKRetire(ctx, kekID)
+		// SA Medium-2: the staged payload is the bound intent — reject any
+		// payload/path mismatch instead of executing on request-supplied ids.
+		var staged struct {
+			KekID string `json:"kek_id"`
+		}
+		if err := json.Unmarshal([]byte(req.PayloadJCSJSON), &staged); err != nil || staged.KekID != kekID {
+			return fmt.Errorf("%w: staged payload kek_id does not match retire target", port.ErrInvalidInput)
+		}
+		// Intent audit is appended inside executeVaultKEKRetire AFTER the
+		// already-retired peek (SA Medium-5): a fresh request can never
+		// mint its own same-request evidence.
+		v, err := s.executeVaultKEKRetire(ctx, kekID, req.ID, func() error {
+			return s.appendOpsAudit(r, sc.Actor.PrincipalID, "ops.kek_retire_apply_started", kekID, map[string]any{
+				"initiator_principal_id": req.InitiatorPrincipalID,
+				"change_request_id":      req.ID,
+			})
+		})
 		if err != nil {
 			return err
 		}
@@ -290,6 +424,15 @@ func (s *Server) handleVaultKEKRewrap(w http.ResponseWriter, r *http.Request) {
 	body.ChangeRequestID = strings.TrimSpace(body.ChangeRequestID)
 	var rewrapped int64
 	if !s.vaultFourEyesDecide(w, r, sc, foureyes.ActionVaultKEKRewrap, newKEKID, body, func(ctx context.Context, req *foureyes.ChangeRequest) error {
+		// SA Medium-2: parse the staged payload inside apply and reject any
+		// payload/body/path mismatch (approver cannot substitute old_kek_id).
+		var staged struct {
+			OldKEKID string `json:"old_kek_id"`
+			NewKEKID string `json:"new_kek_id"`
+		}
+		if err := json.Unmarshal([]byte(req.PayloadJCSJSON), &staged); err != nil || staged.NewKEKID != newKEKID || staged.OldKEKID != oldKEKID {
+			return fmt.Errorf("%w: staged payload old/new kek_id does not match rewrap request", port.ErrInvalidInput)
+		}
 		if err := s.vault.SyncLoadedKEKRegistry(ctx); err != nil {
 			return err
 		}

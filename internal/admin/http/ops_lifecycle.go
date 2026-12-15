@@ -163,47 +163,17 @@ func (s *Server) handleGetClusterOpsStatus(w http.ResponseWriter, r *http.Reques
 	})
 }
 
-// handleRetireMasterKEK is the legacy compatibility alias for the
-// canonical POST /admin/v1/ops/vault/keks/{kekId}/retire (TP-IMP-0052):
-// it delegates to the same LC-09 registry retirement core (dependent
-// counting via tanpopo_count_kek_dependents semantics, loaded_kek_ids
-// convergence, canonical error codes) without the Four-Eyes stage, which
-// the canonical endpoint enforces. New clients must use the vault route.
+// handleRetireMasterKEK is the retired legacy alias (SA High-1): the
+// single-operator retirement path is permanently closed. The route and
+// its RC9 OpenAPI operation remain as a 410 Gone stub (operations are
+// never deleted) directing callers to the Four-Eyes canonical endpoint
+// POST /admin/v1/vault/keks/{kekId}/retire.
 func (s *Server) handleRetireMasterKEK(w http.ResponseWriter, r *http.Request) {
 	sc, ok := s.authenticate(w, r)
 	if !ok || !s.requireInstanceOperator(w, r, sc, rbac.ActionOpsWrite) {
 		return
 	}
-	var req struct {
-		KeyID string `json:"key_id"`
-	}
-	if !s.decodeJSONAndCheckOrgSpoofing(w, r, sc, &req) {
-		return
-	}
-	keyID := strings.TrimSpace(req.KeyID)
-	if keyID == "" {
-		writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "key_id is required", false, nil)
-		return
-	}
-	if !s.vaultKEKBackendReady(w, r) {
-		return
-	}
-	verified, err := s.executeVaultKEKRetire(r.Context(), keyID)
-	if err != nil {
-		writeVaultKEKError(w, r, err)
-		return
-	}
-	if err := s.appendOpsAudit(r, sc.Actor.PrincipalID, "ops.kek_retired", keyID, map[string]any{
-		"verified_nodes":  verified,
-		"legacy_endpoint": true,
-	}); err != nil {
-		writeErrorEnvelope(w, r, http.StatusInternalServerError, "audit_failed", "upstream_error", "failed recording KEK retirement audit event", true, nil)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"retired_key_id": keyID,
-		"verified_nodes": verified,
-	})
+	writeErrorEnvelope(w, r, http.StatusGone, "legacy_endpoint_retired", "conflict_error", "legacy single-operator KEK retirement is retired; use POST /admin/v1/vault/keks/{kekId}/retire with Four-Eyes approval", false, nil)
 }
 
 func (s *Server) backupAvailability() (bool, string) {
