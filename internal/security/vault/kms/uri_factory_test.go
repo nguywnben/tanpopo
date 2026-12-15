@@ -76,3 +76,54 @@ func TestNewKEKProviderFromURI_ConstructsProviders(t *testing.T) {
 		t.Fatalf("vault info = %+v", vtInfo)
 	}
 }
+
+func TestNewKEKProviderFromURI_MoreFailClosedBranches(t *testing.T) {
+	// Nil env lookup falls back to the process environment (no creds set
+	// in the hermetic test env), so AWS construction fails on credentials.
+	if _, _, err := NewKEKProviderFromURI("aws-kms://key-1234?region=us-east-1", "kek_v1", nil); err == nil || !strings.Contains(err.Error(), "TANPOPO_KMS_AWS") {
+		t.Fatalf("aws nil-lookup error = %v, want credentials error", err)
+	}
+	// No scheme at all is not a URI factory input.
+	if _, _, err := NewKEKProviderFromURI("key-1234", "kek_v1", envLookup(nil)); err == nil || !strings.Contains(err.Error(), "master key URI") {
+		t.Fatalf("no-scheme error = %v, want invalid-URI error", err)
+	}
+	// Empty remote refs are rejected per scheme before credential checks.
+	if _, _, err := NewKEKProviderFromURI("aws-kms://", "kek_v1", envLookup(nil)); err == nil || !strings.Contains(err.Error(), "key id or ARN") {
+		t.Fatalf("aws empty-ref error = %v", err)
+	}
+	if _, _, err := NewKEKProviderFromURI("gcp-kms://", "kek_v1", envLookup(nil)); err == nil || !strings.Contains(err.Error(), "key name") {
+		t.Fatalf("gcp empty-ref error = %v", err)
+	}
+	if _, _, err := NewKEKProviderFromURI("vault-transit://", "kek_v1", envLookup(nil)); err == nil || !strings.Contains(err.Error(), "key name") {
+		t.Fatalf("vault empty-ref error = %v", err)
+	}
+	// A region containing a space makes the derived AWS endpoint invalid;
+	// the constructor error must propagate (never echo the URI).
+	if _, _, err := NewKEKProviderFromURI("aws-kms://key-1234", "kek_v1", envLookup(map[string]string{
+		"TANPOPO_KMS_AWS_REGION":            "bad region",
+		"TANPOPO_KMS_AWS_ACCESS_KEY_ID":     "AKIATEST",
+		"TANPOPO_KMS_AWS_SECRET_ACCESS_KEY": "secret",
+	})); err == nil {
+		t.Fatal("aws bad-region endpoint accepted")
+	}
+}
+
+func TestNewKEKProviderFromURI_VaultDefaultsAndBadAddr(t *testing.T) {
+	// Token only: default address and mount are applied.
+	prov, info, err := NewKEKProviderFromURI("vault-transit://tanpopo-master", "kek_v9", envLookup(map[string]string{
+		"TANPOPO_KMS_VAULT_TOKEN": "hvs.test",
+	}))
+	if err != nil {
+		t.Fatalf("vault defaults construct: %v", err)
+	}
+	if prov == nil || info.KeyID != "kek_v9" {
+		t.Fatalf("vault defaults info = %+v prov=%v", info, prov)
+	}
+	// Unparseable configured address fails closed in the constructor.
+	if _, _, err := NewKEKProviderFromURI("vault-transit://tanpopo-master", "kek_v9", envLookup(map[string]string{
+		"TANPOPO_KMS_VAULT_ADDR":  "://bad addr",
+		"TANPOPO_KMS_VAULT_TOKEN": "hvs.test",
+	})); err == nil {
+		t.Fatal("vault bad address accepted")
+	}
+}

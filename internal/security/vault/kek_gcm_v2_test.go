@@ -9,6 +9,7 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -141,5 +142,79 @@ func TestStaticKEKProvider_V1WrappedDEKStillUnwraps(t *testing.T) {
 	}
 	if strings.Contains(string(ct), "org_gcm_v2") {
 		t.Fatal("ciphertext leaks AAD material")
+	}
+}
+
+func TestOrgKEKWrapAAD_ExportedWrapper(t *testing.T) {
+	aad, err := OrgKEKWrapAAD("kek_v1", "org1", 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(aad) != "tanpopo:v1:org-dek:kek_v1:org1:3" {
+		t.Fatalf("AAD = %q, want canonical org-dek formula", aad)
+	}
+	for _, tc := range []struct {
+		kekID   string
+		orgID   string
+		version int64
+	}{
+		{"bad id", "org1", 1},
+		{"kek_v1", "", 1},
+		{"kek_v1", "bad:org", 1},
+		{"kek_v1", "org1", 0},
+	} {
+		if _, err := OrgKEKWrapAAD(tc.kekID, tc.orgID, tc.version); err == nil {
+			t.Fatalf("OrgKEKWrapAAD(%q,%q,%d) accepted invalid input", tc.kekID, tc.orgID, tc.version)
+		}
+	}
+}
+
+func TestStaticKEKProvider_DirectErrorBranches(t *testing.T) {
+	ctx := context.Background()
+	prov := mustStatic(t, "kek_v1", 7)
+	// Short plaintext fails validation before any seal.
+	if _, _, err := prov.WrapDEK(ctx, "kek_v1", "org1", 1, []byte("short")); err == nil {
+		t.Fatal("WrapDEK accepted short plaintext")
+	}
+	if _, _, err := prov.WrapArchiveKey(ctx, "kek_v1", []byte("short")); err == nil {
+		t.Fatal("WrapArchiveKey accepted short plaintext")
+	}
+	// Unknown kek fails in copyKey on every direction.
+	if _, err := prov.UnwrapDEK(ctx, "kek_nope", "org1", 1, nil, testDEK(1)); !errors.Is(err, ErrKEKNotFound) {
+		t.Fatalf("UnwrapDEK unknown kek err = %v, want ErrKEKNotFound", err)
+	}
+	if _, _, err := prov.WrapDEK(ctx, "kek_nope", "org1", 1, testDEK(1)); !errors.Is(err, ErrKEKNotFound) {
+		t.Fatalf("WrapDEK unknown kek err = %v, want ErrKEKNotFound", err)
+	}
+	if _, _, err := prov.WrapArchiveKey(ctx, "kek_nope", testDEK(1)); !errors.Is(err, ErrKEKNotFound) {
+		t.Fatalf("WrapArchiveKey unknown kek err = %v, want ErrKEKNotFound", err)
+	}
+	if _, err := prov.UnwrapArchiveKey(ctx, "kek_nope", nil, testDEK(1)); !errors.Is(err, ErrKEKNotFound) {
+		t.Fatalf("UnwrapArchiveKey unknown kek err = %v, want ErrKEKNotFound", err)
+	}
+	// A ciphertext that opens to a short plaintext under the archive AAD
+	// must fail the post-open length validation, never return short keys.
+	raw := make([]byte, KeySizeBytes)
+	for i := range raw {
+		raw[i] = 7 + byte(i)
+	}
+	nonce, ct, err := sealAESGCM(raw, []byte("tanpopo:backup-data-key:v1:kek_v1"), []byte("short"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := prov.UnwrapArchiveKey(ctx, "kek_v1", nonce, ct); err == nil {
+		t.Fatal("UnwrapArchiveKey accepted short plaintext")
+	}
+}
+
+func TestDomainKeyDerivation_InvalidSeedRejected(t *testing.T) {
+	if _, err := deriveDomainEd25519PrivateKey([]byte("short"), "tanpopo.witness.v1"); err == nil {
+		t.Fatal("derive accepted short seed")
+	}
+	if _, err := ParseMasterKeyString(strings.Repeat("zz", 32)); err == nil {
+		t.Fatal("ParseMasterKeyString accepted 64-char non-hex input")
+	}
+	if _, err := ParseMasterKeyString(""); !errors.Is(err, ErrInvalidMasterKey) {
+		t.Fatalf("empty master key err = %v, want ErrInvalidMasterKey", err)
 	}
 }

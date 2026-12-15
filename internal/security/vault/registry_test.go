@@ -277,3 +277,473 @@ func TestKEKRegistry_FinalizeRecountBlocks(t *testing.T) {
 		}
 	}
 }
+
+func TestKEKRegistry_SyncLoadedWithRing(t *testing.T) {
+	ctx := context.Background()
+	_, store, ring := registryRingEnv(t)
+	if err := store.SyncLoadedKEKRegistry(ctx); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := store.ListKEKRegistry(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := map[string]KEKRegistryEntry{}
+	for _, e := range entries {
+		byID[e.KeyID] = e
+	}
+	if byID["kek_v2"].State != KEKStateActivePrimary || !byID["kek_v2"].IsPrimary {
+		t.Fatalf("kek_v2 after loaded-sync = %+v", byID["kek_v2"])
+	}
+	if byID["kek_v1"].State != KEKStateDecryptOnlyRewrapping {
+		t.Fatalf("kek_v1 after loaded-sync = %+v", byID["kek_v1"])
+	}
+	// Idempotent: a second sync preserves states.
+	if err := store.SyncLoadedKEKRegistry(ctx); err != nil {
+		t.Fatal(err)
+	}
+	_ = ring
+}
+
+func TestKEKRegistry_SyncLoadedStaticFallback(t *testing.T) {
+	ctx := context.Background()
+	env := newVaultTestEnv(t, 0)
+	if err := env.vault.SyncLoadedKEKRegistry(ctx); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := env.vault.ListKEKRegistry(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].KeyID != "kek_v1" || entries[0].State != KEKStateActivePrimary || entries[0].ProviderKind != "LOCAL_ENV" {
+		t.Fatalf("static loaded-sync entries = %+v", entries)
+	}
+}
+
+func TestKEKRegistry_SyncGuards(t *testing.T) {
+	ctx := context.Background()
+	_, store, ring := registryRingEnv(t)
+	if err := store.SyncKEKRegistry(ctx, ring.LoadedInfos(), "bad id"); err == nil {
+		t.Fatal("sync accepted invalid active id")
+	}
+	if err := store.SyncKEKRegistry(ctx, ring.LoadedInfos(), "kek_nope"); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("sync active-not-loaded err = %v, want ErrInvalidInput", err)
+	}
+	// A retired key loaded again at boot must fail closed (no resurrection).
+	if err := store.SyncKEKRegistry(ctx, ring.LoadedInfos(), "kek_v2"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.RetireMasterKEK(ctx, "kek_v1"); err != nil {
+		t.Fatalf("retire to seed retired row: %v", err)
+	}
+	infos := append(ring.LoadedInfos(), KEKProviderInfo{KeyID: "kek_v1", ProviderKind: "LOCAL_ENV", KeyURI: "kek_v1"})
+	if err := store.SyncKEKRegistry(ctx, infos, "kek_v2"); !errors.Is(err, ErrCryptoShreddedIrreversible) {
+		t.Fatalf("re-sync retired key err = %v, want ErrCryptoShreddedIrreversible", err)
+	}
+}
+
+func TestKEKRegistry_PromoteBranches(t *testing.T) {
+	ctx := context.Background()
+	env, store, ring := registryRingEnv(t)
+	if err := store.SyncKEKRegistry(ctx, ring.LoadedInfos(), "kek_v2"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.PromoteKEK(ctx, "bad id"); err == nil {
+		t.Fatal("promote accepted invalid id")
+	}
+	if err := store.PromoteKEK(ctx, "kek_missing"); !errors.Is(err, ErrKEKRegistryNotFound) {
+		t.Fatalf("promote missing err = %v, want ErrKEKRegistryNotFound", err)
+	}
+	// Already-primary promotion is idempotent success.
+	if err := store.PromoteKEK(ctx, "kek_v2"); err != nil {
+		t.Fatalf("promote already-active: %v", err)
+	}
+	// STAGED key loaded in the ring promotes to ACTIVE_PRIMARY.
+	if err := ring.RegisterProvider(KEKProviderInfo{KeyID: "kek_v3", ProviderKind: "LOCAL_ENV", KeyURI: "kek_v3"}, mustStatic(t, "kek_v3", 55)); err != nil {
+		t.Fatal(err)
+	}
+	now := store.nowMs()
+	if _, err := env.vault.db.ExecContext(ctx, `
+		INSERT INTO vault_kek_registry (kek_key_id, provider_kind, key_uri, state, envelope_format_version, is_primary_wrap_key, pending_rotation_obligation, version, created_at_ms, activated_at_ms, retired_at_ms, updated_at_ms)
+		VALUES ('kek_v3', 'LOCAL_ENV', 'kek_v3', 'STAGED', 2, 0, 0, 1, ?, NULL, NULL, ?)`, now, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.PromoteKEK(ctx, "kek_v3"); err != nil {
+		t.Fatalf("promote staged: %v", err)
+	}
+	if active, _ := ring.ActiveKeyID(ctx); active != "kek_v3" {
+		t.Fatalf("ring active after staged promote = %q", active)
+	}
+	// Retired and shredded keys fail closed irreversible.
+	if _, err := store.RetireMasterKEK(ctx, "kek_v1"); err != nil {
+		t.Fatalf("retire kek_v1 to seed retired row: %v", err)
+	}
+	if err := store.PromoteKEK(ctx, "kek_v1"); !errors.Is(err, ErrCryptoShreddedIrreversible) {
+		t.Fatalf("promote retired err = %v, want ErrCryptoShreddedIrreversible", err)
+	}
+	if _, err := env.vault.db.ExecContext(ctx, `UPDATE vault_kek_registry SET state = 'CRYPTO_SHREDDED' WHERE kek_key_id = 'kek_v3'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.PromoteKEK(ctx, "kek_v3"); !errors.Is(err, ErrCryptoShreddedIrreversible) {
+		t.Fatalf("promote shredded err = %v, want ErrCryptoShreddedIrreversible", err)
+	}
+	// NOTE: an unknown registry state cannot be seeded — the state CHECK
+	// domain rejects it at write time, so PromoteKEK's default branch is
+	// defensive-only on both dialects.
+}
+
+func TestKEKRegistry_CheckPromoteProviderBranches(t *testing.T) {
+	ctx := context.Background()
+	_, store, ring := registryRingEnv(t)
+	// Loaded non-active key the ring can switch to.
+	if err := store.checkPromoteProvider(ctx, "kek_v1"); err != nil {
+		t.Fatalf("check loaded key: %v", err)
+	}
+	// Already-active key short-circuits.
+	if err := store.checkPromoteProvider(ctx, "kek_v2"); err != nil {
+		t.Fatalf("check active key: %v", err)
+	}
+	// Switchable provider that has not loaded the target fails closed.
+	if err := store.checkPromoteProvider(ctx, "kek_ghost"); !errors.Is(err, ErrKEKInvalidState) {
+		t.Fatalf("check unloaded key err = %v, want ErrKEKInvalidState", err)
+	}
+	// Provider whose ActiveKeyID errors (empty ring) fails closed.
+	emptyRing, err := NewRingKEKProvider("kek_v2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer emptyRing.Close()
+	store.kek = emptyRing
+	defer func() { store.kek = ring }()
+	if err := store.checkPromoteProvider(ctx, "kek_v1"); !errors.Is(err, ErrKEKInvalidState) {
+		t.Fatalf("check with unreadable provider err = %v, want ErrKEKInvalidState", err)
+	}
+}
+
+func TestKEKRegistry_RetireBranches(t *testing.T) {
+	ctx := context.Background()
+	env, store, ring := registryRingEnv(t)
+	if err := store.SyncKEKRegistry(ctx, ring.LoadedInfos(), "kek_v2"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.RetireMasterKEK(ctx, "bad id"); err == nil {
+		t.Fatal("retire accepted invalid id")
+	}
+	if _, err := store.RetireMasterKEK(ctx, "kek_missing"); !errors.Is(err, ErrKEKRegistryNotFound) {
+		t.Fatalf("retire missing err = %v, want ErrKEKRegistryNotFound", err)
+	}
+	now := store.nowMs()
+	// STAGED keys cannot retire (state gate).
+	if _, err := env.vault.db.ExecContext(ctx, `
+		INSERT INTO vault_kek_registry (kek_key_id, provider_kind, key_uri, state, envelope_format_version, is_primary_wrap_key, pending_rotation_obligation, version, created_at_ms, activated_at_ms, retired_at_ms, updated_at_ms)
+		VALUES ('kek_staged', 'LOCAL_ENV', 'kek_staged', 'STAGED', 2, 0, 0, 1, ?, NULL, NULL, ?)`, now, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.RetireMasterKEK(ctx, "kek_staged"); !errors.Is(err, ErrKEKInvalidState) {
+		t.Fatalf("retire staged err = %v, want ErrKEKInvalidState", err)
+	}
+	// CRYPTO_SHREDDED keys report irreversible.
+	if _, err := env.vault.db.ExecContext(ctx, `UPDATE vault_kek_registry SET state = 'CRYPTO_SHREDDED' WHERE kek_key_id = 'kek_staged'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.RetireMasterKEK(ctx, "kek_staged"); !errors.Is(err, ErrCryptoShreddedIrreversible) {
+		t.Fatalf("retire shredded err = %v, want ErrCryptoShreddedIrreversible", err)
+	}
+	// Registry says DECRYPT_ONLY but the ring still has the key active:
+	// the local scrub refuses and surfaces invalid-state (never strands
+	// the registry transition half-applied silently).
+	if err := ring.SetActive("kek_v1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.RetireMasterKEK(ctx, "kek_v1"); !errors.Is(err, ErrKEKInvalidState) {
+		t.Fatalf("retire ring-active err = %v, want ErrKEKInvalidState", err)
+	}
+}
+
+func TestKEKRegistry_FinalizeBranches(t *testing.T) {
+	ctx := context.Background()
+	env, store, ring := registryRingEnv(t)
+	if err := store.SyncKEKRegistry(ctx, ring.LoadedInfos(), "kek_v2"); err != nil {
+		t.Fatal(err)
+	}
+	runFinalize := func(kekID string) error {
+		tx, err := store.registryWriteTx(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback() }()
+		if err := store.finalizeKEKRetirementTx(ctx, tx, kekID); err != nil {
+			return err
+		}
+		return tx.Commit()
+	}
+	// Clean success transitions to RETIRED_SCRUBBED.
+	if err := runFinalize("kek_v1"); err != nil {
+		t.Fatalf("finalize clean: %v", err)
+	}
+	entries, _ := store.ListKEKRegistry(ctx)
+	for _, e := range entries {
+		if e.KeyID == "kek_v1" && e.State != KEKStateRetiredScrubbed {
+			t.Fatalf("kek_v1 after finalize = %+v", e)
+		}
+	}
+	// Second finalize observes the terminal state.
+	if err := runFinalize("kek_v1"); !errors.Is(err, ErrKEKAlreadyRetired) {
+		t.Fatalf("finalize again err = %v, want ErrKEKAlreadyRetired", err)
+	}
+	// Shredded state reports irreversible.
+	if _, err := env.vault.db.ExecContext(ctx, `UPDATE vault_kek_registry SET state = 'CRYPTO_SHREDDED' WHERE kek_key_id = 'kek_v1'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := runFinalize("kek_v1"); !errors.Is(err, ErrCryptoShreddedIrreversible) {
+		t.Fatalf("finalize shredded err = %v, want ErrCryptoShreddedIrreversible", err)
+	}
+	// Any other state (here ACTIVE_PRIMARY) is a concurrent-change abort.
+	if err := runFinalize("kek_v2"); !errors.Is(err, ErrKEKInvalidState) {
+		t.Fatalf("finalize active err = %v, want ErrKEKInvalidState", err)
+	}
+}
+
+func TestKEKRegistry_ConvergenceUnparseableRow(t *testing.T) {
+	ctx := context.Background()
+	env, store, ring := registryRingEnv(t)
+	if err := store.SyncKEKRegistry(ctx, ring.LoadedInfos(), "kek_v2"); err != nil {
+		t.Fatal(err)
+	}
+	// A loaded set that is valid JSON but not a string array fails closed
+	// (no staleness exemption). Malformed JSON itself cannot be seeded:
+	// the column carries a json_valid CHECK.
+	env.insertClusterNode(t, "dp-node-bad", `{"kek_v1":true}`, env.vault.nowMs())
+	if _, err := store.RetireMasterKEK(ctx, "kek_v1"); !errors.Is(err, ErrClusterNodesNotConverged) {
+		t.Fatalf("retire with unparseable node err = %v, want ErrClusterNodesNotConverged", err)
+	}
+}
+
+func TestKEKRegistry_CountDependentsInvalidID(t *testing.T) {
+	ctx := context.Background()
+	_, store, _ := registryRingEnv(t)
+	if _, err := store.CountKEKDependents(ctx, "bad id"); err == nil {
+		t.Fatal("count accepted invalid kek id")
+	}
+}
+
+func TestParseLoadedKEKIDs_Branches(t *testing.T) {
+	if ids, err := parseLoadedKEKIDs(nil); err != nil || ids != nil {
+		t.Fatalf("nil raw = %v, %v", ids, err)
+	}
+	for _, text := range []string{"", "  ", "null"} {
+		if ids, err := parseLoadedKEKIDs(text); err != nil || ids != nil {
+			t.Fatalf("raw %q = %v, %v want nil,nil", text, ids, err)
+		}
+	}
+	ids, err := parseLoadedKEKIDs(`["kek_v1","kek_v2"]`)
+	if err != nil || len(ids) != 2 || ids[0] != "kek_v1" {
+		t.Fatalf("string raw = %v, %v", ids, err)
+	}
+	ids, err = parseLoadedKEKIDs([]byte(`["kek_v9"]`))
+	if err != nil || len(ids) != 1 || ids[0] != "kek_v9" {
+		t.Fatalf("bytes raw = %v, %v", ids, err)
+	}
+	if _, err := parseLoadedKEKIDs(int64(3)); err == nil {
+		t.Fatal("unsupported raw type accepted")
+	}
+	if _, err := parseLoadedKEKIDs("{not-json"); err == nil {
+		t.Fatal("malformed JSON accepted")
+	}
+	if _, err := parseLoadedKEKIDs(`{"kek_v1":true}`); err == nil {
+		t.Fatal("non-array JSON accepted")
+	}
+}
+
+// switchErrProvider delegates everything to a ring except SetActive, which
+// fails — exercising PromoteKEK's post-commit switch-error surface.
+type switchErrProvider struct {
+	*RingKEKProvider
+	err error
+}
+
+func (p *switchErrProvider) SetActive(string) error { return p.err }
+
+// switchOnlyProvider exposes SetActive without LoadedKeyIDs, exercising
+// checkPromoteProvider's no-loader fallthrough.
+type switchOnlyProvider struct {
+	KEKProvider
+}
+
+func (p *switchOnlyProvider) SetActive(string) error { return nil }
+
+// retireErrProvider fails RetireKey with a non-sentinel error, exercising
+// RetireMasterKEK's generic scrub-error wrap.
+type retireErrProvider struct {
+	KEKProvider
+	err error
+}
+
+func (p *retireErrProvider) RetireKey(string) error { return p.err }
+
+func TestKEKRegistry_SyncLoadedErrorBranches(t *testing.T) {
+	ctx := context.Background()
+	_, store, ring := registryRingEnv(t)
+	// Provider with no active key: ActiveKeyID error propagates.
+	emptyRing, err := NewRingKEKProvider("kek_v2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer emptyRing.Close()
+	store.kek = emptyRing
+	if err := store.SyncLoadedKEKRegistry(ctx); !errors.Is(err, ErrInvalidMasterKey) {
+		t.Fatalf("SyncLoaded empty provider err = %v, want ErrInvalidMasterKey", err)
+	}
+	// Provider without LoadedInfos/LoadedKeyIDs: single-key LOCAL_ENV
+	// fallback synthesized from the active ID.
+	store.kek = &switchOnlyProvider{KEKProvider: mustStatic(t, "kek_v1", 9)}
+	if err := store.SyncLoadedKEKRegistry(ctx); err != nil {
+		t.Fatalf("SyncLoaded no-loader fallback: %v", err)
+	}
+	store.kek = ring
+	entries, err := store.ListKEKRegistry(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].KeyID != "kek_v1" || entries[0].State != KEKStateActivePrimary {
+		t.Fatalf("entries after fallback sync = %+v", entries)
+	}
+}
+
+func TestKEKRegistry_ListEmptyIsNonNil(t *testing.T) {
+	ctx := context.Background()
+	env := newVaultTestEnv(t, 0)
+	entries, err := env.vault.ListKEKRegistry(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if entries == nil || len(entries) != 0 {
+		t.Fatalf("empty list = %#v, want non-nil empty", entries)
+	}
+}
+
+func TestKEKRegistry_PromotePostCommitSwitchError(t *testing.T) {
+	ctx := context.Background()
+	_, store, ring := registryRingEnv(t)
+	if err := store.SyncKEKRegistry(ctx, ring.LoadedInfos(), "kek_v2"); err != nil {
+		t.Fatal(err)
+	}
+	sentinel := errors.New("fake switch failure")
+	store.kek = &switchErrProvider{RingKEKProvider: ring, err: sentinel}
+	if err := store.PromoteKEK(ctx, "kek_v1"); !errors.Is(err, sentinel) {
+		t.Fatalf("promote switch err = %v, want sentinel wrap", err)
+	}
+	// The registry transition committed before the in-memory switch was
+	// attempted; the error surfaces the divergence instead of hiding it.
+	entries, err := store.ListKEKRegistry(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if e.KeyID == "kek_v1" && e.State != KEKStateActivePrimary {
+			t.Fatalf("kek_v1 after switch-failed promote = %+v, want committed ACTIVE_PRIMARY", e)
+		}
+	}
+}
+
+func TestKEKRegistry_CheckPromoteNoLoaderProvider(t *testing.T) {
+	ctx := context.Background()
+	_, store, ring := registryRingEnv(t)
+	store.kek = &switchOnlyProvider{KEKProvider: ring}
+	// Can switch, no LoadedKeyIDs surface: falls through to nil (the ring
+	// SetActive call itself remains the fail-closed guard).
+	if err := store.checkPromoteProvider(ctx, "kek_v1"); err != nil {
+		t.Fatalf("checkPromote no-loader = %v, want nil", err)
+	}
+}
+
+func TestKEKRegistry_RetireScrubGenericError(t *testing.T) {
+	ctx := context.Background()
+	_, store, ring := registryRingEnv(t)
+	if err := store.SyncKEKRegistry(ctx, ring.LoadedInfos(), "kek_v2"); err != nil {
+		t.Fatal(err)
+	}
+	sentinel := errors.New("fake scrub failure")
+	store.kek = &retireErrProvider{KEKProvider: ring, err: sentinel}
+	if _, err := store.RetireMasterKEK(ctx, "kek_v1"); !errors.Is(err, sentinel) {
+		t.Fatalf("retire scrub err = %v, want sentinel wrap", err)
+	}
+}
+
+func TestKEKRegistry_PostgresDialectSeams(t *testing.T) {
+	ctx := context.Background()
+	env, store, _ := registryRingEnv(t)
+	// Cancelled context fails the SQLite dependents count closed.
+	tx0, err := env.vault.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cctx, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := store.countKEKDependentsTx(cctx, tx0, "kek_v1"); err == nil {
+		t.Fatal("cancelled dependents count accepted")
+	}
+	_ = tx0.Rollback()
+	store.dialect = port.DialectPostgres
+	// PG operator-RLS setup inside registryWriteTx fails closed on the
+	// SQLite test DB instead of silently proceeding.
+	if err := store.PromoteKEK(ctx, "kek_v1"); err == nil {
+		t.Fatal("PG-dialect PromoteKEK on SQLite accepted")
+	}
+	if got := store.registryForUpdateSuffix(); got != " FOR UPDATE" {
+		t.Fatalf("PG suffix = %q, want FOR UPDATE", got)
+	}
+	if got := store.effectiveDialect(ctx); got != port.DialectPostgres {
+		t.Fatalf("effectiveDialect = %q, want postgres", got)
+	}
+	// PG dependents query against the SQLite test DB fails closed with a
+	// wrapped error (no silent zero count).
+	tx, err := env.vault.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := store.countKEKDependentsTx(ctx, tx, "kek_v1"); err == nil {
+		t.Fatal("PG dependents query on SQLite accepted")
+	}
+	// PG org-read tx requires an org id before any DB work.
+	called := false
+	if err := store.withOrgReadTx(ctx, "", func(sqlQueryRowExecutor, port.Dialect) error { called = true; return nil }); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("PG withOrgReadTx empty org err = %v, want ErrInvalidInput", err)
+	}
+	if called {
+		t.Fatal("PG withOrgReadTx ran fn for empty org")
+	}
+}
+
+func TestKEKRegistry_ClosedStoreFailsClosed(t *testing.T) {
+	ctx := context.Background()
+	env, store, ring := registryRingEnv(t)
+	if err := store.SyncKEKRegistry(ctx, ring.LoadedInfos(), "kek_v2"); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.vault.db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SyncKEKRegistry(ctx, ring.LoadedInfos(), "kek_v2"); err == nil {
+		t.Fatal("SyncKEKRegistry on closed DB succeeded")
+	}
+	if err := store.PromoteKEK(ctx, "kek_v1"); err == nil {
+		t.Fatal("PromoteKEK on closed DB succeeded")
+	}
+	if _, err := store.RetireMasterKEK(ctx, "kek_v1"); err == nil {
+		t.Fatal("RetireMasterKEK on closed DB succeeded")
+	}
+	if _, err := store.ListKEKRegistry(ctx); err == nil {
+		t.Fatal("ListKEKRegistry on closed DB succeeded")
+	}
+	if _, err := store.CountKEKDependents(ctx, "kek_v1"); err == nil {
+		t.Fatal("CountKEKDependents on closed DB succeeded")
+	}
+	if err := store.VerifyAllDEKEnvelopes(ctx); err == nil {
+		t.Fatal("VerifyAllDEKEnvelopes on closed DB succeeded")
+	}
+	if _, err := store.VerifyAllSecretEnvelopes(ctx); err == nil {
+		t.Fatal("VerifyAllSecretEnvelopes on closed DB succeeded")
+	}
+}
