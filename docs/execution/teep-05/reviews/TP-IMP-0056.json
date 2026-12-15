@@ -16,6 +16,13 @@
     }
   ],
   "reviews": [],
-  "findings": [],
+  "findings": [
+    {
+      "unit_id": "TP-IMP-0056",
+      "finding_id": "TP-IMP-0056-SMOKE-CONTRACT-DEVIATION",
+      "severity": "NON_BLOCKING_RESIDUAL",
+      "summary": "Contract deviation pending Tech Lead ratification at acceptance: runtime openapi/admin-v1.yaml makes POST /admin/v1/diagnostics/smoke-test check_kind and target_id optional (empty body runs the hermetic subsystem probe only), while the RC9 frozen target requires both fields. Handler behavior is unchanged (always lenient; a targeted check runs only when both fields are present) and the validator compares operations, not fields. Same register as the unlisted POST /admin/v1/playground/dispatch bridge deviation. Frozen target untouched by this slice."
+    }
+  ],
   "wave_gate": null
 }

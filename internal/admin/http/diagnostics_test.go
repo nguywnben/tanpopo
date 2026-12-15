@@ -653,12 +653,14 @@ func TestPlaygroundDispatchBridge(t *testing.T) {
 	if devRec := dispatchAsDev(devKey.SecretKey); devRec.Code != http.StatusOK {
 		t.Fatalf("developer own-key dispatch code=%d body=%s want 200", devRec.Code, devRec.Body.String())
 	}
+	ownerlessKey := mintKey(boot.OrgID, boot.ProjectID, boot.EnvID, "", true, futureMs)
 	devNegatives := []struct {
 		name   string
 		secret string
 	}{
 		{"developer foreign-org ephemeral", foreignKey.SecretKey},
 		{"developer other-owner ephemeral", otherOwnerKey.SecretKey},
+		{"developer ownerless ephemeral", ownerlessKey.SecretKey},
 		{"developer production key", productionKey.SecretKey},
 	}
 	for _, neg := range devNegatives {

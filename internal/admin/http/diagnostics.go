@@ -697,9 +697,13 @@ func (s *Server) handleUpdateRetentionSettings(w http.ResponseWriter, r *http.Re
 		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed encoding retention settings", true, nil)
 		return
 	}
+	// Hold retentionMu across persist, audit, and any restore (SA Low
+	// residual on 117ee0f1): releasing it before the audit lets a
+	// concurrent PUT land in between and then lose its update to the
+	// restore write.
 	werr := writeConfigFileAtomic(s.configPath, encoded)
-	s.retentionMu.Unlock()
 	if werr != nil {
+		s.retentionMu.Unlock()
 		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed persisting retention settings", true, nil)
 		return
 	}
@@ -713,9 +717,11 @@ func (s *Server) handleUpdateRetentionSettings(w http.ResponseWriter, r *http.Re
 		} else {
 			_ = os.Remove(s.configPath)
 		}
+		s.retentionMu.Unlock()
 		writeErrorEnvelope(w, r, http.StatusInternalServerError, "audit_failed", "upstream_error", "retention update could not be recorded", true, nil)
 		return
 	}
+	s.retentionMu.Unlock()
 	w.Header().Set("ETag", FormatETag(next.Version))
 	writeJSON(w, http.StatusOK, map[string]any{
 		"trace_metadata_ttl_days":       next.TraceMetadataTTLDays,
@@ -1119,7 +1125,10 @@ func (s *Server) resolvePlaygroundDispatchKey(ctx context.Context, secret, princ
 		if bound.OrgID != authorizedOrg {
 			return boundPlaygroundKey{}, false, nil
 		}
-		if bound.Owner != "" && bound.Owner != principalID {
+		// Ownerless keys never bind for tenant callers: session minting
+		// always sets an owner, so an empty owner means the key did not
+		// come through the product path (SA Low residual on 117ee0f1).
+		if bound.Owner != principalID {
 			return boundPlaygroundKey{}, false, nil
 		}
 	}
