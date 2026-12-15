@@ -186,6 +186,12 @@ func TestRestoreAuditVerificationAcceptsCryptoShreddedOrgPartitions(t *testing.T
 		}
 	}
 	for _, shredID := range []string{shredOrg1.ID, shredOrg2.ID} {
+		// TP-IMP-0053/FND-002: logger appends maintain audit_chain_heads
+		// (FK-restricted to organizations); production teardown deletes
+		// the head row with the org, so mirror that here.
+		if _, err := store.RawDB().ExecContext(ctx, `DELETE FROM audit_chain_heads WHERE org_id = ?`, shredID); err != nil {
+			t.Fatalf("delete shredded org chain head %s: %v", shredID, err)
+		}
 		if _, err := store.RawDB().ExecContext(ctx, `DELETE FROM organizations WHERE id = ?`, shredID); err != nil {
 			t.Fatalf("delete shredded org %s: %v", shredID, err)
 		}

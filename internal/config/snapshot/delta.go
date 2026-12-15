@@ -88,6 +88,17 @@ func classifyDelta(rows []deltaRow) epochDelta {
 		d.fullReload = true
 		d.catalogNeutral = false
 	}
+	// Provider catalogs join deployment/connection/model rows that
+	// config-apply style writers may mutate alongside an org-scoped
+	// changelog row (legacy full-reload semantics refreshed them on any
+	// epoch advance). Reloading providers on any org-affecting delta
+	// preserves that contract; the eliminated cost is the O(N_orgs)
+	// per-org catalog loop (effective/keys/policies/routes), which stays
+	// scoped to affected organizations. Catalog-neutral deltas above
+	// still reuse everything.
+	if len(d.orgIDs) > 0 {
+		d.reloadProviders = true
+	}
 	return d
 }
 

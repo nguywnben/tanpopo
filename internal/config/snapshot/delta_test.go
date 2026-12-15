@@ -110,8 +110,8 @@ func TestEpochDeltaHydrationReloadsOnlyAffectedOrg(t *testing.T) {
 	if !ok || effB2 != effB1 {
 		t.Fatalf("untouched org B effective config must be reused verbatim: ok=%v same=%v", ok, effB2 == effB1)
 	}
-	if snap2.providers != snap1.providers {
-		t.Fatal("provider catalog must be reused when delta has no provider kinds")
+	if snap2.providers == snap1.providers {
+		t.Fatal("provider catalog must reload on org-affecting delta (legacy any-advance semantics)")
 	}
 
 	// Catalog-neutral delta (kill-switch only): epoch advances, catalogs reused.
@@ -129,7 +129,7 @@ func TestEpochDeltaHydrationReloadsOnlyAffectedOrg(t *testing.T) {
 	if !ok || keyB3 != keyB1 {
 		t.Fatalf("neutral delta must reuse key views verbatim: ok=%v same=%v", ok, keyB3 == keyB1)
 	}
-	if snap3.providers != snap1.providers {
+	if snap3.providers != snap2.providers {
 		t.Fatal("neutral delta must reuse provider catalog")
 	}
 }
