@@ -292,4 +292,11 @@ func TestHostPortAllowedHosts(t *testing.T) {
 	if _, err := BuildManifest(files, meta, nil); err != nil {
 		t.Fatalf("host:port hosts should validate: %v", err)
 	}
+	for _, bad := range []string{"127.0.0.1:99999", "127.0.0.1:0", "127.0.0.1:abc", "127.0.0.1:"} {
+		metaBad := testMeta()
+		metaBad.AllowedHosts = []string{bad}
+		if _, err := BuildManifest(files, metaBad, nil); err == nil {
+			t.Fatalf("host %q should be rejected", bad)
+		}
+	}
 }

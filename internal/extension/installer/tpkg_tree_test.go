@@ -11,7 +11,10 @@ import (
 	"crypto/ed25519"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -247,5 +250,69 @@ func TestTPIMP0054Day0UnsignedReservedBuiltinStages(t *testing.T) {
 		ExpectedTreeMerkleSHA256: tree2,
 	}); !errors.Is(err, ErrReservedNamespaceSpoof) {
 		t.Fatalf("external reserved package without root sig must be rejected, got %v", err)
+	}
+}
+
+// Legacy extractor shares the decompressed-stream accounting:
+// a PAX header flood (consumed inside tar.Next) must trip the
+// bomb fence instead of spinning through header blocks.
+func TestLegacyPAXFloodRejected(t *testing.T) {
+	t.Parallel()
+	var buf bytes.Buffer
+	gw, _ := gzip.NewWriterLevel(&buf, gzip.BestCompression)
+	writeRaw := func(name string, data []byte, typeflag byte) {
+		hdr := make([]byte, 512)
+		copy(hdr[0:], name)
+		putOctal := func(dst []byte, val int64) {
+			s := fmt.Sprintf("%0*o\x00", len(dst)-1, val)
+			copy(dst, s)
+		}
+		putOctal(hdr[100:108], 0o644)
+		putOctal(hdr[108:116], 0)
+		putOctal(hdr[116:124], 0)
+		putOctal(hdr[124:136], int64(len(data)))
+		putOctal(hdr[136:148], 0)
+		hdr[156] = typeflag
+		copy(hdr[257:263], "ustar\x00")
+		copy(hdr[263:265], "00")
+		for i := 148; i < 156; i++ {
+			hdr[i] = ' '
+		}
+		sum := 0
+		for _, b := range hdr {
+			sum += int(b)
+		}
+		copy(hdr[148:], fmt.Sprintf("%06o\x00 ", sum))
+		_, _ = gw.Write(hdr)
+		_, _ = gw.Write(data)
+		if rem := len(data) % 512; rem != 0 {
+			_, _ = gw.Write(make([]byte, 512-rem))
+		}
+	}
+	writeRaw("manifest.yaml", []byte("# legacy\n"), '0')
+	record := func() []byte {
+		body := "path=dist/adapter.wasm\n"
+		length := len(body) + 1
+		for {
+			str := fmt.Sprintf("%d %s", length, body)
+			if len(str) == length {
+				return []byte(str)
+			}
+			length = len(str)
+		}
+	}()
+	for i := 0; i < 70000; i++ {
+		writeRaw("PaxHeaders.0/x", record, 'x')
+	}
+	_, _ = gw.Write(make([]byte, 1024))
+	if err := gw.Close(); err != nil {
+		t.Fatalf("gzip close: %v", err)
+	}
+	pluginsDir := filepath.Join(t.TempDir(), "plugins")
+	if err := os.MkdirAll(pluginsDir, 0o755); err != nil {
+		t.Fatalf("mkdir plugins: %v", err)
+	}
+	if _, err := ExtractSafeArchive(bytes.NewReader(buf.Bytes()), pluginsDir); !errors.Is(err, ErrArchiveBomb) {
+		t.Fatalf("expected ErrArchiveBomb for legacy PAX flood, got %v", err)
 	}
 }

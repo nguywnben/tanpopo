@@ -35,6 +35,10 @@ const (
 	MaxCompressionRatio       = 50
 	minRatioCheckBytes        = 4096   // Avoid false-positives on tiny valid < 4 KiB gzip headers
 	midStreamRatioMinBytes    = 131072 // Avoid false-positives on valid initial zero pages while aborting bombs early
+	// maxDecompressedStreamBytes bounds the whole decompressed tar
+	// stream incl. PAX/GNU header blocks Go's tar reader consumes
+	// inside Next() (TP-IMP-0054 SA re-audit).
+	maxDecompressedStreamBytes = MaxTotalUncompressedBytes + MaxArchiveEntries*2048 + 64*1024
 )
 
 var (
@@ -309,7 +313,8 @@ func extractSafeArchiveLegacy(r io.Reader, pluginsDir string) (*ExtractedArchive
 		return nil, fmt.Errorf("%w: staging dir escaped plugins_dir", ErrPathNotConfined)
 	}
 
-	tr := tar.NewReader(gz)
+	streamMeter := &countingReader{r: io.LimitReader(gz, maxDecompressedStreamBytes+1)}
+	tr := tar.NewReader(streamMeter)
 	seenPaths := make(map[string]bool)
 	seenLowerPaths := make(map[string]bool)
 	fileHashes := make(map[string]string)
@@ -321,6 +326,9 @@ func extractSafeArchiveLegacy(r io.Reader, pluginsDir string) (*ExtractedArchive
 	buf := make([]byte, 32*1024)
 	for {
 		hdr, err := tr.Next()
+		if streamMeter.n > maxDecompressedStreamBytes {
+			return nil, fmt.Errorf("%w: decompressed tar stream exceeds %d byte cap", ErrArchiveBomb, maxDecompressedStreamBytes)
+		}
 		if err == io.EOF {
 			break
 		}
@@ -475,6 +483,9 @@ func extractSafeArchiveLegacy(r io.Reader, pluginsDir string) (*ExtractedArchive
 		}
 	}
 
+	if streamMeter.n > maxDecompressedStreamBytes {
+		return nil, fmt.Errorf("%w: decompressed tar stream exceeds %d byte cap", ErrArchiveBomb, maxDecompressedStreamBytes)
+	}
 	// Verify zero trailing or multi-stream bytes follow gzip member 1 EOF.
 	if _, berr := compBufReader.ReadByte(); berr != io.EOF {
 		return nil, fmt.Errorf("%w: trailing or concatenated data after gzip EOF is forbidden", ErrInvalidArchive)

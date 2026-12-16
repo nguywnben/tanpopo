@@ -58,6 +58,9 @@ compile_wasm() {
       echo "build-wasm: TANPOPO_WASM_BUILDER_IMAGE digest must be 64 hex characters" >&2
       return 1
     fi
+    case "${builder_digest}" in
+      *[!0-9a-f]*) echo "build-wasm: TANPOPO_WASM_BUILDER_IMAGE digest must be hex" >&2; return 1 ;;
+    esac
     local runtime="${TANPOPO_CONTAINER_RUNTIME:-docker}"
     local src_rel="${src#"${ROOT_DIR}"/}"
     local out_rel="${out#"${ROOT_DIR}"/}"

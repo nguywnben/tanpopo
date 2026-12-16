@@ -18,6 +18,13 @@ import (
 	"strings"
 )
 
+// maxDecompressedStreamBytes bounds the whole decompressed tar
+// stream (payload + headers + padding + trailer). Go tar Reader
+// consumes PAX/GNU-longname blocks inside Next() without
+// returning them, so entry/payload accounting alone misses
+// header floods; metering the decompressed stream closes that.
+const maxDecompressedStreamBytes = MaxTotalUncompressedBytes + (MaxEntries+1)*2048 + 64*1024
+
 func sha256Hex(b []byte) string {
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
@@ -101,8 +108,12 @@ func VerifyArchive(r io.Reader, opts VerifyOptions) (*VerifiedArchive, error) {
 	gz.Multistream(false)
 	defer func() { _ = gz.Close() }()
 
-	tr := tar.NewReader(gz)
+	meter := &countingReader{r: io.LimitReader(gz, maxDecompressedStreamBytes+1)}
+	tr := tar.NewReader(meter)
 	hdr0, err := tr.Next()
+	if meter.n > maxDecompressedStreamBytes {
+		return nil, fmt.Errorf("%w: decompressed tar stream exceeds %d byte cap", ErrArchiveQuotaExceeded, maxDecompressedStreamBytes)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("%w: missing manifest.sig.jcs.json at entry 0: %v", ErrMerkleOrSignatureInvalid, err)
 	}
@@ -148,6 +159,9 @@ func VerifyArchive(r io.Reader, opts VerifyOptions) (*VerifiedArchive, error) {
 	buf := make([]byte, 32*1024)
 	for {
 		hdr, err := tr.Next()
+		if meter.n > maxDecompressedStreamBytes {
+			return nil, fmt.Errorf("%w: decompressed tar stream exceeds %d byte cap", ErrArchiveQuotaExceeded, maxDecompressedStreamBytes)
+		}
 		if errors.Is(err, io.EOF) {
 			break
 		}
@@ -158,10 +172,12 @@ func VerifyArchive(r io.Reader, opts VerifyOptions) (*VerifiedArchive, error) {
 			return nil, fmt.Errorf("%w: compressed archive exceeds %d byte cap", ErrArchiveQuotaExceeded, MaxCompressedArchiveBytes)
 		}
 		// Every tar entry (dirs included) counts against the entry
-		// cap: directory floods must not bypass bomb fences.
+		// cap: directory floods must not bypass bomb fences. Cap
+		// is MaxEntries files + the manifest entry, matching the
+		// manifest files[] bound.
 		entryCount++
-		if entryCount > MaxEntries {
-			return nil, fmt.Errorf("%w: tar entries exceed %d cap", ErrArchiveQuotaExceeded, MaxEntries)
+		if entryCount > MaxEntries+1 {
+			return nil, fmt.Errorf("%w: tar entries exceed %d cap", ErrArchiveQuotaExceeded, MaxEntries+1)
 		}
 		name := strings.ReplaceAll(hdr.Name, "\\", "/")
 		if hdr.Typeflag == tar.TypeDir {
@@ -231,6 +247,9 @@ func VerifyArchive(r io.Reader, opts VerifyOptions) (*VerifiedArchive, error) {
 		if !seen[f.Path] {
 			return nil, fmt.Errorf("%w: declared file %q missing at EOF", ErrMerkleOrSignatureInvalid, f.Path)
 		}
+	}
+	if meter.n > maxDecompressedStreamBytes {
+		return nil, fmt.Errorf("%w: decompressed tar stream exceeds %d byte cap", ErrArchiveQuotaExceeded, maxDecompressedStreamBytes)
 	}
 	if total > 131072 && counter.n > 0 && total > counter.n*MaxCompressionRatio {
 		return nil, fmt.Errorf("%w: compression ratio exceeds %d:1", ErrArchiveQuotaExceeded, MaxCompressionRatio)

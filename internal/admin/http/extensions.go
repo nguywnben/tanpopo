@@ -1003,7 +1003,7 @@ func (s *Server) handlePutOrgExtensionPolicies(w http.ResponseWriter, r *http.Re
 	}
 
 	// TP-IMP-0054 (FEAT-108): five-tier names accepted; instance
-	// ceiling (--max-relaxed-plugin-trust) enforced fail-closed.
+	// ceiling (TANPOPO_MAX_RELAXED_PLUGIN_TRUST) enforced fail-closed.
 	minTrust, trustOK := enforceExtensionTrustCeiling(w, r, req.MinPluginTrust)
 	if !trustOK {
 		return

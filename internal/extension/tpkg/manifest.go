@@ -13,6 +13,7 @@ import (
 	"io"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/nguywnben/tanpopo/internal/pkg/jcs"
@@ -395,9 +396,15 @@ func validatePermissions(m *Manifest) error {
 		// 127.0.0.1:11434); validate the host part.
 		hostPart := h
 		if idx := strings.LastIndex(h, ":"); idx > 0 {
-			if portPart := h[idx+1:]; portPart != "" && strings.Trim(portPart, "0123456789") == "" {
-				hostPart = h[:idx]
+			portPart := h[idx+1:]
+			if portPart == "" || strings.Trim(portPart, "0123456789") != "" {
+				return fmt.Errorf("%w: allowed_host %q invalid port", ErrMerkleOrSignatureInvalid, h)
 			}
+			portNum, perr := strconv.Atoi(portPart)
+			if perr != nil || portNum < 1 || portNum > 65535 {
+				return fmt.Errorf("%w: allowed_host %q port out of range", ErrMerkleOrSignatureInvalid, h)
+			}
+			hostPart = h[:idx]
 		}
 		if !hostPatternRe.MatchString(strings.ToLower(hostPart)) {
 			return fmt.Errorf("%w: allowed_host %q invalid", ErrMerkleOrSignatureInvalid, h)
