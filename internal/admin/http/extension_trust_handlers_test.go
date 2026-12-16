@@ -11,7 +11,7 @@ import (
 )
 
 // AC-108-02: requests beyond the instance ceiling
-// (--max-relaxed-plugin-trust=PRIVATE_ENTERPRISE) fail 403
+// (TANPOPO_MAX_RELAXED_PLUGIN_TRUST=PRIVATE_ENTERPRISE) fail 403
 // instance_trust_ceiling_exceeded; within-ceiling values map to
 // the stored domain.
 func TestTPIMP0054InstanceTrustCeiling(t *testing.T) {
@@ -31,6 +31,7 @@ func TestTPIMP0054InstanceTrustCeiling(t *testing.T) {
 		{"strict stored within", "PRIVATE_ENTERPRISE", "OFFICIAL_ONLY", http.StatusOK, "OFFICIAL_ONLY"},
 		{"default ceiling permissive", "", "ANY_APPROVED", http.StatusOK, "ANY_APPROVED"},
 		{"five-tier unverified stored", "", "UNVERIFIED", http.StatusOK, "ANY_APPROVED"},
+		{"rank4 collapses to ANY_APPROVED (documented)", "", "COMMUNITY_REVIEWED", http.StatusOK, "ANY_APPROVED"},
 		{"invalid tier", "", "BOGUS_TIER", http.StatusBadRequest, ""},
 	}
 	for _, tc := range cases {

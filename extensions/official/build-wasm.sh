@@ -46,13 +46,18 @@ compile_wasm() {
     -Wl,--max-memory=16777216 -Wl,-z,stack-size=65536
   )
   if [ -n "${TANPOPO_WASM_BUILDER_IMAGE:-}" ]; then
+    builder_digest="${TANPOPO_WASM_BUILDER_IMAGE##*@sha256:}"
     case "${TANPOPO_WASM_BUILDER_IMAGE}" in
-      *@sha256:*) ;;
+      *@sha256:*[0-9a-f]*) ;;
       *)
-        echo "build-wasm: TANPOPO_WASM_BUILDER_IMAGE must be digest-pinned (name@sha256:<digest>)" >&2
+        echo "build-wasm: TANPOPO_WASM_BUILDER_IMAGE must be digest-pinned (name@sha256:<64-hex>)" >&2
         return 1
         ;;
     esac
+    if [ "${#builder_digest}" -ne 64 ]; then
+      echo "build-wasm: TANPOPO_WASM_BUILDER_IMAGE digest must be 64 hex characters" >&2
+      return 1
+    fi
     local runtime="${TANPOPO_CONTAINER_RUNTIME:-docker}"
     local src_rel="${src#"${ROOT_DIR}"/}"
     local out_rel="${out#"${ROOT_DIR}"/}"

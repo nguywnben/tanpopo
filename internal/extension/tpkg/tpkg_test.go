@@ -4,12 +4,15 @@
 package tpkg
 
 import (
+	"archive/tar"
 	"bytes"
+	"compress/gzip"
 	"crypto/ed25519"
 	"crypto/rand"
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 )
 
 func testMeta() PackageMeta {
@@ -81,18 +84,6 @@ func TestCTVTPKG02TamperRejected(t *testing.T) {
 	}
 	tampered := append([]byte(nil), wasm...)
 	tampered[4] ^= 0x01
-	files, err := CollectCanonicalTree(fixtureFS(tampered, "hello\nworld\n"), ".")
-	if err != nil {
-		t.Fatalf("collect tampered: %v", err)
-	}
-	// Rebuild archive with tampered wasm but original manifest by
-	// packing with original files then swapping data via PackTree
-	// on mismatched set is impossible; instead corrupt the tar
-	// payload: pack tampered tree signed with original manifest tree.
-	_ = files
-	// Direct approach: verify archive whose wasm entry was flipped
-	// by re-packing tampered files under the original manifest.
-	orig := res.Manifest
 	tamperedFiles := append([]FileEntry(nil), res.Files...)
 	for i := range tamperedFiles {
 		if tamperedFiles[i].Path == "dist/adapter.wasm" {
@@ -101,19 +92,11 @@ func TestCTVTPKG02TamperRejected(t *testing.T) {
 			tamperedFiles[i].SHA256 = sha256Hex(tampered)
 		}
 	}
-	_ = orig
-	// The tampered tree has a different root; the original signed
-	// archive with one flipped byte must fail Merkle verification.
-	archive := res.ArchiveBytes
-	// Flip a byte inside the compressed stream is unreliable; use
-	// structural tamper: pack original, then verify tamperedFiles
-	// against original manifest via a hand-built archive.
-	tamperedArchive, terr := packWithManifest(tamperedFiles, orig)
+	archive, terr := packWithManifest(tamperedFiles, res.Manifest)
 	if terr != nil {
 		t.Fatalf("packWithManifest: %v", terr)
 	}
-	_ = archive
-	if _, verr := VerifyArchive(bytes.NewReader(tamperedArchive), VerifyOptions{}); verr == nil {
+	if _, verr := VerifyArchive(bytes.NewReader(archive), VerifyOptions{}); verr == nil {
 		t.Fatalf("expected tamper rejection")
 	} else if !strings.Contains(verr.Error(), ErrMerkleOrSignatureInvalid.Error()) {
 		t.Fatalf("expected merkle error, got %v", verr)
@@ -219,5 +202,94 @@ func TestSignedRoundTrip(t *testing.T) {
 		TrustedKeys: map[string]TrustedKey{"key_bank_1": {Role: RoleOfficialRoot, PublicKey: pub}},
 	}); verr == nil {
 		t.Fatalf("expected failure with wrong-role key")
+	}
+}
+
+// Key-ID binding: a signature verifies only under the key enrolled
+// for its exact key_id (cross-key confusion must fail closed).
+func TestKeyIDBindingConfusion(t *testing.T) {
+	_, privA, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatalf("keygen A: %v", err)
+	}
+	pubB, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatalf("keygen B: %v", err)
+	}
+	// Signed by A but labeled victim-key; victim-key enrolls B.
+	signer := Signer{KeyID: "victim-key", Role: RoleEnterpriseSigner, Key: privA, SignedAtUTC: "2026-12-01T00:00:00Z"}
+	res, err := PackFS(fixtureFS([]byte{0x00, 0x61}, "hi\n"), ".", testMeta(), []Signer{signer})
+	if err != nil {
+		t.Fatalf("pack: %v", err)
+	}
+	if _, verr := VerifyArchive(bytes.NewReader(res.ArchiveBytes), VerifyOptions{
+		TrustedKeys: map[string]TrustedKey{"victim-key": {Role: RoleEnterpriseSigner, PublicKey: pubB}},
+	}); verr == nil {
+		t.Fatalf("expected cross-key confusion rejection")
+	}
+	// Correct key enrolled under a different key_id must also fail.
+	pubA := privA.Public().(ed25519.PublicKey)
+	if _, verr := VerifyArchive(bytes.NewReader(res.ArchiveBytes), VerifyOptions{
+		TrustedKeys: map[string]TrustedKey{"other-key": {Role: RoleEnterpriseSigner, PublicKey: pubA}},
+	}); verr == nil {
+		t.Fatalf("expected wrong key_id enrollment rejection")
+	}
+	// Exact enrollment passes.
+	if _, verr := VerifyArchive(bytes.NewReader(res.ArchiveBytes), VerifyOptions{
+		TrustedKeys: map[string]TrustedKey{"victim-key": {Role: RoleEnterpriseSigner, PublicKey: pubA}},
+	}); verr != nil {
+		t.Fatalf("exact enrollment should pass: %v", verr)
+	}
+}
+
+// Directory flood must hit the entry quota fence, not spin.
+func TestDirFloodQuota(t *testing.T) {
+	res, err := PackFS(fixtureFS([]byte{0x00, 0x61}, "hi\n"), ".", testMeta(), nil)
+	if err != nil {
+		t.Fatalf("pack: %v", err)
+	}
+	var buf bytes.Buffer
+	gw, _ := gzip.NewWriterLevel(&buf, gzip.BestCompression)
+	gw.Header.ModTime = time.Unix(0, 0).UTC()
+	gw.Header.OS = 255
+	tw := tar.NewWriter(gw)
+	epoch := time.Unix(0, 0).UTC()
+	hdr := &tar.Header{Name: ManifestFileName, Mode: 0o644, Size: int64(len(res.ManifestJCS)), ModTime: epoch, Typeflag: tar.TypeReg, Format: tar.FormatUSTAR}
+	if err := tw.WriteHeader(hdr); err != nil {
+		t.Fatalf("manifest header: %v", err)
+	}
+	if _, err := tw.Write(res.ManifestJCS); err != nil {
+		t.Fatalf("manifest write: %v", err)
+	}
+	for i := 0; i < 300; i++ {
+		dhdr := &tar.Header{Name: ".", Mode: 0o755, ModTime: epoch, Typeflag: tar.TypeDir, Format: tar.FormatUSTAR}
+		if err := tw.WriteHeader(dhdr); err != nil {
+			t.Fatalf("dir header %d: %v", i, err)
+		}
+	}
+	_ = tw.Close()
+	_ = gw.Close()
+	_, verr := VerifyArchive(bytes.NewReader(buf.Bytes()), VerifyOptions{})
+	if verr == nil {
+		t.Fatalf("expected dir-flood rejection")
+	}
+	// Duplicate-dir rejection fires first for repeated "." entries;
+	// distinct-name floods hit the entry-count quota. Either way the
+	// archive must fail closed long before processing all entries.
+	if !strings.Contains(verr.Error(), ErrArchiveQuotaExceeded.Error()) && !strings.Contains(verr.Error(), ErrMerkleOrSignatureInvalid.Error()) {
+		t.Fatalf("expected quota/merkle rejection, got %v", verr)
+	}
+}
+
+// host:port allowed endpoints (local dev adapters) pack cleanly.
+func TestHostPortAllowedHosts(t *testing.T) {
+	meta := testMeta()
+	meta.AllowedHosts = []string{"127.0.0.1:40581", "localhost:11434"}
+	files, err := CollectCanonicalTree(fixtureFS([]byte{0x00}, "hi\n"), ".")
+	if err != nil {
+		t.Fatalf("collect: %v", err)
+	}
+	if _, err := BuildManifest(files, meta, nil); err != nil {
+		t.Fatalf("host:port hosts should validate: %v", err)
 	}
 }

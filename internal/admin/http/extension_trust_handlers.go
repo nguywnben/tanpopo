@@ -12,7 +12,7 @@ import (
 // FEAT-108 five-tier extension trust provenance ranks
 // (OFFICIAL < VERIFIED_PARTNER < PRIVATE_ENTERPRISE <
 // COMMUNITY_REVIEWED < UNVERIFIED) and the instance ceiling
-// (--max-relaxed-plugin-trust / TANPOPO_MAX_RELAXED_PLUGIN_TRUST,
+// (TANPOPO_MAX_RELAXED_PLUGIN_TRUST environment variable,
 // default UNVERIFIED in Mode A). A PUT of min_plugin_trust whose
 // rank exceeds the instance ceiling fails closed with
 // 403 instance_trust_ceiling_exceeded (BRULE-029, AC-108-02).
@@ -96,7 +96,7 @@ func enforceExtensionTrustCeiling(w http.ResponseWriter, r *http.Request, reques
 		return "", false
 	}
 	if rank > instanceTrustCeilingRank() {
-		writeErrorEnvelope(w, r, http.StatusForbidden, "instance_trust_ceiling_exceeded", "permission_error", "requested min_plugin_trust exceeds instance trust ceiling (--max-relaxed-plugin-trust)", false, nil)
+		writeErrorEnvelope(w, r, http.StatusForbidden, "instance_trust_ceiling_exceeded", "permission_error", "requested min_plugin_trust exceeds instance trust ceiling (TANPOPO_MAX_RELAXED_PLUGIN_TRUST)", false, nil)
 		return "", false
 	}
 	return storedMinTrustForRank(rank), true

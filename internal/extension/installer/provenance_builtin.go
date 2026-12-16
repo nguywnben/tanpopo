@@ -86,22 +86,56 @@ func ComputeKeyringEffectiveProvenance(canonicalName string, sigVerified bool, s
 }
 
 // trustedKeysForKeyring flattens the installer TrustedKeyring into
-// tpkg enrollment (role-bound) for envelope signature verification.
-func trustedKeysForKeyring(kr TrustedKeyring) map[string]tpkg.TrustedKey {
+// tpkg enrollment (role-bound, keyed by enrolled key_id) for
+// envelope signature verification. Duplicate key IDs across role
+// maps fail closed: relabeling must never silently re-enroll a key.
+func trustedKeysForKeyring(kr TrustedKeyring) (map[string]tpkg.TrustedKey, error) {
 	if len(kr.RootPublicKeys) == 0 && len(kr.PublisherPublicKeys) == 0 && len(kr.EnterprisePublicKeys) == 0 {
-		return nil
+		return nil, nil
 	}
 	out := make(map[string]tpkg.TrustedKey, len(kr.RootPublicKeys)+len(kr.PublisherPublicKeys)+len(kr.EnterprisePublicKeys))
-	for id, pub := range kr.RootPublicKeys {
-		out[id] = tpkg.TrustedKey{Role: tpkg.RoleOfficialRoot, PublicKey: pub}
+	enroll := func(m map[string]ed25519.PublicKey, role string) error {
+		for id, pub := range m {
+			if _, dup := out[id]; dup {
+				return fmt.Errorf("duplicate enrolled key_id %q across trust roles", id)
+			}
+			out[id] = tpkg.TrustedKey{Role: role, PublicKey: pub}
+		}
+		return nil
 	}
-	for id, pub := range kr.PublisherPublicKeys {
-		out[id] = tpkg.TrustedKey{Role: tpkg.RoleVerifiedPublisher, PublicKey: pub}
+	if err := enroll(kr.RootPublicKeys, tpkg.RoleOfficialRoot); err != nil {
+		return nil, err
 	}
-	for id, pub := range kr.EnterprisePublicKeys {
-		out[id] = tpkg.TrustedKey{Role: tpkg.RoleEnterpriseSigner, PublicKey: pub}
+	if err := enroll(kr.PublisherPublicKeys, tpkg.RoleVerifiedPublisher); err != nil {
+		return nil, err
 	}
-	return out
+	if err := enroll(kr.EnterprisePublicKeys, tpkg.RoleEnterpriseSigner); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// trustedBuiltinPinSatisfiesReserved reports whether a catalog
+// builtin may satisfy the reserved-namespace root check without a
+// root signature (FND-010 Day-0): trusted-builtin origin, exact
+// bundle pin match, and tree pin match when a tree pin is supplied
+// (tree mismatch already fails earlier in verifyStageProvenanceForExtract).
+func trustedBuiltinPinSatisfiesReserved(extracted *ExtractedArchive, expectedBundleSHA256, expectedTreeMerkleSHA256 string, trustedBuiltin bool) bool {
+	if !trustedBuiltin || extracted == nil {
+		return false
+	}
+	expBundle := strings.ToLower(strings.TrimSpace(expectedBundleSHA256))
+	actBundle := strings.ToLower(strings.TrimSpace(extracted.BundleSHA256))
+	if expBundle == "" || len(expBundle) != len(actBundle) || subtle.ConstantTimeCompare([]byte(expBundle), []byte(actBundle)) != 1 {
+		return false
+	}
+	if expTree := strings.ToLower(strings.TrimSpace(expectedTreeMerkleSHA256)); expTree != "" {
+		actTree := strings.ToLower(strings.TrimSpace(extracted.TreeMerkleSHA256))
+		if len(expTree) != len(actTree) || subtle.ConstantTimeCompare([]byte(expTree), []byte(actTree)) != 1 {
+			return false
+		}
+	}
+	return true
 }
 
 // verifyStageProvenanceForExtract runs legacy detached-signature
@@ -164,10 +198,16 @@ func verifyStageProvenanceForExtract(
 			}
 		}
 	}
-	if vm != nil && vm.RequiresRootSignature && !hasRoot {
+	if vm != nil && extracted.EnvelopePackageID != "" {
+		if extracted.EnvelopePackageID != vm.Manifest.Metadata.ID || extracted.EnvelopeVersion != vm.Manifest.Metadata.Version {
+			return nil, fmt.Errorf("%w: envelope package_id/version %q@%q mismatches manifest.yaml %q@%q", ErrInvalidArchive, extracted.EnvelopePackageID, extracted.EnvelopeVersion, vm.Manifest.Metadata.ID, vm.Manifest.Metadata.Version)
+		}
+	}
+	if vm != nil && vm.RequiresRootSignature && !hasRoot && !trustedBuiltinPinSatisfiesReserved(extracted, expectedBundleSHA256, expectedTreeMerkleSHA256, trustedBuiltin) {
 		// verifyStageProvenance already enforces this for strict
 		// paths; repeat for the trusted-builtin bypass when a
-		// Merkle manifest is present.
+		// Merkle manifest is present. Unsigned Day-0 builtins
+		// with verified compile-time pins pass (FND-010).
 		return nil, fmt.Errorf("%w: package %q claims reserved @tanpopo* scope without valid Tanpopo root key signature", ErrReservedNamespaceSpoof, vm.Manifest.Metadata.ID)
 	}
 	return verdict, nil

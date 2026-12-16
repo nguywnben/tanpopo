@@ -2556,7 +2556,10 @@ func (s *LifecycleService) GetInstallation(ctx context.Context, installationID s
 }
 
 func (s *LifecycleService) extractRequestArchive(r io.Reader, path string) (*ExtractedArchive, error) {
-	keys := trustedKeysForKeyring(s.keyring)
+	keys, kerr := trustedKeysForKeyring(s.keyring)
+	if kerr != nil {
+		return nil, fmt.Errorf("%w: trusted key enrollment: %v", ErrInvalidArchive, kerr)
+	}
 	if r != nil {
 		return ExtractSafeArchiveWithTrustedKeys(r, s.pluginsDir, keys)
 	}

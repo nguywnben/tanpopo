@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"regexp"
 	"sort"
 	"strings"
@@ -243,6 +244,10 @@ func ParseManifest(raw []byte) (*Manifest, error) {
 	if err := dec.Decode(&wire); err != nil {
 		return nil, fmt.Errorf("%w: decode manifest: %v", ErrMerkleOrSignatureInvalid, err)
 	}
+	var trailing any
+	if err := dec.Decode(&trailing); err != io.EOF {
+		return nil, fmt.Errorf("%w: trailing tokens after manifest JSON value", ErrMerkleOrSignatureInvalid)
+	}
 	m := &Manifest{
 		EnvelopeVersion: wire.EnvelopeVersion, PackageID: wire.PackageID, Version: wire.Version,
 		Category: wire.Category, ExecutionTier: wire.ExecutionTier, SDKProfile: wire.SDKProfile,
@@ -386,7 +391,15 @@ func validatePermissions(m *Manifest) error {
 		return fmt.Errorf("%w: allowed_hosts exceeds 32", ErrMerkleOrSignatureInvalid)
 	}
 	for _, h := range m.AllowedHosts {
-		if !hostPatternRe.MatchString(strings.ToLower(h)) {
+		// Local dev adapters declare host:port endpoints (e.g.
+		// 127.0.0.1:11434); validate the host part.
+		hostPart := h
+		if idx := strings.LastIndex(h, ":"); idx > 0 {
+			if portPart := h[idx+1:]; portPart != "" && strings.Trim(portPart, "0123456789") == "" {
+				hostPart = h[:idx]
+			}
+		}
+		if !hostPatternRe.MatchString(strings.ToLower(hostPart)) {
 			return fmt.Errorf("%w: allowed_host %q invalid", ErrMerkleOrSignatureInvalid, h)
 		}
 	}

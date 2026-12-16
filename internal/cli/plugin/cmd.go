@@ -236,13 +236,7 @@ func packExtensionCLI(ctx context.Context, dir, outPath string, sign packSignOpt
 		safeName = strings.ReplaceAll(safeName, "/", "-")
 		outPath = filepath.Join(absDir, fmt.Sprintf("%s-%s.tpkg", safeName, vm.Manifest.Metadata.Version))
 	}
-	if mkErr := os.MkdirAll(filepath.Dir(outPath), 0o755); mkErr != nil {
-		return nil, &testharness.ExitError{Code: testharness.ExitValidation, Message: "create .tpkg output directory", Cause: mkErr}
-	}
-	if werr := os.WriteFile(outPath, packed.ArchiveBytes, 0o644); werr != nil {
-		return nil, &testharness.ExitError{Code: testharness.ExitValidation, Message: "write .tpkg archive", Cause: werr}
-	}
-	// Self-verify: full Merkle verification before reporting success.
+	// Self-verify first: a failed check leaves no artifact behind.
 	verifyOpts := tpkg.VerifyOptions{}
 	if len(signers) > 0 {
 		pub := signers[0].Key.Public().(ed25519.PublicKey)
@@ -253,6 +247,12 @@ func packExtensionCLI(ctx context.Context, dir, outPath string, sign packSignOpt
 	verified, verr := tpkg.VerifyArchive(bytes.NewReader(packed.ArchiveBytes), verifyOpts)
 	if verr != nil {
 		return nil, &testharness.ExitError{Code: testharness.ExitContract, Message: "packed .tpkg failed Merkle self-verification", Cause: verr}
+	}
+	if mkErr := os.MkdirAll(filepath.Dir(outPath), 0o755); mkErr != nil {
+		return nil, &testharness.ExitError{Code: testharness.ExitValidation, Message: "create .tpkg output directory", Cause: mkErr}
+	}
+	if werr := os.WriteFile(outPath, packed.ArchiveBytes, 0o644); werr != nil {
+		return nil, &testharness.ExitError{Code: testharness.ExitValidation, Message: "write .tpkg archive", Cause: werr}
 	}
 	return &cliPackResult{
 		ExtensionID:      report.ExtensionID,
@@ -374,7 +374,7 @@ func verifyTpkgCLI(path string, keys verifyCLIKeys) (*cliVerifyResult, error) {
 		}
 		kid := strings.TrimSpace(keys.keyID)
 		if kid == "" {
-			kid = "enrolled-key"
+			return nil, &testharness.ExitError{Code: testharness.ExitValidation, Message: "--key-id is required with --pubkey-file (enrollment is keyed by key_id)"}
 		}
 		opts.TrustedKeys = map[string]tpkg.TrustedKey{kid: {Role: role, PublicKey: pub}}
 		opts.SkipSignatureVerification = false
@@ -391,6 +391,9 @@ func verifyTpkgCLI(path string, keys verifyCLIKeys) (*cliVerifyResult, error) {
 		FileCount:        len(verified.Files),
 		TotalBytes:       verified.TotalBytes,
 		Status:           "VERIFIED",
+	}
+	if res.Unsigned && !keys.structureOnly {
+		res.Status = "UNVERIFIED_UNSIGNED"
 	}
 	for _, s := range verified.Signatures {
 		if s.Verified {

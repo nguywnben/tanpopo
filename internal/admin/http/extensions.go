@@ -610,17 +610,18 @@ func (s *Server) handleUpgradeExtension(w http.ResponseWriter, r *http.Request) 
 		approverOrg = ""
 	}
 	upRes, err := s.installer.StageUpgrade(r.Context(), installer.StageUpgradeRequest{
-		InstallationID:        insID,
-		ExpectedVersion:       expectedVer,
-		ArchiveReader:         stageReq.ArchiveReader,
-		ArchivePath:           stageReq.ArchivePath,
-		Source:                stageReq.Source,
-		Signature:             stageReq.Signature,
-		SBOMDigest:            stageReq.SBOMDigest,
-		ActorID:               sc.Actor.PrincipalID,
-		OrgID:                 approverOrg,
-		RequestID:             requestIDFromContext(r.Context()),
-		TrustedBuiltinArchive: stageReq.TrustedBuiltinArchive,
+		InstallationID:           insID,
+		ExpectedVersion:          expectedVer,
+		ArchiveReader:            stageReq.ArchiveReader,
+		ArchivePath:              stageReq.ArchivePath,
+		Source:                   stageReq.Source,
+		Signature:                stageReq.Signature,
+		SBOMDigest:               stageReq.SBOMDigest,
+		ActorID:                  sc.Actor.PrincipalID,
+		OrgID:                    approverOrg,
+		RequestID:                requestIDFromContext(r.Context()),
+		TrustedBuiltinArchive:    stageReq.TrustedBuiltinArchive,
+		ExpectedTreeMerkleSHA256: stageReq.ExpectedTreeMerkleSHA256,
 	})
 	if err != nil {
 		latest, _, _ := s.loadExtensionInstallationDTO(r.Context(), insID)

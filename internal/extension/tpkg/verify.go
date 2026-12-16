@@ -140,6 +140,8 @@ func VerifyArchive(r io.Reader, opts VerifyOptions) (*VerifiedArchive, error) {
 		declared[f.Path] = f
 	}
 	seen := map[string]bool{}
+	seenDirs := map[string]bool{}
+	entryCount := 1 // manifest.sig.jcs.json at index 0
 	var files []FileEntry
 	var total int64      // raw transport bytes streamed
 	var canonTotal int64 // canonical bytes (manifest accounting)
@@ -155,9 +157,19 @@ func VerifyArchive(r io.Reader, opts VerifyOptions) (*VerifiedArchive, error) {
 		if counter.n > MaxCompressedArchiveBytes {
 			return nil, fmt.Errorf("%w: compressed archive exceeds %d byte cap", ErrArchiveQuotaExceeded, MaxCompressedArchiveBytes)
 		}
+		// Every tar entry (dirs included) counts against the entry
+		// cap: directory floods must not bypass bomb fences.
+		entryCount++
+		if entryCount > MaxEntries {
+			return nil, fmt.Errorf("%w: tar entries exceed %d cap", ErrArchiveQuotaExceeded, MaxEntries)
+		}
 		name := strings.ReplaceAll(hdr.Name, "\\", "/")
 		if hdr.Typeflag == tar.TypeDir {
 			dir := strings.TrimSuffix(name, "/")
+			if seenDirs[dir] {
+				return nil, fmt.Errorf("%w: duplicate directory entry %q", ErrMerkleOrSignatureInvalid, hdr.Name)
+			}
+			seenDirs[dir] = true
 			if !isDeclaredParent(dir, declared) {
 				return nil, fmt.Errorf("%w: undeclared directory entry %q", ErrMerkleOrSignatureInvalid, hdr.Name)
 			}
@@ -220,6 +232,9 @@ func VerifyArchive(r io.Reader, opts VerifyOptions) (*VerifiedArchive, error) {
 			return nil, fmt.Errorf("%w: declared file %q missing at EOF", ErrMerkleOrSignatureInvalid, f.Path)
 		}
 	}
+	if total > 131072 && counter.n > 0 && total > counter.n*MaxCompressionRatio {
+		return nil, fmt.Errorf("%w: compression ratio exceeds %d:1", ErrArchiveQuotaExceeded, MaxCompressionRatio)
+	}
 	if canonTotal != manifest.TotalUncompressedBytes {
 		return nil, fmt.Errorf("%w: canonical total %d != manifest total %d", ErrMerkleOrSignatureInvalid, canonTotal, manifest.TotalUncompressedBytes)
 	}
@@ -263,22 +278,14 @@ func verifySignatures(m *Manifest, opts VerifyOptions) ([]SignatureVerdict, bool
 			return nil, false, fmt.Errorf("%w: signature by %q malformed", ErrMerkleOrSignatureInvalid, s.KeyID)
 		}
 		input := SigningInput(m.TreeMerkleSHA256, s.Role, s.KeyID, s.SignedAtUTC)
-		verified := false
-		fingerprint := ""
-		for _, tk := range opts.TrustedKeys {
-			if tk.Role != s.Role || len(tk.PublicKey) != ed25519.PublicKeySize {
-				continue
-			}
-			if ed25519.Verify(tk.PublicKey, input, raw) {
-				verified = true
-				sum := sha256.Sum256(tk.PublicKey)
-				fingerprint = hex.EncodeToString(sum[:])
-				break
-			}
-		}
-		if !verified {
+		// Binding: the signature verifies only under the key
+		// enrolled for its exact key_id with a matching role.
+		tk, enrolled := opts.TrustedKeys[s.KeyID]
+		if !enrolled || tk.Role != s.Role || len(tk.PublicKey) != ed25519.PublicKeySize || !ed25519.Verify(tk.PublicKey, input, raw) {
 			return nil, false, fmt.Errorf("%w: signature by %q (role %s) failed trusted-key verification", ErrMerkleOrSignatureInvalid, s.KeyID, s.Role)
 		}
+		sum := sha256.Sum256(tk.PublicKey)
+		fingerprint := hex.EncodeToString(sum[:])
 		verdicts = append(verdicts, SignatureVerdict{KeyID: s.KeyID, Role: s.Role, Verified: true, KeyFingerprint: fingerprint})
 	}
 	if isReservedTanpopoPackage(m.PackageID) {

@@ -163,7 +163,6 @@ func CollectCanonicalTree(fsys fs.FS, root string) ([]FileEntry, error) {
 		root = "."
 	}
 	var files []FileEntry
-	seenLower := map[string]string{}
 	err := fs.WalkDir(fsys, root, func(p string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
@@ -207,7 +206,6 @@ func CollectCanonicalTree(fsys fs.FS, root string) ([]FileEntry, error) {
 	if err := validateTreePaths(files); err != nil {
 		return nil, err
 	}
-	_ = seenLower
 	sort.Slice(files, func(i, j int) bool { return files[i].Path < files[j].Path })
 	return files, nil
 }

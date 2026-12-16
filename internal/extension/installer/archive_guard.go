@@ -65,6 +65,8 @@ type ExtractedArchive struct {
 	// archive carries manifest.sig.jcs.json at tar entry 0. Empty for
 	// legacy archives without a Merkle manifest.
 	TreeMerkleSHA256   string
+	EnvelopePackageID  string
+	EnvelopeVersion    string
 	ManifestSigPresent bool
 	TreeUnsigned       bool
 	ManifestSignatures []tpkg.SignatureVerdict
@@ -255,6 +257,8 @@ func extractMerkleArchive(raw []byte, pluginsDir string, keys map[string]tpkg.Tr
 		EntryCount:         len(verified.Files) + 1,
 		TotalBytes:         verified.TotalBytes,
 		TreeMerkleSHA256:   verified.TreeMerkleSHA256,
+		EnvelopePackageID:  verified.Manifest.PackageID,
+		EnvelopeVersion:    verified.Manifest.Version,
 		ManifestSigPresent: true,
 		TreeUnsigned:       verified.Unsigned,
 		ManifestSignatures: verified.Signatures,

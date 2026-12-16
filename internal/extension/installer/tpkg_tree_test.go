@@ -9,7 +9,6 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/ed25519"
-	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"io"
@@ -213,6 +212,40 @@ func TestTPIMP0054TreePinEnforcement(t *testing.T) {
 	if _, herr := hex.DecodeString(tree); herr != nil {
 		t.Fatalf("tree not hex: %v", herr)
 	}
-	sum := sha256.Sum256([]byte("x"))
-	_ = sum
+}
+
+// FND-010 Day-0: unsigned reserved @tanpopo/* builtin stages via the
+// trusted-builtin path when bundle + tree pins match; the same
+// archive without the trusted origin is rejected as spoofing.
+func TestTPIMP0054Day0UnsignedReservedBuiltinStages(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	h := newInstallerHarness(t, port.MinTrustAnyApproved)
+	archive, tree := packTreeArchive(t, h, "@tanpopo/probe", "1.0.0", nil)
+	bundleSHA := shaHex(archive)
+
+	staged, err := h.svc.StageFreshInstall(ctx, StageInstallRequest{
+		ArchiveReader:            bytes.NewReader(archive),
+		Source:                   SourceSpec{Kind: SourceKindLocalArchive, URI: "tanpopo-builtin://probe.tpkg", ExpectedSHA256: bundleSHA},
+		ActorID:                  h.devID,
+		TrustedBuiltinArchive:    true,
+		ExpectedTreeMerkleSHA256: tree,
+	})
+	if err != nil {
+		t.Fatalf("Day-0 unsigned reserved builtin should stage: %v", err)
+	}
+	if staged.Provenance.SignatureVerified || staged.Provenance.TreeMerkleSHA256 != tree {
+		t.Fatalf("unexpected Day-0 provenance: %+v", staged.Provenance)
+	}
+
+	h2 := newInstallerHarness(t, port.MinTrustAnyApproved)
+	archive2, tree2 := packTreeArchive(t, h2, "@tanpopo/probe", "1.0.0", nil)
+	if _, err := h2.svc.StageFreshInstall(ctx, StageInstallRequest{
+		ArchiveReader:            bytes.NewReader(archive2),
+		Source:                   SourceSpec{Kind: SourceKindLocalArchive, URI: "./probe.tpkg", ExpectedSHA256: shaHex(archive2)},
+		ActorID:                  h2.devID,
+		ExpectedTreeMerkleSHA256: tree2,
+	}); !errors.Is(err, ErrReservedNamespaceSpoof) {
+		t.Fatalf("external reserved package without root sig must be rejected, got %v", err)
+	}
 }
