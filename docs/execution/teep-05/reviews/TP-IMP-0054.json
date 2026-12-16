@@ -18,7 +18,7 @@
       "unit_id": "TP-IMP-0054",
       "from_state": "IMPLEMENTATION_IN_PROGRESS",
       "to_state": "IMPLEMENTATION_COMPLETED",
-      "commit_sha": "c6728d45b4c7e03d1e452f7988c9fd27215d8e9c"
+      "commit_sha": "60aaedf714cf57f0ee294ac1403da28a4caafbf6"
     }
   ],
   "reviews": [],
