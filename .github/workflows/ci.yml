@@ -138,7 +138,7 @@ jobs:
           go mod download
           go mod verify
 
-      - name: Run Hermetic Go Quality Gates, Pure-Go & Race Tests Inside OS Network Namespace (ubuntu-24.04)
+      - name: Run Hermetic Go Quality Gates Prelude Inside OS Network Namespace (ubuntu-24.04)
         if: matrix.os == 'ubuntu-24.04'
         shell: bash
         run: |
@@ -191,7 +191,272 @@ jobs:
           CGO_ENABLED=0 go test -timeout 60m -v -short ./...
           CGO_ENABLED=0 go test -v -count=3 ./internal/testkit/...
           CGO_ENABLED=0 go run ./cmd/tanpopo --version
-          go test -timeout 60m -v -race -short ./...
+          USER_EOF
+
+      # DEC-106 Stage 1 race batching (PAND-166, TL pre-decision 01a27e61): the single
+      # whole-tree race invocation becomes 4 sequential batch steps (below), each
+      # keeping the same per-binary timeout as today; the job cap bounds total time.
+      # Batch lines carry no coverprofile, exactly as the single invocation today:
+      # floors are computed only by the dedicated coverage invocations in the trailing
+      # coverage step, whose lines are unchanged, so floor computation is unaffected.
+      # Package union equals the whole-tree package list (scripted proof in PR #63).
+      - name: Run Hermetic Race Tests Batch 1/4 - Roots, Testkit & Telemetry Inside OS Network Namespace (ubuntu-24.04)
+        if: matrix.os == 'ubuntu-24.04'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v unshare >/dev/null 2>&1 || ! command -v ip >/dev/null 2>&1 || ! command -v setpriv >/dev/null 2>&1; then
+            echo "ERROR: required OS isolation tools (unshare/ip/setpriv) unavailable; failing closed" >&2
+            exit 1
+          fi
+          if ! sudo -n true 2>/dev/null; then
+            echo "ERROR: passwordless sudo required for unshare --net on Ubuntu 24.04; failing closed" >&2
+            exit 1
+          fi
+          TARGET_UID="$(id -u)"
+          TARGET_GID="$(id -g)"
+          GO_GOPATH="$(go env GOPATH)"
+          GO_CACHE="$(go env GOCACHE)"
+          GO_MODCACHE="$(go env GOMODCACHE)"
+          sudo -n env \
+            "PATH=$PATH" \
+            "HOME=$HOME" \
+            "GOPATH=$GO_GOPATH" \
+            "GOCACHE=$GO_CACHE" \
+            "GOMODCACHE=$GO_MODCACHE" \
+            "TARGET_UID=$TARGET_UID" \
+            "TARGET_GID=$TARGET_GID" \
+            "OPENAI_API_KEY=${{ env.OPENAI_API_KEY }}" \
+            "ANTHROPIC_API_KEY=${{ env.ANTHROPIC_API_KEY }}" \
+            "GEMINI_API_KEY=${{ env.GEMINI_API_KEY }}" \
+            "TANPOPO_TEST_HERMETIC=1" \
+            "TANPOPO_OS_NETNS_ISOLATED=1" \
+            "GOPROXY=off" \
+            "GITHUB_ACTIONS=${GITHUB_ACTIONS:-false}" \
+            unshare --net -- bash -euo pipefail -c '
+              ip link set lo up
+              NON_LO=$(ip -o link show | cut -d: -f2 | tr -d " " | cut -d@ -f1 | grep -vx "lo" || :)
+              if [ -n "$NON_LO" ]; then
+                echo "ERROR: unexpected non-loopback network interface in isolated namespace: $NON_LO" >&2
+                exit 1
+              fi
+              if ip route show | grep -q .; then
+                echo "ERROR: unexpected routing entry in isolated namespace" >&2
+                ip route show >&2
+                exit 1
+              fi
+              exec setpriv --reuid="$TARGET_UID" --regid="$TARGET_GID" --init-groups bash -euo pipefail -s
+            ' <<'USER_EOF'
+          set -euo pipefail
+          echo "Verified non-root uid=$(id -u) gid=$(id -g) inside loopback-only Linux netns (TANPOPO_OS_NETNS_ISOLATED=$TANPOPO_OS_NETNS_ISOLATED)"
+          go test -timeout 60m -v -race -short ./cmd/... ./db/... ./extensions/... ./sdk/... ./scripts/... ./tests/... ./web/... ./internal/testkit/... ./internal/telemetry/...
+          USER_EOF
+
+      - name: Run Hermetic Race Tests Batch 2/4 - IAM, Policy, Security, Config & Pkg Inside OS Network Namespace (ubuntu-24.04)
+        if: matrix.os == 'ubuntu-24.04'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v unshare >/dev/null 2>&1 || ! command -v ip >/dev/null 2>&1 || ! command -v setpriv >/dev/null 2>&1; then
+            echo "ERROR: required OS isolation tools (unshare/ip/setpriv) unavailable; failing closed" >&2
+            exit 1
+          fi
+          if ! sudo -n true 2>/dev/null; then
+            echo "ERROR: passwordless sudo required for unshare --net on Ubuntu 24.04; failing closed" >&2
+            exit 1
+          fi
+          TARGET_UID="$(id -u)"
+          TARGET_GID="$(id -g)"
+          GO_GOPATH="$(go env GOPATH)"
+          GO_CACHE="$(go env GOCACHE)"
+          GO_MODCACHE="$(go env GOMODCACHE)"
+          sudo -n env \
+            "PATH=$PATH" \
+            "HOME=$HOME" \
+            "GOPATH=$GO_GOPATH" \
+            "GOCACHE=$GO_CACHE" \
+            "GOMODCACHE=$GO_MODCACHE" \
+            "TARGET_UID=$TARGET_UID" \
+            "TARGET_GID=$TARGET_GID" \
+            "OPENAI_API_KEY=${{ env.OPENAI_API_KEY }}" \
+            "ANTHROPIC_API_KEY=${{ env.ANTHROPIC_API_KEY }}" \
+            "GEMINI_API_KEY=${{ env.GEMINI_API_KEY }}" \
+            "TANPOPO_TEST_HERMETIC=1" \
+            "TANPOPO_OS_NETNS_ISOLATED=1" \
+            "GOPROXY=off" \
+            "GITHUB_ACTIONS=${GITHUB_ACTIONS:-false}" \
+            unshare --net -- bash -euo pipefail -c '
+              ip link set lo up
+              NON_LO=$(ip -o link show | cut -d: -f2 | tr -d " " | cut -d@ -f1 | grep -vx "lo" || :)
+              if [ -n "$NON_LO" ]; then
+                echo "ERROR: unexpected non-loopback network interface in isolated namespace: $NON_LO" >&2
+                exit 1
+              fi
+              if ip route show | grep -q .; then
+                echo "ERROR: unexpected routing entry in isolated namespace" >&2
+                ip route show >&2
+                exit 1
+              fi
+              exec setpriv --reuid="$TARGET_UID" --regid="$TARGET_GID" --init-groups bash -euo pipefail -s
+            ' <<'USER_EOF'
+          set -euo pipefail
+          echo "Verified non-root uid=$(id -u) gid=$(id -g) inside loopback-only Linux netns (TANPOPO_OS_NETNS_ISOLATED=$TANPOPO_OS_NETNS_ISOLATED)"
+          go test -timeout 60m -v -race -short ./internal/iam/... ./internal/policy/... ./internal/security/... ./internal/config/... ./internal/pkg/...
+          USER_EOF
+
+      - name: Run Hermetic Race Tests Batch 3/4 - CLI, Cluster, FinOps, Ops, Provider, Routing & Web Inside OS Network Namespace (ubuntu-24.04)
+        if: matrix.os == 'ubuntu-24.04'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v unshare >/dev/null 2>&1 || ! command -v ip >/dev/null 2>&1 || ! command -v setpriv >/dev/null 2>&1; then
+            echo "ERROR: required OS isolation tools (unshare/ip/setpriv) unavailable; failing closed" >&2
+            exit 1
+          fi
+          if ! sudo -n true 2>/dev/null; then
+            echo "ERROR: passwordless sudo required for unshare --net on Ubuntu 24.04; failing closed" >&2
+            exit 1
+          fi
+          TARGET_UID="$(id -u)"
+          TARGET_GID="$(id -g)"
+          GO_GOPATH="$(go env GOPATH)"
+          GO_CACHE="$(go env GOCACHE)"
+          GO_MODCACHE="$(go env GOMODCACHE)"
+          sudo -n env \
+            "PATH=$PATH" \
+            "HOME=$HOME" \
+            "GOPATH=$GO_GOPATH" \
+            "GOCACHE=$GO_CACHE" \
+            "GOMODCACHE=$GO_MODCACHE" \
+            "TARGET_UID=$TARGET_UID" \
+            "TARGET_GID=$TARGET_GID" \
+            "OPENAI_API_KEY=${{ env.OPENAI_API_KEY }}" \
+            "ANTHROPIC_API_KEY=${{ env.ANTHROPIC_API_KEY }}" \
+            "GEMINI_API_KEY=${{ env.GEMINI_API_KEY }}" \
+            "TANPOPO_TEST_HERMETIC=1" \
+            "TANPOPO_OS_NETNS_ISOLATED=1" \
+            "GOPROXY=off" \
+            "GITHUB_ACTIONS=${GITHUB_ACTIONS:-false}" \
+            unshare --net -- bash -euo pipefail -c '
+              ip link set lo up
+              NON_LO=$(ip -o link show | cut -d: -f2 | tr -d " " | cut -d@ -f1 | grep -vx "lo" || :)
+              if [ -n "$NON_LO" ]; then
+                echo "ERROR: unexpected non-loopback network interface in isolated namespace: $NON_LO" >&2
+                exit 1
+              fi
+              if ip route show | grep -q .; then
+                echo "ERROR: unexpected routing entry in isolated namespace" >&2
+                ip route show >&2
+                exit 1
+              fi
+              exec setpriv --reuid="$TARGET_UID" --regid="$TARGET_GID" --init-groups bash -euo pipefail -s
+            ' <<'USER_EOF'
+          set -euo pipefail
+          echo "Verified non-root uid=$(id -u) gid=$(id -g) inside loopback-only Linux netns (TANPOPO_OS_NETNS_ISOLATED=$TANPOPO_OS_NETNS_ISOLATED)"
+          go test -timeout 60m -v -race -short ./internal/cli/... ./internal/cluster/... ./internal/finops/... ./internal/ops/... ./internal/provider/... ./internal/ratelimit/... ./internal/routing/... ./internal/webhook/... ./internal/webui/...
+          USER_EOF
+
+      - name: Run Hermetic Race Tests Batch 4/4 - Admin, Ingress, Storage & Extensions (heaviest last) Inside OS Network Namespace (ubuntu-24.04)
+        if: matrix.os == 'ubuntu-24.04'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v unshare >/dev/null 2>&1 || ! command -v ip >/dev/null 2>&1 || ! command -v setpriv >/dev/null 2>&1; then
+            echo "ERROR: required OS isolation tools (unshare/ip/setpriv) unavailable; failing closed" >&2
+            exit 1
+          fi
+          if ! sudo -n true 2>/dev/null; then
+            echo "ERROR: passwordless sudo required for unshare --net on Ubuntu 24.04; failing closed" >&2
+            exit 1
+          fi
+          TARGET_UID="$(id -u)"
+          TARGET_GID="$(id -g)"
+          GO_GOPATH="$(go env GOPATH)"
+          GO_CACHE="$(go env GOCACHE)"
+          GO_MODCACHE="$(go env GOMODCACHE)"
+          sudo -n env \
+            "PATH=$PATH" \
+            "HOME=$HOME" \
+            "GOPATH=$GO_GOPATH" \
+            "GOCACHE=$GO_CACHE" \
+            "GOMODCACHE=$GO_MODCACHE" \
+            "TARGET_UID=$TARGET_UID" \
+            "TARGET_GID=$TARGET_GID" \
+            "OPENAI_API_KEY=${{ env.OPENAI_API_KEY }}" \
+            "ANTHROPIC_API_KEY=${{ env.ANTHROPIC_API_KEY }}" \
+            "GEMINI_API_KEY=${{ env.GEMINI_API_KEY }}" \
+            "TANPOPO_TEST_HERMETIC=1" \
+            "TANPOPO_OS_NETNS_ISOLATED=1" \
+            "GOPROXY=off" \
+            "GITHUB_ACTIONS=${GITHUB_ACTIONS:-false}" \
+            unshare --net -- bash -euo pipefail -c '
+              ip link set lo up
+              NON_LO=$(ip -o link show | cut -d: -f2 | tr -d " " | cut -d@ -f1 | grep -vx "lo" || :)
+              if [ -n "$NON_LO" ]; then
+                echo "ERROR: unexpected non-loopback network interface in isolated namespace: $NON_LO" >&2
+                exit 1
+              fi
+              if ip route show | grep -q .; then
+                echo "ERROR: unexpected routing entry in isolated namespace" >&2
+                ip route show >&2
+                exit 1
+              fi
+              exec setpriv --reuid="$TARGET_UID" --regid="$TARGET_GID" --init-groups bash -euo pipefail -s
+            ' <<'USER_EOF'
+          set -euo pipefail
+          echo "Verified non-root uid=$(id -u) gid=$(id -g) inside loopback-only Linux netns (TANPOPO_OS_NETNS_ISOLATED=$TANPOPO_OS_NETNS_ISOLATED)"
+          go test -timeout 60m -v -race -short ./internal/admin/... ./internal/ingress/... ./internal/storage/... ./internal/extension/...
+          USER_EOF
+
+      - name: Run Hermetic Race Coverage Gates Inside OS Network Namespace (ubuntu-24.04)
+        if: matrix.os == 'ubuntu-24.04'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v unshare >/dev/null 2>&1 || ! command -v ip >/dev/null 2>&1 || ! command -v setpriv >/dev/null 2>&1; then
+            echo "ERROR: required OS isolation tools (unshare/ip/setpriv) unavailable; failing closed" >&2
+            exit 1
+          fi
+          if ! sudo -n true 2>/dev/null; then
+            echo "ERROR: passwordless sudo required for unshare --net on Ubuntu 24.04; failing closed" >&2
+            exit 1
+          fi
+          TARGET_UID="$(id -u)"
+          TARGET_GID="$(id -g)"
+          GO_GOPATH="$(go env GOPATH)"
+          GO_CACHE="$(go env GOCACHE)"
+          GO_MODCACHE="$(go env GOMODCACHE)"
+          sudo -n env \
+            "PATH=$PATH" \
+            "HOME=$HOME" \
+            "GOPATH=$GO_GOPATH" \
+            "GOCACHE=$GO_CACHE" \
+            "GOMODCACHE=$GO_MODCACHE" \
+            "TARGET_UID=$TARGET_UID" \
+            "TARGET_GID=$TARGET_GID" \
+            "OPENAI_API_KEY=${{ env.OPENAI_API_KEY }}" \
+            "ANTHROPIC_API_KEY=${{ env.ANTHROPIC_API_KEY }}" \
+            "GEMINI_API_KEY=${{ env.GEMINI_API_KEY }}" \
+            "TANPOPO_TEST_HERMETIC=1" \
+            "TANPOPO_OS_NETNS_ISOLATED=1" \
+            "GOPROXY=off" \
+            "GITHUB_ACTIONS=${GITHUB_ACTIONS:-false}" \
+            unshare --net -- bash -euo pipefail -c '
+              ip link set lo up
+              NON_LO=$(ip -o link show | cut -d: -f2 | tr -d " " | cut -d@ -f1 | grep -vx "lo" || :)
+              if [ -n "$NON_LO" ]; then
+                echo "ERROR: unexpected non-loopback network interface in isolated namespace: $NON_LO" >&2
+                exit 1
+              fi
+              if ip route show | grep -q .; then
+                echo "ERROR: unexpected routing entry in isolated namespace" >&2
+                ip route show >&2
+                exit 1
+              fi
+              exec setpriv --reuid="$TARGET_UID" --regid="$TARGET_GID" --init-groups bash -euo pipefail -s
+            ' <<'USER_EOF'
+          set -euo pipefail
+          echo "Verified non-root uid=$(id -u) gid=$(id -g) inside loopback-only Linux netns (TANPOPO_OS_NETNS_ISOLATED=$TANPOPO_OS_NETNS_ISOLATED)"
           go test -v -race -count=3 -coverprofile=/tmp/testkit-linux.cov ./internal/testkit/...
           TOTAL_COV=$(go tool cover -func=/tmp/testkit-linux.cov | awk '/^total:/ {print $NF}' | tr -d '%')
           echo "Linux -race -count=3 ./internal/testkit/... statement coverage: ${TOTAL_COV}%"
@@ -234,11 +499,41 @@ jobs:
           go run ./cmd/tanpopo --version
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Run Race Detector Tests & Coverage (-race -count=3 on macOS C Toolchain)
+      # DEC-106 Stage 1 race batching (PAND-166, TL pre-decision 01a27e61): the single
+      # whole-tree race invocation becomes 4 sequential batch steps (below), each
+      # keeping the same per-binary timeout as today; the job cap bounds total time.
+      # Batch lines carry no coverprofile, exactly as the single invocation today:
+      # floors are computed only by the dedicated coverage invocations in the trailing
+      # coverage step, whose lines are unchanged, so floor computation is unaffected.
+      # Package union equals the whole-tree package list (scripted proof in PR #63).
+      - name: Run Race Detector Tests Batch 1/4 - Roots, Testkit & Telemetry (macOS)
         if: matrix.os == 'macos-15'
         run: |
           set -euo pipefail
-          go test -timeout 60m -v -race -short ./...
+          go test -timeout 60m -v -race -short ./cmd/... ./db/... ./extensions/... ./sdk/... ./scripts/... ./tests/... ./web/... ./internal/testkit/... ./internal/telemetry/...
+
+      - name: Run Race Detector Tests Batch 2/4 - IAM, Policy, Security, Config & Pkg (macOS)
+        if: matrix.os == 'macos-15'
+        run: |
+          set -euo pipefail
+          go test -timeout 60m -v -race -short ./internal/iam/... ./internal/policy/... ./internal/security/... ./internal/config/... ./internal/pkg/...
+
+      - name: Run Race Detector Tests Batch 3/4 - CLI, Cluster, FinOps, Ops, Provider, Routing & Web (macOS)
+        if: matrix.os == 'macos-15'
+        run: |
+          set -euo pipefail
+          go test -timeout 60m -v -race -short ./internal/cli/... ./internal/cluster/... ./internal/finops/... ./internal/ops/... ./internal/provider/... ./internal/ratelimit/... ./internal/routing/... ./internal/webhook/... ./internal/webui/...
+
+      - name: Run Race Detector Tests Batch 4/4 - Admin, Ingress, Storage & Extensions (heaviest last) (macOS)
+        if: matrix.os == 'macos-15'
+        run: |
+          set -euo pipefail
+          go test -timeout 60m -v -race -short ./internal/admin/... ./internal/ingress/... ./internal/storage/... ./internal/extension/...
+
+      - name: Run Race Detector Coverage Gates (macOS)
+        if: matrix.os == 'macos-15'
+        run: |
+          set -euo pipefail
           go test -v -race -count=3 -coverprofile=/tmp/testkit-macos.cov ./internal/testkit/...
           TOTAL_COV=$(go tool cover -func=/tmp/testkit-macos.cov | awk '/^total:/ {print $NF}' | tr -d '%')
           echo "macOS -race -count=3 ./internal/testkit/... statement coverage: ${TOTAL_COV}%"
