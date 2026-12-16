@@ -147,18 +147,24 @@ func TestServeAdminListenPlaneIsolation(t *testing.T) {
 		})
 	}()
 	var workloadAddr, adminAddr string
+	// OnListen fires only after buildRuntimeDetailed finishes, so the
+	// deadline guards liveness, not startup latency: under -race on
+	// throttled CI runners a healthy startup can exceed 20s (Stage 1
+	// ubuntu/macos FAIL at 20.03s on 711836a1 while the non-race run
+	// passed in 3.26s; serve never errored, errCh stayed silent).
+	// Real startup failures still fail fast via errCh above.
 	select {
 	case workloadAddr = <-workloadAddrCh:
 	case err := <-errCh:
 		t.Fatalf("serve failed before workload listen: %v", err)
-	case <-time.After(20 * time.Second):
+	case <-time.After(120 * time.Second):
 		t.Fatal("workload OnListen never fired")
 	}
 	select {
 	case adminAddr = <-adminAddrCh:
 	case err := <-errCh:
 		t.Fatalf("serve failed before admin listen: %v", err)
-	case <-time.After(5 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("admin OnListen never fired in split mode")
 	}
 	if workloadAddr == adminAddr {
