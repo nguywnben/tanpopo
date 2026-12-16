@@ -22,6 +22,8 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+
+	"github.com/nguywnben/tanpopo/internal/extension/tpkg"
 )
 
 // Hard archive security ceilings per SPEC-SEC-02 and TP-IMP-0011 (CT-04).
@@ -59,6 +61,13 @@ type ExtractedArchive struct {
 	FileSHA256    map[string]string // clean forward-slash relative path -> sha256 hex
 	EntryCount    int
 	TotalBytes    int64
+	// TP-IMP-0054 (ADR-CAND-04): canonical JCS tree identity when the
+	// archive carries manifest.sig.jcs.json at tar entry 0. Empty for
+	// legacy archives without a Merkle manifest.
+	TreeMerkleSHA256   string
+	ManifestSigPresent bool
+	TreeUnsigned       bool
+	ManifestSignatures []tpkg.SignatureVerdict
 }
 
 type countingReader struct {
@@ -74,6 +83,16 @@ func (c *countingReader) Read(p []byte) (int, error) {
 
 // ExtractSafeArchiveFromFile opens archivePath (refusing symlinks) and unpacks via ExtractSafeArchive.
 func ExtractSafeArchiveFromFile(archivePath, pluginsDir string) (*ExtractedArchive, error) {
+	return extractSafeArchiveFromFile(archivePath, pluginsDir, nil)
+}
+
+// ExtractSafeArchiveFromFileWithTrustedKeys is ExtractSafeArchiveFromFile
+// with envelope signature verification against enrolled tpkg keys.
+func ExtractSafeArchiveFromFileWithTrustedKeys(archivePath, pluginsDir string, keys map[string]tpkg.TrustedKey) (*ExtractedArchive, error) {
+	return extractSafeArchiveFromFile(archivePath, pluginsDir, keys)
+}
+
+func extractSafeArchiveFromFile(archivePath, pluginsDir string, keys map[string]tpkg.TrustedKey) (*ExtractedArchive, error) {
 	if strings.TrimSpace(archivePath) == "" {
 		return nil, fmt.Errorf("%w: archive path is required", ErrInvalidArchive)
 	}
@@ -97,7 +116,7 @@ func ExtractSafeArchiveFromFile(archivePath, pluginsDir string) (*ExtractedArchi
 	}
 	defer func() { _ = f.Close() }()
 
-	return ExtractSafeArchive(f, pluginsDir)
+	return extractSafeArchive(f, pluginsDir, keys)
 }
 
 // ExtractSafeArchive reads a gzipped tar (.tpkg) stream bounded in memory/disk, rejects
@@ -105,7 +124,144 @@ func ExtractSafeArchiveFromFile(archivePath, pluginsDir string) (*ExtractedArchi
 // > 50:1 compression ratio bombs, computes exact SHA-256 digests, and writes strictly
 // inside a symlink-confined directory under pluginsDir (CT-04).
 // Never executes any embedded file or install hook.
+//
+// TP-IMP-0054 (ADR-CAND-04): archives carrying manifest.sig.jcs.json
+// at tar entry 0 take the strict pre-extraction Merkle path (full
+// tree verification in memory before any file touches staging);
+// legacy archives without a Merkle manifest keep the streaming
+// extraction behavior unchanged.
 func ExtractSafeArchive(r io.Reader, pluginsDir string) (*ExtractedArchive, error) {
+	return extractSafeArchive(r, pluginsDir, nil)
+}
+
+// ExtractSafeArchiveWithTrustedKeys is ExtractSafeArchive with
+// envelope signature verification against enrolled tpkg keys
+// (installer stage flow).
+func ExtractSafeArchiveWithTrustedKeys(r io.Reader, pluginsDir string, keys map[string]tpkg.TrustedKey) (*ExtractedArchive, error) {
+	return extractSafeArchive(r, pluginsDir, keys)
+}
+
+func extractSafeArchive(r io.Reader, pluginsDir string, keys map[string]tpkg.TrustedKey) (*ExtractedArchive, error) {
+	if r == nil {
+		return nil, fmt.Errorf("%w: reader is nil", ErrInvalidArchive)
+	}
+	raw, err := io.ReadAll(io.LimitReader(r, MaxArchiveCompressedBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("%w: read archive: %v", ErrInvalidArchive, err)
+	}
+	if int64(len(raw)) > MaxArchiveCompressedBytes {
+		return nil, fmt.Errorf("%w: compressed archive exceeds %d byte cap", ErrArchiveBomb, MaxArchiveCompressedBytes)
+	}
+	if peekHasMerkleManifest(raw) {
+		return extractMerkleArchive(raw, pluginsDir, keys)
+	}
+	return extractSafeArchiveLegacy(bytes.NewReader(raw), pluginsDir)
+}
+
+func peekHasMerkleManifest(raw []byte) bool {
+	gz, err := gzip.NewReader(bytes.NewReader(raw))
+	if err != nil {
+		return false
+	}
+	defer func() { _ = gz.Close() }()
+	tr := tar.NewReader(gz)
+	hdr, err := tr.Next()
+	if err != nil {
+		return false
+	}
+	return hdr.Typeflag == tar.TypeReg && hdr.Name == tpkg.ManifestFileName
+}
+
+func extractMerkleArchive(raw []byte, pluginsDir string, keys map[string]tpkg.TrustedKey) (*ExtractedArchive, error) {
+	opts := tpkg.VerifyOptions{TrustedKeys: keys}
+	if keys == nil {
+		opts.SkipSignatureVerification = true
+	}
+	verified, err := tpkg.VerifyArchive(bytes.NewReader(raw), opts)
+	if err != nil {
+		if errors.Is(err, tpkg.ErrArchiveQuotaExceeded) {
+			return nil, fmt.Errorf("%w: %w", ErrArchiveBomb, err)
+		}
+		return nil, fmt.Errorf("%w: %w", ErrInvalidArchive, err)
+	}
+	canonPluginsDir, err := ensureConfinedRootDir(pluginsDir)
+	if err != nil {
+		return nil, err
+	}
+	stagingDir, err := os.MkdirTemp(canonPluginsDir, "stage-*")
+	if err != nil {
+		return nil, fmt.Errorf("installer: create staging dir: %w", err)
+	}
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.RemoveAll(stagingDir)
+		}
+	}()
+	canonStagingDir, err := filepath.EvalSymlinks(stagingDir)
+	if err != nil {
+		return nil, fmt.Errorf("installer: resolve staging dir: %w", err)
+	}
+	fileHashes := make(map[string]string, len(verified.Files))
+	var manifestBytes []byte
+	var manifestPath string
+	for _, f := range verified.Files {
+		cleanRel, isRootDot, perr := sanitizeArchiveEntryPath(f.Path)
+		if perr != nil {
+			return nil, perr
+		}
+		if isRootDot || cleanRel != f.Path {
+			return nil, fmt.Errorf("%w: non-canonical verified path %q", ErrInvalidArchive, f.Path)
+		}
+		if parentRel := path.Dir(cleanRel); parentRel != "." && parentRel != "" {
+			if _, derr := ensureConfinedDirPath(canonStagingDir, parentRel); derr != nil {
+				return nil, derr
+			}
+		}
+		destPath := filepath.Join(canonStagingDir, filepath.FromSlash(cleanRel))
+		if err := verifyConfinementForCreate(canonStagingDir, destPath); err != nil {
+			return nil, err
+		}
+		outFile, oerr := os.OpenFile(destPath, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o600)
+		if oerr != nil {
+			return nil, fmt.Errorf("installer: create %q: %w", cleanRel, oerr)
+		}
+		_, werr := outFile.Write(f.Data)
+		cerr := outFile.Close()
+		if werr != nil {
+			return nil, fmt.Errorf("installer: write %q: %w", cleanRel, werr)
+		}
+		if cerr != nil {
+			return nil, fmt.Errorf("installer: close %q: %w", cleanRel, cerr)
+		}
+		fileHashes[cleanRel] = f.SHA256
+		lower := strings.ToLower(cleanRel)
+		if lower == "manifest.yaml" || lower == "manifest.yml" {
+			manifestBytes = f.Data
+			manifestPath = cleanRel
+		}
+	}
+	if manifestBytes == nil {
+		return nil, fmt.Errorf("%w: missing manifest.yaml in verified tree", ErrInvalidArchive)
+	}
+	sum := sha256.Sum256(raw)
+	cleanup = false
+	return &ExtractedArchive{
+		BundleSHA256:       hex.EncodeToString(sum[:]),
+		ManifestBytes:      manifestBytes,
+		ManifestPath:       manifestPath,
+		StagingDir:         canonStagingDir,
+		FileSHA256:         fileHashes,
+		EntryCount:         len(verified.Files) + 1,
+		TotalBytes:         verified.TotalBytes,
+		TreeMerkleSHA256:   verified.TreeMerkleSHA256,
+		ManifestSigPresent: true,
+		TreeUnsigned:       verified.Unsigned,
+		ManifestSignatures: verified.Signatures,
+	}, nil
+}
+
+func extractSafeArchiveLegacy(r io.Reader, pluginsDir string) (*ExtractedArchive, error) {
 	if r == nil {
 		return nil, fmt.Errorf("%w: reader is nil", ErrInvalidArchive)
 	}

@@ -60,6 +60,7 @@ type LockedEntry struct {
 	Version                      string              `yaml:"version" json:"version"`
 	Origin                       string              `yaml:"origin" json:"origin"`
 	ArtifactSHA256               string              `yaml:"artifactSha256" json:"artifactSha256"`
+	TreeMerkleSHA256             string              `yaml:"treeMerkleSha256,omitempty" json:"treeMerkleSha256,omitempty"`
 	ContractVersion              string              `yaml:"contractVersion" json:"contractVersion"`
 	TrustTier                    string              `yaml:"trustTier" json:"trustTier"`
 	EnterpriseSigned             bool                `yaml:"enterpriseSigned,omitempty" json:"enterpriseSigned,omitempty"`
@@ -72,24 +73,25 @@ type LockedEntry struct {
 
 // ApprovedPermissions captures the human-consented capability set P in tanpopo.lock.
 type ApprovedPermissions struct {
-	ApprovedBy           string            `yaml:"approvedBy" json:"approvedBy"`
-	ApprovedAt           string            `yaml:"approvedAt" json:"approvedAt"`
-	AllowedHosts         []string          `yaml:"allowedHosts,omitempty" json:"allowedHosts,omitempty"`
-	AllowPrivateIP       bool              `yaml:"allowPrivateIp,omitempty" json:"allowPrivateIp,omitempty"`
-	RequireTLS           bool              `yaml:"requireTls,omitempty" json:"requireTls,omitempty"`
-	ExecutionTier        string            `yaml:"executionTier,omitempty" json:"executionTier,omitempty"`
-	SecretSlots          []string          `yaml:"secretSlots,omitempty" json:"secretSlots,omitempty"`
-	SecretBindingModes   map[string]string `yaml:"secretBindingModes,omitempty" json:"secretBindingModes,omitempty"`
-	Hooks                []string          `yaml:"hooks,omitempty" json:"hooks,omitempty"`
-	MaxMemoryMib         int               `yaml:"maxMemoryMib,omitempty" json:"maxMemoryMib,omitempty"`
-	InspectRequestBody   bool              `yaml:"inspectRequestBody,omitempty" json:"inspectRequestBody,omitempty"`
-	InspectResponseBody  bool              `yaml:"inspectResponseBody,omitempty" json:"inspectResponseBody,omitempty"`
+	ApprovedBy          string            `yaml:"approvedBy" json:"approvedBy"`
+	ApprovedAt          string            `yaml:"approvedAt" json:"approvedAt"`
+	AllowedHosts        []string          `yaml:"allowedHosts,omitempty" json:"allowedHosts,omitempty"`
+	AllowPrivateIP      bool              `yaml:"allowPrivateIp,omitempty" json:"allowPrivateIp,omitempty"`
+	RequireTLS          bool              `yaml:"requireTls,omitempty" json:"requireTls,omitempty"`
+	ExecutionTier       string            `yaml:"executionTier,omitempty" json:"executionTier,omitempty"`
+	SecretSlots         []string          `yaml:"secretSlots,omitempty" json:"secretSlots,omitempty"`
+	SecretBindingModes  map[string]string `yaml:"secretBindingModes,omitempty" json:"secretBindingModes,omitempty"`
+	Hooks               []string          `yaml:"hooks,omitempty" json:"hooks,omitempty"`
+	MaxMemoryMib        int               `yaml:"maxMemoryMib,omitempty" json:"maxMemoryMib,omitempty"`
+	InspectRequestBody  bool              `yaml:"inspectRequestBody,omitempty" json:"inspectRequestBody,omitempty"`
+	InspectResponseBody bool              `yaml:"inspectResponseBody,omitempty" json:"inspectResponseBody,omitempty"`
 }
 
 // PinnedRollback points to the retained known-good prior version for < 5s rollback.
 type PinnedRollback struct {
-	Version        string `yaml:"version" json:"version"`
-	ArtifactSHA256 string `yaml:"artifactSha256" json:"artifactSha256"`
+	Version          string `yaml:"version" json:"version"`
+	ArtifactSHA256   string `yaml:"artifactSha256" json:"artifactSha256"`
+	TreeMerkleSHA256 string `yaml:"treeMerkleSha256,omitempty" json:"treeMerkleSha256,omitempty"`
 }
 
 // NewEmpty constructs an initialized version-1 Lockfile.
@@ -146,6 +148,9 @@ func (e LockedEntry) validate(pkgName string) error {
 	if !sha256HexRe.MatchString(sha) {
 		return fmt.Errorf("%w: package %q has invalid artifactSha256 %q", ErrInvalidLockfile, pkgName, e.ArtifactSHA256)
 	}
+	if strings.TrimSpace(e.TreeMerkleSHA256) != "" && !sha256HexRe.MatchString(strings.ToLower(strings.TrimSpace(e.TreeMerkleSHA256))) {
+		return fmt.Errorf("%w: package %q has invalid treeMerkleSha256 %q", ErrInvalidLockfile, pkgName, e.TreeMerkleSHA256)
+	}
 	if _, err := NormalizeTrustTier(e.TrustTier); err != nil {
 		return fmt.Errorf("%w: package %q: %v", ErrInvalidLockfile, pkgName, err)
 	}
@@ -167,6 +172,9 @@ func (e LockedEntry) validate(pkgName string) error {
 		prevSHA := strings.ToLower(strings.TrimSpace(e.PreviousPinnedRollback.ArtifactSHA256))
 		if !sha256HexRe.MatchString(prevSHA) {
 			return fmt.Errorf("%w: package %q previousPinnedRollback has invalid artifactSha256", ErrInvalidLockfile, pkgName)
+		}
+		if strings.TrimSpace(e.PreviousPinnedRollback.TreeMerkleSHA256) != "" && !sha256HexRe.MatchString(strings.ToLower(strings.TrimSpace(e.PreviousPinnedRollback.TreeMerkleSHA256))) {
+			return fmt.Errorf("%w: package %q previousPinnedRollback has invalid treeMerkleSha256", ErrInvalidLockfile, pkgName)
 		}
 	}
 	return nil
@@ -234,8 +242,10 @@ func ParseBytes(raw []byte) (*Lockfile, error) {
 		}
 		v.TrustTier = tier
 		v.ArtifactSHA256 = strings.ToLower(strings.TrimSpace(v.ArtifactSHA256))
+		v.TreeMerkleSHA256 = strings.ToLower(strings.TrimSpace(v.TreeMerkleSHA256))
 		if v.PreviousPinnedRollback != nil {
 			v.PreviousPinnedRollback.ArtifactSHA256 = strings.ToLower(strings.TrimSpace(v.PreviousPinnedRollback.ArtifactSHA256))
+			v.PreviousPinnedRollback.TreeMerkleSHA256 = strings.ToLower(strings.TrimSpace(v.PreviousPinnedRollback.TreeMerkleSHA256))
 		}
 		lf.Extensions[k] = v
 	}
@@ -263,10 +273,12 @@ func (lf *Lockfile) MarshalDeterministic() ([]byte, error) {
 		}
 		norm.TrustTier = tier
 		norm.ArtifactSHA256 = strings.ToLower(strings.TrimSpace(norm.ArtifactSHA256))
+		norm.TreeMerkleSHA256 = strings.ToLower(strings.TrimSpace(norm.TreeMerkleSHA256))
 		norm.ApprovedPermissions = cloneSortedPermissions(norm.ApprovedPermissions)
 		if norm.PreviousPinnedRollback != nil {
 			rb := *norm.PreviousPinnedRollback
 			rb.ArtifactSHA256 = strings.ToLower(strings.TrimSpace(rb.ArtifactSHA256))
+			rb.TreeMerkleSHA256 = strings.ToLower(strings.TrimSpace(rb.TreeMerkleSHA256))
 			norm.PreviousPinnedRollback = &rb
 		}
 		cp.Extensions[k] = norm
@@ -390,6 +402,28 @@ func (lf *Lockfile) VerifyArtifactDigest(packageName, actualSHA256 string) error
 	}
 	if subtle.ConstantTimeCompare([]byte(expected), []byte(actual)) != 1 {
 		return fmt.Errorf("%w: package %q expected=%s actual=%s", ErrDigestMismatch, packageName, expected, actual)
+	}
+	return nil
+}
+
+// VerifyTreeDigest verifies actualTreeSHA256 against the pinned
+// ADR-CAND-04 tree root recorded in tanpopo.lock (authoritative
+// cross-transport identity). Entries without a tree pin fail closed.
+func (lf *Lockfile) VerifyTreeDigest(packageName, actualTreeSHA256 string) error {
+	if lf == nil {
+		return fmt.Errorf("%w: lockfile is nil", ErrInvalidLockfile)
+	}
+	entry, ok := lf.Extensions[packageName]
+	if !ok {
+		return fmt.Errorf("%w: %q", ErrNotFound, packageName)
+	}
+	expected := strings.ToLower(strings.TrimSpace(entry.TreeMerkleSHA256))
+	actual := strings.ToLower(strings.TrimSpace(actualTreeSHA256))
+	if !sha256HexRe.MatchString(expected) || !sha256HexRe.MatchString(actual) {
+		return fmt.Errorf("%w: package %q malformed tree sha256 digest (pin required)", ErrDigestMismatch, packageName)
+	}
+	if subtle.ConstantTimeCompare([]byte(expected), []byte(actual)) != 1 {
+		return fmt.Errorf("%w: package %q tree expected=%s actual=%s", ErrDigestMismatch, packageName, expected, actual)
 	}
 	return nil
 }

@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/nguywnben/tanpopo/internal/extension/lockfile"
+	"github.com/nguywnben/tanpopo/internal/extension/tpkg"
 	"github.com/nguywnben/tanpopo/internal/security/trust"
 )
 
@@ -82,4 +83,92 @@ func ComputeKeyringEffectiveProvenance(canonicalName string, sigVerified bool, s
 		liveFP = strings.ToLower(strings.TrimSpace(sigFP))
 	}
 	return derived, liveSigVerified, liveEntSigned, liveFP
+}
+
+// trustedKeysForKeyring flattens the installer TrustedKeyring into
+// tpkg enrollment (role-bound) for envelope signature verification.
+func trustedKeysForKeyring(kr TrustedKeyring) map[string]tpkg.TrustedKey {
+	if len(kr.RootPublicKeys) == 0 && len(kr.PublisherPublicKeys) == 0 && len(kr.EnterprisePublicKeys) == 0 {
+		return nil
+	}
+	out := make(map[string]tpkg.TrustedKey, len(kr.RootPublicKeys)+len(kr.PublisherPublicKeys)+len(kr.EnterprisePublicKeys))
+	for id, pub := range kr.RootPublicKeys {
+		out[id] = tpkg.TrustedKey{Role: tpkg.RoleOfficialRoot, PublicKey: pub}
+	}
+	for id, pub := range kr.PublisherPublicKeys {
+		out[id] = tpkg.TrustedKey{Role: tpkg.RoleVerifiedPublisher, PublicKey: pub}
+	}
+	for id, pub := range kr.EnterprisePublicKeys {
+		out[id] = tpkg.TrustedKey{Role: tpkg.RoleEnterpriseSigner, PublicKey: pub}
+	}
+	return out
+}
+
+// verifyStageProvenanceForExtract runs legacy detached-signature
+// provenance, then merges ADR-CAND-04 envelope (manifest.sig.jcs.json)
+// outcomes and the optional pinned tree root. Legacy archives
+// (no Merkle manifest) keep exact legacy verdicts.
+func verifyStageProvenanceForExtract(
+	vm *ValidatedManifest,
+	extracted *ExtractedArchive,
+	expectedBundleSHA256, expectedTreeMerkleSHA256 string,
+	sig ProvenanceSignature,
+	keyring TrustedKeyring,
+	trustedBuiltin bool,
+) (*ProvenanceVerdict, error) {
+	if extracted == nil {
+		return nil, fmt.Errorf("%w: nil extracted archive", ErrInvalidArchive)
+	}
+	verdict, err := verifyStageProvenance(vm, extracted.BundleSHA256, expectedBundleSHA256, sig, keyring, trustedBuiltin)
+	if err != nil {
+		return nil, err
+	}
+	verdict.TreeMerkleSHA256 = extracted.TreeMerkleSHA256
+
+	if expTree := strings.ToLower(strings.TrimSpace(expectedTreeMerkleSHA256)); expTree != "" {
+		actualTree := strings.ToLower(strings.TrimSpace(extracted.TreeMerkleSHA256))
+		if actualTree == "" || len(expTree) != len(actualTree) || subtle.ConstantTimeCompare([]byte(expTree), []byte(actualTree)) != 1 {
+			return nil, fmt.Errorf("%w: expected tree=%s actual tree=%q", ErrTreeMerkleMismatch, expTree, actualTree)
+		}
+	}
+	if !extracted.ManifestSigPresent {
+		return verdict, nil
+	}
+	hasRoot := verdict.OriginTrustTier == lockfile.TrustTierOfficial
+	for _, s := range extracted.ManifestSignatures {
+		verdict.ManifestSignatures = append(verdict.ManifestSignatures, ManifestSignatureSummary{
+			Role: s.Role, KeyID: s.KeyID, Fingerprint: s.KeyFingerprint, Verified: s.Verified,
+		})
+		if !s.Verified {
+			continue
+		}
+		switch s.Role {
+		case tpkg.RoleOfficialRoot:
+			hasRoot = true
+			verdict.OriginTrustTier = lockfile.TrustTierOfficial
+			verdict.SignatureVerified = true
+			verdict.SigningKeyFingerprint = s.KeyFingerprint
+		case tpkg.RoleVerifiedPublisher:
+			if verdict.OriginTrustTier != lockfile.TrustTierOfficial {
+				verdict.OriginTrustTier = lockfile.TrustTierVerified
+			}
+			verdict.SignatureVerified = true
+			if verdict.SigningKeyFingerprint == "" {
+				verdict.SigningKeyFingerprint = s.KeyFingerprint
+			}
+		case tpkg.RoleEnterpriseSigner:
+			verdict.EnterpriseSigned = true
+			verdict.EnterpriseKeyFingerprint = s.KeyFingerprint
+			if verdict.SigningKeyFingerprint == "" {
+				verdict.SigningKeyFingerprint = s.KeyFingerprint
+			}
+		}
+	}
+	if vm != nil && vm.RequiresRootSignature && !hasRoot {
+		// verifyStageProvenance already enforces this for strict
+		// paths; repeat for the trusted-builtin bypass when a
+		// Merkle manifest is present.
+		return nil, fmt.Errorf("%w: package %q claims reserved @tanpopo* scope without valid Tanpopo root key signature", ErrReservedNamespaceSpoof, vm.Manifest.Metadata.ID)
+	}
+	return verdict, nil
 }

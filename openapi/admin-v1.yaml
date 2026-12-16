@@ -1565,7 +1565,8 @@ paths:
               properties:
                 min_plugin_trust:
                   type: string
-                  enum: [OFFICIAL_ONLY, VERIFIED_OR_ENTERPRISE_SIGNED, VERIFIED_ONLY, ANY_APPROVED]
+                  description: "Stored domain (OFFICIAL_ONLY/VERIFIED_ONLY/VERIFIED_OR_ENTERPRISE_SIGNED/ANY_APPROVED) or FEAT-108 five-tier alias (OFFICIAL/VERIFIED_PARTNER/PRIVATE_ENTERPRISE/COMMUNITY_REVIEWED/UNVERIFIED); ranks beyond the instance ceiling (--max-relaxed-plugin-trust) fail 403 instance_trust_ceiling_exceeded"
+                  enum: [OFFICIAL_ONLY, VERIFIED_OR_ENTERPRISE_SIGNED, VERIFIED_ONLY, ANY_APPROVED, OFFICIAL, VERIFIED_PARTNER, PRIVATE_ENTERPRISE, COMMUNITY_REVIEWED, UNVERIFIED]
                 policies:
                   type: array
                   items:
@@ -1583,6 +1584,11 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Organization" }
+        "403":
+          description: instance_trust_ceiling_exceeded when requested min_plugin_trust rank exceeds the instance ceiling
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
         "409":
           description: optimistic_lock_conflict
           content:
