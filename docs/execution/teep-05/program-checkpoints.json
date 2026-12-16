@@ -218,6 +218,96 @@
       "verdict_sha256": "9dca50a8fa12e981cdad308402cb5b836ddd8f7e06fb4d988d462bf232860b9e",
       "read_only_attestation": true,
       "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-CI166-AMEND-CR",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "verdict": "APPROVE",
+      "reviewed_sha": "3eee11ed296a136d700033f77422e97ce68d78eb",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-166",
+      "multica_comment_id": "01a27dfb-8ebc-7157-8944-ec0887049888",
+      "verdict_sha256": "18b5d2295b8eaf34d553dc8db49cc157d665517988ad9947144ed5639673c73a",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-CI166-AMEND-SA",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "verdict": "APPROVE",
+      "reviewed_sha": "3eee11ed296a136d700033f77422e97ce68d78eb",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-166",
+      "multica_comment_id": "01a27dfa-b395-7158-9c42-fe58e45f7d8c",
+      "verdict_sha256": "9fac96b09ca0df5ac1311a721ae934f7ec02fc18372cd4a69d7b5c15089dfc7c",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-CI166B-AMEND-CR",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "verdict": "APPROVE",
+      "reviewed_sha": "c55a340e9ac8b5afa80876c6ad2ff21c08b98018",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-166",
+      "multica_comment_id": "01a27ef4-ddfa-7760-82fd-d8d56b77ff3d",
+      "verdict_sha256": "836eeccbdca75515753afd5e1502d71af6e4a3f094f5a5f51d0a0a9a9ac9b389",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-CI166B-AMEND-SA",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "verdict": "APPROVE",
+      "reviewed_sha": "c55a340e9ac8b5afa80876c6ad2ff21c08b98018",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-166",
+      "multica_comment_id": "01a27ef4-4357-7816-a1e1-9fa9b81defb7",
+      "verdict_sha256": "51f1daebc1f249b9238c979682f3dda4c6fa5040f155c7922fbe82ba7853375d",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-CI167-AMEND-CR",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "verdict": "APPROVE",
+      "reviewed_sha": "fc9fce91b463fcde8461c96fc12ba2f7bc199892",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-167",
+      "multica_comment_id": "01a27fea-dc73-76e2-90ee-555e67bed1e7",
+      "verdict_sha256": "799595aff18b1d49c55edf14c7ab7d862d64ab34515b508a85f049d84be8522f",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-CI167-AMEND-SA",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "verdict": "APPROVE",
+      "reviewed_sha": "fc9fce91b463fcde8461c96fc12ba2f7bc199892",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-167",
+      "multica_comment_id": "01a27fea-1805-77a5-8dec-26dd0ff42a03",
+      "verdict_sha256": "120a41e0d6b27830984e34fecdc7b658d4f2dd10d7aceabacbf79d62433fb781",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
     }
   ],
   "program_findings": [
@@ -283,6 +373,27 @@
       "code_reviewer_review_id": "REV-TPIMP0052-COVDELTA-CR",
       "security_auditor_review_id": "REV-TPIMP0052-COVDELTA-SA",
       "reason": "TP-IMP-0052 post-acceptance test-only vault coverage delta under Tech Lead option-2 ruling: 57bdc276 adds +1389 lines across 8 existing internal/security/vault test files (zero production changes, zero new paths, zero deletions), lifting internal/security/vault/... coverage 85.7% -> 91.8% non-race (vault 90.8%, kms 95.0%) above the untouched 90.0 floor. Acceptance shards bound to qualified 14378575 untouched (DEC-106 self-bundle forbids rebinding qualified to a head descending from acceptance 147b5c51); refinements (1)-(10) and SA-MEDIUM-1-MFA-STEPUP unchanged. Dual-approved by Code Reviewer APPROVE 01a278e3-1e5a-7068-8bf0-e3ea6455320b and Security Auditor APPROVE 01a278e1-932a-76b7-9b9a-ece3e6c2a9a1 (PKCS#11 key-label echo dispositioned Info, identifier class outside Medium-3) bound to 57bdc276, with QA PASS 01a278e4-900a-7680-b4ed-52077e41890b. Race disclosure: local -race confirmation did not complete on this contended host (kms PASS 95.0%; vault race zero-failure but incomplete at local 600s cap and -timeout 30m rerun); terminal CI Stage 1 -race vault gate on the final head is authoritative."
+    },
+    {
+      "amendment_id": "CI-THROUGHPUT-DEC106-STAGE2-BATCH",
+      "commit_sha": "3eee11ed296a136d700033f77422e97ce68d78eb",
+      "code_reviewer_review_id": "REV-CI166-AMEND-CR",
+      "security_auditor_review_id": "REV-CI166-AMEND-SA",
+      "reason": "DEC-106 CI-throughput slice (PAND-166): 3eee11ed splits the Stage 2 single 17-package PG16/Valkey -race invocation into 4 sequential domain batches (each -timeout 30m -v -race, identical env, package union identical, zero tests skipped; pg-storage.cov flow and 85.0 floor unchanged), Stage 2 job timeout 45->75m, Stage 1 exact-key pinned-SHA Go build-cache only (120m cap, 90.0/85.0 floors, required check names, fetch-depth: 0 unchanged). No _ci_checks pin or validator source affected (local --allow-in-flight 0 pre-commit; sole post-commit finding UNATTRIBUTED-COMMIT resolved by this record). Dual-approved by Code Reviewer APPROVE 01a27dfb-8ebc-7157-8944-ec0887049888 and Security Auditor APPROVE 01a27dfa-b395-7158-9c42-fe58e45f7d8c bound to 3eee11ed, with QA PASS 01a27dfb-11f9-7ac3-905a-69490e9d3dfb. Terminal 6/6 on the final recorded head is the merge gate."
+    },
+    {
+      "amendment_id": "CI-THROUGHPUT-DEC106-STAGE1-BATCH",
+      "commit_sha": "c55a340e9ac8b5afa80876c6ad2ff21c08b98018",
+      "code_reviewer_review_id": "REV-CI166B-AMEND-CR",
+      "security_auditor_review_id": "REV-CI166B-AMEND-SA",
+      "reason": "DEC-106 Stage 1 race batch split (PAND-166, TL pre-decision 01a27e61 confirmed 01a27ea8-5f16), new head on PR #63 after 2645fd3e failed terminal CI twice on Stage 1 race legs (run 49754607391 attempt1 ubuntu 60m race panic + macOS cap-cancel; attempt2 ubuntu hub slowness failure + macOS PASS 1h56m; Stage 2 PASS 42m46s stands; Stage 1 cache miss exonerated twice). c55a340e splits the whole-tree -race -short invocation on ubuntu (hermetic netns) and macOS into 4 sequential per-domain batch steps, each -timeout 60m (per-binary bound identical to today; 120m job cap bounds total), heaviest admin/ingress/storage/extension surface isolated in batch 4/4; windows leg, non-race/testkit/check.go untouched. Scripted package union equals go list ./... (112 pkgs, zero duplicates/skips) on both legs. Coverage identical in effect: race lines carry no coverprofile today or after; floors computed only by dedicated testkit/storage/vault invocations, byte-identical in trailing coverage steps. Hermetic wrapper repeated per step byte-identical except NON_LO grep guard uses || : in copies 2-6 (identical no-op semantics; no new failure-masking, validator 0 pre-commit). Job names byte-identical, caps/floors/fetch-depth: 0 unchanged. Dual-approved by Code Reviewer APPROVE 01a27ef4-ddfa-7760-82fd-d8d56b77ff3d and Security Auditor APPROVE 01a27ef4-4357-7816-a1e1-9fa9b81defb7 bound to c55a340e, with QA PASS 01a27ef4-840b-72e9-a871-027f67ebda63. Terminal 6/6 on the final recorded head is the merge gate."
+    },
+    {
+      "amendment_id": "CI-THROUGHPUT-DEC106-STAGE1-TIMEOUT-180",
+      "commit_sha": "fc9fce91b463fcde8461c96fc12ba2f7bc199892",
+      "code_reviewer_review_id": "REV-CI167-AMEND-CR",
+      "security_auditor_review_id": "REV-CI167-AMEND-SA",
+      "reason": "DEC-106 Stage 1 timeout raise (PAND-167, Tech Lead decision after PAND-166 develop-push terminal run 49824698807: macOS Stage 1 job 153517850707 cancelled at 120m cap after 2h0m9s mid step 23 with steps 1-22 incl. all race batches and coverage gates passing and console tests passing when cancelled; same cap failed PR #61 macOS leg 2h0m20s while PR #63 head passed macOS 1h11m31s - runner-load variance, not test defect). fc9fce91 raises only the Stage 1 matrix job timeout-minutes 120->180 in ci.yml (1 insertion/1 deletion); all six required check names byte-identical, zero tests skipped/altered, coverage floors 90.0/85.0, fetch-depth: 0, Stage 2 batches and 75m budget unchanged. No _ci_checks pin or validator source affected (local --allow-in-flight 0 pre-commit; sole post-commit finding UNATTRIBUTED-COMMIT resolved by this record). Implementation-head PR #64 CI run 49860322552 proves the sequencing: Stage 0 PASS 1m37s, Stage 1 windows PASS 7m26s, dry run PASS 11m27s, Stage 2 PG16 batches PASS inside 75m with failure only at Step D strict validator sole finding UNATTRIBUTED-COMMIT fc9fce91 (Stage 1 ubuntu/macOS legs superseded by the final-head rerun when this record pushes). Dual-approved by Code Reviewer APPROVE 01a27fea-dc73-76e2-90ee-555e67bed1e7 and Security Auditor APPROVE 01a27fea-1805-77a5-8dec-26dd0ff42a03 bound to fc9fce91, with QA PASS 01a27feb-5853-7400-b0da-871e8b6d10e2. Terminal 6/6 on the final recorded head is the merge gate; macOS green on the develop push after merge is acceptance proof."
     }
   ]
 }
