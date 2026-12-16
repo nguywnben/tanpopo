@@ -13,6 +13,12 @@
       "from_state": "READY_FOR_EXECUTION",
       "to_state": "IMPLEMENTATION_IN_PROGRESS",
       "commit_sha": "b1b803943f1b3466f489b3e6c9f341fa88f43908"
+    },
+    {
+      "unit_id": "TP-IMP-0054",
+      "from_state": "IMPLEMENTATION_IN_PROGRESS",
+      "to_state": "IMPLEMENTATION_COMPLETED",
+      "commit_sha": "c6728d45b4c7e03d1e452f7988c9fd27215d8e9c"
     }
   ],
   "reviews": [],
