@@ -80,6 +80,7 @@ func TestEmbeddedOpenAPIJSONMatchesYAML(t *testing.T) {
 }
 
 func TestOpenAPIJSONEndpoint(t *testing.T) {
+	t.Parallel()
 	h := newAdminTestHarness(t)
 	registerDiagnosticsOperator(t, h)
 
@@ -115,6 +116,7 @@ func TestOpenAPIJSONEndpoint(t *testing.T) {
 }
 
 func TestSmokeTestSubsystemAndTargeted(t *testing.T) {
+	t.Parallel()
 	h := newAdminTestHarness(t)
 	registerDiagnosticsOperator(t, h)
 	if err := h.snapshots.Refresh(context.Background()); err != nil {
@@ -200,6 +202,7 @@ func TestSmokeTestSubsystemAndTargeted(t *testing.T) {
 }
 
 func TestSupportBundleRedactedArchiveAndAudit(t *testing.T) {
+	t.Parallel()
 	h := newAdminTestHarness(t)
 	registerDiagnosticsOperator(t, h)
 	h.registerBearerToken("tok_diag_tenant", &rbac.Actor{
@@ -298,6 +301,7 @@ func keysOf(m map[string][]byte) []string {
 }
 
 func TestRetentionSettingsOptimisticUpdate(t *testing.T) {
+	t.Parallel()
 	h := newAdminTestHarness(t)
 	registerDiagnosticsOperator(t, h)
 	h.registerBearerToken("tok_diag_owner", &rbac.Actor{
@@ -372,6 +376,7 @@ func seedClusterNodeForDiag(t *testing.T, h *adminTestHarness, nodeID, role, sta
 }
 
 func TestClusterNodeMaintenanceQuorumGuard(t *testing.T) {
+	t.Parallel()
 	h := newAdminTestHarness(t)
 	registerDiagnosticsOperator(t, h)
 	nowMs := h.fk.Now().UTC().UnixMilli()
@@ -414,6 +419,7 @@ func TestClusterNodeMaintenanceQuorumGuard(t *testing.T) {
 }
 
 func TestClusterStatusTombstoneRetainedAndRollup(t *testing.T) {
+	t.Parallel()
 	h := newAdminTestHarness(t)
 	registerDiagnosticsOperator(t, h)
 	nowMs := h.fk.Now().UTC().UnixMilli()
@@ -464,6 +470,7 @@ func TestClusterOverallRollupTable(t *testing.T) {
 }
 
 func TestPlaygroundDispatchBridge(t *testing.T) {
+	t.Parallel()
 	h := newPart2TestHarness(t, 20)
 	registerDiagnosticsOperator(t, h.adminTestHarness)
 	boot, ownerCookie := h.bootstrapOwner(t, "Dispatch Org", "dispatch-proj")
@@ -734,6 +741,7 @@ func (f *failingTxAuditSink) AppendTx(context.Context, *sql.Tx, port.AuditEvent)
 }
 
 func TestRetentionPreservesUnrelatedYAMLAndRestoresOnAuditFailure(t *testing.T) {
+	t.Parallel()
 	h := newAdminTestHarness(t)
 	registerDiagnosticsOperator(t, h)
 	original := "# operator comment\ndata_dir: /var/lib/tanpopo\nunrelated:\n  nested: keep-me # inline note\nretention:\n  trace_metadata_ttl_days: 7 # old trace window\n"
@@ -777,6 +785,7 @@ func TestRetentionPreservesUnrelatedYAMLAndRestoresOnAuditFailure(t *testing.T) 
 }
 
 func TestMaintenanceAuditFailureRollsBack(t *testing.T) {
+	t.Parallel()
 	h := newAdminTestHarness(t)
 	registerDiagnosticsOperator(t, h)
 	nowMs := h.fk.Now().UTC().UnixMilli()
@@ -802,6 +811,7 @@ func TestMaintenanceAuditFailureRollsBack(t *testing.T) {
 }
 
 func TestBearerFailureThrottle(t *testing.T) {
+	t.Parallel()
 	h := newAdminTestHarness(t)
 	registerDiagnosticsOperator(t, h)
 	for i := 0; i < bearerMaxFailures; i++ {
