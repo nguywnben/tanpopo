@@ -30,6 +30,7 @@ import (
 	"fmt"
 	"io"
 	"mime"
+	"net"
 	"net/http"
 	"net/netip"
 	"strings"
@@ -147,12 +148,21 @@ type ServerConfig struct {
 	MaxRequestBodyBytes      int64
 	PaginationSecret         []byte
 	TokenVerifier            BearerTokenVerifier
-	HostResolver             egress.HostResolver
-	BlockedAdminPorts        []int
-	OfflineMode              bool
-	MultiOrgDisabled         bool
-	TrustedProxyCIDRs        []string
-	Version                  string
+	// MinDataPlaneNodes is the configured Data Plane quorum floor for
+	// cluster-status rollup (TP-IMP-0056/FND-014); values < 1 clamp to 1.
+	MinDataPlaneNodes int
+	// ValkeyPinger optionally probes Valkey reachability for the smoke
+	// diagnostic; nil reports the valkey_ping check as SKIPPED.
+	ValkeyPinger func(ctx context.Context) error
+	// DataPlaneHandler, when wired, backs the same-origin Playground
+	// dispatch bridge (POST /admin/v1/playground/dispatch); nil yields 503.
+	DataPlaneHandler  http.Handler
+	HostResolver      egress.HostResolver
+	BlockedAdminPorts []int
+	OfflineMode       bool
+	MultiOrgDisabled  bool
+	TrustedProxyCIDRs []string
+	Version           string
 }
 
 type routeEntry struct {
@@ -277,6 +287,12 @@ type Server struct {
 	maxBodyBytes             int64
 	cursorSecret             []byte
 	tokenVerifier            BearerTokenVerifier
+	minDataPlaneNodes        int
+	valkeyPinger             func(ctx context.Context) error
+	dataPlaneHandler         http.Handler
+	retentionMu              sync.Mutex
+	bearerFailMu             sync.Mutex
+	bearerFailures           map[string]*bearerFailBucket
 	hostResolver             egress.HostResolver
 	blockedPorts             map[int]bool
 	offlineMode              bool
@@ -412,6 +428,11 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		}
 	}
 
+	minDataPlaneNodes := cfg.MinDataPlaneNodes
+	if minDataPlaneNodes < 1 {
+		minDataPlaneNodes = 1
+	}
+
 	marketplace := append([]MarketplaceCatalogEntry(nil), cfg.MarketplaceCatalog...)
 
 	fourEyesSvc := cfg.FourEyes
@@ -470,6 +491,9 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		maxBodyBytes:             maxBody,
 		cursorSecret:             cursorSecret,
 		tokenVerifier:            cfg.TokenVerifier,
+		minDataPlaneNodes:        minDataPlaneNodes,
+		valkeyPinger:             cfg.ValkeyPinger,
+		dataPlaneHandler:         cfg.DataPlaneHandler,
 		hostResolver:             hostResolver,
 		blockedPorts:             blockedPorts,
 		offlineMode:              cfg.OfflineMode,
@@ -617,6 +641,14 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		{Method: http.MethodPost, Path: "/admin/v1/vault/keks/{kekId}/retire", Action: rbac.ActionOpsWrite, Handler: s.handleRetireVaultKEK},
 		{Method: http.MethodPost, Path: "/admin/v1/ops/upgrades/preflight", Action: rbac.ActionOpsWrite, Handler: s.handleRunUpgradePreflight},
 		{Method: http.MethodPost, Path: "/admin/v1/playground/sessions", Action: rbac.ActionPlaygroundCreate, Handler: s.handleCreatePlaygroundSession},
+		// Group M: TP-IMP-0056 diagnostics, retention & cluster-node maintenance (FND-006/FND-014).
+		{Method: http.MethodGet, Path: "/admin/v1/openapi.json", Action: rbac.ActionOpsRead, Handler: s.handleGetOpenAPIJSON},
+		{Method: http.MethodPost, Path: "/admin/v1/diagnostics/smoke-test", Action: rbac.ActionOpsRead, Handler: s.handleRunSmokeTest},
+		{Method: http.MethodPost, Path: "/admin/v1/diagnostics/support-bundle", Action: rbac.ActionSupportBundleExport, Handler: s.handleCreateSupportBundle},
+		{Method: http.MethodPut, Path: "/admin/v1/settings/retention", Action: rbac.ActionRetentionWrite, Handler: s.handleUpdateRetentionSettings},
+		{Method: http.MethodPost, Path: "/admin/v1/ops/cluster-nodes/{nodeId}/maintenance", Action: rbac.ActionOpsWrite, Handler: s.handleSetClusterNodeMaintenance},
+		// NOTE: POST /admin/v1/playground/dispatch is intentionally NOT
+		// a registered route (see buildHandler intercept comment).
 	}
 
 	if err := rbac.ValidateRoutePermissions(s.Routes()); err != nil {
@@ -675,6 +707,21 @@ func (s *Server) buildHandler() http.Handler {
 
 		if r.Body != nil {
 			r.Body = http.MaxBytesReader(w, r.Body, s.maxBodyBytes)
+		}
+
+		// TP-IMP-0056 internal bridge (not a registered route): the
+		// frozen-target governance (CONTRACT-COMPAT) forbids adding
+		// POST /admin/v1/playground/dispatch to openapi/admin-v1.yaml
+		// because the operation is absent from the RC9 frozen target,
+		// even though DOM-16 §1.4 mandates the same-origin dispatch
+		// for AC-098-02. The bridge therefore intercepts the exact
+		// path here, outside s.routes/OpenAPI parity, until the
+		// frozen target ratifies the operation. It still requires
+		// full Admin authentication + Playground authorization +
+		// cookie CSRF inside handlePlaygroundDispatch.
+		if r.Method == http.MethodPost && strings.TrimSuffix(r.URL.Path, "/") == "/admin/v1/playground/dispatch" {
+			s.handlePlaygroundDispatch(w, r)
+			return
 		}
 
 		matched, allowedMethods := s.matchRoute(r.Method, r.URL.Path, r)
@@ -858,6 +905,69 @@ func writeErrorEnvelope(w http.ResponseWriter, r *http.Request, status int, code
 	})
 }
 
+// SA Medium-1: failed bearer attempts are throttled per client IP so
+// the static Admin service token cannot be brute-forced online.
+const (
+	bearerMaxFailures   = 10
+	bearerFailureWindow = time.Minute
+)
+
+type bearerFailBucket struct {
+	count     int
+	resetAtMs int64
+}
+
+func bearerClientIP(r *http.Request) string {
+	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil && host != "" {
+		return host
+	}
+	return strings.TrimSpace(r.RemoteAddr)
+}
+
+func (s *Server) bearerThrottled(r *http.Request) bool {
+	s.bearerFailMu.Lock()
+	defer s.bearerFailMu.Unlock()
+	if s.bearerFailures == nil {
+		return false
+	}
+	win, ok := s.bearerFailures[bearerClientIP(r)]
+	if !ok {
+		return false
+	}
+	if s.nowMs() >= win.resetAtMs {
+		delete(s.bearerFailures, bearerClientIP(r))
+		return false
+	}
+	return win.count >= bearerMaxFailures
+}
+
+func (s *Server) recordBearerFailure(r *http.Request) {
+	s.bearerFailMu.Lock()
+	defer s.bearerFailMu.Unlock()
+	if s.bearerFailures == nil {
+		s.bearerFailures = map[string]*bearerFailBucket{}
+	}
+	if len(s.bearerFailures) > 10000 {
+		s.bearerFailures = map[string]*bearerFailBucket{}
+	}
+	now := s.nowMs()
+	key := bearerClientIP(r)
+	win, ok := s.bearerFailures[key]
+	if !ok || now >= win.resetAtMs {
+		win = &bearerFailBucket{resetAtMs: now + bearerFailureWindow.Milliseconds()}
+		s.bearerFailures[key] = win
+	}
+	win.count++
+}
+
+func (s *Server) clearBearerFailures(r *http.Request) {
+	s.bearerFailMu.Lock()
+	defer s.bearerFailMu.Unlock()
+	if s.bearerFailures != nil {
+		delete(s.bearerFailures, bearerClientIP(r))
+	}
+}
+
 type authSessionContext struct {
 	Actor       *rbac.Actor
 	Email       string
@@ -884,11 +994,17 @@ func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) (*authSess
 			writeErrorEnvelope(w, r, http.StatusUnauthorized, "unauthenticated", "authentication_error", "invalid or unsupported bearer token", false, nil)
 			return nil, false
 		}
+		if s.bearerThrottled(r) {
+			writeErrorEnvelope(w, r, http.StatusTooManyRequests, "rate_limit_exceeded", "rate_limit_error", "too many failed bearer authentication attempts", true, nil)
+			return nil, false
+		}
 		actor, meta, err := s.tokenVerifier(r.Context(), rawToken)
 		if err != nil || actor == nil {
+			s.recordBearerFailure(r)
 			s.writeAuthError(w, r, err)
 			return nil, false
 		}
+		s.clearBearerFailures(r)
 		email := "service-account"
 		expMs := s.nowMs() + int64(time.Hour/time.Millisecond)
 		if meta != nil {

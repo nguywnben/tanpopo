@@ -17,6 +17,7 @@
   "cli.serve.short": "Démarrer les services Tanpopo depuis le binaire unifié",
   "cli.serve.flag.role": "Rôle du service (all|data-plane|control-plane)",
   "cli.serve.flag.listen": "Adresse d'écoute HTTP (par défaut 127.0.0.1:8080)",
+  "cli.serve.flag.admin_listen": "Adresse d'écoute HTTP du plan Admin (Plan 4) ; vide conserve l'Admin sur --listen (TANPOPO_ADMIN_LISTEN_ADDR)",
   "cli.serve.err.invalid_role": "--role invalide {{role}} ; attendu : all, data-plane ou control-plane.",
   "cli.serve.err.invalid_drain": "Délai de vidage invalide. Vérifiez TANPOPO_DRAIN_TIMEOUT (0s à 300s).",
   "cli.serve.err.failed": "Impossible de démarrer le serveur Tanpopo",

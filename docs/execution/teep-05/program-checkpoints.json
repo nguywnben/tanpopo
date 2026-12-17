@@ -338,6 +338,36 @@
       "verdict_sha256": "b604e43b8ee0374852e8c55e74bd5258a93c296edb8f0868816230abbe33a2ca",
       "read_only_attestation": true,
       "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TPIMP0056-SYNCBUNDLE-CR",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "verdict": "APPROVE",
+      "reviewed_sha": "1b37d5d0fec7af31f7ca05185c0600e214c5eef8",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-94",
+      "multica_comment_id": "01a2847f-885f-79d2-90a8-95028ee9bee0",
+      "verdict_sha256": "b331806e87d18f49188b44edcc365efc7a14ddfeb6dbe572a3da8c8b6922aeea",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TPIMP0056-SYNCBUNDLE-SA",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "verdict": "APPROVE",
+      "reviewed_sha": "1b37d5d0fec7af31f7ca05185c0600e214c5eef8",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-94",
+      "multica_comment_id": "01a2847f-5b17-7784-950c-c79683fc4cd5",
+      "verdict_sha256": "e3bfa35da31343069e997fadd08411fdeb0269fb4c8e90733f74edcb1af6b1b4",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
     }
   ],
   "program_findings": [
@@ -431,6 +461,13 @@
       "code_reviewer_review_id": "REV-CI168-AMEND-CR",
       "security_auditor_review_id": "REV-CI168-AMEND-SA",
       "reason": "DEC-106 Stage 2 Batch 4/4 split (PAND-168, permanent fix for PR #61 run 49902093051 attempt 2 on 53655190: combined go test -timeout 30m -v -race ./internal/admin/http/... ./cmd/tanpopo/... panicked at test timed out after 30m0s with zero assertion failures; internal/admin/http alone measured 1773.603s on qualified head b37c6ff0 in a separate step, 26s under the old 30m cap, develop baseline 1664.444s, so the combined invocation exceeds 1800s under contention; Batches 1-3 passed). 857951a1 splits Batch 4/4 into two steps (./internal/admin/http/... alone, ./cmd/tanpopo/... alone), each go test -timeout 45m -v -race with all other flags and env unchanged, and raises the Stage 2 job timeout-minutes 75->90, ci.yml only (+17/-3). Stage 2 batch package union identical (17 packages, no duplicates or skips), Batches 1-3 and Steps A-D identical, all six required check names byte-identical, zero tests or assertions changed, coverage floors 90.0/85.0 and fetch-depth: 0 unchanged; the longer per-step bound trades hang-detection latency within the hard 90m job cap and masks no failure (CR/SA Info). No _ci_checks pin or validator source affected (local --allow-in-flight 0 pre-commit; sole post-commit finding UNATTRIBUTED-COMMIT 857951a1 resolved by this record). Implementation-head PR #65 CI run 50003855558: Stage 0 PASS 1m47s before this record pushed and superseded the impl-head run (concurrency cancel-in-progress); the Stage 1 macOS leg had already failed fast at 5m19s on that impl run (Stage 1 job unchanged by this slice; diagnosis from its log, final-head rerun is authoritative). Terminal 6/6 on the final recorded head is the merge gate and the split Stage 2 Batch 4/4 steps in that run are the proof. Dual-approved by Code Reviewer APPROVE 01a282f9-a4b6-7139-b458-a528710e3d2d and Security Auditor APPROVE 01a282f9-8e52-7726-93dd-c687121f0d8e bound to 857951a1, with QA PASS 01a282fa-994a-73aa-b7a9-93c36cbc2696. Terminal 6/6 on the final recorded head is the merge gate."
+    },
+    {
+      "amendment_id": "TPIMP0056-SYNCED-BUNDLE-REGEN",
+      "commit_sha": "1b37d5d0fec7af31f7ca05185c0600e214c5eef8",
+      "code_reviewer_review_id": "REV-TPIMP0056-SYNCBUNDLE-CR",
+      "security_auditor_review_id": "REV-TPIMP0056-SYNCBUNDLE-SA",
+      "reason": "TP-IMP-0056 post-acceptance synced-bundle regeneration: develop sync merge 365bd846 auto-merged openapi/admin-v1.yaml from both sides (develop delta = PR #62 min_plugin_trust description/enum extension + 403 instance_trust_ceiling_exceeded response) without regenerating embedded internal/admin/http/openapi-v1.json; synced macos Stage 1 run 50079873204 failed fast with sole failure TestEmbeddedOpenAPIJSONMatchesYAML (job 154398644915). 1b37d5d0 regenerates the bundle from the merged YAML in the existing format (indent 1, raw UTF-8, trailing newline): exactly the YAML delta, 1 file +17/-1, no other content change; local TestEmbeddedOpenAPIJSONMatchesYAML and TestOpenAPIJSONEndpoint PASS. Acceptance shards bound to qualified b37c6ff0 untouched; strict validator 0 on the 365bd846 tree pre-fix, sole post-commit finding UNATTRIBUTED-COMMIT 1b37d5d0 resolved by this record. Dual-approved by Code Reviewer APPROVE 01a2847f-885f-79d2-90a8-95028ee9bee0 and Security Auditor APPROVE 01a2847f-5b17-7784-950c-c79683fc4cd5 bound to 1b37d5d0, with QA PASS 01a28481-790b-7a54-90b8-d40ee56b9767 (expedited re-bind; validator residual named there). Terminal 6/6 on the final recorded head is the merge gate."
     }
   ]
 }

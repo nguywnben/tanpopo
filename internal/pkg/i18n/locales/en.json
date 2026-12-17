@@ -17,6 +17,7 @@
   "cli.serve.short": "Run Tanpopo services from the unified binary",
   "cli.serve.flag.role": "Service role (all|data-plane|control-plane)",
   "cli.serve.flag.listen": "HTTP listen address (default 127.0.0.1:8080)",
+  "cli.serve.flag.admin_listen": "Admin Plane (Plane 4) HTTP listen address; empty keeps Admin on --listen (TANPOPO_ADMIN_LISTEN_ADDR)",
   "cli.serve.err.invalid_role": "Invalid --role {{role}}; expected all, data-plane, or control-plane.",
   "cli.serve.err.invalid_drain": "Invalid drain timeout configuration. Check TANPOPO_DRAIN_TIMEOUT (0s to 300s).",
   "cli.serve.err.failed": "Failed to start Tanpopo server",

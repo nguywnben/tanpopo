@@ -17,6 +17,7 @@
   "cli.serve.short": "Запустить сервисы Tanpopo из единого бинарного файла",
   "cli.serve.flag.role": "Роль сервиса (all|data-plane|control-plane)",
   "cli.serve.flag.listen": "Адрес прослушивания HTTP (по умолчанию 127.0.0.1:8080)",
+  "cli.serve.flag.admin_listen": "Адрес прослушивания HTTP плоскости Admin (Плоскость 4); пустое значение оставляет Admin на --listen (TANPOPO_ADMIN_LISTEN_ADDR)",
   "cli.serve.err.invalid_role": "Некорректный --role {{role}}; ожидается all, data-plane или control-plane.",
   "cli.serve.err.invalid_drain": "Некорректный тайм-аут дренажа. Проверьте TANPOPO_DRAIN_TIMEOUT (от 0s до 300s).",
   "cli.serve.err.failed": "Не удалось запустить сервер Tanpopo",

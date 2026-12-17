@@ -36,11 +36,84 @@ import (
 // FEAT-060 before production exposure of these endpoints. No partial
 // step-up is faked here.
 
+// kekRingSkewError reports active cluster nodes that still load the
+// retiring KEK (BR-095-02/AC-095-03): retirement fails closed with 409
+// kek_ring_skew_detected identifying every skewed node.
+type kekRingSkewError struct {
+	KekID   string
+	NodeIDs []string
+}
+
+func (e *kekRingSkewError) Error() string {
+	return "kek ring skew: nodes still load retiring kek " + e.KekID + ": " + strings.Join(e.NodeIDs, ",")
+}
+
+// activeKEKSkewNodes lists every non-tombstoned node whose
+// heartbeat-reported loaded KEK ring still contains kekID. An
+// unparseable loaded set counts as skewed (fail-closed, SA Low-1):
+// the vault backstop stops retirement either way, but the named 409
+// must not silently miss a holder.
+func (s *Server) activeKEKSkewNodes(ctx context.Context, kekID string) ([]string, error) {
+	var skewed []string
+	err := s.withOperatorReadTx(ctx, func(q adminDBQuerier) error {
+		rows, qerr := q.QueryContext(ctx, s.rebind(`
+			SELECT node_id, loaded_kek_ids_json FROM cluster_nodes
+			WHERE state <> 'STOPPED_TOMBSTONED'
+			ORDER BY node_id ASC`))
+		if qerr != nil {
+			return qerr
+		}
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			var nodeID string
+			var raw any
+			if serr := rows.Scan(&nodeID, &raw); serr != nil {
+				return serr
+			}
+			var rawBytes []byte
+			switch v := raw.(type) {
+			case []byte:
+				rawBytes = v
+			case string:
+				rawBytes = []byte(v)
+			case nil:
+				continue
+			default:
+				return fmt.Errorf("unsupported loaded_kek_ids type %T", raw)
+			}
+			ids, parseOK := parseLoadedKEKIDsStrict(rawBytes)
+			if !parseOK {
+				skewed = append(skewed, nodeID)
+				continue
+			}
+			for _, id := range ids {
+				if id == kekID {
+					skewed = append(skewed, nodeID)
+					break
+				}
+			}
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, err
+	}
+	return skewed, nil
+}
+
 // writeVaultKEKError maps vault registry failures to canonical envelopes:
-// kek_has_active_dependents (409, canonical error catalog / BRULE-032),
-// cluster_nodes_not_converged (409, BR-059-03), crypto_shredded_irreversible
-// (410, BRULE-033), registry state/not-found, then a fail-closed 500.
+// kek_ring_skew_detected (409, BR-095-02), kek_has_active_dependents
+// (409, canonical error catalog / BRULE-032), cluster_nodes_not_converged
+// (409, BR-059-03), crypto_shredded_irreversible (410, BRULE-033),
+// registry state/not-found, then a fail-closed 500.
 func writeVaultKEKError(w http.ResponseWriter, r *http.Request, err error) {
+	var skewErr *kekRingSkewError
+	if errors.As(err, &skewErr) {
+		writeErrorEnvelope(w, r, http.StatusConflict, "kek_ring_skew_detected", "conflict_error",
+			"master KEK retirement blocked: active nodes still load the retiring KEK: "+strings.Join(skewErr.NodeIDs, ", "), false,
+			map[string]any{"kek_id": skewErr.KekID, "skewed_node_ids": skewErr.NodeIDs})
+		return
+	}
 	switch {
 	case errors.Is(err, vault.ErrKEKHasActiveDependents):
 		writeErrorEnvelope(w, r, http.StatusConflict, "kek_has_active_dependents", "conflict_error", "master KEK retirement blocked: an active dependent still wraps under it", false, nil)
@@ -97,6 +170,14 @@ func (s *Server) executeVaultKEKRetire(ctx context.Context, kekKeyID, changeRequ
 			}
 		}
 		return []string{}, nil
+	}
+	// BR-095-02 skew fence runs before the intent audit and before any
+	// vault-side scrub: a skewed ring rejects with the skewed node IDs
+	// and leaves registry + key material untouched (AC-095-03).
+	if skewed, serr := s.activeKEKSkewNodes(ctx, kekKeyID); serr != nil {
+		return nil, serr
+	} else if len(skewed) > 0 {
+		return nil, &kekRingSkewError{KekID: kekKeyID, NodeIDs: skewed}
 	}
 	if intentAudit != nil {
 		if err := intentAudit(); err != nil {

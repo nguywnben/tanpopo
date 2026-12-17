@@ -17,6 +17,7 @@
   "cli.serve.short": "รันบริการของ Tanpopo จากไบนารีเดียว",
   "cli.serve.flag.role": "บทบาทบริการ (all|data-plane|control-plane)",
   "cli.serve.flag.listen": "ที่อยู่รับฟัง HTTP (ค่าเริ่มต้น 127.0.0.1:8080)",
+  "cli.serve.flag.admin_listen": "ที่อยู่รับฟัง HTTP ของระนาบผู้ดูแล (ระนาบ 4); ว่างไว้จะให้ Admin อยู่บน --listen (TANPOPO_ADMIN_LISTEN_ADDR)",
   "cli.serve.err.invalid_role": "--role {{role}} ไม่ถูกต้อง ต้องเป็น all, data-plane หรือ control-plane",
   "cli.serve.err.invalid_drain": "ค่าหมดเวลาการระบายทราฟฟิกไม่ถูกต้อง กรุณาตรวจสอบ TANPOPO_DRAIN_TIMEOUT (0s ถึง 300s)",
   "cli.serve.err.failed": "ไม่สามารถเริ่มเซิร์ฟเวอร์ Tanpopo ได้",

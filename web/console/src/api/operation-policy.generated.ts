@@ -432,6 +432,10 @@ export const operationPolicy = {
     "csrf": false,
     "ifMatch": false
   },
+  "POST /admin/v1/ops/cluster-nodes/{nodeId}/maintenance": {
+    "csrf": true,
+    "ifMatch": false
+  },
   "POST /admin/v1/ops/backups": {
     "csrf": true,
     "ifMatch": false

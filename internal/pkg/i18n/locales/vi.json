@@ -17,6 +17,7 @@
   "cli.serve.short": "Chạy các dịch vụ Tanpopo từ tệp thực thi duy nhất",
   "cli.serve.flag.role": "Vai trò dịch vụ (all|data-plane|control-plane)",
   "cli.serve.flag.listen": "Địa chỉ lắng nghe HTTP (mặc định 127.0.0.1:8080)",
+  "cli.serve.flag.admin_listen": "Địa chỉ lắng nghe HTTP của mặt phẳng Admin (Mặt phẳng 4); để trống giữ Admin trên --listen (TANPOPO_ADMIN_LISTEN_ADDR)",
   "cli.serve.err.invalid_role": "Giá trị --role {{role}} không hợp lệ; chỉ nhận all, data-plane hoặc control-plane.",
   "cli.serve.err.invalid_drain": "Cấu hình thời gian xả kết nối không hợp lệ. Kiểm tra TANPOPO_DRAIN_TIMEOUT (từ 0s đến 300s).",
   "cli.serve.err.failed": "Không khởi động được máy chủ Tanpopo",

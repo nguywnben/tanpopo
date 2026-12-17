@@ -6,6 +6,8 @@ package main
 import (
 	"context"
 	"crypto/ed25519"
+	"crypto/sha256"
+	"crypto/subtle"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -39,6 +41,7 @@ import (
 	"github.com/nguywnben/tanpopo/internal/finops/ledger"
 	"github.com/nguywnben/tanpopo/internal/iam/auth"
 	"github.com/nguywnben/tanpopo/internal/iam/bootstrap"
+	"github.com/nguywnben/tanpopo/internal/iam/rbac"
 	"github.com/nguywnben/tanpopo/internal/iam/vkey"
 	"github.com/nguywnben/tanpopo/internal/ingress/a2a"
 	"github.com/nguywnben/tanpopo/internal/ingress/cache"
@@ -46,6 +49,7 @@ import (
 	"github.com/nguywnben/tanpopo/internal/ingress/mcp/approval"
 	mcphub "github.com/nguywnben/tanpopo/internal/ingress/mcp/hub"
 	"github.com/nguywnben/tanpopo/internal/pkg/i18n"
+	"github.com/nguywnben/tanpopo/internal/pkg/idgen"
 	"github.com/nguywnben/tanpopo/internal/provider/catalog"
 	"github.com/nguywnben/tanpopo/internal/ratelimit"
 	"github.com/nguywnben/tanpopo/internal/security/audit"
@@ -73,6 +77,9 @@ type serveRuntimeConfig struct {
 	HasMultiOrgOverride bool
 	MetricsListen       string
 	HasMetricsListen    bool
+	AdminListen         string
+	HasAdminListen      bool
+	OnAdminListen       func(adminAddr string)
 	OTLPEndpoint        string
 	OTLPAllowPrivateIP  bool
 	HasOTLPAllowPrivate bool
@@ -82,6 +89,7 @@ type serveRuntimeConfig struct {
 func newServeCommand(loc i18n.Locale) *cobra.Command {
 	role := "all"
 	listen := envOr("TANPOPO_LISTEN_ADDR", "127.0.0.1:8080")
+	adminListen := envOr("TANPOPO_ADMIN_LISTEN_ADDR", "")
 	metricsListen := envOr("TANPOPO_METRICS_LISTEN", "127.0.0.1:9090")
 	otlpEndpoint := envOr("TANPOPO_OTLP_ENDPOINT", os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"))
 	otlpAllowPrivateIP := parseEnvBool("TANPOPO_OTLP_ALLOW_PRIVATE_IP", false)
@@ -108,6 +116,8 @@ func newServeCommand(loc i18n.Locale) *cobra.Command {
 				HasMultiOrgOverride: cmd.Flags().Changed("multi-org"),
 				MetricsListen:       metricsListen,
 				HasMetricsListen:    cmd.Flags().Changed("metrics-listen"),
+				AdminListen:         adminListen,
+				HasAdminListen:      cmd.Flags().Changed("admin-listen"),
 				OTLPEndpoint:        otlpEndpoint,
 				OTLPAllowPrivateIP:  otlpAllowPrivateIP,
 				HasOTLPAllowPrivate: cmd.Flags().Changed("otlp-allow-private-ip"),
@@ -120,6 +130,7 @@ func newServeCommand(loc i18n.Locale) *cobra.Command {
 	}
 	cmd.Flags().StringVar(&role, "role", role, i18n.T(loc, "cli.serve.flag.role"))
 	cmd.Flags().StringVar(&listen, "listen", listen, i18n.T(loc, "cli.serve.flag.listen"))
+	cmd.Flags().StringVar(&adminListen, "admin-listen", adminListen, i18n.T(loc, "cli.serve.flag.admin_listen"))
 	cmd.Flags().StringVar(&metricsListen, "metrics-listen", metricsListen, i18n.T(loc, "cli.serve.flag.metrics_listen"))
 	cmd.Flags().StringVar(&otlpEndpoint, "otlp-endpoint", otlpEndpoint, i18n.T(loc, "cli.serve.flag.otlp_endpoint"))
 	cmd.Flags().BoolVar(&otlpAllowPrivateIP, "otlp-allow-private-ip", otlpAllowPrivateIP, i18n.T(loc, "cli.serve.flag.otlp_allow_private_ip"))
@@ -147,8 +158,24 @@ func serveWithConfig(ctx context.Context, role, listen string, cfg serveRuntimeC
 		return err
 	}
 	defer func() { serveErr = errors.Join(serveErr, closeRuntime()) }()
+	// TP-IMP-0056/FEAT-098: physical --admin-listen isolation. The admin
+	// listener binds BEFORE the workload listener serves anything; a
+	// bind failure exits non-zero with zero workload packets accepted
+	// and never falls back to single-socket Admin exposure (AC-098-03).
+	adminListenAddr := resolvedAdminListen(cfg)
+	splitPlanes := adminListenAddr != ""
+	var adminListener net.Listener
+	if splitPlanes {
+		adminListener, err = net.Listen("tcp", adminListenAddr)
+		if err != nil {
+			return fmt.Errorf("listen admin on %s: %w", adminListenAddr, err)
+		}
+	}
 	listener, err := net.Listen("tcp", listen)
 	if err != nil {
+		if adminListener != nil {
+			_ = adminListener.Close()
+		}
 		return fmt.Errorf("listen on %s: %w", listen, err)
 	}
 	metricsListen := strings.TrimSpace(cfg.MetricsListen)
@@ -164,6 +191,9 @@ func serveWithConfig(ctx context.Context, role, listen string, cfg serveRuntimeC
 		metricsListener, err = net.Listen("tcp", metricsListen)
 		if err != nil {
 			_ = listener.Close()
+			if adminListener != nil {
+				_ = adminListener.Close()
+			}
 			return fmt.Errorf("listen internal metrics on %s: %w", metricsListen, err)
 		}
 		metricsAddr = metricsListener.Addr().String()
@@ -175,16 +205,34 @@ func serveWithConfig(ctx context.Context, role, listen string, cfg serveRuntimeC
 			IdleTimeout:       90 * time.Second,
 		}
 	}
+	mainHandler := handler
+	var adminServer *http.Server
+	if splitPlanes {
+		mainHandler = workloadPlaneGuard(handler)
+		adminServer = &http.Server{
+			Handler:           adminPlaneGuard(handler),
+			ReadHeaderTimeout: 10 * time.Second,
+			IdleTimeout:       90 * time.Second,
+		}
+	}
 	server := &http.Server{
-		Handler:           handler,
+		Handler:           mainHandler,
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       90 * time.Second,
 	}
 	if cfg.OnListen != nil {
 		cfg.OnListen(listener.Addr().String(), metricsAddr)
 	}
+	if cfg.OnAdminListen != nil && adminListener != nil {
+		cfg.OnAdminListen(adminListener.Addr().String())
+	}
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(listener) }()
+	var adminDone chan error
+	if adminServer != nil {
+		adminDone = make(chan error, 1)
+		go func() { adminDone <- adminServer.Serve(adminListener) }()
+	}
 	if metricsServer != nil {
 		go func() {
 			if mErr := metricsServer.Serve(metricsListener); mErr != nil && !errors.Is(mErr, http.ErrServerClosed) {
@@ -200,18 +248,29 @@ func serveWithConfig(ctx context.Context, role, listen string, cfg serveRuntimeC
 			timer := time.NewTimer(preStopWait)
 			<-timer.C
 		}
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), drainTimeout)
-		defer cancel()
 		var shutdownErr error
-		if metricsServer != nil {
-			if mErr := metricsServer.Shutdown(shutdownCtx); mErr != nil {
-				_ = metricsServer.Close()
-				shutdownErr = errors.Join(shutdownErr, mErr)
+		// Ordered multi-listener drain (BR-098-02): workload listener
+		// completes first, then --admin-listen, then --metrics-listen,
+		// each with its own fresh drain budget so the first server
+		// cannot starve the rest of the shutdown window.
+		// The STOPPED_TOMBSTONED row write happens in runtime cleanup.
+		shutdownOne := func(srv *http.Server) {
+			shutdownCtx, cancel := context.WithTimeout(context.Background(), drainTimeout)
+			defer cancel()
+			if err := srv.Shutdown(shutdownCtx); err != nil {
+				_ = srv.Close()
+				shutdownErr = errors.Join(shutdownErr, err)
 			}
 		}
-		if err := server.Shutdown(shutdownCtx); err != nil {
-			_ = server.Close()
-			return errors.Join(shutdownErr, err)
+		shutdownOne(server)
+		if adminServer != nil {
+			shutdownOne(adminServer)
+			if aErr := <-adminDone; aErr != nil && !errors.Is(aErr, http.ErrServerClosed) {
+				shutdownErr = errors.Join(shutdownErr, aErr)
+			}
+		}
+		if metricsServer != nil {
+			shutdownOne(metricsServer)
 		}
 		err := <-done
 		if errors.Is(err, http.ErrServerClosed) {
@@ -219,6 +278,9 @@ func serveWithConfig(ctx context.Context, role, listen string, cfg serveRuntimeC
 		}
 		return errors.Join(shutdownErr, err)
 	case err := <-done:
+		if adminServer != nil {
+			_ = adminServer.Close()
+		}
 		if metricsServer != nil {
 			_ = metricsServer.Close()
 		}
@@ -227,6 +289,59 @@ func serveWithConfig(ctx context.Context, role, listen string, cfg serveRuntimeC
 		}
 		return err
 	}
+}
+
+// resolvedAdminListen applies flag-over-env precedence identically in
+// serve and in the cluster heartbeat inventory (doctor parity, FND-019).
+func resolvedAdminListen(cfg serveRuntimeConfig) string {
+	if cfg.HasAdminListen {
+		return strings.TrimSpace(cfg.AdminListen)
+	}
+	return envOr("TANPOPO_ADMIN_LISTEN_ADDR", "")
+}
+
+// isWorkloadPlanePath reports Data Plane / workload mounts. In split
+// mode these paths are unmounted (bare 404) on --admin-listen.
+func isWorkloadPlanePath(p string) bool {
+	if p == "/metrics" || p == "/native" || p == "/mcp" || p == "/v1" || p == "/a2a" {
+		return true
+	}
+	for _, prefix := range []string{"/v1/", "/native/", "/a2a/", "/.well-known/"} {
+		if strings.HasPrefix(p, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// isSharedPlanePath reports liveness mounts served on both planes.
+func isSharedPlanePath(p string) bool {
+	return p == "/healthz" || p == "/readyz"
+}
+
+// workloadPlaneGuard mounts only workload + shared paths on --listen;
+// Admin plane paths and the Web Console SPA return bare 404 with zero
+// disclosure headers (BR-098-01 zero-disclosure boundary).
+func workloadPlaneGuard(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if isWorkloadPlanePath(r.URL.Path) || isSharedPlanePath(r.URL.Path) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		http.NotFound(w, r)
+	})
+}
+
+// adminPlaneGuard mounts only Plane 4 (Admin API, console, shared
+// liveness) on --admin-listen; workload paths return bare 404.
+func adminPlaneGuard(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if isWorkloadPlanePath(r.URL.Path) && !isSharedPlanePath(r.URL.Path) {
+			http.NotFound(w, r)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 const defaultDrainTimeout = 90 * time.Second
@@ -608,8 +723,12 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 			}
 			if clusterNodesDone != nil {
 				<-clusterNodesDone
+				// TP-IMP-0056/FND-014: graceful exit tombstones the row
+				// (LC-21 MAINTENANCE_DRAINING -> STOPPED_TOMBSTONED);
+				// the row is retained for truthful topology history
+				// and is never deleted on shutdown.
 				delCtx, delCancel := context.WithTimeout(context.Background(), 2*time.Second)
-				_, _ = db.ExecContext(delCtx, port.Rebind(dialect, `DELETE FROM cluster_nodes WHERE node_id = ?`), nodeID)
+				_, _ = db.ExecContext(delCtx, port.Rebind(dialect, `UPDATE cluster_nodes SET state = 'STOPPED_TOMBSTONED', active_streams = 0, stopped_at_ms = ? WHERE node_id = ?`), time.Now().UTC().UnixMilli(), nodeID)
 				delCancel()
 			}
 			<-watcherDone
@@ -928,9 +1047,16 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 		defer cancel()
 		isDraining := draining != nil && draining.Load()
 		if isDraining || ctx.Err() != nil || store.Ping(checkCtx) != nil || vaultStore.CheckServingReady(checkCtx) != nil || (witnessVerifier != nil && witnessVerifier.CheckServingReady(checkCtx) != nil) || snaps.CheckServingReady() != nil || (clusterSync != nil && clusterSync.CheckServingReady() != nil) || (dataServerReady != nil && dataServerReady(checkCtx) != nil) {
+			status := "not_ready"
+			if isDraining {
+				// Stage-1 drain fence (LC-21/RR-020): readiness flips to
+				// draining immediately while the workload listener
+				// stays open through the preStop wait.
+				status = "draining"
+			}
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusServiceUnavailable)
-			_ = json.NewEncoder(w).Encode(map[string]string{"status": "not_ready"})
+			_ = json.NewEncoder(w).Encode(map[string]string{"status": status})
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -1103,6 +1229,23 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 				}
 			}
 		}
+		var valkeyPinger func(context.Context) error
+		if vkClient != nil {
+			valkeyPinger = vkClient.Ping
+		}
+		if err := validateAdminServiceToken(os.Getenv("TANPOPO_ADMIN_TOKEN")); err != nil {
+			cleanup()
+			return nil, nil, nil, err
+		}
+		minDataPlaneNodes := 1
+		if rawMinDP := strings.TrimSpace(os.Getenv("TANPOPO_MIN_DATAPLANE_NODES")); rawMinDP != "" {
+			parsedMinDP, perr := strconv.Atoi(rawMinDP)
+			if perr != nil || parsedMinDP < 1 {
+				cleanup()
+				return nil, nil, nil, fmt.Errorf("invalid TANPOPO_MIN_DATAPLANE_NODES %q: must be an integer >= 1", rawMinDP)
+			}
+			minDataPlaneNodes = parsedMinDP
+		}
 		adminServer, err := adminhttp.NewServer(adminhttp.ServerConfig{
 			Store: store, DB: db, Bootstrap: bootstrapManager, Auth: authService, VKeys: vkeys, Ledgers: ledgerService,
 			Vault: vaultStore, Witness: witnessVerifier, WitnessSigner: witnessSigner, Snapshots: snaps, KillSwitch: killSwitch, Catalog: catalogRepo,
@@ -1123,6 +1266,13 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 			OfflineMode: offlineMode, MultiOrgDisabled: multiOrgDisabled,
 			TrustedProxyCIDRs: parseEnvCSV("TANPOPO_TRUSTED_PROXY_CIDRS"),
 			Version:           version,
+			// TP-IMP-0056/FND-012: wire the static Admin service token
+			// verifier so remote CLI (TANPOPO_ADMIN_TOKEN) bearer calls
+			// authenticate against a real server; unset fails closed.
+			TokenVerifier:     staticAdminTokenVerifier(strings.TrimSpace(os.Getenv("TANPOPO_ADMIN_TOKEN"))),
+			MinDataPlaneNodes: minDataPlaneNodes,
+			ValkeyPinger:      valkeyPinger,
+			DataPlaneHandler:  dataPlaneHandlerForRole(role, dataServer),
 		})
 		if err != nil {
 			cleanup()
@@ -1134,7 +1284,13 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 		mux.Handle("/admin/v1/", withTelemetryRequestLogger(adminServer, telemetryPipeline, "admin_api", "admin_request"))
 		mux.Handle("/", webui.Handler())
 	}
-	clusterNodesDone = startClusterNodeHeartbeat(runtimeCtx, db, dialect, nodeID, role, listen, isPostgres, sqliteDBPath, snaps, clusterSync, vaultStore, dataServerReady)
+	clusterNodesDone = startClusterNodeHeartbeat(runtimeCtx, db, dialect, nodeID, role, listen, isPostgres, sqliteDBPath, snaps, clusterSync, vaultStore, dataServerReady, resolvedAdminListen(runtimeCfg), vkClient, auditLog, draining, func() int64 {
+		if telemetryPipeline == nil || telemetryPipeline.Ring == nil {
+			return 0
+		}
+		_, _, dropped := telemetryPipeline.Ring.BufferStats()
+		return dropped
+	})
 	var metricsHandler http.Handler
 	if telemetryPipeline != nil && telemetryPipeline.Metrics != nil {
 		metricsHandler = telemetryPipeline.Metrics
@@ -1449,6 +1605,59 @@ func writeWitnessAppliedSeq(path string, seq int64) error {
 	return os.Rename(tmp, path)
 }
 
+// minAdminServiceTokenLen is the startup strength floor for the static
+// Admin service token (SA Medium-1): a set-but-short operator token
+// fails boot instead of offering a brute-forceable OPERATOR credential.
+const minAdminServiceTokenLen = 32
+
+func validateAdminServiceToken(raw string) error {
+	token := strings.TrimSpace(raw)
+	if token == "" {
+		return nil
+	}
+	if len(token) < minAdminServiceTokenLen {
+		return fmt.Errorf("TANPOPO_ADMIN_TOKEN must be at least %d characters when set", minAdminServiceTokenLen)
+	}
+	return nil
+}
+
+// staticAdminTokenVerifier wires ServerConfig.TokenVerifier for the
+// documented TANPOPO_ADMIN_TOKEN remote-CLI credential (FND-012/DEF-004).
+// Unset token disables bearer auth entirely (fail-closed: the Admin
+// server rejects every bearer attempt). Comparison runs over SHA-256
+// digests in constant time; the raw token is never logged. Scoped
+// service accounts / PATs (FEAT-065) supersede this static verifier.
+func staticAdminTokenVerifier(configured string) adminhttp.BearerTokenVerifier {
+	if configured == "" {
+		return nil
+	}
+	configuredDigest := sha256.Sum256([]byte(configured))
+	return func(_ context.Context, rawToken string) (*rbac.Actor, *adminhttp.SessionMetadata, error) {
+		candidate := sha256.Sum256([]byte(rawToken))
+		if subtle.ConstantTimeCompare(candidate[:], configuredDigest[:]) != 1 {
+			return nil, nil, rbac.ErrUnauthenticated
+		}
+		return &rbac.Actor{
+			PrincipalID:     "svc_admin_token",
+			CredentialPlane: rbac.CredentialPlaneAdminService,
+			Bindings: []rbac.RoleBinding{{
+				ScopeType: rbac.ScopeInstance,
+				RoleName:  rbac.RoleOperator,
+			}},
+		}, nil, nil
+	}
+}
+
+// dataPlaneHandlerForRole exposes the in-process Data Plane handler to
+// the Playground dispatch bridge only on nodes that serve data plane
+// traffic; control-plane-only nodes answer dispatch with 503.
+func dataPlaneHandlerForRole(role string, dataServer *ingresshttp.Server) http.Handler {
+	if dataServer == nil || role == "control-plane" {
+		return nil
+	}
+	return dataServer
+}
+
 func resolveRuntimeNodeID() string {
 	if nodeID := strings.TrimSpace(os.Getenv("TANPOPO_NODE_ID")); nodeID != "" {
 		return nodeID
@@ -1576,6 +1785,11 @@ func startClusterNodeHeartbeat(
 	clusterSync *snapshot.ClusterSync,
 	vaultStore *vault.Store,
 	dataServerReady func(context.Context) error,
+	adminListen string,
+	vkClient *vkcluster.Client,
+	auditLog port.AuditSink,
+	draining *atomic.Bool,
+	droppedSpans func() int64,
 ) chan struct{} {
 	done := make(chan struct{})
 	if db == nil {
@@ -1593,6 +1807,28 @@ func startClusterNodeHeartbeat(
 			interval = d
 		}
 	}
+	var lastValkeyOKMs int64
+	prevValkeyStatus := ""
+	prevDraining := false
+	emitValkeyTransition := func(ctx context.Context, from, to string) {
+		if auditLog == nil || from == "" || from == to {
+			return
+		}
+		eventType := "cluster.valkey_recovered"
+		if to == "DEGRADED_LOCAL_FALLBACK" || to == "DEGRADED_SQL_FALLBACK" || to == "DISCONNECTED" {
+			eventType = "cluster.valkey_fallback"
+		}
+		metadata, _ := json.Marshal(map[string]any{"node_id": nodeID, "from_status": from, "to_status": to})
+		auditCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+		_ = auditLog.Append(auditCtx, port.AuditEvent{
+			ID: idgenAuditID(), CreatedAtMs: time.Now().UTC().UnixMilli(),
+			ActorKind: "SYSTEM", ActorID: nodeID,
+			EntryPoint: port.AuditEntryPointSystemReaper,
+			EventType:  eventType, TargetType: "cluster_node", TargetID: nodeID,
+			MetadataJSON: string(metadata),
+		})
+	}
 	upsert := func(opCtx context.Context) {
 		hbCtx, cancel := context.WithTimeout(opCtx, 2*time.Second)
 		defer cancel()
@@ -1608,15 +1844,61 @@ func startClusterNodeHeartbeat(
 				snapAgeMs = age.Milliseconds()
 			}
 		}
-		health := "ok"
+		serving := true
 		if snaps == nil || snaps.CheckServingReady() != nil {
-			health = "unhealthy"
+			serving = false
 		} else if clusterSync != nil && clusterSync.CheckServingReady() != nil {
-			health = "unhealthy"
+			serving = false
 		} else if vaultStore == nil || vaultStore.CheckServingReady(hbCtx) != nil {
-			health = "unhealthy"
+			serving = false
 		} else if dataServerReady != nil && dataServerReady(hbCtx) != nil {
+			serving = false
+		}
+		health := "ok"
+		state := "READY_SERVING"
+		if !serving {
 			health = "unhealthy"
+			state = "DEGRADED"
+		}
+		// Valkey posture (FND-014/PG-007): ping each tick; failure
+		// engages the node-local memory fallback, surfaced truthfully
+		// instead of false-green. Checkpoint lag is time since the
+		// last successful ping (0 while healthy).
+		valkeyStatus := "DISABLED_STANDALONE"
+		var valkeyLagMs int64
+		if vkClient != nil {
+			pingCtx, pingCancel := context.WithTimeout(opCtx, time.Second)
+			pingErr := vkClient.Ping(pingCtx)
+			pingCancel()
+			if pingErr == nil {
+				valkeyStatus = "HEALTHY"
+				lastValkeyOKMs = time.Now().UTC().UnixMilli()
+			} else {
+				valkeyStatus = "DEGRADED_LOCAL_FALLBACK"
+				if lastValkeyOKMs > 0 {
+					valkeyLagMs = time.Now().UTC().UnixMilli() - lastValkeyOKMs
+				}
+				emitValkeyTransition(opCtx, prevValkeyStatus, valkeyStatus)
+			}
+			if valkeyStatus == "HEALTHY" && prevValkeyStatus != "" && prevValkeyStatus != "HEALTHY" {
+				emitValkeyTransition(opCtx, prevValkeyStatus, valkeyStatus)
+			}
+			prevValkeyStatus = valkeyStatus
+		}
+		nowDraining := draining != nil && draining.Load()
+		if nowDraining && !prevDraining {
+			// Stage-1 drain fence (LC-21): flip to
+			// MAINTENANCE_DRAINING while workload streams finish;
+			// cleanup writes the terminal tombstone afterwards.
+			_, _ = db.ExecContext(hbCtx, port.Rebind(dialect, `UPDATE cluster_nodes SET state = 'MAINTENANCE_DRAINING' WHERE node_id = ? AND state IN ('READY_SERVING', 'DEGRADED')`), nodeID)
+		}
+		prevDraining = nowDraining
+		if nowDraining {
+			state = "MAINTENANCE_DRAINING"
+		}
+		var otlpDropped int64
+		if droppedSpans != nil {
+			otlpDropped = droppedSpans()
 		}
 		var walBytes int64
 		if !isPostgres && sqliteDBPath != "" {
@@ -1633,27 +1915,53 @@ func startClusterNodeHeartbeat(
 			}
 		}
 		nowMs := time.Now().UTC().UnixMilli()
+		var adminListenArg any
+		if strings.TrimSpace(adminListen) != "" {
+			adminListenArg = strings.TrimSpace(adminListen)
+		}
+		// State precedence (CR Critical): a locally signaled drain
+		// (excluded.state = MAINTENANCE_DRAINING) always wins; an
+		// externally set MAINTENANCE_DRAINING (Admin maintenance API)
+		// is preserved across heartbeat ticks until cleared through
+		// the API, which writes READY_SERVING back. STOPPED_TOMBSTONED
+		// stays terminal within the same incarnation (started_at_ms).
 		query := port.Rebind(dialect, `
 			INSERT INTO cluster_nodes (
-				node_id, role, listen_addr, config_epoch, snapshot_age_ms,
-				health, storage_engine, wal_bytes, loaded_kek_ids_json,
-				last_heartbeat_ms, started_at_ms
-			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+				node_id, role, state, listen_addr, admin_listen_addr, config_epoch, snapshot_age_ms,
+				health, storage_engine, wal_bytes, loaded_kek_ids_json, valkey_status,
+				valkey_checkpoint_lag_ms, otlp_dropped_spans, last_heartbeat_ms, started_at_ms
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT(node_id) DO UPDATE SET
 				role = excluded.role,
+				state = CASE
+					WHEN cluster_nodes.state = 'STOPPED_TOMBSTONED' AND cluster_nodes.started_at_ms = excluded.started_at_ms
+					THEN cluster_nodes.state
+					WHEN cluster_nodes.state = 'MAINTENANCE_DRAINING' AND excluded.state <> 'MAINTENANCE_DRAINING'
+					THEN 'MAINTENANCE_DRAINING'
+					ELSE excluded.state
+				END,
 				listen_addr = excluded.listen_addr,
+				admin_listen_addr = excluded.admin_listen_addr,
 				config_epoch = excluded.config_epoch,
 				snapshot_age_ms = excluded.snapshot_age_ms,
 				health = excluded.health,
 				storage_engine = excluded.storage_engine,
 				wal_bytes = excluded.wal_bytes,
 				loaded_kek_ids_json = excluded.loaded_kek_ids_json,
-				last_heartbeat_ms = excluded.last_heartbeat_ms
+				valkey_status = excluded.valkey_status,
+				valkey_checkpoint_lag_ms = excluded.valkey_checkpoint_lag_ms,
+				otlp_dropped_spans = excluded.otlp_dropped_spans,
+				last_heartbeat_ms = excluded.last_heartbeat_ms,
+				stopped_at_ms = CASE
+					WHEN cluster_nodes.state = 'STOPPED_TOMBSTONED' AND cluster_nodes.started_at_ms = excluded.started_at_ms
+					THEN cluster_nodes.stopped_at_ms
+					ELSE NULL
+				END
 		`)
 		if _, err := db.ExecContext(hbCtx, query,
-			nodeID, role, listen, configEpoch, snapAgeMs,
-			health, storageEngine, walBytes, kekIDsJSON,
-			nowMs, startedAtMs,
+			nodeID, role, state, listen, adminListenArg, configEpoch, snapAgeMs,
+			health, storageEngine, walBytes, kekIDsJSON, valkeyStatus,
+			valkeyLagMs, otlpDropped, nowMs, startedAtMs,
 		); err != nil && !errors.Is(err, context.Canceled) {
 			slog.Warn("cluster_nodes heartbeat upsert failed", "node_id", nodeID, "error", err)
 		}
@@ -1675,4 +1983,12 @@ func startClusterNodeHeartbeat(
 		}
 	}()
 	return done
+}
+
+func idgenAuditID() string {
+	id, err := idgen.New(idgen.PrefixAudit)
+	if err != nil {
+		return "audit_cluster_node"
+	}
+	return id
 }

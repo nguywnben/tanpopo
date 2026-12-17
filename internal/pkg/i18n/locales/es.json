@@ -17,6 +17,7 @@
   "cli.serve.short": "Ejecutar los servicios de Tanpopo desde el binario unificado",
   "cli.serve.flag.role": "Rol del servicio (all|data-plane|control-plane)",
   "cli.serve.flag.listen": "Dirección HTTP de escucha (predeterminado 127.0.0.1:8080)",
+  "cli.serve.flag.admin_listen": "Dirección de escucha HTTP del plano de administración (Plano 4); vacío mantiene Admin en --listen (TANPOPO_ADMIN_LISTEN_ADDR)",
   "cli.serve.err.invalid_role": "--role no válido {{role}}; se esperaba all, data-plane o control-plane.",
   "cli.serve.err.invalid_drain": "Configuración de tiempo de drenaje no válida. Revisa TANPOPO_DRAIN_TIMEOUT (0s a 300s).",
   "cli.serve.err.failed": "No se pudo iniciar el servidor Tanpopo",

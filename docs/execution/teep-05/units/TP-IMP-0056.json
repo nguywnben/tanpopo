@@ -24,26 +24,65 @@
     "TP-IMP-0053",
     "TP-IMP-0055"
   ],
-  "lifecycle_state": "AUTHORIZED_BLOCKED_ON_DEPS",
-  "attempt": 0,
-  "multica_issue_key": null,
-  "multica_issue_id": null,
-  "slice_branch": null,
-  "slice_pr_number": null,
-  "starting_checkpoint_sha": null,
-  "implementation_sha": null,
-  "qualified_sha": null,
-  "implementer_agent_id": null,
+  "lifecycle_state": "TECHNICALLY_ACCEPTED_DELEGATED",
+  "attempt": 1,
+  "multica_issue_key": "PAND-94",
+  "multica_issue_id": "01a2735e-a9d3-723e-8c83-afd4df2aa6e4",
+  "slice_branch": "pand-tp-imp-0056",
+  "slice_pr_number": 61,
+  "starting_checkpoint_sha": "b1b803943f1b3466f489b3e6c9f341fa88f43908",
+  "implementation_sha": "b37c6ff04090a579929068e6303d6aaa9ad9f996",
+  "qualified_sha": "b37c6ff04090a579929068e6303d6aaa9ad9f996",
+  "implementer_agent_id": "4e5d6e08-6e28-4c49-b17a-c10a8b58fb96",
   "writer_grant_id": null,
-  "verification_status": "NOT_STARTED",
-  "verification_evidence": [],
-  "independent_review_ids": [],
-  "path_refinements": [],
+  "verification_status": "PASS",
+  "verification_evidence": [
+    {
+      "kind": "QA_VERIFICATION",
+      "verdict": "PASS",
+      "reviewed_sha": "b37c6ff04090a579929068e6303d6aaa9ad9f996",
+      "reviewer_agent_id": "68a835d6-e39f-4869-8190-bf9146aea8a0",
+      "multica_issue_key": "PAND-94",
+      "multica_comment_id": "01a27f07-38a8-7db1-9feb-1fb37a9413a9",
+      "verdict_sha256": "fa4a3f777e80705bdda3fb0537c5c8e9f3ada283f2341d2519a574099b678324"
+    }
+  ],
+  "independent_review_ids": [
+    "REV-TP-IMP-0056-CR",
+    "REV-TP-IMP-0056-SA"
+  ],
+  "path_refinements": [
+    {
+      "unit_id": "TP-IMP-0056",
+      "approved_by": "Tech Lead",
+      "reason": "FND-014 tombstone retention makes STOPPED_TOMBSTONED rows permanent history; vault clusterKEKConvergence must scope its fence to active LC-21 states (READY_SERVING/DEGRADED/MAINTENANCE_DRAINING) or retained tombstones block KEK retirement forever (BR-095-02/AC-095-03). No staleness exemption among active rows; existing vault convergence tests pass unchanged.",
+      "paths": [
+        "internal/security/vault/registry.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0056",
+      "approved_by": "Tech Lead",
+      "reason": "--admin-listen flag help (cli.serve.flag.admin_listen) must exist in all 15 embedded Go i18n catalogs: internal/pkg/i18n TestAllEmbeddedCatalogsCompleteAndParity requires complete key parity. Flag itself lives in owned cmd/tanpopo/serve.go.",
+      "paths": [
+        "internal/pkg/i18n/locales/"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0056",
+      "approved_by": "Tech Lead",
+      "reason": "Test siblings of owned cmd/tanpopo/serve.go: serve_test.go tombstone assertion update (FND-014) and new serve_adminlisten_test.go split-listener/token-verifier integration tests. The serve.go file target does not prefix-attribute sibling _test.go files.",
+      "paths": [
+        "cmd/tanpopo/serve_test.go",
+        "cmd/tanpopo/serve_adminlisten_test.go"
+      ]
+    }
+  ],
   "migration_refinements": [],
   "blocker_or_failure": null,
-  "acceptance_authority": null,
-  "accepted_by_role": null,
-  "accepted_comment_id": null,
+  "acceptance_authority": "DELEGATED_ENGINEERING_TEAM_DEC_105",
+  "accepted_by_role": "Tech Lead",
+  "accepted_comment_id": "01a27f58-0d22-728a-a998-1d7b43f764c8",
   "founder_final_acceptance": false,
   "w6_production_runtime_certified": false,
   "feature_count": 3,

@@ -17,6 +17,7 @@
   "cli.serve.short": "Tanpopo-Dienste aus der zentralen Binärdatei starten",
   "cli.serve.flag.role": "Dienstrolle (all|data-plane|control-plane)",
   "cli.serve.flag.listen": "HTTP-Listen-Adresse (Standard 127.0.0.1:8080)",
+  "cli.serve.flag.admin_listen": "HTTP-Listen-Adresse der Admin-Ebene (Plane 4); leer belässt Admin auf --listen (TANPOPO_ADMIN_LISTEN_ADDR)",
   "cli.serve.err.invalid_role": "Ungültiges --role {{role}}; erwartet wird all, data-plane oder control-plane.",
   "cli.serve.err.invalid_drain": "Ungültiges Drain-Timeout. Prüfen Sie TANPOPO_DRAIN_TIMEOUT (0s bis 300s).",
   "cli.serve.err.failed": "Tanpopo-Server konnte nicht gestartet werden",

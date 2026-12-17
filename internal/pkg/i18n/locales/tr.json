@@ -17,6 +17,7 @@
   "cli.serve.short": "Tek ikili dosyadan Tanpopo hizmetlerini çalıştır",
   "cli.serve.flag.role": "Hizmet rolü (all|data-plane|control-plane)",
   "cli.serve.flag.listen": "HTTP dinleme adresi (varsayılan 127.0.0.1:8080)",
+  "cli.serve.flag.admin_listen": "Yönetim Düzlemi (Düzlem 4) HTTP dinleme adresi; boş bırakılırsa Yönetim --listen üzerinde kalır (TANPOPO_ADMIN_LISTEN_ADDR)",
   "cli.serve.err.invalid_role": "Geçersiz --role {{role}}; all, data-plane veya control-plane bekleniyor.",
   "cli.serve.err.invalid_drain": "Geçersiz boşaltma zaman aşımı yapılandırması. TANPOPO_DRAIN_TIMEOUT (0s ile 300s arası) değerini kontrol edin.",
   "cli.serve.err.failed": "Tanpopo sunucusu başlatılamadı",

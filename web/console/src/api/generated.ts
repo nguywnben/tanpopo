@@ -1507,6 +1507,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/ops/cluster-nodes/{nodeId}/maintenance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Place cluster node into MAINTENANCE_DRAINING or clear it back to READY_SERVING (LC-21, FND-014; TP-IMP-0056) */
+        post: operations["setClusterNodeMaintenanceMode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/ops/backups": {
         parameters: {
             query?: never;
@@ -6382,13 +6399,13 @@ export interface operations {
             content: {
                 "application/json": {
                     /** @enum {string} */
-                    check_kind: "VIRTUAL_KEY" | "CONNECTION" | "ROUTE";
-                    target_id: string;
+                    check_kind?: "VIRTUAL_KEY" | "CONNECTION" | "ROUTE";
+                    target_id?: string;
                 };
             };
         };
         responses: {
-            /** @description Smoke diagnostic result */
+            /** @description Smoke diagnostic result (hermetic subsystem probe plus optional targeted check; TP-IMP-0056/FND-006) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6396,6 +6413,9 @@ export interface operations {
                 content: {
                     "application/json": {
                         passed: boolean;
+                        /** @enum {string} */
+                        overall?: "PASS" | "FAIL";
+                        duration_ms?: number;
                         checks: Record<string, never>[];
                     };
                 };
@@ -6421,13 +6441,22 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Redacted tar.gz diagnostic bundle */
+            /** @description Redacted tar.gz diagnostic bundle (OPERATOR only; canary-scanned, <= 25 MiB; TP-IMP-0056/FND-006) */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/gzip": string;
+                };
+            };
+            /** @description Operator role required (ORG_OWNER bundles are strictly org-scoped; system internals require OPERATOR) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
                 };
             };
         };
@@ -6449,6 +6478,15 @@ export interface operations {
                 content: {
                     "application/json": {
                         current_epoch: number;
+                        /**
+                         * @description Truthful quorum rollup (TP-IMP-0056/FND-014): CRITICAL_NO_DATAPLANE when 0 live Data Plane nodes, DEGRADED below min_dataplane_nodes or on Valkey/OTLP degradation
+                         * @enum {string}
+                         */
+                        overall_status?: "HEALTHY" | "DEGRADED" | "CRITICAL_NO_DATAPLANE";
+                        live_dp_count?: number;
+                        min_dataplane_nodes?: number;
+                        /** @enum {string} */
+                        valkey_status?: "DISABLED_STANDALONE" | "HEALTHY" | "DEGRADED_LOCAL_FALLBACK" | "DEGRADED_SQL_FALLBACK" | "DISCONNECTED";
                         /** @enum {string} */
                         storage_engine: "sqlite_wal" | "postgres";
                         /** @description True on Linux with verified /dev/shm tmpfs and swap disabled; on macOS with OS-encrypted swap; and on Windows when NtfsEncryptPagingFile=1 was applied before the current boot. macOS and Windows use in-memory SQLite snapshots. */
@@ -6458,15 +6496,88 @@ export interface operations {
                         nodes: {
                             id?: string;
                             role?: string;
+                            /**
+                             * @description LC-21 lifecycle state; STOPPED_TOMBSTONED rows are retained, never deleted (FND-014)
+                             * @enum {string}
+                             */
+                            state?: "PREFLIGHT" | "READY_SERVING" | "WAN_PARTITIONED_AUTONOMOUS" | "RECONCILING" | "DEGRADED" | "MAINTENANCE_DRAINING" | "STOPPED_TOMBSTONED" | "STALE_LOST";
                             listen_addr?: string;
+                            admin_listen_addr?: string;
                             config_epoch?: number;
                             snapshot_age_ms?: number;
                             health?: string;
+                            /** @enum {string} */
+                            valkey_status?: "DISABLED_STANDALONE" | "HEALTHY" | "DEGRADED_LOCAL_FALLBACK" | "DEGRADED_SQL_FALLBACK" | "DISCONNECTED";
+                            valkey_checkpoint_lag_ms?: number;
+                            otlp_dropped_spans?: number;
+                            active_streams?: number;
+                            loaded_kek_ids?: string[];
                             wal_bytes: number;
                             last_heartbeat_ms?: number;
+                            started_at_ms?: number;
+                            stopped_at_ms?: number | null;
                             stale?: boolean;
                         }[];
                     };
+                };
+            };
+        };
+    };
+    setClusterNodeMaintenanceMode: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                nodeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description true enters MAINTENANCE_DRAINING; false returns a draining node to READY_SERVING. STOPPED_TOMBSTONED is terminal and never resurrectable. */
+                    draining: boolean;
+                    /**
+                     * @description Explicitly allow draining the last live Data Plane node (otherwise 409 quorum_would_drop_to_zero)
+                     * @default false
+                     */
+                    force_maintenance_outage?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Maintenance state updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok: boolean;
+                        node_id: string;
+                        state: string;
+                    };
+                };
+            };
+            /** @description resource_not_found — unknown node_id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description quorum_would_drop_to_zero or terminal-state conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
                 };
             };
         };

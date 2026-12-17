@@ -17,6 +17,7 @@
   "cli.serve.short": "Jalankan layanan Tanpopo dari biner tunggal",
   "cli.serve.flag.role": "Peran layanan (all|data-plane|control-plane)",
   "cli.serve.flag.listen": "Alamat listen HTTP (bawaan 127.0.0.1:8080)",
+  "cli.serve.flag.admin_listen": "Alamat dengar HTTP bidang Admin (Bidang 4); kosong menjaga Admin di --listen (TANPOPO_ADMIN_LISTEN_ADDR)",
   "cli.serve.err.invalid_role": "--role tidak valid {{role}}; pilih all, data-plane, atau control-plane.",
   "cli.serve.err.invalid_drain": "Konfigurasi batas waktu drain tidak valid. Periksa TANPOPO_DRAIN_TIMEOUT (0s hingga 300s).",
   "cli.serve.err.failed": "Gagal memulai server Tanpopo",

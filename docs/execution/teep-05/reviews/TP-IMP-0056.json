@@ -1,8 +1,87 @@
 {
   "schema": "tanpopo/teep05-unit-reviews-v1",
   "unit_id": "TP-IMP-0056",
-  "transitions": [],
-  "reviews": [],
-  "findings": [],
+  "transitions": [
+    {
+      "unit_id": "TP-IMP-0056",
+      "from_state": "AUTHORIZED_BLOCKED_ON_DEPS",
+      "to_state": "READY_FOR_EXECUTION",
+      "commit_sha": "b1b803943f1b3466f489b3e6c9f341fa88f43908"
+    },
+    {
+      "unit_id": "TP-IMP-0056",
+      "from_state": "READY_FOR_EXECUTION",
+      "to_state": "IMPLEMENTATION_IN_PROGRESS",
+      "commit_sha": "b1b803943f1b3466f489b3e6c9f341fa88f43908"
+    },
+    {
+      "unit_id": "TP-IMP-0056",
+      "from_state": "IMPLEMENTATION_IN_PROGRESS",
+      "to_state": "IMPLEMENTATION_COMPLETED",
+      "commit_sha": "b37c6ff04090a579929068e6303d6aaa9ad9f996"
+    },
+    {
+      "unit_id": "TP-IMP-0056",
+      "from_state": "IMPLEMENTATION_COMPLETED",
+      "to_state": "VERIFICATION_PENDING",
+      "commit_sha": "b37c6ff04090a579929068e6303d6aaa9ad9f996"
+    },
+    {
+      "unit_id": "TP-IMP-0056",
+      "from_state": "VERIFICATION_PENDING",
+      "to_state": "INDEPENDENT_REVIEW_PENDING",
+      "commit_sha": "b37c6ff04090a579929068e6303d6aaa9ad9f996"
+    },
+    {
+      "unit_id": "TP-IMP-0056",
+      "from_state": "INDEPENDENT_REVIEW_PENDING",
+      "to_state": "TECHNICALLY_ACCEPTED_DELEGATED",
+      "commit_sha": "b37c6ff04090a579929068e6303d6aaa9ad9f996"
+    }
+  ],
+  "reviews": [
+    {
+      "review_id": "REV-TP-IMP-0056-CR",
+      "unit_id": "TP-IMP-0056",
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "verdict": "APPROVE",
+      "reviewed_sha": "b37c6ff04090a579929068e6303d6aaa9ad9f996",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-94",
+      "multica_comment_id": "01a27f03-cd72-7d98-854e-b2a39c19110c",
+      "verdict_sha256": "d03a574ca779ccefdd92b4a225b195d362e73ab0561fa697c16d97b69d42631f",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TP-IMP-0056-SA",
+      "unit_id": "TP-IMP-0056",
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "verdict": "APPROVE",
+      "reviewed_sha": "b37c6ff04090a579929068e6303d6aaa9ad9f996",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-94",
+      "multica_comment_id": "01a27eff-86a1-79ea-9aaf-4c44d7bcbcc8",
+      "verdict_sha256": "4e0053f601f92a3920c3aea284198cf2e592de7eee058284f7cf1dc5bbc7824a",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    }
+  ],
+  "findings": [
+    {
+      "unit_id": "TP-IMP-0056",
+      "finding_id": "TP-IMP-0056-SMOKE-CONTRACT-DEVIATION",
+      "severity": "NON_BLOCKING_RESIDUAL",
+      "summary": "Contract deviation pending Tech Lead ratification at acceptance: runtime openapi/admin-v1.yaml makes POST /admin/v1/diagnostics/smoke-test check_kind and target_id optional (empty body runs the hermetic subsystem probe only), while the RC9 frozen target requires both fields. Handler behavior is unchanged (always lenient; a targeted check runs only when both fields are present) and the validator compares operations, not fields. Same register as the unlisted POST /admin/v1/playground/dispatch bridge deviation. Frozen target untouched by this slice. Ratified by Tech Lead at acceptance (2026-12-16, comment 01a27f58-0d22-728a-a998-1d7b43f764c8)."
+    },
+    {
+      "unit_id": "TP-IMP-0056",
+      "finding_id": "TP-IMP-0056-DISPATCH-BRIDGE-DEVIATION",
+      "severity": "NON_BLOCKING_RESIDUAL",
+      "summary": "Contract deviation ratified by Tech Lead at acceptance (2026-12-16, comment 01a27f58-0d22-728a-a998-1d7b43f764c8): POST /admin/v1/playground/dispatch (DOM-16 §1.4, AC-098-02) is an unlisted internal bridge intercept in Server.buildHandler, absent from the RC9 frozen target and runtime YAML per CONTRACT-COMPAT. It keeps full Admin authentication, Playground authorization, cookie CSRF, digest-bound ephemeral-key resolution (production/foreign/expired/revoked/other-owner keys rejected 403), and per-dispatch audit. Listing belongs to frozen-target ratification, not this slice."
+    }
+  ],
   "wave_gate": null
 }
