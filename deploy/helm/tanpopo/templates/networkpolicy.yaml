@@ -41,10 +41,14 @@ spec:
         - protocol: TCP
           port: 443
     {{- end }}
+{{- end }}
 {{- if .Values.adminListener.enabled }}
 {{- $operatorNs := required "networkPolicy.adminOperatorNamespace is required when adminListener.enabled=true" .Values.networkPolicy.adminOperatorNamespace }}
 {{- $component := ternary "control-plane" "standalone" (eq .Values.mode "split") }}
 ---
+# Hard boundary (TP-IMP-0057): rendered whenever the admin listener
+# is enabled, independent of networkPolicy.enabled — disabling the
+# general policy must never silently unpolice the management plane.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -69,4 +73,3 @@ spec:
         - protocol: TCP
           port: {{ .Values.adminListener.port }}
 {{- end }}
-{{- end -}}

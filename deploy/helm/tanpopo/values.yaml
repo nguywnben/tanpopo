@@ -57,9 +57,14 @@ securityContext:
 postgres:
   # Least-scope 5-role PG16 secret bindings (TP-IMP-0050/0051,
   # ADR-CAND-12). Each serving plane receives ONLY its own role DSN:
-  #   dataPlane     -> tanpopo_dp_app        (Data Plane pods)
+  #   dataPlane     -> tanpopo_dp_app        (Data Plane TANPOPO_PG_DSN)
   #   controlTenant -> tanpopo_cp_tenant_app (Control Plane TANPOPO_PG_DSN)
-  #   controlOps    -> tanpopo_cp_ops_app    (Control Plane ops pool)
+  #   controlOps    -> tanpopo_cp_ops_app    (RESERVED, not mounted:
+  #                    serve.go reads only TANPOPO_PG_DSN today and the
+  #                    3-pool OpenPools wiring has no production caller
+  #                    yet, so binding this secret would be dead wiring
+  #                    claiming a separation that does not exist. Mount
+  #                    it only when the owning unit wires OpenPools.)
   #   migrator      -> tanpopo_migrator      (offline DDL tooling ONLY;
   #                    never mounted into a serving pod by this chart)
   # tanpopo_definer is NOLOGIN BYPASSRLS and intentionally has NO value,

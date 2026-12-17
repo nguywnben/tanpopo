@@ -10,9 +10,10 @@ then proves the deployment invariants of the unit spec SSOT §6:
 - the --admin-listen management plane exists only on its own
   ClusterIP Service + operator-namespace NetworkPolicy, never folded
   into a workload Service;
-- least-scope 5-role PG16 secret bindings (dp_app / cp_tenant_app /
-  cp_ops_app only in their owning pods; migrator and the NOLOGIN
-  definer are bound nowhere);
+- least-scope 5-role PG16 secret bindings (dp_app / cp_tenant_app
+  only in their owning pods; cp_ops reserved-but-unmounted until the
+  3-pool serve wiring lands; migrator and the NOLOGIN definer are
+  bound nowhere);
 - rootless hardening on every pod (pinned non-root UID unless the
   OpenShift arbitrary-UID profile is selected, read-only rootfs,
   allowPrivilegeEscalation false, capabilities drop ALL);
@@ -204,8 +205,14 @@ def check_secret_bindings_split(docs, failures):
         failures.append("data-plane TANPOPO_PG_DSN must bind the dp_app secret only")
     if env_secret_name(container(cp), "TANPOPO_PG_DSN") != CP_TENANT_SECRET:
         failures.append("control-plane TANPOPO_PG_DSN must bind the cp_tenant_app secret only")
-    if env_secret_name(container(cp), "TANPOPO_PG_CONTROL_OPS_DSN") != CP_OPS_SECRET:
-        failures.append("control-plane TANPOPO_PG_CONTROL_OPS_DSN must bind the cp_ops_app secret only")
+    # cp_ops_app is RESERVED but intentionally unmounted until the
+    # owning unit wires the 3-pool OpenPools into serve.go (which
+    # today reads only TANPOPO_PG_DSN). Asserting an env binding here
+    # would claim a live separation that does not exist, so instead
+    # assert the secret is bound NOWHERE (checked alongside migrator
+    # in the env scan below).
+    if env_secret_name(container(cp), "TANPOPO_PG_CONTROL_OPS_DSN") is not None:
+        failures.append("cp_ops DSN must not be env-bound until serve.go consumes the 3-pool wiring")
     for dep in by_kind(docs, "Deployment"):
         for cont in pod_spec(dep)["containers"]:
             for env in cont.get("env", []) or []:
@@ -214,6 +221,10 @@ def check_secret_bindings_split(docs, failures):
                 if secret == MIGRATOR_SECRET:
                     failures.append(
                         f"{dep['metadata']['name']}: migrator secret must never bind a serving pod"
+                    )
+                if secret == CP_OPS_SECRET:
+                    failures.append(
+                        f"{dep['metadata']['name']}: cp_ops secret must stay unmounted until serve wiring lands"
                     )
                 if "definer" in secret:
                     failures.append(
@@ -366,6 +377,10 @@ def main():
             print(f"       - {failure}")
         failures += arch_failures
 
+    print("== admin policy survives networkPolicy.enabled=false ==")
+    np_off_docs = render(args.helm, args.chart, "tanpopo", ["--set", "networkPolicy.enabled=false"])
+    failures += run_checks("admin policy independent of general switch", np_off_docs, check_admin_plane_split, "control-plane")
+
     print("== AC-097-03 negative: split + sqlite must fail validation ==")
     proc = helm_template(args.helm, args.chart, "tanpopo", ["--set", "mode=split", "--set", "storage.engine=sqlite"])
     if proc.returncode == 0:
@@ -373,6 +388,14 @@ def main():
         failures.append("split+sqlite must fail schema validation")
     else:
         print("[PASS] split+sqlite rejected before rendering")
+
+    print("== negative: admin port colliding with a workload port must fail ==")
+    proc = helm_template(args.helm, args.chart, "tanpopo", ["--set", "adminListener.port=8080"])
+    if proc.returncode == 0:
+        print("[FAIL] adminListener.port=8080 rendered despite colliding with workload ports")
+        failures.append("adminListener.port collision must fail rendering")
+    else:
+        print("[PASS] admin port collision rejected at render time")
 
     if args.self_test:
         if self_test(args.helm, args.chart) != 0:

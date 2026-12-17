@@ -64,12 +64,9 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.postgres.secrets.controlTenant.secretName }}
                   key: {{ .Values.postgres.secrets.controlTenant.key }}
-            # Ops pool DSN: cp_ops_app role ONLY (3-pool topology).
-            - name: TANPOPO_PG_CONTROL_OPS_DSN
-              valueFrom:
-                secretKeyRef:
-                  name: {{ .Values.postgres.secrets.controlOps.secretName }}
-                  key: {{ .Values.postgres.secrets.controlOps.key }}
+            # NOTE: the cp_ops_app secret stays declared in values but
+            # is intentionally not mounted: serve.go reads only
+            # TANPOPO_PG_DSN today (no production OpenPools caller).
             - name: TANPOPO_VALKEY_PASSWORD
               valueFrom:
                 secretKeyRef:

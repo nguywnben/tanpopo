@@ -13,9 +13,12 @@ import (
 
 // TestFIPSStartupSelfTestMatchesBuildFacts is the deterministic oracle
 // for the tanpopo_fips profile: a binary built with GOFIPS140=v1.0.0
-// passes the startup self-test, and a binary built with the tag but
-// without the module fails closed naming the missing build setting.
-// Run with: go test -tags=tanpopo_fips ./cmd/tanpopo
+// passes the startup self-test. NOTE: in a tag-only build WITHOUT
+// GOFIPS140, the tagged init() in fips_selftest.go exits the test
+// binary before this body ever runs — that exit IS the fail-closed
+// oracle, exercised as a broken-binary check in
+// scripts/release/verify-artifacts.sh (not in-process here).
+// Run with: GOFIPS140=v1.0.0 go test -tags=tanpopo_fips ./cmd/tanpopo
 func TestFIPSStartupSelfTestMatchesBuildFacts(t *testing.T) {
 	err := verifyFIPSStartupSelfTest()
 	if fips140.Enabled() {

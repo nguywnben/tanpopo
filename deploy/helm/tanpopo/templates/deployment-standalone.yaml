@@ -67,11 +67,7 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.postgres.secrets.controlTenant.secretName }}
                   key: {{ .Values.postgres.secrets.controlTenant.key }}
-            - name: TANPOPO_PG_CONTROL_OPS_DSN
-              valueFrom:
-                secretKeyRef:
-                  name: {{ .Values.postgres.secrets.controlOps.secretName }}
-                  key: {{ .Values.postgres.secrets.controlOps.key }}
+            # cp_ops_app intentionally not mounted (see values.yaml).
             {{- end }}
             - name: TANPOPO_VALKEY_PASSWORD
               valueFrom:
@@ -115,6 +111,10 @@ spec:
       volumes:
         - name: tmp
           emptyDir: {}
+        # Ephemeral by design in standalone mode: SQLite data on the
+        # emptyDir volume does not survive pod replacement. Durable
+        # storage requires split mode (PostgreSQL) or an operator-
+        # supplied persistent volume strategy (deferred).
         - name: data
           emptyDir: {}
         - name: master-key
