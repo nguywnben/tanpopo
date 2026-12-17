@@ -1,5 +1,5 @@
 {{- if .Values.adminListener.enabled -}}
-{{- if or (eq .Values.adminListener.port .Values.dataPlane.port) (and (eq .Values.mode "split") (eq .Values.adminListener.port .Values.controlPlane.port)) -}}
+{{- if or (eq (int .Values.adminListener.port) (int .Values.dataPlane.port)) (and (eq .Values.mode "split") (eq (int .Values.adminListener.port) (int .Values.controlPlane.port))) -}}
 {{- fail "adminListener.port must differ from the workload ports" -}}
 {{- end -}}
 {{- $component := ternary "control-plane" "standalone" (eq .Values.mode "split") -}}

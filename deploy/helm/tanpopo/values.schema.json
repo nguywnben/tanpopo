@@ -144,10 +144,10 @@
       "additionalProperties": false,
       "properties": {
         "allowPrivilegeEscalation": {
-          "type": "boolean"
+          "const": false
         },
         "readOnlyRootFilesystem": {
-          "type": "boolean"
+          "const": true
         },
         "capabilities": {
           "type": "object",

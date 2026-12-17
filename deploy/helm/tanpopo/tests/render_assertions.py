@@ -394,8 +394,24 @@ def main():
     if proc.returncode == 0:
         print("[FAIL] adminListener.port=8080 rendered despite colliding with workload ports")
         failures.append("adminListener.port collision must fail rendering")
+    elif "must differ from the workload ports" not in proc.stderr:
+        # SA-2b guard: rejection must come from the collision guard,
+        # not a Helm type error on the --set string value.
+        print(f"[FAIL] --set collision rejected for the wrong reason:\n{proc.stderr.strip()}")
+        failures.append("--set collision must fail via the collision guard message")
     else:
         print("[PASS] admin port collision rejected at render time")
+
+    print("== valid --set admin port must render (SA-2b) ==")
+    proc = helm_template(args.helm, args.chart, "tanpopo", ["--set", "adminListener.port=8082"])
+    if proc.returncode != 0:
+        print(f"[FAIL] valid --set adminListener.port=8082 rejected:\n{proc.stderr.strip()}")
+        failures.append("valid --set admin port must render")
+    elif f"port: 8082" not in proc.stdout:
+        print("[FAIL] --set adminListener.port=8082 did not render port 8082")
+        failures.append("--set admin port 8082 not rendered")
+    else:
+        print("[PASS] valid --set admin port renders")
 
     if args.self_test:
         if self_test(args.helm, args.chart) != 0:
