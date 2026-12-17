@@ -4072,11 +4072,17 @@
         "properties": {
          "min_plugin_trust": {
           "type": "string",
+          "description": "Stored domain (OFFICIAL_ONLY/VERIFIED_ONLY/VERIFIED_OR_ENTERPRISE_SIGNED/ANY_APPROVED) or FEAT-108 five-tier alias (OFFICIAL/VERIFIED_PARTNER/PRIVATE_ENTERPRISE/COMMUNITY_REVIEWED/UNVERIFIED); ranks beyond the instance ceiling (TANPOPO_MAX_RELAXED_PLUGIN_TRUST) fail 403 instance_trust_ceiling_exceeded",
           "enum": [
            "OFFICIAL_ONLY",
            "VERIFIED_OR_ENTERPRISE_SIGNED",
            "VERIFIED_ONLY",
-           "ANY_APPROVED"
+           "ANY_APPROVED",
+           "OFFICIAL",
+           "VERIFIED_PARTNER",
+           "PRIVATE_ENTERPRISE",
+           "COMMUNITY_REVIEWED",
+           "UNVERIFIED"
           ]
          },
          "policies": {
@@ -4120,6 +4126,16 @@
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/Organization"
+        }
+       }
+      }
+     },
+     "403": {
+      "description": "instance_trust_ceiling_exceeded when requested min_plugin_trust rank exceeds the instance ceiling",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/CanonicalErrorEnvelope"
         }
        }
       }
