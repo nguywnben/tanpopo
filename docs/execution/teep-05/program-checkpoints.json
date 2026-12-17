@@ -308,6 +308,36 @@
       "verdict_sha256": "120a41e0d6b27830984e34fecdc7b658d4f2dd10d7aceabacbf79d62433fb781",
       "read_only_attestation": true,
       "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-CI168-AMEND-CR",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "verdict": "APPROVE",
+      "reviewed_sha": "857951a19da8d2e64e605e324ee5fe05ab143268",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-168",
+      "multica_comment_id": "01a282f9-a4b6-7139-b458-a528710e3d2d",
+      "verdict_sha256": "1945d77f54b6ac2ac1f60f88853b113c984569660c880a15a3f4787fffdaa3e9",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-CI168-AMEND-SA",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "verdict": "APPROVE",
+      "reviewed_sha": "857951a19da8d2e64e605e324ee5fe05ab143268",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-168",
+      "multica_comment_id": "01a282f9-8e52-7726-93dd-c687121f0d8e",
+      "verdict_sha256": "b604e43b8ee0374852e8c55e74bd5258a93c296edb8f0868816230abbe33a2ca",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
     }
   ],
   "program_findings": [
@@ -394,6 +424,13 @@
       "code_reviewer_review_id": "REV-CI167-AMEND-CR",
       "security_auditor_review_id": "REV-CI167-AMEND-SA",
       "reason": "DEC-106 Stage 1 timeout raise (PAND-167, Tech Lead decision after PAND-166 develop-push terminal run 49824698807: macOS Stage 1 job 153517850707 cancelled at 120m cap after 2h0m9s mid step 23 with steps 1-22 incl. all race batches and coverage gates passing and console tests passing when cancelled; same cap failed PR #61 macOS leg 2h0m20s while PR #63 head passed macOS 1h11m31s - runner-load variance, not test defect). fc9fce91 raises only the Stage 1 matrix job timeout-minutes 120->180 in ci.yml (1 insertion/1 deletion); all six required check names byte-identical, zero tests skipped/altered, coverage floors 90.0/85.0, fetch-depth: 0, Stage 2 batches and 75m budget unchanged. No _ci_checks pin or validator source affected (local --allow-in-flight 0 pre-commit; sole post-commit finding UNATTRIBUTED-COMMIT resolved by this record). Implementation-head PR #64 CI run 49860322552 proves the sequencing: Stage 0 PASS 1m37s, Stage 1 windows PASS 7m26s, dry run PASS 11m27s, Stage 2 PG16 batches PASS inside 75m with failure only at Step D strict validator sole finding UNATTRIBUTED-COMMIT fc9fce91 (Stage 1 ubuntu/macOS legs superseded by the final-head rerun when this record pushes). Dual-approved by Code Reviewer APPROVE 01a27fea-dc73-76e2-90ee-555e67bed1e7 and Security Auditor APPROVE 01a27fea-1805-77a5-8dec-26dd0ff42a03 bound to fc9fce91, with QA PASS 01a27feb-5853-7400-b0da-871e8b6d10e2. Terminal 6/6 on the final recorded head is the merge gate; macOS green on the develop push after merge is acceptance proof."
+    },
+    {
+      "amendment_id": "CI-THROUGHPUT-DEC106-STAGE2-BATCH4-SPLIT",
+      "commit_sha": "857951a19da8d2e64e605e324ee5fe05ab143268",
+      "code_reviewer_review_id": "REV-CI168-AMEND-CR",
+      "security_auditor_review_id": "REV-CI168-AMEND-SA",
+      "reason": "DEC-106 Stage 2 Batch 4/4 split (PAND-168, permanent fix for PR #61 run 49902093051 attempt 2 on 53655190: combined go test -timeout 30m -v -race ./internal/admin/http/... ./cmd/tanpopo/... panicked at test timed out after 30m0s with zero assertion failures; internal/admin/http alone measured 1773.603s on qualified head b37c6ff0 in a separate step, 26s under the old 30m cap, develop baseline 1664.444s, so the combined invocation exceeds 1800s under contention; Batches 1-3 passed). 857951a1 splits Batch 4/4 into two steps (./internal/admin/http/... alone, ./cmd/tanpopo/... alone), each go test -timeout 45m -v -race with all other flags and env unchanged, and raises the Stage 2 job timeout-minutes 75->90, ci.yml only (+17/-3). Stage 2 batch package union identical (17 packages, no duplicates or skips), Batches 1-3 and Steps A-D identical, all six required check names byte-identical, zero tests or assertions changed, coverage floors 90.0/85.0 and fetch-depth: 0 unchanged; the longer per-step bound trades hang-detection latency within the hard 90m job cap and masks no failure (CR/SA Info). No _ci_checks pin or validator source affected (local --allow-in-flight 0 pre-commit; sole post-commit finding UNATTRIBUTED-COMMIT 857951a1 resolved by this record). Implementation-head PR #65 CI run 50003855558: Stage 0 PASS 1m47s before this record pushed and superseded the impl-head run (concurrency cancel-in-progress); the Stage 1 macOS leg had already failed fast at 5m19s on that impl run (Stage 1 job unchanged by this slice; diagnosis from its log, final-head rerun is authoritative). Terminal 6/6 on the final recorded head is the merge gate and the split Stage 2 Batch 4/4 steps in that run are the proof. Dual-approved by Code Reviewer APPROVE 01a282f9-a4b6-7139-b458-a528710e3d2d and Security Auditor APPROVE 01a282f9-8e52-7726-93dd-c687121f0d8e bound to 857951a1, with QA PASS 01a282fa-994a-73aa-b7a9-93c36cbc2696. Terminal 6/6 on the final recorded head is the merge gate."
     }
   ]
 }
