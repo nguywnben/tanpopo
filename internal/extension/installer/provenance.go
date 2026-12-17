@@ -148,7 +148,24 @@ type ProvenanceVerdict struct {
 	SigningKeyFingerprint    string
 	EnterpriseKeyFingerprint string
 	BundleSHA256             string
+	// TP-IMP-0054 (ADR-CAND-04): canonical JCS tree identity and
+	// envelope signature outcomes when the archive carried
+	// manifest.sig.jcs.json; empty for legacy archives.
+	TreeMerkleSHA256   string
+	ManifestSignatures []ManifestSignatureSummary
 }
+
+// ManifestSignatureSummary is one verified envelope signature outcome.
+type ManifestSignatureSummary struct {
+	Role        string
+	KeyID       string
+	Fingerprint string
+	Verified    bool
+}
+
+// ErrTreeMerkleMismatch indicates the extracted tree root does not
+// match the caller-pinned expected tree (compile-time builtin pins).
+var ErrTreeMerkleMismatch = errors.New("installer: tree_merkle_sha256 mismatch")
 
 // SignatureSigningPayload constructs the domain-separated canonical byte slice signed by Ed25519 keys.
 func SignatureSigningPayload(canonicalName, version, bundleSHA256Hex string) []byte {

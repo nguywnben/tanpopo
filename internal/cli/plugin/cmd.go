@@ -6,17 +6,24 @@
 package plugin
 
 import (
+	"bytes"
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 	"gopkg.in/yaml.v3"
 
+	"github.com/nguywnben/tanpopo/internal/extension/builtin"
 	"github.com/nguywnben/tanpopo/internal/extension/testharness"
+	"github.com/nguywnben/tanpopo/internal/extension/tpkg"
 	"github.com/nguywnben/tanpopo/internal/pkg/i18n"
 )
 
@@ -52,6 +59,7 @@ func NewCommand(opts Options) *cobra.Command {
 		newValidateCmd(opts),
 		newTestCmd(opts),
 		newPackCmd(opts),
+		newVerifyCmd(opts),
 		newMigrateCheckCmd(opts),
 		newReleaseSignCmd(opts),
 		newReleaseVerifyCmd(opts),
@@ -171,9 +179,97 @@ func newTestCmd(opts Options) *cobra.Command {
 	return cmd
 }
 
+// cliPackResult is the `plugin pack` output (JSON-compatible with
+// the legacy testharness.PackResult plus the ADR-CAND-04 tree root).
+type cliPackResult struct {
+	ExtensionID      string `json:"extension_id" yaml:"extension_id"`
+	Version          string `json:"version" yaml:"version"`
+	OutputPath       string `json:"output_path" yaml:"output_path"`
+	SHA256           string `json:"sha256" yaml:"sha256"`
+	TreeMerkleSHA256 string `json:"tree_merkle_sha256" yaml:"tree_merkle_sha256"`
+	SizeBytes        int64  `json:"size_bytes" yaml:"size_bytes"`
+	EntryCount       int    `json:"entry_count" yaml:"entry_count"`
+	Status           string `json:"status" yaml:"status"`
+}
+
+type packSignOptions struct {
+	keyFile  string
+	keyID    string
+	role     string
+	signedAt string
+}
+
+// packExtensionCLI validates dir and packs via the unified tpkg
+// canonical packer (ADR-CAND-04), self-verifying the tree.
+func packExtensionCLI(ctx context.Context, dir, outPath string, sign packSignOptions) (*cliPackResult, error) {
+	report, vm, _, err := testharness.ValidateExtensionDir(ctx, dir)
+	if err != nil {
+		return nil, err
+	}
+	absDir, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return nil, &testharness.ExitError{Code: testharness.ExitValidation, Message: "resolve extension directory", Cause: err}
+	}
+	var signers []tpkg.Signer
+	if strings.TrimSpace(sign.keyFile) != "" {
+		priv, kerr := loadEd25519PrivateKeyFile(sign.keyFile)
+		if kerr != nil {
+			return nil, &testharness.ExitError{Code: testharness.ExitValidation, Message: "load signing key", Cause: kerr}
+		}
+		role := strings.TrimSpace(sign.role)
+		if role == "" {
+			role = tpkg.RoleEnterpriseSigner
+		}
+		signedAt := strings.TrimSpace(sign.signedAt)
+		if signedAt == "" {
+			signedAt = time.Now().UTC().Format(time.RFC3339)
+		}
+		signers = []tpkg.Signer{{KeyID: strings.TrimSpace(sign.keyID), Role: role, Key: priv, SignedAtUTC: signedAt}}
+	}
+	meta := builtin.EnvelopeMetaForManifest(vm)
+	packed, err := tpkg.PackFS(os.DirFS(absDir), ".", meta, signers)
+	if err != nil {
+		return nil, &testharness.ExitError{Code: testharness.ExitValidation, Message: "pack canonical .tpkg tree", Cause: err}
+	}
+	if strings.TrimSpace(outPath) == "" {
+		safeName := strings.TrimPrefix(vm.Manifest.Metadata.ID, "@")
+		safeName = strings.ReplaceAll(safeName, "/", "-")
+		outPath = filepath.Join(absDir, fmt.Sprintf("%s-%s.tpkg", safeName, vm.Manifest.Metadata.Version))
+	}
+	// Self-verify first: a failed check leaves no artifact behind.
+	verifyOpts := tpkg.VerifyOptions{}
+	if len(signers) > 0 {
+		pub := signers[0].Key.Public().(ed25519.PublicKey)
+		verifyOpts.TrustedKeys = map[string]tpkg.TrustedKey{signers[0].KeyID: {Role: signers[0].Role, PublicKey: pub}}
+	} else {
+		verifyOpts.SkipSignatureVerification = true
+	}
+	verified, verr := tpkg.VerifyArchive(bytes.NewReader(packed.ArchiveBytes), verifyOpts)
+	if verr != nil {
+		return nil, &testharness.ExitError{Code: testharness.ExitContract, Message: "packed .tpkg failed Merkle self-verification", Cause: verr}
+	}
+	if mkErr := os.MkdirAll(filepath.Dir(outPath), 0o755); mkErr != nil {
+		return nil, &testharness.ExitError{Code: testharness.ExitValidation, Message: "create .tpkg output directory", Cause: mkErr}
+	}
+	if werr := os.WriteFile(outPath, packed.ArchiveBytes, 0o644); werr != nil {
+		return nil, &testharness.ExitError{Code: testharness.ExitValidation, Message: "write .tpkg archive", Cause: werr}
+	}
+	return &cliPackResult{
+		ExtensionID:      report.ExtensionID,
+		Version:          report.Version,
+		OutputPath:       outPath,
+		SHA256:           packed.ArchiveSHA256,
+		TreeMerkleSHA256: verified.TreeMerkleSHA256,
+		SizeBytes:        int64(len(packed.ArchiveBytes)),
+		EntryCount:       len(verified.Files) + 1,
+		Status:           "PACKED",
+	}, nil
+}
+
 func newPackCmd(opts Options) *cobra.Command {
 	loc := resolveLocale(opts)
 	var outFile string
+	var sign packSignOptions
 	cmd := &cobra.Command{
 		Use:   "pack [dir]",
 		Short: i18n.T(loc, "cli.plugin.pack.short"),
@@ -190,7 +286,7 @@ func newPackCmd(opts Options) *cobra.Command {
 			if ctx == nil {
 				ctx = context.Background()
 			}
-			res, err := testharness.PackExtension(ctx, target, outFile)
+			res, err := packExtensionCLI(ctx, target, outFile, sign)
 			if err != nil {
 				return err
 			}
@@ -198,7 +294,134 @@ func newPackCmd(opts Options) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVarP(&outFile, "out", "o", "", i18n.T(loc, "cli.plugin.pack.flag.out"))
+	cmd.Flags().StringVar(&sign.keyFile, "sign-key-file", "", "Ed25519 private key file (PKCS#8 PEM or 32-byte seed) for manifest.sig.jcs.json signing")
+	cmd.Flags().StringVar(&sign.keyID, "sign-key-id", "", "Key ID bound into the envelope signature (required with --sign-key-file)")
+	cmd.Flags().StringVar(&sign.role, "sign-role", tpkg.RoleEnterpriseSigner, "Envelope signature role: OFFICIAL_ROOT | VERIFIED_PUBLISHER | ENTERPRISE_SIGNER")
+	cmd.Flags().StringVar(&sign.signedAt, "signed-at", "", "RFC3339 UTC signing timestamp (default: now)")
 	return cmd
+}
+
+// cliVerifyResult is the `plugin verify` output.
+type cliVerifyResult struct {
+	PackageID        string   `json:"package_id" yaml:"package_id"`
+	Version          string   `json:"version" yaml:"version"`
+	TreeMerkleSHA256 string   `json:"tree_merkle_sha256" yaml:"tree_merkle_sha256"`
+	Unsigned         bool     `json:"unsigned" yaml:"unsigned"`
+	VerifiedRoles    []string `json:"verified_roles" yaml:"verified_roles"`
+	FileCount        int      `json:"file_count" yaml:"file_count"`
+	TotalBytes       int64    `json:"total_bytes" yaml:"total_bytes"`
+	Status           string   `json:"status" yaml:"status"`
+}
+
+func newVerifyCmd(opts Options) *cobra.Command {
+	var pubKeyFile, keyID, role string
+	var structureOnly bool
+	cmd := &cobra.Command{
+		Use:   "verify <file.tpkg>",
+		Short: "Verify a .tpkg canonical JCS tree (ADR-CAND-04)",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := validateOutputFormat(resolveLocale(opts), outputFormat(opts)); err != nil {
+				return err
+			}
+			res, err := verifyTpkgCLI(args[0], verifyCLIKeys{pubKeyFile: pubKeyFile, keyID: keyID, role: role, structureOnly: structureOnly})
+			if err != nil {
+				return err
+			}
+			return renderVerifyResult(cmd, opts, res)
+		},
+	}
+	cmd.Flags().StringVar(&pubKeyFile, "pubkey-file", "", "Ed25519 public key PEM for envelope signature verification")
+	cmd.Flags().StringVar(&keyID, "key-id", "", "Enrolled key ID for --pubkey-file")
+	cmd.Flags().StringVar(&role, "role", tpkg.RoleEnterpriseSigner, "Enrolled key role: OFFICIAL_ROOT | VERIFIED_PUBLISHER | ENTERPRISE_SIGNER")
+	cmd.Flags().BoolVar(&structureOnly, "structure-only", false, "Verify tree integrity without signature checks (unsigned reporting)")
+	return cmd
+}
+
+type verifyCLIKeys struct {
+	pubKeyFile    string
+	keyID         string
+	role          string
+	structureOnly bool
+}
+
+func verifyTpkgCLI(path string, keys verifyCLIKeys) (*cliVerifyResult, error) {
+	fi, err := os.Lstat(path)
+	if err != nil {
+		return nil, &testharness.ExitError{Code: testharness.ExitValidation, Message: "stat .tpkg file", Cause: err}
+	}
+	if fi.Mode()&os.ModeSymlink != 0 || !fi.Mode().IsRegular() {
+		return nil, &testharness.ExitError{Code: testharness.ExitSecurity, Message: ".tpkg verify target must be a regular non-symlink file"}
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, &testharness.ExitError{Code: testharness.ExitValidation, Message: "open .tpkg file", Cause: err}
+	}
+	defer func() { _ = f.Close() }()
+	raw, err := io.ReadAll(io.LimitReader(f, tpkg.MaxCompressedArchiveBytes+1))
+	if err != nil {
+		return nil, &testharness.ExitError{Code: testharness.ExitValidation, Message: "read .tpkg file", Cause: err}
+	}
+	opts := tpkg.VerifyOptions{SkipSignatureVerification: keys.structureOnly}
+	if strings.TrimSpace(keys.pubKeyFile) != "" {
+		pub, kerr := loadEd25519PublicKeyFile(keys.pubKeyFile)
+		if kerr != nil {
+			return nil, &testharness.ExitError{Code: testharness.ExitValidation, Message: "load public key", Cause: kerr}
+		}
+		role := strings.TrimSpace(keys.role)
+		if role == "" {
+			role = tpkg.RoleEnterpriseSigner
+		}
+		kid := strings.TrimSpace(keys.keyID)
+		if kid == "" {
+			return nil, &testharness.ExitError{Code: testharness.ExitValidation, Message: "--key-id is required with --pubkey-file (enrollment is keyed by key_id)"}
+		}
+		opts.TrustedKeys = map[string]tpkg.TrustedKey{kid: {Role: role, PublicKey: pub}}
+		opts.SkipSignatureVerification = false
+	}
+	verified, verr := tpkg.VerifyArchive(bytes.NewReader(raw), opts)
+	if verr != nil {
+		return nil, &testharness.ExitError{Code: testharness.ExitContract, Message: ".tpkg verification failed", Cause: verr}
+	}
+	res := &cliVerifyResult{
+		PackageID:        verified.Manifest.PackageID,
+		Version:          verified.Manifest.Version,
+		TreeMerkleSHA256: verified.TreeMerkleSHA256,
+		Unsigned:         verified.Unsigned,
+		FileCount:        len(verified.Files),
+		TotalBytes:       verified.TotalBytes,
+		Status:           "VERIFIED",
+	}
+	if res.Unsigned && !keys.structureOnly {
+		res.Status = "UNVERIFIED_UNSIGNED"
+	}
+	for _, s := range verified.Signatures {
+		if s.Verified {
+			res.VerifiedRoles = append(res.VerifiedRoles, s.Role)
+		}
+	}
+	if res.VerifiedRoles == nil {
+		res.VerifiedRoles = []string{}
+	}
+	return res, nil
+}
+
+func renderVerifyResult(cmd *cobra.Command, opts Options, r *cliVerifyResult) error {
+	w := outWriter(cmd, opts)
+	if fmtName := outputFormat(opts); fmtName == "json" || fmtName == "yaml" {
+		return renderStructured(w, opts, r)
+	}
+	_, _ = fmt.Fprintf(w, "PACKAGE\t%s\nVERSION\t%s\nTREE\t%s\nUNSIGNED\t%v\nROLES\t%s\nFILES\t%d\nBYTES\t%d\nSTATUS\t%s\n",
+		testharness.SanitizeTerminalText(r.PackageID),
+		testharness.SanitizeTerminalText(r.Version),
+		r.TreeMerkleSHA256,
+		r.Unsigned,
+		strings.Join(r.VerifiedRoles, ","),
+		r.FileCount,
+		r.TotalBytes,
+		r.Status,
+	)
+	return nil
 }
 
 func newMigrateCheckCmd(opts Options) *cobra.Command {
@@ -338,15 +561,16 @@ func renderTestReport(cmd *cobra.Command, opts Options, r *testharness.TestRepor
 	return nil
 }
 
-func renderPackResult(cmd *cobra.Command, opts Options, r *testharness.PackResult) error {
+func renderPackResult(cmd *cobra.Command, opts Options, r *cliPackResult) error {
 	w := outWriter(cmd, opts)
 	if fmtName := outputFormat(opts); fmtName == "json" || fmtName == "yaml" {
 		return renderStructured(w, opts, r)
 	}
-	_, _ = fmt.Fprintf(w, "PACKED\t%s\nARCHIVE\t%s\nSHA256\t%s\nBYTES\t%d\nENTRIES\t%d\n",
+	_, _ = fmt.Fprintf(w, "PACKED\t%s\nARCHIVE\t%s\nSHA256\t%s\nTREE\t%s\nBYTES\t%d\nENTRIES\t%d\n",
 		testharness.SanitizeTerminalText(r.ExtensionID),
 		testharness.SanitizeTerminalText(r.OutputPath),
 		r.SHA256,
+		r.TreeMerkleSHA256,
 		r.SizeBytes,
 		r.EntryCount,
 	)
