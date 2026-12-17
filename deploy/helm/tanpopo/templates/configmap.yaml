@@ -5,7 +5,7 @@ metadata:
   labels:
     {{- include "tanpopo.labels" . | nindent 4 }}
 data:
-  TANPOPO_STORAGE_ENGINE: "postgres"
+  TANPOPO_STORAGE_ENGINE: {{ .Values.storage.engine | quote }}
   TANPOPO_DATA_DIR: "/var/lib/tanpopo"
   TANPOPO_PLUGINS_DIR: "/var/lib/tanpopo/plugins"
   TANPOPO_VALKEY_ADDRS: {{ .Values.valkey.addrs | quote }}

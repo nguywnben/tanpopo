@@ -1,3 +1,4 @@
+{{- if eq .Values.mode "split" -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -26,21 +27,29 @@ spec:
       serviceAccountName: {{ include "tanpopo.serviceAccountName" . }}
       automountServiceAccountToken: false
       securityContext:
-        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+        {{- include "tanpopo.podSecurityContext" . | nindent 8 }}
       containers:
         - name: tanpopo-controlplane
-          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          image: {{ include "tanpopo.image" . | quote }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           args:
             - serve
             - --role=control-plane
             - --listen=0.0.0.0:{{ .Values.controlPlane.port }}
+            {{- if .Values.adminListener.enabled }}
+            - --admin-listen=0.0.0.0:{{ .Values.adminListener.port }}
+            {{- end }}
           securityContext:
             {{- toYaml .Values.securityContext | nindent 12 }}
           ports:
             - name: http
               containerPort: {{ .Values.controlPlane.port }}
               protocol: TCP
+            {{- if .Values.adminListener.enabled }}
+            - name: admin
+              containerPort: {{ .Values.adminListener.port }}
+              protocol: TCP
+            {{- end }}
           envFrom:
             - configMapRef:
                 name: {{ include "tanpopo.fullname" . }}-config
@@ -49,11 +58,18 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: metadata.name
+            # Control Plane serving DSN: cp_tenant_app role ONLY.
             - name: TANPOPO_PG_DSN
               valueFrom:
                 secretKeyRef:
-                  name: {{ .Values.postgres.secretName }}
-                  key: {{ .Values.postgres.dsnKey }}
+                  name: {{ .Values.postgres.secrets.controlTenant.secretName }}
+                  key: {{ .Values.postgres.secrets.controlTenant.key }}
+            # Ops pool DSN: cp_ops_app role ONLY (3-pool topology).
+            - name: TANPOPO_PG_CONTROL_OPS_DSN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.postgres.secrets.controlOps.secretName }}
+                  key: {{ .Values.postgres.secrets.controlOps.key }}
             - name: TANPOPO_VALKEY_PASSWORD
               valueFrom:
                 secretKeyRef:
@@ -94,3 +110,4 @@ spec:
           secret:
             secretName: {{ .Values.masterKey.secretName }}
             defaultMode: 0400
+{{- end -}}
