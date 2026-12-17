@@ -19,6 +19,7 @@ import (
 	"github.com/nguywnben/tanpopo/internal/config/snapshot"
 	"github.com/nguywnben/tanpopo/internal/extension/installer"
 	"github.com/nguywnben/tanpopo/internal/extension/lockfile"
+	"github.com/nguywnben/tanpopo/internal/extension/tpkg"
 	"github.com/nguywnben/tanpopo/internal/iam/rbac"
 	"github.com/nguywnben/tanpopo/internal/pkg/idgen"
 	"github.com/nguywnben/tanpopo/internal/security/killswitch"
@@ -609,17 +610,18 @@ func (s *Server) handleUpgradeExtension(w http.ResponseWriter, r *http.Request) 
 		approverOrg = ""
 	}
 	upRes, err := s.installer.StageUpgrade(r.Context(), installer.StageUpgradeRequest{
-		InstallationID:        insID,
-		ExpectedVersion:       expectedVer,
-		ArchiveReader:         stageReq.ArchiveReader,
-		ArchivePath:           stageReq.ArchivePath,
-		Source:                stageReq.Source,
-		Signature:             stageReq.Signature,
-		SBOMDigest:            stageReq.SBOMDigest,
-		ActorID:               sc.Actor.PrincipalID,
-		OrgID:                 approverOrg,
-		RequestID:             requestIDFromContext(r.Context()),
-		TrustedBuiltinArchive: stageReq.TrustedBuiltinArchive,
+		InstallationID:           insID,
+		ExpectedVersion:          expectedVer,
+		ArchiveReader:            stageReq.ArchiveReader,
+		ArchivePath:              stageReq.ArchivePath,
+		Source:                   stageReq.Source,
+		Signature:                stageReq.Signature,
+		SBOMDigest:               stageReq.SBOMDigest,
+		ActorID:                  sc.Actor.PrincipalID,
+		OrgID:                    approverOrg,
+		RequestID:                requestIDFromContext(r.Context()),
+		TrustedBuiltinArchive:    stageReq.TrustedBuiltinArchive,
+		ExpectedTreeMerkleSHA256: stageReq.ExpectedTreeMerkleSHA256,
 	})
 	if err != nil {
 		latest, _, _ := s.loadExtensionInstallationDTO(r.Context(), insID)
@@ -1000,11 +1002,10 @@ func (s *Server) handlePutOrgExtensionPolicies(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	minTrust := strings.ToUpper(strings.TrimSpace(req.MinPluginTrust))
-	switch minTrust {
-	case "OFFICIAL_ONLY", "VERIFIED_OR_ENTERPRISE_SIGNED", "VERIFIED_ONLY", "ANY_APPROVED":
-	default:
-		writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "invalid min_plugin_trust", false, nil)
+	// TP-IMP-0054 (FEAT-108): five-tier names accepted; instance
+	// ceiling (TANPOPO_MAX_RELAXED_PLUGIN_TRUST) enforced fail-closed.
+	minTrust, trustOK := enforceExtensionTrustCeiling(w, r, req.MinPluginTrust)
+	if !trustOK {
 		return
 	}
 
@@ -1656,6 +1657,10 @@ func (s *Server) writeInstallerError(w http.ResponseWriter, r *http.Request, err
 		writeErrorEnvelope(w, r, http.StatusBadRequest, "mutable_git_ref_forbidden", "invalid_request_error", "mutable git references are forbidden; pin a 40-hex commit SHA", false, nil)
 	case errors.Is(err, installer.ErrUnpinnedOCIDigest), errors.Is(err, installer.ErrUnpinnedReference):
 		writeErrorEnvelope(w, r, http.StatusBadRequest, "unpinned_source_reference", "invalid_request_error", "source reference must be immutably pinned by digest", false, nil)
+	case errors.Is(err, tpkg.ErrArchiveQuotaExceeded):
+		writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "archive_quota_exceeded", "extension_error", "extension package exceeds archive quota limits", false, nil)
+	case errors.Is(err, tpkg.ErrMerkleOrSignatureInvalid), errors.Is(err, installer.ErrTreeMerkleMismatch):
+		writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "tpkg_merkle_or_signature_invalid", "extension_error", "extension package Merkle tree or signature is invalid", false, nil)
 	case errors.Is(err, installer.ErrManifestInvalid),
 		errors.Is(err, installer.ErrInvalidArchive),
 		errors.Is(err, installer.ErrArchivePathTraversal),

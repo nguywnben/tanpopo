@@ -7,20 +7,17 @@
 package builtin
 
 import (
-	"archive/tar"
 	"bytes"
-	"compress/gzip"
-	"crypto/sha256"
 	"crypto/subtle"
-	"encoding/hex"
 	"fmt"
 	"io/fs"
+	"regexp"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/nguywnben/tanpopo/extensions/official"
 	"github.com/nguywnben/tanpopo/internal/extension/installer"
+	"github.com/nguywnben/tanpopo/internal/extension/tpkg"
 	"github.com/nguywnben/tanpopo/internal/security/trust"
 	"github.com/nguywnben/tanpopo/internal/storage/port"
 )
@@ -37,17 +34,18 @@ var ErrPackageNotFound = fmt.Errorf("%w: builtin official package not found", po
 
 // Package holds an embedded official extension package alongside its deterministic .tpkg archive.
 type Package struct {
-	Slug          string
-	PackageID     string
-	DisplayName   string
-	Version       string
-	ExecutionTier string
-	OriginTier    string
-	SourceURI     string
-	ArchiveSHA256 string
-	ArchiveBytes  []byte
-	Summary       string
-	Capabilities  []string
+	Slug             string
+	PackageID        string
+	DisplayName      string
+	Version          string
+	ExecutionTier    string
+	OriginTier       string
+	SourceURI        string
+	ArchiveSHA256    string
+	ArchiveBytes     []byte
+	TreeMerkleSHA256 string
+	Summary          string
+	Capabilities     []string
 }
 
 // Catalog holds all built-in official packages pre-validated and packed once at startup.
@@ -93,16 +91,17 @@ func (c *Catalog) Packages() []Package {
 	out := make([]Package, len(c.ordered))
 	for i, pkg := range c.ordered {
 		out[i] = Package{
-			Slug:          pkg.Slug,
-			PackageID:     pkg.PackageID,
-			DisplayName:   pkg.DisplayName,
-			Version:       pkg.Version,
-			ExecutionTier: pkg.ExecutionTier,
-			OriginTier:    pkg.OriginTier,
-			SourceURI:     pkg.SourceURI,
-			ArchiveSHA256: pkg.ArchiveSHA256,
-			Summary:       pkg.Summary,
-			Capabilities:  append([]string(nil), pkg.Capabilities...),
+			Slug:             pkg.Slug,
+			PackageID:        pkg.PackageID,
+			DisplayName:      pkg.DisplayName,
+			Version:          pkg.Version,
+			ExecutionTier:    pkg.ExecutionTier,
+			OriginTier:       pkg.OriginTier,
+			SourceURI:        pkg.SourceURI,
+			ArchiveSHA256:    pkg.ArchiveSHA256,
+			TreeMerkleSHA256: pkg.TreeMerkleSHA256,
+			Summary:          pkg.Summary,
+			Capabilities:     append([]string(nil), pkg.Capabilities...),
 		}
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -157,91 +156,134 @@ func (c *Catalog) ResolveStageRequest(sourceURI, expectedSHA256 string, signer S
 			URI:            pkg.SourceURI,
 			ExpectedSHA256: pkg.ArchiveSHA256,
 		},
-		Signature:             sig,
-		TrustedBuiltinArchive: true,
+		Signature:                sig,
+		TrustedBuiltinArchive:    true,
+		ExpectedTreeMerkleSHA256: pkg.TreeMerkleSHA256,
 	}, nil, nil
 }
 
+// TrustedBuiltinTreeSHA256 returns the compile-time ADR-CAND-04
+// tree pin for a tanpopo-builtin:// URI (FND-010 Day-0 remedy).
+func (c *Catalog) TrustedBuiltinTreeSHA256(sourceURI string) (string, bool) {
+	if c == nil {
+		return "", false
+	}
+	trimmedURI := strings.TrimSpace(sourceURI)
+	if !strings.HasPrefix(strings.ToLower(trimmedURI), SourceScheme) {
+		return "", false
+	}
+	lookupURI := SourceScheme + trimmedURI[len(SourceScheme):]
+	pkg, ok := c.byURI[lookupURI]
+	if !ok {
+		return "", false
+	}
+	return pkg.TreeMerkleSHA256, true
+}
+
+var semverFindRe = regexp.MustCompile(`\d+\.\d+\.\d+`)
+
+// EnvelopeMetaForManifest maps a validated manifest onto the tpkg
+// envelope (shared by builtin packaging and `tanpopo plugin pack`).
+func EnvelopeMetaForManifest(vm *installer.ValidatedManifest) tpkg.PackageMeta {
+	return envelopeMeta(vm)
+}
+
+// envelopeMeta maps a validated manifest onto the tpkg envelope.
+func envelopeMeta(vm *installer.ValidatedManifest) tpkg.PackageMeta {
+	category := "PROVIDER_ADAPTER"
+	switch vm.ExtensionKind {
+	case installer.ExtensionKindProviderAdapter:
+		category = "PROVIDER_ADAPTER"
+	case installer.ExtensionKindAuthDriver:
+		category = "AUTH_PROVIDER"
+	case installer.ExtensionKindGuardrailPolicy:
+		category = "GUARDRAIL_PROCESSOR"
+	case installer.ExtensionKindTelemetryExporter:
+		category = "TELEMETRY_EXPORTER"
+	}
+	execTier := "TIER_1_DECLARATIVE"
+	switch vm.ExecutionTier {
+	case installer.ExecutionTierDeclarativeT1:
+		execTier = "TIER_1_DECLARATIVE"
+	case installer.ExecutionTierWasmSandboxT2:
+		execTier = "TIER_2_WASM"
+	case installer.ExecutionTierIsolatedSidecarT3:
+		execTier = "TIER_3_SIDECAR"
+	}
+	minGW := installer.ActiveCoreSemver
+	if m := semverFindRe.FindString(vm.Manifest.Compatibility.CoreVersionRange); m != "" {
+		minGW = m
+	}
+	license := strings.TrimSpace(vm.Manifest.Metadata.License)
+	if license == "" {
+		license = "Apache-2.0"
+	}
+	meta := tpkg.PackageMeta{
+		PackageID:         vm.Manifest.Metadata.ID,
+		Version:           vm.Manifest.Metadata.Version,
+		Category:          category,
+		ExecutionTier:     execTier,
+		ABIVersion:        "1.1",
+		MinGatewayVersion: minGW,
+		License:           license,
+		AllowedHosts:      append([]string(nil), vm.Permissions.AllowedHosts...),
+	}
+	if vm.Permissions.MaxMemoryMib > 0 {
+		meta.MaxMemoryPages = vm.Permissions.MaxMemoryMib * 16
+	}
+	// Secret slots joined with auth-method binding modes.
+	type authInfo struct{ mode, header string }
+	authByID := map[string]authInfo{}
+	for _, capItem := range vm.Manifest.Capabilities {
+		for _, am := range capItem.AuthMethods {
+			authByID[am.ID] = authInfo{mode: am.Mode, header: am.HeaderName}
+		}
+	}
+	for _, slot := range vm.Manifest.SecretSlots {
+		sm := tpkg.SecretSlotMeta{SlotName: slot.Slot, TargetLocation: "HOST_CRYPTO_SIGN"}
+		for _, authID := range slot.RequiredForAuthMethods {
+			info, ok := authByID[authID]
+			if !ok {
+				continue
+			}
+			if strings.EqualFold(info.mode, "host_crypto_sign") {
+				sm.TargetLocation = "HOST_CRYPTO_SIGN"
+				sm.HeaderOrParamName = info.header
+			} else {
+				sm.TargetLocation = "HEADER"
+				sm.HeaderOrParamName = info.header
+				if sm.HeaderOrParamName == "" {
+					sm.HeaderOrParamName = "Authorization"
+				}
+			}
+			break
+		}
+		meta.SecretSlots = append(meta.SecretSlots, sm)
+	}
+	return meta
+}
+
 func buildOfficialPackage(fsys fs.FS, slug string) (*Package, error) {
-	var files []string
-	err := fs.WalkDir(fsys, slug, func(p string, d fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		if d.IsDir() {
-			return nil
-		}
-		files = append(files, p)
-		return nil
-	})
+	files, err := tpkg.CollectCanonicalTree(fsys, slug)
 	if err != nil {
 		return nil, err
 	}
-	if len(files) == 0 {
-		return nil, fmt.Errorf("no embedded files for %q", slug)
-	}
-	sort.Strings(files)
-
 	var manifestBytes []byte
 	fileHashes := make(map[string]string, len(files))
-
-	var rawArchive bytes.Buffer
-	gw, err := gzip.NewWriterLevel(&rawArchive, gzip.BestCompression)
-	if err != nil {
-		return nil, err
-	}
-	gw.Header.ModTime = time.Unix(0, 0).UTC()
-	gw.Header.OS = 255
-	tw := tar.NewWriter(gw)
-
-	for _, fullPath := range files {
-		relPath := strings.TrimPrefix(fullPath, slug+"/")
-		data, rerr := fs.ReadFile(fsys, fullPath)
-		if rerr != nil {
-			_ = tw.Close()
-			_ = gw.Close()
-			return nil, fmt.Errorf("read %s: %w", fullPath, rerr)
-		}
-		fileSum := sha256.Sum256(data)
-		fileHashes[relPath] = hex.EncodeToString(fileSum[:])
-		if relPath == "manifest.yaml" {
-			manifestBytes = data
-		}
-		hdr := &tar.Header{
-			Name:     relPath,
-			Mode:     0o644,
-			Size:     int64(len(data)),
-			ModTime:  time.Unix(0, 0).UTC(),
-			Typeflag: tar.TypeReg,
-			Format:   tar.FormatUSTAR,
-		}
-		if err := tw.WriteHeader(hdr); err != nil {
-			_ = tw.Close()
-			_ = gw.Close()
-			return nil, err
-		}
-		if _, err := tw.Write(data); err != nil {
-			_ = tw.Close()
-			_ = gw.Close()
-			return nil, err
+	for _, f := range files {
+		fileHashes[f.Path] = f.SHA256
+		if f.Path == "manifest.yaml" || f.Path == "manifest.yml" {
+			manifestBytes = f.Data
 		}
 	}
-	if err := tw.Close(); err != nil {
-		_ = gw.Close()
-		return nil, err
-	}
-	if err := gw.Close(); err != nil {
-		return nil, err
-	}
-
 	vm, err := installer.ParseAndValidateManifest(manifestBytes, installer.DefaultValidationPolicy(), fileHashes)
 	if err != nil {
 		return nil, fmt.Errorf("validate manifest.yaml: %w", err)
 	}
-
-	archiveBytes := rawArchive.Bytes()
-	sum := sha256.Sum256(archiveBytes)
-	digest := hex.EncodeToString(sum[:])
+	packed, err := tpkg.PackTree(files, envelopeMeta(vm), nil)
+	if err != nil {
+		return nil, fmt.Errorf("pack canonical tree: %w", err)
+	}
 
 	caps := make([]string, 0, len(vm.Manifest.Capabilities))
 	seen := make(map[string]struct{}, len(vm.Manifest.Capabilities))
@@ -262,17 +304,18 @@ func buildOfficialPackage(fsys fs.FS, slug string) (*Package, error) {
 	}
 
 	return &Package{
-		Slug:          slug,
-		PackageID:     vm.Manifest.Metadata.ID,
-		DisplayName:   displayName,
-		Version:       vm.Manifest.Metadata.Version,
-		ExecutionTier: apiExecutionTier(vm.ExecutionTier),
-		OriginTier:    trust.TierOfficial,
-		SourceURI:     SourceScheme + slug + ".tpkg",
-		ArchiveSHA256: digest,
-		ArchiveBytes:  archiveBytes,
-		Summary:       strings.TrimSpace(vm.Manifest.Metadata.Description),
-		Capabilities:  caps,
+		Slug:             slug,
+		PackageID:        vm.Manifest.Metadata.ID,
+		DisplayName:      displayName,
+		Version:          vm.Manifest.Metadata.Version,
+		ExecutionTier:    apiExecutionTier(vm.ExecutionTier),
+		OriginTier:       trust.TierOfficial,
+		SourceURI:        SourceScheme + slug + ".tpkg",
+		ArchiveSHA256:    packed.ArchiveSHA256,
+		ArchiveBytes:     packed.ArchiveBytes,
+		TreeMerkleSHA256: packed.Manifest.TreeMerkleSHA256,
+		Summary:          strings.TrimSpace(vm.Manifest.Metadata.Description),
+		Capabilities:     caps,
 	}, nil
 }
 
