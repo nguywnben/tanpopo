@@ -108,8 +108,13 @@ echo "Scanning OCI image for Critical and High vulnerabilities"
 trivy image --severity CRITICAL,HIGH --exit-code 1 "$IMAGE"
 
 echo "Building multi-arch OCI images without publishing (linux/amd64 + linux/arm64, default + fips)"
+# The default docker driver cannot do multi-platform builds (CI
+# runners ship it); a throwaway docker-container builder can.
+docker buildx create --name tanpopo-multi --driver docker-container --use
+docker buildx inspect --bootstrap >/dev/null
 docker buildx build --platform linux/amd64,linux/arm64 --file deploy/docker/Dockerfile --output type=cacheonly .
 docker buildx build --platform linux/amd64,linux/arm64 --file deploy/docker/Dockerfile.fips --output type=cacheonly .
+docker buildx rm tanpopo-multi >/dev/null
 
 echo "Checking standalone Compose configuration"
 openssl rand -hex 32 > "$TMP_DIR/master.key"
