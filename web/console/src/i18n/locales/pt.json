@@ -1319,6 +1319,7 @@
   "login.mfaSkip": "Continuar sem verificação adicional",
   "login.errMfaInvalid": "O código MFA é inválido ou já usado.",
   "login.errMfaNotConfigured": "MFA não está configurado nesta implantação.",
+  "login.errMfaPasskeyFailed": "A verificação da chave de acesso falhou. Use seu autenticador ou um código.",
   "access.planesRequired": "Selecione pelo menos um plano.",
   "access.cidrLabel": "Lista CIDR permitida (opcional)",
   "access.cidrHint": "CIDRs separados por vírgula. Vazio = sem restrição.",

@@ -1319,6 +1319,7 @@
   "login.mfaSkip": "Continua senza verifica aggiuntiva",
   "login.errMfaInvalid": "Il codice MFA non è valido o già usato.",
   "login.errMfaNotConfigured": "MFA non è configurato in questa distribuzione.",
+  "login.errMfaPasskeyFailed": "Verifica della chiave di accesso non riuscita. Usa invece l'autenticatore o un codice.",
   "access.planesRequired": "Seleziona almeno un piano.",
   "access.cidrLabel": "Elenco CIDR consentito (opzionale)",
   "access.cidrHint": "CIDR separati da virgola. Vuoto = illimitato.",

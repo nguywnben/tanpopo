@@ -1319,6 +1319,7 @@
   "login.mfaSkip": "Ohne Erhöhung fortfahren",
   "login.errMfaInvalid": "Der MFA-Code ist ungültig oder bereits verwendet.",
   "login.errMfaNotConfigured": "MFA ist auf dieser Installation nicht konfiguriert.",
+  "login.errMfaPasskeyFailed": "Passkey-Überprüfung fehlgeschlagen. Verwenden Sie stattdessen Ihren Authenticator oder einen Code.",
   "access.planesRequired": "Wählen Sie mindestens eine Ebene.",
   "access.cidrLabel": "CIDR-Allowlist (optional)",
   "access.cidrHint": "CIDRs kommagetrennt. Leer = uneingeschränkt.",

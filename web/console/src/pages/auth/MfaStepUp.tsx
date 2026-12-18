@@ -48,8 +48,8 @@ export function MfaStepUpDialog({
     try {
       await assertPasskey();
       onVerified();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : t('login.errMfaInvalid'));
+    } catch {
+      setError(t('login.errMfaPasskeyFailed'));
     } finally {
       setBusy(false);
     }

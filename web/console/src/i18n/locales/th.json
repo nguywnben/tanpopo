@@ -1319,6 +1319,7 @@
   "login.mfaSkip": "ดำเนินการต่อโดยไม่ยืนยันเพิ่มเติม",
   "login.errMfaInvalid": "รหัส MFA ไม่ถูกต้องหรือใช้ไปแล้ว",
   "login.errMfaNotConfigured": "MFA ไม่ได้กำหนดค่าไว้ในการติดตั้งนี้",
+  "login.errMfaPasskeyFailed": "การยืนยันพาสคีย์ล้มเหลว ใช้แอปยืนยันตัวตนหรือรหัสแทน",
   "access.planesRequired": "เลือกอย่างน้อยหนึ่งระนาบ",
   "access.cidrLabel": "รายการ CIDR ที่อนุญาต (ไม่บังคับ)",
   "access.cidrHint": "CIDR คั่นด้วยจุลภาค ว่าง = ไม่จำกัด",

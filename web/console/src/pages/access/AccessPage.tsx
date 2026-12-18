@@ -139,19 +139,28 @@ export function AccessPage({
   const stepUpRetryRef = useRef<(() => Promise<void>) | null>(null);
 
   const loadSecurityPanels = useCallback(async () => {
-    const [tokRes, saRes, mfaRes] = await Promise.allSettled([
+    // Tokens/service-accounts panels render only on the keys tab; skip
+    // their fetches (and the extra mount commits) elsewhere. The MFA
+    // panel is profile-level and loads on every tab.
+    const mfaJob = listMfaEnrollments();
+    if (activeTab !== 'keys') {
+      const [mfaRes] = await Promise.allSettled([mfaJob]);
+      if (mfaRes.status === 'fulfilled') setMfaEnrollments(mfaRes.value);
+      return;
+    }
+    const [mfaRes, tokRes, saRes] = await Promise.allSettled([
+      mfaJob,
       api.GET('/admin/v1/tokens'),
       api.GET('/admin/v1/service-accounts'),
-      listMfaEnrollments(),
     ]);
+    if (mfaRes.status === 'fulfilled') setMfaEnrollments(mfaRes.value);
     if (tokRes.status === 'fulfilled' && tokRes.value.response.ok && tokRes.value.data) {
       setTokens(((tokRes.value.data as {tokens?: AdminToken[]}).tokens ?? []) as AdminToken[]);
     }
     if (saRes.status === 'fulfilled' && saRes.value.response.ok && saRes.value.data) {
       setServiceAccounts(((saRes.value.data as {service_accounts?: components['schemas']['ServiceAccountView'][]}).service_accounts ?? []) as components['schemas']['ServiceAccountView'][]);
     }
-    if (mfaRes.status === 'fulfilled') setMfaEnrollments(mfaRes.value);
-  }, []);
+  }, [activeTab]);
 
   useEffect(() => { void loadSecurityPanels(); }, [loadSecurityPanels]);
 

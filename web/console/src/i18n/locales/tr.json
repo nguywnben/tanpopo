@@ -1319,6 +1319,7 @@
   "login.mfaSkip": "Ek doğrulamasız devam et",
   "login.errMfaInvalid": "MFA kodu geçersiz veya zaten kullanılmış.",
   "login.errMfaNotConfigured": "Bu dağıtımda MFA yapılandırılmadı.",
+  "login.errMfaPasskeyFailed": "Geçiş anahtarı doğrulaması başarısız. Bunun yerine kimlik doğrulayıcınızı veya bir kodu kullanın.",
   "access.planesRequired": "En az bir düzlem seçin.",
   "access.cidrLabel": "İzin verilen CIDR listesi (isteğe bağlı)",
   "access.cidrHint": "Virgülle ayrılmış CIDR'ler. Boş = sınırsız.",

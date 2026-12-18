@@ -1319,6 +1319,7 @@
   "login.mfaSkip": "Continue without step-up",
   "login.errMfaInvalid": "The MFA code is invalid or already used.",
   "login.errMfaNotConfigured": "MFA is not configured on this deployment.",
+  "login.errMfaPasskeyFailed": "Passkey verification failed. Use your authenticator or a code instead.",
   "access.planesRequired": "Select at least one plane.",
   "access.cidrLabel": "CIDR allowlist (optional)",
   "access.cidrHint": "Comma-separated CIDRs. Empty = unrestricted.",

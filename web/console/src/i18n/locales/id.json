@@ -1319,6 +1319,7 @@
   "login.mfaSkip": "Lanjutkan tanpa verifikasi tambahan",
   "login.errMfaInvalid": "Kode MFA tidak valid atau sudah dipakai.",
   "login.errMfaNotConfigured": "MFA tidak dikonfigurasi pada deployment ini.",
+  "login.errMfaPasskeyFailed": "Verifikasi kunci sandi gagal. Gunakan autentikator atau kode Anda.",
   "access.planesRequired": "Pilih minimal satu bidang.",
   "access.cidrLabel": "Daftar CIDR yang diizinkan (opsional)",
   "access.cidrHint": "CIDR dipisahkan koma. Kosong = tanpa batasan.",

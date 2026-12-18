@@ -1319,6 +1319,7 @@
   "login.mfaSkip": "不做额外验证继续",
   "login.errMfaInvalid": "MFA 代码无效或已使用。",
   "login.errMfaNotConfigured": "此部署未配置 MFA。",
+  "login.errMfaPasskeyFailed": "通行密钥验证失败。请改用身份验证器或验证码。",
   "access.planesRequired": "请至少选择一个平面。",
   "access.cidrLabel": "允许的 CIDR 列表（可选）",
   "access.cidrHint": "逗号分隔的 CIDR。留空表示无限制。",

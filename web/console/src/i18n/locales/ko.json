@@ -1319,6 +1319,7 @@
   "login.mfaSkip": "추가 인증 없이 계속",
   "login.errMfaInvalid": "MFA 코드가 유효하지 않거나 이미 사용되었습니다.",
   "login.errMfaNotConfigured": "이 배포에서는 MFA가 구성되지 않았습니다.",
+  "login.errMfaPasskeyFailed": "패스키 확인에 실패했습니다. 대신 인증 앱이나 코드를 사용하세요.",
   "access.planesRequired": "플레인을 하나 이상 선택하세요.",
   "access.cidrLabel": "허용 CIDR 목록 (선택)",
   "access.cidrHint": "쉼표로 구분된 CIDR. 비어 있으면 무제한입니다.",

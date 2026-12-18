@@ -1319,6 +1319,7 @@
   "login.mfaSkip": "Tiếp tục không xác minh bổ sung",
   "login.errMfaInvalid": "Mã MFA không hợp lệ hoặc đã dùng.",
   "login.errMfaNotConfigured": "MFA chưa được cấu hình trên bản triển khai này.",
+  "login.errMfaPasskeyFailed": "Xác minh khóa truy cập không thành công. Hãy dùng ứng dụng xác thực hoặc mã thay thế.",
   "access.planesRequired": "Chọn ít nhất một mặt phẳng.",
   "access.cidrLabel": "Danh sách CIDR cho phép (tùy chọn)",
   "access.cidrHint": "CIDR phân cách bằng dấu phẩy. Trống = không giới hạn.",

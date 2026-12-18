@@ -1319,6 +1319,7 @@
   "login.mfaSkip": "Продолжить без дополнительной проверки",
   "login.errMfaInvalid": "Код MFA недействителен или уже использован.",
   "login.errMfaNotConfigured": "MFA не настроен в этом развертывании.",
+  "login.errMfaPasskeyFailed": "Не удалось подтвердить ключ доступа. Используйте аутентификатор или код.",
   "access.planesRequired": "Выберите хотя бы одну плоскость.",
   "access.cidrLabel": "Разрешённый список CIDR (необязательно)",
   "access.cidrHint": "CIDR через запятую. Пусто = без ограничений.",
