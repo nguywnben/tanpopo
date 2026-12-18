@@ -23,21 +23,30 @@
     "TP-IMP-0054",
     "TP-IMP-0057"
   ],
-  "lifecycle_state": "AUTHORIZED_BLOCKED_ON_DEPS",
-  "attempt": 0,
-  "multica_issue_key": null,
-  "multica_issue_id": null,
-  "slice_branch": null,
+  "lifecycle_state": "IMPLEMENTATION_IN_PROGRESS",
+  "attempt": 1,
+  "multica_issue_key": "PAND-96",
+  "multica_issue_id": "01a2735e-ab24-73ac-931e-ac5c7af5b188",
+  "slice_branch": "pand-tp-imp-0058",
   "slice_pr_number": null,
-  "starting_checkpoint_sha": null,
+  "starting_checkpoint_sha": "7c4b711d6cdd718de5a383ede8b25ed9b33c1d60",
   "implementation_sha": null,
   "qualified_sha": null,
-  "implementer_agent_id": null,
+  "implementer_agent_id": "68a835d6-e39f-4869-8190-bf9146aea8a0",
   "writer_grant_id": null,
   "verification_status": "NOT_STARTED",
   "verification_evidence": [],
   "independent_review_ids": [],
-  "path_refinements": [],
+  "path_refinements": [
+    {
+      "unit_id": "TP-IMP-0058",
+      "approved_by": "Tech Lead",
+      "reason": "Attribution-only coverage for ancestor merge 365bd846 (TP-IMP-0056 develop sync) conflict path openapi/admin-v1.yaml: the active-implementation validator charges every in-flight/accepted unit for ancestor merge-conflict paths, and TP-IMP-0058 owns no openapi target (TP-IMP-0057 precedent, same merge). This entry changes no file and grants no edit scope in this slice; it exists so the historical conflict is attributed rather than unattributed. Recorded for Tech Lead ratification at acceptance; reject and route to a validator amendment instead if attribution-only refinements are not acceptable.",
+      "paths": [
+        "openapi/admin-v1.yaml"
+      ]
+    }
+  ],
   "migration_refinements": [],
   "blocker_or_failure": null,
   "acceptance_authority": null,
