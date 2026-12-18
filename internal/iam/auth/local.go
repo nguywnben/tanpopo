@@ -2,9 +2,12 @@
 // Licensed under the Apache License, Version 2.0.
 
 // Package auth implements Argon2id local administrator password hashing,
-// brute-force login rate limiting, HttpOnly/SameSite=Lax/Secure admin session
-// cookies with double-submit X-CSRF-Token verification, and strict Control/Data
-// credential-plane isolation (AUTH-02, AUTH-03, AUTH-07 / TP-IMP-0009).
+// brute-force login rate limiting, cluster-persistent admin_sessions-backed
+// HttpOnly/SameSite=Strict/Secure session cookies with double-submit
+// X-CSRF-Token verification, O(1) principal_login_directory login, local
+// WebAuthn/TOTP MFA with <= 900s step-up, and strict Control/Data
+// credential-plane isolation (AUTH-02, AUTH-03, AUTH-07 / TP-IMP-0009,
+// FEAT-060/065/066 / TP-IMP-0059).
 package auth
 
 import (
@@ -14,6 +17,7 @@ import (
 	"crypto/subtle"
 	"database/sql"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -28,13 +32,20 @@ import (
 
 	"github.com/nguywnben/tanpopo/internal/iam/rbac"
 	"github.com/nguywnben/tanpopo/internal/pkg/idgen"
+	"github.com/nguywnben/tanpopo/internal/security/tombstone"
 	"github.com/nguywnben/tanpopo/internal/storage/port"
 )
 
 // Canonical HTTP cookie, header, and principal constants (SPEC-API-01 / openapi/admin-v1.yaml).
 const (
-	SessionCookieName = "__Host-tanpopo_admin_session"
-	CSRFHeaderName    = "X-CSRF-Token"
+	// SessionCookieName is the canonical AdminSessionCookie (renamed from
+	// __Host-tanpopo_admin_session by TP-IMP-0059 per the frozen target
+	// contract; the lifecycle-gated rename lands with this unit).
+	SessionCookieName = "__Host-tanpopo_session"
+	// LegacySessionCookieName is accepted read-only during the transition so
+	// in-flight browsers keep working until their cookies expire (<= 24h).
+	LegacySessionCookieName = "__Host-tanpopo_admin_session"
+	CSRFHeaderName          = "X-CSRF-Token"
 
 	PrincipalKindHumanLocal        = "HUMAN_LOCAL"
 	PrincipalKindHumanOIDC         = "HUMAN_OIDC"
@@ -188,6 +199,15 @@ type SessionInfo struct {
 	Bindings    []rbac.RoleBinding `json:"-"`
 	CSRFToken   string             `json:"csrf_token"`
 	ExpiresAtMs int64              `json:"expires_at_ms"`
+
+	// FEAT-060 cluster-persistent session projections.
+	SessionID                string `json:"session_id,omitempty"`
+	IdleExpiresAtMs          int64  `json:"idle_expires_at_ms,omitempty"`
+	MFAVerified              bool   `json:"mfa_verified"`
+	MFAVerifiedAtMs          *int64 `json:"mfa_verified_at_ms,omitempty"`
+	StepUpExpiresAtMs        *int64 `json:"step_up_expires_at_ms,omitempty"`
+	PasswordRotationRequired bool   `json:"password_rotation_required"`
+	MFAEnrollmentRequired    bool   `json:"mfa_enrollment_required"`
 }
 
 // PrincipalRecord represents a persisted principal row in SQLite.
@@ -240,6 +260,15 @@ type ServiceConfig struct {
 	RateLimit               RateLimitConfig
 	AuditSink               port.AuditSink
 	AllowedOrigins          []string
+
+	// LoginHMACKey (>= 32 bytes) keys the principal_login_directory blind
+	// HMAC locator and derives MFA sealing/challenge subkeys. Empty disables
+	// the directory + MFA (legacy scan login remains); short keys fail closed.
+	LoginHMACKey []byte
+	// WitnessJournal/WitnessSigner optionally record CREDENTIAL_REVOKED
+	// tombstone entries for PAT/SAK revocations (LC-04). Nil disables.
+	WitnessJournal tombstone.Journal
+	WitnessSigner  *tombstone.Signer
 }
 
 // ExternalSessionParams specifies validated external federated principal details for session minting.
@@ -249,19 +278,6 @@ type ExternalSessionParams struct {
 	OrgID           *string
 	CredentialPlane string
 	AuditEventType  string
-}
-
-type storedSession struct {
-	digest           [32]byte
-	principalID      string
-	principalVersion int64
-	email            string
-	orgID            *string
-	credentialPlane  string
-	roles            []string
-	bindings         []rbac.RoleBinding
-	csrfToken        string
-	expiresAtMs      int64
 }
 
 type failureBucket struct {
@@ -285,9 +301,9 @@ type LocalService struct {
 	allowedOrigins          map[string]bool
 	dummyHash               string
 	argonSem                chan struct{}
-
-	sessMu   sync.RWMutex
-	sessions map[[32]byte]*storedSession
+	loginHMACKey            []byte
+	witnessJournal          tombstone.Journal
+	witnessSigner           *tombstone.Signer
 
 	rlMu     sync.Mutex
 	failures map[string]*failureBucket
@@ -355,6 +371,14 @@ func NewLocalService(cfg ServiceConfig) (*LocalService, error) {
 		}
 	}
 
+	var loginKey []byte
+	if len(cfg.LoginHMACKey) > 0 {
+		if len(cfg.LoginHMACKey) < 32 {
+			return nil, fmt.Errorf("%w: LoginHMACKey must be at least 32 bytes", port.ErrInvalidInput)
+		}
+		loginKey = append([]byte(nil), cfg.LoginHMACKey...)
+	}
+
 	return &LocalService{
 		db:                      cfg.DB,
 		dialect:                 port.DetectDialect(context.Background(), cfg.DB),
@@ -368,7 +392,9 @@ func NewLocalService(cfg ServiceConfig) (*LocalService, error) {
 		allowedOrigins:          origins,
 		dummyHash:               dummy,
 		argonSem:                make(chan struct{}, defaultMaxConcurrentArgon2),
-		sessions:                make(map[[32]byte]*storedSession),
+		loginHMACKey:            loginKey,
+		witnessJournal:          cfg.WitnessJournal,
+		witnessSigner:           cfg.WitnessSigner,
 		failures:                make(map[string]*failureBucket),
 	}, nil
 }
@@ -429,17 +455,26 @@ func (s *LocalService) CreatePrincipal(ctx context.Context, params CreatePrincip
 		}
 	}
 
+	scopeKind, orgKey := scopeForOrg(outOrg)
 	if _, err := tx.ExecContext(ctx, port.Rebind(s.dialect, `
 		INSERT INTO principals (
-			id, org_id, kind, email_or_sub, password_argon2id, oidc_issuer,
+			id, org_id, org_key, scope_kind, kind, email_or_sub, password_argon2id, oidc_issuer,
 			status, version, last_login_at_ms, created_at_ms, updated_at_ms
-		) VALUES (?, ?, ?, ?, ?, NULL, 'ACTIVE', 1, NULL, ?, ?)`),
-		id, orgVal, kind, email, pwHash, now, now,
+		) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 'ACTIVE', 1, NULL, ?, ?)`),
+		id, orgVal, orgKey, scopeKind, kind, email, pwHash, now, now,
 	); err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "unique") {
 			return nil, fmt.Errorf("%w: principal already exists", port.ErrAlreadyExists)
 		}
 		return nil, err
+	}
+
+	// FEAT-060: register the blind login-directory locator in the same tx so
+	// org-disambiguated login stays O(1) from the first sign-in.
+	if kind == PrincipalKindHumanLocal {
+		if err := s.upsertLoginDirectoryTx(ctx, tx, id, email, outOrg, now); err != nil {
+			return nil, err
+		}
 	}
 
 	audID, err := idgen.New(idgen.PrefixAudit)
@@ -708,19 +743,24 @@ func (s *LocalService) LoginForOrg(ctx context.Context, clientIP, orgID, email, 
 	}
 
 	type principalCandidate struct {
-		id      string
-		orgID   *string
-		status  string
-		version int64
-		pwHash  string
+		id                 string
+		orgID              *string
+		status             string
+		version            int64
+		pwHash             string
+		mfaRequired        bool
+		passwordMustRotate bool
 	}
 	scanCandidateRows := func(rows *sql.Rows, target *[]principalCandidate) error {
 		for rows.Next() {
 			var c principalCandidate
 			var orgNS sql.NullString
-			if scanErr := rows.Scan(&c.id, &orgNS, &c.status, &c.version, &c.pwHash); scanErr != nil {
+			var mfaFlex, rotFlex port.FlexBool
+			if scanErr := rows.Scan(&c.id, &orgNS, &c.status, &c.version, &c.pwHash, &mfaFlex, &rotFlex); scanErr != nil {
 				return fmt.Errorf("auth: scan principal: %w", scanErr)
 			}
+			c.mfaRequired = bool(mfaFlex)
+			c.passwordMustRotate = bool(rotFlex)
 			if orgNS.Valid {
 				v := orgNS.String
 				c.orgID = &v
@@ -734,55 +774,75 @@ func (s *LocalService) LoginForOrg(ctx context.Context, clientIP, orgID, email, 
 	}
 
 	var candidates []principalCandidate
-	if s.dialect != port.DialectPostgres {
-		var (
-			rows *sql.Rows
-			err  error
-		)
-		if normOrg != "" {
-			rows, err = s.db.QueryContext(ctx, `
-				SELECT id, org_id, status, version, COALESCE(password_argon2id, '')
+	// FEAT-060: O(1) directory-first resolution. A directory hit (by HMAC
+	// locator) loads only the candidate principals; a miss transparently
+	// falls back to the legacy principals scan (+ lazy backfill on success).
+	directoryLoaded := false
+	if s.loginHMACEnabled() {
+		if dcands, derr := s.directoryCandidates(ctx, normEmail, normOrg); derr == nil && len(dcands) > 0 {
+			loadOne := func(dc directoryCandidate) error {
+				q := `SELECT id, org_id, status, version, COALESCE(password_argon2id, ''), mfa_required, password_must_rotate
+					FROM principals WHERE kind = ? AND id = ?`
+				args := []any{PrincipalKindHumanLocal, dc.PrincipalID}
+				if dc.OrgID != nil {
+					q += ` AND org_id = ?`
+					args = append(args, *dc.OrgID)
+				}
+				if s.dialect != port.DialectPostgres {
+					rows, err := s.db.QueryContext(ctx, q, args...)
+					if err != nil {
+						return fmt.Errorf("auth: load directory principal: %w", err)
+					}
+					defer func() { _ = rows.Close() }()
+					return scanCandidateRows(rows, &candidates)
+				}
+				tx, txErr := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+				if txErr != nil {
+					return fmt.Errorf("auth: begin directory principal tx: %w", txErr)
+				}
+				defer func() { _ = tx.Rollback() }()
+				if err := s.setSessionRLSTx(ctx, tx, dc.OrgID); err != nil {
+					return err
+				}
+				rows, err := tx.QueryContext(ctx, port.Rebind(s.dialect, q), args...)
+				if err != nil {
+					return fmt.Errorf("auth: load directory principal: %w", err)
+				}
+				defer func() { _ = rows.Close() }()
+				return scanCandidateRows(rows, &candidates)
+			}
+			for _, dc := range dcands {
+				if err := loadOne(dc); err != nil {
+					return nil, nil, err
+				}
+			}
+			directoryLoaded = len(candidates) > 0
+		}
+	}
+	if !directoryLoaded {
+		if s.dialect != port.DialectPostgres {
+			var (
+				rows *sql.Rows
+				err  error
+			)
+			if normOrg != "" {
+				rows, err = s.db.QueryContext(ctx, `
+				SELECT id, org_id, status, version, COALESCE(password_argon2id, ''), mfa_required, password_must_rotate
 				FROM principals
 				WHERE kind = ? AND email_or_sub = ? AND org_id = ?
 				LIMIT 2`,
-				PrincipalKindHumanLocal, normEmail, normOrg,
-			)
-		} else {
-			rows, err = s.db.QueryContext(ctx, `
-				SELECT id, org_id, status, version, COALESCE(password_argon2id, '')
+					PrincipalKindHumanLocal, normEmail, normOrg,
+				)
+			} else {
+				rows, err = s.db.QueryContext(ctx, `
+				SELECT id, org_id, status, version, COALESCE(password_argon2id, ''), mfa_required, password_must_rotate
 				FROM principals
 				WHERE kind = ? AND email_or_sub = ?
 				ORDER BY (org_id IS NULL) DESC, created_at_ms ASC, id ASC
 				LIMIT ?`,
-				PrincipalKindHumanLocal, normEmail, maxCandidatePrincipals,
-			)
-		}
-		if err != nil {
-			return nil, nil, fmt.Errorf("auth: query principals: %w", err)
-		}
-		scanErr := scanCandidateRows(rows, &candidates)
-		_ = rows.Close()
-		if scanErr != nil {
-			return nil, nil, scanErr
-		}
-	} else {
-		tx, txErr := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-		if txErr != nil {
-			return nil, nil, fmt.Errorf("auth: begin query principals tx: %w", txErr)
-		}
-		defer func() { _ = tx.Rollback() }()
-
-		if normOrg != "" {
-			if err := port.SetOrgRLSTx(ctx, tx, s.dialect, normOrg); err != nil {
-				return nil, nil, err
+					PrincipalKindHumanLocal, normEmail, maxCandidatePrincipals,
+				)
 			}
-			rows, err := tx.QueryContext(ctx, port.Rebind(s.dialect, `
-				SELECT id, org_id, status, version, COALESCE(password_argon2id, '')
-				FROM principals
-				WHERE kind = ? AND email_or_sub = ? AND org_id = ?
-				LIMIT 2`),
-				PrincipalKindHumanLocal, normEmail, normOrg,
-			)
 			if err != nil {
 				return nil, nil, fmt.Errorf("auth: query principals: %w", err)
 			}
@@ -792,58 +852,86 @@ func (s *LocalService) LoginForOrg(ctx context.Context, clientIP, orgID, email, 
 				return nil, nil, scanErr
 			}
 		} else {
-			if err := port.SetOperatorRLSTx(ctx, tx, s.dialect); err != nil {
-				return nil, nil, err
+			tx, txErr := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+			if txErr != nil {
+				return nil, nil, fmt.Errorf("auth: begin query principals tx: %w", txErr)
 			}
-			opRows, err := tx.QueryContext(ctx, port.Rebind(s.dialect, `
-				SELECT id, org_id, status, version, COALESCE(password_argon2id, '')
+			defer func() { _ = tx.Rollback() }()
+
+			if normOrg != "" {
+				if err := port.SetOrgRLSTx(ctx, tx, s.dialect, normOrg); err != nil {
+					return nil, nil, err
+				}
+				rows, err := tx.QueryContext(ctx, port.Rebind(s.dialect, `
+				SELECT id, org_id, status, version, COALESCE(password_argon2id, ''), mfa_required, password_must_rotate
+				FROM principals
+				WHERE kind = ? AND email_or_sub = ? AND org_id = ?
+				LIMIT 2`),
+					PrincipalKindHumanLocal, normEmail, normOrg,
+				)
+				if err != nil {
+					return nil, nil, fmt.Errorf("auth: query principals: %w", err)
+				}
+				scanErr := scanCandidateRows(rows, &candidates)
+				_ = rows.Close()
+				if scanErr != nil {
+					return nil, nil, scanErr
+				}
+			} else {
+				if err := port.SetOperatorRLSTx(ctx, tx, s.dialect); err != nil {
+					return nil, nil, err
+				}
+				opRows, err := tx.QueryContext(ctx, port.Rebind(s.dialect, `
+				SELECT id, org_id, status, version, COALESCE(password_argon2id, ''), mfa_required, password_must_rotate
 				FROM principals
 				WHERE kind = ? AND email_or_sub = ? AND org_id IS NULL
 				ORDER BY created_at_ms ASC, id ASC
 				LIMIT ?`),
-				PrincipalKindHumanLocal, normEmail, maxCandidatePrincipals,
-			)
-			if err != nil {
-				return nil, nil, fmt.Errorf("auth: query principals: %w", err)
-			}
-			scanErr := scanCandidateRows(opRows, &candidates)
-			_ = opRows.Close()
-			if scanErr != nil {
-				return nil, nil, scanErr
-			}
-			if len(candidates) < maxCandidatePrincipals {
-				orgIDs, err := port.ListOrgIDsTx(ctx, tx, s.dialect)
+					PrincipalKindHumanLocal, normEmail, maxCandidatePrincipals,
+				)
 				if err != nil {
-					return nil, nil, err
+					return nil, nil, fmt.Errorf("auth: query principals: %w", err)
 				}
-				for _, oid := range orgIDs {
-					rem := maxCandidatePrincipals - len(candidates)
-					if rem <= 0 {
-						break
-					}
-					if err := port.SetOrgRLSTx(ctx, tx, s.dialect, oid); err != nil {
+				scanErr := scanCandidateRows(opRows, &candidates)
+				_ = opRows.Close()
+				if scanErr != nil {
+					return nil, nil, scanErr
+				}
+				if len(candidates) < maxCandidatePrincipals {
+					orgIDs, err := port.ListOrgIDsTx(ctx, tx, s.dialect)
+					if err != nil {
 						return nil, nil, err
 					}
-					orgRows, err := tx.QueryContext(ctx, port.Rebind(s.dialect, `
-						SELECT id, org_id, status, version, COALESCE(password_argon2id, '')
+					for _, oid := range orgIDs {
+						rem := maxCandidatePrincipals - len(candidates)
+						if rem <= 0 {
+							break
+						}
+						if err := port.SetOrgRLSTx(ctx, tx, s.dialect, oid); err != nil {
+							return nil, nil, err
+						}
+						orgRows, err := tx.QueryContext(ctx, port.Rebind(s.dialect, `
+						SELECT id, org_id, status, version, COALESCE(password_argon2id, ''), mfa_required, password_must_rotate
 						FROM principals
 						WHERE kind = ? AND email_or_sub = ? AND org_id = ?
 						ORDER BY created_at_ms ASC, id ASC
 						LIMIT ?`),
-						PrincipalKindHumanLocal, normEmail, oid, rem,
-					)
-					if err != nil {
-						return nil, nil, fmt.Errorf("auth: query org principals: %w", err)
-					}
-					scanErr := scanCandidateRows(orgRows, &candidates)
-					_ = orgRows.Close()
-					if scanErr != nil {
-						return nil, nil, scanErr
+							PrincipalKindHumanLocal, normEmail, oid, rem,
+						)
+						if err != nil {
+							return nil, nil, fmt.Errorf("auth: query org principals: %w", err)
+						}
+						scanErr := scanCandidateRows(orgRows, &candidates)
+						_ = orgRows.Close()
+						if scanErr != nil {
+							return nil, nil, scanErr
+						}
 					}
 				}
 			}
+			_ = tx.Rollback()
 		}
-		_ = tx.Rollback()
+
 	}
 
 	if len(candidates) == 0 {
@@ -922,7 +1010,25 @@ func (s *LocalService) LoginForOrg(ctx context.Context, clientIP, orgID, email, 
 	// Never clear ipKey on single-account success so valid low-priv logins cannot reset IP throttling.
 	s.clearFailures([]string{acctIPKey, globalAcctKey})
 
-	return s.mintSessionForPrincipal(ctx, matched.id, matched.version, normEmail, matched.orgID, rbac.CredentialPlaneAdminSession, roles, bindings, "auth.login_succeeded", now)
+	// FEAT-060: lazily backfill the login directory for principals created
+	// before directory keying (best-effort; directory miss already fell back
+	// to the principals scan above).
+	s.backfillLoginDirectory(ctx, matched.id, normEmail, matched.orgID, now)
+
+	info, cookie, err := s.mintSessionForPrincipal(ctx, matched.id, normEmail, matched.orgID, rbac.CredentialPlaneAdminSession, roles, bindings, "auth.login_succeeded", now, normIP, "")
+	if err != nil {
+		return nil, nil, err
+	}
+	// Lifecycle interstitial gates (BR-060-02): the session cookie is set so
+	// the client can complete rotation / MFA enrollment, but general API use
+	// stays gated per-request in AuthenticateAdminHTTPRequest.
+	if info.PasswordRotationRequired {
+		return info, cookie, ErrPasswordRotationRequired
+	}
+	if info.MFAEnrollmentRequired {
+		return info, cookie, ErrMFAEnrollmentRequired
+	}
+	return info, cookie, nil
 }
 
 // IssueExternalSession mints a bounded Admin session cookie and CSRF token for an already
@@ -1006,13 +1112,19 @@ func (s *LocalService) IssueExternalSession(ctx context.Context, params External
 	if evType == "" {
 		evType = "auth.oidc_login_succeeded"
 	}
-	return s.mintSessionForPrincipal(ctx, pid, dbVersion, email, orgCopy, plane, roles, bindings, evType, now)
+	_ = dbVersion // live version scope is enforced via explicit revocations (DB sessions)
+	return s.mintSessionForPrincipal(ctx, pid, email, orgCopy, plane, roles, bindings, evType, now, "", "")
 }
 
+// mintSessionForPrincipal persists a cluster-persistent admin_sessions row
+// (FEAT-060 / BR-060-01) and issues the __Host-tanpopo_session cookie. The
+// raw session token and CSRF token are returned exactly once (cookie +
+// SessionInfo); only SHA-256 digests persist. Lifecycle gate flags are
+// projected onto SessionInfo for login-time interstitial mapping; the
+// per-request authentication path enforces them on every call.
 func (s *LocalService) mintSessionForPrincipal(
 	ctx context.Context,
 	principalID string,
-	principalVersion int64,
 	normEmail string,
 	orgID *string,
 	credentialPlane string,
@@ -1020,6 +1132,8 @@ func (s *LocalService) mintSessionForPrincipal(
 	bindings []rbac.RoleBinding,
 	auditEventType string,
 	now int64,
+	clientIP string,
+	userAgent string,
 ) (*SessionInfo, *http.Cookie, error) {
 	sessionToken, err := randomURLToken(32)
 	if err != nil {
@@ -1029,78 +1143,61 @@ func (s *LocalService) mintSessionForPrincipal(
 	if err != nil {
 		return nil, nil, err
 	}
+	sidRand, err := randomURLToken(20)
+	if err != nil {
+		return nil, nil, err
+	}
+	sessionID := "ses_" + sidRand
+	nonce := make([]byte, 16)
+	if _, err := rand.Read(nonce); err != nil {
+		return nil, nil, err
+	}
 
-	expiresAtMs := now + s.sessionTTL.Milliseconds()
+	scopeKind, _ := scopeForOrg(orgID)
+	ttlMs := s.sessionTTLForScope(scopeKind)
+	expiresAtMs := now + ttlMs
+	idleExpiresAtMs := now + SessionIdleTTLMs
+	if idleExpiresAtMs > expiresAtMs {
+		idleExpiresAtMs = expiresAtMs
+	}
 	digest := sha256.Sum256([]byte(sessionToken))
+	csrfDigest := sha256.Sum256([]byte(csrfToken))
 
 	var orgCopy *string
 	if orgID != nil {
 		v := *orgID
 		orgCopy = &v
 	}
-
-	stored := &storedSession{
-		digest:           digest,
-		principalID:      principalID,
-		principalVersion: principalVersion,
-		email:            normEmail,
-		orgID:            orgCopy,
-		credentialPlane:  credentialPlane,
-		roles:            roles,
-		bindings:         bindings,
-		csrfToken:        csrfToken,
-		expiresAtMs:      expiresAtMs,
+	sess := &dbSession{
+		ID: sessionID, PrincipalID: principalID, ScopeKind: scopeKind, OrgID: orgCopy,
+		IdleExpiresAtMs: idleExpiresAtMs, ExpiresAtMs: expiresAtMs, CreatedAtMs: now,
+		tokenDigest: digest[:],
+	}
+	uaHash := ""
+	if strings.TrimSpace(userAgent) != "" {
+		sum := sha256.Sum256([]byte(userAgent))
+		uaHash = hex.EncodeToString(sum[:])
 	}
 
-	s.sessMu.Lock()
-	for k, v := range s.sessions {
-		if now >= v.expiresAtMs {
-			clear(v.digest[:])
-			delete(s.sessions, k)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, nil, fmt.Errorf("auth: begin mint session tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if s.dialect == port.DialectPostgres {
+		if err := s.setSessionRLSTx(ctx, tx, orgCopy); err != nil {
+			return nil, nil, err
 		}
 	}
-	// Enforce per-principal session cap so one compromised low-priv account cannot flood global sessions.
-	for {
-		principalCount := 0
-		var oldestKey [32]byte
-		var oldestExp int64
-		for k, v := range s.sessions {
-			if v.principalID != principalID {
-				continue
-			}
-			principalCount++
-			if principalCount == 1 || v.expiresAtMs < oldestExp {
-				oldestKey = k
-				oldestExp = v.expiresAtMs
-			}
-		}
-		if principalCount < s.maxSessionsPerPrincipal {
-			break
-		}
-		if victim := s.sessions[oldestKey]; victim != nil {
-			clear(victim.digest[:])
-		}
-		delete(s.sessions, oldestKey)
+	if err := s.enforceSessionCapsTx(ctx, tx, principalID, orgCopy, now); err != nil {
+		return nil, nil, err
 	}
-	// Strictly bound total active sessions by evicting the earliest-expiring entry if full.
-	for len(s.sessions) >= s.maxActiveSessions {
-		var oldestKey [32]byte
-		var oldestExp int64
-		first := true
-		for k, v := range s.sessions {
-			if first || v.expiresAtMs < oldestExp {
-				oldestKey = k
-				oldestExp = v.expiresAtMs
-				first = false
-			}
-		}
-		if victim := s.sessions[oldestKey]; victim != nil {
-			clear(victim.digest[:])
-		}
-		delete(s.sessions, oldestKey)
+	if err := s.insertSessionTx(ctx, tx, sess, csrfDigest[:], nonce, strings.TrimSpace(clientIP), uaHash); err != nil {
+		return nil, nil, err
 	}
-	s.sessions[digest] = stored
-	s.sessMu.Unlock()
+	if err := tx.Commit(); err != nil {
+		return nil, nil, fmt.Errorf("auth: commit mint session tx: %w", err)
+	}
 
 	s.emitAudit(ctx, orgCopy, "PRINCIPAL", principalID, auditEventType, "principal", principalID, `{}`)
 
@@ -1110,24 +1207,65 @@ func (s *LocalService) mintSessionForPrincipal(
 		Path:     "/",
 		HttpOnly: true,
 		Secure:   true,
-		SameSite: http.SameSiteLaxMode,
-		MaxAge:   int(s.sessionTTL.Seconds()),
+		SameSite: http.SameSiteStrictMode,
+		MaxAge:   int(ttlMs / 1000),
 	}
 
 	info := &SessionInfo{
-		PrincipalID: principalID,
-		Email:       normEmail,
-		OrgID:       orgCopy,
-		Roles:       append([]string(nil), roles...),
-		Bindings:    append([]rbac.RoleBinding(nil), bindings...),
-		CSRFToken:   csrfToken,
-		ExpiresAtMs: expiresAtMs,
+		PrincipalID:     principalID,
+		Email:           normEmail,
+		OrgID:           orgCopy,
+		Roles:           append([]string(nil), roles...),
+		Bindings:        append([]rbac.RoleBinding(nil), bindings...),
+		CSRFToken:       csrfToken,
+		ExpiresAtMs:     expiresAtMs,
+		SessionID:       sessionID,
+		IdleExpiresAtMs: idleExpiresAtMs,
+	}
+	// Lifecycle gate projection (advisory here; enforced per-request).
+	if flags, ferr := s.loadPrincipalFlags(ctx, principalID, orgCopy); ferr == nil && flags != nil {
+		info.PasswordRotationRequired = flags.PasswordMustRotate
+		if credentialPlane != rbac.CredentialPlaneAdminOIDC && s.mfaGateRequired(flags) {
+			if verified, verr := s.hasVerifiedMFA(ctx, principalID, orgCopy); verr == nil && !verified {
+				info.MFAEnrollmentRequired = true
+			}
+		}
 	}
 	return info, cookie, nil
 }
 
-// AuthenticateAdminHTTPRequest enforces Control Plane session auth, live DB principal/RBAC checks,
-// double-submit CSRF verification on mutating methods (AUTH-03), and strict Data Plane rejection (AUTH-07).
+// RotateSessionCSRF replaces the double-submit CSRF token for one session
+// and returns the new plaintext exactly once. Digest-only storage means the
+// plaintext cannot be recovered later, so GET /auth/session rotates.
+func (s *LocalService) RotateSessionCSRF(ctx context.Context, sessionID string, orgID *string) (string, error) {
+	sessionID = strings.TrimSpace(sessionID)
+	if sessionID == "" {
+		return "", fmt.Errorf("%w: session_id required", port.ErrInvalidInput)
+	}
+	csrfToken, err := randomURLToken(32)
+	if err != nil {
+		return "", err
+	}
+	nonce := make([]byte, 16)
+	if _, err := rand.Read(nonce); err != nil {
+		return "", err
+	}
+	digest := sha256.Sum256([]byte(csrfToken))
+	err = s.withSessionTx(ctx, orgID, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, port.Rebind(s.dialect, `
+			UPDATE admin_sessions SET csrf_secret_sealed = ?, csrf_nonce = ?
+			WHERE id = ? AND revoked_at_ms IS NULL AND expires_at_ms > ?`),
+			digest[:], nonce, sessionID, s.nowMs()); err != nil {
+			return fmt.Errorf("auth: rotate session CSRF: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	return csrfToken, nil
+}
+
 func (s *LocalService) AuthenticateAdminHTTPRequest(r *http.Request) (*rbac.Actor, *SessionInfo, error) {
 	if r == nil {
 		return nil, nil, ErrUnauthenticated
@@ -1138,90 +1276,66 @@ func (s *LocalService) AuthenticateAdminHTTPRequest(r *http.Request) (*rbac.Acto
 		return nil, nil, ErrInvalidCredentialPlane
 	}
 
-	cookie, err := r.Cookie(SessionCookieName)
-	if err != nil || strings.TrimSpace(cookie.Value) == "" {
+	token := sessionCookieValue(r)
+	if strings.TrimSpace(token) == "" {
 		return nil, nil, ErrUnauthenticated
 	}
-
-	digest := sha256.Sum256([]byte(cookie.Value))
+	digest := sha256.Sum256([]byte(token))
 	now := s.nowMs()
 
-	s.sessMu.RLock()
-	sess, ok := s.sessions[digest]
-	if !ok || subtle.ConstantTimeCompare(sess.digest[:], digest[:]) != 1 {
-		s.sessMu.RUnlock()
+	sess, err := s.resolveSessionByDigest(r.Context(), digest[:])
+	if err != nil || sess == nil || sess.Revoked {
 		return nil, nil, ErrUnauthenticated
 	}
-	principalID := sess.principalID
-	sessVersion := sess.principalVersion
-	email := sess.email
-	var orgCopy *string
-	if sess.orgID != nil {
-		v := *sess.orgID
-		orgCopy = &v
-	}
-	csrfToken := sess.csrfToken
-	expiresAtMs := sess.expiresAtMs
-	credPlane := sess.credentialPlane
-	if credPlane == "" {
-		credPlane = rbac.CredentialPlaneAdminSession
-	}
-	s.sessMu.RUnlock()
-
-	if now >= expiresAtMs {
-		s.sessMu.Lock()
-		if cur, exists := s.sessions[digest]; exists {
-			clear(cur.digest[:])
-			delete(s.sessions, digest)
-		}
-		s.sessMu.Unlock()
+	if now >= sess.ExpiresAtMs || now >= sess.IdleExpiresAtMs {
+		s.revokeSessionBestEffort(r.Context(), sess)
 		return nil, nil, ErrUnauthenticated
 	}
 
-	// Re-verify principal remains ACTIVE in DB; only wipe sessions when principal is missing or inactive
-	// (never on transient DB errors or request cancellation).
-	var dbStatus string
-	var dbVersion int64
-	statusQuery := port.Rebind(s.dialect, `SELECT status, version FROM principals WHERE id = ?`)
-	var statusErr error
-	if s.dialect != port.DialectPostgres {
-		statusErr = s.db.QueryRowContext(r.Context(), statusQuery, principalID).Scan(&dbStatus, &dbVersion)
-	} else {
-		tx, txErr := s.db.BeginTx(r.Context(), &sql.TxOptions{ReadOnly: true})
-		if txErr != nil {
-			statusErr = txErr
-		} else {
-			if orgCopy != nil && strings.TrimSpace(*orgCopy) != "" {
-				statusErr = port.SetOrgRLSTx(r.Context(), tx, s.dialect, strings.TrimSpace(*orgCopy))
-			} else {
-				statusErr = port.SetOperatorRLSTx(r.Context(), tx, s.dialect)
-			}
-			if statusErr == nil {
-				statusErr = tx.QueryRowContext(r.Context(), statusQuery, principalID).Scan(&dbStatus, &dbVersion)
-			}
-			_ = tx.Rollback()
-		}
-	}
-	if statusErr != nil {
-		if errors.Is(statusErr, sql.ErrNoRows) {
-			s.RevokePrincipalSessions(principalID)
+	flags, err := s.loadPrincipalFlags(r.Context(), sess.PrincipalID, sess.OrgID)
+	if err != nil {
+		if errors.Is(err, ErrSessionNotFound) {
+			s.RevokePrincipalSessions(sess.PrincipalID)
 			return nil, nil, ErrUnauthenticated
 		}
-		return nil, nil, fmt.Errorf("auth: verify principal status: %w", statusErr)
+		return nil, nil, fmt.Errorf("auth: verify principal status: %w", err)
 	}
-	if dbStatus != PrincipalStatusActive {
-		s.RevokePrincipalSessions(principalID)
+	if flags.Status != PrincipalStatusActive {
+		s.RevokePrincipalSessions(sess.PrincipalID)
 		return nil, nil, ErrPrincipalInactive
 	}
-	if dbVersion != sessVersion {
-		s.RevokePrincipalSessions(principalID)
+	// Break-glass / credential mutation guard (DB-session equivalent of the
+	// former in-memory principal-version check): a principals.updated_at bump
+	// after this session was minted (e.g. reset-local-owner) revokes it here.
+	if flags.UpdatedAtMs > sess.CreatedAtMs {
+		s.revokeSessionBestEffort(r.Context(), sess)
 		return nil, nil, ErrUnauthenticated
 	}
 
 	// Reload live RBAC bindings from DB so role downgrades or removals take effect immediately.
-	liveBindings, liveRoles, bindErr := s.loadBindings(r.Context(), principalID, orgCopy)
+	liveBindings, liveRoles, bindErr := s.loadBindings(r.Context(), sess.PrincipalID, sess.OrgID)
 	if bindErr != nil {
 		return nil, nil, fmt.Errorf("auth: reload principal bindings: %w", bindErr)
+	}
+
+	// FEAT-060 lifecycle gates (BR-060-02): rotation and mandatory-MFA
+	// interstitials confine the session to remediation flows until cleared.
+	path := ""
+	if r.URL != nil {
+		path = r.URL.Path
+	}
+	if flags.PasswordMustRotate && !sessionGateAllows(path) {
+		return nil, nil, ErrPasswordRotationRequired
+	}
+	if s.mfaGateRequired(flags) && !sess.MFAVerified && !sessionGateAllows(path) {
+		verified, verr := s.hasVerifiedMFA(r.Context(), sess.PrincipalID, sess.OrgID)
+		if verr != nil {
+			return nil, nil, fmt.Errorf("auth: verify MFA enrollment: %w", verr)
+		}
+		if !verified {
+			return nil, nil, ErrMFAEnrollmentRequired
+		}
+		return nil, nil, ErrMFAStepUpRequired
 	}
 
 	// AUTH-03: Enforce Origin and X-CSRF-Token on all non-safe (state-mutating) Admin API calls.
@@ -1232,27 +1346,98 @@ func (s *LocalService) AuthenticateAdminHTTPRequest(r *http.Request) (*rbac.Acto
 			}
 		}
 		csrf := strings.TrimSpace(r.Header.Get(CSRFHeaderName))
-		if len(csrf) < MinCSRFTokenLength || subtle.ConstantTimeCompare([]byte(csrf), []byte(csrfToken)) != 1 {
+		if !csrfMatches(csrf, sess.CSRFSealed) {
 			return nil, nil, ErrCSRFValidationFailed
 		}
 	}
 
+	// Slide the idle deadline (best-effort; failure only shortens this session).
+	s.slideIdleBestEffort(r.Context(), sess, now)
+	if now+SessionIdleTTLMs < sess.IdleExpiresAtMs {
+		// unchanged
+	} else if next := min(now+SessionIdleTTLMs, sess.ExpiresAtMs); next > sess.IdleExpiresAtMs {
+		sess.IdleExpiresAtMs = next
+	}
+
+	plane := rbac.CredentialPlaneAdminSession
+	if flags.Kind == PrincipalKindHumanOIDC {
+		plane = rbac.CredentialPlaneAdminOIDC
+	}
 	actor := &rbac.Actor{
-		PrincipalID:     principalID,
-		SessionOrgID:    orgCopy,
-		CredentialPlane: credPlane,
+		PrincipalID:     sess.PrincipalID,
+		SessionOrgID:    sess.OrgID,
+		CredentialPlane: plane,
 		Bindings:        liveBindings,
 	}
 	info := &SessionInfo{
-		PrincipalID: principalID,
-		Email:       email,
-		OrgID:       orgCopy,
-		Roles:       liveRoles,
-		Bindings:    append([]rbac.RoleBinding(nil), liveBindings...),
-		CSRFToken:   csrfToken,
-		ExpiresAtMs: expiresAtMs,
+		PrincipalID:              sess.PrincipalID,
+		Email:                    flags.Email,
+		OrgID:                    sess.OrgID,
+		Roles:                    liveRoles,
+		Bindings:                 append([]rbac.RoleBinding(nil), liveBindings...),
+		ExpiresAtMs:              sess.ExpiresAtMs,
+		SessionID:                sess.ID,
+		IdleExpiresAtMs:          sess.IdleExpiresAtMs,
+		MFAVerified:              sess.MFAVerified,
+		MFAVerifiedAtMs:          sess.MFAVerifiedAtMs,
+		PasswordRotationRequired: flags.PasswordMustRotate,
+	}
+	if sess.MFAVerified && sess.MFAVerifiedAtMs != nil {
+		exp := *sess.MFAVerifiedAtMs + StepUpWindowMs
+		info.StepUpExpiresAtMs = &exp
+	}
+	if s.mfaGateRequired(flags) {
+		if verified, verr := s.hasVerifiedMFA(r.Context(), sess.PrincipalID, sess.OrgID); verr == nil && !verified {
+			info.MFAEnrollmentRequired = true
+		}
 	}
 	return actor, info, nil
+}
+
+// sessionCookieValue reads the canonical session cookie, accepting the legacy
+// pre-rename name read-only during the transition window.
+func sessionCookieValue(r *http.Request) string {
+	if c, err := r.Cookie(SessionCookieName); err == nil && strings.TrimSpace(c.Value) != "" {
+		return c.Value
+	}
+	if c, err := r.Cookie(LegacySessionCookieName); err == nil {
+		return c.Value
+	}
+	return ""
+}
+
+// sessionGateAllows reports whether path may proceed while a rotation/MFA
+// interstitial gate is pending (remediation flows only).
+func sessionGateAllows(path string) bool {
+	switch {
+	case path == "/admin/v1/auth/session",
+		path == "/admin/v1/auth/logout",
+		path == "/admin/v1/auth/password",
+		path == "/admin/v1/auth/enroll":
+		return true
+	case strings.HasPrefix(path, "/admin/v1/auth/mfa/"):
+		return true
+	}
+	return false
+}
+
+func (s *LocalService) revokeSessionBestEffort(ctx context.Context, sess *dbSession) {
+	_ = s.withSessionTx(ctx, sess.OrgID, func(tx *sql.Tx) error {
+		return s.revokeSessionByIDTx(ctx, tx, sess.ID, s.nowMs())
+	})
+}
+
+func (s *LocalService) slideIdleBestEffort(ctx context.Context, sess *dbSession, now int64) {
+	next := now + SessionIdleTTLMs
+	if next >= sess.ExpiresAtMs {
+		next = sess.ExpiresAtMs
+	}
+	if sess.IdleExpiresAtMs >= next || sess.IdleExpiresAtMs-now > SessionIdleTTLMs/2 {
+		return
+	}
+	_ = s.withSessionTx(ctx, sess.OrgID, func(tx *sql.Tx) error {
+		return s.slideSessionIdleTx(ctx, tx, sess, now)
+	})
 }
 
 // ExtractDataPlaneVirtualKey enforces AUTH-07 on Data Plane requests (/v1/*, /native/*, /mcp, /a2a/*):
@@ -1266,6 +1451,9 @@ func ExtractDataPlaneVirtualKey(r *http.Request) (string, error) {
 	if _, cookieErr := r.Cookie(SessionCookieName); cookieErr == nil && !sawAnyHeaderCredential {
 		return "", ErrInvalidCredentialPlane
 	}
+	if _, cookieErr := r.Cookie(LegacySessionCookieName); cookieErr == nil && !sawAnyHeaderCredential {
+		return "", ErrInvalidCredentialPlane
+	}
 	if !sawAnyHeaderCredential {
 		return "", ErrUnauthenticated
 	}
@@ -1277,41 +1465,68 @@ func ExtractDataPlaneVirtualKey(r *http.Request) (string, error) {
 
 // Logout terminates an active Admin session by raw cookie token.
 func (s *LocalService) Logout(sessionToken string) {
-	if sessionToken == "" {
+	if strings.TrimSpace(sessionToken) == "" {
 		return
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
 	digest := sha256.Sum256([]byte(sessionToken))
-	s.sessMu.Lock()
-	if cur, exists := s.sessions[digest]; exists {
-		clear(cur.digest[:])
-		delete(s.sessions, digest)
+	sess, err := s.resolveSessionByDigest(ctx, digest[:])
+	if err != nil || sess == nil {
+		return
 	}
-	s.sessMu.Unlock()
+	s.revokeSessionBestEffort(ctx, sess)
 }
 
 // RevokePrincipalSessions terminates all active Admin sessions held by principalID.
 func (s *LocalService) RevokePrincipalSessions(principalID string) {
-	if principalID == "" {
+	if strings.TrimSpace(principalID) == "" {
 		return
 	}
-	s.sessMu.Lock()
-	for k, v := range s.sessions {
-		if v.principalID == principalID {
-			clear(v.digest[:])
-			delete(s.sessions, k)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	now := s.nowMs()
+	revokeInScope := func(orgID *string) {
+		_ = s.withSessionTx(ctx, orgID, func(tx *sql.Tx) error {
+			if _, err := tx.ExecContext(ctx, port.Rebind(s.dialect, `
+				UPDATE admin_sessions SET revoked_at_ms = ?
+				WHERE principal_id = ? AND revoked_at_ms IS NULL`), now, principalID); err != nil {
+				return fmt.Errorf("auth: revoke principal sessions: %w", err)
+			}
+			return nil
+		})
+	}
+	// SYSTEM principals live in the ops plane; tenant principals in their org.
+	revokeInScope(nil)
+	if orgIDs, err := s.listAllOrgIDs(ctx); err == nil {
+		for _, oid := range orgIDs {
+			orgCopy := oid
+			revokeInScope(&orgCopy)
 		}
 	}
-	s.sessMu.Unlock()
 }
 
 // RevokeAllSessions terminates all active Admin sessions (e.g. during break-glass owner reset).
 func (s *LocalService) RevokeAllSessions() {
-	s.sessMu.Lock()
-	for _, v := range s.sessions {
-		clear(v.digest[:])
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	now := s.nowMs()
+	revokeAllInScope := func(orgID *string) {
+		_ = s.withSessionTx(ctx, orgID, func(tx *sql.Tx) error {
+			if _, err := tx.ExecContext(ctx, port.Rebind(s.dialect, `
+				UPDATE admin_sessions SET revoked_at_ms = ? WHERE revoked_at_ms IS NULL`), now); err != nil {
+				return fmt.Errorf("auth: revoke all sessions: %w", err)
+			}
+			return nil
+		})
 	}
-	clear(s.sessions)
-	s.sessMu.Unlock()
+	revokeAllInScope(nil)
+	if orgIDs, err := s.listAllOrgIDs(ctx); err == nil {
+		for _, oid := range orgIDs {
+			orgCopy := oid
+			revokeAllInScope(&orgCopy)
+		}
+	}
 }
 
 func (s *LocalService) loadBindings(ctx context.Context, principalID string, orgID *string) ([]rbac.RoleBinding, []string, error) {
