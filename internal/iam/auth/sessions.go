@@ -57,7 +57,8 @@ type dbSession struct {
 	PrincipalID     string
 	ScopeKind       string
 	OrgID           *string
-	CSRFSealed      []byte // SHA-256 digest of the double-submit CSRF token.
+	CSRFSealed      []byte // AEAD-sealed CSRF token (digest for legacy intermediate rows).
+	CSRFNonce       []byte
 	MFAVerified     bool
 	MFAVerifiedAtMs *int64
 	Revoked         bool
@@ -96,7 +97,7 @@ func (s *LocalService) setSessionRLSTx(ctx context.Context, tx *sql.Tx, orgID *s
 	return port.SetOperatorRLSTx(ctx, tx, s.dialect)
 }
 
-const sessionColumns = `id, principal_id, scope_kind, org_id, csrf_secret_sealed, mfa_verified, mfa_verified_at_ms, revoked_at_ms, idle_expires_at_ms, expires_at_ms, created_at_ms`
+const sessionColumns = `id, principal_id, scope_kind, org_id, csrf_secret_sealed, csrf_nonce, mfa_verified, mfa_verified_at_ms, revoked_at_ms, idle_expires_at_ms, expires_at_ms, created_at_ms`
 
 type sessionScanner interface{ Scan(dest ...any) error }
 
@@ -105,11 +106,12 @@ func scanDBSession(row sessionScanner) (*dbSession, error) {
 		out       dbSession
 		orgNS     sql.NullString
 		csrfRaw   []byte
+		csrfNonce []byte
 		mfaFlex   port.FlexBool
 		mfaAt     sql.NullInt64
 		revokedAt sql.NullInt64
 	)
-	if err := row.Scan(&out.ID, &out.PrincipalID, &out.ScopeKind, &orgNS, &csrfRaw, &mfaFlex, &mfaAt, &revokedAt, &out.IdleExpiresAtMs, &out.ExpiresAtMs, &out.CreatedAtMs); err != nil {
+	if err := row.Scan(&out.ID, &out.PrincipalID, &out.ScopeKind, &orgNS, &csrfRaw, &csrfNonce, &mfaFlex, &mfaAt, &revokedAt, &out.IdleExpiresAtMs, &out.ExpiresAtMs, &out.CreatedAtMs); err != nil {
 		return nil, err
 	}
 	if orgNS.Valid {
@@ -117,6 +119,7 @@ func scanDBSession(row sessionScanner) (*dbSession, error) {
 		out.OrgID = &v
 	}
 	out.CSRFSealed = csrfRaw
+	out.CSRFNonce = csrfNonce
 	out.MFAVerified = bool(mfaFlex)
 	out.Revoked = revokedAt.Valid
 	if mfaAt.Valid {
@@ -487,12 +490,13 @@ func scanSessionWithIP(row sessionScanner) (*dbSession, string, error) {
 		out       dbSession
 		orgNS     sql.NullString
 		csrfRaw   []byte
+		csrfNonce []byte
 		mfaFlex   port.FlexBool
 		mfaAt     sql.NullInt64
 		revokedAt sql.NullInt64
 		ipNS      sql.NullString
 	)
-	if err := row.Scan(&out.ID, &out.PrincipalID, &out.ScopeKind, &orgNS, &csrfRaw, &mfaFlex, &mfaAt, &revokedAt, &out.IdleExpiresAtMs, &out.ExpiresAtMs, &out.CreatedAtMs, &ipNS); err != nil {
+	if err := row.Scan(&out.ID, &out.PrincipalID, &out.ScopeKind, &orgNS, &csrfRaw, &csrfNonce, &mfaFlex, &mfaAt, &revokedAt, &out.IdleExpiresAtMs, &out.ExpiresAtMs, &out.CreatedAtMs, &ipNS); err != nil {
 		return nil, "", err
 	}
 	if orgNS.Valid {
@@ -500,6 +504,7 @@ func scanSessionWithIP(row sessionScanner) (*dbSession, string, error) {
 		out.OrgID = &v
 	}
 	out.CSRFSealed = csrfRaw
+	out.CSRFNonce = csrfNonce
 	out.MFAVerified = bool(mfaFlex)
 	out.Revoked = revokedAt.Valid
 	if mfaAt.Valid {
@@ -694,13 +699,29 @@ func RequireStepUp(info *SessionInfo, nowMs int64) error {
 }
 
 // csrfMatches compares a presented double-submit token against the stored
-// digest in constant time.
-func csrfMatches(presented string, sealedDigest []byte) bool {
-	if len(presented) < MinCSRFTokenLength || len(sealedDigest) == 0 {
+// sealed token (or legacy digest rows) in constant time.
+func (s *LocalService) csrfMatches(presented string, sess *dbSession) bool {
+	if len(presented) < MinCSRFTokenLength || sess == nil || len(sess.CSRFSealed) == 0 {
 		return false
 	}
+	if plaintext, err := openMFA(s.csrfKey, sess.CSRFSealed, sess.CSRFNonce); err == nil {
+		return subtle.ConstantTimeCompare([]byte(presented), plaintext) == 1
+	}
 	digest := sha256.Sum256([]byte(presented))
-	return subtle.ConstantTimeCompare(digest[:], sealedDigest) == 1
+	return subtle.ConstantTimeCompare(digest[:], sess.CSRFSealed) == 1
+}
+
+// csrfPlaintext recovers the stored CSRF token when sealed with this
+// instance's key ("" for legacy digest rows / foreign ephemeral keys).
+func (s *LocalService) csrfPlaintext(sess *dbSession) string {
+	if sess == nil {
+		return ""
+	}
+	plaintext, err := openMFA(s.csrfKey, sess.CSRFSealed, sess.CSRFNonce)
+	if err != nil {
+		return ""
+	}
+	return string(plaintext)
 }
 
 // ChangePassword rotates the caller's own password after verifying the

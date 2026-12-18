@@ -12,6 +12,7 @@ package auth
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -302,6 +303,7 @@ type LocalService struct {
 	dummyHash               string
 	argonSem                chan struct{}
 	loginHMACKey            []byte
+	csrfKey                 []byte
 	witnessJournal          tombstone.Journal
 	witnessSigner           *tombstone.Signer
 
@@ -378,6 +380,17 @@ func NewLocalService(cfg ServiceConfig) (*LocalService, error) {
 		}
 		loginKey = append([]byte(nil), cfg.LoginHMACKey...)
 	}
+	// CSRF seal key: stable when LoginHMACKey is configured; otherwise an
+	// ephemeral per-process key (CSRF plaintext becomes unrecoverable across
+	// restarts, at which point GET /auth/session rotates a fresh token).
+	csrfKey := make([]byte, 32)
+	if len(loginKey) >= 32 {
+		mac := hmac.New(sha256.New, loginKey)
+		mac.Write([]byte("tanpopo-csrf-seal-v1\x00"))
+		csrfKey = mac.Sum(nil)
+	} else if _, err := rand.Read(csrfKey); err != nil {
+		return nil, fmt.Errorf("auth: generate CSRF seal key: %w", err)
+	}
 
 	return &LocalService{
 		db:                      cfg.DB,
@@ -393,6 +406,7 @@ func NewLocalService(cfg ServiceConfig) (*LocalService, error) {
 		dummyHash:               dummy,
 		argonSem:                make(chan struct{}, defaultMaxConcurrentArgon2),
 		loginHMACKey:            loginKey,
+		csrfKey:                 csrfKey,
 		witnessJournal:          cfg.WitnessJournal,
 		witnessSigner:           cfg.WitnessSigner,
 		failures:                make(map[string]*failureBucket),
@@ -1161,7 +1175,11 @@ func (s *LocalService) mintSessionForPrincipal(
 		idleExpiresAtMs = expiresAtMs
 	}
 	digest := sha256.Sum256([]byte(sessionToken))
-	csrfDigest := sha256.Sum256([]byte(csrfToken))
+	sealedCSRF, sealNonce, serr := sealMFA(s.csrfKey, []byte(csrfToken))
+	if serr != nil {
+		return nil, nil, fmt.Errorf("auth: seal CSRF token: %w", serr)
+	}
+	nonce = sealNonce
 
 	var orgCopy *string
 	if orgID != nil {
@@ -1192,7 +1210,7 @@ func (s *LocalService) mintSessionForPrincipal(
 	if err := s.enforceSessionCapsTx(ctx, tx, principalID, orgCopy, now); err != nil {
 		return nil, nil, err
 	}
-	if err := s.insertSessionTx(ctx, tx, sess, csrfDigest[:], nonce, strings.TrimSpace(clientIP), uaHash); err != nil {
+	if err := s.insertSessionTx(ctx, tx, sess, sealedCSRF, nonce, strings.TrimSpace(clientIP), uaHash); err != nil {
 		return nil, nil, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -1250,12 +1268,16 @@ func (s *LocalService) RotateSessionCSRF(ctx context.Context, sessionID string, 
 	if _, err := rand.Read(nonce); err != nil {
 		return "", err
 	}
-	digest := sha256.Sum256([]byte(csrfToken))
+	sealed, sealNonce, serr := sealMFA(s.csrfKey, []byte(csrfToken))
+	if serr != nil {
+		return "", fmt.Errorf("auth: seal rotated CSRF token: %w", serr)
+	}
+	nonce = sealNonce
 	err = s.withSessionTx(ctx, orgID, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, port.Rebind(s.dialect, `
 			UPDATE admin_sessions SET csrf_secret_sealed = ?, csrf_nonce = ?
 			WHERE id = ? AND revoked_at_ms IS NULL AND expires_at_ms > ?`),
-			digest[:], nonce, sessionID, s.nowMs()); err != nil {
+			sealed, nonce, sessionID, s.nowMs()); err != nil {
 			return fmt.Errorf("auth: rotate session CSRF: %w", err)
 		}
 		return nil
@@ -1346,7 +1368,7 @@ func (s *LocalService) AuthenticateAdminHTTPRequest(r *http.Request) (*rbac.Acto
 			}
 		}
 		csrf := strings.TrimSpace(r.Header.Get(CSRFHeaderName))
-		if !csrfMatches(csrf, sess.CSRFSealed) {
+		if !s.csrfMatches(csrf, sess) {
 			return nil, nil, ErrCSRFValidationFailed
 		}
 	}
@@ -1375,6 +1397,7 @@ func (s *LocalService) AuthenticateAdminHTTPRequest(r *http.Request) (*rbac.Acto
 		OrgID:                    sess.OrgID,
 		Roles:                    liveRoles,
 		Bindings:                 append([]rbac.RoleBinding(nil), liveBindings...),
+		CSRFToken:                s.csrfPlaintext(sess),
 		ExpiresAtMs:              sess.ExpiresAtMs,
 		SessionID:                sess.ID,
 		IdleExpiresAtMs:          sess.IdleExpiresAtMs,
