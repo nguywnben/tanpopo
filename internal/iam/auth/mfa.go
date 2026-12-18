@@ -276,8 +276,11 @@ func (s *LocalService) loadMFARowTx(ctx context.Context, tx rowQuerier, principa
 	return row, nil
 }
 
-// EnrollTOTP starts TOTP enrollment: any prior TOTP factor is revoked and a
-// fresh unverified enrollment is sealed. Verify with VerifyTOTPEnrollment.
+// EnrollTOTP starts TOTP enrollment: a fresh unverified enrollment is sealed
+// alongside any prior verified factor, which stays active until the
+// replacement is proven (VerifyTOTPEnrollment revokes it only then).
+// Stale unverified enrollments are revoked so at most one pending
+// enrollment exists. Verify with VerifyTOTPEnrollment.
 func (s *LocalService) EnrollTOTP(ctx context.Context, principalID string, orgID *string, label string) (*TOTPEnrollmentStart, error) {
 	key, err := s.mfaSealKey()
 	if err != nil {
@@ -305,8 +308,12 @@ func (s *LocalService) EnrollTOTP(ctx context.Context, principalID string, orgID
 		if err := s.repairPrincipalScopeTx(ctx, tx, principalID, orgID); err != nil {
 			return err
 		}
-		if err := s.revokeFactorTx(ctx, tx, principalID, FactorTOTP, now); err != nil {
-			return err
+		// Revoke only stale UNVERIFIED TOTP enrollments; a verified factor
+		// survives until its replacement is proven in VerifyTOTPEnrollment.
+		if _, err := tx.ExecContext(ctx, port.Rebind(s.dialect, `
+			UPDATE mfa_enrollments SET revoked_at_ms = ?
+			WHERE principal_id = ? AND factor_kind = ? AND verified = `+port.BoolExpr(s.dialect, false)+` AND revoked_at_ms IS NULL`), now, principalID, FactorTOTP); err != nil {
+			return fmt.Errorf("auth: revoke stale unverified TOTP enrollments: %w", err)
 		}
 		id, err := s.insertMFARowTx(ctx, tx, principalID, orgID, FactorTOTP, label, sealed, nonce, "", false, 0, now)
 		enrollmentID = id
@@ -357,6 +364,12 @@ func (s *LocalService) VerifyTOTPEnrollment(ctx context.Context, principalID str
 			UPDATE mfa_enrollments SET verified = `+port.BoolExpr(s.dialect, true)+`, sign_count = ?, last_used_at_ms = ?
 			WHERE id = ?`), counter, now, row.ID); err != nil {
 			return fmt.Errorf("auth: mark TOTP verified: %w", err)
+		}
+		// Replacement proven: retire every other TOTP enrollment now.
+		if _, err := tx.ExecContext(ctx, port.Rebind(s.dialect, `
+			UPDATE mfa_enrollments SET revoked_at_ms = ?
+			WHERE principal_id = ? AND factor_kind = ? AND id <> ? AND revoked_at_ms IS NULL`), now, principalID, FactorTOTP, row.ID); err != nil {
+			return fmt.Errorf("auth: revoke replaced TOTP enrollments: %w", err)
 		}
 		return nil
 	})

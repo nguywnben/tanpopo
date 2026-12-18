@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"strings"
 
@@ -586,8 +587,13 @@ func (s *LocalService) VerifyToken(ctx context.Context, rawToken, clientIP strin
 		if !allowedRoles[b.RoleName] {
 			continue
 		}
-		if len(allowedProjects) > 0 && b.ScopeType == rbac.ScopeProject && !allowedProjects[b.ScopeID] {
-			continue
+		if len(allowedProjects) > 0 {
+			// Project-scoped token: bindings broader than PROJECT scope
+			// (ORG / INSTANCE) never pass through — the token's declared
+			// scope is the intersection, not the union (BR-065-02).
+			if b.ScopeType != rbac.ScopeProject || !allowedProjects[b.ScopeID] {
+				continue
+			}
 		}
 		intersected = append(intersected, b)
 	}
@@ -981,8 +987,16 @@ func (s *LocalService) ListTokens(ctx context.Context, actor *rbac.Actor, ownerF
 // external journal mirror through TombstoneWitnessPort.
 func (s *LocalService) recordCredentialRevoked(ctx context.Context, credentialKind, credentialID, principalID string, orgID *string, now int64) error {
 	if s.witnessJournal == nil || s.witnessSigner == nil || len(s.witnessSigner.PrivateKey) == 0 {
+		// Never silently skip witness recording: revocation tombstones
+		// are an audit obligation (LC-04), so the gap stays visible.
+		slog.Warn("credential revocation witness recording skipped: witness journal/signer not configured",
+			"credential_kind", credentialKind, "credential_id", credentialID, "principal_id", principalID)
 		return nil
 	}
+	// Serialize seq assignment (read-head-then-append) so concurrent
+	// revocations cannot mint duplicate sequence numbers.
+	s.witnessMu.Lock()
+	defer s.witnessMu.Unlock()
 	entries, err := s.witnessJournal.Entries(ctx)
 	if err != nil {
 		return fmt.Errorf("auth: read witness journal: %w", err)

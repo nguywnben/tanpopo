@@ -374,3 +374,54 @@ func TestWebAuthnRegisterAndAssertRoundTrip(t *testing.T) {
 		t.Fatalf("replay assert expected failure, got %v", err)
 	}
 }
+
+// TestTOTPReplacementKeepsVerifiedFactorUntilProven is the service half of
+// H1: starting a replacement enrollment never revokes the verified TOTP
+// factor; the prior factor is retired only once the replacement is proven.
+func TestTOTPReplacementKeepsVerifiedFactorUntilProven(t *testing.T) {
+	t.Parallel()
+	fk := clock.NewFakeClock(clock.DefaultFakeStart())
+	svc, _, orgID, prcID := newMFAService(t, fk)
+	ctx := context.Background()
+
+	codeFor := func(secretB32 string) string {
+		secret, err := decodeTOTPBase32(secretB32)
+		if err != nil {
+			t.Fatalf("decode secret: %v", err)
+		}
+		nowMs := fk.Now().UTC().UnixMilli()
+		return totpCode(secret, uint64(nowMs/(totpStepSeconds*1000)))
+	}
+	advanceWindow := func() { fk.Advance(31 * time.Second) }
+
+	start1, err := svc.EnrollTOTP(ctx, prcID, &orgID, "first")
+	if err != nil {
+		t.Fatalf("EnrollTOTP #1: %v", err)
+	}
+	if err := svc.VerifyTOTPEnrollment(ctx, prcID, &orgID, codeFor(start1.SecretBase32)); err != nil {
+		t.Fatalf("VerifyTOTPEnrollment #1: %v", err)
+	}
+
+	// Start replacement: unverified #2 must not kill verified #1.
+	start2, err := svc.EnrollTOTP(ctx, prcID, &orgID, "replacement")
+	if err != nil {
+		t.Fatalf("EnrollTOTP #2: %v", err)
+	}
+	advanceWindow()
+	if err := svc.AssertTOTP(ctx, prcID, &orgID, codeFor(start1.SecretBase32)); err != nil {
+		t.Fatalf("prior verified factor must survive pending replacement: %v", err)
+	}
+
+	// Prove replacement: prior factor is retired in the same step.
+	advanceWindow()
+	if err := svc.VerifyTOTPEnrollment(ctx, prcID, &orgID, codeFor(start2.SecretBase32)); err != nil {
+		t.Fatalf("VerifyTOTPEnrollment #2: %v", err)
+	}
+	advanceWindow()
+	if err := svc.AssertTOTP(ctx, prcID, &orgID, codeFor(start1.SecretBase32)); !errors.Is(err, ErrMFAInvalidCode) {
+		t.Fatalf("replaced factor must be revoked, got %v", err)
+	}
+	if err := svc.AssertTOTP(ctx, prcID, &orgID, codeFor(start2.SecretBase32)); err != nil {
+		t.Fatalf("replacement factor must assert: %v", err)
+	}
+}

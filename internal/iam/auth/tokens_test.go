@@ -270,3 +270,94 @@ func TestHierarchyDepthCycleAndMemberLifecycle(t *testing.T) {
 		t.Fatalf("DeleteMember after second owner exists: %v", err)
 	}
 }
+
+// TestVerifyTokenProjectScopeDropsBroaderBindings is the H2 regression:
+// when scoped_project_ids is set, verify-time intersection must drop
+// ORG- and INSTANCE-scoped bindings instead of leaking full org/instance
+// authority through a project-scoped token (BR-065-02).
+func TestVerifyTokenProjectScopeDropsBroaderBindings(t *testing.T) {
+	t.Parallel()
+	fk := clock.NewFakeClock(clock.DefaultFakeStart())
+	svc, _, orgID, prcID := newMFAService(t, fk)
+	ctx := context.Background()
+
+	ownerActor := &rbac.Actor{
+		PrincipalID: prcID, SessionOrgID: &orgID, CredentialPlane: rbac.CredentialPlaneAdminSession,
+		Bindings: []rbac.RoleBinding{{OrgID: &orgID, PrincipalID: prcID, ScopeType: rbac.ScopeOrg, ScopeID: orgID, RoleName: rbac.RoleOrgOwner}},
+	}
+	// SAK owner: a dedicated service principal carrying the broad scopes.
+	svcPrc, err := svc.CreatePrincipal(ctx, CreatePrincipalParams{
+		OrgID: &orgID, Kind: PrincipalKindAdminServiceToken, EmailOrSub: "svc-h2",
+	})
+	if err != nil {
+		t.Fatalf("CreatePrincipal service: %v", err)
+	}
+	svcID := svcPrc.ID
+	if _, err := svc.BindRole(ctx, BindRoleParams{
+		OrgID: &orgID, PrincipalID: svcID, ScopeType: rbac.ScopeOrg, ScopeID: orgID, RoleName: rbac.RoleOrgOwner,
+	}); err != nil {
+		t.Fatalf("BindRole ORG_OWNER@ORG: %v", err)
+	}
+	// Seed OPERATOR@INSTANCE directly: BindRole refuses INSTANCE bindings
+	// on org-scoped principals (storage rule), but verify-time must still
+	// never let such a binding through a project-scoped token.
+	if _, err := svc.db.ExecContext(ctx, `INSERT INTO role_bindings (id, org_id, principal_id, scope_type, scope_id, role_name, version, created_at_ms) VALUES (?, NULL, ?, ?, ?, ?, 1, ?)`,
+		"rb_op_test", svcID, rbac.ScopeInstance, "instance", rbac.RoleOperator, fk.Now().UTC().UnixMilli()); err != nil {
+		t.Fatalf("insert instance binding: %v", err)
+	}
+
+	verify := func(name string, created *CreatedToken) *rbac.Actor {
+		t.Helper()
+		actor, _, err := svc.VerifyToken(ctx, created.Plaintext, "198.51.100.44")
+		if err != nil {
+			t.Fatalf("%s VerifyToken: %v", name, err)
+		}
+		return actor
+	}
+
+	// ORG_OWNER@ORG must not pass through a project-scoped SAK.
+	sakOrg, err := svc.CreateToken(ctx, CreateTokenParams{
+		Actor: ownerActor, OwnerPrincipalID: svcID, Kind: TokenKindSAK, Name: "org-in-project-scope",
+		ScopedRoles: []string{rbac.RoleOrgOwner}, ScopedProjectIDs: []string{"prj_other"},
+	})
+	if err != nil {
+		t.Fatalf("CreateToken SAK org/project: %v", err)
+	}
+	if actor := verify("org", sakOrg); len(actor.Bindings) != 0 {
+		t.Fatalf("ORG-scoped binding leaked through project-scoped token: %+v", actor.Bindings)
+	}
+
+	// OPERATOR@INSTANCE must not pass through either.
+	opActor := &rbac.Actor{
+		PrincipalID: prcID, SessionOrgID: &orgID, CredentialPlane: rbac.CredentialPlaneAdminSession,
+		Bindings: []rbac.RoleBinding{{PrincipalID: prcID, ScopeType: rbac.ScopeInstance, ScopeID: "instance", RoleName: rbac.RoleOperator}},
+	}
+	sakOp, err := svc.CreateToken(ctx, CreateTokenParams{
+		Actor: opActor, OwnerPrincipalID: svcID, Kind: TokenKindSAK, Name: "op-in-project-scope",
+		ScopedRoles: []string{rbac.RoleOperator}, ScopedProjectIDs: []string{"prj_other"},
+	})
+	if err != nil {
+		t.Fatalf("CreateToken SAK operator/project: %v", err)
+	}
+	if actor := verify("operator", sakOp); len(actor.Bindings) != 0 {
+		t.Fatalf("INSTANCE-scoped binding leaked through project-scoped token: %+v", actor.Bindings)
+	}
+
+	// A genuine PROJECT binding for a scoped project still passes, and
+	// only that binding survives alongside the broader ones.
+	if _, err := svc.db.ExecContext(ctx, `INSERT INTO role_bindings (id, org_id, principal_id, scope_type, scope_id, role_name, version, created_at_ms) VALUES (?, ?, ?, ?, ?, ?, 1, ?)`,
+		"rb_proj_test", orgID, svcID, rbac.ScopeProject, "prj_other", rbac.RoleDeveloper, fk.Now().UTC().UnixMilli()); err != nil {
+		t.Fatalf("insert project binding: %v", err)
+	}
+	sakProj, err := svc.CreateToken(ctx, CreateTokenParams{
+		Actor: ownerActor, OwnerPrincipalID: svcID, Kind: TokenKindSAK, Name: "project-scope",
+		ScopedRoles: []string{rbac.RoleDeveloper, rbac.RoleOrgOwner}, ScopedProjectIDs: []string{"prj_other"},
+	})
+	if err != nil {
+		t.Fatalf("CreateToken SAK project: %v", err)
+	}
+	actor := verify("project", sakProj)
+	if len(actor.Bindings) != 1 || actor.Bindings[0].ScopeType != rbac.ScopeProject || actor.Bindings[0].ScopeID != "prj_other" || actor.Bindings[0].RoleName != rbac.RoleDeveloper {
+		t.Fatalf("expected exactly the PROJECT/DEVELOPER binding, got %+v", actor.Bindings)
+	}
+}

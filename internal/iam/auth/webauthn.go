@@ -99,7 +99,18 @@ func (r *cborReader) readArg(info byte) (uint64, error) {
 	}
 }
 
-func (r *cborReader) decode() (any, error) {
+const (
+	cborMaxDepth  = 32
+	cborMaxBytes  = 256 * 1024
+	cborMaxItems  = 4096
+)
+
+func (r *cborReader) decode() (any, error) { return r.decodeAt(0) }
+
+func (r *cborReader) decodeAt(depth int) (any, error) {
+	if depth > cborMaxDepth {
+		return nil, errors.New("cbor: nesting too deep")
+	}
 	ib, err := r.readByte()
 	if err != nil {
 		return nil, err
@@ -145,12 +156,12 @@ func (r *cborReader) decode() (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		if n > 4096 {
+		if n > cborMaxItems {
 			return nil, errors.New("cbor: array too large")
 		}
 		out := make([]any, 0, n)
 		for i := uint64(0); i < n; i++ {
-			v, err := r.decode()
+			v, err := r.decodeAt(depth + 1)
 			if err != nil {
 				return nil, err
 			}
@@ -162,16 +173,16 @@ func (r *cborReader) decode() (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		if n > 4096 {
+		if n > cborMaxItems {
 			return nil, errors.New("cbor: map too large")
 		}
 		out := make(map[any]any, n)
 		for i := uint64(0); i < n; i++ {
-			k, err := r.decode()
+			k, err := r.decodeAt(depth + 1)
 			if err != nil {
 				return nil, err
 			}
-			v, err := r.decode()
+			v, err := r.decodeAt(depth + 1)
 			if err != nil {
 				return nil, err
 			}
@@ -182,13 +193,16 @@ func (r *cborReader) decode() (any, error) {
 		if _, err := r.readArg(info); err != nil {
 			return nil, err
 		}
-		return r.decode()
+		return r.decodeAt(depth + 1)
 	default:
 		return nil, errors.New("cbor: unsupported major type")
 	}
 }
 
 func decodeCBOR(data []byte) (any, int, error) {
+	if len(data) > cborMaxBytes {
+		return nil, 0, errors.New("cbor: payload too large")
+	}
 	r := &cborReader{data: data}
 	v, err := r.decode()
 	return v, r.pos, err
@@ -236,6 +250,25 @@ func (s *LocalService) verifyWebAuthnChallenge(challenge []byte, principalID, se
 	if subtle.ConstantTimeCompare(want, gotMAC) != 1 {
 		return ErrWebAuthnChallengeInvalid
 	}
+	// Single-use fence: a challenge nonce verifies exactly once.
+	var nonceKey [32]byte
+	copy(nonceKey[:], nonce)
+	s.challengeMu.Lock()
+	defer s.challengeMu.Unlock()
+	if s.usedChallenges == nil {
+		s.usedChallenges = map[[32]byte]int64{}
+	}
+	if len(s.usedChallenges) > 4096 {
+		for n, e := range s.usedChallenges {
+			if nowMs > e {
+				delete(s.usedChallenges, n)
+			}
+		}
+	}
+	if _, seen := s.usedChallenges[nonceKey]; seen {
+		return ErrWebAuthnChallengeInvalid
+	}
+	s.usedChallenges[nonceKey] = exp
 	return nil
 }
 
@@ -594,7 +627,9 @@ func (s *LocalService) checkCeremonyBasics(cd *clientData, rpID, expectedOrigin,
 	if err := s.verifyWebAuthnChallenge(challenge, principalID, sessionID, rpID, s.nowMs()); err != nil {
 		return err
 	}
-	if expectedOrigin != "" && cd.Origin != expectedOrigin {
+	// Fail closed: an empty expected origin (e.g. allowlist miss) never
+	// silently disables the ceremony origin check.
+	if expectedOrigin == "" || cd.Origin != expectedOrigin {
 		return fmt.Errorf("%w: origin mismatch", ErrWebAuthnVerification)
 	}
 	return nil

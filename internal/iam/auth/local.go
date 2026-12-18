@@ -309,6 +309,15 @@ type LocalService struct {
 
 	rlMu     sync.Mutex
 	failures map[string]*failureBucket
+
+	// Single-use WebAuthn challenge nonces (replay fence for stateless
+	// MAC-bound challenges within their TTL window).
+	challengeMu    sync.Mutex
+	usedChallenges map[[32]byte]int64
+
+	// Serializes witness-journal seq assignment across concurrent
+	// credential revocations.
+	witnessMu sync.Mutex
 }
 
 // NewLocalService validates dependencies and constructs a fail-closed LocalService.
@@ -1550,6 +1559,31 @@ func (s *LocalService) RevokeAllSessions() {
 			revokeAllInScope(&orgCopy)
 		}
 	}
+}
+
+// DisablePrincipal marks a principal DISABLED (sign-in and token verify
+// both reject non-ACTIVE principals). Used as compensation when a
+// multi-step provisioning flow (e.g. service-account create + role bind)
+// fails midway, so no orphaned ACTIVE principal remains.
+func (s *LocalService) DisablePrincipal(ctx context.Context, orgID, principalID string) error {
+	orgID = strings.TrimSpace(orgID)
+	principalID = strings.TrimSpace(principalID)
+	if orgID == "" || principalID == "" {
+		return fmt.Errorf("%w: org_id and principal_id required", port.ErrInvalidInput)
+	}
+	now := s.nowMs()
+	return s.withOrgHierarchyTx(ctx, orgID, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, port.Rebind(s.dialect, `
+			UPDATE principals SET status = ?, version = version + 1, updated_at_ms = ?
+			WHERE id = ? AND org_id = ?`), PrincipalStatusDisabled, now, principalID, orgID)
+		if err != nil {
+			return fmt.Errorf("auth: disable principal: %w", err)
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return port.ErrNotFound
+		}
+		return nil
+	})
 }
 
 func (s *LocalService) loadBindings(ctx context.Context, principalID string, orgID *string) ([]rbac.RoleBinding, []string, error) {

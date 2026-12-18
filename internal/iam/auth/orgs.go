@@ -134,11 +134,40 @@ func newPrefixedID(prefix string) (string, error) {
 // --- Enterprises (SYSTEM plane: OPERATOR-managed) ---
 
 // CreateEnterprise registers a new enterprise grouping.
+// validHierarchySlug restricts hierarchy slugs to lowercase DNS-label
+// shape. Slugs become materialized-path segments, so `/`, `%`, `_` or
+// whitespace would corrupt path-prefix cycle checks and LIKE subtree
+// queries.
+func validHierarchySlug(slug string) bool {
+	if len(slug) == 0 || len(slug) > 64 {
+		return false
+	}
+	for i := 0; i < len(slug); i++ {
+		c := slug[i]
+		switch {
+		case c >= 'a' && c <= 'z', c >= '0' && c <= '9':
+		case c == '-' && i > 0 && i < len(slug)-1:
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// escapeLikePrefix escapes a materialized-path prefix for use as a LIKE
+// pattern with ESCAPE '\' (guards pre-existing rows with wildcards).
+func escapeLikePrefix(s string) string {
+	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
+}
+
 func (s *LocalService) CreateEnterprise(ctx context.Context, slug, displayName, domicile string) (*EnterpriseRecord, error) {
 	slug = strings.TrimSpace(slug)
 	displayName = strings.TrimSpace(displayName)
 	if slug == "" || displayName == "" {
 		return nil, fmt.Errorf("%w: enterprise slug and display_name required", port.ErrInvalidInput)
+	}
+	if !validHierarchySlug(slug) {
+		return nil, fmt.Errorf("%w: enterprise slug must be 1-64 chars of [a-z0-9-], starting and ending alphanumeric", port.ErrInvalidInput)
 	}
 	id, err := newPrefixedID("ent")
 	if err != nil {
@@ -404,6 +433,9 @@ func (s *LocalService) CreateOrgUnit(ctx context.Context, orgID string, parentID
 	if orgID == "" || slug == "" || displayName == "" {
 		return nil, fmt.Errorf("%w: org_id, slug and display_name required", port.ErrInvalidInput)
 	}
+	if !validHierarchySlug(slug) {
+		return nil, fmt.Errorf("%w: org unit slug must be 1-64 chars of [a-z0-9-], starting and ending alphanumeric", port.ErrInvalidInput)
+	}
 	id, err := newPrefixedID("ogu")
 	if err != nil {
 		return nil, err
@@ -523,6 +555,9 @@ func (s *LocalService) UpdateOrgUnit(ctx context.Context, orgID, unitID string, 
 		nextSlug := cur.Slug
 		if slug != nil && strings.TrimSpace(*slug) != "" {
 			nextSlug = strings.TrimSpace(*slug)
+			if !validHierarchySlug(nextSlug) {
+				return fmt.Errorf("%w: org unit slug must be 1-64 chars of [a-z0-9-], starting and ending alphanumeric", port.ErrInvalidInput)
+			}
 		}
 		nextStatus := cur.Status
 		if status != nil {
@@ -560,8 +595,8 @@ func (s *LocalService) UpdateOrgUnit(ctx context.Context, orgID, unitID string, 
 			}
 			// Subtree depth budget: nextDepth + (maxDescendantDepth - cur.Depth) <= 6.
 			var maxDescDepth int
-			q := port.Rebind(s.dialect, `SELECT COALESCE(MAX(depth), ?) FROM org_units WHERE org_id = ? AND (materialized_path = ? OR materialized_path LIKE ?)`)
-			if err := tx.QueryRowContext(ctx, q, cur.Depth, orgID, cur.MaterializedPath, cur.MaterializedPath+"/%").Scan(&maxDescDepth); err != nil {
+			q := port.Rebind(s.dialect, `SELECT COALESCE(MAX(depth), ?) FROM org_units WHERE org_id = ? AND (materialized_path = ? OR materialized_path LIKE ? ESCAPE '\')`)
+			if err := tx.QueryRowContext(ctx, q, cur.Depth, orgID, cur.MaterializedPath, escapeLikePrefix(cur.MaterializedPath)+"/%").Scan(&maxDescDepth); err != nil {
 				return fmt.Errorf("auth: measure org unit subtree: %w", err)
 			}
 			if nextDepth+(maxDescDepth-cur.Depth) > maxOrgUnitDepth {
@@ -610,7 +645,7 @@ func (s *LocalService) UpdateOrgUnit(ctx context.Context, orgID, unitID string, 
 			oldPrefix := cur.MaterializedPath + "/"
 			newPrefix := nextPath + "/"
 			rows, err := tx.QueryContext(ctx, port.Rebind(s.dialect, `
-				SELECT id, materialized_path, depth FROM org_units WHERE org_id = ? AND materialized_path LIKE ?`), orgID, oldPrefix+"%")
+				SELECT id, materialized_path, depth FROM org_units WHERE org_id = ? AND materialized_path LIKE ? ESCAPE '\'`), orgID, escapeLikePrefix(oldPrefix)+"%")
 			if err != nil {
 				return fmt.Errorf("auth: load org unit descendants: %w", err)
 			}
@@ -730,41 +765,16 @@ func (s *LocalService) loadOrgPrincipalTx(ctx context.Context, tx *sql.Tx, orgID
 }
 
 // SuspendMember disables sign-in for a member and revokes live sessions +
-// owned PATs (BR-066-02 member lifecycle).
+// owned PATs (BR-066-02 member lifecycle). The last ORG_OWNER cannot be
+// suspended (in-transaction fence in transitionMember).
 func (s *LocalService) SuspendMember(ctx context.Context, orgID, memberID string) error {
 	return s.transitionMember(ctx, orgID, memberID, PrincipalStatusSuspended, "member.suspended")
 }
 
 // DeleteMember deprovisions a member (status DISABLED + full credential
-// revocation). The last ORG_OWNER is protected (409 last_org_owner_protected).
+// revocation). The last ORG_OWNER is protected by an in-transaction fence
+// in transitionMember (409 last_org_owner_protected).
 func (s *LocalService) DeleteMember(ctx context.Context, orgID, memberID string) error {
-	orgID = strings.TrimSpace(orgID)
-	memberID = strings.TrimSpace(memberID)
-	// Last-owner fence first (read-only probe in tenant plane).
-	probe := func() error {
-		return s.withOrgHierarchyTx(ctx, orgID, func(tx *sql.Tx) error {
-			var isOwner int
-			q := port.Rebind(s.dialect, `SELECT COUNT(*) FROM role_bindings WHERE org_id = ? AND principal_id = ? AND scope_type = 'ORG' AND role_name = 'ORG_OWNER'`)
-			if err := tx.QueryRowContext(ctx, q, orgID, memberID).Scan(&isOwner); err != nil {
-				return fmt.Errorf("auth: probe member owner roles: %w", err)
-			}
-			if isOwner == 0 {
-				return nil
-			}
-			var others int
-			q2 := port.Rebind(s.dialect, `SELECT COUNT(*) FROM role_bindings WHERE org_id = ? AND scope_type = 'ORG' AND role_name = 'ORG_OWNER' AND principal_id <> ?`)
-			if err := tx.QueryRowContext(ctx, q2, orgID, memberID).Scan(&others); err != nil {
-				return fmt.Errorf("auth: count remaining org owners: %w", err)
-			}
-			if others == 0 {
-				return ErrLastOrgOwnerProtected
-			}
-			return nil
-		})
-	}
-	if err := probe(); err != nil {
-		return err
-	}
 	return s.transitionMember(ctx, orgID, memberID, PrincipalStatusDisabled, "member.deleted")
 }
 
@@ -784,6 +794,23 @@ func (s *LocalService) transitionMember(ctx context.Context, orgID, memberID, ne
 		_ = status
 		if kind == PrincipalKindAdminServiceToken {
 			return port.ErrNotFound // service principals use service-account lifecycle
+		}
+		// Last-owner fence inside the transition transaction: suspending
+		// or deleting the final ORG_OWNER would orphan the org.
+		var isOwner int
+		q := port.Rebind(s.dialect, `SELECT COUNT(*) FROM role_bindings WHERE org_id = ? AND principal_id = ? AND scope_type = 'ORG' AND role_name = 'ORG_OWNER'`)
+		if err := tx.QueryRowContext(ctx, q, orgID, memberID).Scan(&isOwner); err != nil {
+			return fmt.Errorf("auth: probe member owner roles: %w", err)
+		}
+		if isOwner > 0 {
+			var others int
+			q2 := port.Rebind(s.dialect, `SELECT COUNT(*) FROM role_bindings WHERE org_id = ? AND scope_type = 'ORG' AND role_name = 'ORG_OWNER' AND principal_id <> ?`)
+			if err := tx.QueryRowContext(ctx, q2, orgID, memberID).Scan(&others); err != nil {
+				return fmt.Errorf("auth: count remaining org owners: %w", err)
+			}
+			if others == 0 {
+				return ErrLastOrgOwnerProtected
+			}
 		}
 		if _, err := tx.ExecContext(ctx, port.Rebind(s.dialect, `
 			UPDATE principals SET status = ?, version = version + 1, updated_at_ms = ? WHERE id = ? AND org_id = ?`),
