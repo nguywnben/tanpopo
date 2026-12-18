@@ -63,8 +63,8 @@ components:
     AdminSessionCookie:
       type: apiKey
       in: cookie
-      name: __Host-tanpopo_admin_session
-      description: HttpOnly; Secure; SameSite=Lax admin session cookie; state-mutating calls MUST supply X-CSRF-Token and a valid Origin.
+      name: __Host-tanpopo_session
+      description: HttpOnly; Secure; SameSite=Strict admin session cookie (AdminSessionCookie, renamed from __Host-tanpopo_admin_session by TP-IMP-0059); state-mutating calls MUST supply X-CSRF-Token and a valid Origin.
 
   parameters:
     ApiVersionHeader:
@@ -332,6 +332,11 @@ components:
         csrf_token: { type: string }
         expires_at: { type: string, format: date-time }
         multi_org_enabled: { type: boolean }
+        session_id: { type: string }
+        mfa_verified: { type: boolean }
+        step_up_expires_at: { type: string, format: date-time }
+        password_rotation_required: { type: boolean }
+        mfa_enrollment_required: { type: boolean }
 
     Organization:
       type: object
@@ -459,6 +464,14 @@ components:
         allowed_mcp_tools:
           type: array
           items: { type: string }
+        cidr_allowlist:
+          type: array
+          items: { type: string, format: cidr }
+          description: Optional source CIDR allowlist (empty = unrestricted). Invalid entries fail 422 invalid_cidr.
+        attribution_tags:
+          type: object
+          additionalProperties: { type: string }
+          description: Optional capped attribution tags (<= 32 pairs).
 
     VirtualKeySummary:
       type: object
@@ -493,6 +506,12 @@ components:
         allowed_mcp_tools:
           type: array
           items: { type: string }
+        cidr_allowlist:
+          type: array
+          items: { type: string, format: cidr }
+        attribution_tags:
+          type: object
+          additionalProperties: { type: string }
         version: { type: integer }
         created_at: { type: string, format: date-time }
 
@@ -505,6 +524,99 @@ components:
             secret_key:
               type: string
               description: Returned STRICTLY ONCE at creation or rotation time; Tanpopo stores only SHA-256(secret_key).
+
+    MfaEnrollmentView:
+      type: object
+      properties:
+        id: { type: string }
+        principal_id: { type: string }
+        factor_kind: { type: string, enum: [TOTP_SHA1, WEBAUTHN_PASSKEY, RECOVERY_CODE_SET] }
+        label: { type: string }
+        verified: { type: boolean }
+        credential_id: { type: string }
+        created_at_ms: { type: integer }
+        last_used_at_ms: { type: [integer, "null"] }
+
+    StepUpResultView:
+      type: object
+      properties:
+        step_up_token: { type: string }
+        step_up_expires_at_ms: { type: integer }
+        session_id: { type: string }
+
+    AdminApiTokenView:
+      type: object
+      properties:
+        id: { type: string }
+        org_id: { type: ["string", "null"] }
+        principal_id: { type: string }
+        token_kind: { type: string, enum: [PAT, SAK] }
+        name: { type: string }
+        prefix: { type: string }
+        last_four: { type: string }
+        state: { type: string, enum: [ISSUED_ACTIVE, ROTATING_GRACE, SUSPENDED, EXPIRED, REVOKED] }
+        scoped_roles: { type: array, items: { type: string } }
+        scoped_project_ids: { type: array, items: { type: string } }
+        cidr_allowlist: { type: array, items: { type: string } }
+        expires_at_ms: { type: integer }
+        last_used_at_ms: { type: [integer, "null"] }
+        revoked_at_ms: { type: [integer, "null"] }
+        created_at_ms: { type: integer }
+        version: { type: integer }
+
+    CreatedAdminApiTokenView:
+      type: object
+      properties:
+        record: { $ref: "#/components/schemas/AdminApiTokenView" }
+        plaintext_token_once:
+          type: string
+          description: Returned STRICTLY ONCE at mint/rotate time; server stores only SHA-256.
+
+    ServiceAccountView:
+      type: object
+      properties:
+        id: { type: string }
+        org_id: { type: ["string", "null"] }
+        kind: { type: string }
+        name: { type: string }
+        display_name: { type: string }
+        status: { type: string }
+        roles: { type: array, items: { type: string } }
+        created_at_ms: { type: integer }
+        updated_at_ms: { type: integer }
+
+    EnterpriseView:
+      type: object
+      properties:
+        id: { type: string }
+        slug: { type: string }
+        display_name: { type: string }
+        status: { type: string, enum: [ACTIVE, SUSPENDED, PROVISIONING] }
+        domicile_jurisdiction: { type: string }
+        version: { type: integer }
+        created_at_ms: { type: integer }
+        updated_at_ms: { type: integer }
+
+    OrgUnitView:
+      type: object
+      properties:
+        id: { type: string }
+        org_id: { type: string }
+        parent_org_unit_id: { type: ["string", "null"] }
+        slug: { type: string }
+        display_name: { type: string }
+        materialized_path: { type: string }
+        depth: { type: integer, minimum: 1, maximum: 6 }
+        status: { type: string, enum: [ACTIVE, SUSPENDED] }
+        version: { type: integer }
+        created_at_ms: { type: integer }
+        updated_at_ms: { type: integer }
+
+    RoleCatalogEntry:
+      type: object
+      properties:
+        name: { type: string }
+        scope_types: { type: array, items: { type: string } }
 
     OverviewSummaryResponse:
       type: object
@@ -1445,6 +1557,248 @@ paths:
           description: Logged out cleanly
 
   # ==================== GROUP B: TENANCY, PROJECTS & RBAC (SCR-13, SCR-16) ====================
+  /admin/v1/auth/mfa/enroll:
+    post:
+      tags: [BootstrapAndAuth]
+      operationId: enrollMfaFactor
+      summary: Enroll a local MFA factor (TOTP_SHA1 authenticator, WEBAUTHN_PASSKEY, or RECOVERY_CODE_SET) (FEAT-060)
+      parameters:
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [factor_kind]
+              properties:
+                factor_kind: { type: string, enum: [TOTP_SHA1, WEBAUTHN_PASSKEY, RECOVERY_CODE_SET] }
+                label: { type: string }
+      responses:
+        "201":
+          description: Enrollment started (TOTP secret / recovery codes returned strictly once) or passkey options
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+        "403":
+          description: 403 permission denied
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "409":
+          description: 409 conflict
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "422":
+          description: 422 unprocessable entity
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/auth/mfa/enrollments:
+    get:
+      tags: [BootstrapAndAuth]
+      operationId: listMfaEnrollments
+      summary: List the caller's MFA enrollments (FEAT-060)
+      responses:
+        "200":
+          description: Caller MFA enrollments
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [enrollments]
+                properties:
+                  enrollments: { type: array, items: { $ref: "#/components/schemas/MfaEnrollmentView" } }
+        "401":
+          description: 401 unauthorized
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/auth/mfa/enrollments/{enrollmentId}:
+    delete:
+      tags: [BootstrapAndAuth]
+      operationId: deleteMfaEnrollment
+      summary: Revoke one caller MFA enrollment (verified-factor retirement requires fresh step-up) (FEAT-060)
+      parameters:
+        - name: enrollmentId
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      responses:
+        "200":
+          description: Enrollment revoked
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+        "403":
+          description: 403 permission denied
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "404":
+          description: 404 not found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/auth/mfa/verify:
+    post:
+      tags: [BootstrapAndAuth]
+      operationId: verifyMfaStepUp
+      summary: Assert TOTP or recovery code; stamps <= 900s session step-up and returns step-up token (FEAT-060)
+      parameters:
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [factor_kind, code]
+              properties:
+                factor_kind: { type: string, enum: [TOTP_SHA1, RECOVERY_CODE_SET] }
+                code: { type: string }
+      responses:
+        "200":
+          description: Step-up proof issued
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StepUpResultView" }
+        "401":
+          description: 401 unauthorized
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "403":
+          description: 403 permission denied
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "503":
+          description: 503 service unavailable
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/auth/mfa/webauthn/register/options:
+    post:
+      tags: [BootstrapAndAuth]
+      operationId: webauthnRegisterOptions
+      summary: Begin WebAuthn passkey registration ceremony (FEAT-060)
+      parameters:
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      responses:
+        "200":
+          description: PublicKeyCredential creation options with HMAC-bound challenge
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+        "503":
+          description: 503 service unavailable
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/auth/mfa/webauthn/register/verify:
+    post:
+      tags: [BootstrapAndAuth]
+      operationId: webauthnRegisterVerify
+      summary: Complete WebAuthn passkey registration (attestation verified, key stored) (FEAT-060)
+      parameters:
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [attestation_object, client_data_json]
+              properties:
+                label: { type: string }
+                attestation_object: { type: string }
+                client_data_json: { type: string }
+      responses:
+        "201":
+          description: Passkey enrolled
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MfaEnrollmentView" }
+        "401":
+          description: 401 unauthorized
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "422":
+          description: 422 unprocessable entity
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/auth/mfa/webauthn/assert/options:
+    post:
+      tags: [BootstrapAndAuth]
+      operationId: webauthnAssertOptions
+      summary: Begin WebAuthn assertion ceremony for step-up (FEAT-060)
+      parameters:
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      responses:
+        "200":
+          description: PublicKeyCredential assertion options
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+        "503":
+          description: 503 service unavailable
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/auth/mfa/webauthn/assert/verify:
+    post:
+      tags: [BootstrapAndAuth]
+      operationId: webauthnAssertVerify
+      summary: Assert WebAuthn passkey; stamps <= 900s session step-up (FEAT-060)
+      parameters:
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [credential_id, authenticator_data, client_data_json, signature]
+              properties:
+                credential_id: { type: string }
+                authenticator_data: { type: string }
+                client_data_json: { type: string }
+                signature: { type: string }
+                user_handle: { type: string }
+      responses:
+        "200":
+          description: Step-up proof issued
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StepUpResultView" }
+        "401":
+          description: 401 unauthorized
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "404":
+          description: 404 not found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "422":
+          description: 422 unprocessable entity
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
   /admin/v1/organizations:
     get:
       tags: [TenancyAndRBAC]
@@ -1516,6 +1870,37 @@ paths:
               schema: { $ref: "#/components/schemas/CryptoShredReceipt" }
         "409":
           description: optimistic_lock_conflict
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+    patch:
+      tags: [TenancyAndRBAC]
+      operationId: patchOrganization
+      summary: Patch organization display name, enterprise link, or status (FEAT-066)
+      parameters:
+        - name: orgId
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                display_name: { type: string }
+                enterprise_id: { type: ["string", "null"] }
+                status: { type: string, enum: [ACTIVE, SUSPENDED] }
+      responses:
+        "200":
+          description: Organization updated
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+        "403":
+          description: 403 permission denied
           content:
             application/json:
               schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
@@ -1818,6 +2203,8 @@ paths:
                 allowed_models: { type: array, items: { type: string } }
                 allowed_routes: { type: array, items: { type: string } }
                 allowed_mcp_tools: { type: array, items: { type: string } }
+                cidr_allowlist: { type: array, items: { type: string, format: cidr } }
+                attribution_tags: { type: object, additionalProperties: { type: string } }
       responses:
         "200":
           description: Updated Virtual Key summary
@@ -1831,6 +2218,41 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+    delete:
+      tags: [VirtualKeys]
+      operationId: deleteVirtualKey
+      summary: Permanently revoke Virtual Key (STANDARD mode; step-up required; revoked is irreversible) (FEAT-067)
+      parameters:
+        - name: keyId
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      responses:
+        "200":
+          description: Key revoked
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VirtualKeySummary" }
+        "403":
+          description: mfa_step_up_required
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "409":
+          description: invalid_state_transition
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "404":
+          description: virtual key not found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
 
   /admin/v1/virtual-keys/{keyId}/rotate:
     post:
@@ -1907,6 +2329,626 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/virtual-keys/{keyId}/suspend:
+    post:
+      tags: [VirtualKeys]
+      operationId: suspendVirtualKey
+      summary: Suspend Virtual Key (REVOKED-terminal keys refuse; reactivate via PATCH state flows) (FEAT-067)
+      parameters:
+        - name: keyId
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/IfMatchHeader"
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      responses:
+        "200":
+          description: Key suspended
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VirtualKeySummary" }
+        "409":
+          description: invalid_state_transition or optimistic_lock_conflict
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "404":
+          description: virtual key not found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+
+  /admin/v1/tokens:
+    get:
+      tags: [TenancyAndRBAC]
+      operationId: listAdminApiTokens
+      summary: List scoped admin API tokens (PAT/SAK) visible to the caller (FEAT-065)
+      parameters:
+        - name: principal_id
+          in: query
+          required: false
+          schema: { type: string }
+      responses:
+        "200":
+          description: Token records (no secrets)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [tokens]
+                properties:
+                  tokens: { type: array, items: { $ref: "#/components/schemas/AdminApiTokenView" } }
+        "401":
+          description: 401 unauthorized
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+    post:
+      tags: [TenancyAndRBAC]
+      operationId: createAdminApiToken
+      summary: Mint a scoped PAT or SAK (plaintext returned strictly once; privilege fence enforced) (FEAT-065)
+      parameters:
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token_kind, name]
+              properties:
+                token_kind: { type: string, enum: [PAT, SAK] }
+                name: { type: string }
+                owner_principal_id: { type: string }
+                scoped_roles: { type: array, items: { $ref: "#/components/schemas/RbacRole" } }
+                scoped_project_ids: { type: array, items: { type: string } }
+                cidr_allowlist: { type: array, items: { type: string, format: cidr } }
+                ttl_seconds: { type: integer, minimum: 60, maximum: 31536000 }
+      responses:
+        "201":
+          description: Token minted (plaintext shown strictly once)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CreatedAdminApiTokenView" }
+        "403":
+          description: privilege_escalation_denied
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "422":
+          description: ttl_exceeds_ceiling or invalid_cidr
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/tokens/{tokenId}/rotate:
+    post:
+      tags: [TenancyAndRBAC]
+      operationId: rotateAdminApiToken
+      summary: Rotate token with dual-valid grace window for the predecessor (FEAT-065)
+      parameters:
+        - name: tokenId
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                grace_seconds: { type: integer, minimum: 60, maximum: 259200 }
+                ttl_seconds: { type: integer, minimum: 60, maximum: 31536000 }
+      responses:
+        "201":
+          description: Replacement token minted (plaintext shown strictly once)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CreatedAdminApiTokenView" }
+        "404":
+          description: token not found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "409":
+          description: credential_expired_non_renewable
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/tokens/{tokenId}:
+    delete:
+      tags: [TenancyAndRBAC]
+      operationId: revokeAdminApiToken
+      summary: Permanently revoke token (step-up required; witness-recorded) (FEAT-065)
+      parameters:
+        - name: tokenId
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      responses:
+        "200":
+          description: Token revoked
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminApiTokenView" }
+        "403":
+          description: mfa_step_up_required
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "404":
+          description: token not found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/service-accounts:
+    get:
+      tags: [TenancyAndRBAC]
+      operationId: listServiceAccounts
+      summary: List service-account principals (FEAT-065)
+      parameters:
+        - $ref: "#/components/parameters/OrgIdQueryParam"
+      responses:
+        "200":
+          description: Service accounts
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [service_accounts]
+                properties:
+                  service_accounts: { type: array, items: { $ref: "#/components/schemas/ServiceAccountView" } }
+    post:
+      tags: [TenancyAndRBAC]
+      operationId: createServiceAccount
+      summary: Create service-account principal and bind scoped roles (FEAT-065)
+      parameters:
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                org_id: { type: string }
+                name: { type: string }
+                display_name: { type: string }
+                scoped_roles: { type: array, items: { $ref: "#/components/schemas/RbacRole" } }
+                scoped_project_ids: { type: array, items: { type: string } }
+      responses:
+        "201":
+          description: Service account created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ServiceAccountView" }
+        "409":
+          description: 409 conflict
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/service-accounts/{accountId}:
+    get:
+      tags: [TenancyAndRBAC]
+      operationId: getServiceAccount
+      summary: Get service account (FEAT-065)
+      parameters:
+        - name: accountId
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/OrgIdQueryParam"
+      responses:
+        "200":
+          description: Service account
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ServiceAccountView" }
+        "404":
+          description: 404 not found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+    patch:
+      tags: [TenancyAndRBAC]
+      operationId: patchServiceAccount
+      summary: Patch service account display name or status (FEAT-065)
+      parameters:
+        - name: accountId
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/OrgIdQueryParam"
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                display_name: { type: string }
+                status: { type: string, enum: [ACTIVE, SUSPENDED] }
+      responses:
+        "200":
+          description: Updated service account
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ServiceAccountView" }
+    delete:
+      tags: [TenancyAndRBAC]
+      operationId: deleteServiceAccount
+      summary: Disable service account and revoke its SAKs (step-up required) (FEAT-065)
+      parameters:
+        - name: accountId
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/OrgIdQueryParam"
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      responses:
+        "200":
+          description: Service account disabled
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ServiceAccountView" }
+        "403":
+          description: 403 permission denied
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/service-accounts/{accountId}/keys:
+    post:
+      tags: [TenancyAndRBAC]
+      operationId: createServiceAccountKey
+      summary: Mint SAK for a service account (FEAT-065)
+      parameters:
+        - name: accountId
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/OrgIdQueryParam"
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                scoped_roles: { type: array, items: { $ref: "#/components/schemas/RbacRole" } }
+                scoped_project_ids: { type: array, items: { type: string } }
+                cidr_allowlist: { type: array, items: { type: string, format: cidr } }
+                ttl_seconds: { type: integer, minimum: 60, maximum: 31536000 }
+      responses:
+        "201":
+          description: SAK minted (plaintext strictly once)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CreatedAdminApiTokenView" }
+
+  /admin/v1/service-accounts/{accountId}/keys/{keyId}:
+    delete:
+      tags: [TenancyAndRBAC]
+      operationId: deleteServiceAccountKey
+      summary: Revoke one SAK of a service account (step-up required) (FEAT-065)
+      parameters:
+        - name: accountId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: keyId
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/OrgIdQueryParam"
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      responses:
+        "200":
+          description: SAK revoked
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminApiTokenView" }
+        "404":
+          description: 404 not found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/enterprises:
+    get:
+      tags: [TenancyAndRBAC]
+      operationId: listEnterprises
+      summary: List enterprises (SYSTEM plane) (FEAT-066)
+      responses:
+        "200":
+          description: Enterprises
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [enterprises]
+                properties:
+                  enterprises: { type: array, items: { $ref: "#/components/schemas/EnterpriseView" } }
+    post:
+      tags: [TenancyAndRBAC]
+      operationId: createEnterprise
+      summary: Create enterprise grouping (FEAT-066)
+      parameters:
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [slug, display_name]
+              properties:
+                slug: { type: string }
+                display_name: { type: string }
+                domicile_jurisdiction: { type: string }
+      responses:
+        "201":
+          description: Enterprise created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EnterpriseView" }
+        "409":
+          description: 409 conflict
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/enterprises/{enterpriseId}:
+    get:
+      tags: [TenancyAndRBAC]
+      operationId: getEnterprise
+      summary: Get enterprise (FEAT-066)
+      parameters:
+        - name: enterpriseId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Enterprise
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EnterpriseView" }
+        "404":
+          description: 404 not found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+    patch:
+      tags: [TenancyAndRBAC]
+      operationId: patchEnterprise
+      summary: Patch enterprise fields or suspend (status) (FEAT-066)
+      parameters:
+        - name: enterpriseId
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                display_name: { type: string }
+                domicile_jurisdiction: { type: string }
+                status: { type: string, enum: [ACTIVE, SUSPENDED] }
+      responses:
+        "200":
+          description: Updated enterprise
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EnterpriseView" }
+    delete:
+      tags: [TenancyAndRBAC]
+      operationId: deleteEnterprise
+      summary: Delete enterprise with no linked organizations (step-up required) (FEAT-066)
+      parameters:
+        - name: enterpriseId
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      responses:
+        "200":
+          description: Enterprise deleted
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+        "409":
+          description: 409 resource_in_use
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/org-units:
+    get:
+      tags: [TenancyAndRBAC]
+      operationId: listOrgUnits
+      summary: List org units by materialized path (FEAT-066)
+      parameters:
+        - $ref: "#/components/parameters/OrgIdQueryParam"
+      responses:
+        "200":
+          description: Org units
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [org_units]
+                properties:
+                  org_units: { type: array, items: { $ref: "#/components/schemas/OrgUnitView" } }
+    post:
+      tags: [TenancyAndRBAC]
+      operationId: createOrgUnit
+      summary: Create nested org unit (depth <= 6) (FEAT-066)
+      parameters:
+        - $ref: "#/components/parameters/OrgIdQueryParam"
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [slug, display_name]
+              properties:
+                org_id: { type: string }
+                parent_org_unit_id: { type: ["string", "null"] }
+                slug: { type: string }
+                display_name: { type: string }
+      responses:
+        "201":
+          description: Org unit created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OrgUnitView" }
+        "422":
+          description: 422 unprocessable entity
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/org-units/{orgUnitId}:
+    get:
+      tags: [TenancyAndRBAC]
+      operationId: getOrgUnit
+      summary: Get org unit (FEAT-066)
+      parameters:
+        - name: orgUnitId
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/OrgIdQueryParam"
+      responses:
+        "200":
+          description: Org unit
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OrgUnitView" }
+        "404":
+          description: 404 not found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+    patch:
+      tags: [TenancyAndRBAC]
+      operationId: patchOrgUnit
+      summary: Patch org unit name/slug/status or reparent with cycle+depth fencing (FEAT-066)
+      parameters:
+        - name: orgUnitId
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/OrgIdQueryParam"
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                display_name: { type: string }
+                slug: { type: string }
+                status: { type: string, enum: [ACTIVE, SUSPENDED] }
+                parent_org_unit_id: { type: ["string", "null"] }
+      responses:
+        "200":
+          description: Updated org unit
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OrgUnitView" }
+        "422":
+          description: 422 hierarchy_cycle_detected or max_hierarchy_depth_exceeded
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+    delete:
+      tags: [TenancyAndRBAC]
+      operationId: deleteOrgUnit
+      summary: Delete leaf org unit (step-up required) (FEAT-066)
+      parameters:
+        - name: orgUnitId
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/OrgIdQueryParam"
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      responses:
+        "200":
+          description: Org unit deleted
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+        "409":
+          description: 409 resource_in_use
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+
+  /admin/v1/organizations/{orgId}/suspend:
+    post:
+      tags: [TenancyAndRBAC]
+      operationId: suspendOrganization
+      summary: Suspend organization and revoke its sessions (step-up required) (FEAT-066)
+      parameters:
+        - name: orgId
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      responses:
+        "200":
+          description: Organization suspended
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+        "403":
+          description: 403 permission denied
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/organizations/{orgId}/resume:
+    post:
+      tags: [TenancyAndRBAC]
+      operationId: resumeOrganization
+      summary: Resume suspended organization (FEAT-066)
+      parameters:
+        - name: orgId
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      responses:
+        "200":
+          description: Organization resumed
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+
 
   /admin/v1/members:
     get:

@@ -36,7 +36,72 @@
   "verification_status": "NOT_STARTED",
   "verification_evidence": [],
   "independent_review_ids": [],
-  "path_refinements": [],
+  "path_refinements": [
+    {
+      "unit_id": "TP-IMP-0059",
+      "approved_by": "Tech Lead",
+      "reason": "Route registration, session-context projection (SessionID/MFA step-up), lifecycle-gate error mapping, and bearer client-IP stamping live in server.go; the target owns only iam_handlers.go, but the router table and authenticate() dispatch are defined there (DEC-106 slice-accountability refinement, recorded for ratification at acceptance).",
+      "paths": [
+        "internal/admin/http/server.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0059",
+      "approved_by": "Tech Lead",
+      "reason": "Login/enrollment interstitial-gate responses (403 with session body), GET /auth/session CSRF rotation for digest-only DB sessions, FEAT-060 session response fields, and Strict logout cookie must extend the existing auth handlers in auth.go (target owns only the new iam_handlers.go).",
+      "paths": [
+        "internal/admin/http/auth.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0059",
+      "approved_by": "Tech Lead",
+      "reason": "Virtual-key DTOs gain cidr_allowlist/attribution_tags, create enforces 422 allowed_planes_required (PG-012), list projects EXPIRED at read (PG-002); handlers predate this unit in vkeys.go.",
+      "paths": [
+        "internal/admin/http/vkeys.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0059",
+      "approved_by": "Tech Lead",
+      "reason": "Bootstrap default key now selects PROVIDER explicitly so zero-ceremony provisioning satisfies the FEAT-067 planes-required rule instead of inheriting the removed service default.",
+      "paths": [
+        "internal/admin/http/bootstrap.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0059",
+      "approved_by": "Tech Lead",
+      "reason": "Data-plane CIDR enforcement (FEAT-067/BR-067-03): snapshot VirtualKeyView carries cidr_allowlist from the synced column and each ingress plane choke point (PROVIDER x2, MCP, A2A) denies with 403 key_cidr_denied using the TCP peer IP (untrusted XFF never consulted). MCP/A2A admin-cookie rejection lists gain the renamed __Host-tanpopo_session.",
+      "paths": [
+        "internal/config/snapshot/manager.go",
+        "internal/ingress/http/chat_completions.go",
+        "internal/ingress/native/handler.go",
+        "internal/ingress/mcp/hub/server.go",
+        "internal/ingress/a2a/task_coordinator.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0059",
+      "approved_by": "Tech Lead",
+      "reason": "Lifecycle-gated AdminSessionCookie rename (__Host-tanpopo_admin_session -> __Host-tanpopo_session) and FEAT-067 planes-required contract change require sweeping pre-existing cookie-name assertions, virtual-key POST payloads, DEF-010 default-plane expectations, and the registered-route count (116 -> 151) in directly affected test suites.",
+      "paths": [
+        "internal/admin/http/a2a_test.go",
+        "internal/admin/http/def_regressions_test.go",
+        "internal/admin/http/diagnostics_test.go",
+        "internal/admin/http/openapi_contract_test.go",
+        "internal/admin/http/part2_test.go",
+        "internal/admin/http/round3_def_regressions_test.go",
+        "internal/admin/http/round4_def_regressions_test.go",
+        "internal/admin/http/round5_def_regressions_test.go",
+        "internal/admin/http/round6_def081_def082_test.go",
+        "internal/admin/http/server_test.go",
+        "internal/ingress/mcp/hub/server_test.go",
+        "tests/integration/ext_accept_01_live_test.go",
+        "web/console/e2e/console_e2e.py"
+      ]
+    }
+  ],
   "migration_refinements": [],
   "blocker_or_failure": null,
   "acceptance_authority": null,

@@ -36,6 +36,32 @@ type adminSessionResponse struct {
 	CSRFToken       string   `json:"csrf_token"`
 	ExpiresAt       string   `json:"expires_at"`
 	MultiOrgEnabled bool     `json:"multi_org_enabled"`
+	// FEAT-060 lifecycle projections (TP-IMP-0059).
+	SessionID                string `json:"session_id,omitempty"`
+	MFAVerified              bool   `json:"mfa_verified"`
+	StepUpExpiresAt          string `json:"step_up_expires_at,omitempty"`
+	PasswordRotationRequired bool   `json:"password_rotation_required"`
+	MFAEnrollmentRequired    bool   `json:"mfa_enrollment_required"`
+}
+
+func (s *Server) adminSessionResponseFromInfo(info *auth.SessionInfo) adminSessionResponse {
+	resp := adminSessionResponse{
+		PrincipalID:              info.PrincipalID,
+		Email:                    info.Email,
+		OrgID:                    info.OrgID,
+		Roles:                    nonEmptyRoleSlice(info.Roles),
+		CSRFToken:                info.CSRFToken,
+		ExpiresAt:                formatTimeRFC3339Ms(info.ExpiresAtMs),
+		MultiOrgEnabled:          !s.multiOrgDisabled,
+		SessionID:                info.SessionID,
+		MFAVerified:              info.MFAVerified,
+		PasswordRotationRequired: info.PasswordRotationRequired,
+		MFAEnrollmentRequired:    info.MFAEnrollmentRequired,
+	}
+	if info.StepUpExpiresAtMs != nil {
+		resp.StepUpExpiresAt = formatTimeRFC3339Ms(*info.StepUpExpiresAtMs)
+	}
+	return resp
 }
 
 func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
@@ -47,6 +73,13 @@ func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 	clientIP := s.extractClientIP(r)
 	info, cookie, err := s.auth.LoginForOrg(r.Context(), clientIP, req.OrgID, req.Email, req.Password)
 	if err != nil {
+		// FEAT-060 interstitial gates: the session cookie is issued so the
+		// client can complete rotation/MFA enrollment, but login is incomplete.
+		if info != nil && cookie != nil && (errors.Is(err, auth.ErrPasswordRotationRequired) || errors.Is(err, auth.ErrMFAEnrollmentRequired)) {
+			http.SetCookie(w, cookie)
+			writeJSON(w, http.StatusForbidden, s.adminSessionResponseFromInfo(info))
+			return
+		}
 		var rlErr *auth.RateLimitError
 		if errors.As(err, &rlErr) {
 			if rlErr.RetryAfterSeconds > 0 {
@@ -64,15 +97,7 @@ func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	http.SetCookie(w, cookie)
-	writeJSON(w, http.StatusOK, adminSessionResponse{
-		PrincipalID:     info.PrincipalID,
-		Email:           info.Email,
-		OrgID:           info.OrgID,
-		Roles:           nonEmptyRoleSlice(info.Roles),
-		CSRFToken:       info.CSRFToken,
-		ExpiresAt:       formatTimeRFC3339Ms(info.ExpiresAtMs),
-		MultiOrgEnabled: !s.multiOrgDisabled,
-	})
+	writeJSON(w, http.StatusOK, s.adminSessionResponseFromInfo(info))
 }
 
 type enrollRequest struct {
@@ -96,6 +121,11 @@ func (s *Server) handleAuthEnroll(w http.ResponseWriter, r *http.Request) {
 		requestIDFromContext(r.Context()),
 	)
 	if err != nil {
+		if info != nil && cookie != nil && errors.Is(err, auth.ErrMFAEnrollmentRequired) {
+			http.SetCookie(w, cookie)
+			writeJSON(w, http.StatusForbidden, s.adminSessionResponseFromInfo(info))
+			return
+		}
 		var rlErr *auth.RateLimitError
 		if errors.As(err, &rlErr) {
 			if rlErr.RetryAfterSeconds > 0 {
@@ -116,15 +146,7 @@ func (s *Server) handleAuthEnroll(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.SetCookie(w, cookie)
-	writeJSON(w, http.StatusOK, adminSessionResponse{
-		PrincipalID:     info.PrincipalID,
-		Email:           info.Email,
-		OrgID:           info.OrgID,
-		Roles:           nonEmptyRoleSlice(info.Roles),
-		CSRFToken:       info.CSRFToken,
-		ExpiresAt:       formatTimeRFC3339Ms(info.ExpiresAtMs),
-		MultiOrgEnabled: !s.multiOrgDisabled,
-	})
+	writeJSON(w, http.StatusOK, s.adminSessionResponseFromInfo(info))
 }
 
 func (s *Server) handleAuthSession(w http.ResponseWriter, r *http.Request) {
@@ -136,15 +158,29 @@ func (s *Server) handleAuthSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	roles := collectUniqueActorRoles(sc.Actor)
-	writeJSON(w, http.StatusOK, adminSessionResponse{
+	csrfToken := sc.CSRFToken
+	// FEAT-060: DB sessions store only the CSRF digest, so cookie-plane
+	// session reads rotate and return a fresh double-submit token.
+	if csrfToken == "" && sc.SessionID != "" {
+		if fresh, rerr := s.auth.RotateSessionCSRF(r.Context(), sc.SessionID, sessionOrgPtr(sc)); rerr == nil {
+			csrfToken = fresh
+		}
+	}
+	resp := adminSessionResponse{
 		PrincipalID:     sc.Actor.PrincipalID,
 		Email:           sc.Email,
 		OrgID:           sc.Actor.SessionOrgID,
 		Roles:           roles,
-		CSRFToken:       sc.CSRFToken,
+		CSRFToken:       csrfToken,
 		ExpiresAt:       formatTimeRFC3339Ms(sc.ExpiresAtMs),
 		MultiOrgEnabled: !s.multiOrgDisabled,
-	})
+		SessionID:       sc.SessionID,
+		MFAVerified:     sc.MFAVerified,
+	}
+	if sc.MFAVerified && sc.MFAVerifiedAtMs != nil {
+		resp.StepUpExpiresAt = formatTimeRFC3339Ms(*sc.MFAVerifiedAtMs + auth.StepUpWindowMs)
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func (s *Server) handleAuthLogout(w http.ResponseWriter, r *http.Request) {
@@ -165,7 +201,7 @@ func (s *Server) handleAuthLogout(w http.ResponseWriter, r *http.Request) {
 		Path:     "/",
 		HttpOnly: true,
 		Secure:   true,
-		SameSite: http.SameSiteLaxMode,
+		SameSite: http.SameSiteStrictMode,
 		MaxAge:   -1,
 	})
 
@@ -524,4 +560,3 @@ func (s *Server) handleAuthOIDCRefresh(w http.ResponseWriter, r *http.Request) {
 		ExpiresAt:       formatTimeRFC3339Ms(res.Session.ExpiresAtMs),
 	})
 }
-
