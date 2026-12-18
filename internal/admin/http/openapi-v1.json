@@ -12328,6 +12328,9 @@
             }
           },
           {
+            "$ref": "#/components/parameters/IfMatchHeader"
+          },
+          {
             "$ref": "#/components/parameters/CsrfTokenHeader"
           }
         ],
@@ -12376,6 +12379,16 @@
               }
             },
             "description": "invalid_state_transition"
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "If-Match is required"
           }
         },
         "summary": "Permanently revoke Virtual Key (STANDARD mode; step-up required; revoked is irreversible) (FEAT-067)",

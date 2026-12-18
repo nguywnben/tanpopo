@@ -697,7 +697,13 @@ func (s *Server) handleCreateServiceAccount(w http.ResponseWriter, r *http.Reque
 	// Bind scoped roles (project-scoped when project IDs are supplied).
 	// On any late failure, compensate by disabling the fresh principal.
 	bindFailed := func(err error) {
-		_ = s.auth.DisablePrincipal(r.Context(), orgID, prc.ID)
+		if cerr := s.auth.DisablePrincipal(r.Context(), orgID, prc.ID); cerr != nil {
+			// Compensation failure must stay visible: an orphaned ACTIVE
+			// service principal may remain and needs operator attention.
+			s.emitSecurityAudit(r.Context(), sc, "service_account.create_compensation_failed", map[string]any{
+				"account_id": prc.ID, "error": cerr.Error(),
+			})
+		}
 		writeIAMError(w, r, err)
 	}
 	for _, role := range roles {
@@ -905,6 +911,15 @@ func (s *Server) handleCreateServiceAccountKey(w http.ResponseWriter, r *http.Re
 		return
 	}
 	if !s.authorize(w, r, sc, rbac.ActionServiceAccountWrite, rbac.TargetScope{OrgID: orgID}) {
+		return
+	}
+	// Minting a successor SAK gets the same cookie-plane + step-up fence
+	// as /tokens mint/rotate: a leaked service_account:write PAT must not
+	// mint a key that survives revocation.
+	if !requireCookiePlane(w, r, sc) {
+		return
+	}
+	if !s.requireStepUp(w, r, sc) {
 		return
 	}
 	accountID := strings.TrimSpace(r.PathValue("accountId"))

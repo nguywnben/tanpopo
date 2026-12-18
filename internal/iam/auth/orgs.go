@@ -870,6 +870,14 @@ func (s *LocalService) transitionMember(ctx context.Context, orgID, memberID, ne
 		if kind == PrincipalKindAdminServiceToken {
 			return port.ErrNotFound // service principals use service-account lifecycle
 		}
+		// Serialize the owner-count fence per org: under PG
+		// read-committed, two concurrent transitions of two owners could
+		// both read "another owner exists" before either commits.
+		if s.dialect == port.DialectPostgres {
+			if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtext('tanpopo-owner-fence:' || $1)::bigint)`, orgID); err != nil {
+				return fmt.Errorf("auth: lock org owner fence: %w", err)
+			}
+		}
 		// Last-owner fence inside the transition transaction: suspending
 		// or deleting the final ORG_OWNER would orphan the org.
 		var isOwner int
