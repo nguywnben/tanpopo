@@ -76,6 +76,7 @@ export function OrganizationsAdminPage({
 
   const [deleteTarget, setDeleteTarget] = useState<Organization | null>(null);
   const [enterprises, setEnterprises] = useState<components['schemas']['EnterpriseView'][]>([]);
+  const [hierarchyLoaded, setHierarchyLoaded] = useState(false);
   const [entSlug, setEntSlug] = useState('');
   const [entName, setEntName] = useState('');
   const [orgUnits, setOrgUnits] = useState<components['schemas']['OrgUnitView'][]>([]);
@@ -145,6 +146,7 @@ export function OrganizationsAdminPage({
     if (ouRes.status === 'fulfilled' && ouRes.value.response.ok && ouRes.value.data) {
       setOrgUnits(((ouRes.value.data as {org_units?: components['schemas']['OrgUnitView'][]}).org_units ?? []) as components['schemas']['OrgUnitView'][]);
     }
+    setHierarchyLoaded(true);
   }, [activeOrgId]);
 
   useEffect(() => {
@@ -573,6 +575,8 @@ export function OrganizationsAdminPage({
         />
       </section>
 
+      {hierarchyLoaded ? (
+      <>
       <section className="tp-section" aria-label={t('orgs.enterprisesTitle')}>
         <SectionHeader title={t('orgs.enterprisesTitle')} count={enterprises.length} />
         {enterprises.length === 0 ? <p className="tp-muted">{t('orgs.noEnterprises')}</p> : null}
@@ -652,6 +656,8 @@ export function OrganizationsAdminPage({
           <Button type="submit" variant="secondary" size="sm" loading={busy}>{t('orgs.linkEnterprise')}</Button>
         </form>
       </section>
+      </>
+      ) : null}
 
       <MfaStepUpDialog
         open={stepUpOpen}

@@ -823,6 +823,8 @@ export function AccessPage({
         </section>
       )}
 
+      {activeTab === 'keys' ? (
+      <>
       <section className="tp-section" aria-label={t('access.tokensTitle')}>
         <SectionHeader title={t('access.tokensTitle')} count={tokens.length} />
         <p className="tp-muted">{t('access.tokensSubtitle')}</p>
@@ -912,6 +914,8 @@ export function AccessPage({
           </form>
         ) : null}
       </section>
+      </>
+      ) : null}
 
       <section className="tp-section" aria-label={t('access.mfaTitle')}>
         <SectionHeader title={t('access.mfaTitle')} count={mfaEnrollments.length} />
