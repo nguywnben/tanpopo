@@ -4,9 +4,11 @@
 package http
 
 import (
+	"bytes"
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strings"
 
@@ -18,9 +20,9 @@ import (
 
 // TP-IMP-0059 handlers (FEAT-060/065/066/067): local MFA enrollment/verify,
 // scoped PAT/SAK tokens, service accounts, enterprises, org units,
-// organization patch/suspend, roles catalogue, and virtual-key
-// suspend/delete. Routes are registered in server.go; every route here is
-// present in the frozen target OpenAPI contract.
+// organization patch/suspend, and virtual-key suspend/delete. Routes are
+// registered in server.go; every route here is present in the frozen
+// target OpenAPI contract.
 
 func writeIAMError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
@@ -517,7 +519,20 @@ func (s *Server) handleRotateToken(w http.ResponseWriter, r *http.Request) {
 	}
 	tokenID := strings.TrimSpace(r.PathValue("tokenId"))
 	var req rotateTokenRequest
-	_ = s.decodeJSONAndCheckOrgSpoofing(w, r, sc, &req) // body optional for rotate
+	// Body is optional for rotate: an empty body proceeds, but a
+	// present body must decode cleanly. Never rotate after the decode
+	// helper has already rejected the request (no double response).
+	rawBody, readErr := io.ReadAll(r.Body)
+	if readErr != nil {
+		writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "failed reading request body", false, nil)
+		return
+	}
+	if len(bytes.TrimSpace(rawBody)) > 0 {
+		r.Body = io.NopCloser(bytes.NewReader(rawBody))
+		if !s.decodeJSONAndCheckOrgSpoofing(w, r, sc, &req) {
+			return
+		}
+	}
 	if !s.authorize(w, r, sc, rbac.ActionTokenWrite, rbac.TargetScope{OrgID: sc.OrgID}) {
 		return
 	}
@@ -839,11 +854,20 @@ func (s *Server) handleDeleteServiceAccount(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	// Revoke owned SAKs first (witness-recorded), then disable the principal.
+	// Failures are audited (never silent): a disabled owner fails token
+	// verification regardless, but a skipped revoke must stay visible.
 	tokens, err := s.auth.ListTokens(r.Context(), sc.Actor, accountID)
-	if err == nil {
-		for _, tok := range tokens {
-			if tok.Kind == auth.TokenKindSAK && tok.State != auth.TokenStateRevoked {
-				_, _ = s.auth.RevokeToken(r.Context(), sc.Actor, tok.ID)
+	if err != nil {
+		s.emitSecurityAudit(r.Context(), sc, "service_account.delete_token_list_failed", map[string]any{
+			"account_id": accountID, "error": err.Error(),
+		})
+	}
+	for _, tok := range tokens {
+		if tok.Kind == auth.TokenKindSAK && tok.State != auth.TokenStateRevoked {
+			if _, rerr := s.auth.RevokeToken(r.Context(), sc.Actor, tok.ID); rerr != nil {
+				s.emitSecurityAudit(r.Context(), sc, "service_account.delete_token_revoke_failed", map[string]any{
+					"account_id": accountID, "token_id": tok.ID, "error": rerr.Error(),
+				})
 			}
 		}
 	}
@@ -1150,24 +1174,32 @@ func (s *Server) handlePatchOrgUnit(w http.ResponseWriter, r *http.Request) {
 	if !s.decodeJSONAndCheckOrgSpoofing(w, r, sc, &raw) {
 		return
 	}
+	// Strict presence-aware validation: malformed or empty field values
+	// are rejected (400), never silently ignored.
 	var displayName, slug, status *string
 	if v, present := raw["display_name"]; present {
 		var s2 string
-		if err := json.Unmarshal(v, &s2); err == nil {
-			displayName = &s2
+		if err := json.Unmarshal(v, &s2); err != nil || strings.TrimSpace(s2) == "" {
+			writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "display_name must be a non-empty string", false, nil)
+			return
 		}
+		displayName = &s2
 	}
 	if v, present := raw["slug"]; present {
 		var s2 string
-		if err := json.Unmarshal(v, &s2); err == nil {
-			slug = &s2
+		if err := json.Unmarshal(v, &s2); err != nil || strings.TrimSpace(s2) == "" {
+			writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "slug must be a non-empty string", false, nil)
+			return
 		}
+		slug = &s2
 	}
 	if v, present := raw["status"]; present {
 		var s2 string
-		if err := json.Unmarshal(v, &s2); err == nil {
-			status = &s2
+		if err := json.Unmarshal(v, &s2); err != nil || (strings.TrimSpace(s2) != "ACTIVE" && strings.TrimSpace(s2) != "SUSPENDED") {
+			writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "status must be ACTIVE or SUSPENDED", false, nil)
+			return
 		}
+		status = &s2
 	}
 	var parentID **string
 	if v, present := raw["parent_org_unit_id"]; present {
@@ -1176,10 +1208,12 @@ func (s *Server) handlePatchOrgUnit(w http.ResponseWriter, r *http.Request) {
 			parentID = &none
 		} else {
 			var s2 string
-			if err := json.Unmarshal(v, &s2); err == nil {
-				sp := &s2
-				parentID = &sp
+			if err := json.Unmarshal(v, &s2); err != nil || strings.TrimSpace(s2) == "" {
+				writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "parent_org_unit_id must be a non-empty string or null", false, nil)
+				return
 			}
+			sp := &s2
+			parentID = &sp
 		}
 	}
 	rec, err := s.auth.UpdateOrgUnit(r.Context(), orgID, strings.TrimSpace(r.PathValue("orgUnitId")), displayName, slug, parentID, status)
@@ -1227,42 +1261,48 @@ func (s *Server) handlePatchOrganization(w http.ResponseWriter, r *http.Request)
 	if !s.decodeJSONAndCheckOrgSpoofing(w, r, sc, &raw) {
 		return
 	}
-	now := s.nowMs()
+	// Strict presence-aware validation: malformed or empty field values
+	// are rejected (400), never silently ignored. The patch then applies
+	// atomically in one service transaction.
+	var displayName *string
 	if v, present := raw["display_name"]; present {
 		var name string
-		if err := json.Unmarshal(v, &name); err == nil && strings.TrimSpace(name) != "" {
-			q := s.rebind(`UPDATE organizations SET display_name = ?, version = version + 1, updated_at_ms = ? WHERE id = ?`)
-			if _, err := s.db.ExecContext(r.Context(), q, strings.TrimSpace(name), now, orgID); err != nil {
-				writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed updating organization", true, nil)
-				return
-			}
+		if err := json.Unmarshal(v, &name); err != nil || strings.TrimSpace(name) == "" {
+			writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "display_name must be a non-empty string", false, nil)
+			return
 		}
+		name = strings.TrimSpace(name)
+		displayName = &name
 	}
+	var enterpriseID **string
 	if v, present := raw["enterprise_id"]; present {
 		if string(v) == "null" {
-			if err := s.auth.LinkOrganizationEnterprise(r.Context(), orgID, nil); err != nil {
-				writeIAMError(w, r, err)
-				return
-			}
+			var none *string
+			enterpriseID = &none
 		} else {
 			var eid string
-			if err := json.Unmarshal(v, &eid); err == nil && strings.TrimSpace(eid) != "" {
-				eid = strings.TrimSpace(eid)
-				if err := s.auth.LinkOrganizationEnterprise(r.Context(), orgID, &eid); err != nil {
-					writeIAMError(w, r, err)
-					return
-				}
-			}
-		}
-	}
-	if v, present := raw["status"]; present {
-		var status string
-		if err := json.Unmarshal(v, &status); err == nil {
-			if err := s.auth.SetOrganizationStatus(r.Context(), orgID, strings.TrimSpace(status)); err != nil {
-				writeIAMError(w, r, err)
+			if err := json.Unmarshal(v, &eid); err != nil || strings.TrimSpace(eid) == "" {
+				writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "enterprise_id must be a non-empty string or null", false, nil)
 				return
 			}
+			eid = strings.TrimSpace(eid)
+			ep := &eid
+			enterpriseID = &ep
 		}
+	}
+	var status *string
+	if v, present := raw["status"]; present {
+		var st string
+		if err := json.Unmarshal(v, &st); err != nil || (strings.TrimSpace(st) != "ACTIVE" && strings.TrimSpace(st) != "SUSPENDED") {
+			writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "status must be ACTIVE or SUSPENDED", false, nil)
+			return
+		}
+		st = strings.TrimSpace(st)
+		status = &st
+	}
+	if err := s.auth.PatchOrganization(r.Context(), orgID, displayName, enterpriseID, status); err != nil {
+		writeIAMError(w, r, err)
+		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"org_id": orgID, "updated": true})
 }
@@ -1324,6 +1364,13 @@ func (s *Server) handleSuspendVirtualKey(w http.ResponseWriter, r *http.Request)
 	summary, err := s.vkeys.Suspend(r.Context(), orgID, keyID, expectedVersion)
 	if err != nil {
 		switch {
+		case errors.Is(err, vkey.ErrSnapshotSyncFailed) && summary != nil:
+			// Mutation committed; only the snapshot refresh lagged.
+			// Mirror DELETE: report the committed summary, not a 500.
+			w.Header().Set("X-Tanpopo-Snapshot-Sync", "pending")
+			w.Header().Set("ETag", FormatETag(summary.Version))
+			writeJSON(w, http.StatusOK, toVirtualKeySummaryDTO(summary))
+			return
 		case errors.Is(err, port.ErrNotFound):
 			writeErrorEnvelope(w, r, http.StatusNotFound, "resource_not_found", "not_found_error", "virtual key not found", false, nil)
 		case errors.Is(err, port.ErrVersionConflict):

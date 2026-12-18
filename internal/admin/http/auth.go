@@ -183,6 +183,36 @@ func (s *Server) handleAuthSession(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
+// presentedSessionTokens returns the distinct non-empty session token
+// values presented under either the canonical or the legacy cookie name.
+func presentedSessionTokens(r *http.Request) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, name := range []string{auth.SessionCookieName, auth.LegacySessionCookieName} {
+		if cookie, err := r.Cookie(name); err == nil && cookie.Value != "" && !seen[cookie.Value] {
+			seen[cookie.Value] = true
+			out = append(out, cookie.Value)
+		}
+	}
+	return out
+}
+
+// expireSessionCookies expires both the canonical and legacy session
+// cookies so a pre-rename browser cannot retain a live cookie copy.
+func expireSessionCookies(w http.ResponseWriter) {
+	for _, name := range []string{auth.SessionCookieName, auth.LegacySessionCookieName} {
+		http.SetCookie(w, &http.Cookie{
+			Name:     name,
+			Value:    "",
+			Path:     "/",
+			HttpOnly: true,
+			Secure:   true,
+			SameSite: http.SameSiteStrictMode,
+			MaxAge:   -1,
+		})
+	}
+}
+
 func (s *Server) handleAuthLogout(w http.ResponseWriter, r *http.Request) {
 	sc, ok := s.authenticate(w, r)
 	if !ok {
@@ -192,18 +222,12 @@ func (s *Server) handleAuthLogout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if cookie, err := r.Cookie(auth.SessionCookieName); err == nil && cookie.Value != "" {
-		s.auth.Logout(cookie.Value)
+	// Revoke every presented session token (canonical + legacy cookie
+	// names): a pre-rename legacy session must not survive logout.
+	for _, token := range presentedSessionTokens(r) {
+		s.auth.Logout(token)
 	}
-	http.SetCookie(w, &http.Cookie{
-		Name:     auth.SessionCookieName,
-		Value:    "",
-		Path:     "/",
-		HttpOnly: true,
-		Secure:   true,
-		SameSite: http.SameSiteStrictMode,
-		MaxAge:   -1,
-	})
+	expireSessionCookies(w)
 
 	// Revoke any active ephemeral playground keys owned by the logging-out principal.
 	if err := s.revokeEphemeralPlaygroundKeys(r, sc.Actor.PrincipalID); err != nil {
@@ -546,8 +570,10 @@ func (s *Server) handleAuthOIDCRefresh(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	if prevCookie, err := r.Cookie(auth.SessionCookieName); err == nil && prevCookie.Value != "" && prevCookie.Value != res.Cookie.Value {
-		s.auth.Logout(prevCookie.Value)
+	for _, prev := range presentedSessionTokens(r) {
+		if prev != res.Cookie.Value {
+			s.auth.Logout(prev)
+		}
 	}
 	http.SetCookie(w, res.Cookie)
 	writeJSON(w, http.StatusOK, adminSessionResponse{
