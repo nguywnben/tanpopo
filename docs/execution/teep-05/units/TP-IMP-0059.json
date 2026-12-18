@@ -84,7 +84,7 @@
     {
       "unit_id": "TP-IMP-0059",
       "approved_by": "Tech Lead",
-      "reason": "Lifecycle-gated AdminSessionCookie rename (__Host-tanpopo_admin_session -> __Host-tanpopo_session) and FEAT-067 planes-required contract change require sweeping pre-existing cookie-name assertions, virtual-key POST payloads, DEF-010 default-plane expectations, and the registered-route count (116 -> 151) in directly affected test suites.",
+      "reason": "Lifecycle-gated AdminSessionCookie rename (__Host-tanpopo_admin_session -> __Host-tanpopo_session) and FEAT-067 planes-required contract change require sweeping pre-existing cookie-name assertions, virtual-key POST payloads, DEF-010 default-plane expectations, and the registered-route count (116 -> 150; GET /roles dropped as contract-blocked) in directly affected test suites.",
       "paths": [
         "internal/admin/http/a2a_test.go",
         "internal/admin/http/def_regressions_test.go",
@@ -151,9 +151,45 @@
         "internal/admin/http/iam_handlers_test.go",
         "docs/operations/iam-break-glass.md"
       ]
+    },
+    {
+      "unit_id": "TP-IMP-0059",
+      "approved_by": "Tech Lead",
+      "reason": "QA blocking remediation (Tech Lead approved in-slice): three pre-existing virtual-key payloads missed the FEAT-067 planes-required sweep and failed whole-tree -short runs with 422 allowed_planes_required. Each now selects PROVIDER explicitly; no behavior change beyond the documented contract.",
+      "paths": [
+        "scripts/docs/check_drift.go",
+        "scripts/release/canary_rollback_drill_test.go",
+        "tests/integration/ext_accept_01_live_routing_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0059",
+      "approved_by": "Tech Lead",
+      "reason": "Code Reviewer Required item: PostgreSQL admin-token digest resolution scanned every organization per bearer authentication. Adds plane-isolated definer locator tanpopo_resolve_admin_token (mirroring tanpopo_resolve_admin_session) in PG migration 0016, definer-first loading in loadTokenByDigest, and a 60s cached org list bounding Mode-A fallbacks in both token and session resolvers.",
+      "paths": [
+        "db/migrations/postgres/0017_admin_token_digest_definer_resolver.sql"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0059",
+      "approved_by": "Tech Lead",
+      "reason": "DEF-068 refinement extension (Tech Lead disposition: extend to every affected test, budget may not grow silently): solo full-suite measurement showed six further multi-scenario tests at 3.5-4.2s against the 5s default budget (DEF-002&013, DEF-006&010, DEF-016 group in def_regressions; DEF-042 in round3; DEF-058 group in round4; DEF-082 in round5). Each gains a 30s per-test budget; no assertion changed. Mount cost was also cut in product code (hierarchy panels mount after load; AccessPage token/SA fetches gated to the keys tab). Baseline comparison on develop d3d41d39 shows the same slowness order pre-existing; budgets cover shared-runner variance only. Loaded-run evidence added DEF-054/066 (round4) and DEF-082 (round5) inner find/waitFor budgets (15s) after both timed out on inner 1s waits under concurrent Go-suite load despite per-test budgets.",
+      "paths": [
+        "web/console/src/pages/def_regressions.test.tsx",
+        "web/console/src/pages/round3_def_regressions.test.tsx",
+        "web/console/src/pages/round4_def_regressions.test.tsx",
+        "web/console/src/pages/round5_def_regressions.test.tsx"
+      ]
     }
   ],
-  "migration_refinements": [],
+  "migration_refinements": [
+    {
+      "unit_id": "TP-IMP-0059",
+      "approved_by": "Tech Lead",
+      "reason": "Code Reviewer Required item: PostgreSQL admin-token digest resolution scanned every organization per bearer authentication. PG 0016 is reserved for the TP-IMP-0097 contraction, so the additive definer locator tanpopo_resolve_admin_token ships as expansion 0017 (CREATE OR REPLACE FUNCTION only; no table/index changes), claimed here per validator pillar-4 numbering rules.",
+      "filename": "0017_admin_token_digest_definer_resolver.sql"
+    }
+  ],
   "blocker_or_failure": null,
   "acceptance_authority": null,
   "accepted_by_role": null,
