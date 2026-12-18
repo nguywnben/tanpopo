@@ -130,7 +130,7 @@ export const operationPolicy = {
   },
   "DELETE /admin/v1/virtual-keys/{keyId}": {
     "csrf": true,
-    "ifMatch": false
+    "ifMatch": true
   },
   "POST /admin/v1/virtual-keys/{keyId}/rotate": {
     "csrf": true,

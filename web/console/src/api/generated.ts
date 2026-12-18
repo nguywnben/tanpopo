@@ -4186,7 +4186,9 @@ export interface operations {
     deleteVirtualKey: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
+                /** @description Optimistic concurrency revision ETag (e.g., '"v3"'). Stale values return 409 optimistic_lock_conflict. */
+                "If-Match": components["parameters"]["IfMatchHeader"];
                 /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
                 "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
             };
@@ -4227,6 +4229,15 @@ export interface operations {
             };
             /** @description invalid_state_transition */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description If-Match is required */
+            428: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -22,8 +22,9 @@ remediation paths, and password rotation cannot be completed via the API.
 
    ```sql
    -- via psql (PG) or sqlite3 (SQLite), maintenance window only
+   -- PG: password_must_rotate is BOOLEAN (use FALSE); SQLite: INTEGER (use 0).
    UPDATE principals
-   SET password_argon2id = '<argon2id hash>', password_must_rotate = 0,
+   SET password_argon2id = '<argon2id hash>', password_must_rotate = FALSE,
        updated_at_ms = <now_ms>, version = version + 1
    WHERE id = '<principal_id>';
    ```
@@ -47,7 +48,7 @@ remediation paths, and password rotation cannot be completed via the API.
    ```
 4. Ask the principal to sign in fresh (new password, then complete MFA
    enrollment/verify). Verify with `GET /admin/v1/auth/session` showing
-   `requires_password_rotation=false`.
+   `password_rotation_required=false`.
 5. File the incident note (who approved, ticket, principals touched)
    alongside the change record. Never rotate the break-glass operator's
    own credentials with this procedure.

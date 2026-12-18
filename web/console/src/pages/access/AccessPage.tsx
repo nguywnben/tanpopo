@@ -270,13 +270,15 @@ export function AccessPage({
     setBusy(true);
     setError('');
     try {
-      const result = await api.POST('/admin/v1/service-accounts/{accountId}/keys', {
-        params: {path: {accountId: row.id}},
-        body: {name: `${row.name}-key`, scoped_roles: (row.roles ?? []) as Role[]},
+      await withStepUp(async () => {
+        const result = await api.POST('/admin/v1/service-accounts/{accountId}/keys', {
+          params: {path: {accountId: row.id}},
+          body: {name: `${row.name}-key`, scoped_roles: (row.roles ?? []) as Role[]},
+        });
+        if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+        const created = result.data as unknown as {plaintext_token_once?: string};
+        if (created.plaintext_token_once) setTokenPlaintext({name: `${row.name}-key`, plaintext: created.plaintext_token_once});
       });
-      if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
-      const created = result.data as unknown as {plaintext_token_once?: string};
-      if (created.plaintext_token_once) setTokenPlaintext({name: `${row.name}-key`, plaintext: created.plaintext_token_once});
       await loadSecurityPanels();
     } catch (cause) {
       setError(errText(cause, t));
