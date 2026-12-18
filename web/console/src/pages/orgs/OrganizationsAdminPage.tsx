@@ -1,6 +1,7 @@
-import {useCallback, useEffect, useState, type FormEvent} from 'react';
+import {useCallback, useEffect, useRef, useState, type FormEvent} from 'react';
 import {ArrowRightLeft, Building2, Plus, RefreshCw, Trash2} from 'lucide-react';
-import {listOrganizations} from '../../api/client';
+import {api, listOrganizations} from '../../api/client';
+import {MfaStepUpDialog, isStepUpError} from '../auth/MfaStepUp';
 import {createOrganization, deleteOrganization, finalizeOrganizationErasure} from '../../api/managementClient';
 import type {components} from '../../api/generated';
 import {useI18n} from '../../i18n/I18nProvider';
@@ -11,6 +12,7 @@ import {
   Banner,
   Button,
   SectionHeader,
+  SelectField,
   StatusPill,
   Tabs,
   TextField,
@@ -73,6 +75,16 @@ export function OrganizationsAdminPage({
   const [slugTouched, setSlugTouched] = useState(false);
 
   const [deleteTarget, setDeleteTarget] = useState<Organization | null>(null);
+  const [enterprises, setEnterprises] = useState<components['schemas']['EnterpriseView'][]>([]);
+  const [entSlug, setEntSlug] = useState('');
+  const [entName, setEntName] = useState('');
+  const [orgUnits, setOrgUnits] = useState<components['schemas']['OrgUnitView'][]>([]);
+  const [ouSlug, setOuSlug] = useState('');
+  const [ouName, setOuName] = useState('');
+  const [ouParentId, setOuParentId] = useState('');
+  const [entLink, setEntLink] = useState('');
+  const [stepUpOpen, setStepUpOpen] = useState(false);
+  const stepUpRetryRef = useRef<(() => Promise<void>) | null>(null);
   const [shredReason, setShredReason] = useState('');
 
   const refresh = useCallback(async (clearError = true): Promise<Organization[]> => {
@@ -117,6 +129,171 @@ export function OrganizationsAdminPage({
       await onOrganizationsChanged();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : t('common.requestFailed'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const loadHierarchy = useCallback(async () => {
+    const [entRes, ouRes] = await Promise.allSettled([
+      api.GET('/admin/v1/enterprises'),
+      activeOrgId ? api.GET('/admin/v1/org-units', {params: {query: {org_id: activeOrgId}}}) : Promise.reject(new Error('no active org')),
+    ]);
+    if (entRes.status === 'fulfilled' && entRes.value.response.ok && entRes.value.data) {
+      setEnterprises(((entRes.value.data as {enterprises?: components['schemas']['EnterpriseView'][]}).enterprises ?? []) as components['schemas']['EnterpriseView'][]);
+    }
+    if (ouRes.status === 'fulfilled' && ouRes.value.response.ok && ouRes.value.data) {
+      setOrgUnits(((ouRes.value.data as {org_units?: components['schemas']['OrgUnitView'][]}).org_units ?? []) as components['schemas']['OrgUnitView'][]);
+    }
+  }, [activeOrgId]);
+
+  useEffect(() => {
+    if (isOperator) void loadHierarchy();
+  }, [isOperator, loadHierarchy]);
+
+  async function withStepUp(action: () => Promise<void>) {
+    try {
+      await action();
+    } catch (cause) {
+      if (isStepUpError(cause)) {
+        stepUpRetryRef.current = action;
+        setStepUpOpen(true);
+        return;
+      }
+      throw cause;
+    }
+  }
+
+  function hierarchyError(cause: unknown) {
+    setError(cause instanceof Error ? cause.message : t('common.requestFailed'));
+  }
+
+  async function handleCreateEnterprise(event: FormEvent) {
+    event.preventDefault();
+    if (!entSlug.trim() || !entName.trim() || busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      const result = await api.POST('/admin/v1/enterprises', {body: {slug: entSlug.trim(), display_name: entName.trim()}});
+      if (!result.response.ok) throw new Error(t('common.requestFailed'));
+      setEntSlug('');
+      setEntName('');
+      await loadHierarchy();
+    } catch (cause) {
+      hierarchyError(cause);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleCreateOrgUnit(event: FormEvent) {
+    event.preventDefault();
+    if (!ouSlug.trim() || !ouName.trim() || busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      const result = await api.POST('/admin/v1/org-units', {
+        params: {query: {org_id: activeOrgId}},
+        body: {
+          slug: ouSlug.trim(),
+          display_name: ouName.trim(),
+          ...(ouParentId ? {parent_org_unit_id: ouParentId} : {}),
+        },
+      });
+      if (!result.response.ok) throw new Error(t('common.requestFailed'));
+      setOuSlug('');
+      setOuName('');
+      setOuParentId('');
+      await loadHierarchy();
+    } catch (cause) {
+      hierarchyError(cause);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handlePatchOrgUnit(row: components['schemas']['OrgUnitView'], patch: {status?: 'ACTIVE' | 'SUSPENDED'}) {
+    setBusy(true);
+    setError('');
+    try {
+      const result = await api.PATCH('/admin/v1/org-units/{orgUnitId}', {
+        params: {path: {orgUnitId: row.id}, query: {org_id: activeOrgId}},
+        body: patch,
+      });
+      if (!result.response.ok) throw new Error(t('common.requestFailed'));
+      await loadHierarchy();
+    } catch (cause) {
+      hierarchyError(cause);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleDeleteOrgUnit(row: components['schemas']['OrgUnitView']) {
+    setBusy(true);
+    setError('');
+    try {
+      await withStepUp(async () => {
+        const result = await api.DELETE('/admin/v1/org-units/{orgUnitId}', {
+          params: {path: {orgUnitId: row.id}, query: {org_id: activeOrgId}},
+        });
+        if (!result.response.ok) throw new Error(t('common.requestFailed'));
+      });
+      await loadHierarchy();
+    } catch (cause) {
+      hierarchyError(cause);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSuspendOrg(org: Organization) {
+    setBusy(true);
+    setError('');
+    try {
+      await withStepUp(async () => {
+        const result = await api.POST('/admin/v1/organizations/{orgId}/suspend', {params: {path: {orgId: org.id}}});
+        if (!result.response.ok) throw new Error(t('common.requestFailed'));
+      });
+      setNotice(t('orgs.orgSuspended'));
+      await refresh();
+      await onOrganizationsChanged();
+    } catch (cause) {
+      hierarchyError(cause);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleResumeOrg(org: Organization) {
+    setBusy(true);
+    setError('');
+    try {
+      const result = await api.POST('/admin/v1/organizations/{orgId}/resume', {params: {path: {orgId: org.id}}});
+      if (!result.response.ok) throw new Error(t('common.requestFailed'));
+      setNotice(t('orgs.orgResumed'));
+      await refresh();
+      await onOrganizationsChanged();
+    } catch (cause) {
+      hierarchyError(cause);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleLinkEnterprise() {
+    if (!activeOrgId || busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      const result = await api.PATCH('/admin/v1/organizations/{orgId}', {
+        params: {path: {orgId: activeOrgId}},
+        body: {enterprise_id: entLink || null},
+      });
+      if (!result.response.ok) throw new Error(t('common.requestFailed'));
+      await refresh();
+    } catch (cause) {
+      hierarchyError(cause);
     } finally {
       setBusy(false);
     }
@@ -355,19 +532,38 @@ export function OrganizationsAdminPage({
                         <RefreshCw size={14} aria-hidden="true" />
                         <span>{t('orgs.retryFinalizeAction')}</span>
                       </Button>
-                    ) : (
+                    ) : org.status === 'SUSPENDED' ? (
                       <Button
-                        variant="danger"
+                        variant="secondary"
                         size="sm"
-                        disabled={orgs.length <= 1 || busy}
+                        disabled={busy}
+                        onClick={() => void handleResumeOrg(org)}
+                      >
+                        <span>{t('orgs.resumeOrg')}</span>
+                      </Button>
+                    ) : (
+                      <>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          disabled={busy}
+                          onClick={() => void handleSuspendOrg(org)}
+                        >
+                          <span>{t('orgs.suspendOrg')}</span>
+                        </Button>
+                        <Button
+                          variant="danger"
+                          size="sm"
+                          disabled={orgs.length <= 1 || busy}
                         onClick={() => {
                           setShredReason('');
                           setDeleteTarget(org);
                         }}
                       >
                         <Trash2 size={14} aria-hidden="true" />
-                        <span>{t('orgs.shredAction')}</span>
-                      </Button>
+                          <span>{t('orgs.shredAction')}</span>
+                        </Button>
+                      </>
                     )}
                   </div>
                 );
@@ -376,6 +572,97 @@ export function OrganizationsAdminPage({
           ]}
         />
       </section>
+
+      <section className="tp-section" aria-label={t('orgs.enterprisesTitle')}>
+        <SectionHeader title={t('orgs.enterprisesTitle')} count={enterprises.length} />
+        {enterprises.length === 0 ? <p className="tp-muted">{t('orgs.noEnterprises')}</p> : null}
+        <DataTable
+          ariaLabel={t('orgs.enterprisesTitle')}
+          rows={enterprises}
+          rowKey={row => row.id}
+          emptyTitle={t('orgs.enterprisesTitle')}
+          columns={[
+            {id: 'name', header: t('common.name'), primary: true, width: '40%', render: row => <span style={{fontWeight: 600}}>{row.display_name}</span>},
+            {id: 'slug', header: t('orgs.enterpriseSlug'), width: '30%', render: row => <span className="mono">{row.slug}</span>},
+            {id: 'status', header: t('common.state'), width: '30%', render: row => <StatusPill tone={stateTone(row.status)} label={formatOperationalState(row.status)} />},
+          ]}
+        />
+        <form className="tp-stack-sm" onSubmit={handleCreateEnterprise}>
+          <TextField label={t('orgs.enterpriseSlug')} required value={entSlug} disabled={busy} onChange={event => setEntSlug(event.target.value)} />
+          <TextField label={t('orgs.enterpriseName')} required value={entName} disabled={busy} onChange={event => setEntName(event.target.value)} />
+          <Button type="submit" variant="primary" size="sm" loading={busy} disabled={!entSlug.trim() || !entName.trim()}>{t('orgs.createEnterprise')}</Button>
+        </form>
+      </section>
+
+      <section className="tp-section" aria-label={t('orgs.orgUnitsTitle')}>
+        <SectionHeader title={t('orgs.orgUnitsTitle')} count={orgUnits.length} />
+        <p className="tp-muted">{t('orgs.orgUnitsSubtitle')}</p>
+        <DataTable
+          ariaLabel={t('orgs.orgUnitsTitle')}
+          rows={orgUnits}
+          rowKey={row => row.id}
+          emptyTitle={t('orgs.orgUnitsTitle')}
+          columns={[
+            {id: 'path', header: t('orgs.unitName'), primary: true, width: '42%', render: row => <span className="mono">{row.materialized_path}</span>},
+            {id: 'name', header: t('common.name'), width: '24%', render: row => row.display_name},
+            {id: 'status', header: t('common.state'), width: '14%', render: row => <StatusPill tone={stateTone(row.status)} label={formatOperationalState(row.status)} />},
+            {
+              id: 'actions',
+              header: t('common.actions'),
+              width: '20%',
+              render: row => (
+                <span className="tp-row">
+                  {row.status === 'SUSPENDED' ? (
+                    <Button variant="secondary" size="sm" disabled={busy} onClick={() => void handlePatchOrgUnit(row, {status: 'ACTIVE'})}>{t('orgs.resumeOrg')}</Button>
+                  ) : (
+                    <Button variant="secondary" size="sm" disabled={busy} onClick={() => void handlePatchOrgUnit(row, {status: 'SUSPENDED'})}>{t('orgs.suspendOrg')}</Button>
+                  )}
+                  <Button variant="danger" size="sm" disabled={busy} onClick={() => void handleDeleteOrgUnit(row)}>{t('orgs.shredAction')}</Button>
+                </span>
+              ),
+            },
+          ]}
+        />
+        <form className="tp-stack-sm" onSubmit={handleCreateOrgUnit}>
+          <TextField label={t('orgs.unitSlug')} required value={ouSlug} disabled={busy} onChange={event => setOuSlug(event.target.value)} />
+          <TextField label={t('orgs.unitName')} required value={ouName} disabled={busy} onChange={event => setOuName(event.target.value)} />
+          <SelectField
+            label={t('orgs.parentUnit')}
+            value={ouParentId}
+            disabled={busy}
+            onChange={next => setOuParentId(next)}
+            options={[
+              {value: '', label: t('orgs.rootUnit')},
+              ...orgUnits.map(unit => ({value: unit.id, label: unit.materialized_path})),
+            ]}
+          />
+          <Button type="submit" variant="primary" size="sm" loading={busy} disabled={!ouSlug.trim() || !ouName.trim()}>{t('orgs.createOrgUnit')}</Button>
+        </form>
+        <form className="tp-stack-sm" onSubmit={event => { event.preventDefault(); void handleLinkEnterprise(); }}>
+          <SelectField
+            label={t('orgs.linkEnterprise')}
+            value={entLink}
+            disabled={busy}
+            onChange={next => setEntLink(next)}
+            options={[
+              {value: '', label: t('orgs.noEnterprise')},
+              ...enterprises.map(ent => ({value: ent.id, label: ent.display_name})),
+            ]}
+          />
+          <Button type="submit" variant="secondary" size="sm" loading={busy}>{t('orgs.linkEnterprise')}</Button>
+        </form>
+      </section>
+
+      <MfaStepUpDialog
+        open={stepUpOpen}
+        onClose={() => { setStepUpOpen(false); stepUpRetryRef.current = null; }}
+        onVerified={() => {
+          setStepUpOpen(false);
+          const retry = stepUpRetryRef.current;
+          stepUpRetryRef.current = null;
+          if (retry) void retry().catch(hierarchyError);
+        }}
+      />
 
       <Modal
         open={createOpen}

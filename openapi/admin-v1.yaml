@@ -119,6 +119,12 @@ components:
       required: false
       schema:
         type: string
+    OrgIdQueryParam:
+      name: org_id
+      in: query
+      required: false
+      schema: { type: string }
+
     ProjectIdQueryParam:
       name: project_id
       in: query
@@ -527,6 +533,7 @@ components:
 
     MfaEnrollmentView:
       type: object
+      required: [id, principal_id, factor_kind, verified, created_at_ms]
       properties:
         id: { type: string }
         principal_id: { type: string }
@@ -546,6 +553,7 @@ components:
 
     AdminApiTokenView:
       type: object
+      required: [id, principal_id, token_kind, name, prefix, last_four, state, scoped_roles, scoped_project_ids, cidr_allowlist, expires_at_ms, created_at_ms, version]
       properties:
         id: { type: string }
         org_id: { type: ["string", "null"] }
@@ -574,6 +582,7 @@ components:
 
     ServiceAccountView:
       type: object
+      required: [id, kind, name, status, roles, created_at_ms, updated_at_ms]
       properties:
         id: { type: string }
         org_id: { type: ["string", "null"] }
@@ -587,6 +596,7 @@ components:
 
     EnterpriseView:
       type: object
+      required: [id, slug, display_name, status, version, created_at_ms, updated_at_ms]
       properties:
         id: { type: string }
         slug: { type: string }
@@ -599,6 +609,7 @@ components:
 
     OrgUnitView:
       type: object
+      required: [id, org_id, slug, display_name, materialized_path, depth, status, version, created_at_ms, updated_at_ms]
       properties:
         id: { type: string }
         org_id: { type: string }
