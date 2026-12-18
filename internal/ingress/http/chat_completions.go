@@ -808,6 +808,12 @@ func (s *Server) authenticateProviderRequest(
 		writeCanonicalError(w, reqID, http.StatusForbidden, "scope_or_plane_denied", "permission_error", "Virtual Key is not authorized for the PROVIDER plane.", false)
 		return nil, nil, snapshot.KeyMatchResult{}, 0, false
 	}
+	if !match.Key.CIDRAllows(snapshot.ClientIPFromRequest(r.RemoteAddr)) {
+		s.snapshots.Streams().Unregister(match.Key.ID, handleID)
+		cancelStream()
+		writeCanonicalError(w, reqID, http.StatusForbidden, "key_cidr_denied", "permission_error", "Virtual Key CIDR allowlist denies this source.", false)
+		return nil, nil, snapshot.KeyMatchResult{}, 0, false
+	}
 	if !routeAllowlistPermits(match.Key.AllowedRoutes, routePath) {
 		s.snapshots.Streams().Unregister(match.Key.ID, handleID)
 		cancelStream()
