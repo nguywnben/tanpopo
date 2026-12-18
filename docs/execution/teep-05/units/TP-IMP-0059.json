@@ -126,6 +126,22 @@
         "internal/admin/http/openapi-v1.json",
         "internal/ingress/a2a/a2a_test.go"
       ]
+    },
+    {
+      "unit_id": "TP-IMP-0059",
+      "approved_by": "Tech Lead",
+      "reason": "DEF-068 regression test (round4_def_regressions.test.tsx) waits gain explicit 15s async timeouts and a 30s per-test budget: the FEAT-066 hierarchy panels mounted under ConsoleShell add first-commit work so the default 1s find budgets and 5s test budget are exceeded on loaded runners. No assertion changed. DEF-042 needed no test edit (tokens/service-account sections gated to the keys tab in AccessPage). Recorded for ratification at acceptance.",
+      "paths": [
+        "web/console/src/pages/round4_def_regressions.test.tsx"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0059",
+      "approved_by": "Tech Lead",
+      "reason": "Builtin onboarding clean-runtime e2e created a virtual key without allowed_planes; FEAT-067 planes-required (422 allowed_planes_required) broke the payload. Test now selects PROVIDER explicitly, matching the bootstrap/playground sweep. Recorded for ratification at acceptance.",
+      "paths": [
+        "cmd/tanpopo/builtin_onboarding_test.go"
+      ]
     }
   ],
   "migration_refinements": [],

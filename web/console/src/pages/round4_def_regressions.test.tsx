@@ -596,9 +596,9 @@ describe('Engineering Round 4 UI regressions (Slices A & B)', () => {
     });
 
     const {container} = render(wrap(<ConsoleShell />));
-    await screen.findAllByText('Alpha Org');
+    await screen.findAllByText('Alpha Org', undefined, {timeout: 15000});
 
-    const shredBtns = await screen.findAllByRole('button', {name: /Crypto-shred/i});
+    const shredBtns = await screen.findAllByRole('button', {name: /Crypto-shred/i}, {timeout: 15000});
     fireEvent.click(shredBtns[0]!);
     const shredModal = await screen.findByRole('dialog');
     const shredInputs = shredModal.querySelectorAll('input');
@@ -621,8 +621,8 @@ describe('Engineering Round 4 UI regressions (Slices A & B)', () => {
     currentOrg = 'org_1';
     deleteMode = 'pending';
     render(wrap(<ConsoleShell />));
-    await screen.findAllByText('Alpha Org');
-    fireEvent.click((await screen.findAllByRole('button', {name: /Crypto-shred/i}))[0]!);
+    await screen.findAllByText('Alpha Org', undefined, {timeout: 15000});
+    fireEvent.click((await screen.findAllByRole('button', {name: /Crypto-shred/i}, {timeout: 15000}))[0]!);
     const pendingModal = await screen.findByRole('dialog');
     const pendingInputs = pendingModal.querySelectorAll('input');
     fireEvent.change(pendingInputs[pendingInputs.length - 1]!, {target: {value: 'alpha-org'}});
@@ -635,8 +635,8 @@ describe('Engineering Round 4 UI regressions (Slices A & B)', () => {
     // Verify DELETE error response also clears/omits the receipt banner.
     deleteMode = 'error';
     render(wrap(<ConsoleShell />));
-    await screen.findAllByText('Alpha Org');
-    fireEvent.click((await screen.findAllByRole('button', {name: /Crypto-shred/i}))[0]!);
+    await screen.findAllByText('Alpha Org', undefined, {timeout: 15000});
+    fireEvent.click((await screen.findAllByRole('button', {name: /Crypto-shred/i}, {timeout: 15000}))[0]!);
     const errModal = await screen.findByRole('dialog');
     const errInputs = errModal.querySelectorAll('input');
     fireEvent.change(errInputs[errInputs.length - 1]!, {target: {value: 'alpha-org'}});
@@ -644,7 +644,7 @@ describe('Engineering Round 4 UI regressions (Slices A & B)', () => {
     fireEvent.click(errConfirm[errConfirm.length - 1]!);
     await screen.findByText(/KMS unavailable/i);
     expect(screen.queryByText(/Organization crypto-shredded/i)).toBeNull();
-  });
+  }, 30000);
 
   it('OPERATOR receives full console write and approval controls aligned with backend rbac.Authorizer', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {

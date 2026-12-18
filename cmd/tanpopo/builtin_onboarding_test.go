@@ -288,9 +288,10 @@ func TestBuiltinOnboardingCleanRuntime(t *testing.T) {
 	})
 
 	vkResp := mustDoJSON(t, client, http.MethodPost, srv.URL+"/admin/v1/virtual-keys", cookie, bootBody.CSRFToken, map[string]any{
-		"project_id": bootBody.ProjectID,
-		"env_id":     bootBody.EnvID,
-		"name":       "e2e-test-key",
+		"project_id":     bootBody.ProjectID,
+		"env_id":         bootBody.EnvID,
+		"name":           "e2e-test-key",
+		"allowed_planes": []string{"PROVIDER"},
 	})
 	var vk struct {
 		SecretKey string `json:"secret_key"`
