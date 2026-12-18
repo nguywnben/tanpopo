@@ -368,6 +368,36 @@
       "verdict_sha256": "e3bfa35da31343069e997fadd08411fdeb0269fb4c8e90733f74edcb1af6b1b4",
       "read_only_attestation": true,
       "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-CI169-AMEND-CR",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "verdict": "APPROVE",
+      "reviewed_sha": "30fd3da0534d461f1927b55ce075f639e04667ca",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-169",
+      "multica_comment_id": "01a289e8-3a93-733e-b676-88d6fd6c37f9",
+      "verdict_sha256": "40e4f41ea9856270ff9475252c651d70cabf31096ba15e2e8a5a64f4e72833af",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-CI169-AMEND-SA",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "verdict": "APPROVE",
+      "reviewed_sha": "30fd3da0534d461f1927b55ce075f639e04667ca",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-169",
+      "multica_comment_id": "01a289e7-e037-7e0b-ad09-97f7a6f57e17",
+      "verdict_sha256": "6ee0fc38beaa6fb098e46c2c6abfc997ead46db441f112d76545537031bd9bf7",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
     }
   ],
   "program_findings": [
@@ -468,6 +498,13 @@
       "code_reviewer_review_id": "REV-TPIMP0056-SYNCBUNDLE-CR",
       "security_auditor_review_id": "REV-TPIMP0056-SYNCBUNDLE-SA",
       "reason": "TP-IMP-0056 post-acceptance synced-bundle regeneration: develop sync merge 365bd846 auto-merged openapi/admin-v1.yaml from both sides (develop delta = PR #62 min_plugin_trust description/enum extension + 403 instance_trust_ceiling_exceeded response) without regenerating embedded internal/admin/http/openapi-v1.json; synced macos Stage 1 run 50079873204 failed fast with sole failure TestEmbeddedOpenAPIJSONMatchesYAML (job 154398644915). 1b37d5d0 regenerates the bundle from the merged YAML in the existing format (indent 1, raw UTF-8, trailing newline): exactly the YAML delta, 1 file +17/-1, no other content change; local TestEmbeddedOpenAPIJSONMatchesYAML and TestOpenAPIJSONEndpoint PASS. Acceptance shards bound to qualified b37c6ff0 untouched; strict validator 0 on the 365bd846 tree pre-fix, sole post-commit finding UNATTRIBUTED-COMMIT 1b37d5d0 resolved by this record. Dual-approved by Code Reviewer APPROVE 01a2847f-885f-79d2-90a8-95028ee9bee0 and Security Auditor APPROVE 01a2847f-5b17-7784-950c-c79683fc4cd5 bound to 1b37d5d0, with QA PASS 01a28481-790b-7a54-90b8-d40ee56b9767 (expedited re-bind; validator residual named there). Terminal 6/6 on the final recorded head is the merge gate."
+    },
+    {
+      "amendment_id": "CI-THROUGHPUT-DEC106-STAGE2-LIVE-SUITES",
+      "commit_sha": "30fd3da0534d461f1927b55ce075f639e04667ca",
+      "code_reviewer_review_id": "REV-CI169-AMEND-CR",
+      "security_auditor_review_id": "REV-CI169-AMEND-SA",
+      "reason": "DEC-106 Stage 2 live-suite wiring (PAND-169, REV-TP-IMP-0058-CR: TP-IMP-0058 suites were manual-only in CI so the W0 gate could not regress-detect). 30fd3da0 adds two own steps inside the existing Stage 2 job (name byte-identical): whole ./tests/integration/... on live PG16 with TANPOPO_REQUIRE_POSTGRES_TESTS=1 and existing DSN discipline (-timeout 30m -v -race; suite fails closed on missing/dead DSN, proven locally and by QA/CR probes; 16-definer catalog, cross-tenant negatives, EXT acceptance run as written) and ./tests/perf/ non-short at full 10,000-org scale (-count=1 -v -timeout 30m, thresholds unchanged, intentionally no -race because same-run timing ratios are the oracle; TANPOPO_PERF_SCALE=1 set explicitly with disclosure that no code reads it at a65ccfbf and the real gate is the testing.Short() return; SQLite-backed harness inside the PG16 job, no PG DSNs on that step). _ci_checks gains run-text-only pins for both packages (stricter than the sibling run-or-file pins) plus fixture CI_YML update; negative mutations verified by implementer, QA, CR, and SA. No budget raise: local measures on a65ccfbf (integration 169s test time -race vs local PG16.16 with CI provisioning incl. W0 PG test 4.31s; perf 16s non-race, full 238ms / delta median 9.8ms; race perf PASS 323s) fit the current 90m Stage 2 cap (PAND-168) over the ~60-72m baseline wall; timeout-minutes unchanged. Diff insertions-only (+37/-0, 3 files: ci.yml, validator, validator test fixture); all six required check names byte-identical, zero tests/assertions altered, coverage floors 90.0/85.0, fetch-depth: 0, Stage 1 180m, and existing Stage 2 batches untouched; no production code, unit shards, or frozen corpora touched. Local --allow-in-flight validator 0 pre-commit; validator suites 44 tests OK; post-commit pre-record findings are exactly UNATTRIBUTED-COMMIT and VALIDATOR-LOCK for 30fd3da0, resolved by this record. Implementation-head PR #68 CI run 50332621860: Stage 0 PASS 1m41s before this record pushed and superseded the impl-head run. Dual-approved by Code Reviewer APPROVE 01a289e8-3a93-733e-b676-88d6fd6c37f9 and Security Auditor PASSED (recorded APPROVE) 01a289e7-e037-7e0b-ad09-97f7a6f57e17 bound to 30fd3da0, with QA APPROVE 01a289e9-6ba2-79cd-a9f8-8fc148dcca2b. Terminal 6/6 on the final recorded head with both new steps green is the merge gate."
     }
   ]
 }

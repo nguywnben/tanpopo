@@ -2531,6 +2531,14 @@ def _ci_checks(ctx: Ctx) -> None:
             if sub not in run_text and sub not in ci_text:
                 ctx.add("CI-INTEGRITY", ci_rel,
                         f"Stage 2 required step substring missing after transition: {sub}")
+        # DEC-106 amendment (PAND-169): the W0 live suites must execute in
+        # Stage 2 step run text itself (a comment or another job's step does
+        # not satisfy the pin), so the exit gate regress-detects in CI.
+        for sub in ("./tests/integration/...", "./tests/perf/"):
+            if sub not in run_text:
+                ctx.add("CI-INTEGRITY", ci_rel,
+                        f"Stage 2 must execute {sub} in a step run line "
+                        "(PAND-169 live-suite wiring)")
 
 
 def _prepare_yamls(ctx: Ctx) -> None:
