@@ -175,20 +175,22 @@ export function AccessPage({
     setError('');
     try {
       const ttlDays = Number.parseInt(tokenTtlDays, 10);
-      const result = await api.POST('/admin/v1/tokens', {
-        body: {
-          token_kind: tokenKind,
-          name: tokenName.trim(),
-          scoped_roles: tokenRoles,
-          ...(parseCidrList(tokenCidrText).length > 0 ? {cidr_allowlist: parseCidrList(tokenCidrText)} : {}),
-          ...(Number.isFinite(ttlDays) && ttlDays > 0 ? {ttl_seconds: ttlDays * 86400} : {}),
-        },
+      await withStepUp(async () => {
+        const result = await api.POST('/admin/v1/tokens', {
+          body: {
+            token_kind: tokenKind,
+            name: tokenName.trim(),
+            scoped_roles: tokenRoles,
+            ...(parseCidrList(tokenCidrText).length > 0 ? {cidr_allowlist: parseCidrList(tokenCidrText)} : {}),
+            ...(Number.isFinite(ttlDays) && ttlDays > 0 ? {ttl_seconds: ttlDays * 86400} : {}),
+          },
+        });
+        if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+        const created = result.data as unknown as {record?: {name?: string}; plaintext_token_once?: string};
+        if (created.plaintext_token_once) {
+          setTokenPlaintext({name: created.record?.name ?? tokenName.trim(), plaintext: created.plaintext_token_once});
+        }
       });
-      if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
-      const created = result.data as unknown as {record?: {name?: string}; plaintext_token_once?: string};
-      if (created.plaintext_token_once) {
-        setTokenPlaintext({name: created.record?.name ?? tokenName.trim(), plaintext: created.plaintext_token_once});
-      }
       setTokenName('');
       setNotice(t('access.tokenCreated'));
       await loadSecurityPanels();
@@ -203,10 +205,12 @@ export function AccessPage({
     setBusy(true);
     setError('');
     try {
-      const result = await api.POST('/admin/v1/tokens/{tokenId}/rotate', {params: {path: {tokenId: row.id}}, body: {}});
-      if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
-      const created = result.data as unknown as {plaintext_token_once?: string};
-      if (created.plaintext_token_once) setTokenPlaintext({name: row.name, plaintext: created.plaintext_token_once});
+      await withStepUp(async () => {
+        const result = await api.POST('/admin/v1/tokens/{tokenId}/rotate', {params: {path: {tokenId: row.id}}, body: {}});
+        if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+        const created = result.data as unknown as {plaintext_token_once?: string};
+        if (created.plaintext_token_once) setTokenPlaintext({name: row.name, plaintext: created.plaintext_token_once});
+      });
       setNotice(t('access.tokenRotated'));
       await loadSecurityPanels();
     } catch (cause) {
