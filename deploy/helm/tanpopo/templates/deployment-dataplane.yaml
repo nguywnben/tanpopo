@@ -1,3 +1,4 @@
+{{- if eq .Values.mode "split" -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -29,10 +30,10 @@ spec:
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: {{ .Values.dataPlane.terminationGracePeriodSeconds }}
       securityContext:
-        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+        {{- include "tanpopo.podSecurityContext" . | nindent 8 }}
       containers:
         - name: tanpopo-dataplane
-          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          image: {{ include "tanpopo.image" . | quote }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           args:
             - serve
@@ -52,11 +53,13 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: metadata.name
+            # Data Plane serving DSN: dp_app role ONLY — never the
+            # control-plane, migrator, or definer credentials.
             - name: TANPOPO_PG_DSN
               valueFrom:
                 secretKeyRef:
-                  name: {{ .Values.postgres.secretName }}
-                  key: {{ .Values.postgres.dsnKey }}
+                  name: {{ .Values.postgres.secrets.dataPlane.secretName }}
+                  key: {{ .Values.postgres.secrets.dataPlane.key }}
             - name: TANPOPO_VALKEY_PASSWORD
               valueFrom:
                 secretKeyRef:
@@ -64,12 +67,15 @@ spec:
                   key: {{ .Values.valkey.passwordKey }}
                   optional: true
           lifecycle:
+            # Distroless has no /bin/sh: the hook invokes the tanpopo
+            # binary itself so endpoints drain before SIGTERM.
             preStop:
               exec:
                 command:
-                  - /bin/sh
-                  - -c
-                  - sleep {{ .Values.dataPlane.preStopSleepSeconds }}
+                  - /tanpopo
+                  - ops
+                  - prestop-sleep
+                  - --duration={{ .Values.dataPlane.preStopSleepSeconds }}s
           livenessProbe:
             httpGet:
               path: /healthz
@@ -104,3 +110,4 @@ spec:
           secret:
             secretName: {{ .Values.masterKey.secretName }}
             defaultMode: 0400
+{{- end -}}

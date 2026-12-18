@@ -1,0 +1,495 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tanpopo.ai/charts/tanpopo/values.schema.json",
+  "title": "Tanpopo Helm values (TP-IMP-0057 strict schema)",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "mode": {
+      "type": "string",
+      "enum": [
+        "standalone",
+        "split"
+      ]
+    },
+    "storage": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "engine": {
+          "type": "string",
+          "enum": [
+            "postgres",
+            "sqlite"
+          ]
+        }
+      },
+      "required": [
+        "engine"
+      ]
+    },
+    "nameOverride": {
+      "type": "string"
+    },
+    "fullnameOverride": {
+      "type": "string"
+    },
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "repository": {
+          "type": "string",
+          "minLength": 1
+        },
+        "registry": {
+          "type": "string"
+        },
+        "tag": {
+          "type": "string",
+          "minLength": 1
+        },
+        "pullPolicy": {
+          "type": "string",
+          "enum": [
+            "Always",
+            "Never",
+            "IfNotPresent"
+          ]
+        }
+      },
+      "required": [
+        "repository",
+        "tag"
+      ]
+    },
+    "openshift": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "arbitraryUid": {
+          "type": "boolean"
+        }
+      }
+    },
+    "adminListener": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 65535
+        }
+      },
+      "required": [
+        "enabled",
+        "port"
+      ]
+    },
+    "serviceAccount": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "create": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "annotations": {
+          "type": "object"
+        }
+      }
+    },
+    "podSecurityContext": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "runAsNonRoot": {
+          "type": "boolean"
+        },
+        "runAsUser": {
+          "const": 65532
+        },
+        "runAsGroup": {
+          "const": 65532
+        },
+        "fsGroup": {
+          "const": 65532
+        },
+        "seccompProfile": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "RuntimeDefault",
+                "Localhost"
+              ]
+            }
+          },
+          "required": [
+            "type"
+          ]
+        }
+      }
+    },
+    "securityContext": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "allowPrivilegeEscalation": {
+          "const": false
+        },
+        "readOnlyRootFilesystem": {
+          "const": true
+        },
+        "capabilities": {
+          "type": "object",
+          "additionalProperties": false,
+          "comment": "No capabilities.add key exists by design: every container drops ALL (TP-IMP-0057 rootless invariant).",
+          "properties": {
+            "drop": {
+              "type": "array",
+              "minItems": 1,
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "ALL"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "postgres": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "secrets": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "dataPlane": {
+              "$ref": "#/$defs/roleSecret"
+            },
+            "controlTenant": {
+              "$ref": "#/$defs/roleSecret"
+            },
+            "controlOps": {
+              "$ref": "#/$defs/roleSecret"
+            },
+            "migrator": {
+              "$ref": "#/$defs/roleSecret"
+            }
+          },
+          "required": [
+            "dataPlane",
+            "controlTenant",
+            "controlOps",
+            "migrator"
+          ]
+        }
+      },
+      "required": [
+        "secrets"
+      ]
+    },
+    "valkey": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "addrs": {
+          "type": "string",
+          "minLength": 1
+        },
+        "username": {
+          "type": "string"
+        },
+        "secretName": {
+          "type": "string",
+          "minLength": 1
+        },
+        "passwordKey": {
+          "type": "string",
+          "minLength": 1
+        },
+        "requireTLS": {
+          "type": "boolean"
+        },
+        "replicasHint": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "masterKey": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "secretName": {
+          "type": "string",
+          "minLength": 1
+        },
+        "fileName": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "controlPlane": {
+      "$ref": "#/$defs/plane"
+    },
+    "dataPlane": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/plane"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "terminationGracePeriodSeconds": {
+              "type": "integer",
+              "minimum": 30
+            },
+            "drainTimeout": {
+              "type": "string",
+              "minLength": 1
+            },
+            "preStopSleepSeconds": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 120
+            }
+          }
+        }
+      ]
+    },
+    "networkPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "postgresPort": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "valkeyPort": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "valkeyClusterBusPort": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "allowPublicEgressHTTPS": {
+          "type": "boolean"
+        },
+        "adminOperatorNamespace": {
+          "type": "string"
+        }
+      }
+    },
+    "serviceMonitor": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "interval": {
+          "type": "string",
+          "minLength": 1
+        },
+        "scrapeTimeout": {
+          "type": "string",
+          "minLength": 1
+        },
+        "labels": {
+          "type": "object"
+        }
+      }
+    },
+    "runtime": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sidecar": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    },
+    "a2a": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        }
+      }
+    }
+  },
+  "required": [
+    "mode",
+    "storage",
+    "image",
+    "postgres"
+  ],
+  "allOf": [
+    {
+      "comment": "AC-097-03: split mode hard-requires PostgreSQL; SQLite in split mode fails schema validation before any manifest renders.",
+      "if": {
+        "properties": {
+          "mode": {
+            "const": "split"
+          }
+        },
+        "required": [
+          "mode"
+        ]
+      },
+      "then": {
+        "properties": {
+          "storage": {
+            "properties": {
+              "engine": {
+                "const": "postgres"
+              }
+            },
+            "required": [
+              "engine"
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "roleSecret": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "secretName": {
+          "type": "string",
+          "minLength": 1
+        },
+        "key": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "secretName",
+        "key"
+      ]
+    },
+    "plane": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "replicaCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 65535
+        },
+        "terminationGracePeriodSeconds": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "drainTimeout": {
+          "type": "string"
+        },
+        "preStopSleepSeconds": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "pdb": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "minAvailable": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "autoscaling": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "minReplicas": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "maxReplicas": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "targetCPUUtilizationPercentage": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          }
+        },
+        "resources": {
+          "type": "object",
+          "properties": {
+            "requests": {
+              "type": "object"
+            },
+            "limits": {
+              "type": "object"
+            }
+          }
+        },
+        "service": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "ClusterIP",
+                "NodePort",
+                "LoadBalancer"
+              ]
+            },
+            "port": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            }
+          }
+        }
+      }
+    }
+  }
+}

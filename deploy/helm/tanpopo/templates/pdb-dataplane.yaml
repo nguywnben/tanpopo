@@ -1,4 +1,4 @@
-{{- if .Values.dataPlane.pdb.enabled -}}
+{{- if and (eq .Values.mode "split") .Values.dataPlane.pdb.enabled -}}
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
