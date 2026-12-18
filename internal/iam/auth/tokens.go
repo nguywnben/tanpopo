@@ -279,6 +279,11 @@ func (s *LocalService) CreateToken(ctx context.Context, params CreateTokenParams
 	if err != nil {
 		return nil, err
 	}
+	if len(params.ScopedRoles) == 0 {
+		// An empty scope would verify with zero bindings (fail-closed but
+		// a dead credential); reject at mint instead of issuing it.
+		return nil, fmt.Errorf("%w: scoped_roles must name at least one role", port.ErrInvalidInput)
+	}
 	// Privilege fence (BR-065-02): requested scopes must live inside the
 	// token OWNER's live roles (for PATs owner == actor; for SAKs the
 	// service principal's bindings cap the token, intersected again at
@@ -622,7 +627,32 @@ func (s *LocalService) loadTokenByDigest(ctx context.Context, digest []byte) (*t
 	if s.dialect != port.DialectPostgres {
 		return s.loadTokenByDigestSQLite(ctx, digest)
 	}
-	// PG: SYSTEM (ops) plane first, then each org plane.
+	// PG definer path first: plain tx, deliberately no org GUC (the
+	// function rejects tenant-scoped txs and branches on pool identity),
+	// mirroring resolveSessionByDigest. The locator is a pure identity
+	// map; the full row loads through the scoped loader below.
+	{
+		tx, txErr := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+		if txErr == nil {
+			var tokenID, scopeKind, principalID string
+			var orgNS sql.NullString
+			err := tx.QueryRowContext(ctx, `SELECT token_id, scope_kind, org_id, principal_id FROM tanpopo_resolve_admin_token($1) LIMIT 1`, digest).
+				Scan(&tokenID, &scopeKind, &orgNS, &principalID)
+			_ = tx.Rollback()
+			if err == nil {
+				var orgCopy *string
+				if orgNS.Valid {
+					v := orgNS.String
+					orgCopy = &v
+				}
+				if row, lerr := s.loadTokenByID(ctx, orgCopy, tokenID); lerr == nil {
+					return row, nil
+				}
+			}
+		}
+	}
+	// Fallback (single-pool Mode A): SYSTEM (ops) plane first, then each
+	// org plane over a cached org list.
 	tryScope := func(orgID *string) (*tokenRow, error) {
 		tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 		if err != nil {
@@ -637,7 +667,7 @@ func (s *LocalService) loadTokenByDigest(ctx context.Context, digest []byte) (*t
 	if row, err := tryScope(nil); err == nil {
 		return row, nil
 	}
-	orgIDs, err := s.listAllOrgIDs(ctx)
+	orgIDs, err := s.listAllOrgIDsCached(ctx)
 	if err != nil {
 		return nil, ErrTokenNotFound
 	}

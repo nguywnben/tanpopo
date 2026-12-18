@@ -721,6 +721,81 @@ func (s *LocalService) DeleteOrgUnit(ctx context.Context, orgID, unitID string) 
 
 // SetOrganizationStatus suspends/resumes an organization and revokes its
 // sessions on suspend (BR-066-01 independent SUSPEND/RESUME).
+// PatchOrganization applies a presence-aware organization patch
+// atomically in one transaction: display_name, enterprise link, and
+// status change together or not at all. enterpriseID is a tri-state
+// (**string): nil = unchanged, non-nil pointing to nil = unlink,
+// otherwise link the given enterprise.
+func (s *LocalService) PatchOrganization(ctx context.Context, orgID string, displayName *string, enterpriseID **string, status *string) error {
+	orgID = strings.TrimSpace(orgID)
+	if orgID == "" {
+		return fmt.Errorf("%w: org_id required", port.ErrInvalidInput)
+	}
+	if status != nil && *status != "ACTIVE" && *status != "SUSPENDED" {
+		return fmt.Errorf("%w: organization status must be ACTIVE or SUSPENDED", port.ErrInvalidInput)
+	}
+	if displayName != nil && strings.TrimSpace(*displayName) == "" {
+		return fmt.Errorf("%w: display_name must not be empty", port.ErrInvalidInput)
+	}
+	if enterpriseID != nil && *enterpriseID != nil {
+		if _, err := s.GetEnterprise(ctx, **enterpriseID); err != nil {
+			return err
+		}
+	}
+	now := s.nowMs()
+	err := s.withOrgHierarchyTx(ctx, orgID, func(tx *sql.Tx) error {
+		if displayName == nil && enterpriseID == nil && status == nil {
+			// Empty patch: existence check only, no version bump.
+			var probe string
+			err := tx.QueryRowContext(ctx, port.Rebind(s.dialect, `SELECT id FROM organizations WHERE id = ?`), orgID).Scan(&probe)
+			if errors.Is(err, sql.ErrNoRows) {
+				return port.ErrNotFound
+			}
+			return err
+		}
+		sets := []string{"version = version + 1", "updated_at_ms = ?"}
+		args := []any{now}
+		if displayName != nil {
+			sets = append(sets, "display_name = ?")
+			args = append(args, strings.TrimSpace(*displayName))
+		}
+		if enterpriseID != nil {
+			sets = append(sets, "enterprise_id = ?")
+			if *enterpriseID == nil {
+				args = append(args, nil)
+			} else {
+				args = append(args, **enterpriseID)
+			}
+		}
+		if status != nil {
+			sets = append(sets, "status = ?")
+			args = append(args, *status)
+		}
+		args = append(args, orgID)
+		res, err := tx.ExecContext(ctx, port.Rebind(s.dialect, `UPDATE organizations SET `+strings.Join(sets, ", ")+` WHERE id = ?`), args...)
+		if err != nil {
+			return fmt.Errorf("auth: patch organization: %w", err)
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return port.ErrNotFound
+		}
+		if status != nil && *status == "SUSPENDED" {
+			if _, err := tx.ExecContext(ctx, port.Rebind(s.dialect, `
+				UPDATE admin_sessions SET revoked_at_ms = ? WHERE org_id = ? AND revoked_at_ms IS NULL`), now, orgID); err != nil {
+				return fmt.Errorf("auth: revoke organization sessions on suspend: %w", err)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if status != nil {
+		s.emitAudit(ctx, &orgID, "SYSTEM", "auth_local", "organization.status_changed", "organization", orgID, fmt.Sprintf(`{"status":%q}`, *status))
+	}
+	return nil
+}
+
 func (s *LocalService) SetOrganizationStatus(ctx context.Context, orgID, status string) error {
 	orgID = strings.TrimSpace(orgID)
 	if status != "ACTIVE" && status != "SUSPENDED" {

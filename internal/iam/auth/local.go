@@ -318,6 +318,12 @@ type LocalService struct {
 	// Serializes witness-journal seq assignment across concurrent
 	// credential revocations.
 	witnessMu sync.Mutex
+
+	// Cached organization ID list bounding the Mode-A fallback scans in
+	// the session/token digest resolvers (definer path unaffected).
+	orgListMu         sync.Mutex
+	orgListCache      []string
+	orgListCachedAtMs int64
 }
 
 // NewLocalService validates dependencies and constructs a fail-closed LocalService.

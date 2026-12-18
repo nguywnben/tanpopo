@@ -100,9 +100,9 @@ func (r *cborReader) readArg(info byte) (uint64, error) {
 }
 
 const (
-	cborMaxDepth  = 32
-	cborMaxBytes  = 256 * 1024
-	cborMaxItems  = 4096
+	cborMaxDepth = 32
+	cborMaxBytes = 256 * 1024
+	cborMaxItems = 4096
 )
 
 func (r *cborReader) decode() (any, error) { return r.decodeAt(0) }

@@ -298,9 +298,9 @@ func (s *LocalService) resolveSessionByDigest(ctx context.Context, digest []byte
 	if sess, err := s.loadSessionByDigestScoped(ctx, digest, nil); err == nil {
 		return sess, nil
 	}
-	// Fallback: iterate organizations (bounded by org count; only reached on
+	// Fallback: iterate organizations (cached list; only reached on
 	// single-pool deployments where the definer plane split cannot apply).
-	orgIDs, err := s.listAllOrgIDs(ctx)
+	orgIDs, err := s.listAllOrgIDsCached(ctx)
 	if err != nil {
 		return nil, ErrSessionNotFound
 	}
@@ -343,6 +343,28 @@ func (s *LocalService) loadSessionByIDScoped(ctx context.Context, sessionID stri
 		return nil, err
 	}
 	return s.loadSessionByIDTx(ctx, tx, sessionID)
+}
+
+// orgListCacheTTLMs bounds how long the Mode-A fallback org list may be
+// reused by the session/token digest resolvers. A newly created org's
+// tokens/sessions resolve via the definer path immediately; on
+// single-pool fallbacks they become visible within one TTL window.
+const orgListCacheTTLMs = 60_000
+
+func (s *LocalService) listAllOrgIDsCached(ctx context.Context) ([]string, error) {
+	s.orgListMu.Lock()
+	defer s.orgListMu.Unlock()
+	now := s.nowMs()
+	if s.orgListCache != nil && now-s.orgListCachedAtMs < orgListCacheTTLMs {
+		return append([]string(nil), s.orgListCache...), nil
+	}
+	ids, err := s.listAllOrgIDs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	s.orgListCache = ids
+	s.orgListCachedAtMs = now
+	return append([]string(nil), ids...), nil
 }
 
 func (s *LocalService) listAllOrgIDs(ctx context.Context) ([]string, error) {
