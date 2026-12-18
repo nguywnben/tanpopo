@@ -178,7 +178,7 @@ func TestBuiltinOnboardingCleanRuntime(t *testing.T) {
 	_ = unackResp.Body.Close()
 
 	approveResp := mustDoJSONWithETag(t, client, http.MethodPost, srv.URL+"/admin/v1/extensions/"+stageDiff.InstallationID+"/approve-permissions", cookie, bootBody.CSRFToken, stageETag, map[string]any{
-		"enable_immediately":            true,
+		"enable_immediately":              true,
 		"acknowledge_unverified_external": true,
 	})
 	var approved struct {
