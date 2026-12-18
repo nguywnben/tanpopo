@@ -136,8 +136,9 @@ cat > "$TMP_DIR/compose.override.yml" <<EOF
 services:
   tanpopo:
     image: $IMAGE
-    ports:
-      - !override "127.0.0.1::8080"
+    ports: !override
+      - "127.0.0.1::8080"
+      - "127.0.0.1::8081"
 EOF
 echo "Starting the hardened standalone Compose service and checking secret access"
 COMPOSE_PROJECT="tanpopo-artifact-verification-$$"
@@ -154,6 +155,13 @@ HOST_PORT="$(docker compose --project-name "$COMPOSE_PROJECT" \
   --file "$TMP_DIR/compose.override.yml" port tanpopo 8080 | sed -E 's/.*:([0-9]+)$/\1/' | head -n1)"
 if [[ ! "$HOST_PORT" =~ ^[0-9]+$ ]]; then
   echo "Docker did not publish a loopback smoke-test port" >&2
+  exit 1
+fi
+ADMIN_HOST_PORT="$(docker compose --project-name "$COMPOSE_PROJECT" \
+  --file deploy/compose/docker-compose.standalone.yml \
+  --file "$TMP_DIR/compose.override.yml" port tanpopo 8081 | sed -E 's/.*:([0-9]+)$/\1/' | head -n1)"
+if [[ ! "$ADMIN_HOST_PORT" =~ ^[0-9]+$ ]]; then
+  echo "Docker did not publish a loopback admin smoke-test port" >&2
   exit 1
 fi
 
@@ -178,7 +186,11 @@ if (( STARTUP_MS >= 3000 )); then
   exit 1
 fi
 curl --fail --silent "http://127.0.0.1:${HOST_PORT}/healthz" >/dev/null
-CONSOLE_HTML="$(curl --fail --silent "http://127.0.0.1:${HOST_PORT}/")"
+curl --fail --silent "http://127.0.0.1:${ADMIN_HOST_PORT}/healthz" >/dev/null
+# The Web Console SPA is served only on the admin plane
+# (workloadPlaneGuard returns bare 404 on --listen), so the console
+# bundle check targets the loopback admin port, not the workload port.
+CONSOLE_HTML="$(curl --fail --silent "http://127.0.0.1:${ADMIN_HOST_PORT}/")"
 if [[ "$CONSOLE_HTML" != *"/assets/"* ]]; then
   echo "rootless image did not serve the built Web Console bundle" >&2
   exit 1
