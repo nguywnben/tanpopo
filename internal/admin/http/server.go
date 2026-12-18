@@ -162,7 +162,12 @@ type ServerConfig struct {
 	OfflineMode       bool
 	MultiOrgDisabled  bool
 	TrustedProxyCIDRs []string
-	Version           string
+	// WebAuthnRPID pins the WebAuthn relying-party ID (empty = derive
+	// from request host, dev fallback). WebAuthnOrigins, when non-empty,
+	// is the exact origin allowlist for passkey ceremonies.
+	WebAuthnRPID    string
+	WebAuthnOrigins []string
+	Version         string
 }
 
 type routeEntry struct {
@@ -298,6 +303,8 @@ type Server struct {
 	offlineMode              bool
 	multiOrgDisabled         bool
 	trustedProxyCIDRs        []netip.Prefix
+	webauthnRPID             string
+	webauthnOrigins          []string
 	version                  string
 	quarantineMu             sync.Mutex
 	orgErasureMu             sync.Mutex
@@ -499,6 +506,8 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		offlineMode:              cfg.OfflineMode,
 		multiOrgDisabled:         cfg.MultiOrgDisabled,
 		trustedProxyCIDRs:        trustedProxies,
+		webauthnRPID:             strings.TrimSpace(cfg.WebAuthnRPID),
+		webauthnOrigins:          cfg.WebAuthnOrigins,
 		version:                  version,
 	}
 	if s.installer != nil && s.catalog != nil {
@@ -1039,7 +1048,9 @@ func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) (*authSess
 			writeErrorEnvelope(w, r, http.StatusTooManyRequests, "rate_limit_exceeded", "rate_limit_error", "too many failed bearer authentication attempts", true, nil)
 			return nil, false
 		}
-		actor, meta, err := s.tokenVerifier(auth.WithClientIP(r.Context(), bearerClientIP(r)), rawToken)
+		// Trusted-proxy-aware client IP so token CIDR fences bind the real
+		// client behind a load balancer (throttle buckets stay peer-keyed).
+		actor, meta, err := s.tokenVerifier(auth.WithClientIP(r.Context(), s.extractClientIP(r)), rawToken)
 		if err != nil || actor == nil {
 			s.recordBearerFailure(r)
 			s.writeAuthError(w, r, err)

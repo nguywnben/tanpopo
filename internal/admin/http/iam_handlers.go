@@ -106,13 +106,32 @@ func (s *Server) requireStepUp(w http.ResponseWriter, r *http.Request, sc *authS
 	return true
 }
 
-func webauthnRPContext(r *http.Request) (rpID, origin string) {
+// webauthnRPContext resolves the WebAuthn RP ID and expected origin.
+// A configured RP ID (TANPOPO_WEBAUTHN_RP_ID) pins the RP; otherwise the
+// request host is used (dev fallback). When an origin allowlist is
+// configured (TANPOPO_WEBAUTHN_ORIGINS), the expected origin is the
+// request Origin only if allowlisted — otherwise empty, which the
+// verifier rejects fail-closed. Without an allowlist the Origin header
+// (or scheme://host) is used.
+func (s *Server) webauthnRPContext(r *http.Request) (rpID, origin string) {
 	host := strings.TrimSpace(r.Host)
-	rpID = host
-	if h, _, err := splitHostPortMaybe(host); err == nil && h != "" {
-		rpID = h
+	rpID = strings.TrimSpace(s.webauthnRPID)
+	if rpID == "" {
+		rpID = host
+		if h, _, err := splitHostPortMaybe(host); err == nil && h != "" {
+			rpID = h
+		}
 	}
-	origin = strings.TrimSpace(r.Header.Get("Origin"))
+	reqOrigin := strings.TrimSpace(r.Header.Get("Origin"))
+	if len(s.webauthnOrigins) > 0 {
+		for _, allowed := range s.webauthnOrigins {
+			if reqOrigin != "" && reqOrigin == allowed {
+				return rpID, reqOrigin
+			}
+		}
+		return rpID, ""
+	}
+	origin = reqOrigin
 	if origin == "" {
 		scheme := "http"
 		if r.TLS != nil {
@@ -129,6 +148,24 @@ func splitHostPortMaybe(host string) (string, string, error) {
 		return host[:i], host[i+1:], nil
 	}
 	return host, "", nil
+}
+
+// requireFactorManagementProof fences factor replacement/rotation behind
+// fresh step-up once any verified factor exists (H1: a password-only gated
+// session must not be able to replace the victim's factors). First-ever
+// enrollment (no verified factor) stays reachable from a gated session.
+func (s *Server) requireFactorManagementProof(w http.ResponseWriter, r *http.Request, sc *authSessionContext) bool {
+	list, err := s.auth.ListMFAEnrollments(r.Context(), sc.Actor.PrincipalID, sessionOrgPtr(sc))
+	if err != nil {
+		writeIAMError(w, r, err)
+		return false
+	}
+	for i := range list {
+		if list[i].Verified {
+			return s.requireStepUp(w, r, sc)
+		}
+	}
+	return true
 }
 
 // iamAuthorizeSelf runs the standard authenticate + SessionSelf authorize
@@ -163,6 +200,9 @@ func (s *Server) handleMFAEnroll(w http.ResponseWriter, r *http.Request) {
 	if !s.decodeJSONAndCheckOrgSpoofing(w, r, sc, &req) {
 		return
 	}
+	if !s.requireFactorManagementProof(w, r, sc) {
+		return
+	}
 	orgID := sessionOrgPtr(sc)
 	switch strings.ToUpper(strings.TrimSpace(req.FactorKind)) {
 	case auth.FactorTOTP:
@@ -180,7 +220,7 @@ func (s *Server) handleMFAEnroll(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, http.StatusCreated, issue)
 	case auth.FactorWebAuthn:
-		rpID, _ := webauthnRPContext(r)
+		rpID, _ := s.webauthnRPContext(r)
 		opts, err := s.auth.WebAuthnRegisterOptionsFor(r.Context(), sc.Actor.PrincipalID, orgID, sc.SessionID, rpID, req.Label)
 		if err != nil {
 			writeIAMError(w, r, err)
@@ -216,19 +256,16 @@ func (s *Server) handleMFARevokeEnrollment(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	orgID := sessionOrgPtr(sc)
-	// Step-up required to retire a verified factor; unverified enrollments
-	// (mid-flow cleanup) and sole-factor cleanup stay reachable.
+	// Step-up required to retire ANY verified factor (including the sole
+	// factor: a password-only session must never silently disarm MFA);
+	// unverified enrollments (mid-flow cleanup) stay reachable.
 	list, err := s.auth.ListMFAEnrollments(r.Context(), sc.Actor.PrincipalID, orgID)
 	if err != nil {
 		writeIAMError(w, r, err)
 		return
 	}
 	var target *auth.MFAEnrollmentView
-	verifiedCount := 0
 	for i := range list {
-		if list[i].Verified {
-			verifiedCount++
-		}
 		if list[i].ID == enrollmentID {
 			target = &list[i]
 		}
@@ -237,7 +274,7 @@ func (s *Server) handleMFARevokeEnrollment(w http.ResponseWriter, r *http.Reques
 		writeErrorEnvelope(w, r, http.StatusNotFound, "resource_not_found", "not_found_error", "MFA enrollment not found", false, nil)
 		return
 	}
-	if target.Verified && verifiedCount > 1 {
+	if target.Verified {
 		if !s.requireStepUp(w, r, sc) {
 			return
 		}
@@ -302,7 +339,10 @@ func (s *Server) handleWebAuthnRegisterOptions(w http.ResponseWriter, r *http.Re
 	if !ok {
 		return
 	}
-	rpID, _ := webauthnRPContext(r)
+	if !s.requireFactorManagementProof(w, r, sc) {
+		return
+	}
+	rpID, _ := s.webauthnRPContext(r)
 	opts, err := s.auth.WebAuthnRegisterOptionsFor(r.Context(), sc.Actor.PrincipalID, sessionOrgPtr(sc), sc.SessionID, rpID, "")
 	if err != nil {
 		writeIAMError(w, r, err)
@@ -326,7 +366,10 @@ func (s *Server) handleWebAuthnRegisterVerify(w http.ResponseWriter, r *http.Req
 	if !s.decodeJSONAndCheckOrgSpoofing(w, r, sc, &req) {
 		return
 	}
-	rpID, origin := webauthnRPContext(r)
+	if !s.requireFactorManagementProof(w, r, sc) {
+		return
+	}
+	rpID, origin := s.webauthnRPContext(r)
 	view, err := s.auth.RegisterWebAuthn(r.Context(), sc.Actor.PrincipalID, sessionOrgPtr(sc), sc.SessionID, rpID, origin, req.Label, auth.WebAuthnAttestation{
 		AttestationObject: req.AttestationObject,
 		ClientDataJSON:    req.ClientDataJSON,
@@ -343,7 +386,7 @@ func (s *Server) handleWebAuthnAssertOptions(w http.ResponseWriter, r *http.Requ
 	if !ok {
 		return
 	}
-	rpID, _ := webauthnRPContext(r)
+	rpID, _ := s.webauthnRPContext(r)
 	opts, err := s.auth.WebAuthnAssertOptionsFor(r.Context(), sc.Actor.PrincipalID, sessionOrgPtr(sc), sc.SessionID, rpID)
 	if err != nil {
 		writeIAMError(w, r, err)
@@ -369,7 +412,7 @@ func (s *Server) handleWebAuthnAssertVerify(w http.ResponseWriter, r *http.Reque
 	if !s.decodeJSONAndCheckOrgSpoofing(w, r, sc, &req) {
 		return
 	}
-	rpID, origin := webauthnRPContext(r)
+	rpID, origin := s.webauthnRPContext(r)
 	result, err := s.auth.AssertWebAuthn(r.Context(), sc.Actor.PrincipalID, sessionOrgPtr(sc), sc.SessionID, rpID, origin, auth.WebAuthnAssertion{
 		CredentialID:      req.CredentialID,
 		AuthenticatorData: req.AuthenticatorData,
@@ -438,6 +481,14 @@ func (s *Server) handleCreateToken(w http.ResponseWriter, r *http.Request) {
 	if !s.authorize(w, r, sc, rbac.ActionTokenWrite, rbac.TargetScope{OrgID: targetOrg}) {
 		return
 	}
+	// Minting requires a browser session with fresh step-up: a leaked
+	// token:write PAT must not mint a successor that survives revocation.
+	if !requireCookiePlane(w, r, sc) {
+		return
+	}
+	if !s.requireStepUp(w, r, sc) {
+		return
+	}
 	var ttlMs int64
 	if req.TTLSeconds > 0 {
 		ttlMs = req.TTLSeconds * 1000
@@ -468,6 +519,15 @@ func (s *Server) handleRotateToken(w http.ResponseWriter, r *http.Request) {
 	var req rotateTokenRequest
 	_ = s.decodeJSONAndCheckOrgSpoofing(w, r, sc, &req) // body optional for rotate
 	if !s.authorize(w, r, sc, rbac.ActionTokenWrite, rbac.TargetScope{OrgID: sc.OrgID}) {
+		return
+	}
+	// Rotation mints a successor credential: same cookie + step-up fence
+	// as mint (a leaked token:write PAT must not rotate its way around
+	// revocation of the original).
+	if !requireCookiePlane(w, r, sc) {
+		return
+	}
+	if !s.requireStepUp(w, r, sc) {
 		return
 	}
 	var graceMs, ttlMs int64
@@ -588,6 +648,30 @@ func (s *Server) handleCreateServiceAccount(w http.ResponseWriter, r *http.Reque
 		writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "name is required", false, nil)
 		return
 	}
+	// Pre-validate every binding before creating the principal so a late
+	// BindRole failure cannot leave an orphaned ACTIVE service principal.
+	roles := make([]string, 0, len(req.ScopedRoles))
+	for _, role := range req.ScopedRoles {
+		role = strings.TrimSpace(role)
+		if !rbac.IsValidRole(role) {
+			writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "scoped_roles contains an invalid role", false, nil)
+			return
+		}
+		if role == rbac.RoleOperator {
+			writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "OPERATOR cannot be bound via service-account create", false, nil)
+			return
+		}
+		roles = append(roles, role)
+	}
+	projectIDs := make([]string, 0, len(req.ScopedProjectIDs))
+	for _, pid := range req.ScopedProjectIDs {
+		pid = strings.TrimSpace(pid)
+		if pid == "" {
+			writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "scoped_project_ids must not contain empty entries", false, nil)
+			return
+		}
+		projectIDs = append(projectIDs, pid)
+	}
 	prc, err := s.auth.CreatePrincipal(r.Context(), auth.CreatePrincipalParams{
 		OrgID: &orgID, Kind: auth.PrincipalKindAdminServiceToken, EmailOrSub: name,
 	})
@@ -596,29 +680,30 @@ func (s *Server) handleCreateServiceAccount(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	// Bind scoped roles (project-scoped when project IDs are supplied).
-	bound := false
-	for _, role := range req.ScopedRoles {
-		if len(req.ScopedProjectIDs) > 0 && role != rbac.RoleOrgOwner && role != rbac.RoleOperator {
-			for _, pid := range req.ScopedProjectIDs {
+	// On any late failure, compensate by disabling the fresh principal.
+	bindFailed := func(err error) {
+		_ = s.auth.DisablePrincipal(r.Context(), orgID, prc.ID)
+		writeIAMError(w, r, err)
+	}
+	for _, role := range roles {
+		if len(projectIDs) > 0 && role != rbac.RoleOrgOwner {
+			for _, pid := range projectIDs {
 				if _, err := s.auth.BindRole(r.Context(), auth.BindRoleParams{
 					OrgID: &orgID, PrincipalID: prc.ID, ScopeType: rbac.ScopeProject, ScopeID: pid, RoleName: role,
 				}); err != nil {
-					writeIAMError(w, r, err)
+					bindFailed(err)
 					return
 				}
-				bound = true
 			}
 			continue
 		}
 		if _, err := s.auth.BindRole(r.Context(), auth.BindRoleParams{
 			OrgID: &orgID, PrincipalID: prc.ID, ScopeType: rbac.ScopeOrg, ScopeID: orgID, RoleName: role,
 		}); err != nil {
-			writeIAMError(w, r, err)
+			bindFailed(err)
 			return
 		}
-		bound = true
 	}
-	_ = bound
 	if dto, ok3 := s.loadServiceAccount(w, r, orgID, prc.ID); ok3 {
 		writeJSON(w, http.StatusCreated, dto)
 	}
@@ -1274,8 +1359,7 @@ func (s *Server) handleDeleteVirtualKey(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	keyID := strings.TrimSpace(r.PathValue("keyId"))
-	current, err := s.vkeys.Get(r.Context(), orgID, keyID)
-	if err != nil {
+	if _, err := s.vkeys.Get(r.Context(), orgID, keyID); err != nil {
 		if errors.Is(err, port.ErrNotFound) {
 			writeErrorEnvelope(w, r, http.StatusNotFound, "resource_not_found", "not_found_error", "virtual key not found", false, nil)
 			return
@@ -1283,9 +1367,11 @@ func (s *Server) handleDeleteVirtualKey(w http.ResponseWriter, r *http.Request) 
 		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed loading virtual key", true, nil)
 		return
 	}
-	expectedVersion := current.Version
-	if _, err := parseIfMatchHeader(r); err == nil {
-		expectedVersion, _ = requireIfMatch(w, r)
+	// If-Match is mandatory (428 when missing), matching suspend and the
+	// other state-mutating vkey operations.
+	expectedVersion, ok := requireIfMatch(w, r)
+	if !ok {
+		return
 	}
 	receipt, err := s.vkeys.RevokeWithReceipt(r.Context(), vkey.RevokeParams{
 		OrgID: orgID, KeyID: keyID, ExpectedVersion: expectedVersion,

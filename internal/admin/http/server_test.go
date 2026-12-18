@@ -62,6 +62,13 @@ type adminTestHarness struct {
 
 func newAdminTestHarness(t *testing.T) *adminTestHarness {
 	t.Helper()
+	return newAdminTestHarnessKeyed(t, nil)
+}
+
+// newAdminTestHarnessKeyed is newAdminTestHarness with an optional login
+// HMAC key (enables MFA sealing + O(1) login directory paths in tests).
+func newAdminTestHarnessKeyed(t *testing.T, loginHMACKey []byte) *adminTestHarness {
+	t.Helper()
 	ctx := context.Background()
 	dir := t.TempDir()
 	fk := clock.NewFakeClock(clock.DefaultFakeStart())
@@ -126,10 +133,11 @@ func newAdminTestHarness(t *testing.T) *adminTestHarness {
 
 	argonParams := auth.Argon2Params{Time: 1, MemoryKiB: 1024, Threads: 1, KeyLen: 32}
 	authSvc, err := auth.NewLocalService(auth.ServiceConfig{
-		DB:        st.RawDB(),
-		NowMs:     nowFn,
-		Argon2:    argonParams,
-		AuditSink: auditLog,
+		DB:           st.RawDB(),
+		NowMs:        nowFn,
+		Argon2:       argonParams,
+		AuditSink:    auditLog,
+		LoginHMACKey: loginHMACKey,
 	})
 	if err != nil {
 		t.Fatalf("auth.NewLocalService: %v", err)

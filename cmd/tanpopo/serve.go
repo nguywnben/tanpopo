@@ -1136,6 +1136,12 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 		// CREDENTIAL_REVOKED revocations when the witness pairing is set.
 		loginHMACKey := loginHMACKeyFromEnv()
 		if len(loginHMACKey) == 0 {
+			// Production profiles can fail closed instead of running with
+			// the MFA gate silently disabled.
+			if required, _ := strconv.ParseBool(strings.TrimSpace(os.Getenv("TANPOPO_REQUIRE_LOGIN_HMAC_KEY"))); required {
+				cleanup()
+				return nil, nil, nil, fmt.Errorf("initialize auth service: TANPOPO_REQUIRE_LOGIN_HMAC_KEY is set but no login HMAC key is configured (set TANPOPO_LOGIN_HMAC_KEY_FILE)")
+			}
 			slog.Warn("login directory/MFA keying disabled: set TANPOPO_LOGIN_HMAC_KEY_FILE (>= 32 bytes) to enable O(1) login + MFA")
 		}
 		var witnessJournal *tombstone.FileJournal
@@ -1283,6 +1289,8 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 			Broker: blindBroker, OAuth: oauthService, A2ACoordinator: a2aCoordinator, ProviderRuntimeFactory: providerRuntimeFactory, Audit: auditLog,
 			OfflineMode: offlineMode, MultiOrgDisabled: multiOrgDisabled,
 			TrustedProxyCIDRs: parseEnvCSV("TANPOPO_TRUSTED_PROXY_CIDRS"),
+			WebAuthnRPID:      strings.TrimSpace(os.Getenv("TANPOPO_WEBAUTHN_RP_ID")),
+			WebAuthnOrigins:   parseEnvCSV("TANPOPO_WEBAUTHN_ORIGINS"),
 			Version:           version,
 			// TP-IMP-0056/FND-012: wire the static Admin service token
 			// verifier so remote CLI (TANPOPO_ADMIN_TOKEN) bearer calls
