@@ -331,7 +331,7 @@ func TestOpenAPIRouteAndPayloadConformancePart1(t *testing.T) {
 	assertPayloadMatchesSchema(t, doc, "VirtualKeyCreatedResponse", vkCreatedRaw)
 
 	cookies := rec.Result().Cookies()
-	sessionCookie := findCookie(t, cookies, "__Host-tanpopo_admin_session")
+	sessionCookie := findCookie(t, cookies, "__Host-tanpopo_session")
 
 	// CanonicalErrorEnvelope check via replay -> 410.
 	recErr := h.doPublic(t, http.MethodPost, "/admin/v1/bootstrap/complete", bootBody)
@@ -468,11 +468,13 @@ func TestOpenAPIRouteAndPayloadConformancePart2(t *testing.T) {
 	// TP-IMP-0056 adds the 4 FND-006 operations (openapi.json, smoke-test,
 	// support-bundle, retention) plus cluster-node maintenance
 	// (111 -> 116); Part1 enforces exact bidirectional set equality
+	// TP-IMP-0059 adds the 35 FEAT-060/065/066/067 IAM-core operations
+	// (116 -> 150) promoted from the frozen target contract. GET /roles was dropped: absent from the frozen target (validator CONTRACT-COMPAT), the console roles picker uses the canonical 6-role catalogue from the DOM-10 spec.
 	// with openapi/admin-v1.yaml. The Playground dispatch bridge is an
 	// unlisted internal intercept (see Server.buildHandler): adding it
 	// to the YAML would violate CONTRACT-COMPAT (absent from the RC9
 	// frozen target), so parity intentionally excludes it.
-	const expectedRoutes = 116
+	const expectedRoutes = 150
 	if got := len(h.srv.Routes()); got != expectedRoutes {
 		t.Fatalf("expected %d registered Control Plane routes, got %d", expectedRoutes, got)
 	}
@@ -820,9 +822,10 @@ func TestOpenAPIRouteAndPayloadConformancePart2(t *testing.T) {
 	assertPayloadMatchesSchema(t, doc, "A2aAgentResource", a2aAgentEnv.Data[0])
 
 	recA2aVK := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/virtual-keys", ownerCookie, boot.CSRFToken, "", map[string]any{
-		"project_id": boot.ProjectID,
-		"env_id":     boot.EnvID,
-		"name":       "a2a-contract-vk",
+		"allowed_planes": []string{"PROVIDER"},
+		"project_id":     boot.ProjectID,
+		"env_id":         boot.EnvID,
+		"name":           "a2a-contract-vk",
 	})
 	if recA2aVK.Code != http.StatusCreated {
 		t.Fatalf("POST /virtual-keys for A2A status=%d body=%s", recA2aVK.Code, recA2aVK.Body.String())

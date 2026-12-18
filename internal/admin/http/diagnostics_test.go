@@ -494,7 +494,7 @@ func TestPlaygroundDispatchBridge(t *testing.T) {
 	mintKey := func(orgID, projectID, envID, owner string, ephemeral bool, expiresMs int64) *vkey.CreatedVirtualKey {
 		t.Helper()
 		params := vkey.CreateParams{
-			OrgID: orgID, ProjectID: projectID, EnvID: envID,
+			AllowedPlanes: "PROVIDER", OrgID: orgID, ProjectID: projectID, EnvID: envID,
 			Name: "dispatch-probe", IsEphemeralPlayground: ephemeral,
 			ActorID: owner,
 		}
@@ -643,7 +643,7 @@ func TestPlaygroundDispatchBridge(t *testing.T) {
 		CSRFToken string `json:"csrf_token"`
 	}
 	mustDecodeJSON(t, recLoginDev.Body.Bytes(), &devLoginResp)
-	devCookie := findCookie(t, recLoginDev.Result().Cookies(), "__Host-tanpopo_admin_session")
+	devCookie := findCookie(t, recLoginDev.Result().Cookies(), "__Host-tanpopo_session")
 
 	devKey := mintKey(boot.OrgID, boot.ProjectID, boot.EnvID, memberResp.ID, true, futureMs)
 	dispatchAsDev := func(secret string) *httptest.ResponseRecorder {

@@ -28,6 +28,27 @@ import (
 // AUTH-07 plane exclusion vs vk_tp_*/scim_tp_*, and TombstoneWitness
 // CREDENTIAL_REVOKED recording on revocation (LC-04).
 
+// Client-IP context plumbing for bearer verification: the admin server's
+// authenticate path stamps the TCP peer IP so CIDR allowlists can be
+// enforced inside VerifyToken without changing the verifier signature.
+type clientIPCtxKey struct{}
+
+// WithClientIP returns a context carrying the verified client IP.
+func WithClientIP(ctx context.Context, ip string) context.Context {
+	return context.WithValue(ctx, clientIPCtxKey{}, ip)
+}
+
+// ClientIPFromContext extracts the stamped client IP ("" when absent).
+func ClientIPFromContext(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	if v, ok := ctx.Value(clientIPCtxKey{}).(string); ok {
+		return v
+	}
+	return ""
+}
+
 const (
 	TokenKindPAT = "PAT"
 	TokenKindSAK = "SAK"
@@ -300,6 +321,29 @@ func (s *LocalService) CreateToken(ctx context.Context, params CreateTokenParams
 		for _, role := range params.ScopedRoles {
 			if !ownerRoles[role] {
 				return nil, ErrPrivilegeEscalationDenied
+			}
+		}
+	}
+
+	// Org fence: non-operator actors mint only for owners in their own org
+	// (SYSTEM owners are operator-only). Prevents cross-tenant token plants.
+	{
+		ownerOrg, oerr := s.resolveOwnerOrgID(ctx, ownerID)
+		if oerr != nil {
+			return nil, oerr
+		}
+		isOperator := false
+		for _, b := range params.Actor.Bindings {
+			if b.RoleName == rbac.RoleOperator && b.ScopeType == rbac.ScopeInstance {
+				isOperator = true
+			}
+		}
+		if !isOperator {
+			actorOrg := tokenScopeOrgForActor(params.Actor)
+			mismatch := (ownerOrg == nil) != (actorOrg == nil) ||
+				(ownerOrg != nil && actorOrg != nil && *ownerOrg != *actorOrg)
+			if mismatch {
+				return nil, ErrTokenNotFound
 			}
 		}
 	}
