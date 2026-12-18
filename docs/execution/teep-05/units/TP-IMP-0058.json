@@ -23,20 +23,33 @@
     "TP-IMP-0054",
     "TP-IMP-0057"
   ],
-  "lifecycle_state": "IMPLEMENTATION_IN_PROGRESS",
+  "lifecycle_state": "TECHNICALLY_ACCEPTED_DELEGATED",
   "attempt": 1,
   "multica_issue_key": "PAND-96",
   "multica_issue_id": "01a2735e-ab24-73ac-931e-ac5c7af5b188",
   "slice_branch": "pand-tp-imp-0058",
-  "slice_pr_number": null,
+  "slice_pr_number": 67,
   "starting_checkpoint_sha": "7c4b711d6cdd718de5a383ede8b25ed9b33c1d60",
-  "implementation_sha": null,
-  "qualified_sha": null,
+  "implementation_sha": "a3f6ddf75ce7a96f2e950c606170126fecdca266",
+  "qualified_sha": "a3f6ddf75ce7a96f2e950c606170126fecdca266",
   "implementer_agent_id": "68a835d6-e39f-4869-8190-bf9146aea8a0",
   "writer_grant_id": null,
-  "verification_status": "NOT_STARTED",
-  "verification_evidence": [],
-  "independent_review_ids": [],
+  "verification_status": "PASS",
+  "verification_evidence": [
+    {
+      "kind": "QA_VERIFICATION",
+      "verdict": "PASS",
+      "reviewed_sha": "a3f6ddf75ce7a96f2e950c606170126fecdca266",
+      "reviewer_agent_id": "68a835d6-e39f-4869-8190-bf9146aea8a0",
+      "multica_issue_key": "PAND-96",
+      "multica_comment_id": "01a2890f-7e11-78e8-8b94-3cd4a21a80c5",
+      "verdict_sha256": "7b730ccc4cb70c768e7aebad31fc8760732e965b7a0235823250e8f9a544d81e"
+    }
+  ],
+  "independent_review_ids": [
+    "REV-TP-IMP-0058-CR",
+    "REV-TP-IMP-0058-SA"
+  ],
   "path_refinements": [
     {
       "unit_id": "TP-IMP-0058",
@@ -49,9 +62,9 @@
   ],
   "migration_refinements": [],
   "blocker_or_failure": null,
-  "acceptance_authority": null,
-  "accepted_by_role": null,
-  "accepted_comment_id": null,
+  "acceptance_authority": "DELEGATED_ENGINEERING_TEAM_DEC_105",
+  "accepted_by_role": "Tech Lead",
+  "accepted_comment_id": "01a2891a-9e04-77c9-a26c-5419801edd5f",
   "founder_final_acceptance": false,
   "w6_production_runtime_certified": false,
   "feature_count": 0,
