@@ -165,7 +165,7 @@
     {
       "unit_id": "TP-IMP-0059",
       "approved_by": "Tech Lead",
-      "reason": "Code Reviewer Required item: PostgreSQL admin-token digest resolution scanned every organization per bearer authentication. Adds plane-isolated definer locator tanpopo_resolve_admin_token (mirroring tanpopo_resolve_admin_session) in PG migration 0016, definer-first loading in loadTokenByDigest, and a 60s cached org list bounding Mode-A fallbacks in both token and session resolvers.",
+      "reason": "Code Reviewer Required item: PostgreSQL admin-token digest resolution scanned every organization per bearer authentication. Adds plane-isolated definer locator tanpopo_resolve_admin_token (mirroring tanpopo_resolve_admin_session) in PG migration 0017, definer-first loading in loadTokenByDigest, and a 60s cached org list bounding Mode-A fallbacks in both token and session resolvers.",
       "paths": [
         "db/migrations/postgres/0017_admin_token_digest_definer_resolver.sql"
       ]
@@ -180,6 +180,14 @@
         "web/console/src/pages/round4_def_regressions.test.tsx",
         "web/console/src/pages/round5_def_regressions.test.tsx"
       ]
+    },
+    {
+      "unit_id": "TP-IMP-0059",
+      "approved_by": "Tech Lead",
+      "reason": "Stage 2 PG-live defect (Tech Lead diagnosis on a635d046): the 0009 G1 IAM tables (admin_sessions, principal_login_directory, mfa_enrollments, admin_api_tokens, enterprises, org_units) carry FORCE RLS policies and per-role grants only for the three serving-pool roles, so the legacy single-pool handle (tanpopo_app) is denied (SQLSTATE 42501) when DB-backed session minting runs during bootstrap login, failing seven DEF-081/075 PG tests. Migration 0018 mirrors the existing hybrid tenant/system policy expressions and serving grants to tanpopo_app when that role exists (0009 legacy-handle precedent, e.g. operator_principal_read); no expression is widened. PG-live evidence: all seven named tests PASS, plus full internal/admin/http, internal/iam/auth, internal/iam/bootstrap, internal/iam/vkey and internal/storage/postgres PG suites PASS on PostgreSQL 18 locally.",
+      "paths": [
+        "db/migrations/postgres/0018_legacy_app_role_iam_policies.sql"
+      ]
     }
   ],
   "migration_refinements": [
@@ -188,6 +196,12 @@
       "approved_by": "Tech Lead",
       "reason": "Code Reviewer Required item: PostgreSQL admin-token digest resolution scanned every organization per bearer authentication. PG 0016 is reserved for the TP-IMP-0097 contraction, so the additive definer locator tanpopo_resolve_admin_token ships as expansion 0017 (CREATE OR REPLACE FUNCTION only; no table/index changes), claimed here per validator pillar-4 numbering rules.",
       "filename": "0017_admin_token_digest_definer_resolver.sql"
+    },
+    {
+      "unit_id": "TP-IMP-0059",
+      "approved_by": "Tech Lead",
+      "reason": "Stage 2 PG-live defect (Tech Lead diagnosis on a635d046): the 0009 G1 IAM tables (admin_sessions, principal_login_directory, mfa_enrollments, admin_api_tokens, enterprises, org_units) carry FORCE RLS policies and per-role grants only for the three serving-pool roles, so the legacy single-pool handle (tanpopo_app) is denied (SQLSTATE 42501) when DB-backed session minting runs during bootstrap login, failing seven DEF-081/075 PG tests. Migration 0018 mirrors the existing hybrid tenant/system policy expressions and serving grants to tanpopo_app when that role exists (0009 legacy-handle precedent, e.g. operator_principal_read); no expression is widened. PG-live evidence: all seven named tests PASS, plus full internal/admin/http, internal/iam/auth, internal/iam/bootstrap, internal/iam/vkey and internal/storage/postgres PG suites PASS on PostgreSQL 18 locally.",
+      "filename": "0018_legacy_app_role_iam_policies.sql"
     }
   ],
   "blocker_or_failure": null,
