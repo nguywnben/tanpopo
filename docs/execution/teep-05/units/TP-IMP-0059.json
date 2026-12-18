@@ -142,6 +142,15 @@
       "paths": [
         "cmd/tanpopo/builtin_onboarding_test.go"
       ]
+    },
+    {
+      "unit_id": "TP-IMP-0059",
+      "approved_by": "Tech Lead",
+      "reason": "Security-audit remediation (REQUESTED CHANGES on 3f9013df): H1 factor-management step-up gate tests (new iam_handlers_test.go; harness gained a keyed variant in server_test.go, already under refinement 5) and the M6 interim break-glass runbook (docs/operations/iam-break-glass.md) pending the password-rotation contract amendment. Recorded for ratification at acceptance.",
+      "paths": [
+        "internal/admin/http/iam_handlers_test.go",
+        "docs/operations/iam-break-glass.md"
+      ]
     }
   ],
   "migration_refinements": [],
