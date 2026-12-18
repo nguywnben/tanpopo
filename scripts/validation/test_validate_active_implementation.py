@@ -174,6 +174,8 @@ jobs:
           python3 scripts/validation/validate_active_implementation.py --require-git --strict-integration-branch
           python3 -m unittest scripts/validation/test_validate_active_implementation.py scripts/validation/test_verify_historical_checkpoints.py
           echo PYTHONDONTWRITEBYTECODE=1
+          go test -timeout 30m -v -race ./tests/integration/...
+          go test -count=1 -v -timeout 30m ./tests/perf/
 """
 RELEASE_YML = """name: Release Artifact Dry Run
 on:
