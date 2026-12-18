@@ -1131,13 +1131,28 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 			cleanup()
 			return nil, nil, nil, fmt.Errorf("ensure bootstrap token: %w", err)
 		}
-		authService, err := auth.NewLocalService(auth.ServiceConfig{DB: db, AuditSink: auditLog, AllowedOrigins: allowedOrigins(listen)})
+		// TP-IMP-0059 keying: login-directory HMAC / MFA sealing key from a
+		// 0600 file (preferred) or direct env; witness journal mirrors
+		// CREDENTIAL_REVOKED revocations when the witness pairing is set.
+		loginHMACKey := loginHMACKeyFromEnv()
+		if len(loginHMACKey) == 0 {
+			slog.Warn("login directory/MFA keying disabled: set TANPOPO_LOGIN_HMAC_KEY_FILE (>= 32 bytes) to enable O(1) login + MFA")
+		}
+		var witnessJournal *tombstone.FileJournal
+		if witnessDir := strings.TrimSpace(os.Getenv("TANPOPO_WITNESS_DIR")); witnessDir != "" {
+			witnessJournal = tombstone.NewFileJournal(witnessDir)
+		}
+		authService, err := auth.NewLocalService(auth.ServiceConfig{
+			DB: db, AuditSink: auditLog, AllowedOrigins: allowedOrigins(listen),
+			LoginHMACKey: loginHMACKey, WitnessJournal: witnessJournal, WitnessSigner: witnessSigner,
+		})
 		if err != nil {
 			cleanup()
 			return nil, nil, nil, fmt.Errorf("initialize local authentication: %w", err)
 		}
 		vkeys, err := vkey.NewService(vkey.ServiceConfig{
 			DB: db, Snapshots: snaps, AuditSink: auditLog, OnChange: publishChangeFn,
+			WitnessJournal: witnessJournal, WitnessSigner: witnessSigner,
 		})
 		if err != nil {
 			cleanup()
@@ -1161,6 +1176,9 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 				case <-ticker.C:
 					if _, rErr := vkeys.FinalizeExpiredRotations(runtimeCtx); rErr != nil && !errors.Is(rErr, context.Canceled) {
 						slog.Warn("virtual key expired rotation sweep failed", "error", rErr)
+					}
+					if _, rErr := vkeys.ReapExpiredKeys(runtimeCtx, ""); rErr != nil && !errors.Is(rErr, context.Canceled) {
+						slog.Warn("virtual key expiry reap failed", "error", rErr)
 					}
 				}
 			}
@@ -1269,7 +1287,7 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 			// TP-IMP-0056/FND-012: wire the static Admin service token
 			// verifier so remote CLI (TANPOPO_ADMIN_TOKEN) bearer calls
 			// authenticate against a real server; unset fails closed.
-			TokenVerifier:     staticAdminTokenVerifier(strings.TrimSpace(os.Getenv("TANPOPO_ADMIN_TOKEN"))),
+			TokenVerifier:     composedAdminTokenVerifier(strings.TrimSpace(os.Getenv("TANPOPO_ADMIN_TOKEN")), authService),
 			MinDataPlaneNodes: minDataPlaneNodes,
 			ValkeyPinger:      valkeyPinger,
 			DataPlaneHandler:  dataPlaneHandlerForRole(role, dataServer),
@@ -1991,4 +2009,55 @@ func idgenAuditID() string {
 		return "audit_cluster_node"
 	}
 	return id
+}
+
+// loginHMACKeyFromEnv loads the login-directory/MFA master key (FEAT-060):
+// TANPOPO_LOGIN_HMAC_KEY_FILE (0600 file, preferred) else
+// TANPOPO_LOGIN_HMAC_KEY. Values shorter than 32 bytes are rejected (nil =
+// directory/MFA disabled, legacy scan login remains).
+func loginHMACKeyFromEnv() []byte {
+	raw := ""
+	if filePath := strings.TrimSpace(os.Getenv("TANPOPO_LOGIN_HMAC_KEY_FILE")); filePath != "" {
+		data, err := os.ReadFile(filePath)
+		if err != nil {
+			slog.Warn("login HMAC key file unreadable; directory/MFA disabled", "error", err)
+			return nil
+		}
+		raw = strings.TrimSpace(string(data))
+	} else {
+		raw = strings.TrimSpace(os.Getenv("TANPOPO_LOGIN_HMAC_KEY"))
+	}
+	if len(raw) < 32 {
+		if raw != "" {
+			slog.Warn("login HMAC key shorter than 32 bytes; directory/MFA disabled")
+		}
+		return nil
+	}
+	return []byte(raw)
+}
+
+// composedAdminTokenVerifier tries the legacy static TANPOPO_ADMIN_TOKEN
+// first (back-compat), then scoped PAT/SAK verification (FEAT-065) with the
+// TCP-peer CIDR fence stamped into the request context by the admin server.
+func composedAdminTokenVerifier(staticToken string, authService *auth.LocalService) adminhttp.BearerTokenVerifier {
+	staticVerifier := staticAdminTokenVerifier(staticToken)
+	return func(ctx context.Context, rawToken string) (*rbac.Actor, *adminhttp.SessionMetadata, error) {
+		if staticVerifier != nil {
+			if actor, meta, err := staticVerifier(ctx, rawToken); err == nil {
+				return actor, meta, nil
+			}
+		}
+		if authService == nil {
+			return nil, nil, rbac.ErrUnauthenticated
+		}
+		actor, rec, err := authService.VerifyToken(ctx, rawToken, auth.ClientIPFromContext(ctx))
+		if err != nil {
+			return nil, nil, err
+		}
+		meta := &adminhttp.SessionMetadata{Email: "service-account"}
+		if rec != nil {
+			meta.ExpiresAtMs = rec.ExpiresAtMs
+		}
+		return actor, meta, nil
+	}
 }

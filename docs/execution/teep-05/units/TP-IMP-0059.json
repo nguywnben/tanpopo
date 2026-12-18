@@ -100,6 +100,14 @@
         "tests/integration/ext_accept_01_live_test.go",
         "web/console/e2e/console_e2e.py"
       ]
+    },
+    {
+      "unit_id": "TP-IMP-0059",
+      "approved_by": "Tech Lead",
+      "reason": "Composition-root wiring in serve.go: LoginHMACKey from TANPOPO_LOGIN_HMAC_KEY_FILE/ENV, witness journal+signer into auth/vkey services, composed static+PAT/SAK BearerTokenVerifier, and EXPIRED reaper invocation alongside rotation finalization. The iam/auth + iam/vkey services are owned; their construction site is not.",
+      "paths": [
+        "cmd/tanpopo/serve.go"
+      ]
     }
   ],
   "migration_refinements": [],
