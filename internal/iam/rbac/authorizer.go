@@ -101,6 +101,24 @@ const (
 	ActionOpsWrite            Action = "ops:admin_execute"
 	ActionSupportBundleExport Action = "ops:export_support_bundle"
 	ActionRetentionWrite      Action = "ops:write_retention"
+	// TP-IMP-0059 IAM core (FEAT-065/066): scoped PAT/SAK tokens, service
+	// accounts, enterprises, and org units.
+	ActionTokenRead           Action = "token:read"
+	ActionTokenWrite          Action = "token:write"
+	ActionServiceAccountRead  Action = "service_account:read"
+	ActionServiceAccountWrite Action = "service_account:write"
+	ActionEnterpriseRead      Action = "enterprise:read"
+	ActionEnterpriseWrite     Action = "enterprise:write"
+	ActionOrgUnitRead         Action = "org_unit:read"
+	ActionOrgUnitWrite        Action = "org_unit:write"
+	// TP-IMP-0060 workforce federation (FEAT-061..064): IdP federations,
+	// SCIM tokens, and inbound WIF trust policies.
+	ActionIdPRead        Action = "identity_provider:read"
+	ActionIdPWrite       Action = "identity_provider:write"
+	ActionSCIMTokenRead  Action = "scim_token:read"
+	ActionSCIMTokenWrite Action = "scim_token:write"
+	ActionWIFPolicyRead  Action = "wif_policy:read"
+	ActionWIFPolicyWrite Action = "wif_policy:write"
 )
 
 var allRoles = map[string]bool{
@@ -203,52 +221,78 @@ var rolePermissions = map[string]map[Action]bool{
 		ActionOpsWrite:            true,
 		ActionSupportBundleExport: true,
 		ActionRetentionWrite:      true,
+		ActionTokenRead:           true,
+		ActionTokenWrite:          true,
+		ActionServiceAccountRead:  true,
+		ActionServiceAccountWrite: true,
+		ActionEnterpriseRead:      true,
+		ActionEnterpriseWrite:     true,
+		ActionOrgUnitRead:         true,
+		ActionOrgUnitWrite:        true,
+		ActionIdPRead:             true,
+		ActionIdPWrite:            true,
+		ActionSCIMTokenRead:       true,
+		ActionSCIMTokenWrite:      true,
+		ActionWIFPolicyRead:       true,
+		ActionWIFPolicyWrite:      true,
 	},
 	RoleOrgOwner: {
 		// Note: ActionOrgCreate (POST /admin/v1/organizations) and ActionSupportBundleExport
 		// are strictly reserved for OPERATOR (AUTH-11 / SCR-15 / SCR-16).
-		ActionSessionSelf:        true,
-		ActionOrgRead:            true,
-		ActionOrgDelete:          true,
-		ActionProjectRead:        true,
-		ActionProjectWrite:       true,
-		ActionEnvironmentWrite:   true,
-		ActionMemberRead:         true,
-		ActionMemberWrite:        true,
-		ActionVKeyRead:           true,
-		ActionVKeyCreate:         true,
-		ActionVKeyRotate:         true,
-		ActionVKeyRevoke:         true,
-		ActionSecretReadMeta:     true,
-		ActionSecretWrite:        true,
-		ActionConnectionRead:     true,
-		ActionConnectionWrite:    true,
-		ActionModelRead:          true,
-		ActionModelWrite:         true,
-		ActionExtensionRead:      true,
-		ActionExtensionOrgPolicy: true,
-		ActionRouteRead:          true,
-		ActionRouteWrite:         true,
-		ActionRouteExplain:       true,
-		ActionPolicyRead:         true,
-		ActionPolicyOrgWrite:     true,
-		ActionPolicyProjectWrite: true,
-		ActionMCPRead:            true,
-		ActionMCPWrite:           true,
-		ActionMCPSchemaApprove:   true,
-		ActionTraceReadMeta:      true,
-		ActionTraceReadDebugBlob: true,
-		ActionBudgetRead:         true,
-		ActionBudgetWrite:        true,
-		ActionApprovalRead:       true,
-		ActionApprovalDecide:     true,
-		ActionWebhookRead:        true,
-		ActionWebhookWrite:       true,
-		ActionAuditReadVerify:    true,
-		ActionKillSwitchTrigger:  true,
-		ActionPlaygroundCreate:   true,
-		ActionOpsRead:            true,
-		ActionRetentionWrite:     true,
+		ActionSessionSelf:         true,
+		ActionOrgRead:             true,
+		ActionOrgDelete:           true,
+		ActionProjectRead:         true,
+		ActionProjectWrite:        true,
+		ActionEnvironmentWrite:    true,
+		ActionMemberRead:          true,
+		ActionMemberWrite:         true,
+		ActionVKeyRead:            true,
+		ActionVKeyCreate:          true,
+		ActionVKeyRotate:          true,
+		ActionVKeyRevoke:          true,
+		ActionSecretReadMeta:      true,
+		ActionSecretWrite:         true,
+		ActionConnectionRead:      true,
+		ActionConnectionWrite:     true,
+		ActionModelRead:           true,
+		ActionModelWrite:          true,
+		ActionExtensionRead:       true,
+		ActionExtensionOrgPolicy:  true,
+		ActionRouteRead:           true,
+		ActionRouteWrite:          true,
+		ActionRouteExplain:        true,
+		ActionPolicyRead:          true,
+		ActionPolicyOrgWrite:      true,
+		ActionPolicyProjectWrite:  true,
+		ActionMCPRead:             true,
+		ActionMCPWrite:            true,
+		ActionMCPSchemaApprove:    true,
+		ActionTraceReadMeta:       true,
+		ActionTraceReadDebugBlob:  true,
+		ActionBudgetRead:          true,
+		ActionBudgetWrite:         true,
+		ActionApprovalRead:        true,
+		ActionApprovalDecide:      true,
+		ActionWebhookRead:         true,
+		ActionWebhookWrite:        true,
+		ActionAuditReadVerify:     true,
+		ActionKillSwitchTrigger:   true,
+		ActionPlaygroundCreate:    true,
+		ActionOpsRead:             true,
+		ActionRetentionWrite:      true,
+		ActionTokenRead:           true,
+		ActionTokenWrite:          true,
+		ActionServiceAccountRead:  true,
+		ActionServiceAccountWrite: true,
+		ActionOrgUnitRead:         true,
+		ActionOrgUnitWrite:        true,
+		ActionIdPRead:             true,
+		ActionIdPWrite:            true,
+		ActionSCIMTokenRead:       true,
+		ActionSCIMTokenWrite:      true,
+		ActionWIFPolicyRead:       true,
+		ActionWIFPolicyWrite:      true,
 	},
 	RoleTeamAdmin: {
 		ActionSessionSelf:        true,
@@ -282,6 +326,11 @@ var rolePermissions = map[string]map[Action]bool{
 		ActionWebhookWrite:       true,
 		ActionKillSwitchTrigger:  true,
 		ActionPlaygroundCreate:   true,
+		ActionTokenRead:          true,
+		ActionOrgUnitRead:        true,
+		ActionIdPRead:            true,
+		ActionSCIMTokenRead:      true,
+		ActionWIFPolicyRead:      true,
 	},
 	RoleSecurityReviewer: {
 		ActionSessionSelf:        true,
@@ -308,6 +357,13 @@ var rolePermissions = map[string]map[Action]bool{
 		ActionWebhookRead:        true,
 		ActionAuditReadVerify:    true,
 		ActionKillSwitchTrigger:  true,
+		ActionTokenRead:          true,
+		ActionServiceAccountRead: true,
+		ActionEnterpriseRead:     true,
+		ActionOrgUnitRead:        true,
+		ActionIdPRead:            true,
+		ActionSCIMTokenRead:      true,
+		ActionWIFPolicyRead:      true,
 	},
 	RoleFinOpsViewer: {
 		// Strictly read-only across telemetry, models, routes, policies & budgets;

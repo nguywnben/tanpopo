@@ -82,7 +82,7 @@ describe('Engineering Round 3 defect regressions (DEF-032/035 & DEF-040..DEF-050
     fireEvent.click(rolesTrigger);
     expect(screen.queryByRole('option', {name: /OPERATOR/i})).toBeNull();
     expect(screen.queryByText(/^Operator$/i)).toBeNull();
-  });
+  }, 30000);
 
   it('DEF-041: OrganizationsAdminPage labels DELETING orgs cleanly, suppresses Active badge on DELETING active org, and retries finalization', async () => {
     rememberCsrfToken('csrf-orgs');

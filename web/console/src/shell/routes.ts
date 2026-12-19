@@ -105,7 +105,7 @@ export const navigationGroups: NavigationGroup[] = [
     routes: [
       {
         path: '/access/virtual-keys',
-        aliases: ['/access/members', '/access/roles'],
+        aliases: ['/access/members', '/access/roles', '/access/federation'],
         label: 'Access & Keys',
         labelKey: 'nav.route.access',
         roles: everyRole,

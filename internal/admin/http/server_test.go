@@ -62,6 +62,13 @@ type adminTestHarness struct {
 
 func newAdminTestHarness(t *testing.T) *adminTestHarness {
 	t.Helper()
+	return newAdminTestHarnessKeyed(t, nil)
+}
+
+// newAdminTestHarnessKeyed is newAdminTestHarness with an optional login
+// HMAC key (enables MFA sealing + O(1) login directory paths in tests).
+func newAdminTestHarnessKeyed(t *testing.T, loginHMACKey []byte) *adminTestHarness {
+	t.Helper()
 	ctx := context.Background()
 	dir := t.TempDir()
 	fk := clock.NewFakeClock(clock.DefaultFakeStart())
@@ -126,10 +133,11 @@ func newAdminTestHarness(t *testing.T) *adminTestHarness {
 
 	argonParams := auth.Argon2Params{Time: 1, MemoryKiB: 1024, Threads: 1, KeyLen: 32}
 	authSvc, err := auth.NewLocalService(auth.ServiceConfig{
-		DB:        st.RawDB(),
-		NowMs:     nowFn,
-		Argon2:    argonParams,
-		AuditSink: auditLog,
+		DB:           st.RawDB(),
+		NowMs:        nowFn,
+		Argon2:       argonParams,
+		AuditSink:    auditLog,
+		LoginHMACKey: loginHMACKey,
 	})
 	if err != nil {
 		t.Fatalf("auth.NewLocalService: %v", err)
@@ -334,7 +342,7 @@ func findCookie(t *testing.T, cookies []*http.Cookie, name string) *http.Cookie 
 
 func mustVKeyCreateParams(orgID, projID, envID, actorID, name string) vkey.CreateParams {
 	return vkey.CreateParams{
-		OrgID:            orgID,
+		AllowedPlanes: "PROVIDER", OrgID: orgID,
 		ProjectID:        projID,
 		EnvID:            envID,
 		OwnerPrincipalID: &actorID,
@@ -402,6 +410,12 @@ func TestAllAdminRoutesHaveExplicitPermission(t *testing.T) {
 		"POST /admin/v1/auth/enroll":        true,
 		"GET /admin/v1/auth/oidc/start":     true,
 		"GET /admin/v1/auth/oidc/callback":  true,
+		// TP-IMP-0060: tenant-namespaced SAML SSO endpoints are public by
+		// design (unauthenticated SP login/ACS/metadata; assertion
+		// verification + InResponseTo state correlation run in-handler).
+		"GET /admin/v1/auth/saml/{orgSlug}/{idpSlug}/login":    true,
+		"POST /admin/v1/auth/saml/{orgSlug}/{idpSlug}/acs":     true,
+		"GET /admin/v1/auth/saml/{orgSlug}/{idpSlug}/metadata": true,
 	}
 
 	routes := h.srv.Routes()
@@ -575,7 +589,7 @@ func TestAC1BootstrapProvisioningAuditAndSnapshotImmediateAuth(t *testing.T) {
 		t.Fatalf("unexpected authenticated key scope: %+v", authVK)
 	}
 
-	cookie := findCookie(t, recComplete.Result().Cookies(), "__Host-tanpopo_admin_session")
+	cookie := findCookie(t, recComplete.Result().Cookies(), "__Host-tanpopo_session")
 
 	// Provision another Project, Environment, and Virtual Key.
 	recProj := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/projects", cookie, boot.CSRFToken, "", map[string]any{
@@ -599,10 +613,11 @@ func TestAC1BootstrapProvisioningAuditAndSnapshotImmediateAuth(t *testing.T) {
 	mustDecodeJSON(t, recEnv.Body.Bytes(), &env)
 
 	recKey := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/projects/"+proj.ID+"/virtual-keys", cookie, boot.CSRFToken, "", map[string]any{
-		"name":       "payments-gateway",
-		"project_id": proj.ID,
-		"env_id":     env.ID,
-		"rpm_limit":  120,
+		"allowed_planes": []string{"PROVIDER"},
+		"name":           "payments-gateway",
+		"project_id":     proj.ID,
+		"env_id":         env.ID,
+		"rpm_limit":      120,
 	})
 	if recKey.Code != http.StatusCreated {
 		t.Fatalf("POST /virtual-keys status=%d body=%s", recKey.Code, recKey.Body.String())
@@ -651,16 +666,17 @@ func TestAC2CursorPaginationDeterminism125KeysConcurrentInsert(t *testing.T) {
 	}
 	var boot bootstrapCompleteResponse
 	mustDecodeJSON(t, recBoot.Body.Bytes(), &boot)
-	cookie := findCookie(t, recBoot.Result().Cookies(), "__Host-tanpopo_admin_session")
+	cookie := findCookie(t, recBoot.Result().Cookies(), "__Host-tanpopo_session")
 
 	// Seed 125 Virtual Keys advancing FakeClock slightly so timestamps/IDs order cleanly.
 	preExisting := make(map[string]bool, 125)
 	for i := 0; i < 125; i++ {
 		h.fk.Advance(10 * time.Millisecond)
 		rec := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/virtual-keys", cookie, boot.CSRFToken, "", map[string]any{
-			"name":       fmt.Sprintf("key-%03d", i),
-			"project_id": boot.ProjectID,
-			"env_id":     boot.EnvID,
+			"allowed_planes": []string{"PROVIDER"},
+			"name":           fmt.Sprintf("key-%03d", i),
+			"project_id":     boot.ProjectID,
+			"env_id":         boot.EnvID,
 		})
 		if rec.Code != http.StatusCreated {
 			t.Fatalf("create key %d failed: %d %s", i, rec.Code, rec.Body.String())
@@ -684,9 +700,10 @@ func TestAC2CursorPaginationDeterminism125KeysConcurrentInsert(t *testing.T) {
 	// Concurrent insert into page 1 while iterating!
 	h.fk.Advance(10 * time.Millisecond)
 	recConcurrent := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/virtual-keys", cookie, boot.CSRFToken, "", map[string]any{
-		"name":       "concurrent-page1-insert",
-		"project_id": boot.ProjectID,
-		"env_id":     boot.EnvID,
+		"allowed_planes": []string{"PROVIDER"},
+		"name":           "concurrent-page1-insert",
+		"project_id":     boot.ProjectID,
+		"env_id":         boot.EnvID,
 	})
 	if recConcurrent.Code != http.StatusCreated {
 		t.Fatalf("concurrent insert failed: %d %s", recConcurrent.Code, recConcurrent.Body.String())
@@ -770,7 +787,7 @@ func TestNEG1PlaneIsolationCSRFSpoofingAndCrossTenant(t *testing.T) {
 	}
 	var bootA bootstrapCompleteResponse
 	mustDecodeJSON(t, recBoot.Body.Bytes(), &bootA)
-	cookieA := findCookie(t, recBoot.Result().Cookies(), "__Host-tanpopo_admin_session")
+	cookieA := findCookie(t, recBoot.Result().Cookies(), "__Host-tanpopo_session")
 
 	// Provision Org B + Owner B directly in storage/auth.
 	orgB, err := h.st.Tenancy().CreateOrganization(ctx, port.CreateOrgParams{Slug: "org-b", DisplayName: "Org B"})
@@ -833,7 +850,8 @@ func TestNEG1PlaneIsolationCSRFSpoofingAndCrossTenant(t *testing.T) {
 	}
 
 	// AUTH-03: Missing X-CSRF-Token or bad Origin returns 403 csrf_validation_failed.
-	recNoCSRF := h.doRaw(t, http.MethodPost, "/admin/v1/projects", map[string]any{"slug": "x", "name": "X"}, map[string]string{
+	recNoCSRF := h.doRaw(t, http.MethodPost, "/admin/v1/projects", map[string]any{
+		"allowed_planes": []string{"PROVIDER"}, "slug": "x", "name": "X"}, map[string]string{
 		"Origin": "https://control.tanpopo.local",
 	}, []*http.Cookie{cookieA})
 	if recNoCSRF.Code != http.StatusForbidden {
@@ -923,12 +941,13 @@ func TestNEG2OptimisticLockingETag428And409(t *testing.T) {
 	})
 	var boot bootstrapCompleteResponse
 	mustDecodeJSON(t, recBoot.Body.Bytes(), &boot)
-	cookie := findCookie(t, recBoot.Result().Cookies(), "__Host-tanpopo_admin_session")
+	cookie := findCookie(t, recBoot.Result().Cookies(), "__Host-tanpopo_session")
 
 	recCreate := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/virtual-keys", cookie, boot.CSRFToken, "", map[string]any{
-		"name":       "occ-key",
-		"project_id": boot.ProjectID,
-		"env_id":     boot.EnvID,
+		"allowed_planes": []string{"PROVIDER"},
+		"name":           "occ-key",
+		"project_id":     boot.ProjectID,
+		"env_id":         boot.EnvID,
 	})
 	if recCreate.Code != http.StatusCreated {
 		t.Fatalf("create key: %d", recCreate.Code)
@@ -941,14 +960,16 @@ func TestNEG2OptimisticLockingETag428And409(t *testing.T) {
 	mustDecodeJSON(t, recCreate.Body.Bytes(), &vk)
 
 	// Missing If-Match -> 428 precondition_required.
-	rec428 := h.doAuthedCookie(t, http.MethodPatch, "/admin/v1/virtual-keys/"+vk.ID, cookie, boot.CSRFToken, "", map[string]any{"name": "no-if-match"})
+	rec428 := h.doAuthedCookie(t, http.MethodPatch, "/admin/v1/virtual-keys/"+vk.ID, cookie, boot.CSRFToken, "", map[string]any{
+		"allowed_planes": []string{"PROVIDER"}, "name": "no-if-match"})
 	if rec428.Code != http.StatusPreconditionRequired {
 		t.Fatalf("expected 428, got %d", rec428.Code)
 	}
 
 	// Wildcard / weak If-Match -> 400 invalid_if_match.
 	for _, bad := range []string{"*", `W/"v1"`, "v1"} {
-		rec400 := h.doAuthedCookie(t, http.MethodPatch, "/admin/v1/virtual-keys/"+vk.ID, cookie, boot.CSRFToken, bad, map[string]any{"name": "bad"})
+		rec400 := h.doAuthedCookie(t, http.MethodPatch, "/admin/v1/virtual-keys/"+vk.ID, cookie, boot.CSRFToken, bad, map[string]any{
+			"allowed_planes": []string{"PROVIDER"}, "name": "bad"})
 		if rec400.Code != http.StatusBadRequest {
 			t.Fatalf("expected 400 for If-Match=%q, got %d", bad, rec400.Code)
 		}
@@ -956,8 +977,9 @@ func TestNEG2OptimisticLockingETag428And409(t *testing.T) {
 
 	// First writer succeeds ("v1" -> "v2").
 	recW1 := h.doAuthedCookie(t, http.MethodPatch, "/admin/v1/virtual-keys/"+vk.ID, cookie, boot.CSRFToken, `"v1"`, map[string]any{
-		"name":      "occ-key-updated",
-		"rpm_limit": 250,
+		"allowed_planes": []string{"PROVIDER"},
+		"name":           "occ-key-updated",
+		"rpm_limit":      250,
 	})
 	if recW1.Code != http.StatusOK || recW1.Header().Get("ETag") != `"v2"` {
 		t.Fatalf("first writer failed: code=%d etag=%q body=%s", recW1.Code, recW1.Header().Get("ETag"), recW1.Body.String())
@@ -965,7 +987,8 @@ func TestNEG2OptimisticLockingETag428And409(t *testing.T) {
 
 	// Concurrent second writer still holding "v1" receives 409 optimistic_lock_conflict + current_resource + ETag "v2".
 	recW2 := h.doAuthedCookie(t, http.MethodPatch, "/admin/v1/virtual-keys/"+vk.ID, cookie, boot.CSRFToken, `"v1"`, map[string]any{
-		"name": "stale-overwrite",
+		"allowed_planes": []string{"PROVIDER"},
+		"name":           "stale-overwrite",
 	})
 	if recW2.Code != http.StatusConflict {
 		t.Fatalf("expected 409 conflict, got %d body=%s", recW2.Code, recW2.Body.String())
@@ -1051,13 +1074,14 @@ func TestVirtualKeyShowOnceCanaryRotateRevokeFromQuotaPausedAndLogout(t *testing
 	})
 	var boot bootstrapCompleteResponse
 	mustDecodeJSON(t, recBoot.Body.Bytes(), &boot)
-	cookie := findCookie(t, recBoot.Result().Cookies(), "__Host-tanpopo_admin_session")
+	cookie := findCookie(t, recBoot.Result().Cookies(), "__Host-tanpopo_session")
 
 	// Create Virtual Key -> returns secret_key once.
 	recCreate := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/projects/"+boot.ProjectID+"/virtual-keys", cookie, boot.CSRFToken, "", map[string]any{
-		"name":       "show-once-key",
-		"project_id": boot.ProjectID,
-		"env_id":     boot.EnvID,
+		"allowed_planes": []string{"PROVIDER"},
+		"name":           "show-once-key",
+		"project_id":     boot.ProjectID,
+		"env_id":         boot.EnvID,
 	})
 	if recCreate.Code != http.StatusCreated {
 		t.Fatalf("create failed: %d", recCreate.Code)
@@ -1115,7 +1139,7 @@ func TestVirtualKeyShowOnceCanaryRotateRevokeFromQuotaPausedAndLogout(t *testing
 
 	// Create an ephemeral playground key owned by caller and verify POST /auth/logout revokes it cleanly.
 	pgKey, err := h.vkeys.Create(ctx, vkey.CreateParams{
-		OrgID:            boot.OrgID,
+		AllowedPlanes: "PROVIDER", OrgID: boot.OrgID,
 		ProjectID:        boot.ProjectID,
 		EnvID:            boot.EnvID,
 		OwnerPrincipalID: &boot.OwnerPrincipalID,
@@ -1151,7 +1175,7 @@ func TestSixRoleRBACMatrixAndAntiSelfEscalation(t *testing.T) {
 	})
 	var boot bootstrapCompleteResponse
 	mustDecodeJSON(t, recBoot.Body.Bytes(), &boot)
-	ownerCookie := findCookie(t, recBoot.Result().Cookies(), "__Host-tanpopo_admin_session")
+	ownerCookie := findCookie(t, recBoot.Result().Cookies(), "__Host-tanpopo_session")
 
 	// Create a second project to test TeamAdmin project isolation.
 	recP2 := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/projects", ownerCookie, boot.CSRFToken, "", map[string]any{
@@ -1205,7 +1229,8 @@ func TestSixRoleRBACMatrixAndAntiSelfEscalation(t *testing.T) {
 	if rec := h.doBearer(t, http.MethodGet, "/admin/v1/members", "tok_sec", "", nil); rec.Code != http.StatusOK {
 		t.Fatalf("expected 200 for SECURITY_REVIEWER listing members, got %d", rec.Code)
 	}
-	if rec := h.doBearer(t, http.MethodPost, "/admin/v1/projects", "tok_sec", "", map[string]any{"slug": "x", "name": "X"}); rec.Code != http.StatusForbidden {
+	if rec := h.doBearer(t, http.MethodPost, "/admin/v1/projects", "tok_sec", "", map[string]any{
+		"allowed_planes": []string{"PROVIDER"}, "slug": "x", "name": "X"}); rec.Code != http.StatusForbidden {
 		t.Fatalf("expected 403 for SECURITY_REVIEWER creating project, got %d", rec.Code)
 	}
 
@@ -1305,7 +1330,7 @@ func TestOrganizationAndProjectCryptoShreddingCascadeAndCleanup(t *testing.T) {
 	}
 	var boot bootstrapCompleteResponse
 	mustDecodeJSON(t, recBoot.Body.Bytes(), &boot)
-	ownerCookie := findCookie(t, recBoot.Result().Cookies(), "__Host-tanpopo_admin_session")
+	ownerCookie := findCookie(t, recBoot.Result().Cookies(), "__Host-tanpopo_session")
 
 	// Seal a Project-scoped secret so Project crypto-shredding can prove unseal failure afterwards.
 	projSecret, err := h.vault.SealSecret(ctx, vault.SealSecretParams{
@@ -1410,7 +1435,7 @@ func TestRBACEscalationAndCrossProjectMemberIsolation(t *testing.T) {
 	}
 	var boot bootstrapCompleteResponse
 	mustDecodeJSON(t, recBoot.Body.Bytes(), &boot)
-	ownerCookie := findCookie(t, recBoot.Result().Cookies(), "__Host-tanpopo_admin_session")
+	ownerCookie := findCookie(t, recBoot.Result().Cookies(), "__Host-tanpopo_session")
 
 	// Create second project P2.
 	recP2 := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/projects", ownerCookie, boot.CSRFToken, "", map[string]any{
@@ -1677,7 +1702,7 @@ func TestBootstrapSecurityAndPreflightOrder(t *testing.T) {
 		t.Fatalf("expected 422 when secret_value sent without Vault, got %d body=%s", recNoVault.Code, recNoVault.Body.String())
 	}
 	for _, c := range recNoVault.Result().Cookies() {
-		if c.Name == "__Host-tanpopo_admin_session" {
+		if c.Name == "__Host-tanpopo_session" {
 			t.Fatalf("session cookie must NOT be set on failed bootstrap")
 		}
 	}
@@ -1784,7 +1809,7 @@ func TestSSRFAndPlaneAndETagHardening(t *testing.T) {
 	}
 	var boot bootstrapCompleteResponse
 	mustDecodeJSON(t, recBoot.Body.Bytes(), &boot)
-	cookie := findCookie(t, recBoot.Result().Cookies(), "__Host-tanpopo_admin_session")
+	cookie := findCookie(t, recBoot.Result().Cookies(), "__Host-tanpopo_session")
 
 	// 3) Multiple Authorization headers mixing Admin token + Data Plane vk_tp_ token -> 401 invalid_credential_plane.
 	h.registerBearerToken("tp_adm_valid_for_multi", &rbac.Actor{
@@ -1809,9 +1834,10 @@ func TestSSRFAndPlaneAndETagHardening(t *testing.T) {
 
 	// 4) Signed If-Match ("v+1" / "v-1") rejected with 400 invalid_if_match.
 	recVKForETag := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/projects/"+boot.ProjectID+"/virtual-keys", cookie, boot.CSRFToken, "", map[string]any{
-		"name":       "etag-check-key",
-		"project_id": boot.ProjectID,
-		"env_id":     boot.EnvID,
+		"allowed_planes": []string{"PROVIDER"},
+		"name":           "etag-check-key",
+		"project_id":     boot.ProjectID,
+		"env_id":         boot.EnvID,
 	})
 	if recVKForETag.Code != http.StatusCreated {
 		t.Fatalf("create key for ETag test failed: %d body=%s", recVKForETag.Code, recVKForETag.Body.String())
@@ -1820,7 +1846,8 @@ func TestSSRFAndPlaneAndETagHardening(t *testing.T) {
 	mustDecodeJSON(t, recVKForETag.Body.Bytes(), &vkETag)
 	for _, badETag := range []string{`"v+1"`, `"v-1"`, `"v0"`, `v1`} {
 		recETag := h.doAuthedCookie(t, http.MethodPatch, "/admin/v1/virtual-keys/"+vkETag.ID, cookie, boot.CSRFToken, badETag, map[string]any{
-			"name": "Renamed",
+			"allowed_planes": []string{"PROVIDER"},
+			"name":           "Renamed",
 		})
 		if recETag.Code != http.StatusBadRequest {
 			t.Fatalf("If-Match %s expected 400, got %d body=%s", badETag, recETag.Code, recETag.Body.String())
@@ -1871,7 +1898,7 @@ func TestOCCShredSafetyBudgetCeilingAndPagination(t *testing.T) {
 	}
 	var boot bootstrapCompleteResponse
 	mustDecodeJSON(t, recBoot.Body.Bytes(), &boot)
-	cookie := findCookie(t, recBoot.Result().Cookies(), "__Host-tanpopo_admin_session")
+	cookie := findCookie(t, recBoot.Result().Cookies(), "__Host-tanpopo_session")
 
 	// Seal a project secret so we can prove DEK stays intact after stale 409 DELETE.
 	projSecret, err := h.vault.SealSecret(ctx, vault.SealSecretParams{
@@ -1923,6 +1950,7 @@ func TestOCCShredSafetyBudgetCeilingAndPagination(t *testing.T) {
 
 	// POST /virtual-keys with budget_ceiling_micros persists a VIRTUAL_KEY MONTHLY ledger row.
 	recVK := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/projects/"+boot.ProjectID+"/virtual-keys", cookie, boot.CSRFToken, "", map[string]any{
+		"allowed_planes":        []string{"PROVIDER"},
 		"name":                  "budgeted-key",
 		"project_id":            boot.ProjectID,
 		"env_id":                boot.EnvID,
@@ -2072,9 +2100,10 @@ func TestOCCShredSafetyBudgetCeilingAndPagination(t *testing.T) {
 	}
 
 	recSyncCreate := doBroken(http.MethodPost, "/admin/v1/projects/"+boot.ProjectID+"/virtual-keys", "", map[string]any{
-		"name":       "sync-pending-key",
-		"project_id": boot.ProjectID,
-		"env_id":     boot.EnvID,
+		"allowed_planes": []string{"PROVIDER"},
+		"name":           "sync-pending-key",
+		"project_id":     boot.ProjectID,
+		"env_id":         boot.EnvID,
 	})
 	if recSyncCreate.Code != http.StatusCreated || recSyncCreate.Header().Get("X-Tanpopo-Snapshot-Sync") != "pending" {
 		t.Fatalf("expected 201 + X-Tanpopo-Snapshot-Sync: pending on create, got %d hdr=%q body=%s",
@@ -2086,7 +2115,8 @@ func TestOCCShredSafetyBudgetCeilingAndPagination(t *testing.T) {
 		t.Fatalf("expected SecretKey preserved on ErrSnapshotSyncFailed, got %q", syncVK.SecretKey)
 	}
 
-	recSyncPatch := doBroken(http.MethodPatch, "/admin/v1/virtual-keys/"+syncVK.ID, `"v1"`, map[string]any{"name": "sync-pending-v2"})
+	recSyncPatch := doBroken(http.MethodPatch, "/admin/v1/virtual-keys/"+syncVK.ID, `"v1"`, map[string]any{
+		"allowed_planes": []string{"PROVIDER"}, "name": "sync-pending-v2"})
 	if recSyncPatch.Code != http.StatusOK || recSyncPatch.Header().Get("X-Tanpopo-Snapshot-Sync") != "pending" {
 		t.Fatalf("expected 200 + pending header on PATCH, got %d hdr=%q", recSyncPatch.Code, recSyncPatch.Header().Get("X-Tanpopo-Snapshot-Sync"))
 	}
@@ -2175,7 +2205,7 @@ func TestAdminRemediationRegressionSuite(t *testing.T) {
 	}
 	var boot bootstrapCompleteResponse
 	mustDecodeJSON(t, recBoot.Body.Bytes(), &boot)
-	ownerCookie := findCookie(t, recBoot.Result().Cookies(), "__Host-tanpopo_admin_session")
+	ownerCookie := findCookie(t, recBoot.Result().Cookies(), "__Host-tanpopo_session")
 
 	// 2) Content-Type 415 enforcement on public & authenticated JSON endpoints.
 	reqPlainLogin := httptest.NewRequest(http.MethodPost, "https://control.tanpopo.local/admin/v1/auth/login", strings.NewReader(`{"email":"a@b.c","password":"x"}`))
@@ -2243,9 +2273,10 @@ func TestAdminRemediationRegressionSuite(t *testing.T) {
 	mustDecodeJSON(t, recEnv2.Body.Bytes(), &env2)
 
 	recOpVK := h.doBearer(t, http.MethodPost, "/admin/v1/virtual-keys?org_id="+org2.ID, "tok_dup_1", "", map[string]any{
-		"name":       "operator-provisioned-key",
-		"project_id": proj2.ID,
-		"env_id":     env2.ID,
+		"allowed_planes": []string{"PROVIDER"},
+		"name":           "operator-provisioned-key",
+		"project_id":     proj2.ID,
+		"env_id":         env2.ID,
 	})
 	if recOpVK.Code != http.StatusCreated {
 		t.Fatalf("OPERATOR POST /virtual-keys?org_id= failed: %d body=%s", recOpVK.Code, recOpVK.Body.String())
@@ -2423,7 +2454,8 @@ func TestAdminRemediationRegressionSuite(t *testing.T) {
 		{http.MethodPost, "/admin/v1/projects?org_id=" + org2.ID, map[string]any{"slug": "new-p", "name": "New P"}},
 		{http.MethodPost, "/admin/v1/projects/" + proj2.ID + "/environments?org_id=" + org2.ID, map[string]any{"slug": "staging", "name": "Staging"}},
 		{http.MethodPost, "/admin/v1/members?org_id=" + org2.ID, map[string]any{"email": "blocked@example.test", "roles": []string{"DEVELOPER"}, "project_ids": []string{proj2.ID}}},
-		{http.MethodPost, "/admin/v1/virtual-keys?org_id=" + org2.ID, map[string]any{"name": "blocked-key", "project_id": proj2.ID, "env_id": env2.ID}},
+		{http.MethodPost, "/admin/v1/virtual-keys?org_id=" + org2.ID, map[string]any{
+			"allowed_planes": []string{"PROVIDER"}, "name": "blocked-key", "project_id": proj2.ID, "env_id": env2.ID}},
 	} {
 		rec := h.doBearer(t, tc.method, tc.path, "tok_dup_1", "", tc.body)
 		if rec.Code != http.StatusConflict {

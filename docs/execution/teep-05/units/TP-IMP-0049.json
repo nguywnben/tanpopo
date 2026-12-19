@@ -1,0 +1,62 @@
+{
+  "schema": "tanpopo/teep05-unit-state-v2",
+  "oracle_planning_sha": "57b20aaa57233522eea63be796d2314323629c66",
+  "unit_id": "TP-IMP-0049",
+  "wave": "W0",
+  "title": "Tier-0 Zero-Dependency Primitives: Uint128Pico / Int128Pico / SubPicoAccumulator Fixed-Point Kernel (ADR-CAND-08), Shared RFC 8785 JCS Canonicalizer & Extended UUIDv7 Registry",
+  "authorized_scope": true,
+  "authorized_by_dec": "DEC-105",
+  "owner_role": "Software Engineer",
+  "owner_agent_id": "4e5d6e08-6e28-4c49-b17a-c10a8b58fb96",
+  "secondary_roles": [],
+  "size": "M",
+  "review_tier": "REQUIRES_STRONG_REVIEW",
+  "effective_review_tier": "REQUIRES_STRONG_REVIEW",
+  "required_review_roles": [
+    "Code Reviewer",
+    "Security Auditor"
+  ],
+  "is_wave_exit_gate": false,
+  "dependencies": [
+    "TP-IMP-0048"
+  ],
+  "lifecycle_state": "TECHNICALLY_ACCEPTED_DELEGATED",
+  "attempt": 1,
+  "multica_issue_key": null,
+  "multica_issue_id": null,
+  "slice_branch": null,
+  "slice_pr_number": null,
+  "starting_checkpoint_sha": "e4435ce1b317dce10d343a0de8af9c223f7334e7",
+  "implementation_sha": "9231070568247d5d077421db0053d27481450f57",
+  "qualified_sha": "9231070568247d5d077421db0053d27481450f57",
+  "implementer_agent_id": "4e5d6e08-6e28-4c49-b17a-c10a8b58fb96",
+  "writer_grant_id": "grant-TP-IMP-0049-W0",
+  "verification_status": "PASS",
+  "verification_evidence": [
+    {
+      "kind": "QA_VERIFICATION",
+      "verdict": "PASS",
+      "reviewed_sha": "9231070568247d5d077421db0053d27481450f57",
+      "reviewer_agent_id": "68a835d6-e39f-4869-8190-bf9146aea8a0",
+      "multica_issue_key": "PAND-84",
+      "multica_comment_id": "01a2705c-a5bf-70c6-a691-9e63728b6eb6",
+      "verdict_sha256": "76ee2de51912864861711ab0848af90713084eebb462d6d934a62220d7b62ed6"
+    }
+  ],
+  "independent_review_ids": [
+    "REV-TP-IMP-0049-CR",
+    "REV-TP-IMP-0049-SA"
+  ],
+  "path_refinements": [],
+  "migration_refinements": [],
+  "blocker_or_failure": null,
+  "acceptance_authority": "DELEGATED_ENGINEERING_TEAM_DEC_105",
+  "accepted_by_role": "Tech Lead",
+  "accepted_comment_id": "01a27061-0556-729d-9c85-5bbc4173f472",
+  "founder_final_acceptance": false,
+  "w6_production_runtime_certified": false,
+  "feature_count": 0,
+  "ac_count": 0,
+  "ctv_count": 10,
+  "obligation_count": 1
+}

@@ -1,0 +1,182 @@
+{
+  "schema": "tanpopo/teep05-program-state-v2",
+  "workflow_mode": "NATIVE_MULTICA_PARALLEL_SLICES_DEC_106",
+  "governing_decisions": {
+    "repository_workflow": "DEC-099",
+    "teep_01_03_ratification": "DEC-100",
+    "scoped_security_maintenance": "DEC-101",
+    "teep_04_formal_acceptance": "DEC-102",
+    "teep_05_planning_authorization": "DEC-103",
+    "teep_05_formal_acceptance": "DEC-104",
+    "active_w0_w5_implementation_authorization": "DEC-105",
+    "native_multica_parallel_workflow": "DEC-106"
+  },
+  "authorizing_issue": {
+    "identifier": "PAND-84",
+    "id": "01a26f2c-8d66-7bb1-b996-9fc090440347",
+    "predecessor_issue": "PAND-69",
+    "predecessor_id": "01a26e2f-15e8-7946-97ab-4e1bfb04ca76"
+  },
+  "immutable_anchors": {
+    "dec_099_main_anchor_sha": "032e7d5d742134833abd0eb85aa262da8ea39d69",
+    "rc9_baseline_sha": "ac9ae87a68f095203de82968ac5d08729e33a531",
+    "teep_04_audited_sha": "cc6bedb7a0d2eeba61d57634fcb77a0e0081407c",
+    "teep_04_accepted_merge_sha": "784a0c8e6f98ce467b1d809bec3e9aad6a0d2207",
+    "teep_05_accepted_planning_sha": "6d13799b74c9114ccf7dd3fe3fc97cfa1f2acce0",
+    "teep_05_accepted_merge_sha": "57b20aaa57233522eea63be796d2314323629c66",
+    "teep_05_integration_pr": 54,
+    "pre_dec_106_anchor_sha": "26dfadab2edca19ee65af97b38da2e613202bad8"
+  },
+  "program_phase": "ACTIVE_IMPLEMENTATION_W0_W5",
+  "authorized_unit_range": {
+    "first": "TP-IMP-0048",
+    "last": "TP-IMP-0107",
+    "count": 60
+  },
+  "excluded_unit_range": {
+    "first": "TP-IMP-0108",
+    "last": "TP-IMP-0114",
+    "count": 7
+  },
+  "lifecycle_transition_gate": {
+    "status": "QUALIFIED",
+    "transition_sha": "4c4a74fc13abef9e50f44754f500cc67f7a2c55e",
+    "code_reviewer_review_id": "REV-S3-CR",
+    "security_auditor_review_id": "REV-S3-SA",
+    "qualified_at_utc": "2026-12-13T13:34:06Z",
+    "qualified_by": "Tech Lead"
+  },
+  "cumulative_integration_pr": {
+    "number": 55,
+    "url": "https://github.com/nguywnben/tanpopo/pull/55",
+    "base_branch": "main",
+    "head_branch": "develop",
+    "auto_merge": false,
+    "merged": false
+  },
+  "boundaries": {
+    "visual_identity_locked": false,
+    "gate_rel_07": "BLOCKED",
+    "w5b_started": false,
+    "w6_started": false,
+    "tags_count": 0,
+    "founder_final_acceptance_granted": false
+  },
+  "verification_coverage_invariants": {
+    "authorized_features_total": 153,
+    "authorized_ac_total": 480,
+    "authorized_ctv_implementing_total": 61,
+    "ac_w6_enterprise_certified": 0,
+    "ctv_w6_enterprise_certified": 0,
+    "epistemic_note": "Live unit/integration/wave-gate progress counters and wave statuses are deterministically derived by validate_active_implementation.py from docs/execution/teep-05/units/*.json; ac_w6_enterprise_certified and ctv_w6_enterprise_certified MUST remain strict int 0 until Wave W6 under separate Founder authorization."
+  },
+  "waves": {
+    "W0": {
+      "wave_id": "W0",
+      "title": "Foundational Safety, Hardened 5-Role PG16 FORCE RLS, Uint128Pico Kernel, TDS Facade & Canonical .tpkg Packaging",
+      "authorized_scope": true,
+      "authorized_by_dec": "DEC-105",
+      "depends_on_waves": [],
+      "exit_gate_unit": "TP-IMP-0058",
+      "unit_count": 11,
+      "feature_count": 7
+    },
+    "W1": {
+      "wave_id": "W1",
+      "title": "Protocol Fidelity, Enterprise IAM/SSO/SCIM/ABAC, Routing & Epoch-Fenced Evidence-Gated FinOps Leases",
+      "authorized_scope": true,
+      "authorized_by_dec": "DEC-105",
+      "depends_on_waves": [
+        "W0"
+      ],
+      "exit_gate_unit": "TP-IMP-0074",
+      "unit_count": 16,
+      "feature_count": 55
+    },
+    "W2": {
+      "wave_id": "W2",
+      "title": "Pre-Egress Guardrails, Staged Files/Batch, Realtime/Media, HPKE Debugging & 5D Scoped WORM",
+      "authorized_scope": true,
+      "authorized_by_dec": "DEC-105",
+      "depends_on_waves": [
+        "W1"
+      ],
+      "exit_gate_unit": "TP-IMP-0084",
+      "unit_count": 10,
+      "feature_count": 27
+    },
+    "W3": {
+      "wave_id": "W3",
+      "title": "Polyglot (Go/Rust/TS) Extension Host, tanpopo.ui.v1 Declarative UI, Marketplace, Notifications & DX",
+      "authorized_scope": true,
+      "authorized_by_dec": "DEC-105",
+      "depends_on_waves": [
+        "W1"
+      ],
+      "exit_gate_unit": "TP-IMP-0094",
+      "unit_count": 10,
+      "feature_count": 24
+    },
+    "W4": {
+      "wave_id": "W4",
+      "title": "Dual-Stack MCP (2025 + 2026-07-28), Official LF A2A v1.0.0, Prompts, Native Evals & Governed RAG",
+      "authorized_scope": true,
+      "authorized_by_dec": "DEC-105",
+      "depends_on_waves": [
+        "W2",
+        "W3"
+      ],
+      "exit_gate_unit": "TP-IMP-0101",
+      "unit_count": 7,
+      "feature_count": 23
+    },
+    "W5": {
+      "wave_id": "W5",
+      "title": "Revisions, GitOps/IaC, Solution Packs, What-If, Blast-Radius, Chaos, Sovereign Cells & Fleet",
+      "authorized_scope": true,
+      "authorized_by_dec": "DEC-105",
+      "depends_on_waves": [
+        "W2",
+        "W3",
+        "W4"
+      ],
+      "exit_gate_unit": "TP-IMP-0107",
+      "unit_count": 6,
+      "feature_count": 17
+    },
+    "W5B": {
+      "wave_id": "W5B",
+      "title": "First-Party Tanpopo Design System (TDS) Native Cutover & Astryx Removal (Post-Core Google Stitch Visual Lock)",
+      "authorized_scope": false,
+      "authorized_by_dec": null,
+      "depends_on_waves": [
+        "W5"
+      ],
+      "exit_gate_unit": "TP-IMP-0110",
+      "unit_count": 3,
+      "feature_count": 0
+    },
+    "W6": {
+      "wave_id": "W6",
+      "title": "End-to-End Enterprise Certification, >=4h Fuzz Soak, 3-OS/3-Browser Matrix & Pentest Readiness",
+      "authorized_scope": false,
+      "authorized_by_dec": null,
+      "depends_on_waves": [
+        "W5B"
+      ],
+      "exit_gate_unit": "TP-IMP-0114",
+      "unit_count": 4,
+      "feature_count": 0
+    }
+  },
+  "canonical_agent_ids": {
+    "Tech Lead": "60c0562b-31d3-4561-bf8a-44b626c9f97c",
+    "Product Architect": "f0093515-ad32-4515-8624-4a6c8bc2df69",
+    "Software Engineer": "4e5d6e08-6e28-4c49-b17a-c10a8b58fb96",
+    "Frontend Engineer": "9ae32403-0ea6-46f1-862d-3f00c946a103",
+    "QA & Debugger": "68a835d6-e39f-4869-8190-bf9146aea8a0",
+    "Platform & Release": "ecebccba-4009-40ec-805d-e35bb8a89616",
+    "Code Reviewer": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+    "Security Auditor": "2ca8422c-913d-41f3-a2de-22262a1b5ff7"
+  }
+}

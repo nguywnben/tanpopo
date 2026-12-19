@@ -63,7 +63,7 @@ func NewCommands(opts Options) []*cobra.Command {
 	if strings.TrimSpace(opts.LockfilePath) == "" {
 		opts.LockfilePath = filepath.Join(opts.DataRoot, "tanpopo.lock")
 	}
-	return []*cobra.Command{newBackupCommand(opts), newConfigCommand(opts), newDBCommand(opts), newUpgradeCommand(opts), newTenantCommand(opts), newVaultCommand(opts)}
+	return []*cobra.Command{newBackupCommand(opts), newConfigCommand(opts), newDBCommand(opts), newUpgradeCommand(opts), newTenantCommand(opts), newVaultCommand(opts), newOpsCommand(opts)}
 }
 
 func newConfigCommand(opts Options) *cobra.Command {

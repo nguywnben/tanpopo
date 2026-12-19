@@ -412,31 +412,50 @@ func TestDEF010_VirtualKeyA2APlaneAndRouteGrants(t *testing.T) {
 	h := newPart2TestHarness(t, 20)
 	boot, cookie := h.bootstrapOwner(t, "DEF010 VKey Org", "def010-proj")
 
-	// 1. Default Virtual Key omits allowed_planes -> defaults to ["PROVIDER"] and allowed_routes=["*"].
+	// 1. FEAT-067 / PG-012: omitted allowed_planes -> 422 allowed_planes_required
+	// (zero preselected planes; explicit selection mandatory).
+	recOmitted := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/virtual-keys", cookie, boot.CSRFToken, "", map[string]any{
+		"name":           "def010-omitted",
+		"project_id":     boot.ProjectID,
+		"env_id":         boot.EnvID,
+	})
+	if recOmitted.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("expected 422 on omitted allowed_planes, got %d body=%s", recOmitted.Code, recOmitted.Body.String())
+	}
+	if !strings.Contains(recOmitted.Body.String(), "allowed_planes_required") {
+		t.Fatalf("expected allowed_planes_required code, body=%s", recOmitted.Body.String())
+	}
 	recDef := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/virtual-keys", cookie, boot.CSRFToken, "", map[string]any{
-		"name":       "def010-default",
-		"project_id": boot.ProjectID,
-		"env_id":     boot.EnvID,
+		"name":           "def010-default",
+		"project_id":     boot.ProjectID,
+		"env_id":         boot.EnvID,
+		"allowed_planes": []string{"PROVIDER"},
 	})
 	if recDef.Code != http.StatusCreated {
-		t.Fatalf("create default vkey code=%d body=%s", recDef.Code, recDef.Body.String())
+		t.Fatalf("create explicit PROVIDER vkey code=%d body=%s", recDef.Code, recDef.Body.String())
 	}
 	var defKey virtualKeyCreatedDTO
 	mustDecodeJSON(t, recDef.Body.Bytes(), &defKey)
 	if len(defKey.AllowedPlanes) != 1 || defKey.AllowedPlanes[0] != "PROVIDER" {
-		t.Fatalf("expected default allowed_planes=[PROVIDER], got %+v", defKey.AllowedPlanes)
+		t.Fatalf("expected allowed_planes=[PROVIDER], got %+v", defKey.AllowedPlanes)
 	}
 
-	// 2. Reject empty or bogus allowed_planes cleanly (400).
-	for _, bad := range [][]string{{}, {"BOGUS_PLANE"}} {
+	// 2. Reject empty (422) or bogus (400) allowed_planes cleanly.
+	for _, tc := range []struct {
+		planes []string
+		code   int
+	}{
+		{[]string{}, http.StatusUnprocessableEntity},
+		{[]string{"BOGUS_PLANE"}, http.StatusBadRequest},
+	} {
 		recBad := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/virtual-keys", cookie, boot.CSRFToken, "", map[string]any{
 			"name":           "def010-bad",
 			"project_id":     boot.ProjectID,
 			"env_id":         boot.EnvID,
-			"allowed_planes": bad,
+			"allowed_planes": tc.planes,
 		})
-		if recBad.Code != http.StatusBadRequest {
-			t.Fatalf("expected 400 on bad allowed_planes %v, got %d body=%s", bad, recBad.Code, recBad.Body.String())
+		if recBad.Code != tc.code {
+			t.Fatalf("expected %d on bad allowed_planes %v, got %d body=%s", tc.code, tc.planes, recBad.Code, recBad.Body.String())
 		}
 	}
 
@@ -701,17 +720,19 @@ func TestDEF007_PopulatedTenantCryptoShredErasureProof(t *testing.T) {
 	}
 	mustDecodeJSON(t, recEnv.Body.Bytes(), &env)
 	recVK := h.doBearer(t, http.MethodPost, "/admin/v1/virtual-keys", targetTok, "", map[string]any{
-		"name":       "shred-vk",
-		"project_id": proj.ID,
-		"env_id":     env.ID,
+		"allowed_planes": []string{"PROVIDER"},
+		"name":           "shred-vk",
+		"project_id":     proj.ID,
+		"env_id":         env.ID,
 	})
 	if recVK.Code != http.StatusCreated {
 		t.Fatalf("POST /virtual-keys code=%d body=%s", recVK.Code, recVK.Body.String())
 	}
 	recSec := h.doBearer(t, http.MethodPost, "/admin/v1/secrets", targetTok, "", map[string]any{
-		"name":         "shred-secret",
-		"secret_kind":  "API_KEY",
-		"secret_value": "sk-def007-secret-proof-value",
+		"allowed_planes": []string{"PROVIDER"},
+		"name":           "shred-secret",
+		"secret_kind":    "API_KEY",
+		"secret_value":   "sk-def007-secret-proof-value",
 	})
 	if recSec.Code != http.StatusCreated {
 		t.Fatalf("POST /secrets code=%d body=%s", recSec.Code, recSec.Body.String())
@@ -785,9 +806,10 @@ func TestDEF037_VirtualKeyCreatedAuditVocabularyAndFilter(t *testing.T) {
 	boot, ownerCookie := h.bootstrapOwner(t, "DEF037 Vocab Org", "def037-proj")
 
 	recVK := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/virtual-keys", ownerCookie, boot.CSRFToken, "", map[string]any{
-		"name":       "def037-key",
-		"project_id": boot.ProjectID,
-		"env_id":     boot.EnvID,
+		"allowed_planes": []string{"PROVIDER"},
+		"name":           "def037-key",
+		"project_id":     boot.ProjectID,
+		"env_id":         boot.EnvID,
 	})
 	if recVK.Code != http.StatusCreated {
 		t.Fatalf("POST /virtual-keys code=%d body=%s", recVK.Code, recVK.Body.String())
@@ -942,8 +964,8 @@ func TestDEF021_And_DEF022_MemberEnrollmentAndImmediateRoleRevocation(t *testing
 		t.Fatalf("PATCH /members/{id}/roles code=%d body=%s", recRolePatch.Code, recRolePatch.Body.String())
 	}
 	var updatedMember struct {
-		HasPassword       bool `json:"has_password"`
-		EnrollmentPending bool `json:"enrollment_pending"`
+		HasPassword       bool  `json:"has_password"`
+		EnrollmentPending bool  `json:"enrollment_pending"`
 		Version           int64 `json:"version"`
 	}
 	mustDecodeJSON(t, recRolePatch.Body.Bytes(), &updatedMember)
@@ -1310,10 +1332,10 @@ func TestDEF028_ExplainRouteWithoutDialectMatchesConfiguredRoute(t *testing.T) {
 
 	// Omitting dialect must select candidate cleanly without forcing a dialect mismatch.
 	recExplain := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/routes/explain", ownerCookie, boot.CSRFToken, "", map[string]any{
-		"env_id":        boot.EnvID,
-		"target_model":  "def028-route",
-		"data_region":   "US",
-		"dialect":       "",
+		"env_id":                 boot.EnvID,
+		"target_model":           "def028-route",
+		"data_region":            "US",
+		"dialect":                "",
 		"estimated_input_tokens": 128,
 		"max_output_tokens":      256,
 	})
@@ -1530,6 +1552,3 @@ func TestTrustedProxyExtractClientIP_AndHSTS(t *testing.T) {
 		t.Fatal("expected oidcRequestIsHTTPS=false for untrusted proxy spoofing X-Forwarded-Proto")
 	}
 }
-
-
-

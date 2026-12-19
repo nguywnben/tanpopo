@@ -36,11 +36,47 @@ export const operationPolicy = {
     "csrf": true,
     "ifMatch": false
   },
+  "POST /admin/v1/auth/mfa/enroll": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "GET /admin/v1/auth/mfa/enrollments": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "DELETE /admin/v1/auth/mfa/enrollments/{enrollmentId}": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "POST /admin/v1/auth/mfa/verify": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "POST /admin/v1/auth/mfa/webauthn/register/options": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "POST /admin/v1/auth/mfa/webauthn/register/verify": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "POST /admin/v1/auth/mfa/webauthn/assert/options": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "POST /admin/v1/auth/mfa/webauthn/assert/verify": {
+    "csrf": true,
+    "ifMatch": false
+  },
   "GET /admin/v1/organizations": {
     "csrf": false,
     "ifMatch": false
   },
   "POST /admin/v1/organizations": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "PATCH /admin/v1/organizations/{orgId}": {
     "csrf": true,
     "ifMatch": false
   },
@@ -92,6 +128,10 @@ export const operationPolicy = {
     "csrf": true,
     "ifMatch": true
   },
+  "DELETE /admin/v1/virtual-keys/{keyId}": {
+    "csrf": true,
+    "ifMatch": true
+  },
   "POST /admin/v1/virtual-keys/{keyId}/rotate": {
     "csrf": true,
     "ifMatch": true
@@ -99,6 +139,102 @@ export const operationPolicy = {
   "POST /admin/v1/virtual-keys/{keyId}/revoke": {
     "csrf": true,
     "ifMatch": true
+  },
+  "POST /admin/v1/virtual-keys/{keyId}/suspend": {
+    "csrf": true,
+    "ifMatch": true
+  },
+  "GET /admin/v1/tokens": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "POST /admin/v1/tokens": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "POST /admin/v1/tokens/{tokenId}/rotate": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "DELETE /admin/v1/tokens/{tokenId}": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "GET /admin/v1/service-accounts": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "POST /admin/v1/service-accounts": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "GET /admin/v1/service-accounts/{accountId}": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "PATCH /admin/v1/service-accounts/{accountId}": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "DELETE /admin/v1/service-accounts/{accountId}": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "POST /admin/v1/service-accounts/{accountId}/keys": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "DELETE /admin/v1/service-accounts/{accountId}/keys/{keyId}": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "GET /admin/v1/enterprises": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "POST /admin/v1/enterprises": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "GET /admin/v1/enterprises/{enterpriseId}": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "PATCH /admin/v1/enterprises/{enterpriseId}": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "DELETE /admin/v1/enterprises/{enterpriseId}": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "GET /admin/v1/org-units": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "POST /admin/v1/org-units": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "GET /admin/v1/org-units/{orgUnitId}": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "PATCH /admin/v1/org-units/{orgUnitId}": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "DELETE /admin/v1/org-units/{orgUnitId}": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "POST /admin/v1/organizations/{orgId}/suspend": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "POST /admin/v1/organizations/{orgId}/resume": {
+    "csrf": true,
+    "ifMatch": false
   },
   "GET /admin/v1/members": {
     "csrf": false,
@@ -272,7 +408,15 @@ export const operationPolicy = {
     "csrf": false,
     "ifMatch": false
   },
+  "GET /admin/v1/policies/{policyId}": {
+    "csrf": false,
+    "ifMatch": false
+  },
   "PUT /admin/v1/policies/{policyId}": {
+    "csrf": true,
+    "ifMatch": true
+  },
+  "DELETE /admin/v1/policies/{policyId}": {
     "csrf": true,
     "ifMatch": true
   },
@@ -432,11 +576,27 @@ export const operationPolicy = {
     "csrf": false,
     "ifMatch": false
   },
+  "POST /admin/v1/ops/cluster-nodes/{nodeId}/maintenance": {
+    "csrf": true,
+    "ifMatch": false
+  },
   "POST /admin/v1/ops/backups": {
     "csrf": true,
     "ifMatch": false
   },
   "POST /admin/v1/ops/keys/retire": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "GET /admin/v1/vault/keks": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "POST /admin/v1/vault/keks/{kekId}/rewrap": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "POST /admin/v1/vault/keks/{kekId}/retire": {
     "csrf": true,
     "ifMatch": false
   },
@@ -447,5 +607,77 @@ export const operationPolicy = {
   "PUT /admin/v1/settings/retention": {
     "csrf": true,
     "ifMatch": true
+  },
+  "GET /admin/v1/identity-providers": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "POST /admin/v1/identity-providers": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "GET /admin/v1/identity-providers/{idpId}": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "PATCH /admin/v1/identity-providers/{idpId}": {
+    "csrf": true,
+    "ifMatch": true
+  },
+  "DELETE /admin/v1/identity-providers/{idpId}": {
+    "csrf": true,
+    "ifMatch": true
+  },
+  "GET /admin/v1/auth/saml/{orgSlug}/{idpSlug}/login": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "POST /admin/v1/auth/saml/{orgSlug}/{idpSlug}/acs": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "GET /admin/v1/auth/saml/{orgSlug}/{idpSlug}/metadata": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "GET /admin/v1/scim/tokens": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "POST /admin/v1/scim/tokens": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "DELETE /admin/v1/scim/tokens/{tokenId}": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "GET /admin/v1/wif/trust-policies": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "POST /admin/v1/wif/trust-policies": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "GET /admin/v1/wif/trust-policies/{policyId}": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "PATCH /admin/v1/wif/trust-policies/{policyId}": {
+    "csrf": true,
+    "ifMatch": true
+  },
+  "DELETE /admin/v1/wif/trust-policies/{policyId}": {
+    "csrf": true,
+    "ifMatch": true
+  },
+  "GET /admin/v1/policies": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "POST /admin/v1/policies/validate": {
+    "csrf": true,
+    "ifMatch": false
   }
 } as const;

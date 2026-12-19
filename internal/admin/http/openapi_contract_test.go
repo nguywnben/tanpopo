@@ -266,6 +266,27 @@ func TestOpenAPIRouteAndPayloadConformancePart1(t *testing.T) {
 		}
 	}
 
+	// 1b. Bidirectional gate (TP-IMP-0056/FND-006, AC-099-03): every
+	// operation declared in openapi/admin-v1.yaml MUST be registered.
+	// A spec-only path previously degraded to a runtime HTTP 404.
+	registered := make(map[string]bool, len(h.srv.Routes()))
+	for _, rt := range h.srv.Routes() {
+		registered[strings.ToUpper(rt.Method)+" "+rt.Path] = true
+	}
+	for path, pathItem := range doc.Paths {
+		for method := range pathItem {
+			switch strings.ToLower(method) {
+			case "get", "post", "put", "patch", "delete", "head", "options", "trace":
+			default:
+				continue
+			}
+			key := strings.ToUpper(method) + " " + path
+			if !registered[key] {
+				t.Fatalf("OpenAPI operation %s declared in openapi/admin-v1.yaml has no registered handler (runtime 404)", key)
+			}
+		}
+	}
+
 	// 2. Verify live JSON responses against OpenAPI components.schemas.
 	rec := h.doPublic(t, http.MethodGet, "/admin/v1/bootstrap/status", nil)
 	if rec.Code != http.StatusOK {
@@ -310,7 +331,7 @@ func TestOpenAPIRouteAndPayloadConformancePart1(t *testing.T) {
 	assertPayloadMatchesSchema(t, doc, "VirtualKeyCreatedResponse", vkCreatedRaw)
 
 	cookies := rec.Result().Cookies()
-	sessionCookie := findCookie(t, cookies, "__Host-tanpopo_admin_session")
+	sessionCookie := findCookie(t, cookies, "__Host-tanpopo_session")
 
 	// CanonicalErrorEnvelope check via replay -> 410.
 	recErr := h.doPublic(t, http.MethodPost, "/admin/v1/bootstrap/complete", bootBody)
@@ -439,7 +460,27 @@ func TestOpenAPIRouteAndPayloadConformancePart2(t *testing.T) {
 	ctx := context.Background()
 
 	// Verify all registered v0.2/v0.3 Control Plane routes and 100% OpenAPI conformance.
-	const expectedRoutes = 108
+	// TP-IMP-0052 adds the 3 frozen-target /admin/v1/vault/keks/* routes
+	// (108 -> 111); the legacy retire route remains as a 410 Gone stub (SA High-1).
+	// TP-IMP-0053 keeps the frozen-target /admin/v1/kill-switches surface
+	// (no alias routes: CONTRACT-COMPAT forbids operations absent from the
+	// frozen target).
+	// TP-IMP-0056 adds the 4 FND-006 operations (openapi.json, smoke-test,
+	// support-bundle, retention) plus cluster-node maintenance
+	// (111 -> 116); Part1 enforces exact bidirectional set equality
+	// TP-IMP-0059 adds the 35 FEAT-060/065/066/067 IAM-core operations
+	// (116 -> 150) promoted from the frozen target contract. GET /roles was dropped: absent from the frozen target (validator CONTRACT-COMPAT), the console roles picker uses the canonical 6-role catalogue from the DOM-10 spec.
+	// TP-IMP-0060 adds 20 FEAT-061..064 operations (150 -> 170) present in
+	// the frozen target (IdP CRUD 5, SAML login/acs/metadata 3, SCIM
+	// tokens 3, WIF policies 5, policy validate/list/get/reset 4).
+	// SCIM v2, STS, tenant OIDC login/callback, IdP test, and SCIM rotate
+	// are absent from the frozen target and therefore intercept outside
+	// s.routes (playground-bridge precedent).
+	// with openapi/admin-v1.yaml. The Playground dispatch bridge is an
+	// unlisted internal intercept (see Server.buildHandler): adding it
+	// to the YAML would violate CONTRACT-COMPAT (absent from the RC9
+	// frozen target), so parity intentionally excludes it.
+	const expectedRoutes = 170
 	if got := len(h.srv.Routes()); got != expectedRoutes {
 		t.Fatalf("expected %d registered Control Plane routes, got %d", expectedRoutes, got)
 	}
@@ -787,9 +828,10 @@ func TestOpenAPIRouteAndPayloadConformancePart2(t *testing.T) {
 	assertPayloadMatchesSchema(t, doc, "A2aAgentResource", a2aAgentEnv.Data[0])
 
 	recA2aVK := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/virtual-keys", ownerCookie, boot.CSRFToken, "", map[string]any{
-		"project_id": boot.ProjectID,
-		"env_id":     boot.EnvID,
-		"name":       "a2a-contract-vk",
+		"allowed_planes": []string{"PROVIDER"},
+		"project_id":     boot.ProjectID,
+		"env_id":         boot.EnvID,
+		"name":           "a2a-contract-vk",
 	})
 	if recA2aVK.Code != http.StatusCreated {
 		t.Fatalf("POST /virtual-keys for A2A status=%d body=%s", recA2aVK.Code, recA2aVK.Body.String())

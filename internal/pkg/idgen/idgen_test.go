@@ -43,12 +43,36 @@ func TestIDGen10000MonotonicAndCollisionFreeAC2(t *testing.T) {
 	}
 }
 
-func TestIDGenAll27CanonicalPrefixesAndRoundTrip(t *testing.T) {
+func TestIDGenExtensionPrefixesDOC03(t *testing.T) {
+	t.Parallel()
+
+	// TEEP-03 DOC-03 extension row for internal/pkg/idgen:
+	// Add prefixes bat_, fil_, prm_, evl_, rev_, hld_, spk_, psu_.
+	for _, p := range []string{
+		PrefixBatchJob, PrefixStagedFile, PrefixPromptTemplate, PrefixEval,
+		PrefixConfigRevision, PrefixLegalHold, PrefixFleetSpoke, PrefixSubjectPseudonym,
+	} {
+		if !IsValidPrefix(p) {
+			t.Errorf("extension prefix %q must be registered", p)
+		}
+	}
+	if IsValidPrefix("zzz") {
+		t.Error("unknown prefix zzz must not validate")
+	}
+	// Legacy extension-registry rev_ IDs are hex stableIDs, not
+	// UUIDv7: the all-zero body has no version-7 bits and must not
+	// parse as a config-revision UUIDv7.
+	if Valid(PrefixConfigRevision + "_" + "00000000000000000000000000") {
+		t.Error("legacy rev_ stableID form must not parse as UUIDv7")
+	}
+}
+
+func TestIDGenAllCanonicalPrefixesAndRoundTrip(t *testing.T) {
 	t.Parallel()
 
 	prefixes := AllPrefixes()
-	if len(prefixes) != 27 {
-		t.Fatalf("expected 27 canonical prefixes, got %d", len(prefixes))
+	if len(prefixes) != 35 {
+		t.Fatalf("expected 35 canonical prefixes (27 RC9 + 8 SCEN-E extension), got %d", len(prefixes))
 	}
 
 	fixedTime := time.Date(2026, 11, 14, 18, 0, 0, 123000000, time.UTC)

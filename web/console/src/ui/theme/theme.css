@@ -1,0 +1,49 @@
+/*
+ * Layer 2 media handling (DOC-13 §2.2): honor forced-colors mode with
+ * system color keywords and collapse motion under reduced-motion.
+ * Palette literals are system keywords only; no raw colors here.
+ */
+@layer base {
+  @media (forced-colors: active) {
+    :root {
+      --tp-surface-canvas: Canvas;
+      --tp-surface-raised: Canvas;
+      --tp-surface-overlay: Canvas;
+      --tp-surface-sunken: Canvas;
+      --tp-surface-selected: Highlight;
+      --tp-text-primary: CanvasText;
+      --tp-text-secondary: CanvasText;
+      --tp-text-muted: CanvasText;
+      --tp-text-inverse: Canvas;
+      --tp-text-on-accent: ButtonText;
+      --tp-border-subtle: CanvasText;
+      --tp-border-default: CanvasText;
+      --tp-border-strong: Highlight;
+      --tp-border-focus: Highlight;
+      --tp-action-primary-bg: ButtonFace;
+      --tp-action-primary-fg: ButtonText;
+      --tp-action-secondary-bg: ButtonFace;
+      --tp-action-secondary-fg: ButtonText;
+      --tp-action-ghost-bg: ButtonFace;
+      --tp-action-ghost-fg: ButtonText;
+      --tp-action-destructive-bg: ButtonFace;
+      --tp-action-destructive-fg: ButtonText;
+      --tp-status-neutral-fg: CanvasText;
+      --tp-status-info-fg: LinkText;
+      --tp-status-success-fg: CanvasText;
+      --tp-status-warning-fg: CanvasText;
+      --tp-status-danger-fg: CanvasText;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}

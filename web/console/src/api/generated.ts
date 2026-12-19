@@ -157,6 +157,142 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/auth/mfa/enroll": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Enroll a local MFA factor (TOTP_SHA1 authenticator, WEBAUTHN_PASSKEY, or RECOVERY_CODE_SET) (FEAT-060) */
+        post: operations["enrollMfaFactor"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/auth/mfa/enrollments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the caller's MFA enrollments (FEAT-060) */
+        get: operations["listMfaEnrollments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/auth/mfa/enrollments/{enrollmentId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Revoke one caller MFA enrollment (verified-factor retirement requires fresh step-up) (FEAT-060) */
+        delete: operations["deleteMfaEnrollment"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/auth/mfa/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Assert TOTP or recovery code; stamps <= 900s session step-up and returns step-up token (FEAT-060) */
+        post: operations["verifyMfaStepUp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/auth/mfa/webauthn/register/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Begin WebAuthn passkey registration ceremony (FEAT-060) */
+        post: operations["webauthnRegisterOptions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/auth/mfa/webauthn/register/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Complete WebAuthn passkey registration (attestation verified, key stored) (FEAT-060) */
+        post: operations["webauthnRegisterVerify"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/auth/mfa/webauthn/assert/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Begin WebAuthn assertion ceremony for step-up (FEAT-060) */
+        post: operations["webauthnAssertOptions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/auth/mfa/webauthn/assert/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Assert WebAuthn passkey; stamps <= 900s session step-up (FEAT-060) */
+        post: operations["webauthnAssertVerify"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/organizations": {
         parameters: {
             query?: never;
@@ -189,7 +325,8 @@ export interface paths {
         delete: operations["deleteAndCryptoShredOrganization"];
         options?: never;
         head?: never;
-        patch?: never;
+        /** Patch organization display name, enterprise link, or status (FEAT-066) */
+        patch: operations["patchOrganization"];
         trace?: never;
     };
     "/admin/v1/organizations/{orgId}/finalize-erasure": {
@@ -324,7 +461,8 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        delete?: never;
+        /** Permanently revoke Virtual Key (STANDARD mode; step-up required; revoked is irreversible) (FEAT-067) */
+        delete: operations["deleteVirtualKey"];
         options?: never;
         head?: never;
         /** Update Virtual Key rate limits or model/MCP allowlists (SCR-13) */
@@ -359,6 +497,254 @@ export interface paths {
         put?: never;
         /** Revoke Virtual Key via Graceful Drain or Emergency Stream Cutoff (permitted from QUOTA_PAUSED per SM-05, SCR-13) */
         post: operations["revokeVirtualKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/virtual-keys/{keyId}/suspend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Suspend Virtual Key (REVOKED-terminal keys refuse; reactivate via PATCH state flows) (FEAT-067) */
+        post: operations["suspendVirtualKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List scoped admin API tokens (PAT/SAK) visible to the caller (FEAT-065) */
+        get: operations["listAdminApiTokens"];
+        put?: never;
+        /** Mint a scoped PAT or SAK (plaintext returned strictly once; privilege fence enforced) (FEAT-065) */
+        post: operations["createAdminApiToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/tokens/{tokenId}/rotate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Rotate token with dual-valid grace window for the predecessor (FEAT-065) */
+        post: operations["rotateAdminApiToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/tokens/{tokenId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Permanently revoke token (step-up required; witness-recorded) (FEAT-065) */
+        delete: operations["revokeAdminApiToken"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/service-accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List service-account principals (FEAT-065) */
+        get: operations["listServiceAccounts"];
+        put?: never;
+        /** Create service-account principal and bind scoped roles (FEAT-065) */
+        post: operations["createServiceAccount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/service-accounts/{accountId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get service account (FEAT-065) */
+        get: operations["getServiceAccount"];
+        put?: never;
+        post?: never;
+        /** Disable service account and revoke its SAKs (step-up required) (FEAT-065) */
+        delete: operations["deleteServiceAccount"];
+        options?: never;
+        head?: never;
+        /** Patch service account display name or status (FEAT-065) */
+        patch: operations["patchServiceAccount"];
+        trace?: never;
+    };
+    "/admin/v1/service-accounts/{accountId}/keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mint SAK for a service account (FEAT-065) */
+        post: operations["createServiceAccountKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/service-accounts/{accountId}/keys/{keyId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Revoke one SAK of a service account (step-up required) (FEAT-065) */
+        delete: operations["deleteServiceAccountKey"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/enterprises": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List enterprises (SYSTEM plane) (FEAT-066) */
+        get: operations["listEnterprises"];
+        put?: never;
+        /** Create enterprise grouping (FEAT-066) */
+        post: operations["createEnterprise"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/enterprises/{enterpriseId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get enterprise (FEAT-066) */
+        get: operations["getEnterprise"];
+        put?: never;
+        post?: never;
+        /** Delete enterprise with no linked organizations (step-up required) (FEAT-066) */
+        delete: operations["deleteEnterprise"];
+        options?: never;
+        head?: never;
+        /** Patch enterprise fields or suspend (status) (FEAT-066) */
+        patch: operations["patchEnterprise"];
+        trace?: never;
+    };
+    "/admin/v1/org-units": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List org units by materialized path (FEAT-066) */
+        get: operations["listOrgUnits"];
+        put?: never;
+        /** Create nested org unit (depth <= 6) (FEAT-066) */
+        post: operations["createOrgUnit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/org-units/{orgUnitId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get org unit (FEAT-066) */
+        get: operations["getOrgUnit"];
+        put?: never;
+        post?: never;
+        /** Delete leaf org unit (step-up required) (FEAT-066) */
+        delete: operations["deleteOrgUnit"];
+        options?: never;
+        head?: never;
+        /** Patch org unit name/slug/status or reparent with cycle+depth fencing (FEAT-066) */
+        patch: operations["patchOrgUnit"];
+        trace?: never;
+    };
+    "/admin/v1/organizations/{orgId}/suspend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Suspend organization and revoke its sessions (step-up required) (FEAT-066) */
+        post: operations["suspendOrganization"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/organizations/{orgId}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Resume suspended organization (FEAT-066) */
+        post: operations["resumeOrganization"];
         delete?: never;
         options?: never;
         head?: never;
@@ -946,11 +1332,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** Get one policy row (FEAT-063) */
+        get: operations["getPolicy"];
         /** Update scoped policy (strictly tighten-only; child relaxation rejected with 422 policy_relaxation_forbidden) (SCR-09) */
         put: operations["updatePolicy"];
         post?: never;
-        delete?: never;
+        /** Reset-to-parent: delete the policy row so the parent scope governs (FEAT-063, If-Match required) */
+        delete: operations["deletePolicyResetToParent"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1507,6 +1895,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/ops/cluster-nodes/{nodeId}/maintenance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Place cluster node into MAINTENANCE_DRAINING or clear it back to READY_SERVING (LC-21, FND-014; TP-IMP-0056) */
+        post: operations["setClusterNodeMaintenanceMode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/ops/backups": {
         parameters: {
             query?: never;
@@ -1536,8 +1941,68 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Retire superseded Master KEK after verifying all cluster nodes synchronized post-rotation (DR-03, OPERATOR only) */
+        /** RETIRED legacy alias (410 Gone stub) — single-operator KEK retirement closed per SA High-1; use retireVaultKekById with Four-Eyes approval */
         post: operations["retireMasterKEK"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/vault/keks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Master KEK registry lifecycle states with RLS-safe dependent counts (TP-IMP-0052, OPERATOR only)
+         * @description Frozen-target shape (LC-09): items carry kek_id, provider_kind, kms_key_uri, state, dependent_dek_count (tanpopo_count_kek_dependents: org DEKs + PASSED backup manifests), updated_at. Key material is never returned.
+         */
+        get: operations["listVaultKeks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/vault/keks/{kekId}/rewrap": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Promote successor Master KEK and rewrap org DEKs (TP-IMP-0052, OPERATOR + Four-Eyes)
+         * @description kekId is the successor KEK. Two-step Four-Eyes protocol: POST without change_request_id stages the promotion (202 admin_change_requests entry); a second operator POSTs change_request_id + expected_version to execute. Self-approval returns 403 self_approval_forbidden. Execution promotes kekId to ACTIVE_PRIMARY (previous drops to DECRYPT_ONLY_REWRAPPING) and rewraps every org DEK from old_kek_id.
+         */
+        post: operations["rewrapOrgDeksToKek"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/vault/keks/{kekId}/retire": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retire a DECRYPT_ONLY_REWRAPPING Master KEK (TP-IMP-0052, OPERATOR + Four-Eyes)
+         * @description Two-step Four-Eyes protocol (see rewrapOrgDeksToKek). Execution requires tanpopo_count_kek_dependents == 0 (else 409 kek_has_active_dependents), scrubs the key from local RAM, verifies no cluster heartbeat row still lists it in loaded_kek_ids_json (else 409 cluster_nodes_not_converged, retryable), then transitions the registry row to RETIRED_SCRUBBED. Retired/shredded keys answer 410 crypto_shredded_irreversible.
+         */
+        post: operations["retireVaultKekById"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1572,6 +2037,200 @@ export interface paths {
         /** Configure automatic TTL purge windows (opt-in debug payload TTL <= 72h; audit floor >= 365d) (SCR-16) */
         put: operations["updateRetentionSettings"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/identity-providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List tenant IdP federations (FEAT-061) */
+        get: operations["listIdentityProviders"];
+        put?: never;
+        /** Create IdP federation; OPERATOR group mappings rejected (422 role_ceiling_exceeded), enforce_sso_only requires verified handshake (422 sso_handshake_not_verified) (FEAT-061) */
+        post: operations["createIdentityProvider"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/identity-providers/{idpId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get IdP federation (FEAT-061) */
+        get: operations["getIdentityProvider"];
+        put?: never;
+        post?: never;
+        /** Delete IdP federation (If-Match required) (FEAT-061) */
+        delete: operations["deleteIdentityProvider"];
+        options?: never;
+        head?: never;
+        /** Update IdP federation (If-Match required) (FEAT-061) */
+        patch: operations["updateIdentityProvider"];
+        trace?: never;
+    };
+    "/admin/v1/auth/saml/{orgSlug}/{idpSlug}/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Tenant-namespaced SAML 2.0 SP login redirect (FEAT-061) */
+        get: operations["samlLogin"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/auth/saml/{orgSlug}/{idpSlug}/acs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** SAML Assertion Consumer Service; hardened verification, 401 saml_assertion_invalid on any failure (FEAT-061) */
+        post: operations["samlAcs"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/auth/saml/{orgSlug}/{idpSlug}/metadata": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** SP metadata document (WantAssertionsSigned=true) (FEAT-061) */
+        get: operations["samlMetadata"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/scim/tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List SCIM provisioning tokens (metadata only) (FEAT-062) */
+        get: operations["listScimTokens"];
+        put?: never;
+        /** Mint scim_tp_* provisioning token (secret returned once) (FEAT-062) */
+        post: operations["createScimToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/scim/tokens/{tokenId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Revoke SCIM provisioning token (FEAT-062) */
+        delete: operations["revokeScimToken"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/wif/trust-policies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List inbound WIF trust policies (FEAT-064) */
+        get: operations["listWifTrustPolicies"];
+        put?: never;
+        /** Create WIF trust policy; public issuers require concrete repo pins (422 unpinned_public_issuer_claim) (FEAT-064) */
+        post: operations["createWifTrustPolicy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/wif/trust-policies/{policyId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get WIF trust policy (FEAT-064) */
+        get: operations["getWifTrustPolicy"];
+        put?: never;
+        post?: never;
+        /** Delete WIF trust policy (If-Match required) (FEAT-064) */
+        delete: operations["deleteWifTrustPolicy"];
+        options?: never;
+        head?: never;
+        /** Update WIF trust policy (If-Match required); disabling suspends live wst credentials (FEAT-064) */
+        patch: operations["updateWifTrustPolicy"];
+        trace?: never;
+    };
+    "/admin/v1/policies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List policy rows for the org incl. ABAC_EXPRESSION documents (FEAT-063) */
+        get: operations["listPolicies"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/policies/validate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Compile-validate tanpopo.expr.v1 ABAC expressions; returns referenced fields, bitmask, target constraints (422 invalid_policy_expression with line/column) (FEAT-063) */
+        post: operations["validatePolicyExpression"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1706,6 +2365,12 @@ export interface components {
             /** Format: date-time */
             expires_at: string;
             multi_org_enabled?: boolean;
+            session_id?: string;
+            mfa_verified?: boolean;
+            /** Format: date-time */
+            step_up_expires_at?: string;
+            password_rotation_required?: boolean;
+            mfa_enrollment_required?: boolean;
         };
         Organization: {
             id: string;
@@ -1800,6 +2465,12 @@ export interface components {
             allowed_models?: string[];
             allowed_routes?: string[];
             allowed_mcp_tools?: string[];
+            /** @description Optional source CIDR allowlist (empty = unrestricted). Invalid entries fail 422 invalid_cidr. */
+            cidr_allowlist?: string[];
+            /** @description Optional capped attribution tags (<= 32 pairs). */
+            attribution_tags?: {
+                [key: string]: string;
+            };
         };
         /** @description Read-safe metadata projection — NEVER includes secret_key plaintext (UX-GR-01). */
         VirtualKeySummary: {
@@ -1822,6 +2493,10 @@ export interface components {
             allowed_models?: string[];
             allowed_routes?: string[];
             allowed_mcp_tools?: string[];
+            cidr_allowlist?: string[];
+            attribution_tags?: {
+                [key: string]: string;
+            };
             version: number;
             /** Format: date-time */
             created_at: string;
@@ -1829,6 +2504,87 @@ export interface components {
         VirtualKeyCreatedResponse: components["schemas"]["VirtualKeySummary"] & {
             /** @description Returned STRICTLY ONCE at creation or rotation time; Tanpopo stores only SHA-256(secret_key). */
             secret_key: string;
+        };
+        MfaEnrollmentView: {
+            id: string;
+            principal_id: string;
+            /** @enum {string} */
+            factor_kind: "TOTP_SHA1" | "WEBAUTHN_PASSKEY" | "RECOVERY_CODE_SET";
+            label?: string;
+            verified: boolean;
+            credential_id?: string;
+            created_at_ms: number;
+            last_used_at_ms?: number | null;
+        };
+        StepUpResultView: {
+            step_up_token?: string;
+            step_up_expires_at_ms?: number;
+            session_id?: string;
+        };
+        AdminApiTokenView: {
+            id: string;
+            org_id?: string | null;
+            principal_id: string;
+            /** @enum {string} */
+            token_kind: "PAT" | "SAK";
+            name: string;
+            prefix: string;
+            last_four: string;
+            /** @enum {string} */
+            state: "ISSUED_ACTIVE" | "ROTATING_GRACE" | "SUSPENDED" | "EXPIRED" | "REVOKED";
+            scoped_roles: string[];
+            scoped_project_ids: string[];
+            cidr_allowlist: string[];
+            expires_at_ms: number;
+            last_used_at_ms?: number | null;
+            revoked_at_ms?: number | null;
+            created_at_ms: number;
+            version: number;
+        };
+        CreatedAdminApiTokenView: {
+            record?: components["schemas"]["AdminApiTokenView"];
+            /** @description Returned STRICTLY ONCE at mint/rotate time; server stores only SHA-256. */
+            plaintext_token_once?: string;
+        };
+        ServiceAccountView: {
+            id: string;
+            org_id?: string | null;
+            kind: string;
+            name: string;
+            display_name?: string;
+            status: string;
+            roles: string[];
+            created_at_ms: number;
+            updated_at_ms: number;
+        };
+        EnterpriseView: {
+            id: string;
+            slug: string;
+            display_name: string;
+            /** @enum {string} */
+            status: "ACTIVE" | "SUSPENDED" | "PROVISIONING";
+            domicile_jurisdiction?: string;
+            version: number;
+            created_at_ms: number;
+            updated_at_ms: number;
+        };
+        OrgUnitView: {
+            id: string;
+            org_id: string;
+            parent_org_unit_id?: string | null;
+            slug: string;
+            display_name: string;
+            materialized_path: string;
+            depth: number;
+            /** @enum {string} */
+            status: "ACTIVE" | "SUSPENDED";
+            version: number;
+            created_at_ms: number;
+            updated_at_ms: number;
+        };
+        RoleCatalogEntry: {
+            name?: string;
+            scope_types?: string[];
         };
         OverviewSummaryResponse: {
             /** @enum {string} */
@@ -2447,6 +3203,64 @@ export interface components {
             expires_at: string;
             max_budget_micros: number;
         };
+        IdentityProviderView: {
+            id?: string;
+            /** @enum {string} */
+            protocol_kind?: "OIDC_PKCE" | "SAML_2_0";
+            slug?: string;
+            display_name?: string;
+            issuer_url?: string;
+            sso_url?: string;
+            acs_url?: string;
+            metadata_url?: string;
+            client_id?: string;
+            secret_credential_id?: string;
+            pinned_cert_sha256s?: string[];
+            group_role_mappings?: {
+                group?: string;
+                scope_type?: string;
+                scope_id?: string;
+                role_name?: string;
+            }[];
+            enforce_sso_only?: boolean;
+            handshake_verified?: boolean;
+            enabled?: boolean;
+            /** Format: int64 */
+            version?: number;
+        };
+        WifTrustPolicyView: {
+            id?: string;
+            org_id?: string;
+            project_id?: string;
+            env_id?: string;
+            name?: string;
+            issuer_url?: string;
+            audience?: string;
+            subject_pin_expr?: string;
+            claim_filter_ast_jcs?: string;
+            allowed_planes?: string;
+            allowed_models?: string[];
+            allowed_routes?: string[];
+            /** Format: int64 */
+            max_ttl_ms?: number;
+            enabled?: boolean;
+            /** Format: int64 */
+            version?: number;
+        };
+        ScimTokenView: {
+            id?: string;
+            name?: string;
+            token_prefix?: string;
+            /** @description scim_tp_* secret, returned exactly once at creation/rotation */
+            token?: string;
+            state?: string;
+            /** Format: int64 */
+            expires_at_ms?: number;
+            /** Format: int64 */
+            last_used_at_ms?: number | null;
+            /** Format: int64 */
+            created_at_ms?: number;
+        };
     };
     responses: never;
     parameters: {
@@ -2460,6 +3274,7 @@ export interface components {
         /** @description HMAC-signed org_id-bound opaque pagination cursor. */
         CursorParam: string;
         EnvIdQueryParam: string;
+        OrgIdQueryParam: string;
         ProjectIdQueryParam: string;
     };
     requestBodies: never;
@@ -2765,6 +3580,377 @@ export interface operations {
             };
         };
     };
+    enrollMfaFactor: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    factor_kind: "TOTP_SHA1" | "WEBAUTHN_PASSKEY" | "RECOVERY_CODE_SET";
+                    label?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Enrollment started (TOTP secret / recovery codes returned strictly once) or passkey options */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description 403 permission denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description 409 conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description 422 unprocessable entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listMfaEnrollments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Caller MFA enrollments */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        enrollments: components["schemas"]["MfaEnrollmentView"][];
+                    };
+                };
+            };
+            /** @description 401 unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    deleteMfaEnrollment: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                enrollmentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Enrollment revoked */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description 403 permission denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description 404 not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    verifyMfaStepUp: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    factor_kind: "TOTP_SHA1" | "RECOVERY_CODE_SET";
+                    code: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Step-up proof issued */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StepUpResultView"];
+                };
+            };
+            /** @description 401 unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description 403 permission denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description 503 service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    webauthnRegisterOptions: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description PublicKeyCredential creation options with HMAC-bound challenge */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description 503 service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    webauthnRegisterVerify: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    label?: string;
+                    attestation_object: string;
+                    client_data_json: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Passkey enrolled */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MfaEnrollmentView"];
+                };
+            };
+            /** @description 401 unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description 422 unprocessable entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    webauthnAssertOptions: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description PublicKeyCredential assertion options */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description 503 service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    webauthnAssertVerify: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    credential_id: string;
+                    authenticator_data: string;
+                    client_data_json: string;
+                    signature: string;
+                    user_handle?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Step-up proof issued */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StepUpResultView"];
+                };
+            };
+            /** @description 401 unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description 404 not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description 422 unprocessable entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
     listOrganizations: {
         parameters: {
             query?: {
@@ -2865,6 +4051,51 @@ export interface operations {
             };
         };
     };
+    patchOrganization: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                orgId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    display_name?: string;
+                    enterprise_id?: string | null;
+                    /** @enum {string} */
+                    status?: "ACTIVE" | "SUSPENDED";
+                };
+            };
+        };
+        responses: {
+            /** @description Organization updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description 403 permission denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
     finalizeOrganizationErasure: {
         parameters: {
             query?: never;
@@ -2916,8 +4147,11 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    /** @enum {string} */
-                    min_plugin_trust: "OFFICIAL_ONLY" | "VERIFIED_OR_ENTERPRISE_SIGNED" | "VERIFIED_ONLY" | "ANY_APPROVED";
+                    /**
+                     * @description Stored domain (OFFICIAL_ONLY/VERIFIED_ONLY/VERIFIED_OR_ENTERPRISE_SIGNED/ANY_APPROVED) or FEAT-108 five-tier alias (OFFICIAL/VERIFIED_PARTNER/PRIVATE_ENTERPRISE/COMMUNITY_REVIEWED/UNVERIFIED); ranks beyond the instance ceiling (TANPOPO_MAX_RELAXED_PLUGIN_TRUST) fail 403 instance_trust_ceiling_exceeded
+                     * @enum {string}
+                     */
+                    min_plugin_trust: "OFFICIAL_ONLY" | "VERIFIED_OR_ENTERPRISE_SIGNED" | "VERIFIED_ONLY" | "ANY_APPROVED" | "OFFICIAL" | "VERIFIED_PARTNER" | "PRIVATE_ENTERPRISE" | "COMMUNITY_REVIEWED" | "UNVERIFIED";
                     policies: {
                         package_id: string;
                         enabled: boolean;
@@ -2935,6 +4169,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Organization"];
+                };
+            };
+            /** @description instance_trust_ceiling_exceeded when requested min_plugin_trust rank exceeds the instance ceiling */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
                 };
             };
             /** @description optimistic_lock_conflict */
@@ -3194,6 +4437,70 @@ export interface operations {
             };
         };
     };
+    deleteVirtualKey: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Optimistic concurrency revision ETag (e.g., '"v3"'). Stale values return 409 optimistic_lock_conflict. */
+                "If-Match": components["parameters"]["IfMatchHeader"];
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                keyId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Key revoked */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VirtualKeySummary"];
+                };
+            };
+            /** @description mfa_step_up_required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description virtual key not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description invalid_state_transition */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description If-Match is required */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
     updateVirtualKey: {
         parameters: {
             query?: never;
@@ -3219,6 +4526,10 @@ export interface operations {
                     allowed_models?: string[];
                     allowed_routes?: string[];
                     allowed_mcp_tools?: string[];
+                    cidr_allowlist?: string[];
+                    attribution_tags?: {
+                        [key: string]: string;
+                    };
                 };
             };
         };
@@ -3332,6 +4643,886 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    suspendVirtualKey: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Optimistic concurrency revision ETag (e.g., '"v3"'). Stale values return 409 optimistic_lock_conflict. */
+                "If-Match": components["parameters"]["IfMatchHeader"];
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                keyId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Key suspended */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VirtualKeySummary"];
+                };
+            };
+            /** @description virtual key not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description invalid_state_transition or optimistic_lock_conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listAdminApiTokens: {
+        parameters: {
+            query?: {
+                principal_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Token records (no secrets) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        tokens: components["schemas"]["AdminApiTokenView"][];
+                    };
+                };
+            };
+            /** @description 401 unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    createAdminApiToken: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    token_kind: "PAT" | "SAK";
+                    name: string;
+                    owner_principal_id?: string;
+                    scoped_roles?: components["schemas"]["RbacRole"][];
+                    scoped_project_ids?: string[];
+                    cidr_allowlist?: string[];
+                    ttl_seconds?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Token minted (plaintext shown strictly once) */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedAdminApiTokenView"];
+                };
+            };
+            /** @description privilege_escalation_denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description ttl_exceeds_ceiling or invalid_cidr */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    rotateAdminApiToken: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                tokenId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    grace_seconds?: number;
+                    ttl_seconds?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Replacement token minted (plaintext shown strictly once) */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedAdminApiTokenView"];
+                };
+            };
+            /** @description token not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description credential_expired_non_renewable */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    revokeAdminApiToken: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                tokenId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Token revoked */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminApiTokenView"];
+                };
+            };
+            /** @description mfa_step_up_required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description token not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listServiceAccounts: {
+        parameters: {
+            query?: {
+                org_id?: components["parameters"]["OrgIdQueryParam"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Service accounts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        service_accounts: components["schemas"]["ServiceAccountView"][];
+                    };
+                };
+            };
+        };
+    };
+    createServiceAccount: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    org_id?: string;
+                    name: string;
+                    display_name?: string;
+                    scoped_roles?: components["schemas"]["RbacRole"][];
+                    scoped_project_ids?: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description Service account created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceAccountView"];
+                };
+            };
+            /** @description 409 conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getServiceAccount: {
+        parameters: {
+            query?: {
+                org_id?: components["parameters"]["OrgIdQueryParam"];
+            };
+            header?: never;
+            path: {
+                accountId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Service account */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceAccountView"];
+                };
+            };
+            /** @description 404 not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    deleteServiceAccount: {
+        parameters: {
+            query?: {
+                org_id?: components["parameters"]["OrgIdQueryParam"];
+            };
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                accountId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Service account disabled */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceAccountView"];
+                };
+            };
+            /** @description 403 permission denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    patchServiceAccount: {
+        parameters: {
+            query?: {
+                org_id?: components["parameters"]["OrgIdQueryParam"];
+            };
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                accountId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    display_name?: string;
+                    /** @enum {string} */
+                    status?: "ACTIVE" | "SUSPENDED";
+                };
+            };
+        };
+        responses: {
+            /** @description Updated service account */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceAccountView"];
+                };
+            };
+        };
+    };
+    createServiceAccountKey: {
+        parameters: {
+            query?: {
+                org_id?: components["parameters"]["OrgIdQueryParam"];
+            };
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                accountId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name?: string;
+                    scoped_roles?: components["schemas"]["RbacRole"][];
+                    scoped_project_ids?: string[];
+                    cidr_allowlist?: string[];
+                    ttl_seconds?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description SAK minted (plaintext strictly once) */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedAdminApiTokenView"];
+                };
+            };
+        };
+    };
+    deleteServiceAccountKey: {
+        parameters: {
+            query?: {
+                org_id?: components["parameters"]["OrgIdQueryParam"];
+            };
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                accountId: string;
+                keyId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description SAK revoked */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminApiTokenView"];
+                };
+            };
+            /** @description 404 not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listEnterprises: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Enterprises */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        enterprises: components["schemas"]["EnterpriseView"][];
+                    };
+                };
+            };
+        };
+    };
+    createEnterprise: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    slug: string;
+                    display_name: string;
+                    domicile_jurisdiction?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Enterprise created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnterpriseView"];
+                };
+            };
+            /** @description 409 conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getEnterprise: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                enterpriseId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Enterprise */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnterpriseView"];
+                };
+            };
+            /** @description 404 not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    deleteEnterprise: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                enterpriseId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Enterprise deleted */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description 409 resource_in_use */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    patchEnterprise: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                enterpriseId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    display_name?: string;
+                    domicile_jurisdiction?: string;
+                    /** @enum {string} */
+                    status?: "ACTIVE" | "SUSPENDED";
+                };
+            };
+        };
+        responses: {
+            /** @description Updated enterprise */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnterpriseView"];
+                };
+            };
+        };
+    };
+    listOrgUnits: {
+        parameters: {
+            query?: {
+                org_id?: components["parameters"]["OrgIdQueryParam"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Org units */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        org_units: components["schemas"]["OrgUnitView"][];
+                    };
+                };
+            };
+        };
+    };
+    createOrgUnit: {
+        parameters: {
+            query?: {
+                org_id?: components["parameters"]["OrgIdQueryParam"];
+            };
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    org_id?: string;
+                    parent_org_unit_id?: string | null;
+                    slug: string;
+                    display_name: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Org unit created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrgUnitView"];
+                };
+            };
+            /** @description 422 unprocessable entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getOrgUnit: {
+        parameters: {
+            query?: {
+                org_id?: components["parameters"]["OrgIdQueryParam"];
+            };
+            header?: never;
+            path: {
+                orgUnitId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Org unit */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrgUnitView"];
+                };
+            };
+            /** @description 404 not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    deleteOrgUnit: {
+        parameters: {
+            query?: {
+                org_id?: components["parameters"]["OrgIdQueryParam"];
+            };
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                orgUnitId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Org unit deleted */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description 409 resource_in_use */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    patchOrgUnit: {
+        parameters: {
+            query?: {
+                org_id?: components["parameters"]["OrgIdQueryParam"];
+            };
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                orgUnitId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    display_name?: string;
+                    slug?: string;
+                    /** @enum {string} */
+                    status?: "ACTIVE" | "SUSPENDED";
+                    parent_org_unit_id?: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Updated org unit */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrgUnitView"];
+                };
+            };
+            /** @description 422 hierarchy_cycle_detected or max_hierarchy_depth_exceeded */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    suspendOrganization: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                orgId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Organization suspended */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description 403 permission denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    resumeOrganization: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                orgId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Organization resumed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
         };
@@ -4868,6 +7059,40 @@ export interface operations {
             };
         };
     };
+    getPolicy: {
+        parameters: {
+            query?: {
+                org_id?: components["parameters"]["OrgIdQueryParam"];
+            };
+            header?: never;
+            path: {
+                policyId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Policy */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            /** @description resource_not_found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
     updatePolicy: {
         parameters: {
             query?: never;
@@ -4909,6 +7134,49 @@ export interface operations {
             };
             /** @description 422 policy_relaxation_forbidden */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    deletePolicyResetToParent: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Optimistic concurrency revision ETag (e.g., '"v3"'). Stale values return 409 optimistic_lock_conflict. */
+                "If-Match": components["parameters"]["IfMatchHeader"];
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                policyId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Reset to parent scope */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description resource_not_found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description optimistic_lock_conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6322,13 +8590,13 @@ export interface operations {
             content: {
                 "application/json": {
                     /** @enum {string} */
-                    check_kind: "VIRTUAL_KEY" | "CONNECTION" | "ROUTE";
-                    target_id: string;
+                    check_kind?: "VIRTUAL_KEY" | "CONNECTION" | "ROUTE";
+                    target_id?: string;
                 };
             };
         };
         responses: {
-            /** @description Smoke diagnostic result */
+            /** @description Smoke diagnostic result (hermetic subsystem probe plus optional targeted check; TP-IMP-0056/FND-006) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6336,6 +8604,9 @@ export interface operations {
                 content: {
                     "application/json": {
                         passed: boolean;
+                        /** @enum {string} */
+                        overall?: "PASS" | "FAIL";
+                        duration_ms?: number;
                         checks: Record<string, never>[];
                     };
                 };
@@ -6361,13 +8632,22 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Redacted tar.gz diagnostic bundle */
+            /** @description Redacted tar.gz diagnostic bundle (OPERATOR only; canary-scanned, <= 25 MiB; TP-IMP-0056/FND-006) */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/gzip": string;
+                };
+            };
+            /** @description Operator role required (ORG_OWNER bundles are strictly org-scoped; system internals require OPERATOR) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
                 };
             };
         };
@@ -6389,6 +8669,15 @@ export interface operations {
                 content: {
                     "application/json": {
                         current_epoch: number;
+                        /**
+                         * @description Truthful quorum rollup (TP-IMP-0056/FND-014): CRITICAL_NO_DATAPLANE when 0 live Data Plane nodes, DEGRADED below min_dataplane_nodes or on Valkey/OTLP degradation
+                         * @enum {string}
+                         */
+                        overall_status?: "HEALTHY" | "DEGRADED" | "CRITICAL_NO_DATAPLANE";
+                        live_dp_count?: number;
+                        min_dataplane_nodes?: number;
+                        /** @enum {string} */
+                        valkey_status?: "DISABLED_STANDALONE" | "HEALTHY" | "DEGRADED_LOCAL_FALLBACK" | "DEGRADED_SQL_FALLBACK" | "DISCONNECTED";
                         /** @enum {string} */
                         storage_engine: "sqlite_wal" | "postgres";
                         /** @description True on Linux with verified /dev/shm tmpfs and swap disabled; on macOS with OS-encrypted swap; and on Windows when NtfsEncryptPagingFile=1 was applied before the current boot. macOS and Windows use in-memory SQLite snapshots. */
@@ -6398,15 +8687,88 @@ export interface operations {
                         nodes: {
                             id?: string;
                             role?: string;
+                            /**
+                             * @description LC-21 lifecycle state; STOPPED_TOMBSTONED rows are retained, never deleted (FND-014)
+                             * @enum {string}
+                             */
+                            state?: "PREFLIGHT" | "READY_SERVING" | "WAN_PARTITIONED_AUTONOMOUS" | "RECONCILING" | "DEGRADED" | "MAINTENANCE_DRAINING" | "STOPPED_TOMBSTONED" | "STALE_LOST";
                             listen_addr?: string;
+                            admin_listen_addr?: string;
                             config_epoch?: number;
                             snapshot_age_ms?: number;
                             health?: string;
+                            /** @enum {string} */
+                            valkey_status?: "DISABLED_STANDALONE" | "HEALTHY" | "DEGRADED_LOCAL_FALLBACK" | "DEGRADED_SQL_FALLBACK" | "DISCONNECTED";
+                            valkey_checkpoint_lag_ms?: number;
+                            otlp_dropped_spans?: number;
+                            active_streams?: number;
+                            loaded_kek_ids?: string[];
                             wal_bytes: number;
                             last_heartbeat_ms?: number;
+                            started_at_ms?: number;
+                            stopped_at_ms?: number | null;
                             stale?: boolean;
                         }[];
                     };
+                };
+            };
+        };
+    };
+    setClusterNodeMaintenanceMode: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                nodeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description true enters MAINTENANCE_DRAINING; false returns a draining node to READY_SERVING. STOPPED_TOMBSTONED is terminal and never resurrectable. */
+                    draining: boolean;
+                    /**
+                     * @description Explicitly allow draining the last live Data Plane node (otherwise 409 quorum_would_drop_to_zero)
+                     * @default false
+                     */
+                    force_maintenance_outage?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Maintenance state updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok: boolean;
+                        node_id: string;
+                        state: string;
+                    };
+                };
+            };
+            /** @description resource_not_found — unknown node_id */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description quorum_would_drop_to_zero or terminal-state conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
                 };
             };
         };
@@ -6461,7 +8823,176 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Superseded Master KEK retired after 100%-node verification */
+            /** @description legacy_endpoint_retired — use POST /admin/v1/vault/keks/{kekId}/retire (Four-Eyes) */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listVaultKeks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Master KEK registry inventory */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            kek_id: string;
+                            /** @enum {string} */
+                            provider_kind: "LOCAL_ENV" | "AWS_KMS" | "GCP_KMS" | "AZURE_KV" | "VAULT_TRANSIT" | "PKCS11";
+                            kms_key_uri: string;
+                            key_uri?: string;
+                            /** @enum {string} */
+                            state: "STAGED" | "ACTIVE_PRIMARY" | "DECRYPT_ONLY_REWRAPPING" | "RETIRED_SCRUBBED" | "CRYPTO_SHREDDED";
+                            dependent_dek_count: number;
+                            dependents_count?: number;
+                            is_active?: boolean;
+                            loaded?: boolean;
+                            envelope_format_version?: number;
+                            /** Format: date-time */
+                            updated_at?: string;
+                            version?: number;
+                        }[];
+                        page: {
+                            next_cursor?: string | null;
+                            has_more: boolean;
+                        };
+                    };
+                };
+            };
+            /** @description Operator role required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    rewrapOrgDeksToKek: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                kekId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    old_kek_id: string;
+                    change_request_id?: string;
+                    expected_version?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Successor promoted and org DEKs rewrapped */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok?: boolean;
+                        resource_id?: string;
+                        old_kek_id?: string;
+                        new_kek_id?: string;
+                        rewrapped: number;
+                        change_request_id: string;
+                    };
+                };
+            };
+            /** @description Promotion staged pending second-operator approval */
+            202: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminChangeRequestResource"];
+                };
+            };
+            /** @description Invalid request (old_kek_id missing/equal, stale version) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description self_approval_forbidden or insufficient role */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description kek_not_found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description version_conflict, change request state, or kek_invalid_state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    retireVaultKekById: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                kekId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    change_request_id?: string;
+                    expected_version?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Master KEK retired-scrubbed after dependent and convergence verification */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6470,11 +9001,58 @@ export interface operations {
                     "application/json": {
                         retired_key_id: string;
                         verified_nodes: string[];
+                        change_request_id: string;
                     };
                 };
             };
-            /** @description Cluster nodes have not synchronized or DEKs still reference key_id */
+            /** @description Retirement staged pending second-operator approval */
+            202: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminChangeRequestResource"];
+                };
+            };
+            /** @description Invalid request (stale version) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description self_approval_forbidden or insufficient role */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description kek_not_found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description kek_has_active_dependents, cluster_nodes_not_converged, kek_invalid_state, version_conflict, or change request state */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description crypto_shredded_irreversible */
+            410: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6557,6 +9135,585 @@ export interface operations {
             };
             /** @description optimistic_lock_conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listIdentityProviders: {
+        parameters: {
+            query?: {
+                org_id?: components["parameters"]["OrgIdQueryParam"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Identity providers */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        identity_providers: components["schemas"]["IdentityProviderView"][];
+                    };
+                };
+            };
+        };
+    };
+    createIdentityProvider: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IdentityProviderView"];
+            };
+        };
+        responses: {
+            /** @description Identity provider created */
+            201: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IdentityProviderView"];
+                };
+            };
+            /** @description role_ceiling_exceeded / sso_handshake_not_verified */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getIdentityProvider: {
+        parameters: {
+            query?: {
+                org_id?: components["parameters"]["OrgIdQueryParam"];
+            };
+            header?: never;
+            path: {
+                idpId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Identity provider */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IdentityProviderView"];
+                };
+            };
+            /** @description resource_not_found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    deleteIdentityProvider: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Optimistic concurrency revision ETag (e.g., '"v3"'). Stale values return 409 optimistic_lock_conflict. */
+                "If-Match": components["parameters"]["IfMatchHeader"];
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                idpId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description resource_not_found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    updateIdentityProvider: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Optimistic concurrency revision ETag (e.g., '"v3"'). Stale values return 409 optimistic_lock_conflict. */
+                "If-Match": components["parameters"]["IfMatchHeader"];
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                idpId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IdentityProviderView"];
+            };
+        };
+        responses: {
+            /** @description Identity provider updated */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IdentityProviderView"];
+                };
+            };
+            /** @description optimistic_lock_conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description role_ceiling_exceeded / sso_handshake_not_verified */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    samlLogin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgSlug: string;
+                idpSlug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Redirect to IdP SSO with AuthnRequest */
+            302: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description resource_not_found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    samlAcs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgSlug: string;
+                idpSlug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": {
+                    SAMLResponse?: string;
+                    RelayState?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Redirect to console overview with session cookie */
+            302: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description saml_assertion_invalid */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    samlMetadata: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgSlug: string;
+                idpSlug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description SP metadata XML */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/samlmetadata+xml": string;
+                };
+            };
+        };
+    };
+    listScimTokens: {
+        parameters: {
+            query?: {
+                org_id?: components["parameters"]["OrgIdQueryParam"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description SCIM tokens */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        tokens: components["schemas"]["ScimTokenView"][];
+                    };
+                };
+            };
+        };
+    };
+    createScimToken: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name: string;
+                    ttl_days?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description SCIM token created (secret shown once) */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScimTokenView"];
+                };
+            };
+        };
+    };
+    revokeScimToken: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                tokenId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Revoked */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description resource_not_found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listWifTrustPolicies: {
+        parameters: {
+            query?: {
+                org_id?: components["parameters"]["OrgIdQueryParam"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Trust policies */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        trust_policies: components["schemas"]["WifTrustPolicyView"][];
+                    };
+                };
+            };
+        };
+    };
+    createWifTrustPolicy: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WifTrustPolicyView"];
+            };
+        };
+        responses: {
+            /** @description Trust policy created */
+            201: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WifTrustPolicyView"];
+                };
+            };
+            /** @description unpinned_public_issuer_claim / allowed_planes_required */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getWifTrustPolicy: {
+        parameters: {
+            query?: {
+                org_id?: components["parameters"]["OrgIdQueryParam"];
+            };
+            header?: never;
+            path: {
+                policyId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Trust policy */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WifTrustPolicyView"];
+                };
+            };
+        };
+    };
+    deleteWifTrustPolicy: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Optimistic concurrency revision ETag (e.g., '"v3"'). Stale values return 409 optimistic_lock_conflict. */
+                "If-Match": components["parameters"]["IfMatchHeader"];
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                policyId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description resource_not_found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    updateWifTrustPolicy: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Optimistic concurrency revision ETag (e.g., '"v3"'). Stale values return 409 optimistic_lock_conflict. */
+                "If-Match": components["parameters"]["IfMatchHeader"];
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                policyId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WifTrustPolicyView"];
+            };
+        };
+        responses: {
+            /** @description Trust policy updated */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WifTrustPolicyView"];
+                };
+            };
+        };
+    };
+    listPolicies: {
+        parameters: {
+            query?: {
+                org_id?: components["parameters"]["OrgIdQueryParam"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Policies */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        policies: Record<string, never>[];
+                    };
+                };
+            };
+        };
+    };
+    validatePolicyExpression: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    expression?: string;
+                    rules?: {
+                        /** @enum {string} */
+                        effect?: "PERMIT" | "FORBID";
+                        when?: string;
+                    }[];
+                };
+            };
+        };
+        responses: {
+            /** @description Compile verdict */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        valid?: boolean;
+                        dialect?: string;
+                        referenced_fields?: string[];
+                        rules?: Record<string, never>[];
+                    };
+                };
+            };
+            /** @description invalid_policy_expression */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

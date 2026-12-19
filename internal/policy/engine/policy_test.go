@@ -1424,3 +1424,49 @@ func TestPolicyNewStoreRejectsMissingOrNonTxAuditSink(t *testing.T) {
 		t.Fatalf("expected NewStore non-TxAuditSink to fail ErrInvalidInput, got %v", err)
 	}
 }
+
+// TestStoredABACForbidDeniesEndToEnd proves the stored-row path: an
+// ABAC_EXPRESSION policy persisted through the Store loads via the
+// cached loader and denies on the request-path evaluator (SA-10/CR nit).
+func TestStoredABACForbidDeniesEndToEnd(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	clk := clock.NewFakeClock(time.UnixMilli(1760000300000))
+	nowFn := func() int64 { return clk.Now().UnixMilli() }
+	st, err := sqlite.Open(ctx, sqlite.Config{DBPath: filepath.Join(t.TempDir(), "abac_stored.db"), NowMs: nowFn})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	polStore, err := engine.NewStore(engine.StoreConfig{DB: st.RawDB(), Audit: &spyAuditSink{}, NowMs: nowFn})
+	if err != nil {
+		t.Fatal(err)
+	}
+	org, err := st.Tenancy().CreateOrganization(ctx, port.CreateOrgParams{Slug: "abac-stored", DisplayName: "ABAC Stored"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := json.Marshal(engine.ABACExpressionDoc{
+		Dialect: engine.ExprDialect,
+		Rules:   []engine.ABACRule{{Effect: engine.ABACEffectForbid, When: `principal.id == "u-bad"`}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := polStore.CreatePolicy(ctx, engine.CreatePolicyParams{
+		OrgID: org.ID, ScopeType: snapshot.PolicyScopeOrg, ScopeID: org.ID,
+		PolicyType: engine.PolicyTypeABACExpression, RulesJSON: "{}",
+		ExpressionASTJCS: string(doc), Enabled: true,
+	}); err != nil {
+		t.Fatalf("create stored ABAC policy: %v", err)
+	}
+	ev := engine.NewEvaluatorWithABAC(engine.CachedABACLoader(polStore, 0))
+	dec := ev.EvaluateEffectiveWithABAC(engine.EffectivePolicy{}, engine.EvalRequest{OrgID: org.ID, PrincipalID: "u-bad"})
+	if dec.Allowed || dec.HTTPStatus != http.StatusForbidden {
+		t.Fatalf("stored FORBID decision = %+v, want 403 deny", dec)
+	}
+	dec = ev.EvaluateEffectiveWithABAC(engine.EffectivePolicy{}, engine.EvalRequest{OrgID: org.ID, PrincipalID: "u-good"})
+	if !dec.Allowed {
+		t.Fatalf("non-matching principal decision = %+v, want allow", dec)
+	}
+}

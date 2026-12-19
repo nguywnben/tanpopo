@@ -17,7 +17,7 @@ Read [`../../AGENTS.md`](../../AGENTS.md), [`../../CONSTRAINTS.md`](../../CONSTR
 
 ## Mandatory Quality & Responsive Rules
 
-1. **Astryx Neutral Standard:** Use official `@astryxdesign/core/*` components everywhere suitable, and use Astryx Neutral tokens for domain-specific layouts. Keep active states strictly neutral (no colored decorative stripes/bars); reserve semantic colors for warnings, errors, success indicators, and destructive actions.
+1. **Astryx Neutral Standard (adapter-scoped, Governance Amendment A `TP-IMP-0048`):** Astryx components may be imported only under `src/ui/adapters/astryx/` (transitional quarantine); use official `@astryxdesign/core/*` components there and Astryx Neutral tokens for its domain-specific layouts. All other production UI must consume the Tanpopo Design System (TDS) facade (`TP-IMP-0055`) and must never import `@astryxdesign/*` directly. Keep active states strictly neutral (no colored decorative stripes/bars); reserve semantic colors for warnings, errors, success indicators, and destructive actions.
 2. **Zero Page-Level Horizontal Overflow:** Every primary screen must maintain `document.documentElement.scrollWidth <= document.documentElement.clientWidth` at `320`, `375`, `768`, `1024`, `1440`, and `1920` CSS px — including long data strings, open sidebars, open modals/drawers, and long logs/JSON. Never apply `overflow-x: hidden` or `overflow-x: clip` to `html` or `body`.
 3. **Operational Ergonomics:** No nested cards, no decorative badges (counts and semantic status tokens only), scannable responsive tables (stacked key-value rows below `768px`), and Astryx `Drawer` / `Dialog` / `AlertDialog` overlays for secondary details, forms, and confirmations.
 4. **Security & Offline Operation:** Preserve mandatory `X-CSRF-Token` and `If-Match` OpenAPI guards, RBAC route/action visibility, write-only credential handling, English-only UI copy (`ISS-008`), Vite/Vitest local font aliasing (`@astryxdesign/theme-neutral/fonts.css` -> `assets/fonts/local-figtree-fonts.css` for `0` external runtime requests), and `npm ci --ignore-scripts`.
@@ -46,6 +46,7 @@ Changing an existing page? Keep it: skip step 2 and add blocks/components inside
 Before you deliver a build, run `astryx doctor --built <dir>`; don't deliver it if it fails.
 
 RULES:
+- **Adapter quarantine (Governance Amendment A, `TP-IMP-0048`):** Astryx imports only under `web/console/src/ui/adapters/astryx/`; production UI elsewhere consumes the TDS facade. Within the adapter layer:
 - No <div> — components handle all layout and spacing.
 - Read `astryx docs layout` before changing a template's frame.
 - Dense data = rows (Table, List/Item), not Card-wrapped lists. Badge = counts only.

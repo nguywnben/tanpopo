@@ -33,6 +33,12 @@ const (
 	ActionVaultRotateRootKey        = "VAULT_ROTATE_ROOT_KEY"
 	ActionVaultDestroyRootKey       = "VAULT_DESTROY_ROOT_KEY"
 	ActionKillSwitchClear           = "KILL_SWITCH_CLEAR"
+	// ActionVaultKEKRetire / ActionVaultKEKRewrap govern LC-09 Master KEK
+	// lifecycle transitions (TP-IMP-0052, BR-059-03): retirement and
+	// successor promotion require a second operator's approval bound to
+	// the kek_id payload hash.
+	ActionVaultKEKRetire = "VAULT_KEK_RETIRE"
+	ActionVaultKEKRewrap = "VAULT_KEK_REWRAP"
 )
 
 // Canonical admin_change_requests lifecycle states.
@@ -57,10 +63,10 @@ const (
 
 // Canonical Four-Eyes errors.
 var (
-	ErrSelfApprovalForbidden = errors.New("foureyes: initiator cannot approve own change request")
+	ErrSelfApprovalForbidden  = errors.New("foureyes: initiator cannot approve own change request")
 	ErrInvalidStateTransition = errors.New("foureyes: invalid change request state transition")
-	ErrRequestExpired        = errors.New("foureyes: change request expired")
-	ErrPayloadTampered       = errors.New("foureyes: change request payload hash mismatch")
+	ErrRequestExpired         = errors.New("foureyes: change request expired")
+	ErrPayloadTampered        = errors.New("foureyes: change request payload hash mismatch")
 )
 
 // Config configures the Four-Eyes Service fail-closed.
@@ -156,7 +162,7 @@ func NewService(cfg Config) (*Service, error) {
 // IsValidActionType validates canonical high-impact action identifiers.
 func IsValidActionType(action string) bool {
 	switch strings.TrimSpace(action) {
-	case ActionExtensionActivateExternal, ActionVaultRotateRootKey, ActionVaultDestroyRootKey, ActionKillSwitchClear:
+	case ActionExtensionActivateExternal, ActionVaultRotateRootKey, ActionVaultDestroyRootKey, ActionKillSwitchClear, ActionVaultKEKRetire, ActionVaultKEKRewrap:
 		return true
 	default:
 		return false
@@ -881,4 +887,3 @@ func mapSQLiteOrPGError(err error) error {
 	}
 	return err
 }
-

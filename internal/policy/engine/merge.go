@@ -55,19 +55,19 @@ type ScopedLayer struct {
 // EffectivePolicy holds the deterministically merged intersection across
 // Org ∩ Project ∩ Env ∩ VirtualKey.
 type EffectivePolicy struct {
-	HasAllowedModels       bool
-	AllowedModels          []string
-	DeniedModels           []string
-	HasAllowedAdapters     bool
-	AllowedAdapters        []string
-	DeniedAdapters         []string
-	HasAllowedDataRegions  bool
-	AllowedDataRegions     []string
-	MinPluginTrust         string
-	MinCapabilityAssurance string
-	RPMLimit               *int64
-	TPMLimit               *int64
-	MaxConcurrentStreams   *int64
+	HasAllowedModels           bool
+	AllowedModels              []string
+	DeniedModels               []string
+	HasAllowedAdapters         bool
+	AllowedAdapters            []string
+	DeniedAdapters             []string
+	HasAllowedDataRegions      bool
+	AllowedDataRegions         []string
+	MinPluginTrust             string
+	MinCapabilityAssurance     string
+	RPMLimit                   *int64
+	TPMLimit                   *int64
+	MaxConcurrentStreams       *int64
 	MaxContextTokens           *int64
 	MaxRequestBodyBytes        *int64
 	GuardrailHooks             []snapshot.GuardrailHookSpec

@@ -1,12 +1,13 @@
 import {useEffect, useState, type FormEvent} from 'react';
 import {Moon, Sun} from 'lucide-react';
-import {enrollLocalMember, loginAdmin} from '../../api/client';
+import {api, enrollLocalMember, rememberCsrfToken} from '../../api/client';
+import {enrollRecoveryCodes, enrollTotp, listMfaEnrollments, registerPasskey, verifyMfaCode, type RecoveryIssue, type TotpStart} from './mfaClient';
 import {useI18n} from '../../i18n/I18nProvider';
 import {LanguageSelector} from '../../i18n/LanguageSelector';
 import {Link, useRouter} from '../../router/RouterContext';
-import {useTheme} from '../../styles/theme';
+import {useThemeMode} from '../../ui/theme';
 import {Banner, Button, IconButton, Tabs, TextField} from '../../ui/primitives';
-import {TanpopoBrand} from '../../ui/TanpopoBrand';
+import {TanpopoBrand} from '../../ui/primitives/TanpopoBrand';
 
 function readLoginQueryParams(): {enrollToken: string; sessionExpired: boolean; hasUrlEnroll: boolean} {
   if (typeof window === 'undefined') return {enrollToken: '', sessionExpired: false, hasUrlEnroll: false};
@@ -28,7 +29,7 @@ function readLoginQueryParams(): {enrollToken: string; sessionExpired: boolean; 
 
 export function LoginPage() {
   const {navigate} = useRouter();
-  const {theme, toggleTheme} = useTheme();
+  const {theme, toggleTheme} = useThemeMode();
   const {t} = useI18n();
   const [initialQuery] = useState(() => readLoginQueryParams());
   const [mode, setMode] = useState<'login' | 'enroll'>(initialQuery.enrollToken ? 'enroll' : 'login');
@@ -39,6 +40,12 @@ export function LoginPage() {
   const [enrollConfirm, setEnrollConfirm] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [mfaGate, setMfaGate] = useState<'enroll' | 'stepup' | null>(null);
+  const [totpStart, setTotpStart] = useState<TotpStart | null>(null);
+  const [recoveryIssue, setRecoveryIssue] = useState<RecoveryIssue | null>(null);
+  const [mfaCode, setMfaCode] = useState('');
+  const [mfaBusy, setMfaBusy] = useState(false);
+  const [mfaError, setMfaError] = useState('');
 
   useEffect(() => {
     if (!initialQuery.hasUrlEnroll || typeof window === 'undefined') return;
@@ -61,15 +68,106 @@ export function LoginPage() {
     if (busy || !email.trim() || !password) return;
     setBusy(true);
     setError('');
+    setMfaError('');
     try {
-      await loginAdmin(email.trim(), password);
+      const result = await api.POST('/admin/v1/auth/login', {body: {email: email.trim(), password}});
+      const body = (result.data ?? result.error) as unknown as {
+        csrf_token?: string;
+        mfa_verified?: boolean;
+        mfa_enrollment_required?: boolean;
+        password_rotation_required?: boolean;
+      } | undefined;
+      if (body?.csrf_token) rememberCsrfToken(body.csrf_token);
       setPassword('');
+      if (!result.response.ok) {
+        // FEAT-060 interstitial gates: cookie issued, login incomplete.
+        if (body?.password_rotation_required) {
+          setError(t('login.errPasswordRotation'));
+          return;
+        }
+        if (body?.mfa_enrollment_required) {
+          setMfaGate('enroll');
+          return;
+        }
+        throw new Error(t('login.errInvalidCredentials'));
+      }
+      // Enrolled operators must assert step-up before general API use.
+      if (body && body.mfa_verified === false) {
+        try {
+          const enrollments = await listMfaEnrollments();
+          if (enrollments.length > 0) {
+            setMfaGate('stepup');
+            return;
+          }
+        } catch {
+          // Non-fatal: server-side gates still enforce on protected calls.
+        }
+      }
       navigate('/overview', {replace: true});
     } catch (cause) {
       setPassword('');
       setError(formatLoginError(cause, t));
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function handleMfaVerifyCode() {
+    if (mfaBusy || !mfaCode.trim()) return;
+    setMfaBusy(true);
+    setMfaError('');
+    try {
+      try {
+        await verifyMfaCode('TOTP_SHA1', mfaCode.trim());
+      } catch {
+        await verifyMfaCode('RECOVERY_CODE_SET', mfaCode.trim());
+      }
+      setMfaCode('');
+      navigate('/overview', {replace: true});
+    } catch {
+      setMfaError(t('login.errMfaInvalid'));
+    } finally {
+      setMfaBusy(false);
+    }
+  }
+
+  async function handleMfaEnrollTotp() {
+    if (mfaBusy) return;
+    setMfaBusy(true);
+    setMfaError('');
+    try {
+      setTotpStart(await enrollTotp());
+    } catch (cause) {
+      setMfaError(cause instanceof Error ? cause.message : t('login.errMfaInvalid'));
+    } finally {
+      setMfaBusy(false);
+    }
+  }
+
+  async function handleMfaEnrollPasskey() {
+    if (mfaBusy) return;
+    setMfaBusy(true);
+    setMfaError('');
+    try {
+      await registerPasskey();
+      navigate('/overview', {replace: true});
+    } catch (cause) {
+      setMfaError(cause instanceof Error ? cause.message : t('login.errMfaInvalid'));
+    } finally {
+      setMfaBusy(false);
+    }
+  }
+
+  async function handleMfaRecovery() {
+    if (mfaBusy) return;
+    setMfaBusy(true);
+    setMfaError('');
+    try {
+      setRecoveryIssue(await enrollRecoveryCodes());
+    } catch (cause) {
+      setMfaError(cause instanceof Error ? cause.message : t('login.errMfaInvalid'));
+    } finally {
+      setMfaBusy(false);
     }
   }
 
@@ -119,6 +217,72 @@ export function LoginPage() {
           <p className="tp-muted">{mode === 'enroll' ? t('login.enrollSubtitle') : t('login.subtitle')}</p>
         </div>
 
+        {mfaGate ? (
+          <section className="tp-stack" aria-label={t('login.mfaTitle')}>
+            <h2>{mfaGate === 'enroll' ? t('login.mfaEnrollTitle') : t('login.mfaTitle')}</h2>
+            <p className="tp-muted">{mfaGate === 'enroll' ? t('login.mfaEnrollSubtitle') : t('login.mfaSubtitle')}</p>
+            {mfaError ? <Banner tone="danger">{mfaError}</Banner> : null}
+            <div aria-live="polite" className="tp-stack-sm">
+              {mfaGate === 'enroll' && !totpStart ? (
+                <>
+                  <Button type="button" variant="primary" loading={mfaBusy} onClick={() => void handleMfaEnrollTotp()}>
+                    {t('login.mfaTotpEnroll')}
+                  </Button>
+                  <Button type="button" variant="secondary" loading={mfaBusy} onClick={() => void handleMfaEnrollPasskey()}>
+                    {t('login.mfaPasskeyEnroll')}
+                  </Button>
+                  <Button type="button" variant="secondary" loading={mfaBusy} onClick={() => void handleMfaRecovery()}>
+                    {t('login.mfaRecoveryGenerate')}
+                  </Button>
+                </>
+              ) : null}
+              {totpStart ? (
+                <>
+                  <p className="tp-muted">{t('login.mfaSecretLabel')}</p>
+                  <p className="mono">{totpStart.secret_base32}</p>
+                  {totpStart.otpauth_uri ? <p className="mono tp-muted">{totpStart.otpauth_uri}</p> : null}
+                </>
+              ) : null}
+              {recoveryIssue ? (
+                <>
+                  <Banner tone="warn">{t('login.mfaRecoveryOnce')}</Banner>
+                  <div className="mono">
+                    {recoveryIssue.codes.map(code => <div key={code}>{code}</div>)}
+                  </div>
+                  <Button type="button" variant="primary" onClick={() => navigate('/overview', {replace: true})}>
+                    {t('login.mfaContinue')}
+                  </Button>
+                </>
+              ) : null}
+              {!recoveryIssue ? (
+                <>
+                  <TextField
+                    label={t('login.mfaCodeLabel')}
+                    value={mfaCode}
+                    disabled={mfaBusy}
+                    autoComplete="one-time-code"
+                    onChange={event => setMfaCode(event.target.value)}
+                  />
+                  <Button type="button" variant="primary" loading={mfaBusy} disabled={!mfaCode.trim()} onClick={() => void handleMfaVerifyCode()}>
+                    {t('login.mfaVerify')}
+                  </Button>
+                  {mfaGate === 'stepup' ? (
+                    <>
+                      <Button type="button" variant="secondary" loading={mfaBusy} onClick={() => void handleMfaEnrollPasskey()}>
+                        {t('login.mfaPasskeyEnroll')}
+                      </Button>
+                      <Button type="button" variant="secondary" onClick={() => navigate('/overview', {replace: true})}>
+                        {t('login.mfaSkip')}
+                      </Button>
+                    </>
+                  ) : null}
+                </>
+              ) : null}
+            </div>
+          </section>
+        ) : null}
+
+        {!mfaGate ? (<>
         <Tabs
           label={t('login.modeTabsLabel')}
           activeId={mode}
@@ -198,6 +362,7 @@ export function LoginPage() {
             </Button>
           </form>
         )}
+        </>) : null}
 
         <hr className="tp-divider" />
         <p className="tp-muted">

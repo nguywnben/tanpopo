@@ -34,6 +34,8 @@ type policyDocumentDTO struct {
 	ResponseCacheTTLSeconds    *int64                       `json:"response_cache_ttl_seconds,omitempty"`
 	ResponseCacheMaxEntryBytes *int64                       `json:"response_cache_max_entry_bytes,omitempty"`
 	GuardrailHooks             []snapshot.GuardrailHookSpec `json:"guardrail_hooks,omitempty"`
+	PolicyType                 string                       `json:"policy_type,omitempty"`
+	AbacRules                  []policyengine.ABACRule      `json:"abac_rules,omitempty"`
 	Version                    int64                        `json:"version"`
 }
 
@@ -302,6 +304,16 @@ func (s *Server) handleUpdatePolicy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	exprJCS, exprPresent, exprErr := encodeABACRulesFromDTO(&req)
+	if exprErr != nil {
+		writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", exprErr.Error(), false, nil)
+		return
+	}
+	var exprJCSArg string
+	if exprPresent {
+		exprJCSArg = exprJCS
+	}
+
 	if !policyExists {
 		// Create path on PUT only when policy does not exist in any org, If-Match is initial "v1", and caller passed valid policy payload.
 		if foreignOrgExists || expectedVer != 1 {
@@ -309,20 +321,21 @@ func (s *Server) handleUpdatePolicy(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		rec, cerr := s.policies.CreatePolicy(r.Context(), policyengine.CreatePolicyParams{
-			ID:             policyID,
-			OrgID:          orgID,
-			ScopeType:      scopeType,
-			ScopeID:        scopeID,
-			PolicyType:     inferPolicyTypeFromDTO(&req),
-			FailureMode:    snapshot.PolicyFailureClosed,
-			RulesJSON:      rulesJSON,
-			Enabled:        true,
-			ActorKind:      "PRINCIPAL",
-			ActorID:        sc.Actor.PrincipalID,
-			EntryPoint:     port.AuditEntryPointAdminAPI,
-			RequestID:      ptrOrNil(requestIDFromContext(r.Context())),
-			AncestorProjID: targetScope.ProjectID,
-			AncestorEnvID:  ancestorEnvID,
+			ID:               policyID,
+			OrgID:            orgID,
+			ScopeType:        scopeType,
+			ScopeID:          scopeID,
+			PolicyType:       inferPolicyTypeFromDTO(&req),
+			FailureMode:      snapshot.PolicyFailureClosed,
+			RulesJSON:        rulesJSON,
+			ExpressionASTJCS: exprJCSArg,
+			Enabled:          true,
+			ActorKind:        "PRINCIPAL",
+			ActorID:          sc.Actor.PrincipalID,
+			EntryPoint:       port.AuditEntryPointAdminAPI,
+			RequestID:        ptrOrNil(requestIDFromContext(r.Context())),
+			AncestorProjID:   targetScope.ProjectID,
+			AncestorEnvID:    ancestorEnvID,
 		})
 		if cerr != nil {
 			s.writePolicyStoreError(w, r, cerr, nil)
@@ -361,14 +374,19 @@ func (s *Server) handleUpdatePolicy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	var exprJCSUpdate *string
+	if exprPresent {
+		exprJCSUpdate = &exprJCSArg
+	}
 	updated, err := s.policies.UpdatePolicy(r.Context(), orgID, policyID, expectedVer, policyengine.UpdatePolicyParams{
-		RulesJSON:      &rulesJSON,
-		ActorKind:      "PRINCIPAL",
-		ActorID:        sc.Actor.PrincipalID,
-		EntryPoint:     port.AuditEntryPointAdminAPI,
-		RequestID:      ptrOrNil(requestIDFromContext(r.Context())),
-		AncestorProjID: targetScope.ProjectID,
-		AncestorEnvID:  ancestorEnvID,
+		RulesJSON:        &rulesJSON,
+		ExpressionASTJCS: exprJCSUpdate,
+		ActorKind:        "PRINCIPAL",
+		ActorID:          sc.Actor.PrincipalID,
+		EntryPoint:       port.AuditEntryPointAdminAPI,
+		RequestID:        ptrOrNil(requestIDFromContext(r.Context())),
+		AncestorProjID:   targetScope.ProjectID,
+		AncestorEnvID:    ancestorEnvID,
 	})
 	if err != nil {
 		latest, _ := s.policies.GetPolicy(r.Context(), orgID, policyID)
@@ -436,8 +454,17 @@ func (s *Server) handleScopePolicyUpdate(w http.ResponseWriter, r *http.Request,
 		writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", err.Error(), false, nil)
 		return true
 	}
+	scopeExprJCS, scopeExprPresent, scopeExprErr := encodeABACRulesFromDTO(req)
+	if scopeExprErr != nil {
+		writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", scopeExprErr.Error(), false, nil)
+		return true
+	}
+	var scopeExprJCSArg *string
+	if scopeExprPresent {
+		scopeExprJCSArg = &scopeExprJCS
+	}
 	updated, err := s.policies.UpdateScopePolicies(r.Context(), orgID, scopeType, scopeID, expectedVersion, policyengine.UpdatePolicyParams{
-		RulesJSON: &rulesJSON, ActorKind: "PRINCIPAL", ActorID: sc.Actor.PrincipalID, EntryPoint: port.AuditEntryPointAdminAPI,
+		RulesJSON: &rulesJSON, ExpressionASTJCS: scopeExprJCSArg, ActorKind: "PRINCIPAL", ActorID: sc.Actor.PrincipalID, EntryPoint: port.AuditEntryPointAdminAPI,
 		RequestID: ptrOrNil(requestIDFromContext(r.Context())), AncestorProjID: targetScope.ProjectID, AncestorEnvID: ancestorEnvID,
 	})
 	if err != nil {
@@ -649,7 +676,10 @@ func (s *Server) resolvePolicyTargetScope(w http.ResponseWriter, r *http.Request
 }
 
 func (s *Server) writePolicyStoreError(w http.ResponseWriter, r *http.Request, err error, currentResource any) {
+	var parseErr *policyengine.ParseError
 	switch {
+	case errors.As(err, &parseErr):
+		writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "invalid_policy_expression", "invalid_request_error", err.Error(), false, map[string]any{"line": parseErr.Line, "column": parseErr.Column})
 	case errors.Is(err, policyengine.ErrPolicyRelaxationForbidden):
 		writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "policy_relaxation_forbidden", "invalid_request_error", err.Error(), false, nil)
 	case errors.Is(err, port.ErrVersionConflict):
@@ -694,6 +724,9 @@ func mapPolicyScopeDBToTier(scopeType string) string {
 }
 
 func inferPolicyTypeFromDTO(dto *policyDocumentDTO) string {
+	if strings.EqualFold(strings.TrimSpace(dto.PolicyType), policyengine.PolicyTypeABACExpression) || len(dto.AbacRules) > 0 {
+		return policyengine.PolicyTypeABACExpression
+	}
 	if len(dto.AllowedDataRegions) > 0 {
 		return snapshot.PolicyTypeDataResidency
 	}
@@ -768,6 +801,26 @@ func encodePolicyRulesFromDTO(dto *policyDocumentDTO) (string, error) {
 		return "", perr
 	}
 	return string(raw), nil
+}
+
+// encodeABACRulesFromDTO renders abac_rules into expression_ast_jcs form.
+// present=false when the request carries no ABAC rules (leave stored value).
+func encodeABACRulesFromDTO(dto *policyDocumentDTO) (string, bool, error) {
+	if len(dto.AbacRules) == 0 && !strings.EqualFold(strings.TrimSpace(dto.PolicyType), policyengine.PolicyTypeABACExpression) {
+		return "", false, nil
+	}
+	rules := make([]policyengine.ABACRule, 0, len(dto.AbacRules))
+	for _, r := range dto.AbacRules {
+		rules = append(rules, policyengine.ABACRule{
+			Effect: strings.ToUpper(strings.TrimSpace(r.Effect)),
+			When:   strings.TrimSpace(r.When),
+		})
+	}
+	encoded, err := policyengine.EncodeABACExpressionDoc(rules)
+	if err != nil {
+		return "", true, err
+	}
+	return encoded, true, nil
 }
 
 func effectivePolicyToDTO(id, scopeTier, scopeID string, eff policyengine.EffectivePolicy, version int64) policyDocumentDTO {
@@ -853,7 +906,10 @@ func policyRecordToDTO(rec *policyengine.PolicyRecord) policyDocumentDTO {
 		b := r.ResponseCacheEnabled
 		cacheEnabledPtr = &b
 	}
+	abacRules, _ := policyengine.ParseABACExpressionDoc(rec.ExpressionASTJCS)
 	return policyDocumentDTO{
+		PolicyType:                 rec.PolicyType,
+		AbacRules:                  abacRules,
 		ID:                         rec.ID,
 		ScopeTier:                  mapPolicyScopeDBToTier(rec.ScopeType),
 		ScopeID:                    rec.ScopeID,

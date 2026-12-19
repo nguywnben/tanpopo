@@ -178,7 +178,7 @@ func (s *Server) handleRerank(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	estTokens, estBaseIn, estMaxOut := estimateIngressTokensFromJSON(rawBody)
-	preAdm, ok := s.evaluatePreAdmissionPolicy(w, r, meta.RequestID, match, req.Model, rawBody, estTokens, estBaseIn, estMaxOut)
+	preAdm, ok := s.evaluatePreAdmissionPolicy(w, r.WithContext(streamCtx), meta.RequestID, match, req.Model, rawBody, estTokens, estBaseIn, estMaxOut)
 	if !ok {
 		return
 	}

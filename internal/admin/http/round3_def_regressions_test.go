@@ -268,7 +268,7 @@ func TestDEF041_OrgErasurePhase3FailureAndResumableFinalization(t *testing.T) {
 
 	recDelFail := h.doAuthedCookie(t, http.MethodDelete, "/admin/v1/organizations/"+org1ID, ownerCookie, boot.CSRFToken, FormatETag(org1.Version), map[string]any{
 		"confirm_slug": org1.Slug,
-		"reason":            "phase 3 fault injection test",
+		"reason":       "phase 3 fault injection test",
 	})
 	if recDelFail.Code != http.StatusInternalServerError {
 		t.Fatalf("expected 500 when Phase 3 fails after DEK shred, got %d body=%s", recDelFail.Code, recDelFail.Body.String())
@@ -340,7 +340,7 @@ func TestDEF041_OrgErasurePhase3FailureAndResumableFinalization(t *testing.T) {
 	}
 	recDel2 := h.doAuthedCookie(t, http.MethodDelete, "/admin/v1/organizations/"+org2ID, ownerCookie, boot.CSRFToken, FormatETag(org2.Version), map[string]any{
 		"confirm_slug": org2.Slug,
-		"reason":            "startup sweeper test",
+		"reason":       "startup sweeper test",
 	})
 	if recDel2.Code != http.StatusInternalServerError {
 		t.Fatalf("expected 500 on org2 phase 3 failure, got %d", recDel2.Code)
@@ -375,9 +375,10 @@ func TestDEF037_VirtualKeyCreatedAuditPaginationAndNoSecretLeak(t *testing.T) {
 	issuedSecrets := make([]string, 0, 4)
 	for i := 0; i < 4; i++ {
 		rec := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/virtual-keys", ownerCookie, boot.CSRFToken, "", map[string]any{
-			"project_id": boot.ProjectID,
-			"env_id":     boot.EnvID,
-			"name":       "def037-key-" + string(rune('a'+i)),
+			"allowed_planes": []string{"PROVIDER"},
+			"project_id":     boot.ProjectID,
+			"env_id":         boot.EnvID,
+			"name":           "def037-key-" + string(rune('a'+i)),
 		})
 		if rec.Code != http.StatusCreated {
 			t.Fatalf("POST /virtual-keys code=%d body=%s", rec.Code, rec.Body.String())
@@ -446,8 +447,8 @@ func TestRound3PlaygroundKeyRouteRestrictionAndCap(t *testing.T) {
 	var firstSessionID string
 	for i := 0; i < maxActivePlaygroundKeys; i++ {
 		rec := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/playground/sessions", ownerCookie, boot.CSRFToken, "", map[string]any{
-			"project_id": boot.ProjectID,
-			"env_id":     boot.EnvID,
+			"project_id":  boot.ProjectID,
+			"env_id":      boot.EnvID,
 			"ttl_seconds": 900,
 		})
 		if rec.Code != http.StatusCreated {
@@ -471,8 +472,8 @@ func TestRound3PlaygroundKeyRouteRestrictionAndCap(t *testing.T) {
 	}
 
 	over := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/playground/sessions", ownerCookie, boot.CSRFToken, "", map[string]any{
-		"project_id": boot.ProjectID,
-		"env_id":     boot.EnvID,
+		"project_id":  boot.ProjectID,
+		"env_id":      boot.EnvID,
 		"ttl_seconds": 900,
 	})
 	if over.Code != http.StatusTooManyRequests {
@@ -507,9 +508,10 @@ func TestSecurityAudit_FourEyesDeletionFullTeardown(t *testing.T) {
 	mustDecodeJSON(t, recEnv.Body.Bytes(), &env)
 
 	recKey := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/virtual-keys", ownerCookie, boot.CSRFToken, "", map[string]any{
-		"project_id": prj.ID,
-		"env_id":     env.ID,
-		"name":       "fe-active-key",
+		"allowed_planes": []string{"PROVIDER"},
+		"project_id":     prj.ID,
+		"env_id":         env.ID,
+		"name":           "fe-active-key",
 	})
 	if recKey.Code != http.StatusCreated {
 		t.Fatalf("POST /virtual-keys code=%d body=%s", recKey.Code, recKey.Body.String())
@@ -545,7 +547,7 @@ func TestSecurityAudit_FourEyesDeletionFullTeardown(t *testing.T) {
 	mustDecodeJSON(t, recEnroll.Body.Bytes(), &enrollBody)
 	reviewerCookie := recEnroll.Result().Cookies()[0]
 	for _, c := range recEnroll.Result().Cookies() {
-		if strings.Contains(c.Name, "tanpopo_admin_session") {
+		if strings.Contains(c.Name, "tanpopo_session") {
 			reviewerCookie = c
 			break
 		}
@@ -564,9 +566,9 @@ func TestSecurityAudit_FourEyesDeletionFullTeardown(t *testing.T) {
 		t.Fatalf("expected 202 Accepted initiating four-eyes project delete, got %d body=%s", recDel.Code, recDel.Body.String())
 	}
 	var cr struct {
-		ID                 string `json:"id"`
+		ID                  string `json:"id"`
 		ApprovalBindingHash string `json:"approval_binding_hash"`
-		Version            int64  `json:"version"`
+		Version             int64  `json:"version"`
 	}
 	mustDecodeJSON(t, recDel.Body.Bytes(), &cr)
 
@@ -663,7 +665,7 @@ func TestSecurityAudit_TeamAdminCannotBindOrgOwnedSecretToProjectConnection(t *t
 	mustDecodeJSON(t, recEnroll.Body.Bytes(), &taBody)
 	taCookie := recEnroll.Result().Cookies()[0]
 	for _, c := range recEnroll.Result().Cookies() {
-		if strings.Contains(c.Name, "tanpopo_admin_session") {
+		if strings.Contains(c.Name, "tanpopo_session") {
 			taCookie = c
 			break
 		}

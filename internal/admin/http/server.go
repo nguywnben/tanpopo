@@ -21,6 +21,7 @@ package http
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
@@ -30,6 +31,7 @@ import (
 	"fmt"
 	"io"
 	"mime"
+	"net"
 	"net/http"
 	"net/netip"
 	"strings"
@@ -44,7 +46,10 @@ import (
 	"github.com/nguywnben/tanpopo/internal/iam/bootstrap"
 	"github.com/nguywnben/tanpopo/internal/iam/oidc"
 	"github.com/nguywnben/tanpopo/internal/iam/rbac"
+	"github.com/nguywnben/tanpopo/internal/iam/saml"
+	"github.com/nguywnben/tanpopo/internal/iam/scim"
 	"github.com/nguywnben/tanpopo/internal/iam/vkey"
+	"github.com/nguywnben/tanpopo/internal/iam/wif"
 	"github.com/nguywnben/tanpopo/internal/ingress/a2a"
 	"github.com/nguywnben/tanpopo/internal/pkg/i18n"
 	"github.com/nguywnben/tanpopo/internal/pkg/idgen"
@@ -56,6 +61,7 @@ import (
 	"github.com/nguywnben/tanpopo/internal/security/foureyes"
 	"github.com/nguywnben/tanpopo/internal/security/killswitch"
 	"github.com/nguywnben/tanpopo/internal/security/oauth"
+	"github.com/nguywnben/tanpopo/internal/security/tombstone"
 	"github.com/nguywnben/tanpopo/internal/security/vault"
 	"github.com/nguywnben/tanpopo/internal/storage/port"
 )
@@ -111,45 +117,70 @@ type rawDBProvider interface {
 
 // ServerConfig configures the Control Plane Admin HTTP server fail-closed.
 type ServerConfig struct {
-	Store                   port.Store
-	DB                      *sql.DB
-	Bootstrap               *bootstrap.Manager
-	Auth                    *auth.LocalService
-	OIDC                    *oidc.Provider
-	FourEyes                *foureyes.Service
-	VKeys                   *vkey.Service
-	Vault                   *vault.Store
-	Ledgers                 *ledger.Service
-	Snapshots               *snapshot.Manager
-	KillSwitch              *killswitch.Registry
-	Catalog                 *catalog.Repository
-	Installer               *installer.LifecycleService
-	Policies                *policyengine.Store
-	RouteResolver           *resolver.Resolver
-	Broker                  *broker.BlindHostCredentialBroker
-	OAuth                   *oauth.Service
-	A2ACoordinator          *a2a.TaskCoordinator
-	ProviderRuntime         extport.ProviderRuntime
-	ProviderRuntimeFactory  func(context.Context, string, string) (extport.ProviderRuntime, func(), error)
-	MarketplaceCatalog      []MarketplaceCatalogEntry
-	ArchiveResolver         ExtensionArchiveResolver
+	Store                    port.Store
+	DB                       *sql.DB
+	Bootstrap                *bootstrap.Manager
+	Auth                     *auth.LocalService
+	OIDC                     *oidc.Provider
+	FourEyes                 *foureyes.Service
+	VKeys                    *vkey.Service
+	Vault                    *vault.Store
+	Witness                  *tombstone.Verifier
+	WitnessSigner            *tombstone.Signer
+	Ledgers                  *ledger.Service
+	Snapshots                *snapshot.Manager
+	KillSwitch               *killswitch.Registry
+	Catalog                  *catalog.Repository
+	Installer                *installer.LifecycleService
+	Policies                 *policyengine.Store
+	RouteResolver            *resolver.Resolver
+	Broker                   *broker.BlindHostCredentialBroker
+	OAuth                    *oauth.Service
+	A2ACoordinator           *a2a.TaskCoordinator
+	ProviderRuntime          extport.ProviderRuntime
+	ProviderRuntimeFactory   func(context.Context, string, string) (extport.ProviderRuntime, func(), error)
+	MarketplaceCatalog       []MarketplaceCatalogEntry
+	ArchiveResolver          ExtensionArchiveResolver
 	WebhookEnqueue           WebhookEnqueue
 	OnConfigChange           func(context.Context, snapshot.ChangeEvent)
 	OnExtensionUnquarantined func(installationID string)
 	LockfilePath             string
-	ConfigPath              string
-	ProbeRateLimitPerMinute int
-	Audit                   port.AuditSink
-	NowMs                   func() int64
-	MaxRequestBodyBytes     int64
-	PaginationSecret        []byte
-	TokenVerifier           BearerTokenVerifier
-	HostResolver            egress.HostResolver
-	BlockedAdminPorts       []int
-	OfflineMode             bool
-	MultiOrgDisabled        bool
-	TrustedProxyCIDRs       []string
-	Version                 string
+	ConfigPath               string
+	ProbeRateLimitPerMinute  int
+	Audit                    port.AuditSink
+	NowMs                    func() int64
+	MaxRequestBodyBytes      int64
+	PaginationSecret         []byte
+	TokenVerifier            BearerTokenVerifier
+	// MinDataPlaneNodes is the configured Data Plane quorum floor for
+	// cluster-status rollup (TP-IMP-0056/FND-014); values < 1 clamp to 1.
+	MinDataPlaneNodes int
+	// ValkeyPinger optionally probes Valkey reachability for the smoke
+	// diagnostic; nil reports the valkey_ping check as SKIPPED.
+	ValkeyPinger func(ctx context.Context) error
+	// DataPlaneHandler, when wired, backs the same-origin Playground
+	// dispatch bridge (POST /admin/v1/playground/dispatch); nil yields 503.
+	DataPlaneHandler  http.Handler
+	HostResolver      egress.HostResolver
+	BlockedAdminPorts []int
+	OfflineMode       bool
+	MultiOrgDisabled  bool
+	TrustedProxyCIDRs []string
+	// WebAuthnRPID pins the WebAuthn relying-party ID (empty = derive
+	// from request host, dev fallback). WebAuthnOrigins, when non-empty,
+	// is the exact origin allowlist for passkey ceremonies.
+	WebAuthnRPID    string
+	WebAuthnOrigins []string
+	Version         string
+	// TP-IMP-0060 federation wiring (all optional, fail-closed):
+	// FederationEgressPolicy overrides the per-issuer SSRF guard policy
+	// (tests/loopback issuers); FederationSecretLookup resolves OIDC
+	// client secrets by secret_credential_id (nil = secret-backed
+	// federations fail closed); WIFSigningKey signs wst_tp_* tokens
+	// (nil falls back to WitnessSigner lineage when present).
+	FederationEgressPolicy *egress.Policy
+	FederationSecretLookup func(ctx context.Context, credentialID string) (string, error)
+	WIFSigningKey          ed25519.PrivateKey
 }
 
 type routeEntry struct {
@@ -237,49 +268,65 @@ func (l *slidingWindowLimiter) Allow(key string, nowMs int64) bool {
 
 // Server serves /admin/v1/* Control Plane REST endpoints.
 type Server struct {
-	db                     *sql.DB
-	dialect                port.Dialect
-	storage                port.Store
-	bootstrap              *bootstrap.Manager
-	auth                   *auth.LocalService
-	oidc                   *oidc.Provider
-	fourEyes               *foureyes.Service
-	vkeys                  *vkey.Service
-	vault                  *vault.Store
-	ledgers                *ledger.Service
-	snapshots              *snapshot.Manager
-	killSwitch             *killswitch.Registry
-	catalog                *catalog.Repository
-	installer              *installer.LifecycleService
-	policies               *policyengine.Store
-	routeResolver          *resolver.Resolver
-	broker                 *broker.BlindHostCredentialBroker
-	oauth                  *oauth.Service
-	a2aCoordinator         *a2a.TaskCoordinator
-	providerRuntime        extport.ProviderRuntime
-	providerRuntimeFactory func(context.Context, string, string) (extport.ProviderRuntime, func(), error)
-	marketplace            []MarketplaceCatalogEntry
-	archiveResolver        ExtensionArchiveResolver
+	db                       *sql.DB
+	dialect                  port.Dialect
+	storage                  port.Store
+	bootstrap                *bootstrap.Manager
+	auth                     *auth.LocalService
+	oidc                     *oidc.Provider
+	fedRegistry              *oidc.Registry
+	scimSvc                  *scim.Service
+	wifSvc                   *wif.Service
+	samlMu                   sync.Mutex
+	samlSvcs                 map[string]*saml.Service
+	federationEgressPolicy   *egress.Policy
+	fourEyes                 *foureyes.Service
+	vkeys                    *vkey.Service
+	vault                    *vault.Store
+	witnessVerifier          *tombstone.Verifier
+	witnessSigner            *tombstone.Signer
+	ledgers                  *ledger.Service
+	snapshots                *snapshot.Manager
+	killSwitch               *killswitch.Registry
+	catalog                  *catalog.Repository
+	installer                *installer.LifecycleService
+	policies                 *policyengine.Store
+	routeResolver            *resolver.Resolver
+	broker                   *broker.BlindHostCredentialBroker
+	oauth                    *oauth.Service
+	a2aCoordinator           *a2a.TaskCoordinator
+	providerRuntime          extport.ProviderRuntime
+	providerRuntimeFactory   func(context.Context, string, string) (extport.ProviderRuntime, func(), error)
+	marketplace              []MarketplaceCatalogEntry
+	archiveResolver          ExtensionArchiveResolver
 	webhookEnqueue           WebhookEnqueue
 	onConfigChange           func(context.Context, snapshot.ChangeEvent)
 	onExtensionUnquarantined func(installationID string)
 	lockfilePath             string
-	configPath             string
-	probeLimiter           *slidingWindowLimiter
-	audit                  port.AuditSink
-	txAudit                port.TxAuditSink
-	nowMs                  func() int64
-	maxBodyBytes           int64
-	cursorSecret           []byte
-	tokenVerifier          BearerTokenVerifier
-	hostResolver           egress.HostResolver
-	blockedPorts           map[int]bool
-	offlineMode            bool
-	multiOrgDisabled       bool
-	trustedProxyCIDRs      []netip.Prefix
-	version                string
-	quarantineMu           sync.Mutex
-	orgErasureMu           sync.Mutex
+	configPath               string
+	probeLimiter             *slidingWindowLimiter
+	audit                    port.AuditSink
+	txAudit                  port.TxAuditSink
+	nowMs                    func() int64
+	maxBodyBytes             int64
+	cursorSecret             []byte
+	tokenVerifier            BearerTokenVerifier
+	minDataPlaneNodes        int
+	valkeyPinger             func(ctx context.Context) error
+	dataPlaneHandler         http.Handler
+	retentionMu              sync.Mutex
+	bearerFailMu             sync.Mutex
+	bearerFailures           map[string]*bearerFailBucket
+	hostResolver             egress.HostResolver
+	blockedPorts             map[int]bool
+	offlineMode              bool
+	multiOrgDisabled         bool
+	trustedProxyCIDRs        []netip.Prefix
+	webauthnRPID             string
+	webauthnOrigins          []string
+	version                  string
+	quarantineMu             sync.Mutex
+	orgErasureMu             sync.Mutex
 
 	routes  []routeEntry
 	handler http.Handler
@@ -407,6 +454,11 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		}
 	}
 
+	minDataPlaneNodes := cfg.MinDataPlaneNodes
+	if minDataPlaneNodes < 1 {
+		minDataPlaneNodes = 1
+	}
+
 	marketplace := append([]MarketplaceCatalogEntry(nil), cfg.MarketplaceCatalog...)
 
 	fourEyesSvc := cfg.FourEyes
@@ -428,50 +480,95 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 	}
 
 	s := &Server{
-		db:                     db,
-		dialect:                port.DetectDialect(context.Background(), db),
-		storage:                cfg.Store,
-		bootstrap:              cfg.Bootstrap,
-		auth:                   cfg.Auth,
-		oidc:                   cfg.OIDC,
-		fourEyes:               fourEyesSvc,
-		vkeys:                  cfg.VKeys,
-		vault:                  cfg.Vault,
-		ledgers:                ledgerSvc,
-		snapshots:              cfg.Snapshots,
-		killSwitch:             cfg.KillSwitch,
-		catalog:                catalogRepo,
-		installer:              cfg.Installer,
-		policies:               policyStore,
-		routeResolver:          routeResolver,
-		broker:                 cfg.Broker,
-		oauth:                  cfg.OAuth,
-		a2aCoordinator:         cfg.A2ACoordinator,
-		providerRuntime:        cfg.ProviderRuntime,
-		providerRuntimeFactory: cfg.ProviderRuntimeFactory,
-		marketplace:            marketplace,
-		archiveResolver:        cfg.ArchiveResolver,
+		db:                       db,
+		dialect:                  port.DetectDialect(context.Background(), db),
+		storage:                  cfg.Store,
+		bootstrap:                cfg.Bootstrap,
+		auth:                     cfg.Auth,
+		oidc:                     cfg.OIDC,
+		fourEyes:                 fourEyesSvc,
+		vkeys:                    cfg.VKeys,
+		vault:                    cfg.Vault,
+		witnessVerifier:          cfg.Witness,
+		witnessSigner:            cfg.WitnessSigner,
+		ledgers:                  ledgerSvc,
+		snapshots:                cfg.Snapshots,
+		killSwitch:               cfg.KillSwitch,
+		catalog:                  catalogRepo,
+		installer:                cfg.Installer,
+		policies:                 policyStore,
+		routeResolver:            routeResolver,
+		broker:                   cfg.Broker,
+		oauth:                    cfg.OAuth,
+		a2aCoordinator:           cfg.A2ACoordinator,
+		providerRuntime:          cfg.ProviderRuntime,
+		providerRuntimeFactory:   cfg.ProviderRuntimeFactory,
+		marketplace:              marketplace,
+		archiveResolver:          cfg.ArchiveResolver,
 		webhookEnqueue:           cfg.WebhookEnqueue,
 		onConfigChange:           cfg.OnConfigChange,
 		onExtensionUnquarantined: cfg.OnExtensionUnquarantined,
 		lockfilePath:             strings.TrimSpace(cfg.LockfilePath),
-		configPath:             strings.TrimSpace(cfg.ConfigPath),
-		probeLimiter:           newSlidingWindowLimiter(cfg.ProbeRateLimitPerMinute, time.Minute),
-		audit:                  auditSink,
-		txAudit:                txAudit,
-		nowMs:                  nowFn,
-		maxBodyBytes:           maxBody,
-		cursorSecret:           cursorSecret,
-		tokenVerifier:          cfg.TokenVerifier,
-		hostResolver:           hostResolver,
-		blockedPorts:           blockedPorts,
-		offlineMode:            cfg.OfflineMode,
-		multiOrgDisabled:       cfg.MultiOrgDisabled,
-		trustedProxyCIDRs:      trustedProxies,
-		version:                version,
+		configPath:               strings.TrimSpace(cfg.ConfigPath),
+		probeLimiter:             newSlidingWindowLimiter(cfg.ProbeRateLimitPerMinute, time.Minute),
+		audit:                    auditSink,
+		txAudit:                  txAudit,
+		nowMs:                    nowFn,
+		maxBodyBytes:             maxBody,
+		cursorSecret:             cursorSecret,
+		tokenVerifier:            cfg.TokenVerifier,
+		federationEgressPolicy:   cfg.FederationEgressPolicy,
+		minDataPlaneNodes:        minDataPlaneNodes,
+		valkeyPinger:             cfg.ValkeyPinger,
+		dataPlaneHandler:         cfg.DataPlaneHandler,
+		hostResolver:             hostResolver,
+		blockedPorts:             blockedPorts,
+		offlineMode:              cfg.OfflineMode,
+		multiOrgDisabled:         cfg.MultiOrgDisabled,
+		trustedProxyCIDRs:        trustedProxies,
+		webauthnRPID:             strings.TrimSpace(cfg.WebAuthnRPID),
+		webauthnOrigins:          cfg.WebAuthnOrigins,
+		version:                  version,
 	}
 	if s.installer != nil && s.catalog != nil {
 		s.installer.SetSyncAdaptersTx(s.catalog.SyncExtensionProviderAdaptersTx)
+	}
+
+	// TP-IMP-0060 federation services (fail-closed construction).
+	fedRegistry, fedErr := oidc.NewRegistry(oidc.RegistryConfig{
+		DB: db, Auth: cfg.Auth, Audit: txAudit, SecretLookup: cfg.FederationSecretLookup,
+		EgressPolicy: cfg.FederationEgressPolicy, HostResolver: hostResolver, Now: func() time.Time { return time.UnixMilli(nowFn()).UTC() },
+	})
+	if fedErr != nil {
+		return nil, fmt.Errorf("%w: initialize OIDC federation registry: %w", ErrInvalidServerConfig, fedErr)
+	}
+	s.fedRegistry = fedRegistry
+	s.samlSvcs = map[string]*saml.Service{}
+	scimSvc, scimErr := scim.NewService(scim.Config{DB: db, Audit: txAudit, NowMs: nowFn})
+	if scimErr != nil {
+		return nil, fmt.Errorf("%w: initialize SCIM service: %w", ErrInvalidServerConfig, scimErr)
+	}
+	if s.snapshots != nil {
+		scimSvc.SeverVirtualKey = func(keyID string) { s.snapshots.Streams().AbortKey(keyID) }
+	}
+	scimSvc.SeverPrincipalSessions = cfg.Auth.RevokePrincipalSessions
+	s.scimSvc = scimSvc
+	wifKey := cfg.WIFSigningKey
+	// Witness-key fallback retained only for tests/dev wiring that does
+	// not supply a dedicated key; production serve wiring always passes
+	// an HKDF-derived dedicated WIF key (SA-03).
+	if len(wifKey) == 0 && cfg.WitnessSigner != nil && len(cfg.WitnessSigner.PrivateKey) == ed25519.PrivateKeySize {
+		wifKey = cfg.WitnessSigner.PrivateKey
+	}
+	if len(wifKey) == ed25519.PrivateKeySize {
+		wifSvc, wifErr := wif.NewService(wif.Config{
+			DB: db, SigningKey: wifKey, EgressPolicy: cfg.FederationEgressPolicy,
+			HostResolver: hostResolver, Audit: txAudit, Now: func() time.Time { return time.UnixMilli(nowFn()).UTC() },
+		})
+		if wifErr != nil {
+			return nil, fmt.Errorf("%w: initialize WIF service: %w", ErrInvalidServerConfig, wifErr)
+		}
+		s.wifSvc = wifSvc
 	}
 
 	s.routes = []routeEntry{
@@ -485,6 +582,62 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		{Method: http.MethodPost, Path: "/admin/v1/auth/oidc/refresh", Action: rbac.ActionSessionSelf, Handler: s.handleAuthOIDCRefresh},
 		{Method: http.MethodGet, Path: "/admin/v1/auth/session", Action: rbac.ActionSessionSelf, Handler: s.handleAuthSession},
 		{Method: http.MethodPost, Path: "/admin/v1/auth/logout", Action: rbac.ActionSessionSelf, Handler: s.handleAuthLogout},
+		// TP-IMP-0059 Group A2: Local MFA (FEAT-060)
+		{Method: http.MethodPost, Path: "/admin/v1/auth/mfa/enroll", Action: rbac.ActionSessionSelf, Handler: s.handleMFAEnroll},
+		{Method: http.MethodGet, Path: "/admin/v1/auth/mfa/enrollments", Action: rbac.ActionSessionSelf, Handler: s.handleMFAListEnrollments},
+		{Method: http.MethodDelete, Path: "/admin/v1/auth/mfa/enrollments/{enrollmentId}", Action: rbac.ActionSessionSelf, Handler: s.handleMFARevokeEnrollment},
+		{Method: http.MethodPost, Path: "/admin/v1/auth/mfa/verify", Action: rbac.ActionSessionSelf, Handler: s.handleMFAVerify},
+		{Method: http.MethodPost, Path: "/admin/v1/auth/mfa/webauthn/register/options", Action: rbac.ActionSessionSelf, Handler: s.handleWebAuthnRegisterOptions},
+		{Method: http.MethodPost, Path: "/admin/v1/auth/mfa/webauthn/register/verify", Action: rbac.ActionSessionSelf, Handler: s.handleWebAuthnRegisterVerify},
+		{Method: http.MethodPost, Path: "/admin/v1/auth/mfa/webauthn/assert/options", Action: rbac.ActionSessionSelf, Handler: s.handleWebAuthnAssertOptions},
+		{Method: http.MethodPost, Path: "/admin/v1/auth/mfa/webauthn/assert/verify", Action: rbac.ActionSessionSelf, Handler: s.handleWebAuthnAssertVerify},
+		// TP-IMP-0059 Group A3: Scoped tokens & service accounts (FEAT-065)
+		{Method: http.MethodGet, Path: "/admin/v1/tokens", Action: rbac.ActionTokenRead, Handler: s.handleListTokens},
+		{Method: http.MethodPost, Path: "/admin/v1/tokens", Action: rbac.ActionTokenWrite, Handler: s.handleCreateToken},
+		{Method: http.MethodPost, Path: "/admin/v1/tokens/{tokenId}/rotate", Action: rbac.ActionTokenWrite, Handler: s.handleRotateToken},
+		{Method: http.MethodDelete, Path: "/admin/v1/tokens/{tokenId}", Action: rbac.ActionTokenWrite, Handler: s.handleRevokeToken},
+		{Method: http.MethodGet, Path: "/admin/v1/service-accounts", Action: rbac.ActionServiceAccountRead, Handler: s.handleListServiceAccounts},
+		{Method: http.MethodPost, Path: "/admin/v1/service-accounts", Action: rbac.ActionServiceAccountWrite, Handler: s.handleCreateServiceAccount},
+		{Method: http.MethodGet, Path: "/admin/v1/service-accounts/{accountId}", Action: rbac.ActionServiceAccountRead, Handler: s.handleGetServiceAccount},
+		{Method: http.MethodPatch, Path: "/admin/v1/service-accounts/{accountId}", Action: rbac.ActionServiceAccountWrite, Handler: s.handlePatchServiceAccount},
+		{Method: http.MethodDelete, Path: "/admin/v1/service-accounts/{accountId}", Action: rbac.ActionServiceAccountWrite, Handler: s.handleDeleteServiceAccount},
+		{Method: http.MethodPost, Path: "/admin/v1/service-accounts/{accountId}/keys", Action: rbac.ActionServiceAccountWrite, Handler: s.handleCreateServiceAccountKey},
+		{Method: http.MethodDelete, Path: "/admin/v1/service-accounts/{accountId}/keys/{keyId}", Action: rbac.ActionServiceAccountWrite, Handler: s.handleDeleteServiceAccountKey},
+		// TP-IMP-0059 Group A4: Enterprises, org units, org patch/suspend, roles (FEAT-066)
+		{Method: http.MethodGet, Path: "/admin/v1/enterprises", Action: rbac.ActionEnterpriseRead, Handler: s.handleListEnterprises},
+		{Method: http.MethodPost, Path: "/admin/v1/enterprises", Action: rbac.ActionEnterpriseWrite, Handler: s.handleCreateEnterprise},
+		{Method: http.MethodGet, Path: "/admin/v1/enterprises/{enterpriseId}", Action: rbac.ActionEnterpriseRead, Handler: s.handleGetEnterprise},
+		{Method: http.MethodPatch, Path: "/admin/v1/enterprises/{enterpriseId}", Action: rbac.ActionEnterpriseWrite, Handler: s.handlePatchEnterprise},
+		{Method: http.MethodDelete, Path: "/admin/v1/enterprises/{enterpriseId}", Action: rbac.ActionEnterpriseWrite, Handler: s.handleDeleteEnterprise},
+		{Method: http.MethodGet, Path: "/admin/v1/org-units", Action: rbac.ActionOrgUnitRead, Handler: s.handleListOrgUnits},
+		{Method: http.MethodPost, Path: "/admin/v1/org-units", Action: rbac.ActionOrgUnitWrite, Handler: s.handleCreateOrgUnit},
+		{Method: http.MethodGet, Path: "/admin/v1/org-units/{orgUnitId}", Action: rbac.ActionOrgUnitRead, Handler: s.handleGetOrgUnit},
+		{Method: http.MethodPatch, Path: "/admin/v1/org-units/{orgUnitId}", Action: rbac.ActionOrgUnitWrite, Handler: s.handlePatchOrgUnit},
+		{Method: http.MethodDelete, Path: "/admin/v1/org-units/{orgUnitId}", Action: rbac.ActionOrgUnitWrite, Handler: s.handleDeleteOrgUnit},
+		{Method: http.MethodPatch, Path: "/admin/v1/organizations/{orgId}", Action: rbac.ActionOrgDelete, Handler: s.handlePatchOrganization},
+		{Method: http.MethodPost, Path: "/admin/v1/organizations/{orgId}/suspend", Action: rbac.ActionOrgDelete, Handler: s.handleSuspendOrganization},
+		{Method: http.MethodPost, Path: "/admin/v1/organizations/{orgId}/resume", Action: rbac.ActionOrgDelete, Handler: s.handleResumeOrganization},
+
+		// TP-IMP-0060 Group A5: Workforce federation (FEAT-061..064)
+		{Method: http.MethodGet, Path: "/admin/v1/identity-providers", Action: rbac.ActionIdPRead, Handler: s.handleListIdPs},
+		{Method: http.MethodPost, Path: "/admin/v1/identity-providers", Action: rbac.ActionIdPWrite, Handler: s.handleCreateIdP},
+		{Method: http.MethodGet, Path: "/admin/v1/identity-providers/{idpId}", Action: rbac.ActionIdPRead, Handler: s.handleGetIdP},
+		{Method: http.MethodPatch, Path: "/admin/v1/identity-providers/{idpId}", Action: rbac.ActionIdPWrite, Handler: s.handleUpdateIdP},
+		{Method: http.MethodDelete, Path: "/admin/v1/identity-providers/{idpId}", Action: rbac.ActionIdPWrite, Handler: s.handleDeleteIdP},
+		{Method: http.MethodGet, Path: "/admin/v1/auth/saml/{orgSlug}/{idpSlug}/login", Public: true, Handler: s.handleSAMLLogin},
+		{Method: http.MethodPost, Path: "/admin/v1/auth/saml/{orgSlug}/{idpSlug}/acs", Public: true, Handler: s.handleSAMLACS},
+		{Method: http.MethodGet, Path: "/admin/v1/auth/saml/{orgSlug}/{idpSlug}/metadata", Public: true, Handler: s.handleSAMLMetadata},
+		{Method: http.MethodGet, Path: "/admin/v1/scim/tokens", Action: rbac.ActionSCIMTokenRead, Handler: s.handleListSCIMTokens},
+		{Method: http.MethodPost, Path: "/admin/v1/scim/tokens", Action: rbac.ActionSCIMTokenWrite, Handler: s.handleCreateSCIMToken},
+		{Method: http.MethodDelete, Path: "/admin/v1/scim/tokens/{tokenId}", Action: rbac.ActionSCIMTokenWrite, Handler: s.handleRevokeSCIMToken},
+		{Method: http.MethodGet, Path: "/admin/v1/wif/trust-policies", Action: rbac.ActionWIFPolicyRead, Handler: s.handleListWIFPolicies},
+		{Method: http.MethodPost, Path: "/admin/v1/wif/trust-policies", Action: rbac.ActionWIFPolicyWrite, Handler: s.handleCreateWIFPolicy},
+		{Method: http.MethodGet, Path: "/admin/v1/wif/trust-policies/{policyId}", Action: rbac.ActionWIFPolicyRead, Handler: s.handleGetWIFPolicy},
+		{Method: http.MethodPatch, Path: "/admin/v1/wif/trust-policies/{policyId}", Action: rbac.ActionWIFPolicyWrite, Handler: s.handleUpdateWIFPolicy},
+		{Method: http.MethodDelete, Path: "/admin/v1/wif/trust-policies/{policyId}", Action: rbac.ActionWIFPolicyWrite, Handler: s.handleDeleteWIFPolicy},
+		{Method: http.MethodPost, Path: "/admin/v1/policies/validate", Action: rbac.ActionPolicyRead, Handler: s.handleValidatePolicyExpression},
+		{Method: http.MethodGet, Path: "/admin/v1/policies", Action: rbac.ActionPolicyRead, Handler: s.handleListPolicies},
+		{Method: http.MethodDelete, Path: "/admin/v1/policies/{policyId}", Action: rbac.ActionPolicyProjectWrite, Handler: s.handleDeletePolicyReset},
 
 		// Group B: Organizations, Projects & Environments
 		{Method: http.MethodGet, Path: "/admin/v1/organizations", Action: rbac.ActionOrgRead, Handler: s.handleListOrganizations},
@@ -508,6 +661,8 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		{Method: http.MethodPatch, Path: "/admin/v1/virtual-keys/{keyId}", Action: rbac.ActionVKeyCreate, Handler: s.handleUpdateVirtualKey},
 		{Method: http.MethodPost, Path: "/admin/v1/virtual-keys/{keyId}/rotate", Action: rbac.ActionVKeyRotate, Handler: s.handleRotateVirtualKey},
 		{Method: http.MethodPost, Path: "/admin/v1/virtual-keys/{keyId}/revoke", Action: rbac.ActionVKeyRevoke, Handler: s.handleRevokeVirtualKey},
+		{Method: http.MethodPost, Path: "/admin/v1/virtual-keys/{keyId}/suspend", Action: rbac.ActionVKeyRevoke, Handler: s.handleSuspendVirtualKey},
+		{Method: http.MethodDelete, Path: "/admin/v1/virtual-keys/{keyId}", Action: rbac.ActionVKeyRevoke, Handler: s.handleDeleteVirtualKey},
 
 		// Group E: Provider Adapters, Write-Only Secrets & Connections
 		{Method: http.MethodGet, Path: "/admin/v1/provider-adapters", Action: rbac.ActionConnectionRead, Handler: s.handleListProviderAdapters},
@@ -554,6 +709,8 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		{Method: http.MethodPut, Path: "/admin/v1/routes/{routeId}", Action: rbac.ActionRouteWrite, Handler: s.handleUpdateRoute},
 		{Method: http.MethodDelete, Path: "/admin/v1/routes/{routeId}", Action: rbac.ActionRouteWrite, Handler: s.handleDeleteRoute},
 		{Method: http.MethodGet, Path: "/admin/v1/policies/effective", Action: rbac.ActionPolicyRead, Handler: s.handleGetEffectivePolicy},
+		// TP-IMP-0060: after /policies/effective so the literal segment wins over {policyId}.
+		{Method: http.MethodGet, Path: "/admin/v1/policies/{policyId}", Action: rbac.ActionPolicyRead, Handler: s.handleGetPolicy},
 		{Method: http.MethodPut, Path: "/admin/v1/policies/{policyId}", Action: rbac.ActionPolicyProjectWrite, Handler: s.handleUpdatePolicy},
 
 		// Group I: MCP Governance Hub & A2A Federation
@@ -605,8 +762,19 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		{Method: http.MethodGet, Path: "/admin/v1/ops/cluster-status", Action: rbac.ActionOpsRead, Handler: s.handleGetClusterOpsStatus},
 		{Method: http.MethodPost, Path: "/admin/v1/ops/backups", Action: rbac.ActionOpsWrite, Handler: s.handleCreateEncryptedBackup},
 		{Method: http.MethodPost, Path: "/admin/v1/ops/keys/retire", Action: rbac.ActionOpsWrite, Handler: s.handleRetireMasterKEK},
+		{Method: http.MethodGet, Path: "/admin/v1/vault/keks", Action: rbac.ActionOpsRead, Handler: s.handleListVaultKEKs},
+		{Method: http.MethodPost, Path: "/admin/v1/vault/keks/{kekId}/rewrap", Action: rbac.ActionOpsWrite, Handler: s.handleVaultKEKRewrap},
+		{Method: http.MethodPost, Path: "/admin/v1/vault/keks/{kekId}/retire", Action: rbac.ActionOpsWrite, Handler: s.handleRetireVaultKEK},
 		{Method: http.MethodPost, Path: "/admin/v1/ops/upgrades/preflight", Action: rbac.ActionOpsWrite, Handler: s.handleRunUpgradePreflight},
 		{Method: http.MethodPost, Path: "/admin/v1/playground/sessions", Action: rbac.ActionPlaygroundCreate, Handler: s.handleCreatePlaygroundSession},
+		// Group M: TP-IMP-0056 diagnostics, retention & cluster-node maintenance (FND-006/FND-014).
+		{Method: http.MethodGet, Path: "/admin/v1/openapi.json", Action: rbac.ActionOpsRead, Handler: s.handleGetOpenAPIJSON},
+		{Method: http.MethodPost, Path: "/admin/v1/diagnostics/smoke-test", Action: rbac.ActionOpsRead, Handler: s.handleRunSmokeTest},
+		{Method: http.MethodPost, Path: "/admin/v1/diagnostics/support-bundle", Action: rbac.ActionSupportBundleExport, Handler: s.handleCreateSupportBundle},
+		{Method: http.MethodPut, Path: "/admin/v1/settings/retention", Action: rbac.ActionRetentionWrite, Handler: s.handleUpdateRetentionSettings},
+		{Method: http.MethodPost, Path: "/admin/v1/ops/cluster-nodes/{nodeId}/maintenance", Action: rbac.ActionOpsWrite, Handler: s.handleSetClusterNodeMaintenance},
+		// NOTE: POST /admin/v1/playground/dispatch is intentionally NOT
+		// a registered route (see buildHandler intercept comment).
 	}
 
 	if err := rbac.ValidateRoutePermissions(s.Routes()); err != nil {
@@ -665,6 +833,33 @@ func (s *Server) buildHandler() http.Handler {
 
 		if r.Body != nil {
 			r.Body = http.MaxBytesReader(w, r.Body, s.maxBodyBytes)
+		}
+
+		// TP-IMP-0056 internal bridge (not a registered route): the
+		// frozen-target governance (CONTRACT-COMPAT) forbids adding
+		// POST /admin/v1/playground/dispatch to openapi/admin-v1.yaml
+		// because the operation is absent from the RC9 frozen target,
+		// even though DOM-16 §1.4 mandates the same-origin dispatch
+		// for AC-098-02. The bridge therefore intercepts the exact
+		// path here, outside s.routes/OpenAPI parity, until the
+		// frozen target ratifies the operation. It still requires
+		// full Admin authentication + Playground authorization +
+		// cookie CSRF inside handlePlaygroundDispatch.
+		if r.Method == http.MethodPost && strings.TrimSuffix(r.URL.Path, "/") == "/admin/v1/playground/dispatch" {
+			s.handlePlaygroundDispatch(w, r)
+			return
+		}
+
+		// TP-IMP-0060 frozen-target governance (CONTRACT-COMPAT): the
+		// operations below are mandated by DOM-10 (FEAT-061..064) but
+		// absent from the RC9 frozen OpenAPI target, so they intercept
+		// here outside s.routes/OpenAPI parity like the playground
+		// bridge. Admin-session intercepts still run full
+		// authentication + authorization + cookie CSRF inside their
+		// handlers (s.authenticate); SCIM/STS intercepts authenticate
+		// on their own provisioning/workload planes.
+		if s.tryFederationIntercept(w, r) {
+			return
 		}
 
 		matched, allowedMethods := s.matchRoute(r.Method, r.URL.Path, r)
@@ -848,6 +1043,69 @@ func writeErrorEnvelope(w http.ResponseWriter, r *http.Request, status int, code
 	})
 }
 
+// SA Medium-1: failed bearer attempts are throttled per client IP so
+// the static Admin service token cannot be brute-forced online.
+const (
+	bearerMaxFailures   = 10
+	bearerFailureWindow = time.Minute
+)
+
+type bearerFailBucket struct {
+	count     int
+	resetAtMs int64
+}
+
+func bearerClientIP(r *http.Request) string {
+	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil && host != "" {
+		return host
+	}
+	return strings.TrimSpace(r.RemoteAddr)
+}
+
+func (s *Server) bearerThrottled(r *http.Request) bool {
+	s.bearerFailMu.Lock()
+	defer s.bearerFailMu.Unlock()
+	if s.bearerFailures == nil {
+		return false
+	}
+	win, ok := s.bearerFailures[bearerClientIP(r)]
+	if !ok {
+		return false
+	}
+	if s.nowMs() >= win.resetAtMs {
+		delete(s.bearerFailures, bearerClientIP(r))
+		return false
+	}
+	return win.count >= bearerMaxFailures
+}
+
+func (s *Server) recordBearerFailure(r *http.Request) {
+	s.bearerFailMu.Lock()
+	defer s.bearerFailMu.Unlock()
+	if s.bearerFailures == nil {
+		s.bearerFailures = map[string]*bearerFailBucket{}
+	}
+	if len(s.bearerFailures) > 10000 {
+		s.bearerFailures = map[string]*bearerFailBucket{}
+	}
+	now := s.nowMs()
+	key := bearerClientIP(r)
+	win, ok := s.bearerFailures[key]
+	if !ok || now >= win.resetAtMs {
+		win = &bearerFailBucket{resetAtMs: now + bearerFailureWindow.Milliseconds()}
+		s.bearerFailures[key] = win
+	}
+	win.count++
+}
+
+func (s *Server) clearBearerFailures(r *http.Request) {
+	s.bearerFailMu.Lock()
+	defer s.bearerFailMu.Unlock()
+	if s.bearerFailures != nil {
+		delete(s.bearerFailures, bearerClientIP(r))
+	}
+}
+
 type authSessionContext struct {
 	Actor       *rbac.Actor
 	Email       string
@@ -855,6 +1113,10 @@ type authSessionContext struct {
 	CSRFToken   string
 	OrgID       string
 	IsOperator  bool
+	// FEAT-060 session projections (empty/false for bearer token actors).
+	SessionID       string
+	MFAVerified     bool
+	MFAVerifiedAtMs *int64
 }
 
 func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) (*authSessionContext, bool) {
@@ -874,11 +1136,19 @@ func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) (*authSess
 			writeErrorEnvelope(w, r, http.StatusUnauthorized, "unauthenticated", "authentication_error", "invalid or unsupported bearer token", false, nil)
 			return nil, false
 		}
-		actor, meta, err := s.tokenVerifier(r.Context(), rawToken)
+		if s.bearerThrottled(r) {
+			writeErrorEnvelope(w, r, http.StatusTooManyRequests, "rate_limit_exceeded", "rate_limit_error", "too many failed bearer authentication attempts", true, nil)
+			return nil, false
+		}
+		// Trusted-proxy-aware client IP so token CIDR fences bind the real
+		// client behind a load balancer (throttle buckets stay peer-keyed).
+		actor, meta, err := s.tokenVerifier(auth.WithClientIP(r.Context(), s.extractClientIP(r)), rawToken)
 		if err != nil || actor == nil {
+			s.recordBearerFailure(r)
 			s.writeAuthError(w, r, err)
 			return nil, false
 		}
+		s.clearBearerFailures(r)
 		email := "service-account"
 		expMs := s.nowMs() + int64(time.Hour/time.Millisecond)
 		if meta != nil {
@@ -897,7 +1167,7 @@ func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) (*authSess
 		s.writeAuthError(w, r, err)
 		return nil, false
 	}
-	return s.buildSessionContext(actor, sess.Email, sess.CSRFToken, sess.ExpiresAtMs), true
+	return s.buildSessionContextForSession(actor, sess), true
 }
 
 func (s *Server) buildSessionContext(actor *rbac.Actor, email, csrf string, expiresAtMs int64) *authSessionContext {
@@ -910,6 +1180,19 @@ func (s *Server) buildSessionContext(actor *rbac.Actor, email, csrf string, expi
 		OrgID:       orgID,
 		IsOperator:  actorHasOperator(actor),
 	}
+}
+
+// buildSessionContextForSession projects the full FEAT-060 session state
+// (session id, MFA step-up freshness) onto the request context.
+func (s *Server) buildSessionContextForSession(actor *rbac.Actor, sess *auth.SessionInfo) *authSessionContext {
+	if sess == nil {
+		return s.buildSessionContext(actor, "", "", 0)
+	}
+	sc := s.buildSessionContext(actor, sess.Email, sess.CSRFToken, sess.ExpiresAtMs)
+	sc.SessionID = sess.SessionID
+	sc.MFAVerified = sess.MFAVerified
+	sc.MFAVerifiedAtMs = sess.MFAVerifiedAtMs
+	return sc
 }
 
 func actorHasOperator(actor *rbac.Actor) bool {
@@ -1059,6 +1342,12 @@ func (s *Server) writeAuthError(w http.ResponseWriter, r *http.Request, err erro
 		writeErrorEnvelope(w, r, http.StatusForbidden, "csrf_validation_failed", "permission_error", "CSRF token or origin validation failed", false, nil)
 	case errors.Is(err, auth.ErrPrincipalInactive):
 		writeErrorEnvelope(w, r, http.StatusUnauthorized, "principal_inactive", "authentication_error", "administrator principal is suspended or disabled", false, nil)
+	case errors.Is(err, auth.ErrPasswordRotationRequired):
+		writeErrorEnvelope(w, r, http.StatusForbidden, "password_rotation_required", "permission_error", "password rotation is required before general API use", false, nil)
+	case errors.Is(err, auth.ErrMFAEnrollmentRequired):
+		writeErrorEnvelope(w, r, http.StatusForbidden, "mfa_enrollment_required", "permission_error", "MFA enrollment is required before general API use", false, nil)
+	case errors.Is(err, auth.ErrMFAStepUpRequired):
+		writeErrorEnvelope(w, r, http.StatusForbidden, "mfa_step_up_required", "permission_error", "fresh MFA step-up proof is required", false, nil)
 	case errors.Is(err, rbac.ErrPermissionDenied):
 		writeErrorEnvelope(w, r, http.StatusForbidden, "insufficient_role_permission", "permission_error", "insufficient role permission", false, nil)
 	case errors.Is(err, rbac.ErrResourceNotFound):

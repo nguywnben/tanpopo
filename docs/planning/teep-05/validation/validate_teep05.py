@@ -7,6 +7,9 @@ the repository plus docs 03/05 of this package; see
 
 Usage:
   python3 validate_teep05.py [--repo-root PATH] [--format text|json]
+                             [--require-git | --allow-fixture-no-git]
+Git enforcement is fail-closed by default (CFH-4): use --require-git in
+CI, or --allow-fixture-no-git only for synthetic unit-test fixtures.
 Exit code 0 iff no findings.
 """
 from __future__ import annotations
@@ -26,6 +29,29 @@ RC9_EXTERNAL = "TP-IMP-0046"
 ARCHIVED_OBLIGATION = "RR-T04-REV-01"
 BASELINE_SHA = "784a0c8e6f98ce467b1d809bec3e9aad6a0d2207"
 IDENTITY_RANGE_START = "032e7d5d742134833abd0eb85aa262da8ea39d69"
+# CFH-4 fail-closed git anchors (Section 3 lifecycle transition).
+ANCHOR_784A = BASELINE_SHA
+ANCHOR_6D13 = "6d13799b74c9114ccf7dd3fe3fc97cfa1f2acce0"
+ANCHOR_57B2 = "57b20aaa57233522eea63be796d2314323629c66"
+GIT_HISTORY_ANCHORS = [IDENTITY_RANGE_START, ANCHOR_784A, ANCHOR_6D13, ANCHOR_57B2]
+WAVE_EXIT_GATES = {
+    "W0": "TP-IMP-0058", "W1": "TP-IMP-0074", "W2": "TP-IMP-0084",
+    "W3": "TP-IMP-0094", "W4": "TP-IMP-0101", "W5": "TP-IMP-0107",
+    "W5B": "TP-IMP-0110", "W6": "TP-IMP-0114",
+}
+EXPECTED_DATA_FILES = {
+    "work-units-registry.json", "work-units-registry.csv",
+    "wave-dependency-dag.json", "wave-dependency-dag.csv",
+    "bidirectional-traceability.json", "bidirectional-traceability.csv",
+    "assurance-obligation-closure-plan.json",
+    "assurance-obligation-closure-plan.csv", "validation-summary.json",
+}
+EXTERNAL_EDGE_NOTE = "sole edge leaving the program; frozen RC9 DONE baseline"
+EVIDENCE_REQUIRED_LIVE = ("live execution evidence at the mapped unit(s) in the "
+                          "post-TEEP-05 implementation program, recorded at "
+                          "execution time; planning/mapping alone changes nothing")
+EVIDENCE_REQUIRED_ARCHIVED = ("none — archived historical record; preserved "
+                              "verbatim, owned by no TEEP-05 unit")
 DEC100_NAME = "Nguyễn Công Ben"
 DEC100_EMAIL = "nben940665@gmail.com"
 EXPECTED_OWNER_COUNTS = {
@@ -36,11 +62,13 @@ EXPECTED_OWNER_COUNTS = {
 }
 EXPECTED_CRITICAL_PATH_LEN = 41
 CORE_DOCS = [
+    "00-IMPLEMENTATION-PROGRAM-INDEX.md",
     "01-BASELINE-EVOLUTION-AND-RECONCILIATION.md",
     "02-WAVE-EXECUTION-AND-MIGRATION-PLAN.md",
     "03-DEPENDENCY-GRAPH-AND-CRITICAL-PATH.md",
     "04-VERIFICATION-ASSURANCE-AND-RELEASE-STRATEGY.md",
     "05-FRONTEND-TDS-AND-WAVE-W5B-PLAN.md",
+    "06-OPERATIONS-CI-AND-RELEASE-READINESS-PLAN.md",
 ]
 WAVE_RANGES = [
     ("W0", 48, 58), ("W1", 59, 74), ("W2", 75, 84), ("W3", 85, 94),
@@ -96,20 +124,37 @@ def wave_of_unit_number(n: int) -> str | None:
     return None
 
 
-def parse_frontmatter(text: str) -> dict | None:
-    """Parse the restricted frontmatter dialect used by Stages 2-4 units."""
+def parse_frontmatter(text: str, findings: list[Finding] | None = None,
+                      rel: str = "") -> dict | None:
+    """Parse the restricted frontmatter dialect used by Stages 2-4 units.
+
+    CFH-2: duplicate top-level keys and malformed indented lines are
+    rejected with explicit FRONTMATTER findings (when `findings` is
+    given) instead of being silently overwritten or dropped. Indentation
+    is permitted only for "  - " list items under an active list key.
+    Without a findings list, any such defect makes the block unparseable.
+    """
     if not text.startswith("---\n"):
         return None
     end = text.find("\n---", 4)
     if end < 0:
         return None
     data: dict = {}
+    seen_keys: set[str] = set()
     current_key: str | None = None
     for raw in text[4:end].splitlines():
         if re.match(r"^[A-Za-z_]+:", raw):
             key, _, value = raw.partition(":")
             key, value = key.strip(), value.strip()
             current_key = None
+            if key in seen_keys:
+                if findings is not None:
+                    findings.append(Finding(
+                        "FRONTMATTER", rel,
+                        f"duplicate frontmatter key: {key}"))
+                    continue
+                return None
+            seen_keys.add(key)
             if value == "":
                 data[key] = []
                 current_key = key
@@ -129,9 +174,20 @@ def parse_frontmatter(text: str) -> dict | None:
                 data[key] = parse_scalar(value)
         elif raw.strip().startswith("- ") and current_key is not None:
             data[current_key].append(parse_scalar(raw.strip()[2:].strip()))
-        elif raw.strip() == "" or raw.startswith(" ") or raw.startswith("\t"):
+        elif raw.strip() == "":
             continue
+        elif raw.startswith(" ") or raw.startswith("\t"):
+            if findings is not None:
+                findings.append(Finding(
+                    "FRONTMATTER", rel,
+                    f"malformed indented frontmatter line: {raw.strip()!r}"))
+                continue
+            return None
         else:
+            if findings is not None:
+                findings.append(Finding(
+                    "FRONTMATTER", rel,
+                    f"malformed frontmatter line: {raw.strip()!r}"))
             return None
     return data
 
@@ -228,6 +284,7 @@ def load_frozen(root: Path, findings: list[Finding]) -> dict:
             frozen["waves"][w["wave_id"]] = {
                 "depends_on": list(w.get("depends_on", [])),
                 "feature_ids": set(w.get("feature_ids", [])),
+                "title": w.get("title"),
             }
             for dep_wave in w.get("depends_on", []):
                 frozen["cross_wave"].add((dep_wave, w["wave_id"]))
@@ -282,7 +339,7 @@ def check_unit_set(root: Path, findings: list[Finding]) -> dict[str, dict]:
         except (OSError, UnicodeDecodeError) as exc:
             findings.append(Finding("FRONTMATTER", rel, f"unit unreadable: {exc}"))
             continue
-        fm = parse_frontmatter(text)
+        fm = parse_frontmatter(text, findings, rel)
         if fm is None:
             findings.append(Finding("FRONTMATTER", rel, "YAML frontmatter block missing or unparseable"))
             continue
@@ -628,18 +685,103 @@ def check_frozen_corpus(root: Path, findings: list[Finding]) -> None:
                                 f"frozen TEEP-01..04 markdown count is {count}, expected exactly 140"))
 
 
-def check_registry(root: Path, units: dict[str, dict], findings: list[Finding]) -> None:
-    data_dir = root / TEEP05 / "data"
-    registry = data_dir / "work-units-registry.json"
+REGISTRY_FIELDS = [
+    "unit_id", "wave", "title", "status", "owner_role", "secondary_roles",
+    "size", "review_tier", "dependencies", "features", "domains", "br_ids",
+    "brule_ids", "ac_ids", "lifecycle_ids", "adr_ids",
+    "strategic_decision_ids", "arch_ids", "nfr_ids", "inn_ids",
+    "direct_sql_tables", "migration_steps", "ctv_ids", "error_codes",
+    "obligations", "target_paths", "production_runtime_verified",
+]
+DAG_CSV_HEADER = ["from_unit", "to_unit", "from_wave", "to_wave", "cross_wave"]
+TRACE_CSV_HEADER = ["class", "id", "unit_id", "role"]
+ASSURANCE_CSV_HEADER = ["obligation_id", "category", "preserved_status",
+                        "historical_archive_preserved", "mapped_units"]
+
+
+def _csv_cell(value) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, list):
+        return ";".join(str(v) for v in value)
+    return "" if value is None else str(value)
+
+
+def _expected_registry_entry(uid: str, fm: dict) -> dict:
+    entry = {}
+    for field in REGISTRY_FIELDS:
+        if field == "unit_id":
+            entry[field] = uid
+        elif field in LIST_KEYS:
+            v = fm.get(field, [])
+            entry[field] = v if isinstance(v, list) else []
+        else:
+            entry[field] = fm.get(field)
+    return entry
+
+
+def _expected_dag(units: dict[str, dict], frozen: dict):
+    waves = []
+    for wave, lo, hi in WAVE_RANGES:
+        info = frozen.get("waves", {}).get(wave, {})
+        unit_ids = sorted(u for u, fm in units.items() if fm.get("wave") == wave)
+        waves.append({
+            "wave_id": wave,
+            "title": info.get("title"),
+            "depends_on": list(info.get("depends_on", [])),
+            "unit_ids": unit_ids,
+            "unit_count": len(unit_ids),
+            "feature_count": len(info.get("feature_ids", set())),
+            "exit_gate_unit": WAVE_EXIT_GATES[wave],
+        })
+    edges, external = [], []
+    for uid in sorted(units):
+        fm = units[uid]
+        deps = fm.get("dependencies", []) if isinstance(fm.get("dependencies"), list) else []
+        for dep in deps:
+            if dep == RC9_EXTERNAL:
+                external.append({"from_unit": uid, "to_unit": dep,
+                                 "note": EXTERNAL_EDGE_NOTE})
+            elif dep in units:
+                edges.append({
+                    "from_unit": dep, "to_unit": uid,
+                    "from_wave": units[dep].get("wave"), "to_wave": fm.get("wave"),
+                    "cross_wave": units[dep].get("wave") != fm.get("wave"),
+                })
+    cross = sorted({(e["from_wave"], e["to_wave"]) for e in edges if e["cross_wave"]})
+    return waves, edges, external, [list(p) for p in cross]
+
+
+def _read_csv(path: Path, rel: str, findings: list[Finding]):
+    try:
+        with path.open(newline="", encoding="utf-8") as fh:
+            reader = csv.DictReader(fh)
+            header = reader.fieldnames or []
+            rows = list(reader)
+        return header, rows
+    except (OSError, csv.Error, UnicodeDecodeError) as exc:
+        findings.append(Finding("REGISTRY", rel, f"CSV register unreadable: {exc}"))
+        return None, []
+
+
+def _check_work_units_registry(data_dir: Path, units: dict[str, dict],
+                               findings: list[Finding]) -> None:
     rel = "docs/planning/teep-05/data/work-units-registry.json"
-    if not registry.is_file():
-        findings.append(Finding("REGISTRY", rel,
-                                "work-units registry missing (Stage 5 deliverable; generated from all 67 frontmatters)"))
-    else:
+    path = data_dir / "work-units-registry.json"
+    if path.is_file():
         try:
-            payload = json.loads(registry.read_text(encoding="utf-8"))
+            payload = json.loads(path.read_text(encoding="utf-8"))
             entries = payload.get("units", []) if isinstance(payload, dict) else payload
-            by_id = {e.get("unit_id"): e for e in entries}
+            if isinstance(payload, dict) and payload.get("unit_count") != len(entries):
+                findings.append(Finding("REGISTRY", rel,
+                                        f"unit_count {payload.get('unit_count')!r} != {len(entries)} entries"))
+            by_id: dict = {}
+            for e in entries:
+                if isinstance(e, dict) and e.get("unit_id") in by_id:
+                    findings.append(Finding("REGISTRY", rel,
+                                            f"duplicate registry entry for {e.get('unit_id')}"))
+                if isinstance(e, dict):
+                    by_id[e.get("unit_id")] = e
             if set(by_id) != set(units):
                 findings.append(Finding("REGISTRY", rel,
                                         f"registry unit set differs from frontmatter set: "
@@ -648,35 +790,297 @@ def check_registry(root: Path, units: dict[str, dict], findings: list[Finding]) 
                 entry = by_id.get(uid)
                 if entry is None:
                     continue
-                expected = {
-                    "unit_id": uid,
-                    "wave": fm.get("wave"),
-                    "title": fm.get("title"),
-                    "owner_role": fm.get("owner_role"),
-                    "status": fm.get("status"),
-                    "production_runtime_verified": fm.get("production_runtime_verified"),
-                    "dependencies": fm.get("dependencies", []) if isinstance(fm.get("dependencies"), list) else [],
-                }
-                for key, want in expected.items():
-                    if entry.get(key) != want:
-                        findings.append(Finding("REGISTRY", rel,
-                                                f"{uid} field {key!r} drift: registry {entry.get(key)!r} != frontmatter {want!r}"))
-                        break
-        except (ValueError, UnicodeDecodeError, AttributeError) as exc:
+                expected = _expected_registry_entry(uid, fm)
+                if entry != expected:
+                    bad = [k for k in REGISTRY_FIELDS if entry.get(k) != expected[k]]
+                    extra = sorted(set(entry) - set(REGISTRY_FIELDS))
+                    findings.append(Finding("REGISTRY", rel,
+                                            f"{uid} field drift in {bad or extra}: registry != frontmatter (all 27 fields checked)"))
+        except (ValueError, UnicodeDecodeError, AttributeError, TypeError) as exc:
             findings.append(Finding("REGISTRY", rel, f"registry unreadable: {exc}"))
+    csv_rel = "docs/planning/teep-05/data/work-units-registry.csv"
     csv_path = data_dir / "work-units-registry.csv"
     if csv_path.is_file():
-        try:
-            with csv_path.open(newline="", encoding="utf-8") as fh:
-                rows = list(csv.DictReader(fh))
-            csv_ids = {r.get("unit_id") for r in rows if r.get("unit_id")}
-            if csv_ids != set(units):
-                findings.append(Finding("REGISTRY", "docs/planning/teep-05/data/work-units-registry.csv",
+        header, rows = _read_csv(csv_path, csv_rel, findings)
+        if header is not None:
+            if header != REGISTRY_FIELDS:
+                findings.append(Finding("REGISTRY", csv_rel,
+                                        f"CSV header differs from the 27-field registry schema: {header}"))
+            by_id = {}
+            for r in rows:
+                uid = r.get("unit_id")
+                if uid in by_id:
+                    findings.append(Finding("REGISTRY", csv_rel, f"duplicate CSV row for {uid}"))
+                by_id[uid] = r
+            if set(by_id) != set(units):
+                findings.append(Finding("REGISTRY", csv_rel,
                                         f"CSV unit set differs from frontmatter set: "
-                                        f"missing {sorted(set(units) - csv_ids)}, extra {sorted(csv_ids - set(units))}"))
-        except (OSError, csv.Error, UnicodeDecodeError) as exc:
-            findings.append(Finding("REGISTRY", "docs/planning/teep-05/data/work-units-registry.csv",
-                                    f"CSV registry unreadable: {exc}"))
+                                        f"missing {sorted(set(units) - set(by_id))}, extra {sorted(set(by_id) - set(units))}"))
+            for uid, fm in sorted(units.items()):
+                row = by_id.get(uid)
+                if row is None:
+                    continue
+                expected = _expected_registry_entry(uid, fm)
+                bad = [f for f in REGISTRY_FIELDS if row.get(f) != _csv_cell(expected[f])]
+                if bad:
+                    findings.append(Finding("REGISTRY", csv_rel,
+                                            f"{uid} CSV field drift in {bad} (all 27 fields checked)"))
+
+
+def _check_wave_dag(data_dir: Path, units: dict[str, dict], frozen: dict,
+                    findings: list[Finding]) -> tuple[int, int]:
+    waves, edges, external, cross = _expected_dag(units, frozen)
+    rel = "docs/planning/teep-05/data/wave-dependency-dag.json"
+    path = data_dir / "wave-dependency-dag.json"
+    if path.is_file():
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            got_waves = {w.get("wave_id"): w for w in payload.get("waves", [])}
+            for want in waves:
+                if got_waves.get(want["wave_id"]) != want:
+                    findings.append(Finding("REGISTRY", rel,
+                                            f"wave {want['wave_id']} entry drift vs recomputed DAG"))
+            def ekey(e):
+                return (e.get("from_unit"), e.get("to_unit"), e.get("from_wave"),
+                        e.get("to_wave"), e.get("cross_wave"))
+            if Counter(map(ekey, payload.get("edges", []))) != Counter(map(ekey, edges)):
+                findings.append(Finding("REGISTRY", rel,
+                                        f"edge set drift: {len(payload.get('edges', []))} rows vs {len(edges)} recomputed in-program edges"))
+            def xkey(e):
+                return (e.get("from_unit"), e.get("to_unit"), e.get("note"))
+            if Counter(map(xkey, payload.get("external_edges", []))) != Counter(map(xkey, external)):
+                findings.append(Finding("REGISTRY", rel, "external edge drift vs recomputed DAG"))
+            if [list(p) for p in payload.get("cross_wave_edges", [])] != cross:
+                findings.append(Finding("REGISTRY", rel,
+                                        f"cross_wave_edges {payload.get('cross_wave_edges')} != recomputed {cross}"))
+            if payload.get("edge_count") != len(edges) + len(external):
+                findings.append(Finding("REGISTRY", rel,
+                                        f"edge_count {payload.get('edge_count')!r} != {len(edges) + len(external)} recomputed"))
+            if payload.get("in_program_edge_count") != len(edges):
+                findings.append(Finding("REGISTRY", rel,
+                                        f"in_program_edge_count {payload.get('in_program_edge_count')!r} != {len(edges)} recomputed"))
+        except (ValueError, UnicodeDecodeError, AttributeError, TypeError) as exc:
+            findings.append(Finding("REGISTRY", rel, f"DAG register unreadable: {exc}"))
+    csv_rel = "docs/planning/teep-05/data/wave-dependency-dag.csv"
+    csv_path = data_dir / "wave-dependency-dag.csv"
+    if csv_path.is_file():
+        header, rows = _read_csv(csv_path, csv_rel, findings)
+        if header is not None:
+            if header != DAG_CSV_HEADER:
+                findings.append(Finding("REGISTRY", csv_rel, f"CSV header drift: {header}"))
+            got = Counter((r.get("from_unit"), r.get("to_unit"), r.get("from_wave"),
+                           r.get("to_wave"), r.get("cross_wave")) for r in rows)
+            want = Counter((e["from_unit"], e["to_unit"], e["from_wave"], e["to_wave"],
+                            "true" if e["cross_wave"] else "false") for e in edges)
+            if got != want:
+                findings.append(Finding("REGISTRY", csv_rel,
+                                        f"CSV edge rows drift vs recomputed DAG ({sum(got.values())} rows vs {sum(want.values())} expected)"))
+    return len(edges), len(external)
+
+
+def check_registry(root: Path, units: dict[str, dict], frozen: dict,
+                   findings: list[Finding]) -> None:
+    """CFH-1: recompute EVERY generated register field from frontmatter
+    plus frozen oracles and compare JSON and CSV cell-for-cell."""
+    data_dir = root / TEEP05 / "data"
+    rel_dir = "docs/planning/teep-05/data"
+    if not data_dir.is_dir():
+        findings.append(Finding("REGISTRY", rel_dir, "data directory missing (Stage 5 registers)"))
+        return
+    actual = {p.name for p in data_dir.iterdir() if p.is_file()}
+    if actual != EXPECTED_DATA_FILES:
+        findings.append(Finding("REGISTRY", rel_dir,
+                                f"data file set drift: missing {sorted(EXPECTED_DATA_FILES - actual)}, "
+                                f"extra {sorted(actual - EXPECTED_DATA_FILES)}"))
+    _check_work_units_registry(data_dir, units, findings)
+    n_edges, _n_ext = _check_wave_dag(data_dir, units, frozen, findings)
+    _check_traceability(data_dir, units, findings)
+    _check_assurance_plan(root, data_dir, units, findings)
+    _check_validation_summary(data_dir, n_edges, findings)
+
+
+def _expected_trace(units: dict[str, dict]):
+    classes: dict[str, dict] = {}
+    rows: Counter = Counter()
+    for label, key in CLASS_TO_KEY:
+        mapping: dict[str, set] = defaultdict(set)
+        for uid, fm in units.items():
+            vals = fm.get(key, []) if isinstance(fm.get(key), list) else []
+            for v in vals:
+                mapping[v].add(uid)
+        if key == "ctv_ids" and CERTIFYING_UNIT in units:
+            cert = units[CERTIFYING_UNIT].get("ctv_ids", [])
+            if isinstance(cert, list):
+                for v in cert:
+                    mapping[v].add(CERTIFYING_UNIT)
+        classes[label] = {
+            "total": len(mapping),
+            "map": {k: sorted(v) for k, v in sorted(mapping.items())},
+        }
+        for uid, fm in sorted(units.items()):
+            vals = fm.get(key, []) if isinstance(fm.get(key), list) else []
+            for v in vals:
+                if key == "ctv_ids":
+                    role = ("certifying" if uid == CERTIFYING_UNIT
+                            else "implementing" if fm.get("wave") in
+                            ("W0", "W1", "W2", "W3", "W4", "W5") else "")
+                else:
+                    role = ""
+                rows[(label, v, uid, role)] += 1
+    return classes, rows
+
+
+def _check_traceability(data_dir: Path, units: dict[str, dict],
+                        findings: list[Finding]) -> None:
+    classes, want_rows = _expected_trace(units)
+    rel = "docs/planning/teep-05/data/bidirectional-traceability.json"
+    path = data_dir / "bidirectional-traceability.json"
+    if path.is_file():
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            got = payload.get("classes", {}) if isinstance(payload, dict) else {}
+            if set(got) != set(classes):
+                findings.append(Finding("REGISTRY", rel,
+                                        f"traceability class set drift: missing {sorted(set(classes) - set(got))}, "
+                                        f"extra {sorted(set(got) - set(classes))}"))
+            for label, want in classes.items():
+                if got.get(label) != want:
+                    findings.append(Finding("REGISTRY", rel,
+                                            f"class {label} total/map drift vs recomputed frontmatter unions"))
+            if isinstance(payload, dict) and payload.get("ctv_certifying_unit") != CERTIFYING_UNIT:
+                findings.append(Finding("REGISTRY", rel,
+                                        f"ctv_certifying_unit {payload.get('ctv_certifying_unit')!r} != {CERTIFYING_UNIT}"))
+        except (ValueError, UnicodeDecodeError, AttributeError, TypeError) as exc:
+            findings.append(Finding("REGISTRY", rel, f"traceability register unreadable: {exc}"))
+    csv_rel = "docs/planning/teep-05/data/bidirectional-traceability.csv"
+    csv_path = data_dir / "bidirectional-traceability.csv"
+    if csv_path.is_file():
+        header, rows = _read_csv(csv_path, csv_rel, findings)
+        if header is not None:
+            if header != TRACE_CSV_HEADER:
+                findings.append(Finding("REGISTRY", csv_rel, f"CSV header drift: {header}"))
+            got_rows = Counter((r.get("class"), r.get("id"), r.get("unit_id"), r.get("role")) for r in rows)
+            if got_rows != want_rows:
+                findings.append(Finding("REGISTRY", csv_rel,
+                                        f"CSV traceability rows drift vs recomputed maps "
+                                        f"({sum(got_rows.values())} rows vs {sum(want_rows.values())} expected; "
+                                        f"roles implementing/certifying checked)"))
+
+
+def _expected_assurance(root: Path, units: dict[str, dict], findings: list[Finding]):
+    rel = "docs/planning/teep-05/data/assurance-obligation-closure-plan.json"
+    ledger_path = root / LEDGER_REL
+    try:
+        ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
+        items = ledger.get("items", [])
+    except (OSError, ValueError, UnicodeDecodeError, AttributeError) as exc:
+        findings.append(Finding("REGISTRY", rel, f"TEEP-04 assurance ledger oracle unreadable: {exc}"))
+        return None
+    expected: dict[str, dict] = {}
+    for item in items:
+        oid = item.get("id")
+        archived = oid == ARCHIVED_OBLIGATION
+        mapped = sorted(uid for uid, fm in units.items()
+                        if isinstance(fm.get("obligations"), list) and oid in fm["obligations"])
+        expected[oid] = {
+            "obligation_id": oid,
+            "category": item.get("category"),
+            "preserved_status": item.get("status"),
+            "historical_archive_preserved": archived,
+            "mapped_units": mapped,
+            "evidence_required_before_status_change": (
+                EVIDENCE_REQUIRED_ARCHIVED if archived else EVIDENCE_REQUIRED_LIVE),
+        }
+    return expected
+
+
+def _check_assurance_plan(root: Path, data_dir: Path, units: dict[str, dict],
+                          findings: list[Finding]) -> None:
+    rel = "docs/planning/teep-05/data/assurance-obligation-closure-plan.json"
+    expected = _expected_assurance(root, units, findings)
+    if expected is None:
+        return
+    path = data_dir / "assurance-obligation-closure-plan.json"
+    if path.is_file():
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            got = {o.get("obligation_id"): o for o in payload.get("obligations", [])}
+            if set(got) != set(expected):
+                findings.append(Finding("REGISTRY", rel,
+                                        f"obligation set drift: missing {sorted(set(expected) - set(got))}, "
+                                        f"extra {sorted(set(got) - set(expected))}"))
+            for oid, want in sorted(expected.items()):
+                if oid in got and got[oid] != want:
+                    bad = [k for k in want if got[oid].get(k) != want[k]]
+                    findings.append(Finding("REGISTRY", rel,
+                                            f"{oid} assurance-plan field drift in {bad} (category/preserved_status/"
+                                            f"historical_archive_preserved/mapped_units checked)"))
+            if payload.get("obligation_count") != len(expected):
+                findings.append(Finding("REGISTRY", rel,
+                                        f"obligation_count {payload.get('obligation_count')!r} != {len(expected)} oracle rows"))
+            if payload.get("premature_closures") != 0:
+                findings.append(Finding("REGISTRY", rel,
+                                        f"premature_closures {payload.get('premature_closures')!r} != 0"))
+        except (ValueError, UnicodeDecodeError, AttributeError, TypeError) as exc:
+            findings.append(Finding("REGISTRY", rel, f"assurance plan unreadable: {exc}"))
+    csv_rel = "docs/planning/teep-05/data/assurance-obligation-closure-plan.csv"
+    csv_path = data_dir / "assurance-obligation-closure-plan.csv"
+    if csv_path.is_file():
+        header, rows = _read_csv(csv_path, csv_rel, findings)
+        if header is not None:
+            if header != ASSURANCE_CSV_HEADER:
+                findings.append(Finding("REGISTRY", csv_rel, f"CSV header drift: {header}"))
+            got = Counter((_csv_cell(r.get("obligation_id")), _csv_cell(r.get("category")),
+                           _csv_cell(r.get("preserved_status")),
+                           _csv_cell(r.get("historical_archive_preserved")),
+                           _csv_cell(r.get("mapped_units"))) for r in rows)
+            want = Counter((oid, e["category"], e["preserved_status"],
+                            "true" if e["historical_archive_preserved"] else "false",
+                            ";".join(e["mapped_units"])) for oid, e in expected.items())
+            if got != want:
+                findings.append(Finding("REGISTRY", csv_rel,
+                                        f"CSV assurance rows drift vs oracle+frontmatter recomputation "
+                                        f"({sum(got.values())} rows vs {sum(want.values())} expected)"))
+
+
+def _check_validation_summary(data_dir: Path, n_edges: int,
+                              findings: list[Finding]) -> None:
+    rel = "docs/planning/teep-05/data/validation-summary.json"
+    path = data_dir / "validation-summary.json"
+    if not path.is_file():
+        return
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (ValueError, UnicodeDecodeError) as exc:
+        findings.append(Finding("REGISTRY", rel, f"validation summary unreadable: {exc}"))
+        return
+    locks = payload.get("locks", {})
+    want_locks = {"visual_identity_locked": False, "gate_rel_07": "BLOCKED",
+                  "production_runtime_verified_anywhere": False}
+    if locks != want_locks:
+        findings.append(Finding("REGISTRY", rel, f"locks invariant drift: {locks!r} != {want_locks!r}"))
+    frozen = payload.get("frozen_corpora", {})
+    if frozen.get("docs_teep_markdown_files") != 140 or frozen.get("rc9_units") != 47:
+        findings.append(Finding("REGISTRY", rel,
+                                f"frozen_corpora invariant drift: {frozen!r} (expected 140 TEEP markdown files, 47 RC9 units)"))
+    coverage = payload.get("coverage", {})
+    if coverage.get("units") != "67/67 (TP-IMP-0048..0114 contiguous)":
+        findings.append(Finding("REGISTRY", rel, f"coverage.units invariant drift: {coverage.get('units')!r}"))
+    if coverage.get("waves") != "8 (W0,W1,W2,W3,W4,W5,W5B,W6)":
+        findings.append(Finding("REGISTRY", rel, f"coverage.waves invariant drift: {coverage.get('waves')!r}"))
+    if coverage.get("dag_edges_in_program") != n_edges:
+        findings.append(Finding("REGISTRY", rel,
+                                f"coverage.dag_edges_in_program {coverage.get('dag_edges_in_program')!r} != {n_edges} recomputed"))
+    if coverage.get("dag_edges_total") != n_edges + 1:
+        findings.append(Finding("REGISTRY", rel,
+                                f"coverage.dag_edges_total {coverage.get('dag_edges_total')!r} != {n_edges + 1} recomputed (incl. external edge)"))
+    if coverage.get("critical_path_length") != EXPECTED_CRITICAL_PATH_LEN:
+        findings.append(Finding("REGISTRY", rel,
+                                f"coverage.critical_path_length {coverage.get('critical_path_length')!r} != {EXPECTED_CRITICAL_PATH_LEN}"))
+    parent = payload.get("parent_chain", {})
+    if parent.get("accepted_baseline") != BASELINE_SHA:
+        findings.append(Finding("REGISTRY", rel,
+                                f"parent_chain.accepted_baseline {parent.get('accepted_baseline')!r} != {BASELINE_SHA}"))
 
 
 def run_git(root: Path, args: list[str]) -> tuple[int, str]:
@@ -688,20 +1092,72 @@ def run_git(root: Path, args: list[str]) -> tuple[int, str]:
         return 1, ""
 
 
-def check_git(root: Path, findings: list[Finding], notes: list[str]) -> None:
+TEEP05_FROZEN_PATHS = (
+    [f"docs/planning/teep-05/{d}" for d in CORE_DOCS]
+    + ["docs/planning/teep-05/units", "docs/planning/teep-05/data"]
+)
+
+
+def _git_object_present(root: Path, sha: str) -> bool:
+    rc, _ = run_git(root, ["cat-file", "-e", f"{sha}^{{commit}}"])
+    return rc == 0
+
+
+def _frozen_diff_finding(root: Path, anchor: str, paths: list[str], label: str,
+                         findings: list[Finding]) -> None:
+    _, diff = run_git(root, ["diff", "--name-only", anchor, "--", *paths])
+    changed = [ln for ln in diff.splitlines() if ln.strip()]
+    if changed:
+        findings.append(Finding("GIT-FROZEN", paths[0],
+                                f"{label} mutated vs baseline {anchor[:8]}: {changed[:5]}"))
+    _, untracked = run_git(root, ["ls-files", "--others", "--exclude-standard", "--", *paths])
+    extra = [ln for ln in untracked.splitlines() if ln.strip()]
+    if extra:
+        findings.append(Finding("GIT-FROZEN", paths[0],
+                                f"untracked files in frozen corpus {label}: {extra[:5]}"))
+
+
+def check_git(root: Path, findings: list[Finding], notes: list[str],
+              git_mode: str = "require") -> None:
+    """CFH-4: fail-closed git history enforcement.
+
+    git_mode="require" (default, CI): missing .git, shallow history, or
+    missing anchor objects are GIT-HISTORY findings. git_mode=
+    "allow_fixture" (synthetic unit tests only): git checks degrade to
+    notes exactly as before hardening.
+    """
+    require = git_mode == "require"
     if not (root / ".git").exists():
-        notes.append("git checks skipped: not a git checkout (test fixture mode)")
+        if require:
+            findings.append(Finding("GIT-HISTORY", ".git",
+                                    "not a git checkout; --require-git fails closed (use --allow-fixture-no-git only for synthetic fixtures)"))
+        else:
+            notes.append("git checks skipped: not a git checkout (test fixture mode)")
         return
-    rc, _ = run_git(root, ["cat-file", "-e", f"{BASELINE_SHA}^{{commit}}"])
-    if rc == 0:
-        _, diff = run_git(root, ["diff", "--name-only", BASELINE_SHA, "--",
-                                 "docs/teep", "docs/planning/units"])
-        changed = [ln for ln in diff.splitlines() if ln.strip()]
-        if changed:
-            findings.append(Finding("GIT-FROZEN", "docs/teep",
-                                    f"frozen corpora mutated vs baseline {BASELINE_SHA[:8]}: {changed[:5]}"))
-    else:
+    _, shallow = run_git(root, ["rev-parse", "--is-shallow-repository"])
+    if shallow.strip() == "true":
+        if require:
+            findings.append(Finding("GIT-HISTORY", ".git",
+                                    "shallow repository; full history required (fetch-depth: 0 / git fetch --unshallow)"))
+        else:
+            notes.append("git checks skipped: shallow repository (test fixture mode)")
+        return
+    missing = [a for a in GIT_HISTORY_ANCHORS if not _git_object_present(root, a)]
+    if require and missing:
+        findings.append(Finding("GIT-HISTORY", ".git",
+                                f"missing baseline object(s): {[a[:8] for a in missing]} "
+                                f"(required anchors {[a[:8] for a in GIT_HISTORY_ANCHORS]})"))
+    if _git_object_present(root, BASELINE_SHA):
+        _frozen_diff_finding(root, BASELINE_SHA,
+                             ["docs/teep", "docs/planning/units"],
+                             "frozen TEEP/RC9 corpora", findings)
+    elif not require:
         notes.append(f"git frozen-diff skipped: baseline {BASELINE_SHA[:8]} not present in this checkout")
+    if _git_object_present(root, ANCHOR_57B2):
+        _frozen_diff_finding(root, ANCHOR_57B2, TEEP05_FROZEN_PATHS,
+                             "frozen TEEP-05 planning baseline", findings)
+    elif not require:
+        notes.append(f"git TEEP-05 frozen-diff skipped: baseline {ANCHOR_57B2[:8]} not present in this checkout")
     rc, _ = run_git(root, ["cat-file", "-e", f"{IDENTITY_RANGE_START}^{{commit}}"])
     if rc == 0:
         _, log = run_git(root, ["log", "--no-merges",
@@ -721,11 +1177,11 @@ def check_git(root: Path, findings: list[Finding], notes: list[str]) -> None:
         if bad:
             findings.append(Finding("GIT-IDENTITY", "HEAD",
                                     f"{bad} non-merges commit(s) in {IDENTITY_RANGE_START[:8]}..HEAD lack DEC-100 identity (first: {first_bad})"))
-    else:
+    elif not require:
         notes.append(f"git identity audit skipped: range start {IDENTITY_RANGE_START[:8]} not present in this checkout")
 
 
-def validate(root: Path) -> tuple[list[Finding], list[str]]:
+def validate(root: Path, git_mode: str = "require") -> tuple[list[Finding], list[str]]:
     findings: list[Finding] = []
     notes: list[str] = []
     root = root.resolve()
@@ -736,8 +1192,8 @@ def validate(root: Path) -> tuple[list[Finding], list[str]]:
     check_doc03(root, units, findings)
     check_text_rules(root, units, findings)
     check_frozen_corpus(root, findings)
-    check_registry(root, units, findings)
-    check_git(root, findings, notes)
+    check_registry(root, units, frozen, findings)
+    check_git(root, findings, notes, git_mode)
     findings.sort(key=lambda f: (f.code, f.path, f.message))
     return findings, notes
 
@@ -747,9 +1203,20 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--repo-root", default=None,
                         help="repository root (default: derived from this script's location)")
     parser.add_argument("--format", choices=("text", "json"), default="text")
+    git_group = parser.add_mutually_exclusive_group()
+    git_group.add_argument("--require-git", action="store_true",
+                           help="fail closed on missing/shallow git history or baseline objects (CI; default)")
+    git_group.add_argument("--allow-fixture-no-git", action="store_true",
+                           help="synthetic unit-test fixtures only: degrade git checks to notes")
     args = parser.parse_args(argv)
+    git_mode = "allow_fixture" if args.allow_fixture_no_git else "require"
     root = Path(args.repo_root) if args.repo_root else Path(__file__).resolve().parents[4]
-    findings, notes = validate(root)
+    findings, notes = validate(root, git_mode)
+    if git_mode == "require" and notes:
+        for note in notes:
+            findings.append(Finding("GIT-HISTORY", ".git",
+                                    f"--require-git asserted zero skipped git checks: {note}"))
+        findings.sort(key=lambda f: (f.code, f.path, f.message))
     if args.format == "json":
         print(json.dumps({
             "repo_root": str(root),

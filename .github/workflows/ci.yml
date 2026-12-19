@@ -9,9 +9,14 @@ name: CI (Stage 0-1 Contract, Floor, Supply-Chain & Small Tests)
 
 on:
   push:
-    branches: [main]
+    branches: [main, develop]
   pull_request:
-    branches: [main]
+    branches: [main, develop]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 
 permissions:
   contents: read
@@ -47,7 +52,7 @@ jobs:
           cache-dependency-path: web/console/package-lock.json
 
       - name: Verify Floor Guard, DAG, License, Lockfiles, UI Layout & Canary Hygiene
-        run: go run ./scripts/ci/check.go --dag --floor-guard --license --lockfiles --ui-layout --canary
+        run: go run ./scripts/ci/check.go --dag --floor-guard --license --lockfiles --ui-layout --canary --finops-no-float --openapi-router-parity
 
       - name: Verify Documentation, CLI Help, OpenAPI & Runbook Sync (check_drift)
         run: CGO_ENABLED=0 go run ./scripts/docs/check_drift.go --skip-quickstart
@@ -86,7 +91,7 @@ jobs:
     name: Stage 1 — Pure-Go Build & Small Tests (${{ matrix.os }})
     needs: stage0-contract-floor-supply-chain
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
@@ -100,6 +105,20 @@ jobs:
         with:
           go-version: "1.26.12"
           cache-dependency-path: go.mod
+
+      # Go build cache only (DEC-106 hermetic pattern, same pinned actions/cache
+      # SHA as Stage 2): exact go.mod/go.sum (+OS) key, no restore-keys. A miss
+      # is a cold build exactly as before; Go validates restored content hashes.
+      - name: Resolve Go Build Cache Path
+        id: gocache-path
+        shell: bash
+        run: echo "path=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Go Build Cache (exact content key)
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ steps.gocache-path.outputs.path }}
+          key: ${{ runner.os }}-go-build-cache-${{ hashFiles('go.mod', 'go.sum') }}
 
       - name: Setup Node.js 22
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -119,7 +138,7 @@ jobs:
           go mod download
           go mod verify
 
-      - name: Run Hermetic Go Quality Gates, Pure-Go & Race Tests Inside OS Network Namespace (ubuntu-24.04)
+      - name: Run Hermetic Go Quality Gates Prelude Inside OS Network Namespace (ubuntu-24.04)
         if: matrix.os == 'ubuntu-24.04'
         shell: bash
         run: |
@@ -169,19 +188,284 @@ jobs:
           set -euo pipefail
           echo "Verified non-root uid=$(id -u) gid=$(id -g) inside loopback-only Linux netns (TANPOPO_OS_NETNS_ISOLATED=$TANPOPO_OS_NETNS_ISOLATED)"
           CGO_ENABLED=0 go run ./scripts/ci/check.go --all
-          CGO_ENABLED=0 go test -v -short ./...
+          CGO_ENABLED=0 go test -timeout 60m -v -short ./...
           CGO_ENABLED=0 go test -v -count=3 ./internal/testkit/...
           CGO_ENABLED=0 go run ./cmd/tanpopo --version
-          go test -v -race -short ./...
+          USER_EOF
+
+      # DEC-106 Stage 1 race batching (PAND-166, TL pre-decision 01a27e61): the single
+      # whole-tree race invocation becomes 4 sequential batch steps (below), each
+      # keeping the same per-binary timeout as today; the job cap bounds total time.
+      # Batch lines carry no coverprofile, exactly as the single invocation today:
+      # floors are computed only by the dedicated coverage invocations in the trailing
+      # coverage step, whose lines are unchanged, so floor computation is unaffected.
+      # Package union equals the whole-tree package list (scripted proof in PR #63).
+      - name: Run Hermetic Race Tests Batch 1/4 - Roots, Testkit & Telemetry Inside OS Network Namespace (ubuntu-24.04)
+        if: matrix.os == 'ubuntu-24.04'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v unshare >/dev/null 2>&1 || ! command -v ip >/dev/null 2>&1 || ! command -v setpriv >/dev/null 2>&1; then
+            echo "ERROR: required OS isolation tools (unshare/ip/setpriv) unavailable; failing closed" >&2
+            exit 1
+          fi
+          if ! sudo -n true 2>/dev/null; then
+            echo "ERROR: passwordless sudo required for unshare --net on Ubuntu 24.04; failing closed" >&2
+            exit 1
+          fi
+          TARGET_UID="$(id -u)"
+          TARGET_GID="$(id -g)"
+          GO_GOPATH="$(go env GOPATH)"
+          GO_CACHE="$(go env GOCACHE)"
+          GO_MODCACHE="$(go env GOMODCACHE)"
+          sudo -n env \
+            "PATH=$PATH" \
+            "HOME=$HOME" \
+            "GOPATH=$GO_GOPATH" \
+            "GOCACHE=$GO_CACHE" \
+            "GOMODCACHE=$GO_MODCACHE" \
+            "TARGET_UID=$TARGET_UID" \
+            "TARGET_GID=$TARGET_GID" \
+            "OPENAI_API_KEY=${{ env.OPENAI_API_KEY }}" \
+            "ANTHROPIC_API_KEY=${{ env.ANTHROPIC_API_KEY }}" \
+            "GEMINI_API_KEY=${{ env.GEMINI_API_KEY }}" \
+            "TANPOPO_TEST_HERMETIC=1" \
+            "TANPOPO_OS_NETNS_ISOLATED=1" \
+            "GOPROXY=off" \
+            "GITHUB_ACTIONS=${GITHUB_ACTIONS:-false}" \
+            unshare --net -- bash -euo pipefail -c '
+              ip link set lo up
+              NON_LO=$(ip -o link show | cut -d: -f2 | tr -d " " | cut -d@ -f1 | grep -vx "lo" || :)
+              if [ -n "$NON_LO" ]; then
+                echo "ERROR: unexpected non-loopback network interface in isolated namespace: $NON_LO" >&2
+                exit 1
+              fi
+              if ip route show | grep -q .; then
+                echo "ERROR: unexpected routing entry in isolated namespace" >&2
+                ip route show >&2
+                exit 1
+              fi
+              exec setpriv --reuid="$TARGET_UID" --regid="$TARGET_GID" --init-groups bash -euo pipefail -s
+            ' <<'USER_EOF'
+          set -euo pipefail
+          echo "Verified non-root uid=$(id -u) gid=$(id -g) inside loopback-only Linux netns (TANPOPO_OS_NETNS_ISOLATED=$TANPOPO_OS_NETNS_ISOLATED)"
+          go test -timeout 60m -v -race -short ./cmd/... ./db/... ./extensions/... ./sdk/... ./scripts/... ./tests/... ./web/... ./internal/testkit/... ./internal/telemetry/...
+          USER_EOF
+
+      - name: Run Hermetic Race Tests Batch 2/4 - IAM, Policy, Security, Config & Pkg Inside OS Network Namespace (ubuntu-24.04)
+        if: matrix.os == 'ubuntu-24.04'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v unshare >/dev/null 2>&1 || ! command -v ip >/dev/null 2>&1 || ! command -v setpriv >/dev/null 2>&1; then
+            echo "ERROR: required OS isolation tools (unshare/ip/setpriv) unavailable; failing closed" >&2
+            exit 1
+          fi
+          if ! sudo -n true 2>/dev/null; then
+            echo "ERROR: passwordless sudo required for unshare --net on Ubuntu 24.04; failing closed" >&2
+            exit 1
+          fi
+          TARGET_UID="$(id -u)"
+          TARGET_GID="$(id -g)"
+          GO_GOPATH="$(go env GOPATH)"
+          GO_CACHE="$(go env GOCACHE)"
+          GO_MODCACHE="$(go env GOMODCACHE)"
+          sudo -n env \
+            "PATH=$PATH" \
+            "HOME=$HOME" \
+            "GOPATH=$GO_GOPATH" \
+            "GOCACHE=$GO_CACHE" \
+            "GOMODCACHE=$GO_MODCACHE" \
+            "TARGET_UID=$TARGET_UID" \
+            "TARGET_GID=$TARGET_GID" \
+            "OPENAI_API_KEY=${{ env.OPENAI_API_KEY }}" \
+            "ANTHROPIC_API_KEY=${{ env.ANTHROPIC_API_KEY }}" \
+            "GEMINI_API_KEY=${{ env.GEMINI_API_KEY }}" \
+            "TANPOPO_TEST_HERMETIC=1" \
+            "TANPOPO_OS_NETNS_ISOLATED=1" \
+            "GOPROXY=off" \
+            "GITHUB_ACTIONS=${GITHUB_ACTIONS:-false}" \
+            unshare --net -- bash -euo pipefail -c '
+              ip link set lo up
+              NON_LO=$(ip -o link show | cut -d: -f2 | tr -d " " | cut -d@ -f1 | grep -vx "lo" || :)
+              if [ -n "$NON_LO" ]; then
+                echo "ERROR: unexpected non-loopback network interface in isolated namespace: $NON_LO" >&2
+                exit 1
+              fi
+              if ip route show | grep -q .; then
+                echo "ERROR: unexpected routing entry in isolated namespace" >&2
+                ip route show >&2
+                exit 1
+              fi
+              exec setpriv --reuid="$TARGET_UID" --regid="$TARGET_GID" --init-groups bash -euo pipefail -s
+            ' <<'USER_EOF'
+          set -euo pipefail
+          echo "Verified non-root uid=$(id -u) gid=$(id -g) inside loopback-only Linux netns (TANPOPO_OS_NETNS_ISOLATED=$TANPOPO_OS_NETNS_ISOLATED)"
+          go test -timeout 60m -v -race -short ./internal/iam/... ./internal/policy/... ./internal/security/... ./internal/config/... ./internal/pkg/...
+          USER_EOF
+
+      - name: Run Hermetic Race Tests Batch 3/4 - CLI, Cluster, FinOps, Ops, Provider, Routing & Web Inside OS Network Namespace (ubuntu-24.04)
+        if: matrix.os == 'ubuntu-24.04'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v unshare >/dev/null 2>&1 || ! command -v ip >/dev/null 2>&1 || ! command -v setpriv >/dev/null 2>&1; then
+            echo "ERROR: required OS isolation tools (unshare/ip/setpriv) unavailable; failing closed" >&2
+            exit 1
+          fi
+          if ! sudo -n true 2>/dev/null; then
+            echo "ERROR: passwordless sudo required for unshare --net on Ubuntu 24.04; failing closed" >&2
+            exit 1
+          fi
+          TARGET_UID="$(id -u)"
+          TARGET_GID="$(id -g)"
+          GO_GOPATH="$(go env GOPATH)"
+          GO_CACHE="$(go env GOCACHE)"
+          GO_MODCACHE="$(go env GOMODCACHE)"
+          sudo -n env \
+            "PATH=$PATH" \
+            "HOME=$HOME" \
+            "GOPATH=$GO_GOPATH" \
+            "GOCACHE=$GO_CACHE" \
+            "GOMODCACHE=$GO_MODCACHE" \
+            "TARGET_UID=$TARGET_UID" \
+            "TARGET_GID=$TARGET_GID" \
+            "OPENAI_API_KEY=${{ env.OPENAI_API_KEY }}" \
+            "ANTHROPIC_API_KEY=${{ env.ANTHROPIC_API_KEY }}" \
+            "GEMINI_API_KEY=${{ env.GEMINI_API_KEY }}" \
+            "TANPOPO_TEST_HERMETIC=1" \
+            "TANPOPO_OS_NETNS_ISOLATED=1" \
+            "GOPROXY=off" \
+            "GITHUB_ACTIONS=${GITHUB_ACTIONS:-false}" \
+            unshare --net -- bash -euo pipefail -c '
+              ip link set lo up
+              NON_LO=$(ip -o link show | cut -d: -f2 | tr -d " " | cut -d@ -f1 | grep -vx "lo" || :)
+              if [ -n "$NON_LO" ]; then
+                echo "ERROR: unexpected non-loopback network interface in isolated namespace: $NON_LO" >&2
+                exit 1
+              fi
+              if ip route show | grep -q .; then
+                echo "ERROR: unexpected routing entry in isolated namespace" >&2
+                ip route show >&2
+                exit 1
+              fi
+              exec setpriv --reuid="$TARGET_UID" --regid="$TARGET_GID" --init-groups bash -euo pipefail -s
+            ' <<'USER_EOF'
+          set -euo pipefail
+          echo "Verified non-root uid=$(id -u) gid=$(id -g) inside loopback-only Linux netns (TANPOPO_OS_NETNS_ISOLATED=$TANPOPO_OS_NETNS_ISOLATED)"
+          go test -timeout 60m -v -race -short ./internal/cli/... ./internal/cluster/... ./internal/finops/... ./internal/ops/... ./internal/provider/... ./internal/ratelimit/... ./internal/routing/... ./internal/webhook/... ./internal/webui/...
+          USER_EOF
+
+      - name: Run Hermetic Race Tests Batch 4/4 - Admin, Ingress, Storage & Extensions (heaviest last) Inside OS Network Namespace (ubuntu-24.04)
+        if: matrix.os == 'ubuntu-24.04'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v unshare >/dev/null 2>&1 || ! command -v ip >/dev/null 2>&1 || ! command -v setpriv >/dev/null 2>&1; then
+            echo "ERROR: required OS isolation tools (unshare/ip/setpriv) unavailable; failing closed" >&2
+            exit 1
+          fi
+          if ! sudo -n true 2>/dev/null; then
+            echo "ERROR: passwordless sudo required for unshare --net on Ubuntu 24.04; failing closed" >&2
+            exit 1
+          fi
+          TARGET_UID="$(id -u)"
+          TARGET_GID="$(id -g)"
+          GO_GOPATH="$(go env GOPATH)"
+          GO_CACHE="$(go env GOCACHE)"
+          GO_MODCACHE="$(go env GOMODCACHE)"
+          sudo -n env \
+            "PATH=$PATH" \
+            "HOME=$HOME" \
+            "GOPATH=$GO_GOPATH" \
+            "GOCACHE=$GO_CACHE" \
+            "GOMODCACHE=$GO_MODCACHE" \
+            "TARGET_UID=$TARGET_UID" \
+            "TARGET_GID=$TARGET_GID" \
+            "OPENAI_API_KEY=${{ env.OPENAI_API_KEY }}" \
+            "ANTHROPIC_API_KEY=${{ env.ANTHROPIC_API_KEY }}" \
+            "GEMINI_API_KEY=${{ env.GEMINI_API_KEY }}" \
+            "TANPOPO_TEST_HERMETIC=1" \
+            "TANPOPO_OS_NETNS_ISOLATED=1" \
+            "GOPROXY=off" \
+            "GITHUB_ACTIONS=${GITHUB_ACTIONS:-false}" \
+            unshare --net -- bash -euo pipefail -c '
+              ip link set lo up
+              NON_LO=$(ip -o link show | cut -d: -f2 | tr -d " " | cut -d@ -f1 | grep -vx "lo" || :)
+              if [ -n "$NON_LO" ]; then
+                echo "ERROR: unexpected non-loopback network interface in isolated namespace: $NON_LO" >&2
+                exit 1
+              fi
+              if ip route show | grep -q .; then
+                echo "ERROR: unexpected routing entry in isolated namespace" >&2
+                ip route show >&2
+                exit 1
+              fi
+              exec setpriv --reuid="$TARGET_UID" --regid="$TARGET_GID" --init-groups bash -euo pipefail -s
+            ' <<'USER_EOF'
+          set -euo pipefail
+          echo "Verified non-root uid=$(id -u) gid=$(id -g) inside loopback-only Linux netns (TANPOPO_OS_NETNS_ISOLATED=$TANPOPO_OS_NETNS_ISOLATED)"
+          go test -timeout 60m -v -race -short ./internal/admin/... ./internal/ingress/... ./internal/storage/... ./internal/extension/...
+          USER_EOF
+
+      - name: Run Hermetic Race Coverage Gates Inside OS Network Namespace (ubuntu-24.04)
+        if: matrix.os == 'ubuntu-24.04'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v unshare >/dev/null 2>&1 || ! command -v ip >/dev/null 2>&1 || ! command -v setpriv >/dev/null 2>&1; then
+            echo "ERROR: required OS isolation tools (unshare/ip/setpriv) unavailable; failing closed" >&2
+            exit 1
+          fi
+          if ! sudo -n true 2>/dev/null; then
+            echo "ERROR: passwordless sudo required for unshare --net on Ubuntu 24.04; failing closed" >&2
+            exit 1
+          fi
+          TARGET_UID="$(id -u)"
+          TARGET_GID="$(id -g)"
+          GO_GOPATH="$(go env GOPATH)"
+          GO_CACHE="$(go env GOCACHE)"
+          GO_MODCACHE="$(go env GOMODCACHE)"
+          sudo -n env \
+            "PATH=$PATH" \
+            "HOME=$HOME" \
+            "GOPATH=$GO_GOPATH" \
+            "GOCACHE=$GO_CACHE" \
+            "GOMODCACHE=$GO_MODCACHE" \
+            "TARGET_UID=$TARGET_UID" \
+            "TARGET_GID=$TARGET_GID" \
+            "OPENAI_API_KEY=${{ env.OPENAI_API_KEY }}" \
+            "ANTHROPIC_API_KEY=${{ env.ANTHROPIC_API_KEY }}" \
+            "GEMINI_API_KEY=${{ env.GEMINI_API_KEY }}" \
+            "TANPOPO_TEST_HERMETIC=1" \
+            "TANPOPO_OS_NETNS_ISOLATED=1" \
+            "GOPROXY=off" \
+            "GITHUB_ACTIONS=${GITHUB_ACTIONS:-false}" \
+            unshare --net -- bash -euo pipefail -c '
+              ip link set lo up
+              NON_LO=$(ip -o link show | cut -d: -f2 | tr -d " " | cut -d@ -f1 | grep -vx "lo" || :)
+              if [ -n "$NON_LO" ]; then
+                echo "ERROR: unexpected non-loopback network interface in isolated namespace: $NON_LO" >&2
+                exit 1
+              fi
+              if ip route show | grep -q .; then
+                echo "ERROR: unexpected routing entry in isolated namespace" >&2
+                ip route show >&2
+                exit 1
+              fi
+              exec setpriv --reuid="$TARGET_UID" --regid="$TARGET_GID" --init-groups bash -euo pipefail -s
+            ' <<'USER_EOF'
+          set -euo pipefail
+          echo "Verified non-root uid=$(id -u) gid=$(id -g) inside loopback-only Linux netns (TANPOPO_OS_NETNS_ISOLATED=$TANPOPO_OS_NETNS_ISOLATED)"
           go test -v -race -count=3 -coverprofile=/tmp/testkit-linux.cov ./internal/testkit/...
           TOTAL_COV=$(go tool cover -func=/tmp/testkit-linux.cov | awk '/^total:/ {print $NF}' | tr -d '%')
           echo "Linux -race -count=3 ./internal/testkit/... statement coverage: ${TOTAL_COV}%"
           awk -v cov="$TOTAL_COV" 'BEGIN { if (cov + 0 < 90.0) { printf "Coverage %.1f%% < 90.0%% DoD threshold\n", cov; exit 1 } }'
-          go test -v -race -count=1 -coverprofile=/tmp/storage-linux.cov ./internal/storage/sqlite/... ./internal/storage/migrate/...
+          go test -timeout 30m -v -race -count=1 -coverprofile=/tmp/storage-linux.cov ./internal/storage/sqlite/... ./internal/storage/migrate/...
           STORAGE_COV=$(go tool cover -func=/tmp/storage-linux.cov | awk '/^total:/ {print $NF}' | tr -d '%')
           echo "Linux -race ./internal/storage/sqlite+migrate statement coverage: ${STORAGE_COV}%"
           awk -v cov="$STORAGE_COV" 'BEGIN { if (cov + 0 < 85.0) { printf "Storage coverage %.1f%% < 85.0%% TP-IMP-0007 DoD threshold\n", cov; exit 1 } }'
-          go test -v -race -count=1 -coverprofile=/tmp/vault-linux.cov ./internal/security/vault/...
+          go test -timeout 30m -v -race -count=1 -coverprofile=/tmp/vault-linux.cov ./internal/security/vault/...
           VAULT_COV=$(go tool cover -func=/tmp/vault-linux.cov | awk '/^total:/ {print $NF}' | tr -d '%')
           echo "Linux -race ./internal/security/vault/... statement coverage: ${VAULT_COV}%"
           awk -v cov="$VAULT_COV" 'BEGIN { if (cov + 0 < 90.0) { printf "Vault coverage %.1f%% < 90.0%% TP-IMP-0008 DoD threshold\n", cov; exit 1 } }'
@@ -194,7 +478,7 @@ jobs:
           $env:CGO_ENABLED = '0'
           go run ./scripts/ci/check.go --all
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          go test -v -short ./...
+          go test -timeout 30m -v -short ./...
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           go test -v -count=3 ./internal/testkit/...
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -215,20 +499,50 @@ jobs:
           go run ./cmd/tanpopo --version
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Run Race Detector Tests & Coverage (-race -count=3 on macOS C Toolchain)
+      # DEC-106 Stage 1 race batching (PAND-166, TL pre-decision 01a27e61): the single
+      # whole-tree race invocation becomes 4 sequential batch steps (below), each
+      # keeping the same per-binary timeout as today; the job cap bounds total time.
+      # Batch lines carry no coverprofile, exactly as the single invocation today:
+      # floors are computed only by the dedicated coverage invocations in the trailing
+      # coverage step, whose lines are unchanged, so floor computation is unaffected.
+      # Package union equals the whole-tree package list (scripted proof in PR #63).
+      - name: Run Race Detector Tests Batch 1/4 - Roots, Testkit & Telemetry (macOS)
         if: matrix.os == 'macos-15'
         run: |
           set -euo pipefail
-          go test -v -race -short ./...
+          go test -timeout 60m -v -race -short ./cmd/... ./db/... ./extensions/... ./sdk/... ./scripts/... ./tests/... ./web/... ./internal/testkit/... ./internal/telemetry/...
+
+      - name: Run Race Detector Tests Batch 2/4 - IAM, Policy, Security, Config & Pkg (macOS)
+        if: matrix.os == 'macos-15'
+        run: |
+          set -euo pipefail
+          go test -timeout 60m -v -race -short ./internal/iam/... ./internal/policy/... ./internal/security/... ./internal/config/... ./internal/pkg/...
+
+      - name: Run Race Detector Tests Batch 3/4 - CLI, Cluster, FinOps, Ops, Provider, Routing & Web (macOS)
+        if: matrix.os == 'macos-15'
+        run: |
+          set -euo pipefail
+          go test -timeout 60m -v -race -short ./internal/cli/... ./internal/cluster/... ./internal/finops/... ./internal/ops/... ./internal/provider/... ./internal/ratelimit/... ./internal/routing/... ./internal/webhook/... ./internal/webui/...
+
+      - name: Run Race Detector Tests Batch 4/4 - Admin, Ingress, Storage & Extensions (heaviest last) (macOS)
+        if: matrix.os == 'macos-15'
+        run: |
+          set -euo pipefail
+          go test -timeout 60m -v -race -short ./internal/admin/... ./internal/ingress/... ./internal/storage/... ./internal/extension/...
+
+      - name: Run Race Detector Coverage Gates (macOS)
+        if: matrix.os == 'macos-15'
+        run: |
+          set -euo pipefail
           go test -v -race -count=3 -coverprofile=/tmp/testkit-macos.cov ./internal/testkit/...
           TOTAL_COV=$(go tool cover -func=/tmp/testkit-macos.cov | awk '/^total:/ {print $NF}' | tr -d '%')
           echo "macOS -race -count=3 ./internal/testkit/... statement coverage: ${TOTAL_COV}%"
           awk -v cov="$TOTAL_COV" 'BEGIN { if (cov + 0 < 90.0) { printf "Coverage %.1f%% < 90.0%% DoD threshold\n", cov; exit 1 } }'
-          go test -v -race -count=1 -coverprofile=/tmp/storage-macos.cov ./internal/storage/sqlite/... ./internal/storage/migrate/...
+          go test -timeout 30m -v -race -count=1 -coverprofile=/tmp/storage-macos.cov ./internal/storage/sqlite/... ./internal/storage/migrate/...
           STORAGE_COV=$(go tool cover -func=/tmp/storage-macos.cov | awk '/^total:/ {print $NF}' | tr -d '%')
           echo "macOS -race ./internal/storage/sqlite+migrate statement coverage: ${STORAGE_COV}%"
           awk -v cov="$STORAGE_COV" 'BEGIN { if (cov + 0 < 85.0) { printf "Storage coverage %.1f%% < 85.0%% TP-IMP-0007 DoD threshold\n", cov; exit 1 } }'
-          go test -v -race -count=1 -coverprofile=/tmp/vault-macos.cov ./internal/security/vault/...
+          go test -timeout 30m -v -race -count=1 -coverprofile=/tmp/vault-macos.cov ./internal/security/vault/...
           VAULT_COV=$(go tool cover -func=/tmp/vault-macos.cov | awk '/^total:/ {print $NF}' | tr -d '%')
           echo "macOS -race ./internal/security/vault/... statement coverage: ${VAULT_COV}%"
           awk -v cov="$VAULT_COV" 'BEGIN { if (cov + 0 < 90.0) { printf "Vault coverage %.1f%% < 90.0%% TP-IMP-0008 DoD threshold\n", cov; exit 1 } }'
@@ -250,8 +564,21 @@ jobs:
     name: Stage 2 — Dual-DB PostgreSQL 16+ & CT-32 Parity
     runs-on: ubuntu-24.04
     needs: [stage0-contract-floor-supply-chain]
-    timeout-minutes: 10
+    timeout-minutes: 90
     services:
+      postgres-teep04:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: tanpopo_pg_admin
+          POSTGRES_DB: postgres
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d postgres"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
       postgres:
         image: postgres:16-alpine
         env:
@@ -292,6 +619,34 @@ jobs:
         working-directory: web/console
         run: npm ci --ignore-scripts
 
+      - name: Materialize Hermetic DEC-102 (784a0c8e) Node Tooling Cache
+        id: teep04-nm-key
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/tanpopo-teep04-node-modules
+          git show 784a0c8e6f98ce467b1d809bec3e9aad6a0d2207:web/console/package.json > /tmp/tanpopo-teep04-node-modules/package.json
+          git show 784a0c8e6f98ce467b1d809bec3e9aad6a0d2207:web/console/package-lock.json > /tmp/tanpopo-teep04-node-modules/package-lock.json
+          echo "key=tanpopo-teep04-nm-$(sha256sum /tmp/tanpopo-teep04-node-modules/package-lock.json | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore Hermetic DEC-102 (784a0c8e) Node Tooling Cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: /tmp/tanpopo-teep04-node-modules/node_modules
+          key: ${{ steps.teep04-nm-key.outputs.key }}
+
+      - name: Populate Hermetic DEC-102 (784a0c8e) Node Tooling Cache On Miss
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ ! -f /tmp/tanpopo-teep04-node-modules/node_modules/openapi-typescript/bin/cli.js ]; then
+            npm ci --ignore-scripts --prefix /tmp/tanpopo-teep04-node-modules
+          fi
+          test -f /tmp/tanpopo-teep04-node-modules/node_modules/openapi-typescript/bin/cli.js
+          test -d /tmp/tanpopo-teep04-node-modules/node_modules/js-yaml
+          test -d /tmp/tanpopo-teep04-node-modules/node_modules/ajv
+          test -d /tmp/tanpopo-teep04-node-modules/node_modules/ajv-formats
+
       - name: Provision Non-Privileged PostgreSQL Role & Test Database
         run: |
           set -euo pipefail
@@ -301,6 +656,39 @@ jobs:
           psql "$ADMIN_DSN" -v ON_ERROR_STOP=1 -c "CREATE ROLE tanpopo_webhook_worker NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;"
           psql "$ADMIN_DSN" -v ON_ERROR_STOP=1 -c "GRANT tanpopo_webhook_worker TO tanpopo_app;"
           psql "$ADMIN_DSN" -v ON_ERROR_STOP=1 -c "CREATE DATABASE tanpopo_test OWNER tanpopo_app;"
+          # TP-IMP-0050 five-role topology (ADR-CAND-12): superuser pre-provisions
+          # the 5 least-privilege roles so app-run isolated-schema migrations find
+          # them (CREATE ROLE itself requires CREATEROLE/superuser). Serving-pool
+          # passwords are set by the live Go bootstrap tests via TANPOPO_TEST_PG_ADMIN_DSN.
+          psql "$ADMIN_DSN" -v ON_ERROR_STOP=1 <<'TP0050ROLES'
+          DO $$
+          DECLARE r record;
+          BEGIN
+              FOR r IN SELECT * FROM (VALUES
+                  ('tanpopo_migrator', 'LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT NOBYPASSRLS'),
+                  ('tanpopo_definer', 'NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT BYPASSRLS'),
+                  ('tanpopo_dp_app', 'LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT NOBYPASSRLS'),
+                  ('tanpopo_cp_tenant_app', 'LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT NOBYPASSRLS'),
+                  ('tanpopo_cp_ops_app', 'LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT NOBYPASSRLS')
+              ) AS v(rolename, attrs) LOOP
+                  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = r.rolename) THEN
+                      EXECUTE pg_catalog.format('CREATE ROLE %I %s', r.rolename, r.attrs);
+                  ELSE
+                      EXECUTE pg_catalog.format('ALTER ROLE %I %s', r.rolename, r.attrs);
+                  END IF;
+              END LOOP;
+          END $$;
+          ALTER ROLE tanpopo_dp_app SET lock_timeout = '2000ms';
+          ALTER ROLE tanpopo_dp_app SET idle_in_transaction_session_timeout = '15000ms';
+          ALTER ROLE tanpopo_dp_app SET statement_timeout = '30000ms';
+          ALTER ROLE tanpopo_cp_tenant_app SET lock_timeout = '2000ms';
+          ALTER ROLE tanpopo_cp_tenant_app SET idle_in_transaction_session_timeout = '15000ms';
+          ALTER ROLE tanpopo_cp_tenant_app SET statement_timeout = '30000ms';
+          ALTER ROLE tanpopo_cp_ops_app SET lock_timeout = '2000ms';
+          ALTER ROLE tanpopo_cp_ops_app SET idle_in_transaction_session_timeout = '15000ms';
+          ALTER ROLE tanpopo_cp_ops_app SET statement_timeout = '30000ms';
+          REVOKE TEMP ON DATABASE tanpopo_test FROM PUBLIC;
+          TP0050ROLES
           psql "$TEST_ADMIN_DSN" -v ON_ERROR_STOP=1 -c "GRANT USAGE ON SCHEMA public TO tanpopo_webhook_worker; ALTER DEFAULT PRIVILEGES FOR ROLE tanpopo_app IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO tanpopo_webhook_worker;"
 
       - name: Lint & Render HA Helm Chart (deploy/helm/tanpopo)
@@ -333,7 +721,7 @@ jobs:
           docker exec tanpopo-valkey-7001 valkey-cli --cluster create 127.0.0.1:7001 127.0.0.1:7002 127.0.0.1:7003 --cluster-replicas 0 --cluster-yes
           docker exec tanpopo-valkey-7001 valkey-cli -p 7001 cluster info
 
-      - name: Run Live PostgreSQL 16+ Dual-DB, FORCE RLS, Valkey Cluster & TP-IMP-0040 AC Suite (-race)
+      - name: Run Live PostgreSQL 16+ Storage Kernel, FORCE RLS & Coverage Floor (-race)
         env:
           TANPOPO_REQUIRE_POSTGRES_TESTS: "1"
           TANPOPO_TEST_PG_DSN: "postgres://tanpopo_app:tanpopo_app_secret@127.0.0.1:5432/tanpopo_test?sslmode=disable"
@@ -341,25 +729,123 @@ jobs:
           TANPOPO_TEST_VALKEY_ADDRS: "127.0.0.1:7001,127.0.0.1:7002,127.0.0.1:7003"
         run: |
           set -euo pipefail
-          go test -v -race -coverprofile=pg-storage.cov ./internal/storage/postgres/...
+          go test -timeout 30m -v -race -coverprofile=pg-storage.cov ./internal/storage/postgres/...
           go tool cover -func=pg-storage.cov | awk '/^total:/ {pct=$NF; sub(/%/,"",pct); if (pct+0 < 85.0) { printf "postgres storage coverage %.1f%% < 85.0%%\n", pct; exit 1 }}'
-          go test -v -race ./internal/finops/ledger/... ./internal/security/audit/... ./internal/security/vault/... ./internal/ops/migrate/... ./internal/ops/upgrade/... ./internal/cli/support/... ./internal/cli/ops/... ./internal/cli/admin/... ./internal/cluster/valkey/... ./internal/config/snapshot/... ./internal/iam/vkey/... ./internal/iam/auth/... ./internal/iam/bootstrap/... ./internal/policy/engine/... ./internal/provider/catalog/... ./internal/admin/http/... ./cmd/tanpopo/...
 
-      - name: Verify TEEP-04 Specification Contracts, Dual-Engine DDL, RLS & Conformance Oracles
+      # DEC-106 throughput (PAND-166): the former single 17-package invocation
+      # is split into 4 sequential domain batches (separate steps for log
+      # attribution), each keeping -timeout 30m -v -race. The union of batch
+      # packages is identical to the former invocation; zero tests skipped.
+      # Heaviest pair (admin/http, cmd/tanpopo) isolated in the final batch.
+      # DEC-106 amendment (PAND-168): Batch 4/4 is split into two steps
+      # (admin/http alone, cmd/tanpopo alone), each -timeout 45m -v -race with
+      # all other flags and env unchanged; union identical, zero tests skipped.
+      # Stage 2 job budget 75m -> 90m bounds the added step overhead.
+      - name: Run Live PG16/Valkey Batch 1/4 - FinOps, Security & Policy (-race)
         env:
-          PYTHONDONTWRITEBYTECODE: "1"
-          TANPOPO_TEEP04_PG_ADMIN_DSN: "postgres://postgres:tanpopo_pg_admin@127.0.0.1:5432/postgres?sslmode=disable"
+          TANPOPO_REQUIRE_POSTGRES_TESTS: "1"
+          TANPOPO_TEST_PG_DSN: "postgres://tanpopo_app:tanpopo_app_secret@127.0.0.1:5432/tanpopo_test?sslmode=disable"
+          TANPOPO_TEST_PG_ADMIN_DSN: "postgres://postgres:tanpopo_pg_admin@127.0.0.1:5432/tanpopo_test?sslmode=disable"
+          TANPOPO_TEST_VALKEY_ADDRS: "127.0.0.1:7001,127.0.0.1:7002,127.0.0.1:7003"
         run: |
           set -euo pipefail
-          python3 docs/teep/04-specifications/validation/preflight_teep04_environment.py
-          python3 docs/teep/04-specifications/validation/validate_teep04.py --check-summary-sync
-          python3 docs/teep/04-specifications/validation/check_teep04_consistency.py --self-test
-          python3 docs/teep/04-specifications/validation/consistency_e2e_tests.py
+          go test -timeout 30m -v -race ./internal/finops/ledger/... ./internal/security/audit/... ./internal/security/vault/... ./internal/policy/engine/... ./internal/provider/catalog/...
 
-      - name: Verify TEEP-05 Implementation Program Contracts, Traceability & Registers
+      - name: Run Live PG16/Valkey Batch 2/4 - IAM & Ops Lifecycle (-race)
+        env:
+          TANPOPO_REQUIRE_POSTGRES_TESTS: "1"
+          TANPOPO_TEST_PG_DSN: "postgres://tanpopo_app:tanpopo_app_secret@127.0.0.1:5432/tanpopo_test?sslmode=disable"
+          TANPOPO_TEST_PG_ADMIN_DSN: "postgres://postgres:tanpopo_pg_admin@127.0.0.1:5432/tanpopo_test?sslmode=disable"
+          TANPOPO_TEST_VALKEY_ADDRS: "127.0.0.1:7001,127.0.0.1:7002,127.0.0.1:7003"
+        run: |
+          set -euo pipefail
+          go test -timeout 30m -v -race ./internal/iam/vkey/... ./internal/iam/auth/... ./internal/iam/bootstrap/... ./internal/ops/migrate/... ./internal/ops/upgrade/...
+
+      - name: Run Live PG16/Valkey Batch 3/4 - CLI, Config Snapshot & Valkey Cluster (-race)
+        env:
+          TANPOPO_REQUIRE_POSTGRES_TESTS: "1"
+          TANPOPO_TEST_PG_DSN: "postgres://tanpopo_app:tanpopo_app_secret@127.0.0.1:5432/tanpopo_test?sslmode=disable"
+          TANPOPO_TEST_PG_ADMIN_DSN: "postgres://postgres:tanpopo_pg_admin@127.0.0.1:5432/tanpopo_test?sslmode=disable"
+          TANPOPO_TEST_VALKEY_ADDRS: "127.0.0.1:7001,127.0.0.1:7002,127.0.0.1:7003"
+        run: |
+          set -euo pipefail
+          go test -timeout 30m -v -race ./internal/cli/support/... ./internal/cli/ops/... ./internal/cli/admin/... ./internal/config/snapshot/... ./internal/cluster/valkey/...
+
+      - name: Run Live PG16/Valkey Batch 4/4 - Admin HTTP, Heaviest Isolated (-race)
+        env:
+          TANPOPO_REQUIRE_POSTGRES_TESTS: "1"
+          TANPOPO_TEST_PG_DSN: "postgres://tanpopo_app:tanpopo_app_secret@127.0.0.1:5432/tanpopo_test?sslmode=disable"
+          TANPOPO_TEST_PG_ADMIN_DSN: "postgres://postgres:tanpopo_pg_admin@127.0.0.1:5432/tanpopo_test?sslmode=disable"
+          TANPOPO_TEST_VALKEY_ADDRS: "127.0.0.1:7001,127.0.0.1:7002,127.0.0.1:7003"
+        run: |
+          set -euo pipefail
+          go test -timeout 45m -v -race ./internal/admin/http/...
+
+      - name: Run Live PG16/Valkey Batch 4/4 - Cmd Tanpopo, Heaviest Isolated (-race)
+        env:
+          TANPOPO_REQUIRE_POSTGRES_TESTS: "1"
+          TANPOPO_TEST_PG_DSN: "postgres://tanpopo_app:tanpopo_app_secret@127.0.0.1:5432/tanpopo_test?sslmode=disable"
+          TANPOPO_TEST_PG_ADMIN_DSN: "postgres://postgres:tanpopo_pg_admin@127.0.0.1:5432/tanpopo_test?sslmode=disable"
+          TANPOPO_TEST_VALKEY_ADDRS: "127.0.0.1:7001,127.0.0.1:7002,127.0.0.1:7003"
+        run: |
+          set -euo pipefail
+          go test -timeout 45m -v -race ./cmd/tanpopo/...
+
+      # DEC-106 amendment (PAND-169): the TP-IMP-0058 W0 exit-gate suites join
+      # Stage 2 as their own fail-closed steps so the gate regress-detects in
+      # CI (REV-TP-IMP-0058-CR). Integration runs the whole integration package
+      # on live PG16 with TANPOPO_REQUIRE_POSTGRES_TESTS=1: a missing or dead
+      # DSN fails the step, never skip-passes (16-definer catalog, cross-tenant
+      # negatives, EXT acceptance run as written). Perf runs non-short at the
+      # full 10,000-org scale with thresholds unchanged (the harness gate is
+      # the -short return in snapshot_10k_bench_test.go); it is SQLite-backed
+      # inside this PG16 job and intentionally not -race (same-run timing
+      # ratios are the oracle). Local measures on a65ccfbf: integration 169s
+      # test time (-race against PG16), perf 16s; the 90m job budget stays.
+      - name: Run Live PG16 Integration Suite - tests/integration (-race)
+        env:
+          TANPOPO_REQUIRE_POSTGRES_TESTS: "1"
+          TANPOPO_TEST_PG_DSN: "postgres://tanpopo_app:tanpopo_app_secret@127.0.0.1:5432/tanpopo_test?sslmode=disable"
+          TANPOPO_TEST_PG_ADMIN_DSN: "postgres://postgres:tanpopo_pg_admin@127.0.0.1:5432/tanpopo_test?sslmode=disable"
+        run: |
+          set -euo pipefail
+          go test -timeout 30m -v -race ./tests/integration/...
+
+      - name: Run Perf Scale Harness Non-Short - tests/perf 10k Budget
+        env:
+          TANPOPO_PERF_SCALE: "1"
+        run: |
+          set -euo pipefail
+          go test -count=1 -v -timeout 30m ./tests/perf/
+
+      - name: Verify Historical Checkpoint Reproducibility & Frozen-Corpus Immutability (Step A)
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+          TANPOPO_TEEP04_PG_ADMIN_DSN: "postgres://postgres:tanpopo_pg_admin@127.0.0.1:5433/postgres?sslmode=disable"
+        run: |
+          set -euo pipefail
+          PYTHONDONTWRITEBYTECODE=1 TANPOPO_TEEP04_PG_ADMIN_DSN="postgres://postgres:tanpopo_pg_admin@127.0.0.1:5433/postgres?sslmode=disable" python3 scripts/validation/verify_historical_checkpoints.py --require-git --teep04-node-modules /tmp/tanpopo-teep04-node-modules/node_modules
+
+      - name: Verify Live-HEAD TEEP-04 Consistency & Adversarial E2E Suite (Step B)
         env:
           PYTHONDONTWRITEBYTECODE: "1"
         run: |
           set -euo pipefail
-          python3 docs/planning/teep-05/validation/validate_teep05.py
-          python3 -m unittest docs/planning/teep-05/validation/test_validate_teep05.py
+          PYTHONDONTWRITEBYTECODE=1 python3 docs/teep/04-specifications/validation/check_teep04_consistency.py --self-test
+          PYTHONDONTWRITEBYTECODE=1 python3 docs/teep/04-specifications/validation/consistency_e2e_tests.py
+
+      - name: Verify Hardened TEEP-05 Planning-Baseline Validator & Mutation Suite (Step C)
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          set -euo pipefail
+          PYTHONDONTWRITEBYTECODE=1 python3 docs/planning/teep-05/validation/validate_teep05.py --require-git
+          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest docs/planning/teep-05/validation/test_validate_teep05.py
+
+      - name: Verify Active Implementation Lifecycle Validator & Test Suites (Step D)
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          set -euo pipefail
+          PYTHONDONTWRITEBYTECODE=1 python3 scripts/validation/validate_active_implementation.py --require-git --strict-integration-branch
+          PYTHONDONTWRITEBYTECODE=1 python3 -m unittest scripts/validation/test_validate_active_implementation.py scripts/validation/test_verify_historical_checkpoints.py

@@ -1,0 +1,390 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://schemas.tanpopo.dev/ui/tds-semantic-tokens-v1.schema.json",
+  "title": "Tanpopo Design System (TDS) Layer-1 Semantic Token Role Contract (v1)",
+  "description": "Strict semantic design-token role contract for Layer 1 of the First-Party Tanpopo Design System (ADR-CAND-15, CONF-T03-01, CONF-T03-02). Explicitly keeps final visual identity, color palette, typography/font family, corner radii, and elevation unlocked (visual_identity_locked: false) pending Founder Google Stitch approval in Wave W5B.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "design_system_id",
+    "visual_identity_locked",
+    "wave_cutover",
+    "stitch_exploration_status",
+    "transitional_bridge",
+    "accessibility_and_bundle_contract",
+    "shipped_locales",
+    "token_roles"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "tanpopo.tds.tokens.v1"
+    },
+    "design_system_id": {
+      "type": "string",
+      "const": "tanpopo-design-system"
+    },
+    "visual_identity_locked": {
+      "type": "boolean",
+      "const": false,
+      "description": "MUST remain false in TEEP-04; final palette, font family, radii, and component aesthetics are deferred to Founder Google Stitch lock in Wave W5B."
+    },
+    "wave_cutover": {
+      "type": "string",
+      "const": "W5B"
+    },
+    "stitch_exploration_status": {
+      "type": "string",
+      "const": "DEFERRED_PENDING_FOUNDER_GOOGLE_STITCH_APPROVAL"
+    },
+    "transitional_bridge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "adapter_isolation_dir",
+        "active_waves",
+        "allow_direct_astryx_imports_outside_adapter",
+        "transitional_font_family",
+        "remove_unused_figtree_in_w0"
+      ],
+      "properties": {
+        "adapter_isolation_dir": {
+          "type": "string",
+          "const": "web/console/src/ui/adapters/astryx/"
+        },
+        "active_waves": {
+          "type": "array",
+          "minItems": 6,
+          "maxItems": 6,
+          "items": {
+            "type": "string",
+            "enum": [
+              "W0",
+              "W1",
+              "W2",
+              "W3",
+              "W4",
+              "W5"
+            ]
+          }
+        },
+        "allow_direct_astryx_imports_outside_adapter": {
+          "type": "boolean",
+          "const": false
+        },
+        "transitional_font_family": {
+          "type": "string",
+          "const": "Google Sans (OFL-1.1 offline .woff2 transitional baseline only)"
+        },
+        "remove_unused_figtree_in_w0": {
+          "type": "boolean",
+          "const": true
+        }
+      }
+    },
+    "accessibility_and_bundle_contract": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "wcag_version",
+        "min_normal_text_contrast",
+        "min_non_text_contrast",
+        "required_color_modes",
+        "zero_horizontal_overflow_viewports_px",
+        "forbid_html_body_overflow_x_hidden_or_clip",
+        "max_initial_js_gzip_bytes",
+        "max_external_runtime_requests",
+        "tabular_nums_monospace_required_for"
+      ],
+      "properties": {
+        "wcag_version": {
+          "type": "string",
+          "const": "2.2-AA"
+        },
+        "min_normal_text_contrast": {
+          "type": "number",
+          "const": 4.5
+        },
+        "min_non_text_contrast": {
+          "type": "number",
+          "const": 3.0
+        },
+        "required_color_modes": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "light",
+              "dark"
+            ]
+          }
+        },
+        "zero_horizontal_overflow_viewports_px": {
+          "type": "array",
+          "minItems": 6,
+          "maxItems": 6,
+          "items": {
+            "type": "integer",
+            "enum": [
+              320,
+              375,
+              768,
+              1024,
+              1440,
+              1920
+            ]
+          }
+        },
+        "forbid_html_body_overflow_x_hidden_or_clip": {
+          "type": "boolean",
+          "const": true
+        },
+        "max_initial_js_gzip_bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 256000
+        },
+        "max_external_runtime_requests": {
+          "type": "integer",
+          "const": 0
+        },
+        "tabular_nums_monospace_required_for": {
+          "type": "array",
+          "minItems": 4,
+          "items": {
+            "type": "string",
+            "enum": [
+              "resource_ids",
+              "sha256_digests",
+              "durations_ms",
+              "monetary_pico_and_micro_usd",
+              "utc_timestamps"
+            ]
+          }
+        }
+      }
+    },
+    "shipped_locales": {
+      "type": "array",
+      "minItems": 15,
+      "maxItems": 15,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": [
+          "en",
+          "zh-Hans",
+          "zh-Hant",
+          "de",
+          "es",
+          "fr",
+          "id",
+          "it",
+          "ja",
+          "ko",
+          "pt",
+          "ru",
+          "th",
+          "tr",
+          "vi"
+        ]
+      }
+    },
+    "token_roles": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "surface",
+        "text",
+        "border",
+        "action",
+        "status",
+        "spacing",
+        "radius",
+        "typography",
+        "z_index"
+      ],
+      "properties": {
+        "surface": {
+          "type": "array",
+          "minItems": 5,
+          "items": {
+            "$ref": "#/definitions/ColorRoleToken"
+          }
+        },
+        "text": {
+          "type": "array",
+          "minItems": 5,
+          "items": {
+            "$ref": "#/definitions/ColorRoleToken"
+          }
+        },
+        "border": {
+          "type": "array",
+          "minItems": 4,
+          "items": {
+            "$ref": "#/definitions/ColorRoleToken"
+          }
+        },
+        "action": {
+          "type": "array",
+          "minItems": 4,
+          "items": {
+            "$ref": "#/definitions/ColorRoleToken"
+          }
+        },
+        "status": {
+          "type": "array",
+          "minItems": 5,
+          "items": {
+            "$ref": "#/definitions/ColorRoleToken"
+          }
+        },
+        "spacing": {
+          "type": "array",
+          "minItems": 6,
+          "items": {
+            "$ref": "#/definitions/ScaleRoleToken"
+          }
+        },
+        "radius": {
+          "type": "array",
+          "minItems": 5,
+          "items": {
+            "$ref": "#/definitions/ScaleRoleToken"
+          }
+        },
+        "typography": {
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "$ref": "#/definitions/TypographyRoleToken"
+          }
+        },
+        "z_index": {
+          "type": "array",
+          "minItems": 5,
+          "items": {
+            "$ref": "#/definitions/ZIndexRoleToken"
+          }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "CssCustomProperty": {
+      "type": "string",
+      "pattern": "^--tp-(surface|text|border|action|status|space|radius|font|z)-[a-z0-9-]+$",
+      "maxLength": 64
+    },
+    "ColorRoleToken": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "css_var",
+        "semantic_role",
+        "contrast_pair_var",
+        "locked_visual_value"
+      ],
+      "properties": {
+        "css_var": {
+          "$ref": "#/definitions/CssCustomProperty"
+        },
+        "semantic_role": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 160
+        },
+        "contrast_pair_var": {
+          "$ref": "#/definitions/CssCustomProperty"
+        },
+        "locked_visual_value": {
+          "type": "null",
+          "description": "Must be null until Founder locks Google Stitch palette in Wave W5B (zero hardcoded #hex allowed)."
+        }
+      }
+    },
+    "ScaleRoleToken": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "css_var",
+        "semantic_role",
+        "locked_visual_value"
+      ],
+      "properties": {
+        "css_var": {
+          "$ref": "#/definitions/CssCustomProperty"
+        },
+        "semantic_role": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 160
+        },
+        "locked_visual_value": {
+          "type": "null"
+        }
+      }
+    },
+    "TypographyRoleToken": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "css_var",
+        "font_role",
+        "requires_offline_ofl_or_apache2_woff2",
+        "tabular_nums_default",
+        "locked_font_family"
+      ],
+      "properties": {
+        "css_var": {
+          "type": "string",
+          "enum": [
+            "--tp-font-sans",
+            "--tp-font-mono"
+          ]
+        },
+        "font_role": {
+          "type": "string",
+          "enum": [
+            "ui_sans",
+            "technical_monospace"
+          ]
+        },
+        "requires_offline_ofl_or_apache2_woff2": {
+          "type": "boolean",
+          "const": true
+        },
+        "tabular_nums_default": {
+          "type": "boolean"
+        },
+        "locked_font_family": {
+          "type": "null",
+          "description": "Final font family deferred to Wave W5B Google Stitch exploration."
+        }
+      }
+    },
+    "ZIndexRoleToken": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "css_var",
+        "layer_order"
+      ],
+      "properties": {
+        "css_var": {
+          "$ref": "#/definitions/CssCustomProperty"
+        },
+        "layer_order": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        }
+      }
+    }
+  }
+}

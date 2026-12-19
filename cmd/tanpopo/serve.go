@@ -5,6 +5,10 @@ package main
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/hkdf"
+	"crypto/sha256"
+	"crypto/subtle"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -38,13 +42,17 @@ import (
 	"github.com/nguywnben/tanpopo/internal/finops/ledger"
 	"github.com/nguywnben/tanpopo/internal/iam/auth"
 	"github.com/nguywnben/tanpopo/internal/iam/bootstrap"
+	"github.com/nguywnben/tanpopo/internal/iam/rbac"
 	"github.com/nguywnben/tanpopo/internal/iam/vkey"
+	"github.com/nguywnben/tanpopo/internal/iam/wif"
 	"github.com/nguywnben/tanpopo/internal/ingress/a2a"
 	"github.com/nguywnben/tanpopo/internal/ingress/cache"
 	ingresshttp "github.com/nguywnben/tanpopo/internal/ingress/http"
 	"github.com/nguywnben/tanpopo/internal/ingress/mcp/approval"
 	mcphub "github.com/nguywnben/tanpopo/internal/ingress/mcp/hub"
 	"github.com/nguywnben/tanpopo/internal/pkg/i18n"
+	"github.com/nguywnben/tanpopo/internal/pkg/idgen"
+	policyengine "github.com/nguywnben/tanpopo/internal/policy/engine"
 	"github.com/nguywnben/tanpopo/internal/provider/catalog"
 	"github.com/nguywnben/tanpopo/internal/ratelimit"
 	"github.com/nguywnben/tanpopo/internal/security/audit"
@@ -52,8 +60,10 @@ import (
 	"github.com/nguywnben/tanpopo/internal/security/egress"
 	"github.com/nguywnben/tanpopo/internal/security/killswitch"
 	"github.com/nguywnben/tanpopo/internal/security/oauth"
+	"github.com/nguywnben/tanpopo/internal/security/tombstone"
 	"github.com/nguywnben/tanpopo/internal/security/trust"
 	"github.com/nguywnben/tanpopo/internal/security/vault"
+	vaultkms "github.com/nguywnben/tanpopo/internal/security/vault/kms"
 	"github.com/nguywnben/tanpopo/internal/storage/port"
 	"github.com/nguywnben/tanpopo/internal/storage/postgres"
 	"github.com/nguywnben/tanpopo/internal/storage/sqlite"
@@ -70,6 +80,9 @@ type serveRuntimeConfig struct {
 	HasMultiOrgOverride bool
 	MetricsListen       string
 	HasMetricsListen    bool
+	AdminListen         string
+	HasAdminListen      bool
+	OnAdminListen       func(adminAddr string)
 	OTLPEndpoint        string
 	OTLPAllowPrivateIP  bool
 	HasOTLPAllowPrivate bool
@@ -79,6 +92,7 @@ type serveRuntimeConfig struct {
 func newServeCommand(loc i18n.Locale) *cobra.Command {
 	role := "all"
 	listen := envOr("TANPOPO_LISTEN_ADDR", "127.0.0.1:8080")
+	adminListen := envOr("TANPOPO_ADMIN_LISTEN_ADDR", "")
 	metricsListen := envOr("TANPOPO_METRICS_LISTEN", "127.0.0.1:9090")
 	otlpEndpoint := envOr("TANPOPO_OTLP_ENDPOINT", os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"))
 	otlpAllowPrivateIP := parseEnvBool("TANPOPO_OTLP_ALLOW_PRIVATE_IP", false)
@@ -105,6 +119,8 @@ func newServeCommand(loc i18n.Locale) *cobra.Command {
 				HasMultiOrgOverride: cmd.Flags().Changed("multi-org"),
 				MetricsListen:       metricsListen,
 				HasMetricsListen:    cmd.Flags().Changed("metrics-listen"),
+				AdminListen:         adminListen,
+				HasAdminListen:      cmd.Flags().Changed("admin-listen"),
 				OTLPEndpoint:        otlpEndpoint,
 				OTLPAllowPrivateIP:  otlpAllowPrivateIP,
 				HasOTLPAllowPrivate: cmd.Flags().Changed("otlp-allow-private-ip"),
@@ -117,6 +133,7 @@ func newServeCommand(loc i18n.Locale) *cobra.Command {
 	}
 	cmd.Flags().StringVar(&role, "role", role, i18n.T(loc, "cli.serve.flag.role"))
 	cmd.Flags().StringVar(&listen, "listen", listen, i18n.T(loc, "cli.serve.flag.listen"))
+	cmd.Flags().StringVar(&adminListen, "admin-listen", adminListen, i18n.T(loc, "cli.serve.flag.admin_listen"))
 	cmd.Flags().StringVar(&metricsListen, "metrics-listen", metricsListen, i18n.T(loc, "cli.serve.flag.metrics_listen"))
 	cmd.Flags().StringVar(&otlpEndpoint, "otlp-endpoint", otlpEndpoint, i18n.T(loc, "cli.serve.flag.otlp_endpoint"))
 	cmd.Flags().BoolVar(&otlpAllowPrivateIP, "otlp-allow-private-ip", otlpAllowPrivateIP, i18n.T(loc, "cli.serve.flag.otlp_allow_private_ip"))
@@ -144,8 +161,24 @@ func serveWithConfig(ctx context.Context, role, listen string, cfg serveRuntimeC
 		return err
 	}
 	defer func() { serveErr = errors.Join(serveErr, closeRuntime()) }()
+	// TP-IMP-0056/FEAT-098: physical --admin-listen isolation. The admin
+	// listener binds BEFORE the workload listener serves anything; a
+	// bind failure exits non-zero with zero workload packets accepted
+	// and never falls back to single-socket Admin exposure (AC-098-03).
+	adminListenAddr := resolvedAdminListen(cfg)
+	splitPlanes := adminListenAddr != ""
+	var adminListener net.Listener
+	if splitPlanes {
+		adminListener, err = net.Listen("tcp", adminListenAddr)
+		if err != nil {
+			return fmt.Errorf("listen admin on %s: %w", adminListenAddr, err)
+		}
+	}
 	listener, err := net.Listen("tcp", listen)
 	if err != nil {
+		if adminListener != nil {
+			_ = adminListener.Close()
+		}
 		return fmt.Errorf("listen on %s: %w", listen, err)
 	}
 	metricsListen := strings.TrimSpace(cfg.MetricsListen)
@@ -161,6 +194,9 @@ func serveWithConfig(ctx context.Context, role, listen string, cfg serveRuntimeC
 		metricsListener, err = net.Listen("tcp", metricsListen)
 		if err != nil {
 			_ = listener.Close()
+			if adminListener != nil {
+				_ = adminListener.Close()
+			}
 			return fmt.Errorf("listen internal metrics on %s: %w", metricsListen, err)
 		}
 		metricsAddr = metricsListener.Addr().String()
@@ -172,16 +208,34 @@ func serveWithConfig(ctx context.Context, role, listen string, cfg serveRuntimeC
 			IdleTimeout:       90 * time.Second,
 		}
 	}
+	mainHandler := handler
+	var adminServer *http.Server
+	if splitPlanes {
+		mainHandler = workloadPlaneGuard(handler)
+		adminServer = &http.Server{
+			Handler:           adminPlaneGuard(handler),
+			ReadHeaderTimeout: 10 * time.Second,
+			IdleTimeout:       90 * time.Second,
+		}
+	}
 	server := &http.Server{
-		Handler:           handler,
+		Handler:           mainHandler,
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       90 * time.Second,
 	}
 	if cfg.OnListen != nil {
 		cfg.OnListen(listener.Addr().String(), metricsAddr)
 	}
+	if cfg.OnAdminListen != nil && adminListener != nil {
+		cfg.OnAdminListen(adminListener.Addr().String())
+	}
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(listener) }()
+	var adminDone chan error
+	if adminServer != nil {
+		adminDone = make(chan error, 1)
+		go func() { adminDone <- adminServer.Serve(adminListener) }()
+	}
 	if metricsServer != nil {
 		go func() {
 			if mErr := metricsServer.Serve(metricsListener); mErr != nil && !errors.Is(mErr, http.ErrServerClosed) {
@@ -197,18 +251,29 @@ func serveWithConfig(ctx context.Context, role, listen string, cfg serveRuntimeC
 			timer := time.NewTimer(preStopWait)
 			<-timer.C
 		}
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), drainTimeout)
-		defer cancel()
 		var shutdownErr error
-		if metricsServer != nil {
-			if mErr := metricsServer.Shutdown(shutdownCtx); mErr != nil {
-				_ = metricsServer.Close()
-				shutdownErr = errors.Join(shutdownErr, mErr)
+		// Ordered multi-listener drain (BR-098-02): workload listener
+		// completes first, then --admin-listen, then --metrics-listen,
+		// each with its own fresh drain budget so the first server
+		// cannot starve the rest of the shutdown window.
+		// The STOPPED_TOMBSTONED row write happens in runtime cleanup.
+		shutdownOne := func(srv *http.Server) {
+			shutdownCtx, cancel := context.WithTimeout(context.Background(), drainTimeout)
+			defer cancel()
+			if err := srv.Shutdown(shutdownCtx); err != nil {
+				_ = srv.Close()
+				shutdownErr = errors.Join(shutdownErr, err)
 			}
 		}
-		if err := server.Shutdown(shutdownCtx); err != nil {
-			_ = server.Close()
-			return errors.Join(shutdownErr, err)
+		shutdownOne(server)
+		if adminServer != nil {
+			shutdownOne(adminServer)
+			if aErr := <-adminDone; aErr != nil && !errors.Is(aErr, http.ErrServerClosed) {
+				shutdownErr = errors.Join(shutdownErr, aErr)
+			}
+		}
+		if metricsServer != nil {
+			shutdownOne(metricsServer)
 		}
 		err := <-done
 		if errors.Is(err, http.ErrServerClosed) {
@@ -216,6 +281,9 @@ func serveWithConfig(ctx context.Context, role, listen string, cfg serveRuntimeC
 		}
 		return errors.Join(shutdownErr, err)
 	case err := <-done:
+		if adminServer != nil {
+			_ = adminServer.Close()
+		}
 		if metricsServer != nil {
 			_ = metricsServer.Close()
 		}
@@ -224,6 +292,59 @@ func serveWithConfig(ctx context.Context, role, listen string, cfg serveRuntimeC
 		}
 		return err
 	}
+}
+
+// resolvedAdminListen applies flag-over-env precedence identically in
+// serve and in the cluster heartbeat inventory (doctor parity, FND-019).
+func resolvedAdminListen(cfg serveRuntimeConfig) string {
+	if cfg.HasAdminListen {
+		return strings.TrimSpace(cfg.AdminListen)
+	}
+	return envOr("TANPOPO_ADMIN_LISTEN_ADDR", "")
+}
+
+// isWorkloadPlanePath reports Data Plane / workload mounts. In split
+// mode these paths are unmounted (bare 404) on --admin-listen.
+func isWorkloadPlanePath(p string) bool {
+	if p == "/metrics" || p == "/native" || p == "/mcp" || p == "/v1" || p == "/a2a" {
+		return true
+	}
+	for _, prefix := range []string{"/v1/", "/native/", "/a2a/", "/.well-known/"} {
+		if strings.HasPrefix(p, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// isSharedPlanePath reports liveness mounts served on both planes.
+func isSharedPlanePath(p string) bool {
+	return p == "/healthz" || p == "/readyz"
+}
+
+// workloadPlaneGuard mounts only workload + shared paths on --listen;
+// Admin plane paths and the Web Console SPA return bare 404 with zero
+// disclosure headers (BR-098-01 zero-disclosure boundary).
+func workloadPlaneGuard(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if isWorkloadPlanePath(r.URL.Path) || isSharedPlanePath(r.URL.Path) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		http.NotFound(w, r)
+	})
+}
+
+// adminPlaneGuard mounts only Plane 4 (Admin API, console, shared
+// liveness) on --admin-listen; workload paths return bare 404.
+func adminPlaneGuard(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if isWorkloadPlanePath(r.URL.Path) && !isSharedPlanePath(r.URL.Path) {
+			http.NotFound(w, r)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 const defaultDrainTimeout = 90 * time.Second
@@ -343,32 +464,110 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 	}
 	var ledgerService *ledger.Service
 	activeKEKID := envOr("TANPOPO_MASTER_KEY_ID", "kek_v1")
-	kek, err := vault.LoadStaticKEKFromEnv(activeKEKID, os.LookupEnv)
+	// TP-IMP-0052 (BR-059-02): boot the multi-key ring — active primary
+	// from static material/file or a KMS/Vault URI, plus every previous
+	// <kek_id>=<material_or_uri> decryption-only key. Fail-closed: any
+	// malformed or unavailable ring entry aborts boot before serving.
+	kek, err := vaultkms.NewMasterKEKRing(activeKEKID, os.LookupEnv)
 	if err != nil {
 		closeStore()
-		return nil, nil, nil, fmt.Errorf("load Master KEK: %w", err)
+		return nil, nil, nil, fmt.Errorf("load Master KEK ring: %w", err)
 	}
 	closeKeys := func() { kek.Close() }
-	for idx, rawPrev := range parseEnvCSV("TANPOPO_MASTER_KEY_PREVIOUS") {
-		prevKey, parseErr := vault.ParseMasterKeyString(rawPrev)
-		if parseErr != nil {
-			closeKeys()
-			closeStore()
-			return nil, nil, nil, fmt.Errorf("parse TANPOPO_MASTER_KEY_PREVIOUS[%d]: %w", idx, parseErr)
-		}
-		regErr := kek.RegisterKey(fmt.Sprintf("kek_prev_%d", idx), prevKey, false)
-		clear(prevKey)
-		if regErr != nil {
-			closeKeys()
-			closeStore()
-			return nil, nil, nil, fmt.Errorf("register previous Master KEK[%d]: %w", idx, regErr)
-		}
-	}
 	vaultStore, err := vault.NewStore(vault.Config{DB: db, KEK: kek, PostShredHook: postShredHook})
 	if err != nil {
 		closeKeys()
 		closeStore()
 		return nil, nil, nil, fmt.Errorf("initialize vault: %w", err)
+	}
+	// TP-IMP-0052 witness readiness (opt-in Mode A): TANPOPO_WITNESS_DIR
+	// enables the file journal + tip-anchor verifier in the /readyz chain
+	// (ADR-CAND-27 six invariants + crash-window replay). Unset keeps the
+	// legacy readiness chain untouched. The applied watermark for the Go
+	// journal lives beside the journal; per-kind replay effects (SQL
+	// staging/finalize) are owned by FEAT-074 — here replay advances the
+	// watermark idempotently after full journal verification.
+	// Witness pairing (CR optional hardening): journal directory and
+	// signing seed must be configured together — a half-configured posture
+	// would either verify a journal nobody can append to or retire KEKs
+	// silently unwitnessed. Fail boot closed on exactly-one configuration.
+	witnessDirSet := strings.TrimSpace(os.Getenv("TANPOPO_WITNESS_DIR")) != ""
+	witnessSeedSet := strings.TrimSpace(os.Getenv("TANPOPO_WITNESS_SIGNING_SEED")) != ""
+	if witnessDirSet != witnessSeedSet {
+		closeKeys()
+		closeStore()
+		return nil, nil, nil, fmt.Errorf("witness pairing: TANPOPO_WITNESS_DIR and TANPOPO_WITNESS_SIGNING_SEED must be set together (both or neither)")
+	}
+	var witnessVerifier *tombstone.Verifier
+	if witnessDir := strings.TrimSpace(os.Getenv("TANPOPO_WITNESS_DIR")); witnessDir != "" {
+		genesisKeys, gerr := tombstone.ParseGenesisPubkeys(os.Getenv("TANPOPO_WITNESS_GENESIS_PUBKEYS"))
+		if gerr != nil {
+			closeKeys()
+			closeStore()
+			return nil, nil, nil, fmt.Errorf("parse witness genesis pubkeys: %w", gerr)
+		}
+		appliedPath := filepath.Join(witnessDir, "witness-applied.json")
+		witnessVerifier = &tombstone.Verifier{
+			Journal:     tombstone.NewFileJournal(witnessDir),
+			Anchor:      tombstone.NewFileAnchor(filepath.Join(witnessDir, "witness-tip-anchor.json")),
+			InstanceID:  envOr("TANPOPO_WITNESS_INSTANCE_ID", "standalone"),
+			GenesisKeys: genesisKeys,
+			AppliedSeq: func(context.Context) (int64, error) {
+				return readWitnessAppliedSeq(appliedPath)
+			},
+			Replay: func(ctx context.Context, e tombstone.Entry) error {
+				current, rerr := readWitnessAppliedSeq(appliedPath)
+				if rerr != nil {
+					return rerr
+				}
+				if e.Seq != current+1 {
+					return fmt.Errorf("witness replay out of order: applied %d, entry seq %d", current, e.Seq)
+				}
+				slog.Info("replaying witness journal entry", "seq", e.Seq, "kind", e.Kind)
+				return writeWitnessAppliedSeq(appliedPath, e.Seq)
+			},
+		}
+	}
+	// TP-IMP-0052: bootstrap vault_kek_registry rows for the loaded ring
+	// (fail-soft at boot: handlers re-sync idempotently and retire/promote
+	// fail closed without rows, so a transient registry write error must
+	// not brick an otherwise serving node).
+	if err := vaultStore.SyncLoadedKEKRegistry(ctx); err != nil {
+		slog.Error("vault kek registry boot sync failed; lifecycle handlers will retry", "error", err)
+	}
+	// Optional witness signing identity for MASTER_KEK_RETIRED journal
+	// publication: TANPOPO_WITNESS_SIGNING_SEED (32-byte ed25519 seed,
+	// hex64/base64) + TANPOPO_WITNESS_KEY_ID (default wit_v1). Malformed
+	// seed material fails boot closed; unset disables publication.
+	var witnessSigner *tombstone.Signer
+	if rawSeed := strings.TrimSpace(os.Getenv("TANPOPO_WITNESS_SIGNING_SEED")); rawSeed != "" {
+		seed, serr := vault.ParseMasterKeyString(rawSeed)
+		if serr != nil {
+			closeKeys()
+			closeStore()
+			return nil, nil, nil, fmt.Errorf("parse TANPOPO_WITNESS_SIGNING_SEED: %w", serr)
+		}
+		witnessSigner = &tombstone.Signer{
+			KeyID:      envOr("TANPOPO_WITNESS_KEY_ID", "wit_v1"),
+			PrivateKey: ed25519.NewKeyFromSeed(seed),
+		}
+		clear(seed)
+	}
+	// SA-03: dedicated WIF signing key derived from the witness seed via
+	// HKDF domain separation — one seed, two cryptographically separate
+	// signing keys (witness journal vs wst_tp_* JWTs), rotatable
+	// independently of purpose. Production wiring never signs WIF tokens
+	// with the raw witness key.
+	var wifSigningKey ed25519.PrivateKey
+	if witnessSigner != nil {
+		wifSeed, derr := hkdf.Key(sha256.New, witnessSigner.PrivateKey.Seed(), nil, "tanpopo-wif-signing-v1", ed25519.SeedSize)
+		if derr != nil {
+			closeKeys()
+			closeStore()
+			return nil, nil, nil, fmt.Errorf("derive WIF signing key: %w", derr)
+		}
+		wifSigningKey = ed25519.NewKeyFromSeed(wifSeed)
+		clear(wifSeed)
 	}
 	builtinCatalog, err := builtin.NewCatalog()
 	if err != nil {
@@ -543,8 +742,12 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 			}
 			if clusterNodesDone != nil {
 				<-clusterNodesDone
+				// TP-IMP-0056/FND-014: graceful exit tombstones the row
+				// (LC-21 MAINTENANCE_DRAINING -> STOPPED_TOMBSTONED);
+				// the row is retained for truthful topology history
+				// and is never deleted on shutdown.
 				delCtx, delCancel := context.WithTimeout(context.Background(), 2*time.Second)
-				_, _ = db.ExecContext(delCtx, port.Rebind(dialect, `DELETE FROM cluster_nodes WHERE node_id = ?`), nodeID)
+				_, _ = db.ExecContext(delCtx, port.Rebind(dialect, `UPDATE cluster_nodes SET state = 'STOPPED_TOMBSTONED', active_streams = 0, stopped_at_ms = ? WHERE node_id = ?`), time.Now().UTC().UnixMilli(), nodeID)
 				delCancel()
 			}
 			<-watcherDone
@@ -610,6 +813,19 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 	closeWebhookDispatcher = webhookDispatcher.Close
 	killSwitch, err := killswitch.NewRegistry(ctx, killswitch.RegistryConfig{
 		DB: db, Audit: auditLog, Streams: killswitch.NewStreamRegistry(),
+		// TP-IMP-0053/FND-008: immediate post-commit Valkey emergency
+		// broadcast; nil without Valkey (DB-epoch fallback still severs).
+		EmergencyBroadcast: func(pubCtx context.Context, ev killswitch.EmergencyEvent) error {
+			if vkClient == nil {
+				return nil
+			}
+			bg, cancel := context.WithTimeout(context.WithoutCancel(pubCtx), 2*time.Second)
+			defer cancel()
+			return vkcluster.PublishEmergency(bg, vkClient, vkcluster.EmergencyMessage{
+				Action: ev.Action, KillSwitchID: ev.KillSwitchID, Level: string(ev.Level),
+				TargetID: ev.TargetID, OrgID: ev.OrgID, TriggeredAtMs: ev.TriggeredAtMs,
+			})
+		},
 		RecordWebhookTx: func(ctx context.Context, tx *sql.Tx, orgID, projectID, eventKey, eventType string, payload []byte) error {
 			if orgID == "" {
 				var body struct {
@@ -631,6 +847,19 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 		return nil, nil, nil, fmt.Errorf("initialize kill switches: %w", err)
 	}
 	snaps.RegisterKillSwitchSync(killSwitch.RefreshFromDB)
+	// TP-IMP-0053/FND-008: peer pods sever streams on Valkey emergency
+	// broadcast without waiting for the DB poll; refresh is idempotent
+	// and the DB-epoch fallback covers missed broadcasts.
+	if vkClient != nil && !parseEnvBool("TANPOPO_DISABLE_VALKEY_PUBSUB", false) {
+		go func() {
+			_ = vkcluster.SubscribeEmergency(runtimeCtx, vkClient, func(vkcluster.EmergencyMessage) {
+				refreshCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				_ = killSwitch.RefreshFromDB(refreshCtx)
+				snaps.Notify()
+			})
+		}()
+	}
 	ledgerService, err = ledger.NewService(ledger.Config{
 		DB: db, Audit: auditLog,
 		AlertOutbox: func(ctx context.Context, tx *sql.Tx, ev ledger.AlertEvent) error {
@@ -732,6 +961,13 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 	blindBroker, err := broker.NewBlindBroker(broker.Config{
 		Resolver: brokerResolver, PolicyResolver: brokerResolver, Vault: vaultStore,
 		UnsealCap: brokerUnsealCap, Audit: auditLog, OAuthTokens: oauthService,
+		// TP-IMP-0053/ARCH-004: pooled transports fence on snapshot epoch.
+		EpochProvider: func() int64 {
+			if cur := snaps.Current(); cur != nil {
+				return cur.Epoch
+			}
+			return 0
+		},
 	})
 	if err != nil {
 		cleanup()
@@ -829,10 +1065,17 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 		checkCtx, cancel := context.WithTimeout(r.Context(), time.Second)
 		defer cancel()
 		isDraining := draining != nil && draining.Load()
-		if isDraining || ctx.Err() != nil || store.Ping(checkCtx) != nil || vaultStore.CheckServingReady(checkCtx) != nil || snaps.CheckServingReady() != nil || (clusterSync != nil && clusterSync.CheckServingReady() != nil) || (dataServerReady != nil && dataServerReady(checkCtx) != nil) {
+		if isDraining || ctx.Err() != nil || store.Ping(checkCtx) != nil || vaultStore.CheckServingReady(checkCtx) != nil || (witnessVerifier != nil && witnessVerifier.CheckServingReady(checkCtx) != nil) || snaps.CheckServingReady() != nil || (clusterSync != nil && clusterSync.CheckServingReady() != nil) || (dataServerReady != nil && dataServerReady(checkCtx) != nil) {
+			status := "not_ready"
+			if isDraining {
+				// Stage-1 drain fence (LC-21/RR-020): readiness flips to
+				// draining immediately while the workload listener
+				// stays open through the preStop wait.
+				status = "draining"
+			}
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusServiceUnavailable)
-			_ = json.NewEncoder(w).Encode(map[string]string{"status": "not_ready"})
+			_ = json.NewEncoder(w).Encode(map[string]string{"status": status})
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -855,8 +1098,33 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 			}
 			maxNodeStreams = parsedMax
 		}
+		// TP-IMP-0060: data-plane request path enforces the stored ABAC
+		// scope chain (cached loader over the policy store) and live-
+		// verifies wst_tp_* workload tokens against their trust policy.
+		// ABAC enforcement is constructed unconditionally (store needs
+		// only DB + audit): enforcement must never silently downgrade
+		// when the witness signer is absent. Construction failure fails
+		// startup closed. The WST live verifier additionally needs the
+		// dedicated signing key; without it, ingress admits vk_tp_* only
+		// and denies every wst_tp_* credential at admission.
+		abacStore, serr := policyengine.NewStore(policyengine.StoreConfig{DB: db, Audit: auditLog})
+		if serr != nil {
+			cleanup()
+			return nil, nil, nil, fmt.Errorf("initialize ABAC policy store: %w", serr)
+		}
+		ingressPolicyEval := policyengine.NewEvaluatorWithABAC(policyengine.CachedABACLoader(abacStore, 0))
+		var wstVerifier func(ctx context.Context, raw string) (*wif.WSTIdentity, error)
+		if len(wifSigningKey) == ed25519.PrivateKeySize {
+			wifVerifierSvc, werr := wif.NewService(wif.Config{DB: db, SigningKey: wifSigningKey, Audit: auditLog})
+			if werr != nil {
+				cleanup()
+				return nil, nil, nil, fmt.Errorf("initialize WIF verifier: %w", werr)
+			}
+			wstVerifier = wifVerifierSvc.VerifyWST
+		}
 		dataServer, err = ingresshttp.NewServer(ingresshttp.ServerConfig{
 			Snapshots: snaps, Broker: blindBroker, KillSwitch: killSwitch, PluginsDir: pluginsDir, Audit: auditLog, IdempotencyDB: db,
+			PolicyEvaluator: ingressPolicyEval, WSTVerifier: wstVerifier,
 			ExtensionQuarantine:      installerService.QuarantineInstallation,
 			RateLimiter:              vkRateLimiter,
 			BudgetLedger:             ledgerService,
@@ -907,13 +1175,34 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 			cleanup()
 			return nil, nil, nil, fmt.Errorf("ensure bootstrap token: %w", err)
 		}
-		authService, err := auth.NewLocalService(auth.ServiceConfig{DB: db, AuditSink: auditLog, AllowedOrigins: allowedOrigins(listen)})
+		// TP-IMP-0059 keying: login-directory HMAC / MFA sealing key from a
+		// 0600 file (preferred) or direct env; witness journal mirrors
+		// CREDENTIAL_REVOKED revocations when the witness pairing is set.
+		loginHMACKey := loginHMACKeyFromEnv()
+		if len(loginHMACKey) == 0 {
+			// Production profiles can fail closed instead of running with
+			// the MFA gate silently disabled.
+			if required, _ := strconv.ParseBool(strings.TrimSpace(os.Getenv("TANPOPO_REQUIRE_LOGIN_HMAC_KEY"))); required {
+				cleanup()
+				return nil, nil, nil, fmt.Errorf("initialize auth service: TANPOPO_REQUIRE_LOGIN_HMAC_KEY is set but no login HMAC key is configured (set TANPOPO_LOGIN_HMAC_KEY_FILE)")
+			}
+			slog.Warn("login directory/MFA keying disabled: set TANPOPO_LOGIN_HMAC_KEY_FILE (>= 32 bytes) to enable O(1) login + MFA")
+		}
+		var witnessJournal *tombstone.FileJournal
+		if witnessDir := strings.TrimSpace(os.Getenv("TANPOPO_WITNESS_DIR")); witnessDir != "" {
+			witnessJournal = tombstone.NewFileJournal(witnessDir)
+		}
+		authService, err := auth.NewLocalService(auth.ServiceConfig{
+			DB: db, AuditSink: auditLog, AllowedOrigins: allowedOrigins(listen),
+			LoginHMACKey: loginHMACKey, WitnessJournal: witnessJournal, WitnessSigner: witnessSigner,
+		})
 		if err != nil {
 			cleanup()
 			return nil, nil, nil, fmt.Errorf("initialize local authentication: %w", err)
 		}
 		vkeys, err := vkey.NewService(vkey.ServiceConfig{
 			DB: db, Snapshots: snaps, AuditSink: auditLog, OnChange: publishChangeFn,
+			WitnessJournal: witnessJournal, WitnessSigner: witnessSigner,
 		})
 		if err != nil {
 			cleanup()
@@ -937,6 +1226,9 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 				case <-ticker.C:
 					if _, rErr := vkeys.FinalizeExpiredRotations(runtimeCtx); rErr != nil && !errors.Is(rErr, context.Canceled) {
 						slog.Warn("virtual key expired rotation sweep failed", "error", rErr)
+					}
+					if _, rErr := vkeys.ReapExpiredKeys(runtimeCtx, ""); rErr != nil && !errors.Is(rErr, context.Canceled) {
+						slog.Warn("virtual key expiry reap failed", "error", rErr)
 					}
 				}
 			}
@@ -1005,9 +1297,26 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 				}
 			}
 		}
+		var valkeyPinger func(context.Context) error
+		if vkClient != nil {
+			valkeyPinger = vkClient.Ping
+		}
+		if err := validateAdminServiceToken(os.Getenv("TANPOPO_ADMIN_TOKEN")); err != nil {
+			cleanup()
+			return nil, nil, nil, err
+		}
+		minDataPlaneNodes := 1
+		if rawMinDP := strings.TrimSpace(os.Getenv("TANPOPO_MIN_DATAPLANE_NODES")); rawMinDP != "" {
+			parsedMinDP, perr := strconv.Atoi(rawMinDP)
+			if perr != nil || parsedMinDP < 1 {
+				cleanup()
+				return nil, nil, nil, fmt.Errorf("invalid TANPOPO_MIN_DATAPLANE_NODES %q: must be an integer >= 1", rawMinDP)
+			}
+			minDataPlaneNodes = parsedMinDP
+		}
 		adminServer, err := adminhttp.NewServer(adminhttp.ServerConfig{
 			Store: store, DB: db, Bootstrap: bootstrapManager, Auth: authService, VKeys: vkeys, Ledgers: ledgerService,
-			Vault: vaultStore, Snapshots: snaps, KillSwitch: killSwitch, Catalog: catalogRepo,
+			Vault: vaultStore, Witness: witnessVerifier, WitnessSigner: witnessSigner, WIFSigningKey: wifSigningKey, Snapshots: snaps, KillSwitch: killSwitch, Catalog: catalogRepo,
 			Installer: installerService, MarketplaceCatalog: marketplaceCatalog,
 			LockfilePath: lockfile, ConfigPath: configPath,
 			ArchiveResolver: newRuntimeArchiveResolverWithBuiltins(archiveRoot, offlineMode, registryStore, vaultOCIRegistryCredentialResolver{db: db, vault: vaultStore, cap: brokerUnsealCap}, builtinCatalog, builtinSigner),
@@ -1021,10 +1330,19 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 					dataServer.FaultGuard().Reset(installationID)
 				}
 			},
-			Broker:         blindBroker, OAuth: oauthService, A2ACoordinator: a2aCoordinator, ProviderRuntimeFactory: providerRuntimeFactory, Audit: auditLog,
+			Broker: blindBroker, OAuth: oauthService, A2ACoordinator: a2aCoordinator, ProviderRuntimeFactory: providerRuntimeFactory, Audit: auditLog,
 			OfflineMode: offlineMode, MultiOrgDisabled: multiOrgDisabled,
 			TrustedProxyCIDRs: parseEnvCSV("TANPOPO_TRUSTED_PROXY_CIDRS"),
+			WebAuthnRPID:      strings.TrimSpace(os.Getenv("TANPOPO_WEBAUTHN_RP_ID")),
+			WebAuthnOrigins:   parseEnvCSV("TANPOPO_WEBAUTHN_ORIGINS"),
 			Version:           version,
+			// TP-IMP-0056/FND-012: wire the static Admin service token
+			// verifier so remote CLI (TANPOPO_ADMIN_TOKEN) bearer calls
+			// authenticate against a real server; unset fails closed.
+			TokenVerifier:     composedAdminTokenVerifier(strings.TrimSpace(os.Getenv("TANPOPO_ADMIN_TOKEN")), authService),
+			MinDataPlaneNodes: minDataPlaneNodes,
+			ValkeyPinger:      valkeyPinger,
+			DataPlaneHandler:  dataPlaneHandlerForRole(role, dataServer),
 		})
 		if err != nil {
 			cleanup()
@@ -1034,9 +1352,22 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 			fmt.Fprintf(os.Stderr, "tanpopo: warning: pending organization erasure recovery incomplete: %v\n", recErr)
 		}
 		mux.Handle("/admin/v1/", withTelemetryRequestLogger(adminServer, telemetryPipeline, "admin_api", "admin_request"))
+		// TP-IMP-0060: RFC 8693 STS exchange is workload-facing (CI/k8s
+		// runners hold no admin session) but serviced by the admin plane
+		// federation intercept; exact-pattern mount beats the /v1/ data
+		// plane subtree. SCIM 2.0 (/scim/v2/*) likewise mounts on the
+		// admin handler via its own prefix.
+		mux.Handle("/v1/sts/token", withTelemetryRequestLogger(adminServer, telemetryPipeline, "admin_api", "admin_request"))
+		mux.Handle("/scim/v2/", withTelemetryRequestLogger(adminServer, telemetryPipeline, "admin_api", "admin_request"))
 		mux.Handle("/", webui.Handler())
 	}
-	clusterNodesDone = startClusterNodeHeartbeat(runtimeCtx, db, dialect, nodeID, role, listen, isPostgres, sqliteDBPath, snaps, clusterSync, vaultStore, dataServerReady)
+	clusterNodesDone = startClusterNodeHeartbeat(runtimeCtx, db, dialect, nodeID, role, listen, isPostgres, sqliteDBPath, snaps, clusterSync, vaultStore, dataServerReady, resolvedAdminListen(runtimeCfg), vkClient, auditLog, draining, func() int64 {
+		if telemetryPipeline == nil || telemetryPipeline.Ring == nil {
+			return 0
+		}
+		_, _, dropped := telemetryPipeline.Ring.BufferStats()
+		return dropped
+	})
 	var metricsHandler http.Handler
 	if telemetryPipeline != nil && telemetryPipeline.Metrics != nil {
 		metricsHandler = telemetryPipeline.Metrics
@@ -1311,6 +1642,99 @@ func optionalBoolEnv(name string) *bool {
 	}
 }
 
+// readWitnessAppliedSeq reads the Go witness journal applied watermark
+// (absent file = 0, fresh instance).
+func readWitnessAppliedSeq(path string) (int64, error) {
+	raw, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	var doc struct {
+		AppliedSeq int64 `json:"applied_seq"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return 0, fmt.Errorf("parse witness applied watermark: %w", err)
+	}
+	if doc.AppliedSeq < 0 {
+		return 0, fmt.Errorf("parse witness applied watermark: negative seq %d", doc.AppliedSeq)
+	}
+	return doc.AppliedSeq, nil
+}
+
+// writeWitnessAppliedSeq atomically persists the witness applied watermark.
+func writeWitnessAppliedSeq(path string, seq int64) error {
+	if dir := filepath.Dir(path); dir != "" && dir != "." {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return err
+		}
+	}
+	raw, err := json.Marshal(map[string]any{"applied_seq": seq})
+	if err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, append(raw, '\n'), 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+// minAdminServiceTokenLen is the startup strength floor for the static
+// Admin service token (SA Medium-1): a set-but-short operator token
+// fails boot instead of offering a brute-forceable OPERATOR credential.
+const minAdminServiceTokenLen = 32
+
+func validateAdminServiceToken(raw string) error {
+	token := strings.TrimSpace(raw)
+	if token == "" {
+		return nil
+	}
+	if len(token) < minAdminServiceTokenLen {
+		return fmt.Errorf("TANPOPO_ADMIN_TOKEN must be at least %d characters when set", minAdminServiceTokenLen)
+	}
+	return nil
+}
+
+// staticAdminTokenVerifier wires ServerConfig.TokenVerifier for the
+// documented TANPOPO_ADMIN_TOKEN remote-CLI credential (FND-012/DEF-004).
+// Unset token disables bearer auth entirely (fail-closed: the Admin
+// server rejects every bearer attempt). Comparison runs over SHA-256
+// digests in constant time; the raw token is never logged. Scoped
+// service accounts / PATs (FEAT-065) supersede this static verifier.
+func staticAdminTokenVerifier(configured string) adminhttp.BearerTokenVerifier {
+	if configured == "" {
+		return nil
+	}
+	configuredDigest := sha256.Sum256([]byte(configured))
+	return func(_ context.Context, rawToken string) (*rbac.Actor, *adminhttp.SessionMetadata, error) {
+		candidate := sha256.Sum256([]byte(rawToken))
+		if subtle.ConstantTimeCompare(candidate[:], configuredDigest[:]) != 1 {
+			return nil, nil, rbac.ErrUnauthenticated
+		}
+		return &rbac.Actor{
+			PrincipalID:     "svc_admin_token",
+			CredentialPlane: rbac.CredentialPlaneAdminService,
+			Bindings: []rbac.RoleBinding{{
+				ScopeType: rbac.ScopeInstance,
+				RoleName:  rbac.RoleOperator,
+			}},
+		}, nil, nil
+	}
+}
+
+// dataPlaneHandlerForRole exposes the in-process Data Plane handler to
+// the Playground dispatch bridge only on nodes that serve data plane
+// traffic; control-plane-only nodes answer dispatch with 503.
+func dataPlaneHandlerForRole(role string, dataServer *ingresshttp.Server) http.Handler {
+	if dataServer == nil || role == "control-plane" {
+		return nil
+	}
+	return dataServer
+}
+
 func resolveRuntimeNodeID() string {
 	if nodeID := strings.TrimSpace(os.Getenv("TANPOPO_NODE_ID")); nodeID != "" {
 		return nodeID
@@ -1438,6 +1862,11 @@ func startClusterNodeHeartbeat(
 	clusterSync *snapshot.ClusterSync,
 	vaultStore *vault.Store,
 	dataServerReady func(context.Context) error,
+	adminListen string,
+	vkClient *vkcluster.Client,
+	auditLog port.AuditSink,
+	draining *atomic.Bool,
+	droppedSpans func() int64,
 ) chan struct{} {
 	done := make(chan struct{})
 	if db == nil {
@@ -1455,6 +1884,28 @@ func startClusterNodeHeartbeat(
 			interval = d
 		}
 	}
+	var lastValkeyOKMs int64
+	prevValkeyStatus := ""
+	prevDraining := false
+	emitValkeyTransition := func(ctx context.Context, from, to string) {
+		if auditLog == nil || from == "" || from == to {
+			return
+		}
+		eventType := "cluster.valkey_recovered"
+		if to == "DEGRADED_LOCAL_FALLBACK" || to == "DEGRADED_SQL_FALLBACK" || to == "DISCONNECTED" {
+			eventType = "cluster.valkey_fallback"
+		}
+		metadata, _ := json.Marshal(map[string]any{"node_id": nodeID, "from_status": from, "to_status": to})
+		auditCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+		_ = auditLog.Append(auditCtx, port.AuditEvent{
+			ID: idgenAuditID(), CreatedAtMs: time.Now().UTC().UnixMilli(),
+			ActorKind: "SYSTEM", ActorID: nodeID,
+			EntryPoint: port.AuditEntryPointSystemReaper,
+			EventType:  eventType, TargetType: "cluster_node", TargetID: nodeID,
+			MetadataJSON: string(metadata),
+		})
+	}
 	upsert := func(opCtx context.Context) {
 		hbCtx, cancel := context.WithTimeout(opCtx, 2*time.Second)
 		defer cancel()
@@ -1470,15 +1921,61 @@ func startClusterNodeHeartbeat(
 				snapAgeMs = age.Milliseconds()
 			}
 		}
-		health := "ok"
+		serving := true
 		if snaps == nil || snaps.CheckServingReady() != nil {
-			health = "unhealthy"
+			serving = false
 		} else if clusterSync != nil && clusterSync.CheckServingReady() != nil {
-			health = "unhealthy"
+			serving = false
 		} else if vaultStore == nil || vaultStore.CheckServingReady(hbCtx) != nil {
-			health = "unhealthy"
+			serving = false
 		} else if dataServerReady != nil && dataServerReady(hbCtx) != nil {
+			serving = false
+		}
+		health := "ok"
+		state := "READY_SERVING"
+		if !serving {
 			health = "unhealthy"
+			state = "DEGRADED"
+		}
+		// Valkey posture (FND-014/PG-007): ping each tick; failure
+		// engages the node-local memory fallback, surfaced truthfully
+		// instead of false-green. Checkpoint lag is time since the
+		// last successful ping (0 while healthy).
+		valkeyStatus := "DISABLED_STANDALONE"
+		var valkeyLagMs int64
+		if vkClient != nil {
+			pingCtx, pingCancel := context.WithTimeout(opCtx, time.Second)
+			pingErr := vkClient.Ping(pingCtx)
+			pingCancel()
+			if pingErr == nil {
+				valkeyStatus = "HEALTHY"
+				lastValkeyOKMs = time.Now().UTC().UnixMilli()
+			} else {
+				valkeyStatus = "DEGRADED_LOCAL_FALLBACK"
+				if lastValkeyOKMs > 0 {
+					valkeyLagMs = time.Now().UTC().UnixMilli() - lastValkeyOKMs
+				}
+				emitValkeyTransition(opCtx, prevValkeyStatus, valkeyStatus)
+			}
+			if valkeyStatus == "HEALTHY" && prevValkeyStatus != "" && prevValkeyStatus != "HEALTHY" {
+				emitValkeyTransition(opCtx, prevValkeyStatus, valkeyStatus)
+			}
+			prevValkeyStatus = valkeyStatus
+		}
+		nowDraining := draining != nil && draining.Load()
+		if nowDraining && !prevDraining {
+			// Stage-1 drain fence (LC-21): flip to
+			// MAINTENANCE_DRAINING while workload streams finish;
+			// cleanup writes the terminal tombstone afterwards.
+			_, _ = db.ExecContext(hbCtx, port.Rebind(dialect, `UPDATE cluster_nodes SET state = 'MAINTENANCE_DRAINING' WHERE node_id = ? AND state IN ('READY_SERVING', 'DEGRADED')`), nodeID)
+		}
+		prevDraining = nowDraining
+		if nowDraining {
+			state = "MAINTENANCE_DRAINING"
+		}
+		var otlpDropped int64
+		if droppedSpans != nil {
+			otlpDropped = droppedSpans()
 		}
 		var walBytes int64
 		if !isPostgres && sqliteDBPath != "" {
@@ -1495,27 +1992,53 @@ func startClusterNodeHeartbeat(
 			}
 		}
 		nowMs := time.Now().UTC().UnixMilli()
+		var adminListenArg any
+		if strings.TrimSpace(adminListen) != "" {
+			adminListenArg = strings.TrimSpace(adminListen)
+		}
+		// State precedence (CR Critical): a locally signaled drain
+		// (excluded.state = MAINTENANCE_DRAINING) always wins; an
+		// externally set MAINTENANCE_DRAINING (Admin maintenance API)
+		// is preserved across heartbeat ticks until cleared through
+		// the API, which writes READY_SERVING back. STOPPED_TOMBSTONED
+		// stays terminal within the same incarnation (started_at_ms).
 		query := port.Rebind(dialect, `
 			INSERT INTO cluster_nodes (
-				node_id, role, listen_addr, config_epoch, snapshot_age_ms,
-				health, storage_engine, wal_bytes, loaded_kek_ids_json,
-				last_heartbeat_ms, started_at_ms
-			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+				node_id, role, state, listen_addr, admin_listen_addr, config_epoch, snapshot_age_ms,
+				health, storage_engine, wal_bytes, loaded_kek_ids_json, valkey_status,
+				valkey_checkpoint_lag_ms, otlp_dropped_spans, last_heartbeat_ms, started_at_ms
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT(node_id) DO UPDATE SET
 				role = excluded.role,
+				state = CASE
+					WHEN cluster_nodes.state = 'STOPPED_TOMBSTONED' AND cluster_nodes.started_at_ms = excluded.started_at_ms
+					THEN cluster_nodes.state
+					WHEN cluster_nodes.state = 'MAINTENANCE_DRAINING' AND excluded.state <> 'MAINTENANCE_DRAINING'
+					THEN 'MAINTENANCE_DRAINING'
+					ELSE excluded.state
+				END,
 				listen_addr = excluded.listen_addr,
+				admin_listen_addr = excluded.admin_listen_addr,
 				config_epoch = excluded.config_epoch,
 				snapshot_age_ms = excluded.snapshot_age_ms,
 				health = excluded.health,
 				storage_engine = excluded.storage_engine,
 				wal_bytes = excluded.wal_bytes,
 				loaded_kek_ids_json = excluded.loaded_kek_ids_json,
-				last_heartbeat_ms = excluded.last_heartbeat_ms
+				valkey_status = excluded.valkey_status,
+				valkey_checkpoint_lag_ms = excluded.valkey_checkpoint_lag_ms,
+				otlp_dropped_spans = excluded.otlp_dropped_spans,
+				last_heartbeat_ms = excluded.last_heartbeat_ms,
+				stopped_at_ms = CASE
+					WHEN cluster_nodes.state = 'STOPPED_TOMBSTONED' AND cluster_nodes.started_at_ms = excluded.started_at_ms
+					THEN cluster_nodes.stopped_at_ms
+					ELSE NULL
+				END
 		`)
 		if _, err := db.ExecContext(hbCtx, query,
-			nodeID, role, listen, configEpoch, snapAgeMs,
-			health, storageEngine, walBytes, kekIDsJSON,
-			nowMs, startedAtMs,
+			nodeID, role, state, listen, adminListenArg, configEpoch, snapAgeMs,
+			health, storageEngine, walBytes, kekIDsJSON, valkeyStatus,
+			valkeyLagMs, otlpDropped, nowMs, startedAtMs,
 		); err != nil && !errors.Is(err, context.Canceled) {
 			slog.Warn("cluster_nodes heartbeat upsert failed", "node_id", nodeID, "error", err)
 		}
@@ -1537,4 +2060,63 @@ func startClusterNodeHeartbeat(
 		}
 	}()
 	return done
+}
+
+func idgenAuditID() string {
+	id, err := idgen.New(idgen.PrefixAudit)
+	if err != nil {
+		return "audit_cluster_node"
+	}
+	return id
+}
+
+// loginHMACKeyFromEnv loads the login-directory/MFA master key (FEAT-060):
+// TANPOPO_LOGIN_HMAC_KEY_FILE (0600 file, preferred) else
+// TANPOPO_LOGIN_HMAC_KEY. Values shorter than 32 bytes are rejected (nil =
+// directory/MFA disabled, legacy scan login remains).
+func loginHMACKeyFromEnv() []byte {
+	raw := ""
+	if filePath := strings.TrimSpace(os.Getenv("TANPOPO_LOGIN_HMAC_KEY_FILE")); filePath != "" {
+		data, err := os.ReadFile(filePath)
+		if err != nil {
+			slog.Warn("login HMAC key file unreadable; directory/MFA disabled", "error", err)
+			return nil
+		}
+		raw = strings.TrimSpace(string(data))
+	} else {
+		raw = strings.TrimSpace(os.Getenv("TANPOPO_LOGIN_HMAC_KEY"))
+	}
+	if len(raw) < 32 {
+		if raw != "" {
+			slog.Warn("login HMAC key shorter than 32 bytes; directory/MFA disabled")
+		}
+		return nil
+	}
+	return []byte(raw)
+}
+
+// composedAdminTokenVerifier tries the legacy static TANPOPO_ADMIN_TOKEN
+// first (back-compat), then scoped PAT/SAK verification (FEAT-065) with the
+// TCP-peer CIDR fence stamped into the request context by the admin server.
+func composedAdminTokenVerifier(staticToken string, authService *auth.LocalService) adminhttp.BearerTokenVerifier {
+	staticVerifier := staticAdminTokenVerifier(staticToken)
+	return func(ctx context.Context, rawToken string) (*rbac.Actor, *adminhttp.SessionMetadata, error) {
+		if staticVerifier != nil {
+			if actor, meta, err := staticVerifier(ctx, rawToken); err == nil {
+				return actor, meta, nil
+			}
+		}
+		if authService == nil {
+			return nil, nil, rbac.ErrUnauthenticated
+		}
+		actor, rec, err := authService.VerifyToken(ctx, rawToken, auth.ClientIPFromContext(ctx))
+		if err != nil {
+			return nil, nil, err
+		}
+		meta := &adminhttp.SessionMetadata{Email: "service-account"}
+		if rec != nil {
+			meta.ExpiresAtMs = rec.ExpiresAtMs
+		}
+		return actor, meta, nil
+	}
 }

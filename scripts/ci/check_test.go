@@ -348,7 +348,7 @@ func TestLicenseLockfilesUILayoutAndCanary(t *testing.T) {
 		assertViolationsContainRule(t, root, checkOptions{uiLayout: true}, "air-gap-no-external-assets")
 
 		writeTestFile(t, root, "web/console/src/legacy.tsx", "export const ok = true;\n")
-		writeTestFile(t, root, "web/console/src/App.tsx", "export const title = 'Xin ch" + "\u00e0" + "o';\n")
+		writeTestFile(t, root, "web/console/src/App.tsx", "export const title = 'Xin ch"+"\u00e0"+"o';\n")
 		assertViolationsContainRule(t, root, checkOptions{uiLayout: true}, "english-ui-copy")
 	})
 
@@ -417,6 +417,202 @@ func TestUnsealCapabilityMintASTGuard(t *testing.T) {
 		writeTestFile(t, root6, "pkg/sneaky/sneaky.go", "package sneaky\nimport \"github.com/nguywnben/tanpopo/internal/security/vault\"\nfunc cap() any { return vault.MintUnsealCapabilityFor"+"Broker() }\n")
 		assertViolationsContainRule(t, root6, checkOptions{floorGuard: true}, "ban-unseal-capability-mint-outside-cmd")
 	})
+}
+
+// TP-IMP-0048: net-new expansion packages are pre-registered at tier 5 so
+// their first creating commits pass the DAG floor guard.
+func TestPackageTierRegistersFutureExpansionPackages(t *testing.T) {
+	for _, pkg := range []string{
+		"internal/conversation", "internal/conversation/threads",
+		"internal/guardrail", "internal/notification",
+		"internal/prompt", "internal/eval",
+	} {
+		tier, known := packageTier(pkg)
+		if !known || tier != 5 {
+			t.Fatalf("packageTier(%q) = (%d, %v), want (5, true)", pkg, tier, known)
+		}
+	}
+	if _, known := packageTier("internal/bogusnew"); known {
+		t.Fatalf("packageTier(internal/bogusnew) unexpectedly known")
+	}
+}
+
+func TestDAGRejectsUnregisteredInternalPackage(t *testing.T) {
+	root := seedCleanRepo(t)
+	writeTestFile(t, root, "internal/bogusnew/x.go", "package bogusnew\n")
+	assertViolationsContainRule(t, root, checkOptions{dag: true}, "unregistered-internal-package")
+}
+
+func TestFinopsNoFloatGate(t *testing.T) {
+	clean := seedCleanRepo(t)
+	writeTestFile(t, clean, "internal/finops/pricing/calc.go", "package pricing\n\ntype Amount struct{ Picos int64 }\n")
+	violations, err := runChecks(checkOptions{rootDir: clean, finopsNoFloat: true})
+	if err != nil {
+		t.Fatalf("unexpected execution error: %v", err)
+	}
+	if len(violations) != 0 {
+		t.Fatalf("clean finops fixture violations: %v", violations)
+	}
+
+	dirty := seedCleanRepo(t)
+	writeTestFile(t, dirty, "internal/finops/pricing/calc.go", "package pricing\n\ntype Amount struct{ Dollars float64 }\n")
+	assertViolationsContainRule(t, dirty, checkOptions{finopsNoFloat: true}, "finops-float-type")
+}
+
+func TestOpenapiRouterParityGate(t *testing.T) {
+	seedParity := func(t *testing.T, adminRoute, dataplaneRoute string) string {
+		t.Helper()
+		root := seedCleanRepo(t)
+		writeTestFile(t, root, "openapi/admin-v1.yaml", "openapi: 3.1.0\npaths:\n  /admin/v1/widgets:\n    get:\n      responses: {}\n  /admin/v1/widgets/{id}:\n    post:\n      responses: {}\n")
+		writeTestFile(t, root, "openapi/dataplane-v1.yaml", "openapi: 3.1.0\npaths:\n  /v1/models:\n    get:\n      responses: {}\n  /native/{dialect}/{upstreamPath}:\n    post:\n      responses: {}\n")
+		writeTestFile(t, root, "internal/admin/http/server.go", "package http\n\nvar routes = []struct{ Method, Path string }{\n"+adminRoute+"\n}\n")
+		writeTestFile(t, root, "internal/ingress/http/server.go", "package http\n\nfunc register(mux interface{ HandleFunc(string, func()) }) {\n"+dataplaneRoute+"\n}\n")
+		return root
+	}
+
+	green := seedParity(t,
+		"{Method: http.MethodGet, Path: \"/admin/v1/widgets\"},\n{Method: http.MethodPost, Path: \"/admin/v1/widgets/{id}\"}",
+		"mux.HandleFunc(\"/v1/models\", func() {})\n\tmux.HandleFunc(\"/native/\", func() {})")
+	violations, err := runChecks(checkOptions{rootDir: green, openapiParity: true})
+	if err != nil {
+		t.Fatalf("unexpected execution error: %v", err)
+	}
+	if len(violations) != 0 {
+		t.Fatalf("documented parity fixture violations: %v", violations)
+	}
+
+	drift := seedParity(t,
+		"{Method: http.MethodDelete, Path: \"/admin/v1/widgets/{id}\"}",
+		"mux.HandleFunc(\"/v1/models\", func() {})")
+	assertViolationsContainRule(t, drift, checkOptions{openapiParity: true}, "router-route-undocumented")
+
+	driftDP := seedParity(t,
+		"{Method: http.MethodGet, Path: \"/admin/v1/widgets\"}",
+		"mux.HandleFunc(\"/v1/undocumented\", func() {})")
+	assertViolationsContainRule(t, driftDP, checkOptions{openapiParity: true}, "router-route-undocumented")
+}
+
+// TestTdsBoundariesNegativeCases proves the activated --tds-boundaries
+// gate fails closed on bypass forms (TP-IMP-0055 security review):
+// B multiline specifier, C template-literal import, D concatenated
+// specifier, E direct adapter import from a gated dir, F .js file.
+func TestTdsBoundariesNegativeCases(t *testing.T) {
+	root := t.TempDir()
+	contract := `{"visual_identity_locked":false,"token_roles":{}}`
+	writeTestFile(t, root, "web/console/src/ui/tokens/tds-tokens.contract.json", contract)
+	writeTestFile(t, root, "web/console/src/pages/b.tsx", "import {Button} from\n  '@astryxdesign/core/Button';\nexport const x = Button;\n")
+	writeTestFile(t, root, "web/console/src/pages/c.tsx", "export const load = () => import(`@astryxdesign/core`);\n")
+	writeTestFile(t, root, "web/console/src/pages/d.tsx", "export const load = () => import('@astryxdesign/' + 'core');\n")
+	writeTestFile(t, root, "web/console/src/pages/e.tsx", "import {Button} from '../../ui/adapters/astryx/primitives-astryx';\nexport const x = Button;\n")
+	writeTestFile(t, root, "web/console/src/pages/f.js", "import {Button} from '@astryxdesign/core/Button';\nexport const x = Button;\n")
+	writeTestFile(t, root, "web/console/src/pages/g.tsx", "import {Button} from '../../ui/primitives/index';\nexport const x = Button;\n")
+
+	violations, err := checkTdsBoundaries(root)
+	if err != nil {
+		t.Fatalf("checkTdsBoundaries error: %v", err)
+	}
+	byFile := map[string]string{}
+	for _, v := range violations {
+		byFile[v.File] = v.Rule
+	}
+	want := map[string]string{
+		"web/console/src/pages/b.tsx": "astryx-import-outside-quarantine",
+		"web/console/src/pages/c.tsx": "astryx-import-outside-quarantine",
+		"web/console/src/pages/d.tsx": "astryx-import-outside-quarantine",
+		"web/console/src/pages/e.tsx": "direct-adapter-import",
+		"web/console/src/pages/f.js":  "astryx-import-outside-quarantine",
+	}
+	for file, rule := range want {
+		if byFile[file] != rule {
+			t.Fatalf("expected %s rule %s, violations=%v", file, rule, violations)
+		}
+	}
+	if _, bad := byFile["web/console/src/pages/g.tsx"]; bad {
+		t.Fatalf("clean facade import must not be flagged, violations=%v", violations)
+	}
+}
+
+func TestActiveGatesFailClosedOnMissingTree(t *testing.T) {
+	// Both formerly staged gates are now active: --db-parity activated in
+	// TP-IMP-0051 and --tds-boundaries in TP-IMP-0055. Each must fail
+	// closed on a missing tree but never report STAGED-INACTIVE, and each
+	// passes on the actual workspace (TestActualWorkspacePassesAllChecks,
+	// TestDBParityGate).
+	var out, errBuf bytes.Buffer
+	if code := runCLI([]string{"--db-parity"}, &out, &errBuf); code == 0 {
+		t.Fatalf("active gate [--db-parity] on missing tree exited 0 (vacuous pass), want fail-closed non-zero")
+	}
+	if strings.Contains(errBuf.String(), "STAGED-INACTIVE") {
+		t.Fatalf("active gate [--db-parity] stderr %q must not report STAGED-INACTIVE after TP-IMP-0051 activation", errBuf.String())
+	}
+
+	out.Reset()
+	errBuf.Reset()
+	if code := runCLI([]string{"--tds-boundaries"}, &out, &errBuf); code == 0 {
+		t.Fatalf("active gate [--tds-boundaries] on missing console tree exited 0, want fail-closed non-zero")
+	}
+	if strings.Contains(errBuf.String(), "STAGED-INACTIVE") {
+		t.Fatalf("active gate [--tds-boundaries] stderr %q must not report STAGED-INACTIVE after TP-IMP-0055 activation", errBuf.String())
+	}
+}
+
+// TestDBParityGate proves the TP-IMP-0051 --db-parity gate fails closed on
+// a missing tree and detects fixture drift against the live chain.
+func TestDBParityGate(t *testing.T) {
+	// Missing tree: execution error, never a vacuous pass.
+	root := seedCleanRepo(t)
+	if _, err := runChecks(checkOptions{rootDir: root, dbParity: true}); err == nil {
+		t.Fatalf("db-parity on tree without db/spec-check must fail closed with an error")
+	}
+
+	// Drift: copy the real fixtures + sqlite chain into a temp root, then
+	// rename one PG fixture column. The live chain inventory must no
+	// longer match the PG fixture (ordered parity violation).
+	repoRoot := filepath.Join("..", "..")
+	driftRoot := t.TempDir()
+	copyTreeForDBParityTest(t, repoRoot, driftRoot)
+	pgPath := filepath.Join(driftRoot, "db", "spec-check", "postgres_schema.sql")
+	raw, err := os.ReadFile(pgPath)
+	if err != nil {
+		t.Fatalf("read pg fixture copy: %v", err)
+	}
+	mutated := strings.Replace(string(raw), "witness_org_digest", "witness_org_digesz", 1)
+	if mutated == string(raw) {
+		t.Fatalf("drift mutation did not apply to pg fixture copy")
+	}
+	if err := os.WriteFile(pgPath, []byte(mutated), 0o600); err != nil {
+		t.Fatalf("write mutated pg fixture: %v", err)
+	}
+	assertViolationsContainRule(t, driftRoot, checkOptions{dbParity: true}, "schema-parity")
+}
+
+func copyTreeForDBParityTest(t *testing.T, srcRoot, dstRoot string) {
+	t.Helper()
+	for _, rel := range []string{
+		"db/spec-check/sqlite_schema.sql",
+		"db/spec-check/postgres_schema.sql",
+	} {
+		raw, err := os.ReadFile(filepath.Join(srcRoot, filepath.FromSlash(rel)))
+		if err != nil {
+			t.Fatalf("read %s: %v", rel, err)
+		}
+		writeTestFile(t, dstRoot, rel, string(raw))
+	}
+	migDir := filepath.Join(srcRoot, "db", "migrations", "sqlite")
+	entries, err := os.ReadDir(migDir)
+	if err != nil {
+		t.Fatalf("read migrations: %v", err)
+	}
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".sql") {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(migDir, e.Name()))
+		if err != nil {
+			t.Fatalf("read migration %s: %v", e.Name(), err)
+		}
+		writeTestFile(t, dstRoot, "db/migrations/sqlite/"+e.Name(), string(raw))
+	}
 }
 
 func TestActualWorkspacePassesAllChecks(t *testing.T) {

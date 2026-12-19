@@ -14,9 +14,9 @@ import {
 import type {components} from '../../api/generated';
 import {useI18n} from '../../i18n/I18nProvider';
 import {useRouter} from '../../router/RouterContext';
-import {DataTable} from '../../ui/DataTable';
-import {ConfirmDialog, Drawer, Modal} from '../../ui/Overlays';
-import {RouteTypeahead} from '../../ui/RouteTypeahead';
+import {DataTable} from '../../ui/primitives/DataTable';
+import {ConfirmDialog, Drawer, Modal} from '../../ui/primitives/Overlays';
+import {RouteTypeahead} from '../../ui/primitives/RouteTypeahead';
 import {
   Banner,
   Button,

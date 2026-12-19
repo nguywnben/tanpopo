@@ -13,6 +13,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -84,6 +85,7 @@ type VirtualKeyView struct {
 	AllowedModels                   []string
 	AllowedRoutes                   []string
 	AllowedMCPTools                 []string
+	CIDRAllowlist                   []string
 	RPMLimit                        *int64
 	TPMLimit                        *int64
 	MaxConcurrentStreams            int64
@@ -92,6 +94,43 @@ type VirtualKeyView struct {
 	RevokedAtMs                     *int64
 	RevocationMode                  *string
 	Version                         int64
+}
+
+// CIDRAllows reports whether clientIP is permitted by the key's CIDR
+// allowlist (FEAT-067; empty allowlist = unrestricted). Untrusted
+// X-Forwarded-For is never consulted by callers: the IP is the TCP peer.
+func (v *VirtualKeyView) CIDRAllows(clientIP string) bool {
+	if v == nil || len(v.CIDRAllowlist) == 0 {
+		return true
+	}
+	ip := net.ParseIP(strings.TrimSpace(clientIP))
+	if ip == nil {
+		return false
+	}
+	for _, c := range v.CIDRAllowlist {
+		_, ipnet, err := net.ParseCIDR(c)
+		if err != nil {
+			continue
+		}
+		if ipnet.Contains(ip) {
+			return true
+		}
+		if ip4 := ip.To4(); ip4 != nil && ipnet.Contains(ip4) {
+			return true
+		}
+	}
+	return false
+}
+
+// ClientIPFromRequest extracts the TCP peer IP (host part of RemoteAddr).
+// Forwarded headers are deliberately ignored here: CIDR enforcement must
+// not trust spoofable X-Forwarded-For from untrusted proxies (FEAT-067).
+func ClientIPFromRequest(remoteAddr string) string {
+	host := strings.TrimSpace(remoteAddr)
+	if h, _, err := net.SplitHostPort(host); err == nil && h != "" {
+		return h
+	}
+	return host
 }
 
 // EffectiveConfig captures immutable read-only tenant/project/environment settings
@@ -836,8 +875,14 @@ func (m *Manager) Refresh(ctx context.Context) error {
 	}
 
 	var emergencies []changelogEmergency
+	var deltaRows []deltaRow
 	if cur != nil && targetEpoch > prevEpoch {
 		emergencies, err = readEmergencyEventsSinceSQL(ctx, tx, m.dialect, prevEpoch)
+		if err != nil {
+			m.setLastErr(err)
+			return err
+		}
+		deltaRows, err = readDeltaSinceSQL(ctx, tx, m.dialect, prevEpoch, targetEpoch)
 		if err != nil {
 			m.setLastErr(err)
 			return err
@@ -853,7 +898,20 @@ func (m *Manager) Refresh(ctx context.Context) error {
 		policies  *PolicyCatalogView
 		routes    *RouteCatalogView
 	)
-	if m.dialect == port.DialectPostgres {
+	// ARCH-006 epoch-delta hydration (TP-IMP-0053): when a previous snapshot
+	// exists and the changelog delta classifies cleanly, reload only the
+	// affected organizations instead of the legacy O(N_orgs) full reload.
+	// Keyring rotation and unclassified/global deltas keep the full path.
+	delta := classifyDelta(deltaRows)
+	useDelta := cur != nil && targetEpoch > prevEpoch && !m.keyringDirty && !delta.fullReload &&
+		cur.policies != nil && cur.routes != nil && cur.policies.corruptErr == nil && cur.routes.corruptErr == nil
+	if useDelta {
+		effective, byActive, byPrev, byID, providers, policies, routes, err = m.loadDeltaCatalogs(ctx, tx, cur, delta)
+		if err != nil {
+			m.setLastErr(err)
+			return err
+		}
+	} else if m.dialect == port.DialectPostgres {
 		orgIDs, lerr := listOrgIDsTx(ctx, tx)
 		if lerr != nil {
 			m.setLastErr(lerr)
@@ -1227,14 +1285,29 @@ func loadEffectiveConfigsSQL(ctx context.Context, tx *sql.Tx) (map[ScopeKey]*Eff
 }
 
 func loadEffectiveConfigsIntoSQL(ctx context.Context, tx *sql.Tx, out map[ScopeKey]*EffectiveConfig) error {
-	rows, err := tx.QueryContext(ctx, `
+	return loadEffectiveConfigsFilteredSQL(ctx, tx, out, "", false)
+}
+
+func loadEffectiveConfigsForOrgSQL(ctx context.Context, tx *sql.Tx, orgID string, out map[ScopeKey]*EffectiveConfig) error {
+	return loadEffectiveConfigsFilteredSQL(ctx, tx, out, orgID, true)
+}
+
+func loadEffectiveConfigsFilteredSQL(ctx context.Context, tx *sql.Tx, out map[ScopeKey]*EffectiveConfig, orgID string, filterOrg bool) error {
+	query := `
 		SELECT
 			o.id, o.slug, o.status, o.default_data_region, o.min_plugin_trust, o.require_four_eyes_approval,
 			p.id, p.slug, p.status, p.enforced_region,
 			e.id, e.slug, e.require_tested_caps
 		FROM environments e
 		JOIN projects p ON p.org_id = e.org_id AND p.id = e.project_id
-		JOIN organizations o ON o.id = e.org_id`)
+		JOIN organizations o ON o.id = e.org_id`
+	var rows *sql.Rows
+	var err error
+	if filterOrg {
+		rows, err = tx.QueryContext(ctx, query+` WHERE e.org_id = ?`, orgID)
+	} else {
+		rows, err = tx.QueryContext(ctx, query)
+	}
 	if err != nil {
 		return fmt.Errorf("snapshot: query effective configs: %w", err)
 	}
@@ -1293,14 +1366,44 @@ func loadVirtualKeysIntoSQL(
 	byPrev map[[32]byte]*VirtualKeyView,
 	byID map[string]*VirtualKeyView,
 ) error {
-	rows, err := tx.QueryContext(ctx, `
+	return loadVirtualKeysFilteredSQL(ctx, tx, byActive, byPrev, byID, "", false)
+}
+
+func loadVirtualKeysForOrgSQL(
+	ctx context.Context,
+	tx *sql.Tx,
+	orgID string,
+	byActive map[[32]byte]*VirtualKeyView,
+	byPrev map[[32]byte]*VirtualKeyView,
+	byID map[string]*VirtualKeyView,
+) error {
+	return loadVirtualKeysFilteredSQL(ctx, tx, byActive, byPrev, byID, orgID, true)
+}
+
+func loadVirtualKeysFilteredSQL(
+	ctx context.Context,
+	tx *sql.Tx,
+	byActive map[[32]byte]*VirtualKeyView,
+	byPrev map[[32]byte]*VirtualKeyView,
+	byID map[string]*VirtualKeyView,
+	orgID string,
+	filterOrg bool,
+) error {
+	query := `
 		SELECT
 			id, org_id, project_id, env_id, owner_principal_id, active_key_recipient_principal_id, previous_key_recipient_principal_id, name,
 			key_prefix, last_four, active_key_hash, previous_key_hash, grace_expires_at_ms,
 			state, allowed_planes, allowed_models_json, allowed_routes_json, allowed_mcp_tools_json,
 			rpm_limit, tpm_limit, max_concurrent_streams, is_ephemeral_playground,
-			expires_at_ms, revoked_at_ms, revocation_mode, version
-		FROM virtual_keys`)
+			expires_at_ms, revoked_at_ms, revocation_mode, version, cidr_allowlist_json
+		FROM virtual_keys`
+	var rows *sql.Rows
+	var err error
+	if filterOrg {
+		rows, err = tx.QueryContext(ctx, query+` WHERE org_id = ?`, orgID)
+	} else {
+		rows, err = tx.QueryContext(ctx, query)
+	}
 	if err != nil {
 		return fmt.Errorf("snapshot: query virtual keys: %w", err)
 	}
@@ -1314,12 +1417,13 @@ func loadVirtualKeysIntoSQL(
 		var ephBool flexBool
 		var modelsJSON, routesJSON, mcpJSON string
 
+		var cidrsJSON string
 		if scanErr := rows.Scan(
 			&v.ID, &v.OrgID, &v.ProjectID, &v.EnvID, &ownerID, &activeRecipient, &previousRecipient, &v.Name,
 			&v.KeyPrefix, &v.LastFour, &activeBytes, &prevBytes, &graceMs,
 			&v.State, &v.AllowedPlanes, &modelsJSON, &routesJSON, &mcpJSON,
 			&rpmLim, &tpmLim, &v.MaxConcurrentStreams, &ephBool,
-			&expMs, &revMs, &revMode, &v.Version,
+			&expMs, &revMs, &revMode, &v.Version, &cidrsJSON,
 		); scanErr != nil {
 			return fmt.Errorf("snapshot: scan virtual key: %w", scanErr)
 		}
@@ -1369,6 +1473,9 @@ func loadVirtualKeysIntoSQL(
 		}
 		if v.AllowedMCPTools, err = parseJSONStringSliceStrict(mcpJSON); err != nil {
 			return fmt.Errorf("snapshot: decode virtual_key %q allowed_mcp_tools_json: %w", v.ID, err)
+		}
+		if v.CIDRAllowlist, err = parseJSONStringSliceStrict(cidrsJSON); err != nil {
+			return fmt.Errorf("snapshot: decode virtual_key %q cidr_allowlist_json: %w", v.ID, err)
 		}
 
 		if len(activeBytes) == 32 {

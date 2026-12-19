@@ -481,16 +481,22 @@ type DialerConfig struct {
 	Resolver    HostResolver
 	// ControlHook adds a secondary connect-time restriction (e.g. netguard.Control in hermetic tests).
 	ControlHook func(network, address string, c syscall.RawConn) error
+	// ContextControlHook additionally runs at connect time with the dial
+	// context (TP-IMP-0053 pooled-transport support): pooled transports
+	// cannot bake per-request hooks into the dialer, so per-request
+	// reauthorization state travels in the request context instead.
+	ContextControlHook func(ctx context.Context, network, address string, c syscall.RawConn) error
 }
 
 // SSRFGuardDialer validates host allowlists pre-DNS and inspects resolved IPs at
 // net.Dialer.Control socket-connect time to defeat SSRF, DNS rebinding, and IPv4-mapped IPv6 bypasses.
 type SSRFGuardDialer struct {
-	policy      *compiledPolicy
-	dialTimeout time.Duration
-	keepAlive   time.Duration
-	resolver    HostResolver
-	controlHook func(network, address string, c syscall.RawConn) error
+	policy             *compiledPolicy
+	dialTimeout        time.Duration
+	keepAlive          time.Duration
+	resolver           HostResolver
+	controlHook        func(network, address string, c syscall.RawConn) error
+	contextControlHook func(ctx context.Context, network, address string, c syscall.RawConn) error
 }
 
 // NewDialer constructs an SSRFGuardDialer enforcing cfg.Policy.
@@ -512,11 +518,12 @@ func NewDialer(cfg DialerConfig) (*SSRFGuardDialer, error) {
 		res = stdHostResolver{resolver: &net.Resolver{}}
 	}
 	return &SSRFGuardDialer{
-		policy:      cp,
-		dialTimeout: dialTimeout,
-		keepAlive:   keepAlive,
-		resolver:    res,
-		controlHook: cfg.ControlHook,
+		policy:             cp,
+		dialTimeout:        dialTimeout,
+		keepAlive:          keepAlive,
+		resolver:           res,
+		controlHook:        cfg.ControlHook,
+		contextControlHook: cfg.ContextControlHook,
 	}, nil
 }
 
@@ -943,7 +950,15 @@ func (d *SSRFGuardDialer) DialContext(ctx context.Context, network, addr string)
 	sysDialer := &net.Dialer{
 		Timeout:   d.dialTimeout,
 		KeepAlive: d.keepAlive,
-		Control:   d.Control,
+		Control: func(network, address string, c syscall.RawConn) error {
+			if err := d.Control(network, address, c); err != nil {
+				return err
+			}
+			if d.contextControlHook != nil {
+				return d.contextControlHook(ctx, network, address, c)
+			}
+			return nil
+		},
 	}
 
 	if literalIP, err := netip.ParseAddr(normHost); err == nil {
@@ -1019,6 +1034,8 @@ type ClientConfig struct {
 	// RootCAs optionally supplies an explicit TLS trust pool. When nil, system roots are used.
 	RootCAs     *x509.CertPool
 	ControlHook func(network, address string, c syscall.RawConn) error
+	// ContextControlHook mirrors DialerConfig.ContextControlHook for pooled transports.
+	ContextControlHook func(ctx context.Context, network, address string, c syscall.RawConn) error
 }
 
 type policyCheckingRoundTripper struct {
@@ -1047,10 +1064,11 @@ func (rt *policyCheckingRoundTripper) RoundTrip(req *http.Request) (*http.Respon
 // and CheckRedirect protection (TP-IMP-0010 / scripts/ci/check.go).
 func NewGuardedHTTPClient(cfg ClientConfig) (*http.Client, error) {
 	dialer, err := NewDialer(DialerConfig{
-		Policy:      cfg.Policy,
-		DialTimeout: cfg.DialTimeout,
-		Resolver:    cfg.Resolver,
-		ControlHook: cfg.ControlHook,
+		Policy:             cfg.Policy,
+		DialTimeout:        cfg.DialTimeout,
+		Resolver:           cfg.Resolver,
+		ControlHook:        cfg.ControlHook,
+		ContextControlHook: cfg.ContextControlHook,
 	})
 	if err != nil {
 		return nil, err
@@ -1080,6 +1098,7 @@ func NewGuardedHTTPClient(cfg ClientConfig) (*http.Client, error) {
 		ForceAttemptHTTP2:     true,
 		DisableKeepAlives:     cfg.DisableKeepAlives,
 		MaxIdleConns:          100,
+		MaxIdleConnsPerHost:   32,
 		IdleConnTimeout:       90 * time.Second,
 		TLSHandshakeTimeout:   tlsTimeout,
 		ResponseHeaderTimeout: respHeaderTimeout,

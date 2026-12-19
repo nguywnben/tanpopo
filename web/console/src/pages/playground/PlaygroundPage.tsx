@@ -5,7 +5,7 @@ import {createPlaygroundSession, getTraceWaterfall, listRoutesForEnvironment} fr
 import type {components} from '../../api/generated';
 import {useI18n} from '../../i18n/I18nProvider';
 import {useRouter} from '../../router/RouterContext';
-import {RouteTypeahead} from '../../ui/RouteTypeahead';
+import {RouteTypeahead} from '../../ui/primitives/RouteTypeahead';
 import {Banner, Button, CodeBlock, SectionHeader, StatusPill, Tabs, TextAreaField, TextField, formatOperationalState, stateTone} from '../../ui/primitives';
 
 type Role = components['schemas']['RbacRole'];

@@ -33,6 +33,7 @@ import (
 var (
 	errInvalidCredentialPlane = errors.New("admin session cookies are prohibited on MCP Data Plane routes")
 	errKillSwitchActive       = errors.New("request blocked by active emergency kill switch")
+	errKeyCIDRDenied          = errors.New("virtual key CIDR allowlist denies this source")
 )
 
 const (
@@ -305,7 +306,7 @@ type identity struct {
 }
 
 func hasMCPAdminSessionCookie(r *http.Request) bool {
-	for _, name := range []string{"__Host-tanpopo_admin_session", "tanpopo_admin_session"} {
+	for _, name := range []string{"__Host-tanpopo_session", "__Host-tanpopo_admin_session", "tanpopo_admin_session"} {
 		if c, err := r.Cookie(name); err == nil && strings.TrimSpace(c.Value) != "" {
 			return true
 		}
@@ -317,6 +318,8 @@ func writeMCPAuthError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, errKillSwitchActive):
 		writeHTTPError(w, http.StatusServiceUnavailable, "kill_switch_active")
+	case errors.Is(err, errKeyCIDRDenied):
+		writeHTTPError(w, http.StatusForbidden, "key_cidr_denied")
 	case errors.Is(err, errInvalidCredentialPlane):
 		writeHTTPError(w, http.StatusUnauthorized, "invalid_credential_plane")
 	default:
@@ -336,6 +339,9 @@ func (s *Server) authenticate(r *http.Request) (identity, error) {
 	match, err := s.cfg.Snapshots.AuthenticateKey(raw, "")
 	if err != nil || match.Key == nil || match.Config == nil || !match.Config.IsOperational() || !containsPlane(match.Key.AllowedPlanes, "MCP") {
 		return identity{}, errors.New("virtual key is not allowed to use the MCP plane")
+	}
+	if !match.Key.CIDRAllows(snapshot.ClientIPFromRequest(r.RemoteAddr)) {
+		return identity{}, errKeyCIDRDenied
 	}
 	if s.cfg.KillSwitch != nil {
 		if _, blocked := s.cfg.KillSwitch.CheckAdmission(killswitch.AdmissionQuery{

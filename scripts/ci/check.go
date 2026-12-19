@@ -6,6 +6,7 @@
 package main
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -22,6 +23,8 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+
+	_ "modernc.org/sqlite"
 )
 
 const (
@@ -49,15 +52,19 @@ func (v Violation) String() string {
 }
 
 type checkOptions struct {
-	rootDir     string
-	runAll      bool
-	pureGoBuild bool
-	dag         bool
-	floorGuard  bool
-	license     bool
-	lockfiles   bool
-	canary      bool
-	uiLayout    bool
+	rootDir       string
+	runAll        bool
+	pureGoBuild   bool
+	dag           bool
+	floorGuard    bool
+	license       bool
+	lockfiles     bool
+	canary        bool
+	uiLayout      bool
+	finopsNoFloat bool
+	openapiParity bool
+	dbParity      bool
+	tdsBoundaries bool
 }
 
 func main() {
@@ -77,6 +84,10 @@ func runCLI(args []string, stdout, stderr io.Writer) int {
 	fsFlags.BoolVar(&opts.lockfiles, "lockfiles", false, "verify single-lockfile discipline across npm and Go")
 	fsFlags.BoolVar(&opts.canary, "canary", false, "verify zero leaked secrets or canary tokens")
 	fsFlags.BoolVar(&opts.uiLayout, "ui-layout", false, "verify Tanpopo Console v2 tokens, English strings, air-gap hygiene, and zero root overflow-x hacks")
+	fsFlags.BoolVar(&opts.finopsNoFloat, "finops-no-float", false, "verify zero float32/float64 money types under internal/finops (TP-IMP-0048, active)")
+	fsFlags.BoolVar(&opts.openapiParity, "openapi-router-parity", false, "verify every registered Go router route is documented in OpenAPI (TP-IMP-0048, progressive)")
+	fsFlags.BoolVar(&opts.dbParity, "db-parity", false, "verify SQLite/PostgreSQL schema parity: live migration chain vs db/spec-check fixtures, 130 tables / 1,785 columns (TP-IMP-0051 + TP-IMP-0060 DEC-106, active)")
+	fsFlags.BoolVar(&opts.tdsBoundaries, "tds-boundaries", false, "verify zero raw Astryx imports outside adapters/astryx quarantine (TP-IMP-0055, active)")
 
 	if err := fsFlags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -85,7 +96,7 @@ func runCLI(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	if opts.runAll || (!opts.pureGoBuild && !opts.dag && !opts.floorGuard && !opts.license && !opts.lockfiles && !opts.canary && !opts.uiLayout) {
+	if opts.runAll || (!opts.pureGoBuild && !opts.dag && !opts.floorGuard && !opts.license && !opts.lockfiles && !opts.canary && !opts.uiLayout && !opts.finopsNoFloat && !opts.openapiParity && !opts.dbParity && !opts.tdsBoundaries) {
 		opts.pureGoBuild = true
 		opts.dag = true
 		opts.floorGuard = true
@@ -93,6 +104,10 @@ func runCLI(args []string, stdout, stderr io.Writer) int {
 		opts.lockfiles = true
 		opts.canary = true
 		opts.uiLayout = true
+		opts.finopsNoFloat = true
+		opts.openapiParity = true
+		opts.dbParity = true
+		opts.tdsBoundaries = true
 	}
 
 	absRoot, err := filepath.Abs(opts.rootDir)
@@ -166,6 +181,13 @@ func runChecks(opts checkOptions) ([]Violation, error) {
 		}
 		all = append(all, v...)
 	}
+	if opts.tdsBoundaries {
+		v, err := checkTdsBoundaries(opts.rootDir)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, v...)
+	}
 	if opts.uiLayout {
 		v, err := checkUILayout(opts.rootDir)
 		if err != nil {
@@ -180,8 +202,214 @@ func runChecks(opts checkOptions) ([]Violation, error) {
 		}
 		all = append(all, v...)
 	}
+	if opts.finopsNoFloat {
+		v, err := checkFinopsNoFloat(opts.rootDir)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, v...)
+	}
+	if opts.openapiParity {
+		v, err := checkOpenapiRouterParity(opts.rootDir)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, v...)
+	}
+	if opts.dbParity {
+		v, err := checkDBParity(opts.rootDir)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, v...)
+	}
 
 	return all, nil
+}
+
+// checkFinopsNoFloat denies float32/float64 types anywhere under
+// internal/finops (TP-IMP-0048 staged gate, active immediately). Money paths
+// must use integer picounits (Uint128Pico kernel lands in TP-IMP-0049);
+// non-money packages are out of scope and unaffected.
+func checkFinopsNoFloat(rootDir string) ([]Violation, error) {
+	var violations []Violation
+	scope := filepath.Join(rootDir, "internal", "finops")
+	if _, err := os.Stat(scope); os.IsNotExist(err) {
+		return violations, nil
+	}
+	fset := token.NewFileSet()
+	err := filepath.WalkDir(scope, func(path string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if d.IsDir() || !strings.HasSuffix(d.Name(), ".go") {
+			return nil
+		}
+		relFile, relErr := filepath.Rel(rootDir, path)
+		if relErr != nil {
+			return relErr
+		}
+		relFile = filepath.ToSlash(relFile)
+		fileAST, parseErr := parser.ParseFile(fset, path, nil, 0)
+		if parseErr != nil {
+			violations = append(violations, Violation{
+				Check: "finops-no-float", Rule: "go-parse", File: relFile,
+				Message: fmt.Sprintf("failed parsing Go source: %v", parseErr),
+			})
+			return nil
+		}
+		ast.Inspect(fileAST, func(node ast.Node) bool {
+			ident, ok := node.(*ast.Ident)
+			if ok && (ident.Name == "float32" || ident.Name == "float64") {
+				pos := fset.Position(ident.Pos())
+				violations = append(violations, Violation{
+					Check: "finops-no-float", Rule: "finops-float-type", File: relFile, Line: pos.Line,
+					Message: fmt.Sprintf("float money type %q forbidden under internal/finops; use integer picounits", ident.Name),
+				})
+			}
+			return true
+		})
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return violations, nil
+}
+
+var (
+	openapiPathLineRe   = regexp.MustCompile(`^  (/[^:\s]+):\s*(#.*)?$`)
+	openapiMethodLineRe = regexp.MustCompile(`^    (get|put|post|delete|options|head|patch|trace):\s*(#.*)?$`)
+	parityParamRe       = regexp.MustCompile(`\{[^}]+\}`)
+	adminRouteRe        = regexp.MustCompile(`Method:\s*http\.Method(\w+),\s*Path:\s*"([^"]+)"`)
+	dataplaneRouteRe    = regexp.MustCompile(`\.(?:HandleFunc|Handle)\(\s*"([^"]+)"`)
+)
+
+func normalizeParityPath(p string) string {
+	return parityParamRe.ReplaceAllString(p, "{}")
+}
+
+// openapiOps extracts "METHOD /normalized/path" keys plus the bare path set
+// from an OpenAPI YAML document via a structure-aware line scan (paths:
+// section at 2-space indent, operations at 4-space indent).
+func openapiOps(specPath string) (map[string]bool, error) {
+	raw, err := os.ReadFile(specPath)
+	if err != nil {
+		return nil, err
+	}
+	ops := make(map[string]bool)
+	inPaths := false
+	currentPath := ""
+	for _, ln := range strings.Split(string(raw), "\n") {
+		if strings.HasPrefix(ln, "paths:") {
+			inPaths = true
+			continue
+		}
+		if inPaths && ln != "" && ln[0] != ' ' && ln[0] != '#' {
+			break
+		}
+		if !inPaths {
+			continue
+		}
+		if m := openapiPathLineRe.FindStringSubmatch(ln); m != nil {
+			currentPath = normalizeParityPath(m[1])
+			continue
+		}
+		if m := openapiMethodLineRe.FindStringSubmatch(ln); m != nil && currentPath != "" {
+			ops[strings.ToUpper(m[1])+" "+currentPath] = true
+		}
+	}
+	return ops, nil
+}
+
+// checkOpenapiRouterParity (TP-IMP-0048, progressive per wave) denies any
+// registered Go router route that is not documented in OpenAPI: admin route
+// table (method+path) against admin-v1.yaml, dataplane mux patterns against
+// dataplane-v1.yaml paths (subtree mounts allowed as path prefixes). OpenAPI
+// operations not yet promoted to the router are the progressive backlog and
+// do not fail until exact parity at TP-IMP-0106.
+func checkOpenapiRouterParity(rootDir string) ([]Violation, error) {
+	var violations []Violation
+	adminOps, err := openapiOps(filepath.Join(rootDir, "openapi", "admin-v1.yaml"))
+	if err != nil {
+		return []Violation{{Check: "openapi-router-parity", Rule: "openapi-spec-missing", File: "openapi/admin-v1.yaml", Message: fmt.Sprintf("unable to read admin OpenAPI spec: %v", err)}}, nil
+	}
+	dataplaneOps, err := openapiOps(filepath.Join(rootDir, "openapi", "dataplane-v1.yaml"))
+	if err != nil {
+		return []Violation{{Check: "openapi-router-parity", Rule: "openapi-spec-missing", File: "openapi/dataplane-v1.yaml", Message: fmt.Sprintf("unable to read dataplane OpenAPI spec: %v", err)}}, nil
+	}
+	dataplanePaths := make(map[string]bool)
+	for key := range dataplaneOps {
+		if _, p, ok := strings.Cut(key, " "); ok {
+			dataplanePaths[p] = true
+		}
+	}
+
+	scan := func(relDir string, onMatch func(key string, file string)) error {
+		dir := filepath.Join(rootDir, filepath.FromSlash(relDir))
+		if _, err := os.Stat(dir); os.IsNotExist(err) {
+			return nil
+		}
+		return filepath.WalkDir(dir, func(path string, d fs.DirEntry, walkErr error) error {
+			if walkErr != nil {
+				return walkErr
+			}
+			if d.IsDir() || !strings.HasSuffix(d.Name(), ".go") || strings.HasSuffix(d.Name(), "_test.go") {
+				return nil
+			}
+			raw, readErr := os.ReadFile(path)
+			if readErr != nil {
+				return readErr
+			}
+			relFile, _ := filepath.Rel(rootDir, path)
+			relFile = filepath.ToSlash(relFile)
+			text := string(raw)
+			if relDir == "internal/admin/http" {
+				for _, m := range adminRouteRe.FindAllStringSubmatch(text, -1) {
+					onMatch(strings.ToUpper(m[1])+" "+normalizeParityPath(m[2]), relFile)
+				}
+			} else {
+				for _, m := range dataplaneRouteRe.FindAllStringSubmatch(text, -1) {
+					onMatch(normalizeParityPath(m[1]), relFile)
+				}
+			}
+			return nil
+		})
+	}
+
+	if err := scan("internal/admin/http", func(key, file string) {
+		if !adminOps[key] {
+			violations = append(violations, Violation{
+				Check: "openapi-router-parity", Rule: "router-route-undocumented", File: file,
+				Message: fmt.Sprintf("registered admin route %s is not documented in openapi/admin-v1.yaml", key),
+			})
+		}
+	}); err != nil {
+		return nil, err
+	}
+	if err := scan("internal/ingress/http", func(pat, file string) {
+		if pat != "/" {
+			pat = strings.TrimSuffix(pat, "/")
+		}
+		if pat == "/" {
+			return // catch-all 404 handler, not an API operation
+		}
+		if dataplanePaths[pat] {
+			return
+		}
+		for ypath := range dataplanePaths {
+			if strings.HasPrefix(ypath, pat+"/") {
+				return // subtree mount (e.g. /native over /native/{dialect}/{upstreamPath})
+			}
+		}
+		violations = append(violations, Violation{
+			Check: "openapi-router-parity", Rule: "router-route-undocumented", File: file,
+			Message: fmt.Sprintf("registered dataplane pattern %s is not documented in openapi/dataplane-v1.yaml", pat),
+		})
+	}); err != nil {
+		return nil, err
+	}
+	return violations, nil
 }
 
 func checkPureGoBuild(rootDir string) ([]Violation, error) {
@@ -227,9 +455,13 @@ func packageTier(relPkg string) (int, bool) {
 		return 4, true
 	case p == "internal/testkit" || strings.HasPrefix(p, "internal/testkit/"):
 		return -1, true
+	// Tier 5 registrations include the TP-IMP-0048 pre-registered net-new
+	// expansion packages (conversation, guardrail, notification, prompt,
+	// eval) so their first creating commits pass --dag floor guard.
 	case hasAnyPrefix(p,
 		"internal/iam", "internal/extension", "internal/provider", "internal/policy",
-		"internal/ratelimit", "internal/routing", "internal/finops", "internal/telemetry", "internal/webhook"):
+		"internal/ratelimit", "internal/routing", "internal/finops", "internal/telemetry", "internal/webhook",
+		"internal/conversation", "internal/guardrail", "internal/notification", "internal/prompt", "internal/eval"):
 		return 5, true
 	case hasAnyPrefix(p, "internal/ingress", "internal/admin", "internal/webui", "internal/ops", "internal/cluster"):
 		return 6, true
@@ -681,7 +913,7 @@ func checkBannedGoStdlibHTTP(relFile string, src []byte) ([]Violation, error) {
 		}}, nil
 	}
 
-	isNetguardImpl := relFile == "internal/testkit/netguard/netguard.go"         // CONSTRAINTS.md E3
+	isNetguardImpl := relFile == "internal/testkit/netguard/netguard.go"                  // CONSTRAINTS.md E3
 	isNetguardDefTests := relFile == "internal/testkit/netguard/netguard_default_test.go" // CONSTRAINTS.md E4
 
 	var violations []Violation
@@ -1276,11 +1508,178 @@ func checkCanaryAndSecrets(rootDir string) ([]Violation, error) {
 }
 
 var (
-	vnDiacriticRe       = regexp.MustCompile("[\u00e0-\u00e3\u00e8-\u00ea\u00ec-\u00ed\u00f2-\u00f5\u00f9-\u00fa\u00fd\u0103\u0111\u0129\u0169\u01a1\u01b0\u1ea0-\u1ef9\u00c0-\u00c3\u00c8-\u00ca\u00cc-\u00cd\u00d2-\u00d5\u00d9-\u00da\u00dd\u0102\u0110\u0128\u0168\u01a0\u01af]")
-	externalAssetURLRe  = regexp.MustCompile(`(?i)https?://(?:fonts\.googleapis\.com|fonts\.gstatic\.com|cdn\.jsdelivr\.net|unpkg\.com|cdnjs\.cloudflare\.com)`)
-	legacyOchreHexRe    = regexp.MustCompile(`(?i)#(?:f7f6f2|f3f1eb|f1efe9|b26508|d48312|f0ab35|ebb03d)\b`)
-	rootOverflowHackRe  = regexp.MustCompile(`(?is)(?:^|[}\s,])(?:html|body)(?:\s*,\s*(?:html|body))*\s*\{[^}]*overflow-x\s*:\s*(?:hidden|clip)`)
+	vnDiacriticRe      = regexp.MustCompile("[\u00e0-\u00e3\u00e8-\u00ea\u00ec-\u00ed\u00f2-\u00f5\u00f9-\u00fa\u00fd\u0103\u0111\u0129\u0169\u01a1\u01b0\u1ea0-\u1ef9\u00c0-\u00c3\u00c8-\u00ca\u00cc-\u00cd\u00d2-\u00d5\u00d9-\u00da\u00dd\u0102\u0110\u0128\u0168\u01a0\u01af]")
+	externalAssetURLRe = regexp.MustCompile(`(?i)https?://(?:fonts\.googleapis\.com|fonts\.gstatic\.com|cdn\.jsdelivr\.net|unpkg\.com|cdnjs\.cloudflare\.com)`)
+	legacyOchreHexRe   = regexp.MustCompile(`(?i)#(?:f7f6f2|f3f1eb|f1efe9|b26508|d48312|f0ab35|ebb03d)\b`)
+	rootOverflowHackRe = regexp.MustCompile(`(?is)(?:^|[}\s,])(?:html|body)(?:\s*,\s*(?:html|body))*\s*\{[^}]*overflow-x\s*:\s*(?:hidden|clip)`)
 )
+
+// checkTdsBoundaries enforces the TP-IMP-0055 TDS quarantine (DOC-13
+// §4.1): @astryxdesign/* and astryx-themes imports only inside
+// web/console/src/ui/adapters/astryx/**, no raw colors or Astryx
+// --color-* variables under pages/shell/patterns/declarative, and the
+// Layer-1 token contract stays unlocked with null locked values.
+func checkTdsBoundaries(rootDir string) ([]Violation, error) {
+	var violations []Violation
+	srcRoot := filepath.Join(rootDir, "web", "console", "src")
+	adapterDir := filepath.Join(srcRoot, "ui", "adapters", "astryx")
+	importSpecRe := regexp.MustCompile("(?:from|import|require|@import)[^'\"`]*['\"`]([^'\"`]+)['\"`]")
+	rawColorRe := regexp.MustCompile(`#[0-9a-fA-F]{3,8}\b|\b(?:rgb|hsl|oklch)\(|--color-[a-z0-9-]+`)
+	gatedDirs := []string{
+		filepath.Join(srcRoot, "pages"),
+		filepath.Join(srcRoot, "shell"),
+		filepath.Join(srcRoot, "ui", "patterns"),
+		filepath.Join(srcRoot, "ui", "declarative"),
+	}
+	if _, err := os.Stat(srcRoot); err != nil {
+		return []Violation{{
+			Check:   "tds-boundaries",
+			Rule:    "console-src-missing",
+			File:    "web/console/src",
+			Message: fmt.Sprintf("console src missing: %v", err),
+		}}, nil
+	}
+	err := filepath.WalkDir(srcRoot, func(path string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if d.IsDir() {
+			if d.Name() == "node_modules" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		ext := filepath.Ext(path)
+		if ext != ".ts" && ext != ".tsx" && ext != ".js" && ext != ".jsx" && ext != ".mts" && ext != ".mjs" && ext != ".cts" && ext != ".cjs" && ext != ".css" && ext != ".json" {
+			return nil
+		}
+		raw, readErr := os.ReadFile(path)
+		if readErr != nil {
+			return readErr
+		}
+		text := string(raw)
+		rel, relErr := filepath.Rel(rootDir, path)
+		if relErr != nil {
+			rel = path
+		}
+		rel = filepath.ToSlash(rel)
+		inAdapter := strings.HasPrefix(path, adapterDir+string(filepath.Separator))
+		if ext == ".json" {
+			if !inAdapter && strings.Contains(text, "@astryxdesign/") {
+				violations = append(violations, Violation{
+					Check:   "tds-boundaries",
+					Rule:    "astryx-json-descriptor-leakage",
+					File:    rel,
+					Message: "Astryx package reference in JSON descriptor (tanpopo.ui.v1 leakage)",
+				})
+			}
+			return nil
+		}
+		gated := false
+		for _, dir := range gatedDirs {
+			if strings.HasPrefix(path, dir+string(filepath.Separator)) {
+				gated = true
+				break
+			}
+		}
+		// The historical src/astryx-themes.ts shim re-exports the adapter
+		// module for the locked W5B-BOUNDARY validator rule. It is exempt
+		// only from the `astryx-themes` specifier check; an
+		// `@astryxdesign/*` specifier inside it still fails closed.
+		isThemeShim := rel == "web/console/src/astryx-themes.ts"
+		if !inAdapter {
+			for _, m := range importSpecRe.FindAllStringSubmatch(text, -1) {
+				spec := m[1]
+				if strings.HasPrefix(spec, "@astryxdesign/") || (!isThemeShim && strings.Contains(spec, "astryx-themes")) {
+					violations = append(violations, Violation{
+						Check:   "tds-boundaries",
+						Rule:    "astryx-import-outside-quarantine",
+						File:    rel,
+						Message: fmt.Sprintf("quarantined import %q outside ui/adapters/astryx/", spec),
+					})
+					continue
+				}
+				if gated && tdsResolvesIntoAdapter(spec, path, adapterDir) {
+					violations = append(violations, Violation{
+						Check:   "tds-boundaries",
+						Rule:    "direct-adapter-import",
+						File:    rel,
+						Message: fmt.Sprintf("direct adapter import %q from gated dir; consume Layers 1-3 instead", spec),
+					})
+				}
+			}
+		}
+		if gated {
+			for i, line := range strings.Split(text, "\n") {
+				if rawColorRe.MatchString(line) {
+					violations = append(violations, Violation{
+						Check:   "tds-boundaries",
+						Rule:    "raw-color-in-gated-dir",
+						File:    rel,
+						Line:    i + 1,
+						Message: "raw color or Astryx --color-* variable; use --tp-* tokens",
+					})
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return violations, err
+	}
+	contractRel := "web/console/src/ui/tokens/tds-tokens.contract.json"
+	contractRaw, contractErr := os.ReadFile(filepath.Join(rootDir, filepath.FromSlash(contractRel)))
+	if contractErr != nil {
+		violations = append(violations, Violation{
+			Check:   "tds-boundaries",
+			Rule:    "token-contract-missing",
+			File:    contractRel,
+			Message: fmt.Sprintf("missing Layer-1 token contract: %v", contractErr),
+		})
+	} else {
+		contractText := string(contractRaw)
+		if !regexp.MustCompile(`"visual_identity_locked"\s*:\s*false`).MatchString(contractText) {
+			violations = append(violations, Violation{
+				Check:   "tds-boundaries",
+				Rule:    "visual-identity-locked",
+				File:    contractRel,
+				Message: "visual_identity_locked must be false until W5B",
+			})
+		}
+		lockedNonNull := false
+		for _, key := range []string{`"locked_visual_value"`, `"locked_font_family"`} {
+			for _, loc := range regexp.MustCompile(regexp.QuoteMeta(key)+`\s*:\s*`).FindAllStringIndex(contractText, -1) {
+				if !strings.HasPrefix(contractText[loc[1]:], "null") {
+					lockedNonNull = true
+				}
+			}
+		}
+		if lockedNonNull {
+			violations = append(violations, Violation{
+				Check:   "tds-boundaries",
+				Rule:    "locked-visual-value",
+				File:    contractRel,
+				Message: "every locked_visual_value/locked_font_family must be null until W5B",
+			})
+		}
+	}
+	return violations, nil
+}
+
+// tdsResolvesIntoAdapter reports whether a module specifier resolves into
+// the Astryx adapter quarantine directory (relative specifiers resolved
+// against the importing file; any specifier containing the adapter path
+// segment counts, covering alias-style imports).
+func tdsResolvesIntoAdapter(spec, fromPath, adapterDir string) bool {
+	if strings.Contains(filepath.ToSlash(spec), "ui/adapters/astryx") {
+		return true
+	}
+	if !strings.HasPrefix(spec, ".") {
+		return false
+	}
+	resolved := filepath.Clean(filepath.Join(filepath.Dir(fromPath), spec))
+	return resolved == adapterDir || strings.HasPrefix(resolved, adapterDir+string(filepath.Separator))
+}
 
 func checkUILayout(rootDir string) ([]Violation, error) {
 	var violations []Violation
@@ -1314,13 +1713,13 @@ func checkUILayout(rootDir string) ([]Violation, error) {
 		}
 	}
 
-	themesPath := filepath.Join(rootDir, "web", "console", "src", "astryx-themes.ts")
+	themesPath := filepath.Join(rootDir, "web", "console", "src", "ui", "adapters", "astryx", "astryx-themes.ts")
 	themesRaw, themesErr := os.ReadFile(themesPath)
 	if themesErr != nil {
 		violations = append(violations, Violation{
 			Check:   "ui-layout",
 			Rule:    "astryx-neutral-theme-record",
-			File:    "web/console/src/astryx-themes.ts",
+			File:    "web/console/src/ui/adapters/astryx/astryx-themes.ts",
 			Message: fmt.Sprintf("missing CLI-generated Astryx Neutral theme module: %v (DEC-087)", themesErr),
 		})
 	} else {
@@ -1329,16 +1728,16 @@ func checkUILayout(rootDir string) ([]Violation, error) {
 			violations = append(violations, Violation{
 				Check:   "ui-layout",
 				Rule:    "astryx-themes-must-be-lf",
-				File:    "web/console/src/astryx-themes.ts",
-				Message: "web/console/src/astryx-themes.ts must use LF line endings",
+				File:    "web/console/src/ui/adapters/astryx/astryx-themes.ts",
+				Message: "web/console/src/ui/adapters/astryx/astryx-themes.ts must use LF line endings",
 			})
 		}
 		if !strings.Contains(ts, "@astryxdesign/theme-neutral") || !strings.Contains(ts, "defaultThemeSlug") || (!strings.Contains(ts, `"neutral"`) && !strings.Contains(ts, `'neutral'`)) {
 			violations = append(violations, Violation{
 				Check:   "ui-layout",
 				Rule:    "astryx-neutral-theme-record",
-				File:    "web/console/src/astryx-themes.ts",
-				Message: "web/console/src/astryx-themes.ts must register @astryxdesign/theme-neutral with defaultThemeSlug = \"neutral\" (DEC-087)",
+				File:    "web/console/src/ui/adapters/astryx/astryx-themes.ts",
+				Message: "web/console/src/ui/adapters/astryx/astryx-themes.ts must register @astryxdesign/theme-neutral with defaultThemeSlug = \"neutral\" (DEC-087)",
 			})
 		}
 	}
@@ -1559,4 +1958,335 @@ func checkI18nCatalogIntegrity(rootDir string) []Violation {
 	}
 
 	return violations
+}
+
+// --- TP-IMP-0051: --db-parity activation (FND-011) ---
+//
+// The gate is LIVE on the SQLite engine: the full db/migrations/sqlite chain
+// executes on in-memory modernc.org/sqlite and its ordered table/column
+// inventory must equal (a) the executed db/spec-check/sqlite_schema.sql
+// fixture inventory and (b) the parsed db/spec-check/postgres_schema.sql
+// fixture inventory, exactly 130 tables / 1,785 columns on both sides.
+// PostgreSQL execution of the PG chain is proven live in CI Stage 2
+// (internal/storage/postgres tp0051 tests); Stage 0 has no PG service, so
+// the PG side is verified by ordered parsing of the canonical fixture,
+// which the PG live tests in turn pin against information_schema.
+
+const (
+	dbParityWantTables = 130
+	dbParityWantCols   = 1785
+)
+
+func checkDBParity(rootDir string) ([]Violation, error) {
+	violations := []Violation{}
+	add := func(file, format string, args ...any) {
+		violations = append(violations, Violation{
+			Check:   "db-parity",
+			Rule:    "schema-parity",
+			File:    file,
+			Message: fmt.Sprintf(format, args...),
+		})
+	}
+
+	pgPath := filepath.Join(rootDir, "db", "spec-check", "postgres_schema.sql")
+	pgRaw, err := os.ReadFile(pgPath)
+	if err != nil {
+		return nil, fmt.Errorf("db-parity: read postgres_schema.sql: %w", err)
+	}
+	pgInv := parseDBParityPGColumns(string(pgRaw))
+	if len(pgInv) != dbParityWantTables {
+		add("db/spec-check/postgres_schema.sql", "parsed %d base tables, want %d", len(pgInv), dbParityWantTables)
+	}
+
+	chainInv, err := dbParitySQLiteChainInventory(rootDir)
+	if err != nil {
+		return nil, fmt.Errorf("db-parity: live sqlite migration chain: %w", err)
+	}
+	fixtureInv, err := dbParitySQLiteFixtureInventory(rootDir)
+	if err != nil {
+		return nil, fmt.Errorf("db-parity: live sqlite spec-check fixture: %w", err)
+	}
+
+	if msg := dbParityDiff(chainInv, fixtureInv); msg != "" {
+		add("db/spec-check/sqlite_schema.sql", "fixture inventory differs from live migration chain: %s", msg)
+	}
+	if len(chainInv) != dbParityWantTables {
+		add("db/migrations/sqlite", "migration chain produced %d tables, want %d", len(chainInv), dbParityWantTables)
+	}
+	total := 0
+	for _, cols := range chainInv {
+		total += len(cols)
+	}
+	if total != dbParityWantCols {
+		add("db/migrations/sqlite", "migration chain produced %d columns, want %d", total, dbParityWantCols)
+	}
+	if msg := dbParityDiff(chainInv, pgInv); msg != "" {
+		add("db/spec-check/postgres_schema.sql", "postgres fixture inventory differs from live migration chain: %s", msg)
+	}
+	return violations, nil
+}
+
+func dbParityDiff(a, b map[string][]string) string {
+	if len(a) != len(b) {
+		return fmt.Sprintf("table counts %d vs %d", len(a), len(b))
+	}
+	names := make([]string, 0, len(a))
+	for n := range a {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		bc, ok := b[n]
+		if !ok {
+			return fmt.Sprintf("table %s missing on other side", n)
+		}
+		ac := a[n]
+		if len(ac) != len(bc) {
+			return fmt.Sprintf("table %s has %d columns vs %d", n, len(ac), len(bc))
+		}
+		for i := range ac {
+			if ac[i] != bc[i] {
+				return fmt.Sprintf("table %s column %d: %q vs %q (ordered)", n, i, ac[i], bc[i])
+			}
+		}
+	}
+	return ""
+}
+
+func dbParityOpenSQLite() (*sql.DB, error) {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	return db, nil
+}
+
+func dbParitySQLiteChainInventory(rootDir string) (map[string][]string, error) {
+	dir := filepath.Join(rootDir, "db", "migrations", "sqlite")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, fmt.Errorf("read migrations dir: %w", err)
+	}
+	var files []string
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		name := e.Name()
+		if len(name) > 4 && name[:1] >= "0" && name[:1] <= "9" && strings.HasSuffix(name, ".sql") {
+			files = append(files, name)
+		}
+	}
+	sort.Strings(files)
+	if len(files) == 0 {
+		return nil, fmt.Errorf("no numbered migrations found in %s", dir)
+	}
+	db, err := dbParityOpenSQLite()
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+	if _, err := db.Exec(`PRAGMA foreign_keys = OFF;`); err != nil {
+		return nil, err
+	}
+	for _, name := range files {
+		raw, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			return nil, err
+		}
+		if _, err := db.Exec(string(raw)); err != nil {
+			return nil, fmt.Errorf("apply %s: %w", name, err)
+		}
+	}
+	return dbParityInventory(db)
+}
+
+func dbParitySQLiteFixtureInventory(rootDir string) (map[string][]string, error) {
+	raw, err := os.ReadFile(filepath.Join(rootDir, "db", "spec-check", "sqlite_schema.sql"))
+	if err != nil {
+		return nil, fmt.Errorf("read sqlite_schema.sql: %w", err)
+	}
+	db, err := dbParityOpenSQLite()
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+	if _, err := db.Exec(string(raw)); err != nil {
+		return nil, fmt.Errorf("execute sqlite_schema.sql: %w", err)
+	}
+	return dbParityInventory(db)
+}
+
+func dbParityInventory(db *sql.DB) (map[string][]string, error) {
+	out := map[string][]string{}
+	rows, err := db.Query(`SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name <> 'schema_migrations' ORDER BY name`)
+	if err != nil {
+		return nil, err
+	}
+	var tables []string
+	for rows.Next() {
+		var n string
+		if err := rows.Scan(&n); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		tables = append(tables, n)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for _, tbl := range tables {
+		crows, err := db.Query(`PRAGMA table_info("` + tbl + `")`)
+		if err != nil {
+			return nil, err
+		}
+		var cols []string
+		for crows.Next() {
+			var cid, notNull, pk int
+			var name, typ string
+			var dflt sql.NullString
+			if err := crows.Scan(&cid, &name, &typ, &notNull, &dflt, &pk); err != nil {
+				crows.Close()
+				return nil, err
+			}
+			cols = append(cols, name)
+		}
+		crows.Close()
+		if err := crows.Err(); err != nil {
+			return nil, err
+		}
+		out[tbl] = cols
+	}
+	return out, nil
+}
+
+func dbParityIsPartitionChild(name string) bool {
+	if strings.HasSuffix(name, "_default") {
+		return true
+	}
+	if len(name) > 8 {
+		suffix := name[len(name)-8:]
+		if suffix[0] == '_' && suffix[5] == '_' {
+			isDigits := func(s string) bool {
+				for _, c := range s {
+					if c < '0' || c > '9' {
+						return false
+					}
+				}
+				return true
+			}
+			return isDigits(suffix[1:5]) && isDigits(suffix[6:8])
+		}
+	}
+	return false
+}
+
+// parseDBParityPGColumns extracts ordered column names per base table from
+// CREATE TABLE tanpopo.<name> blocks in the PostgreSQL spec-check fixture.
+func parseDBParityPGColumns(pgSQL string) map[string][]string {
+	out := map[string][]string{}
+	const marker = "CREATE TABLE tanpopo."
+	for idx := 0; idx < len(pgSQL); {
+		m := strings.Index(pgSQL[idx:], marker)
+		if m < 0 {
+			break
+		}
+		start := idx + m
+		rest := pgSQL[start:]
+		after := rest[len(marker):]
+		nameEnd := len(after)
+		for i, c := range after {
+			if c == ' ' || c == '(' || c == '\n' || c == '\t' {
+				nameEnd = i
+				break
+			}
+		}
+		name := after[:nameEnd]
+		open := strings.Index(rest, "(")
+		if dbParityIsPartitionChild(name) || open < 0 {
+			idx = start + len(marker) + len(name)
+			continue
+		}
+		body, consumed := dbParityBalancedBody(rest[open:])
+		if consumed < 0 {
+			break
+		}
+		var cols []string
+		for _, part := range dbParitySplitTopLevelCommas(body) {
+			fields := strings.Fields(strings.TrimSpace(part))
+			if len(fields) == 0 {
+				continue
+			}
+			head := strings.Trim(fields[0], `"`)
+			switch strings.ToUpper(head) {
+			case "PRIMARY", "UNIQUE", "CHECK", "CONSTRAINT", "FOREIGN", "EXCLUDE", "LIKE":
+				continue
+			}
+			cols = append(cols, head)
+		}
+		out[name] = cols
+		idx = start + open + consumed
+	}
+	return out
+}
+
+func dbParityBalancedBody(s string) (string, int) {
+	depth := 0
+	inString := false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if inString {
+			if c == '\'' {
+				inString = false
+			}
+			continue
+		}
+		switch c {
+		case '\'':
+			inString = true
+		case '(':
+			depth++
+		case ')':
+			depth--
+			if depth == 0 {
+				return s[1:i], i + 1
+			}
+		}
+	}
+	return "", -1
+}
+
+func dbParitySplitTopLevelCommas(body string) []string {
+	var parts []string
+	depth := 0
+	inString := false
+	start := 0
+	for i := 0; i < len(body); i++ {
+		c := body[i]
+		if inString {
+			if c == '\'' {
+				inString = false
+			}
+			continue
+		}
+		switch c {
+		case '\'':
+			inString = true
+		case '(':
+			depth++
+		case ')':
+			depth--
+		case ',':
+			if depth == 0 {
+				parts = append(parts, body[start:i])
+				start = i + 1
+			}
+		}
+	}
+	if strings.TrimSpace(body[start:]) != "" {
+		parts = append(parts, body[start:])
+	}
+	return parts
 }

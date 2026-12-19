@@ -25,6 +25,34 @@ builds:
     ldflags:
       - -s -w -X main.version={{ .Version }} -X main.commit={{ .Commit }} -X main.date={{ .Date }}{{- with index .Env "TANPOPO_RELEASE_ROOT_PUBKEYS" }} -X github.com/nguywnben/tanpopo/internal/extension/builtin.ReleaseRootPublicKeysHex={{ . }}{{- end }}
     mod_timestamp: '{{ .CommitTimestamp }}'
+  # Optional pure-Go FIPS profile (TP-IMP-0057, ADR-CAND-16 §4.4):
+  # separate named target, never a silent replacement of the default
+  # artifact above (which is byte-unaffected: the self-test compiles
+  # only under the tanpopo_fips tag). The tagged init refuses to serve
+  # unless crypto/fips140 (GOFIPS140=v1.0.0) passes its probe.
+  - id: tanpopo-fips
+    main: ./cmd/tanpopo
+    binary: tanpopo-fips
+    env:
+      - CGO_ENABLED=0
+      - GOFIPS140=v1.0.0
+    tags:
+      - tanpopo_fips
+    goos:
+      - linux
+      - darwin
+      - windows
+    goarch:
+      - amd64
+      - arm64
+    ignore:
+      - goos: windows
+        goarch: arm64
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X main.version={{ .Version }} -X main.commit={{ .Commit }} -X main.date={{ .Date }}{{- with index .Env "TANPOPO_RELEASE_ROOT_PUBKEYS" }} -X github.com/nguywnben/tanpopo/internal/extension/builtin.ReleaseRootPublicKeysHex={{ . }}{{- end }}
+    mod_timestamp: '{{ .CommitTimestamp }}'
 
 archives:
   - id: tanpopo-archive
@@ -37,6 +65,19 @@ archives:
         formats:
           - zip
     name_template: '{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}'
+    files:
+      - LICENSE
+      - README.md
+  - id: tanpopo-fips-archive
+    builds:
+      - tanpopo-fips
+    formats:
+      - tar.gz
+    format_overrides:
+      - goos: windows
+        formats:
+          - zip
+    name_template: '{{ .ProjectName }}-fips_{{ .Version }}_{{ .Os }}_{{ .Arch }}'
     files:
       - LICENSE
       - README.md

@@ -1,0 +1,51 @@
+{
+  "schema": "tanpopo/teep05-unit-state-v2",
+  "oracle_planning_sha": "57b20aaa57233522eea63be796d2314323629c66",
+  "unit_id": "TP-IMP-0087",
+  "wave": "W3",
+  "title": "Host-Rendered Declarative Extension UI Engine (tanpopo.ui.v1: 7 Slots, 14 Semantic Nodes, Turing-Incomplete RestrictedJsonPath Prototype-Pollution Fence, Strict CSP & ExtensionErrorBoundary — ADR-CAND-15)",
+  "authorized_scope": true,
+  "authorized_by_dec": "DEC-105",
+  "owner_role": "Frontend Engineer",
+  "owner_agent_id": "9ae32403-0ea6-46f1-862d-3f00c946a103",
+  "secondary_roles": [
+    "Software Engineer"
+  ],
+  "size": "L",
+  "review_tier": "REQUIRES_STRONG_REVIEW",
+  "effective_review_tier": "REQUIRES_STRONG_REVIEW",
+  "required_review_roles": [
+    "Code Reviewer",
+    "Security Auditor"
+  ],
+  "is_wave_exit_gate": false,
+  "dependencies": [
+    "TP-IMP-0085"
+  ],
+  "lifecycle_state": "AUTHORIZED_BLOCKED_ON_DEPS",
+  "attempt": 0,
+  "multica_issue_key": null,
+  "multica_issue_id": null,
+  "slice_branch": null,
+  "slice_pr_number": null,
+  "starting_checkpoint_sha": null,
+  "implementation_sha": null,
+  "qualified_sha": null,
+  "implementer_agent_id": null,
+  "writer_grant_id": null,
+  "verification_status": "NOT_STARTED",
+  "verification_evidence": [],
+  "independent_review_ids": [],
+  "path_refinements": [],
+  "migration_refinements": [],
+  "blocker_or_failure": null,
+  "acceptance_authority": null,
+  "accepted_by_role": null,
+  "accepted_comment_id": null,
+  "founder_final_acceptance": false,
+  "w6_production_runtime_certified": false,
+  "feature_count": 1,
+  "ac_count": 3,
+  "ctv_count": 2,
+  "obligation_count": 0
+}

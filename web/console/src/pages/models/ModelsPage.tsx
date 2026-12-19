@@ -12,9 +12,9 @@ import {
 } from '../../api/catalogClient';
 import type {components} from '../../api/generated';
 import {translateRuntime, useI18n} from '../../i18n/I18nProvider';
-import {DataTable} from '../../ui/DataTable';
-import {MultiSelectField} from '../../ui/MultiSelectField';
-import {ConfirmDialog, Drawer} from '../../ui/Overlays';
+import {DataTable} from '../../ui/primitives/DataTable';
+import {MultiSelectField} from '../../ui/primitives/MultiSelectField';
+import {ConfirmDialog, Drawer} from '../../ui/primitives/Overlays';
 import {
   Banner,
   Button,

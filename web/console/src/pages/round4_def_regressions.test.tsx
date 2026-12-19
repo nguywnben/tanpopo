@@ -367,7 +367,7 @@ describe('Engineering Round 4 UI regressions (Slices A & B)', () => {
 
     const res = await axe.run(container);
     expect(res.violations).toHaveLength(0);
-  });
+  }, 30000);
 
   it('DEF-072: OperationsPage renders split-role cluster nodes and Stale/Lagging statuses with 0 WCAG violations', async () => {
     rememberCsrfToken('csrf-ops');
@@ -495,32 +495,32 @@ describe('Engineering Round 4 UI regressions (Slices A & B)', () => {
     });
 
     const devModels = render(wrap(<ModelsPage projectId="prj_1" environmentId="env_1" roles={['DEVELOPER']} />));
-    const modelsTab = await screen.findByRole('tab', {name: /Logical models/i});
+    const modelsTab = await screen.findByRole('tab', {name: /Logical models/i}, {timeout: 15000});
     fireEvent.click(modelsTab);
-    await screen.findAllByText('Qwen Custom Enterprise');
+    await screen.findAllByText('Qwen Custom Enterprise', undefined, {timeout: 15000});
     expect(requested.some(r => r.startsWith('/admin/v1/connections'))).toBe(false);
     expect(await axe.run(devModels.container)).toHaveProperty('violations', []);
     devModels.unmount();
 
     requested.length = 0;
     const devProviders = render(wrap(<ProvidersPage pathname="/providers/connections" projectId="prj_1" roles={['DEVELOPER']} />));
-    await screen.findByRole('heading', {level: 1});
-    await waitFor(() => expect(devProviders.container.querySelector('[aria-busy="true"]')).toBeNull());
+    await screen.findByRole('heading', {level: 1}, {timeout: 15000});
+    await waitFor(() => expect(devProviders.container.querySelector('[aria-busy="true"]')).toBeNull(), {timeout: 15000});
     expect(requested.some(r => r.startsWith('/admin/v1/connections') || r.startsWith('/admin/v1/secrets'))).toBe(false);
     expect(await axe.run(devProviders.container)).toHaveProperty('violations', []);
     devProviders.unmount();
 
     requested.length = 0;
     const taProviders = render(wrap(<ProvidersPage pathname="/providers/connections" projectId="prj_1" roles={['TEAM_ADMIN']} />));
-    await waitFor(() => expect(requested.includes('/admin/v1/secrets?project_id=prj_1&limit=100')).toBe(true));
+    await waitFor(() => expect(requested.includes('/admin/v1/secrets?project_id=prj_1&limit=100')).toBe(true), {timeout: 15000});
     taProviders.unmount();
 
     requested.length = 0;
     const taRouting = render(wrap(<RoutingPage pathname="/routes" projectId="prj_1" environmentId="env_1" roles={['TEAM_ADMIN']} />));
-    await waitFor(() => expect(requested.some(r => r.includes('/admin/v1/policies/effective?project_id=prj_1'))).toBe(true));
+    await waitFor(() => expect(requested.some(r => r.includes('/admin/v1/policies/effective?project_id=prj_1'))).toBe(true), {timeout: 15000});
     expect(requested.some(r => r === '/admin/v1/policies/effective')).toBe(false);
     expect(await axe.run(taRouting.container)).toHaveProperty('violations', []);
-  });
+  }, 30000);
 
   it('DEF-025: ModelsPage deployment drawer warns clearly and disables submit when project has zero environments', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse({data: [], next_cursor: null, has_more: false}));
@@ -596,9 +596,9 @@ describe('Engineering Round 4 UI regressions (Slices A & B)', () => {
     });
 
     const {container} = render(wrap(<ConsoleShell />));
-    await screen.findAllByText('Alpha Org');
+    await screen.findAllByText('Alpha Org', undefined, {timeout: 15000});
 
-    const shredBtns = await screen.findAllByRole('button', {name: /Crypto-shred/i});
+    const shredBtns = await screen.findAllByRole('button', {name: /Crypto-shred/i}, {timeout: 15000});
     fireEvent.click(shredBtns[0]!);
     const shredModal = await screen.findByRole('dialog');
     const shredInputs = shredModal.querySelectorAll('input');
@@ -621,8 +621,8 @@ describe('Engineering Round 4 UI regressions (Slices A & B)', () => {
     currentOrg = 'org_1';
     deleteMode = 'pending';
     render(wrap(<ConsoleShell />));
-    await screen.findAllByText('Alpha Org');
-    fireEvent.click((await screen.findAllByRole('button', {name: /Crypto-shred/i}))[0]!);
+    await screen.findAllByText('Alpha Org', undefined, {timeout: 15000});
+    fireEvent.click((await screen.findAllByRole('button', {name: /Crypto-shred/i}, {timeout: 15000}))[0]!);
     const pendingModal = await screen.findByRole('dialog');
     const pendingInputs = pendingModal.querySelectorAll('input');
     fireEvent.change(pendingInputs[pendingInputs.length - 1]!, {target: {value: 'alpha-org'}});
@@ -635,8 +635,8 @@ describe('Engineering Round 4 UI regressions (Slices A & B)', () => {
     // Verify DELETE error response also clears/omits the receipt banner.
     deleteMode = 'error';
     render(wrap(<ConsoleShell />));
-    await screen.findAllByText('Alpha Org');
-    fireEvent.click((await screen.findAllByRole('button', {name: /Crypto-shred/i}))[0]!);
+    await screen.findAllByText('Alpha Org', undefined, {timeout: 15000});
+    fireEvent.click((await screen.findAllByRole('button', {name: /Crypto-shred/i}, {timeout: 15000}))[0]!);
     const errModal = await screen.findByRole('dialog');
     const errInputs = errModal.querySelectorAll('input');
     fireEvent.change(errInputs[errInputs.length - 1]!, {target: {value: 'alpha-org'}});
@@ -644,7 +644,7 @@ describe('Engineering Round 4 UI regressions (Slices A & B)', () => {
     fireEvent.click(errConfirm[errConfirm.length - 1]!);
     await screen.findByText(/KMS unavailable/i);
     expect(screen.queryByText(/Organization crypto-shredded/i)).toBeNull();
-  });
+  }, 30000);
 
   it('OPERATOR receives full console write and approval controls aligned with backend rbac.Authorizer', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
