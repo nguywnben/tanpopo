@@ -118,6 +118,62 @@
       "paths": [
         "internal/admin/http/server_test.go"
       ]
+    },
+    {
+      "unit_id": "TP-IMP-0060",
+      "approved_by": "Tech Lead",
+      "reason": "Migration file claimed by migration_refinements (SCIM groups storage); path attribution requires the explicit path entry (precedent TP-IMP-0059 0017/0018).",
+      "paths": [
+        "db/migrations/sqlite/0037_scim_groups.sql"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0060",
+      "approved_by": "Tech Lead",
+      "reason": "Migration file claimed by migration_refinements (PostgreSQL mirror of SQLite 0037); explicit path entry per TP-IMP-0059 precedent.",
+      "paths": [
+        "db/migrations/postgres/0019_scim_groups.sql"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0060",
+      "approved_by": "Tech Lead",
+      "reason": "Migration file claimed by migration_refinements (idp_federations.metadata_url); explicit path entry per TP-IMP-0059 precedent.",
+      "paths": [
+        "db/migrations/sqlite/0038_idp_federation_metadata_url.sql"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0060",
+      "approved_by": "Tech Lead",
+      "reason": "Migration file claimed by migration_refinements (PostgreSQL mirror of SQLite 0038); explicit path entry per TP-IMP-0059 precedent.",
+      "paths": [
+        "db/migrations/postgres/0020_idp_federation_metadata_url.sql"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0060",
+      "approved_by": "Tech Lead",
+      "reason": "SCIM 2.0 handlers are a new file in internal/admin/http; the target owns iam_handlers.go/policies.go/server.go only, so the new SCIM handler file is claimed here (precedent TP-IMP-0059 new handler files).",
+      "paths": [
+        "internal/admin/http/scim_handlers.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0060",
+      "approved_by": "Tech Lead",
+      "reason": "Federation handler E2E tests live beside the new handlers in internal/admin/http; claimed here (precedent TP-IMP-0059 iam_handlers_test.go).",
+      "paths": [
+        "internal/admin/http/federation_handlers_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0060",
+      "approved_by": "Tech Lead",
+      "reason": "Embedded OpenAPI bundle regenerated from openapi/admin-v1.yaml (diagnostics drift gate); internal/admin/http/openapi-v1.json is outside the target file list (precedent TP-IMP-0059).",
+      "paths": [
+        "internal/admin/http/openapi-v1.json"
+      ]
     }
   ],
   "migration_refinements": [
