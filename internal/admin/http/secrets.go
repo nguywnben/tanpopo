@@ -15,6 +15,7 @@ import (
 	"github.com/nguywnben/tanpopo/internal/config/snapshot"
 	"github.com/nguywnben/tanpopo/internal/iam/rbac"
 	"github.com/nguywnben/tanpopo/internal/pkg/idgen"
+	"github.com/nguywnben/tanpopo/internal/security/broker"
 	"github.com/nguywnben/tanpopo/internal/security/vault"
 	"github.com/nguywnben/tanpopo/internal/storage/port"
 )
@@ -243,6 +244,14 @@ func (s *Server) handleCreateSecret(w http.ResponseWriter, r *http.Request) {
 	if !validKind {
 		writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "invalid secret_kind", false, nil)
 		return
+	}
+	// TP-IMP-0061 / AC-013-03: unpaired mTLS material is rejected at write
+	// time, before anything is persisted.
+	if kind == vault.SecretKindMTLSClientCert {
+		if _, _, perr := broker.ParseMTLSClientCert([]byte(req.SecretValue)); perr != nil {
+			writeErrorEnvelope(w, r, http.StatusBadRequest, "mtls_client_cert_invalid", "invalid_request_error", "MTLS_CLIENT_CERT secret must contain a matching certificate and private key pair", false, nil)
+			return
+		}
 	}
 	if s.vault == nil {
 		writeErrorEnvelope(w, r, http.StatusServiceUnavailable, "vault_unavailable", "upstream_error", "credential vault is not configured", true, nil)

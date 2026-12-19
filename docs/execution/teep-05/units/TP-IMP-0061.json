@@ -22,26 +22,97 @@
   "dependencies": [
     "TP-IMP-0060"
   ],
-  "lifecycle_state": "AUTHORIZED_BLOCKED_ON_DEPS",
-  "attempt": 0,
-  "multica_issue_key": null,
-  "multica_issue_id": null,
-  "slice_branch": null,
-  "slice_pr_number": null,
-  "starting_checkpoint_sha": null,
-  "implementation_sha": null,
-  "qualified_sha": null,
-  "implementer_agent_id": null,
+  "lifecycle_state": "TECHNICALLY_ACCEPTED_DELEGATED",
+  "attempt": 1,
+  "multica_issue_key": "PAND-99",
+  "multica_issue_id": "01a2735e-ad2f-7893-ae99-8ae76b61b51f",
+  "slice_branch": "pand-tp-imp-0061",
+  "slice_pr_number": 71,
+  "starting_checkpoint_sha": "59cba7228be209534fe802c956b96eb310076948",
+  "implementation_sha": "6efb832467c6a38590ed2a58b2d009de861c1e65",
+  "qualified_sha": "6efb832467c6a38590ed2a58b2d009de861c1e65",
+  "implementer_agent_id": "4e5d6e08-6e28-4c49-b17a-c10a8b58fb96",
   "writer_grant_id": null,
-  "verification_status": "NOT_STARTED",
-  "verification_evidence": [],
-  "independent_review_ids": [],
-  "path_refinements": [],
+  "verification_status": "PASS",
+  "verification_evidence": [
+    {
+      "kind": "QA_VERIFICATION",
+      "verdict": "PASS",
+      "reviewed_sha": "6efb832467c6a38590ed2a58b2d009de861c1e65",
+      "reviewer_agent_id": "68a835d6-e39f-4869-8190-bf9146aea8a0",
+      "multica_issue_key": "PAND-99",
+      "multica_comment_id": "01a28faf-4c90-7765-bb4b-0a064de0984e",
+      "verdict_sha256": "95d53594dd2971c1434af669149be9a31323fa82339f40999d56ed79f63af428"
+    }
+  ],
+  "independent_review_ids": [
+    "REV-TP-IMP-0061-CR",
+    "REV-TP-IMP-0061-SA"
+  ],
+  "path_refinements": [
+    {
+      "unit_id": "TP-IMP-0061",
+      "paths": [
+        "internal/admin/http/connections.go",
+        "internal/admin/http/tpimp0061_test.go"
+      ],
+      "approved_by": "Tech Lead",
+      "reason": "Two-phase probe wiring, auth_mode on create/update, ambient-WIF 403 mapping, and residency error mapping live in the existing connection handlers; spec-owned connection_handlers.go holds the new phase logic. Test sibling covers the probe/write-guard handler tests."
+    },
+    {
+      "unit_id": "TP-IMP-0061",
+      "paths": [
+        "internal/admin/http/secrets.go"
+      ],
+      "approved_by": "Tech Lead",
+      "reason": "AC-013-03 requires unpaired mTLS material rejected with HTTP 400 at POST /admin/v1/secrets write time."
+    },
+    {
+      "unit_id": "TP-IMP-0061",
+      "paths": [
+        "internal/telemetry/otel/metrics.go"
+      ],
+      "approved_by": "Tech Lead",
+      "reason": "RR-022/FND-016 canonical counter tanpopo_egress_ssrf_rejected_total{stage} must be registered in the metrics registry."
+    },
+    {
+      "unit_id": "TP-IMP-0061",
+      "paths": [
+        "cmd/tanpopo/serve.go"
+      ],
+      "approved_by": "Tech Lead",
+      "reason": "Composition-root wiring of egress.OnSSRFRejection to the metrics registry hook."
+    },
+    {
+      "unit_id": "TP-IMP-0061",
+      "paths": [
+        "internal/admin/http/openapi-v1.json"
+      ],
+      "approved_by": "Tech Lead",
+      "reason": "Regenerated embedded OpenAPI bundle required by the owned openapi/admin-v1.yaml contract change (TestEmbeddedOpenAPIJSONMatchesYAML)."
+    },
+    {
+      "unit_id": "TP-IMP-0061",
+      "paths": [
+        "cmd/tanpopo/builtin_onboarding_test.go"
+      ],
+      "approved_by": "Tech Lead",
+      "reason": "QA blocking finding on f5caf60c: marketplace-count assertions must track the 9 new official adapters shipped by this unit (CatalogSlugs 8 -> 17)."
+    },
+    {
+      "unit_id": "TP-IMP-0061",
+      "paths": [
+        "web/console/src/api/catalogClient.ts"
+      ],
+      "approved_by": "Tech Lead",
+      "reason": "testConnection phase parameter for the owned two-phase probe contract (openapi/admin-v1.yaml owned target)."
+    }
+  ],
   "migration_refinements": [],
   "blocker_or_failure": null,
-  "acceptance_authority": null,
-  "accepted_by_role": null,
-  "accepted_comment_id": null,
+  "acceptance_authority": "DELEGATED_ENGINEERING_TEAM_DEC_105",
+  "accepted_by_role": "Tech Lead",
+  "accepted_comment_id": "01a28fac-58d0-794d-a95a-e492b74e844f",
   "founder_final_acceptance": false,
   "w6_production_runtime_certified": false,
   "feature_count": 4,

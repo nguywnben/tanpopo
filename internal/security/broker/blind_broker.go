@@ -19,6 +19,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
@@ -100,11 +101,13 @@ const (
 	TargetBasic          TargetLocation = "BASIC"
 	TargetQueryParam     TargetLocation = "QUERY_PARAM"
 	TargetHostCryptoSign TargetLocation = "HOST_CRYPTO_SIGN"
+	TargetMTLSHandshake  TargetLocation = "MTLS_HANDSHAKE"
 )
 
 const (
 	InjectModeHostBlind      = "HOST_BLIND_INJECT"
 	InjectModeHostCryptoSign = "HOST_CRYPTO_SIGN"
+	InjectModeMTLSHandshake  = "MTLS_HANDSHAKE"
 )
 
 func allowsInjectionMode(mode string, target TargetLocation) bool {
@@ -115,6 +118,8 @@ func allowsInjectionMode(mode string, target TargetLocation) bool {
 		return target == TargetBearer || target == TargetHeader || target == TargetBasic || target == TargetQueryParam
 	case InjectModeHostCryptoSign:
 		return target == TargetHostCryptoSign
+	case InjectModeMTLSHandshake:
+		return target == TargetMTLSHandshake
 	default:
 		return false
 	}
@@ -174,6 +179,21 @@ type ResolvedSlot struct {
 	AllowedPorts   []int
 	RequireTLS     bool
 	Timeout        time.Duration
+	// DataRegion, AdapterSlug and AuthMode are host-authoritative connection
+	// facts (TP-IMP-0061) used for residency fencing; empty when a resolver
+	// predates this contract, in which case residency rules do not fire.
+	DataRegion  string
+	AdapterSlug string
+	AuthMode    string
+	// WorkloadIdentity fields are host-authoritative federation parameters
+	// resolved from control-plane connection config for
+	// WORKLOAD_IDENTITY connections (M-2). Empty for stored-secret modes.
+	WorkloadIdentityMode string
+	RoleARN              string
+	TenantID             string
+	ClientID             string
+	Scopes               []string
+	TokenAudience        string
 }
 
 // CredentialBindingResolver abstracts control-plane slot lookup (decoupled from TP-IMP-0011/0012 tables).
@@ -225,6 +245,28 @@ type Config struct {
 	EpochProvider func() int64
 	// PoolMaxEntries bounds pooled transports (LRU eviction). <=0 uses 128.
 	PoolMaxEntries int
+	// WorkloadIdentityExchanger, when non-nil, performs keyless federation
+	// exchanges for WORKLOAD_IDENTITY connections at dispatch time (M-2).
+	// When nil but AmbientTokenSource is set, an exchanger is constructed.
+	WorkloadIdentityExchanger *WorkloadIdentityExchanger
+	// AmbientTokenSource yields the ambient workload OIDC JWT for federation
+	// exchanges. Required for WORKLOAD_IDENTITY dispatch when no
+	// AmbientTokenFilePath is set; nil (with no file) fails closed.
+	AmbientTokenSource AmbientOIDCTokenSource
+	// AmbientTokenFilePath optionally points at the ambient workload token
+	// file read through the guarded reader (absolute path, operator roots,
+	// regular-file and size checks). Takes precedence over
+	// AmbientTokenSource when set.
+	AmbientTokenFilePath string
+	// WorkloadIdentityTokenRoots are the operator-managed STS token roots the
+	// exchanger must honor (for example sts.amazonaws.com root CAs / GCP STS
+	// audience roots). Empty fails closed for federation modes that require
+	// roots (AWS IRSA, GCP WIF).
+	WorkloadIdentityTokenRoots []string
+	// EntraTokenEndpoint optionally overrides the pinned Entra token
+	// endpoint at deployment level; honored only when the exact URL is on
+	// the TANPOPO_ENTRA_ALLOWED_TOKEN_ENDPOINTS operator allowlist.
+	EntraTokenEndpoint string
 }
 
 // EgressRequest represents an adapter-produced intermediate HTTP request carrying zero
@@ -291,6 +333,11 @@ type BlindHostCredentialBroker struct {
 	poolMaxEntries            int
 	poolMu                    sync.Mutex
 	pool                      map[poolKey]*poolEntry
+	workloadExchanger         *WorkloadIdentityExchanger
+	ambientTokenSource        AmbientOIDCTokenSource
+	ambientTokenFilePath      string
+	wiTokenRoots              []string
+	entraEndpoint             string
 }
 
 // NewBlindBroker constructs a BlindHostCredentialBroker, failing closed on missing dependencies.
@@ -330,6 +377,12 @@ func NewBlindBroker(cfg Config) (*BlindHostCredentialBroker, error) {
 	if defTimeout > maxTimeout {
 		defTimeout = maxTimeout
 	}
+	wiExchanger := cfg.WorkloadIdentityExchanger
+	if wiExchanger == nil && (cfg.AmbientTokenSource != nil || cfg.AmbientTokenFilePath != "") {
+		wiExchanger = NewWorkloadIdentityExchanger(func() time.Time {
+			return time.UnixMilli(nowFn()).UTC()
+		})
+	}
 	return &BlindHostCredentialBroker{
 		resolver:                  cfg.Resolver,
 		policyResolver:            policyResolver,
@@ -349,6 +402,11 @@ func NewBlindBroker(cfg Config) (*BlindHostCredentialBroker, error) {
 		epochProvider:             cfg.EpochProvider,
 		poolMaxEntries:            cfg.PoolMaxEntries,
 		pool:                      make(map[poolKey]*poolEntry),
+		workloadExchanger:         wiExchanger,
+		ambientTokenSource:        cfg.AmbientTokenSource,
+		ambientTokenFilePath:      cfg.AmbientTokenFilePath,
+		wiTokenRoots:              append([]string(nil), cfg.WorkloadIdentityTokenRoots...),
+		entraEndpoint:             cfg.EntraTokenEndpoint,
 	}, nil
 }
 
@@ -668,6 +726,8 @@ func (b *BlindHostCredentialBroker) sendOutbound(ctx context.Context, req Egress
 				AllowedCIDRs:   slot.AllowedCIDRs,
 				AllowedPorts:   slot.AllowedPorts,
 				RequireTLS:     slot.RequireTLS,
+				DataRegion:     slot.DataRegion,
+				AdapterSlug:    slot.AdapterSlug,
 			}
 			if _, verr := pol.ValidateTargetURL(rawURL); verr != nil {
 				b.recordAudit(ctx, req, "broker.egress_host_denied", map[string]any{
@@ -728,6 +788,18 @@ func (b *BlindHostCredentialBroker) sendOutbound(ctx context.Context, req Egress
 		return nil, err
 	}
 
+	// Residency fence (TP-IMP-0061 / AC-009-02): reject before any credential
+	// unsealing or socket activity when the model target crosses the
+	// connection's host-authoritative data-region fence.
+	if rerr := enforceResidency(mergedPolicy.DataRegion, parsedURL, req.BodyBytes); rerr != nil {
+		b.recordAudit(ctx, req, "broker.residency_violation_denied", map[string]any{
+			"target_host": parsedURL.Host,
+			"data_region": mergedPolicy.DataRegion,
+			"reason":      rerr.Error(),
+		})
+		return nil, rerr
+	}
+
 	// Copy URL before mutating query params cleanly.
 	outURL := *parsedURL
 	var bodyReader io.Reader
@@ -744,6 +816,7 @@ func (b *BlindHostCredentialBroker) sendOutbound(ctx context.Context, req Egress
 	for k, v := range req.SafeHeaders {
 		httpReq.Header.Set(strings.TrimSpace(k), v)
 	}
+	applyPrefixAffinity(req.OrgID, req, httpReq)
 
 	// 3. Unseal capability-protected secrets, re-verify Vault bound_audience, inject into wire buffers,
 	// capture transient scrubber variants, and immediately zeroize unsealed secret memory.
@@ -752,7 +825,18 @@ func (b *BlindHostCredentialBroker) sendOutbound(ctx context.Context, req Egress
 	dispatch.scrubber = scrubber
 
 	injectedSensitiveHeaders := make([]string, 0, len(plans))
+	// mTLS client certificate selected during injection (TP-IMP-0061):
+	// MTLS_CLIENT_CERT secrets bind to the TLS handshake, never to a header.
+	var mtlsCert *tls.Certificate
+	var mtlsFingerprint string
 	for _, item := range plans {
+		if item.slot != nil && item.slot.AuthMode == "WORKLOAD_IDENTITY" {
+			// M-2: keyless federation at dispatch; never unseals a stored secret.
+			if werr := b.injectWorkloadIdentityCredential(ctx, req, httpReq, item, parsedURL, scrubber); werr != nil {
+				return nil, werr
+			}
+			continue
+		}
 		if strings.TrimSpace(item.slot.SecretID) == "" {
 			return nil, fmt.Errorf("%w: resolved slot %q missing secret_id", ErrInvalidEgressRequest, item.inj.SecretSlotName)
 		}
@@ -821,6 +905,33 @@ func (b *BlindHostCredentialBroker) sendOutbound(ctx context.Context, req Egress
 			}
 			scrubber.addSecret(unsealed.Plaintext)
 			scrubber.addSecret(injectionValue)
+			if unsealed.SecretKind == vault.SecretKindMTLSClientCert && item.inj.Location != TargetMTLSHandshake && item.slot.InjectMode != InjectModeMTLSHandshake {
+				// Explicit mismatch (SA residual): MTLS material must never be
+				// silently converted into a header/query credential.
+				return &egress.Error{
+					HTTPStatus: http.StatusBadRequest,
+					Code:       "mtls_injection_mismatch",
+					Message:    "MTLS_CLIENT_CERT secret requires an MTLS_HANDSHAKE injection location",
+					Err:        ErrInvalidMTLSClientCert,
+				}
+			}
+			if unsealed.SecretKind == vault.SecretKindMTLSClientCert {
+				cert, fp, perr := ParseMTLSClientCert(unsealed.Plaintext)
+				if perr != nil {
+					return mtlsEgressError(perr)
+				}
+				mtlsCert = &cert
+				mtlsFingerprint = fp
+				if err := b.recordAudit(ctx, req, "broker.credential_egress_authorized", map[string]any{
+					"slot_name":      item.inj.SecretSlotName,
+					"target_host":    httpReq.URL.Host,
+					"location":       string(TargetMTLSHandshake),
+					"secret_version": unsealed.Version,
+				}); err != nil {
+					return fmt.Errorf("broker: audit credential unseal: %w", err)
+				}
+				return nil
+			}
 			hdrName, aerr := applyCredentialInjection(httpReq, item.inj, injectionValue, scrubber, time.UnixMilli(b.nowMs()).UTC())
 			if aerr != nil {
 				return aerr
@@ -875,8 +986,8 @@ func (b *BlindHostCredentialBroker) sendOutbound(ctx context.Context, req Egress
 	// instead of building a DisableKeepAlives transport per call. The
 	// pre-dispatch reverify above still runs per request; dial-time
 	// reauthorization runs through pooledDialHook for fresh sockets.
-	poolKey := b.poolKeyFor(req, mergedPolicy, plans, timeout, streaming)
-	client, err := b.acquirePooledClient(poolKey, mergedPolicy, timeout, streaming)
+	poolKey := b.poolKeyFor(req, mergedPolicy, plans, timeout, streaming, mtlsFingerprint)
+	client, err := b.acquirePooledClient(poolKey, mergedPolicy, timeout, streaming, mtlsCert)
 	if err != nil {
 		return nil, scrubber.sanitizeError(err)
 	}
@@ -950,6 +1061,8 @@ func (b *BlindHostCredentialBroker) reverifyAuthorizationBeforeDispatch(
 				AllowedCIDRs:   slot.AllowedCIDRs,
 				AllowedPorts:   slot.AllowedPorts,
 				RequireTLS:     slot.RequireTLS,
+				DataRegion:     slot.DataRegion,
+				AdapterSlug:    slot.AdapterSlug,
 			}
 			if _, verr := pol.ValidateTargetURL(rawURL); verr != nil {
 				return verr
@@ -990,6 +1103,9 @@ func (b *BlindHostCredentialBroker) reverifyAuthorizationBeforeDispatch(
 	}
 	if _, verr := mergedPolicy.ValidateTargetURL(rawURL); verr != nil {
 		return verr
+	}
+	if rerr := enforceResidency(mergedPolicy.DataRegion, parsedURL, req.BodyBytes); rerr != nil {
+		return rerr
 	}
 	if strings.TrimSpace(dialAddr) != "" {
 		if cerr := verifyConnectSocketAddr(mergedPolicy, parsedURL, dialAddr); cerr != nil {
@@ -1163,6 +1279,10 @@ func validateOutboundHeadersAndInjections(safeHeaders map[string]string, injecti
 		if (inj.Location == TargetBearer || inj.Location == TargetBasic) && field == "" {
 			field = "Authorization"
 		}
+		if field == "" && inj.Location == TargetMTLSHandshake {
+			// mTLS handshake injection binds to the TLS transport, not a header.
+			field = "mtls_handshake"
+		}
 		if field == "" {
 			return &Error{
 				HTTPStatus: http.StatusBadRequest,
@@ -1211,6 +1331,19 @@ func validateOutboundHeadersAndInjections(safeHeaders map[string]string, injecti
 				return cerr
 			}
 			seenHeaderFields[lk] = true
+		case TargetMTLSHandshake:
+			// Binds to the TLS transport (client certificate); no header or
+			// query material is emitted. Secret kind is re-verified at
+			// unseal time before the certificate is presented.
+			if seenHeaderFields["mtls_handshake"] {
+				return &Error{
+					HTTPStatus: http.StatusBadRequest,
+					Code:       "duplicate_credential_header",
+					Message:    "duplicate mTLS handshake injection",
+					Err:        ErrInvalidEgressRequest,
+				}
+			}
+			seenHeaderFields["mtls_handshake"] = true
 		case TargetQueryParam:
 			if strings.ContainsAny(field, "=&?# \t") || field != inj.FieldName {
 				return &Error{
@@ -1544,6 +1677,22 @@ func intersectPolicies(policies []egress.Policy) (egress.Policy, error) {
 	var sensHeaders []string
 
 	for _, p := range policies {
+		// R2: conflicting non-empty residency facets fail closed instead of
+		// silently keeping the first (intersection semantics).
+		if p.DataRegion != "" {
+			if merged.DataRegion == "" {
+				merged.DataRegion = p.DataRegion
+			} else if !strings.EqualFold(strings.TrimSpace(merged.DataRegion), strings.TrimSpace(p.DataRegion)) {
+				return egress.Policy{}, fmt.Errorf("%w: conflicting data residency regions", egress.ErrHostDenied)
+			}
+		}
+		if p.AdapterSlug != "" {
+			if merged.AdapterSlug == "" {
+				merged.AdapterSlug = p.AdapterSlug
+			} else if strings.TrimSpace(merged.AdapterSlug) != strings.TrimSpace(p.AdapterSlug) {
+				return egress.Policy{}, fmt.Errorf("%w: conflicting adapter slugs", egress.ErrHostDenied)
+			}
+		}
 		if !p.AllowPrivateIP {
 			merged.AllowPrivateIP = false
 		}

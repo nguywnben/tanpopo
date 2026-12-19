@@ -961,6 +961,16 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 	blindBroker, err := broker.NewBlindBroker(broker.Config{
 		Resolver: brokerResolver, PolicyResolver: brokerResolver, Vault: vaultStore,
 		UnsealCap: brokerUnsealCap, Audit: auditLog, OAuthTokens: oauthService,
+		// TP-IMP-0061 M-2/N-2: keyless federation for WORKLOAD_IDENTITY
+		// connections. The ambient JWT file comes from the operator env
+		// (TANPOPO_WIF_AMBIENT_TOKEN_FILE, falling back to
+		// AWS_WEB_IDENTITY_TOKEN_FILE) and is read through the broker's
+		// guarded reader confined by TANPOPO_WIF_TOKEN_ROOTS. With no token
+		// file configured, WI dispatch fails closed as not-configured —
+		// stored secrets are never substituted.
+		AmbientTokenFilePath:       envOr("TANPOPO_WIF_AMBIENT_TOKEN_FILE", strings.TrimSpace(os.Getenv("AWS_WEB_IDENTITY_TOKEN_FILE"))),
+		WorkloadIdentityTokenRoots: splitCSVEnv("TANPOPO_WIF_TOKEN_ROOTS"),
+		EntraTokenEndpoint:         strings.TrimSpace(os.Getenv("TANPOPO_ENTRA_TOKEN_ENDPOINT")),
 		// TP-IMP-0053/ARCH-004: pooled transports fence on snapshot epoch.
 		EpochProvider: func() int64 {
 			if cur := snaps.Current(); cur != nil {
@@ -1158,6 +1168,7 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 				snapSource = "pg_notify"
 			}
 		}
+		egress.OnSSRFRejection = telemetryPipeline.Metrics.RecordEgressSSRFRejection
 		telemetryPipeline.Metrics.SetConfigSnapshotAgeProvider(func() (string, time.Duration, bool) {
 			age, ok := snaps.SnapshotAge()
 			return snapSource, age, ok
@@ -1619,6 +1630,17 @@ func newProductionSidecarFactory(
 		}
 		return sc, sc, nil
 	}
+}
+
+// splitCSVEnv parses a comma-separated operator env list.
+func splitCSVEnv(name string) []string {
+	var out []string
+	for _, part := range strings.Split(os.Getenv(name), ",") {
+		if trimmed := strings.TrimSpace(part); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	return out
 }
 
 func envOr(name, fallback string) string {

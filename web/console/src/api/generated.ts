@@ -2671,6 +2671,11 @@ export interface components {
             /** @description Explicit non-wildcard IPv4/IPv6 CIDR allowlist required when allow_private_ip is true (0.0.0.0/0 and ::/0 forbidden). */
             allowed_cidrs?: string[];
             config?: Record<string, never>;
+            /**
+             * @description Outbound authentication mode bound through the BlindHostCredentialBroker. WORKLOAD_IDENTITY config may carry workload_identity_mode (AWS_IRSA, GCP_WORKLOAD_IDENTITY, AZURE_ENTRA_ID) and role_arn; a role_arn outside the operator allowlist (TANPOPO_WIF_ALLOWED_ROLE_ARNS) is rejected with HTTP 403 ambient_wif_not_allowlisted. Cookie material anywhere in config is rejected with HTTP 400 before persistence.
+             * @enum {string}
+             */
+            auth_mode?: "NONE" | "API_KEY" | "OAUTH2" | "AWS_SIGV4" | "WORKLOAD_IDENTITY" | "MTLS" | "CUSTOM_SIGN";
             /** @description Multi-slot map of Manifest slot_name -> sealed credential_id (connection_secret_bindings). */
             secret_bindings?: {
                 [key: string]: string;
@@ -2686,6 +2691,8 @@ export interface components {
             billing_mode: "COMMERCIAL_API" | "SELF_HOSTED_INFRA";
             endpoint_url: string;
             data_region: components["schemas"]["DataRegion"];
+            /** @enum {string} */
+            auth_mode?: "NONE" | "API_KEY" | "OAUTH2" | "AWS_SIGV4" | "WORKLOAD_IDENTITY" | "MTLS" | "CUSTOM_SIGN";
             allow_private_ip: boolean;
             /** @enum {string} */
             state: "CREATED_UNVERIFIED" | "ACTIVE" | "DEGRADED" | "AUTH_EXPIRED_REAUTH_REQUIRED" | "DISABLED";
@@ -2702,6 +2709,13 @@ export interface components {
             detected_model_ids: string[];
             failure_code?: string | null;
             sanitized_message?: string | null;
+            /**
+             * @description Blind probe phase that produced this verdict.
+             * @enum {string}
+             */
+            phase?: "reachability" | "complete";
+            /** @description Count of entitled models detected by the probe (bulk onboarding entry point). */
+            detected_entitled_model_count?: number;
         };
         LogicalModel: {
             id: string;
@@ -6077,6 +6091,11 @@ export interface operations {
                     allowed_cidrs?: string[];
                     /** @enum {string} */
                     state?: "ACTIVE" | "DISABLED";
+                    /**
+                     * @description Changing auth_mode re-validates the stored connection config; a WORKLOAD_IDENTITY transition whose config carries a non-allowlisted role_arn is rejected with HTTP 403 ambient_wif_not_allowlisted.
+                     * @enum {string}
+                     */
+                    auth_mode?: "NONE" | "API_KEY" | "OAUTH2" | "AWS_SIGV4" | "WORKLOAD_IDENTITY" | "MTLS" | "CUSTOM_SIGN";
                     secret_bindings?: {
                         [key: string]: string;
                     };
@@ -6117,7 +6136,17 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /**
+                     * @description reachability runs phase 1 only (structure + SSRF/DNS with zero secret material); complete (default) binds credentials through the BlindHostCredentialBroker and transitions DRAFT to ACTIVE.
+                     * @enum {string}
+                     */
+                    phase?: "reachability" | "complete";
+                };
+            };
+        };
         responses: {
             /** @description Validation probe verdict */
             200: {

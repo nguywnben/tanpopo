@@ -56,6 +56,7 @@ type providerConnectionDTO struct {
 	BillingMode            string            `json:"billing_mode"`
 	EndpointURL            string            `json:"endpoint_url"`
 	DataRegion             string            `json:"data_region"`
+	AuthMode               string            `json:"auth_mode"`
 	AllowPrivateIP         bool              `json:"allow_private_ip"`
 	State                  string            `json:"state"`
 	SecretSlotFingerprints map[string]string `json:"secret_slot_fingerprints"`
@@ -74,6 +75,7 @@ type createConnectionRequest struct {
 	AllowPrivateIP   bool              `json:"allow_private_ip"`
 	AllowedCIDRs     []string          `json:"allowed_cidrs"`
 	Config           map[string]any    `json:"config"`
+	AuthMode         string            `json:"auth_mode"`
 	SecretBindings   map[string]string `json:"secret_bindings"`
 }
 
@@ -83,6 +85,7 @@ type updateConnectionRequest struct {
 	AllowPrivateIP *bool             `json:"allow_private_ip"`
 	AllowedCIDRs   *[]string         `json:"allowed_cidrs"`
 	State          *string           `json:"state"`
+	AuthMode       *string           `json:"auth_mode"`
 	SecretBindings map[string]string `json:"secret_bindings"`
 }
 
@@ -193,6 +196,12 @@ type connectionTestResponseDTO struct {
 	DetectedModelIDs []string `json:"detected_model_ids"`
 	FailureCode      *string  `json:"failure_code,omitempty"`
 	SanitizedMessage *string  `json:"sanitized_message,omitempty"`
+	// Phase reports the blind-probe phase that produced this verdict:
+	// "reachability" (phase 1, zero-secret) or "complete" (phase 2).
+	Phase string `json:"phase,omitempty"`
+	// DetectedEntitledModelCount mirrors len(detected_model_ids) for the
+	// 1-click bulk model discovery path (TP-IMP-0061 / AC-012-03).
+	DetectedEntitledModelCount int `json:"detected_entitled_model_count"`
 }
 
 func mapExecutionTierOpenAPI(dbTier string) string {
@@ -226,6 +235,10 @@ func mapConnectionStateOpenAPI(dbState string) string {
 }
 
 func writeConnectionSSRFError(w http.ResponseWriter, r *http.Request, ssrfErr error) {
+	if errors.Is(ssrfErr, broker.ErrResidencyViolation) {
+		writeErrorEnvelope(w, r, http.StatusForbidden, "residency_violation", "permission_error", "model target violates connection data residency policy", false, nil)
+		return
+	}
 	code := "ssrf_blocked_private_ip"
 	msg := "endpoint_url violates egress SSRF policy"
 	if errors.Is(ssrfErr, egress.ErrPortDenied) {
@@ -540,7 +553,7 @@ func (s *Server) handleListConnections(w http.ResponseWriter, r *http.Request) {
 		args := []any{orgID}
 		q.WriteString(`
 			SELECT id, owner_project_id, shared_project_ids_json, adapter_id, credential_id, name,
-			       endpoint_base_url, allow_private_ip, data_region, billing_mode, state,
+			       endpoint_base_url, allow_private_ip, data_region, auth_mode, billing_mode, state,
 			       version, created_at_ms
 			FROM provider_connections
 			WHERE org_id = ?`)
@@ -563,14 +576,14 @@ func (s *Server) handleListConnections(w http.ResponseWriter, r *http.Request) {
 			for rows.Next() {
 				sqlCount++
 				var (
-					id, sharedJSON, adapterID, name, endpointURL, dataRegion, billingMode, state string
-					projNS, credNS                                                               sql.NullString
-					allowPriv                                                                    port.FlexBool
-					ver, createdMs                                                               int64
+					id, sharedJSON, adapterID, name, endpointURL, dataRegion, authMode, billingMode, state string
+					projNS, credNS                                                                         sql.NullString
+					allowPriv                                                                              port.FlexBool
+					ver, createdMs                                                                         int64
 				)
 				if scanErr := rows.Scan(
 					&id, &projNS, &sharedJSON, &adapterID, &credNS, &name,
-					&endpointURL, &allowPriv, &dataRegion, &billingMode, &state,
+					&endpointURL, &allowPriv, &dataRegion, &authMode, &billingMode, &state,
 					&ver, &createdMs,
 				); scanErr != nil {
 					errCode, errType, errMsg = "internal_error", "upstream_error", "failed scanning provider connection"
@@ -622,6 +635,7 @@ func (s *Server) handleListConnections(w http.ResponseWriter, r *http.Request) {
 						BillingMode:            billingMode,
 						EndpointURL:            endpointURL,
 						DataRegion:             dataRegion,
+						AuthMode:               openAPIConnectionAuthMode(authMode),
 						AllowPrivateIP:         bool(allowPriv),
 						State:                  mapConnectionStateOpenAPI(state),
 						SecretSlotFingerprints: map[string]string{},
@@ -807,6 +821,15 @@ func (s *Server) handleCreateConnection(w http.ResponseWriter, r *http.Request) 
 	if len(bindings) > 0 {
 		authMode = catalog.AuthModeAPIKey
 	}
+	if requestedAuthMode := strings.TrimSpace(req.AuthMode); requestedAuthMode != "" {
+		switch requestedAuthMode {
+		case catalog.AuthModeNone, catalog.AuthModeAPIKey, catalog.AuthModeOAuth2, catalog.AuthModeAWSSigV4, catalog.AuthModeWorkloadIdentity, catalog.AuthModeMTLS, catalog.AuthModeCustomSign:
+			authMode = requestedAuthMode
+		default:
+			writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_auth_mode", "invalid_request_error", "auth_mode must be one of NONE, API_KEY, OAUTH2, AWS_SIGV4, WORKLOAD_IDENTITY, MTLS, CUSTOM_SIGN", false, nil)
+			return
+		}
+	}
 
 	cfgJSON := "{}"
 	if len(req.Config) > 0 {
@@ -844,6 +867,8 @@ func (s *Server) handleCreateConnection(w http.ResponseWriter, r *http.Request) 
 			writeErrorEnvelope(w, r, http.StatusNotFound, "resource_not_found", "not_found_error", err.Error(), false, nil)
 		case errors.Is(err, port.ErrAlreadyExists):
 			writeErrorEnvelope(w, r, http.StatusConflict, "resource_already_exists", "conflict_error", "provider connection already exists", false, nil)
+		case errors.Is(err, catalog.ErrAmbientWIFNotAllowlisted):
+			writeErrorEnvelope(w, r, http.StatusForbidden, "ambient_wif_not_allowlisted", "permission_error", "workload identity role is not on the operator allowlist", false, nil)
 		case errors.Is(err, catalog.ErrInvalidBillingMode), errors.Is(err, port.ErrInvalidInput):
 			code := "invalid_request"
 			if strings.Contains(err.Error(), "allowed_hosts") || strings.Contains(err.Error(), "allowedHosts") {
@@ -1060,6 +1085,7 @@ func (s *Server) handleUpdateConnection(w http.ResponseWriter, r *http.Request) 
 		OrgID:           orgID,
 		ConnectionID:    connID,
 		ExpectedVersion: expectedVer,
+		AuthMode:        req.AuthMode,
 		Name:            nextNamePtr,
 		EndpointBaseURL: nextEndpointPtr,
 		AllowPrivateIP:  req.AllowPrivateIP,
@@ -1073,6 +1099,8 @@ func (s *Server) handleUpdateConnection(w http.ResponseWriter, r *http.Request) 
 	})
 	if err != nil {
 		switch {
+		case errors.Is(err, catalog.ErrAmbientWIFNotAllowlisted):
+			writeErrorEnvelope(w, r, http.StatusForbidden, "ambient_wif_not_allowlisted", "permission_error", "workload identity role is not on the operator allowlist", false, nil)
 		case errors.Is(err, port.ErrNotFound):
 			writeErrorEnvelope(w, r, http.StatusNotFound, "resource_not_found", "not_found_error", err.Error(), false, nil)
 		case errors.Is(err, port.ErrVersionConflict):
@@ -1236,6 +1264,15 @@ func (s *Server) handleTestConnection(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	probePhase, phaseOK := decodeConnectionTestPhase(w, r)
+	if !phaseOK {
+		return
+	}
+	if probePhase == probePhaseReachability {
+		s.handleConnectionProbeReachability(w, r, sc, orgID, cur)
+		return
+	}
+
 	if s.broker == nil || (s.providerRuntime == nil && s.providerRuntimeFactory == nil) {
 		writeErrorEnvelope(w, r, http.StatusServiceUnavailable, "probe_runtime_unavailable", "upstream_error", "connection validation broker or extension runtime unavailable", true, nil)
 		return
@@ -1277,6 +1314,15 @@ func (s *Server) handleTestConnection(w http.ResponseWriter, r *http.Request) {
 
 	if err != nil {
 		switch {
+		case errors.Is(err, broker.ErrResidencyViolation):
+			// R4: probe-time residency failures render as a PG-013 verdict
+			// (HTTP 200 valid:false + RESIDENCY_VIOLATION), not the 403
+			// envelope, so the console Banner/StatusLabel path applies.
+			verdict = &extport.ValidationVerdict{
+				Valid:            false,
+				FailureCode:      "RESIDENCY_VIOLATION",
+				SanitizedMessage: "model target violates connection data residency policy",
+			}
 		case errors.Is(err, egress.ErrPrivateIPBlocked), errors.Is(err, egress.ErrMetadataBlocked), errors.Is(err, egress.ErrHostDenied), errors.Is(err, egress.ErrPortDenied):
 			writeConnectionSSRFError(w, r, err)
 			return
@@ -1303,17 +1349,19 @@ func (s *Server) handleTestConnection(w http.ResponseWriter, r *http.Request) {
 		Valid:            verdict != nil && verdict.Valid,
 		LatencyMs:        latencyMs,
 		DetectedModelIDs: []string{},
+		Phase:            probePhaseComplete,
 	}
 	if verdict != nil {
 		if len(verdict.DetectedModelIDs) > 0 {
 			resp.DetectedModelIDs = append([]string(nil), verdict.DetectedModelIDs...)
 		}
+		resp.DetectedEntitledModelCount = len(resp.DetectedModelIDs)
 		if verdict.FailureCode != "" {
-			v := verdict.FailureCode
+			v := canonicalProbeFailureCode(verdict.FailureCode)
 			resp.FailureCode = &v
 		}
 		if verdict.SanitizedMessage != "" {
-			v := verdict.SanitizedMessage
+			v := boundSanitizedMessage(verdict.SanitizedMessage)
 			resp.SanitizedMessage = &v
 		}
 	}
@@ -1322,6 +1370,7 @@ func (s *Server) handleTestConnection(w http.ResponseWriter, r *http.Request) {
 		rawMeta, _ := json.Marshal(map[string]any{
 			"valid":        resp.Valid,
 			"latency_ms":   resp.LatencyMs,
+			"phase":        resp.Phase,
 			"failure_code": resp.FailureCode,
 		})
 		_ = s.audit.Append(r.Context(), port.AuditEvent{
@@ -1481,13 +1530,23 @@ func (s *Server) probeActiveConnection(ctx context.Context, orgID string, cur *c
 }
 
 func isConnectionSSRFOrConfigErr(err error) bool {
-	return errors.Is(err, egress.ErrPrivateIPBlocked) ||
+	return errors.Is(err, broker.ErrResidencyViolation) ||
+		errors.Is(err, egress.ErrPrivateIPBlocked) ||
 		errors.Is(err, egress.ErrMetadataBlocked) ||
 		errors.Is(err, egress.ErrHostDenied) ||
 		errors.Is(err, egress.ErrPortDenied) ||
 		errors.Is(err, catalog.ErrInvalidStateTransition) ||
 		errors.Is(err, port.ErrInvalidInput) ||
 		errors.Is(err, port.ErrNotFound)
+}
+
+// openAPIConnectionAuthMode maps empty legacy auth_mode values to NONE so
+// the response always satisfies the OpenAPI enum.
+func openAPIConnectionAuthMode(v string) string {
+	if strings.TrimSpace(v) == "" {
+		return catalog.AuthModeNone
+	}
+	return v
 }
 
 func (s *Server) buildProviderConnectionDTO(ctx context.Context, conn *catalog.ProviderConnection) (providerConnectionDTO, error) {
@@ -1504,6 +1563,7 @@ func (s *Server) buildProviderConnectionDTO(ctx context.Context, conn *catalog.P
 		BillingMode:            conn.BillingMode,
 		EndpointURL:            conn.EndpointBaseURL,
 		DataRegion:             conn.DataRegion,
+		AuthMode:               openAPIConnectionAuthMode(conn.AuthMode),
 		AllowPrivateIP:         conn.AllowPrivateIP,
 		State:                  mapConnectionStateOpenAPI(conn.State),
 		SecretSlotFingerprints: fps,

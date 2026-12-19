@@ -16,7 +16,7 @@ compatibility:
 runtime:
   tier: "sandboxed_wasm"
   entrypoint: "dist/adapter.wasm"
-  sha256: "ae8ed71b5ab3ed5f0312aa7c43dc4f7164b2da5e4069e25c9587190daf39cdcb"
+  sha256: "29974985c4cd1e52e51e64caf119b88e8ab67827c16dec532d0935ad65756d9b"
   quotas:
     maxMemoryMib: 16
     maxCpuMsPerCall: 50

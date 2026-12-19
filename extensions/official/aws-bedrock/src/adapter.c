@@ -33,6 +33,76 @@ static void append_path_model(strbuf_t *path, const char *model, uint32_t len) {
     }
 }
 
+static bool bedrock_type_is(const char *s, uint32_t len, const char *lit) {
+    return s && xstreq_n(s, len, lit);
+}
+
+static const char *bedrock_image_format(const char *mime, uint32_t len) {
+    if (bedrock_type_is(mime, len, "image/png")) return "png";
+    if (bedrock_type_is(mime, len, "image/jpeg") || bedrock_type_is(mime, len, "image/jpg")) return "jpeg";
+    if (bedrock_type_is(mime, len, "image/gif")) return "gif";
+    if (bedrock_type_is(mime, len, "image/webp")) return "webp";
+    return NULL;
+}
+
+static const char *bedrock_doc_format(const char *mime, uint32_t len) {
+    if (bedrock_type_is(mime, len, "application/pdf")) return "pdf";
+    if (bedrock_type_is(mime, len, "text/plain")) return "txt";
+    if (bedrock_type_is(mime, len, "text/csv")) return "csv";
+    if (bedrock_type_is(mime, len, "text/html")) return "html";
+    if (bedrock_type_is(mime, len, "text/markdown")) return "md";
+    if (bedrock_type_is(mime, len, "application/msword")) return "doc";
+    if (bedrock_type_is(mime, len, "application/vnd.openxmlformats-officedocument.wordprocessingml.document")) return "docx";
+    if (bedrock_type_is(mime, len, "application/vnd.ms-excel")) return "xls";
+    if (bedrock_type_is(mime, len, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")) return "xlsx";
+    return NULL;
+}
+
+static bool bedrock_data_uri(const char *s, uint32_t len, const char **mime, uint32_t *mime_len, const char **data, uint32_t *data_len) {
+    if (!s || len < 13 || !xstrstarts(s, len, "data:")) return false;
+    uint32_t semi = 5;
+    while (semi < len && s[semi] != ';') semi++;
+    if (semi >= len || semi + 8 > len || !xstreq_n(s + semi, 8, ";base64,")) return false;
+    *mime = s + 5;
+    *mime_len = semi - 5;
+    *data = s + semi + 8;
+    *data_len = len - (semi + 8);
+    return *data_len > 0;
+}
+
+static void bedrock_emit_image(strbuf_t *dst, bool *first, const char *mime, uint32_t mime_len, const char *bytes, uint32_t bytes_len) {
+    const char *fmt = bedrock_image_format(mime, mime_len);
+    if (!fmt || !bytes || bytes_len == 0) return;
+    if (!*first) sb_putc(dst, ',');
+    *first = false;
+    sb_puts(dst, "{\"image\":{\"format\":");
+    sb_put_json_str(dst, fmt);
+    sb_puts(dst, ",\"source\":{\"bytes\":");
+    sb_put_json_strn(dst, bytes, bytes_len);
+    sb_puts(dst, "}}}");
+}
+
+static void bedrock_emit_document(strbuf_t *dst, bool *first, const char *mime, uint32_t mime_len, const char *bytes, uint32_t bytes_len, const char *name, uint32_t name_len) {
+    const char *fmt = bedrock_doc_format(mime, mime_len);
+    if (!fmt || !bytes || bytes_len == 0) return;
+    strbuf_t safe;
+    sb_init(&safe, 64);
+    for (uint32_t i = 0; name && i < name_len && safe.len < 200; i++) {
+        unsigned char c = (unsigned char)name[i];
+        sb_putc(&safe, (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == ' ' || c == '_' || c == '-' || c == '.' ? (char)c : '_');
+    }
+    if (safe.len == 0) sb_puts(&safe, "document");
+    if (!*first) sb_putc(dst, ',');
+    *first = false;
+    sb_puts(dst, "{\"document\":{\"format\":");
+    sb_put_json_str(dst, fmt);
+    sb_puts(dst, ",\"name\":");
+    sb_put_json_strn(dst, safe.data ? safe.data : "document", safe.len);
+    sb_puts(dst, ",\"source\":{\"bytes\":");
+    sb_put_json_strn(dst, bytes, bytes_len);
+    sb_puts(dst, "}}}");
+}
+
 static void append_chat_content(strbuf_t *dst, const jval_t *content, bool *first) {
     if (!content) return;
     if (content->kind == JK_STR) {
@@ -45,7 +115,65 @@ static void append_chat_content(strbuf_t *dst, const jval_t *content, bool *firs
     if (content->kind == JK_ARR) {
         for (uint32_t i = 0; i < content->count; i++) {
             const jval_t *part = content->items[i];
+            if (!part || part->kind != JK_OBJ) continue;
             uint32_t tl = 0;
+            const char *ptype = jobj_str(part, "type", &tl);
+            const jval_t *source = jobj_get(part, "source");
+            if (bedrock_type_is(ptype, tl, "image_url") || bedrock_type_is(ptype, tl, "input_image") || bedrock_type_is(ptype, tl, "image")) {
+                if (source && source->kind == JK_OBJ) {
+                    uint32_t dl = 0, ml = 0;
+                    const char *data = jobj_str(source, "data", &dl);
+                    const char *media = jobj_str(source, "media_type", &ml);
+                    if (!media) media = jobj_str(source, "mime_type", &ml);
+                    bedrock_emit_image(dst, first, media, ml, data, dl);
+                    continue;
+                }
+                const jval_t *iu = jobj_get(part, "image_url");
+                uint32_t ul = 0;
+                const char *u = NULL;
+                if (iu && iu->kind == JK_OBJ) u = jobj_str(iu, "url", &ul);
+                else if (iu && iu->kind == JK_STR) { u = iu->str; ul = iu->len; }
+                else u = jobj_str(part, "url", &ul);
+                const char *mime = NULL, *data = NULL;
+                uint32_t mime_len = 0, data_len = 0;
+                if (u && bedrock_data_uri(u, ul, &mime, &mime_len, &data, &data_len)) {
+                    bedrock_emit_image(dst, first, mime, mime_len, data, data_len);
+                }
+                continue;
+            }
+            if (bedrock_type_is(ptype, tl, "document") || bedrock_type_is(ptype, tl, "file") || bedrock_type_is(ptype, tl, "input_file")) {
+                const jval_t *fileobj = jobj_get(part, "file");
+                const char *mime = NULL;
+                uint32_t mime_len = 0;
+                const char *data = NULL;
+                uint32_t data_len = 0;
+                const char *name = NULL;
+                uint32_t name_len = 0;
+                if (source && source->kind == JK_OBJ) {
+                    data = jobj_str(source, "data", &data_len);
+                    mime = jobj_str(source, "media_type", &mime_len);
+                    if (!mime) mime = jobj_str(source, "mime_type", &mime_len);
+                }
+                if (!data && fileobj && fileobj->kind == JK_OBJ) data = jobj_str(fileobj, "file_data", &data_len);
+                if (!data) data = jobj_str(part, "file_data", &data_len);
+                if (!mime) mime = jobj_str(part, "mime_type", &mime_len);
+                if (!mime && fileobj && fileobj->kind == JK_OBJ) mime = jobj_str(fileobj, "mime_type", &mime_len);
+                if (fileobj && fileobj->kind == JK_OBJ) {
+                    name = jobj_str(fileobj, "filename", &name_len);
+                    if (!name) name = jobj_str(fileobj, "name", &name_len);
+                }
+                if (!name) name = jobj_str(part, "filename", &name_len);
+                if (!name) name = jobj_str(part, "name", &name_len);
+                const char *uri_mime = NULL, *uri_data = NULL;
+                uint32_t uri_mime_len = 0, uri_data_len = 0;
+                if (data && bedrock_data_uri(data, data_len, &uri_mime, &uri_mime_len, &uri_data, &uri_data_len)) {
+                    bedrock_emit_document(dst, first, uri_mime, uri_mime_len, uri_data, uri_data_len, name, name_len);
+                } else if (data && data_len > 0) {
+                    if (!mime || mime_len == 0) { mime = "application/pdf"; mime_len = 15; }
+                    bedrock_emit_document(dst, first, mime, mime_len, data, data_len, name, name_len);
+                }
+                continue;
+            }
             const char *text = jobj_str(part, "text", &tl);
             if (!text) text = jobj_str(part, "content", &tl);
             if (!text || tl == 0) continue;
@@ -113,7 +241,12 @@ uint64_t build_validation_probe(uint32_t ptr, uint32_t len) {
     sb_init(&out, 512);
     sb_puts(&out, "{\"method\":\"POST\",\"target_url\":\"https://bedrock-runtime.");
     sb_putn(&out, region, region_len);
-    sb_puts(&out, ".amazonaws.com/model/anthropic.claude-3-5-sonnet-20241022-v2%3A0/converse\",\"safe_headers\":{\"Content-Type\":\"application/json\",\"Accept\":\"application/json\"},\"body_bytes\":\"e30=\",\"credential_injections\":");
+    sb_puts(&out, ".amazonaws.com/model/anthropic.claude-3-5-sonnet-20241022-v2%3A0/converse\",\"safe_headers\":{\"Content-Type\":\"application/json\",\"Accept\":\"application/json\"},\"body_bytes\":");
+    {
+        const char *probe_body = "{\"messages\":[{\"role\":\"user\",\"content\":[{\"text\":\"ping\"}]}],\"inferenceConfig\":{\"maxTokens\":1}}";
+        sb_put_b64(&out, (const uint8_t *)probe_body, (uint32_t)xstrlen(probe_body));
+    }
+    sb_puts(&out, ",\"credential_injections\":");
     emit_signing_instruction(&out, cfg);
     sb_putc(&out, '}');
     return pack_sb(&out);
@@ -126,7 +259,7 @@ uint64_t verify_validation_result(uint32_t ptr, uint32_t len) {
     strbuf_t out;
     sb_init(&out, 256);
     if (status >= 200 && status < 300) {
-        sb_puts(&out, "{\"valid\":true,\"detected_model_ids\":[]}");
+        sb_puts(&out, "{\"valid\":true,\"detected_model_ids\":[\"anthropic.claude-3-5-sonnet-20241022-v2:0\"]}");
     } else {
         sb_puts(&out, "{\"valid\":false,\"failure_code\":\"provider_validation_failed\",\"sanitized_message\":\"Bedrock Converse validation failed.\"}");
     }
@@ -164,8 +297,19 @@ uint64_t transform_request(uint32_t ptr, uint32_t len) {
             const char *role = jobj_str(message, "role", &role_len);
             if (role && (xstreq_n(role, role_len, "system") || xstreq_n(role, role_len, "developer"))) {
                 const jval_t *content = jobj_get(message, "content");
-                if (system.len && content && content->kind == JK_STR) sb_putc(&system, '\n');
-                if (content && content->kind == JK_STR) sb_putn(&system, content->str, content->len);
+                if (content && content->kind == JK_STR) {
+                    if (system.len) sb_putc(&system, '\n');
+                    sb_putn(&system, content->str, content->len);
+                } else if (content && content->kind == JK_ARR) {
+                    for (uint32_t pi = 0; pi < content->count; pi++) {
+                        uint32_t ptl = 0;
+                        const char *pt = jobj_str(content->items[pi], "text", &ptl);
+                        if (!pt) pt = jobj_str(content->items[pi], "content", &ptl);
+                        if (!pt || ptl == 0) continue;
+                        if (system.len) sb_putc(&system, '\n');
+                        sb_putn(&system, pt, ptl);
+                    }
+                }
                 continue;
             }
             if (!first_message) sb_putc(&body, ',');
