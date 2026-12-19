@@ -785,6 +785,14 @@ func (s *Server) authenticateProviderRequest(
 	// still enabled) so suspension severs them immediately instead of at
 	// snapshot refresh. The verified identity rides the stream context
 	// for live plane/model narrowing in pre-admission policy evaluation.
+	if strings.HasPrefix(rawKey, "wst_tp_") && s.wstVerifier == nil {
+		// Enforcement must never downgrade silently: a workload token
+		// presented to a data plane without a live verifier is denied.
+		s.snapshots.Streams().Unregister(match.Key.ID, handleID)
+		cancelRaw()
+		writeCanonicalError(w, reqID, http.StatusUnauthorized, "invalid_virtual_key", "authentication_error", "Workload token verification is unavailable on this data plane.", false)
+		return nil, nil, snapshot.KeyMatchResult{}, 0, false
+	}
 	if strings.HasPrefix(rawKey, "wst_tp_") && s.wstVerifier != nil {
 		id, verr := s.wstVerifier(streamCtx, rawKey)
 		if verr != nil {

@@ -269,7 +269,6 @@ func (s *Service) UpdatePolicy(ctx context.Context, orgID, policyID string, expe
 	if u.Enabled != nil {
 		next.Enabled = *u.Enabled
 	}
-	wasEnabled := cur.Enabled
 	now := s.now().UnixMilli()
 	res, err := s.db.ExecContext(ctx, port.Rebind(s.dialect, `
 		UPDATE wif_trust_policies SET name = ?, subject_pin_expr = ?, claim_filter_ast_jcs = ?,
@@ -288,7 +287,10 @@ func (s *Service) UpdatePolicy(ctx context.Context, orgID, policyID string, expe
 	// Suspension severs live ephemeral data-plane credentials immediately.
 	// A revoke failure fails the update: reporting success while minted
 	// tokens remain usable would silently break the severing contract.
-	if wasEnabled && !next.Enabled {
+	// Revoke runs for every update leaving the policy disabled (not only
+	// on transition) so a failed sever can be retried idempotently; the
+	// disable itself commits first, so retries skip the transition.
+	if !next.Enabled {
 		if err := s.revokeEphemeralForPolicy(ctx, orgID, policyID); err != nil {
 			return nil, fmt.Errorf("wif: suspend policy ephemeral revocation: %w", err)
 		}

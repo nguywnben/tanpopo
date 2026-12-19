@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/netip"
 	"strings"
 	"time"
 
@@ -58,6 +59,12 @@ type EvalRequest struct {
 	Plane           string
 	Action          string
 	ClientIP        string
+	// HasTarget marks call sites that resolved a concrete target
+	// (deployment candidate), enabling target.* ABAC fields. Without it,
+	// chains referencing target.* fail closed loudly (503) instead of
+	// evaluating against zero values.
+	HasTarget    bool
+	ConnectionID string
 }
 
 // abacEvalContext builds the typed-ABAC evaluation context from the
@@ -75,13 +82,14 @@ func (r EvalRequest) abacEvalContext() *EvalContext {
 			EstimatedInputTokens: r.EstimatedTotalTokens,
 		},
 		Target: TargetAttrs{
-			AdapterID: r.AdapterSlug, Region: firstNonEmpty(r.RequestedDataRegion, r.DataRegion),
+			ConnectionID: r.ConnectionID, AdapterID: r.AdapterSlug,
+			Region:    r.DataRegion, // actual deployment region only; never the client-requested residency
 			TrustTier: r.ExtensionTrustTier, AssuranceTier: r.CapabilityAssurance,
 		},
 		Time: TimeAttrs{UtcHour: int64(now.Hour()), UtcDayOfWeek: int64(now.Weekday()), EpochMs: now.UnixMilli()},
 	}
-	if ectx.Request.DataResidency == "" {
-		ectx.Request.DataResidency = ectx.Target.Region
+	if ip, perr := netip.ParseAddr(strings.TrimSpace(r.ClientIP)); perr == nil {
+		ectx.Auth.ClientIP = ip
 	}
 	return ectx
 }
@@ -149,6 +157,18 @@ func (e *Evaluator) EvaluateEffectiveWithABAC(eff EffectivePolicy, req EvalReque
 	}
 	if len(chain) == 0 {
 		return dec
+	}
+	// Fail-closed population gate (CR Required 1): chains referencing
+	// dictionary fields the request path cannot populate must deny
+	// loudly (503) instead of evaluating silently against zero values.
+	if unsupported := unsupportedABACFields(chain, req.HasTarget); len(unsupported) > 0 {
+		return EvalDecision{
+			Allowed: false, HTTPStatus: http.StatusServiceUnavailable,
+			DenialCode: DenialCodeEngineUnavailable, ErrorType: "api_error",
+			DenialReason:    fmt.Sprintf("ABAC policy references fields not populated on the request path (%s); failing closed.", strings.Join(unsupported, ",")),
+			Err:             fmt.Errorf("abac unsupported fields at request path: %s", strings.Join(unsupported, ",")),
+			EffectivePolicy: eff,
+		}
 	}
 	ad := EvaluateABAC(chain, req.abacEvalContext())
 	if ad.Allowed {
@@ -410,4 +430,36 @@ func trustTierSatisfies(provenanceTier string, enterpriseSigned bool, minPolicy 
 	default:
 		return false
 	}
+}
+
+// abacRequestPathFields are the dictionary fields the ingress request
+// path actually populates (principal.id, credential, client IP, plane,
+// logical model, token estimate, time — plus the target.* subset when a
+// concrete deployment candidate has been resolved).
+var abacRequestPathFields = map[string]bool{
+	"principal.id": true, "auth.credential_id": true, "auth.client_ip": true,
+	"request.plane": true, "request.logical_model": true, "request.estimated_input_tokens": true,
+	"time.utc_hour": true, "time.utc_day_of_week": true, "time.epoch_ms": true,
+}
+
+var abacTargetFields = map[string]bool{
+	"target.connection_id": true, "target.adapter_id": true, "target.region": true,
+	"target.trust_tier": true, "target.assurance_tier": true,
+}
+
+func unsupportedABACFields(chain []*CompiledABACLayer, hasTarget bool) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, l := range chain {
+		for _, f := range l.ReferencedFields() {
+			if abacRequestPathFields[f] || (hasTarget && abacTargetFields[f]) {
+				continue
+			}
+			if !seen[f] {
+				seen[f] = true
+				out = append(out, f)
+			}
+		}
+	}
+	return out
 }

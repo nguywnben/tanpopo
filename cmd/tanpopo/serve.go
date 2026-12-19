@@ -1101,15 +1101,20 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 		// TP-IMP-0060: data-plane request path enforces the stored ABAC
 		// scope chain (cached loader over the policy store) and live-
 		// verifies wst_tp_* workload tokens against their trust policy.
-		ingressPolicyEval := policyengine.NewEvaluator()
+		// ABAC enforcement is constructed unconditionally (store needs
+		// only DB + audit): enforcement must never silently downgrade
+		// when the witness signer is absent. Construction failure fails
+		// startup closed. The WST live verifier additionally needs the
+		// dedicated signing key; without it, ingress admits vk_tp_* only
+		// and denies every wst_tp_* credential at admission.
+		abacStore, serr := policyengine.NewStore(policyengine.StoreConfig{DB: db, Audit: auditLog})
+		if serr != nil {
+			cleanup()
+			return nil, nil, nil, fmt.Errorf("initialize ABAC policy store: %w", serr)
+		}
+		ingressPolicyEval := policyengine.NewEvaluatorWithABAC(policyengine.CachedABACLoader(abacStore, 0))
 		var wstVerifier func(ctx context.Context, raw string) (*wif.WSTIdentity, error)
-		if witnessSigner != nil && len(witnessSigner.PrivateKey) == ed25519.PrivateKeySize {
-			abacStore, serr := policyengine.NewStore(policyengine.StoreConfig{DB: db, Audit: auditLog})
-			if serr != nil {
-				cleanup()
-				return nil, nil, nil, fmt.Errorf("initialize ABAC policy store: %w", serr)
-			}
-			ingressPolicyEval = policyengine.NewEvaluatorWithABAC(policyengine.CachedABACLoader(abacStore, 0))
+		if len(wifSigningKey) == ed25519.PrivateKeySize {
 			wifVerifierSvc, werr := wif.NewService(wif.Config{DB: db, SigningKey: wifSigningKey, Audit: auditLog})
 			if werr != nil {
 				cleanup()

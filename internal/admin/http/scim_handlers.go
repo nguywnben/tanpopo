@@ -144,6 +144,8 @@ func writeSCIMServiceError(w http.ResponseWriter, err error) {
 		writeSCIMError(w, http.StatusConflict, "uniqueness", err.Error())
 	case errors.Is(err, scim.ErrLastOrgOwner):
 		writeSCIMError(w, http.StatusConflict, "uniqueness", "last_org_owner_protected: cannot deprovision the last organization owner")
+	case errors.Is(err, scim.ErrForbidden):
+		writeSCIMError(w, http.StatusForbidden, "forbidden", err.Error())
 	case errors.Is(err, scim.ErrInvalidInput):
 		writeSCIMError(w, http.StatusBadRequest, "invalidValue", err.Error())
 	default:

@@ -127,19 +127,14 @@ func (s *Server) evaluatePreAdmissionPolicy(
 		CredentialID:         match.Key.ID,
 		Plane:                "PROVIDER",
 		Action:               "model.invoke",
+		ClientIP:             snapshot.ClientIPFromRequest(r.RemoteAddr),
 	})
 	// Live WIF narrowing: plane/model ceilings come from the CURRENT
 	// trust policy (verified at admission), not the snapshot row minted
 	// at exchange time, so narrowing edits sever immediately.
 	if dec.Allowed {
 		if id := wstIdentityFromContext(r.Context()); id != nil {
-			planeOK := false
-			for _, pl := range id.Policy.Planes() {
-				if pl == "PROVIDER" || pl == "ALL" {
-					planeOK = true
-				}
-			}
-			if !planeOK || !id.ModelAllowed(modelSlug) {
+			if !id.AllowsPlane("PROVIDER") || !id.ModelAllowed(modelSlug) || !id.RouteAllowed(r.URL.Path) {
 				stageStatus = "denied"
 				writeCanonicalError(w, reqID, http.StatusForbidden, "scope_or_plane_denied", "permission_error", "Workload trust policy does not authorize this plane or model.", false)
 				return nil, false

@@ -85,7 +85,7 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 
 	cards := make([]modelCardJSON, 0, len(authorized))
 	for _, m := range authorized {
-		compliantCand := s.firstPolicyCompliantCandidate(snap, s.killSwitch, match, eff, reqRegion, m.ID)
+		compliantCand := s.firstPolicyCompliantCandidate(snap, s.killSwitch, match, eff, reqRegion, m.ID, snapshot.ClientIPFromRequest(r.RemoteAddr))
 		if compliantCand == nil {
 			continue
 		}
@@ -140,6 +140,7 @@ func (s *Server) firstPolicyCompliantCandidate(
 	eff policyengine.EffectivePolicy,
 	reqRegion string,
 	modelSlug string,
+	clientIP string,
 ) *snapshot.ResolvedTarget {
 	if !policyengine.ModelPermitted(eff, modelSlug) {
 		return nil
@@ -186,6 +187,9 @@ func (s *Server) firstPolicyCompliantCandidate(
 			CredentialID:              match.Key.ID,
 			Plane:                     "PROVIDER",
 			Action:                    "model.list",
+			ClientIP:                  clientIP,
+			HasTarget:                 true,
+			ConnectionID:              cand.Connection.ID,
 		})
 		if dec.Allowed {
 			return cand

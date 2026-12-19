@@ -356,3 +356,51 @@ func TestEvaluatorABACEnforcement(t *testing.T) {
 		t.Fatalf("loader-error decision = %+v, want fail-closed 503", dec)
 	}
 }
+
+// TestEvaluatorABACFieldGate pins CR Required 1: chains referencing
+// fields the request path cannot populate fail closed loudly (503),
+// target.* requires a resolved target, and populated fields (client IP)
+// evaluate for real.
+func TestEvaluatorABACFieldGate(t *testing.T) {
+	mk := func(when string) *Evaluator {
+		layer, err := CompileABACLayer(ABACLayer{ScopeType: "ORG", ScopeID: "o1", Rules: []ABACRule{
+			{Effect: ABACEffectForbid, When: when},
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return NewEvaluatorWithABAC(func(_ context.Context, _ string) ([]*CompiledABACLayer, error) {
+			return []*CompiledABACLayer{layer}, nil
+		})
+	}
+	// Unsupported field (principal.role is never populated at ingress).
+	dec := mk(`principal.role == "OPERATOR"`).EvaluateEffectiveWithABAC(EffectivePolicy{}, EvalRequest{OrgID: "o1", PrincipalID: "u1"})
+	if dec.Allowed || dec.HTTPStatus != http.StatusServiceUnavailable {
+		t.Fatalf("unsupported-field decision = %+v, want 503 fail-closed", dec)
+	}
+	// target.region without a resolved target: loud 503, not zero-value deny/allow.
+	ev := mk(`target.region != "EU"`)
+	dec = ev.EvaluateEffectiveWithABAC(EffectivePolicy{}, EvalRequest{OrgID: "o1", PrincipalID: "u1"})
+	if dec.Allowed || dec.HTTPStatus != http.StatusServiceUnavailable {
+		t.Fatalf("target-without-resolution decision = %+v, want 503", dec)
+	}
+	// With target resolution the same rule evaluates against the real region.
+	dec = ev.EvaluateEffectiveWithABAC(EffectivePolicy{}, EvalRequest{OrgID: "o1", PrincipalID: "u1", HasTarget: true, DataRegion: "EU"})
+	if !dec.Allowed {
+		t.Fatalf("EU target decision = %+v, want allow", dec)
+	}
+	dec = ev.EvaluateEffectiveWithABAC(EffectivePolicy{}, EvalRequest{OrgID: "o1", PrincipalID: "u1", HasTarget: true, DataRegion: "US"})
+	if dec.Allowed || dec.HTTPStatus != http.StatusForbidden {
+		t.Fatalf("US target decision = %+v, want 403 FORBID", dec)
+	}
+	// Client IP is populated end-to-end (cidrMatch over auth.client_ip).
+	evIP := mk(`cidrMatch(auth.client_ip, "10.0.0.0/8")`)
+	dec = evIP.EvaluateEffectiveWithABAC(EffectivePolicy{}, EvalRequest{OrgID: "o1", PrincipalID: "u1", ClientIP: "10.1.2.3"})
+	if dec.Allowed || dec.HTTPStatus != http.StatusForbidden {
+		t.Fatalf("client-ip FORBID decision = %+v, want 403", dec)
+	}
+	dec = evIP.EvaluateEffectiveWithABAC(EffectivePolicy{}, EvalRequest{OrgID: "o1", PrincipalID: "u1", ClientIP: "192.168.1.1"})
+	if !dec.Allowed {
+		t.Fatalf("non-matching client-ip decision = %+v, want allow", dec)
+	}
+}

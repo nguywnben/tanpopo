@@ -12,6 +12,7 @@ package engine
 import (
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 )
 
@@ -190,6 +191,26 @@ func EvaluateABAC(layers []*CompiledABACLayer, ctx *EvalContext) ABACDecision {
 		}
 	}
 	return ABACDecision{Allowed: true, Code: "allowed"}
+}
+
+// ReferencedFields returns the sorted union of dictionary fields the
+// layer's rules reference (request-path population gate input).
+func (l *CompiledABACLayer) ReferencedFields() []string {
+	if l == nil {
+		return nil
+	}
+	seen := map[string]bool{}
+	var out []string
+	for _, prog := range append(append([]*Program{}, l.forbids...), l.permits...) {
+		for _, f := range prog.ReferencedFields() {
+			if !seen[f] {
+				seen[f] = true
+				out = append(out, f)
+			}
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 // ValidateABACChildWithinAncestors is the write-time expression guard:
