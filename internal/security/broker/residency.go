@@ -108,26 +108,36 @@ func euFencedRegion(region string) bool {
 	return r == "EU" || strings.HasPrefix(r, "EU_") || strings.HasPrefix(r, "EU-")
 }
 
+func hostHasEULabel(parsedURL *url.URL) bool {
+	if parsedURL == nil {
+		return false
+	}
+	for _, label := range strings.Split(strings.ToLower(parsedURL.Hostname()), ".") {
+		if strings.HasPrefix(label, "eu-") {
+			return true
+		}
+	}
+	return false
+}
+
 func enforceResidency(dataRegion string, parsedURL *url.URL, body []byte) error {
 	region := strings.ToUpper(strings.TrimSpace(dataRegion))
+	euRegion := euFencedRegion(region)
+	euHost := hostHasEULabel(parsedURL)
+	// Fast path: when the connection region is neither ON_PREM nor
+	// EU-fenced and the endpoint host carries no EU label, neither fence
+	// can fire, so skip model extraction entirely. This keeps large-body
+	// requests (e.g. 20 MiB multimodal payloads) off an unconditional
+	// body scan on the hot path; semantics are unchanged.
+	if region != "ON_PREM" && !euRegion && !euHost {
+		return nil
+	}
 	model := extractModelID(parsedURL, body)
 	if model == "" {
 		return nil
 	}
 	cloudViolation := strings.HasSuffix(model, ":cloud") && region == "ON_PREM"
-	globalViolation := false
-	if strings.HasPrefix(model, "global.") {
-		if euFencedRegion(region) {
-			globalViolation = true
-		} else if parsedURL != nil {
-			for _, label := range strings.Split(strings.ToLower(parsedURL.Hostname()), ".") {
-				if strings.HasPrefix(label, "eu-") {
-					globalViolation = true
-					break
-				}
-			}
-		}
-	}
+	globalViolation := strings.HasPrefix(model, "global.") && (euRegion || euHost)
 	if !cloudViolation && !globalViolation {
 		return nil
 	}
