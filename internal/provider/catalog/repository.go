@@ -977,6 +977,10 @@ func (r *Repository) CreateProviderConnection(ctx context.Context, params Create
 		}
 	}
 
+	if err := validateConnectionConfigOnWrite(authMode, cfgJSON); err != nil {
+		return nil, err
+	}
+
 	var credIDPtr *string
 	if params.CredentialID != nil {
 		if trimmed := strings.TrimSpace(*params.CredentialID); trimmed != "" {
@@ -1211,6 +1215,7 @@ func (r *Repository) UpdateProviderConnection(ctx context.Context, params Update
 			curEndpoint    string
 			curAllowPriv   port.FlexBool
 			curCIDRsJSON   string
+			curConfigJSON  string
 			curAuthMode    string
 			curState       string
 			sharedProjJSON string
@@ -1218,13 +1223,13 @@ func (r *Repository) UpdateProviderConnection(ctx context.Context, params Update
 		)
 		err := tx.QueryRowContext(ctx, port.Rebind(r.dialect, `
 			SELECT owner_project_id, adapter_id, credential_id, name, endpoint_base_url,
-			       allow_private_ip, allowed_cidrs_json, auth_mode, state, shared_project_ids_json, version
+			       allow_private_ip, allowed_cidrs_json, config_json, auth_mode, state, shared_project_ids_json, version
 			FROM provider_connections
 			WHERE org_id = ? AND id = ?`),
 			params.OrgID, params.ConnectionID,
 		).Scan(
 			&ownerProj, &adapterID, &curCredID, &curName, &curEndpoint,
-			&curAllowPriv, &curCIDRsJSON, &curAuthMode, &curState, &sharedProjJSON, &curVersion,
+			&curAllowPriv, &curCIDRsJSON, &curConfigJSON, &curAuthMode, &curState, &sharedProjJSON, &curVersion,
 		)
 		if errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("%w: provider_connection %q", port.ErrNotFound, params.ConnectionID)
@@ -1329,6 +1334,14 @@ func (r *Repository) UpdateProviderConnection(ctx context.Context, params Update
 				return fmt.Errorf("%w: invalid auth_mode %q", port.ErrInvalidInput, am)
 			}
 			nextAuthMode = am
+		}
+		// M-1: any auth_mode transition re-validates the stored config, so a
+		// connection persisted as API_KEY cannot smuggle a non-allowlisted
+		// ambient role into WORKLOAD_IDENTITY via UPDATE.
+		if params.AuthMode != nil {
+			if verr := validateConnectionConfigOnWrite(nextAuthMode, curConfigJSON); verr != nil {
+				return verr
+			}
 		}
 
 		var (
@@ -2232,6 +2245,8 @@ func (r *Repository) ResolveConnectionPolicy(ctx context.Context, orgID, connect
 		connOwnerProj    sql.NullString
 		sharedProjJSON   string
 		adapterHostsJSON string
+		connDataRegion   string
+		connAdapterSlug  string
 		gov              extensionGovernanceState
 		activeVerID      sql.NullString
 		sigVerified      port.FlexBool
@@ -2244,7 +2259,7 @@ func (r *Repository) ResolveConnectionPolicy(ctx context.Context, orgID, connect
 		err := q.QueryRowContext(ctx, port.Rebind(r.dialect, `
 			SELECT pc.endpoint_base_url, pc.allow_private_ip, pc.allowed_cidrs_json, pc.state,
 			       pc.owner_project_id, pc.shared_project_ids_json,
-			       pa.allowed_hosts_json, ei.state, ev.id, ei.approved_permissions_json,
+			       pa.allowed_hosts_json, pc.data_region, pa.adapter_slug, ei.state, ev.id, ei.approved_permissions_json,
 			       ep.canonical_name, COALESCE(ev.signature_verified, `+fExpr+`), COALESCE(ev.signing_key_fingerprint, ''), COALESCE(ev.enterprise_signed, `+fExpr+`), COALESCE(ev.enterprise_key_fingerprint, ''),
 			       o.min_plugin_trust, CASE WHEN oep.enabled IS NULL THEN NULL WHEN oep.enabled = `+tExpr+` THEN 1 ELSE 0 END, COALESCE(oep.org_owner_opt_in, `+fExpr+`)
 			FROM provider_connections pc
@@ -2258,7 +2273,7 @@ func (r *Repository) ResolveConnectionPolicy(ctx context.Context, orgID, connect
 		).Scan(
 			&endpointStr, &allowPriv, &cidrsJSON, &state,
 			&connOwnerProj, &sharedProjJSON,
-			&adapterHostsJSON, &gov.InstallState, &activeVerID, &gov.ApprovedPermissionsJSON,
+			&adapterHostsJSON, &connDataRegion, &connAdapterSlug, &gov.InstallState, &activeVerID, &gov.ApprovedPermissionsJSON,
 			&gov.CanonicalName, &sigVerified, &gov.Fingerprint, &entSigned, &gov.EnterpriseKeyFingerprint,
 			&gov.MinPluginTrust, &gov.OrgPolicyEnabled, &orgOwnerOptIn,
 		)
@@ -2300,7 +2315,13 @@ func (r *Repository) ResolveConnectionPolicy(ctx context.Context, orgID, connect
 	if err != nil {
 		return nil, err
 	}
-	return buildAuthoritativeEgressPolicy(endpointStr, bool(allowPriv), allowedCIDRs, adapterHosts, approved, state)
+	policy, err := buildAuthoritativeEgressPolicy(endpointStr, bool(allowPriv), allowedCIDRs, adapterHosts, approved, state)
+	if err != nil {
+		return nil, err
+	}
+	policy.DataRegion = connDataRegion
+	policy.AdapterSlug = connAdapterSlug
+	return policy, nil
 }
 
 // ResolveSlot implements broker.CredentialBindingResolver fail-closed without ever reading
@@ -2326,6 +2347,10 @@ func (r *Repository) ResolveSlot(ctx context.Context, orgID, connectionID, slotN
 		orgOwnerOptIn     port.FlexBool
 		slotCredID        sql.NullString
 		slotInjectMode    sql.NullString
+		connDataRegion    string
+		connAuthMode      string
+		connAdapterSlug   string
+		connConfigJSON    string
 		primaryHasBinding bool
 	)
 	var (
@@ -2341,7 +2366,7 @@ func (r *Repository) ResolveSlot(ctx context.Context, orgID, connectionID, slotN
 	if err := r.withOrgReadTx(ctx, orgID, func(q dbQuerier) error {
 		err := q.QueryRowContext(ctx, port.Rebind(r.dialect, `
 			SELECT pc.endpoint_base_url, pc.allow_private_ip, pc.allowed_cidrs_json, pc.state, pc.credential_id,
-			       pc.owner_project_id, pc.shared_project_ids_json, pa.allowed_hosts_json,
+			       pc.owner_project_id, pc.shared_project_ids_json, pa.allowed_hosts_json, pc.data_region, pc.auth_mode, pa.adapter_slug, pc.config_json,
 			       ei.state, ev.id, ei.approved_permissions_json,
 			       ep.canonical_name, COALESCE(ev.signature_verified, `+fExpr+`), COALESCE(ev.signing_key_fingerprint, ''), COALESCE(ev.enterprise_signed, `+fExpr+`), COALESCE(ev.enterprise_key_fingerprint, ''),
 			       o.min_plugin_trust, CASE WHEN oep.enabled IS NULL THEN NULL WHEN oep.enabled = `+tExpr+` THEN 1 ELSE 0 END, COALESCE(oep.org_owner_opt_in, `+fExpr+`), csb.credential_id, csb.inject_mode,
@@ -2361,7 +2386,7 @@ func (r *Repository) ResolveSlot(ctx context.Context, orgID, connectionID, slotN
 			slotName, orgID, connectionID,
 		).Scan(
 			&endpointStr, &allowPriv, &cidrsJSON, &state, &primaryCredID,
-			&connOwnerProj, &sharedProjJSON, &adapterHostsJSON,
+			&connOwnerProj, &sharedProjJSON, &adapterHostsJSON, &connDataRegion, &connAuthMode, &connAdapterSlug, &connConfigJSON,
 			&gov.InstallState, &activeVerID, &gov.ApprovedPermissionsJSON,
 			&gov.CanonicalName, &sigVerified, &gov.Fingerprint, &entSigned, &gov.EnterpriseKeyFingerprint,
 			&gov.MinPluginTrust, &gov.OrgPolicyEnabled, &orgOwnerOptIn, &slotCredID, &slotInjectMode, &primaryHasBinding,
@@ -2401,6 +2426,12 @@ func (r *Repository) ResolveSlot(ctx context.Context, orgID, connectionID, slotN
 			}
 		} else if slotName == "api_key" && primaryCredID.Valid && primaryCredID.String != "" && !primaryHasBinding {
 			credID = primaryCredID.String
+		} else if connAuthMode == AuthModeWorkloadIdentity {
+			// M-2: WORKLOAD_IDENTITY slots are synthesized without a stored
+			// secret; the broker exchanges the ambient identity at dispatch
+			// and fails closed when federation is not configured. The
+			// manifest-declared slot name is still permission-checked below.
+			credID = ""
 		} else {
 			return fmt.Errorf("%w: secret slot %q not bound on connection %q", port.ErrNotFound, slotName, connectionID)
 		}
@@ -2408,6 +2439,9 @@ func (r *Repository) ResolveSlot(ctx context.Context, orgID, connectionID, slotN
 			return err
 		}
 
+		if credID == "" {
+			return nil
+		}
 		if err := q.QueryRowContext(ctx, port.Rebind(r.dialect, `
 			SELECT bound_audience, owner_project_id FROM secret_credentials WHERE org_id = ? AND id = ?`),
 			orgID, credID,
@@ -2447,18 +2481,30 @@ func (r *Repository) ResolveSlot(ctx context.Context, orgID, connectionID, slotN
 		audPtr = &v
 	}
 
+	policy.DataRegion = connDataRegion
+	policy.AdapterSlug = connAdapterSlug
+	wiCfg := parseWorkloadIdentityConfig(connConfigJSON)
 	return &broker.ResolvedSlot{
-		OrgID:          orgID,
-		ConnectionID:   connectionID,
-		SlotName:       slotName,
-		SecretID:       credID,
-		InjectMode:     injectMode,
-		BoundAudience:  audPtr,
-		AllowedHosts:   policy.AllowedHosts,
-		AllowPrivateIP: policy.AllowPrivateIP,
-		AllowedCIDRs:   policy.AllowedCIDRs,
-		AllowedPorts:   policy.AllowedPorts,
-		RequireTLS:     policy.RequireTLS,
+		OrgID:                orgID,
+		ConnectionID:         connectionID,
+		SlotName:             slotName,
+		SecretID:             credID,
+		InjectMode:           injectMode,
+		BoundAudience:        audPtr,
+		AllowedHosts:         policy.AllowedHosts,
+		AllowPrivateIP:       policy.AllowPrivateIP,
+		AllowedCIDRs:         policy.AllowedCIDRs,
+		AllowedPorts:         policy.AllowedPorts,
+		RequireTLS:           policy.RequireTLS,
+		DataRegion:           connDataRegion,
+		AdapterSlug:          connAdapterSlug,
+		AuthMode:             connAuthMode,
+		WorkloadIdentityMode: wiCfg.Mode,
+		RoleARN:              wiCfg.RoleARN,
+		TenantID:             wiCfg.TenantID,
+		ClientID:             wiCfg.ClientID,
+		Scopes:               wiCfg.Scopes,
+		TokenAudience:        wiCfg.Audience,
 	}, nil
 }
 

@@ -19,6 +19,7 @@ import type {components} from '../../api/generated';
 import {useI18n} from '../../i18n/I18nProvider';
 import {useRouter} from '../../router/RouterContext';
 import {DataTable} from '../../ui/primitives/DataTable';
+import {StatusLabel, Stepper} from '../../ui/primitives/canonical';
 import {ConfirmDialog, Drawer, Modal} from '../../ui/primitives/Overlays';
 import {
   Banner,
@@ -128,6 +129,13 @@ export function ProvidersPage({pathname, projectId, roles}: {pathname: string; p
   );
 
   const [editing, setEditing] = useState<Connection | null>(null);
+  const [probeView, setProbeView] = useState<{
+    name: string;
+    step: number;
+    valid: boolean;
+    failureCode?: string | null;
+    message?: string | null;
+  } | null>(null);
   const [editFormError, setEditFormError] = useState('');
   const [draftName, setDraftName] = useState('');
   const [draftEndpoint, setDraftEndpoint] = useState('');
@@ -271,12 +279,21 @@ export function ProvidersPage({pathname, projectId, roles}: {pathname: string; p
     setBusy(true);
     setError('');
     setNotice('');
+    setProbeView({name: connection.name, step: 0, valid: false, failureCode: null, message: null});
     try {
-      const result = await testConnection(connection.id);
+      const phase1 = await testConnection(connection.id, 'reachability');
+      if (!phase1.valid) {
+        setProbeView({name: connection.name, step: 0, valid: false, failureCode: phase1.failure_code ?? null, message: phase1.sanitized_message ?? null});
+        await reload();
+        return;
+      }
+      setProbeView({name: connection.name, step: 1, valid: false, failureCode: null, message: null});
+      const result = await testConnection(connection.id, 'complete');
       if (result.valid) {
+        setProbeView({name: connection.name, step: 2, valid: true, failureCode: null, message: null});
         setNotice(t('providers.probeSucceeded', {name: connection.name, ms: formatNumber(result.latency_ms)}));
       } else {
-        setError(`${connection.name}: ${result.sanitized_message ?? result.failure_code ?? t('providers.probeFailed')}`);
+        setProbeView({name: connection.name, step: 1, valid: false, failureCode: result.failure_code ?? null, message: result.sanitized_message ?? null});
       }
       await reload();
     } catch (cause) {
@@ -470,6 +487,26 @@ export function ProvidersPage({pathname, projectId, roles}: {pathname: string; p
 
       {error ? <Banner tone="danger">{error}</Banner> : null}
       {notice ? <Banner tone="ok">{notice}</Banner> : null}
+      {probeView ? (
+        <div className="tp-stack-sm">
+          <Stepper
+            ariaLabel={t('providers.probeStepsLabel')}
+            steps={[
+              {id: 'reachability', label: t('providers.probeStepReachability'), status: probeView.step > 0 ? 'complete' : 'current'},
+              {id: 'credentials', label: t('providers.probeStepCredentials'), status: probeView.step > 1 ? 'complete' : probeView.step === 1 ? 'current' : 'upcoming'},
+            ]}
+          />
+          {!probeView.valid && probeView.failureCode ? (
+            <>
+              <Banner tone="danger" title={`${probeView.name}: ${t('providers.probeStatusFailed')}`}>
+                <span>{probeErrorText(probeView.failureCode, t)}{probeView.message ? ` ${probeView.message}` : ''}</span>{' '}
+                <span className="tp-muted">{t('providers.probeDoctorHint')}</span>
+              </Banner>
+              <StatusLabel tone="danger" label={t('providers.probeStatusFailed')} />
+            </>
+          ) : null}
+        </div>
+      ) : null}
 
       {tab === 'connections' ? (
         <section className="tp-section">
@@ -985,6 +1022,15 @@ function isValidCidr(raw: string): boolean {
 function selectedBindings(raw: Record<string, string>) {
   const entries = Object.entries(raw).filter(([, value]) => Boolean(value));
   return entries.length > 0 ? {secret_bindings: Object.fromEntries(entries)} : {};
+}
+
+function probeErrorText(code: string | null | undefined, t: (key: string) => string): string {
+  if (code) {
+    const key = `providers.probeError.${code}`;
+    const translated = t(key);
+    if (translated !== key) return translated;
+  }
+  return t('providers.probeFailed');
 }
 
 function errText(cause: unknown, t: (key: string) => string): string {

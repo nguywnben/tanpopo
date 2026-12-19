@@ -6,6 +6,7 @@ package broker
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/hex"
 	"fmt"
 	"net/http"
@@ -97,6 +98,10 @@ type poolKey struct {
 	timeout         time.Duration
 	streaming       bool
 	denyCrossOrigin bool
+	// mtlsFingerprint fences pooled transports by mTLS client certificate
+	// (TP-IMP-0061): a byte-different certificate never reuses a transport
+	// that handshook with another certificate.
+	mtlsFP string
 }
 
 func (k poolKey) String() string {
@@ -106,6 +111,7 @@ func (k poolKey) String() string {
 		strconv.FormatInt(int64(k.timeout), 10),
 		strconv.FormatBool(k.streaming),
 		strconv.FormatBool(k.denyCrossOrigin),
+		k.mtlsFP,
 	}, "\x00")
 }
 
@@ -165,7 +171,7 @@ func (b *BlindHostCredentialBroker) epochNow() int64 {
 	return b.epochProvider()
 }
 
-func (b *BlindHostCredentialBroker) poolKeyFor(req EgressRequest, p egress.Policy, plans []brokerSlotPlan, timeout time.Duration, streaming bool) poolKey {
+func (b *BlindHostCredentialBroker) poolKeyFor(req EgressRequest, p egress.Policy, plans []brokerSlotPlan, timeout time.Duration, streaming bool, mtlsFP string) poolKey {
 	return poolKey{
 		orgID:           req.OrgID,
 		connectionID:    req.ConnectionID,
@@ -174,6 +180,7 @@ func (b *BlindHostCredentialBroker) poolKeyFor(req EgressRequest, p egress.Polic
 		timeout:         timeout,
 		streaming:       streaming,
 		denyCrossOrigin: !b.allowCrossOriginRedirects,
+		mtlsFP:          mtlsFP,
 	}
 }
 
@@ -181,7 +188,7 @@ func (b *BlindHostCredentialBroker) poolKeyFor(req EgressRequest, p egress.Polic
 // it on first use. Same-fence predecessors (older epoch or different policy
 // digest for the same org+connection) are evicted and idle-closed so an
 // authorization change takes effect on the next dispatch.
-func (b *BlindHostCredentialBroker) acquirePooledClient(key poolKey, policy egress.Policy, timeout time.Duration, streaming bool) (*http.Client, error) {
+func (b *BlindHostCredentialBroker) acquirePooledClient(key poolKey, policy egress.Policy, timeout time.Duration, streaming bool, mtlsCert *tls.Certificate) (*http.Client, error) {
 	b.poolMu.Lock()
 	defer b.poolMu.Unlock()
 	if b.pool == nil {
@@ -192,7 +199,7 @@ func (b *BlindHostCredentialBroker) acquirePooledClient(key poolKey, policy egre
 			continue
 		}
 		if k.orgID == key.orgID && k.connectionID == key.connectionID &&
-			(k.epoch != key.epoch || k.policyDigest != key.policyDigest) {
+			(k.epoch != key.epoch || k.policyDigest != key.policyDigest || k.mtlsFP != key.mtlsFP) {
 			e.client.CloseIdleConnections()
 			delete(b.pool, k)
 		}
@@ -210,6 +217,9 @@ func (b *BlindHostCredentialBroker) acquirePooledClient(key poolKey, policy egre
 		Resolver:                 b.hostResolver,
 		ContextControlHook:       b.pooledDialHook,
 		RootCAs:                  b.tlsRootCAs,
+	}
+	if mtlsCert != nil {
+		clientCfg.ClientCertificates = []tls.Certificate{*mtlsCert}
 	}
 	if streaming {
 		clientCfg.ResponseHeaderTimeout = timeout
@@ -279,4 +289,3 @@ func (b *BlindHostCredentialBroker) ClosePooledTransports() {
 		delete(b.pool, k)
 	}
 }
-

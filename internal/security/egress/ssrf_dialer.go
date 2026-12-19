@@ -151,6 +151,12 @@ type Policy struct {
 	RequireTLS            bool
 	RequirePrivateForHTTP bool
 	SensitiveHeaders      []string
+	// DataRegion and AdapterSlug are host-authoritative residency context
+	// resolved from control-plane connection state (TP-IMP-0061). They never
+	// widen egress permission; consumers such as the credential broker use
+	// them only to fail closed on residency-violating model targets.
+	DataRegion  string
+	AdapterSlug string
 }
 
 type parsedHostEntry struct {
@@ -678,6 +684,14 @@ func ClassifyStaticEndpointIP(ip netip.Addr, allowPrivateIP bool) error {
 // blocked local ports, reserved metadata/localhost names (with trailing dot normalization),
 // IP literal classification, and fail-closed HostResolver DNS verification when resolver != nil.
 func ValidateStaticEndpointURL(ctx context.Context, rawURL string, allowPrivateIP bool, resolver HostResolver, blockedPorts map[int]bool) error {
+	err := validateStaticEndpointURL(ctx, rawURL, allowPrivateIP, resolver, blockedPorts)
+	if err != nil && IsSSRFRejection(err) {
+		RecordSSRFRejection(SSRFStagePreDial)
+	}
+	return err
+}
+
+func validateStaticEndpointURL(ctx context.Context, rawURL string, allowPrivateIP bool, resolver HostResolver, blockedPorts map[int]bool) error {
 	parsed, err := url.Parse(strings.TrimSpace(rawURL))
 	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Hostname() == "" || parsed.User != nil {
 		return &Error{
@@ -773,7 +787,17 @@ func ValidateStaticEndpointURL(ctx context.Context, rawURL string, allowPrivateI
 	return nil
 }
 
+// checkConnectIP enforces connect-time IP rules and records exactly one
+// dial_control SSRF rejection per rejected address (RR-022 / FND-016).
 func (d *SSRFGuardDialer) checkConnectIP(ip netip.Addr, port int) error {
+	if err := d.checkConnectIPUnchecked(ip, port); err != nil {
+		RecordSSRFRejection(SSRFStageDialControl)
+		return err
+	}
+	return nil
+}
+
+func (d *SSRFGuardDialer) checkConnectIPUnchecked(ip netip.Addr, port int) error {
 	if !ip.IsValid() || ip.Zone() != "" {
 		return &Error{
 			HTTPStatus: http.StatusForbidden,
@@ -1032,8 +1056,12 @@ type ClientConfig struct {
 	DenyCrossOriginRedirects bool
 	Resolver                 HostResolver
 	// RootCAs optionally supplies an explicit TLS trust pool. When nil, system roots are used.
-	RootCAs     *x509.CertPool
-	ControlHook func(network, address string, c syscall.RawConn) error
+	RootCAs *x509.CertPool
+	// ClientCertificates optionally supplies mTLS client certificates
+	// (TP-IMP-0061). They are presented only when the peer requests a client
+	// certificate during the TLS handshake.
+	ClientCertificates []tls.Certificate
+	ControlHook        func(network, address string, c syscall.RawConn) error
 	// ContextControlHook mirrors DialerConfig.ContextControlHook for pooled transports.
 	ContextControlHook func(ctx context.Context, network, address string, c syscall.RawConn) error
 }
@@ -1104,8 +1132,9 @@ func NewGuardedHTTPClient(cfg ClientConfig) (*http.Client, error) {
 		ResponseHeaderTimeout: respHeaderTimeout,
 		ExpectContinueTimeout: 1 * time.Second,
 		TLSClientConfig: &tls.Config{
-			MinVersion: tls.VersionTLS12,
-			RootCAs:    cfg.RootCAs,
+			MinVersion:   tls.VersionTLS12,
+			RootCAs:      cfg.RootCAs,
+			Certificates: cfg.ClientCertificates,
 		},
 	}
 
