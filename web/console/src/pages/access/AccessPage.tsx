@@ -26,6 +26,7 @@ import {
 } from '../../api/managementClient';
 import type {components} from '../../api/generated';
 import {useI18n} from '../../i18n/I18nProvider';
+import {FederationSection} from './FederationSection';
 import {useRouter} from '../../router/RouterContext';
 import {DataTable} from '../../ui/primitives/DataTable';
 import {MultiSelectField} from '../../ui/primitives/MultiSelectField';
@@ -74,7 +75,7 @@ export function AccessPage({
 }) {
   const {navigate} = useRouter();
   const {t, formatNumber, formatDateTime} = useI18n();
-  const activeTab = pathname.startsWith('/access/members') || pathname.startsWith('/access/roles') ? 'members' : 'keys';
+  const activeTab = pathname.startsWith('/access/federation') ? 'federation' : pathname.startsWith('/access/members') || pathname.startsWith('/access/roles') ? 'members' : 'keys';
 
   const [keys, setKeys] = useState<VirtualKey[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
@@ -630,7 +631,7 @@ export function AccessPage({
         </div>
         {canManage ? (
           <div className={activeTab === 'keys' && !loading && keys.length === 0 && environmentId ? 'tp-page-actions tp-header-cta-desktop' : 'tp-page-actions'}>
-            {activeTab === 'keys' ? (
+            {activeTab === 'federation' ? null : activeTab === 'keys' ? (
               <Button
                 variant={!loading && keys.length === 0 && environmentId ? 'secondary' : 'primary'}
                 size="sm"
@@ -661,10 +662,11 @@ export function AccessPage({
       <Tabs
         label={t('access.tabsLabel')}
         activeId={activeTab}
-        onSelect={id => navigate(id === 'members' ? '/access/members' : '/access/virtual-keys')}
+        onSelect={id => navigate(id === 'members' ? '/access/members' : id === 'federation' ? '/access/federation' : '/access/virtual-keys')}
         items={[
           {id: 'keys', label: t('access.tabKeys'), ...(keysRestricted || Boolean(keysLoadError) ? {} : {count: keys.length})},
           {id: 'members', label: t('access.tabMembers'), ...(canReadMembers ? {count: members.length} : {})},
+          {id: 'federation', label: t('access.tabFederation')},
         ]}
       />
 
@@ -672,7 +674,9 @@ export function AccessPage({
       {error ? <Banner tone="danger">{error}</Banner> : null}
       {notice ? <Banner tone="ok">{notice}</Banner> : null}
 
-      {activeTab === 'keys' ? (
+      {activeTab === 'federation' ? (
+        <FederationSection projectId={projectId} environmentId={environmentId} roles={roles} />
+      ) : activeTab === 'keys' ? (
         <section className="tp-section">
           <SectionHeader
             title={t('access.envKeysTitle')}

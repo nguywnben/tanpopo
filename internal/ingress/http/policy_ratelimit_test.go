@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/nguywnben/tanpopo/internal/config/snapshot"
 	"github.com/nguywnben/tanpopo/internal/iam/vkey"
+	ingresshttp "github.com/nguywnben/tanpopo/internal/ingress/http"
 	policyengine "github.com/nguywnben/tanpopo/internal/policy/engine"
 	"github.com/nguywnben/tanpopo/internal/provider/catalog"
 	storageport "github.com/nguywnben/tanpopo/internal/storage/port"
@@ -698,4 +700,68 @@ func TestTP0019_SecurityAuditAndReviewHardening(t *testing.T) {
 		rMod, bMod := h5.doChatReq(t, http.MethodGet, "/v1/models", nil, nil, nil)
 		assertErrorCode(t, rMod, bMod, http.StatusTooManyRequests, "rate_limit_exceeded")
 	})
+}
+
+// TestTPIMP0060_ABACStoredForbidDeniesIngressRequest proves the stored
+// ABAC path end-to-end at HTTP level (SA-10/CR R1): a FORBID policy row
+// persisted through the policy Store denies a real chat request with 403
+// when the server is wired with the ABAC evaluator + cached loader.
+func TestTPIMP0060_ABACStoredForbidDeniesIngressRequest(t *testing.T) {
+	h := setupIngressHarness(t, 0)
+	nowFn := func() int64 { return h.clk.Now().UnixMilli() }
+	polStore, err := policyengine.NewStore(policyengine.StoreConfig{
+		DB: h.store.RawDB(), Audit: h.audit, NowMs: nowFn,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := json.Marshal(policyengine.ABACExpressionDoc{
+		Dialect: policyengine.ExprDialect,
+		Rules:   []policyengine.ABACRule{{Effect: policyengine.ABACEffectForbid, When: `request.logical_model == "acme/chat-1"`}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := polStore.CreatePolicy(h.ctx, policyengine.CreatePolicyParams{
+		OrgID: h.org.ID, ScopeType: snapshot.PolicyScopeOrg, ScopeID: h.org.ID,
+		PolicyType: policyengine.PolicyTypeABACExpression, RulesJSON: "{}",
+		ExpressionASTJCS: string(doc), Enabled: true,
+	}); err != nil {
+		t.Fatalf("create stored ABAC policy: %v", err)
+	}
+	// Control: the harness default server (plain structural evaluator)
+	// still serves the request.
+	payload := []byte(`{"model":"acme/chat-1","messages":[{"role":"user","content":"ping"}]}`)
+	resp, body := h.doChatReq(t, http.MethodPost, "/v1/chat/completions", payload, nil, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("control request status=%d body=%s, want 200", resp.StatusCode, string(body))
+	}
+	// ABAC-wired server over the same snapshot/store: FORBID denies.
+	srv2, err := ingresshttp.NewServer(ingresshttp.ServerConfig{
+		Snapshots:       h.snapshots,
+		Broker:          h.broker,
+		PluginsDir:      h.pluginsD,
+		Audit:           h.audit,
+		NowMs:           nowFn,
+		PolicyEvaluator: policyengine.NewEvaluatorWithABAC(policyengine.CachedABACLoader(polStore, time.Minute)),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = srv2.Close(context.Background()) })
+	abacHTTP := httptest.NewServer(srv2)
+	t.Cleanup(abacHTTP.Close)
+	req, err := http.NewRequestWithContext(h.ctx, http.MethodPost, abacHTTP.URL+"/v1/chat/completions", bytes.NewReader(payload))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+h.vkeyRaw)
+	resp2, err := abacHTTP.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body2, _ := io.ReadAll(resp2.Body)
+	_ = resp2.Body.Close()
+	assertErrorCode(t, resp2, body2, http.StatusForbidden, "policy_denied")
 }

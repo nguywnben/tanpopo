@@ -88,6 +88,10 @@ func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 			writeErrorEnvelope(w, r, http.StatusTooManyRequests, "auth_rate_limited", "rate_limit_error", "too many failed login attempts", true, nil)
 			return
 		}
+		if errors.Is(err, auth.ErrSSOOnlyEnforced) {
+			writeErrorEnvelope(w, r, http.StatusForbidden, "sso_only_enforced", "permission_error", "password login is disabled for this organization; sign in with SSO", false, nil)
+			return
+		}
 		if errors.Is(err, auth.ErrAmbiguousTenantLogin) {
 			writeErrorEnvelope(w, r, http.StatusBadRequest, "ambiguous_tenant_login", "invalid_request_error", "ambiguous email across organizations; org_id required", false, nil)
 			return

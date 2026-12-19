@@ -290,7 +290,7 @@ func splitTopLevelCommas(body string) []string {
 // TestPhysicalSQLiteAndPostgresSchemaParityAndConstraints is the TP-IMP-0051
 // FND-011 contract proof over db/spec-check/: the SQLite fixture executes
 // live (STRICT, FK + immutability triggers enforced) and its ordered
-// 129-table / 1,776-column inventory must equal the PostgreSQL fixture's
+// 130-table / 1,785-column inventory must equal the PostgreSQL fixture's
 // parsed inventory exactly. Live PostgreSQL 16 execution of the migration
 // chain is proven separately in internal/storage/postgres (tp0051 live
 // tests, CI Stage 2); scripts/ci/check.go --db-parity compares the live
@@ -309,8 +309,8 @@ func TestPhysicalSQLiteAndPostgresSchemaParityAndConstraints(t *testing.T) {
 	}
 
 	pgInv := parsePGSpecCheckColumns(string(pgSQL))
-	if len(pgInv) != 129 {
-		t.Fatalf("postgres_schema.sql: parsed %d base tables, want 129", len(pgInv))
+	if len(pgInv) != 130 {
+		t.Fatalf("postgres_schema.sql: parsed %d base tables, want 130", len(pgInv))
 	}
 	pgCols := 0
 	forceBase := map[string]bool{}
@@ -323,8 +323,8 @@ func TestPhysicalSQLiteAndPostgresSchemaParityAndConstraints(t *testing.T) {
 			}
 		}
 	}
-	if len(forceBase) != 109 {
-		t.Fatalf("postgres_schema.sql: %d FORCE RLS base tables, want 109 (DOC-09 section 2)", len(forceBase))
+	if len(forceBase) != 110 {
+		t.Fatalf("postgres_schema.sql: %d FORCE RLS base tables, want 110 (DOC-09 section 2 + TP-IMP-0060 scim_groups)", len(forceBase))
 	}
 	for _, line := range strings.Split(string(pgSQL), "\n") {
 		if strings.HasPrefix(line, "GRANT") && strings.Contains(line, "DELETE") &&
@@ -368,8 +368,8 @@ func TestPhysicalSQLiteAndPostgresSchemaParityAndConstraints(t *testing.T) {
 	if err := rows.Err(); err != nil {
 		t.Fatalf("list tables: %v", err)
 	}
-	if len(tables) != 129 {
-		t.Fatalf("sqlite_schema.sql: %d tables, want 129", len(tables))
+	if len(tables) != 130 {
+		t.Fatalf("sqlite_schema.sql: %d tables, want 130", len(tables))
 	}
 	totalCols := 0
 	for _, tbl := range tables {
@@ -404,14 +404,14 @@ func TestPhysicalSQLiteAndPostgresSchemaParityAndConstraints(t *testing.T) {
 			}
 		}
 	}
-	if totalCols != 1776 {
-		t.Fatalf("sqlite_schema.sql: %d columns, want 1776", totalCols)
+	if totalCols != 1785 {
+		t.Fatalf("sqlite_schema.sql: %d columns, want 1785", totalCols)
 	}
 	for _, c := range pgInv {
 		pgCols += len(c)
 	}
-	if pgCols != 1776 {
-		t.Fatalf("postgres_schema.sql: %d columns, want 1776", pgCols)
+	if pgCols != 1785 {
+		t.Fatalf("postgres_schema.sql: %d columns, want 1785", pgCols)
 	}
 
 	// Seed with witness digests (Step 3 columns are NOT NULL in the target
@@ -467,5 +467,5 @@ func TestPhysicalSQLiteAndPostgresSchemaParityAndConstraints(t *testing.T) {
 		t.Fatalf("expected prompt_versions_immutable abort on UPDATE, got %v", err)
 	}
 
-	t.Logf("SQL SCHEMA CHECK (TP-IMP-0051): sqlite_schema.sql executed live on modernc.org/sqlite with ordered 129-table/1,776-column parity vs postgres_schema.sql (109 FORCE RLS base tables, zero-DELETE dp_app grant on usage_settlements verified statically, cross-org composite FK + witness digests + prompt_versions immutability verified live)")
+	t.Logf("SQL SCHEMA CHECK (TP-IMP-0051): sqlite_schema.sql executed live on modernc.org/sqlite with ordered 130-table/1,785-column parity vs postgres_schema.sql (110 FORCE RLS base tables, zero-DELETE dp_app grant on usage_settlements verified statically, cross-org composite FK + witness digests + prompt_versions immutability verified live)")
 }

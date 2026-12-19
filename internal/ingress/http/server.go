@@ -54,6 +54,7 @@ import (
 	"github.com/nguywnben/tanpopo/internal/extension/sidecar"
 	"github.com/nguywnben/tanpopo/internal/extension/wasm"
 	"github.com/nguywnben/tanpopo/internal/finops/ledger"
+	"github.com/nguywnben/tanpopo/internal/iam/wif"
 	"github.com/nguywnben/tanpopo/internal/ingress/blob"
 	"github.com/nguywnben/tanpopo/internal/ingress/cache"
 	"github.com/nguywnben/tanpopo/internal/ingress/idempotency"
@@ -106,6 +107,9 @@ type ServerConfig struct {
 	DisableModels            bool
 	DisableNativePassthrough bool
 	PolicyEvaluator          *policyengine.Evaluator
+	// WSTVerifier, when set, live-verifies wst_tp_* workload tokens on the
+	// data plane (signature + trust-policy enabled state) at admission.
+	WSTVerifier              func(ctx context.Context, raw string) (*wif.WSTIdentity, error)
 	RateLimiter              ratelimit.RateLimiterPort
 	Breaker                  *breaker.CircuitBreaker
 	RouteResolver            *resolver.Resolver
@@ -189,27 +193,28 @@ func (e *cachedAdapterEntry) release() {
 
 // Server serves Data Plane HTTP inference routes (/v1/chat/completions, /v1/responses, /v1/embeddings, /v1/models, /native/*).
 type Server struct {
-	snapshots               *snapshot.Manager
-	broker                  *broker.BlindHostCredentialBroker
-	faultGuard              *wasm.FaultGuard
-	killSwitch              *killswitch.Registry
-	pluginsDir              string
-	audit                   storageport.AuditSink
-	nowMs                   func() int64
-	maxReqBodyBytes         int64
-	wasmPoolSize            int
-	firstByteTimeout        time.Duration
-	heartbeatInterval       time.Duration
-	idempotency             *idempotency.Guard
-	remoteMediaPolicy       blob.RemoteMediaPolicy
-	policyEval              *policyengine.Evaluator
-	rateLimiter             ratelimit.RateLimiterPort
-	breaker                 *breaker.CircuitBreaker
-	routeResolver           *resolver.Resolver
-	budgetLedger            *ledger.Service
-	defaultHoldOutputTokens int64
-	usageObserver           func(UsageRecord)
-	nativeHandler           *native.Handler
+	snapshots                *snapshot.Manager
+	broker                   *broker.BlindHostCredentialBroker
+	faultGuard               *wasm.FaultGuard
+	killSwitch               *killswitch.Registry
+	pluginsDir               string
+	audit                    storageport.AuditSink
+	nowMs                    func() int64
+	maxReqBodyBytes          int64
+	wasmPoolSize             int
+	firstByteTimeout         time.Duration
+	heartbeatInterval        time.Duration
+	idempotency              *idempotency.Guard
+	remoteMediaPolicy        blob.RemoteMediaPolicy
+	policyEval               *policyengine.Evaluator
+	wstVerifier              func(ctx context.Context, raw string) (*wif.WSTIdentity, error)
+	rateLimiter              ratelimit.RateLimiterPort
+	breaker                  *breaker.CircuitBreaker
+	routeResolver            *resolver.Resolver
+	budgetLedger             *ledger.Service
+	defaultHoldOutputTokens  int64
+	usageObserver            func(UsageRecord)
+	nativeHandler            *native.Handler
 	telemetry                *otel.Pipeline
 	responseCache            *cache.ExactCache
 	maxNodeConcurrentStreams int64
@@ -382,6 +387,7 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		idempotency:              idemGuard,
 		remoteMediaPolicy:        cfg.RemoteMediaPolicy,
 		policyEval:               policyEval,
+		wstVerifier:              cfg.WSTVerifier,
 		rateLimiter:              rateLimiter,
 		breaker:                  cb,
 		routeResolver:            routeRes,

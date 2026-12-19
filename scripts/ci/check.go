@@ -86,7 +86,7 @@ func runCLI(args []string, stdout, stderr io.Writer) int {
 	fsFlags.BoolVar(&opts.uiLayout, "ui-layout", false, "verify Tanpopo Console v2 tokens, English strings, air-gap hygiene, and zero root overflow-x hacks")
 	fsFlags.BoolVar(&opts.finopsNoFloat, "finops-no-float", false, "verify zero float32/float64 money types under internal/finops (TP-IMP-0048, active)")
 	fsFlags.BoolVar(&opts.openapiParity, "openapi-router-parity", false, "verify every registered Go router route is documented in OpenAPI (TP-IMP-0048, progressive)")
-	fsFlags.BoolVar(&opts.dbParity, "db-parity", false, "verify SQLite/PostgreSQL schema parity: live migration chain vs db/spec-check fixtures, 129 tables / 1,776 columns (TP-IMP-0051, active)")
+	fsFlags.BoolVar(&opts.dbParity, "db-parity", false, "verify SQLite/PostgreSQL schema parity: live migration chain vs db/spec-check fixtures, 130 tables / 1,785 columns (TP-IMP-0051 + TP-IMP-0060 DEC-106, active)")
 	fsFlags.BoolVar(&opts.tdsBoundaries, "tds-boundaries", false, "verify zero raw Astryx imports outside adapters/astryx quarantine (TP-IMP-0055, active)")
 
 	if err := fsFlags.Parse(args); err != nil {
@@ -1966,15 +1966,15 @@ func checkI18nCatalogIntegrity(rootDir string) []Violation {
 // executes on in-memory modernc.org/sqlite and its ordered table/column
 // inventory must equal (a) the executed db/spec-check/sqlite_schema.sql
 // fixture inventory and (b) the parsed db/spec-check/postgres_schema.sql
-// fixture inventory, exactly 129 tables / 1,776 columns on both sides.
+// fixture inventory, exactly 130 tables / 1,785 columns on both sides.
 // PostgreSQL execution of the PG chain is proven live in CI Stage 2
 // (internal/storage/postgres tp0051 tests); Stage 0 has no PG service, so
 // the PG side is verified by ordered parsing of the canonical fixture,
 // which the PG live tests in turn pin against information_schema.
 
 const (
-	dbParityWantTables = 129
-	dbParityWantCols   = 1776
+	dbParityWantTables = 130
+	dbParityWantCols   = 1785
 )
 
 func checkDBParity(rootDir string) ([]Violation, error) {

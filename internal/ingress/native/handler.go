@@ -308,7 +308,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, endPolicyStage := reqTel.startStage(r.Context(), "Policy", attribute.String("entry_point", "native_http"))
-	policyAllowed := h.evaluateNativePreAdmissionPolicy(w, reqID, match, eff, rawHints.Model, reqRegion, rawBody, estTokens)
+	policyAllowed := h.evaluateNativePreAdmissionPolicy(w, reqID, match, eff, rawHints.Model, reqRegion, rawBody, estTokens, snapshot.ClientIPFromRequest(r.RemoteAddr))
 	if !policyAllowed {
 		endPolicyStage("denied", "", nil)
 		return
@@ -435,7 +435,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		effectiveModel = firstNonEmpty(insp.TargetModel, rawHints.Model)
 		reqCaps := compactNonEmptyStrings(insp.Hints.RequiredCapabilities)
 		if insp.TargetModel != "" && insp.TargetModel != rawHints.Model {
-			if !h.evaluateNativePreAdmissionPolicy(w, reqID, match, eff, insp.TargetModel, reqRegion, rawBody, estTokens) {
+			if !h.evaluateNativePreAdmissionPolicy(w, reqID, match, eff, insp.TargetModel, reqRegion, rawBody, estTokens, snapshot.ClientIPFromRequest(r.RemoteAddr)) {
 				return
 			}
 		}
@@ -2729,12 +2729,17 @@ func (h *Handler) evaluateNativePreAdmissionPolicy(
 	reqRegion string,
 	rawBody []byte,
 	estTokens int64,
+	clientIP string,
 ) bool {
 	if !modelAllowlistPermits(match.Key.AllowedModels, modelSlug) {
 		writeCanonicalError(w, reqID, http.StatusForbidden, "scope_or_plane_denied", "permission_error", fmt.Sprintf("Virtual Key model allowlist denies %q.", modelSlug), false)
 		return false
 	}
-	dec := policyengine.EvaluateEffective(eff, policyengine.EvalRequest{
+	principalID := ""
+	if match.Key.OwnerPrincipalID != nil {
+		principalID = *match.Key.OwnerPrincipalID
+	}
+	dec := h.policyEval.EvaluateEffectiveWithABAC(eff, policyengine.EvalRequest{
 		OrgID:                match.Key.OrgID,
 		ProjectID:            match.Key.ProjectID,
 		EnvID:                match.Key.EnvID,
@@ -2742,6 +2747,11 @@ func (h *Handler) evaluateNativePreAdmissionPolicy(
 		RequestedDataRegion:  reqRegion,
 		RequestBodyBytes:     int64(len(rawBody)),
 		EstimatedTotalTokens: estTokens,
+		PrincipalID:          principalID,
+		CredentialID:         match.Key.ID,
+		Plane:                "NATIVE",
+		Action:               "model.invoke",
+		ClientIP:             clientIP,
 	})
 	if !dec.Allowed {
 		if dec.DenialCode == policyengine.DenialCodeRegionDenied {

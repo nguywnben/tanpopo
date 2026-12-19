@@ -410,6 +410,12 @@ func TestAllAdminRoutesHaveExplicitPermission(t *testing.T) {
 		"POST /admin/v1/auth/enroll":        true,
 		"GET /admin/v1/auth/oidc/start":     true,
 		"GET /admin/v1/auth/oidc/callback":  true,
+		// TP-IMP-0060: tenant-namespaced SAML SSO endpoints are public by
+		// design (unauthenticated SP login/ACS/metadata; assertion
+		// verification + InResponseTo state correlation run in-handler).
+		"GET /admin/v1/auth/saml/{orgSlug}/{idpSlug}/login":    true,
+		"POST /admin/v1/auth/saml/{orgSlug}/{idpSlug}/acs":     true,
+		"GET /admin/v1/auth/saml/{orgSlug}/{idpSlug}/metadata": true,
 	}
 
 	routes := h.srv.Routes()

@@ -1373,6 +1373,65 @@ components:
         expires_at: { type: string, format: date-time }
         max_budget_micros: { type: integer }
 
+    IdentityProviderView:
+      type: object
+      properties:
+        id: { type: string }
+        protocol_kind: { type: string, enum: [OIDC_PKCE, SAML_2_0] }
+        slug: { type: string }
+        display_name: { type: string }
+        issuer_url: { type: string }
+        sso_url: { type: string }
+        acs_url: { type: string }
+        metadata_url: { type: string }
+        client_id: { type: string }
+        secret_credential_id: { type: string }
+        pinned_cert_sha256s: { type: array, items: { type: string } }
+        group_role_mappings:
+          type: array
+          items:
+            type: object
+            properties:
+              group: { type: string }
+              scope_type: { type: string }
+              scope_id: { type: string }
+              role_name: { type: string }
+        enforce_sso_only: { type: boolean }
+        handshake_verified: { type: boolean }
+        enabled: { type: boolean }
+        version: { type: integer, format: int64 }
+
+    WifTrustPolicyView:
+      type: object
+      properties:
+        id: { type: string }
+        org_id: { type: string }
+        project_id: { type: string }
+        env_id: { type: string }
+        name: { type: string }
+        issuer_url: { type: string }
+        audience: { type: string }
+        subject_pin_expr: { type: string }
+        claim_filter_ast_jcs: { type: string }
+        allowed_planes: { type: string }
+        allowed_models: { type: array, items: { type: string } }
+        allowed_routes: { type: array, items: { type: string } }
+        max_ttl_ms: { type: integer, format: int64 }
+        enabled: { type: boolean }
+        version: { type: integer, format: int64 }
+
+    ScimTokenView:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        token_prefix: { type: string }
+        token: { type: string, description: "scim_tp_* secret, returned exactly once at creation/rotation" }
+        state: { type: string }
+        expires_at_ms: { type: integer, format: int64 }
+        last_used_at_ms: { type: ["integer", "null"], format: int64 }
+        created_at_ms: { type: integer, format: int64 }
+
 paths:
   # ==================== GROUP A: BOOTSTRAP & AUTH (SCR-01) ====================
   /admin/v1/bootstrap/status:
@@ -4120,6 +4179,47 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+    get:
+      tags: [RoutesAndPolicies]
+      operationId: getPolicy
+      summary: Get one policy row (FEAT-063)
+      parameters:
+        - { name: policyId, in: path, required: true, schema: { type: string } }
+        - $ref: "#/components/parameters/OrgIdQueryParam"
+      responses:
+        "200":
+          description: Policy
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { type: object }
+        "404":
+          description: resource_not_found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+    delete:
+      tags: [RoutesAndPolicies]
+      operationId: deletePolicyResetToParent
+      summary: "Reset-to-parent: delete the policy row so the parent scope governs (FEAT-063, If-Match required)"
+      parameters:
+        - { name: policyId, in: path, required: true, schema: { type: string } }
+        - $ref: "#/components/parameters/IfMatchHeader"
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      responses:
+        "204": { description: Reset to parent scope }
+        "404":
+          description: resource_not_found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "409":
+          description: optimistic_lock_conflict
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
 
   # ==================== GROUP I: MCP GOVERNANCE HUB & A2A REGISTRY (SCR-10) ====================
   /admin/v1/mcp/servers:
@@ -5653,6 +5753,385 @@ paths:
               schema: { type: object }
         "409":
           description: optimistic_lock_conflict
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  # ==================== TP-IMP-0060: WORKFORCE FEDERATION (FEAT-061..064) ====================
+  /admin/v1/identity-providers:
+    get:
+      tags: [IdentityAndAccess]
+      operationId: listIdentityProviders
+      summary: List tenant IdP federations (FEAT-061)
+      parameters:
+        - $ref: "#/components/parameters/OrgIdQueryParam"
+      responses:
+        "200":
+          description: Identity providers
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [identity_providers]
+                properties:
+                  identity_providers: { type: array, items: { $ref: "#/components/schemas/IdentityProviderView" } }
+    post:
+      tags: [IdentityAndAccess]
+      operationId: createIdentityProvider
+      summary: Create IdP federation; OPERATOR group mappings rejected (422 role_ceiling_exceeded), enforce_sso_only requires verified handshake (422 sso_handshake_not_verified) (FEAT-061)
+      parameters:
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/IdentityProviderView" }
+      responses:
+        "201":
+          description: Identity provider created
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IdentityProviderView" }
+        "422":
+          description: role_ceiling_exceeded / sso_handshake_not_verified
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/identity-providers/{idpId}:
+    get:
+      tags: [IdentityAndAccess]
+      operationId: getIdentityProvider
+      summary: Get IdP federation (FEAT-061)
+      parameters:
+        - { name: idpId, in: path, required: true, schema: { type: string } }
+        - $ref: "#/components/parameters/OrgIdQueryParam"
+      responses:
+        "200":
+          description: Identity provider
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IdentityProviderView" }
+        "404":
+          description: resource_not_found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+    patch:
+      tags: [IdentityAndAccess]
+      operationId: updateIdentityProvider
+      summary: Update IdP federation (If-Match required) (FEAT-061)
+      parameters:
+        - { name: idpId, in: path, required: true, schema: { type: string } }
+        - $ref: "#/components/parameters/IfMatchHeader"
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/IdentityProviderView" }
+      responses:
+        "200":
+          description: Identity provider updated
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IdentityProviderView" }
+        "409":
+          description: optimistic_lock_conflict
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "422":
+          description: role_ceiling_exceeded / sso_handshake_not_verified
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+    delete:
+      tags: [IdentityAndAccess]
+      operationId: deleteIdentityProvider
+      summary: Delete IdP federation (If-Match required) (FEAT-061)
+      parameters:
+        - { name: idpId, in: path, required: true, schema: { type: string } }
+        - $ref: "#/components/parameters/IfMatchHeader"
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      responses:
+        "204": { description: Deleted }
+        "404":
+          description: resource_not_found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/auth/saml/{orgSlug}/{idpSlug}/login:
+    get:
+      tags: [IdentityAndAccess]
+      operationId: samlLogin
+      security: []
+      summary: Tenant-namespaced SAML 2.0 SP login redirect (FEAT-061)
+      parameters:
+        - { name: orgSlug, in: path, required: true, schema: { type: string } }
+        - { name: idpSlug, in: path, required: true, schema: { type: string } }
+      responses:
+        "302": { description: Redirect to IdP SSO with AuthnRequest }
+        "404":
+          description: resource_not_found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/auth/saml/{orgSlug}/{idpSlug}/acs:
+    post:
+      tags: [IdentityAndAccess]
+      operationId: samlAcs
+      security: []
+      summary: SAML Assertion Consumer Service; hardened verification, 401 saml_assertion_invalid on any failure (FEAT-061)
+      parameters:
+        - { name: orgSlug, in: path, required: true, schema: { type: string } }
+        - { name: idpSlug, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              properties:
+                SAMLResponse: { type: string }
+                RelayState: { type: string }
+      responses:
+        "302": { description: Redirect to console overview with session cookie }
+        "401":
+          description: saml_assertion_invalid
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/auth/saml/{orgSlug}/{idpSlug}/metadata:
+    get:
+      tags: [IdentityAndAccess]
+      operationId: samlMetadata
+      security: []
+      summary: SP metadata document (WantAssertionsSigned=true) (FEAT-061)
+      parameters:
+        - { name: orgSlug, in: path, required: true, schema: { type: string } }
+        - { name: idpSlug, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: SP metadata XML
+          content:
+            application/samlmetadata+xml:
+              schema: { type: string }
+
+  /admin/v1/scim/tokens:
+    get:
+      tags: [IdentityAndAccess]
+      operationId: listScimTokens
+      summary: List SCIM provisioning tokens (metadata only) (FEAT-062)
+      parameters:
+        - $ref: "#/components/parameters/OrgIdQueryParam"
+      responses:
+        "200":
+          description: SCIM tokens
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [tokens]
+                properties:
+                  tokens: { type: array, items: { $ref: "#/components/schemas/ScimTokenView" } }
+    post:
+      tags: [IdentityAndAccess]
+      operationId: createScimToken
+      summary: Mint scim_tp_* provisioning token (secret returned once) (FEAT-062)
+      parameters:
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string }
+                ttl_days: { type: integer, minimum: 1, maximum: 3650 }
+      responses:
+        "201":
+          description: SCIM token created (secret shown once)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ScimTokenView" }
+
+  /admin/v1/scim/tokens/{tokenId}:
+    delete:
+      tags: [IdentityAndAccess]
+      operationId: revokeScimToken
+      summary: Revoke SCIM provisioning token (FEAT-062)
+      parameters:
+        - { name: tokenId, in: path, required: true, schema: { type: string } }
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      responses:
+        "204": { description: Revoked }
+        "404":
+          description: resource_not_found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/wif/trust-policies:
+    get:
+      tags: [IdentityAndAccess]
+      operationId: listWifTrustPolicies
+      summary: List inbound WIF trust policies (FEAT-064)
+      parameters:
+        - $ref: "#/components/parameters/OrgIdQueryParam"
+      responses:
+        "200":
+          description: Trust policies
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [trust_policies]
+                properties:
+                  trust_policies: { type: array, items: { $ref: "#/components/schemas/WifTrustPolicyView" } }
+    post:
+      tags: [IdentityAndAccess]
+      operationId: createWifTrustPolicy
+      summary: Create WIF trust policy; public issuers require concrete repo pins (422 unpinned_public_issuer_claim) (FEAT-064)
+      parameters:
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WifTrustPolicyView" }
+      responses:
+        "201":
+          description: Trust policy created
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WifTrustPolicyView" }
+        "422":
+          description: unpinned_public_issuer_claim / allowed_planes_required
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/wif/trust-policies/{policyId}:
+    get:
+      tags: [IdentityAndAccess]
+      operationId: getWifTrustPolicy
+      summary: Get WIF trust policy (FEAT-064)
+      parameters:
+        - { name: policyId, in: path, required: true, schema: { type: string } }
+        - $ref: "#/components/parameters/OrgIdQueryParam"
+      responses:
+        "200":
+          description: Trust policy
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WifTrustPolicyView" }
+    patch:
+      tags: [IdentityAndAccess]
+      operationId: updateWifTrustPolicy
+      summary: Update WIF trust policy (If-Match required); disabling suspends live wst credentials (FEAT-064)
+      parameters:
+        - { name: policyId, in: path, required: true, schema: { type: string } }
+        - $ref: "#/components/parameters/IfMatchHeader"
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WifTrustPolicyView" }
+      responses:
+        "200":
+          description: Trust policy updated
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WifTrustPolicyView" }
+    delete:
+      tags: [IdentityAndAccess]
+      operationId: deleteWifTrustPolicy
+      summary: Delete WIF trust policy (If-Match required) (FEAT-064)
+      parameters:
+        - { name: policyId, in: path, required: true, schema: { type: string } }
+        - $ref: "#/components/parameters/IfMatchHeader"
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      responses:
+        "204": { description: Deleted }
+        "404":
+          description: resource_not_found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/policies:
+    get:
+      tags: [RoutesAndPolicies]
+      operationId: listPolicies
+      summary: List policy rows for the org incl. ABAC_EXPRESSION documents (FEAT-063)
+      parameters:
+        - $ref: "#/components/parameters/OrgIdQueryParam"
+      responses:
+        "200":
+          description: Policies
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [policies]
+                properties:
+                  policies: { type: array, items: { type: object } }
+
+  /admin/v1/policies/validate:
+    post:
+      tags: [RoutesAndPolicies]
+      operationId: validatePolicyExpression
+      summary: Compile-validate tanpopo.expr.v1 ABAC expressions; returns referenced fields, bitmask, target constraints (422 invalid_policy_expression with line/column) (FEAT-063)
+      parameters:
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                expression: { type: string }
+                rules:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      effect: { type: string, enum: [PERMIT, FORBID] }
+                      when: { type: string }
+      responses:
+        "200":
+          description: Compile verdict
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  valid: { type: boolean }
+                  dialect: { type: string }
+                  referenced_fields: { type: array, items: { type: string } }
+                  rules: { type: array, items: { type: object } }
+        "422":
+          description: invalid_policy_expression
           content:
             application/json:
               schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }

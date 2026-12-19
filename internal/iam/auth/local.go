@@ -81,6 +81,7 @@ var (
 	ErrUnauthenticated        = errors.New("auth: unauthenticated")
 	ErrInvalidCredentialPlane = errors.New("auth: invalid_credential_plane")
 	ErrCSRFValidationFailed   = errors.New("auth: csrf_validation_failed")
+	ErrSSOOnlyEnforced        = errors.New("auth: sso_only_enforced")
 	ErrInvalidPasswordHash    = errors.New("auth: invalid argon2id hash encoding")
 )
 
@@ -1044,6 +1045,18 @@ func (s *LocalService) LoginForOrg(ctx context.Context, clientIP, orgID, email, 
 	// to the principals scan above).
 	s.backfillLoginDirectory(ctx, matched.id, normEmail, matched.orgID, now)
 
+	// TP-IMP-0060 (BR-061-03): password login fails closed when the org
+	// has an enabled enforce_sso_only federation. SSO planes unaffected.
+	enforcedOrgID := ""
+	if matched.orgID != nil {
+		enforcedOrgID = *matched.orgID
+	}
+	if enforced, ferr := s.orgSSOOnlyEnforced(ctx, enforcedOrgID); ferr != nil {
+		return nil, nil, ferr
+	} else if enforced {
+		return nil, nil, ErrSSOOnlyEnforced
+	}
+
 	info, cookie, err := s.mintSessionForPrincipal(ctx, matched.id, normEmail, matched.orgID, rbac.CredentialPlaneAdminSession, roles, bindings, "auth.login_succeeded", now, normIP, "")
 	if err != nil {
 		return nil, nil, err
@@ -1143,6 +1156,33 @@ func (s *LocalService) IssueExternalSession(ctx context.Context, params External
 	}
 	_ = dbVersion // live version scope is enforced via explicit revocations (DB sessions)
 	return s.mintSessionForPrincipal(ctx, pid, email, orgCopy, plane, roles, bindings, evType, now, "", "")
+}
+
+
+// orgSSOOnlyEnforced reports whether any enabled federation in the org
+// enforces SSO-only authentication. Executed inside an org-scoped tx so
+// PostgreSQL tenant RLS (cp_tenant_app) is honored.
+func (s *LocalService) orgSSOOnlyEnforced(ctx context.Context, orgID string) (bool, error) {
+	if strings.TrimSpace(orgID) == "" {
+		return false, nil
+	}
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := port.SetOrgRLSTx(ctx, tx, s.dialect, orgID); err != nil {
+		return false, err
+	}
+	var count int
+	err = tx.QueryRowContext(ctx, port.Rebind(s.dialect, `
+		SELECT COUNT(*) FROM idp_federations
+		WHERE org_id = ? AND enabled = ? AND enforce_sso_only = ?`),
+		orgID, port.BoolVal(s.dialect, true), port.BoolVal(s.dialect, true)).Scan(&count)
+	if err != nil {
+		return false, err
+	}
+	return count > 0, nil
 }
 
 // mintSessionForPrincipal persists a cluster-persistent admin_sessions row

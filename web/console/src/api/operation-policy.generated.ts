@@ -408,7 +408,15 @@ export const operationPolicy = {
     "csrf": false,
     "ifMatch": false
   },
+  "GET /admin/v1/policies/{policyId}": {
+    "csrf": false,
+    "ifMatch": false
+  },
   "PUT /admin/v1/policies/{policyId}": {
+    "csrf": true,
+    "ifMatch": true
+  },
+  "DELETE /admin/v1/policies/{policyId}": {
     "csrf": true,
     "ifMatch": true
   },
@@ -599,5 +607,77 @@ export const operationPolicy = {
   "PUT /admin/v1/settings/retention": {
     "csrf": true,
     "ifMatch": true
+  },
+  "GET /admin/v1/identity-providers": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "POST /admin/v1/identity-providers": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "GET /admin/v1/identity-providers/{idpId}": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "PATCH /admin/v1/identity-providers/{idpId}": {
+    "csrf": true,
+    "ifMatch": true
+  },
+  "DELETE /admin/v1/identity-providers/{idpId}": {
+    "csrf": true,
+    "ifMatch": true
+  },
+  "GET /admin/v1/auth/saml/{orgSlug}/{idpSlug}/login": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "POST /admin/v1/auth/saml/{orgSlug}/{idpSlug}/acs": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "GET /admin/v1/auth/saml/{orgSlug}/{idpSlug}/metadata": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "GET /admin/v1/scim/tokens": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "POST /admin/v1/scim/tokens": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "DELETE /admin/v1/scim/tokens/{tokenId}": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "GET /admin/v1/wif/trust-policies": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "POST /admin/v1/wif/trust-policies": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "GET /admin/v1/wif/trust-policies/{policyId}": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "PATCH /admin/v1/wif/trust-policies/{policyId}": {
+    "csrf": true,
+    "ifMatch": true
+  },
+  "DELETE /admin/v1/wif/trust-policies/{policyId}": {
+    "csrf": true,
+    "ifMatch": true
+  },
+  "GET /admin/v1/policies": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "POST /admin/v1/policies/validate": {
+    "csrf": true,
+    "ifMatch": false
   }
 } as const;

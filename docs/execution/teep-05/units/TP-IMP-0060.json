@@ -22,30 +22,251 @@
   "dependencies": [
     "TP-IMP-0059"
   ],
-  "lifecycle_state": "AUTHORIZED_BLOCKED_ON_DEPS",
-  "attempt": 0,
-  "multica_issue_key": null,
-  "multica_issue_id": null,
-  "slice_branch": null,
-  "slice_pr_number": null,
-  "starting_checkpoint_sha": null,
-  "implementation_sha": null,
-  "qualified_sha": null,
-  "implementer_agent_id": null,
+  "lifecycle_state": "TECHNICALLY_ACCEPTED_DELEGATED",
+  "attempt": 1,
+  "multica_issue_key": "PAND-98",
+  "multica_issue_id": "01a2735e-ac96-7b6a-8752-d18c47d5d669",
+  "slice_branch": "pand-tp-imp-0060",
+  "slice_pr_number": 70,
+  "starting_checkpoint_sha": "c092bd5f15425f1cb60b0714fe0b4bbd2b8d57e5",
+  "implementation_sha": "06642b739ded93aa59c0ad809cd64e6f3e91d9f6",
+  "qualified_sha": "06642b739ded93aa59c0ad809cd64e6f3e91d9f6",
+  "implementer_agent_id": "4e5d6e08-6e28-4c49-b17a-c10a8b58fb96",
   "writer_grant_id": null,
-  "verification_status": "NOT_STARTED",
-  "verification_evidence": [],
-  "independent_review_ids": [],
-  "path_refinements": [],
-  "migration_refinements": [],
+  "verification_status": "PASS",
+  "verification_evidence": [
+    {
+      "kind": "QA_VERIFICATION",
+      "verdict": "PASS",
+      "reviewed_sha": "06642b739ded93aa59c0ad809cd64e6f3e91d9f6",
+      "reviewer_agent_id": "68a835d6-e39f-4869-8190-bf9146aea8a0",
+      "multica_issue_key": "PAND-98",
+      "multica_comment_id": "01a28d3a-be90-724a-8ae9-e6471d49e428",
+      "verdict_sha256": "6d3485c9680aad20c615c600d33308f46b5ba39bbf8505bd7ba9240941316e46"
+    }
+  ],
+  "independent_review_ids": [
+    "REV-TP-IMP-0060-CR",
+    "REV-TP-IMP-0060-SA"
+  ],
+  "path_refinements": [
+    {
+      "unit_id": "TP-IMP-0060",
+      "approved_by": "Tech Lead",
+      "reason": "DEC-106 slice-accountability refinement: federation route registration and service wiring live in the central router table and Server construction in server.go; the target owns only the new federation_handlers.go (precedent TP-IMP-0059).",
+      "paths": [
+        "internal/admin/http/server.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0060",
+      "approved_by": "Tech Lead",
+      "reason": "Registered-route count expectation must sweep upward for the new federation routes (precedent TP-IMP-0059 route-count refinement).",
+      "paths": [
+        "internal/admin/http/openapi_contract_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0060",
+      "approved_by": "Tech Lead",
+      "reason": "Policy document DTOs predate ABAC_EXPRESSION rows: the PUT/effective-policy handlers in policies.go must accept abac_rules, compile-validate via the policy Store (owned target), and render stored expression_ast_jcs documents; the target owns only the new federation_handlers.go (precedent TP-IMP-0059 handler refinements).",
+      "paths": [
+        "internal/admin/http/policies.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0060",
+      "approved_by": "Tech Lead",
+      "reason": "New federation RBAC actions (identity-provider, SCIM-token, WIF-policy, ABAC policy validate/reset) are defined in the canonical action catalogue; handlers enforce them via route metadata.",
+      "paths": [
+        "internal/iam/rbac/authorizer.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0060",
+      "approved_by": "Tech Lead",
+      "reason": "AC-064-01 requires wst_tp_* acceptance on the PROVIDER data plane: the ingress ServerConfig gains an injected WIF resolver and authenticateProviderRequest resolves wst_tp_* credentials into the same VirtualKeyView/stream-registry path as vk_tp_* (precedent TP-IMP-0059 dataplane CIDR refinement).",
+      "paths": [
+        "internal/ingress/http/server.go",
+        "internal/ingress/http/chat_completions.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0060",
+      "approved_by": "Tech Lead",
+      "reason": "Composition root wiring: admin plane derives STS Ed25519 signing from its existing WitnessSigner dependency (no new key custody); serve.go mounts POST /v1/sts/token and /scim/v2/ on the admin handler (exact-pattern beats the /v1/ data-plane subtree) so workload/provisioning callers reach the federation intercepts. Data-plane wst acceptance needs no ingress verifier injection: exchange materializes ephemeral virtual_keys rows resolved by the unchanged snapshot VK path.",
+      "paths": [
+        "cmd/tanpopo/serve.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0060",
+      "approved_by": "Tech Lead",
+      "reason": "BR-061-03 enforce_sso_only: password login (LoginForOrg) must fail closed when the org has an enabled enforced federation, and the login handler maps the sentinel to 403 sso_only_enforced. Token/SSO planes unaffected.",
+      "paths": [
+        "internal/iam/auth/local.go",
+        "internal/admin/http/auth.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0060",
+      "approved_by": "Tech Lead",
+      "reason": "AC-064-01: the PROVIDER-plane credential prefix gate must admit wst_tp_* alongside vk_tp_*; wst tokens resolve through ephemeral virtual_keys backing rows via the unchanged snapshot hash path. No other ingress plane changes.",
+      "paths": [
+        "internal/ingress/http/chat_completions.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0060",
+      "approved_by": "Tech Lead",
+      "reason": "Federation tab lives at /access/federation on the existing Access route; adding it to that route's aliases in shell/routes.ts (precedent: /access/members, /access/roles aliases) so deep links resolve to AccessPage.",
+      "paths": [
+        "web/console/src/shell/routes.ts"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0060",
+      "approved_by": "Tech Lead",
+      "reason": "TestAllAdminRoutesHaveExplicitPermission allowlist must name the new public SAML SSO routes (login/acs/metadata), which are public by design (unauthenticated SP endpoints with in-handler assertion verification + state correlation), alongside the existing bootstrap/OIDC public entries.",
+      "paths": [
+        "internal/admin/http/server_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0060",
+      "approved_by": "Tech Lead",
+      "reason": "Migration file claimed by migration_refinements (SCIM groups storage); path attribution requires the explicit path entry (precedent TP-IMP-0059 0017/0018).",
+      "paths": [
+        "db/migrations/sqlite/0037_scim_groups.sql"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0060",
+      "approved_by": "Tech Lead",
+      "reason": "Migration file claimed by migration_refinements (PostgreSQL mirror of SQLite 0037); explicit path entry per TP-IMP-0059 precedent.",
+      "paths": [
+        "db/migrations/postgres/0019_scim_groups.sql"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0060",
+      "approved_by": "Tech Lead",
+      "reason": "Migration file claimed by migration_refinements (idp_federations.metadata_url); explicit path entry per TP-IMP-0059 precedent.",
+      "paths": [
+        "db/migrations/sqlite/0038_idp_federation_metadata_url.sql"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0060",
+      "approved_by": "Tech Lead",
+      "reason": "Migration file claimed by migration_refinements (PostgreSQL mirror of SQLite 0038); explicit path entry per TP-IMP-0059 precedent.",
+      "paths": [
+        "db/migrations/postgres/0020_idp_federation_metadata_url.sql"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0060",
+      "approved_by": "Tech Lead",
+      "reason": "SCIM 2.0 handlers are a new file in internal/admin/http; the target owns iam_handlers.go/policies.go/server.go only, so the new SCIM handler file is claimed here (precedent TP-IMP-0059 new handler files).",
+      "paths": [
+        "internal/admin/http/scim_handlers.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0060",
+      "approved_by": "Tech Lead",
+      "reason": "Federation handler E2E tests live beside the new handlers in internal/admin/http; claimed here (precedent TP-IMP-0059 iam_handlers_test.go).",
+      "paths": [
+        "internal/admin/http/federation_handlers_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0060",
+      "approved_by": "Tech Lead",
+      "reason": "Embedded OpenAPI bundle regenerated from openapi/admin-v1.yaml (diagnostics drift gate); internal/admin/http/openapi-v1.json is outside the target file list (precedent TP-IMP-0059).",
+      "paths": [
+        "internal/admin/http/openapi-v1.json"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0060",
+      "approved_by": "Tech Lead",
+      "reason": "Tech Lead CI diagnosis on PAND-98: the db-parity gate inventory/fixtures must track this slice's DEC-106 migrations (130 tables / 1,785 columns / 110 FORCE RLS); counts updated and spec-check fixtures regenerated from the live chain with no check weakened and no migration removed.",
+      "paths": [
+        "db/spec-check/postgres_schema.sql",
+        "db/spec-check/sqlite_schema.sql",
+        "internal/storage/postgres/tp0051_live_test.go",
+        "scripts/ci/check.go",
+        "tools/spikes/contract_schema_validation_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0060",
+      "approved_by": "Tech Lead",
+      "reason": "Code Reviewer REQUEST CHANGES remediation on PAND-98: ABAC chain enforcement and live WIF trust-policy verification must run on the data-plane request path (pre-admission policy evaluation in ingress/http + native handler), which the original target_paths did not list. Includes the ingress-level stored-FORBID regression test (SA-11).",
+      "paths": [
+        "internal/ingress/http/embeddings.go",
+        "internal/ingress/http/models.go",
+        "internal/ingress/http/policy_ratelimit.go",
+        "internal/ingress/http/rerank.go",
+        "internal/ingress/http/responses.go",
+        "internal/ingress/native/handler.go",
+        "internal/ingress/http/policy_ratelimit_test.go"
+      ]
+    }
+  ],
+  "migration_refinements": [
+    {
+      "unit_id": "TP-IMP-0060",
+      "approved_by": "Tech Lead",
+      "reason": "FEAT-062 SCIM Groups are first-class RFC 7643 resources synced by external IdPs by group id; the frozen 129-table schema carries scim_tokens/principals/role_bindings but no group resource storage. Expand-only SQLite 0037 (0036 stays reserved for the TP-IMP-0097 contraction per validator pillar-4) persists group rows (external_id, display_name, member principal IDs) materialized into role_bindings at sync time. Claimed per DEC-106 slice-accountability refinement.",
+      "filename": "0037_scim_groups.sql"
+    },
+    {
+      "unit_id": "TP-IMP-0060",
+      "approved_by": "Tech Lead",
+      "reason": "PostgreSQL mirror of SQLite 0037_scim_groups.sql under the tenant FORCE RLS model (cp_tenant_app tenant_isolation + migrator maintenance + 0018-style legacy tanpopo_app mirror). PG 0016 stays reserved for TP-IMP-0097; 0017/0018 were claimed by TP-IMP-0059, so 0019 is the next free expansion number.",
+      "filename": "0019_scim_groups.sql"
+    },
+    {
+      "unit_id": "TP-IMP-0060",
+      "approved_by": "Tech Lead",
+      "reason": "SAML 2.0 SP needs a durable IdP metadata endpoint to fetch and fingerprint-pin signing certificates at handshake/login time; the 0009 idp_federations DDL has no metadata URL column (issuer/sso/acs URLs only). Expand-only nullable column; 0036 stays reserved for TP-IMP-0097 and 0037 is this unit's scim_groups.",
+      "filename": "0038_idp_federation_metadata_url.sql"
+    },
+    {
+      "unit_id": "TP-IMP-0060",
+      "approved_by": "Tech Lead",
+      "reason": "PostgreSQL mirror of SQLite 0038_idp_federation_metadata_url.sql. Existing tenant FORCE RLS policies are row-level and cover the new column. PG 0016 stays reserved for TP-IMP-0097; 0019 is this unit's scim_groups.",
+      "filename": "0020_idp_federation_metadata_url.sql"
+    }
+  ],
   "blocker_or_failure": null,
-  "acceptance_authority": null,
-  "accepted_by_role": null,
-  "accepted_comment_id": null,
+  "acceptance_authority": "DELEGATED_ENGINEERING_TEAM_DEC_105",
+  "accepted_by_role": "Tech Lead",
+  "accepted_comment_id": "01a28db0-fbbe-75f6-87dc-30b7e1110249",
   "founder_final_acceptance": false,
   "w6_production_runtime_certified": false,
   "feature_count": 4,
   "ac_count": 12,
   "ctv_count": 1,
-  "obligation_count": 2
+  "obligation_count": 2,
+  "tracked_followups": [
+    {
+      "id": "SA-07",
+      "severity": "Low",
+      "summary": "SAML pending-login and replay state is process-local (internal/iam/saml Service); multi-instance deployments fail closed on cross-instance ACS callbacks (availability/spec-conformance gap, not a bypass). Ratified design places nonce state in oauth_authorization_sessions.",
+      "disposition": "Tracked follow-up: move pending state to the shared DB-backed session store in a downstream unit; fail-closed cross-instance behavior documented in code (saml.go pendingState). Request-ID keying (CR Critical) is in-slice mandatory and delivered.",
+      "recorded_by_role": "Software Engineer",
+      "authority": "Tech Lead consolidation on PAND-98, 2026-12-19"
+    },
+    {
+      "id": "SA-10",
+      "severity": "Medium",
+      "summary": "ABAC dictionary fields principal.kind/role/groups/mfa_verified/claims, auth.credential_kind/mtls_verified/spiffe_id, request.modality/max_output_tokens/stream/has_tools/stateful/data_residency/data_classification/tags, target.provider/zdr_verified/baa_covered, and agent.* are not populated by the data-plane request path (snapshot VirtualKeyView carries only OwnerPrincipalID).",
+      "disposition": "Fail-closed population gate in EvaluateEffectiveWithABAC denies 503 naming unsupported fields until population lands; supported fields (principal.id, auth.credential_id/client_ip, request.plane/logical_model/estimated_input_tokens, time.*, target subset at candidate resolution) evaluate for real. Owning follow-up: snapshot principal-attribute projection unit must populate role/groups/MFA/claims before the gate list is widened.",
+      "recorded_by_role": "Software Engineer",
+      "authority": "Tech Lead consolidation + CR re-review Required 1 / SA-11 on PAND-98"
+    }
+  ]
 }

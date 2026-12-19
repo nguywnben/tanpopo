@@ -1,5 +1,5 @@
 -- =============================================================================
--- Tanpopo — Canonical PostgreSQL 16+ Reference Schema (129 tables / 1,776 columns)
+-- Tanpopo — Canonical PostgreSQL 16+ Reference Schema (130 tables / 1,785 columns)
 -- Unit Ref     : TP-IMP-0051 (FND-011 --db-parity fixture; supersedes the TP-IMP-0003
 --                RC9-era reference). Body extracted verbatim from the frozen
 --                live-verified TEEP-04 target contract sections 4-7
@@ -8,6 +8,8 @@
 --                a2a_tasks.state CHECK carries the RC9+TASK_STATE_* union (TP-IMP-0051
 --                objective, N-1 compatibility until W4 contraction 0016/0036) —
 --                identical to the migrated chain (db/migrations/postgres/0013).
+--                TP-IMP-0060 (DEC-106) adds scim_groups (0019, 8 columns, FORCE RLS)
+--                and idp_federations.metadata_url (0020) — 130 tables / 1,785 columns.
 -- Roles/definers live in migrations 0008+ and are not redeclared here; monthly
 -- child partitions (relispartition) are excluded from the 129-table parity set
 -- and are created at runtime by PartitionManager with FORCE RLS + zero-DELETE grants.
@@ -320,6 +322,7 @@ CREATE TABLE tanpopo.idp_federations (
     version                              BIGINT NOT NULL DEFAULT 1 CHECK (version >= 1),
     created_at_ms                        BIGINT NOT NULL,
     updated_at_ms                        BIGINT NOT NULL,
+    metadata_url                         VARCHAR(1024),
     PRIMARY KEY (org_id, id),
     UNIQUE (id),
     UNIQUE (org_id, slug),
@@ -4359,3 +4362,31 @@ GRANT INSERT, UPDATE ON TABLE tanpopo.tombstone_witness_entries TO tanpopo_defin
 GRANT USAGE, SELECT ON SEQUENCE tanpopo.config_changelog_config_epoch_seq TO tanpopo_cp_tenant_app, tanpopo_cp_ops_app;
 
 -- -----------------------------------------------------------------------------
+
+-- -----------------------------------------------------------------------------
+-- TP-IMP-0060 (DEC-106) — SCIM 2.0 group directory rows (migration 0019).
+-- -----------------------------------------------------------------------------
+CREATE TABLE tanpopo.scim_groups (
+    id              VARCHAR(40) NOT NULL,
+    org_id          VARCHAR(40) NOT NULL,
+    external_id     VARCHAR(128),
+    display_name    VARCHAR(128) NOT NULL,
+    members_json    TEXT NOT NULL DEFAULT '[]',
+    version         BIGINT NOT NULL DEFAULT 1 CHECK (version >= 1),
+    created_at_ms   BIGINT NOT NULL,
+    updated_at_ms   BIGINT NOT NULL,
+    PRIMARY KEY (org_id, id),
+    UNIQUE (id),
+    UNIQUE (org_id, display_name),
+    FOREIGN KEY (org_id) REFERENCES tanpopo.organizations(id) ON DELETE CASCADE
+);
+
+CREATE INDEX idx_scim_groups_org_external ON tanpopo.scim_groups (org_id, external_id);
+
+ALTER TABLE tanpopo.scim_groups ENABLE ROW LEVEL SECURITY;
+ALTER TABLE tanpopo.scim_groups FORCE ROW LEVEL SECURITY;
+CREATE POLICY migrator_maintenance ON tanpopo.scim_groups FOR ALL TO tanpopo_migrator USING ((pg_catalog.current_setting('app.migration_tx', true) OPERATOR(pg_catalog.=) 'on')) WITH CHECK ((pg_catalog.current_setting('app.migration_tx', true) OPERATOR(pg_catalog.=) 'on'));
+CREATE POLICY tenant_isolation ON tanpopo.scim_groups FOR ALL TO tanpopo_cp_tenant_app USING (org_id OPERATOR(pg_catalog.=) pg_catalog.current_setting('app.current_org_id', true)) WITH CHECK (org_id OPERATOR(pg_catalog.=) pg_catalog.current_setting('app.current_org_id', true));
+
+REVOKE ALL ON TABLE tanpopo.scim_groups FROM PUBLIC;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE tanpopo.scim_groups TO tanpopo_cp_tenant_app;

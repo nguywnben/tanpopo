@@ -6,6 +6,7 @@ package main
 import (
 	"context"
 	"crypto/ed25519"
+	"crypto/hkdf"
 	"crypto/sha256"
 	"crypto/subtle"
 	"database/sql"
@@ -43,6 +44,7 @@ import (
 	"github.com/nguywnben/tanpopo/internal/iam/bootstrap"
 	"github.com/nguywnben/tanpopo/internal/iam/rbac"
 	"github.com/nguywnben/tanpopo/internal/iam/vkey"
+	"github.com/nguywnben/tanpopo/internal/iam/wif"
 	"github.com/nguywnben/tanpopo/internal/ingress/a2a"
 	"github.com/nguywnben/tanpopo/internal/ingress/cache"
 	ingresshttp "github.com/nguywnben/tanpopo/internal/ingress/http"
@@ -50,6 +52,7 @@ import (
 	mcphub "github.com/nguywnben/tanpopo/internal/ingress/mcp/hub"
 	"github.com/nguywnben/tanpopo/internal/pkg/i18n"
 	"github.com/nguywnben/tanpopo/internal/pkg/idgen"
+	policyengine "github.com/nguywnben/tanpopo/internal/policy/engine"
 	"github.com/nguywnben/tanpopo/internal/provider/catalog"
 	"github.com/nguywnben/tanpopo/internal/ratelimit"
 	"github.com/nguywnben/tanpopo/internal/security/audit"
@@ -549,6 +552,22 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 			PrivateKey: ed25519.NewKeyFromSeed(seed),
 		}
 		clear(seed)
+	}
+	// SA-03: dedicated WIF signing key derived from the witness seed via
+	// HKDF domain separation — one seed, two cryptographically separate
+	// signing keys (witness journal vs wst_tp_* JWTs), rotatable
+	// independently of purpose. Production wiring never signs WIF tokens
+	// with the raw witness key.
+	var wifSigningKey ed25519.PrivateKey
+	if witnessSigner != nil {
+		wifSeed, derr := hkdf.Key(sha256.New, witnessSigner.PrivateKey.Seed(), nil, "tanpopo-wif-signing-v1", ed25519.SeedSize)
+		if derr != nil {
+			closeKeys()
+			closeStore()
+			return nil, nil, nil, fmt.Errorf("derive WIF signing key: %w", derr)
+		}
+		wifSigningKey = ed25519.NewKeyFromSeed(wifSeed)
+		clear(wifSeed)
 	}
 	builtinCatalog, err := builtin.NewCatalog()
 	if err != nil {
@@ -1079,8 +1098,33 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 			}
 			maxNodeStreams = parsedMax
 		}
+		// TP-IMP-0060: data-plane request path enforces the stored ABAC
+		// scope chain (cached loader over the policy store) and live-
+		// verifies wst_tp_* workload tokens against their trust policy.
+		// ABAC enforcement is constructed unconditionally (store needs
+		// only DB + audit): enforcement must never silently downgrade
+		// when the witness signer is absent. Construction failure fails
+		// startup closed. The WST live verifier additionally needs the
+		// dedicated signing key; without it, ingress admits vk_tp_* only
+		// and denies every wst_tp_* credential at admission.
+		abacStore, serr := policyengine.NewStore(policyengine.StoreConfig{DB: db, Audit: auditLog})
+		if serr != nil {
+			cleanup()
+			return nil, nil, nil, fmt.Errorf("initialize ABAC policy store: %w", serr)
+		}
+		ingressPolicyEval := policyengine.NewEvaluatorWithABAC(policyengine.CachedABACLoader(abacStore, 0))
+		var wstVerifier func(ctx context.Context, raw string) (*wif.WSTIdentity, error)
+		if len(wifSigningKey) == ed25519.PrivateKeySize {
+			wifVerifierSvc, werr := wif.NewService(wif.Config{DB: db, SigningKey: wifSigningKey, Audit: auditLog})
+			if werr != nil {
+				cleanup()
+				return nil, nil, nil, fmt.Errorf("initialize WIF verifier: %w", werr)
+			}
+			wstVerifier = wifVerifierSvc.VerifyWST
+		}
 		dataServer, err = ingresshttp.NewServer(ingresshttp.ServerConfig{
 			Snapshots: snaps, Broker: blindBroker, KillSwitch: killSwitch, PluginsDir: pluginsDir, Audit: auditLog, IdempotencyDB: db,
+			PolicyEvaluator: ingressPolicyEval, WSTVerifier: wstVerifier,
 			ExtensionQuarantine:      installerService.QuarantineInstallation,
 			RateLimiter:              vkRateLimiter,
 			BudgetLedger:             ledgerService,
@@ -1272,7 +1316,7 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 		}
 		adminServer, err := adminhttp.NewServer(adminhttp.ServerConfig{
 			Store: store, DB: db, Bootstrap: bootstrapManager, Auth: authService, VKeys: vkeys, Ledgers: ledgerService,
-			Vault: vaultStore, Witness: witnessVerifier, WitnessSigner: witnessSigner, Snapshots: snaps, KillSwitch: killSwitch, Catalog: catalogRepo,
+			Vault: vaultStore, Witness: witnessVerifier, WitnessSigner: witnessSigner, WIFSigningKey: wifSigningKey, Snapshots: snaps, KillSwitch: killSwitch, Catalog: catalogRepo,
 			Installer: installerService, MarketplaceCatalog: marketplaceCatalog,
 			LockfilePath: lockfile, ConfigPath: configPath,
 			ArchiveResolver: newRuntimeArchiveResolverWithBuiltins(archiveRoot, offlineMode, registryStore, vaultOCIRegistryCredentialResolver{db: db, vault: vaultStore, cap: brokerUnsealCap}, builtinCatalog, builtinSigner),
@@ -1308,6 +1352,13 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 			fmt.Fprintf(os.Stderr, "tanpopo: warning: pending organization erasure recovery incomplete: %v\n", recErr)
 		}
 		mux.Handle("/admin/v1/", withTelemetryRequestLogger(adminServer, telemetryPipeline, "admin_api", "admin_request"))
+		// TP-IMP-0060: RFC 8693 STS exchange is workload-facing (CI/k8s
+		// runners hold no admin session) but serviced by the admin plane
+		// federation intercept; exact-pattern mount beats the /v1/ data
+		// plane subtree. SCIM 2.0 (/scim/v2/*) likewise mounts on the
+		// admin handler via its own prefix.
+		mux.Handle("/v1/sts/token", withTelemetryRequestLogger(adminServer, telemetryPipeline, "admin_api", "admin_request"))
+		mux.Handle("/scim/v2/", withTelemetryRequestLogger(adminServer, telemetryPipeline, "admin_api", "admin_request"))
 		mux.Handle("/", webui.Handler())
 	}
 	clusterNodesDone = startClusterNodeHeartbeat(runtimeCtx, db, dialect, nodeID, role, listen, isPostgres, sqliteDBPath, snaps, clusterSync, vaultStore, dataServerReady, resolvedAdminListen(runtimeCfg), vkClient, auditLog, draining, func() int64 {
