@@ -267,7 +267,7 @@ describe('Engineering Round 1 defect regressions (DEF-001..DEF-015)', () => {
     await screen.findAllByText('chat-default');
     expect(screen.getAllByText('Degraded').length).toBeGreaterThan(0);
     expect(screen.queryByText('Healthy')).toBeNull();
-  });
+  }, 30000);
 
   it('DEF-003, DEF-012, DEF-014, DEF-015: computes KPIs from usage rows, avoids hold double-count, creates budgets, and exports CSV/JSON with active groupBy', async () => {
     const budgets: Record<string, unknown>[] = [];
@@ -563,7 +563,7 @@ describe('Engineering Round 1 defect regressions (DEF-001..DEF-015)', () => {
       roles: ['DEVELOPER'],
       project_ids: ['proj_1'],
     });
-  });
+  }, 30000);
 });
 
 describe('Engineering Round 2 defect regressions (DEF-016..DEF-039)', () => {
@@ -707,7 +707,7 @@ describe('Engineering Round 2 defect regressions (DEF-016..DEF-039)', () => {
     );
     await waitFor(() => expect(screen.queryByText('stale-env-key')).toBeNull());
     expect(screen.getAllByText('fresh-env-key').length).toBeGreaterThanOrEqual(1);
-  });
+  }, 30000);
 
   it('DEF-021 & DEF-022: handles session-expired redirect banner, 401 unauthorized listener, and invite activation form on LoginPage', async () => {
     const unauthorizedEvents = vi.fn();

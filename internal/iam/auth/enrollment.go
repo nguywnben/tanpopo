@@ -199,7 +199,7 @@ func (s *LocalService) EnrollWithToken(
 
 	resUpd, err := tx.ExecContext(ctx, port.Rebind(s.dialect, `
 		UPDATE principals
-		SET password_argon2id = ?, version = version + 1, last_login_at_ms = ?, updated_at_ms = ?
+		SET password_argon2id = ?, password_must_rotate = `+port.BoolExpr(s.dialect, false)+`, version = version + 1, last_login_at_ms = ?, updated_at_ms = ?
 		WHERE id = ? AND org_id = ? AND version = ?`),
 		pwHash, now, now, principalID, tokOrgID, pVer,
 	)
@@ -250,10 +250,10 @@ func (s *LocalService) EnrollWithToken(
 	if err != nil {
 		return nil, nil, err
 	}
-	return s.mintSessionForPrincipal(
+	s.backfillLoginDirectory(ctx, principalID, pEmail, &tokOrgID, now)
+	info, cookie, err := s.mintSessionForPrincipal(
 		ctx,
 		principalID,
-		pVer+1,
 		pEmail,
 		&tokOrgID,
 		rbac.CredentialPlaneAdminSession,
@@ -261,7 +261,16 @@ func (s *LocalService) EnrollWithToken(
 		bindings,
 		"auth.enrollment_login_succeeded",
 		now,
+		normIP,
+		"",
 	)
+	if err != nil {
+		return nil, nil, err
+	}
+	if info.MFAEnrollmentRequired {
+		return info, cookie, ErrMFAEnrollmentRequired
+	}
+	return info, cookie, nil
 }
 
 func (s *LocalService) lookupValidEnrollmentToken(ctx context.Context, orgHint, tokenHash string, nowMs int64) (string, string, string, error) {

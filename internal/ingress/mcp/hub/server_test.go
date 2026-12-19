@@ -707,7 +707,7 @@ func TestMCPHubKillSwitchAndAdminCookieIsolation(t *testing.T) {
 	reqCookie.Header.Set("Authorization", "Bearer "+setup.key)
 	reqCookie.Header.Set("Content-Type", "application/json")
 	reqCookie.Header.Set("Accept", "application/json, text/event-stream")
-	reqCookie.AddCookie(&http.Cookie{Name: "__Host-tanpopo_admin_session", Value: "admin-sess-tok"})
+	reqCookie.AddCookie(&http.Cookie{Name: "__Host-tanpopo_session", Value: "admin-sess-tok"})
 	recCookie := httptest.NewRecorder()
 	setup.handler.ServeHTTP(recCookie, reqCookie)
 	if recCookie.Code != http.StatusUnauthorized || !strings.Contains(recCookie.Body.String(), "invalid_credential_plane") {

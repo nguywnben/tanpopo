@@ -1,6 +1,17 @@
 import {useCallback, useEffect, useMemo, useRef, useState, type FormEvent} from 'react';
 import {Plus, UserPlus} from 'lucide-react';
 import {listAdminModels, listDeployments} from '../../api/catalogClient';
+import {api, apiError} from '../../api/client';
+import {MfaStepUpDialog, isStepUpError} from '../auth/MfaStepUp';
+import {
+  enrollRecoveryCodes,
+  enrollTotp,
+  listMfaEnrollments,
+  registerPasskey,
+  revokeMfaEnrollment,
+  verifyMfaCode,
+  type MfaEnrollment,
+} from '../auth/mfaClient';
 import {
   createMember,
   createVirtualKey,
@@ -78,12 +89,16 @@ export function AccessPage({
 
   const [issueOpen, setIssueOpen] = useState(false);
   const [keyName, setKeyName] = useState('');
-  const [allowedPlanes, setAllowedPlanes] = useState<('PROVIDER' | 'MCP' | 'A2A')[]>(['PROVIDER']);
+  const [allowedPlanes, setAllowedPlanes] = useState<('PROVIDER' | 'MCP' | 'A2A')[]>([]);
   const [allowedModels, setAllowedModels] = useState<string[]>(['*']);
   const [allowedRoutesText, setAllowedRoutesText] = useState('*');
   const [allowedMcpToolsText, setAllowedMcpToolsText] = useState('');
+  const [keyCidrText, setKeyCidrText] = useState('');
+  const [keyTagsText, setKeyTagsText] = useState('');
+  const [draftCidrText, setDraftCidrText] = useState('');
+  const [draftTagsText, setDraftTagsText] = useState('');
   const [editingKey, setEditingKey] = useState<VirtualKey | null>(null);
-  const [draftPlanes, setDraftPlanes] = useState<('PROVIDER' | 'MCP' | 'A2A')[]>(['PROVIDER']);
+  const [draftPlanes, setDraftPlanes] = useState<('PROVIDER' | 'MCP' | 'A2A')[]>([]);
   const [draftRoutesText, setDraftRoutesText] = useState('*');
   const [createdKey, setCreatedKey] = useState<CreatedKey | null>(null);
 
@@ -103,6 +118,237 @@ export function AccessPage({
   const [draftRoles, setDraftRoles] = useState<Role[]>([]);
   const [draftProjectIds, setDraftProjectIds] = useState<string[]>([]);
   const refreshSeqRef = useRef(0);
+
+  // TP-IMP-0059: scoped tokens, service accounts, MFA factors.
+  type AdminToken = components['schemas']['AdminApiTokenView'];
+  const [tokens, setTokens] = useState<AdminToken[]>([]);
+  const [tokenName, setTokenName] = useState('');
+  const [tokenKind, setTokenKind] = useState<'PAT' | 'SAK'>('PAT');
+  const [tokenRoles, setTokenRoles] = useState<Role[]>(['DEVELOPER']);
+  const [tokenCidrText, setTokenCidrText] = useState('');
+  const [tokenTtlDays, setTokenTtlDays] = useState('90');
+  const [tokenPlaintext, setTokenPlaintext] = useState<{name: string; plaintext: string} | null>(null);
+  const [serviceAccounts, setServiceAccounts] = useState<components['schemas']['ServiceAccountView'][]>([]);
+  const [saName, setSaName] = useState('');
+  const [saRoles, setSaRoles] = useState<Role[]>(['DEVELOPER']);
+  const [mfaEnrollments, setMfaEnrollments] = useState<MfaEnrollment[]>([]);
+  const [mfaTotpStart, setMfaTotpStart] = useState<{secret_base32: string; otpauth_uri?: string} | null>(null);
+  const [mfaCode, setMfaCode] = useState('');
+  const [mfaRecoveryCodes, setMfaRecoveryCodes] = useState<string[] | null>(null);
+  const [stepUpOpen, setStepUpOpen] = useState(false);
+  const stepUpRetryRef = useRef<(() => Promise<void>) | null>(null);
+
+  const loadSecurityPanels = useCallback(async () => {
+    // Tokens/service-accounts panels render only on the keys tab; skip
+    // their fetches (and the extra mount commits) elsewhere. The MFA
+    // panel is profile-level and loads on every tab.
+    const mfaJob = listMfaEnrollments();
+    if (activeTab !== 'keys') {
+      const [mfaRes] = await Promise.allSettled([mfaJob]);
+      if (mfaRes.status === 'fulfilled') setMfaEnrollments(mfaRes.value);
+      return;
+    }
+    const [mfaRes, tokRes, saRes] = await Promise.allSettled([
+      mfaJob,
+      api.GET('/admin/v1/tokens'),
+      api.GET('/admin/v1/service-accounts'),
+    ]);
+    if (mfaRes.status === 'fulfilled') setMfaEnrollments(mfaRes.value);
+    if (tokRes.status === 'fulfilled' && tokRes.value.response.ok && tokRes.value.data) {
+      setTokens(((tokRes.value.data as {tokens?: AdminToken[]}).tokens ?? []) as AdminToken[]);
+    }
+    if (saRes.status === 'fulfilled' && saRes.value.response.ok && saRes.value.data) {
+      setServiceAccounts(((saRes.value.data as {service_accounts?: components['schemas']['ServiceAccountView'][]}).service_accounts ?? []) as components['schemas']['ServiceAccountView'][]);
+    }
+  }, [activeTab]);
+
+  useEffect(() => { void loadSecurityPanels(); }, [loadSecurityPanels]);
+
+  async function withStepUp(action: () => Promise<void>) {
+    try {
+      await action();
+    } catch (cause) {
+      if (isStepUpError(cause)) {
+        stepUpRetryRef.current = action;
+        setStepUpOpen(true);
+        return;
+      }
+      throw cause;
+    }
+  }
+
+  async function handleMintToken(event: FormEvent) {
+    event.preventDefault();
+    if (!tokenName.trim()) return;
+    setBusy(true);
+    setError('');
+    try {
+      const ttlDays = Number.parseInt(tokenTtlDays, 10);
+      await withStepUp(async () => {
+        const result = await api.POST('/admin/v1/tokens', {
+          body: {
+            token_kind: tokenKind,
+            name: tokenName.trim(),
+            scoped_roles: tokenRoles,
+            ...(parseCidrList(tokenCidrText).length > 0 ? {cidr_allowlist: parseCidrList(tokenCidrText)} : {}),
+            ...(Number.isFinite(ttlDays) && ttlDays > 0 ? {ttl_seconds: ttlDays * 86400} : {}),
+          },
+        });
+        if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+        const created = result.data as unknown as {record?: {name?: string}; plaintext_token_once?: string};
+        if (created.plaintext_token_once) {
+          setTokenPlaintext({name: created.record?.name ?? tokenName.trim(), plaintext: created.plaintext_token_once});
+        }
+      });
+      setTokenName('');
+      setNotice(t('access.tokenCreated'));
+      await loadSecurityPanels();
+    } catch (cause) {
+      setError(errText(cause, t));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleRotateToken(row: AdminToken) {
+    setBusy(true);
+    setError('');
+    try {
+      await withStepUp(async () => {
+        const result = await api.POST('/admin/v1/tokens/{tokenId}/rotate', {params: {path: {tokenId: row.id}}, body: {}});
+        if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+        const created = result.data as unknown as {plaintext_token_once?: string};
+        if (created.plaintext_token_once) setTokenPlaintext({name: row.name, plaintext: created.plaintext_token_once});
+      });
+      setNotice(t('access.tokenRotated'));
+      await loadSecurityPanels();
+    } catch (cause) {
+      setError(errText(cause, t));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleRevokeToken(row: AdminToken) {
+    setBusy(true);
+    setError('');
+    try {
+      await withStepUp(async () => {
+        const result = await api.DELETE('/admin/v1/tokens/{tokenId}', {params: {path: {tokenId: row.id}}});
+        if (!result.response.ok) throw apiError(result.response, result.error);
+      });
+      setNotice(t('access.tokenRevoked'));
+      await loadSecurityPanels();
+    } catch (cause) {
+      setError(errText(cause, t));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleCreateServiceAccount(event: FormEvent) {
+    event.preventDefault();
+    if (!saName.trim()) return;
+    setBusy(true);
+    setError('');
+    try {
+      const result = await api.POST('/admin/v1/service-accounts', {
+        body: {name: saName.trim(), scoped_roles: saRoles},
+      });
+      if (!result.response.ok) throw apiError(result.response, result.error);
+      setSaName('');
+      setNotice(t('access.saCreated'));
+      await loadSecurityPanels();
+    } catch (cause) {
+      setError(errText(cause, t));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleMintSaKey(row: components['schemas']['ServiceAccountView']) {
+    setBusy(true);
+    setError('');
+    try {
+      await withStepUp(async () => {
+        const result = await api.POST('/admin/v1/service-accounts/{accountId}/keys', {
+          params: {path: {accountId: row.id}},
+          body: {name: `${row.name}-key`, scoped_roles: (row.roles ?? []) as Role[]},
+        });
+        if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+        const created = result.data as unknown as {plaintext_token_once?: string};
+        if (created.plaintext_token_once) setTokenPlaintext({name: `${row.name}-key`, plaintext: created.plaintext_token_once});
+      });
+      await loadSecurityPanels();
+    } catch (cause) {
+      setError(errText(cause, t));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleDisableServiceAccount(row: components['schemas']['ServiceAccountView']) {
+    setBusy(true);
+    setError('');
+    try {
+      await withStepUp(async () => {
+        const result = await api.DELETE('/admin/v1/service-accounts/{accountId}', {params: {path: {accountId: row.id}}});
+        if (!result.response.ok) throw apiError(result.response, result.error);
+      });
+      await loadSecurityPanels();
+    } catch (cause) {
+      setError(errText(cause, t));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleMfaEnrollTotpAccess() {
+    setBusy(true);
+    setError('');
+    try {
+      setMfaTotpStart(await enrollTotp());
+    } catch (cause) {
+      setError(errText(cause, t));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleMfaVerifyAccess() {
+    if (!mfaCode.trim()) return;
+    setBusy(true);
+    setError('');
+    try {
+      try {
+        await verifyMfaCode('TOTP_SHA1', mfaCode.trim());
+      } catch {
+        await verifyMfaCode('RECOVERY_CODE_SET', mfaCode.trim());
+      }
+      setMfaCode('');
+      setMfaTotpStart(null);
+      await loadSecurityPanels();
+    } catch {
+      setError(t('login.errMfaInvalid'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleMfaRevoke(row: MfaEnrollment) {
+    setBusy(true);
+    setError('');
+    try {
+      await withStepUp(async () => {
+        await revokeMfaEnrollment(row.id);
+      });
+      await loadSecurityPanels();
+    } catch (cause) {
+      setError(errText(cause, t));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   const isOrgAdmin = roles.some(r => orgAdminRoles.includes(r));
   const isSecurityReviewer = roles.includes('SECURITY_REVIEWER');
@@ -183,6 +429,8 @@ export function AccessPage({
       setError(t('access.errAllowedRoutesRequired'));
       return;
     }
+    const parsedCidrs = parseCidrList(keyCidrText);
+    const parsedTags = parseTagLines(keyTagsText);
     setBusy(true);
     setError('');
     setNotice('');
@@ -195,13 +443,17 @@ export function AccessPage({
         allowed_models: allowedModels,
         allowed_routes: parsedRoutes,
         allowed_mcp_tools: [...new Set(allowedMcpToolsText.split(',').map(v => v.trim()).filter(Boolean))],
+        ...(parsedCidrs.length > 0 ? {cidr_allowlist: parsedCidrs} : {}),
+        ...(Object.keys(parsedTags).length > 0 ? {attribution_tags: parsedTags} : {}),
       });
       setIssueOpen(false);
       setKeyName('');
-      setAllowedPlanes(['PROVIDER']);
+      setAllowedPlanes([]);
       setAllowedModels(['*']);
       setAllowedRoutesText('*');
       setAllowedMcpToolsText('');
+      setKeyCidrText('');
+      setKeyTagsText('');
       setCreatedKey(created);
       await refresh();
     } catch (cause) {
@@ -219,6 +471,24 @@ export function AccessPage({
       const created = await rotateVirtualKey(rotateTarget, 86400);
       setRotateTarget(null);
       setCreatedKey(created);
+      await refresh();
+    } catch (cause) {
+      setError(errText(cause, t));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSuspendKey(row: VirtualKey) {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const result = await api.POST('/admin/v1/virtual-keys/{keyId}/suspend', {
+        params: {path: {keyId: row.id}, header: {'If-Match': `"v${row.version}"`}},
+      });
+      if (!result.response.ok) throw apiError(result.response, result.error);
+      setNotice(t('access.keySuspended'));
       await refresh();
     } catch (cause) {
       setError(errText(cause, t));
@@ -262,6 +532,8 @@ export function AccessPage({
       await updateVirtualKey(editingKey, {
         allowed_planes: draftPlanes,
         allowed_routes: parsedRoutes,
+        cidr_allowlist: parseCidrList(draftCidrText),
+        attribution_tags: parseTagLines(draftTagsText),
       });
       setEditingKey(null);
       await refresh();
@@ -458,10 +730,15 @@ export function AccessPage({
                                 label: t('access.action.editGrants'),
                                 onClick: () => {
                                   setEditingKey(row);
-                                  setDraftPlanes((row.allowed_planes && row.allowed_planes.length > 0 ? row.allowed_planes : ['PROVIDER']) as ('PROVIDER' | 'MCP' | 'A2A')[]);
+                                  setDraftPlanes((row.allowed_planes && row.allowed_planes.length > 0 ? row.allowed_planes : []) as ('PROVIDER' | 'MCP' | 'A2A')[]);
                                   setDraftRoutesText((row.allowed_routes && row.allowed_routes.length > 0 ? row.allowed_routes : ['*']).join(', '));
+                                  setDraftCidrText((row.cidr_allowlist ?? []).join(', '));
+                                  setDraftTagsText(Object.entries(row.attribution_tags ?? {}).map(([k, v]) => `${k}=${v}`).join('\n'));
                                 },
                               },
+                              ...(row.state === 'CREATED_ACTIVE' || row.state === 'QUOTA_PAUSED'
+                                ? [{id: 'suspend', label: t('access.action.suspendKey'), onClick: () => void handleSuspendKey(row)}]
+                                : []),
                               {id: 'rotate', label: t('access.action.rotate'), onClick: () => setRotateTarget(row)},
                             ]
                           : []),
@@ -561,6 +838,204 @@ export function AccessPage({
         </section>
       )}
 
+      {activeTab === 'keys' ? (
+      <>
+      <section className="tp-section" aria-label={t('access.tokensTitle')}>
+        <SectionHeader title={t('access.tokensTitle')} count={tokens.length} />
+        <p className="tp-muted">{t('access.tokensSubtitle')}</p>
+        <DataTable
+          ariaLabel={t('access.tokensTitle')}
+          rows={tokens}
+          rowKey={row => row.id}
+          emptyTitle={t('access.tokensTitle')}
+          columns={[
+            {id: 'name', header: t('common.name'), primary: true, width: '26%', render: row => <span style={{fontWeight: 600}}>{row.name}</span>},
+            {id: 'kind', header: t('common.kind'), width: '10%', render: row => <span className="mono">{row.token_kind}</span>},
+            {id: 'prefix', header: t('access.col.prefixLast4'), width: '18%', render: row => <span className="mono">{row.prefix}…{row.last_four}</span>},
+            {id: 'state', header: t('common.state'), width: '16%', render: row => <StatusPill tone={stateTone(row.state)} label={formatOperationalState(row.state)} />},
+            {
+              id: 'actions',
+              header: t('common.actions'),
+              width: '30%',
+              render: row => row.state === 'REVOKED' ? null : (
+                <span className="tp-row">
+                  <Button variant="secondary" size="sm" disabled={busy} onClick={() => void handleRotateToken(row)}>{t('access.tokenRotate')}</Button>
+                  <Button variant="danger" size="sm" disabled={busy} onClick={() => void handleRevokeToken(row)}>{t('access.tokenRevoke')}</Button>
+                </span>
+              ),
+            },
+          ]}
+        />
+        {canManage ? (
+          <form className="tp-stack-sm" onSubmit={handleMintToken}>
+            <TextField label={t('access.tokenName')} required value={tokenName} onChange={event => setTokenName(event.target.value)} />
+            <SelectField
+              label={t('common.kind')}
+              value={tokenKind}
+              onChange={next => setTokenKind(next as 'PAT' | 'SAK')}
+              options={[
+                {value: 'PAT', label: t('access.tokenKindPat')},
+                {value: 'SAK', label: t('access.tokenKindSak')},
+              ]}
+            />
+            <MultiSelectField
+              label={t('access.tokenRoles')}
+              value={tokenRoles}
+              options={(['OPERATOR', 'ORG_OWNER', 'TEAM_ADMIN', 'SECURITY_REVIEWER', 'FINOPS_VIEWER', 'DEVELOPER'] as Role[]).map(role => ({value: role, label: t(`common.role.${role}`)}))}
+              onChange={next => setTokenRoles(next as Role[])}
+            />
+            <TextField label={t('access.cidrLabel')} hint={t('access.cidrHint')} value={tokenCidrText} onChange={event => setTokenCidrText(event.target.value)} />
+            <TextField label={t('access.tokenTtlDays')} value={tokenTtlDays} onChange={event => setTokenTtlDays(event.target.value)} />
+            <Button type="submit" variant="primary" loading={busy} disabled={!tokenName.trim()}>{t('access.mintToken')}</Button>
+          </form>
+        ) : null}
+      </section>
+
+      <section className="tp-section" aria-label={t('access.saTitle')}>
+        <SectionHeader title={t('access.saTitle')} count={serviceAccounts.length} />
+        <p className="tp-muted">{t('access.saSubtitle')}</p>
+        <DataTable
+          ariaLabel={t('access.saTitle')}
+          rows={serviceAccounts}
+          rowKey={row => row.id}
+          emptyTitle={t('access.saTitle')}
+          columns={[
+            {id: 'name', header: t('common.name'), primary: true, width: '34%', render: row => <span style={{fontWeight: 600}}>{row.name}</span>},
+            {id: 'status', header: t('common.state'), width: '18%', render: row => <StatusPill tone={stateTone(row.status)} label={formatOperationalState(row.status)} />},
+            {id: 'roles', header: t('access.col.assignedRoles'), width: '24%', render: row => <span className="mono">{(row.roles ?? []).join(', ')}</span>},
+            {
+              id: 'actions',
+              header: t('common.actions'),
+              width: '24%',
+              render: row => canManage ? (
+                <span className="tp-row">
+                  <Button variant="secondary" size="sm" disabled={busy} onClick={() => void handleMintSaKey(row)}>{t('access.saMintKey')}</Button>
+                  <Button variant="danger" size="sm" disabled={busy} onClick={() => void handleDisableServiceAccount(row)}>{t('access.saDisable')}</Button>
+                </span>
+              ) : null,
+            },
+          ]}
+        />
+        {canManage ? (
+          <form className="tp-stack-sm" onSubmit={handleCreateServiceAccount}>
+            <TextField label={t('access.saName')} required value={saName} onChange={event => setSaName(event.target.value)} />
+            <MultiSelectField
+              label={t('access.tokenRoles')}
+              value={saRoles}
+              options={orgMemberRoles.map(role => ({value: role, label: t(`common.role.${role}`)}))}
+              onChange={next => setSaRoles(next as Role[])}
+            />
+            <Button type="submit" variant="primary" loading={busy} disabled={!saName.trim()}>{t('access.saCreate')}</Button>
+          </form>
+        ) : null}
+      </section>
+      </>
+      ) : null}
+
+      <section className="tp-section" aria-label={t('access.mfaTitle')}>
+        <SectionHeader title={t('access.mfaTitle')} count={mfaEnrollments.length} />
+        <p className="tp-muted">{t('access.mfaSubtitle')}</p>
+        {mfaEnrollments.length === 0 ? <p className="tp-muted">{t('access.mfaNone')}</p> : null}
+        <DataTable
+          ariaLabel={t('access.mfaTitle')}
+          rows={mfaEnrollments}
+          rowKey={row => row.id}
+          emptyTitle={t('access.mfaTitle')}
+          columns={[
+            {id: 'factor', header: t('common.kind'), primary: true, width: '40%', render: row => <span className="mono">{row.factor_kind}{row.label ? ` — ${row.label}` : ''}</span>},
+            {
+              id: 'verified',
+              header: t('common.state'),
+              width: '30%',
+              render: row => row.verified
+                ? <StatusPill tone="ok" label={t('access.mfaVerified')} />
+                : <StatusPill tone="warn" label={t('access.mfaPending')} />,
+            },
+            {
+              id: 'actions',
+              header: t('common.actions'),
+              width: '30%',
+              render: row => (
+                <Button variant="danger" size="sm" disabled={busy} onClick={() => void handleMfaRevoke(row)}>{t('access.mfaRevoke')}</Button>
+              ),
+            },
+          ]}
+        />
+        <div className="tp-stack-sm">
+          <span className="tp-row">
+            <Button variant="secondary" size="sm" loading={busy} onClick={() => void handleMfaEnrollTotpAccess()}>{t('login.mfaTotpEnroll')}</Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              loading={busy}
+              onClick={() => {
+                setBusy(true);
+                setError('');
+                registerPasskey()
+                  .then(async () => { await loadSecurityPanels(); })
+                  .catch(cause => setError(errText(cause, t)))
+                  .finally(() => setBusy(false));
+              }}
+            >
+              {t('login.mfaPasskeyEnroll')}
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              loading={busy}
+              onClick={() => {
+                setBusy(true);
+                setError('');
+                enrollRecoveryCodes()
+                  .then(issue => setMfaRecoveryCodes(issue.codes))
+                  .catch(cause => setError(errText(cause, t)))
+                  .finally(() => setBusy(false));
+              }}
+            >
+              {t('login.mfaRecoveryGenerate')}
+            </Button>
+          </span>
+          {mfaTotpStart ? (
+            <>
+              <p className="tp-muted">{t('login.mfaSecretLabel')}</p>
+              <p className="mono">{mfaTotpStart.secret_base32}</p>
+              {mfaTotpStart.otpauth_uri ? <p className="mono tp-muted">{mfaTotpStart.otpauth_uri}</p> : null}
+              <TextField label={t('login.mfaCodeLabel')} value={mfaCode} disabled={busy} autoComplete="one-time-code" onChange={event => setMfaCode(event.target.value)} />
+              <Button variant="primary" size="sm" loading={busy} disabled={!mfaCode.trim()} onClick={() => void handleMfaVerifyAccess()}>{t('login.mfaVerify')}</Button>
+            </>
+          ) : null}
+          {mfaRecoveryCodes ? (
+            <>
+              <Banner tone="warn">{t('login.mfaRecoveryOnce')}</Banner>
+              <div className="mono">
+                {mfaRecoveryCodes.map(code => <div key={code}>{code}</div>)}
+              </div>
+            </>
+          ) : null}
+        </div>
+      </section>
+
+      <MfaStepUpDialog
+        open={stepUpOpen}
+        onClose={() => { setStepUpOpen(false); stepUpRetryRef.current = null; }}
+        onVerified={() => {
+          setStepUpOpen(false);
+          const retry = stepUpRetryRef.current;
+          stepUpRetryRef.current = null;
+          if (retry) void retry().catch(cause => setError(errText(cause, t)));
+        }}
+      />
+
+      <Modal
+        open={tokenPlaintext !== null}
+        dismissible={false}
+        onClose={() => setTokenPlaintext(null)}
+        title={t('access.tokenPlaintextOnce')}
+        footer={<Button variant="primary" onClick={() => setTokenPlaintext(null)}>{t('common.done')}</Button>}
+      >
+        {tokenPlaintext ? <CodeBlock title={tokenPlaintext.name} code={tokenPlaintext.plaintext} /> : null}
+      </Modal>
+
       <Drawer
         open={issueOpen}
         onClose={() => setIssueOpen(false)}
@@ -615,6 +1090,21 @@ export function AccessPage({
             value={allowedMcpToolsText}
             onChange={event => setAllowedMcpToolsText(event.target.value)}
           />
+          <TextField
+            label={t('access.cidrLabel')}
+            hint={t('access.cidrHint')}
+            placeholder="203.0.113.0/24"
+            value={keyCidrText}
+            onChange={event => setKeyCidrText(event.target.value)}
+          />
+          <TextField
+            label={t('access.tagsLabel')}
+            hint={t('access.tagsHint')}
+            placeholder={'team=payments'}
+            value={keyTagsText}
+            onChange={event => setKeyTagsText(event.target.value)}
+          />
+          {allowedPlanes.length === 0 ? <p className="tp-muted" role="note">{t('access.planesRequired')}</p> : null}
         </form>
       </Drawer>
 
@@ -649,6 +1139,20 @@ export function AccessPage({
             placeholder="*, /a2a/*"
             value={draftRoutesText}
             onChange={event => setDraftRoutesText(event.target.value)}
+          />
+          <TextField
+            label={t('access.cidrLabel')}
+            hint={t('access.cidrHint')}
+            placeholder="203.0.113.0/24"
+            value={draftCidrText}
+            onChange={event => setDraftCidrText(event.target.value)}
+          />
+          <TextField
+            label={t('access.tagsLabel')}
+            hint={t('access.tagsHint')}
+            placeholder={'team=payments'}
+            value={draftTagsText}
+            onChange={event => setDraftTagsText(event.target.value)}
           />
         </form>
       </Modal>
@@ -844,6 +1348,22 @@ export function AccessPage({
       </Modal>
     </div>
   );
+}
+
+function parseCidrList(text: string): string[] {
+  return [...new Set(text.split(/[\s,]+/).map(v => v.trim()).filter(Boolean))];
+}
+
+function parseTagLines(text: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const line of text.split('\n')) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    const eq = trimmed.indexOf('=');
+    if (eq <= 0) continue;
+    out[trimmed.slice(0, eq).trim()] = trimmed.slice(eq + 1).trim();
+  }
+  return out;
 }
 
 function errText(cause: unknown, t: (key: string) => string): string { return cause instanceof Error ? cause.message : t('common.requestFailed'); }

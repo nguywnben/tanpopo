@@ -162,7 +162,12 @@ type ServerConfig struct {
 	OfflineMode       bool
 	MultiOrgDisabled  bool
 	TrustedProxyCIDRs []string
-	Version           string
+	// WebAuthnRPID pins the WebAuthn relying-party ID (empty = derive
+	// from request host, dev fallback). WebAuthnOrigins, when non-empty,
+	// is the exact origin allowlist for passkey ceremonies.
+	WebAuthnRPID    string
+	WebAuthnOrigins []string
+	Version         string
 }
 
 type routeEntry struct {
@@ -298,6 +303,8 @@ type Server struct {
 	offlineMode              bool
 	multiOrgDisabled         bool
 	trustedProxyCIDRs        []netip.Prefix
+	webauthnRPID             string
+	webauthnOrigins          []string
 	version                  string
 	quarantineMu             sync.Mutex
 	orgErasureMu             sync.Mutex
@@ -499,6 +506,8 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		offlineMode:              cfg.OfflineMode,
 		multiOrgDisabled:         cfg.MultiOrgDisabled,
 		trustedProxyCIDRs:        trustedProxies,
+		webauthnRPID:             strings.TrimSpace(cfg.WebAuthnRPID),
+		webauthnOrigins:          cfg.WebAuthnOrigins,
 		version:                  version,
 	}
 	if s.installer != nil && s.catalog != nil {
@@ -516,6 +525,41 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		{Method: http.MethodPost, Path: "/admin/v1/auth/oidc/refresh", Action: rbac.ActionSessionSelf, Handler: s.handleAuthOIDCRefresh},
 		{Method: http.MethodGet, Path: "/admin/v1/auth/session", Action: rbac.ActionSessionSelf, Handler: s.handleAuthSession},
 		{Method: http.MethodPost, Path: "/admin/v1/auth/logout", Action: rbac.ActionSessionSelf, Handler: s.handleAuthLogout},
+		// TP-IMP-0059 Group A2: Local MFA (FEAT-060)
+		{Method: http.MethodPost, Path: "/admin/v1/auth/mfa/enroll", Action: rbac.ActionSessionSelf, Handler: s.handleMFAEnroll},
+		{Method: http.MethodGet, Path: "/admin/v1/auth/mfa/enrollments", Action: rbac.ActionSessionSelf, Handler: s.handleMFAListEnrollments},
+		{Method: http.MethodDelete, Path: "/admin/v1/auth/mfa/enrollments/{enrollmentId}", Action: rbac.ActionSessionSelf, Handler: s.handleMFARevokeEnrollment},
+		{Method: http.MethodPost, Path: "/admin/v1/auth/mfa/verify", Action: rbac.ActionSessionSelf, Handler: s.handleMFAVerify},
+		{Method: http.MethodPost, Path: "/admin/v1/auth/mfa/webauthn/register/options", Action: rbac.ActionSessionSelf, Handler: s.handleWebAuthnRegisterOptions},
+		{Method: http.MethodPost, Path: "/admin/v1/auth/mfa/webauthn/register/verify", Action: rbac.ActionSessionSelf, Handler: s.handleWebAuthnRegisterVerify},
+		{Method: http.MethodPost, Path: "/admin/v1/auth/mfa/webauthn/assert/options", Action: rbac.ActionSessionSelf, Handler: s.handleWebAuthnAssertOptions},
+		{Method: http.MethodPost, Path: "/admin/v1/auth/mfa/webauthn/assert/verify", Action: rbac.ActionSessionSelf, Handler: s.handleWebAuthnAssertVerify},
+		// TP-IMP-0059 Group A3: Scoped tokens & service accounts (FEAT-065)
+		{Method: http.MethodGet, Path: "/admin/v1/tokens", Action: rbac.ActionTokenRead, Handler: s.handleListTokens},
+		{Method: http.MethodPost, Path: "/admin/v1/tokens", Action: rbac.ActionTokenWrite, Handler: s.handleCreateToken},
+		{Method: http.MethodPost, Path: "/admin/v1/tokens/{tokenId}/rotate", Action: rbac.ActionTokenWrite, Handler: s.handleRotateToken},
+		{Method: http.MethodDelete, Path: "/admin/v1/tokens/{tokenId}", Action: rbac.ActionTokenWrite, Handler: s.handleRevokeToken},
+		{Method: http.MethodGet, Path: "/admin/v1/service-accounts", Action: rbac.ActionServiceAccountRead, Handler: s.handleListServiceAccounts},
+		{Method: http.MethodPost, Path: "/admin/v1/service-accounts", Action: rbac.ActionServiceAccountWrite, Handler: s.handleCreateServiceAccount},
+		{Method: http.MethodGet, Path: "/admin/v1/service-accounts/{accountId}", Action: rbac.ActionServiceAccountRead, Handler: s.handleGetServiceAccount},
+		{Method: http.MethodPatch, Path: "/admin/v1/service-accounts/{accountId}", Action: rbac.ActionServiceAccountWrite, Handler: s.handlePatchServiceAccount},
+		{Method: http.MethodDelete, Path: "/admin/v1/service-accounts/{accountId}", Action: rbac.ActionServiceAccountWrite, Handler: s.handleDeleteServiceAccount},
+		{Method: http.MethodPost, Path: "/admin/v1/service-accounts/{accountId}/keys", Action: rbac.ActionServiceAccountWrite, Handler: s.handleCreateServiceAccountKey},
+		{Method: http.MethodDelete, Path: "/admin/v1/service-accounts/{accountId}/keys/{keyId}", Action: rbac.ActionServiceAccountWrite, Handler: s.handleDeleteServiceAccountKey},
+		// TP-IMP-0059 Group A4: Enterprises, org units, org patch/suspend, roles (FEAT-066)
+		{Method: http.MethodGet, Path: "/admin/v1/enterprises", Action: rbac.ActionEnterpriseRead, Handler: s.handleListEnterprises},
+		{Method: http.MethodPost, Path: "/admin/v1/enterprises", Action: rbac.ActionEnterpriseWrite, Handler: s.handleCreateEnterprise},
+		{Method: http.MethodGet, Path: "/admin/v1/enterprises/{enterpriseId}", Action: rbac.ActionEnterpriseRead, Handler: s.handleGetEnterprise},
+		{Method: http.MethodPatch, Path: "/admin/v1/enterprises/{enterpriseId}", Action: rbac.ActionEnterpriseWrite, Handler: s.handlePatchEnterprise},
+		{Method: http.MethodDelete, Path: "/admin/v1/enterprises/{enterpriseId}", Action: rbac.ActionEnterpriseWrite, Handler: s.handleDeleteEnterprise},
+		{Method: http.MethodGet, Path: "/admin/v1/org-units", Action: rbac.ActionOrgUnitRead, Handler: s.handleListOrgUnits},
+		{Method: http.MethodPost, Path: "/admin/v1/org-units", Action: rbac.ActionOrgUnitWrite, Handler: s.handleCreateOrgUnit},
+		{Method: http.MethodGet, Path: "/admin/v1/org-units/{orgUnitId}", Action: rbac.ActionOrgUnitRead, Handler: s.handleGetOrgUnit},
+		{Method: http.MethodPatch, Path: "/admin/v1/org-units/{orgUnitId}", Action: rbac.ActionOrgUnitWrite, Handler: s.handlePatchOrgUnit},
+		{Method: http.MethodDelete, Path: "/admin/v1/org-units/{orgUnitId}", Action: rbac.ActionOrgUnitWrite, Handler: s.handleDeleteOrgUnit},
+		{Method: http.MethodPatch, Path: "/admin/v1/organizations/{orgId}", Action: rbac.ActionOrgDelete, Handler: s.handlePatchOrganization},
+		{Method: http.MethodPost, Path: "/admin/v1/organizations/{orgId}/suspend", Action: rbac.ActionOrgDelete, Handler: s.handleSuspendOrganization},
+		{Method: http.MethodPost, Path: "/admin/v1/organizations/{orgId}/resume", Action: rbac.ActionOrgDelete, Handler: s.handleResumeOrganization},
 
 		// Group B: Organizations, Projects & Environments
 		{Method: http.MethodGet, Path: "/admin/v1/organizations", Action: rbac.ActionOrgRead, Handler: s.handleListOrganizations},
@@ -539,6 +583,8 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		{Method: http.MethodPatch, Path: "/admin/v1/virtual-keys/{keyId}", Action: rbac.ActionVKeyCreate, Handler: s.handleUpdateVirtualKey},
 		{Method: http.MethodPost, Path: "/admin/v1/virtual-keys/{keyId}/rotate", Action: rbac.ActionVKeyRotate, Handler: s.handleRotateVirtualKey},
 		{Method: http.MethodPost, Path: "/admin/v1/virtual-keys/{keyId}/revoke", Action: rbac.ActionVKeyRevoke, Handler: s.handleRevokeVirtualKey},
+		{Method: http.MethodPost, Path: "/admin/v1/virtual-keys/{keyId}/suspend", Action: rbac.ActionVKeyRevoke, Handler: s.handleSuspendVirtualKey},
+		{Method: http.MethodDelete, Path: "/admin/v1/virtual-keys/{keyId}", Action: rbac.ActionVKeyRevoke, Handler: s.handleDeleteVirtualKey},
 
 		// Group E: Provider Adapters, Write-Only Secrets & Connections
 		{Method: http.MethodGet, Path: "/admin/v1/provider-adapters", Action: rbac.ActionConnectionRead, Handler: s.handleListProviderAdapters},
@@ -975,6 +1021,10 @@ type authSessionContext struct {
 	CSRFToken   string
 	OrgID       string
 	IsOperator  bool
+	// FEAT-060 session projections (empty/false for bearer token actors).
+	SessionID       string
+	MFAVerified     bool
+	MFAVerifiedAtMs *int64
 }
 
 func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) (*authSessionContext, bool) {
@@ -998,7 +1048,9 @@ func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) (*authSess
 			writeErrorEnvelope(w, r, http.StatusTooManyRequests, "rate_limit_exceeded", "rate_limit_error", "too many failed bearer authentication attempts", true, nil)
 			return nil, false
 		}
-		actor, meta, err := s.tokenVerifier(r.Context(), rawToken)
+		// Trusted-proxy-aware client IP so token CIDR fences bind the real
+		// client behind a load balancer (throttle buckets stay peer-keyed).
+		actor, meta, err := s.tokenVerifier(auth.WithClientIP(r.Context(), s.extractClientIP(r)), rawToken)
 		if err != nil || actor == nil {
 			s.recordBearerFailure(r)
 			s.writeAuthError(w, r, err)
@@ -1023,7 +1075,7 @@ func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) (*authSess
 		s.writeAuthError(w, r, err)
 		return nil, false
 	}
-	return s.buildSessionContext(actor, sess.Email, sess.CSRFToken, sess.ExpiresAtMs), true
+	return s.buildSessionContextForSession(actor, sess), true
 }
 
 func (s *Server) buildSessionContext(actor *rbac.Actor, email, csrf string, expiresAtMs int64) *authSessionContext {
@@ -1036,6 +1088,19 @@ func (s *Server) buildSessionContext(actor *rbac.Actor, email, csrf string, expi
 		OrgID:       orgID,
 		IsOperator:  actorHasOperator(actor),
 	}
+}
+
+// buildSessionContextForSession projects the full FEAT-060 session state
+// (session id, MFA step-up freshness) onto the request context.
+func (s *Server) buildSessionContextForSession(actor *rbac.Actor, sess *auth.SessionInfo) *authSessionContext {
+	if sess == nil {
+		return s.buildSessionContext(actor, "", "", 0)
+	}
+	sc := s.buildSessionContext(actor, sess.Email, sess.CSRFToken, sess.ExpiresAtMs)
+	sc.SessionID = sess.SessionID
+	sc.MFAVerified = sess.MFAVerified
+	sc.MFAVerifiedAtMs = sess.MFAVerifiedAtMs
+	return sc
 }
 
 func actorHasOperator(actor *rbac.Actor) bool {
@@ -1185,6 +1250,12 @@ func (s *Server) writeAuthError(w http.ResponseWriter, r *http.Request, err erro
 		writeErrorEnvelope(w, r, http.StatusForbidden, "csrf_validation_failed", "permission_error", "CSRF token or origin validation failed", false, nil)
 	case errors.Is(err, auth.ErrPrincipalInactive):
 		writeErrorEnvelope(w, r, http.StatusUnauthorized, "principal_inactive", "authentication_error", "administrator principal is suspended or disabled", false, nil)
+	case errors.Is(err, auth.ErrPasswordRotationRequired):
+		writeErrorEnvelope(w, r, http.StatusForbidden, "password_rotation_required", "permission_error", "password rotation is required before general API use", false, nil)
+	case errors.Is(err, auth.ErrMFAEnrollmentRequired):
+		writeErrorEnvelope(w, r, http.StatusForbidden, "mfa_enrollment_required", "permission_error", "MFA enrollment is required before general API use", false, nil)
+	case errors.Is(err, auth.ErrMFAStepUpRequired):
+		writeErrorEnvelope(w, r, http.StatusForbidden, "mfa_step_up_required", "permission_error", "fresh MFA step-up proof is required", false, nil)
 	case errors.Is(err, rbac.ErrPermissionDenied):
 		writeErrorEnvelope(w, r, http.StatusForbidden, "insufficient_role_permission", "permission_error", "insufficient role permission", false, nil)
 	case errors.Is(err, rbac.ErrResourceNotFound):

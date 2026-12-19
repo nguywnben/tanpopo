@@ -512,7 +512,7 @@ func (h *part2Harness) bootstrapOwner(t *testing.T, orgSlug, projSlug string) (b
 	}
 	var resp bootstrapCompleteResponse
 	mustDecodeJSON(t, rec.Body.Bytes(), &resp)
-	cookie := findCookie(t, rec.Result().Cookies(), "__Host-tanpopo_admin_session")
+	cookie := findCookie(t, rec.Result().Cookies(), "__Host-tanpopo_session")
 	return resp, cookie
 }
 
@@ -3813,9 +3813,10 @@ func TestPart2AuditPaginationSeqNoSkewAndOracleAndZeroWeight(t *testing.T) {
 		t.Fatalf("insert debug_payload_blobs: %v", err)
 	}
 	recVK := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/virtual-keys", ownerCookie, boot.CSRFToken, "", map[string]any{
-		"name":       "cp9-vk",
-		"project_id": boot.ProjectID,
-		"env_id":     boot.EnvID,
+		"allowed_planes": []string{"PROVIDER"},
+		"name":           "cp9-vk",
+		"project_id":     boot.ProjectID,
+		"env_id":         boot.EnvID,
 	})
 	if recVK.Code != http.StatusCreated {
 		t.Fatalf("create virtual key: %d %s", recVK.Code, recVK.Body.String())
@@ -3867,7 +3868,8 @@ func TestPart2AuditPaginationSeqNoSkewAndOracleAndZeroWeight(t *testing.T) {
 		{teamTok, http.MethodPost, "/admin/v1/projects/" + boot.ProjectID + "/environments", "/admin/v1/projects/proj_nonexistent/environments", "", map[string]any{"slug": "qa", "name": "QA"}},
 		{finopsTok, http.MethodDelete, "/admin/v1/projects/" + boot.ProjectID, "/admin/v1/projects/proj_nonexistent", "", map[string]any{"confirm_slug": "proj-a", "reason": "probe oracle check"}},
 		{finopsTok, http.MethodPatch, "/admin/v1/members/" + boot.OwnerPrincipalID + "/roles", "/admin/v1/members/pri_nonexistent/roles", "", map[string]any{"roles": []string{"ORG_OWNER"}}},
-		{finopsTok, http.MethodPatch, "/admin/v1/virtual-keys/" + vk.ID, "/admin/v1/virtual-keys/vk_nonexistent", "", map[string]any{"name": "probe"}},
+		{finopsTok, http.MethodPatch, "/admin/v1/virtual-keys/" + vk.ID, "/admin/v1/virtual-keys/vk_nonexistent", "", map[string]any{
+			"allowed_planes": []string{"PROVIDER"}, "name": "probe"}},
 		{devTok, http.MethodPost, "/admin/v1/virtual-keys/" + vk.ID + "/rotate", "/admin/v1/virtual-keys/vk_nonexistent/rotate", "", map[string]any{"grace_window_seconds": 60}},
 		{devTok, http.MethodPost, "/admin/v1/virtual-keys/" + vk.ID + "/revoke", "/admin/v1/virtual-keys/vk_nonexistent/revoke", "", map[string]any{"mode": "GRACEFUL_DRAIN", "reason": "probe oracle check"}},
 	}
@@ -3907,7 +3909,8 @@ func TestPart2AuditPaginationSeqNoSkewAndOracleAndZeroWeight(t *testing.T) {
 		{http.MethodDelete, "/admin/v1/deployments/" + depIDs[0], `"v1"`, nil},
 		{http.MethodDelete, "/admin/v1/routes/" + createdRt.ID, `"v1"`, nil},
 		{http.MethodDelete, "/admin/v1/projects/" + boot.ProjectID, `"v1"`, map[string]any{"confirm_slug": "proj-a", "reason": "cross tenant check"}},
-		{http.MethodPatch, "/admin/v1/virtual-keys/" + vk.ID, `"v1"`, map[string]any{"name": "cross"}},
+		{http.MethodPatch, "/admin/v1/virtual-keys/" + vk.ID, `"v1"`, map[string]any{
+			"allowed_planes": []string{"PROVIDER"}, "name": "cross"}},
 	} {
 		rec := h.doBearer(t, cp.method, cp.path, org2OwnerTok, cp.ifm, cp.body)
 		if rec.Code != http.StatusNotFound {

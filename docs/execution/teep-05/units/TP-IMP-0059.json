@@ -22,26 +22,213 @@
   "dependencies": [
     "TP-IMP-0058"
   ],
-  "lifecycle_state": "AUTHORIZED_BLOCKED_ON_DEPS",
-  "attempt": 0,
-  "multica_issue_key": null,
-  "multica_issue_id": null,
-  "slice_branch": null,
-  "slice_pr_number": null,
-  "starting_checkpoint_sha": null,
-  "implementation_sha": null,
-  "qualified_sha": null,
-  "implementer_agent_id": null,
+  "lifecycle_state": "TECHNICALLY_ACCEPTED_DELEGATED",
+  "attempt": 1,
+  "multica_issue_key": "PAND-97",
+  "multica_issue_id": "01a2735e-abdc-7ac2-abc4-9ab9b0058d44",
+  "slice_branch": "pand-tp-imp-0059",
+  "slice_pr_number": 69,
+  "starting_checkpoint_sha": "d3d41d3971254114dcca0b892b93b8805d3a595a",
+  "implementation_sha": "7b6583b7cf8b4a9df615c84c99efe38113da40fb",
+  "qualified_sha": "7b6583b7cf8b4a9df615c84c99efe38113da40fb",
+  "implementer_agent_id": "4e5d6e08-6e28-4c49-b17a-c10a8b58fb96",
   "writer_grant_id": null,
-  "verification_status": "NOT_STARTED",
-  "verification_evidence": [],
-  "independent_review_ids": [],
-  "path_refinements": [],
-  "migration_refinements": [],
+  "verification_status": "PASS",
+  "verification_evidence": [
+    {
+      "kind": "QA_VERIFICATION",
+      "verdict": "PASS",
+      "reviewed_sha": "7b6583b7cf8b4a9df615c84c99efe38113da40fb",
+      "reviewer_agent_id": "68a835d6-e39f-4869-8190-bf9146aea8a0",
+      "multica_issue_key": "PAND-97",
+      "multica_comment_id": "01a28bca-129f-73bc-bfcd-77040eb9cd2d",
+      "verdict_sha256": "411182f1006df9bf760a088bdd4d4ed537fe3c9679056fb6da0d32723ee4def3"
+    }
+  ],
+  "independent_review_ids": [
+    "REV-TP-IMP-0059-CR",
+    "REV-TP-IMP-0059-SA"
+  ],
+  "path_refinements": [
+    {
+      "unit_id": "TP-IMP-0059",
+      "approved_by": "Tech Lead",
+      "reason": "Route registration, session-context projection (SessionID/MFA step-up), lifecycle-gate error mapping, and bearer client-IP stamping live in server.go; the target owns only iam_handlers.go, but the router table and authenticate() dispatch are defined there (DEC-106 slice-accountability refinement, recorded for ratification at acceptance).",
+      "paths": [
+        "internal/admin/http/server.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0059",
+      "approved_by": "Tech Lead",
+      "reason": "Login/enrollment interstitial-gate responses (403 with session body), GET /auth/session CSRF rotation for digest-only DB sessions, FEAT-060 session response fields, and Strict logout cookie must extend the existing auth handlers in auth.go (target owns only the new iam_handlers.go).",
+      "paths": [
+        "internal/admin/http/auth.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0059",
+      "approved_by": "Tech Lead",
+      "reason": "Virtual-key DTOs gain cidr_allowlist/attribution_tags, create enforces 422 allowed_planes_required (PG-012), list projects EXPIRED at read (PG-002); handlers predate this unit in vkeys.go.",
+      "paths": [
+        "internal/admin/http/vkeys.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0059",
+      "approved_by": "Tech Lead",
+      "reason": "Bootstrap default key now selects PROVIDER explicitly so zero-ceremony provisioning satisfies the FEAT-067 planes-required rule instead of inheriting the removed service default.",
+      "paths": [
+        "internal/admin/http/bootstrap.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0059",
+      "approved_by": "Tech Lead",
+      "reason": "Data-plane CIDR enforcement (FEAT-067/BR-067-03): snapshot VirtualKeyView carries cidr_allowlist from the synced column and each ingress plane choke point (PROVIDER x2, MCP, A2A) denies with 403 key_cidr_denied using the TCP peer IP (untrusted XFF never consulted). MCP/A2A admin-cookie rejection lists gain the renamed __Host-tanpopo_session.",
+      "paths": [
+        "internal/config/snapshot/manager.go",
+        "internal/ingress/http/chat_completions.go",
+        "internal/ingress/native/handler.go",
+        "internal/ingress/mcp/hub/server.go",
+        "internal/ingress/a2a/task_coordinator.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0059",
+      "approved_by": "Tech Lead",
+      "reason": "Lifecycle-gated AdminSessionCookie rename (__Host-tanpopo_admin_session -> __Host-tanpopo_session) and FEAT-067 planes-required contract change require sweeping pre-existing cookie-name assertions, virtual-key POST payloads, DEF-010 default-plane expectations, and the registered-route count (116 -> 150; GET /roles dropped as contract-blocked) in directly affected test suites.",
+      "paths": [
+        "internal/admin/http/a2a_test.go",
+        "internal/admin/http/def_regressions_test.go",
+        "internal/admin/http/diagnostics_test.go",
+        "internal/admin/http/openapi_contract_test.go",
+        "internal/admin/http/part2_test.go",
+        "internal/admin/http/round3_def_regressions_test.go",
+        "internal/admin/http/round4_def_regressions_test.go",
+        "internal/admin/http/round5_def_regressions_test.go",
+        "internal/admin/http/round6_def081_def082_test.go",
+        "internal/admin/http/server_test.go",
+        "internal/ingress/mcp/hub/server_test.go",
+        "tests/integration/ext_accept_01_live_test.go",
+        "web/console/e2e/console_e2e.py"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0059",
+      "approved_by": "Tech Lead",
+      "reason": "Composition-root wiring in serve.go: LoginHMACKey from TANPOPO_LOGIN_HMAC_KEY_FILE/ENV, witness journal+signer into auth/vkey services, composed static+PAT/SAK BearerTokenVerifier, and EXPIRED reaper invocation alongside rotation finalization. The iam/auth + iam/vkey services are owned; their construction site is not.",
+      "paths": [
+        "cmd/tanpopo/serve.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0059",
+      "approved_by": "Tech Lead",
+      "reason": "Generated API client artifacts (generated.ts, operation-policy.generated.ts) are regenerated by web/console's generate:api build step from the owned openapi/admin-v1.yaml promotion; committing the regenerated output is required for typecheck parity. No hand edits.",
+      "paths": [
+        "web/console/src/api/generated.ts",
+        "web/console/src/api/operation-policy.generated.ts"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0059",
+      "approved_by": "Tech Lead",
+      "reason": "Embedded openapi-v1.json is the generated bundle of owned openapi/admin-v1.yaml (binary-served copy; drift fails TestEmbeddedOpenAPIJSONMatchesYAML). A2A ingress test helper seeds an explicit PROVIDER plane under FEAT-067 planes-required.",
+      "paths": [
+        "internal/admin/http/openapi-v1.json",
+        "internal/ingress/a2a/a2a_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0059",
+      "approved_by": "Tech Lead",
+      "reason": "DEF-068 regression test (round4_def_regressions.test.tsx) waits gain explicit 15s async timeouts and a 30s per-test budget: the FEAT-066 hierarchy panels mounted under ConsoleShell add first-commit work so the default 1s find budgets and 5s test budget are exceeded on loaded runners. No assertion changed. DEF-042 needed no test edit (tokens/service-account sections gated to the keys tab in AccessPage). Recorded for ratification at acceptance.",
+      "paths": [
+        "web/console/src/pages/round4_def_regressions.test.tsx"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0059",
+      "approved_by": "Tech Lead",
+      "reason": "Builtin onboarding clean-runtime e2e created a virtual key without allowed_planes; FEAT-067 planes-required (422 allowed_planes_required) broke the payload. Test now selects PROVIDER explicitly, matching the bootstrap/playground sweep. Recorded for ratification at acceptance.",
+      "paths": [
+        "cmd/tanpopo/builtin_onboarding_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0059",
+      "approved_by": "Tech Lead",
+      "reason": "Security-audit remediation (REQUESTED CHANGES on 3f9013df): H1 factor-management step-up gate tests (new iam_handlers_test.go; harness gained a keyed variant in server_test.go, already under refinement 5) and the M6 interim break-glass runbook (docs/operations/iam-break-glass.md) pending the password-rotation contract amendment. Recorded for ratification at acceptance.",
+      "paths": [
+        "internal/admin/http/iam_handlers_test.go",
+        "docs/operations/iam-break-glass.md"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0059",
+      "approved_by": "Tech Lead",
+      "reason": "QA blocking remediation (Tech Lead approved in-slice): three pre-existing virtual-key payloads missed the FEAT-067 planes-required sweep and failed whole-tree -short runs with 422 allowed_planes_required. Each now selects PROVIDER explicitly; no behavior change beyond the documented contract.",
+      "paths": [
+        "scripts/docs/check_drift.go",
+        "scripts/release/canary_rollback_drill_test.go",
+        "tests/integration/ext_accept_01_live_routing_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0059",
+      "approved_by": "Tech Lead",
+      "reason": "Code Reviewer Required item: PostgreSQL admin-token digest resolution scanned every organization per bearer authentication. Adds plane-isolated definer locator tanpopo_resolve_admin_token (mirroring tanpopo_resolve_admin_session) in PG migration 0017, definer-first loading in loadTokenByDigest, and a 60s cached org list bounding Mode-A fallbacks in both token and session resolvers.",
+      "paths": [
+        "db/migrations/postgres/0017_admin_token_digest_definer_resolver.sql"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0059",
+      "approved_by": "Tech Lead",
+      "reason": "DEF-068 refinement extension (Tech Lead disposition: extend to every affected test, budget may not grow silently): solo full-suite measurement showed six further multi-scenario tests at 3.5-4.2s against the 5s default budget (DEF-002&013, DEF-006&010, DEF-016 group in def_regressions; DEF-042 in round3; DEF-058 group in round4; DEF-082 in round5). Each gains a 30s per-test budget; no assertion changed. Mount cost was also cut in product code (hierarchy panels mount after load; AccessPage token/SA fetches gated to the keys tab). Baseline comparison on develop d3d41d39 shows the same slowness order pre-existing; budgets cover shared-runner variance only. Loaded-run evidence added DEF-054/066 (round4) and DEF-082 (round5) inner find/waitFor budgets (15s) after both timed out on inner 1s waits under concurrent Go-suite load despite per-test budgets.",
+      "paths": [
+        "web/console/src/pages/def_regressions.test.tsx",
+        "web/console/src/pages/round3_def_regressions.test.tsx",
+        "web/console/src/pages/round4_def_regressions.test.tsx",
+        "web/console/src/pages/round5_def_regressions.test.tsx"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0059",
+      "approved_by": "Tech Lead",
+      "reason": "Stage 2 PG-live defect (Tech Lead diagnosis on a635d046): the 0009 G1 IAM tables (admin_sessions, principal_login_directory, mfa_enrollments, admin_api_tokens, enterprises, org_units) carry FORCE RLS policies and per-role grants only for the three serving-pool roles, so the legacy single-pool handle (tanpopo_app) is denied (SQLSTATE 42501) when DB-backed session minting runs during bootstrap login, failing seven DEF-081/075 PG tests. Migration 0018 mirrors the existing hybrid tenant/system policy expressions and serving grants to tanpopo_app when that role exists (0009 legacy-handle precedent, e.g. operator_principal_read); no expression is widened. PG-live evidence: all seven named tests PASS, plus full internal/admin/http, internal/iam/auth, internal/iam/bootstrap, internal/iam/vkey and internal/storage/postgres PG suites PASS on PostgreSQL 18 locally.",
+      "paths": [
+        "db/migrations/postgres/0018_legacy_app_role_iam_policies.sql"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0059",
+      "approved_by": "Tech Lead",
+      "reason": "Stage 2 PG-live on 30eb0e33: cmd/tanpopo batch failed on the same FEAT-067 planes-required contract class as the QA round-1 payloads. The shared createVKeyViaHTTP helper (used by TestTPIMP0040MultiNodeClusterPG16AndValkeyAC1ToAC4 in this file and TestTPIMP0040PG16ForceRLSEndToEnd) omitted allowed_planes, so vkey creation returned 422 allowed_planes_required. Helper now sends allowed_planes=[PROVIDER], matching the earlier swept payload sites. Repo-wide sweep of remaining POST /virtual-keys payload sites confirmed all others already select planes explicitly (the pentest RBAC probe intentionally sends a minimal body and expects 403 before body validation). Local PG-live evidence: TestTPIMP0040PG16ForceRLSEndToEnd PASS on PostgreSQL 18; cluster test requires the CI Valkey cluster and skips locally.",
+      "paths": [
+        "cmd/tanpopo/cluster_0040_test.go"
+      ]
+    }
+  ],
+  "migration_refinements": [
+    {
+      "unit_id": "TP-IMP-0059",
+      "approved_by": "Tech Lead",
+      "reason": "Code Reviewer Required item: PostgreSQL admin-token digest resolution scanned every organization per bearer authentication. PG 0016 is reserved for the TP-IMP-0097 contraction, so the additive definer locator tanpopo_resolve_admin_token ships as expansion 0017 (CREATE OR REPLACE FUNCTION only; no table/index changes), claimed here per validator pillar-4 numbering rules.",
+      "filename": "0017_admin_token_digest_definer_resolver.sql"
+    },
+    {
+      "unit_id": "TP-IMP-0059",
+      "approved_by": "Tech Lead",
+      "reason": "Stage 2 PG-live defect (Tech Lead diagnosis on a635d046): the 0009 G1 IAM tables (admin_sessions, principal_login_directory, mfa_enrollments, admin_api_tokens, enterprises, org_units) carry FORCE RLS policies and per-role grants only for the three serving-pool roles, so the legacy single-pool handle (tanpopo_app) is denied (SQLSTATE 42501) when DB-backed session minting runs during bootstrap login, failing seven DEF-081/075 PG tests. Migration 0018 mirrors the existing hybrid tenant/system policy expressions and serving grants to tanpopo_app when that role exists (0009 legacy-handle precedent, e.g. operator_principal_read); no expression is widened. PG-live evidence: all seven named tests PASS, plus full internal/admin/http, internal/iam/auth, internal/iam/bootstrap, internal/iam/vkey and internal/storage/postgres PG suites PASS on PostgreSQL 18 locally.",
+      "filename": "0018_legacy_app_role_iam_policies.sql"
+    }
+  ],
   "blocker_or_failure": null,
-  "acceptance_authority": null,
-  "accepted_by_role": null,
-  "accepted_comment_id": null,
+  "acceptance_authority": "DELEGATED_ENGINEERING_TEAM_DEC_105",
+  "accepted_by_role": "Tech Lead",
+  "accepted_comment_id": "01a28c0f-4f8a-70a9-9448-e01996d5e948",
   "founder_final_acceptance": false,
   "w6_production_runtime_certified": false,
   "feature_count": 4,

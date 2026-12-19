@@ -412,14 +412,14 @@ func liveJSONRequestWithHeaders(t *testing.T, client *http.Client, method, targe
 func findLiveSessionCookie(t *testing.T, cookies []*http.Cookie) *http.Cookie {
 	t.Helper()
 	for _, cookie := range cookies {
-		if cookie.Name == "__Host-tanpopo_admin_session" {
+		if cookie.Name == "__Host-tanpopo_session" {
 			if !cookie.Secure || !cookie.HttpOnly {
 				t.Fatalf("admin session cookie lacks Secure/HttpOnly attributes: %+v", cookie)
 			}
 			return cookie
 		}
 	}
-	t.Fatalf("login did not set __Host-tanpopo_admin_session cookie")
+	t.Fatalf("login did not set __Host-tanpopo_session cookie")
 	return nil
 }
 

@@ -574,6 +574,7 @@ func (s *Server) provisionInitialBootstrapTopologyTx(
 		EnvID:            envID,
 		OwnerPrincipalID: &ownerPrincipalID,
 		Name:             "bootstrap-default-key",
+		AllowedPlanes:    "PROVIDER",
 		ActorID:          ownerPrincipalID,
 	})
 	if err != nil {

@@ -13,6 +13,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -84,6 +85,7 @@ type VirtualKeyView struct {
 	AllowedModels                   []string
 	AllowedRoutes                   []string
 	AllowedMCPTools                 []string
+	CIDRAllowlist                   []string
 	RPMLimit                        *int64
 	TPMLimit                        *int64
 	MaxConcurrentStreams            int64
@@ -92,6 +94,43 @@ type VirtualKeyView struct {
 	RevokedAtMs                     *int64
 	RevocationMode                  *string
 	Version                         int64
+}
+
+// CIDRAllows reports whether clientIP is permitted by the key's CIDR
+// allowlist (FEAT-067; empty allowlist = unrestricted). Untrusted
+// X-Forwarded-For is never consulted by callers: the IP is the TCP peer.
+func (v *VirtualKeyView) CIDRAllows(clientIP string) bool {
+	if v == nil || len(v.CIDRAllowlist) == 0 {
+		return true
+	}
+	ip := net.ParseIP(strings.TrimSpace(clientIP))
+	if ip == nil {
+		return false
+	}
+	for _, c := range v.CIDRAllowlist {
+		_, ipnet, err := net.ParseCIDR(c)
+		if err != nil {
+			continue
+		}
+		if ipnet.Contains(ip) {
+			return true
+		}
+		if ip4 := ip.To4(); ip4 != nil && ipnet.Contains(ip4) {
+			return true
+		}
+	}
+	return false
+}
+
+// ClientIPFromRequest extracts the TCP peer IP (host part of RemoteAddr).
+// Forwarded headers are deliberately ignored here: CIDR enforcement must
+// not trust spoofable X-Forwarded-For from untrusted proxies (FEAT-067).
+func ClientIPFromRequest(remoteAddr string) string {
+	host := strings.TrimSpace(remoteAddr)
+	if h, _, err := net.SplitHostPort(host); err == nil && h != "" {
+		return h
+	}
+	return host
 }
 
 // EffectiveConfig captures immutable read-only tenant/project/environment settings
@@ -1356,7 +1395,7 @@ func loadVirtualKeysFilteredSQL(
 			key_prefix, last_four, active_key_hash, previous_key_hash, grace_expires_at_ms,
 			state, allowed_planes, allowed_models_json, allowed_routes_json, allowed_mcp_tools_json,
 			rpm_limit, tpm_limit, max_concurrent_streams, is_ephemeral_playground,
-			expires_at_ms, revoked_at_ms, revocation_mode, version
+			expires_at_ms, revoked_at_ms, revocation_mode, version, cidr_allowlist_json
 		FROM virtual_keys`
 	var rows *sql.Rows
 	var err error
@@ -1378,12 +1417,13 @@ func loadVirtualKeysFilteredSQL(
 		var ephBool flexBool
 		var modelsJSON, routesJSON, mcpJSON string
 
+		var cidrsJSON string
 		if scanErr := rows.Scan(
 			&v.ID, &v.OrgID, &v.ProjectID, &v.EnvID, &ownerID, &activeRecipient, &previousRecipient, &v.Name,
 			&v.KeyPrefix, &v.LastFour, &activeBytes, &prevBytes, &graceMs,
 			&v.State, &v.AllowedPlanes, &modelsJSON, &routesJSON, &mcpJSON,
 			&rpmLim, &tpmLim, &v.MaxConcurrentStreams, &ephBool,
-			&expMs, &revMs, &revMode, &v.Version,
+			&expMs, &revMs, &revMode, &v.Version, &cidrsJSON,
 		); scanErr != nil {
 			return fmt.Errorf("snapshot: scan virtual key: %w", scanErr)
 		}
@@ -1433,6 +1473,9 @@ func loadVirtualKeysFilteredSQL(
 		}
 		if v.AllowedMCPTools, err = parseJSONStringSliceStrict(mcpJSON); err != nil {
 			return fmt.Errorf("snapshot: decode virtual_key %q allowed_mcp_tools_json: %w", v.ID, err)
+		}
+		if v.CIDRAllowlist, err = parseJSONStringSliceStrict(cidrsJSON); err != nil {
+			return fmt.Errorf("snapshot: decode virtual_key %q cidr_allowlist_json: %w", v.ID, err)
 		}
 
 		if len(activeBytes) == 32 {

@@ -146,9 +146,10 @@ func TestDEF052_053_077_078_079_Round4FinOpsAndPricingRegressions(t *testing.T) 
 	var vkPrefixes []string
 	for i := 0; i < 2; i++ {
 		recVK := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/virtual-keys", ownerCookie, boot.CSRFToken, "", map[string]any{
-			"project_id": boot.ProjectID,
-			"env_id":     boot.EnvID,
-			"name":       "Duplicate Ops Key",
+			"allowed_planes": []string{"PROVIDER"},
+			"project_id":     boot.ProjectID,
+			"env_id":         boot.EnvID,
+			"name":           "Duplicate Ops Key",
 		})
 		if recVK.Code != http.StatusCreated {
 			t.Fatalf("POST /virtual-keys[%d] code=%d body=%s", i, recVK.Code, recVK.Body.String())

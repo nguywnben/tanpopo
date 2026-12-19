@@ -20,24 +20,26 @@ import (
 )
 
 type virtualKeySummaryDTO struct {
-	ID                   string   `json:"id"`
-	Name                 string   `json:"name"`
-	ProjectID            string   `json:"project_id"`
-	EnvID                string   `json:"env_id"`
-	OwnerPrincipalID     *string  `json:"owner_principal_id,omitempty"`
-	KeyPrefix            string   `json:"key_prefix"`
-	LastFour             string   `json:"last_four"`
-	State                string   `json:"state"`
-	ExpiresAt            *string  `json:"expires_at,omitempty"`
-	RPMLimit             *int64   `json:"rpm_limit,omitempty"`
-	TPMLimit             *int64   `json:"tpm_limit,omitempty"`
-	MaxConcurrentStreams *int64   `json:"max_concurrent_streams,omitempty"`
-	AllowedPlanes        []string `json:"allowed_planes,omitempty"`
-	AllowedModels        []string `json:"allowed_models,omitempty"`
-	AllowedRoutes        []string `json:"allowed_routes,omitempty"`
-	AllowedMCPTools      []string `json:"allowed_mcp_tools,omitempty"`
-	Version              int64    `json:"version"`
-	CreatedAt            string   `json:"created_at"`
+	ID                   string            `json:"id"`
+	Name                 string            `json:"name"`
+	ProjectID            string            `json:"project_id"`
+	EnvID                string            `json:"env_id"`
+	OwnerPrincipalID     *string           `json:"owner_principal_id,omitempty"`
+	KeyPrefix            string            `json:"key_prefix"`
+	LastFour             string            `json:"last_four"`
+	State                string            `json:"state"`
+	ExpiresAt            *string           `json:"expires_at,omitempty"`
+	RPMLimit             *int64            `json:"rpm_limit,omitempty"`
+	TPMLimit             *int64            `json:"tpm_limit,omitempty"`
+	MaxConcurrentStreams *int64            `json:"max_concurrent_streams,omitempty"`
+	AllowedPlanes        []string          `json:"allowed_planes,omitempty"`
+	CIDRAllowlist        []string          `json:"cidr_allowlist,omitempty"`
+	AttributionTags      map[string]string `json:"attribution_tags,omitempty"`
+	AllowedModels        []string          `json:"allowed_models,omitempty"`
+	AllowedRoutes        []string          `json:"allowed_routes,omitempty"`
+	AllowedMCPTools      []string          `json:"allowed_mcp_tools,omitempty"`
+	Version              int64             `json:"version"`
+	CreatedAt            string            `json:"created_at"`
 }
 
 type virtualKeyCreatedDTO struct {
@@ -46,18 +48,20 @@ type virtualKeyCreatedDTO struct {
 }
 
 type createVirtualKeyRequest struct {
-	Name                 string   `json:"name"`
-	ProjectID            string   `json:"project_id"`
-	EnvID                string   `json:"env_id"`
-	ExpiresAt            *string  `json:"expires_at"`
-	RPMLimit             *int64   `json:"rpm_limit"`
-	TPMLimit             *int64   `json:"tpm_limit"`
-	MaxConcurrentStreams *int64   `json:"max_concurrent_streams"`
-	BudgetCeilingMicros  *int64   `json:"budget_ceiling_micros"`
-	AllowedPlanes        []string `json:"allowed_planes"`
-	AllowedModels        []string `json:"allowed_models"`
-	AllowedRoutes        []string `json:"allowed_routes"`
-	AllowedMCPTools      []string `json:"allowed_mcp_tools"`
+	Name                 string            `json:"name"`
+	ProjectID            string            `json:"project_id"`
+	EnvID                string            `json:"env_id"`
+	ExpiresAt            *string           `json:"expires_at"`
+	RPMLimit             *int64            `json:"rpm_limit"`
+	TPMLimit             *int64            `json:"tpm_limit"`
+	MaxConcurrentStreams *int64            `json:"max_concurrent_streams"`
+	BudgetCeilingMicros  *int64            `json:"budget_ceiling_micros"`
+	AllowedPlanes        []string          `json:"allowed_planes"`
+	CIDRAllowlist        []string          `json:"cidr_allowlist"`
+	AttributionTags      map[string]string `json:"attribution_tags"`
+	AllowedModels        []string          `json:"allowed_models"`
+	AllowedRoutes        []string          `json:"allowed_routes"`
+	AllowedMCPTools      []string          `json:"allowed_mcp_tools"`
 }
 
 type nullableInt64Field struct {
@@ -82,14 +86,16 @@ func (f *nullableInt64Field) UnmarshalJSON(data []byte) error {
 }
 
 type updateVirtualKeyRequest struct {
-	Name                 *string          `json:"name"`
+	Name                 *string            `json:"name"`
 	RPMLimit             nullableInt64Field `json:"rpm_limit"`
 	TPMLimit             nullableInt64Field `json:"tpm_limit"`
-	MaxConcurrentStreams *int64           `json:"max_concurrent_streams"`
-	AllowedPlanes        []string         `json:"allowed_planes"`
-	AllowedModels        []string         `json:"allowed_models"`
-	AllowedRoutes        []string         `json:"allowed_routes"`
-	AllowedMCPTools      []string         `json:"allowed_mcp_tools"`
+	MaxConcurrentStreams *int64             `json:"max_concurrent_streams"`
+	AllowedPlanes        []string           `json:"allowed_planes"`
+	CIDRAllowlist        []string           `json:"cidr_allowlist"`
+	AttributionTags      map[string]string  `json:"attribution_tags"`
+	AllowedModels        []string           `json:"allowed_models"`
+	AllowedRoutes        []string           `json:"allowed_routes"`
+	AllowedMCPTools      []string           `json:"allowed_mcp_tools"`
 }
 
 type rotateVirtualKeyRequest struct {
@@ -156,6 +162,7 @@ func (s *Server) handleListVirtualKeys(w http.ResponseWriter, r *http.Request) {
 	query.WriteString(`
 		SELECT id, org_id, project_id, env_id, owner_principal_id, name,
 		       key_prefix, last_four, state, allowed_planes, allowed_models_json, allowed_routes_json, allowed_mcp_tools_json,
+		       cidr_allowlist_json, attribution_tags_json,
 		       rpm_limit, tpm_limit, max_concurrent_streams, expires_at_ms, version, created_at_ms
 		FROM virtual_keys
 		WHERE org_id = ?`)
@@ -200,6 +207,7 @@ func (s *Server) handleListVirtualKeys(w http.ResponseWriter, r *http.Request) {
 				id, rowOrg, projectID, envID, name, keyPrefix, lastFour, state string
 				ownerID                                                        sql.NullString
 				planesCSV, modelsJSON, routesJSON, mcpJSON                     string
+				cidrsJSON, tagsJSON                                            string
 				rpmNS, tpmNS, expNS                                            sql.NullInt64
 				maxStreams                                                     int64
 				version, createdMs                                             int64
@@ -207,6 +215,7 @@ func (s *Server) handleListVirtualKeys(w http.ResponseWriter, r *http.Request) {
 			if scanErr := rows.Scan(
 				&id, &rowOrg, &projectID, &envID, &ownerID, &name,
 				&keyPrefix, &lastFour, &state, &planesCSV, &modelsJSON, &routesJSON, &mcpJSON,
+				&cidrsJSON, &tagsJSON,
 				&rpmNS, &tpmNS, &maxStreams, &expNS, &version, &createdMs,
 			); scanErr != nil {
 				return scanErr
@@ -251,6 +260,19 @@ func (s *Server) handleListVirtualKeys(w http.ResponseWriter, r *http.Request) {
 			}
 			if uerr := json.Unmarshal([]byte(mcpJSON), &dto.AllowedMCPTools); uerr != nil {
 				return fmt.Errorf("corrupt allowed_mcp_tools_json: %w", uerr)
+			}
+			if uerr := json.Unmarshal([]byte(cidrsJSON), &dto.CIDRAllowlist); uerr != nil {
+				return fmt.Errorf("corrupt cidr_allowlist_json: %w", uerr)
+			}
+			if uerr := json.Unmarshal([]byte(tagsJSON), &dto.AttributionTags); uerr != nil {
+				return fmt.Errorf("corrupt attribution_tags_json: %w", uerr)
+			}
+			// PG-002: elapsed keys project EXPIRED at read time.
+			if expNS.Valid && expNS.Int64 <= s.nowMs() {
+				switch state {
+				case "CREATED_ACTIVE", "ROTATING_DUAL_VALID", "QUOTA_PAUSED", "SUSPENDED":
+					dto.State = normalizeOpenAPIVKeyState("EXPIRED")
+				}
 			}
 			items = append(items, rowItem{dto: dto, createdMs: createdMs})
 		}
@@ -380,8 +402,13 @@ func (s *Server) createVirtualKeyCommon(w http.ResponseWriter, r *http.Request, 
 	if req.MaxConcurrentStreams != nil {
 		maxStreams = *req.MaxConcurrentStreams
 	}
+	// FEAT-067 / PG-012: explicit plane selection is mandatory (never preselected).
+	if len(req.AllowedPlanes) == 0 {
+		writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "allowed_planes_required", "invalid_request_error", "allowed_planes must explicitly select at least one plane (PROVIDER, MCP, A2A)", false, nil)
+		return
+	}
 	allowedPlanesCSV := ""
-	if req.AllowedPlanes != nil {
+	{
 		var perr error
 		allowedPlanesCSV, perr = normalizePlanesListToCSV(req.AllowedPlanes)
 		if perr != nil {
@@ -400,6 +427,8 @@ func (s *Server) createVirtualKeyCommon(w http.ResponseWriter, r *http.Request, 
 		TPMLimit:             req.TPMLimit,
 		MaxConcurrentStreams: maxStreams,
 		AllowedPlanes:        allowedPlanesCSV,
+		CIDRAllowlist:        req.CIDRAllowlist,
+		AttributionTags:      req.AttributionTags,
 		AllowedModels:        req.AllowedModels,
 		AllowedRoutes:        req.AllowedRoutes,
 		AllowedMCPTools:      req.AllowedMCPTools,
@@ -414,6 +443,8 @@ func (s *Server) createVirtualKeyCommon(w http.ResponseWriter, r *http.Request, 
 			switch {
 			case errors.Is(err, port.ErrNotFound):
 				writeErrorEnvelope(w, r, http.StatusNotFound, "resource_not_found", "not_found_error", "environment or project not found", false, nil)
+			case errors.Is(err, vkey.ErrAllowedPlanesRequired):
+				writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "allowed_planes_required", "invalid_request_error", "allowed_planes must explicitly select at least one plane (PROVIDER, MCP, A2A)", false, nil)
 			case errors.Is(err, port.ErrInvalidInput):
 				writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", err.Error(), false, nil)
 			default:
@@ -556,6 +587,14 @@ func (s *Server) handleUpdateVirtualKey(w http.ResponseWriter, r *http.Request) 
 		params.AllowedMCPTools = trimNonEmptyStrings(req.AllowedMCPTools)
 		params.HasAllowedMCPTools = true
 	}
+	if req.CIDRAllowlist != nil {
+		params.CIDRAllowlist = req.CIDRAllowlist
+		params.HasCIDRAllowlist = true
+	}
+	if req.AttributionTags != nil {
+		params.AttributionTags = req.AttributionTags
+		params.HasAttributionTags = true
+	}
 
 	updated, err := s.vkeys.Update(r.Context(), params)
 	if err != nil {
@@ -574,6 +613,8 @@ func (s *Server) handleUpdateVirtualKey(w http.ResponseWriter, r *http.Request) 
 				return
 			}
 			writeErrorEnvelope(w, r, http.StatusConflict, "optimistic_lock_conflict", "conflict_error", "resource version conflict", true, nil)
+		case errors.Is(err, vkey.ErrAllowedPlanesRequired):
+			writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "allowed_planes_required", "invalid_request_error", "allowed_planes must explicitly select at least one plane (PROVIDER, MCP, A2A)", false, nil)
 		case errors.Is(err, vkey.ErrInvalidStateTransition):
 			writeErrorEnvelope(w, r, http.StatusConflict, "invalid_state_transition", "conflict_error", err.Error(), false, nil)
 		case errors.Is(err, port.ErrInvalidInput):
@@ -854,6 +895,8 @@ func toVirtualKeySummaryDTO(s *vkey.VirtualKeySummary) virtualKeySummaryDTO {
 		TPMLimit:             s.TPMLimit,
 		MaxConcurrentStreams: &maxStreams,
 		AllowedPlanes:        splitAllowedPlanes(s.AllowedPlanes),
+		CIDRAllowlist:        append([]string(nil), s.CIDRAllowlist...),
+		AttributionTags:      s.AttributionTags,
 		AllowedModels:        append([]string(nil), s.AllowedModels...),
 		AllowedRoutes:        append([]string(nil), s.AllowedRoutes...),
 		AllowedMCPTools:      append([]string(nil), s.AllowedMCPTools...),
