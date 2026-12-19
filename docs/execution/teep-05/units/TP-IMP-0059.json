@@ -188,6 +188,14 @@
       "paths": [
         "db/migrations/postgres/0018_legacy_app_role_iam_policies.sql"
       ]
+    },
+    {
+      "unit_id": "TP-IMP-0059",
+      "approved_by": "Tech Lead",
+      "reason": "Stage 2 PG-live on 30eb0e33: cmd/tanpopo batch failed on the same FEAT-067 planes-required contract class as the QA round-1 payloads. The shared createVKeyViaHTTP helper (used by TestTPIMP0040MultiNodeClusterPG16AndValkeyAC1ToAC4 in this file and TestTPIMP0040PG16ForceRLSEndToEnd) omitted allowed_planes, so vkey creation returned 422 allowed_planes_required. Helper now sends allowed_planes=[PROVIDER], matching the earlier swept payload sites. Repo-wide sweep of remaining POST /virtual-keys payload sites confirmed all others already select planes explicitly (the pentest RBAC probe intentionally sends a minimal body and expects 403 before body validation). Local PG-live evidence: TestTPIMP0040PG16ForceRLSEndToEnd PASS on PostgreSQL 18; cluster test requires the CI Valkey cluster and skips locally.",
+      "paths": [
+        "cmd/tanpopo/cluster_0040_test.go"
+      ]
     }
   ],
   "migration_refinements": [
