@@ -1158,6 +1158,7 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 				snapSource = "pg_notify"
 			}
 		}
+		egress.OnSSRFRejection = telemetryPipeline.Metrics.RecordEgressSSRFRejection
 		telemetryPipeline.Metrics.SetConfigSnapshotAgeProvider(func() (string, time.Duration, bool) {
 			age, ok := snaps.SnapshotAge()
 			return snapSource, age, ok

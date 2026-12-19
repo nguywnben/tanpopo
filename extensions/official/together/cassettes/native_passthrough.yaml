@@ -1,0 +1,27 @@
+case_id: "together_native_responses_passthrough"
+description: "Verifies /native/openai/v1/responses passthrough extracts model and exact usage."
+capability: "native_passthrough"
+config:
+  endpoint_base_url: "https://api.together.xyz"
+  dialect: "together_responses"
+  upstream_path: "v1/responses"
+secret_slots:
+  api_key: "__CANARY_SECRET__"
+normalized_input:
+  model: "meta-llama/Llama-3.3-70B-Instruct"
+  input: "Summarize Tanpopo architecture."
+upstream_recorded_exchange:
+  status: 200
+  headers:
+    content-type: "application/json"
+  expected_upstream_headers:
+    authorization: "Bearer __CANARY_SECRET__"
+  raw_body: '{"id":"resp_together_1","object":"response","model":"meta-llama/Llama-3.3-70B-Instruct","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Stateless Rust/Go style micro-gateway."}]}],"usage":{"input_tokens":18,"output_tokens":9,"input_tokens_details":{"cached_tokens":6},"output_tokens_details":{"reasoning_tokens":2}}}'
+expected_normalized_output:
+  model: "meta-llama/Llama-3.3-70B-Instruct"
+  content_contains: "micro-gateway"
+  require_usage: true
+  input_tokens: 18
+  output_tokens: 9
+  cache_read_tokens: 6
+  reasoning_tokens: 2

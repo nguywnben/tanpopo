@@ -27,6 +27,10 @@ const (
 	WorkloadIdentityAWSIRSA WorkloadIdentityMode = "AWS_IRSA"
 	// WorkloadIdentityGCPFederation exchanges an ambient OIDC JWT via GCP STS + IAM Credentials (Vertex AI / GCP).
 	WorkloadIdentityGCPFederation WorkloadIdentityMode = "GCP_WORKLOAD_IDENTITY"
+	// WorkloadIdentityAzureEntraID exchanges an ambient OIDC JWT via the
+	// Microsoft Entra ID v2.0 token endpoint using a federated-credential
+	// client assertion (Azure AI Foundry / Azure OpenAI, TP-IMP-0061).
+	WorkloadIdentityAzureEntraID WorkloadIdentityMode = "AZURE_ENTRA_ID"
 
 	maxWebIdentityTokenBytes = 64 << 10
 	maxWorkloadResponseBytes = 1 << 20
@@ -60,9 +64,13 @@ type WorkloadIdentityBinding struct {
 	GCPIAMCredentialsEndpoint string
 	Scopes                    []string
 	AllowedTokenRoots         []string
-	EgressPolicy              *egress.Policy
-	HostResolver              egress.HostResolver
-	RequestTimeout            time.Duration
+	// TenantID and ClientID bind the AZURE_ENTRA_ID federated-credential
+	// exchange to a specific Entra tenant and app registration.
+	TenantID       string
+	ClientID       string
+	EgressPolicy   *egress.Policy
+	HostResolver   egress.HostResolver
+	RequestTimeout time.Duration
 }
 
 // EphemeralCloudCredentials holds short-lived exchanged AWS SigV4 or GCP Bearer credentials.
@@ -168,6 +176,8 @@ func (w *WorkloadIdentityExchanger) ExchangeHostCredentials(ctx context.Context,
 		fresh, err = exchangeAWSIRSA(ctx, binding, rawToken, now)
 	case WorkloadIdentityGCPFederation:
 		fresh, err = exchangeGCPWIF(ctx, binding, rawToken, now)
+	case WorkloadIdentityAzureEntraID:
+		fresh, err = exchangeAzureEntraID(ctx, binding, rawToken, now)
 	default:
 		return nil, fmt.Errorf("%w: unsupported workload identity mode %q", ErrWorkloadIdentityConfig, binding.Mode)
 	}
@@ -529,6 +539,79 @@ func exchangeGCPWIF(ctx context.Context, binding WorkloadIdentityBinding, jwtTok
 	return &EphemeralCloudCredentials{
 		Mode:        WorkloadIdentityGCPFederation,
 		BearerToken: finalTok,
+		ExpiresAt:   exp,
+	}, nil
+}
+
+// exchangeAzureEntraID performs an Entra ID v2.0 federated-credential token
+// exchange: the ambient workload JWT is presented as both the jwt-bearer
+// assertion and the client_assertion, yielding a short-lived access token
+// for the requested Azure resource scope. No client secret is involved.
+func exchangeAzureEntraID(ctx context.Context, binding WorkloadIdentityBinding, jwtToken []byte, now time.Time) (*EphemeralCloudCredentials, error) {
+	tenant := strings.TrimSpace(binding.TenantID)
+	clientID := strings.TrimSpace(binding.ClientID)
+	ep := strings.TrimSpace(binding.STSEndpoint)
+	if ep == "" {
+		if tenant == "" {
+			return nil, fmt.Errorf("%w: Azure Entra ID tenant_id required", ErrWorkloadIdentityConfig)
+		}
+		ep = "https://login.microsoftonline.com/" + url.PathEscape(tenant) + "/oauth2/v2.0/token"
+	}
+	if clientID == "" {
+		return nil, fmt.Errorf("%w: Azure Entra ID client_id required", ErrWorkloadIdentityConfig)
+	}
+	client, err := buildWorkloadHTTPClient(ep, binding.EgressPolicy, binding.HostResolver, binding.RequestTimeout)
+	if err != nil {
+		return nil, err
+	}
+	scopes := binding.Scopes
+	if len(scopes) == 0 {
+		aud := strings.TrimSpace(binding.Audience)
+		if aud == "" {
+			aud = "https://cognitiveservices.azure.com/.default"
+		}
+		scopes = []string{aud}
+	}
+	form := url.Values{}
+	form.Set("grant_type", "urn:ietf:params:oauth:grant-type:jwt-bearer")
+	form.Set("assertion", string(jwtToken))
+	form.Set("client_assertion_type", "urn:ietf:params:oauth:client-assertion-type:jwt-bearer")
+	form.Set("client_assertion", string(jwtToken))
+	form.Set("client_id", clientID)
+	form.Set("scope", strings.Join(scopes, " "))
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, ep, strings.NewReader(form.Encode()))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Accept", "application/json")
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("broker: Azure Entra ID token exchange failed: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxWorkloadResponseBytes))
+	if err != nil {
+		return nil, err
+	}
+	defer clear(body)
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("broker: Azure Entra ID token exchange rejected with HTTP %d", resp.StatusCode)
+	}
+	var tokOut struct {
+		AccessToken string `json:"access_token"`
+		ExpiresIn   int64  `json:"expires_in"`
+		TokenType   string `json:"token_type"`
+	}
+	if err := json.Unmarshal(body, &tokOut); err != nil || strings.TrimSpace(tokOut.AccessToken) == "" {
+		return nil, errors.New("broker: Azure Entra ID response missing access_token")
+	}
+	exp := now.Add(time.Duration(maxInt64(tokOut.ExpiresIn, 600)) * time.Second)
+	return &EphemeralCloudCredentials{
+		Mode:        WorkloadIdentityAzureEntraID,
+		BearerToken: []byte(tokOut.AccessToken),
 		ExpiresAt:   exp,
 	}, nil
 }

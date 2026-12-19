@@ -92,8 +92,11 @@ export async function listAllRoutes() {
   return listRoutes();
 }
 
-export async function testConnection(id: string) {
-  const result = await api.POST('/admin/v1/connections/{connectionId}/test', {params: {path: {connectionId: id}}});
+export async function testConnection(id: string, phase?: 'reachability' | 'complete') {
+  const result = await api.POST('/admin/v1/connections/{connectionId}/test', {
+    params: {path: {connectionId: id}},
+    body: phase ? {phase} : undefined,
+  });
   if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
   return result.data;
 }

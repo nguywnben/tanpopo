@@ -1,0 +1,212 @@
+// Copyright 2026 The Tanpopo Authors.
+// Licensed under the Apache License, Version 2.0.
+
+package broker
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/url"
+	"strings"
+
+	"github.com/nguywnben/tanpopo/internal/security/egress"
+)
+
+// ErrResidencyViolation indicates the resolved model target violates the
+// host-authoritative data-residency fence of the connection (TP-IMP-0061,
+// AC-009-02).
+var ErrResidencyViolation = errors.New("broker: model target violates data residency policy")
+
+// PrefixAffinityHeader is the declarative static header a prefix-affinity
+// adapter (e.g. @tanpopo/vllm-llmd) sets to request host-side tenant-keyed
+// prefix hashing. The broker replaces the placeholder value with the hash
+// before dialing; the placeholder itself is never sent upstream.
+const PrefixAffinityHeader = "X-Tanpopo-Prefix-Hash"
+
+const prefixAffinityPlaceholder = "tenant-hash-v1"
+
+// extractModelID resolves the upstream model identifier from the target URL
+// path (Bedrock /model/{id}/converse, Vertex /models/{id}:verb) or from the
+// top-level JSON body "model" field. It returns "" when neither is present.
+func extractModelID(parsedURL *url.URL, body []byte) string {
+	if parsedURL != nil {
+		parts := strings.Split(strings.Trim(parsedURL.Path, "/"), "/")
+		for i, seg := range parts {
+			if (seg == "model" || seg == "models") && i+1 < len(parts) {
+				m := parts[i+1]
+				if idx := strings.IndexByte(m, ':'); idx >= 0 {
+					m = m[:idx]
+				}
+				if m != "" {
+					return m
+				}
+			}
+		}
+	}
+	if len(body) == 0 {
+		return ""
+	}
+	dec := json.NewDecoder(bytes.NewReader(body))
+	tok, err := dec.Token()
+	if err != nil {
+		return ""
+	}
+	if d, ok := tok.(json.Delim); !ok || d != '{' {
+		return ""
+	}
+	for dec.More() {
+		keyTok, err := dec.Token()
+		if err != nil {
+			return ""
+		}
+		key, _ := keyTok.(string)
+		if key == "model" {
+			var m string
+			if err := dec.Decode(&m); err == nil {
+				return m
+			}
+			return ""
+		}
+		var skip json.RawMessage
+		if err := dec.Decode(&skip); err != nil {
+			return ""
+		}
+	}
+	return ""
+}
+
+// enforceResidency fails closed before any credential unsealing or socket
+// activity when the model target crosses the connection residency fence:
+// Ollama "*:cloud" models under ON_PREM connections, and Bedrock "global.*"
+// inference profiles under EU-fenced connections (region or endpoint host).
+func enforceResidency(dataRegion, adapterSlug string, parsedURL *url.URL, body []byte) error {
+	region := strings.ToUpper(strings.TrimSpace(dataRegion))
+	model := extractModelID(parsedURL, body)
+	if model == "" {
+		return nil
+	}
+	cloudViolation := strings.HasSuffix(model, ":cloud") && region == "ON_PREM"
+	globalViolation := false
+	if strings.HasPrefix(model, "global.") {
+		if region == "EU" {
+			globalViolation = true
+		} else if parsedURL != nil {
+			for _, label := range strings.Split(strings.ToLower(parsedURL.Hostname()), ".") {
+				if strings.HasPrefix(label, "eu-") {
+					globalViolation = true
+					break
+				}
+			}
+		}
+	}
+	if !cloudViolation && !globalViolation {
+		return nil
+	}
+	class := "global_profile"
+	if cloudViolation {
+		class = "cloud_tag"
+	}
+	_ = adapterSlug
+	return &egress.Error{
+		HTTPStatus: http.StatusForbidden,
+		Code:       "residency_violation",
+		Message:    "model target violates connection data residency policy (" + class + ")",
+		Err:        ErrResidencyViolation,
+	}
+}
+
+// extractPrefixText returns the stable prompt prefix used for affinity
+// routing: the system prompt when present, otherwise the first message text.
+func extractPrefixText(body []byte) string {
+	if len(body) == 0 {
+		return ""
+	}
+	var doc struct {
+		System   json.RawMessage `json:"system"`
+		Messages []struct {
+			Role    string          `json:"role"`
+			Content json.RawMessage `json:"content"`
+		} `json:"messages"`
+		SystemInstruction struct {
+			Parts []struct {
+				Text string `json:"text"`
+			} `json:"parts"`
+		} `json:"systemInstruction"`
+	}
+	if err := json.Unmarshal(body, &doc); err != nil {
+		return ""
+	}
+	if len(doc.SystemInstruction.Parts) > 0 && doc.SystemInstruction.Parts[0].Text != "" {
+		return doc.SystemInstruction.Parts[0].Text
+	}
+	if len(doc.System) > 0 {
+		if s := messageText(doc.System); s != "" {
+			return s
+		}
+	}
+	for _, m := range doc.Messages {
+		if strings.EqualFold(m.Role, "system") || strings.EqualFold(m.Role, "developer") {
+			if s := messageText(m.Content); s != "" {
+				return s
+			}
+		}
+	}
+	for _, m := range doc.Messages {
+		if s := messageText(m.Content); s != "" {
+			return s
+		}
+	}
+	return ""
+}
+
+func messageText(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var s string
+	if err := json.Unmarshal(raw, &s); err == nil {
+		return s
+	}
+	var parts []struct {
+		Text string `json:"text"`
+	}
+	if err := json.Unmarshal(raw, &parts); err == nil {
+		for _, p := range parts {
+			if p.Text != "" {
+				return p.Text
+			}
+		}
+	}
+	return ""
+}
+
+// applyPrefixAffinity replaces the placeholder affinity header with a
+// tenant-keyed SHA-256 hash of the prompt prefix. The hash contains zero
+// plaintext prompt substrings (AC-010-02). When no prefix can be extracted
+// the header is removed rather than sending the placeholder upstream.
+func applyPrefixAffinity(orgID string, req EgressRequest, gated *http.Request) {
+	if gated == nil {
+		return
+	}
+	placeholder := false
+	for k, v := range req.SafeHeaders {
+		if strings.EqualFold(strings.TrimSpace(k), PrefixAffinityHeader) && strings.TrimSpace(v) == prefixAffinityPlaceholder {
+			placeholder = true
+			break
+		}
+	}
+	if !placeholder {
+		return
+	}
+	prefix := extractPrefixText(req.BodyBytes)
+	if prefix == "" {
+		gated.Header.Del(PrefixAffinityHeader)
+		return
+	}
+	sum := sha256.Sum256([]byte(orgID + "\x00" + prefix))
+	gated.Header.Set(PrefixAffinityHeader, hex.EncodeToString(sum[:]))
+}

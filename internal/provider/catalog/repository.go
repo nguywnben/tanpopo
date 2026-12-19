@@ -977,6 +977,10 @@ func (r *Repository) CreateProviderConnection(ctx context.Context, params Create
 		}
 	}
 
+	if err := validateConnectionConfigOnWrite(authMode, cfgJSON); err != nil {
+		return nil, err
+	}
+
 	var credIDPtr *string
 	if params.CredentialID != nil {
 		if trimmed := strings.TrimSpace(*params.CredentialID); trimmed != "" {
@@ -2232,6 +2236,8 @@ func (r *Repository) ResolveConnectionPolicy(ctx context.Context, orgID, connect
 		connOwnerProj    sql.NullString
 		sharedProjJSON   string
 		adapterHostsJSON string
+		connDataRegion   string
+		connAdapterSlug  string
 		gov              extensionGovernanceState
 		activeVerID      sql.NullString
 		sigVerified      port.FlexBool
@@ -2244,7 +2250,7 @@ func (r *Repository) ResolveConnectionPolicy(ctx context.Context, orgID, connect
 		err := q.QueryRowContext(ctx, port.Rebind(r.dialect, `
 			SELECT pc.endpoint_base_url, pc.allow_private_ip, pc.allowed_cidrs_json, pc.state,
 			       pc.owner_project_id, pc.shared_project_ids_json,
-			       pa.allowed_hosts_json, ei.state, ev.id, ei.approved_permissions_json,
+			       pa.allowed_hosts_json, pc.data_region, pa.adapter_slug, ei.state, ev.id, ei.approved_permissions_json,
 			       ep.canonical_name, COALESCE(ev.signature_verified, `+fExpr+`), COALESCE(ev.signing_key_fingerprint, ''), COALESCE(ev.enterprise_signed, `+fExpr+`), COALESCE(ev.enterprise_key_fingerprint, ''),
 			       o.min_plugin_trust, CASE WHEN oep.enabled IS NULL THEN NULL WHEN oep.enabled = `+tExpr+` THEN 1 ELSE 0 END, COALESCE(oep.org_owner_opt_in, `+fExpr+`)
 			FROM provider_connections pc
@@ -2258,7 +2264,7 @@ func (r *Repository) ResolveConnectionPolicy(ctx context.Context, orgID, connect
 		).Scan(
 			&endpointStr, &allowPriv, &cidrsJSON, &state,
 			&connOwnerProj, &sharedProjJSON,
-			&adapterHostsJSON, &gov.InstallState, &activeVerID, &gov.ApprovedPermissionsJSON,
+			&adapterHostsJSON, &connDataRegion, &connAdapterSlug, &gov.InstallState, &activeVerID, &gov.ApprovedPermissionsJSON,
 			&gov.CanonicalName, &sigVerified, &gov.Fingerprint, &entSigned, &gov.EnterpriseKeyFingerprint,
 			&gov.MinPluginTrust, &gov.OrgPolicyEnabled, &orgOwnerOptIn,
 		)
@@ -2300,7 +2306,13 @@ func (r *Repository) ResolveConnectionPolicy(ctx context.Context, orgID, connect
 	if err != nil {
 		return nil, err
 	}
-	return buildAuthoritativeEgressPolicy(endpointStr, bool(allowPriv), allowedCIDRs, adapterHosts, approved, state)
+	policy, err := buildAuthoritativeEgressPolicy(endpointStr, bool(allowPriv), allowedCIDRs, adapterHosts, approved, state)
+	if err != nil {
+		return nil, err
+	}
+	policy.DataRegion = connDataRegion
+	policy.AdapterSlug = connAdapterSlug
+	return policy, nil
 }
 
 // ResolveSlot implements broker.CredentialBindingResolver fail-closed without ever reading
@@ -2326,6 +2338,9 @@ func (r *Repository) ResolveSlot(ctx context.Context, orgID, connectionID, slotN
 		orgOwnerOptIn     port.FlexBool
 		slotCredID        sql.NullString
 		slotInjectMode    sql.NullString
+		connDataRegion    string
+		connAuthMode      string
+		connAdapterSlug   string
 		primaryHasBinding bool
 	)
 	var (
@@ -2341,7 +2356,7 @@ func (r *Repository) ResolveSlot(ctx context.Context, orgID, connectionID, slotN
 	if err := r.withOrgReadTx(ctx, orgID, func(q dbQuerier) error {
 		err := q.QueryRowContext(ctx, port.Rebind(r.dialect, `
 			SELECT pc.endpoint_base_url, pc.allow_private_ip, pc.allowed_cidrs_json, pc.state, pc.credential_id,
-			       pc.owner_project_id, pc.shared_project_ids_json, pa.allowed_hosts_json,
+			       pc.owner_project_id, pc.shared_project_ids_json, pa.allowed_hosts_json, pc.data_region, pc.auth_mode, pa.adapter_slug,
 			       ei.state, ev.id, ei.approved_permissions_json,
 			       ep.canonical_name, COALESCE(ev.signature_verified, `+fExpr+`), COALESCE(ev.signing_key_fingerprint, ''), COALESCE(ev.enterprise_signed, `+fExpr+`), COALESCE(ev.enterprise_key_fingerprint, ''),
 			       o.min_plugin_trust, CASE WHEN oep.enabled IS NULL THEN NULL WHEN oep.enabled = `+tExpr+` THEN 1 ELSE 0 END, COALESCE(oep.org_owner_opt_in, `+fExpr+`), csb.credential_id, csb.inject_mode,
@@ -2361,7 +2376,7 @@ func (r *Repository) ResolveSlot(ctx context.Context, orgID, connectionID, slotN
 			slotName, orgID, connectionID,
 		).Scan(
 			&endpointStr, &allowPriv, &cidrsJSON, &state, &primaryCredID,
-			&connOwnerProj, &sharedProjJSON, &adapterHostsJSON,
+			&connOwnerProj, &sharedProjJSON, &adapterHostsJSON, &connDataRegion, &connAuthMode, &connAdapterSlug,
 			&gov.InstallState, &activeVerID, &gov.ApprovedPermissionsJSON,
 			&gov.CanonicalName, &sigVerified, &gov.Fingerprint, &entSigned, &gov.EnterpriseKeyFingerprint,
 			&gov.MinPluginTrust, &gov.OrgPolicyEnabled, &orgOwnerOptIn, &slotCredID, &slotInjectMode, &primaryHasBinding,
@@ -2447,6 +2462,8 @@ func (r *Repository) ResolveSlot(ctx context.Context, orgID, connectionID, slotN
 		audPtr = &v
 	}
 
+	policy.DataRegion = connDataRegion
+	policy.AdapterSlug = connAdapterSlug
 	return &broker.ResolvedSlot{
 		OrgID:          orgID,
 		ConnectionID:   connectionID,
@@ -2459,6 +2476,9 @@ func (r *Repository) ResolveSlot(ctx context.Context, orgID, connectionID, slotN
 		AllowedCIDRs:   policy.AllowedCIDRs,
 		AllowedPorts:   policy.AllowedPorts,
 		RequireTLS:     policy.RequireTLS,
+		DataRegion:     connDataRegion,
+		AdapterSlug:    connAdapterSlug,
+		AuthMode:       connAuthMode,
 	}, nil
 }
 

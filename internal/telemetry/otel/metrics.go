@@ -47,6 +47,9 @@ const (
 	MetricConfigSnapshotAgeSeconds  = "tanpopo_config_snapshot_age_seconds"
 	MetricTelemetryDroppedTotal     = "tanpopo_telemetry_dropped_total"
 	MetricUsageSettlementsTotal     = "tanpopo_usage_settlements_total"
+	// MetricEgressSSRFRejectedTotal counts SSRFGuardDialer rejections by
+	// bounded stage (dial_control / pre_dial), never by URL or IP (RR-022).
+	MetricEgressSSRFRejectedTotal = "tanpopo_egress_ssrf_rejected_total"
 )
 
 // Strictly banned high-cardinality / sensitive labels (SPEC-CORE-02 Section 3.1 & NEG-1).
@@ -86,6 +89,7 @@ var AllowedMetricLabels = map[string]bool{
 	"trap_reason":    true,
 	"sync_channel":   true,
 	"signal":         true,
+	"stage":          true,
 }
 
 // ValidateMetricLabels enforces the strict bounded-cardinality label allowlist (NEG-1).
@@ -152,6 +156,7 @@ type MetricsRegistry struct {
 	configSnapshotAgeSec    metric.Float64Gauge
 	telemetryDroppedTotal   metric.Int64Counter
 	usageSettlementsTotal   metric.Int64Counter
+	egressSSRFRejectedTotal metric.Int64Counter
 
 	mu             sync.Mutex
 	droppedBySig   map[string]int64
@@ -221,6 +226,7 @@ func NewMetricsRegistry(cfg MetricsConfig) (*MetricsRegistry, error) {
 		{"plane"},
 		{"sync_channel"},
 		{"signal"},
+		{"stage"},
 		{"org_id", "project_id", "logical_model", "accuracy_tier"},
 	} {
 		initInstrument(ValidateMetricLabels(schema...))
@@ -270,6 +276,9 @@ func NewMetricsRegistry(cfg MetricsConfig) (*MetricsRegistry, error) {
 	initInstrument(errC)
 
 	reg.usageSettlementsTotal, errC = meter.Int64Counter(MetricUsageSettlementsTotal, metric.WithDescription("Usage ledger settlements partitioned by accuracy tier"))
+	initInstrument(errC)
+
+	reg.egressSSRFRejectedTotal, errC = meter.Int64Counter(MetricEgressSSRFRejectedTotal, metric.WithDescription("Egress SSRF rejections by bounded stage (dial_control/pre_dial)"))
 	initInstrument(errC)
 
 	if initErr != nil {
@@ -560,6 +569,23 @@ func (m *MetricsRegistry) RecordDropped(signal string, count int64) {
 	m.mu.Lock()
 	m.droppedBySig[sig] += count
 	m.mu.Unlock()
+}
+
+// RecordEgressSSRFRejection increments tanpopo_egress_ssrf_rejected_total by
+// bounded stage (dial_control / pre_dial) with zero URL or IP labels (RR-022).
+func (m *MetricsRegistry) RecordEgressSSRFRejection(stage string) {
+	if m == nil {
+		return
+	}
+	st := strings.ToLower(strings.TrimSpace(stage))
+	switch st {
+	case "dial_control", "pre_dial":
+	default:
+		st = "pre_dial"
+	}
+	m.egressSSRFRejectedTotal.Add(context.Background(), 1, metric.WithAttributes(
+		attribute.String("stage", st),
+	))
 }
 
 // DroppedCount returns the cumulative dropped telemetry items for signal.

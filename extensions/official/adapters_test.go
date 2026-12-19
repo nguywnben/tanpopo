@@ -51,6 +51,15 @@ func TestOfficialAdaptersContractAndPackaging(t *testing.T) {
 		{dir: "ollama", id: "@tanpopo/ollama", wantTier: installer.ExecutionTierDeclarativeT1},
 		{dir: "azure-openai", id: "@tanpopo/azure-openai", wantTier: installer.ExecutionTierDeclarativeT1},
 		{dir: "aws-bedrock", id: "@tanpopo/aws-bedrock", wantTier: installer.ExecutionTierWasmSandboxT2},
+		{dir: "mistral", id: "@tanpopo/mistral", wantTier: installer.ExecutionTierDeclarativeT1},
+		{dir: "deepseek", id: "@tanpopo/deepseek", wantTier: installer.ExecutionTierDeclarativeT1},
+		{dir: "xai", id: "@tanpopo/xai", wantTier: installer.ExecutionTierDeclarativeT1},
+		{dir: "groq", id: "@tanpopo/groq", wantTier: installer.ExecutionTierDeclarativeT1},
+		{dir: "together", id: "@tanpopo/together", wantTier: installer.ExecutionTierDeclarativeT1},
+		{dir: "cohere", id: "@tanpopo/cohere", wantTier: installer.ExecutionTierDeclarativeT1},
+		{dir: "google-vertex-ai", id: "@tanpopo/google-vertex-ai", wantTier: installer.ExecutionTierDeclarativeT1},
+		{dir: "microsoft-foundry", id: "@tanpopo/microsoft-foundry", wantTier: installer.ExecutionTierDeclarativeT1},
+		{dir: "vllm-llmd", id: "@tanpopo/vllm-llmd", wantTier: installer.ExecutionTierDeclarativeT1},
 	}
 
 	for _, tc := range adapters {
