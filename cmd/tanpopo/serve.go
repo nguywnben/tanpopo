@@ -961,6 +961,15 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 	blindBroker, err := broker.NewBlindBroker(broker.Config{
 		Resolver: brokerResolver, PolicyResolver: brokerResolver, Vault: vaultStore,
 		UnsealCap: brokerUnsealCap, Audit: auditLog, OAuthTokens: oauthService,
+		// TP-IMP-0061 M-2: keyless federation for WORKLOAD_IDENTITY
+		// connections. Ambient JWT comes from the operator-configured token
+		// file (TANPOPO_WIF_AMBIENT_TOKEN_FILE, falling back to the AWS web
+		// identity token file); token roots are operator-managed
+		// (TANPOPO_WIF_TOKEN_ROOTS). Unconfigured deployments fail closed at
+		// dispatch for WI connections — stored secrets are never substituted.
+		AmbientTokenSource:         ambientWorkloadTokenSource,
+		WorkloadIdentityTokenRoots: splitCSVEnv("TANPOPO_WIF_TOKEN_ROOTS"),
+		EntraTokenEndpoint:         strings.TrimSpace(os.Getenv("TANPOPO_ENTRA_TOKEN_ENDPOINT")),
 		// TP-IMP-0053/ARCH-004: pooled transports fence on snapshot epoch.
 		EpochProvider: func() int64 {
 			if cur := snaps.Current(); cur != nil {
@@ -1620,6 +1629,39 @@ func newProductionSidecarFactory(
 		}
 		return sc, sc, nil
 	}
+}
+
+// splitCSVEnv parses a comma-separated operator env list.
+func splitCSVEnv(name string) []string {
+	var out []string
+	for _, part := range strings.Split(os.Getenv(name), ",") {
+		if trimmed := strings.TrimSpace(part); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	return out
+}
+
+// ambientWorkloadTokenSource reads the ambient workload OIDC JWT from the
+// operator-configured token file (TANPOPO_WIF_AMBIENT_TOKEN_FILE, falling
+// back to AWS_WEB_IDENTITY_TOKEN_FILE). Missing configuration fails closed.
+func ambientWorkloadTokenSource(ctx context.Context) ([]byte, error) {
+	path := strings.TrimSpace(os.Getenv("TANPOPO_WIF_AMBIENT_TOKEN_FILE"))
+	if path == "" {
+		path = strings.TrimSpace(os.Getenv("AWS_WEB_IDENTITY_TOKEN_FILE"))
+	}
+	if path == "" {
+		return nil, fmt.Errorf("broker: ambient workload token file is not configured")
+	}
+	raw, err := os.ReadFile(path) // operator-configured token file path
+	if err != nil {
+		return nil, fmt.Errorf("broker: read ambient workload token: %w", err)
+	}
+	token := strings.TrimSpace(string(raw))
+	if token == "" {
+		return nil, fmt.Errorf("broker: ambient workload token file is empty")
+	}
+	return []byte(token), nil
 }
 
 func envOr(name, fallback string) string {

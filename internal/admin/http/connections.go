@@ -1097,6 +1097,8 @@ func (s *Server) handleUpdateConnection(w http.ResponseWriter, r *http.Request) 
 	})
 	if err != nil {
 		switch {
+		case errors.Is(err, catalog.ErrAmbientWIFNotAllowlisted):
+			writeErrorEnvelope(w, r, http.StatusForbidden, "ambient_wif_not_allowlisted", "permission_error", "workload identity role is not on the operator allowlist", false, nil)
 		case errors.Is(err, port.ErrNotFound):
 			writeErrorEnvelope(w, r, http.StatusNotFound, "resource_not_found", "not_found_error", err.Error(), false, nil)
 		case errors.Is(err, port.ErrVersionConflict):
@@ -1348,7 +1350,7 @@ func (s *Server) handleTestConnection(w http.ResponseWriter, r *http.Request) {
 			resp.FailureCode = &v
 		}
 		if verdict.SanitizedMessage != "" {
-			v := verdict.SanitizedMessage
+			v := boundSanitizedMessage(verdict.SanitizedMessage)
 			resp.SanitizedMessage = &v
 		}
 	}

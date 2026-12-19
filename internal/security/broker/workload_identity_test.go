@@ -20,6 +20,8 @@ import (
 )
 
 func TestWorkloadIdentityAWSIRSAAndGCPAllowlistAndCaching(t *testing.T) {
+	// M-1: exchange-time ambient role allowlist re-check.
+	t.Setenv(EnvWIFAllowedRoleARNs, "arn:aws:iam::123456789012:role/tanpopo-bedrock")
 	ctx := context.Background()
 	tmpDir := t.TempDir()
 	tokenFile := filepath.Join(tmpDir, "oidc-token")

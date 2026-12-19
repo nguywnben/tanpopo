@@ -32,6 +32,16 @@ const prefixAffinityPlaceholder = "tenant-hash-v1"
 // extractModelID resolves the upstream model identifier from the target URL
 // path (Bedrock /model/{id}/converse, Vertex /models/{id}:verb) or from the
 // top-level JSON body "model" field. It returns "" when neither is present.
+// normalizeModelID canonicalizes a model identifier for fence matching
+// (L-2): percent-unescape, trim, and lowercase so encoded or mixed-case
+// forms (GLOBAL., :CLOUD, %2E-prefixed ids) cannot bypass the fence.
+func normalizeModelID(m string) string {
+	if un, err := url.PathUnescape(m); err == nil {
+		m = un
+	}
+	return strings.ToLower(strings.TrimSpace(m))
+}
+
 func extractModelID(parsedURL *url.URL, body []byte) string {
 	if parsedURL != nil {
 		parts := strings.Split(strings.Trim(parsedURL.Path, "/"), "/")
@@ -42,7 +52,7 @@ func extractModelID(parsedURL *url.URL, body []byte) string {
 					m = m[:idx]
 				}
 				if m != "" {
-					return m
+					return normalizeModelID(m)
 				}
 			}
 		}
@@ -67,7 +77,7 @@ func extractModelID(parsedURL *url.URL, body []byte) string {
 		if key == "model" {
 			var m string
 			if err := dec.Decode(&m); err == nil {
-				return m
+				return normalizeModelID(m)
 			}
 			return ""
 		}
@@ -83,6 +93,14 @@ func extractModelID(parsedURL *url.URL, body []byte) string {
 // activity when the model target crosses the connection residency fence:
 // Ollama "*:cloud" models under ON_PREM connections, and Bedrock "global.*"
 // inference profiles under EU-fenced connections (region or endpoint host).
+//
+// Unknown-model residual (documented, L-2): when neither the target URL nor
+// the JSON body carries a model identifier, enforcement cannot fire. Every
+// supported chat/embeddings dialect carries a top-level "model" field (or a
+// Bedrock/Vertex model path segment), and ingress normalization rejects
+// requests without one before dispatch, so an empty extraction means the
+// request shape fell outside the supported dialects; SSRF host gating and
+// credential audience checks still apply on that path.
 func enforceResidency(dataRegion, adapterSlug string, parsedURL *url.URL, body []byte) error {
 	region := strings.ToUpper(strings.TrimSpace(dataRegion))
 	model := extractModelID(parsedURL, body)

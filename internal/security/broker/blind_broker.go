@@ -185,6 +185,15 @@ type ResolvedSlot struct {
 	DataRegion  string
 	AdapterSlug string
 	AuthMode    string
+	// WorkloadIdentity fields are host-authoritative federation parameters
+	// resolved from control-plane connection config for
+	// WORKLOAD_IDENTITY connections (M-2). Empty for stored-secret modes.
+	WorkloadIdentityMode string
+	RoleARN              string
+	TenantID             string
+	ClientID             string
+	Scopes               []string
+	TokenAudience        string
 }
 
 // CredentialBindingResolver abstracts control-plane slot lookup (decoupled from TP-IMP-0011/0012 tables).
@@ -236,6 +245,22 @@ type Config struct {
 	EpochProvider func() int64
 	// PoolMaxEntries bounds pooled transports (LRU eviction). <=0 uses 128.
 	PoolMaxEntries int
+	// WorkloadIdentityExchanger, when non-nil, performs keyless federation
+	// exchanges for WORKLOAD_IDENTITY connections at dispatch time (M-2).
+	// When nil but AmbientTokenSource is set, an exchanger is constructed.
+	WorkloadIdentityExchanger *WorkloadIdentityExchanger
+	// AmbientTokenSource yields the ambient workload OIDC JWT for federation
+	// exchanges. Required for WORKLOAD_IDENTITY dispatch; nil fails closed.
+	AmbientTokenSource AmbientOIDCTokenSource
+	// WorkloadIdentityTokenRoots are the operator-managed STS token roots the
+	// exchanger must honor (for example sts.amazonaws.com root CAs / GCP STS
+	// audience roots). Empty fails closed for federation modes that require
+	// roots (AWS IRSA, GCP WIF).
+	WorkloadIdentityTokenRoots []string
+	// EntraTokenEndpoint optionally overrides the pinned Entra token
+	// endpoint at deployment level; honored only when the exact URL is on
+	// the TANPOPO_ENTRA_ALLOWED_TOKEN_ENDPOINTS operator allowlist.
+	EntraTokenEndpoint string
 }
 
 // EgressRequest represents an adapter-produced intermediate HTTP request carrying zero
@@ -302,6 +327,10 @@ type BlindHostCredentialBroker struct {
 	poolMaxEntries            int
 	poolMu                    sync.Mutex
 	pool                      map[poolKey]*poolEntry
+	workloadExchanger         *WorkloadIdentityExchanger
+	ambientTokenSource        AmbientOIDCTokenSource
+	wiTokenRoots              []string
+	entraEndpoint             string
 }
 
 // NewBlindBroker constructs a BlindHostCredentialBroker, failing closed on missing dependencies.
@@ -341,6 +370,12 @@ func NewBlindBroker(cfg Config) (*BlindHostCredentialBroker, error) {
 	if defTimeout > maxTimeout {
 		defTimeout = maxTimeout
 	}
+	wiExchanger := cfg.WorkloadIdentityExchanger
+	if wiExchanger == nil && cfg.AmbientTokenSource != nil {
+		wiExchanger = NewWorkloadIdentityExchanger(func() time.Time {
+			return time.UnixMilli(nowFn()).UTC()
+		})
+	}
 	return &BlindHostCredentialBroker{
 		resolver:                  cfg.Resolver,
 		policyResolver:            policyResolver,
@@ -360,6 +395,10 @@ func NewBlindBroker(cfg Config) (*BlindHostCredentialBroker, error) {
 		epochProvider:             cfg.EpochProvider,
 		poolMaxEntries:            cfg.PoolMaxEntries,
 		pool:                      make(map[poolKey]*poolEntry),
+		workloadExchanger:         wiExchanger,
+		ambientTokenSource:        cfg.AmbientTokenSource,
+		wiTokenRoots:              append([]string(nil), cfg.WorkloadIdentityTokenRoots...),
+		entraEndpoint:             cfg.EntraTokenEndpoint,
 	}, nil
 }
 
@@ -783,6 +822,13 @@ func (b *BlindHostCredentialBroker) sendOutbound(ctx context.Context, req Egress
 	var mtlsCert *tls.Certificate
 	var mtlsFingerprint string
 	for _, item := range plans {
+		if item.slot != nil && item.slot.AuthMode == "WORKLOAD_IDENTITY" {
+			// M-2: keyless federation at dispatch; never unseals a stored secret.
+			if werr := b.injectWorkloadIdentityCredential(ctx, req, httpReq, item, parsedURL, scrubber); werr != nil {
+				return nil, werr
+			}
+			continue
+		}
 		if strings.TrimSpace(item.slot.SecretID) == "" {
 			return nil, fmt.Errorf("%w: resolved slot %q missing secret_id", ErrInvalidEgressRequest, item.inj.SecretSlotName)
 		}
@@ -851,6 +897,16 @@ func (b *BlindHostCredentialBroker) sendOutbound(ctx context.Context, req Egress
 			}
 			scrubber.addSecret(unsealed.Plaintext)
 			scrubber.addSecret(injectionValue)
+			if unsealed.SecretKind == vault.SecretKindMTLSClientCert && item.inj.Location != TargetMTLSHandshake && item.slot.InjectMode != InjectModeMTLSHandshake {
+				// Explicit mismatch (SA residual): MTLS material must never be
+				// silently converted into a header/query credential.
+				return &egress.Error{
+					HTTPStatus: http.StatusBadRequest,
+					Code:       "mtls_injection_mismatch",
+					Message:    "MTLS_CLIENT_CERT secret requires an MTLS_HANDSHAKE injection location",
+					Err:        ErrInvalidMTLSClientCert,
+				}
+			}
 			if unsealed.SecretKind == vault.SecretKindMTLSClientCert {
 				cert, fp, perr := ParseMTLSClientCert(unsealed.Plaintext)
 				if perr != nil {

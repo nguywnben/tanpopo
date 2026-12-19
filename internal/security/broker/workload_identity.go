@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -40,6 +41,16 @@ const (
 
 // ErrWorkloadIdentityConfig indicates invalid or incomplete Workload Identity configuration.
 var ErrWorkloadIdentityConfig = errors.New("broker: invalid workload identity binding")
+
+// ErrAmbientWIFNotAllowlisted indicates the binding's role ARN is not on the
+// operator allowlist at exchange time (M-1: revocation takes effect even for
+// connections persisted before the role was removed from the allowlist).
+var ErrAmbientWIFNotAllowlisted = errors.New("broker: ambient workload identity role is not allowlisted")
+
+// ErrWorkloadIdentityNotWired indicates a WORKLOAD_IDENTITY connection was
+// dispatched without a configured exchanger/ambient token source. Dispatch
+// fails closed; stored secrets are never substituted for federation.
+var ErrWorkloadIdentityNotWired = errors.New("broker: workload identity exchanger is not configured")
 
 // WorkloadIdentityMode identifies the target cloud federation exchange protocol.
 type WorkloadIdentityMode string
@@ -153,6 +164,11 @@ func (w *WorkloadIdentityExchanger) ExchangeHostCredentials(ctx context.Context,
 	if err := validateHostAgainstAllowlist(targetHost, binding.AllowedHosts); err != nil {
 		return nil, err
 	}
+	// M-1: re-check the ambient role allowlist at exchange time so operator
+	// revocation applies to already-persisted bindings.
+	if binding.RoleARN != "" && !AmbientRoleAllowlisted(binding.RoleARN) {
+		return nil, fmt.Errorf("%w: role binding is not on the operator allowlist", ErrAmbientWIFNotAllowlisted)
+	}
 	cacheKey := string(binding.Mode) + "|" + strings.TrimSpace(binding.OrgID) + "|" + strings.TrimSpace(binding.BindingID) + "|" + strings.ToLower(strings.TrimSpace(targetHost))
 	now := w.now()
 
@@ -219,7 +235,18 @@ func validateHostAgainstAllowlist(targetHost string, allowedHosts []string) erro
 			Err:        egress.ErrHostDenied,
 		}
 	}
-	if !egress.HostMatches(&url.URL{Scheme: "https", Host: host}, allowedHosts) {
+	// Allowlist entries may carry an explicit port (host:port from
+	// connection policy); the exchange gate compares hostnames only — the
+	// broker egress policy still enforces the port separately at dispatch.
+	hostnameOnly := make([]string, 0, len(allowedHosts))
+	for _, entry := range allowedHosts {
+		e := strings.TrimSpace(entry)
+		if h, _, err := net.SplitHostPort(e); err == nil {
+			e = h
+		}
+		hostnameOnly = append(hostnameOnly, e)
+	}
+	if !egress.HostMatches(&url.URL{Scheme: "https", Host: host}, hostnameOnly) {
 		return &egress.Error{
 			HTTPStatus: http.StatusForbidden,
 			Code:       "egress_host_denied",
@@ -550,15 +577,22 @@ func exchangeGCPWIF(ctx context.Context, binding WorkloadIdentityBinding, jwtTok
 func exchangeAzureEntraID(ctx context.Context, binding WorkloadIdentityBinding, jwtToken []byte, now time.Time) (*EphemeralCloudCredentials, error) {
 	tenant := strings.TrimSpace(binding.TenantID)
 	clientID := strings.TrimSpace(binding.ClientID)
-	ep := strings.TrimSpace(binding.STSEndpoint)
-	if ep == "" {
-		if tenant == "" {
-			return nil, fmt.Errorf("%w: Azure Entra ID tenant_id required", ErrWorkloadIdentityConfig)
-		}
-		ep = "https://login.microsoftonline.com/" + url.PathEscape(tenant) + "/oauth2/v2.0/token"
+	// L-3: the endpoint is pinned to the tenant-derived Microsoft URL. An
+	// override is honored only when the exact URL is on the operator
+	// allowlist (TANPOPO_ENTRA_ALLOWED_TOKEN_ENDPOINTS); tenant validation
+	// is never waived by an override.
+	if !ValidateEntraTenantID(tenant) {
+		return nil, fmt.Errorf("%w: Azure Entra ID tenant_id must be a GUID or domain tenant", ErrWorkloadIdentityConfig)
 	}
-	if clientID == "" {
-		return nil, fmt.Errorf("%w: Azure Entra ID client_id required", ErrWorkloadIdentityConfig)
+	ep := "https://login.microsoftonline.com/" + url.PathEscape(tenant) + "/oauth2/v2.0/token"
+	if override := strings.TrimSpace(binding.STSEndpoint); override != "" && override != ep {
+		if !EntraTokenEndpointAllowed(override) {
+			return nil, fmt.Errorf("%w: Azure Entra ID token endpoint override is not operator-allowlisted", ErrWorkloadIdentityConfig)
+		}
+		ep = override
+	}
+	if !ValidateEntraClientID(clientID) {
+		return nil, fmt.Errorf("%w: Azure Entra ID client_id must be an app-registration GUID", ErrWorkloadIdentityConfig)
 	}
 	client, err := buildWorkloadHTTPClient(ep, binding.EgressPolicy, binding.HostResolver, binding.RequestTimeout)
 	if err != nil {
@@ -571,6 +605,11 @@ func exchangeAzureEntraID(ctx context.Context, binding WorkloadIdentityBinding, 
 			aud = "https://cognitiveservices.azure.com/.default"
 		}
 		scopes = []string{aud}
+	}
+	for _, scope := range scopes {
+		if !ValidateAzureScope(scope) {
+			return nil, fmt.Errorf("%w: Azure Entra ID scope %q is not a valid scope URI", ErrWorkloadIdentityConfig, scope)
+		}
 	}
 	form := url.Values{}
 	form.Set("grant_type", "urn:ietf:params:oauth:grant-type:jwt-bearer")

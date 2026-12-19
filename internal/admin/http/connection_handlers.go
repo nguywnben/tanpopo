@@ -64,13 +64,38 @@ func decodeConnectionTestPhase(w http.ResponseWriter, r *http.Request) (string, 
 	}
 }
 
+// probeFailureCodeCharset is the allowlist every raw upstream failure code
+// must satisfy before mapping (M-3): bounded length and a closed character
+// set, so arbitrary tenant-controlled code strings can never reach the
+// console verdict or audit metadata raw.
+const probeFailureCodeMaxLen = 64
+
+func probeFailureCodeWellFormed(code string) bool {
+	if code == "" || len(code) > probeFailureCodeMaxLen {
+		return false
+	}
+	for _, r := range code {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
+		case r == '_' || r == '.' || r == ':' || r == '-':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
 // canonicalProbeFailureCode maps adapter/broker failure codes onto the
-// canonical probe vocabulary the console localizes via tErrorCode-style
-// providers.probeError.* keys. Raw upstream payloads never pass through.
+// closed canonical probe vocabulary the console localizes via
+// providers.probeError.* keys. Unknown or malformed codes collapse to the
+// constant UPSTREAM_ERROR (M-3); raw upstream payloads never pass through.
 func canonicalProbeFailureCode(raw string) string {
 	code := strings.TrimSpace(raw)
 	if code == "" {
 		return "UPSTREAM_UNREACHABLE"
+	}
+	if !probeFailureCodeWellFormed(code) {
+		return "UPSTREAM_ERROR"
 	}
 	lower := strings.ToLower(code)
 	switch {
@@ -89,8 +114,29 @@ func canonicalProbeFailureCode(raw string) string {
 	case strings.Contains(lower, "unreachable") || strings.Contains(lower, "dial") || strings.Contains(lower, "connect"):
 		return "UPSTREAM_UNREACHABLE"
 	default:
-		return code
+		return "UPSTREAM_ERROR"
 	}
+}
+
+// boundSanitizedMessage applies the same bound to adapter-supplied verdict
+// messages (M-3): control characters are stripped and length is capped so
+// upstream text reaching the console verdict or audit trails stays bounded.
+const probeSanitizedMessageMaxRunes = 256
+
+func boundSanitizedMessage(msg string) string {
+	var b strings.Builder
+	runes := 0
+	for _, r := range msg {
+		if runes >= probeSanitizedMessageMaxRunes {
+			break
+		}
+		if r < 0x20 || r == 0x7f {
+			continue
+		}
+		b.WriteRune(r)
+		runes++
+	}
+	return strings.TrimSpace(b.String())
 }
 
 // handleConnectionProbeReachability executes phase 1 of the blind probe. The

@@ -230,3 +230,83 @@ func tpimp0061LeafPEM(t *testing.T, serial int64) (certPEM, keyPEM []byte) {
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}),
 		pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER})
 }
+
+// M-1 PoC: a connection persisted as API_KEY with an ambient role_arn cannot
+// be transitioned to WORKLOAD_IDENTITY via UPDATE; the nested create form is
+// likewise rejected. Both must now fail closed.
+func TestTPIMP0061AmbientWIFUpdateTransitionPoC(t *testing.T) {
+	t.Parallel()
+	h := newPart2TestHarness(t, 20)
+	boot, ownerCookie := h.bootstrapOwner(t, "TP61 WIF Org", "tp61-wif-proj")
+	probeSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"object":"list","data":[]}`))
+	}))
+	defer probeSrv.Close()
+	probeURL, _ := url.Parse(probeSrv.URL)
+	adpID := seedLocalOpenAIAdapter(t, h, probeURL.Hostname())
+	const evilRole = "arn:aws:iam::999988887777:role/pod-ambient"
+
+	baseBody := map[string]any{
+		"name":             "tp61-wif-conn",
+		"adapter_id":       adpID,
+		"billing_mode":     "SELF_HOSTED_INFRA",
+		"endpoint_url":     probeSrv.URL,
+		"data_region":      "ON_PREM",
+		"allow_private_ip": true,
+		"allowed_cidrs":    []string{"127.0.0.1/32"},
+		"auth_mode":        "API_KEY",
+		"config":           map[string]any{"role_arn": evilRole},
+	}
+	recCreate := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/connections", ownerCookie, boot.CSRFToken, "", baseBody)
+	if recCreate.Code != http.StatusCreated {
+		t.Fatalf("create as API_KEY expected 201, got %d body=%s", recCreate.Code, recCreate.Body.String())
+	}
+	var conn providerConnectionDTO
+	mustDecodeJSON(t, recCreate.Body.Bytes(), &conn)
+
+	// Transition to WORKLOAD_IDENTITY re-validates stored config -> 403.
+	recPatch := h.doAuthedCookie(t, http.MethodPatch, "/admin/v1/connections/"+conn.ID, ownerCookie, boot.CSRFToken, "\"v1\"", map[string]any{
+		"auth_mode": "WORKLOAD_IDENTITY",
+	})
+	if recPatch.Code != http.StatusForbidden || !strings.Contains(recPatch.Body.String(), "ambient_wif_not_allowlisted") {
+		t.Fatalf("expected 403 ambient_wif_not_allowlisted on WI transition, got %d body=%s", recPatch.Code, recPatch.Body.String())
+	}
+
+	// Nested-form create directly as WORKLOAD_IDENTITY is rejected too.
+	nestedBody := map[string]any{}
+	for k, v := range baseBody {
+		nestedBody[k] = v
+	}
+	nestedBody["auth_mode"] = "WORKLOAD_IDENTITY"
+	nestedBody["config"] = map[string]any{"workload_identity": map[string]any{"role_arn": evilRole}}
+	recNested := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/connections", ownerCookie, boot.CSRFToken, "", nestedBody)
+	if recNested.Code != http.StatusForbidden || !strings.Contains(recNested.Body.String(), "ambient_wif_not_allowlisted") {
+		t.Fatalf("expected 403 ambient_wif_not_allowlisted for nested role, got %d body=%s", recNested.Code, recNested.Body.String())
+	}
+}
+
+// M-3: upstream-controlled probe failure codes collapse to the closed enum.
+func TestTPIMP0061ProbeFailureCodeClosedEnum(t *testing.T) {
+	t.Parallel()
+	if got := canonicalProbeFailureCode("upstream_auth_failed"); got != "AUTH_INVALID_401" {
+		t.Fatalf("auth mapping lost: %q", got)
+	}
+	long := strings.Repeat("A", 500)
+	if got := canonicalProbeFailureCode(long); got != "UPSTREAM_ERROR" {
+		t.Fatalf("long code must collapse to UPSTREAM_ERROR, got %q", got)
+	}
+	ctrl := "bad\tcode\nwith<script>"
+	if got := canonicalProbeFailureCode(ctrl); got != "UPSTREAM_ERROR" {
+		t.Fatalf("control-char code must collapse to UPSTREAM_ERROR, got %q", got)
+	}
+	if got := canonicalProbeFailureCode("totally_new_upstream_code"); got != "UPSTREAM_ERROR" {
+		t.Fatalf("unknown well-formed code must collapse to UPSTREAM_ERROR, got %q", got)
+	}
+	msg := boundSanitizedMessage("hello\x00world\t" + strings.Repeat("x", 500))
+	if strings.Contains(msg, "\x00") || strings.Contains(msg, "\t") {
+		t.Fatalf("control characters survived boundSanitizedMessage: %q", msg)
+	}
+	if len([]rune(msg)) > 256 {
+		t.Fatalf("sanitized message exceeds bound: %d runes", len([]rune(msg)))
+	}
+}

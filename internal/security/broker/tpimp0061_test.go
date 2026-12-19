@@ -198,7 +198,7 @@ func TestTPIMP0061AzureEntraIDFederatedExchange(t *testing.T) {
 		}
 		if r.Form.Get("grant_type") != "urn:ietf:params:oauth:grant-type:jwt-bearer" ||
 			r.Form.Get("client_assertion") == "" || r.Form.Get("client_assertion") != r.Form.Get("assertion") ||
-			r.Form.Get("client_id") != "app-123" {
+			r.Form.Get("client_id") != "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee" {
 			http.Error(w, "bad entra request", http.StatusBadRequest)
 			return
 		}
@@ -211,6 +211,8 @@ func TestTPIMP0061AzureEntraIDFederatedExchange(t *testing.T) {
 		AllowedHosts: []string{u.Host}, AllowPrivateIP: true,
 		AllowedCIDRs: []string{"127.0.0.0/8"}, RequireTLS: false,
 	}
+	// L-3: endpoint overrides require the exact URL on the operator allowlist.
+	t.Setenv(EnvEntraAllowedTokenEndpoints, mockEntra.URL+"/token")
 	now := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
 	exchanger := NewWorkloadIdentityExchanger(func() time.Time { return now })
 	defer exchanger.Close()
@@ -220,7 +222,7 @@ func TestTPIMP0061AzureEntraIDFederatedExchange(t *testing.T) {
 		TokenSource: func(context.Context) ([]byte, error) {
 			return []byte("ambient-entra-jwt"), nil
 		},
-		TenantID: "tenant-1", ClientID: "app-123",
+		TenantID: "11111111-2222-3333-4444-555555555555", ClientID: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
 		STSEndpoint:  mockEntra.URL + "/token",
 		EgressPolicy: localPol,
 	}
@@ -402,5 +404,135 @@ func TestTPIMP0061MTLSHandshakeAndPairValidation(t *testing.T) {
 		CredentialInjections: []CredentialInjection{{SecretSlotName: "mtls_cert", Location: TargetMTLSHandshake}},
 	}); err == nil {
 		t.Fatal("expected unpaired mTLS secret to fail at the broker")
+	}
+}
+
+// M-2: WORKLOAD_IDENTITY dispatch exchanges via the wired exchanger and never
+// unseals a stored secret; unwired dispatch fails closed.
+func TestTPIMP0061WorkloadIdentityDispatch(t *testing.T) {
+	ctx := context.Background()
+	var tokenHits int32
+	mockEntra := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&tokenHits, 1)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"access_token":"entra-dispatch-token","expires_in":3600,"token_type":"Bearer"}`))
+	}))
+	defer mockEntra.Close()
+	t.Setenv(EnvEntraAllowedTokenEndpoints, mockEntra.URL+"/token")
+
+	h := newBrokerHarness(t, tpimp0061DNS())
+	var gotAuth string
+	upstreamURL, _ := tpimp0061Upstream(t, h, func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}, "US", "microsoft-foundry")
+	u, _ := url.Parse(upstreamURL)
+	aud := upstreamURL
+	h.resolver.put(&ResolvedSlot{
+		OrgID: h.orgID, ConnectionID: h.connID, SlotName: "oauth_token",
+		AllowedHosts: []string{u.Host}, AllowPrivateIP: true,
+		AllowedCIDRs: []string{"127.0.0.0/8"}, RequireTLS: false, BoundAudience: &aud,
+		AuthMode: "WORKLOAD_IDENTITY", WorkloadIdentityMode: "AZURE_ENTRA_ID",
+		TenantID:    "11111111-2222-3333-4444-555555555555",
+		ClientID:    "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+		AdapterSlug: "microsoft-foundry",
+	})
+
+	// Unwired broker (default harness) fails closed without unsealing.
+	_, err := h.broker.Execute(ctx, EgressRequest{
+		OrgID: h.orgID, ConnectionID: h.connID, Method: http.MethodPost,
+		TargetURL:            upstreamURL + "/openai/v1/chat/completions",
+		BodyBytes:            []byte(`{"model":"gpt-4o","messages":[]}`),
+		CredentialInjections: []CredentialInjection{{SecretSlotName: "oauth_token", Location: TargetBearer}},
+	})
+	if !errors.Is(err, ErrWorkloadIdentityNotWired) {
+		t.Fatalf("expected ErrWorkloadIdentityNotWired for unwired WI dispatch, got %v", err)
+	}
+	if got := h.counted.unsealCalls.Load(); got != 0 {
+		t.Fatalf("WI dispatch must never unseal stored secrets, unseals=%d", got)
+	}
+
+	// Wired broker exchanges and injects the ephemeral bearer.
+	wired, err := NewBlindBroker(Config{
+		Resolver: h.resolver, Vault: h.counted, UnsealCap: vault.MintUnsealCapabilityForBroker(),
+		Audit: h.audit, HostResolver: tpimp0061DNS(),
+		AmbientTokenSource: func(context.Context) ([]byte, error) { return []byte("ambient-jwt"), nil },
+		EntraTokenEndpoint: mockEntra.URL + "/token",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := wired.Execute(ctx, EgressRequest{
+		OrgID: h.orgID, ConnectionID: h.connID, Method: http.MethodPost,
+		TargetURL:            upstreamURL + "/openai/v1/chat/completions",
+		BodyBytes:            []byte(`{"model":"gpt-4o","messages":[]}`),
+		CredentialInjections: []CredentialInjection{{SecretSlotName: "oauth_token", Location: TargetBearer}},
+	})
+	if err != nil {
+		t.Fatalf("wired WI dispatch: %v", err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200, got %d", resp.StatusCode)
+	}
+	if gotAuth != "Bearer entra-dispatch-token" {
+		t.Fatalf("upstream Authorization = %q, want federated bearer", gotAuth)
+	}
+	if got := h.counted.unsealCalls.Load(); got != 0 {
+		t.Fatalf("wired WI dispatch unsealed a stored secret (%d calls)", got)
+	}
+	if atomic.LoadInt32(&tokenHits) == 0 {
+		t.Fatal("expected Entra token endpoint to be called")
+	}
+}
+
+// mTLS residual: MTLS-kind secret in a header slot is an explicit mismatch
+// error, never a silent conversion to a header credential.
+func TestTPIMP0061MTLSHeaderSlotExplicitMismatch(t *testing.T) {
+	h := newBrokerHarness(t, tpimp0061DNS())
+	ctx := context.Background()
+	meta, err := h.vs.SealSecret(ctx, vault.SealSecretParams{
+		OrgID: h.orgID, Name: "mtls-header", SecretKind: vault.SecretKindMTLSClientCert,
+		Plaintext: []byte("-----BEGIN CERTIFICATE-----\ninvalid\n-----END CERTIFICATE-----"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	upstreamURL, _ := tpimp0061Upstream(t, h, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}, "US", "custom")
+	u, _ := url.Parse(upstreamURL)
+	aud := upstreamURL
+	h.resolver.put(&ResolvedSlot{
+		OrgID: h.orgID, ConnectionID: h.connID, SlotName: "mtls_cert", SecretID: meta.ID,
+		AllowedHosts: []string{u.Host}, AllowPrivateIP: true,
+		AllowedCIDRs: []string{"127.0.0.0/8"}, RequireTLS: false, BoundAudience: &aud,
+	})
+	_, err = h.broker.Execute(ctx, EgressRequest{
+		OrgID: h.orgID, ConnectionID: h.connID, Method: http.MethodGet,
+		TargetURL:            upstreamURL + "/v1/models",
+		CredentialInjections: []CredentialInjection{{SecretSlotName: "mtls_cert", Location: TargetHeader, FieldName: "Authorization"}},
+	})
+	if err == nil {
+		t.Fatal("expected explicit mTLS mismatch error for header slot")
+	}
+	if !errors.Is(err, ErrInvalidMTLSClientCert) {
+		t.Fatalf("expected ErrInvalidMTLSClientCert mismatch, got %v", err)
+	}
+}
+
+// L-2: residency matching is case/encoding-insensitive.
+func TestTPIMP0061ResidencyNormalization(t *testing.T) {
+	u, _ := url.Parse("https://bedrock-runtime.eu-central-1.amazonaws.com/model/GLOBAL.anthropic.claude-sonnet-4/converse")
+	if err := enforceResidency("EU", "aws-bedrock", u, []byte(`{"messages":[]}`)); !errors.Is(err, ErrResidencyViolation) {
+		t.Fatalf("uppercase GLOBAL. must be denied, got %v", err)
+	}
+	body := []byte(`{"model":" QWEN3:CLOUD ","messages":[]}`)
+	if err := enforceResidency("ON_PREM", "ollama", nil, body); !errors.Is(err, ErrResidencyViolation) {
+		t.Fatalf("uppercase :CLOUD with padding must be denied, got %v", err)
+	}
+	enc, _ := url.Parse("https://bedrock-runtime.eu-central-1.amazonaws.com/model/global%2Eanthropic.claude/converse")
+	if err := enforceResidency("EU", "aws-bedrock", enc, nil); !errors.Is(err, ErrResidencyViolation) {
+		t.Fatalf("percent-encoded global. must be denied, got %v", err)
 	}
 }
