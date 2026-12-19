@@ -102,6 +102,14 @@
       "paths": [
         "internal/ingress/http/chat_completions.go"
       ]
+    },
+    {
+      "unit_id": "TP-IMP-0060",
+      "approved_by": "Tech Lead",
+      "reason": "Federation tab lives at /access/federation on the existing Access route; adding it to that route's aliases in shell/routes.ts (precedent: /access/members, /access/roles aliases) so deep links resolve to AccessPage.",
+      "paths": [
+        "web/console/src/shell/routes.ts"
+      ]
     }
   ],
   "migration_refinements": [
