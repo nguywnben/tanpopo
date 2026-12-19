@@ -1083,6 +1083,9 @@ func (s *Server) handleUpdateWIFPolicy(w http.ResponseWriter, r *http.Request) {
 		writeWIFError(w, r, err)
 		return
 	}
+	if s.snapshots != nil {
+		_ = s.snapshots.Refresh(r.Context())
+	}
 	out := wifPolicyToDTO(p)
 	w.Header().Set("ETag", FormatETag(out.Version))
 	writeJSON(w, http.StatusOK, out)
@@ -1170,6 +1173,11 @@ func (s *Server) handleSTSToken(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeWIFError(w, r, err)
 		return
+	}
+	// Publish the ephemeral backing key to the data-plane snapshot now so
+	// the wst is usable immediately (multi-instance pollers converge too).
+	if s.snapshots != nil {
+		_ = s.snapshots.Refresh(r.Context())
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"access_token":      res.Token,

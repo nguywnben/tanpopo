@@ -99,12 +99,12 @@ type EvalContext struct {
 }
 
 type PrincipalAttrs struct {
-	ID           string
-	Kind         string
-	Role         string
-	Groups       []string
-	MFAVerified  bool
-	Claims       map[string]string
+	ID          string
+	Kind        string
+	Role        string
+	Groups      []string
+	MFAVerified bool
+	Claims      map[string]string
 }
 
 type AuthAttrs struct {
@@ -141,10 +141,10 @@ type TargetAttrs struct {
 }
 
 type AgentAttrs struct {
-	MCPServerID   string
-	MCPToolName   string
-	MCPToolRisk   string
-	A2AAgentID    string
+	MCPServerID    string
+	MCPToolName    string
+	MCPToolRisk    string
+	A2AAgentID     string
 	CausalHopDepth int64
 }
 
@@ -433,7 +433,7 @@ type litNode struct {
 	bv bool
 }
 
-func (n *litNode) kind() exprKind    { return n.v.k }
+func (n *litNode) kind() exprKind                          { return n.v.k }
 func (n *litNode) eval(_ *EvalContext, _ *quantFrame) xval { return n.v }
 
 type fieldNode struct {

@@ -29,20 +29,20 @@ type SCIMEmail struct {
 
 // User is a provisioned SCIM user projection.
 type User struct {
-	ID             string
-	OrgID          string
-	ExternalID     string
-	UserName       string
-	DisplayName    string
-	GivenName      string
-	FamilyName     string
-	Email          string
-	Active         bool
-	Version        int64
-	CreatedAtMs    int64
-	UpdatedAtMs    int64
-	Groups         []GroupRef
-	_status        string
+	ID          string
+	OrgID       string
+	ExternalID  string
+	UserName    string
+	DisplayName string
+	GivenName   string
+	FamilyName  string
+	Email       string
+	Active      bool
+	Version     int64
+	CreatedAtMs int64
+	UpdatedAtMs int64
+	Groups      []GroupRef
+	_status     string
 }
 
 // GroupRef is a user-side group membership reference.
@@ -54,14 +54,14 @@ type GroupRef struct {
 
 // Group is a SCIM group projection.
 type Group struct {
-	ID           string
-	OrgID        string
-	ExternalID   string
-	DisplayName  string
-	Members      []string // principal IDs
-	Version      int64
-	CreatedAtMs  int64
-	UpdatedAtMs  int64
+	ID          string
+	OrgID       string
+	ExternalID  string
+	DisplayName string
+	Members     []string // principal IDs
+	Version     int64
+	CreatedAtMs int64
+	UpdatedAtMs int64
 }
 
 // UserInput is a normalized provisioning request (IdP-shape agnostic).
@@ -192,8 +192,8 @@ func (s *Service) findUserByExternalIDTx(ctx context.Context, tx *sql.Tx, orgID,
 	return &u, true, nil
 }
 
-func (u *User) statusStr() *string       { return &u._status }
-func (u *User) statusStrVal() string     { return u._status }
+func (u *User) statusStr() *string   { return &u._status }
+func (u *User) statusStrVal() string { return u._status }
 
 // GetUser loads one user by principal ID (404 cross-org non-disclosing).
 func (s *Service) GetUser(ctx context.Context, orgID, userID string) (*User, error) {

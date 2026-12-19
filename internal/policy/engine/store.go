@@ -19,52 +19,52 @@ import (
 
 // PolicyRecord is a persisted row from the policies table.
 type PolicyRecord struct {
-	ID          string
-	OrgID       string
-	ScopeType   string
-	ScopeID     string
-	PolicyType  string
-	FailureMode string
-	RulesJSON   string
+	ID               string
+	OrgID            string
+	ScopeType        string
+	ScopeID          string
+	PolicyType       string
+	FailureMode      string
+	RulesJSON        string
 	ParsedRules      snapshot.PolicyRulesView
 	ExpressionASTJCS string
 	Enabled          bool
-	Version     int64
-	CreatedAtMs int64
-	UpdatedAtMs int64
+	Version          int64
+	CreatedAtMs      int64
+	UpdatedAtMs      int64
 }
 
 // CreatePolicyParams specifies inputs for creating a scoped policy row.
 type CreatePolicyParams struct {
-	ID             string
-	OrgID          string
-	ScopeType      string
-	ScopeID        string
-	PolicyType     string
-	FailureMode    string
-	RulesJSON      string
+	ID               string
+	OrgID            string
+	ScopeType        string
+	ScopeID          string
+	PolicyType       string
+	FailureMode      string
+	RulesJSON        string
 	ExpressionASTJCS string
-	Enabled        bool
-	ActorKind      string
-	ActorID        string
-	EntryPoint     string
-	RequestID      *string
-	AncestorProjID string
-	AncestorEnvID  string
+	Enabled          bool
+	ActorKind        string
+	ActorID          string
+	EntryPoint       string
+	RequestID        *string
+	AncestorProjID   string
+	AncestorEnvID    string
 }
 
 // UpdatePolicyParams specifies inputs for optimistic-locked policy updates.
 type UpdatePolicyParams struct {
-	FailureMode    *string
-	RulesJSON      *string
+	FailureMode      *string
+	RulesJSON        *string
 	ExpressionASTJCS *string
-	Enabled        *bool
-	ActorKind      string
-	ActorID        string
-	EntryPoint     string
-	RequestID      *string
-	AncestorProjID string
-	AncestorEnvID  string
+	Enabled          *bool
+	ActorKind        string
+	ActorID          string
+	EntryPoint       string
+	RequestID        *string
+	AncestorProjID   string
+	AncestorEnvID    string
 }
 
 // Store persists scoped policies in SQLite/PostgreSQL with write-time Monotonic Narrowing,
@@ -215,19 +215,19 @@ func (s *Store) CreatePolicy(ctx context.Context, p CreatePolicyParams) (*Policy
 	}
 
 	return &PolicyRecord{
-		ID:          policyID,
-		OrgID:       orgID,
-		ScopeType:   scopeType,
-		ScopeID:     scopeID,
-		PolicyType:  policyType,
-		FailureMode: failMode,
-		RulesJSON:   p.RulesJSON,
+		ID:               policyID,
+		OrgID:            orgID,
+		ScopeType:        scopeType,
+		ScopeID:          scopeID,
+		PolicyType:       policyType,
+		FailureMode:      failMode,
+		RulesJSON:        p.RulesJSON,
 		ExpressionASTJCS: exprJCS,
-		ParsedRules: parsedRules,
-		Enabled:     p.Enabled,
-		Version:     1,
-		CreatedAtMs: now,
-		UpdatedAtMs: now,
+		ParsedRules:      parsedRules,
+		Enabled:          p.Enabled,
+		Version:          1,
+		CreatedAtMs:      now,
+		UpdatedAtMs:      now,
 	}, nil
 }
 
@@ -421,8 +421,8 @@ func (s *Store) UpdateScopePolicies(ctx context.Context, orgID, scopeType, scope
 
 	type scopeRow struct {
 		id, policyType, failureMode string
-		enabled                    bool
-		version                    int64
+		enabled                     bool
+		version                     int64
 	}
 	rows, err := tx.QueryContext(ctx, port.Rebind(s.dialect, `SELECT id, policy_type, failure_mode, enabled, version FROM policies WHERE org_id = ? AND scope_type = ? AND scope_id = ? ORDER BY policy_type, id`), orgID, scopeType, scopeID)
 	if err != nil {

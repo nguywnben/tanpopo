@@ -27,6 +27,8 @@ import (
 	"time"
 
 	policyengine "github.com/nguywnben/tanpopo/internal/policy/engine"
+	"github.com/nguywnben/tanpopo/internal/pkg/idgen"
+	"github.com/nguywnben/tanpopo/internal/storage/port"
 )
 
 func randomID(prefix string) (string, error) {
@@ -49,6 +51,7 @@ type ExchangeRequest struct {
 
 // ExchangeResult is a minted wst_tp_* token + binding summary.
 type ExchangeResult struct {
+	VirtualKeyID string
 	Token      string
 	TokenType  string
 	ExpiresInS int64
@@ -67,13 +70,13 @@ type jwtHeader struct {
 }
 
 type workloadClaims struct {
-	Issuer   string `json:"iss"`
-	Subject  string `json:"sub"`
-	Audience any    `json:"aud"`
-	Expires  int64  `json:"exp"`
-	NotBefore int64 `json:"nbf"`
-	IssuedAt int64  `json:"iat"`
-	Raw      map[string]any `json:"-"`
+	Issuer    string         `json:"iss"`
+	Subject   string         `json:"sub"`
+	Audience  any            `json:"aud"`
+	Expires   int64          `json:"exp"`
+	NotBefore int64          `json:"nbf"`
+	IssuedAt  int64          `json:"iat"`
+	Raw       map[string]any `json:"-"`
 }
 
 func (c *workloadClaims) audienceContains(want string) bool {
@@ -426,12 +429,21 @@ func (s *Service) tryExchangeForPolicy(ctx context.Context, p *Policy, header jw
 			ttlMs = p.MaxTTLms
 		}
 	}
-	token, expSec, err := s.mintWST(p, claims.Subject, now, ttlMs)
+	token, expSec, jti, err := s.mintWST(p, claims.Subject, now, ttlMs)
 	if err != nil {
 		return nil, false, err
 	}
-	_ = expSec
+	// Materialize the data-plane credential: an ephemeral virtual_keys row
+	// whose active_key_hash is SHA-256(wst token), so the snapshot data
+	// plane authenticates wst_tp_* through the standard VK path (FK-safe
+	// spend attribution, expiry/suspension via row state). Fail closed:
+	// never issue a token the data plane cannot resolve.
+	vkID, err := s.mintEphemeralVirtualKey(ctx, p, token, jti, claims.Subject, expSec)
+	if err != nil {
+		return nil, false, fmt.Errorf("wif: materialize ephemeral virtual key: %w", err)
+	}
 	return &ExchangeResult{
+		VirtualKeyID: vkID,
 		Token: token, TokenType: "Bearer", ExpiresInS: ttlMs / 1000,
 		PolicyID: p.ID, OrgID: p.OrgID, ProjectID: p.ProjectID, EnvID: p.EnvID,
 		Subject: claims.Subject, Planes: p.Planes(),
@@ -454,10 +466,10 @@ type wstClaims struct {
 	Routes    []string `json:"routes,omitempty"`
 }
 
-func (s *Service) mintWST(p *Policy, subject string, now time.Time, ttlMs int64) (string, int64, error) {
+func (s *Service) mintWST(p *Policy, subject string, now time.Time, ttlMs int64) (string, int64, string, error) {
 	jti, err := randomID("wstj_")
 	if err != nil {
-		return "", 0, err
+		return "", 0, "", err
 	}
 	exp := now.Unix() + ttlMs/1000
 	header := jwtHeader{Alg: "EdDSA", Kid: s.keyID, Typ: wstTokenType}
@@ -471,7 +483,93 @@ func (s *Service) mintWST(p *Policy, subject string, now time.Time, ttlMs int64)
 	cRaw, _ := json.Marshal(claims)
 	input := base64.RawURLEncoding.EncodeToString(hRaw) + "." + base64.RawURLEncoding.EncodeToString(cRaw)
 	sig := ed25519.Sign(s.signingKey, []byte(input))
-	return TokenPrefix + input + "." + base64.RawURLEncoding.EncodeToString(sig), exp, nil
+	return TokenPrefix + input + "." + base64.RawURLEncoding.EncodeToString(sig), exp, jti, nil
+}
+
+const ephemeralVKNamePrefix = "wif-ephemeral:"
+
+// mintEphemeralVirtualKey inserts the short-lived virtual_keys backing row
+// for a minted wst token and opportunistically sweeps expired ephemeral
+// rows (>1h past expiry, bounded) for the policy's org.
+func (s *Service) mintEphemeralVirtualKey(ctx context.Context, p *Policy, token, jti, subject string, expSec int64) (string, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := port.SetOrgRLSTx(ctx, tx, s.dialect, p.OrgID); err != nil {
+		return "", err
+	}
+	now := s.now().UnixMilli()
+	// Bounded sweep of expired ephemeral rows in this org.
+	sweepRows, serr := tx.QueryContext(ctx, port.Rebind(s.dialect, `
+		SELECT id FROM virtual_keys
+		WHERE org_id = ? AND name LIKE ? AND expires_at_ms IS NOT NULL AND expires_at_ms < ? LIMIT 100`),
+		p.OrgID, ephemeralVKNamePrefix+"%", now-3600*1000)
+	if serr == nil {
+		var stale []string
+		for sweepRows.Next() {
+			var id string
+			if err := sweepRows.Scan(&id); err == nil {
+				stale = append(stale, id)
+			}
+		}
+		_ = sweepRows.Close()
+		for _, id := range stale {
+			_, _ = tx.ExecContext(ctx, port.Rebind(s.dialect, `DELETE FROM virtual_keys WHERE org_id = ? AND id = ?`), p.OrgID, id)
+		}
+	}
+	vkID, err := idgen.New(idgen.PrefixVirtualKey)
+	if err != nil {
+		return "", err
+	}
+	hash := sha256.Sum256([]byte(token))
+	lastFour := token
+	if len(lastFour) > 4 {
+		lastFour = lastFour[len(lastFour)-4:]
+	}
+	tagsJSON, _ := json.Marshal(map[string]string{
+		"wif_policy_id": p.ID, "wst_jti": jti, "wst_subject": subject,
+	})
+	if _, err := tx.ExecContext(ctx, port.Rebind(s.dialect, `
+		INSERT INTO virtual_keys (
+			id, org_id, project_id, env_id, owner_principal_id, name, key_prefix, last_four,
+			active_key_hash, state, allowed_planes, allowed_models_json, allowed_routes_json,
+			allowed_mcp_tools_json, cidr_allowlist_json, attribution_tags_json,
+			max_concurrent_streams, expires_at_ms, created_at_ms, updated_at_ms)
+		VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, 'ISSUED_ACTIVE', ?, ?, ?, '[]', '[]', ?, 50, ?, ?, ?)`),
+		vkID, p.OrgID, p.ProjectID, p.EnvID, ephemeralVKNamePrefix+p.ID,
+		"vk_tp_"+hex.EncodeToString(hash[:6]), lastFour, hash[:],
+		p.AllowedPlanes, encodeStringList(p.AllowedModels), encodeStringList(p.AllowedRoutes),
+		string(tagsJSON), expSec * 1000, now, now); err != nil {
+		return "", err
+	}
+	if err := tx.Commit(); err != nil {
+		return "", err
+	}
+	return vkID, nil
+}
+
+// revokeEphemeralForPolicy revokes all live ephemeral VK rows for a policy
+// (suspension/deletion severing, AC-064-03).
+func (s *Service) revokeEphemeralForPolicy(ctx context.Context, orgID, policyID string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := port.SetOrgRLSTx(ctx, tx, s.dialect, orgID); err != nil {
+		return err
+	}
+	now := s.now().UnixMilli()
+	_, err = tx.ExecContext(ctx, port.Rebind(s.dialect, `
+		UPDATE virtual_keys SET state = 'REVOKED', revoked_at_ms = ?, version = version + 1, updated_at_ms = ?
+		WHERE org_id = ? AND name = ? AND state NOT IN ('REVOKED','EXPIRED','PURGED_METADATA_RETAINED')`),
+		now, now, orgID, ephemeralVKNamePrefix+policyID)
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // WSTIdentity is a verified wst_tp_* token bound to its live policy.
@@ -571,4 +669,3 @@ func (s *Service) VerifyWST(ctx context.Context, raw string) (*WSTIdentity, erro
 		ExpiresAt: claims.Expires, Policy: policy,
 	}, nil
 }
-

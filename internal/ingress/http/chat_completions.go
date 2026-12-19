@@ -751,7 +751,10 @@ func (s *Server) authenticateProviderRequest(
 		writeCanonicalError(w, reqID, http.StatusUnauthorized, "invalid_virtual_key", "authentication_error", "Missing or malformed Bearer Virtual Key.", false)
 		return nil, nil, snapshot.KeyMatchResult{}, 0, false
 	}
-	if !strings.HasPrefix(rawKey, "vk_tp_") {
+	// TP-IMP-0060: wst_tp_* workload tokens authenticate through the same
+	// snapshot VK path via their ephemeral virtual_keys backing rows
+	// (hash-resolved); plane/model/route ceilings come from the live row.
+	if !strings.HasPrefix(rawKey, "vk_tp_") && !strings.HasPrefix(rawKey, "wst_tp_") {
 		writeCanonicalError(w, reqID, http.StatusUnauthorized, "invalid_credential_plane", "authentication_error", "Presented credential is not a Data Plane Virtual Key.", false)
 		return nil, nil, snapshot.KeyMatchResult{}, 0, false
 	}

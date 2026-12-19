@@ -20,30 +20,30 @@ import (
 
 // CreatePolicyParams specifies a new trust policy.
 type CreatePolicyParams struct {
-	OrgID           string
-	ProjectID       string
-	EnvID           string
-	Name            string
-	IssuerURL       string
-	Audience        string
-	SubjectPinExpr  string
-	ClaimFilterJCS  string
-	AllowedPlanes   string
-	AllowedModels   []string
-	AllowedRoutes   []string
-	MaxTTLms        int64
+	OrgID          string
+	ProjectID      string
+	EnvID          string
+	Name           string
+	IssuerURL      string
+	Audience       string
+	SubjectPinExpr string
+	ClaimFilterJCS string
+	AllowedPlanes  string
+	AllowedModels  []string
+	AllowedRoutes  []string
+	MaxTTLms       int64
 }
 
 // UpdatePolicyParams optionally replaces mutable policy fields.
 type UpdatePolicyParams struct {
-	Name            *string
-	SubjectPinExpr  *string
-	ClaimFilterJCS  *string
-	AllowedPlanes   *string
-	AllowedModels   *[]string
-	AllowedRoutes   *[]string
-	MaxTTLms        *int64
-	Enabled         *bool
+	Name           *string
+	SubjectPinExpr *string
+	ClaimFilterJCS *string
+	AllowedPlanes  *string
+	AllowedModels  *[]string
+	AllowedRoutes  *[]string
+	MaxTTLms       *int64
+	Enabled        *bool
 }
 
 func validateIssuerURL(raw string) error {
@@ -269,6 +269,7 @@ func (s *Service) UpdatePolicy(ctx context.Context, orgID, policyID string, expe
 	if u.Enabled != nil {
 		next.Enabled = *u.Enabled
 	}
+	wasEnabled := cur.Enabled
 	now := s.now().UnixMilli()
 	res, err := s.db.ExecContext(ctx, port.Rebind(s.dialect, `
 		UPDATE wif_trust_policies SET name = ?, subject_pin_expr = ?, claim_filter_ast_jcs = ?,
@@ -284,12 +285,17 @@ func (s *Service) UpdatePolicy(ctx context.Context, orgID, policyID string, expe
 	if affected, _ := res.RowsAffected(); affected == 0 {
 		return nil, port.ErrVersionConflict
 	}
+	// Suspension severs live ephemeral data-plane credentials immediately.
+	if wasEnabled && !next.Enabled {
+		_ = s.revokeEphemeralForPolicy(ctx, orgID, policyID)
+	}
 	return s.GetPolicy(ctx, orgID, policyID)
 }
 
 // DeletePolicy hard-deletes a trust policy (suspension = enabled=false
 // via UpdatePolicy; delete removes the binding entirely).
 func (s *Service) DeletePolicy(ctx context.Context, orgID, policyID string) error {
+	_ = s.revokeEphemeralForPolicy(ctx, orgID, policyID)
 	res, err := s.db.ExecContext(ctx, port.Rebind(s.dialect,
 		`DELETE FROM wif_trust_policies WHERE org_id = ? AND id = ?`), orgID, policyID)
 	if err != nil {

@@ -43,10 +43,10 @@ const (
 
 // Service persists SCIM directory state through the dual-DB storage port.
 type Service struct {
-	db     *sql.DB
+	db      *sql.DB
 	dialect port.Dialect
-	audit  port.TxAuditSink
-	nowMs  func() int64
+	audit   port.TxAuditSink
+	nowMs   func() int64
 	// SeverVirtualKey, when set, aborts live streams for a revoked
 	// personal virtual key (wired to snapshot ActiveStreamRegistry).
 	SeverVirtualKey func(keyID string)
@@ -99,15 +99,15 @@ func hashToken(raw string) []byte {
 
 // TokenRecord is a scim_tokens row projection (no secret material).
 type TokenRecord struct {
-	ID        string
-	OrgID     string
-	Name      string
-	Prefix    string
-	State     string
-	ExpiresAtMs int64
+	ID           string
+	OrgID        string
+	Name         string
+	Prefix       string
+	State        string
+	ExpiresAtMs  int64
 	LastUsedAtMs *int64
-	CreatedAtMs int64
-	Version   int64
+	CreatedAtMs  int64
+	Version      int64
 }
 
 // CreateToken mints a scim_tp_* token; the raw secret is returned once.
@@ -305,4 +305,3 @@ func decodeMembers(raw string) ([]string, error) {
 	}
 	return ids, nil
 }
-

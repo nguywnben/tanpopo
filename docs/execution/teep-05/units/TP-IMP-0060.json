@@ -85,6 +85,23 @@
       "paths": [
         "cmd/tanpopo/serve.go"
       ]
+    },
+    {
+      "unit_id": "TP-IMP-0060",
+      "approved_by": "Tech Lead",
+      "reason": "BR-061-03 enforce_sso_only: password login (LoginForOrg) must fail closed when the org has an enabled enforced federation, and the login handler maps the sentinel to 403 sso_only_enforced. Token/SSO planes unaffected.",
+      "paths": [
+        "internal/iam/auth/local.go",
+        "internal/admin/http/auth.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0060",
+      "approved_by": "Tech Lead",
+      "reason": "AC-064-01: the PROVIDER-plane credential prefix gate must admit wst_tp_* alongside vk_tp_*; wst tokens resolve through ephemeral virtual_keys backing rows via the unchanged snapshot hash path. No other ingress plane changes.",
+      "paths": [
+        "internal/ingress/http/chat_completions.go"
+      ]
     }
   ],
   "migration_refinements": [

@@ -125,7 +125,7 @@ func TestSCIMCascadeOffboarding(t *testing.T) {
 	personalVK, projectVK := "vky_personal1", "vky_project1"
 	for _, vk := range []struct {
 		id, owner any
-	}{ {personalVK, user.ID}, {projectVK, nil} } {
+	}{{personalVK, user.ID}, {projectVK, nil}} {
 		h := sha256.Sum256([]byte(vk.id.(string)))
 		_, err := db.ExecContext(ctx, `
 			INSERT INTO virtual_keys (id, org_id, project_id, env_id, owner_principal_id, name, key_prefix, last_four,

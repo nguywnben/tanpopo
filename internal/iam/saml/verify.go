@@ -31,41 +31,41 @@ import (
 var ErrSAMLInvalid = errors.New("saml: saml_assertion_invalid")
 
 const (
-	maxSAMLResponseBytes   = 256 * 1024
-	maxSAMLGroups          = 256
-	maxSAMLGroupLen        = 256
-	c14nExcURI             = "http://www.w3.org/2001/10/xml-exc-c14n#"
-	transformEnvelopedURI  = "http://www.w3.org/2000/09/xmldsig#enveloped-signature"
-	bearerMethodURI        = "urn:oasis:names:tc:SAML:2.0:cm:bearer"
-	nowSkewDefault         = 5 * time.Minute
+	maxSAMLResponseBytes  = 256 * 1024
+	maxSAMLGroups         = 256
+	maxSAMLGroupLen       = 256
+	c14nExcURI            = "http://www.w3.org/2001/10/xml-exc-c14n#"
+	transformEnvelopedURI = "http://www.w3.org/2000/09/xmldsig#enveloped-signature"
+	bearerMethodURI       = "urn:oasis:names:tc:SAML:2.0:cm:bearer"
+	nowSkewDefault        = 5 * time.Minute
 )
 
 // Assertion is a verified SAML assertion projection.
 type Assertion struct {
-	AssertionID        string
-	Issuer             string
-	NameID             string
-	NameIDFormat       string
-	SessionIndex       string
-	AuthnInstant       time.Time
-	NotOnOrAfter       time.Time
-	InResponseTo       string
-	Attributes         map[string][]string
-	Groups             []string
+	AssertionID  string
+	Issuer       string
+	NameID       string
+	NameIDFormat string
+	SessionIndex string
+	AuthnInstant time.Time
+	NotOnOrAfter time.Time
+	InResponseTo string
+	Attributes   map[string][]string
+	Groups       []string
 }
 
 // VerifyConfig pins the SP-side expectations and trusted IdP certs.
 // PinnedCerts must already be filtered by the caller to certificates
 // whose SHA-256 fingerprints are pinned for this federation.
 type VerifyConfig struct {
-	SPEntityID       string
-	ACSURL           string
-	IssuerEntityID   string // expected Assertion Issuer (may be "" to skip)
-	PinnedCerts      []*x509.Certificate
+	SPEntityID           string
+	ACSURL               string
+	IssuerEntityID       string // expected Assertion Issuer (may be "" to skip)
+	PinnedCerts          []*x509.Certificate
 	ExpectedInResponseTo string
-	GroupsClaimNames []string
-	ClockSkew        time.Duration
-	Now              func() time.Time
+	GroupsClaimNames     []string
+	ClockSkew            time.Duration
+	Now                  func() time.Time
 }
 
 var digestAlgorithms = map[string]func() hash.Hash{
@@ -78,9 +78,9 @@ var signatureAlgorithms = map[string]struct {
 	hash crypto.Hash
 	typ  string // rsa | ecdsa
 }{
-	"http://www.w3.org/2001/04/xmldsig-more#rsa-sha256": {crypto.SHA256, "rsa"},
-	"http://www.w3.org/2001/04/xmldsig-more#rsa-sha384": {crypto.SHA384, "rsa"},
-	"http://www.w3.org/2001/04/xmldsig-more#rsa-sha512": {crypto.SHA512, "rsa"},
+	"http://www.w3.org/2001/04/xmldsig-more#rsa-sha256":   {crypto.SHA256, "rsa"},
+	"http://www.w3.org/2001/04/xmldsig-more#rsa-sha384":   {crypto.SHA384, "rsa"},
+	"http://www.w3.org/2001/04/xmldsig-more#rsa-sha512":   {crypto.SHA512, "rsa"},
 	"http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha256": {crypto.SHA256, "ecdsa"},
 	"http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha384": {crypto.SHA384, "ecdsa"},
 	"http://www.w3.org/2001/04/xmldsig-more#ecdsa-sha512": {crypto.SHA512, "ecdsa"},

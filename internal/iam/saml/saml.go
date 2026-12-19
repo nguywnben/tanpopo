@@ -37,15 +37,15 @@ const (
 
 // Config configures a tenant-namespaced SAML SP.
 type Config struct {
-	SPEntityID     string
-	ACSURL         string
-	SSOURL         string // IdP SSO endpoint (HTTP-Redirect)
-	IssuerEntityID string
-	PinnedCerts    []*x509.Certificate
-	SPCertDER      []byte // optional SP signing cert for metadata (unsigned AuthnRequests)
+	SPEntityID       string
+	ACSURL           string
+	SSOURL           string // IdP SSO endpoint (HTTP-Redirect)
+	IssuerEntityID   string
+	PinnedCerts      []*x509.Certificate
+	SPCertDER        []byte // optional SP signing cert for metadata (unsigned AuthnRequests)
 	GroupsClaimNames []string
-	StateTTL       time.Duration
-	Now            func() time.Time
+	StateTTL         time.Duration
+	Now              func() time.Time
 }
 
 type pendingState struct {
@@ -54,10 +54,10 @@ type pendingState struct {
 
 // Service is a SAML SP for one federation.
 type Service struct {
-	cfg     Config
-	now     func() time.Time
-	stateMu sync.Mutex
-	states  map[string]pendingState
+	cfg      Config
+	now      func() time.Time
+	stateMu  sync.Mutex
+	states   map[string]pendingState
 	replayMu sync.Mutex
 	replay   map[string]time.Time
 }

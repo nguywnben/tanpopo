@@ -19,10 +19,10 @@ import (
 )
 
 const (
-	testSPEntity   = "tanpopo-sp"
-	testACSURL     = "https://tanpopo.example.com/admin/v1/auth/saml/org1/idp1/acs"
-	testIssuer     = "https://idp.example.com/entity"
-	testSSOURL     = "https://idp.example.com/sso"
+	testSPEntity = "tanpopo-sp"
+	testACSURL   = "https://tanpopo.example.com/admin/v1/auth/saml/org1/idp1/acs"
+	testIssuer   = "https://idp.example.com/entity"
+	testSSOURL   = "https://idp.example.com/sso"
 )
 
 func testCert(t *testing.T, key *rsa.PrivateKey) *x509.Certificate {

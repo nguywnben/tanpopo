@@ -16,10 +16,10 @@ import (
 )
 
 const (
-	nsSAMLProtocol = "urn:oasis:names:tc:SAML:2.0:protocol"
+	nsSAMLProtocol  = "urn:oasis:names:tc:SAML:2.0:protocol"
 	nsSAMLAssertion = "urn:oasis:names:tc:SAML:2.0:assertion"
-	nsXMLDSig      = "http://www.w3.org/2000/09/xmldsig#"
-	nsXML          = "http://www.w3.org/XML/1998/namespace"
+	nsXMLDSig       = "http://www.w3.org/2000/09/xmldsig#"
+	nsXML           = "http://www.w3.org/XML/1998/namespace"
 )
 
 type xmlNode struct {

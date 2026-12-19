@@ -31,15 +31,15 @@ import (
 
 // Canonical WIF error sentinels (FEAT-064 catalogue).
 var (
-	ErrInvalidWorkloadToken   = errors.New("wif: invalid_workload_token")
-	ErrUnpinnedPublicIssuer   = errors.New("wif: unpinned_public_issuer_claim")
-	ErrPlaneNotAuthorized     = errors.New("wif: plane_not_authorized")
-	ErrAllowedPlanesRequired  = errors.New("wif: allowed_planes_required")
-	ErrNotFound               = errors.New("wif: not found")
-	ErrConflict               = errors.New("wif: conflict")
-	ErrInvalidInput           = errors.New("wif: invalid input")
-	ErrRevoked                = errors.New("wif: trust policy disabled or token revoked")
-	ErrExchangeUnavailable    = errors.New("wif: issuer unavailable and no fresh cached JWKS")
+	ErrInvalidWorkloadToken  = errors.New("wif: invalid_workload_token")
+	ErrUnpinnedPublicIssuer  = errors.New("wif: unpinned_public_issuer_claim")
+	ErrPlaneNotAuthorized    = errors.New("wif: plane_not_authorized")
+	ErrAllowedPlanesRequired = errors.New("wif: allowed_planes_required")
+	ErrNotFound              = errors.New("wif: not found")
+	ErrConflict              = errors.New("wif: conflict")
+	ErrInvalidInput          = errors.New("wif: invalid input")
+	ErrRevoked               = errors.New("wif: trust policy disabled or token revoked")
+	ErrExchangeUnavailable   = errors.New("wif: issuer unavailable and no fresh cached JWKS")
 )
 
 const (
@@ -60,25 +60,25 @@ var knownPlanes = map[string]bool{
 
 // Policy is a wif_trust_policies row projection.
 type Policy struct {
-	ID              string
-	OrgID           string
-	ProjectID       string
-	EnvID           string
-	Name            string
-	IssuerURL       string
-	Audience        string
-	SubjectPinExpr  string
-	ClaimFilterJCS  string
-	AllowedPlanes   string
-	AllowedModels   []string
-	AllowedRoutes   []string
-	MaxTTLms        int64
-	JWKSCacheJSON   string
-	JWKSCachedAtMs  *int64
-	Enabled         bool
-	Version         int64
-	CreatedAtMs     int64
-	UpdatedAtMs     int64
+	ID             string
+	OrgID          string
+	ProjectID      string
+	EnvID          string
+	Name           string
+	IssuerURL      string
+	Audience       string
+	SubjectPinExpr string
+	ClaimFilterJCS string
+	AllowedPlanes  string
+	AllowedModels  []string
+	AllowedRoutes  []string
+	MaxTTLms       int64
+	JWKSCacheJSON  string
+	JWKSCachedAtMs *int64
+	Enabled        bool
+	Version        int64
+	CreatedAtMs    int64
+	UpdatedAtMs    int64
 }
 
 // Planes returns the parsed allowed planes.
