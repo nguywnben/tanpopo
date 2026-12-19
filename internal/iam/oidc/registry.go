@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -281,6 +282,16 @@ type discoveryDoc struct {
 	UserInfoEndpoint      string `json:"userinfo_endpoint"`
 }
 
+// isLoopbackHost reports whether the URL host is localhost/loopback-IP.
+func isLoopbackHost(u *url.URL) bool {
+	host := strings.ToLower(u.Hostname())
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
 func (r *Registry) guardedClientFor(rawURL string) (*http.Client, error) {
 	if r.httpClient != nil {
 		return r.httpClient, nil
@@ -293,7 +304,7 @@ func (r *Registry) guardedClientFor(rawURL string) (*http.Client, error) {
 	if r.egressPol != nil {
 		pol = *r.egressPol
 	} else {
-		pol = egress.Policy{AllowedHosts: []string{u.Host}, AllowPrivateIP: false, RequireTLS: u.Scheme == "https"}
+		pol = egress.Policy{AllowedHosts: []string{u.Host}, AllowPrivateIP: false, RequireTLS: !isLoopbackHost(u)}
 	}
 	return egress.NewGuardedHTTPClient(egress.ClientConfig{
 		Policy: pol, Timeout: 10 * time.Second, Resolver: r.hostResolver, DenyCrossOriginRedirects: true,

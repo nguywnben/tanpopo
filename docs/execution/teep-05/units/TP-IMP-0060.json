@@ -236,5 +236,15 @@
   "feature_count": 4,
   "ac_count": 12,
   "ctv_count": 1,
-  "obligation_count": 2
+  "obligation_count": 2,
+  "tracked_followups": [
+    {
+      "id": "SA-07",
+      "severity": "Low",
+      "summary": "SAML pending-login and replay state is process-local (internal/iam/saml Service); multi-instance deployments fail closed on cross-instance ACS callbacks (availability/spec-conformance gap, not a bypass). Ratified design places nonce state in oauth_authorization_sessions.",
+      "disposition": "Tracked follow-up: move pending state to the shared DB-backed session store in a downstream unit; fail-closed cross-instance behavior documented in code (saml.go pendingState). Request-ID keying (CR Critical) is in-slice mandatory and delivered.",
+      "recorded_by_role": "Software Engineer",
+      "authority": "Tech Lead consolidation on PAND-98, 2026-12-19"
+    }
+  ]
 }

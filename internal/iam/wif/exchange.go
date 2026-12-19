@@ -233,8 +233,9 @@ func (s *Service) jwksForPolicy(ctx context.Context, p *Policy, kid string) (cry
 				cached[k.Kid] = k
 			}
 			age := nowMs - *p.JWKSCachedAtMs
-			cacheFresh = age <= jwksFreshWindowMs
-			cacheUsable = age <= jwksStaleWindowMs
+			// A future cache timestamp is never fresh/usable.
+			cacheFresh = age >= 0 && age <= jwksFreshWindowMs
+			cacheUsable = age >= 0 && age <= jwksStaleWindowMs
 		}
 	}
 	if key, ok := cached[kid]; ok && cacheFresh {

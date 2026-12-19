@@ -6,6 +6,7 @@ package main
 import (
 	"context"
 	"crypto/ed25519"
+	"crypto/hkdf"
 	"crypto/sha256"
 	"crypto/subtle"
 	"database/sql"
@@ -552,6 +553,22 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 		}
 		clear(seed)
 	}
+	// SA-03: dedicated WIF signing key derived from the witness seed via
+	// HKDF domain separation — one seed, two cryptographically separate
+	// signing keys (witness journal vs wst_tp_* JWTs), rotatable
+	// independently of purpose. Production wiring never signs WIF tokens
+	// with the raw witness key.
+	var wifSigningKey ed25519.PrivateKey
+	if witnessSigner != nil {
+		wifSeed, derr := hkdf.Key(sha256.New, witnessSigner.PrivateKey.Seed(), nil, "tanpopo-wif-signing-v1", ed25519.SeedSize)
+		if derr != nil {
+			closeKeys()
+			closeStore()
+			return nil, nil, nil, fmt.Errorf("derive WIF signing key: %w", derr)
+		}
+		wifSigningKey = ed25519.NewKeyFromSeed(wifSeed)
+		clear(wifSeed)
+	}
 	builtinCatalog, err := builtin.NewCatalog()
 	if err != nil {
 		closeKeys()
@@ -1093,7 +1110,7 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 				return nil, nil, nil, fmt.Errorf("initialize ABAC policy store: %w", serr)
 			}
 			ingressPolicyEval = policyengine.NewEvaluatorWithABAC(policyengine.CachedABACLoader(abacStore, 0))
-			wifVerifierSvc, werr := wif.NewService(wif.Config{DB: db, SigningKey: witnessSigner.PrivateKey, Audit: auditLog})
+			wifVerifierSvc, werr := wif.NewService(wif.Config{DB: db, SigningKey: wifSigningKey, Audit: auditLog})
 			if werr != nil {
 				cleanup()
 				return nil, nil, nil, fmt.Errorf("initialize WIF verifier: %w", werr)
@@ -1294,7 +1311,7 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 		}
 		adminServer, err := adminhttp.NewServer(adminhttp.ServerConfig{
 			Store: store, DB: db, Bootstrap: bootstrapManager, Auth: authService, VKeys: vkeys, Ledgers: ledgerService,
-			Vault: vaultStore, Witness: witnessVerifier, WitnessSigner: witnessSigner, Snapshots: snaps, KillSwitch: killSwitch, Catalog: catalogRepo,
+			Vault: vaultStore, Witness: witnessVerifier, WitnessSigner: witnessSigner, WIFSigningKey: wifSigningKey, Snapshots: snaps, KillSwitch: killSwitch, Catalog: catalogRepo,
 			Installer: installerService, MarketplaceCatalog: marketplaceCatalog,
 			LockfilePath: lockfile, ConfigPath: configPath,
 			ArchiveResolver: newRuntimeArchiveResolverWithBuiltins(archiveRoot, offlineMode, registryStore, vaultOCIRegistryCredentialResolver{db: db, vault: vaultStore, cap: brokerUnsealCap}, builtinCatalog, builtinSigner),

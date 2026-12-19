@@ -554,6 +554,9 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 	scimSvc.SeverPrincipalSessions = cfg.Auth.RevokePrincipalSessions
 	s.scimSvc = scimSvc
 	wifKey := cfg.WIFSigningKey
+	// Witness-key fallback retained only for tests/dev wiring that does
+	// not supply a dedicated key; production serve wiring always passes
+	// an HKDF-derived dedicated WIF key (SA-03).
 	if len(wifKey) == 0 && cfg.WitnessSigner != nil && len(cfg.WitnessSigner.PrivateKey) == ed25519.PrivateKeySize {
 		wifKey = cfg.WitnessSigner.PrivateKey
 	}

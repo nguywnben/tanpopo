@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -105,6 +106,38 @@ func federationToDTO(f *oidc.Federation) idpDTO {
 	return dto
 }
 
+// isLoopbackHostName reports whether host is localhost or a loopback IP.
+func isLoopbackHostName(host string) bool {
+	host = strings.ToLower(strings.TrimSpace(host))
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+// isHTTPSorLoopbackURL validates an absolute URL whose scheme is https, or
+// http toward a loopback host only.
+func isHTTPSorLoopbackURL(raw string) bool {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Host == "" {
+		return false
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "https":
+		return true
+	case "http":
+		return isLoopbackHostName(u.Hostname())
+	default:
+		return false
+	}
+}
+
+func xmlAttrEscape(s string) string {
+	replacer := strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", "\"", "&quot;")
+	return replacer.Replace(s)
+}
+
 func validateIdPDTO(w http.ResponseWriter, r *http.Request, dto *idpDTO, existing *oidc.Federation) bool {
 	kind := strings.ToUpper(strings.TrimSpace(dto.ProtocolKind))
 	if existing == nil {
@@ -120,6 +153,33 @@ func validateIdPDTO(w http.ResponseWriter, r *http.Request, dto *idpDTO, existin
 	if strings.TrimSpace(dto.DisplayName) == "" || len(dto.DisplayName) > 128 {
 		writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "display_name (<=128) is required", false, nil)
 		return false
+	}
+	// SA-01: federation trust-anchor URLs must be HTTPS (loopback http is
+	// permitted for hermetic/self-hosted IdPs, mirroring the WIF issuer
+	// standard). Plain-http public issuers would let a network attacker
+	// substitute discovery/metadata/JWKS documents.
+	urlFields := []struct {
+		name, val string
+		required  bool
+	}{
+		{"issuer_url", dto.IssuerURL, existing == nil},
+		{"sso_url", dto.SSOURL, existing == nil && kind == "SAML_2_0"}, // OIDC discovery supplies endpoints
+		{"acs_url", dto.ACSURL, false},
+		{"metadata_url", dto.MetadataURL, false},
+	}
+	for _, uf := range urlFields {
+		v := strings.TrimSpace(uf.val)
+		if v == "" {
+			if uf.required {
+				writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", uf.name+" is required", false, nil)
+				return false
+			}
+			continue
+		}
+		if !isHTTPSorLoopbackURL(v) {
+			writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", uf.name+" must use https (http permitted only for loopback)", false, nil)
+			return false
+		}
 	}
 	if err := oidc.ValidateFederationMappings(dto.GroupRoleMappings); err != nil {
 		if errors.Is(err, oidc.ErrRoleCeilingExceeded) {
@@ -483,7 +543,7 @@ func (s *Server) fetchSAMLMetadataCerts(ctx context.Context, fed *oidc.Federatio
 	if s.fedEgressPolicy() != nil {
 		pol = *s.fedEgressPolicy()
 	} else {
-		pol = egress.Policy{AllowedHosts: []string{u.Host}, AllowPrivateIP: false, RequireTLS: u.Scheme == "https"}
+		pol = egress.Policy{AllowedHosts: []string{u.Host}, AllowPrivateIP: false, RequireTLS: !isLoopbackHostName(u.Hostname())}
 	}
 	client, err := egress.NewGuardedHTTPClient(egress.ClientConfig{Policy: pol, Timeout: 10 * time.Second, Resolver: s.hostResolver, DenyCrossOriginRedirects: true})
 	if err != nil {
@@ -776,12 +836,17 @@ func (s *Server) provisionSAMLPrincipal(ctx context.Context, fed *oidc.Federatio
 	}
 	var principalID string
 	err := s.withOrgTx(ctx, fed.OrgID, func(tx *sql.Tx) error {
-		var existingID, status string
+		var existingID, status, existingFedID string
 		err := tx.QueryRowContext(ctx, s.rebind(`
-			SELECT id, status FROM principals
-			WHERE org_id = ? AND kind = 'HUMAN_SAML' AND email_or_sub = ? LIMIT 1`), fed.OrgID, nameID).Scan(&existingID, &status)
+			SELECT id, status, COALESCE(idp_federation_id, '') FROM principals
+			WHERE org_id = ? AND kind = 'HUMAN_SAML' AND email_or_sub = ? LIMIT 1`), fed.OrgID, nameID).Scan(&existingID, &status, &existingFedID)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
+		}
+		// SA-02: a NameID already provisioned under a different federation
+		// is never reused across IdPs (cross-IdP role inheritance).
+		if err == nil && existingFedID != "" && existingFedID != fed.ID {
+			return fmt.Errorf("saml: principal belongs to a different federation")
 		}
 		now := s.nowMs()
 		if errors.Is(err, sql.ErrNoRows) {
@@ -928,7 +993,7 @@ func (s *Server) handleSAMLMetadata(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		// NewService does not require certs; fallback inline metadata.
 		w.Header().Set("Content-Type", "application/samlmetadata+xml")
-		_, _ = io.WriteString(w, `<?xml version="1.0" encoding="UTF-8"?><md:EntityDescriptor xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata" entityID="tanpopo-sp-`+fed.OrgID+`"><md:SPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol"><md:AssertionConsumerService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="`+acsURL+`" index="0" isDefault="true"/></md:SPSSODescriptor></md:EntityDescriptor>`)
+		_, _ = io.WriteString(w, `<?xml version="1.0" encoding="UTF-8"?><md:EntityDescriptor xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata" entityID="tanpopo-sp-`+xmlAttrEscape(fed.OrgID)+`"><md:SPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol"><md:AssertionConsumerService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="`+xmlAttrEscape(acsURL)+`" index="0" isDefault="true"/></md:SPSSODescriptor></md:EntityDescriptor>`)
 		return
 	}
 	w.Header().Set("Content-Type", "application/samlmetadata+xml")

@@ -69,7 +69,7 @@ func TestFederationIdPCrudCeilingAndSSOGate(t *testing.T) {
 	rec := create(map[string]any{
 		"protocol_kind": "OIDC_PKCE", "slug": "corp", "display_name": "Corp",
 		"issuer_url": "https://idp.example.com", "sso_url": "https://idp.example.com/auth",
-		"client_id": "tanpopo-console",
+		"client_id":           "tanpopo-console",
 		"group_role_mappings": []map[string]any{{"group": "admins", "scope_type": "INSTANCE", "scope_id": "", "role_name": "OPERATOR"}},
 	})
 	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "role_ceiling_exceeded") {
@@ -199,7 +199,7 @@ func TestFederationSAMLLoginMetadataAndBadACS(t *testing.T) {
 	rec := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/identity-providers", cookie, boot.CSRFToken, "", map[string]any{
 		"protocol_kind": "SAML_2_0", "slug": "okta", "display_name": "Okta",
 		"issuer_url": "https://idp.example.com/entity", "sso_url": "https://idp.example.com/sso",
-		"metadata_url": metaURL,
+		"metadata_url":        metaURL,
 		"group_role_mappings": []map[string]any{{"group": "eng", "scope_type": "ORG", "scope_id": boot.OrgID, "role_name": "DEVELOPER"}},
 	})
 	if rec.Code != http.StatusCreated {
@@ -373,7 +373,7 @@ func TestFederationWIFSTSFlow(t *testing.T) {
 		"project_id": boot.ProjectID, "env_id": boot.EnvID, "name": "k8s",
 		"issuer_url": issuerURL, "audience": "tanpopo-data",
 		"subject_pin_expr": "subject:system:serviceaccount:prod:*",
-		"allowed_planes": "PROVIDER",
+		"allowed_planes":   "PROVIDER",
 	})
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create WIF policy status=%d body=%s", rec.Code, rec.Body.String())
@@ -395,14 +395,14 @@ func TestFederationWIFSTSFlow(t *testing.T) {
 	}
 	workloadJWT := input + "." + base64.RawURLEncoding.EncodeToString(sig)
 	rec = h.doPublic(t, http.MethodPost, "/v1/sts/token", map[string]any{
-		"grant_type": "urn:ietf:params:oauth:grant-type:token-exchange",
+		"grant_type":    "urn:ietf:params:oauth:grant-type:token-exchange",
 		"subject_token": workloadJWT, "audience": "tanpopo-data",
 	})
 	if rec.Code != http.StatusOK {
 		t.Fatalf("STS exchange status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	var stsResp struct {
-		AccessToken string `json:"access_token"`
+		AccessToken  string `json:"access_token"`
 		VirtualKeyID string `json:"virtual_key_id"`
 	}
 	mustDecodeJSON(t, rec.Body.Bytes(), &stsResp)
@@ -457,8 +457,8 @@ func TestFederationPolicyValidateAndReset(t *testing.T) {
 	// reset-to-parent: create ORG ABAC policy via PUT then DELETE it.
 	polID := idgen.MustNew(idgen.PrefixPolicy)
 	rec = h.doAuthedCookie(t, http.MethodPut, "/admin/v1/policies/"+polID, cookie, boot.CSRFToken, `"v1"`, map[string]any{
-		"scope_tier": "ORGANIZATION",
-		"scope_id": boot.OrgID,
+		"scope_tier":  "ORGANIZATION",
+		"scope_id":    boot.OrgID,
 		"policy_type": "ABAC_EXPRESSION",
 		"abac_rules": []map[string]any{
 			{"effect": "FORBID", "when": `target.region != "EU"`},
@@ -479,5 +479,78 @@ func TestFederationPolicyValidateAndReset(t *testing.T) {
 	rec = h.doAuthedCookie(t, http.MethodGet, "/admin/v1/policies/"+doc.ID, cookie, boot.CSRFToken, "", nil)
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("get-after-reset status=%d, want 404", rec.Code)
+	}
+}
+
+// TestFederationRejectsPlainHTTPURLs pins SA-01: public http federation
+// URLs are rejected at create; loopback http remains allowed.
+func TestFederationRejectsPlainHTTPURLs(t *testing.T) {
+	h := newAdminTestHarness(t)
+	boot, cookie := fedBootstrap(t, h, "Fed URL Org", "fed-url-proj")
+	create := func(body map[string]any) *httptest.ResponseRecorder {
+		return h.doAuthedCookie(t, http.MethodPost, "/admin/v1/identity-providers", cookie, boot.CSRFToken, "", body)
+	}
+	rec := create(map[string]any{
+		"protocol_kind": "SAML_2_0", "slug": "plain-http", "display_name": "Plain",
+		"issuer_url": "http://idp.example.com/entity", "sso_url": "https://idp.example.com/sso",
+	})
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "https") {
+		t.Fatalf("plain-http issuer status=%d body=%s, want 400 https required", rec.Code, rec.Body.String())
+	}
+	rec = create(map[string]any{
+		"protocol_kind": "SAML_2_0", "slug": "plain-meta", "display_name": "Plain Meta",
+		"issuer_url": "https://idp.example.com/entity", "sso_url": "https://idp.example.com/sso",
+		"metadata_url": "http://metadata.example.com/meta.xml",
+	})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("plain-http metadata status=%d body=%s, want 400", rec.Code, rec.Body.String())
+	}
+	rec = create(map[string]any{
+		"protocol_kind": "SAML_2_0", "slug": "loopback", "display_name": "Loopback",
+		"issuer_url": "http://127.0.0.1:18080/entity", "sso_url": "http://localhost:18080/sso",
+		"metadata_url": "http://127.0.0.1:18080/metadata.xml",
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("loopback create status=%d body=%s, want 201", rec.Code, rec.Body.String())
+	}
+}
+
+// TestFederationSAMLLoginRequiresPins pins SA-01: with no pinned
+// fingerprints, SAML login fails closed instead of trusting live metadata.
+func TestFederationSAMLLoginRequiresPins(t *testing.T) {
+	h := newAdminTestHarness(t)
+	boot, cookie := fedBootstrap(t, h, "Fed Pin Org", "fed-pin-proj")
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(9), Subject: pkix.Name{CommonName: "fake-idp"}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(24 * time.Hour)}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/metadata.xml", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, `<?xml version="1.0" encoding="UTF-8"?><md:EntityDescriptor xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata" entityID="https://idp.example.com/entity"><md:IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol"><md:KeyDescriptor use="signing"><ds:KeyInfo xmlns:ds="http://www.w3.org/2000/09/xmldsig#"><ds:X509Data><ds:X509Certificate>%s</ds:X509Certificate></ds:X509Data></ds:KeyInfo></md:KeyDescriptor><md:SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="https://idp.example.com/sso"/></md:IDPSSODescriptor></md:EntityDescriptor>`, base64.StdEncoding.EncodeToString(der))
+	})
+	metaSrv := httptest.NewServer(mux)
+	t.Cleanup(metaSrv.Close)
+	mu, _ := url.Parse(metaSrv.URL)
+	h.srv.federationEgressPolicy = &egress.Policy{AllowedHosts: []string{mu.Host}, AllowPrivateIP: true, AllowedCIDRs: []string{"127.0.0.0/8"}, RequireTLS: false}
+	rec := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/identity-providers", cookie, boot.CSRFToken, "", map[string]any{
+		"protocol_kind": "SAML_2_0", "slug": "nopins", "display_name": "No Pins",
+		"issuer_url": "https://idp.example.com/entity", "sso_url": "https://idp.example.com/sso",
+		"metadata_url": metaSrv.URL + "/metadata.xml",
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	orgSlug := fedOrgSlug(t, h, boot.OrgID)
+	rec = h.doPublic(t, http.MethodGet, "/admin/v1/auth/saml/"+orgSlug+"/nopins/login", nil)
+	if rec.Code == http.StatusFound {
+		t.Fatalf("unpinned SAML login redirected to IdP (status=%d loc=%q), want fail-closed denial", rec.Code, rec.Result().Header.Get("Location"))
+	}
+	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "saml_not_configured") {
+		t.Fatalf("unpinned SAML login status=%d body=%s, want 503 saml_not_configured fail-closed", rec.Code, rec.Body.String())
 	}
 }
