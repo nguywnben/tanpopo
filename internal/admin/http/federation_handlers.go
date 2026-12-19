@@ -1399,3 +1399,116 @@ func (s *Server) handleDeletePolicyReset(w http.ResponseWriter, r *http.Request)
 }
 
 var _ = scim.ErrUnauthorized
+
+// tryFederationIntercept serves DOM-10 operations that are absent from
+// the RC9 frozen OpenAPI target (see server.go governance note):
+// POST /v1/sts/token, SCIM 2.0 (/scim/v2/* and the /admin/v1/scim/v2/*
+// alias), tenant OIDC login/callback, IdP handshake test, and SCIM
+// token rotation. Returns false when the request is not federated.
+func (s *Server) tryFederationIntercept(w http.ResponseWriter, r *http.Request) bool {
+	path := strings.TrimSuffix(r.URL.Path, "/")
+	if path == "" {
+		path = "/"
+	}
+	// STS token exchange (dataplane yaml declares it; admin yaml cannot
+	// per CONTRACT-COMPAT, mirroring the playground bridge precedent).
+	if r.Method == http.MethodPost && path == "/v1/sts/token" {
+		s.handleSTSToken(w, r)
+		return true
+	}
+	// Tenant-namespaced OIDC login/callback.
+	if r.Method == http.MethodGet {
+		segs := strings.Split(strings.Trim(path, "/"), "/")
+		if len(segs) == 7 && segs[0] == "admin" && segs[1] == "v1" && segs[2] == "auth" && segs[3] == "oidc" && (segs[6] == "login" || segs[6] == "callback") {
+			r.SetPathValue("orgSlug", segs[4])
+			r.SetPathValue("idpSlug", segs[5])
+			if segs[6] == "login" {
+				s.handleOIDCFederationLogin(w, r)
+			} else {
+				s.handleOIDCFederationCallback(w, r)
+			}
+			return true
+		}
+	}
+	// IdP handshake test (admin session + CSRF inside handler auth).
+	if r.Method == http.MethodPost {
+		segs := strings.Split(strings.Trim(path, "/"), "/")
+		if len(segs) == 5 && segs[0] == "admin" && segs[1] == "v1" && segs[2] == "identity-providers" && segs[4] == "test" {
+			r.SetPathValue("idpId", segs[3])
+			s.handleTestIdP(w, r)
+			return true
+		}
+		if len(segs) == 6 && segs[0] == "admin" && segs[1] == "v1" && segs[2] == "scim" && segs[3] == "tokens" && segs[5] == "rotate" {
+			r.SetPathValue("tokenId", segs[4])
+			s.handleRotateSCIMToken(w, r)
+			return true
+		}
+	}
+	// SCIM 2.0 provisioning plane (own bearer auth in handlers).
+	var rest string
+	switch {
+	case strings.HasPrefix(path, "/admin/v1/scim/v2"):
+		rest = strings.TrimPrefix(path, "/admin/v1/scim/v2")
+	case strings.HasPrefix(path, "/scim/v2"):
+		rest = strings.TrimPrefix(path, "/scim/v2")
+	default:
+		return false
+	}
+	segs := []string{}
+	if rest != "" && rest != "/" {
+		segs = strings.Split(strings.Trim(rest, "/"), "/")
+	}
+	dispatchSCIM := func(handler func(http.ResponseWriter, *http.Request)) {
+		handler(w, r)
+	}
+	switch {
+	case len(segs) == 1 && segs[0] == "ServiceProviderConfig" && r.Method == http.MethodGet:
+		dispatchSCIM(s.handleSCIMServiceProviderConfig)
+	case len(segs) == 1 && segs[0] == "Schemas" && r.Method == http.MethodGet:
+		dispatchSCIM(s.handleSCIMSchemas)
+	case len(segs) == 2 && segs[0] == "Schemas" && r.Method == http.MethodGet:
+		r.SetPathValue("schemaId", segs[1])
+		dispatchSCIM(s.handleSCIMSchema)
+	case len(segs) == 1 && segs[0] == "ResourceTypes" && r.Method == http.MethodGet:
+		dispatchSCIM(s.handleSCIMResourceTypes)
+	case len(segs) == 1 && segs[0] == "Users" && r.Method == http.MethodGet:
+		dispatchSCIM(s.handleSCIMListUsers)
+	case len(segs) == 1 && segs[0] == "Users" && r.Method == http.MethodPost:
+		dispatchSCIM(s.handleSCIMCreateUser)
+	case len(segs) == 2 && segs[0] == "Users":
+		r.SetPathValue("userId", segs[1])
+		switch r.Method {
+		case http.MethodGet:
+			dispatchSCIM(s.handleSCIMGetUser)
+		case http.MethodPut:
+			dispatchSCIM(s.handleSCIMReplaceUser)
+		case http.MethodPatch:
+			dispatchSCIM(s.handleSCIMPatchUser)
+		case http.MethodDelete:
+			dispatchSCIM(s.handleSCIMDeleteUser)
+		default:
+			return false
+		}
+	case len(segs) == 1 && segs[0] == "Groups" && r.Method == http.MethodGet:
+		dispatchSCIM(s.handleSCIMListGroups)
+	case len(segs) == 1 && segs[0] == "Groups" && r.Method == http.MethodPost:
+		dispatchSCIM(s.handleSCIMCreateGroup)
+	case len(segs) == 2 && segs[0] == "Groups":
+		r.SetPathValue("groupId", segs[1])
+		switch r.Method {
+		case http.MethodGet:
+			dispatchSCIM(s.handleSCIMGetGroup)
+		case http.MethodPut:
+			dispatchSCIM(s.handleSCIMReplaceGroup)
+		case http.MethodPatch:
+			dispatchSCIM(s.handleSCIMPatchGroup)
+		case http.MethodDelete:
+			dispatchSCIM(s.handleSCIMDeleteGroup)
+		default:
+			return false
+		}
+	default:
+		return false
+	}
+	return true
+}

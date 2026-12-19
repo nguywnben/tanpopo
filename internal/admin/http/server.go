@@ -621,57 +621,19 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		{Method: http.MethodGet, Path: "/admin/v1/identity-providers/{idpId}", Action: rbac.ActionIdPRead, Handler: s.handleGetIdP},
 		{Method: http.MethodPatch, Path: "/admin/v1/identity-providers/{idpId}", Action: rbac.ActionIdPWrite, Handler: s.handleUpdateIdP},
 		{Method: http.MethodDelete, Path: "/admin/v1/identity-providers/{idpId}", Action: rbac.ActionIdPWrite, Handler: s.handleDeleteIdP},
-		{Method: http.MethodPost, Path: "/admin/v1/identity-providers/{idpId}/test", Action: rbac.ActionIdPWrite, Handler: s.handleTestIdP},
-		{Method: http.MethodGet, Path: "/admin/v1/auth/oidc/{orgSlug}/{idpSlug}/login", Public: true, Handler: s.handleOIDCFederationLogin},
-		{Method: http.MethodGet, Path: "/admin/v1/auth/oidc/{orgSlug}/{idpSlug}/callback", Public: true, Handler: s.handleOIDCFederationCallback},
 		{Method: http.MethodGet, Path: "/admin/v1/auth/saml/{orgSlug}/{idpSlug}/login", Public: true, Handler: s.handleSAMLLogin},
 		{Method: http.MethodPost, Path: "/admin/v1/auth/saml/{orgSlug}/{idpSlug}/acs", Public: true, Handler: s.handleSAMLACS},
 		{Method: http.MethodGet, Path: "/admin/v1/auth/saml/{orgSlug}/{idpSlug}/metadata", Public: true, Handler: s.handleSAMLMetadata},
 		{Method: http.MethodGet, Path: "/admin/v1/scim/tokens", Action: rbac.ActionSCIMTokenRead, Handler: s.handleListSCIMTokens},
 		{Method: http.MethodPost, Path: "/admin/v1/scim/tokens", Action: rbac.ActionSCIMTokenWrite, Handler: s.handleCreateSCIMToken},
-		{Method: http.MethodPost, Path: "/admin/v1/scim/tokens/{tokenId}/rotate", Action: rbac.ActionSCIMTokenWrite, Handler: s.handleRotateSCIMToken},
 		{Method: http.MethodDelete, Path: "/admin/v1/scim/tokens/{tokenId}", Action: rbac.ActionSCIMTokenWrite, Handler: s.handleRevokeSCIMToken},
-		{Method: http.MethodGet, Path: "/scim/v2/ServiceProviderConfig", Public: true, Handler: s.handleSCIMServiceProviderConfig},
-		{Method: http.MethodGet, Path: "/scim/v2/Schemas", Public: true, Handler: s.handleSCIMSchemas},
-		{Method: http.MethodGet, Path: "/scim/v2/Schemas/{schemaId}", Public: true, Handler: s.handleSCIMSchema},
-		{Method: http.MethodGet, Path: "/scim/v2/ResourceTypes", Public: true, Handler: s.handleSCIMResourceTypes},
-		{Method: http.MethodGet, Path: "/scim/v2/Users", Public: true, Handler: s.handleSCIMListUsers},
-		{Method: http.MethodPost, Path: "/scim/v2/Users", Public: true, Handler: s.handleSCIMCreateUser},
-		{Method: http.MethodGet, Path: "/scim/v2/Users/{userId}", Public: true, Handler: s.handleSCIMGetUser},
-		{Method: http.MethodPut, Path: "/scim/v2/Users/{userId}", Public: true, Handler: s.handleSCIMReplaceUser},
-		{Method: http.MethodPatch, Path: "/scim/v2/Users/{userId}", Public: true, Handler: s.handleSCIMPatchUser},
-		{Method: http.MethodDelete, Path: "/scim/v2/Users/{userId}", Public: true, Handler: s.handleSCIMDeleteUser},
-		{Method: http.MethodGet, Path: "/scim/v2/Groups", Public: true, Handler: s.handleSCIMListGroups},
-		{Method: http.MethodPost, Path: "/scim/v2/Groups", Public: true, Handler: s.handleSCIMCreateGroup},
-		{Method: http.MethodGet, Path: "/scim/v2/Groups/{groupId}", Public: true, Handler: s.handleSCIMGetGroup},
-		{Method: http.MethodPut, Path: "/scim/v2/Groups/{groupId}", Public: true, Handler: s.handleSCIMReplaceGroup},
-		{Method: http.MethodPatch, Path: "/scim/v2/Groups/{groupId}", Public: true, Handler: s.handleSCIMPatchGroup},
-		{Method: http.MethodDelete, Path: "/scim/v2/Groups/{groupId}", Public: true, Handler: s.handleSCIMDeleteGroup},
-		{Method: http.MethodGet, Path: "/admin/v1/scim/v2/ServiceProviderConfig", Public: true, Handler: s.handleSCIMServiceProviderConfig},
-		{Method: http.MethodGet, Path: "/admin/v1/scim/v2/Schemas", Public: true, Handler: s.handleSCIMSchemas},
-		{Method: http.MethodGet, Path: "/admin/v1/scim/v2/Schemas/{schemaId}", Public: true, Handler: s.handleSCIMSchema},
-		{Method: http.MethodGet, Path: "/admin/v1/scim/v2/ResourceTypes", Public: true, Handler: s.handleSCIMResourceTypes},
-		{Method: http.MethodGet, Path: "/admin/v1/scim/v2/Users", Public: true, Handler: s.handleSCIMListUsers},
-		{Method: http.MethodPost, Path: "/admin/v1/scim/v2/Users", Public: true, Handler: s.handleSCIMCreateUser},
-		{Method: http.MethodGet, Path: "/admin/v1/scim/v2/Users/{userId}", Public: true, Handler: s.handleSCIMGetUser},
-		{Method: http.MethodPut, Path: "/admin/v1/scim/v2/Users/{userId}", Public: true, Handler: s.handleSCIMReplaceUser},
-		{Method: http.MethodPatch, Path: "/admin/v1/scim/v2/Users/{userId}", Public: true, Handler: s.handleSCIMPatchUser},
-		{Method: http.MethodDelete, Path: "/admin/v1/scim/v2/Users/{userId}", Public: true, Handler: s.handleSCIMDeleteUser},
-		{Method: http.MethodGet, Path: "/admin/v1/scim/v2/Groups", Public: true, Handler: s.handleSCIMListGroups},
-		{Method: http.MethodPost, Path: "/admin/v1/scim/v2/Groups", Public: true, Handler: s.handleSCIMCreateGroup},
-		{Method: http.MethodGet, Path: "/admin/v1/scim/v2/Groups/{groupId}", Public: true, Handler: s.handleSCIMGetGroup},
-		{Method: http.MethodPut, Path: "/admin/v1/scim/v2/Groups/{groupId}", Public: true, Handler: s.handleSCIMReplaceGroup},
-		{Method: http.MethodPatch, Path: "/admin/v1/scim/v2/Groups/{groupId}", Public: true, Handler: s.handleSCIMPatchGroup},
-		{Method: http.MethodDelete, Path: "/admin/v1/scim/v2/Groups/{groupId}", Public: true, Handler: s.handleSCIMDeleteGroup},
 		{Method: http.MethodGet, Path: "/admin/v1/wif/trust-policies", Action: rbac.ActionWIFPolicyRead, Handler: s.handleListWIFPolicies},
 		{Method: http.MethodPost, Path: "/admin/v1/wif/trust-policies", Action: rbac.ActionWIFPolicyWrite, Handler: s.handleCreateWIFPolicy},
 		{Method: http.MethodGet, Path: "/admin/v1/wif/trust-policies/{policyId}", Action: rbac.ActionWIFPolicyRead, Handler: s.handleGetWIFPolicy},
 		{Method: http.MethodPatch, Path: "/admin/v1/wif/trust-policies/{policyId}", Action: rbac.ActionWIFPolicyWrite, Handler: s.handleUpdateWIFPolicy},
 		{Method: http.MethodDelete, Path: "/admin/v1/wif/trust-policies/{policyId}", Action: rbac.ActionWIFPolicyWrite, Handler: s.handleDeleteWIFPolicy},
-		{Method: http.MethodPost, Path: "/v1/sts/token", Public: true, Handler: s.handleSTSToken},
 		{Method: http.MethodPost, Path: "/admin/v1/policies/validate", Action: rbac.ActionPolicyRead, Handler: s.handleValidatePolicyExpression},
 		{Method: http.MethodGet, Path: "/admin/v1/policies", Action: rbac.ActionPolicyRead, Handler: s.handleListPolicies},
-		{Method: http.MethodGet, Path: "/admin/v1/policies/{policyId}", Action: rbac.ActionPolicyRead, Handler: s.handleGetPolicy},
 		{Method: http.MethodDelete, Path: "/admin/v1/policies/{policyId}", Action: rbac.ActionPolicyProjectWrite, Handler: s.handleDeletePolicyReset},
 
 		// Group B: Organizations, Projects & Environments
@@ -744,6 +706,8 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		{Method: http.MethodPut, Path: "/admin/v1/routes/{routeId}", Action: rbac.ActionRouteWrite, Handler: s.handleUpdateRoute},
 		{Method: http.MethodDelete, Path: "/admin/v1/routes/{routeId}", Action: rbac.ActionRouteWrite, Handler: s.handleDeleteRoute},
 		{Method: http.MethodGet, Path: "/admin/v1/policies/effective", Action: rbac.ActionPolicyRead, Handler: s.handleGetEffectivePolicy},
+		// TP-IMP-0060: after /policies/effective so the literal segment wins over {policyId}.
+		{Method: http.MethodGet, Path: "/admin/v1/policies/{policyId}", Action: rbac.ActionPolicyRead, Handler: s.handleGetPolicy},
 		{Method: http.MethodPut, Path: "/admin/v1/policies/{policyId}", Action: rbac.ActionPolicyProjectWrite, Handler: s.handleUpdatePolicy},
 
 		// Group I: MCP Governance Hub & A2A Federation
@@ -880,6 +844,18 @@ func (s *Server) buildHandler() http.Handler {
 		// cookie CSRF inside handlePlaygroundDispatch.
 		if r.Method == http.MethodPost && strings.TrimSuffix(r.URL.Path, "/") == "/admin/v1/playground/dispatch" {
 			s.handlePlaygroundDispatch(w, r)
+			return
+		}
+
+		// TP-IMP-0060 frozen-target governance (CONTRACT-COMPAT): the
+		// operations below are mandated by DOM-10 (FEAT-061..064) but
+		// absent from the RC9 frozen OpenAPI target, so they intercept
+		// here outside s.routes/OpenAPI parity like the playground
+		// bridge. Admin-session intercepts still run full
+		// authentication + authorization + cookie CSRF inside their
+		// handlers (s.authenticate); SCIM/STS intercepts authenticate
+		// on their own provisioning/workload planes.
+		if s.tryFederationIntercept(w, r) {
 			return
 		}
 

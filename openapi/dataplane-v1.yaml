@@ -1436,3 +1436,57 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /v1/sts/token:
+    post:
+      tags: [WorkloadIdentity]
+      operationId: exchangeWorkloadToken
+      summary: RFC 8693 token exchange for inbound WIF; issues short-lived wst_tp_* bearer (FEAT-064)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                grant_type: { type: string }
+                subject_token: { type: string }
+                audience: { type: string }
+                ttl_ms: { type: integer, format: int64 }
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              properties:
+                grant_type: { type: string }
+                subject_token: { type: string }
+                audience: { type: string }
+                ttl_ms: { type: integer, format: int64 }
+      responses:
+        "200":
+          description: wst_tp_* token issued
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  access_token: { type: string }
+                  issued_token_type: { type: string }
+                  token_type: { type: string }
+                  expires_in: { type: integer, format: int64 }
+                  policy_id: { type: string }
+                  org_id: { type: string }
+                  project_id: { type: string }
+                  env_id: { type: string }
+                  subject: { type: string }
+                  planes: { type: array, items: { type: string } }
+                  virtual_key_id: { type: string }
+        "401":
+          description: invalid_workload_token
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "422":
+          description: unpinned_public_issuer_claim / allowed_planes_required
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }

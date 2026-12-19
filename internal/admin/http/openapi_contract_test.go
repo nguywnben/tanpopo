@@ -470,11 +470,17 @@ func TestOpenAPIRouteAndPayloadConformancePart2(t *testing.T) {
 	// (111 -> 116); Part1 enforces exact bidirectional set equality
 	// TP-IMP-0059 adds the 35 FEAT-060/065/066/067 IAM-core operations
 	// (116 -> 150) promoted from the frozen target contract. GET /roles was dropped: absent from the frozen target (validator CONTRACT-COMPAT), the console roles picker uses the canonical 6-role catalogue from the DOM-10 spec.
+	// TP-IMP-0060 adds 20 FEAT-061..064 operations (150 -> 170) present in
+	// the frozen target (IdP CRUD 5, SAML login/acs/metadata 3, SCIM
+	// tokens 3, WIF policies 5, policy validate/list/get/reset 4).
+	// SCIM v2, STS, tenant OIDC login/callback, IdP test, and SCIM rotate
+	// are absent from the frozen target and therefore intercept outside
+	// s.routes (playground-bridge precedent).
 	// with openapi/admin-v1.yaml. The Playground dispatch bridge is an
 	// unlisted internal intercept (see Server.buildHandler): adding it
 	// to the YAML would violate CONTRACT-COMPAT (absent from the RC9
 	// frozen target), so parity intentionally excludes it.
-	const expectedRoutes = 150
+	const expectedRoutes = 170
 	if got := len(h.srv.Routes()); got != expectedRoutes {
 		t.Fatalf("expected %d registered Control Plane routes, got %d", expectedRoutes, got)
 	}
