@@ -912,6 +912,8 @@
   "providers.openMarketplace": "Открыть Маркетплейс",
   "providers.packageId": "ID пакета",
   "providers.probeFailed": "Проверка подключения не удалась.",
+  "providers.probeError.UPSTREAM_ERROR": "Поставщик вернул непредвиденную ошибку. Проверьте конечную точку и попробуйте снова.",
+  "providers.probeError.MTLS_CLIENT_CERT_MISMATCH": "Привязанный секрет является клиентским сертификатом mTLS, но подключение не использует handshake mTLS. Привяжите его к слоту handshake mTLS.",
   "providers.probeStepsLabel": "Этапы проверки подключения",
   "providers.probeStepReachability": "Проверка доступности",
   "providers.probeStepCredentials": "Проверка учётных данных",

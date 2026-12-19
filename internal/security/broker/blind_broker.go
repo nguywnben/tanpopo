@@ -250,8 +250,14 @@ type Config struct {
 	// When nil but AmbientTokenSource is set, an exchanger is constructed.
 	WorkloadIdentityExchanger *WorkloadIdentityExchanger
 	// AmbientTokenSource yields the ambient workload OIDC JWT for federation
-	// exchanges. Required for WORKLOAD_IDENTITY dispatch; nil fails closed.
+	// exchanges. Required for WORKLOAD_IDENTITY dispatch when no
+	// AmbientTokenFilePath is set; nil (with no file) fails closed.
 	AmbientTokenSource AmbientOIDCTokenSource
+	// AmbientTokenFilePath optionally points at the ambient workload token
+	// file read through the guarded reader (absolute path, operator roots,
+	// regular-file and size checks). Takes precedence over
+	// AmbientTokenSource when set.
+	AmbientTokenFilePath string
 	// WorkloadIdentityTokenRoots are the operator-managed STS token roots the
 	// exchanger must honor (for example sts.amazonaws.com root CAs / GCP STS
 	// audience roots). Empty fails closed for federation modes that require
@@ -329,6 +335,7 @@ type BlindHostCredentialBroker struct {
 	pool                      map[poolKey]*poolEntry
 	workloadExchanger         *WorkloadIdentityExchanger
 	ambientTokenSource        AmbientOIDCTokenSource
+	ambientTokenFilePath      string
 	wiTokenRoots              []string
 	entraEndpoint             string
 }
@@ -371,7 +378,7 @@ func NewBlindBroker(cfg Config) (*BlindHostCredentialBroker, error) {
 		defTimeout = maxTimeout
 	}
 	wiExchanger := cfg.WorkloadIdentityExchanger
-	if wiExchanger == nil && cfg.AmbientTokenSource != nil {
+	if wiExchanger == nil && (cfg.AmbientTokenSource != nil || cfg.AmbientTokenFilePath != "") {
 		wiExchanger = NewWorkloadIdentityExchanger(func() time.Time {
 			return time.UnixMilli(nowFn()).UTC()
 		})
@@ -397,6 +404,7 @@ func NewBlindBroker(cfg Config) (*BlindHostCredentialBroker, error) {
 		pool:                      make(map[poolKey]*poolEntry),
 		workloadExchanger:         wiExchanger,
 		ambientTokenSource:        cfg.AmbientTokenSource,
+		ambientTokenFilePath:      cfg.AmbientTokenFilePath,
 		wiTokenRoots:              append([]string(nil), cfg.WorkloadIdentityTokenRoots...),
 		entraEndpoint:             cfg.EntraTokenEndpoint,
 	}, nil

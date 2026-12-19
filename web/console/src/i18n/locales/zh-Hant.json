@@ -912,6 +912,8 @@
   "providers.openMarketplace": "開啟市集",
   "providers.packageId": "套件 ID",
   "providers.probeFailed": "連線探測失敗。",
+  "providers.probeError.UPSTREAM_ERROR": "供應商傳回非預期的錯誤。請檢查端點後重試。",
+  "providers.probeError.MTLS_CLIENT_CERT_MISMATCH": "綁定的機密是 mTLS 用戶端憑證，但此連線未使用 mTLS 握手。請將其重新綁定到 mTLS 握手插槽。",
   "providers.probeStepsLabel": "連線探測階段",
   "providers.probeStepReachability": "可達性檢查",
   "providers.probeStepCredentials": "憑證探測",

@@ -290,13 +290,14 @@ func validateConnectionConfigOnWrite(authMode, cfgJSON string) error {
 		if roleErr != nil {
 			return roleErr
 		}
+		// O2: WORKLOAD_IDENTITY connections must declare an explicit
+		// federation mode; dispatch never guesses from the adapter slug.
+		if resolvedMode == AuthModeWorkloadIdentity && wi.Mode == "" {
+			return fmt.Errorf("%w: WORKLOAD_IDENTITY requires workload_identity_mode", port.ErrInvalidInput)
+		}
 		// L-3: Entra tenant/client/scope formats whenever federation fields
 		// are present; endpoint overrides pinned/rejected.
 		if strings.EqualFold(wi.Mode, "AZURE_ENTRA_ID") || wi.TenantID != "" || wi.ClientID != "" {
-			if wi.Mode == "" {
-				// Fields present without an explicit mode: infer Entra only
-				// when tenant/client are present, and validate formats.
-			}
 			if wi.TenantID != "" && !broker.ValidateEntraTenantID(wi.TenantID) {
 				return fmt.Errorf("%w: tenant_id must be an Entra GUID or domain tenant", port.ErrInvalidInput)
 			}

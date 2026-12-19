@@ -288,6 +288,9 @@ func TestTPIMP0061AmbientWIFUpdateTransitionPoC(t *testing.T) {
 // M-3: upstream-controlled probe failure codes collapse to the closed enum.
 func TestTPIMP0061ProbeFailureCodeClosedEnum(t *testing.T) {
 	t.Parallel()
+	if got := canonicalProbeFailureCode("mtls_injection_mismatch"); got != "MTLS_CLIENT_CERT_MISMATCH" {
+		t.Fatalf("mtls mismatch must surface explicitly, got %q", got)
+	}
 	if got := canonicalProbeFailureCode("upstream_auth_failed"); got != "AUTH_INVALID_401" {
 		t.Fatalf("auth mapping lost: %q", got)
 	}

@@ -668,3 +668,63 @@ func TestTPIMP0061PrefixAffinityPlaceholderRemovedWithoutPrefix(t *testing.T) {
 		t.Fatalf("placeholder affinity header must be removed when no prefix exists, saw=%v value=%q", sawHash, gotHash)
 	}
 }
+
+// N-3: WI cache is fenced by tenant/client/role/audience — same BindingID
+// with a different tenant must not collide with the cached entry.
+func TestTPIMP0061WorkloadCacheKeyIncludesBindingFacets(t *testing.T) {
+	ctx := context.Background()
+	var hits int32
+	mockEntra := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&hits, 1)
+		if err := r.ParseForm(); err != nil {
+			http.Error(w, "bad form", http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(fmt.Sprintf(`{"access_token":"tok-%s","expires_in":3600,"token_type":"Bearer"}`, r.Form.Get("client_id"))))
+	}))
+	defer mockEntra.Close()
+	u, _ := url.Parse(mockEntra.URL)
+	t.Setenv(EnvEntraAllowedTokenEndpoints, mockEntra.URL+"/token")
+	localPol := &egress.Policy{
+		AllowedHosts: []string{u.Host}, AllowPrivateIP: true,
+		AllowedCIDRs: []string{"127.0.0.0/8"}, RequireTLS: false,
+	}
+	now := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+	exchanger := NewWorkloadIdentityExchanger(func() time.Time { return now })
+	defer exchanger.Close()
+	mkBinding := func(clientID string) WorkloadIdentityBinding {
+		return WorkloadIdentityBinding{
+			BindingID: "wif-shared", OrgID: "org_1", Mode: WorkloadIdentityAzureEntraID,
+			AllowedHosts: []string{"tanpopo-resource.services.ai.azure.com"},
+			TokenSource: func(context.Context) ([]byte, error) {
+				return []byte("ambient-jwt"), nil
+			},
+			TenantID:     "11111111-2222-3333-4444-555555555555",
+			ClientID:     clientID,
+			STSEndpoint:  mockEntra.URL + "/token",
+			EgressPolicy: localPol,
+		}
+	}
+	c1, err := exchanger.ExchangeHostCredentials(ctx, mkBinding("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"), "tanpopo-resource.services.ai.azure.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c2, err := exchanger.ExchangeHostCredentials(ctx, mkBinding("bbbbbbbb-cccc-dddd-eeee-ffffffffffff"), "tanpopo-resource.services.ai.azure.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(c1.BearerToken) == string(c2.BearerToken) {
+		t.Fatalf("cache collision across client facet: both got %q", c1.BearerToken)
+	}
+	if got := atomic.LoadInt32(&hits); got != 2 {
+		t.Fatalf("expected 2 token calls (no cross-binding cache hit), got %d", got)
+	}
+	// Same binding facets again hits cache.
+	if _, err := exchanger.ExchangeHostCredentials(ctx, mkBinding("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"), "tanpopo-resource.services.ai.azure.com"); err != nil {
+		t.Fatal(err)
+	}
+	if got := atomic.LoadInt32(&hits); got != 2 {
+		t.Fatalf("expected cached third call to stay at 2 hits, got %d", got)
+	}
+}

@@ -912,6 +912,8 @@
   "providers.openMarketplace": "Apri Marketplace",
   "providers.packageId": "ID pacchetto",
   "providers.probeFailed": "Verifica connessione non riuscita.",
+  "providers.probeError.UPSTREAM_ERROR": "Il provider ha restituito un errore imprevisto. Controlla l’endpoint e riprova.",
+  "providers.probeError.MTLS_CLIENT_CERT_MISMATCH": "Il segreto associato è un certificato client mTLS, ma la connessione non usa un handshake mTLS. Riassocialo a uno slot handshake mTLS.",
   "providers.probeStepsLabel": "Fasi del test di connessione",
   "providers.probeStepReachability": "Controllo di raggiungibilità",
   "providers.probeStepCredentials": "Test delle credenziali",

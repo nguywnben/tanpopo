@@ -912,6 +912,8 @@
   "providers.openMarketplace": "Marktplatz öffnen",
   "providers.packageId": "Paket-ID",
   "providers.probeFailed": "Verbindungstest fehlgeschlagen.",
+  "providers.probeError.UPSTREAM_ERROR": "Der Anbieter hat einen unerwarteten Fehler zurückgegeben. Prüfen Sie den Endpunkt und versuchen Sie es erneut.",
+  "providers.probeError.MTLS_CLIENT_CERT_MISMATCH": "Das gebundene Secret ist ein mTLS-Clientzertifikat, die Verbindung nutzt jedoch keinen mTLS-Handshake. Binden Sie es an einen mTLS-Handshake-Slot.",
   "providers.probeStepsLabel": "Phasen des Verbindungstests",
   "providers.probeStepReachability": "Erreichbarkeitsprüfung",
   "providers.probeStepCredentials": "Anmeldeinformations-Test",

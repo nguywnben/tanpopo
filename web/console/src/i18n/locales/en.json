@@ -912,6 +912,8 @@
   "providers.openMarketplace": "Open Marketplace",
   "providers.packageId": "Package ID",
   "providers.probeFailed": "Connection probe failed.",
+  "providers.probeError.UPSTREAM_ERROR": "The provider returned an unexpected error. Check the endpoint and try again.",
+  "providers.probeError.MTLS_CLIENT_CERT_MISMATCH": "The bound secret is an mTLS client certificate but the connection does not use an mTLS handshake. Rebind it to an mTLS handshake slot.",
   "providers.probeStepsLabel": "Connection probe phases",
   "providers.probeStepReachability": "Reachability check",
   "providers.probeStepCredentials": "Credential probe",

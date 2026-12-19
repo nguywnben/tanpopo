@@ -912,6 +912,8 @@
   "providers.openMarketplace": "マーケットプレイスを開く",
   "providers.packageId": "パッケージ ID",
   "providers.probeFailed": "接続プローブに失敗しました。",
+  "providers.probeError.UPSTREAM_ERROR": "プロバイダーが予期しないエラーを返しました。エンドポイントを確認して再試行してください。",
+  "providers.probeError.MTLS_CLIENT_CERT_MISMATCH": "バインドされたシークレットは mTLS クライアント証明書ですが、接続は mTLS ハンドシェイクを使用していません。mTLS ハンドシェイクスロットに再バインドしてください。",
   "providers.probeStepsLabel": "接続プローブのフェーズ",
   "providers.probeStepReachability": "到達性チェック",
   "providers.probeStepCredentials": "資格情報プローブ",

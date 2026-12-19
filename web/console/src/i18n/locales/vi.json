@@ -912,6 +912,8 @@
   "providers.openMarketplace": "Mở Kho tiện ích",
   "providers.packageId": "Mã gói",
   "providers.probeFailed": "Kiểm tra kết nối thất bại.",
+  "providers.probeError.UPSTREAM_ERROR": "Nhà cung cấp trả về lỗi không mong đợi. Kiểm tra điểm cuối và thử lại.",
+  "providers.probeError.MTLS_CLIENT_CERT_MISMATCH": "Bí mật đã liên kết là chứng chỉ máy khách mTLS, nhưng kết nối không dùng bắt tay mTLS. Hãy liên kết lại với khe bắt tay mTLS.",
   "providers.probeStepsLabel": "Các giai đoạn thăm dò kết nối",
   "providers.probeStepReachability": "Kiểm tra khả năng tiếp cận",
   "providers.probeStepCredentials": "Thăm dò thông tin đăng nhập",

@@ -912,6 +912,8 @@
   "providers.openMarketplace": "打开应用市场",
   "providers.packageId": "包 ID",
   "providers.probeFailed": "连接探测失败。",
+  "providers.probeError.UPSTREAM_ERROR": "提供商返回了意外错误。请检查端点后重试。",
+  "providers.probeError.MTLS_CLIENT_CERT_MISMATCH": "绑定的机密是 mTLS 客户端证书，但此连接未使用 mTLS 握手。请将其重新绑定到 mTLS 握手槽位。",
   "providers.probeStepsLabel": "连接探测阶段",
   "providers.probeStepReachability": "可达性检查",
   "providers.probeStepCredentials": "凭据探测",

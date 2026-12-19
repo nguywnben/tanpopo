@@ -912,6 +912,8 @@
   "providers.openMarketplace": "Pazar Yerini Aç",
   "providers.packageId": "Paket ID",
   "providers.probeFailed": "Bağlantı sınaması başarısız oldu.",
+  "providers.probeError.UPSTREAM_ERROR": "Sağlayıcı beklenmeyen bir hata döndürdü. Uç noktayı denetleyin ve tekrar deneyin.",
+  "providers.probeError.MTLS_CLIENT_CERT_MISMATCH": "Bağlı gizli ana bir mTLS istemci sertifikasıdır ancak bağlantı mTLS el sıkışması kullanmıyor. Bir mTLS el sıkışma yuvasına yeniden bağlayın.",
   "providers.probeStepsLabel": "Bağlantı probu aşamaları",
   "providers.probeStepReachability": "Erişilebilirlik denetimi",
   "providers.probeStepCredentials": "Kimlik bilgisi probu",

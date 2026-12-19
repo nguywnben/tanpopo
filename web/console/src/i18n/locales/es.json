@@ -912,6 +912,8 @@
   "providers.openMarketplace": "Abrir Marketplace",
   "providers.packageId": "ID del paquete",
   "providers.probeFailed": "Error en la sonda de conexión.",
+  "providers.probeError.UPSTREAM_ERROR": "El proveedor devolvió un error inesperado. Compruebe el endpoint y vuelva a intentarlo.",
+  "providers.probeError.MTLS_CLIENT_CERT_MISMATCH": "El secreto vinculado es un certificado de cliente mTLS, pero la conexión no usa un handshake mTLS. Vincúlelo a un slot de handshake mTLS.",
   "providers.probeStepsLabel": "Fases de la prueba de conexión",
   "providers.probeStepReachability": "Comprobación de accesibilidad",
   "providers.probeStepCredentials": "Prueba de credenciales",

@@ -912,6 +912,8 @@
   "providers.openMarketplace": "เปิดตลาดส่วนขยาย",
   "providers.packageId": "รหัสแพ็กเกจ",
   "providers.probeFailed": "ทดสอบการเชื่อมต่อล้มเหลว",
+  "providers.probeError.UPSTREAM_ERROR": "ผู้ให้บริการส่งข้อผิดพลาดที่ไม่คาดคิดกลับมา ตรวจสอบปลายทางแล้วลองอีกครั้ง",
+  "providers.probeError.MTLS_CLIENT_CERT_MISMATCH": "ข้อมูลลับที่ผูกไว้เป็นใบรับรองไคลเอนต์ mTLS แต่การเชื่อมต่อไม่ได้ใช้การจับมือ mTLS โปรดผูกใหม่กับสล็อตจับมือ mTLS",
   "providers.probeStepsLabel": "ระยะการตรวจสอบการเชื่อมต่อ",
   "providers.probeStepReachability": "การตรวจสอบการเข้าถึง",
   "providers.probeStepCredentials": "การตรวจสอบข้อมูลประจำตัว",

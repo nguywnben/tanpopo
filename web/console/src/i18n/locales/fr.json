@@ -912,6 +912,8 @@
   "providers.openMarketplace": "Ouvrir la Marketplace",
   "providers.packageId": "ID du paquet",
   "providers.probeFailed": "Échec de la sonde de connexion.",
+  "providers.probeError.UPSTREAM_ERROR": "Le fournisseur a renvoyé une erreur inattendue. Vérifiez le point de terminaison et réessayez.",
+  "providers.probeError.MTLS_CLIENT_CERT_MISMATCH": "Le secret lié est un certificat client mTLS, mais la connexion n’utilise pas de négociation mTLS. Liez-le à un emplacement de négociation mTLS.",
   "providers.probeStepsLabel": "Phases du test de connexion",
   "providers.probeStepReachability": "Vérification d’accessibilité",
   "providers.probeStepCredentials": "Test des identifiants",

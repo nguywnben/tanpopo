@@ -99,6 +99,10 @@ func canonicalProbeFailureCode(raw string) string {
 	}
 	lower := strings.ToLower(code)
 	switch {
+	case lower == "mtls_injection_mismatch":
+		// Exact-match first (QA note): the tls substring branch below must
+		// not collapse the explicit mTLS mismatch reason.
+		return "MTLS_CLIENT_CERT_MISMATCH"
 	case strings.Contains(lower, "auth") || strings.Contains(lower, "401") || strings.Contains(lower, "403"):
 		return "AUTH_INVALID_401"
 	case strings.Contains(lower, "rate") || strings.Contains(lower, "429"):

@@ -912,6 +912,8 @@
   "providers.openMarketplace": "Buka Marketplace",
   "providers.packageId": "ID Paket",
   "providers.probeFailed": "Uji koneksi gagal.",
+  "providers.probeError.UPSTREAM_ERROR": "Penyedia mengembalikan kesalahan tak terduga. Periksa endpoint dan coba lagi.",
+  "providers.probeError.MTLS_CLIENT_CERT_MISMATCH": "Secret yang terikat adalah sertifikat klien mTLS, tetapi koneksi tidak menggunakan handshake mTLS. Ikat ulang ke slot handshake mTLS.",
   "providers.probeStepsLabel": "Tahap pengujian koneksi",
   "providers.probeStepReachability": "Pemeriksaan jangkauan",
   "providers.probeStepCredentials": "Pengujian kredensial",

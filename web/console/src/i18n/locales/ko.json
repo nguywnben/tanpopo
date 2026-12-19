@@ -912,6 +912,8 @@
   "providers.openMarketplace": "마켓플레이스 열기",
   "providers.packageId": "패키지 ID",
   "providers.probeFailed": "연결 프로브에 실패했습니다.",
+  "providers.probeError.UPSTREAM_ERROR": "공급자가 예기치 않은 오류를 반환했습니다. 엔드포인트를 확인하고 다시 시도하세요.",
+  "providers.probeError.MTLS_CLIENT_CERT_MISMATCH": "바인딩된 비밀은 mTLS 클라이언트 인증서이지만 연결은 mTLS 핸드셰이크를 사용하지 않습니다. mTLS 핸드셰이크 슬롯에 다시 바인딩하세요.",
   "providers.probeStepsLabel": "연결 프로브 단계",
   "providers.probeStepReachability": "도달 가능성 검사",
   "providers.probeStepCredentials": "자격 증명 프로브",

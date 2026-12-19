@@ -6,6 +6,8 @@ package broker
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/xml"
 	"errors"
@@ -169,7 +171,16 @@ func (w *WorkloadIdentityExchanger) ExchangeHostCredentials(ctx context.Context,
 	if binding.RoleARN != "" && !AmbientRoleAllowlisted(binding.RoleARN) {
 		return nil, fmt.Errorf("%w: role binding is not on the operator allowlist", ErrAmbientWIFNotAllowlisted)
 	}
-	cacheKey := string(binding.Mode) + "|" + strings.TrimSpace(binding.OrgID) + "|" + strings.TrimSpace(binding.BindingID) + "|" + strings.ToLower(strings.TrimSpace(targetHost))
+	// N-3: fence the cache by a hash of tenant, client, role, and audience
+	// so direct exchanger callers sharing a BindingID cannot collide across
+	// distinct federation bindings.
+	bindingHash := sha256.Sum256([]byte(strings.Join([]string{
+		strings.TrimSpace(binding.TenantID),
+		strings.TrimSpace(binding.ClientID),
+		strings.TrimSpace(binding.RoleARN),
+		strings.TrimSpace(binding.Audience),
+	}, "\x00")))
+	cacheKey := string(binding.Mode) + "|" + strings.TrimSpace(binding.OrgID) + "|" + strings.TrimSpace(binding.BindingID) + "|" + strings.ToLower(strings.TrimSpace(targetHost)) + "|" + hex.EncodeToString(bindingHash[:])
 	now := w.now()
 
 	w.mu.Lock()

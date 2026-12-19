@@ -44,7 +44,7 @@ func workloadIdentityModeForSlot(slot *ResolvedSlot) WorkloadIdentityMode {
 // ErrWorkloadIdentityNotWired so operators cannot mistake a long-lived
 // stored token for federation.
 func (b *BlindHostCredentialBroker) injectWorkloadIdentityCredential(ctx context.Context, req EgressRequest, gated *http.Request, item brokerSlotPlan, parsedURL *url.URL, scrubber *secretScrubber) error {
-	if b.workloadExchanger == nil || b.ambientTokenSource == nil {
+	if b.workloadExchanger == nil || (b.ambientTokenSource == nil && b.ambientTokenFilePath == "") {
 		b.recordAudit(ctx, req, "broker.workload_identity_not_wired", map[string]any{
 			"slot_name":   item.inj.SecretSlotName,
 			"target_host": parsedURL.Host,
@@ -58,7 +58,13 @@ func (b *BlindHostCredentialBroker) injectWorkloadIdentityCredential(ctx context
 	}
 	mode := workloadIdentityModeForSlot(item.slot)
 	var exchangePolicy *egressinternal.Policy
-	if b.entraEndpoint != "" {
+	entraEndpoint := ""
+	// N-1: the Entra endpoint override and its loopback-allowing exchange
+	// policy apply to AZURE_ENTRA_ID only. AWS/GCP exchanges always use
+	// their pinned defaults and can never present credentials to an
+	// operator-configured Entra URL.
+	if mode == WorkloadIdentityAzureEntraID && b.entraEndpoint != "" {
+		entraEndpoint = b.entraEndpoint
 		if eu, perr := url.Parse(b.entraEndpoint); perr == nil && eu.Host != "" {
 			// Operator-configured deployment endpoint (allowlist-enforced at
 			// exchange time); mirror its scheme/host in the exchange policy.
@@ -75,9 +81,8 @@ func (b *BlindHostCredentialBroker) injectWorkloadIdentityCredential(ctx context
 		OrgID:             req.OrgID,
 		Mode:              mode,
 		AllowedHosts:      item.slot.AllowedHosts,
-		TokenSource:       b.ambientTokenSource,
 		RoleARN:           item.slot.RoleARN,
-		STSEndpoint:       b.entraEndpoint,
+		STSEndpoint:       entraEndpoint,
 		Audience:          item.slot.TokenAudience,
 		Scopes:            append([]string(nil), item.slot.Scopes...),
 		AllowedTokenRoots: append([]string(nil), b.wiTokenRoots...),
@@ -85,6 +90,14 @@ func (b *BlindHostCredentialBroker) injectWorkloadIdentityCredential(ctx context
 		ClientID:          item.slot.ClientID,
 		EgressPolicy:      exchangePolicy,
 		HostResolver:      b.hostResolver,
+	}
+	// N-2: production file-backed ambient tokens go through the guarded
+	// reader (roots + symlink + size checks in readAmbientOIDCToken) via
+	// TokenFilePath; a func TokenSource is used only when no file is set.
+	if b.ambientTokenFilePath != "" {
+		binding.TokenFilePath = b.ambientTokenFilePath
+	} else {
+		binding.TokenSource = b.ambientTokenSource
 	}
 	creds, err := b.workloadExchanger.ExchangeHostCredentials(ctx, binding, parsedURL.Hostname())
 	if err != nil {
