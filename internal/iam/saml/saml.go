@@ -49,7 +49,8 @@ type Config struct {
 }
 
 type pendingState struct {
-	expiresAt time.Time
+	expiresAt  time.Time
+	relayState string
 }
 
 // Service is a SAML SP for one federation.
@@ -91,26 +92,29 @@ func randomHexID(prefix string) (string, error) {
 	return prefix + hex.EncodeToString(b), nil
 }
 
-// BeginAuthn creates a single-use InResponseTo state + RelayState and
-// returns the IdP redirect URL. The caller sets the
-// __Host-tanpopo_saml_state cookie to the returned RelayState.
-func (s *Service) BeginAuthn() (redirectURL, relayState string, err error) {
+// BeginAuthn creates a single-use pending login keyed by the AuthnRequest
+// ID (the value a conforming IdP echoes in SubjectConfirmationData
+// InResponseTo) plus a separate RelayState cookie correlation value.
+// The caller sets the __Host-tanpopo_saml_state cookie to the returned
+// RelayState; the request ID never leaves this service except inside the
+// AuthnRequest XML itself.
+func (s *Service) BeginAuthn() (redirectURL, requestID, relayState string, err error) {
 	id, err := randomHexID("_")
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	relayState, err = randomHexID("")
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	now := s.now()
 	s.stateMu.Lock()
 	s.purgeStatesLocked(now)
 	if len(s.states) >= maxPendingStates {
 		s.stateMu.Unlock()
-		return "", "", invalidf("too many concurrent SAML login attempts")
+		return "", "", "", invalidf("too many concurrent SAML login attempts")
 	}
-	s.states[relayState] = pendingState{expiresAt: now.Add(s.cfg.StateTTL)}
+	s.states[id] = pendingState{expiresAt: now.Add(s.cfg.StateTTL), relayState: relayState}
 	s.stateMu.Unlock()
 
 	req := fmt.Sprintf(
@@ -125,17 +129,17 @@ func (s *Service) BeginAuthn() (redirectURL, relayState string, err error) {
 		nameIDEmailFormat)
 	compressed, err := deflateXML([]byte(req))
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	u, err := url.Parse(s.cfg.SSOURL)
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	q := u.Query()
 	q.Set("SAMLRequest", base64.StdEncoding.EncodeToString(compressed))
 	q.Set("RelayState", relayState)
 	u.RawQuery = q.Encode()
-	return u.String(), relayState, nil
+	return u.String(), id, relayState, nil
 }
 
 func deflateXML(data []byte) ([]byte, error) {
@@ -177,6 +181,21 @@ func (s *Service) consumeState(state string) bool {
 	return !now.After(st.expiresAt)
 }
 
+// peekState returns the pending login for a request ID without consuming
+// it (used to correlate the RelayState cookie before consumption).
+func (s *Service) peekState(requestID string) (pendingState, bool) {
+	if requestID == "" {
+		return pendingState{}, false
+	}
+	s.stateMu.Lock()
+	defer s.stateMu.Unlock()
+	st, ok := s.states[requestID]
+	if !ok || s.now().After(st.expiresAt) {
+		return pendingState{}, false
+	}
+	return st, true
+}
+
 // checkAndMarkReplay records an AssertionID until its expiry. Returns
 // false when the ID was already seen or the cache is saturated.
 func (s *Service) checkAndMarkReplay(assertionID string, expiry time.Time) bool {
@@ -200,30 +219,38 @@ func (s *Service) checkAndMarkReplay(assertionID string, expiry time.Time) bool 
 	return true
 }
 
-// VerifyACS verifies a base64 SAMLResponse form value correlated to the
-// single-use RelayState. On success the state is consumed and the
-// AssertionID is recorded in the replay cache.
+// VerifyACS verifies a base64 SAMLResponse form value. The response's
+// InResponseTo must equal the AuthnRequest ID of a pending login whose
+// RelayState matches the cookie value presented by the caller. On success
+// the pending login is consumed and the AssertionID is recorded in the
+// replay cache.
 func (s *Service) VerifyACS(samlResponseB64, relayState string) (*Assertion, error) {
 	xmlBytes, err := decodeSAMLFormValue(samlResponseB64)
 	if err != nil {
 		return nil, err
 	}
 	assertion, err := VerifyResponseXML(xmlBytes, VerifyConfig{
-		SPEntityID:           s.cfg.SPEntityID,
-		ACSURL:               s.cfg.ACSURL,
-		IssuerEntityID:       s.cfg.IssuerEntityID,
-		PinnedCerts:          s.cfg.PinnedCerts,
-		ExpectedInResponseTo: relayState,
-		GroupsClaimNames:     s.cfg.GroupsClaimNames,
-		Now:                  s.now,
+		SPEntityID:       s.cfg.SPEntityID,
+		ACSURL:           s.cfg.ACSURL,
+		IssuerEntityID:   s.cfg.IssuerEntityID,
+		PinnedCerts:      s.cfg.PinnedCerts,
+		GroupsClaimNames: s.cfg.GroupsClaimNames,
+		Now:              s.now,
 	})
 	if err != nil {
 		return nil, err
 	}
-	if assertion.InResponseTo == "" || assertion.InResponseTo != relayState {
-		return nil, invalidf("InResponseTo does not match login state")
+	if assertion.InResponseTo == "" {
+		return nil, invalidf("missing InResponseTo login correlation")
 	}
-	if !s.consumeState(relayState) {
+	pending, ok := s.peekState(assertion.InResponseTo)
+	if !ok {
+		return nil, invalidf("login state unknown, expired, or already consumed")
+	}
+	if pending.relayState != relayState {
+		return nil, invalidf("RelayState does not match login state")
+	}
+	if !s.consumeState(assertion.InResponseTo) {
 		return nil, invalidf("login state unknown, expired, or already consumed")
 	}
 	if !s.checkAndMarkReplay(assertion.AssertionID, assertion.NotOnOrAfter) {

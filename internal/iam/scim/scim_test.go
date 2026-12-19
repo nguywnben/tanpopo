@@ -279,3 +279,90 @@ func TestSCIMTokensLifecycle(t *testing.T) {
 		t.Fatalf("rotated token rejected: %v", err)
 	}
 }
+
+// TestSCIMReconcilePreservesManualBindings: sync-owned (srb_) bindings are
+// stripped on group removal, but manually granted bindings — including a
+// manual OPERATOR binding whose key sits in a ceiling-rejected mapping —
+// are never deleted by reconcile.
+func TestSCIMReconcilePreservesManualBindings(t *testing.T) {
+	ctx, st, svc, orgID, _, _ := setup(t)
+	db := st.RawDB()
+	insertFederation(t, ctx, db, orgID, `[{"group":"eng","scope_type":"ORG","scope_id":"`+orgID+`","role_name":"DEVELOPER"},{"group":"eng","scope_type":"INSTANCE","scope_id":"","role_name":"OPERATOR"}]`)
+	user, err := svc.CreateUser(ctx, orgID, scim.UserInput{
+		UserName: "max@example.com", ExternalID: "okta-max",
+		Emails: []scim.SCIMEmail{{Value: "max@example.com", Type: "work", Primary: true}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UnixMilli()
+	for _, b := range []struct{ id, scopeType, scopeID, role string }{
+		{"manual_dev", "ORG", orgID, "DEVELOPER"},
+		{"manual_op", "INSTANCE", "", "OPERATOR"},
+	} {
+		if _, err := db.ExecContext(ctx, `INSERT INTO role_bindings (id, org_id, org_key, scope_kind, principal_id, scope_type, scope_id, role_name, version, created_at_ms) VALUES (?, ?, ?, 'TENANT', ?, ?, ?, ?, 1, ?)`,
+			b.id, orgID, orgID, user.ID, b.scopeType, b.scopeID, b.role, now); err != nil {
+			t.Fatalf("insert manual binding %s: %v", b.id, err)
+		}
+	}
+	group, err := svc.CreateGroup(ctx, orgID, scim.GroupInput{DisplayName: "eng", Members: []string{user.ID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.ReplaceGroupMembers(ctx, orgID, group.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	var dev, op, manualDev, manualOp int
+	_ = db.QueryRowContext(ctx, `SELECT COUNT(*) FROM role_bindings WHERE principal_id = ? AND role_name = 'DEVELOPER'`, user.ID).Scan(&dev)
+	_ = db.QueryRowContext(ctx, `SELECT COUNT(*) FROM role_bindings WHERE principal_id = ? AND role_name = 'OPERATOR'`, user.ID).Scan(&op)
+	_ = db.QueryRowContext(ctx, `SELECT COUNT(*) FROM role_bindings WHERE principal_id = ? AND id = 'manual_dev'`, user.ID).Scan(&manualDev)
+	_ = db.QueryRowContext(ctx, `SELECT COUNT(*) FROM role_bindings WHERE principal_id = ? AND id = 'manual_op'`, user.ID).Scan(&manualOp)
+	if manualDev != 1 || manualOp != 1 {
+		t.Fatalf("manual bindings stripped by reconcile: manual_dev=%d manual_op=%d, want 1/1", manualDev, manualOp)
+	}
+	if dev != 1 {
+		t.Fatalf("DEVELOPER bindings = %d, want 1 (manual only; srb_ stripped)", dev)
+	}
+	if op != 1 {
+		t.Fatalf("OPERATOR bindings = %d, want 1 (manual only)", op)
+	}
+}
+
+// TestSCIMMutationGuards: SCIM cannot mutate SSO principals, and cannot
+// reactivate admin-suspended principals.
+func TestSCIMMutationGuards(t *testing.T) {
+	ctx, st, svc, orgID, _, _ := setup(t)
+	db := st.RawDB()
+	now := time.Now().UnixMilli()
+	if _, err := db.ExecContext(ctx, `INSERT INTO principals (id, org_id, org_key, scope_kind, kind, email_or_sub, display_name, oidc_issuer, status, version, created_at_ms, updated_at_ms) VALUES ('prn_sso1', ?, ?, 'TENANT', 'HUMAN_OIDC', 'sso@example.com', 'SSO User', 'https://idp.example.com', 'ACTIVE', 1, ?, ?)`,
+		orgID, orgID, now, now); err != nil {
+		t.Fatalf("insert SSO principal: %v", err)
+	}
+	if _, err := svc.UpdateUser(ctx, orgID, "prn_sso1", scim.UserInput{UserName: "hijack@example.com"}); !errors.Is(err, scim.ErrForbidden) {
+		t.Fatalf("UpdateUser on HUMAN_OIDC err = %v, want ErrForbidden", err)
+	}
+	if _, err := svc.SetUserActive(ctx, orgID, "prn_sso1", false); !errors.Is(err, scim.ErrForbidden) {
+		t.Fatalf("SetUserActive on HUMAN_OIDC err = %v, want ErrForbidden", err)
+	}
+	if _, err := svc.DeprovisionUser(ctx, orgID, "prn_sso1"); !errors.Is(err, scim.ErrForbidden) {
+		t.Fatalf("DeprovisionUser on HUMAN_OIDC err = %v, want ErrForbidden", err)
+	}
+	// Admin-suspended SCIM user: reactivation refused.
+	user, err := svc.CreateUser(ctx, orgID, scim.UserInput{
+		UserName: "sam@example.com", ExternalID: "okta-sam",
+		Emails: []scim.SCIMEmail{{Value: "sam@example.com", Type: "work", Primary: true}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE principals SET status = 'SUSPENDED' WHERE id = ?`, user.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SetUserActive(ctx, orgID, user.ID, true); !errors.Is(err, scim.ErrForbidden) {
+		t.Fatalf("reactivate SUSPENDED err = %v, want ErrForbidden", err)
+	}
+	tru := true
+	if _, err := svc.UpdateUser(ctx, orgID, user.ID, scim.UserInput{UserName: "sam@example.com", Active: &tru}); !errors.Is(err, scim.ErrForbidden) {
+		t.Fatalf("UpdateUser reactivate SUSPENDED err = %v, want ErrForbidden", err)
+	}
+}

@@ -43,6 +43,7 @@ import (
 	"github.com/nguywnben/tanpopo/internal/iam/bootstrap"
 	"github.com/nguywnben/tanpopo/internal/iam/rbac"
 	"github.com/nguywnben/tanpopo/internal/iam/vkey"
+	"github.com/nguywnben/tanpopo/internal/iam/wif"
 	"github.com/nguywnben/tanpopo/internal/ingress/a2a"
 	"github.com/nguywnben/tanpopo/internal/ingress/cache"
 	ingresshttp "github.com/nguywnben/tanpopo/internal/ingress/http"
@@ -50,6 +51,7 @@ import (
 	mcphub "github.com/nguywnben/tanpopo/internal/ingress/mcp/hub"
 	"github.com/nguywnben/tanpopo/internal/pkg/i18n"
 	"github.com/nguywnben/tanpopo/internal/pkg/idgen"
+	policyengine "github.com/nguywnben/tanpopo/internal/policy/engine"
 	"github.com/nguywnben/tanpopo/internal/provider/catalog"
 	"github.com/nguywnben/tanpopo/internal/ratelimit"
 	"github.com/nguywnben/tanpopo/internal/security/audit"
@@ -1079,8 +1081,28 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 			}
 			maxNodeStreams = parsedMax
 		}
+		// TP-IMP-0060: data-plane request path enforces the stored ABAC
+		// scope chain (cached loader over the policy store) and live-
+		// verifies wst_tp_* workload tokens against their trust policy.
+		ingressPolicyEval := policyengine.NewEvaluator()
+		var wstVerifier func(ctx context.Context, raw string) (*wif.WSTIdentity, error)
+		if witnessSigner != nil && len(witnessSigner.PrivateKey) == ed25519.PrivateKeySize {
+			abacStore, serr := policyengine.NewStore(policyengine.StoreConfig{DB: db, Audit: auditLog})
+			if serr != nil {
+				cleanup()
+				return nil, nil, nil, fmt.Errorf("initialize ABAC policy store: %w", serr)
+			}
+			ingressPolicyEval = policyengine.NewEvaluatorWithABAC(policyengine.CachedABACLoader(abacStore, 0))
+			wifVerifierSvc, werr := wif.NewService(wif.Config{DB: db, SigningKey: witnessSigner.PrivateKey, Audit: auditLog})
+			if werr != nil {
+				cleanup()
+				return nil, nil, nil, fmt.Errorf("initialize WIF verifier: %w", werr)
+			}
+			wstVerifier = wifVerifierSvc.VerifyWST
+		}
 		dataServer, err = ingresshttp.NewServer(ingresshttp.ServerConfig{
 			Snapshots: snaps, Broker: blindBroker, KillSwitch: killSwitch, PluginsDir: pluginsDir, Audit: auditLog, IdempotencyDB: db,
+			PolicyEvaluator: ingressPolicyEval, WSTVerifier: wstVerifier,
 			ExtensionQuarantine:      installerService.QuarantineInstallation,
 			RateLimiter:              vkRateLimiter,
 			BudgetLedger:             ledgerService,

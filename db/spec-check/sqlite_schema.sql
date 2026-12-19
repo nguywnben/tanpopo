@@ -1,5 +1,5 @@
 -- =============================================================================
--- Tanpopo — Canonical SQLite STRICT Reference Schema (129 tables / 1,776 columns)
+-- Tanpopo — Canonical SQLite STRICT Reference Schema (130 tables / 1,785 columns)
 -- Unit Ref     : TP-IMP-0051 (FND-011 --db-parity fixture; supersedes the TP-IMP-0003
 --                RC9-era 57-table reference). Body extracted verbatim from the frozen
 --                live-verified TEEP-04 target contract
@@ -9,6 +9,8 @@
 --                objective, N-1 compatibility until W4 contraction 0036/0016) instead
 --                of the contract's TASK_STATE_*-only list — identical to the migrated
 --                chain (db/migrations/sqlite/0033) so fixture and migrations agree.
+--                TP-IMP-0060 (DEC-106) adds scim_groups (0037, 8 columns) and
+--                idp_federations.metadata_url (0038) — 130 tables / 1,785 columns.
 -- Ledger       : schema_migrations is runner-managed and intentionally outside this
 --                129-table catalog (parity is over domain tables only).
 -- Dialect      : SQLite 3.37+ STRICT (TEXT/INTEGER/BLOB only, SPEC-RECON-01).
@@ -324,6 +326,7 @@ CREATE TABLE idp_federations (
     version                              INTEGER NOT NULL DEFAULT 1 CHECK (version >= 1),
     created_at_ms                        INTEGER NOT NULL,
     updated_at_ms                        INTEGER NOT NULL,
+    metadata_url                         TEXT CHECK (metadata_url IS NULL OR length(metadata_url) <= 1024),
     PRIMARY KEY (org_id, id),
     UNIQUE (id),
     UNIQUE (org_id, slug),
@@ -3312,3 +3315,23 @@ CREATE INDEX idx_eval_runs_project_state ON eval_runs (org_id, project_id, state
 CREATE INDEX idx_notifications_inbox_org_state ON notifications_inbox (org_id, state, last_seen_at_ms DESC);
 CREATE INDEX idx_config_entity_rev_lookup ON config_entity_revisions (org_id, entity_kind, entity_id, rev_seq DESC);
 CREATE INDEX idx_fleet_spokes_org_state ON fleet_spokes (org_id, state, last_heartbeat_at_ms);
+
+-- =============================================================================
+-- TP-IMP-0060 (DEC-106) — SCIM 2.0 group directory rows (migration 0037).
+-- =============================================================================
+CREATE TABLE scim_groups (
+    id              TEXT NOT NULL CHECK (length(id) <= 40),
+    org_id          TEXT NOT NULL CHECK (length(org_id) <= 40),
+    external_id     TEXT CHECK (external_id IS NULL OR length(external_id) <= 128),
+    display_name    TEXT NOT NULL CHECK (length(display_name) <= 128),
+    members_json    TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(members_json)),
+    version         INTEGER NOT NULL DEFAULT 1 CHECK (version >= 1),
+    created_at_ms   INTEGER NOT NULL,
+    updated_at_ms   INTEGER NOT NULL,
+    PRIMARY KEY (org_id, id),
+    UNIQUE (id),
+    UNIQUE (org_id, display_name),
+    FOREIGN KEY (org_id) REFERENCES organizations(id) ON DELETE CASCADE
+) STRICT;
+
+CREATE INDEX idx_scim_groups_org_external ON scim_groups (org_id, external_id);

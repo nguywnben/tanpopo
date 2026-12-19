@@ -238,3 +238,67 @@ func TestWIFPublicIssuerPinRules(t *testing.T) {
 		t.Fatalf("bare wildcard err = %v, want unpinned", err)
 	}
 }
+
+// TestWIFJWKSStaleWindow pins the stale-while-revalidate remediation: a
+// cached kid older than the 1h fresh window but within 24h is served when
+// the issuer is down; beyond 24h the exchange fails unavailable.
+func TestWIFJWKSStaleWindow(t *testing.T) {
+	issuer := newFakeIssuer(t)
+	ctx := context.Background()
+	cur := time.Now().UTC()
+	st, err := sqlite.Open(ctx, sqlite.Config{DBPath: filepath.Join(t.TempDir(), "wif_swr.db"), NowMs: func() int64 { return cur.UnixMilli() }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	org, err := st.Tenancy().CreateOrganization(ctx, port.CreateOrgParams{Slug: "wif-swr", DisplayName: "SWR"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	proj, err := st.Tenancy().CreateProject(ctx, org.ID, port.CreateProjectParams{Slug: "p1", DisplayName: "P1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	env, err := st.Tenancy().CreateEnvironment(ctx, org.ID, proj.ID, port.CreateEnvironmentParams{Slug: "prod"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, _ := url.Parse(issuer.srv.URL)
+	pol := &egress.Policy{AllowedHosts: []string{u.Host}, AllowPrivateIP: true, AllowedCIDRs: []string{"127.0.0.0/8"}, RequireTLS: false}
+	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc, err := wif.NewService(wif.Config{DB: st.RawDB(), SigningKey: priv, EgressPolicy: pol, Now: func() time.Time { return cur }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.CreatePolicy(ctx, wif.CreatePolicyParams{
+		OrgID: org.ID, ProjectID: proj.ID, EnvID: env.ID, Name: "swr",
+		IssuerURL: issuer.srv.URL, Audience: "tanpopo-data",
+		SubjectPinExpr: "subject:system:serviceaccount:prod:*",
+		AllowedPlanes:  "PROVIDER", MaxTTLms: 900000,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	mkToken := func() string {
+		return issuer.sign(t, map[string]any{
+			"iss": issuer.srv.URL, "sub": "system:serviceaccount:prod:api", "aud": "tanpopo-data",
+			"exp": cur.Add(10 * time.Minute).Unix(), "nbf": cur.Add(-time.Minute).Unix(),
+		})
+	}
+	if _, err := svc.Exchange(ctx, wif.ExchangeRequest{SubjectToken: mkToken(), Audience: "tanpopo-data"}); err != nil {
+		t.Fatalf("prime cache exchange: %v", err)
+	}
+	issuer.broken.Store(true)
+	// Age cache to 2h: past fresh window, within stale window -> served.
+	cur = cur.Add(2 * time.Hour)
+	if _, err := svc.Exchange(ctx, wif.ExchangeRequest{SubjectToken: mkToken(), Audience: "tanpopo-data"}); err != nil {
+		t.Fatalf("stale-window (2h) exchange during outage: %v, want success", err)
+	}
+	// Age cache to 25h: beyond stale window -> unavailable.
+	cur = cur.Add(23 * time.Hour)
+	if _, err := svc.Exchange(ctx, wif.ExchangeRequest{SubjectToken: mkToken(), Audience: "tanpopo-data"}); !errors.Is(err, wif.ErrExchangeUnavailable) {
+		t.Fatalf("25h-stale exchange err = %v, want ErrExchangeUnavailable", err)
+	}
+}

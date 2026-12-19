@@ -243,12 +243,16 @@ func (s *Service) scanUser(ctx context.Context, query string, args ...any) (*Use
 }
 
 // ListUsers returns a page of users with optional exact userName filter.
-func (s *Service) ListUsers(ctx context.Context, orgID, userNameFilter string, startIndex, count int) ([]*User, int, error) {
+func (s *Service) ListUsers(ctx context.Context, orgID, userNameFilter, displayNameFilter string, startIndex, count int) ([]*User, int, error) {
 	where := `org_id = ?`
 	args := []any{orgID}
 	if userNameFilter != "" {
 		where += ` AND email_or_sub = ?`
 		args = append(args, strings.ToLower(userNameFilter))
+	}
+	if displayNameFilter != "" {
+		where += ` AND display_name = ?`
+		args = append(args, displayNameFilter)
 	}
 	var total int
 	if err := s.db.QueryRowContext(ctx, port.Rebind(s.dialect, `SELECT COUNT(*) FROM principals WHERE `+where), args...).Scan(&total); err != nil {
@@ -293,10 +297,39 @@ func (s *Service) ListUsers(ctx context.Context, orgID, userNameFilter string, s
 	return out, total, nil
 }
 
+// guardSCIMMutable refuses SCIM mutation of principals SCIM does not own:
+// SSO principals (HUMAN_OIDC/HUMAN_SAML — SCIM PUT must never rewrite
+// their email_or_sub login key) and service principals. SCIM-provisioned
+// and local human principals (HUMAN_LOCAL) remain mutable.
+func (s *Service) guardSCIMMutable(ctx context.Context, orgID, userID string) (status string, err error) {
+	var kind string
+	err = s.db.QueryRowContext(ctx, port.Rebind(s.dialect,
+		`SELECT kind, status FROM principals WHERE org_id = ? AND id = ?`), orgID, userID).Scan(&kind, &status)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", ErrNotFound
+		}
+		return "", err
+	}
+	switch kind {
+	case "HUMAN_LOCAL", "HUMAN_OIDC", "HUMAN_SAML", "SERVICE_ACCOUNT", "ADMIN_SERVICE_TOKEN":
+	default:
+		return "", fmt.Errorf("%w: unknown principal kind %q", ErrForbidden, kind)
+	}
+	if kind != "HUMAN_LOCAL" {
+		return status, fmt.Errorf("%w: SCIM cannot mutate %s principal %s", ErrForbidden, kind, userID)
+	}
+	return status, nil
+}
+
 // UpdateUser applies a SCIM PUT-equivalent replacement. active=false (or
 // a status transition away from ACTIVE) triggers the cascade.
 func (s *Service) UpdateUser(ctx context.Context, orgID, userID string, in UserInput) (*User, error) {
 	current, err := s.GetUser(ctx, orgID, userID)
+	if err != nil {
+		return nil, err
+	}
+	principalStatus, err := s.guardSCIMMutable(ctx, orgID, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -307,6 +340,11 @@ func (s *Service) UpdateUser(ctx context.Context, orgID, userID string, in UserI
 	wantActive := current.Active
 	if in.Active != nil {
 		wantActive = *in.Active
+	}
+	// An admin-SUSPENDED principal is never reactivated or rewritten by
+	// SCIM; only an explicit SCIM deprovision (active=false) may proceed.
+	if principalStatus == "SUSPENDED" && !(in.Active != nil && !wantActive) {
+		return nil, fmt.Errorf("%w: principal is suspended; SCIM cannot reactivate or modify it", ErrForbidden)
 	}
 	if !wantActive && current.Active {
 		return s.cascadeDeprovision(ctx, orgID, userID)
@@ -355,6 +393,13 @@ func (s *Service) SetUserActive(ctx context.Context, orgID, userID string, activ
 	if err != nil {
 		return nil, err
 	}
+	status, err := s.guardSCIMMutable(ctx, orgID, userID)
+	if err != nil {
+		return nil, err
+	}
+	if active && status == "SUSPENDED" {
+		return nil, fmt.Errorf("%w: principal is suspended; SCIM cannot reactivate it", ErrForbidden)
+	}
 	if active == current.Active {
 		return current, nil
 	}
@@ -396,6 +441,9 @@ type CascadeResult struct {
 
 func (s *Service) cascadeDeprovision(ctx context.Context, orgID, userID string) (*User, error) {
 	start := time.Now()
+	if _, err := s.guardSCIMMutable(ctx, orgID, userID); err != nil {
+		return nil, err
+	}
 	current, err := s.GetUser(ctx, orgID, userID)
 	if err != nil {
 		return nil, err

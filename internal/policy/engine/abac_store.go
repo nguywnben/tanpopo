@@ -11,7 +11,10 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/nguywnben/tanpopo/internal/storage/port"
 )
@@ -121,8 +124,8 @@ func (s *Store) loadABACLayersTx(ctx context.Context, tx *sql.Tx, orgID, exclude
 
 // LoadCompiledABACChain loads and compiles every enabled ABAC_EXPRESSION
 // layer for an org, ordered ancestor-first by scope hierarchy rank.
-// Used by policy preview/validation surfaces; runtime data-plane chains
-// are compiled from ConfigSnapshot by downstream units.
+// Used by policy preview/validation surfaces and, via CachedABACLoader,
+// by the request-path Evaluator enforcement.
 func (s *Store) LoadCompiledABACChain(ctx context.Context, orgID string) ([]*CompiledABACLayer, error) {
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
@@ -145,10 +148,40 @@ func (s *Store) LoadCompiledABACChain(ctx context.Context, orgID string) ([]*Com
 		compiled = append(compiled, c)
 	}
 	// Stable ancestor-first ordering by scope rank.
-	for i := 1; i < len(compiled); i++ {
-		for j := i; j > 0 && ScopeHierarchyRank(compiled[j].ScopeType) < ScopeHierarchyRank(compiled[j-1].ScopeType); j-- {
-			compiled[j], compiled[j-1] = compiled[j-1], compiled[j]
-		}
-	}
+	sort.SliceStable(compiled, func(i, j int) bool {
+		return ScopeHierarchyRank(compiled[i].ScopeType) < ScopeHierarchyRank(compiled[j].ScopeType)
+	})
 	return compiled, nil
+}
+
+// CachedABACLoader wraps LoadCompiledABACChain with a short per-org TTL
+// cache so the request path does not recompile the chain per request.
+// Policy writes become effective within the TTL (default 30s when ttl<=0).
+func CachedABACLoader(store *Store, ttl time.Duration) ABACChainLoader {
+	if ttl <= 0 {
+		ttl = 30 * time.Second
+	}
+	type entry struct {
+		chain   []*CompiledABACLayer
+		expires time.Time
+	}
+	var mu sync.Mutex
+	cache := map[string]entry{}
+	return func(ctx context.Context, orgID string) ([]*CompiledABACLayer, error) {
+		mu.Lock()
+		if e, ok := cache[orgID]; ok && time.Now().Before(e.expires) {
+			chain := e.chain
+			mu.Unlock()
+			return chain, nil
+		}
+		mu.Unlock()
+		chain, err := store.LoadCompiledABACChain(ctx, orgID)
+		if err != nil {
+			return nil, err
+		}
+		mu.Lock()
+		cache[orgID] = entry{chain: chain, expires: time.Now().Add(ttl)}
+		mu.Unlock()
+		return chain, nil
+	}
 }

@@ -346,11 +346,14 @@ func (s *Service) reconcileUserBindingsTx(ctx context.Context, tx *sql.Tx, orgID
 			scopeID = orgID
 		}
 		key := bindingKey{scopeType, scopeID, role}
-		universe[key] = true
-		// Role ceiling: IdP mappings may never grant OPERATOR/INSTANCE.
+		// Role ceiling first: IdP mappings may never grant
+		// OPERATOR/INSTANCE, and ceiling-rejected keys must not enter the
+		// reconcile universe (sync may never strip a manual OPERATOR
+		// binding either).
 		if role == rbac.RoleOperator || scopeType == rbac.ScopeInstance || scopeType == "SYSTEM" {
 			continue
 		}
+		universe[key] = true
 		for _, g := range groups {
 			if m.Group != g.displayName && m.Group != g.externalID {
 				continue
@@ -393,7 +396,10 @@ func (s *Service) reconcileUserBindingsTx(ctx context.Context, tx *sql.Tx, orgID
 	now := s.nowMs()
 	for _, e := range current {
 		currentKeys[e.key] = true
-		if universe[e.key] && !desired[e.key] {
+		// Only SCIM/SAML-sync-derived bindings (srb_ IDs) are owned by this
+		// reconcile; manually or SSO-granted bindings with the same key are
+		// never deleted.
+		if universe[e.key] && !desired[e.key] && strings.HasPrefix(e.id, "srb_") {
 			if _, err := tx.ExecContext(ctx, port.Rebind(s.dialect, `DELETE FROM role_bindings WHERE org_id = ? AND id = ?`), orgID, e.id); err != nil {
 				return err
 			}

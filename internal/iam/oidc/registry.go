@@ -335,7 +335,7 @@ func (r *Registry) discover(ctx context.Context, fed *Federation) (*discoveryDoc
 	if err := r.fetchJSON(ctx, issuer+"/.well-known/openid-configuration", 64*1024, &doc); err != nil {
 		return nil, fmt.Errorf("%w: discovery fetch failed: %v", ErrHandshakeFailed, err)
 	}
-	if doc.Issuer != "" && doc.Issuer != fed.IssuerURL {
+	if strings.TrimRight(doc.Issuer, "/") != issuer {
 		return nil, fmt.Errorf("%w: discovery issuer mismatch", ErrHandshakeFailed)
 	}
 	if doc.AuthorizationEndpoint == "" || doc.TokenEndpoint == "" || doc.JWKSURI == "" {

@@ -131,7 +131,17 @@ func EvaluateABAC(layers []*CompiledABACLayer, ctx *EvalContext) ABACDecision {
 			continue
 		}
 		for _, f := range l.forbids {
-			if f.Eval(ctx) {
+			fv, bad := f.EvalE(ctx)
+			if bad {
+				return ABACDecision{
+					Allowed:     false,
+					Code:        ErrCodePolicyDenied,
+					DenyScope:   l.ScopeType,
+					DenyScopeID: l.ScopeID,
+					Reason:      "forbid_rule_eval_error",
+				}
+			}
+			if fv {
 				return ABACDecision{
 					Allowed:     false,
 					Code:        ErrCodePolicyDenied,
@@ -154,7 +164,17 @@ func EvaluateABAC(layers []*CompiledABACLayer, ctx *EvalContext) ABACDecision {
 		}
 		ok := false
 		for _, pm := range l.permits {
-			if pm.Eval(ctx) {
+			pv, bad := pm.EvalE(ctx)
+			if bad {
+				return ABACDecision{
+					Allowed:     false,
+					Code:        ErrCodePermissionDeniedABAC,
+					DenyScope:   l.ScopeType,
+					DenyScopeID: l.ScopeID,
+					Reason:      "permit_rule_eval_error",
+				}
+			}
+			if pv {
 				ok = true
 				break
 			}

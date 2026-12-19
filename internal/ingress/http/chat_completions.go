@@ -24,6 +24,7 @@ import (
 	"github.com/nguywnben/tanpopo/internal/extension/installer"
 	"github.com/nguywnben/tanpopo/internal/extension/port"
 	"github.com/nguywnben/tanpopo/internal/extension/wasm"
+	"github.com/nguywnben/tanpopo/internal/iam/wif"
 	"github.com/nguywnben/tanpopo/internal/ingress/blob"
 	"github.com/nguywnben/tanpopo/internal/ingress/cache"
 	"github.com/nguywnben/tanpopo/internal/ingress/idempotency"
@@ -212,7 +213,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	estTokens, estBaseIn, estMaxOut := estimateIngressTokensFromJSON(rawBody)
-	preAdm, ok := s.evaluatePreAdmissionPolicy(w, r, meta.RequestID, match, modelSlug, rawBody, estTokens, estBaseIn, estMaxOut)
+	preAdm, ok := s.evaluatePreAdmissionPolicy(w, r.WithContext(streamCtx), meta.RequestID, match, modelSlug, rawBody, estTokens, estBaseIn, estMaxOut)
 	if !ok {
 		return
 	}
@@ -734,6 +735,16 @@ type preparedRequestErr struct {
 func (e *preparedRequestErr) Error() string { return e.message }
 func (e *preparedRequestErr) Unwrap() error { return e.cause }
 
+type wstIdentityContextKey struct{}
+
+func wstIdentityFromContext(ctx context.Context) *wif.WSTIdentity {
+	if ctx == nil {
+		return nil
+	}
+	id, _ := ctx.Value(wstIdentityContextKey{}).(*wif.WSTIdentity)
+	return id
+}
+
 func (s *Server) authenticateProviderRequest(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -768,6 +779,21 @@ func (s *Server) authenticateProviderRequest(
 		cancelRaw()
 		s.writeSnapshotAuthError(w, reqID, authErr)
 		return nil, nil, snapshot.KeyMatchResult{}, 0, false
+	}
+	// TP-IMP-0060 review remediation: wst_tp_* tokens are live-verified
+	// against their trust policy at admission (signature, expiry, policy
+	// still enabled) so suspension severs them immediately instead of at
+	// snapshot refresh. The verified identity rides the stream context
+	// for live plane/model narrowing in pre-admission policy evaluation.
+	if strings.HasPrefix(rawKey, "wst_tp_") && s.wstVerifier != nil {
+		id, verr := s.wstVerifier(streamCtx, rawKey)
+		if verr != nil {
+			s.snapshots.Streams().Unregister(match.Key.ID, handleID)
+			cancelRaw()
+			writeCanonicalError(w, reqID, http.StatusUnauthorized, "invalid_virtual_key", "authentication_error", "Workload token is revoked, expired, or its trust policy is disabled.", false)
+			return nil, nil, snapshot.KeyMatchResult{}, 0, false
+		}
+		streamCtx = context.WithValue(streamCtx, wstIdentityContextKey{}, id)
 	}
 
 	var ksHandleID uint64

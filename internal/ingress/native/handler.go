@@ -2734,7 +2734,11 @@ func (h *Handler) evaluateNativePreAdmissionPolicy(
 		writeCanonicalError(w, reqID, http.StatusForbidden, "scope_or_plane_denied", "permission_error", fmt.Sprintf("Virtual Key model allowlist denies %q.", modelSlug), false)
 		return false
 	}
-	dec := policyengine.EvaluateEffective(eff, policyengine.EvalRequest{
+	principalID := ""
+	if match.Key.OwnerPrincipalID != nil {
+		principalID = *match.Key.OwnerPrincipalID
+	}
+	dec := h.policyEval.EvaluateEffectiveWithABAC(eff, policyengine.EvalRequest{
 		OrgID:                match.Key.OrgID,
 		ProjectID:            match.Key.ProjectID,
 		EnvID:                match.Key.EnvID,
@@ -2742,6 +2746,10 @@ func (h *Handler) evaluateNativePreAdmissionPolicy(
 		RequestedDataRegion:  reqRegion,
 		RequestBodyBytes:     int64(len(rawBody)),
 		EstimatedTotalTokens: estTokens,
+		PrincipalID:          principalID,
+		CredentialID:         match.Key.ID,
+		Plane:                "NATIVE",
+		Action:               "model.invoke",
 	})
 	if !dec.Allowed {
 		if dec.DenialCode == policyengine.DenialCodeRegionDenied {

@@ -348,20 +348,21 @@ func (s *Server) handleSCIMListUsers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	userNameFilter := ""
+	displayNameFilter := ""
 	if attr == "userName" {
 		userNameFilter = value
 	}
+	if attr == "displayName" {
+		displayNameFilter = value
+	}
 	startIndex, count := parseSCIMPagination(r)
-	users, total, err := s.scimSvc.ListUsers(r.Context(), scx.orgID, userNameFilter, startIndex, count)
+	users, total, err := s.scimSvc.ListUsers(r.Context(), scx.orgID, userNameFilter, displayNameFilter, startIndex, count)
 	if err != nil {
 		writeSCIMServiceError(w, err)
 		return
 	}
 	resources := []map[string]any{}
 	for _, u := range users {
-		if attr == "displayName" && u.DisplayName != value {
-			continue
-		}
 		resources = append(resources, userToSCIM(u))
 	}
 	writeSCIMJSON(w, http.StatusOK, "", map[string]any{
@@ -371,10 +372,66 @@ func (s *Server) handleSCIMListUsers(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) scimEnsureUserGroups(ctx context.Context, orgID, userID string, groups []struct {
+type scimGroupRef struct {
 	Value   string `json:"value"`
 	Display string `json:"display"`
-}) {
+}
+
+// scimResolveGroup locates a group by display name, then by ID/external ID.
+func (s *Server) scimResolveGroup(ctx context.Context, orgID, name string) (*scim.Group, error) {
+	if grp, err := s.scimSvc.GetGroupByDisplayName(ctx, orgID, name); err == nil {
+		return grp, nil
+	}
+	if grp, err := s.scimSvc.GetGroup(ctx, orgID, name); err == nil {
+		return grp, nil
+	}
+	return s.scimSvc.GetGroupByExternalID(ctx, orgID, name)
+}
+
+func (s *Server) scimAddUserToGroup(ctx context.Context, orgID, userID, name string) error {
+	grp, err := s.scimResolveGroup(ctx, orgID, name)
+	if err != nil {
+		grp, err = s.scimSvc.CreateGroup(ctx, orgID, scim.GroupInput{DisplayName: name})
+		if err != nil {
+			return err
+		}
+	}
+	for _, m := range grp.Members {
+		if m == userID {
+			return nil
+		}
+	}
+	_, err = s.scimSvc.ReplaceGroupMembers(ctx, orgID, grp.ID, append(append([]string{}, grp.Members...), userID))
+	return err
+}
+
+func (s *Server) scimRemoveUserFromGroup(ctx context.Context, orgID, userID, name string) error {
+	grp, err := s.scimResolveGroup(ctx, orgID, name)
+	if err != nil {
+		return nil // idempotent removal of a non-existent group
+	}
+	members := make([]string, 0, len(grp.Members))
+	for _, m := range grp.Members {
+		if m != userID {
+			members = append(members, m)
+		}
+	}
+	_, err = s.scimSvc.ReplaceGroupMembers(ctx, orgID, grp.ID, members)
+	return err
+}
+
+func scimGroupRefs(groups []struct {
+	Value   string `json:"value"`
+	Display string `json:"display"`
+}) []scimGroupRef {
+	out := make([]scimGroupRef, 0, len(groups))
+	for _, g := range groups {
+		out = append(out, scimGroupRef{Value: g.Value, Display: g.Display})
+	}
+	return out
+}
+
+func (s *Server) scimEnsureUserGroups(ctx context.Context, orgID, userID string, groups []scimGroupRef) error {
 	for _, g := range groups {
 		name := strings.TrimSpace(g.Display)
 		if name == "" {
@@ -383,16 +440,26 @@ func (s *Server) scimEnsureUserGroups(ctx context.Context, orgID, userID string,
 		if name == "" {
 			continue
 		}
-		grp, err := s.scimSvc.GetGroupByDisplayName(ctx, orgID, name)
-		if err != nil {
-			grp, err = s.scimSvc.CreateGroup(ctx, orgID, scim.GroupInput{DisplayName: name})
-			if err != nil {
-				continue
-			}
+		if err := s.scimAddUserToGroup(ctx, orgID, userID, name); err != nil {
+			return err
 		}
-		members := append(append([]string{}, grp.Members...), userID)
-		_, _ = s.scimSvc.ReplaceGroupMembers(ctx, orgID, grp.ID, members)
 	}
+	return nil
+}
+
+// scimReplaceUserGroups reconciles membership exactly: the user is removed
+// from every existing group, then added to the named groups (PUT semantics).
+func (s *Server) scimReplaceUserGroups(ctx context.Context, orgID, userID string, groups []scimGroupRef) error {
+	existing, _, err := s.scimSvc.ListGroups(ctx, orgID, "", 1, 0)
+	if err != nil {
+		return err
+	}
+	for _, grp := range existing {
+		if err := s.scimRemoveUserFromGroup(ctx, orgID, userID, grp.DisplayName); err != nil {
+			return err
+		}
+	}
+	return s.scimEnsureUserGroups(ctx, orgID, userID, groups)
 }
 
 func (s *Server) handleSCIMCreateUser(w http.ResponseWriter, r *http.Request) {
@@ -409,7 +476,10 @@ func (s *Server) handleSCIMCreateUser(w http.ResponseWriter, r *http.Request) {
 		writeSCIMServiceError(w, err)
 		return
 	}
-	s.scimEnsureUserGroups(r.Context(), scx.orgID, user.ID, in.Groups)
+	if err := s.scimEnsureUserGroups(r.Context(), scx.orgID, user.ID, scimGroupRefs(in.Groups)); err != nil {
+		writeSCIMServiceError(w, err)
+		return
+	}
 	if refreshed, gerr := s.scimSvc.GetUser(r.Context(), scx.orgID, user.ID); gerr == nil {
 		user = refreshed
 	}
@@ -464,6 +534,15 @@ func (s *Server) handleSCIMReplaceUser(w http.ResponseWriter, r *http.Request) {
 		writeSCIMServiceError(w, err)
 		return
 	}
+	if in.Groups != nil {
+		if err := s.scimReplaceUserGroups(r.Context(), scx.orgID, userID, scimGroupRefs(in.Groups)); err != nil {
+			writeSCIMServiceError(w, err)
+			return
+		}
+		if refreshed, gerr := s.scimSvc.GetUser(r.Context(), scx.orgID, userID); gerr == nil {
+			user = refreshed
+		}
+	}
 	writeSCIMJSON(w, http.StatusOK, fmt.Sprintf(`W/"%d"`, user.Version), userToSCIM(user))
 }
 
@@ -499,6 +578,12 @@ func (s *Server) handleSCIMPatchUser(w http.ResponseWriter, r *http.Request) {
 	}
 	input := scim.UserInput{UserName: current.UserName, DisplayName: current.DisplayName, Emails: []scim.SCIMEmail{{Value: current.Email, Type: "work", Primary: true}}}
 	changed := false
+	type pendingGroupOp struct {
+		op    string
+		refs  []scimGroupRef
+		pathV string
+	}
+	var groupOps []pendingGroupOp
 	for _, op := range patch.Operations {
 		opName := strings.ToLower(strings.TrimSpace(op.Op))
 		path := strings.TrimSpace(op.Path)
@@ -554,6 +639,24 @@ func (s *Server) handleSCIMPatchUser(w http.ResponseWriter, r *http.Request) {
 				}
 				changed = true
 			}
+		case path == "groups" || strings.HasPrefix(path, "groups["):
+			var refs []scimGroupRef
+			if len(op.Value) > 0 && string(op.Value) != "null" {
+				if err := json.Unmarshal(op.Value, &refs); err != nil {
+					writeSCIMError(w, http.StatusBadRequest, "invalidValue", "groups must be an array")
+					return
+				}
+			}
+			pathVal := ""
+			if strings.HasPrefix(path, "groups[") {
+				if q1 := strings.Index(path, "\""); q1 >= 0 {
+					if q2 := strings.Index(path[q1+1:], "\""); q2 >= 0 {
+						pathVal = path[q1+1 : q1+1+q2]
+					}
+				}
+			}
+			groupOps = append(groupOps, pendingGroupOp{op: opName, refs: refs, pathV: pathVal})
+			changed = true
 		default:
 			writeSCIMError(w, http.StatusBadRequest, "invalidPath", "unsupported patch path "+path)
 			return
@@ -568,6 +671,64 @@ func (s *Server) handleSCIMPatchUser(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeSCIMServiceError(w, err)
 		return
+	}
+	for _, gop := range groupOps {
+		refs := gop.refs
+		if len(refs) == 0 && gop.pathV != "" {
+			refs = []scimGroupRef{{Value: gop.pathV}}
+		}
+		switch gop.op {
+		case "add":
+			for _, ref := range refs {
+				name := strings.TrimSpace(ref.Display)
+				if name == "" {
+					name = strings.TrimSpace(ref.Value)
+				}
+				if name == "" {
+					continue
+				}
+				if err := s.scimAddUserToGroup(r.Context(), scx.orgID, userID, name); err != nil {
+					writeSCIMServiceError(w, err)
+					return
+				}
+			}
+		case "remove":
+			if len(refs) == 0 {
+				// Remove from all groups.
+				if err := s.scimReplaceUserGroups(r.Context(), scx.orgID, userID, nil); err != nil {
+					writeSCIMServiceError(w, err)
+					return
+				}
+				break
+			}
+			for _, ref := range refs {
+				name := strings.TrimSpace(ref.Display)
+				if name == "" {
+					name = strings.TrimSpace(ref.Value)
+				}
+				if name == "" {
+					continue
+				}
+				if err := s.scimRemoveUserFromGroup(r.Context(), scx.orgID, userID, name); err != nil {
+					writeSCIMServiceError(w, err)
+					return
+				}
+			}
+		case "replace":
+			names := refs
+			if err := s.scimReplaceUserGroups(r.Context(), scx.orgID, userID, names); err != nil {
+				writeSCIMServiceError(w, err)
+				return
+			}
+		default:
+			writeSCIMError(w, http.StatusBadRequest, "invalidValue", "unsupported groups patch op "+gop.op)
+			return
+		}
+	}
+	if len(groupOps) > 0 {
+		if refreshed, gerr := s.scimSvc.GetUser(r.Context(), scx.orgID, userID); gerr == nil {
+			user = refreshed
+		}
 	}
 	writeSCIMJSON(w, http.StatusOK, fmt.Sprintf(`W/"%d"`, user.Version), userToSCIM(user))
 }

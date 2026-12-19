@@ -286,8 +286,12 @@ func (s *Service) UpdatePolicy(ctx context.Context, orgID, policyID string, expe
 		return nil, port.ErrVersionConflict
 	}
 	// Suspension severs live ephemeral data-plane credentials immediately.
+	// A revoke failure fails the update: reporting success while minted
+	// tokens remain usable would silently break the severing contract.
 	if wasEnabled && !next.Enabled {
-		_ = s.revokeEphemeralForPolicy(ctx, orgID, policyID)
+		if err := s.revokeEphemeralForPolicy(ctx, orgID, policyID); err != nil {
+			return nil, fmt.Errorf("wif: suspend policy ephemeral revocation: %w", err)
+		}
 	}
 	return s.GetPolicy(ctx, orgID, policyID)
 }
@@ -295,7 +299,9 @@ func (s *Service) UpdatePolicy(ctx context.Context, orgID, policyID string, expe
 // DeletePolicy hard-deletes a trust policy (suspension = enabled=false
 // via UpdatePolicy; delete removes the binding entirely).
 func (s *Service) DeletePolicy(ctx context.Context, orgID, policyID string) error {
-	_ = s.revokeEphemeralForPolicy(ctx, orgID, policyID)
+	if err := s.revokeEphemeralForPolicy(ctx, orgID, policyID); err != nil {
+		return fmt.Errorf("wif: delete policy ephemeral revocation: %w", err)
+	}
 	res, err := s.db.ExecContext(ctx, port.Rebind(s.dialect,
 		`DELETE FROM wif_trust_policies WHERE org_id = ? AND id = ?`), orgID, policyID)
 	if err != nil {

@@ -31,6 +31,7 @@ var (
 	ErrConflict            = errors.New("scim: conflict")
 	ErrLastOrgOwner        = errors.New("scim: last_org_owner_protected")
 	ErrInvalidInput        = errors.New("scim: invalid input")
+	ErrForbidden           = errors.New("scim: forbidden")
 	ErrRoleCeilingExceeded = errors.New("scim: role_ceiling_exceeded")
 )
 
@@ -181,7 +182,14 @@ func (s *Service) Authenticate(ctx context.Context, raw string) (*TokenRecord, e
 		v := lastUsed.Int64
 		rec.LastUsedAtMs = &v
 	}
-	_, _ = s.db.ExecContext(ctx, port.Rebind(s.dialect, `UPDATE scim_tokens SET last_used_at_ms = ? WHERE org_id = ? AND id = ?`), now, rec.OrgID, rec.ID)
+	// Throttle last-used bookkeeping: at most one write per token per
+	// 5 minutes instead of one per authenticated request.
+	if rec.LastUsedAtMs == nil || now-*rec.LastUsedAtMs >= 5*60*1000 {
+		if _, uerr := s.db.ExecContext(ctx, port.Rebind(s.dialect, `UPDATE scim_tokens SET last_used_at_ms = ? WHERE org_id = ? AND id = ?`), now, rec.OrgID, rec.ID); uerr == nil {
+			v := now
+			rec.LastUsedAtMs = &v
+		}
+	}
 	return &rec, nil
 }
 
@@ -234,14 +242,21 @@ func (s *Service) RotateToken(ctx context.Context, orgID, tokenID string, grace 
 	}
 	now := s.nowMs()
 	graceExpiry := now + grace.Milliseconds()
+	var updErr error
 	if graceExpiry < rec.ExpiresAtMs {
-		_, _ = s.db.ExecContext(ctx, port.Rebind(s.dialect, `
+		_, updErr = s.db.ExecContext(ctx, port.Rebind(s.dialect, `
 			UPDATE scim_tokens SET state = 'ROTATING_GRACE', expires_at_ms = ?, version = version + 1
 			WHERE org_id = ? AND id = ?`), graceExpiry, orgID, tokenID)
 	} else {
-		_, _ = s.db.ExecContext(ctx, port.Rebind(s.dialect, `
+		_, updErr = s.db.ExecContext(ctx, port.Rebind(s.dialect, `
 			UPDATE scim_tokens SET state = 'ROTATING_GRACE', version = version + 1
 			WHERE org_id = ? AND id = ?`), orgID, tokenID)
+	}
+	if updErr != nil {
+		if rerr := s.RevokeToken(ctx, orgID, newRec.ID); rerr != nil {
+			return "", nil, fmt.Errorf("scim: rotate grace update failed (%v) and replacement revoke failed: %w", updErr, rerr)
+		}
+		return "", nil, fmt.Errorf("scim: rotate grace update: %w", updErr)
 	}
 	return raw, newRec, nil
 }

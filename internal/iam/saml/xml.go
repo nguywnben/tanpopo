@@ -80,9 +80,15 @@ func (n *xmlNode) textContent() string {
 }
 
 type xmlParser struct {
-	data []byte
-	pos  int
+	data  []byte
+	pos   int
+	depth int
 }
+
+// maxXMLDepth bounds element nesting so a hostile document cannot drive
+// unbounded recursion in parse/canonicalize/textContent (TP-IMP-0060
+// review remediation).
+const maxXMLDepth = 64
 
 var predefinedEntities = map[string]string{
 	"amp": "&", "lt": "<", "gt": ">", "quot": `"`, "apos": "'",
@@ -193,6 +199,12 @@ func splitQName(qname string) (prefix, local string) {
 }
 
 func (p *xmlParser) parseElement(parent *xmlNode, scope map[string]string) (*xmlNode, error) {
+	p.depth++
+	if p.depth > maxXMLDepth {
+		p.depth--
+		return nil, fmt.Errorf("xml: element nesting exceeds %d depth bound", maxXMLDepth)
+	}
+	defer func() { p.depth-- }()
 	p.skipSpace()
 	if p.pos >= len(p.data) || p.data[p.pos] != '<' {
 		return nil, fmt.Errorf("expected element start at offset %d", p.pos)
@@ -363,12 +375,16 @@ func (p *xmlParser) parseElement(parent *xmlNode, scope map[string]string) (*xml
 		for p.pos < len(p.data) && p.data[p.pos] != '<' {
 			p.pos++
 		}
-		decoded, err := decodeEntities(string(p.data[start:p.pos]), false)
+		// XML EOL normalization applies to literal source characters
+		// BEFORE entity decoding, so a &#xD; character reference yields a
+		// preserved CR (canonicalized back to &#xD;), never LF.
+		rawText := normalizeLineEndings(string(p.data[start:p.pos]))
+		decoded, err := decodeEntities(rawText, false)
 		if err != nil {
 			return nil, err
 		}
 		if decoded != "" {
-			node.children = append(node.children, &xmlNode{isText: true, text: normalizeLineEndings(decoded), parent: node})
+			node.children = append(node.children, &xmlNode{isText: true, text: decoded, parent: node})
 		}
 	}
 }
@@ -509,12 +525,18 @@ func excNamespacesToRender(elm *xmlNode, rendered map[string]string) map[string]
 	return toRender
 }
 
-// canonicalize renders elm in Exclusive C14N form. When dropSignature is
-// true, a direct child ds:Signature subtree is omitted (enveloped
-// transform). parentRendered is the ancestor rendered-namespace context.
+// canonicalize renders elm in Exclusive C14N form with elm as the apex
+// node. Per the exclusive canonicalization spec, the apex renders every
+// visibly utilized namespace declaration in scope (including declarations
+// made on ancestors outside the canonicalized subtree, e.g. xmlns:ds on
+// ds:Signature for a SignedInfo apex); ancestors outside the node-set do
+// not count as "already rendered". When dropSignature is true, a direct
+// child ds:Signature subtree is omitted (enveloped transform). The
+// parentRendered parameter is retained for call-site compatibility and
+// ignored at the apex.
 func canonicalize(elm *xmlNode, parentRendered map[string]string, dropSignature bool) []byte {
 	var sb strings.Builder
-	renderCanonical(&sb, elm, parentRendered, dropSignature)
+	renderCanonical(&sb, elm, map[string]string{}, dropSignature)
 	return []byte(sb.String())
 }
 

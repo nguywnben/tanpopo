@@ -4,7 +4,9 @@
 package engine
 
 import (
+	"context"
 	"errors"
+	"net/http"
 	"net/netip"
 	"strings"
 	"testing"
@@ -290,5 +292,67 @@ func BenchmarkExprEval(b *testing.B) {
 		if !p.Eval(ctx) {
 			b.Fatal("expected true")
 		}
+	}
+}
+
+// TestABACQuantifierOversizeFailClosed pins the review remediation: a
+// quantifier over an oversize set is an evaluation error (deny), never a
+// plain false that a FORBID all(...) rule would fail open on.
+func TestABACQuantifierOversizeFailClosed(t *testing.T) {
+	groups := make([]string, ExprMaxQuantifierElem+1)
+	for i := range groups {
+		groups[i] = "g"
+	}
+	ctx := &EvalContext{Principal: PrincipalAttrs{ID: "u1", Groups: groups}}
+	forbidLayer, err := CompileABACLayer(ABACLayer{ScopeType: "ORG", ScopeID: "o1", Rules: []ABACRule{
+		{Effect: ABACEffectForbid, When: `principal.groups.all(g, g == "g")`},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dec := EvaluateABAC([]*CompiledABACLayer{forbidLayer}, ctx); dec.Allowed {
+		t.Fatal("oversize FORBID all(...) allowed, want fail-closed deny")
+	}
+	prog, err := CompileExpr(`principal.groups.exists(g, g == "g")`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, bad := prog.EvalE(ctx); !bad {
+		t.Fatal("oversize exists EvalE bad=false, want true")
+	}
+	// Within bounds the same rules evaluate normally.
+	small := &EvalContext{Principal: PrincipalAttrs{ID: "u1", Groups: []string{"g"}}}
+	if dec := EvaluateABAC([]*CompiledABACLayer{forbidLayer}, small); dec.Allowed || dec.Reason != "forbid_rule_matched" {
+		t.Fatalf("in-bounds FORBID all(...) match decision = %+v, want forbid_rule_matched deny", dec)
+	}
+}
+
+// TestEvaluatorABACEnforcement proves the request-path wiring: a stored
+// FORBID denies an otherwise-allowed request, and a loader failure is
+// fail-closed (503).
+func TestEvaluatorABACEnforcement(t *testing.T) {
+	forbid, err := CompileABACLayer(ABACLayer{ScopeType: "ORG", ScopeID: "o1", Rules: []ABACRule{
+		{Effect: ABACEffectForbid, When: `principal.id == "u-bad"`},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ev := NewEvaluatorWithABAC(func(_ context.Context, _ string) ([]*CompiledABACLayer, error) {
+		return []*CompiledABACLayer{forbid}, nil
+	})
+	dec := ev.EvaluateEffectiveWithABAC(EffectivePolicy{}, EvalRequest{OrgID: "o1", PrincipalID: "u-bad"})
+	if dec.Allowed || dec.HTTPStatus != http.StatusForbidden {
+		t.Fatalf("FORBID request decision = %+v, want 403 deny", dec)
+	}
+	dec = ev.EvaluateEffectiveWithABAC(EffectivePolicy{}, EvalRequest{OrgID: "o1", PrincipalID: "u-good"})
+	if !dec.Allowed {
+		t.Fatalf("non-matching request decision = %+v, want allow", dec)
+	}
+	broken := NewEvaluatorWithABAC(func(_ context.Context, _ string) ([]*CompiledABACLayer, error) {
+		return nil, errors.New("store unavailable")
+	})
+	dec = broken.EvaluateEffectiveWithABAC(EffectivePolicy{}, EvalRequest{OrgID: "o1", PrincipalID: "u-good"})
+	if dec.Allowed || dec.HTTPStatus != http.StatusServiceUnavailable {
+		t.Fatalf("loader-error decision = %+v, want fail-closed 503", dec)
 	}
 }

@@ -110,7 +110,11 @@ func (s *Server) evaluatePreAdmissionPolicy(
 		writeCanonicalError(w, reqID, http.StatusBadRequest, "invalid_request_error", "invalid_request_error", "Conflicting X-Tanpopo-Data-Region header values.", false)
 		return nil, false
 	}
-	dec := policyengine.EvaluateEffective(eff, policyengine.EvalRequest{
+	principalID := ""
+	if match.Key.OwnerPrincipalID != nil {
+		principalID = *match.Key.OwnerPrincipalID
+	}
+	dec := s.policyEval.EvaluateEffectiveWithABAC(eff, policyengine.EvalRequest{
 		OrgID:                match.Key.OrgID,
 		ProjectID:            match.Key.ProjectID,
 		EnvID:                match.Key.EnvID,
@@ -118,7 +122,30 @@ func (s *Server) evaluatePreAdmissionPolicy(
 		RequestedDataRegion:  reqRegion,
 		RequestBodyBytes:     int64(len(rawBody)),
 		EstimatedTotalTokens: estTokens,
+		Ctx:                  r.Context(),
+		PrincipalID:          principalID,
+		CredentialID:         match.Key.ID,
+		Plane:                "PROVIDER",
+		Action:               "model.invoke",
 	})
+	// Live WIF narrowing: plane/model ceilings come from the CURRENT
+	// trust policy (verified at admission), not the snapshot row minted
+	// at exchange time, so narrowing edits sever immediately.
+	if dec.Allowed {
+		if id := wstIdentityFromContext(r.Context()); id != nil {
+			planeOK := false
+			for _, pl := range id.Policy.Planes() {
+				if pl == "PROVIDER" || pl == "ALL" {
+					planeOK = true
+				}
+			}
+			if !planeOK || !id.ModelAllowed(modelSlug) {
+				stageStatus = "denied"
+				writeCanonicalError(w, reqID, http.StatusForbidden, "scope_or_plane_denied", "permission_error", "Workload trust policy does not authorize this plane or model.", false)
+				return nil, false
+			}
+		}
+	}
 	if !dec.Allowed {
 		stageStatus = "denied"
 		if dec.DenialCode == policyengine.DenialCodeRegionDenied {

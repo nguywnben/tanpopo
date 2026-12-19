@@ -26,8 +26,8 @@ import (
 	"strings"
 	"time"
 
-	policyengine "github.com/nguywnben/tanpopo/internal/policy/engine"
 	"github.com/nguywnben/tanpopo/internal/pkg/idgen"
+	policyengine "github.com/nguywnben/tanpopo/internal/policy/engine"
 	"github.com/nguywnben/tanpopo/internal/storage/port"
 )
 
@@ -52,15 +52,15 @@ type ExchangeRequest struct {
 // ExchangeResult is a minted wst_tp_* token + binding summary.
 type ExchangeResult struct {
 	VirtualKeyID string
-	Token      string
-	TokenType  string
-	ExpiresInS int64
-	PolicyID   string
-	OrgID      string
-	ProjectID  string
-	EnvID      string
-	Subject    string
-	Planes     []string
+	Token        string
+	TokenType    string
+	ExpiresInS   int64
+	PolicyID     string
+	OrgID        string
+	ProjectID    string
+	EnvID        string
+	Subject      string
+	Planes       []string
 }
 
 type jwtHeader struct {
@@ -223,6 +223,7 @@ func (s *Service) jwksForPolicy(ctx context.Context, p *Policy, kid string) (cry
 	nowMs := s.now().UnixMilli()
 	cached := map[string]jwk{}
 	cacheFresh := false
+	cacheUsable := false
 	if strings.TrimSpace(p.JWKSCacheJSON) != "" && p.JWKSCachedAtMs != nil {
 		var doc struct {
 			Keys []jwk `json:"keys"`
@@ -231,7 +232,9 @@ func (s *Service) jwksForPolicy(ctx context.Context, p *Policy, kid string) (cry
 			for _, k := range doc.Keys {
 				cached[k.Kid] = k
 			}
-			cacheFresh = nowMs-*p.JWKSCachedAtMs <= jwksStaleWindowMs
+			age := nowMs - *p.JWKSCachedAtMs
+			cacheFresh = age <= jwksFreshWindowMs
+			cacheUsable = age <= jwksStaleWindowMs
 		}
 	}
 	if key, ok := cached[kid]; ok && cacheFresh {
@@ -248,7 +251,7 @@ func (s *Service) jwksForPolicy(ctx context.Context, p *Policy, kid string) (cry
 	if fetchErr == nil {
 		if discovery.JWKSURI == "" {
 			fetchErr = fmt.Errorf("discovery document missing jwks_uri")
-		} else if discovery.Issuer != "" && discovery.Issuer != p.IssuerURL {
+		} else if strings.TrimRight(discovery.Issuer, "/") != issuer {
 			fetchErr = fmt.Errorf("discovery issuer mismatch")
 		} else {
 			var jwksDoc struct {
@@ -259,8 +262,11 @@ func (s *Service) jwksForPolicy(ctx context.Context, p *Policy, kid string) (cry
 		}
 	}
 	if fetchErr != nil {
-		if key, ok := cached[kid]; ok && cacheFresh {
-			return jwkToPublicKey(key) // stale-while-revalidate within 24h
+		// Stale-while-revalidate: a cached kid within the 24h stale window
+		// (but older than the 1h fresh window, which returned above)
+		// remains servable during issuer outage.
+		if key, ok := cached[kid]; ok && cacheUsable {
+			return jwkToPublicKey(key)
 		}
 		return nil, ErrExchangeUnavailable
 	}
@@ -400,8 +406,13 @@ func (s *Service) tryExchangeForPolicy(ctx context.Context, p *Policy, header jw
 			return nil, false, nil
 		}
 	}
-	// Claim filter AST enforcement.
-	if prog, err := compileClaimFilter(p.ClaimFilterJCS); err == nil && prog != nil {
+	// Claim filter AST enforcement. A stored filter that fails to compile
+	// fails closed (create/update validate, so this is defense-in-depth).
+	prog, cerr := compileClaimFilter(p.ClaimFilterJCS)
+	if cerr != nil {
+		return nil, false, fmt.Errorf("%w: claim filter compile failed: %v", ErrInvalidWorkloadToken, cerr)
+	}
+	if prog != nil {
 		flat := map[string]string{}
 		for k, v := range claims.Raw {
 			switch t := v.(type) {
@@ -444,7 +455,7 @@ func (s *Service) tryExchangeForPolicy(ctx context.Context, p *Policy, header jw
 	}
 	return &ExchangeResult{
 		VirtualKeyID: vkID,
-		Token: token, TokenType: "Bearer", ExpiresInS: ttlMs / 1000,
+		Token:        token, TokenType: "Bearer", ExpiresInS: ttlMs / 1000,
 		PolicyID: p.ID, OrgID: p.OrgID, ProjectID: p.ProjectID, EnvID: p.EnvID,
 		Subject: claims.Subject, Planes: p.Planes(),
 	}, true, nil
@@ -541,7 +552,7 @@ func (s *Service) mintEphemeralVirtualKey(ctx context.Context, p *Policy, token,
 		vkID, p.OrgID, p.ProjectID, p.EnvID, ephemeralVKNamePrefix+p.ID,
 		"vk_tp_"+hex.EncodeToString(hash[:6]), lastFour, hash[:],
 		p.AllowedPlanes, encodeStringList(p.AllowedModels), encodeStringList(p.AllowedRoutes),
-		string(tagsJSON), expSec * 1000, now, now); err != nil {
+		string(tagsJSON), expSec*1000, now, now); err != nil {
 		return "", err
 	}
 	if err := tx.Commit(); err != nil {

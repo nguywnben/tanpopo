@@ -96,6 +96,11 @@ type EvalContext struct {
 	Target    TargetAttrs
 	Agent     AgentAttrs
 	Time      TimeAttrs
+
+	// poisoned is set when evaluation hits a fail-closed bound (e.g.
+	// quantifier oversize). A poisoned evaluation is an error outcome,
+	// never a plain false (which would be fail-open for FORBID all(...)).
+	poisoned bool
 }
 
 type PrincipalAttrs struct {
@@ -622,7 +627,13 @@ func (n *quantNode) kind() exprKind { return kindBool }
 func (n *quantNode) eval(ctx *EvalContext, _ *quantFrame) xval {
 	set := evalField(ctx, n.setField).set
 	if len(set) > ExprMaxQuantifierElem {
-		return xval{k: kindBool} // fail-closed for both exists and all
+		// Oversize is an evaluation ERROR, not false: false would be
+		// fail-open for a FORBID all(...) rule. Poison the context so
+		// callers (EvalE/EvaluateABAC) deny fail-closed either way.
+		if ctx != nil {
+			ctx.poisoned = true
+		}
+		return xval{k: kindBool}
 	}
 	fr := &quantFrame{name: n.varName}
 	if n.all {
@@ -1413,10 +1424,23 @@ func appendUniqueStr(s []string, vals ...string) []string {
 
 // Eval evaluates the compiled predicate.
 func (p *Program) Eval(ctx *EvalContext) bool {
+	v, _ := p.EvalE(ctx)
+	return v
+}
+
+// EvalE evaluates like Eval but also reports whether evaluation hit a
+// fail-closed bound (poisoned). On poison the value is false and bad is
+// true; ABAC enforcement treats bad as deny regardless of polarity.
+func (p *Program) EvalE(ctx *EvalContext) (value bool, bad bool) {
 	if p == nil || p.root == nil || ctx == nil {
-		return false
+		return false, true
 	}
-	return p.root.eval(ctx, nil).b
+	ctx.poisoned = false
+	v := p.root.eval(ctx, nil).b
+	if ctx.poisoned {
+		return false, true
+	}
+	return v, false
 }
 
 // ReferencedFields returns the sorted static field dependency list.

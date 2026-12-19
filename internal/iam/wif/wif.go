@@ -47,6 +47,7 @@ const (
 	DefaultTTLms      = 5 * 60 * 1000
 	MinTTLms          = 60 * 1000
 	MaxTTLms          = 900 * 1000
+	jwksFreshWindowMs = 60 * 60 * 1000
 	jwksStaleWindowMs = 24 * 60 * 60 * 1000
 	wstIssuer         = "tanpopo"
 	wstTokenType      = "wst+jwt"

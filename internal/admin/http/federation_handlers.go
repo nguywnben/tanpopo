@@ -23,6 +23,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 
@@ -47,6 +48,17 @@ func fedRandomID() (string, error) {
 		return "", err
 	}
 	return "idp_" + hex.EncodeToString(b), nil
+}
+
+// srbRandomID mints role-binding IDs for federation-sync-derived bindings.
+// The srb_ prefix is the ownership marker reconcile uses to distinguish
+// sync-managed bindings from manually granted ones.
+func srbRandomID() (string, error) {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return "srb_" + hex.EncodeToString(b), nil
 }
 
 // --- Identity provider CRUD -------------------------------------------------
@@ -625,11 +637,12 @@ func (s *Server) samlServiceFor(ctx context.Context, fed *oidc.Federation, acsUR
 		return nil, err
 	}
 	pinned := saml.FingerprintPinnedCerts(certs, fed.PinnedCertSHA256s)
-	if len(fed.PinnedCertSHA256s) > 0 && len(pinned) == 0 {
-		return nil, fmt.Errorf("saml: no metadata certificate matches pinned fingerprints")
-	}
 	if len(pinned) == 0 {
-		pinned = certs // unpinned until handshake test pins fingerprints; login still requires metadata trust anchor present
+		// Pinned-only invariant (saml.VerifyConfig): SAML login requires at
+		// least one metadata certificate matching the federation's pinned
+		// fingerprints. Never fall back to trusting whatever the metadata
+		// endpoint currently serves.
+		return nil, fmt.Errorf("saml: no metadata certificate matches pinned fingerprints (pin required for login)")
 	}
 	svc, err := saml.NewService(saml.Config{
 		SPEntityID: "tanpopo-sp-" + fed.OrgID, ACSURL: acsURL, SSOURL: fed.SSOURL,
@@ -671,7 +684,7 @@ func (s *Server) handleSAMLLogin(w http.ResponseWriter, r *http.Request) {
 		writeErrorEnvelope(w, r, http.StatusServiceUnavailable, "saml_not_configured", "api_error", "SAML SSO trust anchors are unavailable", true, nil)
 		return
 	}
-	redirectURL, relayState, err := svc.BeginAuthn()
+	redirectURL, _, relayState, err := svc.BeginAuthn()
 	if err != nil {
 		writeErrorEnvelope(w, r, http.StatusInternalServerError, "saml_start_failed", "upstream_error", "failed initializing SAML login flow", true, nil)
 		return
@@ -830,10 +843,12 @@ func (s *Server) reconcileSAMLBindingsTx(ctx context.Context, tx *sql.Tx, fed *o
 			scopeID = fed.OrgID
 		}
 		k := key{scopeType, scopeID, strings.ToUpper(strings.TrimSpace(m.RoleName))}
-		universe[k] = true
+		// Role ceiling first: OPERATOR/INSTANCE mappings never enter the
+		// reconcile universe, so sync can neither grant nor strip them.
 		if k.role == rbac.RoleOperator || scopeType == rbac.ScopeInstance {
 			continue
 		}
+		universe[k] = true
 		if groupSet[m.Group] {
 			desired[k] = true
 		}
@@ -868,7 +883,10 @@ func (s *Server) reconcileSAMLBindingsTx(ctx context.Context, tx *sql.Tx, fed *o
 	have := map[key]bool{}
 	for _, e := range current {
 		have[e.k] = true
-		if universe[e.k] && !desired[e.k] {
+		// Only bindings minted by federation sync (srb_ IDs) are owned by
+		// this reconcile; manually or otherwise granted bindings with the
+		// same key are never deleted.
+		if universe[e.k] && !desired[e.k] && strings.HasPrefix(e.id, "srb_") {
 			if _, err := tx.ExecContext(ctx, s.rebind(`DELETE FROM role_bindings WHERE org_id = ? AND id = ?`), fed.OrgID, e.id); err != nil {
 				return err
 			}
@@ -878,11 +896,10 @@ func (s *Server) reconcileSAMLBindingsTx(ctx context.Context, tx *sql.Tx, fed *o
 		if have[k] {
 			continue
 		}
-		bid, err := fedRandomID()
+		bid, err := srbRandomID()
 		if err != nil {
 			return err
 		}
-		bid = "srb_" + bid[len("idp_"):]
 		if _, err := tx.ExecContext(ctx, s.rebind(`
 			INSERT INTO role_bindings (id, org_id, org_key, scope_kind, principal_id, scope_type, scope_id, role_name, version, created_at_ms)
 			VALUES (?, ?, ?, 'TENANT', ?, ?, ?, ?, 1, ?)`), bid, fed.OrgID, fed.OrgID, principalID, k.scopeType, k.scopeID, k.role, now); err != nil {
@@ -1121,6 +1138,9 @@ func (s *Server) handleDeleteWIFPolicy(w http.ResponseWriter, r *http.Request) {
 		writeWIFError(w, r, err)
 		return
 	}
+	if s.snapshots != nil {
+		_ = s.snapshots.Refresh(r.Context())
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -1268,12 +1288,7 @@ func (s *Server) handleValidatePolicyExpression(w http.ResponseWriter, r *http.R
 	for f := range fieldUnion {
 		allFields = append(allFields, f)
 	}
-	// Deterministic order without importing sort here (fields already sorted per-rule).
-	for i := 1; i < len(allFields); i++ {
-		for j := i; j > 0 && allFields[j] < allFields[j-1]; j-- {
-			allFields[j], allFields[j-1] = allFields[j-1], allFields[j]
-		}
-	}
+	sort.Strings(allFields)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"valid":             true,
 		"dialect":           policyengine.ExprDialect,

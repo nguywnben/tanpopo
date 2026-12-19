@@ -243,8 +243,12 @@ func verifyAssertionSignature(assertion, sig *xmlNode, assertionID string, pinne
 	}
 	canonicalSignedInfo := canonicalize(signedInfo, nsContextFor(signedInfo), false)
 	digest := hashDigest(sigAlg.hash, canonicalSignedInfo)
-	// Any KeyInfo present must match a pinned cert exactly.
-	if cert := pinnedCertFromKeyInfo(sig, pinned); cert != nil {
+	// Any KeyInfo present must match a pinned cert exactly; a present but
+	// unpinned KeyInfo certificate is an explicit rejection (never a
+	// silent fall-through to trying every pinned cert).
+	if cert, reject := pinnedCertFromKeyInfo(sig, pinned); reject {
+		return invalidf("KeyInfo certificate is not pinned for this federation")
+	} else if cert != nil {
 		return verifyWithCert(cert, sigAlg.typ, sigAlg.hash, digest, sigBytes)
 	}
 	for _, cert := range pinned {
@@ -297,23 +301,24 @@ func verifyWithCert(cert *x509.Certificate, typ string, h crypto.Hash, digest, s
 	}
 }
 
-func pinnedCertFromKeyInfo(sig *xmlNode, pinned []*x509.Certificate) *x509.Certificate {
+// pinnedCertFromKeyInfo returns the pinned cert byte-identical to the
+// first KeyInfo X509Certificate. The second result is true when a KeyInfo
+// certificate is present but unpinned/undecodable (explicit rejection).
+// (nil, false) means no KeyInfo certificate was presented; the caller may
+// then try each pinned cert directly.
+func pinnedCertFromKeyInfo(sig *xmlNode, pinned []*x509.Certificate) (*x509.Certificate, bool) {
 	for _, xc := range sig.elementsByLocal("X509Certificate", nsXMLDSig) {
 		b64 := strings.Join(strings.Fields(xc.textContent()), "")
 		der, err := base64.StdEncoding.DecodeString(b64)
 		if err != nil {
-			return nil
+			return nil, true
 		}
 		for _, cert := range pinned {
 			if subtle.ConstantTimeCompare(cert.Raw, der) == 1 {
-				return cert
+				return cert, false
 			}
 		}
-		// Present-but-unpinned KeyInfo cert: fail closed by returning a
-		// sentinel via nil+poison is indistinguishable; instead treat as
-		// verification failure upstream by returning the first pinned cert
-		// whose key will not match attacker keys. Safer: explicit reject.
-		return &x509.Certificate{}
+		return nil, true
 	}
-	return nil
+	return nil, false
 }

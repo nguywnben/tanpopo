@@ -85,7 +85,7 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 
 	cards := make([]modelCardJSON, 0, len(authorized))
 	for _, m := range authorized {
-		compliantCand := firstPolicyCompliantCandidate(snap, s.killSwitch, match, eff, reqRegion, m.ID)
+		compliantCand := s.firstPolicyCompliantCandidate(snap, s.killSwitch, match, eff, reqRegion, m.ID)
 		if compliantCand == nil {
 			continue
 		}
@@ -133,7 +133,7 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(body)
 }
 
-func firstPolicyCompliantCandidate(
+func (s *Server) firstPolicyCompliantCandidate(
 	snap *snapshot.ConfigSnapshot,
 	ks *killswitch.Registry,
 	match snapshot.KeyMatchResult,
@@ -166,7 +166,11 @@ func firstPolicyCompliantCandidate(
 				continue
 			}
 		}
-		dec := policyengine.EvaluateEffective(eff, policyengine.EvalRequest{
+		principalID := ""
+		if match.Key.OwnerPrincipalID != nil {
+			principalID = *match.Key.OwnerPrincipalID
+		}
+		dec := s.policyEval.EvaluateEffectiveWithABAC(eff, policyengine.EvalRequest{
 			OrgID:                     match.Key.OrgID,
 			ProjectID:                 match.Key.ProjectID,
 			EnvID:                     match.Key.EnvID,
@@ -178,6 +182,10 @@ func firstPolicyCompliantCandidate(
 			ExtensionEnterpriseSigned: cand.Connection.DerivedEnterpriseSigned,
 			CapabilityAssurance:       cand.Deployment.AssuranceLevel,
 			TargetEvaluation:          true,
+			PrincipalID:               principalID,
+			CredentialID:              match.Key.ID,
+			Plane:                     "PROVIDER",
+			Action:                    "model.list",
 		})
 		if dec.Allowed {
 			return cand
@@ -185,4 +193,3 @@ func firstPolicyCompliantCandidate(
 	}
 	return nil
 }
-

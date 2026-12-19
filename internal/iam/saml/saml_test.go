@@ -11,8 +11,10 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/base64"
+	"encoding/pem"
 	"io"
 	"math/big"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -146,11 +148,16 @@ func TestSAMLHappyPathAndReplay(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc, _ := newTestService(t, key)
-	_, state, err := svc.BeginAuthn()
+	_, reqID, state, err := svc.BeginAuthn()
 	if err != nil {
 		t.Fatal(err)
 	}
-	doc := buildSignedResponse(t, key, respOpts{state: state})
+	if reqID == state || reqID == "" {
+		t.Fatalf("request ID must differ from RelayState: reqID=%q relay=%q", reqID, state)
+	}
+	// Conforming IdP: InResponseTo echoes the AuthnRequest ID, RelayState
+	// is a separate form field (cookie correlation value here).
+	doc := buildSignedResponse(t, key, respOpts{state: reqID})
 	b64 := base64.StdEncoding.EncodeToString([]byte(doc))
 	assertion, err := svc.VerifyACS(b64, state)
 	if err != nil {
@@ -168,7 +175,7 @@ func TestSAMLHappyPathAndReplay(t *testing.T) {
 func TestSAMLBeginAuthnRedirectDecodable(t *testing.T) {
 	key, _ := rsa.GenerateKey(rand.Reader, 2048)
 	svc, _ := newTestService(t, key)
-	redirect, state, err := svc.BeginAuthn()
+	redirect, _, state, err := svc.BeginAuthn()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -237,9 +244,9 @@ func TestSAMLRejectsAttacks(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			svc, _ := newTestService(t, key)
-			_, state, _ := svc.BeginAuthn()
+			_, reqID, state, _ := svc.BeginAuthn()
 			opts, _ := tc.mutate("")
-			opts.state = state
+			opts.state = reqID
 			doc := buildSignedResponse(t, key, opts)
 			_, mutated := tc.mutate(doc)
 			if mutated != "" {
@@ -254,8 +261,8 @@ func TestSAMLRejectsAttacks(t *testing.T) {
 	// Unpinned signer.
 	t.Run("unpinned signer", func(t *testing.T) {
 		svc, _ := newTestService(t, key)
-		_, state, _ := svc.BeginAuthn()
-		doc := buildSignedResponse(t, otherKey, respOpts{state: state})
+		_, reqID, state, _ := svc.BeginAuthn()
+		doc := buildSignedResponse(t, otherKey, respOpts{state: reqID})
 		b64 := base64.StdEncoding.EncodeToString([]byte(doc))
 		if _, err := svc.VerifyACS(b64, state); err == nil {
 			t.Fatal("unpinned signer accepted, want rejection")
@@ -264,11 +271,21 @@ func TestSAMLRejectsAttacks(t *testing.T) {
 	// Wrong state (Login CSRF).
 	t.Run("wrong state", func(t *testing.T) {
 		svc, _ := newTestService(t, key)
-		_, state, _ := svc.BeginAuthn()
-		doc := buildSignedResponse(t, key, respOpts{state: state})
+		_, reqID, _, _ := svc.BeginAuthn()
+		doc := buildSignedResponse(t, key, respOpts{state: reqID})
 		b64 := base64.StdEncoding.EncodeToString([]byte(doc))
 		if _, err := svc.VerifyACS(b64, "attacker-state"); err == nil {
 			t.Fatal("wrong-state ACS accepted, want rejection")
+		}
+	})
+	// Unknown InResponseTo (no pending login for that request ID).
+	t.Run("unknown request id", func(t *testing.T) {
+		svc, _ := newTestService(t, key)
+		_, _, state, _ := svc.BeginAuthn()
+		doc := buildSignedResponse(t, key, respOpts{state: "_never-issued"})
+		b64 := base64.StdEncoding.EncodeToString([]byte(doc))
+		if _, err := svc.VerifyACS(b64, state); err == nil {
+			t.Fatal("unknown-InResponseTo ACS accepted, want rejection")
 		}
 	})
 }
@@ -281,5 +298,76 @@ func TestSAMLMetadata(t *testing.T) {
 		if !strings.Contains(md, want) {
 			t.Errorf("metadata missing %q: %s", want, md)
 		}
+	}
+}
+
+// TestSAMLExternalVector verifies a response signed by an INDEPENDENT
+// implementation (Python/minidom exclusive-c14n generator, see
+// testdata/external_saml_response.xml provenance) — not by this package's
+// own canonicalizer. The vector intentionally carries a &#xD; character
+// reference in an attribute value and out-of-order attributes.
+func TestSAMLExternalVector(t *testing.T) {
+	certPEM, err := os.ReadFile("testdata/external_saml_cert.pem")
+	if err != nil {
+		t.Fatal(err)
+	}
+	block, _ := pem.Decode(certPEM)
+	if block == nil {
+		t.Fatal("bad cert pem")
+	}
+	cert, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := VerifyConfig{
+		SPEntityID:           testSPEntity,
+		ACSURL:               testACSURL,
+		IssuerEntityID:       testIssuer,
+		PinnedCerts:          []*x509.Certificate{cert},
+		ExpectedInResponseTo: "_ext-req-1",
+		GroupsClaimNames:     []string{"groups"},
+	}
+	raw, err := os.ReadFile("testdata/external_saml_response.xml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertion, err := VerifyResponseXML(raw, cfg)
+	if err != nil {
+		t.Fatalf("external vector rejected: %v", err)
+	}
+	if assertion.NameID != "user@example.com" {
+		t.Fatalf("NameID = %q", assertion.NameID)
+	}
+	foundCR := false
+	for _, g := range assertion.Groups {
+		if g == "ops\rlead" {
+			foundCR = true
+		}
+	}
+	if !foundCR {
+		t.Fatalf("CR character reference not preserved in groups: %q", assertion.Groups)
+	}
+	tampered := strings.Replace(string(raw), "user@example.com", "attacker@example.com", 1)
+	if _, err := VerifyResponseXML([]byte(tampered), cfg); err == nil {
+		t.Fatal("tampered external vector accepted, want rejection")
+	}
+}
+
+// TestSAMLParserDepthAndCR pins the two parser hardening fixes: nesting
+// depth bound and CR preservation (&#xD; must not become LF).
+func TestSAMLParserDepthAndCR(t *testing.T) {
+	deep := strings.Repeat("<a>", 200) + strings.Repeat("</a>", 200)
+	if _, err := parseXMLDocument([]byte(deep)); err == nil {
+		t.Fatal("200-deep document accepted, want depth rejection")
+	}
+	root, err := parseXMLDocument([]byte(`<r xmlns:saml="urn:x">a&#xD;b</r>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := root.textContent(); got != "a\rb" {
+		t.Fatalf("textContent = %q, want %q (CR preserved)", got, "a\rb")
+	}
+	if canon := string(canonicalize(root, map[string]string{}, false)); !strings.Contains(canon, "a&#xD;b") {
+		t.Fatalf("canonical form = %q, want CR re-escaped as &#xD;", canon)
 	}
 }
