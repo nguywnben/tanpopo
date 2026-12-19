@@ -1308,6 +1308,13 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 			fmt.Fprintf(os.Stderr, "tanpopo: warning: pending organization erasure recovery incomplete: %v\n", recErr)
 		}
 		mux.Handle("/admin/v1/", withTelemetryRequestLogger(adminServer, telemetryPipeline, "admin_api", "admin_request"))
+		// TP-IMP-0060: RFC 8693 STS exchange is workload-facing (CI/k8s
+		// runners hold no admin session) but serviced by the admin plane
+		// federation intercept; exact-pattern mount beats the /v1/ data
+		// plane subtree. SCIM 2.0 (/scim/v2/*) likewise mounts on the
+		// admin handler via its own prefix.
+		mux.Handle("/v1/sts/token", withTelemetryRequestLogger(adminServer, telemetryPipeline, "admin_api", "admin_request"))
+		mux.Handle("/scim/v2/", withTelemetryRequestLogger(adminServer, telemetryPipeline, "admin_api", "admin_request"))
 		mux.Handle("/", webui.Handler())
 	}
 	clusterNodesDone = startClusterNodeHeartbeat(runtimeCtx, db, dialect, nodeID, role, listen, isPostgres, sqliteDBPath, snaps, clusterSync, vaultStore, dataServerReady, resolvedAdminListen(runtimeCfg), vkClient, auditLog, draining, func() int64 {

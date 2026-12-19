@@ -81,7 +81,7 @@
     {
       "unit_id": "TP-IMP-0060",
       "approved_by": "Tech Lead",
-      "reason": "Composition root wiring: constructs the inbound WIF verifier (public key from the existing witness signer lineage) and injects it into the data-plane server; the admin plane derives STS signing from its existing WitnessSigner dependency.",
+      "reason": "Composition root wiring: admin plane derives STS Ed25519 signing from its existing WitnessSigner dependency (no new key custody); serve.go mounts POST /v1/sts/token and /scim/v2/ on the admin handler (exact-pattern beats the /v1/ data-plane subtree) so workload/provisioning callers reach the federation intercepts. Data-plane wst acceptance needs no ingress verifier injection: exchange materializes ephemeral virtual_keys rows resolved by the unchanged snapshot VK path.",
       "paths": [
         "cmd/tanpopo/serve.go"
       ]
@@ -109,6 +109,14 @@
       "reason": "Federation tab lives at /access/federation on the existing Access route; adding it to that route's aliases in shell/routes.ts (precedent: /access/members, /access/roles aliases) so deep links resolve to AccessPage.",
       "paths": [
         "web/console/src/shell/routes.ts"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0060",
+      "approved_by": "Tech Lead",
+      "reason": "TestAllAdminRoutesHaveExplicitPermission allowlist must name the new public SAML SSO routes (login/acs/metadata), which are public by design (unauthenticated SP endpoints with in-handler assertion verification + state correlation), alongside the existing bootstrap/OIDC public entries.",
+      "paths": [
+        "internal/admin/http/server_test.go"
       ]
     }
   ],
