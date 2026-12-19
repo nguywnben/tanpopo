@@ -87,7 +87,20 @@
       ]
     }
   ],
-  "migration_refinements": [],
+  "migration_refinements": [
+    {
+      "unit_id": "TP-IMP-0060",
+      "approved_by": "Tech Lead",
+      "reason": "FEAT-062 SCIM Groups are first-class RFC 7643 resources synced by external IdPs by group id; the frozen 129-table schema carries scim_tokens/principals/role_bindings but no group resource storage. Expand-only SQLite 0037 (0036 stays reserved for the TP-IMP-0097 contraction per validator pillar-4) persists group rows (external_id, display_name, member principal IDs) materialized into role_bindings at sync time. Claimed per DEC-106 slice-accountability refinement.",
+      "filename": "0037_scim_groups.sql"
+    },
+    {
+      "unit_id": "TP-IMP-0060",
+      "approved_by": "Tech Lead",
+      "reason": "PostgreSQL mirror of SQLite 0037_scim_groups.sql under the tenant FORCE RLS model (cp_tenant_app tenant_isolation + migrator maintenance + 0018-style legacy tanpopo_app mirror). PG 0016 stays reserved for TP-IMP-0097; 0017/0018 were claimed by TP-IMP-0059, so 0019 is the next free expansion number.",
+      "filename": "0019_scim_groups.sql"
+    }
+  ],
   "blocker_or_failure": null,
   "acceptance_authority": null,
   "accepted_by_role": null,
