@@ -321,21 +321,21 @@ func (s *Server) handleUpdatePolicy(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		rec, cerr := s.policies.CreatePolicy(r.Context(), policyengine.CreatePolicyParams{
-			ID:             policyID,
-			OrgID:          orgID,
-			ScopeType:      scopeType,
-			ScopeID:        scopeID,
-			PolicyType:     inferPolicyTypeFromDTO(&req),
-			FailureMode:    snapshot.PolicyFailureClosed,
-			RulesJSON:      rulesJSON,
+			ID:               policyID,
+			OrgID:            orgID,
+			ScopeType:        scopeType,
+			ScopeID:          scopeID,
+			PolicyType:       inferPolicyTypeFromDTO(&req),
+			FailureMode:      snapshot.PolicyFailureClosed,
+			RulesJSON:        rulesJSON,
 			ExpressionASTJCS: exprJCSArg,
-			Enabled:        true,
-			ActorKind:      "PRINCIPAL",
-			ActorID:        sc.Actor.PrincipalID,
-			EntryPoint:     port.AuditEntryPointAdminAPI,
-			RequestID:      ptrOrNil(requestIDFromContext(r.Context())),
-			AncestorProjID: targetScope.ProjectID,
-			AncestorEnvID:  ancestorEnvID,
+			Enabled:          true,
+			ActorKind:        "PRINCIPAL",
+			ActorID:          sc.Actor.PrincipalID,
+			EntryPoint:       port.AuditEntryPointAdminAPI,
+			RequestID:        ptrOrNil(requestIDFromContext(r.Context())),
+			AncestorProjID:   targetScope.ProjectID,
+			AncestorEnvID:    ancestorEnvID,
 		})
 		if cerr != nil {
 			s.writePolicyStoreError(w, r, cerr, nil)
@@ -379,14 +379,14 @@ func (s *Server) handleUpdatePolicy(w http.ResponseWriter, r *http.Request) {
 		exprJCSUpdate = &exprJCSArg
 	}
 	updated, err := s.policies.UpdatePolicy(r.Context(), orgID, policyID, expectedVer, policyengine.UpdatePolicyParams{
-		RulesJSON:      &rulesJSON,
+		RulesJSON:        &rulesJSON,
 		ExpressionASTJCS: exprJCSUpdate,
-		ActorKind:      "PRINCIPAL",
-		ActorID:        sc.Actor.PrincipalID,
-		EntryPoint:     port.AuditEntryPointAdminAPI,
-		RequestID:      ptrOrNil(requestIDFromContext(r.Context())),
-		AncestorProjID: targetScope.ProjectID,
-		AncestorEnvID:  ancestorEnvID,
+		ActorKind:        "PRINCIPAL",
+		ActorID:          sc.Actor.PrincipalID,
+		EntryPoint:       port.AuditEntryPointAdminAPI,
+		RequestID:        ptrOrNil(requestIDFromContext(r.Context())),
+		AncestorProjID:   targetScope.ProjectID,
+		AncestorEnvID:    ancestorEnvID,
 	})
 	if err != nil {
 		latest, _ := s.policies.GetPolicy(r.Context(), orgID, policyID)
@@ -802,7 +802,6 @@ func encodePolicyRulesFromDTO(dto *policyDocumentDTO) (string, error) {
 	}
 	return string(raw), nil
 }
-
 
 // encodeABACRulesFromDTO renders abac_rules into expression_ast_jcs form.
 // present=false when the request carries no ABAC rules (leave stored value).

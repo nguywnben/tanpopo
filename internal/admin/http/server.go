@@ -21,6 +21,7 @@ package http
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
@@ -45,7 +46,10 @@ import (
 	"github.com/nguywnben/tanpopo/internal/iam/bootstrap"
 	"github.com/nguywnben/tanpopo/internal/iam/oidc"
 	"github.com/nguywnben/tanpopo/internal/iam/rbac"
+	"github.com/nguywnben/tanpopo/internal/iam/saml"
+	"github.com/nguywnben/tanpopo/internal/iam/scim"
 	"github.com/nguywnben/tanpopo/internal/iam/vkey"
+	"github.com/nguywnben/tanpopo/internal/iam/wif"
 	"github.com/nguywnben/tanpopo/internal/ingress/a2a"
 	"github.com/nguywnben/tanpopo/internal/pkg/i18n"
 	"github.com/nguywnben/tanpopo/internal/pkg/idgen"
@@ -168,6 +172,15 @@ type ServerConfig struct {
 	WebAuthnRPID    string
 	WebAuthnOrigins []string
 	Version         string
+	// TP-IMP-0060 federation wiring (all optional, fail-closed):
+	// FederationEgressPolicy overrides the per-issuer SSRF guard policy
+	// (tests/loopback issuers); FederationSecretLookup resolves OIDC
+	// client secrets by secret_credential_id (nil = secret-backed
+	// federations fail closed); WIFSigningKey signs wst_tp_* tokens
+	// (nil falls back to WitnessSigner lineage when present).
+	FederationEgressPolicy *egress.Policy
+	FederationSecretLookup func(ctx context.Context, credentialID string) (string, error)
+	WIFSigningKey          ed25519.PrivateKey
 }
 
 type routeEntry struct {
@@ -261,6 +274,12 @@ type Server struct {
 	bootstrap                *bootstrap.Manager
 	auth                     *auth.LocalService
 	oidc                     *oidc.Provider
+	fedRegistry              *oidc.Registry
+	scimSvc                  *scim.Service
+	wifSvc                   *wif.Service
+	samlMu                   sync.Mutex
+	samlSvcs                 map[string]*saml.Service
+	federationEgressPolicy   *egress.Policy
 	fourEyes                 *foureyes.Service
 	vkeys                    *vkey.Service
 	vault                    *vault.Store
@@ -498,6 +517,7 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		maxBodyBytes:             maxBody,
 		cursorSecret:             cursorSecret,
 		tokenVerifier:            cfg.TokenVerifier,
+		federationEgressPolicy:   cfg.FederationEgressPolicy,
 		minDataPlaneNodes:        minDataPlaneNodes,
 		valkeyPinger:             cfg.ValkeyPinger,
 		dataPlaneHandler:         cfg.DataPlaneHandler,
@@ -512,6 +532,40 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 	}
 	if s.installer != nil && s.catalog != nil {
 		s.installer.SetSyncAdaptersTx(s.catalog.SyncExtensionProviderAdaptersTx)
+	}
+
+	// TP-IMP-0060 federation services (fail-closed construction).
+	fedRegistry, fedErr := oidc.NewRegistry(oidc.RegistryConfig{
+		DB: db, Auth: cfg.Auth, Audit: txAudit, SecretLookup: cfg.FederationSecretLookup,
+		EgressPolicy: cfg.FederationEgressPolicy, HostResolver: hostResolver, Now: func() time.Time { return time.UnixMilli(nowFn()).UTC() },
+	})
+	if fedErr != nil {
+		return nil, fmt.Errorf("%w: initialize OIDC federation registry: %w", ErrInvalidServerConfig, fedErr)
+	}
+	s.fedRegistry = fedRegistry
+	s.samlSvcs = map[string]*saml.Service{}
+	scimSvc, scimErr := scim.NewService(scim.Config{DB: db, Audit: txAudit, NowMs: nowFn})
+	if scimErr != nil {
+		return nil, fmt.Errorf("%w: initialize SCIM service: %w", ErrInvalidServerConfig, scimErr)
+	}
+	if s.snapshots != nil {
+		scimSvc.SeverVirtualKey = func(keyID string) { s.snapshots.Streams().AbortKey(keyID) }
+	}
+	scimSvc.SeverPrincipalSessions = cfg.Auth.RevokePrincipalSessions
+	s.scimSvc = scimSvc
+	wifKey := cfg.WIFSigningKey
+	if len(wifKey) == 0 && cfg.WitnessSigner != nil && len(cfg.WitnessSigner.PrivateKey) == ed25519.PrivateKeySize {
+		wifKey = cfg.WitnessSigner.PrivateKey
+	}
+	if len(wifKey) == ed25519.PrivateKeySize {
+		wifSvc, wifErr := wif.NewService(wif.Config{
+			DB: db, SigningKey: wifKey, EgressPolicy: cfg.FederationEgressPolicy,
+			HostResolver: hostResolver, Audit: txAudit, Now: func() time.Time { return time.UnixMilli(nowFn()).UTC() },
+		})
+		if wifErr != nil {
+			return nil, fmt.Errorf("%w: initialize WIF service: %w", ErrInvalidServerConfig, wifErr)
+		}
+		s.wifSvc = wifSvc
 	}
 
 	s.routes = []routeEntry{
@@ -560,6 +614,65 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		{Method: http.MethodPatch, Path: "/admin/v1/organizations/{orgId}", Action: rbac.ActionOrgDelete, Handler: s.handlePatchOrganization},
 		{Method: http.MethodPost, Path: "/admin/v1/organizations/{orgId}/suspend", Action: rbac.ActionOrgDelete, Handler: s.handleSuspendOrganization},
 		{Method: http.MethodPost, Path: "/admin/v1/organizations/{orgId}/resume", Action: rbac.ActionOrgDelete, Handler: s.handleResumeOrganization},
+
+		// TP-IMP-0060 Group A5: Workforce federation (FEAT-061..064)
+		{Method: http.MethodGet, Path: "/admin/v1/identity-providers", Action: rbac.ActionIdPRead, Handler: s.handleListIdPs},
+		{Method: http.MethodPost, Path: "/admin/v1/identity-providers", Action: rbac.ActionIdPWrite, Handler: s.handleCreateIdP},
+		{Method: http.MethodGet, Path: "/admin/v1/identity-providers/{idpId}", Action: rbac.ActionIdPRead, Handler: s.handleGetIdP},
+		{Method: http.MethodPatch, Path: "/admin/v1/identity-providers/{idpId}", Action: rbac.ActionIdPWrite, Handler: s.handleUpdateIdP},
+		{Method: http.MethodDelete, Path: "/admin/v1/identity-providers/{idpId}", Action: rbac.ActionIdPWrite, Handler: s.handleDeleteIdP},
+		{Method: http.MethodPost, Path: "/admin/v1/identity-providers/{idpId}/test", Action: rbac.ActionIdPWrite, Handler: s.handleTestIdP},
+		{Method: http.MethodGet, Path: "/admin/v1/auth/oidc/{orgSlug}/{idpSlug}/login", Public: true, Handler: s.handleOIDCFederationLogin},
+		{Method: http.MethodGet, Path: "/admin/v1/auth/oidc/{orgSlug}/{idpSlug}/callback", Public: true, Handler: s.handleOIDCFederationCallback},
+		{Method: http.MethodGet, Path: "/admin/v1/auth/saml/{orgSlug}/{idpSlug}/login", Public: true, Handler: s.handleSAMLLogin},
+		{Method: http.MethodPost, Path: "/admin/v1/auth/saml/{orgSlug}/{idpSlug}/acs", Public: true, Handler: s.handleSAMLACS},
+		{Method: http.MethodGet, Path: "/admin/v1/auth/saml/{orgSlug}/{idpSlug}/metadata", Public: true, Handler: s.handleSAMLMetadata},
+		{Method: http.MethodGet, Path: "/admin/v1/scim/tokens", Action: rbac.ActionSCIMTokenRead, Handler: s.handleListSCIMTokens},
+		{Method: http.MethodPost, Path: "/admin/v1/scim/tokens", Action: rbac.ActionSCIMTokenWrite, Handler: s.handleCreateSCIMToken},
+		{Method: http.MethodPost, Path: "/admin/v1/scim/tokens/{tokenId}/rotate", Action: rbac.ActionSCIMTokenWrite, Handler: s.handleRotateSCIMToken},
+		{Method: http.MethodDelete, Path: "/admin/v1/scim/tokens/{tokenId}", Action: rbac.ActionSCIMTokenWrite, Handler: s.handleRevokeSCIMToken},
+		{Method: http.MethodGet, Path: "/scim/v2/ServiceProviderConfig", Public: true, Handler: s.handleSCIMServiceProviderConfig},
+		{Method: http.MethodGet, Path: "/scim/v2/Schemas", Public: true, Handler: s.handleSCIMSchemas},
+		{Method: http.MethodGet, Path: "/scim/v2/Schemas/{schemaId}", Public: true, Handler: s.handleSCIMSchema},
+		{Method: http.MethodGet, Path: "/scim/v2/ResourceTypes", Public: true, Handler: s.handleSCIMResourceTypes},
+		{Method: http.MethodGet, Path: "/scim/v2/Users", Public: true, Handler: s.handleSCIMListUsers},
+		{Method: http.MethodPost, Path: "/scim/v2/Users", Public: true, Handler: s.handleSCIMCreateUser},
+		{Method: http.MethodGet, Path: "/scim/v2/Users/{userId}", Public: true, Handler: s.handleSCIMGetUser},
+		{Method: http.MethodPut, Path: "/scim/v2/Users/{userId}", Public: true, Handler: s.handleSCIMReplaceUser},
+		{Method: http.MethodPatch, Path: "/scim/v2/Users/{userId}", Public: true, Handler: s.handleSCIMPatchUser},
+		{Method: http.MethodDelete, Path: "/scim/v2/Users/{userId}", Public: true, Handler: s.handleSCIMDeleteUser},
+		{Method: http.MethodGet, Path: "/scim/v2/Groups", Public: true, Handler: s.handleSCIMListGroups},
+		{Method: http.MethodPost, Path: "/scim/v2/Groups", Public: true, Handler: s.handleSCIMCreateGroup},
+		{Method: http.MethodGet, Path: "/scim/v2/Groups/{groupId}", Public: true, Handler: s.handleSCIMGetGroup},
+		{Method: http.MethodPut, Path: "/scim/v2/Groups/{groupId}", Public: true, Handler: s.handleSCIMReplaceGroup},
+		{Method: http.MethodPatch, Path: "/scim/v2/Groups/{groupId}", Public: true, Handler: s.handleSCIMPatchGroup},
+		{Method: http.MethodDelete, Path: "/scim/v2/Groups/{groupId}", Public: true, Handler: s.handleSCIMDeleteGroup},
+		{Method: http.MethodGet, Path: "/admin/v1/scim/v2/ServiceProviderConfig", Public: true, Handler: s.handleSCIMServiceProviderConfig},
+		{Method: http.MethodGet, Path: "/admin/v1/scim/v2/Schemas", Public: true, Handler: s.handleSCIMSchemas},
+		{Method: http.MethodGet, Path: "/admin/v1/scim/v2/Schemas/{schemaId}", Public: true, Handler: s.handleSCIMSchema},
+		{Method: http.MethodGet, Path: "/admin/v1/scim/v2/ResourceTypes", Public: true, Handler: s.handleSCIMResourceTypes},
+		{Method: http.MethodGet, Path: "/admin/v1/scim/v2/Users", Public: true, Handler: s.handleSCIMListUsers},
+		{Method: http.MethodPost, Path: "/admin/v1/scim/v2/Users", Public: true, Handler: s.handleSCIMCreateUser},
+		{Method: http.MethodGet, Path: "/admin/v1/scim/v2/Users/{userId}", Public: true, Handler: s.handleSCIMGetUser},
+		{Method: http.MethodPut, Path: "/admin/v1/scim/v2/Users/{userId}", Public: true, Handler: s.handleSCIMReplaceUser},
+		{Method: http.MethodPatch, Path: "/admin/v1/scim/v2/Users/{userId}", Public: true, Handler: s.handleSCIMPatchUser},
+		{Method: http.MethodDelete, Path: "/admin/v1/scim/v2/Users/{userId}", Public: true, Handler: s.handleSCIMDeleteUser},
+		{Method: http.MethodGet, Path: "/admin/v1/scim/v2/Groups", Public: true, Handler: s.handleSCIMListGroups},
+		{Method: http.MethodPost, Path: "/admin/v1/scim/v2/Groups", Public: true, Handler: s.handleSCIMCreateGroup},
+		{Method: http.MethodGet, Path: "/admin/v1/scim/v2/Groups/{groupId}", Public: true, Handler: s.handleSCIMGetGroup},
+		{Method: http.MethodPut, Path: "/admin/v1/scim/v2/Groups/{groupId}", Public: true, Handler: s.handleSCIMReplaceGroup},
+		{Method: http.MethodPatch, Path: "/admin/v1/scim/v2/Groups/{groupId}", Public: true, Handler: s.handleSCIMPatchGroup},
+		{Method: http.MethodDelete, Path: "/admin/v1/scim/v2/Groups/{groupId}", Public: true, Handler: s.handleSCIMDeleteGroup},
+		{Method: http.MethodGet, Path: "/admin/v1/wif/trust-policies", Action: rbac.ActionWIFPolicyRead, Handler: s.handleListWIFPolicies},
+		{Method: http.MethodPost, Path: "/admin/v1/wif/trust-policies", Action: rbac.ActionWIFPolicyWrite, Handler: s.handleCreateWIFPolicy},
+		{Method: http.MethodGet, Path: "/admin/v1/wif/trust-policies/{policyId}", Action: rbac.ActionWIFPolicyRead, Handler: s.handleGetWIFPolicy},
+		{Method: http.MethodPatch, Path: "/admin/v1/wif/trust-policies/{policyId}", Action: rbac.ActionWIFPolicyWrite, Handler: s.handleUpdateWIFPolicy},
+		{Method: http.MethodDelete, Path: "/admin/v1/wif/trust-policies/{policyId}", Action: rbac.ActionWIFPolicyWrite, Handler: s.handleDeleteWIFPolicy},
+		{Method: http.MethodPost, Path: "/v1/sts/token", Public: true, Handler: s.handleSTSToken},
+		{Method: http.MethodPost, Path: "/admin/v1/policies/validate", Action: rbac.ActionPolicyRead, Handler: s.handleValidatePolicyExpression},
+		{Method: http.MethodGet, Path: "/admin/v1/policies", Action: rbac.ActionPolicyRead, Handler: s.handleListPolicies},
+		{Method: http.MethodGet, Path: "/admin/v1/policies/{policyId}", Action: rbac.ActionPolicyRead, Handler: s.handleGetPolicy},
+		{Method: http.MethodDelete, Path: "/admin/v1/policies/{policyId}", Action: rbac.ActionPolicyProjectWrite, Handler: s.handleDeletePolicyReset},
 
 		// Group B: Organizations, Projects & Environments
 		{Method: http.MethodGet, Path: "/admin/v1/organizations", Action: rbac.ActionOrgRead, Handler: s.handleListOrganizations},

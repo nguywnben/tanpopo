@@ -111,6 +111,14 @@ const (
 	ActionEnterpriseWrite     Action = "enterprise:write"
 	ActionOrgUnitRead         Action = "org_unit:read"
 	ActionOrgUnitWrite        Action = "org_unit:write"
+	// TP-IMP-0060 workforce federation (FEAT-061..064): IdP federations,
+	// SCIM tokens, and inbound WIF trust policies.
+	ActionIdPRead        Action = "identity_provider:read"
+	ActionIdPWrite       Action = "identity_provider:write"
+	ActionSCIMTokenRead  Action = "scim_token:read"
+	ActionSCIMTokenWrite Action = "scim_token:write"
+	ActionWIFPolicyRead  Action = "wif_policy:read"
+	ActionWIFPolicyWrite Action = "wif_policy:write"
 )
 
 var allRoles = map[string]bool{
@@ -221,6 +229,12 @@ var rolePermissions = map[string]map[Action]bool{
 		ActionEnterpriseWrite:     true,
 		ActionOrgUnitRead:         true,
 		ActionOrgUnitWrite:        true,
+		ActionIdPRead:             true,
+		ActionIdPWrite:            true,
+		ActionSCIMTokenRead:       true,
+		ActionSCIMTokenWrite:      true,
+		ActionWIFPolicyRead:       true,
+		ActionWIFPolicyWrite:      true,
 	},
 	RoleOrgOwner: {
 		// Note: ActionOrgCreate (POST /admin/v1/organizations) and ActionSupportBundleExport
@@ -273,6 +287,12 @@ var rolePermissions = map[string]map[Action]bool{
 		ActionServiceAccountWrite: true,
 		ActionOrgUnitRead:         true,
 		ActionOrgUnitWrite:        true,
+		ActionIdPRead:             true,
+		ActionIdPWrite:            true,
+		ActionSCIMTokenRead:       true,
+		ActionSCIMTokenWrite:      true,
+		ActionWIFPolicyRead:       true,
+		ActionWIFPolicyWrite:      true,
 	},
 	RoleTeamAdmin: {
 		ActionSessionSelf:        true,
@@ -308,6 +328,9 @@ var rolePermissions = map[string]map[Action]bool{
 		ActionPlaygroundCreate:   true,
 		ActionTokenRead:          true,
 		ActionOrgUnitRead:        true,
+		ActionIdPRead:            true,
+		ActionSCIMTokenRead:      true,
+		ActionWIFPolicyRead:      true,
 	},
 	RoleSecurityReviewer: {
 		ActionSessionSelf:        true,
@@ -338,6 +361,9 @@ var rolePermissions = map[string]map[Action]bool{
 		ActionServiceAccountRead: true,
 		ActionEnterpriseRead:     true,
 		ActionOrgUnitRead:        true,
+		ActionIdPRead:            true,
+		ActionSCIMTokenRead:      true,
+		ActionWIFPolicyRead:      true,
 	},
 	RoleFinOpsViewer: {
 		// Strictly read-only across telemetry, models, routes, policies & budgets;

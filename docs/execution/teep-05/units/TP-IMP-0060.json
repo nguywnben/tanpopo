@@ -99,6 +99,18 @@
       "approved_by": "Tech Lead",
       "reason": "PostgreSQL mirror of SQLite 0037_scim_groups.sql under the tenant FORCE RLS model (cp_tenant_app tenant_isolation + migrator maintenance + 0018-style legacy tanpopo_app mirror). PG 0016 stays reserved for TP-IMP-0097; 0017/0018 were claimed by TP-IMP-0059, so 0019 is the next free expansion number.",
       "filename": "0019_scim_groups.sql"
+    },
+    {
+      "unit_id": "TP-IMP-0060",
+      "approved_by": "Tech Lead",
+      "reason": "SAML 2.0 SP needs a durable IdP metadata endpoint to fetch and fingerprint-pin signing certificates at handshake/login time; the 0009 idp_federations DDL has no metadata URL column (issuer/sso/acs URLs only). Expand-only nullable column; 0036 stays reserved for TP-IMP-0097 and 0037 is this unit's scim_groups.",
+      "filename": "0038_idp_federation_metadata_url.sql"
+    },
+    {
+      "unit_id": "TP-IMP-0060",
+      "approved_by": "Tech Lead",
+      "reason": "PostgreSQL mirror of SQLite 0038_idp_federation_metadata_url.sql. Existing tenant FORCE RLS policies are row-level and cover the new column. PG 0016 stays reserved for TP-IMP-0097; 0019 is this unit's scim_groups.",
+      "filename": "0020_idp_federation_metadata_url.sql"
     }
   ],
   "blocker_or_failure": null,
