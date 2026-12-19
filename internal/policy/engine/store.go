@@ -26,8 +26,9 @@ type PolicyRecord struct {
 	PolicyType  string
 	FailureMode string
 	RulesJSON   string
-	ParsedRules snapshot.PolicyRulesView
-	Enabled     bool
+	ParsedRules      snapshot.PolicyRulesView
+	ExpressionASTJCS string
+	Enabled          bool
 	Version     int64
 	CreatedAtMs int64
 	UpdatedAtMs int64
@@ -42,6 +43,7 @@ type CreatePolicyParams struct {
 	PolicyType     string
 	FailureMode    string
 	RulesJSON      string
+	ExpressionASTJCS string
 	Enabled        bool
 	ActorKind      string
 	ActorID        string
@@ -55,6 +57,7 @@ type CreatePolicyParams struct {
 type UpdatePolicyParams struct {
 	FailureMode    *string
 	RulesJSON      *string
+	ExpressionASTJCS *string
 	Enabled        *bool
 	ActorKind      string
 	ActorID        string
@@ -157,14 +160,43 @@ func (s *Store) CreatePolicy(ctx context.Context, p CreatePolicyParams) (*Policy
 		return nil, vErr
 	}
 
+	exprJCS := "{}"
+	if policyType == PolicyTypeABACExpression {
+		rules, perr := ParseABACExpressionDoc(p.ExpressionASTJCS)
+		if perr != nil {
+			_ = tx.Rollback()
+			return nil, perr
+		}
+		if len(rules) == 0 {
+			_ = tx.Rollback()
+			return nil, fmt.Errorf("%w: ABAC_EXPRESSION policy requires at least one rule in expression_ast_jcs", ErrInvalidPolicyInput)
+		}
+		if verr := s.validateABACRulesTx(ctx, tx, orgID, scopeType, scopeID, policyID, rules); verr != nil {
+			_ = tx.Rollback()
+			if errors.Is(verr, ErrPolicyRelaxationForbidden) {
+				s.emitViolationAudit(ctx, orgID, policyID, scopeType, scopeID, p.ActorKind, p.ActorID, p.EntryPoint, p.RequestID, verr.Error())
+			}
+			return nil, verr
+		}
+		encoded, eerr := EncodeABACExpressionDoc(rules)
+		if eerr != nil {
+			_ = tx.Rollback()
+			return nil, eerr
+		}
+		exprJCS = encoded
+	} else if strings.TrimSpace(p.ExpressionASTJCS) != "" && strings.TrimSpace(p.ExpressionASTJCS) != "{}" {
+		_ = tx.Rollback()
+		return nil, fmt.Errorf("%w: expression_ast_jcs is only permitted on ABAC_EXPRESSION policies", ErrInvalidPolicyInput)
+	}
+
 	now := s.nowMs()
 	if _, err := tx.ExecContext(ctx, port.Rebind(s.dialect, `
 		INSERT INTO policies (
 			id, org_id, scope_type, scope_id, policy_type,
-			failure_mode, rules_json, enabled, version, created_at_ms, updated_at_ms
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`),
+			failure_mode, rules_json, expression_ast_jcs, enabled, version, created_at_ms, updated_at_ms
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`),
 		policyID, orgID, scopeType, scopeID, policyType,
-		failMode, p.RulesJSON, port.BoolVal(s.dialect, p.Enabled), now, now,
+		failMode, p.RulesJSON, exprJCS, port.BoolVal(s.dialect, p.Enabled), now, now,
 	); err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "unique") {
 			return nil, port.ErrAlreadyExists
@@ -190,6 +222,7 @@ func (s *Store) CreatePolicy(ctx context.Context, p CreatePolicyParams) (*Policy
 		PolicyType:  policyType,
 		FailureMode: failMode,
 		RulesJSON:   p.RulesJSON,
+		ExpressionASTJCS: exprJCS,
 		ParsedRules: parsedRules,
 		Enabled:     p.Enabled,
 		Version:     1,
@@ -242,6 +275,31 @@ func (s *Store) UpdatePolicy(ctx context.Context, orgID, policyID string, expect
 	if p.Enabled != nil {
 		nextEnabled = *p.Enabled
 	}
+	nextExprJCS := cur.ExpressionASTJCS
+	if p.ExpressionASTJCS != nil {
+		if cur.PolicyType != PolicyTypeABACExpression {
+			return nil, fmt.Errorf("%w: expression_ast_jcs is only permitted on ABAC_EXPRESSION policies", ErrInvalidPolicyInput)
+		}
+		rules, perr := ParseABACExpressionDoc(*p.ExpressionASTJCS)
+		if perr != nil {
+			return nil, perr
+		}
+		if len(rules) == 0 {
+			return nil, fmt.Errorf("%w: ABAC_EXPRESSION policy requires at least one rule in expression_ast_jcs", ErrInvalidPolicyInput)
+		}
+		if verr := s.validateABACRulesTx(ctx, tx, orgID, cur.ScopeType, cur.ScopeID, cur.ID, rules); verr != nil {
+			_ = tx.Rollback()
+			if errors.Is(verr, ErrPolicyRelaxationForbidden) {
+				s.emitViolationAudit(ctx, orgID, policyID, cur.ScopeType, cur.ScopeID, p.ActorKind, p.ActorID, p.EntryPoint, p.RequestID, verr.Error())
+			}
+			return nil, verr
+		}
+		encoded, eerr := EncodeABACExpressionDoc(rules)
+		if eerr != nil {
+			return nil, eerr
+		}
+		nextExprJCS = encoded
+	}
 
 	if nextEnabled {
 		ancestors, ancFailClosed, err := loadAncestorLayersTx(ctx, tx, s.dialect, orgID, cur.ScopeType, cur.ScopeID, p.AncestorProjID, p.AncestorEnvID, cur.ID)
@@ -267,9 +325,9 @@ func (s *Store) UpdatePolicy(ctx context.Context, orgID, policyID string, expect
 	now := s.nowMs()
 	res, err := tx.ExecContext(ctx, port.Rebind(s.dialect, `
 		UPDATE policies
-		SET failure_mode = ?, rules_json = ?, enabled = ?, version = version + 1, updated_at_ms = ?
+		SET failure_mode = ?, rules_json = ?, expression_ast_jcs = ?, enabled = ?, version = version + 1, updated_at_ms = ?
 		WHERE org_id = ? AND id = ? AND version = ?`),
-		nextFailMode, nextRulesJSON, port.BoolVal(s.dialect, nextEnabled), now, orgID, policyID, expectedVersion,
+		nextFailMode, nextRulesJSON, nextExprJCS, port.BoolVal(s.dialect, nextEnabled), now, orgID, policyID, expectedVersion,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("policy: update policy: %w", err)
@@ -291,6 +349,7 @@ func (s *Store) UpdatePolicy(ctx context.Context, orgID, policyID string, expect
 
 	cur.FailureMode = nextFailMode
 	cur.RulesJSON = nextRulesJSON
+	cur.ExpressionASTJCS = nextExprJCS
 	cur.ParsedRules = nextParsed
 	cur.Enabled = nextEnabled
 	cur.Version++
@@ -316,15 +375,20 @@ func getPolicyTx(ctx context.Context, tx *sql.Tx, dialect port.Dialect, orgID, p
 		rec         PolicyRecord
 		enabledBool port.FlexBool
 	)
+	var exprJCS sql.NullString
 	err := tx.QueryRowContext(ctx, port.Rebind(dialect, `
 		SELECT id, org_id, scope_type, scope_id, policy_type,
-		       failure_mode, rules_json, enabled, version, created_at_ms, updated_at_ms
+		       failure_mode, rules_json, expression_ast_jcs, enabled, version, created_at_ms, updated_at_ms
 		FROM policies
 		WHERE org_id = ? AND id = ?`), orgID, policyID,
 	).Scan(
 		&rec.ID, &rec.OrgID, &rec.ScopeType, &rec.ScopeID, &rec.PolicyType,
-		&rec.FailureMode, &rec.RulesJSON, &enabledBool, &rec.Version, &rec.CreatedAtMs, &rec.UpdatedAtMs,
+		&rec.FailureMode, &rec.RulesJSON, &exprJCS, &enabledBool, &rec.Version, &rec.CreatedAtMs, &rec.UpdatedAtMs,
 	)
+	rec.ExpressionASTJCS = exprJCS.String
+	if rec.ExpressionASTJCS == "" {
+		rec.ExpressionASTJCS = "{}"
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, port.ErrNotFound
 	}
@@ -406,6 +470,35 @@ func (s *Store) UpdateScopePolicies(ctx context.Context, orgID, scopeType, scope
 		return nil, ErrInvalidPolicyInput
 	}
 
+	if p.ExpressionASTJCS != nil {
+		rules, perr := ParseABACExpressionDoc(*p.ExpressionASTJCS)
+		if perr != nil {
+			return nil, perr
+		}
+		if len(rules) == 0 {
+			return nil, fmt.Errorf("%w: ABAC_EXPRESSION policy requires at least one rule in expression_ast_jcs", ErrInvalidPolicyInput)
+		}
+		hasABACRow := false
+		for _, row := range targetRows {
+			if row.policyType == PolicyTypeABACExpression {
+				hasABACRow = true
+				break
+			}
+		}
+		if !hasABACRow {
+			return nil, fmt.Errorf("%w: expression_ast_jcs requires an ABAC_EXPRESSION row in the target scope", ErrInvalidPolicyInput)
+		}
+		if verr := s.validateABACRulesTx(ctx, tx, orgID, scopeType, scopeID, "", rules); verr != nil {
+			_ = tx.Rollback()
+			return nil, verr
+		}
+		encoded, eerr := EncodeABACExpressionDoc(rules)
+		if eerr != nil {
+			return nil, eerr
+		}
+		*p.ExpressionASTJCS = encoded
+	}
+
 	for _, row := range targetRows {
 		if row.enabled {
 			ancestors, ancestorFailClosed, err := loadAncestorLayersTx(ctx, tx, s.dialect, orgID, scopeType, scopeID, p.AncestorProjID, p.AncestorEnvID, row.id)
@@ -433,6 +526,11 @@ func (s *Store) UpdateScopePolicies(ctx context.Context, orgID, scopeType, scope
 		}
 		if affected, _ := res.RowsAffected(); affected != 1 {
 			return nil, port.ErrVersionConflict
+		}
+		if p.ExpressionASTJCS != nil && row.policyType == PolicyTypeABACExpression {
+			if _, err := tx.ExecContext(ctx, port.Rebind(s.dialect, `UPDATE policies SET expression_ast_jcs = ? WHERE org_id = ? AND id = ?`), *p.ExpressionASTJCS, orgID, row.id); err != nil {
+				return nil, fmt.Errorf("policy: update scope ABAC expression: %w", err)
+			}
 		}
 		if err := appendPolicyChangelogTx(ctx, tx, s.dialect, orgID, row.id, port.MutationUpsert, now); err != nil {
 			return nil, err
@@ -722,7 +820,8 @@ func (s *Store) emitPolicyMutationAuditTx(
 
 func isValidPolicyType(t string) bool {
 	switch t {
-	case snapshot.PolicyTypeModelAllowlist,
+	case PolicyTypeABACExpression,
+		snapshot.PolicyTypeModelAllowlist,
 		snapshot.PolicyTypeDataResidency,
 		snapshot.PolicyTypeRateLimit,
 		snapshot.PolicyTypeGuardrail,

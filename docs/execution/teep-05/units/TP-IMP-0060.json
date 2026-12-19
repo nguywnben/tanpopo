@@ -22,21 +22,71 @@
   "dependencies": [
     "TP-IMP-0059"
   ],
-  "lifecycle_state": "AUTHORIZED_BLOCKED_ON_DEPS",
-  "attempt": 0,
-  "multica_issue_key": null,
-  "multica_issue_id": null,
-  "slice_branch": null,
+  "lifecycle_state": "IMPLEMENTATION_IN_PROGRESS",
+  "attempt": 1,
+  "multica_issue_key": "PAND-98",
+  "multica_issue_id": "01a2735e-ac96-7b6a-8752-d18c47d5d669",
+  "slice_branch": "pand-tp-imp-0060",
   "slice_pr_number": null,
-  "starting_checkpoint_sha": null,
+  "starting_checkpoint_sha": "c092bd5f15425f1cb60b0714fe0b4bbd2b8d57e5",
   "implementation_sha": null,
   "qualified_sha": null,
-  "implementer_agent_id": null,
+  "implementer_agent_id": "4e5d6e08-6e28-4c49-b17a-c10a8b58fb96",
   "writer_grant_id": null,
   "verification_status": "NOT_STARTED",
   "verification_evidence": [],
   "independent_review_ids": [],
-  "path_refinements": [],
+  "path_refinements": [
+    {
+      "unit_id": "TP-IMP-0060",
+      "approved_by": "Tech Lead",
+      "reason": "DEC-106 slice-accountability refinement: federation route registration and service wiring live in the central router table and Server construction in server.go; the target owns only the new federation_handlers.go (precedent TP-IMP-0059).",
+      "paths": [
+        "internal/admin/http/server.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0060",
+      "approved_by": "Tech Lead",
+      "reason": "Registered-route count expectation must sweep upward for the new federation routes (precedent TP-IMP-0059 route-count refinement).",
+      "paths": [
+        "internal/admin/http/openapi_contract_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0060",
+      "approved_by": "Tech Lead",
+      "reason": "Policy document DTOs predate ABAC_EXPRESSION rows: the PUT/effective-policy handlers in policies.go must accept abac_rules, compile-validate via the policy Store (owned target), and render stored expression_ast_jcs documents; the target owns only the new federation_handlers.go (precedent TP-IMP-0059 handler refinements).",
+      "paths": [
+        "internal/admin/http/policies.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0060",
+      "approved_by": "Tech Lead",
+      "reason": "New federation RBAC actions (identity-provider, SCIM-token, WIF-policy, ABAC policy validate/reset) are defined in the canonical action catalogue; handlers enforce them via route metadata.",
+      "paths": [
+        "internal/iam/rbac/authorizer.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0060",
+      "approved_by": "Tech Lead",
+      "reason": "AC-064-01 requires wst_tp_* acceptance on the PROVIDER data plane: the ingress ServerConfig gains an injected WIF resolver and authenticateProviderRequest resolves wst_tp_* credentials into the same VirtualKeyView/stream-registry path as vk_tp_* (precedent TP-IMP-0059 dataplane CIDR refinement).",
+      "paths": [
+        "internal/ingress/http/server.go",
+        "internal/ingress/http/chat_completions.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0060",
+      "approved_by": "Tech Lead",
+      "reason": "Composition root wiring: constructs the inbound WIF verifier (public key from the existing witness signer lineage) and injects it into the data-plane server; the admin plane derives STS signing from its existing WitnessSigner dependency.",
+      "paths": [
+        "cmd/tanpopo/serve.go"
+      ]
+    }
+  ],
   "migration_refinements": [],
   "blocker_or_failure": null,
   "acceptance_authority": null,
