@@ -168,7 +168,9 @@ func (s *Server) handleGetIdP(w http.ResponseWriter, r *http.Request) {
 		writeErrorEnvelope(w, r, http.StatusNotFound, "resource_not_found", "not_found_error", "identity provider not found", false, nil)
 		return
 	}
-	writeJSON(w, http.StatusOK, federationToDTO(fed))
+	out := federationToDTO(fed)
+	w.Header().Set("ETag", FormatETag(out.Version))
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *Server) handleCreateIdP(w http.ResponseWriter, r *http.Request) {
@@ -1190,6 +1192,7 @@ func (s *Server) handleSTSToken(w http.ResponseWriter, r *http.Request) {
 		"env_id":            res.EnvID,
 		"subject":           res.Subject,
 		"planes":            res.Planes,
+		"virtual_key_id":    res.VirtualKeyID,
 	})
 }
 
