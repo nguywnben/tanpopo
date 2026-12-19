@@ -144,6 +144,19 @@ func TestTPIMP0061EntraWriteValidation(t *testing.T) {
 	}
 }
 
+// O2 (QA bypass on 8173ac2e): WORKLOAD_IDENTITY with empty "{}" config
+// still requires an explicit workload_identity_mode.
+func TestTPIMP0061WorkloadIdentityEmptyConfigRequiresMode(t *testing.T) {
+	for _, cfg := range []string{"", "{}", "  {}  "} {
+		if err := validateConnectionConfigOnWrite(AuthModeWorkloadIdentity, cfg); !errors.Is(err, port.ErrInvalidInput) {
+			t.Fatalf("WI empty config %q: expected ErrInvalidInput, got %v", cfg, err)
+		}
+		if err := validateConnectionConfigOnWrite(AuthModeAPIKey, cfg); err != nil {
+			t.Fatalf("API_KEY empty config %q: unexpected error %v", cfg, err)
+		}
+	}
+}
+
 // L-1: Cookie guard trims keys and fails closed past depth/size limits.
 func TestTPIMP0061CookieGuardTrimAndDepth(t *testing.T) {
 	if err := validateConnectionConfigOnWrite(AuthModeAPIKey, `{"headers":{" cookie":"session=abc"}}`); !errors.Is(err, ErrCookieHeaderForbidden) {

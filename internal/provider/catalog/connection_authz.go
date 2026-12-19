@@ -248,6 +248,13 @@ func validateConnectionConfigOnWrite(authMode, cfgJSON string) error {
 		return fmt.Errorf("%w: config_json exceeds maximum size", port.ErrInvalidInput)
 	}
 	if trimmed == "" || trimmed == "{}" {
+		// O2 applies to empty configs too: a WORKLOAD_IDENTITY connection
+		// must declare an explicit federation mode (QA bypass on 8173ac2e).
+		// An empty config carries no role ARN, so the ambient-role 403
+		// precedence is unaffected.
+		if resolvedMode == AuthModeWorkloadIdentity {
+			return fmt.Errorf("%w: WORKLOAD_IDENTITY requires workload_identity_mode", port.ErrInvalidInput)
+		}
 		return nil
 	}
 	var cfg map[string]any
