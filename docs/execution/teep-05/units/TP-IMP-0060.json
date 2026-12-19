@@ -190,14 +190,15 @@
     {
       "unit_id": "TP-IMP-0060",
       "approved_by": "Tech Lead",
-      "reason": "Code Reviewer REQUEST CHANGES remediation on PAND-98: ABAC chain enforcement and live WIF trust-policy verification must run on the data-plane request path (pre-admission policy evaluation in ingress/http + native handler), which the original target_paths did not list.",
+      "reason": "Code Reviewer REQUEST CHANGES remediation on PAND-98: ABAC chain enforcement and live WIF trust-policy verification must run on the data-plane request path (pre-admission policy evaluation in ingress/http + native handler), which the original target_paths did not list. Includes the ingress-level stored-FORBID regression test (SA-11).",
       "paths": [
         "internal/ingress/http/embeddings.go",
         "internal/ingress/http/models.go",
         "internal/ingress/http/policy_ratelimit.go",
         "internal/ingress/http/rerank.go",
         "internal/ingress/http/responses.go",
-        "internal/ingress/native/handler.go"
+        "internal/ingress/native/handler.go",
+        "internal/ingress/http/policy_ratelimit_test.go"
       ]
     }
   ],
