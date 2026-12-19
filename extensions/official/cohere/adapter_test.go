@@ -30,26 +30,26 @@ func TestCohereRequestContract(t *testing.T) {
 	}
 	probe, err := runtime.BuildValidationProbe(context.Background(), port.ValidationProbeInput{
 		RequestID:       "cohere-probe-contract",
-		ConfigJSON:      `{"endpoint_base_url":"https://api.cohere.com"}`,
+		ConfigJSON:      `{"endpoint_base_url":"https://api.cohere.com/compatibility"}`,
 		SecretSlotNames: []string{"api_key"},
 	})
 	if err != nil {
 		t.Fatalf("BuildValidationProbe: %v", err)
 	}
-	if probe.Method != "GET" || probe.TargetURL != "https://api.cohere.com/v1/models" {
+	if probe.Method != "GET" || probe.TargetURL != "https://api.cohere.com/compatibility/v1/models" {
 		t.Fatalf("unexpected cohere validation probe: %s %q", probe.Method, probe.TargetURL)
 	}
 	got, err := runtime.TransformRequest(context.Background(), port.TransformRequestInput{
 		RequestID:             "cohere-contract",
-		ConfigJSON:            `{"endpoint_base_url":"https://api.cohere.com"}`,
+		ConfigJSON:            `{"endpoint_base_url":"https://api.cohere.com/compatibility"}`,
 		NormalizedRequestJSON: []byte(`{"model":"command-a-03-2025","messages":[{"role":"user","content":"hello"}]}`),
 		SecretSlotRefs:        map[string]string{"api_key": "slot_ref:api_key"},
 	})
 	if err != nil {
 		t.Fatalf("TransformRequest: %v", err)
 	}
-	if got.Method != "POST" || got.TargetURL != "https://api.cohere.com/v1/chat/completions" {
-		t.Fatalf("request = %s %q, want POST %q", got.Method, got.TargetURL, "https://api.cohere.com/v1/chat/completions")
+	if got.Method != "POST" || got.TargetURL != "https://api.cohere.com/compatibility/v1/chat/completions" {
+		t.Fatalf("request = %s %q, want POST %q", got.Method, got.TargetURL, "https://api.cohere.com/compatibility/v1/chat/completions")
 	}
 	if !strings.Contains(string(manifest), "cohere") {
 		t.Fatal("manifest missing slug")

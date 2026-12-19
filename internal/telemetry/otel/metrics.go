@@ -37,16 +37,16 @@ var ErrDisallowedMetricLabel = errors.New("telemetry: metric label violates boun
 
 // Canonical metric names from SPEC-CORE-02 Section 3.1 (GAP-13).
 const (
-	MetricHTTPRequestsTotal         = "tanpopo_http_requests_total"
-	MetricProxyOverheadSeconds      = "tanpopo_proxy_overhead_seconds"
-	MetricSSEChunkRelaySeconds      = "tanpopo_sse_chunk_relay_seconds"
-	MetricUpstreamDurationSeconds   = "tanpopo_upstream_call_duration_seconds"
-	MetricDeploymentCircuitState    = "tanpopo_deployment_circuit_state"
-	MetricSandboxTrapsTotal         = "tanpopo_sandbox_traps_total"
-	MetricActiveStreams             = "tanpopo_active_streams"
-	MetricConfigSnapshotAgeSeconds  = "tanpopo_config_snapshot_age_seconds"
-	MetricTelemetryDroppedTotal     = "tanpopo_telemetry_dropped_total"
-	MetricUsageSettlementsTotal     = "tanpopo_usage_settlements_total"
+	MetricHTTPRequestsTotal        = "tanpopo_http_requests_total"
+	MetricProxyOverheadSeconds     = "tanpopo_proxy_overhead_seconds"
+	MetricSSEChunkRelaySeconds     = "tanpopo_sse_chunk_relay_seconds"
+	MetricUpstreamDurationSeconds  = "tanpopo_upstream_call_duration_seconds"
+	MetricDeploymentCircuitState   = "tanpopo_deployment_circuit_state"
+	MetricSandboxTrapsTotal        = "tanpopo_sandbox_traps_total"
+	MetricActiveStreams            = "tanpopo_active_streams"
+	MetricConfigSnapshotAgeSeconds = "tanpopo_config_snapshot_age_seconds"
+	MetricTelemetryDroppedTotal    = "tanpopo_telemetry_dropped_total"
+	MetricUsageSettlementsTotal    = "tanpopo_usage_settlements_total"
 	// MetricEgressSSRFRejectedTotal counts SSRFGuardDialer rejections by
 	// bounded stage (dial_control / pre_dial), never by URL or IP (RR-022).
 	MetricEgressSSRFRejectedTotal = "tanpopo_egress_ssrf_rejected_total"
@@ -581,7 +581,9 @@ func (m *MetricsRegistry) RecordEgressSSRFRejection(stage string) {
 	switch st {
 	case "dial_control", "pre_dial":
 	default:
-		st = "pre_dial"
+		// Unknown stages are dropped, matching the egress layer (which
+		// ignores them): never coerce into a real stage's series.
+		return
 	}
 	m.egressSSRFRejectedTotal.Add(context.Background(), 1, metric.WithAttributes(
 		attribute.String("stage", st),

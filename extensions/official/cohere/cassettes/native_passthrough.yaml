@@ -2,7 +2,7 @@ case_id: "cohere_native_responses_passthrough"
 description: "Verifies /native/openai/v1/responses passthrough extracts model and exact usage."
 capability: "native_passthrough"
 config:
-  endpoint_base_url: "https://api.cohere.com"
+  endpoint_base_url: "https://api.cohere.com/compatibility"
   dialect: "cohere_responses"
   upstream_path: "v1/responses"
 secret_slots:

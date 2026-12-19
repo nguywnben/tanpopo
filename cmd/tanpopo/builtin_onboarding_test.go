@@ -60,7 +60,7 @@ func TestBuiltinOnboardingCleanRuntime(t *testing.T) {
 	defer srv.Close()
 	client := srv.Client()
 
-	// 1. Clean DB: /bootstrap/status reports initialized=false, 17 marketplace items (8 baseline + 9 TP-IMP-0061 adapters), 0 active adapters.
+	// 1. Clean DB: /bootstrap/status reports initialized=false, 20 marketplace items (8 baseline + 12 TP-IMP-0061 adapters), 0 active adapters.
 	statusResp := mustDoJSON(t, client, http.MethodGet, srv.URL+"/admin/v1/bootstrap/status", "", "", nil)
 	var status struct {
 		Initialized             bool  `json:"initialized"`
@@ -74,8 +74,8 @@ func TestBuiltinOnboardingCleanRuntime(t *testing.T) {
 	if want := len(official.CatalogSlugs()); status.MarketplaceCatalogCount != want {
 		t.Fatalf("expected %d built-in marketplace packages (official.CatalogSlugs), got %d", want, status.MarketplaceCatalogCount)
 	}
-	if status.MarketplaceCatalogCount != 17 {
-		t.Fatalf("expected 17 built-in marketplace packages after TP-IMP-0061, got %d", status.MarketplaceCatalogCount)
+	if status.MarketplaceCatalogCount != 20 {
+		t.Fatalf("expected 20 built-in marketplace packages after TP-IMP-0061, got %d", status.MarketplaceCatalogCount)
 	}
 	if len(status.AvailableAdapters) != 0 {
 		t.Fatalf("expected 0 available adapters before activation, got %d", len(status.AvailableAdapters))
@@ -141,15 +141,15 @@ func TestBuiltinOnboardingCleanRuntime(t *testing.T) {
 	if len(catBody.Data) != len(official.CatalogSlugs()) {
 		t.Fatalf("expected %d marketplace entries in clean binary, got %d", len(official.CatalogSlugs()), len(catBody.Data))
 	}
-	if len(catBody.Data) != 17 {
-		t.Fatalf("expected 17 marketplace entries in clean binary after TP-IMP-0061, got %d", len(catBody.Data))
+	if len(catBody.Data) != 20 {
+		t.Fatalf("expected 20 marketplace entries in clean binary after TP-IMP-0061, got %d", len(catBody.Data))
 	}
 	{
 		present := map[string]bool{}
 		for _, entry := range catBody.Data {
 			present[entry.PackageID] = true
 		}
-		for _, slug := range []string{"mistral", "deepseek", "xai", "groq", "together", "cohere", "google-vertex-ai", "microsoft-foundry", "vllm-llmd"} {
+		for _, slug := range []string{"mistral", "deepseek", "xai", "groq", "together", "cohere", "google-vertex-ai", "microsoft-foundry", "vllm-llmd", "fireworks", "openrouter", "databricks"} {
 			if !present["@tanpopo/"+slug] {
 				t.Fatalf("@tanpopo/%s missing from marketplace catalog in clean binary", slug)
 			}

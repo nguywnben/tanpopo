@@ -2,7 +2,7 @@ case_id: "cohere_chat_stream_include_usage"
 description: "Verifies CR-09 automatic stream_options.include_usage=true injection, split UTF-8 SSE chunks, and terminal usage extraction."
 capability: "chat_stream"
 config:
-  endpoint_base_url: "https://api.cohere.com"
+  endpoint_base_url: "https://api.cohere.com/compatibility"
 secret_slots:
   api_key: "__CANARY_SECRET__"
 normalized_input:

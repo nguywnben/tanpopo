@@ -2,7 +2,7 @@ case_id: "cohere_chat_sync"
 description: "Verifies synchronous /v1/chat/completions translation with cached and reasoning token accounting."
 capability: "chat_completion"
 config:
-  endpoint_base_url: "https://api.cohere.com"
+  endpoint_base_url: "https://api.cohere.com/compatibility"
 secret_slots:
   api_key: "__CANARY_SECRET__"
 normalized_input:

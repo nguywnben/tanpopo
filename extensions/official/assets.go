@@ -29,6 +29,9 @@ var catalogSlugs = []string{
 	"google-vertex-ai",
 	"microsoft-foundry",
 	"vllm-llmd",
+	"fireworks",
+	"openrouter",
+	"databricks",
 }
 
 // FS returns the embedded read-only filesystem containing the built-in official

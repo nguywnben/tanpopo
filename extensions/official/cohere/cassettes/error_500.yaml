@@ -2,7 +2,7 @@ case_id: "cohere_error_500"
 description: "Verifies 500 upstream failure maps to retryable pre-stream server_error."
 capability: "error_normalization"
 config:
-  endpoint_base_url: "https://api.cohere.com"
+  endpoint_base_url: "https://api.cohere.com/compatibility"
 secret_slots:
   api_key: "__CANARY_SECRET__"
 normalized_input:

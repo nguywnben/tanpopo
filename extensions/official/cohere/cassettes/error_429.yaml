@@ -2,7 +2,7 @@ case_id: "cohere_error_429"
 description: "Verifies 429 rate-limit normalization enables pre-stream failover cooldown."
 capability: "error_normalization"
 config:
-  endpoint_base_url: "https://api.cohere.com"
+  endpoint_base_url: "https://api.cohere.com/compatibility"
 secret_slots:
   api_key: "__CANARY_SECRET__"
 normalized_input:

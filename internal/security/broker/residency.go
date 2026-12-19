@@ -101,7 +101,14 @@ func extractModelID(parsedURL *url.URL, body []byte) string {
 // requests without one before dispatch, so an empty extraction means the
 // request shape fell outside the supported dialects; SSRF host gating and
 // credential audience checks still apply on that path.
-func enforceResidency(dataRegion, adapterSlug string, parsedURL *url.URL, body []byte) error {
+// euFencedRegion reports whether a connection data-region token fences the
+// connection to the EU (R1: EU, EU_* and EU-* tokens such as EU_CENTRAL_1).
+func euFencedRegion(region string) bool {
+	r := strings.ToUpper(strings.TrimSpace(region))
+	return r == "EU" || strings.HasPrefix(r, "EU_") || strings.HasPrefix(r, "EU-")
+}
+
+func enforceResidency(dataRegion string, parsedURL *url.URL, body []byte) error {
 	region := strings.ToUpper(strings.TrimSpace(dataRegion))
 	model := extractModelID(parsedURL, body)
 	if model == "" {
@@ -110,7 +117,7 @@ func enforceResidency(dataRegion, adapterSlug string, parsedURL *url.URL, body [
 	cloudViolation := strings.HasSuffix(model, ":cloud") && region == "ON_PREM"
 	globalViolation := false
 	if strings.HasPrefix(model, "global.") {
-		if region == "EU" {
+		if euFencedRegion(region) {
 			globalViolation = true
 		} else if parsedURL != nil {
 			for _, label := range strings.Split(strings.ToLower(parsedURL.Hostname()), ".") {
@@ -128,7 +135,6 @@ func enforceResidency(dataRegion, adapterSlug string, parsedURL *url.URL, body [
 	if cloudViolation {
 		class = "cloud_tag"
 	}
-	_ = adapterSlug
 	return &egress.Error{
 		HTTPStatus: http.StatusForbidden,
 		Code:       "residency_violation",

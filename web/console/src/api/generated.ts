@@ -2691,6 +2691,8 @@ export interface components {
             billing_mode: "COMMERCIAL_API" | "SELF_HOSTED_INFRA";
             endpoint_url: string;
             data_region: components["schemas"]["DataRegion"];
+            /** @enum {string} */
+            auth_mode?: "NONE" | "API_KEY" | "OAUTH2" | "AWS_SIGV4" | "WORKLOAD_IDENTITY" | "MTLS" | "CUSTOM_SIGN";
             allow_private_ip: boolean;
             /** @enum {string} */
             state: "CREATED_UNVERIFIED" | "ACTIVE" | "DEGRADED" | "AUTH_EXPIRED_REAUTH_REQUIRED" | "DISABLED";
@@ -6089,6 +6091,11 @@ export interface operations {
                     allowed_cidrs?: string[];
                     /** @enum {string} */
                     state?: "ACTIVE" | "DISABLED";
+                    /**
+                     * @description Changing auth_mode re-validates the stored connection config; a WORKLOAD_IDENTITY transition whose config carries a non-allowlisted role_arn is rejected with HTTP 403 ambient_wif_not_allowlisted.
+                     * @enum {string}
+                     */
+                    auth_mode?: "NONE" | "API_KEY" | "OAUTH2" | "AWS_SIGV4" | "WORKLOAD_IDENTITY" | "MTLS" | "CUSTOM_SIGN";
                     secret_bindings?: {
                         [key: string]: string;
                     };

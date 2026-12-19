@@ -19,7 +19,11 @@ const (
 	SSRFStagePreDial = "pre_dial"
 )
 
-// Canonical metric name emitted for SSRF rejections.
+// Canonical metric name emitted for SSRF rejections. Frozen FEAT-049 text
+// names a sibling series (tanpopo_egress_ssrf_blocked_total{stage,surface,
+// reason}); this unit deliberately mints only the AC-012-02/RR-022 series
+// (tanpopo_egress_ssrf_rejected_total{stage}) so the two are not confused
+// later — blocked_total remains unminted until a unit owns its labels.
 const MetricSSRFRejectedTotal = "tanpopo_egress_ssrf_rejected_total"
 
 var (

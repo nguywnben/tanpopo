@@ -773,6 +773,9 @@ components:
         billing_mode: { type: string, enum: [COMMERCIAL_API, SELF_HOSTED_INFRA] }
         endpoint_url: { type: string }
         data_region: { $ref: "#/components/schemas/DataRegion" }
+        auth_mode:
+          type: string
+          enum: [NONE, API_KEY, OAUTH2, AWS_SIGV4, WORKLOAD_IDENTITY, MTLS, CUSTOM_SIGN]
         allow_private_ip: { type: boolean }
         state:
           type: string
@@ -3429,6 +3432,14 @@ paths:
                   type: array
                   items: { type: string }
                 state: { type: string, enum: [ACTIVE, DISABLED] }
+                auth_mode:
+                  type: string
+                  enum: [NONE, API_KEY, OAUTH2, AWS_SIGV4, WORKLOAD_IDENTITY, MTLS, CUSTOM_SIGN]
+                  description: >-
+                    Changing auth_mode re-validates the stored connection config;
+                    a WORKLOAD_IDENTITY transition whose config carries a
+                    non-allowlisted role_arn is rejected with HTTP 403
+                    ambient_wif_not_allowlisted.
                 secret_bindings:
                   type: object
                   additionalProperties: { type: string }

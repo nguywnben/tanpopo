@@ -783,7 +783,7 @@ func (b *BlindHostCredentialBroker) sendOutbound(ctx context.Context, req Egress
 	// Residency fence (TP-IMP-0061 / AC-009-02): reject before any credential
 	// unsealing or socket activity when the model target crosses the
 	// connection's host-authoritative data-region fence.
-	if rerr := enforceResidency(mergedPolicy.DataRegion, mergedPolicy.AdapterSlug, parsedURL, req.BodyBytes); rerr != nil {
+	if rerr := enforceResidency(mergedPolicy.DataRegion, parsedURL, req.BodyBytes); rerr != nil {
 		b.recordAudit(ctx, req, "broker.residency_violation_denied", map[string]any{
 			"target_host": parsedURL.Host,
 			"data_region": mergedPolicy.DataRegion,
@@ -1096,7 +1096,7 @@ func (b *BlindHostCredentialBroker) reverifyAuthorizationBeforeDispatch(
 	if _, verr := mergedPolicy.ValidateTargetURL(rawURL); verr != nil {
 		return verr
 	}
-	if rerr := enforceResidency(mergedPolicy.DataRegion, mergedPolicy.AdapterSlug, parsedURL, req.BodyBytes); rerr != nil {
+	if rerr := enforceResidency(mergedPolicy.DataRegion, parsedURL, req.BodyBytes); rerr != nil {
 		return rerr
 	}
 	if strings.TrimSpace(dialAddr) != "" {
@@ -1669,11 +1669,21 @@ func intersectPolicies(policies []egress.Policy) (egress.Policy, error) {
 	var sensHeaders []string
 
 	for _, p := range policies {
-		if merged.DataRegion == "" && p.DataRegion != "" {
-			merged.DataRegion = p.DataRegion
+		// R2: conflicting non-empty residency facets fail closed instead of
+		// silently keeping the first (intersection semantics).
+		if p.DataRegion != "" {
+			if merged.DataRegion == "" {
+				merged.DataRegion = p.DataRegion
+			} else if !strings.EqualFold(strings.TrimSpace(merged.DataRegion), strings.TrimSpace(p.DataRegion)) {
+				return egress.Policy{}, fmt.Errorf("%w: conflicting data residency regions", egress.ErrHostDenied)
+			}
 		}
-		if merged.AdapterSlug == "" && p.AdapterSlug != "" {
-			merged.AdapterSlug = p.AdapterSlug
+		if p.AdapterSlug != "" {
+			if merged.AdapterSlug == "" {
+				merged.AdapterSlug = p.AdapterSlug
+			} else if strings.TrimSpace(merged.AdapterSlug) != strings.TrimSpace(p.AdapterSlug) {
+				return egress.Policy{}, fmt.Errorf("%w: conflicting adapter slugs", egress.ErrHostDenied)
+			}
 		}
 		if !p.AllowPrivateIP {
 			merged.AllowPrivateIP = false

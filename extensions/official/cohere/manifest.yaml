@@ -7,7 +7,7 @@ metadata:
   version: "0.1.0"
   license: "Apache-2.0"
   originTrustTier: "official"
-  description: "Official Tanpopo Tier-1 declarative adapter for Cohere chat and embeddings via the v1 OpenAI-compatibility endpoint with blind Bearer injection (rerank remains @tanpopo/cohere-rerank)."
+  description: "Official Tanpopo Tier-1 declarative adapter for Cohere chat and embeddings via the /compatibility/v1 OpenAI-compatibility endpoint with blind Bearer injection (rerank remains @tanpopo/cohere-rerank)."
 
 compatibility:
   contractVersion: "0.1"
@@ -62,7 +62,7 @@ adapter:
   slug: "cohere"
   nativePrefix: "/native/cohere"
   wireProtocol: "openai_chat_v1"
-  baseUrl: "https://api.cohere.com"
+  baseUrl: "https://api.cohere.com/compatibility"
   supportedDialects:
     - "openai_chat"
   endpoints:

@@ -2,7 +2,7 @@ case_id: "oai_compat_error_429"
 description: "Verifies 429 rate-limit normalization enables pre-stream failover."
 capability: "error_normalization"
 config:
-  endpoint_base_url: "http://tgi.internal:8080"
+  endpoint_base_url: "http://vllm.internal:8000"
 secret_slots: {}
 normalized_input:
   model: "mistralai/Mistral-Large"

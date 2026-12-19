@@ -60,6 +60,9 @@ func TestOfficialAdaptersContractAndPackaging(t *testing.T) {
 		{dir: "google-vertex-ai", id: "@tanpopo/google-vertex-ai", wantTier: installer.ExecutionTierDeclarativeT1},
 		{dir: "microsoft-foundry", id: "@tanpopo/microsoft-foundry", wantTier: installer.ExecutionTierDeclarativeT1},
 		{dir: "vllm-llmd", id: "@tanpopo/vllm-llmd", wantTier: installer.ExecutionTierDeclarativeT1},
+		{dir: "fireworks", id: "@tanpopo/fireworks", wantTier: installer.ExecutionTierDeclarativeT1},
+		{dir: "openrouter", id: "@tanpopo/openrouter", wantTier: installer.ExecutionTierDeclarativeT1},
+		{dir: "databricks", id: "@tanpopo/databricks", wantTier: installer.ExecutionTierDeclarativeT1},
 	}
 
 	for _, tc := range adapters {

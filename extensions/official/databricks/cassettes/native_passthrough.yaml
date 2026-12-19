@@ -1,0 +1,27 @@
+case_id: "databricks_native_responses_passthrough"
+description: "Verifies /native/openai/serving-endpoints/databricks-meta-llama-3-1-70b-instruct/chat/completions passthrough extracts model and exact usage."
+capability: "native_passthrough"
+config:
+  endpoint_base_url: "https://dbc-example.cloud.databricks.com"
+  dialect: "databricks_responses"
+  upstream_path: "v1/responses"
+secret_slots:
+  api_key: "__CANARY_SECRET__"
+normalized_input:
+  model: "databricks-meta-llama-3-1-70b-instruct"
+  input: "Summarize Tanpopo architecture."
+upstream_recorded_exchange:
+  status: 200
+  headers:
+    content-type: "application/json"
+  expected_upstream_headers:
+    authorization: "Bearer __CANARY_SECRET__"
+  raw_body: '{"id":"resp_databricks_1","object":"response","model":"databricks-meta-llama-3-1-70b-instruct","status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Stateless Rust/Go style micro-gateway."}]}],"usage":{"input_tokens":18,"output_tokens":9,"input_tokens_details":{"cached_tokens":6},"output_tokens_details":{"reasoning_tokens":2}}}'
+expected_normalized_output:
+  model: "databricks-meta-llama-3-1-70b-instruct"
+  content_contains: "micro-gateway"
+  require_usage: true
+  input_tokens: 18
+  output_tokens: 9
+  cache_read_tokens: 6
+  reasoning_tokens: 2

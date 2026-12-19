@@ -43,8 +43,6 @@ permissions:
   networkEgress:
     allowedHosts:
       - "vllm.internal"
-      - "tgi.internal"
-      - "sglang.internal"
       - "localhost"
       - "127.0.0.1"
     allowPrivateIp: true
