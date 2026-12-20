@@ -65,6 +65,8 @@ func TestTPIMP0062CanonicalizeEndpointURL(t *testing.T) {
 		{in: "https://api.openai.com/v1", want: "https://api.openai.com", wantChg: true},
 		{in: "HTTPS://API.OpenAI.COM/v1/", want: "https://api.openai.com", wantChg: true},
 		{in: "http://host.docker.internal:11434", want: "http://host.docker.internal:11434", wantChg: false},
+		{in: "http://[::1]:11434/v1/", want: "http://[::1]:11434", wantChg: true},
+		{in: "https://[2001:db8::1]/v1", want: "https://[2001:db8::1]", wantChg: true},
 		{in: "https://openrouter.ai/api/v1", want: "https://openrouter.ai/api", wantChg: true},
 		{in: "", wantErr: true},
 		{in: "not-a-url", wantErr: true},

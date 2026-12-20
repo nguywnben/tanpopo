@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"strings"
 
@@ -254,15 +255,24 @@ type previewProbeResponseDTO struct {
 }
 
 // narrowCIDRConsent reports whether explicit private-IP consent is present:
-// allow_private_ip plus at least one non-wildcard CIDR.
+// allow_private_ip plus at least one parsable, non-wildcard CIDR. Entries
+// that do not parse as CIDRs never count as consent (SA should-fix), so a
+// 422 from the gate genuinely means consent was missing.
 func narrowCIDRConsent(allowPrivate bool, cidrs []string) bool {
 	if !allowPrivate {
 		return false
 	}
 	for _, cidr := range cidrs {
 		trimmed := strings.TrimSpace(cidr)
-		if trimmed == "" || trimmed == "0.0.0.0/0" || trimmed == "::/0" || trimmed == "*" {
+		if trimmed == "" || trimmed == "*" {
 			continue
+		}
+		_, network, err := net.ParseCIDR(trimmed)
+		if err != nil {
+			continue
+		}
+		if ones, _ := network.Mask.Size(); ones == 0 {
+			continue // wildcard network (0.0.0.0/0 or ::/0)
 		}
 		return true
 	}
@@ -376,6 +386,34 @@ func (s *Server) handleConnectionLifecycle(w http.ResponseWriter, r *http.Reques
 		}
 	} else if !s.requireActiveOrg(w, r, orgID) {
 		return
+	}
+	// SA F3: retire with force_detach hard-deletes route targets, so it
+	// crosses the ConnectionWrite boundary — require ModelWrite with
+	// deployment-scope authorization for every dependent deployment
+	// before any detachment is honored.
+	if req.ForceDetach && strings.EqualFold(strings.TrimSpace(req.Action), catalog.LifecycleActionRetire) {
+		if rerr := rbac.HasAnyPermissionInOrg(sc.Actor, orgID, rbac.ActionModelWrite); rerr != nil {
+			s.writeAuthError(w, r, rerr)
+			return
+		}
+		deps, derr := s.catalog.ListConnectionDependents(r.Context(), orgID, connID)
+		if derr != nil {
+			writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed loading connection dependents", true, nil)
+			return
+		}
+		for _, depID := range deps.DeploymentIDs {
+			depDTO, depOwnerProj, depShared, lerr := s.loadDeploymentDTO(r.Context(), orgID, depID)
+			if lerr != nil {
+				if errors.Is(lerr, port.ErrNotFound) {
+					continue
+				}
+				writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed loading dependent deployment", true, nil)
+				return
+			}
+			if _, ok := s.authorizeDeploymentScope(w, r, sc, orgID, depDTO, depOwnerProj, depShared); !ok {
+				return
+			}
+		}
 	}
 	expectedVer, ok := requireIfMatch(w, r)
 	if !ok {
@@ -599,6 +637,13 @@ func (s *Server) handleRotateSecret(w http.ResponseWriter, r *http.Request) {
 		writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "secret_value is required", false, nil)
 		return
 	}
+	// Probes attest the stored bound audience, so mutating it in the
+	// same request while verification is requested would commit an
+	// audience that was never verified (SA should-fix).
+	if req.VerifyBoundConnections && (req.BoundAudience != nil || req.ClearBoundAudience) {
+		writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "bound_audience cannot be changed while verify_bound_connections is set", false, nil)
+		return
+	}
 	// Kind-specific candidate validation (mirrors create-time gates).
 	switch cur.SecretKind {
 	case vault.SecretKindOCIRegistryAuth:
@@ -627,22 +672,37 @@ func (s *Server) handleRotateSecret(w http.ResponseWriter, r *http.Request) {
 			writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed listing secret consumers", true, nil)
 			return
 		}
-		if !s.probeLimiter.Allow(orgID+"|"+sc.Actor.PrincipalID, s.nowMs()) {
-			writeErrorEnvelope(w, r, http.StatusTooManyRequests, "probe_rate_limited", "rate_limit_error", "connection probe rate limit exceeded", true, nil)
-			return
-		}
 		for _, consumer := range consumers {
 			if consumer.Kind != "provider_connection" {
 				continue
 			}
 			connCur, gerr := s.catalog.GetProviderConnection(r.Context(), orgID, consumer.ID)
 			if gerr != nil {
-				continue
+				// SA F2: a concurrent delete (ErrNotFound) may skip, but
+				// any other load failure aborts fail-closed — silently
+				// continuing would commit an unverified rotation.
+				if errors.Is(gerr, port.ErrNotFound) {
+					continue
+				}
+				s.auditPrincipalEvent(r.Context(), orgID, sc.Actor.PrincipalID, "secret_credential.rotation_aborted", credID, map[string]any{
+					"failure_code": "CONSUMER_LOAD_FAILED", "connection_id": consumer.ID,
+				}, requestIDFromContext(r.Context()))
+				writeErrorEnvelope(w, r, http.StatusServiceUnavailable, "probe_runtime_unavailable", "upstream_error", "bound connection could not be loaded; rotation aborted fail-closed", true, nil)
+				return
 			}
 			if connCur.State != catalog.ConnStateActive && connCur.State != catalog.ConnStateDegraded {
 				continue
 			}
+			// Charge the probe limiter per probed connection (SA
+			// should-fix): one token must not cover the whole loop.
+			if !s.probeLimiter.Allow(orgID+"|"+sc.Actor.PrincipalID, s.nowMs()) {
+				writeErrorEnvelope(w, r, http.StatusTooManyRequests, "probe_rate_limited", "rate_limit_error", "connection probe rate limit exceeded", true, nil)
+				return
+			}
 			if ssrfErr := validateEndpointSSRF(r.Context(), connCur.EndpointBaseURL, connCur.AllowPrivateIP, s.hostResolver, s.blockedPorts); ssrfErr != nil {
+				s.auditPrincipalEvent(r.Context(), orgID, sc.Actor.PrincipalID, "secret_credential.rotation_aborted", credID, map[string]any{
+					"failure_code": "SSRF_BLOCKED", "connection_id": connCur.ID,
+				}, requestIDFromContext(r.Context()))
 				writeConnectionSSRFError(w, r, ssrfErr)
 				return
 			}
@@ -817,7 +877,10 @@ func (s *Server) attachPTUToDeploymentDTO(ctx context.Context, orgID string, dto
 // handleUpdateDeploymentWithPTU wraps the frozen PATCH deployment operation:
 // an optional `ptu` object upserts the FEAT-016 commitment (null deletes it)
 // under the deployment If-Match CAS, then delegates the remaining patch to
-// the canonical deployment handler via a replayed request.
+// the canonical deployment handler via a replayed request. The delegated
+// response is captured first; when it rejects the patch, the prior PTU
+// state is restored (compensation) so a failed patch never half-applies
+// (CR R1).
 func (s *Server) handleUpdateDeploymentWithPTU(w http.ResponseWriter, r *http.Request) {
 	rawBody, err := io.ReadAll(r.Body)
 	if err != nil {
@@ -876,18 +939,64 @@ func (s *Server) handleUpdateDeploymentWithPTU(w http.ResponseWriter, r *http.Re
 		return
 	}
 
+	// Snapshot the prior PTU state so a failed delegated PATCH can be
+	// compensated (SA info): the PTU mutation must not survive a patch
+	// the client was told failed.
+	var priorPTU *catalog.PTUCommitment
+	if existing, gerr := s.catalog.GetPTUCommitment(r.Context(), orgID, depID); gerr == nil {
+		copied := *existing
+		priorPTU = &copied
+	} else if !errors.Is(gerr, port.ErrNotFound) {
+		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed loading PTU commitment", true, nil)
+		return
+	}
+	compensatePTU := func() {
+		cerr := func() error {
+			if priorPTU == nil {
+				current, mgerr := s.catalog.GetPTUCommitment(r.Context(), orgID, depID)
+				if mgerr != nil {
+					if errors.Is(mgerr, port.ErrNotFound) {
+						return nil
+					}
+					return mgerr
+				}
+				return s.catalog.DeletePTUCommitment(r.Context(), orgID, depID, current.Version)
+			}
+			params := catalog.UpsertPTUCommitmentParams{
+				OrgID: orgID, DeploymentID: depID,
+				CommittedTPM: priorPTU.CommittedTPM, CommittedRPM: priorPTU.CommittedRPM,
+				HourlyMicros: priorPTU.HourlyMicros, HourlyPicoRem: priorPTU.HourlyPicoRem,
+				SoftSpilloverPct: priorPTU.SoftSpilloverPct, PriorityHeadroomPct: priorPTU.PriorityHeadroomPct,
+				DisallowPaygSpillover: priorPTU.DisallowPaygSpillover,
+			}
+			if current, mgerr := s.catalog.GetPTUCommitment(r.Context(), orgID, depID); mgerr == nil {
+				params.ExpectedVersion = current.Version
+			} else if !errors.Is(mgerr, port.ErrNotFound) {
+				return mgerr
+			}
+			_, uerr := s.catalog.UpsertPTUCommitment(r.Context(), params)
+			return uerr
+		}()
+		event := "ptu_capacity_commitment.compensated"
+		if cerr != nil {
+			event = "ptu_capacity_commitment.compensation_failed"
+		}
+		s.auditPrincipalEvent(r.Context(), orgID, sc.Actor.PrincipalID, event, depID, map[string]any{
+			"deployment_id": depID,
+		}, requestIDFromContext(r.Context()))
+	}
+
+	var pendingAuditEvent, pendingAuditTarget string
+	var pendingAuditMeta map[string]any
 	if string(bytes.TrimSpace(ptuRaw)) == "null" {
-		if existing, gerr := s.catalog.GetPTUCommitment(r.Context(), orgID, depID); gerr == nil {
-			if derr := s.catalog.DeletePTUCommitment(r.Context(), orgID, depID, existing.Version); derr != nil {
+		if priorPTU != nil {
+			if derr := s.catalog.DeletePTUCommitment(r.Context(), orgID, depID, priorPTU.Version); derr != nil {
 				writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed deleting PTU commitment", true, nil)
 				return
 			}
-			s.auditPrincipalEvent(r.Context(), orgID, sc.Actor.PrincipalID, "ptu_capacity_commitment.deleted", depID, map[string]any{
-				"deployment_id": depID,
-			}, requestIDFromContext(r.Context()))
-		} else if !errors.Is(gerr, port.ErrNotFound) {
-			writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed loading PTU commitment", true, nil)
-			return
+			pendingAuditEvent = "ptu_capacity_commitment.deleted"
+			pendingAuditTarget = depID
+			pendingAuditMeta = map[string]any{"deployment_id": depID}
 		}
 	} else {
 		var ptuReq ptuUpsertRequestDTO
@@ -906,11 +1015,8 @@ func (s *Server) handleUpdateDeploymentWithPTU(w http.ResponseWriter, r *http.Re
 			writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "invalid_ptu_commitment", "invalid_request_error", verr.Error(), false, nil)
 			return
 		}
-		if existing, gerr := s.catalog.GetPTUCommitment(r.Context(), orgID, depID); gerr == nil {
-			params.ExpectedVersion = existing.Version
-		} else if !errors.Is(gerr, port.ErrNotFound) {
-			writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed loading PTU commitment", true, nil)
-			return
+		if priorPTU != nil {
+			params.ExpectedVersion = priorPTU.Version
 		}
 		commitment, uerr := s.catalog.UpsertPTUCommitment(r.Context(), params)
 		if uerr != nil {
@@ -921,19 +1027,54 @@ func (s *Server) handleUpdateDeploymentWithPTU(w http.ResponseWriter, r *http.Re
 			writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed storing PTU commitment", true, nil)
 			return
 		}
-		s.auditPrincipalEvent(r.Context(), orgID, sc.Actor.PrincipalID, "ptu_capacity_commitment.upserted", commitment.ID, map[string]any{
-			"deployment_id": depID, "version": commitment.Version,
-		}, requestIDFromContext(r.Context()))
+		pendingAuditEvent = "ptu_capacity_commitment.upserted"
+		pendingAuditTarget = commitment.ID
+		pendingAuditMeta = map[string]any{"deployment_id": depID, "version": commitment.Version}
 	}
 
 	delete(raw, "ptu")
 	stripped, merr := json.Marshal(raw)
 	if merr != nil {
+		compensatePTU()
 		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed encoding deployment patch", true, nil)
 		return
 	}
-	s.handleUpdateDeployment(w, replayRequestBody(r, stripped))
+	// Capture the delegated response so a failed PATCH can be detected
+	// and compensated before anything reaches the client.
+	recorder := &capturingResponseWriter{header: make(http.Header), status: http.StatusOK}
+	s.handleUpdateDeployment(recorder, replayRequestBody(r, stripped))
+	if recorder.status < 200 || recorder.status >= 300 {
+		compensatePTU()
+	} else if pendingAuditEvent != "" {
+		s.auditPrincipalEvent(r.Context(), orgID, sc.Actor.PrincipalID, pendingAuditEvent, pendingAuditTarget, pendingAuditMeta, requestIDFromContext(r.Context()))
+	}
+	for key, values := range recorder.header {
+		for _, v := range values {
+			w.Header().Add(key, v)
+		}
+	}
+	w.WriteHeader(recorder.status)
+	_, _ = w.Write(recorder.body.Bytes())
 }
+
+// capturingResponseWriter buffers a delegated handler response so the
+// caller can inspect the status before forwarding it to the client.
+type capturingResponseWriter struct {
+	header http.Header
+	body   bytes.Buffer
+	status int
+}
+
+func (c *capturingResponseWriter) Header() http.Header { return c.header }
+
+func (c *capturingResponseWriter) Write(p []byte) (int, error) {
+	if c.status == 0 {
+		c.status = http.StatusOK
+	}
+	return c.body.Write(p)
+}
+
+func (c *capturingResponseWriter) WriteHeader(status int) { c.status = status }
 
 // replayRequestBody clones r with a fresh JSON body reader (delegate replay).
 func replayRequestBody(r *http.Request, body []byte) *http.Request {

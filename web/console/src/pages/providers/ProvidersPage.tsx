@@ -312,6 +312,10 @@ export function ProvidersPage({pathname, projectId, roles}: {pathname: string; p
       } else {
         await createConnection({
           name: connName.trim(),
+          // Carry the template slug on the non-atomic path too, so
+          // server-side canonicalization and private-IP consent
+          // semantics apply exactly as on the onboard path.
+          ...(templateSlug ? {template_slug: templateSlug} : {}),
           project_id: projectId || undefined,
           adapter_id: adapterId,
           billing_mode: billingMode,
@@ -411,10 +415,13 @@ export function ProvidersPage({pathname, projectId, roles}: {pathname: string; p
       setTouchedCreateFields(prev => ({...prev, allowPrivateIp: true}));
     }
     const needle = tmpl.adapter_slug.toLowerCase();
-    const match = adapters.find(item =>
-      item.installation_state === 'ENABLED_ACTIVE' &&
-      (`${item.id} ${item.name} ${item.package_id}`.toLowerCase().includes(needle)),
-    );
+    // Exact adapter-slug match wins over the substring heuristic, so
+    // e.g. slug "openai" cannot match an Azure OpenAI package first.
+    const enabledAdapters = adapters.filter(item => item.installation_state === 'ENABLED_ACTIVE');
+    const match = enabledAdapters.find(item => item.slug.toLowerCase() === needle)
+      ?? enabledAdapters.find(item =>
+        (`${item.id} ${item.name} ${item.package_id}`.toLowerCase().includes(needle)),
+      );
     if (match) {
       setAdapterId(match.id);
       adapterIdRef.current = match.id;
@@ -503,11 +510,14 @@ export function ProvidersPage({pathname, projectId, roles}: {pathname: string; p
     }
   }
 
-  function loadPTUDeployment(deploymentId: string) {
+  // CR R2: callers that just fetched rows pass them explicitly — the
+  // state array still holds the previous render's value at that point,
+  // which previously loaded version 0 on first tab open.
+  function loadPTUDeployment(deploymentId: string, rows: DeploymentRow[] = ptuDeployments) {
     setPtuDeploymentId(deploymentId);
     setPtuCurrent(null);
     if (!deploymentId) return;
-    const row = ptuDeployments.find(item => item.id === deploymentId);
+    const row = rows.find(item => item.id === deploymentId);
     setPtuDeploymentVersion(row?.version ?? 0);
     const current = row?.ptu ?? null;
     if (!current) return;
@@ -527,7 +537,7 @@ export function ProvidersPage({pathname, projectId, roles}: {pathname: string; p
     void listAllDeployments().then(rows => {
       if (cancelled) return;
       setPtuDeployments(rows);
-      if (rows[0]) loadPTUDeployment(rows[0].id);
+      if (rows[0]) loadPTUDeployment(rows[0].id, rows);
     }).catch(cause => { if (!cancelled) setError(errText(cause, t)); });
     return () => { cancelled = true; };
   }, [tab]);

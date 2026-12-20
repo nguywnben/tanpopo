@@ -20,10 +20,13 @@ import (
 )
 
 // validSM02Transitions defines canonical ProviderConnection state transitions (SM-02),
-// extended by TP-IMP-0062 with the frozen LC-01 drain/disable/retire edges
+// extended by TP-IMP-0062 with LC-01 drain/disable/retire edges
 // (ACTIVE|DEGRADED -> DRAINING -> DISABLED -> RETIRED, DISABLED -> DRAFT on
-// enable). Manual disable from ACTIVE and enable from SUSPENDED_BY_ADMIN are
-// lifecycle-action edges handled in lifecycle.go, not this strict map.
+// enable). DEGRADED->DRAINING and DISABLED->DRAFT exceed the frozen
+// register's action edges and are recorded as shard deviation
+// DEV-0062-A. Manual disable from ACTIVE and enable from
+// SUSPENDED_BY_ADMIN are lifecycle-action edges handled in
+// lifecycle.go, not this strict map.
 var validSM02Transitions = map[string]map[string]struct{}{
 	ConnStateDraft: {
 		ConnStateValidating:     {},

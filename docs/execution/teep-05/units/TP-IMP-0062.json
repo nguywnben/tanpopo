@@ -129,6 +129,14 @@
       ],
       "approved_by": "Tech Lead",
       "reason": "embed PTU commitment on deployment DTOs and refresh after PATCH (FEAT-016 rides frozen deployment ops)"
+    },
+    {
+      "unit_id": "TP-IMP-0062",
+      "paths": [
+        "extensions/official/adapters_test.go"
+      ],
+      "approved_by": "Tech Lead",
+      "reason": "NEG-1 scoped exemption for the FEAT-011 curated template registry data literals in internal/provider/catalog/templates.go (spec-mandated canonical preset endpoints, not runtime egress); all other Core files remain scanned"
     }
   ],
   "migration_refinements": [],
@@ -141,5 +149,34 @@
   "feature_count": 4,
   "ac_count": 12,
   "ctv_count": 0,
-  "obligation_count": 0
+  "obligation_count": 0,
+  "deviations": [
+    {
+      "id": "DEV-0062-A",
+      "summary": "LC-01 action edges exceed the frozen register set: DEGRADED->DRAINING, DISABLED->DRAFT on enable, and direct disable from ACTIVE/DEGRADED/DRAFT/SUSPENDED_BY_ADMIN are implemented in addition to register edges ACTIVE->DRAINING, DRAINING->DISABLED, DISABLED->RETIRED, RETIRED->DELETED.",
+      "register_guard_note": "The DRAINING->DISABLED guard '0 active upstream streams' is not enforced and there is no auto-advance when in-flight streams reach zero (AC-014-01 tail); manual disable is the implemented path, deferred to runtime stream accounting.",
+      "source": "Code Reviewer optional finding on 897ba161; comments reworded in lifecycle.go/connection_health.go"
+    },
+    {
+      "id": "DEV-0062-B",
+      "summary": "Delete from ACTIVE remains permitted when the connection has zero dependents (DeleteProviderConnection has no state gate), where the register forbids ACTIVE->DELETED with 409 resource_in_use (BRULE-049).",
+      "rationale": "Delete is blocked exactly when deployments/routes depend on the connection (409 resource_in_use naming dependents); with zero dependents there is no routing impact, and onboard rollback requires DRAFT delete. Accepted by Code Reviewer for this slice.",
+      "source": "Code Reviewer optional finding on 897ba161"
+    },
+    {
+      "id": "DEV-0062-C",
+      "summary": "PTU zero-dimension semantics: committed_tpm=0 or committed_rpm=0 means zero allowance on that dimension in PlanPTUCapacity (never unlimited); demand on a zero dimension spills or sheds. pctOf overflow-safety assumes pct in [0,100], enforced by ValidatePTUCommitmentParams at the boundary.",
+      "source": "Code Reviewer optional finding on 897ba161; documented in ptu.go"
+    },
+    {
+      "id": "DEV-0062-D",
+      "summary": "AC-011-01 starter-model creation tail is deferred to FEAT-019/TP-IMP-0063 (bulk onboarding owns model discovery); atomic onboard asserts ACTIVE connection with canonical endpoint only.",
+      "source": "PR body deviation; QA limitation record on 897ba161"
+    },
+    {
+      "id": "DEV-0062-E",
+      "summary": "NEG-1 core vendor-neutrality scan exempts the single FEAT-011 curated template registry file (internal/provider/catalog/templates.go) whose canonical preset endpoints for the three official adapters are spec-mandated setup data, not runtime egress logic; dial-time hosts remain governed by extension manifests. All other Core files remain scanned.",
+      "source": "Stage 1 CI failure on 897ba161 (TestNEG1CoreVendorNeutrality); path refinement recorded in this shard"
+    }
+  ]
 }

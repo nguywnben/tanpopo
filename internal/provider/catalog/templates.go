@@ -114,7 +114,13 @@ func CanonicalizeEndpointURL(raw string) (string, bool, error) {
 	for strings.HasSuffix(path, "/v1") {
 		path = strings.TrimSuffix(path, "/v1")
 	}
-	canonical := scheme + "://" + host
+	// Re-bracket IPv6 literals (Hostname strips them) so the canonical
+	// form stays a valid URL authority.
+	hostForURL := host
+	if strings.Contains(host, ":") {
+		hostForURL = "[" + host + "]"
+	}
+	canonical := scheme + "://" + hostForURL
 	if port := u.Port(); port != "" && !((scheme == "https" && port == "443") || (scheme == "http" && port == "80")) {
 		canonical += ":" + port
 	}

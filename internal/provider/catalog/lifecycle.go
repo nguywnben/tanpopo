@@ -21,6 +21,16 @@ import (
 // widened by migrations 0031/0011; UNVERIFIED is represented by the
 // DRAFT/VALIDATING pair (DTO CREATED_UNVERIFIED) and DELETED is a hard
 // delete, never a stored row.
+//
+// Deviation DEV-0062-A (recorded in the unit shard): the register admits
+// only ACTIVE->DRAINING, DRAINING->DISABLED, DISABLED->RETIRED and
+// RETIRED->DELETED for these actions. This implementation additionally
+// allows DEGRADED->DRAINING, DISABLED->DRAFT on enable, and direct
+// disable shortcuts (see TransitionConnectionLifecycle). The register
+// guard on DRAINING->DISABLED ("0 active upstream streams") is not
+// enforced: manual disable is the implemented path, with no
+// auto-advance when in-flight streams reach zero (AC-014-01 tail,
+// deferred to runtime stream accounting).
 const (
 	ConnStateUnverified = "UNVERIFIED"
 	ConnStateDraining   = "DRAINING"

@@ -6742,7 +6742,7 @@ export interface operations {
                     idle_chunk_timeout_ms?: number;
                     first_byte_timeout_ms?: number;
                     rate_card?: components["schemas"]["RateCardNanoUsd"];
-                    /** @description TP-IMP-0062 PTU commitment upsert (FEAT-016); null deletes the commitment. Applied under the deployment If-Match CAS; invalid values return 422 invalid_ptu_commitment. */
+                    /** @description TP-IMP-0062 PTU commitment upsert (FEAT-016); null deletes the commitment. The deployment If-Match CAS gates the patch and the commitment change is rolled back when the patch is rejected; invalid values return 422 invalid_ptu_commitment. */
                     ptu?: {
                         committed_tpm?: number;
                         committed_rpm?: number;

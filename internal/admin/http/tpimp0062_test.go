@@ -4,11 +4,15 @@
 package http
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/nguywnben/tanpopo/internal/iam/rbac"
+	"github.com/nguywnben/tanpopo/internal/security/trust"
 )
 
 // TP-IMP-0062 admin-plane behavior: provider setup templates + preview
@@ -533,5 +537,575 @@ func TestTPIMP0062OCIValidationAndPTUEndpoints(t *testing.T) {
 	mustDecodeJSON(t, recPTUDel.Body.Bytes(), &dep)
 	if dep.Ptu != nil {
 		t.Fatalf("PTU must be absent after delete, got %+v", dep.Ptu)
+	}
+}
+
+// --- Security Auditor remediation round on 897ba161 (F1-F3 + should-fix) ---
+
+// F1: an invalid auth_mode on the atomic-onboard path must not seal (and
+// orphan) the secret — validation happens before SealSecret, so both the
+// secret and connection tables stay empty.
+func TestTPIMP0062OnboardInvalidAuthModeLeavesNoOrphan(t *testing.T) {
+	t.Parallel()
+	h := newPart2TestHarness(t, 20)
+	boot, ownerCookie := h.bootstrapOwner(t, "TP62 F1 Org", "tp62-f1-proj")
+	upstream := tp62Upstream(t, nil)
+	u, _ := url.Parse(upstream.URL)
+	_ = seedLocalOpenAIAdapter(t, h, u.Hostname())
+
+	rec := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/connections", ownerCookie, boot.CSRFToken, "", map[string]any{
+		"name":             "onboard-bad-auth",
+		"template_slug":    "openai",
+		"endpoint_url":     upstream.URL,
+		"data_region":      "US",
+		"secret_name":      "orphan-key",
+		"secret_kind":      "API_KEY",
+		"secret_value":     "sk-orphan-check",
+		"auth_mode":        "BOGUS_MODE",
+		"allow_private_ip": true,
+		"allowed_cidrs":    []string{"127.0.0.1/32"},
+	})
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "invalid_auth_mode") {
+		t.Fatalf("invalid auth_mode onboard status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	recSecs := h.doAuthedCookie(t, http.MethodGet, "/admin/v1/secrets", ownerCookie, "", "", nil)
+	var secList struct {
+		Data []secretMetadataDTO `json:"data"`
+	}
+	mustDecodeJSON(t, recSecs.Body.Bytes(), &secList)
+	if len(secList.Data) != 0 {
+		t.Fatalf("invalid auth_mode must leave 0 secrets (no sealed orphan), found %d", len(secList.Data))
+	}
+	recConns := h.doAuthedCookie(t, http.MethodGet, "/admin/v1/connections", ownerCookie, "", "", nil)
+	var connList struct {
+		Data []providerConnectionDTO `json:"data"`
+	}
+	mustDecodeJSON(t, recConns.Body.Bytes(), &connList)
+	if len(connList.Data) != 0 {
+		t.Fatalf("invalid auth_mode must leave 0 connections, found %d", len(connList.Data))
+	}
+}
+
+// F2: when a bound ACTIVE connection cannot be loaded (non-NotFound
+// error), rotation verification must abort fail-closed (503) instead of
+// silently skipping the consumer and committing.
+func TestTPIMP0062RotationConsumerLoadFailureFailsClosed(t *testing.T) {
+	t.Parallel()
+	h := newPart2TestHarness(t, 20)
+	boot, ownerCookie := h.bootstrapOwner(t, "TP62 F2 Org", "tp62-f2-proj")
+	upstream := tp62Upstream(t, map[string]bool{"stored-v1": true, "candidate-good": true})
+	u, _ := url.Parse(upstream.URL)
+	adpID := seedLocalOpenAIAdapter(t, h, u.Hostname())
+
+	secret := tp62CreateSecret(t, h, ownerCookie, boot.CSRFToken, "f2-key", "stored-v1")
+	conn := tp62CreateConnection(t, h, ownerCookie, boot.CSRFToken, adpID, upstream.URL, secret.CredentialID)
+	recTest := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/connections/"+conn.ID+"/test", ownerCookie, boot.CSRFToken, "", nil)
+	if recTest.Code != http.StatusOK {
+		t.Fatalf("activate probe status=%d body=%s", recTest.Code, recTest.Body.String())
+	}
+
+	// Force a non-NotFound load failure for the bound connection
+	// (valid JSON, wrong shape: strict slice decode rejects it).
+	ctx := context.Background()
+	if _, err := h.st.RawDB().ExecContext(ctx, `UPDATE provider_connections SET allowed_cidrs_json = '{"corrupt":true}' WHERE id = ?`, conn.ID); err != nil {
+		t.Fatalf("corrupt connection row: %v", err)
+	}
+	rec := h.doAuthedCookie(t, http.MethodPut, "/admin/v1/secrets/"+secret.CredentialID, ownerCookie, boot.CSRFToken, FormatETag(secret.Version), map[string]any{
+		"secret_value": "candidate-good", "verify_bound_connections": true,
+	})
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("load-failure rotation must abort 503 fail-closed, got %d body=%s", rec.Code, rec.Body.String())
+	}
+	if _, err := h.st.RawDB().ExecContext(ctx, `UPDATE provider_connections SET allowed_cidrs_json = '["127.0.0.1/32"]' WHERE id = ?`, conn.ID); err != nil {
+		t.Fatalf("restore connection row: %v", err)
+	}
+	recList := h.doAuthedCookie(t, http.MethodGet, "/admin/v1/secrets", ownerCookie, "", "", nil)
+	var secList struct {
+		Data []secretMetadataDTO `json:"data"`
+	}
+	mustDecodeJSON(t, recList.Body.Bytes(), &secList)
+	if len(secList.Data) != 1 || secList.Data[0].Version != secret.Version {
+		t.Fatalf("version must stay %d after load-failure abort, got %+v", secret.Version, secList.Data)
+	}
+}
+
+// Should-fix: audience mutation must be rejected while
+// verify_bound_connections is set (probes attest the stored audience).
+func TestTPIMP0062RotationRejectsAudienceMutationWithVerify(t *testing.T) {
+	t.Parallel()
+	h := newPart2TestHarness(t, 20)
+	boot, ownerCookie := h.bootstrapOwner(t, "TP62 Aud Org", "tp62-aud-proj")
+	upstream := tp62Upstream(t, map[string]bool{"stored-v1": true, "candidate-good": true})
+	u, _ := url.Parse(upstream.URL)
+	adpID := seedLocalOpenAIAdapter(t, h, u.Hostname())
+	secret := tp62CreateSecret(t, h, ownerCookie, boot.CSRFToken, "aud-key", "stored-v1")
+	conn := tp62CreateConnection(t, h, ownerCookie, boot.CSRFToken, adpID, upstream.URL, secret.CredentialID)
+	recTest := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/connections/"+conn.ID+"/test", ownerCookie, boot.CSRFToken, "", nil)
+	if recTest.Code != http.StatusOK {
+		t.Fatalf("activate probe status=%d body=%s", recTest.Code, recTest.Body.String())
+	}
+
+	for name, extra := range map[string]map[string]any{
+		"bound_audience":       {"bound_audience": "https://api.example.com"},
+		"clear_bound_audience": {"clear_bound_audience": true},
+	} {
+		body := map[string]any{"secret_value": "candidate-good", "verify_bound_connections": true}
+		for k, v := range extra {
+			body[k] = v
+		}
+		rec := h.doAuthedCookie(t, http.MethodPut, "/admin/v1/secrets/"+secret.CredentialID, ownerCookie, boot.CSRFToken, FormatETag(secret.Version), body)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("%s with verify must be 400, got %d body=%s", name, rec.Code, rec.Body.String())
+		}
+	}
+	recList := h.doAuthedCookie(t, http.MethodGet, "/admin/v1/secrets", ownerCookie, "", "", nil)
+	var secList struct {
+		Data []secretMetadataDTO `json:"data"`
+	}
+	mustDecodeJSON(t, recList.Body.Bytes(), &secList)
+	if len(secList.Data) != 1 || secList.Data[0].Version != secret.Version {
+		t.Fatalf("version must stay %d after rejected audience mutations, got %+v", secret.Version, secList.Data)
+	}
+}
+
+// Should-fix: the probe rate limiter is charged per probed connection,
+// not once per rotation request covering the whole consumer loop.
+func TestTPIMP0062RotationRateLimitPerProbedConnection(t *testing.T) {
+	t.Parallel()
+	// Budget 3: two activation probes consume 2; a whole-loop single
+	// token (old behavior) would fit the rotation, per-connection
+	// charging (2 consumers) must exceed the budget on the second probe.
+	h := newPart2TestHarness(t, 3)
+	boot, ownerCookie := h.bootstrapOwner(t, "TP62 RL Org", "tp62-rl-proj")
+	upstream := tp62Upstream(t, map[string]bool{"stored-v1": true, "candidate-good": true})
+	u, _ := url.Parse(upstream.URL)
+	adpID := seedLocalOpenAIAdapter(t, h, u.Hostname())
+	secret := tp62CreateSecret(t, h, ownerCookie, boot.CSRFToken, "rl-key", "stored-v1")
+	for i := 0; i < 2; i++ {
+		body := map[string]any{
+			"name": "tp62-rl-conn", "adapter_id": adpID, "billing_mode": "SELF_HOSTED_INFRA",
+			"endpoint_url": upstream.URL, "data_region": "ON_PREM",
+			"allow_private_ip": true, "allowed_cidrs": []string{"127.0.0.1/32"},
+			"secret_bindings": map[string]any{"api_key": secret.CredentialID},
+		}
+		if i == 1 {
+			body["name"] = "tp62-rl-conn-2"
+		}
+		rec := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/connections", ownerCookie, boot.CSRFToken, "", body)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("create rl connection %d status=%d body=%s", i, rec.Code, rec.Body.String())
+		}
+		var conn providerConnectionDTO
+		mustDecodeJSON(t, rec.Body.Bytes(), &conn)
+		recTest := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/connections/"+conn.ID+"/test", ownerCookie, boot.CSRFToken, "", nil)
+		if recTest.Code != http.StatusOK {
+			t.Fatalf("activate rl connection %d status=%d body=%s", i, recTest.Code, recTest.Body.String())
+		}
+	}
+
+	rec := h.doAuthedCookie(t, http.MethodPut, "/admin/v1/secrets/"+secret.CredentialID, ownerCookie, boot.CSRFToken, FormatETag(secret.Version), map[string]any{
+		"secret_value": "candidate-good", "verify_bound_connections": true,
+	})
+	if rec.Code != http.StatusTooManyRequests || !strings.Contains(rec.Body.String(), "probe_rate_limited") {
+		t.Fatalf("per-connection charging must 429 on the second consumer, got %d body=%s", rec.Code, rec.Body.String())
+	}
+	recList := h.doAuthedCookie(t, http.MethodGet, "/admin/v1/secrets", ownerCookie, "", "", nil)
+	var secList struct {
+		Data []secretMetadataDTO `json:"data"`
+	}
+	mustDecodeJSON(t, recList.Body.Bytes(), &secList)
+	if len(secList.Data) != 1 || secList.Data[0].Version != secret.Version {
+		t.Fatalf("version must stay %d after rate-limited rotation, got %+v", secret.Version, secList.Data)
+	}
+}
+
+// Info: an SSRF abort inside rotation verification emits the
+// rotation_aborted audit event like the other abort paths.
+func TestTPIMP0062RotationSSRFAbortAudits(t *testing.T) {
+	t.Parallel()
+	h := newPart2TestHarness(t, 20)
+	boot, ownerCookie := h.bootstrapOwner(t, "TP62 SSRF Org", "tp62-ssrf-proj")
+	upstream := tp62Upstream(t, map[string]bool{"stored-v1": true, "candidate-good": true})
+	u, _ := url.Parse(upstream.URL)
+	adpID := seedLocalOpenAIAdapter(t, h, u.Hostname())
+	secret := tp62CreateSecret(t, h, ownerCookie, boot.CSRFToken, "ssrf-key", "stored-v1")
+	conn := tp62CreateConnection(t, h, ownerCookie, boot.CSRFToken, adpID, upstream.URL, secret.CredentialID)
+	recTest := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/connections/"+conn.ID+"/test", ownerCookie, boot.CSRFToken, "", nil)
+	if recTest.Code != http.StatusOK {
+		t.Fatalf("activate probe status=%d body=%s", recTest.Code, recTest.Body.String())
+	}
+	ctx := context.Background()
+	if _, err := h.st.RawDB().ExecContext(ctx, `UPDATE provider_connections SET endpoint_base_url = 'http://169.254.169.254/latest' WHERE id = ?`, conn.ID); err != nil {
+		t.Fatalf("retarget connection to metadata IP: %v", err)
+	}
+	rec := h.doAuthedCookie(t, http.MethodPut, "/admin/v1/secrets/"+secret.CredentialID, ownerCookie, boot.CSRFToken, FormatETag(secret.Version), map[string]any{
+		"secret_value": "candidate-good", "verify_bound_connections": true,
+	})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("SSRF rotation abort status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var audits int
+	if err := h.st.RawDB().QueryRowContext(ctx, `SELECT COUNT(*) FROM audit_events WHERE org_id = ? AND event_type = 'secret_credential.rotation_aborted' AND target_id = ?`, boot.OrgID, secret.CredentialID).Scan(&audits); err != nil {
+		t.Fatalf("count rotation_aborted audits: %v", err)
+	}
+	if audits != 1 {
+		t.Fatalf("SSRF abort must emit exactly one rotation_aborted audit, got %d", audits)
+	}
+}
+
+// Should-fix: narrow CIDR consent parses CIDRs; unparsable entries do
+// not count as consent.
+func TestTPIMP0062NarrowCIDRConsentParsing(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		allow bool
+		cidrs []string
+		want  bool
+	}{
+		{true, []string{"not-a-cidr"}, false},
+		{true, []string{"10.0.0.0/8"}, true},
+		{true, []string{"0.0.0.0/0"}, false},
+		{true, []string{"::/0"}, false},
+		{true, []string{"garbage", "127.0.0.1/32"}, true},
+		{false, []string{"127.0.0.1/32"}, false},
+		{true, nil, false},
+	}
+	for _, tc := range cases {
+		if got := narrowCIDRConsent(tc.allow, tc.cidrs); got != tc.want {
+			t.Fatalf("narrowCIDRConsent(%v, %q) = %v, want %v", tc.allow, tc.cidrs, got, tc.want)
+		}
+	}
+}
+
+// F3: force_detach on retire deletes route targets, so it requires
+// ModelWrite deployment-scope authorization for every dependent
+// deployment — a project-A ConnectionWrite principal must not detach
+// routes belonging to a project-B deployment sharing the connection.
+func TestTPIMP0062ForceDetachRequiresDeploymentScope(t *testing.T) {
+	t.Parallel()
+	h := newPart2TestHarness(t, 20)
+	ctx := context.Background()
+	boot, ownerCookie := h.bootstrapOwner(t, "TP62 F3 Org", "tp62-f3-proj-a")
+
+	// Project B + its environment (the dependent deployment lives there).
+	recPB := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/projects", ownerCookie, boot.CSRFToken, "", map[string]any{
+		"slug": "tp62-f3-proj-b", "name": "Project B",
+	})
+	if recPB.Code != http.StatusCreated {
+		t.Fatalf("create proj-b: %d %s", recPB.Code, recPB.Body.String())
+	}
+	var projB projectDTO
+	mustDecodeJSON(t, recPB.Body.Bytes(), &projB)
+	recEnvB := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/projects/"+projB.ID+"/environments", ownerCookie, boot.CSRFToken, "", map[string]any{
+		"slug": "staging", "name": "Staging",
+	})
+	if recEnvB.Code != http.StatusCreated {
+		t.Fatalf("create env-b: %d %s", recEnvB.Code, recEnvB.Body.String())
+	}
+	var envB environmentDTO
+	mustDecodeJSON(t, recEnvB.Body.Bytes(), &envB)
+
+	upstream := tp62Upstream(t, nil)
+	u, _ := url.Parse(upstream.URL)
+	adpID := seedLocalOpenAIAdapter(t, h, u.Hostname())
+	// Project-scoped connections require a signed adapter version
+	// (org trust policy; same fixture step as the part2 route tests).
+	if _, err := h.st.RawDB().ExecContext(ctx, `UPDATE extension_versions SET signing_key_fingerprint = ? WHERE package_id = 'tanpopo.local_openai'`, trust.PublicKeyFingerprint(h.rootPub)); err != nil {
+		t.Fatalf("sign seeded local adapter: %v", err)
+	}
+
+	// Connection owned by project A.
+	recConn := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/connections", ownerCookie, boot.CSRFToken, "", map[string]any{
+		"name": "tp62-f3-conn", "project_id": boot.ProjectID, "adapter_id": adpID,
+		"billing_mode": "COMMERCIAL_API", "endpoint_url": upstream.URL, "data_region": "US",
+		"allow_private_ip": true, "allowed_cidrs": []string{"127.0.0.1/32"},
+	})
+	if recConn.Code != http.StatusCreated {
+		t.Fatalf("create f3 connection: %d %s", recConn.Code, recConn.Body.String())
+	}
+	var conn providerConnectionDTO
+	mustDecodeJSON(t, recConn.Body.Bytes(), &conn)
+
+	recMod := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/models", ownerCookie, boot.CSRFToken, "", map[string]any{
+		"slug": "tp62-f3-model", "display_name": "TP62 F3", "context_window": 128000,
+		"max_output_tokens": 16384, "assurance_tier": "VERIFIED",
+		"capabilities": map[string]any{"streaming": true},
+	})
+	if recMod.Code != http.StatusCreated {
+		t.Fatalf("create model: %d %s", recMod.Code, recMod.Body.String())
+	}
+	var mod logicalModelDTO
+	mustDecodeJSON(t, recMod.Body.Bytes(), &mod)
+
+	// Fixture: project-B deployment on the project-A connection + a
+	// route target binding them (direct rows; the handler gate under
+	// test is the lifecycle authorization, not fixture creation APIs).
+	now := h.fk.Now().UTC().UnixMilli()
+	const depF3ID = "dep_tp62_f3_01"
+	const routeF3ID = "rte_tp62_f3_01"
+	pricingJSON := `{"env_id":"` + envB.ID + `","input_token_nano_usd":1,"output_token_nano_usd":1}`
+	if _, err := h.st.RawDB().ExecContext(ctx, `
+		INSERT INTO model_deployments (
+			id, org_id, connection_id, logical_model_id, upstream_model_name,
+			pricing_nano_usd_json, state, connect_timeout_ms, first_byte_timeout_ms, idle_chunk_timeout_ms,
+			version, created_at_ms, updated_at_ms
+		) VALUES (?, ?, ?, ?, 'tp62-f3-model', ?, 'ACTIVE_HEALTHY', 5000, 30000, 15000, 1, ?, ?)`,
+		depF3ID, boot.OrgID, conn.ID, mod.ID, pricingJSON, now, now,
+	); err != nil {
+		t.Fatalf("insert dep fixture: %v", err)
+	}
+	if _, err := h.st.RawDB().ExecContext(ctx, `
+		INSERT INTO route_policies (id, org_id, project_id, env_id, route_slug, version, created_at_ms, updated_at_ms)
+		VALUES (?, ?, ?, ?, 'tp62-f3-route', 1, ?, ?)`,
+		routeF3ID, boot.OrgID, projB.ID, envB.ID, now, now,
+	); err != nil {
+		t.Fatalf("insert route fixture: %v", err)
+	}
+	if _, err := h.st.RawDB().ExecContext(ctx, `
+		INSERT INTO route_targets (org_id, route_id, deployment_id, priority_order, weight)
+		VALUES (?, ?, ?, 1, 100)`,
+		boot.OrgID, routeF3ID, depF3ID,
+	); err != nil {
+		t.Fatalf("insert route target fixture: %v", err)
+	}
+
+	// Owner disables the connection (retire requires DISABLED).
+	lifecycle := "/admin/v1/connections/" + conn.ID + "/lifecycle"
+	recDis := h.doAuthedCookie(t, http.MethodPost, lifecycle, ownerCookie, boot.CSRFToken, FormatETag(conn.Version), map[string]any{"action": "disable"})
+	if recDis.Code != http.StatusOK {
+		t.Fatalf("owner disable: %d %s", recDis.Code, recDis.Body.String())
+	}
+	var disabled providerConnectionDTO
+	mustDecodeJSON(t, recDis.Body.Bytes(), &disabled)
+
+	// TEAM_ADMIN scoped to project A holds ConnectionWrite (and
+	// ModelWrite) in A only — force_detach must still be denied because
+	// the dependent deployment belongs to project B.
+	teamATok := "tok_tp62_f3_team_a"
+	h.registerBearerToken(teamATok, &rbac.Actor{
+		PrincipalID:     "pri_tp62_f3_a",
+		SessionOrgID:    &boot.OrgID,
+		CredentialPlane: rbac.CredentialPlaneAdminService,
+		Bindings:        []rbac.RoleBinding{{OrgID: &boot.OrgID, ScopeType: rbac.ScopeProject, ScopeID: boot.ProjectID, RoleName: rbac.RoleTeamAdmin}},
+	})
+	recDeny := h.doBearer(t, http.MethodPost, lifecycle, teamATok, FormatETag(disabled.Version), map[string]any{
+		"action": "retire", "force_detach": true,
+	})
+	if recDeny.Code != http.StatusForbidden && recDeny.Code != http.StatusNotFound {
+		t.Fatalf("cross-project force_detach must be denied 403/404, got %d body=%s", recDeny.Code, recDeny.Body.String())
+	}
+	var targets int
+	if err := h.st.RawDB().QueryRowContext(ctx, `SELECT COUNT(*) FROM route_targets WHERE org_id = ? AND deployment_id = ?`, boot.OrgID, depF3ID).Scan(&targets); err != nil {
+		t.Fatalf("count route targets after deny: %v", err)
+	}
+	if targets != 1 {
+		t.Fatalf("denied force_detach must leave route target intact, found %d", targets)
+	}
+	recConnNow := h.doAuthedCookie(t, http.MethodGet, "/admin/v1/connections", ownerCookie, "", "", nil)
+	var connList struct {
+		Data []providerConnectionDTO `json:"data"`
+	}
+	mustDecodeJSON(t, recConnNow.Body.Bytes(), &connList)
+	for _, c := range connList.Data {
+		if c.ID == conn.ID && c.State == "RETIRED" {
+			t.Fatal("denied force_detach must not retire the connection")
+		}
+	}
+
+	// Owner (org-wide) force_detach succeeds and removes the target.
+	recRetire := h.doAuthedCookie(t, http.MethodPost, lifecycle, ownerCookie, boot.CSRFToken, FormatETag(disabled.Version), map[string]any{
+		"action": "retire", "force_detach": true,
+	})
+	if recRetire.Code != http.StatusOK {
+		t.Fatalf("owner force_detach retire: %d %s", recRetire.Code, recRetire.Body.String())
+	}
+	if err := h.st.RawDB().QueryRowContext(ctx, `SELECT COUNT(*) FROM route_targets WHERE org_id = ? AND deployment_id = ?`, boot.OrgID, depF3ID).Scan(&targets); err != nil {
+		t.Fatalf("count route targets after owner retire: %v", err)
+	}
+	if targets != 0 {
+		t.Fatalf("owner force_detach must delete route targets, found %d remaining", targets)
+	}
+}
+
+// Info: a PTU mutation must not survive a failed delegated deployment
+// PATCH — the wrapper restores the prior PTU state (compensation).
+func TestTPIMP0062PTUCompensatedWhenDeploymentPatchFails(t *testing.T) {
+	t.Parallel()
+	h := newPart2TestHarness(t, 20)
+	boot, ownerCookie := h.bootstrapOwner(t, "TP62 PTU Org", "tp62-ptu-proj")
+	upstream := tp62Upstream(t, nil)
+	u, _ := url.Parse(upstream.URL)
+	adpID := seedLocalOpenAIAdapter(t, h, u.Hostname())
+	conn := tp62CreateConnection(t, h, ownerCookie, boot.CSRFToken, adpID, upstream.URL, "")
+
+	recActivate := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/connections/"+conn.ID+"/test", ownerCookie, boot.CSRFToken, "", nil)
+	if recActivate.Code != http.StatusOK {
+		t.Fatalf("activate probe status=%d body=%s", recActivate.Code, recActivate.Body.String())
+	}
+	recMod := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/models", ownerCookie, boot.CSRFToken, "", map[string]any{
+		"slug": "tp62-ptu-model", "display_name": "TP62 PTU", "context_window": 128000,
+		"max_output_tokens": 16384, "assurance_tier": "VERIFIED",
+		"capabilities": map[string]any{"streaming": true},
+	})
+	if recMod.Code != http.StatusCreated {
+		t.Fatalf("create model status=%d body=%s", recMod.Code, recMod.Body.String())
+	}
+	var mod logicalModelDTO
+	mustDecodeJSON(t, recMod.Body.Bytes(), &mod)
+	recDep := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/deployments", ownerCookie, boot.CSRFToken, "", map[string]any{
+		"env_id": boot.EnvID, "logical_model_id": mod.ID, "connection_id": conn.ID,
+		"upstream_model_name": "tp62-ptu-model", "data_region": "ON_PREM",
+		"rate_card": map[string]any{"input_token_nano_usd": 150, "output_token_nano_usd": 600},
+	})
+	if recDep.Code != http.StatusCreated {
+		t.Fatalf("create deployment status=%d body=%s", recDep.Code, recDep.Body.String())
+	}
+	var dep modelDeploymentDTO
+	mustDecodeJSON(t, recDep.Body.Bytes(), &dep)
+
+	ptuBody := map[string]any{
+		"ptu": map[string]any{
+			"committed_tpm": 100000, "committed_rpm": 10000,
+			"hourly_commitment_micros": 2500, "hourly_commitment_pico_rem": 123456,
+			"soft_spillover_utilization_pct": 90, "priority_headroom_pct": 10,
+		},
+	}
+	// Failing delegated PATCH (invalid deployment state): PTU must not stick.
+	badBody := map[string]any{"ptu": ptuBody["ptu"], "state": "BOGUS_STATE"}
+	recBad := h.doAuthedCookie(t, http.MethodPatch, "/admin/v1/deployments/"+dep.ID, ownerCookie, boot.CSRFToken, FormatETag(dep.Version), badBody)
+	if recBad.Code != http.StatusBadRequest {
+		t.Fatalf("bad deployment patch status=%d body=%s", recBad.Code, recBad.Body.String())
+	}
+	recGet := h.doAuthedCookie(t, http.MethodGet, "/admin/v1/deployments?env_id="+boot.EnvID, ownerCookie, "", "", nil)
+	if recGet.Code != http.StatusOK {
+		t.Fatalf("reload deployments status=%d body=%s", recGet.Code, recGet.Body.String())
+	}
+	var depList struct {
+		Data []modelDeploymentDTO `json:"data"`
+	}
+	mustDecodeJSON(t, recGet.Body.Bytes(), &depList)
+	var after modelDeploymentDTO
+	foundAfter := false
+	for _, row := range depList.Data {
+		if row.ID == dep.ID {
+			after = row
+			foundAfter = true
+		}
+	}
+	if !foundAfter {
+		t.Fatalf("deployment %s missing from list reload: %s", dep.ID, recGet.Body.String())
+	}
+	if after.Ptu != nil {
+		t.Fatalf("PTU must be compensated away after failed PATCH, got %+v", after.Ptu)
+	}
+	if after.Version != dep.Version {
+		t.Fatalf("deployment version must stay %d after failed PATCH, got %d", dep.Version, after.Version)
+	}
+
+	// The same PTU upsert succeeds when the delegated PATCH succeeds.
+	recGood := h.doAuthedCookie(t, http.MethodPatch, "/admin/v1/deployments/"+dep.ID, ownerCookie, boot.CSRFToken, FormatETag(dep.Version), ptuBody)
+	if recGood.Code != http.StatusOK {
+		t.Fatalf("good PTU patch status=%d body=%s", recGood.Code, recGood.Body.String())
+	}
+	var good modelDeploymentDTO
+	mustDecodeJSON(t, recGood.Body.Bytes(), &good)
+	if good.Ptu == nil || good.Ptu.CommittedTPM != 100000 {
+		t.Fatalf("PTU must be present after successful PATCH, got %+v body=%s", good.Ptu, recGood.Body.String())
+	}
+
+	// CR R1 exact case: valid PTU plus idle_chunk_timeout_ms below the
+	// delegate minimum returns 400 and leaves the prior commitment
+	// unchanged (compensation restores it, it does not delete it).
+	recIdle := h.doAuthedCookie(t, http.MethodPatch, "/admin/v1/deployments/"+dep.ID, ownerCookie, boot.CSRFToken, FormatETag(good.Version), map[string]any{
+		"ptu": map[string]any{
+			"committed_tpm": 200000, "committed_rpm": 10000,
+			"hourly_commitment_micros": 2500, "hourly_commitment_pico_rem": 123456,
+			"soft_spillover_utilization_pct": 90, "priority_headroom_pct": 10,
+		},
+		"idle_chunk_timeout_ms": 10,
+	})
+	if recIdle.Code != http.StatusBadRequest {
+		t.Fatalf("idle-timeout PTU patch status=%d body=%s", recIdle.Code, recIdle.Body.String())
+	}
+	recGet2 := h.doAuthedCookie(t, http.MethodGet, "/admin/v1/deployments?env_id="+boot.EnvID, ownerCookie, "", "", nil)
+	if recGet2.Code != http.StatusOK {
+		t.Fatalf("reload deployments after idle rejection status=%d body=%s", recGet2.Code, recGet2.Body.String())
+	}
+	var depList2 struct {
+		Data []modelDeploymentDTO `json:"data"`
+	}
+	mustDecodeJSON(t, recGet2.Body.Bytes(), &depList2)
+	restored := false
+	for _, row := range depList2.Data {
+		if row.ID == dep.ID {
+			restored = row.Ptu != nil && row.Ptu.CommittedTPM == 100000
+			if row.Version != good.Version {
+				t.Fatalf("deployment version must stay %d after idle rejection, got %d", good.Version, row.Version)
+			}
+		}
+	}
+	if !restored {
+		t.Fatalf("prior PTU commitment (100000 TPM) must be restored after idle-timeout rejection, list=%s", recGet2.Body.String())
+	}
+}
+
+// CR/QA optional: usage chargeback grouped by capacity_tier separates
+// PROVISIONED vs PAYG_SPILLOVER cost lines (BR-016-02).
+func TestTPIMP0062UsageSummaryGroupByCapacityTier(t *testing.T) {
+	t.Parallel()
+	h := newPart2TestHarness(t, 20)
+	boot, ownerCookie := h.bootstrapOwner(t, "TP62 Tier Org", "tp62-tier-proj")
+	ctx := context.Background()
+	now := h.fk.Now().UTC().UnixMilli()
+	rows := []struct {
+		id     string
+		tier   any
+		micros int64
+	}{
+		{"stl_tier_prov", "PROVISIONED", 1200},
+		{"stl_tier_payg", "PAYG_SPILLOVER", 300},
+		// The column is NOT NULL with a named-tier CHECK domain, so
+		// plain PAYG settlements form their own separated line.
+		{"stl_tier_none", "PAYG", 50},
+	}
+	for _, row := range rows {
+		if _, err := h.st.RawDB().ExecContext(ctx, `
+			INSERT INTO usage_settlements (
+				id, settled_at_ms, request_id, org_id, project_id, env_id, virtual_key_id,
+				plane, logical_model_slug, billing_mode, usage_accuracy, total_cost_micros, capacity_tier
+			) VALUES (?, ?, ?, ?, ?, ?, 'vk_tier', 'PROVIDER', 'gpt-4o', 'COMMERCIAL_API', 'EXACT', ?, ?)`,
+			row.id, now, "req_"+row.id, boot.OrgID, boot.ProjectID, boot.EnvID, row.micros, row.tier,
+		); err != nil {
+			t.Fatalf("insert settlement %s: %v", row.id, err)
+		}
+	}
+
+	rec := h.doAuthedCookie(t, http.MethodGet, "/admin/v1/usage/summary?group_by=capacity_tier", ownerCookie, "", "", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("usage summary capacity_tier status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var summary struct {
+		Data []usageChargebackRowDTO `json:"data"`
+	}
+	mustDecodeJSON(t, rec.Body.Bytes(), &summary)
+	if len(summary.Data) != 3 {
+		t.Fatalf("expected 3 capacity-tier rows, got %+v body=%s", summary.Data, rec.Body.String())
+	}
+	wantExact := map[string]int64{"PROVISIONED": 1200, "PAYG_SPILLOVER": 300, "PAYG": 50}
+	for _, row := range summary.Data {
+		want, ok := wantExact[row.GroupKey]
+		if !ok {
+			t.Fatalf("unexpected capacity tier group %q in %+v", row.GroupKey, summary.Data)
+		}
+		if row.GroupID != row.GroupKey {
+			t.Fatalf("tier %q group_id=%q must equal group key", row.GroupKey, row.GroupID)
+		}
+		if row.ExactMicroUSD != want || row.ExactRequestCount != 1 {
+			t.Fatalf("tier %q exact=%d/%d, want %d/1 (rows %+v)", row.GroupKey, row.ExactMicroUSD, row.ExactRequestCount, want, summary.Data)
+		}
+		delete(wantExact, row.GroupKey)
+	}
+	if len(wantExact) != 0 {
+		t.Fatalf("missing capacity tier rows: %v (got %+v)", wantExact, summary.Data)
 	}
 }

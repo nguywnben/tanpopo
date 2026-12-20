@@ -5,6 +5,7 @@ package broker
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -104,6 +105,21 @@ func TestTPIMP0062CandidateSecretVerificationProbe(t *testing.T) {
 		t.Fatalf("stored path must unseal exactly once (calls=%d want %d)", calls, before+1)
 	}
 
+	// Present-but-empty candidate: presence alone selects the candidate
+	// path, so it must fail closed instead of silently unsealing the
+	// stored secret (SA F-survivor: empty candidate fall-through).
+	gotAuth = ""
+	beforeEmpty := h.counted.unsealCalls.Load()
+	if _, err := execute(map[string][]byte{meta.ID: []byte{}}); err == nil {
+		t.Fatal("present-but-empty candidate must fail closed")
+	}
+	if calls := h.counted.unsealCalls.Load(); calls != beforeEmpty {
+		t.Fatalf("empty candidate must not unseal stored secret (calls %d -> %d)", beforeEmpty, calls)
+	}
+	if gotAuth != "" {
+		t.Fatalf("empty candidate must not reach upstream, Authorization=%q", gotAuth)
+	}
+
 	// Unknown secret kind on the slot: candidate path fails closed.
 	h.resolver.put(&ResolvedSlot{
 		OrgID: h.orgID, ConnectionID: h.connID, SlotName: "api_key",
@@ -125,5 +141,22 @@ func TestTPIMP0062CandidateSecretVerificationProbe(t *testing.T) {
 	})
 	if _, err := execute(map[string][]byte{meta.ID: []byte("candidate-good")}); err == nil {
 		t.Fatal("OAuth token-set candidate must fail closed")
+	}
+
+	// WORKLOAD_IDENTITY slots never test a candidate (keyless minting
+	// happens instead), so a supplied candidate must fail closed rather
+	// than let the probe "verify" a minted token (SA should-fix).
+	h.resolver.put(&ResolvedSlot{
+		OrgID: h.orgID, ConnectionID: h.connID, SlotName: "api_key",
+		SecretID: meta.ID, SecretKind: vault.SecretKindOAuth2TokenSet, SecretVersion: 3,
+		BoundAudience: &aud, AllowedHosts: []string{srv.Listener.Addr().String()},
+		AllowPrivateIP: true, AllowedCIDRs: []string{"127.0.0.1/32"},
+		AuthMode: "WORKLOAD_IDENTITY", WorkloadIdentityMode: "AZURE_ENTRA_ID",
+		TenantID: "11111111-2222-3333-4444-555555555555", ClientID: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+		AdapterSlug: "microsoft-foundry",
+	})
+	_, wifErr := execute(map[string][]byte{meta.ID: []byte("candidate-good")})
+	if !errors.Is(wifErr, ErrInvalidEgressRequest) {
+		t.Fatalf("candidate on WORKLOAD_IDENTITY slot must fail closed with ErrInvalidEgressRequest, got %v", wifErr)
 	}
 }

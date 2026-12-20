@@ -130,8 +130,6 @@ func (r *Repository) UpsertPTUCommitment(ctx context.Context, params UpsertPTUCo
 		return nil, fmt.Errorf("%w: hourly commitment exceeds persistable range", ErrInvalidPTUCommitment)
 	}
 	now := r.nowMs()
-	var resultID string
-	var resultVersion int64
 	if err := r.withOrgTx(ctx, params.OrgID, func(tx *sql.Tx) error {
 		// Deployment must exist in this org (FK also enforces, but the
 		// explicit check keeps tenant isolation errors as ErrNotFound).
@@ -170,7 +168,6 @@ func (r *Repository) UpsertPTUCommitment(ctx context.Context, params UpsertPTUCo
 			); err != nil {
 				return mapWriteDBError(err)
 			}
-			resultID, resultVersion = id, 1
 			if err := r.appendChangelogTx(ctx, tx, &params.OrgID, "ptu_capacity_commitment", id, port.MutationUpsert, false, now); err != nil {
 				return err
 			}
@@ -205,7 +202,6 @@ func (r *Repository) UpsertPTUCommitment(ctx context.Context, params UpsertPTUCo
 		if affected, _ := res.RowsAffected(); affected == 0 {
 			return port.ErrVersionConflict
 		}
-		resultID, resultVersion = existingID, existingVersion+1
 		if err := r.appendChangelogTx(ctx, tx, &params.OrgID, "ptu_capacity_commitment", existingID, port.MutationUpsert, false, now); err != nil {
 			return err
 		}
@@ -215,8 +211,6 @@ func (r *Repository) UpsertPTUCommitment(ctx context.Context, params UpsertPTUCo
 	}); err != nil {
 		return nil, err
 	}
-	_ = resultID
-	_ = resultVersion
 	return r.GetPTUCommitment(ctx, params.OrgID, params.DeploymentID)
 }
 
@@ -229,19 +223,20 @@ func (r *Repository) GetPTUCommitment(ctx context.Context, orgID, deploymentID s
 	err := r.withOrgReadTx(ctx, orgID, func(q dbQuerier) error {
 		var (
 			c        PTUCommitment
-			picosRaw any
 			disallow port.FlexBool
 		)
+		// hourly_commitment_picos is derived from micros+remainder
+		// (the canonical DDL form), so the stored column is not read.
 		err := q.QueryRowContext(ctx, port.Rebind(r.dialect, `
 			SELECT id, org_id, deployment_id, committed_tpm, committed_rpm,
-			       hourly_commitment_picos, hourly_commitment_micros, hourly_commitment_pico_rem,
+			       hourly_commitment_micros, hourly_commitment_pico_rem,
 			       soft_spillover_utilization_pct, priority_headroom_pct, disallow_payg_spillover,
 			       version, updated_at_ms
 			FROM ptu_capacity_commitments WHERE org_id = ? AND deployment_id = ?`),
 			orgID, deploymentID,
 		).Scan(
 			&c.ID, &c.OrgID, &c.DeploymentID, &c.CommittedTPM, &c.CommittedRPM,
-			&picosRaw, &c.HourlyMicros, &c.HourlyPicoRem,
+			&c.HourlyMicros, &c.HourlyPicoRem,
 			&c.SoftSpilloverPct, &c.PriorityHeadroomPct, &disallow,
 			&c.Version, &c.UpdatedAtMs,
 		)
@@ -273,6 +268,15 @@ func (r *Repository) DeletePTUCommitment(ctx context.Context, orgID, deploymentI
 	}
 	now := r.nowMs()
 	if err := r.withOrgTx(ctx, orgID, func(tx *sql.Tx) error {
+		// Resolve the commitment ID first so changelog/audit entity IDs
+		// match create/update (previously the deployment ID was used).
+		var commitmentID string
+		if err := tx.QueryRowContext(ctx, port.Rebind(r.dialect, `SELECT id FROM ptu_capacity_commitments WHERE org_id = ? AND deployment_id = ?`), orgID, deploymentID).Scan(&commitmentID); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return fmt.Errorf("%w: ptu_capacity_commitment for deployment %q", port.ErrNotFound, deploymentID)
+			}
+			return mapDBError(err)
+		}
 		res, err := tx.ExecContext(ctx, port.Rebind(r.dialect, `
 			DELETE FROM ptu_capacity_commitments
 			WHERE org_id = ? AND deployment_id = ? AND version = ?`),
@@ -283,20 +287,14 @@ func (r *Repository) DeletePTUCommitment(ctx context.Context, orgID, deploymentI
 		}
 		affected, _ := res.RowsAffected()
 		if affected == 0 {
-			// Distinguish missing from stale version.
-			var count int
-			if qerr := tx.QueryRowContext(ctx, port.Rebind(r.dialect, `SELECT COUNT(1) FROM ptu_capacity_commitments WHERE org_id = ? AND deployment_id = ?`), orgID, deploymentID).Scan(&count); qerr != nil {
-				return mapDBError(qerr)
-			}
-			if count == 0 {
-				return fmt.Errorf("%w: ptu_capacity_commitment for deployment %q", port.ErrNotFound, deploymentID)
-			}
 			return port.ErrVersionConflict
 		}
-		if err := r.appendChangelogTx(ctx, tx, &orgID, "ptu_capacity_commitment", deploymentID, port.MutationDelete, false, now); err != nil {
+		if err := r.appendChangelogTx(ctx, tx, &orgID, "ptu_capacity_commitment", commitmentID, port.MutationDelete, false, now); err != nil {
 			return err
 		}
-		return r.emitAuditTx(ctx, tx, &orgID, "ptu_capacity_commitment.deleted", "ptu_capacity_commitment", deploymentID, nil, now)
+		return r.emitAuditTx(ctx, tx, &orgID, "ptu_capacity_commitment.deleted", "ptu_capacity_commitment", commitmentID, map[string]any{
+			"deployment_id": deploymentID,
+		}, now)
 	}); err != nil {
 		return err
 	}
@@ -336,7 +334,9 @@ type PTUPlan struct {
 }
 
 // pctOf computes floor(committed * pct / 100) without overflow for any
-// non-negative committed int64 and pct in [0,100].
+// non-negative committed int64 and pct in [0,100]. Callers must keep pct
+// inside that range (ValidatePTUCommitmentParams enforces it at the
+// boundary); outside it the decomposition is not overflow-safe.
 func pctOf(committed, pct int64) int64 {
 	if committed <= 0 || pct <= 0 {
 		return 0
@@ -357,6 +357,10 @@ func maxInt64(a, b int64) int64 {
 // stops at the priority-headroom reserve. Excess spills only to a routable
 // fallback in the home region (residency fence); when spillover is disallowed
 // or no compliant fallback exists the excess sheds with Retry-After.
+//
+// Zero-dimension semantics (shard deviation DEV-0062-C): a zero committed
+// TPM (or RPM) means ZERO allowance on that dimension — never unlimited.
+// All demand on a zero dimension spills or sheds.
 func PlanPTUCapacity(in PTUPlanInput) PTUPlan {
 	c := in.Commitment
 	softTPM := pctOf(c.CommittedTPM, c.SoftSpilloverPct)

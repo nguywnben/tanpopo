@@ -907,10 +907,41 @@ func (s *Server) handleCreateConnection(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 
-	// TP-IMP-0062 atomic onboarding: seal raw secret material first; the
-	// blind-probe gate after create rolls back both rows on failure.
-	var sealedCredID string
+	// TP-IMP-0062 atomic onboarding (SA F1): validate auth_mode and the
+	// config object BEFORE sealing any secret material, so a rejected
+	// onboard can never orphan a sealed credential row. The blind-probe
+	// gate after create rolls back both rows on failure.
 	atomicOnboard := strings.TrimSpace(req.SecretValue) != ""
+
+	authMode := catalog.AuthModeNone
+	effectiveBindings := len(bindings)
+	if atomicOnboard {
+		effectiveBindings = 1
+	}
+	if effectiveBindings > 0 {
+		authMode = catalog.AuthModeAPIKey
+	}
+	if requestedAuthMode := strings.TrimSpace(req.AuthMode); requestedAuthMode != "" {
+		switch requestedAuthMode {
+		case catalog.AuthModeNone, catalog.AuthModeAPIKey, catalog.AuthModeOAuth2, catalog.AuthModeAWSSigV4, catalog.AuthModeWorkloadIdentity, catalog.AuthModeMTLS, catalog.AuthModeCustomSign:
+			authMode = requestedAuthMode
+		default:
+			writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_auth_mode", "invalid_request_error", "auth_mode must be one of NONE, API_KEY, OAUTH2, AWS_SIGV4, WORKLOAD_IDENTITY, MTLS, CUSTOM_SIGN", false, nil)
+			return
+		}
+	}
+
+	cfgJSON := "{}"
+	if len(req.Config) > 0 {
+		rawCfg, cerr := json.Marshal(req.Config)
+		if cerr != nil {
+			writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "invalid connection config object", false, nil)
+			return
+		}
+		cfgJSON = string(rawCfg)
+	}
+
+	var sealedCredID string
 	if atomicOnboard {
 		if !s.authorize(w, r, sc, rbac.ActionSecretWrite, rbac.TargetScope{OrgID: orgID, ProjectID: ptrStrValue(ownerProjPtr)}) {
 			return
@@ -976,31 +1007,12 @@ func (s *Server) handleCreateConnection(w http.ResponseWriter, r *http.Request) 
 		primaryCredPtr = &sealedID
 	}
 
-	authMode := catalog.AuthModeNone
-	if len(bindings) > 0 {
-		authMode = catalog.AuthModeAPIKey
-	}
-	if requestedAuthMode := strings.TrimSpace(req.AuthMode); requestedAuthMode != "" {
-		switch requestedAuthMode {
-		case catalog.AuthModeNone, catalog.AuthModeAPIKey, catalog.AuthModeOAuth2, catalog.AuthModeAWSSigV4, catalog.AuthModeWorkloadIdentity, catalog.AuthModeMTLS, catalog.AuthModeCustomSign:
-			authMode = requestedAuthMode
-		default:
-			writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_auth_mode", "invalid_request_error", "auth_mode must be one of NONE, API_KEY, OAUTH2, AWS_SIGV4, WORKLOAD_IDENTITY, MTLS, CUSTOM_SIGN", false, nil)
-			return
-		}
-	}
-
-	cfgJSON := "{}"
-	if len(req.Config) > 0 {
-		rawCfg, cerr := json.Marshal(req.Config)
-		if cerr != nil {
-			writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "invalid connection config object", false, nil)
-			return
-		}
-		cfgJSON = string(rawCfg)
-	}
-
 	if !s.ensureSecretBindingsAuthorizedForCaller(w, r, sc, orgID, ownerProjPtr, bindings) {
+		// Compensation (SA F1): never leave a sealed credential behind
+		// on a post-seal rejection.
+		if sealedCredID != "" {
+			_ = s.deleteSecretCredentialRow(r.Context(), orgID, sealedCredID)
+		}
 		return
 	}
 
@@ -1047,15 +1059,33 @@ func (s *Server) handleCreateConnection(w http.ResponseWriter, r *http.Request) 
 		// Blind-probe gate: failure rolls back connection + sealed secret
 		// (zero orphan rows, AC-011-03) with the canonical probe code.
 		failOnboard := func(failureCode, sanitized string) {
+			// Rolled-back attestation is earned, not assumed (SA F1):
+			// only claim it after both deletes succeed; otherwise audit
+			// the residual row IDs for operator sweep.
+			connGone := false
 			if current, gerr := s.catalog.GetProviderConnection(r.Context(), orgID, conn.ID); gerr == nil {
-				_ = s.catalog.DeleteProviderConnection(r.Context(), orgID, current.ID, current.Version)
+				if derr := s.catalog.DeleteProviderConnection(r.Context(), orgID, current.ID, current.Version); derr == nil {
+					connGone = true
+				}
+			} else if errors.Is(gerr, port.ErrNotFound) {
+				connGone = true
 			}
+			credGone := sealedCredID == ""
 			if sealedCredID != "" {
-				_ = s.deleteSecretCredentialRow(r.Context(), orgID, sealedCredID)
+				if derr := s.deleteSecretCredentialRow(r.Context(), orgID, sealedCredID); derr == nil {
+					credGone = true
+				}
 			}
-			s.auditPrincipalEvent(r.Context(), orgID, sc.Actor.PrincipalID, "provider_connection.onboard_failed", conn.ID, map[string]any{
-				"failure_code": failureCode, "rolled_back": true,
-			}, requestIDFromContext(r.Context()))
+			auditMeta := map[string]any{
+				"failure_code": failureCode, "rolled_back": connGone && credGone,
+			}
+			if !connGone {
+				auditMeta["residual_connection_id"] = conn.ID
+			}
+			if !credGone {
+				auditMeta["residual_credential_id"] = sealedCredID
+			}
+			s.auditPrincipalEvent(r.Context(), orgID, sc.Actor.PrincipalID, "provider_connection.onboard_failed", conn.ID, auditMeta, requestIDFromContext(r.Context()))
 			writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, strings.ToLower(failureCode), "invalid_request_error", sanitized, false, map[string]any{
 				"failure_code":      failureCode,
 				"sanitized_message": sanitized,

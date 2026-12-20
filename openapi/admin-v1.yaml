@@ -3946,8 +3946,9 @@ paths:
                   type: ["object", "null"]
                   description: >-
                     TP-IMP-0062 PTU commitment upsert (FEAT-016); null deletes
-                    the commitment. Applied under the deployment If-Match CAS;
-                    invalid values return 422 invalid_ptu_commitment.
+                    the commitment. The deployment If-Match CAS gates the patch
+                    and the commitment change is rolled back when the patch is
+                    rejected; invalid values return 422 invalid_ptu_commitment.
                   properties:
                     committed_tpm: { type: integer, minimum: 0 }
                     committed_rpm: { type: integer, minimum: 0 }

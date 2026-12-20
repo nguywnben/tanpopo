@@ -849,6 +849,13 @@ func (b *BlindHostCredentialBroker) sendOutbound(ctx context.Context, req Egress
 	var mtlsFingerprint string
 	for _, item := range plans {
 		if item.slot != nil && item.slot.AuthMode == "WORKLOAD_IDENTITY" {
+			// A RAM-only candidate can never be exercised on this slot
+			// (keyless minting does not consume stored material), so a
+			// supplied candidate fails closed instead of letting the
+			// probe "verify" a minted token (SA should-fix).
+			if _, hasCandidate := req.CandidateSecrets[item.slot.SecretID]; hasCandidate {
+				return nil, fmt.Errorf("%w: candidate verification is unsupported for WORKLOAD_IDENTITY slot %q", ErrInvalidEgressRequest, item.inj.SecretSlotName)
+			}
 			// M-2: keyless federation at dispatch; never unseals a stored secret.
 			if werr := b.injectWorkloadIdentityCredential(ctx, req, httpReq, item, parsedURL, scrubber); werr != nil {
 				return nil, werr
@@ -859,7 +866,13 @@ func (b *BlindHostCredentialBroker) sendOutbound(ctx context.Context, req Egress
 			return nil, fmt.Errorf("%w: resolved slot %q missing secret_id", ErrInvalidEgressRequest, item.inj.SecretSlotName)
 		}
 		var unsealed *vault.UnsealedSecret
-		if candidate, hasCandidate := req.CandidateSecrets[item.slot.SecretID]; hasCandidate && len(candidate) > 0 {
+		if candidate, hasCandidate := req.CandidateSecrets[item.slot.SecretID]; hasCandidate {
+			// Presence alone selects the candidate path: an empty
+			// candidate must fail closed, never fall through to
+			// unsealing the stored secret (SA should-fix).
+			if len(candidate) == 0 {
+				return nil, fmt.Errorf("%w: candidate secret for slot %q is empty", ErrInvalidEgressRequest, item.inj.SecretSlotName)
+			}
 			// TP-IMP-0062 RAM-only verification probe: inject the candidate
 			// instead of unsealing. Fail closed when the resolver cannot
 			// attest the stored kind, and for OAuth token sets whose mint
