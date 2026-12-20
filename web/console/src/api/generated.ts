@@ -901,7 +901,8 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        put?: never;
+        /** In-place vault rotation with optional pre-commit bound-connection verification (FEAT-015, LC-09) */
+        put: operations["rotateSecret"];
         post?: never;
         /** Delete unreferenced vault credential record (SCR-04) */
         delete: operations["deleteSecret"];
@@ -957,6 +958,23 @@ export interface paths {
         put?: never;
         /** Execute 2-phase blind validation probe through BlindBroker + SSRFGuard (SCR-01, SCR-04) */
         post: operations["testConnection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/connections/{connectionId}/lifecycle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** LC-01 lifecycle action drain, disable, enable, or retire under If-Match (FEAT-014) */
+        post: operations["connectionLifecycle"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2680,6 +2698,22 @@ export interface components {
             secret_bindings?: {
                 [key: string]: string;
             };
+            /** @description TP-IMP-0062 curated setup template (FEAT-011). Fills billing_mode, data_region, auth_mode, and adapter defaults; the endpoint is canonicalized (trailing /v1 stripped) and private-IP consent is enforced for consent-required templates. */
+            template_slug?: string;
+            /** @description Name for the vault credential sealed from secret_value. */
+            secret_name?: string;
+            /** @description Write-only vault kind for secret_value; defaults from the template. */
+            secret_kind?: string;
+            /**
+             * Format: password
+             * @description When present, onboarding is atomic: the value is sealed, the connection created, and a blind probe must pass or both rows roll back (422 canonical probe failure, zero orphan rows).
+             */
+            secret_value?: string;
+            /**
+             * @description Stateless reachability preview (canonicalize + consent + SSRF/DNS, zero persisted rows); responds 200 with PreviewProbeResponse.
+             * @default false
+             */
+            preview_only: boolean;
         };
         ProviderConnection: {
             id: string;
@@ -2695,7 +2729,7 @@ export interface components {
             auth_mode?: "NONE" | "API_KEY" | "OAUTH2" | "AWS_SIGV4" | "WORKLOAD_IDENTITY" | "MTLS" | "CUSTOM_SIGN";
             allow_private_ip: boolean;
             /** @enum {string} */
-            state: "CREATED_UNVERIFIED" | "ACTIVE" | "DEGRADED" | "AUTH_EXPIRED_REAUTH_REQUIRED" | "DISABLED";
+            state: "CREATED_UNVERIFIED" | "ACTIVE" | "DEGRADED" | "AUTH_EXPIRED_REAUTH_REQUIRED" | "DRAINING" | "DISABLED" | "RETIRED" | "DELETED";
             secret_slot_fingerprints: {
                 [key: string]: string;
             };
@@ -2716,6 +2750,108 @@ export interface components {
             phase?: "reachability" | "complete";
             /** @description Count of entitled models detected by the probe (bulk onboarding entry point). */
             detected_entitled_model_count?: number;
+        };
+        ProviderTemplate: {
+            slug: string;
+            adapter_slug: string;
+            /** @description Deterministic canonical base URL (trailing /v1 stripped). */
+            endpoint_url: string;
+            data_region: components["schemas"]["DataRegion"];
+            /** @enum {string} */
+            billing_mode: "COMMERCIAL_API" | "SELF_HOSTED_INFRA";
+            auth_mode: string;
+            secret_kind?: string;
+            secret_slot?: string;
+            requires_private_ip_consent: boolean;
+            self_hosted_zero_cost: boolean;
+            allowed_cidrs_hint?: string[];
+            endpoint_editable?: boolean;
+        };
+        PreviewProbeResponse: {
+            valid: boolean;
+            /** @enum {string} */
+            phase: "reachability";
+            normalized_endpoint_url?: string;
+            /** @description True when canonicalization changed the submitted URL (visible diff). */
+            endpoint_changed: boolean;
+            latency_ms: number;
+            detected_model_ids: string[];
+            detected_entitled_model_count: number;
+            failure_code?: string | null;
+            sanitized_message?: string | null;
+        };
+        ConnectionLifecycleRequest: {
+            /** @enum {string} */
+            action: "drain" | "disable" | "enable" | "retire";
+            /**
+             * @description Retire only; delete route_targets blocking retirement.
+             * @default false
+             */
+            force_detach: boolean;
+        };
+        RotateSecretRequest: {
+            /**
+             * Format: password
+             * @description Candidate material sealed on commit; never echoed.
+             */
+            secret_value: string;
+            /**
+             * @description Probe bound ACTIVE connections with the candidate in RAM before committing.
+             * @default false
+             */
+            verify_bound_connections: boolean;
+            bound_audience?: string;
+            /** @default false */
+            clear_bound_audience: boolean;
+        };
+        SecretConsumer: {
+            /** @enum {string} */
+            kind: "provider_connection" | "mcp_server" | "agent_endpoint" | "webhook_subscription";
+            id: string;
+            slot_name?: string | null;
+            connection_id?: string | null;
+        };
+        RotateSecretResponse: {
+            credential_id: string;
+            project_id?: string | null;
+            name: string;
+            secret_kind: string;
+            trailing_fingerprint?: string;
+            version: number;
+            /** Format: date-time */
+            created_at: string;
+            consumers: components["schemas"]["SecretConsumer"][];
+            consumer_count: number;
+            verified: boolean;
+        };
+        PTUCommitment: {
+            id: string;
+            deployment_id: string;
+            committed_tpm: number;
+            committed_rpm: number;
+            /** @description Uint128Pico decimal string (micros*10^6 + pico remainder). */
+            hourly_commitment_picos: string;
+            hourly_commitment_micros: number;
+            hourly_commitment_pico_rem: number;
+            soft_spillover_utilization_pct: number;
+            priority_headroom_pct: number;
+            disallow_payg_spillover: boolean;
+            version: number;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        PTUCommitmentUpsertRequest: {
+            committed_tpm: number;
+            committed_rpm: number;
+            /** @default 0 */
+            hourly_commitment_micros: number;
+            /** @default 0 */
+            hourly_commitment_pico_rem: number;
+            soft_spillover_utilization_pct: number;
+            /** @default 10 */
+            priority_headroom_pct: number;
+            /** @default false */
+            disallow_payg_spillover: boolean;
         };
         LogicalModel: {
             id: string;
@@ -2788,6 +2924,8 @@ export interface components {
             first_byte_timeout_ms: number;
             rate_card: components["schemas"]["RateCardNanoUsd"];
             version: number;
+            /** @description TP-IMP-0062 PTU reserved-capacity commitment when one exists for this deployment (FEAT-016). */
+            ptu?: components["schemas"]["PTUCommitment"];
         };
         MarketplaceCatalogEntry: {
             package_id: string;
@@ -5778,6 +5916,8 @@ export interface operations {
                         data: components["schemas"]["ProviderAdapterSummary"][];
                         next_cursor?: string | null;
                         has_more: boolean;
+                        /** @description TP-IMP-0062 curated setup templates (FEAT-011) carried on the adapters catalogue response. */
+                        templates?: components["schemas"]["ProviderTemplate"][];
                     };
                 };
             };
@@ -5932,6 +6072,65 @@ export interface operations {
             };
         };
     };
+    rotateSecret: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Optimistic concurrency revision ETag (e.g., '"v3"'). Stale values return 409 optimistic_lock_conflict. */
+                "If-Match": components["parameters"]["IfMatchHeader"];
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                credentialId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RotateSecretRequest"];
+            };
+        };
+        responses: {
+            /** @description Rotated credential metadata with consumer lineage */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RotateSecretResponse"];
+                };
+            };
+            /** @description invalid_oci_registry_auth or mtls_client_cert_invalid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description optimistic_lock_conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description Bound-connection verification rejected the candidate (AUTH_INVALID_401); secret_version unchanged */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
     deleteSecret: {
         parameters: {
             query?: never;
@@ -5955,7 +6154,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description optimistic_lock_conflict or credential_in_use */
+            /** @description optimistic_lock_conflict or resource_in_use */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -6012,6 +6211,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description Stateless preview verdict (preview_only=true; zero persisted rows) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreviewProbeResponse"];
+                };
+            };
             /** @description Provider Connection created */
             201: {
                 headers: {
@@ -6024,6 +6232,15 @@ export interface operations {
             };
             /** @description 400 ssrf_blocked_private_ip or disallowed host */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description private_ip_consent_required, or atomic onboarding probe failure (AUTH_INVALID_401 family; zero orphan rows) */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6056,8 +6273,17 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description optimistic_lock_conflict or connection_referenced_by_deployments */
+            /** @description optimistic_lock_conflict or resource_in_use (dependent_deployment_ids and dependent_route_ids in error.current_resource) */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description tombstoned_resource_non_resurrectable */
+            410: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6155,6 +6381,65 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ConnectionTestResponse"];
+                };
+            };
+        };
+    };
+    connectionLifecycle: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Optimistic concurrency revision ETag (e.g., '"v3"'). Stale values return 409 optimistic_lock_conflict. */
+                "If-Match": components["parameters"]["IfMatchHeader"];
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                connectionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConnectionLifecycleRequest"];
+            };
+        };
+        responses: {
+            /** @description Connection after the lifecycle transition */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderConnection"];
+                };
+            };
+            /** @description resource_in_use (route dependents) or optimistic_lock_conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description tombstoned_resource_non_resurrectable */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description invalid_state_transition */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
                 };
             };
         };
@@ -6457,6 +6742,20 @@ export interface operations {
                     idle_chunk_timeout_ms?: number;
                     first_byte_timeout_ms?: number;
                     rate_card?: components["schemas"]["RateCardNanoUsd"];
+                    /** @description TP-IMP-0062 PTU commitment upsert (FEAT-016); null deletes the commitment. The deployment If-Match CAS gates the patch and the commitment change is rolled back when the patch is rejected; invalid values return 422 invalid_ptu_commitment. */
+                    ptu?: {
+                        committed_tpm?: number;
+                        committed_rpm?: number;
+                        /** @default 0 */
+                        hourly_commitment_micros?: number;
+                        /** @default 0 */
+                        hourly_commitment_pico_rem?: number;
+                        soft_spillover_utilization_pct?: number;
+                        /** @default 10 */
+                        priority_headroom_pct?: number;
+                        /** @default false */
+                        disallow_payg_spillover?: boolean;
+                    } | null;
                 };
             };
         };
@@ -6473,6 +6772,15 @@ export interface operations {
             };
             /** @description optimistic_lock_conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description invalid_ptu_commitment */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -7865,7 +8173,7 @@ export interface operations {
     getUsageChargebackSummary: {
         parameters: {
             query: {
-                group_by: "project" | "env" | "key" | "model";
+                group_by: "project" | "env" | "key" | "model" | "capacity_tier";
                 from?: string;
                 to?: string;
             };
@@ -7892,7 +8200,7 @@ export interface operations {
         parameters: {
             query?: {
                 format?: "csv" | "json";
-                group_by?: "project" | "env" | "key" | "model";
+                group_by?: "project" | "env" | "key" | "model" | "capacity_tier";
                 from?: string;
                 to?: string;
             };

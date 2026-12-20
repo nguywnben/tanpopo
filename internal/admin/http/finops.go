@@ -642,9 +642,9 @@ func (s *Server) handleGetUsageSummary(w http.ResponseWriter, r *http.Request) {
 
 	groupBy := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("group_by")))
 	switch groupBy {
-	case "project", "env", "key", "model":
+	case "project", "env", "key", "model", "capacity_tier":
 	default:
-		writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "group_by must be one of project, env, key, or model", false, nil)
+		writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "group_by must be one of project, env, key, model, or capacity_tier", false, nil)
 		return
 	}
 
@@ -688,9 +688,9 @@ func (s *Server) handleExportUsage(w http.ResponseWriter, r *http.Request) {
 		groupBy = "project"
 	}
 	switch groupBy {
-	case "project", "env", "key", "model":
+	case "project", "env", "key", "model", "capacity_tier":
 	default:
-		writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "group_by must be one of project, env, key, or model", false, nil)
+		writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "group_by must be one of project, env, key, model, or capacity_tier", false, nil)
 		return
 	}
 
@@ -824,6 +824,13 @@ func (s *Server) queryUsageChargebackRows(ctx context.Context, sc *authSessionCo
 	case "model":
 		idExpr = `COALESCE(us.logical_model_slug, 'unknown')`
 		selectExpr = `COALESCE(us.logical_model_slug, 'unknown')`
+		prefixExpr = `''`
+		groupByExpr = `grp_key`
+	case "capacity_tier":
+		// FEAT-016 / BR-016-02: PROVISIONED vs PAYG_SPILLOVER cost lines
+		// stay separated; unclassified settlements group as UNTIERED.
+		idExpr = `COALESCE(NULLIF(us.capacity_tier, ''), 'UNTIERED')`
+		selectExpr = `COALESCE(NULLIF(us.capacity_tier, ''), 'UNTIERED')`
 		prefixExpr = `''`
 		groupByExpr = `grp_key`
 	default:

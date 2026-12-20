@@ -310,6 +310,7 @@ def _normalize_seed(exec_dir: Path):
             "qualified_sha": None, "implementer_agent_id": None,
             "writer_grant_id": None, "verification_status": "NOT_STARTED",
             "verification_evidence": [], "independent_review_ids": [],
+            "effective_review_tier": u.get("review_tier"),
             "path_refinements": [], "migration_refinements": [],
             "blocker_or_failure": None, "acceptance_authority": None,
             "accepted_by_role": None, "accepted_comment_id": None,
@@ -1181,6 +1182,131 @@ class TestActiveImplementation(unittest.TestCase):
             "-m", "sync: post-acceptance clean merge")
         codes, findings = self._codes(strict=True)
         self.assertEqual([], [f.line() for f in findings])
+
+    def _append_ck_amendment(self, root, amend_id, cr_id, sa_id, touch_rel):
+        """Dual-approved fixture amendment + record commit pair (the
+        P-DEC106-03 shape), so both commits stay accounted."""
+        write(root / touch_rel, "fixture amendment touch\n")
+        amend_sha = commit_all(root, f"fix(validation): fixture amendment {amend_id}")
+        ck = _load_ck(root)
+        ck["validator_amendments"] = list(ck.get("validator_amendments") or []) + [{
+            "amendment_id": amend_id, "commit_sha": amend_sha,
+            "code_reviewer_review_id": cr_id,
+            "security_auditor_review_id": sa_id,
+            "reason": "fixture amendment for sync union scenario"}]
+        ck["program_reviews"] = list(ck.get("program_reviews") or []) + [
+            _review_record(cr_id, None, "Code Reviewer", CR_UUID, amend_sha),
+            _review_record(sa_id, None, "Security Auditor", SA_UUID, amend_sha),
+        ]
+        _save_ck(root, ck)
+        return commit_all(root, f"chore(execution): record {amend_id} (fixture)")
+
+    def _sync_ckpt_union_merge(self, root, mutate=None, other_conflict=False):
+        """Post-acceptance sync merge where both sides appended
+        amendment entries to program-checkpoints.json after the
+        shared base. Merges slice-b <- main, resolves the checkpoints
+        conflict by array union (then applies mutate(doc) if given),
+        optionally with a second conflicted path resolved manually."""
+        readme = root / "AGENTS.md"
+        agents_base = readme.read_text(encoding="utf-8")
+        self._base_accepted_0049(root)
+        base_sha = head_sha(root)
+        # Slice B (P1 side): accept 0055, append its checkpoints entries.
+        git(root, "checkout", "-q", "-b", "slice-b")
+        accept_chain(root, ["TP-IMP-0055"],
+                     extra_impl={"TP-IMP-0055": ["web/console/src/ui/tokens/b.ts"]})
+        self._append_ck_amendment(root, "SYNC-AMEND-B", "REV-SYNC-B-CR",
+                                  "REV-SYNC-B-SA", "fixture-amend-b.txt")
+        if other_conflict:
+            write(readme, agents_base + "B\n")
+            commit_all(root, "docs: slice-b agents line (fixture)")
+        b_sha = head_sha(root)
+        # Main side: accept 0050, append its checkpoints entries, merge in.
+        git(root, "checkout", "-q", "main")
+        git(root, "checkout", "-q", "-b", "slice-a", base_sha)
+        accept_chain(root, ["TP-IMP-0050"],
+                     extra_impl={"TP-IMP-0050": ["internal/storage/port/a.go"]})
+        self._append_ck_amendment(root, "SYNC-AMEND-A", "REV-SYNC-A-CR",
+                                  "REV-SYNC-A-SA", "fixture-amend-a.txt")
+        if other_conflict:
+            write(readme, agents_base + "A\n")
+            commit_all(root, "docs: slice-a agents line (fixture)")
+        self._merge_into_main(root, "slice-a")
+        a_sha = head_sha(root)
+        # Sync merge main into slice-b: checkpoints conflict expected.
+        git(root, "checkout", "-q", "slice-b")
+        proc = subprocess.run(
+            ["git", "-C", str(root), "-c", "user.name=Nguyễn Công Ben",
+             "-c", "user.email=nben940665@gmail.com",
+             "merge", "--no-ff", "main", "-m",
+             "sync: post-acceptance ckpt union merge (fixture)"],
+            capture_output=True, text=True, timeout=120, env=ENV)
+        self.assertNotEqual(0, proc.returncode, proc.stdout + proc.stderr)
+        docs = {}
+        for label, ref in (("p1", b_sha), ("p2", a_sha)):
+            raw = subprocess.check_output(
+                ["git", "-C", str(root), "show", f"{ref}:{EXEC_REL}/program-checkpoints.json"],
+                timeout=60)
+            docs[label] = json.loads(raw.decode("utf-8"))
+        merged = docs["p1"]
+        for key, idf in (("program_reviews", "review_id"),
+                         ("validator_amendments", "amendment_id")):
+            have = {r[idf] for r in merged[key]}
+            merged[key] = list(merged[key]) + [
+                r for r in docs["p2"][key] if r[idf] not in have]
+        if mutate is not None:
+            mutate(merged)
+        _save_ck(root, merged)
+        if other_conflict:
+            write(readme, agents_base + "B\n")
+        commit_all(root, "sync: post-acceptance ckpt union merge (fixture)")
+
+    # ---- P-DEC106-04B
+    def test_p_dec106_04b_post_acceptance_sync_merge_ckpt_union_green(self):
+        self._sync_ckpt_union_merge(self.root)
+        codes, findings = self._codes(strict=True)
+        self.assertEqual([], [f.line() for f in findings])
+
+    # ---- N-DEC106-09
+    def _assert_evil_merge(self):
+        codes, _findings = self._codes(strict=True)
+        self.assertIn("EVIL-MERGE", codes)
+
+    def test_n_dec106_09a_sync_merge_ckpt_union_dropped_entry_fails(self):
+        def mutate(doc):
+            doc["program_reviews"] = [
+                r for r in doc["program_reviews"]
+                if r["review_id"] != "REV-SYNC-A-CR"]
+        self._sync_ckpt_union_merge(self.root, mutate=mutate)
+        self._assert_evil_merge()
+
+    def test_n_dec106_09b_sync_merge_ckpt_union_invented_entry_fails(self):
+        def mutate(doc):
+            fake = dict(doc["program_reviews"][-1])
+            fake["review_id"] = "REV-SYNC-X-INVENTED"
+            doc["program_reviews"] = list(doc["program_reviews"]) + [fake]
+        self._sync_ckpt_union_merge(self.root, mutate=mutate)
+        self._assert_evil_merge()
+
+    def test_n_dec106_09c_sync_merge_ckpt_union_modified_entry_fails(self):
+        def mutate(doc):
+            for r in doc["program_reviews"]:
+                if r["review_id"] == "REV-SYNC-A-CR":
+                    r["verdict"] = "REQUEST_CHANGES"
+        self._sync_ckpt_union_merge(self.root, mutate=mutate)
+        self._assert_evil_merge()
+
+    def test_n_dec106_09d_sync_merge_ckpt_union_duplicate_id_fails(self):
+        def mutate(doc):
+            doc["program_reviews"] = list(doc["program_reviews"]) + [
+                dict(r) for r in doc["program_reviews"]
+                if r["review_id"] == "REV-SYNC-A-CR"]
+        self._sync_ckpt_union_merge(self.root, mutate=mutate)
+        self._assert_evil_merge()
+
+    def test_n_dec106_09e_sync_merge_other_path_conflict_fails(self):
+        self._sync_ckpt_union_merge(self.root, other_conflict=True)
+        self._assert_evil_merge()
 
     # ---- P-DEC106-05
     def test_p_dec106_05_legacy_acceptance_history_compatible(self):

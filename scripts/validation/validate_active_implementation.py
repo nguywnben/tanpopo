@@ -384,6 +384,123 @@ def git_merge_tree(root: Path, p1: str, p2: str) -> tuple[int, str]:
     return rc, first
 
 
+def _merge_tree_full(root: Path, p1: str, p2: str):
+    rc, out, _ = run_git(root, ["merge-tree", "--write-tree", p1, p2], timeout=300)
+    lines = out.splitlines()
+    tree_oid = lines[0].strip() if lines else ""
+    conflicted: list[str] = []
+    for ln in lines[1:]:
+        mo = re.match(r"^\d{6} [0-9a-f]{40} [123]\t(.+)$", ln)
+        if mo and mo.group(1) not in conflicted:
+            conflicted.append(mo.group(1))
+    return rc, tree_oid, conflicted
+
+
+def _tree_entries(root: Path, treeish: str):
+    rc, out, _ = run_git(root, ["ls-tree", "-r", treeish])
+    if rc != 0:
+        return None
+    entries = {}
+    for ln in out.splitlines():
+        meta, _, path = ln.partition("\t")
+        parts = meta.split()
+        if len(parts) == 3 and path:
+            entries[path] = (parts[0], parts[2])
+    return entries
+
+
+def _json_doc_at(root: Path, ref: str, rel: str):
+    raw = git_show_bytes(root, ref, rel)
+    if raw is None:
+        return None
+    try:
+        doc = strict_json_loads(raw.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        return None
+    return doc if isinstance(doc, dict) else None
+
+
+CKPT_UNION_ARRAYS = (("program_reviews", "review_id"),
+                     ("validator_amendments", "amendment_id"),
+                     ("program_findings", "finding_id"))
+
+
+def _ckpt_union_resolution_ok(root: Path, m: str, p1: str, p2: str,
+                              base: str, mt_tree: str, conflict_paths) -> bool:
+    """Narrow post-acceptance sync exception: merge-tree conflicts
+    only on program-checkpoints.json, every other path byte-equals
+    the merge-tree result, each append-only checkpoints array in the
+    resolved tree is the exact union of both parents' entries (deep
+    equality per ID, no duplicates/gaps/inventions), and every other
+    top-level key follows the per-key 3-way result against base."""
+    if set(conflict_paths) != {CKPT_REL}:
+        return False
+    want = _tree_entries(root, mt_tree)
+    got = _tree_entries(root, m)
+    if want is None or got is None or set(want) != set(got):
+        return False
+    for path, val in want.items():
+        if path != CKPT_REL and got[path] != val:
+            return False
+    docs = {k: _json_doc_at(root, ref, CKPT_REL)
+            for k, ref in (("base", base), ("p1", p1), ("p2", p2), ("m", m))}
+    if any(v is None for v in docs.values()):
+        return False
+    for key, idf in CKPT_UNION_ARRAYS:
+        maps = []
+        for side in ("p1", "p2"):
+            arr = docs[side].get(key, [])
+            if not isinstance(arr, list):
+                return False
+            mp = {}
+            for e in arr:
+                if not isinstance(e, dict) or not isinstance(e.get(idf), str):
+                    return False
+                if e[idf] in mp:
+                    return False
+                mp[e[idf]] = e
+            maps.append(mp)
+        for rid in set(maps[0]) & set(maps[1]):
+            if maps[0][rid] != maps[1][rid]:
+                return False
+        union = {**maps[0], **maps[1]}
+        arr_m = docs["m"].get(key, [])
+        if not isinstance(arr_m, list):
+            return False
+        seen: set[str] = set()
+        for e in arr_m:
+            if not isinstance(e, dict) or not isinstance(e.get(idf), str):
+                return False
+            if e[idf] in seen or e[idf] not in union:
+                return False
+            if e != union[e[idf]]:
+                return False
+            seen.add(e[idf])
+        if seen != set(union):
+            return False
+    missing = object()
+    keys: set[str] = set()
+    for d in docs.values():
+        keys.update(d.keys())
+    for key in keys - {k for k, _ in CKPT_UNION_ARRAYS}:
+        b = docs["base"].get(key, missing)
+        x1 = docs["p1"].get(key, missing)
+        x2 = docs["p2"].get(key, missing)
+        xm = docs["m"].get(key, missing)
+        if x1 == x2:
+            if xm != x1:
+                return False
+        elif x1 == b:
+            if xm != x2:
+                return False
+        elif x2 == b:
+            if xm != x1:
+                return False
+        else:
+            return False
+    return True
+
+
 def effective_tips(root: Path) -> tuple[str, str]:
     """(tree_tip, pr_head): tree_tip is the checked-out HEAD;
     pr_head is HEAD^2 for a verified GitHub synthetic pull_request
@@ -1569,8 +1686,14 @@ def _audit_merge_commit(ctx: Ctx, m: str, p1: str, p2: str) -> None:
             brought_acceptance = True
             break
     if brought_acceptance:
-        rc2, tree_oid = git_merge_tree(root, p1, p2)
-        if rc2 != 0 or tree_oid != git_tree_of(root, m):
+        rc2, tree_oid, conflict_paths = _merge_tree_full(root, p1, p2)
+        if rc2 == 0:
+            if tree_oid != git_tree_of(root, m):
+                ctx.add("EVIL-MERGE", m,
+                        f"post-acceptance merge {m[:8]} tree != pure merge-tree(P1,P2) "
+                        "(manual conflict edits after review are forbidden)")
+        elif not _ckpt_union_resolution_ok(root, m, p1, p2, base, tree_oid,
+                                           conflict_paths):
             ctx.add("EVIL-MERGE", m,
                     f"post-acceptance merge {m[:8]} tree != pure merge-tree(P1,P2) "
                     "(manual conflict edits after review are forbidden)")

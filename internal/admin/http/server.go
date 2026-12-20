@@ -671,10 +671,12 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		{Method: http.MethodGet, Path: "/admin/v1/secrets", Action: rbac.ActionSecretReadMeta, Handler: s.handleListSecrets},
 		{Method: http.MethodPost, Path: "/admin/v1/secrets", Action: rbac.ActionSecretWrite, Handler: s.handleCreateSecret},
 		{Method: http.MethodDelete, Path: "/admin/v1/secrets/{credentialId}", Action: rbac.ActionSecretWrite, Handler: s.handleDeleteSecret},
+		{Method: http.MethodPut, Path: "/admin/v1/secrets/{credentialId}", Action: rbac.ActionSecretWrite, Handler: s.handleRotateSecret},
 		{Method: http.MethodGet, Path: "/admin/v1/connections", Action: rbac.ActionConnectionRead, Handler: s.handleListConnections},
 		{Method: http.MethodPost, Path: "/admin/v1/connections", Action: rbac.ActionConnectionWrite, Handler: s.handleCreateConnection},
 		{Method: http.MethodPatch, Path: "/admin/v1/connections/{connectionId}", Action: rbac.ActionConnectionWrite, Handler: s.handleUpdateConnection},
 		{Method: http.MethodDelete, Path: "/admin/v1/connections/{connectionId}", Action: rbac.ActionConnectionWrite, Handler: s.handleDeleteConnection},
+		{Method: http.MethodPost, Path: "/admin/v1/connections/{connectionId}/lifecycle", Action: rbac.ActionConnectionWrite, Handler: s.handleConnectionLifecycle},
 		{Method: http.MethodPost, Path: "/admin/v1/connections/{connectionId}/test", Action: rbac.ActionConnectionWrite, Handler: s.handleTestConnection},
 		{Method: http.MethodPost, Path: "/admin/v1/connections/{connectionId}/oauth/start", Action: rbac.ActionConnectionWrite, Handler: s.handleStartConnectionOAuth},
 		{Method: http.MethodGet, Path: "/admin/v1/oauth/callback", Action: rbac.ActionConnectionWrite, Handler: s.handleOAuthCallback},
@@ -685,7 +687,7 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		{Method: http.MethodPost, Path: "/admin/v1/models", Action: rbac.ActionModelWrite, Handler: s.handleCreateAdminModel},
 		{Method: http.MethodGet, Path: "/admin/v1/deployments", Action: rbac.ActionModelRead, Handler: s.handleListDeployments},
 		{Method: http.MethodPost, Path: "/admin/v1/deployments", Action: rbac.ActionModelWrite, Handler: s.handleCreateDeployment},
-		{Method: http.MethodPatch, Path: "/admin/v1/deployments/{deploymentId}", Action: rbac.ActionModelWrite, Handler: s.handleUpdateDeployment},
+		{Method: http.MethodPatch, Path: "/admin/v1/deployments/{deploymentId}", Action: rbac.ActionModelWrite, Handler: s.handleUpdateDeploymentWithPTU},
 		{Method: http.MethodDelete, Path: "/admin/v1/deployments/{deploymentId}", Action: rbac.ActionModelWrite, Handler: s.handleDeleteDeployment},
 
 		// Group G: Marketplace, Extensions & Lockfile (static paths before {installationId})

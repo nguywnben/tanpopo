@@ -194,6 +194,13 @@ type ResolvedSlot struct {
 	ClientID             string
 	Scopes               []string
 	TokenAudience        string
+	// SecretKind and SecretVersion are the host-authoritative stored
+	// credential facts (TP-IMP-0062) used only to gate RAM-only candidate
+	// verification probes (EgressRequest.CandidateSecrets). Empty/zero
+	// when a resolver predates this contract; candidate probes then fail
+	// closed.
+	SecretKind    string
+	SecretVersion int64
 }
 
 // CredentialBindingResolver abstracts control-plane slot lookup (decoupled from TP-IMP-0011/0012 tables).
@@ -285,6 +292,17 @@ type EgressRequest struct {
 	ActorID              string
 	EntryPoint           string
 	RequestID            string
+	// CandidateSecrets optionally maps a resolved SecretID to RAM-only
+	// candidate plaintext for pre-commit verification probes (TP-IMP-0062
+	// / FEAT-015 secret rotation with verify_bound_connections). Host
+	// control-plane callers set it only for admin verification requests;
+	// the serving data plane never does. When present for a slot, the
+	// broker injects a clone instead of unsealing the stored credential,
+	// scrubs it from responses/audit exactly like stored material, and
+	// zeroizes the clone after dispatch. The caller retains ownership of
+	// its buffer and must zeroize it. Slots without a host-authoritative
+	// SecretKind, or OAUTH2_TOKEN_SET slots, fail closed.
+	CandidateSecrets map[string][]byte
 }
 
 // HostEgressConstraint allows trusted Host Control/Data Plane callers to apply an
@@ -831,6 +849,13 @@ func (b *BlindHostCredentialBroker) sendOutbound(ctx context.Context, req Egress
 	var mtlsFingerprint string
 	for _, item := range plans {
 		if item.slot != nil && item.slot.AuthMode == "WORKLOAD_IDENTITY" {
+			// A RAM-only candidate can never be exercised on this slot
+			// (keyless minting does not consume stored material), so a
+			// supplied candidate fails closed instead of letting the
+			// probe "verify" a minted token (SA should-fix).
+			if _, hasCandidate := req.CandidateSecrets[item.slot.SecretID]; hasCandidate {
+				return nil, fmt.Errorf("%w: candidate verification is unsupported for WORKLOAD_IDENTITY slot %q", ErrInvalidEgressRequest, item.inj.SecretSlotName)
+			}
 			// M-2: keyless federation at dispatch; never unseals a stored secret.
 			if werr := b.injectWorkloadIdentityCredential(ctx, req, httpReq, item, parsedURL, scrubber); werr != nil {
 				return nil, werr
@@ -840,13 +865,44 @@ func (b *BlindHostCredentialBroker) sendOutbound(ctx context.Context, req Egress
 		if strings.TrimSpace(item.slot.SecretID) == "" {
 			return nil, fmt.Errorf("%w: resolved slot %q missing secret_id", ErrInvalidEgressRequest, item.inj.SecretSlotName)
 		}
-		unsealed, uerr := b.vault.UnsealWithCapability(ctx, b.unsealCap, req.OrgID, item.slot.SecretID)
-		if uerr != nil {
-			b.recordAudit(ctx, req, "broker.secret_unseal_failed", map[string]any{
-				"slot_name": item.inj.SecretSlotName,
-				"reason":    uerr.Error(),
-			})
-			return nil, uerr
+		var unsealed *vault.UnsealedSecret
+		if candidate, hasCandidate := req.CandidateSecrets[item.slot.SecretID]; hasCandidate {
+			// Presence alone selects the candidate path: an empty
+			// candidate must fail closed, never fall through to
+			// unsealing the stored secret (SA should-fix).
+			if len(candidate) == 0 {
+				return nil, fmt.Errorf("%w: candidate secret for slot %q is empty", ErrInvalidEgressRequest, item.inj.SecretSlotName)
+			}
+			// TP-IMP-0062 RAM-only verification probe: inject the candidate
+			// instead of unsealing. Fail closed when the resolver cannot
+			// attest the stored kind, and for OAuth token sets whose mint
+			// path reads the stored set (a candidate cannot be honored
+			// faithfully there).
+			if item.slot.SecretKind == "" {
+				return nil, fmt.Errorf("%w: candidate verification requires a host-authoritative secret kind for slot %q", ErrInvalidEgressRequest, item.inj.SecretSlotName)
+			}
+			if item.slot.SecretKind == vault.SecretKindOAuth2TokenSet {
+				return nil, fmt.Errorf("%w: candidate verification is unsupported for OAUTH2_TOKEN_SET slot %q", ErrInvalidEgressRequest, item.inj.SecretSlotName)
+			}
+			clone := append([]byte(nil), candidate...)
+			unsealed = &vault.UnsealedSecret{
+				ID:            item.slot.SecretID,
+				OrgID:         req.OrgID,
+				SecretKind:    item.slot.SecretKind,
+				BoundAudience: item.slot.BoundAudience,
+				Version:       item.slot.SecretVersion,
+				Plaintext:     clone,
+			}
+		} else {
+			var uerr error
+			unsealed, uerr = b.vault.UnsealWithCapability(ctx, b.unsealCap, req.OrgID, item.slot.SecretID)
+			if uerr != nil {
+				b.recordAudit(ctx, req, "broker.secret_unseal_failed", map[string]any{
+					"slot_name": item.inj.SecretSlotName,
+					"reason":    uerr.Error(),
+				})
+				return nil, uerr
+			}
 		}
 
 		injectErr := func() error {

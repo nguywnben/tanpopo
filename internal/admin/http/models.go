@@ -106,6 +106,9 @@ type modelDeploymentDTO struct {
 	FirstByteTimeoutMs int64              `json:"first_byte_timeout_ms"`
 	RateCard           rateCardNanoUSDDTO `json:"rate_card"`
 	Version            int64              `json:"version"`
+	// PTUCommitment is the TP-IMP-0062 / FEAT-016 reserved-capacity
+	// commitment when one exists for this deployment (absent otherwise).
+	Ptu *ptuCommitmentDTO `json:"ptu,omitempty"`
 }
 
 type createDeploymentRequest struct {
@@ -646,6 +649,7 @@ func (s *Server) handleListDeployments(w http.ResponseWriter, r *http.Request) {
 	}
 	data := make([]modelDeploymentDTO, len(items))
 	for i := range items {
+		s.attachPTUToDeploymentDTO(r.Context(), orgID, &items[i].dto)
 		data[i] = items[i].dto
 	}
 	var nextCursor *string
@@ -1038,6 +1042,7 @@ func (s *Server) handleUpdateDeployment(w http.ResponseWriter, r *http.Request) 
 	cur.FirstByteTimeoutMs = nextFB
 	cur.RateCard = nextCard
 	cur.Version = expectedVer + 1
+	s.attachPTUToDeploymentDTO(r.Context(), orgID, &cur)
 	w.Header().Set("ETag", FormatETag(cur.Version))
 	writeJSON(w, http.StatusOK, cur)
 }
@@ -1252,6 +1257,7 @@ func (s *Server) loadDeploymentDTO(ctx context.Context, orgID, depID string) (mo
 	dto.ConnectionState = mapConnectionStateOpenAPI(rawConnState)
 	dto.EnvID = envID
 	dto.RateCard = rc
+	s.attachPTUToDeploymentDTO(ctx, orgID, &dto)
 	return dto, ownerProj, sharedJSON, nil
 }
 

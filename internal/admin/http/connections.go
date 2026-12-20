@@ -77,6 +77,14 @@ type createConnectionRequest struct {
 	Config           map[string]any    `json:"config"`
 	AuthMode         string            `json:"auth_mode"`
 	SecretBindings   map[string]string `json:"secret_bindings"`
+	// TP-IMP-0062 template onboarding folded into the frozen create
+	// operation: template defaults + canonicalization, stateless preview
+	// (preview_only), and atomic seal+create+probe (secret_value).
+	TemplateSlug string `json:"template_slug"`
+	SecretName   string `json:"secret_name"`
+	SecretKind   string `json:"secret_kind"`
+	SecretValue  string `json:"secret_value"`
+	PreviewOnly  bool   `json:"preview_only"`
 }
 
 type updateConnectionRequest struct {
@@ -227,8 +235,16 @@ func mapConnectionStateOpenAPI(dbState string) string {
 		return "DEGRADED"
 	case catalog.ConnStateAuthExpired:
 		return "AUTH_EXPIRED_REAUTH_REQUIRED"
-	case catalog.ConnStateSuspendedAdmin, catalog.ConnStateRevoked, catalog.ConnStateArchived:
+	case catalog.ConnStateDraining:
+		return "DRAINING"
+	case catalog.ConnStateDisabled, catalog.ConnStateSuspendedAdmin, catalog.ConnStateRevoked, catalog.ConnStateArchived:
 		return "DISABLED"
+	case catalog.ConnStateRetired:
+		return "RETIRED"
+	case catalog.ConnStateDeleted:
+		return "DELETED"
+	case catalog.ConnStateUnverified:
+		return "CREATED_UNVERIFIED"
 	default:
 		return "CREATED_UNVERIFIED"
 	}
@@ -336,10 +352,17 @@ func (s *Server) handleListProviderAdapters(w http.ResponseWriter, r *http.Reque
 		nextCursor = &tok
 	}
 
-	writeJSON(w, http.StatusOK, paginatedListEnvelope[providerAdapterSummaryDTO]{
-		Data:       data,
-		NextCursor: nextCursor,
-		HasMore:    hasMore,
+	// TP-IMP-0062: the frozen contract carries setup templates on the
+	// adapters catalogue response (no separate templates operation).
+	templateDTOs := make([]providerTemplateDTO, 0)
+	for _, tmpl := range catalog.ListProviderTemplates() {
+		templateDTOs = append(templateDTOs, templateToDTO(tmpl))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"data":        data,
+		"next_cursor": nextCursor,
+		"has_more":    hasMore,
+		"templates":   templateDTOs,
 	})
 }
 
@@ -752,6 +775,73 @@ func (s *Server) handleCreateConnection(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 
+	// TP-IMP-0062 template resolution + canonicalization (before required
+	// field checks so preview_only needs no adapter/billing yet).
+	var tmpl catalog.ProviderTemplate
+	hasTemplate := false
+	endpointChanged := false
+	if slug := strings.TrimSpace(req.TemplateSlug); slug != "" {
+		found, exists := catalog.TemplateBySlug(slug)
+		if !exists {
+			writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "unknown template_slug", false, nil)
+			return
+		}
+		tmpl, hasTemplate = found, true
+		if strings.TrimSpace(req.EndpointURL) == "" {
+			req.EndpointURL = tmpl.EndpointURL
+		}
+	}
+	if hasTemplate || req.PreviewOnly {
+		canonical, changed, cerr := catalog.CanonicalizeEndpointURL(req.EndpointURL)
+		if cerr != nil {
+			writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_endpoint_url", "invalid_request_error", "endpoint_url is invalid", false, nil)
+			return
+		}
+		req.EndpointURL = canonical
+		endpointChanged = changed
+		if hasTemplate {
+			if strings.TrimSpace(req.BillingMode) == "" {
+				req.BillingMode = tmpl.BillingMode
+			}
+			if strings.TrimSpace(req.DataRegion) == "" {
+				req.DataRegion = tmpl.DataRegion
+			}
+			if strings.TrimSpace(req.AuthMode) == "" {
+				req.AuthMode = tmpl.AuthMode
+			}
+			if strings.TrimSpace(req.AdapterID) == "" {
+				if resolved, foundAdapter := s.lookupAdapterIDBySlug(r.Context(), tmpl.AdapterSlug); foundAdapter {
+					req.AdapterID = resolved
+				}
+			}
+			if tmpl.RequiresPrivateIPConsent && !narrowCIDRConsent(req.AllowPrivateIP, req.AllowedCIDRs) {
+				writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "private_ip_consent_required", "invalid_request_error", "this template targets a private or host-local endpoint and requires allow_private_ip with explicit narrow allowed_cidrs consent", false, nil)
+				return
+			}
+		}
+	}
+	if req.PreviewOnly {
+		// Stateless reachability preview: SSRF/DNS only, zero persisted rows.
+		if !s.probeLimiter.Allow(orgID+"|"+sc.Actor.PrincipalID, s.nowMs()) {
+			writeErrorEnvelope(w, r, http.StatusTooManyRequests, "probe_rate_limited", "rate_limit_error", "connection probe rate limit exceeded", true, nil)
+			return
+		}
+		if ssrfErr := validateEndpointSSRF(r.Context(), req.EndpointURL, req.AllowPrivateIP, s.hostResolver, s.blockedPorts); ssrfErr != nil {
+			writeConnectionSSRFError(w, r, ssrfErr)
+			return
+		}
+		writeJSON(w, http.StatusOK, previewProbeResponseDTO{
+			Valid:                      true,
+			Phase:                      probePhaseReachability,
+			NormalizedEndpointURL:      req.EndpointURL,
+			EndpointChanged:            endpointChanged,
+			LatencyMs:                  0,
+			DetectedModelIDs:           []string{},
+			DetectedEntitledModelCount: 0,
+		})
+		return
+	}
+
 	name := strings.TrimSpace(req.Name)
 	adapterID := strings.TrimSpace(req.AdapterID)
 	endpointURL := strings.TrimSpace(req.EndpointURL)
@@ -817,8 +907,18 @@ func (s *Server) handleCreateConnection(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 
+	// TP-IMP-0062 atomic onboarding (SA F1): validate auth_mode and the
+	// config object BEFORE sealing any secret material, so a rejected
+	// onboard can never orphan a sealed credential row. The blind-probe
+	// gate after create rolls back both rows on failure.
+	atomicOnboard := strings.TrimSpace(req.SecretValue) != ""
+
 	authMode := catalog.AuthModeNone
-	if len(bindings) > 0 {
+	effectiveBindings := len(bindings)
+	if atomicOnboard {
+		effectiveBindings = 1
+	}
+	if effectiveBindings > 0 {
 		authMode = catalog.AuthModeAPIKey
 	}
 	if requestedAuthMode := strings.TrimSpace(req.AuthMode); requestedAuthMode != "" {
@@ -841,7 +941,78 @@ func (s *Server) handleCreateConnection(w http.ResponseWriter, r *http.Request) 
 		cfgJSON = string(rawCfg)
 	}
 
+	var sealedCredID string
+	if atomicOnboard {
+		if !s.authorize(w, r, sc, rbac.ActionSecretWrite, rbac.TargetScope{OrgID: orgID, ProjectID: ptrStrValue(ownerProjPtr)}) {
+			return
+		}
+		if s.vault == nil {
+			writeErrorEnvelope(w, r, http.StatusServiceUnavailable, "vault_unavailable", "upstream_error", "credential vault is not configured", true, nil)
+			return
+		}
+		kindInput := strings.TrimSpace(req.SecretKind)
+		if kindInput == "" && hasTemplate {
+			kindInput = tmpl.SecretKind
+		}
+		if kindInput == "" {
+			kindInput = "API_KEY"
+		}
+		kind, validKind := normalizeSecretKindInput(kindInput)
+		if !validKind {
+			writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "invalid secret_kind", false, nil)
+			return
+		}
+		if kind == vault.SecretKindOCIRegistryAuth {
+			if ownerProjPtr != nil || !validateOCIRegistryAuthSecret(req.SecretValue) {
+				writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_oci_registry_auth", "invalid_request_error", "OCI_REGISTRY_AUTH secret must be organization-scoped JSON with username and password", false, nil)
+				return
+			}
+		}
+		if kind == vault.SecretKindMTLSClientCert {
+			if _, _, perr := broker.ParseMTLSClientCert([]byte(req.SecretValue)); perr != nil {
+				writeErrorEnvelope(w, r, http.StatusBadRequest, "mtls_client_cert_invalid", "invalid_request_error", "MTLS_CLIENT_CERT secret must contain a matching certificate and private key pair", false, nil)
+				return
+			}
+		}
+		secretName := strings.TrimSpace(req.SecretName)
+		if secretName == "" {
+			secretName = name + "-key"
+		}
+		secretBuf := []byte(req.SecretValue)
+		meta, serr := s.vault.SealSecret(r.Context(), vault.SealSecretParams{
+			OrgID: orgID, OwnerProjectID: ownerProjPtr, Name: secretName,
+			SecretKind: kind, Plaintext: secretBuf,
+		})
+		clear(secretBuf)
+		if serr != nil {
+			switch {
+			case errors.Is(serr, port.ErrAlreadyExists):
+				writeErrorEnvelope(w, r, http.StatusConflict, "resource_already_exists", "conflict_error", "credential already exists", false, nil)
+			case errors.Is(serr, port.ErrNotFound):
+				writeErrorEnvelope(w, r, http.StatusNotFound, "resource_not_found", "not_found_error", "organization or project not found", false, nil)
+			case errors.Is(serr, vault.ErrInvalidInput), errors.Is(serr, port.ErrInvalidInput):
+				writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", serr.Error(), false, nil)
+			default:
+				writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed sealing credential", true, nil)
+			}
+			return
+		}
+		sealedCredID = meta.ID
+		slot := "api_key"
+		if hasTemplate && strings.TrimSpace(tmpl.SecretSlot) != "" {
+			slot = tmpl.SecretSlot
+		}
+		sealedID := sealedCredID
+		bindings = []catalog.SecretBindingInput{{SlotName: slot, CredentialID: sealedID, InjectMode: catalog.InjectModeHostBlind}}
+		primaryCredPtr = &sealedID
+	}
+
 	if !s.ensureSecretBindingsAuthorizedForCaller(w, r, sc, orgID, ownerProjPtr, bindings) {
+		// Compensation (SA F1): never leave a sealed credential behind
+		// on a post-seal rejection.
+		if sealedCredID != "" {
+			_ = s.deleteSecretCredentialRow(r.Context(), orgID, sealedCredID)
+		}
 		return
 	}
 
@@ -862,6 +1033,9 @@ func (s *Server) handleCreateConnection(w http.ResponseWriter, r *http.Request) 
 		ConfigJSON:       cfgJSON,
 	})
 	if err != nil {
+		if sealedCredID != "" {
+			_ = s.deleteSecretCredentialRow(r.Context(), orgID, sealedCredID)
+		}
 		switch {
 		case errors.Is(err, port.ErrNotFound):
 			writeErrorEnvelope(w, r, http.StatusNotFound, "resource_not_found", "not_found_error", err.Error(), false, nil)
@@ -879,6 +1053,89 @@ func (s *Server) handleCreateConnection(w http.ResponseWriter, r *http.Request) 
 			writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed creating provider connection", true, nil)
 		}
 		return
+	}
+
+	if atomicOnboard {
+		// Blind-probe gate: failure rolls back connection + sealed secret
+		// (zero orphan rows, AC-011-03) with the canonical probe code.
+		failOnboard := func(failureCode, sanitized string) {
+			// Rolled-back attestation is earned, not assumed (SA F1):
+			// only claim it after both deletes succeed; otherwise audit
+			// the residual row IDs for operator sweep.
+			connGone := false
+			if current, gerr := s.catalog.GetProviderConnection(r.Context(), orgID, conn.ID); gerr == nil {
+				if derr := s.catalog.DeleteProviderConnection(r.Context(), orgID, current.ID, current.Version); derr == nil {
+					connGone = true
+				}
+			} else if errors.Is(gerr, port.ErrNotFound) {
+				connGone = true
+			}
+			credGone := sealedCredID == ""
+			if sealedCredID != "" {
+				if derr := s.deleteSecretCredentialRow(r.Context(), orgID, sealedCredID); derr == nil {
+					credGone = true
+				}
+			}
+			auditMeta := map[string]any{
+				"failure_code": failureCode, "rolled_back": connGone && credGone,
+			}
+			if !connGone {
+				auditMeta["residual_connection_id"] = conn.ID
+			}
+			if !credGone {
+				auditMeta["residual_credential_id"] = sealedCredID
+			}
+			s.auditPrincipalEvent(r.Context(), orgID, sc.Actor.PrincipalID, "provider_connection.onboard_failed", conn.ID, auditMeta, requestIDFromContext(r.Context()))
+			writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, strings.ToLower(failureCode), "invalid_request_error", sanitized, false, map[string]any{
+				"failure_code":      failureCode,
+				"sanitized_message": sanitized,
+			})
+		}
+		if s.broker == nil || s.catalog == nil {
+			failOnboard("UPSTREAM_UNREACHABLE", "connection validation broker is unavailable")
+			return
+		}
+		runtime := s.providerRuntime
+		var releaseRuntime func()
+		if s.providerRuntimeFactory != nil {
+			var ferr error
+			runtime, releaseRuntime, ferr = s.providerRuntimeFactory(r.Context(), orgID, conn.ID)
+			if ferr != nil || runtime == nil {
+				failOnboard("UPSTREAM_UNREACHABLE", "connection validation runtime unavailable")
+				return
+			}
+		}
+		if runtime == nil {
+			failOnboard("UPSTREAM_UNREACHABLE", "connection validation runtime unavailable")
+			return
+		}
+		verdict, _, verr := s.catalog.ValidateConnection(r.Context(), orgID, conn.ID, runtime, s.broker)
+		if releaseRuntime != nil {
+			releaseRuntime()
+		}
+		if verr != nil || verdict == nil || !verdict.Valid {
+			code := "UPSTREAM_UNREACHABLE"
+			msg := "upstream validation probe failed"
+			if verdict != nil && verdict.FailureCode != "" {
+				code = canonicalProbeFailureCode(verdict.FailureCode)
+			} else if verr != nil {
+				rawCode, safeMsg := classifySafeProbeError(verr)
+				code = canonicalProbeFailureCode(rawCode)
+				msg = safeMsg
+			}
+			if verdict != nil && verdict.SanitizedMessage != "" {
+				msg = boundSanitizedMessage(verdict.SanitizedMessage)
+			}
+			failOnboard(code, msg)
+			return
+		}
+		if fresh, gerr := s.catalog.GetProviderConnection(r.Context(), orgID, conn.ID); gerr == nil {
+			conn = fresh
+		}
+		s.auditPrincipalEvent(r.Context(), orgID, sc.Actor.PrincipalID, "provider_connection.onboarded", conn.ID, map[string]any{
+			"template_slug":    strings.TrimSpace(req.TemplateSlug),
+			"endpoint_changed": endpointChanged,
+		}, requestIDFromContext(r.Context()))
 	}
 
 	dto, ferr := s.buildProviderConnectionDTO(r.Context(), conn)
@@ -976,8 +1233,8 @@ func (s *Server) handleUpdateConnection(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	if cur.State == catalog.ConnStateRevoked || cur.State == catalog.ConnStateArchived {
-		writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "invalid_state_transition", "invalid_request_error", fmt.Sprintf("cannot modify connection in state %s", cur.State), false, curDTO)
+	if catalog.IsTombstonedState(cur.State) {
+		writeErrorEnvelope(w, r, http.StatusGone, "tombstoned_resource_non_resurrectable", "conflict_error", fmt.Sprintf("cannot modify tombstoned connection in state %s", cur.State), false, curDTO)
 		return
 	}
 
@@ -1115,6 +1372,8 @@ func (s *Server) handleUpdateConnection(w http.ResponseWriter, r *http.Request) 
 			}
 			latestDTO, _ := s.buildProviderConnectionDTO(r.Context(), latest)
 			writeOptimisticConflict(w, r, latest.Version, latestDTO)
+		case errors.Is(err, catalog.ErrTombstonedResource):
+			writeErrorEnvelope(w, r, http.StatusGone, "tombstoned_resource_non_resurrectable", "conflict_error", err.Error(), false, curDTO)
 		case errors.Is(err, catalog.ErrInvalidStateTransition):
 			writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "invalid_state_transition", "invalid_request_error", err.Error(), false, curDTO)
 		case errors.Is(err, port.ErrInvalidInput):
@@ -1207,7 +1466,13 @@ func (s *Server) handleDeleteConnection(w http.ResponseWriter, r *http.Request) 
 			}
 			writeErrorEnvelope(w, r, http.StatusConflict, "optimistic_lock_conflict", "conflict_error", "provider connection changed; reload before retrying", false, nil)
 		case errors.Is(err, port.ErrResourceInUse):
-			writeErrorEnvelope(w, r, http.StatusConflict, "connection_referenced_by_deployments", "conflict_error", "connection is referenced by active model deployments", false, curDTO)
+			deps, derr := s.catalog.ListConnectionDependents(r.Context(), orgID, connID)
+			payload := map[string]any{"connection_id": connID}
+			if derr == nil {
+				payload["dependent_deployment_ids"] = deps.DeploymentIDs
+				payload["dependent_route_ids"] = deps.RouteIDs
+			}
+			writeErrorEnvelope(w, r, http.StatusConflict, "resource_in_use", "conflict_error", "connection is referenced by active model deployments or routes", false, payload)
 		default:
 			writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed deleting provider connection", true, nil)
 		}
@@ -1303,6 +1568,10 @@ func (s *Server) handleTestConnection(w http.ResponseWriter, r *http.Request) {
 	case catalog.ConnStateActive, catalog.ConnStateDegraded:
 		verdict, err = s.probeActiveConnection(r.Context(), orgID, cur, runtime)
 	default:
+		if catalog.IsTombstonedState(cur.State) {
+			writeErrorEnvelope(w, r, http.StatusGone, "tombstoned_resource_non_resurrectable", "conflict_error", fmt.Sprintf("cannot test tombstoned connection in state %s", cur.State), false, nil)
+			return
+		}
 		writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "invalid_state_transition", "invalid_request_error", fmt.Sprintf("cannot test connection in state %s", cur.State), false, nil)
 		return
 	}
@@ -1423,6 +1692,14 @@ func classifySafeProbeError(err error) (string, string) {
 }
 
 func (s *Server) probeActiveConnection(ctx context.Context, orgID string, cur *catalog.ProviderConnection, runtime extport.ProviderRuntime) (*extport.ValidationVerdict, error) {
+	return s.probeActiveConnectionInternal(ctx, orgID, cur, runtime, nil, true)
+}
+
+// probeActiveConnectionInternal optionally substitutes RAM-only candidate
+// secrets (FEAT-015 rotation verification) and optionally suppresses health
+// outcome recording: a candidate rejection must not degrade the stored
+// connection's health, whose credential is untouched.
+func (s *Server) probeActiveConnectionInternal(ctx context.Context, orgID string, cur *catalog.ProviderConnection, runtime extport.ProviderRuntime, candidates map[string][]byte, recordHealth bool) (*extport.ValidationVerdict, error) {
 	probeReqID, err := idgen.New(idgen.PrefixTrace)
 	if err != nil {
 		probeReqID = "trc_probe_" + cur.ID
@@ -1484,10 +1761,11 @@ func (s *Server) probeActiveConnection(ctx context.Context, orgID string, cur *c
 		ActorID:              "catalog_probe",
 		EntryPoint:           port.AuditEntryPointAdminAPI,
 		RequestID:            probeReqID,
+		CandidateSecrets:     candidates,
 	}, broker.HostEgressConstraint{NarrowPolicy: narrowPolicy})
 	if err != nil {
 		code, safeMsg := classifySafeProbeError(err)
-		if !isConnectionSSRFOrConfigErr(err) {
+		if recordHealth && !isConnectionSSRFOrConfigErr(err) {
 			_, _ = s.catalog.RecordRuntimeHealthOutcome(ctx, orgID, cur.ID, &extport.CanonicalProviderError{
 				CanonicalCode:      code,
 				RetryablePreStream: true,
@@ -1515,8 +1793,10 @@ func (s *Server) probeActiveConnection(ctx context.Context, orgID string, cur *c
 		return nil, err
 	}
 	if verdict.Valid {
-		_, _ = s.catalog.RecordRuntimeHealthOutcome(ctx, orgID, cur.ID, nil)
-	} else {
+		if recordHealth {
+			_, _ = s.catalog.RecordRuntimeHealthOutcome(ctx, orgID, cur.ID, nil)
+		}
+	} else if recordHealth {
 		reauth := egressResp.StatusCode == http.StatusUnauthorized ||
 			egressResp.StatusCode == http.StatusForbidden ||
 			strings.Contains(strings.ToLower(verdict.FailureCode), "auth")

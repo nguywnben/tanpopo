@@ -758,6 +758,26 @@ components:
           type: object
           description: Multi-slot map of Manifest slot_name -> sealed credential_id (connection_secret_bindings).
           additionalProperties: { type: string }
+        template_slug:
+          type: string
+          description: >-
+            TP-IMP-0062 curated setup template (FEAT-011). Fills billing_mode,
+            data_region, auth_mode, and adapter defaults; the endpoint is
+            canonicalized (trailing /v1 stripped) and private-IP consent is
+            enforced for consent-required templates.
+        secret_name: { type: string, description: Name for the vault credential sealed from secret_value. }
+        secret_kind: { type: string, description: Write-only vault kind for secret_value; defaults from the template. }
+        secret_value:
+          type: string
+          format: password
+          description: >-
+            When present, onboarding is atomic: the value is sealed, the
+            connection created, and a blind probe must pass or both rows roll
+            back (422 canonical probe failure, zero orphan rows).
+        preview_only:
+          type: boolean
+          default: false
+          description: Stateless reachability preview (canonicalize + consent + SSRF/DNS, zero persisted rows); responds 200 with PreviewProbeResponse.
 
     ProviderConnection:
       type: object
@@ -779,7 +799,7 @@ components:
         allow_private_ip: { type: boolean }
         state:
           type: string
-          enum: [CREATED_UNVERIFIED, ACTIVE, DEGRADED, AUTH_EXPIRED_REAUTH_REQUIRED, DISABLED]
+          enum: [CREATED_UNVERIFIED, ACTIVE, DEGRADED, AUTH_EXPIRED_REAUTH_REQUIRED, DRAINING, DISABLED, RETIRED, DELETED]
         secret_slot_fingerprints:
           type: object
           additionalProperties: { type: string }
@@ -805,6 +825,112 @@ components:
           type: integer
           minimum: 0
           description: Count of entitled models detected by the probe (bulk onboarding entry point).
+
+    ProviderTemplate:
+      type: object
+      required: [slug, adapter_slug, endpoint_url, data_region, billing_mode, auth_mode, requires_private_ip_consent, self_hosted_zero_cost]
+      properties:
+        slug: { type: string }
+        adapter_slug: { type: string }
+        endpoint_url: { type: string, description: Deterministic canonical base URL (trailing /v1 stripped). }
+        data_region: { $ref: "#/components/schemas/DataRegion" }
+        billing_mode: { type: string, enum: [COMMERCIAL_API, SELF_HOSTED_INFRA] }
+        auth_mode: { type: string }
+        secret_kind: { type: string }
+        secret_slot: { type: string }
+        requires_private_ip_consent: { type: boolean }
+        self_hosted_zero_cost: { type: boolean }
+        allowed_cidrs_hint:
+          type: array
+          items: { type: string }
+        endpoint_editable: { type: boolean }
+
+    PreviewProbeResponse:
+      type: object
+      required: [valid, phase, endpoint_changed, latency_ms, detected_model_ids, detected_entitled_model_count]
+      properties:
+        valid: { type: boolean }
+        phase: { type: string, enum: [reachability] }
+        normalized_endpoint_url: { type: string }
+        endpoint_changed: { type: boolean, description: True when canonicalization changed the submitted URL (visible diff). }
+        latency_ms: { type: integer, minimum: 0 }
+        detected_model_ids:
+          type: array
+          items: { type: string }
+        detected_entitled_model_count: { type: integer, minimum: 0 }
+        failure_code: { type: ["string", "null"] }
+        sanitized_message: { type: ["string", "null"] }
+
+    ConnectionLifecycleRequest:
+      type: object
+      required: [action]
+      properties:
+        action: { type: string, enum: [drain, disable, enable, retire] }
+        force_detach: { type: boolean, default: false, description: Retire only; delete route_targets blocking retirement. }
+
+    RotateSecretRequest:
+      type: object
+      required: [secret_value]
+      properties:
+        secret_value: { type: string, format: password, description: Candidate material sealed on commit; never echoed. }
+        verify_bound_connections: { type: boolean, default: false, description: Probe bound ACTIVE connections with the candidate in RAM before committing. }
+        bound_audience: { type: string }
+        clear_bound_audience: { type: boolean, default: false }
+
+    SecretConsumer:
+      type: object
+      required: [kind, id]
+      properties:
+        kind: { type: string, enum: [provider_connection, mcp_server, agent_endpoint, webhook_subscription] }
+        id: { type: string }
+        slot_name: { type: ["string", "null"] }
+        connection_id: { type: ["string", "null"] }
+
+    RotateSecretResponse:
+      type: object
+      required: [credential_id, name, secret_kind, version, created_at, consumers, consumer_count, verified]
+      properties:
+        credential_id: { type: string }
+        project_id: { type: ["string", "null"] }
+        name: { type: string }
+        secret_kind: { type: string }
+        trailing_fingerprint: { type: string }
+        version: { type: integer }
+        created_at: { type: string, format: date-time }
+        consumers:
+          type: array
+          items: { $ref: "#/components/schemas/SecretConsumer" }
+        consumer_count: { type: integer, minimum: 0 }
+        verified: { type: boolean }
+
+    PTUCommitment:
+      type: object
+      required: [id, deployment_id, committed_tpm, committed_rpm, hourly_commitment_picos, hourly_commitment_micros, hourly_commitment_pico_rem, soft_spillover_utilization_pct, priority_headroom_pct, disallow_payg_spillover, version, updated_at]
+      properties:
+        id: { type: string }
+        deployment_id: { type: string }
+        committed_tpm: { type: integer, minimum: 0 }
+        committed_rpm: { type: integer, minimum: 0 }
+        hourly_commitment_picos: { type: string, description: Uint128Pico decimal string (micros*10^6 + pico remainder). }
+        hourly_commitment_micros: { type: integer, minimum: 0 }
+        hourly_commitment_pico_rem: { type: integer, minimum: 0, maximum: 999999 }
+        soft_spillover_utilization_pct: { type: integer, minimum: 1, maximum: 100 }
+        priority_headroom_pct: { type: integer, minimum: 0, maximum: 50 }
+        disallow_payg_spillover: { type: boolean }
+        version: { type: integer }
+        updated_at: { type: string, format: date-time }
+
+    PTUCommitmentUpsertRequest:
+      type: object
+      required: [committed_tpm, committed_rpm, soft_spillover_utilization_pct]
+      properties:
+        committed_tpm: { type: integer, minimum: 0 }
+        committed_rpm: { type: integer, minimum: 0 }
+        hourly_commitment_micros: { type: integer, minimum: 0, default: 0 }
+        hourly_commitment_pico_rem: { type: integer, minimum: 0, maximum: 999999, default: 0 }
+        soft_spillover_utilization_pct: { type: integer, minimum: 1, maximum: 100 }
+        priority_headroom_pct: { type: integer, minimum: 0, maximum: 50, default: 10 }
+        disallow_payg_spillover: { type: boolean, default: false }
 
     LogicalModel:
       type: object
@@ -855,6 +981,9 @@ components:
         rate_card:
           $ref: "#/components/schemas/RateCardNanoUsd"
         version: { type: integer }
+        ptu:
+          allOf: [{ $ref: "#/components/schemas/PTUCommitment" }]
+          description: TP-IMP-0062 PTU reserved-capacity commitment when one exists for this deployment (FEAT-016).
 
     MarketplaceCatalogEntry:
       type: object
@@ -3273,6 +3402,10 @@ paths:
                   data: { type: array, items: { $ref: "#/components/schemas/ProviderAdapterSummary" } }
                   next_cursor: { type: ["string", "null"] }
                   has_more: { type: boolean }
+                  templates:
+                    type: array
+                    description: TP-IMP-0062 curated setup templates (FEAT-011) carried on the adapters catalogue response.
+                    items: { $ref: "#/components/schemas/ProviderTemplate" }
 
   /admin/v1/provider-adapters/{adapterId}:
     get:
@@ -3354,7 +3487,46 @@ paths:
         "204":
           description: Secret deleted
         "409":
-          description: optimistic_lock_conflict or credential_in_use
+          description: optimistic_lock_conflict or resource_in_use
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+    put:
+      tags: [SecretsAndConnections]
+      operationId: rotateSecret
+      summary: In-place vault rotation with optional pre-commit bound-connection verification (FEAT-015, LC-09)
+      parameters:
+        - name: credentialId
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/IfMatchHeader"
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RotateSecretRequest" }
+      responses:
+        "200":
+          description: Rotated credential metadata with consumer lineage
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RotateSecretResponse" }
+        "400":
+          description: invalid_oci_registry_auth or mtls_client_cert_invalid
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "409":
+          description: optimistic_lock_conflict
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "422":
+          description: Bound-connection verification rejected the candidate (AUTH_INVALID_401); secret_version unchanged
           content:
             application/json:
               schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
@@ -3400,8 +3572,18 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ProviderConnection" }
+        "200":
+          description: Stateless preview verdict (preview_only=true; zero persisted rows)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PreviewProbeResponse" }
         "400":
           description: 400 ssrf_blocked_private_ip or disallowed host
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "422":
+          description: private_ip_consent_required, or atomic onboarding probe failure (AUTH_INVALID_401 family; zero orphan rows)
           content:
             application/json:
               schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
@@ -3471,7 +3653,12 @@ paths:
         "204":
           description: Connection deleted
         "409":
-          description: optimistic_lock_conflict or connection_referenced_by_deployments
+          description: optimistic_lock_conflict or resource_in_use (dependent_deployment_ids and dependent_route_ids in error.current_resource)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "410":
+          description: tombstoned_resource_non_resurrectable
           content:
             application/json:
               schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
@@ -3507,6 +3694,47 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ConnectionTestResponse" }
+
+  /admin/v1/connections/{connectionId}/lifecycle:
+    post:
+      tags: [SecretsAndConnections]
+      operationId: connectionLifecycle
+      summary: LC-01 lifecycle action drain, disable, enable, or retire under If-Match (FEAT-014)
+      parameters:
+        - name: connectionId
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/IfMatchHeader"
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ConnectionLifecycleRequest" }
+      responses:
+        "200":
+          description: Connection after the lifecycle transition
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProviderConnection" }
+        "409":
+          description: resource_in_use (route dependents) or optimistic_lock_conflict
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "410":
+          description: tombstoned_resource_non_resurrectable
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "422":
+          description: invalid_state_transition
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
 
   /admin/v1/connections/{connectionId}/oauth/start:
     post:
@@ -3714,6 +3942,21 @@ paths:
                 idle_chunk_timeout_ms: { type: integer, minimum: 1000 }
                 first_byte_timeout_ms: { type: integer, minimum: 1000 }
                 rate_card: { $ref: "#/components/schemas/RateCardNanoUsd" }
+                ptu:
+                  type: ["object", "null"]
+                  description: >-
+                    TP-IMP-0062 PTU commitment upsert (FEAT-016); null deletes
+                    the commitment. The deployment If-Match CAS gates the patch
+                    and the commitment change is rolled back when the patch is
+                    rejected; invalid values return 422 invalid_ptu_commitment.
+                  properties:
+                    committed_tpm: { type: integer, minimum: 0 }
+                    committed_rpm: { type: integer, minimum: 0 }
+                    hourly_commitment_micros: { type: integer, minimum: 0, default: 0 }
+                    hourly_commitment_pico_rem: { type: integer, minimum: 0, maximum: 999999, default: 0 }
+                    soft_spillover_utilization_pct: { type: integer, minimum: 1, maximum: 100 }
+                    priority_headroom_pct: { type: integer, minimum: 0, maximum: 50, default: 10 }
+                    disallow_payg_spillover: { type: boolean, default: false }
       responses:
         "200":
           description: Updated Model Deployment
@@ -3724,6 +3967,11 @@ paths:
               schema: { $ref: "#/components/schemas/ModelDeployment" }
         "409":
           description: optimistic_lock_conflict
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "422":
+          description: invalid_ptu_commitment
           content:
             application/json:
               schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
@@ -4775,7 +5023,7 @@ paths:
         - name: group_by
           in: query
           required: true
-          schema: { type: string, enum: [project, env, key, model] }
+          schema: { type: string, enum: [project, env, key, model, capacity_tier] }
         - name: from
           in: query
           required: false
@@ -4808,7 +5056,7 @@ paths:
         - name: group_by
           in: query
           required: false
-          schema: { type: string, enum: [project, env, key, model], default: project }
+          schema: { type: string, enum: [project, env, key, model, capacity_tier], default: project }
         - name: from
           in: query
           required: false
