@@ -13,9 +13,10 @@
   ],
   "size": "M",
   "review_tier": "STANDARD_REVIEW",
-  "effective_review_tier": "STANDARD_REVIEW",
+  "effective_review_tier": "REQUIRES_STRONG_REVIEW",
   "required_review_roles": [
-    "Code Reviewer"
+    "Code Reviewer",
+    "Security Auditor"
   ],
   "is_wave_exit_gate": false,
   "dependencies": [
@@ -35,7 +36,77 @@
   "verification_status": "NOT_STARTED",
   "verification_evidence": [],
   "independent_review_ids": [],
-  "path_refinements": [],
+  "path_refinements": [
+    {
+      "unit_id": "TP-IMP-0062",
+      "paths": [
+        "internal/pkg/idgen/idgen.go",
+        "internal/pkg/idgen/idgen_test.go"
+      ],
+      "approved_by": "Tech Lead",
+      "reason": "canonical ptu_ ID prefix for PTU commitments (FEAT-016); count test 35->36"
+    },
+    {
+      "unit_id": "TP-IMP-0062",
+      "paths": [
+        "internal/security/broker/blind_broker.go",
+        "internal/security/broker/tpimp0062_test.go"
+      ],
+      "approved_by": "Tech Lead",
+      "reason": "RAM-only candidate-secret verification probes for FEAT-015 pre-commit rotation verification; unknown-kind and OAUTH2_TOKEN_SET slots fail closed"
+    },
+    {
+      "unit_id": "TP-IMP-0062",
+      "paths": [
+        "internal/admin/http/server.go"
+      ],
+      "approved_by": "Tech Lead",
+      "reason": "register 9 TP-IMP-0062 routes (templates, preview-probe, onboard, lifecycle, secret rotation+consumers, PTU get/upsert/delete)"
+    },
+    {
+      "unit_id": "TP-IMP-0062",
+      "paths": [
+        "internal/admin/http/connections.go"
+      ],
+      "approved_by": "Tech Lead",
+      "reason": "DTO LC-01 state mapping (DRAINING/DISABLED/RETIRED/DELETED), delete 409 resource_in_use with dependents, tombstone 410 mapping, candidate-aware probe refactor"
+    },
+    {
+      "unit_id": "TP-IMP-0062",
+      "paths": [
+        "internal/admin/http/secrets.go"
+      ],
+      "approved_by": "Tech Lead",
+      "reason": "OCI_REGISTRY_AUTH create validation (org-scoped JSON) and canonical resource_in_use delete code"
+    },
+    {
+      "unit_id": "TP-IMP-0062",
+      "paths": [
+        "internal/admin/http/finops.go"
+      ],
+      "approved_by": "Tech Lead",
+      "reason": "usage summary/export group_by=capacity_tier separating PROVISIONED vs PAYG_SPILLOVER (BR-016-02)"
+    },
+    {
+      "unit_id": "TP-IMP-0062",
+      "paths": [
+        "internal/admin/http/openapi_contract_test.go",
+        "internal/admin/http/openapi-v1.json"
+      ],
+      "approved_by": "Tech Lead",
+      "reason": "route parity count 170->179 and regenerated embedded OpenAPI bundle for the 9 new operations"
+    },
+    {
+      "unit_id": "TP-IMP-0062",
+      "paths": [
+        "internal/admin/http/tpimp0062_test.go",
+        "internal/admin/http/part2_test.go",
+        "internal/admin/http/round4_def_regressions_test.go"
+      ],
+      "approved_by": "Tech Lead",
+      "reason": "TP-IMP-0062 HTTP tests plus two intentional expectation updates (410 tombstone; org-scoped OCI JSON payload) following frozen LC-01/FEAT-015 semantics"
+    }
+  ],
   "migration_refinements": [],
   "blocker_or_failure": null,
   "acceptance_authority": null,

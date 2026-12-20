@@ -2114,15 +2114,17 @@ func TestPart2ConnectionPatchParityAndSSRFErrorRedaction(t *testing.T) {
 		t.Fatalf("expected 400 disallowed_host on port 8443 under adapter/SM-01 port parity, got %d body=%s", recPortMismatch.Code, recPortMismatch.Body.String())
 	}
 
-	// Revoke strictConn in DB -> subsequent PATCH must be rejected (422/409).
+	// Revoke strictConn in DB -> subsequent PATCH must be rejected. Since
+	// TP-IMP-0062 the frozen LC-01 tombstone edge renders terminal states
+	// (REVOKED/ARCHIVED/RETIRED) as 410 tombstoned_resource_non_resurrectable.
 	if _, err := h.st.RawDB().ExecContext(ctx, `UPDATE provider_connections SET state = ? WHERE id = ?`, catalog.ConnStateRevoked, strictConn.ID); err != nil {
 		t.Fatalf("revoke strictConn: %v", err)
 	}
 	recRevokedPatch := h.doAuthedCookie(t, http.MethodPatch, "/admin/v1/connections/"+strictConn.ID, ownerCookie, boot.CSRFToken, FormatETag(strictConn.Version), map[string]any{
 		"name": "mutating-revoked",
 	})
-	if recRevokedPatch.Code != http.StatusUnprocessableEntity && recRevokedPatch.Code != http.StatusConflict {
-		t.Fatalf("expected 409/422 mutating REVOKED connection, got %d body=%s", recRevokedPatch.Code, recRevokedPatch.Body.String())
+	if recRevokedPatch.Code != http.StatusGone || !strings.Contains(recRevokedPatch.Body.String(), "tombstoned_resource_non_resurrectable") {
+		t.Fatalf("expected 410 tombstoned_resource_non_resurrectable mutating REVOKED connection, got %d body=%s", recRevokedPatch.Code, recRevokedPatch.Body.String())
 	}
 }
 

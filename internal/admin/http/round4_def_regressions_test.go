@@ -854,8 +854,15 @@ func TestAuditRound4_UnquarantineOrgSwitchAndConnectionSecretKinds(t *testing.T)
 	// 2. Reject non-provider secret kinds (WEBHOOK_HMAC_SECRET, OCI_REGISTRY_AUTH) on provider connection create/update.
 	adpID := seedLocalOpenAIAdapter(t, h, "api.openai.com")
 	for _, kind := range []string{"WEBHOOK_HMAC_SECRET", "OCI_REGISTRY_AUTH"} {
+		secretValue := "secret-val-123456"
+		if kind == "OCI_REGISTRY_AUTH" {
+			// TP-IMP-0062 / FEAT-015: OCI material must be org-scoped
+			// JSON {username,password}; the kind-mismatch assertion below
+			// is unchanged.
+			secretValue = `{"username":"robot","password":"secret-val-123456"}`
+		}
 		recSec := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/secrets", ownerCookie, boot.CSRFToken, "", map[string]any{
-			"name": "non-prov-" + kind, "secret_kind": kind, "secret_value": "secret-val-123456",
+			"name": "non-prov-" + kind, "secret_kind": kind, "secret_value": secretValue,
 		})
 		if recSec.Code != http.StatusCreated {
 			t.Fatalf("create secret %s code=%d body=%s", kind, recSec.Code, recSec.Body.String())

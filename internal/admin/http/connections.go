@@ -227,8 +227,16 @@ func mapConnectionStateOpenAPI(dbState string) string {
 		return "DEGRADED"
 	case catalog.ConnStateAuthExpired:
 		return "AUTH_EXPIRED_REAUTH_REQUIRED"
-	case catalog.ConnStateSuspendedAdmin, catalog.ConnStateRevoked, catalog.ConnStateArchived:
+	case catalog.ConnStateDraining:
+		return "DRAINING"
+	case catalog.ConnStateDisabled, catalog.ConnStateSuspendedAdmin, catalog.ConnStateRevoked, catalog.ConnStateArchived:
 		return "DISABLED"
+	case catalog.ConnStateRetired:
+		return "RETIRED"
+	case catalog.ConnStateDeleted:
+		return "DELETED"
+	case catalog.ConnStateUnverified:
+		return "CREATED_UNVERIFIED"
 	default:
 		return "CREATED_UNVERIFIED"
 	}
@@ -976,8 +984,8 @@ func (s *Server) handleUpdateConnection(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	if cur.State == catalog.ConnStateRevoked || cur.State == catalog.ConnStateArchived {
-		writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "invalid_state_transition", "invalid_request_error", fmt.Sprintf("cannot modify connection in state %s", cur.State), false, curDTO)
+	if catalog.IsTombstonedState(cur.State) {
+		writeErrorEnvelope(w, r, http.StatusGone, "tombstoned_resource_non_resurrectable", "conflict_error", fmt.Sprintf("cannot modify tombstoned connection in state %s", cur.State), false, curDTO)
 		return
 	}
 
@@ -1115,6 +1123,8 @@ func (s *Server) handleUpdateConnection(w http.ResponseWriter, r *http.Request) 
 			}
 			latestDTO, _ := s.buildProviderConnectionDTO(r.Context(), latest)
 			writeOptimisticConflict(w, r, latest.Version, latestDTO)
+		case errors.Is(err, catalog.ErrTombstonedResource):
+			writeErrorEnvelope(w, r, http.StatusGone, "tombstoned_resource_non_resurrectable", "conflict_error", err.Error(), false, curDTO)
 		case errors.Is(err, catalog.ErrInvalidStateTransition):
 			writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "invalid_state_transition", "invalid_request_error", err.Error(), false, curDTO)
 		case errors.Is(err, port.ErrInvalidInput):
@@ -1207,7 +1217,13 @@ func (s *Server) handleDeleteConnection(w http.ResponseWriter, r *http.Request) 
 			}
 			writeErrorEnvelope(w, r, http.StatusConflict, "optimistic_lock_conflict", "conflict_error", "provider connection changed; reload before retrying", false, nil)
 		case errors.Is(err, port.ErrResourceInUse):
-			writeErrorEnvelope(w, r, http.StatusConflict, "connection_referenced_by_deployments", "conflict_error", "connection is referenced by active model deployments", false, curDTO)
+			deps, derr := s.catalog.ListConnectionDependents(r.Context(), orgID, connID)
+			payload := map[string]any{"connection_id": connID}
+			if derr == nil {
+				payload["dependent_deployment_ids"] = deps.DeploymentIDs
+				payload["dependent_route_ids"] = deps.RouteIDs
+			}
+			writeErrorEnvelope(w, r, http.StatusConflict, "resource_in_use", "conflict_error", "connection is referenced by active model deployments or routes", false, payload)
 		default:
 			writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed deleting provider connection", true, nil)
 		}
@@ -1303,6 +1319,10 @@ func (s *Server) handleTestConnection(w http.ResponseWriter, r *http.Request) {
 	case catalog.ConnStateActive, catalog.ConnStateDegraded:
 		verdict, err = s.probeActiveConnection(r.Context(), orgID, cur, runtime)
 	default:
+		if catalog.IsTombstonedState(cur.State) {
+			writeErrorEnvelope(w, r, http.StatusGone, "tombstoned_resource_non_resurrectable", "conflict_error", fmt.Sprintf("cannot test tombstoned connection in state %s", cur.State), false, nil)
+			return
+		}
 		writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "invalid_state_transition", "invalid_request_error", fmt.Sprintf("cannot test connection in state %s", cur.State), false, nil)
 		return
 	}
@@ -1423,6 +1443,14 @@ func classifySafeProbeError(err error) (string, string) {
 }
 
 func (s *Server) probeActiveConnection(ctx context.Context, orgID string, cur *catalog.ProviderConnection, runtime extport.ProviderRuntime) (*extport.ValidationVerdict, error) {
+	return s.probeActiveConnectionInternal(ctx, orgID, cur, runtime, nil, true)
+}
+
+// probeActiveConnectionInternal optionally substitutes RAM-only candidate
+// secrets (FEAT-015 rotation verification) and optionally suppresses health
+// outcome recording: a candidate rejection must not degrade the stored
+// connection's health, whose credential is untouched.
+func (s *Server) probeActiveConnectionInternal(ctx context.Context, orgID string, cur *catalog.ProviderConnection, runtime extport.ProviderRuntime, candidates map[string][]byte, recordHealth bool) (*extport.ValidationVerdict, error) {
 	probeReqID, err := idgen.New(idgen.PrefixTrace)
 	if err != nil {
 		probeReqID = "trc_probe_" + cur.ID
@@ -1484,10 +1512,11 @@ func (s *Server) probeActiveConnection(ctx context.Context, orgID string, cur *c
 		ActorID:              "catalog_probe",
 		EntryPoint:           port.AuditEntryPointAdminAPI,
 		RequestID:            probeReqID,
+		CandidateSecrets:     candidates,
 	}, broker.HostEgressConstraint{NarrowPolicy: narrowPolicy})
 	if err != nil {
 		code, safeMsg := classifySafeProbeError(err)
-		if !isConnectionSSRFOrConfigErr(err) {
+		if recordHealth && !isConnectionSSRFOrConfigErr(err) {
 			_, _ = s.catalog.RecordRuntimeHealthOutcome(ctx, orgID, cur.ID, &extport.CanonicalProviderError{
 				CanonicalCode:      code,
 				RetryablePreStream: true,
@@ -1515,8 +1544,10 @@ func (s *Server) probeActiveConnection(ctx context.Context, orgID string, cur *c
 		return nil, err
 	}
 	if verdict.Valid {
-		_, _ = s.catalog.RecordRuntimeHealthOutcome(ctx, orgID, cur.ID, nil)
-	} else {
+		if recordHealth {
+			_, _ = s.catalog.RecordRuntimeHealthOutcome(ctx, orgID, cur.ID, nil)
+		}
+	} else if recordHealth {
 		reauth := egressResp.StatusCode == http.StatusUnauthorized ||
 			egressResp.StatusCode == http.StatusForbidden ||
 			strings.Contains(strings.ToLower(verdict.FailureCode), "auth")

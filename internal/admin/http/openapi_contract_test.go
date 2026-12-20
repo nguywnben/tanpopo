@@ -476,11 +476,14 @@ func TestOpenAPIRouteAndPayloadConformancePart2(t *testing.T) {
 	// SCIM v2, STS, tenant OIDC login/callback, IdP test, and SCIM rotate
 	// are absent from the frozen target and therefore intercept outside
 	// s.routes (playground-bridge precedent).
+	// TP-IMP-0062 adds 9 DOM-02 operations (170 -> 179): provider templates,
+	// connections:preview-probe, connections:onboard, connection lifecycle,
+	// secret rotation + consumers, and PTU commitment get/upsert/delete.
 	// with openapi/admin-v1.yaml. The Playground dispatch bridge is an
 	// unlisted internal intercept (see Server.buildHandler): adding it
 	// to the YAML would violate CONTRACT-COMPAT (absent from the RC9
 	// frozen target), so parity intentionally excludes it.
-	const expectedRoutes = 170
+	const expectedRoutes = 179
 	if got := len(h.srv.Routes()); got != expectedRoutes {
 		t.Fatalf("expected %d registered Control Plane routes, got %d", expectedRoutes, got)
 	}

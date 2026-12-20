@@ -779,7 +779,7 @@ components:
         allow_private_ip: { type: boolean }
         state:
           type: string
-          enum: [CREATED_UNVERIFIED, ACTIVE, DEGRADED, AUTH_EXPIRED_REAUTH_REQUIRED, DISABLED]
+          enum: [CREATED_UNVERIFIED, ACTIVE, DEGRADED, AUTH_EXPIRED_REAUTH_REQUIRED, DRAINING, DISABLED, RETIRED, DELETED]
         secret_slot_fingerprints:
           type: object
           additionalProperties: { type: string }
@@ -805,6 +805,169 @@ components:
           type: integer
           minimum: 0
           description: Count of entitled models detected by the probe (bulk onboarding entry point).
+
+    ProviderTemplate:
+      type: object
+      required: [slug, adapter_slug, endpoint_url, data_region, billing_mode, auth_mode, requires_private_ip_consent, self_hosted_zero_cost]
+      properties:
+        slug: { type: string }
+        adapter_slug: { type: string }
+        endpoint_url: { type: string, description: Deterministic canonical base URL (trailing /v1 stripped). }
+        data_region: { $ref: "#/components/schemas/DataRegion" }
+        billing_mode: { type: string, enum: [COMMERCIAL_API, SELF_HOSTED_INFRA] }
+        auth_mode: { type: string }
+        secret_kind: { type: string }
+        secret_slot: { type: string }
+        requires_private_ip_consent: { type: boolean }
+        self_hosted_zero_cost: { type: boolean }
+        allowed_cidrs_hint:
+          type: array
+          items: { type: string }
+        endpoint_editable: { type: boolean }
+
+    PreviewProbeRequest:
+      type: object
+      required: [endpoint_url]
+      properties:
+        template_slug: { type: string }
+        adapter_id: { type: string }
+        endpoint_url: { type: string, format: uri }
+        data_region: { $ref: "#/components/schemas/DataRegion" }
+        allow_private_ip: { type: boolean, default: false }
+        allowed_cidrs:
+          type: array
+          items: { type: string }
+
+    PreviewProbeResponse:
+      type: object
+      required: [valid, phase, endpoint_changed, latency_ms, detected_model_ids, detected_entitled_model_count]
+      properties:
+        valid: { type: boolean }
+        phase: { type: string, enum: [reachability] }
+        normalized_endpoint_url: { type: string }
+        endpoint_changed: { type: boolean, description: True when canonicalization changed the submitted URL (visible diff). }
+        latency_ms: { type: integer, minimum: 0 }
+        detected_model_ids:
+          type: array
+          items: { type: string }
+        detected_entitled_model_count: { type: integer, minimum: 0 }
+        failure_code: { type: ["string", "null"] }
+        sanitized_message: { type: ["string", "null"] }
+
+    OnboardConnectionRequest:
+      type: object
+      required: [name, endpoint_url]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 128 }
+        template_slug: { type: string }
+        project_id: { type: ["string", "null"] }
+        shared_project_ids:
+          type: array
+          items: { type: string }
+        adapter_id: { type: string }
+        billing_mode: { type: string, enum: [COMMERCIAL_API, SELF_HOSTED_INFRA] }
+        endpoint_url: { type: string, format: uri }
+        data_region: { $ref: "#/components/schemas/DataRegion" }
+        allow_private_ip: { type: boolean, default: false }
+        allowed_cidrs:
+          type: array
+          items: { type: string }
+        auth_mode:
+          type: string
+          enum: [NONE, API_KEY, OAUTH2, AWS_SIGV4, WORKLOAD_IDENTITY, MTLS, CUSTOM_SIGN]
+        config:
+          type: object
+          additionalProperties: true
+        secret_name: { type: string }
+        secret_kind: { type: string, description: Write-only vault kind for secret_value; defaults from the template. }
+        secret_value: { type: string, format: password, description: Sealed write-only at onboard; never echoed. }
+        secret_bindings:
+          type: object
+          additionalProperties: { type: string }
+          description: Existing credential bindings used when secret_value is omitted.
+
+    ConnectionLifecycleRequest:
+      type: object
+      required: [action]
+      properties:
+        action: { type: string, enum: [drain, disable, enable, retire] }
+        force_detach: { type: boolean, default: false, description: Retire only; delete route_targets blocking retirement. }
+
+    RotateSecretRequest:
+      type: object
+      required: [secret_value]
+      properties:
+        secret_value: { type: string, format: password, description: Candidate material sealed on commit; never echoed. }
+        verify_bound_connections: { type: boolean, default: false, description: Probe bound ACTIVE connections with the candidate in RAM before committing. }
+        bound_audience: { type: string }
+        clear_bound_audience: { type: boolean, default: false }
+
+    SecretConsumer:
+      type: object
+      required: [kind, id]
+      properties:
+        kind: { type: string, enum: [provider_connection, mcp_server, agent_endpoint, webhook_subscription] }
+        id: { type: string }
+        slot_name: { type: ["string", "null"] }
+        connection_id: { type: ["string", "null"] }
+
+    SecretConsumersResponse:
+      type: object
+      required: [consumers, counts, total]
+      properties:
+        consumers:
+          type: array
+          items: { $ref: "#/components/schemas/SecretConsumer" }
+        counts:
+          type: object
+          additionalProperties: { type: integer }
+        total: { type: integer, minimum: 0 }
+
+    RotateSecretResponse:
+      type: object
+      required: [credential_id, name, secret_kind, version, created_at, consumers, consumer_count, verified]
+      properties:
+        credential_id: { type: string }
+        project_id: { type: ["string", "null"] }
+        name: { type: string }
+        secret_kind: { type: string }
+        trailing_fingerprint: { type: string }
+        version: { type: integer }
+        created_at: { type: string, format: date-time }
+        consumers:
+          type: array
+          items: { $ref: "#/components/schemas/SecretConsumer" }
+        consumer_count: { type: integer, minimum: 0 }
+        verified: { type: boolean }
+
+    PTUCommitment:
+      type: object
+      required: [id, deployment_id, committed_tpm, committed_rpm, hourly_commitment_picos, hourly_commitment_micros, hourly_commitment_pico_rem, soft_spillover_utilization_pct, priority_headroom_pct, disallow_payg_spillover, version, updated_at]
+      properties:
+        id: { type: string }
+        deployment_id: { type: string }
+        committed_tpm: { type: integer, minimum: 0 }
+        committed_rpm: { type: integer, minimum: 0 }
+        hourly_commitment_picos: { type: string, description: Uint128Pico decimal string (micros*10^6 + pico remainder). }
+        hourly_commitment_micros: { type: integer, minimum: 0 }
+        hourly_commitment_pico_rem: { type: integer, minimum: 0, maximum: 999999 }
+        soft_spillover_utilization_pct: { type: integer, minimum: 1, maximum: 100 }
+        priority_headroom_pct: { type: integer, minimum: 0, maximum: 50 }
+        disallow_payg_spillover: { type: boolean }
+        version: { type: integer }
+        updated_at: { type: string, format: date-time }
+
+    PTUCommitmentUpsertRequest:
+      type: object
+      required: [committed_tpm, committed_rpm, soft_spillover_utilization_pct]
+      properties:
+        committed_tpm: { type: integer, minimum: 0 }
+        committed_rpm: { type: integer, minimum: 0 }
+        hourly_commitment_micros: { type: integer, minimum: 0, default: 0 }
+        hourly_commitment_pico_rem: { type: integer, minimum: 0, maximum: 999999, default: 0 }
+        soft_spillover_utilization_pct: { type: integer, minimum: 1, maximum: 100 }
+        priority_headroom_pct: { type: integer, minimum: 0, maximum: 50, default: 10 }
+        disallow_payg_spillover: { type: boolean, default: false }
 
     LogicalModel:
       type: object
@@ -3354,10 +3517,88 @@ paths:
         "204":
           description: Secret deleted
         "409":
-          description: optimistic_lock_conflict or credential_in_use
+          description: optimistic_lock_conflict or resource_in_use
           content:
             application/json:
               schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+    put:
+      tags: [SecretsAndConnections]
+      operationId: rotateSecret
+      summary: In-place vault rotation with optional pre-commit bound-connection verification (FEAT-015, LC-09)
+      parameters:
+        - name: credentialId
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/IfMatchHeader"
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RotateSecretRequest" }
+      responses:
+        "200":
+          description: Rotated credential metadata with consumer lineage
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RotateSecretResponse" }
+        "400":
+          description: invalid_oci_registry_auth or mtls_client_cert_invalid
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "409":
+          description: optimistic_lock_conflict
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "422":
+          description: Bound-connection verification rejected the candidate (AUTH_INVALID_401); secret_version unchanged
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/secrets/{credentialId}/consumers:
+    get:
+      tags: [SecretsAndConnections]
+      operationId: listSecretConsumers
+      summary: Reverse-dependency consumers of a vault credential (FEAT-015)
+      parameters:
+        - name: credentialId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Consumer lineage with per-kind counts
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SecretConsumersResponse" }
+        "404":
+          description: Secret credential not found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/provider-templates:
+    get:
+      tags: [SecretsAndConnections]
+      operationId: listProviderTemplates
+      summary: Offline curated provider and self-hosted setup templates (FEAT-011)
+      responses:
+        "200":
+          description: Curated setup templates with canonical endpoints
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, has_more]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/ProviderTemplate" } }
+                  has_more: { type: boolean }
 
   /admin/v1/connections:
     get:
@@ -3471,7 +3712,12 @@ paths:
         "204":
           description: Connection deleted
         "409":
-          description: optimistic_lock_conflict or connection_referenced_by_deployments
+          description: optimistic_lock_conflict or resource_in_use (dependent_deployment_ids and dependent_route_ids in error.current_resource)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "410":
+          description: tombstoned_resource_non_resurrectable
           content:
             application/json:
               schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
@@ -3507,6 +3753,185 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ConnectionTestResponse" }
+
+  /admin/v1/connections:preview-probe:
+    post:
+      tags: [SecretsAndConnections]
+      operationId: previewProbeConnection
+      summary: Stateless RAM preview (canonicalize + consent + SSRF/DNS, zero persisted rows) (FEAT-011)
+      parameters:
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PreviewProbeRequest" }
+      responses:
+        "200":
+          description: Reachability verdict with normalized endpoint and visible diff
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PreviewProbeResponse" }
+        "422":
+          description: private_ip_consent_required
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/connections:onboard:
+    post:
+      tags: [SecretsAndConnections]
+      operationId: onboardConnection
+      summary: Atomic template onboarding sealed then blind-probed to ACTIVE; failure rolls back to zero orphan rows (FEAT-011)
+      parameters:
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OnboardConnectionRequest" }
+      responses:
+        "201":
+          description: Onboarded ACTIVE connection
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProviderConnection" }
+        "422":
+          description: Credential verification failed at the onboard gate (AUTH_INVALID_401 family); zero orphan rows
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/connections/{connectionId}/lifecycle:
+    post:
+      tags: [SecretsAndConnections]
+      operationId: connectionLifecycle
+      summary: LC-01 lifecycle action drain, disable, enable, or retire under If-Match (FEAT-014)
+      parameters:
+        - name: connectionId
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/IfMatchHeader"
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ConnectionLifecycleRequest" }
+      responses:
+        "200":
+          description: Connection after the lifecycle transition
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProviderConnection" }
+        "409":
+          description: resource_in_use (route dependents) or optimistic_lock_conflict
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "410":
+          description: tombstoned_resource_non_resurrectable
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "422":
+          description: invalid_state_transition
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/deployments/{deploymentId}/ptu:
+    get:
+      tags: [SecretsAndConnections]
+      operationId: getPTUCommitment
+      summary: Read the PTU capacity commitment for a deployment (FEAT-016)
+      parameters:
+        - name: deploymentId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: PTU capacity commitment
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PTUCommitment" }
+        "404":
+          description: Deployment or PTU commitment not found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+    put:
+      tags: [SecretsAndConnections]
+      operationId: upsertPTUCommitment
+      summary: Create or CAS-update the PTU capacity commitment (FEAT-016)
+      parameters:
+        - name: deploymentId
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PTUCommitmentUpsertRequest" }
+      responses:
+        "201":
+          description: PTU commitment created
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PTUCommitment" }
+        "200":
+          description: PTU commitment updated
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PTUCommitment" }
+        "409":
+          description: optimistic_lock_conflict
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "422":
+          description: invalid_ptu_commitment
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+    delete:
+      tags: [SecretsAndConnections]
+      operationId: deletePTUCommitment
+      summary: Delete the PTU capacity commitment under If-Match (FEAT-016)
+      parameters:
+        - name: deploymentId
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/IfMatchHeader"
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      responses:
+        "204":
+          description: PTU commitment deleted
+        "404":
+          description: PTU capacity commitment not found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "409":
+          description: optimistic_lock_conflict
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
 
   /admin/v1/connections/{connectionId}/oauth/start:
     post:
@@ -4775,7 +5200,7 @@ paths:
         - name: group_by
           in: query
           required: true
-          schema: { type: string, enum: [project, env, key, model] }
+          schema: { type: string, enum: [project, env, key, model, capacity_tier] }
         - name: from
           in: query
           required: false
@@ -4808,7 +5233,7 @@ paths:
         - name: group_by
           in: query
           required: false
-          schema: { type: string, enum: [project, env, key, model], default: project }
+          schema: { type: string, enum: [project, env, key, model, capacity_tier], default: project }
         - name: from
           in: query
           required: false
