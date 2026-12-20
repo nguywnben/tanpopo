@@ -398,6 +398,36 @@
       "verdict_sha256": "6ee0fc38beaa6fb098e46c2c6abfc997ead46db441f112d76545537031bd9bf7",
       "read_only_attestation": true,
       "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TPIMP0062-AMEND-CR",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "verdict": "APPROVE",
+      "reviewed_sha": "96e91e2c6f33408ad3cb7ffe612604882436c327",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-100",
+      "multica_comment_id": "01a29388-9737-7069-828c-e667190cc285",
+      "verdict_sha256": "a52667cdb70c93a31344a58d17ccd40e40efc327011013cdd7e83c80a8e7ffc5",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TPIMP0062-AMEND-SA",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "verdict": "APPROVE",
+      "reviewed_sha": "96e91e2c6f33408ad3cb7ffe612604882436c327",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-100",
+      "multica_comment_id": "01a29389-7e49-79dd-b941-9d9b1e0a20bb",
+      "verdict_sha256": "5eab6fb0d3d7dde59c3811c167492c7f8419d72862817ede7102f1d7222c3df4",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
     }
   ],
   "program_findings": [
@@ -505,6 +535,13 @@
       "code_reviewer_review_id": "REV-CI169-AMEND-CR",
       "security_auditor_review_id": "REV-CI169-AMEND-SA",
       "reason": "DEC-106 Stage 2 live-suite wiring (PAND-169, REV-TP-IMP-0058-CR: TP-IMP-0058 suites were manual-only in CI so the W0 gate could not regress-detect). 30fd3da0 adds two own steps inside the existing Stage 2 job (name byte-identical): whole ./tests/integration/... on live PG16 with TANPOPO_REQUIRE_POSTGRES_TESTS=1 and existing DSN discipline (-timeout 30m -v -race; suite fails closed on missing/dead DSN, proven locally and by QA/CR probes; 16-definer catalog, cross-tenant negatives, EXT acceptance run as written) and ./tests/perf/ non-short at full 10,000-org scale (-count=1 -v -timeout 30m, thresholds unchanged, intentionally no -race because same-run timing ratios are the oracle; TANPOPO_PERF_SCALE=1 set explicitly with disclosure that no code reads it at a65ccfbf and the real gate is the testing.Short() return; SQLite-backed harness inside the PG16 job, no PG DSNs on that step). _ci_checks gains run-text-only pins for both packages (stricter than the sibling run-or-file pins) plus fixture CI_YML update; negative mutations verified by implementer, QA, CR, and SA. No budget raise: local measures on a65ccfbf (integration 169s test time -race vs local PG16.16 with CI provisioning incl. W0 PG test 4.31s; perf 16s non-race, full 238ms / delta median 9.8ms; race perf PASS 323s) fit the current 90m Stage 2 cap (PAND-168) over the ~60-72m baseline wall; timeout-minutes unchanged. Diff insertions-only (+37/-0, 3 files: ci.yml, validator, validator test fixture); all six required check names byte-identical, zero tests/assertions altered, coverage floors 90.0/85.0, fetch-depth: 0, Stage 1 180m, and existing Stage 2 batches untouched; no production code, unit shards, or frozen corpora touched. Local --allow-in-flight validator 0 pre-commit; validator suites 44 tests OK; post-commit pre-record findings are exactly UNATTRIBUTED-COMMIT and VALIDATOR-LOCK for 30fd3da0, resolved by this record. Implementation-head PR #68 CI run 50332621860: Stage 0 PASS 1m41s before this record pushed and superseded the impl-head run. Dual-approved by Code Reviewer APPROVE 01a289e8-3a93-733e-b676-88d6fd6c37f9 and Security Auditor PASSED (recorded APPROVE) 01a289e7-e037-7e0b-ad09-97f7a6f57e17 bound to 30fd3da0, with QA APPROVE 01a289e9-6ba2-79cd-a9f8-8fc148dcca2b. Terminal 6/6 on the final recorded head with both new steps green is the merge gate."
+    },
+    {
+      "amendment_id": "TPIMP0062-FIXTURE-NORMALIZER-TIER",
+      "commit_sha": "96e91e2c6f33408ad3cb7ffe612604882436c327",
+      "code_reviewer_review_id": "REV-TPIMP0062-AMEND-CR",
+      "security_auditor_review_id": "REV-TPIMP0062-AMEND-SA",
+      "reason": "TP-IMP-0062 fixture normalizer tier reset (PAND-100, Tech Lead ruling: bundled amendment in PR #72, qualified c04008b4 stands): 96e91e2c adds one line in _normalize_seed (scripts/validation/test_validate_active_implementation.py) resetting effective_review_tier to review_tier beside the existing path/migration refinement reset. TP-IMP-0062 is the first unit whose frozen frontmatter tier is STANDARD_REVIEW while its effective tier legitimately escalates to REQUIRES_STRONG_REVIEW via the sensitive-path refinement internal/security/broker/blind_broker.go; the fixture seed preserved the live effective tier after clearing refinements, so synthetic golden scenarios recomputed STANDARD_REVIEW and failed TIER-ESCALATION (12 failures locally on 365185b0 and in PR #72 CI run 50613046828 Step D, where the real validator reported 0 findings). Test-harness only: validator source byte-unchanged, no assertion loosened or removed, test count still 36, negative tier-escalation tests still plant-and-detect via their own refinements and actual files; the live shard keeps STANDARD_REVIEW review_tier with REQUIRES_STRONG_REVIEW effective tier and the strict validator reports 0 findings on the real tree. Unpatched reproduction 12 FAIL; patched suites 44 tests OK locally and by CR/SA/QA amendment reviews. Post-commit pre-record findings are exactly UNATTRIBUTED-COMMIT and VALIDATOR-LOCK for 96e91e2c, resolved by this record. Qualified SHA c04008b4 and acceptance commit 365185b0 untouched; the harness commit changes zero implementation bytes. Dual-approved by Code Reviewer APPROVE 01a29388-9737-7069-828c-e667190cc285 and Security Auditor APPROVE 01a29389-7e49-79dd-b941-9d9b1e0a20bb bound to 96e91e2c, with QA PASS 01a2938b-bf4c-7349-afbc-e09ed259e804. Terminal 6/6 on the final recorded head is the merge gate."
     }
   ]
 }
