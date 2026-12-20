@@ -47,6 +47,7 @@ const (
 	PrefixAgent            = "agt"
 	PrefixTask             = "tsk"
 	PrefixOAuthSession     = "oas"
+	PrefixPTUCommitment    = "ptu" // PTU capacity commitment (TP-IMP-0062 / FEAT-016)
 	// SCEN-E extension prefixes (TEEP-03 DOC-03 component-evolution
 	// row for internal/pkg/{idgen,i18n}: "Add prefixes bat_, fil_,
 	// prm_, evl_, rev_, hld_, spk_, psu_"). Shipped RC9 codes above
@@ -76,7 +77,7 @@ var canonicalPrefixes = []string{
 	PrefixExtension, PrefixExtensionVersion, PrefixInstallation, PrefixAdapter, PrefixConnection,
 	PrefixLogicalModel, PrefixDeployment, PrefixPolicy, PrefixRoute, PrefixBudget,
 	PrefixReservation, PrefixSettlement, PrefixTrace, PrefixAudit, PrefixKillSwitch,
-	PrefixMCP, PrefixApproval, PrefixWebhook, PrefixAgent, PrefixTask, PrefixOAuthSession,
+	PrefixMCP, PrefixApproval, PrefixWebhook, PrefixAgent, PrefixTask, PrefixOAuthSession, PrefixPTUCommitment,
 	PrefixBatchJob, PrefixStagedFile, PrefixPromptTemplate, PrefixEval,
 	PrefixConfigRevision, PrefixLegalHold, PrefixFleetSpoke, PrefixSubjectPseudonym,
 }

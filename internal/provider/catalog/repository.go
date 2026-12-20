@@ -1291,15 +1291,15 @@ func (r *Repository) UpdateProviderConnection(ctx context.Context, params Update
 		if params.State != nil {
 			candidate := strings.TrimSpace(*params.State)
 			switch candidate {
-			case ConnStateDraft, ConnStateValidating, ConnStateActive, ConnStateDegraded, ConnStateAuthExpired, ConnStateSuspendedAdmin, ConnStateRevoked, ConnStateArchived:
+			case ConnStateDraft, ConnStateUnverified, ConnStateValidating, ConnStateActive, ConnStateDegraded, ConnStateDraining, ConnStateDisabled, ConnStateRetired, ConnStateDeleted, ConnStateAuthExpired, ConnStateSuspendedAdmin, ConnStateRevoked, ConnStateArchived:
 				nextState = candidate
 			default:
 				return fmt.Errorf("%w: invalid connection state %q", port.ErrInvalidInput, candidate)
 			}
 		}
 
-		if curState == ConnStateRevoked || curState == ConnStateArchived {
-			return fmt.Errorf("%w: connection in state %s cannot be modified", ErrInvalidStateTransition, curState)
+		if IsTombstonedState(curState) {
+			return fmt.Errorf("%w: connection in state %s cannot be modified", ErrTombstonedResource, curState)
 		}
 		mutatingNetworkOrSecrets := params.EndpointBaseURL != nil ||
 			params.AllowPrivateIP != nil ||
@@ -1640,6 +1640,17 @@ func (r *Repository) DeleteProviderConnection(ctx context.Context, orgID, connec
 		}
 		if inUse > 0 {
 			return fmt.Errorf("%w: provider_connection %q is referenced by %d model_deployments", port.ErrResourceInUse, connectionID, inUse)
+		}
+		// AC-014-03: route targets reached through deployments also block.
+		var routeInUse int
+		if err := tx.QueryRowContext(ctx, port.Rebind(r.dialect, `
+			SELECT COUNT(1) FROM route_targets rt
+			JOIN model_deployments md ON md.org_id = rt.org_id AND md.id = rt.deployment_id
+			WHERE rt.org_id = ? AND md.connection_id = ?`), orgID, connectionID).Scan(&routeInUse); err != nil {
+			return mapDBError(err)
+		}
+		if routeInUse > 0 {
+			return fmt.Errorf("%w: provider_connection %q is referenced by %d route_targets", port.ErrResourceInUse, connectionID, routeInUse)
 		}
 		res, err := tx.ExecContext(ctx, port.Rebind(r.dialect, `DELETE FROM provider_connections WHERE org_id = ? AND id = ? AND version = ?`), orgID, connectionID, expectedVersion)
 		if err != nil {

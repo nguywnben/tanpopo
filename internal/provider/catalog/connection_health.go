@@ -19,13 +19,23 @@ import (
 	"github.com/nguywnben/tanpopo/internal/storage/port"
 )
 
-// validSM02Transitions defines canonical ProviderConnection state transitions (SM-02).
+// validSM02Transitions defines canonical ProviderConnection state transitions (SM-02),
+// extended by TP-IMP-0062 with the frozen LC-01 drain/disable/retire edges
+// (ACTIVE|DEGRADED -> DRAINING -> DISABLED -> RETIRED, DISABLED -> DRAFT on
+// enable). Manual disable from ACTIVE and enable from SUSPENDED_BY_ADMIN are
+// lifecycle-action edges handled in lifecycle.go, not this strict map.
 var validSM02Transitions = map[string]map[string]struct{}{
 	ConnStateDraft: {
 		ConnStateValidating:     {},
 		ConnStateSuspendedAdmin: {},
 		ConnStateRevoked:        {},
 		ConnStateArchived:       {},
+		ConnStateDisabled:       {},
+	},
+	ConnStateUnverified: {
+		ConnStateActive:   {},
+		ConnStateDisabled: {},
+		ConnStateRevoked:  {},
 	},
 	ConnStateValidating: {
 		ConnStateActive:  {},
@@ -37,12 +47,14 @@ var validSM02Transitions = map[string]map[string]struct{}{
 		ConnStateAuthExpired:    {},
 		ConnStateSuspendedAdmin: {},
 		ConnStateRevoked:        {},
+		ConnStateDraining:       {},
 	},
 	ConnStateDegraded: {
 		ConnStateActive:         {},
 		ConnStateAuthExpired:    {},
 		ConnStateSuspendedAdmin: {},
 		ConnStateRevoked:        {},
+		ConnStateDraining:       {},
 	},
 	ConnStateAuthExpired: {
 		ConnStateValidating:     {},
@@ -53,6 +65,15 @@ var validSM02Transitions = map[string]map[string]struct{}{
 		ConnStateValidating: {},
 		ConnStateRevoked:    {},
 	},
+	ConnStateDraining: {
+		ConnStateDisabled: {},
+	},
+	ConnStateDisabled: {
+		ConnStateRetired: {},
+		ConnStateDraft:   {},
+	},
+	ConnStateRetired: {},
+	ConnStateDeleted: {},
 	ConnStateRevoked: {
 		ConnStateArchived: {},
 	},
