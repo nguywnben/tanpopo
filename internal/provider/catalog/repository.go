@@ -2367,6 +2367,8 @@ func (r *Repository) ResolveSlot(ctx context.Context, orgID, connectionID, slotN
 	var (
 		boundAudience   sql.NullString
 		secretOwnerProj sql.NullString
+		secretKind      string
+		secretVersion   int64
 		sharedProjects  []string
 		credID          string
 		injectMode      = InjectModeHostBlind
@@ -2454,9 +2456,9 @@ func (r *Repository) ResolveSlot(ctx context.Context, orgID, connectionID, slotN
 			return nil
 		}
 		if err := q.QueryRowContext(ctx, port.Rebind(r.dialect, `
-			SELECT bound_audience, owner_project_id FROM secret_credentials WHERE org_id = ? AND id = ?`),
+			SELECT bound_audience, owner_project_id, secret_kind, version FROM secret_credentials WHERE org_id = ? AND id = ?`),
 			orgID, credID,
-		).Scan(&boundAudience, &secretOwnerProj); err != nil {
+		).Scan(&boundAudience, &secretOwnerProj, &secretKind, &secretVersion); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return fmt.Errorf("%w: bound secret_credential %q not found", port.ErrNotFound, credID)
 			}
@@ -2516,6 +2518,8 @@ func (r *Repository) ResolveSlot(ctx context.Context, orgID, connectionID, slotN
 		ClientID:             wiCfg.ClientID,
 		Scopes:               wiCfg.Scopes,
 		TokenAudience:        wiCfg.Audience,
+		SecretKind:           secretKind,
+		SecretVersion:        secretVersion,
 	}, nil
 }
 
