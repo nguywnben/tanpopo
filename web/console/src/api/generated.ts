@@ -901,10 +901,45 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        put?: never;
+        /** In-place vault rotation with optional pre-commit bound-connection verification (FEAT-015, LC-09) */
+        put: operations["rotateSecret"];
         post?: never;
         /** Delete unreferenced vault credential record (SCR-04) */
         delete: operations["deleteSecret"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/secrets/{credentialId}/consumers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Reverse-dependency consumers of a vault credential (FEAT-015) */
+        get: operations["listSecretConsumers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/provider-templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Offline curated provider and self-hosted setup templates (FEAT-011) */
+        get: operations["listProviderTemplates"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -958,6 +993,76 @@ export interface paths {
         /** Execute 2-phase blind validation probe through BlindBroker + SSRFGuard (SCR-01, SCR-04) */
         post: operations["testConnection"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/connections:preview-probe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stateless RAM preview (canonicalize + consent + SSRF/DNS, zero persisted rows) (FEAT-011) */
+        post: operations["previewProbeConnection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/connections:onboard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Atomic template onboarding sealed then blind-probed to ACTIVE; failure rolls back to zero orphan rows (FEAT-011) */
+        post: operations["onboardConnection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/connections/{connectionId}/lifecycle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** LC-01 lifecycle action drain, disable, enable, or retire under If-Match (FEAT-014) */
+        post: operations["connectionLifecycle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/deployments/{deploymentId}/ptu": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the PTU capacity commitment for a deployment (FEAT-016) */
+        get: operations["getPTUCommitment"];
+        /** Create or CAS-update the PTU capacity commitment (FEAT-016) */
+        put: operations["upsertPTUCommitment"];
+        post?: never;
+        /** Delete the PTU capacity commitment under If-Match (FEAT-016) */
+        delete: operations["deletePTUCommitment"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2695,7 +2800,7 @@ export interface components {
             auth_mode?: "NONE" | "API_KEY" | "OAUTH2" | "AWS_SIGV4" | "WORKLOAD_IDENTITY" | "MTLS" | "CUSTOM_SIGN";
             allow_private_ip: boolean;
             /** @enum {string} */
-            state: "CREATED_UNVERIFIED" | "ACTIVE" | "DEGRADED" | "AUTH_EXPIRED_REAUTH_REQUIRED" | "DISABLED";
+            state: "CREATED_UNVERIFIED" | "ACTIVE" | "DEGRADED" | "AUTH_EXPIRED_REAUTH_REQUIRED" | "DRAINING" | "DISABLED" | "RETIRED" | "DELETED";
             secret_slot_fingerprints: {
                 [key: string]: string;
             };
@@ -2716,6 +2821,157 @@ export interface components {
             phase?: "reachability" | "complete";
             /** @description Count of entitled models detected by the probe (bulk onboarding entry point). */
             detected_entitled_model_count?: number;
+        };
+        ProviderTemplate: {
+            slug: string;
+            adapter_slug: string;
+            /** @description Deterministic canonical base URL (trailing /v1 stripped). */
+            endpoint_url: string;
+            data_region: components["schemas"]["DataRegion"];
+            /** @enum {string} */
+            billing_mode: "COMMERCIAL_API" | "SELF_HOSTED_INFRA";
+            auth_mode: string;
+            secret_kind?: string;
+            secret_slot?: string;
+            requires_private_ip_consent: boolean;
+            self_hosted_zero_cost: boolean;
+            allowed_cidrs_hint?: string[];
+            endpoint_editable?: boolean;
+        };
+        PreviewProbeRequest: {
+            template_slug?: string;
+            adapter_id?: string;
+            /** Format: uri */
+            endpoint_url: string;
+            data_region?: components["schemas"]["DataRegion"];
+            /** @default false */
+            allow_private_ip: boolean;
+            allowed_cidrs?: string[];
+        };
+        PreviewProbeResponse: {
+            valid: boolean;
+            /** @enum {string} */
+            phase: "reachability";
+            normalized_endpoint_url?: string;
+            /** @description True when canonicalization changed the submitted URL (visible diff). */
+            endpoint_changed: boolean;
+            latency_ms: number;
+            detected_model_ids: string[];
+            detected_entitled_model_count: number;
+            failure_code?: string | null;
+            sanitized_message?: string | null;
+        };
+        OnboardConnectionRequest: {
+            name: string;
+            template_slug?: string;
+            project_id?: string | null;
+            shared_project_ids?: string[];
+            adapter_id?: string;
+            /** @enum {string} */
+            billing_mode?: "COMMERCIAL_API" | "SELF_HOSTED_INFRA";
+            /** Format: uri */
+            endpoint_url: string;
+            data_region?: components["schemas"]["DataRegion"];
+            /** @default false */
+            allow_private_ip: boolean;
+            allowed_cidrs?: string[];
+            /** @enum {string} */
+            auth_mode?: "NONE" | "API_KEY" | "OAUTH2" | "AWS_SIGV4" | "WORKLOAD_IDENTITY" | "MTLS" | "CUSTOM_SIGN";
+            config?: {
+                [key: string]: unknown;
+            };
+            secret_name?: string;
+            /** @description Write-only vault kind for secret_value; defaults from the template. */
+            secret_kind?: string;
+            /**
+             * Format: password
+             * @description Sealed write-only at onboard; never echoed.
+             */
+            secret_value?: string;
+            /** @description Existing credential bindings used when secret_value is omitted. */
+            secret_bindings?: {
+                [key: string]: string;
+            };
+        };
+        ConnectionLifecycleRequest: {
+            /** @enum {string} */
+            action: "drain" | "disable" | "enable" | "retire";
+            /**
+             * @description Retire only; delete route_targets blocking retirement.
+             * @default false
+             */
+            force_detach: boolean;
+        };
+        RotateSecretRequest: {
+            /**
+             * Format: password
+             * @description Candidate material sealed on commit; never echoed.
+             */
+            secret_value: string;
+            /**
+             * @description Probe bound ACTIVE connections with the candidate in RAM before committing.
+             * @default false
+             */
+            verify_bound_connections: boolean;
+            bound_audience?: string;
+            /** @default false */
+            clear_bound_audience: boolean;
+        };
+        SecretConsumer: {
+            /** @enum {string} */
+            kind: "provider_connection" | "mcp_server" | "agent_endpoint" | "webhook_subscription";
+            id: string;
+            slot_name?: string | null;
+            connection_id?: string | null;
+        };
+        SecretConsumersResponse: {
+            consumers: components["schemas"]["SecretConsumer"][];
+            counts: {
+                [key: string]: number;
+            };
+            total: number;
+        };
+        RotateSecretResponse: {
+            credential_id: string;
+            project_id?: string | null;
+            name: string;
+            secret_kind: string;
+            trailing_fingerprint?: string;
+            version: number;
+            /** Format: date-time */
+            created_at: string;
+            consumers: components["schemas"]["SecretConsumer"][];
+            consumer_count: number;
+            verified: boolean;
+        };
+        PTUCommitment: {
+            id: string;
+            deployment_id: string;
+            committed_tpm: number;
+            committed_rpm: number;
+            /** @description Uint128Pico decimal string (micros*10^6 + pico remainder). */
+            hourly_commitment_picos: string;
+            hourly_commitment_micros: number;
+            hourly_commitment_pico_rem: number;
+            soft_spillover_utilization_pct: number;
+            priority_headroom_pct: number;
+            disallow_payg_spillover: boolean;
+            version: number;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        PTUCommitmentUpsertRequest: {
+            committed_tpm: number;
+            committed_rpm: number;
+            /** @default 0 */
+            hourly_commitment_micros: number;
+            /** @default 0 */
+            hourly_commitment_pico_rem: number;
+            soft_spillover_utilization_pct: number;
+            /** @default 10 */
+            priority_headroom_pct: number;
+            /** @default false */
+            disallow_payg_spillover: boolean;
         };
         LogicalModel: {
             id: string;
@@ -5932,6 +6188,65 @@ export interface operations {
             };
         };
     };
+    rotateSecret: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Optimistic concurrency revision ETag (e.g., '"v3"'). Stale values return 409 optimistic_lock_conflict. */
+                "If-Match": components["parameters"]["IfMatchHeader"];
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                credentialId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RotateSecretRequest"];
+            };
+        };
+        responses: {
+            /** @description Rotated credential metadata with consumer lineage */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RotateSecretResponse"];
+                };
+            };
+            /** @description invalid_oci_registry_auth or mtls_client_cert_invalid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description optimistic_lock_conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description Bound-connection verification rejected the candidate (AUTH_INVALID_401); secret_version unchanged */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
     deleteSecret: {
         parameters: {
             query?: never;
@@ -5955,13 +6270,67 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description optimistic_lock_conflict or credential_in_use */
+            /** @description optimistic_lock_conflict or resource_in_use */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listSecretConsumers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                credentialId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Consumer lineage with per-kind counts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecretConsumersResponse"];
+                };
+            };
+            /** @description Secret credential not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listProviderTemplates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Curated setup templates with canonical endpoints */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["ProviderTemplate"][];
+                        has_more: boolean;
+                    };
                 };
             };
         };
@@ -6056,8 +6425,17 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description optimistic_lock_conflict or connection_referenced_by_deployments */
+            /** @description optimistic_lock_conflict or resource_in_use (dependent_deployment_ids and dependent_route_ids in error.current_resource) */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description tombstoned_resource_non_resurrectable */
+            410: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6155,6 +6533,272 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ConnectionTestResponse"];
+                };
+            };
+        };
+    };
+    previewProbeConnection: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreviewProbeRequest"];
+            };
+        };
+        responses: {
+            /** @description Reachability verdict with normalized endpoint and visible diff */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreviewProbeResponse"];
+                };
+            };
+            /** @description private_ip_consent_required */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    onboardConnection: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OnboardConnectionRequest"];
+            };
+        };
+        responses: {
+            /** @description Onboarded ACTIVE connection */
+            201: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderConnection"];
+                };
+            };
+            /** @description Credential verification failed at the onboard gate (AUTH_INVALID_401 family); zero orphan rows */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    connectionLifecycle: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Optimistic concurrency revision ETag (e.g., '"v3"'). Stale values return 409 optimistic_lock_conflict. */
+                "If-Match": components["parameters"]["IfMatchHeader"];
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                connectionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConnectionLifecycleRequest"];
+            };
+        };
+        responses: {
+            /** @description Connection after the lifecycle transition */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderConnection"];
+                };
+            };
+            /** @description resource_in_use (route dependents) or optimistic_lock_conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description tombstoned_resource_non_resurrectable */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description invalid_state_transition */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getPTUCommitment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deploymentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description PTU capacity commitment */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PTUCommitment"];
+                };
+            };
+            /** @description Deployment or PTU commitment not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    upsertPTUCommitment: {
+        parameters: {
+            query?: never;
+            header?: {
+                "If-Match"?: string;
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                deploymentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PTUCommitmentUpsertRequest"];
+            };
+        };
+        responses: {
+            /** @description PTU commitment updated */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PTUCommitment"];
+                };
+            };
+            /** @description PTU commitment created */
+            201: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PTUCommitment"];
+                };
+            };
+            /** @description optimistic_lock_conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description invalid_ptu_commitment */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    deletePTUCommitment: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Optimistic concurrency revision ETag (e.g., '"v3"'). Stale values return 409 optimistic_lock_conflict. */
+                "If-Match": components["parameters"]["IfMatchHeader"];
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                deploymentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description PTU commitment deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description PTU capacity commitment not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description optimistic_lock_conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
                 };
             };
         };
@@ -7865,7 +8509,7 @@ export interface operations {
     getUsageChargebackSummary: {
         parameters: {
             query: {
-                group_by: "project" | "env" | "key" | "model";
+                group_by: "project" | "env" | "key" | "model" | "capacity_tier";
                 from?: string;
                 to?: string;
             };
@@ -7892,7 +8536,7 @@ export interface operations {
         parameters: {
             query?: {
                 format?: "csv" | "json";
-                group_by?: "project" | "env" | "key" | "model";
+                group_by?: "project" | "env" | "key" | "model" | "capacity_tier";
                 from?: string;
                 to?: string;
             };

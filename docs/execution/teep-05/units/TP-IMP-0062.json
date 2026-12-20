@@ -105,6 +105,23 @@
       ],
       "approved_by": "Tech Lead",
       "reason": "TP-IMP-0062 HTTP tests plus two intentional expectation updates (410 tombstone; org-scoped OCI JSON payload) following frozen LC-01/FEAT-015 semantics"
+    },
+    {
+      "unit_id": "TP-IMP-0062",
+      "paths": [
+        "web/console/src/api/catalogClient.ts"
+      ],
+      "approved_by": "Tech Lead",
+      "reason": "console client methods for templates/preview/onboard/lifecycle/rotation/consumers/PTU (FEAT-011/014/015/016)"
+    },
+    {
+      "unit_id": "TP-IMP-0062",
+      "paths": [
+        "web/console/src/api/generated.ts",
+        "web/console/src/api/operation-policy.generated.ts"
+      ],
+      "approved_by": "Tech Lead",
+      "reason": "regenerated typed console client + operation policy from updated OpenAPI (generated event)"
     }
   ],
   "migration_refinements": [],

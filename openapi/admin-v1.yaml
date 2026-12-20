@@ -3877,6 +3877,10 @@ paths:
           in: path
           required: true
           schema: { type: string }
+        - name: If-Match
+          in: header
+          required: false
+          schema: { type: string, description: Commitment version ETag for CAS update; omit to create. }
         - $ref: "#/components/parameters/CsrfTokenHeader"
       requestBody:
         required: true

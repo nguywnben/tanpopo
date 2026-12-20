@@ -255,7 +255,9 @@ func connectionAfterTransitionForLifecycle(orgID, connectionID, state string, ve
 }
 
 func (r *Repository) retireConnection(ctx context.Context, params ConnectionLifecycleParams, cur *ProviderConnection) (*ProviderConnection, error) {
-	if cur.State != ConnStateDisabled {
+	// Legacy PATCH-disabled connections store SUSPENDED_BY_ADMIN, which the
+	// API renders as DISABLED; both spellings may retire.
+	if cur.State != ConnStateDisabled && cur.State != ConnStateSuspendedAdmin {
 		return nil, fmt.Errorf("%w: cannot retire connection in state %s (disable first)", ErrInvalidStateTransition, cur.State)
 	}
 	now := r.nowMs()
@@ -277,7 +279,7 @@ func (r *Repository) retireConnection(ctx context.Context, params ConnectionLife
 		if currentVer != params.ExpectedVersion {
 			return fmt.Errorf("%w: connection %q version=%d expected=%d", port.ErrVersionConflict, params.ConnectionID, currentVer, params.ExpectedVersion)
 		}
-		if currentState != ConnStateDisabled {
+		if currentState != ConnStateDisabled && currentState != ConnStateSuspendedAdmin {
 			return fmt.Errorf("%w: cannot retire connection in state %s (disable first)", ErrInvalidStateTransition, currentState)
 		}
 		var routeCount int

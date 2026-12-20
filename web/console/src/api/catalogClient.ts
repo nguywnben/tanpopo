@@ -76,6 +76,71 @@ export async function deleteConnection(id: string, etag: string) {
   if (!result.response.ok) throw apiError(result.response, result.error);
 }
 
+// TP-IMP-0062 (DOM-02 Part 2): setup templates, stateless preview probe,
+// atomic onboarding, LC-01 lifecycle actions, secret rotation + consumers,
+// and PTU capacity commitments.
+
+export async function listProviderTemplates() {
+  const result = await api.GET('/admin/v1/provider-templates');
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data.data;
+}
+
+export async function previewConnectionProbe(payload: components['schemas']['PreviewProbeRequest']) {
+  const result = await api.POST('/admin/v1/connections:preview-probe', {body: payload});
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function onboardConnection(payload: components['schemas']['OnboardConnectionRequest']) {
+  const result = await api.POST('/admin/v1/connections:onboard', {body: payload});
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function connectionLifecycle(id: string, etag: string, payload: components['schemas']['ConnectionLifecycleRequest']) {
+  const result = await api.POST('/admin/v1/connections/{connectionId}/lifecycle', {
+    params: {path: {connectionId: id}, header: {'If-Match': etag}}, body: payload,
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function rotateSecret(credentialId: string, etag: string, payload: components['schemas']['RotateSecretRequest']) {
+  const result = await api.PUT('/admin/v1/secrets/{credentialId}', {
+    params: {path: {credentialId}, header: {'If-Match': etag}}, body: payload,
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function listSecretConsumers(credentialId: string) {
+  const result = await api.GET('/admin/v1/secrets/{credentialId}/consumers', {params: {path: {credentialId}}});
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function getPTUCommitment(deploymentId: string) {
+  const result = await api.GET('/admin/v1/deployments/{deploymentId}/ptu', {params: {path: {deploymentId}}});
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function upsertPTUCommitment(deploymentId: string, etag: string | null, payload: components['schemas']['PTUCommitmentUpsertRequest']) {
+  const result = await api.PUT('/admin/v1/deployments/{deploymentId}/ptu', {
+    params: {path: {deploymentId}, header: etag ? {'If-Match': etag} : undefined}, body: payload,
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function deletePTUCommitment(deploymentId: string, etag: string) {
+  const result = await api.DELETE('/admin/v1/deployments/{deploymentId}/ptu', {
+    params: {path: {deploymentId}, header: {'If-Match': etag}},
+  });
+  if (!result.response.ok) throw apiError(result.response, result.error);
+}
+
 export async function listRoutes() {
   const rows: components['schemas']['RouteResource'][] = [];
   let cursor: string | undefined;
