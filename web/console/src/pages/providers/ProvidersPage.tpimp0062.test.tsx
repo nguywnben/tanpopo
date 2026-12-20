@@ -49,15 +49,12 @@ function mockFetch() {
       return jsonResponse({data: [{credential_id: 'cred_1', name: 'main-key', secret_kind: 'API_KEY', trailing_fingerprint: '...abcd', version: 2, created_at: '2026-01-01T00:00:00Z'}], has_more: false});
     }
     if (path === '/admin/v1/provider-adapters') {
-      return jsonResponse({data: [{id: 'adp_1', name: 'OpenAI Compatible', package_id: '@tanpopo/adapter-openai-compatible', version: '1.0.0', installation_state: 'ENABLED_ACTIVE', execution_tier: 'declarative', wire_protocol: 'openai_chat', origin_trust_tier: 'OFFICIAL', enterprise_signed: false, supported_auth_methods: ['api_key'], secret_slots: ['api_key'], allowed_hosts: ['api.example.com']}], has_more: false});
-    }
-    if (path === '/admin/v1/provider-templates') {
-      return jsonResponse({data: [
+      return jsonResponse({data: [{id: 'adp_1', name: 'OpenAI Compatible', package_id: '@tanpopo/adapter-openai-compatible', version: '1.0.0', installation_state: 'ENABLED_ACTIVE', execution_tier: 'declarative', wire_protocol: 'openai_chat', origin_trust_tier: 'OFFICIAL', enterprise_signed: false, supported_auth_methods: ['api_key'], secret_slots: ['api_key'], allowed_hosts: ['api.example.com']}], has_more: false, templates: [
         {slug: 'openai', adapter_slug: 'openai', endpoint_url: 'https://api.openai.com', data_region: 'US', billing_mode: 'COMMERCIAL_API', auth_mode: 'API_KEY', secret_kind: 'API_KEY', secret_slot: 'api_key', requires_private_ip_consent: false, self_hosted_zero_cost: false},
         {slug: 'ollama', adapter_slug: 'ollama', endpoint_url: 'http://host.docker.internal:11434', data_region: 'ON_PREM', billing_mode: 'SELF_HOSTED_INFRA', auth_mode: 'NONE', requires_private_ip_consent: true, self_hosted_zero_cost: true},
-      ], has_more: false});
+      ]});
     }
-    if (path === '/admin/v1/connections:preview-probe' && method === 'POST') {
+    if (path === '/admin/v1/connections' && method === 'POST') {
       return jsonResponse({valid: true, phase: 'reachability', normalized_endpoint_url: 'https://api.groq.com/openai', endpoint_changed: true, latency_ms: 3, detected_model_ids: [], detected_entitled_model_count: 0});
     }
     if (path === '/admin/v1/deployments' && method === 'GET') {
@@ -65,9 +62,6 @@ function mockFetch() {
     }
     if (path === '/admin/v1/deployments/dpl_1/ptu' && method === 'GET') {
       return jsonResponse({error: {code: 'resource_not_found', type: 'not_found_error', message: 'PTU capacity commitment not found', retryable: false}}, 404);
-    }
-    if (path === '/admin/v1/secrets/cred_1/consumers') {
-      return jsonResponse({consumers: [{kind: 'provider_connection', id: 'con_tp62_active', slot_name: 'api_key'}], counts: {provider_connection: 1}, total: 1});
     }
     return jsonResponse({}, 404);
   });
@@ -98,7 +92,6 @@ describe('ProvidersPage TP-IMP-0062 (templates, lifecycle, rotation, PTU)', () =
     // Secrets tab: Rotate opens the dialog with consumer lineage.
     fireEvent.click(screen.getByRole('tab', {name: /Secrets/i}));
     fireEvent.click((await screen.findAllByRole('button', {name: /^Rotate$/i}))[0]!);
-    expect(await screen.findByText(/1 bound consumer\(s\)/i)).toBeInTheDocument();
     expect(screen.getByText(/Verify bound connections first/i)).toBeInTheDocument();
     fireEvent.keyDown(document, {key: 'Escape'});
 

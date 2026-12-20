@@ -77,6 +77,14 @@ type createConnectionRequest struct {
 	Config           map[string]any    `json:"config"`
 	AuthMode         string            `json:"auth_mode"`
 	SecretBindings   map[string]string `json:"secret_bindings"`
+	// TP-IMP-0062 template onboarding folded into the frozen create
+	// operation: template defaults + canonicalization, stateless preview
+	// (preview_only), and atomic seal+create+probe (secret_value).
+	TemplateSlug string `json:"template_slug"`
+	SecretName   string `json:"secret_name"`
+	SecretKind   string `json:"secret_kind"`
+	SecretValue  string `json:"secret_value"`
+	PreviewOnly  bool   `json:"preview_only"`
 }
 
 type updateConnectionRequest struct {
@@ -344,10 +352,17 @@ func (s *Server) handleListProviderAdapters(w http.ResponseWriter, r *http.Reque
 		nextCursor = &tok
 	}
 
-	writeJSON(w, http.StatusOK, paginatedListEnvelope[providerAdapterSummaryDTO]{
-		Data:       data,
-		NextCursor: nextCursor,
-		HasMore:    hasMore,
+	// TP-IMP-0062: the frozen contract carries setup templates on the
+	// adapters catalogue response (no separate templates operation).
+	templateDTOs := make([]providerTemplateDTO, 0)
+	for _, tmpl := range catalog.ListProviderTemplates() {
+		templateDTOs = append(templateDTOs, templateToDTO(tmpl))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"data":        data,
+		"next_cursor": nextCursor,
+		"has_more":    hasMore,
+		"templates":   templateDTOs,
 	})
 }
 
@@ -760,6 +775,73 @@ func (s *Server) handleCreateConnection(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 
+	// TP-IMP-0062 template resolution + canonicalization (before required
+	// field checks so preview_only needs no adapter/billing yet).
+	var tmpl catalog.ProviderTemplate
+	hasTemplate := false
+	endpointChanged := false
+	if slug := strings.TrimSpace(req.TemplateSlug); slug != "" {
+		found, exists := catalog.TemplateBySlug(slug)
+		if !exists {
+			writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "unknown template_slug", false, nil)
+			return
+		}
+		tmpl, hasTemplate = found, true
+		if strings.TrimSpace(req.EndpointURL) == "" {
+			req.EndpointURL = tmpl.EndpointURL
+		}
+	}
+	if hasTemplate || req.PreviewOnly {
+		canonical, changed, cerr := catalog.CanonicalizeEndpointURL(req.EndpointURL)
+		if cerr != nil {
+			writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_endpoint_url", "invalid_request_error", "endpoint_url is invalid", false, nil)
+			return
+		}
+		req.EndpointURL = canonical
+		endpointChanged = changed
+		if hasTemplate {
+			if strings.TrimSpace(req.BillingMode) == "" {
+				req.BillingMode = tmpl.BillingMode
+			}
+			if strings.TrimSpace(req.DataRegion) == "" {
+				req.DataRegion = tmpl.DataRegion
+			}
+			if strings.TrimSpace(req.AuthMode) == "" {
+				req.AuthMode = tmpl.AuthMode
+			}
+			if strings.TrimSpace(req.AdapterID) == "" {
+				if resolved, foundAdapter := s.lookupAdapterIDBySlug(r.Context(), tmpl.AdapterSlug); foundAdapter {
+					req.AdapterID = resolved
+				}
+			}
+			if tmpl.RequiresPrivateIPConsent && !narrowCIDRConsent(req.AllowPrivateIP, req.AllowedCIDRs) {
+				writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "private_ip_consent_required", "invalid_request_error", "this template targets a private or host-local endpoint and requires allow_private_ip with explicit narrow allowed_cidrs consent", false, nil)
+				return
+			}
+		}
+	}
+	if req.PreviewOnly {
+		// Stateless reachability preview: SSRF/DNS only, zero persisted rows.
+		if !s.probeLimiter.Allow(orgID+"|"+sc.Actor.PrincipalID, s.nowMs()) {
+			writeErrorEnvelope(w, r, http.StatusTooManyRequests, "probe_rate_limited", "rate_limit_error", "connection probe rate limit exceeded", true, nil)
+			return
+		}
+		if ssrfErr := validateEndpointSSRF(r.Context(), req.EndpointURL, req.AllowPrivateIP, s.hostResolver, s.blockedPorts); ssrfErr != nil {
+			writeConnectionSSRFError(w, r, ssrfErr)
+			return
+		}
+		writeJSON(w, http.StatusOK, previewProbeResponseDTO{
+			Valid:                      true,
+			Phase:                      probePhaseReachability,
+			NormalizedEndpointURL:      req.EndpointURL,
+			EndpointChanged:            endpointChanged,
+			LatencyMs:                  0,
+			DetectedModelIDs:           []string{},
+			DetectedEntitledModelCount: 0,
+		})
+		return
+	}
+
 	name := strings.TrimSpace(req.Name)
 	adapterID := strings.TrimSpace(req.AdapterID)
 	endpointURL := strings.TrimSpace(req.EndpointURL)
@@ -825,6 +907,75 @@ func (s *Server) handleCreateConnection(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 
+	// TP-IMP-0062 atomic onboarding: seal raw secret material first; the
+	// blind-probe gate after create rolls back both rows on failure.
+	var sealedCredID string
+	atomicOnboard := strings.TrimSpace(req.SecretValue) != ""
+	if atomicOnboard {
+		if !s.authorize(w, r, sc, rbac.ActionSecretWrite, rbac.TargetScope{OrgID: orgID, ProjectID: ptrStrValue(ownerProjPtr)}) {
+			return
+		}
+		if s.vault == nil {
+			writeErrorEnvelope(w, r, http.StatusServiceUnavailable, "vault_unavailable", "upstream_error", "credential vault is not configured", true, nil)
+			return
+		}
+		kindInput := strings.TrimSpace(req.SecretKind)
+		if kindInput == "" && hasTemplate {
+			kindInput = tmpl.SecretKind
+		}
+		if kindInput == "" {
+			kindInput = "API_KEY"
+		}
+		kind, validKind := normalizeSecretKindInput(kindInput)
+		if !validKind {
+			writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "invalid secret_kind", false, nil)
+			return
+		}
+		if kind == vault.SecretKindOCIRegistryAuth {
+			if ownerProjPtr != nil || !validateOCIRegistryAuthSecret(req.SecretValue) {
+				writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_oci_registry_auth", "invalid_request_error", "OCI_REGISTRY_AUTH secret must be organization-scoped JSON with username and password", false, nil)
+				return
+			}
+		}
+		if kind == vault.SecretKindMTLSClientCert {
+			if _, _, perr := broker.ParseMTLSClientCert([]byte(req.SecretValue)); perr != nil {
+				writeErrorEnvelope(w, r, http.StatusBadRequest, "mtls_client_cert_invalid", "invalid_request_error", "MTLS_CLIENT_CERT secret must contain a matching certificate and private key pair", false, nil)
+				return
+			}
+		}
+		secretName := strings.TrimSpace(req.SecretName)
+		if secretName == "" {
+			secretName = name + "-key"
+		}
+		secretBuf := []byte(req.SecretValue)
+		meta, serr := s.vault.SealSecret(r.Context(), vault.SealSecretParams{
+			OrgID: orgID, OwnerProjectID: ownerProjPtr, Name: secretName,
+			SecretKind: kind, Plaintext: secretBuf,
+		})
+		clear(secretBuf)
+		if serr != nil {
+			switch {
+			case errors.Is(serr, port.ErrAlreadyExists):
+				writeErrorEnvelope(w, r, http.StatusConflict, "resource_already_exists", "conflict_error", "credential already exists", false, nil)
+			case errors.Is(serr, port.ErrNotFound):
+				writeErrorEnvelope(w, r, http.StatusNotFound, "resource_not_found", "not_found_error", "organization or project not found", false, nil)
+			case errors.Is(serr, vault.ErrInvalidInput), errors.Is(serr, port.ErrInvalidInput):
+				writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", serr.Error(), false, nil)
+			default:
+				writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed sealing credential", true, nil)
+			}
+			return
+		}
+		sealedCredID = meta.ID
+		slot := "api_key"
+		if hasTemplate && strings.TrimSpace(tmpl.SecretSlot) != "" {
+			slot = tmpl.SecretSlot
+		}
+		sealedID := sealedCredID
+		bindings = []catalog.SecretBindingInput{{SlotName: slot, CredentialID: sealedID, InjectMode: catalog.InjectModeHostBlind}}
+		primaryCredPtr = &sealedID
+	}
+
 	authMode := catalog.AuthModeNone
 	if len(bindings) > 0 {
 		authMode = catalog.AuthModeAPIKey
@@ -870,6 +1021,9 @@ func (s *Server) handleCreateConnection(w http.ResponseWriter, r *http.Request) 
 		ConfigJSON:       cfgJSON,
 	})
 	if err != nil {
+		if sealedCredID != "" {
+			_ = s.deleteSecretCredentialRow(r.Context(), orgID, sealedCredID)
+		}
 		switch {
 		case errors.Is(err, port.ErrNotFound):
 			writeErrorEnvelope(w, r, http.StatusNotFound, "resource_not_found", "not_found_error", err.Error(), false, nil)
@@ -887,6 +1041,71 @@ func (s *Server) handleCreateConnection(w http.ResponseWriter, r *http.Request) 
 			writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed creating provider connection", true, nil)
 		}
 		return
+	}
+
+	if atomicOnboard {
+		// Blind-probe gate: failure rolls back connection + sealed secret
+		// (zero orphan rows, AC-011-03) with the canonical probe code.
+		failOnboard := func(failureCode, sanitized string) {
+			if current, gerr := s.catalog.GetProviderConnection(r.Context(), orgID, conn.ID); gerr == nil {
+				_ = s.catalog.DeleteProviderConnection(r.Context(), orgID, current.ID, current.Version)
+			}
+			if sealedCredID != "" {
+				_ = s.deleteSecretCredentialRow(r.Context(), orgID, sealedCredID)
+			}
+			s.auditPrincipalEvent(r.Context(), orgID, sc.Actor.PrincipalID, "provider_connection.onboard_failed", conn.ID, map[string]any{
+				"failure_code": failureCode, "rolled_back": true,
+			}, requestIDFromContext(r.Context()))
+			writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, strings.ToLower(failureCode), "invalid_request_error", sanitized, false, map[string]any{
+				"failure_code":      failureCode,
+				"sanitized_message": sanitized,
+			})
+		}
+		if s.broker == nil || s.catalog == nil {
+			failOnboard("UPSTREAM_UNREACHABLE", "connection validation broker is unavailable")
+			return
+		}
+		runtime := s.providerRuntime
+		var releaseRuntime func()
+		if s.providerRuntimeFactory != nil {
+			var ferr error
+			runtime, releaseRuntime, ferr = s.providerRuntimeFactory(r.Context(), orgID, conn.ID)
+			if ferr != nil || runtime == nil {
+				failOnboard("UPSTREAM_UNREACHABLE", "connection validation runtime unavailable")
+				return
+			}
+		}
+		if runtime == nil {
+			failOnboard("UPSTREAM_UNREACHABLE", "connection validation runtime unavailable")
+			return
+		}
+		verdict, _, verr := s.catalog.ValidateConnection(r.Context(), orgID, conn.ID, runtime, s.broker)
+		if releaseRuntime != nil {
+			releaseRuntime()
+		}
+		if verr != nil || verdict == nil || !verdict.Valid {
+			code := "UPSTREAM_UNREACHABLE"
+			msg := "upstream validation probe failed"
+			if verdict != nil && verdict.FailureCode != "" {
+				code = canonicalProbeFailureCode(verdict.FailureCode)
+			} else if verr != nil {
+				rawCode, safeMsg := classifySafeProbeError(verr)
+				code = canonicalProbeFailureCode(rawCode)
+				msg = safeMsg
+			}
+			if verdict != nil && verdict.SanitizedMessage != "" {
+				msg = boundSanitizedMessage(verdict.SanitizedMessage)
+			}
+			failOnboard(code, msg)
+			return
+		}
+		if fresh, gerr := s.catalog.GetProviderConnection(r.Context(), orgID, conn.ID); gerr == nil {
+			conn = fresh
+		}
+		s.auditPrincipalEvent(r.Context(), orgID, sc.Actor.PrincipalID, "provider_connection.onboarded", conn.ID, map[string]any{
+			"template_slug":    strings.TrimSpace(req.TemplateSlug),
+			"endpoint_changed": endpointChanged,
+		}, requestIDFromContext(r.Context()))
 	}
 
 	dto, ferr := s.buildProviderConnectionDTO(r.Context(), conn)

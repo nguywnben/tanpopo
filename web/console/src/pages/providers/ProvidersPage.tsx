@@ -7,14 +7,12 @@ import {
   deleteConnection,
   deletePTUCommitment,
   deleteSecret,
-  getPTUCommitment,
   getProviderAdapter,
   listAllDeployments,
   listAllRoutes,
   listConnections,
   listProviderAdapters,
   listProviderTemplates,
-  listSecretConsumers,
   listSecretMetadata,
   onboardConnection,
   previewConnectionProbe,
@@ -190,6 +188,7 @@ export function ProvidersPage({pathname, projectId, roles}: {pathname: string; p
   const [rotateError, setRotateError] = useState('');
   const [ptuDeployments, setPtuDeployments] = useState<DeploymentRow[]>([]);
   const [ptuDeploymentId, setPtuDeploymentId] = useState('');
+  const [ptuDeploymentVersion, setPtuDeploymentVersion] = useState(0);
   const [ptuCurrent, setPtuCurrent] = useState<PTUCommitment | null>(null);
   const [ptuTpm, setPtuTpm] = useState('');
   const [ptuRpm, setPtuRpm] = useState('');
@@ -299,14 +298,15 @@ export function ProvidersPage({pathname, projectId, roles}: {pathname: string; p
           name: connName.trim(),
           template_slug: templateSlug,
           project_id: projectId || undefined,
-          adapter_id: adapterId || undefined,
+          adapter_id: adapterId ?? '',
           billing_mode: billingMode,
           endpoint_url: endpoint.trim(),
           data_region: region,
           allow_private_ip: allowPrivateIp,
           ...(allowPrivateIp ? {allowed_cidrs: allowedCidrs} : {}),
-          auth_mode: selectedTemplate?.auth_mode as components['schemas']['OnboardConnectionRequest']['auth_mode'],
+          auth_mode: selectedTemplate?.auth_mode as components['schemas']['ProviderConnectionCreateRequest']['auth_mode'],
           secret_value: newCredentialValue,
+          preview_only: false,
         });
         setNewCredentialValue('');
       } else {
@@ -319,6 +319,7 @@ export function ProvidersPage({pathname, projectId, roles}: {pathname: string; p
           data_region: region,
           allow_private_ip: allowPrivateIp,
           ...(allowPrivateIp ? {allowed_cidrs: allowedCidrs} : {}),
+          preview_only: false,
           ...selectedBindings(bindings),
         });
       }
@@ -469,18 +470,12 @@ export function ProvidersPage({pathname, projectId, roles}: {pathname: string; p
     }
   }
 
-  async function openRotate(secret: SecretMetadata) {
+  function openRotate(secret: SecretMetadata) {
     setRotateTarget(secret);
     setRotateValue('');
     setRotateVerify(false);
     setRotateError('');
     setRotateConsumers([]);
-    try {
-      const res = await listSecretConsumers(secret.credential_id);
-      setRotateConsumers(res.consumers ?? []);
-    } catch (cause) {
-      setRotateError(errText(cause, t));
-    }
   }
 
   async function handleRotate(event: FormEvent) {
@@ -497,9 +492,10 @@ export function ProvidersPage({pathname, projectId, roles}: {pathname: string; p
       setSecrets(current => current.map(item => item.credential_id === rotated.credential_id
         ? {...item, version: rotated.version, trailing_fingerprint: rotated.trailing_fingerprint ?? item.trailing_fingerprint}
         : item));
+      setRotateConsumers(rotated.consumers ?? []);
       setRotateTarget(null);
       setRotateValue('');
-      setNotice(t('providers.secretRotated', {name: rotated.name, version: rotated.version}));
+      setNotice(`${t('providers.secretRotated', {name: rotated.name, version: rotated.version})} ${t('providers.rotateConsumers', {count: rotated.consumer_count})}.`);
     } catch (cause) {
       setRotateError(codeAwareErrText(cause, t));
     } finally {
@@ -507,24 +503,22 @@ export function ProvidersPage({pathname, projectId, roles}: {pathname: string; p
     }
   }
 
-  async function loadPTUDeployment(deploymentId: string) {
+  function loadPTUDeployment(deploymentId: string) {
     setPtuDeploymentId(deploymentId);
     setPtuCurrent(null);
     if (!deploymentId) return;
-    try {
-      const current = await getPTUCommitment(deploymentId);
-      setPtuCurrent(current);
-      setPtuTpm(String(current.committed_tpm));
-      setPtuRpm(String(current.committed_rpm));
-      setPtuMicros(String(current.hourly_commitment_micros));
-      setPtuRem(String(current.hourly_commitment_pico_rem));
-      setPtuSoft(String(current.soft_spillover_utilization_pct));
-      setPtuHeadroom(String(current.priority_headroom_pct));
-      setPtuDisallow(current.disallow_payg_spillover);
-    } catch (cause) {
-      const status = (cause as Error & {status?: number}).status;
-      if (status !== 404) setError(errText(cause, t));
-    }
+    const row = ptuDeployments.find(item => item.id === deploymentId);
+    setPtuDeploymentVersion(row?.version ?? 0);
+    const current = row?.ptu ?? null;
+    if (!current) return;
+    setPtuCurrent(current);
+    setPtuTpm(String(current.committed_tpm));
+    setPtuRpm(String(current.committed_rpm));
+    setPtuMicros(String(current.hourly_commitment_micros));
+    setPtuRem(String(current.hourly_commitment_pico_rem));
+    setPtuSoft(String(current.soft_spillover_utilization_pct));
+    setPtuHeadroom(String(current.priority_headroom_pct));
+    setPtuDisallow(current.disallow_payg_spillover);
   }
 
   useEffect(() => {
@@ -533,7 +527,7 @@ export function ProvidersPage({pathname, projectId, roles}: {pathname: string; p
     void listAllDeployments().then(rows => {
       if (cancelled) return;
       setPtuDeployments(rows);
-      if (rows[0]) void loadPTUDeployment(rows[0].id);
+      if (rows[0]) loadPTUDeployment(rows[0].id);
     }).catch(cause => { if (!cancelled) setError(errText(cause, t)); });
     return () => { cancelled = true; };
   }, [tab]);
@@ -544,7 +538,7 @@ export function ProvidersPage({pathname, projectId, roles}: {pathname: string; p
     setBusy(true);
     setError('');
     try {
-      const saved = await upsertPTUCommitment(ptuDeploymentId, ptuCurrent ? `"v${ptuCurrent.version}"` : null, {
+      const savedDeployment = await upsertPTUCommitment(ptuDeploymentId, `"v${ptuDeploymentVersion}"`, {
         committed_tpm: Number.parseInt(ptuTpm || '0', 10),
         committed_rpm: Number.parseInt(ptuRpm || '0', 10),
         hourly_commitment_micros: Number.parseInt(ptuMicros || '0', 10),
@@ -553,7 +547,9 @@ export function ProvidersPage({pathname, projectId, roles}: {pathname: string; p
         priority_headroom_pct: Number.parseInt(ptuHeadroom || '0', 10),
         disallow_payg_spillover: ptuDisallow,
       });
-      setPtuCurrent(saved);
+      setPtuCurrent(savedDeployment.ptu ?? null);
+      setPtuDeploymentVersion(savedDeployment.version);
+      setPtuDeployments(current => current.map(item => item.id === savedDeployment.id ? savedDeployment : item));
       setNotice(t('providers.ptuSaved'));
     } catch (cause) {
       setError(codeAwareErrText(cause, t));
@@ -567,8 +563,10 @@ export function ProvidersPage({pathname, projectId, roles}: {pathname: string; p
     setBusy(true);
     setError('');
     try {
-      await deletePTUCommitment(ptuDeploymentId, `"v${ptuCurrent.version}"`);
+      const savedDeployment = await deletePTUCommitment(ptuDeploymentId, `"v${ptuDeploymentVersion}"`);
       setPtuDeleteOpen(false);
+      setPtuDeploymentVersion(savedDeployment.version);
+      setPtuDeployments(current => current.map(item => item.id === savedDeployment.id ? savedDeployment : item));
       setPtuCurrent(null);
       setNotice(t('providers.ptuDeleted'));
     } catch (cause) {
@@ -894,7 +892,7 @@ export function ProvidersPage({pathname, projectId, roles}: {pathname: string; p
                 render: row =>
                   canManage ? (
                     <span className="tp-row-actions">
-                      <Button variant="secondary" size="sm" disabled={busy} onClick={() => void openRotate(row)}>
+                      <Button variant="secondary" size="sm" disabled={busy} onClick={() => openRotate(row)}>
                         <KeyRound size={13} aria-hidden="true" />
                         <span>{t('providers.rotateAction')}</span>
                       </Button>
@@ -1334,10 +1332,12 @@ export function ProvidersPage({pathname, projectId, roles}: {pathname: string; p
       >
         <form id="tp-rotate-secret-form" className="tp-stack" onSubmit={handleRotate}>
           {rotateError ? <Banner tone="danger">{rotateError}</Banner> : null}
-          <p className="tp-muted">
-            {t('providers.rotateConsumers', {count: rotateConsumers.length})}
-            {rotateConsumers.length > 0 ? ` — ${rotateConsumers.map(c => `${c.kind}:${c.id.slice(-8)}`).join(', ')}` : ''}
-          </p>
+          {rotateConsumers.length > 0 ? (
+            <p className="tp-muted">
+              {t('providers.rotateConsumers', {count: rotateConsumers.length})}
+              {` — ${rotateConsumers.map(c => `${c.kind}:${c.id.slice(-8)}`).join(', ')}`}
+            </p>
+          ) : null}
           <TextField
             label={t('providers.rotateValueLabel')}
             type="password"

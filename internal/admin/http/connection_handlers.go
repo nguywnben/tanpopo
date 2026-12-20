@@ -11,9 +11,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"strings"
-	"time"
 
 	"github.com/nguywnben/tanpopo/internal/iam/rbac"
 	"github.com/nguywnben/tanpopo/internal/pkg/idgen"
@@ -243,37 +241,6 @@ func templateToDTO(tmpl catalog.ProviderTemplate) providerTemplateDTO {
 	}
 }
 
-// handleListProviderTemplates serves the offline curated template registry
-// (FEAT-011 / BR-011-01). Zero database rows involved.
-func (s *Server) handleListProviderTemplates(w http.ResponseWriter, r *http.Request) {
-	sc, ok := s.authenticate(w, r)
-	if !ok {
-		return
-	}
-	orgID, ok := s.resolveTargetOrgID(w, r, sc)
-	if !ok {
-		return
-	}
-	if !s.authorize(w, r, sc, rbac.ActionConnectionRead, rbac.TargetScope{OrgID: orgID}) {
-		return
-	}
-	templates := catalog.ListProviderTemplates()
-	data := make([]providerTemplateDTO, len(templates))
-	for i, tmpl := range templates {
-		data[i] = templateToDTO(tmpl)
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"data": data, "has_more": false})
-}
-
-type previewProbeRequestDTO struct {
-	TemplateSlug   string   `json:"template_slug,omitempty"`
-	AdapterID      string   `json:"adapter_id,omitempty"`
-	EndpointURL    string   `json:"endpoint_url"`
-	DataRegion     string   `json:"data_region,omitempty"`
-	AllowPrivateIP bool     `json:"allow_private_ip,omitempty"`
-	AllowedCIDRs   []string `json:"allowed_cidrs,omitempty"`
-}
-
 type previewProbeResponseDTO struct {
 	Valid                      bool     `json:"valid"`
 	Phase                      string   `json:"phase"`
@@ -302,88 +269,6 @@ func narrowCIDRConsent(allowPrivate bool, cidrs []string) bool {
 	return false
 }
 
-// resolvePreviewTemplate validates the shared preview/onboard preconditions
-// that do not touch the database: canonicalize the endpoint, enforce the
-// template private-IP consent gate, then run SSRF/DNS validation. It writes
-// the error envelope and returns ok=false on failure.
-func (s *Server) resolvePreviewTemplate(w http.ResponseWriter, r *http.Request, templateSlug, rawEndpoint string, allowPrivate bool, cidrs []string) (catalog.ProviderTemplate, string, bool, bool) {
-	var tmpl catalog.ProviderTemplate
-	hasTemplate := false
-	if strings.TrimSpace(templateSlug) != "" {
-		found, exists := catalog.TemplateBySlug(templateSlug)
-		if !exists {
-			writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "unknown template_slug", false, nil)
-			return tmpl, "", false, false
-		}
-		tmpl, hasTemplate = found, true
-	}
-	endpoint := strings.TrimSpace(rawEndpoint)
-	if endpoint == "" && hasTemplate {
-		endpoint = tmpl.EndpointURL
-	}
-	canonical, changed, err := catalog.CanonicalizeEndpointURL(endpoint)
-	if err != nil {
-		writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_endpoint_url", "invalid_request_error", "endpoint_url is invalid", false, nil)
-		return tmpl, "", false, false
-	}
-	if hasTemplate && tmpl.RequiresPrivateIPConsent && !narrowCIDRConsent(allowPrivate, cidrs) {
-		writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "private_ip_consent_required", "invalid_request_error", "this template targets a private or host-local endpoint and requires allow_private_ip with explicit narrow allowed_cidrs consent", false, nil)
-		return tmpl, canonical, changed, false
-	}
-	if ssrfErr := validateEndpointSSRF(r.Context(), canonical, allowPrivate, s.hostResolver, s.blockedPorts); ssrfErr != nil {
-		writeConnectionSSRFError(w, r, ssrfErr)
-		return tmpl, canonical, changed, false
-	}
-	return tmpl, canonical, changed, true
-}
-
-// handlePreviewProbeConnection executes the stateless phase-1 preview
-// (FEAT-011 / BR-011-02): canonicalization + consent + SSRF/DNS in RAM with
-// zero persisted secrets or connections. Credentialed verification happens
-// at the onboard gate (HTTP 422 on failure, frozen probe schema).
-func (s *Server) handlePreviewProbeConnection(w http.ResponseWriter, r *http.Request) {
-	sc, ok := s.authenticate(w, r)
-	if !ok {
-		return
-	}
-	var req previewProbeRequestDTO
-	if !s.decodeJSONAndCheckOrgSpoofing(w, r, sc, &req) {
-		return
-	}
-	orgID, ok := s.resolveTargetOrgID(w, r, sc)
-	if !ok {
-		return
-	}
-	if !s.authorize(w, r, sc, rbac.ActionConnectionWrite, rbac.TargetScope{OrgID: orgID}) {
-		return
-	}
-	if !s.probeLimiter.Allow(orgID+"|"+sc.Actor.PrincipalID, s.nowMs()) {
-		writeErrorEnvelope(w, r, http.StatusTooManyRequests, "probe_rate_limited", "rate_limit_error", "connection probe rate limit exceeded", true, nil)
-		return
-	}
-	started := time.Now()
-	_, canonical, changed, ok := s.resolvePreviewTemplate(w, r, req.TemplateSlug, req.EndpointURL, req.AllowPrivateIP, req.AllowedCIDRs)
-	if !ok {
-		return
-	}
-	latencyMs := time.Since(started).Milliseconds()
-	if latencyMs < 0 {
-		latencyMs = 0
-	}
-	writeJSON(w, http.StatusOK, previewProbeResponseDTO{
-		Valid:                      true,
-		Phase:                      probePhaseReachability,
-		NormalizedEndpointURL:      canonical,
-		EndpointChanged:            changed,
-		LatencyMs:                  latencyMs,
-		DetectedModelIDs:           []string{},
-		DetectedEntitledModelCount: 0,
-	})
-}
-
-// validateOCIRegistryAuthSecret enforces the FEAT-015 OCI_REGISTRY_AUTH
-// payload shape: a JSON object with non-empty string username and password.
-// The secret must additionally be organization-scoped (enforced by callers).
 func validateOCIRegistryAuthSecret(value string) bool {
 	var payload struct {
 		Username string `json:"username"`
@@ -393,25 +278,6 @@ func validateOCIRegistryAuthSecret(value string) bool {
 		return false
 	}
 	return strings.TrimSpace(payload.Username) != "" && payload.Password != ""
-}
-
-type onboardConnectionRequestDTO struct {
-	Name             string            `json:"name"`
-	TemplateSlug     string            `json:"template_slug,omitempty"`
-	ProjectID        *string           `json:"project_id,omitempty"`
-	SharedProjectIDs []string          `json:"shared_project_ids,omitempty"`
-	AdapterID        string            `json:"adapter_id,omitempty"`
-	BillingMode      string            `json:"billing_mode,omitempty"`
-	EndpointURL      string            `json:"endpoint_url"`
-	DataRegion       string            `json:"data_region,omitempty"`
-	AllowPrivateIP   bool              `json:"allow_private_ip,omitempty"`
-	AllowedCIDRs     []string          `json:"allowed_cidrs,omitempty"`
-	AuthMode         string            `json:"auth_mode,omitempty"`
-	Config           map[string]any    `json:"config,omitempty"`
-	SecretName       string            `json:"secret_name,omitempty"`
-	SecretKind       string            `json:"secret_kind,omitempty"`
-	SecretValue      string            `json:"secret_value,omitempty"`
-	SecretBindings   map[string]string `json:"secret_bindings,omitempty"`
 }
 
 // lookupAdapterIDBySlug resolves the first registered provider_adapters row
@@ -459,262 +325,6 @@ func (s *Server) auditPrincipalEvent(ctx context.Context, orgID, principalID, ev
 			MetadataJSON: string(rawMeta),
 		})
 	}
-}
-
-// handleOnboardConnection atomically onboards from a template (FEAT-011 /
-// AC-011-01/03): preview preconditions -> seal secret -> create connection
-// -> full blind probe -> ACTIVE. Any probe failure rolls back both the
-// connection and the freshly sealed secret (zero orphan rows) and returns
-// HTTP 422 with the canonical probe failure code.
-func (s *Server) handleOnboardConnection(w http.ResponseWriter, r *http.Request) {
-	sc, ok := s.authenticate(w, r)
-	if !ok {
-		return
-	}
-	var req onboardConnectionRequestDTO
-	if !s.decodeJSONAndCheckOrgSpoofing(w, r, sc, &req) {
-		return
-	}
-	orgID, ok := s.resolveTargetOrgID(w, r, sc)
-	if !ok {
-		return
-	}
-	var ownerProjPtr *string
-	if req.ProjectID != nil {
-		if trimmed := strings.TrimSpace(*req.ProjectID); trimmed != "" {
-			ownerProjPtr = &trimmed
-		}
-	}
-	authProjID := ptrStrValue(ownerProjPtr)
-	if len(req.SharedProjectIDs) > 0 {
-		authProjID = ""
-	}
-	if !s.authorize(w, r, sc, rbac.ActionConnectionWrite, rbac.TargetScope{OrgID: orgID, ProjectID: authProjID}) {
-		return
-	}
-	if !s.probeLimiter.Allow(orgID+"|"+sc.Actor.PrincipalID, s.nowMs()) {
-		writeErrorEnvelope(w, r, http.StatusTooManyRequests, "probe_rate_limited", "rate_limit_error", "connection probe rate limit exceeded", true, nil)
-		return
-	}
-
-	tmpl, canonical, _, ok := s.resolvePreviewTemplate(w, r, req.TemplateSlug, req.EndpointURL, req.AllowPrivateIP, req.AllowedCIDRs)
-	if !ok {
-		return
-	}
-	hasTemplate := strings.TrimSpace(req.TemplateSlug) != ""
-
-	adapterID := strings.TrimSpace(req.AdapterID)
-	if adapterID == "" && hasTemplate {
-		resolved, found := s.lookupAdapterIDBySlug(r.Context(), tmpl.AdapterSlug)
-		if !found {
-			writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "no registered provider adapter matches template "+tmpl.Slug, false, nil)
-			return
-		}
-		adapterID = resolved
-	}
-	billingMode := strings.TrimSpace(req.BillingMode)
-	if billingMode == "" && hasTemplate {
-		billingMode = tmpl.BillingMode
-	}
-	dataRegion := strings.TrimSpace(req.DataRegion)
-	if dataRegion == "" && hasTemplate {
-		dataRegion = tmpl.DataRegion
-	}
-	authMode := strings.TrimSpace(req.AuthMode)
-	if authMode == "" && hasTemplate {
-		authMode = tmpl.AuthMode
-	}
-
-	// Seal a fresh secret when raw material is supplied (write-only vault);
-	// otherwise fall back to caller-supplied existing bindings.
-	bindings := req.SecretBindings
-	var sealedCredID string
-	if strings.TrimSpace(req.SecretValue) != "" {
-		if !s.authorize(w, r, sc, rbac.ActionSecretWrite, rbac.TargetScope{OrgID: orgID, ProjectID: ptrStrValue(ownerProjPtr)}) {
-			return
-		}
-		if s.vault == nil {
-			writeErrorEnvelope(w, r, http.StatusServiceUnavailable, "vault_unavailable", "upstream_error", "credential vault is not configured", true, nil)
-			return
-		}
-		kindInput := strings.TrimSpace(req.SecretKind)
-		if kindInput == "" && hasTemplate {
-			kindInput = tmpl.SecretKind
-		}
-		if kindInput == "" {
-			kindInput = "API_KEY"
-		}
-		kind, validKind := normalizeSecretKindInput(kindInput)
-		if !validKind {
-			writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "invalid secret_kind", false, nil)
-			return
-		}
-		if kind == vault.SecretKindOCIRegistryAuth {
-			if ownerProjPtr != nil || !validateOCIRegistryAuthSecret(req.SecretValue) {
-				writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_oci_registry_auth", "invalid_request_error", "OCI_REGISTRY_AUTH secret must be organization-scoped JSON with username and password", false, nil)
-				return
-			}
-		}
-		if kind == vault.SecretKindMTLSClientCert {
-			if _, _, perr := broker.ParseMTLSClientCert([]byte(req.SecretValue)); perr != nil {
-				writeErrorEnvelope(w, r, http.StatusBadRequest, "mtls_client_cert_invalid", "invalid_request_error", "MTLS_CLIENT_CERT secret must contain a matching certificate and private key pair", false, nil)
-				return
-			}
-		}
-		secretName := strings.TrimSpace(req.SecretName)
-		if secretName == "" {
-			secretName = strings.TrimSpace(req.Name) + "-key"
-		}
-		secretBuf := []byte(req.SecretValue)
-		meta, serr := s.vault.SealSecret(r.Context(), vault.SealSecretParams{
-			OrgID: orgID, OwnerProjectID: ownerProjPtr, Name: secretName,
-			SecretKind: kind, Plaintext: secretBuf,
-		})
-		clear(secretBuf)
-		if serr != nil {
-			switch {
-			case errors.Is(serr, port.ErrAlreadyExists):
-				writeErrorEnvelope(w, r, http.StatusConflict, "resource_already_exists", "conflict_error", "credential already exists", false, nil)
-			case errors.Is(serr, port.ErrNotFound):
-				writeErrorEnvelope(w, r, http.StatusNotFound, "resource_not_found", "not_found_error", "organization or project not found", false, nil)
-			case errors.Is(serr, vault.ErrInvalidInput), errors.Is(serr, port.ErrInvalidInput):
-				writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", serr.Error(), false, nil)
-			default:
-				writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed sealing credential", true, nil)
-			}
-			return
-		}
-		sealedCredID = meta.ID
-		slot := "api_key"
-		if hasTemplate && strings.TrimSpace(tmpl.SecretSlot) != "" {
-			slot = tmpl.SecretSlot
-		}
-		bindings = map[string]string{slot: sealedCredID}
-	}
-
-	rollbackSealed := func() {
-		if sealedCredID != "" {
-			_ = s.deleteSecretCredentialRow(r.Context(), orgID, sealedCredID)
-		}
-	}
-
-	// Create via the canonical create handler (single validation path).
-	createBody := map[string]any{
-		"name":             strings.TrimSpace(req.Name),
-		"adapter_id":       adapterID,
-		"billing_mode":     billingMode,
-		"endpoint_url":     canonical,
-		"data_region":      dataRegion,
-		"allow_private_ip": req.AllowPrivateIP,
-		"allowed_cidrs":    req.AllowedCIDRs,
-		"secret_bindings":  bindings,
-	}
-	if ownerProjPtr != nil {
-		createBody["project_id"] = *ownerProjPtr
-	}
-	if len(req.SharedProjectIDs) > 0 {
-		createBody["shared_project_ids"] = req.SharedProjectIDs
-	}
-	if authMode != "" {
-		createBody["auth_mode"] = authMode
-	}
-	if len(req.Config) > 0 {
-		createBody["config"] = req.Config
-	}
-	rawCreate, _ := json.Marshal(createBody)
-	rec := httptest.NewRecorder()
-	createReq := r.Clone(r.Context())
-	createReq.Body = io.NopCloser(bytes.NewReader(rawCreate))
-	createReq.ContentLength = int64(len(rawCreate))
-	createReq.Header.Set("Content-Type", "application/json")
-	s.handleCreateConnection(rec, createReq)
-	if rec.Code != http.StatusCreated {
-		rollbackSealed()
-		for k, vals := range rec.Header() {
-			for _, v := range vals {
-				w.Header().Add(k, v)
-			}
-		}
-		w.WriteHeader(rec.Code)
-		_, _ = w.Write(rec.Body.Bytes())
-		return
-	}
-	var created providerConnectionDTO
-	_ = json.Unmarshal(rec.Body.Bytes(), &created)
-
-	// Full blind probe gate: reuse the catalog validation lifecycle.
-	failOnboard := func(failureCode, sanitized string) {
-		if current, gerr := s.catalog.GetProviderConnection(r.Context(), orgID, created.ID); gerr == nil {
-			_ = s.catalog.DeleteProviderConnection(r.Context(), orgID, current.ID, current.Version)
-		}
-		rollbackSealed()
-		s.auditPrincipalEvent(r.Context(), orgID, sc.Actor.PrincipalID, "provider_connection.onboard_failed", created.ID, map[string]any{
-			"failure_code": failureCode, "rolled_back": true,
-		}, requestIDFromContext(r.Context()))
-		writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, strings.ToLower(failureCode), "invalid_request_error", sanitized, false, map[string]any{
-			"failure_code":      failureCode,
-			"sanitized_message": sanitized,
-		})
-	}
-
-	if s.broker == nil || s.catalog == nil {
-		failOnboard("UPSTREAM_UNREACHABLE", "connection validation broker is unavailable")
-		return
-	}
-	runtime := s.providerRuntime
-	var releaseRuntime func()
-	if s.providerRuntimeFactory != nil {
-		var ferr error
-		runtime, releaseRuntime, ferr = s.providerRuntimeFactory(r.Context(), orgID, created.ID)
-		if ferr != nil || runtime == nil {
-			failOnboard("UPSTREAM_UNREACHABLE", "connection validation runtime unavailable")
-			return
-		}
-	}
-	if runtime == nil {
-		failOnboard("UPSTREAM_UNREACHABLE", "connection validation runtime unavailable")
-		return
-	}
-	if releaseRuntime != nil {
-		defer releaseRuntime()
-	}
-	verdict, _, verr := s.catalog.ValidateConnection(r.Context(), orgID, created.ID, runtime, s.broker)
-	if verr != nil || verdict == nil || !verdict.Valid {
-		code := "UPSTREAM_UNREACHABLE"
-		msg := "upstream validation probe failed"
-		if verdict != nil && verdict.FailureCode != "" {
-			code = canonicalProbeFailureCode(verdict.FailureCode)
-		} else if verr != nil {
-			rawCode, safeMsg := classifySafeProbeError(verr)
-			code = canonicalProbeFailureCode(rawCode)
-			msg = safeMsg
-		}
-		if verdict != nil && verdict.SanitizedMessage != "" {
-			msg = boundSanitizedMessage(verdict.SanitizedMessage)
-		}
-		failOnboard(code, msg)
-		return
-	}
-
-	current, gerr := s.catalog.GetProviderConnection(r.Context(), orgID, created.ID)
-	if gerr != nil {
-		failOnboard("UPSTREAM_ERROR", "failed loading onboarded connection")
-		return
-	}
-	dto, ferr := s.buildProviderConnectionDTO(r.Context(), current)
-	if ferr != nil {
-		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed loading onboarded connection", true, nil)
-		return
-	}
-	s.auditPrincipalEvent(r.Context(), orgID, sc.Actor.PrincipalID, "provider_connection.onboarded", dto.ID, map[string]any{
-		"template_slug":    strings.TrimSpace(req.TemplateSlug),
-		"endpoint_changed": canonical != strings.TrimSpace(req.EndpointURL),
-	}, requestIDFromContext(r.Context()))
-	if s.snapshots != nil {
-		_ = s.snapshots.Refresh(r.Context())
-	}
-	w.Header().Set("ETag", FormatETag(dto.Version))
-	writeJSON(w, http.StatusCreated, dto)
 }
 
 type connectionLifecycleRequestDTO struct {
@@ -843,12 +453,6 @@ type secretConsumerDTO struct {
 	ConnectionID *string `json:"connection_id,omitempty"`
 }
 
-type secretConsumersResponseDTO struct {
-	Consumers []secretConsumerDTO `json:"consumers"`
-	Counts    map[string]int      `json:"counts"`
-	Total     int                 `json:"total"`
-}
-
 // listSecretConsumers gathers reverse-dependency lineage for one credential:
 // provider connections (slot bindings + primary), MCP servers, agent
 // endpoints, and webhook subscriptions.
@@ -925,52 +529,6 @@ func (s *Server) listSecretConsumers(ctx context.Context, orgID, credID string) 
 		return nil, err
 	}
 	return consumers, nil
-}
-
-func consumersResponse(consumers []secretConsumerDTO) secretConsumersResponseDTO {
-	counts := map[string]int{}
-	for _, c := range consumers {
-		counts[c.Kind]++
-	}
-	if consumers == nil {
-		consumers = []secretConsumerDTO{}
-	}
-	return secretConsumersResponseDTO{Consumers: consumers, Counts: counts, Total: len(consumers)}
-}
-
-// handleListSecretConsumers returns reverse-dependency lineage (BR-015-02).
-func (s *Server) handleListSecretConsumers(w http.ResponseWriter, r *http.Request) {
-	sc, ok := s.authenticate(w, r)
-	if !ok {
-		return
-	}
-	orgID, ok := s.resolveTargetOrgID(w, r, sc)
-	if !ok {
-		return
-	}
-	credID := strings.TrimSpace(r.PathValue("credentialId"))
-	if credID == "" {
-		writeErrorEnvelope(w, r, http.StatusNotFound, "resource_not_found", "not_found_error", "secret credential not found", false, nil)
-		return
-	}
-	cur, found, err := s.loadSecretMetadataDTO(r, orgID, credID)
-	if err != nil {
-		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed loading secret credential", true, nil)
-		return
-	}
-	if !found {
-		writeErrorEnvelope(w, r, http.StatusNotFound, "resource_not_found", "not_found_error", "secret credential not found", false, nil)
-		return
-	}
-	if !s.authorize(w, r, sc, rbac.ActionSecretReadMeta, rbac.TargetScope{OrgID: orgID, ProjectID: ptrStrValue(cur.ProjectID)}) {
-		return
-	}
-	consumers, err := s.listSecretConsumers(r.Context(), orgID, credID)
-	if err != nil {
-		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed listing secret consumers", true, nil)
-		return
-	}
-	writeJSON(w, http.StatusOK, consumersResponse(consumers))
 }
 
 type rotateSecretRequestDTO struct {
@@ -1241,190 +799,149 @@ func ptuToDTO(c *catalog.PTUCommitment) ptuCommitmentDTO {
 	}
 }
 
-// loadPTUDeploymentScope loads the deployment and authorizes the caller.
-// Write=true requires ModelWrite via the shared deployment-scope helper;
-// reads mirror its scope derivation with ModelRead.
-func (s *Server) loadPTUDeploymentScope(w http.ResponseWriter, r *http.Request, sc *authSessionContext, orgID, depID string, write bool) bool {
-	cur, ownerProj, sharedJSON, err := s.loadDeploymentDTO(r.Context(), orgID, depID)
-	if errors.Is(err, port.ErrNotFound) {
-		writeErrorEnvelope(w, r, http.StatusNotFound, "resource_not_found", "not_found_error", "deployment not found", false, nil)
-		return false
+// attachPTUToDeploymentDTO embeds the deployment PTU commitment when one
+// exists (FEAT-016 modeling rides the frozen deployment representation).
+func (s *Server) attachPTUToDeploymentDTO(ctx context.Context, orgID string, dto *modelDeploymentDTO) {
+	if dto != nil {
+		dto.Ptu = nil
 	}
+	if s.catalog == nil || dto == nil || dto.ID == "" {
+		return
+	}
+	if commitment, err := s.catalog.GetPTUCommitment(ctx, orgID, dto.ID); err == nil {
+		mapped := ptuToDTO(commitment)
+		dto.Ptu = &mapped
+	}
+}
+
+// handleUpdateDeploymentWithPTU wraps the frozen PATCH deployment operation:
+// an optional `ptu` object upserts the FEAT-016 commitment (null deletes it)
+// under the deployment If-Match CAS, then delegates the remaining patch to
+// the canonical deployment handler via a replayed request.
+func (s *Server) handleUpdateDeploymentWithPTU(w http.ResponseWriter, r *http.Request) {
+	rawBody, err := io.ReadAll(r.Body)
 	if err != nil {
+		writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "failed reading request body", false, nil)
+		return
+	}
+	var raw map[string]json.RawMessage
+	if len(bytes.TrimSpace(rawBody)) > 0 {
+		if jerr := json.Unmarshal(rawBody, &raw); jerr != nil {
+			writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "request body must be a JSON object", false, nil)
+			return
+		}
+	}
+	ptuRaw, hasPTU := raw["ptu"]
+	if !hasPTU {
+		s.handleUpdateDeployment(w, replayRequestBody(r, rawBody))
+		return
+	}
+
+	sc, ok := s.authenticate(w, r)
+	if !ok {
+		return
+	}
+	orgID, ok := s.resolveTargetOrgID(w, r, sc)
+	if !ok {
+		return
+	}
+	depID := strings.TrimSpace(r.PathValue("deploymentId"))
+	if depID == "" {
+		writeErrorEnvelope(w, r, http.StatusNotFound, "resource_not_found", "not_found_error", "deployment not found", false, nil)
+		return
+	}
+	if rerr := rbac.HasAnyPermissionInOrg(sc.Actor, orgID, rbac.ActionModelWrite); rerr != nil {
+		s.writeAuthError(w, r, rerr)
+		return
+	}
+	cur, ownerProj, sharedJSON, lerr := s.loadDeploymentDTO(r.Context(), orgID, depID)
+	if errors.Is(lerr, port.ErrNotFound) {
+		writeErrorEnvelope(w, r, http.StatusNotFound, "resource_not_found", "not_found_error", "deployment not found", false, nil)
+		return
+	}
+	if lerr != nil {
 		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed loading deployment", true, nil)
-		return false
+		return
 	}
-	if write {
-		_, ok := s.authorizeDeploymentScope(w, r, sc, orgID, cur, ownerProj, sharedJSON)
-		return ok
+	if _, ok := s.authorizeDeploymentScope(w, r, sc, orgID, cur, ownerProj, sharedJSON); !ok {
+		return
 	}
-	scopeProj := ""
-	if cur.EnvID != "" {
-		pid, found, lerr := s.lookupEnvironmentProject(r.Context(), orgID, cur.EnvID)
-		if lerr != nil {
-			writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed validating deployment environment", true, nil)
-			return false
-		}
-		if found {
-			scopeProj = pid
-		}
+	// Deployment CAS pre-check so a stale If-Match never half-applies PTU.
+	expectedVer, okIF := requireIfMatch(w, r)
+	if !okIF {
+		return
 	}
-	if scopeProj == "" && ownerProj.Valid {
-		scopeProj = ownerProj.String
+	if expectedVer != cur.Version {
+		writeOptimisticConflict(w, r, cur.Version, cur)
+		return
 	}
-	if !s.authorize(w, r, sc, rbac.ActionModelRead, rbac.TargetScope{OrgID: orgID, ProjectID: scopeProj}) {
-		return false
-	}
-	return s.requireActiveOrgAndProject(w, r, orgID, scopeProj)
-}
 
-func (s *Server) writePTUConflict(w http.ResponseWriter, r *http.Request, orgID, depID string) {
-	if current, err := s.catalog.GetPTUCommitment(r.Context(), orgID, depID); err == nil {
-		writeOptimisticConflict(w, r, current.Version, ptuToDTO(current))
-		return
-	}
-	writeErrorEnvelope(w, r, http.StatusConflict, "optimistic_lock_conflict", "conflict_error", "PTU commitment changed; reload before retrying", false, nil)
-}
-
-func (s *Server) handleGetPTUCommitment(w http.ResponseWriter, r *http.Request) {
-	sc, ok := s.authenticate(w, r)
-	if !ok {
-		return
-	}
-	orgID, ok := s.resolveTargetOrgID(w, r, sc)
-	if !ok {
-		return
-	}
-	depID := strings.TrimSpace(r.PathValue("deploymentId"))
-	if depID == "" {
-		writeErrorEnvelope(w, r, http.StatusNotFound, "resource_not_found", "not_found_error", "deployment not found", false, nil)
-		return
-	}
-	if rerr := rbac.HasAnyPermissionInOrg(sc.Actor, orgID, rbac.ActionModelRead); rerr != nil {
-		s.writeAuthError(w, r, rerr)
-		return
-	}
-	if !s.loadPTUDeploymentScope(w, r, sc, orgID, depID, false) {
-		return
-	}
-	commitment, err := s.catalog.GetPTUCommitment(r.Context(), orgID, depID)
-	if err != nil {
-		if errors.Is(err, port.ErrNotFound) {
-			writeErrorEnvelope(w, r, http.StatusNotFound, "resource_not_found", "not_found_error", "PTU capacity commitment not found", false, nil)
+	if string(bytes.TrimSpace(ptuRaw)) == "null" {
+		if existing, gerr := s.catalog.GetPTUCommitment(r.Context(), orgID, depID); gerr == nil {
+			if derr := s.catalog.DeletePTUCommitment(r.Context(), orgID, depID, existing.Version); derr != nil {
+				writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed deleting PTU commitment", true, nil)
+				return
+			}
+			s.auditPrincipalEvent(r.Context(), orgID, sc.Actor.PrincipalID, "ptu_capacity_commitment.deleted", depID, map[string]any{
+				"deployment_id": depID,
+			}, requestIDFromContext(r.Context()))
+		} else if !errors.Is(gerr, port.ErrNotFound) {
+			writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed loading PTU commitment", true, nil)
 			return
 		}
-		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed loading PTU commitment", true, nil)
-		return
-	}
-	dto := ptuToDTO(commitment)
-	w.Header().Set("ETag", FormatETag(dto.Version))
-	writeJSON(w, http.StatusOK, dto)
-}
-
-func (s *Server) handleUpsertPTUCommitment(w http.ResponseWriter, r *http.Request) {
-	sc, ok := s.authenticate(w, r)
-	if !ok {
-		return
-	}
-	var req ptuUpsertRequestDTO
-	if !s.decodeJSONAndCheckOrgSpoofing(w, r, sc, &req) {
-		return
-	}
-	orgID, ok := s.resolveTargetOrgID(w, r, sc)
-	if !ok {
-		return
-	}
-	depID := strings.TrimSpace(r.PathValue("deploymentId"))
-	if depID == "" {
-		writeErrorEnvelope(w, r, http.StatusNotFound, "resource_not_found", "not_found_error", "deployment not found", false, nil)
-		return
-	}
-	if rerr := rbac.HasAnyPermissionInOrg(sc.Actor, orgID, rbac.ActionModelWrite); rerr != nil {
-		s.writeAuthError(w, r, rerr)
-		return
-	}
-	if !s.loadPTUDeploymentScope(w, r, sc, orgID, depID, true) {
-		return
-	}
-	var expectedVer int64
-	if strings.TrimSpace(r.Header.Get("If-Match")) != "" {
-		v, perr := parseIfMatchHeader(r)
-		if perr != nil {
-			writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_if_match", "invalid_request_error", `If-Match header must carry an exact strong ETag such as "v1"`, false, nil)
+	} else {
+		var ptuReq ptuUpsertRequestDTO
+		if jerr := json.Unmarshal(ptuRaw, &ptuReq); jerr != nil {
+			writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "ptu must be an object or null", false, nil)
 			return
 		}
-		expectedVer = v
-	}
-	commitment, err := s.catalog.UpsertPTUCommitment(r.Context(), catalog.UpsertPTUCommitmentParams{
-		OrgID: orgID, DeploymentID: depID, ExpectedVersion: expectedVer,
-		CommittedTPM: req.CommittedTPM, CommittedRPM: req.CommittedRPM,
-		HourlyMicros: req.HourlyCommitmentMicros, HourlyPicoRem: req.HourlyCommitmentPicoRem,
-		SoftSpilloverPct: req.SoftSpilloverPct, PriorityHeadroomPct: req.PriorityHeadroomPct,
-		DisallowPaygSpillover: req.DisallowPaygSpillover,
-	})
-	if err != nil {
-		switch {
-		case errors.Is(err, catalog.ErrInvalidPTUCommitment):
-			writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "invalid_ptu_commitment", "invalid_request_error", err.Error(), false, nil)
-		case errors.Is(err, port.ErrAlreadyExists), errors.Is(err, port.ErrVersionConflict):
-			s.writePTUConflict(w, r, orgID, depID)
-		case errors.Is(err, port.ErrNotFound):
-			writeErrorEnvelope(w, r, http.StatusNotFound, "resource_not_found", "not_found_error", "deployment not found", false, nil)
-		default:
+		params := catalog.UpsertPTUCommitmentParams{
+			OrgID: orgID, DeploymentID: depID,
+			CommittedTPM: ptuReq.CommittedTPM, CommittedRPM: ptuReq.CommittedRPM,
+			HourlyMicros: ptuReq.HourlyCommitmentMicros, HourlyPicoRem: ptuReq.HourlyCommitmentPicoRem,
+			SoftSpilloverPct: ptuReq.SoftSpilloverPct, PriorityHeadroomPct: ptuReq.PriorityHeadroomPct,
+			DisallowPaygSpillover: ptuReq.DisallowPaygSpillover,
+		}
+		if verr := catalog.ValidatePTUCommitmentParams(params); verr != nil {
+			writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "invalid_ptu_commitment", "invalid_request_error", verr.Error(), false, nil)
+			return
+		}
+		if existing, gerr := s.catalog.GetPTUCommitment(r.Context(), orgID, depID); gerr == nil {
+			params.ExpectedVersion = existing.Version
+		} else if !errors.Is(gerr, port.ErrNotFound) {
+			writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed loading PTU commitment", true, nil)
+			return
+		}
+		commitment, uerr := s.catalog.UpsertPTUCommitment(r.Context(), params)
+		if uerr != nil {
+			if errors.Is(uerr, catalog.ErrInvalidPTUCommitment) {
+				writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "invalid_ptu_commitment", "invalid_request_error", uerr.Error(), false, nil)
+				return
+			}
 			writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed storing PTU commitment", true, nil)
+			return
 		}
+		s.auditPrincipalEvent(r.Context(), orgID, sc.Actor.PrincipalID, "ptu_capacity_commitment.upserted", commitment.ID, map[string]any{
+			"deployment_id": depID, "version": commitment.Version,
+		}, requestIDFromContext(r.Context()))
+	}
+
+	delete(raw, "ptu")
+	stripped, merr := json.Marshal(raw)
+	if merr != nil {
+		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed encoding deployment patch", true, nil)
 		return
 	}
-	s.auditPrincipalEvent(r.Context(), orgID, sc.Actor.PrincipalID, "ptu_capacity_commitment.upserted", commitment.ID, map[string]any{
-		"deployment_id": depID, "version": commitment.Version,
-	}, requestIDFromContext(r.Context()))
-	dto := ptuToDTO(commitment)
-	w.Header().Set("ETag", FormatETag(dto.Version))
-	status := http.StatusOK
-	if dto.Version == 1 {
-		status = http.StatusCreated
-	}
-	writeJSON(w, status, dto)
+	s.handleUpdateDeployment(w, replayRequestBody(r, stripped))
 }
 
-func (s *Server) handleDeletePTUCommitment(w http.ResponseWriter, r *http.Request) {
-	sc, ok := s.authenticate(w, r)
-	if !ok {
-		return
+// replayRequestBody clones r with a fresh JSON body reader (delegate replay).
+func replayRequestBody(r *http.Request, body []byte) *http.Request {
+	cloned := r.Clone(r.Context())
+	cloned.Body = io.NopCloser(bytes.NewReader(body))
+	cloned.ContentLength = int64(len(body))
+	cloned.GetBody = func() (io.ReadCloser, error) {
+		return io.NopCloser(bytes.NewReader(body)), nil
 	}
-	orgID, ok := s.resolveTargetOrgID(w, r, sc)
-	if !ok {
-		return
-	}
-	depID := strings.TrimSpace(r.PathValue("deploymentId"))
-	if depID == "" {
-		writeErrorEnvelope(w, r, http.StatusNotFound, "resource_not_found", "not_found_error", "deployment not found", false, nil)
-		return
-	}
-	if rerr := rbac.HasAnyPermissionInOrg(sc.Actor, orgID, rbac.ActionModelWrite); rerr != nil {
-		s.writeAuthError(w, r, rerr)
-		return
-	}
-	if !s.loadPTUDeploymentScope(w, r, sc, orgID, depID, true) {
-		return
-	}
-	expectedVer, ok := requireIfMatch(w, r)
-	if !ok {
-		return
-	}
-	if err := s.catalog.DeletePTUCommitment(r.Context(), orgID, depID, expectedVer); err != nil {
-		switch {
-		case errors.Is(err, port.ErrVersionConflict):
-			s.writePTUConflict(w, r, orgID, depID)
-		case errors.Is(err, port.ErrNotFound):
-			writeErrorEnvelope(w, r, http.StatusNotFound, "resource_not_found", "not_found_error", "PTU capacity commitment not found", false, nil)
-		default:
-			writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed deleting PTU commitment", true, nil)
-		}
-		return
-	}
-	s.auditPrincipalEvent(r.Context(), orgID, sc.Actor.PrincipalID, "ptu_capacity_commitment.deleted", depID, map[string]any{
-		"deployment_id": depID,
-	}, requestIDFromContext(r.Context()))
-	w.WriteHeader(http.StatusNoContent)
+	return cloned
 }

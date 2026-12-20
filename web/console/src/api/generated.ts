@@ -911,40 +911,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/v1/secrets/{credentialId}/consumers": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Reverse-dependency consumers of a vault credential (FEAT-015) */
-        get: operations["listSecretConsumers"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/admin/v1/provider-templates": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Offline curated provider and self-hosted setup templates (FEAT-011) */
-        get: operations["listProviderTemplates"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/admin/v1/connections": {
         parameters: {
             query?: never;
@@ -998,40 +964,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/v1/connections:preview-probe": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Stateless RAM preview (canonicalize + consent + SSRF/DNS, zero persisted rows) (FEAT-011) */
-        post: operations["previewProbeConnection"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/admin/v1/connections:onboard": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Atomic template onboarding sealed then blind-probed to ACTIVE; failure rolls back to zero orphan rows (FEAT-011) */
-        post: operations["onboardConnection"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/admin/v1/connections/{connectionId}/lifecycle": {
         parameters: {
             query?: never;
@@ -1044,25 +976,6 @@ export interface paths {
         /** LC-01 lifecycle action drain, disable, enable, or retire under If-Match (FEAT-014) */
         post: operations["connectionLifecycle"];
         delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/admin/v1/deployments/{deploymentId}/ptu": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Read the PTU capacity commitment for a deployment (FEAT-016) */
-        get: operations["getPTUCommitment"];
-        /** Create or CAS-update the PTU capacity commitment (FEAT-016) */
-        put: operations["upsertPTUCommitment"];
-        post?: never;
-        /** Delete the PTU capacity commitment under If-Match (FEAT-016) */
-        delete: operations["deletePTUCommitment"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2785,6 +2698,22 @@ export interface components {
             secret_bindings?: {
                 [key: string]: string;
             };
+            /** @description TP-IMP-0062 curated setup template (FEAT-011). Fills billing_mode, data_region, auth_mode, and adapter defaults; the endpoint is canonicalized (trailing /v1 stripped) and private-IP consent is enforced for consent-required templates. */
+            template_slug?: string;
+            /** @description Name for the vault credential sealed from secret_value. */
+            secret_name?: string;
+            /** @description Write-only vault kind for secret_value; defaults from the template. */
+            secret_kind?: string;
+            /**
+             * Format: password
+             * @description When present, onboarding is atomic: the value is sealed, the connection created, and a blind probe must pass or both rows roll back (422 canonical probe failure, zero orphan rows).
+             */
+            secret_value?: string;
+            /**
+             * @description Stateless reachability preview (canonicalize + consent + SSRF/DNS, zero persisted rows); responds 200 with PreviewProbeResponse.
+             * @default false
+             */
+            preview_only: boolean;
         };
         ProviderConnection: {
             id: string;
@@ -2838,16 +2767,6 @@ export interface components {
             allowed_cidrs_hint?: string[];
             endpoint_editable?: boolean;
         };
-        PreviewProbeRequest: {
-            template_slug?: string;
-            adapter_id?: string;
-            /** Format: uri */
-            endpoint_url: string;
-            data_region?: components["schemas"]["DataRegion"];
-            /** @default false */
-            allow_private_ip: boolean;
-            allowed_cidrs?: string[];
-        };
         PreviewProbeResponse: {
             valid: boolean;
             /** @enum {string} */
@@ -2860,38 +2779,6 @@ export interface components {
             detected_entitled_model_count: number;
             failure_code?: string | null;
             sanitized_message?: string | null;
-        };
-        OnboardConnectionRequest: {
-            name: string;
-            template_slug?: string;
-            project_id?: string | null;
-            shared_project_ids?: string[];
-            adapter_id?: string;
-            /** @enum {string} */
-            billing_mode?: "COMMERCIAL_API" | "SELF_HOSTED_INFRA";
-            /** Format: uri */
-            endpoint_url: string;
-            data_region?: components["schemas"]["DataRegion"];
-            /** @default false */
-            allow_private_ip: boolean;
-            allowed_cidrs?: string[];
-            /** @enum {string} */
-            auth_mode?: "NONE" | "API_KEY" | "OAUTH2" | "AWS_SIGV4" | "WORKLOAD_IDENTITY" | "MTLS" | "CUSTOM_SIGN";
-            config?: {
-                [key: string]: unknown;
-            };
-            secret_name?: string;
-            /** @description Write-only vault kind for secret_value; defaults from the template. */
-            secret_kind?: string;
-            /**
-             * Format: password
-             * @description Sealed write-only at onboard; never echoed.
-             */
-            secret_value?: string;
-            /** @description Existing credential bindings used when secret_value is omitted. */
-            secret_bindings?: {
-                [key: string]: string;
-            };
         };
         ConnectionLifecycleRequest: {
             /** @enum {string} */
@@ -2923,13 +2810,6 @@ export interface components {
             id: string;
             slot_name?: string | null;
             connection_id?: string | null;
-        };
-        SecretConsumersResponse: {
-            consumers: components["schemas"]["SecretConsumer"][];
-            counts: {
-                [key: string]: number;
-            };
-            total: number;
         };
         RotateSecretResponse: {
             credential_id: string;
@@ -3044,6 +2924,8 @@ export interface components {
             first_byte_timeout_ms: number;
             rate_card: components["schemas"]["RateCardNanoUsd"];
             version: number;
+            /** @description TP-IMP-0062 PTU reserved-capacity commitment when one exists for this deployment (FEAT-016). */
+            ptu?: components["schemas"]["PTUCommitment"];
         };
         MarketplaceCatalogEntry: {
             package_id: string;
@@ -6034,6 +5916,8 @@ export interface operations {
                         data: components["schemas"]["ProviderAdapterSummary"][];
                         next_cursor?: string | null;
                         has_more: boolean;
+                        /** @description TP-IMP-0062 curated setup templates (FEAT-011) carried on the adapters catalogue response. */
+                        templates?: components["schemas"]["ProviderTemplate"][];
                     };
                 };
             };
@@ -6281,60 +6165,6 @@ export interface operations {
             };
         };
     };
-    listSecretConsumers: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                credentialId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Consumer lineage with per-kind counts */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SecretConsumersResponse"];
-                };
-            };
-            /** @description Secret credential not found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
-                };
-            };
-        };
-    };
-    listProviderTemplates: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Curated setup templates with canonical endpoints */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        data: components["schemas"]["ProviderTemplate"][];
-                        has_more: boolean;
-                    };
-                };
-            };
-        };
-    };
     listConnections: {
         parameters: {
             query?: {
@@ -6381,6 +6211,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description Stateless preview verdict (preview_only=true; zero persisted rows) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreviewProbeResponse"];
+                };
+            };
             /** @description Provider Connection created */
             201: {
                 headers: {
@@ -6393,6 +6232,15 @@ export interface operations {
             };
             /** @description 400 ssrf_blocked_private_ip or disallowed host */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description private_ip_consent_required, or atomic onboarding probe failure (AUTH_INVALID_401 family; zero orphan rows) */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6537,79 +6385,6 @@ export interface operations {
             };
         };
     };
-    previewProbeConnection: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
-                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PreviewProbeRequest"];
-            };
-        };
-        responses: {
-            /** @description Reachability verdict with normalized endpoint and visible diff */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PreviewProbeResponse"];
-                };
-            };
-            /** @description private_ip_consent_required */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
-                };
-            };
-        };
-    };
-    onboardConnection: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
-                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["OnboardConnectionRequest"];
-            };
-        };
-        responses: {
-            /** @description Onboarded ACTIVE connection */
-            201: {
-                headers: {
-                    ETag: components["headers"]["ETag"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ProviderConnection"];
-                };
-            };
-            /** @description Credential verification failed at the onboard gate (AUTH_INVALID_401 family); zero orphan rows */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
-                };
-            };
-        };
-    };
     connectionLifecycle: {
         parameters: {
             query?: never;
@@ -6660,140 +6435,6 @@ export interface operations {
             };
             /** @description invalid_state_transition */
             422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
-                };
-            };
-        };
-    };
-    getPTUCommitment: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                deploymentId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description PTU capacity commitment */
-            200: {
-                headers: {
-                    ETag: components["headers"]["ETag"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PTUCommitment"];
-                };
-            };
-            /** @description Deployment or PTU commitment not found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
-                };
-            };
-        };
-    };
-    upsertPTUCommitment: {
-        parameters: {
-            query?: never;
-            header?: {
-                "If-Match"?: string;
-                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
-                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
-            };
-            path: {
-                deploymentId: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PTUCommitmentUpsertRequest"];
-            };
-        };
-        responses: {
-            /** @description PTU commitment updated */
-            200: {
-                headers: {
-                    ETag: components["headers"]["ETag"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PTUCommitment"];
-                };
-            };
-            /** @description PTU commitment created */
-            201: {
-                headers: {
-                    ETag: components["headers"]["ETag"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PTUCommitment"];
-                };
-            };
-            /** @description optimistic_lock_conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
-                };
-            };
-            /** @description invalid_ptu_commitment */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
-                };
-            };
-        };
-    };
-    deletePTUCommitment: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description Optimistic concurrency revision ETag (e.g., '"v3"'). Stale values return 409 optimistic_lock_conflict. */
-                "If-Match": components["parameters"]["IfMatchHeader"];
-                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
-                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
-            };
-            path: {
-                deploymentId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description PTU commitment deleted */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description PTU capacity commitment not found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
-                };
-            };
-            /** @description optimistic_lock_conflict */
-            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -7101,6 +6742,20 @@ export interface operations {
                     idle_chunk_timeout_ms?: number;
                     first_byte_timeout_ms?: number;
                     rate_card?: components["schemas"]["RateCardNanoUsd"];
+                    /** @description TP-IMP-0062 PTU commitment upsert (FEAT-016); null deletes the commitment. Applied under the deployment If-Match CAS; invalid values return 422 invalid_ptu_commitment. */
+                    ptu?: {
+                        committed_tpm?: number;
+                        committed_rpm?: number;
+                        /** @default 0 */
+                        hourly_commitment_micros?: number;
+                        /** @default 0 */
+                        hourly_commitment_pico_rem?: number;
+                        soft_spillover_utilization_pct?: number;
+                        /** @default 10 */
+                        priority_headroom_pct?: number;
+                        /** @default false */
+                        disallow_payg_spillover?: boolean;
+                    } | null;
                 };
             };
         };
@@ -7117,6 +6772,15 @@ export interface operations {
             };
             /** @description optimistic_lock_conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description invalid_ptu_commitment */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

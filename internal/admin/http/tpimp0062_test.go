@@ -44,26 +44,27 @@ func TestTPIMP0062TemplatesAndPreviewProbe(t *testing.T) {
 	u, _ := url.Parse(upstream.URL)
 	_ = seedLocalOpenAIAdapter(t, h, u.Hostname())
 
-	// GET templates: >=16 curated, ollama carries the consent posture.
-	rec := h.doAuthedCookie(t, http.MethodGet, "/admin/v1/provider-templates", ownerCookie, "", "", nil)
+	// Templates ride the adapters catalogue (frozen contract): >=16 curated,
+	// ollama carries the consent posture.
+	rec := h.doAuthedCookie(t, http.MethodGet, "/admin/v1/provider-adapters", ownerCookie, "", "", nil)
 	if rec.Code != http.StatusOK {
-		t.Fatalf("GET templates status=%d body=%s", rec.Code, rec.Body.String())
+		t.Fatalf("GET adapters status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	var list struct {
-		Data []struct {
+		Templates []struct {
 			Slug                     string `json:"slug"`
 			AdapterSlug              string `json:"adapter_slug"`
 			EndpointURL              string `json:"endpoint_url"`
 			RequiresPrivateIPConsent bool   `json:"requires_private_ip_consent"`
 			SelfHostedZeroCost       bool   `json:"self_hosted_zero_cost"`
-		} `json:"data"`
+		} `json:"templates"`
 	}
 	mustDecodeJSON(t, rec.Body.Bytes(), &list)
-	if len(list.Data) < 16 {
-		t.Fatalf("expected >=16 templates, got %d", len(list.Data))
+	if len(list.Templates) < 16 {
+		t.Fatalf("expected >=16 templates, got %d", len(list.Templates))
 	}
 	foundOllama := false
-	for _, tmpl := range list.Data {
+	for _, tmpl := range list.Templates {
 		if tmpl.Slug == "ollama" {
 			foundOllama = true
 			if !tmpl.RequiresPrivateIPConsent || !tmpl.SelfHostedZeroCost {
@@ -75,33 +76,31 @@ func TestTPIMP0062TemplatesAndPreviewProbe(t *testing.T) {
 		t.Fatal("ollama template missing")
 	}
 
-	// AC-011-01 (preview limb): groq URL canonicalizes with a visible diff.
-	recPrev := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/connections:preview-probe", ownerCookie, boot.CSRFToken, "", map[string]any{
-		"template_slug": "groq",
-		"endpoint_url":  upstream.URL + "/openai/v1/",
+	// AC-011-01 (preview limb): preview_only create canonicalizes with a
+	// visible diff and persists nothing.
+	recPrev := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/connections", ownerCookie, boot.CSRFToken, "", map[string]any{
+		"preview_only":     true,
+		"template_slug":    "groq",
+		"endpoint_url":     upstream.URL + "/openai/v1/",
+		"allow_private_ip": true,
+		"allowed_cidrs":    []string{"127.0.0.1/32"},
 	})
-	// groq host is remote; hermetic DNS may fail closed with an SSRF-class
-	// error instead of a verdict. Accept either a verdict carrying the
-	// normalized URL, or a 400-class SSRF envelope — never a 201/500.
-	if recPrev.Code == http.StatusOK {
-		var verdict previewProbeResponseDTO
-		mustDecodeJSON(t, recPrev.Body.Bytes(), &verdict)
-		if verdict.NormalizedEndpointURL != upstream.URL+"/openai" && !strings.HasSuffix(verdict.NormalizedEndpointURL, "/openai") {
-			t.Fatalf("normalized url = %q, want .../openai", verdict.NormalizedEndpointURL)
-		}
-		if !verdict.EndpointChanged {
-			t.Fatalf("expected endpoint_changed=true, got %+v", verdict)
-		}
-	} else if recPrev.Code == http.StatusBadRequest {
-		// Host resolution of api.groq.com is environment-dependent; the
-		// canonicalization unit tests pin the diff itself.
-	} else {
-		t.Fatalf("preview-probe status=%d body=%s", recPrev.Code, recPrev.Body.String())
+	if recPrev.Code != http.StatusOK {
+		t.Fatalf("preview status=%d body=%s", recPrev.Code, recPrev.Body.String())
+	}
+	var verdict previewProbeResponseDTO
+	mustDecodeJSON(t, recPrev.Body.Bytes(), &verdict)
+	if verdict.NormalizedEndpointURL != upstream.URL+"/openai" {
+		t.Fatalf("normalized url = %q, want %q", verdict.NormalizedEndpointURL, upstream.URL+"/openai")
+	}
+	if !verdict.EndpointChanged {
+		t.Fatalf("expected endpoint_changed=true, got %+v", verdict)
 	}
 
 	// AC-011-02: ollama docker template without explicit narrow CIDR
 	// consent -> 422 private_ip_consent_required (before any DNS work).
-	recConsent := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/connections:preview-probe", ownerCookie, boot.CSRFToken, "", map[string]any{
+	recConsent := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/connections", ownerCookie, boot.CSRFToken, "", map[string]any{
+		"preview_only":  true,
 		"template_slug": "ollama",
 		"endpoint_url":  "http://host.docker.internal:11434",
 	})
@@ -110,7 +109,8 @@ func TestTPIMP0062TemplatesAndPreviewProbe(t *testing.T) {
 	}
 
 	// With consent + narrow CIDR the same template previews valid.
-	recOK := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/connections:preview-probe", ownerCookie, boot.CSRFToken, "", map[string]any{
+	recOK := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/connections", ownerCookie, boot.CSRFToken, "", map[string]any{
+		"preview_only":     true,
 		"template_slug":    "ollama",
 		"endpoint_url":     upstream.URL,
 		"allow_private_ip": true,
@@ -132,7 +132,7 @@ func TestTPIMP0062TemplatesAndPreviewProbe(t *testing.T) {
 	}
 	mustDecodeJSON(t, recConns.Body.Bytes(), &connList)
 	if len(connList.Data) != 0 {
-		t.Fatalf("preview-probe must persist nothing, found %d connections", len(connList.Data))
+		t.Fatalf("preview must persist nothing, found %d connections", len(connList.Data))
 	}
 }
 
@@ -145,9 +145,9 @@ func TestTPIMP0062OnboardAtomicAndRollback(t *testing.T) {
 	gu, _ := url.Parse(good.URL)
 	_ = seedLocalOpenAIAdapter(t, h, gu.Hostname())
 
-	// AC-011-01: onboard seals the secret, creates the connection and the
-	// blind probe activates it.
-	rec := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/connections:onboard", ownerCookie, boot.CSRFToken, "", map[string]any{
+	// AC-011-01: atomic onboard (secret_value on create) seals the secret,
+	// creates the connection and the blind probe activates it.
+	rec := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/connections", ownerCookie, boot.CSRFToken, "", map[string]any{
 		"name":             "onboarded",
 		"template_slug":    "openai",
 		"endpoint_url":     good.URL + "/v1",
@@ -181,7 +181,7 @@ func TestTPIMP0062OnboardRollbackOn401(t *testing.T) {
 	_ = seedLocalOpenAIAdapter(t, h, bu.Hostname())
 
 	// AC-011-03: dry-run 401 -> 422 AUTH_INVALID_401, zero orphan rows.
-	rec := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/connections:onboard", ownerCookie, boot.CSRFToken, "", map[string]any{
+	rec := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/connections", ownerCookie, boot.CSRFToken, "", map[string]any{
 		"name":             "onboard-bad",
 		"template_slug":    "openai",
 		"endpoint_url":     bad.URL,
@@ -339,15 +339,6 @@ func TestTPIMP0062SecretRotationVerifyAndConsumers(t *testing.T) {
 		t.Fatalf("probe invalid: %+v body=%s", verdict, recTest.Body.String())
 	}
 
-	// Consumers lineage names the bound connection.
-	recCons := h.doAuthedCookie(t, http.MethodGet, "/admin/v1/secrets/"+secret.CredentialID+"/consumers", ownerCookie, "", "", nil)
-	if recCons.Code != http.StatusOK {
-		t.Fatalf("consumers status=%d body=%s", recCons.Code, recCons.Body.String())
-	}
-	if !strings.Contains(recCons.Body.String(), conn.ID) || !strings.Contains(recCons.Body.String(), "provider_connection") {
-		t.Fatalf("consumers missing bound connection: %s", recCons.Body.String())
-	}
-
 	// AC-015-02: typoed candidate with verify_bound_connections aborts
 	// AUTH_INVALID_401 and the stored version stays put.
 	recBad := h.doAuthedCookie(t, http.MethodPut, "/admin/v1/secrets/"+secret.CredentialID, ownerCookie, boot.CSRFToken, FormatETag(secret.Version), map[string]any{
@@ -377,7 +368,8 @@ func TestTPIMP0062SecretRotationVerifyAndConsumers(t *testing.T) {
 	}
 	var rotated struct {
 		secretMetadataDTO
-		ConsumerCount int `json:"consumer_count"`
+		Consumers     []secretConsumerDTO `json:"consumers"`
+		ConsumerCount int                 `json:"consumer_count"`
 	}
 	mustDecodeJSON(t, recGood.Body.Bytes(), &rotated)
 	if rotated.Version != secret.Version+1 {
@@ -388,6 +380,15 @@ func TestTPIMP0062SecretRotationVerifyAndConsumers(t *testing.T) {
 	}
 	if rotated.ConsumerCount < 1 {
 		t.Fatalf("expected consumer_count>=1, got %+v", rotated)
+	}
+	foundConsumer := false
+	for _, consumer := range rotated.Consumers {
+		if consumer.Kind == "provider_connection" && consumer.ID == conn.ID {
+			foundConsumer = true
+		}
+	}
+	if !foundConsumer {
+		t.Fatalf("rotate response consumers missing bound connection: %+v", rotated.Consumers)
 	}
 
 	// Stale If-Match conflicts.
@@ -487,50 +488,50 @@ func TestTPIMP0062OCIValidationAndPTUEndpoints(t *testing.T) {
 		t.Fatalf("delete-guarded connection status=%d body=%s", recDelConn.Code, recDelConn.Body.String())
 	}
 
-	// PTU upsert/get/update/delete lifecycle.
-	ptuPath := "/admin/v1/deployments/" + dep.ID + "/ptu"
-	recPTU := h.doAuthedCookie(t, http.MethodPut, ptuPath, ownerCookie, boot.CSRFToken, "", map[string]any{
+	// PTU upsert/read/update/delete rides PATCH deployment (FEAT-016).
+	depPath := "/admin/v1/deployments/" + dep.ID
+	patchPTU := func(etag string, ptu any) *httptest.ResponseRecorder {
+		return h.doAuthedCookie(t, http.MethodPatch, depPath, ownerCookie, boot.CSRFToken, etag, map[string]any{"ptu": ptu})
+	}
+	recPTU := patchPTU(FormatETag(dep.Version), map[string]any{
 		"committed_tpm": 100000, "committed_rpm": 10000,
 		"hourly_commitment_micros": 2500, "hourly_commitment_pico_rem": 123456,
 		"soft_spillover_utilization_pct": 90, "priority_headroom_pct": 10,
 	})
-	if recPTU.Code != http.StatusOK && recPTU.Code != http.StatusCreated {
+	if recPTU.Code != http.StatusOK {
 		t.Fatalf("PTU create status=%d body=%s", recPTU.Code, recPTU.Body.String())
 	}
-	var ptu ptuCommitmentDTO
-	mustDecodeJSON(t, recPTU.Body.Bytes(), &ptu)
-	if ptu.Version != 1 || ptu.CommittedTPM != 100000 || ptu.HourlyCommitmentPicos != "2500123456" {
-		t.Fatalf("PTU created = %+v body=%s", ptu, recPTU.Body.String())
+	mustDecodeJSON(t, recPTU.Body.Bytes(), &dep)
+	if dep.Ptu == nil || dep.Ptu.Version != 1 || dep.Ptu.CommittedTPM != 100000 || dep.Ptu.HourlyCommitmentPicos != "2500123456" {
+		t.Fatalf("PTU created = %+v body=%s", dep.Ptu, recPTU.Body.String())
 	}
-	recPTUGet := h.doAuthedCookie(t, http.MethodGet, ptuPath, ownerCookie, "", "", nil)
-	if recPTUGet.Code != http.StatusOK {
-		t.Fatalf("PTU get status=%d body=%s", recPTUGet.Code, recPTUGet.Body.String())
-	}
-	// Invalid commitment -> 422 invalid_ptu_commitment.
-	recPTUBad := h.doAuthedCookie(t, http.MethodPut, ptuPath, ownerCookie, boot.CSRFToken, FormatETag(ptu.Version), map[string]any{
+	// Invalid commitment -> 422 invalid_ptu_commitment (no partial writes).
+	recPTUBad := patchPTU(FormatETag(dep.Version), map[string]any{
 		"committed_tpm": 1000, "soft_spillover_utilization_pct": 0,
 	})
 	if recPTUBad.Code != http.StatusUnprocessableEntity || !strings.Contains(recPTUBad.Body.String(), "invalid_ptu_commitment") {
 		t.Fatalf("PTU invalid status=%d body=%s", recPTUBad.Code, recPTUBad.Body.String())
 	}
-	// CAS update + stale conflict.
-	recPTUUpd := h.doAuthedCookie(t, http.MethodPut, ptuPath, ownerCookie, boot.CSRFToken, FormatETag(ptu.Version), map[string]any{
+	// CAS update via the fresh deployment version.
+	recPTUUpd := patchPTU(FormatETag(dep.Version), map[string]any{
 		"committed_tpm": 150000, "committed_rpm": 12000,
 		"soft_spillover_utilization_pct": 85, "disallow_payg_spillover": true,
 	})
 	if recPTUUpd.Code != http.StatusOK {
 		t.Fatalf("PTU update status=%d body=%s", recPTUUpd.Code, recPTUUpd.Body.String())
 	}
-	mustDecodeJSON(t, recPTUUpd.Body.Bytes(), &ptu)
-	if ptu.Version != 2 || !ptu.DisallowPaygSpillover {
-		t.Fatalf("PTU updated = %+v", ptu)
+	mustDecodeJSON(t, recPTUUpd.Body.Bytes(), &dep)
+	if dep.Ptu == nil || dep.Ptu.Version != 2 || !dep.Ptu.DisallowPaygSpillover {
+		t.Fatalf("PTU updated = %+v", dep.Ptu)
 	}
-	recPTUDel := h.doAuthedCookie(t, http.MethodDelete, ptuPath, ownerCookie, boot.CSRFToken, FormatETag(ptu.Version), nil)
-	if recPTUDel.Code != http.StatusNoContent {
+	// ptu:null deletes the commitment; the deployment then carries none.
+	recPTUDel := patchPTU(FormatETag(dep.Version), nil)
+	if recPTUDel.Code != http.StatusOK {
 		t.Fatalf("PTU delete status=%d body=%s", recPTUDel.Code, recPTUDel.Body.String())
 	}
-	recPTU404 := h.doAuthedCookie(t, http.MethodGet, ptuPath, ownerCookie, "", "", nil)
-	if recPTU404.Code != http.StatusNotFound {
-		t.Fatalf("PTU get-after-delete status=%d body=%s", recPTU404.Code, recPTU404.Body.String())
+	dep.Ptu = nil // fresh decode: absent ptu must not retain the prior value
+	mustDecodeJSON(t, recPTUDel.Body.Bytes(), &dep)
+	if dep.Ptu != nil {
+		t.Fatalf("PTU must be absent after delete, got %+v", dep.Ptu)
 	}
 }

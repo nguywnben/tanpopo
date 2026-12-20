@@ -76,26 +76,43 @@ export async function deleteConnection(id: string, etag: string) {
   if (!result.response.ok) throw apiError(result.response, result.error);
 }
 
-// TP-IMP-0062 (DOM-02 Part 2): setup templates, stateless preview probe,
-// atomic onboarding, LC-01 lifecycle actions, secret rotation + consumers,
-// and PTU capacity commitments.
+// TP-IMP-0062 (DOM-02 Part 2): setup templates ride the adapters catalogue;
+// preview/atomic onboarding ride connection creation; PTU rides PATCH
+// deployment — all frozen-contract operations.
 
 export async function listProviderTemplates() {
-  const result = await api.GET('/admin/v1/provider-templates');
+  const result = await api.GET('/admin/v1/provider-adapters');
   if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
-  return result.data.data;
+  return result.data.templates ?? [];
 }
 
-export async function previewConnectionProbe(payload: components['schemas']['PreviewProbeRequest']) {
-  const result = await api.POST('/admin/v1/connections:preview-probe', {body: payload});
+export async function previewConnectionProbe(payload: {
+  template_slug?: string;
+  endpoint_url: string;
+  allow_private_ip?: boolean;
+  allowed_cidrs?: string[];
+}) {
+  const result = await api.POST('/admin/v1/connections', {
+    body: {
+      name: 'preview',
+      adapter_id: '',
+      billing_mode: 'COMMERCIAL_API',
+      endpoint_url: payload.endpoint_url,
+      data_region: 'US',
+      template_slug: payload.template_slug,
+      allow_private_ip: payload.allow_private_ip ?? false,
+      allowed_cidrs: payload.allowed_cidrs,
+      preview_only: true,
+    },
+  });
   if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
-  return result.data;
+  return result.data as components['schemas']['PreviewProbeResponse'];
 }
 
-export async function onboardConnection(payload: components['schemas']['OnboardConnectionRequest']) {
-  const result = await api.POST('/admin/v1/connections:onboard', {body: payload});
+export async function onboardConnection(payload: components['schemas']['ProviderConnectionCreateRequest']) {
+  const result = await api.POST('/admin/v1/connections', {body: payload});
   if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
-  return result.data;
+  return result.data as components['schemas']['ProviderConnection'];
 }
 
 export async function connectionLifecycle(id: string, etag: string, payload: components['schemas']['ConnectionLifecycleRequest']) {
@@ -114,31 +131,24 @@ export async function rotateSecret(credentialId: string, etag: string, payload: 
   return result.data;
 }
 
-export async function listSecretConsumers(credentialId: string) {
-  const result = await api.GET('/admin/v1/secrets/{credentialId}/consumers', {params: {path: {credentialId}}});
-  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
-  return result.data;
-}
+// PTU commitments ride PATCH /deployments/{id} ({ptu} upsert, ptu:null
+// delete) under the deployment If-Match CAS; reads embed on the deployment.
+export type PTUUpsertPayload = components['schemas']['PTUCommitmentUpsertRequest'];
 
-export async function getPTUCommitment(deploymentId: string) {
-  const result = await api.GET('/admin/v1/deployments/{deploymentId}/ptu', {params: {path: {deploymentId}}});
-  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
-  return result.data;
-}
-
-export async function upsertPTUCommitment(deploymentId: string, etag: string | null, payload: components['schemas']['PTUCommitmentUpsertRequest']) {
-  const result = await api.PUT('/admin/v1/deployments/{deploymentId}/ptu', {
-    params: {path: {deploymentId}, header: etag ? {'If-Match': etag} : undefined}, body: payload,
+export async function upsertPTUCommitment(deploymentId: string, etag: string, payload: PTUUpsertPayload) {
+  const result = await api.PATCH('/admin/v1/deployments/{deploymentId}', {
+    params: {path: {deploymentId}, header: {'If-Match': etag}}, body: {ptu: payload},
   });
   if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
   return result.data;
 }
 
 export async function deletePTUCommitment(deploymentId: string, etag: string) {
-  const result = await api.DELETE('/admin/v1/deployments/{deploymentId}/ptu', {
-    params: {path: {deploymentId}, header: {'If-Match': etag}},
+  const result = await api.PATCH('/admin/v1/deployments/{deploymentId}', {
+    params: {path: {deploymentId}, header: {'If-Match': etag}}, body: {ptu: null},
   });
-  if (!result.response.ok) throw apiError(result.response, result.error);
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
 }
 
 export async function listRoutes() {

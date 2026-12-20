@@ -288,14 +288,6 @@ export const operationPolicy = {
     "csrf": true,
     "ifMatch": true
   },
-  "GET /admin/v1/secrets/{credentialId}/consumers": {
-    "csrf": false,
-    "ifMatch": false
-  },
-  "GET /admin/v1/provider-templates": {
-    "csrf": false,
-    "ifMatch": false
-  },
   "GET /admin/v1/connections": {
     "csrf": false,
     "ifMatch": false
@@ -316,27 +308,7 @@ export const operationPolicy = {
     "csrf": true,
     "ifMatch": false
   },
-  "POST /admin/v1/connections:preview-probe": {
-    "csrf": true,
-    "ifMatch": false
-  },
-  "POST /admin/v1/connections:onboard": {
-    "csrf": true,
-    "ifMatch": false
-  },
   "POST /admin/v1/connections/{connectionId}/lifecycle": {
-    "csrf": true,
-    "ifMatch": true
-  },
-  "GET /admin/v1/deployments/{deploymentId}/ptu": {
-    "csrf": false,
-    "ifMatch": false
-  },
-  "PUT /admin/v1/deployments/{deploymentId}/ptu": {
-    "csrf": true,
-    "ifMatch": true
-  },
-  "DELETE /admin/v1/deployments/{deploymentId}/ptu": {
     "csrf": true,
     "ifMatch": true
   },
