@@ -458,6 +458,36 @@
       "verdict_sha256": "26f0acac70459e1692b8a25542b6b91db77a91afb3cb3d652875aad364ae7328",
       "read_only_attestation": true,
       "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-CI170-AMEND-CR",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "verdict": "APPROVE",
+      "reviewed_sha": "aa2ee71c16237987a023b7aece0145758076ee2f",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-170",
+      "multica_comment_id": "01a29497-5304-7dfd-911e-f4e8c3596ecf",
+      "verdict_sha256": "4edf88fb44b049dd8350a533be9a572d6fa0c31150a469c23e868943df4dc17b",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-CI170-AMEND-SA",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "verdict": "APPROVE",
+      "reviewed_sha": "aa2ee71c16237987a023b7aece0145758076ee2f",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-170",
+      "multica_comment_id": "01a29490-1314-7e42-be07-ab576a09fcfa",
+      "verdict_sha256": "0a6f07454f1ff503a11ab4271637b8f1bb3191f260c8c71cdda84cdd98141459",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
     }
   ],
   "program_findings": [
@@ -579,6 +609,13 @@
       "code_reviewer_review_id": "REV-TPIMP0062-F2AMEND-CR",
       "security_auditor_review_id": "REV-TPIMP0062-F2AMEND-SA",
       "reason": "TP-IMP-0062 post-acceptance sync-merge checkpoints union (PAND-100, Tech Lead ruling bundled in PR #72): b42dbae1 adds a narrow exception to _audit_merge_commit's post-acceptance clean-sync check: when git merge-tree exits non-zero, accept iff the conflicted-path set is exactly {program-checkpoints.json}, every other path byte-equals the merge-tree result (mode+OID), each append-only checkpoints array (program_reviews by review_id, validator_amendments by amendment_id, program_findings by finding_id) equals the exact union of both parents' entries (deep-equal per ID, no duplicates, gaps, inventions, or modifications), and every other top-level key follows its per-key 3-way result against the single enforced merge base. Clean merges (merge-tree exit 0) unchanged; no other validator behavior changes. Required because the PAND-170 Stage 2 timeout landing (7dca5458) appended CI-DEC106-STAGE2-TIMEOUT-150 entries to the same checkpoints tails as this slice's TPIMP0062-FIXTURE-NORMALIZER-TIER record, so the develop sync merge conflicts only on program-checkpoints.json and no manual resolution could ever equal the conflict-marker merge-tree under the prior rule (precedent syncs 365bd846/53655190 were clean auto-merges). Six fixture tests: union resolution passes with zero findings; dropped, invented, modified, and duplicate-ID entries and other-path conflicts still fail EVIL-MERGE. Suites 44 OK before, 50 OK after (42 active-implementation + 8 historical); real-tree post-commit pre-record findings exactly UNATTRIBUTED-COMMIT and VALIDATOR-LOCK for b42dbae1, resolved by this record. Dual-approved by Code Reviewer APPROVE 01a29523-a244-7f18-9062-23efd0750899 and Security Auditor APPROVE 01a29523-0141-7324-aaca-634cb8e391a8 bound to b42dbae1, with QA PASS 01a29523-7349-74a5-9728-ff03a5c1205c. Terminal 6/6 on the final recorded head is the merge gate."
+    },
+    {
+      "amendment_id": "CI-DEC106-STAGE2-TIMEOUT-150",
+      "commit_sha": "aa2ee71c16237987a023b7aece0145758076ee2f",
+      "code_reviewer_review_id": "REV-CI170-AMEND-CR",
+      "security_auditor_review_id": "REV-CI170-AMEND-SA",
+      "reason": "DEC-106 Stage 2 timeout raise (PAND-170, Tech Lead ruling 01a2948d-bb91-7966-a7dd-4e685e8da0c3 re-sequencing ahead of TP-IMP-0062 after PR #72 run 50628902689 Stage 2 cancelled at 90m16s with no test failure; successful Stage 2 range 73-85m). aa2ee71c raises only the Stage 2 job timeout-minutes 90->150 in ci.yml (1 insertion/1 deletion); all six required check names byte-identical, zero tests skipped/altered, coverage floors 90.0/85.0, fetch-depth: 0, pinned actions and permissions unchanged. No validator source or _ci_checks pin affected (local --allow-in-flight 0 pre-commit; sole post-commit finding UNATTRIBUTED-COMMIT aa2ee71c resolved by this record). Dual-approved by Code Reviewer APPROVE 01a29497-5304-7dfd-911e-f4e8c3596ecf and Security Auditor APPROVE 01a29490-1314-7e42-be07-ab576a09fcfa bound to aa2ee71c. Terminal 6/6 on the final recorded head is the merge gate; green on the develop push after merge is acceptance proof. PR #72 then advances onto the new develop under the 150m cap."
     }
   ]
 }

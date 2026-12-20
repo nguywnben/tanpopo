@@ -564,7 +564,7 @@ jobs:
     name: Stage 2 — Dual-DB PostgreSQL 16+ & CT-32 Parity
     runs-on: ubuntu-24.04
     needs: [stage0-contract-floor-supply-chain]
-    timeout-minutes: 90
+    timeout-minutes: 150
     services:
       postgres-teep04:
         image: postgres:16-alpine
