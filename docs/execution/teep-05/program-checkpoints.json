@@ -398,6 +398,36 @@
       "verdict_sha256": "6ee0fc38beaa6fb098e46c2c6abfc997ead46db441f112d76545537031bd9bf7",
       "read_only_attestation": true,
       "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-CI170-AMEND-CR",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "verdict": "APPROVE",
+      "reviewed_sha": "aa2ee71c16237987a023b7aece0145758076ee2f",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-170",
+      "multica_comment_id": "01a29497-5304-7dfd-911e-f4e8c3596ecf",
+      "verdict_sha256": "4edf88fb44b049dd8350a533be9a572d6fa0c31150a469c23e868943df4dc17b",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-CI170-AMEND-SA",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "verdict": "APPROVE",
+      "reviewed_sha": "aa2ee71c16237987a023b7aece0145758076ee2f",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-170",
+      "multica_comment_id": "01a29490-1314-7e42-be07-ab576a09fcfa",
+      "verdict_sha256": "0a6f07454f1ff503a11ab4271637b8f1bb3191f260c8c71cdda84cdd98141459",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
     }
   ],
   "program_findings": [
@@ -505,6 +535,13 @@
       "code_reviewer_review_id": "REV-CI169-AMEND-CR",
       "security_auditor_review_id": "REV-CI169-AMEND-SA",
       "reason": "DEC-106 Stage 2 live-suite wiring (PAND-169, REV-TP-IMP-0058-CR: TP-IMP-0058 suites were manual-only in CI so the W0 gate could not regress-detect). 30fd3da0 adds two own steps inside the existing Stage 2 job (name byte-identical): whole ./tests/integration/... on live PG16 with TANPOPO_REQUIRE_POSTGRES_TESTS=1 and existing DSN discipline (-timeout 30m -v -race; suite fails closed on missing/dead DSN, proven locally and by QA/CR probes; 16-definer catalog, cross-tenant negatives, EXT acceptance run as written) and ./tests/perf/ non-short at full 10,000-org scale (-count=1 -v -timeout 30m, thresholds unchanged, intentionally no -race because same-run timing ratios are the oracle; TANPOPO_PERF_SCALE=1 set explicitly with disclosure that no code reads it at a65ccfbf and the real gate is the testing.Short() return; SQLite-backed harness inside the PG16 job, no PG DSNs on that step). _ci_checks gains run-text-only pins for both packages (stricter than the sibling run-or-file pins) plus fixture CI_YML update; negative mutations verified by implementer, QA, CR, and SA. No budget raise: local measures on a65ccfbf (integration 169s test time -race vs local PG16.16 with CI provisioning incl. W0 PG test 4.31s; perf 16s non-race, full 238ms / delta median 9.8ms; race perf PASS 323s) fit the current 90m Stage 2 cap (PAND-168) over the ~60-72m baseline wall; timeout-minutes unchanged. Diff insertions-only (+37/-0, 3 files: ci.yml, validator, validator test fixture); all six required check names byte-identical, zero tests/assertions altered, coverage floors 90.0/85.0, fetch-depth: 0, Stage 1 180m, and existing Stage 2 batches untouched; no production code, unit shards, or frozen corpora touched. Local --allow-in-flight validator 0 pre-commit; validator suites 44 tests OK; post-commit pre-record findings are exactly UNATTRIBUTED-COMMIT and VALIDATOR-LOCK for 30fd3da0, resolved by this record. Implementation-head PR #68 CI run 50332621860: Stage 0 PASS 1m41s before this record pushed and superseded the impl-head run. Dual-approved by Code Reviewer APPROVE 01a289e8-3a93-733e-b676-88d6fd6c37f9 and Security Auditor PASSED (recorded APPROVE) 01a289e7-e037-7e0b-ad09-97f7a6f57e17 bound to 30fd3da0, with QA APPROVE 01a289e9-6ba2-79cd-a9f8-8fc148dcca2b. Terminal 6/6 on the final recorded head with both new steps green is the merge gate."
+    },
+    {
+      "amendment_id": "CI-DEC106-STAGE2-TIMEOUT-150",
+      "commit_sha": "aa2ee71c16237987a023b7aece0145758076ee2f",
+      "code_reviewer_review_id": "REV-CI170-AMEND-CR",
+      "security_auditor_review_id": "REV-CI170-AMEND-SA",
+      "reason": "DEC-106 Stage 2 timeout raise (PAND-170, Tech Lead ruling 01a2948d-bb91-7966-a7dd-4e685e8da0c3 re-sequencing ahead of TP-IMP-0062 after PR #72 run 50628902689 Stage 2 cancelled at 90m16s with no test failure; successful Stage 2 range 73-85m). aa2ee71c raises only the Stage 2 job timeout-minutes 90->150 in ci.yml (1 insertion/1 deletion); all six required check names byte-identical, zero tests skipped/altered, coverage floors 90.0/85.0, fetch-depth: 0, pinned actions and permissions unchanged. No validator source or _ci_checks pin affected (local --allow-in-flight 0 pre-commit; sole post-commit finding UNATTRIBUTED-COMMIT aa2ee71c resolved by this record). Dual-approved by Code Reviewer APPROVE 01a29497-5304-7dfd-911e-f4e8c3596ecf and Security Auditor APPROVE 01a29490-1314-7e42-be07-ab576a09fcfa bound to aa2ee71c. Terminal 6/6 on the final recorded head is the merge gate; green on the develop push after merge is acceptance proof. PR #72 then advances onto the new develop under the 150m cap."
     }
   ]
 }
