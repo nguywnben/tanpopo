@@ -310,6 +310,7 @@ def _normalize_seed(exec_dir: Path):
             "qualified_sha": None, "implementer_agent_id": None,
             "writer_grant_id": None, "verification_status": "NOT_STARTED",
             "verification_evidence": [], "independent_review_ids": [],
+            "effective_review_tier": u.get("review_tier"),
             "path_refinements": [], "migration_refinements": [],
             "blocker_or_failure": None, "acceptance_authority": None,
             "accepted_by_role": None, "accepted_comment_id": None,
