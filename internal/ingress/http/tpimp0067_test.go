@@ -350,3 +350,67 @@ func tpimp0067CreateUpwardModel(t *testing.T, h *ingressHarness, ctx context.Con
 	}
 	return dep.ID
 }
+
+// R3: opted-in thread attach + background:true rejects
+// stateful_mode_disabled instead of silently downgrading to sync.
+func TestTPIMP0067OptedInCombinedBackgroundRejected(t *testing.T) {
+	h := setupIngressHarness(t, 0)
+	ctx := h.ctx
+	if _, err := h.store.RawDB().ExecContext(ctx,
+		`UPDATE projects SET allow_stateful_threads = 1 WHERE org_id = ? AND id = ?`, h.org.ID, h.project.ID); err != nil {
+		t.Fatal(err)
+	}
+	ts, cs := tpimp0067Server(t, h)
+	th, err := cs.CreateThread(ctx, h.org.ID, h.project.ID, h.vkeyID, nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.fake.ResetRequests()
+	body := []byte(`{"model":"acme/chat-1","conversation":"` + th.ID + `","background":true,"input":"hi"}`)
+	code, respBody := tpimp0067Do(t, h, ts.URL, "/v1/responses", h.vkeyRaw, body)
+	if code != http.StatusBadRequest || errorCode(t, respBody) != "stateful_mode_disabled" {
+		t.Fatalf("opted-in combined: expected 400 stateful_mode_disabled, got %d body=%v", code, respBody)
+	}
+	if got := len(h.fake.Requests()); got != 0 {
+		t.Fatalf("combined reject must make 0 upstream calls, got %d", got)
+	}
+}
+
+// R2: undecodable sealed payload fails closed with 503, never
+// silently shrinks hydrated history.
+func TestTPIMP0067UndecodableSealedTurnFailsClosed(t *testing.T) {
+	h := setupIngressHarness(t, 0)
+	ctx := h.ctx
+	if _, err := h.store.RawDB().ExecContext(ctx,
+		`UPDATE projects SET allow_stateful_threads = 1 WHERE org_id = ? AND id = ?`, h.org.ID, h.project.ID); err != nil {
+		t.Fatal(err)
+	}
+	ts, cs := tpimp0067Server(t, h)
+	th, err := cs.CreateThread(ctx, h.org.ID, h.project.ID, h.vkeyID, nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := cs.AppendItem(ctx, h.org.ID, h.project.ID, th.ID, h.vkeyID, []byte("not-json-payload"), "", "NONE", 1); err != nil {
+		t.Fatal(err)
+	}
+	h.fake.ResetRequests()
+	body := []byte(`{"model":"acme/chat-1","conversation":"` + th.ID + `","input":"hi"}`)
+	code, respBody := tpimp0067Do(t, h, ts.URL, "/v1/responses", h.vkeyRaw, body)
+	if code != http.StatusServiceUnavailable {
+		t.Fatalf("undecodable sealed turn: expected 503, got %d body=%v", code, respBody)
+	}
+	if got := len(h.fake.Requests()); got != 0 {
+		t.Fatalf("hydration failure must make 0 upstream calls, got %d", got)
+	}
+	// Items read path fails closed too.
+	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/v1/conversations/"+th.ID+"/items", nil)
+	req.Header.Set("Authorization", "Bearer "+h.vkeyRaw)
+	resp, err := h.client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("items read of undecodable turn: expected 503, got %d", resp.StatusCode)
+	}
+}

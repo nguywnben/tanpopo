@@ -107,13 +107,15 @@ func parseStrictResponsesRequest(raw []byte) (*responsesIngressRequest, error) {
 		case string:
 			req.ConversationID = cv
 		case map[string]any:
-			if idv, ok := cv["id"]; ok && idv != nil {
-				s, ok := idv.(string)
-				if !ok {
-					return nil, fmt.Errorf("field 'conversation.id' must be a string")
-				}
-				req.ConversationID = s
+			idv, present := cv["id"]
+			if !present || idv == nil {
+				return nil, fmt.Errorf("field 'conversation.id' is required when 'conversation' is an object")
 			}
+			s, ok := idv.(string)
+			if !ok || strings.TrimSpace(s) == "" {
+				return nil, fmt.Errorf("field 'conversation.id' must be a non-empty string")
+			}
+			req.ConversationID = s
 		default:
 			return nil, fmt.Errorf("field 'conversation' must be a string or object")
 		}
@@ -297,6 +299,20 @@ func (s *Server) executeResponsesHop(
 	budgetSess *requestBudgetSession,
 	threadBinding *responsesThreadBinding,
 ) failover.AttemptResult {
+	if crossVendorSignatureMismatch(threadBinding, target) {
+		// R4 (DOM-22 §3.1): opaque encrypted reasoning sealed by one
+		// vendor family must never replay to an incompatible vendor.
+		// Fail closed pre-egress; /compact stripping is out of scope.
+		return failover.AttemptResult{
+			Succeeded:  false,
+			Retryable:  false,
+			Outcome:    breaker.OutcomeCallerError,
+			HTTPStatus: http.StatusBadRequest,
+			FlushFinal: func() {
+				writeCanonicalError(w, meta.RequestID, http.StatusBadRequest, "cross_vendor_signature_incompatible", "invalid_request_error", "Conversation history contains encrypted reasoning from an incompatible vendor; resend without previous_response_id.", false)
+			},
+		}
+	}
 	if abortRes, ok := s.bindHopTargetAndCheckKillSwitch(hopCtx, w, meta.RequestID, key, target); !ok {
 		return abortRes
 	}
@@ -749,6 +765,7 @@ type responsesThreadBinding struct {
 	responseID          string
 	inputItems          []any
 	effectiveInputItems []any
+	storedFamilies      map[string]bool
 }
 
 func (b *responsesThreadBinding) appendTurn(ctx context.Context, outputItems []any, tokenCount int64) error {
@@ -763,6 +780,64 @@ func (b *responsesThreadBinding) appendTurn(ctx context.Context, outputItems []a
 	_, _, err = b.store.AppendItem(ctx, b.orgID, b.projectID, b.threadID, b.ownerVKeyID,
 		payload, b.responseID, vendorSigFamilyFromOutputs(outputItems), tokenCount)
 	return err
+}
+
+// vendorFamilyOf normalizes a stored vendor_sig_family to its vendor
+// family ("" for none/empty).
+func vendorFamilyOf(sigFamily string) string {
+	switch strings.ToUpper(strings.TrimSpace(sigFamily)) {
+	case "", "NONE":
+		return ""
+	case "OPENAI_ENCRYPTED_REASONING", "OPENAI":
+		return "OPENAI"
+	case "ANTHROPIC":
+		return "ANTHROPIC"
+	case "GOOGLE", "GEMINI", "VERTEX":
+		return "GOOGLE"
+	default:
+		return strings.ToUpper(strings.TrimSpace(sigFamily))
+	}
+}
+
+// targetVendorFamily derives the vendor family for a resolved target
+// from its adapter slug (OpenAI and Azure OpenAI share the OpenAI
+// encrypted-reasoning family).
+func targetVendorFamily(target *snapshot.ResolvedTarget) string {
+	if target == nil {
+		return ""
+	}
+	slug := ""
+	if target.Connection != nil {
+		slug = strings.TrimSpace(target.Connection.AdapterSlug)
+	}
+	if slug == "" && target.Adapter != nil {
+		slug = strings.TrimSpace(target.Adapter.AdapterSlug)
+	}
+	low := strings.ToLower(slug)
+	switch {
+	case strings.Contains(low, "openai") || strings.Contains(low, "azure"):
+		return "OPENAI"
+	case strings.Contains(low, "anthropic"):
+		return "ANTHROPIC"
+	case strings.Contains(low, "google"), strings.Contains(low, "gemini"), strings.Contains(low, "vertex"):
+		return "GOOGLE"
+	case strings.Contains(low, "bedrock"):
+		return "BEDROCK"
+	case slug != "":
+		return strings.ToUpper(slug)
+	default:
+		return ""
+	}
+}
+
+// crossVendorSignatureMismatch reports whether the binding's sealed
+// history contains opaque reasoning from a vendor family incompatible
+// with this hop's target (unknown target family fails closed).
+func crossVendorSignatureMismatch(binding *responsesThreadBinding, target *snapshot.ResolvedTarget) bool {
+	if binding == nil || len(binding.storedFamilies) == 0 {
+		return false
+	}
+	return !binding.storedFamilies[targetVendorFamily(target)]
 }
 
 func vendorSigFamilyFromOutputs(outputs []any) string {
@@ -884,9 +959,11 @@ func (s *Server) resolveResponsesThreadBinding(
 	if posture != conversation.PostureGatewayEncryptedThreads {
 		return rejectStateless()
 	}
-	if backgroundOnly {
-		// Opted-in project but background mode still unsupported in
-		// this slice (background execution is FEAT-125 scope).
+	if req.Background {
+		// Background execution is unsupported in this slice
+		// (FEAT-125 scope): reject background-only and combined
+		// thread+background requests alike instead of silently
+		// downgrading to synchronous completion (R3).
 		writeCanonicalError(w, reqID, http.StatusBadRequest, "stateful_mode_disabled", "invalid_request_error", "Background responses are not enabled; resend without background:true.", false)
 		return nil, nil, false
 	}
@@ -915,14 +992,22 @@ func (s *Server) resolveResponsesThreadBinding(
 		}
 	}()
 	priorItems := make([]any, 0, len(items)*2)
+	storedFamilies := map[string]bool{}
 	for _, it := range items {
 		var payload struct {
 			InputItems  []any `json:"input_items"`
 			OutputItems []any `json:"output_items"`
 		}
-		if err := json.Unmarshal(it.Payload, &payload); err == nil {
-			priorItems = append(priorItems, payload.InputItems...)
-			priorItems = append(priorItems, payload.OutputItems...)
+		if err := json.Unmarshal(it.Payload, &payload); err != nil {
+			// R2: never silently shrink history — a corrupted or
+			// tampered sealed turn fails the turn closed.
+			writeCanonicalError(w, reqID, http.StatusServiceUnavailable, "upstream_error", "api_error", "Conversation hydration failed; failing closed.", true)
+			return nil, nil, false
+		}
+		priorItems = append(priorItems, payload.InputItems...)
+		priorItems = append(priorItems, payload.OutputItems...)
+		if fam := vendorFamilyOf(it.VendorSigFamily); fam != "" {
+			storedFamilies[fam] = true
 		}
 	}
 	currentItems := normalizeResponsesCurrentInputItems(req, inputItems)
@@ -941,6 +1026,7 @@ func (s *Server) resolveResponsesThreadBinding(
 		store: s.conversationStore, orgID: key.OrgID, projectID: key.ProjectID,
 		ownerVKeyID: key.ID, threadID: th.ID, responseID: responseID,
 		inputItems: currentItems, effectiveInputItems: effective,
+		storedFamilies: storedFamilies,
 	}, rewritten, true
 }
 
@@ -1035,6 +1121,21 @@ func sseFrameData(frame []byte) []byte {
 		}
 	}
 	return nil
+}
+
+func jsonNumberFloat64(v any) float64 {
+	switch n := v.(type) {
+	case float64:
+		return n
+	case json.Number:
+		f, _ := n.Float64()
+		return f
+	case int64:
+		return float64(n)
+	case int:
+		return float64(n)
+	}
+	return 0
 }
 
 func jsonNumberInt64(v any) int64 {
@@ -1143,7 +1244,7 @@ func deploymentRequiresResponses(target *snapshot.ResolvedTarget) bool {
 		return false
 	}
 	switch strings.ToUpper(strings.TrimSpace(v)) {
-	case "TRUE", "DECLARED", "TESTED", "VERIFIED":
+	case "DECLARED", "TESTED", "VERIFIED":
 		return true
 	}
 	return false
@@ -1188,9 +1289,19 @@ func buildUpwardResponsesBody(chatBody []byte, upstreamModel string) ([]byte, er
 			break
 		}
 	}
-	for _, passthrough := range []string{"temperature", "top_p", "seed"} {
+	for _, passthrough := range []string{"temperature", "top_p", "seed", "tool_choice", "parallel_tool_calls"} {
 		if v, ok := obj[passthrough]; ok {
 			out[passthrough] = v
+		}
+	}
+	if stopRaw, present := obj["stop"]; present && stopRaw != nil {
+		if arr, isArr := stopRaw.([]any); !isArr || len(arr) > 0 {
+			return nil, fmt.Errorf("upward adaptation: 'stop' is not supported by the Responses API")
+		}
+	}
+	for _, penalty := range []string{"presence_penalty", "frequency_penalty"} {
+		if v, present := obj[penalty]; present && v != nil && jsonNumberFloat64(v) != 0 {
+			return nil, fmt.Errorf("upward adaptation: %q is not supported by the Responses API", penalty)
 		}
 	}
 	if rf, ok := obj["response_format"]; ok {
@@ -1730,7 +1841,7 @@ func (s *Server) handleGetConversation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodDelete {
-		if err := s.conversationStore.DeleteThread(r.Context(), match.Key.OrgID, match.Key.ProjectID, threadID); err != nil {
+		if err := s.conversationStore.DeleteThreadForOwner(r.Context(), match.Key.OrgID, match.Key.ProjectID, threadID, match.Key.ID); err != nil {
 			writeCanonicalError(w, meta.RequestID, http.StatusServiceUnavailable, "upstream_error", "api_error", "Conversation shred failed; failing closed.", true)
 			return
 		}
@@ -1742,14 +1853,16 @@ func (s *Server) handleGetConversation(w http.ResponseWriter, r *http.Request) {
 	writeConversationJSON(w, meta.RequestID, http.StatusOK, conversationThreadResource(th))
 }
 
-func conversationItemResources(items []conversation.Item) []any {
+func conversationItemResources(items []conversation.Item) ([]any, error) {
 	out := make([]any, 0, len(items))
 	for _, it := range items {
 		var payload struct {
 			InputItems  []any `json:"input_items"`
 			OutputItems []any `json:"output_items"`
 		}
-		_ = json.Unmarshal(it.Payload, &payload)
+		if err := json.Unmarshal(it.Payload, &payload); err != nil {
+			return nil, err
+		}
 		parts := append(append([]any{}, payload.InputItems...), payload.OutputItems...)
 		role := "user"
 		if len(payload.OutputItems) > 0 {
@@ -1771,7 +1884,7 @@ func conversationItemResources(items []conversation.Item) []any {
 			"content_parts": parts,
 		})
 	}
-	return out
+	return out, nil
 }
 
 func (s *Server) handleConversationItems(w http.ResponseWriter, r *http.Request) {
@@ -1844,9 +1957,14 @@ func (s *Server) handleConversationItems(w http.ResponseWriter, r *http.Request)
 			clear(it.Payload)
 		}
 	}()
+	resources, rerr := conversationItemResources(items)
+	if rerr != nil {
+		writeCanonicalError(w, meta.RequestID, http.StatusServiceUnavailable, "upstream_error", "api_error", "Conversation hydration failed; failing closed.", true)
+		return
+	}
 	writeConversationJSON(w, meta.RequestID, http.StatusOK, map[string]any{
 		"object":   "list",
-		"data":     conversationItemResources(items),
+		"data":     resources,
 		"has_more": false,
 	})
 }

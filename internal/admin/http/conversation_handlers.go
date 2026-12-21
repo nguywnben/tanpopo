@@ -6,6 +6,7 @@ package http
 import (
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -89,8 +90,32 @@ func (s *Server) handleListAdminConversations(w http.ResponseWriter, r *http.Req
 		return
 	}
 	bound := actorProjectIDs(sc.Actor, orgID)
+	limit := 100
+	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil {
+			limit = n
+		}
+	}
+	if limit < 1 {
+		limit = 1
+	}
+	if limit > 500 {
+		limit = 500
+	}
+	offset := 0
+	if raw := strings.TrimSpace(r.URL.Query().Get("offset")); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+			offset = n
+		}
+	}
+	nowMs := time.Now().UnixMilli()
 	dtos := make([]adminConversationThreadDTO, 0, len(threads))
+	seen := 0
 	for _, th := range threads {
+		// Expired threads are invisible here, mirroring get 404.
+		if th.Expired(nowMs) {
+			continue
+		}
 		if len(bound) > 0 {
 			inScope := false
 			for _, pid := range bound {
@@ -102,6 +127,13 @@ func (s *Server) handleListAdminConversations(w http.ResponseWriter, r *http.Req
 			if !inScope {
 				continue
 			}
+		}
+		seen++
+		if seen <= offset {
+			continue
+		}
+		if len(dtos) >= limit {
+			break
 		}
 		dtos = append(dtos, toAdminConversationThreadDTO(&th))
 	}

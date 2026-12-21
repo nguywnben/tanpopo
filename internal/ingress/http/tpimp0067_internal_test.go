@@ -212,3 +212,61 @@ func TestTPIMP0067RemoteMCPAllowlist(t *testing.T) {
 		t.Fatalf("function tools must pass, got %q", got)
 	}
 }
+
+// R4/O1/O2/O4 pins (Code Reviewer TP-IMP-0067): cross-vendor family
+// enforcement inputs, DEV-D tier-only acceptance, upward passthrough
+// and unsupported-field rejection, malformed conversation object.
+func TestTPIMP0067CrossVendorAndStrictnessPins(t *testing.T) {
+	if got := vendorFamilyOf("OPENAI_ENCRYPTED_REASONING"); got != "OPENAI" {
+		t.Fatalf("vendorFamilyOf OPENAI_ENCRYPTED_REASONING = %q", got)
+	}
+	if got := vendorFamilyOf("NONE"); got != "" {
+		t.Fatalf("vendorFamilyOf NONE = %q, want empty", got)
+	}
+	openaiTarget := &snapshot.ResolvedTarget{Connection: &snapshot.ProviderConnectionView{AdapterSlug: "@tanpopo/openai"}}
+	azureTarget := &snapshot.ResolvedTarget{Connection: &snapshot.ProviderConnectionView{AdapterSlug: "@tanpopo/azure-openai"}}
+	anthropicTarget := &snapshot.ResolvedTarget{Adapter: &snapshot.ProviderAdapterView{AdapterSlug: "@tanpopo/anthropic"}}
+	if targetVendorFamily(azureTarget) != "OPENAI" {
+		t.Fatal("azure slug must map to the OPENAI family")
+	}
+	binding := &responsesThreadBinding{storedFamilies: map[string]bool{"OPENAI": true}}
+	if crossVendorSignatureMismatch(binding, openaiTarget) || crossVendorSignatureMismatch(binding, azureTarget) {
+		t.Fatal("same-family (openai/azure) replay must be allowed")
+	}
+	if !crossVendorSignatureMismatch(binding, anthropicTarget) {
+		t.Fatal("cross-vendor replay must mismatch")
+	}
+	if !crossVendorSignatureMismatch(binding, &snapshot.ResolvedTarget{}) {
+		t.Fatal("unknown target family must fail closed")
+	}
+
+	// O1: non-tier values (incl. "TRUE") never enable adaptation.
+	truthy := &snapshot.ResolvedTarget{Deployment: &snapshot.ModelDeploymentView{
+		CapabilityOverrides: map[string]string{"requires_responses_for_reasoning_tools": "TRUE"},
+	}}
+	if deploymentRequiresResponses(truthy) {
+		t.Fatal(`"TRUE" must not enable upward adaptation (tiers only)`)
+	}
+
+	// O4: conversation object without id is malformed.
+	if _, err := parseStrictResponsesRequest([]byte(`{"model":"m","input":"hi","conversation":{}}`)); err == nil {
+		t.Fatal("conversation object without id must be rejected")
+	}
+	if _, err := parseStrictResponsesRequest([]byte(`{"model":"m","input":"hi","conversation":{"id":"cnv_x"}}`)); err != nil {
+		t.Fatalf("conversation object with id must parse: %v", err)
+	}
+
+	// O2: tool_choice/parallel_tool_calls pass through; penalties reject.
+	built, err := buildUpwardResponsesBody([]byte(`{"model":"a","messages":[{"role":"user","content":"hi"}],"tools":[{"type":"function"}],"reasoning_effort":"high","tool_choice":"auto","parallel_tool_calls":false}`), "gpt-up")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, needle := range []string{`"tool_choice":"auto"`, `"parallel_tool_calls":false`} {
+		if !strings.Contains(string(built), needle) {
+			t.Fatalf("upward body missing %q in %s", needle, built)
+		}
+	}
+	if _, err := buildUpwardResponsesBody([]byte(`{"model":"a","messages":[{"role":"user","content":"hi"}],"presence_penalty":0.5}`), "gpt-up"); err == nil {
+		t.Fatal("non-zero presence_penalty must reject upward adaptation")
+	}
+}

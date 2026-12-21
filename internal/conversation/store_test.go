@@ -341,3 +341,22 @@ func TestConvItemAADShapeAndCrossProjectUnsealFails(t *testing.T) {
 		t.Fatal("cross-project unseal must fail")
 	}
 }
+
+// O6: owner-scoped delete refuses cross-owner shred.
+func TestDeleteThreadForOwnerCrossOwnerFails(t *testing.T) {
+	env := newStoreTestEnv(t)
+	ctx := context.Background()
+	th, err := env.store.CreateThread(ctx, env.orgID, env.projID, "vky_alice", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := env.store.DeleteThreadForOwner(ctx, env.orgID, env.projID, th.ID, "vky_bob"); !errors.Is(err, conversation.ErrNotFound) {
+		t.Fatalf("cross-owner delete: expected ErrNotFound, got %v", err)
+	}
+	if _, err := env.store.GetThread(ctx, env.orgID, env.projID, th.ID, "vky_alice"); err != nil {
+		t.Fatalf("thread must survive cross-owner delete attempt: %v", err)
+	}
+	if err := env.store.DeleteThreadForOwner(ctx, env.orgID, env.projID, th.ID, "vky_alice"); err != nil {
+		t.Fatal(err)
+	}
+}

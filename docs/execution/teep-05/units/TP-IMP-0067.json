@@ -133,7 +133,7 @@
   "deviations": [
     {
       "id": "DEV-0067-A",
-      "summary": "Error-code split: previous_response_id/conversation attach and POST /v1/conversations under STATELESS_DEFAULT -> 400 stateful_thread_disabled; background:true under STATELESS_DEFAULT -> 400 stateful_mode_disabled. Pinned precedence: combined thread-attach + background on stateless returns stateful_thread_disabled (thread attach evaluated first).",
+      "summary": "Error-code split: previous_response_id/conversation attach and POST /v1/conversations under STATELESS_DEFAULT -> 400 stateful_thread_disabled; background:true under STATELESS_DEFAULT -> 400 stateful_mode_disabled. Pinned precedence: combined thread-attach + background on stateless returns stateful_thread_disabled (thread attach evaluated first). Opted-in projects reject background:true (alone or combined with a thread attach) with 400 stateful_mode_disabled pre-dispatch — background execution is unsupported in this slice (FEAT-125), never silently downgraded to synchronous completion (Code Reviewer R3 on PAND-105).",
       "rationale": "AC-003-02/AC-130-01 are the testable acceptance contract and outrank the canonical catalog gloss (descriptive): the catalog assigns previous_response_id-on-stateless to stateful_mode_disabled, conflicting with both ACs. Both codes fail closed pre-dispatch with 0 upstream calls; tests pin each trigger plus the combined case.",
       "source": "Tech Lead rulings on PAND-105 (comments 01a29abe-13f3-7e4a-b8d0-e9ecf38a906e; DEV-D supersession 01a29ae0-6998-7037-b6fb-c35f564ffc8c)"
     },

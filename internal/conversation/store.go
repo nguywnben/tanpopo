@@ -46,6 +46,9 @@ const (
 	// MaxThreadTTLMs caps thread lifetime (ConversationCreateRequest
 	// ttl_seconds maximum 2592000 = 30d in the frozen target contract).
 	MaxThreadTTLMs int64 = 30 * 24 * 60 * 60 * 1000
+	// MaxHydrationItems bounds per-turn decrypt work (O5): a thread
+	// beyond the cap fails closed instead of hydrating unboundedly.
+	MaxHydrationItems = 2048
 	// MinThreadTTLMs floors caller-supplied lifetimes
 	// (ConversationCreateRequest ttl_seconds minimum 60).
 	MinThreadTTLMs int64 = 60 * 1000
@@ -177,17 +180,27 @@ func (s *Store) ProjectPosture(ctx context.Context, orgID, projectID string) (Po
 	if strings.TrimSpace(orgID) == "" || strings.TrimSpace(projectID) == "" {
 		return "", 0, fmt.Errorf("%w: org_id and project_id are required", ErrInvalidInput)
 	}
+	// R1 (Code Reviewer): projects carries FORCE RLS on PostgreSQL, so
+	// the read must run inside an org-scoped transaction
+	// (app.current_org_id) like every sibling method; a direct s.db
+	// query outside a transaction sees zero rows on PG.
 	var allow bool
 	var ttlMs sql.NullInt64
-	err := s.db.QueryRowContext(ctx, s.rebind(`
-		SELECT allow_stateful_threads, default_thread_ttl_ms
-		FROM projects WHERE org_id = ? AND id = ?`), orgID, projectID,
-	).Scan(&allow, &ttlMs)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", 0, ErrNotFound
-	}
+	err := s.withOrgTx(ctx, orgID, func(tx *sql.Tx) error {
+		err := tx.QueryRowContext(ctx, s.rebind(`
+			SELECT allow_stateful_threads, default_thread_ttl_ms
+			FROM projects WHERE org_id = ? AND id = ?`), orgID, projectID,
+		).Scan(&allow, &ttlMs)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("conversation: read project posture: %w", err)
+		}
+		return nil
+	})
 	if err != nil {
-		return "", 0, fmt.Errorf("conversation: read project posture: %w", err)
+		return "", 0, err
 	}
 	ttl := DefaultThreadTTLMs
 	if ttlMs.Valid && ttlMs.Int64 > 0 {
@@ -464,7 +477,7 @@ func (s *Store) HydrateItems(ctx context.Context, orgID, projectID, threadID, ow
 			SELECT thread_id, turn_seq, response_id, vendor_sig_family, aead_ciphertext, token_count, created_at_ms
 			FROM conversation_items
 			WHERE org_id = ? AND project_id = ? AND thread_id = ?
-			ORDER BY turn_seq ASC`), orgID, projectID, threadID)
+			ORDER BY turn_seq ASC LIMIT ?`), orgID, projectID, threadID, MaxHydrationItems+1)
 		if err != nil {
 			return fmt.Errorf("conversation: list items: %w", err)
 		}
@@ -481,6 +494,12 @@ func (s *Store) HydrateItems(ctx context.Context, orgID, projectID, threadID, ow
 	})
 	if err != nil {
 		return nil, err
+	}
+	if len(rows) > MaxHydrationItems {
+		for _, rw := range rows {
+			clear(rw.ct)
+		}
+		return nil, fmt.Errorf("%w: thread hydration exceeds %d sealed items", ErrInvalidInput, MaxHydrationItems)
 	}
 	items := make([]Item, 0, len(rows))
 	for _, rw := range rows {
@@ -556,6 +575,33 @@ func (s *Store) GetThreadByIDAdmin(ctx context.Context, orgID, threadID string) 
 		return nil, ErrNotFound
 	}
 	return th, nil
+}
+
+// DeleteThreadForOwner crypto-shreds one thread only when the caller
+// owns it; missing, expired-owner, and cross-owner are ErrNotFound
+// (owner-safe by construction, unlike the admin DeleteThread).
+func (s *Store) DeleteThreadForOwner(ctx context.Context, orgID, projectID, threadID, ownerVKeyID string) error {
+	if strings.TrimSpace(threadID) == "" || strings.TrimSpace(ownerVKeyID) == "" {
+		return fmt.Errorf("%w: thread_id and owner_vkey_id are required", ErrInvalidInput)
+	}
+	return s.withOrgTx(ctx, orgID, func(tx *sql.Tx) error {
+		if _, err := scanThread(tx.QueryRowContext(ctx, s.rebind(`
+			SELECT `+threadColumns+` FROM conversation_threads
+			WHERE org_id = ? AND project_id = ? AND id = ? AND owner_vkey_id = ?`), orgID, projectID, threadID, ownerVKeyID)); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, s.rebind(`
+			DELETE FROM conversation_items WHERE org_id = ? AND project_id = ? AND thread_id = ?`),
+			orgID, projectID, threadID); err != nil {
+			return fmt.Errorf("conversation: delete items: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, s.rebind(`
+			DELETE FROM conversation_threads WHERE org_id = ? AND project_id = ? AND id = ? AND owner_vkey_id = ?`),
+			orgID, projectID, threadID, ownerVKeyID); err != nil {
+			return fmt.Errorf("conversation: delete thread: %w", err)
+		}
+		return nil
+	})
 }
 
 // DeleteThread crypto-shreds one thread: sealed items and the thread

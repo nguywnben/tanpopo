@@ -120,7 +120,8 @@ var validCapabilityFlags = map[string]struct{}{
 	"custom_dimensions":   {},
 	// TP-IMP-0067 (BR-003-01): deployment metadata flagging targets
 	// that require upward adaptation of chat tools+reasoning calls to
-	// the Responses API. Value "true" enables host adaptation.
+	// the Responses API. Presence at any assurance tier enables host
+	// adaptation (DEV-D); tier validation below is unchanged.
 	"requires_responses_for_reasoning_tools": {},
 }
 
