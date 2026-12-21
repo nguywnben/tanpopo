@@ -84,6 +84,14 @@
       ],
       "approved_by": "Tech Lead",
       "reason": "regenerated TypeScript API types and operation policy from the updated admin contract"
+    },
+    {
+      "unit_id": "TP-IMP-0064",
+      "paths": [
+        "internal/admin/http/tpimp0064_test.go"
+      ],
+      "approved_by": "Tech Lead",
+      "reason": "HTTP test sibling for the TP-IMP-0064 handler surface in model_catalog_handlers.go"
     }
   ],
   "migration_refinements": [],
