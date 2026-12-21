@@ -129,6 +129,12 @@ SANCTIONED_ADMIN_OPS = {
     ("POST", "/admin/v1/deployments/bulk-onboard"),
     ("POST", "/admin/v1/models/{modelId}/advise-migration"),
     ("POST", "/admin/v1/models/{modelId}/license-waivers"),
+    # TP-IMP-0067 conversation ops (Tech Lead ruling, PAND-105): admin
+    # thread list/get/shred required by FEAT-130 crypto-shred surface,
+    # absent from the frozen admin target. Exact registered ops only.
+    ("GET", "/admin/v1/conversations"),
+    ("GET", "/admin/v1/conversations/{threadId}"),
+    ("DELETE", "/admin/v1/conversations/{threadId}"),
 }
 OLD_COOKIE = "__Host-tanpopo_admin_session"
 NEW_COOKIE = "__Host-tanpopo_session"
