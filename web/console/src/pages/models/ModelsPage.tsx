@@ -15,6 +15,7 @@ import {translateRuntime, useI18n} from '../../i18n/I18nProvider';
 import {DataTable} from '../../ui/primitives/DataTable';
 import {MultiSelectField} from '../../ui/primitives/MultiSelectField';
 import {ConfirmDialog, Drawer} from '../../ui/primitives/Overlays';
+import {PricingPanel} from './PricingPanels';
 import {
   Banner,
   Button,
@@ -98,7 +99,7 @@ export function ModelsPage({
   roles: Role[];
 }) {
   const {t, formatNumber} = useI18n();
-  const [tab, setTab] = useState<'deployments' | 'models'>('deployments');
+  const [tab, setTab] = useState<'deployments' | 'models' | 'pricing'>('deployments');
   const [models, setModels] = useState<LogicalModel[]>([]);
   const [deployments, setDeployments] = useState<Deployment[]>([]);
   const [connections, setConnections] = useState<Connection[]>([]);
@@ -380,10 +381,11 @@ export function ModelsPage({
       <Tabs
         label={t('models.tabsLabel')}
         activeId={tab}
-        onSelect={id => setTab(id as 'deployments' | 'models')}
+        onSelect={id => setTab(id as 'deployments' | 'models' | 'pricing')}
         items={[
           {id: 'deployments', label: t('models.tabDeployments'), count: deployments.length},
           {id: 'models', label: t('models.tabModels'), count: models.length},
+          {id: 'pricing', label: t('models.pricing.tab')},
         ]}
       />
 
@@ -499,6 +501,19 @@ export function ModelsPage({
                     {row.rate_card.token_rate_unit === 'LEGACY_NANO_USD_PER_1M' ? (
                       <span className="tp-muted">{t('models.legacyRateUnitNote')}</span>
                     ) : null}
+                    {row.rate_card_v3?.active_version_id ? (
+                      <span className="tp-muted">
+                        {t('models.pricing.embed.versionLine', {
+                          layer: t(`models.pricing.layer.${row.rate_card_v3.precedence_layer}`),
+                          version: row.rate_card_v3.version_num ?? '',
+                        })}
+                      </span>
+                    ) : null}
+                    {row.rate_card_v3?.drift_advisory ? (
+                      <span className="tp-muted">
+                        {t('models.pricing.embed.driftLine', {bps: row.rate_card_v3.drift_advisory.max_delta_bps})}
+                      </span>
+                    ) : null}
                   </div>
                 ),
               },
@@ -535,6 +550,8 @@ export function ModelsPage({
             ]}
           />
         </section>
+      ) : tab === 'pricing' ? (
+        <PricingPanel deployments={deployments} models={models} canManage={canManage} />
       ) : (
         <section className="tp-section">
           <div className="tp-toolbar">

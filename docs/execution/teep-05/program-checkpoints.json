@@ -548,6 +548,36 @@
       "verdict_sha256": "26ab5010ca6e37f89ed4571e03a44cb3980ae7bce854cc35ed5583a17a5802e7",
       "read_only_attestation": true,
       "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TPIMP0063-AMEND-CR",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "verdict": "APPROVE",
+      "reviewed_sha": "667a7d43f573f0b4d68d37b96c080ab1d0170846",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-101",
+      "multica_comment_id": "01a2969d-75a7-770d-8eba-ef8c50ad62f0",
+      "verdict_sha256": "8a7a0899eec7c706cc864871eb34fb947469241f243424ff6bbb048219cb75f3",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TPIMP0063-AMEND-SA",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "verdict": "APPROVE",
+      "reviewed_sha": "667a7d43f573f0b4d68d37b96c080ab1d0170846",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-101",
+      "multica_comment_id": "01a2969b-fcfb-77ec-9c29-57eafb861609",
+      "verdict_sha256": "517f8f7c25be9fb31644ba3b4f3b518e941f4f0ea0fdb471ec6eb40bc8c05e92",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
     }
   ],
   "program_findings": [
@@ -697,6 +727,13 @@
       "code_reviewer_review_id": "REV-CI172B-AMEND-CR",
       "security_auditor_review_id": "REV-CI172B-AMEND-SA",
       "reason": "Wasm security-audit CallTimeout fix-forward (PAND-172 third disposition, from PR #76 run 50745436875 on recorded head 93bface3: Stage 1 macOS failed in whole-tree non-race prelude, TestWasmSecurityAuditAndPassiveDataHardening FAIL 0.14s at wasm_test.go:3372, EvaluateGuardrail expected success on empty AllowedHosts got extension_execution_fault (502, timeout) wasm pool watchdog timeout exceeded; sole --- FAIL in that job). Disposition: load-sensitive test fragility, not a product bug and not caused by the original PAND-172 diff (zero lines in internal/extension/wasm; same test passed 4x on develop push 50719510226 ubuntu prelude 0.11s / ubuntu race 1.07s / macOS prelude 0.05s / macOS race 0.41s and 5/5 locally non-race pre-fix). Mechanism: the five success-path runtimes in TestWasmSecurityAuditAndPassiveDataHardening set no CallTimeout, inheriting DefaultCallTimeout=50ms (internal/extension/wasm/runtime.go); under whole-tree parallel prelude contention the watchdog correctly tripped. The test asserts guardrail/oversize/passive-segment semantics, not watchdog enforcement (dedicated TestWasmNEG1WatchdogOOMAndQuarantine and TestWasmTimeoutUpperBoundsFailClosed set explicit small timeouts, untouched). 50dec73f is test-only (+9/-0, internal/extension/wasm/wasm_test.go): CallTimeout=5s (MaxAllowedCallTimeout) on oversizeRT, staticRT, httpSliceAllow, canEmptyHTTP, passiveRT; validation-failure configs unchanged; assertions byte-unchanged; zero production lines (DefaultCallTimeout/MaxAllowedCallTimeout and fail-closed validation untouched). Local evidence on 50dec73f (TANPOPO_TEST_HERMETIC=1): failing test -count=5 non-race 5/5 PASS (0.03-0.11s), -race -count=2 PASS (0.40s/0.24s); dedicated watchdog tests -race PASS (NEG1 46.98s, TimeoutUpperBounds 0.01s). CR independently observed vet clean, -count=3 PASS, NEG1 -race PASS 67.34s; SA observed vet clean, -count=3 PASS, TimeoutUpperBounds PASS. Validator --allow-in-flight sole post-commit finding UNATTRIBUTED-COMMIT 50dec73f resolved by this append-only record (the ADMIN-TEMPLATE-DB-TP0016-FIRSTBYTE-PAND172 amendment for 63b9124d remains intact). Dual-approved by Code Reviewer APPROVE 01a29768-0150-7518-8202-a6ddf1a80f29 and Security Auditor APPROVE 01a29766-56a6-7501-b60e-55f49e35f45e bound to 50dec73f (superseding the 63b9124d approvals for merge-gate purposes). Terminal 6/6 on the final recorded head is the merge gate; green on the develop push after merge is acceptance proof and unblocks PAND-170 close-out."
+    },
+    {
+      "amendment_id": "TPIMP0063-MERGECONFLICT-SLICERANGE",
+      "commit_sha": "667a7d43f573f0b4d68d37b96c080ab1d0170846",
+      "code_reviewer_review_id": "REV-TPIMP0063-AMEND-CR",
+      "security_auditor_review_id": "REV-TPIMP0063-AMEND-SA",
+      "reason": "TP-IMP-0063 slice-range attribution for merge conflicts (PAND-101, Tech Lead ruling 01a2966c-26eb-7f1c-bbc9-2e9e82205219): historical merge dba0e90d (union-resolved under amendment b42dbae1) was charged to every later in-flight slice because the merge-conflict attribution loop was not scoped to the slice range. 667a7d43 adds one guard: in the per-unit conflict loop, skip a merge when the unit has a valid 40-hex starting_checkpoint_sha and the merge is an ancestor of (or equal to) that SHA; post-start merges are checked exactly as before, units without a starting checkpoint unchanged, no assertion loosened and global _audit_merges coverage unchanged. Fixtures cover pre-start (no finding, still charged to the earlier-starting unit), post-start (still fails) and the boundary (merge equal to start). Full suites 53 passed at the amendment SHA; real-tree differential shows the dba0e90d misattribution gone with only the 4 designed pre-record findings for 667a7d43 itself. Dual-approved: Security Auditor APPROVE 01a2969b-fcfb-77ec-9c29-57eafb861609 and Code Reviewer APPROVE 01a2969d-75a7-770d-8eba-ef8c50ad62f0, both bound to 667a7d43, amendment limb only. This record commit touches program-checkpoints.json only."
     }
   ]
 }

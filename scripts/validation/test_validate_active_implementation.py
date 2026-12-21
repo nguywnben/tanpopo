@@ -1308,6 +1308,90 @@ class TestActiveImplementation(unittest.TestCase):
         self._sync_ckpt_union_merge(self.root, other_conflict=True)
         self._assert_evil_merge()
 
+    def _conflict_merge_history(self, root):
+        """History with a checkpoints-conflict sync merge M: 0050 is
+        accepted via slice-a (amendment A) and merged to main;
+        slice-b holds 0055 IN_PROGRESS from the shared base plus
+        amendment B; sync-merging main into slice-b conflicts on
+        program-checkpoints.json and resolves by exact union.
+        Returns (base_sha, m_sha)."""
+        self._base_accepted_0049(root)
+        base_sha = head_sha(root)
+        git(root, "checkout", "-q", "-b", "slice-a")
+        accept_chain(root, ["TP-IMP-0050"],
+                     extra_impl={"TP-IMP-0050": ["internal/storage/port/a.go"]})
+        self._append_ck_amendment(root, "ATTR-AMEND-A", "REV-ATTR-A-CR",
+                                  "REV-ATTR-A-SA", "fixture-attr-a.txt")
+        self._merge_into_main(root, "slice-a")
+        a_sha = head_sha(root)
+        git(root, "checkout", "-q", "-b", "slice-b", base_sha)
+        _slice_impl(root, "TP-IMP-0055",
+                    extra_impl={"TP-IMP-0055": ["web/console/src/ui/tokens/b.ts"]})
+        self._append_ck_amendment(root, "ATTR-AMEND-B", "REV-ATTR-B-CR",
+                                  "REV-ATTR-B-SA", "fixture-attr-b.txt")
+        b_sha = head_sha(root)
+        proc = subprocess.run(
+            ["git", "-C", str(root), "-c", "user.name=Nguyễn Công Ben",
+             "-c", "user.email=nben940665@gmail.com",
+             "merge", "--no-ff", "main", "-m",
+             "sync: ckpt union merge (attribution fixture)"],
+            capture_output=True, text=True, timeout=120, env=ENV)
+        self.assertNotEqual(0, proc.returncode, proc.stdout + proc.stderr)
+        docs = {}
+        for label, ref in (("p1", b_sha), ("p2", a_sha)):
+            raw = subprocess.check_output(
+                ["git", "-C", str(root), "show",
+                 f"{ref}:{EXEC_REL}/program-checkpoints.json"], timeout=60)
+            docs[label] = json.loads(raw.decode("utf-8"))
+        merged = docs["p1"]
+        for key, idf in (("program_reviews", "review_id"),
+                         ("validator_amendments", "amendment_id")):
+            have = {r[idf] for r in merged[key]}
+            merged[key] = list(merged[key]) + [
+                r for r in docs["p2"][key] if r[idf] not in have]
+        _save_ck(root, merged)
+        commit_all(root, "sync: ckpt union merge (attribution fixture)")
+        return base_sha, head_sha(root)
+
+    def _conflict_hits(self, findings, uid):
+        return [f.line() for f in findings
+                if "conflict path unattributed" in f.line() and uid in f.line()]
+
+    # ---- N-DEC106-10B (TP-IMP-0063 amendment, Tech Lead ruling PAND-101)
+    def test_n_dec106_10b_post_start_conflict_merge_attributed(self):
+        _base, _m_sha = self._conflict_merge_history(self.root)
+        _codes, findings = self._codes(strict=False)
+        self.assertTrue(self._conflict_hits(findings, "TP-IMP-0055"),
+                        [f.line() for f in findings])
+
+    # ---- P-DEC106-10A
+    def test_p_dec106_10a_pre_start_conflict_merge_not_attributed(self):
+        _base, m_sha = self._conflict_merge_history(self.root)
+        git(self.root, "checkout", "-q", "-b", "slice-c")
+        _start_unit(self.root, "TP-IMP-0051")
+        _slice_impl(self.root, "TP-IMP-0051")
+        self.assertTrue(validator.git_is_ancestor(
+            self.root, m_sha,
+            self._unit_row("TP-IMP-0051")["starting_checkpoint_sha"]))
+        _codes, findings = self._codes(strict=False)
+        # The pre-start merge is not charged to 0051; it remains
+        # correctly charged to 0055, whose start precedes it.
+        self.assertEqual([], self._conflict_hits(findings, "TP-IMP-0051"))
+        self.assertTrue(self._conflict_hits(findings, "TP-IMP-0055"),
+                        [f.line() for f in findings])
+
+    # ---- P-DEC106-10C (boundary: conflict merge == starting checkpoint)
+    def test_p_dec106_10c_conflict_merge_at_start_not_attributed(self):
+        _base, m_sha = self._conflict_merge_history(self.root)
+        git(self.root, "checkout", "-q", "-b", "slice-c")
+        _slice_impl(self.root, "TP-IMP-0051")
+        self.assertEqual(
+            m_sha, self._unit_row("TP-IMP-0051")["starting_checkpoint_sha"])
+        _codes, findings = self._codes(strict=False)
+        self.assertEqual([], self._conflict_hits(findings, "TP-IMP-0051"))
+        self.assertTrue(self._conflict_hits(findings, "TP-IMP-0055"),
+                        [f.line() for f in findings])
+
     # ---- P-DEC106-05
     def test_p_dec106_05_legacy_acceptance_history_compatible(self):
         # Legacy-style accepted 0048/0049 (writer grants kept, slice

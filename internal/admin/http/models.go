@@ -108,7 +108,8 @@ type modelDeploymentDTO struct {
 	Version            int64              `json:"version"`
 	// PTUCommitment is the TP-IMP-0062 / FEAT-016 reserved-capacity
 	// commitment when one exists for this deployment (absent otherwise).
-	Ptu *ptuCommitmentDTO `json:"ptu,omitempty"`
+	Ptu        *ptuCommitmentDTO        `json:"ptu,omitempty"`
+	RateCardV3 *deploymentRateCardV3DTO `json:"rate_card_v3,omitempty"`
 }
 
 type createDeploymentRequest struct {
@@ -650,6 +651,7 @@ func (s *Server) handleListDeployments(w http.ResponseWriter, r *http.Request) {
 	data := make([]modelDeploymentDTO, len(items))
 	for i := range items {
 		s.attachPTUToDeploymentDTO(r.Context(), orgID, &items[i].dto)
+		s.attachRateCardV3ToDeploymentDTO(r.Context(), orgID, &items[i].dto)
 		data[i] = items[i].dto
 	}
 	var nextCursor *string
@@ -1043,6 +1045,7 @@ func (s *Server) handleUpdateDeployment(w http.ResponseWriter, r *http.Request) 
 	cur.RateCard = nextCard
 	cur.Version = expectedVer + 1
 	s.attachPTUToDeploymentDTO(r.Context(), orgID, &cur)
+	s.attachRateCardV3ToDeploymentDTO(r.Context(), orgID, &cur)
 	w.Header().Set("ETag", FormatETag(cur.Version))
 	writeJSON(w, http.StatusOK, cur)
 }
@@ -1258,6 +1261,7 @@ func (s *Server) loadDeploymentDTO(ctx context.Context, orgID, depID string) (mo
 	dto.EnvID = envID
 	dto.RateCard = rc
 	s.attachPTUToDeploymentDTO(ctx, orgID, &dto)
+	s.attachRateCardV3ToDeploymentDTO(ctx, orgID, &dto)
 	return dto, ownerProj, sharedJSON, nil
 }
 
