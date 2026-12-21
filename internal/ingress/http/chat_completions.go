@@ -215,6 +215,14 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		writeCanonicalError(w, meta.RequestID, http.StatusBadRequest, "invalid_request_error", "invalid_request_error", "Both 'model' and non-empty 'messages' are required.", false)
 		return
 	}
+	// BR-003-02 remote-MCP firewall applies to chat tools forwarded
+	// (incl. upward-adapted) egress: unapproved hosted MCP tools never
+	// leave the gateway (TP-IMP-0067, AC-003-03 family).
+	if deniedURL := deniedRemoteMCPServerURL(reqEnvelope.Tools, match.Key); deniedURL != "" {
+		s.recordResponsesSecurityDenial(r.Context(), match.Key, meta.RequestID, "remote_mcp_bypass_denied", deniedURL)
+		writeCanonicalError(w, meta.RequestID, http.StatusForbidden, "remote_mcp_bypass_denied", "permission_error", "Hosted remote MCP tools are not allowlisted for this Virtual Key.", false)
+		return
+	}
 	if sigErr := validateReasoningSignatureEnvelope(reqEnvelope.Messages); sigErr != nil {
 		writeCanonicalError(w, meta.RequestID, http.StatusBadRequest, sigErr.Code, "invalid_request_error", sigErr.Message, false)
 		return
@@ -390,6 +398,30 @@ func (s *Server) executeChatCompletionHop(
 		defer clear(injected)
 	}
 
+	// Upward adaptation (TP-IMP-0067, AC-003-01): deployments flagged
+	// requires_responses_for_reasoning_tools receive a Responses-shaped
+	// egress body (store:false) and responses-modality transform, with
+	// host-side translation back to chat shapes.
+	modality := "chat"
+	upward := chatRequestNeedsUpwardAdaptation(reqEnvelope, target)
+	if upward {
+		built, berr := buildUpwardResponsesBody(transformBody, target.Deployment.UpstreamModelName)
+		if berr != nil {
+			return failover.AttemptResult{
+				Succeeded:  false,
+				Retryable:  false,
+				Outcome:    breaker.OutcomeCallerError,
+				HTTPStatus: http.StatusBadRequest,
+				FlushFinal: func() {
+					writeCanonicalError(w, meta.RequestID, http.StatusBadRequest, "invalid_request_error", "invalid_request_error", "Upward Responses adaptation failed.", false)
+				},
+			}
+		}
+		transformBody = built
+		defer clear(built)
+		modality = "responses"
+	}
+
 	_, egressReq, constraint, err := s.transformAndBuildEgress(
 		hopCtx,
 		meta,
@@ -399,17 +431,21 @@ func (s *Server) executeChatCompletionHop(
 		transformBody,
 		offloadRes.BlobRefs,
 		offloadRes.HostBlobs,
-		"chat",
+		modality,
 	)
 	if err != nil {
 		return s.classifyPreparedAttemptError(w, clientCtx, hopCtx, meta.RequestID, err)
 	}
 	defer clear(egressReq.BodyBytes)
 
-	if reqEnvelope.Stream {
-		return s.executeStreamingChatCompletionAttempt(w, clientCtx, hopCtx, meta.RequestID, cachedRT.rt, egressReq, constraint, key, target, modelSlug, !reqEnvelope.CallerRequestedUsage, idemClaim, admLease, budgetSess)
+	attemptRT := cachedRT.rt
+	if upward {
+		attemptRT = newUpwardChatRuntime(cachedRT.rt, meta.RequestID)
 	}
-	return s.executeSyncChatCompletionAttempt(w, clientCtx, hopCtx, meta.RequestID, cachedRT.rt, egressReq, constraint, key, target, modelSlug, idemClaim, admLease, budgetSess, cacheEligibility)
+	if reqEnvelope.Stream {
+		return s.executeStreamingChatCompletionAttempt(w, clientCtx, hopCtx, meta.RequestID, attemptRT, egressReq, constraint, key, target, modelSlug, !reqEnvelope.CallerRequestedUsage, idemClaim, admLease, budgetSess)
+	}
+	return s.executeSyncChatCompletionAttempt(w, clientCtx, hopCtx, meta.RequestID, attemptRT, egressReq, constraint, key, target, modelSlug, idemClaim, admLease, budgetSess, cacheEligibility)
 }
 
 func (s *Server) executeSyncChatCompletionAttempt(

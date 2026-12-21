@@ -1,0 +1,173 @@
+// Copyright 2026 The Tanpopo Authors.
+// Licensed under the Apache License, Version 2.0.
+
+package http
+
+import (
+	"errors"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/nguywnben/tanpopo/internal/conversation"
+)
+
+// TP-IMP-0067 admin conversation surface (FEAT-130, DEC-CAND-06=A):
+// org-scoped encrypted-thread metadata and crypto-shred. Payloads are
+// never returned here; thread bodies stay sealed under the Project
+// DEK and are readable only by the owning Virtual Key on the data
+// plane. DELETE shreds sealed items + thread row in one transaction.
+
+func (s *Server) conversationStore() (*conversation.Store, error) {
+	if s.db == nil || s.vault == nil {
+		return nil, errors.New("conversation store unavailable")
+	}
+	return conversation.NewStore(conversation.Config{DB: s.db, Sealer: s.vault})
+}
+
+type adminConversationThreadDTO struct {
+	ID               string  `json:"id"`
+	OrgID            string  `json:"org_id"`
+	ProjectID        string  `json:"project_id"`
+	OwnerVKeyID      string  `json:"owner_vkey_id"`
+	SubjectPseudonym *string `json:"subject_pseudonym,omitempty"`
+	HeadTurnSeq      int64   `json:"head_turn_seq"`
+	TotalTokens      int64   `json:"total_tokens"`
+	EncryptedAtRest  bool    `json:"encrypted_at_rest"`
+	ExpiresAt        string  `json:"expires_at"`
+	CreatedAt        string  `json:"created_at"`
+}
+
+func toAdminConversationThreadDTO(th *conversation.Thread) adminConversationThreadDTO {
+	return adminConversationThreadDTO{
+		ID: th.ID, OrgID: th.OrgID, ProjectID: th.ProjectID,
+		OwnerVKeyID: th.OwnerVKeyID, SubjectPseudonym: th.SubjectPseudonym,
+		HeadTurnSeq: th.HeadTurnSeq, TotalTokens: th.TotalTokens,
+		EncryptedAtRest: true,
+		ExpiresAt:       time.UnixMilli(th.ExpiresAtMs).UTC().Format(time.RFC3339),
+		CreatedAt:       time.UnixMilli(th.CreatedAtMs).UTC().Format(time.RFC3339),
+	}
+}
+
+func (s *Server) handleListAdminConversations(w http.ResponseWriter, r *http.Request) {
+	sc, ok := s.authenticate(w, r)
+	if !ok {
+		return
+	}
+	orgID, ok := s.resolveTargetOrgID(w, r, sc)
+	if !ok {
+		return
+	}
+	store, err := s.conversationStore()
+	if err != nil {
+		writeErrorEnvelope(w, r, http.StatusServiceUnavailable, "service_unavailable", "upstream_error", "conversation store unavailable", true, nil)
+		return
+	}
+	projectFilter := strings.TrimSpace(r.URL.Query().Get("project_id"))
+	if projectFilter != "" {
+		if bound := actorProjectIDs(sc.Actor, orgID); len(bound) > 0 {
+			allowed := false
+			for _, pid := range bound {
+				if pid == projectFilter {
+					allowed = true
+					break
+				}
+			}
+			if !allowed {
+				writeErrorEnvelope(w, r, http.StatusNotFound, "resource_not_found", "not_found_error", "the requested resource was not found", false, nil)
+				return
+			}
+		}
+	}
+	threads, err := store.ListThreads(r.Context(), orgID, projectFilter)
+	if err != nil {
+		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed listing conversation threads", true, nil)
+		return
+	}
+	bound := actorProjectIDs(sc.Actor, orgID)
+	dtos := make([]adminConversationThreadDTO, 0, len(threads))
+	for _, th := range threads {
+		if len(bound) > 0 {
+			inScope := false
+			for _, pid := range bound {
+				if pid == th.ProjectID {
+					inScope = true
+					break
+				}
+			}
+			if !inScope {
+				continue
+			}
+		}
+		dtos = append(dtos, toAdminConversationThreadDTO(&th))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": dtos})
+}
+
+func (s *Server) lookupAdminConversation(w http.ResponseWriter, r *http.Request) (*conversation.Thread, *conversation.Store, bool) {
+	sc, ok := s.authenticate(w, r)
+	if !ok {
+		return nil, nil, false
+	}
+	orgID, ok := s.resolveTargetOrgID(w, r, sc)
+	if !ok {
+		return nil, nil, false
+	}
+	store, err := s.conversationStore()
+	if err != nil {
+		writeErrorEnvelope(w, r, http.StatusServiceUnavailable, "service_unavailable", "upstream_error", "conversation store unavailable", true, nil)
+		return nil, nil, false
+	}
+	threadID := strings.TrimSpace(r.PathValue("threadId"))
+	th, err := store.GetThreadByIDAdmin(r.Context(), orgID, threadID)
+	if err != nil {
+		if errors.Is(err, conversation.ErrNotFound) {
+			writeErrorEnvelope(w, r, http.StatusNotFound, "resource_not_found", "not_found_error", "the requested resource was not found", false, nil)
+			return nil, nil, false
+		}
+		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed reading conversation thread", true, nil)
+		return nil, nil, false
+	}
+	if bound := actorProjectIDs(sc.Actor, orgID); len(bound) > 0 {
+		inScope := false
+		for _, pid := range bound {
+			if pid == th.ProjectID {
+				inScope = true
+				break
+			}
+		}
+		if !inScope {
+			writeErrorEnvelope(w, r, http.StatusNotFound, "resource_not_found", "not_found_error", "the requested resource was not found", false, nil)
+			return nil, nil, false
+		}
+	}
+	return th, store, true
+}
+
+func (s *Server) handleGetAdminConversation(w http.ResponseWriter, r *http.Request) {
+	th, _, ok := s.lookupAdminConversation(w, r)
+	if !ok {
+		return
+	}
+	writeJSON(w, http.StatusOK, toAdminConversationThreadDTO(th))
+}
+
+func (s *Server) handleDeleteAdminConversation(w http.ResponseWriter, r *http.Request) {
+	sc, ok := s.authenticate(w, r)
+	if !ok {
+		return
+	}
+	th, store, ok := s.lookupAdminConversation(w, r)
+	if !ok {
+		return
+	}
+	if err := store.DeleteThread(r.Context(), th.OrgID, th.ProjectID, th.ID); err != nil {
+		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed shredding conversation thread", true, nil)
+		return
+	}
+	s.emitSecurityAudit(r.Context(), sc, "conversation_thread_shredded", map[string]any{
+		"thread_id":  th.ID,
+		"project_id": th.ProjectID,
+	})
+	writeJSON(w, http.StatusOK, map[string]any{"id": th.ID, "deleted": true})
+}

@@ -469,6 +469,66 @@ components:
         usage:
           $ref: "#/components/schemas/UsageSummary"
 
+    ConversationThreadResource:
+      type: object
+      required: [id, object, encrypted_at_rest, expires_at, created_at]
+      properties:
+        id:
+          type: string
+          pattern: ^cnv_[0-9a-hjkmnp-tv-z]{26}$
+        object: { type: string, const: conversation }
+        encrypted_at_rest: { type: boolean, const: true }
+        expires_at: { type: integer, format: int64 }
+        created_at: { type: integer, format: int64 }
+
+    ConversationCreateRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        ttl_seconds: { type: integer, minimum: 60, maximum: 2592000 }
+        metadata:
+          type: object
+          additionalProperties: { type: string }
+
+    ConversationItemResource:
+      type: object
+      required: [id, turn_seq, role, content_parts]
+      properties:
+        id: { type: string }
+        turn_seq: { type: integer, minimum: 1 }
+        role: { type: string, enum: [system, developer, user, assistant, tool] }
+        content_parts:
+          type: array
+          items: { type: object }
+
+    ConversationItemListResponse:
+      type: object
+      required: [object, data, has_more]
+      properties:
+        object: { type: string, const: list }
+        data:
+          type: array
+          items: { $ref: "#/components/schemas/ConversationItemResource" }
+        next_cursor: { type: ["string", "null"] }
+        has_more: { type: boolean }
+
+    ConversationAppendRequest:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { type: object }
+
+    DataPlaneDeleteAck:
+      type: object
+      additionalProperties: false
+      required: [id, deleted]
+      properties:
+        id: { type: string }
+        object: { type: string }
+        deleted: { type: boolean, const: true }
+
     ResponsesApiRequest:
       type: object
       required: [model, input]
@@ -494,6 +554,19 @@ components:
         tool_choice:
           $ref: "#/components/schemas/ToolChoice"
         parallel_tool_calls: { type: boolean }
+        previous_response_id: { type: string }
+        conversation:
+          oneOf:
+            - type: string
+            - type: object
+              properties:
+                id: { type: string }
+        conversation_id: { type: string }
+        background: { type: boolean, default: false }
+        store: { type: boolean }
+        include:
+          type: array
+          items: { type: string }
         text:
           type: object
           properties:
@@ -1020,7 +1093,12 @@ paths:
               schema:
                 type: string
         "400":
-          description: capability_not_supported or invalid payload
+          description: capability_not_supported, invalid payload, stateful_thread_disabled, or stateful_mode_disabled
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "403":
+          description: remote_mcp_bypass_denied
           content:
             application/json:
               schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
@@ -1038,6 +1116,188 @@ paths:
               schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
         "503":
           description: no_compliant_deployment_available
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /v1/conversations:
+    post:
+      tags: [UnifiedInference]
+      operationId: createConversationThread
+      summary: Create Project-DEK encrypted conversation thread (requires explicit project opt-in DEC-CAND-06=A)
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConversationCreateRequest"
+      responses:
+        "200":
+          description: Encrypted conversation thread created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationThreadResource"
+        "400":
+          description: Invalid request or stateful_thread_disabled
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "401":
+          description: Missing, expired, or wrong-plane Virtual Key
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "403":
+          description: RBAC/ABAC policy forbiddance
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "429":
+          description: Rate limit or budget cap exceeded
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /v1/conversations/{conversationId}:
+    get:
+      tags: [UnifiedInference]
+      operationId: getConversationThread
+      summary: Retrieve encrypted conversation thread metadata
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - name: conversationId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Conversation thread metadata
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationThreadResource"
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "401":
+          description: Missing, expired, or wrong-plane Virtual Key
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "404":
+          description: Conversation thread not found (non-disclosing)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+    delete:
+      tags: [UnifiedInference]
+      operationId: deleteConversationThread
+      summary: Crypto-shred conversation thread
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+        - name: conversationId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Conversation thread shredded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataPlaneDeleteAck"
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "401":
+          description: Missing, expired, or wrong-plane Virtual Key
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "404":
+          description: Conversation thread not found (non-disclosing)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /v1/conversations/{conversationId}/items:
+    get:
+      tags: [UnifiedInference]
+      operationId: listConversationItems
+      summary: List decrypted conversation thread items
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - name: conversationId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Conversation items
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationItemListResponse"
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "401":
+          description: Missing, expired, or wrong-plane Virtual Key
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "404":
+          description: Conversation thread not found (non-disclosing)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+    post:
+      tags: [UnifiedInference]
+      operationId: appendConversationItems
+      summary: Append DLP-inspected items to encrypted conversation thread
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+        - name: conversationId
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConversationAppendRequest"
+      responses:
+        "200":
+          description: Conversation items after append
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationItemListResponse"
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "401":
+          description: Missing, expired, or wrong-plane Virtual Key
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "404":
+          description: Conversation thread not found (non-disclosing)
           content:
             application/json:
               schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }

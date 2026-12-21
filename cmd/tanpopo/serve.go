@@ -32,6 +32,7 @@ import (
 	adminhttp "github.com/nguywnben/tanpopo/internal/admin/http"
 	vkcluster "github.com/nguywnben/tanpopo/internal/cluster/valkey"
 	"github.com/nguywnben/tanpopo/internal/config/snapshot"
+	"github.com/nguywnben/tanpopo/internal/conversation"
 	"github.com/nguywnben/tanpopo/internal/extension/builtin"
 	"github.com/nguywnben/tanpopo/internal/extension/installer"
 	lockfilepkg "github.com/nguywnben/tanpopo/internal/extension/lockfile"
@@ -1137,8 +1138,13 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 			}
 			wstVerifier = wifVerifierSvc.VerifyWST
 		}
+		conversationStore, cerr := conversation.NewStore(conversation.Config{DB: db, Sealer: vaultStore})
+		if cerr != nil {
+			cleanup()
+			return nil, nil, nil, fmt.Errorf("initialize conversation store: %w", cerr)
+		}
 		dataServer, err = ingresshttp.NewServer(ingresshttp.ServerConfig{
-			Snapshots: snaps, Broker: blindBroker, KillSwitch: killSwitch, PluginsDir: pluginsDir, Audit: auditLog, IdempotencyDB: db,
+			Snapshots: snaps, Broker: blindBroker, KillSwitch: killSwitch, PluginsDir: pluginsDir, Audit: auditLog, IdempotencyDB: db, ConversationStore: conversationStore,
 			PolicyEvaluator: ingressPolicyEval, WSTVerifier: wstVerifier,
 			ExtensionQuarantine:      installerService.QuarantineInstallation,
 			RateLimiter:              vkRateLimiter,

@@ -994,12 +994,12 @@ func (s *Store) UnsealWithCapability(ctx context.Context, cap UnsealCapability, 
 	}, nil
 }
 
-// SealProjectBlob encrypts non-credential project-scoped payloads (strictly RecordKindDebugBlob
-// or RecordKindCacheEntry — never RecordKindCred) under the tenant's Project DEK using canonical
+// SealProjectBlob encrypts non-credential project-scoped payloads (strictly RecordKindDebugBlob,
+// RecordKindCacheEntry, or RecordKindConvItem — never RecordKindCred) under the tenant's Project DEK using canonical
 // ProjectRecordAAD ("tanpopo:v1:proj:" + org_id + ":" + project_id + ":" + record_kind + ":" + record_id).
 func (s *Store) SealProjectBlob(ctx context.Context, orgID, projectID, recordKind, recordID string, plaintext []byte) (nonce, ciphertext []byte, err error) {
-	if recordKind != RecordKindDebugBlob && recordKind != RecordKindCacheEntry {
-		return nil, nil, fmt.Errorf("%w: SealProjectBlob supports only debug_blob or cache_entry", ErrInvalidInput)
+	if recordKind != RecordKindDebugBlob && recordKind != RecordKindCacheEntry && recordKind != RecordKindConvItem {
+		return nil, nil, fmt.Errorf("%w: SealProjectBlob supports only debug_blob, cache_entry, or conv_item", ErrInvalidInput)
 	}
 	aad, err := ProjectRecordAAD(orgID, projectID, recordKind, recordID)
 	if err != nil {
@@ -1044,11 +1044,11 @@ func (s *Store) SealProjectBlob(ctx context.Context, orgID, projectID, recordKin
 	return nonce, ciphertext, nil
 }
 
-// UnsealProjectBlob decrypts non-credential project-scoped payloads (strictly RecordKindDebugBlob
-// or RecordKindCacheEntry — never RecordKindCred) under the tenant's Project DEK.
+// UnsealProjectBlob decrypts non-credential project-scoped payloads (strictly RecordKindDebugBlob,
+// RecordKindCacheEntry, or RecordKindConvItem — never RecordKindCred) under the tenant's Project DEK.
 func (s *Store) UnsealProjectBlob(ctx context.Context, orgID, projectID, recordKind, recordID string, nonce, ciphertext []byte) ([]byte, error) {
-	if recordKind != RecordKindDebugBlob && recordKind != RecordKindCacheEntry {
-		return nil, fmt.Errorf("%w: UnsealProjectBlob supports only debug_blob or cache_entry", ErrInvalidInput)
+	if recordKind != RecordKindDebugBlob && recordKind != RecordKindCacheEntry && recordKind != RecordKindConvItem {
+		return nil, fmt.Errorf("%w: UnsealProjectBlob supports only debug_blob, cache_entry, or conv_item", ErrInvalidInput)
 	}
 	aad, err := ProjectRecordAAD(orgID, projectID, recordKind, recordID)
 	if err != nil {

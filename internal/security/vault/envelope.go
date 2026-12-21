@@ -25,6 +25,9 @@ const (
 	RecordKindDebugBlob = "debug_blob"
 	// RecordKindCacheEntry identifies opt-in response_cache_entries records under ProjectRecordAAD.
 	RecordKindCacheEntry = "cache_entry"
+	// RecordKindConvItem identifies opt-in conversation_items turn payloads under
+	// ProjectRecordAAD (TP-IMP-0067, DEC-CAND-06=A encrypted gateway threads).
+	RecordKindConvItem = "conv_item"
 )
 
 var (
@@ -92,7 +95,7 @@ func ProjectRecordAAD(orgID, projectID, recordKind, recordID string) ([]byte, er
 	if err := validateAADSegment("project_id", projectID); err != nil {
 		return nil, err
 	}
-	if recordKind != RecordKindCred && recordKind != RecordKindDebugBlob && recordKind != RecordKindCacheEntry {
+	if recordKind != RecordKindCred && recordKind != RecordKindDebugBlob && recordKind != RecordKindCacheEntry && recordKind != RecordKindConvItem {
 		return nil, fmt.Errorf("%w: unsupported project AAD record_kind %q", ErrInvalidInput, recordKind)
 	}
 	if err := validateAADSegment("record_id", recordID); err != nil {
