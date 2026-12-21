@@ -541,12 +541,24 @@ func CostForVersion(tiers []RateTierV3, posture ZeroCostPosture, usage []TierUsa
 }
 
 // SwingBps measures |candidate-active| in basis points of active
-// (floor) and reports whether the BRULE-007 threshold is exceeded:
-// |diff|*10000 > thresholdBps*active. A zero active rate with a
-// positive candidate is an unbounded swing (capped at MaxSwingBps,
-// exceeded=true). Exact big-integer arithmetic: no uint128
-// overflow is possible.
+// (floor) at equal denominators and reports whether the BRULE-007
+// threshold is exceeded. Prefer SwingBpsPerUnit for tier pairs,
+// which normalizes differing unit denominators.
 func SwingBps(active, candidate fixedpoint.Uint128Pico, thresholdBps int64) (bps int64, exceeded bool) {
+	return SwingBpsPerUnit(active, 1, candidate, 1, thresholdBps)
+}
+
+// SwingBpsPerUnit compares per-unit prices active/activeDenom vs
+// candidate/candidateDenom with exact rational arithmetic: it flags
+// when |c*d_a - a*d_c| * 10000 > thresholdBps * a * d_c (big.Int,
+// no uint128 overflow) and returns floor bps of the normalized
+// difference, capped at MaxSwingBps. A zero active rate with a
+// positive candidate is an unbounded swing. Zero denominators fail
+// closed (quarantine) rather than dividing by zero.
+func SwingBpsPerUnit(active fixedpoint.Uint128Pico, activeDenom uint64, candidate fixedpoint.Uint128Pico, candidateDenom uint64, thresholdBps int64) (bps int64, exceeded bool) {
+	if activeDenom == 0 || candidateDenom == 0 {
+		return MaxSwingBps, true
+	}
 	if active.IsZero() {
 		if candidate.IsZero() {
 			return 0, false
@@ -555,12 +567,17 @@ func SwingBps(active, candidate fixedpoint.Uint128Pico, thresholdBps int64) (bps
 	}
 	a := picoToBig(active)
 	c := picoToBig(candidate)
-	diff := new(big.Int).Sub(c, a)
+	da := new(big.Int).SetUint64(activeDenom)
+	dc := new(big.Int).SetUint64(candidateDenom)
+	left := new(big.Int).Mul(c, da)
+	right := new(big.Int).Mul(a, dc)
+	diff := new(big.Int).Sub(left, right)
 	diff.Abs(diff)
 	lhs := new(big.Int).Mul(diff, big.NewInt(10_000))
-	rhs := new(big.Int).Mul(a, big.NewInt(thresholdBps))
+	denom := new(big.Int).Mul(a, dc)
+	rhs := new(big.Int).Mul(denom, big.NewInt(thresholdBps))
 	exceeded = lhs.Cmp(rhs) > 0
-	bpsBig := new(big.Int).Quo(lhs, a)
+	bpsBig := new(big.Int).Quo(lhs, denom)
 	if !bpsBig.IsInt64() || bpsBig.Int64() > MaxSwingBps {
 		return MaxSwingBps, exceeded
 	}

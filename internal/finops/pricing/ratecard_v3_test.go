@@ -201,3 +201,40 @@ func TestRateCardV3JSONRoundTrip(t *testing.T) {
 		t.Fatalf("sci tier err=%v, want scientific_notation_forbidden", err)
 	}
 }
+
+// SA F1 / CR C1: swing compares per-unit prices; denominator-only
+// changes must not bypass (or falsely trigger) the gate.
+func TestRateCardV3SwingPerUnitDenominators(t *testing.T) {
+	cases := []struct {
+		name      string
+		active    string
+		activeDen uint64
+		candidate string
+		candDen   uint64
+		wantEx    bool
+	}{
+		{"unit price divided by 1e6", "10000", 1, "10000", 1_000_000, true},
+		{"unit price multiplied by 1e6", "10000", 1_000_000, "10000", 1, true},
+		{"equivalent per-unit rates", "10000", 1_000_000, "10", 1000, false},
+		{"equivalent reversed", "10", 1000, "10000", 1_000_000, false},
+		{"exact 25 percent per-unit", "10000", 1000, "12500", 1000, false},
+		{"25 percent plus epsilon per-unit", "10000", 1000, "12501", 1000, true},
+		{"cross-denom exact 25 percent", "10000", 1_000_000, "12500", 1_000_000, false},
+		{"zero to positive via denom", "0", 1, "5", 1000, true},
+		{"zero to zero via denom", "0", 1, "0", 1000, false},
+	}
+	for _, tc := range cases {
+		bps, ex := SwingBpsPerUnit(mustPico(t, tc.active), tc.activeDen, mustPico(t, tc.candidate), tc.candDen, DefaultQuarantineThresholdBps)
+		if ex != tc.wantEx {
+			t.Fatalf("%s: exceeded=%v bps=%d, want %v", tc.name, ex, bps, tc.wantEx)
+		}
+	}
+	// Equivalent rates measure exactly 0 bps.
+	if bps, _ := SwingBpsPerUnit(mustPico(t, "10000"), 1_000_000, mustPico(t, "10"), 1000, DefaultQuarantineThresholdBps); bps != 0 {
+		t.Fatalf("equivalent bps=%d, want 0", bps)
+	}
+	// Overbilling flip caps at MaxSwingBps (PG INTEGER bound).
+	if bps, ex := SwingBpsPerUnit(mustPico(t, "10000"), 1_000_000, mustPico(t, "10000"), 1, DefaultQuarantineThresholdBps); !ex || bps != MaxSwingBps {
+		t.Fatalf("1e6x flip bps=%d ex=%v, want capped exceeded", bps, ex)
+	}
+}
