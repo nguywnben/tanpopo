@@ -89,7 +89,12 @@ func (f *fakeIssuer) sign(t *testing.T, claims map[string]any) string {
 	return input + "." + base64.RawURLEncoding.EncodeToString(sig)
 }
 
-func setupWIF(t *testing.T, issuerURL string) (context.Context, *wif.Service, string, string, string) {
+// setupWIF returns the frozen instant injected as the service clock and
+// the SQLite NowMs. Tests must mint exp/nbf claims from this instant, not
+// a fresh wall-clock read: under -race load the gap between setup and
+// minting can exceed the 1m nbf lookback, which would put nbf after the
+// frozen service Now and Exchange would reject the token as not yet valid.
+func setupWIF(t *testing.T, issuerURL string) (context.Context, *wif.Service, string, string, string, time.Time) {
 	t.Helper()
 	ctx := context.Background()
 	now := time.Now().UTC()
@@ -123,12 +128,12 @@ func setupWIF(t *testing.T, issuerURL string) (context.Context, *wif.Service, st
 	if err != nil {
 		t.Fatal(err)
 	}
-	return ctx, svc, org.ID, proj.ID, env.ID
+	return ctx, svc, org.ID, proj.ID, env.ID, now
 }
 
 func TestWIFExchangeHappyPathAndSWR(t *testing.T) {
 	issuer := newFakeIssuer(t)
-	ctx, svc, orgID, projID, envID := setupWIF(t, issuer.srv.URL)
+	ctx, svc, orgID, projID, envID, now := setupWIF(t, issuer.srv.URL)
 	policy, err := svc.CreatePolicy(ctx, wif.CreatePolicyParams{
 		OrgID: orgID, ProjectID: projID, EnvID: envID, Name: "k8s",
 		IssuerURL: issuer.srv.URL, Audience: "tanpopo-data",
@@ -138,7 +143,6 @@ func TestWIFExchangeHappyPathAndSWR(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreatePolicy: %v", err)
 	}
-	now := time.Now().UTC()
 	token := issuer.sign(t, map[string]any{
 		"iss": issuer.srv.URL, "sub": "system:serviceaccount:prod:api", "aud": "tanpopo-data",
 		"exp": now.Add(10 * time.Minute).Unix(), "nbf": now.Add(-time.Minute).Unix(),
@@ -179,7 +183,7 @@ func boolPtr(b bool) *bool { return &b }
 
 func TestWIFRejects(t *testing.T) {
 	issuer := newFakeIssuer(t)
-	ctx, svc, orgID, projID, envID := setupWIF(t, issuer.srv.URL)
+	ctx, svc, orgID, projID, envID, now := setupWIF(t, issuer.srv.URL)
 	if _, err := svc.CreatePolicy(ctx, wif.CreatePolicyParams{
 		OrgID: orgID, ProjectID: projID, EnvID: envID, Name: "k8s",
 		IssuerURL: issuer.srv.URL, Audience: "tanpopo-data",
@@ -187,7 +191,6 @@ func TestWIFRejects(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	now := time.Now().UTC()
 	base := func() map[string]any {
 		return map[string]any{
 			"iss": issuer.srv.URL, "sub": "system:serviceaccount:prod:api", "aud": "tanpopo-data",
