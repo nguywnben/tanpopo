@@ -488,6 +488,36 @@
       "verdict_sha256": "0a6f07454f1ff503a11ab4271637b8f1bb3191f260c8c71cdda84cdd98141459",
       "read_only_attestation": true,
       "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-CI172-AMEND-CR",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "verdict": "APPROVE",
+      "reviewed_sha": "63b9124dceddd0f0acd93da2a3b9e2472a8ebafb",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-172",
+      "multica_comment_id": "01a29753-901d-7642-a4da-de52961302e3",
+      "verdict_sha256": "2048a3c1ab2c1db5ff73119601d93bdf6ceb15926fcdb0b78ea2cd18c682d3ec",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-CI172-AMEND-SA",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "verdict": "APPROVE",
+      "reviewed_sha": "63b9124dceddd0f0acd93da2a3b9e2472a8ebafb",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-172",
+      "multica_comment_id": "01a29750-6713-7cba-a8a6-b0154f86f02c",
+      "verdict_sha256": "616c8b3820aca7b3dc9c0450624fbe29249de1c385455a389dba1e364d9cfd80",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
     }
   ],
   "program_findings": [
@@ -623,6 +653,13 @@
       "code_reviewer_review_id": "REV-CI171-AMEND-CR",
       "security_auditor_review_id": "REV-CI171-AMEND-SA",
       "reason": "WIF test frozen-clock fix (PAND-171, from develop-push run 50673851692 on 7dca5458: sole failure TestWIFExchangeHappyPathAndSWR 67.38s, wif: invalid_workload_token: no trust policy accepted the workload token; same test passed PR #73 head 04cea29e at 47.55s race). Mechanism: setupWIF froze the service clock and SQLite NowMs at the setup instant while the test minted nbf from a fresh wall clock minus 1m, so setup over 60s under -race put nbf after the frozen Now and tryExchangeForPolicy rejected at exchange.go:390. 9393095a is test-only (internal/iam/wif/wif_test.go +9/-6): setupWIF returns the frozen instant and TestWIFExchangeHappyPathAndSWR and TestWIFRejects mint exp/nbf from it; TestWIFJWKSStaleWindow audited already correct (mutable cur clock drives service Now and minting together). No production code, validation tolerance, or test assertion changes; exchange.go, policy.go, and wif.go have a zero-line diff. Local evidence on 9393095a: go test -race ./internal/iam/wif/ PASS (156.482s), happy-path -race -count=3 3/3 PASS (47.89s, 45.26s, 46.63s), --allow-in-flight validator 0 findings pre-commit; sole post-commit finding UNATTRIBUTED-COMMIT 9393095a resolved by this record (implementation-head PR #74 run 50693254440: Stage 0 PASS, Stage 1 windows PASS, release dry run PASS, all Stage 2 PG batches plus integration suite and perf harness PASS, failure only at Step D strict validator UNATTRIBUTED-COMMIT; reproduced locally with validator suites 44 tests OK). Dual-approved by Code Reviewer APPROVE 01a295bd-4ade-7e30-84bc-f654bc7cd223 and Security Auditor APPROVE 01a295bd-54c6-77cd-a245-258653e455e2 bound to 9393095a. Terminal 6/6 on the final recorded head is the merge gate; green on the develop push after merge is acceptance proof and unblocks PAND-170 close-out."
+    },
+    {
+      "amendment_id": "ADMIN-TEMPLATE-DB-TP0016-FIRSTBYTE-PAND172",
+      "commit_sha": "63b9124dceddd0f0acd93da2a3b9e2472a8ebafb",
+      "code_reviewer_review_id": "REV-CI172-AMEND-CR",
+      "security_auditor_review_id": "REV-CI172-AMEND-SA",
+      "reason": "Batch 4/4 Stage 1 fix (PAND-172, from develop-push run 50719510226 on 788d2d92: only Stage 1 ubuntu red, Batch 4/4 step): (1) internal/admin/http panic test timed out after 1h0m0s at 3600.192s with running tests at only 1m12s/51s - structural duration, not a hang or product bug. Each harness construction re-applied the full SQLite migration chain on a fresh database: single cold sqlite.Open+migrate measured 49.27s under -race locally vs 1.61s non-race for the same admin test (race 49.91s). Cumulative ubuntu -race package durations: 2455.941s on PR #74 final recorded head 3d97f50b (pre-TP-IMP-0062, 127 test funcs), 2699.159s macOS race with TP-IMP-0062 (142 funcs), >3600s on the slower ubuntu develop runner (~1.4-1.6x slower across race packages). 63b9124d mirrors the proven ingressTemplateDB pattern (internal/ingress/http/server_test.go): migrated template built once per test process, wal_checkpoint(TRUNCATE) + Close before any copy, per-harness byte copy (0600 in own TempDir) and sqlite.Open with own Config so migration-ledger/checksum verification still runs per test (migrate.ApplyWithOptions, internal/storage/migrate/migrate.go). Applied to newAdminTestHarnessKeyed and newPart2TestHarness. (2) TestTP0016_AC1_20MiBMultimodalThrough16MiBWasmSandbox FAIL 69.75s expected 200 object=response got 504 upstream_timeout - test fragility, not a product bug: same code passed 36.80s on PR #74 head ubuntu race (32.13s macOS); the test deployment had copied FirstByteTimeoutMs=5000 from small-payload tests while AC-1 uploads 20 MiB to the fake upstream, and under -race Batch 4/4 sibling contention on the slower develop runner upload+fake-read exceeded 5s first byte (broker correctly enforced via context.DeadlineExceeded -> 504 in writeBrokerOrEgressError). 63b9124d aligns the fixture to the catalog/product default 30000 (internal/provider/catalog/repository.go timeout defaults; server DefaultFirstByteTimeout 30s); AC-1 assertions unchanged, dedicated timeout-enforcement tests untouched. Test-only diff (+77/-2, 3 _test.go files); zero production lines, zero CI changes (six required check names byte-identical, no -timeout raise, no skipped/weakened tests, coverage floors untouched). Local evidence on 63b9124d (TANPOPO_TEST_HERMETIC=1, -race -short): targeted admin set PASS package 90.932s (template paid once), TestCT36PublicMCPWebhookAdminApprovalAndExactReplay PASS 59.87s, TP0016 PASS 96.24s, full internal/admin/http PASS 311.987s; CR independently observed targeted admin PASS 102.208s and TP0016 PASS 90.42s, SA observed non-race targeted PASSes and clean go vet. Validator --allow-in-flight 0 findings pre-commit; sole post-commit finding UNATTRIBUTED-COMMIT 63b9124d resolved by this record. Dual-approved by Code Reviewer APPROVE 01a29753-901d-7642-a4da-de52961302e3 and Security Auditor APPROVE 01a29750-6713-7cba-a8a6-b0154f86f02c bound to 63b9124d. Terminal 6/6 on the final recorded head is the merge gate; green on the develop push after merge is acceptance proof and unblocks PAND-170 close-out."
     }
   ]
 }
