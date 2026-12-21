@@ -92,7 +92,14 @@ components:
       required: false
       description: >-
         Client-generated idempotency token (<= 128 ASCII chars, 24h TTL) bound
-        atomically to (org_id, virtual_key_id, idempotency_key, sha256(payload)).
+        atomically to (org_id, project_id, virtual_key_id, idempotency_key) and
+        fingerprinted as SHA256(method || 0x00 || canonical_path || 0x00 ||
+        canonical_query || 0x00 || JCS(request_body)) (FEAT-006). Duplicate
+        in-flight retries fail 409 idempotency_in_flight; retries after a
+        post-dispatch indeterminate outcome fail 409
+        idempotency_indeterminate_conflict; a modified payload fails 422
+        payload_mismatch. Settled retries replay with
+        X-Tanpopo-Idempotent-Replay: true and 0 duplicate upstream spend.
       schema:
         type: string
         minLength: 1
@@ -148,6 +155,13 @@ components:
       schema:
         type: string
         enum: [EXACT, ESTIMATED, UNMETERED_FLAGGED]
+    X-Tanpopo-Idempotent-Replay:
+      description: >-
+        Present with value "true" only on responses replayed from
+        idempotency_records (FEAT-006); the original execution is not repeated.
+      schema:
+        type: string
+        enum: ["true"]
     Retry-After:
       description: Backoff window in delta-seconds before retrying a 429 or 503 response.
       schema:
@@ -355,6 +369,18 @@ components:
             properties:
               id: { type: string }
               type: { type: string, const: function }
+              thoughtSignature:
+                type: string
+                maxLength: 65536
+                description: >-
+                  Opaque Gemini reasoning signature bound to this tool call
+                  (FEAT-005). Preserved losslessly across turns; the gateway
+                  may rehydrate it from its tenant-scoped bridge when an SDK
+                  drops the field.
+              signature:
+                type: string
+                maxLength: 65536
+                description: Opaque Anthropic thinking signature bound to this tool call (FEAT-005).
               function:
                 type: object
                 required: [name, arguments]
@@ -407,7 +433,7 @@ components:
               items: { type: string }
         reasoning_effort:
           type: string
-          enum: [low, medium, high]
+          enum: [none, minimal, low, medium, high, xhigh, max]
         tools:
           type: array
           items:
@@ -874,9 +900,10 @@ paths:
               $ref: "#/components/schemas/ChatCompletionRequest"
       responses:
         "200":
-          description: Unified completion JSON or SSE chunk stream (terminal mid_stream_abort event on post-chunk-1 drop)
+          description: Unified completion JSON or SSE chunk stream (terminal mid_stream_abort event on post-chunk-1 drop; X-Tanpopo-Usage-Accuracy emitted as HTTP trailer on streams)
           headers:
             x-tanpopo-request-id: { $ref: "#/components/headers/X-Tanpopo-Request-Id" }
+            X-Tanpopo-Idempotent-Replay: { $ref: "#/components/headers/X-Tanpopo-Idempotent-Replay" }
             X-Tanpopo-Usage-Accuracy: { $ref: "#/components/headers/X-Tanpopo-Usage-Accuracy" }
             X-RateLimit-Remaining-Requests: { $ref: "#/components/headers/X-RateLimit-Remaining-Requests" }
             X-RateLimit-Remaining-Tokens: { $ref: "#/components/headers/X-RateLimit-Remaining-Tokens" }
@@ -889,7 +916,7 @@ paths:
               schema:
                 type: string
         "400":
-          description: Invalid payload or capability_not_supported
+          description: Invalid payload, capability_not_supported, reasoning_signature_invalid, or reasoning_signature_oversize
           headers:
             x-tanpopo-request-id: { $ref: "#/components/headers/X-Tanpopo-Request-Id" }
           content:
@@ -913,7 +940,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/CanonicalErrorEnvelope"
         "409":
-          description: Duplicate Idempotency-Key currently request_in_progress
+          description: idempotency_in_flight, idempotency_indeterminate_conflict, or cross_vendor_reasoning_signature_incompatible
           headers:
             x-tanpopo-request-id: { $ref: "#/components/headers/X-Tanpopo-Request-Id" }
           content:
@@ -921,7 +948,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/CanonicalErrorEnvelope"
         "422":
-          description: idempotency_key_reused_mismatch
+          description: payload_mismatch
           headers:
             x-tanpopo-request-id: { $ref: "#/components/headers/X-Tanpopo-Request-Id" }
           content:

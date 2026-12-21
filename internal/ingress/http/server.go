@@ -226,6 +226,8 @@ type Server struct {
 	sidecarEnabled           bool
 	sidecarSocketDir         string
 	sidecarFactory           func(ctx context.Context, adp *snapshot.ProviderAdapterView, perms installer.PermissionSet) (port.ProviderRuntime, io.Closer, error)
+	signatureBridge          *signatureBridge
+	bridgeOnce               sync.Once
 
 	wasmCache wazero.CompilationCache
 
@@ -403,6 +405,7 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		sidecarSocketDir:         strings.TrimSpace(cfg.SidecarSocketDir),
 		sidecarFactory:           cfg.SidecarRuntimeFactory,
 		wasmCache:                wazero.NewCompilationCache(),
+		signatureBridge:          newSignatureBridge(),
 		runtimes:                 make(map[runtimeCacheKey]*cachedAdapterEntry),
 		trippedMu:                &trippedMu,
 		trippedExtVersion:        trippedExtVersion,

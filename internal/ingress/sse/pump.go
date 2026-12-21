@@ -38,7 +38,7 @@ const (
 	DefaultChunkBytes = 32 * 1024
 	// DefaultMaxLineBytes enforces the 2 MiB per-SSE-line ceiling (NEG-2 / FZ-03).
 	DefaultMaxLineBytes = 2 * 1024 * 1024
-	// DefaultHeartbeatInterval sets the SSE `: ping\n\n` keepalive period once streaming starts.
+	// DefaultHeartbeatInterval sets the SSE `: keepalive\n\n` comment period once streaming starts (FEAT-007).
 	DefaultHeartbeatInterval = 15 * time.Second
 )
 
@@ -74,6 +74,17 @@ type PumpConfig struct {
 	ElideUsageChunk     bool
 	OnStreamStarted     func()
 	OnChunkRelayed      func(relayDuration time.Duration)
+	// ClientCtx, when set, distinguishes a downstream client disconnect from a
+	// server-side policy termination (key revocation / kill-switch) of ctx:
+	// if ctx is done while ClientCtx is still alive and the stream has started,
+	// Pump emits one policy-terminated SSE error frame (FEAT-007) instead of
+	// returning silently as for a client disconnect.
+	ClientCtx context.Context
+	// OnFrameEmitted, when set, is invoked synchronously with each normalized
+	// SSE frame after it is written. The slice is only valid for the duration
+	// of the call. Used by the ingress to capture reasoning signatures from
+	// streamed tool calls (FEAT-005 bridge).
+	OnFrameEmitted func(frame []byte)
 }
 
 // PumpResult summarizes terminal telemetry from a Pump execution.
@@ -343,6 +354,14 @@ pumpLoop:
 	for {
 		select {
 		case <-ctx.Done():
+			if res.StreamStarted && cfg.ClientCtx != nil && cfg.ClientCtx.Err() == nil {
+				// Policy termination (revocation/kill-switch) with the client
+				// still connected: emit one error frame, never a DONE sentinel.
+				writeMidStreamAbort(cfg.Writer, rc, cfg.RequestID, "stream terminated by policy")
+				setUsageAccuracyTrailer(cfg.Writer, &res, true)
+				abortUpstream()
+				return res, fmt.Errorf("%w: %w", ErrMidStreamAbort, ctx.Err())
+			}
 			res.ClientDisconnected = true
 			abortUpstream()
 			return res, ctx.Err()
@@ -353,11 +372,12 @@ pumpLoop:
 				return res, ErrIdleChunkTimeout
 			}
 			writeMidStreamAbort(cfg.Writer, rc, cfg.RequestID, "upstream SSE stream idle timeout")
+			setUsageAccuracyTrailer(cfg.Writer, &res, true)
 			return res, fmt.Errorf("%w: %w", ErrMidStreamAbort, ErrIdleChunkTimeout)
 
 		case <-hbCh:
 			if res.StreamStarted {
-				if _, werr := cfg.Writer.Write([]byte(": ping\n\n")); werr != nil {
+				if _, werr := cfg.Writer.Write([]byte(": keepalive\n\n")); werr != nil {
 					res.ClientDisconnected = true
 					abortUpstream()
 					return res, werr
@@ -436,6 +456,9 @@ pumpLoop:
 					if !isDone {
 						res.EmittedBytes += int64(len(normalized))
 					}
+					if cfg.OnFrameEmitted != nil {
+						cfg.OnFrameEmitted(normalized)
+					}
 				}
 				if out.StreamCompleted {
 					res.SawDone = true
@@ -479,6 +502,7 @@ pumpLoop:
 			return res, upstreamErr
 		}
 		writeMidStreamAbort(cfg.Writer, rc, cfg.RequestID, "upstream stream interrupted mid-stream")
+		setUsageAccuracyTrailer(cfg.Writer, &res, true)
 		return res, fmt.Errorf("%w: %w", ErrMidStreamAbort, upstreamErr)
 	}
 
@@ -494,10 +518,36 @@ pumpLoop:
 			return res, ErrMidStreamAbort
 		}
 		writeMidStreamAbort(cfg.Writer, rc, cfg.RequestID, "upstream closed unexpectedly before stream completion")
+		setUsageAccuracyTrailer(cfg.Writer, &res, true)
 		return res, ErrMidStreamAbort
 	}
 
+	if res.StreamStarted {
+		setUsageAccuracyTrailer(cfg.Writer, &res, false)
+	}
 	return res, nil
+}
+
+// setUsageAccuracyTrailer declares the FEAT-007 usage-accuracy trailer value.
+// The Trailer header was predeclared in writeSSEHeaders, so setting the value
+// after WriteHeader emits it as a trailer on HTTP/1.1 chunked and HTTP/2.
+// Aborted streams report ESTIMATED (or UNMETERED_FLAGGED when the partial usage
+// was flagged unmetered); clean streams map 1:1 from the settled accuracy.
+func setUsageAccuracyTrailer(w http.ResponseWriter, res *PumpResult, aborted bool) {
+	accuracy := ""
+	if res != nil && res.Usage != nil {
+		accuracy = string(res.Usage.Accuracy)
+	}
+	value := "ESTIMATED"
+	switch {
+	case accuracy == string(port.UsageAccuracyUnmeteredFlagged):
+		value = "UNMETERED_FLAGGED"
+	case !aborted && accuracy == string(port.UsageAccuracyExact):
+		value = "EXACT"
+	case !aborted && accuracy == "":
+		value = "ESTIMATED"
+	}
+	w.Header().Set("X-Tanpopo-Usage-Accuracy", value)
 }
 
 func writeSSEHeaders(w http.ResponseWriter) {

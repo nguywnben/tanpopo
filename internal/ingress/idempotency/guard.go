@@ -3,7 +3,10 @@
 
 // Package idempotency enforces atomic per-(org_id, project_id, virtual_key_id,
 // idempotency_key) replay deduplication and payload digest verification for
-// non-streaming Data Plane POST endpoints (TP-IMP-0016 / SPEC-EXT-06).
+// Data Plane POST endpoints (TP-IMP-0016 / SPEC-EXT-06; FEAT-006 fingerprint
+// and indeterminate-retention semantics in TP-IMP-0065). Streaming claims are
+// held IN_FLIGHT for the duration of the stream and released without a cached
+// body on clean completion, because streams are non-replayable.
 package idempotency
 
 import (
@@ -15,11 +18,13 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/nguywnben/tanpopo/internal/security/audit"
 	"github.com/nguywnben/tanpopo/internal/storage/port"
 )
 
@@ -38,8 +43,9 @@ const (
 	sqlitePruneIntervalMs int64 = 60_000
 	sqlitePruneBatchLimit int64 = 512
 
-	stateInFlight  = "IN_FLIGHT"
-	stateCompleted = "COMPLETED"
+	stateInFlight      = "IN_FLIGHT"
+	stateCompleted     = "COMPLETED"
+	stateIndeterminate = "INDETERMINATE_CONFLICT"
 )
 
 var (
@@ -59,6 +65,9 @@ const (
 	OutcomeInFlight
 	// OutcomeMismatch indicates the key was already used with a different request payload digest.
 	OutcomeMismatch
+	// OutcomeIndeterminate indicates a prior post-dispatch attempt ended without a
+	// deterministically replayable outcome; retries must fail closed (FEAT-006).
+	OutcomeIndeterminate
 )
 
 // ScopeKey isolates Idempotency-Key namespaces strictly per tenant, project, and Virtual Key.
@@ -127,6 +136,7 @@ type Claim struct {
 	payloadSHA256 string
 	mu            sync.Mutex
 	done          bool
+	dispatched    bool
 }
 
 // NewGuard constructs an Idempotency Guard. When cfg.DB is non-nil it persists
@@ -189,15 +199,39 @@ func ValidateKey(raw string) (string, error) {
 	return raw, nil
 }
 
-// ComputePayloadSHA256 computes a canonical 64-hex SHA-256 digest bound to HTTP method, route, and body.
+// ComputePayloadSHA256 computes the canonical 64-hex SHA-256 payload digest
+// bound to HTTP method, canonical path, empty query, and body (FEAT-006 §2.3).
 func ComputePayloadSHA256(method, routePath string, body []byte) string {
+	return ComputePayloadSHA256WithQuery(method, routePath, "", body)
+}
+
+// ComputePayloadSHA256WithQuery computes
+// SHA256(method || 0x00 || canonical_path || 0x00 || canonical_query || 0x00 || JCS(body)).
+// The canonical query is url.Values.Encode() output (keys sorted). Non-JSON bodies
+// (binary uploads) fall back to the raw byte stream per the FEAT-006 contract.
+func ComputePayloadSHA256WithQuery(method, routePath, canonicalQuery string, body []byte) string {
 	h := sha256.New()
 	_, _ = h.Write([]byte(strings.ToUpper(strings.TrimSpace(method))))
-	_, _ = h.Write([]byte{'\n'})
+	_, _ = h.Write([]byte{0})
 	_, _ = h.Write([]byte(strings.TrimSpace(routePath)))
-	_, _ = h.Write([]byte{'\n'})
-	_, _ = h.Write(body)
+	_, _ = h.Write([]byte{0})
+	_, _ = h.Write([]byte(canonicalQuery))
+	_, _ = h.Write([]byte{0})
+	if canonical, err := audit.CanonicalizeJSON(body); err == nil {
+		_, _ = h.Write(canonical)
+	} else {
+		_, _ = h.Write(body)
+	}
 	return hex.EncodeToString(h.Sum(nil))
+}
+
+// CanonicalQuery renders raw query values deterministically (sorted keys) for
+// payload fingerprinting; the empty query renders as "".
+func CanonicalQuery(values url.Values) string {
+	if len(values) == 0 {
+		return ""
+	}
+	return values.Encode()
 }
 
 // Begin atomically claims scope+payloadSHA256 or reports Replay / InFlight / Mismatch.
@@ -279,6 +313,9 @@ func (g *Guard) beginMemory(scope ScopeKey, payloadSHA256 string, now int64) *Be
 	if ok {
 		if existing.payloadSHA256 != payloadSHA256 {
 			return &BeginResult{Outcome: OutcomeMismatch}
+		}
+		if existing.state == stateIndeterminate {
+			return &BeginResult{Outcome: OutcomeIndeterminate}
 		}
 		if existing.state == stateInFlight {
 			return &BeginResult{Outcome: OutcomeInFlight}
@@ -389,6 +426,9 @@ func (g *Guard) beginSQL(ctx context.Context, scope ScopeKey, payloadSHA256 stri
 		}
 		if existingSHA != payloadSHA256 {
 			return &BeginResult{Outcome: OutcomeMismatch}, nil
+		}
+		if state == stateIndeterminate {
+			return &BeginResult{Outcome: OutcomeIndeterminate}, nil
 		}
 		if state == stateInFlight {
 			return &BeginResult{Outcome: OutcomeInFlight}, nil
@@ -577,4 +617,89 @@ func (c *Claim) Abort(ctx context.Context) {
 	if rec, ok := g.records[c.scope]; ok && rec.state == stateInFlight && rec.payloadSHA256 == c.payloadSHA256 {
 		g.deleteMemoryRecordLocked(c.scope)
 	}
+}
+
+// MarkDispatched records that at least one upstream dispatch was attempted for
+// this claim, so a terminal failure without a deterministic outcome retains an
+// INDETERMINATE_CONFLICT record instead of releasing the key (FEAT-006).
+func (c *Claim) MarkDispatched() {
+	if c == nil || c.guard == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.done {
+		c.dispatched = true
+	}
+}
+
+// Dispatched reports whether MarkDispatched was recorded for this claim.
+func (c *Claim) Dispatched() bool {
+	if c == nil || c.guard == nil {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.dispatched
+}
+
+// MarkIndeterminate retains the claim as INDETERMINATE_CONFLICT: the request was
+// dispatched upstream but ended without a deterministic replayable outcome, so
+// retries fail closed with idempotency_indeterminate_conflict (0 duplicate spend).
+func (c *Claim) MarkIndeterminate(ctx context.Context) {
+	if c == nil || c.guard == nil {
+		return
+	}
+	c.mu.Lock()
+	if c.done {
+		c.mu.Unlock()
+		return
+	}
+	c.done = true
+	c.mu.Unlock()
+
+	g := c.guard
+	if g.db != nil {
+		if ctx == nil || ctx.Err() != nil {
+			ctx = context.Background()
+		}
+		_, _ = g.execOrgScoped(ctx, c.scope.OrgID, `
+			UPDATE idempotency_records
+			SET state = ?
+			WHERE org_id = ? AND project_id = ? AND virtual_key_id = ? AND idempotency_key = ? AND payload_sha256 = ? AND state = ?
+		`, stateIndeterminate,
+			c.scope.OrgID, c.scope.ProjectID, c.scope.VirtualKeyID, c.scope.IdempotencyKey, c.payloadSHA256, stateInFlight)
+		return
+	}
+
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if rec, ok := g.records[c.scope]; ok && rec.state == stateInFlight && rec.payloadSHA256 == c.payloadSHA256 {
+		rec.state = stateIndeterminate
+		rec.body = nil
+		rec.headers = nil
+		rec.httpStatus = 0
+	}
+}
+
+// AbortOrMarkIndeterminate releases the claim when nothing was dispatched
+// (pre-dispatch reject: RELEASED_ABORTED semantics) and retains it as
+// INDETERMINATE_CONFLICT when an upstream dispatch already happened without a
+// completed deterministic outcome.
+func (c *Claim) AbortOrMarkIndeterminate(ctx context.Context) {
+	if c == nil || c.guard == nil {
+		return
+	}
+	if c.Dispatched() {
+		c.MarkIndeterminate(ctx)
+		return
+	}
+	c.Abort(ctx)
+}
+
+// ReleaseAfterStreamSuccess deletes the IN_FLIGHT claim after a cleanly
+// completed stream. Streams are non-replayable (response_body_aead stays NULL
+// per FEAT-006), so the key becomes reusable instead of replaying an empty body.
+func (c *Claim) ReleaseAfterStreamSuccess(ctx context.Context) {
+	c.Abort(ctx)
 }
