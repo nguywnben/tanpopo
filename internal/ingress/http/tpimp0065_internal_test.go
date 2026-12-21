@@ -112,7 +112,8 @@ func TestTPIMP0065ReasoningSignatureEnvelope(t *testing.T) {
 }
 
 // BR-005-02: vendor-bound signatures fail closed (409, non-retryable) on a
-// foreign-vendor target; same-vendor and Bedrock-Anthropic hops pass.
+// foreign-vendor or unclassified target; same-vendor hops pass. Bedrock is
+// Anthropic-compatible only for Claude-family upstream models (M-1).
 func TestTPIMP0065CrossVendorSignatureGuard(t *testing.T) {
 	reqEnv, err := parseStrictChatCompletionRequest([]byte(`{"model":"m","messages":[{"role":"assistant","content":[{"type":"thinking","signature":"sig-a"}]},{"role":"user","content":"hi"}]}`))
 	if err != nil {
@@ -121,10 +122,35 @@ func TestTPIMP0065CrossVendorSignatureGuard(t *testing.T) {
 	mkTarget := func(slug string) *snapshot.ResolvedTarget {
 		return &snapshot.ResolvedTarget{Adapter: &snapshot.ProviderAdapterView{AdapterSlug: slug}}
 	}
+	mkBedrock := func(upstreamModel string) *snapshot.ResolvedTarget {
+		return &snapshot.ResolvedTarget{
+			Adapter:    &snapshot.ProviderAdapterView{AdapterSlug: "aws-bedrock"},
+			Deployment: &snapshot.ModelDeploymentView{UpstreamModelName: upstreamModel},
+		}
+	}
 	s := &Server{}
 
+	for _, tc := range []struct {
+		name   string
+		target *snapshot.ResolvedTarget
+		pass   bool
+	}{
+		{"openai foreign", mkTarget("openai"), false},
+		{"anthropic same", mkTarget("anthropic"), true},
+		{"bedrock claude", mkBedrock("us.anthropic.claude-sonnet-4-5"), true},
+		{"bedrock titan", mkBedrock("amazon.titan-text-express"), false},
+		{"bedrock unclassified model", mkBedrock("some-model"), false},
+		{"unknown custom adapter", mkTarget("acme-decl"), false},
+	} {
+		rec := httptest.NewRecorder()
+		_, ok := s.checkCrossVendorReasoningSignature(rec, "req_x1", reqEnv, tc.target)
+		if ok != tc.pass {
+			t.Fatalf("%s: guard pass=%v want %v body=%s", tc.name, ok, tc.pass, rec.Body.String())
+		}
+	}
+
 	rec := httptest.NewRecorder()
-	res, ok := s.checkCrossVendorReasoningSignature(rec, "req_x1", reqEnv, mkTarget("openai"))
+	res, ok := s.checkCrossVendorReasoningSignature(rec, "req_x9", reqEnv, mkTarget("openai"))
 	if ok || res.Retryable || res.HTTPStatus != 409 {
 		t.Fatalf("anthropic signature to openai must 409 non-retryable, ok=%v res=%+v", ok, res)
 	}
@@ -132,43 +158,67 @@ func TestTPIMP0065CrossVendorSignatureGuard(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), "cross_vendor_reasoning_signature_incompatible") {
 		t.Fatalf("expected canonical cross-vendor code, body=%s", rec.Body.String())
 	}
-
-	for _, slug := range []string{"anthropic", "aws-bedrock", "acme-decl"} {
-		rec2 := httptest.NewRecorder()
-		if _, ok := s.checkCrossVendorReasoningSignature(rec2, "req_x2", reqEnv, mkTarget(slug)); !ok {
-			t.Fatalf("anthropic signature to %q must pass the guard", slug)
-		}
-	}
 	if got := targetSignatureVendor(mkTarget("google-vertex-ai")); got != "gemini" {
 		t.Fatalf("vertex slug must map to gemini, got %q", got)
 	}
 }
 
-// AC-005-01/03: bridge rehydration is (org, project)-scoped with TTL expiry;
-// a foreign project probing the same tool_call_id gets nothing.
+// AC-005-01/03 + H-1/M-1/M-3: bridge rehydration is (org, project, env)-scoped,
+// TTL-bound, and enforces the originating (vendor, model_family) binding:
+// a bridged Anthropic signature must never rehydrate onto an OpenAI target
+// even when the client dropped the field (AC-005-02 shape).
 func TestTPIMP0065SignatureBridgeScopingAndRehydrate(t *testing.T) {
 	s := &Server{}
-	keyA := &snapshot.VirtualKeyView{OrgID: "org-a", ProjectID: "proj-a"}
-	keyB := &snapshot.VirtualKeyView{OrgID: "org-a", ProjectID: "proj-b"}
-
-	s.captureReasoningSignaturesFromJSON(keyA, &snapshot.ResolvedTarget{Adapter: &snapshot.ProviderAdapterView{AdapterSlug: "gemini"}},
-		[]byte(`{"choices":[{"message":{"role":"assistant","tool_calls":[{"id":"call_99","thoughtSignature":"sig-99"}]}}]}`))
-
-	body := []byte(`{"model":"m","messages":[{"role":"assistant","tool_calls":[{"id":"call_99","type":"function","function":{"name":"f","arguments":"{}"}}]},{"role":"tool","tool_call_id":"call_99","content":"ok"}]}`)
-
-	rehydrated, changed := s.rehydrateReasoningSignatures(keyA, body)
-	if !changed || !strings.Contains(string(rehydrated), `"thoughtSignature":"sig-99"`) {
-		t.Fatalf("same-project turn 2 must rehydrate thoughtSignature, changed=%v body=%s", changed, rehydrated)
+	keyA := &snapshot.VirtualKeyView{OrgID: "org-a", ProjectID: "proj-a", EnvID: "env-1"}
+	keyB := &snapshot.VirtualKeyView{OrgID: "org-a", ProjectID: "proj-b", EnvID: "env-1"}
+	keyOtherEnv := &snapshot.VirtualKeyView{OrgID: "org-a", ProjectID: "proj-a", EnvID: "env-2"}
+	geminiTarget := &snapshot.ResolvedTarget{
+		Adapter:    &snapshot.ProviderAdapterView{AdapterSlug: "gemini"},
+		Deployment: &snapshot.ModelDeploymentView{UpstreamModelName: "gemini-3-pro"},
 	}
-	if _, changed := s.rehydrateReasoningSignatures(keyB, body); changed {
-		t.Fatal("project B must not see project A's bridged signature (AC-005-03)")
+	openAITarget := &snapshot.ResolvedTarget{Adapter: &snapshot.ProviderAdapterView{AdapterSlug: "openai"}}
+	anthropicTarget := &snapshot.ResolvedTarget{
+		Adapter:    &snapshot.ProviderAdapterView{AdapterSlug: "anthropic"},
+		Deployment: &snapshot.ModelDeploymentView{UpstreamModelName: "claude-sonnet-4-5"},
+	}
+
+	s.captureReasoningSignaturesFromJSON(keyA, geminiTarget,
+		[]byte(`{"choices":[{"message":{"role":"assistant","tool_calls":[{"id":"call_99","thoughtSignature":"sig-99"}]}}]}`))
+	s.captureReasoningSignaturesFromJSON(keyA, anthropicTarget,
+		[]byte(`{"choices":[{"message":{"role":"assistant","tool_calls":[{"id":"call_77","type":"thinking","signature":"sig-77"}]}}]}`))
+
+	body99 := []byte(`{"model":"m","messages":[{"role":"assistant","tool_calls":[{"id":"call_99","type":"function","function":{"name":"f","arguments":"{}"}}]},{"role":"tool","tool_call_id":"call_99","content":"ok"}]}`)
+
+	rehydrated, changed, conflict := s.rehydrateReasoningSignatures(keyA, geminiTarget, body99)
+	if conflict != "" || !changed || !strings.Contains(string(rehydrated), `"thoughtSignature":"sig-99"`) {
+		t.Fatalf("same-project turn 2 must rehydrate thoughtSignature, changed=%v conflict=%q body=%s", changed, conflict, rehydrated)
+	}
+	if _, changed, conflict := s.rehydrateReasoningSignatures(keyB, geminiTarget, body99); changed || conflict != "" {
+		t.Fatalf("project B must not see project A's bridged signature (AC-005-03), changed=%v conflict=%q", changed, conflict)
+	}
+	if _, changed, conflict := s.rehydrateReasoningSignatures(keyOtherEnv, geminiTarget, body99); changed || conflict != "" {
+		t.Fatalf("different env must not rehydrate (M-3), changed=%v conflict=%q", changed, conflict)
+	}
+
+	// H-1 bridge path: Anthropic-bridged call_77 onto an OpenAI target conflicts.
+	body77 := []byte(`{"model":"m","messages":[{"role":"assistant","tool_calls":[{"id":"call_77","type":"function","function":{"name":"f","arguments":"{}"}}]}]}`)
+	if _, changed, conflict := s.rehydrateReasoningSignatures(keyA, openAITarget, body77); changed || conflict != "anthropic" {
+		t.Fatalf("bridged anthropic signature to openai must conflict, changed=%v conflict=%q", changed, conflict)
+	}
+	if _, changed, conflict := s.rehydrateReasoningSignatures(keyA, anthropicTarget, body77); conflict != "" || !changed {
+		t.Fatalf("bridged anthropic signature to anthropic must rehydrate, changed=%v conflict=%q", changed, conflict)
+	}
+	// Unclassified target with bridged signatures present fails closed (M-1).
+	unknownTarget := &snapshot.ResolvedTarget{Adapter: &snapshot.ProviderAdapterView{AdapterSlug: "acme-decl"}}
+	if _, _, conflict := s.rehydrateReasoningSignatures(keyA, unknownTarget, body99); conflict == "" {
+		t.Fatal("bridged signature onto unclassified target must conflict")
 	}
 
 	// TTL expiry: advance the bridge clock past the retention bound.
 	s.bridge().mu.Lock()
 	s.bridge().now = func() time.Time { return time.Now().Add(2 * signatureBridgeTTL) }
 	s.bridge().mu.Unlock()
-	if _, changed := s.rehydrateReasoningSignatures(keyA, body); changed {
-		t.Fatal("expired bridge entries must not rehydrate")
+	if _, changed, conflict := s.rehydrateReasoningSignatures(keyA, geminiTarget, body99); changed || conflict != "" {
+		t.Fatalf("expired bridge entries must not rehydrate, changed=%v conflict=%q", changed, conflict)
 	}
 }

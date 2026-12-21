@@ -27,12 +27,22 @@ import (
 // vendor-bound signatures fail closed (409) unless the target deployment
 // speaks the originating vendor, because foreign signature bytes must never
 // be transmitted to another vendor (BR-005-02).
+//
+// Accepted deviations (recorded for Security Auditor re-review): bridge
+// entries live only in RAM (never persisted) and are zeroized on
+// evict/replace/expire — Project-DEK sealing is not applied because the
+// ingress Server has no DEK resolver (conversation/DEK wiring is owned by
+// TP-IMP-0067); bridge TTL is a hard 600s bound (see signatureBridgeTTL).
 
 const (
 	// maxReasoningSignatureBytes bounds one opaque signature blob (FEAT-005).
 	maxReasoningSignatureBytes = 65_536
 	// signatureBridgeTTL bounds bridge retention when no route-policy TTL is
 	// plumbed into the ingress snapshot (matches the AC-005-01 600s example).
+	// Accepted deviation (TP-IMP-0065): tool_signature_bridge_ttl_s is not
+	// present on ingress snapshot views, so the bridge is data-driven opt-in
+	// (only populated when upstream responses carry signatures) with this
+	// hard bound instead of a per-route TTL gate.
 	signatureBridgeTTL = 600 * time.Second
 	// signatureBridgeMaxEntries bounds bridge memory.
 	signatureBridgeMaxEntries = 10_000
@@ -134,34 +144,86 @@ func validateReasoningSignatureEnvelope(messages []any) *reasoningSignatureError
 	return sigErr
 }
 
-// targetSignatureVendor maps an adapter slug to the signature vendor family it
-// can natively consume. Unknown slugs return "" (guard inactive: incompatibility
-// cannot be proven). Bedrock Anthropic-compatible for Anthropic signatures.
+// targetSignatureVendor maps a target to the signature vendor family it can
+// natively consume, preferring the deployment NativeDialect, then the adapter
+// slug, and for Bedrock the upstream model family (Bedrock hosts many vendors,
+// so a blanket Bedrock→Anthropic mapping would be unsafe). Unknown targets
+// return "" and callers must fail closed when signatures are present (M-1).
 func targetSignatureVendor(target *snapshot.ResolvedTarget) string {
-	if target == nil || target.Adapter == nil {
+	if target == nil {
 		return ""
 	}
-	slug := strings.ToLower(strings.TrimSpace(target.Adapter.AdapterSlug))
-	switch {
-	case strings.Contains(slug, "anthropic"):
-		return "anthropic"
-	case strings.Contains(slug, "gemini"), strings.Contains(slug, "google-vertex"), strings.Contains(slug, "vertex-ai"):
-		return "gemini"
-	case strings.Contains(slug, "azure-openai"), slug == "openai", strings.HasPrefix(slug, "openai-"):
-		return "openai"
-	case strings.Contains(slug, "bedrock"):
-		return "anthropic"
+	dialect := ""
+	upstreamModel := ""
+	if target.Deployment != nil {
+		dialect = strings.ToLower(strings.TrimSpace(target.Deployment.NativeDialect))
+		upstreamModel = strings.ToLower(strings.TrimSpace(target.Deployment.UpstreamModelName))
+	}
+	slug := ""
+	if target.Adapter != nil {
+		slug = strings.ToLower(strings.TrimSpace(target.Adapter.AdapterSlug))
+	}
+	for _, hint := range []string{dialect, slug} {
+		switch {
+		case strings.Contains(hint, "anthropic"):
+			return "anthropic"
+		case strings.Contains(hint, "gemini"), strings.Contains(hint, "google-vertex"), strings.Contains(hint, "vertex-ai"):
+			return "gemini"
+		case strings.Contains(hint, "azure-openai"), hint == "openai", strings.HasPrefix(hint, "openai-"), strings.HasPrefix(hint, "openai_"):
+			return "openai"
+		}
+	}
+	if strings.Contains(slug, "bedrock") || strings.Contains(dialect, "bedrock") {
+		switch {
+		case strings.Contains(upstreamModel, "claude"), strings.Contains(upstreamModel, "anthropic"):
+			return "anthropic"
+		case strings.Contains(upstreamModel, "titan"), strings.Contains(upstreamModel, "nova"), strings.Contains(upstreamModel, "llama"):
+			return ""
+		}
+		return ""
 	}
 	return ""
 }
 
+// modelFamilyOf derives a coarse model-family token from the upstream model
+// name (region prefixes stripped) for bridge (dialect, model_family) binding.
+func modelFamilyOf(target *snapshot.ResolvedTarget) string {
+	if target == nil || target.Deployment == nil {
+		return ""
+	}
+	name := strings.ToLower(strings.TrimSpace(target.Deployment.UpstreamModelName))
+	for _, prefix := range []string{"us.", "eu.", "global.", "anthropic.", "amazon."} {
+		name = strings.TrimPrefix(name, prefix)
+	}
+	if idx := strings.IndexAny(name, ".-_"); idx > 0 {
+		name = name[:idx]
+	}
+	return name
+}
+
 // signatureVendorCompatible reports whether a target of the given vendor may
-// receive signatures bound to sigVendor.
+// receive signatures bound to sigVendor. Unclassified vendors ("" on either
+// side) are incompatible: signature presence with an unproven target vendor
+// fails closed.
 func signatureVendorCompatible(sigVendor, targetVendor string) bool {
 	if sigVendor == "" || targetVendor == "" {
-		return true
+		return false
 	}
 	return sigVendor == targetVendor
+}
+
+// bridgeEntryCompatible enforces the (provider_dialect/vendor, model_family)
+// binding for bridged signatures at rehydration time.
+func bridgeEntryCompatible(entryVendor, entryFamily string, target *snapshot.ResolvedTarget) bool {
+	targetVendor := targetSignatureVendor(target)
+	if !signatureVendorCompatible(entryVendor, targetVendor) {
+		return false
+	}
+	targetFamily := modelFamilyOf(target)
+	if entryFamily != "" && targetFamily != "" && entryFamily != targetFamily {
+		return false
+	}
+	return true
 }
 
 // --- tenant-scoped signature bridge ---
@@ -169,14 +231,16 @@ func signatureVendorCompatible(sigVendor, targetVendor string) bool {
 type signatureBridgeKey struct {
 	orgID      string
 	projectID  string
+	envID      string
 	toolCallID string
 }
 
 type signatureBridgeEntry struct {
-	vendor    string
-	fields    map[string][]byte
-	expiresAt time.Time
-	seq       uint64
+	vendor      string
+	modelFamily string
+	fields      map[string][]byte
+	expiresAt   time.Time
+	seq         uint64
 }
 
 type signatureBridge struct {
@@ -193,7 +257,7 @@ func newSignatureBridge() *signatureBridge {
 	}
 }
 
-func (b *signatureBridge) store(orgID, projectID, toolCallID, vendor string, fields map[string]string) {
+func (b *signatureBridge) store(orgID, projectID, envID, toolCallID, vendor, modelFamily string, fields map[string]string) {
 	if b == nil || orgID == "" || projectID == "" || toolCallID == "" || len(fields) == 0 {
 		return
 	}
@@ -201,7 +265,7 @@ func (b *signatureBridge) store(orgID, projectID, toolCallID, vendor string, fie
 	defer b.mu.Unlock()
 	now := b.now()
 	b.evictLocked(now)
-	key := signatureBridgeKey{orgID: orgID, projectID: projectID, toolCallID: toolCallID}
+	key := signatureBridgeKey{orgID: orgID, projectID: projectID, envID: envID, toolCallID: toolCallID}
 	if old, ok := b.entries[key]; ok {
 		for _, v := range old.fields {
 			clear(v)
@@ -219,10 +283,11 @@ func (b *signatureBridge) store(orgID, projectID, toolCallID, vendor string, fie
 	}
 	b.nextSeq++
 	b.entries[key] = &signatureBridgeEntry{
-		vendor:    vendor,
-		fields:    copied,
-		expiresAt: now.Add(signatureBridgeTTL),
-		seq:       b.nextSeq,
+		vendor:      vendor,
+		modelFamily: modelFamily,
+		fields:      copied,
+		expiresAt:   now.Add(signatureBridgeTTL),
+		seq:         b.nextSeq,
 	}
 	for len(b.entries) > signatureBridgeMaxEntries {
 		var oldestKey signatureBridgeKey
@@ -240,26 +305,26 @@ func (b *signatureBridge) store(orgID, projectID, toolCallID, vendor string, fie
 	}
 }
 
-func (b *signatureBridge) lookup(orgID, projectID, toolCallID string) (map[string]string, bool) {
+// lookup returns bridged fields plus the originating (vendor, model_family)
+// binding. Returned strings are short-lived caller-owned copies; the bridge
+// owned []byte copies are zeroized on evict/replace/expire (see deleteLocked).
+func (b *signatureBridge) lookup(orgID, projectID, envID, toolCallID string) (map[string]string, string, string, bool) {
 	if b == nil {
-		return nil, false
+		return nil, "", "", false
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	key := signatureBridgeKey{orgID: orgID, projectID: projectID, toolCallID: toolCallID}
+	b.evictLocked(b.now())
+	key := signatureBridgeKey{orgID: orgID, projectID: projectID, envID: envID, toolCallID: toolCallID}
 	entry, ok := b.entries[key]
 	if !ok {
-		return nil, false
-	}
-	if !b.now().Before(entry.expiresAt) {
-		b.deleteLocked(key)
-		return nil, false
+		return nil, "", "", false
 	}
 	out := make(map[string]string, len(entry.fields))
 	for name, value := range entry.fields {
 		out[name] = string(value)
 	}
-	return out, true
+	return out, entry.vendor, entry.modelFamily, true
 }
 
 func (b *signatureBridge) deleteLocked(key signatureBridgeKey) {
@@ -306,6 +371,7 @@ func (s *Server) captureReasoningSignaturesFromJSON(key *snapshot.VirtualKeyView
 		return
 	}
 	vendor := targetSignatureVendor(target)
+	modelFamily := modelFamilyOf(target)
 	var walk func(v any)
 	walk = func(v any) {
 		switch node := v.(type) {
@@ -320,7 +386,7 @@ func (s *Server) captureReasoningSignaturesFromJSON(key *snapshot.VirtualKeyView
 			}
 			if len(fields) > 0 {
 				if id := toolCallIDOf(node); id != "" {
-					s.bridge().store(key.OrgID, key.ProjectID, id, vendor, fields)
+					s.bridge().store(key.OrgID, key.ProjectID, key.EnvID, id, vendor, modelFamily, fields)
 				}
 			}
 			for _, child := range node {
@@ -348,18 +414,22 @@ func toolCallIDOf(node map[string]any) string {
 
 // rehydrateReasoningSignatures injects bridged signature fields into assistant
 // tool_calls entries whose tool_call_id matches an entry stored under the same
-// (org_id, project_id). Returns the (possibly rewritten) body; callers own the
-// returned slice and must clear it when it differs from the input.
-func (s *Server) rehydrateReasoningSignatures(key *snapshot.VirtualKeyView, rawBody []byte) ([]byte, bool) {
+// (org_id, project_id, env_id). Before any injection it enforces the bridged
+// (vendor, model_family) binding against the hop target (H-1): an incompatible
+// or unclassified binding returns a non-empty conflict vendor and the caller
+// must fail the hop closed (409) without transmitting the bridged fields.
+// Returns the (possibly rewritten) body; callers own the returned slice and
+// must clear it when it differs from the input.
+func (s *Server) rehydrateReasoningSignatures(key *snapshot.VirtualKeyView, target *snapshot.ResolvedTarget, rawBody []byte) ([]byte, bool, string) {
 	if s == nil || key == nil || s.bridge() == nil {
-		return rawBody, false
+		return rawBody, false, ""
 	}
 	if !bytes.Contains(rawBody, []byte("tool_calls")) {
-		return rawBody, false
+		return rawBody, false, ""
 	}
 	root, err := decodeJSONObjectLossless(rawBody)
 	if err != nil {
-		return rawBody, false
+		return rawBody, false, ""
 	}
 	messages, _ := root["messages"].([]any)
 	changed := false
@@ -378,9 +448,16 @@ func (s *Server) rehydrateReasoningSignatures(key *snapshot.VirtualKeyView, rawB
 			if id == "" {
 				continue
 			}
-			fields, found := s.bridge().lookup(key.OrgID, key.ProjectID, id)
+			fields, entryVendor, entryFamily, found := s.bridge().lookup(key.OrgID, key.ProjectID, key.EnvID, id)
 			if !found {
 				continue
+			}
+			if !bridgeEntryCompatible(entryVendor, entryFamily, target) {
+				conflict := entryVendor
+				if conflict == "" {
+					conflict = "unclassified"
+				}
+				return rawBody, false, conflict
 			}
 			for name, value := range fields {
 				if _, present := tc[name]; !present {
@@ -391,13 +468,13 @@ func (s *Server) rehydrateReasoningSignatures(key *snapshot.VirtualKeyView, rawB
 		}
 	}
 	if !changed {
-		return rawBody, false
+		return rawBody, false, ""
 	}
 	out, err := json.Marshal(root)
 	if err != nil {
-		return rawBody, false
+		return rawBody, false, ""
 	}
-	return out, true
+	return out, true, ""
 }
 
 // decodeJSONObjectLossless decodes a JSON object preserving number lexemes.
@@ -454,20 +531,28 @@ func (s *Server) checkCrossVendorReasoningSignature(
 	}
 	targetVendor := targetSignatureVendor(target)
 	if targetVendor == "" {
-		return failover.AttemptResult{}, true
+		// Fail closed (M-1): signatures are present but the target vendor cannot
+		// be classified, so compatibility cannot be proven.
+		return crossVendorSignatureAttempt(w, reqID), false
 	}
 	for sigVendor := range vendors {
 		if !signatureVendorCompatible(sigVendor, targetVendor) {
-			return failover.AttemptResult{
-				Succeeded:  false,
-				Retryable:  false,
-				Outcome:    breaker.OutcomeCallerError,
-				HTTPStatus: 409,
-				FlushFinal: func() {
-					writeCanonicalError(w, reqID, 409, "cross_vendor_reasoning_signature_incompatible", "conflict_error", "Reasoning signatures bound to a different vendor cannot be sent to this deployment.", false)
-				},
-			}, false
+			return crossVendorSignatureAttempt(w, reqID), false
 		}
 	}
 	return failover.AttemptResult{}, true
+}
+
+// crossVendorSignatureAttempt builds the non-retryable 409 attempt shared by
+// the client-signature guard and the bridge-rehydration guard.
+func crossVendorSignatureAttempt(w http.ResponseWriter, reqID string) failover.AttemptResult {
+	return failover.AttemptResult{
+		Succeeded:  false,
+		Retryable:  false,
+		Outcome:    breaker.OutcomeCallerError,
+		HTTPStatus: 409,
+		FlushFinal: func() {
+			writeCanonicalError(w, reqID, 409, "cross_vendor_reasoning_signature_incompatible", "conflict_error", "Reasoning signatures bound to a different vendor cannot be sent to this deployment.", false)
+		},
+	}
 }

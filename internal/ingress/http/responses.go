@@ -278,6 +278,9 @@ func (s *Server) executeSyncResponsesAttempt(
 		}
 		return s.classifyBrokerAttemptError(w, clientCtx, ctx, reqID, err, true)
 	}
+	if idemClaim != nil && (upResp.StatusCode >= 500 || (upResp.StatusCode >= 200 && upResp.StatusCode < 300)) {
+		idemClaim.MarkDispatched()
+	}
 
 	if upResp.StatusCode < 200 || upResp.StatusCode >= 300 {
 		return s.makeNormalizedUpstreamAttemptError(ctx, w, reqID, rt, upResp.StatusCode, upResp.SanitizedHeaders, upResp.Body)
@@ -307,6 +310,8 @@ func (s *Server) executeSyncResponsesAttempt(
 			},
 		}
 	}
+
+	defer clear(finalBody)
 
 	headerUsage, serr := budgetSess.settleSync(ctx, target, requestedModel, normResp.Usage, finalBody)
 	if serr != nil {
@@ -384,6 +389,12 @@ func (s *Server) executeStreamingResponsesAttempt(
 		}
 		endEgressStage("upstream_error", "", nil)
 		return s.makeNormalizedUpstreamAttemptError(streamCtx, w, reqID, rt, upStream.StatusCode, upStream.SanitizedHeaders, errBody)
+	}
+
+	if idemClaim != nil {
+		// Stream established (M-2): any later pre-frame drop retains the claim
+		// as indeterminate instead of releasing it for re-dispatch.
+		idemClaim.MarkDispatched()
 	}
 
 	var idleChunkTimeout time.Duration

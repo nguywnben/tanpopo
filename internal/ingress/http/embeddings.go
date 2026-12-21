@@ -137,7 +137,7 @@ func (s *Server) handleEmbeddings(w http.ResponseWriter, r *http.Request) {
 		}
 		idemClaim = claim
 		if idemClaim != nil {
-			defer idemClaim.Abort(context.Background())
+			defer idemClaim.AbortOrMarkIndeterminate(context.Background())
 		}
 		lease, ok := s.acquirePostIdempotencyTPM(w, r, meta.RequestID, match, preAdm)
 		if !ok {
@@ -256,7 +256,13 @@ func (s *Server) executeSyncEmbeddingAttempt(
 ) failover.AttemptResult {
 	upResp, err := s.executeBrokerSync(ctx, egressReq, constraint, target, requestedModel)
 	if err != nil {
+		if idemClaim != nil && isIndeterminateDispatchError(err) {
+			idemClaim.MarkDispatched()
+		}
 		return s.classifyBrokerAttemptError(w, clientCtx, ctx, reqID, err, true)
+	}
+	if idemClaim != nil && (upResp.StatusCode >= 500 || (upResp.StatusCode >= 200 && upResp.StatusCode < 300)) {
+		idemClaim.MarkDispatched()
 	}
 
 	if upResp.StatusCode < 200 || upResp.StatusCode >= 300 {

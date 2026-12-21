@@ -334,7 +334,13 @@ func (s *Server) executeChatCompletionHop(
 	defer cachedRT.release()
 
 	effectiveBody := rawBody
-	if rehydrated, changed := s.rehydrateReasoningSignatures(key, rawBody); changed {
+	rehydrated, changed, conflictVendor := s.rehydrateReasoningSignatures(key, target, rawBody)
+	if conflictVendor != "" {
+		// H-1: bridged signatures bound to another vendor (or unclassified)
+		// must fail closed before any bridged bytes reach egress.
+		return crossVendorSignatureAttempt(w, meta.RequestID)
+	}
+	if changed {
 		effectiveBody = rehydrated
 		defer clear(rehydrated)
 	}
@@ -417,6 +423,12 @@ func (s *Server) executeSyncChatCompletionAttempt(
 		}
 		return s.classifyBrokerAttemptError(w, clientCtx, ctx, reqID, err, true)
 	}
+	if idemClaim != nil && (upResp.StatusCode >= 500 || (upResp.StatusCode >= 200 && upResp.StatusCode < 300)) {
+		// Post-egress outcome (M-2): any later transform/settle failure must
+		// retain the claim as indeterminate instead of releasing it for a
+		// double-spending retry. Clean 4xx responses release normally.
+		idemClaim.MarkDispatched()
+	}
 
 	if upResp.StatusCode < 200 || upResp.StatusCode >= 300 {
 		return s.makeNormalizedUpstreamAttemptError(ctx, w, reqID, rt, upResp.StatusCode, upResp.SanitizedHeaders, upResp.Body)
@@ -448,6 +460,7 @@ func (s *Server) executeSyncChatCompletionAttempt(
 	}
 
 	s.captureReasoningSignaturesFromJSON(key, target, finalBody)
+	defer clear(finalBody)
 
 	headerUsage, serr := budgetSess.settleSync(ctx, target, requestedModel, normResp.Usage, finalBody)
 	if serr != nil {
@@ -547,6 +560,12 @@ func (s *Server) executeStreamingChatCompletionAttempt(
 		}
 		endEgressStage("upstream_error", "", nil)
 		return s.makeNormalizedUpstreamAttemptError(streamCtx, w, reqID, rt, upStream.StatusCode, upStream.SanitizedHeaders, errBody)
+	}
+
+	if idemClaim != nil {
+		// Stream established (M-2): any later pre-frame drop retains the claim
+		// as indeterminate instead of releasing it for re-dispatch.
+		idemClaim.MarkDispatched()
 	}
 
 	var idleChunkTimeout time.Duration
@@ -1040,7 +1059,10 @@ func writeSettledJSONResponse(
 		cerr := idemClaim.Complete(completeCtx, http.StatusOK, replayHdrs, finalBody)
 		cancelComplete()
 		if cerr != nil {
-			idemClaim.Abort(context.Background())
+			// M-2: never release a dispatched claim on completion-store failure;
+			// retain it as indeterminate so a retry cannot double-spend. The
+			// settled response is still delivered to this caller below.
+			idemClaim.MarkIndeterminate(context.Background())
 		}
 	}
 	w.Header().Set("Content-Type", replayHdrs["Content-Type"])
