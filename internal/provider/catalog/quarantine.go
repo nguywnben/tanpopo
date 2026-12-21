@@ -396,6 +396,22 @@ func (r *Repository) processDeploymentPackEntry(ctx context.Context, orgID strin
 			triggered = exceeded || zeroFlip
 		}
 		if triggered {
+			// CR R1: a candidate FinOps already rejected for this
+			// deployment must not resurrect on re-import. Consult
+			// the rejected-digest set before staging; a hit keeps
+			// the pinned predecessor shadowed with no new rows.
+			rejected, rerr := r.rejectedCandidateDigestsTx(ctx, tx, orgID, deploymentID)
+			if rerr != nil {
+				return rerr
+			}
+			candDigest, derr := ratesDigest(entry.RateTiers)
+			if derr != nil {
+				return derr
+			}
+			if rejected[candDigest] {
+				outcome = "shadowed"
+				return nil
+			}
 			candJCS, err := candidateRatesJCS(entry.RateTiers, prevWinner.PricingTiers(), maxBps, zeroFlip, targetVersionID)
 			if err != nil {
 				return err

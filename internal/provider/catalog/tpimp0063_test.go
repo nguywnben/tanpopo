@@ -781,3 +781,56 @@ func TestTPIMP0063ApproveZeroFlipSettles(t *testing.T) {
 		t.Fatalf("settle at zero = %s err=%v, want 0/nil", cost.String(), err)
 	}
 }
+
+// CR R1: re-importing an identical pack after FinOps rejection
+// must not resurrect a pending quarantine for the same candidate.
+func TestTPIMP0063ReimportAfterRejectNoResurrect(t *testing.T) {
+	h := newTestHarness(t)
+	if err := h.repo.SetPackPublicKeys(map[string]ed25519.PublicKey{"test-pack-key-1": h.pubKey}); err != nil {
+		t.Fatalf("set pack keys: %v", err)
+	}
+	seed := setupSeed63(t, h, "tp63-reimport")
+	_, depID := seed.addDeployment(t, h, "tp63-reimport-model")
+	ctx := h.ctx
+	now := h.clk.Now().UnixMilli()
+	mkEntry := func(pico string, eff int64) catalog.PackModelEntry {
+		return catalog.PackModelEntry{CanonicalModelID: "tp63-reimport-model", ProviderFamily: "test", EffectiveFromMs: eff, RateTiers: []pricing.RateTierV3{tier63("INPUT_TOKEN", pico)}}
+	}
+	raw1 := buildPack63(t, h, "2026.11.1", []catalog.PackModelEntry{mkEntry("10000", now-10000)}, now-20000, now+10_000_000)
+	if _, err := h.repo.ImportModelPack(ctx, raw1, catalog.PackSourceSignedCourierImport, nil); err != nil {
+		t.Fatalf("import pack1: %v", err)
+	}
+	raw2 := buildPack63(t, h, "2026.11.2", []catalog.PackModelEntry{mkEntry("5000", now-5000)}, now-4000, now+10_000_000)
+	res2, err := h.repo.ImportModelPack(ctx, raw2, catalog.PackSourceSignedCourierImport, nil)
+	if err != nil {
+		t.Fatalf("import pack2: %v", err)
+	}
+	if len(res2.QuarantinedIDs) != 1 {
+		t.Fatalf("pack2 quarantined=%v, want 1", res2.QuarantinedIDs)
+	}
+	if _, err := h.repo.DecidePriceQuarantine(ctx, seed.orgID, res2.QuarantinedIDs[0], catalog.QuarantineDecisionReject, strPtr63("prc_finops")); err != nil {
+		t.Fatalf("reject poison: %v", err)
+	}
+	// Re-import the identical pack bytes: no resurrection.
+	res3, err := h.repo.ImportModelPack(ctx, raw2, catalog.PackSourceSignedCourierImport, nil)
+	if err != nil {
+		t.Fatalf("re-import pack2: %v", err)
+	}
+	if len(res3.QuarantinedIDs) != 0 {
+		t.Fatalf("re-import quarantined=%v, want 0 (rejected candidate stays dead)", res3.QuarantinedIDs)
+	}
+	all, _, err := h.repo.ListPriceQuarantines(ctx, seed.orgID, catalog.ListPriceQuarantinesFilter{Limit: 100})
+	if err != nil {
+		t.Fatalf("list quarantines: %v", err)
+	}
+	if len(all) != 1 {
+		t.Fatalf("quarantine rows=%d, want exactly 1 (the rejected row)", len(all))
+	}
+	resolved, err := h.repo.ResolveEffectiveRateCard(ctx, seed.orgID, depID, 0)
+	if err != nil {
+		t.Fatalf("resolve after re-import: %v", err)
+	}
+	if resolved.Version.Tiers[0].RatePicos.String() != "10000" || resolved.QuarantinePending {
+		t.Fatalf("resolution must stay pinned at 10000 not pending, got %s pending=%v", resolved.Version.Tiers[0].RatePicos.String(), resolved.QuarantinePending)
+	}
+}
