@@ -22,21 +22,79 @@
   "dependencies": [
     "TP-IMP-0062"
   ],
-  "lifecycle_state": "AUTHORIZED_BLOCKED_ON_DEPS",
-  "attempt": 0,
-  "multica_issue_key": null,
-  "multica_issue_id": null,
-  "slice_branch": null,
+  "lifecycle_state": "IMPLEMENTATION_IN_PROGRESS",
+  "attempt": 1,
+  "multica_issue_key": "PAND-101",
+  "multica_issue_id": "01a2735e-afa0-7a58-a29b-55e169a512fa",
+  "slice_branch": "pand-tp-imp-0063",
   "slice_pr_number": null,
-  "starting_checkpoint_sha": null,
+  "starting_checkpoint_sha": "39c5336af98dfb849ff24ef330e3313a3d695842",
   "implementation_sha": null,
   "qualified_sha": null,
-  "implementer_agent_id": null,
+  "implementer_agent_id": "4e5d6e08-6e28-4c49-b17a-c10a8b58fb96",
   "writer_grant_id": null,
   "verification_status": "NOT_STARTED",
   "verification_evidence": [],
   "independent_review_ids": [],
-  "path_refinements": [],
+  "path_refinements": [
+    {
+      "unit_id": "TP-IMP-0063",
+      "paths": [
+        "internal/admin/http/server.go"
+      ],
+      "approved_by": "Tech Lead",
+      "reason": "register rate-card/pack/quarantine routes (frozen-target ops) and plumb pack verification keys into the default catalog repository"
+    },
+    {
+      "unit_id": "TP-IMP-0063",
+      "paths": [
+        "internal/admin/http/models.go"
+      ],
+      "approved_by": "Tech Lead",
+      "reason": "embed resolved rate_card_v3 precedence/provenance + drift_advisory on deployment DTOs (frozen ModelDeployment surface), mirroring the TP-IMP-0062 PTU embed"
+    },
+    {
+      "unit_id": "TP-IMP-0063",
+      "paths": [
+        "internal/admin/http/tpimp0063_test.go"
+      ],
+      "approved_by": "Tech Lead",
+      "reason": "TP-IMP-0063 admin HTTP hermetic tests (rate cards, packs, quarantine, deployment embed)"
+    },
+    {
+      "unit_id": "TP-IMP-0063",
+      "paths": [
+        "internal/admin/http/openapi_contract_test.go"
+      ],
+      "approved_by": "Tech Lead",
+      "reason": "route parity count 172->182 for the 10 frozen-target DOM-03 operations added by this slice"
+    },
+    {
+      "unit_id": "TP-IMP-0063",
+      "paths": [
+        "internal/admin/http/openapi-v1.json"
+      ],
+      "approved_by": "Tech Lead",
+      "reason": "regenerated embedded OpenAPI bundle for the updated admin contract"
+    },
+    {
+      "unit_id": "TP-IMP-0063",
+      "paths": [
+        "internal/pkg/idgen/idgen.go",
+        "internal/pkg/idgen/idgen_test.go"
+      ],
+      "approved_by": "Tech Lead",
+      "reason": "canonical rcv_/rct_/mpk_/prq_ ID prefixes for rate-card versions/tiers, model packs, and price quarantines (frozen rcv_ wire pattern); prefix count test updated"
+    },
+    {
+      "unit_id": "TP-IMP-0063",
+      "paths": [
+        "cmd/tanpopo/serve.go"
+      ],
+      "approved_by": "Tech Lead",
+      "reason": "provision Ed25519 .tpmpack verification keys from TANPOPO_TPMPACK_PUBLIC_KEYS_JSON into the catalog repository at startup (fail-closed on malformed config)"
+    }
+  ],
   "migration_refinements": [],
   "blocker_or_failure": null,
   "acceptance_authority": null,
