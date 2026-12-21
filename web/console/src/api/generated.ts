@@ -1086,6 +1086,112 @@ export interface paths {
         patch: operations["updateDeployment"];
         trace?: never;
     };
+    "/admin/v1/rate-cards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Rate Card v3 versions with precedence provenance (FEAT-017, FEAT-020) */
+        get: operations["listRateCardVersions"];
+        put?: never;
+        /** Create custom/negotiated Rate Card v3 override (FEAT-017). Sticky overrides require contract_ref_memo; Layer 3 versions are minted by pack import only. */
+        post: operations["createRateCardOverride"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/rate-cards/{rateCardId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get one immutable Rate Card v3 version with tiers */
+        get: operations["getRateCardVersion"];
+        put?: never;
+        post?: never;
+        /** End an override's effectiveness (reset-override semantics); historical settlements remain immutable */
+        delete: operations["deleteRateCardOverride"];
+        options?: never;
+        head?: never;
+        /** Supersede an override with a successor version (If-Match CAS on version_num); historical tiers stay immutable */
+        patch: operations["updateRateCardOverride"];
+        trace?: never;
+    };
+    "/admin/v1/model-packs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List imported signed .tpmpack bundles with provenance (FEAT-018) */
+        get: operations["listModelIntelligencePacks"];
+        put?: never;
+        /** Import an Ed25519-signed .tpmpack Rate Card v3 bundle (FEAT-018); >25% swings auto-quarantine per deployment */
+        post: operations["importModelIntelligencePack"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/model-packs/{packId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get one signed pack's provenance by row ID or pack_version */
+        get: operations["getModelIntelligencePack"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/price-quarantines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List quarantined >25% catalog price swings for FinOps review (FEAT-018) */
+        get: operations["listPriceQuarantines"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/price-quarantines/{quarantineId}/decide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve (promote candidate) or reject (pin active) a quarantined price change */
+        post: operations["decidePriceQuarantine"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/marketplace/catalog": {
         parameters: {
             query?: never;
@@ -2853,6 +2959,99 @@ export interface components {
             /** @default false */
             disallow_payg_spillover: boolean;
         };
+        GenericAcknowledgement: {
+            status: string;
+        };
+        /** @description Canonical non-negative Uint128Pico ASCII integer string in pico-USD (0 .. 10^38-1). */
+        PicoUsdString: string;
+        /** @description TP-IMP-0063 multimodal tiered rate meter (FEAT-017). dimension is the canonical unit_kind meter; modality_tier is the canonical service_tier class. */
+        RateCardTierV3: {
+            /** @enum {string} */
+            dimension: "INPUT_TOKEN" | "OUTPUT_TOKEN" | "CACHE_READ_5M" | "CACHE_READ_1H" | "CACHE_WRITE" | "CACHE_WRITE_5M" | "CACHE_WRITE_1H" | "REASONING_TOKEN" | "AUDIO_IN_MS" | "AUDIO_OUT_MS" | "IMAGE_COUNT" | "IMAGE_MPX" | "VIDEO_MS" | "OCR_PAGE" | "TTS_UTF8_CHAR" | "SEARCH_GROUNDING_QUERY" | "RERANK_SEARCH" | "MCP_TOOL_CALL";
+            rate_pico_str: components["schemas"]["PicoUsdString"];
+            /** @enum {integer} */
+            unit_denominator: 1 | 1000 | 1000000;
+            /** @enum {string} */
+            modality_tier: "STANDARD" | "BATCH" | "PRIORITY" | "FLEX" | "PROVISIONED_PTU";
+            /** @default 0 */
+            context_bracket_min_tokens: number;
+            context_bracket_max_tokens?: number | null;
+        };
+        /** @description TP-IMP-0063 immutable Rate Card v3 version (FEAT-017/FEAT-020). Edits mint successor versions; historical rows are never mutated. */
+        RateCardVersionResource: {
+            id: string;
+            org_id?: string | null;
+            deployment_id?: string | null;
+            logical_model_id?: string | null;
+            canonical_model_id: string;
+            /** @enum {string} */
+            precedence_layer: "STICKY_ENTERPRISE_OVERRIDE" | "LIVE_PROVIDER_DISCOVERY" | "SIGNED_MODEL_PACK" | "CUSTOM_ADMIN_BASELINE";
+            /**
+             * @default NONE
+             * @enum {string}
+             */
+            zero_cost_posture: "NONE" | "SELF_HOSTED_ZERO_COST" | "COMMERCIAL_ZERO_RATE";
+            contract_ref_memo?: string | null;
+            /** Format: date-time */
+            effective_from: string;
+            /** Format: date-time */
+            effective_until?: string | null;
+            tiers: components["schemas"]["RateCardTierV3"][];
+            /** Format: int64 */
+            version: number;
+        };
+        /** @description TP-IMP-0063 anti-poisoning price-swing quarantine (FEAT-018, BRULE-007). Pending rows pin the active version for live traffic. */
+        PriceQuarantineResource: {
+            id: string;
+            pack_id: string;
+            deployment_id?: string | null;
+            canonical_model_id: string;
+            swing_bps: number;
+            previous_rate_pico_str: components["schemas"]["PicoUsdString"];
+            candidate_rate_pico_str: components["schemas"]["PicoUsdString"];
+            /** @enum {string} */
+            state: "PENDING_FINOPS_REVIEW" | "APPROVED_PROMOTED" | "REJECTED_PINNED";
+            reason?: string;
+            /** Format: date-time */
+            created_at?: string;
+            /** Format: date-time */
+            reviewed_at?: string | null;
+        };
+        /** @description TP-IMP-0063 signed offline model intelligence pack provenance (FEAT-018). Manifest bytes are never echoed in list responses. */
+        ModelIntelligencePackResource: {
+            id: string;
+            pack_version: string;
+            /** @enum {string} */
+            source_kind: "EMBEDDED_BASELINE" | "SIGNED_COURIER_IMPORT" | "SCHEDULED_FEED";
+            ed25519_key_id: string;
+            model_count: number;
+            manifest_sha256: string;
+            /** Format: date-time */
+            imported_at: string;
+        };
+        ModelPackImportResult: {
+            pack: components["schemas"]["ModelIntelligencePackResource"];
+            activated_models: string[];
+            quarantined_ids: string[];
+            unresolved_models: string[];
+            drift_deployments: number;
+        };
+        DriftAdvisory: {
+            candidate_version_id: string;
+            /** @enum {string} */
+            candidate_precedence_layer: "STICKY_ENTERPRISE_OVERRIDE" | "LIVE_PROVIDER_DISCOVERY" | "SIGNED_MODEL_PACK" | "CUSTOM_ADMIN_BASELINE";
+            /** Format: date-time */
+            candidate_effective_from: string;
+            max_delta_bps: number;
+            sunset_drift: boolean;
+        };
+        DeploymentRateCardV3: {
+            active_version_id: string | null;
+            /** @enum {string|null} */
+            precedence_layer: "STICKY_ENTERPRISE_OVERRIDE" | "LIVE_PROVIDER_DISCOVERY" | "SIGNED_MODEL_PACK" | "CUSTOM_ADMIN_BASELINE" | null;
+            version_num: number | null;
+            drift_advisory: (components["schemas"]["DriftAdvisory"] | null) & components["schemas"]["DriftAdvisory"];
+        };
         LogicalModel: {
             id: string;
             slug: string;
@@ -2926,6 +3125,8 @@ export interface components {
             version: number;
             /** @description TP-IMP-0062 PTU reserved-capacity commitment when one exists for this deployment (FEAT-016). */
             ptu?: components["schemas"]["PTUCommitment"];
+            /** @description TP-IMP-0063 effective Rate Card v3 precedence resolution (FEAT-017/FEAT-020) when a version is effective for this deployment. */
+            rate_card_v3?: components["schemas"]["DeploymentRateCardV3"];
         };
         MarketplaceCatalogEntry: {
             package_id: string;
@@ -6781,6 +6982,484 @@ export interface operations {
             };
             /** @description invalid_ptu_commitment */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listRateCardVersions: {
+        parameters: {
+            query?: {
+                deployment_id?: string;
+                logical_model_id?: string;
+                precedence_layer?: "STICKY_ENTERPRISE_OVERRIDE" | "LIVE_PROVIDER_DISCOVERY" | "SIGNED_MODEL_PACK" | "CUSTOM_ADMIN_BASELINE";
+                limit?: components["parameters"]["LimitParam"];
+                /** @description HMAC-signed org_id-bound opaque pagination cursor. */
+                cursor?: components["parameters"]["CursorParam"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Rate Card v3 versions list */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["RateCardVersionResource"][];
+                        next_cursor?: string | null;
+                        has_more: boolean;
+                    };
+                };
+            };
+            /** @description invalid_rate_card or invalid pagination */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    createRateCardOverride: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    deployment_id?: string;
+                    logical_model_id?: string;
+                    /** @description Logical model slug; resolved server-side when logical_model_id is absent. */
+                    canonical_model_id?: string;
+                    /** @enum {string} */
+                    precedence_layer: "STICKY_ENTERPRISE_OVERRIDE" | "LIVE_PROVIDER_DISCOVERY" | "CUSTOM_ADMIN_BASELINE";
+                    /**
+                     * @default NONE
+                     * @enum {string}
+                     */
+                    zero_cost_posture?: "NONE" | "SELF_HOSTED_ZERO_COST" | "COMMERCIAL_ZERO_RATE";
+                    contract_ref_memo?: string;
+                    effective_from_ms?: number;
+                    tiers: components["schemas"]["RateCardTierV3"][];
+                };
+            };
+        };
+        responses: {
+            /** @description Rate Card v3 version created */
+            201: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateCardVersionResource"];
+                };
+            };
+            /** @description invalid_rate_card */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description Anchoring deployment or logical model not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getRateCardVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rateCardId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Rate Card v3 version */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateCardVersionResource"];
+                };
+            };
+            /** @description Rate Card v3 version not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    deleteRateCardOverride: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Optimistic concurrency revision ETag (e.g., '"v3"'). Stale values return 409 optimistic_lock_conflict. */
+                "If-Match": components["parameters"]["IfMatchHeader"];
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                rateCardId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Override ended */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GenericAcknowledgement"];
+                };
+            };
+            /** @description optimistic_lock_conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    updateRateCardOverride: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Optimistic concurrency revision ETag (e.g., '"v3"'). Stale values return 409 optimistic_lock_conflict. */
+                "If-Match": components["parameters"]["IfMatchHeader"];
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                rateCardId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    zero_cost_posture?: "NONE" | "SELF_HOSTED_ZERO_COST" | "COMMERCIAL_ZERO_RATE";
+                    contract_ref_memo?: string;
+                    effective_from_ms?: number;
+                    tiers: components["schemas"]["RateCardTierV3"][];
+                };
+            };
+        };
+        responses: {
+            /** @description Successor Rate Card v3 version */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateCardVersionResource"];
+                };
+            };
+            /** @description invalid_rate_card */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description optimistic_lock_conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listModelIntelligencePacks: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["LimitParam"];
+                /** @description HMAC-signed org_id-bound opaque pagination cursor. */
+                cursor?: components["parameters"]["CursorParam"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Model intelligence packs list */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["ModelIntelligencePackResource"][];
+                        next_cursor?: string | null;
+                        has_more: boolean;
+                    };
+                };
+            };
+            /** @description invalid pagination */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    importModelIntelligencePack: {
+        parameters: {
+            query?: {
+                source_kind?: "EMBEDDED_BASELINE" | "SIGNED_COURIER_IMPORT" | "SCHEDULED_FEED";
+            };
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @constant */
+                    envelope_kind: "tanpopo.tpmpack.rate_card.v3";
+                    pack_id: string;
+                    pack_version: string;
+                    issued_at_ms: number;
+                    expires_at_ms: number;
+                    models: {
+                        canonical_model_id: string;
+                        provider_family: string;
+                        effective_from_ms: number;
+                        deprecated_sunset_ms?: number | null;
+                        recommended_replacement_model_id?: string | null;
+                        rate_tiers: {
+                            /** @enum {string} */
+                            unit_kind: "INPUT_TOKEN" | "OUTPUT_TOKEN" | "CACHE_READ_5M" | "CACHE_READ_1H" | "CACHE_WRITE" | "CACHE_WRITE_5M" | "CACHE_WRITE_1H" | "REASONING_TOKEN" | "AUDIO_IN_MS" | "AUDIO_OUT_MS" | "IMAGE_COUNT" | "IMAGE_MPX" | "VIDEO_MS" | "OCR_PAGE" | "TTS_UTF8_CHAR" | "SEARCH_GROUNDING_QUERY" | "RERANK_SEARCH" | "MCP_TOOL_CALL";
+                            rate_pico_usd: string;
+                            /** @enum {integer} */
+                            unit_denominator: 1 | 1000 | 1000000;
+                            /** @enum {string} */
+                            service_tier: "STANDARD" | "BATCH" | "PRIORITY" | "FLEX" | "PROVISIONED_PTU";
+                            min_context_tokens?: number;
+                            max_context_tokens?: number | null;
+                        }[];
+                    }[];
+                    payload_jcs_sha256: string;
+                    ed25519_key_id: string;
+                    ed25519_sig_b64: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Pack imported and activated (quarantines staged per deployment) */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelPackImportResult"];
+                };
+            };
+            /** @description invalid_tpmpack_signature, scientific_notation_forbidden, or invalid pack envelope */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description pack_version already imported with a different manifest */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description tpmpack_expired */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getModelIntelligencePack: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                packId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Signed pack provenance */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelIntelligencePackResource"];
+                };
+            };
+            /** @description Pack not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listPriceQuarantines: {
+        parameters: {
+            query?: {
+                state?: "PENDING_FINOPS_REVIEW" | "APPROVED_PROMOTED" | "REJECTED_PINNED";
+                limit?: components["parameters"]["LimitParam"];
+                /** @description HMAC-signed org_id-bound opaque pagination cursor. */
+                cursor?: components["parameters"]["CursorParam"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Price quarantines list */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["PriceQuarantineResource"][];
+                        next_cursor?: string | null;
+                        has_more: boolean;
+                    };
+                };
+            };
+            /** @description invalid pagination */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    decidePriceQuarantine: {
+        parameters: {
+            query?: never;
+            header?: {
+                "If-Match"?: string;
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                quarantineId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    decision: "approve" | "reject";
+                };
+            };
+        };
+        responses: {
+            /** @description Decided quarantine */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PriceQuarantineResource"];
+                };
+            };
+            /** @description Invalid decision */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description Quarantine not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description quarantine_already_resolved or optimistic_lock_conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
