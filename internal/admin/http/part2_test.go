@@ -83,6 +83,8 @@ func newPart2TestHarness(t *testing.T, probeLimitPerMin int) *part2Harness {
 	fk := clock.NewFakeClock(clock.DefaultFakeStart())
 	nowFn := func() int64 { return fk.Now().UTC().UnixMilli() }
 
+	copyAdminTemplateDB(t, filepath.Join(dir, "admin_p2.db"))
+
 	st, err := sqlite.Open(ctx, sqlite.Config{
 		DBPath: filepath.Join(dir, "admin_p2.db"),
 		NowMs:  nowFn,
