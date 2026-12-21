@@ -257,7 +257,7 @@ func TestTPIMP0064LicenseGate(t *testing.T) {
 	restricted, lrErr := h.repo.CreateLogicalModel(ctx, catalog.CreateLogicalModelParams{
 		OrgID: &seed.orgID, CanonicalSlug: "tp64-llama-eu", ModalityKind: catalog.ModalityChat,
 		ContextWindow: 128000, MaxOutputTokens: 8192,
-		LicenseClass: catalog.LicenseClassOpenRestrictedJurisdiction,
+		LicenseClass:            catalog.LicenseClassOpenRestrictedJurisdiction,
 		RestrictedJurisdictions: []string{"EU"},
 	})
 	if lrErr != nil {
@@ -357,6 +357,10 @@ func TestEvaluateLicenseGateTable(t *testing.T) {
 		{"env narrowing denies", catalog.OrgLicensePolicy{
 			AllowedLicenseClasses:    []string{"OPEN_PERMISSIVE", "NON_COMMERCIAL_RESEARCH"},
 			EnvAllowedLicenseClasses: map[string][]string{"prod": {"OPEN_PERMISSIVE"}},
+		}, "prod", class("NON_COMMERCIAL_RESEARCH"), false},
+		{"env present empty denies", catalog.OrgLicensePolicy{
+			AllowedLicenseClasses:    []string{"OPEN_PERMISSIVE", "NON_COMMERCIAL_RESEARCH"},
+			EnvAllowedLicenseClasses: map[string][]string{"prod": {}},
 		}, "prod", class("NON_COMMERCIAL_RESEARCH"), false},
 		{"env absent admits org list", catalog.OrgLicensePolicy{
 			AllowedLicenseClasses:    []string{"OPEN_PERMISSIVE", "NON_COMMERCIAL_RESEARCH"},
@@ -690,6 +694,39 @@ func TestTPIMP0064MigrationAdvisor(t *testing.T) {
 	}
 }
 
+// CR Optional regression: capability parity is assurance-tier
+// aware — a DECLARED candidate capability does not cover a VERIFIED
+// current capability.
+func TestTPIMP0064MigrationAdvisorTierParity(t *testing.T) {
+	h := newTestHarness(t)
+	seed := setupSeed64(t, h, "tp64-tierparity")
+	ctx := h.ctx
+	current := seed.addModel(t, h, "tp64-tier-current", map[string]string{
+		"streaming": catalog.AssuranceVerified,
+	})
+	candidate := seed.addModel(t, h, "tp64-tier-candidate", map[string]string{
+		"streaming": catalog.AssuranceDeclared,
+	})
+	advice, err := h.repo.AdviseMigration(ctx, catalog.MigrationAdviceParams{
+		OrgID: seed.orgID, ModelID: current.ID, CandidateModelID: candidate.ID,
+	})
+	if err != nil {
+		t.Fatalf("advise: %v", err)
+	}
+	if !advice.Blocking || advice.CapabilityParityPct != 0 {
+		t.Fatalf("tier-downgrade advice = %+v, want blocking at 0%% parity", advice)
+	}
+	foundGap := false
+	for _, f := range advice.Flags {
+		if f == "CAPABILITY_GAP" {
+			foundGap = true
+		}
+	}
+	if !foundGap || len(advice.MissingCapabilities) != 1 || advice.MissingCapabilities[0] != "streaming" {
+		t.Fatalf("tier-downgrade advice flags=%v missing=%v", advice.Flags, advice.MissingCapabilities)
+	}
+}
+
 func TestTPIMP0064MigrationCutover(t *testing.T) {
 	h := newTestHarness(t)
 	seed := setupSeed64(t, h, "tp64-cutover")
@@ -703,6 +740,7 @@ func TestTPIMP0064MigrationCutover(t *testing.T) {
 	newVersion, err := h.repo.ApplyMigrationCutover(ctx, catalog.MigrationCutoverParams{
 		OrgID: seed.orgID, RouteID: routeID, ExpectedRouteVersion: 1,
 		FromDeploymentID: fromDepl.ID, ToDeploymentID: toDepl.ID,
+		FromModelID: current.ID, CandidateModelID: candidate.ID,
 	})
 	if err != nil {
 		t.Fatalf("cutover: %v", err)
@@ -714,6 +752,7 @@ func TestTPIMP0064MigrationCutover(t *testing.T) {
 	if _, err := h.repo.ApplyMigrationCutover(ctx, catalog.MigrationCutoverParams{
 		OrgID: seed.orgID, RouteID: routeID, ExpectedRouteVersion: 1,
 		FromDeploymentID: toDepl.ID, ToDeploymentID: fromDepl.ID,
+		FromModelID: candidate.ID, CandidateModelID: current.ID,
 	}); !errors.Is(err, port.ErrVersionConflict) {
 		t.Fatalf("stale cutover err=%v, want version conflict", err)
 	}
@@ -727,4 +766,3 @@ func TestTPIMP0064MigrationCutover(t *testing.T) {
 		t.Fatalf("route target=%s, want %s", target, toDepl.ID)
 	}
 }
-

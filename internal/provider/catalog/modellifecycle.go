@@ -340,9 +340,20 @@ func (r *Repository) UpdateLogicalModel(ctx context.Context, params UpdateLogica
 		if err := r.appendChangelogTx(ctx, tx, params.OrgID, "logical_model", params.ModelID, port.MutationUpsert, false, now); err != nil {
 			return err
 		}
-		return r.emitAuditTx(ctx, tx, params.OrgID, "logical_model.updated", "logical_model", params.ModelID, map[string]any{
-			"version": params.ExpectedVersion + 1,
-		}, now)
+		auditMeta := map[string]any{"version": params.ExpectedVersion + 1}
+		if licenseClass != cur.LicenseClass {
+			auditMeta["license_class"] = licenseClass
+		}
+		if params.SPDXLicenseID != nil {
+			auditMeta["spdx_license_id"] = nullStrPtr(spdx)
+		}
+		if params.RestrictedJurisdictions != nil {
+			auditMeta["restricted_jurisdictions"] = normalizeJurisdictions(*params.RestrictedJurisdictions)
+		}
+		if params.OutputDistillationProhibited != nil {
+			auditMeta["output_distillation_prohibited"] = distillation
+		}
+		return r.emitAuditTx(ctx, tx, params.OrgID, "logical_model.updated", "logical_model", params.ModelID, auditMeta, now)
 	}); err != nil {
 		return nil, err
 	}
@@ -772,6 +783,12 @@ func EvaluateLicenseGate(policy OrgLicensePolicy, env string, model *LogicalMode
 	if env != "" && policy.EnvAllowedLicenseClasses != nil {
 		if envAllowed, ok := policy.EnvAllowedLicenseClasses[env]; ok {
 			allowed = intersectClasses(allowed, envAllowed)
+			// SA LOW-2 (BRULE-029 monotonic narrowing): an env entry
+			// present with an empty effective set denies for that
+			// env; it must not widen to unrestricted.
+			if len(allowed) == 0 {
+				return LicenseVerdict{Allowed: false, Reason: "license_class_not_allowed"}
+			}
 		}
 	}
 	if len(allowed) > 0 {
@@ -887,7 +904,7 @@ type licenseWaiverRulesJSON struct {
 // GrantLicenseWaiver records a legal waiver for one logical model as
 // a LICENSE_COMPLIANCE policy row (scope ORG, scope_id = model). The
 // handler enforces ORG_OWNER / SECURITY_REVIEWER eligibility
-// (BR-073-01); the catalog records actor attribution and audit.
+// (BR-023-01/02); the catalog records actor attribution and audit.
 func (r *Repository) GrantLicenseWaiver(ctx context.Context, orgID, modelID, ref string, expiresAtMs int64, actorID string) (*LicenseWaiver, error) {
 	if strings.TrimSpace(orgID) == "" || strings.TrimSpace(modelID) == "" || strings.TrimSpace(ref) == "" {
 		return nil, fmt.Errorf("%w: org_id, model_id, and license_waiver_ref are required", port.ErrInvalidInput)
@@ -1476,6 +1493,11 @@ func (r *Repository) bulkOnboardOneTx(ctx context.Context, tx *sql.Tx, params Bu
 	}
 	// Sub-100% catalog matches require explicit rate confirmation or
 	// an explicit base-model confirmation (BR-019-02 / BRULE-007).
+	// Confidence is recomputed deterministically at onboard time:
+	// global-catalog matches are 100% (no confirmation needed);
+	// org-scoped matches require confirmation. Persist-time
+	// provenance (50% for org-slug matches in PersistDiscoveredModels)
+	// is display metadata, not the onboard gate.
 	confidence := 0
 	if model.OrgID == nil {
 		confidence = 100
@@ -1531,6 +1553,7 @@ func (r *Repository) bulkOnboardOneTx(ctx context.Context, tx *sql.Tx, params Bu
 		"connection_id":        params.ConnectionID,
 		"upstream_model_name":  depl.UpstreamModelName,
 		"match_confidence_pct": confidence,
+		"logical_model_id":     model.ID,
 	}, now); err != nil {
 		return nil, err
 	}
@@ -1670,6 +1693,21 @@ func per1MRatesNano(p snapshot.PricingNanoUSD) (input, output, cacheRead, cacheW
 		p.CacheWritePer1MNanoUSD, p.ReasoningPer1MNanoUSD
 }
 
+// assuranceTierRank orders the canonical capability assurance
+// tiers (DECLARED < TESTED < VERIFIED). Unknown stored values rank
+// as DECLARED-equivalent so tier-aware parity never credits a
+// candidate above the assurance the current model actually has.
+func assuranceTierRank(tier string) int {
+	switch strings.ToUpper(strings.TrimSpace(tier)) {
+	case AssuranceVerified:
+		return 3
+	case AssuranceTested:
+		return 2
+	default:
+		return 1
+	}
+}
+
 // AdviseMigration evaluates a successor candidate for a deprecated
 // model against 30 days of zero-prompt settlement metadata
 // (BR-022-01/02): capability parity, context-window fit, license,
@@ -1711,7 +1749,8 @@ func (r *Repository) AdviseMigration(ctx context.Context, params MigrationAdvice
 	}
 	covered := 0
 	for _, key := range exercised {
-		if _, ok := candidate.BaseCapabilities[key]; ok {
+		candTier, ok := candidate.BaseCapabilities[key]
+		if ok && assuranceTierRank(candTier) >= assuranceTierRank(current.BaseCapabilities[key]) {
 			covered++
 		} else {
 			advice.MissingCapabilities = append(advice.MissingCapabilities, key)
@@ -1834,25 +1873,37 @@ type MigrationCutoverParams struct {
 	ExpectedRouteVersion int64
 	FromDeploymentID     string
 	ToDeploymentID       string
-	Env                  string
+	// FromModelID is the path (current) model the from-deployment
+	// must belong to; CandidateModelID is the advised successor the
+	// to-deployment must belong to. Both bind the cutover to the
+	// exact pair AdviseMigration evaluated.
+	FromModelID      string
+	CandidateModelID string
+	Env              string
 }
 
 // ApplyMigrationCutover swaps one route target under route-version
 // CAS (BR-022-02 If-Match cutover). The candidate deployment must be
 // ACTIVE_HEALTHY, account-entitled, and license-clear; blocking
 // advisor conditions are re-checked by the caller via AdviseMigration
-// before invoking this method.
+// before invoking this method. Inside the transaction the swap is
+// bound to the advised pair (from-deployment belongs to the path
+// model, to-deployment belongs to the candidate) and the route
+// residency constraint (allowed_data_regions vs the candidate
+// connection region) is re-enforced.
 func (r *Repository) ApplyMigrationCutover(ctx context.Context, params MigrationCutoverParams) (int64, error) {
 	if strings.TrimSpace(params.OrgID) == "" || strings.TrimSpace(params.RouteID) == "" || params.ExpectedRouteVersion < 1 ||
-		strings.TrimSpace(params.FromDeploymentID) == "" || strings.TrimSpace(params.ToDeploymentID) == "" {
-		return 0, fmt.Errorf("%w: org_id, route_id, expected_route_version >= 1, from_deployment_id, and to_deployment_id are required", port.ErrInvalidInput)
+		strings.TrimSpace(params.FromDeploymentID) == "" || strings.TrimSpace(params.ToDeploymentID) == "" ||
+		strings.TrimSpace(params.FromModelID) == "" || strings.TrimSpace(params.CandidateModelID) == "" {
+		return 0, fmt.Errorf("%w: org_id, route_id, expected_route_version >= 1, from_deployment_id, to_deployment_id, from_model_id, and candidate_model_id are required", port.ErrInvalidInput)
 	}
 	now := r.nowMs()
 	if err := r.withOrgTx(ctx, params.OrgID, func(tx *sql.Tx) error {
 		var routeVersion int64
+		var routeRegion sql.NullString
 		if err := tx.QueryRowContext(ctx, port.Rebind(r.dialect, `
-			SELECT version FROM route_policies WHERE org_id = ? AND id = ?`),
-			params.OrgID, params.RouteID).Scan(&routeVersion); err != nil {
+			SELECT version, required_region FROM route_policies WHERE org_id = ? AND id = ?`),
+			params.OrgID, params.RouteID).Scan(&routeVersion, &routeRegion); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return fmt.Errorf("%w: route %q", port.ErrNotFound, params.RouteID)
 			}
@@ -1864,6 +1915,37 @@ func (r *Repository) ApplyMigrationCutover(ctx context.Context, params Migration
 		toDepl, err := r.getDeploymentTx(ctx, tx, params.OrgID, params.ToDeploymentID)
 		if err != nil {
 			return err
+		}
+		// Bind the swap to the advised pair: capability parity was
+		// evaluated for CandidateModelID against the path model, so
+		// divergent deployment IDs must not bypass it.
+		if toDepl.LogicalModelID != params.CandidateModelID {
+			return fmt.Errorf("%w: to_deployment %q belongs to model %q, not advised candidate %q", ErrCandidateNotEntitled, toDepl.ID, toDepl.LogicalModelID, params.CandidateModelID)
+		}
+		fromDepl, err := r.getDeploymentTx(ctx, tx, params.OrgID, params.FromDeploymentID)
+		if err != nil {
+			return err
+		}
+		if fromDepl.LogicalModelID != params.FromModelID {
+			return fmt.Errorf("%w: from_deployment %q belongs to model %q, not path model %q", port.ErrInvalidInput, fromDepl.ID, fromDepl.LogicalModelID, params.FromModelID)
+		}
+		// Residency: the candidate connection region must satisfy
+		// the route's allowed_data_regions (mirror validateRouteUpsert).
+		if routeRegion.Valid && strings.TrimSpace(routeRegion.String) != "" {
+			var depRegion string
+			if err := tx.QueryRowContext(ctx, port.Rebind(r.dialect, `
+				SELECT pc.data_region FROM model_deployments md
+				JOIN provider_connections pc ON pc.org_id = md.org_id AND pc.id = md.connection_id
+				WHERE md.org_id = ? AND md.id = ?`),
+				params.OrgID, toDepl.ID).Scan(&depRegion); err != nil {
+				if errors.Is(err, sql.ErrNoRows) {
+					return fmt.Errorf("%w: candidate deployment %q has no connection", port.ErrNotFound, toDepl.ID)
+				}
+				return mapDBError(err)
+			}
+			if depRegion != routeRegion.String {
+				return fmt.Errorf("%w: candidate deployment %q region %s violates route allowed_data_regions %s", ErrResidencyViolation, toDepl.ID, depRegion, routeRegion.String)
+			}
 		}
 		if toDepl.LifecycleState != ModelStateActive || toDepl.State != DeployStateActiveHealthy {
 			return fmt.Errorf("%w: candidate deployment %q is not ACTIVE", ErrInvalidStateTransition, toDepl.ID)

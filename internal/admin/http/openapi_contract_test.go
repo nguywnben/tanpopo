@@ -484,9 +484,12 @@ func TestOpenAPIRouteAndPayloadConformancePart2(t *testing.T) {
 	// list/create/get/patch/delete, model-packs list/import/get, and
 	// price-quarantines list/decide (all frozen-target ops).
 	// TP-IMP-0064 adds 11 DOM-03 operations (182 -> 193): model
-	// get/patch/delete, model lifecycle, advise-migration, license
-	// waivers, deprecations radar, deployment lifecycle, bulk
-	// onboard, discover-models, and discovered-models (frozen-target ops).
+	// get/patch/delete, model lifecycle, deprecations radar,
+	// deployment lifecycle, discover-models, and discovered-models
+	// (8 frozen-target ops), plus advise-migration, license waivers,
+	// and bulk onboard (3 sanctioned ops absent from the frozen
+	// target, sanctioned by Tech Lead ruling under TP-IMP-0064 /
+	// DOC-02 BR-019-02, BR-022-02, BR-023-01/02).
 	// with openapi/admin-v1.yaml. The Playground dispatch bridge is an
 	// unlisted internal intercept (see Server.buildHandler): adding it
 	// to the YAML would violate CONTRACT-COMPAT (absent from the RC9

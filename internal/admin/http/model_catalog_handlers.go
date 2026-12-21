@@ -857,20 +857,33 @@ func logicalModelDTOFromCatalog(m *catalog.LogicalModel) logicalModelDTO {
 	return dto
 }
 
-// environmentSlug resolves an environment ID to its slug for the
-// FEAT-023 env-narrowed license gate ("" when unknown).
-func (s *Server) environmentSlug(ctx context.Context, orgID, envID string) string {
-	if s.db == nil || strings.TrimSpace(envID) == "" {
-		return ""
+// environmentSlugE resolves an environment ID to its slug for the
+// FEAT-023 env-narrowed license gate. Resolution failure is surfaced
+// (SA LOW-1): callers must fail closed instead of silently dropping
+// env narrowing when envID is non-empty.
+func (s *Server) environmentSlugE(ctx context.Context, orgID, envID string) (string, bool, error) {
+	if strings.TrimSpace(envID) == "" {
+		return "", false, nil
+	}
+	if s.db == nil {
+		return "", false, fmt.Errorf("environment resolution unavailable")
 	}
 	var slug string
 	err := s.withOrgReadTx(ctx, orgID, func(q adminDBQuerier) error {
 		return q.QueryRowContext(ctx, s.rebind(`SELECT slug FROM environments WHERE org_id = ? AND id = ?`), orgID, envID).Scan(&slug)
 	})
-	if err != nil {
-		return ""
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
 	}
-	return strings.TrimSpace(slug)
+	if err != nil {
+		return "", false, err
+	}
+	return strings.TrimSpace(slug), true, nil
+}
+
+func (s *Server) environmentSlug(ctx context.Context, orgID, envID string) string {
+	slug, _, _ := s.environmentSlugE(ctx, orgID, envID)
+	return slug
 }
 
 // evaluateModelLicenseGate evaluates FEAT-023 for one model in one
@@ -886,7 +899,16 @@ func (s *Server) evaluateModelLicenseGate(ctx context.Context, orgID, envID stri
 	if err != nil {
 		return catalog.LicenseVerdict{Allowed: false, Reason: "policy_unavailable"}, false
 	}
-	envSlug := s.environmentSlug(ctx, orgID, envID)
+	envSlug, envFound, envErr := "", true, error(nil)
+	if strings.TrimSpace(envID) != "" {
+		envSlug, envFound, envErr = s.environmentSlugE(ctx, orgID, envID)
+	}
+	if envErr != nil {
+		return catalog.LicenseVerdict{Allowed: false, Reason: "policy_unavailable"}, false
+	}
+	if strings.TrimSpace(envID) != "" && !envFound {
+		return catalog.LicenseVerdict{Allowed: false, Reason: "environment_not_found"}, false
+	}
 	verdict := catalog.EvaluateLicenseGate(policy, envSlug, model, waiver, s.nowMs())
 	return verdict, verdict.Allowed
 }
@@ -910,6 +932,21 @@ func (s *Server) loadModelForWrite(w http.ResponseWriter, r *http.Request, orgID
 		scope = &v
 	}
 	return m, scope, true
+}
+
+// requirePlatformScopeForGlobalModel gates writes to global
+// (org_id IS NULL) reference models behind a platform operator
+// (SA HIGH-1): org-scoped MODEL_WRITE holders must never rewrite
+// shared catalog rows or their license metadata.
+func requirePlatformScopeForGlobalModel(w http.ResponseWriter, r *http.Request, sc *authSessionContext, scope *string) bool {
+	if scope != nil {
+		return true
+	}
+	if actorHasOperator(sc.Actor) {
+		return true
+	}
+	writeErrorEnvelope(w, r, http.StatusForbidden, "permission_denied", "permission_error", "global reference models require a platform operator", false, nil)
+	return false
 }
 
 // writeModelLifecycleError maps TP-IMP-0064 catalog failures to
@@ -1061,6 +1098,9 @@ func (s *Server) handlePatchAdminModel(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !requirePlatformScopeForGlobalModel(w, r, sc, scope) {
+		return
+	}
 	expectedVer, ok := requireIfMatch(w, r)
 	if !ok {
 		return
@@ -1125,6 +1165,9 @@ func (s *Server) handleDeleteAdminModel(w http.ResponseWriter, r *http.Request) 
 	}
 	cur, scope, ok := s.loadModelForWrite(w, r, orgID, modelID)
 	if !ok {
+		return
+	}
+	if !requirePlatformScopeForGlobalModel(w, r, sc, scope) {
 		return
 	}
 	expectedVer, ok := requireIfMatch(w, r)
@@ -1193,6 +1236,9 @@ func (s *Server) handleModelLifecycle(w http.ResponseWriter, r *http.Request) {
 	}
 	cur, scope, ok := s.loadModelForWrite(w, r, orgID, modelID)
 	if !ok {
+		return
+	}
+	if !requirePlatformScopeForGlobalModel(w, r, sc, scope) {
 		return
 	}
 	expectedVer, ok := requireIfMatch(w, r)
@@ -1410,7 +1456,6 @@ func (s *Server) handleDiscoverConnectionModels(w http.ResponseWriter, r *http.R
 		}
 	}
 	var verdictDetected []string
-	var verdictValid bool
 	var failureCode, sanitized string
 	switch cur.State {
 	case catalog.ConnStateDraft, catalog.ConnStateAuthExpired, catalog.ConnStateSuspendedAdmin:
@@ -1425,7 +1470,6 @@ func (s *Server) handleDiscoverConnectionModels(w http.ResponseWriter, r *http.R
 			writeErrorEnvelope(w, r, http.StatusBadGateway, "discovery_probe_failed", "upstream_error", "discovery probe failed: "+boundSanitizedMessage(sanitized), true, map[string]any{"failure_code": failureCode})
 			return
 		}
-		verdictValid = true
 		verdictDetected = verdict.DetectedModelIDs
 	case catalog.ConnStateActive, catalog.ConnStateDegraded:
 		verdict, verr := s.probeActiveConnection(r.Context(), orgID, cur, runtime)
@@ -1439,7 +1483,6 @@ func (s *Server) handleDiscoverConnectionModels(w http.ResponseWriter, r *http.R
 			writeErrorEnvelope(w, r, http.StatusBadGateway, "discovery_probe_failed", "upstream_error", "discovery probe failed: "+boundSanitizedMessage(sanitized), true, map[string]any{"failure_code": failureCode})
 			return
 		}
-		verdictValid = true
 		verdictDetected = verdict.DetectedModelIDs
 	default:
 		if catalog.IsTombstonedState(cur.State) {
@@ -1449,7 +1492,6 @@ func (s *Server) handleDiscoverConnectionModels(w http.ResponseWriter, r *http.R
 		writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "invalid_state_transition", "invalid_request_error", fmt.Sprintf("cannot discover models on connection in state %s", cur.State), false, nil)
 		return
 	}
-	_ = verdictValid
 	rows, err := s.catalog.PersistDiscoveredModels(r.Context(), orgID, connID, verdictDetected)
 	if err != nil {
 		writeModelLifecycleError(w, r, err, nil, nil, "")
@@ -1607,7 +1649,16 @@ func (s *Server) handleBulkOnboard(w http.ResponseWriter, r *http.Request) {
 	}
 	envSlug := ""
 	if strings.TrimSpace(req.EnvID) != "" {
-		envSlug = s.environmentSlug(r.Context(), orgID, req.EnvID)
+		slug, found, rerr := s.environmentSlugE(r.Context(), orgID, req.EnvID)
+		if rerr != nil {
+			writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed resolving environment", true, nil)
+			return
+		}
+		if !found {
+			writeErrorEnvelope(w, r, http.StatusNotFound, "resource_not_found", "not_found_error", "environment not found", false, nil)
+			return
+		}
+		envSlug = slug
 	}
 	updated, err := s.catalog.BulkOnboard(r.Context(), catalog.BulkOnboardParams{
 		OrgID: orgID, ConnectionID: connID, Env: envSlug, Items: items,
@@ -1771,7 +1822,40 @@ func (s *Server) handleAdviseMigration(w http.ResponseWriter, r *http.Request) {
 	}
 	envSlug := ""
 	if strings.TrimSpace(req.EnvID) != "" {
-		envSlug = s.environmentSlug(r.Context(), orgID, req.EnvID)
+		slug, found, rerr := s.environmentSlugE(r.Context(), orgID, req.EnvID)
+		if rerr != nil {
+			writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed resolving environment", true, nil)
+			return
+		}
+		if !found {
+			writeErrorEnvelope(w, r, http.StatusNotFound, "resource_not_found", "not_found_error", "environment not found", false, nil)
+			return
+		}
+		envSlug = slug
+	}
+	// MEDIUM-1: cutover rewrites route targets, so it requires
+	// ROUTE_WRITE scoped to the target route's own project (mirror
+	// routes.go), in addition to MODEL_WRITE above.
+	if req.ApplyCutover {
+		if rerr := rbac.HasAnyPermissionInOrg(sc.Actor, orgID, rbac.ActionRouteWrite); rerr != nil {
+			s.writeAuthError(w, r, rerr)
+			return
+		}
+		if strings.TrimSpace(req.RouteID) != "" {
+			routeDTO, routeProjID, lerr := s.loadRouteResourceDTO(r.Context(), orgID, strings.TrimSpace(req.RouteID))
+			if errors.Is(lerr, port.ErrNotFound) {
+				writeErrorEnvelope(w, r, http.StatusNotFound, "resource_not_found", "not_found_error", "route not found", false, nil)
+				return
+			}
+			if lerr != nil {
+				writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed loading route", true, nil)
+				return
+			}
+			_ = routeDTO
+			if !s.authorize(w, r, sc, rbac.ActionRouteWrite, rbac.TargetScope{OrgID: orgID, ProjectID: routeProjID}) {
+				return
+			}
+		}
 	}
 	advice, err := s.catalog.AdviseMigration(r.Context(), catalog.MigrationAdviceParams{
 		OrgID: orgID, ModelID: modelID, CandidateModelID: candidateID,
@@ -1802,6 +1886,7 @@ func (s *Server) handleAdviseMigration(w http.ResponseWriter, r *http.Request) {
 	newVersion, err := s.catalog.ApplyMigrationCutover(r.Context(), catalog.MigrationCutoverParams{
 		OrgID: orgID, RouteID: strings.TrimSpace(req.RouteID), ExpectedRouteVersion: expectedVer,
 		FromDeploymentID: strings.TrimSpace(req.FromDeploymentID), ToDeploymentID: strings.TrimSpace(req.ToDeploymentID),
+		FromModelID: modelID, CandidateModelID: candidateID,
 		Env: envSlug,
 	})
 	if err != nil {
@@ -1825,7 +1910,7 @@ type licenseWaiverRequestDTO struct {
 }
 
 // actorHasLicenseWaiverRole reports ORG_OWNER / SECURITY_REVIEWER
-// eligibility for legal waivers (BR-073-01).
+// eligibility for legal waivers (BR-023-01/02).
 func actorHasLicenseWaiverRole(actor *rbac.Actor, orgID string) bool {
 	if actor == nil {
 		return false
@@ -1834,7 +1919,13 @@ func actorHasLicenseWaiverRole(actor *rbac.Actor, orgID string) bool {
 		if b.RoleName != rbac.RoleOrgOwner && b.RoleName != rbac.RoleSecurityReviewer {
 			continue
 		}
-		if b.OrgID == nil || *b.OrgID == orgID {
+		// Explicit scope discrimination (SA LOW-3, mirroring
+		// actorHasOrgScopeBinding): org-scoped bindings must target
+		// this org; instance-scope bindings are platform-scope grants.
+		if b.ScopeType == rbac.ScopeOrg && b.OrgID != nil && *b.OrgID == orgID {
+			return true
+		}
+		if b.ScopeType == rbac.ScopeInstance && b.OrgID == nil {
 			return true
 		}
 	}

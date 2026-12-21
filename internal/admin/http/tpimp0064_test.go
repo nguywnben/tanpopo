@@ -13,6 +13,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/nguywnben/tanpopo/internal/iam/rbac"
+	"github.com/nguywnben/tanpopo/internal/provider/catalog"
 )
 
 // TP-IMP-0064 (DOM-03 Part 2) HTTP coverage: LC-02 model lifecycle
@@ -445,5 +448,289 @@ func TestTPIMP0064MigrationAdvisorHTTP(t *testing.T) {
 	}
 	if cut.RouteVersion == nil || *cut.RouteVersion != route.Version+1 {
 		t.Fatalf("cutover route_version=%v, want %d", cut.RouteVersion, route.Version+1)
+	}
+}
+
+// SA HIGH-1 regression: org MODEL_WRITE holders must not rewrite or
+// lifecycle-disable GLOBAL reference models; platform operator may.
+func TestTPIMP0064GlobalModelWriteGateHTTP(t *testing.T) {
+	t.Parallel()
+	h := newPart2TestHarness(t, 20)
+	boot, _ := h.bootstrapOwner(t, "TP64 Global Org", "tp64-glob-proj")
+	ctx := context.Background()
+	global, err := h.catalog.CreateLogicalModel(ctx, catalog.CreateLogicalModelParams{
+		CanonicalSlug: "tp64-global-ref", ModalityKind: catalog.ModalityChat,
+		ContextWindow: 128000, MaxOutputTokens: 4096,
+		LicenseClass:            catalog.LicenseClassOpenRestrictedJurisdiction,
+		RestrictedJurisdictions: []string{"EU"},
+	})
+	if err != nil {
+		t.Fatalf("create global model: %v", err)
+	}
+	etag := FormatETag(global.Version)
+
+	// NOTE: the bootstrap owner also holds an INSTANCE OPERATOR
+	// binding by local-bootstrap design, so the denied actor is a
+	// plain org-scoped ORG_OWNER (no platform binding).
+	orgID := boot.OrgID
+	h.registerBearerToken("tok_tp64_orgowner", &rbac.Actor{
+		PrincipalID:     "prc_tp64_orgowner",
+		SessionOrgID:    &orgID,
+		CredentialPlane: rbac.CredentialPlaneAdminService,
+		Bindings: []rbac.RoleBinding{{
+			ScopeType: rbac.ScopeOrg, ScopeID: boot.OrgID,
+			OrgID: &orgID, RoleName: rbac.RoleOrgOwner,
+		}},
+	})
+	// Org owner PATCH (license laundering attempt) -> 403.
+	recPatch := h.doBearer(t, http.MethodPatch, "/admin/v1/models/"+global.ID, "tok_tp64_orgowner", etag, map[string]any{
+		"license_class":            "OPEN_PERMISSIVE",
+		"restricted_jurisdictions": []string{},
+	})
+	if recPatch.Code != http.StatusForbidden {
+		t.Fatalf("org PATCH global code=%d body=%s", recPatch.Code, recPatch.Body.String())
+	}
+	// Org owner lifecycle disable -> 403.
+	recLC := h.doBearer(t, http.MethodPost, "/admin/v1/models/"+global.ID+"/lifecycle", "tok_tp64_orgowner", etag, map[string]any{
+		"action": "disable",
+	})
+	if recLC.Code != http.StatusForbidden {
+		t.Fatalf("org lifecycle global code=%d body=%s", recLC.Code, recLC.Body.String())
+	}
+	// Org owner DELETE -> 403.
+	recDel := h.doBearer(t, http.MethodDelete, "/admin/v1/models/"+global.ID, "tok_tp64_orgowner", etag, nil)
+	if recDel.Code != http.StatusForbidden {
+		t.Fatalf("org delete global code=%d body=%s", recDel.Code, recDel.Body.String())
+	}
+	// Row untouched.
+	after, err := h.catalog.GetLogicalModel(ctx, &boot.OrgID, global.ID)
+	if err != nil {
+		t.Fatalf("get global after denied writes: %v", err)
+	}
+	if after.LicenseClass != catalog.LicenseClassOpenRestrictedJurisdiction || after.State != catalog.ModelStateActive {
+		t.Fatalf("global model mutated by org actor: %+v", after)
+	}
+
+	// Platform operator may write global models.
+	h.registerBearerToken("tok_tp64_operator", &rbac.Actor{
+		PrincipalID:     "prc_tp64_operator",
+		CredentialPlane: rbac.CredentialPlaneAdminService,
+		Bindings:        []rbac.RoleBinding{{ScopeType: rbac.ScopeInstance, ScopeID: "instance", RoleName: rbac.RoleOperator}},
+	})
+	recOp := h.doBearer(t, http.MethodPatch, "/admin/v1/models/"+global.ID+"?org_id="+boot.OrgID, "tok_tp64_operator", etag, map[string]any{
+		"license_class": "OPEN_PERMISSIVE",
+	})
+	if recOp.Code != http.StatusOK {
+		t.Fatalf("operator PATCH global code=%d body=%s", recOp.Code, recOp.Body.String())
+	}
+	updated := decodeModel64(t, recOp.Body.Bytes())
+	if updated.LicenseClass != "OPEN_PERMISSIVE" {
+		t.Fatalf("operator update = %+v", updated)
+	}
+}
+
+// SA MEDIUM-1 regression: cutover requires ROUTE_WRITE on the
+// route's own project; a TEAM_ADMIN bound to another project in the
+// same org is denied.
+func TestTPIMP0064CutoverRouteAuthHTTP(t *testing.T) {
+	t.Parallel()
+	h := newPart2TestHarness(t, 20)
+	boot, ownerCookie := h.bootstrapOwner(t, "TP64 Cutover Auth Org", "tp64-cut-proj")
+	seed := &tp64Seed{}
+	tp64SeedConnection(t, h, boot, ownerCookie, seed, tp64Upstream(t, "tp64-cut-up").URL)
+
+	current := tp64CreateModel(t, h, boot, ownerCookie, "tp64-cut-current")
+	candidate := tp64CreateModel(t, h, boot, ownerCookie, "tp64-cut-candidate")
+	fromDep := tp64CreateDeployment(t, h, boot, ownerCookie, seed, current.ID, "tp64-cut-from")
+	toDep := tp64CreateDeployment(t, h, boot, ownerCookie, seed, candidate.ID, "tp64-cut-to")
+	route := tp64CreateRoute(t, h, boot, ownerCookie, "tp64-cut-route", fromDep.ID)
+	if _, err := h.st.RawDB().ExecContext(context.Background(), `
+		UPDATE model_deployments SET availability_scope = 'ACCOUNT_ENTITLED' WHERE id = ?`, toDep.ID); err != nil {
+		t.Fatalf("flip candidate scope: %v", err)
+	}
+
+	orgID := boot.OrgID
+	h.registerBearerToken("tok_tp64_otherproj", &rbac.Actor{
+		PrincipalID:     "prc_tp64_otherproj",
+		SessionOrgID:    &orgID,
+		CredentialPlane: rbac.CredentialPlaneAdminService,
+		Bindings: []rbac.RoleBinding{{
+			ScopeType: rbac.ScopeProject, ScopeID: "prj_other_project",
+			OrgID: &orgID, RoleName: rbac.RoleTeamAdmin,
+		}},
+	})
+	rec := h.doBearer(t, http.MethodPost, "/admin/v1/models/"+current.ID+"/advise-migration", "tok_tp64_otherproj", FormatETag(route.Version), map[string]any{
+		"candidate_model_id": candidate.ID,
+		"connection_id":      seed.connID,
+		"env_id":             boot.EnvID,
+		"apply_cutover":      true,
+		"route_id":           route.ID,
+		"from_deployment_id": fromDep.ID,
+		"to_deployment_id":   toDep.ID,
+	})
+	if rec.Code != http.StatusForbidden && rec.Code != http.StatusNotFound {
+		t.Fatalf("other-project cutover code=%d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+// SA LOW-1 / CR Required regression: unknown env_id fails closed
+// (404, mirroring deployment creation) instead of silently dropping
+// env narrowing.
+func TestTPIMP0064BulkOnboardUnknownEnvHTTP(t *testing.T) {
+	t.Parallel()
+	h := newPart2TestHarness(t, 20)
+	boot, ownerCookie := h.bootstrapOwner(t, "TP64 Env Org", "tp64-env-proj")
+	seed := &tp64Seed{}
+	tp64SeedConnection(t, h, boot, ownerCookie, seed, tp64Upstream(t, "tp64-env-up").URL)
+	if _, err := h.catalog.PersistDiscoveredModels(context.Background(), boot.OrgID, seed.connID, []string{"tp64-env-model"}); err != nil {
+		t.Fatalf("persist discovered: %v", err)
+	}
+	rec := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/deployments/bulk-onboard", ownerCookie, boot.CSRFToken, "", map[string]any{
+		"connection_id": seed.connID,
+		"env_id":        "env_does_not_exist",
+		"items":         []map[string]any{{"upstream_model_name": "tp64-env-model", "confirm_rate": true}},
+	})
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("unknown env bulk onboard code=%d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+// CR Required regression: cutover is bound to the advised pair in
+// the catalog transaction (divergent to_deployment rejected), and
+// the route residency constraint is re-enforced for the candidate.
+func TestTPIMP0064CutoverBindingHTTP(t *testing.T) {
+	t.Parallel()
+	h := newPart2TestHarness(t, 20)
+	boot, ownerCookie := h.bootstrapOwner(t, "TP64 Cutover Bind Org", "tp64-bind-proj")
+	seed := &tp64Seed{}
+	tp64SeedConnection(t, h, boot, ownerCookie, seed, tp64Upstream(t, "tp64-bind-up").URL)
+	ctx := context.Background()
+
+	current := tp64CreateModel(t, h, boot, ownerCookie, "tp64-bind-current")
+	candidate := tp64CreateModel(t, h, boot, ownerCookie, "tp64-bind-candidate")
+	other := tp64CreateModel(t, h, boot, ownerCookie, "tp64-bind-other")
+	fromDep := tp64CreateDeployment(t, h, boot, ownerCookie, seed, current.ID, "tp64-bind-from")
+	toDep := tp64CreateDeployment(t, h, boot, ownerCookie, seed, candidate.ID, "tp64-bind-to")
+	otherDep := tp64CreateDeployment(t, h, boot, ownerCookie, seed, other.ID, "tp64-bind-otherdep")
+	route := tp64CreateRoute(t, h, boot, ownerCookie, "tp64-bind-route", fromDep.ID)
+	for _, id := range []string{toDep.ID, otherDep.ID} {
+		if _, err := h.st.RawDB().ExecContext(ctx, `
+			UPDATE model_deployments SET availability_scope = 'ACCOUNT_ENTITLED' WHERE id = ?`, id); err != nil {
+			t.Fatalf("flip scope: %v", err)
+		}
+	}
+	routeTarget := func() string {
+		var target string
+		if err := h.st.RawDB().QueryRowContext(ctx,
+			`SELECT deployment_id FROM route_targets WHERE org_id = ? AND route_id = ?`, boot.OrgID, route.ID).Scan(&target); err != nil {
+			t.Fatalf("read route target: %v", err)
+		}
+		return target
+	}
+
+	// Divergent candidate: to_deployment belongs to a third model,
+	// not the advised candidate -> 409, route unchanged.
+	recDiv := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/models/"+current.ID+"/advise-migration", ownerCookie, boot.CSRFToken, FormatETag(route.Version), map[string]any{
+		"candidate_model_id": candidate.ID,
+		"connection_id":      seed.connID,
+		"env_id":             boot.EnvID,
+		"apply_cutover":      true,
+		"route_id":           route.ID,
+		"from_deployment_id": fromDep.ID,
+		"to_deployment_id":   otherDep.ID,
+	})
+	if recDiv.Code != http.StatusConflict || !strings.Contains(recDiv.Body.String(), "candidate_not_entitled") {
+		t.Fatalf("divergent cutover code=%d body=%s", recDiv.Code, recDiv.Body.String())
+	}
+	if got := routeTarget(); got != fromDep.ID {
+		t.Fatalf("route target after divergent cutover = %s, want %s", got, fromDep.ID)
+	}
+
+	// Residency: candidate connection region EU violates the US
+	// route's allowed_data_regions -> 403, route unchanged.
+	if _, err := h.st.RawDB().ExecContext(ctx, `
+		UPDATE provider_connections SET data_region = 'EU' WHERE id = ?`, seed.connID); err != nil {
+		t.Fatalf("flip connection region: %v", err)
+	}
+	recRes := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/models/"+current.ID+"/advise-migration", ownerCookie, boot.CSRFToken, FormatETag(route.Version), map[string]any{
+		"candidate_model_id": candidate.ID,
+		"connection_id":      seed.connID,
+		"env_id":             boot.EnvID,
+		"apply_cutover":      true,
+		"route_id":           route.ID,
+		"from_deployment_id": fromDep.ID,
+		"to_deployment_id":   toDep.ID,
+	})
+	if recRes.Code != http.StatusForbidden || !strings.Contains(recRes.Body.String(), "residency_violation") {
+		t.Fatalf("residency cutover code=%d body=%s", recRes.Code, recRes.Body.String())
+	}
+	if got := routeTarget(); got != fromDep.ID {
+		t.Fatalf("route target after residency cutover = %s, want %s", got, fromDep.ID)
+	}
+}
+
+// CR Required regression: a route update retaining a target whose
+// model has since been deprecated passes; adding that deployment
+// as a NEW target still fails 409 model_deprecated.
+func TestTPIMP0064RouteUpdateRetainedTargetHTTP(t *testing.T) {
+	t.Parallel()
+	h := newPart2TestHarness(t, 20)
+	boot, ownerCookie := h.bootstrapOwner(t, "TP64 Retained Org", "tp64-ret-proj")
+	seed := &tp64Seed{}
+	tp64SeedConnection(t, h, boot, ownerCookie, seed, tp64Upstream(t, "tp64-ret-up").URL)
+
+	deprecate := func(m logicalModelDTO) {
+		recGet := h.doAuthedCookie(t, http.MethodGet, "/admin/v1/models/"+m.ID, ownerCookie, "", "", nil)
+		if recGet.Code != http.StatusOK {
+			t.Fatalf("get %s code=%d body=%s", m.ID, recGet.Code, recGet.Body.String())
+		}
+		cur := decodeModel64(t, recGet.Body.Bytes())
+		sunset := h.fk.Now().Add(30 * 24 * time.Hour).UnixMilli()
+		rec := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/models/"+m.ID+"/lifecycle", ownerCookie, boot.CSRFToken, FormatETag(cur.Version), map[string]any{
+			"action":           "deprecate",
+			"sunset_at_ms":     sunset,
+			"replacement_slug": "tp64-ret-successor",
+		})
+		if rec.Code != http.StatusOK {
+			t.Fatalf("deprecate %s code=%d body=%s", m.ID, rec.Code, rec.Body.String())
+		}
+	}
+
+	modelA := tp64CreateModel(t, h, boot, ownerCookie, "tp64-ret-a")
+	depA := tp64CreateDeployment(t, h, boot, ownerCookie, seed, modelA.ID, "tp64-ret-a-dep")
+	route := tp64CreateRoute(t, h, boot, ownerCookie, "tp64-ret-route", depA.ID)
+	deprecate(modelA)
+
+	routeBody := func(timeout int, targets []map[string]any) map[string]any {
+		return map[string]any{
+			"slug":                 "tp64-ret-route",
+			"env_id":               boot.EnvID,
+			"strategy":             "PRIORITY_FAILOVER",
+			"allowed_data_regions": []string{"US"},
+			"max_failover_hops":    1,
+			"request_timeout_ms":   timeout,
+			"targets":              targets,
+		}
+	}
+	tgtA := []map[string]any{{"deployment_id": depA.ID, "priority_order": 1, "weight": 100}}
+
+	// Retained deprecated target: update passes.
+	recRet := h.doAuthedCookie(t, http.MethodPut, "/admin/v1/routes/"+route.ID, ownerCookie, boot.CSRFToken, FormatETag(route.Version), routeBody(45000, tgtA))
+	if recRet.Code != http.StatusOK {
+		t.Fatalf("retained-target update code=%d body=%s", recRet.Code, recRet.Body.String())
+	}
+	var updated routeResourceDTO
+	mustDecodeJSON(t, recRet.Body.Bytes(), &updated)
+
+	// Newly added deprecated target: update fails 409.
+	modelB := tp64CreateModel(t, h, boot, ownerCookie, "tp64-ret-b")
+	depB := tp64CreateDeployment(t, h, boot, ownerCookie, seed, modelB.ID, "tp64-ret-b-dep")
+	deprecate(modelB)
+	recAdd := h.doAuthedCookie(t, http.MethodPut, "/admin/v1/routes/"+route.ID, ownerCookie, boot.CSRFToken, FormatETag(updated.Version), routeBody(45000, []map[string]any{
+		{"deployment_id": depA.ID, "priority_order": 1, "weight": 100},
+		{"deployment_id": depB.ID, "priority_order": 2, "weight": 100},
+	}))
+	if recAdd.Code != http.StatusConflict || !strings.Contains(recAdd.Body.String(), "model_deprecated") {
+		t.Fatalf("added-deprecated update code=%d body=%s", recAdd.Code, recAdd.Body.String())
 	}
 }
