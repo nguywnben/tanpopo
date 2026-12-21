@@ -36,8 +36,46 @@
   "verification_status": "NOT_STARTED",
   "verification_evidence": [],
   "independent_review_ids": [],
-  "path_refinements": [],
-  "migration_refinements": [],
+  "path_refinements": [
+    {
+      "unit_id": "TP-IMP-0065",
+      "approved_by": "Tech Lead",
+      "reason": "Migration file claimed by migration_refinements (PG state VARCHAR(32) widening, sanctioned on PAND-103); explicit path entry per TP-IMP-0060 precedent.",
+      "paths": [
+        "db/migrations/postgres/0021_idempotency_state_varchar32.sql"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0065",
+      "approved_by": "Tech Lead",
+      "reason": "Paired SQLite Expand-Only marker for PG 0021 (sanction parity condition, PAND-103); explicit path entry per TP-IMP-0060 precedent.",
+      "paths": [
+        "db/migrations/sqlite/0039_idempotency_state_varchar32.sql"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0065",
+      "approved_by": "Tech Lead",
+      "reason": "PG-backed indeterminate round-trip test for the sanctioned 0021 widening (runs in Stage-2 storage-kernel step, skips without PG DSN); explicit path entry per sanction scope (5) on PAND-103.",
+      "paths": [
+        "internal/storage/postgres/tpimp0065_idempotency_pg_test.go"
+      ]
+    }
+  ],
+  "migration_refinements": [
+    {
+      "unit_id": "TP-IMP-0065",
+      "approved_by": "Tech Lead",
+      "reason": "Tech Lead sanction on PAND-103 (2026-12-21): expand-only PostgreSQL widening of idempotency_records.state VARCHAR(16)->VARCHAR(32) to the frozen DOC-09 target width so the 22-char INDETERMINATE_CONFLICT state (CHECK widened by 0012) can persist; no CHECK change, no check weakened. PG-backed indeterminate round-trip test in sanctioned scope.",
+      "filename": "0021_idempotency_state_varchar32.sql"
+    },
+    {
+      "unit_id": "TP-IMP-0065",
+      "approved_by": "Tech Lead",
+      "reason": "Tech Lead sanction on PAND-103 (2026-12-21) parity condition: paired SQLite Expand-Only marker migration for PG 0021 (precedent 0006/0026); SQLite TEXT affinity + 0032 CHECK superset need no DDL change.",
+      "filename": "0039_idempotency_state_varchar32.sql"
+    }
+  ],
   "blocker_or_failure": null,
   "acceptance_authority": null,
   "accepted_by_role": null,
