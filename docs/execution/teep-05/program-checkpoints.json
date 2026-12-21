@@ -488,6 +488,36 @@
       "verdict_sha256": "0a6f07454f1ff503a11ab4271637b8f1bb3191f260c8c71cdda84cdd98141459",
       "read_only_attestation": true,
       "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TPIMP0063-AMEND-CR",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "verdict": "APPROVE",
+      "reviewed_sha": "667a7d43f573f0b4d68d37b96c080ab1d0170846",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-101",
+      "multica_comment_id": "01a2969d-75a7-770d-8eba-ef8c50ad62f0",
+      "verdict_sha256": "8a7a0899eec7c706cc864871eb34fb947469241f243424ff6bbb048219cb75f3",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TPIMP0063-AMEND-SA",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "verdict": "APPROVE",
+      "reviewed_sha": "667a7d43f573f0b4d68d37b96c080ab1d0170846",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-101",
+      "multica_comment_id": "01a2969b-fcfb-77ec-9c29-57eafb861609",
+      "verdict_sha256": "517f8f7c25be9fb31644ba3b4f3b518e941f4f0ea0fdb471ec6eb40bc8c05e92",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
     }
   ],
   "program_findings": [
@@ -616,6 +646,13 @@
       "code_reviewer_review_id": "REV-CI170-AMEND-CR",
       "security_auditor_review_id": "REV-CI170-AMEND-SA",
       "reason": "DEC-106 Stage 2 timeout raise (PAND-170, Tech Lead ruling 01a2948d-bb91-7966-a7dd-4e685e8da0c3 re-sequencing ahead of TP-IMP-0062 after PR #72 run 50628902689 Stage 2 cancelled at 90m16s with no test failure; successful Stage 2 range 73-85m). aa2ee71c raises only the Stage 2 job timeout-minutes 90->150 in ci.yml (1 insertion/1 deletion); all six required check names byte-identical, zero tests skipped/altered, coverage floors 90.0/85.0, fetch-depth: 0, pinned actions and permissions unchanged. No validator source or _ci_checks pin affected (local --allow-in-flight 0 pre-commit; sole post-commit finding UNATTRIBUTED-COMMIT aa2ee71c resolved by this record). Dual-approved by Code Reviewer APPROVE 01a29497-5304-7dfd-911e-f4e8c3596ecf and Security Auditor APPROVE 01a29490-1314-7e42-be07-ab576a09fcfa bound to aa2ee71c. Terminal 6/6 on the final recorded head is the merge gate; green on the develop push after merge is acceptance proof. PR #72 then advances onto the new develop under the 150m cap."
+    },
+    {
+      "amendment_id": "TPIMP0063-MERGECONFLICT-SLICERANGE",
+      "commit_sha": "667a7d43f573f0b4d68d37b96c080ab1d0170846",
+      "code_reviewer_review_id": "REV-TPIMP0063-AMEND-CR",
+      "security_auditor_review_id": "REV-TPIMP0063-AMEND-SA",
+      "reason": "TP-IMP-0063 slice-range attribution for merge conflicts (PAND-101, Tech Lead ruling 01a2966c-26eb-7f1c-bbc9-2e9e82205219): historical merge dba0e90d (union-resolved under amendment b42dbae1) was charged to every later in-flight slice because the merge-conflict attribution loop was not scoped to the slice range. 667a7d43 adds one guard: in the per-unit conflict loop, skip a merge when the unit has a valid 40-hex starting_checkpoint_sha and the merge is an ancestor of (or equal to) that SHA; post-start merges are checked exactly as before, units without a starting checkpoint unchanged, no assertion loosened and global _audit_merges coverage unchanged. Fixtures cover pre-start (no finding, still charged to the earlier-starting unit), post-start (still fails) and the boundary (merge equal to start). Full suites 53 passed at the amendment SHA; real-tree differential shows the dba0e90d misattribution gone with only the 4 designed pre-record findings for 667a7d43 itself. Dual-approved: Security Auditor APPROVE 01a2969b-fcfb-77ec-9c29-57eafb861609 and Code Reviewer APPROVE 01a2969d-75a7-770d-8eba-ef8c50ad62f0, both bound to 667a7d43, amendment limb only. This record commit touches program-checkpoints.json only."
     }
   ]
 }
