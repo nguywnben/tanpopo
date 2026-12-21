@@ -518,6 +518,36 @@
       "verdict_sha256": "517f8f7c25be9fb31644ba3b4f3b518e941f4f0ea0fdb471ec6eb40bc8c05e92",
       "read_only_attestation": true,
       "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TPIMP0064-AMEND-CR",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "verdict": "APPROVE",
+      "reviewed_sha": "b3030e0d5df448303a6acbf058ac55f883b01932",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-102",
+      "multica_comment_id": "01a29887-83ec-7384-8b9a-6156f98465fe",
+      "verdict_sha256": "cda26b59164045d5cf92bef07334b2d4a252a8070f5ac97a0276a2fcbea7e9ec",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TPIMP0064-AMEND-SA",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "verdict": "APPROVE",
+      "reviewed_sha": "b3030e0d5df448303a6acbf058ac55f883b01932",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-102",
+      "multica_comment_id": "01a29889-821f-718b-a9af-2d84d66501a9",
+      "verdict_sha256": "35a60ee35af66d99d23733812124beb645580f9634c93bde1d06fbfcb7302642",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
     }
   ],
   "program_findings": [
@@ -660,6 +690,13 @@
       "code_reviewer_review_id": "REV-CI171-AMEND-CR",
       "security_auditor_review_id": "REV-CI171-AMEND-SA",
       "reason": "WIF test frozen-clock fix (PAND-171, from develop-push run 50673851692 on 7dca5458: sole failure TestWIFExchangeHappyPathAndSWR 67.38s, wif: invalid_workload_token: no trust policy accepted the workload token; same test passed PR #73 head 04cea29e at 47.55s race). Mechanism: setupWIF froze the service clock and SQLite NowMs at the setup instant while the test minted nbf from a fresh wall clock minus 1m, so setup over 60s under -race put nbf after the frozen Now and tryExchangeForPolicy rejected at exchange.go:390. 9393095a is test-only (internal/iam/wif/wif_test.go +9/-6): setupWIF returns the frozen instant and TestWIFExchangeHappyPathAndSWR and TestWIFRejects mint exp/nbf from it; TestWIFJWKSStaleWindow audited already correct (mutable cur clock drives service Now and minting together). No production code, validation tolerance, or test assertion changes; exchange.go, policy.go, and wif.go have a zero-line diff. Local evidence on 9393095a: go test -race ./internal/iam/wif/ PASS (156.482s), happy-path -race -count=3 3/3 PASS (47.89s, 45.26s, 46.63s), --allow-in-flight validator 0 findings pre-commit; sole post-commit finding UNATTRIBUTED-COMMIT 9393095a resolved by this record (implementation-head PR #74 run 50693254440: Stage 0 PASS, Stage 1 windows PASS, release dry run PASS, all Stage 2 PG batches plus integration suite and perf harness PASS, failure only at Step D strict validator UNATTRIBUTED-COMMIT; reproduced locally with validator suites 44 tests OK). Dual-approved by Code Reviewer APPROVE 01a295bd-4ade-7e30-84bc-f654bc7cd223 and Security Auditor APPROVE 01a295bd-54c6-77cd-a245-258653e455e2 bound to 9393095a. Terminal 6/6 on the final recorded head is the merge gate; green on the develop push after merge is acceptance proof and unblocks PAND-170 close-out."
+    },
+    {
+      "amendment_id": "TPIMP0064-SANCTIONED-ADMIN-OPS",
+      "commit_sha": "b3030e0d5df448303a6acbf058ac55f883b01932",
+      "code_reviewer_review_id": "REV-TPIMP0064-AMEND-CR",
+      "security_auditor_review_id": "REV-TPIMP0064-AMEND-SA",
+      "reason": "TP-IMP-0064 sanctioned admin operations absent from frozen target (PAND-102, Tech Lead rulings 01a2986c-06e1-7c81-8799-07e98d2247c4 and 01a2986c-1ced-7259-844c-e59c78c37ad6): DOC-02 normatively requires POST /admin/v1/deployments/bulk-onboard (BR-019-02/AC-019-01), POST /admin/v1/models/{modelId}/advise-migration (BR-022-02/AC-022-01), and POST /admin/v1/models/{modelId}/license-waivers (BR-023-01/02/AC-023-03), but the frozen admin-v1-target.yaml omits all three. b3030e0d adds SANCTIONED_ADMIN_OPS subtracted from invented only when label == \"admin\" (exact method+path triples); dataplane behavior, the RC9-deleted check, and the TP-IMP-0106 terminal equality limb are unchanged, and any other beyond-target operation still fails CONTRACT-COMPAT. Frozen target byte-identical; fixtures cover sanctioned-pass, unsanctioned-still-fails, and dataplane-boundary-still-fails. Dual-approved: Code Reviewer APPROVE 01a29887-83ec-7384-8b9a-6156f98465fe and Security Auditor APPROVE 01a29889-821f-718b-a9af-2d84d66501a9, both bound to b3030e0d, amendment limb only. Residual recorded: the sanctioned set is a known frozen-target gap inherited by TP-IMP-0106 target-parity reckoning through the same pillar; it does not satisfy the 0106 equality limb and must be reconciled before 0106 acceptance. This record commit touches program-checkpoints.json only."
     }
   ]
 }
