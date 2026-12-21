@@ -806,14 +806,16 @@ func (s *Server) validateRouteUpsert(w http.ResponseWriter, r *http.Request, sc 
 			connOwnerProj  sql.NullString
 			connSharedJSON string
 			depPricingJSON string
+			depModelID     string
+			depLifecycle   string
 		)
 		qerr := s.withOrgReadTx(r.Context(), orgID, func(dbq adminDBQuerier) error {
 			return dbq.QueryRowContext(r.Context(), s.rebind(`
-				SELECT pc.data_region, pc.owner_project_id, pc.shared_project_ids_json, md.pricing_nano_usd_json
+				SELECT pc.data_region, pc.owner_project_id, pc.shared_project_ids_json, md.pricing_nano_usd_json, md.logical_model_id, md.lifecycle_state
 				FROM model_deployments md
 				JOIN provider_connections pc ON pc.org_id = md.org_id AND pc.id = md.connection_id
 				WHERE md.org_id = ? AND md.id = ?`), orgID, depID,
-			).Scan(&depRegion, &connOwnerProj, &connSharedJSON, &depPricingJSON)
+			).Scan(&depRegion, &connOwnerProj, &connSharedJSON, &depPricingJSON, &depModelID, &depLifecycle)
 		})
 		if errors.Is(qerr, sql.ErrNoRows) {
 			writeErrorEnvelope(w, r, http.StatusNotFound, "resource_not_found", "not_found_error", "target deployment not found", false, nil)
@@ -841,6 +843,12 @@ func (s *Server) validateRouteUpsert(w http.ResponseWriter, r *http.Request, sc 
 		}
 		if len(allowedRegSet) > 0 && !allowedRegSet[depRegion] {
 			writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "residency_policy_violation", "invalid_request_error", fmt.Sprintf("deployment %s region %s violates route allowed_data_regions", depID, depRegion), false, nil)
+			return nil, false
+		}
+		// TP-IMP-0064 route-bind guard (BR-021-02 / FEAT-023): new
+		// bindings to deprecated models fail 409 model_deprecated;
+		// weights-license conflicts fail closed 403.
+		if !s.checkRouteTargetModelGate(w, r, orgID, envID, depModelID, depLifecycle) {
 			return nil, false
 		}
 

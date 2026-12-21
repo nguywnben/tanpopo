@@ -171,7 +171,7 @@ func scanLogicalModelRow(row interface{ Scan(dest ...any) error }) (*LogicalMode
 // getLogicalModelTx reads a model inside an already org/operator
 // scoped transaction. When orgID is non-nil the model must belong to
 // that org or be global; when nil only global models are visible.
-func (r *Repository) getLogicalModelTx(ctx context.Context, tx *sql.Tx, orgID *string, id string) (*LogicalModel, error) {
+func (r *Repository) getLogicalModelTx(ctx context.Context, tx dbQuerier, orgID *string, id string) (*LogicalModel, error) {
 	var query string
 	var args []any
 	if orgID != nil && strings.TrimSpace(*orgID) != "" {
@@ -938,7 +938,7 @@ func (r *Repository) GrantLicenseWaiver(ctx context.Context, orgID, modelID, ref
 // activeLicenseWaiverTx returns the latest unexpired waiver for a
 // model in scope, or nil. Expired waivers are ignored (the resolver
 // re-prunes immediately at expiry; AC-023-03).
-func (r *Repository) activeLicenseWaiverTx(ctx context.Context, tx *sql.Tx, orgID, modelID string, nowMs int64) (*LicenseWaiver, error) {
+func (r *Repository) activeLicenseWaiverTx(ctx context.Context, tx dbQuerier, orgID, modelID string, nowMs int64) (*LicenseWaiver, error) {
 	rows, err := tx.QueryContext(ctx, port.Rebind(r.dialect, `
 		SELECT rules_json, created_at_ms FROM policies
 		WHERE org_id = ? AND scope_type = 'ORG' AND scope_id = ? AND policy_type = 'LICENSE_COMPLIANCE' AND enabled = ?
@@ -974,11 +974,7 @@ func (r *Repository) ActiveLicenseWaiver(ctx context.Context, orgID, modelID str
 	}
 	var waiver *LicenseWaiver
 	err := r.withOrgReadTx(ctx, orgID, func(q dbQuerier) error {
-		tx, ok := q.(*sql.Tx)
-		if !ok {
-			return fmt.Errorf("%w: org read querier is not a transaction", port.ErrInvalidInput)
-		}
-		w, werr := r.activeLicenseWaiverTx(ctx, tx, orgID, modelID, r.nowMs())
+		w, werr := r.activeLicenseWaiverTx(ctx, q, orgID, modelID, r.nowMs())
 		if werr != nil {
 			return werr
 		}
@@ -1247,10 +1243,7 @@ func (r *Repository) ListDiscoveredModels(ctx context.Context, orgID, connection
 	out := []DiscoveredModel{}
 	now := r.nowMs()
 	err = r.withOrgReadTx(ctx, orgID, func(q dbQuerier) error {
-		tx, ok := q.(*sql.Tx)
-		if !ok {
-			return fmt.Errorf("%w: org read querier is not a transaction", port.ErrInvalidInput)
-		}
+		tx := q
 		policy, err := r.loadOrgLicensePolicyTx(ctx, tx, orgID)
 		if err != nil {
 			return err
@@ -1727,10 +1720,7 @@ func (r *Repository) AdviseMigration(ctx context.Context, params MigrationAdvice
 
 	var candidateDeployment *ModelDeployment
 	err = r.withOrgReadTx(ctx, params.OrgID, func(q dbQuerier) error {
-		tx, ok := q.(*sql.Tx)
-		if !ok {
-			return fmt.Errorf("%w: org read querier is not a transaction", port.ErrInvalidInput)
-		}
+		tx := q
 		// License gate for the candidate (BR-022-01 residency/license).
 		policy, err := r.loadOrgLicensePolicyTx(ctx, tx, params.OrgID)
 		if err != nil {

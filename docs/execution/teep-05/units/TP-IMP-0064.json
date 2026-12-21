@@ -35,7 +35,48 @@
   "verification_status": "NOT_STARTED",
   "verification_evidence": [],
   "independent_review_ids": [],
-  "path_refinements": [],
+  "path_refinements": [
+    {
+      "unit_id": "TP-IMP-0064",
+      "paths": [
+        "internal/admin/http/server.go"
+      ],
+      "approved_by": "Tech Lead",
+      "reason": "register LC-02 lifecycle, discovery, bulk-onboard, deprecation radar, advise-migration, and license-waiver routes (frozen-target ops)"
+    },
+    {
+      "unit_id": "TP-IMP-0064",
+      "paths": [
+        "internal/admin/http/models.go"
+      ],
+      "approved_by": "Tech Lead",
+      "reason": "expose LC-02 state/version/license/sunset/replacement fields on LogicalModel DTOs and lifecycle_state/availability_scope on deployment DTOs; enforce the FEAT-023 license gate on deployment creation"
+    },
+    {
+      "unit_id": "TP-IMP-0064",
+      "paths": [
+        "internal/admin/http/routes.go"
+      ],
+      "approved_by": "Tech Lead",
+      "reason": "route-bind guard: reject new bindings to deprecated/inactive models (409 model_deprecated) and license-denied models (403 model_license_denied) at route upsert"
+    },
+    {
+      "unit_id": "TP-IMP-0064",
+      "paths": [
+        "internal/admin/http/openapi_contract_test.go"
+      ],
+      "approved_by": "Tech Lead",
+      "reason": "route parity count 182->193 for the 11 frozen-target DOM-03 operations added by this slice"
+    },
+    {
+      "unit_id": "TP-IMP-0064",
+      "paths": [
+        "internal/admin/http/openapi-v1.json"
+      ],
+      "approved_by": "Tech Lead",
+      "reason": "regenerated embedded OpenAPI bundle for the updated admin contract"
+    }
+  ],
   "migration_refinements": [],
   "blocker_or_failure": null,
   "acceptance_authority": null,

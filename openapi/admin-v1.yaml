@@ -1073,6 +1073,23 @@ components:
         assurance_tier: { type: string, enum: [DECLARED, TESTED, VERIFIED] }
         capabilities:
           $ref: "#/components/schemas/CapabilityProfile"
+        state:
+          type: string
+          enum: [DISCOVERED, ACTIVE, DEPRECATED, DRAINING, DISABLED, RETIRED, DELETED]
+          description: LC-02 lifecycle state (TP-IMP-0064 / FEAT-021).
+        version: { type: integer, minimum: 1 }
+        spdx_license_id: { type: ["string", "null"] }
+        license_class:
+          type: string
+          enum: [PROPRIETARY_COMMERCIAL, OPEN_PERMISSIVE, OPEN_RESTRICTED_JURISDICTION, NON_COMMERCIAL_RESEARCH]
+          description: Weights-license class for the FEAT-023 gate.
+        restricted_jurisdictions:
+          type: array
+          items: { type: string }
+          description: Jurisdiction codes (for example EU) where the weights license is restricted.
+        output_distillation_prohibited: { type: boolean, default: false }
+        sunset_at_ms: { type: ["integer", "null"] }
+        replacement_model_slug: { type: ["string", "null"] }
 
     RateCardNanoUsd:
       type: object
@@ -1103,7 +1120,15 @@ components:
         data_region: { $ref: "#/components/schemas/DataRegion" }
         state:
           type: string
-          enum: [PROVISIONED, ACTIVE_HEALTHY, THROTTLED_COOLDOWN, CIRCUIT_OPEN_UNHEALTHY, HALF_OPEN_PROBING, DRAINING_MAINTENANCE, DISABLED]
+          enum: [PROVISIONED, ACTIVE_HEALTHY, THROTTLED_COOLDOWN, CIRCUIT_OPEN_UNHEALTHY, HALF_OPEN_PROBING, DRAINING_MAINTENANCE, DISABLED, DISCOVERED]
+        lifecycle_state:
+          type: string
+          enum: [DISCOVERED, ACTIVE, DEPRECATED, DRAINING, DISABLED, RETIRED, DELETED]
+          description: LC-02 lifecycle state (TP-IMP-0064 / FEAT-021).
+        availability_scope:
+          type: string
+          enum: [ACCOUNT_ENTITLED, REFERENCE_CATALOG, CUSTOM_DEPLOYMENT]
+          description: Entitlement provenance (TP-IMP-0064 / FEAT-019).
         idle_chunk_timeout_ms: { type: integer, minimum: 1000, default: 15000 }
         first_byte_timeout_ms: { type: integer, minimum: 1000, default: 30000 }
         rate_card:
@@ -1115,6 +1140,139 @@ components:
         rate_card_v3:
           allOf: [{ $ref: "#/components/schemas/DeploymentRateCardV3" }]
           description: TP-IMP-0063 effective Rate Card v3 precedence resolution (FEAT-017/FEAT-020) when a version is effective for this deployment.
+
+    ModelDeprecation:
+      type: object
+      required: [logical_model_id, canonical_slug, state, horizon]
+      properties:
+        logical_model_id: { type: string }
+        canonical_slug: { type: string }
+        state: { type: string }
+        sunset_at_ms: { type: ["integer", "null"] }
+        replacement_model_slug: { type: ["string", "null"] }
+        horizon: { type: string, enum: ["90d", "30d", "7d", past_eol, beyond_90d, ""] }
+
+    UpdateLogicalModelRequest:
+      type: object
+      description: In-place LC-02 edit (BR-021-01). capability_tiers maps capability flag names to assurance tiers DECLARED, TESTED, or VERIFIED.
+      properties:
+        display_name: { type: string }
+        context_window: { type: integer, minimum: 1 }
+        max_output_tokens: { type: integer, minimum: 0 }
+        capability_tiers:
+          type: object
+          additionalProperties: { type: string, enum: [DECLARED, TESTED, VERIFIED] }
+        spdx_license_id: { type: ["string", "null"] }
+        license_class: { type: string, enum: [PROPRIETARY_COMMERCIAL, OPEN_PERMISSIVE, OPEN_RESTRICTED_JURISDICTION, NON_COMMERCIAL_RESEARCH] }
+        restricted_jurisdictions:
+          type: array
+          items: { type: string }
+        output_distillation_prohibited: { type: boolean }
+        sunset_at_ms: { type: ["integer", "null"] }
+        replacement_model_slug: { type: ["string", "null"] }
+
+    ModelLifecycleRequest:
+      type: object
+      required: [action]
+      properties:
+        action: { type: string, enum: [deprecate, drain, disable, enable, retire] }
+        sunset_at_ms: { type: ["integer", "null"] }
+        replacement_slug: { type: ["string", "null"] }
+
+    DiscoveredModel:
+      type: object
+      required: [upstream_model_name, deployment_id, logical_model_id, match_confidence_pct, entitled, residency_blocked, license_allowed, state, lifecycle_state]
+      properties:
+        upstream_model_name: { type: string }
+        deployment_id: { type: string }
+        logical_model_id: { type: string }
+        matched_slug: { type: string }
+        match_confidence_pct: { type: integer, minimum: 0, maximum: 100 }
+        entitled: { type: boolean }
+        residency_blocked: { type: boolean }
+        license_allowed: { type: boolean }
+        license_reason: { type: string }
+        state: { type: string }
+        lifecycle_state: { type: string }
+
+    BulkOnboardRequest:
+      type: object
+      required: [connection_id, items]
+      properties:
+        connection_id: { type: string }
+        env_id: { type: string }
+        items:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            properties:
+              deployment_id: { type: string }
+              upstream_model_name: { type: string }
+              confirm_rate: { type: boolean, default: false }
+              logical_model_id: { type: string }
+              rate_card: { $ref: "#/components/schemas/RateCardNanoUsd" }
+
+    AdviseMigrationRequest:
+      type: object
+      required: [candidate_model_id]
+      properties:
+        candidate_model_id: { type: string }
+        connection_id: { type: string }
+        env_id: { type: string }
+        shadow_budget_micros: { type: integer, minimum: 1 }
+        shadow_traffic_pct: { type: integer, minimum: 1, maximum: 100, default: 1 }
+        apply_cutover: { type: boolean, default: false }
+        route_id: { type: string }
+        from_deployment_id: { type: string }
+        to_deployment_id: { type: string }
+
+    MigrationAdvice:
+      type: object
+      required: [current_model_id, candidate_model_id, blocking, flags, insufficient_history, capability_parity_pct, missing_capabilities, context_regression_pct, peak_input_tokens, trace_count_30d, current_cost_micros_30d, uncertainty_notice]
+      properties:
+        current_model_id: { type: string }
+        candidate_model_id: { type: string }
+        blocking: { type: boolean }
+        flags:
+          type: array
+          items: { type: string, enum: [CAPABILITY_GAP, LICENSE_DENIED, REQUIRES_PROVIDER_ENTITLEMENT, CONTEXT_WINDOW_REGRESSION] }
+        insufficient_history: { type: boolean }
+        capability_parity_pct: { type: integer, minimum: 0, maximum: 100 }
+        missing_capabilities:
+          type: array
+          items: { type: string }
+        context_regression_pct: { type: integer, minimum: 0, maximum: 100 }
+        peak_input_tokens: { type: integer, minimum: 0 }
+        trace_count_30d: { type: integer, minimum: 0 }
+        current_cost_micros_30d: { type: integer }
+        candidate_cost_micros_30d: { type: ["integer", "null"] }
+        cost_delta_micros_30d: { type: ["integer", "null"] }
+        uncertainty_notice: { type: string }
+        sunset_at_ms: { type: ["integer", "null"] }
+        horizon: { type: string }
+        shadow:
+          type: object
+          properties:
+            traffic_pct: { type: integer }
+            budget_cap_micros: { type: integer }
+        route_version: { type: integer }
+
+    LicenseWaiverRequest:
+      type: object
+      required: [license_waiver_ref, expires_at_ms]
+      properties:
+        license_waiver_ref: { type: string }
+        expires_at_ms: { type: integer, minimum: 1 }
+
+    LicenseWaiver:
+      type: object
+      required: [model_id, license_waiver_ref, expires_at_ms, granted_by]
+      properties:
+        model_id: { type: string }
+        license_waiver_ref: { type: string }
+        expires_at_ms: { type: integer }
+        granted_by: { type: string }
 
     MarketplaceCatalogEntry:
       type: object
@@ -4120,6 +4278,318 @@ paths:
       responses:
         "204":
           description: Deployment deleted
+
+  # ==================== GROUP F3: MODEL CATALOG LIFECYCLE, DISCOVERY & ADVISOR (TP-IMP-0064, DOM-03) ====================
+  /admin/v1/models/deprecations:
+    get:
+      tags: [ModelsAndDeployments]
+      operationId: listModelDeprecations
+      summary: Sunset Radar — deprecated/draining models with 90d/30d/7d/Past-EOL horizons (FEAT-022)
+      responses:
+        "200":
+          description: Deprecation radar rows
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, has_more]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/ModelDeprecation" } }
+                  has_more: { type: boolean }
+
+  /admin/v1/models/{modelId}:
+    get:
+      tags: [ModelsAndDeployments]
+      operationId: getAdminModel
+      summary: Get one Logical Model with LC-02 state and license metadata (FEAT-021)
+      parameters:
+        - name: modelId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Logical Model
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LogicalModel" }
+        "404":
+          description: resource_not_found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+    patch:
+      tags: [ModelsAndDeployments]
+      operationId: updateAdminModel
+      summary: Edit Logical Model in place under If-Match (FEAT-021, AC-021-01)
+      parameters:
+        - name: modelId
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/IfMatchHeader"
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateLogicalModelRequest" }
+      responses:
+        "200":
+          description: Updated Logical Model
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LogicalModel" }
+        "409":
+          description: optimistic_lock_conflict
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "410":
+          description: tombstoned_resource_non_resurrectable
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+    delete:
+      tags: [ModelsAndDeployments]
+      operationId: deleteAdminModel
+      summary: Soft-tombstone a RETIRED Logical Model (LC-02, PG-004); dependents fail 409 model_in_use (AC-021-03)
+      parameters:
+        - name: modelId
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/IfMatchHeader"
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      responses:
+        "200":
+          description: Tombstoned Logical Model (state DELETED)
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LogicalModel" }
+        "409":
+          description: model_in_use with dependent deployment and route blast radius
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/models/{modelId}/lifecycle:
+    post:
+      tags: [ModelsAndDeployments]
+      operationId: transitionModelLifecycle
+      summary: LC-02 action (deprecate/drain/disable/enable/retire) under If-Match (FEAT-021)
+      parameters:
+        - name: modelId
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/IfMatchHeader"
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ModelLifecycleRequest" }
+      responses:
+        "200":
+          description: Transitioned Logical Model
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LogicalModel" }
+        "409":
+          description: model_in_use on retire with active routes
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "410":
+          description: tombstoned_resource_non_resurrectable
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/models/{modelId}/advise-migration:
+    post:
+      tags: [ModelsAndDeployments]
+      operationId: adviseModelMigration
+      summary: Capability-verified migration advice; optional If-Match route cutover (FEAT-022, INN-02)
+      parameters:
+        - name: modelId
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/IfMatchHeader"
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AdviseMigrationRequest" }
+      responses:
+        "200":
+          description: Migration advice (and route_version when a cutover applied)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MigrationAdvice" }
+        "409":
+          description: migration_advisor_blocked when blocking flags prevent cutover
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/models/{modelId}/license-waivers:
+    post:
+      tags: [ModelsAndDeployments]
+      operationId: grantModelLicenseWaiver
+      summary: Grant a legal weights-license waiver (ORG_OWNER/SECURITY_REVIEWER) (FEAT-023)
+      parameters:
+        - name: modelId
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LicenseWaiverRequest" }
+      responses:
+        "201":
+          description: Waiver recorded
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LicenseWaiver" }
+        "422":
+          description: invalid_license_waiver
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/deployments/bulk-onboard:
+    post:
+      tags: [ModelsAndDeployments]
+      operationId: bulkOnboardDeployments
+      summary: Atomically activate discovered entitlements on one connection (FEAT-019, AC-019-01)
+      parameters:
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/BulkOnboardRequest" }
+      responses:
+        "200":
+          description: Onboarded deployments
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [connection_id, onboarded_count, data]
+                properties:
+                  connection_id: { type: string }
+                  onboarded_count: { type: integer }
+                  data: { type: array, items: { $ref: "#/components/schemas/ModelDeployment" } }
+        "403":
+          description: residency_violation or model_license_denied
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "422":
+          description: model_not_entitled or ambiguous_model_rate_confirmation_required
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/deployments/{deploymentId}/lifecycle:
+    post:
+      tags: [ModelsAndDeployments]
+      operationId: transitionDeploymentLifecycle
+      summary: LC-02 action on a deployment under If-Match (FEAT-021)
+      parameters:
+        - name: deploymentId
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/IfMatchHeader"
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ModelLifecycleRequest" }
+      responses:
+        "200":
+          description: Transitioned deployment
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ModelDeployment" }
+        "409":
+          description: model_in_use on retire with active routes
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/connections/{connectionId}/discover-models:
+    post:
+      tags: [Connections]
+      operationId: discoverConnectionModels
+      summary: BlindBroker authenticated upstream model discovery; persists entitlements (FEAT-019)
+      parameters:
+        - name: connectionId
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      responses:
+        "200":
+          description: Persisted discovered entitlements with per-row verdicts
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [connection_id, detected_count, data]
+                properties:
+                  connection_id: { type: string }
+                  detected_count: { type: integer }
+                  data: { type: array, items: { $ref: "#/components/schemas/DiscoveredModel" } }
+        "502":
+          description: discovery_probe_failed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/connections/{connectionId}/discovered-models:
+    get:
+      tags: [Connections]
+      operationId: listDiscoveredConnectionModels
+      summary: List persisted discovery entitlements for one connection (FEAT-019)
+      parameters:
+        - name: connectionId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Discovered entitlements
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [connection_id, data, has_more]
+                properties:
+                  connection_id: { type: string }
+                  data: { type: array, items: { $ref: "#/components/schemas/DiscoveredModel" } }
+                  has_more: { type: boolean }
 
   # ==================== GROUP F2: RATE CARDS V3, SIGNED PACKS & PRICE QUARANTINE (TP-IMP-0063, DOM-03) ====================
   /admin/v1/rate-cards:
