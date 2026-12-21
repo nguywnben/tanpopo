@@ -48,6 +48,11 @@ const (
 	PrefixTask             = "tsk"
 	PrefixOAuthSession     = "oas"
 	PrefixPTUCommitment    = "ptu" // PTU capacity commitment (TP-IMP-0062 / FEAT-016)
+	PrefixRateCardVersion  = "rcv" // Rate Card v3 version (TP-IMP-0063 / FEAT-017; frozen wire pattern ^rcv_…)
+	PrefixRateCardTier     = "rct" // Rate Card v3 tier row (TP-IMP-0063 / FEAT-017)
+	PrefixModelPack        = "mpk" // Signed offline model intelligence pack (TP-IMP-0063 / FEAT-018)
+	PrefixPriceQuarantine  = "prq" // Catalog price-swing quarantine (TP-IMP-0063 / FEAT-018)
+	PrefixNotification     = "ntf" // Inbox notification row (TP-IMP-0063 quarantine alerts, BRULE-048)
 	// SCEN-E extension prefixes (TEEP-03 DOC-03 component-evolution
 	// row for internal/pkg/{idgen,i18n}: "Add prefixes bat_, fil_,
 	// prm_, evl_, rev_, hld_, spk_, psu_"). Shipped RC9 codes above
@@ -78,6 +83,7 @@ var canonicalPrefixes = []string{
 	PrefixLogicalModel, PrefixDeployment, PrefixPolicy, PrefixRoute, PrefixBudget,
 	PrefixReservation, PrefixSettlement, PrefixTrace, PrefixAudit, PrefixKillSwitch,
 	PrefixMCP, PrefixApproval, PrefixWebhook, PrefixAgent, PrefixTask, PrefixOAuthSession, PrefixPTUCommitment,
+	PrefixRateCardVersion, PrefixRateCardTier, PrefixModelPack, PrefixPriceQuarantine, PrefixNotification,
 	PrefixBatchJob, PrefixStagedFile, PrefixPromptTemplate, PrefixEval,
 	PrefixConfigRevision, PrefixLegalHold, PrefixFleetSpoke, PrefixSubjectPseudonym,
 }
@@ -127,7 +133,7 @@ func NewGenerator(nowFn func() time.Time) *Generator {
 	return &Generator{nowFn: nowFn}
 }
 
-// IsValidPrefix reports whether prefix is one of the 35 canonical domain prefixes (27 RC9 + 8 SCEN-E extension).
+// IsValidPrefix reports whether prefix is one of the 41 canonical domain prefixes (27 RC9 + 8 SCEN-E extension + ptu + 5 TP-IMP-0063 prefixes).
 func IsValidPrefix(prefix string) bool {
 	return validPrefixSet[prefix]
 }
