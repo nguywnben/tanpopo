@@ -990,7 +990,7 @@ components:
 
     PriceQuarantineResource:
       type: object
-      required: [id, pack_id, canonical_model_id, swing_bps, previous_rate_pico_str, candidate_rate_pico_str, state]
+      required: [id, pack_id, canonical_model_id, swing_bps, previous_rate_pico_str, candidate_rate_pico_str, state, version]
       description: TP-IMP-0063 anti-poisoning price-swing quarantine (FEAT-018, BRULE-007). Pending rows pin the active version for live traffic.
       properties:
         id: { type: string }
@@ -1008,6 +1008,7 @@ components:
         reason: { type: string }
         created_at: { type: string, format: date-time }
         reviewed_at: { type: ["string", "null"], format: date-time }
+        version: { type: integer, format: int64, description: Optimistic-concurrency denominator (created_at_ms) for the decide If-Match CAS. }
 
     ModelIntelligencePackResource:
       type: object
@@ -4474,7 +4475,7 @@ paths:
           schema: { type: string }
         - name: If-Match
           in: header
-          required: false
+          required: true
           schema: { type: string }
         - $ref: "#/components/parameters/CsrfTokenHeader"
       requestBody:

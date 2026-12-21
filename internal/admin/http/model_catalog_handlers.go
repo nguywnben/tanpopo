@@ -151,6 +151,16 @@ func writeRateCardError(w http.ResponseWriter, r *http.Request, err error) {
 	}
 }
 
+// actorDeploymentRestriction resolves the deployment allowlist for
+// project-bound actors (CR R2, deployment-list precedent): nil for
+// org-wide actors, otherwise the deployments in the actor's projects.
+func (s *Server) actorDeploymentRestriction(ctx context.Context, sc *authSessionContext, orgID string) ([]string, error) {
+	if actorHasOrgScopeBinding(sc.Actor, orgID) {
+		return nil, nil
+	}
+	return s.catalog.ListDeploymentIDsByProjects(ctx, orgID, actorProjectIDs(sc.Actor, orgID))
+}
+
 // authorizeModelWriteProject authorizes a ModelWrite at project
 // scope when a project is known, else at org collection scope.
 func (s *Server) authorizeModelWriteProject(w http.ResponseWriter, r *http.Request, sc *authSessionContext, orgID string, projectID string) bool {
@@ -162,20 +172,37 @@ func (s *Server) authorizeModelWriteProject(w http.ResponseWriter, r *http.Reque
 
 // deploymentProjectID resolves a deployment's environment project
 // for scope authorization ("" when org-scoped or unknown).
+// model_deployments carries no env column: mirror the
+// deployment-list precedent — env from the stored pricing
+// document, else route policy, else connection owner project.
 func (s *Server) deploymentProjectID(ctx context.Context, orgID string, deploymentID string) string {
 	if s.db == nil || strings.TrimSpace(deploymentID) == "" {
 		return ""
 	}
-	var envID sql.NullString
-	err := s.db.QueryRowContext(ctx, s.rebind(`SELECT env_id FROM model_deployments WHERE org_id = ? AND id = ?`), orgID, deploymentID).Scan(&envID)
-	if err != nil || !envID.Valid || strings.TrimSpace(envID.String) == "" {
+	var pricingJSON string
+	var ownerProject sql.NullString
+	err := s.db.QueryRowContext(ctx, s.rebind(`
+		SELECT d.pricing_nano_usd_json, pc.owner_project_id
+		FROM model_deployments d
+		LEFT JOIN provider_connections pc ON pc.org_id = d.org_id AND pc.id = d.connection_id
+		WHERE d.org_id = ? AND d.id = ?`), orgID, deploymentID).Scan(&pricingJSON, &ownerProject)
+	if err != nil {
 		return ""
 	}
-	projID, found, lerr := s.lookupEnvironmentProject(ctx, orgID, envID.String)
-	if lerr != nil || !found {
-		return ""
+	envID, _ := decodeStoredPricingDocument(pricingJSON)
+	if envID == "" {
+		envID = s.resolveDeploymentEnvID(ctx, orgID, deploymentID)
 	}
-	return projID
+	if envID != "" {
+		projID, found, lerr := s.lookupEnvironmentProject(ctx, orgID, envID)
+		if lerr == nil && found {
+			return projID
+		}
+	}
+	if ownerProject.Valid {
+		return ownerProject.String
+	}
+	return ""
 }
 
 type createRateCardRequest struct {
@@ -224,9 +251,15 @@ func (s *Server) handleListRateCardVersions(w http.ResponseWriter, r *http.Reque
 	if !ok {
 		return
 	}
+	restriction, rerr := s.actorDeploymentRestriction(r.Context(), sc, orgID)
+	if rerr != nil {
+		writeRateCardError(w, r, rerr)
+		return
+	}
 	filter := catalog.ListRateCardsFilter{
 		DeploymentID: depFilter, LogicalModelID: logicalFilter,
 		PrecedenceLayer: layer, Limit: limit,
+		AllowedDeploymentIDs: restriction,
 	}
 	if cur != nil {
 		filter.AfterEffectiveFromMs = cur.CreatedMs
@@ -280,6 +313,18 @@ func (s *Server) handleGetRateCardVersion(w http.ResponseWriter, r *http.Request
 	if err != nil {
 		writeRateCardError(w, r, err)
 		return
+	}
+	if v.DeploymentID != nil {
+		// CR R2: single-row reads authorize at project scope.
+		projID := s.deploymentProjectID(r.Context(), orgID, *v.DeploymentID)
+		if projID != "" {
+			if !s.authorize(w, r, sc, rbac.ActionModelRead, rbac.TargetScope{OrgID: orgID, ProjectID: projID}) {
+				return
+			}
+		} else if !actorHasOrgScopeBinding(sc.Actor, orgID) {
+			writeErrorEnvelope(w, r, http.StatusForbidden, "insufficient_role_permission", "permission_error", "project-scoped read requires a deployment project binding", false, nil)
+			return
+		}
 	}
 	slugs, _ := s.rateCardSlugs(r.Context(), orgID, []*catalog.RateCardVersion{v})
 	slug := ""
@@ -416,8 +461,9 @@ func (s *Server) handlePatchRateCardOverride(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	params := catalog.UpdateRateCardOverrideParams{
-		Tiers:           tiers,
-		ContractRefMemo: req.ContractRefMemo,
+		Tiers:                tiers,
+		ContractRefMemo:      req.ContractRefMemo,
+		CreatedByPrincipalID: &sc.Actor.PrincipalID,
 	}
 	if req.ZeroCostPosture != nil && strings.TrimSpace(*req.ZeroCostPosture) != "" {
 		posture := pricing.ZeroCostPosture(strings.TrimSpace(*req.ZeroCostPosture))
@@ -520,11 +566,17 @@ func (s *Server) handleListModelPacks(w http.ResponseWriter, r *http.Request) {
 	if !s.authorize(w, r, sc, rbac.ActionModelRead, rbac.TargetScope{OrgID: orgID, IsCollectionList: true}) {
 		return
 	}
-	limit, _, ok := parsePageParams(w, r, s.cursorSecret, "model-packs", orgID, "model-packs")
+	limit, cur, ok := parsePageParams(w, r, s.cursorSecret, "model-packs", orgID, "model-packs")
 	if !ok {
 		return
 	}
-	packs, err := s.catalog.ListModelPacks(r.Context(), limit)
+	var afterMs int64
+	var afterID string
+	if cur != nil {
+		afterMs = cur.CreatedMs
+		afterID = cur.LastID
+	}
+	packs, hasMore, err := s.catalog.ListModelPacks(r.Context(), limit, afterMs, afterID)
 	if err != nil {
 		writeRateCardError(w, r, err)
 		return
@@ -533,7 +585,17 @@ func (s *Server) handleListModelPacks(w http.ResponseWriter, r *http.Request) {
 	for i, p := range packs {
 		data[i] = modelPackDTOFrom(p)
 	}
-	writeJSON(w, http.StatusOK, paginatedListEnvelope[modelPackDTO]{Data: data, HasMore: len(packs) >= limit})
+	env := paginatedListEnvelope[modelPackDTO]{Data: data, HasMore: hasMore}
+	if hasMore && len(packs) > 0 {
+		last := packs[len(packs)-1]
+		next, cerr := encodePaginationCursor(s.cursorSecret, "model-packs", orgID, "model-packs", last.ImportedAtMs, last.ID)
+		if cerr != nil {
+			writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed encoding pagination cursor", true, nil)
+			return
+		}
+		env.NextCursor = &next
+	}
+	writeJSON(w, http.StatusOK, env)
 }
 
 func (s *Server) handleGetModelPack(w http.ResponseWriter, r *http.Request) {
@@ -568,6 +630,14 @@ func (s *Server) handleImportModelPack(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.authorize(w, r, sc, rbac.ActionModelWrite, rbac.TargetScope{OrgID: orgID, IsCollectionList: true}) {
+		return
+	}
+	// SA F3: pack import is cluster-global in effect (mints global
+	// versions, mutates sunsets, writes every tenant). Mirror the
+	// extension-install precedent: in multi-tenant deployments only
+	// an INSTANCE OPERATOR session may import; tenant admins fail
+	// closed with 403 before the body is read.
+	if !s.ensureGlobalExtensionOperatorIfMultiTenant(w, r, sc) {
 		return
 	}
 	if !requireJSONContentType(w, r) {
@@ -621,6 +691,7 @@ type priceQuarantineDTO struct {
 	Reason               string  `json:"reason"`
 	CreatedAt            string  `json:"created_at"`
 	ReviewedAt           *string `json:"reviewed_at"`
+	Version              int64   `json:"version"`
 }
 
 func priceQuarantineDTOFrom(q *catalog.PriceQuarantine) priceQuarantineDTO {
@@ -640,6 +711,7 @@ func priceQuarantineDTOFrom(q *catalog.PriceQuarantine) priceQuarantineDTO {
 		State: q.State, Reason: q.Reason,
 		CreatedAt:  time.UnixMilli(q.CreatedAtMs).UTC().Format(time.RFC3339),
 		ReviewedAt: reviewedAt,
+		Version:    q.CreatedAtMs,
 	}
 }
 
@@ -661,7 +733,12 @@ func (s *Server) handleListPriceQuarantines(w http.ResponseWriter, r *http.Reque
 	if !ok {
 		return
 	}
-	filter := catalog.ListPriceQuarantinesFilter{State: stateFilter, Limit: limit}
+	restriction, rerr := s.actorDeploymentRestriction(r.Context(), sc, orgID)
+	if rerr != nil {
+		writeRateCardError(w, r, rerr)
+		return
+	}
+	filter := catalog.ListPriceQuarantinesFilter{State: stateFilter, Limit: limit, AllowedDeploymentIDs: restriction}
 	if cur != nil {
 		filter.AfterCreatedMs = cur.CreatedMs
 		filter.AfterID = cur.LastID
@@ -714,19 +791,16 @@ func (s *Server) handleDecidePriceQuarantine(w http.ResponseWriter, r *http.Requ
 	if !s.authorizeModelWriteProject(w, r, sc, orgID, projectID) {
 		return
 	}
-	// If-Match is CAS-optional here: the quarantine state machine
-	// itself is the concurrency guard, and the ETag denominator is
-	// created_at_ms (the row carries no version column).
-	if strings.TrimSpace(r.Header.Get("If-Match")) != "" {
-		expected, perr := parseIfMatchHeader(r)
-		if perr != nil {
-			writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_if_match", "invalid_request_error", `If-Match header must carry an exact strong ETag such as "v1"`, false, nil)
-			return
-		}
-		if expected != current.CreatedAtMs {
-			writeOptimisticConflict(w, r, current.CreatedAtMs, priceQuarantineDTOFrom(current))
-			return
-		}
+	// CR O2: If-Match is required (matches the generated operation
+	// policy); the ETag denominator is created_at_ms, exposed as
+	// the DTO version. The DB state CAS remains the race guard.
+	expected, ok := requireIfMatch(w, r)
+	if !ok {
+		return
+	}
+	if expected != current.CreatedAtMs {
+		writeOptimisticConflict(w, r, current.CreatedAtMs, priceQuarantineDTOFrom(current))
+		return
 	}
 	var req decidePriceQuarantineRequest
 	if !s.decodeJSONAndCheckOrgSpoofing(w, r, sc, &req) {
