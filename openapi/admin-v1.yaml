@@ -6549,6 +6549,7 @@ paths:
           required: true
           schema: { type: string }
         - $ref: "#/components/parameters/IfMatchHeader"
+        - $ref: "#/components/parameters/CsrfTokenHeader"
       responses:
         "200":
           description: Conversation thread shredded
