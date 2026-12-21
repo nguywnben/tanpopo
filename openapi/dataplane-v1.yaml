@@ -707,6 +707,101 @@ components:
             search_units: { type: integer, minimum: 0 }
             total_tokens: { type: integer, minimum: 0 }
 
+    FimCompletionRequest:
+      type: object
+      description: FEAT-008 fill-in-the-middle completion; forwarded verbatim to the adapter modality, never rewritten into chat messages
+      required: [model, prompt]
+      properties:
+        model: { type: string, minLength: 1 }
+        prompt:
+          oneOf:
+            - { type: string, minLength: 1 }
+            - type: array
+              minItems: 1
+        suffix:
+          oneOf:
+            - { type: string }
+            - type: array
+        max_tokens: { type: integer, minimum: 1 }
+        stop:
+          oneOf:
+            - { type: string }
+            - type: array
+              items: { type: string }
+        stream: { type: boolean, default: false }
+
+    DecisionsRequest:
+      type: object
+      description: FEAT-008 structured decision over 1..64 options (400 invalid_decision_options otherwise)
+      required: [model, input, options]
+      properties:
+        model: { type: string, minLength: 1 }
+        input:
+          oneOf:
+            - { type: string, minLength: 1 }
+            - type: array
+              minItems: 1
+        options:
+          type: array
+          minItems: 1
+          maxItems: 64
+        calibration_temp: { type: number }
+
+    ModerationsRequest:
+      type: object
+      required: [model, input]
+      properties:
+        model: { type: string, minLength: 1 }
+        input:
+          oneOf:
+            - { type: string, minLength: 1 }
+            - type: array
+              minItems: 1
+
+    ModerationResponse:
+      type: object
+      properties:
+        id: { type: string }
+        model: { type: string }
+        results:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        usage:
+          type: object
+          properties:
+            prompt_tokens: { type: integer }
+            total_tokens: { type: integer }
+
+    AnthropicErrorEnvelope:
+      type: object
+      required: [type, error]
+      properties:
+        type: { type: string, const: error }
+        error:
+          type: object
+          required: [type, message]
+          properties:
+            type:
+              type: string
+              enum: [invalid_request_error, authentication_error, permission_error, not_found_error, rate_limit_error, api_error, overloaded_error]
+            message: { type: string }
+
+    GoogleErrorEnvelope:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, status]
+          properties:
+            code: { type: integer }
+            message: { type: string }
+            status:
+              type: string
+              enum: [INVALID_ARGUMENT, UNAUTHENTICATED, PERMISSION_DENIED, NOT_FOUND, ALREADY_EXISTS, RESOURCE_EXHAUSTED, DEADLINE_EXCEEDED, UNAVAILABLE, INTERNAL]
+
     McpJsonRpcRequest:
       type: object
       required: [jsonrpc, method]
@@ -1417,6 +1512,284 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
 
+  /v1/messages:
+    post:
+      tags: [NativeVendorSdk]
+      operationId: createAnthropicMessage
+      security:
+        - VirtualKeyBearer: []
+        - NativeApiKeyHeader: []
+      summary: Top-level Anthropic Messages API (FEAT-002); lossless native passthrough, vendor error envelopes, ?key= rejected (400)
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - $ref: "#/components/parameters/TimeoutMsHeader"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+        - $ref: "#/components/parameters/DataRegionHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+              description: Anthropic Messages request (model, messages, stream, thinking, cache_control breakpoints preserved verbatim)
+      responses:
+        "200":
+          description: Untouched Anthropic-native JSON or SSE stream (message_start/content_block_delta/message_stop)
+          headers:
+            x-tanpopo-request-id: { $ref: "#/components/headers/X-Tanpopo-Request-Id" }
+            X-Tanpopo-Usage-Accuracy: { $ref: "#/components/headers/X-Tanpopo-Usage-Accuracy" }
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+            text/event-stream:
+              schema: { type: string }
+        "400":
+          description: query_key_forbidden (?key=), disallowed_beta_header (anthropic-beta not allowlisted), or invalid_request_error
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AnthropicErrorEnvelope" }
+        "401":
+          description: authentication_error
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AnthropicErrorEnvelope" }
+        "403":
+          description: permission_error (plane_not_authorized / route denied)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AnthropicErrorEnvelope" }
+        "429":
+          description: rate_limit_error
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AnthropicErrorEnvelope" }
+        "529":
+          description: overloaded_error (vendor-native passthrough shape)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AnthropicErrorEnvelope" }
+
+  /v1/messages/count_tokens:
+    post:
+      tags: [NativeVendorSdk]
+      operationId: countAnthropicTokens
+      security:
+        - VirtualKeyBearer: []
+        - NativeApiKeyHeader: []
+      summary: Anthropic token counting (FEAT-002); lossless native passthrough
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - $ref: "#/components/parameters/TimeoutMsHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: true }
+      responses:
+        "200":
+          description: Vendor-native token count payload
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+        "400":
+          description: query_key_forbidden or invalid_request_error
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AnthropicErrorEnvelope" }
+
+  /v1beta/models/{model}:{action}:
+    post:
+      tags: [NativeVendorSdk]
+      operationId: createGeminiModelAction
+      security:
+        - VirtualKeyBearer: []
+        - NativeGoogleKeyHeader: []
+      summary: Top-level Gemini model actions (FEAT-002); rightmost-colon parsing, Google error envelopes, ?key= rejected (400 INVALID_ARGUMENT)
+      parameters:
+        - name: model
+          in: path
+          required: true
+          schema: { type: string }
+          examples: [gemini-2.5-pro]
+        - name: action
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [generateContent, streamGenerateContent, countTokens, embedContent]
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - $ref: "#/components/parameters/TimeoutMsHeader"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+        - $ref: "#/components/parameters/DataRegionHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: true }
+      responses:
+        "200":
+          description: Untouched Gemini-native JSON or chunked stream
+          headers:
+            x-tanpopo-request-id: { $ref: "#/components/headers/X-Tanpopo-Request-Id" }
+            X-Tanpopo-Usage-Accuracy: { $ref: "#/components/headers/X-Tanpopo-Usage-Accuracy" }
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+            text/event-stream:
+              schema: { type: string }
+        "400":
+          description: query_key_forbidden (?key=) or INVALID_ARGUMENT
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GoogleErrorEnvelope" }
+        "401":
+          description: UNAUTHENTICATED
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GoogleErrorEnvelope" }
+        "403":
+          description: PERMISSION_DENIED
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GoogleErrorEnvelope" }
+
+  /v1beta/interactions:
+    post:
+      tags: [NativeVendorSdk]
+      operationId: createGeminiInteraction
+      security:
+        - VirtualKeyBearer: []
+        - NativeGoogleKeyHeader: []
+      summary: Gemini interactions (FEAT-002); lossless native passthrough
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - $ref: "#/components/parameters/TimeoutMsHeader"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: true }
+      responses:
+        "200":
+          description: Vendor-native interaction payload
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+        "400":
+          description: query_key_forbidden or INVALID_ARGUMENT
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GoogleErrorEnvelope" }
+
+  /v1/fim/completions:
+    post:
+      tags: [SpecializedInference]
+      operationId: createFimCompletion
+      summary: Fill-in-the-middle completion gated by fim_completion capability (400 capability_unsupported pre-egress, never chat-rewritten); unpriced fails 422 model_pricing_unconfigured
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - $ref: "#/components/parameters/TimeoutMsHeader"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+        - $ref: "#/components/parameters/DataRegionHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/FimCompletionRequest" }
+      responses:
+        "200":
+          description: Normalized FIM completion JSON or SSE chunks
+          headers:
+            x-tanpopo-request-id: { $ref: "#/components/headers/X-Tanpopo-Request-Id" }
+            X-Tanpopo-Usage-Accuracy: { $ref: "#/components/headers/X-Tanpopo-Usage-Accuracy" }
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+            text/event-stream:
+              schema: { type: string }
+        "400":
+          description: capability_unsupported or invalid_request_error
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "422":
+          description: model_pricing_unconfigured
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /v1/decisions:
+    post:
+      tags: [SpecializedInference]
+      operationId: createDecision
+      summary: Structured decision over 1..64 options gated by structured_decisions capability (400 invalid_decision_options / capability_unsupported)
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - $ref: "#/components/parameters/TimeoutMsHeader"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+        - $ref: "#/components/parameters/DataRegionHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DecisionsRequest" }
+      responses:
+        "200":
+          description: Normalized structured decision payload
+          headers:
+            x-tanpopo-request-id: { $ref: "#/components/headers/X-Tanpopo-Request-Id" }
+            X-Tanpopo-Usage-Accuracy: { $ref: "#/components/headers/X-Tanpopo-Usage-Accuracy" }
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+        "400":
+          description: invalid_decision_options, capability_unsupported, or invalid_request_error
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "422":
+          description: model_pricing_unconfigured
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /v1/moderations:
+    post:
+      tags: [SpecializedInference]
+      operationId: createModeration
+      summary: Content moderation gated by moderation capability; explicit commercial_zero_rate/self_hosted_zero_cost settles SETTLED_ACTUAL at 0, unpriced fails 422 model_pricing_unconfigured
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - $ref: "#/components/parameters/TimeoutMsHeader"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+        - $ref: "#/components/parameters/DataRegionHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ModerationsRequest" }
+      responses:
+        "200":
+          description: Normalized category scores (SETTLED_ACTUAL 0 micro-USD when zero-attested)
+          headers:
+            x-tanpopo-request-id: { $ref: "#/components/headers/X-Tanpopo-Request-Id" }
+            X-Tanpopo-Usage-Accuracy: { $ref: "#/components/headers/X-Tanpopo-Usage-Accuracy" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ModerationResponse" }
+        "400":
+          description: capability_unsupported or invalid_request_error
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "422":
+          description: model_pricing_unconfigured
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
   /native/{dialect}/{upstreamPath}:
     post:
       tags: [NativePassthrough]
@@ -1426,7 +1799,7 @@ paths:
         - NativeApiKeyHeader: []
         - NativeGoogleKeyHeader: []
         - TanpopoVirtualKeyHeader: []
-      summary: Lossless Native Dialect Passthrough (Anthropic, Gemini, Custom Adapter Prefix; 400 dialect_mismatch on cross-dialect target)
+      summary: Lossless full-method Native Dialect Passthrough GET|POST|PUT|PATCH|DELETE (FEAT-004; Azure ?api-version=YYYY-MM-DD and cursor pagination allowlisted, other query keys 403; 400 dialect_mismatch on cross-dialect target)
       parameters:
         - name: dialect
           in: path
@@ -1444,6 +1817,17 @@ paths:
         - $ref: "#/components/parameters/TimeoutMsHeader"
         - $ref: "#/components/parameters/IdempotencyKeyHeader"
         - $ref: "#/components/parameters/DataRegionHeader"
+        - name: api-version
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}(-[A-Za-z0-9][A-Za-z0-9.-]{0,30})?$"
+          examples: ["2025-04-01-preview"]
+        - name: cursor
+          in: query
+          required: false
+          schema: { type: string, maxLength: 256 }
       requestBody:
         required: true
         content:
@@ -1482,6 +1866,157 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+    get:
+      tags: [NativePassthrough]
+      operationId: proxyNativeDialectGet
+      security:
+        - VirtualKeyBearer: []
+        - NativeApiKeyHeader: []
+        - NativeGoogleKeyHeader: []
+        - TanpopoVirtualKeyHeader: []
+      summary: Lossless GET passthrough incl. model-less GET /native/{dialect}/v1/models (connection-scoped authorization, unbilled)
+      parameters:
+        - name: dialect
+          in: path
+          required: true
+          schema: { type: string }
+        - name: upstreamPath
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - $ref: "#/components/parameters/DataRegionHeader"
+        - name: api-version
+          in: query
+          required: false
+          schema: { type: string }
+        - name: cursor
+          in: query
+          required: false
+          schema: { type: string, maxLength: 256 }
+      responses:
+        "200":
+          description: Untouched vendor-native JSON
+          headers:
+            x-tanpopo-request-id: { $ref: "#/components/headers/X-Tanpopo-Request-Id" }
+            X-Tanpopo-Usage-Accuracy: { $ref: "#/components/headers/X-Tanpopo-Usage-Accuracy" }
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+        "403":
+          description: native_path_not_allowed (path/query/missing-model fence, 0 dials)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+    put:
+      tags: [NativePassthrough]
+      operationId: proxyNativeDialectPut
+      security:
+        - VirtualKeyBearer: []
+        - NativeApiKeyHeader: []
+        - NativeGoogleKeyHeader: []
+        - TanpopoVirtualKeyHeader: []
+      summary: Lossless PUT passthrough (FEAT-004 full-method)
+      parameters:
+        - name: dialect
+          in: path
+          required: true
+          schema: { type: string }
+        - name: upstreamPath
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+        - name: api-version
+          in: query
+          required: false
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: true }
+      responses:
+        "200":
+          description: Untouched vendor-native JSON or SSE stream
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+
+    patch:
+      tags: [NativePassthrough]
+      operationId: proxyNativeDialectPatch
+      security:
+        - VirtualKeyBearer: []
+        - NativeApiKeyHeader: []
+        - NativeGoogleKeyHeader: []
+        - TanpopoVirtualKeyHeader: []
+      summary: Lossless PATCH passthrough (FEAT-004 full-method)
+      parameters:
+        - name: dialect
+          in: path
+          required: true
+          schema: { type: string }
+        - name: upstreamPath
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+        - name: api-version
+          in: query
+          required: false
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: true }
+      responses:
+        "200":
+          description: Untouched vendor-native JSON or SSE stream
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+
+    delete:
+      tags: [NativePassthrough]
+      operationId: proxyNativeDialectDelete
+      security:
+        - VirtualKeyBearer: []
+        - NativeApiKeyHeader: []
+        - NativeGoogleKeyHeader: []
+        - TanpopoVirtualKeyHeader: []
+      summary: Lossless DELETE passthrough (FEAT-004 full-method; body optional)
+      parameters:
+        - name: dialect
+          in: path
+          required: true
+          schema: { type: string }
+        - name: upstreamPath
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+        - name: api-version
+          in: query
+          required: false
+          schema: { type: string }
+      responses:
+        "200":
+          description: Untouched vendor-native JSON
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+        "204":
+          description: Vendor-native empty success passed through
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
 
   /mcp:
     post:
