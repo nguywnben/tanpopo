@@ -774,7 +774,12 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 		})
 		return shutdownErr
 	}
-	catalogRepo, err := catalog.NewRepository(catalog.Config{DB: db, Snapshots: snaps, Keyring: trustedKeyring, Audit: auditLog})
+	packKeys, perr := catalog.ParsePackPublicKeysJSON(os.Getenv("TANPOPO_TPMPACK_PUBLIC_KEYS_JSON"))
+	if perr != nil {
+		cleanup()
+		return nil, nil, nil, fmt.Errorf("initialize .tpmpack verification keys: %w", perr)
+	}
+	catalogRepo, err := catalog.NewRepository(catalog.Config{DB: db, Snapshots: snaps, Keyring: trustedKeyring, Audit: auditLog, PackPublicKeys: packKeys})
 	if err != nil {
 		cleanup()
 		return nil, nil, nil, fmt.Errorf("initialize provider catalog: %w", err)

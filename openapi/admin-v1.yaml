@@ -932,6 +932,133 @@ components:
         priority_headroom_pct: { type: integer, minimum: 0, maximum: 50, default: 10 }
         disallow_payg_spillover: { type: boolean, default: false }
 
+    GenericAcknowledgement:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string }
+
+    PicoUsdString:
+      type: string
+      pattern: "^(0|[1-9][0-9]{0,37})$"
+      description: Canonical non-negative Uint128Pico ASCII integer string in pico-USD (0 .. 10^38-1).
+
+    RateCardTierV3:
+      type: object
+      required: [dimension, rate_pico_str, unit_denominator, modality_tier]
+      description: TP-IMP-0063 multimodal tiered rate meter (FEAT-017). dimension is the canonical unit_kind meter; modality_tier is the canonical service_tier class.
+      properties:
+        dimension:
+          type: string
+          enum: [INPUT_TOKEN, OUTPUT_TOKEN, CACHE_READ_5M, CACHE_READ_1H, CACHE_WRITE, CACHE_WRITE_5M, CACHE_WRITE_1H, REASONING_TOKEN, AUDIO_IN_MS, AUDIO_OUT_MS, IMAGE_COUNT, IMAGE_MPX, VIDEO_MS, OCR_PAGE, TTS_UTF8_CHAR, SEARCH_GROUNDING_QUERY, RERANK_SEARCH, MCP_TOOL_CALL]
+        rate_pico_str:
+          $ref: "#/components/schemas/PicoUsdString"
+        unit_denominator: { type: integer, enum: [1, 1000, 1000000] }
+        modality_tier:
+          type: string
+          enum: [STANDARD, BATCH, PRIORITY, FLEX, PROVISIONED_PTU]
+        context_bracket_min_tokens: { type: integer, minimum: 0, default: 0 }
+        context_bracket_max_tokens:
+          type: ["integer", "null"]
+          minimum: 1
+
+    RateCardVersionResource:
+      type: object
+      required: [id, canonical_model_id, precedence_layer, effective_from, tiers, version]
+      description: TP-IMP-0063 immutable Rate Card v3 version (FEAT-017/FEAT-020). Edits mint successor versions; historical rows are never mutated.
+      properties:
+        id: { type: string, pattern: "^rcv_[0-9a-hjkmnp-tv-z]{26}$" }
+        org_id: { type: ["string", "null"] }
+        deployment_id: { type: ["string", "null"] }
+        logical_model_id: { type: ["string", "null"] }
+        canonical_model_id: { type: string }
+        precedence_layer:
+          type: string
+          enum: [STICKY_ENTERPRISE_OVERRIDE, LIVE_PROVIDER_DISCOVERY, SIGNED_MODEL_PACK, CUSTOM_ADMIN_BASELINE]
+        zero_cost_posture:
+          type: string
+          enum: [NONE, SELF_HOSTED_ZERO_COST, COMMERCIAL_ZERO_RATE]
+          default: NONE
+        contract_ref_memo: { type: ["string", "null"] }
+        effective_from: { type: string, format: date-time }
+        effective_until: { type: ["string", "null"], format: date-time }
+        tiers:
+          type: array
+          minItems: 1
+          items: { $ref: "#/components/schemas/RateCardTierV3" }
+        version: { type: integer, format: int64 }
+
+    PriceQuarantineResource:
+      type: object
+      required: [id, pack_id, canonical_model_id, swing_bps, previous_rate_pico_str, candidate_rate_pico_str, state]
+      description: TP-IMP-0063 anti-poisoning price-swing quarantine (FEAT-018, BRULE-007). Pending rows pin the active version for live traffic.
+      properties:
+        id: { type: string }
+        pack_id: { type: string }
+        deployment_id: { type: ["string", "null"] }
+        canonical_model_id: { type: string }
+        swing_bps: { type: integer }
+        previous_rate_pico_str:
+          $ref: "#/components/schemas/PicoUsdString"
+        candidate_rate_pico_str:
+          $ref: "#/components/schemas/PicoUsdString"
+        state:
+          type: string
+          enum: [PENDING_FINOPS_REVIEW, APPROVED_PROMOTED, REJECTED_PINNED]
+        reason: { type: string }
+        created_at: { type: string, format: date-time }
+        reviewed_at: { type: ["string", "null"], format: date-time }
+
+    ModelIntelligencePackResource:
+      type: object
+      required: [id, pack_version, source_kind, ed25519_key_id, model_count, manifest_sha256, imported_at]
+      description: TP-IMP-0063 signed offline model intelligence pack provenance (FEAT-018). Manifest bytes are never echoed in list responses.
+      properties:
+        id: { type: string }
+        pack_version: { type: string }
+        source_kind:
+          type: string
+          enum: [EMBEDDED_BASELINE, SIGNED_COURIER_IMPORT, SCHEDULED_FEED]
+        ed25519_key_id: { type: string }
+        model_count: { type: integer, minimum: 0 }
+        manifest_sha256: { type: string, pattern: "^[a-f0-9]{64}$" }
+        imported_at: { type: string, format: date-time }
+
+    ModelPackImportResult:
+      type: object
+      required: [pack, activated_models, quarantined_ids, unresolved_models, drift_deployments]
+      properties:
+        pack: { $ref: "#/components/schemas/ModelIntelligencePackResource" }
+        activated_models: { type: array, items: { type: string } }
+        quarantined_ids: { type: array, items: { type: string } }
+        unresolved_models: { type: array, items: { type: string } }
+        drift_deployments: { type: integer, minimum: 0 }
+
+    DriftAdvisory:
+      type: object
+      required: [candidate_version_id, candidate_precedence_layer, candidate_effective_from, max_delta_bps, sunset_drift]
+      properties:
+        candidate_version_id: { type: string }
+        candidate_precedence_layer:
+          type: string
+          enum: [STICKY_ENTERPRISE_OVERRIDE, LIVE_PROVIDER_DISCOVERY, SIGNED_MODEL_PACK, CUSTOM_ADMIN_BASELINE]
+        candidate_effective_from: { type: string, format: date-time }
+        max_delta_bps: { type: integer }
+        sunset_drift: { type: boolean }
+
+    DeploymentRateCardV3:
+      type: object
+      required: [active_version_id, precedence_layer, version_num, drift_advisory]
+      properties:
+        active_version_id: { type: ["string", "null"] }
+        precedence_layer:
+          type: ["string", "null"]
+          enum: [STICKY_ENTERPRISE_OVERRIDE, LIVE_PROVIDER_DISCOVERY, SIGNED_MODEL_PACK, CUSTOM_ADMIN_BASELINE]
+        version_num: { type: ["integer", "null"] }
+        drift_advisory:
+          type: ["object", "null"]
+          allOf: [{ $ref: "#/components/schemas/DriftAdvisory" }]
+
     LogicalModel:
       type: object
       required: [id, slug, display_name, context_window, max_output_tokens, assurance_tier, capabilities]
@@ -984,6 +1111,9 @@ components:
         ptu:
           allOf: [{ $ref: "#/components/schemas/PTUCommitment" }]
           description: TP-IMP-0062 PTU reserved-capacity commitment when one exists for this deployment (FEAT-016).
+        rate_card_v3:
+          allOf: [{ $ref: "#/components/schemas/DeploymentRateCardV3" }]
+          description: TP-IMP-0063 effective Rate Card v3 precedence resolution (FEAT-017/FEAT-020) when a version is effective for this deployment.
 
     MarketplaceCatalogEntry:
       type: object
@@ -3989,6 +4119,398 @@ paths:
       responses:
         "204":
           description: Deployment deleted
+
+  # ==================== GROUP F2: RATE CARDS V3, SIGNED PACKS & PRICE QUARANTINE (TP-IMP-0063, DOM-03) ====================
+  /admin/v1/rate-cards:
+    get:
+      tags: [ModelsAndDeployments]
+      operationId: listRateCardVersions
+      summary: List Rate Card v3 versions with precedence provenance (FEAT-017, FEAT-020)
+      parameters:
+        - name: deployment_id
+          in: query
+          required: false
+          schema: { type: string }
+        - name: logical_model_id
+          in: query
+          required: false
+          schema: { type: string }
+        - name: precedence_layer
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [STICKY_ENTERPRISE_OVERRIDE, LIVE_PROVIDER_DISCOVERY, SIGNED_MODEL_PACK, CUSTOM_ADMIN_BASELINE]
+        - $ref: "#/components/parameters/LimitParam"
+        - $ref: "#/components/parameters/CursorParam"
+      responses:
+        "200":
+          description: Rate Card v3 versions list
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, has_more]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/RateCardVersionResource" } }
+                  next_cursor: { type: ["string", "null"] }
+                  has_more: { type: boolean }
+        "400":
+          description: invalid_rate_card or invalid pagination
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+    post:
+      tags: [ModelsAndDeployments]
+      operationId: createRateCardOverride
+      summary: Create custom/negotiated Rate Card v3 override (FEAT-017). Sticky overrides require contract_ref_memo; Layer 3 versions are minted by pack import only.
+      parameters:
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [precedence_layer, tiers]
+              properties:
+                deployment_id: { type: string }
+                logical_model_id: { type: string }
+                canonical_model_id: { type: string, description: Logical model slug; resolved server-side when logical_model_id is absent. }
+                precedence_layer:
+                  type: string
+                  enum: [STICKY_ENTERPRISE_OVERRIDE, LIVE_PROVIDER_DISCOVERY, CUSTOM_ADMIN_BASELINE]
+                zero_cost_posture:
+                  type: string
+                  enum: [NONE, SELF_HOSTED_ZERO_COST, COMMERCIAL_ZERO_RATE]
+                  default: NONE
+                contract_ref_memo: { type: string, maxLength: 255 }
+                effective_from_ms: { type: integer, minimum: 0 }
+                tiers:
+                  type: array
+                  minItems: 1
+                  items: { $ref: "#/components/schemas/RateCardTierV3" }
+      responses:
+        "201":
+          description: Rate Card v3 version created
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RateCardVersionResource" }
+        "400":
+          description: invalid_rate_card
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "404":
+          description: Anchoring deployment or logical model not found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/rate-cards/{rateCardId}:
+    get:
+      tags: [ModelsAndDeployments]
+      operationId: getRateCardVersion
+      summary: Get one immutable Rate Card v3 version with tiers
+      parameters:
+        - name: rateCardId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Rate Card v3 version
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RateCardVersionResource" }
+        "404":
+          description: Rate Card v3 version not found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+    patch:
+      tags: [ModelsAndDeployments]
+      operationId: updateRateCardOverride
+      summary: Supersede an override with a successor version (If-Match CAS on version_num); historical tiers stay immutable
+      parameters:
+        - name: rateCardId
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/IfMatchHeader"
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [tiers]
+              properties:
+                zero_cost_posture:
+                  type: string
+                  enum: [NONE, SELF_HOSTED_ZERO_COST, COMMERCIAL_ZERO_RATE]
+                contract_ref_memo: { type: string, maxLength: 255 }
+                effective_from_ms: { type: integer, minimum: 0 }
+                tiers:
+                  type: array
+                  minItems: 1
+                  items: { $ref: "#/components/schemas/RateCardTierV3" }
+      responses:
+        "200":
+          description: Successor Rate Card v3 version
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RateCardVersionResource" }
+        "400":
+          description: invalid_rate_card
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "409":
+          description: optimistic_lock_conflict
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+    delete:
+      tags: [ModelsAndDeployments]
+      operationId: deleteRateCardOverride
+      summary: End an override's effectiveness (reset-override semantics); historical settlements remain immutable
+      parameters:
+        - name: rateCardId
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/IfMatchHeader"
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      responses:
+        "200":
+          description: Override ended
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GenericAcknowledgement" }
+        "409":
+          description: optimistic_lock_conflict
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/model-packs:
+    get:
+      tags: [ModelsAndDeployments]
+      operationId: listModelIntelligencePacks
+      summary: List imported signed .tpmpack bundles with provenance (FEAT-018)
+      parameters:
+        - $ref: "#/components/parameters/LimitParam"
+        - $ref: "#/components/parameters/CursorParam"
+      responses:
+        "200":
+          description: Model intelligence packs list
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, has_more]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/ModelIntelligencePackResource" } }
+                  next_cursor: { type: ["string", "null"] }
+                  has_more: { type: boolean }
+        "400":
+          description: invalid pagination
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+    post:
+      tags: [ModelsAndDeployments]
+      operationId: importModelIntelligencePack
+      summary: Import an Ed25519-signed .tpmpack Rate Card v3 bundle (FEAT-018); >25% swings auto-quarantine per deployment
+      parameters:
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+        - name: source_kind
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [EMBEDDED_BASELINE, SIGNED_COURIER_IMPORT, SCHEDULED_FEED]
+            default: SIGNED_COURIER_IMPORT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [envelope_kind, pack_id, pack_version, issued_at_ms, expires_at_ms, models, payload_jcs_sha256, ed25519_key_id, ed25519_sig_b64]
+              properties:
+                envelope_kind: { type: string, const: "tanpopo.tpmpack.rate_card.v3" }
+                pack_id: { type: string }
+                pack_version: { type: string }
+                issued_at_ms: { type: integer, minimum: 1 }
+                expires_at_ms: { type: integer, minimum: 1 }
+                models:
+                  type: array
+                  minItems: 1
+                  items:
+                    type: object
+                    required: [canonical_model_id, provider_family, effective_from_ms, rate_tiers]
+                    properties:
+                      canonical_model_id: { type: string }
+                      provider_family: { type: string }
+                      effective_from_ms: { type: integer, minimum: 0 }
+                      deprecated_sunset_ms: { type: ["integer", "null"] }
+                      recommended_replacement_model_id: { type: ["string", "null"] }
+                      rate_tiers:
+                        type: array
+                        minItems: 1
+                        items:
+                          type: object
+                          required: [unit_kind, rate_pico_usd, unit_denominator, service_tier]
+                          properties:
+                            unit_kind:
+                              type: string
+                              enum: [INPUT_TOKEN, OUTPUT_TOKEN, CACHE_READ_5M, CACHE_READ_1H, CACHE_WRITE, CACHE_WRITE_5M, CACHE_WRITE_1H, REASONING_TOKEN, AUDIO_IN_MS, AUDIO_OUT_MS, IMAGE_COUNT, IMAGE_MPX, VIDEO_MS, OCR_PAGE, TTS_UTF8_CHAR, SEARCH_GROUNDING_QUERY, RERANK_SEARCH, MCP_TOOL_CALL]
+                            rate_pico_usd: { type: string, pattern: "^(0|[1-9][0-9]{0,37})$" }
+                            unit_denominator: { type: integer, enum: [1, 1000, 1000000] }
+                            service_tier:
+                              type: string
+                              enum: [STANDARD, BATCH, PRIORITY, FLEX, PROVISIONED_PTU]
+                            min_context_tokens: { type: integer, minimum: 0 }
+                            max_context_tokens: { type: ["integer", "null"] }
+                payload_jcs_sha256: { type: string, pattern: "^[a-f0-9]{64}$" }
+                ed25519_key_id: { type: string }
+                ed25519_sig_b64: { type: string }
+      responses:
+        "201":
+          description: Pack imported and activated (quarantines staged per deployment)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ModelPackImportResult" }
+        "400":
+          description: invalid_tpmpack_signature, scientific_notation_forbidden, or invalid pack envelope
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "409":
+          description: pack_version already imported with a different manifest
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "422":
+          description: tpmpack_expired
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/model-packs/{packId}:
+    get:
+      tags: [ModelsAndDeployments]
+      operationId: getModelIntelligencePack
+      summary: Get one signed pack's provenance by row ID or pack_version
+      parameters:
+        - name: packId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Signed pack provenance
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ModelIntelligencePackResource" }
+        "404":
+          description: Pack not found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/price-quarantines:
+    get:
+      tags: [ModelsAndDeployments]
+      operationId: listPriceQuarantines
+      summary: List quarantined >25% catalog price swings for FinOps review (FEAT-018)
+      parameters:
+        - name: state
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [PENDING_FINOPS_REVIEW, APPROVED_PROMOTED, REJECTED_PINNED]
+        - $ref: "#/components/parameters/LimitParam"
+        - $ref: "#/components/parameters/CursorParam"
+      responses:
+        "200":
+          description: Price quarantines list
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, has_more]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/PriceQuarantineResource" } }
+                  next_cursor: { type: ["string", "null"] }
+                  has_more: { type: boolean }
+        "400":
+          description: invalid pagination
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/price-quarantines/{quarantineId}/decide:
+    post:
+      tags: [ModelsAndDeployments]
+      operationId: decidePriceQuarantine
+      summary: Approve (promote candidate) or reject (pin active) a quarantined price change
+      parameters:
+        - name: quarantineId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: If-Match
+          in: header
+          required: false
+          schema: { type: string }
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision]
+              properties:
+                decision:
+                  type: string
+                  enum: [approve, reject]
+      responses:
+        "200":
+          description: Decided quarantine
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PriceQuarantineResource" }
+        "400":
+          description: Invalid decision
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "404":
+          description: Quarantine not found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "409":
+          description: quarantine_already_resolved or optimistic_lock_conflict
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
 
   # ==================== GROUP G: MARKETPLACE, EXTENSIONS & LOCKFILE (SCR-06, SCR-07) ====================
   /admin/v1/marketplace/catalog:
