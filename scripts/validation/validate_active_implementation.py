@@ -115,6 +115,21 @@ EXPECTED_RC9_RPCS = {
     "ExtractUsage", "InspectNativeRequest", "EvaluateGuardrail",
     "CancelExecution",
 }
+# TP-IMP-0064 sanctioned admin operations (Tech Lead ruling, PAND-102):
+# DOC-02 (02-SPEC-DOM-01-TO-03) normatively requires these three
+# operations (BR-019-02 bulk onboarding, BR-022-02 migration advice,
+# BR-023-01/02 license waivers), but they are absent from the frozen
+# target admin-v1-target.yaml. _pillar4_openapi subtracts exactly this
+# set from the invented-beyond-target set when label == "admin"; any
+# other beyond-target operation still fails CONTRACT-COMPAT. The set
+# is a known frozen-target gap: it does not satisfy the TP-IMP-0106
+# HEAD == frozen-target equality limb, whose reconciliation inherits
+# this sanctioned set through the same pillar.
+SANCTIONED_ADMIN_OPS = {
+    ("POST", "/admin/v1/deployments/bulk-onboard"),
+    ("POST", "/admin/v1/models/{modelId}/advise-migration"),
+    ("POST", "/admin/v1/models/{modelId}/license-waivers"),
+}
 OLD_COOKIE = "__Host-tanpopo_admin_session"
 NEW_COOKIE = "__Host-tanpopo_session"
 A2A_RETIREMENT = "RETIRED_PRE_STANDARD_410_GONE"
@@ -2189,6 +2204,11 @@ def _pillar4_openapi(ctx: Ctx) -> None:
                         "legacy A2A transitions to 410 Gone stubs in place)")
             added = sorted(set(head) - set(base))
             invented = [op for op in added if op not in tgt]
+            if label == "admin":
+                # TP-IMP-0064 sanctioned set (see SANCTIONED_ADMIN_OPS):
+                # DOC-02-required operations omitted from the frozen
+                # admin target; subtraction applies to admin only.
+                invented = [op for op in invented if op not in SANCTIONED_ADMIN_OPS]
             if invented:
                 ctx.add("CONTRACT-COMPAT", f"openapi/{label}-v1.yaml",
                         f"operations beyond RC9 absent from frozen target: {invented[:5]}")
