@@ -3235,6 +3235,7 @@ func TestWasmSecurityAuditAndPassiveDataHardening(t *testing.T) {
 		WasmBytes:      wasmfixtures.EchoTransformWASM(),
 		InstallationID: "ins_oversized_caller",
 		PoolSize:       1,
+		CallTimeout:    5 * time.Second,
 		FaultGuard:     fg,
 		AllowedHosts:   []string{"api.acme.example"},
 		ABIMode:        wasm.ABIModeSliceTransform,
@@ -3293,6 +3294,7 @@ func TestWasmSecurityAuditAndPassiveDataHardening(t *testing.T) {
 		WasmBytes:      staticEcho,
 		InstallationID: "ins_oversized_static",
 		PoolSize:       1,
+		CallTimeout:    5 * time.Second,
 		InputOffset:    65536,
 		FaultGuard:     fg,
 		AllowedHosts:   []string{"api.acme.example"},
@@ -3335,6 +3337,7 @@ func TestWasmSecurityAuditAndPassiveDataHardening(t *testing.T) {
 	}
 	httpSliceAllow := httpSliceDenyHosts
 	httpSliceAllow.AllowInsecureHTTP = true
+	httpSliceAllow.CallTimeout = 5 * time.Second
 	allowRT, err := wasm.NewRuntime(ctx, httpSliceAllow)
 	if err != nil {
 		t.Fatalf("expected AllowInsecureHTTP=true http slice URL to succeed, got %v", err)
@@ -3349,7 +3352,12 @@ func TestWasmSecurityAuditAndPassiveDataHardening(t *testing.T) {
 	}
 
 	// Canonical runtime with empty AllowedHosts: HTTP fails on TLS, HTTPS fails on empty allowed_hosts, non-egress RPCs work.
+	// CallTimeout at the allowed maximum: this test asserts guardrail
+	// semantics, not watchdog enforcement (dedicated watchdog tests set
+	// explicit small timeouts). The 50ms default watchdog tripped under
+	// whole-tree parallel load in the macOS prelude (PR #76, 93bface3).
 	canEmptyHTTP, err := wasm.NewRuntime(ctx, wasm.RuntimeConfig{
+		CallTimeout: 5 * time.Second,
 		WasmBytes: buildMultiMethodCanonicalWASM(map[string][]byte{
 			"build_validation_probe":   []byte(`{"method":"GET","target_url":"http://api.acme.example/v1/models"}`),
 			"transform_request":        []byte(`{"method":"POST","target_url":"http://api.acme.example/v1"}`),
@@ -3410,6 +3418,7 @@ func TestWasmSecurityAuditAndPassiveDataHardening(t *testing.T) {
 	passiveRT, err := wasm.NewRuntime(ctx, wasm.RuntimeConfig{
 		WasmBytes:      passiveWasm,
 		PoolSize:       1,
+		CallTimeout:    5 * time.Second,
 		AllowedHosts:   []string{"api.acme.example"},
 		ABIMode:        wasm.ABIModeSliceTransform,
 		SliceTransform: &wasm.SliceTransformConfig{Method: http.MethodPost, TargetURL: "https://api.acme.example/v1"},
