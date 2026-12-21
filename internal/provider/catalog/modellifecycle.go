@@ -676,7 +676,7 @@ func (r *Repository) DeleteLogicalModelLifecycle(ctx context.Context, orgID *str
 		if cur.Version != expectedVersion {
 			return fmt.Errorf("%w: logical_model %q version=%d expected=%d", port.ErrVersionConflict, modelID, cur.Version, expectedVersion)
 		}
-		if IsTombstonedState(cur.State) {
+		if cur.State == ModelStateDeleted {
 			return fmt.Errorf("%w: logical model in state %s", ErrTombstonedResource, cur.State)
 		}
 		deps, derr := r.modelDependentsTx(ctx, tx, modelID)
@@ -1256,12 +1256,21 @@ func (r *Repository) ListDiscoveredModels(ctx context.Context, orgID, connection
 		if err != nil {
 			return mapDBError(err)
 		}
-		defer rows.Close()
+		depls := []*ModelDeployment{}
 		for rows.Next() {
 			depl, serr := scanModelDeploymentRow(rows)
 			if serr != nil {
+				_ = rows.Close()
 				return serr
 			}
+			depls = append(depls, depl)
+		}
+		if err := rows.Err(); err != nil {
+			_ = rows.Close()
+			return mapDBError(err)
+		}
+		_ = rows.Close()
+		for _, depl := range depls {
 			model, gerr := r.getLogicalModelTx(ctx, tx, &orgID, depl.LogicalModelID)
 			if gerr != nil {
 				return gerr
@@ -1282,7 +1291,7 @@ func (r *Repository) ListDiscoveredModels(ctx context.Context, orgID, connection
 				State: depl.State, LifecycleState: depl.LifecycleState,
 			})
 		}
-		return rows.Err()
+		return nil
 	})
 	if err != nil {
 		return nil, err
