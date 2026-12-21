@@ -352,7 +352,10 @@ export function PricingPanel({
       } else {
         const quarantine = confirmTarget.quarantine;
         const {error: apiError, data} = await api.POST('/admin/v1/price-quarantines/{quarantineId}/decide', {
-          params: {path: {quarantineId: quarantine.id}},
+          params: {
+            path: {quarantineId: quarantine.id},
+            header: {'If-Match': `"v${quarantine.version}"`},
+          },
           body: {decision: confirmTarget.kind},
         });
         if (apiError) throw apiError;

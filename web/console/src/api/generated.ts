@@ -3016,6 +3016,11 @@ export interface components {
             created_at?: string;
             /** Format: date-time */
             reviewed_at?: string | null;
+            /**
+             * Format: int64
+             * @description Optimistic-concurrency denominator (created_at_ms) for the decide If-Match CAS.
+             */
+            version: number;
         };
         /** @description TP-IMP-0063 signed offline model intelligence pack provenance (FEAT-018). Manifest bytes are never echoed in list responses. */
         ModelIntelligencePackResource: {
@@ -7411,8 +7416,8 @@ export interface operations {
     decidePriceQuarantine: {
         parameters: {
             query?: never;
-            header?: {
-                "If-Match"?: string;
+            header: {
+                "If-Match": string;
                 /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
                 "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
             };
