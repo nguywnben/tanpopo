@@ -34,7 +34,25 @@
   "verification_status": "NOT_STARTED",
   "verification_evidence": [],
   "independent_review_ids": [],
-  "path_refinements": [],
+  "path_refinements": [
+    {
+      "unit_id": "TP-IMP-0066",
+      "approved_by": "Tech Lead",
+      "reason": "Sanctioned capability allowlist extension (PAND-104): validCapabilityFlags in internal/provider/catalog/repository.go gains fim_completion, structured_decisions, moderation so FEAT-008 capabilities can be advertised through the catalog/admin surface (validation at repository.go rejects unlisted keys). Routing-only string-map flags resolved via DeploymentSupportsCapability, like custom_dimensions; no snapshot, schema, profile, or migration change. Scope limited to the three keys; Tech Lead sanction comment 01a29ac3-6f8d-769b-b716-1ee613e74e19.",
+      "paths": [
+        "internal/provider/catalog/repository.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0066",
+      "approved_by": "Tech Lead",
+      "reason": "Sanctioned OpenAPI parity parsing widening (PAND-104): openapiPathLineRe in scripts/ci/check.go changes capture class to ^  (/\\S+):\\s*(#.*)?$ (retaining \\s*) so colon-action keys such as /v1beta/models/{model}:{action}: are visible to router parity (dataplane captured paths 23 -> 24, admin unchanged 144 -> 144; no check weakened), plus a colon-action fixture in TestOpenapiRouterParityGate in scripts/ci/check_test.go. Tech Lead sanction comment 01a29aca-e93d-77e9-8109-4d1db4fa87dd.",
+      "paths": [
+        "scripts/ci/check.go",
+        "scripts/ci/check_test.go"
+      ]
+    }
+  ],
   "migration_refinements": [],
   "blocker_or_failure": null,
   "acceptance_authority": null,
