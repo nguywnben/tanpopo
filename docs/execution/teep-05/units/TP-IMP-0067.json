@@ -109,6 +109,14 @@
       "paths": [
         "internal/admin/http/openapi-v1.json"
       ]
+    },
+    {
+      "unit_id": "TP-IMP-0067",
+      "approved_by": "Tech Lead",
+      "reason": "Generated operation-policy entries for the three sanctioned admin conversation ops (DELETE declares CsrfTokenHeader + IfMatchHeader; generator-enforced in Stage 0). Accompanies refinement 5/DEV-E.",
+      "paths": [
+        "web/console/src/api/operation-policy.generated.ts"
+      ]
     }
   ],
   "migration_refinements": [],
