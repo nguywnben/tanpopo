@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/nguywnben/tanpopo/internal/conversation"
+	"github.com/nguywnben/tanpopo/internal/iam/rbac"
 )
 
 // TP-IMP-0067 admin conversation surface (FEAT-130, DEC-CAND-06=A):
@@ -58,6 +59,9 @@ func (s *Server) handleListAdminConversations(w http.ResponseWriter, r *http.Req
 	if !ok {
 		return
 	}
+	if !s.authorize(w, r, sc, rbac.ActionOpsRead, rbac.TargetScope{OrgID: orgID}) {
+		return
+	}
 	store, err := s.conversationStore()
 	if err != nil {
 		writeErrorEnvelope(w, r, http.StatusServiceUnavailable, "service_unavailable", "upstream_error", "conversation store unavailable", true, nil)
@@ -104,29 +108,32 @@ func (s *Server) handleListAdminConversations(w http.ResponseWriter, r *http.Req
 	writeJSON(w, http.StatusOK, map[string]any{"data": dtos})
 }
 
-func (s *Server) lookupAdminConversation(w http.ResponseWriter, r *http.Request) (*conversation.Thread, *conversation.Store, bool) {
+func (s *Server) lookupAdminConversation(w http.ResponseWriter, r *http.Request, action rbac.Action) (*conversation.Thread, *conversation.Store, *authSessionContext, bool) {
 	sc, ok := s.authenticate(w, r)
 	if !ok {
-		return nil, nil, false
+		return nil, nil, nil, false
 	}
 	orgID, ok := s.resolveTargetOrgID(w, r, sc)
 	if !ok {
-		return nil, nil, false
+		return nil, nil, nil, false
+	}
+	if !s.authorize(w, r, sc, action, rbac.TargetScope{OrgID: orgID}) {
+		return nil, nil, nil, false
 	}
 	store, err := s.conversationStore()
 	if err != nil {
 		writeErrorEnvelope(w, r, http.StatusServiceUnavailable, "service_unavailable", "upstream_error", "conversation store unavailable", true, nil)
-		return nil, nil, false
+		return nil, nil, nil, false
 	}
 	threadID := strings.TrimSpace(r.PathValue("threadId"))
 	th, err := store.GetThreadByIDAdmin(r.Context(), orgID, threadID)
 	if err != nil {
 		if errors.Is(err, conversation.ErrNotFound) {
 			writeErrorEnvelope(w, r, http.StatusNotFound, "resource_not_found", "not_found_error", "the requested resource was not found", false, nil)
-			return nil, nil, false
+			return nil, nil, nil, false
 		}
 		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed reading conversation thread", true, nil)
-		return nil, nil, false
+		return nil, nil, nil, false
 	}
 	if bound := actorProjectIDs(sc.Actor, orgID); len(bound) > 0 {
 		inScope := false
@@ -138,14 +145,14 @@ func (s *Server) lookupAdminConversation(w http.ResponseWriter, r *http.Request)
 		}
 		if !inScope {
 			writeErrorEnvelope(w, r, http.StatusNotFound, "resource_not_found", "not_found_error", "the requested resource was not found", false, nil)
-			return nil, nil, false
+			return nil, nil, nil, false
 		}
 	}
-	return th, store, true
+	return th, store, sc, true
 }
 
 func (s *Server) handleGetAdminConversation(w http.ResponseWriter, r *http.Request) {
-	th, _, ok := s.lookupAdminConversation(w, r)
+	th, _, _, ok := s.lookupAdminConversation(w, r, rbac.ActionOpsRead)
 	if !ok {
 		return
 	}
@@ -153,11 +160,7 @@ func (s *Server) handleGetAdminConversation(w http.ResponseWriter, r *http.Reque
 }
 
 func (s *Server) handleDeleteAdminConversation(w http.ResponseWriter, r *http.Request) {
-	sc, ok := s.authenticate(w, r)
-	if !ok {
-		return
-	}
-	th, store, ok := s.lookupAdminConversation(w, r)
+	th, store, sc, ok := s.lookupAdminConversation(w, r, rbac.ActionOpsWrite)
 	if !ok {
 		return
 	}

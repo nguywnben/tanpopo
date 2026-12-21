@@ -163,7 +163,7 @@
     },
     {
       "id": "DEV-0067-F",
-      "summary": "Posture source: live projects.allow_stateful_threads read via conversation store, PK lookup only on stateful requests (previous_response_id, conversation, /v1/conversations*, background:true); stateless hot path performs no project lookup; no snapshot schema change. Exact emitted codes: missing project (ErrNotFound) on a stateful request -> 400 stateful_thread_disabled; other lookup failures -> 503 upstream_error (api_error); unwired store -> stateless treatment (400 stateful_*).",
+      "summary": "Posture source: live projects.allow_stateful_threads read via conversation store, PK lookup only on stateful requests (previous_response_id, conversation, /v1/conversations*, background:true); stateless hot path performs no project lookup; no snapshot schema change. Exact emitted codes per trigger (DEV-A precedence): thread attach / POST /v1/conversations -> 400 stateful_thread_disabled; background-only -> 400 stateful_mode_disabled; missing project on a stateful request is treated as stateless (same per-trigger codes); other lookup failures -> 503 upstream_error (api_error); unwired store -> stateless treatment (400 stateful_*).",
       "rationale": "Snapshot views carry no project posture field; adding one is a cross-cutting schema change out of slice scope. Fail-closed: any lookup error or missing project on a stateful request rejects pre-dispatch (no upstream call, no thread creation).",
       "source": "Tech Lead rulings on PAND-105 (comments 01a29abe-13f3-7e4a-b8d0-e9ecf38a906e; DEV-D supersession 01a29ae0-6998-7037-b6fb-c35f564ffc8c)"
     }
