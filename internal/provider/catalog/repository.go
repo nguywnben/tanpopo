@@ -313,9 +313,19 @@ type LogicalModel struct {
 	ContextWindow    int64
 	MaxOutputTokens  int64
 	BaseCapabilities map[string]string
-	Version          int64
-	CreatedAtMs      int64
-	UpdatedAtMs      int64
+	// LC-02 lifecycle state (TP-IMP-0064 / FEAT-021): DISCOVERED,
+	// ACTIVE, DEPRECATED, DRAINING, DISABLED, RETIRED, or DELETED.
+	State string
+	// Weights-license gate metadata (TP-IMP-0064 / FEAT-023).
+	SPDXLicenseID                  *string
+	LicenseClass                   string
+	RestrictedJurisdictions        []string
+	OutputDistillationProhibited   bool
+	SunsetAtMs                     *int64
+	ReplacementModelSlug           *string
+	Version                        int64
+	CreatedAtMs                    int64
+	UpdatedAtMs                    int64
 }
 
 // CreateLogicalModelParams configures CreateLogicalModel.
@@ -328,6 +338,51 @@ type CreateLogicalModelParams struct {
 	ContextWindow    int64
 	MaxOutputTokens  int64
 	BaseCapabilities map[string]string
+	// State optionally seeds the LC-02 state (default ACTIVE).
+	State                        string
+	SPDXLicenseID                *string
+	LicenseClass                 string
+	RestrictedJurisdictions      []string
+	OutputDistillationProhibited bool
+	SunsetAtMs                   *int64
+	ReplacementModelSlug         *string
+}
+
+// Canonical LC-02 LogicalModel lifecycle states (TP-IMP-0064 / FEAT-021).
+const (
+	ModelStateDiscovered  = "DISCOVERED"
+	ModelStateActive      = "ACTIVE"
+	ModelStateDeprecated  = "DEPRECATED"
+	ModelStateDraining    = "DRAINING"
+	ModelStateDisabled    = "DISABLED"
+	ModelStateRetired     = "RETIRED"
+	ModelStateDeleted     = "DELETED"
+)
+
+// Canonical weights-license classes (TP-IMP-0064 / FEAT-023).
+const (
+	LicenseClassProprietaryCommercial      = "PROPRIETARY_COMMERCIAL"
+	LicenseClassOpenPermissive             = "OPEN_PERMISSIVE"
+	LicenseClassOpenRestrictedJurisdiction = "OPEN_RESTRICTED_JURISDICTION"
+	LicenseClassNonCommercialResearch      = "NON_COMMERCIAL_RESEARCH"
+)
+
+func isValidLicenseClass(c string) bool {
+	switch c {
+	case LicenseClassProprietaryCommercial, LicenseClassOpenPermissive,
+		LicenseClassOpenRestrictedJurisdiction, LicenseClassNonCommercialResearch:
+		return true
+	}
+	return false
+}
+
+func isValidModelState(s string) bool {
+	switch s {
+	case ModelStateDiscovered, ModelStateActive, ModelStateDeprecated,
+		ModelStateDraining, ModelStateDisabled, ModelStateRetired, ModelStateDeleted:
+		return true
+	}
+	return false
 }
 
 // ModelDeployment represents row data for model_deployments.
@@ -342,6 +397,9 @@ type ModelDeployment struct {
 	AssuranceLevel      string
 	Pricing             snapshot.PricingNanoUSD
 	State               string
+	// LC-02 lifecycle_state and entitlement scope (TP-IMP-0064).
+	LifecycleState   string
+	AvailabilityScope string
 	CooldownUntilMs     *int64
 	ConnectTimeoutMs    int64
 	FirstByteTimeoutMs  int64
@@ -363,10 +421,29 @@ type CreateModelDeploymentParams struct {
 	AssuranceLevel      string
 	Pricing             snapshot.PricingNanoUSD
 	State               string
+	// LifecycleState optionally seeds LC-02 lifecycle_state (default ACTIVE).
+	LifecycleState      string
+	// AvailabilityScope: ACCOUNT_ENTITLED, REFERENCE_CATALOG, or CUSTOM_DEPLOYMENT.
+	AvailabilityScope   string
+	// LicenseEnv optionally scopes the FEAT-023 weights-license gate
+	// to an environment slug (monotonic narrowing).
+	LicenseEnv          string
 	ConnectTimeoutMs    int64
 	FirstByteTimeoutMs  int64
 	IdleChunkTimeoutMs  int64
 }
+
+// Canonical deployment availability scopes (TP-IMP-0064 / FEAT-019).
+const (
+	AvailabilityAccountEntitled  = "ACCOUNT_ENTITLED"
+	AvailabilityReferenceCatalog = "REFERENCE_CATALOG"
+	AvailabilityCustomDeployment = "CUSTOM_DEPLOYMENT"
+)
+
+// Canonical SM-04 deployment states admitted for discovered rows.
+const (
+	DeployStateDiscovered = "DISCOVERED"
+)
 
 // CreateProviderAdapter registers a declarative or runtime provider adapter linked to an installation,
 // strictly constrained by SM-01 approved permissions on the installation's active version.
@@ -1699,6 +1776,24 @@ func (r *Repository) CreateLogicalModel(ctx context.Context, params CreateLogica
 	if err != nil {
 		return nil, err
 	}
+	modelState := params.State
+	if modelState == "" {
+		modelState = ModelStateActive
+	}
+	if !isValidModelState(modelState) {
+		return nil, fmt.Errorf("%w: invalid logical model state %q", port.ErrInvalidInput, modelState)
+	}
+	licenseClass := params.LicenseClass
+	if licenseClass == "" {
+		licenseClass = LicenseClassProprietaryCommercial
+	}
+	if !isValidLicenseClass(licenseClass) {
+		return nil, fmt.Errorf("%w: invalid license_class %q", port.ErrInvalidInput, licenseClass)
+	}
+	restrictionsJSON, err := marshalJurisdictions(params.RestrictedJurisdictions)
+	if err != nil {
+		return nil, err
+	}
 	id, err := resolveID(params.ID, idgen.PrefixLogicalModel)
 	if err != nil {
 		return nil, err
@@ -1729,10 +1824,14 @@ func (r *Repository) CreateLogicalModel(ctx context.Context, params CreateLogica
 		if _, err := tx.ExecContext(ctx, port.Rebind(r.dialect, `
 			INSERT INTO logical_models (
 				id, org_id, canonical_slug, display_name, modality_kind, context_window,
-				max_output_tokens, base_capabilities_json, version, created_at_ms, updated_at_ms
-			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`),
+				max_output_tokens, base_capabilities_json, state, spdx_license_id,
+				license_class, restricted_jurisdictions_json, output_distillation_prohibited,
+				sunset_at_ms, replacement_model_slug, version, created_at_ms, updated_at_ms
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`),
 			id, nullStrPtr(params.OrgID), strings.TrimSpace(params.CanonicalSlug), displayName, params.ModalityKind,
-			params.ContextWindow, params.MaxOutputTokens, capsJSON, now, now,
+			params.ContextWindow, params.MaxOutputTokens, capsJSON, modelState, nullStrPtr(params.SPDXLicenseID),
+			licenseClass, restrictionsJSON, port.BoolVal(r.dialect, params.OutputDistillationProhibited),
+			nullInt64Ptr(params.SunsetAtMs), nullStrPtr(params.ReplacementModelSlug), now, now,
 		); err != nil {
 			return mapDBError(err)
 		}
@@ -1761,29 +1860,33 @@ func (r *Repository) GetLogicalModel(ctx context.Context, orgID *string, id stri
 		return nil, fmt.Errorf("%w: logical_model id is required", port.ErrInvalidInput)
 	}
 	var (
-		out      LogicalModel
-		rowOrgID sql.NullString
-		capsJSON string
-		query    string
-		args     []any
+		out           LogicalModel
+		rowOrgID      sql.NullString
+		capsJSON      string
+		spdx          sql.NullString
+		restrictions  string
+		distillation  any
+		sunset        sql.NullInt64
+		replacement   sql.NullString
+		query         string
+		args          []any
 	)
 	if orgID != nil && strings.TrimSpace(*orgID) != "" {
 		query = port.Rebind(r.dialect, `
-		SELECT id, org_id, canonical_slug, COALESCE(NULLIF(display_name, ''), canonical_slug), modality_kind, context_window,
-		       max_output_tokens, base_capabilities_json, version, created_at_ms, updated_at_ms
+		SELECT `+logicalModelSelectCols+`
 		FROM logical_models WHERE id = ? AND (org_id = ? OR org_id IS NULL)`)
 		args = []any{id, strings.TrimSpace(*orgID)}
 	} else {
 		query = port.Rebind(r.dialect, `
-		SELECT id, org_id, canonical_slug, COALESCE(NULLIF(display_name, ''), canonical_slug), modality_kind, context_window,
-		       max_output_tokens, base_capabilities_json, version, created_at_ms, updated_at_ms
+		SELECT `+logicalModelSelectCols+`
 		FROM logical_models WHERE id = ? AND org_id IS NULL`)
 		args = []any{id}
 	}
 	readRow := func(q rowQuerier) error {
 		return q.QueryRowContext(ctx, query, args...).Scan(
 			&out.ID, &rowOrgID, &out.CanonicalSlug, &out.DisplayName, &out.ModalityKind, &out.ContextWindow,
-			&out.MaxOutputTokens, &capsJSON, &out.Version, &out.CreatedAtMs, &out.UpdatedAtMs,
+			&out.MaxOutputTokens, &capsJSON, &out.State, &spdx, &out.LicenseClass,
+			&restrictions, &distillation, &sunset, &replacement, &out.Version, &out.CreatedAtMs, &out.UpdatedAtMs,
 		)
 	}
 	var err error
@@ -1816,6 +1919,23 @@ func (r *Repository) GetLogicalModel(ctx context.Context, orgID *string, id stri
 	out.BaseCapabilities, err = decodeStringMapStrict(capsJSON, "base_capabilities_json")
 	if err != nil {
 		return nil, err
+	}
+	if spdx.Valid {
+		v := spdx.String
+		out.SPDXLicenseID = &v
+	}
+	out.RestrictedJurisdictions, err = decodeStringSliceStrict(restrictions, "restricted_jurisdictions_json")
+	if err != nil {
+		return nil, err
+	}
+	out.OutputDistillationProhibited = boolFromDBValue(distillation)
+	if sunset.Valid {
+		v := sunset.Int64
+		out.SunsetAtMs = &v
+	}
+	if replacement.Valid {
+		v := replacement.String
+		out.ReplacementModelSlug = &v
 	}
 	return &out, nil
 }
@@ -1940,6 +2060,26 @@ func (r *Repository) CreateModelDeployment(ctx context.Context, params CreateMod
 	if !isValidDeploymentState(state) {
 		return nil, fmt.Errorf("%w: invalid deployment state %q", port.ErrInvalidInput, state)
 	}
+	lifecycleState := params.LifecycleState
+	if lifecycleState == "" {
+		if state == DeployStateDiscovered {
+			lifecycleState = ModelStateDiscovered
+		} else {
+			lifecycleState = ModelStateActive
+		}
+	}
+	if !isValidModelState(lifecycleState) {
+		return nil, fmt.Errorf("%w: invalid deployment lifecycle_state %q", port.ErrInvalidInput, lifecycleState)
+	}
+	availabilityScope := params.AvailabilityScope
+	if availabilityScope == "" {
+		availabilityScope = AvailabilityCustomDeployment
+	}
+	switch availabilityScope {
+	case AvailabilityAccountEntitled, AvailabilityReferenceCatalog, AvailabilityCustomDeployment:
+	default:
+		return nil, fmt.Errorf("%w: invalid availability_scope %q", port.ErrInvalidInput, availabilityScope)
+	}
 	capsJSON, err := validateAndMarshalCapabilityMap(params.CapabilityOverrides)
 	if err != nil {
 		return nil, err
@@ -1987,18 +2127,27 @@ func (r *Repository) CreateModelDeployment(ctx context.Context, params CreateMod
 		if modelOrg.Valid && modelOrg.String != params.OrgID {
 			return fmt.Errorf("%w: logical_model %q belongs to another organization", port.ErrNotFound, params.LogicalModelID)
 		}
+		// FEAT-023 weights-license gate: fail closed on domicile or
+		// license-class conflicts unless an active waiver applies.
+		modelRow, err := r.getLogicalModelTx(ctx, tx, &params.OrgID, params.LogicalModelID)
+		if err != nil {
+			return err
+		}
+		if _, err := r.evaluateLicenseGateTx(ctx, tx, params.OrgID, params.LicenseEnv, modelRow); err != nil {
+			return err
+		}
 
 		if _, err := tx.ExecContext(ctx, port.Rebind(r.dialect, `
 			INSERT INTO model_deployments (
 				id, org_id, connection_id, logical_model_id, upstream_model_name,
 				native_dialect, capability_overrides_json, assurance_level,
-				pricing_nano_usd_json, state, cooldown_until_ms,
+				availability_scope, pricing_nano_usd_json, state, lifecycle_state, cooldown_until_ms,
 				connect_timeout_ms, first_byte_timeout_ms, idle_chunk_timeout_ms,
 				version, created_at_ms, updated_at_ms
-			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, 1, ?, ?)`),
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, 1, ?, ?)`),
 			id, params.OrgID, params.ConnectionID, params.LogicalModelID, strings.TrimSpace(params.UpstreamModelName),
-			nullStrPtr(params.NativeDialect), capsJSON, assurance,
-			string(pricingBytes), state, connTO, fbTO, idleTO, now, now,
+			nullStrPtr(params.NativeDialect), capsJSON, assurance, availabilityScope,
+			string(pricingBytes), state, lifecycleState, connTO, fbTO, idleTO, now, now,
 		); err != nil {
 			return mapWriteDBError(err)
 		}
@@ -2024,7 +2173,7 @@ func (r *Repository) CreateModelDeployment(ctx context.Context, params CreateMod
 const modelDeploymentSelectSQL = `
 	SELECT id, org_id, connection_id, logical_model_id, upstream_model_name,
 	       native_dialect, capability_overrides_json, assurance_level,
-	       pricing_nano_usd_json, state, cooldown_until_ms,
+	       pricing_nano_usd_json, state, lifecycle_state, availability_scope, cooldown_until_ms,
 	       connect_timeout_ms, first_byte_timeout_ms, idle_chunk_timeout_ms,
 	       version, created_at_ms, updated_at_ms
 	FROM model_deployments WHERE org_id = ? AND id = ?`
@@ -2162,7 +2311,7 @@ func scanModelDeployment(row interface{ Scan(dest ...any) error }, deploymentID 
 	err := row.Scan(
 		&out.ID, &out.OrgID, &out.ConnectionID, &out.LogicalModelID, &out.UpstreamModelName,
 		&nativeDialect, &capsJSON, &out.AssuranceLevel,
-		&pricingJSON, &out.State, &cooldown,
+		&pricingJSON, &out.State, &out.LifecycleState, &out.AvailabilityScope, &cooldown,
 		&out.ConnectTimeoutMs, &out.FirstByteTimeoutMs, &out.IdleChunkTimeoutMs,
 		&out.Version, &out.CreatedAtMs, &out.UpdatedAtMs,
 	)
@@ -3266,7 +3415,8 @@ func isValidInjectMode(m string) bool {
 func isValidDeploymentState(s string) bool {
 	switch s {
 	case DeployStateProvisioned, DeployStateActiveHealthy, DeployStateThrottledCooldown,
-		DeployStateCircuitOpen, DeployStateHalfOpenProbing, DeployStateDraining, DeployStateDisabled:
+		DeployStateCircuitOpen, DeployStateHalfOpenProbing, DeployStateDraining, DeployStateDisabled,
+		DeployStateDiscovered:
 		return true
 	default:
 		return false
