@@ -564,6 +564,11 @@ func (s *Server) executeStreamingChatCompletionAttempt(
 	defer func() { _ = upStream.Body.Close() }()
 
 	if upStream.StatusCode < 200 || upStream.StatusCode >= 300 {
+		if idemClaim != nil && upStream.StatusCode >= 500 {
+			// QA-1/AC-006-03: post-dispatch upstream 5xx (incl. 504) before
+			// stream start retains the claim as indeterminate, never released.
+			idemClaim.MarkDispatched()
+		}
 		errBody, _ := io.ReadAll(io.LimitReader(upStream.Body, 1<<20))
 		dur := time.Since(egressStart)
 		reqTel.addUpstreamDuration(dur)

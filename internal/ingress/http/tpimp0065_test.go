@@ -265,3 +265,31 @@ func TestTPIMP0065Sync504RetainsIndeterminateKey(t *testing.T) {
 		t.Fatalf("indeterminate retry must not re-dispatch: hits %d -> %d", hits, got)
 	}
 }
+
+// QA-1/AC-006-03: a stream-initial upstream 504 (before any frame) retains
+// the idempotency key as indeterminate; the retry is 409, 0 re-dispatch.
+func TestTPIMP0065StreamInitial504RetainsIndeterminateKey(t *testing.T) {
+	h := setupIngressHarness(t, 0)
+	h.fake.ResetRequests()
+	h.fake.EnqueueFault("http_status=504")
+
+	body := []byte(`{"model":"acme/chat-1","stream":true,"messages":[{"role":"user","content":"stream-504"}]}`)
+	hdr := map[string]string{"Idempotency-Key": "k-stream-504"}
+
+	resp1 := doIngressReq(t, h, http.MethodPost, "/v1/chat/completions", h.vkeyRaw, body, hdr)
+	raw1, _ := io.ReadAll(resp1.Body)
+	_ = resp1.Body.Close()
+	if resp1.StatusCode == http.StatusOK || resp1.StatusCode == http.StatusConflict {
+		t.Fatalf("stream-initial 504: expected upstream error status, got %d body=%s", resp1.StatusCode, raw1)
+	}
+	hits := len(h.fake.Requests())
+
+	resp2 := doIngressReq(t, h, http.MethodPost, "/v1/chat/completions", h.vkeyRaw, body, hdr)
+	code2, _, body2 := readJSONResp(t, resp2)
+	if code2 != http.StatusConflict || body2["error"].(map[string]any)["code"] != "idempotency_indeterminate_conflict" {
+		t.Fatalf("retry after stream-initial 504: expected 409 idempotency_indeterminate_conflict, got %d body=%v", code2, body2)
+	}
+	if got := len(h.fake.Requests()); got != hits {
+		t.Fatalf("indeterminate retry must not re-dispatch: hits %d -> %d", hits, got)
+	}
+}
