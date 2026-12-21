@@ -64,16 +64,21 @@ type candidateRatesDoc struct {
 	PreviousTiers  []pricing.RateTierV3 `json:"previous_tiers"`
 	MaxDeltaBps    int64                `json:"max_delta_bps"`
 	ZeroFlip       bool                 `json:"zero_flip"`
+	// StagedVersionID is the staged (never-effective) global
+	// candidate version minted at import (SA F2); drift advisory
+	// surfaces it while the quarantine is pending.
+	StagedVersionID string `json:"staged_version_id,omitempty"`
 }
 
 // candidateRatesJCS renders the staged candidate document stored
 // in catalog_price_quarantines.candidate_rates_jcs.
-func candidateRatesJCS(candidate []pricing.RateTierV3, previous []pricing.RateTierV3, maxBps int64, zeroFlip bool) (string, error) {
+func candidateRatesJCS(candidate []pricing.RateTierV3, previous []pricing.RateTierV3, maxBps int64, zeroFlip bool, stagedVersionID string) (string, error) {
 	canon, err := jcs.CanonicalizeValue(candidateRatesDoc{
-		CandidateTiers: pricing.SortedTiers(candidate),
-		PreviousTiers:  pricing.SortedTiers(previous),
-		MaxDeltaBps:    maxBps,
-		ZeroFlip:       zeroFlip,
+		CandidateTiers:  pricing.SortedTiers(candidate),
+		PreviousTiers:   pricing.SortedTiers(previous),
+		MaxDeltaBps:     maxBps,
+		ZeroFlip:        zeroFlip,
+		StagedVersionID: stagedVersionID,
 	})
 	if err != nil {
 		return "", err
@@ -81,12 +86,12 @@ func candidateRatesJCS(candidate []pricing.RateTierV3, previous []pricing.RateTi
 	return string(canon), nil
 }
 
-func parseCandidateRates(s string) (candidate []pricing.RateTierV3, previous []pricing.RateTierV3, maxBps int64, zeroFlip bool, err error) {
+func parseCandidateRates(s string) (candidate []pricing.RateTierV3, previous []pricing.RateTierV3, maxBps int64, zeroFlip bool, stagedVersionID string, err error) {
 	var doc candidateRatesDoc
 	if err := json.Unmarshal([]byte(s), &doc); err != nil {
-		return nil, nil, 0, false, fmt.Errorf("%w: corrupt candidate_rates_jcs: %v", ErrInvalidRateCard, err)
+		return nil, nil, 0, false, "", fmt.Errorf("%w: corrupt candidate_rates_jcs: %v", ErrInvalidRateCard, err)
 	}
-	return doc.CandidateTiers, doc.PreviousTiers, doc.MaxDeltaBps, doc.ZeroFlip, nil
+	return doc.CandidateTiers, doc.PreviousTiers, doc.MaxDeltaBps, doc.ZeroFlip, doc.StagedVersionID, nil
 }
 
 // ratesDigest is the stable identity of a tier set used for
@@ -114,7 +119,7 @@ func (r *Repository) rejectedCandidateDigestsTx(ctx context.Context, q dbQuerier
 		if err := rows.Scan(&stored); err != nil {
 			return nil, mapDBError(err)
 		}
-		candidate, _, _, _, perr := parseCandidateRates(stored)
+		candidate, _, _, _, _, perr := parseCandidateRates(stored)
 		if perr != nil {
 			return nil, perr
 		}
@@ -131,25 +136,31 @@ func (r *Repository) rejectedCandidateDigestsTx(ctx context.Context, q dbQuerier
 }
 
 // evaluatePriceSwing compares candidate tiers against the active
-// set: matched keys by BRULE-007 swing + zero-flip; active-only
-// keys count as candidate-zero (meter removal); candidate-only
-// keys are ignored (newly priced meters cannot poison by addition
-// alone in this slice).
+// set by normalized per-unit price (rate/denominator, exact
+// rational arithmetic via pricing.SwingBpsPerUnit): matched keys
+// by BRULE-007 swing + zero-flip; active-only keys count as
+// candidate-zero (meter removal); candidate-only keys with a
+// positive rate quarantine as unbounded swings (F4 policy: a pack
+// signer adding a brand-new meter at an arbitrary rate is the
+// classic poison vector, so it needs FinOps approval like any
+// other >25% move; zero-rate candidate-only tiers activate).
 func evaluatePriceSwing(active []pricing.RateTierV3, candidate []pricing.RateTierV3) (maxBps int64, exceeded bool, zeroFlip bool) {
 	candByKey := make(map[string]pricing.RateTierV3, len(candidate))
 	for _, t := range candidate {
 		candByKey[pricing.TierKey(t)] = t
 	}
-	seen := make(map[string]bool, len(active))
+	activeKeys := make(map[string]bool, len(active))
 	for _, a := range active {
 		key := pricing.TierKey(a)
-		seen[key] = true
+		activeKeys[key] = true
 		cand, ok := candByKey[key]
 		candRate := fixedpoint.ZeroPico
+		candDenom := uint64(1)
 		if ok {
 			candRate = cand.RatePicos
+			candDenom = cand.Denominator
 		}
-		bps, ex := pricing.SwingBps(a.RatePicos, candRate, pricing.DefaultQuarantineThresholdBps)
+		bps, ex := pricing.SwingBpsPerUnit(a.RatePicos, a.Denominator, candRate, candDenom, pricing.DefaultQuarantineThresholdBps)
 		if bps > maxBps {
 			maxBps = bps
 		}
@@ -160,31 +171,55 @@ func evaluatePriceSwing(active []pricing.RateTierV3, candidate []pricing.RateTie
 			zeroFlip = true
 		}
 	}
-	_ = seen
+	if len(active) > 0 {
+		for _, cand := range candidate {
+			if activeKeys[pricing.TierKey(cand)] || cand.RatePicos.IsZero() {
+				continue
+			}
+			exceeded = true
+			maxBps = pricing.MaxSwingBps
+		}
+	}
 	return maxBps, exceeded, zeroFlip
 }
 
 // maxSwingTierPair returns the previous/candidate pico strings of
-// the matched tier with the largest swing, for quarantine display.
+// the tier pair with the largest normalized per-unit swing, for
+// quarantine display. Candidate-only positive tiers count as
+// unbounded (previous "0").
 func maxSwingTierPair(previous []pricing.RateTierV3, candidate []pricing.RateTierV3) (prevStr string, candStr string) {
 	candByKey := make(map[string]pricing.RateTierV3, len(candidate))
 	for _, t := range candidate {
 		candByKey[pricing.TierKey(t)] = t
 	}
+	prevKeys := make(map[string]bool, len(previous))
 	var bestBps int64 = -1
 	for _, a := range previous {
+		prevKeys[pricing.TierKey(a)] = true
 		cand, ok := candByKey[pricing.TierKey(a)]
 		candRate := fixedpoint.ZeroPico
+		candDenom := uint64(1)
 		candStrVal := "0"
 		if ok {
 			candRate = cand.RatePicos
+			candDenom = cand.Denominator
 			candStrVal = cand.RatePicos.String()
 		}
-		bps, _ := pricing.SwingBps(a.RatePicos, candRate, pricing.DefaultQuarantineThresholdBps)
+		bps, _ := pricing.SwingBpsPerUnit(a.RatePicos, a.Denominator, candRate, candDenom, pricing.DefaultQuarantineThresholdBps)
 		if bps > bestBps {
 			bestBps = bps
 			prevStr = a.RatePicos.String()
 			candStr = candStrVal
+		}
+	}
+	for _, cand := range candidate {
+		if prevKeys[pricing.TierKey(cand)] || cand.RatePicos.IsZero() {
+			continue
+		}
+		if pricing.MaxSwingBps > bestBps {
+			bestBps = pricing.MaxSwingBps
+			prevStr = "0"
+			candStr = cand.RatePicos.String()
 		}
 	}
 	if prevStr == "" {
@@ -301,10 +336,15 @@ func (r *Repository) insertQuarantineNotificationTx(ctx context.Context, tx *sql
 }
 
 // processDeploymentPackEntry evaluates one inheriting deployment
-// against a freshly ensured global Layer-3 version. Outcomes:
-// drift (sticky pinned), beneath_live, shadowed, pinned,
-// activated (pointer moved), quarantined (staged, pointer held).
-func (r *Repository) processDeploymentPackEntry(ctx context.Context, orgID string, deploymentID string, logicalID string, slug string, globalVersionID string, entry PackModelEntry, packRowID string, effectiveFrom int64, now int64) (string, string, error) {
+// against a pack candidate (SA F2 staged design): the candidate
+// global version is staged never-effective, so it is invisible to
+// resolution until the import-level promotion gate activates it or
+// FinOps approves per-deployment promotion. Outcomes: drift
+// (sticky pinned), beneath_live, promoted (clean org-scoped
+// Layer-3 minted + pointer moved), quarantined (staged, pointer
+// held), activated (already-effective global aligned), shadowed,
+// clean_no_active (no predecessor; global gate decides).
+func (r *Repository) processDeploymentPackEntry(ctx context.Context, orgID string, deploymentID string, logicalID string, slug string, targetVersionID string, targetEffective bool, entry PackModelEntry, packRowID string, effectiveFrom int64, now int64) (string, string, error) {
 	var outcome string
 	var outcomeQID string
 	evalMs := effectiveFrom
@@ -318,14 +358,14 @@ func (r *Repository) processDeploymentPackEntry(ctx context.Context, orgID strin
 		}
 		var prevList []*RateCardVersion
 		for _, c := range candidates {
-			if c.ID != globalVersionID {
+			if c.ID != targetVersionID {
 				prevList = append(prevList, c)
 			}
 		}
 		prevWinner := pickWinner(prevList, pinnedID)
 		if prevWinner == nil && effectiveFrom > 0 {
-			// The new global version supersedes the previous one
-			// at effectiveFrom, so the previous active version is
+			// An already-activated global target superseded its
+			// predecessor at effectiveFrom; the predecessor is
 			// only visible just before that instant.
 			prevCandidates, _, ferr := r.fetchEffectiveCandidatesTx(ctx, tx, orgID, deploymentID, logicalID, effectiveFrom-1)
 			if ferr != nil {
@@ -333,7 +373,7 @@ func (r *Repository) processDeploymentPackEntry(ctx context.Context, orgID strin
 			}
 			var prevOnly []*RateCardVersion
 			for _, c := range prevCandidates {
-				if c.ID != globalVersionID {
+				if c.ID != targetVersionID {
 					prevOnly = append(prevOnly, c)
 				}
 			}
@@ -347,16 +387,16 @@ func (r *Repository) processDeploymentPackEntry(ctx context.Context, orgID strin
 			outcome = "beneath_live"
 			return nil
 		}
-		if pinnedID != "" && prevWinner != nil && prevWinner.ID == pinnedID {
-			// Already pending for this active version: re-stage
-			// through the dedup path so resume returns the
-			// existing quarantine without duplicating rows.
-			maxBps, exceeded, zeroFlip := evaluatePriceSwing(prevWinner.PricingTiers(), entry.RateTiers)
-			if !exceeded && !zeroFlip {
-				outcome = "pinned"
-				return nil
-			}
-			candJCS, err := candidateRatesJCS(entry.RateTiers, prevWinner.PricingTiers(), maxBps, zeroFlip)
+		triggered := false
+		var maxBps int64
+		var zeroFlip bool
+		if prevWinner != nil {
+			var exceeded bool
+			maxBps, exceeded, zeroFlip = evaluatePriceSwing(prevWinner.PricingTiers(), entry.RateTiers)
+			triggered = exceeded || zeroFlip
+		}
+		if triggered {
+			candJCS, err := candidateRatesJCS(entry.RateTiers, prevWinner.PricingTiers(), maxBps, zeroFlip, targetVersionID)
 			if err != nil {
 				return err
 			}
@@ -368,44 +408,46 @@ func (r *Repository) processDeploymentPackEntry(ctx context.Context, orgID strin
 			outcomeQID = qid
 			return nil
 		}
-		fullWinner := pickWinner(candidates, pinnedID)
-		if fullWinner == nil || fullWinner.ID != globalVersionID {
-			outcome = "shadowed"
+		if targetEffective {
+			fullWinner := pickWinner(candidates, pinnedID)
+			if fullWinner == nil || fullWinner.ID != targetVersionID {
+				outcome = "shadowed"
+				return nil
+			}
+			if err := r.setDeploymentActivePointerTx(ctx, tx, orgID, deploymentID, &targetVersionID); err != nil {
+				return err
+			}
+			orgPtr := orgID
+			if err := r.appendChangelogTx(ctx, tx, &orgPtr, "model_deployment", deploymentID, port.MutationUpsert, false, now); err != nil {
+				return err
+			}
+			outcome = "activated"
 			return nil
 		}
 		if prevWinner == nil {
-			if err := r.setDeploymentActivePointerTx(ctx, tx, orgID, deploymentID, &globalVersionID); err != nil {
-				return err
-			}
-			orgPtr := orgID
-			if err := r.appendChangelogTx(ctx, tx, &orgPtr, "model_deployment", deploymentID, port.MutationUpsert, false, now); err != nil {
-				return err
-			}
-			outcome = "activated"
+			outcome = "clean_no_active"
 			return nil
 		}
-		maxBps, exceeded, zeroFlip := evaluatePriceSwing(prevWinner.PricingTiers(), entry.RateTiers)
-		if !exceeded && !zeroFlip {
-			if err := r.setDeploymentActivePointerTx(ctx, tx, orgID, deploymentID, &globalVersionID); err != nil {
-				return err
-			}
-			orgPtr := orgID
-			if err := r.appendChangelogTx(ctx, tx, &orgPtr, "model_deployment", deploymentID, port.MutationUpsert, false, now); err != nil {
-				return err
-			}
-			outcome = "activated"
-			return nil
+		// Clean against this deployment's active version: promote
+		// an org-scoped Layer-3 version for this deployment only.
+		// The global candidate stays staged until the import-level
+		// gate confirms no deployment quarantined.
+		orgPtr := orgID
+		newID, ierr := r.insertVersionTx(ctx, tx, &orgPtr, &deploymentID, &logicalID,
+			pricing.LayerSignedModelPack, pricing.PostureNone, nil, effectiveFrom, nil, entry.RateTiers, now)
+		if ierr != nil {
+			return ierr
 		}
-		candJCS, err := candidateRatesJCS(entry.RateTiers, prevWinner.PricingTiers(), maxBps, zeroFlip)
-		if err != nil {
+		if err := r.appendChangelogTx(ctx, tx, &orgPtr, "rate_card_version", newID, port.MutationUpsert, false, now); err != nil {
 			return err
 		}
-		qid, _, serr := r.stageQuarantineTx(ctx, tx, orgID, deploymentID, slug, packRowID, prevWinner.ID, candJCS, maxBps, zeroFlip, now)
-		if serr != nil {
-			return serr
+		if err := r.setDeploymentActivePointerTx(ctx, tx, orgID, deploymentID, &newID); err != nil {
+			return err
 		}
-		outcome = "quarantined"
-		outcomeQID = qid
+		if err := r.appendChangelogTx(ctx, tx, &orgPtr, "model_deployment", deploymentID, port.MutationUpsert, false, now); err != nil {
+			return err
+		}
+		outcome = "promoted"
 		return nil
 	}); err != nil {
 		return "", "", err
@@ -446,7 +488,7 @@ func scanPriceQuarantine(row versionScanner) (*PriceQuarantine, error) {
 
 func (r *Repository) fillQuarantineDisplayTx(ctx context.Context, q dbQuerier, rows []*PriceQuarantine) error {
 	for _, item := range rows {
-		candidate, previous, _, _, err := parseCandidateRates(item.CandidateRatesJCS)
+		candidate, previous, _, _, _, err := parseCandidateRates(item.CandidateRatesJCS)
 		if err != nil {
 			return err
 		}
@@ -493,6 +535,10 @@ type ListPriceQuarantinesFilter struct {
 	Limit          int
 	AfterCreatedMs int64
 	AfterID        string
+	// AllowedDeploymentIDs restricts rows for project-bound actors
+	// (CR R2): nil means unrestricted; a non-nil slice (possibly
+	// empty) limits to quarantines on those deployments.
+	AllowedDeploymentIDs []string
 }
 
 // ListPriceQuarantines returns one keyset page newest-first.
@@ -516,6 +562,18 @@ func (r *Repository) ListPriceQuarantines(ctx context.Context, orgID string, f L
 		if f.State != "" {
 			query += ` AND q.state = ?`
 			args = append(args, f.State)
+		}
+		if f.AllowedDeploymentIDs != nil {
+			if len(f.AllowedDeploymentIDs) == 0 {
+				query += ` AND 1 = 0`
+			} else {
+				placeholders := make([]string, len(f.AllowedDeploymentIDs))
+				for i, depID := range f.AllowedDeploymentIDs {
+					placeholders[i] = "?"
+					args = append(args, depID)
+				}
+				query += ` AND q.deployment_id IN (` + strings.Join(placeholders, ",") + `)`
+			}
 		}
 		if f.AfterID != "" {
 			query += ` AND (q.created_at_ms < ? OR (q.created_at_ms = ? AND q.id < ?))`
@@ -587,12 +645,30 @@ func (r *Repository) DecidePriceQuarantine(ctx context.Context, orgID string, qu
 			return ErrQuarantineAlreadyResolved
 		}
 		if decision == QuarantineDecisionApprove {
-			candidate, _, _, _, perr := parseCandidateRates(cur.CandidateRatesJCS)
+			candidate, _, _, _, _, perr := parseCandidateRates(cur.CandidateRatesJCS)
 			if perr != nil {
 				return perr
 			}
 			if cur.DeploymentID == nil {
 				return fmt.Errorf("%w: quarantine has no deployment", ErrInvalidRateCard)
+			}
+			// SA F6 + CR R3: re-validate on approve; an all-zero
+			// approval records COMMERCIAL_ZERO_RATE (the FinOps
+			// approval is the attestation) so settlement at zero
+			// succeeds instead of failing closed as unpriced.
+			posture := pricing.PostureNone
+			allZero := len(candidate) > 0
+			for _, t := range candidate {
+				if !t.RatePicos.IsZero() {
+					allZero = false
+					break
+				}
+			}
+			if allZero {
+				posture = pricing.PostureCommercialZero
+			}
+			if verr := pricing.ValidateRateTiers(candidate, posture); verr != nil {
+				return verr
 			}
 			logicalID, lerr := r.deploymentLogicalTx(ctx, tx, orgID, *cur.DeploymentID)
 			if lerr != nil {
@@ -600,7 +676,7 @@ func (r *Repository) DecidePriceQuarantine(ctx context.Context, orgID string, qu
 			}
 			orgPtr := orgID
 			newID, ierr := r.insertVersionTx(ctx, tx, &orgPtr, cur.DeploymentID, &logicalID,
-				pricing.LayerSignedModelPack, pricing.PostureNone, nil, now, reviewerID, candidate, now)
+				pricing.LayerSignedModelPack, posture, nil, now, reviewerID, candidate, now)
 			if ierr != nil {
 				return ierr
 			}

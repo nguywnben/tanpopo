@@ -68,6 +68,7 @@ var (
 
 var (
 	packVersionPattern = regexp.MustCompile(`^[0-9]{4}\.[0-9]{2}\.[0-9]{1,3}$`)
+	packDigestPattern  = regexp.MustCompile(`^[a-f0-9]{64}$`)
 	packIDPattern      = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{2,63}$`)
 )
 
@@ -180,8 +181,8 @@ func ParsePackEnvelope(raw []byte) (*PackEnvelope, error) {
 	if len(wire.Ed25519KeyID) < 3 || len(wire.Ed25519KeyID) > 64 {
 		return nil, fmt.Errorf("%w: invalid ed25519_key_id", ErrInvalidPack)
 	}
-	if len(wire.PayloadJCSDigest) != 64 {
-		return nil, fmt.Errorf("%w: payload_jcs_sha256 must be 64 hex chars", ErrInvalidPack)
+	if !packDigestPattern.MatchString(wire.PayloadJCSDigest) {
+		return nil, fmt.Errorf("%w: payload_jcs_sha256 must be 64 lowercase hex chars", ErrInvalidPack)
 	}
 	if len(wire.Models) < 1 || len(wire.Models) > 2048 {
 		return nil, fmt.Errorf("%w: models count must be in [1,2048]", ErrInvalidPack)
@@ -243,8 +244,17 @@ func ParsePackEnvelope(raw []byte) (*PackEnvelope, error) {
 }
 
 // PackPayloadJCS computes the signed payload document: the envelope
-// identity and model entries (tiers in rate_pico_usd string form),
-// excluding the digest and signature fields themselves.
+// identity and model entries (tiers in rate_pico_usd string form).
+// Preimage contract (external producers must match byte-for-byte
+// after JCS canonicalization): fields are envelope_kind, pack_id,
+// pack_version, issued_at_ms, expires_at_ms, models; the digest
+// (payload_jcs_sha256), signature (ed25519_sig_b64) and key id
+// (ed25519_key_id) fields are excluded. Null optionals
+// (deprecated_sunset_ms, recommended_replacement_model_id,
+// max_context_tokens) are omitted entirely; min_context_tokens is
+// always emitted (0 when the wire omits it). Rate tiers are sorted
+// by (unit_kind, service_tier, min_context_tokens, max) before
+// hashing, and object key order is canonicalized by JCS.
 func PackPayloadJCS(env *PackEnvelope) ([]byte, error) {
 	models := make([]any, len(env.Models))
 	for i, m := range env.Models {
@@ -431,8 +441,9 @@ func (r *Repository) GetModelPack(ctx context.Context, idOrVersion string) (*Mod
 	return out, nil
 }
 
-// ListModelPacks returns packs newest-first (bounded page).
-func (r *Repository) ListModelPacks(ctx context.Context, limit int) ([]*ModelPack, error) {
+// ListModelPacks returns one keyset page newest-first plus
+// whether more rows exist (cursor over imported_at_ms DESC, id DESC).
+func (r *Repository) ListModelPacks(ctx context.Context, limit int, afterImportedMs int64, afterID string) ([]*ModelPack, bool, error) {
 	if limit <= 0 {
 		limit = 50
 	}
@@ -440,9 +451,17 @@ func (r *Repository) ListModelPacks(ctx context.Context, limit int) ([]*ModelPac
 		limit = 200
 	}
 	var out []*ModelPack
+	var hasMore bool
 	err := r.withOperatorTx(ctx, func(tx *sql.Tx) error {
-		rows, qerr := tx.QueryContext(ctx, port.Rebind(r.dialect,
-			`SELECT `+modelPackColumns+` FROM model_intelligence_packs ORDER BY imported_at_ms DESC, id DESC LIMIT ?`), limit)
+		query := `SELECT ` + modelPackColumns + ` FROM model_intelligence_packs`
+		args := []any{}
+		if afterID != "" {
+			query += ` WHERE imported_at_ms < ? OR (imported_at_ms = ? AND id < ?)`
+			args = append(args, afterImportedMs, afterImportedMs, afterID)
+		}
+		query += ` ORDER BY imported_at_ms DESC, id DESC LIMIT ?`
+		args = append(args, limit+1)
+		rows, qerr := tx.QueryContext(ctx, port.Rebind(r.dialect, query), args...)
 		if qerr != nil {
 			return mapDBError(qerr)
 		}
@@ -454,12 +473,19 @@ func (r *Repository) ListModelPacks(ctx context.Context, limit int) ([]*ModelPac
 			}
 			out = append(out, p)
 		}
-		return rows.Err()
+		if err := rows.Err(); err != nil {
+			return mapDBError(err)
+		}
+		if len(out) > limit {
+			hasMore = true
+			out = out[:limit]
+		}
+		return nil
 	})
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	return out, nil
+	return out, hasMore, nil
 }
 
 // resolvePackLogicalTx finds the logical model for a pack slug
@@ -500,8 +526,11 @@ func (r *Repository) latestPackSunsetTx(ctx context.Context, q dbQuerier, logica
 		}
 		return nil, mapDBError(err)
 	}
+	// Bounded newest-N window (CR R4): drift advisory only needs
+	// the newest manifest naming the slug; older packs are ignored
+	// by design rather than scanned per DTO forever.
 	rows, err := q.QueryContext(ctx, port.Rebind(r.dialect,
-		`SELECT CAST(manifest_jcs_json AS TEXT) FROM model_intelligence_packs ORDER BY imported_at_ms DESC, id DESC`))
+		`SELECT CAST(manifest_jcs_json AS TEXT) FROM model_intelligence_packs ORDER BY imported_at_ms DESC, id DESC LIMIT 25`))
 	if err != nil {
 		return nil, mapDBError(err)
 	}
@@ -676,9 +705,15 @@ func (r *Repository) activatePackEntry(ctx context.Context, packRow *ModelPack, 
 	if err != nil {
 		return false, nil, 0, false, err
 	}
-	var globalVersionID string
+	// SA F2 staging: ensure the candidate global Layer-3 version in
+	// staged (never-effective) form first; it becomes resolvable
+	// only through the promotion gate below or FinOps approval.
+	// Classification on resume uses the JCS digest: staged rows were
+	// digested with until = from, effective rows with until = NULL.
+	var targetVersionID string
+	var targetEffective bool
+	var targetVersion *RateCardVersion
 	if err := r.withOperatorTx(ctx, func(tx *sql.Tx) error {
-		// Reuse an identical global Layer-3 version (resume path).
 		ids, qerr := queryGlobalPackVersionIDsTx(ctx, tx, r.dialect, logicalID, effectiveFrom)
 		if qerr != nil {
 			return qerr
@@ -692,26 +727,86 @@ func (r *Repository) activatePackEntry(ctx context.Context, packRow *ModelPack, 
 			if derr != nil {
 				return derr
 			}
-			if d == entryDigest {
-				globalVersionID = candidateID
-				return nil
+			if d != entryDigest {
+				continue
 			}
+			stagedDigest, derr := pricing.ComputeVersionJCSDigest(pricing.RateCardVersionDoc{
+				OrgID: v.OrgID, DeploymentID: v.DeploymentID, LogicalModelID: v.LogicalModelID,
+				VersionNum: v.VersionNum, PrecedenceLayer: v.PrecedenceLayer,
+				ZeroCostPosture: pricing.ZeroCostPosture(v.ZeroCostPosture),
+				ContractRefMemo: v.ContractRefMemo, EffectiveFromMs: v.EffectiveFromMs,
+				EffectiveUntilMs: &effectiveFrom, Tiers: v.PricingTiers(),
+			})
+			if derr != nil {
+				return derr
+			}
+			targetVersionID = candidateID
+			targetVersion = v
+			targetEffective = v.JCSDigest != stagedDigest
+			return nil
 		}
-		id, ierr := r.insertVersionTx(ctx, tx, nil, nil, &logicalID,
+		id, ierr := r.insertStagedVersionTx(ctx, tx, nil, nil, &logicalID,
 			pricing.LayerSignedModelPack, pricing.PostureNone, nil, effectiveFrom, nil, entry.RateTiers, now)
 		if ierr != nil {
 			return ierr
 		}
-		globalVersionID = id
+		targetVersionID = id
+		targetEffective = false
 		if err := r.appendChangelogTx(ctx, tx, nil, "rate_card_version", id, port.MutationUpsert, false, now); err != nil {
 			return err
 		}
-		return r.emitAuditTx(ctx, tx, nil, "rate_card_version.created", "rate_card_version", id, map[string]any{
+		return r.emitAuditTx(ctx, tx, nil, "rate_card_version.staged", "rate_card_version", id, map[string]any{
 			"precedence_layer": pricing.LayerSignedModelPack,
 			"logical_model_id": logicalID, "pack_version": packRow.PackVersion,
 		}, now)
 	}); err != nil {
 		return false, nil, 0, false, err
+	}
+	if targetVersion == nil {
+		loaded, lerr := r.GetRateCardVersion(ctx, "", targetVersionID)
+		if lerr != nil {
+			return false, nil, 0, false, lerr
+		}
+		targetVersion = loaded
+	}
+
+	// Global predecessor for the promotion gate: latest effective
+	// global Layer-3 version for this logical model at activation.
+	var globalPrev *RateCardVersion
+	{
+		evalMs := effectiveFrom
+		if now > evalMs {
+			evalMs = now
+		}
+		if err := r.withOperatorTx(ctx, func(tx *sql.Tx) error {
+			rows, qerr := tx.QueryContext(ctx, port.Rebind(r.dialect,
+				`SELECT `+rateCardVersionColumns+` FROM rate_card_versions
+				 WHERE org_id IS NULL AND deployment_id IS NULL AND logical_model_id = ?
+				   AND precedence_layer = 3 AND id <> ?
+				   AND effective_from_ms <= ? AND (effective_until_ms IS NULL OR effective_until_ms > ?)
+				 ORDER BY effective_from_ms DESC, version_num DESC LIMIT 1`),
+				logicalID, targetVersionID, evalMs, evalMs)
+			if qerr != nil {
+				return mapDBError(qerr)
+			}
+			defer func() { _ = rows.Close() }()
+			if rows.Next() {
+				v, serr := scanRateCardVersion(rows)
+				if serr != nil {
+					return mapDBError(serr)
+				}
+				globalPrev = v
+			}
+			if err := rows.Err(); err != nil {
+				return mapDBError(err)
+			}
+			if globalPrev != nil {
+				return r.attachTiersTx(ctx, tx, []*RateCardVersion{globalPrev})
+			}
+			return nil
+		}); err != nil {
+			return false, nil, 0, false, err
+		}
 	}
 
 	var deployments []packDeploymentRef
@@ -734,8 +829,9 @@ func (r *Repository) activatePackEntry(ctx context.Context, packRow *ModelPack, 
 		return false, nil, 0, false, err
 	}
 
+	promotedCount := 0
 	for _, dep := range deployments {
-		outcome, qid, derr := r.processDeploymentPackEntry(ctx, dep.OrgID, dep.ID, logicalID, entry.CanonicalModelID, globalVersionID, entry, packRow.ID, effectiveFrom, now)
+		outcome, qid, derr := r.processDeploymentPackEntry(ctx, dep.OrgID, dep.ID, logicalID, entry.CanonicalModelID, targetVersionID, targetEffective, entry, packRow.ID, effectiveFrom, now)
 		if derr != nil {
 			return false, nil, 0, false, derr
 		}
@@ -744,9 +840,41 @@ func (r *Repository) activatePackEntry(ctx context.Context, packRow *ModelPack, 
 			drift++
 		case "quarantined":
 			quarantinedIDs = append(quarantinedIDs, qid)
+		case "promoted", "activated":
+			promotedCount++
 		}
 	}
-	return true, quarantinedIDs, drift, false, nil
+
+	// Promotion gate (SA F2): activate the staged global candidate
+	// only when no deployment quarantined and it is clean against
+	// the global predecessor. Sticky/live deployments outrank the
+	// global row by precedence, so drift/beneath_live do not block.
+	globalPromoted := targetEffective
+	if !targetEffective && len(quarantinedIDs) == 0 {
+		poisonedVsGlobal := false
+		if globalPrev != nil {
+			_, exceeded, zeroFlip := evaluatePriceSwing(globalPrev.PricingTiers(), entry.RateTiers)
+			poisonedVsGlobal = exceeded || zeroFlip
+		}
+		if !poisonedVsGlobal {
+			if err := r.withOperatorTx(ctx, func(tx *sql.Tx) error {
+				if err := r.activateStagedVersionTx(ctx, tx, targetVersion, now); err != nil {
+					return err
+				}
+				if err := r.appendChangelogTx(ctx, tx, nil, "rate_card_version", targetVersionID, port.MutationUpsert, false, now); err != nil {
+					return err
+				}
+				return r.emitAuditTx(ctx, tx, nil, "rate_card_version.activated", "rate_card_version", targetVersionID, map[string]any{
+					"precedence_layer": pricing.LayerSignedModelPack,
+					"logical_model_id": logicalID, "pack_version": packRow.PackVersion,
+				}, now)
+			}); err != nil {
+				return false, nil, 0, false, err
+			}
+			globalPromoted = true
+		}
+	}
+	return globalPromoted || promotedCount > 0, quarantinedIDs, drift, false, nil
 }
 
 type packDeploymentRef struct {

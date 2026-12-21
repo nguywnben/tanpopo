@@ -6,6 +6,7 @@ package catalog
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -113,6 +114,9 @@ type UpdateRateCardOverrideParams struct {
 	ZeroCostPosture *pricing.ZeroCostPosture
 	ContractRefMemo *string
 	EffectiveFromMs int64
+	// CreatedByPrincipalID records the acting principal on the
+	// successor version (repudiation evidence, SA F6).
+	CreatedByPrincipalID *string
 }
 
 // ListRateCardsFilter scopes ListRateCardVersions. Limit 0 means
@@ -125,6 +129,11 @@ type ListRateCardsFilter struct {
 	Limit                int
 	AfterEffectiveFromMs int64
 	AfterID              string
+	// AllowedDeploymentIDs restricts rows for project-bound actors
+	// (CR R2): nil means unrestricted; a non-nil slice (possibly
+	// empty) limits to global org-NULL rows plus deployments in
+	// the actor's projects.
+	AllowedDeploymentIDs []string
 }
 
 // ResolvedRateCard is the effective version for a deployment with
@@ -155,6 +164,13 @@ type LogicalModelRef struct {
 	OrgID         *string
 	CanonicalSlug string
 	SunsetAtMs    *int64
+}
+
+func nullAnyInt64(p *int64) any {
+	if p == nil {
+		return nil
+	}
+	return *p
 }
 
 func nullAnyString(p *string) any {
@@ -349,6 +365,57 @@ func (r *Repository) attachTiersTx(ctx context.Context, q dbQuerier, versions []
 // the version row (with its JCS digest) and all tier rows. Caller
 // owns pointer maintenance and audit/changelog emission.
 func (r *Repository) insertVersionTx(ctx context.Context, tx *sql.Tx, orgID *string, deploymentID *string, logicalID *string, layer int, posture pricing.ZeroCostPosture, memo *string, effectiveFromMs int64, createdBy *string, tiers []pricing.RateTierV3, now int64) (string, error) {
+	return r.insertVersionModeTx(ctx, tx, orgID, deploymentID, logicalID, layer, posture, memo, effectiveFromMs, nil, true, createdBy, tiers, now)
+}
+
+// insertStagedVersionTx inserts a never-effective pack candidate
+// row (SA F2): zero-width window [from, from), no supersession of
+// the live predecessor. The JCS digest is computed over the staged
+// document (until = from), which doubles as the staged marker on
+// resume classification. Activation later clears the window and
+// recomputes the digest (see activateStagedVersionTx).
+func (r *Repository) insertStagedVersionTx(ctx context.Context, tx *sql.Tx, orgID *string, deploymentID *string, logicalID *string, layer int, posture pricing.ZeroCostPosture, memo *string, effectiveFromMs int64, createdBy *string, tiers []pricing.RateTierV3, now int64) (string, error) {
+	until := effectiveFromMs
+	return r.insertVersionModeTx(ctx, tx, orgID, deploymentID, logicalID, layer, posture, memo, effectiveFromMs, &until, false, createdBy, tiers, now)
+}
+
+// activateStagedVersionTx transitions a staged pack candidate to
+// effective: clears the zero-width window (CAS on until = from),
+// recomputes the JCS digest over the effective document, and
+// supersedes same-scope predecessors at the effective instant.
+func (r *Repository) activateStagedVersionTx(ctx context.Context, tx *sql.Tx, staged *RateCardVersion, now int64) error {
+	digest, err := pricing.ComputeVersionJCSDigest(pricing.RateCardVersionDoc{
+		OrgID: staged.OrgID, DeploymentID: staged.DeploymentID, LogicalModelID: staged.LogicalModelID,
+		VersionNum: staged.VersionNum, PrecedenceLayer: staged.PrecedenceLayer,
+		ZeroCostPosture: pricing.ZeroCostPosture(staged.ZeroCostPosture),
+		ContractRefMemo: staged.ContractRefMemo, EffectiveFromMs: staged.EffectiveFromMs,
+		Tiers: staged.PricingTiers(),
+	})
+	if err != nil {
+		return err
+	}
+	res, err := tx.ExecContext(ctx, port.Rebind(r.dialect,
+		`UPDATE rate_card_versions SET effective_until_ms = NULL, jcs_sha256 = ? WHERE id = ? AND effective_until_ms = ?`),
+		digest, staged.ID, staged.EffectiveFromMs)
+	if err != nil {
+		return mapWriteDBError(err)
+	}
+	if aff, _ := res.RowsAffected(); aff == 0 {
+		return fmt.Errorf("%w: staged version %s is no longer staged", ErrInvalidRateCard, staged.ID)
+	}
+	scope := fmt.Sprintf("%s AND %s AND %s AND precedence_layer = ?",
+		r.nullEqFragment("org_id"), r.nullEqFragment("deployment_id"), r.nullEqFragment("logical_model_id"))
+	scopeArgs := []any{nullAnyString(staged.OrgID), nullAnyString(staged.DeploymentID), nullAnyString(staged.LogicalModelID), staged.PrecedenceLayer}
+	if _, err := tx.ExecContext(ctx, port.Rebind(r.dialect,
+		`UPDATE rate_card_versions SET effective_until_ms = ? WHERE `+scope+
+			` AND id <> ? AND effective_from_ms <= ? AND (effective_until_ms IS NULL OR effective_until_ms > ?)`),
+		append([]any{staged.EffectiveFromMs}, append(scopeArgs, staged.ID, staged.EffectiveFromMs, staged.EffectiveFromMs)...)...); err != nil {
+		return mapWriteDBError(err)
+	}
+	return nil
+}
+
+func (r *Repository) insertVersionModeTx(ctx context.Context, tx *sql.Tx, orgID *string, deploymentID *string, logicalID *string, layer int, posture pricing.ZeroCostPosture, memo *string, effectiveFromMs int64, effectiveUntilMs *int64, supersede bool, createdBy *string, tiers []pricing.RateTierV3, now int64) (string, error) {
 	scope := fmt.Sprintf("%s AND %s AND %s AND precedence_layer = ?",
 		r.nullEqFragment("org_id"), r.nullEqFragment("deployment_id"), r.nullEqFragment("logical_model_id"))
 	scopeArgs := []any{nullAnyString(orgID), nullAnyString(deploymentID), nullAnyString(logicalID), layer}
@@ -360,11 +427,13 @@ func (r *Repository) insertVersionTx(ctx context.Context, tx *sql.Tx, orgID *str
 		return "", mapDBError(err)
 	}
 
-	if _, err := tx.ExecContext(ctx, port.Rebind(r.dialect,
-		`UPDATE rate_card_versions SET effective_until_ms = ? WHERE `+scope+
-			` AND effective_from_ms <= ? AND (effective_until_ms IS NULL OR effective_until_ms > ?)`),
-		append([]any{effectiveFromMs}, append(scopeArgs, effectiveFromMs, effectiveFromMs)...)...); err != nil {
-		return "", mapWriteDBError(err)
+	if supersede {
+		if _, err := tx.ExecContext(ctx, port.Rebind(r.dialect,
+			`UPDATE rate_card_versions SET effective_until_ms = ? WHERE `+scope+
+				` AND effective_from_ms <= ? AND (effective_until_ms IS NULL OR effective_until_ms > ?)`),
+			append([]any{effectiveFromMs}, append(scopeArgs, effectiveFromMs, effectiveFromMs)...)...); err != nil {
+			return "", mapWriteDBError(err)
+		}
 	}
 
 	versionNum := maxVersion + 1
@@ -376,7 +445,7 @@ func (r *Repository) insertVersionTx(ctx context.Context, tx *sql.Tx, orgID *str
 		OrgID: orgID, DeploymentID: deploymentID, LogicalModelID: logicalID,
 		VersionNum: versionNum, PrecedenceLayer: layer,
 		ZeroCostPosture: pricing.ZeroCostPosture(postureStr),
-		ContractRefMemo: memo, EffectiveFromMs: effectiveFromMs, Tiers: tiers,
+		ContractRefMemo: memo, EffectiveFromMs: effectiveFromMs, EffectiveUntilMs: effectiveUntilMs, Tiers: tiers,
 	})
 	if err != nil {
 		return "", err
@@ -390,10 +459,10 @@ func (r *Repository) insertVersionTx(ctx context.Context, tx *sql.Tx, orgID *str
 			id, org_id, deployment_id, logical_model_id, version_num,
 			precedence_layer, zero_cost_posture, contract_ref_memo, jcs_sha256,
 			effective_from_ms, effective_until_ms, created_by_principal_id, created_at_ms
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`),
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
 		id, nullAnyString(orgID), nullAnyString(deploymentID), nullAnyString(logicalID),
 		versionNum, layer, postureStr, nullAnyString(memo), digest,
-		effectiveFromMs, nullAnyString(createdBy), now,
+		effectiveFromMs, nullAnyInt64(effectiveUntilMs), nullAnyString(createdBy), now,
 	); err != nil {
 		return "", mapWriteDBError(err)
 	}
@@ -599,6 +668,18 @@ func (r *Repository) ListRateCardVersions(ctx context.Context, orgID string, f L
 			query += ` AND precedence_layer = ?`
 			args = append(args, f.PrecedenceLayer)
 		}
+		if f.AllowedDeploymentIDs != nil {
+			if len(f.AllowedDeploymentIDs) == 0 {
+				query += ` AND org_id IS NULL`
+			} else {
+				placeholders := make([]string, len(f.AllowedDeploymentIDs))
+				for i, depID := range f.AllowedDeploymentIDs {
+					placeholders[i] = "?"
+					args = append(args, depID)
+				}
+				query += ` AND (org_id IS NULL OR deployment_id IN (` + strings.Join(placeholders, ",") + `))`
+			}
+		}
 		if f.AfterID != "" {
 			query += ` AND (effective_from_ms < ? OR (effective_from_ms = ? AND id < ?))`
 			args = append(args, f.AfterEffectiveFromMs, f.AfterEffectiveFromMs, f.AfterID)
@@ -753,7 +834,7 @@ func (r *Repository) SupersedeRateCardOverride(ctx context.Context, orgID string
 			return fmt.Errorf("%w: successor effective_from_ms precedes current version", ErrInvalidRateCard)
 		}
 		newID, err := r.insertVersionTx(ctx, tx, cur.OrgID, cur.DeploymentID, cur.LogicalModelID,
-			cur.PrecedenceLayer, posture, memo, effectiveFrom, nil, p.Tiers, now)
+			cur.PrecedenceLayer, posture, memo, effectiveFrom, p.CreatedByPrincipalID, p.Tiers, now)
 		if err != nil {
 			return err
 		}
@@ -978,9 +1059,22 @@ func (r *Repository) fetchEffectiveCandidatesTx(ctx context.Context, q dbQuerier
 
 func pickWinner(candidates []*RateCardVersion, pinnedID string) *RateCardVersion {
 	if pinnedID != "" {
+		// SA F5: a Layer-1 sticky override outranks the quarantine
+		// pin (BRULE-006 strict order). The pin only holds against
+		// the layer that would otherwise win from the same sync
+		// source; drift advisory then surfaces the candidate.
+		hasSticky := false
 		for _, c := range candidates {
-			if c.ID == pinnedID {
-				return c
+			if c.PrecedenceLayer == pricing.LayerStickyEnterpriseOverride {
+				hasSticky = true
+				break
+			}
+		}
+		if !hasSticky {
+			for _, c := range candidates {
+				if c.ID == pinnedID {
+					return c
+				}
 			}
 		}
 	}
@@ -1081,6 +1175,52 @@ func (r *Repository) ComputeDriftAdvisory(ctx context.Context, orgID string, dep
 		if winner == nil || winner.PrecedenceLayer != pricing.LayerStickyEnterpriseOverride {
 			return nil
 		}
+		sunsetDrift := false
+		if packSunset, perr := r.latestPackSunsetTx(ctx, q, logicalID); perr == nil && packSunset != nil {
+			var stored sql.NullInt64
+			qerr := q.QueryRowContext(ctx, port.Rebind(r.dialect,
+				`SELECT sunset_at_ms FROM logical_models WHERE id = ?`), logicalID).Scan(&stored)
+			if qerr == nil {
+				if !stored.Valid || stored.Int64 != *packSunset {
+					sunsetDrift = true
+				}
+			}
+		}
+		// SA F5: surface the pending quarantine candidate beneath
+		// the sticky override (the staged version is invisible to
+		// precedence candidates by design).
+		{
+			var pendJCS string
+			var pendBps, pendCreated int64
+			qerr := q.QueryRowContext(ctx, port.Rebind(r.dialect,
+				`SELECT CAST(candidate_rates_jcs AS TEXT), max_delta_bps, created_at_ms
+				 FROM catalog_price_quarantines
+				 WHERE org_id = ? AND deployment_id = ? AND state = 'PENDING_FINOPS_REVIEW'
+				 ORDER BY created_at_ms ASC LIMIT 1`), orgID, deploymentID).
+				Scan(&pendJCS, &pendBps, &pendCreated)
+			if qerr == nil {
+				_, _, _, _, stagedID, perr := parseCandidateRates(pendJCS)
+				candID := stagedID
+				candLayer := pricing.LayerSignedModelPack
+				candEff := pendCreated
+				if perr == nil && stagedID != "" {
+					if sv, lerr := r.loadVersionTx(ctx, q, orgID, stagedID); lerr == nil {
+						candID = sv.ID
+						candLayer = sv.PrecedenceLayer
+						candEff = sv.EffectiveFromMs
+					}
+				}
+				out = &DriftAdvisory{
+					CandidateVersionID: candID, CandidateLayer: candLayer,
+					CandidateEffectiveFromMs: candEff,
+					MaxDeltaBps:              pendBps, SunsetDrift: sunsetDrift,
+				}
+				return nil
+			}
+			if qerr != nil && !errors.Is(qerr, sql.ErrNoRows) {
+				return mapDBError(qerr)
+			}
+		}
 		var lower []*RateCardVersion
 		for _, c := range candidates {
 			if c.PrecedenceLayer > pricing.LayerStickyEnterpriseOverride {
@@ -1093,17 +1233,6 @@ func (r *Repository) ComputeDriftAdvisory(ctx context.Context, orgID string, dep
 		sortVersionsForPrecedence(lower)
 		candidate := lower[0]
 
-		sunsetDrift := false
-		if packSunset, perr := r.latestPackSunsetTx(ctx, q, logicalID); perr == nil && packSunset != nil {
-			var stored sql.NullInt64
-			qerr := q.QueryRowContext(ctx, port.Rebind(r.dialect,
-				`SELECT sunset_at_ms FROM logical_models WHERE id = ?`), logicalID).Scan(&stored)
-			if qerr == nil {
-				if !stored.Valid || stored.Int64 != *packSunset {
-					sunsetDrift = true
-				}
-			}
-		}
 		maxDelta := matchedMaxSwingBps(winner.PricingTiers(), candidate.PricingTiers())
 		if maxDelta == 0 && !sunsetDrift && tierSetsEqual(winner.PricingTiers(), candidate.PricingTiers()) {
 			return nil
@@ -1122,9 +1251,9 @@ func (r *Repository) ComputeDriftAdvisory(ctx context.Context, orgID string, dep
 }
 
 func matchedMaxSwingBps(active []pricing.RateTierV3, candidate []pricing.RateTierV3) int64 {
-	byKey := make(map[string]fixedpoint.Uint128Pico, len(candidate))
+	byKey := make(map[string]pricing.RateTierV3, len(candidate))
 	for _, t := range candidate {
-		byKey[pricing.TierKey(t)] = t.RatePicos
+		byKey[pricing.TierKey(t)] = t
 	}
 	var maxBps int64
 	for _, t := range active {
@@ -1132,7 +1261,7 @@ func matchedMaxSwingBps(active []pricing.RateTierV3, candidate []pricing.RateTie
 		if !ok {
 			continue
 		}
-		bps, _ := pricing.SwingBps(t.RatePicos, cand, pricing.DefaultQuarantineThresholdBps)
+		bps, _ := pricing.SwingBpsPerUnit(t.RatePicos, t.Denominator, cand.RatePicos, cand.Denominator, pricing.DefaultQuarantineThresholdBps)
 		if bps > maxBps {
 			maxBps = bps
 		}
@@ -1189,6 +1318,77 @@ func (r *Repository) LogicalSlugsByIDs(ctx context.Context, orgID string, ids []
 			out[id] = slug
 		}
 		return rows.Err()
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// ListDeploymentIDsByProjects returns deployment IDs whose
+// environment belongs to one of the given projects (CR R2
+// actor-project restriction for rate-card/quarantine reads).
+// model_deployments carries no env column: the environment is
+// recorded in the stored pricing document (deployment-list
+// precedent, models.go), falling back to the connection owner
+// project.
+func (r *Repository) ListDeploymentIDsByProjects(ctx context.Context, orgID string, projectIDs []string) ([]string, error) {
+	out := []string{}
+	if len(projectIDs) == 0 {
+		return out, nil
+	}
+	want := make(map[string]bool, len(projectIDs))
+	for _, pid := range projectIDs {
+		want[pid] = true
+	}
+	err := r.withOrgReadTx(ctx, orgID, func(q dbQuerier) error {
+		envProject := make(map[string]string)
+		erows, qerr := q.QueryContext(ctx, port.Rebind(r.dialect, `SELECT id, project_id FROM environments WHERE org_id = ?`), orgID)
+		if qerr != nil {
+			return mapDBError(qerr)
+		}
+		defer func() { _ = erows.Close() }()
+		for erows.Next() {
+			var envID, projectID string
+			if err := erows.Scan(&envID, &projectID); err != nil {
+				return mapDBError(err)
+			}
+			envProject[envID] = projectID
+		}
+		if err := erows.Err(); err != nil {
+			return mapDBError(err)
+		}
+		drows, qerr := q.QueryContext(ctx, port.Rebind(r.dialect, `
+			SELECT d.id, d.pricing_nano_usd_json, pc.owner_project_id
+			FROM model_deployments d
+			LEFT JOIN provider_connections pc ON pc.org_id = d.org_id AND pc.id = d.connection_id
+			WHERE d.org_id = ?`), orgID)
+		if qerr != nil {
+			return mapDBError(qerr)
+		}
+		defer func() { _ = drows.Close() }()
+		for drows.Next() {
+			var id, pricingJSON string
+			var ownerProject sql.NullString
+			if err := drows.Scan(&id, &pricingJSON, &ownerProject); err != nil {
+				return mapDBError(err)
+			}
+			projectID := ""
+			var doc struct {
+				EnvID string `json:"env_id,omitempty"`
+			}
+			_ = json.Unmarshal([]byte(pricingJSON), &doc)
+			if doc.EnvID != "" {
+				projectID = envProject[doc.EnvID]
+			}
+			if projectID == "" && ownerProject.Valid {
+				projectID = ownerProject.String
+			}
+			if want[projectID] {
+				out = append(out, id)
+			}
+		}
+		return drows.Err()
 	})
 	if err != nil {
 		return nil, err

@@ -416,7 +416,7 @@ func TestTPIMP0063PackTamperAndScientificAC01803(t *testing.T) {
 	if _, err := h.repo.ImportModelPack(ctx, []byte(tampered), catalog.PackSourceSignedCourierImport, nil); !errors.Is(err, catalog.ErrInvalidPackSignature) {
 		t.Fatalf("tampered import err=%v, want invalid_tpmpack_signature", err)
 	}
-	packs, err := h.repo.ListModelPacks(ctx, 50)
+	packs, _, err := h.repo.ListModelPacks(ctx, 50, 0, "")
 	if err != nil {
 		t.Fatalf("list packs: %v", err)
 	}
@@ -514,4 +514,270 @@ func TestTPIMP0063DriftAdvisoryAndResetAC020(t *testing.T) {
 	_ = fixedpoint.ZeroPico
 	_ = errors.Is
 	_ = context.Background
+}
+
+func tier63Denom(unit string, pico string, denom uint64) pricing.RateTierV3 {
+	tier := tier63(unit, pico)
+	tier.Denominator = denom
+	return tier
+}
+
+func mkEntryDenom(slug string, pico string, denom uint64, eff int64) catalog.PackModelEntry {
+	return catalog.PackModelEntry{CanonicalModelID: slug, ProviderFamily: "test", EffectiveFromMs: eff, RateTiers: []pricing.RateTierV3{tier63Denom("INPUT_TOKEN", pico, denom)}}
+}
+
+func addDeployment63OnLogical(t *testing.T, h *testHarness, seed *seed63, logicalID string, upstream string) string {
+	t.Helper()
+	depl, err := h.repo.CreateModelDeployment(h.ctx, catalog.CreateModelDeploymentParams{
+		OrgID: seed.orgID, ConnectionID: seed.connID, LogicalModelID: logicalID,
+		UpstreamModelName: upstream, State: catalog.DeployStateActiveHealthy,
+	})
+	if err != nil {
+		t.Fatalf("CreateModelDeployment(%s): %v", upstream, err)
+	}
+	return depl.ID
+}
+
+// SA F1: denominator-only flips must quarantine in both directions;
+// equivalent per-unit rates activate clean.
+func TestTPIMP0063DenominatorFlipQuarantine(t *testing.T) {
+	h := newTestHarness(t)
+	if err := h.repo.SetPackPublicKeys(map[string]ed25519.PublicKey{"test-pack-key-1": h.pubKey}); err != nil {
+		t.Fatalf("set pack keys: %v", err)
+	}
+	seed := setupSeed63(t, h, "tp63-denom")
+	_, dep1 := seed.addDeployment(t, h, "tp63-denom-down")
+	_, dep2 := seed.addDeployment(t, h, "tp63-denom-up")
+	_, dep3 := seed.addDeployment(t, h, "tp63-denom-equiv")
+	ctx := h.ctx
+	now := h.clk.Now().UnixMilli()
+	raw1 := buildPack63(t, h, "2026.05.1", []catalog.PackModelEntry{
+		mkEntryDenom("tp63-denom-down", "10000", 1, now-10000),
+		mkEntryDenom("tp63-denom-up", "10000", 1_000_000, now-10000),
+		mkEntryDenom("tp63-denom-equiv", "10000", 1_000_000, now-10000),
+	}, now-20000, now+10_000_000)
+	if _, err := h.repo.ImportModelPack(ctx, raw1, catalog.PackSourceSignedCourierImport, nil); err != nil {
+		t.Fatalf("import pack1: %v", err)
+	}
+	raw2 := buildPack63(t, h, "2026.05.2", []catalog.PackModelEntry{
+		mkEntryDenom("tp63-denom-down", "10000", 1_000_000, now-5000),
+		mkEntryDenom("tp63-denom-up", "10000", 1, now-5000),
+		mkEntryDenom("tp63-denom-equiv", "10", 1000, now-5000),
+	}, now-4000, now+10_000_000)
+	res2, err := h.repo.ImportModelPack(ctx, raw2, catalog.PackSourceSignedCourierImport, nil)
+	if err != nil {
+		t.Fatalf("import pack2: %v", err)
+	}
+	if len(res2.QuarantinedIDs) != 2 {
+		t.Fatalf("pack2 quarantined=%v, want 2 (both flips)", res2.QuarantinedIDs)
+	}
+	r1, err := h.repo.ResolveEffectiveRateCard(ctx, seed.orgID, dep1, 0)
+	if err != nil {
+		t.Fatalf("resolve down: %v", err)
+	}
+	if r1.Version.Tiers[0].RatePicos.String() != "10000" || r1.Version.Tiers[0].Denominator != 1 || !r1.QuarantinePending {
+		t.Fatalf("down-flip must stay pinned at denom 1, got %+v pending=%v", r1.Version.Tiers, r1.QuarantinePending)
+	}
+	r2, err := h.repo.ResolveEffectiveRateCard(ctx, seed.orgID, dep2, 0)
+	if err != nil {
+		t.Fatalf("resolve up: %v", err)
+	}
+	if r2.Version.Tiers[0].Denominator != 1_000_000 || !r2.QuarantinePending {
+		t.Fatalf("up-flip must stay pinned at denom 1e6, got %+v", r2.Version.Tiers)
+	}
+	r3, err := h.repo.ResolveEffectiveRateCard(ctx, seed.orgID, dep3, 0)
+	if err != nil {
+		t.Fatalf("resolve equiv: %v", err)
+	}
+	if r3.Version.Tiers[0].RatePicos.String() != "10" || r3.Version.Tiers[0].Denominator != 1000 || r3.QuarantinePending {
+		t.Fatalf("equivalent rate must activate clean, got %+v pending=%v", r3.Version.Tiers, r3.QuarantinePending)
+	}
+}
+
+// SA F2: a candidate quarantined for existing deployments must not
+// become resolvable for deployments created after import, even
+// after rejection.
+func TestTPIMP0063LateDeploymentAfterPoison(t *testing.T) {
+	h := newTestHarness(t)
+	if err := h.repo.SetPackPublicKeys(map[string]ed25519.PublicKey{"test-pack-key-1": h.pubKey}); err != nil {
+		t.Fatalf("set pack keys: %v", err)
+	}
+	seed := setupSeed63(t, h, "tp63-late")
+	logicalID, dep1 := seed.addDeployment(t, h, "tp63-late-model")
+	ctx := h.ctx
+	now := h.clk.Now().UnixMilli()
+	mkEntry := func(pico string, eff int64) catalog.PackModelEntry {
+		return catalog.PackModelEntry{CanonicalModelID: "tp63-late-model", ProviderFamily: "test", EffectiveFromMs: eff, RateTiers: []pricing.RateTierV3{tier63("INPUT_TOKEN", pico)}}
+	}
+	raw1 := buildPack63(t, h, "2026.06.1", []catalog.PackModelEntry{mkEntry("10000", now-10000)}, now-20000, now+10_000_000)
+	if _, err := h.repo.ImportModelPack(ctx, raw1, catalog.PackSourceSignedCourierImport, nil); err != nil {
+		t.Fatalf("import pack1: %v", err)
+	}
+	raw2 := buildPack63(t, h, "2026.06.2", []catalog.PackModelEntry{mkEntry("5000", now-5000)}, now-4000, now+10_000_000)
+	res2, err := h.repo.ImportModelPack(ctx, raw2, catalog.PackSourceSignedCourierImport, nil)
+	if err != nil {
+		t.Fatalf("import pack2: %v", err)
+	}
+	if len(res2.QuarantinedIDs) != 1 {
+		t.Fatalf("pack2 quarantined=%v, want 1", res2.QuarantinedIDs)
+	}
+	dep2 := addDeployment63OnLogical(t, h, seed, logicalID, "tp63-late-dep2")
+	r2, err := h.repo.ResolveEffectiveRateCard(ctx, seed.orgID, dep2, 0)
+	if err != nil {
+		t.Fatalf("resolve late dep2: %v", err)
+	}
+	if r2.Version.Tiers[0].RatePicos.String() != "10000" || r2.QuarantinePending {
+		t.Fatalf("late deployment must resolve predecessor 10000, got %s pending=%v", r2.Version.Tiers[0].RatePicos.String(), r2.QuarantinePending)
+	}
+	if _, err := h.repo.DecidePriceQuarantine(ctx, seed.orgID, res2.QuarantinedIDs[0], catalog.QuarantineDecisionReject, strPtr63("prc_finops")); err != nil {
+		t.Fatalf("reject poison: %v", err)
+	}
+	dep3 := addDeployment63OnLogical(t, h, seed, logicalID, "tp63-late-dep3")
+	r3, err := h.repo.ResolveEffectiveRateCard(ctx, seed.orgID, dep3, 0)
+	if err != nil {
+		t.Fatalf("resolve late dep3: %v", err)
+	}
+	if r3.Version.Tiers[0].RatePicos.String() != "10000" {
+		t.Fatalf("post-reject late deployment must resolve 10000, got %s", r3.Version.Tiers[0].RatePicos.String())
+	}
+	_ = dep1
+}
+
+// SA F4: a brand-new positively-priced meter quarantines; a
+// zero-rate new meter activates.
+func TestTPIMP0063CandidateOnlyMeterPolicy(t *testing.T) {
+	h := newTestHarness(t)
+	if err := h.repo.SetPackPublicKeys(map[string]ed25519.PublicKey{"test-pack-key-1": h.pubKey}); err != nil {
+		t.Fatalf("set pack keys: %v", err)
+	}
+	seed := setupSeed63(t, h, "tp63-meter")
+	_, dep1 := seed.addDeployment(t, h, "tp63-meter-pos")
+	_, dep2 := seed.addDeployment(t, h, "tp63-meter-zero")
+	ctx := h.ctx
+	now := h.clk.Now().UnixMilli()
+	raw1 := buildPack63(t, h, "2026.07.1", []catalog.PackModelEntry{
+		{CanonicalModelID: "tp63-meter-pos", ProviderFamily: "test", EffectiveFromMs: now - 10000, RateTiers: []pricing.RateTierV3{tier63("INPUT_TOKEN", "10000")}},
+		{CanonicalModelID: "tp63-meter-zero", ProviderFamily: "test", EffectiveFromMs: now - 10000, RateTiers: []pricing.RateTierV3{tier63("INPUT_TOKEN", "10000")}},
+	}, now-20000, now+10_000_000)
+	if _, err := h.repo.ImportModelPack(ctx, raw1, catalog.PackSourceSignedCourierImport, nil); err != nil {
+		t.Fatalf("import pack1: %v", err)
+	}
+	raw2 := buildPack63(t, h, "2026.07.2", []catalog.PackModelEntry{
+		{CanonicalModelID: "tp63-meter-pos", ProviderFamily: "test", EffectiveFromMs: now - 5000, RateTiers: []pricing.RateTierV3{tier63("INPUT_TOKEN", "10000"), tier63("AUDIO_IN_MS", "5000")}},
+		{CanonicalModelID: "tp63-meter-zero", ProviderFamily: "test", EffectiveFromMs: now - 5000, RateTiers: []pricing.RateTierV3{tier63("INPUT_TOKEN", "10000"), tier63("IMAGE_COUNT", "0")}},
+	}, now-4000, now+10_000_000)
+	res2, err := h.repo.ImportModelPack(ctx, raw2, catalog.PackSourceSignedCourierImport, nil)
+	if err != nil {
+		t.Fatalf("import pack2: %v", err)
+	}
+	if len(res2.QuarantinedIDs) != 1 {
+		t.Fatalf("pack2 quarantined=%v, want 1 (positive new meter only)", res2.QuarantinedIDs)
+	}
+	r1, err := h.repo.ResolveEffectiveRateCard(ctx, seed.orgID, dep1, 0)
+	if err != nil {
+		t.Fatalf("resolve meter-pos: %v", err)
+	}
+	if len(r1.Version.Tiers) != 1 || !r1.QuarantinePending {
+		t.Fatalf("meter-pos must stay on single-tier active, got %d tiers pending=%v", len(r1.Version.Tiers), r1.QuarantinePending)
+	}
+	r2, err := h.repo.ResolveEffectiveRateCard(ctx, seed.orgID, dep2, 0)
+	if err != nil {
+		t.Fatalf("resolve meter-zero: %v", err)
+	}
+	if len(r2.Version.Tiers) != 2 || r2.QuarantinePending {
+		t.Fatalf("zero new meter must activate clean, got %d tiers pending=%v", len(r2.Version.Tiers), r2.QuarantinePending)
+	}
+}
+
+// SA F5: a sticky override created during a pending quarantine
+// outranks the pin, and the drift advisory surfaces the candidate.
+func TestTPIMP0063StickyOutranksPin(t *testing.T) {
+	h := newTestHarness(t)
+	if err := h.repo.SetPackPublicKeys(map[string]ed25519.PublicKey{"test-pack-key-1": h.pubKey}); err != nil {
+		t.Fatalf("set pack keys: %v", err)
+	}
+	seed := setupSeed63(t, h, "tp63-pin")
+	_, depID := seed.addDeployment(t, h, "tp63-pin-model")
+	ctx := h.ctx
+	now := h.clk.Now().UnixMilli()
+	mkEntry := func(pico string, eff int64) catalog.PackModelEntry {
+		return catalog.PackModelEntry{CanonicalModelID: "tp63-pin-model", ProviderFamily: "test", EffectiveFromMs: eff, RateTiers: []pricing.RateTierV3{tier63("INPUT_TOKEN", pico)}}
+	}
+	raw1 := buildPack63(t, h, "2026.08.1", []catalog.PackModelEntry{mkEntry("10000", now-10000)}, now-20000, now+10_000_000)
+	if _, err := h.repo.ImportModelPack(ctx, raw1, catalog.PackSourceSignedCourierImport, nil); err != nil {
+		t.Fatalf("import pack1: %v", err)
+	}
+	raw2 := buildPack63(t, h, "2026.08.2", []catalog.PackModelEntry{mkEntry("5000", now-5000)}, now-4000, now+10_000_000)
+	if _, err := h.repo.ImportModelPack(ctx, raw2, catalog.PackSourceSignedCourierImport, nil); err != nil {
+		t.Fatalf("import pack2: %v", err)
+	}
+	memo := "EDP-2026-PIN"
+	sticky, err := h.repo.CreateRateCardVersion(ctx, seed.orgID, catalog.CreateRateCardVersionParams{
+		DeploymentID: &depID, PrecedenceLayer: pricing.LayerStickyEnterpriseOverride,
+		ContractRefMemo: &memo, Tiers: []pricing.RateTierV3{tier63("INPUT_TOKEN", "9000")},
+	})
+	if err != nil {
+		t.Fatalf("create sticky during pending: %v", err)
+	}
+	resolved, err := h.repo.ResolveEffectiveRateCard(ctx, seed.orgID, depID, 0)
+	if err != nil {
+		t.Fatalf("resolve with sticky over pin: %v", err)
+	}
+	if resolved.Version.ID != sticky.ID || resolved.Layer != 1 {
+		t.Fatalf("sticky must outrank pin, got layer %d id %s", resolved.Layer, resolved.Version.ID)
+	}
+	advisory, err := h.repo.ComputeDriftAdvisory(ctx, seed.orgID, depID, 0)
+	if err != nil {
+		t.Fatalf("drift advisory: %v", err)
+	}
+	if advisory == nil || advisory.CandidateLayer != pricing.LayerSignedModelPack || advisory.MaxDeltaBps != 5000 {
+		t.Fatalf("advisory must surface pending candidate at 5000 bps, got %+v", advisory)
+	}
+	if advisory.CandidateVersionID == "" || advisory.CandidateVersionID == sticky.ID {
+		t.Fatalf("advisory candidate id=%q, want staged version", advisory.CandidateVersionID)
+	}
+}
+
+// CR R3: approving a zero-flip records COMMERCIAL_ZERO_RATE so
+// settlement at zero succeeds.
+func TestTPIMP0063ApproveZeroFlipSettles(t *testing.T) {
+	h := newTestHarness(t)
+	if err := h.repo.SetPackPublicKeys(map[string]ed25519.PublicKey{"test-pack-key-1": h.pubKey}); err != nil {
+		t.Fatalf("set pack keys: %v", err)
+	}
+	seed := setupSeed63(t, h, "tp63-zero")
+	_, depID := seed.addDeployment(t, h, "tp63-zero-model")
+	ctx := h.ctx
+	now := h.clk.Now().UnixMilli()
+	mkEntry := func(pico string, eff int64) catalog.PackModelEntry {
+		return catalog.PackModelEntry{CanonicalModelID: "tp63-zero-model", ProviderFamily: "test", EffectiveFromMs: eff, RateTiers: []pricing.RateTierV3{tier63("INPUT_TOKEN", pico)}}
+	}
+	raw1 := buildPack63(t, h, "2026.09.1", []catalog.PackModelEntry{mkEntry("10000", now-10000)}, now-20000, now+10_000_000)
+	if _, err := h.repo.ImportModelPack(ctx, raw1, catalog.PackSourceSignedCourierImport, nil); err != nil {
+		t.Fatalf("import pack1: %v", err)
+	}
+	raw2 := buildPack63(t, h, "2026.09.2", []catalog.PackModelEntry{mkEntry("0", now-5000)}, now-4000, now+10_000_000)
+	res2, err := h.repo.ImportModelPack(ctx, raw2, catalog.PackSourceSignedCourierImport, nil)
+	if err != nil {
+		t.Fatalf("import pack2: %v", err)
+	}
+	if len(res2.QuarantinedIDs) != 1 {
+		t.Fatalf("pack2 quarantined=%v, want 1 zero-flip", res2.QuarantinedIDs)
+	}
+	if _, err := h.repo.DecidePriceQuarantine(ctx, seed.orgID, res2.QuarantinedIDs[0], catalog.QuarantineDecisionApprove, strPtr63("prc_finops")); err != nil {
+		t.Fatalf("approve zero-flip: %v", err)
+	}
+	resolved, err := h.repo.ResolveEffectiveRateCard(ctx, seed.orgID, depID, 0)
+	if err != nil {
+		t.Fatalf("resolve after zero approve: %v", err)
+	}
+	if resolved.Version.ZeroCostPosture != string(pricing.PostureCommercialZero) {
+		t.Fatalf("posture=%q, want COMMERCIAL_ZERO_RATE", resolved.Version.ZeroCostPosture)
+	}
+	cost, err := pricing.CostForVersion(resolved.Version.PricingTiers(), pricing.PostureCommercialZero, []pricing.TierUsage{
+		{UnitKind: pricing.UnitInputToken, ServiceTier: pricing.TierStandard, Units: 1000},
+	})
+	if err != nil || !cost.IsZero() {
+		t.Fatalf("settle at zero = %s err=%v, want 0/nil", cost.String(), err)
+	}
 }
