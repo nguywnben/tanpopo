@@ -226,6 +226,8 @@ type Server struct {
 	sidecarEnabled           bool
 	sidecarSocketDir         string
 	sidecarFactory           func(ctx context.Context, adp *snapshot.ProviderAdapterView, perms installer.PermissionSet) (port.ProviderRuntime, io.Closer, error)
+	signatureBridge          *signatureBridge
+	bridgeOnce               sync.Once
 
 	wasmCache wazero.CompilationCache
 

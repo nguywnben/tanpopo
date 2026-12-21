@@ -256,7 +256,7 @@ func extractChatCapabilities(req *chatCompletionIngressRequest) []string {
 		caps = append(caps, "tool_calling")
 	}
 	caps = appendResponseFormatCaps(caps, req.ResponseFormat)
-	if strings.TrimSpace(req.ReasoningEffort) != "" {
+	if effort := strings.TrimSpace(req.ReasoningEffort); effort != "" && effort != "none" {
 		caps = append(caps, "reasoning")
 	}
 	hasVision, hasAudio, hasDoc := detectMultimodalParts(req.Messages)

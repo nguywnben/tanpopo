@@ -22,30 +22,95 @@
     "TP-IMP-0061",
     "TP-IMP-0063"
   ],
-  "lifecycle_state": "AUTHORIZED_BLOCKED_ON_DEPS",
-  "attempt": 0,
-  "multica_issue_key": null,
-  "multica_issue_id": null,
-  "slice_branch": null,
-  "slice_pr_number": null,
-  "starting_checkpoint_sha": null,
-  "implementation_sha": null,
-  "qualified_sha": null,
-  "implementer_agent_id": null,
+  "lifecycle_state": "TECHNICALLY_ACCEPTED_DELEGATED",
+  "attempt": 1,
+  "multica_issue_key": "PAND-103",
+  "multica_issue_id": "01a2735e-b192-7183-956d-d012a37d423e",
+  "slice_branch": "pand-tp-imp-0065",
+  "slice_pr_number": 78,
+  "starting_checkpoint_sha": "04b446b57b33d0e8ee8602e73b55838dad77d2dd",
+  "implementation_sha": "5b14051d0d1568054f7c3ac00c153a5e9ed9e1c0",
+  "qualified_sha": "5b14051d0d1568054f7c3ac00c153a5e9ed9e1c0",
+  "implementer_agent_id": "4e5d6e08-6e28-4c49-b17a-c10a8b58fb96",
   "writer_grant_id": null,
-  "verification_status": "NOT_STARTED",
-  "verification_evidence": [],
-  "independent_review_ids": [],
-  "path_refinements": [],
-  "migration_refinements": [],
+  "verification_status": "PASS",
+  "verification_evidence": [
+    {
+      "kind": "QA_VERIFICATION",
+      "verdict": "PASS",
+      "reviewed_sha": "5b14051d0d1568054f7c3ac00c153a5e9ed9e1c0",
+      "reviewer_agent_id": "68a835d6-e39f-4869-8190-bf9146aea8a0",
+      "multica_issue_key": "PAND-103",
+      "multica_comment_id": "01a299b8-6ac4-7a64-9999-c06e5bc66129",
+      "verdict_sha256": "236b329a280935b4d9b9427bd3d01084faabdd4eb66208aff3f8f14c6b77418a"
+    }
+  ],
+  "independent_review_ids": [
+    "REV-TP-IMP-0065-CR",
+    "REV-TP-IMP-0065-SA"
+  ],
+  "path_refinements": [
+    {
+      "unit_id": "TP-IMP-0065",
+      "approved_by": "Tech Lead",
+      "reason": "Migration file claimed by migration_refinements (PG state VARCHAR(32) widening, sanctioned on PAND-103); explicit path entry per TP-IMP-0060 precedent.",
+      "paths": [
+        "db/migrations/postgres/0021_idempotency_state_varchar32.sql"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0065",
+      "approved_by": "Tech Lead",
+      "reason": "Paired SQLite Expand-Only marker for PG 0021 (sanction parity condition, PAND-103); explicit path entry per TP-IMP-0060 precedent.",
+      "paths": [
+        "db/migrations/sqlite/0039_idempotency_state_varchar32.sql"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0065",
+      "approved_by": "Tech Lead",
+      "reason": "PG-backed indeterminate round-trip test for the sanctioned 0021 widening (runs in Stage-2 storage-kernel step, skips without PG DSN); explicit path entry per sanction scope (5) on PAND-103.",
+      "paths": [
+        "internal/storage/postgres/tpimp0065_idempotency_pg_test.go"
+      ]
+    }
+  ],
+  "migration_refinements": [
+    {
+      "unit_id": "TP-IMP-0065",
+      "approved_by": "Tech Lead",
+      "reason": "Tech Lead sanction on PAND-103 (2026-12-21): expand-only PostgreSQL widening of idempotency_records.state VARCHAR(16)->VARCHAR(32) to the frozen DOC-09 target width so the 22-char INDETERMINATE_CONFLICT state (CHECK widened by 0012) can persist; no CHECK change, no check weakened. PG-backed indeterminate round-trip test in sanctioned scope.",
+      "filename": "0021_idempotency_state_varchar32.sql"
+    },
+    {
+      "unit_id": "TP-IMP-0065",
+      "approved_by": "Tech Lead",
+      "reason": "Tech Lead sanction on PAND-103 (2026-12-21) parity condition: paired SQLite Expand-Only marker migration for PG 0021 (precedent 0006/0026); SQLite TEXT affinity + 0032 CHECK superset need no DDL change.",
+      "filename": "0039_idempotency_state_varchar32.sql"
+    }
+  ],
   "blocker_or_failure": null,
-  "acceptance_authority": null,
-  "accepted_by_role": null,
-  "accepted_comment_id": null,
+  "acceptance_authority": "DELEGATED_ENGINEERING_TEAM_DEC_105",
+  "accepted_by_role": "Tech Lead",
+  "accepted_comment_id": "01a299a2-18c8-72f9-bd56-4336ee09c4e2",
   "founder_final_acceptance": false,
   "w6_production_runtime_certified": false,
   "feature_count": 4,
   "ac_count": 13,
   "ctv_count": 0,
-  "obligation_count": 2
+  "obligation_count": 2,
+  "deviations": [
+    {
+      "id": "DEV-0065-A",
+      "summary": "Reasoning-signature bridge retention is RAM-only without Project-DEK sealing: entries live only in host memory (never persisted), are scoped (org_id, project_id, env_id, tool_call_id), TTL-bounded and zeroized (clear()) on evict/replace/expire. Project-DEK sealing and the sealed conversation-state store are tracked to TP-IMP-0067; the ingress Server has no DEK resolver in this slice.",
+      "rationale": "Accepted by Tech Lead ruling on PAND-103 (M-3 deviations) and Security Auditor condition on 5b14051d: RAM-only retention with tenant+env scoping, vendor/model-family binding enforcement, and zeroization is the accepted residual risk for this slice; no signature bytes persist or leave the host process.",
+      "source": "Tech Lead M-3 ruling 01a29996-f097-75c4-a76a-00f798e7ba12; Security Auditor final verdict condition on 5b14051d"
+    },
+    {
+      "id": "DEV-0065-B",
+      "summary": "Signature bridge TTL is a hard 600s bound with data-driven opt-in (populated only when upstream responses carry signatures) instead of the per-route tool_signature_bridge_ttl_s > 0 gate: the route-policy field is not present on ingress snapshot views, so no per-route TTL can be honored in this slice.",
+      "rationale": "Accepted by Tech Lead ruling on PAND-103 (M-3 deviations) and Security Auditor condition on 5b14051d: bounded retention (600s, entry-capped, expiry swept on lookup/store) preserves the AC-005-01 behavior when configured; per-route TTL plumbing is tracked to the policy/conversation owners.",
+      "source": "Tech Lead M-3 ruling 01a29996-f097-75c4-a76a-00f798e7ba12; Security Auditor final verdict condition on 5b14051d"
+    }
+  ]
 }

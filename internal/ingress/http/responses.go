@@ -140,7 +140,7 @@ func (s *Server) handleResponses(w http.ResponseWriter, r *http.Request) {
 
 	var idemClaim *idempotency.Claim
 	var admLease *admissionLease
-	if !reqEnvelope.Stream && len(r.Header.Values("Idempotency-Key")) > 0 {
+	if len(r.Header.Values("Idempotency-Key")) > 0 {
 		if !s.acquirePreIdempotencyRPM(w, r, meta.RequestID, match, preAdm) {
 			return
 		}
@@ -150,7 +150,7 @@ func (s *Server) handleResponses(w http.ResponseWriter, r *http.Request) {
 		}
 		idemClaim = claim
 		if idemClaim != nil {
-			defer idemClaim.Abort(context.Background())
+			defer idemClaim.AbortOrMarkIndeterminate(context.Background())
 		}
 		lease, ok := s.acquirePostIdempotencyTPM(w, r, meta.RequestID, match, preAdm)
 		if !ok {
@@ -252,7 +252,7 @@ func (s *Server) executeResponsesHop(
 	defer clear(egressReq.BodyBytes)
 
 	if reqEnvelope.Stream {
-		return s.executeStreamingResponsesAttempt(w, clientCtx, hopCtx, meta.RequestID, cachedRT.rt, egressReq, constraint, target, modelSlug, admLease, budgetSess)
+		return s.executeStreamingResponsesAttempt(w, clientCtx, hopCtx, meta.RequestID, cachedRT.rt, egressReq, constraint, target, modelSlug, idemClaim, admLease, budgetSess)
 	}
 	return s.executeSyncResponsesAttempt(w, clientCtx, hopCtx, meta.RequestID, cachedRT.rt, egressReq, constraint, target, modelSlug, idemClaim, admLease, budgetSess)
 }
@@ -273,7 +273,13 @@ func (s *Server) executeSyncResponsesAttempt(
 ) failover.AttemptResult {
 	upResp, err := s.executeBrokerSync(ctx, egressReq, constraint, target, requestedModel)
 	if err != nil {
+		if idemClaim != nil && isIndeterminateDispatchError(err) {
+			idemClaim.MarkDispatched()
+		}
 		return s.classifyBrokerAttemptError(w, clientCtx, ctx, reqID, err, true)
+	}
+	if idemClaim != nil && (upResp.StatusCode >= 500 || (upResp.StatusCode >= 200 && upResp.StatusCode < 300)) {
+		idemClaim.MarkDispatched()
 	}
 
 	if upResp.StatusCode < 200 || upResp.StatusCode >= 300 {
@@ -304,6 +310,8 @@ func (s *Server) executeSyncResponsesAttempt(
 			},
 		}
 	}
+
+	defer clear(finalBody)
 
 	headerUsage, serr := budgetSess.settleSync(ctx, target, requestedModel, normResp.Usage, finalBody)
 	if serr != nil {
@@ -340,6 +348,7 @@ func (s *Server) executeStreamingResponsesAttempt(
 	constraint broker.HostEgressConstraint,
 	target *snapshot.ResolvedTarget,
 	requestedModel string,
+	idemClaim *idempotency.Claim,
 	admLease *admissionLease,
 	budgetSess *requestBudgetSession,
 ) failover.AttemptResult {
@@ -358,6 +367,9 @@ func (s *Server) executeStreamingResponsesAttempt(
 
 	upStream, err := s.broker.ExecuteStreamWithHostConstraint(upCtx, egressReq, constraint)
 	if err != nil {
+		if idemClaim != nil && isIndeterminateDispatchError(err) {
+			idemClaim.MarkDispatched()
+		}
 		dur := time.Since(egressStart)
 		reqTel.addUpstreamDuration(dur)
 		if s.telemetry != nil && s.telemetry.Metrics != nil {
@@ -369,6 +381,11 @@ func (s *Server) executeStreamingResponsesAttempt(
 	defer func() { _ = upStream.Body.Close() }()
 
 	if upStream.StatusCode < 200 || upStream.StatusCode >= 300 {
+		if idemClaim != nil && upStream.StatusCode >= 500 {
+			// QA-1/AC-006-03: post-dispatch upstream 5xx (incl. 504) before
+			// stream start retains the claim as indeterminate, never released.
+			idemClaim.MarkDispatched()
+		}
 		errBody, _ := io.ReadAll(io.LimitReader(upStream.Body, 1<<20))
 		dur := time.Since(egressStart)
 		reqTel.addUpstreamDuration(dur)
@@ -377,6 +394,12 @@ func (s *Server) executeStreamingResponsesAttempt(
 		}
 		endEgressStage("upstream_error", "", nil)
 		return s.makeNormalizedUpstreamAttemptError(streamCtx, w, reqID, rt, upStream.StatusCode, upStream.SanitizedHeaders, errBody)
+	}
+
+	if idemClaim != nil {
+		// Stream established (M-2): any later pre-frame drop retains the claim
+		// as indeterminate instead of releasing it for re-dispatch.
+		idemClaim.MarkDispatched()
 	}
 
 	var idleChunkTimeout time.Duration
@@ -407,8 +430,12 @@ func (s *Server) executeStreamingResponsesAttempt(
 		HeartbeatInterval:   s.heartbeatInterval,
 		IdleChunkTimeout:    idleChunkTimeout,
 		RequireDoneSentinel: true,
+		ClientCtx:           clientCtx,
 		OnChunkRelayed:      onChunkRelayed,
 		OnStreamStarted: func() {
+			if idemClaim != nil {
+				idemClaim.MarkDispatched()
+			}
 			ttft := time.Since(egressStart)
 			reqTel.setTTFTMs(ttft.Milliseconds())
 			if s.telemetry != nil && s.telemetry.Metrics != nil {
@@ -458,6 +485,9 @@ func (s *Server) executeStreamingResponsesAttempt(
 			}
 		}
 		return s.classifyPreStreamPumpAttemptError(w, clientCtx, streamCtx, reqID, pumpErr)
+	}
+	if idemClaim != nil {
+		idemClaim.CompleteStream(context.Background())
 	}
 	return failover.AttemptResult{
 		Succeeded:     true,

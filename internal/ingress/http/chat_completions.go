@@ -117,6 +117,9 @@ func parseStrictChatCompletionRequest(raw []byte) (*chatCompletionIngressRequest
 		if !ok {
 			return nil, fmt.Errorf("field 'reasoning_effort' must be a string")
 		}
+		if !validReasoningEffort(s) {
+			return nil, fmt.Errorf("field 'reasoning_effort' must be one of none, minimal, low, medium, high, xhigh, max")
+		}
 		req.ReasoningEffort = s
 	}
 	if v, ok := obj["response_format"]; ok && v != nil {
@@ -212,6 +215,10 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		writeCanonicalError(w, meta.RequestID, http.StatusBadRequest, "invalid_request_error", "invalid_request_error", "Both 'model' and non-empty 'messages' are required.", false)
 		return
 	}
+	if sigErr := validateReasoningSignatureEnvelope(reqEnvelope.Messages); sigErr != nil {
+		writeCanonicalError(w, meta.RequestID, http.StatusBadRequest, sigErr.Code, "invalid_request_error", sigErr.Message, false)
+		return
+	}
 	estTokens, estBaseIn, estMaxOut := estimateIngressTokensFromJSON(rawBody)
 	preAdm, ok := s.evaluatePreAdmissionPolicy(w, r.WithContext(streamCtx), meta.RequestID, match, modelSlug, rawBody, estTokens, estBaseIn, estMaxOut)
 	if !ok {
@@ -220,7 +227,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 
 	var idemClaim *idempotency.Claim
 	var admLease *admissionLease
-	if !reqEnvelope.Stream && len(r.Header.Values("Idempotency-Key")) > 0 {
+	if len(r.Header.Values("Idempotency-Key")) > 0 {
 		if !s.acquirePreIdempotencyRPM(w, r, meta.RequestID, match, preAdm) {
 			return
 		}
@@ -230,7 +237,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		}
 		idemClaim = claim
 		if idemClaim != nil {
-			defer idemClaim.Abort(context.Background())
+			defer idemClaim.AbortOrMarkIndeterminate(context.Background())
 		}
 		lease, ok := s.acquirePostIdempotencyTPM(w, r, meta.RequestID, match, preAdm)
 		if !ok {
@@ -285,6 +292,9 @@ func (s *Server) executeChatCompletionHop(
 	if abortRes, ok := budgetSess.ensureHoldForTarget(hopCtx, w, target); !ok {
 		return abortRes
 	}
+	if abortRes, ok := s.checkCrossVendorReasoningSignature(w, meta.RequestID, reqEnvelope, target); !ok {
+		return abortRes
+	}
 
 	// Evaluate opt-in Response Cache BEFORE upstream egress / WASM transformation on deterministic sync requests.
 	var cacheEligibility cache.EligibilityResult
@@ -323,10 +333,22 @@ func (s *Server) executeChatCompletionHop(
 	}
 	defer cachedRT.release()
 
+	effectiveBody := rawBody
+	rehydrated, changed, conflictVendor := s.rehydrateReasoningSignatures(key, target, rawBody)
+	if conflictVendor != "" {
+		// H-1: bridged signatures bound to another vendor (or unclassified)
+		// must fail closed before any bridged bytes reach egress.
+		return crossVendorSignatureAttempt(w, meta.RequestID)
+	}
+	if changed {
+		effectiveBody = rehydrated
+		defer clear(rehydrated)
+	}
+
 	offloadRes, offloadErr := blob.OffloadEndpointMultimodalRequest(
 		hopCtx,
 		meta.RequestID,
-		rawBody,
+		effectiveBody,
 		target.Deployment.UpstreamModelName,
 		reqEnvelope.Stream,
 		s.maxReqBodyBytes,
@@ -346,13 +368,35 @@ func (s *Server) executeChatCompletionHop(
 	}
 	defer offloadRes.Scrub()
 
+	transformBody := offloadRes.NormalizedJSON
+	if reqEnvelope.Stream {
+		// BR-001-02: host normalization unconditionally requests upstream usage
+		// counters; downstream elision is governed by CallerRequestedUsage.
+		// Injection failure fails the request closed instead of silently
+		// dispatching without upstream usage counters.
+		injected, injErr := injectStreamOptionsIncludeUsage(offloadRes.NormalizedJSON)
+		if injErr != nil {
+			return failover.AttemptResult{
+				Succeeded:  false,
+				Retryable:  false,
+				Outcome:    breaker.OutcomeCallerError,
+				HTTPStatus: http.StatusBadRequest,
+				FlushFinal: func() {
+					writeCanonicalError(w, meta.RequestID, http.StatusBadRequest, "invalid_request_error", "invalid_request_error", "Streaming request normalization failed.", false)
+				},
+			}
+		}
+		transformBody = injected
+		defer clear(injected)
+	}
+
 	_, egressReq, constraint, err := s.transformAndBuildEgress(
 		hopCtx,
 		meta,
 		key,
 		target,
 		cachedRT,
-		offloadRes.NormalizedJSON,
+		transformBody,
 		offloadRes.BlobRefs,
 		offloadRes.HostBlobs,
 		"chat",
@@ -363,7 +407,7 @@ func (s *Server) executeChatCompletionHop(
 	defer clear(egressReq.BodyBytes)
 
 	if reqEnvelope.Stream {
-		return s.executeStreamingChatCompletionAttempt(w, clientCtx, hopCtx, meta.RequestID, cachedRT.rt, egressReq, constraint, target, modelSlug, !reqEnvelope.CallerRequestedUsage, admLease, budgetSess)
+		return s.executeStreamingChatCompletionAttempt(w, clientCtx, hopCtx, meta.RequestID, cachedRT.rt, egressReq, constraint, key, target, modelSlug, !reqEnvelope.CallerRequestedUsage, idemClaim, admLease, budgetSess)
 	}
 	return s.executeSyncChatCompletionAttempt(w, clientCtx, hopCtx, meta.RequestID, cachedRT.rt, egressReq, constraint, key, target, modelSlug, idemClaim, admLease, budgetSess, cacheEligibility)
 }
@@ -386,7 +430,16 @@ func (s *Server) executeSyncChatCompletionAttempt(
 ) failover.AttemptResult {
 	upResp, err := s.executeBrokerSync(ctx, egressReq, constraint, target, requestedModel)
 	if err != nil {
+		if idemClaim != nil && isIndeterminateDispatchError(err) {
+			idemClaim.MarkDispatched()
+		}
 		return s.classifyBrokerAttemptError(w, clientCtx, ctx, reqID, err, true)
+	}
+	if idemClaim != nil && (upResp.StatusCode >= 500 || (upResp.StatusCode >= 200 && upResp.StatusCode < 300)) {
+		// Post-egress outcome (M-2): any later transform/settle failure must
+		// retain the claim as indeterminate instead of releasing it for a
+		// double-spending retry. Clean 4xx responses release normally.
+		idemClaim.MarkDispatched()
 	}
 
 	if upResp.StatusCode < 200 || upResp.StatusCode >= 300 {
@@ -417,6 +470,9 @@ func (s *Server) executeSyncChatCompletionAttempt(
 			},
 		}
 	}
+
+	s.captureReasoningSignaturesFromJSON(key, target, finalBody)
+	defer clear(finalBody)
 
 	headerUsage, serr := budgetSess.settleSync(ctx, target, requestedModel, normResp.Usage, finalBody)
 	if serr != nil {
@@ -468,9 +524,11 @@ func (s *Server) executeStreamingChatCompletionAttempt(
 	rt port.ProviderRuntime,
 	egressReq broker.EgressRequest,
 	constraint broker.HostEgressConstraint,
+	key *snapshot.VirtualKeyView,
 	target *snapshot.ResolvedTarget,
 	requestedModel string,
 	elideUsageChunk bool,
+	idemClaim *idempotency.Claim,
 	admLease *admissionLease,
 	budgetSess *requestBudgetSession,
 ) failover.AttemptResult {
@@ -492,6 +550,9 @@ func (s *Server) executeStreamingChatCompletionAttempt(
 	// while keeping total stream duration open-ended.
 	upStream, err := s.broker.ExecuteStreamWithHostConstraint(upCtx, egressReq, constraint)
 	if err != nil {
+		if idemClaim != nil && isIndeterminateDispatchError(err) {
+			idemClaim.MarkDispatched()
+		}
 		dur := time.Since(egressStart)
 		reqTel.addUpstreamDuration(dur)
 		if s.telemetry != nil && s.telemetry.Metrics != nil {
@@ -503,6 +564,11 @@ func (s *Server) executeStreamingChatCompletionAttempt(
 	defer func() { _ = upStream.Body.Close() }()
 
 	if upStream.StatusCode < 200 || upStream.StatusCode >= 300 {
+		if idemClaim != nil && upStream.StatusCode >= 500 {
+			// QA-1/AC-006-03: post-dispatch upstream 5xx (incl. 504) before
+			// stream start retains the claim as indeterminate, never released.
+			idemClaim.MarkDispatched()
+		}
 		errBody, _ := io.ReadAll(io.LimitReader(upStream.Body, 1<<20))
 		dur := time.Since(egressStart)
 		reqTel.addUpstreamDuration(dur)
@@ -511,6 +577,12 @@ func (s *Server) executeStreamingChatCompletionAttempt(
 		}
 		endEgressStage("upstream_error", "", nil)
 		return s.makeNormalizedUpstreamAttemptError(streamCtx, w, reqID, rt, upStream.StatusCode, upStream.SanitizedHeaders, errBody)
+	}
+
+	if idemClaim != nil {
+		// Stream established (M-2): any later pre-frame drop retains the claim
+		// as indeterminate instead of releasing it for re-dispatch.
+		idemClaim.MarkDispatched()
 	}
 
 	var idleChunkTimeout time.Duration
@@ -542,8 +614,15 @@ func (s *Server) executeStreamingChatCompletionAttempt(
 		IdleChunkTimeout:    idleChunkTimeout,
 		RequireDoneSentinel: true,
 		ElideUsageChunk:     elideUsageChunk,
+		ClientCtx:           clientCtx,
 		OnChunkRelayed:      onChunkRelayed,
+		OnFrameEmitted: func(frame []byte) {
+			s.captureReasoningSignaturesFromJSON(key, target, frame)
+		},
 		OnStreamStarted: func() {
+			if idemClaim != nil {
+				idemClaim.MarkDispatched()
+			}
 			ttft := time.Since(egressStart)
 			reqTel.setTTFTMs(ttft.Milliseconds())
 			if s.telemetry != nil && s.telemetry.Metrics != nil {
@@ -602,6 +681,9 @@ func (s *Server) executeStreamingChatCompletionAttempt(
 			}
 		}
 		return s.classifyPreStreamPumpAttemptError(w, clientCtx, streamCtx, reqID, pumpErr)
+	}
+	if idemClaim != nil {
+		idemClaim.CompleteStream(context.Background())
 	}
 	return failover.AttemptResult{
 		Succeeded:     true,
@@ -886,6 +968,24 @@ func (s *Server) readBoundedBody(w http.ResponseWriter, r *http.Request, reqID s
 	return rawBody, true
 }
 
+// isIndeterminateDispatchError reports whether a broker dispatch error leaves
+// the upstream outcome unknowable (timeout / gateway timeout after dispatch),
+// so the idempotency claim must be retained as INDETERMINATE_CONFLICT instead
+// of released for a retry that could double-spend (FEAT-006, BR-006-02).
+func isIndeterminateDispatchError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	var bErr *broker.Error
+	if errors.As(err, &bErr) && bErr.HTTPStatus >= 500 {
+		return true
+	}
+	return false
+}
+
 func (s *Server) beginIdempotency(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -908,7 +1008,7 @@ func (s *Server) beginIdempotency(
 		return nil, true
 	}
 
-	digest := idempotency.ComputePayloadSHA256(r.Method, routePath, rawBody)
+	digest := idempotency.ComputePayloadSHA256WithQuery(r.Method, routePath, idempotency.CanonicalQuery(r.URL.Query()), rawBody)
 	scope := idempotency.ScopeKey{
 		OrgID:          key.OrgID,
 		ProjectID:      key.ProjectID,
@@ -930,15 +1030,19 @@ func (s *Server) beginIdempotency(
 			}
 		}
 		w.Header().Set("X-Tanpopo-Request-Id", reqID)
+		w.Header().Set("X-Tanpopo-Idempotent-Replay", "true")
 		w.Header().Set("Idempotent-Replayed", "true")
 		w.WriteHeader(res.Replay.StatusCode)
 		_, _ = w.Write(res.Replay.Body)
 		return nil, true
 	case idempotency.OutcomeInFlight:
-		writeCanonicalError(w, reqID, http.StatusConflict, "request_in_progress", "conflict_error", "A request with this Idempotency-Key is currently in progress.", true)
+		writeCanonicalError(w, reqID, http.StatusConflict, "idempotency_in_flight", "conflict_error", "A request with this Idempotency-Key is currently in progress.", true)
+		return nil, true
+	case idempotency.OutcomeIndeterminate:
+		writeCanonicalError(w, reqID, http.StatusConflict, "idempotency_indeterminate_conflict", "conflict_error", "A prior request with this Idempotency-Key ended with an indeterminate outcome; retrying is blocked to prevent duplicate dispatch.", false)
 		return nil, true
 	case idempotency.OutcomeMismatch:
-		writeCanonicalError(w, reqID, http.StatusUnprocessableEntity, "idempotency_key_reused_mismatch", "invalid_request_error", "Idempotency-Key was reused with a modified request payload.", false)
+		writeCanonicalError(w, reqID, http.StatusUnprocessableEntity, "payload_mismatch", "invalid_request_error", "Idempotency-Key was reused with a modified request payload.", false)
 		return nil, true
 	default:
 		writeCanonicalError(w, reqID, http.StatusInternalServerError, "internal_error", "api_error", "Unexpected idempotency state.", true)
@@ -972,7 +1076,10 @@ func writeSettledJSONResponse(
 		cerr := idemClaim.Complete(completeCtx, http.StatusOK, replayHdrs, finalBody)
 		cancelComplete()
 		if cerr != nil {
-			idemClaim.Abort(context.Background())
+			// M-2: never release a dispatched claim on completion-store failure;
+			// retain it as indeterminate so a retry cannot double-spend. The
+			// settled response is still delivered to this caller below.
+			idemClaim.MarkIndeterminate(context.Background())
 		}
 	}
 	w.Header().Set("Content-Type", replayHdrs["Content-Type"])

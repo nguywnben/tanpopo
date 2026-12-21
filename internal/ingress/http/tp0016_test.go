@@ -29,8 +29,8 @@ import (
 	ingresshttp "github.com/nguywnben/tanpopo/internal/ingress/http"
 	"github.com/nguywnben/tanpopo/internal/provider/catalog"
 	"github.com/nguywnben/tanpopo/internal/security/vault"
-	"github.com/nguywnben/tanpopo/internal/testkit/fakellm"
 	storageport "github.com/nguywnben/tanpopo/internal/storage/port"
+	"github.com/nguywnben/tanpopo/internal/testkit/fakellm"
 )
 
 func uleb(v uint32) []byte {
@@ -105,15 +105,15 @@ func buildTP0016MultimodalWasmAdapter(fakeBaseURL string) []byte {
 	respRespEnvelope := []byte(`{"normalized_response_json":"` + respFakeNorm + `","upstream_model_id":"acme-gpt-upstream","finish_reason":"stop","usage":{"input_tokens":10,"output_tokens":4,"accuracy":"USAGE_ACCURACY_EXACT"}}`)
 
 	const (
-		reqNeedleOff   uint32 = 65536
-		respNeedleOff  uint32 = 65600
-		outNeedleOff   uint32 = 65664
-		prefixChatOff  uint32 = 65728
-		prefixRespOff  uint32 = 66176
-		suffixOff      uint32 = 66624
-		chatEnvOff     uint32 = 66688
-		respEnvOff     uint32 = 67600
-		scratchOutOff  uint32 = 131072
+		reqNeedleOff  uint32 = 65536
+		respNeedleOff uint32 = 65600
+		outNeedleOff  uint32 = 65664
+		prefixChatOff uint32 = 65728
+		prefixRespOff uint32 = 66176
+		suffixOff     uint32 = 66624
+		chatEnvOff    uint32 = 66688
+		respEnvOff    uint32 = 67600
+		scratchOutOff uint32 = 131072
 	)
 	segs := []dataSeg{
 		{offset: reqNeedleOff, data: reqNeedle},
@@ -130,8 +130,8 @@ func buildTP0016MultimodalWasmAdapter(fakeBaseURL string) []byte {
 	emitMemcpy := func(b []byte, dstLocal, srcLocal, lenLocal, idxLocal uint32) []byte {
 		b = append(b, 0x41, 0x00, 0x21)
 		b = append(b, uleb(idxLocal)...) // idx = 0
-		b = append(b, 0x02, 0x40)       // block
-		b = append(b, 0x03, 0x40)       // loop
+		b = append(b, 0x02, 0x40)        // block
+		b = append(b, 0x03, 0x40)        // loop
 		// br_if 1 if idx >= len
 		b = append(b, 0x20)
 		b = append(b, uleb(idxLocal)...)
@@ -187,7 +187,7 @@ func buildTP0016MultimodalWasmAdapter(fakeBaseURL string) []byte {
 		b = append(b, uleb(inLenL)...)
 		b = append(b, 0x41)
 		b = append(b, sleb64(int64(needleLen))...)
-		b = append(b, 0x6b) // sub
+		b = append(b, 0x6b)             // sub
 		b = append(b, 0x4b, 0x0d, 0x01) // i32.gt_u; br_if 1
 		// inner k = 0
 		b = append(b, 0x41, 0x00, 0x21)
@@ -207,8 +207,8 @@ func buildTP0016MultimodalWasmAdapter(fakeBaseURL string) []byte {
 		b = append(b, uleb(iL)...)
 		b = append(b, 0x6a, 0x21)
 		b = append(b, uleb(matchL)...) // match = inPtr + i
-		b = append(b, 0x0c, 0x04)       // br 4 (exit outer block)
-		b = append(b, 0x0b)             // end if k>=needleLen
+		b = append(b, 0x0c, 0x04)      // br 4 (exit outer block)
+		b = append(b, 0x0b)            // end if k>=needleLen
 		// compare mem[inPtr+i+k] != mem[needleOff+k] -> br 1 (break inner)
 		b = append(b, 0x20)
 		b = append(b, uleb(inPtrL)...)
@@ -262,7 +262,7 @@ func buildTP0016MultimodalWasmAdapter(fakeBaseURL string) []byte {
 	reqBody = append(reqBody, 0x20, 0x00, 0x20, 0x01, 0x6a, 0x21, 0x0a)
 	reqBody = append(reqBody, 0x20, 0x05, 0x21, 0x02) // i = b64Start
 	reqBody = append(reqBody, 0x02, 0x40, 0x03, 0x40)
-	reqBody = append(reqBody, 0x20, 0x02, 0x20, 0x0a, 0x4f, 0x0d, 0x01) // i >= endPtr -> br 1
+	reqBody = append(reqBody, 0x20, 0x02, 0x20, 0x0a, 0x4f, 0x0d, 0x01)                   // i >= endPtr -> br 1
 	reqBody = append(reqBody, 0x20, 0x02, 0x2d, 0x00, 0x00, 0x41, 0x22, 0x46, 0x0d, 0x01) // mem[i] == '"' -> br 1
 	reqBody = append(reqBody, 0x20, 0x02, 0x41, 0x01, 0x6a, 0x21, 0x02, 0x0c, 0x00, 0x0b, 0x0b)
 	// b64Len = i - b64Start
@@ -539,13 +539,13 @@ permissions:
 		t.Fatal(err)
 	}
 	if _, err := h.catalog.CreateModelDeployment(h.ctx, catalog.CreateModelDeploymentParams{
-		OrgID:              h.org.ID,
-		ConnectionID:       conn.ID,
-		LogicalModelID:     lm.ID,
-		UpstreamModelName:  "acme-gpt-upstream",
-		AssuranceLevel:     catalog.AssuranceVerified,
-		State:              catalog.DeployStateActiveHealthy,
-		ConnectTimeoutMs: 5000,
+		OrgID:             h.org.ID,
+		ConnectionID:      conn.ID,
+		LogicalModelID:    lm.ID,
+		UpstreamModelName: "acme-gpt-upstream",
+		AssuranceLevel:    catalog.AssuranceVerified,
+		State:             catalog.DeployStateActiveHealthy,
+		ConnectTimeoutMs:  5000,
 		// FirstByteTimeoutMs deliberately matches the catalog/product
 		// default (30000, repository.go) instead of the 5000 used by
 		// small-payload tests: this AC uploads a 20 MiB attachment to
@@ -1100,10 +1100,10 @@ func TestTP0016_NEG3_IdempotencyIsolationConcurrencyAndSQLite(t *testing.T) {
 		t.Fatalf("expected still only 1 upstream call after replay, got %d", len(h.fake.Requests()))
 	}
 
-	// 3. Reusing same Idempotency-Key with modified payload -> 422 idempotency_key_reused_mismatch.
+	// 3. Reusing same Idempotency-Key with modified payload -> 422 payload_mismatch (FEAT-006).
 	code, _, resMismatch := callURL(ts.URL+"/v1/responses", h.vkeyRaw, "req-123", payloadDiff)
-	if code != http.StatusUnprocessableEntity || resMismatch["error"].(map[string]any)["code"] != "idempotency_key_reused_mismatch" {
-		t.Fatalf("expected 422 idempotency_key_reused_mismatch, got %d body=%v", code, resMismatch)
+	if code != http.StatusUnprocessableEntity || resMismatch["error"].(map[string]any)["code"] != "payload_mismatch" {
+		t.Fatalf("expected 422 payload_mismatch, got %d body=%v", code, resMismatch)
 	}
 
 	// 4. NEG-3 Cross-tenant isolation: Org B sending identical Idempotency-Key "req-123" MUST hit Org B upstream, NOT replay Org A!
@@ -1129,8 +1129,8 @@ func TestTP0016_NEG3_IdempotencyIsolationConcurrencyAndSQLite(t *testing.T) {
 	// Wait slightly so first request enters FakeLLM delay_first_byte_ms after claiming IN_FLIGHT.
 	time.Sleep(40 * time.Millisecond)
 	confCode, _, confBody := callURL(ts.URL+"/v1/responses", h.vkeyRaw, "req-inflight-1", payloadA)
-	if confCode != http.StatusConflict || confBody["error"].(map[string]any)["code"] != "request_in_progress" {
-		t.Fatalf("expected 409 request_in_progress for concurrent duplicate, got %d body=%v", confCode, confBody)
+	if confCode != http.StatusConflict || confBody["error"].(map[string]any)["code"] != "idempotency_in_flight" {
+		t.Fatalf("expected 409 idempotency_in_flight for concurrent duplicate, got %d body=%v", confCode, confBody)
 	}
 	firstRes := <-errCh
 	if firstRes.err != nil {
