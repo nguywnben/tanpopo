@@ -1981,7 +1981,17 @@ def _accountability_and_attribution(ctx: Ctx) -> None:
             "TECHNICALLY_ACCEPTED_DELEGATED" else ctx.tree_tip
         if not _sha40(end):
             end = ctx.tree_tip
+        # TP-IMP-0063 amendment (Tech Lead ruling, PAND-101): scope
+        # merge-conflict attribution to the slice range (start, end],
+        # matching the _range_commits model. A conflict merge at or
+        # before a valid starting_checkpoint_sha belongs to an
+        # earlier slice's history and is not charged again here;
+        # _audit_merges still audits it globally. Units without a
+        # valid start keep the previous behavior.
+        start = u.get("starting_checkpoint_sha")
         for m, cpaths in ctx.merge_conflicts.items():
+            if _sha40(start) and git_is_ancestor(root, m, start):
+                continue
             if m in excl or git_is_ancestor(root, m, end):
                 for p in cpaths:
                     files_all.add(p)
