@@ -117,7 +117,13 @@ var validCapabilityFlags = map[string]struct{}{
 	"prompt_caching":      {},
 	"embeddings":          {},
 	"rerank":              {},
-	"custom_dimensions":   {},
+	// FEAT-008 specialized-endpoint capabilities (TP-IMP-0066, sanctioned
+	// path refinement): routing-only deployment flags resolved via
+	// DeploymentSupportsCapability string maps, like custom_dimensions.
+	"fim_completion":       {},
+	"structured_decisions": {},
+	"moderation":           {},
+	"custom_dimensions":    {},
 	// TP-IMP-0067 (BR-003-01): deployment metadata flagging targets
 	// that require upward adaptation of chat tools+reasoning calls to
 	// the Responses API. Presence at any assurance tier enables host

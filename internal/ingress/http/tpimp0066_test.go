@@ -28,12 +28,11 @@ func mustCreateSpecializedModel(t *testing.T, h *ingressHarness, slug string, ca
 
 func mustCreateSpecializedModelOnConn(t *testing.T, h *ingressHarness, slug string, caps map[string]string, pricing snapshot.PricingNanoUSD, connID string) {
 	t.Helper()
-	// FEAT-008 capability keys are not yet in the catalog allowlist (sanction
-	// requested on PAND-104); seed base_capabilities_json directly so ingress
-	// behavior is proven independent of that pending refinement.
+	// FEAT-008 capability keys accepted through the sanctioned catalog
+	// allowlist (repository-path coverage; see TestTPIMP0066CapabilityKeysViaCatalog).
 	lm, err := h.catalog.CreateLogicalModel(h.ctx, catalog.CreateLogicalModelParams{
 		OrgID: &h.org.ID, CanonicalSlug: slug, ModalityKind: catalog.ModalityChat,
-		ContextWindow: 128000, MaxOutputTokens: 4096, BaseCapabilities: map[string]string{"streaming": "TESTED"},
+		ContextWindow: 128000, MaxOutputTokens: 4096, BaseCapabilities: caps,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -46,15 +45,33 @@ func mustCreateSpecializedModelOnConn(t *testing.T, h *ingressHarness, slug stri
 	}); err != nil {
 		t.Fatal(err)
 	}
-	capsJSON, err := json.Marshal(caps)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := h.store.RawDB().ExecContext(h.ctx, `UPDATE logical_models SET base_capabilities_json = ? WHERE id = ?`, string(capsJSON), lm.ID); err != nil {
-		t.Fatal(err)
-	}
 	if err := h.snapshots.Refresh(h.ctx); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Sanctioned refinement coverage (PAND-104): the three FEAT-008 keys are
+// accepted through the catalog repository surface and unknown keys still
+// fail validation.
+func TestTPIMP0066CapabilityKeysViaCatalog(t *testing.T) {
+	h := setupIngressHarness(t, 0)
+	if _, err := h.catalog.CreateLogicalModel(h.ctx, catalog.CreateLogicalModelParams{
+		OrgID: &h.org.ID, CanonicalSlug: "acme/spec-all-caps", ModalityKind: catalog.ModalityChat,
+		ContextWindow: 128000, MaxOutputTokens: 4096,
+		BaseCapabilities: map[string]string{
+			"fim_completion": "TESTED", "structured_decisions": "TESTED", "moderation": "TESTED",
+		},
+	}); err != nil {
+		t.Fatalf("FEAT-008 capability keys must validate via catalog: %v", err)
+	}
+	if _, err := h.catalog.CreateLogicalModel(h.ctx, catalog.CreateLogicalModelParams{
+		OrgID: &h.org.ID, CanonicalSlug: "acme/spec-bogus-cap", ModalityKind: catalog.ModalityChat,
+		ContextWindow: 128000, MaxOutputTokens: 4096,
+		BaseCapabilities: map[string]string{"definitely_not_a_capability": "TESTED"},
+	}); err == nil {
+		t.Fatalf("unknown capability key must still be rejected")
+	} else if !strings.Contains(err.Error(), "unknown capability key") {
+		t.Fatalf("expected unknown-capability rejection, got: %v", err)
 	}
 }
 
