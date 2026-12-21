@@ -104,17 +104,15 @@ func scanReasoningSignatureVendors(messages []any) (map[string]bool, *reasoningS
 			}
 			if ec, ok := node["encrypted_content"]; ok && ec != nil {
 				blob, ok := ec.(string)
-				if !ok {
-					walkErr = &reasoningSignatureError{Code: "reasoning_signature_invalid", Message: "encrypted_content must be a string."}
+				if !ok || blob == "" {
+					walkErr = &reasoningSignatureError{Code: "reasoning_signature_invalid", Message: "encrypted_content must be a non-empty string."}
 					return
 				}
 				if len(blob) > maxReasoningSignatureBytes {
 					walkErr = &reasoningSignatureError{Code: "reasoning_signature_oversize", Message: "encrypted_content exceeds the 65536 byte bound."}
 					return
 				}
-				if blob != "" {
-					vendors["openai"] = true
-				}
+				vendors["openai"] = true
 			}
 			for _, child := range node {
 				walk(child)
@@ -364,14 +362,46 @@ func (s *Server) captureReasoningSignaturesFromJSON(key *snapshot.VirtualKeyView
 	if !bytes.Contains(payload, []byte("thoughtSignature")) && !bytes.Contains(payload, []byte("signature")) && !bytes.Contains(payload, []byte("encrypted_content")) {
 		return
 	}
-	dec := json.NewDecoder(bytes.NewReader(payload))
-	dec.UseNumber()
-	var root any
-	if err := dec.Decode(&root); err != nil {
-		return
-	}
 	vendor := targetSignatureVendor(target)
 	modelFamily := modelFamilyOf(target)
+	for _, dataPayload := range sseDataPayloads(payload) {
+		dec := json.NewDecoder(bytes.NewReader(dataPayload))
+		dec.UseNumber()
+		var root any
+		if err := dec.Decode(&root); err != nil {
+			continue
+		}
+		s.walkCapturedSignatures(key, vendor, modelFamily, root)
+	}
+}
+
+// sseDataPayloads extracts JSON data payloads from an SSE frame
+// (`event:`/`data:` lines) or returns the payload itself when it is a bare
+// JSON document (sync capture path). `[DONE]` sentinels are skipped.
+func sseDataPayloads(payload []byte) [][]byte {
+	trimmed := bytes.TrimSpace(payload)
+	if len(trimmed) == 0 {
+		return nil
+	}
+	if trimmed[0] == '{' {
+		return [][]byte{trimmed}
+	}
+	var out [][]byte
+	for _, line := range bytes.Split(payload, []byte("\n")) {
+		line = bytes.TrimSpace(line)
+		if !bytes.HasPrefix(line, []byte("data:")) {
+			continue
+		}
+		data := bytes.TrimSpace(line[len("data:"):])
+		if len(data) == 0 || bytes.Equal(data, []byte("[DONE]")) {
+			continue
+		}
+		out = append(out, data)
+	}
+	return out
+}
+
+func (s *Server) walkCapturedSignatures(key *snapshot.VirtualKeyView, vendor, modelFamily string, root any) {
 	var walk func(v any)
 	walk = func(v any) {
 		switch node := v.(type) {

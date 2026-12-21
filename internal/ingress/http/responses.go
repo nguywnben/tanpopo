@@ -482,7 +482,7 @@ func (s *Server) executeStreamingResponsesAttempt(
 		return s.classifyPreStreamPumpAttemptError(w, clientCtx, streamCtx, reqID, pumpErr)
 	}
 	if idemClaim != nil {
-		idemClaim.ReleaseAfterStreamSuccess(context.Background())
+		idemClaim.CompleteStream(context.Background())
 	}
 	return failover.AttemptResult{
 		Succeeded:     true,

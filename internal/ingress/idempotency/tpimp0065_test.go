@@ -143,3 +143,26 @@ func TestTPIMP0065IndeterminateLifecycleSQLiteSurvivesRestart(t *testing.T) {
 		t.Fatalf("restarted guard must surface OutcomeIndeterminate, got %v err=%v", retry.Outcome, err)
 	}
 }
+
+// CR Required: a cleanly settled stream retains a COMPLETED tombstone; a
+// retry fails closed as indeterminate instead of re-dispatching.
+func TestTPIMP0065StreamTombstoneLifecycle(t *testing.T) {
+	t.Cleanup(func() { goleak.VerifyNone(t) })
+
+	ctx := context.Background()
+	guard := idempotency.NewGuard(idempotency.Config{})
+	scope := idempotency.ScopeKey{OrgID: "org1", ProjectID: "proj1", VirtualKeyID: "vk1", IdempotencyKey: "k-stream"}
+	digest := idempotency.ComputePayloadSHA256("POST", "/v1/chat/completions", []byte(`{"model":"m","stream":true}`))
+
+	res, err := guard.Begin(ctx, scope, digest)
+	if err != nil || res.Outcome != idempotency.OutcomeAcquired {
+		t.Fatalf("begin: outcome=%v err=%v", res.Outcome, err)
+	}
+	res.Claim.MarkDispatched()
+	res.Claim.CompleteStream(ctx)
+
+	retry, err := guard.Begin(ctx, scope, digest)
+	if err != nil || retry.Outcome != idempotency.OutcomeIndeterminate {
+		t.Fatalf("settled-stream retry must be OutcomeIndeterminate, got %v err=%v", retry.Outcome, err)
+	}
+}

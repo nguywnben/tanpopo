@@ -120,13 +120,14 @@ type Guard struct {
 }
 
 type memRecord struct {
-	payloadSHA256 string
-	state         string
-	httpStatus    int
-	headers       map[string]string
-	body          []byte
-	expiresAtMs   int64
-	seq           uint64
+	payloadSHA256   string
+	state           string
+	httpStatus      int
+	headers         map[string]string
+	body            []byte
+	expiresAtMs     int64
+	seq             uint64
+	streamTombstone bool
 }
 
 // Claim represents ownership of an active IN_FLIGHT idempotency entry.
@@ -317,6 +318,11 @@ func (g *Guard) beginMemory(scope ScopeKey, payloadSHA256 string, now int64) *Be
 		if existing.state == stateIndeterminate {
 			return &BeginResult{Outcome: OutcomeIndeterminate}
 		}
+		if existing.state == stateCompleted && existing.streamTombstone {
+			// Cleanly settled stream: non-replayable tombstone. Retries fail
+			// closed instead of re-dispatching and double-spending.
+			return &BeginResult{Outcome: OutcomeIndeterminate}
+		}
 		if existing.state == stateInFlight {
 			return &BeginResult{Outcome: OutcomeInFlight}
 		}
@@ -428,6 +434,11 @@ func (g *Guard) beginSQL(ctx context.Context, scope ScopeKey, payloadSHA256 stri
 			return &BeginResult{Outcome: OutcomeMismatch}, nil
 		}
 		if state == stateIndeterminate {
+			return &BeginResult{Outcome: OutcomeIndeterminate}, nil
+		}
+		if state == stateCompleted && len(bodyBytes) == 0 {
+			// Settled-stream tombstone (COMPLETED with NULL body): retries
+			// fail closed with OutcomeIndeterminate, never re-dispatch.
 			return &BeginResult{Outcome: OutcomeIndeterminate}, nil
 		}
 		if state == stateInFlight {
@@ -697,9 +708,46 @@ func (c *Claim) AbortOrMarkIndeterminate(ctx context.Context) {
 	c.Abort(ctx)
 }
 
-// ReleaseAfterStreamSuccess deletes the IN_FLIGHT claim after a cleanly
-// completed stream. Streams are non-replayable (response_body_aead stays NULL
-// per FEAT-006), so the key becomes reusable instead of replaying an empty body.
-func (c *Claim) ReleaseAfterStreamSuccess(ctx context.Context) {
-	c.Abort(ctx)
+// CompleteStream retains the claim as a COMPLETED tombstone with no body
+// after a cleanly completed stream. Streams are non-replayable
+// (response_body_aead stays NULL per FEAT-006), so a retry with the same key
+// fails closed as OutcomeIndeterminate (409) instead of re-dispatching and
+// double-spending.
+func (c *Claim) CompleteStream(ctx context.Context) {
+	if c == nil || c.guard == nil {
+		return
+	}
+	c.mu.Lock()
+	if c.done {
+		c.mu.Unlock()
+		return
+	}
+	c.done = true
+	c.mu.Unlock()
+
+	g := c.guard
+	now := g.nowMs()
+	if g.db != nil {
+		if ctx == nil || ctx.Err() != nil {
+			ctx = context.Background()
+		}
+		_, _ = g.execOrgScoped(ctx, c.scope.OrgID, `
+			UPDATE idempotency_records
+			SET state = ?, http_status = ?, response_headers_json = NULL, response_body_bytes = NULL, expires_at_ms = ?
+			WHERE org_id = ? AND project_id = ? AND virtual_key_id = ? AND idempotency_key = ? AND payload_sha256 = ? AND state = ?
+		`, stateCompleted, http.StatusOK, now+g.ttlMs,
+			c.scope.OrgID, c.scope.ProjectID, c.scope.VirtualKeyID, c.scope.IdempotencyKey, c.payloadSHA256, stateInFlight)
+		return
+	}
+
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if rec, ok := g.records[c.scope]; ok && rec.state == stateInFlight && rec.payloadSHA256 == c.payloadSHA256 {
+		rec.state = stateCompleted
+		rec.streamTombstone = true
+		rec.httpStatus = http.StatusOK
+		rec.headers = nil
+		rec.body = nil
+		rec.expiresAtMs = now + g.ttlMs
+	}
 }

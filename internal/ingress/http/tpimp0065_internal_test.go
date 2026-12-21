@@ -214,6 +214,17 @@ func TestTPIMP0065SignatureBridgeScopingAndRehydrate(t *testing.T) {
 		t.Fatal("bridged signature onto unclassified target must conflict")
 	}
 
+	// Streaming capture: an SSE-framed delta carrying thoughtSignature must
+	// store a bridge entry that rehydrates on the next turn (CR Critical-1).
+	s2 := &Server{}
+	s2.captureReasoningSignaturesFromJSON(keyA, geminiTarget,
+		[]byte("event: message\ndata: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"id\":\"call_stream\",\"thoughtSignature\":\"sig-stream\"}]}}]}\n\n"))
+	streamBody := []byte(`{"model":"m","messages":[{"role":"assistant","tool_calls":[{"id":"call_stream","type":"function","function":{"name":"f","arguments":"{}"}}]}]}`)
+	rehydrated2, changed2, conflict2 := s2.rehydrateReasoningSignatures(keyA, geminiTarget, streamBody)
+	if conflict2 != "" || !changed2 || !strings.Contains(string(rehydrated2), `"thoughtSignature":"sig-stream"`) {
+		t.Fatalf("SSE-streamed signature must capture and rehydrate, changed=%v conflict=%q body=%s", changed2, conflict2, rehydrated2)
+	}
+
 	// TTL expiry: advance the bridge clock past the retention bound.
 	s.bridge().mu.Lock()
 	s.bridge().now = func() time.Time { return time.Now().Add(2 * signatureBridgeTTL) }

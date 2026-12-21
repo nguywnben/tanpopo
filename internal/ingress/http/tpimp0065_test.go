@@ -190,3 +190,78 @@ func TestTPIMP0065MCPOnlyKeyPlaneDenied(t *testing.T) {
 		t.Fatalf("plane denial must happen pre-routing with 0 upstream calls, got %d", got)
 	}
 }
+
+// CR Required: a cleanly settled stream with an Idempotency-Key retains a
+// tombstone; the retry fails 409 with 0 duplicate dispatch.
+func TestTPIMP0065CleanStreamTombstoneRetry(t *testing.T) {
+	h := setupIngressHarness(t, 0)
+	h.fake.ResetRequests()
+
+	body := []byte(`{"model":"acme/chat-1","stream":true,"messages":[{"role":"user","content":"clean-stream"}]}`)
+	hdr := map[string]string{"Idempotency-Key": "k-clean-stream"}
+
+	resp1 := doIngressReq(t, h, http.MethodPost, "/v1/chat/completions", h.vkeyRaw, body, hdr)
+	raw1, _ := io.ReadAll(resp1.Body)
+	_ = resp1.Body.Close()
+	if resp1.StatusCode != http.StatusOK || !strings.Contains(string(raw1), "[DONE]") {
+		t.Fatalf("clean stream: expected 200 + [DONE], got %d body=%s", resp1.StatusCode, raw1)
+	}
+	hits := len(h.fake.Requests())
+
+	resp2 := doIngressReq(t, h, http.MethodPost, "/v1/chat/completions", h.vkeyRaw, body, hdr)
+	code2, _, body2 := readJSONResp(t, resp2)
+	if code2 != http.StatusConflict || body2["error"].(map[string]any)["code"] != "idempotency_indeterminate_conflict" {
+		t.Fatalf("settled-stream retry: expected 409 idempotency_indeterminate_conflict, got %d body=%v", code2, body2)
+	}
+	if got := len(h.fake.Requests()); got != hits {
+		t.Fatalf("settled-stream retry must not re-dispatch: hits %d -> %d", hits, got)
+	}
+}
+
+// CR Optional coverage: the payload fingerprint binds the canonical query
+// over HTTP — same key + same body + different query is a 422 mismatch.
+func TestTPIMP0065IdempotencyQueryFingerprint(t *testing.T) {
+	h := setupIngressHarness(t, 0)
+	h.fake.ResetRequests()
+
+	body := []byte(`{"model":"acme/chat-1","messages":[{"role":"user","content":"query-fp"}]}`)
+	hdr := map[string]string{"Idempotency-Key": "k-query-fp"}
+
+	resp1 := doIngressReq(t, h, http.MethodPost, "/v1/chat/completions?api-version=2025-04-01", h.vkeyRaw, body, hdr)
+	code1, _, _ := readJSONResp(t, resp1)
+	if code1 != http.StatusOK {
+		t.Fatalf("first call: expected 200, got %d", code1)
+	}
+	resp2 := doIngressReq(t, h, http.MethodPost, "/v1/chat/completions?api-version=2025-05-01", h.vkeyRaw, body, hdr)
+	code2, _, body2 := readJSONResp(t, resp2)
+	if code2 != http.StatusUnprocessableEntity || body2["error"].(map[string]any)["code"] != "payload_mismatch" {
+		t.Fatalf("different query: expected 422 payload_mismatch, got %d body=%v", code2, body2)
+	}
+}
+
+// CR Optional coverage: a post-dispatch upstream 504 on a sync call retains
+// the key as indeterminate; the retry is 409 with 0 duplicate dispatch.
+func TestTPIMP0065Sync504RetainsIndeterminateKey(t *testing.T) {
+	h := setupIngressHarness(t, 0)
+	h.fake.ResetRequests()
+	h.fake.EnqueueFault("http_status=504")
+
+	body := []byte(`{"model":"acme/chat-1","messages":[{"role":"user","content":"sync-504"}]}`)
+	hdr := map[string]string{"Idempotency-Key": "k-sync-504"}
+
+	resp1 := doIngressReq(t, h, http.MethodPost, "/v1/chat/completions", h.vkeyRaw, body, hdr)
+	code1, _, body1 := readJSONResp(t, resp1)
+	if code1 == http.StatusOK || code1 == http.StatusConflict {
+		t.Fatalf("504 attempt: expected upstream error status, got %d body=%v", code1, body1)
+	}
+	hits := len(h.fake.Requests())
+
+	resp2 := doIngressReq(t, h, http.MethodPost, "/v1/chat/completions", h.vkeyRaw, body, hdr)
+	code2, _, body2 := readJSONResp(t, resp2)
+	if code2 != http.StatusConflict || body2["error"].(map[string]any)["code"] != "idempotency_indeterminate_conflict" {
+		t.Fatalf("retry after sync 504: expected 409 idempotency_indeterminate_conflict, got %d body=%v", code2, body2)
+	}
+	if got := len(h.fake.Requests()); got != hits {
+		t.Fatalf("indeterminate retry must not re-dispatch: hits %d -> %d", hits, got)
+	}
+}

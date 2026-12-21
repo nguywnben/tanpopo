@@ -405,7 +405,6 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		sidecarSocketDir:         strings.TrimSpace(cfg.SidecarSocketDir),
 		sidecarFactory:           cfg.SidecarRuntimeFactory,
 		wasmCache:                wazero.NewCompilationCache(),
-		signatureBridge:          newSignatureBridge(),
 		runtimes:                 make(map[runtimeCacheKey]*cachedAdapterEntry),
 		trippedMu:                &trippedMu,
 		trippedExtVersion:        trippedExtVersion,

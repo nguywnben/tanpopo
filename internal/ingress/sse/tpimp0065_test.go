@@ -62,7 +62,7 @@ func (r *tpimp0065BlockingReader) Close() error {
 }
 
 const tpimp0065Chunk1 = "data: {\"id\":\"c1\",\"model\":\"acme-upstream\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"}}]}\n\n"
-const tpimp0065FinalChunk = "data: {\"id\":\"c1\",\"model\":\"acme-upstream\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
+const tpimp0065FinalChunk = "data: {\"id\":\"c1\",\"model\":\"acme-upstream\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":5}}\n\ndata: [DONE]\n\n"
 
 // AC-007-02: a long pause between chunks emits >= 2 `: keepalive` comments and
 // the clean terminal trailer reports the settled accuracy.
@@ -99,9 +99,8 @@ func TestTPIMP0065PumpKeepaliveDuringPause(t *testing.T) {
 	if !strings.Contains(body, "data: [DONE]\n\n") {
 		t.Fatalf("expected terminal [DONE], body=%q", body)
 	}
-	trailer := rec.Result().Trailer.Get("X-Tanpopo-Usage-Accuracy")
-	if trailer != "EXACT" && trailer != "ESTIMATED" {
-		t.Fatalf("expected clean-stream usage trailer EXACT/ESTIMATED, got %q", trailer)
+	if trailer := rec.Result().Trailer.Get("X-Tanpopo-Usage-Accuracy"); trailer != "EXACT" {
+		t.Fatalf("expected EXACT usage trailer on clean settled stream (AC-007-02), got %q", trailer)
 	}
 }
 

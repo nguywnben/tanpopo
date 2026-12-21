@@ -372,10 +372,22 @@ func (s *Server) executeChatCompletionHop(
 	if reqEnvelope.Stream {
 		// BR-001-02: host normalization unconditionally requests upstream usage
 		// counters; downstream elision is governed by CallerRequestedUsage.
-		if injected, injErr := injectStreamOptionsIncludeUsage(offloadRes.NormalizedJSON); injErr == nil {
-			transformBody = injected
-			defer clear(injected)
+		// Injection failure fails the request closed instead of silently
+		// dispatching without upstream usage counters.
+		injected, injErr := injectStreamOptionsIncludeUsage(offloadRes.NormalizedJSON)
+		if injErr != nil {
+			return failover.AttemptResult{
+				Succeeded:  false,
+				Retryable:  false,
+				Outcome:    breaker.OutcomeCallerError,
+				HTTPStatus: http.StatusBadRequest,
+				FlushFinal: func() {
+					writeCanonicalError(w, meta.RequestID, http.StatusBadRequest, "invalid_request_error", "invalid_request_error", "Streaming request normalization failed.", false)
+				},
+			}
 		}
+		transformBody = injected
+		defer clear(injected)
 	}
 
 	_, egressReq, constraint, err := s.transformAndBuildEgress(
@@ -666,7 +678,7 @@ func (s *Server) executeStreamingChatCompletionAttempt(
 		return s.classifyPreStreamPumpAttemptError(w, clientCtx, streamCtx, reqID, pumpErr)
 	}
 	if idemClaim != nil {
-		idemClaim.ReleaseAfterStreamSuccess(context.Background())
+		idemClaim.CompleteStream(context.Background())
 	}
 	return failover.AttemptResult{
 		Succeeded:     true,
@@ -963,7 +975,7 @@ func isIndeterminateDispatchError(err error) bool {
 		return true
 	}
 	var bErr *broker.Error
-	if errors.As(err, &bErr) && bErr.HTTPStatus == http.StatusGatewayTimeout {
+	if errors.As(err, &bErr) && bErr.HTTPStatus >= 500 {
 		return true
 	}
 	return false

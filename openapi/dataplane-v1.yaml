@@ -98,8 +98,10 @@ components:
         in-flight retries fail 409 idempotency_in_flight; retries after a
         post-dispatch indeterminate outcome fail 409
         idempotency_indeterminate_conflict; a modified payload fails 422
-        payload_mismatch. Settled retries replay with
-        X-Tanpopo-Idempotent-Replay: true and 0 duplicate upstream spend.
+        payload_mismatch. Settled sync retries replay with
+        X-Tanpopo-Idempotent-Replay: true and 0 duplicate upstream spend;
+        settled streaming retries fail 409 idempotency_indeterminate_conflict
+        (non-replayable COMPLETED tombstone, 0 duplicate dispatch).
       schema:
         type: string
         minLength: 1
