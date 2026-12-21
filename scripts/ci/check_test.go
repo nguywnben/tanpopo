@@ -460,11 +460,11 @@ func TestFinopsNoFloatGate(t *testing.T) {
 }
 
 func TestOpenapiRouterParityGate(t *testing.T) {
-	seedParity := func(t *testing.T, adminRoute, dataplaneRoute string) string {
+	seedParity := func(t *testing.T, adminRoute, dataplaneRoute, extraDataplanePath string) string {
 		t.Helper()
 		root := seedCleanRepo(t)
 		writeTestFile(t, root, "openapi/admin-v1.yaml", "openapi: 3.1.0\npaths:\n  /admin/v1/widgets:\n    get:\n      responses: {}\n  /admin/v1/widgets/{id}:\n    post:\n      responses: {}\n")
-		writeTestFile(t, root, "openapi/dataplane-v1.yaml", "openapi: 3.1.0\npaths:\n  /v1/models:\n    get:\n      responses: {}\n  /native/{dialect}/{upstreamPath}:\n    post:\n      responses: {}\n")
+		writeTestFile(t, root, "openapi/dataplane-v1.yaml", "openapi: 3.1.0\npaths:\n  /v1/models:\n    get:\n      responses: {}\n  /native/{dialect}/{upstreamPath}:\n    post:\n      responses: {}\n"+extraDataplanePath)
 		writeTestFile(t, root, "internal/admin/http/server.go", "package http\n\nvar routes = []struct{ Method, Path string }{\n"+adminRoute+"\n}\n")
 		writeTestFile(t, root, "internal/ingress/http/server.go", "package http\n\nfunc register(mux interface{ HandleFunc(string, func()) }) {\n"+dataplaneRoute+"\n}\n")
 		return root
@@ -472,7 +472,7 @@ func TestOpenapiRouterParityGate(t *testing.T) {
 
 	green := seedParity(t,
 		"{Method: http.MethodGet, Path: \"/admin/v1/widgets\"},\n{Method: http.MethodPost, Path: \"/admin/v1/widgets/{id}\"}",
-		"mux.HandleFunc(\"/v1/models\", func() {})\n\tmux.HandleFunc(\"/native/\", func() {})")
+		"mux.HandleFunc(\"/v1/models\", func() {})\n\tmux.HandleFunc(\"/native/\", func() {})", "")
 	violations, err := runChecks(checkOptions{rootDir: green, openapiParity: true})
 	if err != nil {
 		t.Fatalf("unexpected execution error: %v", err)
@@ -483,13 +483,27 @@ func TestOpenapiRouterParityGate(t *testing.T) {
 
 	drift := seedParity(t,
 		"{Method: http.MethodDelete, Path: \"/admin/v1/widgets/{id}\"}",
-		"mux.HandleFunc(\"/v1/models\", func() {})")
+		"mux.HandleFunc(\"/v1/models\", func() {})", "")
 	assertViolationsContainRule(t, drift, checkOptions{openapiParity: true}, "router-route-undocumented")
 
 	driftDP := seedParity(t,
 		"{Method: http.MethodGet, Path: \"/admin/v1/widgets\"}",
-		"mux.HandleFunc(\"/v1/undocumented\", func() {})")
+		"mux.HandleFunc(\"/v1/undocumented\", func() {})", "")
 	assertViolationsContainRule(t, driftDP, checkOptions{openapiParity: true}, "router-route-undocumented")
+
+	// Colon-action path (FEAT-002 Gemini): the widened capture must see
+	// /v1beta/models/{model}:{action} so the subtree mount passes parity.
+	greenColon := seedParity(t,
+		"{Method: http.MethodGet, Path: \"/admin/v1/widgets\"},\n{Method: http.MethodPost, Path: \"/admin/v1/widgets/{id}\"}",
+		"mux.HandleFunc(\"/v1/models\", func() {})\n\tmux.HandleFunc(\"/native/\", func() {})\n\tmux.HandleFunc(\"/v1beta/models/\", func() {})",
+		"  /v1beta/models/{model}:{action}:\n    post:\n      responses: {}\n")
+	violations, err = runChecks(checkOptions{rootDir: greenColon, openapiParity: true})
+	if err != nil {
+		t.Fatalf("unexpected execution error: %v", err)
+	}
+	if len(violations) != 0 {
+		t.Fatalf("colon-action documented fixture violations: %v", violations)
+	}
 }
 
 // TestTdsBoundariesNegativeCases proves the activated --tds-boundaries

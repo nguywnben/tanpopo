@@ -281,7 +281,7 @@ var (
 	// Path capture is greedy (\S+) so colon-action keys such as
 	// /v1beta/models/{model}:{action}: parse correctly (TP-IMP-0066);
 	// backtracking leaves the final mapping colon outside the capture.
-	openapiPathLineRe = regexp.MustCompile(`^  (/\S+):[ \t]*(#.*)?$`)
+	openapiPathLineRe   = regexp.MustCompile(`^  (/\S+):\s*(#.*)?$`)
 	openapiMethodLineRe = regexp.MustCompile(`^    (get|put|post|delete|options|head|patch|trace):\s*(#.*)?$`)
 	parityParamRe       = regexp.MustCompile(`\{[^}]+\}`)
 	adminRouteRe        = regexp.MustCompile(`Method:\s*http\.Method(\w+),\s*Path:\s*"([^"]+)"`)
