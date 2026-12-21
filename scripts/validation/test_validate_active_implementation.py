@@ -981,6 +981,40 @@ class TestActiveImplementation(unittest.TestCase):
         write(root6 / "db/migrations/sqlite/0036_a2a_lf_v1_state_contract.sql", "-- early\n")
         self._assert_code("CONTRACT-COMPAT", root=root6)
 
+    # ---- TP-IMP-0064 sanctioned admin ops (Tech Lead ruling PAND-102)
+    def _add_ops_to_head_yaml(self, root, rel, ops):
+        path = root / rel
+        text = path.read_text(encoding="utf-8")
+        blocks = "".join(_op_block(m, p) for m, p in ops)
+        marker = "\ncomponents:"
+        if marker in text:
+            text = text.replace(marker, "\n" + blocks + "components:", 1)
+        else:
+            text += blocks
+        path.write_text(text, encoding="utf-8", newline="\n")
+
+    def test_p_contract_sanctioned_admin_ops_pass(self):
+        self._add_ops_to_head_yaml(self.root, "openapi/admin-v1.yaml", [
+            ("post", "/admin/v1/deployments/bulk-onboard"),
+            ("post", "/admin/v1/models/{modelId}/advise-migration"),
+            ("post", "/admin/v1/models/{modelId}/license-waivers"),
+        ])
+        codes, findings = self._codes()
+        self.assertNotIn("CONTRACT-COMPAT", codes, [f.line() for f in findings])
+
+    def test_n_contract_unsanctioned_op_still_fails(self):
+        self._add_ops_to_head_yaml(self.root, "openapi/admin-v1.yaml", [
+            ("post", "/admin/v1/deployments/bulk-onboard"),
+            ("post", "/admin/v1/models/{modelId}/bogus-op"),
+        ])
+        self._assert_code("CONTRACT-COMPAT")
+
+    def test_n_contract_sanctioned_triple_dataplane_still_fails(self):
+        self._add_ops_to_head_yaml(self.root, "openapi/dataplane-v1.yaml", [
+            ("post", "/admin/v1/deployments/bulk-onboard"),
+        ])
+        self._assert_code("CONTRACT-COMPAT")
+
     # ---- N-ACT-11
     def test_n_act_11_standard_unit_sensitive_path_fails(self):
         qualify_transition(self.root)

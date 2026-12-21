@@ -17,6 +17,17 @@ import {MultiSelectField} from '../../ui/primitives/MultiSelectField';
 import {ConfirmDialog, Drawer} from '../../ui/primitives/Overlays';
 import {PricingPanel} from './PricingPanels';
 import {
+  DiscoveryOnboardDrawer,
+  LicenseGateNotice,
+  ModelEditDrawer,
+  MigrationAdvisorDialog,
+  ModelLifecycleDialog,
+  lifecycleActionsForState,
+  type ModelLifecycleAction,
+} from './CatalogOpsPanels';
+import {StatusLabel} from '../../ui/primitives/canonical';
+import {api} from '../../api/client';
+import {
   Banner,
   Button,
   CheckboxField,
@@ -132,6 +143,12 @@ export function ModelsPage({
   const [selfHostedZero, setSelfHostedZero] = useState(false);
 
   const [pendingAction, setPendingAction] = useState<{deployment: Deployment; action: 'disable' | 'delete'; lastHealthyRoutes: string[]} | null>(null);
+  const [discoveryOpen, setDiscoveryOpen] = useState(false);
+  const [editModel, setEditModel] = useState<LogicalModel | null>(null);
+  const [lifecycleTarget, setLifecycleTarget] = useState<{model: LogicalModel; action: ModelLifecycleAction} | null>(null);
+  const [advisorModel, setAdvisorModel] = useState<LogicalModel | null>(null);
+  const [advisorRoutes, setAdvisorRoutes] = useState<components['schemas']['RouteResource'][]>([]);
+  const [showRetired, setShowRetired] = useState(false);
   const reloadSeqRef = useRef(0);
 
   const canManage = roles.some(role => manageRoles.includes(role));
@@ -197,12 +214,42 @@ export function ModelsPage({
     () =>
       models.filter(
         item =>
+          (showRetired || (item.state !== 'RETIRED' && item.state !== 'DELETED')) &&
           (assuranceFilter === 'ALL' || item.assurance_tier === assuranceFilter) &&
           (capFilter === 'ALL' || item.capabilities[capFilter as keyof typeof item.capabilities]) &&
           `${item.slug} ${item.display_name}`.toLowerCase().includes(modelQuery.toLowerCase()),
       ),
-    [models, assuranceFilter, capFilter, modelQuery],
+    [models, assuranceFilter, capFilter, modelQuery, showRetired],
   );
+
+  async function openAdvisor(model: LogicalModel) {
+    setError('');
+    try {
+      setAdvisorRoutes(await listRoutes());
+      setAdvisorModel(model);
+    } catch (cause) {
+      setError(errText(cause, t));
+    }
+  }
+
+  async function handleDeploymentLifecycle(deployment: Deployment, action: 'drain' | 'disable') {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const {error} = await api.POST('/admin/v1/deployments/{deploymentId}/lifecycle', {
+        params: {path: {deploymentId: deployment.id}, header: {'If-Match': `"v${deployment.version}"`}},
+        body: {action},
+      });
+      if (error) throw error;
+      await reload();
+      setNotice(t('models.deploymentLifecycleApplied', {upstream: deployment.upstream_model_name}));
+    } catch (cause) {
+      setError(errText(cause, t));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function handleCreateModel(event: FormEvent) {
     event.preventDefault();
@@ -224,6 +271,7 @@ export function ModelsPage({
         max_output_tokens: Number(maxOutput),
         assurance_tier: 'DECLARED',
         capabilities,
+        output_distillation_prohibited: false,
       });
       setModels(rows => [...rows, saved]);
       setModelDrawerOpen(false);
@@ -374,6 +422,9 @@ export function ModelsPage({
               <Plus size={14} aria-hidden="true" />
               <span>{t('models.addDeployment')}</span>
             </Button>
+            <Button variant="secondary" size="sm" onClick={() => setDiscoveryOpen(true)}>
+              <span>{t('models.discover.open')}</span>
+            </Button>
           </div>
         ) : null}
       </div>
@@ -482,6 +533,9 @@ export function ModelsPage({
                   return (
                     <div className="tp-stack-sm">
                       <StatusPill tone={stateTone(effectiveState)} label={formatOperationalState(effectiveState)} />
+                      {row.lifecycle_state && row.lifecycle_state !== 'ACTIVE' ? (
+                        <StatusLabel label={formatOperationalState(row.lifecycle_state)} tone="warning" />
+                      ) : null}
                       {connState && connState !== 'ACTIVE' && effectiveState !== connState ? (
                         <span className="tp-muted">{t('models.connectionStateNote', {state: formatOperationalState(connState)})}</span>
                       ) : null}
@@ -531,6 +585,9 @@ export function ModelsPage({
                       items={[
                         ...((row.state === 'PROVISIONED' || row.state === 'DRAINING_MAINTENANCE' || row.state === 'DISABLED') && connActive
                           ? [{id: 'activate', label: t('models.action.activate'), onClick: () => void handleActivateDeployment(row)}]
+                          : []),
+                        ...(row.state !== 'DISABLED' && row.lifecycle_state !== 'DRAINING'
+                          ? [{id: 'drain', label: t('models.lifecycle.drainConfirm'), onClick: () => void handleDeploymentLifecycle(row, 'drain')}]
                           : []),
                         ...(row.state !== 'DISABLED'
                           ? [{id: 'disable', label: t('models.action.disable'), onClick: () => void openDeploymentAction(row, 'disable')}]
@@ -587,6 +644,12 @@ export function ModelsPage({
           </div>
 
           <SectionHeader title={t('models.registryTitle')} count={visibleModels.length} />
+          <LicenseGateNotice models={models} />
+          <CheckboxField
+            label={t('models.showRetired')}
+            checked={showRetired}
+            onChange={setShowRetired}
+          />
           <DataTable
             ariaLabel={t('models.modelsAria')}
             loading={loading}
@@ -620,13 +683,57 @@ export function ModelsPage({
               {
                 id: 'caps',
                 header: t('models.col.capabilities'),
-                width: '44%',
+                width: '30%',
                 render: row => (
                   <span className="tp-muted">
                     {capabilityNames.filter(key => row.capabilities[key]).map(key => key.replaceAll('_', ' ')).join(', ') || t('common.noneDeclared')}
                   </span>
                 ),
               },
+              {
+                id: 'lifecycle',
+                header: t('models.col.lifecycle'),
+                width: '14%',
+                render: row => (
+                  <div className="tp-stack-sm">
+                    <StatusLabel
+                      label={formatOperationalState(row.state ?? 'ACTIVE')}
+                      tone={row.state === 'DEPRECATED' ? 'warning' : row.state === 'RETIRED' || row.state === 'DELETED' ? 'danger' : 'success'}
+                    />
+                    {row.sunset_at_ms ? (
+                      <span className="tp-muted">
+                        {t('models.lifecycle.sunsetLine', {date: new Date(row.sunset_at_ms).toLocaleDateString()})}
+                      </span>
+                    ) : null}
+                    {row.license_class && row.license_class !== 'PROPRIETARY_COMMERCIAL' ? (
+                      <span className="tp-muted mono">{row.license_class.replaceAll('_', ' ')}</span>
+                    ) : null}
+                  </div>
+                ),
+              },
+              ...(canManage
+                ? [{
+                    id: 'actions',
+                    header: t('common.actions'),
+                    width: '12%',
+                    render: (row: LogicalModel) => (
+                      <RowActionsMenu
+                        label={t('common.actionsFor', {name: row.slug})}
+                        disabled={busy}
+                        items={[
+                          {id: 'edit', label: t('models.edit.title'), onClick: () => setEditModel(row)},
+                          ...lifecycleActionsForState(row.state).map(action => ({
+                            id: action,
+                            label: t(`models.lifecycle.${action}Confirm`),
+                            variant: action === 'delete' || action === 'retire' ? ('destructive' as const) : undefined,
+                            onClick: () => setLifecycleTarget({model: row, action}),
+                          })),
+                          {id: 'advise', label: t('models.advisor.title'), onClick: () => void openAdvisor(row)},
+                        ]}
+                      />
+                    ),
+                  }]
+                : []),
             ]}
           />
         </section>
@@ -771,6 +878,46 @@ export function ModelsPage({
         confirmLabel={pendingAction?.action === 'delete' ? t('models.action.delete') : t('models.action.disable')}
         busy={busy}
         onConfirm={() => void confirmAction()}
+      />
+
+      <DiscoveryOnboardDrawer
+        open={discoveryOpen}
+        onClose={() => setDiscoveryOpen(false)}
+        connections={connections}
+        models={models}
+        environmentId={environmentId || fallbackEnvId}
+        canManage={canManage}
+        onDone={() => void reload()}
+      />
+      <ModelEditDrawer
+        model={editModel}
+        onClose={() => setEditModel(null)}
+        onSaved={() => {
+          setEditModel(null);
+          void reload();
+        }}
+      />
+      <ModelLifecycleDialog
+        model={lifecycleTarget?.model ?? null}
+        action={lifecycleTarget?.action ?? null}
+        onClose={() => setLifecycleTarget(null)}
+        onDone={() => {
+          setLifecycleTarget(null);
+          void reload();
+        }}
+      />
+      <MigrationAdvisorDialog
+        model={advisorModel}
+        models={models}
+        deployments={deployments}
+        routes={advisorRoutes}
+        environmentId={environmentId || fallbackEnvId}
+        canManage={canManage}
+        onClose={() => setAdvisorModel(null)}
+        onDone={() => {
+          setAdvisorModel(null);
+          void reload();
+        }}
       />
     </div>
   );

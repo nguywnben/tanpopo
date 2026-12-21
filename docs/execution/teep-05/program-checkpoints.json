@@ -578,6 +578,36 @@
       "verdict_sha256": "517f8f7c25be9fb31644ba3b4f3b518e941f4f0ea0fdb471ec6eb40bc8c05e92",
       "read_only_attestation": true,
       "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TPIMP0064-AMEND-CR",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "verdict": "APPROVE",
+      "reviewed_sha": "b3030e0d5df448303a6acbf058ac55f883b01932",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-102",
+      "multica_comment_id": "01a29887-83ec-7384-8b9a-6156f98465fe",
+      "verdict_sha256": "cda26b59164045d5cf92bef07334b2d4a252a8070f5ac97a0276a2fcbea7e9ec",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TPIMP0064-AMEND-SA",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "verdict": "APPROVE",
+      "reviewed_sha": "b3030e0d5df448303a6acbf058ac55f883b01932",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-102",
+      "multica_comment_id": "01a29889-821f-718b-a9af-2d84d66501a9",
+      "verdict_sha256": "35a60ee35af66d99d23733812124beb645580f9634c93bde1d06fbfcb7302642",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
     }
   ],
   "program_findings": [
@@ -734,6 +764,13 @@
       "code_reviewer_review_id": "REV-TPIMP0063-AMEND-CR",
       "security_auditor_review_id": "REV-TPIMP0063-AMEND-SA",
       "reason": "TP-IMP-0063 slice-range attribution for merge conflicts (PAND-101, Tech Lead ruling 01a2966c-26eb-7f1c-bbc9-2e9e82205219): historical merge dba0e90d (union-resolved under amendment b42dbae1) was charged to every later in-flight slice because the merge-conflict attribution loop was not scoped to the slice range. 667a7d43 adds one guard: in the per-unit conflict loop, skip a merge when the unit has a valid 40-hex starting_checkpoint_sha and the merge is an ancestor of (or equal to) that SHA; post-start merges are checked exactly as before, units without a starting checkpoint unchanged, no assertion loosened and global _audit_merges coverage unchanged. Fixtures cover pre-start (no finding, still charged to the earlier-starting unit), post-start (still fails) and the boundary (merge equal to start). Full suites 53 passed at the amendment SHA; real-tree differential shows the dba0e90d misattribution gone with only the 4 designed pre-record findings for 667a7d43 itself. Dual-approved: Security Auditor APPROVE 01a2969b-fcfb-77ec-9c29-57eafb861609 and Code Reviewer APPROVE 01a2969d-75a7-770d-8eba-ef8c50ad62f0, both bound to 667a7d43, amendment limb only. This record commit touches program-checkpoints.json only."
+    },
+    {
+      "amendment_id": "TPIMP0064-SANCTIONED-ADMIN-OPS",
+      "commit_sha": "b3030e0d5df448303a6acbf058ac55f883b01932",
+      "code_reviewer_review_id": "REV-TPIMP0064-AMEND-CR",
+      "security_auditor_review_id": "REV-TPIMP0064-AMEND-SA",
+      "reason": "TP-IMP-0064 sanctioned admin operations absent from frozen target (PAND-102, Tech Lead rulings 01a2986c-06e1-7c81-8799-07e98d2247c4 and 01a2986c-1ced-7259-844c-e59c78c37ad6): DOC-02 normatively requires POST /admin/v1/deployments/bulk-onboard (BR-019-02/AC-019-01), POST /admin/v1/models/{modelId}/advise-migration (BR-022-02/AC-022-01), and POST /admin/v1/models/{modelId}/license-waivers (BR-023-01/02/AC-023-03), but the frozen admin-v1-target.yaml omits all three. b3030e0d adds SANCTIONED_ADMIN_OPS subtracted from invented only when label == \"admin\" (exact method+path triples); dataplane behavior, the RC9-deleted check, and the TP-IMP-0106 terminal equality limb are unchanged, and any other beyond-target operation still fails CONTRACT-COMPAT. Frozen target byte-identical; fixtures cover sanctioned-pass, unsanctioned-still-fails, and dataplane-boundary-still-fails. Dual-approved: Code Reviewer APPROVE 01a29887-83ec-7384-8b9a-6156f98465fe and Security Auditor APPROVE 01a29889-821f-718b-a9af-2d84d66501a9, both bound to b3030e0d, amendment limb only. Residual recorded: the sanctioned set is a known frozen-target gap inherited by TP-IMP-0106 target-parity reckoning through the same pillar; it does not satisfy the 0106 equality limb and must be reconciled before 0106 acceptance. This record commit touches program-checkpoints.json only."
     }
   ]
 }

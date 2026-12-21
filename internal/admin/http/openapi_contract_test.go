@@ -483,11 +483,18 @@ func TestOpenAPIRouteAndPayloadConformancePart2(t *testing.T) {
 	// TP-IMP-0063 adds 10 DOM-03 operations (172 -> 182): rate-cards
 	// list/create/get/patch/delete, model-packs list/import/get, and
 	// price-quarantines list/decide (all frozen-target ops).
+	// TP-IMP-0064 adds 11 DOM-03 operations (182 -> 193): model
+	// get/patch/delete, model lifecycle, deprecations radar,
+	// deployment lifecycle, discover-models, and discovered-models
+	// (8 frozen-target ops), plus advise-migration, license waivers,
+	// and bulk onboard (3 sanctioned ops absent from the frozen
+	// target, sanctioned by Tech Lead ruling under TP-IMP-0064 /
+	// DOC-02 BR-019-02, BR-022-02, BR-023-01/02).
 	// with openapi/admin-v1.yaml. The Playground dispatch bridge is an
 	// unlisted internal intercept (see Server.buildHandler): adding it
 	// to the YAML would violate CONTRACT-COMPAT (absent from the RC9
 	// frozen target), so parity intentionally excludes it.
-	const expectedRoutes = 182
+	const expectedRoutes = 193
 	if got := len(h.srv.Routes()); got != expectedRoutes {
 		t.Fatalf("expected %d registered Control Plane routes, got %d", expectedRoutes, got)
 	}

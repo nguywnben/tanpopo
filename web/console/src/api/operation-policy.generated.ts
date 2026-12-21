@@ -348,6 +348,50 @@ export const operationPolicy = {
     "csrf": true,
     "ifMatch": true
   },
+  "GET /admin/v1/models/deprecations": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "GET /admin/v1/models/{modelId}": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "PATCH /admin/v1/models/{modelId}": {
+    "csrf": true,
+    "ifMatch": true
+  },
+  "DELETE /admin/v1/models/{modelId}": {
+    "csrf": true,
+    "ifMatch": true
+  },
+  "POST /admin/v1/models/{modelId}/lifecycle": {
+    "csrf": true,
+    "ifMatch": true
+  },
+  "POST /admin/v1/models/{modelId}/advise-migration": {
+    "csrf": true,
+    "ifMatch": true
+  },
+  "POST /admin/v1/models/{modelId}/license-waivers": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "POST /admin/v1/deployments/bulk-onboard": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "POST /admin/v1/deployments/{deploymentId}/lifecycle": {
+    "csrf": true,
+    "ifMatch": true
+  },
+  "POST /admin/v1/connections/{connectionId}/discover-models": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "GET /admin/v1/connections/{connectionId}/discovered-models": {
+    "csrf": false,
+    "ifMatch": false
+  },
   "GET /admin/v1/rate-cards": {
     "csrf": false,
     "ifMatch": false

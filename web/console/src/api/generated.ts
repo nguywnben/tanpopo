@@ -1086,6 +1086,161 @@ export interface paths {
         patch: operations["updateDeployment"];
         trace?: never;
     };
+    "/admin/v1/models/deprecations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Sunset Radar — deprecated/draining models with 90d/30d/7d/Past-EOL horizons (FEAT-022) */
+        get: operations["listModelDeprecations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/models/{modelId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get one Logical Model with LC-02 state and license metadata (FEAT-021) */
+        get: operations["getAdminModel"];
+        put?: never;
+        post?: never;
+        /** Soft-tombstone a RETIRED Logical Model (LC-02, PG-004); dependents fail 409 model_in_use (AC-021-03) */
+        delete: operations["deleteAdminModel"];
+        options?: never;
+        head?: never;
+        /** Edit Logical Model in place under If-Match (FEAT-021, AC-021-01) */
+        patch: operations["updateAdminModel"];
+        trace?: never;
+    };
+    "/admin/v1/models/{modelId}/lifecycle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** LC-02 action (deprecate/drain/disable/enable/retire) under If-Match (FEAT-021) */
+        post: operations["transitionModelLifecycle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/models/{modelId}/advise-migration": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Capability-verified migration advice; optional If-Match route cutover (FEAT-022, INN-02) */
+        post: operations["adviseModelMigration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/models/{modelId}/license-waivers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Grant a legal weights-license waiver (ORG_OWNER/SECURITY_REVIEWER) (FEAT-023) */
+        post: operations["grantModelLicenseWaiver"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/deployments/bulk-onboard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Atomically activate discovered entitlements on one connection (FEAT-019, AC-019-01) */
+        post: operations["bulkOnboardDeployments"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/deployments/{deploymentId}/lifecycle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** LC-02 action on a deployment under If-Match (FEAT-021) */
+        post: operations["transitionDeploymentLifecycle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/connections/{connectionId}/discover-models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** BlindBroker authenticated upstream model discovery; persists entitlements (FEAT-019) */
+        post: operations["discoverConnectionModels"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/connections/{connectionId}/discovered-models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List persisted discovery entitlements for one connection (FEAT-019) */
+        get: operations["listDiscoveredConnectionModels"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/rate-cards": {
         parameters: {
             query?: never;
@@ -3067,6 +3222,24 @@ export interface components {
             /** @enum {string} */
             assurance_tier: "DECLARED" | "TESTED" | "VERIFIED";
             capabilities: components["schemas"]["CapabilityProfile"];
+            /**
+             * @description LC-02 lifecycle state (TP-IMP-0064 / FEAT-021).
+             * @enum {string}
+             */
+            state?: "DISCOVERED" | "ACTIVE" | "DEPRECATED" | "DRAINING" | "DISABLED" | "RETIRED" | "DELETED";
+            version?: number;
+            spdx_license_id?: string | null;
+            /**
+             * @description Weights-license class for the FEAT-023 gate.
+             * @enum {string}
+             */
+            license_class?: "PROPRIETARY_COMMERCIAL" | "OPEN_PERMISSIVE" | "OPEN_RESTRICTED_JURISDICTION" | "NON_COMMERCIAL_RESEARCH";
+            /** @description Jurisdiction codes (for example EU) where the weights license is restricted. */
+            restricted_jurisdictions?: string[];
+            /** @default false */
+            output_distillation_prohibited: boolean;
+            sunset_at_ms?: number | null;
+            replacement_model_slug?: string | null;
         };
         /** @description Integer nano-USD rate card. Token rates are strictly per single token (10^-9 USD / token, e.g., $1.00 / 1M tokens = 1,000 nano-USD / token; $0.015 / 1M tokens = 15 nano-USD / token). */
         RateCardNanoUsd: {
@@ -3121,7 +3294,17 @@ export interface components {
             upstream_model_name: string;
             data_region: components["schemas"]["DataRegion"];
             /** @enum {string} */
-            state: "PROVISIONED" | "ACTIVE_HEALTHY" | "THROTTLED_COOLDOWN" | "CIRCUIT_OPEN_UNHEALTHY" | "HALF_OPEN_PROBING" | "DRAINING_MAINTENANCE" | "DISABLED";
+            state: "PROVISIONED" | "ACTIVE_HEALTHY" | "THROTTLED_COOLDOWN" | "CIRCUIT_OPEN_UNHEALTHY" | "HALF_OPEN_PROBING" | "DRAINING_MAINTENANCE" | "DISABLED" | "DISCOVERED";
+            /**
+             * @description LC-02 lifecycle state (TP-IMP-0064 / FEAT-021).
+             * @enum {string}
+             */
+            lifecycle_state?: "DISCOVERED" | "ACTIVE" | "DEPRECATED" | "DRAINING" | "DISABLED" | "RETIRED" | "DELETED";
+            /**
+             * @description Entitlement provenance (TP-IMP-0064 / FEAT-019).
+             * @enum {string}
+             */
+            availability_scope?: "ACCOUNT_ENTITLED" | "REFERENCE_CATALOG" | "CUSTOM_DEPLOYMENT";
             /** @default 15000 */
             idle_chunk_timeout_ms: number;
             /** @default 30000 */
@@ -3132,6 +3315,108 @@ export interface components {
             ptu?: components["schemas"]["PTUCommitment"];
             /** @description TP-IMP-0063 effective Rate Card v3 precedence resolution (FEAT-017/FEAT-020) when a version is effective for this deployment. */
             rate_card_v3?: components["schemas"]["DeploymentRateCardV3"];
+        };
+        ModelDeprecation: {
+            logical_model_id: string;
+            canonical_slug: string;
+            state: string;
+            sunset_at_ms?: number | null;
+            replacement_model_slug?: string | null;
+            /** @enum {string} */
+            horizon: "90d" | "30d" | "7d" | "past_eol" | "beyond_90d" | "";
+        };
+        /** @description In-place LC-02 edit (BR-021-01). capability_tiers maps capability flag names to assurance tiers DECLARED, TESTED, or VERIFIED. */
+        UpdateLogicalModelRequest: {
+            display_name?: string;
+            context_window?: number;
+            max_output_tokens?: number;
+            capability_tiers?: {
+                [key: string]: "DECLARED" | "TESTED" | "VERIFIED";
+            };
+            spdx_license_id?: string | null;
+            /** @enum {string} */
+            license_class?: "PROPRIETARY_COMMERCIAL" | "OPEN_PERMISSIVE" | "OPEN_RESTRICTED_JURISDICTION" | "NON_COMMERCIAL_RESEARCH";
+            restricted_jurisdictions?: string[];
+            output_distillation_prohibited?: boolean;
+            sunset_at_ms?: number | null;
+            replacement_model_slug?: string | null;
+        };
+        ModelLifecycleRequest: {
+            /** @enum {string} */
+            action: "deprecate" | "drain" | "disable" | "enable" | "retire";
+            sunset_at_ms?: number | null;
+            replacement_slug?: string | null;
+        };
+        DiscoveredModel: {
+            upstream_model_name: string;
+            deployment_id: string;
+            logical_model_id: string;
+            matched_slug?: string;
+            match_confidence_pct: number;
+            entitled: boolean;
+            residency_blocked: boolean;
+            license_allowed: boolean;
+            license_reason?: string;
+            state: string;
+            lifecycle_state: string;
+        };
+        BulkOnboardRequest: {
+            connection_id: string;
+            env_id?: string;
+            items: {
+                deployment_id?: string;
+                upstream_model_name?: string;
+                /** @default false */
+                confirm_rate: boolean;
+                logical_model_id?: string;
+                rate_card?: components["schemas"]["RateCardNanoUsd"];
+            }[];
+        };
+        AdviseMigrationRequest: {
+            candidate_model_id: string;
+            connection_id?: string;
+            env_id?: string;
+            shadow_budget_micros?: number;
+            /** @default 1 */
+            shadow_traffic_pct: number;
+            /** @default false */
+            apply_cutover: boolean;
+            route_id?: string;
+            from_deployment_id?: string;
+            to_deployment_id?: string;
+        };
+        MigrationAdvice: {
+            current_model_id: string;
+            candidate_model_id: string;
+            blocking: boolean;
+            flags: ("CAPABILITY_GAP" | "LICENSE_DENIED" | "REQUIRES_PROVIDER_ENTITLEMENT" | "CONTEXT_WINDOW_REGRESSION")[];
+            insufficient_history: boolean;
+            capability_parity_pct: number;
+            missing_capabilities: string[];
+            context_regression_pct: number;
+            peak_input_tokens: number;
+            trace_count_30d: number;
+            current_cost_micros_30d: number;
+            candidate_cost_micros_30d?: number | null;
+            cost_delta_micros_30d?: number | null;
+            uncertainty_notice: string;
+            sunset_at_ms?: number | null;
+            horizon?: string;
+            shadow?: {
+                traffic_pct?: number;
+                budget_cap_micros?: number;
+            };
+            route_version?: number;
+        };
+        LicenseWaiverRequest: {
+            license_waiver_ref: string;
+            expires_at_ms: number;
+        };
+        LicenseWaiver: {
+            model_id: string;
+            license_waiver_ref: string;
+            expires_at_ms: number;
+            granted_by: string;
         };
         MarketplaceCatalogEntry: {
             package_id: string;
@@ -6992,6 +7277,431 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listModelDeprecations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deprecation radar rows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["ModelDeprecation"][];
+                        has_more: boolean;
+                    };
+                };
+            };
+        };
+    };
+    getAdminModel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                modelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Logical Model */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LogicalModel"];
+                };
+            };
+            /** @description resource_not_found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    deleteAdminModel: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Optimistic concurrency revision ETag (e.g., '"v3"'). Stale values return 409 optimistic_lock_conflict. */
+                "If-Match": components["parameters"]["IfMatchHeader"];
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                modelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Tombstoned Logical Model (state DELETED) */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LogicalModel"];
+                };
+            };
+            /** @description model_in_use with dependent deployment and route blast radius */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    updateAdminModel: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Optimistic concurrency revision ETag (e.g., '"v3"'). Stale values return 409 optimistic_lock_conflict. */
+                "If-Match": components["parameters"]["IfMatchHeader"];
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                modelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateLogicalModelRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated Logical Model */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LogicalModel"];
+                };
+            };
+            /** @description optimistic_lock_conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description tombstoned_resource_non_resurrectable */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    transitionModelLifecycle: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Optimistic concurrency revision ETag (e.g., '"v3"'). Stale values return 409 optimistic_lock_conflict. */
+                "If-Match": components["parameters"]["IfMatchHeader"];
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                modelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModelLifecycleRequest"];
+            };
+        };
+        responses: {
+            /** @description Transitioned Logical Model */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LogicalModel"];
+                };
+            };
+            /** @description model_in_use on retire with active routes */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description tombstoned_resource_non_resurrectable */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    adviseModelMigration: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Optimistic concurrency revision ETag (e.g., '"v3"'). Stale values return 409 optimistic_lock_conflict. */
+                "If-Match": components["parameters"]["IfMatchHeader"];
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                modelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdviseMigrationRequest"];
+            };
+        };
+        responses: {
+            /** @description Migration advice (and route_version when a cutover applied) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MigrationAdvice"];
+                };
+            };
+            /** @description migration_advisor_blocked when blocking flags prevent cutover */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    grantModelLicenseWaiver: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                modelId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LicenseWaiverRequest"];
+            };
+        };
+        responses: {
+            /** @description Waiver recorded */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LicenseWaiver"];
+                };
+            };
+            /** @description invalid_license_waiver */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    bulkOnboardDeployments: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkOnboardRequest"];
+            };
+        };
+        responses: {
+            /** @description Onboarded deployments */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        connection_id: string;
+                        onboarded_count: number;
+                        data: components["schemas"]["ModelDeployment"][];
+                    };
+                };
+            };
+            /** @description residency_violation or model_license_denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description model_not_entitled or ambiguous_model_rate_confirmation_required */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    transitionDeploymentLifecycle: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Optimistic concurrency revision ETag (e.g., '"v3"'). Stale values return 409 optimistic_lock_conflict. */
+                "If-Match": components["parameters"]["IfMatchHeader"];
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                deploymentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModelLifecycleRequest"];
+            };
+        };
+        responses: {
+            /** @description Transitioned deployment */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelDeployment"];
+                };
+            };
+            /** @description model_in_use on retire with active routes */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    discoverConnectionModels: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                connectionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Persisted discovered entitlements with per-row verdicts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        connection_id: string;
+                        detected_count: number;
+                        data: components["schemas"]["DiscoveredModel"][];
+                    };
+                };
+            };
+            /** @description discovery_probe_failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listDiscoveredConnectionModels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                connectionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Discovered entitlements */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        connection_id: string;
+                        data: components["schemas"]["DiscoveredModel"][];
+                        has_more: boolean;
+                    };
                 };
             };
         };

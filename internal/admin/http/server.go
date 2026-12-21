@@ -689,10 +689,23 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		// Group F: Logical Models & Model Deployments
 		{Method: http.MethodGet, Path: "/admin/v1/models", Action: rbac.ActionModelRead, Handler: s.handleListAdminModels},
 		{Method: http.MethodPost, Path: "/admin/v1/models", Action: rbac.ActionModelWrite, Handler: s.handleCreateAdminModel},
+		// TP-IMP-0064: static deprecations radar before {modelId} routes.
+		{Method: http.MethodGet, Path: "/admin/v1/models/deprecations", Action: rbac.ActionModelRead, Handler: s.handleListModelDeprecations},
+		{Method: http.MethodGet, Path: "/admin/v1/models/{modelId}", Action: rbac.ActionModelRead, Handler: s.handleGetAdminModel},
+		{Method: http.MethodPatch, Path: "/admin/v1/models/{modelId}", Action: rbac.ActionModelWrite, Handler: s.handlePatchAdminModel},
+		{Method: http.MethodDelete, Path: "/admin/v1/models/{modelId}", Action: rbac.ActionModelWrite, Handler: s.handleDeleteAdminModel},
+		{Method: http.MethodPost, Path: "/admin/v1/models/{modelId}/lifecycle", Action: rbac.ActionModelWrite, Handler: s.handleModelLifecycle},
+		{Method: http.MethodPost, Path: "/admin/v1/models/{modelId}/advise-migration", Action: rbac.ActionModelWrite, Handler: s.handleAdviseMigration},
+		{Method: http.MethodPost, Path: "/admin/v1/models/{modelId}/license-waivers", Action: rbac.ActionModelWrite, Handler: s.handleGrantLicenseWaiver},
 		{Method: http.MethodGet, Path: "/admin/v1/deployments", Action: rbac.ActionModelRead, Handler: s.handleListDeployments},
 		{Method: http.MethodPost, Path: "/admin/v1/deployments", Action: rbac.ActionModelWrite, Handler: s.handleCreateDeployment},
+		{Method: http.MethodPost, Path: "/admin/v1/deployments/bulk-onboard", Action: rbac.ActionModelWrite, Handler: s.handleBulkOnboard},
 		{Method: http.MethodPatch, Path: "/admin/v1/deployments/{deploymentId}", Action: rbac.ActionModelWrite, Handler: s.handleUpdateDeploymentWithPTU},
 		{Method: http.MethodDelete, Path: "/admin/v1/deployments/{deploymentId}", Action: rbac.ActionModelWrite, Handler: s.handleDeleteDeployment},
+		{Method: http.MethodPost, Path: "/admin/v1/deployments/{deploymentId}/lifecycle", Action: rbac.ActionModelWrite, Handler: s.handleDeploymentLifecycle},
+		// TP-IMP-0064: BlindBroker account discovery (FEAT-019).
+		{Method: http.MethodPost, Path: "/admin/v1/connections/{connectionId}/discover-models", Action: rbac.ActionConnectionWrite, Handler: s.handleDiscoverConnectionModels},
+		{Method: http.MethodGet, Path: "/admin/v1/connections/{connectionId}/discovered-models", Action: rbac.ActionConnectionRead, Handler: s.handleListDiscoveredModels},
 
 		// Group G: Marketplace, Extensions & Lockfile (static paths before {installationId})
 		{Method: http.MethodGet, Path: "/admin/v1/marketplace/catalog", Action: rbac.ActionExtensionRead, Handler: s.handleListMarketplaceCatalog},
