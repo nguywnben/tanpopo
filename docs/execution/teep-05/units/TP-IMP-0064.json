@@ -75,6 +75,15 @@
       ],
       "approved_by": "Tech Lead",
       "reason": "regenerated embedded OpenAPI bundle for the updated admin contract"
+    },
+    {
+      "unit_id": "TP-IMP-0064",
+      "paths": [
+        "web/console/src/api/generated.ts",
+        "web/console/src/api/operation-policy.generated.ts"
+      ],
+      "approved_by": "Tech Lead",
+      "reason": "regenerated TypeScript API types and operation policy from the updated admin contract"
     }
   ],
   "migration_refinements": [],
