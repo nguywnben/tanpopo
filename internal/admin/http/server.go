@@ -117,20 +117,23 @@ type rawDBProvider interface {
 
 // ServerConfig configures the Control Plane Admin HTTP server fail-closed.
 type ServerConfig struct {
-	Store                    port.Store
-	DB                       *sql.DB
-	Bootstrap                *bootstrap.Manager
-	Auth                     *auth.LocalService
-	OIDC                     *oidc.Provider
-	FourEyes                 *foureyes.Service
-	VKeys                    *vkey.Service
-	Vault                    *vault.Store
-	Witness                  *tombstone.Verifier
-	WitnessSigner            *tombstone.Signer
-	Ledgers                  *ledger.Service
-	Snapshots                *snapshot.Manager
-	KillSwitch               *killswitch.Registry
-	Catalog                  *catalog.Repository
+	Store         port.Store
+	DB            *sql.DB
+	Bootstrap     *bootstrap.Manager
+	Auth          *auth.LocalService
+	OIDC          *oidc.Provider
+	FourEyes      *foureyes.Service
+	VKeys         *vkey.Service
+	Vault         *vault.Store
+	Witness       *tombstone.Verifier
+	WitnessSigner *tombstone.Signer
+	Ledgers       *ledger.Service
+	Snapshots     *snapshot.Manager
+	KillSwitch    *killswitch.Registry
+	Catalog       *catalog.Repository
+	// PackPublicKeys holds trusted .tpmpack Ed25519 verification keys
+	// for the default-constructed catalog repository (TP-IMP-0063).
+	PackPublicKeys           map[string]ed25519.PublicKey
 	Installer                *installer.LifecycleService
 	Policies                 *policyengine.Store
 	RouteResolver            *resolver.Resolver
@@ -413,6 +416,7 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 			Snapshots:                 cfg.Snapshots,
 			AllowDetachedControlPlane: cfg.Snapshots == nil,
 			Audit:                     auditSink,
+			PackPublicKeys:            cfg.PackPublicKeys,
 		})
 		if cerr != nil {
 			return nil, fmt.Errorf("%w: initialize catalog repository: %w", ErrInvalidServerConfig, cerr)
@@ -746,6 +750,18 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		{Method: http.MethodPost, Path: "/admin/v1/webhooks", Action: rbac.ActionWebhookWrite, Handler: s.handleCreateWebhook},
 		{Method: http.MethodPatch, Path: "/admin/v1/webhooks/{subscriptionId}", Action: rbac.ActionWebhookWrite, Handler: s.handleUpdateWebhook},
 		{Method: http.MethodDelete, Path: "/admin/v1/webhooks/{subscriptionId}", Action: rbac.ActionWebhookWrite, Handler: s.handleDeleteWebhook},
+
+		// Group F2: Rate Cards v3, signed packs & price quarantine (TP-IMP-0063, DOM-03).
+		{Method: http.MethodGet, Path: "/admin/v1/rate-cards", Action: rbac.ActionModelRead, Handler: s.handleListRateCardVersions},
+		{Method: http.MethodPost, Path: "/admin/v1/rate-cards", Action: rbac.ActionModelWrite, Handler: s.handleCreateRateCardOverride},
+		{Method: http.MethodGet, Path: "/admin/v1/rate-cards/{rateCardId}", Action: rbac.ActionModelRead, Handler: s.handleGetRateCardVersion},
+		{Method: http.MethodPatch, Path: "/admin/v1/rate-cards/{rateCardId}", Action: rbac.ActionModelWrite, Handler: s.handlePatchRateCardOverride},
+		{Method: http.MethodDelete, Path: "/admin/v1/rate-cards/{rateCardId}", Action: rbac.ActionModelWrite, Handler: s.handleDeleteRateCardOverride},
+		{Method: http.MethodGet, Path: "/admin/v1/model-packs", Action: rbac.ActionModelRead, Handler: s.handleListModelPacks},
+		{Method: http.MethodPost, Path: "/admin/v1/model-packs", Action: rbac.ActionModelWrite, Handler: s.handleImportModelPack},
+		{Method: http.MethodGet, Path: "/admin/v1/model-packs/{packId}", Action: rbac.ActionModelRead, Handler: s.handleGetModelPack},
+		{Method: http.MethodGet, Path: "/admin/v1/price-quarantines", Action: rbac.ActionModelRead, Handler: s.handleListPriceQuarantines},
+		{Method: http.MethodPost, Path: "/admin/v1/price-quarantines/{quarantineId}/decide", Action: rbac.ActionModelWrite, Handler: s.handleDecidePriceQuarantine},
 
 		// Group K: Approvals, Audit Log, Hash-Chain Verification, Kill Switch & Blast Radius
 		{Method: http.MethodGet, Path: "/admin/v1/approvals", Action: rbac.ActionApprovalRead, Handler: s.handleListApprovals},

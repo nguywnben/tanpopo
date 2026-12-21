@@ -71,8 +71,8 @@ func TestIDGenAllCanonicalPrefixesAndRoundTrip(t *testing.T) {
 	t.Parallel()
 
 	prefixes := AllPrefixes()
-	if len(prefixes) != 36 {
-		t.Fatalf("expected 36 canonical prefixes (27 RC9 + 8 SCEN-E extension + ptu TP-IMP-0062), got %d", len(prefixes))
+	if len(prefixes) != 41 {
+		t.Fatalf("expected 41 canonical prefixes (27 RC9 + 8 SCEN-E extension + ptu TP-IMP-0062 + rcv/rct/mpk/prq/ntf TP-IMP-0063), got %d", len(prefixes))
 	}
 
 	fixedTime := time.Date(2026, 11, 14, 18, 0, 0, 123000000, time.UTC)

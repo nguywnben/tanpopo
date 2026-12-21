@@ -348,6 +348,46 @@ export const operationPolicy = {
     "csrf": true,
     "ifMatch": true
   },
+  "GET /admin/v1/rate-cards": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "POST /admin/v1/rate-cards": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "GET /admin/v1/rate-cards/{rateCardId}": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "PATCH /admin/v1/rate-cards/{rateCardId}": {
+    "csrf": true,
+    "ifMatch": true
+  },
+  "DELETE /admin/v1/rate-cards/{rateCardId}": {
+    "csrf": true,
+    "ifMatch": true
+  },
+  "GET /admin/v1/model-packs": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "POST /admin/v1/model-packs": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "GET /admin/v1/model-packs/{packId}": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "GET /admin/v1/price-quarantines": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "POST /admin/v1/price-quarantines/{quarantineId}/decide": {
+    "csrf": true,
+    "ifMatch": true
+  },
   "GET /admin/v1/marketplace/catalog": {
     "csrf": false,
     "ifMatch": false

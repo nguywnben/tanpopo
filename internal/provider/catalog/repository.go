@@ -10,6 +10,7 @@ package catalog
 
 import (
 	"context"
+	"crypto/ed25519"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -139,7 +140,11 @@ type Config struct {
 	Snapshots         *snapshot.Manager
 	SnapshotRefresher SnapshotRefresher
 	// Keyring is the same trusted key configuration used by the extension installer.
-	Keyring                   installer.TrustedKeyring
+	Keyring installer.TrustedKeyring
+	// PackPublicKeys holds trusted .tpmpack Ed25519 verification keys
+	// by key_id (TP-IMP-0063 / FEAT-018). Empty means pack import
+	// fails closed until keys are provisioned.
+	PackPublicKeys            map[string]ed25519.PublicKey
 	AllowDetachedControlPlane bool
 	Audit                     port.AuditSink
 }
@@ -154,6 +159,7 @@ type Repository struct {
 	snapSync  SnapshotRefresher
 	keyring   installer.TrustedKeyring
 	audit     port.TxAuditSink
+	packKeys  map[string]ed25519.PublicKey
 }
 
 // NewRepository validates dependencies and constructs a catalog Repository.
@@ -179,7 +185,7 @@ func NewRepository(cfg Config) (*Repository, error) {
 	if nowFn == nil {
 		nowFn = func() int64 { return time.Now().UnixMilli() }
 	}
-	return &Repository{
+	repo := &Repository{
 		db:        cfg.DB,
 		dialect:   port.DetectDialect(context.Background(), cfg.DB),
 		nowMs:     nowFn,
@@ -187,7 +193,11 @@ func NewRepository(cfg Config) (*Repository, error) {
 		snapSync:  syncer,
 		keyring:   cfg.Keyring,
 		audit:     txAudit,
-	}, nil
+	}
+	if err := repo.SetPackPublicKeys(cfg.PackPublicKeys); err != nil {
+		return nil, err
+	}
+	return repo, nil
 }
 
 // ProviderAdapter represents row data for provider_adapters.
