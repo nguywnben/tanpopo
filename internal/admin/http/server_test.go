@@ -65,6 +65,67 @@ func newAdminTestHarness(t *testing.T) *adminTestHarness {
 	return newAdminTestHarnessKeyed(t, nil)
 }
 
+// adminTemplateDB builds the fully migrated SQLite template once per test
+// process (PAND-172). Every harness previously opened a fresh database, so
+// sqlite.Open re-applied the full migration chain per test: under -race a
+// single cold open+migrate measured 49.3s locally
+// (TestSQLiteOpenWALPragmasMigrationAndChangelogAC1 logs the same quantity
+// in internal/storage/sqlite), against 1.6s non-race for the same admin
+// test. Across 142 tests that cumulative DDL cost pushed this package to
+// 2456s on the PR #74 head and past the 60m go-test timeout on the
+// develop push of 788d2d92 (run 50719510226). The template is
+// checkpoint-truncated and closed before any copy; each harness copies
+// the main file and still Opens with its own Config, so
+// migration-ledger/checksum verification runs per test. This mirrors
+// ingressTemplateDB in internal/ingress/http/server_test.go.
+var (
+	adminTemplateOnce sync.Once
+	adminTemplatePath string
+	adminTemplateErr  error
+)
+
+func adminTemplateDB() (string, error) {
+	adminTemplateOnce.Do(func() {
+		dir, err := os.MkdirTemp("", "tanpopo-admin-template-")
+		if err != nil {
+			adminTemplateErr = err
+			return
+		}
+		path := filepath.Join(dir, "admin.db")
+		st, err := sqlite.Open(context.Background(), sqlite.Config{DBPath: path})
+		if err != nil {
+			adminTemplateErr = err
+			return
+		}
+		if _, cpErr := st.RawDB().ExecContext(context.Background(), "PRAGMA wal_checkpoint(TRUNCATE)"); cpErr != nil {
+			adminTemplateErr = cpErr
+			_ = st.Close()
+			return
+		}
+		if closeErr := st.Close(); closeErr != nil {
+			adminTemplateErr = closeErr
+			return
+		}
+		adminTemplatePath = path
+	})
+	return adminTemplatePath, adminTemplateErr
+}
+
+func copyAdminTemplateDB(t *testing.T, dst string) {
+	t.Helper()
+	templatePath, terr := adminTemplateDB()
+	if terr != nil {
+		t.Fatalf("admin template DB: %v", terr)
+	}
+	rawTemplate, err := os.ReadFile(templatePath)
+	if err != nil {
+		t.Fatalf("read admin template DB: %v", err)
+	}
+	if err := os.WriteFile(dst, rawTemplate, 0o600); err != nil {
+		t.Fatalf("copy admin template DB: %v", err)
+	}
+}
+
 // newAdminTestHarnessKeyed is newAdminTestHarness with an optional login
 // HMAC key (enables MFA sealing + O(1) login directory paths in tests).
 func newAdminTestHarnessKeyed(t *testing.T, loginHMACKey []byte) *adminTestHarness {
@@ -73,6 +134,8 @@ func newAdminTestHarnessKeyed(t *testing.T, loginHMACKey []byte) *adminTestHarne
 	dir := t.TempDir()
 	fk := clock.NewFakeClock(clock.DefaultFakeStart())
 	nowFn := func() int64 { return fk.Now().UTC().UnixMilli() }
+
+	copyAdminTemplateDB(t, filepath.Join(dir, "admin.db"))
 
 	st, err := sqlite.Open(ctx, sqlite.Config{
 		DBPath: filepath.Join(dir, "admin.db"),
