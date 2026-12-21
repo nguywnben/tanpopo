@@ -490,6 +490,66 @@
       "blocking_findings_remaining": 0
     },
     {
+      "review_id": "REV-CI172-AMEND-CR",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "verdict": "APPROVE",
+      "reviewed_sha": "63b9124dceddd0f0acd93da2a3b9e2472a8ebafb",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-172",
+      "multica_comment_id": "01a29753-901d-7642-a4da-de52961302e3",
+      "verdict_sha256": "2048a3c1ab2c1db5ff73119601d93bdf6ceb15926fcdb0b78ea2cd18c682d3ec",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-CI172-AMEND-SA",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "verdict": "APPROVE",
+      "reviewed_sha": "63b9124dceddd0f0acd93da2a3b9e2472a8ebafb",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-172",
+      "multica_comment_id": "01a29750-6713-7cba-a8a6-b0154f86f02c",
+      "verdict_sha256": "616c8b3820aca7b3dc9c0450624fbe29249de1c385455a389dba1e364d9cfd80",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-CI172B-AMEND-CR",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "verdict": "APPROVE",
+      "reviewed_sha": "50dec73fe24aba9c75cbad07587f291c68b84239",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-172",
+      "multica_comment_id": "01a29768-0150-7518-8202-a6ddf1a80f29",
+      "verdict_sha256": "5f3b25cf52c7d5d50f42f682d798f263d28fcba6aa1d996ddc735e15fa1e3d8f",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-CI172B-AMEND-SA",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "verdict": "APPROVE",
+      "reviewed_sha": "50dec73fe24aba9c75cbad07587f291c68b84239",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-172",
+      "multica_comment_id": "01a29766-56a6-7501-b60e-55f49e35f45e",
+      "verdict_sha256": "26ab5010ca6e37f89ed4571e03a44cb3980ae7bce854cc35ed5583a17a5802e7",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
       "review_id": "REV-TPIMP0063-AMEND-CR",
       "scope": "VALIDATOR_AMENDMENT",
       "unit_id": null,
@@ -678,18 +738,32 @@
       "reason": "DEC-106 Stage 2 timeout raise (PAND-170, Tech Lead ruling 01a2948d-bb91-7966-a7dd-4e685e8da0c3 re-sequencing ahead of TP-IMP-0062 after PR #72 run 50628902689 Stage 2 cancelled at 90m16s with no test failure; successful Stage 2 range 73-85m). aa2ee71c raises only the Stage 2 job timeout-minutes 90->150 in ci.yml (1 insertion/1 deletion); all six required check names byte-identical, zero tests skipped/altered, coverage floors 90.0/85.0, fetch-depth: 0, pinned actions and permissions unchanged. No validator source or _ci_checks pin affected (local --allow-in-flight 0 pre-commit; sole post-commit finding UNATTRIBUTED-COMMIT aa2ee71c resolved by this record). Dual-approved by Code Reviewer APPROVE 01a29497-5304-7dfd-911e-f4e8c3596ecf and Security Auditor APPROVE 01a29490-1314-7e42-be07-ab576a09fcfa bound to aa2ee71c. Terminal 6/6 on the final recorded head is the merge gate; green on the develop push after merge is acceptance proof. PR #72 then advances onto the new develop under the 150m cap."
     },
     {
-      "amendment_id": "TPIMP0063-MERGECONFLICT-SLICERANGE",
-      "commit_sha": "667a7d43f573f0b4d68d37b96c080ab1d0170846",
-      "code_reviewer_review_id": "REV-TPIMP0063-AMEND-CR",
-      "security_auditor_review_id": "REV-TPIMP0063-AMEND-SA",
-      "reason": "TP-IMP-0063 slice-range attribution for merge conflicts (PAND-101, Tech Lead ruling 01a2966c-26eb-7f1c-bbc9-2e9e82205219): historical merge dba0e90d (union-resolved under amendment b42dbae1) was charged to every later in-flight slice because the merge-conflict attribution loop was not scoped to the slice range. 667a7d43 adds one guard: in the per-unit conflict loop, skip a merge when the unit has a valid 40-hex starting_checkpoint_sha and the merge is an ancestor of (or equal to) that SHA; post-start merges are checked exactly as before, units without a starting checkpoint unchanged, no assertion loosened and global _audit_merges coverage unchanged. Fixtures cover pre-start (no finding, still charged to the earlier-starting unit), post-start (still fails) and the boundary (merge equal to start). Full suites 53 passed at the amendment SHA; real-tree differential shows the dba0e90d misattribution gone with only the 4 designed pre-record findings for 667a7d43 itself. Dual-approved: Security Auditor APPROVE 01a2969b-fcfb-77ec-9c29-57eafb861609 and Code Reviewer APPROVE 01a2969d-75a7-770d-8eba-ef8c50ad62f0, both bound to 667a7d43, amendment limb only. This record commit touches program-checkpoints.json only."
-    },
-    {
       "amendment_id": "WIF-TEST-FROZEN-CLOCK-PAND171",
       "commit_sha": "9393095a90200e243c585c28fc121365cf475e07",
       "code_reviewer_review_id": "REV-CI171-AMEND-CR",
       "security_auditor_review_id": "REV-CI171-AMEND-SA",
       "reason": "WIF test frozen-clock fix (PAND-171, from develop-push run 50673851692 on 7dca5458: sole failure TestWIFExchangeHappyPathAndSWR 67.38s, wif: invalid_workload_token: no trust policy accepted the workload token; same test passed PR #73 head 04cea29e at 47.55s race). Mechanism: setupWIF froze the service clock and SQLite NowMs at the setup instant while the test minted nbf from a fresh wall clock minus 1m, so setup over 60s under -race put nbf after the frozen Now and tryExchangeForPolicy rejected at exchange.go:390. 9393095a is test-only (internal/iam/wif/wif_test.go +9/-6): setupWIF returns the frozen instant and TestWIFExchangeHappyPathAndSWR and TestWIFRejects mint exp/nbf from it; TestWIFJWKSStaleWindow audited already correct (mutable cur clock drives service Now and minting together). No production code, validation tolerance, or test assertion changes; exchange.go, policy.go, and wif.go have a zero-line diff. Local evidence on 9393095a: go test -race ./internal/iam/wif/ PASS (156.482s), happy-path -race -count=3 3/3 PASS (47.89s, 45.26s, 46.63s), --allow-in-flight validator 0 findings pre-commit; sole post-commit finding UNATTRIBUTED-COMMIT 9393095a resolved by this record (implementation-head PR #74 run 50693254440: Stage 0 PASS, Stage 1 windows PASS, release dry run PASS, all Stage 2 PG batches plus integration suite and perf harness PASS, failure only at Step D strict validator UNATTRIBUTED-COMMIT; reproduced locally with validator suites 44 tests OK). Dual-approved by Code Reviewer APPROVE 01a295bd-4ade-7e30-84bc-f654bc7cd223 and Security Auditor APPROVE 01a295bd-54c6-77cd-a245-258653e455e2 bound to 9393095a. Terminal 6/6 on the final recorded head is the merge gate; green on the develop push after merge is acceptance proof and unblocks PAND-170 close-out."
+    },
+    {
+      "amendment_id": "ADMIN-TEMPLATE-DB-TP0016-FIRSTBYTE-PAND172",
+      "commit_sha": "63b9124dceddd0f0acd93da2a3b9e2472a8ebafb",
+      "code_reviewer_review_id": "REV-CI172-AMEND-CR",
+      "security_auditor_review_id": "REV-CI172-AMEND-SA",
+      "reason": "Batch 4/4 Stage 1 fix (PAND-172, from develop-push run 50719510226 on 788d2d92: only Stage 1 ubuntu red, Batch 4/4 step): (1) internal/admin/http panic test timed out after 1h0m0s at 3600.192s with running tests at only 1m12s/51s - structural duration, not a hang or product bug. Each harness construction re-applied the full SQLite migration chain on a fresh database: single cold sqlite.Open+migrate measured 49.27s under -race locally vs 1.61s non-race for the same admin test (race 49.91s). Cumulative ubuntu -race package durations: 2455.941s on PR #74 final recorded head 3d97f50b (pre-TP-IMP-0062, 127 test funcs), 2699.159s macOS race with TP-IMP-0062 (142 funcs), >3600s on the slower ubuntu develop runner (~1.4-1.6x slower across race packages). 63b9124d mirrors the proven ingressTemplateDB pattern (internal/ingress/http/server_test.go): migrated template built once per test process, wal_checkpoint(TRUNCATE) + Close before any copy, per-harness byte copy (0600 in own TempDir) and sqlite.Open with own Config so migration-ledger/checksum verification still runs per test (migrate.ApplyWithOptions, internal/storage/migrate/migrate.go). Applied to newAdminTestHarnessKeyed and newPart2TestHarness. (2) TestTP0016_AC1_20MiBMultimodalThrough16MiBWasmSandbox FAIL 69.75s expected 200 object=response got 504 upstream_timeout - test fragility, not a product bug: same code passed 36.80s on PR #74 head ubuntu race (32.13s macOS); the test deployment had copied FirstByteTimeoutMs=5000 from small-payload tests while AC-1 uploads 20 MiB to the fake upstream, and under -race Batch 4/4 sibling contention on the slower develop runner upload+fake-read exceeded 5s first byte (broker correctly enforced via context.DeadlineExceeded -> 504 in writeBrokerOrEgressError). 63b9124d aligns the fixture to the catalog/product default 30000 (internal/provider/catalog/repository.go timeout defaults; server DefaultFirstByteTimeout 30s); AC-1 assertions unchanged, dedicated timeout-enforcement tests untouched. Test-only diff (+77/-2, 3 _test.go files); zero production lines, zero CI changes (six required check names byte-identical, no -timeout raise, no skipped/weakened tests, coverage floors untouched). Local evidence on 63b9124d (TANPOPO_TEST_HERMETIC=1, -race -short): targeted admin set PASS package 90.932s (template paid once), TestCT36PublicMCPWebhookAdminApprovalAndExactReplay PASS 59.87s, TP0016 PASS 96.24s, full internal/admin/http PASS 311.987s; CR independently observed targeted admin PASS 102.208s and TP0016 PASS 90.42s, SA observed non-race targeted PASSes and clean go vet. Validator --allow-in-flight 0 findings pre-commit; sole post-commit finding UNATTRIBUTED-COMMIT 63b9124d resolved by this record. Dual-approved by Code Reviewer APPROVE 01a29753-901d-7642-a4da-de52961302e3 and Security Auditor APPROVE 01a29750-6713-7cba-a8a6-b0154f86f02c bound to 63b9124d. Terminal 6/6 on the final recorded head is the merge gate; green on the develop push after merge is acceptance proof and unblocks PAND-170 close-out."
+    },
+    {
+      "amendment_id": "WASM-CALLTIMEOUT-PAND172",
+      "commit_sha": "50dec73fe24aba9c75cbad07587f291c68b84239",
+      "code_reviewer_review_id": "REV-CI172B-AMEND-CR",
+      "security_auditor_review_id": "REV-CI172B-AMEND-SA",
+      "reason": "Wasm security-audit CallTimeout fix-forward (PAND-172 third disposition, from PR #76 run 50745436875 on recorded head 93bface3: Stage 1 macOS failed in whole-tree non-race prelude, TestWasmSecurityAuditAndPassiveDataHardening FAIL 0.14s at wasm_test.go:3372, EvaluateGuardrail expected success on empty AllowedHosts got extension_execution_fault (502, timeout) wasm pool watchdog timeout exceeded; sole --- FAIL in that job). Disposition: load-sensitive test fragility, not a product bug and not caused by the original PAND-172 diff (zero lines in internal/extension/wasm; same test passed 4x on develop push 50719510226 ubuntu prelude 0.11s / ubuntu race 1.07s / macOS prelude 0.05s / macOS race 0.41s and 5/5 locally non-race pre-fix). Mechanism: the five success-path runtimes in TestWasmSecurityAuditAndPassiveDataHardening set no CallTimeout, inheriting DefaultCallTimeout=50ms (internal/extension/wasm/runtime.go); under whole-tree parallel prelude contention the watchdog correctly tripped. The test asserts guardrail/oversize/passive-segment semantics, not watchdog enforcement (dedicated TestWasmNEG1WatchdogOOMAndQuarantine and TestWasmTimeoutUpperBoundsFailClosed set explicit small timeouts, untouched). 50dec73f is test-only (+9/-0, internal/extension/wasm/wasm_test.go): CallTimeout=5s (MaxAllowedCallTimeout) on oversizeRT, staticRT, httpSliceAllow, canEmptyHTTP, passiveRT; validation-failure configs unchanged; assertions byte-unchanged; zero production lines (DefaultCallTimeout/MaxAllowedCallTimeout and fail-closed validation untouched). Local evidence on 50dec73f (TANPOPO_TEST_HERMETIC=1): failing test -count=5 non-race 5/5 PASS (0.03-0.11s), -race -count=2 PASS (0.40s/0.24s); dedicated watchdog tests -race PASS (NEG1 46.98s, TimeoutUpperBounds 0.01s). CR independently observed vet clean, -count=3 PASS, NEG1 -race PASS 67.34s; SA observed vet clean, -count=3 PASS, TimeoutUpperBounds PASS. Validator --allow-in-flight sole post-commit finding UNATTRIBUTED-COMMIT 50dec73f resolved by this append-only record (the ADMIN-TEMPLATE-DB-TP0016-FIRSTBYTE-PAND172 amendment for 63b9124d remains intact). Dual-approved by Code Reviewer APPROVE 01a29768-0150-7518-8202-a6ddf1a80f29 and Security Auditor APPROVE 01a29766-56a6-7501-b60e-55f49e35f45e bound to 50dec73f (superseding the 63b9124d approvals for merge-gate purposes). Terminal 6/6 on the final recorded head is the merge gate; green on the develop push after merge is acceptance proof and unblocks PAND-170 close-out."
+    },
+    {
+      "amendment_id": "TPIMP0063-MERGECONFLICT-SLICERANGE",
+      "commit_sha": "667a7d43f573f0b4d68d37b96c080ab1d0170846",
+      "code_reviewer_review_id": "REV-TPIMP0063-AMEND-CR",
+      "security_auditor_review_id": "REV-TPIMP0063-AMEND-SA",
+      "reason": "TP-IMP-0063 slice-range attribution for merge conflicts (PAND-101, Tech Lead ruling 01a2966c-26eb-7f1c-bbc9-2e9e82205219): historical merge dba0e90d (union-resolved under amendment b42dbae1) was charged to every later in-flight slice because the merge-conflict attribution loop was not scoped to the slice range. 667a7d43 adds one guard: in the per-unit conflict loop, skip a merge when the unit has a valid 40-hex starting_checkpoint_sha and the merge is an ancestor of (or equal to) that SHA; post-start merges are checked exactly as before, units without a starting checkpoint unchanged, no assertion loosened and global _audit_merges coverage unchanged. Fixtures cover pre-start (no finding, still charged to the earlier-starting unit), post-start (still fails) and the boundary (merge equal to start). Full suites 53 passed at the amendment SHA; real-tree differential shows the dba0e90d misattribution gone with only the 4 designed pre-record findings for 667a7d43 itself. Dual-approved: Security Auditor APPROVE 01a2969b-fcfb-77ec-9c29-57eafb861609 and Code Reviewer APPROVE 01a2969d-75a7-770d-8eba-ef8c50ad62f0, both bound to 667a7d43, amendment limb only. This record commit touches program-checkpoints.json only."
     },
     {
       "amendment_id": "TPIMP0064-SANCTIONED-ADMIN-OPS",

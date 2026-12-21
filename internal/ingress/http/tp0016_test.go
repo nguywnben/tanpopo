@@ -545,8 +545,18 @@ permissions:
 		UpstreamModelName:  "acme-gpt-upstream",
 		AssuranceLevel:     catalog.AssuranceVerified,
 		State:              catalog.DeployStateActiveHealthy,
-		ConnectTimeoutMs:   5000,
-		FirstByteTimeoutMs: 5000,
+		ConnectTimeoutMs: 5000,
+		// FirstByteTimeoutMs deliberately matches the catalog/product
+		// default (30000, repository.go) instead of the 5000 used by
+		// small-payload tests: this AC uploads a 20 MiB attachment to
+		// the fake upstream, and under -race sibling-package load on
+		// the develop push of 788d2d92 (run 50719510226) the upload +
+		// fake read pushed first byte past 5s, surfacing a spurious
+		// 504 upstream_timeout (the same code passed at 36.80s on the
+		// PR #74 head). Timeout enforcement itself is covered by
+		// dedicated small-payload tests; AC-1 asserts the sandbox
+		// payload path, not a 5s deadline.
+		FirstByteTimeoutMs: 30000,
 		IdleChunkTimeoutMs: 5000,
 	}); err != nil {
 		t.Fatal(err)
