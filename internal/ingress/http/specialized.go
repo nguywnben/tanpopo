@@ -710,7 +710,7 @@ func (s *Server) executeStreamingSpecializedAttempt(
 			}
 			return failover.AttemptResult{
 				Succeeded: false, StreamStarted: true, Retryable: false,
-				Outcome: classifyMidStreamPumpOutcome(clientCtx, streamCtx, pumpRes, pumpErr),
+				Outcome:    classifyMidStreamPumpOutcome(clientCtx, streamCtx, pumpRes, pumpErr),
 				HTTPStatus: upStream.StatusCode,
 			}
 		}
