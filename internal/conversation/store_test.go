@@ -304,3 +304,40 @@ func conversationTemplateDB() (string, error) {
 	})
 	return conversationTemplatePath, conversationTemplateErr
 }
+
+// DEV-B pins: canonical ProjectRecordAAD with conv_item recordID
+// "<thread_id>:<turn_seq>"; malformed shapes and cross-project
+// unseal must fail.
+func TestConvItemAADShapeAndCrossProjectUnsealFails(t *testing.T) {
+	env := newStoreTestEnv(t)
+	ctx := context.Background()
+	nonce, ct, err := env.vault.SealProjectBlob(ctx, env.orgID, env.projID, vault.RecordKindConvItem, "cnv_threadx:1", []byte("payload-0067"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pt, err := env.vault.UnsealProjectBlob(ctx, env.orgID, env.projID, vault.RecordKindConvItem, "cnv_threadx:1", nonce, ct)
+	if err != nil || string(pt) != "payload-0067" {
+		t.Fatalf("round-trip failed: pt=%q err=%v", pt, err)
+	}
+	clear(pt)
+	for _, bad := range []string{"cnv_threadx", "cnv_threadx:1:2", "cnv_threadx:ab", ":1", "cnv_threadx:"} {
+		if _, _, err := env.vault.SealProjectBlob(ctx, env.orgID, env.projID, vault.RecordKindConvItem, bad, []byte("x")); err == nil {
+			t.Fatalf("recordID %q must be rejected", bad)
+		}
+	}
+	// Other kinds keep the colon-free rule.
+	if _, _, err := env.vault.SealProjectBlob(ctx, env.orgID, env.projID, vault.RecordKindCacheEntry, "cnv_threadx:1", []byte("x")); err == nil {
+		t.Fatal("cache_entry recordID with colon must still be rejected")
+	}
+	// Cross-project unseal fails (AAD binds org+project).
+	projB, err := env.sqlite.Tenancy().CreateProject(ctx, env.orgID, port.CreateProjectParams{Slug: "conv-proj-b", DisplayName: "Conv Proj B"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.vault.EnsureProjectDEK(ctx, env.orgID, projB.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.vault.UnsealProjectBlob(ctx, env.orgID, projB.ID, vault.RecordKindConvItem, "cnv_threadx:1", nonce, ct); err == nil {
+		t.Fatal("cross-project unseal must fail")
+	}
+}

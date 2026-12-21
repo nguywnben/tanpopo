@@ -96,6 +96,37 @@ func TestTPIMP0067StatelessRejectsPreviousResponseID(t *testing.T) {
 	}
 }
 
+// DEV-A precedence pin: thread attach evaluates before background,
+// so combined triggers deterministically return stateful_thread_disabled.
+func TestTPIMP0067CombinedTriggerPrecedence(t *testing.T) {
+	h := setupIngressHarness(t, 0)
+	h.fake.ResetRequests()
+	body := []byte(`{"model":"acme/chat-1","input":"hello","previous_response_id":"tpr_abc","background":true}`)
+	resp := doIngressReq(t, h, http.MethodPost, "/v1/responses", h.vkeyRaw, body, nil)
+	code, _, respBody := readJSONResp(t, resp)
+	if code != http.StatusBadRequest || errorCode(t, respBody) != "stateful_thread_disabled" {
+		t.Fatalf("combined trigger: expected 400 stateful_thread_disabled, got %d body=%v", code, respBody)
+	}
+	if got := len(h.fake.Requests()); got != 0 {
+		t.Fatalf("combined reject must make 0 upstream calls, got %d", got)
+	}
+}
+
+// DEV-F fail-closed pin: wired store + stateless project rejects
+// conversation creation pre-dispatch with stateful_thread_disabled.
+func TestTPIMP0067StatelessCreateConversationRejected(t *testing.T) {
+	h := setupIngressHarness(t, 0)
+	ts, _ := tpimp0067Server(t, h)
+	h.fake.ResetRequests()
+	code, body := tpimp0067Do(t, h, ts.URL, "/v1/conversations", h.vkeyRaw, []byte(`{}`))
+	if code != http.StatusBadRequest || errorCode(t, body) != "stateful_thread_disabled" {
+		t.Fatalf("stateless create: expected 400 stateful_thread_disabled, got %d body=%v", code, body)
+	}
+	if got := len(h.fake.Requests()); got != 0 {
+		t.Fatalf("stateless create must make 0 upstream calls, got %d", got)
+	}
+}
+
 // background:true under STATELESS_DEFAULT is the canonical
 // stateful_mode_disabled condition.
 func TestTPIMP0067StatelessBackgroundModeDisabled(t *testing.T) {

@@ -139,10 +139,35 @@ func TestTPIMP0067UpwardSyncTranslatesResponsesJSON(t *testing.T) {
 }
 
 func TestTPIMP0067UpwardGatingAndBodyBuild(t *testing.T) {
-	target := &snapshot.ResolvedTarget{Deployment: &snapshot.ModelDeploymentView{
-		UpstreamModelName:   "gpt-up",
-		CapabilityOverrides: map[string]string{"requires_responses_for_reasoning_tools": "VERIFIED"},
-	}}
+	// DEV-D pins (Tech Lead ruling, superseding exact-"true" rule):
+	// override-present enables, base-present enables, absent disables,
+	// differently-named key does not enable.
+	mkTarget := func(overrides, base map[string]string) *snapshot.ResolvedTarget {
+		return &snapshot.ResolvedTarget{
+			Deployment: &snapshot.ModelDeploymentView{
+				UpstreamModelName:   "gpt-up",
+				CapabilityOverrides: overrides,
+			},
+			LogicalModel: &snapshot.LogicalModelView{BaseCapabilities: base},
+		}
+	}
+	if !deploymentRequiresResponses(mkTarget(map[string]string{"requires_responses_for_reasoning_tools": "VERIFIED"}, nil)) {
+		t.Fatal("deployment override present must enable upward adaptation")
+	}
+	if !deploymentRequiresResponses(mkTarget(nil, map[string]string{"requires_responses_for_reasoning_tools": "TESTED"})) {
+		t.Fatal("logical-model base present (no override) must enable upward adaptation")
+	}
+	if deploymentRequiresResponses(mkTarget(nil, nil)) {
+		t.Fatal("flag absent in both maps must disable upward adaptation")
+	}
+	if deploymentRequiresResponses(mkTarget(map[string]string{"requires_responses_for_reasoning_tools_typo": "VERIFIED"}, nil)) {
+		t.Fatal("differently-named key must not enable upward adaptation")
+	}
+	if deploymentRequiresResponses(mkTarget(map[string]string{"tool_calling": "VERIFIED"}, nil)) {
+		t.Fatal("unrelated capability key must not enable upward adaptation")
+	}
+
+	target := mkTarget(map[string]string{"requires_responses_for_reasoning_tools": "VERIFIED"}, nil)
 	req := &chatCompletionIngressRequest{ReasoningEffort: "high", Tools: []any{map[string]any{"type": "function"}}}
 	if !chatRequestNeedsUpwardAdaptation(req, target) {
 		t.Fatal("tools+high reasoning on flagged deployment must adapt upward")

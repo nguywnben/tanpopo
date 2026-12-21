@@ -165,7 +165,9 @@ func mintID(prefix string) (string, error) {
 }
 
 func recordID(threadID string, turnSeq int64) string {
-	return fmt.Sprintf("%s-%d", threadID, turnSeq)
+	// DEV-B (Tech Lead ruling): "<thread_id>:<turn_seq>" with the
+	// sequence as a plain decimal integer and no other delimiters.
+	return fmt.Sprintf("%s:%d", threadID, turnSeq)
 }
 
 // ProjectPosture resolves the DEC-CAND-06=A posture and default thread
