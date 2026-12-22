@@ -115,6 +115,15 @@
         "internal/storage/postgres/tp0051_live_test.go",
         "tools/spikes/contract_schema_validation_test.go"
       ]
+    },
+    {
+      "unit_id": "TP-IMP-0068",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a29d66-669f-7a14-b6ba-4b7427b20c0b",
+      "reason": "Shared executeBrokerSync records TTFT EWMA sample on 2xx sync completions (QA finding 8); scope-only approval, sync-vs-streaming TTFT bias residual to strong review. Tech Lead ruling 01a29d66-669f-7a14-b6ba-4b7427b20c0b on PAND-106.",
+      "paths": [
+        "internal/ingress/http/telemetry.go"
+      ]
     }
   ],
   "migration_refinements": [
