@@ -632,6 +632,18 @@ export const operationPolicy = {
     "csrf": true,
     "ifMatch": false
   },
+  "GET /admin/v1/conversations": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "GET /admin/v1/conversations/{threadId}": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "DELETE /admin/v1/conversations/{threadId}": {
+    "csrf": true,
+    "ifMatch": true
+  },
   "GET /admin/v1/kill-switches": {
     "csrf": false,
     "ifMatch": false

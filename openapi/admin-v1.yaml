@@ -143,6 +143,36 @@ components:
         type: string
 
   schemas:
+    AdminConversationThreadResource:
+      type: object
+      required: [id, org_id, project_id, owner_vkey_id, head_turn_seq, total_tokens, encrypted_at_rest, expires_at, created_at]
+      properties:
+        id: { type: string }
+        org_id: { type: string }
+        project_id: { type: string }
+        owner_vkey_id: { type: string }
+        subject_pseudonym: { type: string }
+        head_turn_seq: { type: integer, format: int64 }
+        total_tokens: { type: integer, format: int64 }
+        encrypted_at_rest: { type: boolean, const: true }
+        expires_at: { type: string, format: date-time }
+        created_at: { type: string, format: date-time }
+
+    AdminConversationThreadListResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items: { $ref: "#/components/schemas/AdminConversationThreadResource" }
+
+    AdminConversationDeleteAck:
+      type: object
+      required: [id, deleted]
+      properties:
+        id: { type: string }
+        deleted: { type: boolean, const: true }
+
     RbacRole:
       type: string
       description: Canonical 6-role RBAC set locked in CR-04.
@@ -6448,6 +6478,100 @@ paths:
                   intact: { type: boolean }
                   checked_events_count: { type: integer }
                   first_broken_seq_no: { type: ["integer", "null"] }
+
+  /admin/v1/conversations:
+    get:
+      tags: [SecurityCenter]
+      operationId: listAdminConversations
+      summary: List Project-DEK encrypted conversation thread metadata (TP-IMP-0067)
+      parameters:
+        - name: project_id
+          in: query
+          required: false
+          schema: { type: string }
+      responses:
+        "200":
+          description: Conversation thread metadata list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminConversationThreadListResponse"
+        "401":
+          description: Missing, expired, or wrong-plane credential
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "403":
+          description: Insufficient role permission
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/conversations/{threadId}:
+    get:
+      tags: [SecurityCenter]
+      operationId: getAdminConversation
+      summary: Get Project-DEK encrypted conversation thread metadata (TP-IMP-0067)
+      parameters:
+        - name: threadId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Conversation thread metadata
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminConversationThreadResource"
+        "401":
+          description: Missing, expired, or wrong-plane credential
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "403":
+          description: Insufficient role permission
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "404":
+          description: Conversation thread not found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+    delete:
+      tags: [SecurityCenter]
+      operationId: deleteAdminConversation
+      summary: Crypto-shred Project-DEK encrypted conversation thread (TP-IMP-0067)
+      parameters:
+        - name: threadId
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/IfMatchHeader"
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      responses:
+        "200":
+          description: Conversation thread shredded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminConversationDeleteAck"
+        "401":
+          description: Missing, expired, or wrong-plane credential
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "403":
+          description: Insufficient role permission
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "404":
+          description: Conversation thread not found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
 
   /admin/v1/kill-switches:
     get:

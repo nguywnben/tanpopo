@@ -608,6 +608,66 @@
       "verdict_sha256": "35a60ee35af66d99d23733812124beb645580f9634c93bde1d06fbfcb7302642",
       "read_only_attestation": true,
       "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TPIMP0067-AMEND-CR",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "verdict": "APPROVE",
+      "reviewed_sha": "15a3bfa5c9dbc00461a262a1b35acb8601cf90d7",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-105",
+      "multica_comment_id": "01a29af4-ca3e-7445-906b-cbcae2fb712c",
+      "verdict_sha256": "5a5735b4f585e934cbca337a83650b642102fadaac8acd72c4cd5db35f4580d5",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TPIMP0067-AMEND-SA",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "verdict": "APPROVE",
+      "reviewed_sha": "15a3bfa5c9dbc00461a262a1b35acb8601cf90d7",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-105",
+      "multica_comment_id": "01a29af5-1381-7918-9686-7c4a8f07265f",
+      "verdict_sha256": "e44337bca71cfcb9be31c14c70d9051b0c71078c86d90306f95980e7d94eb551",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TPIMP0067-AMEND2-CR",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "verdict": "APPROVE",
+      "reviewed_sha": "44c0946bae503e22d40a02356a5fc1814124077d",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-105",
+      "multica_comment_id": "01a29b53-9fa1-7628-bfcd-4f43c70e6d43",
+      "verdict_sha256": "f3258b234d493aa51709ff24ad62a9a34b9d4f98e1f3b0adba312d26597aca58",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TPIMP0067-AMEND2-SA",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "verdict": "APPROVE",
+      "reviewed_sha": "44c0946bae503e22d40a02356a5fc1814124077d",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-105",
+      "multica_comment_id": "01a29b52-5884-7d55-98fd-b596c03105b5",
+      "verdict_sha256": "c5ee7f7a85957cdd2ac5f5d71619aa9fb66ed91b8391c2fc099702a1dcd4177a",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
     }
   ],
   "program_findings": [
@@ -771,6 +831,24 @@
       "code_reviewer_review_id": "REV-TPIMP0064-AMEND-CR",
       "security_auditor_review_id": "REV-TPIMP0064-AMEND-SA",
       "reason": "TP-IMP-0064 sanctioned admin operations absent from frozen target (PAND-102, Tech Lead rulings 01a2986c-06e1-7c81-8799-07e98d2247c4 and 01a2986c-1ced-7259-844c-e59c78c37ad6): DOC-02 normatively requires POST /admin/v1/deployments/bulk-onboard (BR-019-02/AC-019-01), POST /admin/v1/models/{modelId}/advise-migration (BR-022-02/AC-022-01), and POST /admin/v1/models/{modelId}/license-waivers (BR-023-01/02/AC-023-03), but the frozen admin-v1-target.yaml omits all three. b3030e0d adds SANCTIONED_ADMIN_OPS subtracted from invented only when label == \"admin\" (exact method+path triples); dataplane behavior, the RC9-deleted check, and the TP-IMP-0106 terminal equality limb are unchanged, and any other beyond-target operation still fails CONTRACT-COMPAT. Frozen target byte-identical; fixtures cover sanctioned-pass, unsanctioned-still-fails, and dataplane-boundary-still-fails. Dual-approved: Code Reviewer APPROVE 01a29887-83ec-7384-8b9a-6156f98465fe and Security Auditor APPROVE 01a29889-821f-718b-a9af-2d84d66501a9, both bound to b3030e0d, amendment limb only. Residual recorded: the sanctioned set is a known frozen-target gap inherited by TP-IMP-0106 target-parity reckoning through the same pillar; it does not satisfy the 0106 equality limb and must be reconciled before 0106 acceptance. This record commit touches program-checkpoints.json only."
+    },
+    {
+      "amendment_id": "TPIMP0067-SANCTIONED-ADMIN-OPS",
+      "commit_sha": "15a3bfa5c9dbc00461a262a1b35acb8601cf90d7",
+      "covered_commits": [
+        "f76b22f8b3c3e385cf6cfb8da68c76b2f05f1ae0"
+      ],
+      "code_reviewer_review_id": "REV-TPIMP0067-AMEND-CR",
+      "security_auditor_review_id": "REV-TPIMP0067-AMEND-SA",
+      "reason": "TP-IMP-0067 sanctioned admin operations absent from frozen target (PAND-105, Tech Lead DEV-E ruling 01a29abe-13f3-7e4a-b8d0-e9ecf38a906e): the frozen admin-v1 target omits GET /admin/v1/conversations, GET /admin/v1/conversations/{threadId}, and DELETE /admin/v1/conversations/{threadId}, which AC-130-03 requires this slice to register. f76b22f8 adds exactly those three exact method+path triples to SANCTIONED_ADMIN_OPS, subtracted from invented only when label == \"admin\"; dataplane behavior, the RC9-deleted check, and the TP-IMP-0106 terminal equality limb are unchanged, and any other beyond-target operation still fails CONTRACT-COMPAT. Frozen target byte-identical; fixtures cover sanctioned-pass, unsanctioned-still-fails, and dataplane-boundary-still-fails. Dual-approved: Code Reviewer APPROVE 01a29af4-ca3e-7445-906b-cbcae2fb712c and Security Auditor APPROVE 01a29af5-1381-7918-9686-7c4a8f07265f, both bound to 15a3bfa5, amendment limb only, with covered_commits=[f76b22f8] accounting the mid-slice validator commit inside the qualified head. Residual recorded: the sanctioned set is a known frozen-target gap inherited by TP-IMP-0106 target-parity reckoning through the same pillar; it does not satisfy the 0106 equality limb and must be reconciled before 0106 acceptance. This record commit touches program-checkpoints.json only."
+    },
+    {
+      "amendment_id": "TPIMP0067-SANCTIONED-ADMIN-OPS-TESTFIX",
+      "commit_sha": "44c0946bae503e22d40a02356a5fc1814124077d",
+      "covered_commits": [],
+      "code_reviewer_review_id": "REV-TPIMP0067-AMEND2-CR",
+      "security_auditor_review_id": "REV-TPIMP0067-AMEND2-SA",
+      "reason": "TP-IMP-0067 cycle-2 validator test-fixture correction (PAND-105): Stage 2 CI on acceptance head ea1e2839 failed test_p_contract_sanctioned_admin_ops_0067_pass with CONTRACT-COMPAT YAML parse error 'Map keys must be unique': the TP-IMP-0067 fixtures injected GET and DELETE for /admin/v1/conversations/{threadId} as separate path blocks, duplicating the paths map key, which the validator's Node yaml parser rejects (the local fallback parser masks it behind TOOLING-MISSING). 44c0946b groups same-path methods under one path key in _add_ops_to_head_yaml (identity for the distinct-path TP-IMP-0064 ops); the real openapi/admin-v1.yaml is unchanged and duplicate-key-free, SANCTIONED_ADMIN_OPS semantics are unchanged, frozen corpora stay byte-identical, and no mandatory check is weakened (the dataplane negative fixture now fails for the sanction reason, not a parse error). 44c0946b also reverts the superseded ea1e2839 acceptance shards on old qualified head 7738121a to IMPLEMENTATION_IN_PROGRESS so re-acceptance after the new qualified head is a unique transition. Dual-approved: Code Reviewer APPROVE 01a29b53-9fa1-7628-bfcd-4f43c70e6d43 and Security Auditor APPROVE 01a29b52-5884-7d55-98fd-b596c03105b5, both bound to 44c0946b, amendment limb only; this commit is the amendment commit_sha with no covered_commits. This record commit touches program-checkpoints.json only."
     }
   ]
 }

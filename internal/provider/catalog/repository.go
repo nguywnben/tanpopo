@@ -118,6 +118,11 @@ var validCapabilityFlags = map[string]struct{}{
 	"embeddings":          {},
 	"rerank":              {},
 	"custom_dimensions":   {},
+	// TP-IMP-0067 (BR-003-01): deployment metadata flagging targets
+	// that require upward adaptation of chat tools+reasoning calls to
+	// the Responses API. Presence at any assurance tier enables host
+	// adaptation (DEV-D); tier validation below is unchanged.
+	"requires_responses_for_reasoning_tools": {},
 }
 
 // Canonical catalog error sentinels.
@@ -317,15 +322,15 @@ type LogicalModel struct {
 	// ACTIVE, DEPRECATED, DRAINING, DISABLED, RETIRED, or DELETED.
 	State string
 	// Weights-license gate metadata (TP-IMP-0064 / FEAT-023).
-	SPDXLicenseID                  *string
-	LicenseClass                   string
-	RestrictedJurisdictions        []string
-	OutputDistillationProhibited   bool
-	SunsetAtMs                     *int64
-	ReplacementModelSlug           *string
-	Version                        int64
-	CreatedAtMs                    int64
-	UpdatedAtMs                    int64
+	SPDXLicenseID                *string
+	LicenseClass                 string
+	RestrictedJurisdictions      []string
+	OutputDistillationProhibited bool
+	SunsetAtMs                   *int64
+	ReplacementModelSlug         *string
+	Version                      int64
+	CreatedAtMs                  int64
+	UpdatedAtMs                  int64
 }
 
 // CreateLogicalModelParams configures CreateLogicalModel.
@@ -350,13 +355,13 @@ type CreateLogicalModelParams struct {
 
 // Canonical LC-02 LogicalModel lifecycle states (TP-IMP-0064 / FEAT-021).
 const (
-	ModelStateDiscovered  = "DISCOVERED"
-	ModelStateActive      = "ACTIVE"
-	ModelStateDeprecated  = "DEPRECATED"
-	ModelStateDraining    = "DRAINING"
-	ModelStateDisabled    = "DISABLED"
-	ModelStateRetired     = "RETIRED"
-	ModelStateDeleted     = "DELETED"
+	ModelStateDiscovered = "DISCOVERED"
+	ModelStateActive     = "ACTIVE"
+	ModelStateDeprecated = "DEPRECATED"
+	ModelStateDraining   = "DRAINING"
+	ModelStateDisabled   = "DISABLED"
+	ModelStateRetired    = "RETIRED"
+	ModelStateDeleted    = "DELETED"
 )
 
 // Canonical weights-license classes (TP-IMP-0064 / FEAT-023).
@@ -398,15 +403,15 @@ type ModelDeployment struct {
 	Pricing             snapshot.PricingNanoUSD
 	State               string
 	// LC-02 lifecycle_state and entitlement scope (TP-IMP-0064).
-	LifecycleState   string
-	AvailabilityScope string
-	CooldownUntilMs     *int64
-	ConnectTimeoutMs    int64
-	FirstByteTimeoutMs  int64
-	IdleChunkTimeoutMs  int64
-	Version             int64
-	CreatedAtMs         int64
-	UpdatedAtMs         int64
+	LifecycleState     string
+	AvailabilityScope  string
+	CooldownUntilMs    *int64
+	ConnectTimeoutMs   int64
+	FirstByteTimeoutMs int64
+	IdleChunkTimeoutMs int64
+	Version            int64
+	CreatedAtMs        int64
+	UpdatedAtMs        int64
 }
 
 // CreateModelDeploymentParams configures CreateModelDeployment.
@@ -422,15 +427,15 @@ type CreateModelDeploymentParams struct {
 	Pricing             snapshot.PricingNanoUSD
 	State               string
 	// LifecycleState optionally seeds LC-02 lifecycle_state (default ACTIVE).
-	LifecycleState      string
+	LifecycleState string
 	// AvailabilityScope: ACCOUNT_ENTITLED, REFERENCE_CATALOG, or CUSTOM_DEPLOYMENT.
-	AvailabilityScope   string
+	AvailabilityScope string
 	// LicenseEnv optionally scopes the FEAT-023 weights-license gate
 	// to an environment slug (monotonic narrowing).
-	LicenseEnv          string
-	ConnectTimeoutMs    int64
-	FirstByteTimeoutMs  int64
-	IdleChunkTimeoutMs  int64
+	LicenseEnv         string
+	ConnectTimeoutMs   int64
+	FirstByteTimeoutMs int64
+	IdleChunkTimeoutMs int64
 }
 
 // Canonical deployment availability scopes (TP-IMP-0064 / FEAT-019).
@@ -1860,16 +1865,16 @@ func (r *Repository) GetLogicalModel(ctx context.Context, orgID *string, id stri
 		return nil, fmt.Errorf("%w: logical_model id is required", port.ErrInvalidInput)
 	}
 	var (
-		out           LogicalModel
-		rowOrgID      sql.NullString
-		capsJSON      string
-		spdx          sql.NullString
-		restrictions  string
-		distillation  any
-		sunset        sql.NullInt64
-		replacement   sql.NullString
-		query         string
-		args          []any
+		out          LogicalModel
+		rowOrgID     sql.NullString
+		capsJSON     string
+		spdx         sql.NullString
+		restrictions string
+		distillation any
+		sunset       sql.NullInt64
+		replacement  sql.NullString
+		query        string
+		args         []any
 	)
 	if orgID != nil && strings.TrimSpace(*orgID) != "" {
 		query = port.Rebind(r.dialect, `

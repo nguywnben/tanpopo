@@ -48,6 +48,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/nguywnben/tanpopo/internal/config/snapshot"
+	"github.com/nguywnben/tanpopo/internal/conversation"
 	"github.com/nguywnben/tanpopo/internal/extension/declarative"
 	"github.com/nguywnben/tanpopo/internal/extension/installer"
 	"github.com/nguywnben/tanpopo/internal/extension/port"
@@ -119,6 +120,10 @@ type ServerConfig struct {
 	NativeUsageObserver      func(native.UsageRecord)
 	Telemetry                *otel.Pipeline
 	ResponseCache            *cache.ExactCache
+	// ConversationStore, when wired, enables opt-in Project-DEK
+	// encrypted gateway threads (TP-IMP-0067, DEC-CAND-06=A). Nil
+	// means STATELESS_DEFAULT posture for every project.
+	ConversationStore *conversation.Store
 	MaxNodeConcurrentStreams int64
 	MaxHeapLimitRatio        float64
 	HeapUsageRatioFunc       func() float64
@@ -227,6 +232,7 @@ type Server struct {
 	sidecarSocketDir         string
 	sidecarFactory           func(ctx context.Context, adp *snapshot.ProviderAdapterView, perms installer.PermissionSet) (port.ProviderRuntime, io.Closer, error)
 	signatureBridge          *signatureBridge
+	conversationStore        *conversation.Store
 	bridgeOnce               sync.Once
 
 	wasmCache wazero.CompilationCache
@@ -398,6 +404,7 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		usageObserver:            cfg.UsageObserver,
 		telemetry:                cfg.Telemetry,
 		responseCache:            cfg.ResponseCache,
+		conversationStore:        cfg.ConversationStore,
 		maxNodeConcurrentStreams: cfg.MaxNodeConcurrentStreams,
 		maxHeapLimitRatio:        heapRatio,
 		heapUsageRatioFunc:       cfg.HeapUsageRatioFunc,
@@ -462,6 +469,9 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 	s.mux.HandleFunc("/v1/rerank", s.handleRerank)
 	if !cfg.DisableResponses {
 		s.mux.HandleFunc("/v1/responses", s.handleResponses)
+		s.mux.HandleFunc("/v1/conversations", s.handleCreateConversation)
+		s.mux.HandleFunc("/v1/conversations/{conversationId}", s.handleGetConversation)
+		s.mux.HandleFunc("/v1/conversations/{conversationId}/items", s.handleConversationItems)
 	}
 	if !cfg.DisableEmbeddings {
 		s.mux.HandleFunc("/v1/embeddings", s.handleEmbeddings)

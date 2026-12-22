@@ -108,6 +108,30 @@ def _op_block(method, path, stubbed=False):
             f"      responses:\n        '200': {{description: ok}}\n")
 
 
+def _ops_blocks_grouped(ops):
+    """Render ops as path blocks, grouping methods per path.
+
+    Emitting one block per op duplicates the path key when two methods
+    share a path (e.g. GET+DELETE /conversations/{threadId}); the
+    validator's YAML parser rejects duplicate map keys, so same-path
+    methods must live under a single path key.
+    """
+    grouped = {}
+    order = []
+    for method, path in ops:
+        if path not in grouped:
+            grouped[path] = []
+            order.append(path)
+        grouped[path].append(method)
+    out = []
+    for path in order:
+        out.append(f"  {path}:\n")
+        for method in grouped[path]:
+            out.append(f"    {method}:\n      operationId: syntheticOp\n"
+                       f"      responses:\n        '200': {{description: ok}}\n")
+    return "".join(out)
+
+
 def admin_yaml(cookie="__Host-tanpopo_admin_session", extra=False):
     text = ("openapi: 3.1.0\ninfo: {title: Admin, version: 1.0.0}\npaths:\n"
             + _op_block("get", "/rc9/ping"))
@@ -985,7 +1009,7 @@ class TestActiveImplementation(unittest.TestCase):
     def _add_ops_to_head_yaml(self, root, rel, ops):
         path = root / rel
         text = path.read_text(encoding="utf-8")
-        blocks = "".join(_op_block(m, p) for m, p in ops)
+        blocks = _ops_blocks_grouped(ops)
         marker = "\ncomponents:"
         if marker in text:
             text = text.replace(marker, "\n" + blocks + "components:", 1)
@@ -1012,6 +1036,31 @@ class TestActiveImplementation(unittest.TestCase):
     def test_n_contract_sanctioned_triple_dataplane_still_fails(self):
         self._add_ops_to_head_yaml(self.root, "openapi/dataplane-v1.yaml", [
             ("post", "/admin/v1/deployments/bulk-onboard"),
+        ])
+        self._assert_code("CONTRACT-COMPAT")
+
+    # ---- TP-IMP-0067 sanctioned admin ops (Tech Lead ruling PAND-105)
+    def test_p_contract_sanctioned_admin_ops_0067_pass(self):
+        self._add_ops_to_head_yaml(self.root, "openapi/admin-v1.yaml", [
+            ("get", "/admin/v1/conversations"),
+            ("get", "/admin/v1/conversations/{threadId}"),
+            ("delete", "/admin/v1/conversations/{threadId}"),
+        ])
+        codes, findings = self._codes()
+        self.assertNotIn("CONTRACT-COMPAT", codes, [f.line() for f in findings])
+
+    def test_n_contract_unsanctioned_op_0067_still_fails(self):
+        self._add_ops_to_head_yaml(self.root, "openapi/admin-v1.yaml", [
+            ("get", "/admin/v1/conversations"),
+            ("post", "/admin/v1/conversations/{threadId}/items"),
+        ])
+        self._assert_code("CONTRACT-COMPAT")
+
+    def test_n_contract_sanctioned_0067_triple_dataplane_still_fails(self):
+        self._add_ops_to_head_yaml(self.root, "openapi/dataplane-v1.yaml", [
+            ("get", "/admin/v1/conversations"),
+            ("get", "/admin/v1/conversations/{threadId}"),
+            ("delete", "/admin/v1/conversations/{threadId}"),
         ])
         self._assert_code("CONTRACT-COMPAT")
 

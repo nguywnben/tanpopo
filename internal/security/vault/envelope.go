@@ -25,6 +25,9 @@ const (
 	RecordKindDebugBlob = "debug_blob"
 	// RecordKindCacheEntry identifies opt-in response_cache_entries records under ProjectRecordAAD.
 	RecordKindCacheEntry = "cache_entry"
+	// RecordKindConvItem identifies opt-in conversation_items turn payloads under
+	// ProjectRecordAAD (TP-IMP-0067, DEC-CAND-06=A encrypted gateway threads).
+	RecordKindConvItem = "conv_item"
 )
 
 var (
@@ -92,13 +95,40 @@ func ProjectRecordAAD(orgID, projectID, recordKind, recordID string) ([]byte, er
 	if err := validateAADSegment("project_id", projectID); err != nil {
 		return nil, err
 	}
-	if recordKind != RecordKindCred && recordKind != RecordKindDebugBlob && recordKind != RecordKindCacheEntry {
+	if recordKind != RecordKindCred && recordKind != RecordKindDebugBlob && recordKind != RecordKindCacheEntry && recordKind != RecordKindConvItem {
 		return nil, fmt.Errorf("%w: unsupported project AAD record_kind %q", ErrInvalidInput, recordKind)
 	}
-	if err := validateAADSegment("record_id", recordID); err != nil {
+	if recordKind == RecordKindConvItem {
+		// DEV-B (TP-IMP-0067 Tech Lead ruling): conv_item record IDs
+		// are "<thread_id>:<turn_seq>" — exactly one ':' separator,
+		// colon-free thread segment, plain-decimal sequence. All
+		// other kinds keep the colon-free segment rule unchanged.
+		if err := validateConvItemRecordID(recordID); err != nil {
+			return nil, err
+		}
+	} else if err := validateAADSegment("record_id", recordID); err != nil {
 		return nil, err
 	}
 	return []byte("tanpopo:v1:proj:" + orgID + ":" + projectID + ":" + recordKind + ":" + recordID), nil
+}
+
+// validateConvItemRecordID enforces the DEV-B conv_item record ID
+// shape "<thread_id>:<turn_seq>": exactly one colon, a non-empty
+// colon/control-free thread segment, and a plain decimal sequence.
+func validateConvItemRecordID(recordID string) error {
+	threadID, seq, found := strings.Cut(recordID, ":")
+	if !found || threadID == "" || seq == "" || strings.Contains(seq, ":") {
+		return fmt.Errorf("%w: invalid record_id for AEAD AAD", ErrInvalidInput)
+	}
+	if strings.ContainsAny(threadID, ":\x00\r\n") || strings.TrimSpace(threadID) != threadID {
+		return fmt.Errorf("%w: invalid record_id for AEAD AAD", ErrInvalidInput)
+	}
+	for _, c := range seq {
+		if c < '0' || c > '9' {
+			return fmt.Errorf("%w: invalid record_id for AEAD AAD", ErrInvalidInput)
+		}
+	}
+	return nil
 }
 
 func projectDEKWrapAAD(orgID, projectID string, orgDEKVersion, projectDEKVersion int64) ([]byte, error) {
