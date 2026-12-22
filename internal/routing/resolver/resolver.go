@@ -359,20 +359,22 @@ func (r *Resolver) evaluate(req ResolveRequest) ExplainResult {
 	// of requested region with the route fence must be non-empty before any
 	// per-deployment pruning. A disjoint request is a 403 residency_conflict
 	// with zero egress candidates (AC-024-03).
-	if useRoute && reqRegion != "" && len(routeAllowed) > 0 && !regionListContains(routeAllowed, reqRegion) {
+	routeDisjoint := len(routeAllowed) > 0 && !regionListContains(routeAllowed, reqRegion)
+	policyDisjoint := req.EffectivePolicy.HasAllowedDataRegions && !regionListContains(req.EffectivePolicy.AllowedDataRegions, reqRegion)
+	if useRoute && reqRegion != "" && (routeDisjoint || policyDisjoint) {
 		for _, item := range rawPool {
 			out.RejectedDeployments = append(out.RejectedDeployments, ExplainRejectedDeployment{
 				DeploymentID: item.deploymentID,
 				Stage:        "HARD_COMPLIANCE_FILTER",
 				RuleCode:     "RESIDENCY_CONFLICT",
-				Detail:       fmt.Sprintf("Requested region %q is outside route allowed_data_regions %v.", reqRegion, routeAllowed),
+				Detail:       fmt.Sprintf("Requested region %q is disjoint from the monotonic residency intersection (route %v, policy %v).", reqRegion, routeAllowed, req.EffectivePolicy.AllowedDataRegions),
 			})
 		}
 		out.Rejection = &RejectionError{
 			HTTPStatus: http.StatusForbidden,
 			Code:       "residency_conflict",
 			ErrorType:  "residency_error",
-			Message:    fmt.Sprintf("Requested data region %q conflicts with route residency fence %v.", reqRegion, routeAllowed),
+			Message:    fmt.Sprintf("Requested data region %q conflicts with the route residency fence %v.", reqRegion, routeAllowed),
 			Retryable:  false,
 		}
 		return out
@@ -621,10 +623,13 @@ func (r *Resolver) evaluate(req ResolveRequest) ExplainResult {
 		}
 		ordered = bd.ordered
 		out.BurstActive = bd.burst
+	case strategy == snapshot.RouteStrategyPrefixAffinity:
+		// Strategy-owned dispatch wins over scoring weights (QA-1): a route
+		// explicitly configured for prefix affinity must stick even when
+		// scoring weights are also present (console payload shape).
+		ordered = r.rankAffinity(routeKey, req.ProjectID, routingCfg.Affinity, survivors, affinityDigest, req.DeploymentSignals, req.DryRun)
 	case routingCfg.HasScoring():
 		ordered = r.rankScored(routeKey, routingCfg.Scoring, survivors, req.DryRun)
-	case strategy == snapshot.RouteStrategyPrefixAffinity:
-		ordered = r.rankAffinity(routeKey, req.ProjectID, routingCfg.Affinity, survivors, affinityDigest, req.DeploymentSignals, req.DryRun)
 	default:
 		ordered = r.rankCandidates(routeKey, strategy, survivors, req.WeightedSeed, req.DryRun)
 	}
@@ -1078,7 +1083,8 @@ func summarizeEffectivePolicy(eff policyengine.EffectivePolicy, reqRegion string
 
 func regionListContains(list []string, reg string) bool {
 	for _, r := range list {
-		if strings.EqualFold(strings.TrimSpace(r), reg) {
+		t := strings.TrimSpace(r)
+		if t == "*" || strings.EqualFold(t, reg) {
 			return true
 		}
 	}

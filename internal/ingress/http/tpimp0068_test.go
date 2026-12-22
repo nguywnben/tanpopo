@@ -47,3 +47,27 @@ func TestTPIMP0068ExtractAffinityPrefixTexts(t *testing.T) {
 		t.Fatalf("tool-only body = %v, want nil", got)
 	}
 }
+
+func TestTPIMP0068ExtractResponsesPrefixTexts(t *testing.T) {
+	t.Parallel()
+	raw := []byte(`{
+		"instructions": "Responses system instructions",
+		"input": [
+			{"role":"user","content":[{"type":"input_text","text":"responses hello"}]},
+			{"role":"assistant","content":"responses reply"}
+		]
+	}`)
+	got := extractAffinityPrefixTexts(raw)
+	joined := strings.Join(got, "\n")
+	for _, want := range []string{"Responses system instructions", "responses hello", "responses reply"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("responses prefix missing %q: %v", want, got)
+		}
+	}
+	rawStr := []byte(`{"instructions":"sys","input":"plain string input"}`)
+	gotStr := extractAffinityPrefixTexts(rawStr)
+	joinedStr := strings.Join(gotStr, "\n")
+	if !strings.Contains(joinedStr, "plain string input") {
+		t.Fatalf("string input prefix missing: %v", gotStr)
+	}
+}

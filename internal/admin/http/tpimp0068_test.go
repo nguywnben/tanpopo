@@ -169,6 +169,10 @@ func TestTPIMP0068RouteConfigHTTP(t *testing.T) {
 			b["strategy"] = "LOWEST_COST"
 			b["slo_targets"] = map[string]any{"ttft_ms": -5}
 		}, "invalid_slo_target"},
+		{"slo zero", func(b map[string]any) {
+			b["strategy"] = "LOWEST_COST"
+			b["slo_targets"] = map[string]any{"ttft_ms": 0}
+		}, "invalid_slo_target"},
 		{"burst hysteresis", func(b map[string]any) {
 			b["strategy"] = "HYBRID_GPU_BURST"
 			b["burst_policy"] = map[string]any{"exit_hysteresis_ratio": 1.0}

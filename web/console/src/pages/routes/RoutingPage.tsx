@@ -96,9 +96,9 @@ export function RoutingPage({
   // DOM-04 Part 1 configuration (TP-IMP-0068): values render from the server
   // response on edit; the UI never recomputes placement from them.
   const [affinityLoadFactor, setAffinityLoadFactor] = useState('1.25');
-  const [scoreTTFT, setScoreTTFT] = useState(4000);
-  const [scoreTPOT, setScoreTPOT] = useState(3000);
-  const [scoreCost, setScoreCost] = useState(3000);
+  const [scoreTTFT, setScoreTTFT] = useState(0);
+  const [scoreTPOT, setScoreTPOT] = useState(0);
+  const [scoreCost, setScoreCost] = useState(0);
   const [scoreExploration, setScoreExploration] = useState(5);
   const [sloTTFTms, setSloTTFTms] = useState(0);
   const [sloTPOTms, setSloTPOTms] = useState(0);
@@ -244,9 +244,9 @@ export function RoutingPage({
     setSelectedDep('');
     setRouteFormError('');
     setAffinityLoadFactor('1.25');
-    setScoreTTFT(4000);
-    setScoreTPOT(3000);
-    setScoreCost(3000);
+    setScoreTTFT(0);
+    setScoreTPOT(0);
+    setScoreCost(0);
     setScoreExploration(5);
     setSloTTFTms(0);
     setSloTPOTms(0);
@@ -266,9 +266,9 @@ export function RoutingPage({
     setTimeoutMs(route.request_timeout_ms);
     setTargets(route.targets.map(tg => ({...tg})));
     setAffinityLoadFactor(route.affinity_config?.max_load_factor != null ? String(route.affinity_config.max_load_factor) : '1.25');
-    setScoreTTFT(route.scoring_weights?.ttft_weight_bps ?? 4000);
-    setScoreTPOT(route.scoring_weights?.tpot_weight_bps ?? 3000);
-    setScoreCost(route.scoring_weights?.cost_weight_bps ?? 3000);
+    setScoreTTFT(route.scoring_weights?.ttft_weight_bps ?? 0);
+    setScoreTPOT(route.scoring_weights?.tpot_weight_bps ?? 0);
+    setScoreCost(route.scoring_weights?.cost_weight_bps ?? 0);
     setScoreExploration(route.scoring_weights?.min_exploration_weight_pct ?? 5);
     setSloTTFTms(route.slo_targets?.ttft_ms ?? 0);
     setSloTPOTms(route.slo_targets?.tpot_ms ?? 0);

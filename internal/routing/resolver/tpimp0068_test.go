@@ -38,7 +38,9 @@ func seedTPIMP0068(t testing.TB, fix *routingFixture) {
 		('rte_score', ?, ?, ?, 'scored-chat', 'LOWEST_COST', 3, NULL, '{"scoring":{"ttft_weight_bps":4000,"tpot_weight_bps":3000,"cost_weight_bps":3000,"min_exploration_weight_pct":5,"ewma_alpha_bps":5000,"ttft_slo_ms":1200,"tpot_slo_ms":12}}', 1, ?, ?),
 		('rte_burst', ?, ?, ?, 'burst-chat', 'HYBRID_GPU_BURST', 3, NULL, '{"burst":{"max_inflight_requests":64,"max_queue_depth":16,"burst_ttft_threshold_ms":2500,"exit_hysteresis_milli":625,"budget_micros":1000000}}', 1, ?, ?),
 		('rte_burst_nobudget', ?, ?, ?, 'burst-nobudget-chat', 'HYBRID_GPU_BURST', 3, NULL, '{"burst":{"max_inflight_requests":64,"max_queue_depth":16,"burst_ttft_threshold_ms":2500,"exit_hysteresis_milli":625,"budget_micros":0}}', 1, ?, ?),
-		('rte_res', ?, ?, ?, 'residency-chat', 'PRIORITY_FAILOVER', 3, NULL, '{"allowed_data_regions":["EU","ON_PREM"]}', 1, ?, ?)`,
+		('rte_res', ?, ?, ?, 'residency-chat', 'PRIORITY_FAILOVER', 3, NULL, '{"allowed_data_regions":["EU","ON_PREM"]}', 1, ?, ?),
+		('rte_affinity_scored', ?, ?, ?, 'affinity-scored-chat', 'PREFIX_AFFINITY_CONSISTENT_HASH', 3, NULL, '{"affinity":{"max_load_factor_milli":1250},"scoring":{"ttft_weight_bps":4000,"tpot_weight_bps":3000,"cost_weight_bps":3000}}', 1, ?, ?)`,
+		fix.orgID, fix.prjID, fix.envID, now, now,
 		fix.orgID, fix.prjID, fix.envID, now, now,
 		fix.orgID, fix.prjID, fix.envID, now, now,
 		fix.orgID, fix.prjID, fix.envID, now, now,
@@ -57,9 +59,13 @@ func seedTPIMP0068(t testing.TB, fix *routingFixture) {
 		(?, 'rte_burst_nobudget', 'dep_onprem', 1, 100),
 		(?, 'rte_burst_nobudget', 'dep_eu_fallback', 2, 100),
 		(?, 'rte_res', 'dep_eu_fallback', 1, 100),
-		(?, 'rte_res', 'dep_onprem', 2, 100)`,
+		(?, 'rte_res', 'dep_onprem', 2, 100),
+		(?, 'rte_affinity_scored', 'dep_eu_expensive', 1, 100),
+		(?, 'rte_affinity_scored', 'dep_eu_fallback', 2, 100),
+		(?, 'rte_affinity_scored', 'dep_onprem', 3, 100)`,
 		fix.orgID, fix.orgID, fix.orgID, fix.orgID, fix.orgID, fix.orgID,
-		fix.orgID, fix.orgID, fix.orgID, fix.orgID, fix.orgID, fix.orgID)
+		fix.orgID, fix.orgID, fix.orgID, fix.orgID, fix.orgID, fix.orgID,
+		fix.orgID, fix.orgID, fix.orgID)
 
 	if err := fix.mgr.Refresh(ctx); err != nil {
 		t.Fatalf("refresh after 0068 seed: %v", err)
@@ -367,5 +373,57 @@ func TestTPIMP0068ResidencyIntersection(t *testing.T) {
 	cands, rej = res.Resolve(req)
 	if rej == nil || len(cands) != 0 || rej.HTTPStatus != 403 || rej.Code != "residency_conflict" {
 		t.Fatalf("disjoint region must be 403 residency_conflict, got cands=%d rej=%+v", len(cands), rej)
+	}
+}
+
+// QA-1 regression: console payload shape (affinity strategy + scoring
+// weights always sent) must still stick — strategy dispatch wins.
+func TestTPIMP0068AffinityBeatsScoringConsoleShape(t *testing.T) {
+	t.Parallel()
+	fix := setupRoutingFixture(t)
+	seedTPIMP0068(t, fix)
+	cb := breaker.New(breaker.Config{Now: func() time.Time { return fix.clk.Now() }})
+	res := resolver.New()
+	prefix := []string{"You are a helpful assistant.", "tool:web_search"}
+
+	var winner string
+	for i := 0; i < 15; i++ {
+		req := base0068Request(fix, cb, "affinity-scored-chat")
+		req.PrefixTexts = prefix
+		cands, rej := res.Resolve(req)
+		if rej != nil || len(cands) == 0 {
+			t.Fatalf("call %d: rej=%v", i, rej)
+		}
+		if winner == "" {
+			winner = cands[0].Target.Deployment.ID
+		}
+		if cands[0].Target.Deployment.ID != winner {
+			t.Fatalf("call %d: affinity+scoring route drifted %s -> %s (scoring must not preempt affinity dispatch)", i, winner, cands[0].Target.Deployment.ID)
+		}
+		if cands[0].AffinityKey == "" {
+			t.Fatalf("call %d: affinity key missing on affinity strategy", i)
+		}
+	}
+}
+
+// QA-5: policy-fence disjoint (route contains requested, policy does not)
+// is also a monotonic-intersection-empty 403 residency_conflict.
+func TestTPIMP0068ResidencyPolicyDisjoint403(t *testing.T) {
+	t.Parallel()
+	fix := setupRoutingFixture(t)
+	seedTPIMP0068(t, fix)
+	cb := breaker.New(breaker.Config{Now: func() time.Time { return fix.clk.Now() }})
+	res := resolver.New()
+
+	req := base0068Request(fix, cb, "residency-chat")
+	req.RequestedDataRegion = "EU"
+	us := "US"
+	req.EffectivePolicy = policyengine.EffectivePolicy{
+		HasAllowedDataRegions: true,
+		AllowedDataRegions:    []string{us},
+	}
+	cands, rej := res.Resolve(req)
+	if rej == nil || rej.HTTPStatus != 403 || rej.Code != "residency_conflict" || len(cands) != 0 {
+		t.Fatalf("policy-disjoint must be 403 residency_conflict, got cands=%d rej=%+v", len(cands), rej)
 	}
 }

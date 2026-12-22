@@ -183,14 +183,14 @@ func (s *Server) buildRoutingConfig(w http.ResponseWriter, r *http.Request, regi
 
 	if slo != nil {
 		if slo.TTFTMs != nil {
-			if *slo.TTFTMs < 0 || *slo.TTFTMs > 300000 {
+			if *slo.TTFTMs < 1 || *slo.TTFTMs > 300000 {
 				writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "invalid_slo_target", "invalid_request_error", "slo_targets.ttft_ms must be between 1 and 300000 when set", false, nil)
 				return cfg, false
 			}
 			cfg.Scoring.TTFTSLOMs = *slo.TTFTMs
 		}
 		if slo.TPOTMs != nil {
-			if *slo.TPOTMs < 0 || *slo.TPOTMs > 60000 {
+			if *slo.TPOTMs < 1 || *slo.TPOTMs > 60000 {
 				writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "invalid_slo_target", "invalid_request_error", "slo_targets.tpot_ms must be between 1 and 60000 when set", false, nil)
 				return cfg, false
 			}

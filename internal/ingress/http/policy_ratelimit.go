@@ -395,8 +395,10 @@ func extractAffinityPrefixTexts(raw []byte) []string {
 		return nil
 	}
 	var doc struct {
-		System   json.RawMessage `json:"system"`
-		Messages []struct {
+		System       json.RawMessage `json:"system"`
+		Instructions json.RawMessage `json:"instructions"`
+		Input        json.RawMessage `json:"input"`
+		Messages     []struct {
 			Role    string          `json:"role"`
 			Content json.RawMessage `json:"content"`
 		} `json:"messages"`
@@ -419,6 +421,38 @@ func extractAffinityPrefixTexts(raw []byte) []string {
 		}
 	}
 	appendText(doc.System)
+	appendText(doc.Instructions)
+	// Responses API: input may be a single string or message-like array.
+	if len(doc.Input) > 0 {
+		if t := contentRawToText(doc.Input); t != "" {
+			out = append(out, t)
+		} else {
+			var inMsgs []struct {
+				Role    string          `json:"role"`
+				Content json.RawMessage `json:"content"`
+			}
+			if err := json.Unmarshal(doc.Input, &inMsgs); err == nil {
+				for _, m := range inMsgs {
+					role := strings.ToLower(strings.TrimSpace(m.Role))
+					if role == "system" || role == "developer" {
+						appendText(m.Content)
+					}
+				}
+				turns := 0
+				for _, m := range inMsgs {
+					role := strings.ToLower(strings.TrimSpace(m.Role))
+					if role == "system" || role == "developer" || role == "tool" {
+						continue
+					}
+					appendText(m.Content)
+					turns++
+					if turns >= 8 {
+						break
+					}
+				}
+			}
+		}
+	}
 	for _, m := range doc.Messages {
 		role := strings.ToLower(strings.TrimSpace(m.Role))
 		if role == "system" || role == "developer" {
