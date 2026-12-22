@@ -668,6 +668,36 @@
       "verdict_sha256": "c5ee7f7a85957cdd2ac5f5d71619aa9fb66ed91b8391c2fc099702a1dcd4177a",
       "read_only_attestation": true,
       "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TPIMP0069-AMEND-CR",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "verdict": "APPROVE",
+      "reviewed_sha": "cb2106cddae865754d79ecf09b7d38e2171cfa70",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-107",
+      "multica_comment_id": "01a29f09-4081-7b07-b17a-c314b4a4e7d8",
+      "verdict_sha256": "625d6a0b969f743914d100dfe42bff08ba6f6f103e076615818878dbb34bbe00",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TPIMP0069-AMEND-SA",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "verdict": "APPROVE",
+      "reviewed_sha": "cb2106cddae865754d79ecf09b7d38e2171cfa70",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-107",
+      "multica_comment_id": "01a29f09-8dd1-7803-bd2b-780e038fca46",
+      "verdict_sha256": "f96a736db21a1b7ec071a516a469fe8bbad8acc41a70e91bcb0b0cd671af1839",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
     }
   ],
   "program_findings": [
@@ -856,6 +886,16 @@
       "code_reviewer_review_id": "REV-TPIMP0066-AMEND-CR",
       "security_auditor_review_id": "REV-TPIMP0066-AMEND-SA",
       "reason": "TP-IMP-0066 sanctioned dataplane operations absent from frozen target (PAND-104, Tech Lead ruling 01a29b45-afb4-7207-b56f-bc13f42cb241): the ratified TP-IMP-0066 spec normatively requires POST /v1beta/models/{model}:{action} and POST /v1beta/interactions (FEAT-002) and POST /v1/decisions (FEAT-008), but the frozen dataplane-v1-target.yaml carries only per-action /v1beta/models/{model}:<action> paths and omits all three. 2ea98006 adds SANCTIONED_DATAPLANE_OPS subtracted from invented only when label == \"dataplane\" (exact method+path triples); admin subtraction, the RC9-deleted check, and the TP-IMP-0106 terminal equality limb are unchanged, and any other beyond-target operation still fails CONTRACT-COMPAT. Frozen target byte-identical; fixtures cover sanctioned-pass, unsanctioned-still-fails, and admin-boundary-still-fails. Dual-approved: Code Reviewer APPROVE 01a29b73-9a48-7c77-8be9-85dfdbb074df and Security Auditor APPROVE 01a29b74-cf04-790b-8849-bdf992755950, both bound to 2ea98006, amendment limb only. Residual recorded: the sanctioned set is a known frozen-target gap inherited by TP-IMP-0106 target-parity reckoning through the same pillar; it does not satisfy the 0106 equality limb and must be reconciled before 0106 acceptance. This record commit touches program-checkpoints.json only."
+    },
+    {
+      "amendment_id": "TPIMP0069-SANCTIONED-ADMIN-OPS",
+      "commit_sha": "cb2106cddae865754d79ecf09b7d38e2171cfa70",
+      "covered_commits": [
+        "11b0c41bfa3784da41750048a7ec757a178c36ed"
+      ],
+      "code_reviewer_review_id": "REV-TPIMP0069-AMEND-CR",
+      "security_auditor_review_id": "REV-TPIMP0069-AMEND-SA",
+      "reason": "TP-IMP-0069 sanctioned admin operation absent from frozen target (PAND-107, Tech Lead ruling 01a29eac-5422-72a1-afb6-478d7eec2e2d item 2): the frozen admin-v1 target omits POST /admin/v1/routes/{routeId}, which AC-027/029 require this slice to register for route CRUD. 11b0c41bfa3784da41750048a7ec757a178c36ed adds exactly that one exact method+path triple to SANCTIONED_ADMIN_OPS, subtracted from invented only when label == \"admin\"; dataplane behavior, the RC9-deleted check, and the TP-IMP-0106 terminal equality limb are unchanged, and any other beyond-target operation still fails CONTRACT-COMPAT. Frozen target byte-identical; fixtures cover sanctioned-pass, unsanctioned-still-fails, and dataplane-boundary-still-fails. Dual-approved: Code Reviewer APPROVE 01a29f09-4081-7b07-b17a-c314b4a4e7d8 (cycle-4) and Security Auditor APPROVE 01a29f09-8dd1-7803-bd2b-780e038fca46, both bound to cb2106cddae865754d79ecf09b7d38e2171cfa70, amendment limb explicitly covering 11b0c41b, with covered_commits=[11b0c41b] accounting the mid-slice validator commit inside the qualified head. Residual recorded: the sanctioned set is a known frozen-target gap inherited by TP-IMP-0106 target-parity reckoning through the same pillar; it does not satisfy the 0106 equality limb and must be reconciled before 0106 acceptance. This record commit touches program-checkpoints.json and the TP-IMP-0069 unit/reviews shards only."
     }
   ]
 }
