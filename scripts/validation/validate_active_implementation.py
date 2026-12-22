@@ -136,6 +136,24 @@ SANCTIONED_ADMIN_OPS = {
     ("GET", "/admin/v1/conversations/{threadId}"),
     ("DELETE", "/admin/v1/conversations/{threadId}"),
 }
+# TP-IMP-0066 sanctioned dataplane operations (Tech Lead ruling, PAND-104):
+# the ratified TP-IMP-0066 spec normatively requires these three
+# operations (FEAT-002 top-level vendor SDK endpoints: POST
+# /v1beta/models/{model}:{action} and POST /v1beta/interactions;
+# FEAT-008 specialized endpoint: POST /v1/decisions), but they are
+# absent from the frozen target dataplane-v1-target.yaml, which carries
+# only per-action /v1beta/models/{model}:<action> paths.
+# _pillar4_openapi subtracts exactly this set from the
+# invented-beyond-target set when label == "dataplane"; any other
+# beyond-target operation still fails CONTRACT-COMPAT. The set is a
+# known frozen-target gap: it does not satisfy the TP-IMP-0106
+# HEAD == frozen-target equality limb, whose reconciliation inherits
+# this sanctioned set through the same pillar.
+SANCTIONED_DATAPLANE_OPS = {
+    ("POST", "/v1/decisions"),
+    ("POST", "/v1beta/interactions"),
+    ("POST", "/v1beta/models/{model}:{action}"),
+}
 OLD_COOKIE = "__Host-tanpopo_admin_session"
 NEW_COOKIE = "__Host-tanpopo_session"
 A2A_RETIREMENT = "RETIRED_PRE_STANDARD_410_GONE"
@@ -2215,6 +2233,11 @@ def _pillar4_openapi(ctx: Ctx) -> None:
                 # DOC-02-required operations omitted from the frozen
                 # admin target; subtraction applies to admin only.
                 invented = [op for op in invented if op not in SANCTIONED_ADMIN_OPS]
+            if label == "dataplane":
+                # TP-IMP-0066 sanctioned set (see SANCTIONED_DATAPLANE_OPS):
+                # ratified-spec operations omitted from the frozen
+                # dataplane target; subtraction applies to dataplane only.
+                invented = [op for op in invented if op not in SANCTIONED_DATAPLANE_OPS]
             if invented:
                 ctx.add("CONTRACT-COMPAT", f"openapi/{label}-v1.yaml",
                         f"operations beyond RC9 absent from frozen target: {invented[:5]}")
