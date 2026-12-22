@@ -109,7 +109,7 @@ export function RoutingPage({
   const [burstBudgetMicros, setBurstBudgetMicros] = useState(0);
   const [translationPolicy, setTranslationPolicy] = useState('');
   const [canaryEnabled, setCanaryEnabled] = useState(false);
-  const [canaryWeightPct, setCanaryWeightPct] = useState(5);
+  const [canaryWeightBPS, setCanaryWeightBPS] = useState(500);
   const [canaryDep, setCanaryDep] = useState('');
   const [shadowDep, setShadowDep] = useState('');
   const [shadowBudgetMicros, setShadowBudgetMicros] = useState(0);
@@ -263,7 +263,7 @@ export function RoutingPage({
     setBurstBudgetMicros(0);
     setTranslationPolicy('');
     setCanaryEnabled(false);
-    setCanaryWeightPct(5);
+    setCanaryWeightBPS(500);
     setCanaryDep('');
     setShadowDep('');
     setShadowBudgetMicros(0);
@@ -291,7 +291,7 @@ export function RoutingPage({
     setBurstBudgetMicros(route.burst_policy?.burst_budget_micros ?? 0);
     setTranslationPolicy(route.translation_policy ?? '');
     setCanaryEnabled(Boolean(route.canary_config?.deployment_ids?.length));
-    setCanaryWeightPct(route.canary_config?.weight_bps != null ? Math.round(route.canary_config.weight_bps / 100) : 5);
+    setCanaryWeightBPS(route.canary_config?.weight_bps ?? 500);
     setCanaryDep(route.canary_config?.deployment_ids?.[0] ?? '');
     setShadowDep(route.shadow_config?.deployment_id ?? '');
     setShadowBudgetMicros(route.shadow_config?.budget_cap_micros ?? 0);
@@ -345,7 +345,7 @@ export function RoutingPage({
     }
     if (canaryEnabled && canaryDep) {
       payload.canary_config = {
-        weight_bps: Math.round(canaryWeightPct) * 100,
+        weight_bps: Math.round(canaryWeightBPS),
         deployment_ids: [canaryDep],
       };
     }
@@ -373,7 +373,7 @@ export function RoutingPage({
   async function saveRoute() {
     if (!canManage || !slug.trim() || targets.length === 0 || (isWeighted(strategy) && totalWeight !== 100) || routeHasInvalidRegion || scoringInvalid) return;
     if (shadowDep && shadowBudgetMicros <= 0) { setRouteFormError(t('routing.errShadowBudget')); return; }
-    if (canaryEnabled && (canaryWeightPct < 0 || canaryWeightPct > 100)) { setRouteFormError(t('routing.errCanaryWeight')); return; }
+    if (canaryEnabled && (canaryWeightBPS < 0 || canaryWeightBPS > 10000)) { setRouteFormError(t('routing.errCanaryWeight')); return; }
     setBusy(true);
     setRouteFormError('');
     setError('');
@@ -1053,7 +1053,7 @@ export function RoutingPage({
           />
           {canaryEnabled ? (
             <div className="tp-grid-2">
-              <TextField label={t('routing.canaryWeightPct')} type="number" min={0} max={100} step={1} value={canaryWeightPct} disabled={busy} onChange={event => setCanaryWeightPct(Math.round(Number(event.target.value) || 0))} />
+              <TextField label={t('routing.canaryWeightBPS')} type="number" min={0} max={10000} step={1} value={canaryWeightBPS} disabled={busy} onChange={event => setCanaryWeightBPS(Math.round(Number(event.target.value) || 0))} />
               <SelectField
                 label={t('routing.canaryDeployment')}
                 value={canaryDep}
@@ -1080,7 +1080,7 @@ export function RoutingPage({
             <TextField label={t('routing.shadowBudgetMicros')} type="number" min={0} step={1} value={shadowBudgetMicros} disabled={busy || !shadowDep} onChange={event => setShadowBudgetMicros(Math.round(Number(event.target.value) || 0))} />
           </div>
           {shadowDep && shadowBudgetMicros <= 0 ? <Banner tone="danger">{t('routing.errShadowBudget')}</Banner> : null}
-          {canaryEnabled && (canaryWeightPct < 0 || canaryWeightPct > 100) ? <Banner tone="danger">{t('routing.errCanaryWeight')}</Banner> : null}
+          {canaryEnabled && (canaryWeightBPS < 0 || canaryWeightBPS > 10000) ? <Banner tone="danger">{t('routing.errCanaryWeight')}</Banner> : null}
           <p className="tp-muted">{t('routing.dynamicHint')}</p>
         </div>
 

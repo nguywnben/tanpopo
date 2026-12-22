@@ -13,6 +13,7 @@ import (
 
 	"github.com/nguywnben/tanpopo/internal/config/snapshot"
 	"github.com/nguywnben/tanpopo/internal/routing/resolver"
+	"github.com/nguywnben/tanpopo/internal/storage/port"
 )
 
 // DOM-04 Part 1 route configuration DTOs (TP-IMP-0068, FEAT-025/026/030).
@@ -307,7 +308,7 @@ func dynamicRoutingDTOs(cfg snapshot.RoutingConfig) (cond []conditionalRuleDTO, 
 // fail-closed and folds them into cfg. On validation failure it writes
 // the canonical error envelope and returns ok=false. Section deployment
 // membership in the route target set is enforced by the caller.
-func (s *Server) applyDynamicRoutingDTOs(w http.ResponseWriter, r *http.Request, cfg *snapshot.RoutingConfig, cond []conditionalRuleDTO, canary *canaryConfigDTO, shadow *shadowConfigDTO, plugin *routingPluginDTO, translationPolicy *string) bool {
+func (s *Server) applyDynamicRoutingDTOs(w http.ResponseWriter, r *http.Request, orgID string, cfg *snapshot.RoutingConfig, cond []conditionalRuleDTO, canary *canaryConfigDTO, shadow *shadowConfigDTO, plugin *routingPluginDTO, translationPolicy *string) bool {
 	if translationPolicy != nil {
 		switch strings.ToUpper(strings.TrimSpace(*translationPolicy)) {
 		case "", resolver.TranslationStrict, resolver.TranslationStrictBijective:
@@ -352,7 +353,7 @@ func (s *Server) applyDynamicRoutingDTOs(w http.ResponseWriter, r *http.Request,
 	}
 
 	if plugin != nil && strings.TrimSpace(plugin.ExtensionID) != "" {
-		if !s.routingPluginCapabilityOK(r.Context(), strings.TrimSpace(plugin.ExtensionID)) {
+		if !s.routingPluginCapabilityOK(r.Context(), orgID, strings.TrimSpace(plugin.ExtensionID)) {
 			writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "forbidden_routing_plugin_capability", "invalid_request_error", "routing plugin extension is missing, not a ROUTING_STRATEGY, or quarantined", false, nil)
 			return false
 		}
@@ -381,21 +382,26 @@ func (s *Server) applyDynamicRoutingDTOs(w http.ResponseWriter, r *http.Request,
 	return true
 }
 
-// routingPluginCapabilityOK reports whether an installation exists in a
-// non-quarantined, non-terminal state whose active version manifest
-// declares category ROUTING_STRATEGY (FEAT-028, BR-028-01 fail-closed).
-func (s *Server) routingPluginCapabilityOK(ctx context.Context, extensionID string) bool {
-	var state, manifestJSON string
+// routingPluginCapabilityOK reports whether an installation may bind as
+// a ROUTING_STRATEGY for orgID (FEAT-028, BR-028-01 fail-closed):
+// state allowlist ENABLED_ACTIVE / INSTALLED_DISABLED (lifecycle
+// precedent), active-version manifest category ROUTING_STRATEGY, and an
+// enabled org_extension_policies row for the installation package in
+// the caller's org (ops.go precedent). Anything else is forbidden.
+func (s *Server) routingPluginCapabilityOK(ctx context.Context, orgID, extensionID string) bool {
+	if orgID == "" {
+		return false
+	}
+	var state, packageID, manifestJSON string
 	err := s.db.QueryRowContext(ctx, s.rebind(`
-		SELECT ei.state, ev.manifest_json
+		SELECT ei.state, ei.package_id, ev.manifest_json
 		FROM extension_installations ei
 		JOIN extension_versions ev ON ev.id = ei.active_version_id
-		WHERE ei.id = ?`), extensionID).Scan(&state, &manifestJSON)
+		WHERE ei.id = ?`), extensionID).Scan(&state, &packageID, &manifestJSON)
 	if err != nil {
 		return false
 	}
-	switch state {
-	case "QUARANTINED", "UNINSTALLED", "CANCELLED", "REJECTED_INVALID":
+	if state != "ENABLED_ACTIVE" && state != "INSTALLED_DISABLED" {
 		return false
 	}
 	var manifest struct {
@@ -404,5 +410,12 @@ func (s *Server) routingPluginCapabilityOK(ctx context.Context, extensionID stri
 	if err := json.Unmarshal([]byte(manifestJSON), &manifest); err != nil {
 		return false
 	}
-	return manifest.Category == "ROUTING_STRATEGY"
+	if manifest.Category != "ROUTING_STRATEGY" {
+		return false
+	}
+	var enabled bool
+	err = s.db.QueryRowContext(ctx, s.rebind(`
+		SELECT COUNT(*) > 0 FROM org_extension_policies
+		WHERE org_id = ? AND package_id = ? AND enabled = `+port.BoolExpr(s.dialect, true)), orgID, packageID).Scan(&enabled)
+	return err == nil && enabled
 }

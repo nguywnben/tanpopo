@@ -1748,13 +1748,12 @@
   "routing.translationStrict": "Strict — aucune traduction",
   "routing.translationStrictBijective": "Strictement bijectif — bascule traduite autorisée",
   "routing.canaryEnabled": "Activer la répartition canary collante",
-  "routing.canaryWeightPct": "Poids canary (%)",
   "routing.canaryDeployment": "Déploiement canary",
   "routing.shadowDeployment": "Déploiement shadow",
   "routing.shadowOff": "Shadow désactivé",
   "routing.shadowBudgetMicros": "Plafond du budget shadow (micro-USD)",
   "routing.errShadowBudget": "La copie shadow requiert un plafond de budget positif.",
-  "routing.errCanaryWeight": "Le poids canary doit être un pourcentage entier entre 0 et 100.",
+  "routing.errCanaryWeight": "Le poids canary doit être un nombre entier de points de base entre 0 et 10000 (100 bps = 1 %).",
   "routing.dynamicHint": "La traduction ne rétrograde jamais silencieusement les capacités : les capacités requises filtrent toujours chaque candidat.",
   "routing.explainConditionalRule": "Règle conditionnelle correspondante",
   "routing.explainCanaryActive": "Répartition canary active",
@@ -1767,5 +1766,6 @@
   "routing.shadowState.SKIPPED_MUTATING_REQUEST": "Ignoré (requête mutante)",
   "routing.shadowState.SHADOW_PAUSED_BUDGET_EXHAUSTED": "Suspendu — budget shadow épuisé",
   "routing.shadowState.SKIPPED_NOT_COMPLIANT": "Ignoré (cible non conforme)",
-  "routing.shadowState.SKIPPED_DISABLED": "Désactivé (aucun budget shadow)"
+  "routing.shadowState.SKIPPED_DISABLED": "Désactivé (aucun budget shadow)",
+  "routing.canaryWeightBPS": "Poids canary (points de base, 0-10000)"
 }

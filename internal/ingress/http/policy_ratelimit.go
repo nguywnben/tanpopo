@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -183,6 +184,19 @@ func (s *Server) evaluatePreAdmissionPolicy(
 	}, true
 }
 
+// truncateRunes caps s at maxRunes runes without splitting a
+// multi-byte character (header tag values).
+func truncateRunes(s string, maxRunes int) string {
+	if len(s) <= maxRunes {
+		return s
+	}
+	runes := []rune(s)
+	if len(runes) <= maxRunes {
+		return s
+	}
+	return string(runes[:maxRunes])
+}
+
 // extractDynamicRoutingInputs pulls bounded RouteRule.When inputs
 // (TP-IMP-0069): x-tanpopo-* header tags (capped), tools presence,
 // Responses-API statefulness (previous_response_id), and stream flag.
@@ -190,9 +204,18 @@ func (s *Server) evaluatePreAdmissionPolicy(
 // absent attributes, and conditional rules simply do not match.
 func extractDynamicRoutingInputs(r *http.Request, raw []byte) (tags map[string]string, hasTools, stateful, stream bool) {
 	if r != nil {
-		for name, values := range r.Header {
-			lower := strings.ToLower(name)
-			if !strings.HasPrefix(lower, "x-tanpopo-") || len(values) == 0 {
+		// Deterministic cap: sort candidate header names before
+		// applying the 32-entry bound (map iteration is randomized).
+		names := make([]string, 0, len(r.Header))
+		for name := range r.Header {
+			if lower := strings.ToLower(name); strings.HasPrefix(lower, "x-tanpopo-") {
+				names = append(names, lower)
+			}
+		}
+		sort.Strings(names)
+		for _, lower := range names {
+			values := r.Header.Values(lower)
+			if len(values) == 0 {
 				continue
 			}
 			if tags == nil {
@@ -201,11 +224,7 @@ func extractDynamicRoutingInputs(r *http.Request, raw []byte) (tags map[string]s
 			if len(tags) >= 32 {
 				break
 			}
-			v := strings.TrimSpace(values[0])
-			if len(v) > 256 {
-				v = v[:256]
-			}
-			tags[lower] = v
+			tags[lower] = truncateRunes(strings.TrimSpace(values[0]), 256)
 		}
 	}
 	if len(raw) == 0 {

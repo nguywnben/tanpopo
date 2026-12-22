@@ -1748,13 +1748,12 @@
   "routing.translationStrict": "严格 — 不翻译",
   "routing.translationStrictBijective": "严格双射 — 允许翻译故障转移",
   "routing.canaryEnabled": "启用粘性金丝雀拆分",
-  "routing.canaryWeightPct": "金丝雀权重 (%)",
   "routing.canaryDeployment": "金丝雀部署",
   "routing.shadowDeployment": "影子部署",
   "routing.shadowOff": "关闭影子",
   "routing.shadowBudgetMicros": "影子预算上限（微美元）",
   "routing.errShadowBudget": "影子镜像需要正数预算上限。",
-  "routing.errCanaryWeight": "金丝雀权重必须是 0 到 100 之间的整数百分比。",
+  "routing.errCanaryWeight": "金丝雀权重必须是 0 到 10000 之间的整数基点（100 bps = 1%）。",
   "routing.dynamicHint": "翻译绝不会静默降低能力：必需能力始终对每个候选进行硬过滤。",
   "routing.explainConditionalRule": "条件规则匹配",
   "routing.explainCanaryActive": "金丝雀拆分已激活",
@@ -1767,5 +1766,6 @@
   "routing.shadowState.SKIPPED_MUTATING_REQUEST": "已跳过（变更请求）",
   "routing.shadowState.SHADOW_PAUSED_BUDGET_EXHAUSTED": "已暂停 — 影子预算耗尽",
   "routing.shadowState.SKIPPED_NOT_COMPLIANT": "已跳过（目标不符合）",
-  "routing.shadowState.SKIPPED_DISABLED": "已禁用（无影子预算）"
+  "routing.shadowState.SKIPPED_DISABLED": "已禁用（无影子预算）",
+  "routing.canaryWeightBPS": "金丝雀权重（基点，0-10000）"
 }

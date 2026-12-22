@@ -408,18 +408,12 @@ func (s *Server) executeRoutedPreStreamFailover(
 		endHopStage(st, targetID, err)
 		return res
 	})
-	// DOM-04 Part 2 shadow budget accounting (TP-IMP-0069, FEAT-027):
-	// after a successful primary (post-BRULE-026 dispatch pipeline), a
-	// PLANNED shadow charges its estimated cost against the route
-	// budget latch. Fail-closed: no budget, no charge, no mirroring —
-	// and accounting never alters the primary response. Duplicate
-	// upstream dispatch binding is residual
-	// TPIMP0069-RES-SHADOW-DISPATCH (handler-owned writers).
-	if execRes.Succeeded && s.routeResolver != nil && len(candidates) > 0 {
-		if plan := candidates[0].Shadow; plan != nil && plan.State == resolver.ShadowStatePlanned && plan.RouteKey != "" {
-			s.routeResolver.RecordShadowSpend(plan.RouteKey, plan.EstimatedCostMicros)
-		}
-	}
+	// DOM-04 Part 2 shadow (TP-IMP-0069, FEAT-027): the resolver plan
+	// rides the selected targets and Explain surfaces it, but NO spend
+	// is charged here — duplicate upstream dispatch is residual
+	// TPIMP0069-RES-SHADOW-DISPATCH (handler-owned writers), and the
+	// latch must never drain on phantom spend. RecordShadowSpend is
+	// called only when that dispatch lands and settles.
 
 	if execRes.ClientCanceled && !execRes.StreamStarted && clientCtx != nil && clientCtx.Err() == nil && streamCtx != nil && streamCtx.Err() != nil {
 		s.writeStreamCancelError(w, streamCtx, reqID, "Virtual Key was revoked or suspended before dispatch.")

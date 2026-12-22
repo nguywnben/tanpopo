@@ -1748,13 +1748,12 @@
   "routing.translationStrict": "厳密 — 変換なし",
   "routing.translationStrictBijective": "厳密な全単射 — 変換フェイルオーバーを許可",
   "routing.canaryEnabled": "スティッキー canary 分割を有効化",
-  "routing.canaryWeightPct": "Canary 重み (%)",
   "routing.canaryDeployment": "Canary デプロイメント",
   "routing.shadowDeployment": "Shadow デプロイメント",
   "routing.shadowOff": "Shadow オフ",
   "routing.shadowBudgetMicros": "Shadow 予算上限 (micro-USD)",
   "routing.errShadowBudget": "Shadow ミラーには正の予算上限が必要です。",
-  "routing.errCanaryWeight": "Canary 重みは 0〜100 の整数パーセントでなければなりません。",
+  "routing.errCanaryWeight": "Canary 重みは 0〜10000 の整数ベーシスポイントでなければなりません (100 bps = 1 %).",
   "routing.dynamicHint": "変換がケイパビリティを暗黙に下げ落とすことはありません。必須ケイパビリティは常に候補をハードフィルターします。",
   "routing.explainConditionalRule": "条件ルール一致",
   "routing.explainCanaryActive": "Canary 分割が有効",
@@ -1767,5 +1766,6 @@
   "routing.shadowState.SKIPPED_MUTATING_REQUEST": "スキップ (変更リクエスト)",
   "routing.shadowState.SHADOW_PAUSED_BUDGET_EXHAUSTED": "一時停止 — Shadow 予算を使い切りました",
   "routing.shadowState.SKIPPED_NOT_COMPLIANT": "スキップ (ターゲット非準拠)",
-  "routing.shadowState.SKIPPED_DISABLED": "無効 (Shadow 予算なし)"
+  "routing.shadowState.SKIPPED_DISABLED": "無効 (Shadow 予算なし)",
+  "routing.canaryWeightBPS": "Canary 重み (ベーシスポイント, 0-10000)"
 }

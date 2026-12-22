@@ -1748,13 +1748,12 @@
   "routing.translationStrict": "Strikt — keine Übersetzung",
   "routing.translationStrictBijective": "Strikt bijektiv — übersetztes Failover erlaubt",
   "routing.canaryEnabled": "Sticky Canary-Aufteilung aktivieren",
-  "routing.canaryWeightPct": "Canary-Anteil (%)",
   "routing.canaryDeployment": "Canary-Deployment",
   "routing.shadowDeployment": "Shadow-Deployment",
   "routing.shadowOff": "Shadow aus",
   "routing.shadowBudgetMicros": "Shadow-Budgetobergrenze (Micro-USD)",
   "routing.errShadowBudget": "Shadow-Spiegelung erfordert eine positive Budgetobergrenze.",
-  "routing.errCanaryWeight": "Canary-Anteil muss ein ganzzahliger Prozentwert zwischen 0 und 100 sein.",
+  "routing.errCanaryWeight": "Canary-Anteil muss eine ganzzahlige Anzahl von Basispunkten zwischen 0 und 10000 sein (100 bps = 1 %).",
   "routing.dynamicHint": "Übersetzung senkt Fähigkeiten niemals stillschweigend herab: erforderliche Fähigkeiten filtern jeden Kandidaten hart heraus.",
   "routing.explainConditionalRule": "Bedingte Regel übereinstimmend",
   "routing.explainCanaryActive": "Canary-Aufteilung aktiv",
@@ -1767,5 +1766,6 @@
   "routing.shadowState.SKIPPED_MUTATING_REQUEST": "Übersprungen (mutierende Anfrage)",
   "routing.shadowState.SHADOW_PAUSED_BUDGET_EXHAUSTED": "Pausiert — Shadow-Budget ausgeschöpft",
   "routing.shadowState.SKIPPED_NOT_COMPLIANT": "Übersprungen (Ziel nicht konform)",
-  "routing.shadowState.SKIPPED_DISABLED": "Deaktiviert (kein Shadow-Budget)"
+  "routing.shadowState.SKIPPED_DISABLED": "Deaktiviert (kein Shadow-Budget)",
+  "routing.canaryWeightBPS": "Canary-Anteil (Basispunkte, 0-10000)"
 }

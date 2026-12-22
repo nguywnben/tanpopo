@@ -1748,13 +1748,12 @@
   "routing.translationStrict": "Chặt chẽ — không dịch",
   "routing.translationStrictBijective": "Song ánh chặt chẽ — cho phép chuyển dự phòng đã dịch",
   "routing.canaryEnabled": "Bật chia lưu lượng canary cố định",
-  "routing.canaryWeightPct": "Trọng số canary (%)",
   "routing.canaryDeployment": "Triển khai canary",
   "routing.shadowDeployment": "Triển khai shadow",
   "routing.shadowOff": "Tắt shadow",
   "routing.shadowBudgetMicros": "Giới hạn ngân sách shadow (micro-USD)",
   "routing.errShadowBudget": "Sao chép shadow cần giới hạn ngân sách dương.",
-  "routing.errCanaryWeight": "Trọng số canary phải là số nguyên phần trăm từ 0 đến 100.",
+  "routing.errCanaryWeight": "Trọng số canary phải là số nguyên điểm cơ sở từ 0 đến 10000 (100 bps = 1 %).",
   "routing.dynamicHint": "Dịch thuật không bao giờ hạ cấp khả năng một cách âm thầm: các khả năng bắt buộc luôn lọc cứng mọi ứng viên.",
   "routing.explainConditionalRule": "Quy tắc điều kiện khớp",
   "routing.explainCanaryActive": "Chia canary đang hoạt động",
@@ -1767,5 +1766,6 @@
   "routing.shadowState.SKIPPED_MUTATING_REQUEST": "Bỏ qua (yêu cầu ghi)",
   "routing.shadowState.SHADOW_PAUSED_BUDGET_EXHAUSTED": "Tạm dừng — hết ngân sách shadow",
   "routing.shadowState.SKIPPED_NOT_COMPLIANT": "Bỏ qua (đích không tuân thủ)",
-  "routing.shadowState.SKIPPED_DISABLED": "Đã tắt (không có ngân sách shadow)"
+  "routing.shadowState.SKIPPED_DISABLED": "Đã tắt (không có ngân sách shadow)",
+  "routing.canaryWeightBPS": "Trọng số canary (điểm cơ sở, 0-10000)"
 }

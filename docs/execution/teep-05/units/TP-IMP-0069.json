@@ -58,7 +58,8 @@
         "internal/admin/http/server.go",
         "web/console/src/api/generated.ts",
         "internal/admin/http/openapi_contract_test.go",
-        "web/console/src/api/operation-policy.generated.ts"
+        "web/console/src/api/operation-policy.generated.ts",
+        "internal/admin/http/tpimp0069_test.go"
       ]
     },
     {

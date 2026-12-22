@@ -1748,13 +1748,12 @@
   "routing.translationStrict": "Строгий — без перевода",
   "routing.translationStrictBijective": "Строго биективный — разрешён переводной фолбэк",
   "routing.canaryEnabled": "Включить липкое canary-разделение",
-  "routing.canaryWeightPct": "Вес canary (%)",
   "routing.canaryDeployment": "Canary-развёртывание",
   "routing.shadowDeployment": "Shadow-развёртывание",
   "routing.shadowOff": "Shadow выключен",
   "routing.shadowBudgetMicros": "Лимит shadow-бюджета (микро-USD)",
   "routing.errShadowBudget": "Shadow-копия требует положительного лимита бюджета.",
-  "routing.errCanaryWeight": "Вес canary должен быть целым процентом от 0 до 100.",
+  "routing.errCanaryWeight": "Вес canary должен быть целым числом базисных пунктов от 0 до 10000 (100 bps = 1 %).",
   "routing.dynamicHint": "Перевод никогда молча не снижает возможности: требуемые возможности всегда жёстко фильтруют каждого кандидата.",
   "routing.explainConditionalRule": "Сработало условное правило",
   "routing.explainCanaryActive": "Canary-разделение активно",
@@ -1767,5 +1766,6 @@
   "routing.shadowState.SKIPPED_MUTATING_REQUEST": "Пропущено (изменяющий запрос)",
   "routing.shadowState.SHADOW_PAUSED_BUDGET_EXHAUSTED": "На паузе — shadow-бюджет исчерпан",
   "routing.shadowState.SKIPPED_NOT_COMPLIANT": "Пропущено (цель не соответствует)",
-  "routing.shadowState.SKIPPED_DISABLED": "Отключено (нет shadow-бюджета)"
+  "routing.shadowState.SKIPPED_DISABLED": "Отключено (нет shadow-бюджета)",
+  "routing.canaryWeightBPS": "Вес canary (базисных пунктов, 0-10000)"
 }

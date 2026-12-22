@@ -1748,13 +1748,12 @@
   "routing.translationStrict": "Strict — no translation",
   "routing.translationStrictBijective": "Strict bijective — translated failover allowed",
   "routing.canaryEnabled": "Enable sticky canary split",
-  "routing.canaryWeightPct": "Canary weight (%)",
   "routing.canaryDeployment": "Canary deployment",
   "routing.shadowDeployment": "Shadow deployment",
   "routing.shadowOff": "Shadow off",
   "routing.shadowBudgetMicros": "Shadow budget cap (micro-USD)",
   "routing.errShadowBudget": "Shadow mirroring requires a positive budget cap.",
-  "routing.errCanaryWeight": "Canary weight must be a whole percent between 0 and 100.",
+  "routing.errCanaryWeight": "Canary weight must be an integer number of basis points between 0 and 10000 (100 bps = 1%).",
   "routing.dynamicHint": "Translation never silently downgrades capabilities: required capabilities still hard-filter every candidate.",
   "routing.explainConditionalRule": "Conditional rule matched",
   "routing.explainCanaryActive": "Canary split active",
@@ -1767,5 +1766,6 @@
   "routing.shadowState.SKIPPED_MUTATING_REQUEST": "Skipped (mutating request)",
   "routing.shadowState.SHADOW_PAUSED_BUDGET_EXHAUSTED": "Paused — shadow budget exhausted",
   "routing.shadowState.SKIPPED_NOT_COMPLIANT": "Skipped (target not compliant)",
-  "routing.shadowState.SKIPPED_DISABLED": "Disabled (no shadow budget)"
+  "routing.shadowState.SKIPPED_DISABLED": "Disabled (no shadow budget)",
+  "routing.canaryWeightBPS": "Canary weight (basis points, 0-10000)"
 }

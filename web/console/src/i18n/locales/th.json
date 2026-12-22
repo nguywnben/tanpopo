@@ -1748,13 +1748,12 @@
   "routing.translationStrict": "เข้มงวด — ไม่มีการแปล",
   "routing.translationStrictBijective": "แบบไบเจกทีฟเข้มงวด — อนุญาตเฟลโอเวอร์แบบแปล",
   "routing.canaryEnabled": "เปิดใช้การแบ่ง canary แบบติดหนึบ",
-  "routing.canaryWeightPct": "น้ำหนัก canary (%)",
   "routing.canaryDeployment": "การปรับใช้งาน canary",
   "routing.shadowDeployment": "การปรับใช้งาน shadow",
   "routing.shadowOff": "ปิด shadow",
   "routing.shadowBudgetMicros": "เพดานงบประมาณ shadow (micro-USD)",
   "routing.errShadowBudget": "การมิเรอร์ shadow ต้องการเพดานงบประมาณที่เป็นบวก",
-  "routing.errCanaryWeight": "น้ำหนัก canary ต้องเป็นเปอร์เซ็นต์จำนวนเต็มระหว่าง 0 ถึง 100",
+  "routing.errCanaryWeight": "น้ำหนัก canary ต้องเป็นจำนวนเต็มจุดฐานระหว่าง 0 ถึง 10000 (100 bps = 1 %)",
   "routing.dynamicHint": "การแปลจะไม่ลดความสามารถอย่างเงียบ ๆ: ความสามารถที่จำเป็นจะกรองผู้สมัครทุกตัวเสมอ",
   "routing.explainConditionalRule": "กฎเงื่อนไขตรงกัน",
   "routing.explainCanaryActive": "การแบ่ง canary ทำงานอยู่",
@@ -1767,5 +1766,6 @@
   "routing.shadowState.SKIPPED_MUTATING_REQUEST": "ข้าม (คำขอที่แก้ไขข้อมูล)",
   "routing.shadowState.SHADOW_PAUSED_BUDGET_EXHAUSTED": "หยุดชั่วคราว — งบ shadow หมด",
   "routing.shadowState.SKIPPED_NOT_COMPLIANT": "ข้าม (เป้าหมายไม่สอดคล้อง)",
-  "routing.shadowState.SKIPPED_DISABLED": "ปิดใช้งาน (ไม่มีงบ shadow)"
+  "routing.shadowState.SKIPPED_DISABLED": "ปิดใช้งาน (ไม่มีงบ shadow)",
+  "routing.canaryWeightBPS": "น้ำหนัก canary (จุดฐาน, 0-10000)"
 }

@@ -982,7 +982,7 @@ func (s *Server) validateRouteUpsert(w http.ResponseWriter, r *http.Request, sc 
 	// DOM-04 Part 2 sections (TP-IMP-0069): validate fail-closed, then
 	// require every referenced deployment to be a route target so a
 	// rule/canary/shadow can never point outside the compliant set.
-	if !s.applyDynamicRoutingDTOs(w, r, &routingCfg, req.ConditionalRules, req.CanaryConfig, req.ShadowConfig, req.RoutingPlugin, req.TranslationPolicy) {
+	if !s.applyDynamicRoutingDTOs(w, r, orgID, &routingCfg, req.ConditionalRules, req.CanaryConfig, req.ShadowConfig, req.RoutingPlugin, req.TranslationPolicy) {
 		return nil, false
 	}
 	for _, rule := range routingCfg.Conditional {

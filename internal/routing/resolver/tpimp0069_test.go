@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"testing"
 	"time"
 
@@ -14,6 +15,54 @@ import (
 	"github.com/nguywnben/tanpopo/internal/routing/breaker"
 	"github.com/nguywnben/tanpopo/internal/routing/resolver"
 )
+
+// CR Optional (cycle 2): canary bucket semantics are pinned, not just
+// existence — the bucket for a fixed identity equals an independently
+// recomputed FNV-1a bucket, activity follows bucket < weight_bps, and
+// the active fraction over many identities approximates the weight.
+func TestTPIMP0069CanaryBucketSemantics(t *testing.T) {
+	t.Parallel()
+	fix := setupRoutingFixture(t)
+	cb := breaker.New(breaker.Config{Now: func() time.Time { return fix.clk.Now() }})
+	res := resolver.New()
+	dyn := &resolver.DynamicRoutingConfig{Canary: &resolver.CanaryRoutingConfig{
+		WeightBPS: 500, DeploymentIDs: []string{"dep_eu_cheap"},
+	}}
+
+	expectedBucket := func(requestID string) int {
+		h := fnv.New64a()
+		_, _ = h.Write([]byte(fix.orgID + "|" + fix.prjID + "|prod-assistant|" + requestID))
+		return int(h.Sum64() % 10000)
+	}
+	for _, id := range []string{"req-fixed-a", "req-fixed-b", "req-canary-7", "req-0069"} {
+		req := dyn0069Request(fix, cb)
+		req.RequestID = id
+		req.DynamicRouting = dyn
+		exp := res.Explain(req)
+		want := expectedBucket(id)
+		if exp.CanaryBucketBPS != want {
+			t.Fatalf("id %s: bucket=%d, want independently recomputed %d", id, exp.CanaryBucketBPS, want)
+		}
+		if exp.CanaryActive != (want < 500) {
+			t.Fatalf("id %s: active=%v bucket=%d, want active == (bucket < 500)", id, exp.CanaryActive, want)
+		}
+	}
+
+	active := 0
+	const n = 1000
+	for i := 0; i < n; i++ {
+		req := dyn0069Request(fix, cb)
+		req.RequestID = fmt.Sprintf("req-dist-%d", i)
+		req.DynamicRouting = dyn
+		if res.Explain(req).CanaryActive {
+			active++
+		}
+	}
+	frac := float64(active) / float64(n)
+	if frac < 0.02 || frac > 0.09 {
+		t.Fatalf("canary active fraction over %d identities = %.3f (%d), want roughly 0.05", n, frac, active)
+	}
+}
 
 func dyn0069Request(fix *routingFixture, cb *breaker.CircuitBreaker) resolver.ResolveRequest {
 	req := base0068Request(fix, cb, "prod-assistant")
@@ -132,6 +181,15 @@ func TestTPIMP0069ShadowPlan(t *testing.T) {
 	exp := res.Explain(req)
 	if exp.Shadow == nil || exp.Shadow.State != resolver.ShadowStatePlanned {
 		t.Fatalf("shadow plan = %+v, want PLANNED", exp.Shadow)
+	}
+	// CR Required (cycle 2): no phantom spend — a successful live
+	// Resolve charges nothing while duplicate dispatch is residual;
+	// the latch moves only via RecordShadowSpend from a real dispatch.
+	if _, rej := res.Resolve(req); rej != nil {
+		t.Fatalf("live resolve for shadow spend check: %v", rej)
+	}
+	if exp2 := res.Explain(req); exp2.Shadow == nil || exp2.Shadow.BudgetSpentMicros != 0 {
+		t.Fatalf("shadow spend after live resolve = %+v, want 0 spent", exp2.Shadow)
 	}
 
 	mut := dyn0069Request(fix, cb)

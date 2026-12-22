@@ -1748,13 +1748,12 @@
   "routing.translationStrict": "Katı — çeviri yok",
   "routing.translationStrictBijective": "Katı birebir — çevrilmiş yedek geçişine izin verilir",
   "routing.canaryEnabled": "Yapışkan canary bölünmesini etkinleştir",
-  "routing.canaryWeightPct": "Canary ağırlığı (%)",
   "routing.canaryDeployment": "Canary dağıtımı",
   "routing.shadowDeployment": "Shadow dağıtımı",
   "routing.shadowOff": "Shadow kapalı",
   "routing.shadowBudgetMicros": "Shadow bütçe üst sınırı (micro-USD)",
   "routing.errShadowBudget": "Shadow yansıtma için pozitif bir bütçe üst sınırı gerekir.",
-  "routing.errCanaryWeight": "Canary ağırlığı 0 ile 100 arasında tam yüzde olmalıdır.",
+  "routing.errCanaryWeight": "Canary ağırlığı 0 ile 10000 arasında tam baz puan olmalıdır (100 bps = %1).",
   "routing.dynamicHint": "Çeviri yetenekleri asla sessizce düşürmez: gerekli yetenekler her adayı her zaman katı biçimde eler.",
   "routing.explainConditionalRule": "Koşullu kural eşleşti",
   "routing.explainCanaryActive": "Canary bölünmesi etkin",
@@ -1767,5 +1766,6 @@
   "routing.shadowState.SKIPPED_MUTATING_REQUEST": "Atlandı (değiştiren istek)",
   "routing.shadowState.SHADOW_PAUSED_BUDGET_EXHAUSTED": "Duraklatıldı — shadow bütçesi tükendi",
   "routing.shadowState.SKIPPED_NOT_COMPLIANT": "Atlandı (hedef uyumsuz)",
-  "routing.shadowState.SKIPPED_DISABLED": "Devre dışı (shadow bütçesi yok)"
+  "routing.shadowState.SKIPPED_DISABLED": "Devre dışı (shadow bütçesi yok)",
+  "routing.canaryWeightBPS": "Canary ağırlığı (baz puan, 0-10000)"
 }
