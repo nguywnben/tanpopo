@@ -4,8 +4,10 @@
 package snapshot
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
@@ -19,7 +21,123 @@ const (
 	RouteStrategyWeighted         = "WEIGHTED"
 	RouteStrategyLowestCost       = "LOWEST_COST"
 	RouteStrategyLowestLatency    = "LOWEST_LATENCY_EWMA"
+	// RouteStrategyPrefixAffinity is the DOM-04 Part 1 SipHash prefix
+	// affinity strategy (TP-IMP-0068, FEAT-025). The value is admitted by
+	// the DB CHECK since migrations 0031/0011.
+	RouteStrategyPrefixAffinity = "PREFIX_AFFINITY_CONSISTENT_HASH"
+	// RouteStrategyHybridBurst is the DOM-04 Part 1 hybrid on-prem GPU to
+	// residency-compliant cloud bursting strategy (TP-IMP-0068, FEAT-030).
+	RouteStrategyHybridBurst = "HYBRID_GPU_BURST"
 )
+
+// AffinityRoutingConfig tunes SipHash bounded-load consistent hashing
+// (TP-IMP-0068, FEAT-025). Zero values resolve to resolver defaults.
+type AffinityRoutingConfig struct {
+	MaxLoadFactorMilli int `json:"max_load_factor_milli,omitempty"`
+	VirtualNodes       int `json:"virtual_nodes,omitempty"`
+}
+
+// ScoringRoutingConfig tunes TTFT/TPOT SLO-aware multi-objective scoring
+// (TP-IMP-0068, FEAT-026). Weights are basis points; zero weights mean the
+// scoring stage is inactive for the route.
+type ScoringRoutingConfig struct {
+	TTFTWeightBPS           int   `json:"ttft_weight_bps,omitempty"`
+	TPOTWeightBPS           int   `json:"tpot_weight_bps,omitempty"`
+	CostWeightBPS           int   `json:"cost_weight_bps,omitempty"`
+	MinExplorationWeightPct int   `json:"min_exploration_weight_pct,omitempty"`
+	EWMAAlphaBPS            int   `json:"ewma_alpha_bps,omitempty"`
+	TTFTSLOMs               int64 `json:"ttft_slo_ms,omitempty"`
+	TPOTSLOMs               int64 `json:"tpot_slo_ms,omitempty"`
+}
+
+// BurstRoutingConfig tunes hybrid on-prem to cloud bursting (TP-IMP-0068,
+// FEAT-030). ExitHysteresisMilli must stay below 1000 (ratio < 1.0).
+type BurstRoutingConfig struct {
+	MaxInflightRequests  int64 `json:"max_inflight_requests,omitempty"`
+	MaxQueueDepth        int64 `json:"max_queue_depth,omitempty"`
+	BurstTTFTThresholdMs int64 `json:"burst_ttft_threshold_ms,omitempty"`
+	ExitHysteresisMilli  int   `json:"exit_hysteresis_milli,omitempty"`
+	BudgetMicros         int64 `json:"budget_micros,omitempty"`
+}
+
+// RoutingConfig is the parsed route_policies.routing_config_json document
+// (TP-IMP-0068). Absent sections keep pre-0068 legacy route behavior.
+type RoutingConfig struct {
+	AllowedDataRegions []string              `json:"allowed_data_regions,omitempty"`
+	Affinity           AffinityRoutingConfig `json:"affinity,omitempty"`
+	Scoring            ScoringRoutingConfig  `json:"scoring,omitempty"`
+	Burst              BurstRoutingConfig    `json:"burst,omitempty"`
+}
+
+// HasScoring reports whether multi-objective scoring is configured.
+func (c RoutingConfig) HasScoring() bool {
+	return c.Scoring.TTFTWeightBPS > 0 || c.Scoring.TPOTWeightBPS > 0 || c.Scoring.CostWeightBPS > 0
+}
+
+// Clone returns a deep copy of the routing configuration.
+func (c RoutingConfig) Clone() RoutingConfig {
+	cp := c
+	if len(c.AllowedDataRegions) > 0 {
+		cp.AllowedDataRegions = append([]string(nil), c.AllowedDataRegions...)
+	}
+	return cp
+}
+
+// MarshalRoutingConfigJSON encodes a routing configuration for persistence.
+// The zero configuration encodes as "{}" so legacy rows stay byte-stable.
+func MarshalRoutingConfigJSON(c RoutingConfig) (string, error) {
+	if len(c.AllowedDataRegions) == 0 && c.Affinity == (AffinityRoutingConfig{}) &&
+		c.Scoring == (ScoringRoutingConfig{}) && c.Burst == (BurstRoutingConfig{}) {
+		return "{}", nil
+	}
+	b, err := json.Marshal(c)
+	if err != nil {
+		return "", err
+	}
+	return string(b), nil
+}
+
+// ParseRoutingConfigJSONStrict decodes a routing_config_json document
+// fail-closed: the document must be a single JSON object.
+func ParseRoutingConfigJSONStrict(raw string) (RoutingConfig, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return RoutingConfig{}, nil
+	}
+	dec := json.NewDecoder(bytes.NewReader([]byte(trimmed)))
+	var cfg RoutingConfig
+	if err := dec.Decode(&cfg); err != nil {
+		return RoutingConfig{}, fmt.Errorf("decode routing_config_json: %w", err)
+	}
+	if dec.More() {
+		return RoutingConfig{}, fmt.Errorf("routing_config_json contains trailing data")
+	}
+	cfg.AllowedDataRegions = normalizeRegionList(cfg.AllowedDataRegions)
+	return cfg, nil
+}
+
+func normalizeRegionList(in []string) []string {
+	if len(in) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(in))
+	out := make([]string, 0, len(in))
+	for _, r := range in {
+		norm := strings.ToUpper(strings.TrimSpace(r))
+		if norm == "" {
+			continue
+		}
+		if _, dup := seen[norm]; dup {
+			continue
+		}
+		seen[norm] = struct{}{}
+		out = append(out, norm)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
 
 // DefaultMaxFailoverHops defines SPEC-CORE-01 default bounded retries (1 + 3 = 4 max attempts).
 const DefaultMaxFailoverHops = 3
@@ -53,10 +171,27 @@ type RoutePolicyView struct {
 	Strategy        string
 	MaxFailoverHops int
 	RequiredRegion  *string
+	RoutingConfig   RoutingConfig
 	Version         int64
 	CreatedAtMs     int64
 	UpdatedAtMs     int64
 	Targets         []RouteTargetView
+}
+
+// AllowedRegions returns the route-level monotonic residency fence: the
+// configured allowed_data_regions list when present, otherwise the legacy
+// single required_region, otherwise nil (no route-level fence).
+func (r *RoutePolicyView) AllowedRegions() []string {
+	if r == nil {
+		return nil
+	}
+	if len(r.RoutingConfig.AllowedDataRegions) > 0 {
+		return r.RoutingConfig.AllowedDataRegions
+	}
+	if r.RequiredRegion != nil && *r.RequiredRegion != "" {
+		return []string{*r.RequiredRegion}
+	}
+	return nil
 }
 
 // Clone returns a deep copy of RoutePolicyView.
@@ -66,6 +201,7 @@ func (r *RoutePolicyView) Clone() *RoutePolicyView {
 	}
 	cp := *r
 	cp.RequiredRegion = cloneStrPtr(r.RequiredRegion)
+	cp.RoutingConfig = r.RoutingConfig.Clone()
 	if len(r.Targets) > 0 {
 		cp.Targets = append([]RouteTargetView(nil), r.Targets...)
 	}
@@ -148,7 +284,7 @@ func loadRoutesFilteredSQL(ctx context.Context, tx *sql.Tx, cat *RouteCatalogVie
 	}
 	routesQuery := `
 		SELECT id, org_id, project_id, env_id, route_slug, strategy,
-		       max_failover_hops, required_region, version, created_at_ms, updated_at_ms
+		       max_failover_hops, required_region, routing_config_json, version, created_at_ms, updated_at_ms
 		FROM route_policies
 	`
 	if filterOrg {
@@ -174,15 +310,23 @@ func loadRoutesFilteredSQL(ctx context.Context, tx *sql.Tx, cat *RouteCatalogVie
 		var (
 			r      RoutePolicyView
 			reqReg sql.NullString
+			cfgRaw string
 		)
 		if scanErr := rows.Scan(
 			&r.ID, &r.OrgID, &r.ProjectID, &r.EnvID, &r.RouteSlug, &r.Strategy,
-			&r.MaxFailoverHops, &reqReg, &r.Version, &r.CreatedAtMs, &r.UpdatedAtMs,
+			&r.MaxFailoverHops, &reqReg, &cfgRaw, &r.Version, &r.CreatedAtMs, &r.UpdatedAtMs,
 		); scanErr != nil {
 			rows.Close()
 			cat.corruptErr = fmt.Errorf("scan route_policy row: %w", scanErr)
 			return
 		}
+		parsedCfg, cfgErr := ParseRoutingConfigJSONStrict(cfgRaw)
+		if cfgErr != nil {
+			rows.Close()
+			cat.corruptErr = fmt.Errorf("route_policy %q routing_config_json: %w", r.ID, cfgErr)
+			return
+		}
+		r.RoutingConfig = parsedCfg
 		if reqReg.Valid {
 			norm := strings.ToUpper(strings.TrimSpace(reqReg.String))
 			if norm != "" {
@@ -200,7 +344,9 @@ func loadRoutesFilteredSQL(ctx context.Context, tx *sql.Tx, cat *RouteCatalogVie
 			RouteStrategyWeightedRR,
 			RouteStrategyWeighted,
 			RouteStrategyLowestCost,
-			RouteStrategyLowestLatency:
+			RouteStrategyLowestLatency,
+			RouteStrategyPrefixAffinity,
+			RouteStrategyHybridBurst:
 		default:
 			rows.Close()
 			cat.corruptErr = fmt.Errorf("route_policy %q unsupported strategy %q", r.ID, r.Strategy)

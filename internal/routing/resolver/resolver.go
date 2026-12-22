@@ -60,6 +60,14 @@ type ResolveRequest struct {
 	WeightedSeed         *int64
 	DryRun               bool
 
+	// PrefixTexts carries normalized-prefix source texts (system, tools,
+	// leading turns) for SipHash affinity (TP-IMP-0068, FEAT-025). Texts
+	// live in RAM only: never persisted, logged, or echoed in results.
+	PrefixTexts []string
+	// DeploymentSignals carries caller-observed per-deployment load
+	// (inflight, queue depth) for bounded-load affinity and bursting.
+	DeploymentSignals map[string]DeploymentSignal
+
 	// Optional native-passthrough path allowlist check applied at Step 2.
 	NativePathAllowed func(adp *snapshot.ProviderAdapterView) bool
 }
@@ -75,6 +83,19 @@ type RankedTarget struct {
 	EWMALatency         time.Duration
 	HasEWMA             bool
 	Reason              string
+	// AffinityKey is the opaque project-salted prefix digest selecting this
+	// candidate (rank 1 only; TP-IMP-0068). Empty without prefix affinity.
+	AffinityKey string
+	// Burst marks cloud candidates ordered ahead of saturated local GPUs.
+	Burst bool
+	// Score is the multi-objective score in [0,1] (lower is better) when
+	// scoring is configured; TTFTMs/TPOTMsPerToken are EWMA observations.
+	Score          float64
+	HasScore       bool
+	TTFTMs         float64
+	TPOTMsPerToken float64
+	HasTTFT        bool
+	HasTPOT        bool
 }
 
 // EffectivePolicySummary captures sanitized policy metadata for RouteExplainResponse.
@@ -96,6 +117,12 @@ type ExplainSelectedCandidate struct {
 	Weight              int     `json:"weight"`
 	EWMALatencyMs       float64 `json:"ewma_latency_ms,omitempty"`
 	Reason              string  `json:"reason"`
+	// DOM-04 Part 1 selection provenance (TP-IMP-0068).
+	AffinityKey      string  `json:"affinity_key,omitempty"`
+	Burst            bool    `json:"burst,omitempty"`
+	Score            float64 `json:"score,omitempty"`
+	TTFTEWMAms       float64 `json:"ttft_ewma_ms,omitempty"`
+	TPOTEWMAMsPerTok float64 `json:"tpot_ewma_ms_per_token,omitempty"`
 }
 
 // ExplainRejectedDeployment matches SPEC-CORE-01 Section 4 rejected deployment diagnostics.
@@ -118,6 +145,10 @@ type ExplainResult struct {
 	RequiredCapabilities      []string                    `json:"required_capabilities"`
 	SelectedCandidatesOrdered []ExplainSelectedCandidate  `json:"selected_candidates_ordered"`
 	RejectedDeployments       []ExplainRejectedDeployment `json:"rejected_deployments"`
+	// AffinityKey is the request prefix digest (TP-IMP-0068); BurstActive
+	// reports whether hybrid bursting ordered cloud ahead of local GPUs.
+	AffinityKey string `json:"affinity_key,omitempty"`
+	BurstActive bool   `json:"burst_active,omitempty"`
 
 	SelectedTargets []*RankedTarget `json:"-"`
 	Rejection       *RejectionError `json:"-"`
@@ -125,15 +156,29 @@ type ExplainResult struct {
 
 // Resolver executes Tanpopo's 6-step routing pipeline across immutable ConfigSnapshots.
 type Resolver struct {
-	swrrMu     sync.Mutex
-	swrrStates map[string]map[string]int64
+	swrrMu      sync.Mutex
+	swrrStates  map[string]map[string]int64
 	randCounter atomic.Uint64
+
+	timingMu sync.Mutex
+	timing   map[string]*timingSamples
+
+	inflightMu sync.Mutex
+	inflight   map[string]int64
+
+	burstMu    sync.Mutex
+	burstLatch map[string]bool
+	burstSpent map[string]int64
 }
 
 // New constructs a Resolver.
 func New() *Resolver {
 	return &Resolver{
 		swrrStates: make(map[string]map[string]int64),
+		timing:     make(map[string]*timingSamples),
+		inflight:   make(map[string]int64),
+		burstLatch: make(map[string]bool),
+		burstSpent: make(map[string]int64),
 	}
 }
 
@@ -146,6 +191,15 @@ type rawCandidate struct {
 	ewmaLatency   time.Duration
 	hasEWMA       bool
 	degradedConn  bool
+
+	// DOM-04 Part 1 (TP-IMP-0068) selection provenance.
+	burst    bool
+	score    float64
+	hasScore bool
+	ttftMs   float64
+	tpotMs   float64
+	hasTTFT  bool
+	hasTPOT  bool
 }
 
 // Resolve executes the 6-step routing pipeline for live inference dispatch.
@@ -174,7 +228,7 @@ func (r *Resolver) evaluate(req ResolveRequest) ExplainResult {
 		RequiredCapabilities:      normalizeCapabilities(req.RequiredCapabilities),
 		SelectedCandidatesOrdered: []ExplainSelectedCandidate{},
 		RejectedDeployments:       []ExplainRejectedDeployment{},
-		EffectivePolicy:           summarizeEffectivePolicy(req.EffectivePolicy, req.RequestedDataRegion, ""),
+		EffectivePolicy:           summarizeEffectivePolicy(req.EffectivePolicy, req.RequestedDataRegion, nil),
 	}
 
 	if req.Snapshot == nil {
@@ -207,7 +261,8 @@ func (r *Resolver) evaluate(req ResolveRequest) ExplainResult {
 	// Step 1: Discover RoutePolicy (if present) or fall back to 1:1 LogicalModel targets.
 	strategy := snapshot.RouteStrategyPriorityFailover
 	maxHops := snapshot.DefaultMaxFailoverHops
-	routeReqRegion := ""
+	var routeAllowed []string
+	var routingCfg snapshot.RoutingConfig
 	routeKey := req.OrgID + "|" + req.EnvID + "|" + out.RouteSlug
 
 	var rawPool []rawCandidate
@@ -235,10 +290,9 @@ func (r *Resolver) evaluate(req ResolveRequest) ExplainResult {
 			useRoute = true
 			strategy = rp.Strategy
 			maxHops = rp.MaxFailoverHops
-			if rp.RequiredRegion != nil {
-				routeReqRegion = strings.ToUpper(strings.TrimSpace(*rp.RequiredRegion))
-			}
-			out.EffectivePolicy = summarizeEffectivePolicy(req.EffectivePolicy, reqRegion, routeReqRegion)
+			routeAllowed = rp.AllowedRegions()
+			routingCfg = rp.RoutingConfig
+			out.EffectivePolicy = summarizeEffectivePolicy(req.EffectivePolicy, reqRegion, routeAllowed)
 			rawPool = make([]rawCandidate, 0, len(rp.Targets))
 			for _, tgt := range rp.Targets {
 				cand, ok := req.Snapshot.LookupResolvedTarget(req.OrgID, tgt.DeploymentID)
@@ -299,6 +353,29 @@ func (r *Resolver) evaluate(req ResolveRequest) ExplainResult {
 	var routeShadowsLM bool
 	if useRoute {
 		_, routeShadowsLM = req.Snapshot.LookupLogicalModelBySlug(req.OrgID, out.RouteSlug)
+	}
+
+	// Step 3 residency entry (FEAT-024, BR-024-03): monotonic intersection
+	// of requested region with the route fence must be non-empty before any
+	// per-deployment pruning. A disjoint request is a 403 residency_conflict
+	// with zero egress candidates (AC-024-03).
+	if useRoute && reqRegion != "" && len(routeAllowed) > 0 && !regionListContains(routeAllowed, reqRegion) {
+		for _, item := range rawPool {
+			out.RejectedDeployments = append(out.RejectedDeployments, ExplainRejectedDeployment{
+				DeploymentID: item.deploymentID,
+				Stage:        "HARD_COMPLIANCE_FILTER",
+				RuleCode:     "RESIDENCY_CONFLICT",
+				Detail:       fmt.Sprintf("Requested region %q is outside route allowed_data_regions %v.", reqRegion, routeAllowed),
+			})
+		}
+		out.Rejection = &RejectionError{
+			HTTPStatus: http.StatusForbidden,
+			Code:       "residency_conflict",
+			ErrorType:  "residency_error",
+			Message:    fmt.Sprintf("Requested data region %q conflicts with route residency fence %v.", reqRegion, routeAllowed),
+			Retryable:  false,
+		}
+		return out
 	}
 
 	// Steps 2, 3, and 4: Hard Compliance -> Hard Capabilities -> SM-04 Health & Circuit Breaker.
@@ -362,32 +439,19 @@ func (r *Resolver) evaluate(req ResolveRequest) ExplainResult {
 			continue
 		}
 
-		// Step 2c: Route-level required_region hard intersection (fail-closed CT-08).
+		// Step 2c: Route-level allowed_data_regions fence (fail-closed
+		// CT-08; TP-IMP-0068 generalizes the legacy single required_region).
 		depRegion := strings.ToUpper(strings.TrimSpace(dep.DataRegion))
-		if routeReqRegion != "" && depRegion != routeReqRegion {
+		if len(routeAllowed) > 0 && !regionListContains(routeAllowed, depRegion) {
 			sawRegionDenied = true
 			if regionDenialDetail == "" {
-				regionDenialDetail = fmt.Sprintf("Deployment region %q violates route required_region %q.", dep.DataRegion, routeReqRegion)
+				regionDenialDetail = fmt.Sprintf("Deployment region %q violates route allowed_data_regions %v.", dep.DataRegion, routeAllowed)
 			}
 			out.RejectedDeployments = append(out.RejectedDeployments, ExplainRejectedDeployment{
 				DeploymentID: dep.ID,
 				Stage:        "HARD_COMPLIANCE_FILTER",
 				RuleCode:     "DATA_RESIDENCY_MISMATCH",
-				Detail:       fmt.Sprintf("Deployment region %q does not match route required_region %q.", dep.DataRegion, routeReqRegion),
-			})
-			continue
-		}
-		// Ensure request header and route required_region don't yield empty intersection.
-		if routeReqRegion != "" && reqRegion != "" && routeReqRegion != reqRegion {
-			sawRegionDenied = true
-			if regionDenialDetail == "" {
-				regionDenialDetail = fmt.Sprintf("Requested region %q conflicts with route required_region %q.", reqRegion, routeReqRegion)
-			}
-			out.RejectedDeployments = append(out.RejectedDeployments, ExplainRejectedDeployment{
-				DeploymentID: dep.ID,
-				Stage:        "HARD_COMPLIANCE_FILTER",
-				RuleCode:     "DATA_RESIDENCY_MISMATCH",
-				Detail:       fmt.Sprintf("Requested region %q conflicts with route required_region %q.", reqRegion, routeReqRegion),
+				Detail:       fmt.Sprintf("Deployment region %q is outside route allowed_data_regions %v.", dep.DataRegion, routeAllowed),
 			})
 			continue
 		}
@@ -541,8 +605,29 @@ func (r *Resolver) evaluate(req ResolveRequest) ExplainResult {
 		return out
 	}
 
-	// Step 5: Strategy Ranking.
-	ordered := r.rankCandidates(routeKey, strategy, survivors, req.WeightedSeed, req.DryRun)
+	// Step 5: Strategy Ranking. DOM-04 Part 1 dispatch (TP-IMP-0068):
+	// hybrid bursting and prefix affinity own their strategies; configured
+	// scoring weights activate multi-objective ranking over any base
+	// strategy; everything else keeps the legacy rankers.
+	affinityDigest := ComputeAffinityDigest(req.ProjectID, req.PrefixTexts)
+	out.AffinityKey = affinityDigest
+	var ordered []rawCandidate
+	switch {
+	case strategy == snapshot.RouteStrategyHybridBurst:
+		bd := r.rankBurst(routeKey, routingCfg.Burst, survivors, req.DeploymentSignals, reqRegion, routeAllowed, req.DryRun)
+		if bd.reject != nil {
+			out.Rejection = bd.reject
+			return out
+		}
+		ordered = bd.ordered
+		out.BurstActive = bd.burst
+	case routingCfg.HasScoring():
+		ordered = r.rankScored(routeKey, routingCfg.Scoring, survivors, req.DryRun)
+	case strategy == snapshot.RouteStrategyPrefixAffinity:
+		ordered = r.rankAffinity(routeKey, req.ProjectID, routingCfg.Affinity, survivors, affinityDigest, req.DeploymentSignals, req.DryRun)
+	default:
+		ordered = r.rankCandidates(routeKey, strategy, survivors, req.WeightedSeed, req.DryRun)
+	}
 
 	// Step 6: Bound execution candidates to 1 + max_failover_hops.
 	limit := 1 + maxHops
@@ -565,10 +650,22 @@ func (r *Resolver) evaluate(req ResolveRequest) ExplainResult {
 	out.SelectedCandidatesOrdered = make([]ExplainSelectedCandidate, len(ordered))
 	for i, item := range ordered {
 		reason := reasonForRank(i, strategy, item.degradedConn)
+		if item.burst {
+			reason += "_BURST"
+		}
 		costMicros := item.estCostNano / 1000
 		var ewmaMs float64
 		if item.hasEWMA {
 			ewmaMs = float64(item.ewmaLatency.Microseconds()) / 1000.0
+		}
+		affinityKey := ""
+		if i == 0 && strategy == snapshot.RouteStrategyPrefixAffinity {
+			affinityKey = affinityDigest
+		}
+		ttftMs, tpotMs, hasTTFT, hasTPOT := item.ttftMs, item.tpotMs, item.hasTTFT, item.hasTPOT
+		if !item.hasScore {
+			// Non-scored strategies still surface timing observations.
+			ttftMs, tpotMs, hasTTFT, hasTPOT = r.timingFor(item.deploymentID, routingCfg.Scoring.EWMAAlphaBPS)
 		}
 		out.SelectedTargets[i] = &RankedTarget{
 			Rank:                i + 1,
@@ -580,6 +677,14 @@ func (r *Resolver) evaluate(req ResolveRequest) ExplainResult {
 			EWMALatency:         item.ewmaLatency,
 			HasEWMA:             item.hasEWMA,
 			Reason:              reason,
+			AffinityKey:         affinityKey,
+			Burst:               item.burst,
+			Score:               item.score,
+			HasScore:            item.hasScore,
+			TTFTMs:              ttftMs,
+			TPOTMsPerToken:      tpotMs,
+			HasTTFT:             hasTTFT,
+			HasTPOT:             hasTPOT,
 		}
 		out.SelectedCandidatesOrdered[i] = ExplainSelectedCandidate{
 			Rank:                i + 1,
@@ -591,6 +696,11 @@ func (r *Resolver) evaluate(req ResolveRequest) ExplainResult {
 			Weight:              item.weight,
 			EWMALatencyMs:       ewmaMs,
 			Reason:              reason,
+			AffinityKey:         affinityKey,
+			Burst:               item.burst,
+			Score:               item.score,
+			TTFTEWMAms:          ttftMs,
+			TPOTEWMAMsPerTok:    tpotMs,
 		}
 	}
 	return out
@@ -937,17 +1047,18 @@ func normalizeCapabilities(caps []string) []string {
 	return out
 }
 
-func summarizeEffectivePolicy(eff policyengine.EffectivePolicy, reqRegion, routeRegion string) EffectivePolicySummary {
+func summarizeEffectivePolicy(eff policyengine.EffectivePolicy, reqRegion string, routeRegions []string) EffectivePolicySummary {
 	var regions []string
+	hasRegions := eff.HasAllowedDataRegions
 	if eff.HasAllowedDataRegions {
 		regions = append([]string(nil), eff.AllowedDataRegions...)
 	}
-	if routeRegion != "" {
-		regions = intersectSingleRegion(regions, eff.HasAllowedDataRegions, routeRegion)
+	if len(routeRegions) > 0 {
+		regions = intersectRegionLists(regions, hasRegions, routeRegions)
+		hasRegions = true
 	}
 	if reqRegion != "" {
-		hasReg := eff.HasAllowedDataRegions || routeRegion != ""
-		regions = intersectSingleRegion(regions, hasReg, reqRegion)
+		regions = intersectSingleRegion(regions, hasRegions, reqRegion)
 	}
 	if regions == nil {
 		regions = []string{}
@@ -963,6 +1074,45 @@ func summarizeEffectivePolicy(eff policyengine.EffectivePolicy, reqRegion, route
 		MinCapabilityAssurance: eff.MinCapabilityAssurance,
 		MaxContextTokens:       maxCtx,
 	}
+}
+
+func regionListContains(list []string, reg string) bool {
+	for _, r := range list {
+		if strings.EqualFold(strings.TrimSpace(r), reg) {
+			return true
+		}
+	}
+	return false
+}
+
+// intersectRegionLists monotonically narrows existing (nil when
+// unrestricted) by the route fence list. A "*" entry matches anything.
+func intersectRegionLists(existing []string, hasExisting bool, fence []string) []string {
+	if !hasExisting {
+		return append([]string(nil), fence...)
+	}
+	fenceSet := make(map[string]struct{}, len(fence))
+	star := false
+	for _, r := range fence {
+		u := strings.ToUpper(strings.TrimSpace(r))
+		if u == "*" {
+			star = true
+		}
+		fenceSet[u] = struct{}{}
+	}
+	if star {
+		return append([]string(nil), existing...)
+	}
+	out := make([]string, 0, len(existing))
+	for _, r := range existing {
+		if strings.EqualFold(r, "*") {
+			return append([]string(nil), fence...)
+		}
+		if _, ok := fenceSet[strings.ToUpper(strings.TrimSpace(r))]; ok {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 func intersectSingleRegion(existing []string, hasExisting bool, reg string) []string {
