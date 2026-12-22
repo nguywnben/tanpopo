@@ -27,6 +27,12 @@ type RouteAttemptTrace struct {
 	DurationMs    int64
 	RetryAfterRaw string
 	StreamStarted bool
+	// NativeDialect and DialectTranslated record cross-dialect
+	// admission under STRICT_BIJECTIVE (TP-IMP-0069, FEAT-031) so the
+	// trace chain proves zero silent downgrade: every translated hop
+	// is named, never hidden.
+	NativeDialect     string
+	DialectTranslated bool
 }
 
 // AttemptResult summarizes the outcome of a single upstream attempt.
@@ -156,15 +162,17 @@ func Execute(
 		}()
 
 		res.Traces = append(res.Traces, RouteAttemptTrace{
-			AttemptIndex:  attemptIdx,
-			DeploymentID:  dep.ID,
-			DataRegion:    dep.DataRegion,
-			BreakerState:  brState,
-			HTTPStatus:    attemptRes.HTTPStatus,
-			Outcome:       attemptRes.Outcome,
-			DurationMs:    elapsed.Milliseconds(),
-			RetryAfterRaw: attemptRes.RetryAfterRaw,
-			StreamStarted: attemptRes.StreamStarted,
+			AttemptIndex:      attemptIdx,
+			DeploymentID:      dep.ID,
+			DataRegion:        dep.DataRegion,
+			BreakerState:      brState,
+			HTTPStatus:        attemptRes.HTTPStatus,
+			Outcome:           attemptRes.Outcome,
+			DurationMs:        elapsed.Milliseconds(),
+			RetryAfterRaw:     attemptRes.RetryAfterRaw,
+			StreamStarted:     attemptRes.StreamStarted,
+			NativeDialect:     dep.NativeDialect,
+			DialectTranslated: cand.DialectTranslated,
 		})
 
 		lastFlush = attemptRes.FlushFinal
