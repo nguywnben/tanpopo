@@ -82,11 +82,17 @@ type ResolveRequest struct {
 	DynamicRouting *DynamicRoutingConfig
 	RoutingScorer  port.RoutingStrategyScorer
 	Context        context.Context
-	RequestTags    map[string]string
-	HasTools       bool
-	Stateful       bool
-	Mutating       bool
-	Stream         bool
+	// CanarySeed is a server-minted per-request bucket seed
+	// (TP-IMP-0069 SA M-1): when set, the canary bucket derives from
+	// it instead of the client-honored RequestID, so varying request
+	// headers cannot grind into the canary side. Empty falls back to
+	// RequestID (authenticated Explain plane).
+	CanarySeed  string
+	RequestTags map[string]string
+	HasTools    bool
+	Stateful    bool
+	Mutating    bool
+	Stream      bool
 }
 
 // RankedTarget is a compliant, capable, healthy candidate selected at Step 5/6.
@@ -780,7 +786,11 @@ func (r *Resolver) evaluate(req ResolveRequest) ExplainResult {
 		out.RoutingPluginFallback = fbReason
 	}
 	if dyn != nil && dyn.Canary != nil {
-		bucket := canaryBucketBPS(req.OrgID, req.ProjectID, out.RouteSlug, reqID)
+		seed := req.CanarySeed
+		if seed == "" {
+			seed = reqID
+		}
+		bucket := canaryBucketBPS(req.OrgID, req.ProjectID, out.RouteSlug, seed)
 		out.CanaryBucketBPS = bucket
 		ordered, out.CanaryActive = applyCanaryPartition(ordered, dyn.Canary, bucket)
 	}

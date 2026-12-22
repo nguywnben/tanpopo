@@ -64,6 +64,38 @@ func TestTPIMP0069CanaryBucketSemantics(t *testing.T) {
 	}
 }
 
+// SA M-1 regression: with a server-minted CanarySeed set, varying the
+// client-honored RequestID cannot change the canary side — the bucket
+// derives from the seed alone.
+func TestTPIMP0069CanarySeedIgnoresRequestID(t *testing.T) {
+	t.Parallel()
+	fix := setupRoutingFixture(t)
+	cb := breaker.New(breaker.Config{Now: func() time.Time { return fix.clk.Now() }})
+	res := resolver.New()
+	dyn := &resolver.DynamicRoutingConfig{Canary: &resolver.CanaryRoutingConfig{
+		WeightBPS: 500, DeploymentIDs: []string{"dep_eu_cheap"},
+	}}
+
+	const seed = "server-minted-seed-0069"
+	h := fnv.New64a()
+	_, _ = h.Write([]byte(fix.orgID + "|" + fix.prjID + "|prod-assistant|" + seed))
+	wantBucket := int(h.Sum64() % 10000)
+
+	for i := 0; i < 50; i++ {
+		req := dyn0069Request(fix, cb)
+		req.RequestID = fmt.Sprintf("req-grind-%d", i)
+		req.CanarySeed = seed
+		req.DynamicRouting = dyn
+		exp := res.Explain(req)
+		if exp.CanaryBucketBPS != wantBucket {
+			t.Fatalf("grind %d: bucket=%d, want seed-derived %d (RequestID must not seed)", i, exp.CanaryBucketBPS, wantBucket)
+		}
+		if exp.CanaryActive != (wantBucket < 500) {
+			t.Fatalf("grind %d: active=%v, want %v for seed bucket %d", i, exp.CanaryActive, wantBucket < 500, wantBucket)
+		}
+	}
+}
+
 func dyn0069Request(fix *routingFixture, cb *breaker.CircuitBreaker) resolver.ResolveRequest {
 	req := base0068Request(fix, cb, "prod-assistant")
 	req.RequestID = "req-0069"

@@ -6,7 +6,9 @@ package http
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -433,6 +435,18 @@ func (s *Server) resolveTargetsWithPolicy(
 	requireTested := match.Config != nil && match.Config.RequireTestedCaps
 	// DOM-04 Part 2 (TP-IMP-0069): single evaluation carries the
 	// shadow plan on the selected targets for the failover layer.
+	// CanarySeed is minted server-side per request (SA M-1): the
+	// client-honored RequestID must never seed the canary bucket, or
+	// header grinding selects the canary side deterministically.
+	var canarySeed [16]byte
+	seedText := ""
+	if _, serr := rand.Read(canarySeed[:]); serr == nil {
+		seedText = hex.EncodeToString(canarySeed[:])
+	} else {
+		// crypto/rand exhaustion is effectively unreachable; degrade
+		// to time-nanos so the seed is never a grindable constant.
+		seedText = fmt.Sprintf("%d", time.Now().UnixNano())
+	}
 	candidates, rej, _ := s.routeResolver.ResolveWithExplain(resolver.ResolveRequest{
 		RequestID:            reqID,
 		Snapshot:             snap,
@@ -449,6 +463,7 @@ func (s *Server) resolveTargetsWithPolicy(
 		Breaker:              s.breaker,
 		PrefixTexts:          pre.prefixTexts,
 		Context:              ctx,
+		CanarySeed:           seedText,
 		RequestTags:          pre.requestTags,
 		HasTools:             pre.hasTools,
 		Stateful:             pre.stateful,
