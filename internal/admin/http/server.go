@@ -727,6 +727,9 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		{Method: http.MethodPost, Path: "/admin/v1/routes", Action: rbac.ActionRouteWrite, Handler: s.handleCreateRoute},
 		{Method: http.MethodPut, Path: "/admin/v1/routes/{routeId}", Action: rbac.ActionRouteWrite, Handler: s.handleUpdateRoute},
 		{Method: http.MethodDelete, Path: "/admin/v1/routes/{routeId}", Action: rbac.ActionRouteWrite, Handler: s.handleDeleteRoute},
+		// TP-IMP-0069: POST /admin/v1/routes/{routeId}:promote-canary|abort-canary
+		// (colon action rides the routeId segment; parsed in-handler).
+		{Method: http.MethodPost, Path: "/admin/v1/routes/{routeId}", Action: rbac.ActionRouteWrite, Handler: s.handleRouteCanaryAction},
 		{Method: http.MethodGet, Path: "/admin/v1/policies/effective", Action: rbac.ActionPolicyRead, Handler: s.handleGetEffectivePolicy},
 		// TP-IMP-0060: after /policies/effective so the literal segment wins over {policyId}.
 		{Method: http.MethodGet, Path: "/admin/v1/policies/{policyId}", Action: rbac.ActionPolicyRead, Handler: s.handleGetPolicy},

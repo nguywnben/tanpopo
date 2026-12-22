@@ -363,6 +363,42 @@ func TestTPIMP0069CrossDialectTranslation(t *testing.T) {
 	}
 }
 
+// Persisted snapshot config: a route whose routing_config_json carries
+// the conditional section resolves identically without any explicit
+// request-level DynamicRouting (snapshot is the carrier, item 1).
+func TestTPIMP0069PersistedSnapshotConditional(t *testing.T) {
+	t.Parallel()
+	fix := setupRoutingFixture(t)
+	ctx := context.Background()
+	now := fix.clk.Now().UnixMilli()
+	db := fix.st.RawDB()
+	if _, err := db.ExecContext(ctx, `INSERT INTO route_policies (id, org_id, project_id, env_id, route_slug, strategy, max_failover_hops, required_region, routing_config_json, version, created_at_ms, updated_at_ms) VALUES
+		('rte_dyn69', ?, ?, ?, 'dyn69-chat', 'PRIORITY_FAILOVER', 3, NULL, '{"conditional":[{"when":"request.estimated_input_tokens >= 8000","deployment_ids":["dep_eu_cheap"]}],"translation_policy":"STRICT_BIJECTIVE"}', 1, ?, ?)`,
+		fix.orgID, fix.prjID, fix.envID, now, now); err != nil {
+		t.Fatalf("seed dyn69 route: %v", err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO route_targets (org_id, route_id, deployment_id, priority_order, weight) VALUES
+		(?, 'rte_dyn69', 'dep_eu_expensive', 1, 100), (?, 'rte_dyn69', 'dep_eu_cheap', 2, 100)`,
+		fix.orgID, fix.orgID); err != nil {
+		t.Fatalf("seed dyn69 targets: %v", err)
+	}
+	if err := fix.mgr.Refresh(ctx); err != nil {
+		t.Fatalf("refresh: %v", err)
+	}
+
+	cb := breaker.New(breaker.Config{Now: func() time.Time { return fix.clk.Now() }})
+	res := resolver.New()
+	req := base0068Request(fix, cb, "dyn69-chat")
+	req.EstimatedInputTokens = 9000
+	cands, rej := res.Resolve(req)
+	if rej != nil || len(cands) == 0 || cands[0].Target.Deployment.ID != "dep_eu_cheap" {
+		t.Fatalf("persisted conditional: rej=%v cands=%v", rej, cands)
+	}
+	if idx := res.Explain(req); idx.ConditionalRuleIndex == nil || *idx.ConditionalRuleIndex != 0 {
+		t.Fatalf("persisted conditional index = %v, want 0", idx.ConditionalRuleIndex)
+	}
+}
+
 // Write-time validation sentinels (admin 422 mapping): invalid
 // expression, out-of-range canary weights, unbudgeted shadow, bad
 // plugin fallback strategy.

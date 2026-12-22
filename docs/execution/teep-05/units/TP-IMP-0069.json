@@ -36,7 +36,42 @@
   "verification_status": "NOT_STARTED",
   "verification_evidence": [],
   "independent_review_ids": [],
-  "path_refinements": [],
+  "path_refinements": [
+    {
+      "unit_id": "TP-IMP-0069",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a29eac-5422-72a1-afb6-478d7eec2e2d",
+      "reason": "Item 1: extend RoutingConfig in existing routing_config_json (conditional/canary/shadow/routing_plugin/translation_policy), no migration, backward-compatible decode. Tech Lead ruling 01a29eac-5422-72a1-afb6-478d7eec2e2d on PAND-107.",
+      "paths": [
+        "internal/config/snapshot/routes_view.go",
+        "internal/config/snapshot/routes_routingconfig_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0069",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a29eac-5422-72a1-afb6-478d7eec2e2d",
+      "reason": "Item 2: route CRUD DTO wiring, :promote-canary/:abort-canary endpoints, explain passthrough; embedded OpenAPI JSON regenerated from owned openapi/admin-v1.yaml. Tech Lead ruling 01a29eac-5422-72a1-afb6-478d7eec2e2d on PAND-107. Route registration lines live in server.go route table (item-2 registration scope). Generated OpenAPI types refreshed from owned yaml via generate:api. Route-count expectation follows new registration (0068 precedent).",
+      "paths": [
+        "internal/admin/http/routes.go",
+        "internal/admin/http/openapi-v1.json",
+        "internal/admin/http/server.go",
+        "web/console/src/api/generated.ts",
+        "internal/admin/http/openapi_contract_test.go",
+        "web/console/src/api/operation-policy.generated.ts"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0069",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a29eac-5422-72a1-afb6-478d7eec2e2d",
+      "reason": "Item 3: pass request tags/has_tools/stateful/stream into ResolveRequest; execute shadow plan post-BRULE-026 with fail-closed budget latch. Tech Lead ruling 01a29eac-5422-72a1-afb6-478d7eec2e2d on PAND-107.",
+      "paths": [
+        "internal/ingress/http/policy_ratelimit.go",
+        "internal/ingress/http/routing_failover.go"
+      ]
+    }
+  ],
   "migration_refinements": [],
   "blocker_or_failure": null,
   "acceptance_authority": null,

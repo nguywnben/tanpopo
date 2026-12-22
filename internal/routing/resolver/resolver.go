@@ -116,6 +116,9 @@ type RankedTarget struct {
 	// DialectTranslated marks cross-dialect candidates admitted under
 	// STRICT_BIJECTIVE translation (TP-IMP-0069, FEAT-031).
 	DialectTranslated bool
+	// Shadow carries the request shadow plan on live selections
+	// (TP-IMP-0069); nil when shadow mirroring is not configured.
+	Shadow *ShadowPlan
 }
 
 // EffectivePolicySummary captures sanitized policy metadata for RouteExplainResponse.
@@ -247,12 +250,22 @@ type rawCandidate struct {
 
 // Resolve executes the 6-step routing pipeline for live inference dispatch.
 func (r *Resolver) Resolve(req ResolveRequest) ([]*RankedTarget, *RejectionError) {
+	targets, rej, _ := r.ResolveWithExplain(req)
+	return targets, rej
+}
+
+// ResolveWithExplain is Resolve plus the full ExplainResult from the
+// same single evaluation (TP-IMP-0069): ingress uses it to obtain the
+// shadow plan and provenance without re-evaluating (which would
+// double-advance live SWRR state). Live selection remains identical to
+// Explain because both paths share evaluate (DEF-028).
+func (r *Resolver) ResolveWithExplain(req ResolveRequest) ([]*RankedTarget, *RejectionError, ExplainResult) {
 	req.DryRun = false
 	res := r.evaluate(req)
 	if res.Rejection != nil {
-		return nil, res.Rejection
+		return nil, res.Rejection, res
 	}
-	return res.SelectedTargets, nil
+	return res.SelectedTargets, nil, res
 }
 
 // Explain executes the exact same 6-step pipeline strictly read-only without mutating
@@ -296,26 +309,6 @@ func (r *Resolver) evaluate(req ResolveRequest) ExplainResult {
 	}
 
 	dialect := strings.ToLower(strings.TrimSpace(req.Dialect))
-	// DOM-04 Part 2 translation policy (TP-IMP-0069, FEAT-031): unknown
-	// policies fail closed before any egress candidate is considered.
-	translationPolicy := TranslationStrict
-	if req.DynamicRouting != nil {
-		translationPolicy = strings.ToUpper(strings.TrimSpace(req.DynamicRouting.TranslationPolicy))
-		switch translationPolicy {
-		case "":
-			translationPolicy = TranslationStrict
-		case TranslationStrict, TranslationStrictBijective:
-		default:
-			out.Rejection = &RejectionError{
-				HTTPStatus: http.StatusBadRequest,
-				Code:       "capability_unsupported",
-				ErrorType:  "invalid_request_error",
-				Message:    fmt.Sprintf("Unknown translation_policy %q.", req.DynamicRouting.TranslationPolicy),
-				Retryable:  false,
-			}
-			return out
-		}
-	}
 	reqRegion := strings.ToUpper(strings.TrimSpace(req.RequestedDataRegion))
 	estIn := max(int64(0), req.EstimatedInputTokens)
 	estOut := max(int64(0), req.MaxOutputTokens)
@@ -395,6 +388,31 @@ func (r *Resolver) evaluate(req ResolveRequest) ExplainResult {
 
 	out.Strategy = strategy
 	out.MaxFailoverHops = maxHops
+
+	// DOM-04 Part 2 config (TP-IMP-0069): explicit request config wins;
+	// otherwise derive from the persisted snapshot routing_config_json.
+	dyn := req.DynamicRouting
+	if dyn == nil {
+		dyn = dynamicFromSnapshot(routingCfg)
+	}
+	translationPolicy := TranslationStrict
+	if dyn != nil {
+		translationPolicy = strings.ToUpper(strings.TrimSpace(dyn.TranslationPolicy))
+		switch translationPolicy {
+		case "":
+			translationPolicy = TranslationStrict
+		case TranslationStrict, TranslationStrictBijective:
+		default:
+			out.Rejection = &RejectionError{
+				HTTPStatus: http.StatusBadRequest,
+				Code:       "capability_unsupported",
+				ErrorType:  "invalid_request_error",
+				Message:    fmt.Sprintf("Unknown translation_policy %q.", dyn.TranslationPolicy),
+				Retryable:  false,
+			}
+			return out
+		}
+	}
 
 	var (
 		sawQuarantined     bool
@@ -681,9 +699,9 @@ func (r *Resolver) evaluate(req ResolveRequest) ExplainResult {
 	// DOM-04 Part 2 conditional rules (TP-IMP-0069, FEAT-027): evaluated
 	// post-Steps 1..5 over pruned survivors only. First match restricts
 	// the survivor set; rules can never resurrect pruned targets.
-	if req.DynamicRouting != nil && len(req.DynamicRouting.Conditional) > 0 {
+	if dyn != nil && len(dyn.Conditional) > 0 {
 		restricted, matchedIdx, excluded, cerr := applyConditionalRules(
-			survivors, req.DynamicRouting.Conditional,
+			survivors, dyn.Conditional,
 			conditionalContext(req, out.RouteSlug, reqRegion, estIn, estOut),
 		)
 		if cerr != nil {
@@ -756,15 +774,15 @@ func (r *Resolver) evaluate(req ResolveRequest) ExplainResult {
 	// plugin re-rank (FAIL_OPEN_TO_CORE_SCORER), then sticky canary
 	// partition. Both are pure functions of the request, so Live and
 	// Explain select identically (AC-028-01, AC-029-01).
-	if req.DynamicRouting != nil && req.DynamicRouting.Plugin != nil {
+	if dyn != nil && dyn.Plugin != nil {
 		var fbReason string
-		ordered, fbReason = r.applyRoutingPlugin(req, req.DynamicRouting.Plugin, req.RoutingScorer, ordered, affinityDigest)
+		ordered, fbReason = r.applyRoutingPlugin(req, dyn.Plugin, req.RoutingScorer, ordered, affinityDigest)
 		out.RoutingPluginFallback = fbReason
 	}
-	if req.DynamicRouting != nil && req.DynamicRouting.Canary != nil {
+	if dyn != nil && dyn.Canary != nil {
 		bucket := canaryBucketBPS(req.OrgID, req.ProjectID, out.RouteSlug, reqID)
 		out.CanaryBucketBPS = bucket
-		ordered, out.CanaryActive = applyCanaryPartition(ordered, req.DynamicRouting.Canary, bucket)
+		ordered, out.CanaryActive = applyCanaryPartition(ordered, dyn.Canary, bucket)
 	}
 
 	// Step 6: Bound execution candidates to 1 + max_failover_hops.
@@ -798,8 +816,16 @@ func (r *Resolver) evaluate(req ResolveRequest) ExplainResult {
 			out.TranslatedDeployments = append(out.TranslatedDeployments, item.deploymentID)
 		}
 	}
-	if req.DynamicRouting != nil && req.DynamicRouting.Shadow != nil {
-		out.Shadow = r.planShadow(req, req.DynamicRouting.Shadow, survivorIDs, routeKey)
+	if dyn != nil && dyn.Shadow != nil {
+		out.Shadow = r.planShadow(req, dyn.Shadow, survivorIDs, routeKey)
+		if out.Shadow != nil {
+			for _, item := range survivors {
+				if item.deploymentID == out.Shadow.DeploymentID {
+					out.Shadow.EstimatedCostMicros = item.estCostNano / 1000
+					break
+				}
+			}
+		}
 	}
 
 	out.SelectedTargets = make([]*RankedTarget, len(ordered))
@@ -842,6 +868,7 @@ func (r *Resolver) evaluate(req ResolveRequest) ExplainResult {
 			HasTTFT:             hasTTFT,
 			HasTPOT:             hasTPOT,
 			DialectTranslated:   item.dialectTranslated,
+			Shadow:              out.Shadow,
 		}
 		out.SelectedCandidatesOrdered[i] = ExplainSelectedCandidate{
 			Rank:                i + 1,

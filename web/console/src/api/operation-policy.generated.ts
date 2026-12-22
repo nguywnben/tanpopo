@@ -484,6 +484,10 @@ export const operationPolicy = {
     "csrf": true,
     "ifMatch": false
   },
+  "POST /admin/v1/routes/{routeId}": {
+    "csrf": true,
+    "ifMatch": true
+  },
   "PUT /admin/v1/routes/{routeId}": {
     "csrf": true,
     "ifMatch": true

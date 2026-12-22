@@ -4,10 +4,15 @@
 package http
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
 	"math"
 	"net/http"
+	"strings"
 
 	"github.com/nguywnben/tanpopo/internal/config/snapshot"
+	"github.com/nguywnben/tanpopo/internal/routing/resolver"
 )
 
 // DOM-04 Part 1 route configuration DTOs (TP-IMP-0068, FEAT-025/026/030).
@@ -242,4 +247,162 @@ func (s *Server) buildRoutingConfig(w http.ResponseWriter, r *http.Request, regi
 	}
 
 	return cfg, true
+}
+
+// DOM-04 Part 2 route configuration DTOs (TP-IMP-0069, FEAT-027/028/031).
+// Persisted as route_policies.routing_config_json sections; validated
+// fail-closed with the canonical DOM-04 error codes.
+
+type conditionalRuleDTO struct {
+	When          string   `json:"when"`
+	DeploymentIDs []string `json:"deployment_ids"`
+}
+
+type canaryConfigDTO struct {
+	WeightBPS     int      `json:"weight_bps"`
+	DeploymentIDs []string `json:"deployment_ids"`
+}
+
+type shadowConfigDTO struct {
+	DeploymentID    string `json:"deployment_id"`
+	BudgetCapMicros int64  `json:"budget_cap_micros"`
+}
+
+type routingPluginDTO struct {
+	ExtensionID             string `json:"extension_id"`
+	FallbackBuiltinStrategy string `json:"fallback_builtin_strategy,omitempty"`
+	StrategyConfigJSON      string `json:"strategy_config_json,omitempty"`
+}
+
+// dynamicRoutingDTOs projects persisted DOM-04 Part 2 sections back to
+// API DTOs. Absent sections stay nil so legacy routes keep their
+// pre-0069 wire shape.
+func dynamicRoutingDTOs(cfg snapshot.RoutingConfig) (cond []conditionalRuleDTO, canary *canaryConfigDTO, shadow *shadowConfigDTO, plugin *routingPluginDTO, translation string) {
+	for _, rule := range cfg.Conditional {
+		cond = append(cond, conditionalRuleDTO{
+			When:          rule.When,
+			DeploymentIDs: append([]string(nil), rule.DeploymentIDs...),
+		})
+	}
+	if cfg.Canary != nil {
+		canary = &canaryConfigDTO{
+			WeightBPS:     cfg.Canary.WeightBPS,
+			DeploymentIDs: append([]string(nil), cfg.Canary.DeploymentIDs...),
+		}
+	}
+	if cfg.Shadow != nil {
+		shadow = &shadowConfigDTO{DeploymentID: cfg.Shadow.DeploymentID, BudgetCapMicros: cfg.Shadow.BudgetCapMicros}
+	}
+	if cfg.RoutingPlugin != nil {
+		plugin = &routingPluginDTO{
+			ExtensionID:             cfg.RoutingPlugin.ExtensionID,
+			FallbackBuiltinStrategy: cfg.RoutingPlugin.FallbackStrategy,
+			StrategyConfigJSON:      cfg.RoutingPlugin.ConfigJSON,
+		}
+	}
+	return cond, canary, shadow, plugin, cfg.TranslationPolicy
+}
+
+// applyDynamicRoutingDTOs validates DOM-04 Part 2 DTO sections
+// fail-closed and folds them into cfg. On validation failure it writes
+// the canonical error envelope and returns ok=false. Section deployment
+// membership in the route target set is enforced by the caller.
+func (s *Server) applyDynamicRoutingDTOs(w http.ResponseWriter, r *http.Request, cfg *snapshot.RoutingConfig, cond []conditionalRuleDTO, canary *canaryConfigDTO, shadow *shadowConfigDTO, plugin *routingPluginDTO, translationPolicy *string) bool {
+	if translationPolicy != nil {
+		switch strings.ToUpper(strings.TrimSpace(*translationPolicy)) {
+		case "", resolver.TranslationStrict, resolver.TranslationStrictBijective:
+			cfg.TranslationPolicy = strings.ToUpper(strings.TrimSpace(*translationPolicy))
+		default:
+			writeErrorEnvelope(w, r, http.StatusBadRequest, "capability_unsupported", "invalid_request_error", "translation_policy must be STRICT or STRICT_BIJECTIVE", false, nil)
+			return false
+		}
+	}
+
+	// Convert to the resolver validation shape and reuse the single
+	// fail-closed validator (expr compile, canary bounds, shadow cap).
+	probe := &resolver.DynamicRoutingConfig{}
+	for _, rule := range cond {
+		probe.Conditional = append(probe.Conditional, resolver.ConditionalRouteRule{
+			When: rule.When, DeploymentIDs: rule.DeploymentIDs,
+		})
+	}
+	if canary != nil {
+		probe.Canary = &resolver.CanaryRoutingConfig{WeightBPS: canary.WeightBPS, DeploymentIDs: canary.DeploymentIDs}
+	}
+	if shadow != nil {
+		probe.Shadow = &resolver.ShadowRoutingConfig{DeploymentID: shadow.DeploymentID, BudgetCapMicros: shadow.BudgetCapMicros}
+	}
+	if plugin != nil {
+		probe.Plugin = &resolver.RoutingPluginConfig{
+			ExtensionID: plugin.ExtensionID, FallbackStrategy: plugin.FallbackBuiltinStrategy, ConfigJSON: plugin.StrategyConfigJSON,
+		}
+	}
+	if err := resolver.ValidateDynamicRoutingConfig(probe); err != nil {
+		switch {
+		case errors.Is(err, resolver.ErrInvalidRoutingExpression):
+			writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "invalid_routing_expression", "invalid_request_error", "conditional route rule expression is invalid", false, nil)
+		case errors.Is(err, resolver.ErrInvalidCanaryWeights):
+			writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "invalid_canary_weights", "invalid_request_error", "canary weight_bps must be between 0 and 10000 with deployment_ids", false, nil)
+		case errors.Is(err, resolver.ErrShadowBudgetRequired):
+			writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "shadow_budget_required", "invalid_request_error", "shadow mirroring requires a positive budget_cap_micros", false, nil)
+		default:
+			writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "invalid_strategy_config", "invalid_request_error", "routing plugin configuration is invalid", false, nil)
+		}
+		return false
+	}
+
+	if plugin != nil && strings.TrimSpace(plugin.ExtensionID) != "" {
+		if !s.routingPluginCapabilityOK(r.Context(), strings.TrimSpace(plugin.ExtensionID)) {
+			writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "forbidden_routing_plugin_capability", "invalid_request_error", "routing plugin extension is missing, not a ROUTING_STRATEGY, or quarantined", false, nil)
+			return false
+		}
+	}
+
+	for _, rule := range cond {
+		cfg.Conditional = append(cfg.Conditional, snapshot.ConditionalRuleRoutingConfig{
+			When: rule.When, DeploymentIDs: append([]string(nil), rule.DeploymentIDs...),
+		})
+	}
+	if canary != nil {
+		cfg.Canary = &snapshot.CanaryRoutingConfig{
+			WeightBPS: canary.WeightBPS, DeploymentIDs: append([]string(nil), canary.DeploymentIDs...),
+		}
+	}
+	if shadow != nil {
+		cfg.Shadow = &snapshot.ShadowRoutingConfig{DeploymentID: shadow.DeploymentID, BudgetCapMicros: shadow.BudgetCapMicros}
+	}
+	if plugin != nil {
+		cfg.RoutingPlugin = &snapshot.RoutingPluginRoutingConfig{
+			ExtensionID:      plugin.ExtensionID,
+			FallbackStrategy: plugin.FallbackBuiltinStrategy,
+			ConfigJSON:       plugin.StrategyConfigJSON,
+		}
+	}
+	return true
+}
+
+// routingPluginCapabilityOK reports whether an installation exists in a
+// non-quarantined, non-terminal state whose active version manifest
+// declares category ROUTING_STRATEGY (FEAT-028, BR-028-01 fail-closed).
+func (s *Server) routingPluginCapabilityOK(ctx context.Context, extensionID string) bool {
+	var state, manifestJSON string
+	err := s.db.QueryRowContext(ctx, s.rebind(`
+		SELECT ei.state, ev.manifest_json
+		FROM extension_installations ei
+		JOIN extension_versions ev ON ev.id = ei.active_version_id
+		WHERE ei.id = ?`), extensionID).Scan(&state, &manifestJSON)
+	if err != nil {
+		return false
+	}
+	switch state {
+	case "QUARANTINED", "UNINSTALLED", "CANCELLED", "REJECTED_INVALID":
+		return false
+	}
+	var manifest struct {
+		Category string `json:"category"`
+	}
+	if err := json.Unmarshal([]byte(manifestJSON), &manifest); err != nil {
+		return false
+	}
+	return manifest.Category == "ROUTING_STRATEGY"
 }

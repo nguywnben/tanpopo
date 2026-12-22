@@ -57,3 +57,52 @@ func TestRoutingConfigParseStrictAndRegions(t *testing.T) {
 		t.Fatalf("unfenced route = %v, want nil", got)
 	}
 }
+
+// TP-IMP-0069: DOM-04 Part 2 sections round-trip through
+// routing_config_json, legacy documents still decode, and Clone is a
+// true deep copy of the dynamic sections.
+func TestRoutingConfigDynamicSections(t *testing.T) {
+	t.Parallel()
+
+	legacy, err := snapshot.ParseRoutingConfigJSONStrict(`{"burst":{"max_inflight_requests":64}}`)
+	if err != nil {
+		t.Fatalf("legacy parse: %v", err)
+	}
+	if legacy.HasDynamic() {
+		t.Fatalf("legacy doc HasDynamic = true, want false")
+	}
+
+	raw := `{"conditional":[{"when":"request.estimated_input_tokens >= 8000","deployment_ids":["dep_big"]}],` +
+		`"canary":{"weight_bps":500,"deployment_ids":["dep_canary"]},` +
+		`"shadow":{"deployment_id":"dep_shadow","budget_cap_micros":5000000},` +
+		`"routing_plugin":{"extension_id":"ext_route_1","fallback_builtin_strategy":"PRIORITY_FAILOVER","strategy_config_json":"{}"},` +
+		`"translation_policy":"STRICT_BIJECTIVE"}`
+	cfg, err := snapshot.ParseRoutingConfigJSONStrict(raw)
+	if err != nil {
+		t.Fatalf("dynamic parse: %v", err)
+	}
+	if !cfg.HasDynamic() || len(cfg.Conditional) != 1 || cfg.Canary == nil || cfg.Canary.WeightBPS != 500 ||
+		cfg.Shadow == nil || cfg.Shadow.BudgetCapMicros != 5_000_000 ||
+		cfg.RoutingPlugin == nil || cfg.RoutingPlugin.ExtensionID != "ext_route_1" ||
+		cfg.TranslationPolicy != "STRICT_BIJECTIVE" {
+		t.Fatalf("dynamic cfg = %+v", cfg)
+	}
+
+	marshaled, err := snapshot.MarshalRoutingConfigJSON(cfg)
+	if err != nil {
+		t.Fatalf("dynamic marshal: %v", err)
+	}
+	roundTrip, err := snapshot.ParseRoutingConfigJSONStrict(marshaled)
+	if err != nil || !roundTrip.HasDynamic() || roundTrip.Shadow.BudgetCapMicros != 5_000_000 {
+		t.Fatalf("round trip = %+v err=%v", roundTrip, err)
+	}
+
+	clone := cfg.Clone()
+	clone.Conditional[0].DeploymentIDs[0] = "dep_mutated"
+	clone.Canary.DeploymentIDs[0] = "dep_mutated"
+	clone.Shadow.BudgetCapMicros = 1
+	if cfg.Conditional[0].DeploymentIDs[0] != "dep_big" || cfg.Canary.DeploymentIDs[0] != "dep_canary" ||
+		cfg.Shadow.BudgetCapMicros != 5_000_000 {
+		t.Fatalf("clone leaked into original: %+v", cfg)
+	}
+}

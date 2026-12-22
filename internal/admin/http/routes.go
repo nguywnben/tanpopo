@@ -39,6 +39,12 @@ type routeUpsertRequest struct {
 	ScoringWeights *scoringWeightsDTO `json:"scoring_weights,omitempty"`
 	SLOTargets     *sloTargetsDTO     `json:"slo_targets,omitempty"`
 	BurstPolicy    *burstPolicyDTO    `json:"burst_policy,omitempty"`
+	// DOM-04 Part 2 configuration (TP-IMP-0069).
+	ConditionalRules  []conditionalRuleDTO `json:"conditional_rules,omitempty"`
+	CanaryConfig      *canaryConfigDTO     `json:"canary_config,omitempty"`
+	ShadowConfig      *shadowConfigDTO     `json:"shadow_config,omitempty"`
+	RoutingPlugin     *routingPluginDTO    `json:"routing_plugin,omitempty"`
+	TranslationPolicy *string              `json:"translation_policy,omitempty"`
 }
 
 type routeResourceDTO struct {
@@ -57,6 +63,12 @@ type routeResourceDTO struct {
 	ScoringWeights *scoringWeightsDTO `json:"scoring_weights,omitempty"`
 	SLOTargets     *sloTargetsDTO     `json:"slo_targets,omitempty"`
 	BurstPolicy    *burstPolicyDTO    `json:"burst_policy,omitempty"`
+	// DOM-04 Part 2 configuration (TP-IMP-0069); nil sections omitted.
+	ConditionalRules  []conditionalRuleDTO `json:"conditional_rules,omitempty"`
+	CanaryConfig      *canaryConfigDTO     `json:"canary_config,omitempty"`
+	ShadowConfig      *shadowConfigDTO     `json:"shadow_config,omitempty"`
+	RoutingPlugin     *routingPluginDTO    `json:"routing_plugin,omitempty"`
+	TranslationPolicy string               `json:"translation_policy,omitempty"`
 }
 
 type deploymentSignalDTO struct {
@@ -74,6 +86,14 @@ type routeExplainRequestDTO struct {
 	MaxOutputTokens      int64                          `json:"max_output_tokens"`
 	PrefixTexts          []string                       `json:"prefix_texts,omitempty"`
 	DeploymentSignals    map[string]deploymentSignalDTO `json:"deployment_signals,omitempty"`
+	// DOM-04 Part 2 explain inputs (TP-IMP-0069): mirror the live
+	// ResolveRequest enrichment so Explain == Select holds for
+	// conditional/canary/shadow decisions.
+	RequestTags map[string]string `json:"request_tags,omitempty"`
+	HasTools    bool              `json:"has_tools,omitempty"`
+	Stateful    bool              `json:"stateful,omitempty"`
+	Mutating    bool              `json:"mutating,omitempty"`
+	Stream      bool              `json:"stream,omitempty"`
 }
 
 func (s *Server) handleListRoutes(w http.ResponseWriter, r *http.Request) {
@@ -182,6 +202,7 @@ func (s *Server) handleListRoutes(w http.ResponseWriter, r *http.Request) {
 				regions = []string{}
 			}
 			affDTO, scoDTO, sloDTO, burstDTO := routingConfigDTOs(parsedCfg)
+			condDTO, canDTO, shdwDTO, pluginDTO, transDTO := dynamicRoutingDTOs(parsedCfg)
 			items = append(items, rteRow{
 				dto: routeResourceDTO{
 					ID:                 id,
@@ -197,6 +218,11 @@ func (s *Server) handleListRoutes(w http.ResponseWriter, r *http.Request) {
 					ScoringWeights:     scoDTO,
 					SLOTargets:         sloDTO,
 					BurstPolicy:        burstDTO,
+					ConditionalRules:   condDTO,
+					CanaryConfig:       canDTO,
+					ShadowConfig:       shdwDTO,
+					RoutingPlugin:      pluginDTO,
+					TranslationPolicy:  transDTO,
 				},
 				createdMs: createdMs,
 			})
@@ -344,6 +370,7 @@ func (s *Server) handleCreateRoute(w http.ResponseWriter, r *http.Request) {
 		regions = []string{}
 	}
 	affDTO, scoDTO, sloDTO, burstDTO := routingConfigDTOs(norm.RoutingConfig)
+	condDTO, canDTO, shdwDTO, pluginDTO, transDTO := dynamicRoutingDTOs(norm.RoutingConfig)
 	w.Header().Set("ETag", FormatETag(1))
 	writeJSON(w, http.StatusCreated, routeResourceDTO{
 		ID:                 routeID,
@@ -360,6 +387,11 @@ func (s *Server) handleCreateRoute(w http.ResponseWriter, r *http.Request) {
 		ScoringWeights:     scoDTO,
 		SLOTargets:         sloDTO,
 		BurstPolicy:        burstDTO,
+		ConditionalRules:   condDTO,
+		CanaryConfig:       canDTO,
+		ShadowConfig:       shdwDTO,
+		RoutingPlugin:      pluginDTO,
+		TranslationPolicy:  transDTO,
 	})
 }
 
@@ -507,6 +539,7 @@ func (s *Server) handleUpdateRoute(w http.ResponseWriter, r *http.Request) {
 		regions = []string{}
 	}
 	affDTO, scoDTO, sloDTO, burstDTO := routingConfigDTOs(norm.RoutingConfig)
+	condDTO, canDTO, shdwDTO, pluginDTO, transDTO := dynamicRoutingDTOs(norm.RoutingConfig)
 	nextVer := expectedVer + 1
 	w.Header().Set("ETag", FormatETag(nextVer))
 	writeJSON(w, http.StatusOK, routeResourceDTO{
@@ -524,6 +557,11 @@ func (s *Server) handleUpdateRoute(w http.ResponseWriter, r *http.Request) {
 		ScoringWeights:     scoDTO,
 		SLOTargets:         sloDTO,
 		BurstPolicy:        burstDTO,
+		ConditionalRules:   condDTO,
+		CanaryConfig:       canDTO,
+		ShadowConfig:       shdwDTO,
+		RoutingPlugin:      pluginDTO,
+		TranslationPolicy:  transDTO,
 	})
 }
 
@@ -728,6 +766,11 @@ func (s *Server) handleExplainRoute(w http.ResponseWriter, r *http.Request) {
 		DryRun:               true,
 		PrefixTexts:          req.PrefixTexts,
 		DeploymentSignals:    deploySignals,
+		RequestTags:          req.RequestTags,
+		HasTools:             req.HasTools,
+		Stateful:             req.Stateful,
+		Mutating:             req.Mutating,
+		Stream:               req.Stream,
 	})
 	res.DryRun = true
 	writeJSON(w, http.StatusOK, res)
@@ -936,6 +979,32 @@ func (s *Server) validateRouteUpsert(w http.ResponseWriter, r *http.Request, sc 
 	if !okCfg {
 		return nil, false
 	}
+	// DOM-04 Part 2 sections (TP-IMP-0069): validate fail-closed, then
+	// require every referenced deployment to be a route target so a
+	// rule/canary/shadow can never point outside the compliant set.
+	if !s.applyDynamicRoutingDTOs(w, r, &routingCfg, req.ConditionalRules, req.CanaryConfig, req.ShadowConfig, req.RoutingPlugin, req.TranslationPolicy) {
+		return nil, false
+	}
+	for _, rule := range routingCfg.Conditional {
+		for _, depID := range rule.DeploymentIDs {
+			if !seenDeps[depID] {
+				writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "invalid_routing_expression", "invalid_request_error", "conditional rule deployment_id must be a route target", false, nil)
+				return nil, false
+			}
+		}
+	}
+	if routingCfg.Canary != nil {
+		for _, depID := range routingCfg.Canary.DeploymentIDs {
+			if !seenDeps[depID] {
+				writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "invalid_canary_weights", "invalid_request_error", "canary deployment_id must be a route target", false, nil)
+				return nil, false
+			}
+		}
+	}
+	if routingCfg.Shadow != nil && !seenDeps[routingCfg.Shadow.DeploymentID] {
+		writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "invalid_request", "invalid_request_error", "shadow deployment_id must be a route target", false, nil)
+		return nil, false
+	}
 	routingCfgJSON, err := snapshot.MarshalRoutingConfigJSON(routingCfg)
 	if err != nil {
 		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed encoding routing configuration", true, nil)
@@ -1019,6 +1088,7 @@ func (s *Server) loadRouteResourceDTO(ctx context.Context, orgID, routeID string
 		dto.AllowedDataRegions = []string{}
 	}
 	dto.AffinityConfig, dto.ScoringWeights, dto.SLOTargets, dto.BurstPolicy = routingConfigDTOs(parsedCfg)
+	dto.ConditionalRules, dto.CanaryConfig, dto.ShadowConfig, dto.RoutingPlugin, dto.TranslationPolicy = dynamicRoutingDTOs(parsedCfg)
 	dto.UpdatedAt = formatTimeRFC3339Ms(updatedMs)
 	targets, err := s.loadRouteTargets(ctx, orgID, routeID)
 	if err != nil {
@@ -1026,6 +1096,195 @@ func (s *Server) loadRouteResourceDTO(ctx context.Context, orgID, routeID string
 	}
 	dto.Targets = targets
 	return dto, projID, nil
+}
+
+// handleRouteCanaryAction implements POST /admin/v1/routes/{id}:promote-canary
+// and :abort-canary (TP-IMP-0069, BR-027-02). The segment matcher binds
+// "{id}:action" as one segment, parsed here. Guards mirror update:
+// session auth, ActionRouteWrite on the route project, active
+// org/project, If-Match optimistic concurrency, audit changelog.
+func (s *Server) handleRouteCanaryAction(w http.ResponseWriter, r *http.Request) {
+	sc, ok := s.authenticate(w, r)
+	if !ok {
+		return
+	}
+	rawID := strings.TrimSpace(r.PathValue("routeId"))
+	routeID, action, found := strings.Cut(rawID, ":")
+	routeID = strings.TrimSpace(routeID)
+	if !found || (action != "promote-canary" && action != "abort-canary") || routeID == "" {
+		writeErrorEnvelope(w, r, http.StatusNotFound, "resource_not_found", "not_found_error", "route not found", false, nil)
+		return
+	}
+	orgID, ok := s.resolveTargetOrgID(w, r, sc)
+	if !ok {
+		return
+	}
+	if rerr := rbac.HasAnyPermissionInOrg(sc.Actor, orgID, rbac.ActionRouteWrite); rerr != nil {
+		s.writeAuthError(w, r, rerr)
+		return
+	}
+	curDTO, curProjID, err := s.loadRouteResourceDTO(r.Context(), orgID, routeID)
+	if errors.Is(err, port.ErrNotFound) {
+		writeErrorEnvelope(w, r, http.StatusNotFound, "resource_not_found", "not_found_error", "route not found", false, nil)
+		return
+	}
+	if err != nil {
+		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed loading route", true, nil)
+		return
+	}
+	if !s.authorize(w, r, sc, rbac.ActionRouteWrite, rbac.TargetScope{OrgID: orgID, ProjectID: curProjID}) {
+		return
+	}
+	if !s.requireActiveOrgAndProject(w, r, orgID, curProjID) {
+		return
+	}
+	expectedVer, ok := requireIfMatch(w, r)
+	if !ok {
+		return
+	}
+	if curDTO.Version != expectedVer {
+		writeOptimisticConflict(w, r, curDTO.Version, curDTO)
+		return
+	}
+	if curDTO.CanaryConfig == nil || len(curDTO.CanaryConfig.DeploymentIDs) == 0 {
+		writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "invalid_canary_weights", "invalid_request_error", "route has no active canary", false, nil)
+		return
+	}
+	canarySet := make(map[string]bool, len(curDTO.CanaryConfig.DeploymentIDs))
+	for _, depID := range curDTO.CanaryConfig.DeploymentIDs {
+		canarySet[depID] = true
+	}
+	if action == "abort-canary" {
+		remaining := 0
+		for _, tgt := range curDTO.Targets {
+			if !canarySet[tgt.DeploymentID] {
+				remaining++
+			}
+		}
+		if remaining == 0 {
+			writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "invalid_canary_weights", "invalid_request_error", "aborting canary would leave the route without targets", false, nil)
+			return
+		}
+	}
+
+	now := s.nowMs()
+	tx, err := s.db.BeginTx(r.Context(), nil)
+	if err != nil {
+		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed starting canary tx", true, nil)
+		return
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := port.SetOrgRLSTx(r.Context(), tx, s.dialect, orgID); err != nil {
+		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed scoping canary tx", true, nil)
+		return
+	}
+
+	var cfgRaw string
+	if err := tx.QueryRowContext(r.Context(), s.rebind(`
+		SELECT routing_config_json FROM route_policies WHERE org_id = ? AND id = ?`), orgID, routeID).Scan(&cfgRaw); err != nil {
+		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed loading route configuration", true, nil)
+		return
+	}
+	parsedCfg, perr := snapshot.ParseRoutingConfigJSONStrict(cfgRaw)
+	if perr != nil {
+		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed parsing route configuration", true, nil)
+		return
+	}
+	parsedCfg.Canary = nil
+	newCfgJSON, merr := snapshot.MarshalRoutingConfigJSON(parsedCfg)
+	if merr != nil {
+		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed encoding routing configuration", true, nil)
+		return
+	}
+
+	if action == "promote-canary" {
+		// Canary deployments take top priority (stable within groups),
+		// the split is retired, and traffic follows normal ranking.
+		ordered := make([]routeTargetDTO, 0, len(curDTO.Targets))
+		for _, tgt := range curDTO.Targets {
+			if canarySet[tgt.DeploymentID] {
+				ordered = append(ordered, tgt)
+			}
+		}
+		for _, tgt := range curDTO.Targets {
+			if !canarySet[tgt.DeploymentID] {
+				ordered = append(ordered, tgt)
+			}
+		}
+		for i, tgt := range ordered {
+			if _, err := tx.ExecContext(r.Context(), s.rebind(`
+				UPDATE route_targets SET priority_order = ? WHERE org_id = ? AND route_id = ? AND deployment_id = ?`),
+				i+1, orgID, routeID, tgt.DeploymentID); err != nil {
+				writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed promoting canary targets", true, nil)
+				return
+			}
+		}
+	} else {
+		for depID := range canarySet {
+			if _, err := tx.ExecContext(r.Context(), s.rebind(`
+				DELETE FROM route_targets WHERE org_id = ? AND route_id = ? AND deployment_id = ?`),
+				orgID, routeID, depID); err != nil {
+				writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed aborting canary targets", true, nil)
+				return
+			}
+		}
+	}
+
+	res, err := tx.ExecContext(r.Context(), s.rebind(`
+		UPDATE route_policies SET routing_config_json = ?, version = version + 1, updated_at_ms = ?
+		WHERE org_id = ? AND id = ? AND version = ?`),
+		newCfgJSON, now, orgID, routeID, expectedVer)
+	if err != nil {
+		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed updating route canary", true, nil)
+		return
+	}
+	if aff, _ := res.RowsAffected(); aff == 0 {
+		_ = tx.Rollback()
+		latest, _, lerr := s.loadRouteResourceDTO(r.Context(), orgID, routeID)
+		if errors.Is(lerr, port.ErrNotFound) {
+			writeErrorEnvelope(w, r, http.StatusNotFound, "resource_not_found", "not_found_error", "route not found", false, nil)
+			return
+		}
+		if lerr != nil {
+			writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed reloading route", true, nil)
+			return
+		}
+		writeOptimisticConflict(w, r, latest.Version, latest)
+		return
+	}
+
+	auditEvent := "route.canary_promoted"
+	if action == "abort-canary" {
+		auditEvent = "route.canary_aborted"
+	}
+	if err := s.appendChangelogAndAuditTx(r.Context(), tx, &orgID, "route_policy", routeID, port.MutationUpsert, false, sc.Actor.PrincipalID, auditEvent, map[string]any{
+		"route_slug": curDTO.Slug,
+		"env_id":     curDTO.EnvID,
+	}, requestIDFromContext(r.Context()), now); err != nil {
+		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed recording canary audit", true, nil)
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed committing canary action", true, nil)
+		return
+	}
+	if s.snapshots != nil {
+		_ = s.snapshots.Refresh(r.Context())
+	}
+	s.publishChange(r.Context(), snapshot.ChangeEvent{
+		OrgID:        orgID,
+		EntityKind:   "route_policy",
+		EntityID:     routeID,
+		MutationType: port.MutationUpsert,
+	})
+
+	updated, _, lerr := s.loadRouteResourceDTO(r.Context(), orgID, routeID)
+	if lerr != nil {
+		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed reloading route", true, nil)
+		return
+	}
+	w.Header().Set("ETag", FormatETag(updated.Version))
+	writeJSON(w, http.StatusOK, updated)
 }
 
 func mapRouteStrategyOpenAPI(s string) string {

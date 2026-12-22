@@ -141,6 +141,43 @@ func ValidateDynamicRoutingConfig(cfg *DynamicRoutingConfig) error {
 	return nil
 }
 
+// dynamicFromSnapshot converts the persisted DOM-04 Part 2 snapshot
+// sections into the resolver-local dynamic config. Returns nil when no
+// Part 2 section is configured (legacy behavior byte-stable).
+func dynamicFromSnapshot(cfg snapshot.RoutingConfig) *DynamicRoutingConfig {
+	if !cfg.HasDynamic() {
+		return nil
+	}
+	out := &DynamicRoutingConfig{TranslationPolicy: cfg.TranslationPolicy}
+	for _, rule := range cfg.Conditional {
+		out.Conditional = append(out.Conditional, ConditionalRouteRule{
+			When:          rule.When,
+			DeploymentIDs: append([]string(nil), rule.DeploymentIDs...),
+		})
+	}
+	if cfg.Canary != nil {
+		out.Canary = &CanaryRoutingConfig{
+			WeightBPS:     cfg.Canary.WeightBPS,
+			DeploymentIDs: append([]string(nil), cfg.Canary.DeploymentIDs...),
+		}
+	}
+	if cfg.Shadow != nil {
+		shadow := *cfg.Shadow
+		out.Shadow = &ShadowRoutingConfig{
+			DeploymentID:    shadow.DeploymentID,
+			BudgetCapMicros: shadow.BudgetCapMicros,
+		}
+	}
+	if cfg.RoutingPlugin != nil {
+		out.Plugin = &RoutingPluginConfig{
+			ExtensionID:      cfg.RoutingPlugin.ExtensionID,
+			FallbackStrategy: cfg.RoutingPlugin.FallbackStrategy,
+			ConfigJSON:       cfg.RoutingPlugin.ConfigJSON,
+		}
+	}
+	return out
+}
+
 // ShadowPlan is the resolver's pure shadow-mirroring decision for one
 // request. Execution (duplicate upstream call + settlement) happens in
 // the ingress layer; the plan itself never affects the primary path
@@ -151,6 +188,12 @@ type ShadowPlan struct {
 	ReasonCode        string `json:"reason_code"`
 	BudgetCapMicros   int64  `json:"budget_cap_micros"`
 	BudgetSpentMicros int64  `json:"budget_spent_micros"`
+	// EstimatedCostMicros is the shadow candidate's estimated call cost
+	// for this request shape, used for budget accounting at dispatch.
+	EstimatedCostMicros int64 `json:"estimated_cost_micros,omitempty"`
+	// RouteKey is the internal budget-latch key (org|env|route); never
+	// serialized — ingress charges spend against it after dispatch.
+	RouteKey string `json:"-"`
 }
 
 // Shadow plan states.
@@ -422,6 +465,7 @@ func (r *Resolver) planShadow(req ResolveRequest, cfg *ShadowRoutingConfig, surv
 	plan := &ShadowPlan{
 		DeploymentID:    cfg.DeploymentID,
 		BudgetCapMicros: cfg.BudgetCapMicros,
+		RouteKey:        routeKey,
 	}
 	plan.BudgetSpentMicros = r.shadowSpentMicros(routeKey)
 	switch {
