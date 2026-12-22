@@ -102,6 +102,19 @@
         "internal/ingress/native/handler.go",
         "internal/ingress/native/tpimp0068_test.go"
       ]
+    },
+    {
+      "unit_id": "TP-IMP-0068",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a29d49-e488-7243-bee0-e21015aed31b",
+      "reason": "DB-parity following changes for sanctioned migrations 0040/0022 (routing_config_json, 1785->1786 columns): spec-check fixtures append column last, dbParityWantCols + PG/spikes pins follow; TP-IMP-0060 precedent shape. Tech Lead extension ruling 01a29d49-e488-7243-bee0-e21015aed31b on PAND-106.",
+      "paths": [
+        "db/spec-check/sqlite_schema.sql",
+        "db/spec-check/postgres_schema.sql",
+        "scripts/ci/check.go",
+        "internal/storage/postgres/tp0051_live_test.go",
+        "tools/spikes/contract_schema_validation_test.go"
+      ]
     }
   ],
   "migration_refinements": [
