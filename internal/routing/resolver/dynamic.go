@@ -428,6 +428,12 @@ func (r *Resolver) applyRoutingPlugin(
 		}
 		return ordered, "plugin_fault"
 	}
+	// A scorer that ignores ctx and returns after the deadline still
+	// exceeded its <=1 ms fuel cap: fail open deterministically
+	// instead of honoring a late ranking (AC-028-03).
+	if ctx.Err() != nil {
+		return ordered, "fuel_deadline_exceeded"
+	}
 	if err := out.ValidateAgainst(in); err != nil {
 		return ordered, "unapproved_candidate_rejected"
 	}

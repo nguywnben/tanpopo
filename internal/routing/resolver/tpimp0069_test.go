@@ -267,13 +267,24 @@ func (s fixedScorer) ScoreCandidates(_ context.Context, _ port.ScoreCandidatesIn
 
 type slowScorer struct{}
 
+// ScoreCandidates blocks until the host deadline fires — deterministic
+// under load (a timer-based sleep races the 1 ms cap when both become
+// ready under scheduling pressure).
 func (slowScorer) ScoreCandidates(ctx context.Context, _ port.ScoreCandidatesInput) (port.ScoreCandidatesOutput, error) {
-	select {
-	case <-ctx.Done():
-		return port.ScoreCandidatesOutput{}, ctx.Err()
-	case <-time.After(10 * time.Millisecond):
-		return port.ScoreCandidatesOutput{}, nil
-	}
+	<-ctx.Done()
+	return port.ScoreCandidatesOutput{}, ctx.Err()
+}
+
+// lateScorer ignores ctx and returns a valid-but-late ranking; the host
+// must still fail open with fuel_deadline_exceeded (AC-028-03).
+type lateScorer struct{}
+
+func (lateScorer) ScoreCandidates(ctx context.Context, in port.ScoreCandidatesInput) (port.ScoreCandidatesOutput, error) {
+	<-ctx.Done()
+	// Deliberately swallow the deadline and return a ranking.
+	return port.ScoreCandidatesOutput{RankedCandidates: []port.ScoredCandidate{
+		{DeploymentID: in.GovernanceApprovedCandidates[len(in.GovernanceApprovedCandidates)-1].DeploymentID, ScoreMillipoints: 1000},
+	}}, nil
 }
 
 // AC-028-01/02/03: identical plugin ranking in Explain and Live;
@@ -327,6 +338,18 @@ func TestTPIMP0069RoutingPlugin(t *testing.T) {
 	}
 	if fb := res.Explain(reqSlow).RoutingPluginFallback; fb != "fuel_deadline_exceeded" {
 		t.Fatalf("slow plugin fallback = %q, want fuel_deadline_exceeded", fb)
+	}
+
+	// Late scorer ignoring ctx: host post-check still fails open.
+	reqLate := dyn0069Request(fix, cb)
+	reqLate.DynamicRouting = dyn
+	reqLate.RoutingScorer = lateScorer{}
+	candsLate, rejLate := res.Resolve(reqLate)
+	if rejLate != nil || candsLate[0].Target.Deployment.ID != "dep_eu_expensive" {
+		t.Fatalf("late plugin: rej=%v winner=%v, want builtin dep_eu_expensive", rejLate, candsLate[0].Target.Deployment.ID)
+	}
+	if fb := res.Explain(reqLate).RoutingPluginFallback; fb != "fuel_deadline_exceeded" {
+		t.Fatalf("late plugin fallback = %q, want fuel_deadline_exceeded", fb)
 	}
 
 	// Unwired scorer: FAIL_OPEN_TO_CORE_SCORER.
