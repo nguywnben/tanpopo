@@ -1464,12 +1464,16 @@ components:
       properties:
         slug: { type: string, minLength: 1 }
         env_id: { type: string }
-        strategy: { type: string, enum: [PRIORITY_FAILOVER, WEIGHTED, WEIGHTED_ROUND_ROBIN, LOWEST_COST, LOWEST_LATENCY_EWMA] }
+        strategy: { type: string, enum: [PRIORITY_FAILOVER, WEIGHTED, WEIGHTED_ROUND_ROBIN, LOWEST_COST, LOWEST_LATENCY_EWMA, PREFIX_AFFINITY_CONSISTENT_HASH, HYBRID_GPU_BURST] }
         allowed_data_regions:
           type: array
           items: { $ref: "#/components/schemas/DataRegion" }
         max_failover_hops: { type: integer, minimum: 0, maximum: 3, default: 3 }
         request_timeout_ms: { type: integer, minimum: 500, maximum: 300000, default: 60000 }
+        affinity_config: { $ref: "#/components/schemas/AffinityConfig" }
+        scoring_weights: { $ref: "#/components/schemas/ScoringWeights" }
+        slo_targets: { $ref: "#/components/schemas/SLOTargets" }
+        burst_policy: { $ref: "#/components/schemas/BurstPolicy" }
         targets:
           type: array
           minItems: 1
@@ -1480,6 +1484,42 @@ components:
               deployment_id: { type: string }
               priority_order: { type: integer, minimum: 1 }
               weight: { type: integer, minimum: 0, maximum: 100 }
+
+    AffinityConfig:
+      type: object
+      properties:
+        max_load_factor: { type: number, minimum: 1.0, maximum: 4.0, description: "Bounded-load factor c (default 1.25); out-of-range yields 422 invalid_bounded_load_factor." }
+        virtual_nodes: { type: integer, minimum: 1, maximum: 256 }
+
+    ScoringWeights:
+      type: object
+      properties:
+        ttft_weight_bps: { type: integer, minimum: 0, maximum: 10000 }
+        tpot_weight_bps: { type: integer, minimum: 0, maximum: 10000 }
+        cost_weight_bps: { type: integer, minimum: 0, maximum: 10000 }
+        min_exploration_weight_pct: { type: integer, minimum: 0, maximum: 50 }
+        ewma_alpha_bps: { type: integer, minimum: 1, maximum: 10000 }
+
+    SLOTargets:
+      type: object
+      properties:
+        ttft_ms: { type: integer, minimum: 1, maximum: 300000 }
+        tpot_ms: { type: integer, minimum: 1, maximum: 60000 }
+
+    BurstPolicy:
+      type: object
+      properties:
+        max_inflight_requests: { type: integer, minimum: 0 }
+        max_queue_depth: { type: integer, minimum: 0 }
+        burst_ttft_threshold_ms: { type: integer, minimum: 0 }
+        exit_hysteresis_ratio: { type: number, exclusiveMinimum: 0.0, exclusiveMaximum: 1.0, description: "Must be < 1.0; violations yield 422 invalid_burst_hysteresis." }
+        burst_budget_micros: { type: integer, minimum: 0, description: "CloudBurstBudgetEnvelope in micro-USD; zero halts bursting (429 burst_halted_budget_exhausted under saturation)." }
+
+    DeploymentSignalInput:
+      type: object
+      properties:
+        inflight: { type: integer, minimum: 0 }
+        queue_depth: { type: integer, minimum: 0 }
 
     RouteResource:
       allOf:
@@ -1504,6 +1544,13 @@ components:
           items: { type: string }
         estimated_input_tokens: { type: integer, minimum: 0, default: 512 }
         max_output_tokens: { type: integer, minimum: 1, default: 1024 }
+        prefix_texts:
+          type: array
+          items: { type: string }
+          description: "Optional affinity prefix texts (system/tools/leading turns); hashed in-RAM only, never persisted or echoed."
+        deployment_signals:
+          type: object
+          additionalProperties: { $ref: "#/components/schemas/DeploymentSignalInput" }
 
     RouteExplainResponse:
       type: object
@@ -1512,13 +1559,33 @@ components:
         request_id: { type: string }
         dry_run: { type: boolean, const: true }
         route_slug: { type: string }
+        strategy: { type: string }
+        max_failover_hops: { type: integer }
         effective_policy: { type: object }
         required_capabilities:
           type: array
           items: { type: string }
+        affinity_key: { type: string, description: "Opaque project-salted SipHash prefix digest for this request (empty without prefix texts)." }
+        burst_active: { type: boolean, description: "True when hybrid bursting ordered cloud candidates ahead of saturated local GPUs." }
         selected_candidates_ordered:
           type: array
-          items: { type: object }
+          items:
+            type: object
+            properties:
+              rank: { type: integer }
+              deployment_id: { type: string }
+              data_region: { type: string }
+              estimated_cost_micros: { type: integer }
+              estimated_cost_nano_usd: { type: integer }
+              priority_order: { type: integer }
+              weight: { type: integer }
+              ewma_latency_ms: { type: number }
+              reason: { type: string }
+              affinity_key: { type: string }
+              burst: { type: boolean }
+              score: { type: number, description: "Multi-objective score in [0,1]; lower is better." }
+              ttft_ewma_ms: { type: number }
+              tpot_ewma_ms_per_token: { type: number }
         rejected_deployments:
           type: array
           items: { type: object }

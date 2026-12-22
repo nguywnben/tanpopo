@@ -34,6 +34,11 @@ type routeUpsertRequest struct {
 	MaxFailoverHops    *int             `json:"max_failover_hops"`
 	RequestTimeoutMs   *int             `json:"request_timeout_ms"`
 	Targets            []routeTargetDTO `json:"targets"`
+	// DOM-04 Part 1 configuration (TP-IMP-0068).
+	AffinityConfig *affinityConfigDTO `json:"affinity_config,omitempty"`
+	ScoringWeights *scoringWeightsDTO `json:"scoring_weights,omitempty"`
+	SLOTargets     *sloTargetsDTO     `json:"slo_targets,omitempty"`
+	BurstPolicy    *burstPolicyDTO    `json:"burst_policy,omitempty"`
 }
 
 type routeResourceDTO struct {
@@ -47,16 +52,28 @@ type routeResourceDTO struct {
 	Targets            []routeTargetDTO `json:"targets"`
 	Version            int64            `json:"version"`
 	UpdatedAt          string           `json:"updated_at"`
+	// DOM-04 Part 1 configuration (TP-IMP-0068); nil sections omitted.
+	AffinityConfig *affinityConfigDTO `json:"affinity_config,omitempty"`
+	ScoringWeights *scoringWeightsDTO `json:"scoring_weights,omitempty"`
+	SLOTargets     *sloTargetsDTO     `json:"slo_targets,omitempty"`
+	BurstPolicy    *burstPolicyDTO    `json:"burst_policy,omitempty"`
+}
+
+type deploymentSignalDTO struct {
+	Inflight   int64 `json:"inflight"`
+	QueueDepth int64 `json:"queue_depth"`
 }
 
 type routeExplainRequestDTO struct {
-	EnvID                string   `json:"env_id"`
-	TargetModel          string   `json:"target_model"`
-	DataRegion           string   `json:"data_region"`
-	Dialect              string   `json:"dialect"`
-	RequiredCapabilities []string `json:"required_capabilities"`
-	EstimatedInputTokens int64    `json:"estimated_input_tokens"`
-	MaxOutputTokens      int64    `json:"max_output_tokens"`
+	EnvID                string                         `json:"env_id"`
+	TargetModel          string                         `json:"target_model"`
+	DataRegion           string                         `json:"data_region"`
+	Dialect              string                         `json:"dialect"`
+	RequiredCapabilities []string                       `json:"required_capabilities"`
+	EstimatedInputTokens int64                          `json:"estimated_input_tokens"`
+	MaxOutputTokens      int64                          `json:"max_output_tokens"`
+	PrefixTexts          []string                       `json:"prefix_texts,omitempty"`
+	DeploymentSignals    map[string]deploymentSignalDTO `json:"deployment_signals,omitempty"`
 }
 
 func (s *Server) handleListRoutes(w http.ResponseWriter, r *http.Request) {
@@ -103,7 +120,7 @@ func (s *Server) handleListRoutes(w http.ResponseWriter, r *http.Request) {
 	args := []any{orgID}
 	q.WriteString(`
 		SELECT id, project_id, env_id, route_slug, strategy, max_failover_hops,
-		       request_timeout_ms, required_region, version, created_at_ms, updated_at_ms
+		       request_timeout_ms, required_region, routing_config_json, version, created_at_ms, updated_at_ms
 		FROM route_policies
 		WHERE org_id = ?`)
 	if envFilter != "" {
@@ -144,17 +161,27 @@ func (s *Server) handleListRoutes(w http.ResponseWriter, r *http.Request) {
 				id, projID, envID, slug, strategy string
 				maxHops, reqTimeoutMs             int
 				reqRegion                         sql.NullString
+				cfgRaw                            string
 				ver, createdMs, updatedMs         int64
 			)
-			if serr := rows.Scan(&id, &projID, &envID, &slug, &strategy, &maxHops, &reqTimeoutMs, &reqRegion, &ver, &createdMs, &updatedMs); serr != nil {
+			if serr := rows.Scan(&id, &projID, &envID, &slug, &strategy, &maxHops, &reqTimeoutMs, &reqRegion, &cfgRaw, &ver, &createdMs, &updatedMs); serr != nil {
 				scanErr = serr
 				return nil
 			}
 			_ = projID
-			regions := []string{}
-			if reqRegion.Valid && reqRegion.String != "" {
+			parsedCfg, perr := snapshot.ParseRoutingConfigJSONStrict(cfgRaw)
+			if perr != nil {
+				scanErr = perr
+				return nil
+			}
+			regions := parsedCfg.AllowedDataRegions
+			if len(regions) == 0 && reqRegion.Valid && reqRegion.String != "" {
 				regions = []string{reqRegion.String}
 			}
+			if regions == nil {
+				regions = []string{}
+			}
+			affDTO, scoDTO, sloDTO, burstDTO := routingConfigDTOs(parsedCfg)
 			items = append(items, rteRow{
 				dto: routeResourceDTO{
 					ID:                 id,
@@ -166,6 +193,10 @@ func (s *Server) handleListRoutes(w http.ResponseWriter, r *http.Request) {
 					RequestTimeoutMs:   reqTimeoutMs,
 					Version:            ver,
 					UpdatedAt:          formatTimeRFC3339Ms(updatedMs),
+					AffinityConfig:     affDTO,
+					ScoringWeights:     scoDTO,
+					SLOTargets:         sloDTO,
+					BurstPolicy:        burstDTO,
 				},
 				createdMs: createdMs,
 			})
@@ -261,10 +292,10 @@ func (s *Server) handleCreateRoute(w http.ResponseWriter, r *http.Request) {
 	if _, err := tx.ExecContext(r.Context(), s.rebind(`
 		INSERT INTO route_policies (
 			id, org_id, project_id, env_id, route_slug, strategy,
-			max_failover_hops, request_timeout_ms, required_region, version, created_at_ms, updated_at_ms
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`),
+			max_failover_hops, request_timeout_ms, required_region, routing_config_json, version, created_at_ms, updated_at_ms
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`),
 		routeID, orgID, norm.ProjectID, norm.EnvID, norm.Slug, norm.Strategy,
-		norm.MaxFailoverHops, norm.RequestTimeoutMs, reqRegArg, now, now,
+		norm.MaxFailoverHops, norm.RequestTimeoutMs, reqRegArg, norm.RoutingConfigJSON, now, now,
 	); err != nil {
 		var pgErr *pgconn.PgError
 		if (errors.As(err, &pgErr) && pgErr.Code == "23505") || strings.Contains(strings.ToLower(err.Error()), "unique") {
@@ -308,10 +339,11 @@ func (s *Server) handleCreateRoute(w http.ResponseWriter, r *http.Request) {
 		MutationType: port.MutationUpsert,
 	})
 
-	regions := []string{}
-	if norm.RequiredRegion != "" {
-		regions = []string{norm.RequiredRegion}
+	regions := norm.RoutingConfig.AllowedDataRegions
+	if regions == nil {
+		regions = []string{}
 	}
+	affDTO, scoDTO, sloDTO, burstDTO := routingConfigDTOs(norm.RoutingConfig)
 	w.Header().Set("ETag", FormatETag(1))
 	writeJSON(w, http.StatusCreated, routeResourceDTO{
 		ID:                 routeID,
@@ -324,6 +356,10 @@ func (s *Server) handleCreateRoute(w http.ResponseWriter, r *http.Request) {
 		Targets:            norm.Targets,
 		Version:            1,
 		UpdatedAt:          formatTimeRFC3339Ms(now),
+		AffinityConfig:     affDTO,
+		ScoringWeights:     scoDTO,
+		SLOTargets:         sloDTO,
+		BurstPolicy:        burstDTO,
 	})
 }
 
@@ -400,10 +436,10 @@ func (s *Server) handleUpdateRoute(w http.ResponseWriter, r *http.Request) {
 	}
 	res, err := tx.ExecContext(r.Context(), s.rebind(`
 		UPDATE route_policies
-		SET route_slug = ?, strategy = ?, max_failover_hops = ?, request_timeout_ms = ?, required_region = ?,
+		SET route_slug = ?, strategy = ?, max_failover_hops = ?, request_timeout_ms = ?, required_region = ?, routing_config_json = ?,
 		    version = version + 1, updated_at_ms = ?
 		WHERE org_id = ? AND id = ? AND version = ?`),
-		norm.Slug, norm.Strategy, norm.MaxFailoverHops, norm.RequestTimeoutMs, reqRegArg, now, orgID, routeID, expectedVer,
+		norm.Slug, norm.Strategy, norm.MaxFailoverHops, norm.RequestTimeoutMs, reqRegArg, norm.RoutingConfigJSON, now, orgID, routeID, expectedVer,
 	)
 	if err != nil {
 		var pgErr *pgconn.PgError
@@ -466,10 +502,11 @@ func (s *Server) handleUpdateRoute(w http.ResponseWriter, r *http.Request) {
 		MutationType: port.MutationUpsert,
 	})
 
-	regions := []string{}
-	if norm.RequiredRegion != "" {
-		regions = []string{norm.RequiredRegion}
+	regions := norm.RoutingConfig.AllowedDataRegions
+	if regions == nil {
+		regions = []string{}
 	}
+	affDTO, scoDTO, sloDTO, burstDTO := routingConfigDTOs(norm.RoutingConfig)
 	nextVer := expectedVer + 1
 	w.Header().Set("ETag", FormatETag(nextVer))
 	writeJSON(w, http.StatusOK, routeResourceDTO{
@@ -483,6 +520,10 @@ func (s *Server) handleUpdateRoute(w http.ResponseWriter, r *http.Request) {
 		Targets:            norm.Targets,
 		Version:            nextVer,
 		UpdatedAt:          formatTimeRFC3339Ms(now),
+		AffinityConfig:     affDTO,
+		ScoringWeights:     scoDTO,
+		SLOTargets:         sloDTO,
+		BurstPolicy:        burstDTO,
 	})
 }
 
@@ -659,6 +700,17 @@ func (s *Server) handleExplainRoute(w http.ResponseWriter, r *http.Request) {
 		dialect = ""
 	}
 
+	var deploySignals map[string]resolver.DeploymentSignal
+	if len(req.DeploymentSignals) > 0 {
+		deploySignals = make(map[string]resolver.DeploymentSignal, len(req.DeploymentSignals))
+		for depID, sig := range req.DeploymentSignals {
+			deploySignals[depID] = resolver.DeploymentSignal{
+				Inflight:   max(int64(0), sig.Inflight),
+				QueueDepth: max(int64(0), sig.QueueDepth),
+			}
+		}
+	}
+
 	res := s.routeResolver.Explain(resolver.ResolveRequest{
 		RequestID:            requestIDFromContext(r.Context()),
 		Snapshot:             snap,
@@ -674,6 +726,8 @@ func (s *Server) handleExplainRoute(w http.ResponseWriter, r *http.Request) {
 		MaxOutputTokens:      maxOut,
 		RequireTestedCaps:    effCfg != nil && effCfg.RequireTestedCaps,
 		DryRun:               true,
+		PrefixTexts:          req.PrefixTexts,
+		DeploymentSignals:    deploySignals,
 	})
 	res.DryRun = true
 	writeJSON(w, http.StatusOK, res)
@@ -688,6 +742,9 @@ type validatedRouteUpsert struct {
 	MaxFailoverHops  int
 	RequestTimeoutMs int
 	Targets          []routeTargetDTO
+	// DOM-04 Part 1 persisted configuration (TP-IMP-0068).
+	RoutingConfig     snapshot.RoutingConfig
+	RoutingConfigJSON string
 }
 
 func (s *Server) validateRouteUpsert(w http.ResponseWriter, r *http.Request, sc *authSessionContext, orgID string, req *routeUpsertRequest, lockedEnvID string, retained map[string]bool) (*validatedRouteUpsert, bool) {
@@ -706,9 +763,9 @@ func (s *Server) validateRouteUpsert(w http.ResponseWriter, r *http.Request, sc 
 		return nil, false
 	}
 	switch strategy {
-	case snapshot.RouteStrategyPriorityFailover, snapshot.RouteStrategyWeighted, snapshot.RouteStrategyWeightedRR, snapshot.RouteStrategyLowestCost, snapshot.RouteStrategyLowestLatency:
+	case snapshot.RouteStrategyPriorityFailover, snapshot.RouteStrategyWeighted, snapshot.RouteStrategyWeightedRR, snapshot.RouteStrategyLowestCost, snapshot.RouteStrategyLowestLatency, snapshot.RouteStrategyPrefixAffinity, snapshot.RouteStrategyHybridBurst:
 	default:
-		writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "strategy must be PRIORITY_FAILOVER, WEIGHTED, WEIGHTED_ROUND_ROBIN, LOWEST_COST, or LOWEST_LATENCY_EWMA", false, nil)
+		writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "strategy must be PRIORITY_FAILOVER, WEIGHTED, WEIGHTED_ROUND_ROBIN, LOWEST_COST, LOWEST_LATENCY_EWMA, PREFIX_AFFINITY_CONSISTENT_HASH, or HYBRID_GPU_BURST", false, nil)
 		return nil, false
 	}
 
@@ -746,21 +803,24 @@ func (s *Server) validateRouteUpsert(w http.ResponseWriter, r *http.Request, sc 
 	}
 
 	allowedRegSet := make(map[string]bool)
-	var reqRegion string
+	var allowedRegions []string
 	for _, rawReg := range req.AllowedDataRegions {
 		reg := strings.ToUpper(strings.TrimSpace(rawReg))
 		if !isValidDataRegion(reg) {
 			writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "allowed_data_regions must contain EU, US, APAC, or ON_PREM", false, nil)
 			return nil, false
 		}
-		allowedRegSet[reg] = true
-		if reqRegion == "" {
-			reqRegion = reg
+		if !allowedRegSet[reg] {
+			allowedRegSet[reg] = true
+			allowedRegions = append(allowedRegions, reg)
 		}
 	}
-	if len(allowedRegSet) > 1 {
-		writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "allowed_data_regions currently supports at most 1 region per route", false, nil)
-		return nil, false
+	// Legacy required_region column mirrors single-region fences only;
+	// multi-region fences live authoritatively in routing_config_json
+	// (TP-IMP-0068, FEAT-024 monotonic narrowing).
+	var reqRegion string
+	if len(allowedRegions) == 1 {
+		reqRegion = allowedRegions[0]
 	}
 
 	effPol, err := s.computeEffectivePolicySQL(r.Context(), orgID, projID, envID)
@@ -872,15 +932,27 @@ func (s *Server) validateRouteUpsert(w http.ResponseWriter, r *http.Request, sc 
 		return nil, false
 	}
 
+	routingCfg, okCfg := s.buildRoutingConfig(w, r, allowedRegions, req.AffinityConfig, req.ScoringWeights, req.SLOTargets, req.BurstPolicy)
+	if !okCfg {
+		return nil, false
+	}
+	routingCfgJSON, err := snapshot.MarshalRoutingConfigJSON(routingCfg)
+	if err != nil {
+		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed encoding routing configuration", true, nil)
+		return nil, false
+	}
+
 	return &validatedRouteUpsert{
-		ProjectID:        projID,
-		EnvID:            envID,
-		Slug:             slug,
-		Strategy:         strategy,
-		RequiredRegion:   reqRegion,
-		MaxFailoverHops:  maxHops,
-		RequestTimeoutMs: reqTimeout,
-		Targets:          normTargets,
+		ProjectID:         projID,
+		EnvID:             envID,
+		Slug:              slug,
+		Strategy:          strategy,
+		RequiredRegion:    reqRegion,
+		MaxFailoverHops:   maxHops,
+		RequestTimeoutMs:  reqTimeout,
+		Targets:           normTargets,
+		RoutingConfig:     routingCfg,
+		RoutingConfigJSON: routingCfgJSON,
 	}, true
 }
 
@@ -917,15 +989,16 @@ func (s *Server) loadRouteResourceDTO(ctx context.Context, orgID, routeID string
 		dto       routeResourceDTO
 		projID    string
 		reqRegion sql.NullString
+		cfgRaw    string
 		updatedMs int64
 	)
 	err := s.withOrgReadTx(ctx, orgID, func(dbq adminDBQuerier) error {
 		return dbq.QueryRowContext(ctx, s.rebind(`
 			SELECT id, project_id, env_id, route_slug, strategy, max_failover_hops,
-			       request_timeout_ms, required_region, version, updated_at_ms
+			       request_timeout_ms, required_region, routing_config_json, version, updated_at_ms
 			FROM route_policies
 			WHERE org_id = ? AND id = ?`), orgID, routeID,
-		).Scan(&dto.ID, &projID, &dto.EnvID, &dto.Slug, &dto.Strategy, &dto.MaxFailoverHops, &dto.RequestTimeoutMs, &reqRegion, &dto.Version, &updatedMs)
+		).Scan(&dto.ID, &projID, &dto.EnvID, &dto.Slug, &dto.Strategy, &dto.MaxFailoverHops, &dto.RequestTimeoutMs, &reqRegion, &cfgRaw, &dto.Version, &updatedMs)
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return routeResourceDTO{}, "", port.ErrNotFound
@@ -933,11 +1006,19 @@ func (s *Server) loadRouteResourceDTO(ctx context.Context, orgID, routeID string
 	if err != nil {
 		return routeResourceDTO{}, "", err
 	}
+	parsedCfg, perr := snapshot.ParseRoutingConfigJSONStrict(cfgRaw)
+	if perr != nil {
+		return routeResourceDTO{}, "", perr
+	}
 	dto.Strategy = mapRouteStrategyOpenAPI(dto.Strategy)
-	dto.AllowedDataRegions = []string{}
-	if reqRegion.Valid && reqRegion.String != "" {
+	dto.AllowedDataRegions = parsedCfg.AllowedDataRegions
+	if len(dto.AllowedDataRegions) == 0 && reqRegion.Valid && reqRegion.String != "" {
 		dto.AllowedDataRegions = []string{reqRegion.String}
 	}
+	if dto.AllowedDataRegions == nil {
+		dto.AllowedDataRegions = []string{}
+	}
+	dto.AffinityConfig, dto.ScoringWeights, dto.SLOTargets, dto.BurstPolicy = routingConfigDTOs(parsedCfg)
 	dto.UpdatedAt = formatTimeRFC3339Ms(updatedMs)
 	targets, err := s.loadRouteTargets(ctx, orgID, routeID)
 	if err != nil {
@@ -957,6 +1038,10 @@ func mapRouteStrategyOpenAPI(s string) string {
 		return snapshot.RouteStrategyLowestLatency
 	case snapshot.RouteStrategyLowestCost:
 		return snapshot.RouteStrategyLowestCost
+	case snapshot.RouteStrategyPrefixAffinity:
+		return snapshot.RouteStrategyPrefixAffinity
+	case snapshot.RouteStrategyHybridBurst:
+		return snapshot.RouteStrategyHybridBurst
 	default:
 		return snapshot.RouteStrategyPriorityFailover
 	}
