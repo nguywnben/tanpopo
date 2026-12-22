@@ -5524,6 +5524,25 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
 
+  /admin/v1/routes/explain:
+    post:
+      tags: [RoutesAndPolicies]
+      operationId: explainRouteDecision
+      summary: Zero-side-effect dry-run 6-step route simulator (0 upstream calls, 0 budget holds) (SCR-08, SCR-11, SCR-15)
+      parameters:
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RouteExplainRequest" }
+      responses:
+        "200":
+          description: Deterministic 6-step routing decision tree
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RouteExplainResponse" }
+
   /admin/v1/routes/{routeId}:
     put:
       tags: [RoutesAndPolicies]
@@ -5603,25 +5622,6 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
-
-  /admin/v1/routes/explain:
-    post:
-      tags: [RoutesAndPolicies]
-      operationId: explainRouteDecision
-      summary: Zero-side-effect dry-run 6-step route simulator (0 upstream calls, 0 budget holds) (SCR-08, SCR-11, SCR-15)
-      parameters:
-        - $ref: "#/components/parameters/CsrfTokenHeader"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/RouteExplainRequest" }
-      responses:
-        "200":
-          description: Deterministic 6-step routing decision tree
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/RouteExplainResponse" }
 
   /admin/v1/policies/effective:
     get:

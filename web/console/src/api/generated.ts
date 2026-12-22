@@ -1552,6 +1552,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/routes/explain": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Zero-side-effect dry-run 6-step route simulator (0 upstream calls, 0 budget holds) (SCR-08, SCR-11, SCR-15) */
+        post: operations["explainRouteDecision"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/routes/{routeId}": {
         parameters: {
             query?: never;
@@ -1566,23 +1583,6 @@ export interface paths {
         post: operations["routeCanaryAction"];
         /** Delete Capability Route (SCR-08) */
         delete: operations["deleteRoute"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/admin/v1/routes/explain": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Zero-side-effect dry-run 6-step route simulator (0 upstream calls, 0 budget holds) (SCR-08, SCR-11, SCR-15) */
-        post: operations["explainRouteDecision"];
-        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -8860,6 +8860,33 @@ export interface operations {
             };
         };
     };
+    explainRouteDecision: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RouteExplainRequest"];
+            };
+        };
+        responses: {
+            /** @description Deterministic 6-step routing decision tree */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RouteExplainResponse"];
+                };
+            };
+        };
+    };
     updateRoute: {
         parameters: {
             query?: never;
@@ -8978,33 +9005,6 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
-            };
-        };
-    };
-    explainRouteDecision: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
-                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["RouteExplainRequest"];
-            };
-        };
-        responses: {
-            /** @description Deterministic 6-step routing decision tree */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RouteExplainResponse"];
-                };
             };
         };
     };

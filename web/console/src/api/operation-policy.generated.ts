@@ -484,6 +484,10 @@ export const operationPolicy = {
     "csrf": true,
     "ifMatch": false
   },
+  "POST /admin/v1/routes/explain": {
+    "csrf": true,
+    "ifMatch": false
+  },
   "POST /admin/v1/routes/{routeId}": {
     "csrf": true,
     "ifMatch": true
@@ -495,10 +499,6 @@ export const operationPolicy = {
   "DELETE /admin/v1/routes/{routeId}": {
     "csrf": true,
     "ifMatch": true
-  },
-  "POST /admin/v1/routes/explain": {
-    "csrf": true,
-    "ifMatch": false
   },
   "GET /admin/v1/policies/effective": {
     "csrf": false,
