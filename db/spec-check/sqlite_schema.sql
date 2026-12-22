@@ -1,5 +1,5 @@
 -- =============================================================================
--- Tanpopo — Canonical SQLite STRICT Reference Schema (130 tables / 1,785 columns)
+-- Tanpopo — Canonical SQLite STRICT Reference Schema (130 tables / 1,786 columns)
 -- Unit Ref     : TP-IMP-0051 (FND-011 --db-parity fixture; supersedes the TP-IMP-0003
 --                RC9-era 57-table reference). Body extracted verbatim from the frozen
 --                live-verified TEEP-04 target contract
@@ -11,6 +11,8 @@
 --                chain (db/migrations/sqlite/0033) so fixture and migrations agree.
 --                TP-IMP-0060 (DEC-106) adds scim_groups (0037, 8 columns) and
 --                idp_federations.metadata_url (0038) — 130 tables / 1,785 columns.
+--                TP-IMP-0068 (DEC-106) adds route_policies.routing_config_json
+--                (0040) — 130 tables / 1,786 columns.
 -- Ledger       : schema_migrations is runner-managed and intentionally outside this
 --                129-table catalog (parity is over domain tables only).
 -- Dialect      : SQLite 3.37+ STRICT (TEXT/INTEGER/BLOB only, SPEC-RECON-01).
@@ -1068,6 +1070,7 @@ CREATE TABLE route_policies (
     version                              INTEGER NOT NULL DEFAULT 1 CHECK (version >= 1),
     created_at_ms                        INTEGER NOT NULL,
     updated_at_ms                        INTEGER NOT NULL,
+    routing_config_json                  TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(routing_config_json) AND json_type(routing_config_json) = 'object'),
     PRIMARY KEY (org_id, id),
     UNIQUE (id),
     UNIQUE (org_id, env_id, route_slug),
