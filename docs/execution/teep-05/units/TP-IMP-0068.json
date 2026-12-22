@@ -38,8 +38,88 @@
   "verification_status": "NOT_STARTED",
   "verification_evidence": [],
   "independent_review_ids": [],
-  "path_refinements": [],
-  "migration_refinements": [],
+  "path_refinements": [
+    {
+      "unit_id": "TP-IMP-0068",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a29d33-c314-7748-a7a7-cfdcbdc08905",
+      "reason": "Snapshot loader carries routing_config_json + PREFIX_AFFINITY_CONSISTENT_HASH/HYBRID_GPU_BURST strategies already admitted by DB CHECK; request item 1. Tech Lead ruling 01a29d33-c314-7748-a7a7-cfdcbdc08905 on PAND-106.",
+      "paths": [
+        "internal/config/snapshot/routes_view.go",
+        "internal/config/snapshot/routes_routingconfig_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0068",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a29d33-c314-7748-a7a7-cfdcbdc08905",
+      "reason": "Route handlers live in routes.go (target names route_handlers.go, helpers placed there); regenerated embedded JSON; multi-region expectation flip per FEAT-024; items 2 + addition. Tech Lead ruling 01a29d33-c314-7748-a7a7-cfdcbdc08905 on PAND-106.",
+      "paths": [
+        "internal/admin/http/routes.go",
+        "internal/admin/http/openapi-v1.json",
+        "internal/admin/http/tpimp0068_test.go",
+        "internal/admin/http/part2_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0068",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a29d33-c314-7748-a7a7-cfdcbdc08905",
+      "reason": "Expand-only routing_config_json column, SQLite half of parity pair; also claimed by migration_refinements. Item 3. Tech Lead ruling 01a29d33-c314-7748-a7a7-cfdcbdc08905 on PAND-106.",
+      "paths": [
+        "db/migrations/sqlite/0040_route_routing_config.sql"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0068",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a29d33-c314-7748-a7a7-cfdcbdc08905",
+      "reason": "Expand-only routing_config_json column, PostgreSQL half of parity pair; also claimed by migration_refinements. Item 3. Tech Lead ruling 01a29d33-c314-7748-a7a7-cfdcbdc08905 on PAND-106.",
+      "paths": [
+        "db/migrations/postgres/0022_route_routing_config.sql"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0068",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a29d33-c314-7748-a7a7-cfdcbdc08905",
+      "reason": "Unified ingress wiring: prefix extraction at admission, in-flight tracking + affinity ctx, TTFT/TPOT recording sites. Item 4. Tech Lead ruling 01a29d33-c314-7748-a7a7-cfdcbdc08905 on PAND-106.",
+      "paths": [
+        "internal/ingress/http/policy_ratelimit.go",
+        "internal/ingress/http/routing_failover.go",
+        "internal/ingress/http/chat_completions.go",
+        "internal/ingress/http/responses.go",
+        "internal/ingress/http/specialized.go",
+        "internal/ingress/http/tpimp0068_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0068",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a29d33-c314-7748-a7a7-cfdcbdc08905",
+      "reason": "Native ingress wiring: prefix extraction, in-flight tracking, affinity header, TTFT/TPOT recording. Item 5. Tech Lead ruling 01a29d33-c314-7748-a7a7-cfdcbdc08905 on PAND-106.",
+      "paths": [
+        "internal/ingress/native/handler.go",
+        "internal/ingress/native/tpimp0068_test.go"
+      ]
+    }
+  ],
+  "migration_refinements": [
+    {
+      "unit_id": "TP-IMP-0068",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a29d33-c314-7748-a7a7-cfdcbdc08905",
+      "reason": "Expand-only routing_config_json TEXT column on route_policies carrying DOM-04 Part 1 config; default '{}' parity with PG 0022. Tech Lead ruling 01a29d33-c314-7748-a7a7-cfdcbdc08905 on PAND-106.",
+      "filename": "0040_route_routing_config.sql"
+    },
+    {
+      "unit_id": "TP-IMP-0068",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a29d33-c314-7748-a7a7-cfdcbdc08905",
+      "reason": "Expand-only routing_config_json JSONB column on route_policies carrying DOM-04 Part 1 config; default '{}' parity with SQLite 0040. Tech Lead ruling 01a29d33-c314-7748-a7a7-cfdcbdc08905 on PAND-106.",
+      "filename": "0022_route_routing_config.sql"
+    }
+  ],
   "blocker_or_failure": null,
   "acceptance_authority": null,
   "accepted_by_role": null,
