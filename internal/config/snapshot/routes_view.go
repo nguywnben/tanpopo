@@ -60,13 +60,56 @@ type BurstRoutingConfig struct {
 	BudgetMicros         int64 `json:"budget_micros,omitempty"`
 }
 
+// ConditionalRuleRoutingConfig is one RouteRule.When predicate plus the
+// deployment subset it selects (TP-IMP-0069, FEAT-027).
+type ConditionalRuleRoutingConfig struct {
+	When          string   `json:"when"`
+	DeploymentIDs []string `json:"deployment_ids,omitempty"`
+}
+
+// CanaryRoutingConfig persisted in routing_config_json (TP-IMP-0069,
+// FEAT-027): basis-point sticky split toward DeploymentIDs.
+type CanaryRoutingConfig struct {
+	WeightBPS     int      `json:"weight_bps,omitempty"`
+	DeploymentIDs []string `json:"deployment_ids,omitempty"`
+}
+
+// ShadowRoutingConfig persisted in routing_config_json (TP-IMP-0069,
+// FEAT-027): default-off shadow mirroring bounded by a positive
+// micro-USD budget cap.
+type ShadowRoutingConfig struct {
+	DeploymentID    string `json:"deployment_id"`
+	BudgetCapMicros int64  `json:"budget_cap_micros"`
+}
+
+// RoutingPluginRoutingConfig persisted in routing_config_json
+// (TP-IMP-0069, FEAT-028): ROUTING_STRATEGY extension binding with
+// FAIL_OPEN_TO_CORE_SCORER fallback to a built-in strategy.
+type RoutingPluginRoutingConfig struct {
+	ExtensionID      string `json:"extension_id"`
+	FallbackStrategy string `json:"fallback_builtin_strategy,omitempty"`
+	ConfigJSON       string `json:"strategy_config_json,omitempty"`
+}
+
 // RoutingConfig is the parsed route_policies.routing_config_json document
-// (TP-IMP-0068). Absent sections keep pre-0068 legacy route behavior.
+// (TP-IMP-0068; DOM-04 Part 2 sections TP-IMP-0069). Absent sections keep
+// pre-0069 legacy route behavior; old documents decode unchanged.
 type RoutingConfig struct {
-	AllowedDataRegions []string              `json:"allowed_data_regions,omitempty"`
-	Affinity           AffinityRoutingConfig `json:"affinity,omitempty"`
-	Scoring            ScoringRoutingConfig  `json:"scoring,omitempty"`
-	Burst              BurstRoutingConfig    `json:"burst,omitempty"`
+	AllowedDataRegions []string                       `json:"allowed_data_regions,omitempty"`
+	Affinity           AffinityRoutingConfig          `json:"affinity,omitempty"`
+	Scoring            ScoringRoutingConfig           `json:"scoring,omitempty"`
+	Burst              BurstRoutingConfig             `json:"burst,omitempty"`
+	Conditional        []ConditionalRuleRoutingConfig `json:"conditional,omitempty"`
+	Canary             *CanaryRoutingConfig           `json:"canary,omitempty"`
+	Shadow             *ShadowRoutingConfig           `json:"shadow,omitempty"`
+	RoutingPlugin      *RoutingPluginRoutingConfig    `json:"routing_plugin,omitempty"`
+	TranslationPolicy  string                         `json:"translation_policy,omitempty"`
+}
+
+// HasDynamic reports whether any DOM-04 Part 2 section is configured.
+func (c RoutingConfig) HasDynamic() bool {
+	return len(c.Conditional) > 0 || c.Canary != nil || c.Shadow != nil ||
+		c.RoutingPlugin != nil || c.TranslationPolicy != ""
 }
 
 // HasScoring reports whether multi-objective scoring is configured.
@@ -80,6 +123,28 @@ func (c RoutingConfig) Clone() RoutingConfig {
 	if len(c.AllowedDataRegions) > 0 {
 		cp.AllowedDataRegions = append([]string(nil), c.AllowedDataRegions...)
 	}
+	if len(c.Conditional) > 0 {
+		cp.Conditional = make([]ConditionalRuleRoutingConfig, len(c.Conditional))
+		for i, rule := range c.Conditional {
+			cp.Conditional[i] = ConditionalRuleRoutingConfig{
+				When:          rule.When,
+				DeploymentIDs: append([]string(nil), rule.DeploymentIDs...),
+			}
+		}
+	}
+	if c.Canary != nil {
+		canary := *c.Canary
+		canary.DeploymentIDs = append([]string(nil), c.Canary.DeploymentIDs...)
+		cp.Canary = &canary
+	}
+	if c.Shadow != nil {
+		shadow := *c.Shadow
+		cp.Shadow = &shadow
+	}
+	if c.RoutingPlugin != nil {
+		plugin := *c.RoutingPlugin
+		cp.RoutingPlugin = &plugin
+	}
 	return cp
 }
 
@@ -87,7 +152,8 @@ func (c RoutingConfig) Clone() RoutingConfig {
 // The zero configuration encodes as "{}" so legacy rows stay byte-stable.
 func MarshalRoutingConfigJSON(c RoutingConfig) (string, error) {
 	if len(c.AllowedDataRegions) == 0 && c.Affinity == (AffinityRoutingConfig{}) &&
-		c.Scoring == (ScoringRoutingConfig{}) && c.Burst == (BurstRoutingConfig{}) {
+		c.Scoring == (ScoringRoutingConfig{}) && c.Burst == (BurstRoutingConfig{}) &&
+		!c.HasDynamic() {
 		return "{}", nil
 	}
 	b, err := json.Marshal(c)

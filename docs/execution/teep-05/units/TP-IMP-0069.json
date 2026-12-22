@@ -22,26 +22,75 @@
   "dependencies": [
     "TP-IMP-0068"
   ],
-  "lifecycle_state": "AUTHORIZED_BLOCKED_ON_DEPS",
-  "attempt": 0,
-  "multica_issue_key": null,
-  "multica_issue_id": null,
-  "slice_branch": null,
-  "slice_pr_number": null,
-  "starting_checkpoint_sha": null,
-  "implementation_sha": null,
-  "qualified_sha": null,
-  "implementer_agent_id": null,
+  "lifecycle_state": "TECHNICALLY_ACCEPTED_DELEGATED",
+  "attempt": 1,
+  "multica_issue_key": "PAND-107",
+  "multica_issue_id": "01a2735e-b4d6-760d-9a07-1914f48a53e5",
+  "slice_branch": "pand-tp-imp-0069",
+  "slice_pr_number": 82,
+  "starting_checkpoint_sha": "6ce396a17ee66f7d7feabfbbbea4190144d09a6d",
+  "implementation_sha": "796b21a42600e93543f609040f6b3aba6e0077fc",
+  "qualified_sha": "796b21a42600e93543f609040f6b3aba6e0077fc",
+  "implementer_agent_id": "4e5d6e08-6e28-4c49-b17a-c10a8b58fb96",
   "writer_grant_id": null,
-  "verification_status": "NOT_STARTED",
-  "verification_evidence": [],
-  "independent_review_ids": [],
-  "path_refinements": [],
+  "verification_status": "PASS",
+  "verification_evidence": [
+    {
+      "kind": "QA_VERIFICATION",
+      "verdict": "PASS",
+      "reviewed_sha": "796b21a42600e93543f609040f6b3aba6e0077fc",
+      "reviewer_agent_id": "68a835d6-e39f-4869-8190-bf9146aea8a0",
+      "multica_issue_key": "PAND-107",
+      "multica_comment_id": "01a29f39-fcf3-7733-a7a4-5ae14872549a",
+      "verdict_sha256": "66bba2dd404a0cc7c493e541d983cc4165ccf663ad37fa67d46a0aef9046c833"
+    }
+  ],
+  "independent_review_ids": [
+    "REV-TP-IMP-0069-CR",
+    "REV-TP-IMP-0069-SA"
+  ],
+  "path_refinements": [
+    {
+      "unit_id": "TP-IMP-0069",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a29eac-5422-72a1-afb6-478d7eec2e2d",
+      "reason": "Item 1: extend RoutingConfig in existing routing_config_json (conditional/canary/shadow/routing_plugin/translation_policy), no migration, backward-compatible decode. Tech Lead ruling 01a29eac-5422-72a1-afb6-478d7eec2e2d on PAND-107.",
+      "paths": [
+        "internal/config/snapshot/routes_view.go",
+        "internal/config/snapshot/routes_routingconfig_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0069",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a29eac-5422-72a1-afb6-478d7eec2e2d",
+      "reason": "Item 2: route CRUD DTO wiring, :promote-canary/:abort-canary endpoints, explain passthrough; embedded OpenAPI JSON regenerated from owned openapi/admin-v1.yaml. Tech Lead ruling 01a29eac-5422-72a1-afb6-478d7eec2e2d on PAND-107. Route registration lines live in server.go route table (item-2 registration scope). Generated OpenAPI types refreshed from owned yaml via generate:api. Route-count expectation follows new registration (0068 precedent).",
+      "paths": [
+        "internal/admin/http/routes.go",
+        "internal/admin/http/openapi-v1.json",
+        "internal/admin/http/server.go",
+        "web/console/src/api/generated.ts",
+        "internal/admin/http/openapi_contract_test.go",
+        "web/console/src/api/operation-policy.generated.ts",
+        "internal/admin/http/tpimp0069_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0069",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a29eac-5422-72a1-afb6-478d7eec2e2d",
+      "reason": "Item 3: pass request tags/has_tools/stateful/stream into ResolveRequest; execute shadow plan post-BRULE-026 with fail-closed budget latch. Tech Lead ruling 01a29eac-5422-72a1-afb6-478d7eec2e2d on PAND-107.",
+      "paths": [
+        "internal/ingress/http/policy_ratelimit.go",
+        "internal/ingress/http/routing_failover.go"
+      ]
+    }
+  ],
   "migration_refinements": [],
   "blocker_or_failure": null,
-  "acceptance_authority": null,
-  "accepted_by_role": null,
-  "accepted_comment_id": null,
+  "acceptance_authority": "DELEGATED_ENGINEERING_TEAM_DEC_105",
+  "accepted_by_role": "Tech Lead",
+  "accepted_comment_id": "01a29eac-5422-72a1-afb6-478d7eec2e2d",
   "founder_final_acceptance": false,
   "w6_production_runtime_certified": false,
   "feature_count": 4,

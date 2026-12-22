@@ -1552,24 +1552,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/v1/routes/{routeId}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** Update Capability Route under ETag optimistic concurrency control (SCR-08) */
-        put: operations["updateRoute"];
-        post?: never;
-        /** Delete Capability Route (SCR-08) */
-        delete: operations["deleteRoute"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/admin/v1/routes/explain": {
         parameters: {
             query?: never;
@@ -1582,6 +1564,25 @@ export interface paths {
         /** Zero-side-effect dry-run 6-step route simulator (0 upstream calls, 0 budget holds) (SCR-08, SCR-11, SCR-15) */
         post: operations["explainRouteDecision"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/routes/{routeId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Update Capability Route under ETag optimistic concurrency control (SCR-08) */
+        put: operations["updateRoute"];
+        /** Promote or abort the route canary split via colon action on the routeId segment: POST /admin/v1/routes/{routeId}:promote-canary or :abort-canary (FEAT-027, BR-027-02) */
+        post: operations["routeCanaryAction"];
+        /** Delete Capability Route (SCR-08) */
+        delete: operations["deleteRoute"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3598,6 +3599,16 @@ export interface components {
             scoring_weights?: components["schemas"]["ScoringWeights"];
             slo_targets?: components["schemas"]["SLOTargets"];
             burst_policy?: components["schemas"]["BurstPolicy"];
+            /** @description DOM-04 Part 2 RouteRule.When predicates (tanpopo.expr.v1, post-Steps 1-5); invalid expressions yield 422 invalid_routing_expression. */
+            conditional_rules?: components["schemas"]["ConditionalRule"][];
+            canary_config?: components["schemas"]["CanaryConfig"];
+            shadow_config?: components["schemas"]["ShadowConfig"];
+            routing_plugin?: components["schemas"]["RoutingPluginConfig"];
+            /**
+             * @description Cross-dialect failover posture (FEAT-031); unknown values yield 400 capability_unsupported.
+             * @enum {string}
+             */
+            translation_policy?: "STRICT" | "STRICT_BIJECTIVE";
             targets: {
                 deployment_id: string;
                 priority_order?: number;
@@ -3633,6 +3644,29 @@ export interface components {
             inflight?: number;
             queue_depth?: number;
         };
+        ConditionalRule: {
+            /** @description tanpopo.expr.v1 predicate over request attributes (estimated tokens, tags, tools, stream). */
+            when: string;
+            /** @description Survivor subset selected when the predicate matches; each ID must be a route target. */
+            deployment_ids: string[];
+        };
+        CanaryConfig: {
+            /** @description Sticky canary weight in basis points; out-of-range yields 422 invalid_canary_weights. */
+            weight_bps?: number;
+            deployment_ids?: string[];
+        };
+        ShadowConfig: {
+            deployment_id: string;
+            /** @description Positive micro-USD shadow budget cap; missing/zero yields 422 shadow_budget_required. Exhaustion auto-halts with SHADOW_PAUSED_BUDGET_EXHAUSTED. */
+            budget_cap_micros: number;
+        };
+        RoutingPluginConfig: {
+            /** @description Installed ROUTING_STRATEGY extension; missing/quarantined/wrong-category yields 422 forbidden_routing_plugin_capability. */
+            extension_id: string;
+            /** @description Built-in strategy used when the plugin faults or exceeds its 1 ms cap (FAIL_OPEN_TO_CORE_SCORER); unknown values yield 422 invalid_strategy_config. */
+            fallback_builtin_strategy?: string;
+            strategy_config_json?: string;
+        };
         RouteResource: components["schemas"]["RouteUpsertRequest"] & {
             id: string;
             version: number;
@@ -3655,6 +3689,14 @@ export interface components {
             deployment_signals?: {
                 [key: string]: components["schemas"]["DeploymentSignalInput"];
             };
+            /** @description Request attributes for RouteRule.When evaluation (mirrors live ingress tags). */
+            request_tags?: {
+                [key: string]: string;
+            };
+            has_tools?: boolean;
+            stateful?: boolean;
+            mutating?: boolean;
+            stream?: boolean;
         };
         RouteExplainResponse: {
             request_id: string;
@@ -3685,8 +3727,33 @@ export interface components {
                 score?: number;
                 ttft_ewma_ms?: number;
                 tpot_ewma_ms_per_token?: number;
+                /** @description True when admitted cross-dialect under STRICT_BIJECTIVE (FEAT-031). */
+                dialect_translated?: boolean;
+                /** @description Tier-1 primary capabilities missing on this fallback (DEF-050). */
+                capability_warnings?: string[];
             }[];
             rejected_deployments: Record<string, never>[];
+            /** @description Index of the matched conditional rule, when any. */
+            conditional_rule_index?: number;
+            canary_active?: boolean;
+            canary_bucket_bps?: number;
+            shadow?: {
+                deployment_id?: string;
+                /** @description PLANNED | SKIPPED_MUTATING_REQUEST | SHADOW_PAUSED_BUDGET_EXHAUSTED | SKIPPED_NOT_COMPLIANT | SKIPPED_DISABLED */
+                state?: string;
+                reason_code?: string;
+                budget_cap_micros?: number;
+                budget_spent_micros?: number;
+            };
+            capability_warnings?: {
+                deployment_id?: string;
+                tier?: string;
+                missing_capabilities?: string[];
+            }[];
+            /** @description Fail-open reason when the ROUTING_STRATEGY plugin did not rank (fuel_deadline_exceeded, plugin_unwired, unapproved_candidate_rejected, plugin_fault). */
+            routing_plugin_fallback?: string;
+            /** @description Cross-dialect admissions under STRICT_BIJECTIVE, always named (zero silent downgrade). */
+            translated_deployments?: string[];
         };
         PolicyDocument: {
             id: string;
@@ -8793,6 +8860,33 @@ export interface operations {
             };
         };
     };
+    explainRouteDecision: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RouteExplainRequest"];
+            };
+        };
+        responses: {
+            /** @description Deterministic 6-step routing decision tree */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RouteExplainResponse"];
+                };
+            };
+        };
+    };
     updateRoute: {
         parameters: {
             query?: never;
@@ -8834,6 +8928,61 @@ export interface operations {
             };
         };
     };
+    routeCanaryAction: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Optimistic concurrency revision ETag (e.g., '"v3"'). Stale values return 409 optimistic_lock_conflict. */
+                "If-Match": components["parameters"]["IfMatchHeader"];
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                routeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Route with canary action applied */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RouteResource"];
+                };
+            };
+            /** @description 404 resource_not_found (unknown colon action or route) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description 409 optimistic_lock_conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description 422 invalid_canary_weights (no active canary, or abort would leave zero targets) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
     deleteRoute: {
         parameters: {
             query?: never;
@@ -8856,33 +9005,6 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
-            };
-        };
-    };
-    explainRouteDecision: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
-                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["RouteExplainRequest"];
-            };
-        };
-        responses: {
-            /** @description Deterministic 6-step routing decision tree */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RouteExplainResponse"];
-                };
             };
         };
     };

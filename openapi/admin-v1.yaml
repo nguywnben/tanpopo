@@ -1474,6 +1474,14 @@ components:
         scoring_weights: { $ref: "#/components/schemas/ScoringWeights" }
         slo_targets: { $ref: "#/components/schemas/SLOTargets" }
         burst_policy: { $ref: "#/components/schemas/BurstPolicy" }
+        conditional_rules:
+          type: array
+          items: { $ref: "#/components/schemas/ConditionalRule" }
+          description: "DOM-04 Part 2 RouteRule.When predicates (tanpopo.expr.v1, post-Steps 1-5); invalid expressions yield 422 invalid_routing_expression."
+        canary_config: { $ref: "#/components/schemas/CanaryConfig" }
+        shadow_config: { $ref: "#/components/schemas/ShadowConfig" }
+        routing_plugin: { $ref: "#/components/schemas/RoutingPluginConfig" }
+        translation_policy: { type: string, enum: [STRICT, STRICT_BIJECTIVE], description: "Cross-dialect failover posture (FEAT-031); unknown values yield 400 capability_unsupported." }
         targets:
           type: array
           minItems: 1
@@ -1521,6 +1529,39 @@ components:
         inflight: { type: integer, minimum: 0 }
         queue_depth: { type: integer, minimum: 0 }
 
+    ConditionalRule:
+      type: object
+      required: [when, deployment_ids]
+      properties:
+        when: { type: string, maxLength: 2048, description: "tanpopo.expr.v1 predicate over request attributes (estimated tokens, tags, tools, stream)." }
+        deployment_ids:
+          type: array
+          items: { type: string }
+          description: "Survivor subset selected when the predicate matches; each ID must be a route target."
+
+    CanaryConfig:
+      type: object
+      properties:
+        weight_bps: { type: integer, minimum: 0, maximum: 10000, description: "Sticky canary weight in basis points; out-of-range yields 422 invalid_canary_weights." }
+        deployment_ids:
+          type: array
+          items: { type: string }
+
+    ShadowConfig:
+      type: object
+      required: [deployment_id, budget_cap_micros]
+      properties:
+        deployment_id: { type: string }
+        budget_cap_micros: { type: integer, minimum: 1, description: "Positive micro-USD shadow budget cap; missing/zero yields 422 shadow_budget_required. Exhaustion auto-halts with SHADOW_PAUSED_BUDGET_EXHAUSTED." }
+
+    RoutingPluginConfig:
+      type: object
+      required: [extension_id]
+      properties:
+        extension_id: { type: string, description: "Installed ROUTING_STRATEGY extension; missing/quarantined/wrong-category yields 422 forbidden_routing_plugin_capability." }
+        fallback_builtin_strategy: { type: string, description: "Built-in strategy used when the plugin faults or exceeds its 1 ms cap (FAIL_OPEN_TO_CORE_SCORER); unknown values yield 422 invalid_strategy_config." }
+        strategy_config_json: { type: string }
+
     RouteResource:
       allOf:
         - $ref: "#/components/schemas/RouteUpsertRequest"
@@ -1551,6 +1592,14 @@ components:
         deployment_signals:
           type: object
           additionalProperties: { $ref: "#/components/schemas/DeploymentSignalInput" }
+        request_tags:
+          type: object
+          additionalProperties: { type: string }
+          description: "Request attributes for RouteRule.When evaluation (mirrors live ingress tags)."
+        has_tools: { type: boolean }
+        stateful: { type: boolean }
+        mutating: { type: boolean }
+        stream: { type: boolean }
 
     RouteExplainResponse:
       type: object
@@ -1586,9 +1635,40 @@ components:
               score: { type: number, description: "Multi-objective score in [0,1]; lower is better." }
               ttft_ewma_ms: { type: number }
               tpot_ewma_ms_per_token: { type: number }
+              dialect_translated: { type: boolean, description: "True when admitted cross-dialect under STRICT_BIJECTIVE (FEAT-031)." }
+              capability_warnings:
+                type: array
+                items: { type: string }
+                description: "Tier-1 primary capabilities missing on this fallback (DEF-050)."
         rejected_deployments:
           type: array
           items: { type: object }
+        conditional_rule_index: { type: integer, description: "Index of the matched conditional rule, when any." }
+        canary_active: { type: boolean }
+        canary_bucket_bps: { type: integer }
+        shadow:
+          type: object
+          properties:
+            deployment_id: { type: string }
+            state: { type: string, description: "PLANNED | SKIPPED_MUTATING_REQUEST | SHADOW_PAUSED_BUDGET_EXHAUSTED | SKIPPED_NOT_COMPLIANT | SKIPPED_DISABLED" }
+            reason_code: { type: string }
+            budget_cap_micros: { type: integer }
+            budget_spent_micros: { type: integer }
+        capability_warnings:
+          type: array
+          items:
+            type: object
+            properties:
+              deployment_id: { type: string }
+              tier: { type: string }
+              missing_capabilities:
+                type: array
+                items: { type: string }
+        routing_plugin_fallback: { type: string, description: "Fail-open reason when the ROUTING_STRATEGY plugin did not rank (fuel_deadline_exceeded, plugin_unwired, unapproved_candidate_rejected, plugin_fault)." }
+        translated_deployments:
+          type: array
+          items: { type: string }
+          description: "Cross-dialect admissions under STRICT_BIJECTIVE, always named (zero silent downgrade)."
 
     PolicyDocument:
       type: object
@@ -5444,6 +5524,25 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
 
+  /admin/v1/routes/explain:
+    post:
+      tags: [RoutesAndPolicies]
+      operationId: explainRouteDecision
+      summary: Zero-side-effect dry-run 6-step route simulator (0 upstream calls, 0 budget holds) (SCR-08, SCR-11, SCR-15)
+      parameters:
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RouteExplainRequest" }
+      responses:
+        "200":
+          description: Deterministic 6-step routing decision tree
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RouteExplainResponse" }
+
   /admin/v1/routes/{routeId}:
     put:
       tags: [RoutesAndPolicies]
@@ -5489,24 +5588,40 @@ paths:
         "204":
           description: Route deleted
 
-  /admin/v1/routes/explain:
     post:
       tags: [RoutesAndPolicies]
-      operationId: explainRouteDecision
-      summary: Zero-side-effect dry-run 6-step route simulator (0 upstream calls, 0 budget holds) (SCR-08, SCR-11, SCR-15)
+      operationId: routeCanaryAction
+      summary: "Promote or abort the route canary split via colon action on the routeId segment: POST /admin/v1/routes/{routeId}:promote-canary or :abort-canary (FEAT-027, BR-027-02)"
       parameters:
+        - name: routeId
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/IfMatchHeader"
         - $ref: "#/components/parameters/CsrfTokenHeader"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/RouteExplainRequest" }
       responses:
         "200":
-          description: Deterministic 6-step routing decision tree
+          description: Route with canary action applied
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/RouteExplainResponse" }
+              schema: { $ref: "#/components/schemas/RouteResource" }
+        "404":
+          description: 404 resource_not_found (unknown colon action or route)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "409":
+          description: 409 optimistic_lock_conflict
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "422":
+          description: 422 invalid_canary_weights (no active canary, or abort would leave zero targets)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
 
   /admin/v1/policies/effective:
     get:

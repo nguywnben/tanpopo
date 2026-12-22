@@ -483,6 +483,10 @@ func TestOpenAPIRouteAndPayloadConformancePart2(t *testing.T) {
 	// TP-IMP-0063 adds 10 DOM-03 operations (172 -> 182): rate-cards
 	// list/create/get/patch/delete, model-packs list/import/get, and
 	// price-quarantines list/decide (all frozen-target ops).
+	// TP-IMP-0069 adds 1 route canary-action operation (196 -> 197):
+	// POST /admin/v1/routes/{routeId} with :promote-canary /
+	// :abort-canary colon actions (op absent from the frozen admin
+	// target; sanctioned by Tech Lead ruling 01a29eac on PAND-107).
 	// TP-IMP-0067 adds 3 admin conversation operations (193 -> 196):
 	// list/get/delete Project-DEK encrypted threads (ops absent from
 	// the frozen admin target; sanction amendment requested DEV-E).
@@ -497,7 +501,7 @@ func TestOpenAPIRouteAndPayloadConformancePart2(t *testing.T) {
 	// unlisted internal intercept (see Server.buildHandler): adding it
 	// to the YAML would violate CONTRACT-COMPAT (absent from the RC9
 	// frozen target), so parity intentionally excludes it.
-	const expectedRoutes = 196
+	const expectedRoutes = 197
 	if got := len(h.srv.Routes()); got != expectedRoutes {
 		t.Fatalf("expected %d registered Control Plane routes, got %d", expectedRoutes, got)
 	}

@@ -7,6 +7,7 @@
 package resolver
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"math/rand"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/nguywnben/tanpopo/internal/config/snapshot"
 	"github.com/nguywnben/tanpopo/internal/extension/installer"
+	"github.com/nguywnben/tanpopo/internal/extension/port"
 	policyengine "github.com/nguywnben/tanpopo/internal/policy/engine"
 	"github.com/nguywnben/tanpopo/internal/routing/breaker"
 )
@@ -70,6 +72,27 @@ type ResolveRequest struct {
 
 	// Optional native-passthrough path allowlist check applied at Step 2.
 	NativePathAllowed func(adp *snapshot.ProviderAdapterView) bool
+
+	// DOM-04 Part 2 dynamic routing inputs (TP-IMP-0069). DynamicRouting
+	// carries conditional/canary/shadow/plugin/translation config;
+	// RoutingScorer is the unwired-until-ingress ROUTING_STRATEGY seam.
+	// RequestTags/HasTools/Stateful/Mutating/Stream feed RouteRule.When
+	// evaluation and the shadow mutating-request fence. Context bounds
+	// plugin execution (nil means context.Background()).
+	DynamicRouting *DynamicRoutingConfig
+	RoutingScorer  port.RoutingStrategyScorer
+	Context        context.Context
+	// CanarySeed is a server-minted per-request bucket seed
+	// (TP-IMP-0069 SA M-1): when set, the canary bucket derives from
+	// it instead of the client-honored RequestID, so varying request
+	// headers cannot grind into the canary side. Empty falls back to
+	// RequestID (authenticated Explain plane).
+	CanarySeed  string
+	RequestTags map[string]string
+	HasTools    bool
+	Stateful    bool
+	Mutating    bool
+	Stream      bool
 }
 
 // RankedTarget is a compliant, capable, healthy candidate selected at Step 5/6.
@@ -96,6 +119,12 @@ type RankedTarget struct {
 	TPOTMsPerToken float64
 	HasTTFT        bool
 	HasTPOT        bool
+	// DialectTranslated marks cross-dialect candidates admitted under
+	// STRICT_BIJECTIVE translation (TP-IMP-0069, FEAT-031).
+	DialectTranslated bool
+	// Shadow carries the request shadow plan on live selections
+	// (TP-IMP-0069); nil when shadow mirroring is not configured.
+	Shadow *ShadowPlan
 }
 
 // EffectivePolicySummary captures sanitized policy metadata for RouteExplainResponse.
@@ -123,6 +152,11 @@ type ExplainSelectedCandidate struct {
 	Score            float64 `json:"score,omitempty"`
 	TTFTEWMAms       float64 `json:"ttft_ewma_ms,omitempty"`
 	TPOTEWMAMsPerTok float64 `json:"tpot_ewma_ms_per_token,omitempty"`
+	// DialectTranslated marks STRICT_BIJECTIVE cross-dialect admission.
+	DialectTranslated bool `json:"dialect_translated,omitempty"`
+	// CapabilityWarnings lists Tier-1 primary capabilities this
+	// fallback lacks (DEF-050, TP-IMP-0069).
+	CapabilityWarnings []string `json:"capability_warnings,omitempty"`
 }
 
 // ExplainRejectedDeployment matches SPEC-CORE-01 Section 4 rejected deployment diagnostics.
@@ -150,6 +184,16 @@ type ExplainResult struct {
 	AffinityKey string `json:"affinity_key,omitempty"`
 	BurstActive bool   `json:"burst_active,omitempty"`
 
+	// DOM-04 Part 2 dynamic routing provenance (TP-IMP-0069). Computed
+	// by the same kernel for Live and Explain (DEF-027/028).
+	ConditionalRuleIndex  *int                `json:"conditional_rule_index,omitempty"`
+	CanaryActive          bool                `json:"canary_active,omitempty"`
+	CanaryBucketBPS       int                 `json:"canary_bucket_bps,omitempty"`
+	Shadow                *ShadowPlan         `json:"shadow,omitempty"`
+	CapabilityWarnings    []CapabilityWarning `json:"capability_warnings,omitempty"`
+	RoutingPluginFallback string              `json:"routing_plugin_fallback,omitempty"`
+	TranslatedDeployments []string            `json:"translated_deployments,omitempty"`
+
 	SelectedTargets []*RankedTarget `json:"-"`
 	Rejection       *RejectionError `json:"-"`
 }
@@ -169,16 +213,20 @@ type Resolver struct {
 	burstMu    sync.Mutex
 	burstLatch map[string]bool
 	burstSpent map[string]int64
+
+	shadowMu    sync.Mutex
+	shadowSpent map[string]int64
 }
 
 // New constructs a Resolver.
 func New() *Resolver {
 	return &Resolver{
-		swrrStates: make(map[string]map[string]int64),
-		timing:     make(map[string]*timingSamples),
-		inflight:   make(map[string]int64),
-		burstLatch: make(map[string]bool),
-		burstSpent: make(map[string]int64),
+		swrrStates:  make(map[string]map[string]int64),
+		timing:      make(map[string]*timingSamples),
+		inflight:    make(map[string]int64),
+		burstLatch:  make(map[string]bool),
+		burstSpent:  make(map[string]int64),
+		shadowSpent: make(map[string]int64),
 	}
 }
 
@@ -200,16 +248,30 @@ type rawCandidate struct {
 	tpotMs   float64
 	hasTTFT  bool
 	hasTPOT  bool
+	// dialectTranslated marks STRICT_BIJECTIVE cross-dialect admission
+	// (TP-IMP-0069, FEAT-031). Required capabilities still hard-filter
+	// at Step 3, so translation can never silently downgrade (CT-08).
+	dialectTranslated bool
 }
 
 // Resolve executes the 6-step routing pipeline for live inference dispatch.
 func (r *Resolver) Resolve(req ResolveRequest) ([]*RankedTarget, *RejectionError) {
+	targets, rej, _ := r.ResolveWithExplain(req)
+	return targets, rej
+}
+
+// ResolveWithExplain is Resolve plus the full ExplainResult from the
+// same single evaluation (TP-IMP-0069): ingress uses it to obtain the
+// shadow plan and provenance without re-evaluating (which would
+// double-advance live SWRR state). Live selection remains identical to
+// Explain because both paths share evaluate (DEF-028).
+func (r *Resolver) ResolveWithExplain(req ResolveRequest) ([]*RankedTarget, *RejectionError, ExplainResult) {
 	req.DryRun = false
 	res := r.evaluate(req)
 	if res.Rejection != nil {
-		return nil, res.Rejection
+		return nil, res.Rejection, res
 	}
-	return res.SelectedTargets, nil
+	return res.SelectedTargets, nil, res
 }
 
 // Explain executes the exact same 6-step pipeline strictly read-only without mutating
@@ -332,6 +394,31 @@ func (r *Resolver) evaluate(req ResolveRequest) ExplainResult {
 
 	out.Strategy = strategy
 	out.MaxFailoverHops = maxHops
+
+	// DOM-04 Part 2 config (TP-IMP-0069): explicit request config wins;
+	// otherwise derive from the persisted snapshot routing_config_json.
+	dyn := req.DynamicRouting
+	if dyn == nil {
+		dyn = dynamicFromSnapshot(routingCfg)
+	}
+	translationPolicy := TranslationStrict
+	if dyn != nil {
+		translationPolicy = strings.ToUpper(strings.TrimSpace(dyn.TranslationPolicy))
+		switch translationPolicy {
+		case "":
+			translationPolicy = TranslationStrict
+		case TranslationStrict, TranslationStrictBijective:
+		default:
+			out.Rejection = &RejectionError{
+				HTTPStatus: http.StatusBadRequest,
+				Code:       "capability_unsupported",
+				ErrorType:  "invalid_request_error",
+				Message:    fmt.Sprintf("Unknown translation_policy %q.", dyn.TranslationPolicy),
+				Retryable:  false,
+			}
+			return out
+		}
+	}
 
 	var (
 		sawQuarantined     bool
@@ -525,16 +612,24 @@ func (r *Resolver) evaluate(req ResolveRequest) ExplainResult {
 		}
 
 		// Step 2e: Dialect invariant & Default-Deny native path allowlist for /native/{dialect}/... calls.
+		// TP-IMP-0069 (FEAT-031): STRICT_BIJECTIVE admits mismatched
+		// candidates for bidirectional translation; required
+		// capabilities still hard-filter at Step 3 (CT-08 zero-silent-
+		// downgrade) and admission is surfaced via DialectTranslated.
 		if dialect != "" {
 			if !targetMatchesNativeDialect(cand, dialect) {
-				sawDialectMismatch = true
-				out.RejectedDeployments = append(out.RejectedDeployments, ExplainRejectedDeployment{
-					DeploymentID: dep.ID,
-					Stage:        "HARD_COMPLIANCE_FILTER",
-					RuleCode:     "DIALECT_MISMATCH",
-					Detail:       fmt.Sprintf("Deployment uses native dialect %q instead of %q.", dep.NativeDialect, dialect),
-				})
-				continue
+				if translationPolicy == TranslationStrictBijective {
+					item.dialectTranslated = true
+				} else {
+					sawDialectMismatch = true
+					out.RejectedDeployments = append(out.RejectedDeployments, ExplainRejectedDeployment{
+						DeploymentID: dep.ID,
+						Stage:        "HARD_COMPLIANCE_FILTER",
+						RuleCode:     "DIALECT_MISMATCH",
+						Detail:       fmt.Sprintf("Deployment uses native dialect %q instead of %q.", dep.NativeDialect, dialect),
+					})
+					continue
+				}
 			}
 		}
 		if req.NativePathAllowed != nil && !req.NativePathAllowed(adp) {
@@ -607,6 +702,53 @@ func (r *Resolver) evaluate(req ResolveRequest) ExplainResult {
 		return out
 	}
 
+	// DOM-04 Part 2 conditional rules (TP-IMP-0069, FEAT-027): evaluated
+	// post-Steps 1..5 over pruned survivors only. First match restricts
+	// the survivor set; rules can never resurrect pruned targets.
+	if dyn != nil && len(dyn.Conditional) > 0 {
+		restricted, matchedIdx, excluded, cerr := applyConditionalRules(
+			survivors, dyn.Conditional,
+			conditionalContext(req, out.RouteSlug, reqRegion, estIn, estOut),
+		)
+		if cerr != nil {
+			out.Rejection = &RejectionError{
+				HTTPStatus: http.StatusUnprocessableEntity,
+				Code:       "invalid_routing_expression",
+				ErrorType:  "invalid_request_error",
+				Message:    "Conditional route rule is invalid; failing closed.",
+				Retryable:  false,
+			}
+			return out
+		}
+		if matchedIdx >= 0 {
+			idx := matchedIdx
+			out.ConditionalRuleIndex = &idx
+			for _, item := range excluded {
+				out.RejectedDeployments = append(out.RejectedDeployments, ExplainRejectedDeployment{
+					DeploymentID: item.deploymentID,
+					Stage:        "CONDITIONAL_ROUTE_FILTER",
+					RuleCode:     "CONDITIONAL_RULE_EXCLUDED",
+					Detail:       fmt.Sprintf("Excluded by conditional rule %d.", matchedIdx),
+				})
+			}
+			survivors = restricted
+			if len(survivors) == 0 {
+				out.Rejection = &RejectionError{
+					HTTPStatus: http.StatusServiceUnavailable,
+					Code:       "no_compliant_deployment_available",
+					ErrorType:  "api_error",
+					Message:    fmt.Sprintf("Conditional rule %d matched but no listed deployment is compliant for %q.", matchedIdx, out.RouteSlug),
+					Retryable:  true,
+				}
+				return out
+			}
+		}
+	}
+	survivorIDs := make(map[string]struct{}, len(survivors))
+	for _, item := range survivors {
+		survivorIDs[item.deploymentID] = struct{}{}
+	}
+
 	// Step 5: Strategy Ranking. DOM-04 Part 1 dispatch (TP-IMP-0068):
 	// hybrid bursting and prefix affinity own their strategies; configured
 	// scoring weights activate multi-objective ranking over any base
@@ -634,6 +776,25 @@ func (r *Resolver) evaluate(req ResolveRequest) ExplainResult {
 		ordered = r.rankCandidates(routeKey, strategy, survivors, req.WeightedSeed, req.DryRun)
 	}
 
+	// DOM-04 Part 2 Step-6 overlays (TP-IMP-0069): ROUTING_STRATEGY
+	// plugin re-rank (FAIL_OPEN_TO_CORE_SCORER), then sticky canary
+	// partition. Both are pure functions of the request, so Live and
+	// Explain select identically (AC-028-01, AC-029-01).
+	if dyn != nil && dyn.Plugin != nil {
+		var fbReason string
+		ordered, fbReason = r.applyRoutingPlugin(req, dyn.Plugin, req.RoutingScorer, ordered, affinityDigest)
+		out.RoutingPluginFallback = fbReason
+	}
+	if dyn != nil && dyn.Canary != nil {
+		seed := req.CanarySeed
+		if seed == "" {
+			seed = reqID
+		}
+		bucket := canaryBucketBPS(req.OrgID, req.ProjectID, out.RouteSlug, seed)
+		out.CanaryBucketBPS = bucket
+		ordered, out.CanaryActive = applyCanaryPartition(ordered, dyn.Canary, bucket)
+	}
+
 	// Step 6: Bound execution candidates to 1 + max_failover_hops.
 	limit := 1 + maxHops
 	if limit < 1 {
@@ -649,6 +810,32 @@ func (r *Resolver) evaluate(req ResolveRequest) ExplainResult {
 			})
 		}
 		ordered = ordered[:limit]
+	}
+
+	// DOM-04 Part 2 provenance over the bounded selection: tiered
+	// capability warnings (DEF-050), translated cross-dialect targets
+	// (FEAT-031), and the shadow plan (FEAT-027). Read-only in both
+	// Live and Explain paths.
+	out.CapabilityWarnings = buildCapabilityWarnings(ordered, out.RequiredCapabilities)
+	warningByDeployment := make(map[string][]string, len(out.CapabilityWarnings))
+	for _, w := range out.CapabilityWarnings {
+		warningByDeployment[w.DeploymentID] = w.MissingCapabilities
+	}
+	for _, item := range ordered {
+		if item.dialectTranslated {
+			out.TranslatedDeployments = append(out.TranslatedDeployments, item.deploymentID)
+		}
+	}
+	if dyn != nil && dyn.Shadow != nil {
+		out.Shadow = r.planShadow(req, dyn.Shadow, survivorIDs, routeKey)
+		if out.Shadow != nil {
+			for _, item := range survivors {
+				if item.deploymentID == out.Shadow.DeploymentID {
+					out.Shadow.EstimatedCostMicros = item.estCostNano / 1000
+					break
+				}
+			}
+		}
 	}
 
 	out.SelectedTargets = make([]*RankedTarget, len(ordered))
@@ -690,6 +877,8 @@ func (r *Resolver) evaluate(req ResolveRequest) ExplainResult {
 			TPOTMsPerToken:      tpotMs,
 			HasTTFT:             hasTTFT,
 			HasTPOT:             hasTPOT,
+			DialectTranslated:   item.dialectTranslated,
+			Shadow:              out.Shadow,
 		}
 		out.SelectedCandidatesOrdered[i] = ExplainSelectedCandidate{
 			Rank:                i + 1,
@@ -706,6 +895,8 @@ func (r *Resolver) evaluate(req ResolveRequest) ExplainResult {
 			Score:               item.score,
 			TTFTEWMAms:          ttftMs,
 			TPOTEWMAMsPerTok:    tpotMs,
+			DialectTranslated:   item.dialectTranslated,
+			CapabilityWarnings:  warningByDeployment[item.deploymentID],
 		}
 	}
 	return out

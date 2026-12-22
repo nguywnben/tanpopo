@@ -135,6 +135,12 @@ SANCTIONED_ADMIN_OPS = {
     ("GET", "/admin/v1/conversations"),
     ("GET", "/admin/v1/conversations/{threadId}"),
     ("DELETE", "/admin/v1/conversations/{threadId}"),
+    # TP-IMP-0069 canary actions (Tech Lead ruling 01a29eac-5422-72a1-
+    # afb6-478d7eec2e2d on PAND-107): POST /admin/v1/routes/{routeId}
+    # with :promote-canary / :abort-canary colon actions required by
+    # FEAT-027 (BR-027-02), absent from the frozen admin target.
+    # Exact registered op only.
+    ("POST", "/admin/v1/routes/{routeId}"),
 }
 # TP-IMP-0066 sanctioned dataplane operations (Tech Lead ruling, PAND-104):
 # the ratified TP-IMP-0066 spec normatively requires these three

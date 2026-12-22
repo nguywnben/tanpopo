@@ -6,12 +6,15 @@ package http
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -36,6 +39,13 @@ type preAdmissionDecision struct {
 	// prefixTexts carries bounded affinity prefix material (system,
 	// tools, leading turns) extracted in-RAM at admission (TP-IMP-0068).
 	prefixTexts []string
+	// DOM-04 Part 2 enrichment (TP-IMP-0069): conditional-rule inputs
+	// and the shadow mutating fence, extracted in-RAM at admission.
+	requestTags map[string]string
+	hasTools    bool
+	stateful    bool
+	mutating    bool
+	stream      bool
 }
 
 type admissionLease struct {
@@ -156,6 +166,7 @@ func (s *Server) evaluatePreAdmissionPolicy(
 	}
 
 	_, _, _, completionCount := estimateIngressTokensAndCountFromJSON(rawBody)
+	reqTags, hasTools, stateful, stream := extractDynamicRoutingInputs(r, rawBody)
 	return &preAdmissionDecision{
 		snap:            snap,
 		effPolicy:       eff,
@@ -165,7 +176,77 @@ func (s *Server) evaluatePreAdmissionPolicy(
 		completionCount: completionCount,
 		reqRegion:       reqRegion,
 		prefixTexts:     extractAffinityPrefixTexts(rawBody),
+		requestTags:     reqTags,
+		hasTools:        hasTools,
+		stateful:        stateful,
+		// Conservative shadow fence (AC-027-04): any tool-carrying or
+		// stateful request is treated as mutating and never mirrored.
+		mutating: hasTools || stateful,
+		stream:   stream,
 	}, true
+}
+
+// truncateRunes caps s at maxRunes runes without splitting a
+// multi-byte character (header tag values).
+func truncateRunes(s string, maxRunes int) string {
+	if len(s) <= maxRunes {
+		return s
+	}
+	runes := []rune(s)
+	if len(runes) <= maxRunes {
+		return s
+	}
+	return string(runes[:maxRunes])
+}
+
+// extractDynamicRoutingInputs pulls bounded RouteRule.When inputs
+// (TP-IMP-0069): x-tanpopo-* header tags (capped), tools presence,
+// Responses-API statefulness (previous_response_id), and stream flag.
+// Fail-soft like affinity extraction: malformed bodies degrade to
+// absent attributes, and conditional rules simply do not match.
+func extractDynamicRoutingInputs(r *http.Request, raw []byte) (tags map[string]string, hasTools, stateful, stream bool) {
+	if r != nil {
+		// Deterministic cap: sort candidate header names before
+		// applying the 32-entry bound (map iteration is randomized).
+		names := make([]string, 0, len(r.Header))
+		for name := range r.Header {
+			if lower := strings.ToLower(name); strings.HasPrefix(lower, "x-tanpopo-") {
+				names = append(names, lower)
+			}
+		}
+		sort.Strings(names)
+		for _, lower := range names {
+			values := r.Header.Values(lower)
+			if len(values) == 0 {
+				continue
+			}
+			if tags == nil {
+				tags = make(map[string]string)
+			}
+			if len(tags) >= 32 {
+				break
+			}
+			tags[lower] = truncateRunes(strings.TrimSpace(values[0]), 256)
+		}
+	}
+	if len(raw) == 0 {
+		return tags, false, false, false
+	}
+	var doc struct {
+		Tools              json.RawMessage `json:"tools"`
+		Stream             bool            `json:"stream"`
+		PreviousResponseID string          `json:"previous_response_id"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return tags, false, false, false
+	}
+	if len(doc.Tools) > 0 && string(doc.Tools) != "null" {
+		var arr []json.RawMessage
+		if err := json.Unmarshal(doc.Tools, &arr); err == nil && len(arr) > 0 {
+			hasTools = true
+		}
+	}
+	return tags, hasTools, strings.TrimSpace(doc.PreviousResponseID) != "", doc.Stream
 }
 
 func (s *Server) acquirePreIdempotencyRPM(
@@ -352,7 +433,21 @@ func (s *Server) resolveTargetsWithPolicy(
 	}
 
 	requireTested := match.Config != nil && match.Config.RequireTestedCaps
-	candidates, rej := s.routeResolver.Resolve(resolver.ResolveRequest{
+	// DOM-04 Part 2 (TP-IMP-0069): single evaluation carries the
+	// shadow plan on the selected targets for the failover layer.
+	// CanarySeed is minted server-side per request (SA M-1): the
+	// client-honored RequestID must never seed the canary bucket, or
+	// header grinding selects the canary side deterministically.
+	var canarySeed [16]byte
+	seedText := ""
+	if _, serr := rand.Read(canarySeed[:]); serr == nil {
+		seedText = hex.EncodeToString(canarySeed[:])
+	} else {
+		// crypto/rand exhaustion is effectively unreachable; degrade
+		// to time-nanos so the seed is never a grindable constant.
+		seedText = fmt.Sprintf("%d", time.Now().UnixNano())
+	}
+	candidates, rej, _ := s.routeResolver.ResolveWithExplain(resolver.ResolveRequest{
 		RequestID:            reqID,
 		Snapshot:             snap,
 		OrgID:                match.Key.OrgID,
@@ -367,6 +462,13 @@ func (s *Server) resolveTargetsWithPolicy(
 		RequireTestedCaps:    requireTested,
 		Breaker:              s.breaker,
 		PrefixTexts:          pre.prefixTexts,
+		Context:              ctx,
+		CanarySeed:           seedText,
+		RequestTags:          pre.requestTags,
+		HasTools:             pre.hasTools,
+		Stateful:             pre.stateful,
+		Mutating:             pre.mutating,
+		Stream:               pre.stream,
 	})
 	if rej != nil {
 		writeCanonicalError(w, reqID, rej.HTTPStatus, rej.Code, rej.ErrorType, rej.Message, rej.Retryable)

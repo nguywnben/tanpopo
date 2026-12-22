@@ -107,6 +107,12 @@ export function RoutingPage({
   const [burstTTFTMs, setBurstTTFTMs] = useState(0);
   const [burstHysteresis, setBurstHysteresis] = useState('0.625');
   const [burstBudgetMicros, setBurstBudgetMicros] = useState(0);
+  const [translationPolicy, setTranslationPolicy] = useState('');
+  const [canaryEnabled, setCanaryEnabled] = useState(false);
+  const [canaryWeightBPS, setCanaryWeightBPS] = useState(500);
+  const [canaryDep, setCanaryDep] = useState('');
+  const [shadowDep, setShadowDep] = useState('');
+  const [shadowBudgetMicros, setShadowBudgetMicros] = useState(0);
   const [selectedDep, setSelectedDep] = useState('');
   const [routeFormError, setRouteFormError] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<Route | null>(null);
@@ -255,6 +261,12 @@ export function RoutingPage({
     setBurstTTFTMs(0);
     setBurstHysteresis('0.625');
     setBurstBudgetMicros(0);
+    setTranslationPolicy('');
+    setCanaryEnabled(false);
+    setCanaryWeightBPS(500);
+    setCanaryDep('');
+    setShadowDep('');
+    setShadowBudgetMicros(0);
     setRouteDrawerOpen(true);
   }
 
@@ -277,6 +289,12 @@ export function RoutingPage({
     setBurstTTFTMs(route.burst_policy?.burst_ttft_threshold_ms ?? 0);
     setBurstHysteresis(route.burst_policy?.exit_hysteresis_ratio != null ? String(route.burst_policy.exit_hysteresis_ratio) : '0.625');
     setBurstBudgetMicros(route.burst_policy?.burst_budget_micros ?? 0);
+    setTranslationPolicy(route.translation_policy ?? '');
+    setCanaryEnabled(Boolean(route.canary_config?.deployment_ids?.length));
+    setCanaryWeightBPS(route.canary_config?.weight_bps ?? 500);
+    setCanaryDep(route.canary_config?.deployment_ids?.[0] ?? '');
+    setShadowDep(route.shadow_config?.deployment_id ?? '');
+    setShadowBudgetMicros(route.shadow_config?.budget_cap_micros ?? 0);
     setSelectedDep('');
     setRouteFormError('');
     setRouteDrawerOpen(true);
@@ -322,6 +340,18 @@ export function RoutingPage({
         burst_budget_micros: burstBudgetMicros,
       };
     }
+    if (translationPolicy) {
+      payload.translation_policy = translationPolicy as components['schemas']['RouteUpsertRequest']['translation_policy'];
+    }
+    if (canaryEnabled && canaryDep) {
+      payload.canary_config = {
+        weight_bps: Math.round(canaryWeightBPS),
+        deployment_ids: [canaryDep],
+      };
+    }
+    if (shadowDep && shadowBudgetMicros > 0) {
+      payload.shadow_config = {deployment_id: shadowDep, budget_cap_micros: shadowBudgetMicros};
+    }
     return payload;
   }
 
@@ -342,6 +372,8 @@ export function RoutingPage({
 
   async function saveRoute() {
     if (!canManage || !slug.trim() || targets.length === 0 || (isWeighted(strategy) && totalWeight !== 100) || routeHasInvalidRegion || scoringInvalid) return;
+    if (shadowDep && shadowBudgetMicros <= 0) { setRouteFormError(t('routing.errShadowBudget')); return; }
+    if (canaryEnabled && (canaryWeightBPS < 0 || canaryWeightBPS > 10000)) { setRouteFormError(t('routing.errCanaryWeight')); return; }
     setBusy(true);
     setRouteFormError('');
     setError('');
@@ -674,8 +706,25 @@ export function RoutingPage({
                   {label: t('routing.rejectedDeployments'), value: formatNumber(explainResult.rejected_deployments.length), mono: true},
                   ...(explainResult.affinity_key ? [{label: t('routing.explainAffinityKey'), value: explainResult.affinity_key, mono: true}] : []),
                   ...(explainResult.burst_active ? [{label: t('routing.explainBurstActive'), value: t('common.yes'), mono: true}] : []),
+                  ...(explainResult.conditional_rule_index != null ? [{label: t('routing.explainConditionalRule'), value: formatNumber(explainResult.conditional_rule_index + 1), mono: true}] : []),
+                  ...(explainResult.canary_active ? [{label: t('routing.explainCanaryActive'), value: t('common.yes'), mono: true}] : []),
+                  ...(explainResult.shadow ? [{label: t('routing.explainShadowState'), value: t(`routing.shadowState.${explainResult.shadow.state}`), mono: true}] : []),
+                  ...(explainResult.shadow ? [{label: t('routing.explainShadowBudget'), value: `${formatNumber(explainResult.shadow.budget_spent_micros ?? 0)} / ${formatNumber(explainResult.shadow.budget_cap_micros ?? 0)}`, mono: true}] : []),
+                  ...(explainResult.translated_deployments?.length ? [{label: t('routing.explainTranslated'), value: explainResult.translated_deployments.join(', '), mono: true}] : []),
                 ]}
               />
+              {explainResult.capability_warnings?.length ? (
+                <Banner tone="warn">
+                  <div className="tp-stack-sm">
+                    <span style={{fontWeight: 600}}>{t('routing.capabilityWarningsTitle')}</span>
+                    {explainResult.capability_warnings.map(warning => (
+                      <span key={warning.deployment_id} className="mono">
+                        {t('routing.capabilityWarning', {deployment: warning.deployment_id, caps: (warning.missing_capabilities ?? []).join(', ')})}
+                      </span>
+                    ))}
+                  </div>
+                </Banner>
+              ) : null}
               <CodeBlock title={t('routing.detailedExplainOutput')} code={JSON.stringify(explainResult, null, 2)} />
             </div>
           ) : null}
@@ -982,6 +1031,58 @@ export function RoutingPage({
             <p className="tp-muted">{t('routing.burstHint')}</p>
           </div>
         ) : null}
+
+        <div className="tp-stack-sm">
+          <h3>{t('routing.dynamicSection')}</h3>
+          <SelectField
+            label={t('routing.translationPolicy')}
+            value={translationPolicy}
+            disabled={busy}
+            onChange={setTranslationPolicy}
+            options={[
+              {value: '', label: t('routing.translationDefault')},
+              {value: 'STRICT', label: t('routing.translationStrict')},
+              {value: 'STRICT_BIJECTIVE', label: t('routing.translationStrictBijective')},
+            ]}
+          />
+          <CheckboxField
+            label={t('routing.canaryEnabled')}
+            checked={canaryEnabled}
+            disabled={busy}
+            onChange={setCanaryEnabled}
+          />
+          {canaryEnabled ? (
+            <div className="tp-grid-2">
+              <TextField label={t('routing.canaryWeightBPS')} type="number" min={0} max={10000} step={1} value={canaryWeightBPS} disabled={busy} onChange={event => setCanaryWeightBPS(Math.round(Number(event.target.value) || 0))} />
+              <SelectField
+                label={t('routing.canaryDeployment')}
+                value={canaryDep}
+                disabled={busy}
+                onChange={setCanaryDep}
+                options={[
+                  {value: '', label: t('routing.selectDeployment')},
+                  ...targets.map(tg => ({value: tg.deployment_id, label: deploymentById.get(tg.deployment_id) ? formatDeploymentLabel(deploymentById.get(tg.deployment_id)!) : tg.deployment_id})),
+                ]}
+              />
+            </div>
+          ) : null}
+          <div className="tp-grid-2">
+            <SelectField
+              label={t('routing.shadowDeployment')}
+              value={shadowDep}
+              disabled={busy}
+              onChange={setShadowDep}
+              options={[
+                {value: '', label: t('routing.shadowOff')},
+                ...targets.map(tg => ({value: tg.deployment_id, label: deploymentById.get(tg.deployment_id) ? formatDeploymentLabel(deploymentById.get(tg.deployment_id)!) : tg.deployment_id})),
+              ]}
+            />
+            <TextField label={t('routing.shadowBudgetMicros')} type="number" min={0} step={1} value={shadowBudgetMicros} disabled={busy || !shadowDep} onChange={event => setShadowBudgetMicros(Math.round(Number(event.target.value) || 0))} />
+          </div>
+          {shadowDep && shadowBudgetMicros <= 0 ? <Banner tone="danger">{t('routing.errShadowBudget')}</Banner> : null}
+          {canaryEnabled && (canaryWeightBPS < 0 || canaryWeightBPS > 10000) ? <Banner tone="danger">{t('routing.errCanaryWeight')}</Banner> : null}
+          <p className="tp-muted">{t('routing.dynamicHint')}</p>
+        </div>
 
         <div className="tp-inline-form">
           <div className="tp-inline-form-field">
