@@ -435,7 +435,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer admLease.Release()
 
 	// Step 4: Resolve policy-compliant target deployments via 6-step route resolver (CT-08, CT-13, SM-04).
-	candidates, ok := h.resolveNativeTargetsWithPolicy(r.Context(), w, reqID, snap, match, eff, reqRegion, dialect, upstreamPath, rawHints.Model, nil, estBaseIn, estMaxOut)
+	candidates, ok := h.resolveNativeTargetsWithPolicy(r.Context(), w, reqID, snap, match, eff, reqRegion, dialect, upstreamPath, rawHints.Model, nil, estBaseIn, estMaxOut, extractNativeAffinityPrefixTexts(rawBody))
 	if !ok {
 		return
 	}
@@ -537,7 +537,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if (insp.TargetModel != "" && insp.TargetModel != rawHints.Model) || len(reqCaps) > 0 {
-			newCandidates, ok := h.resolveNativeTargetsWithPolicy(r.Context(), w, reqID, snap, match, eff, reqRegion, dialect, upstreamPath, effectiveModel, reqCaps, estBaseIn, estMaxOut)
+			newCandidates, ok := h.resolveNativeTargetsWithPolicy(r.Context(), w, reqID, snap, match, eff, reqRegion, dialect, upstreamPath, effectiveModel, reqCaps, estBaseIn, estMaxOut, extractNativeAffinityPrefixTexts(rawBody))
 			if !ok {
 				return
 			}
@@ -699,11 +699,19 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			releaseInitial = nil
 			initialRT = nil
 		}
+		// DOM-04 Part 1 (TP-IMP-0068): in-flight tracking + affinity key ctx.
+		attemptCtx := hopSpanCtx
+		if cand != nil && cand.AffinityKey != "" {
+			attemptCtx = context.WithValue(attemptCtx, nativeAffinityKeyContextKey{}, cand.AffinityKey)
+		}
+		if h.routeResolver != nil && targetID != "" {
+			h.routeResolver.IncInflight(targetID)
+		}
 		res := h.executeNativeHop(
 			w,
 			r,
 			streamCtx,
-			hopSpanCtx,
+			attemptCtx,
 			reqID,
 			tp,
 			dialect,
@@ -732,6 +740,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if res.HTTPStatus >= 500 || res.HTTPStatus == 0 {
 				hopErr = fmt.Errorf("route attempt ended with status %d", res.HTTPStatus)
 			}
+		}
+		if h.routeResolver != nil && targetID != "" {
+			h.routeResolver.DecInflight(targetID)
 		}
 		endHopStage(st, targetID, hopErr)
 		return res
@@ -963,6 +974,13 @@ func (h *Handler) executeNativeHop(
 		}
 	}
 	stripInjectedCredentialHeaders(safeHeaders, credInjections)
+	// DOM-04 Part 1 (TP-IMP-0068): resolver affinity digest upstream when
+	// the adapter did not declare the broker prefix-hash placeholder.
+	if ak := nativeAffinityKeyFromContext(hopCtx); ak != "" {
+		if _, present := safeHeaders[broker.PrefixAffinityHeader]; !present {
+			safeHeaders[broker.PrefixAffinityHeader] = ak
+		}
+	}
 	timeoutOverride := h.firstByteTimeout
 	if target.Deployment.FirstByteTimeoutMs > 0 {
 		timeoutOverride = time.Duration(target.Deployment.FirstByteTimeoutMs) * time.Millisecond
@@ -1209,8 +1227,11 @@ func (h *Handler) executeStreamingNativeAttempt(
 	}
 
 	acc := NewSSEUsageAccumulator(rt, reqID, rawReqBody)
+	var firstTokenLatency time.Duration
 	onStreamStarted := func() {
 		ttft := time.Since(egressStart)
+		firstTokenLatency = ttft
+		h.recordNativeRoutingTTFT(target, ttft)
 		reqTel.setTTFTMs(ttft.Milliseconds())
 		if h.telemetry != nil && h.telemetry.Metrics != nil {
 			h.telemetry.Metrics.RecordUpstreamCall(adpID, model, region, upStream.StatusCode, "ttft", ttft)
@@ -1284,6 +1305,7 @@ func (h *Handler) executeStreamingNativeAttempt(
 		finalUsage = settledUsage
 	}
 	if pumpRes.streamStarted {
+		h.recordNativeRoutingTPOT(target, totalDur, firstTokenLatency, finalUsage.OutputTokens, clientCtx.Err() != nil)
 		w.Header().Set("X-Tanpopo-Usage-Accuracy", formatUsageAccuracyHeader(finalUsage.Accuracy))
 	}
 	h.reconcileAdmissionUsage(admLease, &finalUsage)
@@ -3137,6 +3159,150 @@ func (h *Handler) reconcileAdmissionUsage(adm *nativeAdmissionLease, usage *port
 	_ = h.rateLimiter.ReconcileTokens(context.Background(), adm.scope, adm.estTokens, actual, adm.limits)
 }
 
+type nativeAffinityKeyContextKey struct{}
+
+func nativeAffinityKeyFromContext(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	if v, ok := ctx.Value(nativeAffinityKeyContextKey{}).(string); ok {
+		return v
+	}
+	return ""
+}
+
+func (h *Handler) recordNativeRoutingTTFT(target *snapshot.ResolvedTarget, ttft time.Duration) {
+	if h == nil || h.routeResolver == nil || target == nil || target.Deployment == nil {
+		return
+	}
+	h.routeResolver.RecordTTFTSample(target.Deployment.ID, ttft)
+}
+
+func (h *Handler) recordNativeRoutingTPOT(target *snapshot.ResolvedTarget, total, ttft time.Duration, outputTokens int64, clientAborted bool) {
+	if h == nil || h.routeResolver == nil || target == nil || target.Deployment == nil {
+		return
+	}
+	h.routeResolver.RecordTPOTSample(target.Deployment.ID, total, ttft, outputTokens, clientAborted)
+}
+
+// extractNativeAffinityPrefixTexts pulls bounded prefix material from raw
+// vendor-dialect JSON (OpenAI/Anthropic messages, Gemini contents) for
+// SipHash affinity (TP-IMP-0068). Fail-soft; texts stay in RAM only.
+func extractNativeAffinityPrefixTexts(raw []byte) []string {
+	if len(raw) == 0 {
+		return nil
+	}
+	var doc struct {
+		System   json.RawMessage `json:"system"`
+		Messages []struct {
+			Role    string          `json:"role"`
+			Content json.RawMessage `json:"content"`
+		} `json:"messages"`
+		Contents []struct {
+			Role  string `json:"role"`
+			Parts []struct {
+				Text string `json:"text"`
+			} `json:"parts"`
+		} `json:"contents"`
+		Tools []struct {
+			Name        string `json:"name"`
+			Description string `json:"description"`
+			Function    *struct {
+				Name        string `json:"name"`
+				Description string `json:"description"`
+			} `json:"function"`
+		} `json:"tools"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return nil
+	}
+	var out []string
+	appendText := func(rawMsg json.RawMessage) {
+		if t := nativeContentRawToText(rawMsg); t != "" {
+			out = append(out, t)
+		}
+	}
+	appendText(doc.System)
+	for _, m := range doc.Messages {
+		role := strings.ToLower(strings.TrimSpace(m.Role))
+		if role == "system" || role == "developer" {
+			appendText(m.Content)
+		}
+	}
+	for _, c := range doc.Contents {
+		var sb strings.Builder
+		for _, part := range c.Parts {
+			if part.Text != "" {
+				if sb.Len() > 0 {
+					sb.WriteString("\n")
+				}
+				sb.WriteString(part.Text)
+			}
+		}
+		if sb.Len() > 0 {
+			out = append(out, sb.String())
+		}
+	}
+	for _, tool := range doc.Tools {
+		name, desc := tool.Name, tool.Description
+		if tool.Function != nil {
+			name, desc = tool.Function.Name, tool.Function.Description
+		}
+		if name != "" {
+			out = append(out, "tool:"+name+":"+desc)
+		}
+		if len(out) >= 24 {
+			break
+		}
+	}
+	turns := 0
+	for _, m := range doc.Messages {
+		role := strings.ToLower(strings.TrimSpace(m.Role))
+		if role == "system" || role == "developer" || role == "tool" {
+			continue
+		}
+		appendText(m.Content)
+		turns++
+		if turns >= 8 {
+			break
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func nativeContentRawToText(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var single string
+	if err := json.Unmarshal(raw, &single); err == nil {
+		return single
+	}
+	var parts []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}
+	if err := json.Unmarshal(raw, &parts); err != nil {
+		return ""
+	}
+	var sb strings.Builder
+	for _, part := range parts {
+		switch part.Type {
+		case "text", "input_text", "output_text", "":
+			if part.Text != "" {
+				if sb.Len() > 0 {
+					sb.WriteString("\n")
+				}
+				sb.WriteString(part.Text)
+			}
+		}
+	}
+	return sb.String()
+}
+
 func (h *Handler) resolveNativeTargetsWithPolicy(
 	ctx context.Context,
 	w http.ResponseWriter,
@@ -3151,6 +3317,7 @@ func (h *Handler) resolveNativeTargetsWithPolicy(
 	requiredCaps []string,
 	estBaseIn int64,
 	estMaxOut int64,
+	prefixTexts []string,
 ) ([]*resolver.RankedTarget, bool) {
 	requireTested := match.Config != nil && match.Config.RequireTestedCaps
 	candidates, rej := h.routeResolver.Resolve(resolver.ResolveRequest{
@@ -3168,6 +3335,7 @@ func (h *Handler) resolveNativeTargetsWithPolicy(
 		MaxOutputTokens:      estMaxOut,
 		RequireTestedCaps:    requireTested,
 		Breaker:              h.breaker,
+		PrefixTexts:          prefixTexts,
 		NativePathAllowed: func(adp *snapshot.ProviderAdapterView) bool {
 			return h.adapterAllowsNativePath(adp, upstreamPath)
 		},

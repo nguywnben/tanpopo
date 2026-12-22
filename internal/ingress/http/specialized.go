@@ -650,6 +650,7 @@ func (s *Server) executeStreamingSpecializedAttempt(
 		tel := s.telemetry
 		onChunkRelayed = func(relayDuration time.Duration) { tel.Metrics.RecordSSEChunkRelay(extTier, relayDuration) }
 	}
+	var firstTokenLatency time.Duration
 	pumpRes, pumpErr := sse.Pump(eCtx, sse.PumpConfig{
 		RequestID:           reqID,
 		Upstream:            upStream.Body,
@@ -667,6 +668,8 @@ func (s *Server) executeStreamingSpecializedAttempt(
 				idemClaim.MarkDispatched()
 			}
 			ttft := time.Since(egressStart)
+			firstTokenLatency = ttft
+			s.recordRoutingTTFT(target, ttft)
 			reqTel.setTTFTMs(ttft.Milliseconds())
 			if s.telemetry != nil && s.telemetry.Metrics != nil {
 				s.telemetry.Metrics.RecordUpstreamCall(adpID, modelSlug, region, upStream.StatusCode, "ttft", ttft)
@@ -695,6 +698,9 @@ func (s *Server) executeStreamingSpecializedAttempt(
 			acc = formatUsageAccuracyHeader(observedUsage.Accuracy)
 		}
 		w.Header().Set("X-Tanpopo-Usage-Accuracy", acc)
+	}
+	if pumpRes.StreamStarted && observedUsage != nil {
+		s.recordRoutingTPOT(target, totalDur, firstTokenLatency, observedUsage.OutputTokens, clientCtx.Err() != nil)
 	}
 	if observedUsage != nil {
 		s.reconcileAdmissionUsage(admLease, observedUsage)

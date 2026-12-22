@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/nguywnben/tanpopo/internal/config/snapshot"
 	"github.com/nguywnben/tanpopo/internal/extension/port"
@@ -32,6 +33,9 @@ type preAdmissionDecision struct {
 	estMaxOut       int64
 	completionCount int64
 	reqRegion       string
+	// prefixTexts carries bounded affinity prefix material (system,
+	// tools, leading turns) extracted in-RAM at admission (TP-IMP-0068).
+	prefixTexts []string
 }
 
 type admissionLease struct {
@@ -160,6 +164,7 @@ func (s *Server) evaluatePreAdmissionPolicy(
 		estMaxOut:       estMaxOut,
 		completionCount: completionCount,
 		reqRegion:       reqRegion,
+		prefixTexts:     extractAffinityPrefixTexts(rawBody),
 	}, true
 }
 
@@ -361,6 +366,7 @@ func (s *Server) resolveTargetsWithPolicy(
 		MaxOutputTokens:      pre.estMaxOut,
 		RequireTestedCaps:    requireTested,
 		Breaker:              s.breaker,
+		PrefixTexts:          pre.prefixTexts,
 	})
 	if rej != nil {
 		writeCanonicalError(w, reqID, rej.HTTPStatus, rej.Code, rej.ErrorType, rej.Message, rej.Retryable)
@@ -377,6 +383,123 @@ func (s *Server) resolveTargetsWithPolicy(
 		telemetryFromContext(ctx).recordValidatedModel(modelSlug)
 	}
 	return candidates, true
+}
+
+// extractAffinityPrefixTexts pulls bounded prefix material (system texts,
+// tool signatures, leading turns) from the raw client JSON for SipHash
+// affinity selection (TP-IMP-0068, BR-025-01). Extraction is fail-soft:
+// malformed bodies yield nil and affinity simply does not engage. Texts
+// never leave process memory.
+func extractAffinityPrefixTexts(raw []byte) []string {
+	if len(raw) == 0 {
+		return nil
+	}
+	var doc struct {
+		System   json.RawMessage `json:"system"`
+		Messages []struct {
+			Role    string          `json:"role"`
+			Content json.RawMessage `json:"content"`
+		} `json:"messages"`
+		Tools []struct {
+			Name        string `json:"name"`
+			Description string `json:"description"`
+			Function    *struct {
+				Name        string `json:"name"`
+				Description string `json:"description"`
+			} `json:"function"`
+		} `json:"tools"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return nil
+	}
+	var out []string
+	appendText := func(rawMsg json.RawMessage) {
+		if t := contentRawToText(rawMsg); t != "" {
+			out = append(out, t)
+		}
+	}
+	appendText(doc.System)
+	for _, m := range doc.Messages {
+		role := strings.ToLower(strings.TrimSpace(m.Role))
+		if role == "system" || role == "developer" {
+			appendText(m.Content)
+		}
+	}
+	for _, tool := range doc.Tools {
+		name, desc := tool.Name, tool.Description
+		if tool.Function != nil {
+			name, desc = tool.Function.Name, tool.Function.Description
+		}
+		if name != "" {
+			out = append(out, "tool:"+name+":"+desc)
+		}
+		if len(out) >= 24 {
+			break
+		}
+	}
+	turns := 0
+	for _, m := range doc.Messages {
+		role := strings.ToLower(strings.TrimSpace(m.Role))
+		if role == "system" || role == "developer" || role == "tool" {
+			continue
+		}
+		appendText(m.Content)
+		turns++
+		if turns >= 8 {
+			break
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func contentRawToText(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var single string
+	if err := json.Unmarshal(raw, &single); err == nil {
+		return single
+	}
+	var parts []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}
+	if err := json.Unmarshal(raw, &parts); err != nil {
+		return ""
+	}
+	var sb strings.Builder
+	for _, part := range parts {
+		switch part.Type {
+		case "text", "input_text", "output_text", "":
+			if part.Text != "" {
+				if sb.Len() > 0 {
+					sb.WriteString("\n")
+				}
+				sb.WriteString(part.Text)
+			}
+		}
+	}
+	return sb.String()
+}
+
+// recordRoutingTTFT/Timing feed the resolver TTFT/TPOT EWMA scoring trackers
+// (TP-IMP-0068, FEAT-026). Nil-safe; aborted/degenerate streams are dropped
+// inside the resolver guards.
+func (s *Server) recordRoutingTTFT(target *snapshot.ResolvedTarget, ttft time.Duration) {
+	if s == nil || s.routeResolver == nil || target == nil || target.Deployment == nil {
+		return
+	}
+	s.routeResolver.RecordTTFTSample(target.Deployment.ID, ttft)
+}
+
+func (s *Server) recordRoutingTPOT(target *snapshot.ResolvedTarget, total, ttft time.Duration, outputTokens int64, clientAborted bool) {
+	if s == nil || s.routeResolver == nil || target == nil || target.Deployment == nil {
+		return
+	}
+	s.routeResolver.RecordTPOTSample(target.Deployment.ID, total, ttft, outputTokens, clientAborted)
 }
 
 func estimateIngressTokensFromJSON(raw []byte) (estTotal, baseIn, maxOut int64) {
