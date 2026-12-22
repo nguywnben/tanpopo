@@ -567,6 +567,7 @@ func (s *Server) executeStreamingResponsesAttempt(
 		completedCapture = &responsesCompletedCapture{}
 		pumpCfgFrame = completedCapture.observe
 	}
+	var firstTokenLatency time.Duration
 	pumpRes, pumpErr := sse.Pump(eCtx, sse.PumpConfig{
 		RequestID:           reqID,
 		Upstream:            upStream.Body,
@@ -585,6 +586,8 @@ func (s *Server) executeStreamingResponsesAttempt(
 				idemClaim.MarkDispatched()
 			}
 			ttft := time.Since(egressStart)
+			firstTokenLatency = ttft
+			s.recordRoutingTTFT(target, ttft)
 			reqTel.setTTFTMs(ttft.Milliseconds())
 			if s.telemetry != nil && s.telemetry.Metrics != nil {
 				s.telemetry.Metrics.RecordUpstreamCall(adpID, requestedModel, region, upStream.StatusCode, "ttft", ttft)
@@ -614,6 +617,9 @@ func (s *Server) executeStreamingResponsesAttempt(
 			acc = formatUsageAccuracyHeader(observedUsage.Accuracy)
 		}
 		w.Header().Set("X-Tanpopo-Usage-Accuracy", acc)
+	}
+	if pumpRes.StreamStarted && observedUsage != nil {
+		s.recordRoutingTPOT(target, totalDur, firstTokenLatency, observedUsage.OutputTokens, clientCtx.Err() != nil)
 	}
 	if observedUsage != nil {
 		s.reconcileAdmissionUsage(admLease, observedUsage)

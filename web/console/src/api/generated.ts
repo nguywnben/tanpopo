@@ -2037,6 +2037,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/conversations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Project-DEK encrypted conversation thread metadata (TP-IMP-0067) */
+        get: operations["listAdminConversations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/conversations/{threadId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Project-DEK encrypted conversation thread metadata (TP-IMP-0067) */
+        get: operations["getAdminConversation"];
+        put?: never;
+        post?: never;
+        /** Crypto-shred Project-DEK encrypted conversation thread (TP-IMP-0067) */
+        delete: operations["deleteAdminConversation"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/kill-switches": {
         parameters: {
             query?: never;
@@ -2520,6 +2555,31 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AdminConversationThreadResource: {
+            id: string;
+            org_id: string;
+            project_id: string;
+            owner_vkey_id: string;
+            subject_pseudonym?: string;
+            /** Format: int64 */
+            head_turn_seq: number;
+            /** Format: int64 */
+            total_tokens: number;
+            /** @constant */
+            encrypted_at_rest: true;
+            /** Format: date-time */
+            expires_at: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        AdminConversationThreadListResponse: {
+            data: components["schemas"]["AdminConversationThreadResource"][];
+        };
+        AdminConversationDeleteAck: {
+            id: string;
+            /** @constant */
+            deleted: true;
+        };
         /**
          * @description Canonical 6-role RBAC set locked in CR-04.
          * @enum {string}
@@ -3528,17 +3588,50 @@ export interface components {
             slug: string;
             env_id: string;
             /** @enum {string} */
-            strategy: "PRIORITY_FAILOVER" | "WEIGHTED" | "WEIGHTED_ROUND_ROBIN" | "LOWEST_COST" | "LOWEST_LATENCY_EWMA";
+            strategy: "PRIORITY_FAILOVER" | "WEIGHTED" | "WEIGHTED_ROUND_ROBIN" | "LOWEST_COST" | "LOWEST_LATENCY_EWMA" | "PREFIX_AFFINITY_CONSISTENT_HASH" | "HYBRID_GPU_BURST";
             allowed_data_regions?: components["schemas"]["DataRegion"][];
             /** @default 3 */
             max_failover_hops: number;
             /** @default 60000 */
             request_timeout_ms: number;
+            affinity_config?: components["schemas"]["AffinityConfig"];
+            scoring_weights?: components["schemas"]["ScoringWeights"];
+            slo_targets?: components["schemas"]["SLOTargets"];
+            burst_policy?: components["schemas"]["BurstPolicy"];
             targets: {
                 deployment_id: string;
                 priority_order?: number;
                 weight?: number;
             }[];
+        };
+        AffinityConfig: {
+            /** @description Bounded-load factor c (default 1.25); out-of-range yields 422 invalid_bounded_load_factor. */
+            max_load_factor?: number;
+            virtual_nodes?: number;
+        };
+        ScoringWeights: {
+            ttft_weight_bps?: number;
+            tpot_weight_bps?: number;
+            cost_weight_bps?: number;
+            min_exploration_weight_pct?: number;
+            ewma_alpha_bps?: number;
+        };
+        SLOTargets: {
+            ttft_ms?: number;
+            tpot_ms?: number;
+        };
+        BurstPolicy: {
+            max_inflight_requests?: number;
+            max_queue_depth?: number;
+            burst_ttft_threshold_ms?: number;
+            /** @description Must be < 1.0; violations yield 422 invalid_burst_hysteresis. */
+            exit_hysteresis_ratio?: number;
+            /** @description CloudBurstBudgetEnvelope in micro-USD; zero halts bursting (429 burst_halted_budget_exhausted under saturation). */
+            burst_budget_micros?: number;
+        };
+        DeploymentSignalInput: {
+            inflight?: number;
+            queue_depth?: number;
         };
         RouteResource: components["schemas"]["RouteUpsertRequest"] & {
             id: string;
@@ -3557,15 +3650,42 @@ export interface components {
             estimated_input_tokens: number;
             /** @default 1024 */
             max_output_tokens: number;
+            /** @description Optional affinity prefix texts (system/tools/leading turns); hashed in-RAM only, never persisted or echoed. */
+            prefix_texts?: string[];
+            deployment_signals?: {
+                [key: string]: components["schemas"]["DeploymentSignalInput"];
+            };
         };
         RouteExplainResponse: {
             request_id: string;
             /** @constant */
             dry_run: true;
             route_slug: string;
+            strategy?: string;
+            max_failover_hops?: number;
             effective_policy: Record<string, never>;
             required_capabilities: string[];
-            selected_candidates_ordered: Record<string, never>[];
+            /** @description Opaque project-salted SipHash prefix digest for this request (empty without prefix texts). */
+            affinity_key?: string;
+            /** @description True when hybrid bursting ordered cloud candidates ahead of saturated local GPUs. */
+            burst_active?: boolean;
+            selected_candidates_ordered: {
+                rank?: number;
+                deployment_id?: string;
+                data_region?: string;
+                estimated_cost_micros?: number;
+                estimated_cost_nano_usd?: number;
+                priority_order?: number;
+                weight?: number;
+                ewma_latency_ms?: number;
+                reason?: string;
+                affinity_key?: string;
+                burst?: boolean;
+                /** @description Multi-objective score in [0,1]; lower is better. */
+                score?: number;
+                ttft_ewma_ms?: number;
+                tpot_ewma_ms_per_token?: number;
+            }[];
             rejected_deployments: Record<string, never>[];
         };
         PolicyDocument: {
@@ -10126,6 +10246,149 @@ export interface operations {
                         checked_events_count: number;
                         first_broken_seq_no?: number | null;
                     };
+                };
+            };
+        };
+    };
+    listAdminConversations: {
+        parameters: {
+            query?: {
+                project_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Conversation thread metadata list */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminConversationThreadListResponse"];
+                };
+            };
+            /** @description Missing, expired, or wrong-plane credential */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description Insufficient role permission */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getAdminConversation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                threadId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Conversation thread metadata */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminConversationThreadResource"];
+                };
+            };
+            /** @description Missing, expired, or wrong-plane credential */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description Insufficient role permission */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description Conversation thread not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    deleteAdminConversation: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Optimistic concurrency revision ETag (e.g., '"v3"'). Stale values return 409 optimistic_lock_conflict. */
+                "If-Match": components["parameters"]["IfMatchHeader"];
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                threadId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Conversation thread shredded */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminConversationDeleteAck"];
+                };
+            };
+            /** @description Missing, expired, or wrong-plane credential */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description Insufficient role permission */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description Conversation thread not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
                 };
             };
         };

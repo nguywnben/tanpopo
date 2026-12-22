@@ -639,6 +639,7 @@ func (s *Server) executeStreamingChatCompletionAttempt(
 		}
 	}
 
+	var firstTokenLatency time.Duration
 	pumpRes, pumpErr := sse.Pump(eCtx, sse.PumpConfig{
 		RequestID:           reqID,
 		Upstream:            upStream.Body,
@@ -660,6 +661,8 @@ func (s *Server) executeStreamingChatCompletionAttempt(
 				idemClaim.MarkDispatched()
 			}
 			ttft := time.Since(egressStart)
+			firstTokenLatency = ttft
+			s.recordRoutingTTFT(target, ttft)
 			reqTel.setTTFTMs(ttft.Milliseconds())
 			if s.telemetry != nil && s.telemetry.Metrics != nil {
 				s.telemetry.Metrics.RecordUpstreamCall(adpID, requestedModel, region, upStream.StatusCode, "ttft", ttft)
@@ -689,6 +692,9 @@ func (s *Server) executeStreamingChatCompletionAttempt(
 			acc = formatUsageAccuracyHeader(observedUsage.Accuracy)
 		}
 		w.Header().Set("X-Tanpopo-Usage-Accuracy", acc)
+	}
+	if pumpRes.StreamStarted && observedUsage != nil {
+		s.recordRoutingTPOT(target, totalDur, firstTokenLatency, observedUsage.OutputTokens, clientCtx.Err() != nil)
 	}
 	if observedUsage != nil {
 		s.reconcileAdmissionUsage(admLease, observedUsage)
@@ -1256,6 +1262,14 @@ func (s *Server) transformAndBuildEgress(
 	}
 	safeHeaders["X-Tanpopo-Request-Id"] = meta.RequestID
 	safeHeaders["Traceparent"] = meta.Traceparent
+	// DOM-04 Part 1 (TP-IMP-0068): carry the resolver's opaque project-salted
+	// affinity digest upstream when the adapter did not already declare the
+	// broker prefix-hash placeholder (broker replacement then wins).
+	if ak := affinityKeyFromContext(streamCtx); ak != "" {
+		if _, present := safeHeaders[broker.PrefixAffinityHeader]; !present {
+			safeHeaders[broker.PrefixAffinityHeader] = ak
+		}
+	}
 
 	firstByteTimeout := s.firstByteTimeout
 	if target.Deployment.FirstByteTimeoutMs > 0 {

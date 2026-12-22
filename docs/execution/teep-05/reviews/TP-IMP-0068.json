@@ -1,8 +1,84 @@
 {
   "schema": "tanpopo/teep05-unit-reviews-v1",
   "unit_id": "TP-IMP-0068",
-  "transitions": [],
-  "reviews": [],
-  "findings": [],
+  "transitions": [
+    {
+      "unit_id": "TP-IMP-0068",
+      "from_state": "AUTHORIZED_BLOCKED_ON_DEPS",
+      "to_state": "READY_FOR_EXECUTION",
+      "commit_sha": "b0550bee0b50f8d985eb8ecd34c667475e9d92d3"
+    },
+    {
+      "unit_id": "TP-IMP-0068",
+      "from_state": "READY_FOR_EXECUTION",
+      "to_state": "IMPLEMENTATION_IN_PROGRESS",
+      "commit_sha": "b0550bee0b50f8d985eb8ecd34c667475e9d92d3"
+    },
+    {
+      "unit_id": "TP-IMP-0068",
+      "from_state": "IMPLEMENTATION_IN_PROGRESS",
+      "to_state": "IMPLEMENTATION_COMPLETED",
+      "commit_sha": "b0550bee0b50f8d985eb8ecd34c667475e9d92d3"
+    },
+    {
+      "unit_id": "TP-IMP-0068",
+      "from_state": "IMPLEMENTATION_COMPLETED",
+      "to_state": "VERIFICATION_PENDING",
+      "commit_sha": "b0550bee0b50f8d985eb8ecd34c667475e9d92d3"
+    },
+    {
+      "unit_id": "TP-IMP-0068",
+      "from_state": "VERIFICATION_PENDING",
+      "to_state": "INDEPENDENT_REVIEW_PENDING",
+      "commit_sha": "b0550bee0b50f8d985eb8ecd34c667475e9d92d3"
+    },
+    {
+      "unit_id": "TP-IMP-0068",
+      "from_state": "INDEPENDENT_REVIEW_PENDING",
+      "to_state": "TECHNICALLY_ACCEPTED_DELEGATED",
+      "commit_sha": "b0550bee0b50f8d985eb8ecd34c667475e9d92d3"
+    }
+  ],
+  "reviews": [
+    {
+      "review_id": "REV-TP-IMP-0068-CR",
+      "unit_id": "TP-IMP-0068",
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "verdict": "APPROVE",
+      "reviewed_sha": "b0550bee0b50f8d985eb8ecd34c667475e9d92d3",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-106",
+      "multica_comment_id": "01a29d71-e007-7b6b-a3e1-d4bf2d5404ad",
+      "verdict_sha256": "fcd2b2330761500461a3dce85bb8f7434216b612fdef45bbf0edf070d5ea35ea",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TP-IMP-0068-SA",
+      "unit_id": "TP-IMP-0068",
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "verdict": "APPROVE",
+      "reviewed_sha": "b0550bee0b50f8d985eb8ecd34c667475e9d92d3",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-106",
+      "multica_comment_id": "01a29d6e-4736-777f-ad82-e5816138f17a",
+      "verdict_sha256": "e0447ab7a92b5496dae7ad77dda748e01830493b4f56a44c1c1b54598d82f52a",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    }
+  ],
+  "findings": [
+    {
+      "finding_id": "TPIMP0068-F4-ERROR-CODE",
+      "unit_id": "TP-IMP-0068",
+      "severity": "LOW",
+      "status": "DISPOSITIONED_ACCEPTED",
+      "found_at_sha": "ff35355fc8b15921453537e4119b4549fd52abff",
+      "summary": "Spec-text '503 no_healthy_compliant_target' vs emitted legacy '503 no_compliant_deployment_available'; 503 fail-closed equivalence, zero spill. Retention ruled by Tech Lead and explicitly dispositioned non-blocking by both strong reviewers; rename rides TP-IMP-0069.",
+      "disposition_comment_id": "01a29d66-669f-7a14-b6ba-4b7427b20c0b"
+    }
+  ],
   "wave_gate": null
 }

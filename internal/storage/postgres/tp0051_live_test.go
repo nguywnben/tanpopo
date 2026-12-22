@@ -227,7 +227,7 @@ func TestTP0051LiveFreshChainParity(t *testing.T) {
 	}
 	defer func() { _ = migrator.Close() }()
 
-	// 130 base tables / 1,785 columns in SCHEMA tanpopo, set-equal to the
+	// 130 base tables / 1,786 columns in SCHEMA tanpopo, set-equal to the
 	// spec-check PG fixture (PG physical order is append-only; the ordered
 	// cross-engine contract is pinned by --db-parity on SQLite + fixture).
 	var baseTables, forceTables, totalCols int
@@ -249,8 +249,8 @@ func TestTP0051LiveFreshChainParity(t *testing.T) {
 	if forceTables != 110 {
 		t.Fatalf("FORCE RLS base tables = %d, want 110", forceTables)
 	}
-	if totalCols != 1785 {
-		t.Fatalf("total columns = %d, want 1785", totalCols)
+	if totalCols != 1786 {
+		t.Fatalf("total columns = %d, want 1786", totalCols)
 	}
 
 	fixture := tp0051ParsePGFixtureColumns(t)

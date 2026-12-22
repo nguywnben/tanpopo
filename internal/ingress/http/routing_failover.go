@@ -28,6 +28,20 @@ import (
 
 type streamTargetContextKey struct{}
 
+type affinityKeyContextKey struct{}
+
+// affinityKeyFromContext returns the opaque resolver affinity key bound for
+// the current attempt (TP-IMP-0068), or "" when affinity is not engaged.
+func affinityKeyFromContext(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	if v, ok := ctx.Value(affinityKeyContextKey{}).(string); ok {
+		return v
+	}
+	return ""
+}
+
 type streamTargetBinding struct {
 	KeyID            string
 	OrgID            string
@@ -369,7 +383,20 @@ func (s *Server) executeRoutedPreStreamFailover(
 			attribute.String("deployment_id", targetID),
 			attribute.String("data_region", region),
 		)
-		res := attemptFn(hopSpanCtx, attemptIdx, cand)
+		// DOM-04 Part 1 (TP-IMP-0068): track per-deployment in-flight load
+		// for bounded-load affinity/burst decisions and carry the opaque
+		// affinity key to egress header assembly via context.
+		attemptCtx := hopSpanCtx
+		if cand != nil && cand.AffinityKey != "" {
+			attemptCtx = context.WithValue(attemptCtx, affinityKeyContextKey{}, cand.AffinityKey)
+		}
+		if s.routeResolver != nil && targetID != "" {
+			s.routeResolver.IncInflight(targetID)
+		}
+		res := attemptFn(attemptCtx, attemptIdx, cand)
+		if s.routeResolver != nil && targetID != "" {
+			s.routeResolver.DecInflight(targetID)
+		}
 		st := "ok"
 		var err error
 		if !res.Succeeded {

@@ -24,26 +24,156 @@
     "TP-IMP-0064",
     "TP-IMP-0065"
   ],
-  "lifecycle_state": "AUTHORIZED_BLOCKED_ON_DEPS",
-  "attempt": 0,
-  "multica_issue_key": null,
-  "multica_issue_id": null,
-  "slice_branch": null,
-  "slice_pr_number": null,
-  "starting_checkpoint_sha": null,
-  "implementation_sha": null,
-  "qualified_sha": null,
-  "implementer_agent_id": null,
+  "lifecycle_state": "TECHNICALLY_ACCEPTED_DELEGATED",
+  "attempt": 1,
+  "multica_issue_key": "PAND-106",
+  "multica_issue_id": "01a2735e-b3ca-745f-91e9-cd3e128be335",
+  "slice_branch": "pand-tp-imp-0068",
+  "slice_pr_number": 81,
+  "starting_checkpoint_sha": "f08cb7af2024ae5ab4f862c8be6377af8daf1411",
+  "implementation_sha": "b0550bee0b50f8d985eb8ecd34c667475e9d92d3",
+  "qualified_sha": "b0550bee0b50f8d985eb8ecd34c667475e9d92d3",
+  "implementer_agent_id": "4e5d6e08-6e28-4c49-b17a-c10a8b58fb96",
   "writer_grant_id": null,
-  "verification_status": "NOT_STARTED",
-  "verification_evidence": [],
-  "independent_review_ids": [],
-  "path_refinements": [],
-  "migration_refinements": [],
+  "verification_status": "PASS",
+  "verification_evidence": [
+    {
+      "kind": "QA_VERIFICATION",
+      "verdict": "PASS",
+      "reviewed_sha": "b0550bee0b50f8d985eb8ecd34c667475e9d92d3",
+      "reviewer_agent_id": "68a835d6-e39f-4869-8190-bf9146aea8a0",
+      "multica_issue_key": "PAND-106",
+      "multica_comment_id": "01a29d6a-d10e-72b8-9343-c9498280d61d",
+      "verdict_sha256": "4948f1919eb4106f25b308abb00b55b30e3603fcee868a048c9376df1651f66b"
+    },
+    {
+      "kind": "KNOWN_DIVERGENCE_DISPOSITIONED",
+      "finding_id": "TPIMP0068-F4-ERROR-CODE",
+      "summary": "AC-024-04: DOM-04 spec-text code '503 no_healthy_compliant_target' vs emitted legacy wire code '503 no_compliant_deployment_available'. Behavioral equivalence at 503, fail-closed, zero spill (QA-verified). Retention ruled by Tech Lead (unit spec owns no canonical errors, reuses existing surface; legacy code is the established dataplane wire contract); explicitly dispositioned non-blocking by Code Reviewer and Security Auditor strong review. Cross-cutting rename rides TP-IMP-0069 live-alignment work.",
+      "ruling_comment_id": "01a29d66-669f-7a14-b6ba-4b7427b20c0b",
+      "disposition_comment_ids": [
+        "01a29d71-e007-7b6b-a3e1-d4bf2d5404ad",
+        "01a29d6e-4736-777f-ad82-e5816138f17a"
+      ],
+      "related_residuals": [
+        "Live-admission policy-region 503 vs kernel 403 residency_conflict alignment rides TP-IMP-0069 (both fail-closed pre-egress).",
+        "Sync completions record full upstream duration as TTFT sample (sync-vs-streaming EWMA bias, ranking-only); TPOT streaming-only; native-sync TTFT absent.",
+        "Burst budget is a process-lifetime check-then-act estimate with no window/persistence (conservative direction)."
+      ]
+    }
+  ],
+  "independent_review_ids": [
+    "REV-TP-IMP-0068-CR",
+    "REV-TP-IMP-0068-SA"
+  ],
+  "path_refinements": [
+    {
+      "unit_id": "TP-IMP-0068",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a29d33-c314-7748-a7a7-cfdcbdc08905",
+      "reason": "Snapshot loader carries routing_config_json + PREFIX_AFFINITY_CONSISTENT_HASH/HYBRID_GPU_BURST strategies already admitted by DB CHECK; request item 1. Tech Lead ruling 01a29d33-c314-7748-a7a7-cfdcbdc08905 on PAND-106.",
+      "paths": [
+        "internal/config/snapshot/routes_view.go",
+        "internal/config/snapshot/routes_routingconfig_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0068",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a29d33-c314-7748-a7a7-cfdcbdc08905",
+      "reason": "Route handlers live in routes.go (target names route_handlers.go, helpers placed there); regenerated embedded JSON; multi-region expectation flip per FEAT-024; items 2 + addition. Tech Lead ruling 01a29d33-c314-7748-a7a7-cfdcbdc08905 on PAND-106.",
+      "paths": [
+        "internal/admin/http/routes.go",
+        "internal/admin/http/openapi-v1.json",
+        "internal/admin/http/tpimp0068_test.go",
+        "internal/admin/http/part2_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0068",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a29d33-c314-7748-a7a7-cfdcbdc08905",
+      "reason": "Expand-only routing_config_json column, SQLite half of parity pair; also claimed by migration_refinements. Item 3. Tech Lead ruling 01a29d33-c314-7748-a7a7-cfdcbdc08905 on PAND-106.",
+      "paths": [
+        "db/migrations/sqlite/0040_route_routing_config.sql"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0068",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a29d33-c314-7748-a7a7-cfdcbdc08905",
+      "reason": "Expand-only routing_config_json column, PostgreSQL half of parity pair; also claimed by migration_refinements. Item 3. Tech Lead ruling 01a29d33-c314-7748-a7a7-cfdcbdc08905 on PAND-106.",
+      "paths": [
+        "db/migrations/postgres/0022_route_routing_config.sql"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0068",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a29d33-c314-7748-a7a7-cfdcbdc08905",
+      "reason": "Unified ingress wiring: prefix extraction at admission, in-flight tracking + affinity ctx, TTFT/TPOT recording sites. Item 4. Tech Lead ruling 01a29d33-c314-7748-a7a7-cfdcbdc08905 on PAND-106.",
+      "paths": [
+        "internal/ingress/http/policy_ratelimit.go",
+        "internal/ingress/http/routing_failover.go",
+        "internal/ingress/http/chat_completions.go",
+        "internal/ingress/http/responses.go",
+        "internal/ingress/http/specialized.go",
+        "internal/ingress/http/tpimp0068_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0068",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a29d33-c314-7748-a7a7-cfdcbdc08905",
+      "reason": "Native ingress wiring: prefix extraction, in-flight tracking, affinity header, TTFT/TPOT recording. Item 5. Tech Lead ruling 01a29d33-c314-7748-a7a7-cfdcbdc08905 on PAND-106.",
+      "paths": [
+        "internal/ingress/native/handler.go",
+        "internal/ingress/native/tpimp0068_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0068",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a29d49-e488-7243-bee0-e21015aed31b",
+      "reason": "DB-parity following changes for sanctioned migrations 0040/0022 (routing_config_json, 1785->1786 columns): spec-check fixtures append column last, dbParityWantCols + PG/spikes pins follow; TP-IMP-0060 precedent shape. Tech Lead extension ruling 01a29d49-e488-7243-bee0-e21015aed31b on PAND-106.",
+      "paths": [
+        "db/spec-check/sqlite_schema.sql",
+        "db/spec-check/postgres_schema.sql",
+        "scripts/ci/check.go",
+        "internal/storage/postgres/tp0051_live_test.go",
+        "tools/spikes/contract_schema_validation_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0068",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a29d66-669f-7a14-b6ba-4b7427b20c0b",
+      "reason": "Shared executeBrokerSync records TTFT EWMA sample on 2xx sync completions (QA finding 8); scope-only approval, sync-vs-streaming TTFT bias residual to strong review. Tech Lead ruling 01a29d66-669f-7a14-b6ba-4b7427b20c0b on PAND-106.",
+      "paths": [
+        "internal/ingress/http/telemetry.go"
+      ]
+    }
+  ],
+  "migration_refinements": [
+    {
+      "unit_id": "TP-IMP-0068",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a29d33-c314-7748-a7a7-cfdcbdc08905",
+      "reason": "Expand-only routing_config_json TEXT column on route_policies carrying DOM-04 Part 1 config; default '{}' parity with PG 0022. Tech Lead ruling 01a29d33-c314-7748-a7a7-cfdcbdc08905 on PAND-106.",
+      "filename": "0040_route_routing_config.sql"
+    },
+    {
+      "unit_id": "TP-IMP-0068",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a29d33-c314-7748-a7a7-cfdcbdc08905",
+      "reason": "Expand-only routing_config_json JSONB column on route_policies carrying DOM-04 Part 1 config; default '{}' parity with SQLite 0040. Tech Lead ruling 01a29d33-c314-7748-a7a7-cfdcbdc08905 on PAND-106.",
+      "filename": "0022_route_routing_config.sql"
+    }
+  ],
   "blocker_or_failure": null,
-  "acceptance_authority": null,
-  "accepted_by_role": null,
-  "accepted_comment_id": null,
+  "acceptance_authority": "DELEGATED_ENGINEERING_TEAM_DEC_105",
+  "accepted_by_role": "Tech Lead",
+  "accepted_comment_id": "01a29d85-521d-7b37-835d-ed2906a617fc",
   "founder_final_acceptance": false,
   "w6_production_runtime_certified": false,
   "feature_count": 4,

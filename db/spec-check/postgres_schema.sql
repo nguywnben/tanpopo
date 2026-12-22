@@ -1,5 +1,5 @@
 -- =============================================================================
--- Tanpopo — Canonical PostgreSQL 16+ Reference Schema (130 tables / 1,785 columns)
+-- Tanpopo — Canonical PostgreSQL 16+ Reference Schema (130 tables / 1,786 columns)
 -- Unit Ref     : TP-IMP-0051 (FND-011 --db-parity fixture; supersedes the TP-IMP-0003
 --                RC9-era reference). Body extracted verbatim from the frozen
 --                live-verified TEEP-04 target contract sections 4-7
@@ -10,6 +10,8 @@
 --                identical to the migrated chain (db/migrations/postgres/0013).
 --                TP-IMP-0060 (DEC-106) adds scim_groups (0019, 8 columns, FORCE RLS)
 --                and idp_federations.metadata_url (0020) — 130 tables / 1,785 columns.
+--                TP-IMP-0068 (DEC-106) adds route_policies.routing_config_json
+--                (0022) — 130 tables / 1,786 columns.
 -- Roles/definers live in migrations 0008+ and are not redeclared here; monthly
 -- child partitions (relispartition) are excluded from the 129-table parity set
 -- and are created at runtime by PartitionManager with FORCE RLS + zero-DELETE grants.
@@ -1100,6 +1102,7 @@ CREATE TABLE tanpopo.route_policies (
     version                              BIGINT NOT NULL DEFAULT 1 CHECK (version >= 1),
     created_at_ms                        BIGINT NOT NULL,
     updated_at_ms                        BIGINT NOT NULL,
+    routing_config_json                  JSONB NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof(routing_config_json) = 'object'),
     PRIMARY KEY (org_id, id),
     UNIQUE (id),
     UNIQUE (org_id, env_id, route_slug),
