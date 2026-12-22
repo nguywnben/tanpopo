@@ -467,6 +467,16 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 
 	s.mux.HandleFunc("/v1/chat/completions", s.handleChatCompletions)
 	s.mux.HandleFunc("/v1/rerank", s.handleRerank)
+	// FEAT-002 top-level vendor SDK endpoints + FEAT-008 specialized endpoints
+	// (TP-IMP-0066). Top-level handlers fail closed with vendor envelopes when
+	// native passthrough is disabled instead of falling through to 404.
+	s.mux.HandleFunc("/v1/messages", s.handleTopLevelMessages)
+	s.mux.HandleFunc("/v1/messages/count_tokens", s.handleTopLevelMessages)
+	s.mux.HandleFunc("/v1beta/models/", s.handleTopLevelGemini)
+	s.mux.HandleFunc("/v1beta/interactions", s.handleTopLevelGemini)
+	s.mux.HandleFunc("/v1/fim/completions", s.handleFIMCompletions)
+	s.mux.HandleFunc("/v1/decisions", s.handleDecisions)
+	s.mux.HandleFunc("/v1/moderations", s.handleModerations)
 	if !cfg.DisableResponses {
 		s.mux.HandleFunc("/v1/responses", s.handleResponses)
 		s.mux.HandleFunc("/v1/conversations", s.handleCreateConversation)

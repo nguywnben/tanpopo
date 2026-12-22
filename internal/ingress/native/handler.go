@@ -63,6 +63,10 @@ var (
 
 	dialectTokenRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
 
+	// nativeAPIVersionRe validates Azure-style ?api-version=YYYY-MM-DD values
+	// (FEAT-004 / AC-004-01), optionally suffixed -preview/-beta style tags.
+	nativeAPIVersionRe = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}(-[A-Za-z0-9][A-Za-z0-9.-]{0,30})?$`)
+
 	nativeReadBufPool = sync.Pool{
 		New: func() any {
 			b := make([]byte, defaultChunkBytes)
@@ -73,6 +77,77 @@ var (
 
 // RuntimeAcquirer loads an active provider adapter runtime and returns a release callback.
 type RuntimeAcquirer func(ctx context.Context, target *snapshot.ResolvedTarget) (port.ProviderRuntime, func(), error)
+
+// TopLevelInfo marks a native passthrough dispatched from a top-level vendor
+// SDK endpoint (FEAT-002: /v1/messages, /v1beta/models/*) so route allowlists
+// written against the public top-level path keep working after the internal
+// /native/{dialect}/... rewrite, and Anthropic beta-header policy applies.
+type TopLevelInfo struct {
+	Vendor       string // "anthropic" or "gemini"
+	OriginalPath string // public path, e.g. /v1/messages or /v1beta/models/x:generateContent
+}
+
+type topLevelContextKey struct{}
+
+// WithTopLevelInfo returns a context carrying top-level vendor dispatch metadata.
+func WithTopLevelInfo(ctx context.Context, info TopLevelInfo) context.Context {
+	return context.WithValue(ctx, topLevelContextKey{}, info)
+}
+
+func topLevelFromContext(ctx context.Context) (TopLevelInfo, bool) {
+	if ctx == nil {
+		return TopLevelInfo{}, false
+	}
+	info, ok := ctx.Value(topLevelContextKey{}).(TopLevelInfo)
+	return info, ok && info.OriginalPath != ""
+}
+
+// nativeMethodAllowed reports whether verb may use lossless passthrough
+// (FEAT-004 full-method contract: GET/POST/PUT/PATCH/DELETE).
+func nativeMethodAllowed(method string) bool {
+	switch method {
+	case http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
+		return true
+	default:
+		return false
+	}
+}
+
+// nativeMutatingMethod reports whether verb mutates upstream state and must
+// honor payload-fingerprinted idempotency when the caller supplies a key.
+func nativeMutatingMethod(method string) bool {
+	switch method {
+	case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
+		return true
+	default:
+		return false
+	}
+}
+
+func adapterAllowsHeaderName(adp *snapshot.ProviderAdapterView, lowerName string) bool {
+	if adp == nil {
+		return false
+	}
+	for _, h := range adp.AllowedNativeHeaders {
+		if strings.EqualFold(strings.TrimSpace(h), lowerName) {
+			return true
+		}
+	}
+	return false
+}
+
+// routeAllowlistPermitsTopLevel mirrors http route matching for keys whose
+// AllowedRoutes name the public top-level path instead of the rewritten
+// /native/{dialect}/... path.
+func routeAllowlistPermitsTopLevel(allowedRoutes []string, originalPath string) bool {
+	for _, r := range allowedRoutes {
+		tr := strings.TrimSpace(r)
+		if tr == "*" || tr == originalPath {
+			return true
+		}
+	}
+	return false
+}
 
 // Config configures the lossless /native/{dialect}/{upstreamPath} ingress handler.
 type Config struct {
@@ -257,8 +332,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if r.Method != http.MethodPost && r.Method != http.MethodGet {
-		writeCanonicalError(w, reqID, http.StatusMethodNotAllowed, "method_not_allowed", "invalid_request_error", "Only POST or GET is allowed on /native/{dialect}/{upstreamPath}.", false)
+	if !nativeMethodAllowed(r.Method) {
+		writeCanonicalError(w, reqID, http.StatusMethodNotAllowed, "method_not_allowed", "invalid_request_error", "Only GET, POST, PUT, PATCH, or DELETE is allowed on /native/{dialect}/{upstreamPath}.", false)
 		return
 	}
 
@@ -297,6 +372,16 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// FEAT-004 / AC-004-01: model-less GET /native/{dialect}/v1/models resolves
+	// authorization connection-scoped (representative authorized slug on a
+	// dialect+path-allowlisted deployment) instead of requiring a body model.
+	modelLessModelsGET := false
+	if rawHints.Model == "" && r.Method == http.MethodGet && upstreamPath == "v1/models" {
+		if slug, ok := h.representativeModelForNativeModelsGET(snap, match, dialect, upstreamPath); ok {
+			rawHints.Model = slug
+			modelLessModelsGET = true
+		}
+	}
 	if rawHints.Model == "" {
 		writeCanonicalError(w, reqID, http.StatusForbidden, "native_path_not_allowed", "permission_error", "Native passthrough path rejected or missing target model.", false)
 		return
@@ -315,11 +400,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	endPolicyStage("ok", "", nil)
 
-	// Step 3b: When Idempotency-Key is supplied on synchronous POST, enforce RPM BEFORE idempotency SQLite lookup
+	// Step 3b: When Idempotency-Key is supplied on a synchronous mutating verb, enforce RPM BEFORE idempotency SQLite lookup
 	// and reserve TPM ONLY after a fresh IN_FLIGHT claim (so cached replays still count against RPM without burning TPM).
 	var idemClaim *idempotency.Claim
 	var admLease *nativeAdmissionLease
-	if !rawHints.Stream && r.Method == http.MethodPost && len(r.Header.Values("Idempotency-Key")) > 0 {
+	if !rawHints.Stream && nativeMutatingMethod(r.Method) && len(r.Header.Values("Idempotency-Key")) > 0 {
 		if !h.acquireNativePreIdempotencyRPM(w, r, reqID, match, eff) {
 			return
 		}
@@ -353,6 +438,18 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	candidates, ok := h.resolveNativeTargetsWithPolicy(r.Context(), w, reqID, snap, match, eff, reqRegion, dialect, upstreamPath, rawHints.Model, nil, estBaseIn, estMaxOut)
 	if !ok {
 		return
+	}
+
+	// FEAT-002 / BR-002-02: top-level Anthropic calls may carry anthropic-beta
+	// only when the selected adapter allowlists the header name; otherwise fail
+	// closed pre-egress (400 disallowed_beta_header, translated to the vendor
+	// envelope by the top-level wrapper). Direct /native/* keeps the existing
+	// strip-if-not-allowlisted header behavior.
+	if info, isTop := topLevelFromContext(r.Context()); isTop && info.Vendor == "anthropic" {
+		if beta := strings.TrimSpace(r.Header.Get("anthropic-beta")); beta != "" && !adapterAllowsHeaderName(candidates[0].Target.Adapter, "anthropic-beta") {
+			writeCanonicalError(w, reqID, http.StatusBadRequest, "disallowed_beta_header", "invalid_request_error", "anthropic-beta header is not allowlisted for this deployment.", false)
+			return
+		}
 	}
 
 	// Step 5: Acquire runtime, execute bounded InspectNativeRequest without mutating rawBody.
@@ -543,7 +640,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	outboundBody := append([]byte(nil), rawBody...)
 	defer clear(outboundBody)
 
-	budgetSess := h.newNativeBudgetSession(r.Context(), match.Key, reqID, rawBody, estBaseIn, estMaxOut, completionCount)
+	// Model-less catalog reads (GET v1/models) are unbilled: skip hold+settle
+	// entirely instead of estimating charges from the catalog response bytes.
+	var budgetSess *nativeBudgetSession
+	if !modelLessModelsGET {
+		budgetSess = h.newNativeBudgetSession(r.Context(), match.Key, reqID, rawBody, estBaseIn, estMaxOut, completionCount)
+	}
 	if !budgetSess.reserveInitial(r.Context(), w, candidates) {
 		return
 	}
@@ -1811,6 +1913,22 @@ func validateAndParseNativePath(w http.ResponseWriter, r *http.Request, reqID st
 					return "", "", "", "", false
 				}
 				sanitizedQuery.Set("beta", vals[0])
+			case "api-version":
+				// FEAT-004 / AC-004-01: Azure-style ?api-version=YYYY-MM-DD[-preview]
+				// is the one versioning query key native SDKs require; validate the
+				// date grammar host-side so arbitrary values cannot smuggle through.
+				if len(vals) != 1 || !nativeAPIVersionRe.MatchString(strings.TrimSpace(vals[0])) {
+					writeCanonicalError(w, reqID, http.StatusForbidden, "native_path_not_allowed", "permission_error", "Unsupported 'api-version' query value on /native/*.", false)
+					return "", "", "", "", false
+				}
+				sanitizedQuery.Set("api-version", strings.TrimSpace(vals[0]))
+			case "cursor", "page_token", "next_token", "limit", "offset", "page_size":
+				// FEAT-004 cursor pagination: single bounded opaque values only.
+				if len(vals) != 1 || len(vals[0]) == 0 || len(vals[0]) > 256 || hasControlChars(vals[0]) {
+					writeCanonicalError(w, reqID, http.StatusForbidden, "native_path_not_allowed", "permission_error", fmt.Sprintf("Unsupported %q query value on /native/*.", lk), false)
+					return "", "", "", "", false
+				}
+				sanitizedQuery.Set(lk, vals[0])
 			default:
 				writeCanonicalError(w, reqID, http.StatusForbidden, "native_path_not_allowed", "permission_error", fmt.Sprintf("Query parameter %q is prohibited on /native/*.", k), false)
 				return "", "", "", "", false
@@ -1934,7 +2052,14 @@ func (h *Handler) authenticateNativeRequest(
 		writeCanonicalError(w, reqID, http.StatusForbidden, "key_cidr_denied", "permission_error", "Virtual Key CIDR allowlist denies this source.", false)
 		return "", nil, nil, snapshot.KeyMatchResult{}, 0, false
 	}
-	if !routeAllowlistPermitsNative(match.Key.AllowedRoutes, dialect, upstreamPath) {
+	topLevel, hasTopLevel := topLevelFromContext(r.Context())
+	routeOK := routeAllowlistPermitsNative(match.Key.AllowedRoutes, dialect, upstreamPath)
+	if !routeOK && hasTopLevel {
+		// FEAT-002: keys allowlisted by public top-level path (/v1/messages,
+		// /v1beta/models/{model}:{action}) must survive the internal rewrite.
+		routeOK = routeAllowlistPermitsTopLevel(match.Key.AllowedRoutes, topLevel.OriginalPath)
+	}
+	if !routeOK {
 		h.snapshots.Streams().Unregister(match.Key.ID, handleID)
 		cancelStream()
 		writeCanonicalError(w, reqID, http.StatusForbidden, "scope_or_plane_denied", "permission_error", fmt.Sprintf("Virtual Key route allowlist denies /native/%s/%s.", dialect, upstreamPath), false)
@@ -1948,6 +2073,55 @@ func (h *Handler) authenticateNativeRequest(
 		KSHandleID:       ksHandleID,
 	})
 	return rawKey, streamCtx, cancelStream, match, handleID, true
+}
+
+// representativeModelForNativeModelsGET picks a deterministic authorized model
+// slug (FEAT-004 model-less GET): the first slug (snapshot-sorted) with a
+// deployment whose adapter matches the dialect and allowlists upstreamPath.
+// The 6-step resolver re-filters by slug, so the representative only needs to
+// anchor connection-scoped authorization; the upstream catalog response is
+// identical for every deployment sharing the connection.
+func (h *Handler) representativeModelForNativeModelsGET(snap *snapshot.ConfigSnapshot, match snapshot.KeyMatchResult, dialect, upstreamPath string) (string, bool) {
+	if snap == nil || match.Key == nil {
+		return "", false
+	}
+	requireTested := match.Config != nil && match.Config.RequireTestedCaps
+	for _, sum := range snap.ListAuthorizedLogicalModels(match.Key.OrgID, match.Key.ProjectID, match.Key.EnvID, match.Key.AllowedModels, requireTested) {
+		if strings.TrimSpace(sum.ID) == "" {
+			continue
+		}
+		for _, cand := range snap.ListCandidateTargets(match.Key.OrgID, sum.ID) {
+			if cand == nil || cand.Deployment == nil || cand.Adapter == nil {
+				continue
+			}
+			if !nativeTargetMatchesDialect(cand, dialect) {
+				continue
+			}
+			if h.adapterAllowsNativePath(cand.Adapter, upstreamPath) {
+				return sum.ID, true
+			}
+		}
+	}
+	return "", false
+}
+
+// nativeTargetMatchesDialect mirrors resolver.targetMatchesNativeDialect.
+func nativeTargetMatchesDialect(target *snapshot.ResolvedTarget, dialect string) bool {
+	if target == nil || target.Deployment == nil || target.Adapter == nil {
+		return false
+	}
+	depDialect := strings.ToLower(strings.TrimSpace(target.Deployment.NativeDialect))
+	if depDialect != "" {
+		return depDialect == dialect
+	}
+	adpPrefix := strings.Trim(strings.TrimPrefix(strings.ToLower(strings.TrimSpace(target.Adapter.NativePrefix)), "/native/"), "/")
+	if adpPrefix != "" {
+		return adpPrefix == dialect
+	}
+	if len(target.Adapter.SupportedDialects) == 1 {
+		return strings.EqualFold(strings.TrimSpace(target.Adapter.SupportedDialects[0]), dialect)
+	}
+	return false
 }
 
 func routeAllowlistPermitsNative(allowedRoutes []string, dialect, upstreamPath string) bool {
