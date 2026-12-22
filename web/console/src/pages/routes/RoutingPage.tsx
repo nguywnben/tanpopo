@@ -44,7 +44,7 @@ type Policy = components['schemas']['PolicyDocument'];
 type DataRegion = components['schemas']['DataRegion'];
 type PolicyScope = 'ORGANIZATION' | 'PROJECT' | 'ENVIRONMENT';
 
-const strategies: Strategy[] = ['PRIORITY_FAILOVER', 'WEIGHTED', 'WEIGHTED_ROUND_ROBIN', 'LOWEST_COST', 'LOWEST_LATENCY_EWMA'];
+const strategies: Strategy[] = ['PRIORITY_FAILOVER', 'WEIGHTED', 'WEIGHTED_ROUND_ROBIN', 'LOWEST_COST', 'LOWEST_LATENCY_EWMA', 'PREFIX_AFFINITY_CONSISTENT_HASH', 'HYBRID_GPU_BURST'];
 const allRegions: DataRegion[] = ['EU', 'US', 'APAC', 'ON_PREM'];
 const trustLevels: Policy['min_plugin_trust'][] = ['OFFICIAL_ONLY', 'VERIFIED_OR_ENTERPRISE_SIGNED', 'VERIFIED_ONLY', 'ANY_APPROVED'];
 const trustRank: Record<Policy['min_plugin_trust'], number> = {ANY_APPROVED: 0, VERIFIED_OR_ENTERPRISE_SIGNED: 1, VERIFIED_ONLY: 2, OFFICIAL_ONLY: 3};
@@ -93,6 +93,20 @@ export function RoutingPage({
   const [maxHops, setMaxHops] = useState(3);
   const [timeoutMs, setTimeoutMs] = useState(60000);
   const [targets, setTargets] = useState<Target[]>([]);
+  // DOM-04 Part 1 configuration (TP-IMP-0068): values render from the server
+  // response on edit; the UI never recomputes placement from them.
+  const [affinityLoadFactor, setAffinityLoadFactor] = useState('1.25');
+  const [scoreTTFT, setScoreTTFT] = useState(4000);
+  const [scoreTPOT, setScoreTPOT] = useState(3000);
+  const [scoreCost, setScoreCost] = useState(3000);
+  const [scoreExploration, setScoreExploration] = useState(5);
+  const [sloTTFTms, setSloTTFTms] = useState(0);
+  const [sloTPOTms, setSloTPOTms] = useState(0);
+  const [burstMaxInflight, setBurstMaxInflight] = useState(64);
+  const [burstQueueDepth, setBurstQueueDepth] = useState(0);
+  const [burstTTFTMs, setBurstTTFTMs] = useState(0);
+  const [burstHysteresis, setBurstHysteresis] = useState('0.625');
+  const [burstBudgetMicros, setBurstBudgetMicros] = useState(0);
   const [selectedDep, setSelectedDep] = useState('');
   const [routeFormError, setRouteFormError] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<Route | null>(null);
@@ -229,6 +243,18 @@ export function RoutingPage({
     setTargets([]);
     setSelectedDep('');
     setRouteFormError('');
+    setAffinityLoadFactor('1.25');
+    setScoreTTFT(4000);
+    setScoreTPOT(3000);
+    setScoreCost(3000);
+    setScoreExploration(5);
+    setSloTTFTms(0);
+    setSloTPOTms(0);
+    setBurstMaxInflight(64);
+    setBurstQueueDepth(0);
+    setBurstTTFTMs(0);
+    setBurstHysteresis('0.625');
+    setBurstBudgetMicros(0);
     setRouteDrawerOpen(true);
   }
 
@@ -239,13 +265,29 @@ export function RoutingPage({
     setMaxHops(route.max_failover_hops);
     setTimeoutMs(route.request_timeout_ms);
     setTargets(route.targets.map(tg => ({...tg})));
+    setAffinityLoadFactor(route.affinity_config?.max_load_factor != null ? String(route.affinity_config.max_load_factor) : '1.25');
+    setScoreTTFT(route.scoring_weights?.ttft_weight_bps ?? 4000);
+    setScoreTPOT(route.scoring_weights?.tpot_weight_bps ?? 3000);
+    setScoreCost(route.scoring_weights?.cost_weight_bps ?? 3000);
+    setScoreExploration(route.scoring_weights?.min_exploration_weight_pct ?? 5);
+    setSloTTFTms(route.slo_targets?.ttft_ms ?? 0);
+    setSloTPOTms(route.slo_targets?.tpot_ms ?? 0);
+    setBurstMaxInflight(route.burst_policy?.max_inflight_requests ?? 64);
+    setBurstQueueDepth(route.burst_policy?.max_queue_depth ?? 0);
+    setBurstTTFTMs(route.burst_policy?.burst_ttft_threshold_ms ?? 0);
+    setBurstHysteresis(route.burst_policy?.exit_hysteresis_ratio != null ? String(route.burst_policy.exit_hysteresis_ratio) : '0.625');
+    setBurstBudgetMicros(route.burst_policy?.burst_budget_micros ?? 0);
     setSelectedDep('');
     setRouteFormError('');
     setRouteDrawerOpen(true);
   }
 
+  const scoringSum = scoreTTFT + scoreTPOT + scoreCost;
+  const scoringConfigured = scoringSum > 0;
+  const scoringInvalid = scoringConfigured && (scoringSum > 10000 || scoreExploration < 0 || scoreExploration > 50);
+
   function routePayload(): components['schemas']['RouteUpsertRequest'] {
-    return {
+    const payload: components['schemas']['RouteUpsertRequest'] = {
       slug: slug.trim(),
       env_id: environmentId,
       strategy,
@@ -254,6 +296,33 @@ export function RoutingPage({
       allowed_data_regions: editingRoute?.allowed_data_regions ?? [],
       targets: targets.map((tg, index) => ({...tg, priority_order: index + 1})),
     };
+    if (strategy === 'PREFIX_AFFINITY_CONSISTENT_HASH') {
+      const lf = Number.parseFloat(affinityLoadFactor);
+      payload.affinity_config = {max_load_factor: Number.isFinite(lf) ? lf : 1.25, virtual_nodes: 64};
+    }
+    if (scoringConfigured) {
+      payload.scoring_weights = {
+        ttft_weight_bps: scoreTTFT,
+        tpot_weight_bps: scoreTPOT,
+        cost_weight_bps: scoreCost,
+        min_exploration_weight_pct: scoreExploration,
+      };
+      const slo: components['schemas']['SLOTargets'] = {};
+      if (sloTTFTms > 0) slo.ttft_ms = sloTTFTms;
+      if (sloTPOTms > 0) slo.tpot_ms = sloTPOTms;
+      if (slo.ttft_ms != null || slo.tpot_ms != null) payload.slo_targets = slo;
+    }
+    if (strategy === 'HYBRID_GPU_BURST') {
+      const ratio = Number.parseFloat(burstHysteresis);
+      payload.burst_policy = {
+        max_inflight_requests: burstMaxInflight,
+        max_queue_depth: burstQueueDepth,
+        burst_ttft_threshold_ms: burstTTFTMs,
+        exit_hysteresis_ratio: Number.isFinite(ratio) ? ratio : 0.625,
+        burst_budget_micros: burstBudgetMicros,
+      };
+    }
+    return payload;
   }
 
   const totalWeight = targets.reduce((sum, tg) => sum + (tg.weight ?? 0), 0);
@@ -272,7 +341,7 @@ export function RoutingPage({
     .filter((name): name is string => Boolean(name));
 
   async function saveRoute() {
-    if (!canManage || !slug.trim() || targets.length === 0 || (isWeighted(strategy) && totalWeight !== 100) || routeHasInvalidRegion) return;
+    if (!canManage || !slug.trim() || targets.length === 0 || (isWeighted(strategy) && totalWeight !== 100) || routeHasInvalidRegion || scoringInvalid) return;
     setBusy(true);
     setRouteFormError('');
     setError('');
@@ -603,6 +672,8 @@ export function RoutingPage({
                   {label: t('routing.matchedRoute'), value: explainResult.route_slug || '—', mono: true},
                   {label: t('routing.eligibleCandidates'), value: formatNumber(explainResult.selected_candidates_ordered.length), mono: true},
                   {label: t('routing.rejectedDeployments'), value: formatNumber(explainResult.rejected_deployments.length), mono: true},
+                  ...(explainResult.affinity_key ? [{label: t('routing.explainAffinityKey'), value: explainResult.affinity_key, mono: true}] : []),
+                  ...(explainResult.burst_active ? [{label: t('routing.explainBurstActive'), value: t('common.yes'), mono: true}] : []),
                 ]}
               />
               <CodeBlock title={t('routing.detailedExplainOutput')} code={JSON.stringify(explainResult, null, 2)} />
@@ -846,7 +917,7 @@ export function RoutingPage({
             <Button
               variant="primary"
               loading={busy}
-              disabled={!canManage || !slug.trim() || targets.length === 0 || (isWeighted(strategy) && totalWeight !== 100) || routeHasInvalidRegion}
+              disabled={!canManage || !slug.trim() || targets.length === 0 || (isWeighted(strategy) && totalWeight !== 100) || routeHasInvalidRegion || scoringInvalid}
               onClick={() => void saveRoute()}
             >
               {editingRoute ? t('routing.saveRoute') : t('routing.createRoute')}
@@ -872,6 +943,45 @@ export function RoutingPage({
           <TextField label={t('routing.maxFailoverHops')} type="number" min={1} max={3} value={maxHops} disabled={busy} onChange={event => setMaxHops(Number(event.target.value) || 1)} />
           <TextField label={t('routing.requestTimeoutMs')} type="number" min={500} max={300000} value={timeoutMs} disabled={busy} onChange={event => setTimeoutMs(Number(event.target.value) || 60000)} />
         </div>
+
+        {strategy === 'PREFIX_AFFINITY_CONSISTENT_HASH' ? (
+          <div className="tp-stack-sm">
+            <h3>{t('routing.affinitySection')}</h3>
+            <TextField label={t('routing.affinityLoadFactor')} type="number" min={1} max={4} step={0.05} value={affinityLoadFactor} disabled={busy} onChange={event => setAffinityLoadFactor(event.target.value)} />
+            <p className="tp-muted">{t('routing.affinityLoadFactorHint')}</p>
+          </div>
+        ) : null}
+
+        <div className="tp-stack-sm">
+          <h3>{t('routing.scoringSection')}</h3>
+          <div className="tp-grid-3">
+            <TextField label={t('routing.scoringTTFTWeight')} type="number" min={0} max={10000} value={scoreTTFT} disabled={busy} onChange={event => setScoreTTFT(Number(event.target.value) || 0)} />
+            <TextField label={t('routing.scoringTPOTWeight')} type="number" min={0} max={10000} value={scoreTPOT} disabled={busy} onChange={event => setScoreTPOT(Number(event.target.value) || 0)} />
+            <TextField label={t('routing.scoringCostWeight')} type="number" min={0} max={10000} value={scoreCost} disabled={busy} onChange={event => setScoreCost(Number(event.target.value) || 0)} />
+          </div>
+          <div className="tp-grid-3">
+            <TextField label={t('routing.scoringExploration')} type="number" min={0} max={50} value={scoreExploration} disabled={busy} onChange={event => setScoreExploration(Number(event.target.value) || 0)} />
+            <TextField label={t('routing.sloTTFT')} type="number" min={0} value={sloTTFTms} disabled={busy} onChange={event => setSloTTFTms(Number(event.target.value) || 0)} />
+            <TextField label={t('routing.sloTPOT')} type="number" min={0} value={sloTPOTms} disabled={busy} onChange={event => setSloTPOTms(Number(event.target.value) || 0)} />
+          </div>
+          {scoringInvalid ? <Banner tone="danger">{t('routing.errScoringWeights')}</Banner> : null}
+        </div>
+
+        {strategy === 'HYBRID_GPU_BURST' ? (
+          <div className="tp-stack-sm">
+            <h3>{t('routing.burstSection')}</h3>
+            <div className="tp-grid-3">
+              <TextField label={t('routing.burstMaxInflight')} type="number" min={0} value={burstMaxInflight} disabled={busy} onChange={event => setBurstMaxInflight(Number(event.target.value) || 0)} />
+              <TextField label={t('routing.burstQueueDepth')} type="number" min={0} value={burstQueueDepth} disabled={busy} onChange={event => setBurstQueueDepth(Number(event.target.value) || 0)} />
+              <TextField label={t('routing.burstTTFTThreshold')} type="number" min={0} value={burstTTFTMs} disabled={busy} onChange={event => setBurstTTFTMs(Number(event.target.value) || 0)} />
+            </div>
+            <div className="tp-grid-2">
+              <TextField label={t('routing.burstHysteresis')} type="number" min={0} max={1} step={0.025} value={burstHysteresis} disabled={busy} onChange={event => setBurstHysteresis(event.target.value)} />
+              <TextField label={t('routing.burstBudget')} type="number" min={0} value={burstBudgetMicros} disabled={busy} onChange={event => setBurstBudgetMicros(Number(event.target.value) || 0)} />
+            </div>
+            <p className="tp-muted">{t('routing.burstHint')}</p>
+          </div>
+        ) : null}
 
         <div className="tp-inline-form">
           <div className="tp-inline-form-field">
