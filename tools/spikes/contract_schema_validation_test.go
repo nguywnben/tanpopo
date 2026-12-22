@@ -290,7 +290,7 @@ func splitTopLevelCommas(body string) []string {
 // TestPhysicalSQLiteAndPostgresSchemaParityAndConstraints is the TP-IMP-0051
 // FND-011 contract proof over db/spec-check/: the SQLite fixture executes
 // live (STRICT, FK + immutability triggers enforced) and its ordered
-// 130-table / 1,785-column inventory must equal the PostgreSQL fixture's
+// 130-table / 1,786-column inventory must equal the PostgreSQL fixture's
 // parsed inventory exactly. Live PostgreSQL 16 execution of the migration
 // chain is proven separately in internal/storage/postgres (tp0051 live
 // tests, CI Stage 2); scripts/ci/check.go --db-parity compares the live
@@ -404,14 +404,14 @@ func TestPhysicalSQLiteAndPostgresSchemaParityAndConstraints(t *testing.T) {
 			}
 		}
 	}
-	if totalCols != 1785 {
-		t.Fatalf("sqlite_schema.sql: %d columns, want 1785", totalCols)
+	if totalCols != 1786 {
+		t.Fatalf("sqlite_schema.sql: %d columns, want 1786", totalCols)
 	}
 	for _, c := range pgInv {
 		pgCols += len(c)
 	}
-	if pgCols != 1785 {
-		t.Fatalf("postgres_schema.sql: %d columns, want 1785", pgCols)
+	if pgCols != 1786 {
+		t.Fatalf("postgres_schema.sql: %d columns, want 1786", pgCols)
 	}
 
 	// Seed with witness digests (Step 3 columns are NOT NULL in the target
@@ -467,5 +467,5 @@ func TestPhysicalSQLiteAndPostgresSchemaParityAndConstraints(t *testing.T) {
 		t.Fatalf("expected prompt_versions_immutable abort on UPDATE, got %v", err)
 	}
 
-	t.Logf("SQL SCHEMA CHECK (TP-IMP-0051): sqlite_schema.sql executed live on modernc.org/sqlite with ordered 130-table/1,785-column parity vs postgres_schema.sql (110 FORCE RLS base tables, zero-DELETE dp_app grant on usage_settlements verified statically, cross-org composite FK + witness digests + prompt_versions immutability verified live)")
+	t.Logf("SQL SCHEMA CHECK (TP-IMP-0051): sqlite_schema.sql executed live on modernc.org/sqlite with ordered 130-table/1,786-column parity vs postgres_schema.sql (110 FORCE RLS base tables, zero-DELETE dp_app grant on usage_settlements verified statically, cross-org composite FK + witness digests + prompt_versions immutability verified live)")
 }
