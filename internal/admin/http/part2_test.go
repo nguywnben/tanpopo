@@ -2229,7 +2229,8 @@ func TestPart2RouteValidationAndIfMatchOrdering(t *testing.T) {
 		t.Fatalf("expected empty resolved env for unreferenced legacy deployment, got %q", resolvedEnv)
 	}
 
-	// >1 allowed_data_regions rejected with 400.
+	// >1 allowed_data_regions accepted since TP-IMP-0068 (FEAT-024 monotonic
+	// residency fence); the fence persists and echoes both regions.
 	recMultiReg := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/routes", ownerCookie, boot.CSRFToken, "", map[string]any{
 		"slug":                 "multi-reg",
 		"env_id":               env2.ID,
@@ -2237,8 +2238,13 @@ func TestPart2RouteValidationAndIfMatchOrdering(t *testing.T) {
 		"allowed_data_regions": []string{"US", "EU"},
 		"targets":              []map[string]any{{"deployment_id": dep2.ID, "priority_order": 1, "weight": 100}},
 	})
-	if recMultiReg.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400 on >1 allowed_data_regions, got %d body=%s", recMultiReg.Code, recMultiReg.Body.String())
+	if recMultiReg.Code != http.StatusCreated {
+		t.Fatalf("expected 201 on >1 allowed_data_regions, got %d body=%s", recMultiReg.Code, recMultiReg.Body.String())
+	}
+	var multiReg routeResourceDTO
+	mustDecodeJSON(t, recMultiReg.Body.Bytes(), &multiReg)
+	if len(multiReg.AllowedDataRegions) != 2 {
+		t.Fatalf("expected persisted fence [US EU], got %v", multiReg.AllowedDataRegions)
 	}
 
 	// Cross-environment deployment rejected (env1Alt belongs to proj-1 while dep2 belongs to env2).
