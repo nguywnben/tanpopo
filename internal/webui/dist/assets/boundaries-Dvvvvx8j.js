@@ -1,0 +1,1 @@
+import{a as e,j as s,B as t}from"./index-C7qsnIqq.js";function r({hasPermission:r,children:n,restrictedLabel:a}){const{t:i}=e();return r?s.jsx(s.Fragment,{children:n}):s.jsx(t,{tone:"warn",title:a??i("common.accessRestricted")})}export{r as P};

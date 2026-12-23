@@ -1,8 +1,111 @@
 {
   "schema": "tanpopo/teep05-unit-reviews-v1",
   "unit_id": "TP-IMP-0071",
-  "transitions": [],
-  "reviews": [],
-  "findings": [],
+  "transitions": [
+    {
+      "unit_id": "TP-IMP-0071",
+      "from_state": "AUTHORIZED_BLOCKED_ON_DEPS",
+      "to_state": "READY_FOR_EXECUTION",
+      "commit_sha": "7a2a5a5bbb0db610dc0e784dff06ca59b81aae7d"
+    },
+    {
+      "unit_id": "TP-IMP-0071",
+      "from_state": "READY_FOR_EXECUTION",
+      "to_state": "IMPLEMENTATION_IN_PROGRESS",
+      "commit_sha": "7a2a5a5bbb0db610dc0e784dff06ca59b81aae7d"
+    },
+    {
+      "unit_id": "TP-IMP-0071",
+      "from_state": "IMPLEMENTATION_IN_PROGRESS",
+      "to_state": "IMPLEMENTATION_COMPLETED",
+      "commit_sha": "4b64b369563544fc389f23ca845857f7f27827cf"
+    },
+    {
+      "unit_id": "TP-IMP-0071",
+      "from_state": "IMPLEMENTATION_COMPLETED",
+      "to_state": "VERIFICATION_PENDING",
+      "commit_sha": "4b64b369563544fc389f23ca845857f7f27827cf"
+    },
+    {
+      "unit_id": "TP-IMP-0071",
+      "from_state": "VERIFICATION_PENDING",
+      "to_state": "INDEPENDENT_REVIEW_PENDING",
+      "commit_sha": "4b64b369563544fc389f23ca845857f7f27827cf"
+    },
+    {
+      "unit_id": "TP-IMP-0071",
+      "from_state": "INDEPENDENT_REVIEW_PENDING",
+      "to_state": "TECHNICALLY_ACCEPTED_DELEGATED",
+      "commit_sha": "4b64b369563544fc389f23ca845857f7f27827cf"
+    }
+  ],
+  "reviews": [
+    {
+      "review_id": "REV-TP-IMP-0071-CR",
+      "unit_id": "TP-IMP-0071",
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "verdict": "APPROVE",
+      "reviewed_sha": "4b64b369563544fc389f23ca845857f7f27827cf",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-109",
+      "multica_comment_id": "01a2a241-a0c5-775f-bb78-c1ef750f2398",
+      "verdict_sha256": "6b8502574ba8c061fab1f14ac87fcb5ebc898ec53c755d3b50150babba4da05d",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TP-IMP-0071-SA",
+      "unit_id": "TP-IMP-0071",
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "verdict": "APPROVE",
+      "reviewed_sha": "4b64b369563544fc389f23ca845857f7f27827cf",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-109",
+      "multica_comment_id": "01a2a242-1715-7226-8901-5c20577c17bb",
+      "verdict_sha256": "0ee44144ac5056c8c3da9b6e397ae068689c8b74144643a0762dbab8ba2e2ee7",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    }
+  ],
+  "findings": [
+    {
+      "finding_id": "TPIMP0071-RES-CTV-LSE03-HOTPATH",
+      "unit_id": "TP-IMP-0071",
+      "severity": "LOW",
+      "status": "DISPOSITIONED_ACCEPTED",
+      "found_at_sha": "72b15b1d9da854e86d350960374c00f297e3e9a2",
+      "summary": "CTV-LSE-03 proven at coordinator+ledger fencing level only; AcquireLWMSlice has no production gateway caller yet. Downstream slice wiring the gateway hot path must claim CTV-LSE-03 there; until then the vector stays unclaimed on the hot path (documented on the method). Owner: downstream gateway-wiring slice per Tech Lead acceptance 01a2a244-b637-734c-9e10-cc596ed9e122.",
+      "disposition_comment_id": "01a2a244-b637-734c-9e10-cc596ed9e122"
+    },
+    {
+      "finding_id": "TPIMP0071-RES-AUDIT-SEPARATE-TX",
+      "unit_id": "TP-IMP-0071",
+      "severity": "LOW",
+      "status": "DISPOSITIONED_ACCEPTED",
+      "found_at_sha": "72b15b1d9da854e86d350960374c00f297e3e9a2",
+      "summary": "Budget create/delete audit append runs in a separate org-scoped tx after the ledger commit; an audit failure returns 500 over a committed mutation (POST retry then surfaces duplicate-row 409). Documented in appendBudgetAudit. Owner: later hardening slice.",
+      "disposition_comment_id": "01a2a244-b637-734c-9e10-cc596ed9e122"
+    },
+    {
+      "finding_id": "TPIMP0071-RES-VITEST-FLAKE",
+      "unit_id": "TP-IMP-0071",
+      "severity": "LOW",
+      "status": "DISPOSITIONED_ACCEPTED",
+      "found_at_sha": "72b15b1d9da854e86d350960374c00f297e3e9a2",
+      "summary": "Pre-existing parallel-load vitest timeout class in non-FinOps suites (round5 DEF-022 etc.); standalone passes confirmed by QA on this slice heads. Upstream timeout/worker fix outstanding; no FinOps-surface failure. Owner: console test-infra follow-up.",
+      "disposition_comment_id": "01a2a244-b637-734c-9e10-cc596ed9e122"
+    },
+    {
+      "finding_id": "TPIMP0071-RES-AVAILABLE-PAYLOAD",
+      "unit_id": "TP-IMP-0071",
+      "severity": "LOW",
+      "status": "DISPOSITIONED_ACCEPTED",
+      "found_at_sha": "72b15b1d9da854e86d350960374c00f297e3e9a2",
+      "summary": "CR optional: BudgetExceededError.AvailableMicros payload from safeAvailableBalance ignores lease/escrow extra (refusal correct, payload overstated). Truthful-payload subtraction is a later ledger refinement; refusal semantics unaffected. Owner: later ledger slice.",
+      "disposition_comment_id": "01a2a244-b637-734c-9e10-cc596ed9e122"
+    }
+  ],
   "wave_gate": null
 }

@@ -23,26 +23,79 @@
     "TP-IMP-0063",
     "TP-IMP-0070"
   ],
-  "lifecycle_state": "AUTHORIZED_BLOCKED_ON_DEPS",
-  "attempt": 0,
-  "multica_issue_key": null,
-  "multica_issue_id": null,
-  "slice_branch": null,
-  "slice_pr_number": null,
-  "starting_checkpoint_sha": null,
-  "implementation_sha": null,
-  "qualified_sha": null,
-  "implementer_agent_id": null,
+  "lifecycle_state": "TECHNICALLY_ACCEPTED_DELEGATED",
+  "attempt": 1,
+  "multica_issue_key": "PAND-109",
+  "multica_issue_id": "01a2735e-c0a1-757b-8f62-02b886055f97",
+  "slice_branch": "pand-tp-imp-0071",
+  "slice_pr_number": 84,
+  "starting_checkpoint_sha": "7a2a5a5bbb0db610dc0e784dff06ca59b81aae7d",
+  "implementation_sha": "4b64b369563544fc389f23ca845857f7f27827cf",
+  "qualified_sha": "4b64b369563544fc389f23ca845857f7f27827cf",
+  "implementer_agent_id": "4e5d6e08-6e28-4c49-b17a-c10a8b58fb96",
   "writer_grant_id": null,
-  "verification_status": "NOT_STARTED",
-  "verification_evidence": [],
-  "independent_review_ids": [],
-  "path_refinements": [],
+  "verification_status": "PASS",
+  "verification_evidence": [
+    {
+      "kind": "QA_VERIFICATION",
+      "verdict": "PASS",
+      "reviewed_sha": "4b64b369563544fc389f23ca845857f7f27827cf",
+      "reviewer_agent_id": "68a835d6-e39f-4869-8190-bf9146aea8a0",
+      "multica_issue_key": "PAND-109",
+      "multica_comment_id": "01a2a244-68f8-764f-a6a8-6d48216280a4",
+      "verdict_sha256": "d519f65bf7358bd5e10ed04c248ee4883dce7cf0d535e3b1cfa05e28218773e3"
+    }
+  ],
+  "independent_review_ids": [
+    "REV-TP-IMP-0071-CR",
+    "REV-TP-IMP-0071-SA"
+  ],
+  "path_refinements": [
+    {
+      "unit_id": "TP-IMP-0071",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2a205-211e-7171-973a-f12a9e6b81de",
+      "reason": "Ruling B item 1 (admin surface): route registration for budgets POST/GET/DELETE, budgets/{budgetId}/leases, and finops:calc-preview in server.go route table; handlers live in owned finops_handlers.go (TP-IMP-0070 item B pattern). Tech Lead ruling 01a2a205-211e-7171-973a-f12a9e6b81de on PAND-109.",
+      "paths": [
+        "internal/admin/http/server.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0071",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2a205-211e-7171-973a-f12a9e6b81de",
+      "reason": "Ruling B item 2 (contract surface, 0068/0069/0070 pattern): embedded openapi-v1.json regenerated from owned openapi/admin-v1.yaml; route-count expectation 199 -> 204 in openapi_contract_test.go follows the 5 new registrations. Tech Lead ruling 01a2a205-211e-7171-973a-f12a9e6b81de on PAND-109. Addendum: generated console types listed for audit completeness (TP-IMP-0070 item C pattern) per Tech Lead correction 01a2a213-0f3a-73af-acc3-2a68a76db608 on PAND-109.",
+      "paths": [
+        "internal/admin/http/openapi-v1.json",
+        "internal/admin/http/openapi_contract_test.go",
+        "web/console/src/api/generated.ts",
+        "web/console/src/api/operation-policy.generated.ts"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0071",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2a205-211e-7171-973a-f12a9e6b81de",
+      "reason": "Ruling B item 3 (console routing): /finops/leases alias on the existing /finops/budgets route in routes.ts so the leases tab deep-links; the page itself lives in owned web/console/src/pages/finops/. Tech Lead ruling 01a2a205-211e-7171-973a-f12a9e6b81de on PAND-109.",
+      "paths": [
+        "web/console/src/shell/routes.ts"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0071",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2a20e-627b-7b3f-9ff1-0b8baed04471",
+      "reason": "Addendum ruling (admin test sibling): tpimp0071_test.go is the directly-imported test sibling of owned finops_handlers.go; spec SS03 permits test siblings and the file target does not prefix-attribute them (TP-IMP-0070 Ruling 1/2 pattern). Attribution only. Tech Lead addendum ruling 01a2a20e-627b-7b3f-9ff1-0b8baed04471 on PAND-109.",
+      "paths": [
+        "internal/admin/http/tpimp0071_test.go"
+      ]
+    }
+  ],
   "migration_refinements": [],
   "blocker_or_failure": null,
-  "acceptance_authority": null,
-  "accepted_by_role": null,
-  "accepted_comment_id": null,
+  "acceptance_authority": "DELEGATED_ENGINEERING_TEAM_DEC_105",
+  "accepted_by_role": "Tech Lead",
+  "accepted_comment_id": "01a2a244-b637-734c-9e10-cc596ed9e122",
   "founder_final_acceptance": false,
   "w6_production_runtime_certified": false,
   "feature_count": 3,

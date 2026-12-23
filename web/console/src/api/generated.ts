@@ -1859,7 +1859,11 @@ export interface paths {
         /** List hierarchical micro-USD budgets, settled balances, and active pre-request holds (SCR-12) */
         get: operations["listBudgets"];
         put?: never;
-        post?: never;
+        /**
+         * Create a hierarchical budget ceiling (TP-IMP-0071, FEAT-038)
+         * @description Child limits above the parent scope ceiling fail 403 scope_ceiling_forbidden; malformed thresholds fail 422 invalid_budget_thresholds.
+         */
+        post: operations["createBudget"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1873,10 +1877,55 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** Get one budget ledger (TP-IMP-0071, FEAT-038) */
+        get: operations["getBudget"];
         /** Configure hard/soft integer micro-USD budget ceilings (SCR-12) */
         put: operations["updateBudget"];
         post?: never;
+        /**
+         * Retire a budget ledger, preserving settlements (TP-IMP-0071, FEAT-038, AC-038-03)
+         * @description Refused with 409 while holds or conserving lease slices remain active.
+         */
+        delete: operations["deleteBudget"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/budgets/{budgetId}/leases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List epoch-fenced budget lease slices for one budget (TP-IMP-0071, FEAT-037)
+         * @description EXPIRED_UNCERTAIN_QUARANTINED slices carry quarantined_picos exposure until signed 0-egress proof or deadline aging resolves them; never auto-reclaimed.
+         */
+        get: operations["listBudgetLeases"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/finops:calc-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Evaluate conditional multi-tier pricing for a deployment (TP-IMP-0071, FEAT-040)
+         * @description Exact bracket settlement (service tier x context cliff x cache TTL) plus conservative upper-cliff hold when context_ceiling is supplied. Overlapping brackets fail 422 overlapping_pricing_tiers.
+         */
+        post: operations["finopsCalcPreview"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3929,6 +3978,56 @@ export interface components {
             negative_carryover_micros: number;
             unmetered_request_count?: number;
             version: number;
+        };
+        BudgetLease: {
+            /** @enum {string} */
+            holder_kind: "DP_POD" | "REGIONAL_CELL" | "VALKEY_LWM_POOL";
+            holder_id: string;
+            fencing_epoch: number;
+            valkey_run_id?: string;
+            parent_cell_id?: string;
+            /** @description Exact Uint128Pico decimal string */
+            granted_picos: string;
+            granted_micros: number;
+            settled_from_slice_picos: string;
+            quarantined_picos: string;
+            /** @enum {string} */
+            state: "ACTIVE" | "LWM_DRAINING" | "SURRENDERED" | "EXPIRED_UNCERTAIN_QUARANTINED" | "SETTLED_UNRECONCILED_EXPOSURE";
+            lease_expires_at_ms: number;
+            quarantine_deadline_ms?: number;
+        };
+        FinOpsCalcPreviewRequest: {
+            deployment_id: string;
+            /** @enum {string} */
+            service_tier: "STANDARD" | "BATCH" | "PRIORITY" | "FLEX" | "PROVISIONED_PTU";
+            context_tokens: number;
+            /** @description Upper context cliff for the conservative Phase-1 hold (BR-040-02) */
+            context_ceiling?: number;
+            input_tokens?: number;
+            output_tokens?: number;
+            cache_read_tokens?: number;
+            cache_read_1h?: boolean;
+            cache_write_tokens?: number;
+            /**
+             * @description Conditional cache-write bracket
+             * @enum {string}
+             */
+            cache_write_ttl?: "5M" | "1H";
+            reasoning_tokens?: number;
+        };
+        FinOpsCalcPreviewResponse: {
+            deployment_id: string;
+            service_tier: string;
+            lines: {
+                unit_kind: string;
+                units: number;
+                rate_pico_str: string;
+                cost_pico_str: string;
+                min_context_tokens: number;
+            }[];
+            total_cost_pico_str: string;
+            total_cost_micros?: number | null;
+            hold_micros?: number;
         };
         UsageChargebackRow: {
             /** @description Stable non-secret identifier for the group (e.g., virtual_key_id, project_id, env_id, or logical_model). */
@@ -9878,6 +9977,92 @@ export interface operations {
             };
         };
     };
+    createBudget: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    scope_tier: "ORGANIZATION" | "PROJECT" | "ENVIRONMENT" | "VIRTUAL_KEY";
+                    scope_id: string;
+                    hard_limit_micros: number;
+                    /** @enum {string} */
+                    period: "DAILY" | "MONTHLY" | "TOTAL_LIFETIME";
+                    soft_warning_percents?: number[];
+                };
+            };
+        };
+        responses: {
+            /** @description Created BudgetResource */
+            201: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BudgetResource"];
+                };
+            };
+            /** @description scope_ceiling_forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description invalid_budget_thresholds */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getBudget: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                budgetId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description BudgetResource */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BudgetResource"];
+                };
+            };
+            /** @description resource_not_found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
     updateBudget: {
         parameters: {
             query?: never;
@@ -9918,6 +10103,131 @@ export interface operations {
             };
             /** @description optimistic_lock_conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    deleteBudget: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+                /** @description Optimistic concurrency revision ETag (e.g., '"v3"'). Stale values return 409 optimistic_lock_conflict. */
+                "If-Match": components["parameters"]["IfMatchHeader"];
+            };
+            path: {
+                budgetId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description resource_not_found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description conflict_error */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listBudgetLeases: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                budgetId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Lease slices */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        leases: components["schemas"]["BudgetLease"][];
+                        has_more: boolean;
+                    };
+                };
+            };
+            /** @description resource_not_found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    finopsCalcPreview: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FinOpsCalcPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Conditional pricing preview */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FinOpsCalcPreviewResponse"];
+                };
+            };
+            /** @description invalid_rate_card */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description overlapping_pricing_tiers or model_pricing_unconfigured */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

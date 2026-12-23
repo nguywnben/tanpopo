@@ -767,7 +767,12 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		{Method: http.MethodGet, Path: "/admin/v1/traces/{requestId}", Action: rbac.ActionTraceReadMeta, Handler: s.handleGetTraceWaterfall},
 		{Method: http.MethodGet, Path: "/admin/v1/traces/{requestId}/debug-payload", Action: rbac.ActionTraceReadDebugBlob, Handler: s.handleGetTraceDebugPayload},
 		{Method: http.MethodGet, Path: "/admin/v1/budgets", Action: rbac.ActionBudgetRead, Handler: s.handleListBudgets},
+		{Method: http.MethodPost, Path: "/admin/v1/budgets", Action: rbac.ActionBudgetWrite, Handler: s.handleCreateBudget},
+		{Method: http.MethodGet, Path: "/admin/v1/budgets/{budgetId}", Action: rbac.ActionBudgetRead, Handler: s.handleGetBudget},
 		{Method: http.MethodPut, Path: "/admin/v1/budgets/{budgetId}", Action: rbac.ActionBudgetWrite, Handler: s.handleUpdateBudget},
+		{Method: http.MethodDelete, Path: "/admin/v1/budgets/{budgetId}", Action: rbac.ActionBudgetWrite, Handler: s.handleDeleteBudget},
+		{Method: http.MethodGet, Path: "/admin/v1/budgets/{budgetId}/leases", Action: rbac.ActionBudgetRead, Handler: s.handleListBudgetLeases},
+		{Method: http.MethodPost, Path: "/admin/v1/finops:calc-preview", Action: rbac.ActionBudgetRead, Handler: s.handleFinOpsCalcPreview},
 		{Method: http.MethodGet, Path: "/admin/v1/usage/summary", Action: rbac.ActionBudgetRead, Handler: s.handleGetUsageSummary},
 		{Method: http.MethodGet, Path: "/admin/v1/usage/export", Action: rbac.ActionBudgetRead, Handler: s.handleExportUsage},
 

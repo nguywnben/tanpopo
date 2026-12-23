@@ -588,9 +588,29 @@ export const operationPolicy = {
     "csrf": false,
     "ifMatch": false
   },
+  "POST /admin/v1/budgets": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "GET /admin/v1/budgets/{budgetId}": {
+    "csrf": false,
+    "ifMatch": false
+  },
   "PUT /admin/v1/budgets/{budgetId}": {
     "csrf": true,
     "ifMatch": true
+  },
+  "DELETE /admin/v1/budgets/{budgetId}": {
+    "csrf": true,
+    "ifMatch": true
+  },
+  "GET /admin/v1/budgets/{budgetId}/leases": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "POST /admin/v1/finops:calc-preview": {
+    "csrf": true,
+    "ifMatch": false
   },
   "GET /admin/v1/usage/summary": {
     "csrf": false,

@@ -1860,6 +1860,60 @@ components:
         unmetered_request_count: { type: integer }
         version: { type: integer }
 
+    BudgetLease:
+      type: object
+      required: [holder_kind, holder_id, fencing_epoch, granted_picos, granted_micros, settled_from_slice_picos, quarantined_picos, state, lease_expires_at_ms]
+      properties:
+        holder_kind: { type: string, enum: [DP_POD, REGIONAL_CELL, VALKEY_LWM_POOL] }
+        holder_id: { type: string }
+        fencing_epoch: { type: integer, minimum: 1 }
+        valkey_run_id: { type: string }
+        parent_cell_id: { type: string }
+        granted_picos: { type: string, pattern: "^[0-9]+$", description: "Exact Uint128Pico decimal string" }
+        granted_micros: { type: integer }
+        settled_from_slice_picos: { type: string, pattern: "^[0-9]+$" }
+        quarantined_picos: { type: string, pattern: "^[0-9]+$" }
+        state: { type: string, enum: [ACTIVE, LWM_DRAINING, SURRENDERED, EXPIRED_UNCERTAIN_QUARANTINED, SETTLED_UNRECONCILED_EXPOSURE] }
+        lease_expires_at_ms: { type: integer }
+        quarantine_deadline_ms: { type: integer }
+
+    FinOpsCalcPreviewRequest:
+      type: object
+      required: [deployment_id, service_tier, context_tokens]
+      properties:
+        deployment_id: { type: string }
+        service_tier: { type: string, enum: [STANDARD, BATCH, PRIORITY, FLEX, PROVISIONED_PTU] }
+        context_tokens: { type: integer, minimum: 0 }
+        context_ceiling: { type: integer, minimum: 0, description: "Upper context cliff for the conservative Phase-1 hold (BR-040-02)" }
+        input_tokens: { type: integer, minimum: 0 }
+        output_tokens: { type: integer, minimum: 0 }
+        cache_read_tokens: { type: integer, minimum: 0 }
+        cache_read_1h: { type: boolean }
+        cache_write_tokens: { type: integer, minimum: 0 }
+        cache_write_ttl: { type: string, enum: ["5M", "1H"], description: "Conditional cache-write bracket" }
+        reasoning_tokens: { type: integer, minimum: 0 }
+
+    FinOpsCalcPreviewResponse:
+      type: object
+      required: [deployment_id, service_tier, lines, total_cost_pico_str]
+      properties:
+        deployment_id: { type: string }
+        service_tier: { type: string }
+        lines:
+          type: array
+          items:
+            type: object
+            required: [unit_kind, units, rate_pico_str, cost_pico_str, min_context_tokens]
+            properties:
+              unit_kind: { type: string }
+              units: { type: integer }
+              rate_pico_str: { type: string, pattern: "^[0-9]+$" }
+              cost_pico_str: { type: string, pattern: "^[0-9]+$" }
+              min_context_tokens: { type: integer }
+        total_cost_pico_str: { type: string, pattern: "^[0-9]+$" }
+        total_cost_micros: { type: ["integer", "null"] }
+        hold_micros: { type: integer }
+
     UsageChargebackRow:
       type: object
       required: [group_key, exact_micro_usd, estimated_micro_usd, exact_request_count, estimated_request_count, unmetered_request_count]
@@ -6265,8 +6319,93 @@ paths:
                   data: { type: array, items: { $ref: "#/components/schemas/BudgetResource" } }
                   next_cursor: { type: ["string", "null"] }
                   has_more: { type: boolean }
+    post:
+      tags: [TracesAndFinOps]
+      operationId: createBudget
+      summary: Create a hierarchical budget ceiling (TP-IMP-0071, FEAT-038)
+      description: Child limits above the parent scope ceiling fail 403 scope_ceiling_forbidden; malformed thresholds fail 422 invalid_budget_thresholds.
+      parameters:
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [scope_tier, scope_id, hard_limit_micros, period]
+              properties:
+                scope_tier: { type: string, enum: [ORGANIZATION, PROJECT, ENVIRONMENT, VIRTUAL_KEY] }
+                scope_id: { type: string }
+                hard_limit_micros: { type: integer, minimum: 0 }
+                period: { type: string, enum: [DAILY, MONTHLY, TOTAL_LIFETIME] }
+                soft_warning_percents: { type: array, items: { type: integer } }
+      responses:
+        "201":
+          description: Created BudgetResource
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BudgetResource" }
+        "403":
+          description: scope_ceiling_forbidden
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "422":
+          description: invalid_budget_thresholds
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
 
   /admin/v1/budgets/{budgetId}:
+    get:
+      tags: [TracesAndFinOps]
+      operationId: getBudget
+      summary: Get one budget ledger (TP-IMP-0071, FEAT-038)
+      parameters:
+        - name: budgetId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: BudgetResource
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BudgetResource" }
+        "404":
+          description: resource_not_found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+    delete:
+      tags: [TracesAndFinOps]
+      operationId: deleteBudget
+      summary: Retire a budget ledger, preserving settlements (TP-IMP-0071, FEAT-038, AC-038-03)
+      description: Refused with 409 while holds or conserving lease slices remain active.
+      parameters:
+        - name: budgetId
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+        - $ref: "#/components/parameters/IfMatchHeader"
+      responses:
+        "204":
+          description: Deleted
+        "404":
+          description: resource_not_found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "409":
+          description: conflict_error
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
     put:
       tags: [TracesAndFinOps]
       operationId: updateBudget
@@ -6301,6 +6440,72 @@ paths:
               schema: { $ref: "#/components/schemas/BudgetResource" }
         "409":
           description: optimistic_lock_conflict
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/budgets/{budgetId}/leases:
+    get:
+      tags: [TracesAndFinOps]
+      operationId: listBudgetLeases
+      summary: List epoch-fenced budget lease slices for one budget (TP-IMP-0071, FEAT-037)
+      description: EXPIRED_UNCERTAIN_QUARANTINED slices carry quarantined_picos exposure until signed 0-egress proof or deadline aging resolves them; never auto-reclaimed.
+      parameters:
+        - name: budgetId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, default: 100, maximum: 500 }
+        - name: offset
+          in: query
+          required: false
+          schema: { type: integer, minimum: 0, default: 0 }
+      responses:
+        "200":
+          description: Lease slices
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [leases, has_more]
+                properties:
+                  leases: { type: array, items: { $ref: "#/components/schemas/BudgetLease" } }
+                  has_more: { type: boolean }
+        "404":
+          description: resource_not_found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/finops:calc-preview:
+    post:
+      tags: [TracesAndFinOps]
+      operationId: finopsCalcPreview
+      summary: Evaluate conditional multi-tier pricing for a deployment (TP-IMP-0071, FEAT-040)
+      description: Exact bracket settlement (service tier x context cliff x cache TTL) plus conservative upper-cliff hold when context_ceiling is supplied. Overlapping brackets fail 422 overlapping_pricing_tiers.
+      parameters:
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/FinOpsCalcPreviewRequest" }
+      responses:
+        "200":
+          description: Conditional pricing preview
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FinOpsCalcPreviewResponse" }
+        "400":
+          description: invalid_rate_card
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "422":
+          description: overlapping_pricing_tiers or model_pricing_unconfigured
           content:
             application/json:
               schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }

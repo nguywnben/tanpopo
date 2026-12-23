@@ -9,13 +9,16 @@ import {
   updateBudget,
 } from '../../api/managementClient';
 import type {components} from '../../api/generated';
+import {api, apiError} from '../../api/client';
 import {useI18n} from '../../i18n/I18nProvider';
 import {useRouter} from '../../router/RouterContext';
 import {DataTable} from '../../ui/primitives/DataTable';
 import {Drawer} from '../../ui/primitives/Overlays';
 import {Banner, Button, MetricStrip, SectionHeader, SelectField, StatusPill, Tabs, TextField, formatOperationalState} from '../../ui/primitives';
+import {PicoAmountDisplay} from '../../ui/patterns/PicoAmountDisplay';
 
 type Budget = components['schemas']['BudgetResource'];
+type BudgetLease = components['schemas']['BudgetLease'];
 type Chargeback = components['schemas']['UsageChargebackRow'];
 type Role = components['schemas']['RbacRole'];
 type Project = components['schemas']['Project'];
@@ -44,7 +47,7 @@ export function FinOpsPage({
 }) {
   const {navigate} = useRouter();
   const {t, formatNumber, formatMicroUSD} = useI18n();
-  const activeTab = pathname.startsWith('/finops/chargeback') ? 'chargeback' : 'budgets';
+  const activeTab = pathname.startsWith('/finops/chargeback') ? 'chargeback' : pathname.startsWith('/finops/leases') ? 'leases' : 'budgets';
   const [budgets, setBudgets] = useState<Budget[]>([]);
   const [rows, setRows] = useState<Chargeback[]>([]);
   const [keys, setKeys] = useState<VirtualKey[]>([]);
@@ -54,6 +57,10 @@ export function FinOpsPage({
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
+  const [leaseBudgetId, setLeaseBudgetId] = useState('');
+  const [leases, setLeases] = useState<BudgetLease[]>([]);
+  const [leasesLoading, setLeasesLoading] = useState(false);
+  const [leasesError, setLeasesError] = useState('');
 
   const [createOpen, setCreateOpen] = useState(false);
   const [scopeTier, setScopeTier] = useState<Budget['scope_tier']>(projectId ? 'PROJECT' : 'ORGANIZATION');
@@ -98,6 +105,31 @@ export function FinOpsPage({
   }, [projectId, environmentId, groupBy, t]);
 
   useEffect(() => { void refresh(); }, [refresh]);
+
+  useEffect(() => {
+    if (activeTab !== 'leases') return;
+    const targetId = leaseBudgetId || budgets[0]?.id || '';
+    if (!targetId) {
+      setLeases([]);
+      return;
+    }
+    let cancelled = false;
+    setLeasesLoading(true);
+    setLeasesError('');
+    fetchBudgetLeases(targetId)
+      .then(rows => {
+        if (!cancelled) setLeases(rows ?? []);
+      })
+      .catch((cause: unknown) => {
+        if (!cancelled) setLeasesError(t('finops.leases.loadFailed', {error: errText(cause, t)}));
+      })
+      .finally(() => {
+        if (!cancelled) setLeasesLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, leaseBudgetId, budgets, t]);
 
   function openCreateBudget() {
     const initialTier: Budget['scope_tier'] = projectId ? 'PROJECT' : 'ORGANIZATION';
@@ -266,10 +298,11 @@ export function FinOpsPage({
       <Tabs
         label={t('finops.tabsLabel')}
         activeId={activeTab}
-        onSelect={id => navigate(id === 'chargeback' ? '/finops/chargeback' : '/finops/budgets')}
+        onSelect={id => navigate(id === 'chargeback' ? '/finops/chargeback' : id === 'leases' ? '/finops/leases' : '/finops/budgets')}
         items={[
           {id: 'budgets', label: t('finops.tabBudgets'), count: budgets.length},
           {id: 'chargeback', label: t('finops.tabChargeback')},
+          {id: 'leases', label: t('finops.tabLeases'), count: leases.length},
         ]}
       />
 
@@ -375,7 +408,7 @@ export function FinOpsPage({
             ]}
           />
         </section>
-      ) : (
+      ) : activeTab === 'chargeback' ? (
         <section className="tp-section">
           <SectionHeader
             title={t('finops.chargebackBreakdown')}
@@ -453,6 +486,87 @@ export function FinOpsPage({
                     {row.unmetered_request_count > 0 ? <StatusPill tone="danger" label={formatOperationalState('UNMETERED_FLAGGED')} /> : null}
                     <span className="num">{formatNumber(row.unmetered_request_count)}</span>
                   </div>
+                ),
+              },
+            ]}
+          />
+        </section>
+      ) : (
+        <section className="tp-section">
+          <SectionHeader
+            title={t('finops.leases.title')}
+            count={leases.length}
+            actions={
+              <SelectField
+                label={t('finops.leases.selectBudget')}
+                value={leaseBudgetId || budgets[0]?.id || ''}
+                width={260}
+                onChange={next => setLeaseBudgetId(next)}
+                options={budgets.map(budget => ({
+                  value: budget.id,
+                  label: `${budget.scope_tier} · ${budget.scope_id}`,
+                }))}
+              />
+            }
+          />
+          {leases.some(lease => lease.state === 'EXPIRED_UNCERTAIN_QUARANTINED') ? (
+            <Banner tone="warn">{t('finops.leases.quarantineHint')}</Banner>
+          ) : null}
+          {leasesError ? <Banner tone="danger">{leasesError}</Banner> : null}
+          <DataTable
+            ariaLabel={t('finops.leases.title')}
+            loading={leasesLoading}
+            rows={leases}
+            rowKey={row => `${row.holder_kind}:${row.holder_id}:${row.fencing_epoch}`}
+            emptyTitle={t('finops.leases.emptyTitle')}
+            emptyDescription={t('finops.leases.emptyDesc')}
+            columns={[
+              {
+                id: 'holder',
+                header: t('finops.leases.col.holder'),
+                primary: true,
+                width: '24%',
+                render: row => (
+                  <div className="tp-stack-sm">
+                    <span style={{fontWeight: 600}}>{t(`finops.leases.holderKind.${row.holder_kind}`)}</span>
+                    <span className="mono tp-muted">{row.holder_id}</span>
+                    {row.valkey_run_id ? <span className="mono tp-muted">{row.valkey_run_id}</span> : null}
+                  </div>
+                ),
+              },
+              {
+                id: 'epoch',
+                header: t('finops.leases.col.epoch'),
+                width: '12%',
+                render: row => <span className="mono">{row.fencing_epoch}</span>,
+              },
+              {
+                id: 'granted',
+                header: t('finops.leases.col.granted'),
+                width: '18%',
+                render: row => <PicoAmountDisplay value={row.granted_picos} />,
+              },
+              {
+                id: 'settled',
+                header: t('finops.leases.col.settled'),
+                width: '16%',
+                render: row => <PicoAmountDisplay value={row.settled_from_slice_picos} />,
+              },
+              {
+                id: 'quarantined',
+                header: t('finops.leases.col.quarantined'),
+                width: '16%',
+                render: row => <PicoAmountDisplay value={row.quarantined_picos} />,
+              },
+              {
+                id: 'state',
+                header: t('finops.leases.col.state'),
+                width: '14%',
+                render: row => (
+                  <StatusPill
+                    tone={leaseStateTone(row.state)}
+                    label={t(`finops.leases.state.${row.state}`)}
+                  />
                 ),
               },
             ]}
@@ -585,6 +699,28 @@ export function FinOpsPage({
       </Drawer>
     </div>
   );
+}
+
+async function fetchBudgetLeases(budgetId: string) {
+  const result = await api.GET('/admin/v1/budgets/{budgetId}/leases', {
+    params: {path: {budgetId}},
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data.leases;
+}
+
+function leaseStateTone(state: BudgetLease['state']): 'ok' | 'warn' | 'danger' | 'neutral' {
+  switch (state) {
+    case 'ACTIVE':
+      return 'ok';
+    case 'EXPIRED_UNCERTAIN_QUARANTINED':
+      return 'danger';
+    case 'LWM_DRAINING':
+    case 'SETTLED_UNRECONCILED_EXPOSURE':
+      return 'warn';
+    default:
+      return 'neutral';
+  }
 }
 
 function errText(cause: unknown, t: (key: string) => string): string {
