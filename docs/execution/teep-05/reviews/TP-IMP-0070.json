@@ -16,6 +16,34 @@
     }
   ],
   "reviews": [],
-  "findings": [],
+  "findings": [
+    {
+      "finding_id": "TPIMP0070-RES-SETTLEMENT-WRITE",
+      "unit_id": "TP-IMP-0070",
+      "severity": "LOW",
+      "status": "DISPOSITIONED_ACCEPTED",
+      "found_at_sha": "ce1802c3adfda99711c28fc032b8c264fcdb1bb4",
+      "summary": "AC-033-03 settlement write + AC-035-04 loser settlement persistence deferred to TP-IMP-0071 (FinOps admission/lease conservation, depends on TP-IMP-0070). Production loser settlement stays fail-closed UNRECONCILED (never RELEASED_ABORTED after execution, never 0-value) until persistence lands; no phantom charge before persistence. Owner: TP-IMP-0071 per Tech Lead ruling 01a2a075-96cc-7b14-9a60-8d852dd9e443.",
+      "disposition_comment_id": "01a2a075-96cc-7b14-9a60-8d852dd9e443"
+    },
+    {
+      "finding_id": "TPIMP0070-RES-HOLD-ADMISSION",
+      "unit_id": "TP-IMP-0070",
+      "severity": "LOW",
+      "status": "DISPOSITIONED_ACCEPTED",
+      "found_at_sha": "ce1802c3adfda99711c28fc032b8c264fcdb1bb4",
+      "summary": "AC-035-02 FinOps hold admission (dual-hold PLACEMENT for hedge legs) deferred to TP-IMP-0071. Hedge dispatch gates on upfront coverage check (hold Primary + hold Hedge vs ledger balance) with soft skip; single-hold placement remains handler-owned until TP-IMP-0071. No phantom charge before persistence. Owner: TP-IMP-0071 per ruling 01a2a075-96cc.",
+      "disposition_comment_id": "01a2a075-96cc-7b14-9a60-8d852dd9e443"
+    },
+    {
+      "finding_id": "TPIMP0070-RES-FOURPOD-EVIDENCE",
+      "unit_id": "TP-IMP-0070",
+      "severity": "LOW",
+      "status": "DISPOSITIONED_ACCEPTED",
+      "found_at_sha": "ce1802c3adfda99711c28fc032b8c264fcdb1bb4",
+      "summary": "AC-036-01 four-pod live rolling-upgrade evidence deferred to TP-IMP-0074 (W1 exit gate, live multi-pod chaos). Unit-level drain mechanism (readyz flip, prestop, bounded drain, tombstone) verified on this slice. Owner: TP-IMP-0074 per ruling 01a2a075-96cc.",
+      "disposition_comment_id": "01a2a075-96cc-7b14-9a60-8d852dd9e443"
+    }
+  ],
   "wave_gate": null
 }

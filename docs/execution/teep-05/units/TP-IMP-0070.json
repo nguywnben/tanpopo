@@ -83,6 +83,35 @@
         "web/console/src/api/operation-policy.generated.ts",
         "internal/admin/http/openapi_contract_test.go"
       ]
+    },
+    {
+      "unit_id": "TP-IMP-0070",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2a081-8bc3-7136-98c6-2d0dce8aafc2",
+      "reason": "Addendum item 1: snapshot route view carries request_timeout_ms (route ceiling for the FEAT-033 monotonic clamp; column exists on route_policies, view drops it today) and RoutingConfig hedging_policy acceptance (strict parser otherwise rejects the FEAT-035 route key). Unknown-key rejection preserved for all other keys. Tech Lead addendum ruling 01a2a081-8bc3-7136-98c6-2d0dce8aafc2 on PAND-108.",
+      "paths": [
+        "internal/config/snapshot/routes_view.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0070",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2a081-8bc3-7136-98c6-2d0dce8aafc2",
+      "reason": "Addendum item 2: RankedTarget carries route timeout + hedging policy additively for failover adoption (FEAT-033 ceiling, FEAT-035 dispatch). No ranking behavior change. Tech Lead addendum ruling 01a2a081-8bc3-7136-98c6-2d0dce8aafc2 on PAND-108.",
+      "paths": [
+        "internal/routing/resolver/resolver.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0070",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2a081-8bc3-7136-98c6-2d0dce8aafc2",
+      "reason": "Addendum item 3: hedge leg adapters (per-leg writer capture, first-token claim, loser discard) and mid-stream server_draining_abort emission owned by each handler SSE pump; cannot land elsewhere. Conditions: policy gates (default-off, mutating excluded, budget soft-skip, brownout cap), loser chunks never reach client writer, abort frame exactly once without [DONE]. Tech Lead addendum ruling 01a2a081-8bc3-7136-98c6-2d0dce8aafc2 on PAND-108.",
+      "paths": [
+        "internal/ingress/http/chat_completions.go",
+        "internal/ingress/http/responses.go",
+        "internal/ingress/http/specialized.go"
+      ]
     }
   ],
   "migration_refinements": [],
