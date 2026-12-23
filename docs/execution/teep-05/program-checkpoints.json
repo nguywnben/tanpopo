@@ -728,6 +728,36 @@
       "verdict_sha256": "386611ac0fb06accbe731111334ca7ab3dd171887368911c7181841feb52771d",
       "read_only_attestation": true,
       "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TPIMP0071-AMEND-CR",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "verdict": "APPROVE",
+      "reviewed_sha": "e2fdb2374f252a4c664c5d88f7da38908f2b4b11",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-109",
+      "multica_comment_id": "01a2a23a-7b02-709d-97e6-39779291e45a",
+      "verdict_sha256": "fe748e3aed593527d6537c53a0bfd0c2a66171b88ef25f85ca877b94afc0b218",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TPIMP0071-AMEND-SA",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "verdict": "APPROVE",
+      "reviewed_sha": "e2fdb2374f252a4c664c5d88f7da38908f2b4b11",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-109",
+      "multica_comment_id": "01a2a23a-8497-7509-a3e4-da33a4635bd6",
+      "verdict_sha256": "2c6477b6524121dd1a3a382c6e8713458bb7ee8ed5c60959fb04bf7cd61a0227",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
     }
   ],
   "program_findings": [
@@ -936,6 +966,17 @@
       "code_reviewer_review_id": "REV-TPIMP0070-AMEND-CR",
       "security_auditor_review_id": "REV-TPIMP0070-AMEND-SA",
       "reason": "TP-IMP-0070 sanctioned admin operations absent from frozen target (PAND-108): the frozen admin-v1 target omits POST /admin/v1/deployments/{deploymentId} and GET /admin/v1/deployments/{deploymentId}/breaker-status, which FEAT-032 requires this slice to register for breaker trip/reset/status. 39b5d49fc694b852344ea7318ab3e2b02bd30297 adds exactly those two exact method+path triples to SANCTIONED_ADMIN_OPS, subtracted from invented only when label == \"admin\"; dataplane behavior, the RC9-deleted check, and the TP-IMP-0106 terminal equality limb are unchanged, and any other beyond-target operation still fails CONTRACT-COMPAT. The handler allowlists exactly :breaker-trip / :breaker-reset and 404s any other colon action, so the sanction cannot smuggle other actions. Frozen target byte-identical; fixtures cover sanctioned-pass, unsanctioned-still-fails, and dataplane-boundary-still-fails (8a1313dd8ebc0f976728c4f145961c64e0773001). Dual-approved: Code Reviewer APPROVE 01a2a0ea-2af7-7392-b742-d514c979e026 (REV-TPIMP0070-AMEND-CR) and Security Auditor APPROVE 01a2a0ea-3c55-7dc3-b5a0-a18d440176ab (REV-TPIMP0070-AMEND-SA), both bound to 8a1313dd8ebc0f976728c4f145961c64e0773001, amendment limb explicitly covering 39b5d49f, with covered_commits=[39b5d49fc694b852344ea7318ab3e2b02bd30297] accounting the mid-slice validator commit inside the qualified head; the qualified head itself needs no covered entry because the amendment commit_sha is accounted by definition. Whole-slice QA PASS 01a2a0e2-cb01-7839-a49d-6712eb9fc790, Code Reviewer APPROVE 01a2a0e8-8926-7101-97bd-3142fde89b91 and Security Auditor APPROVE 01a2a0e4-2bf5-7d15-84a4-bc2932440ecd on the same head. Residual recorded: the sanctioned set is a known frozen-target gap inherited by TP-IMP-0106 target-parity reckoning through the same pillar; it does not satisfy the 0106 equality limb and must be reconciled before 0106 acceptance. This record commit touches program-checkpoints.json only."
+    },
+    {
+      "amendment_id": "TPIMP0071-SANCTIONED-ADMIN-OPS",
+      "commit_sha": "e2fdb2374f252a4c664c5d88f7da38908f2b4b11",
+      "covered_commits": [
+        "f31f29fadeca11d2f92e847fbf09848163906e5a",
+        "1c06fd38cdee685ffe8de64d5248c9bb1b5a0ee5"
+      ],
+      "code_reviewer_review_id": "REV-TPIMP0071-AMEND-CR",
+      "security_auditor_review_id": "REV-TPIMP0071-AMEND-SA",
+      "reason": "TP-IMP-0071 sanctioned admin operations absent from frozen target (PAND-109): the frozen admin-v1 target omits GET /admin/v1/budgets/{budgetId}/leases and POST /admin/v1/finops:calc-preview, which FEAT-037/FEAT-040 require this slice to register. f31f29fadeca11d2f92e847fbf09848163906e5a adds exactly those two exact method+path triples to SANCTIONED_ADMIN_OPS, subtracted from invented only when label == \"admin\"; dataplane behavior, the RC9-deleted check, and the TP-IMP-0106 terminal equality limb are unchanged, and any other beyond-target operation still fails CONTRACT-COMPAT. Frozen target byte-identical; fixtures cover sanctioned-pass, unsanctioned-still-fails, and dataplane-boundary-still-fails (1c06fd38cdee685ffe8de64d5248c9bb1b5a0ee5; wildcard-negative fixture in e2fdb237). Dual-approved: Code Reviewer APPROVE 01a2a222-d316-71cc-9fcb-a740ef459e5a (REV-TPIMP0071-AMEND-CR) and Security Auditor APPROVE on amendment limb e2fdb237 01a2a23a-8497-7509-a3e4-da33a4635bd6 and whole-slice APPROVE 01a2a223-5b20-7b0b-8e5f-9d68d6ad596f (REV-TPIMP0071-AMEND-SA), amendment-limb approvals bound to e2fdb2374f252a4c664c5d88f7da38908f2b4b11; whole-slice approvals bound to 72b15b1d9da854e86d350960374c00f297e3e9a2, with covered_commits=[f31f29fa, 1c06fd38] accounting the mid-slice validator commits inside the qualified head. Whole-slice QA PASS 01a2a22f-016e-736f-a715-6482a0c557e5, Code Reviewer APPROVE 01a2a222-d316-71cc-9fcb-a740ef459e5a and Security Auditor APPROVE on amendment limb e2fdb237 01a2a23a-8497-7509-a3e4-da33a4635bd6 and whole-slice APPROVE 01a2a223-5b20-7b0b-8e5f-9d68d6ad596f on the same head. Residual recorded: the sanctioned set is a known frozen-target gap inherited by TP-IMP-0106 target-parity reckoning through the same pillar; it does not satisfy the 0106 equality limb and must be reconciled before 0106 acceptance. This record commit touches program-checkpoints.json only."
     }
   ]
 }
