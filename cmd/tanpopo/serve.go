@@ -56,6 +56,7 @@ import (
 	policyengine "github.com/nguywnben/tanpopo/internal/policy/engine"
 	"github.com/nguywnben/tanpopo/internal/provider/catalog"
 	"github.com/nguywnben/tanpopo/internal/ratelimit"
+	"github.com/nguywnben/tanpopo/internal/routing/breaker"
 	"github.com/nguywnben/tanpopo/internal/security/audit"
 	"github.com/nguywnben/tanpopo/internal/security/broker"
 	"github.com/nguywnben/tanpopo/internal/security/egress"
@@ -712,6 +713,35 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 	var marketplaceDone <-chan struct{}
 	var clusterNodesDone chan struct{}
 	nodeID := resolveRuntimeNodeID()
+	// TP-IMP-0070/FEAT-032: cluster-coordinated SM-04 breaker shared by
+	// Data Plane (acquire/record) and Admin (trip/reset/status). The
+	// shared Valkey store is wired only when a Valkey client exists;
+	// otherwise the node-local RAM breaker is the sole authority.
+	var breakerStore breaker.SharedBreakerStore
+	if vkClient != nil {
+		breakerStore = vkcluster.NewBreakerStore(vkClient)
+	}
+	localBreaker := breaker.New(breaker.Config{Now: func() time.Time { return time.Now().UTC() }})
+	clusterBreaker := breaker.NewClusterCircuitBreaker(breaker.ClusterConfig{Local: localBreaker, Store: breakerStore, NodeID: nodeID})
+	// Retry-storm budget (BR-032-02) is env-gated: unset keeps legacy
+	// unbounded retries; set N>0 caps retries at N per minute cluster-wide.
+	var retryBudget breaker.RetryBudget
+	if rawRB := strings.TrimSpace(os.Getenv("TANPOPO_RETRY_BUDGET_MAX_PER_WINDOW")); rawRB != "" {
+		parsedRB, perr := strconv.ParseInt(rawRB, 10, 64)
+		if perr != nil || parsedRB <= 0 {
+			vaultStore.Close()
+			closeKeys()
+			closeStore()
+			return nil, nil, nil, fmt.Errorf("invalid TANPOPO_RETRY_BUDGET_MAX_PER_WINDOW %q: must be an integer > 0", rawRB)
+		}
+		reps := int64(1)
+		if rawReps := strings.TrimSpace(os.Getenv("TANPOPO_VALKEY_REPLICAS")); rawReps != "" {
+			if parsedReps, rerr := strconv.ParseInt(rawReps, 10, 64); rerr == nil && parsedReps > 0 {
+				reps = parsedReps
+			}
+		}
+		retryBudget = vkcluster.NewRetryBudget(vkClient, parsedRB, time.Minute, reps)
+	}
 	if isPostgres || vkClient != nil {
 		var pubsubBus snapshot.PubSubBus
 		if vkClient != nil {
@@ -1210,6 +1240,8 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 			PolicyEvaluator: ingressPolicyEval, WSTVerifier: wstVerifier,
 			ExtensionQuarantine:      installerService.QuarantineInstallation,
 			RateLimiter:              vkRateLimiter,
+			ClusterBreaker:           clusterBreaker,
+			RetryBudget:              retryBudget,
 			BudgetLedger:             ledgerService,
 			Telemetry:                telemetryPipeline,
 			ResponseCache:            responseCache,
@@ -1414,7 +1446,7 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 					dataServer.FaultGuard().Reset(installationID)
 				}
 			},
-			Broker: blindBroker, OAuth: oauthService, A2ACoordinator: a2aCoordinator, ProviderRuntimeFactory: providerRuntimeFactory, Audit: auditLog,
+			Broker: blindBroker, OAuth: oauthService, A2ACoordinator: a2aCoordinator, ProviderRuntimeFactory: providerRuntimeFactory, Audit: auditLog, Breaker: clusterBreaker,
 			OfflineMode: offlineMode, MultiOrgDisabled: multiOrgDisabled,
 			TrustedProxyCIDRs: parseEnvCSV("TANPOPO_TRUSTED_PROXY_CIDRS"),
 			WebAuthnRPID:      strings.TrimSpace(os.Getenv("TANPOPO_WEBAUTHN_RP_ID")),
