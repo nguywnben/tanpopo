@@ -3627,11 +3627,18 @@ export interface components {
              * @enum {string}
              */
             translation_policy?: "STRICT" | "STRICT_BIJECTIVE";
+            hedging_policy?: components["schemas"]["HedgingPolicy"];
             targets: {
                 deployment_id: string;
                 priority_order?: number;
                 weight?: number;
             }[];
+        };
+        HedgingPolicy: {
+            /** @description Speculative hedging switch (FEAT-035); absent policy means disabled. */
+            enabled: boolean;
+            hedge_after_ms?: number;
+            max_hedge_rate_pct?: number;
         };
         AffinityConfig: {
             /** @description Bounded-load factor c (default 1.25); out-of-range yields 422 invalid_bounded_load_factor. */
