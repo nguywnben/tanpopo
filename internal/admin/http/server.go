@@ -775,6 +775,13 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		{Method: http.MethodPost, Path: "/admin/v1/finops:calc-preview", Action: rbac.ActionBudgetRead, Handler: s.handleFinOpsCalcPreview},
 		{Method: http.MethodGet, Path: "/admin/v1/usage/summary", Action: rbac.ActionBudgetRead, Handler: s.handleGetUsageSummary},
 		{Method: http.MethodGet, Path: "/admin/v1/usage/export", Action: rbac.ActionBudgetRead, Handler: s.handleExportUsage},
+		{Method: http.MethodGet, Path: "/admin/v1/usage/rollups", Action: rbac.ActionBudgetRead, Handler: s.handleListUsageRollups},
+		{Method: http.MethodPost, Path: "/admin/v1/usage/rollups:aggregate", Action: rbac.ActionBudgetWrite, Handler: s.handleAggregateUsageRollups},
+		{Method: http.MethodGet, Path: "/admin/v1/usage/receipts", Action: rbac.ActionBudgetRead, Handler: s.handleListUsageReceipts},
+		{Method: http.MethodPost, Path: "/admin/v1/usage/receipts:generate", Action: rbac.ActionBudgetWrite, Handler: s.handleGenerateUsageReceipt},
+		{Method: http.MethodPost, Path: "/admin/v1/usage/receipts:verify", Action: rbac.ActionBudgetRead, Handler: s.handleVerifyUsageReceipt},
+		{Method: http.MethodPost, Path: "/admin/v1/usage/reconcile", Action: rbac.ActionBudgetWrite, Handler: s.handleReconcileInvoice},
+		{Method: http.MethodGet, Path: "/admin/v1/usage/variances", Action: rbac.ActionBudgetRead, Handler: s.handleListUsageVariances},
 
 		{Method: http.MethodGet, Path: "/admin/v1/webhooks", Action: rbac.ActionWebhookRead, Handler: s.handleListWebhooks},
 		{Method: http.MethodPost, Path: "/admin/v1/webhooks", Action: rbac.ActionWebhookWrite, Handler: s.handleCreateWebhook},

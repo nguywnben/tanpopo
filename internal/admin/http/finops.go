@@ -20,6 +20,8 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/nguywnben/tanpopo/internal/config/snapshot"
 	"github.com/nguywnben/tanpopo/internal/finops/ledger"
+	"github.com/nguywnben/tanpopo/internal/finops/reconcile"
+	"github.com/nguywnben/tanpopo/internal/finops/rollup"
 	"github.com/nguywnben/tanpopo/internal/iam/rbac"
 	"github.com/nguywnben/tanpopo/internal/storage/port"
 )
@@ -642,9 +644,9 @@ func (s *Server) handleGetUsageSummary(w http.ResponseWriter, r *http.Request) {
 
 	groupBy := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("group_by")))
 	switch groupBy {
-	case "project", "env", "key", "model", "capacity_tier":
+	case "project", "env", "key", "model", "capacity_tier", "cost_center":
 	default:
-		writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "group_by must be one of project, env, key, model, or capacity_tier", false, nil)
+		writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "group_by must be one of project, env, key, model, capacity_tier, or cost_center", false, nil)
 		return
 	}
 
@@ -659,6 +661,94 @@ func (s *Server) handleGetUsageSummary(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"data": rows})
+}
+
+// handleFocusExport streams the FOCUS 1.1 chargeback profile
+// (TP-IMP-0072, FEAT-041): leaf-only rows keyed by virtual_key_id,
+// provider+fee==total in picos, CSV formula neutralization. Parquet
+// has no encoder dependency in this build and fails honestly with 501
+// instead of emitting a mislabeled payload.
+func (s *Server) handleFocusExport(w http.ResponseWriter, r *http.Request, sc *authSessionContext, orgID, format string) {
+	if format == "focus_1_1_parquet" {
+		writeErrorEnvelope(w, r, http.StatusNotImplemented, "focus_parquet_unavailable", "upstream_error", "FOCUS 1.1 Parquet export is not available in this build; use focus_1_1_csv or focus_1_1_jsonl", true, nil)
+		return
+	}
+	fromMs, toMs, okRange := parseOptionalTimeWindowParams(w, r)
+	if !okRange {
+		return
+	}
+	var feeBps *int64
+	if rawFee := strings.TrimSpace(r.URL.Query().Get("platform_fee_bps")); rawFee != "" {
+		n, err := strconv.ParseInt(rawFee, 10, 64)
+		if err != nil || n < 0 || n > 10000 {
+			writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "invalid_platform_fee_bps", "invalid_request_error", "platform_fee_bps must be an integer between 0 and 10000", false, nil)
+			return
+		}
+		feeBps = &n
+	}
+	tzName := strings.TrimSpace(r.URL.Query().Get("billing_timezone"))
+	if tzName == "" {
+		tzName = "UTC"
+	}
+	if _, err := rollup.LoadBillingTimezone(tzName); err != nil {
+		writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "invalid_iana_timezone", "invalid_request_error", "billing_timezone must be an IANA timezone", false, nil)
+		return
+	}
+	allowMissing := false
+	if v := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("allow_missing_cost_center"))); v == "true" || v == "1" {
+		allowMissing = true
+	}
+	var projectIDs []string
+	if !actorHasOrgScopeBinding(sc.Actor, orgID) {
+		projectIDs = actorProjectIDs(sc.Actor, orgID)
+		if len(projectIDs) == 0 {
+			projectIDs = []string{""}
+		}
+	}
+	q := reconcile.FocusQuery{
+		OrgID: orgID, ProjectIDs: projectIDs,
+		CostCenter:     strings.TrimSpace(r.URL.Query().Get("cost_center")),
+		PlatformFeeBps: feeBps, AllowMissingCostCenter: allowMissing,
+		BillingTimezone: tzName,
+	}
+	if fromMs != nil {
+		q.FromMs = *fromMs
+	}
+	if toMs != nil {
+		q.ToMs = *toMs
+	}
+	rows, err := s.finopsReconcileSvc().FocusRows(r.Context(), q)
+	if err != nil {
+		if errors.Is(err, reconcile.ErrMissingCostCenter) {
+			writeErrorEnvelope(w, r, http.StatusBadRequest, "missing_cost_center_tag", "invalid_request_error", "chargeback settlements are missing the mandatory cost_center tag", false, nil)
+			return
+		}
+		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed exporting FOCUS chargeback", true, nil)
+		return
+	}
+	if format == "focus_1_1_jsonl" {
+		var buf bytes.Buffer
+		if err := reconcile.WriteFocusJSONL(rows, &buf); err != nil {
+			writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed encoding FOCUS JSONL export", true, nil)
+			return
+		}
+		w.Header().Set("Content-Type", "application/x-ndjson; charset=utf-8")
+		w.Header().Set("Content-Disposition", `attachment; filename="tanpopo-focus-1.1.jsonl"`)
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(buf.Bytes())
+		return
+	}
+	var buf bytes.Buffer
+	if err := reconcile.WriteFocusCSV(rows, &buf); err != nil {
+		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed encoding FOCUS CSV export", true, nil)
+		return
+	}
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="tanpopo-focus-1.1.csv"`)
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(buf.Bytes())
 }
 
 func (s *Server) handleExportUsage(w http.ResponseWriter, r *http.Request) {
@@ -678,8 +768,13 @@ func (s *Server) handleExportUsage(w http.ResponseWriter, r *http.Request) {
 	if format == "" {
 		format = "csv"
 	}
+	// TP-IMP-0072 FOCUS 1.1 chargeback export (FEAT-041).
+	if format == "focus_1_1_csv" || format == "focus_1_1_jsonl" || format == "focus_1_1_parquet" {
+		s.handleFocusExport(w, r, sc, orgID, format)
+		return
+	}
 	if format != "csv" && format != "json" {
-		writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "format must be csv or json", false, nil)
+		writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "format must be csv, json, focus_1_1_csv, focus_1_1_jsonl, or focus_1_1_parquet", false, nil)
 		return
 	}
 
@@ -688,9 +783,9 @@ func (s *Server) handleExportUsage(w http.ResponseWriter, r *http.Request) {
 		groupBy = "project"
 	}
 	switch groupBy {
-	case "project", "env", "key", "model", "capacity_tier":
+	case "project", "env", "key", "model", "capacity_tier", "cost_center":
 	default:
-		writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "group_by must be one of project, env, key, model, or capacity_tier", false, nil)
+		writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "group_by must be one of project, env, key, model, capacity_tier, or cost_center", false, nil)
 		return
 	}
 
@@ -793,8 +888,10 @@ func parseOptionalTimeWindowParams(w http.ResponseWriter, r *http.Request) (*int
 		v := t.UTC().UnixMilli()
 		toMs = &v
 	}
-	if fromMs != nil && toMs != nil && *fromMs > *toMs {
-		writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "from cannot exceed to", false, nil)
+	// Half-open [from,to) windows (TP-IMP-0072, FND-005): an empty or
+	// reversed window is 400 invalid_time_window (AC-039-03).
+	if fromMs != nil && toMs != nil && *fromMs >= *toMs {
+		writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_time_window", "invalid_request_error", "from must be before to", false, nil)
 		return nil, nil, false
 	}
 	return fromMs, toMs, true
@@ -824,6 +921,11 @@ func (s *Server) queryUsageChargebackRows(ctx context.Context, sc *authSessionCo
 	case "model":
 		idExpr = `COALESCE(us.logical_model_slug, 'unknown')`
 		selectExpr = `COALESCE(us.logical_model_slug, 'unknown')`
+		prefixExpr = `''`
+		groupByExpr = `grp_key`
+	case "cost_center":
+		idExpr = `COALESCE(us.cost_center, '')`
+		selectExpr = `COALESCE(us.cost_center, '')`
 		prefixExpr = `''`
 		groupByExpr = `grp_key`
 	case "capacity_tier":
@@ -857,7 +959,9 @@ func (s *Server) queryUsageChargebackRows(ctx context.Context, sc *authSessionCo
 		args = append(args, *fromMs)
 	}
 	if toMs != nil {
-		conds = append(conds, `us.settled_at_ms <= ?`)
+		// Half-open [from,to): the `to` instant belongs to the next
+		// window (TP-IMP-0072 closed-interval skew fix, FND-005).
+		conds = append(conds, `us.settled_at_ms < ?`)
 		args = append(args, *toMs)
 	}
 

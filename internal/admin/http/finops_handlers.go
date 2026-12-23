@@ -5,15 +5,19 @@ package http
 
 import (
 	"context"
+	"crypto/ed25519"
 	"database/sql"
 	"errors"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/nguywnben/tanpopo/internal/config/snapshot"
 	"github.com/nguywnben/tanpopo/internal/finops/ledger"
 	"github.com/nguywnben/tanpopo/internal/finops/pricing"
+	"github.com/nguywnben/tanpopo/internal/finops/reconcile"
+	"github.com/nguywnben/tanpopo/internal/finops/rollup"
 	"github.com/nguywnben/tanpopo/internal/iam/rbac"
 	"github.com/nguywnben/tanpopo/internal/pkg/fixedpoint"
 	"github.com/nguywnben/tanpopo/internal/pkg/idgen"
@@ -619,4 +623,496 @@ func (s *Server) handleFinOpsCalcPreview(w http.ResponseWriter, r *http.Request)
 		resp.HoldMicros = &hold
 	}
 	writeJSON(w, http.StatusOK, resp)
+}
+
+// --- TP-IMP-0072 (DOM-06 Part 2): rollups, seals, reconciliation ---
+
+func (s *Server) finopsReconcileSvc() *reconcile.Service {
+	svc, _ := reconcile.NewServiceWithDialect(s.db, s.dialect, s.nowMs)
+	return svc
+}
+
+func (s *Server) finopsRollupAgg() *rollup.Aggregator {
+	agg, _ := rollup.NewAggregatorWithDialect(s.db, s.dialect, s.nowMs)
+	return agg
+}
+
+// parseRequiredWindow parses RFC3339 from/to query params as a half-open
+// [from,to) window; missing, malformed, or empty windows fail 400
+// invalid_time_window (AC-039-03).
+func parseRequiredWindow(w http.ResponseWriter, r *http.Request) (int64, int64, bool) {
+	rawFrom := strings.TrimSpace(r.URL.Query().Get("from"))
+	rawTo := strings.TrimSpace(r.URL.Query().Get("to"))
+	if rawFrom == "" || rawTo == "" {
+		writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_time_window", "invalid_request_error", "from and to are required RFC3339 date-times", false, nil)
+		return 0, 0, false
+	}
+	fromT, errFrom := time.Parse(time.RFC3339Nano, rawFrom)
+	toT, errTo := time.Parse(time.RFC3339Nano, rawTo)
+	if errFrom != nil || errTo != nil {
+		writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_time_window", "invalid_request_error", "from and to must be RFC3339 date-times", false, nil)
+		return 0, 0, false
+	}
+	fromMs, toMs := fromT.UTC().UnixMilli(), toT.UTC().UnixMilli()
+	if fromMs >= toMs {
+		writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_time_window", "invalid_request_error", "from must be before to", false, nil)
+		return 0, 0, false
+	}
+	return fromMs, toMs, true
+}
+
+type usageRollupDTO struct {
+	ProjectID             string `json:"project_id"`
+	EnvID                 string `json:"env_id"`
+	VirtualKeyID          string `json:"virtual_key_id"`
+	LogicalModelSlug      string `json:"logical_model_slug"`
+	BucketStartMs         int64  `json:"bucket_start_ms"`
+	BillingPeriodRefMs    int64  `json:"billing_period_ref_ms"`
+	RequestCount          int64  `json:"request_count"`
+	ExactMicroUSD         int64  `json:"exact_micro_usd"`
+	ExactPicos            string `json:"exact_picos"`
+	EstimatedMicroUSD     int64  `json:"estimated_micro_usd"`
+	EstimatedPicos        string `json:"estimated_picos"`
+	UnreconciledMicroUSD  int64  `json:"unreconciled_micro_usd"`
+	UnreconciledPicos     string `json:"unreconciled_picos"`
+	TotalPicos            string `json:"total_cost_picos"`
+	UnmeteredRequestCount int64  `json:"unmetered_request_count"`
+	InputTokensSum        int64  `json:"input_tokens_sum"`
+	OutputTokensSum       int64  `json:"output_tokens_sum"`
+}
+
+func toUsageRollupDTO(r rollup.HourlyRow) usageRollupDTO {
+	return usageRollupDTO{
+		ProjectID: r.ProjectID, EnvID: r.EnvID, VirtualKeyID: r.VirtualKeyID,
+		LogicalModelSlug: r.LogicalModelSlug, BucketStartMs: r.BucketStartMs,
+		BillingPeriodRefMs: r.BillingPeriodRefMs, RequestCount: r.RequestCount,
+		ExactMicroUSD: r.ExactMicroUSD, ExactPicos: r.ExactPicos,
+		EstimatedMicroUSD: r.EstimatedMicroUSD, EstimatedPicos: r.EstimatedPicos,
+		UnreconciledMicroUSD: r.UnreconciledMicroUSD, UnreconciledPicos: r.UnreconciledPicos,
+		TotalPicos: r.TotalPicos, UnmeteredRequestCount: r.UnmeteredRequestCount,
+		InputTokensSum: r.InputTokensSum, OutputTokensSum: r.OutputTokensSum,
+	}
+}
+
+// handleListUsageRollups returns watermarked hourly rollups unioned with
+// the live settlement tail (FEAT-039, BR-039-03): zero pico drift.
+func (s *Server) handleListUsageRollups(w http.ResponseWriter, r *http.Request) {
+	sc, ok := s.authenticate(w, r)
+	if !ok {
+		return
+	}
+	orgID, ok := s.resolveTargetOrgID(w, r, sc)
+	if !ok {
+		return
+	}
+	if !s.authorize(w, r, sc, rbac.ActionBudgetRead, rbac.TargetScope{OrgID: orgID, IsCollectionList: true}) {
+		return
+	}
+	fromMs, toMs, okWin := parseRequiredWindow(w, r)
+	if !okWin {
+		return
+	}
+	tzName := strings.TrimSpace(r.URL.Query().Get("billing_timezone"))
+	if tzName == "" {
+		tzName = "UTC"
+	}
+	if _, err := rollup.LoadBillingTimezone(tzName); err != nil {
+		writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "invalid_iana_timezone", "invalid_request_error", "billing_timezone must be an IANA timezone", false, nil)
+		return
+	}
+	rows, err := s.finopsRollupAgg().QueryUnion(r.Context(), orgID, fromMs, toMs, tzName)
+	if err != nil {
+		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed querying usage rollups", true, nil)
+		return
+	}
+	if !actorHasOrgScopeBinding(sc.Actor, orgID) {
+		allowed := map[string]bool{}
+		for _, pid := range actorProjectIDs(sc.Actor, orgID) {
+			allowed[pid] = true
+		}
+		filtered := make([]rollup.HourlyRow, 0, len(rows))
+		for _, row := range rows {
+			if allowed[row.ProjectID] {
+				filtered = append(filtered, row)
+			}
+		}
+		rows = filtered
+	}
+	out := make([]usageRollupDTO, 0, len(rows))
+	for i := range rows {
+		out = append(out, toUsageRollupDTO(rows[i]))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": out})
+}
+
+type aggregateRollupsRequest struct {
+	From            string `json:"from"`
+	To              string `json:"to"`
+	BillingTimezone string `json:"billing_timezone,omitempty"`
+}
+
+// handleAggregateUsageRollups folds settlements into hourly rollups and
+// advances watermarks, pre-minting next-period ledgers inside the T-1h
+// rollover horizon (FEAT-039).
+func (s *Server) handleAggregateUsageRollups(w http.ResponseWriter, r *http.Request) {
+	sc, ok := s.authenticate(w, r)
+	if !ok {
+		return
+	}
+	var req aggregateRollupsRequest
+	if !s.decodeJSONAndCheckOrgSpoofing(w, r, sc, &req) {
+		return
+	}
+	orgID, ok := s.resolveTargetOrgID(w, r, sc)
+	if !ok {
+		return
+	}
+	if !s.authorize(w, r, sc, rbac.ActionBudgetWrite, rbac.TargetScope{OrgID: orgID}) {
+		return
+	}
+	fromT, errFrom := time.Parse(time.RFC3339Nano, strings.TrimSpace(req.From))
+	toT, errTo := time.Parse(time.RFC3339Nano, strings.TrimSpace(req.To))
+	if errFrom != nil || errTo != nil || fromT.UTC().UnixMilli() >= toT.UTC().UnixMilli() {
+		writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_time_window", "invalid_request_error", "from must be an RFC3339 time before to", false, nil)
+		return
+	}
+	tzName := strings.TrimSpace(req.BillingTimezone)
+	if tzName == "" {
+		tzName = "UTC"
+	}
+	if _, err := rollup.LoadBillingTimezone(tzName); err != nil {
+		writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "invalid_iana_timezone", "invalid_request_error", "billing_timezone must be an IANA timezone", false, nil)
+		return
+	}
+	agg := s.finopsRollupAgg()
+	minted, mErr := agg.EnsureNextPeriodLedgers(r.Context(), orgID, tzName, s.nowMs())
+	if mErr != nil {
+		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed rolling budget periods", true, nil)
+		return
+	}
+	buckets, aErr := agg.AggregateRange(r.Context(), fromT.UTC().UnixMilli(), toT.UTC().UnixMilli())
+	if aErr != nil {
+		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed aggregating usage rollups", true, nil)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"buckets": buckets, "periods_minted": minted,
+		"billing_timezone": tzName,
+		"from_ms":          fromT.UTC().UnixMilli(), "to_ms": toT.UTC().UnixMilli(),
+	})
+}
+
+type periodSealDTO struct {
+	ID                       string `json:"id"`
+	LedgerID                 string `json:"ledger_id"`
+	PeriodStartMs            int64  `json:"period_start_ms"`
+	PeriodEndMs              int64  `json:"period_end_ms"`
+	BillingTimezone          string `json:"billing_timezone"`
+	SettledActualPicos       string `json:"settled_actual_picos"`
+	SettledEstimatedPicos    string `json:"settled_estimated_picos"`
+	SettledUnreconciledPicos string `json:"settled_unreconciled_picos"`
+	TotalCostPicos           string `json:"total_cost_picos"`
+	SettlementRowCount       int64  `json:"settlement_row_count"`
+	State                    string `json:"state"`
+	ReceiptJCSJSON           string `json:"receipt_jcs_json"`
+	ReceiptJCSHA256          string `json:"receipt_jcs_sha256"`
+	KeyID                    string `json:"ed25519_key_id"`
+	SignatureB64             string `json:"ed25519_sig_b64"`
+	SealedByPrincipalID      string `json:"sealed_by_principal_id"`
+	SealedAtMs               int64  `json:"sealed_at_ms"`
+}
+
+func toPeriodSealDTO(seal *reconcile.PeriodSeal) periodSealDTO {
+	return periodSealDTO{
+		ID: seal.ID, LedgerID: seal.LedgerID, PeriodStartMs: seal.PeriodStartMs,
+		PeriodEndMs: seal.PeriodEndMs, BillingTimezone: seal.BillingTimezone,
+		SettledActualPicos: seal.SettledActualPicos, SettledEstimatedPicos: seal.SettledEstimatedPicos,
+		SettledUnreconciledPicos: seal.SettledUnreconciledPicos, TotalCostPicos: seal.TotalCostPicos,
+		SettlementRowCount: seal.SettlementRowCount, State: seal.State,
+		ReceiptJCSJSON: seal.ReceiptJCSJSON, ReceiptJCSHA256: seal.ReceiptJCSHA256,
+		KeyID: seal.KeyID, SignatureB64: seal.SignatureB64,
+		SealedByPrincipalID: seal.SealedByPrincipalID, SealedAtMs: seal.SealedAtMs,
+	}
+}
+
+// handleListUsageReceipts lists signed period seals (FEAT-042).
+func (s *Server) handleListUsageReceipts(w http.ResponseWriter, r *http.Request) {
+	sc, ok := s.authenticate(w, r)
+	if !ok {
+		return
+	}
+	orgID, ok := s.resolveTargetOrgID(w, r, sc)
+	if !ok {
+		return
+	}
+	if !s.authorize(w, r, sc, rbac.ActionBudgetRead, rbac.TargetScope{OrgID: orgID, IsCollectionList: true}) {
+		return
+	}
+	seals, err := s.finopsReconcileSvc().ListSeals(r.Context(), orgID, strings.TrimSpace(r.URL.Query().Get("ledger_id")))
+	if err != nil {
+		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed listing period seals", true, nil)
+		return
+	}
+	out := make([]periodSealDTO, 0, len(seals))
+	for i := range seals {
+		out = append(out, toPeriodSealDTO(&seals[i]))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": out})
+}
+
+type generateReceiptRequest struct {
+	LedgerID string `json:"ledger_id"`
+}
+
+// handleGenerateUsageReceipt seals one ledger period with the
+// configured witness signer (FEAT-042). Fences: pending holds/escrows
+// 409 pending_final_settlements; unreviewed unreconciled spend 409
+// unreviewed_unreconciled_spend; re-sealing 409 period_seal_immutable.
+func (s *Server) handleGenerateUsageReceipt(w http.ResponseWriter, r *http.Request) {
+	sc, ok := s.authenticate(w, r)
+	if !ok {
+		return
+	}
+	var req generateReceiptRequest
+	if !s.decodeJSONAndCheckOrgSpoofing(w, r, sc, &req) {
+		return
+	}
+	orgID, ok := s.resolveTargetOrgID(w, r, sc)
+	if !ok {
+		return
+	}
+	if !s.authorize(w, r, sc, rbac.ActionBudgetWrite, rbac.TargetScope{OrgID: orgID}) {
+		return
+	}
+	ledgerID := strings.TrimSpace(req.LedgerID)
+	if ledgerID == "" {
+		writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "ledger_id is required", false, nil)
+		return
+	}
+	if s.witnessSigner == nil || len(s.witnessSigner.PrivateKey) == 0 {
+		writeErrorEnvelope(w, r, http.StatusServiceUnavailable, "signing_unavailable", "upstream_error", "period seal signing key is not configured", true, nil)
+		return
+	}
+	seal, err := s.finopsReconcileSvc().SealPeriod(r.Context(), reconcile.SealRequest{
+		OrgID: orgID, LedgerID: ledgerID, PrincipalID: sc.Actor.PrincipalID,
+		KeyID: s.witnessSigner.KeyID, PrivateKey: s.witnessSigner.PrivateKey,
+	})
+	if err != nil {
+		switch {
+		case errors.Is(err, reconcile.ErrPendingFinalSettlements):
+			writeErrorEnvelope(w, r, http.StatusConflict, "pending_final_settlements", "conflict_error", "active holds or escrows still carry this period", false, nil)
+		case errors.Is(err, reconcile.ErrUnreviewedUnreconciledSpend):
+			writeErrorEnvelope(w, r, http.StatusConflict, "unreviewed_unreconciled_spend", "conflict_error", "unreconciled settlements remain in this period", false, nil)
+		case errors.Is(err, reconcile.ErrSealImmutable):
+			writeErrorEnvelope(w, r, http.StatusConflict, "period_seal_immutable", "conflict_error", "period already sealed", false, nil)
+		case errors.Is(err, reconcile.ErrNotFound):
+			writeErrorEnvelope(w, r, http.StatusNotFound, "resource_not_found", "not_found_error", "budget ledger not found", false, nil)
+		default:
+			writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed sealing billing period", true, nil)
+		}
+		return
+	}
+	writeJSON(w, http.StatusCreated, toPeriodSealDTO(seal))
+}
+
+type verifyReceiptRequest struct {
+	SealID         string `json:"seal_id,omitempty"`
+	ReceiptJCSJSON string `json:"receipt_jcs_json,omitempty"`
+	SignatureB64   string `json:"ed25519_sig_b64,omitempty"`
+}
+
+// handleVerifyUsageReceipt verifies a seal signature against the
+// configured witness public key (FEAT-042). Stored seals verify by id;
+// detached receipts verify from the supplied JCS + signature.
+func (s *Server) handleVerifyUsageReceipt(w http.ResponseWriter, r *http.Request) {
+	sc, ok := s.authenticate(w, r)
+	if !ok {
+		return
+	}
+	var req verifyReceiptRequest
+	if !s.decodeJSONAndCheckOrgSpoofing(w, r, sc, &req) {
+		return
+	}
+	orgID, ok := s.resolveTargetOrgID(w, r, sc)
+	if !ok {
+		return
+	}
+	if !s.authorize(w, r, sc, rbac.ActionBudgetRead, rbac.TargetScope{OrgID: orgID}) {
+		return
+	}
+	if s.witnessSigner == nil || len(s.witnessSigner.PrivateKey) == 0 {
+		writeErrorEnvelope(w, r, http.StatusServiceUnavailable, "signing_unavailable", "upstream_error", "period seal verification key is not configured", true, nil)
+		return
+	}
+	receipt := strings.TrimSpace(req.ReceiptJCSJSON)
+	sigB64 := strings.TrimSpace(req.SignatureB64)
+	sealID := strings.TrimSpace(req.SealID)
+	if sealID != "" {
+		seal, err := s.finopsReconcileSvc().GetSeal(r.Context(), orgID, sealID)
+		if errors.Is(err, reconcile.ErrNotFound) {
+			writeErrorEnvelope(w, r, http.StatusNotFound, "resource_not_found", "not_found_error", "period seal not found", false, nil)
+			return
+		}
+		if err != nil {
+			writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed loading period seal", true, nil)
+			return
+		}
+		receipt = seal.ReceiptJCSJSON
+		sigB64 = seal.SignatureB64
+	}
+	if receipt == "" || sigB64 == "" {
+		writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "seal_id or receipt_jcs_json with ed25519_sig_b64 is required", false, nil)
+		return
+	}
+	pub, _ := s.witnessSigner.PrivateKey.Public().(ed25519.PublicKey)
+	if err := reconcile.VerifyReceipt([]byte(receipt), sigB64, pub); err != nil {
+		writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "invalid_signature", "invalid_request_error", "period seal signature verification failed", false, nil)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"valid": true, "seal_id": sealID, "ed25519_key_id": s.witnessSigner.KeyID,
+	})
+}
+
+type reconcileInvoiceRequest struct {
+	VendorKind           string `json:"vendor_kind"`
+	InvoicePeriodStartMs int64  `json:"invoice_period_start_ms"`
+	InvoicePeriodEndMs   int64  `json:"invoice_period_end_ms"`
+	MaturityWindow       string `json:"maturity_window"`
+	SourceCSV            string `json:"source_csv"`
+}
+
+type invoiceImportDTO struct {
+	ID                   string `json:"id"`
+	VendorKind           string `json:"vendor_kind"`
+	InvoicePeriodStartMs int64  `json:"invoice_period_start_ms"`
+	InvoicePeriodEndMs   int64  `json:"invoice_period_end_ms"`
+	MaturityWindow       string `json:"maturity_window"`
+	SourceSHA256         string `json:"source_sha256"`
+	VendorTotalPicos     string `json:"vendor_total_picos"`
+	GatewayTotalPicos    string `json:"gateway_total_picos"`
+	VarianceLineCount    int    `json:"variance_line_count"`
+	FlaggedLineCount     int    `json:"flagged_line_count"`
+	State                string `json:"state"`
+	CreatedAtMs          int64  `json:"created_at_ms"`
+}
+
+func toInvoiceImportDTO(imp *reconcile.Import) invoiceImportDTO {
+	return invoiceImportDTO{
+		ID: imp.ID, VendorKind: imp.VendorKind, InvoicePeriodStartMs: imp.PeriodStartMs,
+		InvoicePeriodEndMs: imp.PeriodEndMs, MaturityWindow: imp.MaturityWindow,
+		SourceSHA256: imp.SourceSHA256, VendorTotalPicos: imp.VendorTotalPicos,
+		GatewayTotalPicos: imp.GatewayTotalPicos, VarianceLineCount: imp.VarianceLineCount,
+		FlaggedLineCount: imp.FlaggedLineCount, State: imp.State, CreatedAtMs: imp.CreatedAtMs,
+	}
+}
+
+// handleReconcileInvoice imports one offline vendor invoice (FEAT-043).
+// Gateway settlements are never mutated (BRULE-017).
+func (s *Server) handleReconcileInvoice(w http.ResponseWriter, r *http.Request) {
+	sc, ok := s.authenticate(w, r)
+	if !ok {
+		return
+	}
+	var req reconcileInvoiceRequest
+	if !s.decodeJSONAndCheckOrgSpoofing(w, r, sc, &req) {
+		return
+	}
+	orgID, ok := s.resolveTargetOrgID(w, r, sc)
+	if !ok {
+		return
+	}
+	if !s.authorize(w, r, sc, rbac.ActionBudgetWrite, rbac.TargetScope{OrgID: orgID}) {
+		return
+	}
+	imp, err := s.finopsReconcileSvc().ImportInvoice(r.Context(), reconcile.ImportRequest{
+		OrgID: orgID, VendorKind: strings.TrimSpace(req.VendorKind),
+		PeriodStartMs: req.InvoicePeriodStartMs, PeriodEndMs: req.InvoicePeriodEndMs,
+		MaturityWindow: strings.TrimSpace(req.MaturityWindow),
+		SourceCSV:      []byte(req.SourceCSV), PrincipalID: sc.Actor.PrincipalID,
+	})
+	if err != nil {
+		switch {
+		case errors.Is(err, reconcile.ErrMalformedInvoice):
+			writeErrorEnvelope(w, r, http.StatusBadRequest, "malformed_invoice_file", "invalid_request_error", "vendor invoice file is malformed", false, nil)
+		case errors.Is(err, reconcile.ErrInvalidInput):
+			writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "vendor_kind, invoice period, maturity_window and source_csv are required and must be valid", false, nil)
+		default:
+			writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed importing vendor invoice", true, nil)
+		}
+		return
+	}
+	writeJSON(w, http.StatusCreated, toInvoiceImportDTO(imp))
+}
+
+type varianceLineDTO struct {
+	ID                  string `json:"id"`
+	ImportID            string `json:"import_id"`
+	LogicalModelSlug    string `json:"logical_model_slug"`
+	UsageDateUTC        string `json:"usage_date_utc"`
+	GatewaySettledPicos string `json:"gateway_settled_picos"`
+	VendorBilledPicos   string `json:"vendor_billed_picos"`
+	VarianceIsNegative  bool   `json:"variance_is_negative"`
+	VariancePicosMag    string `json:"variance_picos_mag"`
+	VarianceBps         int64  `json:"variance_bps"`
+	ReconciliationState string `json:"reconciliation_state"`
+	CreatedAtMs         int64  `json:"created_at_ms"`
+}
+
+// handleListUsageVariances lists invoice variance lines (FEAT-043).
+// Variance aggregates are org-wide (model/date), so project-scoped
+// actors without an org binding are denied rather than shown partial
+// org totals.
+func (s *Server) handleListUsageVariances(w http.ResponseWriter, r *http.Request) {
+	sc, ok := s.authenticate(w, r)
+	if !ok {
+		return
+	}
+	orgID, ok := s.resolveTargetOrgID(w, r, sc)
+	if !ok {
+		return
+	}
+	if !s.authorize(w, r, sc, rbac.ActionBudgetRead, rbac.TargetScope{OrgID: orgID, IsCollectionList: true}) {
+		return
+	}
+	if !actorHasOrgScopeBinding(sc.Actor, orgID) {
+		writeErrorEnvelope(w, r, http.StatusForbidden, "permission_error", "permission_error", "invoice variances require an organization-scoped FinOps binding", false, nil)
+		return
+	}
+	limit := 100
+	if v := strings.TrimSpace(r.URL.Query().Get("limit")); v != "" {
+		n, aErr := parseNonNegativeInt(v)
+		if aErr != nil || n < 1 || n > 500 {
+			writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "limit must be an integer between 1 and 500", false, nil)
+			return
+		}
+		limit = n
+	}
+	offset := 0
+	if v := strings.TrimSpace(r.URL.Query().Get("offset")); v != "" {
+		n, aErr := parseNonNegativeInt(v)
+		if aErr != nil {
+			writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "offset must be a non-negative integer", false, nil)
+			return
+		}
+		offset = n
+	}
+	lines, err := s.finopsReconcileSvc().ListVariances(r.Context(), orgID,
+		strings.TrimSpace(r.URL.Query().Get("import_id")),
+		strings.TrimSpace(r.URL.Query().Get("state")), limit, offset)
+	if err != nil {
+		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed listing invoice variances", true, nil)
+		return
+	}
+	out := make([]varianceLineDTO, 0, len(lines))
+	for _, l := range lines {
+		out = append(out, varianceLineDTO{
+			ID: l.ID, ImportID: l.ImportID, LogicalModelSlug: l.ModelSlug,
+			UsageDateUTC: l.DateUTC, GatewaySettledPicos: l.GatewaySettledPicos,
+			VendorBilledPicos: l.VendorBilledPicos, VarianceIsNegative: l.VarianceIsNegative,
+			VariancePicosMag: l.VariancePicosMag, VarianceBps: l.VarianceBps,
+			ReconciliationState: l.State, CreatedAtMs: l.CreatedAtMs,
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": out})
 }

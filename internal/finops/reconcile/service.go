@@ -54,6 +54,17 @@ type Service struct {
 	nowMs   func() int64
 }
 
+// NewServiceWithDialect constructs a Service on a caller-detected
+// dialect (admin server reuse; avoids a per-request DetectDialect probe).
+func NewServiceWithDialect(db *sql.DB, dialect port.Dialect, nowMsFn func() int64) (*Service, error) {
+	svc, err := NewService(db, nowMsFn)
+	if err != nil {
+		return nil, err
+	}
+	svc.dialect = dialect
+	return svc, nil
+}
+
 // NewService constructs a reconciliation Service.
 func NewService(db *sql.DB, nowMsFn func() int64) (*Service, error) {
 	if db == nil {

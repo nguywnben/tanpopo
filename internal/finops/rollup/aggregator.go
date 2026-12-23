@@ -221,6 +221,17 @@ func pad38(p fixedpoint.Uint128Pico) string {
 	return s
 }
 
+// NewAggregatorWithDialect constructs an Aggregator on a
+// caller-detected dialect (admin server reuse).
+func NewAggregatorWithDialect(db *sql.DB, dialect port.Dialect, nowMsFn func() int64) (*Aggregator, error) {
+	agg, err := NewAggregator(db, nowMsFn)
+	if err != nil {
+		return nil, err
+	}
+	agg.dialect = dialect
+	return agg, nil
+}
+
 // AggregateHour idempotently recomputes all rollup buckets for the hour containing anyTimestampMs.
 func (a *Aggregator) AggregateHour(ctx context.Context, anyTimestampMs int64) (int, error) {
 	start := FloorHourMs(anyTimestampMs)
