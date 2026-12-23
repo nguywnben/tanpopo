@@ -107,6 +107,11 @@ type RoutingConfig struct {
 	// Hedging is the FEAT-035 speculative-hedging policy
 	// (TP-IMP-0070): nil/absent means hedging disabled (fail-closed).
 	Hedging *HedgingRoutingConfig `json:"hedging_policy,omitempty"`
+	// TTFTTimeoutMs is the FEAT-033 route TTFT bound (TP-IMP-0070
+	// remedy, AC-033-01 ttft_timeout_ms): pre-first-token stall
+	// threshold for executor stall classification. Nil/absent falls
+	// back to the deployment first_byte_timeout_ms bound.
+	TTFTTimeoutMs *int64 `json:"ttft_timeout_ms,omitempty"`
 }
 
 // HedgingRoutingConfig mirrors the hedging_policy route key
@@ -121,7 +126,7 @@ type HedgingRoutingConfig struct {
 // HasDynamic reports whether any DOM-04 Part 2 section is configured.
 func (c RoutingConfig) HasDynamic() bool {
 	return len(c.Conditional) > 0 || c.Canary != nil || c.Shadow != nil ||
-		c.RoutingPlugin != nil || c.TranslationPolicy != "" || c.Hedging != nil
+		c.RoutingPlugin != nil || c.TranslationPolicy != "" || c.Hedging != nil || c.TTFTTimeoutMs != nil
 }
 
 // HasScoring reports whether multi-objective scoring is configured.
@@ -161,6 +166,10 @@ func (c RoutingConfig) Clone() RoutingConfig {
 		hedging := *c.Hedging
 		cp.Hedging = &hedging
 	}
+	if c.TTFTTimeoutMs != nil {
+		ttft := *c.TTFTTimeoutMs
+		cp.TTFTTimeoutMs = &ttft
+	}
 	return cp
 }
 
@@ -193,6 +202,9 @@ func ParseRoutingConfigJSONStrict(raw string) (RoutingConfig, error) {
 	}
 	if dec.More() {
 		return RoutingConfig{}, fmt.Errorf("routing_config_json contains trailing data")
+	}
+	if cfg.TTFTTimeoutMs != nil && *cfg.TTFTTimeoutMs < 0 {
+		return RoutingConfig{}, fmt.Errorf("routing_config_json ttft_timeout_ms must be >= 0")
 	}
 	cfg.AllowedDataRegions = normalizeRegionList(cfg.AllowedDataRegions)
 	return cfg, nil

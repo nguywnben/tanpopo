@@ -442,7 +442,16 @@ func (c *ClusterCircuitBreaker) RecordStallProbe(ctx context.Context, orgID, dep
 	if until.IsZero() {
 		until = c.now().Add(c.local.cfg.OpenCooldown)
 	}
-	if err := c.store.Trip(ctx, orgID, deploymentID, SharedTrip{State: StateCircuitOpenUnhealthy, UntilUnixMs: until.UnixMilli()}); err != nil {
+	// Stall canaries record after their probe context timed out
+	// (QA observation on cceab7e8): mirror on a fresh bounded
+	// context when the caller's context is already done.
+	tripCtx := ctx
+	if ctx == nil || ctx.Err() != nil {
+		var cancel context.CancelFunc
+		tripCtx, cancel = context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+	}
+	if err := c.store.Trip(tripCtx, orgID, deploymentID, SharedTrip{State: StateCircuitOpenUnhealthy, UntilUnixMs: until.UnixMilli()}); err != nil {
 		c.fallbacks.Add(1)
 	}
 	return tripped

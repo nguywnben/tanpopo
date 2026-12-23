@@ -369,14 +369,12 @@ func (s *Server) executeRoutedPreStreamFailover(
 	if effectiveTimeout > 0 {
 		requestDeadline = time.UnixMilli(s.nowMs()).UTC().Add(effectiveTimeout)
 	}
-	// TTFT bound (defect 2 fix): executor-level bound from the primary
-	// candidate's deployment first-byte timeout. Per-candidate wrapper
-	// classification below remains authoritative for mixed candidates.
+	// TTFT bound (defect 2 remedy): executor-level bound from the
+	// route ttft_timeout_ms carried on the primary candidate, with
+	// deployment first-byte fallback (ttftBoundForCandidate).
 	var ttftTimeout time.Duration
-	if len(candidates) > 0 && candidates[0] != nil && candidates[0].Target != nil && candidates[0].Target.Deployment != nil {
-		if fb := candidates[0].Target.Deployment.FirstByteTimeoutMs; fb > 0 {
-			ttftTimeout = time.Duration(fb) * time.Millisecond
-		}
+	if len(candidates) > 0 {
+		ttftTimeout = ttftBoundForCandidate(candidates[0])
 	}
 	// Bound the stream context so the hedged path honors the same
 	// deadline (sequential path uses Config.RequestDeadline).
@@ -1084,11 +1082,11 @@ func (s *Server) executeHedgedPreStreamFailover(
 			legCtx := context.WithValue(ctx, legWriterContextKey{}, http.ResponseWriter(cw))
 			legStart := time.Now()
 			res := attemptFn(legCtx, leg+1, cand)
-			// FEAT-033 TTFT classification per leg (defect 2 fix,
-			// hedged path): pre-stream overrun past the deployment
-			// first-byte bound is an upstream stall.
+			// FEAT-033 TTFT classification per leg (defect 2 remedy,
+			// hedged path): pre-stream overrun past the route TTFT
+			// bound (deployment fallback) is an upstream stall.
 			if !res.StreamStarted && !res.Succeeded && res.Outcome != breaker.OutcomeCallerError && res.Outcome != breaker.OutcomeClientCanceled {
-				if fb := dep.FirstByteTimeoutMs; fb > 0 && time.Since(legStart) > time.Duration(fb)*time.Millisecond {
+				if bound := ttftBoundForCandidate(cand); bound > 0 && time.Since(legStart) > bound {
 					res.Outcome = breaker.OutcomeSystemFault
 				}
 			}
@@ -1242,6 +1240,26 @@ func (s *Server) withHedgeBudgetContext(streamCtx, clientCtx context.Context, bu
 		},
 	}
 	return context.WithValue(streamCtx, hedgeBudgetContextKey{}, hb)
+}
+
+// ttftBoundForCandidate resolves the FEAT-033 TTFT bound for a
+// candidate: the route ttft_timeout_ms carried on RankedTarget
+// wins (AC-033-01 route value); the deployment
+// first_byte_timeout_ms is the fallback when the route sets no
+// bound. Zero means unbounded.
+func ttftBoundForCandidate(cand *resolver.RankedTarget) time.Duration {
+	if cand == nil {
+		return 0
+	}
+	if cand.TTFTTimeoutMs != nil && *cand.TTFTTimeoutMs > 0 {
+		return time.Duration(*cand.TTFTTimeoutMs) * time.Millisecond
+	}
+	if cand.Target != nil && cand.Target.Deployment != nil {
+		if fb := cand.Target.Deployment.FirstByteTimeoutMs; fb > 0 {
+			return time.Duration(fb) * time.Millisecond
+		}
+	}
+	return 0
 }
 
 // effectiveRequestTimeout applies the FEAT-033 monotonic ceiling:
