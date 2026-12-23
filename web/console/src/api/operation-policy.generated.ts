@@ -340,6 +340,10 @@ export const operationPolicy = {
     "csrf": true,
     "ifMatch": false
   },
+  "POST /admin/v1/deployments/{deploymentId}": {
+    "csrf": true,
+    "ifMatch": false
+  },
   "PATCH /admin/v1/deployments/{deploymentId}": {
     "csrf": true,
     "ifMatch": true
@@ -383,6 +387,10 @@ export const operationPolicy = {
   "POST /admin/v1/deployments/{deploymentId}/lifecycle": {
     "csrf": true,
     "ifMatch": true
+  },
+  "GET /admin/v1/deployments/{deploymentId}/breaker-status": {
+    "csrf": false,
+    "ifMatch": false
   },
   "POST /admin/v1/connections/{connectionId}/discover-models": {
     "csrf": true,
