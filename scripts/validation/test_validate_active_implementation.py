@@ -1177,6 +1177,8 @@ class TestActiveImplementation(unittest.TestCase):
             ("get", "/admin/v1/usage/variances"),
             ("post", "/admin/v1/usage/receipts:generate"),
             ("post", "/admin/v1/usage/receipts:verify"),
+            ("post", "/admin/v1/usage/reconcile"),
+            ("post", "/admin/v1/usage/rollups:aggregate"),
         ])
         codes, findings = self._codes()
         self.assertNotIn("CONTRACT-COMPAT", codes, [f.line() for f in findings])

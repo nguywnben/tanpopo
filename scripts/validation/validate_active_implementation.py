@@ -167,6 +167,8 @@ SANCTIONED_ADMIN_OPS = {
     ("GET", "/admin/v1/usage/variances"),
     ("POST", "/admin/v1/usage/receipts:generate"),
     ("POST", "/admin/v1/usage/receipts:verify"),
+    ("POST", "/admin/v1/usage/reconcile"),
+    ("POST", "/admin/v1/usage/rollups:aggregate"),
 }
 # TP-IMP-0066 sanctioned dataplane operations (Tech Lead ruling, PAND-104):
 # the ratified TP-IMP-0066 spec normatively requires these three
