@@ -88,6 +88,12 @@ type serveRuntimeConfig struct {
 	OTLPAllowPrivateIP  bool
 	HasOTLPAllowPrivate bool
 	OnListen            func(mainAddr, metricsAddr string)
+	// TP-IMP-0070/FEAT-036: explicit --drain-timeout / --prestop-wait
+	// flag overrides (flag > env > default).
+	DrainTimeout    time.Duration
+	HasDrainTimeout bool
+	PreStopWait     time.Duration
+	HasPreStopWait  bool
 }
 
 func newServeCommand(loc i18n.Locale) *cobra.Command {
@@ -99,6 +105,8 @@ func newServeCommand(loc i18n.Locale) *cobra.Command {
 	otlpAllowPrivateIP := parseEnvBool("TANPOPO_OTLP_ALLOW_PRIVATE_IP", false)
 	offlineFlag := false
 	multiOrgFlag := true
+	drainTimeoutFlag := ""
+	preStopWaitFlag := ""
 	cmd := &cobra.Command{
 		Use:   "serve",
 		Short: i18n.T(loc, "cli.serve.short"),
@@ -113,6 +121,14 @@ func newServeCommand(loc i18n.Locale) *cobra.Command {
 			if _, err := preStopWaitFromEnv(os.LookupEnv); err != nil {
 				return &testharness.ExitError{Code: testharness.ExitValidation, Message: i18n.T(loc, "cli.serve.err.invalid_drain"), Cause: err}
 			}
+			drainTimeoutOverride, hasDrainOverride, err := drainTimeoutFromFlag(drainTimeoutFlag)
+			if err != nil {
+				return &testharness.ExitError{Code: testharness.ExitValidation, Message: i18n.T(loc, "cli.serve.err.invalid_drain"), Cause: err}
+			}
+			preStopWaitOverride, hasPreStopOverride, err := preStopWaitFromFlag(preStopWaitFlag)
+			if err != nil {
+				return &testharness.ExitError{Code: testharness.ExitValidation, Message: i18n.T(loc, "cli.serve.err.invalid_drain"), Cause: err}
+			}
 			cfg := serveRuntimeConfig{
 				OfflineMode:         offlineFlag,
 				MultiOrgDisabled:    !multiOrgFlag,
@@ -125,6 +141,10 @@ func newServeCommand(loc i18n.Locale) *cobra.Command {
 				OTLPEndpoint:        otlpEndpoint,
 				OTLPAllowPrivateIP:  otlpAllowPrivateIP,
 				HasOTLPAllowPrivate: cmd.Flags().Changed("otlp-allow-private-ip"),
+				DrainTimeout:        drainTimeoutOverride,
+				HasDrainTimeout:     hasDrainOverride,
+				PreStopWait:         preStopWaitOverride,
+				HasPreStopWait:      hasPreStopOverride,
 			}
 			if err := serveWithConfig(cmd.Context(), role, listen, cfg); err != nil {
 				return &testharness.ExitError{Code: testharness.ExitInternal, Message: i18n.T(loc, "cli.serve.err.failed"), Cause: err}
@@ -140,6 +160,8 @@ func newServeCommand(loc i18n.Locale) *cobra.Command {
 	cmd.Flags().BoolVar(&otlpAllowPrivateIP, "otlp-allow-private-ip", otlpAllowPrivateIP, i18n.T(loc, "cli.serve.flag.otlp_allow_private_ip"))
 	cmd.Flags().BoolVar(&offlineFlag, "offline", false, i18n.T(loc, "cli.serve.flag.offline"))
 	cmd.Flags().BoolVar(&multiOrgFlag, "multi-org", true, i18n.T(loc, "cli.serve.flag.multi_org"))
+	cmd.Flags().StringVar(&drainTimeoutFlag, "drain-timeout", "", "Graceful drain timeout on shutdown, e.g. 120s (overrides TANPOPO_DRAIN_TIMEOUT)")
+	cmd.Flags().StringVar(&preStopWaitFlag, "prestop-wait", "", "Readiness-fence grace window before drain on shutdown, e.g. 5s (overrides TANPOPO_PRESTOP_WAIT)")
 	return cmd
 }
 
@@ -152,9 +174,21 @@ func serveWithConfig(ctx context.Context, role, listen string, cfg serveRuntimeC
 	if err != nil {
 		return err
 	}
+	if cfg.HasDrainTimeout {
+		if cfg.DrainTimeout < 0 || cfg.DrainTimeout > maxDrainTimeout {
+			return fmt.Errorf("--drain-timeout must be between 0s and %s", maxDrainTimeout)
+		}
+		drainTimeout = cfg.DrainTimeout
+	}
 	preStopWait, err := preStopWaitFromEnv(os.LookupEnv)
 	if err != nil {
 		return err
+	}
+	if cfg.HasPreStopWait {
+		if cfg.PreStopWait < 0 || cfg.PreStopWait > maxPreStopWait {
+			return fmt.Errorf("--prestop-wait must be between 0s and %s", maxPreStopWait)
+		}
+		preStopWait = cfg.PreStopWait
 	}
 	var draining atomic.Bool
 	handler, metricsHandler, closeRuntime, err := buildRuntimeDetailed(ctx, role, listen, nil, &draining, cfg)
@@ -374,6 +408,34 @@ func preStopWaitFromEnv(lookup func(string) (string, bool)) (time.Duration, erro
 		return 0, fmt.Errorf("TANPOPO_PRESTOP_WAIT must be between 0s and %s", maxPreStopWait)
 	}
 	return wait, nil
+}
+
+// drainTimeoutFromFlag parses --drain-timeout. Empty means unset
+// (env/default resolution applies); set=false reports that case.
+func drainTimeoutFromFlag(raw string) (time.Duration, bool, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return 0, false, nil
+	}
+	d, err := time.ParseDuration(raw)
+	if err != nil || d < 0 || d > maxDrainTimeout {
+		return 0, false, fmt.Errorf("--drain-timeout must be between 0s and %s", maxDrainTimeout)
+	}
+	return d, true, nil
+}
+
+// preStopWaitFromFlag parses --prestop-wait with the same bounds as
+// TANPOPO_PRESTOP_WAIT.
+func preStopWaitFromFlag(raw string) (time.Duration, bool, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return 0, false, nil
+	}
+	d, err := time.ParseDuration(raw)
+	if err != nil || d < 0 || d > maxPreStopWait {
+		return 0, false, fmt.Errorf("--prestop-wait must be between 0s and %s", maxPreStopWait)
+	}
+	return d, true, nil
 }
 
 func buildRuntime(ctx context.Context, role, listen string) (http.Handler, func() error, error) {
