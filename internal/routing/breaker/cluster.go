@@ -32,6 +32,9 @@ type SharedTrip struct {
 	ProbeOwner   string // node ID holding the HALF_OPEN probe slot
 	ProbeSeq     uint64
 	ProbeUntilMs int64
+	// ProbeInFlight reports a fresh shared probe slot (Valkey path;
+	// the fake/store owner string may be empty there).
+	ProbeInFlight bool
 }
 
 // SharedBreakerStore coordinates SM-04 trips and the single-pod HALF_OPEN
@@ -44,6 +47,9 @@ type SharedBreakerStore interface {
 	AcquireProbe(ctx context.Context, orgID, deploymentID, nodeID string, ttl time.Duration) (seq uint64, ok bool, err error)
 	ReleaseProbe(ctx context.Context, orgID, deploymentID, nodeID string, seq uint64) error
 	Clear(ctx context.Context, orgID, deploymentID string) error
+	// ClearExpired deletes the shared trip only when its cooldown
+	// has already passed (conditional; never wipes a fresh re-trip).
+	ClearExpired(ctx context.Context, orgID, deploymentID string) error
 }
 
 // ClusterCircuitBreaker wraps a node-local CircuitBreaker with optional
@@ -127,7 +133,7 @@ func (c *ClusterCircuitBreaker) AcquireAttempt(ctx context.Context, orgID, deplo
 		if now.Before(until) {
 			return false, StateThrottledCooldown, false, nil
 		}
-		_ = c.store.Clear(ctx, orgID, deploymentID)
+		_ = c.store.ClearExpired(ctx, orgID, deploymentID)
 		return c.local.AcquireAttempt(deploymentID, snapshotState, snapshotCooldownUntilMs)
 	case StateCircuitOpenUnhealthy:
 		if now.Before(until) {
@@ -142,9 +148,20 @@ func (c *ClusterCircuitBreaker) AcquireAttempt(ctx context.Context, orgID, deplo
 		if !ok {
 			return false, StateHalfOpenProbing, false, nil
 		}
-		// Mirror the probe locally so local accounting agrees.
-		_, _, localProbe, localRelease := c.local.AcquireAttempt(deploymentID, StateHalfOpenProbing, nil)
-		_ = localProbe
+		// Mirror the probe locally so local accounting agrees. The
+		// local mirror is authoritative same-pod (C-1): if it denies
+		// because a probe is already in flight here, release the
+		// just-acquired shared slot and deny.
+		localAllowed, localState, _, localRelease := c.local.AcquireAttempt(deploymentID, StateHalfOpenProbing, nil)
+		if !localAllowed {
+			rctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			_ = c.store.ReleaseProbe(rctx, orgID, deploymentID, c.nodeID, seq)
+			cancel()
+			if localState == "" {
+				localState = StateHalfOpenProbing
+			}
+			return false, localState, false, nil
+		}
 		return true, StateHalfOpenProbing, true, func() {
 			if localRelease != nil {
 				localRelease()
@@ -398,7 +415,7 @@ func (c *ClusterCircuitBreaker) Status(ctx context.Context, orgID, deploymentID,
 			st := DeploymentStatus{
 				State:          trip.State,
 				Eligible:       false,
-				ProbeInFlight:  trip.ProbeOwner != "",
+				ProbeInFlight:  trip.ProbeOwner != "" || trip.ProbeInFlight,
 				EWMALatency:    local.EWMALatency,
 				HasEWMALatency: local.HasEWMALatency,
 			}

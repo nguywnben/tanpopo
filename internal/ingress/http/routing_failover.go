@@ -459,12 +459,15 @@ func (s *Server) executeRoutedPreStreamFailover(
 		if s.routeResolver != nil && targetID != "" {
 			s.routeResolver.DecInflight(targetID)
 		}
-		// TP-IMP-0070/FEAT-033: per-candidate TTFT bound from the
-		// deployment first-byte timeout. Pre-stream overruns are
-		// upstream stalls; caller errors keep their classification.
-		if cand != nil && cand.Target != nil && cand.Target.Deployment != nil && !res.StreamStarted && !res.Succeeded && res.Outcome != breaker.OutcomeCallerError && res.Outcome != breaker.OutcomeClientCanceled {
-			if ttftMs := cand.Target.Deployment.FirstByteTimeoutMs; ttftMs > 0 {
-				if elapsed := time.UnixMilli(s.nowMs()).Sub(attemptStart); elapsed > time.Duration(ttftMs)*time.Millisecond {
+		// TP-IMP-0070/FEAT-033: per-candidate TTFT bound resolved
+		// through ttftBoundForCandidate (route value primary,
+		// deployment fallback; R-1 fix — the closure previously
+		// read the deployment bound only, bypassing route
+		// precedence). Pre-stream overruns are upstream stalls;
+		// caller errors keep their classification.
+		if cand != nil && !res.StreamStarted && !res.Succeeded && res.Outcome != breaker.OutcomeCallerError && res.Outcome != breaker.OutcomeClientCanceled {
+			if bound := ttftBoundForCandidate(cand); bound > 0 {
+				if elapsed := time.UnixMilli(s.nowMs()).Sub(attemptStart); elapsed > bound {
 					res.Outcome = breaker.OutcomeSystemFault
 				}
 			}

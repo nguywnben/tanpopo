@@ -48,15 +48,17 @@ redis.call('PEXPIRE', KEYS[1], ARGV[3])
 return {1}
 `
 
-// KEYS[1]=key ARGV[1]=now_ms (reserved)
-// Returns {state_code, until_ms, probe_seq, probe_until_ms} or {0,0,0,0}.
-// Expired rows are returned as-is: the caller elects the single
-// HALF_OPEN probe via AcquireProbe when until_ms has passed.
+// KEYS[1]=key ARGV[1]=now_ms
+// Returns {state_code, until_ms, probe_seq, probe_until_ms, probe_in_flight}
+// or {0,0,0,0,0}. Expired rows are returned as-is: the caller elects
+// the single HALF_OPEN probe via AcquireProbe when until_ms has passed.
 const luaBreakerGetScript = `
-local vals = redis.call('HMGET', KEYS[1], 'state_code', 'until_ms', 'probe_seq', 'probe_until_ms')
-if not vals[1] then return {0, 0, 0, 0} end
+local vals = redis.call('HMGET', KEYS[1], 'state_code', 'until_ms', 'probe_seq', 'probe_until_ms', 'probe_owner')
+if not vals[1] then return {0, 0, 0, 0, 0} end
 local untilMs = tonumber(vals[2]) or 0
-return {tonumber(vals[1]) or 0, untilMs, tonumber(vals[3]) or 0, tonumber(vals[4]) or 0}
+local probeUntilMs = tonumber(vals[4]) or 0
+local inFlight = (vals[5] and probeUntilMs > tonumber(ARGV[1])) and 1 or 0
+return {tonumber(vals[1]) or 0, untilMs, tonumber(vals[3]) or 0, probeUntilMs, inFlight}
 `
 
 // KEYS[1]=key ARGV[1]=now_ms ARGV[2]=owner ARGV[3]=ttl_ms
@@ -65,7 +67,7 @@ const luaBreakerAcquireProbeScript = `
 local vals = redis.call('HMGET', KEYS[1], 'probe_owner', 'probe_until_ms', 'probe_seq')
 local untilMs = tonumber(vals[2]) or 0
 local nowMs = tonumber(ARGV[1])
-if vals[1] and untilMs > nowMs and vals[1] ~= ARGV[2] then
+if vals[1] and untilMs > nowMs then
   return {0, 0}
 end
 local seq = redis.call('HINCRBY', KEYS[1], 'probe_seq', 1)
@@ -106,7 +108,7 @@ func (s *BreakerStore) GetTrip(ctx context.Context, orgID, deploymentID string) 
 		return breaker.SharedTrip{}, false, err
 	}
 	arr, err := res.AsIntSlice()
-	if err != nil || len(arr) < 4 {
+	if err != nil || len(arr) < 5 {
 		return breaker.SharedTrip{}, false, fmt.Errorf("valkey: unexpected breaker get reply")
 	}
 	if arr[0] == 0 {
@@ -117,10 +119,11 @@ func (s *BreakerStore) GetTrip(ctx context.Context, orgID, deploymentID string) 
 		state = breaker.StateThrottledCooldown
 	}
 	return breaker.SharedTrip{
-		State:        state,
-		UntilUnixMs:  arr[1],
-		ProbeSeq:     uint64(arr[2]),
-		ProbeUntilMs: arr[3],
+		State:         state,
+		UntilUnixMs:   arr[1],
+		ProbeSeq:      uint64(arr[2]),
+		ProbeUntilMs:  arr[3],
+		ProbeInFlight: arr[4] == 1,
 	}, true, nil
 }
 
@@ -203,6 +206,30 @@ func (s *BreakerStore) Clear(ctx context.Context, orgID, deploymentID string) er
 		return err
 	}
 	_, err = s.client.EvalLua(ctx, "return redis.call('DEL', KEYS[1])", []string{key})
+	return err
+}
+
+// KEYS[1]=key ARGV[1]=now_ms. Deletes only when until_ms has passed,
+// so a re-trip landing between GetTrip and clear is never wiped.
+const luaBreakerClearExpiredScript = `
+local untilMs = tonumber(redis.call('HGET', KEYS[1], 'until_ms'))
+if untilMs and untilMs <= tonumber(ARGV[1]) then
+  redis.call('DEL', KEYS[1])
+  return {1}
+end
+return {0}
+`
+
+// ClearExpired conditionally deletes an expired shared trip.
+func (s *BreakerStore) ClearExpired(ctx context.Context, orgID, deploymentID string) error {
+	if err := s.ready(); err != nil {
+		return err
+	}
+	key, err := breakerKey(orgID, deploymentID)
+	if err != nil {
+		return err
+	}
+	_, err = s.client.EvalLua(ctx, luaBreakerClearExpiredScript, []string{key}, strconv.FormatInt(s.now().UnixMilli(), 10))
 	return err
 }
 

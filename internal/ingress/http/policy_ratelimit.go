@@ -572,8 +572,8 @@ func (s *Server) acquireRateLimits(
 	}
 
 	// Byte bulkhead (TP-IMP-0070/FEAT-034): enforced wherever the
-	// backend supports inflight-byte leases (memory limiter and its
-	// scaled fallback); Valkey Lua byte buckets are a follow-on.
+	// backend supports inflight-byte leases — the memory limiter,
+	// the Valkey limiter's Lua reserve, and its scaled fallback.
 	var byteLeases []*ratelimit.StreamLease
 	if pre.bodyBytes > 0 {
 		if bl, ok := s.rateLimiter.(interface {

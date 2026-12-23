@@ -1578,7 +1578,15 @@ func (s *Server) probeDeploymentStall(rp *snapshot.RoutePolicyView, target *snap
 	}
 	defer rt.release()
 
-	body := []byte(`{"model":"` + dep.UpstreamModelName + `","messages":[{"role":"user","content":"ping"}],"max_tokens":1,"stream":true}`)
+	body, mErr := json.Marshal(struct {
+		Model     string `json:"model"`
+		Messages  []any  `json:"messages"`
+		MaxTokens int    `json:"max_tokens"`
+		Stream    bool   `json:"stream"`
+	}{Model: dep.UpstreamModelName, Messages: []any{map[string]string{"role": "user", "content": "ping"}}, MaxTokens: 1, Stream: true})
+	if mErr != nil {
+		return // unmarshalable probe body: config faults never trip SM-04
+	}
 	key := &snapshot.VirtualKeyView{ID: "stall-probe", OrgID: rp.OrgID, ProjectID: rp.ProjectID, EnvID: rp.EnvID}
 	meta := ingressContext{RequestID: "stall-probe:" + dep.ID}
 	_, egressReq, constraint, err := s.transformAndBuildEgress(ctx, meta, key, target, rt, body, nil, nil, "chat")

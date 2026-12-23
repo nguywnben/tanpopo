@@ -417,6 +417,105 @@ func (r *RateLimiter) AcquireStreamSlot(ctx context.Context, scope ratelimit.Lim
 	return lease, resOut, nil
 }
 
+// Lua scripts reserving inflight input bytes cluster-wide
+// (TP-IMP-0070/FEAT-034 byte bulkhead, R-2 fix).
+// KEYS[1]=bytes_key ARGV[1]=nbytes ARGV[2]=max_bytes ARGV[3]=ttl_ms
+// Returns {1, remaining} when reserved, else {0, remaining}.
+const luaAcquireBytesScript = `
+local nbytes = tonumber(ARGV[1])
+local maxBytes = tonumber(ARGV[2])
+local cur = tonumber(redis.call('GET', KEYS[1])) or 0
+if cur < 0 then cur = 0 end
+if cur + nbytes > maxBytes then
+	local rem = maxBytes - cur
+	if rem < 0 then rem = 0 end
+	return {0, rem}
+end
+local nextVal = redis.call('INCRBY', KEYS[1], nbytes)
+redis.call('PEXPIRE', KEYS[1], ARGV[3])
+local rem = maxBytes - nextVal
+if rem < 0 then rem = 0 end
+return {1, rem}
+`
+
+// KEYS[1]=bytes_key ARGV[1]=nbytes. Releases without dropping below 0.
+const luaReleaseBytesScript = `
+local cur = tonumber(redis.call('GET', KEYS[1])) or 0
+local nextVal = cur - tonumber(ARGV[1])
+if nextVal <= 0 then
+	redis.call('DEL', KEYS[1])
+	return 0
+end
+return redis.call('INCRBY', KEYS[1], -tonumber(ARGV[1]))
+`
+
+// AcquireBytes reserves inflight input bytes under scope (FEAT-034
+// byte bulkhead in Valkey mode). Healthy path reserves cluster-wide
+// via Lua; degraded path delegates to the scaled local fallback,
+// mirroring AcquireStreamSlot.
+func (r *RateLimiter) AcquireBytes(scope ratelimit.LimitScope, nbytes, maxBytes int64) (*ratelimit.StreamLease, ratelimit.CheckResult, error) {
+	// Signature mirrors MemoryLimiter.AcquireBytes (the ingress
+	// byte-lease seam carries no context); Lua calls run on a
+	// bounded background context.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := validateRateLimitScope(scope); err != nil {
+		return nil, ratelimit.CheckResult{}, err
+	}
+	if nbytes < 0 {
+		nbytes = 0
+	}
+	if maxBytes < 0 {
+		return r.fallback.AcquireBytes(scope, nbytes, maxBytes)
+	}
+	suffix := fmt.Sprintf("%s:%s:%s", scope.ProjectID, scope.EnvID, scope.VirtualKeyID)
+	bytesKey, err := Key(scope.OrgID, "rl", "bytes:"+suffix)
+	if err != nil {
+		return nil, ratelimit.CheckResult{}, err
+	}
+	if r.client == nil || r.client.raw == nil {
+		r.recordDegraded(errors.New("valkey client unavailable"))
+		return r.fallback.AcquireBytes(scope, nbytes, r.scaledLimitValue(maxBytes))
+	}
+	res, err := r.client.EvalLua(
+		ctx,
+		luaAcquireBytesScript,
+		[]string{bytesKey},
+		strconv.FormatInt(nbytes, 10),
+		strconv.FormatInt(maxBytes, 10),
+		strconv.FormatInt(streamTTLMs, 10),
+	)
+	if err != nil {
+		if IsCrossSlotError(err) {
+			return nil, ratelimit.CheckResult{}, fmt.Errorf("%w: %v", ErrCrossOrgKeyViolation, err)
+		}
+		r.recordDegraded(err)
+		return r.fallback.AcquireBytes(scope, nbytes, r.scaledLimitValue(maxBytes))
+	}
+	arr, err := res.AsIntSlice()
+	if err != nil || len(arr) < 2 {
+		r.recordDegraded(fmt.Errorf("unexpected lua AcquireBytes reply: %w", err))
+		return r.fallback.AcquireBytes(scope, nbytes, r.scaledLimitValue(maxBytes))
+	}
+	r.recordHealthy()
+	resOut := ratelimit.CheckResult{
+		Allowed:        arr[0] == 1,
+		HasBytes:       true,
+		RemainingBytes: arr[1],
+		RetryAfterSec:  1,
+	}
+	if !resOut.Allowed {
+		resOut.DenialCode = "tenant_bulkhead_exceeded"
+		return nil, resOut, fmt.Errorf("%w: nbytes=%d max=%d", ratelimit.ErrBulkheadExceeded, nbytes, maxBytes)
+	}
+	lease := ratelimit.NewStreamLease(func() {
+		releaseCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_, _ = r.client.EvalLua(releaseCtx, luaReleaseBytesScript, []string{bytesKey}, strconv.FormatInt(nbytes, 10))
+	})
+	return lease, resOut, nil
+}
+
 // ReconcileTokens credits unused estimated tokens or deducts token overrun in Valkey.
 func (r *RateLimiter) ReconcileTokens(ctx context.Context, scope ratelimit.LimitScope, estimatedTokens, actualTokens int64, limits ratelimit.Limits) error {
 	if err := validateRateLimitScope(scope); err != nil {

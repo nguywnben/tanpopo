@@ -155,7 +155,7 @@ func (g *HedgeRateGate) Allow() bool {
 	if g.maxPct <= 0 {
 		return false
 	}
-	if g.rand()*1 < g.maxPct*10 {
+	if g.rand() < g.maxPct*10 {
 		g.hedges.Add(1)
 		g.dispatched.Add(1)
 		return true
@@ -326,16 +326,16 @@ func ExecuteHedged(ctx context.Context, cfg HedgingConfig, req HedgeRequest, pri
 		case ev, ok := <-primaryCh:
 			if !ok {
 				primaryDone = true
+				// A leg closing without a Done event still settles
+				// as loser when the other leg won (guarded inside).
+				settleLoser(0, ChunkEvent{Done: true, Executed: true})
 				continue
 			}
 			res = forwardLegEvent(0, ev, winner, cancelLeg, settleLoser, out, &res)
 			if ev.Done {
 				primaryDone = true
-				if loser := otherLeg(winner.winner()); loser == 1 && hedgeStarted && !hedgeDone {
-					// Winner finished; loser ctx already cancelled at
-					// claim. Drain happens via loop until hedgeDone.
-				}
-				_ = loserSettled
+				// Winner finished; loser ctx already cancelled at
+				// claim. Drain happens via loop until hedgeDone.
 			}
 		case ev, ok := <-hedgeCh:
 			if !hedgeStarted {
@@ -347,6 +347,7 @@ func ExecuteHedged(ctx context.Context, cfg HedgingConfig, req HedgeRequest, pri
 			}
 			if !ok {
 				hedgeDone = true
+				settleLoser(1, ChunkEvent{Done: true, Executed: true})
 				continue
 			}
 			res = forwardLegEvent(1, ev, winner, cancelLeg, settleLoser, out, &res)
