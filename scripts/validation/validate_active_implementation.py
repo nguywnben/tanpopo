@@ -148,6 +148,15 @@ SANCTIONED_ADMIN_OPS = {
     # absent from the frozen admin target. Exact registered ops only.
     ("POST", "/admin/v1/deployments/{deploymentId}"),
     ("GET", "/admin/v1/deployments/{deploymentId}/breaker-status"),
+    # TP-IMP-0071 lease + calc-preview ops (Tech Lead ruling
+    # 01a2a205-211e-7171-973a-f12a9e6b81de on PAND-109): GET
+    # /admin/v1/budgets/{budgetId}/leases required by FEAT-037 and
+    # POST /admin/v1/finops:calc-preview required by FEAT-040, both
+    # absent from the frozen admin target (which carries only the
+    # slash form /admin/v1/finops/calc-preview, a different op).
+    # Exact registered ops only.
+    ("GET", "/admin/v1/budgets/{budgetId}/leases"),
+    ("POST", "/admin/v1/finops:calc-preview"),
 }
 # TP-IMP-0066 sanctioned dataplane operations (Tech Lead ruling, PAND-104):
 # the ratified TP-IMP-0066 spec normatively requires these three

@@ -37,7 +37,36 @@
   "verification_status": "NOT_STARTED",
   "verification_evidence": [],
   "independent_review_ids": [],
-  "path_refinements": [],
+  "path_refinements": [
+    {
+      "unit_id": "TP-IMP-0071",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2a205-211e-7171-973a-f12a9e6b81de",
+      "reason": "Ruling B item 1 (admin surface): route registration for budgets POST/GET/DELETE, budgets/{budgetId}/leases, and finops:calc-preview in server.go route table; handlers live in owned finops_handlers.go (TP-IMP-0070 item B pattern). Tech Lead ruling 01a2a205-211e-7171-973a-f12a9e6b81de on PAND-109.",
+      "paths": [
+        "internal/admin/http/server.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0071",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2a205-211e-7171-973a-f12a9e6b81de",
+      "reason": "Ruling B item 2 (contract surface, 0068/0069/0070 pattern): embedded openapi-v1.json regenerated from owned openapi/admin-v1.yaml; route-count expectation 199 -> 204 in openapi_contract_test.go follows the 5 new registrations. Tech Lead ruling 01a2a205-211e-7171-973a-f12a9e6b81de on PAND-109.",
+      "paths": [
+        "internal/admin/http/openapi-v1.json",
+        "internal/admin/http/openapi_contract_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0071",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2a205-211e-7171-973a-f12a9e6b81de",
+      "reason": "Ruling B item 3 (console routing): /finops/leases alias on the existing /finops/budgets route in routes.ts so the leases tab deep-links; the page itself lives in owned web/console/src/pages/finops/. Tech Lead ruling 01a2a205-211e-7171-973a-f12a9e6b81de on PAND-109.",
+      "paths": [
+        "web/console/src/shell/routes.ts"
+      ]
+    }
+  ],
   "migration_refinements": [],
   "blocker_or_failure": null,
   "acceptance_authority": null,
