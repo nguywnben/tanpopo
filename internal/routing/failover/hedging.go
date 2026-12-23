@@ -19,6 +19,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"net/http"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -58,6 +59,11 @@ type ChunkEvent struct {
 	Tokens        int64
 	Executed      bool
 	UsageAccuracy string // ACTUAL | ESTIMATED | UNRECONCILED (loser input)
+	// Header/Status ride the first-token event of a leg (TP-IMP-0070
+	// ingress adoption): the consumer commits them to the client
+	// writer exactly once, when the leg claims the winner lock.
+	Header http.Header
+	Status int
 }
 
 // LegFunc executes one speculative leg. leg 0 is primary, leg 1 hedge.
