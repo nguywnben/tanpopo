@@ -445,7 +445,20 @@ func (a *Aggregator) aggregateRange(ctx context.Context, fromMs, toMs int64, org
 		_ = rows.Close()
 		_ = orgID
 	}
+	// Role gate (recovery A): read current_user once per fold; only
+	// policy-audience roles attempt watermark writes.
+	watermarkWrites := true
+	if a.dialect == port.DialectPostgres {
+		cu, cuErr := currentUserTx(ctx, tx)
+		if cuErr != nil {
+			return 0, cuErr
+		}
+		watermarkWrites = watermarkRoleAllowed(cu)
+	}
 	for _, orgID := range foldedOrgs {
+		if !watermarkWrites {
+			break
+		}
 		// PG FORCE RLS: rollup_watermarks WITH CHECK requires
 		// app.current_org_id = org_id per row; the fold loop leaves
 		// the setting on the last org, so reset it per watermark.
@@ -538,6 +551,32 @@ func watermarkRLSContextSQL(dialect port.Dialect) string {
 		return "SELECT set_config('app.migration_tx', 'on', true)"
 	}
 	return ""
+}
+
+// watermarkRoleAllowed reports whether the PostgreSQL current_user
+// is in a rollup_watermarks policy audience (0011: tenant_isolation TO
+// tanpopo_dp_app/tanpopo_cp_tenant_app, migrator_maintenance TO
+// tanpopo_migrator). The legacy tanpopo_app role (Stage 2 test DSN)
+// is in neither audience and holds no grant, so watermark writes are
+// skipped for it (Tech Lead ruling 01a2a45a, recovery A): QueryUnion
+// then falls back to the full live settlement tail with zero drift.
+// Authorized-role failures still propagate fail-closed — this gate
+// never swallows a write error. Residual:
+// TPIMP0072-RES-WATERMARK-LEGACY-ROLE.
+func watermarkRoleAllowed(currentUser string) bool {
+	switch currentUser {
+	case "tanpopo_dp_app", "tanpopo_cp_tenant_app", "tanpopo_migrator":
+		return true
+	}
+	return false
+}
+
+func currentUserTx(ctx context.Context, tx *sql.Tx) (string, error) {
+	var user string
+	if err := tx.QueryRowContext(ctx, "SELECT current_user").Scan(&user); err != nil {
+		return "", err
+	}
+	return user, nil
 }
 
 func enableWatermarkRLSContextTx(ctx context.Context, tx *sql.Tx, dialect port.Dialect) error {

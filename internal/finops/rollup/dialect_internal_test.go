@@ -32,3 +32,18 @@ func TestWatermarkRLSContextSQLDialects(t *testing.T) {
 		t.Fatalf("sqlite watermark RLS context = %q, want empty", got)
 	}
 }
+
+// Recovery A (Tech Lead 01a2a45a): only policy-audience roles attempt
+// watermark writes; legacy tanpopo_app skips (union live-tail fallback).
+func TestWatermarkRoleAllowed(t *testing.T) {
+	for _, u := range []string{"tanpopo_dp_app", "tanpopo_cp_tenant_app", "tanpopo_migrator"} {
+		if !watermarkRoleAllowed(u) {
+			t.Fatalf("%s must be allowed", u)
+		}
+	}
+	for _, u := range []string{"tanpopo_app", "postgres", "tanpopo_cp_ops_app", ""} {
+		if watermarkRoleAllowed(u) {
+			t.Fatalf("%q must be gated out", u)
+		}
+	}
+}
