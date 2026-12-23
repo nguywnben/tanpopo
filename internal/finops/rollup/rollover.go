@@ -118,7 +118,7 @@ func (a *Aggregator) EnsureNextPeriodLedgers(ctx context.Context, orgID, tzName 
 			thresholds = "[50,80,100]"
 		}
 		idSum := sha256.Sum256([]byte(fmt.Sprintf("%s|%s|%s|%s|%d", orgID, src.scopeType, src.scopeID, src.periodKind, nextStart)))
-		newID := "bgt_" + hex.EncodeToString(idSum[:])[:24]
+		newID := "bdg_" + hex.EncodeToString(idSum[:])[:24]
 		var insertSQL string
 		if a.dialect == port.DialectPostgres {
 			insertSQL = `

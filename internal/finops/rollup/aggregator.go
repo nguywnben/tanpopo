@@ -90,10 +90,10 @@ func NewAggregator(db *sql.DB, nowMsFn func() int64) (*Aggregator, error) {
 	}, nil
 }
 
-// settlementPicos resolves one settlement's pico total. The persisted
+// SettlementPicos resolves one settlement's pico total. The persisted
 // 38-digit total_cost_picos is authoritative; legacy rows written before
 // pico persistence carry micros only and fall back to exact micros*1e6.
-func settlementPicos(raw any, micros int64) (fixedpoint.Uint128Pico, error) {
+func SettlementPicos(raw any, micros int64) (fixedpoint.Uint128Pico, error) {
 	var s string
 	switch v := raw.(type) {
 	case nil:
@@ -278,7 +278,7 @@ func (a *Aggregator) AggregateRange(ctx context.Context, fromMs, toMs int64) (in
 				_ = rows.Close()
 				return 0, "", 0, "", sErr
 			}
-			picos, pErr := settlementPicos(rawPicos, micros)
+			picos, pErr := SettlementPicos(rawPicos, micros)
 			if pErr != nil {
 				_ = rows.Close()
 				return 0, "", 0, "", pErr
@@ -714,7 +714,7 @@ func (a *Aggregator) liveTailTx(ctx context.Context, tx *sql.Tx, orgID string, f
 		if sErr := rows.Scan(&id, &proj, &env, &vkey, &model, &settledAt, &stampRef, &accuracy, &rawPicos, &micros, &inTok, &outTok); sErr != nil {
 			return nil, sErr
 		}
-		picos, pErr := settlementPicos(rawPicos, micros)
+		picos, pErr := SettlementPicos(rawPicos, micros)
 		if pErr != nil {
 			return nil, pErr
 		}
