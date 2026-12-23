@@ -37,10 +37,10 @@ type RateLimiter struct {
 	now      func() time.Time
 	fallback *ratelimit.MemoryLimiter
 
-	degraded          atomic.Bool
-	fallbackCount     atomic.Int64
-	lastErrMu         sync.RWMutex
-	lastErr           error
+	degraded      atomic.Bool
+	fallbackCount atomic.Int64
+	lastErrMu     sync.RWMutex
+	lastErr       error
 }
 
 // NewRateLimiter constructs a ValkeyRateLimiter backed by client and fallback replica hint.
@@ -518,9 +518,10 @@ func (r *RateLimiter) Remaining(ctx context.Context, scope ratelimit.LimitScope,
 
 func (r *RateLimiter) scaledLimits(limits ratelimit.Limits) ratelimit.Limits {
 	return ratelimit.Limits{
-		RPMLimit:             r.scaledPtr(limits.RPMLimit),
-		TPMLimit:             r.scaledPtr(limits.TPMLimit),
-		MaxConcurrentStreams: r.scaledPtr(limits.MaxConcurrentStreams),
+		RPMLimit:              r.scaledPtr(limits.RPMLimit),
+		TPMLimit:              r.scaledPtr(limits.TPMLimit),
+		MaxConcurrentStreams:  r.scaledPtr(limits.MaxConcurrentStreams),
+		MaxInflightInputBytes: r.scaledPtr(limits.MaxInflightInputBytes),
 	}
 }
 
