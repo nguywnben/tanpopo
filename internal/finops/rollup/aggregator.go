@@ -524,6 +524,7 @@ func watermarkUpsertSQL(dialect port.Dialect) string {
 }
 
 // watermarkRLSContextSQL grants watermark access to both policy
+// audiences (Stage 2 PG16 FORCE RLS proof on the final head).
 // audiences on PostgreSQL: tenant_isolation (TO cp/dp app roles,
 // org_id = app.current_org_id) and migrator_maintenance (TO
 // tanpopo_migrator, app.migration_tx = 'on'). Unlike
