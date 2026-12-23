@@ -357,9 +357,33 @@ func (s *Server) executeRoutedPreStreamFailover(
 	// executor request deadline; cluster breaker coordinates trips;
 	// retry hops pass the cluster retry-storm budget (FEAT-032).
 	reqCtxInfo, hasReqCtx := ingressRequestContextFromContext(clientCtx)
+	// FEAT-033 monotonic ceiling: the client clamp (300s default at
+	// admission) is re-clamped by the route request_timeout_ms carried
+	// on the ranked target HERE, at failover time (QA defect 1 fix).
+	var routeTimeoutMs *int64
+	if len(candidates) > 0 && candidates[0] != nil {
+		routeTimeoutMs = candidates[0].RequestTimeoutMs
+	}
+	effectiveTimeout := effectiveRequestTimeout(reqCtxInfo.ClientTimeout, routeTimeoutMs)
 	var requestDeadline time.Time
-	if hasReqCtx && reqCtxInfo.ClientTimeout > 0 {
-		requestDeadline = time.UnixMilli(s.nowMs()).UTC().Add(reqCtxInfo.ClientTimeout)
+	if effectiveTimeout > 0 {
+		requestDeadline = time.UnixMilli(s.nowMs()).UTC().Add(effectiveTimeout)
+	}
+	// TTFT bound (defect 2 fix): executor-level bound from the primary
+	// candidate's deployment first-byte timeout. Per-candidate wrapper
+	// classification below remains authoritative for mixed candidates.
+	var ttftTimeout time.Duration
+	if len(candidates) > 0 && candidates[0] != nil && candidates[0].Target != nil && candidates[0].Target.Deployment != nil {
+		if fb := candidates[0].Target.Deployment.FirstByteTimeoutMs; fb > 0 {
+			ttftTimeout = time.Duration(fb) * time.Millisecond
+		}
+	}
+	// Bound the stream context so the hedged path honors the same
+	// deadline (sequential path uses Config.RequestDeadline).
+	if effectiveTimeout > 0 {
+		var cancel context.CancelFunc
+		streamCtx, cancel = context.WithTimeout(streamCtx, effectiveTimeout)
+		defer cancel()
 	}
 	// TP-IMP-0070/FEAT-035: speculative hedging adoption. Eligible only
 	// when the route opted in (hedging_policy enabled) AND the handler
@@ -373,6 +397,7 @@ func (s *Server) executeRoutedPreStreamFailover(
 		Breaker:         s.breaker,
 		ClusterBreaker:  s.clusterBreaker,
 		RequestDeadline: requestDeadline,
+		TTFTTimeout:     ttftTimeout,
 		Now:             func() time.Time { return time.UnixMilli(s.nowMs()).UTC() },
 	}, candidates, func(hopCtx context.Context, attemptIdx int, cand *resolver.RankedTarget) failover.AttemptResult {
 		if attemptIdx >= 2 && s.retryBudget != nil {
@@ -1057,7 +1082,16 @@ func (s *Server) executeHedgedPreStreamFailover(
 
 			cw := newHedgeCaptureWriter(out)
 			legCtx := context.WithValue(ctx, legWriterContextKey{}, http.ResponseWriter(cw))
+			legStart := time.Now()
 			res := attemptFn(legCtx, leg+1, cand)
+			// FEAT-033 TTFT classification per leg (defect 2 fix,
+			// hedged path): pre-stream overrun past the deployment
+			// first-byte bound is an upstream stall.
+			if !res.StreamStarted && !res.Succeeded && res.Outcome != breaker.OutcomeCallerError && res.Outcome != breaker.OutcomeClientCanceled {
+				if fb := dep.FirstByteTimeoutMs; fb > 0 && time.Since(legStart) > time.Duration(fb)*time.Millisecond {
+					res.Outcome = breaker.OutcomeSystemFault
+				}
+			}
 
 			outcome := breaker.AttemptOutcome{Kind: res.Outcome, IsProbe: isProbe}
 			if s.clusterBreaker != nil {
@@ -1208,4 +1242,20 @@ func (s *Server) withHedgeBudgetContext(streamCtx, clientCtx context.Context, bu
 		},
 	}
 	return context.WithValue(streamCtx, hedgeBudgetContextKey{}, hb)
+}
+
+// effectiveRequestTimeout applies the FEAT-033 monotonic ceiling:
+// the effective deadline is the tighter of the admission-clamped
+// client timeout and the route request_timeout_ms (QA defect 1 fix).
+// A zero client timeout defers to the route bound alone; a nil route
+// bound leaves the client clamp unchanged.
+func effectiveRequestTimeout(clientTimeout time.Duration, routeTimeoutMs *int64) time.Duration {
+	eff := clientTimeout
+	if routeTimeoutMs != nil && *routeTimeoutMs > 0 {
+		routeBound := time.Duration(*routeTimeoutMs) * time.Millisecond
+		if eff <= 0 || routeBound < eff {
+			eff = routeBound
+		}
+	}
+	return eff
 }

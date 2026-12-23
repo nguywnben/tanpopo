@@ -731,6 +731,7 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 			vaultStore.Close()
 			closeKeys()
 			closeStore()
+			cancelRuntime()
 			return nil, nil, nil, fmt.Errorf("invalid TANPOPO_STALL_PROBE_INTERVAL %q: must be a positive duration", rawStall)
 		}
 		stallProbeInterval = parsedStall
@@ -746,6 +747,7 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 			vaultStore.Close()
 			closeKeys()
 			closeStore()
+			cancelRuntime()
 			return nil, nil, nil, fmt.Errorf("invalid TANPOPO_RETRY_BUDGET_MAX_PER_WINDOW %q: must be an integer > 0", rawRB)
 		}
 		reps := int64(1)

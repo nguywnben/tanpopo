@@ -1590,7 +1590,7 @@ func (s *Server) probeDeploymentStall(rp *snapshot.RoutePolicyView, target *snap
 	streamResp, err := s.broker.ExecuteStreamWithHostConstraint(ctx, egressReq, constraint)
 	if err != nil {
 		if ctx.Err() != nil {
-			s.breaker.RecordStallProbe(dep.ID, time.Since(start), true)
+			s.recordStallProbe(ctx, dep, time.Since(start), true)
 		}
 		return
 	}
@@ -1599,9 +1599,20 @@ func (s *Server) probeDeploymentStall(rp *snapshot.RoutePolicyView, target *snap
 	_, rerr := io.ReadFull(streamResp.Body, buf)
 	if rerr != nil {
 		if ctx.Err() != nil || errors.Is(rerr, context.DeadlineExceeded) {
-			s.breaker.RecordStallProbe(dep.ID, time.Since(start), true)
+			s.recordStallProbe(ctx, dep, time.Since(start), true)
 		}
 		return // transport errors are not stall evidence
 	}
-	s.breaker.RecordStallProbe(dep.ID, time.Since(start), false)
+	s.recordStallProbe(ctx, dep, time.Since(start), false)
+}
+
+// recordStallProbe mirrors stall trips cluster-wide when a cluster
+// breaker is wired (QA observation: pod-local stall trips bypassed
+// the shared store); node-local otherwise.
+func (s *Server) recordStallProbe(ctx context.Context, dep *snapshot.ModelDeploymentView, latency time.Duration, timedOut bool) {
+	if s.clusterBreaker != nil {
+		s.clusterBreaker.RecordStallProbe(ctx, dep.OrgID, dep.ID, latency, timedOut)
+		return
+	}
+	s.breaker.RecordStallProbe(dep.ID, latency, timedOut)
 }

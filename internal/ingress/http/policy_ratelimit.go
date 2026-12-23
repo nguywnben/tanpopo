@@ -213,8 +213,9 @@ func (s *Server) evaluatePreAdmissionPolicy(
 	}
 
 	// TP-IMP-0070/FEAT-033: monotonic X-Tanpopo-Timeout-Ms clamp
-	// (400 invalid_timeout_header on malformed values). The route
-	// request_timeout_ms ceiling is applied at failover time.
+	// (400 invalid_timeout_header on malformed values). Admission
+	// clamps to the 300s global ceiling; routing_failover re-clamps
+	// by the route request_timeout_ms (effectiveRequestTimeout).
 	clientTimeout, terr := failover.ParseClientTimeoutMs(r.Header.Get("X-Tanpopo-Timeout-Ms"), failover.DeadlinePolicy{})
 	if terr != nil {
 		stageStatus = "invalid"

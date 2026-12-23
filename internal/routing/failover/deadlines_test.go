@@ -4,12 +4,14 @@
 package failover_test
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
 
 	"github.com/nguywnben/tanpopo/internal/routing/breaker"
 	"github.com/nguywnben/tanpopo/internal/routing/failover"
+	"github.com/nguywnben/tanpopo/internal/routing/resolver"
 	"github.com/nguywnben/tanpopo/internal/testkit/clock"
 )
 
@@ -103,5 +105,99 @@ func TestIdleWatcherDeadline(t *testing.T) {
 	clk.Advance(time.Hour)
 	if off.Expired() || off.ObserveChunk() {
 		t.Fatal("disabled watchdog must stay inert")
+	}
+}
+
+// QA defect 2 fix (executor half): cfg.TTFTTimeout reclassifies a
+// pre-stream overrun as an upstream stall even when the attempt
+// function returns a throttle outcome.
+func TestExecutorTTFTReclassifiesPreStreamOverrun(t *testing.T) {
+	t.Parallel()
+	clk := clock.NewFakeClock(time.Unix(1760000000, 0).UTC())
+	cb := breaker.New(breaker.Config{
+		Now:      func() time.Time { return clk.Now() },
+		JitterFn: func(base time.Duration) time.Duration { return base },
+	})
+	attempts := 0
+	execRes := failover.Execute(context.Background(), failover.Config{
+		Breaker:     cb,
+		TTFTTimeout: 50 * time.Millisecond,
+		Now:         func() time.Time { return clk.Now() },
+	}, []*resolver.RankedTarget{makeCandidate("dep_ttft", "EU")}, func(_ context.Context, _ int, _ *resolver.RankedTarget) failover.AttemptResult {
+		attempts++
+		clk.Advance(80 * time.Millisecond)
+		return failover.AttemptResult{Succeeded: false, Retryable: false, Outcome: breaker.OutcomeThrottle429, HTTPStatus: 429}
+	})
+	if attempts != 1 {
+		t.Fatalf("attempts=%d, want 1", attempts)
+	}
+	if execRes.Succeeded {
+		t.Fatal("overrun attempt must not succeed")
+	}
+	found := false
+	for _, tr := range execRes.Traces {
+		if tr.DeploymentID == "dep_ttft" {
+			found = true
+			if tr.Outcome != breaker.OutcomeSystemFault {
+				t.Fatalf("TTFT overrun must reclassify to system fault, got %v", tr.Outcome)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("trace for dep_ttft missing")
+	}
+	// Breaker penalized: repeated TTFT stalls trip the circuit.
+	for i := 0; i < 6; i++ {
+		failover.Execute(context.Background(), failover.Config{
+			Breaker: cb, TTFTTimeout: 50 * time.Millisecond,
+			Now: func() time.Time { return clk.Now() },
+		}, []*resolver.RankedTarget{makeCandidate("dep_ttft", "EU")}, func(_ context.Context, _ int, _ *resolver.RankedTarget) failover.AttemptResult {
+			clk.Advance(80 * time.Millisecond)
+			return failover.AttemptResult{Succeeded: false, Retryable: false, Outcome: breaker.OutcomeThrottle429, HTTPStatus: 429}
+		})
+	}
+	st := cb.PeekState("dep_ttft", breaker.StateActiveHealthy, nil)
+	if st.State == breaker.StateActiveHealthy {
+		t.Fatalf("repeated TTFT stalls must penalize SM-04, state=%s", st.State)
+	}
+}
+
+// QA defect 1/2 boundary (executor half): caller RequestDeadline hits
+// classify OutcomeClientCanceled and never penalize SM-04.
+func TestExecutorClientDeadlineIsolatesBreaker(t *testing.T) {
+	t.Parallel()
+	clk := clock.NewFakeClock(time.Unix(1760000000, 0).UTC())
+	cb := breaker.New(breaker.Config{
+		Now:      func() time.Time { return clk.Now() },
+		JitterFn: func(base time.Duration) time.Duration { return base },
+	})
+	deadline := clk.Now().Add(30 * time.Second)
+	attemptCtxOK := false
+	execRes := failover.Execute(context.Background(), failover.Config{
+		Breaker:         cb,
+		RequestDeadline: deadline,
+		TTFTTimeout:     time.Second,
+		Now:             func() time.Time { return deadline.Add(time.Second) },
+	}, []*resolver.RankedTarget{makeCandidate("dep_slow", "EU")}, func(ctx context.Context, _ int, _ *resolver.RankedTarget) failover.AttemptResult {
+		attemptCtxOK = ctx != nil
+		_ = attemptCtxOK
+		return failover.AttemptResult{Succeeded: false, Retryable: true, Outcome: breaker.OutcomeSystemFault, HTTPStatus: 504}
+	})
+	if execRes.DeadlineExceeded != true {
+		t.Fatalf("deadline must be reported exceeded, got %+v", execRes)
+	}
+	// Six more deadline-exceeded attempts: without isolation the
+	// consecutive-failure streak (>=5) would trip the circuit OPEN.
+	for i := 0; i < 6; i++ {
+		failover.Execute(context.Background(), failover.Config{
+			Breaker: cb, RequestDeadline: deadline, TTFTTimeout: time.Second,
+			Now: func() time.Time { return deadline.Add(time.Second) },
+		}, []*resolver.RankedTarget{makeCandidate("dep_slow", "EU")}, func(_ context.Context, _ int, _ *resolver.RankedTarget) failover.AttemptResult {
+			return failover.AttemptResult{Succeeded: false, Retryable: true, Outcome: breaker.OutcomeSystemFault, HTTPStatus: 504}
+		})
+	}
+	st := cb.PeekState("dep_slow", breaker.StateActiveHealthy, nil)
+	if st.State != breaker.StateActiveHealthy {
+		t.Fatalf("client deadline must leave SM-04 CLOSED, got state=%s", st.State)
 	}
 }

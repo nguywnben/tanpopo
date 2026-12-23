@@ -425,3 +425,25 @@ func (b *CircuitBreaker) StallProbeInterval() time.Duration {
 	}
 	return b.cfg.StallProbeInterval
 }
+
+// RecordStallProbe records a stall canary locally and mirrors the
+// resulting trip cluster-wide when the canary trips the circuit
+// (TP-IMP-0070 QA observation: stall trips must not stay pod-local).
+func (c *ClusterCircuitBreaker) RecordStallProbe(ctx context.Context, orgID, deploymentID string, latency time.Duration, timedOut bool) bool {
+	if c == nil || c.local == nil {
+		return false
+	}
+	tripped := c.local.RecordStallProbe(deploymentID, latency, timedOut)
+	if !tripped || c.store == nil {
+		return tripped
+	}
+	st := c.local.PeekState(deploymentID, StateActiveHealthy, nil)
+	until := st.OpenUntil
+	if until.IsZero() {
+		until = c.now().Add(c.local.cfg.OpenCooldown)
+	}
+	if err := c.store.Trip(ctx, orgID, deploymentID, SharedTrip{State: StateCircuitOpenUnhealthy, UntilUnixMs: until.UnixMilli()}); err != nil {
+		c.fallbacks.Add(1)
+	}
+	return tripped
+}

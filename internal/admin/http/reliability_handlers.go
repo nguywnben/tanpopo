@@ -200,8 +200,10 @@ func (s *Server) handleDeploymentBreakerAction(w http.ResponseWriter, r *http.Re
 		}
 		var cooldown time.Duration
 		if req.CooldownMs != nil {
-			if *req.CooldownMs < 0 {
-				writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "invalid_breaker_config", "invalid_request_error", "cooldown_ms must be >= 0", false, nil)
+			// Cap at 24h: bounds the duration conversion and keeps a
+			// manual trip from parking a deployment indefinitely.
+			if *req.CooldownMs < 0 || *req.CooldownMs > 86_400_000 {
+				writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "invalid_breaker_config", "invalid_request_error", "cooldown_ms must be between 0 and 86400000 when set", false, nil)
 				return
 			}
 			cooldown = time.Duration(*req.CooldownMs) * time.Millisecond
