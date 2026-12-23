@@ -133,6 +133,18 @@ func SealPublicKey(priv ed25519.PrivateKey) ed25519.PublicKey {
 	return pub
 }
 
+// SignReceiptJCS signs canonical receipt bytes with the derived seal
+// subkey and domain prefix, returning standard base64 (88 chars).
+// Shared by SealPeriod and offline tooling/tests.
+func SignReceiptJCS(priv ed25519.PrivateKey, canonical []byte) (string, error) {
+	subkey, err := sealSubkey(priv)
+	if err != nil {
+		return "", err
+	}
+	sig := ed25519.Sign(subkey, append([]byte(sealDomainPrefix), canonical...))
+	return base64.StdEncoding.EncodeToString(sig), nil
+}
+
 func hourlyMerkleRoot(leaves []string) string {
 	if len(leaves) == 0 {
 		sum := sha256.Sum256(nil)
@@ -429,12 +441,10 @@ func (s *Service) SealPeriod(ctx context.Context, req SealRequest) (*PeriodSeal,
 		return nil, cErr
 	}
 	receiptSum := sha256.Sum256(canonical)
-	subkey, skErr := sealSubkey(req.PrivateKey)
-	if skErr != nil {
-		return nil, skErr
+	sigB64, sigErr := SignReceiptJCS(req.PrivateKey, canonical)
+	if sigErr != nil {
+		return nil, sigErr
 	}
-	sig := ed25519.Sign(subkey, append([]byte(sealDomainPrefix), canonical...))
-	sigB64 := base64.StdEncoding.EncodeToString(sig)
 	sealID := deterministicID("fse_", req.OrgID, req.LedgerID, fmt.Sprint(periodStart))
 
 	if _, iErr := tx.ExecContext(ctx, port.Rebind(s.dialect, `

@@ -306,5 +306,9 @@
   "cli.bundle.import.summary": "已匯入 {{count}} 個氣隙封包成品至 {{dest}}",
   "cli.serve.flag.metrics_listen": "Prometheus /metrics 內部 HTTP 監聽位址（預設 127.0.0.1:9090）",
   "cli.serve.flag.otlp_endpoint": "用於追蹤、指標與日誌的 OTLP HTTP 端點",
-  "cli.serve.flag.otlp_allow_private_ip": "允許 OTLP 匯出器連線至私有或迴路收集器 IP"
+  "cli.serve.flag.otlp_allow_private_ip": "允許 OTLP 匯出器連線至私有或迴路收集器 IP",
+  "cli.finops.short": "FinOps 離線驗證",
+  "cli.finops.verify.short": "離線驗證已簽署的 FinOps 期間收據",
+  "cli.finops.verify.pubkey": "Ed25519 公鑰 PEM 檔案（封存簽章子金鑰）",
+  "cli.finops.verify.sig": "原始 JCS 收據的簽章 (base64) 檔案"
 }

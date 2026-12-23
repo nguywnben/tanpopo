@@ -306,5 +306,9 @@
   "cli.bundle.import.summary": "Đã nhập {{count}} thành phần gói offline vào {{dest}}",
   "cli.serve.flag.metrics_listen": "Địa chỉ HTTP nội bộ cho Prometheus /metrics (mặc định 127.0.0.1:9090)",
   "cli.serve.flag.otlp_endpoint": "Điểm cuối HTTP OTLP cho trace, metric và nhật ký",
-  "cli.serve.flag.otlp_allow_private_ip": "Cho phép gửi dữ liệu OTLP ra IP nội bộ hoặc loopback"
+  "cli.serve.flag.otlp_allow_private_ip": "Cho phép gửi dữ liệu OTLP ra IP nội bộ hoặc loopback",
+  "cli.finops.short": "Xác minh FinOps ngoại tuyến",
+  "cli.finops.verify.short": "Xác minh biên nhận kỳ FinOps đã ký ngoại tuyến",
+  "cli.finops.verify.pubkey": "Tệp PEM khóa công khai Ed25519 (khóa con ký niêm phong)",
+  "cli.finops.verify.sig": "Tệp chữ ký (base64) cho biên nhận JCS thô"
 }
