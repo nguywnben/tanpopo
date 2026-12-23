@@ -721,7 +721,21 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 	if vkClient != nil {
 		breakerStore = vkcluster.NewBreakerStore(vkClient)
 	}
-	localBreaker := breaker.New(breaker.Config{Now: func() time.Time { return time.Now().UTC() }})
+	// Stall-probe worker is opt-in (BR-032-03 default-off).
+	stallProbeEnabled := strings.EqualFold(strings.TrimSpace(os.Getenv("TANPOPO_STALL_PROBE_ENABLED")), "1") ||
+		strings.EqualFold(strings.TrimSpace(os.Getenv("TANPOPO_STALL_PROBE_ENABLED")), "true")
+	stallProbeInterval := 30 * time.Second
+	if rawStall := strings.TrimSpace(os.Getenv("TANPOPO_STALL_PROBE_INTERVAL")); rawStall != "" {
+		parsedStall, serr := time.ParseDuration(rawStall)
+		if serr != nil || parsedStall <= 0 {
+			vaultStore.Close()
+			closeKeys()
+			closeStore()
+			return nil, nil, nil, fmt.Errorf("invalid TANPOPO_STALL_PROBE_INTERVAL %q: must be a positive duration", rawStall)
+		}
+		stallProbeInterval = parsedStall
+	}
+	localBreaker := breaker.New(breaker.Config{Now: func() time.Time { return time.Now().UTC() }, StallProbeEnabled: stallProbeEnabled, StallProbeInterval: stallProbeInterval})
 	clusterBreaker := breaker.NewClusterCircuitBreaker(breaker.ClusterConfig{Local: localBreaker, Store: breakerStore, NodeID: nodeID})
 	// Retry-storm budget (BR-032-02) is env-gated: unset keeps legacy
 	// unbounded retries; set N>0 caps retries at N per minute cluster-wide.
