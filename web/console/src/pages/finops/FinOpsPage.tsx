@@ -544,19 +544,19 @@ export function FinOpsPage({
                 id: 'granted',
                 header: t('finops.leases.col.granted'),
                 width: '18%',
-                render: row => <PicoAmountDisplay value={row.granted_picos} unit="micro" />,
+                render: row => <PicoAmountDisplay value={row.granted_picos} />,
               },
               {
                 id: 'settled',
                 header: t('finops.leases.col.settled'),
                 width: '16%',
-                render: row => <PicoAmountDisplay value={row.settled_from_slice_picos} unit="micro" />,
+                render: row => <PicoAmountDisplay value={row.settled_from_slice_picos} />,
               },
               {
                 id: 'quarantined',
                 header: t('finops.leases.col.quarantined'),
                 width: '16%',
-                render: row => <PicoAmountDisplay value={row.quarantined_picos} unit="micro" />,
+                render: row => <PicoAmountDisplay value={row.quarantined_picos} />,
               },
               {
                 id: 'state',

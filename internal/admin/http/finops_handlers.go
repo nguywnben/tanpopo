@@ -86,6 +86,8 @@ func toBudgetLeaseDTO(l *ledger.BudgetLease) budgetLeaseDTO {
 // appendBudgetAuditTx records a budget lifecycle audit/changelog event in
 // its own org-scoped tx (the ledger service commits separately), mirroring
 // handleUpdateBudget's event shape. No payload secrets are included.
+// Residual: an audit-append failure reports 500 over an already-committed
+// mutation; a POST retry then surfaces the duplicate-row 409 (documented).
 func (s *Server) appendBudgetAudit(ctx context.Context, orgID, budgetID, mutationType, eventType string, actorID string, meta map[string]any) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -115,8 +117,11 @@ func (s *Server) publishBudgetChange(ctx context.Context, orgID, budgetID, mutat
 
 func parseNonNegativeInt(v string) (int, error) {
 	n, err := strconv.Atoi(v)
-	if err != nil || n < 0 {
+	if err != nil {
 		return 0, err
+	}
+	if n < 0 {
+		return 0, errors.New("negative pagination value")
 	}
 	return n, nil
 }
@@ -266,6 +271,12 @@ func (s *Server) handleCreateBudget(w http.ResponseWriter, r *http.Request) {
 		SoftAlertThresholdsPct: thresholds,
 	})
 	if cErr != nil {
+		// TOCTOU: a concurrent create winning the unique constraint after
+		// the pre-check still surfaces as a clean 409, not a 500.
+		if strings.Contains(strings.ToLower(cErr.Error()), "unique") || strings.Contains(cErr.Error(), "23505") {
+			writeErrorEnvelope(w, r, http.StatusConflict, "resource_already_exists", "conflict_error", "budget ledger already exists for scope and period", false, nil)
+			return
+		}
 		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed creating budget ledger", true, nil)
 		return
 	}
@@ -423,18 +434,21 @@ func (s *Server) handleListBudgetLeases(w http.ResponseWriter, r *http.Request) 
 	// O-5: bounded pages (limit default 100, max 500; offset pagination).
 	limit := 100
 	if v := strings.TrimSpace(r.URL.Query().Get("limit")); v != "" {
-		if n, aErr := parseNonNegativeInt(v); aErr == nil && n > 0 {
-			limit = n
+		n, aErr := parseNonNegativeInt(v)
+		if aErr != nil || n < 1 || n > 500 {
+			writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "limit must be an integer between 1 and 500", false, nil)
+			return
 		}
-	}
-	if limit > 500 {
-		limit = 500
+		limit = n
 	}
 	offset := 0
 	if v := strings.TrimSpace(r.URL.Query().Get("offset")); v != "" {
-		if n, aErr := parseNonNegativeInt(v); aErr == nil {
-			offset = n
+		n, aErr := parseNonNegativeInt(v)
+		if aErr != nil {
+			writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "offset must be a non-negative integer", false, nil)
+			return
 		}
+		offset = n
 	}
 	hasMore := false
 	page := leases

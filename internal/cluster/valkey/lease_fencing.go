@@ -193,7 +193,12 @@ type LWMAdmitRequest struct {
 	HoldTTLMs           int64
 }
 
-// AcquireLWMSlice attempts a fenced LWM-pool admission. NOTE: no
+// AcquireLWMSlice attempts a fenced LWM-pool admission. The Go-side
+// IsLWMFenced pre-check is intentionally stricter than the Lua script's
+// replay-first decision: a coordinator that observed a run-id change
+// rejects everything until rebind, while the script's replay path covers
+// server-side races where the coordinator has not yet observed the change.
+// NOTE: no
 // production gateway caller is wired yet (downstream slice); CTV-LSE-03
 // proves coordinator+ledger fencing semantics, not hot-path admission. Run-id mismatch
 // returns ErrValkeyRunIDChangedFenced and degrades the coordinator to SQL

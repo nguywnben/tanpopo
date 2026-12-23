@@ -453,6 +453,56 @@ func TestGrantCapCountsHoldsAndEscrows(t *testing.T) {
 	}); !errors.Is(err, ledger.ErrBudgetExceeded) {
 		t.Fatalf("second escrow over cap err = %v, want project_budget_exceeded", err)
 	}
+	// C-1 reverse ordering (CR cycle-2): lease first, then Reserve must deny.
+	bdgRev, err := svc.UpsertLedger(ctx, ledger.UpsertLedgerParams{
+		OrgID: "org_finops_01", ScopeType: ledger.ScopeProject, ScopeID: "prj_lease_03",
+		PeriodKind: ledger.PeriodMonthly, PeriodStartMs: baseMs - 10_000,
+		PeriodEndMs: baseMs + 86_400_000, HardLimitMicros: 10_000_000,
+	})
+	if err != nil {
+		t.Fatalf("UpsertLedger reverse: %v", err)
+	}
+	if _, err := svc.GrantBudgetLease(ctx, ledger.GrantLeaseRequest{
+		OrgID: "org_finops_01", LedgerID: bdgRev.ID,
+		HolderKind: ledger.LeaseHolderPod, HolderID: "pod_rev",
+		GrantedPicos: picoMicros(t, 8_000_000), TTLms: 60_000,
+	}); err != nil {
+		t.Fatalf("Grant reverse lease: %v", err)
+	}
+	if _, err := svc.Reserve(ctx, ledger.ReserveRequest{
+		OrgID: "org_finops_01", ProjectID: "prj_lease_03", EnvID: "env_01",
+		VirtualKeyID: "vky_01", RequestID: "req_cap_rev", HoldMicros: 8_000_000,
+	}); !errors.Is(err, ledger.ErrBudgetExceeded) {
+		t.Fatalf("reverse Reserve err = %v, want project_budget_exceeded (C-1 reverse)", err)
+	}
+	// DeltaReserve reverse: 1M hold + 8M lease fits; delta to 8M must deny.
+	bdgD, err := svc.UpsertLedger(ctx, ledger.UpsertLedgerParams{
+		OrgID: "org_finops_01", ScopeType: ledger.ScopeProject, ScopeID: "prj_lease_04",
+		PeriodKind: ledger.PeriodMonthly, PeriodStartMs: baseMs - 10_000,
+		PeriodEndMs: baseMs + 86_400_000, HardLimitMicros: 10_000_000,
+	})
+	if err != nil {
+		t.Fatalf("UpsertLedger delta: %v", err)
+	}
+	resD, err := svc.Reserve(ctx, ledger.ReserveRequest{
+		OrgID: "org_finops_01", ProjectID: "prj_lease_04", EnvID: "env_01",
+		VirtualKeyID: "vky_01", RequestID: "req_cap_delta", HoldMicros: 1_000_000,
+	})
+	if err != nil {
+		t.Fatalf("Reserve 1M: %v", err)
+	}
+	if _, err := svc.GrantBudgetLease(ctx, ledger.GrantLeaseRequest{
+		OrgID: "org_finops_01", LedgerID: bdgD.ID,
+		HolderKind: ledger.LeaseHolderPod, HolderID: "pod_delta",
+		GrantedPicos: picoMicros(t, 8_000_000), TTLms: 60_000,
+	}); err != nil {
+		t.Fatalf("Grant delta lease (1M hold + 8M <= 10M): %v", err)
+	}
+	if _, err := svc.DeltaReserve(ctx, ledger.DeltaReserveRequest{
+		OrgID: "org_finops_01", ReservationID: resD.ID, NewHoldMicros: 8_000_000,
+	}); !errors.Is(err, ledger.ErrBudgetExceeded) {
+		t.Fatalf("DeltaReserve err = %v, want project_budget_exceeded (C-1 reverse)", err)
+	}
 }
 
 // TestSurrenderRejectsSettledRegression is the R-2 regression; it also
