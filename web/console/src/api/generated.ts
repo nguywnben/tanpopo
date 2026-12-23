@@ -10771,7 +10771,7 @@ export interface operations {
                     "application/json": components["schemas"]["CanonicalErrorEnvelope"];
                 };
             };
-            /** @description invalid_signature */
+            /** @description invalid_signature or merkle_root_mismatch (stored-seal recompute divergence, SA-M2) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -10816,6 +10816,15 @@ export interface operations {
             };
             /** @description malformed_invoice_file or invalid_request */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description invoice_import_conflict (identical source under a different vendor kind or period) */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

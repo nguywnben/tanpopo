@@ -23,6 +23,7 @@ const preMintHorizonMs int64 = 3_600_000
 
 type ledgerRow0072 struct {
 	id            string
+	billingTZ     string
 	scopeType     string
 	scopeID       string
 	periodKind    string
@@ -57,7 +58,7 @@ func (a *Aggregator) EnsureNextPeriodLedgers(ctx context.Context, orgID, tzName 
 		return 0, err
 	}
 	rows, err := tx.QueryContext(ctx, port.Rebind(a.dialect, `
-		SELECT id, scope_type, scope_id, period_kind, period_start_ms, period_end_ms,
+		SELECT id, COALESCE(billing_timezone, ''), scope_type, scope_id, period_kind, period_start_ms, period_end_ms,
 		       hard_limit_micros, settled_exact_micros, settled_estimated_micros,
 		       soft_alert_thresholds_pct_json
 		FROM budget_ledgers
@@ -72,7 +73,7 @@ func (a *Aggregator) EnsureNextPeriodLedgers(ctx context.Context, orgID, tzName 
 	var sources []ledgerRow0072
 	for rows.Next() {
 		var l ledgerRow0072
-		if sErr := rows.Scan(&l.id, &l.scopeType, &l.scopeID, &l.periodKind, &l.periodStartMs, &l.periodEndMs,
+		if sErr := rows.Scan(&l.id, &l.billingTZ, &l.scopeType, &l.scopeID, &l.periodKind, &l.periodStartMs, &l.periodEndMs,
 			&l.hardLimit, &l.settledExact, &l.settledEst, &l.thresholds); sErr != nil {
 			_ = rows.Close()
 			return 0, sErr
@@ -87,8 +88,14 @@ func (a *Aggregator) EnsureNextPeriodLedgers(ctx context.Context, orgID, tzName 
 
 	minted := 0
 	for _, src := range sources {
+		// Prefer the ledger's own stored billing timezone; the caller
+		// parameter is only a fallback for legacy rows.
+		ledgerTZ := tzName
+		if strings.TrimSpace(src.billingTZ) != "" {
+			ledgerTZ = src.billingTZ
+		}
 		nextStart := src.periodEndMs
-		_, nextEnd, wErr := PeriodWindowInTZ(tzName, nextStart+1, src.periodKind)
+		_, nextEnd, wErr := PeriodWindowInTZ(ledgerTZ, nextStart+1, src.periodKind)
 		if wErr != nil {
 			return 0, wErr
 		}
@@ -138,7 +145,7 @@ func (a *Aggregator) EnsureNextPeriodLedgers(ctx context.Context, orgID, tzName 
 		}
 		res, iErr := tx.ExecContext(ctx, port.Rebind(a.dialect, insertSQL),
 			newID, orgID, src.scopeType, src.scopeID, src.periodKind, nextStart, nextEnd,
-			tzName, pad38(hardPicos), src.hardLimit, pad38(carryPicos),
+			ledgerTZ, pad38(hardPicos), src.hardLimit, pad38(carryPicos),
 			carryover, thresholds, nowMs, nowMs)
 		if iErr != nil {
 			return 0, fmt.Errorf("rollup: mint next period ledger: %w", iErr)

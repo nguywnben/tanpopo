@@ -241,6 +241,20 @@ func (a *Aggregator) AggregateHour(ctx context.Context, anyTimestampMs int64) (i
 // AggregateRange idempotently computes and upserts all hourly buckets intersecting [fromMs, toMs),
 // advancing each processed org's watermark to the folded-through hour boundary.
 func (a *Aggregator) AggregateRange(ctx context.Context, fromMs, toMs int64) (int, error) {
+	return a.aggregateRange(ctx, fromMs, toMs, "")
+}
+
+// AggregateRangeForOrg folds only the authorized org (admin surface,
+// SA-L2): a single-org BudgetWrite grant must not fold or advance
+// watermarks for every tenant.
+func (a *Aggregator) AggregateRangeForOrg(ctx context.Context, orgID string, fromMs, toMs int64) (int, error) {
+	if strings.TrimSpace(orgID) == "" {
+		return 0, errors.New("rollup: org_id required")
+	}
+	return a.aggregateRange(ctx, fromMs, toMs, orgID)
+}
+
+func (a *Aggregator) aggregateRange(ctx context.Context, fromMs, toMs int64, orgScope string) (int, error) {
 	if fromMs < 0 || toMs <= fromMs {
 		return 0, errors.New("rollup: invalid time window")
 	}
@@ -379,7 +393,14 @@ func (a *Aggregator) AggregateRange(ctx context.Context, fromMs, toMs int64) (in
 	// a per-org fold (existing aggregator pattern).
 	total := 0
 	var foldedOrgs []string
-	if a.dialect == port.DialectPostgres {
+	if orgScope != "" {
+		n, _, _, _, aerr := foldScope(orgScope)
+		if aerr != nil {
+			return 0, aerr
+		}
+		total = n
+		foldedOrgs = []string{orgScope}
+	} else if a.dialect == port.DialectPostgres {
 		orgIDs, lerr := port.ListOrgIDsTx(ctx, tx, a.dialect)
 		if lerr != nil {
 			return 0, lerr
@@ -477,14 +498,24 @@ func overflowArg(dialect port.Dialect, picos38 string) any {
 	return 0
 }
 
-func upsertWatermarkTx(ctx context.Context, tx *sql.Tx, dialect port.Dialect, orgID string, foldedThroughMs, now int64) error {
-	_, err := tx.ExecContext(ctx, port.Rebind(dialect, `
+// watermarkUpsertSQL is dialect-branched: PostgreSQL has no
+// two-argument MAX() (that is GREATEST); SQLite accepts MAX(a, b) (C1).
+func watermarkUpsertSQL(dialect port.Dialect) string {
+	fn := "MAX"
+	if dialect == port.DialectPostgres {
+		fn = "GREATEST"
+	}
+	return `
 		INSERT INTO rollup_watermarks (org_id, pipeline_name, last_settled_at_ms, last_settlement_id, dirty_since_ms, updated_at_ms)
 		VALUES (?, ?, ?, '', NULL, ?)
 		ON CONFLICT (org_id, pipeline_name) DO UPDATE SET
-			last_settled_at_ms = MAX(rollup_watermarks.last_settled_at_ms, excluded.last_settled_at_ms),
+			last_settled_at_ms = ` + fn + `(rollup_watermarks.last_settled_at_ms, excluded.last_settled_at_ms),
 			dirty_since_ms = NULL,
-			updated_at_ms = excluded.updated_at_ms`),
+			updated_at_ms = excluded.updated_at_ms`
+}
+
+func upsertWatermarkTx(ctx context.Context, tx *sql.Tx, dialect port.Dialect, orgID string, foldedThroughMs, now int64) error {
+	_, err := tx.ExecContext(ctx, port.Rebind(dialect, watermarkUpsertSQL(dialect)),
 		orgID, WatermarkPipeline, foldedThroughMs, now)
 	return err
 }

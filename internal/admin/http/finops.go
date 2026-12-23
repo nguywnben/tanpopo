@@ -15,7 +15,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/nguywnben/tanpopo/internal/config/snapshot"
@@ -842,21 +841,9 @@ func (s *Server) handleExportUsage(w http.ResponseWriter, r *http.Request) {
 // sanitizeCSVCell neutralizes CSV spreadsheet formula injection (=, +, -, @, \t, \r)
 // including cells with leading whitespace or control prefixes.
 func sanitizeCSVCell(raw string) string {
-	trimmed := strings.TrimLeftFunc(raw, unicode.IsSpace)
-	if raw == "" {
-		return ""
-	}
-	check := raw
-	if len(trimmed) > 0 {
-		firstRaw := raw[0]
-		firstTrim := trimmed[0]
-		if isDangerousCSVPrefix(firstRaw) || isDangerousCSVPrefix(firstTrim) {
-			return "'" + check
-		}
-	} else if isDangerousCSVPrefix(raw[0]) {
-		return "'" + raw
-	}
-	return raw
+	// Canonical implementation lives in reconcile (CR nit): one
+	// formula-neutralization semantics for legacy and FOCUS exports.
+	return reconcile.SanitizeFocusCell(raw)
 }
 
 func isDangerousCSVPrefix(b byte) bool {

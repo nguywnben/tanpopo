@@ -45,6 +45,9 @@ var (
 	ErrInvalidInput = errors.New("reconcile: invalid input")
 	// ErrNotFound indicates the requested row does not exist in the org.
 	ErrNotFound = errors.New("reconcile: not found")
+	// ErrInvoiceImportConflict rejects re-declaring identical source
+	// bytes under a different vendor kind or invoice period (SA-L3).
+	ErrInvoiceImportConflict = errors.New("reconcile: invoice_import_conflict")
 )
 
 // Service computes invoice variance over an org-scoped DB handle.
@@ -74,6 +77,15 @@ func NewService(db *sql.DB, nowMsFn func() int64) (*Service, error) {
 		nowMsFn = func() int64 { return time.Now().UTC().UnixMilli() }
 	}
 	return &Service{db: db, dialect: port.DetectDialect(context.Background(), db), nowMs: nowMsFn}, nil
+}
+
+// leafPredicate is the dialect-correct is_leaf_execution filter: the
+// column is BOOLEAN on PostgreSQL and INTEGER on SQLite (C2).
+func leafPredicate(dialect port.Dialect) string {
+	if dialect == port.DialectPostgres {
+		return "is_leaf_execution = TRUE"
+	}
+	return "is_leaf_execution = 1"
 }
 
 // VendorLine is one parsed vendor invoice row (per model and UTC date).
@@ -299,6 +311,15 @@ func (s *Service) ImportInvoice(ctx context.Context, req ImportRequest) (*Import
 	if err != nil {
 		return nil, err
 	}
+	// R2: vendor rows dated outside the declared invoice period would
+	// inflate vendor totals against a windowed gateway total; reject.
+	for _, l := range vendorLines {
+		dayStart, _ := time.Parse("2006-01-02", l.DateUTC)
+		dayMs := dayStart.UnixMilli()
+		if dayMs < req.PeriodStartMs || dayMs >= req.PeriodEndMs {
+			return nil, fmt.Errorf("%w: usage_date_utc %s outside invoice period", ErrMalformedInvoice, l.DateUTC)
+		}
+	}
 	sourceSum := sha256.Sum256(req.SourceCSV)
 	sourceSHA := hex.EncodeToString(sourceSum[:])
 	now := s.nowMs()
@@ -321,6 +342,9 @@ func (s *Service) ImportInvoice(ctx context.Context, req ImportRequest) (*Import
 		if lErr != nil {
 			return nil, lErr
 		}
+		if imp.VendorKind != req.VendorKind || imp.PeriodStartMs != req.PeriodStartMs || imp.PeriodEndMs != req.PeriodEndMs {
+			return nil, ErrInvoiceImportConflict
+		}
 		if cErr := tx.Commit(); cErr != nil {
 			return nil, cErr
 		}
@@ -335,7 +359,7 @@ func (s *Service) ImportInvoice(ctx context.Context, req ImportRequest) (*Import
 	rows, qErr := tx.QueryContext(ctx, port.Rebind(s.dialect, `
 		SELECT COALESCE(NULLIF(TRIM(logical_model_slug), ''), 'unknown'), settled_at_ms, total_cost_picos, total_cost_micros
 		FROM usage_settlements
-		WHERE org_id = ? AND settled_at_ms >= ? AND settled_at_ms < ? AND is_leaf_execution = 1
+		WHERE org_id = ? AND settled_at_ms >= ? AND settled_at_ms < ? AND `+leafPredicate(s.dialect)+`
 		ORDER BY settled_at_ms ASC`), req.OrgID, req.PeriodStartMs, req.PeriodEndMs)
 	if qErr != nil {
 		return nil, qErr

@@ -10,8 +10,10 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"sort"
 	"strings"
 
@@ -19,6 +21,7 @@ import (
 	"github.com/nguywnben/tanpopo/internal/pkg/fixedpoint"
 	"github.com/nguywnben/tanpopo/internal/pkg/jcs"
 	"github.com/nguywnben/tanpopo/internal/storage/port"
+	"golang.org/x/crypto/hkdf"
 )
 
 // Period seal states (finops_period_seals.state CHECK constraint).
@@ -38,6 +41,9 @@ var (
 	// ErrInvalidSignature rejects receipt verification failures
 	// (offline verifier exit-22 class).
 	ErrInvalidSignature = errors.New("reconcile: INVALID_SIGNATURE")
+	// ErrMerkleMismatch rejects stored seals whose recomputed period
+	// totals diverge from the signed receipt (SA-M2 recompute prong).
+	ErrMerkleMismatch = errors.New("reconcile: merkle_root_mismatch")
 )
 
 // SealRequest specifies one period seal.
@@ -90,10 +96,41 @@ func VerifyReceipt(receiptJCS []byte, sigB64 string, pub ed25519.PublicKey) erro
 	if err != nil || len(sig) != ed25519.SignatureSize {
 		return fmt.Errorf("%w: bad signature encoding", ErrInvalidSignature)
 	}
-	if !ed25519.Verify(pub, canonical, sig) {
+	if !ed25519.Verify(pub, append([]byte(sealDomainPrefix), canonical...), sig) {
 		return ErrInvalidSignature
 	}
 	return nil
+}
+
+// sealDomainPrefix domain-separates seal signatures from every other
+// signer in the binary (SA-L1): the witness key never signs raw JCS
+// receipts directly.
+const sealDomainPrefix = "tanpopo-finops-period-seal-v1\n"
+
+// sealSubkey derives the dedicated FinOps seal signing key from the
+// witness key seed via HKDF (same pattern as the WIF key separation).
+func sealSubkey(priv ed25519.PrivateKey) (ed25519.PrivateKey, error) {
+	if len(priv) != ed25519.PrivateKeySize {
+		return nil, ErrInvalidInput
+	}
+	r := hkdf.New(sha256.New, priv.Seed(), nil, []byte("tanpopo-finops-period-seal-v1"))
+	seed := make([]byte, ed25519.SeedSize)
+	if _, err := io.ReadFull(r, seed); err != nil {
+		return nil, err
+	}
+	return ed25519.NewKeyFromSeed(seed), nil
+}
+
+// SealPublicKey returns the public half of the derived seal subkey for
+// a witness private key. VerifyReceipt expects this key, not the raw
+// witness public key.
+func SealPublicKey(priv ed25519.PrivateKey) ed25519.PublicKey {
+	sub, err := sealSubkey(priv)
+	if err != nil {
+		return nil
+	}
+	pub, _ := sub.Public().(ed25519.PublicKey)
+	return pub
 }
 
 func hourlyMerkleRoot(leaves []string) string {
@@ -129,6 +166,136 @@ func hourlyMerkleRoot(leaves []string) string {
 	return hex.EncodeToString(level[0])
 }
 
+type sealTotals struct {
+	actual     fixedpoint.Uint128Pico
+	estimated  fixedpoint.Uint128Pico
+	unrec      fixedpoint.Uint128Pico
+	rowCount   int64
+	leaves     []string
+	merkleRoot string
+}
+
+// computeSealTotalsTx aggregates leaf settlements attributed to the
+// period (stamped ref, else settled-in-window), segregated by accuracy,
+// with hourly Merkle leaves. Shared by SealPeriod and the
+// recompute-on-verify path (SA-M2/R1).
+func (s *Service) computeSealTotalsTx(ctx context.Context, tx *sql.Tx, orgID string, periodStart, periodEnd int64) (sealTotals, error) {
+	rows, qErr := tx.QueryContext(ctx, port.Rebind(s.dialect, `
+	SELECT id, settled_at_ms, usage_accuracy, total_cost_picos, total_cost_micros
+	FROM usage_settlements
+	WHERE org_id = ?
+	  AND `+leafPredicate(s.dialect)+` AND (billing_period_ref_ms = ? OR (billing_period_ref_ms = 0 AND settled_at_ms >= ? AND settled_at_ms < ?))
+	ORDER BY settled_at_ms ASC, id ASC`), orgID, periodStart, periodStart, periodEnd)
+	if qErr != nil {
+		return sealTotals{}, qErr
+	}
+	type hourAgg struct {
+		actual, estimated, unrec fixedpoint.Uint128Pico
+		count                    int64
+	}
+	hours := map[int64]*hourAgg{}
+	var hourStarts []int64
+	var actual, estimated, unrec fixedpoint.Uint128Pico
+	var rowCount int64
+	for rows.Next() {
+		var id, accuracy string
+		var settledAt, micros int64
+		var rawPicos any
+		if sErr := rows.Scan(&id, &settledAt, &accuracy, &rawPicos, &micros); sErr != nil {
+			_ = rows.Close()
+			return sealTotals{}, sErr
+		}
+		picos, pErr := rollup.SettlementPicos(rawPicos, micros)
+		if pErr != nil {
+			_ = rows.Close()
+			return sealTotals{}, pErr
+		}
+		hour := rollup.FloorHourMs(settledAt)
+		ha, ok := hours[hour]
+		if !ok {
+			ha = &hourAgg{}
+			hours[hour] = ha
+			hourStarts = append(hourStarts, hour)
+		}
+		ha.count++
+		rowCount++
+		switch accuracy {
+		case "EXACT", "ACTUAL":
+			v, aErr := actual.AddPersistable(picos)
+			if aErr != nil {
+				_ = rows.Close()
+				return sealTotals{}, aErr
+			}
+			actual = v
+			v2, aErr := ha.actual.AddPersistable(picos)
+			if aErr != nil {
+				_ = rows.Close()
+				return sealTotals{}, aErr
+			}
+			ha.actual = v2
+		case "ESTIMATED":
+			v, aErr := estimated.AddPersistable(picos)
+			if aErr != nil {
+				_ = rows.Close()
+				return sealTotals{}, aErr
+			}
+			estimated = v
+			v2, aErr := ha.estimated.AddPersistable(picos)
+			if aErr != nil {
+				_ = rows.Close()
+				return sealTotals{}, aErr
+			}
+			ha.estimated = v2
+		case "UNRECONCILED":
+			v, aErr := unrec.AddPersistable(picos)
+			if aErr != nil {
+				_ = rows.Close()
+				return sealTotals{}, aErr
+			}
+			unrec = v
+			v2, aErr := ha.unrec.AddPersistable(picos)
+			if aErr != nil {
+				_ = rows.Close()
+				return sealTotals{}, aErr
+			}
+			ha.unrec = v2
+		case "UNMETERED_FLAGGED":
+			// Counted in row_count; carries no money by definition.
+		default:
+			_ = rows.Close()
+			return sealTotals{}, fmt.Errorf("reconcile: unknown usage_accuracy %q", accuracy)
+		}
+	}
+	if rErr := rows.Err(); rErr != nil {
+		_ = rows.Close()
+		return sealTotals{}, rErr
+	}
+	_ = rows.Close()
+	sort.Slice(hourStarts, func(i, j int) bool { return hourStarts[i] < hourStarts[j] })
+	var leaves []string
+	for _, h := range hourStarts {
+		ha := hours[h]
+		leafDoc := map[string]any{
+			"actual_picos":       pad38(ha.actual),
+			"bucket_start_ms":    h,
+			"estimated_picos":    pad38(ha.estimated),
+			"row_count":          ha.count,
+			"unreconciled_picos": pad38(ha.unrec),
+		}
+		canonical, cErr := jcs.CanonicalizeValue(leafDoc)
+		if cErr != nil {
+			return sealTotals{}, cErr
+		}
+		sum := sha256.Sum256(canonical)
+		leaves = append(leaves, hex.EncodeToString(sum[:]))
+	}
+	merkleRoot := hourlyMerkleRoot(leaves)
+	return sealTotals{
+		actual: actual, estimated: estimated, unrec: unrec,
+		rowCount: rowCount, leaves: leaves, merkleRoot: merkleRoot,
+	}, nil
+}
+
 // SealPeriod signs the gateway-metered receipt for one budget ledger's
 // period (LC-05): RFC 8785 JCS + Ed25519 over segregated pico totals and
 // hourly Merkle roots. Sealing fails closed while active holds/escrows
@@ -153,9 +320,17 @@ func (s *Service) SealPeriod(ctx context.Context, req SealRequest) (*PeriodSeal,
 	}
 	var periodStart, periodEnd int64
 	var tzName string
+	// SA-M2 atomicity: lock the ledger row first so settlement writers
+	// (which lock the same row in the ledger service) cannot commit
+	// after the fence reads but before the seal commits. SQLite takes
+	// the equivalent serialization via the writer DSN _txlock=immediate.
+	lockSuffix := ""
+	if s.dialect == port.DialectPostgres {
+		lockSuffix = " FOR UPDATE"
+	}
 	lErr := tx.QueryRowContext(ctx, port.Rebind(s.dialect, `
 		SELECT period_start_ms, period_end_ms, billing_timezone
-		FROM budget_ledgers WHERE org_id = ? AND id = ?`), req.OrgID, req.LedgerID).
+		FROM budget_ledgers WHERE org_id = ? AND id = ?`+lockSuffix), req.OrgID, req.LedgerID).
 		Scan(&periodStart, &periodEnd, &tzName)
 	if errors.Is(lErr, sql.ErrNoRows) {
 		return nil, ErrNotFound
@@ -187,8 +362,9 @@ func (s *Service) SealPeriod(ctx context.Context, req SealRequest) (*PeriodSeal,
 		    WHERE org_id = ? AND state IN ('RESERVATION_HELD', 'RESERVED_HOLD', 'STREAMING_ACCRUING', 'ESCROW_ACTIVE')
 		      AND (billing_period_ref_ms = ? OR (billing_period_ref_ms = 0 AND created_at_ms >= ? AND created_at_ms < ?)))
 		  + (SELECT COUNT(*) FROM budget_escrows
-		    WHERE org_id = ? AND state = 'ESCROW_ACTIVE' AND billing_period_ref_ms = ?)`),
-		req.OrgID, periodStart, periodStart, periodEnd, req.OrgID, periodStart).Scan(&pending)
+		    WHERE org_id = ? AND state = 'ESCROW_ACTIVE'
+		      AND (billing_period_ref_ms = ? OR (billing_period_ref_ms = 0 AND ledger_id = ?)))`),
+		req.OrgID, periodStart, periodStart, periodEnd, req.OrgID, periodStart, req.LedgerID).Scan(&pending)
 	if pErr != nil {
 		return nil, pErr
 	}
@@ -208,116 +384,14 @@ func (s *Service) SealPeriod(ctx context.Context, req SealRequest) (*PeriodSeal,
 		return nil, ErrUnreviewedUnreconciledSpend
 	}
 
-	rows, qErr := tx.QueryContext(ctx, port.Rebind(s.dialect, `
-		SELECT id, settled_at_ms, usage_accuracy, total_cost_picos, total_cost_micros
-		FROM usage_settlements
-		WHERE org_id = ?
-		  AND (billing_period_ref_ms = ? OR (billing_period_ref_ms = 0 AND settled_at_ms >= ? AND settled_at_ms < ?))
-		ORDER BY settled_at_ms ASC, id ASC`), req.OrgID, periodStart, periodStart, periodEnd)
-	if qErr != nil {
-		return nil, qErr
+	totals, tErr2 := s.computeSealTotalsTx(ctx, tx, req.OrgID, periodStart, periodEnd)
+	if tErr2 != nil {
+		return nil, tErr2
 	}
-	type hourAgg struct {
-		actual, estimated, unrec fixedpoint.Uint128Pico
-		count                    int64
-	}
-	hours := map[int64]*hourAgg{}
-	var hourStarts []int64
-	var actual, estimated, unrec fixedpoint.Uint128Pico
-	var rowCount int64
-	for rows.Next() {
-		var id, accuracy string
-		var settledAt, micros int64
-		var rawPicos any
-		if sErr := rows.Scan(&id, &settledAt, &accuracy, &rawPicos, &micros); sErr != nil {
-			_ = rows.Close()
-			return nil, sErr
-		}
-		picos, pErr := rollup.SettlementPicos(rawPicos, micros)
-		if pErr != nil {
-			_ = rows.Close()
-			return nil, pErr
-		}
-		hour := rollup.FloorHourMs(settledAt)
-		ha, ok := hours[hour]
-		if !ok {
-			ha = &hourAgg{}
-			hours[hour] = ha
-			hourStarts = append(hourStarts, hour)
-		}
-		ha.count++
-		rowCount++
-		switch accuracy {
-		case "EXACT", "ACTUAL":
-			v, aErr := actual.AddPersistable(picos)
-			if aErr != nil {
-				_ = rows.Close()
-				return nil, aErr
-			}
-			actual = v
-			v2, aErr := ha.actual.AddPersistable(picos)
-			if aErr != nil {
-				_ = rows.Close()
-				return nil, aErr
-			}
-			ha.actual = v2
-		case "ESTIMATED":
-			v, aErr := estimated.AddPersistable(picos)
-			if aErr != nil {
-				_ = rows.Close()
-				return nil, aErr
-			}
-			estimated = v
-			v2, aErr := ha.estimated.AddPersistable(picos)
-			if aErr != nil {
-				_ = rows.Close()
-				return nil, aErr
-			}
-			ha.estimated = v2
-		case "UNRECONCILED":
-			v, aErr := unrec.AddPersistable(picos)
-			if aErr != nil {
-				_ = rows.Close()
-				return nil, aErr
-			}
-			unrec = v
-			v2, aErr := ha.unrec.AddPersistable(picos)
-			if aErr != nil {
-				_ = rows.Close()
-				return nil, aErr
-			}
-			ha.unrec = v2
-		case "UNMETERED_FLAGGED":
-			// Counted in row_count; carries no money by definition.
-		default:
-			_ = rows.Close()
-			return nil, fmt.Errorf("reconcile: unknown usage_accuracy %q", accuracy)
-		}
-	}
-	if rErr := rows.Err(); rErr != nil {
-		_ = rows.Close()
-		return nil, rErr
-	}
-	_ = rows.Close()
-	sort.Slice(hourStarts, func(i, j int) bool { return hourStarts[i] < hourStarts[j] })
-	var leaves []string
-	for _, h := range hourStarts {
-		ha := hours[h]
-		leafDoc := map[string]any{
-			"actual_picos":       pad38(ha.actual),
-			"bucket_start_ms":    h,
-			"estimated_picos":    pad38(ha.estimated),
-			"row_count":          ha.count,
-			"unreconciled_picos": pad38(ha.unrec),
-		}
-		canonical, cErr := jcs.CanonicalizeValue(leafDoc)
-		if cErr != nil {
-			return nil, cErr
-		}
-		sum := sha256.Sum256(canonical)
-		leaves = append(leaves, hex.EncodeToString(sum[:]))
-	}
-	merkleRoot := hourlyMerkleRoot(leaves)
+	actual, estimated, unrec := totals.actual, totals.estimated, totals.unrec
+	rowCount := totals.rowCount
+	leaves := totals.leaves
+	merkleRoot := totals.merkleRoot
 	total, tErr := actual.AddPersistable(estimated)
 	if tErr != nil {
 		return nil, tErr
@@ -355,7 +429,11 @@ func (s *Service) SealPeriod(ctx context.Context, req SealRequest) (*PeriodSeal,
 		return nil, cErr
 	}
 	receiptSum := sha256.Sum256(canonical)
-	sig := ed25519.Sign(req.PrivateKey, canonical)
+	subkey, skErr := sealSubkey(req.PrivateKey)
+	if skErr != nil {
+		return nil, skErr
+	}
+	sig := ed25519.Sign(subkey, append([]byte(sealDomainPrefix), canonical...))
 	sigB64 := base64.StdEncoding.EncodeToString(sig)
 	sealID := deterministicID("fse_", req.OrgID, req.LedgerID, fmt.Sprint(periodStart))
 
@@ -496,4 +574,53 @@ func (s *Service) ListSeals(ctx context.Context, orgID, ledgerID string) ([]Peri
 		out = append(out, *seal)
 	}
 	return out, rows.Err()
+}
+
+// VerifyStoredSeal verifies a stored seal end-to-end (SA-M2 recompute
+// prong): signature over the JCS receipt, then fresh recomputation of
+// the period's leaf totals and hourly Merkle root compared against the
+// signed receipt. Divergence after sealing (e.g. a settlement inserted
+// into a sealed period) fails with ErrMerkleMismatch instead of
+// reporting a stale-but-valid signature.
+func (s *Service) VerifyStoredSeal(ctx context.Context, orgID, sealID string, pub ed25519.PublicKey) error {
+	if strings.TrimSpace(orgID) == "" || strings.TrimSpace(sealID) == "" {
+		return ErrInvalidInput
+	}
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := port.SetOrgRLSTx(ctx, tx, s.dialect, orgID); err != nil {
+		return err
+	}
+	row := tx.QueryRowContext(ctx, port.Rebind(s.dialect,
+		`SELECT `+sealColumns+` FROM finops_period_seals WHERE org_id = ? AND id = ?`), orgID, sealID)
+	seal, sErr := scanSealRow(row)
+	if errors.Is(sErr, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if sErr != nil {
+		return sErr
+	}
+	if vErr := VerifyReceipt([]byte(seal.ReceiptJCSJSON), seal.SignatureB64, pub); vErr != nil {
+		return vErr
+	}
+	totals, tErr := s.computeSealTotalsTx(ctx, tx, orgID, seal.PeriodStartMs, seal.PeriodEndMs)
+	if tErr != nil {
+		return tErr
+	}
+	var receiptDoc map[string]any
+	if jErr := json.Unmarshal([]byte(seal.ReceiptJCSJSON), &receiptDoc); jErr != nil {
+		return fmt.Errorf("%w: unreadable receipt", ErrMerkleMismatch)
+	}
+	receiptRoot, _ := receiptDoc["hourly_merkle_root"].(string)
+	if pad38(totals.actual) != seal.SettledActualPicos ||
+		pad38(totals.estimated) != seal.SettledEstimatedPicos ||
+		pad38(totals.unrec) != seal.SettledUnreconciledPicos ||
+		totals.rowCount != seal.SettlementRowCount ||
+		totals.merkleRoot != receiptRoot {
+		return ErrMerkleMismatch
+	}
+	return nil
 }

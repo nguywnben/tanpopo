@@ -215,3 +215,23 @@ func TestTPIMP0072FinOpsPart2Surfaces(t *testing.T) {
 	}
 	_ = json.Marshal
 }
+
+// SA-M1: a project-scoped FinOps viewer must not list org-wide period
+// seals (other projects' totals, hashes, and sealer principal IDs).
+func TestTPIMP0072SealListProjectScopedDenied(t *testing.T) {
+	h := newPart2TestHarness(t, 20)
+	boot, _ := h.bootstrapOwner(t, "TP72 SA-M1", "tp72-sam1-proj")
+	tok := "tok_tp72_proj_viewer"
+	h.registerBearerToken(tok, &rbac.Actor{
+		PrincipalID: "pri_tp72_proj_viewer", SessionOrgID: &boot.OrgID,
+		CredentialPlane: rbac.CredentialPlaneAdminService,
+		Bindings: []rbac.RoleBinding{{
+			OrgID: &boot.OrgID, ScopeType: rbac.ScopeProject, ScopeID: boot.ProjectID,
+			RoleName: rbac.RoleFinOpsViewer,
+		}},
+	})
+	rec := h.doBearer(t, http.MethodGet, "/admin/v1/usage/receipts", tok, "", nil)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("project-scoped seal list code=%d body=%s, want 403", rec.Code, rec.Body.String())
+	}
+}

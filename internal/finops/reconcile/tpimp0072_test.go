@@ -224,7 +224,7 @@ func TestSealPeriodFencesVerifyAndImmutability(t *testing.T) {
 	}
 	insertSettlementRec(t, f.st, "set_seal_1", nov1+5000, "vky_1", "gpt-4o", "EXACT", "cc-1", 0, 1, nov1, 1000)
 	insertSettlementRec(t, f.st, "set_seal_2", nov1+6000, "vky_1", "gpt-4o", "ESTIMATED", "cc-1", 0, 1, nov1, 2000)
-	pub, priv, err := ed25519.GenerateKey(nil)
+	_, priv, err := ed25519.GenerateKey(nil)
 	if err != nil {
 		t.Fatalf("keygen: %v", err)
 	}
@@ -270,11 +270,11 @@ func TestSealPeriodFencesVerifyAndImmutability(t *testing.T) {
 	if seal.State != "PERIOD_SEALED_GATEWAY_METERED" || seal.SettlementRowCount != 0 {
 		t.Fatalf("seal = %+v", seal)
 	}
-	if err := reconcile.VerifyReceipt([]byte(seal.ReceiptJCSJSON), seal.SignatureB64, pub); err != nil {
+	if err := reconcile.VerifyReceipt([]byte(seal.ReceiptJCSJSON), seal.SignatureB64, reconcile.SealPublicKey(priv)); err != nil {
 		t.Fatalf("VerifyReceipt: %v", err)
 	}
 	tampered := strings.Replace(seal.ReceiptJCSJSON, "PERIOD_SEALED", "PERIOD_SEALEE", 1)
-	if err := reconcile.VerifyReceipt([]byte(tampered), seal.SignatureB64, pub); err == nil {
+	if err := reconcile.VerifyReceipt([]byte(tampered), seal.SignatureB64, reconcile.SealPublicKey(priv)); err == nil {
 		t.Fatal("1-bit tamper must fail verification (exit-22 class)")
 	}
 	if _, err := f.svc.SealPeriod(ctx, decReq); err == nil || !strings.Contains(err.Error(), "period_seal_immutable") {
@@ -370,5 +370,82 @@ func TestFocusRowsLeafOnlyFeeIdentityAndCSVNeutralization(t *testing.T) {
 	insertSettlementRec(t, f.st, "set_foc_4", nov1+4000, "vky_3", "gpt-4o", "EXACT", "", 0, 1, nov1, 10)
 	if _, err := f.svc.FocusRows(ctx, reconcile.FocusQuery{OrgID: "org_0072", FromMs: nov1, ToMs: dayMs("2026-12-01")}); err == nil || !strings.Contains(err.Error(), "missing_cost_center_tag") {
 		t.Fatalf("missing cost center err = %v, want missing_cost_center_tag", err)
+	}
+}
+
+func TestImportRejectsOutOfWindowVendorRow(t *testing.T) {
+	ctx := context.Background()
+	f := openFixture0072(t)
+	nov1 := dayMs("2026-11-01")
+	dec1 := dayMs("2026-12-01")
+	insertSettlementRec(t, f.st, "set_win_1", dayMs("2026-11-10")+1000, "vky_1", "gpt-4o", "EXACT", "cc-1", 0, 1, nov1, 1000)
+	// Vendor row dated December inside a November invoice period must
+	// reject (R2), not inflate vendor totals against windowed gateway.
+	src := "logical_model_slug,usage_date_utc,vendor_billed_micros\ngpt-4o,2026-12-05,5000\n"
+	if _, err := f.svc.ImportInvoice(ctx, reconcile.ImportRequest{
+		OrgID: "org_0072", VendorKind: "OPENAI_CUR", PeriodStartMs: nov1, PeriodEndMs: dec1,
+		MaturityWindow: "FINAL_MATURE", SourceCSV: []byte(src), PrincipalID: "prc_0072",
+	}); err == nil {
+		t.Fatal("out-of-window vendor row must be rejected")
+	}
+}
+
+func TestImportDedupeConflictDifferentPeriod(t *testing.T) {
+	ctx := context.Background()
+	f := openFixture0072(t)
+	nov1 := dayMs("2026-11-01")
+	dec1 := dayMs("2026-12-01")
+	src := "logical_model_slug,usage_date_utc,vendor_billed_micros\ngpt-4o,2026-11-10,100\n"
+	if _, err := f.svc.ImportInvoice(ctx, reconcile.ImportRequest{
+		OrgID: "org_0072", VendorKind: "OPENAI_CUR", PeriodStartMs: nov1, PeriodEndMs: dec1,
+		MaturityWindow: "FINAL_MATURE", SourceCSV: []byte(src), PrincipalID: "prc_0072",
+	}); err != nil {
+		t.Fatalf("first import: %v", err)
+	}
+	// Same source bytes declared against a different month conflicts
+	// instead of silently returning the earlier import (SA-L3).
+	_, err := f.svc.ImportInvoice(ctx, reconcile.ImportRequest{
+		OrgID: "org_0072", VendorKind: "OPENAI_CUR", PeriodStartMs: dayMs("2026-11-05"), PeriodEndMs: dayMs("2026-11-20"),
+		MaturityWindow: "FINAL_MATURE", SourceCSV: []byte(src), PrincipalID: "prc_0072",
+	})
+	if err == nil || !strings.Contains(err.Error(), "invoice_import_conflict") {
+		t.Fatalf("conflicting re-declaration err = %v, want invoice_import_conflict", err)
+	}
+}
+
+func TestSealTotalsExcludeNonLeafAndRecomputeMismatch(t *testing.T) {
+	ctx := context.Background()
+	f := openFixture0072(t)
+	nov1 := dayMs("2026-11-01")
+	dec1 := dayMs("2026-12-01")
+	_, err := f.st.RawDB().ExecContext(ctx, `
+		INSERT INTO budget_ledgers (id, org_id, scope_type, scope_id, period_kind, period_start_ms, period_end_ms, billing_timezone, hard_limit_micros, created_at_ms, updated_at_ms)
+		VALUES ('bgt_leaf', 'org_0072', 'ORG', 'org_0072', 'MONTHLY', ?, ?, 'UTC', 1000000000, ?, ?)`, nov1, dec1, f.now, f.now)
+	if err != nil {
+		t.Fatalf("insert ledger: %v", err)
+	}
+	insertSettlementRec(t, f.st, "set_leaf_1", nov1+5000, "vky_1", "gpt-4o", "EXACT", "cc-1", 0, 1, nov1, 1000)
+	// Non-leaf A2A parent span carrying cost must not seal (R1).
+	insertSettlementRec(t, f.st, "set_leaf_2", nov1+6000, "vky_1", "gpt-4o", "EXACT", "cc-1", 0, 0, nov1, 999999)
+	_, priv, _ := ed25519.GenerateKey(nil)
+	seal, err := f.svc.SealPeriod(ctx, reconcile.SealRequest{
+		OrgID: "org_0072", LedgerID: "bgt_leaf", PrincipalID: "prc_0072", KeyID: "seal-key-1", PrivateKey: priv,
+	})
+	if err != nil {
+		t.Fatalf("SealPeriod: %v", err)
+	}
+	if seal.TotalCostPicos != pad38(t, 1000, 0) || seal.SettlementRowCount != 1 {
+		t.Fatalf("seal included non-leaf rows: total=%s count=%d", seal.TotalCostPicos, seal.SettlementRowCount)
+	}
+	// Domain-separated subkey: signature verifies under the derived
+	// seal public key, not the raw witness key (SA-L1).
+	if err := reconcile.VerifyReceipt([]byte(seal.ReceiptJCSJSON), seal.SignatureB64, reconcile.SealPublicKey(priv)); err != nil {
+		t.Fatalf("VerifyReceipt with seal subkey: %v", err)
+	}
+	// A settlement inserted after sealing must fail recompute-verify
+	// (SA-M2) even though the stored signature still verifies.
+	insertSettlementRec(t, f.st, "set_leaf_3", nov1+7000, "vky_1", "gpt-4o", "EXACT", "cc-1", 0, 1, nov1, 5)
+	if err := f.svc.VerifyStoredSeal(ctx, "org_0072", seal.ID, reconcile.SealPublicKey(priv)); err == nil || !strings.Contains(err.Error(), "merkle_root_mismatch") {
+		t.Fatalf("recompute verify err = %v, want merkle_root_mismatch", err)
 	}
 }

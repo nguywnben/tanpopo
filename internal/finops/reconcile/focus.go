@@ -108,7 +108,7 @@ func (s *Service) FocusRows(ctx context.Context, q FocusQuery) ([]FocusRow, erro
 	if err := port.SetOrgRLSTx(ctx, tx, s.dialect, q.OrgID); err != nil {
 		return nil, err
 	}
-	where := []string{`org_id = ?`, `is_leaf_execution = 1`}
+	where := []string{`org_id = ?`, leafPredicate(s.dialect)}
 	args := []any{q.OrgID}
 	if q.FromMs > 0 {
 		where = append(where, `settled_at_ms >= ?`)

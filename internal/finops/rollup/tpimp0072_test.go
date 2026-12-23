@@ -240,3 +240,37 @@ func TestRolloverMintsNextPeriodOnceWithCarryover(t *testing.T) {
 		t.Fatalf("december period end = %d, want %d", endMs, janStart)
 	}
 }
+
+func TestAggregateRangeForOrgOnlyFoldsTargetOrg(t *testing.T) {
+	ctx := context.Background()
+	f := openRollup0072(t)
+	if _, err := f.st.Tenancy().CreateOrganization(ctx, storageport.CreateOrgParams{
+		ID: "org_0072_b", Slug: "org-0072-b", DisplayName: "0072 Org B", MinPluginTrust: storageport.MinTrustOfficialOnly,
+	}); err != nil {
+		t.Fatalf("create org B: %v", err)
+	}
+	hourStart := (1_760_000_000_000 / rollup.HourMs) * rollup.HourMs
+	insertSettlement0072(t, f.st, "set_org_a", "req_org_a", hourStart+1000, "EXACT", pad38_0072(100, 0), 100)
+	if _, err := f.st.RawDB().ExecContext(ctx, `
+		INSERT INTO usage_settlements (
+			id, settled_at_ms, request_id, org_id, project_id, env_id, virtual_key_id,
+			plane, logical_model_slug, billing_mode, usage_accuracy,
+			input_tokens, output_tokens, total_cost_picos, total_cost_micros, total_cost_pico_rem
+		) VALUES ('set_org_b', ?, 'req_org_b', 'org_0072_b', 'prj_1', 'env_1', 'vky_1', 'PROVIDER', 'gpt-4o', 'COMMERCIAL_API', 'EXACT', 10, 5, ?, 200, 0)`,
+		hourStart+1000, pad38_0072(200, 0)); err != nil {
+		t.Fatalf("insert org B settlement: %v", err)
+	}
+	if _, err := f.agg.AggregateRangeForOrg(ctx, "org_0072", hourStart, hourStart+rollup.HourMs); err != nil {
+		t.Fatalf("AggregateRangeForOrg: %v", err)
+	}
+	rowsB, err := f.agg.QueryOrgRollups(ctx, "org_0072_b", hourStart, hourStart+rollup.HourMs)
+	if err != nil {
+		t.Fatalf("QueryOrgRollups B: %v", err)
+	}
+	if len(rowsB) != 0 {
+		t.Fatalf("org B folded under org A authorization: %+v", rowsB)
+	}
+	if _, found, err := f.agg.Watermark(ctx, "org_0072_b"); err != nil || found {
+		t.Fatalf("org B watermark must not advance (found=%v err=%v)", found, err)
+	}
+}

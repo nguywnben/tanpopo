@@ -16307,7 +16307,7 @@
             }
           },
           "422": {
-            "description": "invalid_signature",
+            "description": "invalid_signature or merkle_root_mismatch (stored-seal recompute divergence, SA-M2)",
             "content": {
               "application/json": {
                 "schema": {
@@ -16383,6 +16383,16 @@
           },
           "400": {
             "description": "malformed_invoice_file or invalid_request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "invoice_import_conflict (identical source under a different vendor kind or period)",
             "content": {
               "application/json": {
                 "schema": {

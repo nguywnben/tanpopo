@@ -5,7 +5,6 @@ package http
 
 import (
 	"context"
-	"crypto/ed25519"
 	"database/sql"
 	"errors"
 	"net/http"
@@ -790,7 +789,7 @@ func (s *Server) handleAggregateUsageRollups(w http.ResponseWriter, r *http.Requ
 		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed rolling budget periods", true, nil)
 		return
 	}
-	buckets, aErr := agg.AggregateRange(r.Context(), fromT.UTC().UnixMilli(), toT.UTC().UnixMilli())
+	buckets, aErr := agg.AggregateRangeForOrg(r.Context(), orgID, fromT.UTC().UnixMilli(), toT.UTC().UnixMilli())
 	if aErr != nil {
 		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed aggregating usage rollups", true, nil)
 		return
@@ -846,6 +845,12 @@ func (s *Server) handleListUsageReceipts(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if !s.authorize(w, r, sc, rbac.ActionBudgetRead, rbac.TargetScope{OrgID: orgID, IsCollectionList: true}) {
+		return
+	}
+	// SA-M1: seal totals are org-wide financial figures; project-scoped
+	// readers must not list other projects' seals (variances precedent).
+	if !actorHasOrgScopeBinding(sc.Actor, orgID) {
+		writeErrorEnvelope(w, r, http.StatusForbidden, "permission_error", "permission_error", "period seals require an organization-scoped FinOps binding", false, nil)
 		return
 	}
 	seals, err := s.finopsReconcileSvc().ListSeals(r.Context(), orgID, strings.TrimSpace(r.URL.Query().Get("ledger_id")))
@@ -964,8 +969,23 @@ func (s *Server) handleVerifyUsageReceipt(w http.ResponseWriter, r *http.Request
 		writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "seal_id or receipt_jcs_json with ed25519_sig_b64 is required", false, nil)
 		return
 	}
-	pub, _ := s.witnessSigner.PrivateKey.Public().(ed25519.PublicKey)
-	if err := reconcile.VerifyReceipt([]byte(receipt), sigB64, pub); err != nil {
+	pub := reconcile.SealPublicKey(s.witnessSigner.PrivateKey)
+	if sealID != "" {
+		// Stored seals recompute period totals (SA-M2): a settlement
+		// inserted after sealing fails merkle_root_mismatch even
+		// though the stored signature still verifies.
+		if err := s.finopsReconcileSvc().VerifyStoredSeal(r.Context(), orgID, sealID, pub); err != nil {
+			switch {
+			case errors.Is(err, reconcile.ErrMerkleMismatch):
+				writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "merkle_root_mismatch", "invalid_request_error", "period seal totals no longer match recomputation", false, nil)
+			case errors.Is(err, reconcile.ErrInvalidSignature):
+				writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "invalid_signature", "invalid_request_error", "period seal signature verification failed", false, nil)
+			default:
+				writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed verifying period seal", true, nil)
+			}
+			return
+		}
+	} else if err := reconcile.VerifyReceipt([]byte(receipt), sigB64, pub); err != nil {
 		writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "invalid_signature", "invalid_request_error", "period seal signature verification failed", false, nil)
 		return
 	}
@@ -1035,6 +1055,8 @@ func (s *Server) handleReconcileInvoice(w http.ResponseWriter, r *http.Request) 
 		switch {
 		case errors.Is(err, reconcile.ErrMalformedInvoice):
 			writeErrorEnvelope(w, r, http.StatusBadRequest, "malformed_invoice_file", "invalid_request_error", "vendor invoice file is malformed", false, nil)
+		case errors.Is(err, reconcile.ErrInvoiceImportConflict):
+			writeErrorEnvelope(w, r, http.StatusConflict, "invoice_import_conflict", "conflict_error", "identical source was already imported under a different vendor kind or invoice period", false, nil)
 		case errors.Is(err, reconcile.ErrInvalidInput):
 			writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "vendor_kind, invoice period, maturity_window and source_csv are required and must be valid", false, nil)
 		default:
