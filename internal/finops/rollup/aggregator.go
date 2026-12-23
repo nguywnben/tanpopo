@@ -446,6 +446,12 @@ func (a *Aggregator) aggregateRange(ctx context.Context, fromMs, toMs int64, org
 		_ = orgID
 	}
 	for _, orgID := range foldedOrgs {
+		// PG FORCE RLS: rollup_watermarks WITH CHECK requires
+		// app.current_org_id = org_id per row; the fold loop leaves
+		// the setting on the last org, so reset it per watermark.
+		if err := port.SetOrgRLSTx(ctx, tx, a.dialect, orgID); err != nil {
+			return 0, err
+		}
 		if err := upsertWatermarkTx(ctx, tx, a.dialect, orgID, endExclusive, now); err != nil {
 			return 0, err
 		}
