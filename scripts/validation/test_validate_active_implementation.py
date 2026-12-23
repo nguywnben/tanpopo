@@ -1167,6 +1167,42 @@ class TestActiveImplementation(unittest.TestCase):
         ])
         self._assert_code("CONTRACT-COMPAT")
 
+    # ---- TP-IMP-0072 sanctioned admin ops (PAND-110): DOM-06 Part 2
+    # rollups / receipts / variances required by FEAT-039/042/043,
+    # absent from the frozen admin target.
+    def test_p_contract_sanctioned_admin_ops_0072_pass(self):
+        self._add_ops_to_head_yaml(self.root, "openapi/admin-v1.yaml", [
+            ("get", "/admin/v1/usage/rollups"),
+            ("get", "/admin/v1/usage/receipts"),
+            ("get", "/admin/v1/usage/variances"),
+            ("post", "/admin/v1/usage/receipts:generate"),
+            ("post", "/admin/v1/usage/receipts:verify"),
+        ])
+        codes, findings = self._codes()
+        self.assertNotIn("CONTRACT-COMPAT", codes, [f.line() for f in findings])
+
+    def test_n_contract_unsanctioned_op_0072_still_fails(self):
+        self._add_ops_to_head_yaml(self.root, "openapi/admin-v1.yaml", [
+            ("get", "/admin/v1/usage/rollups"),
+            ("post", "/admin/v1/usage/finops-items"),
+        ])
+        self._assert_code("CONTRACT-COMPAT")
+
+    def test_n_contract_sanctioned_0072_wildcard_still_fails(self):
+        # No wildcards in the sanctioned set: a wildcard triple over the
+        # sanctioned prefix still fails CONTRACT-COMPAT (exact ops only).
+        self._add_ops_to_head_yaml(self.root, "openapi/admin-v1.yaml", [
+            ("get", "/admin/v1/usage/*"),
+        ])
+        self._assert_code("CONTRACT-COMPAT")
+
+    def test_n_contract_sanctioned_0072_triple_dataplane_still_fails(self):
+        self._add_ops_to_head_yaml(self.root, "openapi/dataplane-v1.yaml", [
+            ("get", "/admin/v1/usage/rollups"),
+            ("post", "/admin/v1/usage/receipts:verify"),
+        ])
+        self._assert_code("CONTRACT-COMPAT")
+
     def test_n_act_11_standard_unit_sensitive_path_fails(self):
         qualify_transition(self.root)
         accept_chain(self.root, ["TP-IMP-0062"],

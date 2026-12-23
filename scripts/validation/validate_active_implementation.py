@@ -157,6 +157,16 @@ SANCTIONED_ADMIN_OPS = {
     # Exact registered ops only.
     ("GET", "/admin/v1/budgets/{budgetId}/leases"),
     ("POST", "/admin/v1/finops:calc-preview"),
+    # TP-IMP-0072 DOM-06 Part 2 ops (PAND-110): GET usage rollups /
+    # receipts / variances plus POST receipts:generate / receipts:verify
+    # required by FEAT-039 (watermarked hourly rollups), FEAT-042
+    # (signed period seals), and FEAT-043 (invoice variance), absent
+    # from the frozen admin target. Exact registered ops only.
+    ("GET", "/admin/v1/usage/rollups"),
+    ("GET", "/admin/v1/usage/receipts"),
+    ("GET", "/admin/v1/usage/variances"),
+    ("POST", "/admin/v1/usage/receipts:generate"),
+    ("POST", "/admin/v1/usage/receipts:verify"),
 }
 # TP-IMP-0066 sanctioned dataplane operations (Tech Lead ruling, PAND-104):
 # the ratified TP-IMP-0066 spec normatively requires these three
