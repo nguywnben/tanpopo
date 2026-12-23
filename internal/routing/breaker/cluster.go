@@ -412,3 +412,16 @@ func (c *ClusterCircuitBreaker) Status(ctx context.Context, orgID, deploymentID,
 	}
 	return c.local.PeekState(deploymentID, snapshotState, snapshotCooldownUntilMs)
 }
+
+// StallProbeEnabled reports the opt-in canary switch (worker gate).
+func (b *CircuitBreaker) StallProbeEnabled() bool {
+	return b != nil && b.cfg.StallProbeEnabled
+}
+
+// StallProbeInterval returns the effective canary cadence (default 30s).
+func (b *CircuitBreaker) StallProbeInterval() time.Duration {
+	if b == nil || b.cfg.StallProbeInterval <= 0 {
+		return 30 * time.Second
+	}
+	return b.cfg.StallProbeInterval
+}

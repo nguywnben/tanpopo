@@ -104,6 +104,8 @@ type Config struct {
 	// StallProbeEnabled opts in to max_tokens:1 stall canaries
 	// (TP-IMP-0070/BR-032-03). Default false: canaries are no-ops.
 	StallProbeEnabled bool
+	// StallProbeInterval is the canary tick cadence; <=0 uses 30s.
+	StallProbeInterval time.Duration
 }
 
 type windowBucket struct {

@@ -99,6 +99,8 @@ type ingressRequestContext struct {
 	OrgID         string
 	EnvID         string
 	ModelSlug     string
+	Mutating      bool
+	Stateful      bool
 }
 
 func ingressRequestContextFromContext(ctx context.Context) (ingressRequestContext, bool) {
@@ -232,16 +234,17 @@ func (s *Server) evaluatePreAdmissionPolicy(
 			return nil, false
 		}
 	}
+	_, _, _, completionCount := estimateIngressTokensAndCountFromJSON(rawBody)
+	reqTags, hasTools, stateful, stream := extractDynamicRoutingInputs(r, rawBody)
 	*r = *r.WithContext(context.WithValue(r.Context(), ingressRequestContextKey{}, ingressRequestContext{
 		ClientTimeout: clientTimeout,
 		Priority:      priority,
 		OrgID:         match.Key.OrgID,
 		EnvID:         match.Key.EnvID,
 		ModelSlug:     modelSlug,
+		Mutating:      hasTools || stateful,
+		Stateful:      stateful,
 	}))
-
-	_, _, _, completionCount := estimateIngressTokensAndCountFromJSON(rawBody)
-	reqTags, hasTools, stateful, stream := extractDynamicRoutingInputs(r, rawBody)
 	return &preAdmissionDecision{
 		snap:            snap,
 		effPolicy:       eff,

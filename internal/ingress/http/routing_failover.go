@@ -5,8 +5,10 @@ package http
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"strings"
 	"sync"
@@ -16,6 +18,7 @@ import (
 	"github.com/nguywnben/tanpopo/internal/extension/declarative"
 	"github.com/nguywnben/tanpopo/internal/extension/port"
 	"github.com/nguywnben/tanpopo/internal/extension/wasm"
+	"github.com/nguywnben/tanpopo/internal/finops/ledger"
 	"github.com/nguywnben/tanpopo/internal/ingress/sse"
 	"github.com/nguywnben/tanpopo/internal/routing/breaker"
 	"github.com/nguywnben/tanpopo/internal/routing/failover"
@@ -357,6 +360,14 @@ func (s *Server) executeRoutedPreStreamFailover(
 	var requestDeadline time.Time
 	if hasReqCtx && reqCtxInfo.ClientTimeout > 0 {
 		requestDeadline = time.UnixMilli(s.nowMs()).UTC().Add(reqCtxInfo.ClientTimeout)
+	}
+	// TP-IMP-0070/FEAT-035: speculative hedging adoption. Eligible only
+	// when the route opted in (hedging_policy enabled) AND the handler
+	// supplied dual-hold budget coverage estimates. All mechanism
+	// gates (mutating, budget, brownout cap) re-apply inside
+	// ExecuteHedged; disabled-by-policy routes never reach here.
+	if s.hedgeEligible(streamCtx, candidates) {
+		return s.executeHedgedPreStreamFailover(w, clientCtx, streamCtx, reqID, modelSlug, candidates, attemptFn, reqCtxInfo)
 	}
 	execRes := failover.Execute(streamCtx, failover.Config{
 		Breaker:         s.breaker,
@@ -852,4 +863,349 @@ func classifyRuntimeLoadAttemptError(w http.ResponseWriter, s *Server, reqID str
 			s.writeRuntimeFaultError(w, reqID, rtErr)
 		},
 	}
+}
+
+// --- TP-IMP-0070 speculative hedging adoption (FEAT-035) ---
+
+type hedgeBudgetContextKey struct{}
+
+type hedgeBudgetContext struct {
+	primaryHold int64
+	hedgeHold   int64
+	covers      func(primaryHold, hedgeHold int64) bool
+}
+
+func hedgeBudgetFromContext(ctx context.Context) (hedgeBudgetContext, bool) {
+	if ctx == nil {
+		return hedgeBudgetContext{}, false
+	}
+	hb, ok := ctx.Value(hedgeBudgetContextKey{}).(hedgeBudgetContext)
+	return hb, ok
+}
+
+type legWriterContextKey struct{}
+
+// legWriterFromContext returns the per-leg capture writer installed by
+// the hedged executor. Streaming handlers resolve it at hop entry so
+// legacy sequential calls (no value) keep writing to the real writer.
+func legWriterFromContext(ctx context.Context) (http.ResponseWriter, bool) {
+	if ctx == nil {
+		return nil, false
+	}
+	lw, ok := ctx.Value(legWriterContextKey{}).(http.ResponseWriter)
+	return lw, ok && lw != nil
+}
+
+// hedgeEligible reports whether the hedged race may run for this
+// request: route hedging_policy enabled on the primary candidate and
+// handler-supplied dual-hold budget estimates present.
+func (s *Server) hedgeEligible(streamCtx context.Context, candidates []*resolver.RankedTarget) bool {
+	if len(candidates) < 2 || candidates[0] == nil || candidates[0].Hedging == nil || !candidates[0].Hedging.Enabled {
+		return false
+	}
+	_, ok := hedgeBudgetFromContext(streamCtx)
+	return ok
+}
+
+func (s *Server) hedgeGateFor(pct int) *failover.HedgeRateGate {
+	s.hedgeGatesMu.Lock()
+	defer s.hedgeGatesMu.Unlock()
+	if s.hedgeGates == nil {
+		s.hedgeGates = make(map[int]*failover.HedgeRateGate)
+	}
+	g, ok := s.hedgeGates[pct]
+	if !ok {
+		g = failover.NewHedgeRateGate(pct, nil)
+		s.hedgeGates[pct] = g
+	}
+	return g
+}
+
+// hedgeCaptureWriter buffers headers/status per leg and streams body
+// writes as ChunkEvents. The first write (or flush) carries the header
+// snapshot + status on the FirstToken event; the consumer commits them
+// to the client writer only for the winning leg. Loser writes are
+// drained by the executor and never reach the client.
+type hedgeCaptureWriter struct {
+	out         chan<- failover.ChunkEvent
+	mu          sync.Mutex
+	header      http.Header
+	status      int
+	wroteHeader bool
+	firstSent   bool
+}
+
+func newHedgeCaptureWriter(out chan<- failover.ChunkEvent) *hedgeCaptureWriter {
+	return &hedgeCaptureWriter{out: out, header: make(http.Header), status: http.StatusOK}
+}
+
+func (w *hedgeCaptureWriter) Header() http.Header { return w.header }
+
+func (w *hedgeCaptureWriter) WriteHeader(code int) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if !w.wroteHeader {
+		w.status = code
+		w.wroteHeader = true
+	}
+}
+
+func (w *hedgeCaptureWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if !w.wroteHeader {
+		w.wroteHeader = true
+	}
+	ev := failover.ChunkEvent{Data: append([]byte(nil), p...), Executed: true}
+	if !w.firstSent {
+		w.firstSent = true
+		ev.FirstToken = true
+		ev.Header = maps.Clone(w.header)
+		ev.Status = w.status
+	}
+	w.out <- ev
+	return len(p), nil
+}
+
+func (w *hedgeCaptureWriter) Flush() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if !w.wroteHeader {
+		w.wroteHeader = true
+	}
+	if !w.firstSent {
+		w.firstSent = true
+		w.out <- failover.ChunkEvent{FirstToken: true, Header: maps.Clone(w.header), Status: w.status, Executed: true}
+	}
+}
+
+// executeHedgedPreStreamFailover races the primary against the next
+// ranked candidate under the FEAT-035 mechanism gates. Breaker
+// acquire/record and telemetry run per leg exactly as in the
+// sequential wrapper; the winner's captured stream is the only bytes
+// committed to the client writer.
+func (s *Server) executeHedgedPreStreamFailover(
+	w http.ResponseWriter,
+	clientCtx context.Context,
+	streamCtx context.Context,
+	reqID string,
+	modelSlug string,
+	candidates []*resolver.RankedTarget,
+	attemptFn failover.AttemptFunc,
+	reqCtxInfo ingressRequestContext,
+) failover.ExecutionResult {
+	policy := candidates[0].Hedging
+	hb, _ := hedgeBudgetFromContext(streamCtx)
+	cfg := failover.HedgingConfig{
+		Policy: failover.HedgingPolicy{
+			Enabled:         policy.Enabled,
+			HedgeDelay:      time.Duration(policy.HedgeAfterMs) * time.Millisecond,
+			MaxHedgeRatePct: int(policy.MaxHedgeRatePct),
+		},
+		Gate:         s.hedgeGateFor(int(policy.MaxHedgeRatePct)),
+		BudgetCovers: hb.covers,
+	}
+	req := failover.HedgeRequest{
+		Mutating:    reqCtxInfo.Mutating,
+		Stateful:    reqCtxInfo.Stateful,
+		PrimaryHold: hb.primaryHold,
+		HedgeHold:   hb.hedgeHold,
+	}
+
+	type legState struct {
+		res          failover.AttemptResult
+		ran          bool
+		breakerState string
+	}
+	states := make([]legState, 2)
+	var statesMu sync.Mutex
+
+	makeLeg := func(leg int) failover.LegFunc {
+		return func(ctx context.Context, _ int, out chan<- failover.ChunkEvent) {
+			cand := candidates[leg]
+			dep := cand.Target.Deployment
+			if rt := telemetryFromContext(ctx); rt != nil {
+				rt.recordRouteAttempt(cand.Target, modelSlug)
+			}
+
+			var allowed bool
+			var brState string
+			var isProbe bool
+			var release func()
+			if s.clusterBreaker != nil {
+				allowed, brState, isProbe, release = s.clusterBreaker.AcquireAttempt(ctx, dep.OrgID, dep.ID, dep.State, dep.CooldownUntilMs)
+			} else {
+				allowed, brState, isProbe, release = s.breaker.AcquireAttempt(dep.ID, dep.State, dep.CooldownUntilMs)
+			}
+			if !allowed {
+				oc := breaker.OutcomeSystemFault
+				if brState == breaker.StateThrottledCooldown {
+					oc = breaker.OutcomeThrottle429
+				}
+				statesMu.Lock()
+				states[leg] = legState{
+					res:          failover.AttemptResult{Succeeded: false, Retryable: true, Outcome: oc, HTTPStatus: http.StatusServiceUnavailable},
+					breakerState: brState,
+				}
+				statesMu.Unlock()
+				out <- failover.ChunkEvent{Done: true, Err: fmt.Errorf("breaker %s", brState), Executed: false}
+				return
+			}
+			if release != nil {
+				defer release()
+			}
+
+			cw := newHedgeCaptureWriter(out)
+			legCtx := context.WithValue(ctx, legWriterContextKey{}, http.ResponseWriter(cw))
+			res := attemptFn(legCtx, leg+1, cand)
+
+			outcome := breaker.AttemptOutcome{Kind: res.Outcome, IsProbe: isProbe}
+			if s.clusterBreaker != nil {
+				s.clusterBreaker.RecordOutcome(ctx, dep.OrgID, dep.ID, outcome)
+			} else {
+				s.breaker.RecordOutcome(dep.ID, outcome)
+			}
+			post := s.breaker.PeekState(dep.ID, dep.State, dep.CooldownUntilMs)
+			statesMu.Lock()
+			states[leg] = legState{res: res, ran: true, breakerState: post.State}
+			statesMu.Unlock()
+
+			acc := ""
+			if res.StreamStarted || res.HTTPStatus != 0 {
+				// Executed loser settles UNRECONCILED in production until
+				// TP-IMP-0071 persistence lands (never RELEASED_ABORTED).
+				acc = failover.SettlementUnreconciled
+			}
+			var legErr error
+			if !res.Succeeded {
+				legErr = fmt.Errorf("attempt outcome=%v status=%d", res.Outcome, res.HTTPStatus)
+			}
+			out <- failover.ChunkEvent{Done: true, Err: legErr, Executed: true, UsageAccuracy: acc}
+		}
+	}
+
+	outChan := make(chan failover.ChunkEvent, 64)
+	consumerDone := make(chan struct{})
+	go func() {
+		defer close(consumerDone)
+		headersWritten := false
+		flusher, _ := w.(http.Flusher)
+		for ev := range outChan {
+			if ev.Header != nil && !headersWritten {
+				for k, vs := range ev.Header {
+					for _, v := range vs {
+						w.Header().Add(k, v)
+					}
+				}
+				status := ev.Status
+				if status == 0 {
+					status = http.StatusOK
+				}
+				w.WriteHeader(status)
+				headersWritten = true
+			}
+			if len(ev.Data) > 0 {
+				_, _ = w.Write(ev.Data)
+				if flusher != nil {
+					flusher.Flush()
+				}
+			}
+		}
+	}()
+
+	hedgeRes, _ := failover.ExecuteHedged(streamCtx, cfg, req, makeLeg(0), makeLeg(1), outChan)
+	close(outChan)
+	<-consumerDone
+
+	execRes := failover.ExecutionResult{AttemptCount: 0}
+	for leg := 0; leg < 2; leg++ {
+		st := states[leg]
+		dep := candidates[leg].Target.Deployment
+		if st.ran {
+			execRes.AttemptCount++
+		}
+		execRes.Traces = append(execRes.Traces, failover.RouteAttemptTrace{
+			AttemptIndex:  leg + 1,
+			DeploymentID:  dep.ID,
+			DataRegion:    dep.DataRegion,
+			BreakerState:  st.breakerState,
+			HTTPStatus:    st.res.HTTPStatus,
+			Outcome:       st.res.Outcome,
+			StreamStarted: st.res.StreamStarted,
+		})
+	}
+	if hedgeRes.WinnerLeg >= 0 && hedgeRes.WinnerLeg < len(candidates) {
+		wres := states[hedgeRes.WinnerLeg].res
+		execRes.Winner = candidates[hedgeRes.WinnerLeg]
+		execRes.Succeeded = wres.Succeeded || wres.StreamStarted
+		execRes.StreamStarted = wres.StreamStarted
+	}
+	return execRes
+}
+
+// writeServerDrainingAbortFrame emits the FEAT-036 mid-stream drain
+// abort exactly once per drained stream (handler pump error branches
+// call it single-threaded): an SSE error event with no [DONE] after it.
+func writeServerDrainingAbortFrame(w http.ResponseWriter, reqID string) {
+	payload, err := json.Marshal(map[string]any{
+		"error": map[string]any{
+			"code":       "server_draining_abort",
+			"type":       "server_error",
+			"message":    "Server is draining; stream aborted.",
+			"request_id": reqID,
+			"retryable":  false,
+		},
+	})
+	if err != nil {
+		payload = []byte(`{"error":{"code":"server_draining_abort","type":"server_error","message":"Server is draining; stream aborted.","retryable":false}}`)
+	}
+	_, _ = w.Write([]byte("event: error\ndata: "))
+	_, _ = w.Write(payload)
+	_, _ = w.Write([]byte("\n\n"))
+	if f, ok := w.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+// withHedgeBudgetContext installs dual-hold budget estimates and the
+// upfront coverage probe for hedged execution (TP-IMP-0070/FEAT-035).
+// The probe reserves the hedge hold and immediately releases it: a
+// successful probe proves hold(Primary)+hold(Hedge) fits remaining
+// balance without placing a second durable hold (placement and loser
+// settlement persistence ride TP-IMP-0071). Any failure leaves the
+// context untouched, so hedging stays ineligible and the sequential
+// path runs unchanged.
+func (s *Server) withHedgeBudgetContext(streamCtx, clientCtx context.Context, budgetSess *requestBudgetSession, candidates []*resolver.RankedTarget) context.Context {
+	if budgetSess == nil || budgetSess.svc == nil || len(candidates) < 2 ||
+		candidates[0] == nil || candidates[0].Hedging == nil || !candidates[0].Hedging.Enabled {
+		return streamCtx
+	}
+	hP, eP := budgetSess.estimateHold(candidates[0].Target)
+	hH, eH := budgetSess.estimateHold(candidates[1].Target)
+	if eP != nil || eH != nil || hP <= 0 || hH <= 0 {
+		return streamCtx
+	}
+	hb := hedgeBudgetContext{
+		primaryHold: hP,
+		hedgeHold:   hH,
+		covers: func(a, b int64) bool {
+			if a != hP || b != hH {
+				return false
+			}
+			probe, perr := budgetSess.svc.Reserve(clientCtx, ledger.ReserveRequest{
+				OrgID:        budgetSess.orgID,
+				ProjectID:    budgetSess.projectID,
+				EnvID:        budgetSess.envID,
+				VirtualKeyID: budgetSess.vkeyID,
+				RequestID:    budgetSess.ledgerReqID + ":hedge-probe",
+				HoldMicros:   b,
+			})
+			if perr != nil {
+				return false
+			}
+			_, _ = budgetSess.svc.Release(clientCtx, budgetSess.orgID, probe.ID)
+			return true
+		},
+	}
+	return context.WithValue(streamCtx, hedgeBudgetContextKey{}, hb)
 }

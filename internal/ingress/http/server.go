@@ -65,6 +65,7 @@ import (
 	policyengine "github.com/nguywnben/tanpopo/internal/policy/engine"
 	"github.com/nguywnben/tanpopo/internal/ratelimit"
 	"github.com/nguywnben/tanpopo/internal/routing/breaker"
+	"github.com/nguywnben/tanpopo/internal/routing/failover"
 	"github.com/nguywnben/tanpopo/internal/routing/resolver"
 	"github.com/nguywnben/tanpopo/internal/security/broker"
 	"github.com/nguywnben/tanpopo/internal/security/killswitch"
@@ -223,6 +224,11 @@ type Server struct {
 	breaker                  *breaker.CircuitBreaker
 	clusterBreaker           *breaker.ClusterCircuitBreaker
 	retryBudget              breaker.RetryBudget
+	hedgeGatesMu             sync.Mutex
+	hedgeGates               map[int]*failover.HedgeRateGate
+	stallDone                chan struct{}
+	stallOnce                sync.Once
+	stallWG                  sync.WaitGroup
 	routeResolver            *resolver.Resolver
 	budgetLedger             *ledger.Service
 	defaultHoldOutputTokens  int64
@@ -526,6 +532,7 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 	}
 	s.mux.HandleFunc("/", s.handleNotFound)
 	s.rootRouter = s.withIngressEnvelope(s.mux)
+	s.startStallProbeWorker()
 	return s, nil
 }
 
@@ -610,6 +617,10 @@ func (s *Server) Close(ctx context.Context) error {
 	s.rtMu.Lock()
 	s.closed.Store(true)
 	s.rtMu.Unlock()
+	if s.stallDone != nil {
+		s.stallOnce.Do(func() { close(s.stallDone) })
+		s.stallWG.Wait()
+	}
 	s.rtLoadWG.Wait()
 
 	s.rtMu.Lock()
@@ -1496,4 +1507,101 @@ func readConfinedRegularFile(rootDir, relPath string, maxBytes int64) ([]byte, e
 		return nil, fmt.Errorf("file %q exceeds %d byte cap", relPath, maxBytes)
 	}
 	return data, nil
+}
+
+// --- TP-IMP-0070 stall-probe worker (FEAT-032, BR-032-03) ---
+//
+// Opt-in max_tokens:1 canaries per deployment, ticking on the breaker
+// config cadence. Egress goes only through the injected blind broker
+// via the same transform path as request hops. The loop is bound to
+// Close: closing stallDone stops the ticker and Close waits for any
+// in-flight probe (bounded by the probe timeout). No probing runs when
+// stall probing is disabled in breaker config, and only timeout
+// evidence trips the circuit (transport/config errors never do).
+
+func (s *Server) startStallProbeWorker() {
+	if s == nil || s.breaker == nil || !s.breaker.StallProbeEnabled() || s.snapshots == nil || s.broker == nil {
+		return
+	}
+	s.stallDone = make(chan struct{})
+	s.stallWG.Add(1)
+	go s.stallProbeLoop()
+}
+
+func (s *Server) stallProbeLoop() {
+	defer s.stallWG.Done()
+	ticker := time.NewTicker(s.breaker.StallProbeInterval())
+	defer ticker.Stop()
+	for {
+		select {
+		case <-s.stallDone:
+			return
+		case <-ticker.C:
+			s.probeAllStalledDeployments()
+		}
+	}
+}
+
+func (s *Server) probeAllStalledDeployments() {
+	snap := s.snapshots.Current()
+	if snap == nil {
+		return
+	}
+	seen := make(map[string]bool)
+	for _, rp := range snap.ListRoutePolicies() {
+		for _, tgt := range rp.Targets {
+			if seen[tgt.DeploymentID] || s.closed.Load() {
+				continue
+			}
+			seen[tgt.DeploymentID] = true
+			target, ok := snap.LookupResolvedTarget(rp.OrgID, tgt.DeploymentID)
+			if !ok || target == nil || target.Deployment == nil {
+				continue
+			}
+			s.probeDeploymentStall(rp, target)
+		}
+	}
+}
+
+func (s *Server) probeDeploymentStall(rp *snapshot.RoutePolicyView, target *snapshot.ResolvedTarget) {
+	if s.closed.Load() || s.broker == nil {
+		return
+	}
+	dep := target.Deployment
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	start := time.Now()
+
+	rt, err := s.getOrLoadAdapterRuntime(ctx, target)
+	if err != nil {
+		return // unprobeable deployment: config faults never trip SM-04
+	}
+	defer rt.release()
+
+	body := []byte(`{"model":"` + dep.UpstreamModelName + `","messages":[{"role":"user","content":"ping"}],"max_tokens":1,"stream":true}`)
+	key := &snapshot.VirtualKeyView{ID: "stall-probe", OrgID: rp.OrgID, ProjectID: rp.ProjectID, EnvID: rp.EnvID}
+	meta := ingressContext{RequestID: "stall-probe:" + dep.ID}
+	_, egressReq, constraint, err := s.transformAndBuildEgress(ctx, meta, key, target, rt, body, nil, nil, "chat")
+	if err != nil {
+		return
+	}
+	defer clear(egressReq.BodyBytes)
+
+	streamResp, err := s.broker.ExecuteStreamWithHostConstraint(ctx, egressReq, constraint)
+	if err != nil {
+		if ctx.Err() != nil {
+			s.breaker.RecordStallProbe(dep.ID, time.Since(start), true)
+		}
+		return
+	}
+	defer streamResp.Body.Close()
+	buf := make([]byte, 1)
+	_, rerr := io.ReadFull(streamResp.Body, buf)
+	if rerr != nil {
+		if ctx.Err() != nil || errors.Is(rerr, context.DeadlineExceeded) {
+			s.breaker.RecordStallProbe(dep.ID, time.Since(start), true)
+		}
+		return // transport errors are not stall evidence
+	}
+	s.breaker.RecordStallProbe(dep.ID, time.Since(start), false)
 }
