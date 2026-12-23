@@ -29,8 +29,8 @@
   "slice_branch": "pand-tp-imp-0072",
   "slice_pr_number": 85,
   "starting_checkpoint_sha": "7037c75e4866cd47ab788b7f22231e070e4b1ba3",
-  "implementation_sha": "9d1cf2bfabacfbd5157aa6c6ea1e9a41763acbad",
-  "qualified_sha": "9d1cf2bfabacfbd5157aa6c6ea1e9a41763acbad",
+  "implementation_sha": "4f6afb8e220964238b4100e41d3515654ad7a6f3",
+  "qualified_sha": "4f6afb8e220964238b4100e41d3515654ad7a6f3",
   "implementer_agent_id": "4e5d6e08-6e28-4c49-b17a-c10a8b58fb96",
   "writer_grant_id": null,
   "verification_status": "PASS",
@@ -38,11 +38,11 @@
     {
       "kind": "QA_VERIFICATION",
       "verdict": "PASS",
-      "reviewed_sha": "9d1cf2bfabacfbd5157aa6c6ea1e9a41763acbad",
+      "reviewed_sha": "4f6afb8e220964238b4100e41d3515654ad7a6f3",
       "reviewer_agent_id": "68a835d6-e39f-4869-8190-bf9146aea8a0",
       "multica_issue_key": "PAND-110",
-      "multica_comment_id": "01a2a39e-d1c7-72bf-a295-f5c10ab767bf",
-      "verdict_sha256": "a9a965f67fa6079bad4cd210c967c46a2783ee03e5cfc8f15d8996ccdedff134"
+      "multica_comment_id": "01a2a3c9-2e90-7b9c-897f-1c21cda54b0f",
+      "verdict_sha256": "fffaef5c5911c4949a09514a8d31645e08caa1652f8a39658447faf628aecf1d"
     }
   ],
   "independent_review_ids": [

@@ -18,25 +18,25 @@
       "unit_id": "TP-IMP-0072",
       "from_state": "IMPLEMENTATION_IN_PROGRESS",
       "to_state": "IMPLEMENTATION_COMPLETED",
-      "commit_sha": "9d1cf2bfabacfbd5157aa6c6ea1e9a41763acbad"
+      "commit_sha": "4f6afb8e220964238b4100e41d3515654ad7a6f3"
     },
     {
       "unit_id": "TP-IMP-0072",
       "from_state": "IMPLEMENTATION_COMPLETED",
       "to_state": "VERIFICATION_PENDING",
-      "commit_sha": "9d1cf2bfabacfbd5157aa6c6ea1e9a41763acbad"
+      "commit_sha": "4f6afb8e220964238b4100e41d3515654ad7a6f3"
     },
     {
       "unit_id": "TP-IMP-0072",
       "from_state": "VERIFICATION_PENDING",
       "to_state": "INDEPENDENT_REVIEW_PENDING",
-      "commit_sha": "9d1cf2bfabacfbd5157aa6c6ea1e9a41763acbad"
+      "commit_sha": "4f6afb8e220964238b4100e41d3515654ad7a6f3"
     },
     {
       "unit_id": "TP-IMP-0072",
       "from_state": "INDEPENDENT_REVIEW_PENDING",
       "to_state": "TECHNICALLY_ACCEPTED_DELEGATED",
-      "commit_sha": "9d1cf2bfabacfbd5157aa6c6ea1e9a41763acbad"
+      "commit_sha": "4f6afb8e220964238b4100e41d3515654ad7a6f3"
     }
   ],
   "reviews": [
@@ -46,11 +46,11 @@
       "reviewer_role": "Code Reviewer",
       "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
       "verdict": "APPROVE",
-      "reviewed_sha": "9d1cf2bfabacfbd5157aa6c6ea1e9a41763acbad",
+      "reviewed_sha": "4f6afb8e220964238b4100e41d3515654ad7a6f3",
       "review_channel": "MULTICA_SPECIALIST_ISSUE",
       "multica_issue_key": "PAND-110",
-      "multica_comment_id": "01a2a39e-b678-739b-9b55-e74f1aa098c1",
-      "verdict_sha256": "4bede7d79027deb73bf2e806636479306a422508f752d84b02a3d72df561035c",
+      "multica_comment_id": "01a2a3c4-57e4-72de-a9ae-997930c450b5",
+      "verdict_sha256": "f91f0998100c7ccd0ae37c96cdbfde846517dbadf34a3250305bbd38f2c7eadc",
       "read_only_attestation": true,
       "blocking_findings_remaining": 0
     },
@@ -60,11 +60,11 @@
       "reviewer_role": "Security Auditor",
       "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
       "verdict": "APPROVE",
-      "reviewed_sha": "9d1cf2bfabacfbd5157aa6c6ea1e9a41763acbad",
+      "reviewed_sha": "4f6afb8e220964238b4100e41d3515654ad7a6f3",
       "review_channel": "MULTICA_SPECIALIST_ISSUE",
       "multica_issue_key": "PAND-110",
-      "multica_comment_id": "01a2a39e-b560-77c8-994f-bfb3100b8e84",
-      "verdict_sha256": "c7ffb4116efd5fd4acb9b9952014b4377c6cce78069edc801d20d4e0e095abb7",
+      "multica_comment_id": "01a2a3c4-80d8-7bac-9c75-543ad05ebb97",
+      "verdict_sha256": "5be3e66e0e787ac202aafd8b9b1245f48d9ab21240f7b869d2d869c5b1d5866a",
       "read_only_attestation": true,
       "blocking_findings_remaining": 0
     }
@@ -75,7 +75,7 @@
       "unit_id": "TP-IMP-0072",
       "severity": "LOW",
       "status": "DISPOSITIONED_ACCEPTED",
-      "found_at_sha": "9d1cf2bfabacfbd5157aa6c6ea1e9a41763acbad",
+      "found_at_sha": "4f6afb8e220964238b4100e41d3515654ad7a6f3",
       "summary": "BR-041-03 Parquet leg not verified: FOCUS 1.1 export ships CSV/JSONL carrying the full AC-041-01 substance (distinct virtual-key rows, provider+fee==total in picos); Parquet requests fail honestly 501 focus_parquet_unavailable with no mislabeled bytes under the no-new-dependency boundary. AC-041-01 frozen vector text names distinct-rows + pico identity (proven by CSV/JSONL); the deterministic Parquet text sits in BR-041-03 / the endpoint format enum (CSV/JSONL/Parquet) per QA citation correction on 01a2a37e. Owner: downstream FinOps export follow-up slice.",
       "disposition_comment_id": "01a2a3b8-72ea-72f9-9cd9-571e18c090f0"
     },
@@ -84,7 +84,7 @@
       "unit_id": "TP-IMP-0072",
       "severity": "LOW",
       "status": "DISPOSITIONED_ACCEPTED",
-      "found_at_sha": "9d1cf2bfabacfbd5157aa6c6ea1e9a41763acbad",
+      "found_at_sha": "4f6afb8e220964238b4100e41d3515654ad7a6f3",
       "summary": "AC-043-01 deduplicated alert firing not implemented: variance flagging ships as INVOICE_VARIANCE_FLAGGED lines and counts, but alert dispatch/deduplication lives outside this slice owned paths. Owner: alerts follow-up slice.",
       "disposition_comment_id": "01a2a3b8-72ea-72f9-9cd9-571e18c090f0"
     },
@@ -93,7 +93,7 @@
       "unit_id": "TP-IMP-0072",
       "severity": "LOW",
       "status": "DISPOSITIONED_ACCEPTED",
-      "found_at_sha": "9d1cf2bfabacfbd5157aa6c6ea1e9a41763acbad",
+      "found_at_sha": "4f6afb8e220964238b4100e41d3515654ad7a6f3",
       "summary": "AC-041-03 pre-dispatch require_cost_center_in_prod gating not implemented in data-plane dispatch (outside owned paths); export-time missing_cost_center_tag rejection (400) ships and is tested. Owner: data-plane dispatch follow-up slice.",
       "disposition_comment_id": "01a2a3b8-72ea-72f9-9cd9-571e18c090f0"
     },
@@ -102,7 +102,7 @@
       "unit_id": "TP-IMP-0072",
       "severity": "LOW",
       "status": "DISPOSITIONED_ACCEPTED",
-      "found_at_sha": "9d1cf2bfabacfbd5157aa6c6ea1e9a41763acbad",
+      "found_at_sha": "4f6afb8e220964238b4100e41d3515654ad7a6f3",
       "summary": "AC-043-02 automatic T+48h re-evaluation not implemented (no scheduler surface in owned paths); PROVISIONAL/FINAL_MATURE semantics ship and manual FINAL_MATURE re-import re-evaluates. Owner: scheduler/worker follow-up slice.",
       "disposition_comment_id": "01a2a3b8-72ea-72f9-9cd9-571e18c090f0"
     },
@@ -111,7 +111,7 @@
       "unit_id": "TP-IMP-0072",
       "severity": "LOW",
       "status": "DISPOSITIONED_ACCEPTED",
-      "found_at_sha": "9d1cf2bfabacfbd5157aa6c6ea1e9a41763acbad",
+      "found_at_sha": "4f6afb8e220964238b4100e41d3515654ad7a6f3",
       "summary": "AC-041-01 four cost states are not split inside FOCUS rows: rows carry provider_cost + platform_fee == total_billed in picos grouped by effective fee bps, without an accuracy dimension. Owner: downstream FinOps export follow-up slice.",
       "disposition_comment_id": "01a2a3b8-72ea-72f9-9cd9-571e18c090f0"
     },
@@ -120,7 +120,7 @@
       "unit_id": "TP-IMP-0072",
       "severity": "LOW",
       "status": "DISPOSITIONED_ACCEPTED",
-      "found_at_sha": "9d1cf2bfabacfbd5157aa6c6ea1e9a41763acbad",
+      "found_at_sha": "4f6afb8e220964238b4100e41d3515654ad7a6f3",
       "summary": "No audit/changelog entries appended for period-seal generation, invoice import, or rollup aggregate in this slice (budget mutations already audit via appendBudgetAudit); financial-action audit appends deferred. Owner: downstream FinOps hardening follow-up slice.",
       "disposition_comment_id": "01a2a3b8-72ea-72f9-9cd9-571e18c090f0"
     },
@@ -129,7 +129,7 @@
       "unit_id": "TP-IMP-0072",
       "severity": "LOW",
       "status": "DISPOSITIONED_ACCEPTED",
-      "found_at_sha": "9d1cf2bfabacfbd5157aa6c6ea1e9a41763acbad",
+      "found_at_sha": "4f6afb8e220964238b4100e41d3515654ad7a6f3",
       "summary": "Console vitest parallel-load timeout (round4 DEF-053 ModelsPage) observed once in the full-suite run (111/112) on this slice; the same test file passes standalone 9/9. Pre-existing parallel-load flake class (TPIMP0071-RES-VITEST-FLAKE analogue). Owner: console test-infra follow-up.",
       "disposition_comment_id": "01a2a3b8-72ea-72f9-9cd9-571e18c090f0"
     },
@@ -138,7 +138,7 @@
       "unit_id": "TP-IMP-0072",
       "severity": "LOW",
       "status": "DISPOSITIONED_ACCEPTED",
-      "found_at_sha": "9d1cf2bfabacfbd5157aa6c6ea1e9a41763acbad",
+      "found_at_sha": "4f6afb8e220964238b4100e41d3515654ad7a6f3",
       "summary": "Stage 1 windows-2022 CI leg intermittent: base develop runs 51327342421 (TestHedgingFirstTokenWinnerNoInterleave) and 51260571879 failed while 51327327225 passed; this slice 18d09241 run 51363700254 failed only TestCheckDriftRepositorySyncAndQuickstart (quickstart bootstrap POST client timeout awaiting headers; local check_drift PASS cli_cmds=58). One failed-job rerun ladder per Tech Lead 01a2a393/01a2a3b8. Owner: CI test-infra follow-up.",
       "disposition_comment_id": "01a2a3b8-72ea-72f9-9cd9-571e18c090f0"
     }
