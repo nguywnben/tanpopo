@@ -208,8 +208,9 @@ func (b *CircuitBreaker) TripNow(deploymentID string, cooldown time.Duration) er
 	d.openUntil = now.Add(cooldown)
 	d.probeInFlight = false
 	d.probeSuccesses = 0
+	changed := prev != StateCircuitOpenUnhealthy
 	d.mu.Unlock()
-	if prev != d.state && b.cfg.OnTransition != nil {
+	if changed && b.cfg.OnTransition != nil {
 		b.cfg.OnTransition(deploymentID, prev, StateCircuitOpenUnhealthy)
 	}
 	return nil
