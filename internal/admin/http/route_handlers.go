@@ -38,6 +38,32 @@ type sloTargetsDTO struct {
 	TPOTMs *int64 `json:"tpot_ms,omitempty"`
 }
 
+// hedgingPolicyDTO is the FEAT-035 route hedging_policy surface
+// (TP-IMP-0070). Absent means hedging disabled (fail-closed default).
+type hedgingPolicyDTO struct {
+	Enabled         bool   `json:"enabled"`
+	HedgeAfterMs    *int64 `json:"hedge_after_ms,omitempty"`
+	MaxHedgeRatePct *int64 `json:"max_hedge_rate_pct,omitempty"`
+}
+
+// hedgingDTOFromConfig projects a persisted hedging_policy section;
+// nil stays nil so legacy routes keep their pre-0070 wire shape.
+func hedgingDTOFromConfig(cfg snapshot.RoutingConfig) *hedgingPolicyDTO {
+	if cfg.Hedging == nil {
+		return nil
+	}
+	dto := &hedgingPolicyDTO{Enabled: cfg.Hedging.Enabled}
+	if cfg.Hedging.HedgeAfterMs != 0 {
+		v := cfg.Hedging.HedgeAfterMs
+		dto.HedgeAfterMs = &v
+	}
+	if cfg.Hedging.MaxHedgeRatePct != 0 {
+		v := cfg.Hedging.MaxHedgeRatePct
+		dto.MaxHedgeRatePct = &v
+	}
+	return dto
+}
+
 type burstPolicyDTO struct {
 	MaxInflightRequests  *int64   `json:"max_inflight_requests,omitempty"`
 	MaxQueueDepth        *int64   `json:"max_queue_depth,omitempty"`
@@ -126,7 +152,7 @@ func routingConfigDTOs(cfg snapshot.RoutingConfig) (aff *affinityConfigDTO, sco 
 // and folds them (plus the route region fence) into the persisted config.
 // On validation failure it writes the canonical error envelope and returns
 // ok=false.
-func (s *Server) buildRoutingConfig(w http.ResponseWriter, r *http.Request, regions []string, aff *affinityConfigDTO, sco *scoringWeightsDTO, slo *sloTargetsDTO, burst *burstPolicyDTO) (snapshot.RoutingConfig, bool) {
+func (s *Server) buildRoutingConfig(w http.ResponseWriter, r *http.Request, regions []string, aff *affinityConfigDTO, sco *scoringWeightsDTO, slo *sloTargetsDTO, burst *burstPolicyDTO, hedging *hedgingPolicyDTO) (snapshot.RoutingConfig, bool) {
 	cfg := snapshot.RoutingConfig{AllowedDataRegions: regions}
 
 	if aff != nil {
@@ -245,6 +271,25 @@ func (s *Server) buildRoutingConfig(w http.ResponseWriter, r *http.Request, regi
 			}
 			cfg.Burst.BudgetMicros = *burst.BurstBudgetMicros
 		}
+	}
+
+	if hedging != nil {
+		h := snapshot.HedgingRoutingConfig{Enabled: hedging.Enabled}
+		if hedging.HedgeAfterMs != nil {
+			if *hedging.HedgeAfterMs < 0 || *hedging.HedgeAfterMs > 300000 {
+				writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "invalid_hedging_policy", "invalid_request_error", "hedging_policy.hedge_after_ms must be between 0 and 300000 when set", false, nil)
+				return cfg, false
+			}
+			h.HedgeAfterMs = *hedging.HedgeAfterMs
+		}
+		if hedging.MaxHedgeRatePct != nil {
+			if *hedging.MaxHedgeRatePct < 0 || *hedging.MaxHedgeRatePct > 100 {
+				writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "invalid_hedging_policy", "invalid_request_error", "hedging_policy.max_hedge_rate_pct must be between 0 and 100 when set", false, nil)
+				return cfg, false
+			}
+			h.MaxHedgeRatePct = *hedging.MaxHedgeRatePct
+		}
+		cfg.Hedging = &h
 	}
 
 	return cfg, true

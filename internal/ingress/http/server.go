@@ -65,6 +65,7 @@ import (
 	policyengine "github.com/nguywnben/tanpopo/internal/policy/engine"
 	"github.com/nguywnben/tanpopo/internal/ratelimit"
 	"github.com/nguywnben/tanpopo/internal/routing/breaker"
+	"github.com/nguywnben/tanpopo/internal/routing/failover"
 	"github.com/nguywnben/tanpopo/internal/routing/resolver"
 	"github.com/nguywnben/tanpopo/internal/security/broker"
 	"github.com/nguywnben/tanpopo/internal/security/killswitch"
@@ -110,20 +111,26 @@ type ServerConfig struct {
 	PolicyEvaluator          *policyengine.Evaluator
 	// WSTVerifier, when set, live-verifies wst_tp_* workload tokens on the
 	// data plane (signature + trust-policy enabled state) at admission.
-	WSTVerifier              func(ctx context.Context, raw string) (*wif.WSTIdentity, error)
-	RateLimiter              ratelimit.RateLimiterPort
-	Breaker                  *breaker.CircuitBreaker
-	RouteResolver            *resolver.Resolver
-	BudgetLedger             *ledger.Service
-	DefaultHoldOutputTokens  int64
-	UsageObserver            func(UsageRecord)
-	NativeUsageObserver      func(native.UsageRecord)
-	Telemetry                *otel.Pipeline
-	ResponseCache            *cache.ExactCache
+	WSTVerifier func(ctx context.Context, raw string) (*wif.WSTIdentity, error)
+	RateLimiter ratelimit.RateLimiterPort
+	Breaker     *breaker.CircuitBreaker
+	// ClusterBreaker (TP-IMP-0070/FEAT-032): when set, its Local breaker
+	// replaces Breaker and trips/probes coordinate cluster-wide.
+	ClusterBreaker *breaker.ClusterCircuitBreaker
+	// RetryBudget (TP-IMP-0070/FEAT-032): optional cluster retry-storm
+	// ceiling consulted before retry hops; nil disables the gate.
+	RetryBudget             breaker.RetryBudget
+	RouteResolver           *resolver.Resolver
+	BudgetLedger            *ledger.Service
+	DefaultHoldOutputTokens int64
+	UsageObserver           func(UsageRecord)
+	NativeUsageObserver     func(native.UsageRecord)
+	Telemetry               *otel.Pipeline
+	ResponseCache           *cache.ExactCache
 	// ConversationStore, when wired, enables opt-in Project-DEK
 	// encrypted gateway threads (TP-IMP-0067, DEC-CAND-06=A). Nil
 	// means STATELESS_DEFAULT posture for every project.
-	ConversationStore *conversation.Store
+	ConversationStore        *conversation.Store
 	MaxNodeConcurrentStreams int64
 	MaxHeapLimitRatio        float64
 	HeapUsageRatioFunc       func() float64
@@ -215,6 +222,13 @@ type Server struct {
 	wstVerifier              func(ctx context.Context, raw string) (*wif.WSTIdentity, error)
 	rateLimiter              ratelimit.RateLimiterPort
 	breaker                  *breaker.CircuitBreaker
+	clusterBreaker           *breaker.ClusterCircuitBreaker
+	retryBudget              breaker.RetryBudget
+	hedgeGatesMu             sync.Mutex
+	hedgeGates               map[int]*failover.HedgeRateGate
+	stallDone                chan struct{}
+	stallOnce                sync.Once
+	stallWG                  sync.WaitGroup
 	routeResolver            *resolver.Resolver
 	budgetLedger             *ledger.Service
 	defaultHoldOutputTokens  int64
@@ -349,6 +363,9 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		})
 	}
 	cb := cfg.Breaker
+	if cfg.ClusterBreaker != nil && cfg.ClusterBreaker.Local() != nil {
+		cb = cfg.ClusterBreaker.Local()
+	}
 	if cb == nil {
 		var onTransition func(deploymentID, prevState, newState string)
 		if cfg.Telemetry != nil && cfg.Telemetry.Metrics != nil {
@@ -369,6 +386,21 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		cb = breaker.New(breaker.Config{
 			Now:          func() time.Time { return time.UnixMilli(nowFn()).UTC() },
 			OnTransition: onTransition,
+		})
+	}
+	if cfg.ClusterBreaker != nil && cfg.Breaker == nil && cb != nil && cfg.Telemetry != nil && cfg.Telemetry.Metrics != nil {
+		tel := cfg.Telemetry
+		snaps := cfg.Snapshots
+		cb.SetOnTransition(func(deploymentID, _, newState string) {
+			adapterID, region := "unknown", "UNSPECIFIED"
+			if snaps != nil {
+				if snap := snaps.Current(); snap != nil {
+					if a, reg, ok := snap.LookupDeploymentTelemetryLabels(deploymentID); ok {
+						adapterID, region = a, reg
+					}
+				}
+			}
+			tel.Metrics.SetDeploymentCircuitState(adapterID, region, newState)
 		})
 	}
 	routeRes := cfg.RouteResolver
@@ -398,6 +430,8 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		wstVerifier:              cfg.WSTVerifier,
 		rateLimiter:              rateLimiter,
 		breaker:                  cb,
+		clusterBreaker:           cfg.ClusterBreaker,
+		retryBudget:              cfg.RetryBudget,
 		routeResolver:            routeRes,
 		budgetLedger:             cfg.BudgetLedger,
 		defaultHoldOutputTokens:  cfg.DefaultHoldOutputTokens,
@@ -498,6 +532,7 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 	}
 	s.mux.HandleFunc("/", s.handleNotFound)
 	s.rootRouter = s.withIngressEnvelope(s.mux)
+	s.startStallProbeWorker()
 	return s, nil
 }
 
@@ -523,6 +558,15 @@ func (s *Server) Breaker() *breaker.CircuitBreaker {
 		return nil
 	}
 	return s.breaker
+}
+
+// ClusterBreaker returns the cluster-coordinated breaker when wired
+// (TP-IMP-0070/FEAT-032), else nil (node-local only).
+func (s *Server) ClusterBreaker() *breaker.ClusterCircuitBreaker {
+	if s == nil {
+		return nil
+	}
+	return s.clusterBreaker
 }
 
 // RouteResolver returns the Data Plane 6-step route resolver shared across handlers.
@@ -573,6 +617,10 @@ func (s *Server) Close(ctx context.Context) error {
 	s.rtMu.Lock()
 	s.closed.Store(true)
 	s.rtMu.Unlock()
+	if s.stallDone != nil {
+		s.stallOnce.Do(func() { close(s.stallDone) })
+		s.stallWG.Wait()
+	}
 	s.rtLoadWG.Wait()
 
 	s.rtMu.Lock()
@@ -1459,4 +1507,120 @@ func readConfinedRegularFile(rootDir, relPath string, maxBytes int64) ([]byte, e
 		return nil, fmt.Errorf("file %q exceeds %d byte cap", relPath, maxBytes)
 	}
 	return data, nil
+}
+
+// --- TP-IMP-0070 stall-probe worker (FEAT-032, BR-032-03) ---
+//
+// Opt-in max_tokens:1 canaries per deployment, ticking on the breaker
+// config cadence. Egress goes only through the injected blind broker
+// via the same transform path as request hops. The loop is bound to
+// Close: closing stallDone stops the ticker and Close waits for any
+// in-flight probe (bounded by the probe timeout). No probing runs when
+// stall probing is disabled in breaker config, and only timeout
+// evidence trips the circuit (transport/config errors never do).
+
+func (s *Server) startStallProbeWorker() {
+	if s == nil || s.breaker == nil || !s.breaker.StallProbeEnabled() || s.snapshots == nil || s.broker == nil {
+		return
+	}
+	s.stallDone = make(chan struct{})
+	s.stallWG.Add(1)
+	go s.stallProbeLoop()
+}
+
+func (s *Server) stallProbeLoop() {
+	defer s.stallWG.Done()
+	ticker := time.NewTicker(s.breaker.StallProbeInterval())
+	defer ticker.Stop()
+	for {
+		select {
+		case <-s.stallDone:
+			return
+		case <-ticker.C:
+			s.probeAllStalledDeployments()
+		}
+	}
+}
+
+func (s *Server) probeAllStalledDeployments() {
+	snap := s.snapshots.Current()
+	if snap == nil {
+		return
+	}
+	seen := make(map[string]bool)
+	for _, rp := range snap.ListRoutePolicies() {
+		for _, tgt := range rp.Targets {
+			if seen[tgt.DeploymentID] || s.closed.Load() {
+				continue
+			}
+			seen[tgt.DeploymentID] = true
+			target, ok := snap.LookupResolvedTarget(rp.OrgID, tgt.DeploymentID)
+			if !ok || target == nil || target.Deployment == nil {
+				continue
+			}
+			s.probeDeploymentStall(rp, target)
+		}
+	}
+}
+
+func (s *Server) probeDeploymentStall(rp *snapshot.RoutePolicyView, target *snapshot.ResolvedTarget) {
+	if s.closed.Load() || s.broker == nil {
+		return
+	}
+	dep := target.Deployment
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	start := time.Now()
+
+	rt, err := s.getOrLoadAdapterRuntime(ctx, target)
+	if err != nil {
+		return // unprobeable deployment: config faults never trip SM-04
+	}
+	defer rt.release()
+
+	body, mErr := json.Marshal(struct {
+		Model     string `json:"model"`
+		Messages  []any  `json:"messages"`
+		MaxTokens int    `json:"max_tokens"`
+		Stream    bool   `json:"stream"`
+	}{Model: dep.UpstreamModelName, Messages: []any{map[string]string{"role": "user", "content": "ping"}}, MaxTokens: 1, Stream: true})
+	if mErr != nil {
+		return // unmarshalable probe body: config faults never trip SM-04
+	}
+	key := &snapshot.VirtualKeyView{ID: "stall-probe", OrgID: rp.OrgID, ProjectID: rp.ProjectID, EnvID: rp.EnvID}
+	meta := ingressContext{RequestID: "stall-probe:" + dep.ID}
+	_, egressReq, constraint, err := s.transformAndBuildEgress(ctx, meta, key, target, rt, body, nil, nil, "chat")
+	if err != nil {
+		return
+	}
+	defer clear(egressReq.BodyBytes)
+
+	streamResp, err := s.broker.ExecuteStreamWithHostConstraint(ctx, egressReq, constraint)
+	if err != nil {
+		if ctx.Err() != nil {
+			s.recordStallProbe(ctx, dep, time.Since(start), true)
+		}
+		return
+	}
+	defer streamResp.Body.Close()
+	buf := make([]byte, 1)
+	_, rerr := io.ReadFull(streamResp.Body, buf)
+	if rerr != nil {
+		if ctx.Err() != nil || errors.Is(rerr, context.DeadlineExceeded) {
+			s.recordStallProbe(ctx, dep, time.Since(start), true)
+		}
+		return // transport errors are not stall evidence
+	}
+	s.recordStallProbe(ctx, dep, time.Since(start), false)
+}
+
+// recordStallProbe mirrors stall trips cluster-wide when a cluster
+// breaker is wired (QA observation: pod-local stall trips bypassed
+// the shared store); node-local otherwise.
+func (s *Server) recordStallProbe(ctx context.Context, dep *snapshot.ModelDeploymentView, latency time.Duration, timedOut bool) {
+	if s.clusterBreaker != nil {
+		s.clusterBreaker.RecordStallProbe(ctx, dep.OrgID, dep.ID, latency, timedOut)
+		return
+	}
+	s.breaker.RecordStallProbe(dep.ID, latency, timedOut)
 }

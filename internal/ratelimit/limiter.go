@@ -26,6 +26,7 @@ var (
 // LimitScope uniquely isolates rate-limit and concurrency buckets by tenant + Virtual Key.
 type LimitScope struct {
 	OrgID        string
+	OrgUnitID    string // TP-IMP-0070/FEAT-034 hierarchy level (may be empty)
 	ProjectID    string
 	EnvID        string
 	VirtualKeyID string
@@ -37,6 +38,9 @@ type Limits struct {
 	RPMLimit             *int64
 	TPMLimit             *int64
 	MaxConcurrentStreams *int64
+	// MaxInflightInputBytes bounds in-flight request bytes
+	// (TP-IMP-0070/FEAT-034 byte bulkhead); nil means unbounded.
+	MaxInflightInputBytes *int64
 }
 
 // CheckResult reports rate-limit headroom and retry guidance for X-RateLimit-* and Retry-After headers.
@@ -50,6 +54,11 @@ type CheckResult struct {
 	RemainingTokens   int64
 	HasStreams        bool
 	RemainingStreams  int64
+	HasBytes          bool
+	RemainingBytes    int64
+	// DenialScope names the bounding hierarchy level on denial
+	// (X-Tanpopo-RateLimit-Scope, BR-034-03).
+	DenialScope string
 }
 
 // StreamLease represents an acquired concurrent stream slot guarded by sync.Once.
@@ -99,6 +108,7 @@ type scopeState struct {
 	rpm              tokenBucketState
 	tpm              tokenBucketState
 	activeStreams    int64
+	activeBytes      int64
 	lastSeenUnixNano atomic.Int64
 }
 
@@ -271,6 +281,14 @@ func (m *MemoryLimiter) AllowRequest(_ context.Context, scope LimitScope, estTok
 		}
 		res.RemainingStreams = rem
 	}
+	if limits.MaxInflightInputBytes != nil {
+		res.HasBytes = true
+		remB := *limits.MaxInflightInputBytes - st.activeBytes
+		if remB < 0 {
+			remB = 0
+		}
+		res.RemainingBytes = remB
+	}
 
 	if !rpmOK || !tpmOK {
 		res.Allowed = false
@@ -433,6 +451,14 @@ func (m *MemoryLimiter) Remaining(_ context.Context, scope LimitScope, limits Li
 		}
 		res.RemainingStreams = rem
 	}
+	if limits.MaxInflightInputBytes != nil {
+		res.HasBytes = true
+		remB := *limits.MaxInflightInputBytes - st.activeBytes
+		if remB < 0 {
+			remB = 0
+		}
+		res.RemainingBytes = remB
+	}
 	return res, nil
 }
 
@@ -457,4 +483,60 @@ func refillBucket(b *tokenBucketState, now time.Time, capacity float64) {
 	if b.tokens > capacity {
 		b.tokens = capacity
 	}
+}
+
+// ErrBulkheadExceeded denies byte-bulkhead acquisition
+// (429 tenant_bulkhead_exceeded, TP-IMP-0070/FEAT-034).
+var ErrBulkheadExceeded = errors.New("ratelimit: tenant_bulkhead_exceeded")
+
+// AcquireBytes reserves inflight input bytes under scope and returns a
+// single-use lease; Release returns exactly the reserved bytes once.
+func (m *MemoryLimiter) AcquireBytes(scope LimitScope, nbytes, maxBytes int64) (*StreamLease, CheckResult, error) {
+	st, err := m.getOrCreateScope(scope)
+	if err != nil {
+		return nil, CheckResult{}, err
+	}
+	if nbytes < 0 {
+		nbytes = 0
+	}
+	now := m.now()
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	st.lastSeenUnixNano.Store(now.UnixNano())
+	res := CheckResult{HasBytes: true}
+	if maxBytes >= 0 {
+		rem := maxBytes - st.activeBytes
+		if rem < 0 {
+			rem = 0
+		}
+		res.RemainingBytes = rem
+	}
+	if maxBytes >= 0 && st.activeBytes+nbytes > maxBytes {
+		res.Allowed = false
+		res.DenialCode = "tenant_bulkhead_exceeded"
+		res.RetryAfterSec = 1
+		return nil, res, fmt.Errorf("%w: active_bytes=%d+%d max=%d", ErrBulkheadExceeded, st.activeBytes, nbytes, maxBytes)
+	}
+	st.activeBytes += nbytes
+	remAfter := int64(0)
+	if maxBytes >= 0 {
+		remAfter = maxBytes - st.activeBytes
+		if remAfter < 0 {
+			remAfter = 0
+		}
+	}
+	captured := nbytes
+	lease := &StreamLease{release: func() {
+		st.mu.Lock()
+		if st.activeBytes >= captured {
+			st.activeBytes -= captured
+		} else {
+			st.activeBytes = 0
+		}
+		st.lastSeenUnixNano.Store(m.now().UnixNano())
+		st.mu.Unlock()
+	}}
+	res.Allowed = true
+	res.RemainingBytes = remAfter
+	return lease, res, nil
 }

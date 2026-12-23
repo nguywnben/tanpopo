@@ -122,6 +122,17 @@ type RankedTarget struct {
 	// DialectTranslated marks cross-dialect candidates admitted under
 	// STRICT_BIJECTIVE translation (TP-IMP-0069, FEAT-031).
 	DialectTranslated bool
+	// RequestTimeoutMs is the route end-to-end deadline ceiling
+	// (TP-IMP-0070/FEAT-033); nil when the route sets no bound.
+	// Additive only; ranking behavior unchanged.
+	RequestTimeoutMs *int64
+	// Hedging is the route hedging_policy (TP-IMP-0070/FEAT-035);
+	// nil means hedging disabled (fail-closed default).
+	Hedging *snapshot.HedgingRoutingConfig
+	// TTFTTimeoutMs is the route ttft_timeout_ms bound
+	// (TP-IMP-0070/FEAT-033 remedy); nil falls back to the
+	// deployment first_byte_timeout_ms. Additive only.
+	TTFTTimeoutMs *int64
 	// Shadow carries the request shadow plan on live selections
 	// (TP-IMP-0069); nil when shadow mirroring is not configured.
 	Shadow *ShadowPlan
@@ -325,6 +336,9 @@ func (r *Resolver) evaluate(req ResolveRequest) ExplainResult {
 	maxHops := snapshot.DefaultMaxFailoverHops
 	var routeAllowed []string
 	var routingCfg snapshot.RoutingConfig
+	var routeRequestTimeoutMs *int64
+	var routeHedging *snapshot.HedgingRoutingConfig
+	var routeTTFTTimeoutMs *int64
 	routeKey := req.OrgID + "|" + req.EnvID + "|" + out.RouteSlug
 
 	var rawPool []rawCandidate
@@ -354,6 +368,9 @@ func (r *Resolver) evaluate(req ResolveRequest) ExplainResult {
 			maxHops = rp.MaxFailoverHops
 			routeAllowed = rp.AllowedRegions()
 			routingCfg = rp.RoutingConfig
+			routeRequestTimeoutMs = rp.RequestTimeoutMs
+			routeHedging = rp.RoutingConfig.Hedging
+			routeTTFTTimeoutMs = rp.RoutingConfig.TTFTTimeoutMs
 			out.EffectivePolicy = summarizeEffectivePolicy(req.EffectivePolicy, reqRegion, routeAllowed)
 			rawPool = make([]rawCandidate, 0, len(rp.Targets))
 			for _, tgt := range rp.Targets {
@@ -878,6 +895,9 @@ func (r *Resolver) evaluate(req ResolveRequest) ExplainResult {
 			HasTTFT:             hasTTFT,
 			HasTPOT:             hasTPOT,
 			DialectTranslated:   item.dialectTranslated,
+			RequestTimeoutMs:    routeRequestTimeoutMs,
+			Hedging:             routeHedging,
+			TTFTTimeoutMs:       routeTTFTTimeoutMs,
 			Shadow:              out.Shadow,
 		}
 		out.SelectedCandidatesOrdered[i] = ExplainSelectedCandidate{

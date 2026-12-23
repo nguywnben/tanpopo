@@ -104,12 +104,29 @@ type RoutingConfig struct {
 	Shadow             *ShadowRoutingConfig           `json:"shadow,omitempty"`
 	RoutingPlugin      *RoutingPluginRoutingConfig    `json:"routing_plugin,omitempty"`
 	TranslationPolicy  string                         `json:"translation_policy,omitempty"`
+	// Hedging is the FEAT-035 speculative-hedging policy
+	// (TP-IMP-0070): nil/absent means hedging disabled (fail-closed).
+	Hedging *HedgingRoutingConfig `json:"hedging_policy,omitempty"`
+	// TTFTTimeoutMs is the FEAT-033 route TTFT bound (TP-IMP-0070
+	// remedy, AC-033-01 ttft_timeout_ms): pre-first-token stall
+	// threshold for executor stall classification. Nil/absent falls
+	// back to the deployment first_byte_timeout_ms bound.
+	TTFTTimeoutMs *int64 `json:"ttft_timeout_ms,omitempty"`
+}
+
+// HedgingRoutingConfig mirrors the hedging_policy route key
+// (TP-IMP-0070/FEAT-035). HedgeAfterMs is the pre-first-token stall
+// threshold; MaxHedgeRatePct caps hedge dispatch share (0..100).
+type HedgingRoutingConfig struct {
+	Enabled         bool  `json:"enabled"`
+	HedgeAfterMs    int64 `json:"hedge_after_ms,omitempty"`
+	MaxHedgeRatePct int64 `json:"max_hedge_rate_pct,omitempty"`
 }
 
 // HasDynamic reports whether any DOM-04 Part 2 section is configured.
 func (c RoutingConfig) HasDynamic() bool {
 	return len(c.Conditional) > 0 || c.Canary != nil || c.Shadow != nil ||
-		c.RoutingPlugin != nil || c.TranslationPolicy != ""
+		c.RoutingPlugin != nil || c.TranslationPolicy != "" || c.Hedging != nil || c.TTFTTimeoutMs != nil
 }
 
 // HasScoring reports whether multi-objective scoring is configured.
@@ -145,6 +162,14 @@ func (c RoutingConfig) Clone() RoutingConfig {
 		plugin := *c.RoutingPlugin
 		cp.RoutingPlugin = &plugin
 	}
+	if c.Hedging != nil {
+		hedging := *c.Hedging
+		cp.Hedging = &hedging
+	}
+	if c.TTFTTimeoutMs != nil {
+		ttft := *c.TTFTTimeoutMs
+		cp.TTFTTimeoutMs = &ttft
+	}
 	return cp
 }
 
@@ -177,6 +202,9 @@ func ParseRoutingConfigJSONStrict(raw string) (RoutingConfig, error) {
 	}
 	if dec.More() {
 		return RoutingConfig{}, fmt.Errorf("routing_config_json contains trailing data")
+	}
+	if cfg.TTFTTimeoutMs != nil && *cfg.TTFTTimeoutMs < 0 {
+		return RoutingConfig{}, fmt.Errorf("routing_config_json ttft_timeout_ms must be >= 0")
 	}
 	cfg.AllowedDataRegions = normalizeRegionList(cfg.AllowedDataRegions)
 	return cfg, nil
@@ -237,11 +265,15 @@ type RoutePolicyView struct {
 	Strategy        string
 	MaxFailoverHops int
 	RequiredRegion  *string
-	RoutingConfig   RoutingConfig
-	Version         int64
-	CreatedAtMs     int64
-	UpdatedAtMs     int64
-	Targets         []RouteTargetView
+	// RequestTimeoutMs is the route end-to-end deadline ceiling
+	// (TP-IMP-0070/FEAT-033); nil means no route-level bound beyond
+	// the client clamp default.
+	RequestTimeoutMs *int64
+	RoutingConfig    RoutingConfig
+	Version          int64
+	CreatedAtMs      int64
+	UpdatedAtMs      int64
+	Targets          []RouteTargetView
 }
 
 // AllowedRegions returns the route-level monotonic residency fence: the
@@ -267,6 +299,10 @@ func (r *RoutePolicyView) Clone() *RoutePolicyView {
 	}
 	cp := *r
 	cp.RequiredRegion = cloneStrPtr(r.RequiredRegion)
+	if r.RequestTimeoutMs != nil {
+		v := *r.RequestTimeoutMs
+		cp.RequestTimeoutMs = &v
+	}
 	cp.RoutingConfig = r.RoutingConfig.Clone()
 	if len(r.Targets) > 0 {
 		cp.Targets = append([]RouteTargetView(nil), r.Targets...)
@@ -312,6 +348,21 @@ func (s *ConfigSnapshot) LookupRoutePolicy(orgID, envID, routeSlug string) (*Rou
 	return r.Clone(), true, nil
 }
 
+// ListRoutePolicies returns cloned route policies for worker
+// enumeration (TP-IMP-0070 stall-probe worker). Order is by ID for
+// determinism; callers must not mutate the returned views.
+func (s *ConfigSnapshot) ListRoutePolicies() []*RoutePolicyView {
+	if s == nil || s.routes == nil || s.routes.corruptErr != nil {
+		return nil
+	}
+	out := make([]*RoutePolicyView, 0, len(s.routes.byID))
+	for _, r := range s.routes.byID {
+		out = append(out, r.Clone())
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out
+}
+
 // LookupRoutePolicyByID performs an O(1) tenant-isolated lookup of a RoutePolicy by route ID.
 func (s *ConfigSnapshot) LookupRoutePolicyByID(orgID, routeID string) (*RoutePolicyView, bool, error) {
 	if err := s.RoutesHealthy(); err != nil {
@@ -350,7 +401,7 @@ func loadRoutesFilteredSQL(ctx context.Context, tx *sql.Tx, cat *RouteCatalogVie
 	}
 	routesQuery := `
 		SELECT id, org_id, project_id, env_id, route_slug, strategy,
-		       max_failover_hops, required_region, routing_config_json, version, created_at_ms, updated_at_ms
+		       max_failover_hops, required_region, request_timeout_ms, routing_config_json, version, created_at_ms, updated_at_ms
 		FROM route_policies
 	`
 	if filterOrg {
@@ -376,11 +427,12 @@ func loadRoutesFilteredSQL(ctx context.Context, tx *sql.Tx, cat *RouteCatalogVie
 		var (
 			r      RoutePolicyView
 			reqReg sql.NullString
+			reqMs  sql.NullInt64
 			cfgRaw string
 		)
 		if scanErr := rows.Scan(
 			&r.ID, &r.OrgID, &r.ProjectID, &r.EnvID, &r.RouteSlug, &r.Strategy,
-			&r.MaxFailoverHops, &reqReg, &cfgRaw, &r.Version, &r.CreatedAtMs, &r.UpdatedAtMs,
+			&r.MaxFailoverHops, &reqReg, &reqMs, &cfgRaw, &r.Version, &r.CreatedAtMs, &r.UpdatedAtMs,
 		); scanErr != nil {
 			rows.Close()
 			cat.corruptErr = fmt.Errorf("scan route_policy row: %w", scanErr)
@@ -398,6 +450,15 @@ func loadRoutesFilteredSQL(ctx context.Context, tx *sql.Tx, cat *RouteCatalogVie
 			if norm != "" {
 				r.RequiredRegion = &norm
 			}
+		}
+		if reqMs.Valid {
+			if reqMs.Int64 < 500 || reqMs.Int64 > 300000 {
+				rows.Close()
+				cat.corruptErr = fmt.Errorf("route_policy %q invalid request_timeout_ms %d", r.ID, reqMs.Int64)
+				return
+			}
+			v := reqMs.Int64
+			r.RequestTimeoutMs = &v
 		}
 		if r.MaxFailoverHops < 0 || r.MaxFailoverHops > 5 {
 			rows.Close()

@@ -161,6 +161,9 @@ type ServerConfig struct {
 	// ValkeyPinger optionally probes Valkey reachability for the smoke
 	// diagnostic; nil reports the valkey_ping check as SKIPPED.
 	ValkeyPinger func(ctx context.Context) error
+	// Breaker (TP-IMP-0070/FEAT-032) backs deployment breaker
+	// status/trip/reset; nil fails those endpoints closed (503).
+	Breaker ReliabilityBreaker
 	// DataPlaneHandler, when wired, backs the same-origin Playground
 	// dispatch bridge (POST /admin/v1/playground/dispatch); nil yields 503.
 	DataPlaneHandler  http.Handler
@@ -316,6 +319,7 @@ type Server struct {
 	tokenVerifier            BearerTokenVerifier
 	minDataPlaneNodes        int
 	valkeyPinger             func(ctx context.Context) error
+	breaker                  ReliabilityBreaker
 	dataPlaneHandler         http.Handler
 	retentionMu              sync.Mutex
 	bearerFailMu             sync.Mutex
@@ -524,6 +528,7 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		federationEgressPolicy:   cfg.FederationEgressPolicy,
 		minDataPlaneNodes:        minDataPlaneNodes,
 		valkeyPinger:             cfg.ValkeyPinger,
+		breaker:                  cfg.Breaker,
 		dataPlaneHandler:         cfg.DataPlaneHandler,
 		hostResolver:             hostResolver,
 		blockedPorts:             blockedPorts,
@@ -703,6 +708,10 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		{Method: http.MethodPatch, Path: "/admin/v1/deployments/{deploymentId}", Action: rbac.ActionModelWrite, Handler: s.handleUpdateDeploymentWithPTU},
 		{Method: http.MethodDelete, Path: "/admin/v1/deployments/{deploymentId}", Action: rbac.ActionModelWrite, Handler: s.handleDeleteDeployment},
 		{Method: http.MethodPost, Path: "/admin/v1/deployments/{deploymentId}/lifecycle", Action: rbac.ActionModelWrite, Handler: s.handleDeploymentLifecycle},
+		// TP-IMP-0070: SM-04 breaker ops (FEAT-032). Colon actions ride
+		// the deploymentId segment, parsed in-handler (canary precedent).
+		{Method: http.MethodPost, Path: "/admin/v1/deployments/{deploymentId}", Action: rbac.ActionModelWrite, Handler: s.handleDeploymentBreakerAction},
+		{Method: http.MethodGet, Path: "/admin/v1/deployments/{deploymentId}/breaker-status", Action: rbac.ActionModelRead, Handler: s.handleDeploymentBreakerStatus},
 		// TP-IMP-0064: BlindBroker account discovery (FEAT-019).
 		{Method: http.MethodPost, Path: "/admin/v1/connections/{connectionId}/discover-models", Action: rbac.ActionConnectionWrite, Handler: s.handleDiscoverConnectionModels},
 		{Method: http.MethodGet, Path: "/admin/v1/connections/{connectionId}/discovered-models", Action: rbac.ActionConnectionRead, Handler: s.handleListDiscoveredModels},

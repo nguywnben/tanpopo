@@ -25,6 +25,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nguywnben/tanpopo/internal/pkg/i18n"
 	"github.com/nguywnben/tanpopo/internal/security/vault"
 	"github.com/nguywnben/tanpopo/internal/storage/port"
 	"github.com/nguywnben/tanpopo/internal/storage/sqlite"
@@ -898,6 +899,39 @@ func TestPreStopWaitFromEnv(t *testing.T) {
 	t.Setenv("TANPOPO_PRESTOP_WAIT", "45s")
 	if _, err := preStopWaitFromEnv(os.LookupEnv); err == nil {
 		t.Fatal("expected >30s TANPOPO_PRESTOP_WAIT to fail validation")
+	}
+}
+
+// TP-IMP-0070/FEAT-036: --prestop-wait / --drain-timeout flag parsing.
+func TestDrainFlagParsingTPIMP0070(t *testing.T) {
+	t.Parallel()
+	if _, set, err := drainTimeoutFromFlag(""); err != nil || set {
+		t.Fatalf("empty drain flag must be unset, got set=%v err=%v", set, err)
+	}
+	if d, set, err := drainTimeoutFromFlag("120s"); err != nil || !set || d != 120*time.Second {
+		t.Fatalf("120s drain flag: d=%v set=%v err=%v", d, set, err)
+	}
+	if _, _, err := drainTimeoutFromFlag("301s"); err == nil {
+		t.Fatal("drain flag over 300s must fail validation")
+	}
+	if _, _, err := drainTimeoutFromFlag("-1s"); err == nil {
+		t.Fatal("negative drain flag must fail validation")
+	}
+	if _, set, err := preStopWaitFromFlag(""); err != nil || set {
+		t.Fatalf("empty prestop flag must be unset, got set=%v err=%v", set, err)
+	}
+	if d, set, err := preStopWaitFromFlag("5s"); err != nil || !set || d != 5*time.Second {
+		t.Fatalf("5s prestop flag: d=%v set=%v err=%v", d, set, err)
+	}
+	if _, _, err := preStopWaitFromFlag("45s"); err == nil {
+		t.Fatal("prestop flag over 30s must fail validation")
+	}
+	// The registered command exposes both flags (AC-036 CLI surface).
+	cmd := newServeCommand(i18n.Locale("en"))
+	for _, name := range []string{"drain-timeout", "prestop-wait"} {
+		if cmd.Flags().Lookup(name) == nil {
+			t.Fatalf("serve command must register --%s", name)
+		}
 	}
 }
 

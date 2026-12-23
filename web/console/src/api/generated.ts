@@ -1077,7 +1077,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post?: never;
+        /** Manual SM-04 breaker trip/reset via colon action :breaker-trip / :breaker-reset (FEAT-032) */
+        post: operations["deploymentBreakerAction"];
         /** Delete detached Model Deployment (SCR-05) */
         delete: operations["deleteDeployment"];
         options?: never;
@@ -1201,6 +1202,23 @@ export interface paths {
         put?: never;
         /** LC-02 action on a deployment under If-Match (FEAT-021) */
         post: operations["transitionDeploymentLifecycle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/deployments/{deploymentId}/breaker-status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Effective SM-04 breaker status for a deployment (FEAT-032) */
+        get: operations["getDeploymentBreakerStatus"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3609,11 +3627,18 @@ export interface components {
              * @enum {string}
              */
             translation_policy?: "STRICT" | "STRICT_BIJECTIVE";
+            hedging_policy?: components["schemas"]["HedgingPolicy"];
             targets: {
                 deployment_id: string;
                 priority_order?: number;
                 weight?: number;
             }[];
+        };
+        HedgingPolicy: {
+            /** @description Speculative hedging switch (FEAT-035); absent policy means disabled. */
+            enabled: boolean;
+            hedge_after_ms?: number;
+            max_hedge_rate_pct?: number;
         };
         AffinityConfig: {
             /** @description Bounded-load factor c (default 1.25); out-of-range yields 422 invalid_bounded_load_factor. */
@@ -7373,6 +7398,63 @@ export interface operations {
             };
         };
     };
+    deploymentBreakerAction: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                deploymentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    cooldown_ms?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Breaker status after the action */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        deployment_id: string;
+                        state: string;
+                        eligible: boolean;
+                        probe_in_flight: boolean;
+                        cooldown_until_ms?: number;
+                        open_until_ms?: number;
+                        ewma_latency_ms?: number;
+                    };
+                };
+            };
+            /** @description invalid_breaker_config */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description breaker_unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
     deleteDeployment: {
         parameters: {
             query?: never;
@@ -7820,6 +7902,45 @@ export interface operations {
             };
             /** @description model_in_use on retire with active routes */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getDeploymentBreakerStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deploymentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Breaker status */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        deployment_id: string;
+                        state: string;
+                        eligible: boolean;
+                        probe_in_flight: boolean;
+                        cooldown_until_ms?: number;
+                        open_until_ms?: number;
+                        ewma_latency_ms?: number;
+                    };
+                };
+            };
+            /** @description breaker_unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

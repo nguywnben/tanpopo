@@ -45,6 +45,8 @@ type routeUpsertRequest struct {
 	ShadowConfig      *shadowConfigDTO     `json:"shadow_config,omitempty"`
 	RoutingPlugin     *routingPluginDTO    `json:"routing_plugin,omitempty"`
 	TranslationPolicy *string              `json:"translation_policy,omitempty"`
+	// DOM-05 hedging policy (TP-IMP-0070, FEAT-035).
+	HedgingPolicy *hedgingPolicyDTO `json:"hedging_policy,omitempty"`
 }
 
 type routeResourceDTO struct {
@@ -69,6 +71,8 @@ type routeResourceDTO struct {
 	ShadowConfig      *shadowConfigDTO     `json:"shadow_config,omitempty"`
 	RoutingPlugin     *routingPluginDTO    `json:"routing_plugin,omitempty"`
 	TranslationPolicy string               `json:"translation_policy,omitempty"`
+	// DOM-05 hedging policy (TP-IMP-0070, FEAT-035); nil omitted.
+	HedgingPolicy *hedgingPolicyDTO `json:"hedging_policy,omitempty"`
 }
 
 type deploymentSignalDTO struct {
@@ -975,7 +979,7 @@ func (s *Server) validateRouteUpsert(w http.ResponseWriter, r *http.Request, sc 
 		return nil, false
 	}
 
-	routingCfg, okCfg := s.buildRoutingConfig(w, r, allowedRegions, req.AffinityConfig, req.ScoringWeights, req.SLOTargets, req.BurstPolicy)
+	routingCfg, okCfg := s.buildRoutingConfig(w, r, allowedRegions, req.AffinityConfig, req.ScoringWeights, req.SLOTargets, req.BurstPolicy, req.HedgingPolicy)
 	if !okCfg {
 		return nil, false
 	}
@@ -1089,6 +1093,7 @@ func (s *Server) loadRouteResourceDTO(ctx context.Context, orgID, routeID string
 	}
 	dto.AffinityConfig, dto.ScoringWeights, dto.SLOTargets, dto.BurstPolicy = routingConfigDTOs(parsedCfg)
 	dto.ConditionalRules, dto.CanaryConfig, dto.ShadowConfig, dto.RoutingPlugin, dto.TranslationPolicy = dynamicRoutingDTOs(parsedCfg)
+	dto.HedgingPolicy = hedgingDTOFromConfig(parsedCfg)
 	dto.UpdatedAt = formatTimeRFC3339Ms(updatedMs)
 	targets, err := s.loadRouteTargets(ctx, orgID, routeID)
 	if err != nil {

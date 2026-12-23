@@ -56,6 +56,7 @@ import (
 	policyengine "github.com/nguywnben/tanpopo/internal/policy/engine"
 	"github.com/nguywnben/tanpopo/internal/provider/catalog"
 	"github.com/nguywnben/tanpopo/internal/ratelimit"
+	"github.com/nguywnben/tanpopo/internal/routing/breaker"
 	"github.com/nguywnben/tanpopo/internal/security/audit"
 	"github.com/nguywnben/tanpopo/internal/security/broker"
 	"github.com/nguywnben/tanpopo/internal/security/egress"
@@ -88,6 +89,12 @@ type serveRuntimeConfig struct {
 	OTLPAllowPrivateIP  bool
 	HasOTLPAllowPrivate bool
 	OnListen            func(mainAddr, metricsAddr string)
+	// TP-IMP-0070/FEAT-036: explicit --drain-timeout / --prestop-wait
+	// flag overrides (flag > env > default).
+	DrainTimeout    time.Duration
+	HasDrainTimeout bool
+	PreStopWait     time.Duration
+	HasPreStopWait  bool
 }
 
 func newServeCommand(loc i18n.Locale) *cobra.Command {
@@ -99,6 +106,8 @@ func newServeCommand(loc i18n.Locale) *cobra.Command {
 	otlpAllowPrivateIP := parseEnvBool("TANPOPO_OTLP_ALLOW_PRIVATE_IP", false)
 	offlineFlag := false
 	multiOrgFlag := true
+	drainTimeoutFlag := ""
+	preStopWaitFlag := ""
 	cmd := &cobra.Command{
 		Use:   "serve",
 		Short: i18n.T(loc, "cli.serve.short"),
@@ -113,6 +122,14 @@ func newServeCommand(loc i18n.Locale) *cobra.Command {
 			if _, err := preStopWaitFromEnv(os.LookupEnv); err != nil {
 				return &testharness.ExitError{Code: testharness.ExitValidation, Message: i18n.T(loc, "cli.serve.err.invalid_drain"), Cause: err}
 			}
+			drainTimeoutOverride, hasDrainOverride, err := drainTimeoutFromFlag(drainTimeoutFlag)
+			if err != nil {
+				return &testharness.ExitError{Code: testharness.ExitValidation, Message: i18n.T(loc, "cli.serve.err.invalid_drain"), Cause: err}
+			}
+			preStopWaitOverride, hasPreStopOverride, err := preStopWaitFromFlag(preStopWaitFlag)
+			if err != nil {
+				return &testharness.ExitError{Code: testharness.ExitValidation, Message: i18n.T(loc, "cli.serve.err.invalid_drain"), Cause: err}
+			}
 			cfg := serveRuntimeConfig{
 				OfflineMode:         offlineFlag,
 				MultiOrgDisabled:    !multiOrgFlag,
@@ -125,6 +142,10 @@ func newServeCommand(loc i18n.Locale) *cobra.Command {
 				OTLPEndpoint:        otlpEndpoint,
 				OTLPAllowPrivateIP:  otlpAllowPrivateIP,
 				HasOTLPAllowPrivate: cmd.Flags().Changed("otlp-allow-private-ip"),
+				DrainTimeout:        drainTimeoutOverride,
+				HasDrainTimeout:     hasDrainOverride,
+				PreStopWait:         preStopWaitOverride,
+				HasPreStopWait:      hasPreStopOverride,
 			}
 			if err := serveWithConfig(cmd.Context(), role, listen, cfg); err != nil {
 				return &testharness.ExitError{Code: testharness.ExitInternal, Message: i18n.T(loc, "cli.serve.err.failed"), Cause: err}
@@ -140,6 +161,8 @@ func newServeCommand(loc i18n.Locale) *cobra.Command {
 	cmd.Flags().BoolVar(&otlpAllowPrivateIP, "otlp-allow-private-ip", otlpAllowPrivateIP, i18n.T(loc, "cli.serve.flag.otlp_allow_private_ip"))
 	cmd.Flags().BoolVar(&offlineFlag, "offline", false, i18n.T(loc, "cli.serve.flag.offline"))
 	cmd.Flags().BoolVar(&multiOrgFlag, "multi-org", true, i18n.T(loc, "cli.serve.flag.multi_org"))
+	cmd.Flags().StringVar(&drainTimeoutFlag, "drain-timeout", "", "Graceful drain timeout on shutdown, e.g. 120s (overrides TANPOPO_DRAIN_TIMEOUT)")
+	cmd.Flags().StringVar(&preStopWaitFlag, "prestop-wait", "", "Readiness-fence grace window before drain on shutdown, e.g. 5s (overrides TANPOPO_PRESTOP_WAIT)")
 	return cmd
 }
 
@@ -152,9 +175,21 @@ func serveWithConfig(ctx context.Context, role, listen string, cfg serveRuntimeC
 	if err != nil {
 		return err
 	}
+	if cfg.HasDrainTimeout {
+		if cfg.DrainTimeout < 0 || cfg.DrainTimeout > maxDrainTimeout {
+			return fmt.Errorf("--drain-timeout must be between 0s and %s", maxDrainTimeout)
+		}
+		drainTimeout = cfg.DrainTimeout
+	}
 	preStopWait, err := preStopWaitFromEnv(os.LookupEnv)
 	if err != nil {
 		return err
+	}
+	if cfg.HasPreStopWait {
+		if cfg.PreStopWait < 0 || cfg.PreStopWait > maxPreStopWait {
+			return fmt.Errorf("--prestop-wait must be between 0s and %s", maxPreStopWait)
+		}
+		preStopWait = cfg.PreStopWait
 	}
 	var draining atomic.Bool
 	handler, metricsHandler, closeRuntime, err := buildRuntimeDetailed(ctx, role, listen, nil, &draining, cfg)
@@ -374,6 +409,34 @@ func preStopWaitFromEnv(lookup func(string) (string, bool)) (time.Duration, erro
 		return 0, fmt.Errorf("TANPOPO_PRESTOP_WAIT must be between 0s and %s", maxPreStopWait)
 	}
 	return wait, nil
+}
+
+// drainTimeoutFromFlag parses --drain-timeout. Empty means unset
+// (env/default resolution applies); set=false reports that case.
+func drainTimeoutFromFlag(raw string) (time.Duration, bool, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return 0, false, nil
+	}
+	d, err := time.ParseDuration(raw)
+	if err != nil || d < 0 || d > maxDrainTimeout {
+		return 0, false, fmt.Errorf("--drain-timeout must be between 0s and %s", maxDrainTimeout)
+	}
+	return d, true, nil
+}
+
+// preStopWaitFromFlag parses --prestop-wait with the same bounds as
+// TANPOPO_PRESTOP_WAIT.
+func preStopWaitFromFlag(raw string) (time.Duration, bool, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return 0, false, nil
+	}
+	d, err := time.ParseDuration(raw)
+	if err != nil || d < 0 || d > maxPreStopWait {
+		return 0, false, fmt.Errorf("--prestop-wait must be between 0s and %s", maxPreStopWait)
+	}
+	return d, true, nil
 }
 
 func buildRuntime(ctx context.Context, role, listen string) (http.Handler, func() error, error) {
@@ -650,6 +713,51 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 	var marketplaceDone <-chan struct{}
 	var clusterNodesDone chan struct{}
 	nodeID := resolveRuntimeNodeID()
+	// TP-IMP-0070/FEAT-032: cluster-coordinated SM-04 breaker shared by
+	// Data Plane (acquire/record) and Admin (trip/reset/status). The
+	// shared Valkey store is wired only when a Valkey client exists;
+	// otherwise the node-local RAM breaker is the sole authority.
+	var breakerStore breaker.SharedBreakerStore
+	if vkClient != nil {
+		breakerStore = vkcluster.NewBreakerStore(vkClient)
+	}
+	// Stall-probe worker is opt-in (BR-032-03 default-off).
+	stallProbeEnabled := strings.EqualFold(strings.TrimSpace(os.Getenv("TANPOPO_STALL_PROBE_ENABLED")), "1") ||
+		strings.EqualFold(strings.TrimSpace(os.Getenv("TANPOPO_STALL_PROBE_ENABLED")), "true")
+	stallProbeInterval := 30 * time.Second
+	if rawStall := strings.TrimSpace(os.Getenv("TANPOPO_STALL_PROBE_INTERVAL")); rawStall != "" {
+		parsedStall, serr := time.ParseDuration(rawStall)
+		if serr != nil || parsedStall <= 0 {
+			vaultStore.Close()
+			closeKeys()
+			closeStore()
+			cancelRuntime()
+			return nil, nil, nil, fmt.Errorf("invalid TANPOPO_STALL_PROBE_INTERVAL %q: must be a positive duration", rawStall)
+		}
+		stallProbeInterval = parsedStall
+	}
+	localBreaker := breaker.New(breaker.Config{Now: func() time.Time { return time.Now().UTC() }, StallProbeEnabled: stallProbeEnabled, StallProbeInterval: stallProbeInterval})
+	clusterBreaker := breaker.NewClusterCircuitBreaker(breaker.ClusterConfig{Local: localBreaker, Store: breakerStore, NodeID: nodeID})
+	// Retry-storm budget (BR-032-02) is env-gated: unset keeps legacy
+	// unbounded retries; set N>0 caps retries at N per minute cluster-wide.
+	var retryBudget breaker.RetryBudget
+	if rawRB := strings.TrimSpace(os.Getenv("TANPOPO_RETRY_BUDGET_MAX_PER_WINDOW")); rawRB != "" {
+		parsedRB, perr := strconv.ParseInt(rawRB, 10, 64)
+		if perr != nil || parsedRB <= 0 {
+			vaultStore.Close()
+			closeKeys()
+			closeStore()
+			cancelRuntime()
+			return nil, nil, nil, fmt.Errorf("invalid TANPOPO_RETRY_BUDGET_MAX_PER_WINDOW %q: must be an integer > 0", rawRB)
+		}
+		reps := int64(1)
+		if rawReps := strings.TrimSpace(os.Getenv("TANPOPO_VALKEY_REPLICAS")); rawReps != "" {
+			if parsedReps, rerr := strconv.ParseInt(rawReps, 10, 64); rerr == nil && parsedReps > 0 {
+				reps = parsedReps
+			}
+		}
+		retryBudget = vkcluster.NewRetryBudget(vkClient, parsedRB, time.Minute, reps)
+	}
 	if isPostgres || vkClient != nil {
 		var pubsubBus snapshot.PubSubBus
 		if vkClient != nil {
@@ -1148,6 +1256,8 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 			PolicyEvaluator: ingressPolicyEval, WSTVerifier: wstVerifier,
 			ExtensionQuarantine:      installerService.QuarantineInstallation,
 			RateLimiter:              vkRateLimiter,
+			ClusterBreaker:           clusterBreaker,
+			RetryBudget:              retryBudget,
 			BudgetLedger:             ledgerService,
 			Telemetry:                telemetryPipeline,
 			ResponseCache:            responseCache,
@@ -1352,7 +1462,7 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 					dataServer.FaultGuard().Reset(installationID)
 				}
 			},
-			Broker: blindBroker, OAuth: oauthService, A2ACoordinator: a2aCoordinator, ProviderRuntimeFactory: providerRuntimeFactory, Audit: auditLog,
+			Broker: blindBroker, OAuth: oauthService, A2ACoordinator: a2aCoordinator, ProviderRuntimeFactory: providerRuntimeFactory, Audit: auditLog, Breaker: clusterBreaker,
 			OfflineMode: offlineMode, MultiOrgDisabled: multiOrgDisabled,
 			TrustedProxyCIDRs: parseEnvCSV("TANPOPO_TRUSTED_PROXY_CIDRS"),
 			WebAuthnRPID:      strings.TrimSpace(os.Getenv("TANPOPO_WEBAUTHN_RP_ID")),

@@ -279,8 +279,15 @@ func (s *Server) handleResponses(w http.ResponseWriter, r *http.Request) {
 	}
 	defer budgetSess.releaseIfUnsettled()
 
+	streamCtx = s.withHedgeBudgetContext(streamCtx, r.Context(), budgetSess, candidates)
 	s.executeRoutedPreStreamFailover(w, r.Context(), streamCtx, meta.RequestID, modelSlug, candidates, func(hopCtx context.Context, _ int, cand *resolver.RankedTarget) failover.AttemptResult {
-		return s.executeResponsesHop(w, r.Context(), hopCtx, meta, match.Key, cand.Target, effectiveBody, reqEnvelope, modelSlug, idemClaim, admLease, budgetSess, threadBinding)
+		// TP-IMP-0070/FEAT-035: hedged legs write to a capture writer
+		// resolved from the hop context; sequential hops see the real w.
+		hopW := w
+		if lw, ok := legWriterFromContext(hopCtx); ok {
+			hopW = lw
+		}
+		return s.executeResponsesHop(hopW, r.Context(), hopCtx, meta, match.Key, cand.Target, effectiveBody, reqEnvelope, modelSlug, idemClaim, admLease, budgetSess, threadBinding)
 	})
 }
 
@@ -627,6 +634,18 @@ func (s *Server) executeStreamingResponsesAttempt(
 	}
 	if pumpErr != nil {
 		if pumpRes.StreamStarted {
+			// TP-IMP-0070/FEAT-036: zero-drop drain fence — emit the
+			// abort frame exactly once, never a [DONE] after it.
+			if s.closed.Load() {
+				writeServerDrainingAbortFrame(w, reqID)
+				return failover.AttemptResult{
+					Succeeded:     false,
+					StreamStarted: true,
+					Retryable:     false,
+					Outcome:       breaker.OutcomeClientCanceled,
+					HTTPStatus:    upStream.StatusCode,
+				}
+			}
 			if ec, ok := w.(interface{ SetCanonicalErrorCode(string) }); ok {
 				ec.SetCanonicalErrorCode("mid_stream_abort")
 			}

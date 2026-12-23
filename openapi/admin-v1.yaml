@@ -1482,6 +1482,7 @@ components:
         shadow_config: { $ref: "#/components/schemas/ShadowConfig" }
         routing_plugin: { $ref: "#/components/schemas/RoutingPluginConfig" }
         translation_policy: { type: string, enum: [STRICT, STRICT_BIJECTIVE], description: "Cross-dialect failover posture (FEAT-031); unknown values yield 400 capability_unsupported." }
+        hedging_policy: { $ref: "#/components/schemas/HedgingPolicy" }
         targets:
           type: array
           minItems: 1
@@ -1492,6 +1493,14 @@ components:
               deployment_id: { type: string }
               priority_order: { type: integer, minimum: 1 }
               weight: { type: integer, minimum: 0, maximum: 100 }
+
+    HedgingPolicy:
+      type: object
+      required: [enabled]
+      properties:
+        enabled: { type: boolean, description: "Speculative hedging switch (FEAT-035); absent policy means disabled." }
+        hedge_after_ms: { type: integer, minimum: 0, maximum: 300000 }
+        max_hedge_rate_pct: { type: integer, minimum: 0, maximum: 100 }
 
     AffinityConfig:
       type: object
@@ -4457,6 +4466,51 @@ paths:
           description: Deployment deleted
 
   # ==================== GROUP F3: MODEL CATALOG LIFECYCLE, DISCOVERY & ADVISOR (TP-IMP-0064, DOM-03) ====================
+    post:
+      tags: [ModelsAndDeployments]
+      operationId: deploymentBreakerAction
+      summary: Manual SM-04 breaker trip/reset via colon action :breaker-trip / :breaker-reset (FEAT-032)
+      parameters:
+        - name: deploymentId
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                cooldown_ms: { type: integer, minimum: 0 }
+      responses:
+        "200":
+          description: Breaker status after the action
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [deployment_id, state, eligible, probe_in_flight]
+                properties:
+                  deployment_id: { type: string }
+                  state: { type: string }
+                  eligible: { type: boolean }
+                  probe_in_flight: { type: boolean }
+                  cooldown_until_ms: { type: integer }
+                  open_until_ms: { type: integer }
+                  ewma_latency_ms: { type: integer }
+        "422":
+          description: invalid_breaker_config
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "503":
+          description: breaker_unavailable
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
   /admin/v1/models/deprecations:
     get:
       tags: [ModelsAndDeployments]
@@ -4712,6 +4766,38 @@ paths:
               schema: { $ref: "#/components/schemas/ModelDeployment" }
         "409":
           description: model_in_use on retire with active routes
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/deployments/{deploymentId}/breaker-status:
+    get:
+      tags: [ModelsAndDeployments]
+      operationId: getDeploymentBreakerStatus
+      summary: Effective SM-04 breaker status for a deployment (FEAT-032)
+      parameters:
+        - name: deploymentId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Breaker status
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [deployment_id, state, eligible, probe_in_flight]
+                properties:
+                  deployment_id: { type: string }
+                  state: { type: string }
+                  eligible: { type: boolean }
+                  probe_in_flight: { type: boolean }
+                  cooldown_until_ms: { type: integer }
+                  open_until_ms: { type: integer }
+                  ewma_latency_ms: { type: integer }
+        "503":
+          description: breaker_unavailable
           content:
             application/json:
               schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
