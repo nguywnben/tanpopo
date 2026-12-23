@@ -141,6 +141,13 @@ SANCTIONED_ADMIN_OPS = {
     # FEAT-027 (BR-027-02), absent from the frozen admin target.
     # Exact registered op only.
     ("POST", "/admin/v1/routes/{routeId}"),
+    # TP-IMP-0070 breaker ops (Tech Lead ruling 01a2a06c-85cd-765d-
+    # a6a6-865b3883af4a on PAND-108): POST /admin/v1/deployments/
+    # {deploymentId} with :breaker-trip / :breaker-reset colon actions
+    # plus GET breaker-status, required by FEAT-032 (BR-032-03),
+    # absent from the frozen admin target. Exact registered ops only.
+    ("POST", "/admin/v1/deployments/{deploymentId}"),
+    ("GET", "/admin/v1/deployments/{deploymentId}/breaker-status"),
 }
 # TP-IMP-0066 sanctioned dataplane operations (Tech Lead ruling, PAND-104):
 # the ratified TP-IMP-0066 spec normatively requires these three
