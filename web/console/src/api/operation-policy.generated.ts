@@ -602,7 +602,7 @@ export const operationPolicy = {
   },
   "DELETE /admin/v1/budgets/{budgetId}": {
     "csrf": true,
-    "ifMatch": false
+    "ifMatch": true
   },
   "GET /admin/v1/budgets/{budgetId}/leases": {
     "csrf": false,

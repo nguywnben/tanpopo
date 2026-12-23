@@ -10115,9 +10115,11 @@ export interface operations {
     deleteBudget: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
                 "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+                /** @description Optimistic concurrency revision ETag (e.g., '"v3"'). Stale values return 409 optimistic_lock_conflict. */
+                "If-Match": components["parameters"]["IfMatchHeader"];
             };
             path: {
                 budgetId: string;
@@ -10155,7 +10157,10 @@ export interface operations {
     };
     listBudgetLeases: {
         parameters: {
-            query?: never;
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
             header?: never;
             path: {
                 budgetId: string;
@@ -10172,6 +10177,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         leases: components["schemas"]["BudgetLease"][];
+                        has_more: boolean;
                     };
                 };
             };

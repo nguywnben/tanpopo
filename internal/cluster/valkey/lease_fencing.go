@@ -50,12 +50,19 @@ func (b *BudgetCoordinator) BindLeaseFencing(fencingEpoch int64, valkeyRunID str
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.boundRunID != "" && b.boundRunID != valkeyRunID && b.lwmFenced.Load() {
-		// New primary + new grant: accept the new binding.
+		// New primary + new grant: accept the new binding and unfence.
 		b.lwmFenced.Store(false)
+		b.degraded.Store(false)
 	}
 	b.boundRunID = valkeyRunID
 	b.boundEpoch = fencingEpoch
-	b.setValkeyStatusLocked(ValkeyStatusHealthy)
+	// O-3: a same-run rebind while fenced must not report HEALTHY; status
+	// and fence state always agree.
+	if b.lwmFenced.Load() {
+		b.setValkeyStatusLocked(ValkeyStatusDegradedSQLFallback)
+	} else {
+		b.setValkeyStatusLocked(ValkeyStatusHealthy)
+	}
 	return nil
 }
 
@@ -112,7 +119,7 @@ func (b *BudgetCoordinator) FenceOnRunIDChange(currentRunID string, presentedEpo
 		b.lwmFenced.Store(true)
 		b.degraded.Store(true)
 		b.setValkeyStatusLocked(ValkeyStatusDegradedSQLFallback)
-		return fmt.Errorf("%w: bound=%s current=%s", ErrValkeyRunIDChangedFenced, boundRunID, currentRunID)
+		return fmt.Errorf("%w: valkey_run_id changed since lease grant", ErrValkeyRunIDChangedFenced)
 	}
 	if presentedEpoch != 0 && presentedEpoch < boundEpoch {
 		return fmt.Errorf("%w: presented=%d bound=%d", ErrStaleFencingEpoch, presentedEpoch, boundEpoch)
@@ -148,6 +155,13 @@ local persisted = tonumber(ARGV[4])
 local est = tonumber(ARGV[5])
 local ttlMs = tonumber(ARGV[6])
 local curHold = tonumber(redis.call('HGET', holdKey, 'active_micro_usd')) or 0
+-- O-4 decision: idempotency replay precedes fencing checks. A retry of an
+-- already-admitted reservation returns its original admission outcome
+-- instead of a fence error; fencing gates only NEW admissions.
+local existing = tonumber(redis.call('GET', reqKey))
+if existing then
+	return {1, curHold}
+end
 local boundRun = redis.call('GET', runKey)
 if not boundRun or boundRun ~= expectedRun then
 	return {-2, curHold}
@@ -155,10 +169,6 @@ end
 local boundEpoch = tonumber(redis.call('HGET', holdKey, 'fencing_epoch')) or 0
 if boundEpoch > 0 and epoch < boundEpoch then
 	return {-3, curHold}
-end
-local existing = tonumber(redis.call('GET', reqKey))
-if existing then
-	return {1, curHold}
 end
 if persisted + curHold + est > ceiling then
 	return {0, curHold}
@@ -183,7 +193,9 @@ type LWMAdmitRequest struct {
 	HoldTTLMs           int64
 }
 
-// AcquireLWMSlice attempts a fenced LWM-pool admission. Run-id mismatch
+// AcquireLWMSlice attempts a fenced LWM-pool admission. NOTE: no
+// production gateway caller is wired yet (downstream slice); CTV-LSE-03
+// proves coordinator+ledger fencing semantics, not hot-path admission. Run-id mismatch
 // returns ErrValkeyRunIDChangedFenced and degrades the coordinator to SQL
 // fallback; the caller must then quarantine the lost slice via the ledger
 // (ledger.Service.FenceBudgetLease) — this method never falls back silently

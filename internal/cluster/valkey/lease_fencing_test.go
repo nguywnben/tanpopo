@@ -51,11 +51,11 @@ func newFencingCoordinator(t *testing.T) (*BudgetCoordinator, *ledger.Service, s
 	return coord, lSvc, org.ID
 }
 
-// TestCTVLetse03RunIDFailoverFences proves CTV-LSE-03 at the coordinator
+// TestCTVLease03RunIDFailoverFences proves CTV-LSE-03 at the coordinator
 // guard: after binding (epoch 1, run_A), promotion to run_B fences the LWM
 // slice — admission returns valkey_run_id_changed_fenced, the coordinator
 // reports DEGRADED_SQL_FALLBACK, and no silent re-admission occurs.
-func TestCTVLetse03RunIDFailoverFences(t *testing.T) {
+func TestCTVLease03RunIDFailoverFences(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	coord, lSvc, orgID := newFencingCoordinator(t)
@@ -114,8 +114,12 @@ func TestCTVLetse03RunIDFailoverFences(t *testing.T) {
 	}
 	key := ledger.LeaseKey{OrgID: orgID, LedgerID: led.ID, HolderKind: ledger.LeaseHolderValkeyLWM, HolderID: "lwm_pool", Epoch: 1}
 	// 400k checkpointed into the slice before failover.
-	if _, err := lSvc.RecordSliceSettlement(ctx, key, picoMicrosV(t, 400_000)); err != nil {
+	recorded, err := lSvc.RecordSliceSettlement(ctx, key, picoMicrosV(t, 400_000))
+	if err != nil {
 		t.Fatalf("RecordSliceSettlement: %v", err)
+	}
+	if m, rem, ov := fixedpoint.SplitBigIntMicrosAndRem(recorded.SettledFromSlicePicos); ov || rem != 0 || m != 400_000 {
+		t.Fatalf("returned settled-from-slice = %d micros (rem=%d ov=%v), want 400000 (R-1)", m, rem, ov)
 	}
 	fenced, err := lSvc.FenceBudgetLease(ctx, orgID, led.ID, ledger.LeaseHolderValkeyLWM, "lwm_pool", 60_000)
 	if err != nil {

@@ -5,6 +5,7 @@ package http
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/nguywnben/tanpopo/internal/finops/ledger"
 	"github.com/nguywnben/tanpopo/internal/pkg/fixedpoint"
+	"github.com/nguywnben/tanpopo/internal/storage/port"
 )
 
 // TestTPIMP0071BudgetLifecycleAndLeases proves the FEAT-038 lifecycle over
@@ -68,6 +70,16 @@ func TestTPIMP0071BudgetLifecycleAndLeases(t *testing.T) {
 		t.Fatalf("created budget malformed: %+v", created)
 	}
 
+	// Duplicate POST for same scope/period -> 409 (SA Low: no silent upsert).
+	recDup := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/budgets", ownerCookie, boot.CSRFToken, "", map[string]any{
+		"scope_tier": "PROJECT", "scope_id": boot.ProjectID,
+		"period": "MONTHLY", "hard_limit_micros": 500_000,
+		"soft_warning_percents": []int{80},
+	})
+	if recDup.Code != http.StatusConflict {
+		t.Fatalf("duplicate POST code=%d body=%s, want 409", recDup.Code, recDup.Body.String())
+	}
+
 	// GET one -> 200.
 	recGet := h.doAuthedCookie(t, http.MethodGet, "/admin/v1/budgets/"+created.ID, ownerCookie, boot.CSRFToken, "", nil)
 	if recGet.Code != http.StatusOK {
@@ -110,7 +122,7 @@ func TestTPIMP0071BudgetLifecycleAndLeases(t *testing.T) {
 
 	// DELETE refused while quarantined slice conserves (409), then resolve
 	// via 0-egress proof through the ledger and delete succeeds (204).
-	recDelBlocked := h.doAuthedCookie(t, http.MethodDelete, "/admin/v1/budgets/"+created.ID, ownerCookie, boot.CSRFToken, "", nil)
+	recDelBlocked := h.doAuthedCookie(t, http.MethodDelete, "/admin/v1/budgets/"+created.ID, ownerCookie, boot.CSRFToken, FormatETag(created.Version), nil)
 	if recDelBlocked.Code != http.StatusConflict {
 		t.Fatalf("DELETE with quarantined lease code=%d body=%s, want 409", recDelBlocked.Code, recDelBlocked.Body.String())
 	}
@@ -118,7 +130,12 @@ func TestTPIMP0071BudgetLifecycleAndLeases(t *testing.T) {
 	if _, err := h.srv.ledgers.ResolveQuarantinedLease(ctx, key, true); err != nil {
 		t.Fatalf("ResolveQuarantinedLease: %v", err)
 	}
-	recDel := h.doAuthedCookie(t, http.MethodDelete, "/admin/v1/budgets/"+created.ID, ownerCookie, boot.CSRFToken, "", nil)
+	// DELETE without If-Match -> 428 (SA Low precondition).
+	recNoMatch := h.doAuthedCookie(t, http.MethodDelete, "/admin/v1/budgets/"+created.ID, ownerCookie, boot.CSRFToken, "", nil)
+	if recNoMatch.Code != http.StatusPreconditionRequired {
+		t.Fatalf("DELETE without If-Match code=%d body=%s, want 428", recNoMatch.Code, recNoMatch.Body.String())
+	}
+	recDel := h.doAuthedCookie(t, http.MethodDelete, "/admin/v1/budgets/"+created.ID, ownerCookie, boot.CSRFToken, FormatETag(created.Version), nil)
 	if recDel.Code != http.StatusNoContent {
 		t.Fatalf("DELETE budget code=%d body=%s, want 204", recDel.Code, recDel.Body.String())
 	}
@@ -135,5 +152,25 @@ func TestTPIMP0071BudgetLifecycleAndLeases(t *testing.T) {
 	}
 	if err := json.Unmarshal(recOver.Body.Bytes(), &env); err != nil {
 		t.Fatalf("decode error envelope: %v", err)
+	}
+}
+
+// TestTPIMP0071ParentCeilingFailsClosedOnLookupError is the SA-M1/R-5
+// regression: a failing parent lookup propagates an error instead of
+// silently skipping the scope-ceiling check (fail-open).
+func TestTPIMP0071ParentCeilingFailsClosedOnLookupError(t *testing.T) {
+	ctx := context.Background()
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatalf("sql.Open: %v", err)
+	}
+	// Close immediately so every query fails with a non-ErrNoRows error.
+	_ = db.Close()
+	srv := &Server{db: db, dialect: port.DialectSQLite}
+	if _, _, err := srv.parentBudgetLedger(ctx, "org_x", ledger.ScopeEnv, "env_x", ledger.PeriodMonthly, 0); err == nil {
+		t.Fatalf("parentBudgetLedger must fail closed on lookup error")
+	}
+	if _, _, err := srv.parentBudgetLedger(ctx, "org_x", ledger.ScopeVirtualKey, "vky_x", ledger.PeriodMonthly, 0); err == nil {
+		t.Fatalf("parentBudgetLedger (VK) must fail closed on lookup error")
 	}
 }

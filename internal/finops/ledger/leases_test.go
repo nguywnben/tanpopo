@@ -6,7 +6,6 @@ package ledger_test
 import (
 	"context"
 	"errors"
-	"strings"
 	"testing"
 
 	"github.com/nguywnben/tanpopo/internal/finops/ledger"
@@ -48,10 +47,10 @@ func grantTestLedger(t *testing.T, svc *ledger.Service, baseMs, hardLimitMicros 
 	return bdg
 }
 
-// TestCTVLetse01SigkillQuarantine proves CTV-LSE-01: an uncheckpointed pod
+// TestCTVLease01SigkillQuarantine proves CTV-LSE-01: an uncheckpointed pod
 // slice ($2.00 of a $10.00 cap) TTL-expires into EXPIRED_UNCERTAIN_QUARANTINED
 // with 0 premature reclaim and conservation holding.
-func TestCTVLetse01SigkillQuarantine(t *testing.T) {
+func TestCTVLease01SigkillQuarantine(t *testing.T) {
 	ctx := context.Background()
 	const baseMs = 1_700_000_000_000
 	_, svc, clock, _, _ := openLedgerFixture(t, baseMs)
@@ -102,10 +101,10 @@ func TestCTVLetse01SigkillQuarantine(t *testing.T) {
 	}
 }
 
-// TestCTVLetse02ZombieEpochRejected proves CTV-LSE-02: a partitioned zombie
+// TestCTVLease02ZombieEpochRejected proves CTV-LSE-02: a partitioned zombie
 // presenting superseded fencing_epoch=1 after the coordinator minted epoch 2
 // is rejected with stale_budget_lease_fencing_epoch (409).
-func TestCTVLetse02ZombieEpochRejected(t *testing.T) {
+func TestCTVLease02ZombieEpochRejected(t *testing.T) {
 	ctx := context.Background()
 	const baseMs = 1_700_000_000_000
 	_, svc, _, _, _ := openLedgerFixture(t, baseMs)
@@ -155,10 +154,10 @@ func TestCTVLetse02ZombieEpochRejected(t *testing.T) {
 	}
 }
 
-// TestCTVLetse04LateSettlementCarryover proves CTV-LSE-04: late $2.30 actual
+// TestCTVLease04LateSettlementCarryover proves CTV-LSE-04: late $2.30 actual
 // on a $2.00 quarantined slice absorbs $2.00 and books $0.30 (300,000 micros)
 // to NegativeCarryover.
-func TestCTVLetse04LateSettlementCarryover(t *testing.T) {
+func TestCTVLease04LateSettlementCarryover(t *testing.T) {
 	ctx := context.Background()
 	const baseMs = 1_700_000_000_000
 	_, svc, _, _, _ := openLedgerFixture(t, baseMs)
@@ -385,12 +384,10 @@ func TestLeaseTenantIsolation(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("Grant: %v", err)
 	}
-	if _, err := svc.ListBudgetLeases(ctx, "org_other_tenant", bdg.ID); err != nil && !errors.Is(err, ledger.ErrNotFound) && !strings.Contains(err.Error(), "FOREIGN KEY") {
-		// Cross-tenant list must not leak the other org's slices; an empty
-		// result or not-found are both acceptable fail-closed shapes.
-		if len(mustList(t, svc, ctx, "org_other_tenant", bdg.ID)) != 0 {
-			t.Fatalf("cross-tenant lease leak")
-		}
+	// Cross-tenant list must never leak the other org's slices (SA Low):
+	// on SQLite the org-scoped query returns empty; assert unconditionally.
+	if leaked := mustList(t, svc, ctx, "org_other_tenant", bdg.ID); len(leaked) != 0 {
+		t.Fatalf("cross-tenant lease leak: %d rows", len(leaked))
 	}
 }
 
@@ -401,4 +398,137 @@ func mustList(t *testing.T, svc *ledger.Service, ctx context.Context, orgID, led
 		return nil
 	}
 	return out
+}
+
+// TestGrantCapCountsHoldsAndEscrows is the C-1 regression: reserved holds
+// and active escrows commit against the same hard cap as lease grants
+// (8M hold + 8M lease must never both fit a 10M cap).
+func TestGrantCapCountsHoldsAndEscrows(t *testing.T) {
+	ctx := context.Background()
+	const baseMs = 1_700_000_000_000
+	_, svc, _, _, _ := openLedgerFixture(t, baseMs)
+	bdg := grantTestLedger(t, svc, baseMs, 10_000_000)
+
+	res, err := svc.Reserve(ctx, ledger.ReserveRequest{
+		OrgID: "org_finops_01", ProjectID: "prj_lease_01", EnvID: "env_01",
+		VirtualKeyID: "vky_01", RequestID: "req_cap_01", HoldMicros: 8_000_000,
+	})
+	if err != nil {
+		t.Fatalf("Reserve 8M: %v", err)
+	}
+	_, err = svc.GrantBudgetLease(ctx, ledger.GrantLeaseRequest{
+		OrgID: "org_finops_01", LedgerID: bdg.ID,
+		HolderKind: ledger.LeaseHolderPod, HolderID: "pod_cap",
+		GrantedPicos: picoMicros(t, 8_000_000), TTLms: 60_000,
+	})
+	if !errors.Is(err, ledger.ErrBudgetExceeded) {
+		t.Fatalf("grant over hold-committed cap err = %v, want project_budget_exceeded", err)
+	}
+	if _, err := svc.Release(ctx, "org_finops_01", res.ID); err != nil {
+		t.Fatalf("Release hold: %v", err)
+	}
+	// Escrow 8M commits; a second 8M escrow and an 8M lease must both fail.
+	if _, err := svc.CreateBudgetEscrow(ctx, ledger.CreateEscrowRequest{
+		ID: "fil_capescrow001", OrgID: "org_finops_01",
+		ProjectID: "prj_lease_01", EnvID: "env_01", LedgerID: bdg.ID,
+		EscrowKind: "BATCH_ESCROW", OwnerResourceID: "bat_cap_1",
+		BillingPeriodRefMs: baseMs, EscrowedPicos: picoMicros(t, 8_000_000),
+		ExpiresAtMs: baseMs + 86_400_000,
+	}); err != nil {
+		t.Fatalf("CreateBudgetEscrow 8M: %v", err)
+	}
+	if _, err := svc.GrantBudgetLease(ctx, ledger.GrantLeaseRequest{
+		OrgID: "org_finops_01", LedgerID: bdg.ID,
+		HolderKind: ledger.LeaseHolderPod, HolderID: "pod_cap",
+		GrantedPicos: picoMicros(t, 8_000_000), TTLms: 60_000,
+	}); !errors.Is(err, ledger.ErrBudgetExceeded) {
+		t.Fatalf("grant over escrow-committed cap err = %v, want project_budget_exceeded", err)
+	}
+	if _, err := svc.CreateBudgetEscrow(ctx, ledger.CreateEscrowRequest{
+		ID: "fil_capescrow002", OrgID: "org_finops_01",
+		ProjectID: "prj_lease_01", EnvID: "env_01", LedgerID: bdg.ID,
+		EscrowKind: "BATCH_ESCROW", OwnerResourceID: "bat_cap_2",
+		BillingPeriodRefMs: baseMs, EscrowedPicos: picoMicros(t, 8_000_000),
+		ExpiresAtMs: baseMs + 86_400_000,
+	}); !errors.Is(err, ledger.ErrBudgetExceeded) {
+		t.Fatalf("second escrow over cap err = %v, want project_budget_exceeded", err)
+	}
+}
+
+// TestSurrenderRejectsSettledRegression is the R-2 regression; it also
+// asserts R-1 (RecordSliceSettlement returns the updated lease).
+func TestSurrenderRejectsSettledRegression(t *testing.T) {
+	ctx := context.Background()
+	const baseMs = 1_700_000_000_000
+	_, svc, _, _, _ := openLedgerFixture(t, baseMs)
+	bdg := grantTestLedger(t, svc, baseMs, 10_000_000)
+	if _, err := svc.GrantBudgetLease(ctx, ledger.GrantLeaseRequest{
+		OrgID: "org_finops_01", LedgerID: bdg.ID,
+		HolderKind: ledger.LeaseHolderPod, HolderID: "pod_r2",
+		GrantedPicos: picoMicros(t, 2_000_000), TTLms: 60_000,
+	}); err != nil {
+		t.Fatalf("Grant: %v", err)
+	}
+	key := ledger.LeaseKey{OrgID: "org_finops_01", LedgerID: bdg.ID, HolderKind: ledger.LeaseHolderPod, HolderID: "pod_r2", Epoch: 1}
+	rec, err := svc.RecordSliceSettlement(ctx, key, picoMicros(t, 400_000))
+	if err != nil {
+		t.Fatalf("RecordSliceSettlement: %v", err)
+	}
+	if got := picoInt64(t, rec.SettledFromSlicePicos); got != 400_000 {
+		t.Fatalf("returned settled-from-slice = %d, want 400000 (R-1)", got)
+	}
+	if _, err := svc.SurrenderBudgetLease(ctx, key, picoMicros(t, 100_000)); !errors.Is(err, ledger.ErrInvalidInput) {
+		t.Fatalf("regressing surrender err = %v, want ErrInvalidInput (R-2)", err)
+	}
+	if _, err := svc.SurrenderBudgetLease(ctx, key, picoMicros(t, 400_000)); err != nil {
+		t.Fatalf("monotonic surrender: %v", err)
+	}
+}
+
+// TestDeleteRefusedUnreconciledAndActiveEscrow is the R-4 regression:
+// SETTLED_UNRECONCILED_EXPOSURE slices and active escrows block delete.
+func TestDeleteRefusedUnreconciledAndActiveEscrow(t *testing.T) {
+	ctx := context.Background()
+	const baseMs = 1_700_000_000_000
+	_, svc, clock, _, _ := openLedgerFixture(t, baseMs)
+	bdg := grantTestLedger(t, svc, baseMs, 10_000_000)
+	if _, err := svc.GrantBudgetLease(ctx, ledger.GrantLeaseRequest{
+		OrgID: "org_finops_01", LedgerID: bdg.ID,
+		HolderKind: ledger.LeaseHolderPod, HolderID: "pod_r4",
+		GrantedPicos: picoMicros(t, 1_000_000), TTLms: 60_000, QuarantineTTLms: 10_000,
+	}); err != nil {
+		t.Fatalf("Grant: %v", err)
+	}
+	if _, err := svc.FenceBudgetLease(ctx, "org_finops_01", bdg.ID, ledger.LeaseHolderPod, "pod_r4", 10_000); err != nil {
+		t.Fatalf("Fence: %v", err)
+	}
+	key := ledger.LeaseKey{OrgID: "org_finops_01", LedgerID: bdg.ID, HolderKind: ledger.LeaseHolderPod, HolderID: "pod_r4", Epoch: 1}
+	clock.Store(baseMs + 20_000)
+	if _, err := svc.ResolveQuarantinedLease(ctx, key, false); err != nil {
+		t.Fatalf("Resolve aged: %v", err)
+	}
+	if err := svc.DeleteBudgetLedger(ctx, "org_finops_01", bdg.ID); !errors.Is(err, ledger.ErrInvalidStateTransition) {
+		t.Fatalf("delete with unreconciled exposure err = %v, want invalid transition (R-4)", err)
+	}
+	// Escrow-blocked delete on a second ledger.
+	bdg2, err := svc.UpsertLedger(ctx, ledger.UpsertLedgerParams{
+		OrgID: "org_finops_01", ScopeType: ledger.ScopeProject, ScopeID: "prj_lease_02",
+		PeriodKind: ledger.PeriodMonthly, PeriodStartMs: baseMs - 10_000,
+		PeriodEndMs: baseMs + 86_400_000, HardLimitMicros: 10_000_000,
+	})
+	if err != nil {
+		t.Fatalf("UpsertLedger #2: %v", err)
+	}
+	if _, err := svc.CreateBudgetEscrow(ctx, ledger.CreateEscrowRequest{
+		ID: "fil_r4escrow0001", OrgID: "org_finops_01",
+		ProjectID: "prj_lease_02", EnvID: "env_01", LedgerID: bdg2.ID,
+		EscrowKind: "SESSION_ESCROW", OwnerResourceID: "ses_r4",
+		BillingPeriodRefMs: baseMs, EscrowedPicos: picoMicros(t, 1_000_000),
+		ExpiresAtMs: baseMs + 86_400_000,
+	}); err != nil {
+		t.Fatalf("CreateBudgetEscrow: %v", err)
+	}
+	if err := svc.DeleteBudgetLedger(ctx, "org_finops_01", bdg2.ID); !errors.Is(err, ledger.ErrInvalidStateTransition) {
+		t.Fatalf("delete with active escrow err = %v, want invalid transition (R-4)", err)
+	}
 }

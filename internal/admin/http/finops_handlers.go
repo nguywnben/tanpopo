@@ -8,14 +8,17 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 
+	"github.com/nguywnben/tanpopo/internal/config/snapshot"
 	"github.com/nguywnben/tanpopo/internal/finops/ledger"
 	"github.com/nguywnben/tanpopo/internal/finops/pricing"
 	"github.com/nguywnben/tanpopo/internal/iam/rbac"
 	"github.com/nguywnben/tanpopo/internal/pkg/fixedpoint"
 	"github.com/nguywnben/tanpopo/internal/pkg/idgen"
 	"github.com/nguywnben/tanpopo/internal/provider/catalog"
+	"github.com/nguywnben/tanpopo/internal/storage/port"
 )
 
 // TP-IMP-0071 (DOM-06 Part 1) admin surface: hierarchical budget lifecycle
@@ -80,6 +83,44 @@ func toBudgetLeaseDTO(l *ledger.BudgetLease) budgetLeaseDTO {
 	return dto
 }
 
+// appendBudgetAuditTx records a budget lifecycle audit/changelog event in
+// its own org-scoped tx (the ledger service commits separately), mirroring
+// handleUpdateBudget's event shape. No payload secrets are included.
+func (s *Server) appendBudgetAudit(ctx context.Context, orgID, budgetID, mutationType, eventType string, actorID string, meta map[string]any) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := port.SetOrgRLSTx(ctx, tx, s.dialect, orgID); err != nil {
+		return err
+	}
+	if err := s.appendChangelogAndAuditTx(ctx, tx, &orgID, "budget_ledger", budgetID, mutationType, false, actorID, eventType, meta, requestIDFromContext(ctx), s.nowMs()); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *Server) publishBudgetChange(ctx context.Context, orgID, budgetID, mutationType string) {
+	if s.snapshots != nil {
+		_ = s.snapshots.Refresh(ctx)
+	}
+	s.publishChange(ctx, snapshot.ChangeEvent{
+		OrgID:        orgID,
+		EntityKind:   "budget_ledger",
+		EntityID:     budgetID,
+		MutationType: mutationType,
+	})
+}
+
+func parseNonNegativeInt(v string) (int, error) {
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 0 {
+		return 0, err
+	}
+	return n, nil
+}
+
 // parentBudgetLedger resolves the parent-scope ledger (same period kind and
 // period start) used by the scope-ceiling rule (FEAT-038).
 func (s *Server) parentBudgetLedger(ctx context.Context, orgID, scopeType, scopeID, periodKind string, periodStartMs int64) (hardLimitMicros int64, found bool, err error) {
@@ -88,7 +129,10 @@ func (s *Server) parentBudgetLedger(ctx context.Context, orgID, scopeType, scope
 	case ledger.ScopeProject:
 		parentScopeType, parentScopeID = ledger.ScopeOrg, orgID
 	case ledger.ScopeEnv:
-		pid, ok, _ := s.lookupEnvironmentProject(ctx, orgID, scopeID)
+		pid, ok, lErr := s.lookupEnvironmentProject(ctx, orgID, scopeID)
+		if lErr != nil {
+			return 0, false, lErr
+		}
 		if !ok {
 			return 0, false, nil
 		}
@@ -98,8 +142,11 @@ func (s *Server) parentBudgetLedger(ctx context.Context, orgID, scopeType, scope
 		qErr := s.withOrgReadTx(ctx, orgID, func(q adminDBQuerier) error {
 			return q.QueryRowContext(ctx, s.rebind(`SELECT env_id FROM virtual_keys WHERE org_id = ? AND id = ?`), orgID, scopeID).Scan(&envID)
 		})
-		if qErr != nil {
+		if errors.Is(qErr, sql.ErrNoRows) {
 			return 0, false, nil
+		}
+		if qErr != nil {
+			return 0, false, qErr
 		}
 		parentScopeType, parentScopeID = ledger.ScopeEnv, envID
 	default:
@@ -190,6 +237,23 @@ func (s *Server) handleCreateBudget(w http.ResponseWriter, r *http.Request) {
 		writeErrorEnvelope(w, r, http.StatusForbidden, "scope_ceiling_forbidden", "permission_error", "child budget hard limit exceeds parent scope ceiling", false, nil)
 		return
 	}
+	// SA-Low: POST is create-only; an existing scope/period row is a 409
+	// (the PUT path owns version-CAS updates), never a silent upsert.
+	var existingID string
+	exErr := s.withOrgReadTx(r.Context(), orgID, func(q adminDBQuerier) error {
+		return q.QueryRowContext(r.Context(), s.rebind(`
+			SELECT id FROM budget_ledgers
+			WHERE org_id = ? AND scope_type = ? AND scope_id = ? AND period_kind = ? AND period_start_ms = ?`),
+			orgID, dbScope, targetScopeID, period, pStart).Scan(&existingID)
+	})
+	if exErr == nil {
+		writeErrorEnvelope(w, r, http.StatusConflict, "resource_already_exists", "conflict_error", "budget ledger already exists for scope and period", false, nil)
+		return
+	}
+	if !errors.Is(exErr, sql.ErrNoRows) {
+		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed checking existing budget ledger", true, nil)
+		return
+	}
 	created, cErr := s.ledgers.UpsertLedger(r.Context(), ledger.UpsertLedgerParams{
 		ID:                     idgen.MustNew(idgen.PrefixBudget),
 		OrgID:                  orgID,
@@ -210,8 +274,31 @@ func (s *Server) handleCreateBudget(w http.ResponseWriter, r *http.Request) {
 		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed reloading budget ledger", true, nil)
 		return
 	}
+	if aErr := s.appendBudgetAudit(r.Context(), orgID, created.ID, port.MutationUpsert, "budget.created", sc.Actor.PrincipalID, map[string]any{
+		"scope_type":        dbScope,
+		"scope_id":          targetScopeID,
+		"period_kind":       period,
+		"hard_limit_micros": *req.HardLimitMicros,
+	}); aErr != nil {
+		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed recording budget audit", true, nil)
+		return
+	}
+	s.publishBudgetChange(r.Context(), orgID, created.ID, port.MutationUpsert)
 	w.Header().Set("ETag", FormatETag(dto.Version))
 	writeJSON(w, http.StatusCreated, dto)
+}
+
+// authorizeBudgetRead authorizes a budget read scoped to the ledger's own
+// project (O-6): project-scoped FinOps viewers who can list a budget can
+// also read it and its leases, while ORG-scope ledgers stay org-scoped.
+func (s *Server) authorizeBudgetRead(w http.ResponseWriter, r *http.Request, sc *authSessionContext, orgID string, dto budgetResourceDTO) bool {
+	dbScope, err := mapBudgetScopeOpenAPIToDB(dto.ScopeTier)
+	if err != nil {
+		writeErrorEnvelope(w, r, http.StatusNotFound, "resource_not_found", "not_found_error", "budget not found", false, nil)
+		return false
+	}
+	projID := s.resolveBudgetScopeProjectID(r.Context(), orgID, dbScope, dto.ScopeID)
+	return s.authorize(w, r, sc, rbac.ActionBudgetRead, rbac.TargetScope{OrgID: orgID, ProjectID: projID})
 }
 
 // handleGetBudget returns one budget ledger (FEAT-038).
@@ -229,12 +316,12 @@ func (s *Server) handleGetBudget(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !s.authorize(w, r, sc, rbac.ActionBudgetRead, rbac.TargetScope{OrgID: orgID}) {
-		return
-	}
 	dto, err := s.loadBudgetResourceDTO(r.Context(), orgID, budgetID)
 	if err != nil {
 		writeErrorEnvelope(w, r, http.StatusNotFound, "resource_not_found", "not_found_error", "budget not found", false, nil)
+		return
+	}
+	if !s.authorizeBudgetRead(w, r, sc, orgID, dto) {
 		return
 	}
 	w.Header().Set("ETag", FormatETag(dto.Version))
@@ -265,6 +352,20 @@ func (s *Server) handleDeleteBudget(w http.ResponseWriter, r *http.Request) {
 	if !s.authorize(w, r, sc, rbac.ActionBudgetWrite, rbac.TargetScope{OrgID: orgID}) {
 		return
 	}
+	current, loadErr := s.loadBudgetResourceDTO(r.Context(), orgID, budgetID)
+	if loadErr != nil {
+		writeErrorEnvelope(w, r, http.StatusNotFound, "resource_not_found", "not_found_error", "budget not found", false, nil)
+		return
+	}
+	// SA-Low: DELETE carries the same If-Match precondition as PUT.
+	expectedVer, ok := requireIfMatch(w, r)
+	if !ok {
+		return
+	}
+	if expectedVer != current.Version {
+		writeErrorEnvelope(w, r, http.StatusConflict, "optimistic_lock_conflict", "conflict_error", "budget version conflict", false, nil)
+		return
+	}
 	if err := s.ledgers.DeleteBudgetLedger(r.Context(), orgID, budgetID); err != nil {
 		if errors.Is(err, ledger.ErrNotFound) {
 			writeErrorEnvelope(w, r, http.StatusNotFound, "resource_not_found", "not_found_error", "budget not found", false, nil)
@@ -277,6 +378,16 @@ func (s *Server) handleDeleteBudget(w http.ResponseWriter, r *http.Request) {
 		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed deleting budget ledger", true, nil)
 		return
 	}
+	if aErr := s.appendBudgetAudit(r.Context(), orgID, budgetID, port.MutationDelete, "budget.deleted", sc.Actor.PrincipalID, map[string]any{
+		"scope_type":        current.ScopeTier,
+		"scope_id":          current.ScopeID,
+		"period_kind":       current.Period,
+		"hard_limit_micros": current.HardLimitMicros,
+	}); aErr != nil {
+		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed recording budget audit", true, nil)
+		return
+	}
+	s.publishBudgetChange(r.Context(), orgID, budgetID, port.MutationDelete)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -296,11 +407,12 @@ func (s *Server) handleListBudgetLeases(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
-	if !s.authorize(w, r, sc, rbac.ActionBudgetRead, rbac.TargetScope{OrgID: orgID}) {
+	dto, err := s.loadBudgetResourceDTO(r.Context(), orgID, budgetID)
+	if err != nil {
+		writeErrorEnvelope(w, r, http.StatusNotFound, "resource_not_found", "not_found_error", "budget not found", false, nil)
 		return
 	}
-	if _, err := s.loadBudgetResourceDTO(r.Context(), orgID, budgetID); err != nil {
-		writeErrorEnvelope(w, r, http.StatusNotFound, "resource_not_found", "not_found_error", "budget not found", false, nil)
+	if !s.authorizeBudgetRead(w, r, sc, orgID, dto) {
 		return
 	}
 	leases, err := s.ledgers.ListBudgetLeases(r.Context(), orgID, budgetID)
@@ -308,11 +420,38 @@ func (s *Server) handleListBudgetLeases(w http.ResponseWriter, r *http.Request) 
 		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed listing budget leases", true, nil)
 		return
 	}
-	out := make([]budgetLeaseDTO, 0, len(leases))
-	for i := range leases {
-		out = append(out, toBudgetLeaseDTO(&leases[i]))
+	// O-5: bounded pages (limit default 100, max 500; offset pagination).
+	limit := 100
+	if v := strings.TrimSpace(r.URL.Query().Get("limit")); v != "" {
+		if n, aErr := parseNonNegativeInt(v); aErr == nil && n > 0 {
+			limit = n
+		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"leases": out})
+	if limit > 500 {
+		limit = 500
+	}
+	offset := 0
+	if v := strings.TrimSpace(r.URL.Query().Get("offset")); v != "" {
+		if n, aErr := parseNonNegativeInt(v); aErr == nil {
+			offset = n
+		}
+	}
+	hasMore := false
+	page := leases
+	if offset > len(page) {
+		page = nil
+	} else {
+		page = page[offset:]
+	}
+	if len(page) > limit {
+		hasMore = true
+		page = page[:limit]
+	}
+	out := make([]budgetLeaseDTO, 0, len(page))
+	for i := range page {
+		out = append(out, toBudgetLeaseDTO(&page[i]))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"leases": out, "has_more": hasMore})
 }
 
 // --- Conditional pricing preview (FEAT-040) ---
@@ -442,6 +581,7 @@ func (s *Server) handleFinOpsCalcPreview(w http.ResponseWriter, r *http.Request)
 	resp := calcPreviewResponse{
 		DeploymentID:     deploymentID,
 		ServiceTier:      string(tier),
+		Lines:            []calcPreviewLineDTO{},
 		TotalCostPicoStr: cost.TotalPicos.String(),
 	}
 	if micros, rem := picoMicrosRem(cost.TotalPicos); rem == 0 {

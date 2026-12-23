@@ -295,6 +295,79 @@ func quarantineLeaseTx(ctx context.Context, tx *dialectTx, l *BudgetLease, nowMs
 	return nil
 }
 
+// activeEscrowRemainderPicosTx sums (escrowed - settled - released) over
+// ESCROW_ACTIVE escrows of one ledger. Errors propagate (fail closed).
+func activeEscrowRemainderPicosTx(ctx context.Context, tx *dialectTx, orgID, ledgerID string) (fixedpoint.Uint128Pico, error) {
+	rows, err := tx.QueryContext(ctx, `
+		SELECT `+tx.picoTextExpr("escrowed_picos")+`, `+tx.picoTextExpr("settled_picos")+`, `+tx.picoTextExpr("released_picos")+`
+		FROM budget_escrows
+		WHERE org_id = ? AND ledger_id = ? AND state = 'ESCROW_ACTIVE'`, orgID, ledgerID)
+	if err != nil {
+		return fixedpoint.ZeroPico, err
+	}
+	defer func() { _ = rows.Close() }()
+	total := fixedpoint.ZeroPico
+	for rows.Next() {
+		var escText, setText, relText string
+		if err := rows.Scan(&escText, &setText, &relText); err != nil {
+			return fixedpoint.ZeroPico, err
+		}
+		escrowed, err := parsePicoText(escText)
+		if err != nil {
+			return fixedpoint.ZeroPico, err
+		}
+		settled, err := parsePicoText(setText)
+		if err != nil {
+			return fixedpoint.ZeroPico, err
+		}
+		released, err := parsePicoText(relText)
+		if err != nil {
+			return fixedpoint.ZeroPico, err
+		}
+		rem, err := escrowed.Sub(settled)
+		if err != nil {
+			return fixedpoint.ZeroPico, err
+		}
+		rem, err = rem.Sub(released)
+		if err != nil {
+			return fixedpoint.ZeroPico, err
+		}
+		total, err = total.Add(rem)
+		if err != nil {
+			return fixedpoint.ZeroPico, err
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return fixedpoint.ZeroPico, err
+	}
+	return total, nil
+}
+
+// ledgerCommittedPicosTx sums every pico committed against the hard cap
+// from non-lease sources: settled + reserved holds + active escrows.
+func ledgerCommittedPicosTx(ctx context.Context, tx *dialectTx, led *BudgetLedger) (fixedpoint.Uint128Pico, error) {
+	settled, err := microsToPicos(addInt64Saturating(led.SettledExactMicros, led.SettledEstimatedMicros))
+	if err != nil {
+		return fixedpoint.ZeroPico, err
+	}
+	holds, err := microsToPicos(led.ReservedHoldMicros)
+	if err != nil {
+		return fixedpoint.ZeroPico, err
+	}
+	escrows, err := activeEscrowRemainderPicosTx(ctx, tx, led.OrgID, led.ID)
+	if err != nil {
+		return fixedpoint.ZeroPico, err
+	}
+	total := settled
+	if total, err = total.Add(holds); err != nil {
+		return fixedpoint.ZeroPico, err
+	}
+	if total, err = total.Add(escrows); err != nil {
+		return fixedpoint.ZeroPico, err
+	}
+	return total, nil
+}
+
 func microsToPicos(micros int64) (fixedpoint.Uint128Pico, error) {
 	if micros < 0 {
 		return fixedpoint.ZeroPico, ErrInvalidInput
@@ -386,7 +459,10 @@ func (s *Service) GrantBudgetLease(ctx context.Context, req GrantLeaseRequest) (
 		if cErr != nil {
 			return cErr
 		}
-		settledPicos, cErr := microsToPicos(addInt64Saturating(led.SettledExactMicros, led.SettledEstimatedMicros))
+		// C-1: every commitment source counts against the cap — settled,
+		// interactive reserved holds, active escrow remainders, and other
+		// lease slices (CTV-LSE overrun = 0 across all sources).
+		settledPicos, cErr := ledgerCommittedPicosTx(ctx, tx, led)
 		if cErr != nil {
 			return cErr
 		}
@@ -543,6 +619,10 @@ func (s *Service) RenewBudgetLease(ctx context.Context, key LeaseKey, ttlMs int6
 			return ErrInvalidStateTransition
 		}
 		if l.LeaseExpiresAtMs <= now {
+			// O-1: fence the expired slice into quarantine, then reject.
+			if qErr := quarantineLeaseTx(ctx, tx, l, now, DefaultQuarantineTTLMs); qErr != nil {
+				return qErr
+			}
 			return ErrStaleFencingEpoch
 		}
 		if _, uErr := tx.ExecContext(ctx, `
@@ -584,6 +664,11 @@ func (s *Service) SurrenderBudgetLease(ctx context.Context, key LeaseKey, settle
 			return ErrInvalidStateTransition
 		}
 		if settledFromSlicePicos.Cmp(l.GrantedPicos) > 0 {
+			return ErrInvalidInput
+		}
+		// R-2: settled-from-slice is monotonic; a surrender checkpoint may
+		// never move backwards below what RecordSliceSettlement booked.
+		if settledFromSlicePicos.Cmp(l.SettledFromSlicePicos) < 0 {
 			return ErrInvalidInput
 		}
 		sText, sMicros, sRem, pErr := picoSplit(settledFromSlicePicos)
@@ -660,6 +745,8 @@ func (s *Service) RecordSliceSettlement(ctx context.Context, key LeaseKey, delta
 			sText, sMicros, sRem, now, key.OrgID, key.LedgerID, key.HolderKind, key.HolderID, key.Epoch); uErr != nil {
 			return uErr
 		}
+		l.SettledFromSlicePicos = next
+		l.UpdatedAtMs = now
 		out = l
 		return nil
 	})
@@ -670,8 +757,10 @@ func (s *Service) RecordSliceSettlement(ctx context.Context, key LeaseKey, delta
 }
 
 // FenceBudgetLease is the coordinator-driven crash/failover path: the
-// holder's current slice moves to EXPIRED_UNCERTAIN_QUARANTINED and the
-// fencing epoch is superseded for every subsequent holder operation.
+// holder's current slice moves to EXPIRED_UNCERTAIN_QUARANTINED. The epoch
+// is superseded when the next grant mints epoch+1; until then zombie
+// operations on the fenced slice fail closed with
+// ErrInvalidStateTransition (no spend admitted from a quarantined slice).
 func (s *Service) FenceBudgetLease(ctx context.Context, orgID, ledgerID, holderKind, holderID string, quarantineTTLms int64) (*BudgetLease, error) {
 	if strings.TrimSpace(orgID) == "" || strings.TrimSpace(ledgerID) == "" || !validHolderKind(holderKind) || strings.TrimSpace(holderID) == "" {
 		return nil, ErrInvalidInput
@@ -985,57 +1074,30 @@ func conservationReportTx(ctx context.Context, tx *dialectTx, orgID, ledgerID st
 			}
 		}
 	}
-	// Durable escrows still holding funds count against the cap.
-	escrowPicos := fixedpoint.ZeroPico
-	escRows, eErr := tx.QueryContext(ctx, `
-		SELECT `+tx.picoTextExpr("escrowed_picos")+` FROM budget_escrows
-		WHERE org_id = ? AND ledger_id = ? AND state = 'ESCROW_ACTIVE'`, orgID, ledgerID)
-	if eErr == nil {
-		for escRows.Next() {
-			var escText string
-			if sErr := escRows.Scan(&escText); sErr != nil {
-				break
-			}
-			if p, pErr := parsePicoText(escText); pErr == nil {
-				escrowPicos, _ = escrowPicos.Add(p)
-			}
-		}
-		_ = escRows.Close()
+	// Durable escrows still holding funds count against the cap. Errors
+	// propagate: conservation over unknown state must fail closed (R-3).
+	escrowPicos, eErr := activeEscrowRemainderPicosTx(ctx, tx, orgID, ledgerID)
+	if eErr != nil {
+		return nil, eErr
 	}
 	rep.EscrowPicos = escrowPicos
-	pool := hardCap
-	for _, part := range []fixedpoint.Uint128Pico{settledPicos, rep.ActiveSliceRemPicos, rep.QuarantinedPicos, rep.UnreconciledPicos, escrowPicos} {
-		sub, sErr := pool.Sub(part)
-		if sErr != nil {
-			// Committed spend exceeds the cap (carryover territory): the
-			// pool floors at carryover headroom and conservation reports false.
-			pool = fixedpoint.ZeroPico
-			rep.ConservationHolds = false
-			break
-		}
-		pool = sub
-	}
-	if pool.Cmp(carryPicos) >= 0 {
-		pool, _ = pool.Add(carryPicos)
-		if pool.Cmp(hardCap) > 0 {
-			pool = hardCap
-			rep.ConservationHolds = false
+	// R-3: pool = HardCap + NegativeCarryover - committed, computed
+	// directly; holds iff committed does not exceed cap + carryover.
+	// UnallocatedPoolPicos saturates at 0 when over-committed (holds=false).
+	committed := settledPicos
+	for _, part := range []fixedpoint.Uint128Pico{rep.ActiveSliceRemPicos, rep.QuarantinedPicos, rep.UnreconciledPicos, escrowPicos} {
+		var aErr error
+		committed, aErr = committed.Add(part)
+		if aErr != nil {
+			return nil, aErr
 		}
 	}
-	rep.UnallocatedPoolPicos = pool
-	if !rep.ConservationHolds {
-		// Default true unless an over-cap fold above tripped it.
-		rep.ConservationHolds = true
-		committed := settledPicos
-		for _, part := range []fixedpoint.Uint128Pico{rep.ActiveSliceRemPicos, rep.QuarantinedPicos, rep.UnreconciledPicos, escrowPicos} {
-			committed, _ = committed.Add(part)
-		}
-		// Over-cap is legal only to the extent of NegativeCarryover.
-		over := subPicoOrZero(committed, hardCap)
-		if over.Cmp(carryPicos) > 0 {
-			rep.ConservationHolds = false
-		}
+	headroom, hErr := hardCap.Add(carryPicos)
+	if hErr != nil {
+		return nil, hErr
 	}
+	rep.ConservationHolds = committed.Cmp(headroom) <= 0
+	rep.UnallocatedPoolPicos = subPicoOrZero(headroom, committed)
 	return rep, nil
 }
 
@@ -1162,8 +1224,37 @@ func (s *Service) CreateBudgetEscrow(ctx context.Context, req CreateEscrowReques
 	}
 	var out *BudgetEscrow
 	err = s.withOrgTx(ctx, req.OrgID, func(tx *dialectTx) error {
-		if _, lErr := scanLedgerByIDTx(ctx, tx, req.OrgID, req.LedgerID); lErr != nil {
+		led, lErr := scanLedgerByIDTx(ctx, tx, req.OrgID, req.LedgerID)
+		if lErr != nil {
 			return lErr
+		}
+		// C-1: escrows commit against the same hard cap as holds and
+		// leases; an escrow that would over-commit the cap fails closed.
+		hardCap, cErr := microsToPicos(led.HardLimitMicros)
+		if cErr != nil {
+			return cErr
+		}
+		committed, cErr := ledgerCommittedPicosTx(ctx, tx, led)
+		if cErr != nil {
+			return cErr
+		}
+		leases, cErr := listLeasesTx(ctx, tx, req.OrgID, req.LedgerID)
+		if cErr != nil {
+			return cErr
+		}
+		leaseCommitted, cErr := leaseCommittedPicosTx(leases)
+		if cErr != nil {
+			return cErr
+		}
+		used := committed
+		if used, cErr = used.Add(leaseCommitted); cErr != nil {
+			return cErr
+		}
+		if used, cErr = used.Add(req.EscrowedPicos); cErr != nil {
+			return cErr
+		}
+		if used.Cmp(hardCap) > 0 {
+			return &BudgetExceededError{LedgerID: led.ID, ScopeType: led.ScopeType, ScopeID: led.ScopeID}
 		}
 		if _, iErr := tx.ExecContext(ctx, `
 			INSERT INTO budget_escrows (
@@ -1384,10 +1475,24 @@ func (s *Service) DeleteBudgetLedger(ctx context.Context, orgID, ledgerID string
 			return lErr
 		}
 		for _, l := range leases {
+			// R-4: every conserving state blocks deletion — deleting would
+			// cascade-destroy exposure rows (ON DELETE CASCADE).
 			if l.State == LeaseStateActive || l.State == LeaseStateLWMDraining ||
-				l.State == LeaseStateExpiredUncertainQuarantined {
+				l.State == LeaseStateExpiredUncertainQuarantined ||
+				l.State == LeaseStateSettledUnreconciledExposure {
 				return ErrInvalidStateTransition
 			}
+		}
+		// R-4: active escrows (ON DELETE RESTRICT) also block deletion with
+		// a clean conflict instead of an FK 500 at the handler.
+		var escrowCount int
+		if qErr := tx.QueryRowContext(ctx, `
+			SELECT COUNT(*) FROM budget_escrows
+			WHERE org_id = ? AND ledger_id = ? AND state = 'ESCROW_ACTIVE'`, orgID, ledgerID).Scan(&escrowCount); qErr != nil {
+			return qErr
+		}
+		if escrowCount > 0 {
+			return ErrInvalidStateTransition
 		}
 		_, dErr := tx.ExecContext(ctx, `
 			DELETE FROM budget_ledgers WHERE org_id = ? AND id = ?`, orgID, ledgerID)

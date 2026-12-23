@@ -15,6 +15,7 @@ import {useRouter} from '../../router/RouterContext';
 import {DataTable} from '../../ui/primitives/DataTable';
 import {Drawer} from '../../ui/primitives/Overlays';
 import {Banner, Button, MetricStrip, SectionHeader, SelectField, StatusPill, Tabs, TextField, formatOperationalState} from '../../ui/primitives';
+import {PicoAmountDisplay} from '../../ui/patterns/PicoAmountDisplay';
 
 type Budget = components['schemas']['BudgetResource'];
 type BudgetLease = components['schemas']['BudgetLease'];
@@ -543,19 +544,19 @@ export function FinOpsPage({
                 id: 'granted',
                 header: t('finops.leases.col.granted'),
                 width: '18%',
-                render: row => <span className="mono">{formatMicroUSD(row.granted_micros)}</span>,
+                render: row => <PicoAmountDisplay value={row.granted_picos} unit="micro" />,
               },
               {
                 id: 'settled',
                 header: t('finops.leases.col.settled'),
                 width: '16%',
-                render: row => <span className="mono">{row.settled_from_slice_picos}</span>,
+                render: row => <PicoAmountDisplay value={row.settled_from_slice_picos} unit="micro" />,
               },
               {
                 id: 'quarantined',
                 header: t('finops.leases.col.quarantined'),
                 width: '16%',
-                render: row => <span className="mono">{row.quarantined_picos}</span>,
+                render: row => <PicoAmountDisplay value={row.quarantined_picos} unit="micro" />,
               },
               {
                 id: 'state',
