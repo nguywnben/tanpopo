@@ -506,7 +506,10 @@ func TestOpenAPIRouteAndPayloadConformancePart2(t *testing.T) {
 	// unlisted internal intercept (see Server.buildHandler): adding it
 	// to the YAML would violate CONTRACT-COMPAT (absent from the RC9
 	// frozen target), so parity intentionally excludes it.
-	const expectedRoutes = 199
+	// TP-IMP-0071 adds 5 DOM-06 Part 1 operations (199 -> 204): budget
+	// create/get/delete (FEAT-038 lifecycle), budget leases (FEAT-037),
+	// and finops calc-preview (FEAT-040).
+	const expectedRoutes = 204
 	if got := len(h.srv.Routes()); got != expectedRoutes {
 		t.Fatalf("expected %d registered Control Plane routes, got %d", expectedRoutes, got)
 	}
