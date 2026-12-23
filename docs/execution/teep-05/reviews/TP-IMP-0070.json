@@ -13,9 +13,62 @@
       "from_state": "READY_FOR_EXECUTION",
       "to_state": "IMPLEMENTATION_IN_PROGRESS",
       "commit_sha": "37e5ee7473280bcae6159c112914f0bf8e776821"
+    },
+    {
+      "unit_id": "TP-IMP-0070",
+      "from_state": "IMPLEMENTATION_IN_PROGRESS",
+      "to_state": "IMPLEMENTATION_COMPLETED",
+      "commit_sha": "75dd09e93bf89592f307d38804494a31e316d2c9"
+    },
+    {
+      "unit_id": "TP-IMP-0070",
+      "from_state": "IMPLEMENTATION_COMPLETED",
+      "to_state": "VERIFICATION_PENDING",
+      "commit_sha": "75dd09e93bf89592f307d38804494a31e316d2c9"
+    },
+    {
+      "unit_id": "TP-IMP-0070",
+      "from_state": "VERIFICATION_PENDING",
+      "to_state": "INDEPENDENT_REVIEW_PENDING",
+      "commit_sha": "75dd09e93bf89592f307d38804494a31e316d2c9"
+    },
+    {
+      "unit_id": "TP-IMP-0070",
+      "from_state": "INDEPENDENT_REVIEW_PENDING",
+      "to_state": "TECHNICALLY_ACCEPTED_DELEGATED",
+      "commit_sha": "75dd09e93bf89592f307d38804494a31e316d2c9"
     }
   ],
-  "reviews": [],
+  "reviews": [
+    {
+      "review_id": "REV-TP-IMP-0070-CR",
+      "unit_id": "TP-IMP-0070",
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "verdict": "APPROVE",
+      "reviewed_sha": "75dd09e93bf89592f307d38804494a31e316d2c9",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-108",
+      "multica_comment_id": "01a2a0ef-d058-7396-a115-f61b75b2591d",
+      "verdict_sha256": "232d3e9dadc55a86da1644e0ae5c22b4b9770eb9445261a50e636b5cf0c2d980",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TP-IMP-0070-SA",
+      "unit_id": "TP-IMP-0070",
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "verdict": "APPROVE",
+      "reviewed_sha": "75dd09e93bf89592f307d38804494a31e316d2c9",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-108",
+      "multica_comment_id": "01a2a0f2-1da6-78f2-8ce2-2ab67b58ddac",
+      "verdict_sha256": "caddb7f1910244e46cbcc12b6a112bdd7aa9fb4ff2361ef0bc5a6e94534f8618",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    }
+  ],
   "findings": [
     {
       "finding_id": "TPIMP0070-RES-SETTLEMENT-WRITE",
@@ -43,6 +96,42 @@
       "found_at_sha": "ce1802c3adfda99711c28fc032b8c264fcdb1bb4",
       "summary": "AC-036-01 four-pod live rolling-upgrade evidence deferred to TP-IMP-0074 (W1 exit gate, live multi-pod chaos). Unit-level drain mechanism (readyz flip, prestop, bounded drain, tombstone) verified on this slice. Owner: TP-IMP-0074 per ruling 01a2a075-96cc.",
       "disposition_comment_id": "01a2a075-96cc-7b14-9a60-8d852dd9e443"
+    },
+    {
+      "finding_id": "TPIMP0070-RES-ROUTE-TTFT-CONFIG",
+      "unit_id": "TP-IMP-0070",
+      "severity": "LOW",
+      "status": "DISPOSITIONED_ACCEPTED",
+      "found_at_sha": "8a1313dd8ebc0f976728c4f145961c64e0773001",
+      "summary": "Route ttft_timeout_ms operator surface deferred to TP-IMP-0074: the route key parses strict, carries through snapshot/resolver, and wins over the deployment FirstByteTimeoutMs fallback on sequential and hedged paths (landed e0a0926a/f5bde67b, verified on 8a1313dd), but no admin DTO or CLI flag exposes it yet; today the route value is reachable only through already-authorized persisted config writes. Owner: TP-IMP-0074 per Tech Lead ruling.",
+      "disposition_comment_id": "01a2a0e7-8c09-7a02-9a85-a72b840d54b9"
+    },
+    {
+      "finding_id": "TPIMP0070-RES-RETRY-BUDGET-DEFAULT",
+      "unit_id": "TP-IMP-0070",
+      "severity": "LOW",
+      "status": "DISPOSITIONED_ACCEPTED",
+      "found_at_sha": "8a1313dd8ebc0f976728c4f145961c64e0773001",
+      "summary": "O-4 retry-budget env-unset unbounded: TANPOPO_RETRY_BUDGET_MAX_PER_WINDOW unset leaves retries unbounded by the budget cap, though per-request attempts stay bounded by candidate count and invalid env values fail construction closed. Default-enable a derived max deferred to TP-IMP-0074 (operator decision, not a silent serve-default change). Owner: TP-IMP-0074 per Security Auditor disposition 01a2a0e4-2bf5-7d15-84a4-bc2932440ecd.",
+      "disposition_comment_id": "01a2a0e7-8c09-7a02-9a85-a72b840d54b9"
+    },
+    {
+      "finding_id": "TPIMP0070-RES-CLIENT-PRIORITY",
+      "unit_id": "TP-IMP-0070",
+      "severity": "LOW",
+      "status": "DISPOSITIONED_ACCEPTED",
+      "found_at_sha": "8a1313dd8ebc0f976728c4f145961c64e0773001",
+      "summary": "O-5 client-asserted X-Tanpopo-Priority: any authenticated key holder can claim MISSION_CRITICAL and skip soft priority shedding; all hard bulkhead limits still apply and contention stays inside the caller own org tiers. Priority entitlement bound to VirtualKey policy deferred to TP-IMP-0074 so the exemption stops being client-asserted. Owner: TP-IMP-0074 per Security Auditor disposition 01a2a0e4-2bf5-7d15-84a4-bc2932440ecd.",
+      "disposition_comment_id": "01a2a0e7-8c09-7a02-9a85-a72b840d54b9"
+    },
+    {
+      "finding_id": "TPIMP0070-RES-DEAD-HIERARCHY-IDLEWATCHER",
+      "unit_id": "TP-IMP-0070",
+      "severity": "LOW",
+      "status": "DISPOSITIONED_ACCEPTED",
+      "found_at_sha": "8a1313dd8ebc0f976728c4f145961c64e0773001",
+      "summary": "O-3 Info disposition: MemoryLimiter.AllowHierarchy/AcquireHierarchyStreams and failover IdleWatcher have no production callers; production implements hierarchy over the port and idle in the SSE pumps (sse.ErrIdleChunkTimeout). Wire-or-delete refactor rides the owning follow-on slice (TP-IMP-0074) so the code is not silently kept.",
+      "disposition_comment_id": "01a2a0e7-8c09-7a02-9a85-a72b840d54b9"
     }
   ],
   "wave_gate": null
