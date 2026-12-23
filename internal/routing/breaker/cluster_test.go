@@ -66,7 +66,7 @@ func (f *fakeSharedStore) AcquireProbe(_ context.Context, orgID, dep, nodeID str
 	k := f.key(orgID, dep)
 	trip := f.trips[k]
 	nowMs := f.now().UnixMilli()
-	if trip.ProbeOwner != "" && trip.ProbeUntilMs > nowMs && trip.ProbeOwner != nodeID {
+	if trip.ProbeOwner != "" && trip.ProbeUntilMs > nowMs {
 		return 0, false, nil
 	}
 	trip.ProbeSeq++
@@ -88,6 +88,19 @@ func (f *fakeSharedStore) ReleaseProbe(_ context.Context, orgID, dep, nodeID str
 		trip.ProbeOwner = ""
 		trip.ProbeUntilMs = 0
 		f.trips[k] = trip
+	}
+	return nil
+}
+
+func (f *fakeSharedStore) ClearExpired(_ context.Context, orgID, dep string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return f.err
+	}
+	k := f.key(orgID, dep)
+	if trip, ok := f.trips[k]; ok && trip.UntilUnixMs <= f.now().UnixMilli() {
+		delete(f.trips, k)
 	}
 	return nil
 }
@@ -257,4 +270,75 @@ func TestBreakerManualTripResetAndConfigValidation(t *testing.T) {
 	if err := breaker.ValidateBreakerConfig(breaker.Config{MinRetryAfter: 10 * time.Second, MaxRetryAfter: time.Second}); !errors.Is(err, breaker.ErrInvalidBreakerConfig) {
 		t.Fatalf("min>max retry-after must fail validation, got %v", err)
 	}
+}
+
+// C-1 regression (Code Reviewer cycle 1): two concurrent attempts on
+// the SAME pod must not both win the HALF_OPEN probe. Exactly one
+// wins; the loser is denied HALF_OPEN_PROBING.
+func TestClusterBreakerSamePodSingleProbeConcurrent(t *testing.T) {
+	t.Parallel()
+	clk := clock.NewFakeClock(time.Unix(1760000000, 0).UTC())
+	store := newFakeSharedStore(func() time.Time { return clk.Now() })
+	ctx := context.Background()
+	pod := breaker.NewClusterCircuitBreaker(breaker.ClusterConfig{Local: newLocalBreaker(clk), Store: store, NodeID: "pod-1"})
+
+	// Seed an expired shared OPEN trip so probe election runs.
+	if err := store.Trip(ctx, "org_1", "dep_c1", breaker.SharedTrip{
+		State: breaker.StateCircuitOpenUnhealthy, UntilUnixMs: clk.Now().Add(-time.Second).UnixMilli(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	const racers = 2
+	start := make(chan struct{})
+	results := make(chan bool, racers)
+	releases := make(chan func(), racers)
+	var wg sync.WaitGroup
+	for i := 0; i < racers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			ok, _, isProbe, release := pod.AcquireAttempt(ctx, "org_1", "dep_c1", breaker.StateActiveHealthy, nil)
+			results <- ok && isProbe
+			if release != nil {
+				releases <- release
+			}
+		}()
+	}
+	close(start)
+	wg.Wait()
+	close(results)
+	close(releases)
+	wins := 0
+	for ok := range results {
+		if ok {
+			wins++
+		}
+	}
+	if wins != 1 {
+		t.Fatalf("same-pod concurrent probe winners=%d, want exactly 1", wins)
+	}
+	for release := range releases {
+		release()
+	}
+
+	// Sequential: holder blocks, release frees the slot again.
+	ok1, _, probe1, rel1 := pod.AcquireAttempt(ctx, "org_1", "dep_c1", breaker.StateActiveHealthy, nil)
+	if !ok1 || !probe1 {
+		t.Fatalf("first sequential probe must win, got ok=%v probe=%v", ok1, probe1)
+	}
+	ok2, state2, _, _ := pod.AcquireAttempt(ctx, "org_1", "dep_c1", breaker.StateActiveHealthy, nil)
+	if ok2 {
+		t.Fatal("second same-pod probe must be denied while first is held")
+	}
+	if state2 != breaker.StateHalfOpenProbing {
+		t.Fatalf("denied probe state=%s, want %s", state2, breaker.StateHalfOpenProbing)
+	}
+	rel1()
+	ok3, _, probe3, rel3 := pod.AcquireAttempt(ctx, "org_1", "dep_c1", breaker.StateActiveHealthy, nil)
+	if !ok3 || !probe3 {
+		t.Fatalf("probe must win again after release, got ok=%v probe=%v", ok3, probe3)
+	}
+	rel3()
 }

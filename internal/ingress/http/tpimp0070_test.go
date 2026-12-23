@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	vkcluster "github.com/nguywnben/tanpopo/internal/cluster/valkey"
 	"github.com/nguywnben/tanpopo/internal/config/snapshot"
 	"github.com/nguywnben/tanpopo/internal/extension/installer"
 	"github.com/nguywnben/tanpopo/internal/extension/testharness"
@@ -808,4 +809,104 @@ func TestTP70HedgedLegRouteTTFTClassification(t *testing.T) {
 	if slowTrace.Outcome != breaker.OutcomeSystemFault {
 		t.Fatalf("route TTFT overrun leg must record system fault, got %v", slowTrace.Outcome)
 	}
+}
+
+// R-1 regression (Code Reviewer cycle 1): the SEQUENTIAL closure
+// must resolve the TTFT bound through ttftBoundForCandidate —
+// route value primary — not the deployment bound alone.
+func TestTP70SequentialTTFTRoutePrecedence(t *testing.T) {
+	t.Parallel()
+	run := func(t *testing.T, routeMs, depMs, advanceMs int64) breaker.OutcomeKind {
+		t.Helper()
+		now := int64(1760000000000)
+		s := &Server{
+			breaker: breaker.New(breaker.Config{Now: func() time.Time { return time.UnixMilli(now).UTC() }}),
+			nowMs:   func() int64 { return now },
+		}
+		cand := &resolver.RankedTarget{
+			TTFTTimeoutMs: tp70Int64(routeMs),
+			Target: &snapshot.ResolvedTarget{Deployment: &snapshot.ModelDeploymentView{
+				ID: "dep_seq", OrgID: "org_70", State: breaker.StateActiveHealthy,
+				UpstreamModelName: "m", FirstByteTimeoutMs: depMs,
+			}},
+		}
+		attemptFn := func(_ context.Context, _ int, _ *resolver.RankedTarget) failover.AttemptResult {
+			now += advanceMs
+			return failover.AttemptResult{Succeeded: false, Retryable: false, Outcome: breaker.OutcomeThrottle429, HTTPStatus: 429}
+		}
+		rec := httptest.NewRecorder()
+		execRes := s.executeRoutedPreStreamFailover(rec, context.Background(), context.Background(), "req_seq", "m", []*resolver.RankedTarget{cand}, attemptFn)
+		if len(execRes.Traces) != 1 {
+			t.Fatalf("traces=%d, want 1 (%+v)", len(execRes.Traces), execRes)
+		}
+		return execRes.Traces[0].Outcome
+	}
+
+	// Route 500ms / deployment 100ms / elapsed 300ms: route bound
+	// governs, outcome stays throttle (pre-R-1 closure upgraded).
+	if got := run(t, 500, 100, 300); got != breaker.OutcomeThrottle429 {
+		t.Fatalf("route-looser sequential hop must keep throttle outcome, got %v", got)
+	}
+	// Route 100ms / deployment 500ms / elapsed 300ms: route bound
+	// governs the other way, outcome upgrades to system fault.
+	if got := run(t, 100, 500, 300); got != breaker.OutcomeSystemFault {
+		t.Fatalf("route-tighter sequential hop must upgrade to system fault, got %v", got)
+	}
+}
+
+// R-2 regression (Code Reviewer cycle 1): the FEAT-034 byte
+// bulkhead must enforce through the Valkey-typed limiter, not only
+// the memory limiter. A nil-client Valkey limiter delegates to its
+// scaled fallback; byte denial must still fire at admission.
+func TestTP70ByteBulkheadThroughValkeyLimiter(t *testing.T) {
+	t.Parallel()
+	clk := clock.NewFakeClock(time.Unix(1760000000, 0).UTC())
+	vkRL, err := vkcluster.NewRateLimiter(vkcluster.RateLimiterConfig{Now: func() time.Time { return clk.Now() }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The ingress type assertion is the seam under test: the
+	// Valkey-typed limiter must satisfy the byte-lease interface.
+	if _, ok := any(vkRL).(interface {
+		AcquireBytes(ratelimit.LimitScope, int64, int64) (*ratelimit.StreamLease, ratelimit.CheckResult, error)
+	}); !ok {
+		t.Fatal("vkcluster.RateLimiter must implement AcquireBytes")
+	}
+	s := &Server{rateLimiter: vkRL}
+	ctx := context.Background()
+	match := tp70Match("vk_a", "prj_70")
+
+	pre := &preAdmissionDecision{
+		effPolicy: policyengine.EffectivePolicy{
+			MaxConcurrentStreams: tp70Int64(100),
+			MaxRequestBodyBytes:  tp70Int64(1000),
+		},
+		priority:  ratelimit.PriorityMissionCritical,
+		bodyBytes: 600,
+	}
+	acquire := func() (*admissionLease, *httptest.ResponseRecorder, bool) {
+		req := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(`{}`)).WithContext(ctx)
+		rec := httptest.NewRecorder()
+		adm, ok := s.acquireRateLimits(rec, req, "req_bytes", match, pre, true)
+		return adm, rec, ok
+	}
+
+	adm1, _, ok := acquire()
+	if !ok {
+		t.Fatal("first 600-byte request must admit under the 1000-byte bulkhead")
+	}
+	adm2, rec2, ok := acquire()
+	if ok {
+		adm2.Release()
+		t.Fatal("second 600-byte request must byte-bulkhead-deny through the Valkey-typed limiter")
+	}
+	if !strings.Contains(rec2.Body.String(), "tenant_bulkhead_exceeded") {
+		t.Fatalf("denial must carry tenant_bulkhead_exceeded, got %s", rec2.Body.String())
+	}
+	adm1.Release()
+	adm3, _, ok := acquire()
+	if !ok || adm3 == nil {
+		t.Fatal("released byte bulkhead capacity must admit again")
+	}
+	adm3.Release()
 }
