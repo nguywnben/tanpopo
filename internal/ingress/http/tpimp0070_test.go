@@ -708,3 +708,104 @@ func TestTP70MidStreamDrainAbortFrame(t *testing.T) {
 		t.Fatalf("emitted token lost before abort frame; body=%q", framed)
 	}
 }
+
+// QA defect 2 remedy (parse + precedence): the route
+// ttft_timeout_ms key parses through the strict routing-config
+// parser (no migration, hedging_policy precedent), negatives are
+// rejected fail-closed, and the route bound wins over the
+// deployment first-byte fallback.
+func TestTP70RouteTTFTKeyParseAndPrecedence(t *testing.T) {
+	t.Parallel()
+	cfg, err := snapshot.ParseRoutingConfigJSONStrict(`{"ttft_timeout_ms":2000}`)
+	if err != nil {
+		t.Fatalf("parse ttft key: %v", err)
+	}
+	if cfg.TTFTTimeoutMs == nil || *cfg.TTFTTimeoutMs != 2000 {
+		t.Fatalf("route ttft = %v, want 2000", cfg.TTFTTimeoutMs)
+	}
+	if _, err := snapshot.ParseRoutingConfigJSONStrict(`{"ttft_timeout_ms":-1}`); err == nil {
+		t.Fatal("negative ttft_timeout_ms must be rejected")
+	}
+	route2000 := int64(2000)
+	mkCand := func(route *int64, fbMs int64) *resolver.RankedTarget {
+		return &resolver.RankedTarget{
+			TTFTTimeoutMs: route,
+			Target: &snapshot.ResolvedTarget{Deployment: &snapshot.ModelDeploymentView{
+				ID: "dep_x", OrgID: "org_70", FirstByteTimeoutMs: fbMs,
+			}},
+		}
+	}
+	cases := []struct {
+		name string
+		cand *resolver.RankedTarget
+		want time.Duration
+	}{
+		{"route wins over deployment", mkCand(&route2000, 5000), 2000 * time.Millisecond},
+		{"absent route falls back to deployment", mkCand(nil, 5000), 5000 * time.Millisecond},
+		{"zero route falls back to deployment", mkCand(tp70Int64(0), 5000), 5000 * time.Millisecond},
+		{"neither set is unbounded", mkCand(nil, 0), 0},
+		{"nil candidate is unbounded", nil, 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := ttftBoundForCandidate(tc.cand); got != tc.want {
+				t.Fatalf("ttftBoundForCandidate = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// QA defect 2 remedy (hedged adoption at the route bound): a leg
+// whose deployment sets no first-byte bound still classifies as a
+// stall when it overruns the route ttft_timeout_ms.
+func TestTP70HedgedLegRouteTTFTClassification(t *testing.T) {
+	t.Parallel()
+	s := &Server{breaker: breaker.New(breaker.Config{Now: func() time.Time { return time.Now().UTC() }})}
+	policy := &snapshot.HedgingRoutingConfig{Enabled: true, HedgeAfterMs: 0, MaxHedgeRatePct: 100}
+	routeTTFT := int64(40)
+	mkCand := func(id string, route *int64, fbMs int64) *resolver.RankedTarget {
+		return &resolver.RankedTarget{
+			TTFTTimeoutMs: route,
+			Target: &snapshot.ResolvedTarget{Deployment: &snapshot.ModelDeploymentView{
+				ID: id, OrgID: "org_70", State: breaker.StateActiveHealthy, UpstreamModelName: "m", FirstByteTimeoutMs: fbMs,
+			}},
+		}
+	}
+	// Slow leg: deployment bound absent (0), route bound 40ms.
+	// Fast leg: no route bound needed, wins immediately.
+	candidates := []*resolver.RankedTarget{mkCand("dep_slow", &routeTTFT, 0), mkCand("dep_fast", &routeTTFT, 0)}
+	candidates[0].Hedging = policy
+
+	attemptFn := func(ctx context.Context, _ int, cand *resolver.RankedTarget) failover.AttemptResult {
+		w, _ := legWriterFromContext(ctx)
+		if cand.Target.Deployment.ID == "dep_slow" {
+			time.Sleep(90 * time.Millisecond)
+			return failover.AttemptResult{Succeeded: false, Retryable: true, Outcome: breaker.OutcomeThrottle429, HTTPStatus: 429}
+		}
+		if w != nil {
+			_, _ = w.Write([]byte("fast-tok"))
+		}
+		return failover.AttemptResult{Succeeded: true, StreamStarted: true, Outcome: breaker.OutcomeSuccess, HTTPStatus: 200}
+	}
+	streamCtx := context.WithValue(context.Background(), hedgeBudgetContextKey{}, hedgeBudgetContext{
+		primaryHold: 1, hedgeHold: 1, covers: func(a, b int64) bool { return true },
+	})
+	rec := httptest.NewRecorder()
+	execRes := s.executeHedgedPreStreamFailover(rec, context.Background(), streamCtx, "req_rttft", "m", candidates, attemptFn, ingressRequestContext{})
+	if execRes.Winner == nil || execRes.Winner.Target.Deployment.ID != "dep_fast" {
+		t.Fatalf("fast hedge leg must win, got %+v", execRes.Winner)
+	}
+	var slowTrace *failover.RouteAttemptTrace
+	for i := range execRes.Traces {
+		if execRes.Traces[i].DeploymentID == "dep_slow" {
+			slowTrace = &execRes.Traces[i]
+		}
+	}
+	if slowTrace == nil {
+		t.Fatal("slow leg trace missing")
+	}
+	if slowTrace.Outcome != breaker.OutcomeSystemFault {
+		t.Fatalf("route TTFT overrun leg must record system fault, got %v", slowTrace.Outcome)
+	}
+}
