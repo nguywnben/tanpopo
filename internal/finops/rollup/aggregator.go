@@ -452,6 +452,9 @@ func (a *Aggregator) aggregateRange(ctx context.Context, fromMs, toMs int64, org
 		if err := port.SetOrgRLSTx(ctx, tx, a.dialect, orgID); err != nil {
 			return 0, err
 		}
+		if err := enableWatermarkRLSContextTx(ctx, tx, a.dialect); err != nil {
+			return 0, err
+		}
 		if err := upsertWatermarkTx(ctx, tx, a.dialect, orgID, endExclusive, now); err != nil {
 			return 0, err
 		}
@@ -520,6 +523,31 @@ func watermarkUpsertSQL(dialect port.Dialect) string {
 			updated_at_ms = excluded.updated_at_ms`
 }
 
+// watermarkRLSContextSQL grants watermark access to both policy
+// audiences on PostgreSQL: tenant_isolation (TO cp/dp app roles,
+// org_id = app.current_org_id) and migrator_maintenance (TO
+// tanpopo_migrator, app.migration_tx = 'on'). Unlike
+// usage_rollups_hourly (PUBLIC tenant policy), rollup_watermarks has
+// no PUBLIC policy, so a migrator-role connection (PG16 e2e direct
+// exercises) needs the tx-local migration flag while tenant-role
+// production connections are governed by the org setting alone.
+// Permissive policies OR together; setting both is safe for either role.
+func watermarkRLSContextSQL(dialect port.Dialect) string {
+	if dialect == port.DialectPostgres {
+		return "SELECT set_config('app.migration_tx', 'on', true)"
+	}
+	return ""
+}
+
+func enableWatermarkRLSContextTx(ctx context.Context, tx *sql.Tx, dialect port.Dialect) error {
+	q := watermarkRLSContextSQL(dialect)
+	if q == "" {
+		return nil
+	}
+	_, err := tx.ExecContext(ctx, q)
+	return err
+}
+
 func upsertWatermarkTx(ctx context.Context, tx *sql.Tx, dialect port.Dialect, orgID string, foldedThroughMs, now int64) error {
 	_, err := tx.ExecContext(ctx, port.Rebind(dialect, watermarkUpsertSQL(dialect)),
 		orgID, WatermarkPipeline, foldedThroughMs, now)
@@ -537,6 +565,9 @@ func (a *Aggregator) Watermark(ctx context.Context, orgID string) (WatermarkRow,
 	}
 	defer func() { _ = tx.Rollback() }()
 	if err := port.SetOrgRLSTx(ctx, tx, a.dialect, orgID); err != nil {
+		return WatermarkRow{}, false, err
+	}
+	if err := enableWatermarkRLSContextTx(ctx, tx, a.dialect); err != nil {
 		return WatermarkRow{}, false, err
 	}
 	var wm WatermarkRow
@@ -682,6 +713,9 @@ func (a *Aggregator) QueryUnion(ctx context.Context, orgID string, fromMs, toMs 
 	}
 	defer func() { _ = tx.Rollback() }()
 	if err := port.SetOrgRLSTx(ctx, tx, a.dialect, orgID); err != nil {
+		return nil, err
+	}
+	if err := enableWatermarkRLSContextTx(ctx, tx, a.dialect); err != nil {
 		return nil, err
 	}
 	var boundary int64

@@ -21,3 +21,14 @@ func TestWatermarkUpsertSQLDialects(t *testing.T) {
 		t.Fatalf("sqlite watermark upsert must use MAX, got: %s", lite)
 	}
 }
+
+// rollup_watermarks has no PUBLIC policy (unlike usage_rollups_hourly):
+// tenant roles pass via org setting, migrator role via migration_tx.
+func TestWatermarkRLSContextSQLDialects(t *testing.T) {
+	if got := watermarkRLSContextSQL(port.DialectPostgres); !strings.Contains(got, "app.migration_tx") {
+		t.Fatalf("postgres watermark RLS context = %q, want migration_tx set_config", got)
+	}
+	if got := watermarkRLSContextSQL(port.DialectSQLite); got != "" {
+		t.Fatalf("sqlite watermark RLS context = %q, want empty", got)
+	}
+}
