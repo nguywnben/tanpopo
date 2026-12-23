@@ -59,6 +59,10 @@ const (
 	OutcomeCallerError
 	// OutcomeClientCanceled indicates caller-side cancellation that never penalizes SM-04.
 	OutcomeClientCanceled
+	// OutcomeStallTimeout indicates an opt-in max_tokens:1 stall canary
+	// timed out (TP-IMP-0070/FEAT-032): the deployment is wedged even if
+	// its shallow health endpoint returns 200, so the circuit trips OPEN.
+	OutcomeStallTimeout
 )
 
 // AttemptOutcome describes a completed upstream hop recorded against a deployment.
@@ -97,6 +101,9 @@ type Config struct {
 	Now                     func() time.Time
 	JitterFn                func(base time.Duration) time.Duration
 	OnTransition            func(deploymentID, prevState, newState string)
+	// StallProbeEnabled opts in to max_tokens:1 stall canaries
+	// (TP-IMP-0070/BR-032-03). Default false: canaries are no-ops.
+	StallProbeEnabled bool
 }
 
 type windowBucket struct {
@@ -438,6 +445,16 @@ func (b *CircuitBreaker) RecordOutcome(deploymentID string, outcome AttemptOutco
 			d.state = StateThrottledCooldown
 			d.cooldownUntil = now.Add(cooldown)
 		}
+
+	case OutcomeStallTimeout:
+		// Semantic stall probe: a wedged deployment trips OPEN
+		// immediately, regardless of the sliding-window ratio.
+		b.recordWindowSampleLocked(d, now, true)
+		d.consecutiveFailures++
+		d.state = StateCircuitOpenUnhealthy
+		d.openUntil = now.Add(b.cfg.OpenCooldown)
+		d.probeInFlight = false
+		d.probeSuccesses = 0
 
 	case OutcomeSystemFault:
 		b.recordWindowSampleLocked(d, now, true)
