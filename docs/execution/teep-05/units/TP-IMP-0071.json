@@ -65,6 +65,15 @@
       "paths": [
         "web/console/src/shell/routes.ts"
       ]
+    },
+    {
+      "unit_id": "TP-IMP-0071",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2a20e-627b-7b3f-9ff1-0b8baed04471",
+      "reason": "Addendum ruling (admin test sibling): tpimp0071_test.go is the directly-imported test sibling of owned finops_handlers.go; spec SS03 permits test siblings and the file target does not prefix-attribute them (TP-IMP-0070 Ruling 1/2 pattern). Attribution only. Tech Lead addendum ruling 01a2a20e-627b-7b3f-9ff1-0b8baed04471 on PAND-109.",
+      "paths": [
+        "internal/admin/http/tpimp0071_test.go"
+      ]
     }
   ],
   "migration_refinements": [],
