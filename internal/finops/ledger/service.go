@@ -525,7 +525,7 @@ func (s *Service) Reserve(ctx context.Context, req ReserveRequest) (*Reservation
 				  AND settled_exact_micros <= hard_limit_micros
 				  AND settled_estimated_micros <= hard_limit_micros - settled_exact_micros
 				  AND reserved_hold_micros <= hard_limit_micros - settled_exact_micros - settled_estimated_micros
-				  AND ? + ? <= hard_limit_micros - settled_exact_micros - settled_estimated_micros - reserved_hold_micros`,
+				  AND CAST(? AS bigint) + CAST(? AS bigint) <= hard_limit_micros - settled_exact_micros - settled_estimated_micros - reserved_hold_micros`,
 				req.HoldMicros, now, req.OrgID, l.ID, req.HoldMicros, extraMicros,
 			)
 			if uErr != nil {
@@ -656,7 +656,7 @@ func (s *Service) DeltaReserve(ctx context.Context, req DeltaReserveRequest) (*R
 				  AND settled_exact_micros <= hard_limit_micros
 				  AND settled_estimated_micros <= hard_limit_micros - settled_exact_micros
 				  AND reserved_hold_micros <= hard_limit_micros - settled_exact_micros - settled_estimated_micros
-				  AND ? + ? <= hard_limit_micros - settled_exact_micros - settled_estimated_micros - reserved_hold_micros`,
+				  AND CAST(? AS bigint) + CAST(? AS bigint) <= hard_limit_micros - settled_exact_micros - settled_estimated_micros - reserved_hold_micros`,
 				delta, now, req.OrgID, ledgerID, delta, extraMicros,
 			)
 			if uErr != nil {
