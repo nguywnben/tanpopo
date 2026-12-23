@@ -620,6 +620,34 @@ export const operationPolicy = {
     "csrf": false,
     "ifMatch": false
   },
+  "GET /admin/v1/usage/rollups": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "POST /admin/v1/usage/rollups:aggregate": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "GET /admin/v1/usage/receipts": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "POST /admin/v1/usage/receipts:generate": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "POST /admin/v1/usage/receipts:verify": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "POST /admin/v1/usage/reconcile": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "GET /admin/v1/usage/variances": {
+    "csrf": false,
+    "ifMatch": false
+  },
   "GET /admin/v1/webhooks": {
     "csrf": false,
     "ifMatch": false

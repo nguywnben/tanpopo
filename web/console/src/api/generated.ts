@@ -1956,8 +1956,142 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Export CSV or JSON chargeback report (CSV cells formula-injection sanitized) (SCR-12) */
+        /**
+         * Export CSV/JSON chargeback or FOCUS 1.1 report (TP-IMP-0072, FEAT-041; CSV cells formula-injection sanitized)
+         * @description FOCUS 1.1 formats (focus_1_1_csv, focus_1_1_jsonl) are leaf-only, keyed by virtual_key_id, and satisfy provider_cost + platform_fee == total_billed in picos. focus_1_1_parquet has no encoder in this build and returns 501 focus_parquet_unavailable.
+         */
         get: operations["exportUsageChargeback"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/usage/rollups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Watermarked hourly usage rollups unioned with the live tail (TP-IMP-0072, FEAT-039)
+         * @description Half-open [from,to) union of folded usage_rollups_hourly buckets and post-watermark settlements; zero pico drift. billing_period_ref_ms shows the reservation-stamped attribution (cross-midnight pinning).
+         */
+        get: operations["listUsageRollups"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/usage/rollups:aggregate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Fold settlements into hourly rollups and pre-mint next-period ledgers (TP-IMP-0072, FEAT-039) */
+        post: operations["aggregateUsageRollups"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/usage/receipts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List signed FinOps period seals (TP-IMP-0072, FEAT-042) */
+        get: operations["listPeriodSeals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/usage/receipts:generate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Seal one billing period with an Ed25519-signed JCS receipt (TP-IMP-0072, FEAT-042)
+         * @description Fails 409 pending_final_settlements while active holds/escrows carry the period, 409 unreviewed_unreconciled_spend while unreconciled settlements remain, and 409 period_seal_immutable when already sealed.
+         */
+        post: operations["generatePeriodSeal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/usage/receipts:verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Verify a period seal signature (TP-IMP-0072, FEAT-042)
+         * @description Verifies by stored seal_id or by detached receipt_jcs_json + ed25519_sig_b64 against the configured witness public key. Tampering fails 422 invalid_signature.
+         */
+        post: operations["verifyPeriodSeal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/usage/reconcile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import an offline vendor invoice and compute variance (TP-IMP-0072, FEAT-043)
+         * @description Offline CSV profile logical_model_slug,usage_date_utc,vendor_billed_picos|vendor_billed_micros. Gateway settlements are never mutated; signed Int128Pico variance lines use provisional (T+24h) and final windows.
+         */
+        post: operations["reconcileVendorInvoice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/usage/variances": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List invoice variance lines (TP-IMP-0072, FEAT-043) */
+        get: operations["listInvoiceVariances"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4040,6 +4174,75 @@ export interface components {
             exact_request_count: number;
             estimated_request_count: number;
             unmetered_request_count: number;
+        };
+        FinOpsRollupRow: {
+            project_id: string;
+            env_id: string;
+            virtual_key_id: string;
+            logical_model_slug: string;
+            bucket_start_ms: number;
+            billing_period_ref_ms: number;
+            request_count: number;
+            exact_micro_usd: number;
+            exact_picos: string;
+            estimated_micro_usd: number;
+            estimated_picos: string;
+            unreconciled_micro_usd: number;
+            unreconciled_picos: string;
+            total_cost_picos: string;
+            unmetered_request_count: number;
+            input_tokens_sum: number;
+            output_tokens_sum: number;
+        };
+        FinOpsPeriodSeal: {
+            id: string;
+            ledger_id: string;
+            period_start_ms: number;
+            period_end_ms: number;
+            billing_timezone: string;
+            settled_actual_picos: string;
+            settled_estimated_picos: string;
+            settled_unreconciled_picos: string;
+            total_cost_picos: string;
+            settlement_row_count: number;
+            /** @enum {string} */
+            state: "PERIOD_SEALED_GATEWAY_METERED";
+            receipt_jcs_json: string;
+            receipt_jcs_sha256: string;
+            ed25519_key_id: string;
+            ed25519_sig_b64: string;
+            sealed_by_principal_id: string;
+            sealed_at_ms: number;
+        };
+        FinOpsInvoiceImport: {
+            id: string;
+            vendor_kind: string;
+            invoice_period_start_ms: number;
+            invoice_period_end_ms: number;
+            /** @enum {string} */
+            maturity_window: "PROVISIONAL_24H" | "FINAL_MATURE";
+            source_sha256: string;
+            vendor_total_picos: string;
+            gateway_total_picos: string;
+            variance_line_count: number;
+            flagged_line_count: number;
+            /** @enum {string} */
+            state: "PROVISIONAL" | "INVOICE_RECONCILED" | "INVOICE_VARIANCE_FLAGGED";
+            created_at_ms: number;
+        };
+        FinOpsVarianceLine: {
+            id: string;
+            import_id: string;
+            logical_model_slug: string;
+            usage_date_utc: string;
+            gateway_settled_picos: string;
+            vendor_billed_picos: string;
+            variance_is_negative: boolean;
+            variance_picos_mag: string;
+            variance_bps: number;
+            /** @enum {string} */
+            reconciliation_state: "PROVISIONAL" | "INVOICE_RECONCILED" | "INVOICE_VARIANCE_FLAGGED";
+            created_at_ms: number;
         };
         KillSwitchResource: {
             id: string;
@@ -10240,8 +10443,9 @@ export interface operations {
     getUsageChargebackSummary: {
         parameters: {
             query: {
-                group_by: "project" | "env" | "key" | "model" | "capacity_tier";
+                group_by: "project" | "env" | "key" | "model" | "capacity_tier" | "cost_center";
                 from?: string;
+                /** @description Half-open window end (exclusive, TP-IMP-0072 FND-005). */
                 to?: string;
             };
             header?: never;
@@ -10261,15 +10465,33 @@ export interface operations {
                     };
                 };
             };
+            /** @description invalid_time_window (from must be before to) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
         };
     };
     exportUsageChargeback: {
         parameters: {
             query?: {
-                format?: "csv" | "json";
-                group_by?: "project" | "env" | "key" | "model" | "capacity_tier";
+                format?: "csv" | "json" | "focus_1_1_csv" | "focus_1_1_jsonl" | "focus_1_1_parquet";
+                group_by?: "project" | "env" | "key" | "model" | "capacity_tier" | "cost_center";
                 from?: string;
+                /** @description Half-open window end (exclusive). */
                 to?: string;
+                /** @description FOCUS platform fee override in basis points (0..10000); defaults to each settlement's stamped fee. */
+                platform_fee_bps?: number;
+                /** @description FOCUS cost-center filter. */
+                cost_center?: string;
+                /** @description When true, FOCUS rows without a cost_center tag are exported instead of failing 400 missing_cost_center_tag. */
+                allow_missing_cost_center?: boolean;
+                /** @description IANA zone used to derive unstamped billing_period_ref_ms values. */
+                billing_timezone?: string;
             };
             header?: never;
             path?: never;
@@ -10285,6 +10507,365 @@ export interface operations {
                 content: {
                     "text/csv": string;
                     "application/json": components["schemas"]["UsageChargebackRow"][];
+                };
+            };
+            /** @description invalid_time_window or missing_cost_center_tag */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description invalid_platform_fee_bps or invalid_iana_timezone */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description focus_parquet_unavailable */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listUsageRollups: {
+        parameters: {
+            query: {
+                from: string;
+                to: string;
+                billing_timezone?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Hourly rollup rows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["FinOpsRollupRow"][];
+                    };
+                };
+            };
+            /** @description invalid_time_window */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description invalid_iana_timezone */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    aggregateUsageRollups: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: date-time */
+                    from: string;
+                    /** Format: date-time */
+                    to: string;
+                    /** @default UTC */
+                    billing_timezone?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Aggregation result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        buckets: number;
+                        periods_minted: number;
+                        billing_timezone: string;
+                        from_ms: number;
+                        to_ms: number;
+                    };
+                };
+            };
+            /** @description invalid_time_window */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description invalid_iana_timezone */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listPeriodSeals: {
+        parameters: {
+            query?: {
+                ledger_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Period seals */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["FinOpsPeriodSeal"][];
+                    };
+                };
+            };
+        };
+    };
+    generatePeriodSeal: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    ledger_id: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Created period seal */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FinOpsPeriodSeal"];
+                };
+            };
+            /** @description resource_not_found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description pending_final_settlements, unreviewed_unreconciled_spend, or period_seal_immutable */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description signing_unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    verifyPeriodSeal: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    seal_id?: string;
+                    receipt_jcs_json?: string;
+                    ed25519_sig_b64?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Verification result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        valid: boolean;
+                        seal_id?: string;
+                        ed25519_key_id: string;
+                    };
+                };
+            };
+            /** @description invalid_request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description resource_not_found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description invalid_signature or merkle_root_mismatch (stored-seal recompute divergence, SA-M2) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    reconcileVendorInvoice: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    vendor_kind: string;
+                    invoice_period_start_ms: number;
+                    invoice_period_end_ms: number;
+                    /** @enum {string} */
+                    maturity_window: "PROVISIONAL_24H" | "FINAL_MATURE";
+                    source_csv: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Created invoice import */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FinOpsInvoiceImport"];
+                };
+            };
+            /** @description malformed_invoice_file or invalid_request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description invoice_import_conflict (identical source under a different vendor kind or period) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listInvoiceVariances: {
+        parameters: {
+            query?: {
+                import_id?: string;
+                state?: "PROVISIONAL" | "INVOICE_RECONCILED" | "INVOICE_VARIANCE_FLAGGED";
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Variance lines */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["FinOpsVarianceLine"][];
+                    };
+                };
+            };
+            /** @description permission_error (organization-scoped binding required) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
                 };
             };
         };

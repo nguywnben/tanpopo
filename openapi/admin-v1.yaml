@@ -1927,6 +1927,83 @@ components:
         estimated_request_count: { type: integer, minimum: 0 }
         unmetered_request_count: { type: integer }
 
+    FinOpsRollupRow:
+      type: object
+      required: [project_id, env_id, virtual_key_id, logical_model_slug, bucket_start_ms, billing_period_ref_ms, request_count, exact_micro_usd, exact_picos, estimated_micro_usd, estimated_picos, unreconciled_micro_usd, unreconciled_picos, total_cost_picos, unmetered_request_count, input_tokens_sum, output_tokens_sum]
+      properties:
+        project_id: { type: string }
+        env_id: { type: string }
+        virtual_key_id: { type: string }
+        logical_model_slug: { type: string }
+        bucket_start_ms: { type: integer }
+        billing_period_ref_ms: { type: integer }
+        request_count: { type: integer }
+        exact_micro_usd: { type: integer }
+        exact_picos: { type: string }
+        estimated_micro_usd: { type: integer }
+        estimated_picos: { type: string }
+        unreconciled_micro_usd: { type: integer }
+        unreconciled_picos: { type: string }
+        total_cost_picos: { type: string }
+        unmetered_request_count: { type: integer }
+        input_tokens_sum: { type: integer }
+        output_tokens_sum: { type: integer }
+
+    FinOpsPeriodSeal:
+      type: object
+      required: [id, ledger_id, period_start_ms, period_end_ms, billing_timezone, settled_actual_picos, settled_estimated_picos, settled_unreconciled_picos, total_cost_picos, settlement_row_count, state, receipt_jcs_json, receipt_jcs_sha256, ed25519_key_id, ed25519_sig_b64, sealed_by_principal_id, sealed_at_ms]
+      properties:
+        id: { type: string }
+        ledger_id: { type: string }
+        period_start_ms: { type: integer }
+        period_end_ms: { type: integer }
+        billing_timezone: { type: string }
+        settled_actual_picos: { type: string }
+        settled_estimated_picos: { type: string }
+        settled_unreconciled_picos: { type: string }
+        total_cost_picos: { type: string }
+        settlement_row_count: { type: integer }
+        state: { type: string, enum: [PERIOD_SEALED_GATEWAY_METERED] }
+        receipt_jcs_json: { type: string }
+        receipt_jcs_sha256: { type: string }
+        ed25519_key_id: { type: string }
+        ed25519_sig_b64: { type: string }
+        sealed_by_principal_id: { type: string }
+        sealed_at_ms: { type: integer }
+
+    FinOpsInvoiceImport:
+      type: object
+      required: [id, vendor_kind, invoice_period_start_ms, invoice_period_end_ms, maturity_window, source_sha256, vendor_total_picos, gateway_total_picos, variance_line_count, flagged_line_count, state, created_at_ms]
+      properties:
+        id: { type: string }
+        vendor_kind: { type: string }
+        invoice_period_start_ms: { type: integer }
+        invoice_period_end_ms: { type: integer }
+        maturity_window: { type: string, enum: [PROVISIONAL_24H, FINAL_MATURE] }
+        source_sha256: { type: string }
+        vendor_total_picos: { type: string }
+        gateway_total_picos: { type: string }
+        variance_line_count: { type: integer }
+        flagged_line_count: { type: integer }
+        state: { type: string, enum: [PROVISIONAL, INVOICE_RECONCILED, INVOICE_VARIANCE_FLAGGED] }
+        created_at_ms: { type: integer }
+
+    FinOpsVarianceLine:
+      type: object
+      required: [id, import_id, logical_model_slug, usage_date_utc, gateway_settled_picos, vendor_billed_picos, variance_is_negative, variance_picos_mag, variance_bps, reconciliation_state, created_at_ms]
+      properties:
+        id: { type: string }
+        import_id: { type: string }
+        logical_model_slug: { type: string }
+        usage_date_utc: { type: string }
+        gateway_settled_picos: { type: string }
+        vendor_billed_picos: { type: string }
+        variance_is_negative: { type: boolean }
+        variance_picos_mag: { type: string }
+        variance_bps: { type: integer }
+        reconciliation_state: { type: string, enum: [PROVISIONAL, INVOICE_RECONCILED, INVOICE_VARIANCE_FLAGGED] }
+        created_at_ms: { type: integer }
+
     KillSwitchResource:
       type: object
       required: [id, level, target_id, active, abort_active_streams, reason, triggered_by_principal_id, version, triggered_at_ms]
@@ -6519,7 +6596,7 @@ paths:
         - name: group_by
           in: query
           required: true
-          schema: { type: string, enum: [project, env, key, model, capacity_tier] }
+          schema: { type: string, enum: [project, env, key, model, capacity_tier, cost_center] }
         - name: from
           in: query
           required: false
@@ -6527,6 +6604,7 @@ paths:
         - name: to
           in: query
           required: false
+          description: Half-open window end (exclusive, TP-IMP-0072 FND-005).
           schema: { type: string, format: date-time }
       responses:
         "200":
@@ -6538,21 +6616,27 @@ paths:
                 required: [data]
                 properties:
                   data: { type: array, items: { $ref: "#/components/schemas/UsageChargebackRow" } }
+        "400":
+          description: invalid_time_window (from must be before to)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
 
   /admin/v1/usage/export:
     get:
       tags: [TracesAndFinOps]
       operationId: exportUsageChargeback
-      summary: Export CSV or JSON chargeback report (CSV cells formula-injection sanitized) (SCR-12)
+      summary: Export CSV/JSON chargeback or FOCUS 1.1 report (TP-IMP-0072, FEAT-041; CSV cells formula-injection sanitized)
+      description: FOCUS 1.1 formats (focus_1_1_csv, focus_1_1_jsonl) are leaf-only, keyed by virtual_key_id, and satisfy provider_cost + platform_fee == total_billed in picos. focus_1_1_parquet has no encoder in this build and returns 501 focus_parquet_unavailable.
       parameters:
         - name: format
           in: query
           required: false
-          schema: { type: string, enum: [csv, json], default: csv }
+          schema: { type: string, enum: [csv, json, focus_1_1_csv, focus_1_1_jsonl, focus_1_1_parquet], default: csv }
         - name: group_by
           in: query
           required: false
-          schema: { type: string, enum: [project, env, key, model, capacity_tier], default: project }
+          schema: { type: string, enum: [project, env, key, model, capacity_tier, cost_center], default: project }
         - name: from
           in: query
           required: false
@@ -6560,7 +6644,28 @@ paths:
         - name: to
           in: query
           required: false
+          description: Half-open window end (exclusive).
           schema: { type: string, format: date-time }
+        - name: platform_fee_bps
+          in: query
+          required: false
+          description: FOCUS platform fee override in basis points (0..10000); defaults to each settlement's stamped fee.
+          schema: { type: integer, minimum: 0, maximum: 10000 }
+        - name: cost_center
+          in: query
+          required: false
+          description: FOCUS cost-center filter.
+          schema: { type: string }
+        - name: allow_missing_cost_center
+          in: query
+          required: false
+          description: When true, FOCUS rows without a cost_center tag are exported instead of failing 400 missing_cost_center_tag.
+          schema: { type: boolean, default: false }
+        - name: billing_timezone
+          in: query
+          required: false
+          description: IANA zone used to derive unstamped billing_period_ref_ms values.
+          schema: { type: string, default: UTC }
       responses:
         "200":
           description: Chargeback export stream
@@ -6571,6 +6676,286 @@ paths:
               schema:
                 type: array
                 items: { $ref: "#/components/schemas/UsageChargebackRow" }
+        "400":
+          description: invalid_time_window or missing_cost_center_tag
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "422":
+          description: invalid_platform_fee_bps or invalid_iana_timezone
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "501":
+          description: focus_parquet_unavailable
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/usage/rollups:
+    get:
+      tags: [TracesAndFinOps]
+      operationId: listUsageRollups
+      summary: Watermarked hourly usage rollups unioned with the live tail (TP-IMP-0072, FEAT-039)
+      description: Half-open [from,to) union of folded usage_rollups_hourly buckets and post-watermark settlements; zero pico drift. billing_period_ref_ms shows the reservation-stamped attribution (cross-midnight pinning).
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          required: true
+          schema: { type: string, format: date-time }
+        - name: billing_timezone
+          in: query
+          required: false
+          schema: { type: string, default: UTC }
+      responses:
+        "200":
+          description: Hourly rollup rows
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/FinOpsRollupRow" } }
+        "400":
+          description: invalid_time_window
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "422":
+          description: invalid_iana_timezone
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/usage/rollups:aggregate:
+    post:
+      tags: [TracesAndFinOps]
+      operationId: aggregateUsageRollups
+      summary: Fold settlements into hourly rollups and pre-mint next-period ledgers (TP-IMP-0072, FEAT-039)
+      parameters:
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [from, to]
+              properties:
+                from: { type: string, format: date-time }
+                to: { type: string, format: date-time }
+                billing_timezone: { type: string, default: UTC }
+      responses:
+        "200":
+          description: Aggregation result
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [buckets, periods_minted, billing_timezone, from_ms, to_ms]
+                properties:
+                  buckets: { type: integer }
+                  periods_minted: { type: integer }
+                  billing_timezone: { type: string }
+                  from_ms: { type: integer }
+                  to_ms: { type: integer }
+        "400":
+          description: invalid_time_window
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "422":
+          description: invalid_iana_timezone
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/usage/receipts:
+    get:
+      tags: [TracesAndFinOps]
+      operationId: listPeriodSeals
+      summary: List signed FinOps period seals (TP-IMP-0072, FEAT-042)
+      parameters:
+        - name: ledger_id
+          in: query
+          required: false
+          schema: { type: string }
+      responses:
+        "200":
+          description: Period seals
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/FinOpsPeriodSeal" } }
+
+  /admin/v1/usage/receipts:generate:
+    post:
+      tags: [TracesAndFinOps]
+      operationId: generatePeriodSeal
+      summary: Seal one billing period with an Ed25519-signed JCS receipt (TP-IMP-0072, FEAT-042)
+      description: Fails 409 pending_final_settlements while active holds/escrows carry the period, 409 unreviewed_unreconciled_spend while unreconciled settlements remain, and 409 period_seal_immutable when already sealed.
+      parameters:
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ledger_id]
+              properties:
+                ledger_id: { type: string }
+      responses:
+        "201":
+          description: Created period seal
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FinOpsPeriodSeal" }
+        "404":
+          description: resource_not_found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "409":
+          description: pending_final_settlements, unreviewed_unreconciled_spend, or period_seal_immutable
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "503":
+          description: signing_unavailable
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/usage/receipts:verify:
+    post:
+      tags: [TracesAndFinOps]
+      operationId: verifyPeriodSeal
+      summary: Verify a period seal signature (TP-IMP-0072, FEAT-042)
+      description: Verifies by stored seal_id or by detached receipt_jcs_json + ed25519_sig_b64 against the configured witness public key. Tampering fails 422 invalid_signature.
+      parameters:
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                seal_id: { type: string }
+                receipt_jcs_json: { type: string }
+                ed25519_sig_b64: { type: string }
+      responses:
+        "200":
+          description: Verification result
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [valid, ed25519_key_id]
+                properties:
+                  valid: { type: boolean }
+                  seal_id: { type: string }
+                  ed25519_key_id: { type: string }
+        "400":
+          description: invalid_request
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "404":
+          description: resource_not_found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "422":
+          description: invalid_signature or merkle_root_mismatch (stored-seal recompute divergence, SA-M2)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/usage/reconcile:
+    post:
+      tags: [TracesAndFinOps]
+      operationId: reconcileVendorInvoice
+      summary: Import an offline vendor invoice and compute variance (TP-IMP-0072, FEAT-043)
+      description: Offline CSV profile logical_model_slug,usage_date_utc,vendor_billed_picos|vendor_billed_micros. Gateway settlements are never mutated; signed Int128Pico variance lines use provisional (T+24h) and final windows.
+      parameters:
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [vendor_kind, invoice_period_start_ms, invoice_period_end_ms, maturity_window, source_csv]
+              properties:
+                vendor_kind: { type: string }
+                invoice_period_start_ms: { type: integer }
+                invoice_period_end_ms: { type: integer }
+                maturity_window: { type: string, enum: [PROVISIONAL_24H, FINAL_MATURE] }
+                source_csv: { type: string }
+      responses:
+        "201":
+          description: Created invoice import
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FinOpsInvoiceImport" }
+        "400":
+          description: malformed_invoice_file or invalid_request
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "409":
+          description: invoice_import_conflict (identical source under a different vendor kind or period)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/usage/variances:
+    get:
+      tags: [TracesAndFinOps]
+      operationId: listInvoiceVariances
+      summary: List invoice variance lines (TP-IMP-0072, FEAT-043)
+      parameters:
+        - name: import_id
+          in: query
+          required: false
+          schema: { type: string }
+        - name: state
+          in: query
+          required: false
+          schema: { type: string, enum: [PROVISIONAL, INVOICE_RECONCILED, INVOICE_VARIANCE_FLAGGED] }
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, default: 100, maximum: 500 }
+        - name: offset
+          in: query
+          required: false
+          schema: { type: integer, minimum: 0, default: 0 }
+      responses:
+        "200":
+          description: Variance lines
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/FinOpsVarianceLine" } }
+        "403":
+          description: permission_error (organization-scoped binding required)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
 
   /admin/v1/webhooks:
     get:

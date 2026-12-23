@@ -1,8 +1,156 @@
 {
   "schema": "tanpopo/teep05-unit-reviews-v1",
   "unit_id": "TP-IMP-0072",
-  "transitions": [],
-  "reviews": [],
-  "findings": [],
+  "transitions": [
+    {
+      "unit_id": "TP-IMP-0072",
+      "from_state": "AUTHORIZED_BLOCKED_ON_DEPS",
+      "to_state": "READY_FOR_EXECUTION",
+      "commit_sha": "7037c75e4866cd47ab788b7f22231e070e4b1ba3"
+    },
+    {
+      "unit_id": "TP-IMP-0072",
+      "from_state": "READY_FOR_EXECUTION",
+      "to_state": "IMPLEMENTATION_IN_PROGRESS",
+      "commit_sha": "7037c75e4866cd47ab788b7f22231e070e4b1ba3"
+    },
+    {
+      "unit_id": "TP-IMP-0072",
+      "from_state": "IMPLEMENTATION_IN_PROGRESS",
+      "to_state": "IMPLEMENTATION_COMPLETED",
+      "commit_sha": "e2ecc1e26e893f1645cd69b6e4eecdcc4321b96a"
+    },
+    {
+      "unit_id": "TP-IMP-0072",
+      "from_state": "IMPLEMENTATION_COMPLETED",
+      "to_state": "VERIFICATION_PENDING",
+      "commit_sha": "e2ecc1e26e893f1645cd69b6e4eecdcc4321b96a"
+    },
+    {
+      "unit_id": "TP-IMP-0072",
+      "from_state": "VERIFICATION_PENDING",
+      "to_state": "INDEPENDENT_REVIEW_PENDING",
+      "commit_sha": "e2ecc1e26e893f1645cd69b6e4eecdcc4321b96a"
+    },
+    {
+      "unit_id": "TP-IMP-0072",
+      "from_state": "INDEPENDENT_REVIEW_PENDING",
+      "to_state": "TECHNICALLY_ACCEPTED_DELEGATED",
+      "commit_sha": "e2ecc1e26e893f1645cd69b6e4eecdcc4321b96a"
+    }
+  ],
+  "reviews": [
+    {
+      "review_id": "REV-TP-IMP-0072-CR",
+      "unit_id": "TP-IMP-0072",
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "verdict": "APPROVE",
+      "reviewed_sha": "e2ecc1e26e893f1645cd69b6e4eecdcc4321b96a",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-110",
+      "multica_comment_id": "01a2a461-1f14-7b80-a083-0a13e2ad9cdc",
+      "verdict_sha256": "97fdfd56bfd4319cde809274065060028c750d4ad86bb59318fd64f5dbb81984",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TP-IMP-0072-SA",
+      "unit_id": "TP-IMP-0072",
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "verdict": "APPROVE",
+      "reviewed_sha": "e2ecc1e26e893f1645cd69b6e4eecdcc4321b96a",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-110",
+      "multica_comment_id": "01a2a461-0686-7104-87f3-b9ea80f26a90",
+      "verdict_sha256": "9a160c8d41971fa16cfa7d3af6090472afb30318e0e7d491e24fe46b586dfd59",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    }
+  ],
+  "findings": [
+    {
+      "finding_id": "TPIMP0072-RES-FOCUS-PARQUET",
+      "unit_id": "TP-IMP-0072",
+      "severity": "LOW",
+      "status": "DISPOSITIONED_ACCEPTED",
+      "found_at_sha": "e2ecc1e26e893f1645cd69b6e4eecdcc4321b96a",
+      "summary": "BR-041-03 Parquet leg not verified: FOCUS 1.1 export ships CSV/JSONL carrying the full AC-041-01 substance (distinct virtual-key rows, provider+fee==total in picos); Parquet requests fail honestly 501 focus_parquet_unavailable with no mislabeled bytes under the no-new-dependency boundary. AC-041-01 frozen vector text names distinct-rows + pico identity (proven by CSV/JSONL); the deterministic Parquet text sits in BR-041-03 / the endpoint format enum (CSV/JSONL/Parquet) per QA citation correction on 01a2a37e. Owner: downstream FinOps export follow-up slice.",
+      "disposition_comment_id": "01a2a466-a9e5-7e48-938a-0965723e03b5"
+    },
+    {
+      "finding_id": "TPIMP0072-RES-DEDUP-ALERT",
+      "unit_id": "TP-IMP-0072",
+      "severity": "LOW",
+      "status": "DISPOSITIONED_ACCEPTED",
+      "found_at_sha": "e2ecc1e26e893f1645cd69b6e4eecdcc4321b96a",
+      "summary": "AC-043-01 deduplicated alert firing not implemented: variance flagging ships as INVOICE_VARIANCE_FLAGGED lines and counts, but alert dispatch/deduplication lives outside this slice owned paths. Owner: alerts follow-up slice.",
+      "disposition_comment_id": "01a2a466-a9e5-7e48-938a-0965723e03b5"
+    },
+    {
+      "finding_id": "TPIMP0072-RES-PREDISPATCH-COSTCENTER",
+      "unit_id": "TP-IMP-0072",
+      "severity": "LOW",
+      "status": "DISPOSITIONED_ACCEPTED",
+      "found_at_sha": "e2ecc1e26e893f1645cd69b6e4eecdcc4321b96a",
+      "summary": "AC-041-03 pre-dispatch require_cost_center_in_prod gating not implemented in data-plane dispatch (outside owned paths); export-time missing_cost_center_tag rejection (400) ships and is tested. Owner: data-plane dispatch follow-up slice.",
+      "disposition_comment_id": "01a2a466-a9e5-7e48-938a-0965723e03b5"
+    },
+    {
+      "finding_id": "TPIMP0072-RES-T48-REVAL",
+      "unit_id": "TP-IMP-0072",
+      "severity": "LOW",
+      "status": "DISPOSITIONED_ACCEPTED",
+      "found_at_sha": "e2ecc1e26e893f1645cd69b6e4eecdcc4321b96a",
+      "summary": "AC-043-02 automatic T+48h re-evaluation not implemented (no scheduler surface in owned paths); PROVISIONAL/FINAL_MATURE semantics ship and manual FINAL_MATURE re-import re-evaluates. Owner: scheduler/worker follow-up slice.",
+      "disposition_comment_id": "01a2a466-a9e5-7e48-938a-0965723e03b5"
+    },
+    {
+      "finding_id": "TPIMP0072-RES-FOCUS-ACCURACY-SPLIT",
+      "unit_id": "TP-IMP-0072",
+      "severity": "LOW",
+      "status": "DISPOSITIONED_ACCEPTED",
+      "found_at_sha": "e2ecc1e26e893f1645cd69b6e4eecdcc4321b96a",
+      "summary": "AC-041-01 four cost states are not split inside FOCUS rows: rows carry provider_cost + platform_fee == total_billed in picos grouped by effective fee bps, without an accuracy dimension. Owner: downstream FinOps export follow-up slice.",
+      "disposition_comment_id": "01a2a466-a9e5-7e48-938a-0965723e03b5"
+    },
+    {
+      "finding_id": "TPIMP0072-RES-FINOPS-AUDIT",
+      "unit_id": "TP-IMP-0072",
+      "severity": "LOW",
+      "status": "DISPOSITIONED_ACCEPTED",
+      "found_at_sha": "e2ecc1e26e893f1645cd69b6e4eecdcc4321b96a",
+      "summary": "No audit/changelog entries appended for period-seal generation, invoice import, or rollup aggregate in this slice (budget mutations already audit via appendBudgetAudit); financial-action audit appends deferred. Owner: downstream FinOps hardening follow-up slice.",
+      "disposition_comment_id": "01a2a466-a9e5-7e48-938a-0965723e03b5"
+    },
+    {
+      "finding_id": "TPIMP0072-RES-VITEST-PARALLEL-FLAKE",
+      "unit_id": "TP-IMP-0072",
+      "severity": "LOW",
+      "status": "DISPOSITIONED_ACCEPTED",
+      "found_at_sha": "e2ecc1e26e893f1645cd69b6e4eecdcc4321b96a",
+      "summary": "Console vitest parallel-load timeout (round4 DEF-053 ModelsPage) observed once in the full-suite run (111/112) on this slice; the same test file passes standalone 9/9. Pre-existing parallel-load flake class (TPIMP0071-RES-VITEST-FLAKE analogue). Owner: console test-infra follow-up.",
+      "disposition_comment_id": "01a2a466-a9e5-7e48-938a-0965723e03b5"
+    },
+    {
+      "finding_id": "TPIMP0072-RES-WINDOWS-JOB-FLAKE",
+      "unit_id": "TP-IMP-0072",
+      "severity": "LOW",
+      "status": "DISPOSITIONED_ACCEPTED",
+      "found_at_sha": "e2ecc1e26e893f1645cd69b6e4eecdcc4321b96a",
+      "summary": "Stage 1 windows-2022 CI leg intermittent: base develop runs 51327342421 (TestHedgingFirstTokenWinnerNoInterleave) and 51260571879 failed while 51327327225 passed; this slice 18d09241 run 51363700254 failed only TestCheckDriftRepositorySyncAndQuickstart (quickstart bootstrap POST client timeout awaiting headers; local check_drift PASS cli_cmds=58). One failed-job rerun ladder per Tech Lead 01a2a393/01a2a3b8. Owner: CI test-infra follow-up.",
+      "disposition_comment_id": "01a2a466-a9e5-7e48-938a-0965723e03b5"
+    },
+    {
+      "finding_id": "TPIMP0072-RES-WATERMARK-LEGACY-ROLE",
+      "unit_id": "TP-IMP-0072",
+      "severity": "LOW",
+      "status": "DISPOSITIONED_ACCEPTED",
+      "found_at_sha": "e2ecc1e26e893f1645cd69b6e4eecdcc4321b96a",
+      "summary": "Legacy tanpopo_app watermark maintenance: markAsMigrated/advanceWatermark exec as tanpopo_app (legacy role in no audience, no grant on rollup_watermarks) fails 42501 on PostgreSQL in Stage 2 — e2ecc1e2 gates maintenance to a migration-capable role per-org (recovery A, TL ruling 01a2a45a-5839) so prereq maintenance silently skips under legacy connections while strict reads still fail closed; a future migration must route maintenance through the migration owner connection or widen the grant (residual until Stage 2 PG16 proves the gate on ec-qualification). Owner: post-merge follow-up slice.",
+      "disposition_comment_id": "01a2a466-a9e5-7e48-938a-0965723e03b5"
+    }
+  ],
   "wave_gate": null
 }

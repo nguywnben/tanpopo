@@ -306,5 +306,9 @@
   "cli.bundle.import.summary": "{{count}} artefak bundel air-gap diimpor ke {{dest}}",
   "cli.serve.flag.metrics_listen": "Alamat HTTP internal untuk Prometheus /metrics (default 127.0.0.1:9090)",
   "cli.serve.flag.otlp_endpoint": "Titik akhir HTTP OTLP untuk jejak, metrik, dan log",
-  "cli.serve.flag.otlp_allow_private_ip": "Izinkan pengiriman OTLP ke IP kolektor privat atau loopback"
+  "cli.serve.flag.otlp_allow_private_ip": "Izinkan pengiriman OTLP ke IP kolektor privat atau loopback",
+  "cli.finops.short": "Verifikasi offline FinOps",
+  "cli.finops.verify.short": "Verifikasi tanda terima periode FinOps tertanda tangan secara offline",
+  "cli.finops.verify.pubkey": "File PEM kunci publik Ed25519 (subkunci penandatanganan)",
+  "cli.finops.verify.sig": "File tanda tangan (base64) untuk tanda terima JCS mentah"
 }

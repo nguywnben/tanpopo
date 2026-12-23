@@ -46,7 +46,7 @@ export const navigationGroups: NavigationGroup[] = [
     routes: [
       {path: '/overview', label: 'Overview', labelKey: 'nav.route.overview', roles: everyRole, icon: 'overview', enabled: true},
       {path: '/observability/traces', aliases: ['/traces'], label: 'Traces', labelKey: 'nav.route.traces', roles: traceRoles, icon: 'traces', enabled: true},
-      {path: '/finops/budgets', aliases: ['/finops/chargeback', '/finops/leases', '/budgets', '/usage'], label: 'FinOps', labelKey: 'nav.route.finops', roles: everyRole, icon: 'finops', enabled: true},
+      {path: '/finops/budgets', aliases: ['/finops/chargeback', '/finops/leases', '/finops/rollups', '/finops/seals', '/budgets', '/usage'], label: 'FinOps', labelKey: 'nav.route.finops', roles: everyRole, icon: 'finops', enabled: true},
     ],
   },
   {

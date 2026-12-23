@@ -306,5 +306,9 @@
   "cli.bundle.import.summary": "{{count}} 件のアーティファクトを {{dest}} にインポートしました",
   "cli.serve.flag.metrics_listen": "Prometheus /metrics 用の内部 HTTP リッスンアドレス (既定値 127.0.0.1:9090)",
   "cli.serve.flag.otlp_endpoint": "トレース・メトリクス・ログ向けの OTLP HTTP エンドポイント",
-  "cli.serve.flag.otlp_allow_private_ip": "プライベートまたはループバック IP の OTLP コレクターへの送信を許可"
+  "cli.serve.flag.otlp_allow_private_ip": "プライベートまたはループバック IP の OTLP コレクターへの送信を許可",
+  "cli.finops.short": "FinOps オフライン検証",
+  "cli.finops.verify.short": "署名済み FinOps 期間レシートをオフラインで検証",
+  "cli.finops.verify.pubkey": "Ed25519 公開鍵 PEM ファイル（シール署名サブキー）",
+  "cli.finops.verify.sig": "生 JCS レシート用の署名 (base64) ファイル"
 }

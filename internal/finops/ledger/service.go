@@ -23,6 +23,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/nguywnben/tanpopo/internal/finops/pricing"
+	"github.com/nguywnben/tanpopo/internal/pkg/fixedpoint"
 	"github.com/nguywnben/tanpopo/internal/pkg/idgen"
 	storageport "github.com/nguywnben/tanpopo/internal/storage/port"
 )
@@ -197,8 +198,12 @@ type Reservation struct {
 	HoldMicros       int64
 	LeaseExpiresAtMs int64
 	LedgerIDs        []string
-	CreatedAtMs      int64
-	UpdatedAtMs      int64
+	// BillingPeriodRefMs is the Phase-1 reservation stamp: the
+	// period_start_ms of the chosen active ledger (TP-IMP-0072,
+	// FND-005). Cross-midnight streams settle into this period.
+	BillingPeriodRefMs int64
+	CreatedAtMs        int64
+	UpdatedAtMs        int64
 }
 
 // SettleRequest specifies Phase 2 settlement inputs.
@@ -214,6 +219,14 @@ type SettleRequest struct {
 	LogicalModelSlug string
 	Rate             pricing.RateCard
 	Usage            pricing.UsageInput
+	// CostCenter, PlatformFeeBps, IsLeafExecution, OrgUnitID persist the
+	// chargeback attribution dimensions on the settlement row
+	// (TP-IMP-0072, FEAT-041). Zero values preserve legacy behaviour:
+	// no cost center, no platform fee, leaf execution.
+	CostCenter      string
+	PlatformFeeBps  int64
+	IsLeafExecution *bool
+	OrgUnitID       string
 }
 
 // SettlementResult reports the immutable settlement record and whether the call was an idempotent no-op.
@@ -231,6 +244,10 @@ type SettlementResult struct {
 	ReasoningTokens  int64
 	UnmeteredFlagged bool
 	AlreadySettled   bool
+	// BillingPeriodRefMs is the effective attribution: the reservation
+	// stamp when settled from a reservation, else the active ledger's
+	// period start at settle time, else 0 (TP-IMP-0072).
+	BillingPeriodRefMs int64
 }
 
 type dialectTx struct {
@@ -543,13 +560,14 @@ func (s *Service) Reserve(ctx context.Context, req ReserveRequest) (*Reservation
 			}
 		}
 
+		stampRef := billingPeriodStamp(ledgers)
 		if _, iErr := tx.ExecContext(ctx, `
 			INSERT INTO budget_reservations (
 				id, request_id, org_id, project_id, env_id, virtual_key_id,
-				state, hold_micros, lease_expires_at_ms, created_at_ms, updated_at_ms
-			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				state, hold_micros, billing_period_ref_ms, lease_expires_at_ms, created_at_ms, updated_at_ms
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			resID, req.RequestID, req.OrgID, req.ProjectID, req.EnvID, req.VirtualKeyID,
-			StateReservedHold, req.HoldMicros, expiresAt, now, now,
+			StateReservedHold, req.HoldMicros, stampRef, expiresAt, now, now,
 		); iErr != nil {
 			return iErr
 		}
@@ -559,9 +577,9 @@ func (s *Service) Reserve(ctx context.Context, req ReserveRequest) (*Reservation
 			ledgerIDs = make([]string, len(ledgers))
 			for i, l := range ledgers {
 				if _, jErr := tx.ExecContext(ctx, `
-					INSERT INTO budget_reservation_ledgers (org_id, reservation_id, ledger_id, held_micros)
-					VALUES (?, ?, ?, ?)`,
-					req.OrgID, resID, l.ID, req.HoldMicros,
+					INSERT INTO budget_reservation_ledgers (org_id, reservation_id, ledger_id, held_micros, billing_period_ref_ms)
+					VALUES (?, ?, ?, ?, ?)`,
+					req.OrgID, resID, l.ID, req.HoldMicros, l.PeriodStartMs,
 				); jErr != nil {
 					return jErr
 				}
@@ -573,18 +591,19 @@ func (s *Service) Reserve(ctx context.Context, req ReserveRequest) (*Reservation
 		}
 
 		out = &Reservation{
-			ID:               resID,
-			RequestID:        req.RequestID,
-			OrgID:            req.OrgID,
-			ProjectID:        req.ProjectID,
-			EnvID:            req.EnvID,
-			VirtualKeyID:     req.VirtualKeyID,
-			State:            StateReservedHold,
-			HoldMicros:       req.HoldMicros,
-			LeaseExpiresAtMs: expiresAt,
-			LedgerIDs:        ledgerIDs,
-			CreatedAtMs:      now,
-			UpdatedAtMs:      now,
+			ID:                 resID,
+			RequestID:          req.RequestID,
+			OrgID:              req.OrgID,
+			ProjectID:          req.ProjectID,
+			EnvID:              req.EnvID,
+			VirtualKeyID:       req.VirtualKeyID,
+			State:              StateReservedHold,
+			HoldMicros:         req.HoldMicros,
+			LeaseExpiresAtMs:   expiresAt,
+			LedgerIDs:          ledgerIDs,
+			BillingPeriodRefMs: stampRef,
+			CreatedAtMs:        now,
+			UpdatedAtMs:        now,
 		}
 		return nil
 	})
@@ -827,6 +846,9 @@ func (s *Service) Settle(ctx context.Context, req SettleRequest) (*SettlementRes
 	if strings.TrimSpace(req.OrgID) == "" || strings.TrimSpace(req.RequestID) == "" {
 		return nil, ErrInvalidInput
 	}
+	if req.PlatformFeeBps < 0 || req.PlatformFeeBps > 10000 || len(req.CostCenter) > 64 || len(req.OrgUnitID) > 40 {
+		return nil, ErrInvalidInput
+	}
 	plane := strings.ToUpper(strings.TrimSpace(req.Plane))
 	if plane == "" {
 		plane = PlaneProvider
@@ -863,16 +885,17 @@ func (s *Service) Settle(ctx context.Context, req SettleRequest) (*SettlementRes
 		projectID := strings.TrimSpace(req.ProjectID)
 		envID := strings.TrimSpace(req.EnvID)
 		vkeyID := strings.TrimSpace(req.VirtualKeyID)
+		billingRef := int64(0)
 
 		if strings.TrimSpace(req.ReservationID) != "" {
 			var curState string
 			var rProj, rEnv, rKey, rReqID string
 			qErr := tx.QueryRowContext(ctx, `
-				SELECT state, project_id, env_id, virtual_key_id, request_id
+				SELECT state, project_id, env_id, virtual_key_id, request_id, billing_period_ref_ms
 				FROM budget_reservations
 				WHERE org_id = ? AND id = ?`+tx.forUpdateClause(),
 				req.OrgID, req.ReservationID,
-			).Scan(&curState, &rProj, &rEnv, &rKey, &rReqID)
+			).Scan(&curState, &rProj, &rEnv, &rKey, &rReqID, &billingRef)
 			if errors.Is(qErr, sql.ErrNoRows) {
 				return ErrNotFound
 			}
@@ -992,6 +1015,7 @@ func (s *Service) Settle(ctx context.Context, req SettleRequest) (*SettlementRes
 			if lErr != nil {
 				return lErr
 			}
+			billingRef = billingPeriodStamp(ledgers)
 			for _, l := range ledgers {
 				al, aErr := applyLedgerSettlementTx(ctx, tx, req.OrgID, l.ID, 0, breakdown, now, req.RequestID)
 				if aErr != nil {
@@ -1018,17 +1042,53 @@ func (s *Service) Settle(ctx context.Context, req SettleRequest) (*SettlementRes
 			modelPtr = &v
 		}
 		eff := breakdown.EffectiveUsage
+		// Persist pico truth + chargeback attribution (TP-IMP-0072):
+		// total_cost_picos is micros*1e6 exactly (rem 0) at this
+		// precision tier; rollup/reconcile/FOCUS sums consume it.
+		var orgUnitPtr *string
+		if strings.TrimSpace(req.OrgUnitID) != "" {
+			v := strings.TrimSpace(req.OrgUnitID)
+			orgUnitPtr = &v
+		}
+		var costCenterPtr *string
+		if strings.TrimSpace(req.CostCenter) != "" {
+			v := strings.TrimSpace(req.CostCenter)
+			costCenterPtr = &v
+		}
+		leaf := true
+		if req.IsLeafExecution != nil {
+			leaf = *req.IsLeafExecution
+		}
+		var leafArg any
+		if tx.dialect == storageport.DialectPostgres {
+			leafArg = leaf
+		} else if leaf {
+			leafArg = 1
+		} else {
+			leafArg = 0
+		}
+		picosTotal, picoErr := fixedpoint.FromUint64(uint64(breakdown.TotalMicroUSD)).MulU64(fixedpoint.PicosPerMicro)
+		if picoErr != nil {
+			return picoErr
+		}
+		picosStr, picoFmtErr := picosTotal.FormatZeroPadded38()
+		if picoFmtErr != nil {
+			return picoFmtErr
+		}
 		if _, iErr := tx.ExecContext(ctx, `
 			INSERT INTO usage_settlements (
-				id, settled_at_ms, request_id, reservation_id, org_id, project_id, env_id, virtual_key_id,
+				id, settled_at_ms, billing_period_ref_ms, request_id, reservation_id, org_id, org_unit_id,
+				project_id, env_id, virtual_key_id, cost_center, is_leaf_execution,
 				plane, deployment_id, logical_model_slug, billing_mode, usage_accuracy,
 				input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens,
-				media_usage_json, applied_pricing_snapshot_json, total_cost_micros
-			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			setID, now, req.RequestID, resIDPtr, req.OrgID, projectID, envID, vkeyID,
-			plane, deplPtr, modelPtr, billingMode, breakdown.Accuracy,
+				platform_fee_bps, media_usage_json, applied_pricing_snapshot_json,
+				total_cost_picos, total_cost_micros, total_cost_pico_rem
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			setID, now, billingRef, req.RequestID, resIDPtr, req.OrgID, orgUnitPtr, projectID, envID, vkeyID,
+			costCenterPtr, leafArg, plane, deplPtr, modelPtr, billingMode, breakdown.Accuracy,
 			eff.InputTokens, eff.OutputTokens, eff.CacheReadTokens, eff.CacheWriteTokens, eff.ReasoningTokens,
-			eff.Media.ToJSON(), req.Rate.SnapshotJSON(), breakdown.TotalMicroUSD,
+			req.PlatformFeeBps, eff.Media.ToJSON(), req.Rate.SnapshotJSON(),
+			picosStr, breakdown.TotalMicroUSD, int64(0),
 		); iErr != nil {
 			return iErr
 		}
@@ -1058,19 +1118,20 @@ func (s *Service) Settle(ctx context.Context, req SettleRequest) (*SettlementRes
 		}
 
 		out = &SettlementResult{
-			SettlementID:     setID,
-			ReservationID:    req.ReservationID,
-			RequestID:        req.RequestID,
-			SettledAtMs:      now,
-			Accuracy:         breakdown.Accuracy,
-			TotalCostMicros:  breakdown.TotalMicroUSD,
-			InputTokens:      eff.InputTokens,
-			OutputTokens:     eff.OutputTokens,
-			CacheReadTokens:  eff.CacheReadTokens,
-			CacheWriteTokens: eff.CacheWriteTokens,
-			ReasoningTokens:  eff.ReasoningTokens,
-			UnmeteredFlagged: breakdown.UnmeteredFlagged,
-			AlreadySettled:   false,
+			SettlementID:       setID,
+			ReservationID:      req.ReservationID,
+			RequestID:          req.RequestID,
+			SettledAtMs:        now,
+			Accuracy:           breakdown.Accuracy,
+			TotalCostMicros:    breakdown.TotalMicroUSD,
+			InputTokens:        eff.InputTokens,
+			OutputTokens:       eff.OutputTokens,
+			CacheReadTokens:    eff.CacheReadTokens,
+			CacheWriteTokens:   eff.CacheWriteTokens,
+			ReasoningTokens:    eff.ReasoningTokens,
+			UnmeteredFlagged:   breakdown.UnmeteredFlagged,
+			AlreadySettled:     false,
+			BillingPeriodRefMs: billingRef,
 		}
 		return nil
 	})
@@ -1198,6 +1259,33 @@ func reservationStateForAccuracy(accuracy string) (string, error) {
 	default:
 		return "", ErrInvalidInput
 	}
+}
+
+// billingPeriodStamp picks the reservation billing-period stamp from
+// the active ledgers: the narrowest scope wins (VIRTUAL_KEY > ENV >
+// PROJECT > ORG), ties break on earliest period start then ledger id.
+// Returns 0 when no ledger is active.
+func billingPeriodStamp(ledgers []BudgetLedger) int64 {
+	best := int64(0)
+	bestRank := -1
+	bestID := ""
+	for _, l := range ledgers {
+		rank := 0
+		switch l.ScopeType {
+		case ScopeOrg:
+			rank = 1
+		case ScopeProject:
+			rank = 2
+		case ScopeEnv:
+			rank = 3
+		case ScopeVirtualKey:
+			rank = 4
+		}
+		if rank > bestRank || (rank == bestRank && (l.PeriodStartMs < best || (l.PeriodStartMs == best && l.ID < bestID))) {
+			best, bestRank, bestID = l.PeriodStartMs, rank, l.ID
+		}
+	}
+	return best
 }
 
 func computeCarryover(totalSettled, hardLimit int64) int64 {
@@ -1338,13 +1426,13 @@ func scanReservationByIDTx(ctx context.Context, tx *dialectTx, orgID, reservatio
 	var r Reservation
 	err := tx.QueryRowContext(ctx, `
 		SELECT id, request_id, org_id, project_id, env_id, virtual_key_id,
-		       state, hold_micros, lease_expires_at_ms, created_at_ms, updated_at_ms
+		       state, hold_micros, billing_period_ref_ms, lease_expires_at_ms, created_at_ms, updated_at_ms
 		FROM budget_reservations
 		WHERE org_id = ? AND id = ?`+tx.forUpdateClause(),
 		orgID, reservationID,
 	).Scan(
 		&r.ID, &r.RequestID, &r.OrgID, &r.ProjectID, &r.EnvID, &r.VirtualKeyID,
-		&r.State, &r.HoldMicros, &r.LeaseExpiresAtMs, &r.CreatedAtMs, &r.UpdatedAtMs,
+		&r.State, &r.HoldMicros, &r.BillingPeriodRefMs, &r.LeaseExpiresAtMs, &r.CreatedAtMs, &r.UpdatedAtMs,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
@@ -1527,7 +1615,7 @@ func findSettlementByReservationTx(ctx context.Context, tx *dialectTx, orgID, re
 	var res SettlementResult
 	var resID sql.NullString
 	err := tx.QueryRowContext(ctx, `
-		SELECT id, reservation_id, request_id, settled_at_ms, usage_accuracy, total_cost_micros,
+		SELECT id, reservation_id, request_id, settled_at_ms, billing_period_ref_ms, usage_accuracy, total_cost_micros,
 		       input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens
 		FROM usage_settlements
 		WHERE org_id = ? AND reservation_id = ?
@@ -1535,7 +1623,7 @@ func findSettlementByReservationTx(ctx context.Context, tx *dialectTx, orgID, re
 		LIMIT 1`,
 		orgID, reservationID,
 	).Scan(
-		&res.SettlementID, &resID, &res.RequestID, &res.SettledAtMs, &res.Accuracy, &res.TotalCostMicros,
+		&res.SettlementID, &resID, &res.RequestID, &res.SettledAtMs, &res.BillingPeriodRefMs, &res.Accuracy, &res.TotalCostMicros,
 		&res.InputTokens, &res.OutputTokens, &res.CacheReadTokens, &res.CacheWriteTokens, &res.ReasoningTokens,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -1553,7 +1641,7 @@ func findSettlementByRequestIDTx(ctx context.Context, tx *dialectTx, orgID, requ
 	var res SettlementResult
 	var resID sql.NullString
 	err := tx.QueryRowContext(ctx, `
-		SELECT id, reservation_id, request_id, settled_at_ms, usage_accuracy, total_cost_micros,
+		SELECT id, reservation_id, request_id, settled_at_ms, billing_period_ref_ms, usage_accuracy, total_cost_micros,
 		       input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, reasoning_tokens
 		FROM usage_settlements
 		WHERE org_id = ? AND request_id = ?
@@ -1561,7 +1649,7 @@ func findSettlementByRequestIDTx(ctx context.Context, tx *dialectTx, orgID, requ
 		LIMIT 1`,
 		orgID, requestID,
 	).Scan(
-		&res.SettlementID, &resID, &res.RequestID, &res.SettledAtMs, &res.Accuracy, &res.TotalCostMicros,
+		&res.SettlementID, &resID, &res.RequestID, &res.SettledAtMs, &res.BillingPeriodRefMs, &res.Accuracy, &res.TotalCostMicros,
 		&res.InputTokens, &res.OutputTokens, &res.CacheReadTokens, &res.CacheWriteTokens, &res.ReasoningTokens,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
