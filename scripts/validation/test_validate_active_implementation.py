@@ -1111,6 +1111,29 @@ class TestActiveImplementation(unittest.TestCase):
         ])
         self._assert_code("CONTRACT-COMPAT")
 
+    # ---- TP-IMP-0070 sanctioned admin ops (Tech Lead ruling 01a2a06c on PAND-108)
+    def test_p_contract_sanctioned_admin_ops_0070_pass(self):
+        self._add_ops_to_head_yaml(self.root, "openapi/admin-v1.yaml", [
+            ("post", "/admin/v1/deployments/{deploymentId}"),
+            ("get", "/admin/v1/deployments/{deploymentId}/breaker-status"),
+        ])
+        codes, findings = self._codes()
+        self.assertNotIn("CONTRACT-COMPAT", codes, [f.line() for f in findings])
+
+    def test_n_contract_unsanctioned_op_0070_still_fails(self):
+        self._add_ops_to_head_yaml(self.root, "openapi/admin-v1.yaml", [
+            ("post", "/admin/v1/deployments/{deploymentId}"),
+            ("get", "/admin/v1/deployments/{deploymentId}/breaker-status"),
+            ("post", "/admin/v1/deployments/{deploymentId}/items"),
+        ])
+        self._assert_code("CONTRACT-COMPAT")
+
+    def test_n_contract_sanctioned_0070_triple_dataplane_still_fails(self):
+        self._add_ops_to_head_yaml(self.root, "openapi/dataplane-v1.yaml", [
+            ("post", "/admin/v1/deployments/{deploymentId}"),
+        ])
+        self._assert_code("CONTRACT-COMPAT")
+
     def test_n_act_11_standard_unit_sensitive_path_fails(self):
         qualify_transition(self.root)
         accept_chain(self.root, ["TP-IMP-0062"],
