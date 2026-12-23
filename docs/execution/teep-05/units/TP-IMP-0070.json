@@ -36,7 +36,55 @@
   "verification_status": "NOT_STARTED",
   "verification_evidence": [],
   "independent_review_ids": [],
-  "path_refinements": [],
+  "path_refinements": [
+    {
+      "unit_id": "TP-IMP-0070",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2a06c-85cd-765d-a6a6-865b3883af4a",
+      "reason": "Ruling 1: test sibling of owned cmd/tanpopo/serve.go (FEAT-036 drain-flag tests). Spec SS03 permits directly-imported test siblings; the serve.go file target does not prefix-attribute sibling _test.go files (TP-IMP-0056 precedent). Attribution only, no scope expansion. Tech Lead ruling 01a2a06c-85cd-765d-a6a6-865b3883af4a on PAND-108.",
+      "paths": [
+        "cmd/tanpopo/serve_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0070",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2a06c-85cd-765d-a6a6-865b3883af4a",
+      "reason": "Ruling 2 item A (ingress request path): breaker construction/cluster wiring in server.go; hierarchy admission, X-Tanpopo-Timeout-Ms clamp, deadline classification, hedge adoption, and drain-abort emission in policy_ratelimit.go/routing_failover.go; tpimp0070_test.go test sibling. Fail-closed defaults retained (hedging off unless policy enables, Valkey-loss RAM degrade). Tech Lead ruling 01a2a06c-85cd-765d-a6a6-865b3883af4a on PAND-108.",
+      "paths": [
+        "internal/ingress/http/server.go",
+        "internal/ingress/http/policy_ratelimit.go",
+        "internal/ingress/http/routing_failover.go",
+        "internal/ingress/http/tpimp0070_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0070",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2a06c-85cd-765d-a6a6-865b3883af4a",
+      "reason": "Ruling 2 item B (admin surface): breaker-trip/reset/status and hedging_policy registration in server.go route table, routes.go/route_handlers.go DTO+handlers, new reliability_handlers.go, tpimp0070_test.go test sibling. Tech Lead ruling 01a2a06c-85cd-765d-a6a6-865b3883af4a on PAND-108.",
+      "paths": [
+        "internal/admin/http/server.go",
+        "internal/admin/http/routes.go",
+        "internal/admin/http/route_handlers.go",
+        "internal/admin/http/reliability_handlers.go",
+        "internal/admin/http/tpimp0070_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0070",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2a06c-85cd-765d-a6a6-865b3883af4a",
+      "reason": "Ruling 2 item C (contract surface, 0068/0069 pattern): breaker-trip/reset + hedging_policy OpenAPI in owned openapi/admin-v1.yaml; embedded openapi-v1.json and generated console API types regenerated from it; route-count expectation in openapi_contract_test.go follows new registration. Route registration lines live in server.go (item B). Tech Lead ruling 01a2a06c-85cd-765d-a6a6-865b3883af4a on PAND-108.",
+      "paths": [
+        "openapi/admin-v1.yaml",
+        "internal/admin/http/openapi-v1.json",
+        "web/console/src/api/generated.ts",
+        "web/console/src/api/operation-policy.generated.ts",
+        "internal/admin/http/openapi_contract_test.go"
+      ]
+    }
+  ],
   "migration_refinements": [],
   "blocker_or_failure": null,
   "acceptance_authority": null,
