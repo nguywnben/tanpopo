@@ -332,3 +332,82 @@ func DefaultRetryBudgetMax(primaryPerWindow int64) int64 {
 	}
 	return primaryPerWindow / 10
 }
+
+// SetOnTransition installs (or replaces) the transition observer. The
+// ingress server uses it when adopting a serve-constructed local breaker
+// so telemetry state gauges keep following cluster-mirrored trips.
+func (b *CircuitBreaker) SetOnTransition(fn func(deploymentID, prevState, newState string)) {
+	if b == nil {
+		return
+	}
+	b.cfg.OnTransition = fn
+}
+
+// TripNow manually trips a deployment and mirrors the trip cluster-wide
+// when a shared store is configured (admin breaker-trip, BR-032-03).
+func (c *ClusterCircuitBreaker) TripNow(ctx context.Context, orgID, deploymentID string, cooldown time.Duration) error {
+	if c == nil || c.local == nil {
+		return fmt.Errorf("%w: breaker unavailable", ErrInvalidBreakerConfig)
+	}
+	if err := c.local.TripNow(deploymentID, cooldown); err != nil {
+		return err
+	}
+	if c.store == nil {
+		return nil
+	}
+	st := c.local.PeekState(deploymentID, StateActiveHealthy, nil)
+	until := st.OpenUntil
+	if until.IsZero() {
+		until = c.now().Add(c.local.cfg.OpenCooldown)
+	}
+	if err := c.store.Trip(ctx, orgID, deploymentID, SharedTrip{State: StateCircuitOpenUnhealthy, UntilUnixMs: until.UnixMilli()}); err != nil {
+		c.fallbacks.Add(1)
+	}
+	return nil
+}
+
+// ResetNow manually resets a deployment locally and clears the shared
+// trip cluster-wide (admin breaker-reset, BR-032-03).
+func (c *ClusterCircuitBreaker) ResetNow(ctx context.Context, orgID, deploymentID string) error {
+	if c == nil || c.local == nil {
+		return fmt.Errorf("%w: breaker unavailable", ErrInvalidBreakerConfig)
+	}
+	if err := c.local.ResetNow(deploymentID); err != nil {
+		return err
+	}
+	if c.store == nil {
+		return nil
+	}
+	if err := c.store.Clear(ctx, orgID, deploymentID); err != nil {
+		c.fallbacks.Add(1)
+	}
+	return nil
+}
+
+// Status reports the effective SM-04 view: the shared trip when present
+// and unexpired, otherwise the node-local view.
+func (c *ClusterCircuitBreaker) Status(ctx context.Context, orgID, deploymentID, snapshotState string, snapshotCooldownUntilMs *int64) DeploymentStatus {
+	if c == nil {
+		return DeploymentStatus{State: StateActiveHealthy, Eligible: true}
+	}
+	if trip, found := c.SharedState(ctx, orgID, deploymentID); found {
+		local := c.local.PeekState(deploymentID, snapshotState, snapshotCooldownUntilMs)
+		until := time.UnixMilli(trip.UntilUnixMs).UTC()
+		if c.now().Before(until) {
+			st := DeploymentStatus{
+				State:          trip.State,
+				Eligible:       false,
+				ProbeInFlight:  trip.ProbeOwner != "",
+				EWMALatency:    local.EWMALatency,
+				HasEWMALatency: local.HasEWMALatency,
+			}
+			if trip.State == StateThrottledCooldown {
+				st.CooldownUntil = until
+			} else {
+				st.OpenUntil = until
+			}
+			return st
+		}
+	}
+	return c.local.PeekState(deploymentID, snapshotState, snapshotCooldownUntilMs)
+}

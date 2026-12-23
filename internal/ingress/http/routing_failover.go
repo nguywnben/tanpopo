@@ -350,10 +350,37 @@ func (s *Server) executeRoutedPreStreamFailover(
 	candidates []*resolver.RankedTarget,
 	attemptFn failover.AttemptFunc,
 ) failover.ExecutionResult {
+	// TP-IMP-0070 adoption: client timeout clamp (FEAT-033) becomes the
+	// executor request deadline; cluster breaker coordinates trips;
+	// retry hops pass the cluster retry-storm budget (FEAT-032).
+	reqCtxInfo, hasReqCtx := ingressRequestContextFromContext(clientCtx)
+	var requestDeadline time.Time
+	if hasReqCtx && reqCtxInfo.ClientTimeout > 0 {
+		requestDeadline = time.UnixMilli(s.nowMs()).UTC().Add(reqCtxInfo.ClientTimeout)
+	}
 	execRes := failover.Execute(streamCtx, failover.Config{
-		Breaker: s.breaker,
-		Now:     func() time.Time { return time.UnixMilli(s.nowMs()).UTC() },
+		Breaker:         s.breaker,
+		ClusterBreaker:  s.clusterBreaker,
+		RequestDeadline: requestDeadline,
+		Now:             func() time.Time { return time.UnixMilli(s.nowMs()).UTC() },
 	}, candidates, func(hopCtx context.Context, attemptIdx int, cand *resolver.RankedTarget) failover.AttemptResult {
+		if attemptIdx >= 2 && s.retryBudget != nil {
+			orgID := ""
+			if hasReqCtx {
+				orgID = reqCtxInfo.OrgID
+			}
+			if allowed, berr := s.retryBudget.AllowRetry(hopCtx, orgID); berr == nil && !allowed {
+				return failover.AttemptResult{
+					Succeeded:  false,
+					Retryable:  false,
+					Outcome:    breaker.OutcomeCallerError,
+					HTTPStatus: http.StatusServiceUnavailable,
+					FlushFinal: func() {
+						writeCanonicalError(w, reqID, http.StatusServiceUnavailable, "no_compliant_deployment_available", "residency_unavailable_error", "Cluster retry budget exhausted for this window.", true)
+					},
+				}
+			}
+		}
 		reqTel := telemetryFromContext(hopCtx)
 		var targetID, adpID, region string
 		if cand != nil && cand.Target != nil {
@@ -393,9 +420,20 @@ func (s *Server) executeRoutedPreStreamFailover(
 		if s.routeResolver != nil && targetID != "" {
 			s.routeResolver.IncInflight(targetID)
 		}
+		attemptStart := time.UnixMilli(s.nowMs())
 		res := attemptFn(attemptCtx, attemptIdx, cand)
 		if s.routeResolver != nil && targetID != "" {
 			s.routeResolver.DecInflight(targetID)
+		}
+		// TP-IMP-0070/FEAT-033: per-candidate TTFT bound from the
+		// deployment first-byte timeout. Pre-stream overruns are
+		// upstream stalls; caller errors keep their classification.
+		if cand != nil && cand.Target != nil && cand.Target.Deployment != nil && !res.StreamStarted && !res.Succeeded && res.Outcome != breaker.OutcomeCallerError && res.Outcome != breaker.OutcomeClientCanceled {
+			if ttftMs := cand.Target.Deployment.FirstByteTimeoutMs; ttftMs > 0 {
+				if elapsed := time.UnixMilli(s.nowMs()).Sub(attemptStart); elapsed > time.Duration(ttftMs)*time.Millisecond {
+					res.Outcome = breaker.OutcomeSystemFault
+				}
+			}
 		}
 		st := "ok"
 		var err error
@@ -421,6 +459,14 @@ func (s *Server) executeRoutedPreStreamFailover(
 	}
 	if execRes.AttemptCount == 0 {
 		if execRes.DeadlineExceeded {
+			if s.closed.Load() {
+				writeCanonicalError(w, reqID, http.StatusServiceUnavailable, "server_draining_abort", "server_error", "Server is draining; request aborted before dispatch.", true)
+				return execRes
+			}
+			if hasReqCtx && reqCtxInfo.ClientTimeout > 0 {
+				writeCanonicalError(w, reqID, http.StatusGatewayTimeout, "client_deadline_exceeded", "upstream_error", "Client deadline exceeded.", true)
+				return execRes
+			}
 			writeCanonicalError(w, reqID, http.StatusGatewayTimeout, "upstream_timeout", "upstream_error", "Upstream failover deadline exceeded.", true)
 			return execRes
 		}
@@ -703,6 +749,23 @@ func (s *Server) classifyTransformResponseError(
 	}
 }
 
+// drainingAbortResult is the zero-drop drain fence terminal for
+// pre-stream attempts aborted by server shutdown (TP-IMP-0070/
+// FEAT-036): client-canceled classification (never penalizes SM-04)
+// with the server_draining_abort wire code. Mid-stream emission rides
+// the handler SSE pumps (addendum files).
+func (s *Server) drainingAbortResult(w http.ResponseWriter, reqID string) failover.AttemptResult {
+	return failover.AttemptResult{
+		Succeeded:  false,
+		Retryable:  false,
+		Outcome:    breaker.OutcomeClientCanceled,
+		HTTPStatus: http.StatusServiceUnavailable,
+		FlushFinal: func() {
+			writeCanonicalError(w, reqID, http.StatusServiceUnavailable, "server_draining_abort", "server_error", "Server is draining; stream aborted.", true)
+		},
+	}
+}
+
 func (s *Server) classifyPreStreamPumpAttemptError(
 	w http.ResponseWriter,
 	clientCtx context.Context,
@@ -710,6 +773,9 @@ func (s *Server) classifyPreStreamPumpAttemptError(
 	reqID string,
 	pumpErr error,
 ) failover.AttemptResult {
+	if s != nil && s.closed.Load() {
+		return s.drainingAbortResult(w, reqID)
+	}
 	if errors.Is(pumpErr, sse.ErrLineTooLarge) {
 		return failover.AttemptResult{
 			Succeeded:  false,

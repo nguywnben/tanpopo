@@ -424,3 +424,26 @@ func ReleaseHierarchyStreams(leases []*StreamLease) {
 		}
 	}
 }
+
+// ShedForPriority is the exported priority-shedding predicate used by
+// admission layers that enforce hierarchy over RateLimiterPort
+// (TP-IMP-0070/FEAT-034 adoption in ingress).
+func ShedForPriority(utilPermille int64, p Priority, cfg HierarchyConfig) bool {
+	return shedForPriority(utilPermille, p, cfg)
+}
+
+// StreamUtilizationPermille converts (active, max) stream occupancy to
+// permille, clamped to [0,1000]; max<=0 means saturated.
+func StreamUtilizationPermille(active, maxStreams int64) int64 {
+	if maxStreams <= 0 {
+		return 1000
+	}
+	if active < 0 {
+		active = 0
+	}
+	util := active * 1000 / maxStreams
+	if util > 1000 {
+		return 1000
+	}
+	return util
+}

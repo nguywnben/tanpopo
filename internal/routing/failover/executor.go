@@ -63,7 +63,15 @@ type AttemptFunc func(hopCtx context.Context, attemptIdx int, candidate *resolve
 
 // Config configures sequential pre-stream failover execution.
 type Config struct {
-	Breaker         *breaker.CircuitBreaker
+	Breaker *breaker.CircuitBreaker
+	// ClusterBreaker, when set, replaces Breaker for acquire/record so
+	// trips and the HALF_OPEN probe coordinate cluster-wide
+	// (TP-IMP-0070/FEAT-032). Breaker must still be the cluster's local
+	// breaker for nil-safety fallbacks.
+	ClusterBreaker *breaker.ClusterCircuitBreaker
+	// TTFTTimeout reclassifies pre-stream attempts that exceeded the
+	// first-token bound as upstream stalls (TP-IMP-0070/FEAT-033).
+	TTFTTimeout     time.Duration
 	RequestDeadline time.Time
 	Now             func() time.Time
 }
@@ -128,7 +136,15 @@ func Execute(
 		}
 
 		dep := cand.Target.Deployment
-		allowed, brState, isProbe, release := cfg.Breaker.AcquireAttempt(dep.ID, dep.State, dep.CooldownUntilMs)
+		var allowed bool
+		var brState string
+		var isProbe bool
+		var release func()
+		if cfg.ClusterBreaker != nil {
+			allowed, brState, isProbe, release = cfg.ClusterBreaker.AcquireAttempt(runCtx, dep.OrgID, dep.ID, dep.State, dep.CooldownUntilMs)
+		} else {
+			allowed, brState, isProbe, release = cfg.Breaker.AcquireAttempt(dep.ID, dep.State, dep.CooldownUntilMs)
+		}
 		if !allowed {
 			continue
 		}
@@ -151,13 +167,26 @@ func Execute(
 			if elapsed < 0 {
 				elapsed = 0
 			}
+			// Deadline classification (TP-IMP-0070/FEAT-033): a caller
+			// deadline never penalizes SM-04; a pre-stream attempt that
+			// overran the TTFT bound is an upstream stall.
+			if runCtx.Err() != nil && errors.Is(runCtx.Err(), context.DeadlineExceeded) && deadlineReached(runCtx, cfg.RequestDeadline, nowFn()) {
+				attemptRes.Outcome = breaker.OutcomeClientCanceled
+			} else if cfg.TTFTTimeout > 0 && !attemptRes.StreamStarted && !attemptRes.Succeeded && elapsed > cfg.TTFTTimeout && attemptRes.Outcome != breaker.OutcomeCallerError && attemptRes.Outcome != breaker.OutcomeClientCanceled {
+				attemptRes.Outcome = breaker.OutcomeSystemFault
+			}
 			// RecordOutcome transitions state AND clears probeInFlight under one lock before releasing.
-			cfg.Breaker.RecordOutcome(dep.ID, breaker.AttemptOutcome{
+			outcome := breaker.AttemptOutcome{
 				Kind:          attemptRes.Outcome,
 				Latency:       elapsed,
 				RetryAfterRaw: attemptRes.RetryAfterRaw,
 				IsProbe:       isProbe,
-			})
+			}
+			if cfg.ClusterBreaker != nil {
+				cfg.ClusterBreaker.RecordOutcome(runCtx, dep.OrgID, dep.ID, outcome)
+			} else {
+				cfg.Breaker.RecordOutcome(dep.ID, outcome)
+			}
 			recorded = true
 		}()
 

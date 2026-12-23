@@ -110,20 +110,26 @@ type ServerConfig struct {
 	PolicyEvaluator          *policyengine.Evaluator
 	// WSTVerifier, when set, live-verifies wst_tp_* workload tokens on the
 	// data plane (signature + trust-policy enabled state) at admission.
-	WSTVerifier              func(ctx context.Context, raw string) (*wif.WSTIdentity, error)
-	RateLimiter              ratelimit.RateLimiterPort
-	Breaker                  *breaker.CircuitBreaker
-	RouteResolver            *resolver.Resolver
-	BudgetLedger             *ledger.Service
-	DefaultHoldOutputTokens  int64
-	UsageObserver            func(UsageRecord)
-	NativeUsageObserver      func(native.UsageRecord)
-	Telemetry                *otel.Pipeline
-	ResponseCache            *cache.ExactCache
+	WSTVerifier func(ctx context.Context, raw string) (*wif.WSTIdentity, error)
+	RateLimiter ratelimit.RateLimiterPort
+	Breaker     *breaker.CircuitBreaker
+	// ClusterBreaker (TP-IMP-0070/FEAT-032): when set, its Local breaker
+	// replaces Breaker and trips/probes coordinate cluster-wide.
+	ClusterBreaker *breaker.ClusterCircuitBreaker
+	// RetryBudget (TP-IMP-0070/FEAT-032): optional cluster retry-storm
+	// ceiling consulted before retry hops; nil disables the gate.
+	RetryBudget             breaker.RetryBudget
+	RouteResolver           *resolver.Resolver
+	BudgetLedger            *ledger.Service
+	DefaultHoldOutputTokens int64
+	UsageObserver           func(UsageRecord)
+	NativeUsageObserver     func(native.UsageRecord)
+	Telemetry               *otel.Pipeline
+	ResponseCache           *cache.ExactCache
 	// ConversationStore, when wired, enables opt-in Project-DEK
 	// encrypted gateway threads (TP-IMP-0067, DEC-CAND-06=A). Nil
 	// means STATELESS_DEFAULT posture for every project.
-	ConversationStore *conversation.Store
+	ConversationStore        *conversation.Store
 	MaxNodeConcurrentStreams int64
 	MaxHeapLimitRatio        float64
 	HeapUsageRatioFunc       func() float64
@@ -215,6 +221,8 @@ type Server struct {
 	wstVerifier              func(ctx context.Context, raw string) (*wif.WSTIdentity, error)
 	rateLimiter              ratelimit.RateLimiterPort
 	breaker                  *breaker.CircuitBreaker
+	clusterBreaker           *breaker.ClusterCircuitBreaker
+	retryBudget              breaker.RetryBudget
 	routeResolver            *resolver.Resolver
 	budgetLedger             *ledger.Service
 	defaultHoldOutputTokens  int64
@@ -349,6 +357,9 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		})
 	}
 	cb := cfg.Breaker
+	if cfg.ClusterBreaker != nil && cfg.ClusterBreaker.Local() != nil {
+		cb = cfg.ClusterBreaker.Local()
+	}
 	if cb == nil {
 		var onTransition func(deploymentID, prevState, newState string)
 		if cfg.Telemetry != nil && cfg.Telemetry.Metrics != nil {
@@ -369,6 +380,21 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		cb = breaker.New(breaker.Config{
 			Now:          func() time.Time { return time.UnixMilli(nowFn()).UTC() },
 			OnTransition: onTransition,
+		})
+	}
+	if cfg.ClusterBreaker != nil && cfg.Breaker == nil && cb != nil && cfg.Telemetry != nil && cfg.Telemetry.Metrics != nil {
+		tel := cfg.Telemetry
+		snaps := cfg.Snapshots
+		cb.SetOnTransition(func(deploymentID, _, newState string) {
+			adapterID, region := "unknown", "UNSPECIFIED"
+			if snaps != nil {
+				if snap := snaps.Current(); snap != nil {
+					if a, reg, ok := snap.LookupDeploymentTelemetryLabels(deploymentID); ok {
+						adapterID, region = a, reg
+					}
+				}
+			}
+			tel.Metrics.SetDeploymentCircuitState(adapterID, region, newState)
 		})
 	}
 	routeRes := cfg.RouteResolver
@@ -398,6 +424,8 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		wstVerifier:              cfg.WSTVerifier,
 		rateLimiter:              rateLimiter,
 		breaker:                  cb,
+		clusterBreaker:           cfg.ClusterBreaker,
+		retryBudget:              cfg.RetryBudget,
 		routeResolver:            routeRes,
 		budgetLedger:             cfg.BudgetLedger,
 		defaultHoldOutputTokens:  cfg.DefaultHoldOutputTokens,
@@ -523,6 +551,15 @@ func (s *Server) Breaker() *breaker.CircuitBreaker {
 		return nil
 	}
 	return s.breaker
+}
+
+// ClusterBreaker returns the cluster-coordinated breaker when wired
+// (TP-IMP-0070/FEAT-032), else nil (node-local only).
+func (s *Server) ClusterBreaker() *breaker.ClusterCircuitBreaker {
+	if s == nil {
+		return nil
+	}
+	return s.clusterBreaker
 }
 
 // RouteResolver returns the Data Plane 6-step route resolver shared across handlers.
