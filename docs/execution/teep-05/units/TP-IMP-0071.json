@@ -51,10 +51,12 @@
       "unit_id": "TP-IMP-0071",
       "approved_by": "Tech Lead",
       "approved_by_comment_id": "01a2a205-211e-7171-973a-f12a9e6b81de",
-      "reason": "Ruling B item 2 (contract surface, 0068/0069/0070 pattern): embedded openapi-v1.json regenerated from owned openapi/admin-v1.yaml; route-count expectation 199 -> 204 in openapi_contract_test.go follows the 5 new registrations. Tech Lead ruling 01a2a205-211e-7171-973a-f12a9e6b81de on PAND-109.",
+      "reason": "Ruling B item 2 (contract surface, 0068/0069/0070 pattern): embedded openapi-v1.json regenerated from owned openapi/admin-v1.yaml; route-count expectation 199 -> 204 in openapi_contract_test.go follows the 5 new registrations. Tech Lead ruling 01a2a205-211e-7171-973a-f12a9e6b81de on PAND-109. Addendum: generated console types listed for audit completeness (TP-IMP-0070 item C pattern) per Tech Lead correction 01a2a213-0f3a-73af-acc3-2a68a76db608 on PAND-109.",
       "paths": [
         "internal/admin/http/openapi-v1.json",
-        "internal/admin/http/openapi_contract_test.go"
+        "internal/admin/http/openapi_contract_test.go",
+        "web/console/src/api/generated.ts",
+        "web/console/src/api/operation-policy.generated.ts"
       ]
     },
     {
