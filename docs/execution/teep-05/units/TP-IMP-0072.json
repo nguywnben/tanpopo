@@ -36,7 +36,58 @@
   "verification_status": "NOT_STARTED",
   "verification_evidence": [],
   "independent_review_ids": [],
-  "path_refinements": [],
+  "path_refinements": [
+    {
+      "unit_id": "TP-IMP-0072",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2a341-563a-71de-9542-fff25782dccb",
+      "reason": "Ruling item 1 (admin surface): route registration for usage rollups/aggregate, receipts list/generate/verify, reconcile import, and variances in server.go route table; handlers live in owned finops_handlers.go (TP-IMP-0071 Ruling B pattern). Tech Lead ruling 01a2a341-563a-71de-9542-fff25782dccb on PAND-110.",
+      "paths": [
+        "internal/admin/http/server.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0072",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2a341-563a-71de-9542-fff25782dccb",
+      "reason": "Ruling item 2 (legacy chargeback fix, bounded): half-open [from,to) in queryUsageChargebackRows, from>=to -> 400 invalid_time_window via parseOptionalTimeWindowParams, cost_center group_by, and FOCUS 1.1 formats on the existing export handler in finops.go. Also covers generated files listed exhaustively per ruling (TP-IMP-0071 item-2 pattern): embedded openapi-v1.json regenerated from owned openapi/admin-v1.yaml, route-count expectation 204 -> 211 in openapi_contract_test.go following the 7 new registrations, and generated console types. Tech Lead ruling 01a2a341-563a-71de-9542-fff25782dccb on PAND-110.",
+      "paths": [
+        "internal/admin/http/finops.go",
+        "internal/admin/http/openapi-v1.json",
+        "internal/admin/http/openapi_contract_test.go",
+        "web/console/src/api/generated.ts",
+        "web/console/src/api/operation-policy.generated.ts"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0072",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2a341-563a-71de-9542-fff25782dccb",
+      "reason": "Ruling item 3 (billing-period stamping, bounded; no new migration): stamp billing_period_ref_ms at Reserve from the active ledger and carry it into usage_settlements at Settle (AC-039-01 cross-midnight pinning); persist total_cost_picos/remainder, cost_center, platform_fee_bps, is_leaf_execution on insert. billing_period_test.go is the directly-imported test sibling proving the stamp. Defaults preserve current caller behaviour. Tech Lead ruling 01a2a341-563a-71de-9542-fff25782dccb on PAND-110.",
+      "paths": [
+        "internal/finops/ledger/service.go",
+        "internal/finops/ledger/billing_period_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0072",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2a341-563a-71de-9542-fff25782dccb",
+      "reason": "Ruling item 4 (console routing): /finops/rollups and /finops/seals aliases on the existing FinOps route in routes.ts; the page itself lives in owned web/console/src/pages/finops/. Tech Lead ruling 01a2a341-563a-71de-9542-fff25782dccb on PAND-110.",
+      "paths": [
+        "web/console/src/shell/routes.ts"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0072",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2a341-563a-71de-9542-fff25782dccb",
+      "reason": "Ruling item 5 (admin test sibling): tpimp0072_test.go is the directly-imported test sibling of owned finops_handlers.go (TP-IMP-0071 addendum pattern). Attribution only. Tech Lead ruling 01a2a341-563a-71de-9542-fff25782dccb on PAND-110.",
+      "paths": [
+        "internal/admin/http/tpimp0072_test.go"
+      ]
+    }
+  ],
   "migration_refinements": [],
   "blocker_or_failure": null,
   "acceptance_authority": null,

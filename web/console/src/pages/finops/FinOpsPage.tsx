@@ -14,7 +14,8 @@ import {useI18n} from '../../i18n/I18nProvider';
 import {useRouter} from '../../router/RouterContext';
 import {DataTable} from '../../ui/primitives/DataTable';
 import {Drawer} from '../../ui/primitives/Overlays';
-import {Banner, Button, MetricStrip, SectionHeader, SelectField, StatusPill, Tabs, TextField, formatOperationalState} from '../../ui/primitives';
+import {Banner, Button, MetricStrip, SectionHeader, SelectField, StatusPill, Tabs, TextAreaField, TextField, formatOperationalState} from '../../ui/primitives';
+import {SegmentedControl, Skeleton} from '../../ui/primitives/canonical';
 import {PicoAmountDisplay} from '../../ui/patterns/PicoAmountDisplay';
 
 type Budget = components['schemas']['BudgetResource'];
@@ -25,6 +26,20 @@ type Project = components['schemas']['Project'];
 type Environment = components['schemas']['Environment'];
 type VirtualKey = components['schemas']['VirtualKeySummary'];
 type GroupBy = 'project' | 'env' | 'key' | 'model';
+type RollupRow = components['schemas']['FinOpsRollupRow'];
+type PeriodSeal = components['schemas']['FinOpsPeriodSeal'];
+type VarianceLine = components['schemas']['FinOpsVarianceLine'];
+type TzMode = 'UTC' | 'LOCAL';
+
+function toLocalInput(ms: number): string {
+  const d = new Date(ms);
+  d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+  return d.toISOString().slice(0, 16);
+}
+
+function toRFC3339(localInput: string): string {
+  return new Date(localInput).toISOString();
+}
 
 const manageRoles: Role[] = ['OPERATOR', 'ORG_OWNER', 'TEAM_ADMIN'];
 
@@ -46,8 +61,8 @@ export function FinOpsPage({
   roles: Role[];
 }) {
   const {navigate} = useRouter();
-  const {t, formatNumber, formatMicroUSD} = useI18n();
-  const activeTab = pathname.startsWith('/finops/chargeback') ? 'chargeback' : pathname.startsWith('/finops/leases') ? 'leases' : 'budgets';
+  const {t, formatNumber, formatMicroUSD, formatDateTime} = useI18n();
+  const activeTab = pathname.startsWith('/finops/chargeback') ? 'chargeback' : pathname.startsWith('/finops/leases') ? 'leases' : pathname.startsWith('/finops/rollups') ? 'rollups' : pathname.startsWith('/finops/seals') ? 'seals' : 'budgets';
   const [budgets, setBudgets] = useState<Budget[]>([]);
   const [rows, setRows] = useState<Chargeback[]>([]);
   const [keys, setKeys] = useState<VirtualKey[]>([]);
@@ -60,6 +75,18 @@ export function FinOpsPage({
   const [leaseBudgetId, setLeaseBudgetId] = useState('');
   const [leases, setLeases] = useState<BudgetLease[]>([]);
   const [leasesLoading, setLeasesLoading] = useState(false);
+  const [rollups, setRollups] = useState<RollupRow[]>([]);
+  const [rollupsLoading, setRollupsLoading] = useState(false);
+  const [seals, setSeals] = useState<PeriodSeal[]>([]);
+  const [sealsLoading, setSealsLoading] = useState(false);
+  const [variances, setVariances] = useState<VarianceLine[]>([]);
+  const [tzMode, setTzMode] = useState<TzMode>('UTC');
+  const [rollFrom, setRollFrom] = useState(() => toLocalInput(Date.now() - 7 * 24 * 3600_000));
+  const [rollTo, setRollTo] = useState(() => toLocalInput(Date.now()));
+  const [sealBudgetId, setSealBudgetId] = useState('');
+  const [verifyingId, setVerifyingId] = useState('');
+  const [varianceSource, setVarianceSource] = useState('');
+  const [varianceVendorKind, setVarianceVendorKind] = useState('vendor-invoice');
   const [leasesError, setLeasesError] = useState('');
 
   const [createOpen, setCreateOpen] = useState(false);
@@ -130,6 +157,157 @@ export function FinOpsPage({
       cancelled = true;
     };
   }, [activeTab, leaseBudgetId, budgets, t]);
+
+  const loadRollups = useCallback(async () => {
+    setRollupsLoading(true);
+    try {
+      const result = await api.GET('/admin/v1/usage/rollups', {
+        params: {query: {from: toRFC3339(rollFrom), to: toRFC3339(rollTo)}},
+      });
+      if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+      setRollups(result.data.data ?? []);
+    } catch (cause) {
+      setError(t('finops.rollups.loadFailed', {error: errText(cause, t)}));
+    } finally {
+      setRollupsLoading(false);
+    }
+  }, [rollFrom, rollTo, t]);
+
+  const loadSeals = useCallback(async () => {
+    setSealsLoading(true);
+    try {
+      const result = await api.GET('/admin/v1/usage/receipts');
+      if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+      setSeals(result.data.data ?? []);
+    } catch (cause) {
+      setError(t('finops.seals.loadFailed', {error: errText(cause, t)}));
+    } finally {
+      setSealsLoading(false);
+    }
+  }, [t]);
+
+  const loadVariances = useCallback(async () => {
+    try {
+      const result = await api.GET('/admin/v1/usage/variances', {params: {query: {limit: 100}}});
+      if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+      setVariances(result.data.data ?? []);
+    } catch (cause) {
+      setError(t('finops.variance.loadFailed', {error: errText(cause, t)}));
+    }
+  }, [t]);
+
+  useEffect(() => {
+    if (activeTab === 'rollups') void loadRollups();
+    if (activeTab === 'seals') {
+      void loadSeals();
+      void loadVariances();
+    }
+  }, [activeTab, loadRollups, loadSeals, loadVariances]);
+
+  async function handleAggregateRollups() {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const result = await api.POST('/admin/v1/usage/rollups:aggregate', {
+        body: {from: toRFC3339(rollFrom), to: toRFC3339(rollTo)},
+      });
+      if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+      setNotice(t('finops.rollups.aggregated', {count: String(result.data.buckets)}));
+      await loadRollups();
+    } catch (cause) {
+      setError(t('finops.rollups.aggregateFailed', {error: errText(cause, t)}));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleGenerateSeal() {
+    const ledgerId = sealBudgetId || budgets[0]?.id || '';
+    if (!ledgerId) return;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const result = await api.POST('/admin/v1/usage/receipts:generate', {body: {ledger_id: ledgerId}});
+      if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+      setNotice(t('finops.seals.generated', {id: ledgerId}));
+      await loadSeals();
+    } catch (cause) {
+      setError(t('finops.seals.generateFailed', {error: errText(cause, t)}));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleVerifySeal(sealId: string) {
+    setVerifyingId(sealId);
+    setError('');
+    setNotice('');
+    try {
+      const result = await api.POST('/admin/v1/usage/receipts:verify', {body: {seal_id: sealId}});
+      if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+      setNotice(t('finops.seals.verified'));
+    } catch (cause) {
+      setError(t('finops.seals.verifyFailed', {error: errText(cause, t)}));
+    } finally {
+      setVerifyingId('');
+    }
+  }
+
+  async function handleImportVariance() {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const result = await api.POST('/admin/v1/usage/reconcile', {
+        body: {
+          vendor_kind: varianceVendorKind.trim() || 'vendor-invoice',
+          invoice_period_start_ms: new Date(rollFrom).getTime(),
+          invoice_period_end_ms: new Date(rollTo).getTime(),
+          maturity_window: 'FINAL_MATURE',
+          source_csv: varianceSource,
+        },
+      });
+      if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+      setNotice(t('finops.variance.imported', {id: result.data.id}));
+      await loadVariances();
+    } catch (cause) {
+      setError(t('finops.variance.importFailed', {error: errText(cause, t)}));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleFocusExport(kind: 'csv' | 'jsonl') {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const format = kind === 'csv' ? 'focus_1_1_csv' : 'focus_1_1_jsonl';
+      const result = await api.GET('/admin/v1/usage/export', {
+        params: {query: {format, from: toRFC3339(rollFrom), to: toRFC3339(rollTo)}},
+        parseAs: 'text',
+      });
+      if (!result.response.ok || result.data === undefined) throw apiError(result.response, result.error);
+      const blob = new Blob([String(result.data)], {type: kind === 'csv' ? 'text/csv;charset=utf-8' : 'application/x-ndjson'});
+      const href = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = href;
+      anchor.download = `tanpopo-focus-1.1.${kind}`;
+      anchor.click();
+      window.setTimeout(() => URL.revokeObjectURL(href), 1000);
+      setNotice(t('finops.focus.done', {format: kind.toUpperCase()}));
+    } catch (cause) {
+      setError(t('finops.focus.failed', {error: errText(cause, t)}));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function formatBucket(ms: number): string {
+    return formatDateTime(ms, tzMode === 'UTC' ? {timeZone: 'UTC', dateStyle: 'medium', timeStyle: 'short'} : {dateStyle: 'medium', timeStyle: 'short'});
+  }
 
   function openCreateBudget() {
     const initialTier: Budget['scope_tier'] = projectId ? 'PROJECT' : 'ORGANIZATION';
@@ -298,11 +476,13 @@ export function FinOpsPage({
       <Tabs
         label={t('finops.tabsLabel')}
         activeId={activeTab}
-        onSelect={id => navigate(id === 'chargeback' ? '/finops/chargeback' : id === 'leases' ? '/finops/leases' : '/finops/budgets')}
+        onSelect={id => navigate(id === 'chargeback' ? '/finops/chargeback' : id === 'leases' ? '/finops/leases' : id === 'rollups' ? '/finops/rollups' : id === 'seals' ? '/finops/seals' : '/finops/budgets')}
         items={[
           {id: 'budgets', label: t('finops.tabBudgets'), count: budgets.length},
           {id: 'chargeback', label: t('finops.tabChargeback')},
           {id: 'leases', label: t('finops.tabLeases'), count: leases.length},
+          {id: 'rollups', label: t('finops.tabRollups'), count: rollups.length},
+          {id: 'seals', label: t('finops.tabSeals'), count: seals.length},
         ]}
       />
 
@@ -414,6 +594,15 @@ export function FinOpsPage({
             title={t('finops.chargebackBreakdown')}
             count={rows.length}
             actions={
+              <div className="tp-row">
+              <Button variant="secondary" size="sm" disabled={busy} onClick={() => void handleFocusExport('csv')}>
+                <Download size={14} aria-hidden="true" />
+                <span>{t('finops.focus.csv')}</span>
+              </Button>
+              <Button variant="secondary" size="sm" disabled={busy} onClick={() => void handleFocusExport('jsonl')}>
+                <Download size={14} aria-hidden="true" />
+                <span>{t('finops.focus.jsonl')}</span>
+              </Button>
               <SelectField
                 label={t('finops.groupBy')}
                 value={groupBy}
@@ -426,6 +615,7 @@ export function FinOpsPage({
                   {value: 'model', label: t('finops.group.model')},
                 ]}
               />
+              </div>
             }
           />
           <DataTable
@@ -490,6 +680,170 @@ export function FinOpsPage({
               },
             ]}
           />
+        </section>
+      ) : activeTab === 'rollups' ? (
+        <section className="tp-section">
+          <SectionHeader
+            title={t('finops.rollups.title')}
+            count={rollups.length}
+            actions={
+              <div className="tp-row">
+                <TextField label={t('finops.rollups.from')} type="datetime-local" value={rollFrom} onChange={event => setRollFrom(event.target.value)} />
+                <TextField label={t('finops.rollups.to')} type="datetime-local" value={rollTo} onChange={event => setRollTo(event.target.value)} />
+                <SegmentedControl
+                  ariaLabel={t('finops.rollups.title')}
+                  options={[
+                    {value: 'UTC' as TzMode, label: t('finops.rollups.tzUtc')},
+                    {value: 'LOCAL' as TzMode, label: t('finops.rollups.tzLocal')},
+                  ]}
+                  value={tzMode}
+                  onChange={next => setTzMode(next)}
+                />
+                <Button variant="secondary" size="sm" disabled={busy} onClick={() => void loadRollups()}>
+                  <span>{t('common.refresh')}</span>
+                </Button>
+                {canManage ? (
+                  <Button variant="primary" size="sm" disabled={busy} onClick={() => void handleAggregateRollups()}>
+                    <span>{t('finops.rollups.aggregate')}</span>
+                  </Button>
+                ) : null}
+              </div>
+            }
+          />
+          {rollupsLoading ? (
+            <Skeleton />
+          ) : (
+            <DataTable
+              ariaLabel={t('finops.rollups.tableAria')}
+              rows={rollups}
+              rowKey={row => `${row.bucket_start_ms}:${row.project_id}:${row.virtual_key_id}:${row.logical_model_slug}:${row.billing_period_ref_ms}`}
+              emptyTitle={t('finops.rollups.emptyTitle')}
+              emptyDescription={t('finops.rollups.emptyDesc')}
+              columns={[
+                {
+                  id: 'bucket',
+                  header: t('finops.rollups.col.bucket'),
+                  primary: true,
+                  width: '20%',
+                  render: row => (
+                    <div className="tp-stack-sm">
+                      <span className="mono">{formatBucket(row.bucket_start_ms)}</span>
+                      <span className="tp-muted mono">{t('finops.rollups.col.billingPeriod')}: {formatBucket(row.billing_period_ref_ms)}</span>
+                    </div>
+                  ),
+                },
+                {
+                  id: 'key',
+                  header: t('finops.rollups.col.virtualKey'),
+                  width: '18%',
+                  render: row => (
+                    <div className="tp-stack-sm">
+                      <span className="mono">{row.virtual_key_id}</span>
+                      <span className="tp-muted mono">{row.logical_model_slug}</span>
+                    </div>
+                  ),
+                },
+                {id: 'exact', header: t('finops.rollups.col.exact'), width: '15%', render: row => <PicoAmountDisplay value={row.exact_picos} />},
+                {id: 'estimated', header: t('finops.rollups.col.estimated'), width: '15%', render: row => <PicoAmountDisplay value={row.estimated_picos} />},
+                {id: 'unreconciled', header: t('finops.rollups.col.unreconciled'), width: '15%', render: row => <PicoAmountDisplay value={row.unreconciled_picos} />},
+                {id: 'total', header: t('finops.rollups.col.total'), width: '17%', render: row => <PicoAmountDisplay value={row.total_cost_picos} />},
+              ]}
+            />
+          )}
+        </section>
+      ) : activeTab === 'seals' ? (
+        <section className="tp-section">
+          <SectionHeader
+            title={t('finops.seals.title')}
+            count={seals.length}
+            actions={
+              <div className="tp-row">
+                <SelectField
+                  label={t('finops.seals.budgetLabel')}
+                  value={sealBudgetId || budgets[0]?.id || ''}
+                  onChange={next => setSealBudgetId(next)}
+                  options={budgets.map(item => ({value: item.id, label: `${item.scope_tier} · ${item.scope_id}`}))}
+                />
+                {canManage ? (
+                  <Button variant="primary" size="sm" disabled={busy} onClick={() => void handleGenerateSeal()}>
+                    <span>{t('finops.seals.generate')}</span>
+                  </Button>
+                ) : null}
+              </div>
+            }
+          />
+          {sealsLoading ? (
+            <Skeleton />
+          ) : (
+            <DataTable
+              ariaLabel={t('finops.seals.tableAria')}
+              rows={seals}
+              rowKey={row => row.id}
+              emptyTitle={t('finops.seals.emptyTitle')}
+              emptyDescription={t('finops.seals.emptyDesc')}
+              columns={[
+                {
+                  id: 'period',
+                  header: t('finops.seals.col.period'),
+                  primary: true,
+                  width: '26%',
+                  render: row => (
+                    <div className="tp-stack-sm">
+                      <span className="mono">{formatBucket(row.period_start_ms)} – {formatBucket(row.period_end_ms)}</span>
+                      <span className="tp-muted mono">{t('finops.seals.col.sealedAt')}: {formatBucket(row.sealed_at_ms)}</span>
+                    </div>
+                  ),
+                },
+                {id: 'state', header: t('finops.seals.col.state'), width: '18%', render: row => <StatusPill tone="ok" label={formatOperationalState(row.state)} />},
+                {id: 'signer', header: t('finops.seals.col.signer'), width: '16%', render: row => <span className="mono">{row.ed25519_key_id}</span>},
+                {id: 'hash', header: t('finops.seals.col.hash'), width: '24%', render: row => <span className="mono tp-muted">{row.receipt_jcs_sha256.slice(0, 16)}…</span>},
+                {
+                  id: 'verify',
+                  header: t('finops.seals.verify'),
+                  width: '16%',
+                  render: row => (
+                    <Button variant="secondary" size="sm" disabled={verifyingId === row.id} onClick={() => void handleVerifySeal(row.id)}>
+                      <span>{t('finops.seals.verify')}</span>
+                    </Button>
+                  ),
+                },
+              ]}
+            />
+          )}
+          <SectionHeader title={t('finops.variance.title')} count={variances.length} />
+          <div className="tp-stack">
+            <TextField
+              label={t('finops.variance.vendorKindLabel')}
+              value={varianceVendorKind}
+              onChange={event => setVarianceVendorKind(event.target.value)}
+            />
+            <TextAreaField
+              label={t('finops.variance.sourceLabel')}
+              rows={6}
+              value={varianceSource}
+              onChange={event => setVarianceSource(event.target.value)}
+            />
+            {canManage ? (
+              <Button variant="secondary" size="sm" disabled={busy || !varianceSource.trim()} onClick={() => void handleImportVariance()}>
+                <span>{t('finops.variance.import')}</span>
+              </Button>
+            ) : null}
+            <DataTable
+              ariaLabel={t('finops.variance.tableAria')}
+              rows={variances}
+              rowKey={row => row.id}
+              emptyTitle={t('finops.variance.emptyTitle')}
+              emptyDescription={t('finops.variance.emptyDesc')}
+              columns={[
+                {id: 'model', header: t('finops.variance.col.model'), primary: true, width: '18%', render: row => <span className="mono">{row.logical_model_slug}</span>},
+                {id: 'date', header: t('finops.variance.col.date'), width: '14%', render: row => <span className="mono">{row.usage_date_utc}</span>},
+                {id: 'gateway', header: t('finops.variance.col.gateway'), width: '18%', render: row => <PicoAmountDisplay value={row.gateway_settled_picos} />},
+                {id: 'vendor', header: t('finops.variance.col.vendor'), width: '18%', render: row => <PicoAmountDisplay value={row.vendor_billed_picos} />},
+                {id: 'bps', header: t('finops.variance.col.varianceBps'), width: '14%', render: row => <span className="num">{formatNumber(row.variance_bps / 100, {minimumFractionDigits: 2, maximumFractionDigits: 2})}%</span>},
+                {id: 'state', header: t('finops.variance.col.state'), width: '18%', render: row => <StatusPill tone={row.reconciliation_state === 'INVOICE_VARIANCE_FLAGGED' ? 'warn' : row.reconciliation_state === 'INVOICE_RECONCILED' ? 'ok' : 'neutral'} label={formatOperationalState(row.reconciliation_state)} />},
+              ]}
+            />
+          </div>
         </section>
       ) : (
         <section className="tp-section">
