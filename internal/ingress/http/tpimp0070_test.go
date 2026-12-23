@@ -5,18 +5,35 @@ package http
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"errors"
+	"io"
+	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/nguywnben/tanpopo/internal/config/snapshot"
+	"github.com/nguywnben/tanpopo/internal/extension/installer"
+	"github.com/nguywnben/tanpopo/internal/extension/testharness"
+	"github.com/nguywnben/tanpopo/internal/iam/vkey"
 	policyengine "github.com/nguywnben/tanpopo/internal/policy/engine"
+	"github.com/nguywnben/tanpopo/internal/provider/catalog"
 	"github.com/nguywnben/tanpopo/internal/ratelimit"
 	"github.com/nguywnben/tanpopo/internal/routing/breaker"
 	"github.com/nguywnben/tanpopo/internal/routing/failover"
 	"github.com/nguywnben/tanpopo/internal/routing/resolver"
+	"github.com/nguywnben/tanpopo/internal/security/audit"
+	"github.com/nguywnben/tanpopo/internal/security/broker"
+	"github.com/nguywnben/tanpopo/internal/security/trust"
+	"github.com/nguywnben/tanpopo/internal/security/vault"
+	storageport "github.com/nguywnben/tanpopo/internal/storage/port"
+	"github.com/nguywnben/tanpopo/internal/storage/sqlite"
 	"github.com/nguywnben/tanpopo/internal/testkit/clock"
 )
 
@@ -266,5 +283,428 @@ func TestTP70HedgedMutatingSkipsHedge(t *testing.T) {
 	}
 	if execRes.Winner == nil || execRes.Winner.Target.Deployment.ID != "dep_p" {
 		t.Fatalf("primary must win mutating requests, got %+v", execRes.Winner)
+	}
+}
+
+// QA defect 1 fix: route request_timeout_ms ceiling re-clamps the
+// admission client clamp at failover time (monotonic: never extends).
+func TestTP70EffectiveRequestTimeoutRouteCeiling(t *testing.T) {
+	t.Parallel()
+	route30s := int64(30_000)
+	cases := []struct {
+		name string
+		in   time.Duration
+		head *int64
+		want time.Duration
+	}{
+		{"header 999999 clamped to route 30s", 300 * time.Second, &route30s, 30 * time.Second},
+		{"small client timeout wins", 25 * time.Millisecond, &route30s, 25 * time.Millisecond},
+		{"no route bound keeps client clamp", 45 * time.Second, nil, 45 * time.Second},
+		{"no client timeout defers to route", 0, &route30s, 30 * time.Second},
+		{"both absent stays zero", 0, nil, 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := effectiveRequestTimeout(tc.in, tc.head); got != tc.want {
+				t.Fatalf("effectiveRequestTimeout(%v, %v) = %v, want %v", tc.in, tc.head, got, tc.want)
+			}
+		})
+	}
+	// End-to-end clamp: admission parse (999999 -> 300s default) then
+	// route ceiling (30000ms) yields exactly 30s (AC-033-02).
+	parsed, err := failover.ParseClientTimeoutMs("999999", failover.DeadlinePolicy{})
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if got := effectiveRequestTimeout(parsed, &route30s); got != 30*time.Second {
+		t.Fatalf("AC-033-02 chain: got %v, want 30s", got)
+	}
+}
+
+// QA defect 2 fix (hedged path): a pre-stream leg that overruns its
+// deployment first-byte bound records OutcomeSystemFault even when
+// the attempt function returns a throttle outcome.
+func TestTP70HedgedLegTTFTClassification(t *testing.T) {
+	t.Parallel()
+	s := &Server{breaker: breaker.New(breaker.Config{Now: func() time.Time { return time.Now().UTC() }})}
+	policy := &snapshot.HedgingRoutingConfig{Enabled: true, HedgeAfterMs: 0, MaxHedgeRatePct: 100}
+	mkCand := func(id string, fbMs int64) *resolver.RankedTarget {
+		return &resolver.RankedTarget{Target: &snapshot.ResolvedTarget{Deployment: &snapshot.ModelDeploymentView{
+			ID: id, OrgID: "org_70", State: breaker.StateActiveHealthy, UpstreamModelName: "m", FirstByteTimeoutMs: fbMs,
+		}}}
+	}
+	candidates := []*resolver.RankedTarget{mkCand("dep_slow", 40), mkCand("dep_fast", 0)}
+	candidates[0].Hedging = policy
+
+	attemptFn := func(ctx context.Context, _ int, cand *resolver.RankedTarget) failover.AttemptResult {
+		w, _ := legWriterFromContext(ctx)
+		if cand.Target.Deployment.ID == "dep_slow" {
+			// Overrun the 40ms TTFT bound, then fail with a throttle
+			// outcome: classification must upgrade to system fault.
+			time.Sleep(90 * time.Millisecond)
+			return failover.AttemptResult{Succeeded: false, Retryable: true, Outcome: breaker.OutcomeThrottle429, HTTPStatus: 429}
+		}
+		if w != nil {
+			_, _ = w.Write([]byte("fast-tok"))
+		}
+		return failover.AttemptResult{Succeeded: true, StreamStarted: true, Outcome: breaker.OutcomeSuccess, HTTPStatus: 200}
+	}
+	streamCtx := context.WithValue(context.Background(), hedgeBudgetContextKey{}, hedgeBudgetContext{
+		primaryHold: 1, hedgeHold: 1, covers: func(a, b int64) bool { return true },
+	})
+	rec := httptest.NewRecorder()
+	execRes := s.executeHedgedPreStreamFailover(rec, context.Background(), streamCtx, "req_ttft", "m", candidates, attemptFn, ingressRequestContext{})
+	if execRes.Winner == nil || execRes.Winner.Target.Deployment.ID != "dep_fast" {
+		t.Fatalf("fast hedge leg must win, got %+v", execRes.Winner)
+	}
+	var slowTrace *failover.RouteAttemptTrace
+	for i := range execRes.Traces {
+		if execRes.Traces[i].DeploymentID == "dep_slow" {
+			slowTrace = &execRes.Traces[i]
+		}
+	}
+	if slowTrace == nil {
+		t.Fatal("slow leg trace missing")
+	}
+	if slowTrace.Outcome != breaker.OutcomeSystemFault {
+		t.Fatalf("TTFT overrun leg must record system fault, got %v", slowTrace.Outcome)
+	}
+}
+
+// tp70CaptureWriter is a thread-safe ResponseWriter for the
+// mid-stream drain test: the handler writes from its own goroutine
+// while the test polls the body for the first token.
+type tp70CaptureWriter struct {
+	mu     sync.Mutex
+	header http.Header
+	body   strings.Builder
+	code   int
+}
+
+func (w *tp70CaptureWriter) Header() http.Header {
+	if w.header == nil {
+		w.header = make(http.Header)
+	}
+	return w.header
+}
+
+func (w *tp70CaptureWriter) WriteHeader(code int) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.code == 0 {
+		w.code = code
+	}
+}
+
+func (w *tp70CaptureWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.code == 0 {
+		w.code = http.StatusOK
+	}
+	return w.body.Write(p)
+}
+
+func (w *tp70CaptureWriter) Flush() {}
+
+func (w *tp70CaptureWriter) String() string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.body.String()
+}
+
+// tp70StallUpstream emits one chat chunk, then stalls until the
+// request context dies (client cancel on server close).
+func tp70StallUpstream() *httptest.Server {
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, "data: {\"id\":\"chatcmpl_drain\",\"object\":\"chat.completion.chunk\",\"model\":\"acme-gpt-upstream\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"drain-token-1\"}}]}\n\n")
+		if f, ok := w.(http.Flusher); ok {
+			f.Flush()
+		}
+		<-r.Context().Done()
+	}))
+}
+
+// tp70SetupDrainServer builds a minimal real ingress Server (real
+// store, vault, catalog, blind broker, snapshot manager) wired to
+// the given upstream URL, following the rerank internal-test
+// pattern. Returns the server and a live virtual key secret.
+func tp70SetupDrainServer(t *testing.T, upstreamURL string) (*Server, string) {
+	t.Helper()
+	ctx := context.Background()
+	nowMs := func() int64 { return time.Now().UnixMilli() }
+	workDir := t.TempDir()
+	store, err := sqlite.Open(ctx, sqlite.Config{DBPath: filepath.Join(workDir, "tanpopo.db"), NowMs: nowMs})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	db := store.RawDB()
+	auditLog, err := audit.NewLogger(audit.LoggerConfig{DB: db, NowMs: nowMs})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyring := trust.TrustedKeyring{PublisherPublicKeys: map[string]ed25519.PublicKey{"acme": pub}}
+	manager, err := snapshot.NewManager(ctx, snapshot.ManagerConfig{DB: db, NowMs: nowMs, Keyring: keyring})
+	if err != nil {
+		t.Fatal(err)
+	}
+	kek, err := vault.NewStaticKEKProvider("tp70-drain-kek", []byte("0123456789abcdef0123456789abcdef"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(kek.Close)
+	vaultStore, err := vault.NewStore(vault.Config{DB: db, KEK: kek, NowMs: nowMs, PostShredHook: store.CheckpointWAL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(vaultStore.Close)
+	catRepo, err := catalog.NewRepository(catalog.Config{DB: db, NowMs: nowMs, Snapshots: manager, Keyring: installer.TrustedKeyring{PublisherPublicKeys: keyring.PublisherPublicKeys}, Audit: auditLog})
+	if err != nil {
+		t.Fatal(err)
+	}
+	blindBroker, err := broker.NewBlindBroker(broker.Config{
+		Resolver: catRepo, PolicyResolver: catRepo, Vault: vaultStore,
+		UnsealCap: vault.MintUnsealCapabilityForBroker(), Audit: auditLog, NowMs: nowMs,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	org, err := store.Tenancy().CreateOrganization(ctx, storageport.CreateOrgParams{Slug: "tp70-drain-org", DisplayName: "TP70 Drain Org", MinPluginTrust: storageport.MinTrustVerifiedOnly})
+	if err != nil {
+		t.Fatal(err)
+	}
+	project, err := store.Tenancy().CreateProject(ctx, org.ID, storageport.CreateProjectParams{Slug: "tp70-drain-proj", DisplayName: "TP70 Drain Proj"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	env, err := store.Tenancy().CreateEnvironment(ctx, org.ID, project.ID, storageport.CreateEnvironmentParams{Slug: "prod"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO principals (id, org_id, kind, email_or_sub, status, version, created_at_ms, updated_at_ms) VALUES ('prc_tp70_op', NULL, 'HUMAN_LOCAL', 'op@acme.test', 'ACTIVE', 1, ?, ?)`, nowMs(), nowMs()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO role_bindings (id, org_id, principal_id, scope_type, scope_id, role_name, version, created_at_ms) VALUES ('rb_tp70_op', NULL, 'prc_tp70_op', 'INSTANCE', 'instance', 'OPERATOR', 1, ?)`, nowMs()); err != nil {
+		t.Fatal(err)
+	}
+
+	pluginsDir := filepath.Join(workDir, "plugins")
+	lifecycle, err := installer.NewLifecycleService(installer.ServiceConfig{
+		DB: db, Audit: auditLog, PluginsDir: pluginsDir, LockfilePath: filepath.Join(workDir, "tanpopo.lock"),
+		Keyring: installer.TrustedKeyring{PublisherPublicKeys: keyring.PublisherPublicKeys}, NowMs: nowMs,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	extDir := filepath.Join(workDir, "acme-decl-src")
+	if err := os.MkdirAll(extDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const declManifest = `apiVersion: tanpopo.dev/extension/v1alpha1
+kind: ExtensionManifest
+metadata:
+  id: "@acme/acme-decl"
+  name: "AcmeAI Declarative Adapter"
+  version: "1.0.0"
+  license: "Apache-2.0"
+compatibility:
+  contractVersion: "0.1"
+  coreVersionRange: ">=0.1.0"
+runtime:
+  tier: "declarative"
+capabilities:
+  - type: "provider_adapter"
+    adapterSlug: "acme-decl"
+    supportedDialects: ["openai_compatible"]
+    authMethods:
+      - id: "bearer"
+        mode: "host_blind_inject"
+        headerName: "Authorization"
+secretSlots:
+  - slot: "api_key"
+    requiredForAuthMethods: ["bearer"]
+permissions:
+  networkEgress:
+    allowedHosts:
+      - "127.0.0.1"
+    allowPrivateIp: true
+    requireTls: false
+  hooks:
+    - "provider:build_validation_probe"
+    - "provider:transform_request"
+    - "provider:transform_response"
+    - "provider:transform_stream_chunk"
+    - "provider:normalize_error"
+adapter:
+  slug: "acme-decl"
+  wireProtocol: "openai_chat_v1"
+  auth:
+    - id: "bearer"
+      mode: "host_blind_inject"
+      secretSlot: "api_key"
+      headerName: "Authorization"
+      valuePrefix: "Bearer "
+`
+	if err := os.WriteFile(filepath.Join(extDir, "manifest.yaml"), []byte(declManifest), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	pkgPath := filepath.Join(workDir, "acme-decl-1.0.0.tpkg")
+	packed, err := testharness.PackExtension(ctx, extDir, pkgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	staged, err := lifecycle.StageFreshInstall(ctx, installer.StageInstallRequest{
+		ArchivePath: pkgPath,
+		Source:      installer.SourceSpec{Kind: installer.SourceKindLocalArchive, URI: "./acme-decl-1.0.0.tpkg", ExpectedSHA256: packed.SHA256},
+		Signature:   installer.ProvenanceSignature{PublisherOrRootSig: ed25519.Sign(priv, installer.SignatureSigningPayload("@acme/acme-decl", "1.0.0", packed.SHA256))},
+		ActorID:     "prc_tp70_op", TargetOrgID: org.ID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	active, err := lifecycle.ApproveAndActivate(ctx, installer.ApproveInstallRequest{
+		InstallationID: staged.Installation.InstallationID, ExpectedVersion: staged.Installation.Version,
+		ApproverPrincipalID: "prc_tp70_op", ActivateImmediately: true, OrgID: org.ID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	adapter, err := catRepo.CreateProviderAdapter(ctx, catalog.CreateProviderAdapterParams{
+		InstallationID: active.InstallationID, AdapterSlug: "acme-decl",
+		SupportedDialects: []string{"openai"}, AllowedHosts: []string{"127.0.0.1"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret, err := vaultStore.SealSecret(ctx, vault.SealSecretParams{OrgID: org.ID, Name: "tp70-drain-key", SecretKind: vault.SecretKindAPIKey, Plaintext: []byte("tp70-drain-provider-secret")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	connection, err := catRepo.CreateProviderConnection(ctx, catalog.CreateProviderConnectionParams{
+		OrgID: org.ID, AdapterID: adapter.ID, Name: "tp70-drain-conn", EndpointBaseURL: upstreamURL,
+		AllowPrivateIP: true, AllowedCIDRs: []string{"127.0.0.1/32"}, DataRegion: "us",
+		BillingMode: catalog.BillingModeCommercialAPI, AuthMode: catalog.AuthModeAPIKey,
+		SecretBindings: []catalog.SecretBindingInput{{SlotName: "api_key", CredentialID: secret.ID, InjectMode: catalog.InjectModeHostBlind}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	connection, err = catRepo.TransitionConnectionState(ctx, org.ID, connection.ID, catalog.ConnStateValidating, connection.Version, "start validation")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := catRepo.TransitionConnectionState(ctx, org.ID, connection.ID, catalog.ConnStateActive, connection.Version, "test activation"); err != nil {
+		t.Fatal(err)
+	}
+
+	logicalModel, err := catRepo.CreateLogicalModel(ctx, catalog.CreateLogicalModelParams{
+		OrgID: &org.ID, CanonicalSlug: "acme/chat-1", ModalityKind: catalog.ModalityChat,
+		ContextWindow: 128000, MaxOutputTokens: 4096,
+		BaseCapabilities: map[string]string{"streaming": "VERIFIED", "tool_calling": "VERIFIED"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := catRepo.CreateModelDeployment(ctx, catalog.CreateModelDeploymentParams{
+		OrgID: org.ID, ConnectionID: connection.ID, LogicalModelID: logicalModel.ID,
+		UpstreamModelName: "acme-gpt-upstream", AssuranceLevel: catalog.AssuranceTested,
+		State:            catalog.DeployStateActiveHealthy,
+		ConnectTimeoutMs: 5000, FirstByteTimeoutMs: 5000, IdleChunkTimeoutMs: 5000,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	keySvc, err := vkey.NewService(vkey.ServiceConfig{DB: db, NowMs: nowMs, Snapshots: manager, AuditSink: auditLog})
+	if err != nil {
+		t.Fatal(err)
+	}
+	createdVK, err := keySvc.Create(ctx, vkey.CreateParams{
+		OrgID: org.ID, ProjectID: project.ID, EnvID: env.ID,
+		Name: "tp70-drain-vk", AllowedPlanes: "PROVIDER", MaxConcurrentStreams: 4,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.Refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+	server, err := NewServer(ServerConfig{Snapshots: manager, Broker: blindBroker, PluginsDir: pluginsDir, Audit: auditLog, NowMs: nowMs})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return server, createdVK.SecretKey
+}
+
+// AC-036-03 permanent adoption (QA observation on d881395f): a
+// stream that already emitted a token, then stalls, must receive
+// exactly one server_draining_abort frame when the server closes,
+// and never a [DONE] sentinel after it.
+func TestTP70MidStreamDrainAbortFrame(t *testing.T) {
+	upstream := tp70StallUpstream()
+	defer upstream.Close()
+	server, vkSecret := tp70SetupDrainServer(t, upstream.URL)
+
+	reqCtx, cancelReq := context.WithCancel(context.Background())
+	defer cancelReq()
+	body := `{"model":"acme/chat-1","stream":true,"messages":[{"role":"user","content":"hello"}]}`
+	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(body)).WithContext(reqCtx)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+vkSecret)
+	cw := &tp70CaptureWriter{}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		server.ServeHTTP(cw, req)
+	}()
+
+	deadline := time.Now().Add(15 * time.Second)
+	for !strings.Contains(cw.String(), "drain-token-1") {
+		if time.Now().After(deadline) {
+			cancelReq()
+			t.Fatalf("first token never arrived; body=%q", cw.String())
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	closeDone := make(chan struct{})
+	go func() {
+		defer close(closeDone)
+		_ = server.Close(context.Background())
+	}()
+	for !server.closed.Load() {
+		if time.Now().After(deadline) {
+			t.Fatal("server never marked closed")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	cancelReq()
+
+	select {
+	case <-done:
+	case <-time.After(15 * time.Second):
+		t.Fatalf("handler never returned after drain; body=%q", cw.String())
+	}
+	select {
+	case <-closeDone:
+	case <-time.After(15 * time.Second):
+		t.Fatal("server Close never returned")
+	}
+
+	framed := cw.String()
+	if n := strings.Count(framed, "server_draining_abort"); n != 1 {
+		t.Fatalf("drain abort frame count=%d, want exactly 1; body=%q", n, framed)
+	}
+	if strings.Contains(framed, "[DONE]") {
+		t.Fatalf("drained stream must not carry [DONE] after abort; body=%q", framed)
+	}
+	if !strings.Contains(framed, "drain-token-1") {
+		t.Fatalf("emitted token lost before abort frame; body=%q", framed)
 	}
 }
