@@ -1152,6 +1152,14 @@ class TestActiveImplementation(unittest.TestCase):
         ])
         self._assert_code("CONTRACT-COMPAT")
 
+    def test_n_contract_sanctioned_0071_wildcard_still_fails(self):
+        # No wildcards in the sanctioned set: a wildcard triple over the
+        # sanctioned prefix still fails CONTRACT-COMPAT (Ruling A exact ops).
+        self._add_ops_to_head_yaml(self.root, "openapi/admin-v1.yaml", [
+            ("get", "/admin/v1/budgets/{budgetId}/*"),
+        ])
+        self._assert_code("CONTRACT-COMPAT")
+
     def test_n_contract_sanctioned_0071_triple_dataplane_still_fails(self):
         self._add_ops_to_head_yaml(self.root, "openapi/dataplane-v1.yaml", [
             ("get", "/admin/v1/budgets/{budgetId}/leases"),
