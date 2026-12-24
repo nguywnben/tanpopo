@@ -19,7 +19,12 @@
   "required_w0_w5_wave_exit_gate": "TP-IMP-0074",
   "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
   "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
-  "active_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+  "active_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
   "closed_in_w0_w5": false,
-  "evidence_records": []
+  "evidence_records": [
+    {
+      "sha": "cc721887c4bc9971d079928080215f389b44ce71",
+      "ref": "qa-TP-IMP-0074"
+    }
+  ]
 }
