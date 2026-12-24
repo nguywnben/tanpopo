@@ -355,3 +355,33 @@ func TestEgressSSRFBlockedMetricBoundedLabels(t *testing.T) {
 		}
 	}
 }
+
+// SA Low (FEAT-049): deleting a previously loaded token file fails
+// closed (token cleared -> 403), never keeps the stale token valid.
+func TestScrapeTokenFileDeleteClearsToken(t *testing.T) {
+	t.Parallel()
+	reg, err := otel.NewMetricsRegistry(otel.MetricsConfig{ScrapeBearerToken: "tok-alpha"})
+	if err != nil {
+		t.Fatalf("NewMetricsRegistry: %v", err)
+	}
+	path := filepath.Join(t.TempDir(), "scrape-token-del")
+	if err := os.WriteFile(path, []byte("tok-from-file"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	reloader := otel.NewScrapeTokenFileReloader(reg, path)
+	if err := reloader.LoadInitial(); err != nil {
+		t.Fatalf("LoadInitial: %v", err)
+	}
+	if rec := scrape(t, reg, "tok-from-file"); rec.Code != http.StatusOK {
+		t.Fatalf("file token must authenticate before delete, got %d", rec.Code)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reloader.ReloadIfChanged(); err == nil {
+		t.Fatalf("expected error after token file deletion")
+	}
+	if rec := scrape(t, reg, "tok-from-file"); rec.Code != http.StatusForbidden {
+		t.Fatalf("stale token must fail closed 403 after file deletion, got %d", rec.Code)
+	}
+}

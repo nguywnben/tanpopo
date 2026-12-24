@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/nguywnben/tanpopo/internal/iam/auth"
 	"github.com/nguywnben/tanpopo/internal/iam/rbac"
@@ -239,15 +240,17 @@ var traceExportColumns = []string{
 }
 
 // neutralizeCSVCell defangs spreadsheet formula injection: cells whose
-// first non-blank character is =, +, -, @, tab, or CR get a leading
-// single quote (FEAT-048 AC-048-03).
+// first non-whitespace character is =, +, -, or @ get a leading single
+// quote (FEAT-048 AC-048-03). The whitespace set is the full Unicode
+// space set (space, tab, LF, VT, FF, CR, NBSP, ...) so spreadsheet
+// parsers cannot be reached through padded formula prefixes.
 func neutralizeCSVCell(v string) string {
-	trimmed := strings.TrimLeft(v, " \t")
+	trimmed := strings.TrimLeftFunc(v, unicode.IsSpace)
 	if trimmed == "" {
 		return v
 	}
 	switch trimmed[0] {
-	case '=', '+', '-', '@', '\t', '\r':
+	case '=', '+', '-', '@':
 		return "'" + v
 	}
 	return v
@@ -604,24 +607,31 @@ func writeSSEvent(w http.ResponseWriter, flusher http.Flusher, event string, dat
 	flusher.Flush()
 }
 
-// traceStreamStillAuthorized quietly re-resolves the stream credential
+// resolveTraceStreamActor quietly re-resolves the stream credential
 // (bearer verifier or admin session) without writing an error response.
-// It runs on a coarse ticker, never per frame, so revocation severs the
-// stream in under 5s while frame delivery stays at zero SQL selects.
-func (s *Server) traceStreamStillAuthorized(ctx context.Context, r *http.Request, principalID string) bool {
+// It runs on a coarse ticker, never per frame, so credential revocation
+// and scope/role downgrades sever the stream in under 5s while frame
+// delivery stays at zero SQL selects. Nil means sever.
+func (s *Server) resolveTraceStreamActor(ctx context.Context, r *http.Request, principalID string) *rbac.Actor {
 	authz := strings.TrimSpace(r.Header.Get("Authorization"))
 	if len(authz) > 7 && strings.EqualFold(authz[:7], "Bearer ") {
 		if s.tokenVerifier == nil {
-			return false
+			return nil
 		}
 		actor, _, err := s.tokenVerifier(auth.WithClientIP(ctx, s.extractClientIP(r)), strings.TrimSpace(authz[7:]))
-		return err == nil && actor != nil && actor.PrincipalID == principalID
+		if err != nil || actor == nil || actor.PrincipalID != principalID {
+			return nil
+		}
+		return actor
 	}
 	if s.auth == nil {
-		return false
+		return nil
 	}
 	actor, _, err := s.auth.AuthenticateAdminHTTPRequest(r)
-	return err == nil && actor != nil && actor.PrincipalID == principalID
+	if err != nil || actor == nil || actor.PrincipalID != principalID {
+		return nil
+	}
+	return actor
 }
 
 // handleStreamTraces serves the authenticated metadata-only live trace
@@ -730,6 +740,11 @@ func (s *Server) handleStreamTraces(w http.ResponseWriter, r *http.Request) {
 	revalidate := time.NewTicker(traceStreamRevalidateInterval)
 	defer revalidate.Stop()
 
+	connectTarget := rbac.TargetScope{OrgID: orgID, IsCollectionList: projectParam == ""}
+	if projectParam != "" {
+		connectTarget.ProjectID = projectParam
+	}
+
 	var errorTimesMs []int64
 	spikeActive := false
 	for {
@@ -740,7 +755,25 @@ func (s *Server) handleStreamTraces(w http.ResponseWriter, r *http.Request) {
 			_, _ = fmt.Fprint(w, ": heartbeat\n\n")
 			flusher.Flush()
 		case <-revalidate.C:
-			if !s.traceStreamStillAuthorized(streamCtx, r, sc.Actor.PrincipalID) {
+			fresh := s.resolveTraceStreamActor(streamCtx, r, sc.Actor.PrincipalID)
+			if fresh == nil {
+				cancelStream()
+				return
+			}
+			// Scope/role revocation severs even when the credential
+			// itself still resolves: the fresh actor must still be
+			// authorized for the connect-time target (BR-053-03, SA Medium).
+			if err := rbac.Authorize(fresh, rbac.ActionTraceReadMeta, connectTarget); err != nil {
+				cancelStream()
+				return
+			}
+			orgWide = actorHasOrgScopeBinding(fresh, orgID)
+			boundProjects = actorProjectIDs(fresh, orgID)
+			projectSet = make(map[string]bool, len(boundProjects))
+			for _, pid := range boundProjects {
+				projectSet[pid] = true
+			}
+			if projectParam != "" && !orgWide && !projectSet[projectParam] {
 				cancelStream()
 				return
 			}

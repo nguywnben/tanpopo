@@ -527,3 +527,150 @@ func TestTP0075TraceListQueryTimeout408(t *testing.T) {
 		t.Fatalf("expected query_timeout, got %s", env.Error.Code)
 	}
 }
+
+// SA Medium (BR-053-03): scope/role revocation mid-stream severs or
+// re-scopes the tail. Binding swap proj_a -> proj_b stops proj_a frames
+// (fresh scope intersects the filter); emptying bindings severs.
+func TestTP0075TraceStreamScopeRevocationSevers(t *testing.T) {
+	h := newAdminTestHarness(t)
+	boot, cookie := tp0075Bootstrap(t, h, "tp0075-org-sev", "tp0075-proj-sev-a")
+	projB := tp0075CreateProject(t, h, cookie, boot.CSRFToken, "tp0075-proj-sev-b")
+	fanout := otel.NewLocalTraceFanout()
+	h.srv.traceFanout = fanout
+	h.registerBearerToken("tok_0075_sev", tp0075StreamActor(boot.OrgID, boot.ProjectID))
+
+	ts := httptest.NewServer(h.srv)
+	defer ts.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, ts.URL+"/admin/v1/traces/stream?errors_only=true", nil)
+	if err != nil {
+		t.Fatalf("build request: %v", err)
+	}
+	req.Header.Set("Authorization", "Bearer tok_0075_sev")
+	resp, err := ts.Client().Do(req)
+	if err != nil {
+		t.Fatalf("open stream: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("stream status=%d", resp.StatusCode)
+	}
+	lines := make(chan string, 64)
+	go func() {
+		defer close(lines)
+		scanner := bufio.NewScanner(resp.Body)
+		scanner.Buffer(make([]byte, 0, 4096), 1024*1024)
+		for scanner.Scan() {
+			lines <- scanner.Text()
+		}
+	}()
+	nowMs := h.fk.Now().UTC().UnixMilli()
+	publish := func(projectID, reqID string) {
+		fanout.PublishTrace(context.Background(), otel.TraceFrame{
+			OrgID: boot.OrgID, ProjectID: projectID, RequestID: reqID,
+			EntryPoint: "unified_http", RouteSlug: "gpt-live", HTTPStatus: 502,
+			DurationMs: 9, CreatedAtMs: nowMs,
+		})
+	}
+	expectContains := func(want string, timeout time.Duration) {
+		t.Helper()
+		deadline := time.After(timeout)
+		for {
+			select {
+			case line, open := <-lines:
+				if !open {
+					t.Fatalf("stream closed while waiting for %q", want)
+				}
+				if strings.Contains(line, want) {
+					return
+				}
+			case <-deadline:
+				t.Fatalf("timed out waiting for %q", want)
+			}
+		}
+	}
+	expectContains("degraded_local_node_only", 3*time.Second)
+	publish(boot.ProjectID, "trc_0075sev_before")
+	expectContains("trc_0075sev_before", 3*time.Second)
+
+	// Swap binding proj_a -> proj_b: after the next revalidation tick,
+	// proj_a frames must stop and proj_b frames must flow.
+	h.registerBearerToken("tok_0075_sev", tp0075StreamActor(boot.OrgID, projB))
+	time.Sleep(2600 * time.Millisecond)
+	publish(boot.ProjectID, "trc_0075sev_staleproj")
+	publish(projB, "trc_0075sev_newproj")
+	// Collect for a bounded window; newproj must arrive, staleproj must not.
+	deadline := time.Now().Add(4 * time.Second)
+	sawNew := false
+	for time.Now().Before(deadline) {
+		select {
+		case line, open := <-lines:
+			if !open {
+				t.Fatalf("stream closed unexpectedly during scope swap window")
+			}
+			if strings.Contains(line, "trc_0075sev_staleproj") {
+				t.Fatalf("stale-project frame delivered after binding revocation: %s", line)
+			}
+			if strings.Contains(line, "trc_0075sev_newproj") {
+				sawNew = true
+			}
+		case <-time.After(200 * time.Millisecond):
+		}
+		if sawNew {
+			break
+		}
+	}
+	if !sawNew {
+		t.Fatalf("proj_b frame not delivered after binding swap (fresh scope not applied)")
+	}
+
+	// Empty bindings: collection authorize fails on next tick -> sever.
+	h.registerBearerToken("tok_0075_sev", &rbac.Actor{
+		PrincipalID:     "prc_0075_stream",
+		CredentialPlane: rbac.CredentialPlaneAdminService,
+	})
+	closedDeadline := time.Now().Add(6 * time.Second)
+	closed := false
+	for time.Now().Before(closedDeadline) {
+		select {
+		case _, open := <-lines:
+			if !open {
+				closed = true
+			}
+		case <-time.After(300 * time.Millisecond):
+		}
+		if closed {
+			break
+		}
+	}
+	if !closed {
+		t.Fatalf("stream survived binding removal beyond the sever bound")
+	}
+}
+
+// SA Low: CSV formula neutralization covers the full Unicode whitespace
+// set before the formula character.
+func TestTP0075NeutralizeCSVCellPrefixes(t *testing.T) {
+	t.Parallel()
+	cases := map[string]string{
+		"=cmd":         "'=cmd",
+		"+cmd":         "'+cmd",
+		"-cmd":         "'-cmd",
+		"@cmd":         "'@cmd",
+		" =cmd":        "' =cmd",
+		"\t=cmd":       "'\t=cmd",
+		"\n=cmd":       "'\n=cmd",
+		"\x0b+cmd":     "'\x0b+cmd",
+		"\x0c@cmd":     "'\x0c@cmd",
+		"\u00a0-cmd":   "'\u00a0-cmd",
+		"gpt-4o":       "gpt-4o",
+		"":             "",
+		"upstream_502": "upstream_502",
+	}
+	for in, want := range cases {
+		if got := neutralizeCSVCell(in); got != want {
+			t.Fatalf("neutralizeCSVCell(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

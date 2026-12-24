@@ -915,7 +915,8 @@ func (r *ScrapeTokenFileReloader) LoadInitial() error {
 
 // ReloadIfChanged re-reads the token file only when its mtime or size
 // changed since the last load. It reports whether the token changed.
-// Read errors are returned and the previous token stays installed.
+// Read errors are returned; when a previously loaded file becomes
+// missing or unreadable the installed token is cleared (fail closed).
 func (r *ScrapeTokenFileReloader) ReloadIfChanged() (bool, error) {
 	if r == nil {
 		return false, nil
@@ -928,6 +929,12 @@ func (r *ScrapeTokenFileReloader) reload(force bool) (bool, error) {
 	defer r.mu.Unlock()
 	info, err := os.Stat(r.path)
 	if err != nil {
+		// A previously loaded token file that disappears must fail
+		// closed, never keep authenticating with the stale token.
+		if r.loaded {
+			r.reg.SetScrapeBearerToken("")
+			r.loaded = false
+		}
 		return false, fmt.Errorf("telemetry: stat metrics scrape token file: %w", err)
 	}
 	if !force && r.loaded && info.ModTime().Equal(r.modTime) && info.Size() == r.size {
@@ -935,6 +942,10 @@ func (r *ScrapeTokenFileReloader) reload(force bool) (bool, error) {
 	}
 	raw, err := os.ReadFile(r.path) // #nosec G304 -- operator-configured token path
 	if err != nil {
+		if r.loaded {
+			r.reg.SetScrapeBearerToken("")
+			r.loaded = false
+		}
 		return false, fmt.Errorf("telemetry: read metrics scrape token file: %w", err)
 	}
 	token := strings.TrimSpace(string(raw))
