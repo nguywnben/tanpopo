@@ -185,9 +185,23 @@ func (s *SemanticCache) ListNamespaces(ctx context.Context, orgID, projectID str
 // StoreSemantic seals a response under the Project DEK bound to the
 // strict partition AAD and indexes its Host embedding. The plaintext
 // prompt never leaves this Host call.
-func (s *SemanticCache) StoreSemantic(ctx context.Context, ns SemanticNamespace, part SemanticPartition, prompt, aclFingerprintSHA256 string, responseBody []byte) (string, error) {
+//
+// Store-side guards mirror lookup (SA H2/M2 remediation): negated
+// prompts and tool-bearing requests are REFUSED here, so a negated or
+// tool-context answer can never enter the pool and serve a later
+// affirmative/no-tools paraphrase. Storing is permitted under both
+// LIVE_SERVE and SHADOW_LOG_ONLY namespaces (shadow serving stays
+// blocked at lookup); the route∧namespace conjunction gates SERVING,
+// never storing (CR Required 1 + SA H3, reconciled).
+func (s *SemanticCache) StoreSemantic(ctx context.Context, ns SemanticNamespace, part SemanticPartition, prompt, aclFingerprintSHA256 string, hasTools bool, responseBody []byte) (string, error) {
 	if len(responseBody) == 0 {
 		return "", fmt.Errorf("%w: response body is required", ErrSemanticNamespaceInvalid)
+	}
+	if hasTools {
+		return "", ErrSemanticToolsPresent
+	}
+	if HasNegation(prompt) {
+		return "", ErrSemanticNegatedPrompt
 	}
 	partitionKey, err := part.PartitionKeySHA256(ns.PartitionSaltSHA256)
 	if err != nil {
@@ -208,24 +222,89 @@ func (s *SemanticCache) StoreSemantic(ctx context.Context, ns SemanticNamespace,
 		entryID:        entryID,
 		namespaceID:    ns.ID,
 		partitionKey:   partitionKey,
+		orgID:          part.OrgID,
+		projectID:      part.ProjectID,
 		aclFingerprint: strings.TrimSpace(aclFingerprintSHA256),
+		entities:       EntitiesIn(prompt),
 		embedding:      BuiltinEmbed(prompt),
 		nonce:          nonce,
 		ciphertext:     ciphertext,
 		expiresAtMs:    s.nowMs() + ttlMs,
 	}
-	// Persist the incremented entry count before indexing in memory so
-	// a namespace row never under-reports live entries after a flush.
-	if err := s.incrementEntryCount(ctx, part.OrgID, part.ProjectID, part.EnvID); err != nil {
-		return "", err
+	// entry_count increments only for genuinely new entry IDs (CR
+	// remediation): re-storing the deterministic ID overwrites in
+	// place and must not drift the persisted count upward.
+	globalSemanticStore.RLock()
+	_, alreadyPresent := globalSemanticStore.m[s.semanticKeyFor(entryID)]
+	globalSemanticStore.RUnlock()
+	if !alreadyPresent {
+		if err := s.incrementEntryCount(ctx, part.OrgID, part.ProjectID, part.EnvID); err != nil {
+			return "", err
+		}
 	}
-	globalSemanticStore.Lock()
-	if len(globalSemanticStore.m) > 16384 {
-		globalSemanticStore.m = make(map[globalSemanticKey]*semanticEntry)
-	}
-	globalSemanticStore.m[s.semanticKeyFor(entryID)] = entry
-	globalSemanticStore.Unlock()
+	s.putSemanticEntry(entry)
 	return entryID, nil
+}
+
+// putSemanticEntry inserts one sealed entry under the per-(org,
+// project) scope bound (SA M3): pressure evicts expired then
+// arbitrary entries of THE SAME scope only, and maintains the
+// partition index. Never clears other tenants' entries.
+func (s *SemanticCache) putSemanticEntry(entry *semanticEntry) {
+	globalSemanticStore.Lock()
+	defer globalSemanticStore.Unlock()
+	dbID := s.storeID()
+	now := s.nowMs()
+	scopeLive := 0
+	for k, e := range globalSemanticStore.m {
+		if k.dbID != dbID || e.orgID != entry.orgID || e.projectID != entry.projectID {
+			continue
+		}
+		if e.expiresAtMs <= now {
+			s.deleteSemanticEntryLocked(k, e)
+			continue
+		}
+		scopeLive++
+	}
+	for scopeLive >= semanticScopeCap {
+		evicted := false
+		for k, e := range globalSemanticStore.m {
+			if k.dbID == dbID && e.orgID == entry.orgID && e.projectID == entry.projectID && k.entryID != entry.entryID {
+				s.deleteSemanticEntryLocked(k, e)
+				scopeLive--
+				evicted = true
+				break
+			}
+		}
+		if !evicted {
+			break
+		}
+	}
+	key := s.semanticKeyFor(entry.entryID)
+	globalSemanticStore.m[key] = entry
+	ik := s.semanticIndexKeyFor(entry.partitionKey)
+	bucket, ok := globalSemanticIndex.m[ik]
+	if !ok {
+		bucket = make(map[string]struct{})
+		globalSemanticIndex.m[ik] = bucket
+	}
+	bucket[entry.entryID] = struct{}{}
+}
+
+// deleteSemanticEntryLocked removes one entry + its index membership.
+// Caller must hold globalSemanticStore.Lock.
+func (s *SemanticCache) deleteSemanticEntryLocked(key globalSemanticKey, e *semanticEntry) {
+	delete(globalSemanticStore.m, key)
+	if e == nil {
+		return
+	}
+	ik := globalSemanticIndexKey{dbID: key.dbID, partitionKey: e.partitionKey}
+	if bucket, ok := globalSemanticIndex.m[ik]; ok {
+		delete(bucket, e.entryID)
+		if len(bucket) == 0 {
+			delete(globalSemanticIndex.m, ik)
+		}
+	}
 }
 
 func (s *SemanticCache) incrementEntryCount(ctx context.Context, orgID, projectID, envID string) error {
@@ -268,11 +347,18 @@ type SemanticLookupResult struct {
 	ShadowWouldHit bool   `json:"shadow_would_hit,omitempty"`
 }
 
-// LookupSemantic resolves a prompt against LIVE_SERVE (or shadow)
-// entries in exactly one tenant partition. It never returns an error
-// for plugin faults, timeouts, or undecryptable entries: those fail
-// open to CACHE_MISS (AC-045-03). DB/config errors are returned.
-func (s *SemanticCache) LookupSemantic(ctx context.Context, part SemanticPartition, prompt, aclFingerprintSHA256 string, hasTools bool) (SemanticLookupResult, error) {
+// LookupSemantic resolves a prompt against entries in exactly one
+// tenant partition. Serving requires the route∧namespace conjunction
+// (SA H3 remediation): routeMode must be LIVE_SERVE AND the persisted
+// namespace mode must be LIVE_SERVE; either side in SHADOW_LOG_ONLY
+// logs a would-hit and never serves. It never returns an error for
+// plugin faults, timeouts, or undecryptable entries: those fail open
+// to CACHE_MISS (AC-045-03). DB/config errors are returned.
+func (s *SemanticCache) LookupSemantic(ctx context.Context, part SemanticPartition, prompt, aclFingerprintSHA256 string, hasTools bool, routeMode SemanticMode) (SemanticLookupResult, error) {
+	if routeMode == SemanticOff {
+		s.misses.Add(1)
+		return SemanticLookupResult{Outcome: "BYPASS", Reason: "route_off"}, nil
+	}
 	ns, found, err := s.GetNamespace(ctx, part.OrgID, part.ProjectID, part.EnvID)
 	if err != nil {
 		return SemanticLookupResult{}, err
@@ -294,13 +380,25 @@ func (s *SemanticCache) LookupSemantic(ctx context.Context, part SemanticPartiti
 		return SemanticLookupResult{}, err
 	}
 	queryEmb := BuiltinEmbed(prompt)
+	queryEntities := EntitiesIn(prompt)
 	now := s.nowMs()
+	// Partition-index scan (CR remediation): only this partition's
+	// bucket is visited; entity-mismatched entries are excluded
+	// before any guest sees them (SA M1 entity guard).
+	globalSemanticIndex.RLock()
+	bucketIDs := make([]string, 0)
+	if bucket, ok := globalSemanticIndex.m[s.semanticIndexKeyFor(partitionKey)]; ok {
+		for id := range bucket {
+			bucketIDs = append(bucketIDs, id)
+		}
+	}
+	globalSemanticIndex.RUnlock()
 	globalSemanticStore.RLock()
 	candidates := make([]*semanticEntry, 0)
 	telemetry := make([]extport.CacheCandidateTelemetry, 0)
-	dbID := fmt.Sprintf("%p", s.db)
-	for k, e := range globalSemanticStore.m {
-		if k.dbID != dbID {
+	for _, entryID := range bucketIDs {
+		e, ok := globalSemanticStore.m[s.semanticKeyFor(entryID)]
+		if !ok {
 			continue
 		}
 		if e.namespaceID != ns.ID || e.partitionKey != partitionKey {
@@ -310,6 +408,9 @@ func (s *SemanticCache) LookupSemantic(ctx context.Context, part SemanticPartiti
 			continue
 		}
 		if e.aclFingerprint != strings.TrimSpace(aclFingerprintSHA256) {
+			continue
+		}
+		if entitySetsConflict(queryEntities, e.entities) {
 			continue
 		}
 		candidates = append(candidates, e)
@@ -334,7 +435,9 @@ func (s *SemanticCache) LookupSemantic(ctx context.Context, part SemanticPartiti
 		s.misses.Add(1)
 		return SemanticLookupResult{Outcome: "CACHE_MISS", Reason: "below_floor", SimilarityBPS: bestBPS}, nil
 	}
-	if ns.Mode == SemanticShadowLogOnly {
+	// Conjunction (SA H3): serve only when route AND namespace are
+	// both LIVE_SERVE. Either side SHADOW_LOG_ONLY logs the would-hit.
+	if ns.Mode != SemanticLiveServe || routeMode != SemanticLiveServe {
 		s.shadowWouldHits.Add(1)
 		s.misses.Add(1)
 		return SemanticLookupResult{Outcome: "CACHE_MISS", Reason: "shadow_log_only", EntryID: bestID, SimilarityBPS: bestBPS, ShadowWouldHit: true}, nil
@@ -407,7 +510,12 @@ func (s *SemanticCache) resolveBest(ctx context.Context, ns SemanticNamespace, q
 func (s *SemanticCache) dropEntry(entryID string) {
 	globalSemanticStore.Lock()
 	defer globalSemanticStore.Unlock()
-	delete(globalSemanticStore.m, s.semanticKeyFor(entryID))
+	key := s.semanticKeyFor(entryID)
+	if e, ok := globalSemanticStore.m[key]; ok {
+		s.deleteSemanticEntryLocked(key, e)
+	} else {
+		delete(globalSemanticStore.m, key)
+	}
 }
 
 // FlushNamespace drops every in-memory entry of one namespace and
@@ -424,8 +532,8 @@ func (s *SemanticCache) FlushNamespace(ctx context.Context, orgID, projectID, en
 	var dropped int64
 	globalSemanticStore.Lock()
 	for k, e := range globalSemanticStore.m {
-		if k.dbID == fmt.Sprintf("%p", s.db) && e.namespaceID == ns.ID {
-			delete(globalSemanticStore.m, k)
+		if k.dbID == s.storeID() && e.namespaceID == ns.ID {
+			s.deleteSemanticEntryLocked(k, e)
 			dropped++
 		}
 	}

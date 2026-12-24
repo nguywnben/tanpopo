@@ -157,44 +157,67 @@ func canonicalizeValue(v any) (any, error) {
 	return out, nil
 }
 
-// CanonicalizeToolParameters rewrites tools[].function.parameters
-// (OpenAI chat), tools[].parameters (Responses), and
-// tools[].input_schema (Anthropic messages) subtrees in RFC 8785
-// canonical form so key permutation across turns cannot change the
-// request prefix bytes (BR-046-01 / AC-046-01).
+// CanonicalizeToolParameters rewrites ONLY the parameter subtrees —
+// tools[].function.parameters (OpenAI chat), tools[].parameters
+// (Responses), tools[].input_schema (Anthropic messages) — in RFC 8785
+// canonical form, so key permutation across turns cannot change the
+// request prefix bytes (BR-046-01 / AC-046-01). Every other byte of
+// the document is preserved verbatim via json.RawMessage splicing
+// (CR/SA remediation: no whole-document JCS rewrite).
 func CanonicalizeToolParameters(body []byte) ([]byte, bool, error) {
-	doc, err := decodeRequestObject(body)
-	if err != nil {
-		return body, false, err
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(body, &top); err != nil || top == nil {
+		return body, false, fmt.Errorf("cache: decode prompt-cache request object: %w", err)
 	}
-	tools, ok := doc["tools"].([]any)
-	if !ok || len(tools) == 0 {
+	toolsRaw, ok := top["tools"]
+	if !ok {
 		return body, false, nil
 	}
-	changed := false
-	for _, item := range tools {
-		m, ok := item.(map[string]any)
-		if !ok {
-			continue
+	var tools []map[string]json.RawMessage
+	if err := json.Unmarshal(toolsRaw, &tools); err != nil || len(tools) == 0 {
+		return body, false, nil
+	}
+	canonParams := func(raw json.RawMessage) (json.RawMessage, error) {
+		dec := json.NewDecoder(bytes.NewReader(raw))
+		dec.UseNumber()
+		var v any
+		if err := dec.Decode(&v); err != nil {
+			return nil, err
 		}
-		if fn, ok := m["function"].(map[string]any); ok {
-			if params, has := fn["parameters"]; has && params != nil {
-				canon, err := canonicalizeValue(params)
-				if err != nil {
-					return body, false, err
+		canon, err := canonicalizeValue(v)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(canon)
+	}
+	changed := false
+	for _, tool := range tools {
+		if fnRaw, has := tool["function"]; has {
+			var fn map[string]json.RawMessage
+			if err := json.Unmarshal(fnRaw, &fn); err == nil {
+				if pRaw, hasP := fn["parameters"]; hasP && string(pRaw) != "null" {
+					canon, err := canonParams(pRaw)
+					if err != nil {
+						return body, false, err
+					}
+					fn["parameters"] = canon
+					fnBytes, err := json.Marshal(fn)
+					if err != nil {
+						return body, false, err
+					}
+					tool["function"] = fnBytes
+					changed = true
 				}
-				fn["parameters"] = canon
-				changed = true
+				continue
 			}
-			continue
 		}
 		for _, key := range []string{"parameters", "input_schema"} {
-			if params, has := m[key]; has && params != nil {
-				canon, err := canonicalizeValue(params)
+			if pRaw, has := tool[key]; has && string(pRaw) != "null" {
+				canon, err := canonParams(pRaw)
 				if err != nil {
 					return body, false, err
 				}
-				m[key] = canon
+				tool[key] = canon
 				changed = true
 			}
 		}
@@ -202,7 +225,12 @@ func CanonicalizeToolParameters(body []byte) ([]byte, bool, error) {
 	if !changed {
 		return body, false, nil
 	}
-	out, err := audit.CanonicalizeValue(doc)
+	toolsBytes, err := json.Marshal(tools)
+	if err != nil {
+		return body, false, err
+	}
+	top["tools"] = toolsBytes
+	out, err := json.Marshal(top)
 	if err != nil {
 		return body, false, err
 	}
@@ -353,7 +381,10 @@ func InjectPromptCacheBreakpoints(body []byte, policy PromptCachePolicy, caching
 	if !res.Canonicalized && injected == 0 {
 		return res, nil
 	}
-	out, err := audit.CanonicalizeValue(doc)
+	// Deterministic marshal without whole-document JCS number
+	// normalization: map keys sort, json.Number lexemes are preserved
+	// verbatim (CR/SA remediation — injection adds cache_control only).
+	out, err := json.Marshal(doc)
 	if err != nil {
 		return res, err
 	}

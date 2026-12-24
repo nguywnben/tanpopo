@@ -296,7 +296,10 @@ func (s *Server) handleUpsertSemanticNamespace(w http.ResponseWriter, r *http.Re
 	var instOK bool
 	instErr := s.withOrgReadTx(ctx, orgID, func(q adminDBQuerier) error {
 		var one int
-		err := q.QueryRowContext(ctx, s.rebind(`SELECT 1 FROM extension_installations WHERE id = ?`), extID).Scan(&one)
+		// SA L2 remediation: installations are instance-global (no
+		// org_id column exists), so scope the reference oracle by
+		// requiring a CACHE_STRATEGY package installation explicitly.
+		err := q.QueryRowContext(ctx, s.rebind(`SELECT 1 FROM extension_installations i JOIN extension_packages p ON p.id = i.package_id WHERE i.id = ? AND p.extension_kind = 'CACHE_STRATEGY'`), extID).Scan(&one)
 		instOK = err == nil
 		return err
 	})

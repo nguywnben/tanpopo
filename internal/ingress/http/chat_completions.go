@@ -325,12 +325,16 @@ func (s *Server) executeChatCompletionHop(
 			ModelDeploymentID: target.Deployment.ID,
 			Model:             modelSlug,
 			ResidencyZone:     target.Deployment.DataRegion,
-			RequestBody:       rawBody,
+			// ZDR OR semantics (item 9): authoritative connection
+			// attestation OR client X-Tanpopo-ZDR attestation.
+			ZDR:         (cand != nil && cand.ZDRVerified) || cache.HasZDRAttestation(reqHeaders),
+			RequestBody: rawBody,
 		})
 		if elErr == nil {
 			cacheEligibility = el
 			if el.Eligible {
 				if cachedBody, tier, hitErr := s.responseCache.LookupWithTier(hopCtx, key.OrgID, key.ProjectID, key.EnvID, el.CacheKeySHA256); hitErr == nil && len(cachedBody) > 0 {
+					s.responseCache.RecordAvoidedCostMicros(budgetSess.currentHoldMicros())
 					budgetSess.releaseIfUnsettled()
 					w.Header().Set("X-Tanpopo-Cache", tier)
 					writeSettledJSONResponse(w, hopCtx, meta.RequestID, nil, cachedBody, idemClaim)
@@ -350,15 +354,18 @@ func (s *Server) executeChatCompletionHop(
 	// persisted namespace mode is authoritative; the route policy is
 	// the per-route opt-in gate.
 	var semHop *semanticHopContext
-	// Bypass parity (ruling item 5): X-Tanpopo-No-Cache and stateful
-	// requests perform no semantic read and no semantic write.
-	semanticBypassed := cache.HasTanpopoNoCache(reqHeaders) || cache.IsStatefulRequestBody(rawBody)
+	// Bypass parity (ruling item 5, CR Required 2): X-Tanpopo-No-Cache,
+	// Cache-Control no-store/no-cache, and stateful requests perform
+	// no semantic read and no semantic write (semHop stays nil).
+	semanticBypassed := cache.HasTanpopoNoCache(reqHeaders) || cache.HasNoStoreCacheControl(reqHeaders) || cache.IsStatefulRequestBody(rawBody) ||
+		(cand != nil && cand.ZDRVerified) || cache.HasZDRAttestation(reqHeaders)
 	if !semanticBypassed && !reqEnvelope.Stream && s.responseCache != nil && key != nil && target != nil && target.Deployment != nil && cand != nil && cand.SemanticCache != nil {
 		if semMode := strings.ToUpper(strings.TrimSpace(cand.SemanticCache.Mode)); semMode == "LIVE_SERVE" || semMode == "SHADOW_LOG_ONLY" {
 			if part, prompt, aclFP, ok := semanticPartitionForHop(key, target, modelSlug, effPolicy, rawBody, reqEnvelope); ok {
 				semCache := cache.SharedSemanticCacheFor(s.responseCache)
-				semHop = &semanticHopContext{sc: semCache, partition: part, prompt: prompt, aclFP: aclFP}
-				if semRes, semErr := semCache.LookupSemantic(hopCtx, part, prompt, aclFP, len(reqEnvelope.Tools) > 0); semErr == nil && semRes.Outcome == "HIT_SEMANTIC" && len(semRes.Body) > 0 {
+				semHop = &semanticHopContext{sc: semCache, partition: part, prompt: prompt, aclFP: aclFP, hasTools: len(reqEnvelope.Tools) > 0}
+				if semRes, semErr := semCache.LookupSemantic(hopCtx, part, prompt, aclFP, len(reqEnvelope.Tools) > 0, cache.SemanticMode(semMode)); semErr == nil && semRes.Outcome == "HIT_SEMANTIC" && len(semRes.Body) > 0 {
+					s.responseCache.RecordAvoidedCostMicros(budgetSess.currentHoldMicros())
 					budgetSess.releaseIfUnsettled()
 					w.Header().Set("X-Tanpopo-Cache", "HIT_SEMANTIC")
 					writeSettledJSONResponse(w, hopCtx, meta.RequestID, nil, semRes.Body, idemClaim)
@@ -597,7 +604,11 @@ func (s *Server) executeSyncChatCompletionAttempt(
 	if s.responseCache != nil {
 		stored := false
 		if cacheEligibility.Eligible && key != nil && target != nil && target.Deployment != nil && cache.IsCacheableResponse(http.StatusOK, finalBody, cacheEligibility.MaxEntryBytes) {
-			_ = s.responseCache.Store(ctx, key.OrgID, key.ProjectID, key.EnvID, target.Deployment.ID, cacheEligibility.CacheKeySHA256, finalBody, cacheEligibility.TTLSeconds)
+			// Persist the true residency partition (SA L3); the int
+			// policy_version column has no authoritative int source in
+			// EffectivePolicy (the key binds the revision string), so
+			// it keeps the column default 1.
+			_ = s.responseCache.StoreWithMeta(ctx, key.OrgID, key.ProjectID, key.EnvID, target.Deployment.ID, cacheEligibility.CacheKeySHA256, finalBody, cacheEligibility.TTLSeconds, cache.StoreMeta{ResidencyZone: target.Deployment.DataRegion})
 			stored = true
 		}
 		// TP-IMP-0073 (FEAT-045): index the upstream response into the
@@ -607,9 +618,15 @@ func (s *Server) executeSyncChatCompletionAttempt(
 		if maxSemanticBytes <= 0 {
 			maxSemanticBytes = 1 << 20
 		}
-		if semHop != nil && semHop.sc != nil && cache.IsCacheableResponse(http.StatusOK, finalBody, maxSemanticBytes) {
-			if ns, found, nErr := semHop.sc.GetNamespace(ctx, semHop.partition.OrgID, semHop.partition.ProjectID, semHop.partition.EnvID); nErr == nil && found && ns.Mode == cache.SemanticLiveServe {
-				if _, sErr := semHop.sc.StoreSemantic(ctx, ns, semHop.partition, semHop.prompt, semHop.aclFP, finalBody); sErr == nil {
+		// Storing is allowed under LIVE_SERVE and SHADOW_LOG_ONLY
+		// namespaces alike (CR Required 1: shadow must be able to
+		// populate entries to observe would-hits); SERVING stays
+		// gated by the route∧namespace LIVE conjunction at lookup
+		// (SA H3). Negated/tool-bearing stores are refused inside
+		// StoreSemantic (SA H2/M2).
+		if semHop != nil && semHop.sc != nil && !semHop.hasTools && cache.IsCacheableResponse(http.StatusOK, finalBody, maxSemanticBytes) {
+			if ns, found, nErr := semHop.sc.GetNamespace(ctx, semHop.partition.OrgID, semHop.partition.ProjectID, semHop.partition.EnvID); nErr == nil && found && ns.Mode != cache.SemanticOff {
+				if _, sErr := semHop.sc.StoreSemantic(ctx, ns, semHop.partition, semHop.prompt, semHop.aclFP, semHop.hasTools, finalBody); sErr == nil {
 					stored = true
 				}
 			}
@@ -628,6 +645,18 @@ func (s *Server) executeSyncChatCompletionAttempt(
 	}
 }
 
+// currentHoldMicros returns the budget session's current hold
+// estimate (micro-USD) for avoided-cost analytics on cache hits
+// (BR-044-03): the spend that would have been settled upstream.
+func (b *requestBudgetSession) currentHoldMicros() int64 {
+	if b == nil {
+		return 0
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.currentHold
+}
+
 // semanticHopContext carries the precomputed semantic-cache lookup
 // dimensions from hop evaluation to the sync attempt store
 // (TP-IMP-0073/FEAT-045). Nil means semantic caching is not in play
@@ -637,6 +666,7 @@ type semanticHopContext struct {
 	partition cache.SemanticPartition
 	prompt    string
 	aclFP     string
+	hasTools  bool
 }
 
 // semanticPartitionForHop derives the strict semantic partition plus

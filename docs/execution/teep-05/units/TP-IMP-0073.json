@@ -106,6 +106,16 @@
       "paths": [
         "internal/routing/resolver/resolver.go"
       ]
+    },
+    {
+      "unit_id": "TP-IMP-0073",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2a5b8-5c55-7df1-8c63-622ae2678041",
+      "reason": "Ruling item 9 (SA H1 remediation): additive UpstreamZDRVerified projection of provider_connections.upstream_zdr_verified in providers_view.go (view field, loader SELECT/scan via flexBool, clone via struct copy); resolver RankedTarget.ZDRVerified plumbed from the deployment connection (no record -> false). Gateway ZDR OR semantics with client attestation. Tech Lead ruling 01a2a5b8-5c55-7df1-8c63-622ae2678041 on PAND-111.",
+      "paths": [
+        "internal/config/snapshot/providers_view.go",
+        "internal/routing/resolver/resolver.go"
+      ]
     }
   ],
   "migration_refinements": [],

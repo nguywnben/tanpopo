@@ -139,6 +139,10 @@ type RankedTarget struct {
 	// UpstreamPromptCache is the route upstream_prompt_cache_policy
 	// (TP-IMP-0073/FEAT-046); nil means no breakpoint injection.
 	UpstreamPromptCache *snapshot.UpstreamPromptCacheRoutingConfig
+	// ZDRVerified is the deployment connection's authoritative
+	// upstream_zdr_verified attestation (TP-IMP-0073 item 9):
+	// true forces cache bypass on both tiers (BR-044-02).
+	ZDRVerified bool
 	// Shadow carries the request shadow plan on live selections
 	// (TP-IMP-0069); nil when shadow mirroring is not configured.
 	Shadow *ShadowPlan
@@ -881,6 +885,12 @@ func (r *Resolver) evaluate(req ResolveRequest) ExplainResult {
 		if i == 0 && strategy == snapshot.RouteStrategyPrefixAffinity {
 			affinityKey = affinityDigest
 		}
+		zdrVerified := false
+		if item.target != nil && item.target.Deployment != nil {
+			if conn, ok := req.Snapshot.LookupProviderConnection(req.OrgID, item.target.Deployment.ConnectionID); ok && conn != nil {
+				zdrVerified = conn.UpstreamZDRVerified
+			}
+		}
 		ttftMs, tpotMs, hasTTFT, hasTPOT := item.ttftMs, item.tpotMs, item.hasTTFT, item.hasTPOT
 		if !item.hasScore {
 			// Non-scored strategies still surface timing observations.
@@ -910,6 +920,7 @@ func (r *Resolver) evaluate(req ResolveRequest) ExplainResult {
 			TTFTTimeoutMs:       routeTTFTTimeoutMs,
 			SemanticCache:       routeSemanticCache,
 			UpstreamPromptCache: routeUpstreamPromptCache,
+			ZDRVerified:         zdrVerified,
 			Shadow:              out.Shadow,
 		}
 		out.SelectedCandidatesOrdered[i] = ExplainSelectedCandidate{

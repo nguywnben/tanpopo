@@ -31,6 +31,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/big"
 	"net/http"
 	"strings"
 	"sync"
@@ -99,12 +100,43 @@ type ExactCache struct {
 	// instance over the same DB share one L1, so an admin invalidation
 	// can never leave a stale gateway L1 hit (AC-044-03).
 	l1MaxEntries int
+}
 
+// sharedExactCounters holds process-global exact-cache outcome
+// counters keyed by DB identity (SA L1 remediation): the gateway
+// instance records hits and the admin instance reads them in the
+// analytics surface, instead of per-instance counters that always
+// read zero outside the recording plane.
+type sharedExactCounters struct {
 	hitsL1            atomic.Int64
 	hitsL2            atomic.Int64
 	misses            atomic.Int64
 	bypasses          atomic.Int64
 	avoidedCostMicros atomic.Int64
+}
+
+var globalExactCounters sync.Map // map[string]*sharedExactCounters
+
+func (c *ExactCache) counters() *sharedExactCounters {
+	id := c.storeID()
+	if v, ok := globalExactCounters.Load(id); ok {
+		if sc, ok := v.(*sharedExactCounters); ok {
+			return sc
+		}
+	}
+	sc := &sharedExactCounters{}
+	actual, _ := globalExactCounters.LoadOrStore(id, sc)
+	if sc2, ok := actual.(*sharedExactCounters); ok {
+		return sc2
+	}
+	return sc
+}
+
+// storeID is the process-shared store identity: DB handle + vault
+// handle composite, so gateway/admin instances over the same DB and
+// vault share L1/counters while distinct DB lifetimes never mix.
+func (c *ExactCache) storeID() string {
+	return fmt.Sprintf("%p|%p", c.db, c.vault)
 }
 
 // NewExactCache constructs a fail-closed ExactCache.
@@ -148,14 +180,16 @@ type CacheCounters struct {
 	AvoidedCostMicros int64 `json:"avoided_cost_micros"`
 }
 
-// Counters returns the current process-local counters.
+// Counters returns the process-shared counters for this DB identity
+// (gateway records, admin analytics reads — never per-instance zeros).
 func (c *ExactCache) Counters() CacheCounters {
+	sc := c.counters()
 	return CacheCounters{
-		HitsL1:            c.hitsL1.Load(),
-		HitsL2:            c.hitsL2.Load(),
-		Misses:            c.misses.Load(),
-		Bypasses:          c.bypasses.Load(),
-		AvoidedCostMicros: c.avoidedCostMicros.Load(),
+		HitsL1:            sc.hitsL1.Load(),
+		HitsL2:            sc.hitsL2.Load(),
+		Misses:            sc.misses.Load(),
+		Bypasses:          sc.bypasses.Load(),
+		AvoidedCostMicros: sc.avoidedCostMicros.Load(),
 	}
 }
 
@@ -166,7 +200,7 @@ func (c *ExactCache) RecordAvoidedCostMicros(micros int64) {
 	if micros <= 0 {
 		return
 	}
-	c.avoidedCostMicros.Add(micros)
+	c.counters().avoidedCostMicros.Add(micros)
 }
 
 // globalL1Key scopes L1 entries to one DB handle: distinct ExactCache
@@ -184,7 +218,7 @@ var globalL1Store = struct {
 
 func (c *ExactCache) l1KeyFor(orgID, projectID, envID, cacheKeySHA256 string) globalL1Key {
 	return globalL1Key{
-		dbID: fmt.Sprintf("%p", c.db), orgID: orgID, projectID: projectID,
+		dbID: c.storeID(), orgID: orgID, projectID: projectID,
 		envID: envID, cacheKeySHA256: cacheKeySHA256,
 	}
 }
@@ -216,30 +250,43 @@ func (c *ExactCache) l1Evict(orgID, projectID, envID, cacheKeySHA256 string) {
 	delete(globalL1Store.m, c.l1KeyFor(orgID, projectID, envID, cacheKeySHA256))
 }
 
+// l1Put inserts a sealed blob under a PER-TENANT bound (SA M3
+// remediation): the cap counts only this org+project scope on this
+// DB identity, and pressure evicts expired then arbitrary entries of
+// THE SAME scope only — one tenant can never flush another tenant's
+// L1 entries.
 func (c *ExactCache) l1Put(orgID, projectID, envID, cacheKeySHA256 string, nonce, ciphertext []byte, expiresAtMs int64) {
 	if c.l1MaxEntries <= 0 {
 		return
 	}
 	globalL1Store.Lock()
 	defer globalL1Store.Unlock()
-	dbID := fmt.Sprintf("%p", c.db)
-	live := 0
+	dbID := c.storeID()
 	now := c.nowMs()
+	scopeLive := 0
 	for k, e := range globalL1Store.m {
-		if k.dbID != dbID {
+		if k.dbID != dbID || k.orgID != orgID || k.projectID != projectID {
 			continue
 		}
 		if e.expiresAtMs <= now {
 			delete(globalL1Store.m, k)
 			continue
 		}
-		live++
+		scopeLive++
 	}
-	if live >= c.l1MaxEntries {
-		return // L1 full of live entries: skip caching in L1 (L2 still applies)
-	}
-	if len(globalL1Store.m) > 16384 {
-		globalL1Store.m = make(map[globalL1Key]l1Entry)
+	for scopeLive >= c.l1MaxEntries {
+		evicted := false
+		for k := range globalL1Store.m {
+			if k.dbID == dbID && k.orgID == orgID && k.projectID == projectID {
+				delete(globalL1Store.m, k)
+				scopeLive--
+				evicted = true
+				break
+			}
+		}
+		if !evicted {
+			break
+		}
 	}
 	globalL1Store.m[c.l1KeyFor(orgID, projectID, envID, cacheKeySHA256)] = l1Entry{
 		nonce:       append([]byte(nil), nonce...),
@@ -251,7 +298,7 @@ func (c *ExactCache) l1Put(orgID, projectID, envID, cacheKeySHA256 string, nonce
 func (c *ExactCache) l1InvalidateScope(orgID, projectID, envID string) {
 	globalL1Store.Lock()
 	defer globalL1Store.Unlock()
-	dbID := fmt.Sprintf("%p", c.db)
+	dbID := c.storeID()
 	for k := range globalL1Store.m {
 		if k.dbID == dbID && k.orgID == orgID && k.projectID == projectID && (envID == "" || k.envID == envID) {
 			delete(globalL1Store.m, k)
@@ -297,7 +344,7 @@ type EligibilityResult struct {
 // and computes the deterministic JCS SHA-256 cache key when eligible.
 func (c *ExactCache) EvaluateEligibility(headers http.Header, effPolicy engine.EffectivePolicy, in KeyInput) (EligibilityResult, error) {
 	bypass := func(reason string) (EligibilityResult, error) {
-		c.bypasses.Add(1)
+		c.counters().bypasses.Add(1)
 		return EligibilityResult{Eligible: false, BypassReason: reason}, nil
 	}
 	if hasTanpopoNoCache(headers) {
@@ -593,13 +640,13 @@ func (c *ExactCache) Lookup(ctx context.Context, orgID, projectID, envID, cacheK
 // L2 hits promote their sealed blob into L1.
 func (c *ExactCache) LookupWithTier(ctx context.Context, orgID, projectID, envID, cacheKeySHA256 string) ([]byte, string, error) {
 	if strings.TrimSpace(orgID) == "" || strings.TrimSpace(projectID) == "" || strings.TrimSpace(envID) == "" || strings.TrimSpace(cacheKeySHA256) == "" {
-		c.misses.Add(1)
+		c.counters().misses.Add(1)
 		return nil, "", ErrCacheMiss
 	}
 	if sealed, ok := c.l1Get(orgID, projectID, envID, cacheKeySHA256); ok {
 		plaintext, uerr := c.vault.UnsealProjectBlob(ctx, orgID, projectID, vault.RecordKindCacheEntry, cacheKeySHA256, sealed.nonce, sealed.ciphertext)
 		if uerr == nil {
-			c.hitsL1.Add(1)
+			c.counters().hitsL1.Add(1)
 			return plaintext, TierHitL1, nil
 		}
 		// Shredded/rotated DEK: evict and fall through to L2, which
@@ -609,11 +656,11 @@ func (c *ExactCache) LookupWithTier(ctx context.Context, orgID, projectID, envID
 	body, nonce, ciphertext, expiresAtMs, err := c.lookupL2(ctx, orgID, projectID, envID, cacheKeySHA256)
 	if err != nil {
 		if errors.Is(err, ErrCacheMiss) {
-			c.misses.Add(1)
+			c.counters().misses.Add(1)
 		}
 		return nil, "", err
 	}
-	c.hitsL2.Add(1)
+	c.counters().hitsL2.Add(1)
 	c.l1Put(orgID, projectID, envID, cacheKeySHA256, nonce, ciphertext, expiresAtMs)
 	return body, TierHitL2, nil
 }
@@ -829,6 +876,23 @@ func (c *ExactCache) InvalidateProject(ctx context.Context, orgID, projectID, en
 	return n, nil
 }
 
+// HasZDRAttestation reports a client-attested zero-data-retention
+// request: X-Tanpopo-ZDR: true (case-insensitive). Bypass semantics
+// are OR with the authoritative connection attestation (item 9
+// ruling condition 3): either signal forces bypass on both tiers;
+// attestation can only tighten, never loosen.
+func HasZDRAttestation(headers http.Header) bool {
+	if headers == nil {
+		return false
+	}
+	for _, v := range headers.Values("X-Tanpopo-ZDR") {
+		if strings.EqualFold(strings.TrimSpace(v), "true") {
+			return true
+		}
+	}
+	return false
+}
+
 // HasTanpopoNoCache reports X-Tanpopo-No-Cache: true (BR-044-02).
 // Exported for gateway tiers (semantic lookup/store) that must honor
 // the same bypass as the exact tier: no read, no write, no HIT.
@@ -922,6 +986,13 @@ func toolParameterSchemas(toolsVal any) []any {
 	return out
 }
 
+// HasNoStoreCacheControl reports Cache-Control: no-store/no-cache
+// (BR-044-02). Exported so every cache tier (exact read/write and
+// semantic read/write) shares one bypass gate at the gateway.
+func HasNoStoreCacheControl(headers http.Header) bool {
+	return hasNoStoreCacheControl(headers)
+}
+
 func hasNoStoreCacheControl(headers http.Header) bool {
 	if headers == nil {
 		return false
@@ -940,8 +1011,10 @@ func hasNoStoreCacheControl(headers http.Header) bool {
 func isExactZeroJSONNumber(v any) bool {
 	switch n := v.(type) {
 	case json.Number:
-		f, err := n.Float64()
-		return err == nil && f == 0.0
+		// Exact rational parse: 1e-999 is NOT zero (float64 underflow
+		// must never admit a non-zero temperature as deterministic).
+		r, ok := new(big.Rat).SetString(string(n))
+		return ok && r.Sign() == 0
 	case float64:
 		return n == 0.0
 	case int64:

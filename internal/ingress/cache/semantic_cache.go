@@ -61,7 +61,75 @@ var (
 
 	// ErrSemanticNamespaceInvalid indicates missing namespace fields.
 	ErrSemanticNamespaceInvalid = errors.New("cache: invalid semantic namespace")
+
+	// ErrSemanticNegatedPrompt refuses to STORE a negated prompt: its
+	// answer must never serve an affirmative paraphrase (SA H2).
+	ErrSemanticNegatedPrompt = errors.New("cache: negated prompt refused on semantic store")
+
+	// ErrSemanticToolsPresent refuses to STORE a tool-bearing request
+	// (SA M2): tool-context responses never enter the semantic pool.
+	ErrSemanticToolsPresent = errors.New("cache: tool-bearing request refused on semantic store")
 )
+
+// EntitiesIn extracts capitalized entity tokens from a prompt for the
+// BR-045-02 entity guard (SA M1 remediation): maximal runs of
+// capitalized words (sentence-starter function words excluded). The
+// Host compares entity sets at lookup; mismatched entities never
+// serve. Heuristic but fail-closed toward MISS, never toward a hit.
+func EntitiesIn(prompt string) []string {
+	starters := map[string]struct{}{
+		"what": {}, "how": {}, "why": {}, "when": {}, "where": {}, "which": {},
+		"who": {}, "is": {}, "are": {}, "does": {}, "do": {}, "the": {},
+		"a": {}, "an": {}, "can": {}, "i": {}, "you": {}, "please": {},
+		"tell": {}, "explain": {}, "list": {}, "compare": {}, "in": {}, "on": {},
+	}
+	words := strings.FieldsFunc(prompt, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '\'' || r > 127)
+	})
+	seen := map[string]struct{}{}
+	var out []string
+	for _, w := range words {
+		w = strings.Trim(w, "'")
+		if len(w) < 2 {
+			continue
+		}
+		c := w[0]
+		if !(c >= 'A' && c <= 'Z') {
+			continue
+		}
+		if _, skip := starters[strings.ToLower(w)]; skip {
+			continue
+		}
+		key := strings.ToLower(w)
+		if _, dup := seen[key]; dup {
+			continue
+		}
+		seen[key] = struct{}{}
+		out = append(out, w)
+	}
+	return out
+}
+
+// entitySetsConflict reports whether two entity lists disagree in a
+// way that must block serving: both non-empty and not equal as sets.
+func entitySetsConflict(a, b []string) bool {
+	if len(a) == 0 || len(b) == 0 {
+		return false
+	}
+	setA := make(map[string]struct{}, len(a))
+	for _, e := range a {
+		setA[strings.ToLower(e)] = struct{}{}
+	}
+	if len(setA) != len(b) {
+		return true
+	}
+	for _, e := range b {
+		if _, ok := setA[strings.ToLower(e)]; !ok {
+			return true
+		}
+	}
+	return false
+}
 
 // SemanticNamespace mirrors one semantic_cache_namespaces row.
 type SemanticNamespace struct {
@@ -258,22 +326,57 @@ type SemanticCache struct {
 	// Sealed entries live in the process-global store keyed by DB
 	// identity (see globalSemanticStore): gateway and admin instances
 	// over the same DB share one entry set, so an admin flush also
-	// evicts gateway-served entries in this process.
-	shadowWouldHits atomic.Int64
-	hits            atomic.Int64
-	misses          atomic.Int64
-	bypasses        atomic.Int64
+	// evicts gateway-served entries in this process. Outcome counters
+	// are likewise process-shared per store identity (SA L1
+	// remediation) so admin analytics never reads per-instance zeros.
+	shadowWouldHits *atomic.Int64
+	hits            *atomic.Int64
+	misses          *atomic.Int64
+	bypasses        *atomic.Int64
 }
 
 type semanticEntry struct {
 	entryID        string
 	namespaceID    string
 	partitionKey   string
+	orgID          string
+	projectID      string
 	aclFingerprint string
+	entities       []string
 	embedding      []int32
 	nonce          []byte
 	ciphertext     []byte
 	expiresAtMs    int64
+}
+
+// semanticScopeCap bounds retained entries per (org, project) scope
+// per DB identity (SA M3 remediation): pressure evicts only entries
+// of the storing tenant scope, never every tenant at once.
+const semanticScopeCap = 256
+
+// sharedSemanticCounters are the process-global semantic outcome
+// counters for one store identity.
+type sharedSemanticCounters struct {
+	shadowWouldHits atomic.Int64
+	hits            atomic.Int64
+	misses          atomic.Int64
+	bypasses        atomic.Int64
+}
+
+var globalSemanticCounters sync.Map // map[string]*sharedSemanticCounters
+
+func semanticCountersFor(storeID string) *sharedSemanticCounters {
+	if v, ok := globalSemanticCounters.Load(storeID); ok {
+		if sc, ok := v.(*sharedSemanticCounters); ok {
+			return sc
+		}
+	}
+	sc := &sharedSemanticCounters{}
+	actual, _ := globalSemanticCounters.LoadOrStore(storeID, sc)
+	if sc2, ok := actual.(*sharedSemanticCounters); ok {
+		return sc2
+	}
+	return sc
 }
 
 // NewSemanticCache constructs a fail-closed SemanticCache.
@@ -292,13 +395,18 @@ func NewSemanticCache(cfg SemanticConfig) (*SemanticCache, error) {
 	if timeout <= 0 {
 		timeout = 15 * time.Millisecond
 	}
+	sc := semanticCountersFor(fmt.Sprintf("%p|%p", cfg.DB, cfg.Vault))
 	return &SemanticCache{
-		db:            cfg.DB,
-		dialect:       port.DetectDialect(context.Background(), cfg.DB),
-		vault:         cfg.Vault,
-		nowMs:         nowFn,
-		resolver:      cfg.Resolver,
-		lookupTimeout: timeout,
+		db:              cfg.DB,
+		dialect:         port.DetectDialect(context.Background(), cfg.DB),
+		vault:           cfg.Vault,
+		nowMs:           nowFn,
+		resolver:        cfg.Resolver,
+		lookupTimeout:   timeout,
+		shadowWouldHits: &sc.shadowWouldHits,
+		hits:            &sc.hits,
+		misses:          &sc.misses,
+		bypasses:        &sc.bypasses,
 	}, nil
 }
 
@@ -313,8 +421,29 @@ var globalSemanticStore = struct {
 	m map[globalSemanticKey]*semanticEntry
 }{m: make(map[globalSemanticKey]*semanticEntry)}
 
+// globalSemanticIndex maps (store identity, partition) -> entry IDs so
+// lookup scans one tenant partition bucket, never the whole entry map
+// (CR hot-path remediation). Maintained under globalSemanticStore lock.
+var globalSemanticIndex = struct {
+	sync.RWMutex
+	m map[globalSemanticIndexKey]map[string]struct{}
+}{m: make(map[globalSemanticIndexKey]map[string]struct{})}
+
+type globalSemanticIndexKey struct {
+	dbID         string
+	partitionKey string
+}
+
+func (s *SemanticCache) storeID() string {
+	return fmt.Sprintf("%p|%p", s.db, s.vault)
+}
+
 func (s *SemanticCache) semanticKeyFor(entryID string) globalSemanticKey {
-	return globalSemanticKey{dbID: fmt.Sprintf("%p", s.db), entryID: entryID}
+	return globalSemanticKey{dbID: s.storeID(), entryID: entryID}
+}
+
+func (s *SemanticCache) semanticIndexKeyFor(partitionKey string) globalSemanticIndexKey {
+	return globalSemanticIndexKey{dbID: s.storeID(), partitionKey: partitionKey}
 }
 
 // sharedSemanticByExact memoizes one SemanticCache per ExactCache
@@ -334,12 +463,17 @@ func SharedSemanticCacheFor(ec *ExactCache) *SemanticCache {
 			return sc
 		}
 	}
+	shared := semanticCountersFor(ec.storeID())
 	sc := &SemanticCache{
-		db:            ec.db,
-		dialect:       ec.dialect,
-		vault:         ec.vault,
-		nowMs:         ec.nowMs,
-		lookupTimeout: 15 * time.Millisecond,
+		db:              ec.db,
+		dialect:         ec.dialect,
+		vault:           ec.vault,
+		nowMs:           ec.nowMs,
+		lookupTimeout:   15 * time.Millisecond,
+		shadowWouldHits: &shared.shadowWouldHits,
+		hits:            &shared.hits,
+		misses:          &shared.misses,
+		bypasses:        &shared.bypasses,
 	}
 	actual, _ := sharedSemanticByExact.LoadOrStore(ec, sc)
 	if sc2, ok := actual.(*SemanticCache); ok {
