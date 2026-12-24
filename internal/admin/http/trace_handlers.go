@@ -42,6 +42,16 @@ const (
 // (408 query_timeout). Variable so tests can force the deadline path.
 var traceQueryTimeout = 10 * time.Second
 
+// traceQueryDeadlineExceeded reports whether ctx's deadline has passed by
+// wall clock. A driver's ctx check races the timer goroutine: on a loaded
+// runner a trivial query can complete before the timer marks the context
+// expired even with a near-zero budget (observed on windows-2022 CI), so
+// handlers consult the deadline directly instead of trusting driver errors.
+func traceQueryDeadlineExceeded(ctx context.Context) bool {
+	dl, ok := ctx.Deadline()
+	return ok && time.Now().After(dl)
+}
+
 // traceListFilters is the shared FEAT-048 facet set for list + export.
 type traceListFilters struct {
 	EnvID     string
@@ -390,6 +400,7 @@ func (s *Server) handleExportTraces(w http.ResponseWriter, r *http.Request) {
 	for {
 		batchCtx, cancel := context.WithTimeout(r.Context(), traceQueryTimeout)
 		items, lastCreatedMs, lastID, qerr := s.queryTraceExportBatch(batchCtx, orgID, conds, baseArgs, nowMs, cursor)
+		deadlineExceeded := traceQueryDeadlineExceeded(batchCtx)
 		cancel()
 		if qerr != nil {
 			if !headersSent {
@@ -398,6 +409,12 @@ func (s *Server) handleExportTraces(w http.ResponseWriter, r *http.Request) {
 				} else {
 					writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed exporting traces", true, nil)
 				}
+			}
+			return
+		}
+		if deadlineExceeded {
+			if !headersSent {
+				writeErrorEnvelope(w, r, http.StatusRequestTimeout, "query_timeout", "upstream_error", "trace export query timed out", true, nil)
 			}
 			return
 		}

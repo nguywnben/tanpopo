@@ -187,6 +187,10 @@ func (s *Server) handleListTraces(w http.ResponseWriter, r *http.Request) {
 		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed scanning trace", true, nil)
 		return
 	}
+	if traceQueryDeadlineExceeded(queryCtx) {
+		s.writeTraceQueryError(w, r, queryCtx, context.DeadlineExceeded, "failed listing traces")
+		return
+	}
 
 	hasMore := len(items) > limit
 	if hasMore {
@@ -217,7 +221,7 @@ func (s *Server) handleListTraces(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) writeTraceQueryError(w http.ResponseWriter, r *http.Request, queryCtx context.Context, err error, message string) {
-	if errors.Is(err, context.DeadlineExceeded) || errors.Is(queryCtx.Err(), context.DeadlineExceeded) {
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(queryCtx.Err(), context.DeadlineExceeded) || traceQueryDeadlineExceeded(queryCtx) {
 		writeErrorEnvelope(w, r, http.StatusRequestTimeout, "query_timeout", "upstream_error", "trace query timed out", true, nil)
 		return
 	}
