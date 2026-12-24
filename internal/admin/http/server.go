@@ -782,6 +782,11 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		{Method: http.MethodPost, Path: "/admin/v1/usage/receipts:verify", Action: rbac.ActionBudgetRead, Handler: s.handleVerifyUsageReceipt},
 		{Method: http.MethodPost, Path: "/admin/v1/usage/reconcile", Action: rbac.ActionBudgetWrite, Handler: s.handleReconcileInvoice},
 		{Method: http.MethodGet, Path: "/admin/v1/usage/variances", Action: rbac.ActionBudgetRead, Handler: s.handleListUsageVariances},
+		// Group J2: DOM-07 multi-tier caching (TP-IMP-0073, FEAT-044..046).
+		{Method: http.MethodPost, Path: "/admin/v1/cache:invalidate", Action: rbac.ActionRouteWrite, Handler: s.handleInvalidateCache},
+		{Method: http.MethodGet, Path: "/admin/v1/cache/analytics", Action: rbac.ActionRouteRead, Handler: s.handleCacheAnalytics},
+		{Method: http.MethodPost, Path: "/admin/v1/cache/semantic/namespaces", Action: rbac.ActionRouteWrite, Handler: s.handleUpsertSemanticNamespace},
+		{Method: http.MethodGet, Path: "/admin/v1/cache/semantic/namespaces", Action: rbac.ActionRouteRead, Handler: s.handleListSemanticNamespaces},
 
 		{Method: http.MethodGet, Path: "/admin/v1/webhooks", Action: rbac.ActionWebhookRead, Handler: s.handleListWebhooks},
 		{Method: http.MethodPost, Path: "/admin/v1/webhooks", Action: rbac.ActionWebhookWrite, Handler: s.handleCreateWebhook},

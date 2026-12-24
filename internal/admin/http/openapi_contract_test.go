@@ -512,7 +512,10 @@ func TestOpenAPIRouteAndPayloadConformancePart2(t *testing.T) {
 	// TP-IMP-0072 adds 7 DOM-06 Part 2 operations (204 -> 211): usage
 	// rollups + aggregate, period seal list/generate/verify, vendor
 	// reconcile import, and variance listing (FEAT-039/041/042/043).
-	const expectedRoutes = 211
+	// TP-IMP-0073 adds 4 DOM-07 operations (211 -> 215): cache
+	// invalidate, cache analytics, and semantic namespace upsert/list
+	// (FEAT-044/045; wiring sanction requested on PAND-111).
+	const expectedRoutes = 215
 	if got := len(h.srv.Routes()); got != expectedRoutes {
 		t.Fatalf("expected %d registered Control Plane routes, got %d", expectedRoutes, got)
 	}

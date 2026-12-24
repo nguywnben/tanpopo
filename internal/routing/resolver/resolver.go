@@ -133,6 +133,16 @@ type RankedTarget struct {
 	// (TP-IMP-0070/FEAT-033 remedy); nil falls back to the
 	// deployment first_byte_timeout_ms. Additive only.
 	TTFTTimeoutMs *int64
+	// SemanticCache is the route semantic_cache_policy
+	// (TP-IMP-0073/FEAT-045); nil means semantic caching OFF.
+	SemanticCache *snapshot.SemanticCacheRoutingConfig
+	// UpstreamPromptCache is the route upstream_prompt_cache_policy
+	// (TP-IMP-0073/FEAT-046); nil means no breakpoint injection.
+	UpstreamPromptCache *snapshot.UpstreamPromptCacheRoutingConfig
+	// ZDRVerified is the deployment connection's authoritative
+	// upstream_zdr_verified attestation (TP-IMP-0073 item 9):
+	// true forces cache bypass on both tiers (BR-044-02).
+	ZDRVerified bool
 	// Shadow carries the request shadow plan on live selections
 	// (TP-IMP-0069); nil when shadow mirroring is not configured.
 	Shadow *ShadowPlan
@@ -339,6 +349,8 @@ func (r *Resolver) evaluate(req ResolveRequest) ExplainResult {
 	var routeRequestTimeoutMs *int64
 	var routeHedging *snapshot.HedgingRoutingConfig
 	var routeTTFTTimeoutMs *int64
+	var routeSemanticCache *snapshot.SemanticCacheRoutingConfig
+	var routeUpstreamPromptCache *snapshot.UpstreamPromptCacheRoutingConfig
 	routeKey := req.OrgID + "|" + req.EnvID + "|" + out.RouteSlug
 
 	var rawPool []rawCandidate
@@ -371,6 +383,8 @@ func (r *Resolver) evaluate(req ResolveRequest) ExplainResult {
 			routeRequestTimeoutMs = rp.RequestTimeoutMs
 			routeHedging = rp.RoutingConfig.Hedging
 			routeTTFTTimeoutMs = rp.RoutingConfig.TTFTTimeoutMs
+			routeSemanticCache = rp.RoutingConfig.SemanticCache
+			routeUpstreamPromptCache = rp.RoutingConfig.UpstreamPromptCache
 			out.EffectivePolicy = summarizeEffectivePolicy(req.EffectivePolicy, reqRegion, routeAllowed)
 			rawPool = make([]rawCandidate, 0, len(rp.Targets))
 			for _, tgt := range rp.Targets {
@@ -871,6 +885,12 @@ func (r *Resolver) evaluate(req ResolveRequest) ExplainResult {
 		if i == 0 && strategy == snapshot.RouteStrategyPrefixAffinity {
 			affinityKey = affinityDigest
 		}
+		zdrVerified := false
+		if item.target != nil && item.target.Deployment != nil {
+			if conn, ok := req.Snapshot.LookupProviderConnection(req.OrgID, item.target.Deployment.ConnectionID); ok && conn != nil {
+				zdrVerified = conn.UpstreamZDRVerified
+			}
+		}
 		ttftMs, tpotMs, hasTTFT, hasTPOT := item.ttftMs, item.tpotMs, item.hasTTFT, item.hasTPOT
 		if !item.hasScore {
 			// Non-scored strategies still surface timing observations.
@@ -898,6 +918,9 @@ func (r *Resolver) evaluate(req ResolveRequest) ExplainResult {
 			RequestTimeoutMs:    routeRequestTimeoutMs,
 			Hedging:             routeHedging,
 			TTFTTimeoutMs:       routeTTFTTimeoutMs,
+			SemanticCache:       routeSemanticCache,
+			UpstreamPromptCache: routeUpstreamPromptCache,
+			ZDRVerified:         zdrVerified,
 			Shadow:              out.Shadow,
 		}
 		out.SelectedCandidatesOrdered[i] = ExplainSelectedCandidate{

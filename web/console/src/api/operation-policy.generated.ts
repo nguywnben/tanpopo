@@ -612,6 +612,22 @@ export const operationPolicy = {
     "csrf": true,
     "ifMatch": false
   },
+  "POST /admin/v1/cache:invalidate": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "GET /admin/v1/cache/analytics": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "GET /admin/v1/cache/semantic/namespaces": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "POST /admin/v1/cache/semantic/namespaces": {
+    "csrf": true,
+    "ifMatch": false
+  },
   "GET /admin/v1/usage/summary": {
     "csrf": false,
     "ifMatch": false

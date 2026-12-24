@@ -281,7 +281,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		if lw, ok := legWriterFromContext(hopCtx); ok {
 			hopW = lw
 		}
-		return s.executeChatCompletionHop(hopW, r.Context(), hopCtx, meta, r.Header, preAdm.effPolicy, match.Key, cand.Target, rawBody, reqEnvelope, modelSlug, idemClaim, admLease, budgetSess)
+		return s.executeChatCompletionHop(hopW, r.Context(), hopCtx, meta, r.Header, preAdm.effPolicy, match.Key, cand.Target, cand, rawBody, reqEnvelope, modelSlug, idemClaim, admLease, budgetSess)
 	})
 }
 
@@ -294,6 +294,7 @@ func (s *Server) executeChatCompletionHop(
 	effPolicy policyengine.EffectivePolicy,
 	key *snapshot.VirtualKeyView,
 	target *snapshot.ResolvedTarget,
+	cand *resolver.RankedTarget,
 	rawBody []byte,
 	reqEnvelope *chatCompletionIngressRequest,
 	modelSlug string,
@@ -312,6 +313,8 @@ func (s *Server) executeChatCompletionHop(
 	}
 
 	// Evaluate opt-in Response Cache BEFORE upstream egress / WASM transformation on deterministic sync requests.
+	// TP-IMP-0073: 9-tuple key (logical model + residency zone +
+	// policy revision) and HIT_L1|HIT_L2 tier header (FEAT-044).
 	var cacheEligibility cache.EligibilityResult
 	if !reqEnvelope.Stream && s.responseCache != nil && key != nil && target != nil && target.Deployment != nil {
 		el, elErr := s.responseCache.EvaluateEligibility(reqHeaders, effPolicy, cache.KeyInput{
@@ -320,15 +323,52 @@ func (s *Server) executeChatCompletionHop(
 			EnvID:             key.EnvID,
 			PolicyRevision:    cache.ComputePolicyRevision(effPolicy),
 			ModelDeploymentID: target.Deployment.ID,
-			RequestBody:       rawBody,
+			Model:             modelSlug,
+			ResidencyZone:     target.Deployment.DataRegion,
+			// ZDR OR semantics (item 9): authoritative connection
+			// attestation OR client X-Tanpopo-ZDR attestation.
+			ZDR:         (cand != nil && cand.ZDRVerified) || cache.HasZDRAttestation(reqHeaders),
+			RequestBody: rawBody,
 		})
 		if elErr == nil {
 			cacheEligibility = el
 			if el.Eligible {
-				if cachedBody, hitErr := s.responseCache.Lookup(hopCtx, key.OrgID, key.ProjectID, key.EnvID, el.CacheKeySHA256); hitErr == nil && len(cachedBody) > 0 {
+				if cachedBody, tier, hitErr := s.responseCache.LookupWithTier(hopCtx, key.OrgID, key.ProjectID, key.EnvID, el.CacheKeySHA256); hitErr == nil && len(cachedBody) > 0 {
+					s.responseCache.RecordAvoidedCostMicros(budgetSess.currentHoldMicros())
 					budgetSess.releaseIfUnsettled()
-					w.Header().Set("X-Tanpopo-Cache", "HIT")
+					w.Header().Set("X-Tanpopo-Cache", tier)
 					writeSettledJSONResponse(w, hopCtx, meta.RequestID, nil, cachedBody, idemClaim)
+					return failover.AttemptResult{
+						Succeeded:  true,
+						Outcome:    breaker.OutcomeSuccess,
+						HTTPStatus: http.StatusOK,
+					}
+				}
+			}
+		}
+	}
+
+	// TP-IMP-0073 (FEAT-045): tenant-isolated semantic cache lookup
+	// after exact miss, before upstream egress. Fail-open: any
+	// plugin/partition fault is a MISS, never a request error. The
+	// persisted namespace mode is authoritative; the route policy is
+	// the per-route opt-in gate.
+	var semHop *semanticHopContext
+	// Bypass parity (ruling item 5, CR Required 2): X-Tanpopo-No-Cache,
+	// Cache-Control no-store/no-cache, and stateful requests perform
+	// no semantic read and no semantic write (semHop stays nil).
+	semanticBypassed := cache.HasTanpopoNoCache(reqHeaders) || cache.HasNoStoreCacheControl(reqHeaders) || cache.IsStatefulRequestBody(rawBody) ||
+		(cand != nil && cand.ZDRVerified) || cache.HasZDRAttestation(reqHeaders)
+	if !semanticBypassed && !reqEnvelope.Stream && s.responseCache != nil && key != nil && target != nil && target.Deployment != nil && cand != nil && cand.SemanticCache != nil {
+		if semMode := strings.ToUpper(strings.TrimSpace(cand.SemanticCache.Mode)); semMode == "LIVE_SERVE" || semMode == "SHADOW_LOG_ONLY" {
+			if part, prompt, aclFP, ok := semanticPartitionForHop(key, target, modelSlug, effPolicy, rawBody, reqEnvelope); ok {
+				semCache := cache.SharedSemanticCacheFor(s.responseCache)
+				semHop = &semanticHopContext{sc: semCache, partition: part, prompt: prompt, aclFP: aclFP, hasTools: len(reqEnvelope.Tools) > 0}
+				if semRes, semErr := semCache.LookupSemantic(hopCtx, part, prompt, aclFP, len(reqEnvelope.Tools) > 0, cache.SemanticMode(semMode)); semErr == nil && semRes.Outcome == "HIT_SEMANTIC" && len(semRes.Body) > 0 {
+					s.responseCache.RecordAvoidedCostMicros(budgetSess.currentHoldMicros())
+					budgetSess.releaseIfUnsettled()
+					w.Header().Set("X-Tanpopo-Cache", "HIT_SEMANTIC")
+					writeSettledJSONResponse(w, hopCtx, meta.RequestID, nil, semRes.Body, idemClaim)
 					return failover.AttemptResult{
 						Succeeded:  true,
 						Outcome:    breaker.OutcomeSuccess,
@@ -384,6 +424,23 @@ func (s *Server) executeChatCompletionHop(
 	defer offloadRes.Scrub()
 
 	transformBody := offloadRes.NormalizedJSON
+
+	// TP-IMP-0073 (FEAT-046): upstream prompt-cache canonicalization +
+	// breakpoint injection for this route's policy, before stream
+	// usage injection and modality adaptation. Fail-open on optimizer
+	// errors: the unmodified body proceeds (injection is an
+	// optimization, never a correctness gate); an invalid stored
+	// policy is skipped the same way (snapshot parse already rejects
+	// invalid values fail-closed).
+	if cand != nil && cand.UpstreamPromptCache != nil {
+		if pol, perr := cache.ValidatePromptCachePolicy(cand.UpstreamPromptCache.Policy); perr == nil && pol.Enabled() {
+			if optRes, oerr := cache.InjectPromptCacheBreakpoints(transformBody, pol, promptCacheCachingTarget(cand, target)); oerr == nil && (optRes.Injected > 0 || optRes.Canonicalized) {
+				transformBody = optRes.Body
+				defer clear(optRes.Body)
+			}
+		}
+	}
+
 	if reqEnvelope.Stream {
 		// BR-001-02: host normalization unconditionally requests upstream usage
 		// counters; downstream elision is governed by CallerRequestedUsage.
@@ -452,7 +509,7 @@ func (s *Server) executeChatCompletionHop(
 	if reqEnvelope.Stream {
 		return s.executeStreamingChatCompletionAttempt(w, clientCtx, hopCtx, meta.RequestID, attemptRT, egressReq, constraint, key, target, modelSlug, !reqEnvelope.CallerRequestedUsage, idemClaim, admLease, budgetSess)
 	}
-	return s.executeSyncChatCompletionAttempt(w, clientCtx, hopCtx, meta.RequestID, attemptRT, egressReq, constraint, key, target, modelSlug, idemClaim, admLease, budgetSess, cacheEligibility)
+	return s.executeSyncChatCompletionAttempt(w, clientCtx, hopCtx, meta.RequestID, attemptRT, egressReq, constraint, key, target, modelSlug, idemClaim, admLease, budgetSess, cacheEligibility, semHop)
 }
 
 func (s *Server) executeSyncChatCompletionAttempt(
@@ -470,6 +527,7 @@ func (s *Server) executeSyncChatCompletionAttempt(
 	admLease *admissionLease,
 	budgetSess *requestBudgetSession,
 	cacheEligibility cache.EligibilityResult,
+	semHop *semanticHopContext,
 ) failover.AttemptResult {
 	upResp, err := s.executeBrokerSync(ctx, egressReq, constraint, target, requestedModel)
 	if err != nil {
@@ -544,8 +602,36 @@ func (s *Server) executeSyncChatCompletionAttempt(
 		})
 	}
 	if s.responseCache != nil {
+		stored := false
 		if cacheEligibility.Eligible && key != nil && target != nil && target.Deployment != nil && cache.IsCacheableResponse(http.StatusOK, finalBody, cacheEligibility.MaxEntryBytes) {
-			_ = s.responseCache.Store(ctx, key.OrgID, key.ProjectID, key.EnvID, target.Deployment.ID, cacheEligibility.CacheKeySHA256, finalBody, cacheEligibility.TTLSeconds)
+			// Persist the true residency partition (SA L3); the int
+			// policy_version column has no authoritative int source in
+			// EffectivePolicy (the key binds the revision string), so
+			// it keeps the column default 1.
+			_ = s.responseCache.StoreWithMeta(ctx, key.OrgID, key.ProjectID, key.EnvID, target.Deployment.ID, cacheEligibility.CacheKeySHA256, finalBody, cacheEligibility.TTLSeconds, cache.StoreMeta{ResidencyZone: target.Deployment.DataRegion})
+			stored = true
+		}
+		// TP-IMP-0073 (FEAT-045): index the upstream response into the
+		// tenant semantic partition on a clean 200 (best-effort like
+		// the exact store; a store fault never fails the response).
+		maxSemanticBytes := cacheEligibility.MaxEntryBytes
+		if maxSemanticBytes <= 0 {
+			maxSemanticBytes = 1 << 20
+		}
+		// Storing is allowed under LIVE_SERVE and SHADOW_LOG_ONLY
+		// namespaces alike (CR Required 1: shadow must be able to
+		// populate entries to observe would-hits); SERVING stays
+		// gated by the route∧namespace LIVE conjunction at lookup
+		// (SA H3). Negated/tool-bearing stores are refused inside
+		// StoreSemantic (SA H2/M2).
+		if semHop != nil && semHop.sc != nil && !semHop.hasTools && cache.IsCacheableResponse(http.StatusOK, finalBody, maxSemanticBytes) {
+			if ns, found, nErr := semHop.sc.GetNamespace(ctx, semHop.partition.OrgID, semHop.partition.ProjectID, semHop.partition.EnvID); nErr == nil && found && ns.Mode != cache.SemanticOff {
+				if _, sErr := semHop.sc.StoreSemantic(ctx, ns, semHop.partition, semHop.prompt, semHop.aclFP, semHop.hasTools, finalBody); sErr == nil {
+					stored = true
+				}
+			}
+		}
+		if stored {
 			w.Header().Set("X-Tanpopo-Cache", "MISS")
 		} else {
 			w.Header().Set("X-Tanpopo-Cache", "BYPASS")
@@ -557,6 +643,119 @@ func (s *Server) executeSyncChatCompletionAttempt(
 		Outcome:    breaker.OutcomeSuccess,
 		HTTPStatus: http.StatusOK,
 	}
+}
+
+// currentHoldMicros returns the budget session's current hold
+// estimate (micro-USD) for avoided-cost analytics on cache hits
+// (BR-044-03): the spend that would have been settled upstream.
+func (b *requestBudgetSession) currentHoldMicros() int64 {
+	if b == nil {
+		return 0
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.currentHold
+}
+
+// semanticHopContext carries the precomputed semantic-cache lookup
+// dimensions from hop evaluation to the sync attempt store
+// (TP-IMP-0073/FEAT-045). Nil means semantic caching is not in play
+// for this hop.
+type semanticHopContext struct {
+	sc        *cache.SemanticCache
+	partition cache.SemanticPartition
+	prompt    string
+	aclFP     string
+	hasTools  bool
+}
+
+// semanticPartitionForHop derives the strict semantic partition plus
+// the last-user prompt text and ACL fingerprint for one hop. ok=false
+// when no usable prompt exists (semantic caching skipped fail-open).
+func semanticPartitionForHop(key *snapshot.VirtualKeyView, target *snapshot.ResolvedTarget, modelSlug string, effPolicy policyengine.EffectivePolicy, rawBody []byte, reqEnvelope *chatCompletionIngressRequest) (cache.SemanticPartition, string, string, bool) {
+	prompt := semanticLastUserText(reqEnvelope)
+	if strings.TrimSpace(prompt) == "" {
+		return cache.SemanticPartition{}, "", "", false
+	}
+	toolsSHA, schemaSHA, err := cache.PartitionDigests(rawBody)
+	if err != nil {
+		return cache.SemanticPartition{}, "", "", false
+	}
+	residency := ""
+	if target != nil && target.Deployment != nil {
+		residency = target.Deployment.DataRegion
+	}
+	part := cache.SemanticPartition{
+		OrgID:         key.OrgID,
+		ProjectID:     key.ProjectID,
+		EnvID:         key.EnvID,
+		Model:         modelSlug,
+		ToolsSHA256:   toolsSHA,
+		SchemaSHA256:  schemaSHA,
+		ResidencyZone: residency,
+		PolicyVersion: cache.ComputePolicyRevision(effPolicy),
+	}
+	return part, prompt, cache.ACLFingerprintSHA256("virtual_key:" + key.ID), true
+}
+
+// semanticLastUserText extracts the last user message text (string
+// content or text parts) for semantic embedding. Host-side only: the
+// prompt never leaves this process in plaintext form beyond the
+// request dispatch itself.
+func semanticLastUserText(reqEnvelope *chatCompletionIngressRequest) string {
+	if reqEnvelope == nil {
+		return ""
+	}
+	for i := len(reqEnvelope.Messages) - 1; i >= 0; i-- {
+		msg, ok := reqEnvelope.Messages[i].(map[string]any)
+		if !ok {
+			continue
+		}
+		role, _ := msg["role"].(string)
+		if role != "" && role != "user" {
+			continue
+		}
+		switch content := msg["content"].(type) {
+		case string:
+			if strings.TrimSpace(content) != "" {
+				return content
+			}
+		case []any:
+			var sb strings.Builder
+			for _, part := range content {
+				pm, ok := part.(map[string]any)
+				if !ok {
+					continue
+				}
+				if t, _ := pm["type"].(string); t == "text" || t == "input_text" {
+					if txt, _ := pm["text"].(string); txt != "" {
+						sb.WriteString(txt)
+						sb.WriteString(" ")
+					}
+				}
+			}
+			if strings.TrimSpace(sb.String()) != "" {
+				return sb.String()
+			}
+		}
+	}
+	return ""
+}
+
+// promptCacheCachingTarget decides whether the selected deployment's
+// provider honors upstream prompt-cache breakpoints (FEAT-046): an
+// explicit route override wins; otherwise Anthropic/Bedrock adapters
+// (by slug/canonical name) are caching targets and all others are not
+// (AC-046-03 zero markers on non-caching targets).
+func promptCacheCachingTarget(cand *resolver.RankedTarget, target *snapshot.ResolvedTarget) bool {
+	if cand != nil && cand.UpstreamPromptCache != nil && cand.UpstreamPromptCache.CachingTarget != nil {
+		return *cand.UpstreamPromptCache.CachingTarget
+	}
+	if target == nil || target.Adapter == nil {
+		return false
+	}
+	name := strings.ToLower(target.Adapter.AdapterSlug + " " + target.Adapter.CanonicalName)
+	return strings.Contains(name, "anthropic") || strings.Contains(name, "bedrock")
 }
 
 func (s *Server) executeStreamingChatCompletionAttempt(

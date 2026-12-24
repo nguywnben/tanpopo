@@ -169,6 +169,16 @@ SANCTIONED_ADMIN_OPS = {
     ("POST", "/admin/v1/usage/receipts:verify"),
     ("POST", "/admin/v1/usage/reconcile"),
     ("POST", "/admin/v1/usage/rollups:aggregate"),
+    # TP-IMP-0073 DOM-07 cache ops (Tech Lead ruling
+    # 01a2a58a-5fef-7c92-8a97-52ac74841d63 on PAND-111): POST
+    # /admin/v1/cache:invalidate plus GET/POST
+    # /admin/v1/cache/semantic/namespaces required by FEAT-044/045,
+    # absent from the frozen admin target (GET
+    # /admin/v1/cache/analytics is present there and needs no entry).
+    # Exact registered ops only.
+    ("POST", "/admin/v1/cache:invalidate"),
+    ("GET", "/admin/v1/cache/semantic/namespaces"),
+    ("POST", "/admin/v1/cache/semantic/namespaces"),
 }
 # TP-IMP-0066 sanctioned dataplane operations (Tech Lead ruling, PAND-104):
 # the ratified TP-IMP-0066 spec normatively requires these three

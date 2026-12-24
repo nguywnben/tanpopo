@@ -1205,6 +1205,40 @@ class TestActiveImplementation(unittest.TestCase):
         ])
         self._assert_code("CONTRACT-COMPAT")
 
+    # ---- TP-IMP-0073 sanctioned admin ops (PAND-111): DOM-07 cache
+    # invalidate + semantic namespaces required by FEAT-044/045,
+    # absent from the frozen admin target.
+    def test_p_contract_sanctioned_admin_ops_0073_pass(self):
+        self._add_ops_to_head_yaml(self.root, "openapi/admin-v1.yaml", [
+            ("post", "/admin/v1/cache:invalidate"),
+            ("get", "/admin/v1/cache/semantic/namespaces"),
+            ("post", "/admin/v1/cache/semantic/namespaces"),
+        ])
+        codes, findings = self._codes()
+        self.assertNotIn("CONTRACT-COMPAT", codes, [f.line() for f in findings])
+
+    def test_n_contract_unsanctioned_op_0073_still_fails(self):
+        self._add_ops_to_head_yaml(self.root, "openapi/admin-v1.yaml", [
+            ("post", "/admin/v1/cache:invalidate"),
+            ("post", "/admin/v1/cache/flush-all"),
+        ])
+        self._assert_code("CONTRACT-COMPAT")
+
+    def test_n_contract_sanctioned_0073_wildcard_still_fails(self):
+        # No wildcards in the sanctioned set: a wildcard triple over the
+        # sanctioned prefix still fails CONTRACT-COMPAT (exact ops only).
+        self._add_ops_to_head_yaml(self.root, "openapi/admin-v1.yaml", [
+            ("get", "/admin/v1/cache/*"),
+        ])
+        self._assert_code("CONTRACT-COMPAT")
+
+    def test_n_contract_sanctioned_0073_triple_dataplane_still_fails(self):
+        self._add_ops_to_head_yaml(self.root, "openapi/dataplane-v1.yaml", [
+            ("post", "/admin/v1/cache:invalidate"),
+            ("get", "/admin/v1/cache/semantic/namespaces"),
+        ])
+        self._assert_code("CONTRACT-COMPAT")
+
     def test_n_act_11_standard_unit_sensitive_path_fails(self):
         qualify_transition(self.root)
         accept_chain(self.root, ["TP-IMP-0062"],

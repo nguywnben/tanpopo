@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/nguywnben/tanpopo/internal/config/snapshot"
+	ingresscache "github.com/nguywnben/tanpopo/internal/ingress/cache"
 	"github.com/nguywnben/tanpopo/internal/routing/resolver"
 	"github.com/nguywnben/tanpopo/internal/storage/port"
 )
@@ -463,4 +464,81 @@ func (s *Server) routingPluginCapabilityOK(ctx context.Context, orgID, extension
 		SELECT COUNT(*) > 0 FROM org_extension_policies
 		WHERE org_id = ? AND package_id = ? AND enabled = `+port.BoolExpr(s.dialect, true)), orgID, packageID).Scan(&enabled)
 	return err == nil && enabled
+}
+
+// DOM-07 cache policy DTOs (TP-IMP-0073, FEAT-045/046). Persisted as
+// route_policies.routing_config_json sections; validated fail-closed
+// with the canonical DOM-07 error codes.
+
+type semanticCachePolicyDTO struct {
+	Mode                    string `json:"mode"`
+	SimilarityFloorBPS      *int64 `json:"similarity_floor_bps,omitempty"`
+	TTLMs                   *int64 `json:"ttl_ms,omitempty"`
+	ExtensionInstallationID string `json:"extension_installation_id,omitempty"`
+}
+
+type upstreamPromptCachePolicyDTO struct {
+	Policy        string `json:"policy"`
+	CachingTarget *bool  `json:"caching_target,omitempty"`
+}
+
+// cachePolicyDTOs projects persisted DOM-07 sections back to API DTOs.
+// Absent sections stay nil so legacy routes keep their pre-0073 shape.
+func cachePolicyDTOs(cfg snapshot.RoutingConfig) (sem *semanticCachePolicyDTO, up *upstreamPromptCachePolicyDTO) {
+	if cfg.SemanticCache != nil {
+		sem = &semanticCachePolicyDTO{
+			Mode:                    cfg.SemanticCache.Mode,
+			SimilarityFloorBPS:      cfg.SemanticCache.SimilarityFloorBPS,
+			TTLMs:                   cfg.SemanticCache.TTLMs,
+			ExtensionInstallationID: cfg.SemanticCache.ExtensionInstallationID,
+		}
+	}
+	if cfg.UpstreamPromptCache != nil {
+		up = &upstreamPromptCachePolicyDTO{
+			Policy:        cfg.UpstreamPromptCache.Policy,
+			CachingTarget: cfg.UpstreamPromptCache.CachingTarget,
+		}
+	}
+	return sem, up
+}
+
+// applyCachePolicyDTOs validates DOM-07 DTO sections fail-closed and
+// folds them into cfg. On validation failure it writes the canonical
+// error envelope and returns ok=false.
+func (s *Server) applyCachePolicyDTOs(w http.ResponseWriter, r *http.Request, cfg *snapshot.RoutingConfig, sem *semanticCachePolicyDTO, up *upstreamPromptCachePolicyDTO) bool {
+	if sem != nil {
+		mode := strings.ToUpper(strings.TrimSpace(sem.Mode))
+		switch mode {
+		case "OFF", "SHADOW_LOG_ONLY", "LIVE_SERVE":
+		default:
+			writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "invalid_semantic_cache_policy", "invalid_request_error", "semantic_cache_policy.mode must be OFF, SHADOW_LOG_ONLY, or LIVE_SERVE", false, nil)
+			return false
+		}
+		if sem.SimilarityFloorBPS != nil && (*sem.SimilarityFloorBPS < 9500 || *sem.SimilarityFloorBPS > 10000) {
+			writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "invalid_similarity_floor", "invalid_request_error", "semantic_cache_policy.similarity_floor_bps must be between 9500 and 10000", false, nil)
+			return false
+		}
+		if sem.TTLMs != nil && *sem.TTLMs < 1000 {
+			writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "invalid_semantic_cache_policy", "invalid_request_error", "semantic_cache_policy.ttl_ms must be >= 1000", false, nil)
+			return false
+		}
+		cfg.SemanticCache = &snapshot.SemanticCacheRoutingConfig{
+			Mode:                    mode,
+			SimilarityFloorBPS:      sem.SimilarityFloorBPS,
+			TTLMs:                   sem.TTLMs,
+			ExtensionInstallationID: strings.TrimSpace(sem.ExtensionInstallationID),
+		}
+	}
+	if up != nil {
+		policy, err := ingresscache.ValidatePromptCachePolicy(up.Policy)
+		if err != nil {
+			writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "invalid_prompt_cache_policy", "invalid_request_error", "upstream_prompt_cache_policy.policy must be AUTO_5M_DEFAULT, EXTENDED_1H_OPT_IN, or OFF", false, nil)
+			return false
+		}
+		cfg.UpstreamPromptCache = &snapshot.UpstreamPromptCacheRoutingConfig{
+			Policy:        string(policy),
+			CachingTarget: up.CachingTarget,
+		}
+	}
+	return true
 }
