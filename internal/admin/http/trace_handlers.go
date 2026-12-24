@@ -86,6 +86,12 @@ func parseTraceListFilters(w http.ResponseWriter, r *http.Request) (traceListFil
 		writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "invalid_time_window", "invalid_request_error", "from must be before to", false, nil)
 		return f, false
 	}
+	switch f.Plane {
+	case "", "PROVIDER", "NATIVE", "MCP", "A2A":
+	default:
+		writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "plane must be one of PROVIDER, NATIVE, MCP, A2A", false, nil)
+		return f, false
+	}
 	if f.StatusRaw != "" {
 		if _, err := strconv.Atoi(f.StatusRaw); err != nil {
 			switch strings.ToLower(f.StatusRaw) {
@@ -503,8 +509,12 @@ func storedStagesToDTOs(stored []otel.WaterfallStage) []traceWaterfallStageDTO {
 		if outcome == "" {
 			outcome = "ok"
 		}
+		stageName := st.Stage
+		if canonical, ok := otel.CanonicalWaterfallStage(stageName); ok {
+			stageName = canonical
+		}
 		in = append(in, traceWaterfallStageDTO{
-			Stage:      st.Stage,
+			Stage:      stageName,
 			DurationMs: float64(st.DurationUs) / 1000.0,
 			Outcome:    outcome,
 		})
@@ -784,6 +794,10 @@ func (s *Server) handleStreamTraces(w http.ResponseWriter, r *http.Request) {
 				// on heartbeats until the client or revalidation ends it.
 				sendDegraded()
 				events = nil
+				continue
+			}
+			if ev.Degraded {
+				sendDegraded()
 				continue
 			}
 			if ev.Frame == nil {

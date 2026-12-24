@@ -6,6 +6,7 @@ package otel_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -167,11 +168,20 @@ func TestLocalTraceFanoutOrgScopeAndCoalescedDrops(t *testing.T) {
 }
 
 type fakeRelay struct {
-	mu       sync.Mutex
-	handlers map[string][]func(string)
+	mu           sync.Mutex
+	handlers     map[string][]func(string)
+	dropCh       chan struct{}
+	publishDelay time.Duration
 }
 
-func (r *fakeRelay) Publish(_ context.Context, channel, payload string) error {
+func (r *fakeRelay) Publish(ctx context.Context, channel, payload string) error {
+	if r.publishDelay > 0 {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(r.publishDelay):
+		}
+	}
 	r.mu.Lock()
 	handlers := append([]func(string){}, r.handlers[channel]...)
 	r.mu.Unlock()
@@ -196,8 +206,12 @@ func (r *fakeRelay) Subscribe(ctx context.Context, channel string, handler func(
 			}
 		}
 	}()
-	<-ctx.Done()
-	return ctx.Err()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-r.dropCh:
+		return errors.New("relay dropped")
+	}
 }
 
 // TP-IMP-0075 FEAT-053: Valkey relay delivers cross-node frames exactly
@@ -206,7 +220,9 @@ func TestValkeyTraceFanoutRelayExactlyOnce(t *testing.T) {
 	t.Parallel()
 	relay := &fakeRelay{handlers: make(map[string][]func(string))}
 	nodeA := otel.NewValkeyTraceFanout(relay)
+	defer nodeA.Close()
 	nodeB := otel.NewValkeyTraceFanout(relay)
+	defer nodeB.Close()
 	subA := nodeA.Subscribe("org_x")
 	defer subA.Close()
 	subB := nodeB.Subscribe("org_x")
@@ -383,5 +399,64 @@ func TestScrapeTokenFileDeleteClearsToken(t *testing.T) {
 	}
 	if rec := scrape(t, reg, "tok-from-file"); rec.Code != http.StatusForbidden {
 		t.Fatalf("stale token must fail closed 403 after file deletion, got %d", rec.Code)
+	}
+}
+
+// CR Required: relay loss emits a Degraded event to subscribers (the
+// SSE layer surfaces degraded_local_node_only) instead of silently
+// continuing local-only.
+func TestValkeyFanoutRelayLossEmitsDegraded(t *testing.T) {
+	t.Parallel()
+	relay := &fakeRelay{handlers: make(map[string][]func(string)), dropCh: make(chan struct{})}
+	fanout := otel.NewValkeyTraceFanout(relay)
+	defer fanout.Close()
+	sub := fanout.Subscribe("org_loss")
+	defer sub.Close()
+
+	// Wait until the relay loop attached, then kill the relay.
+	channel, _ := otel.TraceFanoutChannel("org_loss")
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		relay.mu.Lock()
+		n := len(relay.handlers[channel])
+		relay.mu.Unlock()
+		if n >= 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("relay loop did not attach")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	close(relay.dropCh)
+	select {
+	case ev := <-sub.Events:
+		if !ev.Degraded {
+			t.Fatalf("expected Degraded event after relay loss, got %+v", ev)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatalf("expected Degraded event after relay loss")
+	}
+}
+
+// CR Required: relay publishing is bounded-async; a slow relay never
+// stalls PublishTrace (the recording hot path), and overflow drops are
+// counted.
+func TestValkeyFanoutSlowPublishNonBlockingAndDrops(t *testing.T) {
+	t.Parallel()
+	relay := &fakeRelay{handlers: make(map[string][]func(string)), publishDelay: 300 * time.Millisecond}
+	fanout := otel.NewValkeyTraceFanout(relay)
+	defer fanout.Close()
+
+	start := time.Now()
+	fanout.PublishTrace(context.Background(), otel.TraceFrame{OrgID: "org_slow", RequestID: "first"})
+	if elapsed := time.Since(start); elapsed > 100*time.Millisecond {
+		t.Fatalf("PublishTrace blocked on slow relay: %v", elapsed)
+	}
+	for i := 0; i < 300; i++ {
+		fanout.PublishTrace(context.Background(), otel.TraceFrame{OrgID: "org_slow", RequestID: fmt.Sprintf("flood_%d", i)})
+	}
+	if dropped := fanout.DroppedPublishes(); dropped == 0 {
+		t.Fatalf("expected counted drops when the publish queue overflows behind a slow relay")
 	}
 }

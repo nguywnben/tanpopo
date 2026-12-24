@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 // TraceFrame is the metadata-only live-tail unit (FEAT-053). It carries no
@@ -35,8 +36,11 @@ type TraceFrame struct {
 // FanoutEvent is one delivery on a trace subscription. Dropped frames are
 // reported separately via TraceSubscription.Dropped so the SSE layer can
 // emit a coalesced count frame instead of blocking the publisher.
+// Degraded marks a relay-loss notice: the cross-node relay dropped, so
+// delivery has fallen back to this node only until the relay restarts.
 type FanoutEvent struct {
-	Frame *TraceFrame
+	Frame    *TraceFrame
+	Degraded bool
 }
 
 // traceSubscriptionBuffer bounds each subscriber queue; publishers never
@@ -136,6 +140,21 @@ func (h *traceHub) deliver(frame TraceFrame) {
 	}
 }
 
+// deliverDegraded notifies every subscriber of an org that the relay
+// dropped (relay loss). Non-blocking like deliver: a full buffer counts
+// the notice as dropped for coalesced reporting.
+func (h *traceHub) deliverDegraded(orgID string) {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	for sub := range h.subs[orgID] {
+		select {
+		case sub.ch <- FanoutEvent{Degraded: true}:
+		default:
+			sub.dropped.Add(1)
+		}
+	}
+}
+
 func (h *traceHub) subscribe(orgID string) *traceHubSubscriber {
 	sub := &traceHubSubscriber{ch: make(chan FanoutEvent, traceSubscriptionBuffer)}
 	h.mu.Lock()
@@ -202,37 +221,106 @@ type ValkeyPubSub interface {
 	Subscribe(ctx context.Context, channel string, handler func(payload string)) error
 }
 
+// Sizes and bounds for the relay publish path. Publishing is async and
+// bounded: PublishTrace never blocks the recording hot path on a slow
+// or partitioned Valkey (Code Reviewer Required, TP-IMP-0075).
+const (
+	valkeyPublishQueueSize = 256
+	valkeyPublishTimeout   = 2 * time.Second
+	valkeyRelayBackoffBase = 250 * time.Millisecond
+	valkeyRelayBackoffMax  = 5 * time.Second
+)
+
+type valkeyPublishJob struct {
+	channel string
+	payload string
+}
+
+type relayHandle struct {
+	cancel context.CancelFunc
+}
+
 // ValkeyTraceFanout relays frames across nodes via Valkey Pub/Sub while
 // also delivering locally-originated frames to same-process subscribers.
 // Frames carry the publisher node ID so a node's own Valkey echo is not
-// delivered twice. When the relay subscribe loop ends (Valkey loss), the
-// subscription channel closes; the SSE layer surfaces a
-// degraded_local_node_only frame in that posture.
+// delivered twice. When the relay subscribe loop drops (Valkey loss),
+// subscribers receive a Degraded fanout event and the loop restarts with
+// backoff while subscribers remain. Close stops the publish worker;
+// the composition root owns the fanout for process lifetime otherwise.
 type ValkeyTraceFanout struct {
-	relay    ValkeyPubSub
-	nodeID   string
-	hub      *traceHub
-	replay   map[string]context.CancelFunc
-	subs     map[string]int
-	replayMu sync.Mutex
+	relay      ValkeyPubSub
+	nodeID     string
+	hub        *traceHub
+	replay     map[string]*relayHandle
+	subs       map[string]int
+	replayMu   sync.Mutex
+	queue      chan valkeyPublishJob
+	workerCtx  context.Context
+	workerStop context.CancelFunc
+	workerDone chan struct{}
+	closeOnce  sync.Once
+	droppedPub atomic.Int64
 }
 
 func NewValkeyTraceFanout(relay ValkeyPubSub) *ValkeyTraceFanout {
 	if relay == nil {
 		return nil
 	}
-	return &ValkeyTraceFanout{
-		relay:  relay,
-		nodeID: newTraceNodeID(),
-		hub:    newTraceHub(),
-		replay: make(map[string]context.CancelFunc),
-		subs:   make(map[string]int),
+	ctx, cancel := context.WithCancel(context.Background())
+	f := &ValkeyTraceFanout{
+		relay:      relay,
+		nodeID:     newTraceNodeID(),
+		hub:        newTraceHub(),
+		replay:     make(map[string]*relayHandle),
+		subs:       make(map[string]int),
+		queue:      make(chan valkeyPublishJob, valkeyPublishQueueSize),
+		workerCtx:  ctx,
+		workerStop: cancel,
+		workerDone: make(chan struct{}),
 	}
+	go f.publishWorker()
+	return f
 }
 
 func (f *ValkeyTraceFanout) LocalOnly() bool { return false }
 
-func (f *ValkeyTraceFanout) PublishTrace(ctx context.Context, frame TraceFrame) {
+// DroppedPublishes returns the count of relay publishes dropped because
+// the bounded queue was full or the relay errored/timed out.
+func (f *ValkeyTraceFanout) DroppedPublishes() int64 {
+	if f == nil {
+		return 0
+	}
+	return f.droppedPub.Load()
+}
+
+// Close stops the publish worker. Queued jobs are dropped. Idempotent.
+func (f *ValkeyTraceFanout) Close() {
+	if f == nil {
+		return
+	}
+	f.closeOnce.Do(func() {
+		f.workerStop()
+		<-f.workerDone
+	})
+}
+
+func (f *ValkeyTraceFanout) publishWorker() {
+	defer close(f.workerDone)
+	for {
+		select {
+		case <-f.workerCtx.Done():
+			return
+		case job := <-f.queue:
+			ctx, cancel := context.WithTimeout(f.workerCtx, valkeyPublishTimeout)
+			if err := f.relay.Publish(ctx, job.channel, job.payload); err != nil {
+				f.droppedPub.Add(1)
+			}
+			cancel()
+		}
+	}
+}
+
+func (f *ValkeyTraceFanout) PublishTrace(_ context.Context, frame TraceFrame) {
 	if f == nil {
 		return
 	}
@@ -246,10 +334,15 @@ func (f *ValkeyTraceFanout) PublishTrace(ctx context.Context, frame TraceFrame) 
 	if err != nil {
 		return
 	}
-	if ctx == nil {
-		ctx = context.Background()
+	// Bounded async enqueue: never block the recording hot path on a
+	// slow or partitioned relay.
+	select {
+	case <-f.workerCtx.Done():
+		f.droppedPub.Add(1)
+	case f.queue <- valkeyPublishJob{channel: channel, payload: string(payload)}:
+	default:
+		f.droppedPub.Add(1)
 	}
-	_ = f.relay.Publish(ctx, channel, string(payload))
 }
 
 func (f *ValkeyTraceFanout) Subscribe(orgID string) *TraceSubscription {
@@ -260,17 +353,17 @@ func (f *ValkeyTraceFanout) Subscribe(orgID string) *TraceSubscription {
 	if !ok {
 		return nil
 	}
-	f.ensureRelay(orgID, channel)
 	f.replayMu.Lock()
 	f.subs[orgID]++
 	f.replayMu.Unlock()
+	f.ensureRelay(orgID, channel)
 	return f.hub.subscription(orgID, func() {
 		f.replayMu.Lock()
 		f.subs[orgID]--
 		if f.subs[orgID] <= 0 {
 			delete(f.subs, orgID)
-			if cancel, ok := f.replay[orgID]; ok {
-				cancel()
+			if handle, ok := f.replay[orgID]; ok {
+				handle.cancel()
 			}
 		}
 		f.replayMu.Unlock()
@@ -289,14 +382,15 @@ func (f *ValkeyTraceFanout) ensureRelay(orgID, channel string) {
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	f.replay[orgID] = cancel
+	handle := &relayHandle{cancel: cancel}
+	f.replay[orgID] = handle
 	f.replayMu.Unlock()
-	go func() {
-		defer func() {
-			f.replayMu.Lock()
-			delete(f.replay, orgID)
-			f.replayMu.Unlock()
-		}()
+	go f.relayLoop(orgID, channel, ctx, handle)
+}
+
+func (f *ValkeyTraceFanout) relayLoop(orgID, channel string, ctx context.Context, handle *relayHandle) {
+	attempts := 0
+	for {
 		_ = f.relay.Subscribe(ctx, channel, func(payload string) {
 			var frame TraceFrame
 			if err := json.Unmarshal([]byte(payload), &frame); err != nil {
@@ -307,5 +401,37 @@ func (f *ValkeyTraceFanout) ensureRelay(orgID, channel string) {
 			}
 			f.hub.deliver(frame)
 		})
-	}()
+		if ctx.Err() != nil {
+			break // intentional cancel: last unsubscribe or shutdown
+		}
+		// Genuine relay loss: notify subscribers, then restart with
+		// backoff while subscribers remain.
+		f.hub.deliverDegraded(orgID)
+		attempts++
+		backoff := valkeyRelayBackoffBase << min(attempts-1, 4)
+		if backoff > valkeyRelayBackoffMax || backoff <= 0 {
+			backoff = valkeyRelayBackoffMax
+		}
+		select {
+		case <-ctx.Done():
+			break
+		case <-time.After(backoff):
+		}
+		if ctx.Err() != nil {
+			break
+		}
+		f.replayMu.Lock()
+		remaining := f.subs[orgID]
+		f.replayMu.Unlock()
+		if remaining <= 0 {
+			break
+		}
+	}
+	// Remove the replay entry only if it is still this loop's handle, so
+	// a restarted loop is never stranded by a stale exit.
+	f.replayMu.Lock()
+	if current, ok := f.replay[orgID]; ok && current == handle {
+		delete(f.replay, orgID)
+	}
+	f.replayMu.Unlock()
 }

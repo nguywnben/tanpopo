@@ -674,3 +674,118 @@ func TestTP0075NeutralizeCSVCellPrefixes(t *testing.T) {
 		}
 	}
 }
+
+// CR Optional hardening: unknown plane values are rejected 400 instead
+// of silently disabling the filter.
+func TestTP0075TracePlaneValidation(t *testing.T) {
+	h := newAdminTestHarness(t)
+	_, cookie := tp0075Bootstrap(t, h, "tp0075-org-plane", "tp0075-proj-plane")
+	rec := h.doAuthedCookie(t, http.MethodGet, "/admin/v1/traces?plane=BOGUS", cookie, "", "", nil)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("bogus plane code=%d body=%s (want 400)", rec.Code, rec.Body.String())
+	}
+	recOK := h.doAuthedCookie(t, http.MethodGet, "/admin/v1/traces?plane=MCP", cookie, "", "", nil)
+	if recOK.Code != http.StatusOK {
+		t.Fatalf("valid plane code=%d body=%s (want 200)", recOK.Code, recOK.Body.String())
+	}
+}
+
+// CR Optional hardening: legacy stored rows with the coarse "Egress"
+// stage fold into canonical upstream_stream on read.
+func TestTP0075TraceLegacyEgressStageFolds(t *testing.T) {
+	h := newAdminTestHarness(t)
+	boot, cookie := tp0075Bootstrap(t, h, "tp0075-org-leg", "tp0075-proj-leg")
+	base := h.fk.Now().UTC().UnixMilli()
+	stored := `[{"stage":"Egress","offset_us":100,"duration_us":4000,"status":"ok"}]`
+	tp0075InsertTrace(t, h, boot.OrgID, boot.ProjectID, boot.EnvID, "trc_0075leg_1", base, 200, "gpt-leg", "", stored, nil)
+	rec := h.doAuthedCookie(t, http.MethodGet, "/admin/v1/traces/trc_0075leg_1", cookie, "", "", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET legacy trace code=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var detail struct {
+		Stages []struct {
+			Stage      string  `json:"stage"`
+			DurationMs float64 `json:"duration_ms"`
+			Outcome    string  `json:"outcome"`
+		} `json:"waterfall_stages"`
+	}
+	mustDecodeJSON(t, rec.Body.Bytes(), &detail)
+	if len(detail.Stages) != 12 {
+		t.Fatalf("expected canonical 12 stages (legacy folded, no extra), got %d: %+v", len(detail.Stages), detail.Stages)
+	}
+	stream := detail.Stages[8]
+	if stream.Stage != "upstream_stream" || stream.DurationMs != 4 || stream.Outcome != "ok" {
+		t.Fatalf("legacy Egress stage mis-folded: %+v", stream)
+	}
+}
+
+type tp0075DropRelay struct {
+	dropCh chan struct{}
+}
+
+func (r *tp0075DropRelay) Publish(_ context.Context, _, _ string) error { return nil }
+
+func (r *tp0075DropRelay) Subscribe(ctx context.Context, _ string, _ func(string)) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-r.dropCh:
+		return fmt.Errorf("relay dropped")
+	}
+}
+
+// CR Required: relay loss mid-stream surfaces the degraded SSE event.
+func TestTP0075TraceStreamRelayLossDegradedEvent(t *testing.T) {
+	h := newAdminTestHarness(t)
+	boot, _ := tp0075Bootstrap(t, h, "tp0075-org-rloss", "tp0075-proj-rloss")
+	relay := &tp0075DropRelay{dropCh: make(chan struct{})}
+	fanout := otel.NewValkeyTraceFanout(relay)
+	defer fanout.Close()
+	h.srv.traceFanout = fanout
+	h.registerBearerToken("tok_0075_rloss", tp0075StreamActor(boot.OrgID, boot.ProjectID))
+
+	ts := httptest.NewServer(h.srv)
+	defer ts.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, ts.URL+"/admin/v1/traces/stream", nil)
+	if err != nil {
+		t.Fatalf("build request: %v", err)
+	}
+	req.Header.Set("Authorization", "Bearer tok_0075_rloss")
+	resp, err := ts.Client().Do(req)
+	if err != nil {
+		t.Fatalf("open stream: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("stream status=%d", resp.StatusCode)
+	}
+	lines := make(chan string, 64)
+	go func() {
+		defer close(lines)
+		scanner := bufio.NewScanner(resp.Body)
+		scanner.Buffer(make([]byte, 0, 4096), 1024*1024)
+		for scanner.Scan() {
+			lines <- scanner.Text()
+		}
+	}()
+	// Let the relay loop attach, then kill it.
+	time.Sleep(300 * time.Millisecond)
+	close(relay.dropCh)
+	deadline := time.After(5 * time.Second)
+	found := false
+	for !found {
+		select {
+		case line, open := <-lines:
+			if !open {
+				t.Fatalf("stream closed before degraded event")
+			}
+			if strings.Contains(line, "degraded_local_node_only") {
+				found = true
+			}
+		case <-deadline:
+			t.Fatalf("no degraded event after relay loss")
+		}
+	}
+}
