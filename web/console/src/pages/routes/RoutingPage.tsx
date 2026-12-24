@@ -17,6 +17,7 @@ import {useRouter} from '../../router/RouterContext';
 import {DataTable} from '../../ui/primitives/DataTable';
 import {ConfirmDialog, Drawer, Modal} from '../../ui/primitives/Overlays';
 import {RouteTypeahead} from '../../ui/primitives/RouteTypeahead';
+import {CacheControls} from './CacheControls';
 import {
   Banner,
   Button,
@@ -1226,6 +1227,10 @@ export function RoutingPage({
           </div>
         ) : null}
       </Modal>
+
+      {activeTab === 'routes' ? (
+        <CacheControls projectId={projectId} environmentId={environmentId} canWrite={canManage} />
+      ) : null}
     </div>
   );
 }
