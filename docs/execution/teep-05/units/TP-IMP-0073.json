@@ -24,21 +24,90 @@
     "TP-IMP-0068",
     "TP-IMP-0071"
   ],
-  "lifecycle_state": "AUTHORIZED_BLOCKED_ON_DEPS",
-  "attempt": 0,
-  "multica_issue_key": null,
-  "multica_issue_id": null,
-  "slice_branch": null,
+  "lifecycle_state": "IMPLEMENTATION_IN_PROGRESS",
+  "attempt": 1,
+  "multica_issue_key": "PAND-111",
+  "multica_issue_id": "01a2735e-c209-707b-80ad-84ac8d40d3d0",
+  "slice_branch": "pand-tp-imp-0073",
   "slice_pr_number": null,
-  "starting_checkpoint_sha": null,
-  "implementation_sha": null,
+  "starting_checkpoint_sha": "2f8c1027a8b3cc89baf970e1a8ea46a2b6b59d85",
+  "implementation_sha": "71f82b52ae0ed156721bd639e904def242d520d1",
   "qualified_sha": null,
-  "implementer_agent_id": null,
+  "implementer_agent_id": "4e5d6e08-6e28-4c49-b17a-c10a8b58fb96",
   "writer_grant_id": null,
   "verification_status": "NOT_STARTED",
   "verification_evidence": [],
   "independent_review_ids": [],
-  "path_refinements": [],
+  "path_refinements": [
+    {
+      "unit_id": "TP-IMP-0073",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2a57d-76e6-752b-a3b1-b1714cda64d6",
+      "reason": "Ruling item 1 (admin surface): route registration for POST /admin/v1/cache:invalidate, GET /admin/v1/cache/analytics, and semantic-namespace endpoints in server.go route table; handlers live in owned cache_handlers.go (TP-IMP-0071 Ruling-B pattern). Tech Lead ruling 01a2a57d-76e6-752b-a3b1-b1714cda64d6 on PAND-111.",
+      "paths": [
+        "internal/admin/http/server.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0073",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2a57d-76e6-752b-a3b1-b1714cda64d6",
+      "reason": "Ruling item 2 (contract surface): embedded openapi-v1.json regenerated from owned openapi/admin-v1.yaml, route-count expectation 211 -> 215 in openapi_contract_test.go following the 4 new registrations, and generated console types (generated.ts, operation-policy.generated.ts) regenerated with repo generators only. Tech Lead ruling 01a2a57d-76e6-752b-a3b1-b1714cda64d6 on PAND-111.",
+      "paths": [
+        "internal/admin/http/openapi-v1.json",
+        "internal/admin/http/openapi_contract_test.go",
+        "web/console/src/api/generated.ts",
+        "web/console/src/api/operation-policy.generated.ts"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0073",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2a57d-76e6-752b-a3b1-b1714cda64d6",
+      "reason": "Ruling item 3 (route DTO surface): additive semantic_cache_policy + upstream_prompt_cache_policy DTO sections on the existing route PUT surface in routes.go (request/resource DTOs, validate fold, create/update/list/load projections) and route_handlers.go (DTO types, projection, fail-closed apply with 422 invalid_similarity_floor / 422 invalid_prompt_cache_policy). Tech Lead ruling 01a2a57d-76e6-752b-a3b1-b1714cda64d6 on PAND-111.",
+      "paths": [
+        "internal/admin/http/routes.go",
+        "internal/admin/http/route_handlers.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0073",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2a57d-76e6-752b-a3b1-b1714cda64d6",
+      "reason": "Ruling item 4 (config snapshot): additive RoutingConfig SemanticCache + UpstreamPromptCache sections in routes_view.go with Clone/Marshal HasDynamic integration and fail-closed parse validation; legacy {} output stays byte-stable (pinned by pre-existing routes_routingconfig_test.go zero-marshal assertion). Tech Lead ruling 01a2a57d-76e6-752b-a3b1-b1714cda64d6 on PAND-111.",
+      "paths": [
+        "internal/config/snapshot/routes_view.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0073",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2a57d-76e6-752b-a3b1-b1714cda64d6",
+      "reason": "Ruling item 5 (gateway wiring): chat_completions.go wiring only \u2014 9-tuple key inputs (model/residency/policy revision), X-Tanpopo-Cache HIT_L1|HIT_L2|HIT_SEMANTIC, semantic lookup after admission/policy/budget with fail-open <=15ms and X-Tanpopo-No-Cache/stateful bypass parity (no read/write/HIT), semantic store on clean 200, prompt-cache canonicalization+breakpoint injection pre-egress; response_cache_e2e_test.go tier-header + X-Tanpopo-No-Cache expectations. Tech Lead ruling 01a2a57d-76e6-752b-a3b1-b1714cda64d6 on PAND-111.",
+      "paths": [
+        "internal/ingress/http/chat_completions.go",
+        "internal/ingress/http/response_cache_e2e_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0073",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2a57d-76e6-752b-a3b1-b1714cda64d6",
+      "reason": "Ruling item 6 (admin test sibling): tpimp0073_test.go is the directly-imported test sibling of owned cache_handlers.go (TP-IMP-0071/0072 pattern). Attribution only. Tech Lead ruling 01a2a57d-76e6-752b-a3b1-b1714cda64d6 on PAND-111.",
+      "paths": [
+        "internal/admin/http/tpimp0073_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0073",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2a588-0440-7b1f-91bd-2061afd7baa4",
+      "reason": "Ruling item 7 addendum (TP-IMP-0070 Hedging pattern): additive RankedTarget.SemanticCache / RankedTarget.UpstreamPromptCache fields plumbed from RoutingConfig in resolver.go; nil when policy absent; no ranking/pruning/scoring changes. Tech Lead ruling 01a2a588-0440-7b1f-91bd-2061afd7baa4 on PAND-111.",
+      "paths": [
+        "internal/routing/resolver/resolver.go"
+      ]
+    }
+  ],
   "migration_refinements": [],
   "blocker_or_failure": null,
   "acceptance_authority": null,
