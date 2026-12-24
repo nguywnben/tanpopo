@@ -6,11 +6,16 @@ package http
 import (
 	"bufio"
 	"context"
+	"database/sql"
+	"database/sql/driver"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -509,13 +514,96 @@ func TestTP0075TraceStreamLimitAndUnconfigured(t *testing.T) {
 	}
 }
 
+// tp0075SlowTraceConn blocks queries against request_traces_meta until
+// the caller's context ends, forcing deterministic deadline propagation
+// through the driver. A near-zero budget against a trivial empty-table
+// query instead races the context timer (and any wall-clock check) on
+// loaded runners — observed failing on windows-2022 CI for two heads —
+// while a blocked query can only be released by the deadline itself.
+type tp0075SlowTraceConn struct{ driver.Conn }
+
+func (c tp0075SlowTraceConn) QueryContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
+	if strings.Contains(query, "request_traces_meta") {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	qc, ok := c.Conn.(driver.QueryerContext)
+	if !ok {
+		return nil, fmt.Errorf("tp0075 slow driver: inner conn lacks QueryerContext")
+	}
+	return qc.QueryContext(ctx, query, args)
+}
+
+type tp0075SlowTraceDriver struct{ base driver.Driver }
+
+func (d tp0075SlowTraceDriver) Open(name string) (driver.Conn, error) {
+	conn, err := d.base.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	return tp0075SlowTraceConn{Conn: conn}, nil
+}
+
+var tp0075SlowDriverOnce sync.Once
+
 // FEAT-048 BR-048-04: an exceeded query deadline surfaces 408
-// query_timeout (forced via the package timeout knob).
+// query_timeout (forced via the package timeout knob and a slow-driver
+// pool that holds the traces query open until the deadline fires).
 func TestTP0075TraceListQueryTimeout408(t *testing.T) {
 	h := newAdminTestHarness(t)
 	_, cookie := tp0075Bootstrap(t, h, "tp0075-org-to", "tp0075-proj-to")
+
+	// Open a second pool over the same database file through the slow
+	// driver (production pragmas mirrored from sqlite.buildWALDSN) and
+	// swap it in for the duration of the request.
+	ctx := context.Background()
+	rows, err := h.st.RawDB().QueryContext(ctx, "PRAGMA database_list")
+	if err != nil {
+		t.Fatalf("database_list: %v", err)
+	}
+	var dbFile string
+	for rows.Next() {
+		var seq int
+		var name, file string
+		if err := rows.Scan(&seq, &name, &file); err != nil {
+			t.Fatalf("scan database_list: %v", err)
+		}
+		if name == "main" {
+			dbFile = file
+		}
+	}
+	_ = rows.Close()
+	if dbFile == "" {
+		t.Fatalf("main database file not found in database_list")
+	}
+	slashPath := filepath.ToSlash(dbFile)
+	if !strings.HasPrefix(slashPath, "/") {
+		slashPath = "/" + slashPath
+	}
+	u := url.URL{Scheme: "file", Path: slashPath}
+	q := u.Query()
+	q.Add("_pragma", "journal_mode(WAL)")
+	q.Add("_pragma", "busy_timeout(5000)")
+	q.Add("_pragma", "synchronous(NORMAL)")
+	q.Add("_pragma", "foreign_keys(1)")
+	q.Add("_pragma", "secure_delete(1)")
+	q.Set("_txlock", "immediate")
+	tp0075SlowDriverOnce.Do(func() {
+		sql.Register("sqlite-tp0075slow", tp0075SlowTraceDriver{base: h.srv.db.Driver()})
+	})
+	slowDB, err := sql.Open("sqlite-tp0075slow", u.String())
+	if err != nil {
+		t.Fatalf("open slow pool: %v", err)
+	}
+	prevDB := h.srv.db
+	h.srv.db = slowDB
+	defer func() {
+		h.srv.db = prevDB
+		_ = slowDB.Close()
+	}()
+
 	prev := traceQueryTimeout
-	traceQueryTimeout = time.Nanosecond
+	traceQueryTimeout = 200 * time.Millisecond
 	defer func() { traceQueryTimeout = prev }()
 	rec := h.doAuthedCookie(t, http.MethodGet, "/admin/v1/traces", cookie, "", "", nil)
 	if rec.Code != http.StatusRequestTimeout {
