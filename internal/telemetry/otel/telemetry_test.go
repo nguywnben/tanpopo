@@ -74,11 +74,16 @@ func TestMetricLabelAllowlistNEG1AndTenantToggle(t *testing.T) {
 		t.Fatalf("expected valid custom counter to succeed: %v", err)
 	}
 
-	// Direct ServeHTTP without ScrapeBearerToken fails closed (401) unless AllowUnauthenticatedScrape is explicitly enabled.
+	// Direct ServeHTTP without ScrapeBearerToken fails closed with
+	// 403 metrics_token_unconfigured (FEAT-049) unless
+	// AllowUnauthenticatedScrape is explicitly enabled.
 	defaultRec := httptest.NewRecorder()
 	reg.ServeHTTP(defaultRec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
-	if defaultRec.Code != http.StatusUnauthorized {
-		t.Fatalf("expected 401 fail-closed on unauthenticated ServeHTTP when ScrapeBearerToken is unset, got %d", defaultRec.Code)
+	if defaultRec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 fail-closed on unauthenticated ServeHTTP when ScrapeBearerToken is unset, got %d", defaultRec.Code)
+	}
+	if !strings.Contains(defaultRec.Body.String(), "metrics_token_unconfigured") {
+		t.Fatalf("expected metrics_token_unconfigured code, got %s", defaultRec.Body.String())
 	}
 
 	// OPS-AC-12 cluster toggle: IncludeTenantLabels = false removes org_id/project_id from exposition.

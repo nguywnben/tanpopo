@@ -64,6 +64,7 @@ import (
 	"github.com/nguywnben/tanpopo/internal/security/tombstone"
 	"github.com/nguywnben/tanpopo/internal/security/vault"
 	"github.com/nguywnben/tanpopo/internal/storage/port"
+	"github.com/nguywnben/tanpopo/internal/telemetry/otel"
 )
 
 const (
@@ -155,6 +156,9 @@ type ServerConfig struct {
 	MaxRequestBodyBytes      int64
 	PaginationSecret         []byte
 	TokenVerifier            BearerTokenVerifier
+	// TraceFanout delivers recorded trace frames to the live tail
+	// (FEAT-053). Nil fails the stream closed with 503.
+	TraceFanout otel.TraceFanout
 	// MinDataPlaneNodes is the configured Data Plane quorum floor for
 	// cluster-status rollup (TP-IMP-0056/FND-014); values < 1 clamp to 1.
 	MinDataPlaneNodes int
@@ -319,6 +323,9 @@ type Server struct {
 	tokenVerifier            BearerTokenVerifier
 	minDataPlaneNodes        int
 	valkeyPinger             func(ctx context.Context) error
+	traceFanout              otel.TraceFanout
+	traceStreamMu            sync.Mutex
+	traceStreamCounts        map[string]int
 	breaker                  ReliabilityBreaker
 	dataPlaneHandler         http.Handler
 	retentionMu              sync.Mutex
@@ -525,6 +532,7 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		maxBodyBytes:             maxBody,
 		cursorSecret:             cursorSecret,
 		tokenVerifier:            cfg.TokenVerifier,
+		traceFanout:              cfg.TraceFanout,
 		federationEgressPolicy:   cfg.FederationEgressPolicy,
 		minDataPlaneNodes:        minDataPlaneNodes,
 		valkeyPinger:             cfg.ValkeyPinger,
@@ -764,6 +772,8 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 
 		// Group J: Observability Traces, Debug Payloads, Budgets & FinOps Usage
 		{Method: http.MethodGet, Path: "/admin/v1/traces", Action: rbac.ActionTraceReadMeta, Handler: s.handleListTraces},
+		{Method: http.MethodGet, Path: "/admin/v1/traces/export", Action: rbac.ActionTraceReadMeta, Handler: s.handleExportTraces},
+		{Method: http.MethodGet, Path: "/admin/v1/traces/stream", Action: rbac.ActionTraceReadMeta, Handler: s.handleStreamTraces},
 		{Method: http.MethodGet, Path: "/admin/v1/traces/{requestId}", Action: rbac.ActionTraceReadMeta, Handler: s.handleGetTraceWaterfall},
 		{Method: http.MethodGet, Path: "/admin/v1/traces/{requestId}/debug-payload", Action: rbac.ActionTraceReadDebugBlob, Handler: s.handleGetTraceDebugPayload},
 		{Method: http.MethodGet, Path: "/admin/v1/budgets", Action: rbac.ActionBudgetRead, Handler: s.handleListBudgets},

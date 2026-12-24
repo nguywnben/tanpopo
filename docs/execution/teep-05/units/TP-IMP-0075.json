@@ -36,7 +36,122 @@
   "verification_status": "NOT_STARTED",
   "verification_evidence": [],
   "independent_review_ids": [],
-  "path_refinements": [],
+  "path_refinements": [
+    {
+      "unit_id": "TP-IMP-0075",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2a8fb-6a4f-7961-b58e-703e99de742f",
+      "reason": "Ruling item 1: route registration for GET /admin/v1/traces/export and GET /admin/v1/traces/stream in server.go route table (both triples present in frozen admin target) plus optional trace-fanout ServerConfig field; handlers live in owned trace_handlers.go. Nil fanout fails closed with 503. Tech Lead ruling 01a2a8fb-6a4f-7961-b58e-703e99de742f on PAND-113.",
+      "paths": [
+        "internal/admin/http/server.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0075",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2a8fb-bc93-7531-ad91-3fd0e3d362f7",
+      "reason": "Ruling item 2 + addendum scope pin: stored-stage JSON to DTO mapping fix (duration_us->duration_ms, status->outcome), canonical 12-stage ordering on read, additive cost_state DTO field, plus handleListTraces FEAT-048 behavior (faceted filters, server-side facets, scope+principal-bound cursor 400 invalid_cursor, query-timeout 408) in the same file. Tech Lead rulings 01a2a8fb-6a4f-7961-b58e-703e99de742f and 01a2a8fb-bc93-7531-ad91-3fd0e3d362f7 on PAND-113.",
+      "paths": [
+        "internal/admin/http/traces.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0075",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2a8fb-6a4f-7961-b58e-703e99de742f",
+      "reason": "Ruling item 3: route-count expectation 215 -> 217 in openapi_contract_test.go following the 2 new registrations, TP-IMP-0073-style comment updated. Exactly +2. Tech Lead ruling 01a2a8fb-6a4f-7961-b58e-703e99de742f on PAND-113.",
+      "paths": [
+        "internal/admin/http/openapi_contract_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0075",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2a8fb-6a4f-7961-b58e-703e99de742f",
+      "reason": "Ruling item 4: embedded openapi-v1.json regenerated from owned openapi/admin-v1.yaml with the repo YAML parser only; no hand edits. Tech Lead ruling 01a2a8fb-6a4f-7961-b58e-703e99de742f on PAND-113.",
+      "paths": [
+        "internal/admin/http/openapi-v1.json"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0075",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2a8fb-6a4f-7961-b58e-703e99de742f",
+      "reason": "Ruling item 5: cmd/tanpopo/serve.go bounded to (a) --metrics-scrape-token/--metrics-scrape-token-file with precedence file > flag > env, empty=unset trimmed, unreadable file fails closed at startup, lazy re-read at the existing /metrics scrape boundary (no new watcher subsystem), token never logged, help steers to file/env over argv; (b) one trace fanout (Valkey relay when cluster client present else in-process hub) wired into Pipeline and admin server. Tech Lead ruling 01a2a8fb-6a4f-7961-b58e-703e99de742f on PAND-113.",
+      "paths": [
+        "cmd/tanpopo/serve.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0075",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2a8fb-6a4f-7961-b58e-703e99de742f",
+      "reason": "Ruling item 6: cli.serve.flag.metrics_scrape_token(_file) and cli.remote.traces.* keys only, en canonical, full 15-locale parity. Tech Lead ruling 01a2a8fb-6a4f-7961-b58e-703e99de742f on PAND-113.",
+      "paths": [
+        "internal/pkg/i18n/locales/de.json",
+        "internal/pkg/i18n/locales/en.json",
+        "internal/pkg/i18n/locales/es.json",
+        "internal/pkg/i18n/locales/fr.json",
+        "internal/pkg/i18n/locales/id.json",
+        "internal/pkg/i18n/locales/it.json",
+        "internal/pkg/i18n/locales/ja.json",
+        "internal/pkg/i18n/locales/ko.json",
+        "internal/pkg/i18n/locales/pt.json",
+        "internal/pkg/i18n/locales/ru.json",
+        "internal/pkg/i18n/locales/th.json",
+        "internal/pkg/i18n/locales/tr.json",
+        "internal/pkg/i18n/locales/vi.json",
+        "internal/pkg/i18n/locales/zh-Hans.json",
+        "internal/pkg/i18n/locales/zh-Hant.json"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0075",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2a8fb-6a4f-7961-b58e-703e99de742f",
+      "reason": "Ruling item 7: registration of owned traces command group (list/get/export/tail from owned traces.go) in commands.go only. Tech Lead ruling 01a2a8fb-6a4f-7961-b58e-703e99de742f on PAND-113.",
+      "paths": [
+        "internal/cli/remote/commands.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0075",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2a8fb-6a4f-7961-b58e-703e99de742f",
+      "reason": "Ruling item 8: generated console API types regenerated from owned OpenAPI with repo generators only, listed for completeness alongside validator auto-attribution. Tech Lead ruling 01a2a8fb-6a4f-7961-b58e-703e99de742f on PAND-113.",
+      "paths": [
+        "web/console/src/api/generated.ts",
+        "web/console/src/api/operation-policy.generated.ts"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0075",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2a8fb-bc93-7531-ad91-3fd0e3d362f7",
+      "reason": "Addendum ruling: test sibling of owned trace_handlers.go covering export/stream handlers and item-2 list behavior. Attribution/coverage only. Tech Lead ruling 01a2a8fb-bc93-7531-ad91-3fd0e3d362f7 on PAND-113.",
+      "paths": [
+        "internal/admin/http/trace_handlers_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0075",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2a8fb-bc93-7531-ad91-3fd0e3d362f7",
+      "reason": "Addendum ruling: test sibling of owned traces.go (list/get/export/tail) only. Attribution/coverage only. Tech Lead ruling 01a2a8fb-bc93-7531-ad91-3fd0e3d362f7 on PAND-113.",
+      "paths": [
+        "internal/cli/remote/traces_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0075",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2a8fb-bc93-7531-ad91-3fd0e3d362f7",
+      "reason": "Addendum ruling: test sibling covering only ruled item-5 surface (--metrics-scrape-token(-file) parsing, file>flag>env precedence, fail-closed unreadable file, token re-read at existing boundaries). Tech Lead ruling 01a2a8fb-bc93-7531-ad91-3fd0e3d362f7 on PAND-113.",
+      "paths": [
+        "cmd/tanpopo/tpimp0075_serve_test.go"
+      ]
+    }
+  ],
   "migration_refinements": [],
   "blocker_or_failure": null,
   "acceptance_authority": null,

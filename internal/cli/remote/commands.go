@@ -81,7 +81,7 @@ func NewCommands(opts Options) []*cobra.Command {
 
 	killswitch := group("killswitch", i18n.T(loc, "cli.remote.killswitch.short"))
 	killswitch.AddCommand(getCommand(opts, endpoint{"list", i18n.T(loc, "cli.remote.killswitch.list.short"), "/admin/v1/kill-switches"}))
-	return []*cobra.Command{config, provider, model, route, key, budget, audit, killswitch}
+	return []*cobra.Command{config, provider, model, route, key, budget, audit, killswitch, tracesCommand(opts)}
 }
 
 func group(use, short string) *cobra.Command {

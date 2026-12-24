@@ -1925,6 +1925,7 @@ components:
         status_code: { type: integer }
         error_code: { type: ["string", "null"] }
         usage_accuracy: { type: string, enum: [EXACT, ESTIMATED, UNMETERED_FLAGGED, UNSETTLED] }
+        cost_state: { type: string, enum: [EXACT, ESTIMATED, UNMETERED_FLAGGED, UNSETTLED], description: "Settlement cost state mirroring usage_accuracy (FEAT-047)" }
         total_cost_micros: { type: integer }
         ttft_ms: { type: ["number", "null"] }
         duration_ms: { type: number }
@@ -6411,6 +6412,28 @@ paths:
           in: query
           required: false
           schema: { type: string }
+        - name: project_id
+          in: query
+          required: false
+          schema: { type: string }
+        - name: error_code
+          in: query
+          required: false
+          schema: { type: string }
+        - name: plane
+          in: query
+          required: false
+          schema: { type: string, enum: [PROVIDER, NATIVE, MCP, A2A] }
+        - name: from
+          in: query
+          required: false
+          description: RFC3339 date-time or epoch milliseconds (422 invalid_time_window when malformed or reversed)
+          schema: { type: string }
+        - name: to
+          in: query
+          required: false
+          description: RFC3339 date-time or epoch milliseconds (422 invalid_time_window when malformed or reversed)
+          schema: { type: string }
         - $ref: "#/components/parameters/LimitParam"
         - $ref: "#/components/parameters/CursorParam"
       responses:
@@ -6425,6 +6448,13 @@ paths:
                   data: { type: array, items: { $ref: "#/components/schemas/TraceSummary" } }
                   next_cursor: { type: ["string", "null"] }
                   has_more: { type: boolean }
+                  facets:
+                    type: object
+                    required: [status_counts, error_code_counts, plane_counts]
+                    properties:
+                      status_counts: { type: object, additionalProperties: { type: integer } }
+                      error_code_counts: { type: object, additionalProperties: { type: integer } }
+                      plane_counts: { type: object, additionalProperties: { type: integer } }
 
   /admin/v1/traces/{requestId}:
     get:
@@ -6470,6 +6500,137 @@ paths:
                   request_id: { type: string }
                   expires_at: { type: string, format: date-time }
                   payload: { type: object }
+
+  /admin/v1/traces/export:
+    get:
+      tags: [Observability]
+      operationId: exportTracesMetadata
+      summary: Export pseudonymized trace metadata (NDJSON/CSV) (FEAT-048)
+      description: Constant-memory keyset streaming export with formula-neutralized CSV cells; emits traces.metadata.exported audit event before streaming.
+      parameters:
+        - name: format
+          in: query
+          required: false
+          schema: { type: string, enum: [csv, jsonl], default: jsonl }
+        - $ref: "#/components/parameters/EnvIdQueryParam"
+        - name: project_id
+          in: query
+          required: false
+          schema: { type: string }
+        - name: status
+          in: query
+          required: false
+          schema: { type: string }
+        - name: model
+          in: query
+          required: false
+          schema: { type: string }
+        - name: error_code
+          in: query
+          required: false
+          schema: { type: string }
+        - name: plane
+          in: query
+          required: false
+          schema: { type: string, enum: [PROVIDER, NATIVE, MCP, A2A] }
+        - name: from
+          in: query
+          required: false
+          schema: { type: string }
+        - name: to
+          in: query
+          required: false
+          schema: { type: string }
+      responses:
+        "200":
+          description: Metadata-only trace export stream (CSV or JSONL)
+          headers:
+            X-Tanpopo-Request-Id:
+              $ref: "#/components/headers/X-Tanpopo-Request-Id"
+          content:
+            text/csv:
+              schema: { type: string }
+            application/x-ndjson:
+              schema: { type: string }
+        "400":
+          description: Invalid request (400 invalid_request)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "401":
+          description: Missing or invalid Admin credential (or vk_tp_* wrong plane)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "403":
+          description: RBAC/ABAC denied, CSRF validation failed, or missing MFA step-up
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "404":
+          description: Resource not found or cross-tenant non-disclosing barrier (BRULE-030)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "408":
+          description: Export query timeout (408 query_timeout)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "422":
+          description: Invalid time window (422 invalid_time_window)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/traces/stream:
+    get:
+      tags: [Observability]
+      operationId: streamLiveTracesSse
+      summary: Stream metadata-only pseudonymized live trace events via SSE (FEAT-053)
+      description: RBAC-filtered metadata frames via trace fanout (zero per-frame SQL selects); degraded_local_node_only and coalesced events under Valkey loss or backpressure; revoked credentials sever the stream in under 5s.
+      parameters:
+        - name: project_id
+          in: query
+          required: false
+          schema: { type: string }
+        - name: errors_only
+          in: query
+          required: false
+          schema: { type: boolean, default: false }
+        - name: model
+          in: query
+          required: false
+          schema: { type: string }
+      responses:
+        "200":
+          description: SSE stream of trace, spike, coalesced, and degraded events
+          headers:
+            X-Tanpopo-Request-Id:
+              $ref: "#/components/headers/X-Tanpopo-Request-Id"
+          content:
+            text/event-stream:
+              schema: { type: string }
+        "401":
+          description: Missing or invalid Admin credential (or vk_tp_* wrong plane)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "403":
+          description: RBAC/ABAC denied or project scope forbidden (403 scope_forbidden)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "404":
+          description: Resource not found or cross-tenant non-disclosing barrier (BRULE-030)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "429":
+          description: Per-principal stream limit exceeded (429 stream_limit_exceeded)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
 
   /admin/v1/budgets:
     get:
