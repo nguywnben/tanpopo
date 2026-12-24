@@ -150,6 +150,15 @@
       "paths": [
         "cmd/tanpopo/tpimp0075_serve_test.go"
       ]
+    },
+    {
+      "unit_id": "TP-IMP-0075",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2a912-7b6c-74a7-b506-a26a2708e79c",
+      "reason": "Second addendum ruling: exactly one expectation change in TestGatewayTelemetryOPSAC10ZeroPromptByteAndStages (persisted-stage presence list \"Egress\" -> \"upstream_stream\") following the ruled FEAT-047 write-time canonicalization; OTel span-name and zero-prompt-byte assertions unchanged, no production code. Tech Lead ruling 01a2a912-7b6c-74a7-b506-a26a2708e79c on PAND-113.",
+      "paths": [
+        "internal/ingress/http/telemetry_test.go"
+      ]
     }
   ],
   "migration_refinements": [],
