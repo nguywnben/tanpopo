@@ -1483,6 +1483,8 @@ components:
         routing_plugin: { $ref: "#/components/schemas/RoutingPluginConfig" }
         translation_policy: { type: string, enum: [STRICT, STRICT_BIJECTIVE], description: "Cross-dialect failover posture (FEAT-031); unknown values yield 400 capability_unsupported." }
         hedging_policy: { $ref: "#/components/schemas/HedgingPolicy" }
+        semantic_cache_policy: { $ref: "#/components/schemas/SemanticCachePolicy" }
+        upstream_prompt_cache_policy: { $ref: "#/components/schemas/UpstreamPromptCachePolicy" }
         targets:
           type: array
           minItems: 1
@@ -1501,6 +1503,105 @@ components:
         enabled: { type: boolean, description: "Speculative hedging switch (FEAT-035); absent policy means disabled." }
         hedge_after_ms: { type: integer, minimum: 0, maximum: 300000 }
         max_hedge_rate_pct: { type: integer, minimum: 0, maximum: 100 }
+
+    SemanticCachePolicy:
+      type: object
+      required: [mode]
+      properties:
+        mode: { type: string, enum: [OFF, SHADOW_LOG_ONLY, LIVE_SERVE], description: "Tenant-isolated semantic cache posture (FEAT-045); absent policy means OFF." }
+        similarity_floor_bps: { type: integer, minimum: 9500, maximum: 10000, description: "Cosine similarity floor in basis points; below 9500 yields 422 invalid_similarity_floor." }
+        ttl_ms: { type: integer, minimum: 1000, description: "Semantic entry TTL in milliseconds." }
+        extension_installation_id: { type: string, description: "Bound CACHE_STRATEGY extension installation (namespace FK)." }
+
+    UpstreamPromptCachePolicy:
+      type: object
+      required: [policy]
+      properties:
+        policy: { type: string, enum: [AUTO_5M_DEFAULT, EXTENDED_1H_OPT_IN, OFF], description: "Upstream prompt-cache breakpoint posture (FEAT-046); unknown values yield 422 invalid_prompt_cache_policy." }
+        caching_target: { type: boolean, description: "Explicit caching-target override; absent means adapter-slug detection (Anthropic/Bedrock)." }
+
+    CacheInvalidateRequest:
+      type: object
+      required: [project_id]
+      properties:
+        project_id: { type: string }
+        env_id: { type: string, description: "Optional env scope; required for tier=semantic." }
+        tier: { type: string, enum: [exact, semantic], default: exact }
+
+    CacheInvalidateResponse:
+      type: object
+      required: [tier, project_id, deleted_entries]
+      properties:
+        tier: { type: string, enum: [exact, semantic] }
+        project_id: { type: string }
+        env_id: { type: string }
+        deleted_entries: { type: integer, minimum: 0 }
+        flushed_entries: { type: integer, minimum: 0 }
+
+    SemanticNamespaceUpsertRequest:
+      type: object
+      required: [project_id, env_id, extension_installation_id]
+      properties:
+        project_id: { type: string }
+        env_id: { type: string }
+        extension_installation_id: { type: string }
+        mode: { type: string, enum: [OFF, SHADOW_LOG_ONLY, LIVE_SERVE], default: OFF }
+        similarity_floor_bps: { type: integer, minimum: 9500, maximum: 10000, default: 9500 }
+        ttl_ms: { type: integer, minimum: 1000, default: 3600000 }
+        zdr_verified: { type: boolean, description: "Attests a zero-data-retention serving target; LIVE_SERVE conflicts yield 422 cache_zdr_policy_conflict." }
+
+    SemanticNamespace:
+      type: object
+      required: [id, org_id, project_id, env_id, extension_installation_id, mode, similarity_floor_bps, ttl_ms, partition_salt_sha256, entry_count, version]
+      properties:
+        id: { type: string }
+        org_id: { type: string }
+        project_id: { type: string }
+        env_id: { type: string }
+        extension_installation_id: { type: string }
+        mode: { type: string, enum: [OFF, SHADOW_LOG_ONLY, LIVE_SERVE] }
+        similarity_floor_bps: { type: integer, minimum: 9500, maximum: 10000 }
+        ttl_ms: { type: integer, minimum: 1000 }
+        partition_salt_sha256: { type: string }
+        entry_count: { type: integer, minimum: 0 }
+        version: { type: integer, minimum: 1 }
+        created_at_ms: { type: integer }
+        updated_at_ms: { type: integer }
+
+    CacheAnalyticsResponse:
+      type: object
+      required: [project_id, exact, semantic]
+      properties:
+        project_id: { type: string }
+        env_id: { type: string }
+        exact:
+          type: object
+          required: [entries, live_entries, counters]
+          properties:
+            entries: { type: integer, minimum: 0 }
+            live_entries: { type: integer, minimum: 0 }
+            next_expiry_ms: { type: integer }
+            latest_expiry_ms: { type: integer }
+            counters:
+              type: object
+              properties:
+                hits_l1: { type: integer, minimum: 0 }
+                hits_l2: { type: integer, minimum: 0 }
+                misses: { type: integer, minimum: 0 }
+                bypasses: { type: integer, minimum: 0 }
+                avoided_cost_micros: { type: integer, minimum: 0 }
+        semantic:
+          type: object
+          required: [namespaces, counters]
+          properties:
+            namespaces: { type: array, items: { $ref: "#/components/schemas/SemanticNamespace" } }
+            counters:
+              type: object
+              properties:
+                hits_semantic: { type: integer, minimum: 0 }
+                misses: { type: integer, minimum: 0 }
+                bypasses: { type: integer, minimum: 0 }
+                shadow_would_hits: { type: integer, minimum: 0 }
 
     AffinityConfig:
       type: object
@@ -6583,6 +6684,126 @@ paths:
               schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
         "422":
           description: overlapping_pricing_tiers or model_pricing_unconfigured
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/cache:invalidate:
+    post:
+      tags: [TracesAndFinOps]
+      operationId: invalidateResponseCache
+      summary: Scoped exact-cache invalidation or semantic namespace flush (TP-IMP-0073, FEAT-044/045)
+      description: Deletes exact response-cache entries for one tenant project (optionally one env), or flushes one semantic namespace when tier=semantic (env_id required). Counts only; no payload bytes.
+      parameters:
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+        - name: tier
+          in: query
+          required: false
+          schema: { type: string, enum: [exact, semantic], default: exact }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CacheInvalidateRequest" }
+      responses:
+        "200":
+          description: Invalidation counts
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CacheInvalidateResponse" }
+        "400":
+          description: invalid_request
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "404":
+          description: resource_not_found (semantic namespace)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/cache/analytics:
+    get:
+      tags: [TracesAndFinOps]
+      operationId: getResponseCacheAnalytics
+      summary: "Tenant cache analytics: entry counts and hit/miss counters (TP-IMP-0073, BR-044-03)"
+      description: Counts-only view. Entry counts are DB-authoritative under FORCE RLS; hit/miss counters are process-local to the serving plane.
+      parameters:
+        - name: project_id
+          in: query
+          required: true
+          schema: { type: string }
+        - name: env_id
+          in: query
+          required: false
+          schema: { type: string }
+      responses:
+        "200":
+          description: Cache analytics
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CacheAnalyticsResponse" }
+        "400":
+          description: invalid_request
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/cache/semantic/namespaces:
+    post:
+      tags: [TracesAndFinOps]
+      operationId: upsertSemanticCacheNamespace
+      summary: Create or update a tenant semantic-cache namespace (TP-IMP-0073, FEAT-045)
+      description: Upserts the per-(org, project, env) semantic partition. similarity_floor_bps below 9500 yields 422 invalid_similarity_floor; LIVE_SERVE with zdr_verified yields 422 cache_zdr_policy_conflict. 201 on create, 200 on update.
+      parameters:
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SemanticNamespaceUpsertRequest" }
+      responses:
+        "200":
+          description: Updated namespace
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SemanticNamespace" }
+        "201":
+          description: Created namespace
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SemanticNamespace" }
+        "404":
+          description: resource_not_found (environment or extension installation)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "422":
+          description: invalid_similarity_floor, cache_zdr_policy_conflict, or invalid_semantic_cache_policy
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+    get:
+      tags: [TracesAndFinOps]
+      operationId: listSemanticCacheNamespaces
+      summary: List semantic-cache namespaces for a project (TP-IMP-0073, FEAT-045)
+      parameters:
+        - name: project_id
+          in: query
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Namespaces
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/SemanticNamespace" } }
+        "400":
+          description: invalid_request
           content:
             application/json:
               schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }

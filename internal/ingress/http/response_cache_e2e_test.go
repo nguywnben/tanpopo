@@ -74,7 +74,7 @@ func TestDataPlaneExactResponseCacheE2E(t *testing.T) {
 		t.Fatalf("expected 1 upstream call, got %d", len(h.fake.Requests()))
 	}
 
-	// 2. Enable RESPONSE_CACHE policy for project -> first request MISS (upstream count=2), second request HIT (upstream count stays 2!).
+	// 2. Enable RESPONSE_CACHE policy for project -> first request MISS (upstream count=2), second request HIT_L1 (upstream count stays 2!).
 	pStore, err := policyengine.NewStore(policyengine.StoreConfig{DB: h.store.RawDB(), Audit: h.audit})
 	if err != nil {
 		t.Fatalf("policyengine.NewStore: %v", err)
@@ -106,8 +106,8 @@ func TestDataPlaneExactResponseCacheE2E(t *testing.T) {
 	}
 
 	r2 := send(detBody, nil)
-	if r2.StatusCode != http.StatusOK || r2.Header.Get("X-Tanpopo-Cache") != "HIT" {
-		t.Fatalf("expected 200 + HIT, got status=%d cache=%q", r2.StatusCode, r2.Header.Get("X-Tanpopo-Cache"))
+	if r2.StatusCode != http.StatusOK || r2.Header.Get("X-Tanpopo-Cache") != "HIT_L1" {
+		t.Fatalf("expected 200 + HIT_L1, got status=%d cache=%q", r2.StatusCode, r2.Header.Get("X-Tanpopo-Cache"))
 	}
 	if len(h.fake.Requests()) != 2 {
 		t.Fatalf("expected upstream call count to remain 2 on HIT, got %d", len(h.fake.Requests()))
@@ -129,5 +129,14 @@ func TestDataPlaneExactResponseCacheE2E(t *testing.T) {
 	}
 	if len(h.fake.Requests()) != 4 {
 		t.Fatalf("expected upstream count 4 on temp=0.7 BYPASS, got %d", len(h.fake.Requests()))
+	}
+
+	// 5. X-Tanpopo-No-Cache: true -> BYPASS (TP-IMP-0073 FEAT-044, upstream count=5).
+	r5 := send(detBody, map[string]string{"X-Tanpopo-No-Cache": "true"})
+	if r5.StatusCode != http.StatusOK || r5.Header.Get("X-Tanpopo-Cache") != "BYPASS" {
+		t.Fatalf("expected BYPASS on X-Tanpopo-No-Cache, got %d cache=%q", r5.StatusCode, r5.Header.Get("X-Tanpopo-Cache"))
+	}
+	if len(h.fake.Requests()) != 5 {
+		t.Fatalf("expected upstream count 5 on X-Tanpopo-No-Cache BYPASS, got %d", len(h.fake.Requests()))
 	}
 }

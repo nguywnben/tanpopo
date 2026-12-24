@@ -1932,6 +1932,67 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/cache:invalidate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Scoped exact-cache invalidation or semantic namespace flush (TP-IMP-0073, FEAT-044/045)
+         * @description Deletes exact response-cache entries for one tenant project (optionally one env), or flushes one semantic namespace when tier=semantic (env_id required). Counts only; no payload bytes.
+         */
+        post: operations["invalidateResponseCache"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/cache/analytics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Tenant cache analytics: entry counts and hit/miss counters (TP-IMP-0073, BR-044-03)
+         * @description Counts-only view. Entry counts are DB-authoritative under FORCE RLS; hit/miss counters are process-local to the serving plane.
+         */
+        get: operations["getResponseCacheAnalytics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/cache/semantic/namespaces": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List semantic-cache namespaces for a project (TP-IMP-0073, FEAT-045) */
+        get: operations["listSemanticCacheNamespaces"];
+        put?: never;
+        /**
+         * Create or update a tenant semantic-cache namespace (TP-IMP-0073, FEAT-045)
+         * @description Upserts the per-(org, project, env) semantic partition. similarity_floor_bps below 9500 yields 422 invalid_similarity_floor; LIVE_SERVE with zdr_verified yields 422 cache_zdr_policy_conflict. 201 on create, 200 on update.
+         */
+        post: operations["upsertSemanticCacheNamespace"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/usage/summary": {
         parameters: {
             query?: never;
@@ -3811,6 +3872,8 @@ export interface components {
              */
             translation_policy?: "STRICT" | "STRICT_BIJECTIVE";
             hedging_policy?: components["schemas"]["HedgingPolicy"];
+            semantic_cache_policy?: components["schemas"]["SemanticCachePolicy"];
+            upstream_prompt_cache_policy?: components["schemas"]["UpstreamPromptCachePolicy"];
             targets: {
                 deployment_id: string;
                 priority_order?: number;
@@ -3822,6 +3885,104 @@ export interface components {
             enabled: boolean;
             hedge_after_ms?: number;
             max_hedge_rate_pct?: number;
+        };
+        SemanticCachePolicy: {
+            /**
+             * @description Tenant-isolated semantic cache posture (FEAT-045); absent policy means OFF.
+             * @enum {string}
+             */
+            mode: "OFF" | "SHADOW_LOG_ONLY" | "LIVE_SERVE";
+            /** @description Cosine similarity floor in basis points; below 9500 yields 422 invalid_similarity_floor. */
+            similarity_floor_bps?: number;
+            /** @description Semantic entry TTL in milliseconds. */
+            ttl_ms?: number;
+            /** @description Bound CACHE_STRATEGY extension installation (namespace FK). */
+            extension_installation_id?: string;
+        };
+        UpstreamPromptCachePolicy: {
+            /**
+             * @description Upstream prompt-cache breakpoint posture (FEAT-046); unknown values yield 422 invalid_prompt_cache_policy.
+             * @enum {string}
+             */
+            policy: "AUTO_5M_DEFAULT" | "EXTENDED_1H_OPT_IN" | "OFF";
+            /** @description Explicit caching-target override; absent means adapter-slug detection (Anthropic/Bedrock). */
+            caching_target?: boolean;
+        };
+        CacheInvalidateRequest: {
+            project_id: string;
+            /** @description Optional env scope; required for tier=semantic. */
+            env_id?: string;
+            /**
+             * @default exact
+             * @enum {string}
+             */
+            tier: "exact" | "semantic";
+        };
+        CacheInvalidateResponse: {
+            /** @enum {string} */
+            tier: "exact" | "semantic";
+            project_id: string;
+            env_id?: string;
+            deleted_entries: number;
+            flushed_entries?: number;
+        };
+        SemanticNamespaceUpsertRequest: {
+            project_id: string;
+            env_id: string;
+            extension_installation_id: string;
+            /**
+             * @default OFF
+             * @enum {string}
+             */
+            mode: "OFF" | "SHADOW_LOG_ONLY" | "LIVE_SERVE";
+            /** @default 9500 */
+            similarity_floor_bps: number;
+            /** @default 3600000 */
+            ttl_ms: number;
+            /** @description Attests a zero-data-retention serving target; LIVE_SERVE conflicts yield 422 cache_zdr_policy_conflict. */
+            zdr_verified?: boolean;
+        };
+        SemanticNamespace: {
+            id: string;
+            org_id: string;
+            project_id: string;
+            env_id: string;
+            extension_installation_id: string;
+            /** @enum {string} */
+            mode: "OFF" | "SHADOW_LOG_ONLY" | "LIVE_SERVE";
+            similarity_floor_bps: number;
+            ttl_ms: number;
+            partition_salt_sha256: string;
+            entry_count: number;
+            version: number;
+            created_at_ms?: number;
+            updated_at_ms?: number;
+        };
+        CacheAnalyticsResponse: {
+            project_id: string;
+            env_id?: string;
+            exact: {
+                entries: number;
+                live_entries: number;
+                next_expiry_ms?: number;
+                latest_expiry_ms?: number;
+                counters: {
+                    hits_l1?: number;
+                    hits_l2?: number;
+                    misses?: number;
+                    bypasses?: number;
+                    avoided_cost_micros?: number;
+                };
+            };
+            semantic: {
+                namespaces: components["schemas"]["SemanticNamespace"][];
+                counters: {
+                    hits_semantic?: number;
+                    misses?: number;
+                    bypasses?: number;
+                    shadow_would_hits?: number;
+                };
+            };
         };
         AffinityConfig: {
             /** @description Bounded-load factor c (default 1.25); out-of-range yields 422 invalid_bounded_load_factor. */
@@ -10430,6 +10591,172 @@ export interface operations {
                 };
             };
             /** @description overlapping_pricing_tiers or model_pricing_unconfigured */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    invalidateResponseCache: {
+        parameters: {
+            query?: {
+                tier?: "exact" | "semantic";
+            };
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CacheInvalidateRequest"];
+            };
+        };
+        responses: {
+            /** @description Invalidation counts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CacheInvalidateResponse"];
+                };
+            };
+            /** @description invalid_request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description resource_not_found (semantic namespace) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getResponseCacheAnalytics: {
+        parameters: {
+            query: {
+                project_id: string;
+                env_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cache analytics */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CacheAnalyticsResponse"];
+                };
+            };
+            /** @description invalid_request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listSemanticCacheNamespaces: {
+        parameters: {
+            query: {
+                project_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Namespaces */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["SemanticNamespace"][];
+                    };
+                };
+            };
+            /** @description invalid_request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    upsertSemanticCacheNamespace: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SemanticNamespaceUpsertRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated namespace */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SemanticNamespace"];
+                };
+            };
+            /** @description Created namespace */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SemanticNamespace"];
+                };
+            };
+            /** @description resource_not_found (environment or extension installation) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description invalid_similarity_floor, cache_zdr_policy_conflict, or invalid_semantic_cache_policy */
             422: {
                 headers: {
                     [name: string]: unknown;

@@ -47,6 +47,9 @@ type routeUpsertRequest struct {
 	TranslationPolicy *string              `json:"translation_policy,omitempty"`
 	// DOM-05 hedging policy (TP-IMP-0070, FEAT-035).
 	HedgingPolicy *hedgingPolicyDTO `json:"hedging_policy,omitempty"`
+	// DOM-07 cache policies (TP-IMP-0073, FEAT-045/046).
+	SemanticCachePolicy       *semanticCachePolicyDTO       `json:"semantic_cache_policy,omitempty"`
+	UpstreamPromptCachePolicy *upstreamPromptCachePolicyDTO `json:"upstream_prompt_cache_policy,omitempty"`
 }
 
 type routeResourceDTO struct {
@@ -73,6 +76,9 @@ type routeResourceDTO struct {
 	TranslationPolicy string               `json:"translation_policy,omitempty"`
 	// DOM-05 hedging policy (TP-IMP-0070, FEAT-035); nil omitted.
 	HedgingPolicy *hedgingPolicyDTO `json:"hedging_policy,omitempty"`
+	// DOM-07 cache policies (TP-IMP-0073, FEAT-045/046); nil omitted.
+	SemanticCachePolicy       *semanticCachePolicyDTO       `json:"semantic_cache_policy,omitempty"`
+	UpstreamPromptCachePolicy *upstreamPromptCachePolicyDTO `json:"upstream_prompt_cache_policy,omitempty"`
 }
 
 type deploymentSignalDTO struct {
@@ -207,26 +213,29 @@ func (s *Server) handleListRoutes(w http.ResponseWriter, r *http.Request) {
 			}
 			affDTO, scoDTO, sloDTO, burstDTO := routingConfigDTOs(parsedCfg)
 			condDTO, canDTO, shdwDTO, pluginDTO, transDTO := dynamicRoutingDTOs(parsedCfg)
+			semDTO, upDTO := cachePolicyDTOs(parsedCfg)
 			items = append(items, rteRow{
 				dto: routeResourceDTO{
-					ID:                 id,
-					Slug:               slug,
-					EnvID:              envID,
-					Strategy:           mapRouteStrategyOpenAPI(strategy),
-					AllowedDataRegions: regions,
-					MaxFailoverHops:    maxHops,
-					RequestTimeoutMs:   reqTimeoutMs,
-					Version:            ver,
-					UpdatedAt:          formatTimeRFC3339Ms(updatedMs),
-					AffinityConfig:     affDTO,
-					ScoringWeights:     scoDTO,
-					SLOTargets:         sloDTO,
-					BurstPolicy:        burstDTO,
-					ConditionalRules:   condDTO,
-					CanaryConfig:       canDTO,
-					ShadowConfig:       shdwDTO,
-					RoutingPlugin:      pluginDTO,
-					TranslationPolicy:  transDTO,
+					ID:                        id,
+					Slug:                      slug,
+					EnvID:                     envID,
+					Strategy:                  mapRouteStrategyOpenAPI(strategy),
+					AllowedDataRegions:        regions,
+					MaxFailoverHops:           maxHops,
+					RequestTimeoutMs:          reqTimeoutMs,
+					Version:                   ver,
+					UpdatedAt:                 formatTimeRFC3339Ms(updatedMs),
+					AffinityConfig:            affDTO,
+					ScoringWeights:            scoDTO,
+					SLOTargets:                sloDTO,
+					BurstPolicy:               burstDTO,
+					ConditionalRules:          condDTO,
+					CanaryConfig:              canDTO,
+					ShadowConfig:              shdwDTO,
+					RoutingPlugin:             pluginDTO,
+					TranslationPolicy:         transDTO,
+					SemanticCachePolicy:       semDTO,
+					UpstreamPromptCachePolicy: upDTO,
 				},
 				createdMs: createdMs,
 			})
@@ -375,27 +384,30 @@ func (s *Server) handleCreateRoute(w http.ResponseWriter, r *http.Request) {
 	}
 	affDTO, scoDTO, sloDTO, burstDTO := routingConfigDTOs(norm.RoutingConfig)
 	condDTO, canDTO, shdwDTO, pluginDTO, transDTO := dynamicRoutingDTOs(norm.RoutingConfig)
+	semDTO, upDTO := cachePolicyDTOs(norm.RoutingConfig)
 	w.Header().Set("ETag", FormatETag(1))
 	writeJSON(w, http.StatusCreated, routeResourceDTO{
-		ID:                 routeID,
-		Slug:               norm.Slug,
-		EnvID:              norm.EnvID,
-		Strategy:           norm.Strategy,
-		AllowedDataRegions: regions,
-		MaxFailoverHops:    norm.MaxFailoverHops,
-		RequestTimeoutMs:   norm.RequestTimeoutMs,
-		Targets:            norm.Targets,
-		Version:            1,
-		UpdatedAt:          formatTimeRFC3339Ms(now),
-		AffinityConfig:     affDTO,
-		ScoringWeights:     scoDTO,
-		SLOTargets:         sloDTO,
-		BurstPolicy:        burstDTO,
-		ConditionalRules:   condDTO,
-		CanaryConfig:       canDTO,
-		ShadowConfig:       shdwDTO,
-		RoutingPlugin:      pluginDTO,
-		TranslationPolicy:  transDTO,
+		ID:                        routeID,
+		Slug:                      norm.Slug,
+		EnvID:                     norm.EnvID,
+		Strategy:                  norm.Strategy,
+		AllowedDataRegions:        regions,
+		MaxFailoverHops:           norm.MaxFailoverHops,
+		RequestTimeoutMs:          norm.RequestTimeoutMs,
+		Targets:                   norm.Targets,
+		Version:                   1,
+		UpdatedAt:                 formatTimeRFC3339Ms(now),
+		AffinityConfig:            affDTO,
+		ScoringWeights:            scoDTO,
+		SLOTargets:                sloDTO,
+		BurstPolicy:               burstDTO,
+		ConditionalRules:          condDTO,
+		CanaryConfig:              canDTO,
+		ShadowConfig:              shdwDTO,
+		RoutingPlugin:             pluginDTO,
+		TranslationPolicy:         transDTO,
+		SemanticCachePolicy:       semDTO,
+		UpstreamPromptCachePolicy: upDTO,
 	})
 }
 
@@ -544,28 +556,31 @@ func (s *Server) handleUpdateRoute(w http.ResponseWriter, r *http.Request) {
 	}
 	affDTO, scoDTO, sloDTO, burstDTO := routingConfigDTOs(norm.RoutingConfig)
 	condDTO, canDTO, shdwDTO, pluginDTO, transDTO := dynamicRoutingDTOs(norm.RoutingConfig)
+	semDTO, upDTO := cachePolicyDTOs(norm.RoutingConfig)
 	nextVer := expectedVer + 1
 	w.Header().Set("ETag", FormatETag(nextVer))
 	writeJSON(w, http.StatusOK, routeResourceDTO{
-		ID:                 routeID,
-		Slug:               norm.Slug,
-		EnvID:              norm.EnvID,
-		Strategy:           norm.Strategy,
-		AllowedDataRegions: regions,
-		MaxFailoverHops:    norm.MaxFailoverHops,
-		RequestTimeoutMs:   norm.RequestTimeoutMs,
-		Targets:            norm.Targets,
-		Version:            nextVer,
-		UpdatedAt:          formatTimeRFC3339Ms(now),
-		AffinityConfig:     affDTO,
-		ScoringWeights:     scoDTO,
-		SLOTargets:         sloDTO,
-		BurstPolicy:        burstDTO,
-		ConditionalRules:   condDTO,
-		CanaryConfig:       canDTO,
-		ShadowConfig:       shdwDTO,
-		RoutingPlugin:      pluginDTO,
-		TranslationPolicy:  transDTO,
+		ID:                        routeID,
+		Slug:                      norm.Slug,
+		EnvID:                     norm.EnvID,
+		Strategy:                  norm.Strategy,
+		AllowedDataRegions:        regions,
+		MaxFailoverHops:           norm.MaxFailoverHops,
+		RequestTimeoutMs:          norm.RequestTimeoutMs,
+		Targets:                   norm.Targets,
+		Version:                   nextVer,
+		UpdatedAt:                 formatTimeRFC3339Ms(now),
+		AffinityConfig:            affDTO,
+		ScoringWeights:            scoDTO,
+		SLOTargets:                sloDTO,
+		BurstPolicy:               burstDTO,
+		ConditionalRules:          condDTO,
+		CanaryConfig:              canDTO,
+		ShadowConfig:              shdwDTO,
+		RoutingPlugin:             pluginDTO,
+		TranslationPolicy:         transDTO,
+		SemanticCachePolicy:       semDTO,
+		UpstreamPromptCachePolicy: upDTO,
 	})
 }
 
@@ -989,6 +1004,10 @@ func (s *Server) validateRouteUpsert(w http.ResponseWriter, r *http.Request, sc 
 	if !s.applyDynamicRoutingDTOs(w, r, orgID, &routingCfg, req.ConditionalRules, req.CanaryConfig, req.ShadowConfig, req.RoutingPlugin, req.TranslationPolicy) {
 		return nil, false
 	}
+	// DOM-07 cache policy sections (TP-IMP-0073, FEAT-045/046).
+	if !s.applyCachePolicyDTOs(w, r, &routingCfg, req.SemanticCachePolicy, req.UpstreamPromptCachePolicy) {
+		return nil, false
+	}
 	for _, rule := range routingCfg.Conditional {
 		for _, depID := range rule.DeploymentIDs {
 			if !seenDeps[depID] {
@@ -1094,6 +1113,7 @@ func (s *Server) loadRouteResourceDTO(ctx context.Context, orgID, routeID string
 	dto.AffinityConfig, dto.ScoringWeights, dto.SLOTargets, dto.BurstPolicy = routingConfigDTOs(parsedCfg)
 	dto.ConditionalRules, dto.CanaryConfig, dto.ShadowConfig, dto.RoutingPlugin, dto.TranslationPolicy = dynamicRoutingDTOs(parsedCfg)
 	dto.HedgingPolicy = hedgingDTOFromConfig(parsedCfg)
+	dto.SemanticCachePolicy, dto.UpstreamPromptCachePolicy = cachePolicyDTOs(parsedCfg)
 	dto.UpdatedAt = formatTimeRFC3339Ms(updatedMs)
 	targets, err := s.loadRouteTargets(ctx, orgID, routeID)
 	if err != nil {
