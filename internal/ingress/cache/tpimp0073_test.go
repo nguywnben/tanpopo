@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -562,5 +563,112 @@ func TestTP0073PerScopeEviction(t *testing.T) {
 	el, _ := ec.EvaluateEligibility(http.Header{}, enabledCachePolicy(), bad)
 	if el.Eligible {
 		t.Fatalf("temperature 1e-999 must not read as zero")
+	}
+}
+
+// TestTP0073EntityCaseGuard pins SA round-2 Medium: entity
+// symmetric-difference includes exactly-one-side-empty in both
+// directions; both-sides-lowercase still serves.
+func TestTP0073EntityCaseGuard(t *testing.T) {
+	ctx := context.Background()
+	env := setupCacheTestEnv(t)
+	sc, err := NewSemanticCache(SemanticConfig{DB: env.st.RawDB(), Vault: env.vs, NowMs: func() int64 { return 1760000000000 }})
+	if err != nil {
+		t.Fatalf("NewSemanticCache: %v", err)
+	}
+	ns, err := sc.UpsertNamespace(ctx, SemanticNamespace{OrgID: env.orgA, ProjectID: env.pA1, EnvID: env.eA1, ExtensionInstallationID: env.extID, Mode: SemanticLiveServe, SimilarityFloorBPS: 9500, TTLMs: 3600000})
+	if err != nil {
+		t.Fatalf("UpsertNamespace: %v", err)
+	}
+	part := SemanticPartition{OrgID: env.orgA, ProjectID: env.pA1, EnvID: env.eA1, Model: "gpt-4o", ToolsSHA256: "tools73", SchemaSHA256: "schema73", ResidencyZone: "GLOBAL", PolicyVersion: "v1"}
+	acl := ACLFingerprintSHA256("principal:vk_1")
+	payload := []byte(`{"id":"chatcmpl-case","choices":[{"message":{"role":"assistant","content":"ok"}}]}`)
+
+	// Direction 1: capitalized store, all-lowercase twin query -> blocked.
+	capsStore := "Explain whether the Acme refund policy covers annual plans purchased through the enterprise portal during the renewal window and what exceptions apply to multi year commitments"
+	if _, err := sc.StoreSemantic(ctx, ns, part, capsStore, acl, false, payload); err != nil {
+		t.Fatalf("StoreSemantic caps: %v", err)
+	}
+	lowerQuery := "explain whether the acme refund policy covers annual plans purchased through the enterprise portal during the renewal window and what exceptions apply to multi year commitments"
+	res, err := sc.LookupSemantic(ctx, part, lowerQuery, acl, false, SemanticLiveServe)
+	if err != nil {
+		t.Fatalf("lookup lowercase vs caps store: %v", err)
+	}
+	if res.Outcome == "HIT_SEMANTIC" {
+		t.Fatalf("one-side-empty entity conflict must block (SA round-2 M), got HIT")
+	}
+
+	// Direction 2: lowercase store, capitalized query -> blocked.
+	lowerStore := "describe the billing export format for quarterly invoices and how totals are grouped by payment method"
+	if _, err := sc.StoreSemantic(ctx, ns, part, lowerStore, acl, false, payload); err != nil {
+		t.Fatalf("StoreSemantic lower: %v", err)
+	}
+	capsQuery := "Describe the Globex billing export format for quarterly invoices and how totals are grouped by payment method"
+	res, err = sc.LookupSemantic(ctx, part, capsQuery, acl, false, SemanticLiveServe)
+	if err != nil {
+		t.Fatalf("lookup caps vs lower store: %v", err)
+	}
+	if res.Outcome == "HIT_SEMANTIC" {
+		t.Fatalf("one-side-empty entity conflict must block reverse direction, got HIT bps=%d", res.SimilarityBPS)
+	}
+	// Both-sides-lowercase paraphrase still hits (heuristic limit).
+	lowerTwin := "describe the billing export format for quarterly invoice and how totals are grouped by payment method"
+	res, err = sc.LookupSemantic(ctx, part, lowerTwin, acl, false, SemanticLiveServe)
+	if err != nil {
+		t.Fatalf("lookup lower twin: %v", err)
+	}
+	if res.Outcome != "HIT_SEMANTIC" {
+		t.Fatalf("both-sides-lowercase must still serve, got outcome=%q reason=%q", res.Outcome, res.Reason)
+	}
+}
+
+// TestTP0073ConcurrentStoreLookupFlushRace pins SA round-2 High
+// remediation: concurrent store+lookup+flush must be race-clean
+// under one-lock discipline (run with -race in CI matrix).
+func TestTP0073ConcurrentStoreLookupFlushRace(t *testing.T) {
+	ctx := context.Background()
+	env := setupCacheTestEnv(t)
+	sc, err := NewSemanticCache(SemanticConfig{DB: env.st.RawDB(), Vault: env.vs, NowMs: func() int64 { return 1760000000000 }})
+	if err != nil {
+		t.Fatalf("NewSemanticCache: %v", err)
+	}
+	ns, err := sc.UpsertNamespace(ctx, SemanticNamespace{OrgID: env.orgA, ProjectID: env.pA1, EnvID: env.eA1, ExtensionInstallationID: env.extID, Mode: SemanticLiveServe, SimilarityFloorBPS: 9500, TTLMs: 3600000})
+	if err != nil {
+		t.Fatalf("UpsertNamespace: %v", err)
+	}
+	part := SemanticPartition{OrgID: env.orgA, ProjectID: env.pA1, EnvID: env.eA1, Model: "gpt-4o", ToolsSHA256: "tools73", SchemaSHA256: "schema73", ResidencyZone: "GLOBAL", PolicyVersion: "v1"}
+	acl := ACLFingerprintSHA256("principal:vk_1")
+	payload := []byte(`{"id":"chatcmpl-race","choices":[{"message":{"role":"assistant","content":"ok"}}]}`)
+
+	var wg sync.WaitGroup
+	errs := make(chan error, 64)
+	for g := 0; g < 8; g++ {
+		wg.Add(1)
+		go func(g int) {
+			defer wg.Done()
+			for i := 0; i < 25; i++ {
+				prompt := "What is the refund policy for annual plans question number " + string(rune('0'+g)) + string(rune('0'+i%10))
+				if _, err := sc.StoreSemantic(ctx, ns, part, prompt, acl, false, payload); err != nil {
+					errs <- err
+					return
+				}
+				if _, err := sc.LookupSemantic(ctx, part, "What is the refund policy for annual plan?", acl, false, SemanticLiveServe); err != nil {
+					errs <- err
+					return
+				}
+			}
+		}(g)
+	}
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 5; i++ {
+			_, _ = sc.FlushNamespace(ctx, env.orgA, env.pA1, env.eA1)
+		}
+	}()
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatalf("concurrent store/lookup/flush error: %v", err)
 	}
 }

@@ -282,3 +282,155 @@ func TestDataPlaneSemanticResponseCacheE2E(t *testing.T) {
 		t.Fatalf("step6 upstream=%d, want 4 (shadow spends)", upstream())
 	}
 }
+
+// TestDataPlaneZDRResponseCacheE2E pins the item-9 authoritative ZDR
+// producer end to end (SA round-2 Required 4): connection
+// upstream_zdr_verified=true bypasses BOTH tiers (no read, no write);
+// clearing it restores cacheability.
+func TestDataPlaneZDRResponseCacheE2E(t *testing.T) {
+	h := setupIngressHarness(t, 0)
+	ctx := h.ctx
+
+	ec, err := cache.NewExactCache(cache.Config{
+		DB: h.store.RawDB(), Vault: h.vault,
+		NowMs: func() int64 { return h.clk.Now().UnixMilli() },
+	})
+	if err != nil {
+		t.Fatalf("cache.NewExactCache: %v", err)
+	}
+	srv, err := ingresshttp.NewServer(ingresshttp.ServerConfig{
+		Snapshots:            h.snapshots,
+		Broker:               h.broker,
+		PluginsDir:           h.pluginsD,
+		Audit:                h.audit,
+		NowMs:                func() int64 { return h.clk.Now().UnixMilli() },
+		SSEHeartbeatInterval: 200 * time.Millisecond,
+		ResponseCache:        ec,
+	})
+	if err != nil {
+		t.Fatalf("ingresshttp.NewServer: %v", err)
+	}
+	t.Cleanup(func() { _ = srv.Close(context.Background()) })
+	httpSrv := httptest.NewServer(srv)
+	t.Cleanup(httpSrv.Close)
+
+	// Enable exact RESPONSE_CACHE policy.
+	pStore, err := policyengine.NewStore(policyengine.StoreConfig{DB: h.store.RawDB(), Audit: h.audit})
+	if err != nil {
+		t.Fatalf("policyengine.NewStore: %v", err)
+	}
+	if _, err := pStore.CreatePolicy(ctx, policyengine.CreatePolicyParams{
+		OrgID:      h.org.ID,
+		ScopeType:  snapshot.PolicyScopeProject,
+		ScopeID:    h.project.ID,
+		PolicyType: snapshot.PolicyTypeResponseCache,
+		RulesJSON:  `{"enabled":true,"ttl_seconds":300}`,
+		Enabled:    true,
+		ActorKind:  "SYSTEM",
+		ActorID:    "system",
+		EntryPoint: "ADMIN_API",
+	}); err != nil {
+		t.Fatalf("policy CreatePolicy RESPONSE_CACHE: %v", err)
+	}
+	// Semantic namespace + route policy (LIVE) for the semantic half.
+	for _, q := range []string{
+		`INSERT INTO extension_packages (id, canonical_name, extension_kind, publisher_id, origin_trust_tier, created_at_ms) VALUES ('pkg_zdr_e2e', 'semantic-cache-zdr-e2e', 'CACHE_STRATEGY', 'pub_zdr', 'official', 1760000300000)`,
+		`INSERT INTO extension_installations (id, package_id, state, approved_permissions_json, version, created_at_ms, updated_at_ms) VALUES ('ins_zdr_e2e', 'pkg_zdr_e2e', 'ENABLED_ACTIVE', '{}', 1, 1760000300000, 1760000300000)`,
+	} {
+		if _, err := h.store.RawDB().ExecContext(ctx, q); err != nil {
+			t.Fatalf("seed extension: %v", err)
+		}
+	}
+	sc, err := cache.NewSemanticCache(cache.SemanticConfig{
+		DB: h.store.RawDB(), Vault: h.vault,
+		NowMs: func() int64 { return h.clk.Now().UnixMilli() },
+	})
+	if err != nil {
+		t.Fatalf("cache.NewSemanticCache: %v", err)
+	}
+	if _, err := sc.UpsertNamespace(ctx, cache.SemanticNamespace{
+		OrgID: h.org.ID, ProjectID: h.project.ID, EnvID: h.env.ID,
+		ExtensionInstallationID: "ins_zdr_e2e", Mode: cache.SemanticLiveServe,
+		SimilarityFloorBPS: 9500, TTLMs: 3600000,
+	}); err != nil {
+		t.Fatalf("UpsertNamespace: %v", err)
+	}
+	seedRoutePolicy(t, h, "rt_zdr_e2e", "acme/chat-1", "PRIORITY_FAILOVER", 1, nil, []struct {
+		id       string
+		depID    string
+		priority int
+		weight   int
+	}{{depID: h.deplID, priority: 1, weight: 100}})
+	if _, err := h.store.RawDB().ExecContext(ctx, `UPDATE route_policies SET routing_config_json = ?, version = version + 1 WHERE id = 'rt_zdr_e2e'`, `{"semantic_cache_policy":{"mode":"LIVE_SERVE","similarity_floor_bps":9500}}`); err != nil {
+		t.Fatalf("set routing_config_json: %v", err)
+	}
+	setZDR := func(on bool) {
+		t.Helper()
+		v := 0
+		if on {
+			v = 1
+		}
+		if _, err := h.store.RawDB().ExecContext(ctx, `UPDATE provider_connections SET upstream_zdr_verified = ? WHERE id = ?`, v, h.connID); err != nil {
+			t.Fatalf("set upstream_zdr_verified=%d: %v", v, err)
+		}
+		if err := h.snapshots.Refresh(ctx); err != nil {
+			t.Fatalf("snapshots.Refresh after ZDR toggle: %v", err)
+		}
+	}
+	setZDR(true)
+
+	send := func(body string) *http.Response {
+		t.Helper()
+		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, httpSrv.URL+"/v1/chat/completions", bytes.NewBufferString(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+h.vkeyRaw)
+		resp, err := h.client.Do(req)
+		if err != nil {
+			t.Fatalf("Do /v1/chat/completions: %v", err)
+		}
+		_ = resp.Body.Close()
+		return resp
+	}
+	upstream := func() int { return len(h.fake.Requests()) }
+	detBody := `{"model":"acme/chat-1","temperature":0,"messages":[{"role":"user","content":"zdr deterministic question"}]}`
+	semBody := `{"model":"acme/chat-1","temperature":0.7,"messages":[{"role":"user","content":"What is the refund policy for annual plans?"}]}`
+
+	// ZDR on: exact bypasses twice (no read, no write).
+	for i := 1; i <= 2; i++ {
+		r := send(detBody)
+		if r.StatusCode != http.StatusOK || r.Header.Get("X-Tanpopo-Cache") != "BYPASS" {
+			t.Fatalf("ZDR exact send %d want BYPASS, got status=%d cache=%q", i, r.StatusCode, r.Header.Get("X-Tanpopo-Cache"))
+		}
+		if upstream() != i {
+			t.Fatalf("ZDR exact send %d upstream=%d, want %d", i, upstream(), i)
+		}
+	}
+	// ZDR on: semantic bypasses twice (no read, no write).
+	for i := 3; i <= 4; i++ {
+		r := send(semBody)
+		if r.StatusCode != http.StatusOK || r.Header.Get("X-Tanpopo-Cache") == "HIT_SEMANTIC" {
+			t.Fatalf("ZDR semantic send %d must never HIT_SEMANTIC, got cache=%q", i, r.Header.Get("X-Tanpopo-Cache"))
+		}
+		if upstream() != i {
+			t.Fatalf("ZDR semantic send %d upstream=%d, want %d", i, upstream(), i)
+		}
+	}
+	// ZDR off: cacheable again on both tiers.
+	setZDR(false)
+	r := send(detBody)
+	if r.Header.Get("X-Tanpopo-Cache") != "MISS" || upstream() != 5 {
+		t.Fatalf("ZDR-off exact want MISS upstream=5, got cache=%q upstream=%d", r.Header.Get("X-Tanpopo-Cache"), upstream())
+	}
+	r = send(detBody)
+	if r.Header.Get("X-Tanpopo-Cache") != "HIT_L1" || upstream() != 5 {
+		t.Fatalf("ZDR-off exact want HIT_L1 upstream=5, got cache=%q upstream=%d", r.Header.Get("X-Tanpopo-Cache"), upstream())
+	}
+	r = send(semBody)
+	if upstream() != 6 {
+		t.Fatalf("ZDR-off semantic first spend upstream=%d, want 6", upstream())
+	}
+	r = send(semBody)
+	if r.Header.Get("X-Tanpopo-Cache") != "HIT_SEMANTIC" || upstream() != 6 {
+		t.Fatalf("ZDR-off semantic want HIT_SEMANTIC upstream=6, got cache=%q upstream=%d", r.Header.Get("X-Tanpopo-Cache"), upstream())
+	}
+}

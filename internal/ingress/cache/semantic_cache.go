@@ -111,9 +111,16 @@ func EntitiesIn(prompt string) []string {
 }
 
 // entitySetsConflict reports whether two entity lists disagree in a
-// way that must block serving: both non-empty and not equal as sets.
+// way that must block serving (SA round-2 Medium remediation): any
+// symmetric difference conflicts — including exactly-one-side-empty
+// (all-lowercase twin of an entity-bearing prompt). Both-sides-empty
+// (no extractable entities anywhere) is the documented heuristic
+// limit and does not conflict.
 func entitySetsConflict(a, b []string) bool {
-	if len(a) == 0 || len(b) == 0 {
+	if (len(a) == 0) != (len(b) == 0) {
+		return true
+	}
+	if len(a) == 0 {
 		return false
 	}
 	setA := make(map[string]struct{}, len(a))
@@ -423,7 +430,9 @@ var globalSemanticStore = struct {
 
 // globalSemanticIndex maps (store identity, partition) -> entry IDs so
 // lookup scans one tenant partition bucket, never the whole entry map
-// (CR hot-path remediation). Maintained under globalSemanticStore lock.
+// (CR hot-path remediation). Guarded exclusively by
+// globalSemanticStore's lock — the embedded RWMutex is unused;
+// one-lock discipline for both maps (SA round-2 High remediation).
 var globalSemanticIndex = struct {
 	sync.RWMutex
 	m map[globalSemanticIndexKey]map[string]struct{}

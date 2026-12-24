@@ -384,16 +384,18 @@ func (s *SemanticCache) LookupSemantic(ctx context.Context, part SemanticPartiti
 	now := s.nowMs()
 	// Partition-index scan (CR remediation): only this partition's
 	// bucket is visited; entity-mismatched entries are excluded
-	// before any guest sees them (SA M1 entity guard).
-	globalSemanticIndex.RLock()
+	// before any guest sees them (SA M1 entity guard). ONE lock
+	// discipline: bucket copy + entry fetch happen under
+	// globalSemanticStore.RLock — the same lock writers hold while
+	// mutating both maps (SA round-2 High: a separate index lock
+	// raced store/flush writers into concurrent-map crashes).
+	globalSemanticStore.RLock()
 	bucketIDs := make([]string, 0)
 	if bucket, ok := globalSemanticIndex.m[s.semanticIndexKeyFor(partitionKey)]; ok {
 		for id := range bucket {
 			bucketIDs = append(bucketIDs, id)
 		}
 	}
-	globalSemanticIndex.RUnlock()
-	globalSemanticStore.RLock()
 	candidates := make([]*semanticEntry, 0)
 	telemetry := make([]extport.CacheCandidateTelemetry, 0)
 	for _, entryID := range bucketIDs {
