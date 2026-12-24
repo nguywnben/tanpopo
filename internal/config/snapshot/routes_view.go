@@ -112,6 +112,33 @@ type RoutingConfig struct {
 	// threshold for executor stall classification. Nil/absent falls
 	// back to the deployment first_byte_timeout_ms bound.
 	TTFTTimeoutMs *int64 `json:"ttft_timeout_ms,omitempty"`
+	// SemanticCache is the FEAT-045 tenant-isolated semantic-cache
+	// policy (TP-IMP-0073): nil/absent means semantic caching OFF
+	// (fail-closed default).
+	SemanticCache *SemanticCacheRoutingConfig `json:"semantic_cache_policy,omitempty"`
+	// UpstreamPromptCache is the FEAT-046 upstream prompt-cache
+	// policy (TP-IMP-0073): nil/absent means no breakpoint injection
+	// (canonicalization also skipped).
+	UpstreamPromptCache *UpstreamPromptCacheRoutingConfig `json:"upstream_prompt_cache_policy,omitempty"`
+}
+
+// SemanticCacheRoutingConfig mirrors the semantic_cache_policy route
+// key (TP-IMP-0073/FEAT-045). Mode is OFF|SHADOW_LOG_ONLY|LIVE_SERVE;
+// SimilarityFloorBPS must be >= 9500 when set.
+type SemanticCacheRoutingConfig struct {
+	Mode                    string `json:"mode"`
+	SimilarityFloorBPS      *int64 `json:"similarity_floor_bps,omitempty"`
+	TTLMs                   *int64 `json:"ttl_ms,omitempty"`
+	ExtensionInstallationID string `json:"extension_installation_id,omitempty"`
+}
+
+// UpstreamPromptCacheRoutingConfig mirrors the
+// upstream_prompt_cache_policy route key (TP-IMP-0073/FEAT-046).
+// Policy is AUTO_5M_DEFAULT|EXTENDED_1H_OPT_IN|OFF. CachingTarget,
+// when set, overrides adapter-slug target detection at the gateway.
+type UpstreamPromptCacheRoutingConfig struct {
+	Policy        string `json:"policy"`
+	CachingTarget *bool  `json:"caching_target,omitempty"`
 }
 
 // HedgingRoutingConfig mirrors the hedging_policy route key
@@ -126,7 +153,8 @@ type HedgingRoutingConfig struct {
 // HasDynamic reports whether any DOM-04 Part 2 section is configured.
 func (c RoutingConfig) HasDynamic() bool {
 	return len(c.Conditional) > 0 || c.Canary != nil || c.Shadow != nil ||
-		c.RoutingPlugin != nil || c.TranslationPolicy != "" || c.Hedging != nil || c.TTFTTimeoutMs != nil
+		c.RoutingPlugin != nil || c.TranslationPolicy != "" || c.Hedging != nil || c.TTFTTimeoutMs != nil ||
+		c.SemanticCache != nil || c.UpstreamPromptCache != nil
 }
 
 // HasScoring reports whether multi-objective scoring is configured.
@@ -170,6 +198,26 @@ func (c RoutingConfig) Clone() RoutingConfig {
 		ttft := *c.TTFTTimeoutMs
 		cp.TTFTTimeoutMs = &ttft
 	}
+	if c.SemanticCache != nil {
+		sem := *c.SemanticCache
+		if sem.SimilarityFloorBPS != nil {
+			floor := *sem.SimilarityFloorBPS
+			sem.SimilarityFloorBPS = &floor
+		}
+		if sem.TTLMs != nil {
+			ttl := *sem.TTLMs
+			sem.TTLMs = &ttl
+		}
+		cp.SemanticCache = &sem
+	}
+	if c.UpstreamPromptCache != nil {
+		up := *c.UpstreamPromptCache
+		if up.CachingTarget != nil {
+			ct := *up.CachingTarget
+			up.CachingTarget = &ct
+		}
+		cp.UpstreamPromptCache = &up
+	}
 	return cp
 }
 
@@ -205,6 +253,29 @@ func ParseRoutingConfigJSONStrict(raw string) (RoutingConfig, error) {
 	}
 	if cfg.TTFTTimeoutMs != nil && *cfg.TTFTTimeoutMs < 0 {
 		return RoutingConfig{}, fmt.Errorf("routing_config_json ttft_timeout_ms must be >= 0")
+	}
+	if cfg.SemanticCache != nil {
+		switch strings.ToUpper(strings.TrimSpace(cfg.SemanticCache.Mode)) {
+		case "OFF", "SHADOW_LOG_ONLY", "LIVE_SERVE":
+			cfg.SemanticCache.Mode = strings.ToUpper(strings.TrimSpace(cfg.SemanticCache.Mode))
+		default:
+			return RoutingConfig{}, fmt.Errorf("routing_config_json semantic_cache_policy.mode %q invalid", cfg.SemanticCache.Mode)
+		}
+		if cfg.SemanticCache.SimilarityFloorBPS != nil &&
+			(*cfg.SemanticCache.SimilarityFloorBPS < 9500 || *cfg.SemanticCache.SimilarityFloorBPS > 10000) {
+			return RoutingConfig{}, fmt.Errorf("routing_config_json semantic_cache_policy.similarity_floor_bps must be within [9500, 10000]")
+		}
+		if cfg.SemanticCache.TTLMs != nil && *cfg.SemanticCache.TTLMs < 1000 {
+			return RoutingConfig{}, fmt.Errorf("routing_config_json semantic_cache_policy.ttl_ms must be >= 1000")
+		}
+	}
+	if cfg.UpstreamPromptCache != nil {
+		switch strings.ToUpper(strings.TrimSpace(cfg.UpstreamPromptCache.Policy)) {
+		case "OFF", "AUTO_5M_DEFAULT", "EXTENDED_1H_OPT_IN":
+			cfg.UpstreamPromptCache.Policy = strings.ToUpper(strings.TrimSpace(cfg.UpstreamPromptCache.Policy))
+		default:
+			return RoutingConfig{}, fmt.Errorf("routing_config_json upstream_prompt_cache_policy.policy %q invalid", cfg.UpstreamPromptCache.Policy)
+		}
 	}
 	cfg.AllowedDataRegions = normalizeRegionList(cfg.AllowedDataRegions)
 	return cfg, nil
