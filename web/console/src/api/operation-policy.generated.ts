@@ -792,7 +792,39 @@ export const operationPolicy = {
     "csrf": true,
     "ifMatch": false
   },
+  "GET /admin/v1/settings/retention": {
+    "csrf": false,
+    "ifMatch": false
+  },
   "PUT /admin/v1/settings/retention": {
+    "csrf": true,
+    "ifMatch": true
+  },
+  "POST /admin/v1/ops/retention/run": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "GET /admin/v1/settings/telemetry-exporters": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "PUT /admin/v1/settings/telemetry-exporters": {
+    "csrf": true,
+    "ifMatch": true
+  },
+  "DELETE /admin/v1/settings/telemetry-exporters": {
+    "csrf": true,
+    "ifMatch": true
+  },
+  "POST /admin/v1/settings/telemetry-exporters/test": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "GET /admin/v1/settings/telemetry-sampling": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "PUT /admin/v1/settings/telemetry-sampling": {
     "csrf": true,
     "ifMatch": true
   },

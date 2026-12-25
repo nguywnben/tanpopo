@@ -18,6 +18,7 @@ import type {components} from '../../api/generated';
 import {useI18n} from '../../i18n/I18nProvider';
 import {useRouter} from '../../router/RouterContext';
 import {DataTable} from '../../ui/primitives/DataTable';
+import {TelemetrySettings} from './TelemetrySettings';
 import {MultiSelectField} from '../../ui/primitives/MultiSelectField';
 import {ConfirmDialog, Drawer} from '../../ui/primitives/Overlays';
 import {
@@ -422,6 +423,8 @@ export function OperationsPage({pathname, projectId, roles}: {pathname: string; 
               </div>
             ) : null}
           </section>
+
+          <TelemetrySettings authorized={authorized} />
         </div>
       ) : null}
 
