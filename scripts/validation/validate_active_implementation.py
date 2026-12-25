@@ -191,6 +191,22 @@ SANCTIONED_ADMIN_OPS = {
     ("PUT", "/admin/v1/settings/telemetry-exporters"),
     ("DELETE", "/admin/v1/settings/telemetry-exporters"),
     ("POST", "/admin/v1/settings/telemetry-exporters/test"),
+    # TP-IMP-0077 DOM-09 Part 2 ops (Tech Lead ruling
+    # 01a2ad4f-aecd-774f-8df3-053670033b6c on PAND-115): GET|POST
+    # /admin/v1/guardrails/connectors, PATCH|DELETE
+    # /admin/v1/guardrails/connectors/{connectorId}, POST
+    # /admin/v1/guardrails/connectors/{connectorId}/probe, POST
+    # /admin/v1/guardrails/classification/validate, and GET
+    # /admin/v1/security/incidents required by FEAT-054/056/057,
+    # absent from the frozen admin target (templates/test are
+    # present there and need no entry). Exact ops only.
+    ("GET", "/admin/v1/guardrails/connectors"),
+    ("POST", "/admin/v1/guardrails/connectors"),
+    ("PATCH", "/admin/v1/guardrails/connectors/{connectorId}"),
+    ("DELETE", "/admin/v1/guardrails/connectors/{connectorId}"),
+    ("POST", "/admin/v1/guardrails/connectors/{connectorId}/probe"),
+    ("POST", "/admin/v1/guardrails/classification/validate"),
+    ("GET", "/admin/v1/security/incidents"),
 }
 # TP-IMP-0066 sanctioned dataplane operations (Tech Lead ruling, PAND-104):
 # the ratified TP-IMP-0066 spec normatively requires these three
