@@ -13,62 +13,9 @@
       "from_state": "READY_FOR_EXECUTION",
       "to_state": "IMPLEMENTATION_IN_PROGRESS",
       "commit_sha": "d0de377ac9262eaa6babc0c6d270e792f1f01ff4"
-    },
-    {
-      "unit_id": "TP-IMP-0077",
-      "from_state": "IMPLEMENTATION_IN_PROGRESS",
-      "to_state": "IMPLEMENTATION_COMPLETED",
-      "commit_sha": "d4b555948958c43f5b8ac71a254cc4039b4ac166"
-    },
-    {
-      "unit_id": "TP-IMP-0077",
-      "from_state": "IMPLEMENTATION_COMPLETED",
-      "to_state": "VERIFICATION_PENDING",
-      "commit_sha": "d4b555948958c43f5b8ac71a254cc4039b4ac166"
-    },
-    {
-      "unit_id": "TP-IMP-0077",
-      "from_state": "VERIFICATION_PENDING",
-      "to_state": "INDEPENDENT_REVIEW_PENDING",
-      "commit_sha": "d4b555948958c43f5b8ac71a254cc4039b4ac166"
-    },
-    {
-      "unit_id": "TP-IMP-0077",
-      "from_state": "INDEPENDENT_REVIEW_PENDING",
-      "to_state": "TECHNICALLY_ACCEPTED_DELEGATED",
-      "commit_sha": "d4b555948958c43f5b8ac71a254cc4039b4ac166"
     }
   ],
-  "reviews": [
-    {
-      "review_id": "REV-TP-IMP-0077-CR",
-      "unit_id": "TP-IMP-0077",
-      "reviewer_role": "Code Reviewer",
-      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
-      "verdict": "APPROVE",
-      "reviewed_sha": "d4b555948958c43f5b8ac71a254cc4039b4ac166",
-      "review_channel": "MULTICA_SPECIALIST_ISSUE",
-      "multica_issue_key": "PAND-115",
-      "multica_comment_id": "01a2ade6-a932-7766-850e-9abe193b58f5",
-      "verdict_sha256": "76d9800daf209d7b4e99598b14fe55dbfc28144798909520d8eb946c7817f3d2",
-      "read_only_attestation": true,
-      "blocking_findings_remaining": 0
-    },
-    {
-      "review_id": "REV-TP-IMP-0077-SA",
-      "unit_id": "TP-IMP-0077",
-      "reviewer_role": "Security Auditor",
-      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
-      "verdict": "APPROVE",
-      "reviewed_sha": "d4b555948958c43f5b8ac71a254cc4039b4ac166",
-      "review_channel": "MULTICA_SPECIALIST_ISSUE",
-      "multica_issue_key": "PAND-115",
-      "multica_comment_id": "01a2ade6-b095-7e79-b530-5b13425b52a7",
-      "verdict_sha256": "4034e3c04e22e5be4216385956001261fcd993fcfe93e3a34c75dc054ff3870c",
-      "read_only_attestation": true,
-      "blocking_findings_remaining": 0
-    }
-  ],
+  "reviews": [],
   "findings": [],
   "wave_gate": null
 }

@@ -775,6 +775,40 @@ func TestSSEPumpTransformFrameHoldFlushAndError(t *testing.T) {
 	}
 }
 
+// lockedRecorder serializes access to an httptest.ResponseRecorder
+// so a test may poll the body while the Pump goroutine writes it
+// (ResponseRecorder itself is not safe for concurrent use).
+type lockedRecorder struct {
+	mu  sync.Mutex
+	rec *httptest.ResponseRecorder
+}
+
+func (l *lockedRecorder) Header() http.Header { return l.rec.Header() }
+
+func (l *lockedRecorder) WriteHeader(code int) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.rec.WriteHeader(code)
+}
+
+func (l *lockedRecorder) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.rec.Write(p)
+}
+
+func (l *lockedRecorder) Flush() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.rec.Flush()
+}
+
+func (l *lockedRecorder) bodyString() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.rec.Body.String()
+}
+
 // TP-IMP-0077 item 1: an idle pause flushes a held clean tail once
 // (instead of aborting), so trickle-then-pause streams deliver
 // their first frame; a following clean completion still flushes
@@ -782,7 +816,7 @@ func TestSSEPumpTransformFrameHoldFlushAndError(t *testing.T) {
 func TestSSEPumpTransformIdleFlush(t *testing.T) {
 	t.Cleanup(func() { goleak.VerifyNone(t) })
 	pr, pw := io.Pipe()
-	rec := httptest.NewRecorder()
+	rec := &lockedRecorder{rec: httptest.NewRecorder()}
 	done := make(chan error, 1)
 	var held bytes.Buffer
 	go func() {
@@ -812,11 +846,11 @@ func TestSSEPumpTransformIdleFlush(t *testing.T) {
 	}
 	// Wait past the idle timeout: held frame must be flushed.
 	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) && !strings.Contains(rec.Body.String(), "hi ") {
+	for time.Now().Before(deadline) && !strings.Contains(rec.bodyString(), "hi ") {
 		time.Sleep(10 * time.Millisecond)
 	}
-	if !strings.Contains(rec.Body.String(), "hi ") {
-		t.Fatalf("idle flush must emit held frame, body=%q", rec.Body.String())
+	if !strings.Contains(rec.bodyString(), "hi ") {
+		t.Fatalf("idle flush must emit held frame, body=%q", rec.bodyString())
 	}
 	if _, err := pw.Write([]byte("data: [DONE]\n\n")); err != nil {
 		t.Fatal(err)
@@ -830,7 +864,7 @@ func TestSSEPumpTransformIdleFlush(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("pump did not finish")
 	}
-	body := rec.Body.String()
+	body := rec.bodyString()
 	if !strings.Contains(body, "data: [DONE]") || strings.Contains(body, "mid_stream_abort") {
 		t.Fatalf("stream must complete cleanly after idle flush, got %q", body)
 	}
