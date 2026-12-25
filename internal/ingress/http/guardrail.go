@@ -189,10 +189,10 @@ func (s *Server) checkGuardrailPreEgress(ctx context.Context, rawBody []byte, ke
 	dec := json.NewDecoder(bytes.NewReader(rawBody))
 	dec.UseNumber()
 	if err := dec.Decode(&obj); err != nil || obj == nil {
-		// Uninspectable payloads fail closed at strict-parse time in
-		// the handlers before this point; reaching here with invalid
-		// JSON means scan the raw bytes as one segment.
-		obj = map[string]any{}
+		// Fail closed on uninspectable payloads (SA Low): handlers
+		// strict-parse before this gate today, but a future caller
+		// must not inherit a fail-open empty-object fallback.
+		return &guardrail.BlockError{Code: guardrail.DLPCode, Status: http.StatusUnprocessableEntity}, nil, nil
 	}
 	if denied := deniedAnthropicMCPServerURL(obj, key); denied != "" {
 		return &guardrail.BlockError{Code: guardrail.CodeRemoteMCPBypass, Status: http.StatusForbidden}, nil, nil
@@ -221,6 +221,15 @@ func (s *Server) checkGuardrailPreEgress(ctx context.Context, rawBody []byte, ke
 		// instead of blocking; secret/GlassWorm/injection/custom
 		// findings still BLOCK with precedence codes.
 		if pol, ok := s.guardrailClassification(key); ok && pol.Tokenization == guardrail.TokenizeReversible && piiOnlyFindings(findings) {
+			// SA Medium (R7): connector consultation must also
+			// run on the tokenize branch — an enabled but
+			// unprovisioned connector fails closed 503 here too,
+			// and a provisioned detector's neural findings block
+			// before any tokenized egress. Never silently skip a
+			// mandatory detector when deterministic PII is present.
+			if berr := consultGuardrailConnectors(ctx, pipe, texts); berr != nil {
+				return berr, nil, nil
+			}
 			tok := guardrail.NewTokenizer(scanner)
 			transformed, terr := tokenizeRequestBody(obj, tok)
 			if terr != nil {
@@ -237,15 +246,28 @@ func (s *Server) checkGuardrailPreEgress(ctx context.Context, rawBody []byte, ke
 	// whose detector/client is not provisioned in this process
 	// fails closed with 503 guardrail_unavailable (AC-136-02)
 	// rather than silently passing egress.
-	if conns := guardrail.DefaultRegistry.EnabledConnectors(); len(conns) > 0 {
-		joined := strings.Join(texts, "\n")
-		stage := &guardrail.Pipeline{Scanner: pipe.Scanner, Mode: pipe.Mode, Class: pipe.Class}
-		_, _, berr := stage.WithConnectors(conns...).ScanWithConnectors(ctx, joined)
-		if berr != nil {
-			return berr, nil, nil
-		}
+	if berr := consultGuardrailConnectors(ctx, pipe, texts); berr != nil {
+		return berr, nil, nil
 	}
 	return nil, nil, nil
+}
+
+// consultGuardrailConnectors runs live connector consultation
+// (FEAT-056) over the joined segment texts, sequentially and
+// fail-closed: an enabled connector whose detector/client is not
+// provisioned in this process fails closed with 503
+// guardrail_unavailable (AC-136-02) rather than silently passing
+// egress. Shared by the clean path and the tokenize branch (SA
+// Medium R7) so neither egress route can skip a mandatory detector.
+func consultGuardrailConnectors(ctx context.Context, pipe *guardrail.Pipeline, texts []string) *guardrail.BlockError {
+	conns := guardrail.DefaultRegistry.EnabledConnectors()
+	if len(conns) == 0 {
+		return nil
+	}
+	joined := strings.Join(texts, "\n")
+	stage := &guardrail.Pipeline{Scanner: pipe.Scanner, Mode: pipe.Mode, Class: pipe.Class}
+	_, _, berr := stage.WithConnectors(conns...).ScanWithConnectors(ctx, joined)
+	return berr
 }
 
 func piiOnlyFindings(findings []guardrail.Finding) bool {

@@ -4,6 +4,8 @@
 package http_test
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -349,5 +351,66 @@ func TestTPIMP0077SyncTokenEchoRehydrated(t *testing.T) {
 	}
 	if strings.Contains(content, "EMAIL_") {
 		t.Fatalf("token placeholder must never reach the caller, got %q", content)
+	}
+}
+
+// SA Medium (R7) regression (a): under REVERSIBLE_TOKENIZE_RAM, an
+// enabled-but-unprovisioned connector consultation must fail
+// closed 503 on the tokenize branch too — deterministic PII
+// presence must not silently skip the mandatory detector.
+func TestTPIMP0077TokenizeBranchConnectorFailsClosed(t *testing.T) {
+	guardrail.DefaultRegistry.Put(guardrail.ConnectorConfig{
+		ID: "tp77_sa_unprovisioned", Kind: guardrail.ConnectorONNXGLiNER,
+		LicenseAllowsUse: true, Enabled: true,
+	})
+	defer func() { _ = guardrail.DefaultRegistry.Delete("tp77_sa_unprovisioned") }()
+
+	h := setupIngressHarness(t, 0)
+	seedTokenizeClassification77(t, h)
+	h.fake.ResetRequests()
+	body := []byte(`{"model":"acme/chat-1","messages":[{"role":"user","content":"contact user@example.com please"}]}`)
+	resp := doIngressReq(t, h, http.MethodPost, "/v1/chat/completions", h.vkeyRaw, body, nil)
+	code, _, respBody := readJSONResp(t, resp)
+	if code != http.StatusServiceUnavailable || errorCode(t, respBody) != "guardrail_unavailable" {
+		t.Fatalf("tokenize branch must fail closed 503 with unprovisioned connector, got %d body=%v", code, respBody)
+	}
+	if got := len(h.fake.Requests()); got != 0 {
+		t.Fatalf("fail-closed tokenize branch must egress 0 bytes, got %d", got)
+	}
+}
+
+// SA Medium (R7) regression (b): under REVERSIBLE_TOKENIZE_RAM, a
+// provisioned detector flagging a neural name in a mixed
+// name+email prompt blocks before any tokenized egress.
+func TestTPIMP0077TokenizeBranchNeuralBlocks(t *testing.T) {
+	cfg := guardrail.ConnectorConfig{
+		ID: "tp77_sa_neural", Kind: guardrail.ConnectorONNXGLiNER,
+		LicenseAllowsUse: true, Enabled: true,
+	}
+	guardrail.DefaultRegistry.PutConnector(guardrail.NewSidecarConnector(cfg, func(text string) []guardrail.Finding {
+		idx := strings.Index(text, "Maria Rossi")
+		if idx < 0 {
+			return nil
+		}
+		sum := sha256.Sum256([]byte("Maria Rossi"))
+		return []guardrail.Finding{{
+			Category: guardrail.CatNeuralNE, Class: guardrail.ClassPIIDetection,
+			ByteStart: idx, ByteEnd: idx + len("Maria Rossi"),
+			DigestSHA256: hex.EncodeToString(sum[:]),
+		}}
+	}))
+	defer func() { _ = guardrail.DefaultRegistry.Delete("tp77_sa_neural") }()
+
+	h := setupIngressHarness(t, 0)
+	seedTokenizeClassification77(t, h)
+	h.fake.ResetRequests()
+	body := []byte(`{"model":"acme/chat-1","messages":[{"role":"user","content":"Maria Rossi user@example.com"}]}`)
+	resp := doIngressReq(t, h, http.MethodPost, "/v1/chat/completions", h.vkeyRaw, body, nil)
+	code, _, respBody := readJSONResp(t, resp)
+	if code != http.StatusBadRequest {
+		t.Fatalf("neural finding on tokenize branch must block 400, got %d body=%v", code, respBody)
+	}
+	if got := len(h.fake.Requests()); got != 0 {
+		t.Fatalf("neural block must egress 0 bytes, got %d", got)
 	}
 }
