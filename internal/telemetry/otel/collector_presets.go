@@ -123,6 +123,11 @@ func ParseAllowedCIDRs(raw string) ([]string, error) {
 
 func normalizeCIDR(raw string) (string, error) {
 	if pfx, err := netip.ParsePrefix(raw); err == nil {
+		// SA M3: /0 (allow-everything) is rejected, matching the egress
+		// dialer policy compiler semantics.
+		if pfx.Bits() == 0 {
+			return "", fmt.Errorf("CIDR %q allows all addresses", raw)
+		}
 		return pfx.Masked().String(), nil
 	}
 	addr, err := netip.ParseAddr(raw)

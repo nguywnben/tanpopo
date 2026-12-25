@@ -1547,30 +1547,35 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 			}
 		}
 		var warehouseStatsFn func() warehouse.Stats
-		if whEndpoint := strings.TrimSpace(os.Getenv("TANPOPO_WAREHOUSE_ENDPOINT")); whEndpoint != "" {
+		var warehouseSamplingApplyFn func(cfg warehouse.SamplingConfig)
+		// SA M4: sampling policy is validated at boot even when no
+		// warehouse endpoint is configured — EU high-risk sampled mode
+		// without an archive sink fails closed instead of silently
+		// running with no offload. A configured endpoint IS the
+		// unsampled archive sink (100% metadata offload path).
+		whEndpoint := strings.TrimSpace(os.Getenv("TANPOPO_WAREHOUSE_ENDPOINT"))
+		whBps := 10000
+		if rawBps := strings.TrimSpace(os.Getenv("TANPOPO_TELEMETRY_SAMPLE_RATE_BPS")); rawBps != "" {
+			parsedBps, perr := strconv.Atoi(rawBps)
+			if perr != nil {
+				cleanup()
+				return nil, nil, nil, fmt.Errorf("invalid TANPOPO_TELEMETRY_SAMPLE_RATE_BPS %q: must be an integer", rawBps)
+			}
+			whBps = parsedBps
+		}
+		whSampling := warehouse.SamplingConfig{
+			HealthySampleRateBps:  whBps,
+			ArchiveSinkConfigured: whEndpoint != "",
+			EUAIACTHighRiskMode:   parseEnvBool("TANPOPO_EU_AI_ACT_HIGH_RISK", false),
+		}
+		if verr := warehouse.ValidateSamplingConfig(whSampling); verr != nil {
+			cleanup()
+			return nil, nil, nil, fmt.Errorf("invalid warehouse sampling config: %w", verr)
+		}
+		if whEndpoint != "" {
 			whKind := warehouse.SinkKind(strings.TrimSpace(os.Getenv("TANPOPO_WAREHOUSE_KIND")))
 			if whKind == "" {
 				whKind = warehouse.SinkClickHouse
-			}
-			whBps := 10000
-			if rawBps := strings.TrimSpace(os.Getenv("TANPOPO_TELEMETRY_SAMPLE_RATE_BPS")); rawBps != "" {
-				parsedBps, perr := strconv.Atoi(rawBps)
-				if perr != nil {
-					cleanup()
-					return nil, nil, nil, fmt.Errorf("invalid TANPOPO_TELEMETRY_SAMPLE_RATE_BPS %q: must be an integer", rawBps)
-				}
-				whBps = parsedBps
-			}
-			// A configured warehouse endpoint is the unsampled archive
-			// sink for high-risk mode (100% metadata offload path).
-			whSampling := warehouse.SamplingConfig{
-				HealthySampleRateBps:  whBps,
-				ArchiveSinkConfigured: true,
-				EUAIACTHighRiskMode:   parseEnvBool("TANPOPO_EU_AI_ACT_HIGH_RISK", false),
-			}
-			if verr := warehouse.ValidateSamplingConfig(whSampling); verr != nil {
-				cleanup()
-				return nil, nil, nil, fmt.Errorf("invalid warehouse sampling config: %w", verr)
 			}
 			whSink, serr := warehouse.NewHTTPSink(runtimeCtx, warehouse.SinkConfig{
 				Kind: whKind, Endpoint: whEndpoint,
@@ -1601,6 +1606,11 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 			if perr != nil {
 				cleanup()
 				return nil, nil, nil, fmt.Errorf("initialize warehouse poller: %w", perr)
+			}
+			warehouseSamplingApplyFn = func(cfg warehouse.SamplingConfig) {
+				if err := whDispatcher.SetSamplingConfig(cfg); err != nil {
+					slog.Warn("admin warehouse sampling apply rejected", "error", err)
+				}
 			}
 			whDispatcher.Start(runtimeCtx)
 			whStopPoller := whPoller.Start(runtimeCtx)
@@ -1637,13 +1647,14 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 			// TP-IMP-0056/FND-012: wire the static Admin service token
 			// verifier so remote CLI (TANPOPO_ADMIN_TOKEN) bearer calls
 			// authenticate against a real server; unset fails closed.
-			TokenVerifier:      composedAdminTokenVerifier(strings.TrimSpace(os.Getenv("TANPOPO_ADMIN_TOKEN")), authService),
-			MinDataPlaneNodes:  minDataPlaneNodes,
-			ValkeyPinger:       valkeyPinger,
-			TraceFanout:        traceFanout,
-			RetentionLifecycle: retentionLifecycle,
-			WarehouseStats:     warehouseStatsFn,
-			DataPlaneHandler:   dataPlaneHandlerForRole(role, dataServer),
+			TokenVerifier:          composedAdminTokenVerifier(strings.TrimSpace(os.Getenv("TANPOPO_ADMIN_TOKEN")), authService),
+			MinDataPlaneNodes:      minDataPlaneNodes,
+			ValkeyPinger:           valkeyPinger,
+			TraceFanout:            traceFanout,
+			RetentionLifecycle:     retentionLifecycle,
+			WarehouseStats:         warehouseStatsFn,
+			WarehouseSamplingApply: warehouseSamplingApplyFn,
+			DataPlaneHandler:       dataPlaneHandlerForRole(role, dataServer),
 		})
 		if err != nil {
 			cleanup()

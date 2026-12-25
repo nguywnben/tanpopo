@@ -267,4 +267,11 @@ func TestTP0076DefaultPresetsValid(t *testing.T) {
 	if _, err := otel.ParseAllowedCIDRs("not-a-cidr"); err == nil {
 		t.Fatal("expected error for invalid CIDR")
 	}
+	// SA M3: allow-everything CIDRs are rejected.
+	if _, err := otel.ParseAllowedCIDRs("0.0.0.0/0"); err == nil {
+		t.Fatal("expected error for 0.0.0.0/0")
+	}
+	if _, err := otel.ParseAllowedCIDRs("::/0"); err == nil {
+		t.Fatal("expected error for ::/0")
+	}
 }

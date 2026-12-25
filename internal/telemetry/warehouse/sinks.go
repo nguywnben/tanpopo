@@ -11,11 +11,13 @@
 //     operator endpoint (Iceberg table commit is downstream of the part
 //     write; the part payload is metadata-only JSONL).
 //
-// Every sink is constructed through egress.NewGuardedHTTPClient with an
-// explicit SSRF policy and validated with the same endpoint guard as the
-// OTLP exporter (otel.ValidateCollectorEndpoint semantics via egress):
-// metadata/link-local destinations are blocked unconditionally, private
-// destinations require allow_private_ip plus CIDR membership at dial time.
+// Every production sink is constructed through egress.NewGuardedHTTPClient
+// with an explicit SSRF policy and validated with the same endpoint guard
+// as the OTLP exporter (otel.ValidateCollectorEndpoint with the std
+// resolver): metadata/link-local destinations are blocked unconditionally,
+// private destinations require allow_private_ip, and CIDR membership is
+// enforced at validation time (resolved IPs) and again at dial time for
+// every address via the egress ControlHook (SA M3).
 package warehouse
 
 import (
@@ -27,8 +29,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/netip"
 	"strings"
+	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/nguywnben/tanpopo/internal/security/egress"
@@ -71,7 +77,7 @@ type SinkConfig struct {
 type HTTPSink struct {
 	cfg    SinkConfig
 	client *http.Client
-	seq    int64
+	seq    atomic.Int64
 }
 
 // NewHTTPSink validates the endpoint through the SSRF guard and builds a
@@ -88,7 +94,19 @@ func NewHTTPSink(ctx context.Context, cfg SinkConfig) (*HTTPSink, error) {
 	if cfg.Kind == SinkSplunkHEC && strings.TrimSpace(cfg.SplunkToken) == "" && cfg.HTTPClient == nil {
 		return nil, fmt.Errorf("%w: splunk sink requires a host-injected HEC token", ErrInvalidWarehouseConfig)
 	}
-	if err := otel.ValidateCollectorEndpoint(ctx, cfg.Endpoint, cfg.AllowPrivateIP, cfg.AllowedCIDRs, nil); err != nil {
+	// SA L3: credentialed transports never downgrade. S3 requires SigV4
+	// keys; any configured credential requires an HTTPS endpoint.
+	credentialed := strings.TrimSpace(cfg.SplunkToken) != "" || (strings.TrimSpace(cfg.S3AccessKey) != "" && strings.TrimSpace(cfg.S3SecretKey) != "")
+	if cfg.Kind == SinkS3Iceberg && !credentialed && cfg.HTTPClient == nil {
+		return nil, fmt.Errorf("%w: s3-iceberg sink requires host-injected SigV4 keys", ErrInvalidWarehouseConfig)
+	}
+	if credentialed && cfg.HTTPClient == nil && !strings.HasPrefix(strings.ToLower(cfg.Endpoint), "https://") {
+		return nil, fmt.Errorf("%w: credentialed warehouse sink requires an https endpoint", ErrInvalidWarehouseConfig)
+	}
+	// SA M3: resolve DNS names at construction (std resolver) so hostname
+	// sinks get the same CIDR membership validation as IP literals.
+	resolver := egress.NewStdHostResolver()
+	if err := otel.ValidateCollectorEndpoint(ctx, cfg.Endpoint, cfg.AllowPrivateIP, cfg.AllowedCIDRs, resolver); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrInvalidWarehouseConfig, err)
 	}
 	client := cfg.HTTPClient
@@ -98,6 +116,9 @@ func NewHTTPSink(ctx context.Context, cfg SinkConfig) (*HTTPSink, error) {
 		if timeout <= 0 {
 			timeout = 10 * time.Second
 		}
+		// SA M3: dial-time CIDR membership for ALL addresses (incl.
+		// public IPs behind DNS names) via the egress ControlHook.
+		controlHook := dialCIDRControlHook(cfg.AllowedCIDRs)
 		guarded, err := egress.NewGuardedHTTPClient(egress.ClientConfig{
 			Policy: egress.Policy{
 				AllowedHosts:   []string{host},
@@ -105,7 +126,9 @@ func NewHTTPSink(ctx context.Context, cfg SinkConfig) (*HTTPSink, error) {
 				AllowedCIDRs:   append([]string(nil), cfg.AllowedCIDRs...),
 				RequireTLS:     strings.HasPrefix(strings.ToLower(cfg.Endpoint), "https://"),
 			},
-			Timeout: timeout,
+			Timeout:     timeout,
+			Resolver:    resolver,
+			ControlHook: controlHook,
 		})
 		if err != nil {
 			return nil, fmt.Errorf("%w: construct guarded warehouse client: %v", ErrInvalidWarehouseConfig, err)
@@ -113,6 +136,46 @@ func NewHTTPSink(ctx context.Context, cfg SinkConfig) (*HTTPSink, error) {
 		client = guarded
 	}
 	return &HTTPSink{cfg: cfg, client: client}, nil
+}
+
+// dialCIDRControlHook enforces allowed-CIDR membership at dial time for
+// every resolved address (SA M3). The egress dialer invokes Control with
+// the numeric IP:port being connected; membership in the normalized
+// allowlist is required for private AND public addresses alike.
+func dialCIDRControlHook(allowedCIDRs []string) func(network, address string, c syscall.RawConn) error {
+	if len(allowedCIDRs) == 0 {
+		return nil
+	}
+	normalized, err := otel.ParseAllowedCIDRs(strings.Join(allowedCIDRs, ","))
+	if err != nil {
+		// Construction already validated CIDRs; surface as deny-all hook.
+		return func(network, address string, c syscall.RawConn) error {
+			return fmt.Errorf("%w: invalid allowed CIDRs: %v", ErrInvalidWarehouseConfig, err)
+		}
+	}
+	prefixes := make([]netip.Prefix, 0, len(normalized))
+	for _, n := range normalized {
+		if pfx, perr := netip.ParsePrefix(n); perr == nil {
+			prefixes = append(prefixes, pfx)
+		}
+	}
+	return func(network, address string, c syscall.RawConn) error {
+		host, _, serr := net.SplitHostPort(address)
+		if serr != nil {
+			return fmt.Errorf("%w: dial address %q is not numeric", ErrInvalidWarehouseConfig, address)
+		}
+		ip, perr := netip.ParseAddr(host)
+		if perr != nil {
+			return fmt.Errorf("%w: dial address %q is not an IP", ErrInvalidWarehouseConfig, address)
+		}
+		ip = ip.Unmap()
+		for _, pfx := range prefixes {
+			if pfx.Contains(ip) {
+				return nil
+			}
+		}
+		return fmt.Errorf("%w: dial IP %s outside allowed CIDRs", otel.ErrSSRFCIDRDisallowed, ip)
+	}
 }
 
 func hostOf(endpoint string) string {
@@ -206,9 +269,8 @@ func (s *HTTPSink) sendS3(ctx context.Context, batch []Record) error {
 	if err != nil {
 		return err
 	}
-	s.seq++
 	prefix := strings.Trim(s.cfg.S3KeyPrefix, "/")
-	key := fmt.Sprintf("part-%d-%d.jsonl", s.nowMs(), s.seq)
+	key := fmt.Sprintf("part-%d-%d.jsonl", s.nowMs(), s.seq.Add(1))
 	if prefix != "" {
 		key = prefix + "/" + key
 	}

@@ -25,7 +25,6 @@ type PollerConfig struct {
 	BatchSize   int
 	PollAllOrgs bool // PG: iterate orgs under RLS; SQLite: single scan
 	OnError     func(error)
-	nowMs       func() int64
 }
 
 // Poller tails request_traces_meta into the Dispatcher.

@@ -114,7 +114,7 @@ func (c *Cleaner) PurgeDryRun(ctx context.Context) (PurgeSummary, error) {
 
 func (c *Cleaner) purge(ctx context.Context, dryRun bool) (PurgeSummary, error) {
 	if c == nil || c.db == nil {
-		return PurgeSummary{}, nil
+		return PurgeSummary{}, fmt.Errorf("ttl: cleaner not initialized")
 	}
 	if ctx == nil {
 		ctx = context.Background()

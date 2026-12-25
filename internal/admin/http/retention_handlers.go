@@ -100,6 +100,15 @@ func (s *Server) handleRunRetention(w http.ResponseWriter, r *http.Request) {
 		writeErrorEnvelope(w, r, http.StatusServiceUnavailable, "ops_backend_unavailable", "upstream_error", "retention cleaner unavailable", true, nil)
 		return
 	}
+	// SA L2: record run intent BEFORE any destructive purge so a later
+	// partition/audit failure never leaves unrecorded deletions.
+	if aerr := s.appendOpsAudit(r, sc.Actor.PrincipalID, "ops.retention_run_started", "retention_settings", map[string]any{
+		"dry_run":              req.DryRun,
+		"trace_retention_days": days,
+	}); aerr != nil {
+		writeErrorEnvelope(w, r, http.StatusInternalServerError, "audit_failed", "upstream_error", "retention run intent could not be recorded", true, nil)
+		return
+	}
 	ctx := r.Context()
 	var sum ttl.PurgeSummary
 	if req.DryRun {
@@ -122,7 +131,7 @@ func (s *Server) handleRunRetention(w http.ResponseWriter, r *http.Request) {
 	}
 	partitions, perr := s.runPartitionLifecycle(ctx, req.DryRun, int(settings.AuditLedgerTTLDays))
 	if perr != nil {
-		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "retention partition lifecycle failed", true, nil)
+		writeErrorEnvelope(w, r, http.StatusServiceUnavailable, "ops_backend_unavailable", "upstream_error", "retention partition lifecycle unavailable", true, nil)
 		return
 	}
 	payload["partitions"] = partitions
@@ -132,6 +141,7 @@ func (s *Server) handleRunRetention(w http.ResponseWriter, r *http.Request) {
 		"deleted_traces_meta": sum.DeletedTracesMeta,
 		"held_debug_blobs":    sum.HeldDebugBlobs,
 		"held_traces_meta":    sum.HeldTracesMeta,
+		"partitions":          partitions,
 	}); aerr != nil {
 		writeErrorEnvelope(w, r, http.StatusInternalServerError, "audit_failed", "upstream_error", "retention run could not be recorded", true, nil)
 		return
@@ -164,7 +174,9 @@ func (s *Server) runPartitionLifecycle(ctx context.Context, dryRun bool, auditDa
 			DB: s.db, Partitions: pm, AuditRetentionDays: auditDays,
 		})
 		if err != nil {
-			return nil, nil
+			// CR optional (SA-adjacent): construction failure must surface
+			// (handler maps to 503), not silently report partitions:null.
+			return nil, err
 		}
 		lc = built
 	}
@@ -482,9 +494,12 @@ func (s *Server) handleTestTelemetryExporter(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	res := otel.ProbeCollector(r.Context(), endpoint, allowPrivate, cidrs, egress.NewStdHostResolver(), 0)
-	_ = s.appendOpsAudit(r, sc.Actor.PrincipalID, "settings.telemetry_exporters_tested", "telemetry_exporters_settings", map[string]any{
+	if aerr := s.appendOpsAudit(r, sc.Actor.PrincipalID, "settings.telemetry_exporters_tested", "telemetry_exporters_settings", map[string]any{
 		"reachable": res.Reachable,
-	})
+	}); aerr != nil {
+		writeErrorEnvelope(w, r, http.StatusInternalServerError, "audit_failed", "upstream_error", "telemetry exporter probe could not be recorded", true, nil)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"endpoint":  res.Endpoint,
 		"reachable": res.Reachable,
@@ -673,6 +688,12 @@ func (s *Server) handleUpdateTelemetrySampling(w http.ResponseWriter, r *http.Re
 		s.retentionMu.Unlock()
 		writeErrorEnvelope(w, r, http.StatusInternalServerError, "audit_failed", "upstream_error", "telemetry sampling update could not be recorded", true, nil)
 		return
+	}
+	if s.warehouseSamplingApply != nil {
+		// Only validated configs reach this point (ValidateSamplingConfig
+		// ran before persist); apply after audit succeeds (SA M4 ruling
+		// conditions). Invalid configs never reach the dispatcher.
+		s.warehouseSamplingApply(cfg)
 	}
 	s.retentionMu.Unlock()
 	w.Header().Set("ETag", FormatETag(next.Version))

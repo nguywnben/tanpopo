@@ -200,6 +200,11 @@ type ServerConfig struct {
 	// WarehouseStats optionally surfaces warehouse dispatcher counters
 	// on GET /settings/telemetry-sampling (TP-IMP-0076).
 	WarehouseStats func() warehouse.Stats
+	// WarehouseSamplingApply optionally pushes validated admin sampling
+	// settings into the live dispatcher (TP-IMP-0076 SA M4, Tech Lead
+	// ruling 01a2abe7-7cb1-73b2-8a75-8c5aaa2cea1d). Nil leaves the boot
+	// env configuration unchanged.
+	WarehouseSamplingApply func(cfg warehouse.SamplingConfig)
 }
 
 type routeEntry struct {
@@ -340,6 +345,7 @@ type Server struct {
 	retentionMu              sync.Mutex
 	retentionLifecycle       *ttl.PartitionLifecycle
 	warehouseStats           func() warehouse.Stats
+	warehouseSamplingApply   func(cfg warehouse.SamplingConfig)
 	bearerFailMu             sync.Mutex
 	bearerFailures           map[string]*bearerFailBucket
 	hostResolver             egress.HostResolver
@@ -546,6 +552,7 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		traceFanout:              cfg.TraceFanout,
 		retentionLifecycle:       cfg.RetentionLifecycle,
 		warehouseStats:           cfg.WarehouseStats,
+		warehouseSamplingApply:   cfg.WarehouseSamplingApply,
 		federationEgressPolicy:   cfg.FederationEgressPolicy,
 		minDataPlaneNodes:        minDataPlaneNodes,
 		valkeyPinger:             cfg.ValkeyPinger,

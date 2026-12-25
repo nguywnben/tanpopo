@@ -229,7 +229,7 @@ func TestTP0076SinkWireFormatsAndGuard(t *testing.T) {
 	defer sp.Close()
 	spSink, err := warehouse.NewHTTPSink(ctx, warehouse.SinkConfig{
 		Kind: warehouse.SinkSplunkHEC, Endpoint: sp.URL, AllowPrivateIP: true, AllowedCIDRs: []string{"127.0.0.0/8"},
-		SplunkToken: "hec-secret-token",
+		SplunkToken: "hec-secret-token", HTTPClient: sp.Client(),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -253,7 +253,7 @@ func TestTP0076SinkWireFormatsAndGuard(t *testing.T) {
 	}))
 	defer s3.Close()
 	s3Sink, err := warehouse.NewHTTPSink(ctx, warehouse.SinkConfig{
-		Kind: warehouse.SinkS3Iceberg, Endpoint: s3.URL, AllowPrivateIP: true, AllowedCIDRs: []string{"127.0.0.0/8"},
+		Kind: warehouse.SinkS3Iceberg, Endpoint: s3.URL, AllowPrivateIP: true, AllowedCIDRs: []string{"127.0.0.0/8"}, HTTPClient: s3.Client(),
 		S3AccessKey: "AKIAEXAMPLE", S3SecretKey: "secret", S3Region: "eu-central-1", S3KeyPrefix: "warehouse/traces",
 		NowMs: func() int64 { return 1700000000000 },
 	})
@@ -352,5 +352,93 @@ func TestTP0076PollerOffloadsTracesMeta(t *testing.T) {
 		if r.SubjectPseudonym != "psu_subj" || r.OrgID != org.ID {
 			t.Fatalf("offloaded record = %+v", r)
 		}
+	}
+}
+
+// SA M3/L3/M4: construction-time credential rules, hostname CIDR
+// validation via std resolver, and live sampling reconfiguration.
+func TestTP0076SinkCredentialRulesAndSamplingSwap(t *testing.T) {
+	t.Cleanup(func() { goleak.VerifyNone(t) })
+	ctx := context.Background()
+	// Credentialed sink over plain HTTP fails closed (production path).
+	if _, err := warehouse.NewHTTPSink(ctx, warehouse.SinkConfig{
+		Kind: warehouse.SinkSplunkHEC, Endpoint: "http://127.0.0.1:8088/services/collector", AllowPrivateIP: true,
+		AllowedCIDRs: []string{"127.0.0.0/8"}, SplunkToken: "tok",
+	}); err == nil {
+		t.Fatal("credentialed http splunk sink must be rejected")
+	}
+	// s3-iceberg without SigV4 keys fails closed.
+	if _, err := warehouse.NewHTTPSink(ctx, warehouse.SinkConfig{
+		Kind: warehouse.SinkS3Iceberg, Endpoint: "https://s3.example.com/bucket", AllowedCIDRs: nil,
+	}); err == nil {
+		t.Fatal("keyless s3-iceberg sink must be rejected")
+	}
+	// Hostname sink whose resolved IP is outside the CIDR list fails at
+	// construction via the std resolver (localhost -> loopback).
+	if _, err := warehouse.NewHTTPSink(ctx, warehouse.SinkConfig{
+		Kind: warehouse.SinkClickHouse, Endpoint: "http://localhost:8123", AllowPrivateIP: true,
+		AllowedCIDRs: []string{"10.42.0.0/16"},
+	}); err == nil {
+		t.Fatal("hostname sink resolving outside CIDRs must be rejected")
+	}
+
+	// SetSamplingConfig swaps live policy; invalid swap keeps old policy.
+	sink := &captureSink{}
+	d, err := warehouse.NewDispatcher(warehouse.DispatcherConfig{
+		Sink: sink, BatchSize: 10, FlushEvery: time.Hour,
+		Sample: warehouse.SamplingConfig{HealthySampleRateBps: 0},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.Start(ctx)
+	rec := warehouse.Record{Kind: warehouse.RecordKindTrace, RequestID: "req_swap_1", HTTPStatus: 200, CreatedAtMs: 1}
+	d.Enqueue(rec) // sampled out at 0 bps (no archive sink)
+	if err := d.SetSamplingConfig(warehouse.SamplingConfig{HealthySampleRateBps: 10001}); !errors.Is(err, warehouse.ErrInvalidSampleRate) {
+		t.Fatalf("invalid swap err=%v", err)
+	}
+	if err := d.SetSamplingConfig(warehouse.SamplingConfig{HealthySampleRateBps: 10000, ArchiveSinkConfigured: true}); err != nil {
+		t.Fatal(err)
+	}
+	d.Enqueue(rec) // now kept
+	stopCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := d.Stop(stopCtx); err != nil {
+		t.Fatal(err)
+	}
+	if got := sink.count(); got != 1 {
+		t.Fatalf("sink received %d want 1 (only post-swap record kept)", got)
+	}
+}
+
+// CR Required: nil-dispatcher Enqueue must not panic.
+func TestTP0076NilDispatcherEnqueue(t *testing.T) {
+	var d *warehouse.Dispatcher
+	if d.Enqueue(warehouse.Record{Kind: warehouse.RecordKindTrace, RequestID: "r1", HTTPStatus: 200}) {
+		t.Fatal("nil dispatcher Enqueue must return false")
+	}
+	if err := d.Stop(context.Background()); err != nil {
+		t.Fatalf("nil dispatcher Stop err=%v", err)
+	}
+}
+
+// CR Optional: Stop is idempotent (no double-close panic).
+func TestTP0076DispatcherDoubleStop(t *testing.T) {
+	t.Cleanup(func() { goleak.VerifyNone(t) })
+	d, err := warehouse.NewDispatcher(warehouse.DispatcherConfig{
+		Sink: &captureSink{}, BatchSize: 4, FlushEvery: time.Hour,
+		Sample: warehouse.SamplingConfig{HealthySampleRateBps: 10000, ArchiveSinkConfigured: true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.Start(context.Background())
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := d.Stop(ctx); err != nil {
+		t.Fatalf("first Stop: %v", err)
+	}
+	if err := d.Stop(ctx); err != nil {
+		t.Fatalf("second Stop: %v", err)
 	}
 }

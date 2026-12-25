@@ -39,6 +39,11 @@ func genAIAttributes(spanName string, status codes.Code, attrs []attribute.KeyVa
 	var out []attribute.KeyValue
 	add := func(key, val string) {
 		val = strings.TrimSpace(val)
+		// Bound every derived value here (not just via the upstream
+		// scrubber): model/provider identifiers never exceed 128 bytes.
+		if len(val) > 128 {
+			val = val[:128]
+		}
 		if val == "" || present[key] {
 			return
 		}

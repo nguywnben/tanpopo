@@ -143,9 +143,148 @@ type chainSealRow struct {
 	eventCount   int64
 }
 
+var errNoSealSigner = fmt.Errorf("ttl: no audit partition seal signer configured")
+
+// withChainTx runs fn in a transaction scoped for one audit chain:
+// PostgreSQL org chains use SetOrgRLSTx (tenant policy), the SYSTEM chain
+// uses the system-principal context required by the ops policy on
+// audit_partition_seals. SQLite runs context-free. Role grants may still
+// deny the seal writes on split-role deployments; callers fail closed
+// (skip the drop) on any error here.
+func (l *PartitionLifecycle) withChainTx(ctx context.Context, chainKey string, fn func(tx *sql.Tx) error) error {
+	tx, err := l.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if l.dialect == port.DialectPostgres {
+		if chainKey == "SYSTEM" {
+			if err := setSystemRLSTx(ctx, tx); err != nil {
+				return err
+			}
+		} else if err := port.SetOrgRLSTx(ctx, tx, l.dialect, chainKey); err != nil {
+			return err
+		}
+		// The frozen migrator_maintenance policy requires
+		// app.migration_tx='on'; tenant/ops roles ignore the flag (their
+		// policies key on org/system context), so a migrator-owned pool
+		// (single-binary serve) can seal instead of silently seeing no rows.
+		if _, err := tx.ExecContext(ctx, `SELECT set_config('app.migration_tx', 'on', true)`); err != nil {
+			return fmt.Errorf("ttl: set migration tx context for audit seal: %w", err)
+		}
+	}
+	if err := fn(tx); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func setSystemRLSTx(ctx context.Context, tx *sql.Tx) error {
+	if _, err := tx.ExecContext(ctx, `SELECT set_config('app.system_principal_tx', 'on', true), set_config('app.is_instance_operator', 'false', true), set_config('app.current_org_id', '', true)`); err != nil {
+		return fmt.Errorf("ttl: set system RLS context: %w", err)
+	}
+	return nil
+}
+
+func (l *PartitionLifecycle) listOrgIDs(ctx context.Context) ([]string, error) {
+	tx, err := l.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, fmt.Errorf("ttl: begin list orgs tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	return port.ListOrgIDsTx(ctx, tx, l.dialect)
+}
+
+// chainsWithEvents enumerates audit chains present in [fromMs,toMs),
+// probing each chain inside its own RLS context. Enumeration requires a
+// pool role able to list organizations and read the SYSTEM chain in
+// system context (ops/superuser); any probe error fails closed.
+func (l *PartitionLifecycle) chainsWithEvents(ctx context.Context, fromMs, toMs int64) ([]string, error) {
+	orgs, err := l.listOrgIDs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var chains []string
+	probe := func(chainKey string) (bool, error) {
+		found := false
+		err := l.withChainTx(ctx, chainKey, func(tx *sql.Tx) error {
+			q := port.Rebind(l.dialect, `SELECT COUNT(*) FROM audit_events WHERE chain_key = ? AND created_at_ms >= ? AND created_at_ms < ?`)
+			var n int64
+			if err := tx.QueryRowContext(ctx, q, chainKey, fromMs, toMs).Scan(&n); err != nil {
+				return fmt.Errorf("ttl: probe audit chain %s events: %w", chainKey, err)
+			}
+			found = n > 0
+			return nil
+		})
+		return found, err
+	}
+	for _, org := range orgs {
+		has, err := probe(org)
+		if err != nil {
+			return nil, err
+		}
+		if has {
+			chains = append(chains, org)
+		}
+	}
+	hasSystem, err := probe("SYSTEM")
+	if err != nil {
+		return nil, err
+	}
+	if hasSystem {
+		chains = append(chains, "SYSTEM")
+	}
+	sort.Strings(chains)
+	return chains, nil
+}
+
+type chainWindowStats struct {
+	firstSeq     int64
+	terminalSeq  int64
+	terminalHash string
+	prevTermHash string
+	eventCount   int64
+}
+
+func chainStatsInTx(ctx context.Context, tx *sql.Tx, dialect port.Dialect, chainKey string, fromMs, toMs int64) (chainWindowStats, bool, error) {
+	var st chainWindowStats
+	q := port.Rebind(dialect, `SELECT MIN(seq_no), MAX(seq_no), COUNT(*) FROM audit_events WHERE chain_key = ? AND created_at_ms >= ? AND created_at_ms < ?`)
+	var first, term sql.NullInt64
+	var count int64
+	if err := tx.QueryRowContext(ctx, q, chainKey, fromMs, toMs).Scan(&first, &term, &count); err != nil {
+		return st, false, fmt.Errorf("ttl: aggregate audit chain %s window: %w", chainKey, err)
+	}
+	if !first.Valid || count == 0 {
+		return st, false, nil
+	}
+	st.firstSeq, st.terminalSeq, st.eventCount = first.Int64, term.Int64, count
+	hq := port.Rebind(dialect, `SELECT entry_hash FROM audit_events WHERE chain_key = ? AND seq_no = ? LIMIT 1`)
+	if err := tx.QueryRowContext(ctx, hq, chainKey, st.terminalSeq).Scan(&st.terminalHash); err != nil {
+		return st, false, fmt.Errorf("ttl: read terminal entry hash %s#%d: %w", chainKey, st.terminalSeq, err)
+	}
+	pq := port.Rebind(dialect, `SELECT entry_hash FROM audit_events WHERE chain_key = ? AND created_at_ms < ? ORDER BY seq_no DESC LIMIT 1`)
+	err := tx.QueryRowContext(ctx, pq, chainKey, fromMs).Scan(&st.prevTermHash)
+	if err == sql.ErrNoRows {
+		sum := sha256.Sum256([]byte("tanpopo:audit:genesis:v1:" + chainKey))
+		st.prevTermHash = hex.EncodeToString(sum[:])
+	} else if err != nil {
+		return st, false, fmt.Errorf("ttl: read previous partition terminal hash %s: %w", chainKey, err)
+	}
+	return st, true, nil
+}
+
+func sealPayload(partition string, chainKey string, st chainWindowStats, fromMs, toMs int64) []byte {
+	return []byte(fmt.Sprintf("tanpopo:audit-partition-seal:v1|%s|%s|%d|%d|%d|%d|%s|%s|%d",
+		partition, chainKey, fromMs, toMs, st.firstSeq, st.terminalSeq,
+		st.prevTermHash, st.terminalHash, st.eventCount))
+}
+
 // SealAuditPartition writes Ed25519-sealed audit_partition_seals rows for
-// every chain present in the partition window. It is idempotent: chains
-// already sealed are skipped. Without a signer it fails closed.
+// every chain present in the partition window, each inside its chain-scoped
+// transaction (SA M2). It is idempotent per chain: chains already sealed
+// are skipped. A mid-way failure leaves earlier chains sealed; completeness
+// (sealsComplete) still gates the drop, so a partial seal can never drop
+// the partition (SA M1). Without a signer it fails closed.
 func (l *PartitionLifecycle) SealAuditPartition(ctx context.Context, partition string) error {
 	if l == nil || l.db == nil {
 		return fmt.Errorf("ttl: partition lifecycle not initialized")
@@ -158,33 +297,46 @@ func (l *PartitionLifecycle) SealAuditPartition(ctx context.Context, partition s
 	if l.signer == nil {
 		return errNoSealSigner
 	}
-	chains, err := l.chainSealsInWindow(ctx, fromMs, toMs)
+	chains, err := l.chainsWithEvents(ctx, fromMs, toMs)
 	if err != nil {
 		return err
 	}
-	nowMs := l.nowMs()
-	for _, ch := range chains {
-		// Idempotency: skip chains already sealed for this partition.
+	for _, chainKey := range chains {
+		if err := l.sealChain(ctx, partition, chainKey, fromMs, toMs); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (l *PartitionLifecycle) sealChain(ctx context.Context, partition, chainKey string, fromMs, toMs int64) error {
+	return l.withChainTx(ctx, chainKey, func(tx *sql.Tx) error {
+		st, has, err := chainStatsInTx(ctx, tx, l.dialect, chainKey, fromMs, toMs)
+		if err != nil {
+			return err
+		}
+		if !has {
+			return nil
+		}
+		eq := port.Rebind(l.dialect, `SELECT partition_name FROM audit_partition_seals WHERE partition_name = ? AND chain_key = ? LIMIT 1`)
 		var existing string
-		q := port.Rebind(l.dialect, `SELECT partition_name FROM audit_partition_seals WHERE partition_name = ? AND chain_key = ? LIMIT 1`)
-		err := l.db.QueryRowContext(ctx, q, partition, ch.chainKey).Scan(&existing)
+		err = tx.QueryRowContext(ctx, eq, partition, chainKey).Scan(&existing)
 		if err == nil {
-			continue
+			return nil // already sealed (idempotent)
 		}
 		if err != sql.ErrNoRows {
-			return fmt.Errorf("ttl: check existing seal %s/%s: %w", partition, ch.chainKey, err)
+			return fmt.Errorf("ttl: check existing seal %s/%s: %w", partition, chainKey, err)
 		}
-		payload := sealPayload(partition, ch, fromMs, toMs)
-		keyID, sigB64, err := l.signer(payload)
+		keyID, sigB64, err := l.signer(sealPayload(partition, chainKey, st, fromMs, toMs))
 		if err != nil {
-			return fmt.Errorf("ttl: sign audit partition seal %s/%s: %w", partition, ch.chainKey, err)
+			return fmt.Errorf("ttl: sign audit partition seal %s/%s: %w", partition, chainKey, err)
 		}
 		if strings.TrimSpace(keyID) == "" || strings.TrimSpace(sigB64) == "" {
-			return fmt.Errorf("ttl: seal signer returned empty key/signature for %s/%s", partition, ch.chainKey)
+			return fmt.Errorf("ttl: seal signer returned empty key/signature for %s/%s", partition, chainKey)
 		}
 		var orgID any
-		if ch.chainKey != "SYSTEM" {
-			orgID = ch.chainKey
+		if chainKey != "SYSTEM" {
+			orgID = chainKey
 		}
 		ins := port.Rebind(l.dialect, `
 			INSERT INTO audit_partition_seals (
@@ -193,86 +345,59 @@ func (l *PartitionLifecycle) SealAuditPartition(ctx context.Context, partition s
 				terminal_entry_hash, event_count, ed25519_key_id,
 				ed25519_seal_sig_b64, sealed_at_ms)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-		if _, err := l.db.ExecContext(ctx, ins, partition, ch.chainKey, orgID,
-			fromMs, toMs, ch.firstSeq, ch.terminalSeq, ch.prevTermHash,
-			ch.terminalHash, ch.eventCount, keyID, sigB64, nowMs); err != nil {
-			return fmt.Errorf("ttl: insert audit partition seal %s/%s: %w", partition, ch.chainKey, err)
+		if _, err := tx.ExecContext(ctx, ins, partition, chainKey, orgID,
+			fromMs, toMs, st.firstSeq, st.terminalSeq, st.prevTermHash,
+			st.terminalHash, st.eventCount, keyID, sigB64, l.nowMs()); err != nil {
+			return fmt.Errorf("ttl: insert audit partition seal %s/%s: %w", partition, chainKey, err)
 		}
+		return nil
+	})
+}
+
+// sealsComplete reports whether every chain with events in the partition
+// window has a seal row. An empty window is never complete (fail-closed):
+// there is nothing to seal, so the partition is never dropped by this path.
+func (l *PartitionLifecycle) sealsComplete(ctx context.Context, partition string) (bool, error) {
+	fromMs, toMs, ok := ParseAuditPartitionWindow(partition)
+	if !ok {
+		return false, fmt.Errorf("ttl: invalid audit partition name %q", partition)
 	}
-	return nil
-}
-
-func sealPayload(partition string, ch chainSealRow, fromMs, toMs int64) []byte {
-	return []byte(fmt.Sprintf("tanpopo:audit-partition-seal:v1|%s|%s|%d|%d|%d|%d|%s|%s|%d",
-		partition, ch.chainKey, fromMs, toMs, ch.firstSeq, ch.terminalSeq,
-		ch.prevTermHash, ch.terminalHash, ch.eventCount))
-}
-
-func (l *PartitionLifecycle) chainSealsInWindow(ctx context.Context, fromMs, toMs int64) ([]chainSealRow, error) {
-	q := port.Rebind(l.dialect, `
-		SELECT chain_key, MIN(seq_no), MAX(seq_no), COUNT(*)
-		FROM audit_events
-		WHERE created_at_ms >= ? AND created_at_ms < ?
-		GROUP BY chain_key`)
-	rows, err := l.db.QueryContext(ctx, q, fromMs, toMs)
+	chains, err := l.chainsWithEvents(ctx, fromMs, toMs)
 	if err != nil {
-		return nil, fmt.Errorf("ttl: aggregate audit partition chains: %w", err)
+		return false, err
 	}
-	defer rows.Close()
-	var out []chainSealRow
-	for rows.Next() {
-		var ch chainSealRow
-		if err := rows.Scan(&ch.chainKey, &ch.firstSeq, &ch.terminalSeq, &ch.eventCount); err != nil {
-			return nil, fmt.Errorf("ttl: scan audit chain aggregate: %w", err)
-		}
-		out = append(out, ch)
+	if len(chains) == 0 {
+		return false, nil
 	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("ttl: iterate audit chain aggregates: %w", err)
-	}
-	_ = rows.Close()
-	sort.Slice(out, func(i, j int) bool { return out[i].chainKey < out[j].chainKey })
-	for i := range out {
-		termHash, err := l.entryHashAtSeq(ctx, out[i].chainKey, out[i].terminalSeq)
+	for _, chainKey := range chains {
+		found := false
+		err := l.withChainTx(ctx, chainKey, func(tx *sql.Tx) error {
+			q := port.Rebind(l.dialect, `SELECT partition_name FROM audit_partition_seals WHERE partition_name = ? AND chain_key = ? LIMIT 1`)
+			var name string
+			err := tx.QueryRowContext(ctx, q, partition, chainKey).Scan(&name)
+			if err == sql.ErrNoRows {
+				return nil
+			}
+			if err != nil {
+				return fmt.Errorf("ttl: check seal %s/%s: %w", partition, chainKey, err)
+			}
+			found = name == partition
+			return nil
+		})
 		if err != nil {
-			return nil, err
+			return false, err
 		}
-		out[i].terminalHash = termHash
-		prevHash, err := l.prevPartitionTerminalHash(ctx, out[i].chainKey, fromMs)
-		if err != nil {
-			return nil, err
+		if !found {
+			return false, nil
 		}
-		out[i].prevTermHash = prevHash
 	}
-	return out, nil
-}
-
-func (l *PartitionLifecycle) entryHashAtSeq(ctx context.Context, chainKey string, seq int64) (string, error) {
-	q := port.Rebind(l.dialect, `SELECT entry_hash FROM audit_events WHERE chain_key = ? AND seq_no = ? LIMIT 1`)
-	var h string
-	if err := l.db.QueryRowContext(ctx, q, chainKey, seq).Scan(&h); err != nil {
-		return "", fmt.Errorf("ttl: read terminal entry hash %s#%d: %w", chainKey, seq, err)
-	}
-	return h, nil
-}
-
-func (l *PartitionLifecycle) prevPartitionTerminalHash(ctx context.Context, chainKey string, fromMs int64) (string, error) {
-	q := port.Rebind(l.dialect, `SELECT entry_hash FROM audit_events WHERE chain_key = ? AND created_at_ms < ? ORDER BY seq_no DESC LIMIT 1`)
-	var h string
-	err := l.db.QueryRowContext(ctx, q, chainKey, fromMs).Scan(&h)
-	if err == sql.ErrNoRows {
-		sum := sha256.Sum256([]byte("tanpopo:audit:genesis:v1:" + chainKey))
-		return hex.EncodeToString(sum[:]), nil
-	}
-	if err != nil {
-		return "", fmt.Errorf("ttl: read previous partition terminal hash %s: %w", chainKey, err)
-	}
-	return h, nil
+	return true, nil
 }
 
 // RunOnce ensures T+2 lookahead partitions, seals expired audit
-// partitions, and drops (or, in dry-run, reports) sealed expired ones.
-// Unsealed expired partitions are skipped fail-closed.
+// partitions, and drops (or, in dry-run, reports) fully-sealed expired
+// ones. Dry-run is read-only: it never writes seals (SA M2). Unsealed or
+// partially-sealed expired partitions are skipped fail-closed (SA M1).
 func (l *PartitionLifecycle) RunOnce(ctx context.Context, dryRun bool) (PartitionRunSummary, error) {
 	var sum PartitionRunSummary
 	if l == nil || l.db == nil {
@@ -286,49 +411,76 @@ func (l *PartitionLifecycle) RunOnce(ctx context.Context, dryRun bool) (Partitio
 	}
 	nowMs := l.nowMs()
 	now := time.UnixMilli(nowMs).UTC()
-	if err := l.partitions.EnsureLookahead(ctx, now, 2); err != nil {
-		return sum, fmt.Errorf("ttl: ensure T+2 partition lookahead: %w", err)
+	if !dryRun {
+		if err := l.partitions.EnsureLookahead(ctx, now, 2); err != nil {
+			return sum, fmt.Errorf("ttl: ensure T+2 partition lookahead: %w", err)
+		}
 	}
 	children, err := l.partitions.ListPartitions(ctx, AuditPartitionParent)
 	if err != nil {
 		return sum, fmt.Errorf("ttl: list audit partitions: %w", err)
 	}
 	cutoffMs := nowMs - l.auditRetentionMs
-	cleaner := &Cleaner{db: l.db, dialect: l.dialect}
+	var firstErr error
 	for _, child := range children {
 		_, endMs, ok := ParseAuditPartitionWindow(child)
 		if !ok || endMs > cutoffMs {
 			continue
 		}
-		sealed, err := cleaner.sealExists(ctx, child)
-		if err != nil {
-			return sum, err
-		}
-		if !sealed {
-			// Seal first if a signer is configured; otherwise skip.
-			if l.signer != nil {
-				if serr := l.SealAuditPartition(ctx, child); serr == nil {
-					sealed, _ = cleaner.sealExists(ctx, child)
-					if sealed {
-						sum.Sealed = append(sum.Sealed, child)
-					}
+		if dryRun {
+			complete, cerr := l.sealsComplete(ctx, child)
+			if cerr != nil {
+				if firstErr == nil {
+					firstErr = cerr
 				}
+				sum.SkippedUnsealed = append(sum.SkippedUnsealed, child)
+				continue
 			}
+			if complete {
+				sum.WouldDrop = append(sum.WouldDrop, child)
+			} else {
+				sum.SkippedUnsealed = append(sum.SkippedUnsealed, child)
+			}
+			continue
 		}
-		if !sealed {
+		wasComplete, cerr := l.sealsComplete(ctx, child)
+		if cerr != nil {
+			if firstErr == nil {
+				firstErr = cerr
+			}
 			sum.SkippedUnsealed = append(sum.SkippedUnsealed, child)
 			continue
 		}
-		if dryRun {
-			sum.WouldDrop = append(sum.WouldDrop, child)
+		if !wasComplete && l.signer != nil {
+			if serr := l.SealAuditPartition(ctx, child); serr != nil {
+				if firstErr == nil {
+					firstErr = serr
+				}
+				sum.SkippedUnsealed = append(sum.SkippedUnsealed, child)
+				continue
+			}
+		}
+		complete, cerr := l.sealsComplete(ctx, child)
+		if cerr != nil {
+			if firstErr == nil {
+				firstErr = cerr
+			}
+			sum.SkippedUnsealed = append(sum.SkippedUnsealed, child)
 			continue
+		}
+		if !complete {
+			sum.SkippedUnsealed = append(sum.SkippedUnsealed, child)
+			continue
+		}
+		if !wasComplete {
+			sum.Sealed = append(sum.Sealed, child)
 		}
 		if err := l.dropPartition(ctx, child); err != nil {
 			return sum, fmt.Errorf("ttl: drop sealed audit partition %s: %w", child, err)
 		}
 		sum.Dropped = append(sum.Dropped, child)
 	}
-	return sum, nil
+	return sum, firstErr
 }
 
 func (l *PartitionLifecycle) dropPartition(ctx context.Context, partition string) error {

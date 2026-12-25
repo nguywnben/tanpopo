@@ -144,11 +144,12 @@ type Stats struct {
 
 // Dispatcher is a bounded non-blocking async offload queue.
 type Dispatcher struct {
-	cfg     DispatcherConfig
-	queue   chan Record
-	stopCh  chan struct{}
-	doneCh  chan struct{}
-	started atomic.Bool
+	cfg      DispatcherConfig
+	queue    chan Record
+	stopCh   chan struct{}
+	doneCh   chan struct{}
+	started  atomic.Bool
+	stopOnce sync.Once
 
 	enqueued atomic.Int64
 	dropped  atomic.Int64
@@ -157,6 +158,11 @@ type Dispatcher struct {
 
 	mu        sync.Mutex
 	lastError string
+
+	// samplePtr holds the live sampling config (SA M4): serve wires the
+	// admin settings apply hook to SetSamplingConfig so persisted admin
+	// settings take runtime effect without a restart.
+	samplePtr atomic.Pointer[SamplingConfig]
 }
 
 // NewDispatcher validates and constructs a Dispatcher.
@@ -176,21 +182,52 @@ func NewDispatcher(cfg DispatcherConfig) (*Dispatcher, error) {
 	if cfg.FlushEvery <= 0 {
 		cfg.FlushEvery = time.Second
 	}
-	return &Dispatcher{
+	d := &Dispatcher{
 		cfg: cfg, queue: make(chan Record, cfg.QueueCap),
 		stopCh: make(chan struct{}), doneCh: make(chan struct{}),
-	}, nil
+	}
+	sample := cfg.Sample
+	d.samplePtr.Store(&sample)
+	return d, nil
+}
+
+func (d *Dispatcher) samplingConfig() SamplingConfig {
+	if d == nil {
+		return SamplingConfig{}
+	}
+	if p := d.samplePtr.Load(); p != nil {
+		return *p
+	}
+	return d.cfg.Sample
+}
+
+// SetSamplingConfig atomically replaces the live sampling policy after
+// validation (SA M4 admin-settings wiring). Invalid configs are rejected
+// and the previous policy stays in force.
+func (d *Dispatcher) SetSamplingConfig(cfg SamplingConfig) error {
+	if d == nil {
+		return fmt.Errorf("%w: nil dispatcher", ErrInvalidWarehouseConfig)
+	}
+	if err := ValidateSamplingConfig(cfg); err != nil {
+		return err
+	}
+	c := cfg
+	d.samplePtr.Store(&c)
+	return nil
 }
 
 // Enqueue offers a record without blocking. It returns false (and counts
 // a drop) when the queue is full or the dispatcher is stopped — sink
 // saturation never propagates back-pressure to the caller.
 func (d *Dispatcher) Enqueue(r Record) bool {
-	if d == nil || !d.started.Load() {
+	if d == nil {
+		return false
+	}
+	if !d.started.Load() {
 		d.dropped.Add(1)
 		return false
 	}
-	if !KeepForOffload(r, d.cfg.Sample) {
+	if !KeepForOffload(r, d.samplingConfig()) {
 		return true // sampled out: accepted-and-discarded by policy, not a drop failure
 	}
 	select {
@@ -212,11 +249,13 @@ func (d *Dispatcher) Start(_ context.Context) {
 }
 
 // Stop signals the worker to drain briefly then exit, waiting for it.
+// Safe to call concurrently or repeatedly (CR optional): the stop signal
+// is sent at most once and repeated calls just wait for the worker.
 func (d *Dispatcher) Stop(ctx context.Context) error {
 	if d == nil || !d.started.Load() {
 		return nil
 	}
-	close(d.stopCh)
+	d.stopOnce.Do(func() { close(d.stopCh) })
 	select {
 	case <-d.doneCh:
 		d.started.Store(false)

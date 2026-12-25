@@ -284,3 +284,134 @@ func TestTP0076PartitionSealAndGating(t *testing.T) {
 		t.Fatalf("dry-run dropped: %v", sum.Dropped)
 	}
 }
+
+// SA M1/M2 regression: a partially-sealed partition (chain A sealed, chain
+// B signer failure) is never dropped, and dry-run writes no seals.
+func TestTP0076PartialSealNeverDropsAndDryRunReadOnly(t *testing.T) {
+	t.Cleanup(func() { goleak.VerifyNone(t) })
+	ctx := context.Background()
+	fc := clock.NewFakeClock(time.UnixMilli(1760000000000))
+	nowFn := func() int64 { return fc.Now().UnixMilli() }
+	st, err := sqlite.Open(ctx, sqlite.Config{DBPath: filepath.Join(t.TempDir(), "ttl0076m1.db"), NowMs: nowFn})
+	if err != nil {
+		t.Fatalf("sqlite.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	orgA, err := st.Tenancy().CreateOrganization(ctx, port.CreateOrgParams{ID: "org_aaa", Slug: "seal-a", DisplayName: "Seal A"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	orgB, err := st.Tenancy().CreateOrganization(ctx, port.CreateOrgParams{ID: "org_bbb", Slug: "seal-b", DisplayName: "Seal B"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	db := st.RawDB()
+	jan15 := time.Date(2024, 1, 15, 12, 0, 0, 0, time.UTC).UnixMilli()
+	hash := func(s string) string { return fmt.Sprintf("%064x", s) }
+	for _, orgID := range []string{orgA.ID, orgB.ID} {
+		if _, err := db.ExecContext(ctx, `
+			INSERT INTO audit_events (id, created_at_ms, org_id, chain_key, seq_no, actor_kind, actor_id, entry_point, event_type, target_type, target_id, metadata_json, prev_hash, entry_hash)
+			VALUES (?, ?, ?, ?, 1, 'admin', 'usr_1', 'admin_api', 'test.event', 'org', ?, '{}', ?, ?)`,
+			"aud_"+orgID, jan15, orgID, orgID, orgID, hash("prev"+orgID), hash("entry"+orgID)); err != nil {
+			t.Fatalf("insert audit event %s: %v", orgID, err)
+		}
+	}
+	_, sealKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Signer succeeds for orgA chain, fails for orgB chain (payload carries chain key).
+	signer := func(payload []byte) (string, string, error) {
+		if strings.Contains(string(payload), orgB.ID) {
+			return "", "", fmt.Errorf("simulated signer failure for chain B")
+		}
+		return "kek1:audit-partition-seal", base64.StdEncoding.EncodeToString(ed25519.Sign(sealKey, payload)), nil
+	}
+	fl := &fakePartitionLister{names: []string{"audit_events_2024_01"}}
+	lc, err := ttl.NewPartitionLifecycle(ttl.PartitionLifecycleConfig{
+		DB: db, Partitions: fl, Signer: signer, AuditRetentionDays: 365, NowMs: nowFn,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Dry-run before any sealing: read-only — no seal rows written, skipped.
+	sumDry, err := lc.RunOnce(ctx, true)
+	if err != nil {
+		t.Fatalf("RunOnce dry: %v", err)
+	}
+	if len(sumDry.WouldDrop) != 0 || len(sumDry.SkippedUnsealed) != 1 {
+		t.Fatalf("dry summary = %+v want skipped only", sumDry)
+	}
+	var sealsAfterDry int
+	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM audit_partition_seals`).Scan(&sealsAfterDry); err != nil {
+		t.Fatal(err)
+	}
+	if sealsAfterDry != 0 {
+		t.Fatalf("dry-run wrote %d seal rows, want 0 (read-only)", sealsAfterDry)
+	}
+	// Seal attempt fails on chain B after chain A sealed.
+	if err := lc.SealAuditPartition(ctx, "audit_events_2024_01"); err == nil {
+		t.Fatal("expected signer failure on chain B")
+	}
+	var sealsNow int
+	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM audit_partition_seals WHERE partition_name='audit_events_2024_01'`).Scan(&sealsNow); err != nil {
+		t.Fatal(err)
+	}
+	if sealsNow != 1 {
+		t.Fatalf("partial seals=%d want 1 (chain A only)", sealsNow)
+	}
+	// Dry-run classification with partial seal: still skipped, never would-drop.
+	sumDry2, err := lc.RunOnce(ctx, true)
+	if err != nil {
+		t.Fatalf("RunOnce dry2: %v", err)
+	}
+	if len(sumDry2.WouldDrop) != 0 || len(sumDry2.SkippedUnsealed) != 1 {
+		t.Fatalf("partial-seal dry summary = %+v want skipped only", sumDry2)
+	}
+}
+
+// CR Required: a failing hold probe (cancelled context) aborts the purge
+// fail-closed — nothing is deleted.
+func TestTP0076HoldProbeFailureAbortsPurge(t *testing.T) {
+	t.Cleanup(func() { goleak.VerifyNone(t) })
+	ctx := context.Background()
+	fc := clock.NewFakeClock(time.UnixMilli(1760000000000))
+	nowFn := func() int64 { return fc.Now().UnixMilli() }
+	st, err := sqlite.Open(ctx, sqlite.Config{DBPath: filepath.Join(t.TempDir(), "ttl0076probe.db"), NowMs: nowFn})
+	if err != nil {
+		t.Fatalf("sqlite.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	org, err := st.Tenancy().CreateOrganization(ctx, port.CreateOrgParams{Slug: "probe-org", DisplayName: "Probe Org"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	prj, err := st.Tenancy().CreateProject(ctx, org.ID, port.CreateProjectParams{Slug: "probe-prj", DisplayName: "Probe Prj"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	db := st.RawDB()
+	aged := nowFn() - 40*24*60*60*1000
+	if _, err := db.ExecContext(ctx, `
+		INSERT INTO request_traces_meta (request_id, created_at_ms, started_at_ms, org_id, project_id, env_id, entry_point, http_status, proxy_overhead_us, total_duration_ms, waterfall_stages_json)
+		VALUES ('trc_probe_aged', ?, ?, ?, ?, 'env_1', 'unified_http', 200, 120, 45, '[]')`,
+		aged, aged, org.ID, prj.ID); err != nil {
+		t.Fatalf("seed trace: %v", err)
+	}
+	cleaner, err := ttl.NewCleaner(ttl.Config{DB: db, TraceRetentionDays: 30, NowMs: nowFn})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := cleaner.PurgeOnce(cancelled); err == nil {
+		t.Fatal("expected error with cancelled context (fail-closed probe), got nil")
+	}
+	var n int
+	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM request_traces_meta WHERE request_id='trc_probe_aged'`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Fatalf("trace deleted despite probe failure: n=%d", n)
+	}
+}
