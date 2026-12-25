@@ -28,6 +28,9 @@ const (
 	// RecordKindConvItem identifies opt-in conversation_items turn payloads under
 	// ProjectRecordAAD (TP-IMP-0067, DEC-CAND-06=A encrypted gateway threads).
 	RecordKindConvItem = "conv_item"
+	// RecordKindSubjectSalt identifies wrapped per-subject privacy salts
+	// (subject_privacy_salts) under ProjectRecordAAD (TP-IMP-0078).
+	RecordKindSubjectSalt = "subject_salt"
 )
 
 var (
@@ -95,7 +98,7 @@ func ProjectRecordAAD(orgID, projectID, recordKind, recordID string) ([]byte, er
 	if err := validateAADSegment("project_id", projectID); err != nil {
 		return nil, err
 	}
-	if recordKind != RecordKindCred && recordKind != RecordKindDebugBlob && recordKind != RecordKindCacheEntry && recordKind != RecordKindConvItem {
+	if recordKind != RecordKindCred && recordKind != RecordKindDebugBlob && recordKind != RecordKindCacheEntry && recordKind != RecordKindConvItem && recordKind != RecordKindSubjectSalt {
 		return nil, fmt.Errorf("%w: unsupported project AAD record_kind %q", ErrInvalidInput, recordKind)
 	}
 	if recordKind == RecordKindConvItem {
