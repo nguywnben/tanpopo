@@ -36,7 +36,80 @@
   "verification_status": "NOT_STARTED",
   "verification_evidence": [],
   "independent_review_ids": [],
-  "path_refinements": [],
+  "path_refinements": [
+    {
+      "unit_id": "TP-IMP-0077",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2ad4f-aecd-774f-8df3-053670033b6c",
+      "reason": "Ruling item 1: register exactly the 9 method+path operations under the 7 TP-IMP-0077 guardrail path templates in server.go route table only; no ServerConfig/struct changes. Tech Lead ruling 01a2ad4f-aecd-774f-8df3-053670033b6c on PAND-115.",
+      "paths": [
+        "internal/admin/http/server.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0077",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2ad4f-aecd-774f-8df3-053670033b6c",
+      "reason": "Ruling item 2: one ErrGuardrailRailMustCompletePreEgress -> 422 confidentiality_rail_must_complete_pre_egress case in writePolicyStoreError, placed BEFORE the ErrPolicyRelaxationForbidden case (merge errors multi-wrap both). Tech Lead ruling 01a2ad4f-aecd-774f-8df3-053670033b6c on PAND-115.",
+      "paths": [
+        "internal/admin/http/policies.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0077",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2ad4f-aecd-774f-8df3-053670033b6c",
+      "reason": "Ruling item 3: route-count expectation 225 -> 234 (exactly +9), TP-IMP-0075/0076-style comment. Tech Lead ruling 01a2ad4f-aecd-774f-8df3-053670033b6c on PAND-115.",
+      "paths": [
+        "internal/admin/http/openapi_contract_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0077",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2ad4f-aecd-774f-8df3-053670033b6c",
+      "reason": "Ruling item 4: embedded openapi-v1.json regenerated from owned openapi/admin-v1.yaml with repo YAML parser only; no hand edits. Tech Lead ruling 01a2ad4f-aecd-774f-8df3-053670033b6c on PAND-115.",
+      "paths": [
+        "internal/admin/http/openapi-v1.json"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0077",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2ad4f-aecd-774f-8df3-053670033b6c",
+      "reason": "Ruling item 5: generated console API types regenerated from owned OpenAPI with repo generators only, no hand edits. Tech Lead ruling 01a2ad4f-aecd-774f-8df3-053670033b6c on PAND-115.",
+      "paths": [
+        "web/console/src/api/generated.ts"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0077",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2ad4f-aecd-774f-8df3-053670033b6c",
+      "reason": "Ruling item 5: operation-policy generated types regenerated from owned OpenAPI with repo generators only, no hand edits. Tech Lead ruling 01a2ad4f-aecd-774f-8df3-053670033b6c on PAND-115.",
+      "paths": [
+        "web/console/src/api/operation-policy.generated.ts"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0077",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2ad4f-aecd-774f-8df3-053670033b6c",
+      "reason": "Ruling item 6: additive typed client functions for the 9 TP-IMP-0077 guardrail operations only; no existing signature or behavior change. Tech Lead ruling 01a2ad4f-aecd-774f-8df3-053670033b6c on PAND-115.",
+      "paths": [
+        "web/console/src/api/managementClient.ts"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0077",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2ad4f-aecd-774f-8df3-053670033b6c",
+      "reason": "Ruling item 7: test sibling of owned guardrail_handlers.go (attribution/coverage only, TP-IMP-0076 pattern). Tech Lead ruling 01a2ad4f-aecd-774f-8df3-053670033b6c on PAND-115.",
+      "paths": [
+        "internal/admin/http/tpimp0077_test.go"
+      ]
+    }
+  ],
   "migration_refinements": [],
   "blocker_or_failure": null,
   "acceptance_authority": null,
