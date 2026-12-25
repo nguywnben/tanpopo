@@ -1565,6 +1565,7 @@
   "security.guardrails.colCategories": "Categorías",
   "security.guardrails.testerTitle": "Probador (dry-run)",
   "security.guardrails.testerDesc": "Escaneo sin persistencia. Los hallazgos muestran solo categorías y digests, nunca el texto coincidente.",
+  "security.guardrails.tokenizeDisclosure": "Cuando REVERSIBLE_TOKENIZE_RAM está activo, la PII detectada se reemplaza por marcadores antes de la salida al proveedor y se restaura en las respuestas. Los valores brutos nunca salen del límite en solicitudes tokenizadas (BRULE-035).",
   "security.guardrails.testText": "Texto de prueba",
   "security.guardrails.testStage": "Etapa",
   "security.guardrails.stageInput": "Entrada de usuario",

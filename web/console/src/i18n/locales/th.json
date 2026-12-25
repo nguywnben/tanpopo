@@ -1565,6 +1565,7 @@
   "security.guardrails.colCategories": "หมวดหมู่",
   "security.guardrails.testerTitle": "ตัวทดสอบ Dry-Run",
   "security.guardrails.testerDesc": "การสแกนโดยไม่บันทึก ผลลัพธ์แสดงเฉพาะหมวดหมู่และไดเจสต์ — ไม่แสดงข้อความที่ตรงกันเด็ดขาด",
+  "security.guardrails.tokenizeDisclosure": "เมื่อเปิดใช้งาน REVERSIBLE_TOKENIZE_RAM PII ที่ตรวจพบจะถูกแทนที่ด้วยตัวยึดตำแหน่งก่อนส่งออกไปยังผู้ให้บริการและกู้คืนในคำตอบ ค่าแบบดิบจะไม่ข้ามขอบเขตในคำขอที่แปลงโทเค็นแล้ว (BRULE-035)",
   "security.guardrails.testText": "ข้อความทดสอบ",
   "security.guardrails.testStage": "ขั้นตอน",
   "security.guardrails.stageInput": "ข้อมูลผู้ใช้",

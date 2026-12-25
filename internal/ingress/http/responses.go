@@ -214,8 +214,27 @@ func (s *Server) handleResponses(w http.ResponseWriter, r *http.Request) {
 	}
 	// TP-IMP-0077 (FEAT-054/055/057): pre-egress guardrail pipeline
 	// (see chat_completions.go wiring note; AC-054-01/AC-057-01).
-	if !s.enforceGuardrailPreEgress(w, r, meta.RequestID, match.Key, rawBody) {
+	// Under REVERSIBLE_TOKENIZE_RAM the body is tokenized and
+	// re-parsed so capability/thread logic sees placeholders only.
+	tokenizedBody, guardTok, guardOK := s.enforceGuardrailPreEgress(w, r, meta.RequestID, match.Key, rawBody)
+	if !guardOK {
 		return
+	}
+	if guardTok != nil {
+		defer guardTok.Close()
+		streamCtx = withGuardrailTokenizer(streamCtx, guardTok)
+		rawBody = tokenizedBody
+		reparsed, perr := parseStrictResponsesRequest(rawBody)
+		if perr != nil {
+			writeCanonicalError(w, meta.RequestID, http.StatusBadRequest, "invalid_request_error", "invalid_request_error", "Malformed JSON request body.", false)
+			return
+		}
+		reqEnvelope = reparsed
+		inputItems, validInput = parseResponsesInput(reqEnvelope.Input)
+		if !validInput {
+			writeCanonicalError(w, meta.RequestID, http.StatusBadRequest, "invalid_request_error", "invalid_request_error", "Both 'model' and valid non-empty 'input' are required.", false)
+			return
+		}
 	}
 	// DEC-CAND-06=A stateless-default guard + opt-in encrypted-thread
 	// hydration (TP-IMP-0067). Unwired store = stateless posture.
@@ -482,7 +501,7 @@ func (s *Server) executeSyncResponsesAttempt(
 			}
 		}
 	}
-	writeSettledJSONResponse(w, ctx, reqID, headerUsage, finalBody, idemClaim)
+	writeSettledJSONResponse(w, ctx, reqID, headerUsage, rehydrateGuardrailBytes(ctx, finalBody), idemClaim)
 	return failover.AttemptResult{
 		Succeeded:  true,
 		Outcome:    breaker.OutcomeSuccess,
@@ -579,6 +598,7 @@ func (s *Server) executeStreamingResponsesAttempt(
 		completedCapture = &responsesCompletedCapture{}
 		pumpCfgFrame = completedCapture.observe
 	}
+	guardState := s.newStreamGuardState(streamCtx)
 	var firstTokenLatency time.Duration
 	pumpRes, pumpErr := sse.Pump(eCtx, sse.PumpConfig{
 		RequestID:           reqID,
@@ -590,6 +610,8 @@ func (s *Server) executeStreamingResponsesAttempt(
 		HeartbeatInterval:   s.heartbeatInterval,
 		IdleChunkTimeout:    idleChunkTimeout,
 		RequireDoneSentinel: true,
+		TransformFrame:      guardState.transform,
+		FlushFrame:          guardState.flush,
 		ClientCtx:           clientCtx,
 		OnFrameEmitted:      pumpCfgFrame,
 		OnChunkRelayed:      onChunkRelayed,

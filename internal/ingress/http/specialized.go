@@ -662,6 +662,7 @@ func (s *Server) executeStreamingSpecializedAttempt(
 		tel := s.telemetry
 		onChunkRelayed = func(relayDuration time.Duration) { tel.Metrics.RecordSSEChunkRelay(extTier, relayDuration) }
 	}
+	guardState := s.newStreamGuardState(streamCtx)
 	var firstTokenLatency time.Duration
 	pumpRes, pumpErr := sse.Pump(eCtx, sse.PumpConfig{
 		RequestID:           reqID,
@@ -673,6 +674,8 @@ func (s *Server) executeStreamingSpecializedAttempt(
 		HeartbeatInterval:   s.heartbeatInterval,
 		IdleChunkTimeout:    idleChunkTimeout,
 		RequireDoneSentinel: true,
+		TransformFrame:      guardState.transform,
+		FlushFrame:          guardState.flush,
 		ClientCtx:           clientCtx,
 		OnChunkRelayed:      onChunkRelayed,
 		OnStreamStarted: func() {

@@ -1565,6 +1565,7 @@
   "security.guardrails.colCategories": "Kategori",
   "security.guardrails.testerTitle": "Penguji dry-run",
   "security.guardrails.testerDesc": "Pemindaian tanpa persistensi. Temuan hanya menampilkan kategori dan digest — tidak pernah teks yang cocok.",
+  "security.guardrails.tokenizeDisclosure": "Ketika REVERSIBLE_TOKENIZE_RAM aktif, PII yang terdeteksi digantikan dengan placeholder sebelum keluar ke penyedia dan dipulihkan dalam respons. Nilai mentah tidak pernah meninggalkan batas dalam permintaan yang ditokenisasi (BRULE-035).",
   "security.guardrails.testText": "Teks uji",
   "security.guardrails.testStage": "Tahap",
   "security.guardrails.stageInput": "Input pengguna",

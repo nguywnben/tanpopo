@@ -25,14 +25,41 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/nguywnben/tanpopo/internal/guardrail"
 	"github.com/nguywnben/tanpopo/internal/iam/rbac"
 	"github.com/nguywnben/tanpopo/internal/security/egress"
 	"github.com/nguywnben/tanpopo/internal/telemetry/otel"
 )
+
+// provisionConnectorInstance registers a live SSRF-guarded HTTP
+// connector instance for an enabled declaration (ruling item 3).
+// Failures leave the declaration fail-closed at the pipeline.
+func provisionConnectorInstance(cfg guardrail.ConnectorConfig) {
+	if cfg.Kind.IsSidecar() || cfg.Endpoint == "" {
+		return
+	}
+	guardrail.DefaultRegistry.ProvisionHTTPConnectors(func(c guardrail.ConnectorConfig) (guardrail.HTTPDoer, error) {
+		if c.ID != cfg.ID {
+			return nil, nil
+		}
+		endpoint, perr := url.Parse(c.Endpoint)
+		if perr != nil || endpoint.Host == "" {
+			return nil, perr
+		}
+		return egress.NewGuardedHTTPClient(egress.ClientConfig{
+			Policy:                   egress.Policy{AllowedHosts: []string{endpoint.Hostname()}, RequireTLS: endpoint.Scheme == "https"},
+			Timeout:                  20 * time.Second,
+			MaxRedirects:             -1,
+			DenyCrossOriginRedirects: true,
+			Resolver:                 egress.NewStdHostResolver(),
+		})
+	})
+}
 
 // --- Templates (FEAT-055 presets) ---
 
@@ -270,6 +297,7 @@ func (s *Server) handleCreateGuardrailConnector(w http.ResponseWriter, r *http.R
 	}
 	guardrail.DefaultRegistry.Put(cfg)
 	guardrailConnectorMu.Unlock()
+	provisionConnectorInstance(cfg)
 	if aerr := s.appendOpsAudit(r, sc.Actor.PrincipalID, "guardrail.connector_created", dto.ID, map[string]any{"kind": dto.Kind}); aerr != nil {
 		writeErrorEnvelope(w, r, http.StatusInternalServerError, "audit_failed", "upstream_error", "connector creation could not be recorded", true, nil)
 		return
@@ -308,6 +336,7 @@ func (s *Server) handleUpdateGuardrailConnector(w http.ResponseWriter, r *http.R
 	}
 	guardrail.DefaultRegistry.Put(cfg)
 	guardrailConnectorMu.Unlock()
+	provisionConnectorInstance(cfg)
 	if aerr := s.appendOpsAudit(r, sc.Actor.PrincipalID, "guardrail.connector_updated", id, map[string]any{"kind": string(cfg.Kind)}); aerr != nil {
 		writeErrorEnvelope(w, r, http.StatusInternalServerError, "audit_failed", "upstream_error", "connector update could not be recorded", true, nil)
 		return

@@ -231,8 +231,22 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	// deterministic secret/PII/GlassWorm scan + TOOL_OUTPUT_ONLY
 	// injection shield + Anthropic mcp_servers firewall. Runs before
 	// admission so a block spends 0 and egresses 0 bytes (AC-054-01).
-	if !s.enforceGuardrailPreEgress(w, r, meta.RequestID, match.Key, rawBody) {
+	// Under REVERSIBLE_TOKENIZE_RAM the returned body is tokenized
+	// and re-parsed so translation/admission see placeholders only.
+	tokenizedBody, guardTok, guardOK := s.enforceGuardrailPreEgress(w, r, meta.RequestID, match.Key, rawBody)
+	if !guardOK {
 		return
+	}
+	if guardTok != nil {
+		defer guardTok.Close()
+		streamCtx = withGuardrailTokenizer(streamCtx, guardTok)
+		rawBody = tokenizedBody
+		reparsed, perr := parseStrictChatCompletionRequest(rawBody)
+		if perr != nil {
+			writeCanonicalError(w, meta.RequestID, http.StatusBadRequest, "invalid_request_error", "invalid_request_error", "Malformed JSON request body.", false)
+			return
+		}
+		reqEnvelope = reparsed
 	}
 	estTokens, estBaseIn, estMaxOut := estimateIngressTokensFromJSON(rawBody)
 	preAdm, ok := s.evaluatePreAdmissionPolicy(w, r.WithContext(streamCtx), meta.RequestID, match, modelSlug, rawBody, estTokens, estBaseIn, estMaxOut)
@@ -344,7 +358,7 @@ func (s *Server) executeChatCompletionHop(
 					s.responseCache.RecordAvoidedCostMicros(budgetSess.currentHoldMicros())
 					budgetSess.releaseIfUnsettled()
 					w.Header().Set("X-Tanpopo-Cache", tier)
-					writeSettledJSONResponse(w, hopCtx, meta.RequestID, nil, cachedBody, idemClaim)
+					writeSettledJSONResponse(w, hopCtx, meta.RequestID, nil, rehydrateGuardrailBytes(hopCtx, cachedBody), idemClaim)
 					return failover.AttemptResult{
 						Succeeded:  true,
 						Outcome:    breaker.OutcomeSuccess,
@@ -375,7 +389,7 @@ func (s *Server) executeChatCompletionHop(
 					s.responseCache.RecordAvoidedCostMicros(budgetSess.currentHoldMicros())
 					budgetSess.releaseIfUnsettled()
 					w.Header().Set("X-Tanpopo-Cache", "HIT_SEMANTIC")
-					writeSettledJSONResponse(w, hopCtx, meta.RequestID, nil, semRes.Body, idemClaim)
+					writeSettledJSONResponse(w, hopCtx, meta.RequestID, nil, rehydrateGuardrailBytes(hopCtx, semRes.Body), idemClaim)
 					return failover.AttemptResult{
 						Succeeded:  true,
 						Outcome:    breaker.OutcomeSuccess,
@@ -852,6 +866,9 @@ func (s *Server) executeStreamingChatCompletionAttempt(
 		}
 	}
 
+	// TP-IMP-0077 (ruling items 1+2d): streaming egress passes the
+	// rune-safe holdback (+ rehydration when tokenizing) frame hook.
+	guardState := s.newStreamGuardState(streamCtx)
 	var firstTokenLatency time.Duration
 	pumpRes, pumpErr := sse.Pump(eCtx, sse.PumpConfig{
 		RequestID:           reqID,
@@ -864,6 +881,8 @@ func (s *Server) executeStreamingChatCompletionAttempt(
 		IdleChunkTimeout:    idleChunkTimeout,
 		RequireDoneSentinel: true,
 		ElideUsageChunk:     elideUsageChunk,
+		TransformFrame:      guardState.transform,
+		FlushFrame:          guardState.flush,
 		ClientCtx:           clientCtx,
 		OnChunkRelayed:      onChunkRelayed,
 		OnFrameEmitted: func(frame []byte) {

@@ -108,6 +108,60 @@
       "paths": [
         "internal/admin/http/tpimp0077_test.go"
       ]
+    },
+    {
+      "unit_id": "TP-IMP-0077",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2ad85-0519-705c-afba-dc73fa3bf16b",
+      "reason": "Tech Lead ruling 01a2ad85-0519-705c-afba-dc73fa3bf16b item 1 (PAND-115): one additive optional frame hook (TransformFrame/FlushFrame) in PumpConfig, bounded to pump.go; nil preserves byte-identical behavior. No other sse change.",
+      "paths": [
+        "internal/ingress/sse/pump.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0077",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2ad85-0519-705c-afba-dc73fa3bf16b",
+      "reason": "Tech Lead ruling 01a2ad85-0519-705c-afba-dc73fa3bf16b item 1 (PAND-115): pump hook tests only (nil-identical + transform/flush + error abort).",
+      "paths": [
+        "internal/ingress/sse/pump_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0077",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2ad85-0519-705c-afba-dc73fa3bf16b",
+      "reason": "Tech Lead ruling 01a2ad85-0519-705c-afba-dc73fa3bf16b item 2a (PAND-115): classification-policy read/load from data_classification_policies into snapshot view only; no schema/migration change.",
+      "paths": [
+        "internal/config/snapshot/classification_view.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0077",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2ad85-0519-705c-afba-dc73fa3bf16b",
+      "reason": "Tech Lead ruling 01a2ad85-0519-705c-afba-dc73fa3bf16b item 2a (PAND-115): wire classification catalog load into snapshot refresh (both dialect branches) and ConfigSnapshot field only.",
+      "paths": [
+        "internal/config/snapshot/manager.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0077",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2ad85-0519-705c-afba-dc73fa3bf16b",
+      "reason": "Tech Lead ruling 01a2ad85-0519-705c-afba-dc73fa3bf16b items 2b+3 (PAND-115): at the existing ingress construction site only — pass classification source/pipeline into ServerConfig and register SSRF-guarded connector detector clients from stored connector config at startup. No new config system, no credential handling beyond existing serve patterns.",
+      "paths": [
+        "cmd/tanpopo/serve.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0077",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2ad85-0519-705c-afba-dc73fa3bf16b",
+      "reason": "Tech Lead ruling 01a2ad85-0519-705c-afba-dc73fa3bf16b items 1+2c (PAND-115): package-internal tests for the live streaming holdback/rehydration transform (streamGuardState) sanctioned by item 1 wiring; split-secret block and split-token rehydration proofs cannot be expressed from the external test package.",
+      "paths": [
+        "internal/ingress/http/tpimp0077_internal_test.go"
+      ]
     }
   ],
   "migration_refinements": [],
@@ -120,5 +174,12 @@
   "feature_count": 5,
   "ac_count": 16,
   "ctv_count": 0,
-  "obligation_count": 1
+  "obligation_count": 1,
+  "deviations": [
+    {
+      "id": "DEV-0077-A",
+      "summary": "AC-136-03 (hpke_debug_capsules tokenized-placeholder integration) NOT satisfied in this slice: deferred to TP-IMP-0078 (FEAT-134 owner, which depends on TP-IMP-0077). TP-IMP-0077 technical acceptance explicitly excludes AC-136-03 live capsule evidence. Boundary obligation retained here: item-2 tokenize-before-egress ordering precedes any downstream capsule consumer.",
+      "source": "Tech Lead ruling 01a2ad85-0519-705c-afba-dc73fa3bf16b item 4 (PAND-115); AC-136-03 completion pinned into TP-IMP-0078 entry criteria"
+    }
+  ]
 }

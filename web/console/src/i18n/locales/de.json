@@ -1565,6 +1565,7 @@
   "security.guardrails.colCategories": "Kategorien",
   "security.guardrails.testerTitle": "Dry-Run-Tester",
   "security.guardrails.testerDesc": "Scan ohne Persistenz. Funde zeigen nur Kategorien und Digests — niemals Treffertext.",
+  "security.guardrails.tokenizeDisclosure": "Wenn REVERSIBLE_TOKENIZE_RAM aktiv ist, wird erkannte PII vor dem Provider-Egress durch Platzhalter ersetzt und in Antworten wiederhergestellt. Rohwerte verlassen die Grenze in tokenisierten Anfragen niemals (BRULE-035).",
   "security.guardrails.testText": "Testtext",
   "security.guardrails.testStage": "Stage",
   "security.guardrails.stageInput": "Nutzereingabe",

@@ -595,6 +595,7 @@ export function SecurityPage({pathname, roles}: {pathname: string; roles: Role[]
             <section className="tp-section">
               <SectionHeader title={t('security.guardrails.testerTitle')} />
               <p className="tp-muted">{t('security.guardrails.testerDesc')}</p>
+              <Banner tone="warn">{t('security.guardrails.tokenizeDisclosure')}</Banner>
               <div className="tp-toolbar">
                 <div className="tp-toolbar-field tp-toolbar-field-wide">
                   <TextField label={t('security.guardrails.testText')} value={testText} onChange={e => setTestText(e.target.value)} />

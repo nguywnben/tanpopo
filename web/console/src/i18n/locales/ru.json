@@ -1565,6 +1565,7 @@
   "security.guardrails.colCategories": "Категории",
   "security.guardrails.testerTitle": "Тестер (dry-run)",
   "security.guardrails.testerDesc": "Сканирование без сохранения. Результаты показывают только категории и дайджесты — никогда не совпавший текст.",
+  "security.guardrails.tokenizeDisclosure": "Когда активирован REVERSIBLE_TOKENIZE_RAM, обнаруженная PII заменяется заполнителями перед отправкой провайдеру и восстанавливается в ответах. Исходные значения никогда не покидают границу в токенизированных запросах (BRULE-035).",
   "security.guardrails.testText": "Тестовый текст",
   "security.guardrails.testStage": "Этап",
   "security.guardrails.stageInput": "Ввод пользователя",

@@ -1565,6 +1565,7 @@
   "security.guardrails.colCategories": "カテゴリ",
   "security.guardrails.testerTitle": "ドライラン テスター",
   "security.guardrails.testerDesc": "永続化なしのスキャン。検出結果はカテゴリとダイジェストのみ表示し、一致したテキストは決して表示しません。",
+  "security.guardrails.tokenizeDisclosure": "REVERSIBLE_TOKENIZE_RAM が有効な場合、検出された PII はプロバイダーへの送信前にプレースホルダーに置き換えられ、応答で復元されます。生の値はトークン化されたリクエストでは境界の外に出ることはありません (BRULE-035)。",
   "security.guardrails.testText": "テストテキスト",
   "security.guardrails.testStage": "ステージ",
   "security.guardrails.stageInput": "ユーザー入力",

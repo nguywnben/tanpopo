@@ -1565,6 +1565,7 @@
   "security.guardrails.colCategories": "Kategoriler",
   "security.guardrails.testerTitle": "Dry-run test cihazı",
   "security.guardrails.testerDesc": "Kalıcılık olmadan tarama. Bulgular yalnızca kategorileri ve özetleri gösterir — eşleşen metni asla göstermez.",
+  "security.guardrails.tokenizeDisclosure": "REVERSIBLE_TOKENIZE_RAM etkin olduğunda, algılanan PII sağlayıcıya çıkıştan önce yer tutucularla değiştirilir ve yanıtlarda geri yüklenir. Ham değerler jetonlaştırılmış isteklerde sınırı asla terk etmez (BRULE-035).",
   "security.guardrails.testText": "Test metni",
   "security.guardrails.testStage": "Aşama",
   "security.guardrails.stageInput": "Kullanıcı girdisi",

@@ -1565,6 +1565,7 @@
   "security.guardrails.colCategories": "Danh mục",
   "security.guardrails.testerTitle": "Trình kiểm tra dry-run",
   "security.guardrails.testerDesc": "Quét không lưu trữ. Kết quả chỉ hiển thị danh mục và digest — không bao giờ hiển thị văn bản khớp.",
+  "security.guardrails.tokenizeDisclosure": "Khi REVERSIBLE_TOKENIZE_RAM hoạt động, PII được phát hiện sẽ được thay bằng placeholder trước khi xuất tới nhà cung cấp và được khôi phục trong phản hồi. Giá trị thô không bao giờ rời khỏi ranh giới trong các yêu cầu đã token hóa (BRULE-035).",
   "security.guardrails.testText": "Văn bản kiểm tra",
   "security.guardrails.testStage": "Giai đoạn",
   "security.guardrails.stageInput": "Đầu vào người dùng",

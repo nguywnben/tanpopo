@@ -5,6 +5,8 @@ package http_test
 
 import (
 	"net/http"
+	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/nguywnben/tanpopo/internal/guardrail"
@@ -205,5 +207,57 @@ func TestTPIMP0077AnthropicMCPServersDenied(t *testing.T) {
 	}
 	if got := len(h.fake.Requests()); got != 0 {
 		t.Fatalf("mcp_servers block must egress 0 bytes, got %d upstream calls", got)
+	}
+}
+
+// TP-IMP-0077 ruling item 2c (live): under REVERSIBLE_TOKENIZE_RAM,
+// PII-only findings tokenize-and-forward (upstream sees tokens, not
+// raw PII); secrets still BLOCK with precedence.
+func TestTPIMP0077LiveTokenizeForward(t *testing.T) {
+	h := setupIngressHarness(t, 0)
+	if _, err := h.store.RawDB().ExecContext(h.ctx, `CREATE TABLE IF NOT EXISTS data_classification_policies (
+		id TEXT PRIMARY KEY, org_id TEXT NOT NULL, project_id TEXT,
+		jurisdiction_profile TEXT NOT NULL DEFAULT '', pii_action TEXT NOT NULL,
+		entity_detectors_jcs TEXT NOT NULL DEFAULT '{}', fail_closed_on_fault INTEGER NOT NULL DEFAULT 1,
+		updated_at_ms INTEGER NOT NULL DEFAULT 0)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.store.RawDB().ExecContext(h.ctx,
+		`INSERT INTO data_classification_policies (id, org_id, project_id, jurisdiction_profile, pii_action, entity_detectors_jcs, fail_closed_on_fault, updated_at_ms)
+		 VALUES ('clspol77live', ?, NULL, 'GLOBAL_BASELINE', 'REVERSIBLE_TOKENIZE_RAM', '{}', 1, 1)`, h.org.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.snapshots.Refresh(h.ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	h.fake.ResetRequests()
+	body := []byte(`{"model":"acme/chat-1","messages":[{"role":"user","content":"contact user@example.com please"}]}`)
+	resp := doIngressReq(t, h, http.MethodPost, "/v1/chat/completions", h.vkeyRaw, body, nil)
+	code, _, _ := readJSONResp(t, resp)
+	if code == http.StatusBadRequest {
+		t.Fatalf("tokenize-and-forward must not block PII under REVERSIBLE_TOKENIZE_RAM, got 400")
+	}
+	reqs := h.fake.Requests()
+	if len(reqs) != 1 {
+		t.Fatalf("expected 1 upstream call, got %d", len(reqs))
+	}
+	upstream := string(reqs[0].Body)
+	if !regexp.MustCompile(`EMAIL_[0-9]+`).MatchString(upstream) {
+		t.Fatalf("upstream body must carry EMAIL token, got %q", upstream)
+	}
+	if strings.Contains(upstream, "user@example.com") {
+		t.Fatalf("raw PII must not egress upstream, got %q", upstream)
+	}
+
+	h.fake.ResetRequests()
+	body2 := []byte(`{"model":"acme/chat-1","messages":[{"role":"user","content":"deploy ` + "AKIA" + "IOSFODNN7EXAMPLE" + ` and mail user@example.com"}]}`)
+	resp2 := doIngressReq(t, h, http.MethodPost, "/v1/chat/completions", h.vkeyRaw, body2, nil)
+	code2, _, respBody2 := readJSONResp(t, resp2)
+	if code2 != http.StatusBadRequest || errorCode(t, respBody2) != "secret_detected_in_prompt" {
+		t.Fatalf("secret precedence under tokenize policy: expected 400 secret_detected_in_prompt, got %d body=%v", code2, respBody2)
+	}
+	if got := len(h.fake.Requests()); got != 0 {
+		t.Fatalf("secret block must egress 0 bytes, got %d", got)
 	}
 }

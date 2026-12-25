@@ -1565,6 +1565,7 @@
   "security.guardrails.colCategories": "分類",
   "security.guardrails.testerTitle": "Dry-run 測試器",
   "security.guardrails.testerDesc": "無持久化掃描。結果僅顯示類別和摘要 — 絕不顯示匹配的原文。",
+  "security.guardrails.tokenizeDisclosure": "啟用 REVERSIBLE_TOKENIZE_RAM 後，偵測到的 PII 在傳送至提供者之前會被佔位符取代，並在回應中還原。原始值在權杖化請求中從不離開邊界 (BRULE-035)。",
   "security.guardrails.testText": "測試文字",
   "security.guardrails.testStage": "階段",
   "security.guardrails.stageInput": "使用者輸入",

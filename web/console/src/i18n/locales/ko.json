@@ -1565,6 +1565,7 @@
   "security.guardrails.colCategories": "카테고리",
   "security.guardrails.testerTitle": "드라이런 테스터",
   "security.guardrails.testerDesc": "영속성 없는 스캔. 결과는 카테고리와 다이제스트만 표시하며 일치한 텍스트는 절대 표시하지 않습니다.",
+  "security.guardrails.tokenizeDisclosure": "REVERSIBLE_TOKENIZE_RAM이 활성화되면 탐지된 PII는 공급자 전송 전에 자리 표시자로 교체되고 응답에서 복원됩니다. 원본 값은 토큰화된 요청에서 경계를 벗어나지 않습니다 (BRULE-035).",
   "security.guardrails.testText": "테스트 텍스트",
   "security.guardrails.testStage": "단계",
   "security.guardrails.stageInput": "사용자 입력",

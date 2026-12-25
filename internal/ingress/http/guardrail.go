@@ -148,10 +148,39 @@ func deniedAnthropicMCPServerURL(obj map[string]any, key *snapshot.VirtualKeyVie
 	return guardrail.DeniedRemoteMCP(urls, allow)
 }
 
+// guardrailClassification resolves the org/project classification
+// policy from the snapshot catalog (TP-IMP-0077 ruling item 2a).
+// Absent rows mean the default BLOCK posture.
+func (s *Server) guardrailClassification(key *snapshot.VirtualKeyView) (guardrail.ClassificationPolicy, bool) {
+	if s == nil || s.snapshots == nil || key == nil {
+		return guardrail.ClassificationPolicy{}, false
+	}
+	view, ok := s.snapshots.ClassificationPolicyFor(key.OrgID, key.ProjectID)
+	if !ok {
+		return guardrail.ClassificationPolicy{}, false
+	}
+	pol := guardrail.ClassificationPolicy{
+		Class: guardrail.ClassPIIDetection,
+		Mode:  guardrail.ModeFailClosed,
+	}
+	switch view.PIIAction {
+	case "REVERSIBLE_TOKENIZE_RAM":
+		pol.Tokenization = guardrail.TokenizeReversible
+	case "REDACT_IRREVERSIBLE":
+		pol.Tokenization = guardrail.TokenizeRedact
+	default:
+		pol.Tokenization = guardrail.TokenizeBlock
+	}
+	return pol, true
+}
+
 // checkGuardrailPreEgress runs the full stage-1 pipeline over rawBody.
 // It returns nil when egress may proceed. Findings carry digests
-// only; matched plaintext never leaves this function.
-func (s *Server) checkGuardrailPreEgress(ctx context.Context, rawBody []byte, key *snapshot.VirtualKeyView) *guardrail.BlockError {
+// only; matched plaintext never leaves this function. When the
+// classification policy activates REVERSIBLE_TOKENIZE_RAM and the
+// findings are PII-only, it returns a request-scoped tokenizer and
+// the tokenized body (secrets/GlassWorm/injection still BLOCK).
+func (s *Server) checkGuardrailPreEgress(ctx context.Context, rawBody []byte, key *snapshot.VirtualKeyView) (*guardrail.BlockError, *guardrail.Tokenizer, []byte) {
 	var obj map[string]any
 	if err := json.Unmarshal(rawBody, &obj); err != nil || obj == nil {
 		// Uninspectable payloads fail closed at strict-parse time in
@@ -160,7 +189,7 @@ func (s *Server) checkGuardrailPreEgress(ctx context.Context, rawBody []byte, ke
 		obj = map[string]any{}
 	}
 	if denied := deniedAnthropicMCPServerURL(obj, key); denied != "" {
-		return &guardrail.BlockError{Code: guardrail.CodeRemoteMCPBypass, Status: http.StatusForbidden}
+		return &guardrail.BlockError{Code: guardrail.CodeRemoteMCPBypass, Status: http.StatusForbidden}, nil, nil
 	}
 	pipe := s.guardrailPipeline()
 	scanner := pipe.Scanner
@@ -181,7 +210,20 @@ func (s *Server) checkGuardrailPreEgress(ctx context.Context, rawBody []byte, ke
 		findings = append(findings, scanner.Scan(seg.text)...)
 	}
 	if len(findings) > 0 {
-		return guardrail.BlockForFindings(findings)
+		// Tokenize-and-forward (ruling item 2c): under
+		// REVERSIBLE_TOKENIZE_RAM, PII-only findings tokenize
+		// instead of blocking; secret/GlassWorm/injection/custom
+		// findings still BLOCK with precedence codes.
+		if pol, ok := s.guardrailClassification(key); ok && pol.Tokenization == guardrail.TokenizeReversible && piiOnlyFindings(findings) {
+			tok := guardrail.NewTokenizer(scanner)
+			transformed, terr := tokenizeRequestBody(obj, tok)
+			if terr != nil {
+				tok.Close()
+				return &guardrail.BlockError{Code: guardrail.CodeGuardrailUnavailable, Status: http.StatusServiceUnavailable}, nil, nil
+			}
+			return nil, tok, transformed
+		}
+		return guardrail.BlockForFindings(findings), nil, nil
 	}
 	// Live connector consultation (FEAT-056, QA F4): enabled
 	// declarations from the shared registry run after stage-1
@@ -194,10 +236,52 @@ func (s *Server) checkGuardrailPreEgress(ctx context.Context, rawBody []byte, ke
 		stage := &guardrail.Pipeline{Scanner: pipe.Scanner, Mode: pipe.Mode, Class: pipe.Class}
 		_, _, berr := stage.WithConnectors(conns...).ScanWithConnectors(ctx, joined)
 		if berr != nil {
-			return berr
+			return berr, nil, nil
 		}
 	}
-	return nil
+	return nil, nil, nil
+}
+
+func piiOnlyFindings(findings []guardrail.Finding) bool {
+	for _, f := range findings {
+		if !strings.HasPrefix(string(f.Category), "pii_") {
+			return false
+		}
+	}
+	return len(findings) > 0
+}
+
+// tokenizeRequestBody rewrites scanned string leaves (system,
+// instructions, messages/input subtrees) with tokenizer
+// placeholders and re-marshals with numbers preserved.
+func tokenizeRequestBody(obj map[string]any, tok *guardrail.Tokenizer) ([]byte, error) {
+	var walk func(v any) any
+	var walkScoped func(v any) any
+	walkScoped = func(v any) any {
+		switch t := v.(type) {
+		case string:
+			return tok.Tokenize(t)
+		case []any:
+			for i, e := range t {
+				t[i] = walkScoped(e)
+			}
+			return t
+		case map[string]any:
+			for k, e := range t {
+				t[k] = walkScoped(e)
+			}
+			return t
+		default:
+			return v
+		}
+	}
+	walk = walkScoped
+	for _, key := range []string{"system", "instructions", "messages", "input"} {
+		if v, ok := obj[key]; ok {
+			obj[key] = walk(v)
+		}
+	}
+	return json.Marshal(obj)
 }
 
 // checkGuardrailAllStrings is the aux-surface variant (QA F3):
@@ -259,18 +343,105 @@ func (s *Server) checkGuardrailAllStrings(ctx context.Context, rawBody []byte, k
 
 // enforceGuardrailPreEgress writes the canonical block response and
 // a redacted audit event (digests/categories only) when blocked.
-// Returns true when egress may proceed.
-func (s *Server) enforceGuardrailPreEgress(w http.ResponseWriter, r *http.Request, reqID string, key *snapshot.VirtualKeyView, rawBody []byte) bool {
-	block := s.checkGuardrailPreEgress(r.Context(), rawBody, key)
+// On success it returns the (possibly tokenized) egress body and
+// the request-scoped tokenizer (nil unless tokenize-and-forward
+// activated; caller owns Close).
+func (s *Server) enforceGuardrailPreEgress(w http.ResponseWriter, r *http.Request, reqID string, key *snapshot.VirtualKeyView, rawBody []byte) ([]byte, *guardrail.Tokenizer, bool) {
+	block, tok, transformed := s.checkGuardrailPreEgress(r.Context(), rawBody, key)
 	if block == nil {
-		return true
+		if transformed != nil {
+			return transformed, tok, true
+		}
+		return rawBody, nil, true
 	}
 	s.recordGuardrailDenial(r.Context(), key, reqID, block)
 	// dlp_pre_egress_blocked (422, unit-owned catalog code) remains
 	// the audit event identity; the wire code is the category code
 	// asserted by AC-054-01/055-01/057-03.
 	writeCanonicalError(w, reqID, block.Status, block.Code, "invalid_request_error", "Request blocked by pre-egress guardrail policy.", false)
-	return false
+	return nil, nil, false
+}
+
+// --- Streaming guardrail state (ruling items 1+2d) ---
+
+type guardrailTokenizerCtxKey struct{}
+
+// withGuardrailTokenizer threads the request-scoped tokenizer into
+// downstream attempt contexts (sync rehydration + streaming).
+func withGuardrailTokenizer(ctx context.Context, tok *guardrail.Tokenizer) context.Context {
+	if tok == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, guardrailTokenizerCtxKey{}, tok)
+}
+
+func guardrailTokenizerFromCtx(ctx context.Context) *guardrail.Tokenizer {
+	if ctx == nil {
+		return nil
+	}
+	if tok, ok := ctx.Value(guardrailTokenizerCtxKey{}).(*guardrail.Tokenizer); ok {
+		return tok
+	}
+	return nil
+}
+
+// rehydrateGuardrailBytes applies token rehydration to a complete
+// sync response body when a tokenizer is active.
+func rehydrateGuardrailBytes(ctx context.Context, body []byte) []byte {
+	tok := guardrailTokenizerFromCtx(ctx)
+	if tok == nil || len(body) == 0 {
+		return body
+	}
+	r := guardrail.NewRehydrator(tok)
+	out := r.Feed(body)
+	out += r.Flush()
+	return []byte(out)
+}
+
+// streamGuardState is the per-stream SSE frame transform: outgoing
+// frame bytes pass through the rune-safe holdback scanner (split
+// secrets/PII/GlassWorm across frames are intercepted pre-client)
+// and, when tokenization is active, the rehydrator.
+type streamGuardState struct {
+	hold *guardrail.RuneSafeHoldbackScanner
+	rehy *guardrail.Rehydrator
+}
+
+func (s *Server) newStreamGuardState(ctx context.Context) *streamGuardState {
+	pipe := s.guardrailPipeline()
+	scanner := pipe.Scanner
+	if scanner == nil {
+		scanner = &guardrail.Scanner{}
+	}
+	st := &streamGuardState{hold: guardrail.NewRuneSafeHoldbackScanner(scanner, 512)}
+	if tok := guardrailTokenizerFromCtx(ctx); tok != nil {
+		st.rehy = guardrail.NewRehydrator(tok)
+	}
+	return st
+}
+
+func (g *streamGuardState) transform(frame []byte) ([]byte, error) {
+	flushed, berr := g.hold.Write(frame)
+	if berr != nil {
+		return nil, berr
+	}
+	if g.rehy != nil {
+		return []byte(g.rehy.Feed(flushed)), nil
+	}
+	return flushed, nil
+}
+
+func (g *streamGuardState) flush() ([]byte, error) {
+	tail, berr := g.hold.Flush()
+	if berr != nil {
+		return nil, berr
+	}
+	if g.rehy != nil {
+		out := g.rehy.Feed(tail)
+		out += g.rehy.Flush()
+		return []byte(out), nil
+	}
+	return tail, nil
 }
 
 // enforceGuardrailAllStrings is the aux-surface egress gate (QA F3).

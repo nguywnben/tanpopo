@@ -171,6 +171,7 @@ type ConfigSnapshot struct {
 	providers        *ProviderCatalogView
 	policies         *PolicyCatalogView
 	routes           *RouteCatalogView
+	classifications  *classificationCatalogView
 }
 
 // KeyMatchResult returns the resolved immutable VirtualKeyView and whether authentication
@@ -890,13 +891,14 @@ func (m *Manager) Refresh(ctx context.Context) error {
 	}
 
 	var (
-		effective map[ScopeKey]*EffectiveConfig
-		byActive  map[[32]byte]*VirtualKeyView
-		byPrev    map[[32]byte]*VirtualKeyView
-		byID      map[string]*VirtualKeyView
-		providers *ProviderCatalogView
-		policies  *PolicyCatalogView
-		routes    *RouteCatalogView
+		effective       map[ScopeKey]*EffectiveConfig
+		byActive        map[[32]byte]*VirtualKeyView
+		byPrev          map[[32]byte]*VirtualKeyView
+		byID            map[string]*VirtualKeyView
+		providers       *ProviderCatalogView
+		policies        *PolicyCatalogView
+		routes          *RouteCatalogView
+		classifications *classificationCatalogView
 	)
 	// ARCH-006 epoch-delta hydration (TP-IMP-0053): when a previous snapshot
 	// exists and the changelog delta classifies cleanly, reload only the
@@ -910,6 +912,10 @@ func (m *Manager) Refresh(ctx context.Context) error {
 		if err != nil {
 			m.setLastErr(err)
 			return err
+		}
+		classifications = cur.classifications
+		if classifications == nil {
+			classifications = loadClassificationSQL(ctx, tx, m.dialect)
 		}
 	} else if m.dialect == port.DialectPostgres {
 		orgIDs, lerr := listOrgIDsTx(ctx, tx)
@@ -932,6 +938,7 @@ func (m *Manager) Refresh(ctx context.Context) error {
 		}
 		policies = &PolicyCatalogView{byScope: make(map[PolicyScopeKey][]*PolicyRecordView)}
 		routes = &RouteCatalogView{byID: make(map[string]*RoutePolicyView), byKey: make(map[RouteLookupKey]*RoutePolicyView)}
+		classifications = &classificationCatalogView{byOrg: make(map[string][]*ClassificationPolicyView)}
 
 		for _, oid := range orgIDs {
 			if serr := setOrgRLSTx(ctx, tx, m.dialect, oid); serr != nil {
@@ -952,6 +959,7 @@ func (m *Manager) Refresh(ctx context.Context) error {
 			}
 			loadPoliciesIntoSQL(ctx, tx, m.dialect, policies)
 			loadRoutesIntoSQL(ctx, tx, routes)
+			loadClassificationForOrgSQL(ctx, tx, m.dialect, oid, classifications)
 		}
 	} else {
 		effective, err = loadEffectiveConfigsSQL(ctx, tx)
@@ -971,6 +979,7 @@ func (m *Manager) Refresh(ctx context.Context) error {
 		}
 		policies = loadPoliciesSQL(ctx, tx)
 		routes = loadRoutesSQL(ctx, tx)
+		classifications = loadClassificationSQL(ctx, tx, m.dialect)
 	}
 	if err := tx.Commit(); err != nil {
 		m.setLastErr(err)
@@ -987,6 +996,7 @@ func (m *Manager) Refresh(ctx context.Context) error {
 		providers:        providers,
 		policies:         policies,
 		routes:           routes,
+		classifications:  classifications,
 	}
 
 	m.applyAndPruneFencesLocked(next, targetEpoch)

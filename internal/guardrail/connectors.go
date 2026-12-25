@@ -241,6 +241,36 @@ func (r *Registry) ConnectorFor(cfg ConnectorConfig) Connector {
 	return NewHTTPConnector(cfg, nil)
 }
 
+// ProvisionHTTPConnectors registers live HTTP connector instances
+// for enabled declarations using the injected guarded-client
+// factory (ruling item 3: construction stays inside this package's
+// consumers; the factory supplies the SSRF-guarded transport).
+// It returns the number provisioned. Sidecars are left fail-closed
+// until a detector is provisioned through PutConnector.
+func (r *Registry) ProvisionHTTPConnectors(clientFor func(cfg ConnectorConfig) (HTTPDoer, error)) int {
+	if clientFor == nil {
+		return 0
+	}
+	r.mu.Lock()
+	var cfgs []ConnectorConfig
+	for _, cfg := range r.items {
+		if cfg.Enabled && !cfg.Kind.IsSidecar() && cfg.Endpoint != "" {
+			cfgs = append(cfgs, cfg)
+		}
+	}
+	r.mu.Unlock()
+	provisioned := 0
+	for _, cfg := range cfgs {
+		client, err := clientFor(cfg)
+		if err != nil || client == nil {
+			continue
+		}
+		r.PutConnector(NewHTTPConnector(cfg, client))
+		provisioned++
+	}
+	return provisioned
+}
+
 // EnabledConnectors returns live connectors for enabled declarations.
 func (r *Registry) EnabledConnectors() []Connector {
 	r.mu.Lock()
