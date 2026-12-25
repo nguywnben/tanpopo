@@ -168,6 +168,23 @@ func (r *RingKEKProvider) SetActive(keyID string) error {
 	return nil
 }
 
+// SignDomainEd25519 delegates domain-separated Ed25519 signing to the
+// active provider when it supports local signing (StaticKEKProvider).
+// TP-IMP-0076: backs audit partition seals via serve wiring. Providers
+// without local key material (remote KMS) fail closed.
+func (r *RingKEKProvider) SignDomainEd25519(domain string, message []byte) (string, []byte, error) {
+	r.mu.RLock()
+	p := r.providers[r.activeKeyID]
+	r.mu.RUnlock()
+	signer, ok := p.(interface {
+		SignDomainEd25519(domain string, message []byte) (string, []byte, error)
+	})
+	if !ok || p == nil {
+		return "", nil, fmt.Errorf("%w: active KEK provider cannot sign domain %q", ErrInvalidMasterKey, domain)
+	}
+	return signer.SignDomainEd25519(domain, message)
+}
+
 // ActiveKeyID returns the ring's active primary KEK identifier.
 func (r *RingKEKProvider) ActiveKeyID(context.Context) (string, error) {
 	r.mu.RLock()

@@ -307,6 +307,7 @@
   "cli.serve.flag.metrics_listen": "Alamat HTTP internal untuk Prometheus /metrics (default 127.0.0.1:9090)",
   "cli.serve.flag.otlp_endpoint": "Titik akhir HTTP OTLP untuk jejak, metrik, dan log",
   "cli.serve.flag.otlp_allow_private_ip": "Izinkan pengiriman OTLP ke IP kolektor privat atau loopback",
+  "cli.serve.flag.otlp_allowed_cidrs": "Daftar CIDR yang diizinkan dipisahkan koma untuk egress OTLP ke IP privat",
   "cli.finops.short": "Verifikasi offline FinOps",
   "cli.finops.verify.short": "Verifikasi tanda terima periode FinOps tertanda tangan secara offline",
   "cli.finops.verify.pubkey": "File PEM kunci publik Ed25519 (subkunci penandatanganan)",

@@ -307,6 +307,7 @@
   "cli.serve.flag.metrics_listen": "Interne HTTP-Listen-Adresse für Prometheus /metrics (Standard 127.0.0.1:9090)",
   "cli.serve.flag.otlp_endpoint": "OTLP-HTTP-Endpunkt für Traces, Metriken und Logs",
   "cli.serve.flag.otlp_allow_private_ip": "OTLP-Export an private oder Loopback-Collector-IPs erlauben",
+  "cli.serve.flag.otlp_allowed_cidrs": "Durch Kommas getrennte CIDR-Allowlist für OTLP-Export an private Collector-IPs",
   "cli.finops.short": "FinOps-Offline-Prüfung",
   "cli.finops.verify.short": "Signiertes FinOps-Periodensiegel offline prüfen",
   "cli.finops.verify.pubkey": "Ed25519-Public-Key-PEM-Datei (Seal-Signatur-Subschlüssel)",

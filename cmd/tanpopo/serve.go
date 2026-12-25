@@ -10,6 +10,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -71,6 +72,8 @@ import (
 	"github.com/nguywnben/tanpopo/internal/storage/sqlite"
 	telemetry "github.com/nguywnben/tanpopo/internal/telemetry/otel"
 	"github.com/nguywnben/tanpopo/internal/telemetry/privacy"
+	"github.com/nguywnben/tanpopo/internal/telemetry/ttl"
+	"github.com/nguywnben/tanpopo/internal/telemetry/warehouse"
 	"github.com/nguywnben/tanpopo/internal/webhook"
 	"github.com/nguywnben/tanpopo/internal/webui"
 )
@@ -90,6 +93,8 @@ type serveRuntimeConfig struct {
 	OTLPEndpoint           string
 	OTLPAllowPrivateIP     bool
 	HasOTLPAllowPrivate    bool
+	OTLPAllowedCIDRs       string
+	HasOTLPAllowedCIDRs    bool
 	OnListen               func(mainAddr, metricsAddr string)
 	// TP-IMP-0070/FEAT-036: explicit --drain-timeout / --prestop-wait
 	// flag overrides (flag > env > default).
@@ -108,6 +113,7 @@ func newServeCommand(loc i18n.Locale) *cobra.Command {
 	metricsScrapeTokenFile := ""
 	otlpEndpoint := envOr("TANPOPO_OTLP_ENDPOINT", os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"))
 	otlpAllowPrivateIP := parseEnvBool("TANPOPO_OTLP_ALLOW_PRIVATE_IP", false)
+	otlpAllowedCIDRs := os.Getenv("TANPOPO_OTLP_ALLOWED_CIDRS")
 	offlineFlag := false
 	multiOrgFlag := true
 	drainTimeoutFlag := ""
@@ -148,6 +154,8 @@ func newServeCommand(loc i18n.Locale) *cobra.Command {
 				OTLPEndpoint:           otlpEndpoint,
 				OTLPAllowPrivateIP:     otlpAllowPrivateIP,
 				HasOTLPAllowPrivate:    cmd.Flags().Changed("otlp-allow-private-ip"),
+				OTLPAllowedCIDRs:       otlpAllowedCIDRs,
+				HasOTLPAllowedCIDRs:    cmd.Flags().Changed("otlp-allowed-cidrs"),
 				DrainTimeout:           drainTimeoutOverride,
 				HasDrainTimeout:        hasDrainOverride,
 				PreStopWait:            preStopWaitOverride,
@@ -167,6 +175,7 @@ func newServeCommand(loc i18n.Locale) *cobra.Command {
 	cmd.Flags().StringVar(&metricsScrapeTokenFile, "metrics-scrape-token-file", metricsScrapeTokenFile, i18n.T(loc, "cli.serve.flag.metrics_scrape_token_file"))
 	cmd.Flags().StringVar(&otlpEndpoint, "otlp-endpoint", otlpEndpoint, i18n.T(loc, "cli.serve.flag.otlp_endpoint"))
 	cmd.Flags().BoolVar(&otlpAllowPrivateIP, "otlp-allow-private-ip", otlpAllowPrivateIP, i18n.T(loc, "cli.serve.flag.otlp_allow_private_ip"))
+	cmd.Flags().StringVar(&otlpAllowedCIDRs, "otlp-allowed-cidrs", otlpAllowedCIDRs, i18n.T(loc, "cli.serve.flag.otlp_allowed_cidrs"))
 	cmd.Flags().BoolVar(&offlineFlag, "offline", false, i18n.T(loc, "cli.serve.flag.offline"))
 	cmd.Flags().BoolVar(&multiOrgFlag, "multi-org", true, i18n.T(loc, "cli.serve.flag.multi_org"))
 	cmd.Flags().StringVar(&drainTimeoutFlag, "drain-timeout", "", "Graceful drain timeout on shutdown, e.g. 120s (overrides TANPOPO_DRAIN_TIMEOUT)")
@@ -720,6 +729,7 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 	var approvalMaintenanceDone chan struct{}
 	var marketplaceDone <-chan struct{}
 	var clusterNodesDone chan struct{}
+	var bgStops []func()
 	nodeID := resolveRuntimeNodeID()
 	// TP-IMP-0070/FEAT-032: cluster-coordinated SM-04 breaker shared by
 	// Data Plane (acquire/record) and Admin (trip/reset/status). The
@@ -839,6 +849,9 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 				webhookDispatcher.StopClaiming()
 			}
 			cancelRuntime()
+			for _, stop := range bgStops {
+				stop()
+			}
 			if webhookDone != nil {
 				<-webhookDone
 			}
@@ -1472,6 +1485,133 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 			}
 			minDataPlaneNodes = parsedMinDP
 		}
+		// TP-IMP-0076 (FEAT-050/051/052): wired ttl.Cleaner, seal-gated
+		// audit partition lifecycle (PostgreSQL), and async warehouse
+		// offload. Unset warehouse env keeps offload disabled; invalid
+		// retention/sampling env fails boot closed.
+		traceRetentionDays := ttl.DefaultTraceRetentionDays
+		if rawDays := strings.TrimSpace(os.Getenv("TANPOPO_TRACE_RETENTION_DAYS")); rawDays != "" {
+			parsedDays, perr := strconv.Atoi(rawDays)
+			if perr != nil {
+				cleanup()
+				return nil, nil, nil, fmt.Errorf("invalid TANPOPO_TRACE_RETENTION_DAYS %q: must be an integer", rawDays)
+			}
+			traceRetentionDays = parsedDays
+		}
+		telemetryCleaner, cerr := ttl.NewCleaner(ttl.Config{
+			DB: db, TraceRetentionDays: traceRetentionDays,
+			OnError: func(err error) { slog.Warn("telemetry TTL purge failed", "error", err) },
+		})
+		if cerr != nil {
+			cleanup()
+			return nil, nil, nil, fmt.Errorf("initialize telemetry TTL cleaner: %w", cerr)
+		}
+		bgStops = append(bgStops, telemetryCleaner.Start(runtimeCtx))
+		var retentionLifecycle *ttl.PartitionLifecycle
+		if isPostgres {
+			if provider, ok := store.(interface {
+				Partitions() *postgres.PartitionManager
+			}); ok && provider.Partitions() != nil {
+				var sealSigner ttl.SealSigner
+				if sp, ok := any(kek).(interface {
+					SignDomainEd25519(domain string, message []byte) (string, []byte, error)
+				}); ok {
+					sealSigner = func(payload []byte) (string, string, error) {
+						keyID, sig, serr := sp.SignDomainEd25519("audit-partition-seal", payload)
+						if serr != nil {
+							return "", "", serr
+						}
+						return keyID, base64.StdEncoding.EncodeToString(sig), nil
+					}
+				}
+				auditDays := ttl.DefaultAuditRetentionDays
+				if rawAudit := strings.TrimSpace(os.Getenv("TANPOPO_AUDIT_RETENTION_DAYS")); rawAudit != "" {
+					parsedAudit, perr := strconv.Atoi(rawAudit)
+					if perr != nil {
+						cleanup()
+						return nil, nil, nil, fmt.Errorf("invalid TANPOPO_AUDIT_RETENTION_DAYS %q: must be an integer", rawAudit)
+					}
+					auditDays = parsedAudit
+				}
+				lc, lerr := ttl.NewPartitionLifecycle(ttl.PartitionLifecycleConfig{
+					DB: db, Partitions: provider.Partitions(), Signer: sealSigner,
+					AuditRetentionDays: auditDays,
+					OnError:            func(err error) { slog.Warn("audit partition lifecycle failed", "error", err) },
+				})
+				if lerr != nil {
+					cleanup()
+					return nil, nil, nil, fmt.Errorf("initialize audit partition lifecycle: %w", lerr)
+				}
+				retentionLifecycle = lc
+				bgStops = append(bgStops, lc.Start(runtimeCtx))
+			}
+		}
+		var warehouseStatsFn func() warehouse.Stats
+		if whEndpoint := strings.TrimSpace(os.Getenv("TANPOPO_WAREHOUSE_ENDPOINT")); whEndpoint != "" {
+			whKind := warehouse.SinkKind(strings.TrimSpace(os.Getenv("TANPOPO_WAREHOUSE_KIND")))
+			if whKind == "" {
+				whKind = warehouse.SinkClickHouse
+			}
+			whBps := 10000
+			if rawBps := strings.TrimSpace(os.Getenv("TANPOPO_TELEMETRY_SAMPLE_RATE_BPS")); rawBps != "" {
+				parsedBps, perr := strconv.Atoi(rawBps)
+				if perr != nil {
+					cleanup()
+					return nil, nil, nil, fmt.Errorf("invalid TANPOPO_TELEMETRY_SAMPLE_RATE_BPS %q: must be an integer", rawBps)
+				}
+				whBps = parsedBps
+			}
+			// A configured warehouse endpoint is the unsampled archive
+			// sink for high-risk mode (100% metadata offload path).
+			whSampling := warehouse.SamplingConfig{
+				HealthySampleRateBps:  whBps,
+				ArchiveSinkConfigured: true,
+				EUAIACTHighRiskMode:   parseEnvBool("TANPOPO_EU_AI_ACT_HIGH_RISK", false),
+			}
+			if verr := warehouse.ValidateSamplingConfig(whSampling); verr != nil {
+				cleanup()
+				return nil, nil, nil, fmt.Errorf("invalid warehouse sampling config: %w", verr)
+			}
+			whSink, serr := warehouse.NewHTTPSink(runtimeCtx, warehouse.SinkConfig{
+				Kind: whKind, Endpoint: whEndpoint,
+				AllowPrivateIP: parseEnvBool("TANPOPO_WAREHOUSE_ALLOW_PRIVATE_IP", false),
+				AllowedCIDRs:   parseEnvCSV("TANPOPO_WAREHOUSE_ALLOWED_CIDRS"),
+				SplunkToken:    strings.TrimSpace(os.Getenv("TANPOPO_SPLUNK_HEC_TOKEN")),
+				S3AccessKey:    strings.TrimSpace(os.Getenv("TANPOPO_S3_ACCESS_KEY")),
+				S3SecretKey:    strings.TrimSpace(os.Getenv("TANPOPO_S3_SECRET_KEY")),
+				S3Region:       strings.TrimSpace(os.Getenv("TANPOPO_S3_REGION")),
+				S3KeyPrefix:    strings.TrimSpace(os.Getenv("TANPOPO_WAREHOUSE_S3_PREFIX")),
+			})
+			if serr != nil {
+				cleanup()
+				return nil, nil, nil, fmt.Errorf("initialize warehouse sink: %w", serr)
+			}
+			whDispatcher, derr := warehouse.NewDispatcher(warehouse.DispatcherConfig{
+				Sink: whSink, Sample: whSampling,
+				OnError: func(err error) { slog.Warn("warehouse offload batch failed", "error", err) },
+			})
+			if derr != nil {
+				cleanup()
+				return nil, nil, nil, fmt.Errorf("initialize warehouse dispatcher: %w", derr)
+			}
+			whPoller, perr := warehouse.NewPoller(warehouse.PollerConfig{
+				DB: db, Dispatcher: whDispatcher,
+				OnError: func(err error) { slog.Warn("warehouse poll failed", "error", err) },
+			})
+			if perr != nil {
+				cleanup()
+				return nil, nil, nil, fmt.Errorf("initialize warehouse poller: %w", perr)
+			}
+			whDispatcher.Start(runtimeCtx)
+			whStopPoller := whPoller.Start(runtimeCtx)
+			warehouseStatsFn = whDispatcher.Stats
+			bgStops = append(bgStops, func() {
+				whStopPoller()
+				stopCtx, stopCancel := context.WithTimeout(context.Background(), 10*time.Second)
+				defer stopCancel()
+				_ = whDispatcher.Stop(stopCtx)
+			})
+		}
 		adminServer, err := adminhttp.NewServer(adminhttp.ServerConfig{
 			Store: store, DB: db, Bootstrap: bootstrapManager, Auth: authService, VKeys: vkeys, Ledgers: ledgerService,
 			Vault: vaultStore, Witness: witnessVerifier, WitnessSigner: witnessSigner, WIFSigningKey: wifSigningKey, Snapshots: snaps, KillSwitch: killSwitch, Catalog: catalogRepo,
@@ -1497,11 +1637,13 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 			// TP-IMP-0056/FND-012: wire the static Admin service token
 			// verifier so remote CLI (TANPOPO_ADMIN_TOKEN) bearer calls
 			// authenticate against a real server; unset fails closed.
-			TokenVerifier:     composedAdminTokenVerifier(strings.TrimSpace(os.Getenv("TANPOPO_ADMIN_TOKEN")), authService),
-			MinDataPlaneNodes: minDataPlaneNodes,
-			ValkeyPinger:      valkeyPinger,
-			TraceFanout:       traceFanout,
-			DataPlaneHandler:  dataPlaneHandlerForRole(role, dataServer),
+			TokenVerifier:      composedAdminTokenVerifier(strings.TrimSpace(os.Getenv("TANPOPO_ADMIN_TOKEN")), authService),
+			MinDataPlaneNodes:  minDataPlaneNodes,
+			ValkeyPinger:       valkeyPinger,
+			TraceFanout:        traceFanout,
+			RetentionLifecycle: retentionLifecycle,
+			WarehouseStats:     warehouseStatsFn,
+			DataPlaneHandler:   dataPlaneHandlerForRole(role, dataServer),
 		})
 		if err != nil {
 			cleanup()
@@ -1655,7 +1797,11 @@ func parseEnvBool(name string, defaultVal bool) bool {
 }
 
 func parseEnvCSV(name string) []string {
-	raw := strings.TrimSpace(os.Getenv(name))
+	return parseEnvCSVValue(os.Getenv(name))
+}
+
+func parseEnvCSVValue(rawValue string) []string {
+	raw := strings.TrimSpace(rawValue)
 	if raw == "" {
 		return nil
 	}
@@ -1968,12 +2114,17 @@ func buildTelemetryPipelineConfig(runtimeCfg serveRuntimeConfig, svcVersion stri
 		OTLPMetricsEndpoint:        envOr("TANPOPO_OTLP_METRICS_ENDPOINT", strings.TrimSpace(os.Getenv("OTEL_EXPORTER_OTLP_METRICS_ENDPOINT"))),
 		OTLPLogsEndpoint:           envOr("TANPOPO_OTLP_LOGS_ENDPOINT", strings.TrimSpace(os.Getenv("OTEL_EXPORTER_OTLP_LOGS_ENDPOINT"))),
 		OTLPAllowPrivateIP:         otlpAllowPrivate,
-		OTLPAllowedCIDRs:           parseEnvCSV("TANPOPO_OTLP_ALLOWED_CIDRS"),
-		MetricsExportInterval:      metricsInterval,
-		CapturePayloads:            false,
-		DB:                         db,
-		Vault:                      vaultStore,
-		LogOut:                     logOut,
+		OTLPAllowedCIDRs: func() []string {
+			if runtimeCfg.HasOTLPAllowedCIDRs {
+				return parseEnvCSVValue(runtimeCfg.OTLPAllowedCIDRs)
+			}
+			return parseEnvCSV("TANPOPO_OTLP_ALLOWED_CIDRS")
+		}(),
+		MetricsExportInterval: metricsInterval,
+		CapturePayloads:       false,
+		DB:                    db,
+		Vault:                 vaultStore,
+		LogOut:                logOut,
 	}
 }
 
