@@ -55,6 +55,7 @@ import (
 	"github.com/nguywnben/tanpopo/internal/extension/sidecar"
 	"github.com/nguywnben/tanpopo/internal/extension/wasm"
 	"github.com/nguywnben/tanpopo/internal/finops/ledger"
+	"github.com/nguywnben/tanpopo/internal/guardrail"
 	"github.com/nguywnben/tanpopo/internal/iam/wif"
 	"github.com/nguywnben/tanpopo/internal/ingress/blob"
 	"github.com/nguywnben/tanpopo/internal/ingress/cache"
@@ -248,6 +249,7 @@ type Server struct {
 	signatureBridge          *signatureBridge
 	conversationStore        *conversation.Store
 	bridgeOnce               sync.Once
+	guardrailPipe            *guardrail.Pipeline
 
 	wasmCache wazero.CompilationCache
 

@@ -212,6 +212,11 @@ func (s *Server) handleResponses(w http.ResponseWriter, r *http.Request) {
 		writeCanonicalError(w, meta.RequestID, http.StatusForbidden, "remote_mcp_bypass_denied", "permission_error", "Hosted remote MCP tools are not allowlisted for this Virtual Key.", false)
 		return
 	}
+	// TP-IMP-0077 (FEAT-054/055/057): pre-egress guardrail pipeline
+	// (see chat_completions.go wiring note; AC-054-01/AC-057-01).
+	if !s.enforceGuardrailPreEgress(w, r, meta.RequestID, match.Key, rawBody) {
+		return
+	}
 	// DEC-CAND-06=A stateless-default guard + opt-in encrypted-thread
 	// hydration (TP-IMP-0067). Unwired store = stateless posture.
 	effectiveBody := rawBody

@@ -227,6 +227,13 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		writeCanonicalError(w, meta.RequestID, http.StatusBadRequest, sigErr.Code, "invalid_request_error", sigErr.Message, false)
 		return
 	}
+	// TP-IMP-0077 (FEAT-054/055/057): pre-egress guardrail pipeline —
+	// deterministic secret/PII/GlassWorm scan + TOOL_OUTPUT_ONLY
+	// injection shield + Anthropic mcp_servers firewall. Runs before
+	// admission so a block spends 0 and egresses 0 bytes (AC-054-01).
+	if !s.enforceGuardrailPreEgress(w, r, meta.RequestID, match.Key, rawBody) {
+		return
+	}
 	estTokens, estBaseIn, estMaxOut := estimateIngressTokensFromJSON(rawBody)
 	preAdm, ok := s.evaluatePreAdmissionPolicy(w, r.WithContext(streamCtx), meta.RequestID, match, modelSlug, rawBody, estTokens, estBaseIn, estMaxOut)
 	if !ok {

@@ -431,7 +431,7 @@ func ValidateChildPolicyWithinAncestors(ancestors []ScopedLayer, ancestorFailure
 		}
 	case snapshot.PolicyTypeGuardrail:
 		if ancestorFailureClosed && failMode == snapshot.PolicyFailureOpen {
-			return fmt.Errorf("%w: child GUARDRAIL policy cannot weaken ancestor FAIL_CLOSED posture to FAIL_OPEN", ErrPolicyRelaxationForbidden)
+			return fmt.Errorf("%w: %w: child GUARDRAIL policy cannot weaken ancestor FAIL_CLOSED posture to FAIL_OPEN", ErrPolicyRelaxationForbidden, ErrGuardrailRailMustCompletePreEgress)
 		}
 	}
 
@@ -566,7 +566,7 @@ func ValidateChildPolicyWithinAncestors(ancestors []ScopedLayer, ancestorFailure
 		for _, ch := range cr.GuardrailHooks {
 			if ap, exists := ancPosture[strings.TrimSpace(ch.ExtensionID)]; exists {
 				if ap == snapshot.PolicyFailureClosed && strings.EqualFold(ch.FailurePosture, snapshot.PolicyFailureOpen) {
-					return fmt.Errorf("%w: child guardrail hook %q cannot weaken ancestor FAIL_CLOSED posture to FAIL_OPEN", ErrPolicyRelaxationForbidden, ch.ExtensionID)
+					return fmt.Errorf("%w: %w: child guardrail hook %q cannot weaken ancestor FAIL_CLOSED posture to FAIL_OPEN", ErrPolicyRelaxationForbidden, ErrGuardrailRailMustCompletePreEgress, ch.ExtensionID)
 				}
 			}
 		}
