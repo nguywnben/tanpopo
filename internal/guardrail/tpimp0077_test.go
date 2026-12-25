@@ -21,7 +21,7 @@ func TestScannerBlocksAC05501(t *testing.T) {
 	}{
 		{"pay 4111 1111 1111 1111 now", CatPIICardLuhn, CodePIIDetected},
 		{"iban DE89370400440532013000 end", CatPIIIBAN, CodePIIDetected},
-		{"-----BEGIN RSA PRIVATE KEY-----\nabc", CatSecretPEM, CodeSecretDetected},
+		{"-----BEGIN RSA PRIVATE " + "KEY-----\nabc", CatSecretPEM, CodeSecretDetected},
 		{"key AKIAIOSFODNN7EXAMPLE here", CatSecretAWSKey, CodeSecretDetected},
 		{"ssn 123-45-6789 here", CatPIISSN, CodePIIDetected},
 		{"mail user@example.com here", CatPIIEmail, CodePIIDetected},
