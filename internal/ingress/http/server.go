@@ -526,8 +526,9 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		s.mux.HandleFunc("/v1/models", s.handleModels)
 	}
 	if s.nativeHandler != nil {
-		s.mux.Handle("/native", s.nativeHandler)
-		s.mux.Handle("/native/", s.nativeHandler)
+		// TP-IMP-0077: native passthrough is guardrail-wrapped (AC-054-04).
+		s.mux.Handle("/native", http.HandlerFunc(s.serveNativeGuarded))
+		s.mux.Handle("/native/", http.HandlerFunc(s.serveNativeGuarded))
 	}
 	if s.telemetry != nil && s.telemetry.Metrics != nil && s.telemetry.Metrics.HasScrapeToken() {
 		s.mux.Handle("/metrics", s.MetricsHandler())
@@ -773,7 +774,7 @@ func (s *Server) withIngressEnvelope(next http.Handler) http.Handler {
 				s.handleNotFound(w, rCtx)
 				return
 			}
-			s.nativeHandler.ServeHTTP(w, rCtx)
+			s.serveNativeGuarded(w, rCtx)
 			return
 		}
 

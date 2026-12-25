@@ -62,6 +62,33 @@ func TestTPIMP0077ToolInjectionRoleSeparation(t *testing.T) {
 	}
 }
 
+// AC-054-01/04: native passthrough (top-level /v1/messages) is
+// guardrail-wrapped; secret content blocks pre-egress and
+// uninspectable non-JSON bodies fail closed 422.
+func TestTPIMP0077NativePassthroughGuarded(t *testing.T) {
+	h := setupIngressHarness(t, 0)
+	h.fake.ResetRequests()
+	body := []byte(`{"model":"acme/chat-1","max_tokens":16,"messages":[{"role":"user","content":"deploy key AKIAIOSFODNN7EXAMPLE"}]}`)
+	resp := doIngressReq(t, h, http.MethodPost, "/v1/messages", h.vkeyRaw, body, nil)
+	code, _, respBody := readJSONResp(t, resp)
+	if code != http.StatusBadRequest {
+		t.Fatalf("expected 400 vendor error for blocked native passthrough, got %d body=%v", code, respBody)
+	}
+	if got := len(h.fake.Requests()); got != 0 {
+		t.Fatalf("native guardrail block must egress 0 bytes, got %d upstream calls", got)
+	}
+
+	h.fake.ResetRequests()
+	resp2 := doIngressReq(t, h, http.MethodPost, "/v1/messages", h.vkeyRaw, []byte(`not-json`), nil)
+	code2, _, _ := readJSONResp(t, resp2)
+	if code2 != http.StatusUnprocessableEntity {
+		t.Fatalf("expected 422 uninspectable passthrough, got %d", code2)
+	}
+	if got := len(h.fake.Requests()); got != 0 {
+		t.Fatalf("uninspectable block must egress 0 bytes, got %d upstream calls", got)
+	}
+}
+
 // AC-057-01: Anthropic mcp_servers shape blocked when not allowlisted.
 func TestTPIMP0077AnthropicMCPServersDenied(t *testing.T) {
 	h := setupIngressHarness(t, 0)
