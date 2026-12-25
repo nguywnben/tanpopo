@@ -13,7 +13,7 @@
   ],
   "size": "M",
   "review_tier": "STANDARD_REVIEW",
-  "effective_review_tier": "STANDARD_REVIEW",
+  "effective_review_tier": "REQUIRES_STRONG_REVIEW",
   "required_review_roles": [
     "Code Reviewer"
   ],
@@ -35,7 +35,106 @@
   "verification_status": "NOT_STARTED",
   "verification_evidence": [],
   "independent_review_ids": [],
-  "path_refinements": [],
+  "path_refinements": [
+    {
+      "unit_id": "TP-IMP-0076",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2abbc-b208-7c46-8a13-81fc2650626d",
+      "reason": "Ruling item 1: route registration only for the exact 8 Group N routes in server.go; handlers stay in owned retention_handlers.go; writes ActionRetentionWrite instance-operator gate, reads ActionOpsRead; no authorizer.go edit. Tech Lead ruling 01a2abbc-b208-7c46-8a13-81fc2650626d on PAND-114.",
+      "paths": [
+        "internal/admin/http/server.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0076",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2abbc-b208-7c46-8a13-81fc2650626d",
+      "reason": "Ruling item 2: route-count expectation 217 -> 225 in openapi_contract_test.go (exactly +8), TP-IMP-0075-style comment. Tech Lead ruling 01a2abbc-b208-7c46-8a13-81fc2650626d on PAND-114.",
+      "paths": [
+        "internal/admin/http/openapi_contract_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0076",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2abbc-b208-7c46-8a13-81fc2650626d",
+      "reason": "Ruling item 3: embedded openapi-v1.json regenerated from owned openapi/admin-v1.yaml with the repo YAML parser only; no hand edits. Tech Lead ruling 01a2abbc-b208-7c46-8a13-81fc2650626d on PAND-114.",
+      "paths": [
+        "internal/admin/http/openapi-v1.json"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0076",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2abbc-b208-7c46-8a13-81fc2650626d",
+      "reason": "Ruling item 4: generated console API types regenerated from owned OpenAPI with repo generators only, no hand edits. Tech Lead ruling 01a2abbc-b208-7c46-8a13-81fc2650626d on PAND-114.",
+      "paths": [
+        "web/console/src/api/generated.ts",
+        "web/console/src/api/operation-policy.generated.ts"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0076",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2abbc-b208-7c46-8a13-81fc2650626d",
+      "reason": "Ruling item 5: additive typed client functions in managementClient.ts for the TP-IMP-0076 operations (get/update retention, retention run, exporters CRUD+test, sampling GET/PUT); no existing signature or behavior change. Tech Lead ruling 01a2abbc-b208-7c46-8a13-81fc2650626d on PAND-114.",
+      "paths": [
+        "web/console/src/api/managementClient.ts"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0076",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2abbc-b208-7c46-8a13-81fc2650626d",
+      "reason": "Ruling item 6: cli.serve.flag.otlp_allowed_cidrs help key only (new --otlp-allowed-cidrs flag in owned serve.go), en canonical, full 15-locale parity. Tech Lead ruling 01a2abbc-b208-7c46-8a13-81fc2650626d on PAND-114.",
+      "paths": [
+        "internal/pkg/i18n/locales/de.json",
+        "internal/pkg/i18n/locales/en.json",
+        "internal/pkg/i18n/locales/es.json",
+        "internal/pkg/i18n/locales/fr.json",
+        "internal/pkg/i18n/locales/id.json",
+        "internal/pkg/i18n/locales/it.json",
+        "internal/pkg/i18n/locales/ja.json",
+        "internal/pkg/i18n/locales/ko.json",
+        "internal/pkg/i18n/locales/pt.json",
+        "internal/pkg/i18n/locales/ru.json",
+        "internal/pkg/i18n/locales/th.json",
+        "internal/pkg/i18n/locales/tr.json",
+        "internal/pkg/i18n/locales/vi.json",
+        "internal/pkg/i18n/locales/zh-Hans.json",
+        "internal/pkg/i18n/locales/zh-Hant.json"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0076",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2abbc-b208-7c46-8a13-81fc2650626d",
+      "reason": "Ruling item 7: new test siblings cmd/tanpopo/tpimp0076_serve_test.go and internal/admin/http/tpimp0076_test.go (attribution/coverage only). Tech Lead ruling 01a2abbc-b208-7c46-8a13-81fc2650626d on PAND-114.",
+      "paths": [
+        "cmd/tanpopo/tpimp0076_serve_test.go",
+        "internal/admin/http/tpimp0076_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0076",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2abc4-d2e5-7587-9358-5442ca147e39",
+      "reason": "Amendment item 1: two optional ServerConfig fields (RetentionLifecycle, WarehouseStats) + Server struct fields + composite-literal assignments in server.go; landed pre-ruling and disclosed in thread; nil stays fail-closed (no partition drop/sealing claim, no fabricated stats). Tech Lead amendment ruling 01a2abc4-d2e5-7587-9358-5442ca147e39 on PAND-114.",
+      "paths": [
+        "internal/admin/http/server.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0076",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2abc4-d2e5-7587-9358-5442ca147e39",
+      "reason": "Amendment item 2: additive SignDomainEd25519 delegation on RingKEKProvider in ring.go (active provider only, fail-closed when unsupported, no key material exposed) + test sibling ring_tpimp0076_test.go evidencing delegation and unsupported fail-closed; landed pre-ruling and disclosed in thread. Tech Lead amendment ruling 01a2abc4-d2e5-7587-9358-5442ca147e39 on PAND-114.",
+      "paths": [
+        "internal/security/vault/ring.go",
+        "internal/security/vault/ring_tpimp0076_test.go"
+      ]
+    }
+  ],
   "migration_refinements": [],
   "blocker_or_failure": null,
   "acceptance_authority": null,
