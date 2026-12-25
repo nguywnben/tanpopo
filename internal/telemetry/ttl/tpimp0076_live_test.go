@@ -1,14 +1,17 @@
 // Copyright 2026 The Tanpopo Authors.
 // Licensed under the Apache License, Version 2.0.
 
-package postgres_test
+package ttl_test
 
 import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"database/sql"
 	"encoding/base64"
 	"fmt"
+	"net/url"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -18,26 +21,135 @@ import (
 	"github.com/nguywnben/tanpopo/internal/telemetry/ttl"
 )
 
+const tp0076TestPassword = "tp0076_test_pw"
+
+func tp0076AdminDSN(t *testing.T) (string, bool) {
+	t.Helper()
+	dsn := strings.TrimSpace(os.Getenv("TANPOPO_TEST_PG_ADMIN_DSN"))
+	if dsn == "" {
+		if os.Getenv("TANPOPO_REQUIRE_POSTGRES_TESTS") == "1" {
+			t.Fatalf("TANPOPO_TEST_PG_ADMIN_DSN is required when TANPOPO_REQUIRE_POSTGRES_TESTS=1")
+		}
+		return "", false
+	}
+	return dsn, true
+}
+
+func tp0076RoleDSN(t *testing.T, adminDSN, dbName, user string) string {
+	t.Helper()
+	u, err := url.Parse(adminDSN)
+	if err != nil {
+		t.Fatalf("parse admin DSN: %v", err)
+	}
+	u.User = url.UserPassword(user, tp0076TestPassword)
+	u.Path = "/" + dbName
+	return u.String()
+}
+
+func tp0076Passwords() map[port.PoolRole]string {
+	return map[port.PoolRole]string{
+		port.PoolRoleMigrator:      tp0076TestPassword,
+		port.PoolRoleDataPlane:     tp0076TestPassword,
+		port.PoolRoleControlTenant: tp0076TestPassword,
+		port.PoolRoleControlOps:    tp0076TestPassword,
+	}
+}
+
+func tp0076FreshDB(t *testing.T, adminDB *sql.DB, owner string) string {
+	t.Helper()
+	ctx := context.Background()
+	name := fmt.Sprintf("tp0076_%d", time.Now().UnixNano())
+	if _, err := adminDB.ExecContext(ctx, fmt.Sprintf(`CREATE DATABASE %s OWNER %s`, name, owner)); err != nil {
+		t.Fatalf("create test database %s: %v", name, err)
+	}
+	t.Cleanup(func() {
+		_, _ = adminDB.ExecContext(context.Background(), fmt.Sprintf(`DROP DATABASE IF EXISTS %s WITH (FORCE)`, name))
+	})
+	return name
+}
+
+func tp0076AdminDB(t *testing.T, dsn string) *sql.DB {
+	t.Helper()
+	db, err := sql.Open("pgx", dsn)
+	if err != nil {
+		t.Fatalf("open admin db: %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	return db
+}
+
+// tp0076Bootstrap mirrors the TP-IMP-0050/0051 live-test bootstrap:
+// roles are cluster-global, but per-database statements must run on a
+// dedicated scratch database, never the shared test database.
+func tp0076Bootstrap(t *testing.T, ctx context.Context, adminDSN string) *sql.DB {
+	t.Helper()
+	adminDB := tp0076AdminDB(t, adminDSN)
+	u, err := url.Parse(adminDSN)
+	if err != nil {
+		t.Fatalf("parse admin DSN: %v", err)
+	}
+	owner := "postgres"
+	if u.User != nil && u.User.Username() != "" {
+		owner = u.User.Username()
+	}
+	scratch := tp0076FreshDB(t, adminDB, owner)
+	u.Path = "/" + scratch
+	if err := postgres.BootstrapPostgresRoles(ctx, postgres.PostgresRolesConfig{AdminDSN: u.String(), Passwords: tp0076Passwords()}); err != nil {
+		t.Fatalf("BootstrapPostgresRoles: %v", err)
+	}
+	return adminDB
+}
+
+func tp0076SuperConn(t *testing.T, ctx context.Context, adminDSN, dbName string) *sql.Conn {
+	t.Helper()
+	u, err := url.Parse(adminDSN)
+	if err != nil {
+		t.Fatalf("parse admin DSN: %v", err)
+	}
+	u.Path = "/" + dbName
+	db, err := sql.Open("pgx", u.String())
+	if err != nil {
+		t.Fatalf("super open: %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		t.Fatalf("super conn: %v", err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	if _, err := conn.ExecContext(ctx, `SET search_path = tanpopo, pg_catalog`); err != nil {
+		t.Fatalf("super search_path: %v", err)
+	}
+	return conn
+}
+
+func tp0076Exec(t *testing.T, ctx context.Context, conn *sql.Conn, stmt string) {
+	t.Helper()
+	if _, err := conn.ExecContext(ctx, stmt); err != nil {
+		t.Fatalf("exec %s: %v", stmt[:min(60, len(stmt))], err)
+	}
+}
+
 // TP-IMP-0076 SA H1 regression (live): legal holds must load under the
 // dp_app tenant RLS context — a pooled, context-free load sees zero rows
 // under FORCE RLS and purge would delete held records. Requires
 // TANPOPO_TEST_PG_ADMIN_DSN (CI Stage 2); hermetic runs skip.
 func TestTP0076LiveLegalHoldPreservedUnderDPApp(t *testing.T) {
-	adminDSN, ok := tp0050AdminDSN(t)
+	adminDSN, ok := tp0076AdminDSN(t)
 	if !ok {
 		return
 	}
 	ctx := context.Background()
-	adminDB := tp0051Bootstrap(t, ctx, adminDSN)
-	dbName := tp0050FreshDB(t, adminDB, "tanpopo_migrator")
-	migratorDSN := tp0050RoleDSN(t, adminDSN, dbName, "tanpopo_migrator")
+	adminDB := tp0076Bootstrap(t, ctx, adminDSN)
+	dbName := tp0076FreshDB(t, adminDB, "tanpopo_migrator")
+	migratorDSN := tp0076RoleDSN(t, adminDSN, dbName, "tanpopo_migrator")
 	migrator, err := postgres.OpenMigratorStore(ctx, postgres.Options{DSN: migratorDSN, SkipMigrate: false, PartitionLookaheadMonths: -1})
 	if err != nil {
 		t.Fatalf("OpenMigratorStore: %v", err)
 	}
 	defer func() { _ = migrator.Close() }()
 
-	super := tp0051SuperConn(t, ctx, adminDSN, dbName)
+	super := tp0076SuperConn(t, ctx, adminDSN, dbName)
 	// Deterministic clock inside the shipped traces partitions:
 	// now=2026-12-25, aged rows inside request_traces_meta_2026_11.
 	const nowMs = int64(1798156800000)  // 2026-12-25T00:00:00Z
@@ -70,20 +182,20 @@ func TestTP0076LiveLegalHoldPreservedUnderDPApp(t *testing.T) {
 			VALUES ('trc_0076_purge', %d, %d, 'org_0076h1', 'prj_0076h1', 'env_0076h1', 'psu_other', 'unified_http', 200, 120, 45, '[]'::jsonb)`, agedMs, agedMs),
 	}
 	for _, stmt := range seed {
-		tp0051Exec(t, ctx, super, stmt)
+		tp0076Exec(t, ctx, super, stmt)
 	}
 	// Frozen grants give dp_app no DELETE on traces/blobs (append-only
 	// schema); production reaping runs on an owner pool. Grant DELETE in
 	// this disposable test database only so the dp_app RLS holds path is
 	// exercised end-to-end. The grant gap itself is documented in the PR.
 	for _, tbl := range []string{"request_traces_meta", "debug_payload_blobs", "request_traces_meta_2026_11", "request_traces_meta_2026_12"} {
-		tp0051Exec(t, ctx, super, fmt.Sprintf(`GRANT DELETE ON TABLE %s TO tanpopo_dp_app`, tbl))
+		tp0076Exec(t, ctx, super, fmt.Sprintf(`GRANT DELETE ON TABLE %s TO tanpopo_dp_app`, tbl))
 	}
 
 	pools, err := postgres.OpenPools(ctx, postgres.PoolsOptions{
-		DataPlaneDSN:     tp0050RoleDSN(t, adminDSN, dbName, "tanpopo_dp_app"),
-		ControlTenantDSN: tp0050RoleDSN(t, adminDSN, dbName, "tanpopo_cp_tenant_app"),
-		ControlOpsDSN:    tp0050RoleDSN(t, adminDSN, dbName, "tanpopo_cp_ops_app"),
+		DataPlaneDSN:     tp0076RoleDSN(t, adminDSN, dbName, "tanpopo_dp_app"),
+		ControlTenantDSN: tp0076RoleDSN(t, adminDSN, dbName, "tanpopo_cp_tenant_app"),
+		ControlOpsDSN:    tp0076RoleDSN(t, adminDSN, dbName, "tanpopo_cp_ops_app"),
 		NowMs:            func() int64 { return nowMs },
 	})
 	if err != nil {
@@ -124,22 +236,22 @@ func TestTP0076LiveLegalHoldPreservedUnderDPApp(t *testing.T) {
 // on PostgreSQL — dry-run is read-only, non-dry seals then drops only the
 // fully-sealed expired partition. Requires TANPOPO_TEST_PG_ADMIN_DSN.
 func TestTP0076LivePartitionSealAndDrop(t *testing.T) {
-	adminDSN, ok := tp0050AdminDSN(t)
+	adminDSN, ok := tp0076AdminDSN(t)
 	if !ok {
 		return
 	}
 	ctx := context.Background()
-	adminDB := tp0051Bootstrap(t, ctx, adminDSN)
-	dbName := tp0050FreshDB(t, adminDB, "tanpopo_migrator")
-	migratorDSN := tp0050RoleDSN(t, adminDSN, dbName, "tanpopo_migrator")
+	adminDB := tp0076Bootstrap(t, ctx, adminDSN)
+	dbName := tp0076FreshDB(t, adminDB, "tanpopo_migrator")
+	migratorDSN := tp0076RoleDSN(t, adminDSN, dbName, "tanpopo_migrator")
 	migrator, err := postgres.OpenMigratorStore(ctx, postgres.Options{DSN: migratorDSN, SkipMigrate: false, PartitionLookaheadMonths: -1})
 	if err != nil {
 		t.Fatalf("OpenMigratorStore: %v", err)
 	}
 	defer func() { _ = migrator.Close() }()
 
-	super := tp0051SuperConn(t, ctx, adminDSN, dbName)
-	tp0051Exec(t, ctx, super, fmt.Sprintf(`INSERT INTO organizations (id, slug, display_name, status, min_plugin_trust, require_four_eyes_approval, witness_org_digest, version, created_at_ms, updated_at_ms)
+	super := tp0076SuperConn(t, ctx, adminDSN, dbName)
+	tp0076Exec(t, ctx, super, fmt.Sprintf(`INSERT INTO organizations (id, slug, display_name, status, min_plugin_trust, require_four_eyes_approval, witness_org_digest, version, created_at_ms, updated_at_ms)
 		VALUES ('org_0076lc', 'tp0076lc', 'TP0076 LC', 'ACTIVE', 'ANY_APPROVED', false, '%s', 1, 1700000000000, 1700000000000)`, port.WitnessOrgDigest("org_0076lc")))
 
 	pm := migrator.Partitions()
@@ -150,7 +262,7 @@ func TestTP0076LivePartitionSealAndDrop(t *testing.T) {
 	jan15ms := jan2024.UnixMilli()
 	hash := func(s string) string { return fmt.Sprintf("%064x", s) }
 	for seq := int64(1); seq <= 2; seq++ {
-		tp0051Exec(t, ctx, super, fmt.Sprintf(`INSERT INTO audit_events (id, created_at_ms, org_id, chain_key, seq_no, actor_kind, actor_id, entry_point, event_type, target_type, target_id, metadata_json, prev_hash, entry_hash)
+		tp0076Exec(t, ctx, super, fmt.Sprintf(`INSERT INTO audit_events (id, created_at_ms, org_id, chain_key, seq_no, actor_kind, actor_id, entry_point, event_type, target_type, target_id, metadata_json, prev_hash, entry_hash)
 			VALUES ('aud_0076_%d', %d, 'org_0076lc', 'org_0076lc', %d, 'admin', 'usr_1', 'admin_api', 'test.event', 'org', 'org_0076lc', '{}'::jsonb, '%s', '%s')`,
 			seq, jan15ms+seq, seq, hash(fmt.Sprintf("prev%d", seq)), hash(fmt.Sprintf("entry%d", seq))))
 	}
