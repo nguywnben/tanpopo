@@ -133,6 +133,15 @@
         "internal/security/vault/ring.go",
         "internal/security/vault/ring_tpimp0076_test.go"
       ]
+    },
+    {
+      "unit_id": "TP-IMP-0076",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2abe7-7cb1-73b2-8a75-8c5aaa2cea1d",
+      "reason": "M4 wiring ruling (addendum to server.go sanction): one optional ServerConfig field WarehouseSamplingApply func(warehouse.SamplingConfig) + Server field/assignment in server.go; SetSamplingConfig on owned warehouse dispatcher; apply wiring in owned serve.go. Nil leaves boot env config unchanged; only validated configs reach the dispatcher. Tech Lead ruling 01a2abe7-7cb1-73b2-8a75-8c5aaa2cea1d on PAND-114 (SA M4 remediation).",
+      "paths": [
+        "internal/admin/http/server.go"
+      ]
     }
   ],
   "migration_refinements": [],
