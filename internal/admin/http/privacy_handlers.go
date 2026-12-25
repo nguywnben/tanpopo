@@ -432,7 +432,7 @@ func (s *Server) handleErasePrivacySubject(w http.ResponseWriter, r *http.Reques
 	if err != nil {
 		// All slices held: canonical 409 citing the blocking matter.
 		body["matter_id"] = result.AllDeferredMatterID
-		writeJSON(w, http.StatusConflict, body)
+		writeErrorEnvelope(w, r, http.StatusConflict, "legal_hold_scoped_retention_active", "legal_hold_error", "subject erasure deferred: record slices are preserved by an active dual-custody legal hold", false, body)
 		return
 	}
 	status := http.StatusOK

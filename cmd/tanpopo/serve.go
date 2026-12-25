@@ -1144,7 +1144,12 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 	if traceFanout == nil {
 		traceFanout = telemetry.NewLocalTraceFanout()
 	}
-	telemetryPipeline, err = telemetry.NewPipeline(buildTelemetryPipelineConfig(runtimeCfg, version, db, vaultStore, traceFanout))
+	telemetryCfg, cfgErr := buildTelemetryPipelineConfig(runtimeCfg, version, db, vaultStore, traceFanout)
+	if cfgErr != nil {
+		cleanup()
+		return nil, nil, nil, fmt.Errorf("initialize telemetry pipeline config: %w", cfgErr)
+	}
+	telemetryPipeline, err = telemetry.NewPipeline(telemetryCfg)
 	if err != nil {
 		cleanup()
 		return nil, nil, nil, fmt.Errorf("initialize telemetry pipeline: %w", err)
@@ -2109,7 +2114,7 @@ func resolveMetricsScrapeSource(flagToken, flagFile, envToken, envFile string) (
 	return strings.TrimSpace(envToken), ""
 }
 
-func buildTelemetryPipelineConfig(runtimeCfg serveRuntimeConfig, svcVersion string, db *sql.DB, vaultStore *vault.Store, traceFanout telemetry.TraceFanout) telemetry.PipelineConfig {
+func buildTelemetryPipelineConfig(runtimeCfg serveRuntimeConfig, svcVersion string, db *sql.DB, vaultStore *vault.Store, traceFanout telemetry.TraceFanout) (telemetry.PipelineConfig, error) {
 	metricsScrapeToken, _ := resolveMetricsScrapeSource(runtimeCfg.MetricsScrapeToken, runtimeCfg.MetricsScrapeTokenFile, os.Getenv("TANPOPO_METRICS_SCRAPE_TOKEN"), os.Getenv("TANPOPO_METRICS_SCRAPE_TOKEN_FILE"))
 	var logOut io.Writer = os.Stdout
 	switch strings.ToLower(strings.TrimSpace(os.Getenv("TANPOPO_LOG_OUT"))) {
@@ -2131,6 +2136,10 @@ func buildTelemetryPipelineConfig(runtimeCfg serveRuntimeConfig, svcVersion stri
 		if d, err := time.ParseDuration(rawInt); err == nil && d > 0 {
 			metricsInterval = d
 		}
+	}
+	capsuleHook, chErr := capsuleHookFromEnv(db)
+	if chErr != nil {
+		return telemetry.PipelineConfig{}, chErr
 	}
 	return telemetry.PipelineConfig{
 		ServiceName:                "tanpopo",
@@ -2155,7 +2164,53 @@ func buildTelemetryPipelineConfig(runtimeCfg serveRuntimeConfig, svcVersion stri
 		DB:                    db,
 		Vault:                 vaultStore,
 		LogOut:                logOut,
+		CapsuleHook:           capsuleHook,
+	}, nil
+}
+
+// capsuleHookFromEnv builds the TP-IMP-0078 HPKE flight-recorder hook
+// when all TANPOPO_CAPSULE_RECIPIENT_* values are set. Unset env
+// leaves capture disabled (BRULE-025); partial or invalid values
+// fail closed at startup. The recorder applies tokenize->scrub->HPKE
+// seal; subject pseudonyms are unknown at the pipeline layer, so
+// live capsules are subject-less and purge by TTL (<=72h) or shred.
+func capsuleHookFromEnv(db *sql.DB) (telemetry.CapsuleHookFunc, error) {
+	keyID := strings.TrimSpace(os.Getenv("TANPOPO_CAPSULE_RECIPIENT_KEY_ID"))
+	suite := strings.TrimSpace(os.Getenv("TANPOPO_CAPSULE_RECIPIENT_KEM_SUITE"))
+	pubB64 := strings.TrimSpace(os.Getenv("TANPOPO_CAPSULE_RECIPIENT_PUBLIC_KEY_B64"))
+	if keyID == "" && suite == "" && pubB64 == "" {
+		return nil, nil
 	}
+	if keyID == "" || suite == "" || pubB64 == "" {
+		return nil, fmt.Errorf("capsule recipient env incomplete: TANPOPO_CAPSULE_RECIPIENT_KEY_ID, _KEM_SUITE, and _PUBLIC_KEY_B64 must all be set")
+	}
+	if _, err := vault.ParseRecipientPublicKey(suite, pubB64); err != nil {
+		return nil, fmt.Errorf("capsule recipient env invalid: %w", err)
+	}
+	recipient := privacy.RecipientKey{KeyID: keyID, KEMSuite: suite, PubKeyB64: pubB64}
+	nowFn := func() int64 { return time.Now().UTC().UnixMilli() }
+	recorder := &privacy.CapsuleRecorder{
+		DB: db, Dialect: port.DetectDialect(context.Background(), db), NowMs: nowFn,
+		Tokenize: func(text string) string {
+			tok := guardrail.NewTokenizer(&guardrail.Scanner{})
+			defer tok.Close()
+			return tok.Tokenize(text)
+		},
+	}
+	return func(ctx context.Context, orgID, projectID, requestID string, scrubbed []byte, expiresAtMs int64) error {
+		ttlHours := int((expiresAtMs - nowFn() + int64(time.Hour/time.Millisecond) - 1) / int64(time.Hour/time.Millisecond))
+		if ttlHours < 1 {
+			ttlHours = 1
+		}
+		if ttlHours > privacy.MaxCapsuleTTLHours {
+			ttlHours = privacy.MaxCapsuleTTLHours
+		}
+		_, err := recorder.Capture(ctx, recipient, privacy.CaptureInput{
+			OrgID: orgID, ProjectID: projectID, RequestID: requestID,
+			Payload: scrubbed, TTLHours: ttlHours,
+		})
+		return err
+	}, nil
 }
 
 type statusResponseRecorder struct {

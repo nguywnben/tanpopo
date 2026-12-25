@@ -885,6 +885,22 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		{Method: http.MethodDelete, Path: "/admin/v1/guardrails/connectors/{connectorId}", Action: rbac.ActionPolicyInstanceWrite, Handler: s.handleDeleteGuardrailConnector},
 		{Method: http.MethodPost, Path: "/admin/v1/guardrails/connectors/{connectorId}/probe", Action: rbac.ActionPolicyInstanceWrite, Handler: s.handleProbeGuardrailConnector},
 		{Method: http.MethodGet, Path: "/admin/v1/security/incidents", Action: rbac.ActionOpsRead, Handler: s.handleListSecurityIncidents},
+		// Group P: TP-IMP-0078 cryptographic custody & privacy (FEAT-134/135/137).
+		{Method: http.MethodPost, Path: "/admin/v1/debug-capsules/recipient-key", Action: rbac.ActionPolicyInstanceWrite, Handler: s.handleRegisterCapsuleRecipientKey},
+		{Method: http.MethodPost, Path: "/admin/v1/debug-capsules", Action: rbac.ActionPolicyInstanceWrite, Handler: s.handleCaptureDebugCapsule},
+		{Method: http.MethodGet, Path: "/admin/v1/debug-capsules", Action: rbac.ActionOpsRead, Handler: s.handleListDebugCapsules},
+		{Method: http.MethodPost, Path: "/admin/v1/debug-capsules/{capsuleId}/export", Action: rbac.ActionOpsRead, Handler: s.handleExportDebugCapsule},
+		{Method: http.MethodDelete, Path: "/admin/v1/debug-capsules/{capsuleId}", Action: rbac.ActionPolicyInstanceWrite, Handler: s.handleShredDebugCapsule},
+		{Method: http.MethodPost, Path: "/admin/v1/privacy/subjects/{subjectRef}/erase", Action: rbac.ActionPolicyInstanceWrite, Handler: s.handleErasePrivacySubject},
+		{Method: http.MethodDelete, Path: "/admin/v1/privacy/subjects/{subjectRef}", Action: rbac.ActionPolicyInstanceWrite, Handler: s.handleErasePrivacySubject},
+		{Method: http.MethodPost, Path: "/admin/v1/legal-holds", Action: rbac.ActionPolicyInstanceWrite, Handler: s.handleCreateLegalHold},
+		{Method: http.MethodGet, Path: "/admin/v1/legal-holds", Action: rbac.ActionOpsRead, Handler: s.handleListLegalHolds},
+		{Method: http.MethodGet, Path: "/admin/v1/legal-holds/{matterId}", Action: rbac.ActionOpsRead, Handler: s.handleGetLegalHold},
+		{Method: http.MethodPost, Path: "/admin/v1/legal-holds/{matterId}/approve", Action: rbac.ActionPolicyInstanceWrite, Handler: s.handleApproveLegalHold},
+		{Method: http.MethodPatch, Path: "/admin/v1/legal-holds/{matterId}", Action: rbac.ActionPolicyInstanceWrite, Handler: s.handleRenewLegalHoldReview},
+		{Method: http.MethodPost, Path: "/admin/v1/legal-holds/{matterId}/release", Action: rbac.ActionPolicyInstanceWrite, Handler: s.handleInitiateLegalHoldRelease},
+		{Method: http.MethodPost, Path: "/admin/v1/legal-holds/{matterId}/release/approve", Action: rbac.ActionPolicyInstanceWrite, Handler: s.handleApproveLegalHoldRelease},
+		{Method: http.MethodPost, Path: "/admin/v1/legal-holds/{matterId}/archive", Action: rbac.ActionPolicyInstanceWrite, Handler: s.handleArchiveLegalHoldRecord},
 		// NOTE: POST /admin/v1/playground/dispatch is intentionally NOT
 		// a registered route (see buildHandler intercept comment).
 	}

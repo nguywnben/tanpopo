@@ -526,7 +526,13 @@ func TestOpenAPIRouteAndPayloadConformancePart2(t *testing.T) {
 	// templates/test/classification-validate, connectors
 	// GET/POST/PATCH/DELETE/probe, and security incidents
 	// (FEAT-054..057/136; wiring sanction requested on PAND-115).
-	const expectedRoutes = 234
+	// TP-IMP-0078 adds 15 DOM-23 operations (234 -> 249): debug
+	// capsules recipient-key/register/capture/list/export/shred,
+	// privacy subject erase (POST+DELETE), and legal holds
+	// create/list/get/approve/renew/release/release-approve/archive
+	// (FEAT-134/135/137; wiring sanction granted on PAND-116 ruling
+	// 01a2af85-b427-7a81-9673-7e44b3b42969).
+	const expectedRoutes = 249
 	if got := len(h.srv.Routes()); got != expectedRoutes {
 		t.Fatalf("expected %d registered Control Plane routes, got %d", expectedRoutes, got)
 	}
