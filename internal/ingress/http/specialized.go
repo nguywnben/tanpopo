@@ -258,6 +258,11 @@ func (s *Server) handleModerations(w http.ResponseWriter, r *http.Request) {
 // failover dispatch. Pre-admission evaluation carries the same pre-egress
 // secret-scan guardrail hooks as every other Data Plane endpoint.
 func (s *Server) executeSpecialized(w http.ResponseWriter, r *http.Request, routePath, capability, modelSlug string, stream bool, rawBody []byte, streamCtx context.Context, match snapshot.KeyMatchResult, meta ingressContext) {
+	// TP-IMP-0077 (QA F3): FIM/decisions/moderations inputs are
+	// free-text provider egress; guard before capability/admission.
+	if !s.enforceGuardrailAllStrings(w, r, meta.RequestID, match.Key, rawBody) {
+		return
+	}
 	if !s.specializedCapabilityPrecheck(w, meta.RequestID, match, modelSlug, capability) {
 		return
 	}
@@ -657,6 +662,7 @@ func (s *Server) executeStreamingSpecializedAttempt(
 		tel := s.telemetry
 		onChunkRelayed = func(relayDuration time.Duration) { tel.Metrics.RecordSSEChunkRelay(extTier, relayDuration) }
 	}
+	guardState := s.newStreamGuardState(streamCtx)
 	var firstTokenLatency time.Duration
 	pumpRes, pumpErr := sse.Pump(eCtx, sse.PumpConfig{
 		RequestID:           reqID,
@@ -668,6 +674,8 @@ func (s *Server) executeStreamingSpecializedAttempt(
 		HeartbeatInterval:   s.heartbeatInterval,
 		IdleChunkTimeout:    idleChunkTimeout,
 		RequireDoneSentinel: true,
+		TransformFrame:      guardState.transform,
+		FlushFrame:          guardState.flush,
 		ClientCtx:           clientCtx,
 		OnChunkRelayed:      onChunkRelayed,
 		OnStreamStarted: func() {

@@ -875,6 +875,16 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		{Method: http.MethodGet, Path: "/admin/v1/settings/telemetry-sampling", Action: rbac.ActionOpsRead, Handler: s.handleGetTelemetrySampling},
 		{Method: http.MethodPut, Path: "/admin/v1/settings/telemetry-sampling", Action: rbac.ActionRetentionWrite, Handler: s.handleUpdateTelemetrySampling},
 		{Method: http.MethodPost, Path: "/admin/v1/ops/cluster-nodes/{nodeId}/maintenance", Action: rbac.ActionOpsWrite, Handler: s.handleSetClusterNodeMaintenance},
+		// Group O: TP-IMP-0077 pre-egress guardrails (FEAT-054..057/136).
+		{Method: http.MethodGet, Path: "/admin/v1/guardrails/templates", Action: rbac.ActionOpsRead, Handler: s.handleListGuardrailTemplates},
+		{Method: http.MethodPost, Path: "/admin/v1/guardrails/test", Action: rbac.ActionOpsRead, Handler: s.handleGuardrailTest},
+		{Method: http.MethodPost, Path: "/admin/v1/guardrails/classification/validate", Action: rbac.ActionOpsRead, Handler: s.handleValidateGuardrailClassification},
+		{Method: http.MethodGet, Path: "/admin/v1/guardrails/connectors", Action: rbac.ActionOpsRead, Handler: s.handleListGuardrailConnectors},
+		{Method: http.MethodPost, Path: "/admin/v1/guardrails/connectors", Action: rbac.ActionPolicyInstanceWrite, Handler: s.handleCreateGuardrailConnector},
+		{Method: http.MethodPatch, Path: "/admin/v1/guardrails/connectors/{connectorId}", Action: rbac.ActionPolicyInstanceWrite, Handler: s.handleUpdateGuardrailConnector},
+		{Method: http.MethodDelete, Path: "/admin/v1/guardrails/connectors/{connectorId}", Action: rbac.ActionPolicyInstanceWrite, Handler: s.handleDeleteGuardrailConnector},
+		{Method: http.MethodPost, Path: "/admin/v1/guardrails/connectors/{connectorId}/probe", Action: rbac.ActionPolicyInstanceWrite, Handler: s.handleProbeGuardrailConnector},
+		{Method: http.MethodGet, Path: "/admin/v1/security/incidents", Action: rbac.ActionOpsRead, Handler: s.handleListSecurityIncidents},
 		// NOTE: POST /admin/v1/playground/dispatch is intentionally NOT
 		// a registered route (see buildHandler intercept comment).
 	}

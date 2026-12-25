@@ -2,17 +2,28 @@ import {useCallback, useEffect, useRef, useState} from 'react';
 import {CheckCircle2, ShieldAlert, ShieldCheck} from 'lucide-react';
 import {
   clearKillSwitch,
+  createGuardrailConnector,
   decideApproval,
+  deleteGuardrailConnector,
   getKillSwitchBlastRadius,
   listAuditEvents,
+  listGuardrailConnectors,
+  listGuardrailTemplates,
   listKillSwitches,
   listPendingApprovals,
+  listSecurityIncidents,
+  probeGuardrailConnector,
+  testGuardrail,
   triggerKillSwitch,
+  updateGuardrailConnector,
   verifyAuditHashChain,
+  type GuardrailConnector,
 } from '../../api/managementClient';
 import type {components} from '../../api/generated';
 import {useI18n} from '../../i18n/I18nProvider';
 import {useRouter} from '../../router/RouterContext';
+import {PermissionBoundary} from '../../ui/patterns';
+import {Switch} from '../../ui/primitives/canonical';
 import {DataTable} from '../../ui/primitives/DataTable';
 import {ConfirmDialog, Drawer} from '../../ui/primitives/Overlays';
 import {
@@ -42,11 +53,16 @@ const approvalRoles: Role[] = ['OPERATOR', 'ORG_OWNER', 'TEAM_ADMIN', 'SECURITY_
 export function SecurityPage({pathname, roles}: {pathname: string; roles: Role[]}) {
   const {navigate} = useRouter();
   const {t, formatNumber, formatDateTime, formatTime} = useI18n();
-  const activeTab = pathname.startsWith('/security/audit-log')
-    ? 'audit'
-    : pathname.startsWith('/security/kill-switches')
-      ? 'kill-switches'
-      : 'approvals';
+  // TP-IMP-0077: guardrails has no dedicated shell route alias yet, so
+  // the tab is client-state selected over the audit-log alias.
+  const [tabOverride, setTabOverride] = useState<string | null>(null);
+  const activeTab =
+    tabOverride ??
+    (pathname.startsWith('/security/audit-log')
+      ? 'audit'
+      : pathname.startsWith('/security/kill-switches')
+        ? 'kill-switches'
+        : 'approvals');
 
   const [approvals, setApprovals] = useState<Approval[]>([]);
   const [killSwitches, setKillSwitches] = useState<KillSwitch[]>([]);
@@ -74,6 +90,20 @@ export function SecurityPage({pathname, roles}: {pathname: string; roles: Role[]
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const genRef = useRef(0);
+
+  // TP-IMP-0077 guardrails tab state (FEAT-054..057/136).
+  const [guardrailTemplates, setGuardrailTemplates] = useState<{id: string; class: string; categories: string[]}[]>([]);
+  const [guardrailConnectors, setGuardrailConnectors] = useState<GuardrailConnector[]>([]);
+  const [guardrailIncidents, setGuardrailIncidents] = useState<{id: string; actor_id: string; event_type: string; code: string; created_at_ms: number}[]>([]);
+  const [guardrailDenied, setGuardrailDenied] = useState(false);
+  const [guardrailError, setGuardrailError] = useState('');
+  const [guardrailLoading, setGuardrailLoading] = useState(false);
+  const [testText, setTestText] = useState('');
+  const [testStage, setTestStage] = useState('');
+  const [testTokenize, setTestTokenize] = useState(false);
+  const [testBusy, setTestBusy] = useState(false);
+  const [testResult, setTestResult] = useState<{blocked: boolean; code?: string; tokenized_text?: string; findings: {category: string; class: string; byte_start: number; byte_end: number; digest_sha256: string}[]} | null>(null);
+  const [connectorBusyId, setConnectorBusyId] = useState('');
 
   const authorized = roles.some(r => securityRoles.includes(r));
   const canReviewApprovals = roles.some(r => approvalRoles.includes(r));
@@ -125,6 +155,102 @@ export function SecurityPage({pathname, roles}: {pathname: string; roles: Role[]
   }, [authorized, activeTab, actionFilter, canReviewApprovals, t]);
 
   useEffect(() => { void refresh(); }, [refresh]);
+
+  const loadGuardrails = useCallback(async () => {
+    setGuardrailLoading(true);
+    setGuardrailError('');
+    setGuardrailDenied(false);
+    try {
+      const [tpl, conns, incs] = await Promise.all([
+        listGuardrailTemplates(),
+        listGuardrailConnectors(),
+        listSecurityIncidents(),
+      ]);
+      setGuardrailTemplates((tpl.templates ?? []) as typeof guardrailTemplates);
+      setGuardrailConnectors((conns.connectors ?? []) as GuardrailConnector[]);
+      setGuardrailIncidents((incs.incidents ?? []) as typeof guardrailIncidents);
+    } catch (cause) {
+      if (isForbiddenError(cause)) setGuardrailDenied(true);
+      else setGuardrailError(errText(cause, t));
+    } finally {
+      setGuardrailLoading(false);
+    }
+  }, [t]);
+
+  useEffect(() => {
+    if (activeTab === 'guardrails' && authorized) void loadGuardrails();
+  }, [activeTab, authorized, loadGuardrails]);
+
+  async function handleGuardrailTestRun() {
+    setTestBusy(true);
+    setGuardrailError('');
+    try {
+      const res = await testGuardrail({text: testText, stage: testStage as '' | 'mcp_tool_result', tokenize: testTokenize});
+      setTestResult(res as typeof testResult);
+    } catch (cause) {
+      if (isForbiddenError(cause)) setGuardrailDenied(true);
+      else setGuardrailError(errText(cause, t));
+    } finally {
+      setTestBusy(false);
+    }
+  }
+
+  async function handleConnectorToggle(conn: GuardrailConnector, enabled: boolean) {
+    setConnectorBusyId(conn.id);
+    setGuardrailError('');
+    try {
+      await updateGuardrailConnector(conn.id, {...conn, enabled});
+      setGuardrailConnectors(rows => rows.map(r => (r.id === conn.id ? {...r, enabled} : r)));
+    } catch (cause) {
+      if (isForbiddenError(cause)) setGuardrailDenied(true);
+      else setGuardrailError(errText(cause, t));
+    } finally {
+      setConnectorBusyId('');
+    }
+  }
+
+  async function handleConnectorProbe(conn: GuardrailConnector) {
+    setConnectorBusyId(conn.id);
+    setGuardrailError('');
+    try {
+      const res = await probeGuardrailConnector(conn.id);
+      setNotice(`${conn.id}: ${res.reachable ? t('security.guardrails.reachable') : t('security.guardrails.unreachable')}`);
+    } catch (cause) {
+      if (isForbiddenError(cause)) setGuardrailDenied(true);
+      else setGuardrailError(errText(cause, t));
+    } finally {
+      setConnectorBusyId('');
+    }
+  }
+
+  async function handleConnectorAdd() {
+    const id = `sidecar-${Date.now()}`;
+    setConnectorBusyId(id);
+    setGuardrailError('');
+    try {
+      await createGuardrailConnector({id, kind: 'ONNX_GLINER_SIDECAR', license_allows_use: true, enabled: true, multi_region: false, baa_covered: false, upstream_zdr_verified: false});
+      await loadGuardrails();
+    } catch (cause) {
+      if (isForbiddenError(cause)) setGuardrailDenied(true);
+      else setGuardrailError(errText(cause, t));
+    } finally {
+      setConnectorBusyId('');
+    }
+  }
+
+  async function handleConnectorDelete(conn: GuardrailConnector) {
+    setConnectorBusyId(conn.id);
+    setGuardrailError('');
+    try {
+      await deleteGuardrailConnector(conn.id);
+      setGuardrailConnectors(rows => rows.filter(r => r.id !== conn.id));
+    } catch (cause) {
+      if (isForbiddenError(cause)) setGuardrailDenied(true);
+      else setGuardrailError(errText(cause, t));
+    } finally {
+      setConnectorBusyId('');
+    }
+  }
 
   async function loadMoreAudit() {
     if (!nextAuditCursor || loadingMore) return;
@@ -261,14 +387,21 @@ export function SecurityPage({pathname, roles}: {pathname: string; roles: Role[]
         label={t('security.tabsLabel')}
         activeId={activeTab}
         onSelect={id => {
-          if (id === 'kill-switches') navigate('/security/kill-switches');
-          else if (id === 'audit') navigate('/security/audit-log');
-          else navigate('/security/approvals');
+          if (id === 'guardrails') {
+            setTabOverride('guardrails');
+            navigate('/security/audit-log');
+          } else {
+            setTabOverride(null);
+            if (id === 'kill-switches') navigate('/security/kill-switches');
+            else if (id === 'audit') navigate('/security/audit-log');
+            else navigate('/security/approvals');
+          }
         }}
         items={[
           {id: 'approvals', label: t('security.tabApprovals'), count: approvals.length},
           {id: 'kill-switches', label: t('security.tabKillSwitches'), count: killSwitches.length},
           {id: 'audit', label: t('security.tabAudit')},
+          {id: 'guardrails', label: t('security.tabGuardrails'), count: guardrailIncidents.length || undefined},
         ]}
       />
 
@@ -437,6 +570,126 @@ export function SecurityPage({pathname, roles}: {pathname: string; roles: Role[]
             </div>
           ) : null}
         </section>
+      ) : null}
+
+      {activeTab === 'guardrails' ? (
+        <PermissionBoundary hasPermission={!guardrailDenied}>
+          <div className="tp-stack">
+            {guardrailError ? <Banner tone="danger">{guardrailError}</Banner> : null}
+            <section className="tp-section">
+              <SectionHeader title={t('security.guardrails.templatesTitle')} count={guardrailTemplates.length} />
+              <DataTable
+                ariaLabel={t('security.guardrails.templatesTitle')}
+                loading={guardrailLoading}
+                rows={guardrailTemplates}
+                rowKey={row => row.id}
+                emptyTitle={t('security.guardrails.templatesEmpty')}
+                columns={[
+                  {id: 'id', header: t('security.guardrails.colPreset'), primary: true, width: '22%', render: row => <span className="mono">{row.id}</span>},
+                  {id: 'class', header: t('security.guardrails.colClass'), width: '28%', render: row => <span className="mono">{row.class}</span>},
+                  {id: 'categories', header: t('security.guardrails.colCategories'), width: '50%', render: row => <span>{row.categories.join(', ')}</span>},
+                ]}
+              />
+            </section>
+
+            <section className="tp-section">
+              <SectionHeader title={t('security.guardrails.testerTitle')} />
+              <p className="tp-muted">{t('security.guardrails.testerDesc')}</p>
+              <Banner tone="warn">{t('security.guardrails.tokenizeDisclosure')}</Banner>
+              <div className="tp-toolbar">
+                <div className="tp-toolbar-field tp-toolbar-field-wide">
+                  <TextField label={t('security.guardrails.testText')} value={testText} onChange={e => setTestText(e.target.value)} />
+                </div>
+                <div className="tp-toolbar-field">
+                  <SelectField
+                    label={t('security.guardrails.testStage')}
+                    value={testStage}
+                    onChange={setTestStage}
+                    options={[
+                      {value: '', label: t('security.guardrails.stageInput')},
+                      {value: 'mcp_tool_result', label: t('security.guardrails.stageToolResult')},
+                    ]}
+                  />
+                </div>
+                <Switch label={t('security.guardrails.testTokenize')} checked={testTokenize} onChange={setTestTokenize} disabled={testBusy} />
+                <Button variant="secondary" size="sm" loading={testBusy} disabled={!testText} onClick={() => void handleGuardrailTestRun()}>
+                  {t('security.guardrails.runTest')}
+                </Button>
+              </div>
+              {testResult ? (
+                <>
+                  {testResult.blocked ? (
+                    <Banner tone="danger">{`${t('security.guardrails.blocked')}: ${testResult.code ?? ''}`}</Banner>
+                  ) : (
+                    <Banner tone="ok">{t('security.guardrails.allowed')}</Banner>
+                  )}
+                  {testResult.tokenized_text ? (
+                    <CodeBlock title={t('security.guardrails.tokenizedText')} code={testResult.tokenized_text} />
+                  ) : null}
+                  <DataTable
+                    ariaLabel={t('security.guardrails.findings')}
+                    rows={testResult.findings}
+                    rowKey={row => `${row.category}-${row.byte_start}-${row.digest_sha256}`}
+                    emptyTitle={t('security.guardrails.noFindings')}
+                    columns={[
+                      {id: 'category', header: t('security.guardrails.colCategory'), primary: true, width: '30%', render: row => <span className="mono">{row.category}</span>},
+                      {id: 'class', header: t('security.guardrails.colClass'), width: '24%', render: row => <span className="mono">{row.class}</span>},
+                      {id: 'span', header: t('security.guardrails.colSpan'), width: '16%', render: row => <span className="mono">{row.byte_start}–{row.byte_end}</span>},
+                      {id: 'digest', header: t('security.guardrails.colDigest'), width: '30%', render: row => <span className="mono">{row.digest_sha256.slice(0, 16)}…</span>},
+                    ]}
+                  />
+                </>
+              ) : null}
+            </section>
+
+            <section className="tp-section">
+              <SectionHeader title={t('security.guardrails.connectorsTitle')} count={guardrailConnectors.length} />
+              <div className="tp-toolbar">
+                <Button variant="secondary" size="sm" loading={connectorBusyId.startsWith('sidecar-')} onClick={() => void handleConnectorAdd()}>
+                  {t('security.guardrails.addSidecar')}
+                </Button>
+              </div>
+              <DataTable
+                ariaLabel={t('security.guardrails.connectorsTitle')}
+                loading={guardrailLoading}
+                rows={guardrailConnectors}
+                rowKey={row => row.id}
+                emptyTitle={t('security.guardrails.connectorsEmpty')}
+                columns={[
+                  {id: 'id', header: t('security.guardrails.colConnector'), primary: true, width: '24%', render: row => <span className="mono">{row.id}</span>},
+                  {id: 'kind', header: t('security.guardrails.colKind'), width: '22%', render: row => <span className="mono">{row.kind}</span>},
+                  {id: 'enabled', header: t('security.guardrails.colEnabled'), width: '14%', render: row => (
+                    <Switch label={row.id} checked={row.enabled} onChange={next => void handleConnectorToggle(row, next)} disabled={connectorBusyId === row.id} />
+                  )},
+                  {id: 'actions', header: t('common.actions'), width: '40%', render: row => (
+                    <span className="tp-row">
+                      <Button variant="secondary" size="sm" loading={connectorBusyId === row.id} onClick={() => void handleConnectorProbe(row)}>{t('security.guardrails.probe')}</Button>
+                      <Button variant="danger" size="sm" disabled={connectorBusyId === row.id} onClick={() => void handleConnectorDelete(row)}>{t('common.delete')}</Button>
+                    </span>
+                  )},
+                ]}
+              />
+            </section>
+
+            <section className="tp-section">
+              <SectionHeader title={t('security.guardrails.incidentsTitle')} count={guardrailIncidents.length} />
+              <DataTable
+                ariaLabel={t('security.guardrails.incidentsTitle')}
+                loading={guardrailLoading}
+                rows={guardrailIncidents}
+                rowKey={row => row.id}
+                emptyTitle={t('security.guardrails.incidentsEmpty')}
+                emptyDescription={t('security.guardrails.incidentsDesc')}
+                columns={[
+                  {id: 'code', header: t('security.guardrails.colCode'), primary: true, width: '30%', render: row => <span className="mono">{row.code}</span>},
+                  {id: 'event', header: t('security.guardrails.colEvent'), width: '26%', render: row => <span className="mono">{row.event_type}</span>},
+                  {id: 'actor', header: t('security.guardrails.colActor'), width: '22%', render: row => <span className="mono">{row.actor_id}</span>},
+                  {id: 'time', header: t('security.guardrails.colTime'), width: '22%', render: row => <span>{formatDateTime(row.created_at_ms)}</span>},
+                ]}
+              />
+            </section>
+          </div>
+        </PermissionBoundary>
       ) : null}
 
       <Drawer

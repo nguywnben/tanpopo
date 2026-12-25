@@ -42,6 +42,7 @@ import (
 	"github.com/nguywnben/tanpopo/internal/extension/sidecar"
 	"github.com/nguywnben/tanpopo/internal/extension/testharness"
 	"github.com/nguywnben/tanpopo/internal/finops/ledger"
+	"github.com/nguywnben/tanpopo/internal/guardrail"
 	"github.com/nguywnben/tanpopo/internal/iam/auth"
 	"github.com/nguywnben/tanpopo/internal/iam/bootstrap"
 	"github.com/nguywnben/tanpopo/internal/iam/rbac"
@@ -1287,6 +1288,24 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 			cleanup()
 			return nil, nil, nil, fmt.Errorf("initialize conversation store: %w", cerr)
 		}
+		// TP-IMP-0077 (Tech Lead ruling 01a2ad85 item 3, bounded to
+		// this existing construction site): provision SSRF-guarded
+		// detector clients for enabled HTTP guardrail connectors
+		// from stored endpoint config. Unprovisionable connectors
+		// remain fail-closed at the ingress pipeline.
+		guardrail.DefaultRegistry.ProvisionHTTPConnectors(func(cfg guardrail.ConnectorConfig) (guardrail.HTTPDoer, error) {
+			endpoint, perr := url.Parse(cfg.Endpoint)
+			if perr != nil || endpoint.Host == "" {
+				return nil, fmt.Errorf("guardrail connector %s: invalid endpoint", cfg.ID)
+			}
+			return egress.NewGuardedHTTPClient(egress.ClientConfig{
+				Policy:                   egress.Policy{AllowedHosts: []string{endpoint.Hostname()}, RequireTLS: endpoint.Scheme == "https"},
+				Timeout:                  20 * time.Second,
+				MaxRedirects:             -1,
+				DenyCrossOriginRedirects: true,
+				Resolver:                 egress.NewStdHostResolver(),
+			})
+		})
 		dataServer, err = ingresshttp.NewServer(ingresshttp.ServerConfig{
 			Snapshots: snaps, Broker: blindBroker, KillSwitch: killSwitch, PluginsDir: pluginsDir, Audit: auditLog, IdempotencyDB: db, ConversationStore: conversationStore,
 			PolicyEvaluator: ingressPolicyEval, WSTVerifier: wstVerifier,

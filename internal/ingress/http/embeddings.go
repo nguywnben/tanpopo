@@ -105,6 +105,10 @@ func (s *Server) handleEmbeddings(w http.ResponseWriter, r *http.Request) {
 		writeCanonicalError(w, meta.RequestID, http.StatusBadRequest, "invalid_request_error", "invalid_request_error", "Streaming is not supported on /v1/embeddings.", false)
 		return
 	}
+	// TP-IMP-0077 (QA F3): embeddings input is free-text provider egress.
+	if !s.enforceGuardrailAllStrings(w, r, meta.RequestID, match.Key, rawBody) {
+		return
+	}
 	modelSlug := strings.TrimSpace(reqEnvelope.Model)
 	if modelSlug == "" || !validateEmbeddingInput(reqEnvelope.Input) {
 		writeCanonicalError(w, meta.RequestID, http.StatusBadRequest, "invalid_request_error", "invalid_request_error", "Both 'model' and valid non-empty 'input' (string, string array, or token array) are required.", false)

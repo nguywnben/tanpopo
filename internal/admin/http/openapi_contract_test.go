@@ -522,7 +522,11 @@ func TestOpenAPIRouteAndPayloadConformancePart2(t *testing.T) {
 	// retention run, telemetry-exporters GET/PUT/DELETE/test, and
 	// telemetry-sampling GET/PUT (FEAT-050/051/052; wiring sanction
 	// requested on PAND-114).
-	const expectedRoutes = 225
+	// TP-IMP-0077 adds 9 DOM-09 operations (225 -> 234): guardrail
+	// templates/test/classification-validate, connectors
+	// GET/POST/PATCH/DELETE/probe, and security incidents
+	// (FEAT-054..057/136; wiring sanction requested on PAND-115).
+	const expectedRoutes = 234
 	if got := len(h.srv.Routes()); got != expectedRoutes {
 		t.Fatalf("expected %d registered Control Plane routes, got %d", expectedRoutes, got)
 	}

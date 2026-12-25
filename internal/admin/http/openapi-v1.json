@@ -26,6 +26,14 @@
           "type": "string"
         }
       },
+      "ConnectorIdPathParam": {
+        "in": "path",
+        "name": "connectorId",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
       "CsrfTokenHeader": {
         "description": "Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03).",
         "in": "header",
@@ -2842,6 +2850,73 @@
         },
         "required": [
           "status"
+        ],
+        "type": "object"
+      },
+      "GuardrailConnectorView": {
+        "properties": {
+          "baa_covered": {
+            "default": false,
+            "type": "boolean"
+          },
+          "barred_jurisdictions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "endpoint": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "ONNX_GLINER_SIDECAR",
+              "NEMO_SIDECAR",
+              "BEDROCK",
+              "AZURE_AI_SHIELD",
+              "MODEL_ARMOR",
+              "LAKERA"
+            ],
+            "type": "string"
+          },
+          "license_allows_use": {
+            "type": "boolean"
+          },
+          "model": {
+            "type": "string"
+          },
+          "multi_region": {
+            "default": false,
+            "type": "boolean"
+          },
+          "references": {
+            "type": "integer"
+          },
+          "region": {
+            "type": "string"
+          },
+          "restricted_jurisdictions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "upstream_zdr_verified": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "license_allows_use",
+          "enabled"
         ],
         "type": "object"
       },
@@ -11613,6 +11688,530 @@
         ]
       }
     },
+    "/admin/v1/guardrails/classification/validate": {
+      "post": {
+        "operationId": "validateGuardrailClassification",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CsrfTokenHeader"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "allow_vendor_hosted_mcp_domains": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "allowlist_exemption": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "block_unmanaged_remote_mcp": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "class": {
+                    "enum": [
+                      "CONFIDENTIALITY_BLOCKING",
+                      "SECRET_LEAK_PREVENTION",
+                      "PII_REDACTION",
+                      "CONTENT_MODERATION"
+                    ],
+                    "type": "string"
+                  },
+                  "mode": {
+                    "enum": [
+                      "FAIL_CLOSED",
+                      "SPECULATIVE_PARALLEL",
+                      "FAIL_OPEN"
+                    ],
+                    "type": "string"
+                  },
+                  "require_hipaa_baa": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "require_upstream_zdr": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "tokenization": {
+                    "enum": [
+                      "BLOCK",
+                      "REVERSIBLE_TOKENIZE_RAM",
+                      "REDACT"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "class",
+                  "mode"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "valid": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "valid"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Posture valid"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "confidentiality_rail_must_complete_pre_egress / compliance_conflict"
+          }
+        },
+        "summary": "Stateless classification posture validation; confidentiality rails must be FAIL_CLOSED sequential (422 confidentiality_rail_must_complete_pre_egress), vendor-hosted MCP conflicts with BAA/ZDR (422 compliance_conflict) (FEAT-054/057)",
+        "tags": [
+          "DevToolsAndOps"
+        ]
+      }
+    },
+    "/admin/v1/guardrails/connectors": {
+      "get": {
+        "operationId": "listGuardrailConnectors",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "connectors": {
+                      "items": {
+                        "$ref": "#/components/schemas/GuardrailConnectorView"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "connectors"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Guardrail connectors"
+          }
+        },
+        "summary": "List external/sidecar neural guardrail connectors (FEAT-056)",
+        "tags": [
+          "DevToolsAndOps"
+        ]
+      },
+      "post": {
+        "operationId": "createGuardrailConnector",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CsrfTokenHeader"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GuardrailConnectorView"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuardrailConnectorView"
+                }
+              }
+            },
+            "description": "Guardrail connector created"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "resource_already_exists"
+          }
+        },
+        "summary": "Create a guardrail connector declaration (FEAT-056)",
+        "tags": [
+          "DevToolsAndOps"
+        ]
+      }
+    },
+    "/admin/v1/guardrails/connectors/{connectorId}": {
+      "delete": {
+        "operationId": "deleteGuardrailConnector",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CsrfTokenHeader"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Guardrail connector deleted"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "resource_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "resource_in_use"
+          }
+        },
+        "summary": "Delete a guardrail connector; live references block deletion (409 resource_in_use) (FEAT-056)",
+        "tags": [
+          "DevToolsAndOps"
+        ]
+      },
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/ConnectorIdPathParam"
+        }
+      ],
+      "patch": {
+        "operationId": "updateGuardrailConnector",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CsrfTokenHeader"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GuardrailConnectorView"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuardrailConnectorView"
+                }
+              }
+            },
+            "description": "Guardrail connector updated"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "resource_not_found"
+          }
+        },
+        "summary": "Update a guardrail connector declaration (FEAT-056)",
+        "tags": [
+          "DevToolsAndOps"
+        ]
+      }
+    },
+    "/admin/v1/guardrails/connectors/{connectorId}/probe": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/ConnectorIdPathParam"
+        }
+      ],
+      "post": {
+        "operationId": "probeGuardrailConnector",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CsrfTokenHeader"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "detail": {
+                      "type": "string"
+                    },
+                    "endpoint": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string"
+                    },
+                    "reachable": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "kind",
+                    "reachable"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Probe verdict"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "resource_not_found"
+          }
+        },
+        "summary": "Blind SSRF-guarded probe of a guardrail connector; sidecars report offline-reachable with no egress (FEAT-056)",
+        "tags": [
+          "DevToolsAndOps"
+        ]
+      }
+    },
+    "/admin/v1/guardrails/templates": {
+      "get": {
+        "operationId": "listGuardrailTemplates",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "templates": {
+                      "items": {
+                        "properties": {
+                          "categories": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "class": {
+                            "type": "string"
+                          },
+                          "default_mode": {
+                            "type": "string"
+                          },
+                          "id": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "class",
+                          "categories"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "templates"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Guardrail templates"
+          }
+        },
+        "summary": "List built-in deterministic guardrail presets (secrets, PII, GlassWorm) (FEAT-055)",
+        "tags": [
+          "DevToolsAndOps"
+        ]
+      }
+    },
+    "/admin/v1/guardrails/test": {
+      "post": {
+        "operationId": "testGuardrail",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CsrfTokenHeader"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "custom_rules": {
+                    "items": {
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "pattern": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "pattern"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "stage": {
+                    "enum": [
+                      "",
+                      "input",
+                      "mcp_tool_result"
+                    ],
+                    "type": "string"
+                  },
+                  "text": {
+                    "type": "string"
+                  },
+                  "tokenize": {
+                    "default": false,
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "text"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "blocked": {
+                      "type": "boolean"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "dlp_code": {
+                      "type": "string"
+                    },
+                    "findings": {
+                      "items": {
+                        "properties": {
+                          "byte_end": {
+                            "type": "integer"
+                          },
+                          "byte_start": {
+                            "type": "integer"
+                          },
+                          "category": {
+                            "type": "string"
+                          },
+                          "class": {
+                            "type": "string"
+                          },
+                          "digest_sha256": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "category",
+                          "class",
+                          "byte_start",
+                          "byte_end",
+                          "digest_sha256"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "stage": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "tokenized_text": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "blocked",
+                    "findings"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Dry-run verdict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "invalid_or_oversized_re2_pattern"
+          }
+        },
+        "summary": "Zero-persistence dry-run guardrail scan; findings are redacted (digests only, never matched plaintext) (FEAT-054/055/057)",
+        "tags": [
+          "DevToolsAndOps"
+        ]
+      }
+    },
     "/admin/v1/identity-providers": {
       "get": {
         "operationId": "listIdentityProviders",
@@ -17134,6 +17733,66 @@
         "summary": "In-place vault rotation with optional pre-commit bound-connection verification (FEAT-015, LC-09)",
         "tags": [
           "SecretsAndConnections"
+        ]
+      }
+    },
+    "/admin/v1/security/incidents": {
+      "get": {
+        "operationId": "listSecurityIncidents",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "incidents": {
+                      "items": {
+                        "properties": {
+                          "actor_id": {
+                            "type": "string"
+                          },
+                          "code": {
+                            "type": "string"
+                          },
+                          "created_at_ms": {
+                            "format": "int64",
+                            "type": "integer"
+                          },
+                          "event_type": {
+                            "type": "string"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "org_id": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "actor_id",
+                          "event_type",
+                          "code",
+                          "created_at_ms"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "incidents"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Security incidents"
+          }
+        },
+        "summary": "List redacted guardrail security incidents (digests/categories only, never payloads) (FEAT-054)",
+        "tags": [
+          "DevToolsAndOps"
         ]
       }
     },

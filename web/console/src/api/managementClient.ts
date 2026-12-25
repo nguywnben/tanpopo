@@ -609,3 +609,102 @@ export async function updateTelemetrySampling(
   if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
   return result.data;
 }
+
+// TP-IMP-0077 pre-egress guardrails (FEAT-054..057/136).
+export type GuardrailConnectorKind =
+  | 'ONNX_GLINER_SIDECAR'
+  | 'NEMO_SIDECAR'
+  | 'BEDROCK'
+  | 'AZURE_AI_SHIELD'
+  | 'MODEL_ARMOR'
+  | 'LAKERA';
+
+export type GuardrailConnector = {
+  id: string;
+  kind: GuardrailConnectorKind;
+  model?: string;
+  endpoint?: string;
+  region?: string;
+  multi_region: boolean;
+  baa_covered: boolean;
+  upstream_zdr_verified: boolean;
+  restricted_jurisdictions?: string[];
+  barred_jurisdictions?: string[];
+  license_allows_use: boolean;
+  enabled: boolean;
+  references?: number;
+};
+
+export async function listGuardrailTemplates() {
+  const result = await api.GET('/admin/v1/guardrails/templates');
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function testGuardrail(body: {
+  text: string;
+  stage?: '' | 'input' | 'mcp_tool_result';
+  tokenize?: boolean;
+  custom_rules?: {name: string; pattern: string}[];
+}) {
+  const result = await api.POST('/admin/v1/guardrails/test', {body});
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function validateGuardrailClassification(body: {
+  class: 'CONFIDENTIALITY_BLOCKING' | 'SECRET_LEAK_PREVENTION' | 'PII_REDACTION' | 'CONTENT_MODERATION';
+  mode: 'FAIL_CLOSED' | 'SPECULATIVE_PARALLEL' | 'FAIL_OPEN';
+  tokenization?: 'BLOCK' | 'REVERSIBLE_TOKENIZE_RAM' | 'REDACT';
+  allow_vendor_hosted_mcp_domains?: boolean;
+  require_hipaa_baa?: boolean;
+  require_upstream_zdr?: boolean;
+  block_unmanaged_remote_mcp?: boolean;
+}) {
+  const result = await api.POST('/admin/v1/guardrails/classification/validate', {body});
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function listGuardrailConnectors() {
+  const result = await api.GET('/admin/v1/guardrails/connectors');
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function createGuardrailConnector(body: GuardrailConnector) {
+  const result = await api.POST('/admin/v1/guardrails/connectors', {body});
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function updateGuardrailConnector(connectorId: string, body: GuardrailConnector) {
+  const result = await api.PATCH('/admin/v1/guardrails/connectors/{connectorId}', {
+    params: {path: {connectorId}},
+    body,
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function deleteGuardrailConnector(connectorId: string) {
+  const result = await api.DELETE('/admin/v1/guardrails/connectors/{connectorId}', {
+    params: {path: {connectorId}},
+  });
+  if (!result.response.ok) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function probeGuardrailConnector(connectorId: string) {
+  const result = await api.POST('/admin/v1/guardrails/connectors/{connectorId}/probe', {
+    params: {path: {connectorId}},
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function listSecurityIncidents() {
+  const result = await api.GET('/admin/v1/security/incidents');
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}

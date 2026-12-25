@@ -5,11 +5,17 @@ package http
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"fmt"
+	"io"
 	"net/http"
 	"strings"
 
+	"github.com/nguywnben/tanpopo/internal/guardrail"
 	"github.com/nguywnben/tanpopo/internal/ingress/native"
+	"github.com/nguywnben/tanpopo/internal/pkg/idgen"
+	storageport "github.com/nguywnben/tanpopo/internal/storage/port"
 )
 
 // FEAT-002 (TP-IMP-0066): top-level native vendor SDK endpoints.
@@ -122,8 +128,155 @@ func (s *Server) delegateTopLevel(w http.ResponseWriter, r *http.Request, vendor
 	r2.URL = &u
 	r2.RequestURI = u.RequestURI()
 	dw := newVendorDelayedWriter(w)
-	s.nativeHandler.ServeHTTP(dw, r2)
+	s.serveNativeGuarded(dw, r2)
 	dw.finish(vendor, meta.RequestID)
+}
+
+// serveNativeGuarded is the TP-IMP-0077 pre-egress guardrail wrapper
+// around the native passthrough handler (AC-054-01 /v1/*, /mcp, /a2a
+// surfaces and AC-054-04 uninspectable passthrough). Requests without
+// a body pass through untouched. Body-bearing requests are buffered
+// under the data-plane body bound, scanned in-boundary (deterministic
+// secret/PII/GlassWorm + TOOL_OUTPUT_ONLY shield + default-deny hosted
+// remote-MCP), and only then handed to the native handler with the
+// body restored byte-identical. Oversized or non-JSON bodies are
+// uninspectable and fail closed (422 dlp_pre_egress_blocked, 0 egress).
+// The wrapper runs pre-auth (the Virtual Key resolves inside the
+// native handler), so hosted-MCP allowlisting is not available here:
+// any hosted MCP server_url is denied by default at this boundary.
+func (s *Server) serveNativeGuarded(w http.ResponseWriter, r *http.Request) {
+	if s.nativeHandler == nil {
+		s.handleNotFound(w, r)
+		return
+	}
+	if r.Body == nil || r.ContentLength == 0 {
+		s.nativeHandler.ServeHTTP(w, r)
+		return
+	}
+	meta := ingressFromContext(r.Context())
+	limit := s.maxReqBodyBytes
+	if limit <= 0 {
+		limit = 32 << 20
+	}
+	raw, err := io.ReadAll(io.LimitReader(r.Body, limit+1))
+	if err != nil || int64(len(raw)) > limit {
+		uninspectable := &guardrail.BlockError{Code: guardrail.DLPCode, Status: http.StatusUnprocessableEntity}
+		s.recordNativeGuardrailDenial(r.Context(), meta.RequestID, uninspectable)
+		writeCanonicalError(w, meta.RequestID, http.StatusUnprocessableEntity, guardrail.DLPCode, "invalid_request_error", "Native passthrough request body is uninspectable by the pre-egress guardrail.", false)
+		return
+	}
+	defer clear(raw)
+	if block := s.checkNativeGuardrail(raw); block != nil {
+		s.recordNativeGuardrailDenial(r.Context(), meta.RequestID, block)
+		writeCanonicalError(w, meta.RequestID, block.Status, block.Code, "invalid_request_error", "Request blocked by pre-egress guardrail policy.", false)
+		return
+	}
+	r.Body = io.NopCloser(bytes.NewReader(raw))
+	r.ContentLength = int64(len(raw))
+	s.nativeHandler.ServeHTTP(w, r)
+}
+
+// recordNativeGuardrailDenial audits a native-wrapper block (QA F8).
+// The wrapper runs pre-auth, so the event is system-actor redacted
+// metadata only (code + category digests, never payloads).
+func (s *Server) recordNativeGuardrailDenial(ctx context.Context, reqID string, block *guardrail.BlockError) {
+	if s == nil || s.audit == nil || block == nil {
+		return
+	}
+	cats := make([]string, 0, len(block.Findings))
+	for _, f := range block.Findings {
+		cats = append(cats, fmt.Sprintf("%s:%s", f.Category, f.DigestSHA256))
+	}
+	_ = s.audit.Append(ctx, storageport.AuditEvent{
+		ID: idgen.MustNew(idgen.PrefixAudit), CreatedAtMs: s.nowMs(),
+		ActorKind: "system", ActorID: "native-passthrough", EntryPoint: storageport.AuditEntryPointDataPlaneGuard,
+		EventType: guardrail.DLPCode, TargetType: "guardrail_block", TargetID: block.Code,
+		RequestID:    &reqID,
+		MetadataJSON: fmt.Sprintf(`{"code":%q,"findings":%q,"surface":"native"}`, block.Code, strings.Join(cats, ",")),
+	})
+}
+
+// checkNativeGuardrail scans one native passthrough body. It is the
+// pre-auth sibling of checkGuardrailPreEgress (chat/responses).
+func (s *Server) checkNativeGuardrail(raw []byte) *guardrail.BlockError {
+	var obj map[string]any
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	if err := dec.Decode(&obj); err != nil || obj == nil {
+		return &guardrail.BlockError{Code: guardrail.DLPCode, Status: http.StatusUnprocessableEntity}
+	}
+	// Default-deny hosted remote MCP (allowlist is key-scoped and
+	// unavailable pre-auth at this boundary; see serveNativeGuarded).
+	if urls := nativeRemoteMCPURLs(obj); len(urls) > 0 {
+		return &guardrail.BlockError{Code: guardrail.CodeRemoteMCPBypass, Status: http.StatusForbidden}
+	}
+	pipe := s.guardrailPipeline()
+	scanner := pipe.Scanner
+	if scanner == nil {
+		scanner = &guardrail.Scanner{}
+	}
+	var findings []guardrail.Finding
+	for _, seg := range guardrailSegments(obj) {
+		if seg.role == "tool" || seg.role == "function" {
+			findings = append(findings, guardrail.ScanToolOutput(seg.text, scanner)...)
+			continue
+		}
+		findings = append(findings, scanner.Scan(seg.text)...)
+	}
+	for _, text := range geminiContentTexts(obj) {
+		findings = append(findings, scanner.Scan(text)...)
+	}
+	if len(findings) == 0 {
+		return nil
+	}
+	return guardrail.BlockForFindings(findings)
+}
+
+func nativeRemoteMCPURLs(obj map[string]any) []string {
+	var urls []string
+	add := func(v any) {
+		if m, ok := v.(map[string]any); ok {
+			if u := guardrail.RemoteMCPURL(m); u != "" {
+				urls = append(urls, u)
+			}
+		}
+	}
+	if tools, ok := obj["tools"].([]any); ok {
+		for _, t := range tools {
+			add(t)
+		}
+	}
+	if servers, ok := obj["mcp_servers"].([]any); ok {
+		for _, srv := range servers {
+			add(srv)
+		}
+	}
+	return urls
+}
+
+// geminiContentTexts extracts Gemini contents[].parts[].text strings.
+func geminiContentTexts(obj map[string]any) []string {
+	var out []string
+	contents, ok := obj["contents"].([]any)
+	if !ok {
+		return out
+	}
+	for _, c := range contents {
+		item, ok := c.(map[string]any)
+		if !ok {
+			continue
+		}
+		if parts, ok := item["parts"].([]any); ok {
+			for _, p := range parts {
+				if m, ok := p.(map[string]any); ok {
+					if txt, ok := m["text"].(string); ok && txt != "" {
+						out = append(out, txt)
+					}
+				}
+			}
+		}
+	}
+	return out
 }
 
 // writeVendorError serializes a host-generated failure in the vendor-native

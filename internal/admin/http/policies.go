@@ -680,6 +680,13 @@ func (s *Server) writePolicyStoreError(w http.ResponseWriter, r *http.Request, e
 	switch {
 	case errors.As(err, &parseErr):
 		writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "invalid_policy_expression", "invalid_request_error", err.Error(), false, map[string]any{"line": parseErr.Line, "column": parseErr.Column})
+	case errors.Is(err, policyengine.ErrGuardrailPolicyCeilingViolation) && !errors.Is(err, policyengine.ErrGuardrailRailMustCompletePreEgress):
+		writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "policy_ceiling_violation", "invalid_request_error", err.Error(), false, nil)
+	case errors.Is(err, policyengine.ErrGuardrailRailMustCompletePreEgress):
+		// TP-IMP-0077: merge-path rail downgrades multi-wrap both this
+		// sentinel and ErrPolicyRelaxationForbidden; this case must
+		// precede the relaxation case below to stay reachable.
+		writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "confidentiality_rail_must_complete_pre_egress", "invalid_request_error", err.Error(), false, nil)
 	case errors.Is(err, policyengine.ErrPolicyRelaxationForbidden):
 		writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "policy_relaxation_forbidden", "invalid_request_error", err.Error(), false, nil)
 	case errors.Is(err, port.ErrVersionConflict):

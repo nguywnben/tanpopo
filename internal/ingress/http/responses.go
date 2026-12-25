@@ -212,6 +212,30 @@ func (s *Server) handleResponses(w http.ResponseWriter, r *http.Request) {
 		writeCanonicalError(w, meta.RequestID, http.StatusForbidden, "remote_mcp_bypass_denied", "permission_error", "Hosted remote MCP tools are not allowlisted for this Virtual Key.", false)
 		return
 	}
+	// TP-IMP-0077 (FEAT-054/055/057): pre-egress guardrail pipeline
+	// (see chat_completions.go wiring note; AC-054-01/AC-057-01).
+	// Under REVERSIBLE_TOKENIZE_RAM the body is tokenized and
+	// re-parsed so capability/thread logic sees placeholders only.
+	tokenizedBody, guardTok, guardOK := s.enforceGuardrailPreEgress(w, r, meta.RequestID, match.Key, rawBody)
+	if !guardOK {
+		return
+	}
+	if guardTok != nil {
+		defer guardTok.Close()
+		streamCtx = withGuardrailTokenizer(streamCtx, guardTok)
+		rawBody = tokenizedBody
+		reparsed, perr := parseStrictResponsesRequest(rawBody)
+		if perr != nil {
+			writeCanonicalError(w, meta.RequestID, http.StatusBadRequest, "invalid_request_error", "invalid_request_error", "Malformed JSON request body.", false)
+			return
+		}
+		reqEnvelope = reparsed
+		inputItems, validInput = parseResponsesInput(reqEnvelope.Input)
+		if !validInput {
+			writeCanonicalError(w, meta.RequestID, http.StatusBadRequest, "invalid_request_error", "invalid_request_error", "Both 'model' and valid non-empty 'input' are required.", false)
+			return
+		}
+	}
 	// DEC-CAND-06=A stateless-default guard + opt-in encrypted-thread
 	// hydration (TP-IMP-0067). Unwired store = stateless posture.
 	effectiveBody := rawBody
@@ -477,7 +501,7 @@ func (s *Server) executeSyncResponsesAttempt(
 			}
 		}
 	}
-	writeSettledJSONResponse(w, ctx, reqID, headerUsage, finalBody, idemClaim)
+	writeSettledJSONResponse(w, ctx, reqID, headerUsage, rehydrateGuardrailBytes(ctx, finalBody), idemClaim)
 	return failover.AttemptResult{
 		Succeeded:  true,
 		Outcome:    breaker.OutcomeSuccess,
@@ -574,6 +598,7 @@ func (s *Server) executeStreamingResponsesAttempt(
 		completedCapture = &responsesCompletedCapture{}
 		pumpCfgFrame = completedCapture.observe
 	}
+	guardState := s.newStreamGuardState(streamCtx)
 	var firstTokenLatency time.Duration
 	pumpRes, pumpErr := sse.Pump(eCtx, sse.PumpConfig{
 		RequestID:           reqID,
@@ -585,6 +610,8 @@ func (s *Server) executeStreamingResponsesAttempt(
 		HeartbeatInterval:   s.heartbeatInterval,
 		IdleChunkTimeout:    idleChunkTimeout,
 		RequireDoneSentinel: true,
+		TransformFrame:      guardState.transform,
+		FlushFrame:          guardState.flush,
 		ClientCtx:           clientCtx,
 		OnFrameEmitted:      pumpCfgFrame,
 		OnChunkRelayed:      onChunkRelayed,
@@ -1952,6 +1979,11 @@ func (s *Server) handleConversationItems(w http.ResponseWriter, r *http.Request)
 		rawItems, ok := obj["items"].([]any)
 		if !ok || len(rawItems) == 0 || len(rawItems) > 100 {
 			writeCanonicalError(w, meta.RequestID, http.StatusBadRequest, "invalid_request_error", "invalid_request_error", "'items' must be a non-empty array of at most 100 entries.", false)
+			return
+		}
+		// TP-IMP-0077 (QA F3): conversation items are stored prompt
+		// content replayed into later egress; scan before append.
+		if !s.enforceGuardrailAllStrings(w, r, meta.RequestID, match.Key, rawBody) {
 			return
 		}
 		for _, rawItem := range rawItems {
