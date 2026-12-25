@@ -43,9 +43,13 @@ func ScanToolOutput(text string, s *Scanner) []Finding {
 			})
 		}
 	}
-	// Credential echo inside tool output is a secret finding.
+	// Credential echo, PII, and smuggling inside tool output are
+	// findings-scanner findings (QA F2): secret_*, pii_*, GlassWorm
+	// tags, and bidi controls all block.
 	for _, f := range s.Scan(text) {
-		if strings.HasPrefix(string(f.Category), "secret_") {
+		cat := string(f.Category)
+		if strings.HasPrefix(cat, "secret_") || strings.HasPrefix(cat, "pii_") ||
+			f.Category == CatGlassWormTags || f.Category == CatBidiControls {
 			findings = append(findings, f)
 		}
 	}

@@ -1959,6 +1959,11 @@ func (s *Server) handleConversationItems(w http.ResponseWriter, r *http.Request)
 			writeCanonicalError(w, meta.RequestID, http.StatusBadRequest, "invalid_request_error", "invalid_request_error", "'items' must be a non-empty array of at most 100 entries.", false)
 			return
 		}
+		// TP-IMP-0077 (QA F3): conversation items are stored prompt
+		// content replayed into later egress; scan before append.
+		if !s.enforceGuardrailAllStrings(w, r, meta.RequestID, match.Key, rawBody) {
+			return
+		}
 		for _, rawItem := range rawItems {
 			if _, isObj := rawItem.(map[string]any); !isObj {
 				writeCanonicalError(w, meta.RequestID, http.StatusBadRequest, "invalid_request_error", "invalid_request_error", "Each item must be a JSON object.", false)

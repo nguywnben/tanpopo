@@ -71,9 +71,12 @@ func (c ConnectorConfig) ValidateForOrg(org OrgRequirements) *BlockError {
 	if !c.LicenseAllowsUse {
 		return license
 	}
+	// Jurisdiction-tagged model restrictions (including
+	// restricted_jurisdictions tagging such as Llama Guard 4 in the
+	// EU) are license bars per AC-056-02, not residency mismatches.
 	for _, j := range c.RestrictedJurisdictions {
 		if org.Region != "" && strings.EqualFold(org.Region, j) {
-			return residency
+			return license
 		}
 	}
 	if org.Region != "" && c.Region != "" && !c.MultiRegion &&
@@ -197,12 +200,67 @@ func (c *HTTPConnector) Scan(ctx context.Context, scrubbedText string) ([]Findin
 // Registry is the in-memory connector store backing admin CRUD.
 // Delete is guarded by live references (409 resource_in_use).
 type Registry struct {
-	mu    sync.Mutex
-	items map[string]ConnectorConfig
+	mu        sync.Mutex
+	items     map[string]ConnectorConfig
+	instances map[string]Connector
 }
 
 func NewRegistry() *Registry {
-	return &Registry{items: make(map[string]ConnectorConfig)}
+	return &Registry{items: make(map[string]ConnectorConfig), instances: make(map[string]Connector)}
+}
+
+// DefaultRegistry is the process-wide connector registry shared by
+// the admin CRUD handlers (which store declarations) and the ingress
+// pre-egress pipeline (which consults enabled connectors live).
+var DefaultRegistry = NewRegistry()
+
+// PutConnector registers a live connector instance (detector/client
+// wired by service composition) alongside its declaration.
+func (r *Registry) PutConnector(conn Connector) {
+	if conn == nil {
+		return
+	}
+	cfg := conn.Config()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.items[cfg.ID] = cfg
+	r.instances[cfg.ID] = conn
+}
+
+// ConnectorFor returns the live instance for cfg, or a nil-backed
+// connector of the cfg kind whose Scan fails closed (503 upstream).
+func (r *Registry) ConnectorFor(cfg ConnectorConfig) Connector {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if inst, ok := r.instances[cfg.ID]; ok {
+		return inst
+	}
+	if cfg.Kind.IsSidecar() {
+		return NewSidecarConnector(cfg, nil)
+	}
+	return NewHTTPConnector(cfg, nil)
+}
+
+// EnabledConnectors returns live connectors for enabled declarations.
+func (r *Registry) EnabledConnectors() []Connector {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []Connector
+	for _, cfg := range r.items {
+		if !cfg.Enabled {
+			continue
+		}
+		if inst, ok := r.instances[cfg.ID]; ok {
+			out = append(out, inst)
+			continue
+		}
+		if cfg.Kind.IsSidecar() {
+			out = append(out, NewSidecarConnector(cfg, nil))
+		} else {
+			out = append(out, NewHTTPConnector(cfg, nil))
+		}
+	}
+	return out
 }
 
 func (r *Registry) Put(cfg ConnectorConfig) {
@@ -240,6 +298,7 @@ func (r *Registry) Delete(id string) *BlockError {
 		return &BlockError{Code: CodeResourceInUse, Status: 409}
 	}
 	delete(r.items, id)
+	delete(r.instances, id)
 	return nil
 }
 

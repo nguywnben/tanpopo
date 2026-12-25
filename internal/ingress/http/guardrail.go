@@ -40,14 +40,17 @@ type guardrailSegment struct {
 }
 
 // guardrailSegments extracts scannable texts from a decoded request
-// object: messages[]/input[] items (string content, content parts,
-// tool output fields), plus top-level system/instructions strings.
+// object across live shapes (QA F1): messages[]/input[] items with
+// string content, string-form input, Anthropic system block arrays,
+// content parts (text/input_text/output_text), Anthropic tool_result
+// nested content (mapped to the tool role), and tool output fields.
 func guardrailSegments(obj map[string]any) []guardrailSegment {
 	var segs []guardrailSegment
 	for _, key := range []string{"system", "instructions"} {
-		if v, ok := obj[key].(string); ok && v != "" {
-			segs = append(segs, guardrailSegment{role: "system", text: v})
-		}
+		segs = append(segs, contentSegments("system", obj[key])...)
+	}
+	if v, ok := obj["input"].(string); ok && v != "" {
+		segs = append(segs, guardrailSegment{role: "user", text: v})
 	}
 	for _, key := range []string{"messages", "input"} {
 		items, ok := obj[key].([]any)
@@ -73,27 +76,51 @@ func guardrailSegments(obj map[string]any) []guardrailSegment {
 	return segs
 }
 
+// contentSegments extracts texts from a content value that is a
+// string, a part map, or an array of parts. Anthropic tool_result
+// parts (surface and nested) map to the tool role; text-bearing
+// parts contribute their text/content strings.
+func contentSegments(role string, content any) []guardrailSegment {
+	var segs []guardrailSegment
+	switch c := content.(type) {
+	case string:
+		if c != "" {
+			segs = append(segs, guardrailSegment{role: role, text: c})
+		}
+	case []any:
+		for _, p := range c {
+			m, ok := p.(map[string]any)
+			if !ok {
+				continue
+			}
+			partRole := role
+			if typ, _ := m["type"].(string); typ == "tool_result" {
+				partRole = "tool"
+			}
+			segs = append(segs, contentSegments(partRole, m["text"])...)
+			segs = append(segs, contentSegments(partRole, m["content"])...)
+			segs = append(segs, contentSegments(partRole, m["output"])...)
+		}
+	case map[string]any:
+		if typ, _ := c["type"].(string); typ == "tool_result" {
+			role = "tool"
+		}
+		segs = append(segs, contentSegments(role, c["text"])...)
+		segs = append(segs, contentSegments(role, c["content"])...)
+		segs = append(segs, contentSegments(role, c["output"])...)
+	}
+	return segs
+}
+
 func guardrailSegmentsFromContent(role string, item map[string]any) []guardrailSegment {
 	var segs []guardrailSegment
-	add := func(v any) {
-		if s, ok := v.(string); ok && s != "" {
-			segs = append(segs, guardrailSegment{role: role, text: s})
-		}
-	}
-	add(item["content"])
-	add(item["output"])
-	if parts, ok := item["content"].([]any); ok {
-		for _, p := range parts {
-			if m, ok := p.(map[string]any); ok {
-				add(m["text"])
-			}
-		}
-	}
+	segs = append(segs, contentSegments(role, item["content"])...)
+	segs = append(segs, contentSegments(role, item["output"])...)
 	if calls, ok := item["tool_calls"].([]any); ok {
 		for _, c := range calls {
 			if m, ok := c.(map[string]any); ok {
 				if fn, ok := m["function"].(map[string]any); ok {
-					add(fn["arguments"])
+					segs = append(segs, contentSegments(role, fn["arguments"])...)
 				}
 			}
 		}
@@ -124,7 +151,7 @@ func deniedAnthropicMCPServerURL(obj map[string]any, key *snapshot.VirtualKeyVie
 // checkGuardrailPreEgress runs the full stage-1 pipeline over rawBody.
 // It returns nil when egress may proceed. Findings carry digests
 // only; matched plaintext never leaves this function.
-func (s *Server) checkGuardrailPreEgress(rawBody []byte, key *snapshot.VirtualKeyView) *guardrail.BlockError {
+func (s *Server) checkGuardrailPreEgress(ctx context.Context, rawBody []byte, key *snapshot.VirtualKeyView) *guardrail.BlockError {
 	var obj map[string]any
 	if err := json.Unmarshal(rawBody, &obj); err != nil || obj == nil {
 		// Uninspectable payloads fail closed at strict-parse time in
@@ -140,8 +167,11 @@ func (s *Server) checkGuardrailPreEgress(rawBody []byte, key *snapshot.VirtualKe
 	if scanner == nil {
 		scanner = &guardrail.Scanner{}
 	}
+	segs := guardrailSegments(obj)
 	var findings []guardrail.Finding
-	for _, seg := range guardrailSegments(obj) {
+	var texts []string
+	for _, seg := range segs {
+		texts = append(texts, seg.text)
 		if seg.role == "tool" || seg.role == "function" {
 			// TOOL_OUTPUT_ONLY shield; system/user text is never
 			// injection-scanned (AC-057-03 role separation).
@@ -150,17 +180,88 @@ func (s *Server) checkGuardrailPreEgress(rawBody []byte, key *snapshot.VirtualKe
 		}
 		findings = append(findings, scanner.Scan(seg.text)...)
 	}
-	if len(findings) == 0 {
-		return nil
+	if len(findings) > 0 {
+		return guardrail.BlockForFindings(findings)
 	}
-	return guardrail.BlockForFindings(findings)
+	// Live connector consultation (FEAT-056, QA F4): enabled
+	// declarations from the shared registry run after stage-1
+	// completes clean, sequentially and fail-closed. A connector
+	// whose detector/client is not provisioned in this process
+	// fails closed with 503 guardrail_unavailable (AC-136-02)
+	// rather than silently passing egress.
+	if conns := guardrail.DefaultRegistry.EnabledConnectors(); len(conns) > 0 {
+		joined := strings.Join(texts, "\n")
+		stage := &guardrail.Pipeline{Scanner: pipe.Scanner, Mode: pipe.Mode, Class: pipe.Class}
+		_, _, berr := stage.WithConnectors(conns...).ScanWithConnectors(ctx, joined)
+		if berr != nil {
+			return berr
+		}
+	}
+	return nil
+}
+
+// checkGuardrailAllStrings is the aux-surface variant (QA F3):
+// FIM prompt/suffix, rerank query/documents, embeddings input,
+// decisions/moderations input, and conversation items carry free
+// text outside messages/input shapes, so every string leaf is
+// deterministic-scanned (model/id routing fields excluded).
+func (s *Server) checkGuardrailAllStrings(ctx context.Context, rawBody []byte, key *snapshot.VirtualKeyView) *guardrail.BlockError {
+	var obj map[string]any
+	if err := json.Unmarshal(rawBody, &obj); err != nil || obj == nil {
+		return &guardrail.BlockError{Code: guardrail.DLPCode, Status: http.StatusUnprocessableEntity}
+	}
+	if denied := deniedAnthropicMCPServerURL(obj, key); denied != "" {
+		return &guardrail.BlockError{Code: guardrail.CodeRemoteMCPBypass, Status: http.StatusForbidden}
+	}
+	pipe := s.guardrailPipeline()
+	scanner := pipe.Scanner
+	if scanner == nil {
+		scanner = &guardrail.Scanner{}
+	}
+	var texts []string
+	var findings []guardrail.Finding
+	var walk func(v any, keyHint string)
+	walk = func(v any, keyHint string) {
+		switch t := v.(type) {
+		case string:
+			switch keyHint {
+			case "model", "encoding_format", "id", "type":
+				return
+			}
+			if t == "" {
+				return
+			}
+			texts = append(texts, t)
+			findings = append(findings, scanner.Scan(t)...)
+		case []any:
+			for _, e := range t {
+				walk(e, keyHint)
+			}
+		case map[string]any:
+			for k, e := range t {
+				walk(e, k)
+			}
+		}
+	}
+	walk(obj, "")
+	if len(findings) > 0 {
+		return guardrail.BlockForFindings(findings)
+	}
+	if conns := guardrail.DefaultRegistry.EnabledConnectors(); len(conns) > 0 {
+		stage := &guardrail.Pipeline{Scanner: pipe.Scanner, Mode: pipe.Mode, Class: pipe.Class}
+		_, _, berr := stage.WithConnectors(conns...).ScanWithConnectors(ctx, strings.Join(texts, "\n"))
+		if berr != nil {
+			return berr
+		}
+	}
+	return nil
 }
 
 // enforceGuardrailPreEgress writes the canonical block response and
 // a redacted audit event (digests/categories only) when blocked.
 // Returns true when egress may proceed.
 func (s *Server) enforceGuardrailPreEgress(w http.ResponseWriter, r *http.Request, reqID string, key *snapshot.VirtualKeyView, rawBody []byte) bool {
-	block := s.checkGuardrailPreEgress(rawBody, key)
+	block := s.checkGuardrailPreEgress(r.Context(), rawBody, key)
 	if block == nil {
 		return true
 	}
@@ -168,6 +269,17 @@ func (s *Server) enforceGuardrailPreEgress(w http.ResponseWriter, r *http.Reques
 	// dlp_pre_egress_blocked (422, unit-owned catalog code) remains
 	// the audit event identity; the wire code is the category code
 	// asserted by AC-054-01/055-01/057-03.
+	writeCanonicalError(w, reqID, block.Status, block.Code, "invalid_request_error", "Request blocked by pre-egress guardrail policy.", false)
+	return false
+}
+
+// enforceGuardrailAllStrings is the aux-surface egress gate (QA F3).
+func (s *Server) enforceGuardrailAllStrings(w http.ResponseWriter, r *http.Request, reqID string, key *snapshot.VirtualKeyView, rawBody []byte) bool {
+	block := s.checkGuardrailAllStrings(r.Context(), rawBody, key)
+	if block == nil {
+		return true
+	}
+	s.recordGuardrailDenial(r.Context(), key, reqID, block)
 	writeCanonicalError(w, reqID, block.Status, block.Code, "invalid_request_error", "Request blocked by pre-egress guardrail policy.", false)
 	return false
 }

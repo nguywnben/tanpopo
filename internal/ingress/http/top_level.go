@@ -5,13 +5,17 @@ package http
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
 
 	"github.com/nguywnben/tanpopo/internal/guardrail"
 	"github.com/nguywnben/tanpopo/internal/ingress/native"
+	"github.com/nguywnben/tanpopo/internal/pkg/idgen"
+	storageport "github.com/nguywnben/tanpopo/internal/storage/port"
 )
 
 // FEAT-002 (TP-IMP-0066): top-level native vendor SDK endpoints.
@@ -156,17 +160,40 @@ func (s *Server) serveNativeGuarded(w http.ResponseWriter, r *http.Request) {
 	}
 	raw, err := io.ReadAll(io.LimitReader(r.Body, limit+1))
 	if err != nil || int64(len(raw)) > limit {
+		uninspectable := &guardrail.BlockError{Code: guardrail.DLPCode, Status: http.StatusUnprocessableEntity}
+		s.recordNativeGuardrailDenial(r.Context(), meta.RequestID, uninspectable)
 		writeCanonicalError(w, meta.RequestID, http.StatusUnprocessableEntity, guardrail.DLPCode, "invalid_request_error", "Native passthrough request body is uninspectable by the pre-egress guardrail.", false)
 		return
 	}
 	defer clear(raw)
 	if block := s.checkNativeGuardrail(raw); block != nil {
+		s.recordNativeGuardrailDenial(r.Context(), meta.RequestID, block)
 		writeCanonicalError(w, meta.RequestID, block.Status, block.Code, "invalid_request_error", "Request blocked by pre-egress guardrail policy.", false)
 		return
 	}
 	r.Body = io.NopCloser(bytes.NewReader(raw))
 	r.ContentLength = int64(len(raw))
 	s.nativeHandler.ServeHTTP(w, r)
+}
+
+// recordNativeGuardrailDenial audits a native-wrapper block (QA F8).
+// The wrapper runs pre-auth, so the event is system-actor redacted
+// metadata only (code + category digests, never payloads).
+func (s *Server) recordNativeGuardrailDenial(ctx context.Context, reqID string, block *guardrail.BlockError) {
+	if s == nil || s.audit == nil || block == nil {
+		return
+	}
+	cats := make([]string, 0, len(block.Findings))
+	for _, f := range block.Findings {
+		cats = append(cats, fmt.Sprintf("%s:%s", f.Category, f.DigestSHA256))
+	}
+	_ = s.audit.Append(ctx, storageport.AuditEvent{
+		ID: idgen.MustNew(idgen.PrefixAudit), CreatedAtMs: s.nowMs(),
+		ActorKind: "system", ActorID: "native-passthrough", EntryPoint: storageport.AuditEntryPointDataPlaneGuard,
+		EventType: guardrail.DLPCode, TargetType: "guardrail_block", TargetID: block.Code,
+		RequestID:    &reqID,
+		MetadataJSON: fmt.Sprintf(`{"code":%q,"findings":%q,"surface":"native"}`, block.Code, strings.Join(cats, ",")),
+	})
 }
 
 // checkNativeGuardrail scans one native passthrough body. It is the

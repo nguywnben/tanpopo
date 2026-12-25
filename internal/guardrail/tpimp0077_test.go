@@ -166,6 +166,16 @@ func TestShieldAC057(t *testing.T) {
 	if len(fs) == 0 || BlockForFindings(fs).Code != CodeIndirectInjection {
 		t.Fatalf("expected indirect_injection_blocked, got %v", fs)
 	}
+	// QA F2: PII/GlassWorm classes inside tool output also block.
+	if fs := ScanToolOutput("iban DE89370400440532013000", &Scanner{}); len(fs) == 0 {
+		t.Fatal("IBAN in tool output must be a finding")
+	}
+	if fs := ScanToolOutput("hi\U000e0041 there", &Scanner{}); len(fs) == 0 || BlockForFindings(fs).Code != CodeUnicodeSmuggling {
+		t.Fatalf("GlassWorm in tool output must block unicode_smuggling_blocked, got %v", fs)
+	}
+	if fs := ScanToolOutput("mail user@example.com", &Scanner{}); len(fs) == 0 {
+		t.Fatal("email in tool output must be a finding")
+	}
 	if sp := SpotlightToolOutput("data"); !strings.Contains(sp, "untrusted-data") {
 		t.Fatalf("spotlight missing: %q", sp)
 	}
@@ -181,6 +191,15 @@ func TestConnectorsAC056(t *testing.T) {
 	barred := ConnectorConfig{ID: "c2", Kind: ConnectorBedrock, Model: "Llama Guard 4", Region: "EU", LicenseAllowsUse: true, BarredJurisdictions: []string{"EU"}, Enabled: true}
 	if berr := barred.ValidateForOrg(OrgRequirements{Region: "EU"}); berr == nil || berr.Code != CodeModelLicenseDenied {
 		t.Fatalf("barred model must model_license_denied, got %+v", berr)
+	}
+	// QA F7: restricted_jurisdictions tagging is a license bar (AC-056-02).
+	restricted := ConnectorConfig{ID: "c3", Kind: ConnectorBedrock, Model: "Llama Guard 4", Region: "EU", LicenseAllowsUse: true, RestrictedJurisdictions: []string{"EU"}, Enabled: true}
+	if berr := restricted.ValidateForOrg(OrgRequirements{Region: "EU"}); berr == nil || berr.Code != CodeModelLicenseDenied {
+		t.Fatalf("restricted-jurisdiction model must model_license_denied, got %+v", berr)
+	}
+	// QA F6: allowlist exemption on a confidentiality rail exceeds the ceiling.
+	if berr := (ClassificationPolicy{Class: ClassSecretLeakPrevention, Mode: ModeFailClosed, AllowlistExemption: true}).Validate(); berr == nil || berr.Code != CodePolicyCeilingViolation || berr.Status != 422 {
+		t.Fatalf("expected policy_ceiling_violation 422, got %+v", berr)
 	}
 	// Secret blocks before ANY connector call (0 bytes external).
 	called := false

@@ -177,6 +177,10 @@ func (s *Server) handleRerank(w http.ResponseWriter, r *http.Request) {
 		writeCanonicalError(w, meta.RequestID, http.StatusBadRequest, "invalid_request_error", "invalid_request_error", "Malformed rerank request.", false)
 		return
 	}
+	// TP-IMP-0077 (QA F3): rerank query/documents are free-text egress.
+	if !s.enforceGuardrailAllStrings(w, r, meta.RequestID, match.Key, rawBody) {
+		return
+	}
 	estTokens, estBaseIn, estMaxOut := estimateIngressTokensFromJSON(rawBody)
 	preAdm, ok := s.evaluatePreAdmissionPolicy(w, r.WithContext(streamCtx), meta.RequestID, match, req.Model, rawBody, estTokens, estBaseIn, estMaxOut)
 	if !ok {

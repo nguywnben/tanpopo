@@ -210,12 +210,19 @@ type ClassificationPolicy struct {
 	RequireHipaaBAA         bool
 	RequireUpstreamZDR      bool
 	BlockUnmanagedRemoteMCP bool
+	// AllowlistExemption requests scanner allowlisting for this
+	// class. On confidentiality rails this exceeds the policy
+	// ceiling (422 policy_ceiling_violation, AC-055-03).
+	AllowlistExemption bool
 }
 
 // Validate enforces BR-054-01 (confidentiality rails sequential
 // fail-closed), BR-057-01/02 (remote-MCP default block + compliance
 // conflict). Returns a *BlockError with the canonical code.
 func (p ClassificationPolicy) Validate() *BlockError {
+	if p.AllowlistExemption && p.Class.IsConfidentialityRail() {
+		return &BlockError{Code: CodePolicyCeilingViolation, Status: 422}
+	}
 	if p.Class.IsConfidentialityRail() && p.Mode != ModeFailClosed {
 		return &BlockError{Code: CodeConfidentialityRail, Status: 422}
 	}

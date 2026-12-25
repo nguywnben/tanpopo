@@ -580,7 +580,7 @@ func checkChildCapWithinAncestor(name string, anc, child *int64) error {
 		return nil
 	}
 	if *child > *anc {
-		return fmt.Errorf("%w: child %s (%d) exceeds ancestor ceiling (%d)", ErrPolicyRelaxationForbidden, name, *child, *anc)
+		return fmt.Errorf("%w: %w: child %s (%d) exceeds ancestor ceiling (%d)", ErrPolicyRelaxationForbidden, ErrGuardrailPolicyCeilingViolation, name, *child, *anc)
 	}
 	return nil
 }
