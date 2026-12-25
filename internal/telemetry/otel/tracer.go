@@ -538,6 +538,10 @@ func (p *RingBufferSpanProcessor) scrubSpan(s sdktrace.ReadOnlySpan) sdktrace.Re
 			})
 		}
 	}
+	// TP-IMP-0076 FEAT-050: map scrubbed metadata to gen_ai.* semantic
+	// attributes at export time (0 payload bytes by construction).
+	safeAttrs = append(safeAttrs, genAIAttributes(s.Name(), s.Status().Code, safeAttrs)...)
+
 	return &scrubbedSpanSnapshot{
 		ReadOnlySpan: s,
 		name:         p.redactor.SanitizeString(s.Name()),

@@ -10,6 +10,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -42,9 +43,13 @@ type Config struct {
 }
 
 // PurgeSummary reports deleted row counts from a single purge cycle.
+// HeldDebugBlobs/HeldTracesMeta count expired records preserved by active
+// LC-12 legal holds (TP-IMP-0076 FEAT-051) during the same cycle.
 type PurgeSummary struct {
 	DeletedDebugBlobs int64
 	DeletedTracesMeta int64
+	HeldDebugBlobs    int64
+	HeldTracesMeta    int64
 }
 
 // Cleaner reaps expired debug_payload_blobs and aged request_traces_meta rows in yielded micro-batches.
@@ -95,65 +100,133 @@ func NewCleaner(cfg Config) (*Cleaner, error) {
 
 // PurgeOnce executes yielded micro-batch deletions of expired debug_payload_blobs
 // (expires_at_ms <= nowMs) and aged request_traces_meta rows (created_at_ms <= cutoffMs).
+// Records preserved by an active LC-12 legal hold (TP-IMP-0076 FEAT-051) are
+// never deleted; hold-load failures abort the purge fail-closed.
 func (c *Cleaner) PurgeOnce(ctx context.Context) (PurgeSummary, error) {
+	return c.purge(ctx, false)
+}
+
+// PurgeDryRun counts the expired, non-held records PurgeOnce would delete
+// without deleting anything (POST /admin/v1/ops/retention/run --dry-run).
+func (c *Cleaner) PurgeDryRun(ctx context.Context) (PurgeSummary, error) {
+	return c.purge(ctx, true)
+}
+
+func (c *Cleaner) purge(ctx context.Context, dryRun bool) (PurgeSummary, error) {
 	if c == nil || c.db == nil {
 		return PurgeSummary{}, nil
 	}
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	holds, err := c.loadLegalHolds(ctx)
+	if err != nil {
+		return PurgeSummary{}, err
+	}
 	nowMs := c.nowMs()
 	traceCutoffMs := nowMs - c.traceRetention.Milliseconds()
 	var sum PurgeSummary
 
 	if c.dialect == port.DialectPostgres {
-		return c.purgeOncePostgres(ctx, nowMs, traceCutoffMs)
+		return c.purgeOncePostgres(ctx, nowMs, traceCutoffMs, holds, dryRun)
 	}
 
+	// SQLite: rowid-cursor candidate scan, Go-side hold filter, batched delete.
+	var blobCursor int64 = 0
 	for {
 		if err := ctx.Err(); err != nil {
 			return sum, err
 		}
-		res, err := c.db.ExecContext(ctx, `
-			DELETE FROM debug_payload_blobs
-			WHERE rowid IN (
-				SELECT rowid FROM debug_payload_blobs
-				WHERE expires_at_ms <= ?
-				LIMIT ?
-			)`, nowMs, c.batchSize)
+		rows, err := c.db.QueryContext(ctx, `
+			SELECT rowid, org_id, project_id, created_at_ms FROM debug_payload_blobs
+			WHERE expires_at_ms <= ? AND rowid > ?
+			ORDER BY rowid LIMIT ?`, nowMs, blobCursor, c.batchSize)
 		if err != nil {
-			return sum, fmt.Errorf("ttl: purge expired debug_payload_blobs: %w", err)
+			return sum, fmt.Errorf("ttl: scan expired debug_payload_blobs: %w", err)
 		}
-		n, err := res.RowsAffected()
-		if err != nil {
-			return sum, fmt.Errorf("ttl: count deleted debug_payload_blobs: %w", err)
+		var ids []int64
+		n := 0
+		for rows.Next() {
+			var rid int64
+			var orgID, projectID string
+			var createdMs int64
+			if err := rows.Scan(&rid, &orgID, &projectID, &createdMs); err != nil {
+				_ = rows.Close()
+				return sum, fmt.Errorf("ttl: scan debug_payload_blobs row: %w", err)
+			}
+			n++
+			blobCursor = rid
+			if holds.blobHeld(orgID, projectID, createdMs) {
+				sum.HeldDebugBlobs++
+				continue
+			}
+			ids = append(ids, rid)
 		}
-		sum.DeletedDebugBlobs += n
-		if n < int64(c.batchSize) {
+		scanErr := rows.Err()
+		_ = rows.Close()
+		if scanErr != nil {
+			return sum, fmt.Errorf("ttl: iterate debug_payload_blobs: %w", scanErr)
+		}
+		if dryRun {
+			sum.DeletedDebugBlobs += int64(len(ids))
+		} else if len(ids) > 0 {
+			nDel, derr := c.execRowidDelete(ctx, "debug_payload_blobs", ids)
+			if derr != nil {
+				return sum, fmt.Errorf("ttl: purge expired debug_payload_blobs: %w", derr)
+			}
+			sum.DeletedDebugBlobs += nDel
+		}
+		if n < c.batchSize {
 			break
 		}
 	}
 
+	var traceCursor int64 = 0
 	for {
 		if err := ctx.Err(); err != nil {
 			return sum, err
 		}
-		res, err := c.db.ExecContext(ctx, `
-			DELETE FROM request_traces_meta
-			WHERE rowid IN (
-				SELECT rowid FROM request_traces_meta
-				WHERE created_at_ms <= ?
-				LIMIT ?
-			)`, traceCutoffMs, c.batchSize)
+		rows, err := c.db.QueryContext(ctx, `
+			SELECT rowid, org_id, project_id, COALESCE(subject_pseudonym,''), created_at_ms
+			FROM request_traces_meta
+			WHERE created_at_ms <= ? AND rowid > ?
+			ORDER BY rowid LIMIT ?`, traceCutoffMs, traceCursor, c.batchSize)
 		if err != nil {
-			return sum, fmt.Errorf("ttl: purge aged request_traces_meta: %w", err)
+			return sum, fmt.Errorf("ttl: scan aged request_traces_meta: %w", err)
 		}
-		n, err := res.RowsAffected()
-		if err != nil {
-			return sum, fmt.Errorf("ttl: count deleted request_traces_meta: %w", err)
+		var ids []int64
+		n := 0
+		for rows.Next() {
+			var rid int64
+			var orgID, projectID, subject string
+			var createdMs int64
+			if err := rows.Scan(&rid, &orgID, &projectID, &subject, &createdMs); err != nil {
+				_ = rows.Close()
+				return sum, fmt.Errorf("ttl: scan request_traces_meta row: %w", err)
+			}
+			n++
+			traceCursor = rid
+			if holds.traceHeld(orgID, projectID, subject, createdMs) {
+				sum.HeldTracesMeta++
+				continue
+			}
+			ids = append(ids, rid)
 		}
-		sum.DeletedTracesMeta += n
-		if n < int64(c.batchSize) {
+		scanErr := rows.Err()
+		_ = rows.Close()
+		if scanErr != nil {
+			return sum, fmt.Errorf("ttl: iterate request_traces_meta: %w", scanErr)
+		}
+		if dryRun {
+			sum.DeletedTracesMeta += int64(len(ids))
+		} else if len(ids) > 0 {
+			nDel, derr := c.execRowidDelete(ctx, "request_traces_meta", ids)
+			if derr != nil {
+				return sum, fmt.Errorf("ttl: purge aged request_traces_meta: %w", derr)
+			}
+			sum.DeletedTracesMeta += nDel
+		}
+		if n < c.batchSize {
 			break
 		}
 	}
@@ -161,7 +234,32 @@ func (c *Cleaner) PurgeOnce(ctx context.Context) (PurgeSummary, error) {
 	return sum, nil
 }
 
-func (c *Cleaner) purgeOncePostgres(ctx context.Context, nowMs, traceCutoffMs int64) (PurgeSummary, error) {
+func (c *Cleaner) execRowidDelete(ctx context.Context, table string, ids []int64) (int64, error) {
+	ph := make([]string, len(ids))
+	args := make([]any, len(ids))
+	for i, id := range ids {
+		ph[i] = "?"
+		args[i] = id
+	}
+	res, err := c.db.ExecContext(ctx, "DELETE FROM "+table+" WHERE rowid IN ("+joinComma(ph)+")", args...)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
+func joinComma(parts []string) string {
+	out := ""
+	for i, part := range parts {
+		if i > 0 {
+			out += ","
+		}
+		out += part
+	}
+	return out
+}
+
+func (c *Cleaner) purgeOncePostgres(ctx context.Context, nowMs, traceCutoffMs int64, holds *legalHolds, dryRun bool) (PurgeSummary, error) {
 	var sum PurgeSummary
 	listTx, err := c.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
@@ -173,45 +271,38 @@ func (c *Cleaner) purgeOncePostgres(ctx context.Context, nowMs, traceCutoffMs in
 		return sum, listErr
 	}
 
-	delBlobsSQL := port.Rebind(c.dialect, `
-		DELETE FROM debug_payload_blobs
-		WHERE (org_id, project_id, request_id) IN (
-			SELECT org_id, project_id, request_id FROM debug_payload_blobs
-			WHERE org_id = ? AND expires_at_ms <= ?
-			LIMIT ?
-		)`)
-	delTracesSQL := port.Rebind(c.dialect, `
-		DELETE FROM request_traces_meta
-		WHERE (org_id, request_id, created_at_ms) IN (
-			SELECT org_id, request_id, created_at_ms FROM request_traces_meta
-			WHERE org_id = ? AND created_at_ms <= ?
-			LIMIT ?
-		)`)
-
 	for _, orgID := range orgIDs {
+		// Debug payload blobs for this org (cursor over expires_at_ms, request_id).
+		lastExpires := int64(-1)
+		lastReq := ""
 		for {
 			if err := ctx.Err(); err != nil {
 				return sum, err
 			}
-			n, err := c.execOrgBatchDelete(ctx, orgID, delBlobsSQL, orgID, nowMs, c.batchSize)
+			n, held, err := c.pgPurgeBlobsBatch(ctx, orgID, nowMs, lastExpires, lastReq, holds, dryRun, &lastExpires, &lastReq)
 			if err != nil {
 				return sum, fmt.Errorf("ttl: purge expired debug_payload_blobs: %w", err)
 			}
 			sum.DeletedDebugBlobs += n
-			if n < int64(c.batchSize) {
+			sum.HeldDebugBlobs += held
+			if n+held < int64(c.batchSize) {
 				break
 			}
 		}
+		// Trace metadata for this org (cursor over created_at_ms, request_id).
+		lastCreated := int64(-1)
+		lastReq = ""
 		for {
 			if err := ctx.Err(); err != nil {
 				return sum, err
 			}
-			n, err := c.execOrgBatchDelete(ctx, orgID, delTracesSQL, orgID, traceCutoffMs, c.batchSize)
+			n, held, err := c.pgPurgeTracesBatch(ctx, orgID, traceCutoffMs, lastCreated, lastReq, holds, dryRun, &lastCreated, &lastReq)
 			if err != nil {
 				return sum, fmt.Errorf("ttl: purge aged request_traces_meta: %w", err)
 			}
 			sum.DeletedTracesMeta += n
-			if n < int64(c.batchSize) {
+			sum.HeldTracesMeta += held
+			if n+held < int64(c.batchSize) {
 				break
 			}
 		}
@@ -219,27 +310,152 @@ func (c *Cleaner) purgeOncePostgres(ctx context.Context, nowMs, traceCutoffMs in
 	return sum, nil
 }
 
-func (c *Cleaner) execOrgBatchDelete(ctx context.Context, orgID, query string, args ...any) (int64, error) {
+func (c *Cleaner) pgPurgeBlobsBatch(ctx context.Context, orgID string, nowMs, lastExpires int64, lastReq string, holds *legalHolds, dryRun bool, outExpires *int64, outReq *string) (deleted, held int64, err error) {
 	tx, err := c.db.BeginTx(ctx, nil)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	defer func() { _ = tx.Rollback() }()
 	if err := port.SetOrgRLSTx(ctx, tx, c.dialect, orgID); err != nil {
-		return 0, err
+		return 0, 0, err
 	}
-	res, err := tx.ExecContext(ctx, query, args...)
+	q := port.Rebind(c.dialect, `
+		SELECT request_id, project_id, created_at_ms, expires_at_ms
+		FROM debug_payload_blobs
+		WHERE org_id = ? AND expires_at_ms <= ?
+		  AND (expires_at_ms > ? OR (expires_at_ms = ? AND request_id > ?))
+		ORDER BY expires_at_ms, request_id LIMIT ?`)
+	rows, err := tx.QueryContext(ctx, q, orgID, nowMs, lastExpires, lastExpires, lastReq, c.batchSize)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return 0, err
+	type cand struct{ reqID, projectID string }
+	var del []cand
+	n := 0
+	for rows.Next() {
+		var reqID, projectID string
+		var createdMs, expiresMs int64
+		if err := rows.Scan(&reqID, &projectID, &createdMs, &expiresMs); err != nil {
+			_ = rows.Close()
+			return 0, 0, err
+		}
+		n++
+		*outExpires, *outReq = expiresMs, reqID
+		if holds.blobHeld(orgID, projectID, createdMs) {
+			held++
+			continue
+		}
+		del = append(del, cand{reqID, projectID})
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return 0, 0, err
+	}
+	_ = rows.Close()
+	if dryRun {
+		return int64(len(del)), held, nil
+	}
+	if len(del) > 0 {
+		var sb strings.Builder
+		args := []any{orgID}
+		sb.WriteString("DELETE FROM debug_payload_blobs WHERE org_id = ? AND (project_id, request_id) IN (")
+		for i, d := range del {
+			if i > 0 {
+				sb.WriteString(",")
+			}
+			sb.WriteString("(?,?)")
+			args = append(args, d.projectID, d.reqID)
+		}
+		sb.WriteString(")")
+		res, err := tx.ExecContext(ctx, port.Rebind(c.dialect, sb.String()), args...)
+		if err != nil {
+			return 0, 0, err
+		}
+		cnt, err := res.RowsAffected()
+		if err != nil {
+			return 0, 0, err
+		}
+		deleted = cnt
 	}
 	if err := tx.Commit(); err != nil {
-		return 0, err
+		return 0, 0, err
 	}
-	return n, nil
+	_ = n
+	return deleted, held, nil
+}
+
+func (c *Cleaner) pgPurgeTracesBatch(ctx context.Context, orgID string, cutoffMs, lastCreated int64, lastReq string, holds *legalHolds, dryRun bool, outCreated *int64, outReq *string) (deleted, held int64, err error) {
+	tx, err := c.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, 0, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := port.SetOrgRLSTx(ctx, tx, c.dialect, orgID); err != nil {
+		return 0, 0, err
+	}
+	q := port.Rebind(c.dialect, `
+		SELECT request_id, project_id, COALESCE(subject_pseudonym,''), created_at_ms
+		FROM request_traces_meta
+		WHERE org_id = ? AND created_at_ms <= ?
+		  AND (created_at_ms > ? OR (created_at_ms = ? AND request_id > ?))
+		ORDER BY created_at_ms, request_id LIMIT ?`)
+	rows, err := tx.QueryContext(ctx, q, orgID, cutoffMs, lastCreated, lastCreated, lastReq, c.batchSize)
+	if err != nil {
+		return 0, 0, err
+	}
+	type cand struct {
+		reqID     string
+		createdMs int64
+	}
+	var del []cand
+	for rows.Next() {
+		var reqID, projectID, subject string
+		var createdMs int64
+		if err := rows.Scan(&reqID, &projectID, &subject, &createdMs); err != nil {
+			_ = rows.Close()
+			return 0, 0, err
+		}
+		*outCreated, *outReq = createdMs, reqID
+		if holds.traceHeld(orgID, projectID, subject, createdMs) {
+			held++
+			continue
+		}
+		del = append(del, cand{reqID, createdMs})
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return 0, 0, err
+	}
+	_ = rows.Close()
+	if dryRun {
+		return int64(len(del)), held, nil
+	}
+	if len(del) > 0 {
+		var sb strings.Builder
+		args := []any{orgID}
+		sb.WriteString("DELETE FROM request_traces_meta WHERE org_id = ? AND (request_id, created_at_ms) IN (")
+		for i, d := range del {
+			if i > 0 {
+				sb.WriteString(",")
+			}
+			sb.WriteString("(?,?)")
+			args = append(args, d.reqID, d.createdMs)
+		}
+		sb.WriteString(")")
+		res, err := tx.ExecContext(ctx, port.Rebind(c.dialect, sb.String()), args...)
+		if err != nil {
+			return 0, 0, err
+		}
+		cnt, err := res.RowsAffected()
+		if err != nil {
+			return 0, 0, err
+		}
+		deleted = cnt
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, 0, err
+	}
+	return deleted, held, nil
 }
 
 // Start launches the background purge loop until ctx is canceled and returns a stop
