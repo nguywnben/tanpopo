@@ -17,7 +17,23 @@ import {
   triggerKillSwitch,
   updateGuardrailConnector,
   verifyAuditHashChain,
+  approveLegalHold,
+  approveLegalHoldRelease,
+  archiveLegalHoldRecord,
+  createLegalHold,
+  erasePrivacySubject,
+  exportDebugCapsule,
+  initiateLegalHoldRelease,
+  listDebugCapsules,
+  listLegalHolds,
+  registerCapsuleRecipientKey,
+  renewLegalHoldReview,
+  shredDebugCapsule,
+  type CapsuleKEMSuite,
   type GuardrailConnector,
+  type HpkeDebugCapsule,
+  type LegalHold,
+  type LegalHoldCreateBody,
 } from '../../api/managementClient';
 import type {components} from '../../api/generated';
 import {useI18n} from '../../i18n/I18nProvider';
@@ -46,6 +62,7 @@ type TargetLevel = components['schemas']['KillSwitchTriggerRequest']['target_lev
 type AuditEvent = components['schemas']['AuditEventResource'];
 type KillSwitch = components['schemas']['KillSwitchResource'];
 type Approval = components['schemas']['ApprovalRequestResource'];
+type CapsuleExport = components['schemas']['HpkeDebugCapsuleExportView'];
 
 const securityRoles: Role[] = ['OPERATOR', 'ORG_OWNER', 'TEAM_ADMIN', 'SECURITY_REVIEWER'];
 const approvalRoles: Role[] = ['OPERATOR', 'ORG_OWNER', 'TEAM_ADMIN', 'SECURITY_REVIEWER'];
@@ -104,6 +121,38 @@ export function SecurityPage({pathname, roles}: {pathname: string; roles: Role[]
   const [testBusy, setTestBusy] = useState(false);
   const [testResult, setTestResult] = useState<{blocked: boolean; code?: string; tokenized_text?: string; findings: {category: string; class: string; byte_start: number; byte_end: number; digest_sha256: string}[]} | null>(null);
   const [connectorBusyId, setConnectorBusyId] = useState('');
+
+  // TP-IMP-0078 privacy + legal-holds tab state (FEAT-134/135/137).
+  const [capsules, setCapsules] = useState<HpkeDebugCapsule[]>([]);
+  const [legalHolds, setLegalHolds] = useState<LegalHold[]>([]);
+  const [privacyDenied, setPrivacyDenied] = useState(false);
+  const [privacyError, setPrivacyError] = useState('');
+  const [privacyLoading, setPrivacyLoading] = useState(false);
+  const [privacyBusy, setPrivacyBusy] = useState(false);
+  const [recipientKeyId, setRecipientKeyId] = useState('');
+  const [recipientSuite, setRecipientSuite] = useState<CapsuleKEMSuite>('DHKEM_P256_HKDF_SHA256');
+  const [recipientPubKey, setRecipientPubKey] = useState('');
+  const [exportText, setExportText] = useState<CapsuleExport | null>(null);
+  const [subjectRef, setSubjectRef] = useState('');
+  const [eraseConfirmSlug, setEraseConfirmSlug] = useState('');
+  const [eraseOpen, setEraseOpen] = useState(false);
+  const [holdExternalRef, setHoldExternalRef] = useState('');
+  const [holdCitation, setHoldCitation] = useState('');
+  const [holdCustodians, setHoldCustodians] = useState('');
+  const [holdProjects, setHoldProjects] = useState('');
+  const [holdClasses, setHoldClasses] = useState('DEBUG_CAPSULES,TRACE_METADATA');
+  const [holdWindowFrom, setHoldWindowFrom] = useState('');
+  const [holdWindowTo, setHoldWindowTo] = useState('');
+  const [holdReviewDue, setHoldReviewDue] = useState('');
+  const [holdEnforcement, setHoldEnforcement] = useState<'ASYNC_VERIFIED' | 'FAIL_CLOSED_STRICT'>('FAIL_CLOSED_STRICT');
+  const [holdBackend, setHoldBackend] = useState<'CLOUD_OBJECT_LOCK_COMPLIANCE' | 'CLOUD_OBJECT_LOCK_GOVERNANCE' | 'LOCAL_SEALED_HASH_CHAIN'>('LOCAL_SEALED_HASH_CHAIN');
+  const [holdSuite, setHoldSuite] = useState<CapsuleKEMSuite>('DHKEM_P256_HKDF_SHA256');
+  const [holdMatterPubKey, setHoldMatterPubKey] = useState('');
+  const [holdMatterKeyId, setHoldMatterKeyId] = useState('');
+  const [holdBusyId, setHoldBusyId] = useState('');
+  const [renewDueMs, setRenewDueMs] = useState('');
+  const [archiveMatterId, setArchiveMatterId] = useState('');
+  const [archiveRecord, setArchiveRecord] = useState('');
 
   const authorized = roles.some(r => securityRoles.includes(r));
   const canReviewApprovals = roles.some(r => approvalRoles.includes(r));
@@ -252,6 +301,146 @@ export function SecurityPage({pathname, roles}: {pathname: string; roles: Role[]
     }
   }
 
+  // TP-IMP-0078 privacy/legal-holds loaders and actions.
+  const loadPrivacy = useCallback(async () => {
+    setPrivacyLoading(true);
+    setPrivacyError('');
+    setPrivacyDenied(false);
+    try {
+      const [caps, holds] = await Promise.all([listDebugCapsules(undefined), listLegalHolds(undefined)]);
+      setCapsules(caps.capsules ?? []);
+      setLegalHolds(holds.legal_holds ?? []);
+    } catch (cause) {
+      if (isForbiddenError(cause)) setPrivacyDenied(true);
+      else setPrivacyError(errText(cause, t));
+    } finally {
+      setPrivacyLoading(false);
+    }
+  }, [t]);
+
+  useEffect(() => {
+    if ((activeTab === 'privacy' || activeTab === 'legal-holds') && authorized) void loadPrivacy();
+  }, [activeTab, authorized, loadPrivacy]);
+
+  async function handleRegisterRecipient() {
+    setPrivacyBusy(true);
+    setPrivacyError('');
+    try {
+      await registerCapsuleRecipientKey(undefined, {key_id: recipientKeyId, kem_suite: recipientSuite, public_key_b64: recipientPubKey});
+      setNotice(t('security.privacy.recipientRegistered'));
+    } catch (cause) {
+      if (isForbiddenError(cause)) setPrivacyDenied(true);
+      else setPrivacyError(errText(cause, t));
+    } finally {
+      setPrivacyBusy(false);
+    }
+  }
+
+  async function handleCapsuleExport(cap: HpkeDebugCapsule) {
+    setPrivacyError('');
+    try {
+      const exported = await exportDebugCapsule(undefined, cap.project_id ?? '', cap.id ?? '');
+      setExportText(exported);
+    } catch (cause) {
+      if (isForbiddenError(cause)) setPrivacyDenied(true);
+      else setPrivacyError(errText(cause, t));
+    }
+  }
+
+  async function handleCapsuleShred(cap: HpkeDebugCapsule) {
+    setPrivacyError('');
+    try {
+      await shredDebugCapsule(undefined, cap.project_id ?? '', cap.id ?? '');
+      setCapsules(rows => rows.filter(r => r.id !== cap.id));
+    } catch (cause) {
+      if (isForbiddenError(cause)) setPrivacyDenied(true);
+      else setPrivacyError(errText(cause, t));
+    }
+  }
+
+  async function handleEraseSubject() {
+    setPrivacyBusy(true);
+    setPrivacyError('');
+    try {
+      const result = await erasePrivacySubject(undefined, subjectRef);
+      const deferred = (result.deferred ?? []).length;
+      setNotice(deferred > 0 ? t('security.privacy.deferredNotice') : t('security.privacy.erasedNotice'));
+      setEraseOpen(false);
+      setEraseConfirmSlug('');
+      await loadPrivacy();
+    } catch (cause) {
+      if (isForbiddenError(cause)) setPrivacyDenied(true);
+      else setPrivacyError(errText(cause, t));
+    } finally {
+      setPrivacyBusy(false);
+    }
+  }
+
+  function csvList(value: string): string[] {
+    return value.split(',').map(v => v.trim()).filter(Boolean);
+  }
+
+  async function handleHoldCreate() {
+    setPrivacyBusy(true);
+    setPrivacyError('');
+    try {
+      await createLegalHold(undefined, {
+        matter_external_ref: holdExternalRef,
+        legal_citation_note: holdCitation,
+        custodian_pseudonyms: csvList(holdCustodians),
+        scoped_project_ids: csvList(holdProjects),
+        scoped_record_classes: csvList(holdClasses) as LegalHoldCreateBody['scoped_record_classes'],
+        window_from_ms: Number(holdWindowFrom),
+        window_to_ms: Number(holdWindowTo),
+        periodic_review_due_at_ms: Number(holdReviewDue),
+        enforcement_mode: holdEnforcement,
+        worm_backend_mode: holdBackend,
+        hpke_kem_suite: holdSuite,
+        matter_hpke_public_key_b64: holdMatterPubKey,
+        matter_hpke_key_id: holdMatterKeyId,
+      });
+      setNotice(t('security.legalholds.createdNotice'));
+      await loadPrivacy();
+    } catch (cause) {
+      if (isForbiddenError(cause)) setPrivacyDenied(true);
+      else setPrivacyError(errText(cause, t));
+    } finally {
+      setPrivacyBusy(false);
+    }
+  }
+
+  async function handleHoldAction(hold: LegalHold, action: 'approve' | 'initiate' | 'approveRelease' | 'renew') {
+    setHoldBusyId(hold.id ?? '');
+    setPrivacyError('');
+    try {
+      if (action === 'approve') await approveLegalHold(undefined, hold.id ?? '', 'PROPOSED_SCOPED');
+      else if (action === 'initiate') await initiateLegalHoldRelease(undefined, hold.id ?? '', hold.state ?? '');
+      else if (action === 'approveRelease') await approveLegalHoldRelease(undefined, hold.id ?? '', 'RELEASE_PENDING_SECOND_APPROVER');
+      else await renewLegalHoldReview(undefined, hold.id ?? '', 'PERIODIC_REVIEW_DUE', Number(renewDueMs));
+      await loadPrivacy();
+    } catch (cause) {
+      if (isForbiddenError(cause)) setPrivacyDenied(true);
+      else setPrivacyError(errText(cause, t));
+    } finally {
+      setHoldBusyId('');
+    }
+  }
+
+  async function handleHoldArchive() {
+    setPrivacyBusy(true);
+    setPrivacyError('');
+    try {
+      const receipt = await archiveLegalHoldRecord(undefined, archiveMatterId, archiveRecord);
+      setNotice(t('security.legalholds.archivedNotice', {seq: receipt.seq}));
+      setArchiveRecord('');
+    } catch (cause) {
+      if (isForbiddenError(cause)) setPrivacyDenied(true);
+      else setPrivacyError(errText(cause, t));
+    } finally {
+      setPrivacyBusy(false);
+    }
+  }
+
   async function loadMoreAudit() {
     if (!nextAuditCursor || loadingMore) return;
     const gen = genRef.current;
@@ -387,8 +576,8 @@ export function SecurityPage({pathname, roles}: {pathname: string; roles: Role[]
         label={t('security.tabsLabel')}
         activeId={activeTab}
         onSelect={id => {
-          if (id === 'guardrails') {
-            setTabOverride('guardrails');
+          if (id === 'guardrails' || id === 'privacy' || id === 'legal-holds') {
+            setTabOverride(id);
             navigate('/security/audit-log');
           } else {
             setTabOverride(null);
@@ -402,6 +591,8 @@ export function SecurityPage({pathname, roles}: {pathname: string; roles: Role[]
           {id: 'kill-switches', label: t('security.tabKillSwitches'), count: killSwitches.length},
           {id: 'audit', label: t('security.tabAudit')},
           {id: 'guardrails', label: t('security.tabGuardrails'), count: guardrailIncidents.length || undefined},
+          {id: 'privacy', label: t('security.tabPrivacy'), count: capsules.length || undefined},
+          {id: 'legal-holds', label: t('security.tabLegalHolds'), count: legalHolds.length || undefined},
         ]}
       />
 
@@ -691,6 +882,217 @@ export function SecurityPage({pathname, roles}: {pathname: string; roles: Role[]
           </div>
         </PermissionBoundary>
       ) : null}
+
+      {activeTab === 'privacy' ? (
+        <PermissionBoundary hasPermission={!privacyDenied}>
+          <div className="tp-stack">
+            {privacyError ? <Banner tone="danger">{privacyError}</Banner> : null}
+            <Banner tone="warn">{t('security.privacy.threatNote')}</Banner>
+
+            <section className="tp-section">
+              <SectionHeader title={t('security.privacy.recipientTitle')} />
+              <p className="tp-muted">{t('security.privacy.recipientDesc')}</p>
+              <div className="tp-toolbar">
+                <TextField label={t('security.privacy.recipientKeyId')} value={recipientKeyId} onChange={e => setRecipientKeyId(e.target.value)} />
+                <SelectField
+                  label={t('security.privacy.recipientSuite')}
+                  value={recipientSuite}
+                  onChange={v => setRecipientSuite(v as CapsuleKEMSuite)}
+                  options={[
+                    {value: 'DHKEM_P256_HKDF_SHA256', label: 'DHKEM(P-256)'},
+                    {value: 'MLKEM768_P256_HKDF_SHA256', label: 'MLKEM768-P256'},
+                    {value: 'FIPS_ONLY_ECDH_P256_GCM', label: 'FIPS-only ECDH'},
+                  ]}
+                />
+                <div className="tp-toolbar-field tp-toolbar-field-wide">
+                  <TextField label={t('security.privacy.recipientPubKey')} value={recipientPubKey} onChange={e => setRecipientPubKey(e.target.value)} />
+                </div>
+                <Button variant="secondary" size="sm" loading={privacyBusy} disabled={!recipientKeyId || !recipientPubKey} onClick={() => void handleRegisterRecipient()}>
+                  {t('security.privacy.registerRecipient')}
+                </Button>
+              </div>
+            </section>
+
+            <section className="tp-section">
+              <SectionHeader title={t('security.privacy.capsulesTitle')} count={capsules.length} />
+              <p className="tp-muted">{t('security.privacy.capsulesDesc')}</p>
+              <DataTable
+                ariaLabel={t('security.privacy.capsulesTitle')}
+                loading={privacyLoading}
+                rows={capsules}
+                rowKey={row => row.id ?? ''}
+                emptyTitle={t('security.privacy.capsulesEmpty')}
+                columns={[
+                  {id: 'id', header: t('security.privacy.colCapsule'), primary: true, width: '20%', render: row => <span className="mono">{row.id}</span>},
+                  {id: 'project', header: t('security.privacy.colProject'), width: '16%', render: row => <span className="mono">{row.project_id}</span>},
+                  {id: 'request', header: t('security.privacy.colRequest'), width: '16%', render: row => <span className="mono">{row.request_id}</span>},
+                  {id: 'suite', header: t('security.privacy.colSuite'), width: '18%', render: row => <span className="mono">{row.kem_suite}</span>},
+                  {id: 'state', header: t('security.privacy.colState'), width: '14%', render: row => <StatusPill tone={row.state === 'SHREDDED' ? 'danger' : 'warn'} label={row.state ?? ''} />},
+                  {id: 'expires', header: t('security.privacy.colExpires'), width: '16%', render: row => <span>{row.expires_at_ms ? formatDateTime(row.expires_at_ms) : ''}</span>},
+                  {
+                    id: 'actions',
+                    header: t('common.actions'),
+                    width: '20%',
+                    render: row => (
+                      <span className="tp-row">
+                        <Button variant="secondary" size="sm" disabled={row.state === 'SHREDDED'} onClick={() => void handleCapsuleExport(row)}>{t('security.privacy.exportAction')}</Button>
+                        <Button variant="danger" size="sm" disabled={row.state === 'SHREDDED'} onClick={() => void handleCapsuleShred(row)}>{t('security.privacy.shredAction')}</Button>
+                      </span>
+                    ),
+                  },
+                ]}
+              />
+              {exportText ? (
+                <CodeBlock
+                  title={t('security.privacy.exportTitle')}
+                  code={`enc: ${exportText.hpke_enc_b64 ?? ''}\nsealed: ${exportText.sealed_payload_b64 ?? ''}`}
+                />
+              ) : null}
+            </section>
+
+            <section className="tp-section">
+              <SectionHeader title={t('security.privacy.eraseTitle')} />
+              <p className="tp-muted">{t('security.privacy.eraseDesc')}</p>
+              <div className="tp-toolbar">
+                <div className="tp-toolbar-field tp-toolbar-field-wide">
+                  <TextField label={t('security.privacy.subjectRef')} value={subjectRef} onChange={e => setSubjectRef(e.target.value)} />
+                </div>
+                <Button variant="danger" size="sm" disabled={!subjectRef} onClick={() => { setEraseConfirmSlug(''); setEraseOpen(true); }}>
+                  {t('security.privacy.eraseAction')}
+                </Button>
+              </div>
+            </section>
+          </div>
+        </PermissionBoundary>
+      ) : null}
+
+      {activeTab === 'legal-holds' ? (
+        <PermissionBoundary hasPermission={!privacyDenied}>
+          <div className="tp-stack">
+            {privacyError ? <Banner tone="danger">{privacyError}</Banner> : null}
+            <Banner tone="warn">{t('security.legalholds.dualCustodyNote')}</Banner>
+
+            <section className="tp-section">
+              <SectionHeader title={t('security.legalholds.title')} count={legalHolds.length} />
+              <DataTable
+                ariaLabel={t('security.legalholds.title')}
+                loading={privacyLoading}
+                rows={legalHolds}
+                rowKey={row => row.id ?? ''}
+                emptyTitle={t('security.legalholds.empty')}
+                columns={[
+                  {id: 'ref', header: t('security.legalholds.colRef'), primary: true, width: '18%', render: row => <span className="mono">{row.matter_external_ref}</span>},
+                  {id: 'state', header: t('security.legalholds.colState'), width: '20%', render: row => <StatusPill tone={row.state === 'DUAL_CUSTODY_ACTIVE' ? 'ok' : row.state === 'RELEASED_RETENTION_RESUMED' ? 'info' : 'warn'} label={row.state ?? ''} />},
+                  {id: 'proposer', header: t('security.legalholds.colProposer'), width: '16%', render: row => <span className="mono">{row.proposer_principal_id}</span>},
+                  {id: 'approver', header: t('security.legalholds.colApprover'), width: '16%', render: row => <span className="mono">{row.approver_principal_id ?? ''}</span>},
+                  {id: 'review', header: t('security.legalholds.colReviewDue'), width: '14%', render: row => <span>{row.periodic_review_due_at_ms ? formatDateTime(row.periodic_review_due_at_ms) : ''}</span>},
+                  {
+                    id: 'actions',
+                    header: t('common.actions'),
+                    width: '16%',
+                    render: row => (
+                      <span className="tp-row">
+                        {row.state === 'PROPOSED_SCOPED' ? <Button variant="primary" size="sm" loading={holdBusyId === row.id} onClick={() => void handleHoldAction(row, 'approve')}>{t('security.legalholds.approveAction')}</Button> : null}
+                        {row.state === 'DUAL_CUSTODY_ACTIVE' ? <Button variant="secondary" size="sm" loading={holdBusyId === row.id} onClick={() => void handleHoldAction(row, 'initiate')}>{t('security.legalholds.releaseInitiateAction')}</Button> : null}
+                        {row.state === 'PERIODIC_REVIEW_DUE' ? <Button variant="secondary" size="sm" loading={holdBusyId === row.id} onClick={() => void handleHoldAction(row, 'initiate')}>{t('security.legalholds.releaseInitiateAction')}</Button> : null}
+                        {row.state === 'PERIODIC_REVIEW_DUE' ? <Button variant="primary" size="sm" loading={holdBusyId === row.id} onClick={() => void handleHoldAction(row, 'renew')}>{t('security.legalholds.renewAction')}</Button> : null}
+                        {row.state === 'RELEASE_PENDING_SECOND_APPROVER' ? <Button variant="primary" size="sm" loading={holdBusyId === row.id} onClick={() => void handleHoldAction(row, 'approveRelease')}>{t('security.legalholds.releaseApproveAction')}</Button> : null}
+                      </span>
+                    ),
+                  },
+                ]}
+              />
+              <div className="tp-toolbar">
+                <TextField label={t('security.legalholds.renewDueMs')} value={renewDueMs} onChange={e => setRenewDueMs(e.target.value)} />
+              </div>
+            </section>
+
+            <section className="tp-section">
+              <SectionHeader title={t('security.legalholds.archiveTitle')} />
+              <div className="tp-toolbar">
+                <SelectField
+                  label={t('security.legalholds.colRef')}
+                  value={archiveMatterId}
+                  onChange={setArchiveMatterId}
+                  options={legalHolds.map(h => ({value: h.id ?? '', label: h.matter_external_ref ?? h.id ?? ''}))}
+                />
+                <div className="tp-toolbar-field tp-toolbar-field-wide">
+                  <TextField label={t('security.legalholds.archiveRecord')} value={archiveRecord} onChange={e => setArchiveRecord(e.target.value)} />
+                </div>
+                <Button variant="secondary" size="sm" loading={privacyBusy} disabled={!archiveMatterId || !archiveRecord} onClick={() => void handleHoldArchive()}>
+                  {t('security.legalholds.archiveAction')}
+                </Button>
+              </div>
+            </section>
+
+            <section className="tp-section">
+              <SectionHeader title={t('security.legalholds.createTitle')} />
+              <div className="tp-toolbar">
+                <TextField label={t('security.legalholds.externalRef')} value={holdExternalRef} onChange={e => setHoldExternalRef(e.target.value)} />
+                <TextField label={t('security.legalholds.citation')} value={holdCitation} onChange={e => setHoldCitation(e.target.value)} />
+                <TextField label={t('security.legalholds.custodians')} value={holdCustodians} onChange={e => setHoldCustodians(e.target.value)} />
+                <TextField label={t('security.legalholds.projects')} value={holdProjects} onChange={e => setHoldProjects(e.target.value)} />
+                <TextField label={t('security.legalholds.classes')} value={holdClasses} onChange={e => setHoldClasses(e.target.value)} />
+                <TextField label={t('security.legalholds.windowFrom')} value={holdWindowFrom} onChange={e => setHoldWindowFrom(e.target.value)} />
+                <TextField label={t('security.legalholds.windowTo')} value={holdWindowTo} onChange={e => setHoldWindowTo(e.target.value)} />
+                <TextField label={t('security.legalholds.reviewDue')} value={holdReviewDue} onChange={e => setHoldReviewDue(e.target.value)} />
+                <SelectField
+                  label={t('security.legalholds.enforcement')}
+                  value={holdEnforcement}
+                  onChange={v => setHoldEnforcement(v as typeof holdEnforcement)}
+                  options={[
+                    {value: 'FAIL_CLOSED_STRICT', label: 'FAIL_CLOSED_STRICT'},
+                    {value: 'ASYNC_VERIFIED', label: 'ASYNC_VERIFIED'},
+                  ]}
+                />
+                <SelectField
+                  label={t('security.legalholds.backend')}
+                  value={holdBackend}
+                  onChange={v => setHoldBackend(v as typeof holdBackend)}
+                  options={[
+                    {value: 'LOCAL_SEALED_HASH_CHAIN', label: 'LOCAL_SEALED_HASH_CHAIN'},
+                    {value: 'CLOUD_OBJECT_LOCK_COMPLIANCE', label: 'CLOUD_OBJECT_LOCK_COMPLIANCE'},
+                    {value: 'CLOUD_OBJECT_LOCK_GOVERNANCE', label: 'CLOUD_OBJECT_LOCK_GOVERNANCE'},
+                  ]}
+                />
+                <SelectField
+                  label={t('security.legalholds.kemSuite')}
+                  value={holdSuite}
+                  onChange={v => setHoldSuite(v as CapsuleKEMSuite)}
+                  options={[
+                    {value: 'DHKEM_P256_HKDF_SHA256', label: 'DHKEM(P-256)'},
+                    {value: 'MLKEM768_P256_HKDF_SHA256', label: 'MLKEM768-P256'},
+                    {value: 'FIPS_ONLY_ECDH_P256_GCM', label: 'FIPS-only ECDH'},
+                  ]}
+                />
+                <TextField label={t('security.legalholds.matterPubKey')} value={holdMatterPubKey} onChange={e => setHoldMatterPubKey(e.target.value)} />
+                <TextField label={t('security.legalholds.matterKeyId')} value={holdMatterKeyId} onChange={e => setHoldMatterKeyId(e.target.value)} />
+                <Button variant="primary" size="sm" loading={privacyBusy} onClick={() => void handleHoldCreate()}>
+                  {t('security.legalholds.createAction')}
+                </Button>
+              </div>
+            </section>
+          </div>
+        </PermissionBoundary>
+      ) : null}
+
+      <ConfirmDialog
+        open={eraseOpen}
+        onClose={() => setEraseOpen(false)}
+        title={t('security.privacy.eraseTitle')}
+        description={t('security.privacy.eraseDesc')}
+        confirmLabel={t('security.privacy.eraseAction')}
+        busy={privacyBusy}
+        confirmDisabled={eraseConfirmSlug !== subjectRef || !subjectRef}
+        onConfirm={() => void handleEraseSubject()}
+      >
+        <TextField
+          label={t('security.privacy.eraseConfirmLabel')}
+          required
+          value={eraseConfirmSlug}
+          onChange={event => setEraseConfirmSlug(event.target.value)}
+        />
+      </ConfirmDialog>
 
       <Drawer
         open={triggerOpen}
