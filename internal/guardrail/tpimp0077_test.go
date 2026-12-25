@@ -278,3 +278,39 @@ func TestTokenizeRehydrateAC136(t *testing.T) {
 		t.Fatalf("expected guardrail_unavailable 503, got %+v", berr)
 	}
 }
+
+// QA R1 follow-up: JSON-escaped token form (\u003cTOKEN\u003e, as
+// emitted by Go json.Marshal) rehydrates, including split across
+// Feed chunks; unknown escaped tokens pass through untouched.
+func TestRehydratorEscapedTokenForms(t *testing.T) {
+	tok := NewTokenizer(&Scanner{})
+	defer tok.Close()
+	token := tok.Tokenize("user@example.com")
+	escaped := `\u003c` + strings.Trim(token, "<>") + `\u003e`
+
+	r := NewRehydrator(tok)
+	out := r.Feed([]byte("mail " + escaped[:5]))
+	out += r.Feed([]byte(escaped[5:9]))
+	out += r.Feed([]byte(escaped[9:] + " done"))
+	out += r.Flush()
+	if !strings.Contains(out, "user@example.com") {
+		t.Fatalf("escaped token must rehydrate, got %q", out)
+	}
+	if strings.Contains(out, "EMAIL_") || strings.Contains(out, `\u003c`) {
+		t.Fatalf("escaped token bytes must not leak, got %q", out)
+	}
+
+	r2 := NewRehydrator(tok)
+	out2 := r2.Feed([]byte(`\u003cUNKNOWN_99\u003e`)) + r2.Flush()
+	if out2 != `\u003cUNKNOWN_99\u003e` {
+		t.Fatalf("unknown escaped token must pass through, got %q", out2)
+	}
+
+	// Uppercase hex escape letter also matches.
+	r3 := NewRehydrator(tok)
+	upper := `\u003C` + strings.Trim(token, "<>") + `\u003E`
+	out3 := r3.Feed([]byte(upper)) + r3.Flush()
+	if !strings.Contains(out3, "user@example.com") {
+		t.Fatalf("uppercase-hex escaped token must rehydrate, got %q", out3)
+	}
+}

@@ -14,6 +14,7 @@
 package http
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -182,7 +183,12 @@ func (s *Server) guardrailClassification(key *snapshot.VirtualKeyView) (guardrai
 // the tokenized body (secrets/GlassWorm/injection still BLOCK).
 func (s *Server) checkGuardrailPreEgress(ctx context.Context, rawBody []byte, key *snapshot.VirtualKeyView) (*guardrail.BlockError, *guardrail.Tokenizer, []byte) {
 	var obj map[string]any
-	if err := json.Unmarshal(rawBody, &obj); err != nil || obj == nil {
+	// UseNumber (QA R6): tokenize-and-forward re-marshals this
+	// object, so numbers must survive verbatim (9007199254740993
+	// must not degrade through float64).
+	dec := json.NewDecoder(bytes.NewReader(rawBody))
+	dec.UseNumber()
+	if err := dec.Decode(&obj); err != nil || obj == nil {
 		// Uninspectable payloads fail closed at strict-parse time in
 		// the handlers before this point; reaching here with invalid
 		// JSON means scan the raw bytes as one segment.

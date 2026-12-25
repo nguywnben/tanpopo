@@ -658,7 +658,11 @@ func (s *Server) executeSyncChatCompletionAttempt(
 			w.Header().Set("X-Tanpopo-Cache", "BYPASS")
 		}
 	}
-	writeSettledJSONResponse(w, ctx, reqID, headerUsage, finalBody, idemClaim)
+	// QA R1 (TP-IMP-0077): rehydrate tokenized placeholders on the
+	// client-visible sync body, exactly like the cache-hit sites
+	// above and responses.go. Cache/idempotency stores above keep
+	// the raw upstream body; only the egress write is rehydrated.
+	writeSettledJSONResponse(w, ctx, reqID, headerUsage, rehydrateGuardrailBytes(ctx, finalBody), idemClaim)
 	return failover.AttemptResult{
 		Succeeded:  true,
 		Outcome:    breaker.OutcomeSuccess,

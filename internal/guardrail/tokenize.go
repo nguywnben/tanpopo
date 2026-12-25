@@ -144,9 +144,86 @@ func (r *Rehydrator) Flush() string {
 	return r.drain(true)
 }
 
+// escapedTokenLen bounds a JSON-escaped token form
+// (\u003cTOKEN\u003e) including both 6-byte escapes.
+const escapedTokenMaxBytes = tokenMaxBytes + 12
+
+// matchEscapedToken reports whether buf starts with a potential
+// JSON-escaped token "\u003c<INTERIOR>\u003e". It returns the
+// total byte length and the literal "<INTERIOR>" candidate when
+// the terminator is present; undecidable (buffer too short to
+// rule out) while more input may arrive.
+func matchEscapedToken(buf []byte) (total int, cand string, complete, possible bool) {
+	const openEsc = `\u003c`
+	if len(buf) == 0 {
+		return 0, "", false, true
+	}
+	// Prefix check against "\u003c" (hex letter case-insensitive).
+	n := len(buf)
+	if n > 6 {
+		n = 6
+	}
+	for i := 0; i < n; i++ {
+		want := openEsc[i]
+		got := buf[i]
+		if want == 'c' && (got == 'C' || got == 'c') {
+			continue
+		}
+		if got != want {
+			return 0, "", false, false
+		}
+	}
+	if len(buf) < 6 {
+		return 0, "", false, true // possible prefix, need more bytes
+	}
+	limit := len(buf)
+	if limit > escapedTokenMaxBytes {
+		limit = escapedTokenMaxBytes
+	}
+	for i := 6; i+6 <= limit; i++ {
+		if buf[i] == '\\' && i+6 <= len(buf) &&
+			buf[i+1] == 'u' && buf[i+2] == '0' && buf[i+3] == '0' && buf[i+4] == '3' &&
+			(buf[i+5] == 'e' || buf[i+5] == 'E') {
+			interior := string(buf[6:i])
+			return i + 6, "<" + interior + ">", true, true
+		}
+		c := buf[i]
+		if !(c == '_' || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) {
+			return 0, "", false, false
+		}
+	}
+	if len(buf) > escapedTokenMaxBytes {
+		return 0, "", false, false
+	}
+	return 0, "", false, true
+}
+
 func (r *Rehydrator) drain(final bool) string {
 	var b strings.Builder
 	for len(r.buf) > 0 {
+		if r.buf[0] == '\\' {
+			// JSON-escaped token form "\u003cTOKEN\u003e" (Go
+			// json.Marshal HTML-escapes '<'/'>'): QA R1 follow-up.
+			total, cand, complete, possible := matchEscapedToken(r.buf)
+			if possible && !complete && !final {
+				break // hold partial escape for the next chunk
+			}
+			if complete && reTokenShape.MatchString(cand) {
+				if orig, ok := r.lookup.Lookup(cand); ok {
+					b.WriteString(orig)
+				} else {
+					b.Write(r.buf[:total])
+				}
+				r.buf = r.buf[total:]
+				continue
+			}
+			if complete {
+				b.Write(r.buf[:total])
+				r.buf = r.buf[total:]
+				continue
+			}
+			// Not an escaped token: fall through to rune emit.
+		}
 		if r.buf[0] != '<' {
 			// Emit one complete rune.
 			_, size := utf8.DecodeRune(r.buf)

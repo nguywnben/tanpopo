@@ -4,7 +4,10 @@
 package http_test
 
 import (
+	"encoding/json"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"regexp"
 	"strings"
 	"testing"
@@ -259,5 +262,92 @@ func TestTPIMP0077LiveTokenizeForward(t *testing.T) {
 	}
 	if got := len(h.fake.Requests()); got != 0 {
 		t.Fatalf("secret block must egress 0 bytes, got %d", got)
+	}
+}
+
+// seedTokenizeClassification77 installs a REVERSIBLE_TOKENIZE_RAM
+// org classification policy and refreshes the snapshot catalog.
+func seedTokenizeClassification77(t *testing.T, h *ingressHarness) {
+	t.Helper()
+	if _, err := h.store.RawDB().ExecContext(h.ctx, `CREATE TABLE IF NOT EXISTS data_classification_policies (
+		id TEXT PRIMARY KEY, org_id TEXT NOT NULL, project_id TEXT,
+		jurisdiction_profile TEXT NOT NULL DEFAULT '', pii_action TEXT NOT NULL,
+		entity_detectors_jcs TEXT NOT NULL DEFAULT '{}', fail_closed_on_fault INTEGER NOT NULL DEFAULT 1,
+		updated_at_ms INTEGER NOT NULL DEFAULT 0)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.store.RawDB().ExecContext(h.ctx,
+		`INSERT INTO data_classification_policies (id, org_id, project_id, jurisdiction_profile, pii_action, entity_detectors_jcs, fail_closed_on_fault, updated_at_ms)
+		 VALUES ('clspol77echo', ?, NULL, 'GLOBAL_BASELINE', 'REVERSIBLE_TOKENIZE_RAM', '{}', 1, 1)`, h.org.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.snapshots.Refresh(h.ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// QA R1: the chat SYNC success path rehydrates tokens echoed by the
+// upstream (Go-marshaled, hence \u003c-escaped) before the client
+// write; the caller receives the original value, never the token.
+func TestTPIMP0077SyncTokenEchoRehydrated(t *testing.T) {
+	h := setupIngressHarness(t, 0)
+	seedTokenizeClassification77(t, h)
+
+	echo := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		var req struct {
+			Messages []struct {
+				Content string `json:"content"`
+			} `json:"messages"`
+		}
+		_ = json.Unmarshal(raw, &req)
+		content := ""
+		if len(req.Messages) > 0 {
+			content = req.Messages[0].Content
+		}
+		w.Header().Set("Content-Type", "application/json")
+		// json.Marshal HTML-escapes '<'/'>' (\u003c/\u003e), the
+		// escaped token form a Go upstream emits on the wire.
+		respBody, _ := json.Marshal(map[string]any{
+			"id": "chatcmpl_echo", "object": "chat.completion", "model": "echo",
+			"choices": []any{map[string]any{
+				"index":         0,
+				"message":       map[string]any{"role": "assistant", "content": content},
+				"finish_reason": "stop",
+			}},
+			"usage": map[string]any{"prompt_tokens": 3, "completion_tokens": 2, "total_tokens": 5},
+		})
+		_, _ = w.Write(respBody)
+	}))
+	t.Cleanup(echo.Close)
+	if _, err := h.store.RawDB().ExecContext(h.ctx, `UPDATE provider_connections SET endpoint_base_url = ?, version = version + 1 WHERE id = ?`, echo.URL, h.connID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.store.RawDB().ExecContext(h.ctx, `INSERT INTO config_changelog (org_id, entity_kind, entity_id, mutation_type, emergency, created_at_ms) VALUES (?, 'provider_connection', ?, 'UPSERT', 0, 1760000240200)`, h.org.ID, h.connID); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.snapshots.Refresh(h.ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	body := []byte(`{"model":"acme/chat-1","messages":[{"role":"user","content":"contact user@example.com please"}]}`)
+	resp := doIngressReq(t, h, http.MethodPost, "/v1/chat/completions", h.vkeyRaw, body, nil)
+	code, _, respBody := readJSONResp(t, resp)
+	if code != http.StatusOK {
+		t.Fatalf("expected 200, got %d body=%v", code, respBody)
+	}
+	content := ""
+	if choices, ok := respBody["choices"].([]any); ok && len(choices) > 0 {
+		if ch, ok := choices[0].(map[string]any); ok {
+			if msg, ok := ch["message"].(map[string]any); ok {
+				content, _ = msg["content"].(string)
+			}
+		}
+	}
+	if !strings.Contains(content, "user@example.com") {
+		t.Fatalf("sync response must be rehydrated to original value, got content=%q body=%v", content, respBody)
+	}
+	if strings.Contains(content, "EMAIL_") {
+		t.Fatalf("token placeholder must never reach the caller, got %q", content)
 	}
 }
