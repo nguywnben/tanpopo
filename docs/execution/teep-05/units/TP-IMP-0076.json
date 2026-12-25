@@ -21,20 +21,32 @@
   "dependencies": [
     "TP-IMP-0075"
   ],
-  "lifecycle_state": "IMPLEMENTATION_IN_PROGRESS",
+  "lifecycle_state": "TECHNICALLY_ACCEPTED_DELEGATED",
   "attempt": 1,
   "multica_issue_key": "PAND-114",
   "multica_issue_id": "01a2735e-c407-710d-975a-887e8dbee42c",
   "slice_branch": "pand-tp-imp-0076",
-  "slice_pr_number": null,
+  "slice_pr_number": 89,
   "starting_checkpoint_sha": "6469e0ebe319f313159c829ed5af2966f9ee2a01",
-  "implementation_sha": null,
-  "qualified_sha": null,
+  "implementation_sha": "5d48855ef23b3d63185f7820af8d5a16544d1ba1",
+  "qualified_sha": "5d48855ef23b3d63185f7820af8d5a16544d1ba1",
   "implementer_agent_id": "4e5d6e08-6e28-4c49-b17a-c10a8b58fb96",
   "writer_grant_id": null,
-  "verification_status": "NOT_STARTED",
-  "verification_evidence": [],
-  "independent_review_ids": [],
+  "verification_status": "PASS",
+  "verification_evidence": [
+    {
+      "kind": "QA_VERIFICATION",
+      "verdict": "PASS",
+      "reviewed_sha": "651c01ee9822a8237a85c705f8462c23264aa9f3",
+      "reviewer_agent_id": "68a835d6-e39f-4869-8190-bf9146aea8a0",
+      "multica_comment_id": "01a2ac08-5cdd-7e54-a22e-312780271b22",
+      "verdict_sha256": "4c6ac6d8544d423fe539ffc389590e8a31ec8a7032ba102df34122504484845d"
+    }
+  ],
+  "independent_review_ids": [
+    "REV-TP-IMP-0076-CR",
+    "REV-TP-IMP-0076-SA"
+  ],
   "path_refinements": [
     {
       "unit_id": "TP-IMP-0076",
@@ -142,13 +154,22 @@
       "paths": [
         "internal/admin/http/server.go"
       ]
+    },
+    {
+      "unit_id": "TP-IMP-0076",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2abfb-bebb-7e4b-85ff-159bc9a5c37d",
+      "reason": "Attribution-only ruling: exactly internal/storage/postgres/tpimp0076_live_test.go, covering only the transient touches in b1ff86cf/651c01ee (created, then moved into owned internal/telemetry/ttl/). Condition verified: net diff vs base 6469e0eb for that path is empty — file absent at the head and no other internal/storage/postgres/ change in the net diff. Sanctions no landing change under internal/storage/postgres/. Tech Lead attribution ruling 01a2abfb-bebb-7e4b-85ff-159bc9a5c37d on PAND-114.",
+      "paths": [
+        "internal/storage/postgres/tpimp0076_live_test.go"
+      ]
     }
   ],
   "migration_refinements": [],
   "blocker_or_failure": null,
-  "acceptance_authority": null,
-  "accepted_by_role": null,
-  "accepted_comment_id": null,
+  "acceptance_authority": "DELEGATED_ENGINEERING_TEAM_DEC_105",
+  "accepted_by_role": "Tech Lead",
+  "accepted_comment_id": "01a2ac08-a717-7078-bc05-cd222e091119",
   "founder_final_acceptance": false,
   "w6_production_runtime_certified": false,
   "feature_count": 3,
