@@ -179,6 +179,18 @@ SANCTIONED_ADMIN_OPS = {
     ("POST", "/admin/v1/cache:invalidate"),
     ("GET", "/admin/v1/cache/semantic/namespaces"),
     ("POST", "/admin/v1/cache/semantic/namespaces"),
+    # TP-IMP-0076 DOM-08 Part 2 ops (Tech Lead ruling
+    # 01a2abbc-b208-7c46-8a13-81fc2650626d on PAND-114): GET
+    # /admin/v1/settings/retention, POST /admin/v1/ops/retention/run,
+    # and PUT|DELETE /admin/v1/settings/telemetry-exporters plus
+    # POST /admin/v1/settings/telemetry-exporters/test required by
+    # FEAT-050/051 (guarded collector presets, wired TTL reaping),
+    # absent from the frozen admin target. Exact registered ops only.
+    ("GET", "/admin/v1/settings/retention"),
+    ("POST", "/admin/v1/ops/retention/run"),
+    ("PUT", "/admin/v1/settings/telemetry-exporters"),
+    ("DELETE", "/admin/v1/settings/telemetry-exporters"),
+    ("POST", "/admin/v1/settings/telemetry-exporters/test"),
 }
 # TP-IMP-0066 sanctioned dataplane operations (Tech Lead ruling, PAND-104):
 # the ratified TP-IMP-0066 spec normatively requires these three

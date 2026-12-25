@@ -307,6 +307,7 @@
   "cli.serve.flag.metrics_listen": "Prometheus /metrics 内部 HTTP 监听地址（默认 127.0.0.1:9090）",
   "cli.serve.flag.otlp_endpoint": "用于链路追踪、指标和日志的 OTLP HTTP 端点",
   "cli.serve.flag.otlp_allow_private_ip": "允许 OTLP 导出器访问私有或回环采集器 IP",
+  "cli.serve.flag.otlp_allowed_cidrs": "用于私有 IP OTLP 出口的逗号分隔 CIDR 允许列表",
   "cli.finops.short": "FinOps 离线验证",
   "cli.finops.verify.short": "离线验证已签名的 FinOps 期间收据",
   "cli.finops.verify.pubkey": "Ed25519 公钥 PEM 文件（封存签名子密钥）",

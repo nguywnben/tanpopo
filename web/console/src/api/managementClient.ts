@@ -524,3 +524,88 @@ export async function finalizeOrganizationErasure(orgId: string) {
   if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
   return result.data;
 }
+
+// TP-IMP-0076 telemetry retention/exporters/sampling (FEAT-050/051/052).
+export async function getRetentionSettings() {
+  const result = await api.GET('/admin/v1/settings/retention');
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function updateRetentionSettings(
+  body: {trace_metadata_ttl_days: number; audit_ledger_ttl_days: number; debug_payload_capture_enabled: boolean; debug_payload_ttl_hours: number},
+  version: number,
+) {
+  const result = await api.PUT('/admin/v1/settings/retention', {
+    params: {header: {'If-Match': versionTag(version)}},
+    body,
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function runRetention(dryRun: boolean) {
+  const result = await api.POST('/admin/v1/ops/retention/run', {body: {dry_run: dryRun}});
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function getTelemetryExporters() {
+  const result = await api.GET('/admin/v1/settings/telemetry-exporters');
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export type TelemetryExporterPreset = {
+  name: string;
+  protocol: 'otlp-http' | 'otlp-grpc';
+  endpoint: string;
+  allow_private_ip?: boolean;
+  allowed_cidrs?: string[];
+};
+
+export async function updateTelemetryExporters(presets: TelemetryExporterPreset[], version: number) {
+  const result = await api.PUT('/admin/v1/settings/telemetry-exporters', {
+    params: {header: {'If-Match': versionTag(version)}},
+    body: {presets},
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function deleteTelemetryExporters(version: number) {
+  const result = await api.DELETE('/admin/v1/settings/telemetry-exporters', {
+    params: {header: {'If-Match': versionTag(version)}},
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function testTelemetryExporter(body: {
+  preset_name?: string;
+  endpoint?: string;
+  allow_private_ip?: boolean;
+  allowed_cidrs?: string[];
+}) {
+  const result = await api.POST('/admin/v1/settings/telemetry-exporters/test', {body});
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function getTelemetrySampling() {
+  const result = await api.GET('/admin/v1/settings/telemetry-sampling');
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function updateTelemetrySampling(
+  body: {healthy_sample_rate_bps: number; archive_sink_configured?: boolean; eu_ai_act_high_risk_mode?: boolean},
+  version: number,
+) {
+  const result = await api.PUT('/admin/v1/settings/telemetry-sampling', {
+    params: {header: {'If-Match': versionTag(version)}},
+    body,
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
