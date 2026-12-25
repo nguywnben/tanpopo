@@ -145,6 +145,7 @@ func (s *Server) handleValidateGuardrailClassification(w http.ResponseWriter, r 
 		RequireHipaaBAA         bool   `json:"require_hipaa_baa,omitempty"`
 		RequireUpstreamZDR      bool   `json:"require_upstream_zdr,omitempty"`
 		BlockUnmanagedRemoteMCP bool   `json:"block_unmanaged_remote_mcp,omitempty"`
+		AllowlistExemption      bool   `json:"allowlist_exemption,omitempty"`
 	}
 	if err := json.Unmarshal(raw, &req); err != nil {
 		writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request_payload", "invalid_request_error", "classification body must be a JSON object", false, nil)
@@ -158,6 +159,7 @@ func (s *Server) handleValidateGuardrailClassification(w http.ResponseWriter, r 
 		RequireHipaaBAA:         req.RequireHipaaBAA,
 		RequireUpstreamZDR:      req.RequireUpstreamZDR,
 		BlockUnmanagedRemoteMCP: req.BlockUnmanagedRemoteMCP,
+		AllowlistExemption:      req.AllowlistExemption,
 	}
 	if berr := policy.Validate(); berr != nil {
 		writeErrorEnvelope(w, r, berr.Status, berr.Code, "invalid_request_error", "guardrail classification posture rejected", false, nil)
@@ -168,10 +170,18 @@ func (s *Server) handleValidateGuardrailClassification(w http.ResponseWriter, r 
 
 // --- Connectors (FEAT-056) ---
 
-var (
-	guardrailConnectorMu       sync.Mutex
-	guardrailConnectorRegistry = guardrail.NewRegistry()
-)
+// guardrailConnectorMu serializes composite registry operations in
+// the handlers below (create check-then-put, update preserve).
+var guardrailConnectorMu sync.Mutex
+
+// validateNewConnector enforces AC-056-02 at the API boundary: the
+// license flag is org-independent, and jurisdiction bars are
+// evaluated against the connector's declared region (the instance
+// API has no tenant org region; full org parity runs in
+// guardrail.ConnectorConfig.ValidateForOrg).
+func validateNewConnector(cfg guardrail.ConnectorConfig) *guardrail.BlockError {
+	return cfg.ValidateForOrg(guardrail.OrgRequirements{Region: cfg.Region})
+}
 
 type guardrailConnectorDTO struct {
 	ID                      string   `json:"id"`
@@ -226,7 +236,7 @@ func (s *Server) handleListGuardrailConnectors(w http.ResponseWriter, r *http.Re
 		return
 	}
 	guardrailConnectorMu.Lock()
-	items := guardrailConnectorRegistry.List()
+	items := guardrail.DefaultRegistry.List()
 	guardrailConnectorMu.Unlock()
 	out := make([]guardrailConnectorDTO, 0, len(items))
 	for _, c := range items {
@@ -246,18 +256,25 @@ func (s *Server) handleCreateGuardrailConnector(w http.ResponseWriter, r *http.R
 		return
 	}
 	guardrailConnectorMu.Lock()
-	if _, exists := guardrailConnectorRegistry.Get(dto.ID); exists {
+	if _, exists := guardrail.DefaultRegistry.Get(dto.ID); exists {
 		guardrailConnectorMu.Unlock()
 		writeErrorEnvelope(w, r, http.StatusConflict, "resource_already_exists", "conflict_error", "guardrail connector already exists", false, nil)
 		return
 	}
-	guardrailConnectorRegistry.Put(dto.toConfig())
+	cfg := dto.toConfig()
+	cfg.References = 0 // server-derived; never client-controlled (AC-056-03 delete guard)
+	if berr := validateNewConnector(cfg); berr != nil {
+		guardrailConnectorMu.Unlock()
+		writeErrorEnvelope(w, r, berr.Status, berr.Code, "invalid_request_error", "guardrail connector rejected", false, nil)
+		return
+	}
+	guardrail.DefaultRegistry.Put(cfg)
 	guardrailConnectorMu.Unlock()
 	if aerr := s.appendOpsAudit(r, sc.Actor.PrincipalID, "guardrail.connector_created", dto.ID, map[string]any{"kind": dto.Kind}); aerr != nil {
 		writeErrorEnvelope(w, r, http.StatusInternalServerError, "audit_failed", "upstream_error", "connector creation could not be recorded", true, nil)
 		return
 	}
-	writeJSON(w, http.StatusCreated, connectorDTO(dto.toConfig()))
+	writeJSON(w, http.StatusCreated, connectorDTO(cfg))
 }
 
 func (s *Server) handleUpdateGuardrailConnector(w http.ResponseWriter, r *http.Request) {
@@ -272,7 +289,7 @@ func (s *Server) handleUpdateGuardrailConnector(w http.ResponseWriter, r *http.R
 		return
 	}
 	guardrailConnectorMu.Lock()
-	existing, exists := guardrailConnectorRegistry.Get(id)
+	existing, exists := guardrail.DefaultRegistry.Get(id)
 	if !exists {
 		guardrailConnectorMu.Unlock()
 		writeErrorEnvelope(w, r, http.StatusNotFound, "resource_not_found", "not_found_error", "guardrail connector not found", false, nil)
@@ -280,10 +297,16 @@ func (s *Server) handleUpdateGuardrailConnector(w http.ResponseWriter, r *http.R
 	}
 	cfg := dto.toConfig()
 	cfg.ID = id
+	cfg.References = existing.References // server-derived; never client-controlled
 	if cfg.Kind == "" {
 		cfg.Kind = existing.Kind
 	}
-	guardrailConnectorRegistry.Put(cfg)
+	if berr := validateNewConnector(cfg); berr != nil {
+		guardrailConnectorMu.Unlock()
+		writeErrorEnvelope(w, r, berr.Status, berr.Code, "invalid_request_error", "guardrail connector rejected", false, nil)
+		return
+	}
+	guardrail.DefaultRegistry.Put(cfg)
 	guardrailConnectorMu.Unlock()
 	if aerr := s.appendOpsAudit(r, sc.Actor.PrincipalID, "guardrail.connector_updated", id, map[string]any{"kind": string(cfg.Kind)}); aerr != nil {
 		writeErrorEnvelope(w, r, http.StatusInternalServerError, "audit_failed", "upstream_error", "connector update could not be recorded", true, nil)
@@ -299,7 +322,7 @@ func (s *Server) handleDeleteGuardrailConnector(w http.ResponseWriter, r *http.R
 	}
 	id := strings.TrimSpace(r.PathValue("connectorId"))
 	guardrailConnectorMu.Lock()
-	berr := guardrailConnectorRegistry.Delete(id)
+	berr := guardrail.DefaultRegistry.Delete(id)
 	guardrailConnectorMu.Unlock()
 	if berr != nil {
 		writeErrorEnvelope(w, r, berr.Status, berr.Code, "conflict_error", "guardrail connector is still referenced", false, nil)
@@ -321,7 +344,7 @@ func (s *Server) handleProbeGuardrailConnector(w http.ResponseWriter, r *http.Re
 	}
 	id := strings.TrimSpace(r.PathValue("connectorId"))
 	guardrailConnectorMu.Lock()
-	cfg, exists := guardrailConnectorRegistry.Get(id)
+	cfg, exists := guardrail.DefaultRegistry.Get(id)
 	guardrailConnectorMu.Unlock()
 	if !exists {
 		writeErrorEnvelope(w, r, http.StatusNotFound, "resource_not_found", "not_found_error", "guardrail connector not found", false, nil)

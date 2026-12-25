@@ -13453,6 +13453,8 @@ export interface operations {
                     require_upstream_zdr?: boolean;
                     /** @default false */
                     block_unmanaged_remote_mcp?: boolean;
+                    /** @default false */
+                    allowlist_exemption?: boolean;
                 };
             };
         };

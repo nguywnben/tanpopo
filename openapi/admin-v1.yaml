@@ -8746,6 +8746,7 @@ paths:
                 require_hipaa_baa: { type: boolean, default: false }
                 require_upstream_zdr: { type: boolean, default: false }
                 block_unmanaged_remote_mcp: { type: boolean, default: false }
+                allowlist_exemption: { type: boolean, default: false }
       responses:
         "200":
           description: Posture valid

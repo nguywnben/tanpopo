@@ -12,12 +12,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nguywnben/tanpopo/internal/guardrail"
 	"github.com/nguywnben/tanpopo/internal/storage/port"
 )
 
-// tpimp0077Call invokes a guardrail handler directly (route
-// registration in server.go is pending the Tech Lead path ruling;
-// these tests pin handler behavior ahead of registration).
+// tpimp0077Call invokes a guardrail handler directly (routes are
+// registered; direct invocation pins handler behavior incl. RBAC).
 func tpimp0077Call(t *testing.T, h *adminTestHarness, handler func(http.ResponseWriter, *http.Request), method, path, body string, pathValues map[string]string) *httptest.ResponseRecorder {
 	t.Helper()
 	var rd *bytes.Reader
@@ -73,6 +73,51 @@ func TestTPIMP0077GuardrailTestEndpoint(t *testing.T) {
 	}
 }
 
+// QA F7/F8: license validation at the connector API; References is
+// server-derived and cannot be overwritten or seeded by clients.
+func TestTPIMP0077ConnectorValidationAndReferences(t *testing.T) {
+	h := newAdminTestHarness(t)
+	registerDiagnosticsOperator(t, h)
+
+	rec := tpimp0077Call(t, h, h.srv.handleCreateGuardrailConnector, http.MethodPost, "/x",
+		`{"id":"conn_tp77_badlic","kind":"LAKERA","region":"US","license_allows_use":false,"enabled":true}`, nil)
+	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "model_license_denied") {
+		t.Fatalf("license_allows_use:false must 403 model_license_denied, got %d body=%s", rec.Code, rec.Body.String())
+	}
+
+	id := "conn_tp77_refs"
+	rec = tpimp0077Call(t, h, h.srv.handleCreateGuardrailConnector, http.MethodPost, "/x",
+		`{"id":"`+id+`","kind":"ONNX_GLINER_SIDECAR","license_allows_use":true,"enabled":true,"references":5}`, nil)
+	if rec.Code != http.StatusCreated || !strings.Contains(rec.Body.String(), `"references":0`) && strings.Contains(rec.Body.String(), `"references":5`) {
+		t.Fatalf("client-seeded references must be discarded, got %d body=%s", rec.Code, rec.Body.String())
+	}
+	guardrailConnectorMu.Lock()
+	cfg, _ := guardrail.DefaultRegistry.Get(id)
+	cfg.References = 3
+	guardrail.DefaultRegistry.Put(cfg)
+	guardrailConnectorMu.Unlock()
+	rec = tpimp0077Call(t, h, h.srv.handleUpdateGuardrailConnector, http.MethodPatch, "/x",
+		`{"kind":"ONNX_GLINER_SIDECAR","license_allows_use":true,"enabled":true,"references":0}`,
+		map[string]string{"connectorId": id})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("update code=%d body=%s", rec.Code, rec.Body.String())
+	}
+	after, _ := guardrail.DefaultRegistry.Get(id)
+	if after.References != 3 {
+		t.Fatalf("references must be server-derived preserved=3, got %d", after.References)
+	}
+	guardrailConnectorMu.Lock()
+	cfg, _ = guardrail.DefaultRegistry.Get(id)
+	cfg.References = 0
+	guardrail.DefaultRegistry.Put(cfg)
+	guardrailConnectorMu.Unlock()
+	rec = tpimp0077Call(t, h, h.srv.handleDeleteGuardrailConnector, http.MethodDelete, "/x", ``,
+		map[string]string{"connectorId": id})
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("cleanup delete code=%d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
 // AC-054-03/057-02 at API layer: classification posture validation.
 func TestTPIMP0077ClassificationValidate(t *testing.T) {
 	h := newAdminTestHarness(t)
@@ -114,9 +159,9 @@ func TestTPIMP0077ConnectorCRUDAndProbe(t *testing.T) {
 	}
 	// Mark referenced, then delete must 409 resource_in_use.
 	guardrailConnectorMu.Lock()
-	cfg, _ := guardrailConnectorRegistry.Get(id)
+	cfg, _ := guardrail.DefaultRegistry.Get(id)
 	cfg.References = 1
-	guardrailConnectorRegistry.Put(cfg)
+	guardrail.DefaultRegistry.Put(cfg)
 	guardrailConnectorMu.Unlock()
 	rec = tpimp0077Call(t, h, h.srv.handleDeleteGuardrailConnector, http.MethodDelete, "/x", ``,
 		map[string]string{"connectorId": id})
@@ -125,7 +170,7 @@ func TestTPIMP0077ConnectorCRUDAndProbe(t *testing.T) {
 	}
 	guardrailConnectorMu.Lock()
 	cfg.References = 0
-	guardrailConnectorRegistry.Put(cfg)
+	guardrail.DefaultRegistry.Put(cfg)
 	guardrailConnectorMu.Unlock()
 	rec = tpimp0077Call(t, h, h.srv.handleDeleteGuardrailConnector, http.MethodDelete, "/x", ``,
 		map[string]string{"connectorId": id})

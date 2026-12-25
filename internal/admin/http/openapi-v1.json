@@ -11705,6 +11705,10 @@
                     "default": false,
                     "type": "boolean"
                   },
+                  "allowlist_exemption": {
+                    "default": false,
+                    "type": "boolean"
+                  },
                   "block_unmanaged_remote_mcp": {
                     "default": false,
                     "type": "boolean"
