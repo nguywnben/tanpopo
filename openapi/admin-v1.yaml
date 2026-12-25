@@ -8372,6 +8372,23 @@ paths:
                   blocking_extensions: { type: array, items: { type: object } }
 
   /admin/v1/settings/retention:
+    get:
+      tags: [DevToolsAndOps]
+      operationId: getRetentionSettings
+      summary: Read retention TTL windows (FND-006) (TP-IMP-0076)
+      responses:
+        "200":
+          description: Retention settings
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { type: object }
+        "403":
+          description: permission_denied
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
     put:
       tags: [DevToolsAndOps]
       operationId: updateRetentionSettings
@@ -8401,6 +8418,202 @@ paths:
               schema: { type: object }
         "409":
           description: optimistic_lock_conflict
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/ops/retention/run:
+    post:
+      tags: [DevToolsAndOps]
+      operationId: runRetention
+      summary: Run one TTL reaping cycle (and seal-gated audit partition pass on PostgreSQL); dry_run counts without deleting (FEAT-051)
+      parameters:
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                dry_run: { type: boolean, default: false }
+      responses:
+        "200":
+          description: Retention run summary
+          content:
+            application/json:
+              schema: { type: object }
+        "403":
+          description: permission_denied
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "422":
+          description: retention_below_compliance_floor
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/settings/telemetry-exporters:
+    get:
+      tags: [DevToolsAndOps]
+      operationId: getTelemetryExporters
+      summary: List guarded OTLP collector presets (PG-008) (FEAT-050)
+      responses:
+        "200":
+          description: Telemetry exporter presets
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { type: object }
+    put:
+      tags: [DevToolsAndOps]
+      operationId: updateTelemetryExporters
+      summary: Replace guarded OTLP collector presets; out-of-CIDR or metadata endpoints fail closed (422 ssrf_cidr_disallowed) (FEAT-050)
+      parameters:
+        - $ref: "#/components/parameters/IfMatchHeader"
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [presets]
+              properties:
+                presets:
+                  type: array
+                  items:
+                    type: object
+                    required: [name, protocol, endpoint]
+                    properties:
+                      name: { type: string, maxLength: 64 }
+                      protocol: { type: string, enum: [otlp-http, otlp-grpc] }
+                      endpoint: { type: string }
+                      allow_private_ip: { type: boolean, default: false }
+                      allowed_cidrs: { type: array, items: { type: string } }
+      responses:
+        "200":
+          description: Telemetry exporter presets updated
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { type: object }
+        "409":
+          description: optimistic_lock_conflict
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "422":
+          description: ssrf_cidr_disallowed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+    delete:
+      tags: [DevToolsAndOps]
+      operationId: deleteTelemetryExporters
+      summary: Delete all telemetry exporter presets (If-Match required) (FEAT-050)
+      parameters:
+        - $ref: "#/components/parameters/IfMatchHeader"
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      responses:
+        "200":
+          description: Telemetry exporter presets deleted
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { type: object }
+        "409":
+          description: optimistic_lock_conflict
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/settings/telemetry-exporters/test:
+    post:
+      tags: [DevToolsAndOps]
+      operationId: testTelemetryExporter
+      summary: Blind SSRF-guarded TCP probe of a stored preset or inline endpoint; no payload or credential sent (FEAT-050)
+      parameters:
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                preset_name: { type: string }
+                endpoint: { type: string }
+                allow_private_ip: { type: boolean, default: false }
+                allowed_cidrs: { type: array, items: { type: string } }
+      responses:
+        "200":
+          description: Probe verdict
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [endpoint, reachable]
+                properties:
+                  endpoint: { type: string }
+                  reachable: { type: boolean }
+                  detail: { type: string }
+        "422":
+          description: ssrf_cidr_disallowed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/settings/telemetry-sampling:
+    get:
+      tags: [DevToolsAndOps]
+      operationId: getTelemetrySampling
+      summary: Read warehouse sampling policy and dispatcher counters when wired (FEAT-052)
+      responses:
+        "200":
+          description: Telemetry sampling settings
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { type: object }
+    put:
+      tags: [DevToolsAndOps]
+      operationId: updateTelemetrySampling
+      summary: Update healthy-trace sampling; EU high-risk mode requires an unsampled archive sink (422 high_risk_logging_requires_unsampled_sink) (FEAT-052)
+      parameters:
+        - $ref: "#/components/parameters/IfMatchHeader"
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [healthy_sample_rate_bps]
+              properties:
+                healthy_sample_rate_bps: { type: integer, minimum: 0, maximum: 10000 }
+                archive_sink_configured: { type: boolean, default: false }
+                eu_ai_act_high_risk_mode: { type: boolean, default: false }
+      responses:
+        "200":
+          description: Telemetry sampling settings updated
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { type: object }
+        "409":
+          description: optimistic_lock_conflict
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "422":
+          description: invalid_sample_rate_bps / high_risk_logging_requires_unsampled_sink
           content:
             application/json:
               schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }

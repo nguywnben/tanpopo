@@ -518,7 +518,11 @@ func TestOpenAPIRouteAndPayloadConformancePart2(t *testing.T) {
 	// TP-IMP-0075 adds 2 DOM-08 operations (215 -> 217): trace metadata
 	// export and the live trace SSE stream (FEAT-048/053; both triples
 	// already present in the frozen admin target, PAND-113).
-	const expectedRoutes = 217
+	// TP-IMP-0076 adds 8 DOM-08 operations (217 -> 225): retention GET,
+	// retention run, telemetry-exporters GET/PUT/DELETE/test, and
+	// telemetry-sampling GET/PUT (FEAT-050/051/052; wiring sanction
+	// requested on PAND-114).
+	const expectedRoutes = 225
 	if got := len(h.srv.Routes()); got != expectedRoutes {
 		t.Fatalf("expected %d registered Control Plane routes, got %d", expectedRoutes, got)
 	}

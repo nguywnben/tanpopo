@@ -65,6 +65,8 @@ import (
 	"github.com/nguywnben/tanpopo/internal/security/vault"
 	"github.com/nguywnben/tanpopo/internal/storage/port"
 	"github.com/nguywnben/tanpopo/internal/telemetry/otel"
+	"github.com/nguywnben/tanpopo/internal/telemetry/ttl"
+	"github.com/nguywnben/tanpopo/internal/telemetry/warehouse"
 )
 
 const (
@@ -191,6 +193,13 @@ type ServerConfig struct {
 	FederationEgressPolicy *egress.Policy
 	FederationSecretLookup func(ctx context.Context, credentialID string) (string, error)
 	WIFSigningKey          ed25519.PrivateKey
+	// RetentionLifecycle (TP-IMP-0076) backs POST /ops/retention/run
+	// partition passes with a seal signer wired by serve; nil falls back
+	// to a signerless lifecycle (seals skipped, fail-closed).
+	RetentionLifecycle *ttl.PartitionLifecycle
+	// WarehouseStats optionally surfaces warehouse dispatcher counters
+	// on GET /settings/telemetry-sampling (TP-IMP-0076).
+	WarehouseStats func() warehouse.Stats
 }
 
 type routeEntry struct {
@@ -329,6 +338,8 @@ type Server struct {
 	breaker                  ReliabilityBreaker
 	dataPlaneHandler         http.Handler
 	retentionMu              sync.Mutex
+	retentionLifecycle       *ttl.PartitionLifecycle
+	warehouseStats           func() warehouse.Stats
 	bearerFailMu             sync.Mutex
 	bearerFailures           map[string]*bearerFailBucket
 	hostResolver             egress.HostResolver
@@ -533,6 +544,8 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		cursorSecret:             cursorSecret,
 		tokenVerifier:            cfg.TokenVerifier,
 		traceFanout:              cfg.TraceFanout,
+		retentionLifecycle:       cfg.RetentionLifecycle,
+		warehouseStats:           cfg.WarehouseStats,
 		federationEgressPolicy:   cfg.FederationEgressPolicy,
 		minDataPlaneNodes:        minDataPlaneNodes,
 		valkeyPinger:             cfg.ValkeyPinger,
@@ -845,6 +858,15 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		{Method: http.MethodPost, Path: "/admin/v1/diagnostics/smoke-test", Action: rbac.ActionOpsRead, Handler: s.handleRunSmokeTest},
 		{Method: http.MethodPost, Path: "/admin/v1/diagnostics/support-bundle", Action: rbac.ActionSupportBundleExport, Handler: s.handleCreateSupportBundle},
 		{Method: http.MethodPut, Path: "/admin/v1/settings/retention", Action: rbac.ActionRetentionWrite, Handler: s.handleUpdateRetentionSettings},
+		// Group N: TP-IMP-0076 telemetry exporters, retention run & sampling (FEAT-050/051/052).
+		{Method: http.MethodGet, Path: "/admin/v1/settings/retention", Action: rbac.ActionOpsRead, Handler: s.handleGetRetentionSettings},
+		{Method: http.MethodPost, Path: "/admin/v1/ops/retention/run", Action: rbac.ActionRetentionWrite, Handler: s.handleRunRetention},
+		{Method: http.MethodGet, Path: "/admin/v1/settings/telemetry-exporters", Action: rbac.ActionOpsRead, Handler: s.handleGetTelemetryExporters},
+		{Method: http.MethodPut, Path: "/admin/v1/settings/telemetry-exporters", Action: rbac.ActionRetentionWrite, Handler: s.handleUpdateTelemetryExporters},
+		{Method: http.MethodDelete, Path: "/admin/v1/settings/telemetry-exporters", Action: rbac.ActionRetentionWrite, Handler: s.handleDeleteTelemetryExporters},
+		{Method: http.MethodPost, Path: "/admin/v1/settings/telemetry-exporters/test", Action: rbac.ActionRetentionWrite, Handler: s.handleTestTelemetryExporter},
+		{Method: http.MethodGet, Path: "/admin/v1/settings/telemetry-sampling", Action: rbac.ActionOpsRead, Handler: s.handleGetTelemetrySampling},
+		{Method: http.MethodPut, Path: "/admin/v1/settings/telemetry-sampling", Action: rbac.ActionRetentionWrite, Handler: s.handleUpdateTelemetrySampling},
 		{Method: http.MethodPost, Path: "/admin/v1/ops/cluster-nodes/{nodeId}/maintenance", Action: rbac.ActionOpsWrite, Handler: s.handleSetClusterNodeMaintenance},
 		// NOTE: POST /admin/v1/playground/dispatch is intentionally NOT
 		// a registered route (see buildHandler intercept comment).
