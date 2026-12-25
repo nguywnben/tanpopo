@@ -75,19 +75,46 @@ func loadClassificationFilteredSQL(ctx context.Context, tx *sql.Tx, d port.Diale
 		FROM data_classification_policies
 	`
 	if filterOrg {
-		query += ` WHERE org_id = ?`
+		// pgx does not rewrite '?' placeholders (PostgreSQL parses
+		// '?' as the JSON existence operator) — bind $1 on PG.
+		ph := "?"
+		if d == port.DialectPostgres {
+			ph = "$1"
+		}
+		query += ` WHERE org_id = ` + ph
 	}
 	query += `
 		ORDER BY project_id DESC, updated_at_ms DESC, id ASC
 	`
+	// On PostgreSQL a failed query aborts the surrounding
+	// transaction even when the error is swallowed here, which
+	// would poison the rest of the snapshot load (25P02 on the
+	// next org). Run the speculative read under a
+	// savepoint we roll back to on any query error.
 	var rows *sql.Rows
 	var err error
+	if d == port.DialectPostgres {
+		if _, serr := tx.ExecContext(ctx, `SAVEPOINT classification_load`); serr != nil {
+			cat.corruptErr = fmt.Errorf("classification savepoint: %w", serr)
+			return
+		}
+	}
+	spOpen := d == port.DialectPostgres
+	defer func() {
+		if spOpen {
+			_, _ = tx.ExecContext(ctx, `RELEASE SAVEPOINT classification_load`)
+		}
+	}()
 	if filterOrg {
 		rows, err = tx.QueryContext(ctx, query, orgID)
 	} else {
 		rows, err = tx.QueryContext(ctx, query)
 	}
 	if err != nil {
+		if spOpen {
+			_, _ = tx.ExecContext(ctx, `ROLLBACK TO SAVEPOINT classification_load`)
+			spOpen = false
+		}
 		if classificationTableMissing(err) {
 			return // empty catalog; table owned by downstream schema work
 		}
