@@ -515,7 +515,10 @@ func TestOpenAPIRouteAndPayloadConformancePart2(t *testing.T) {
 	// TP-IMP-0073 adds 4 DOM-07 operations (211 -> 215): cache
 	// invalidate, cache analytics, and semantic namespace upsert/list
 	// (FEAT-044/045; wiring sanction requested on PAND-111).
-	const expectedRoutes = 215
+	// TP-IMP-0075 adds 2 DOM-08 operations (215 -> 217): trace metadata
+	// export and the live trace SSE stream (FEAT-048/053; both triples
+	// already present in the frozen admin target, PAND-113).
+	const expectedRoutes = 217
 	if got := len(h.srv.Routes()); got != expectedRoutes {
 		t.Fatalf("expected %d registered Control Plane routes, got %d", expectedRoutes, got)
 	}

@@ -5943,6 +5943,16 @@
       },
       "TraceSummary": {
         "properties": {
+          "cost_state": {
+            "description": "Settlement cost state mirroring usage_accuracy (FEAT-047)",
+            "enum": [
+              "EXACT",
+              "ESTIMATED",
+              "UNMETERED_FLAGGED",
+              "UNSETTLED"
+            ],
+            "type": "string"
+          },
           "created_at": {
             "format": "date-time",
             "type": "string"
@@ -17834,6 +17844,54 @@
             }
           },
           {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "error_code",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "plane",
+            "required": false,
+            "schema": {
+              "enum": [
+                "PROVIDER",
+                "NATIVE",
+                "MCP",
+                "A2A"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "RFC3339 date-time or epoch milliseconds (422 invalid_time_window when malformed or reversed)",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "RFC3339 date-time or epoch milliseconds (422 invalid_time_window when malformed or reversed)",
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "$ref": "#/components/parameters/LimitParam"
           },
           {
@@ -17851,6 +17909,34 @@
                         "$ref": "#/components/schemas/TraceSummary"
                       },
                       "type": "array"
+                    },
+                    "facets": {
+                      "properties": {
+                        "error_code_counts": {
+                          "additionalProperties": {
+                            "type": "integer"
+                          },
+                          "type": "object"
+                        },
+                        "plane_counts": {
+                          "additionalProperties": {
+                            "type": "integer"
+                          },
+                          "type": "object"
+                        },
+                        "status_counts": {
+                          "additionalProperties": {
+                            "type": "integer"
+                          },
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "status_counts",
+                        "error_code_counts",
+                        "plane_counts"
+                      ],
+                      "type": "object"
                     },
                     "has_more": {
                       "type": "boolean"
@@ -17876,6 +17962,272 @@
         "summary": "Cursor-paginated metadata Request Traces (0 prompt/completion bodies by default) (SCR-11)",
         "tags": [
           "TracesAndFinOps"
+        ]
+      }
+    },
+    "/admin/v1/traces/export": {
+      "get": {
+        "description": "Constant-memory keyset streaming export with formula-neutralized CSV cells; emits traces.metadata.exported audit event before streaming.",
+        "operationId": "exportTracesMetadata",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "jsonl",
+              "enum": [
+                "csv",
+                "jsonl"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/EnvIdQueryParam"
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "model",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "error_code",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "plane",
+            "required": false,
+            "schema": {
+              "enum": [
+                "PROVIDER",
+                "NATIVE",
+                "MCP",
+                "A2A"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/x-ndjson": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Metadata-only trace export stream (CSV or JSONL)",
+            "headers": {
+              "X-Tanpopo-Request-Id": {
+                "$ref": "#/components/headers/X-Tanpopo-Request-Id"
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request (400 invalid_request)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "Missing or invalid Admin credential (or vk_tp_* wrong plane)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "RBAC/ABAC denied, CSRF validation failed, or missing MFA step-up"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "Resource not found or cross-tenant non-disclosing barrier (BRULE-030)"
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "Export query timeout (408 query_timeout)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid time window (422 invalid_time_window)"
+          }
+        },
+        "summary": "Export pseudonymized trace metadata (NDJSON/CSV) (FEAT-048)",
+        "tags": [
+          "Observability"
+        ]
+      }
+    },
+    "/admin/v1/traces/stream": {
+      "get": {
+        "description": "RBAC-filtered metadata frames via trace fanout (zero per-frame SQL selects); degraded_local_node_only and coalesced events under Valkey loss or backpressure; revoked credentials sever the stream in under 5s.",
+        "operationId": "streamLiveTracesSse",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "errors_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "model",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "SSE stream of trace, spike, coalesced, and degraded events",
+            "headers": {
+              "X-Tanpopo-Request-Id": {
+                "$ref": "#/components/headers/X-Tanpopo-Request-Id"
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "Missing or invalid Admin credential (or vk_tp_* wrong plane)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "RBAC/ABAC denied or project scope forbidden (403 scope_forbidden)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "Resource not found or cross-tenant non-disclosing barrier (BRULE-030)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "Per-principal stream limit exceeded (429 stream_limit_exceeded)"
+          }
+        },
+        "summary": "Stream metadata-only pseudonymized live trace events via SSE (FEAT-053)",
+        "tags": [
+          "Observability"
         ]
       }
     },

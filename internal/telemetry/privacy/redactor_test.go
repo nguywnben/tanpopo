@@ -33,13 +33,13 @@ func TestRedactorScrubsSecretsAndElidesPayloadsByDefault(t *testing.T) {
 	canaryVk := "vk_tp_secretkey_123456"
 
 	hdrs := http.Header{
-		"Authorization":        {"Bearer " + canarySk},
-		"X-Api-Key":            {"super-secret-provider-key"},
-		"X-Goog-Api-Key":       {"AIzaSyAbCdEfGhIjKlMnOpQrStUvWxYz"},
+		"Authorization":         {"Bearer " + canarySk},
+		"X-Api-Key":             {"super-secret-provider-key"},
+		"X-Goog-Api-Key":        {"AIzaSyAbCdEfGhIjKlMnOpQrStUvWxYz"},
 		"X-Tanpopo-Virtual-Key": {canaryVk},
-		"Cookie":               {"session=abc123; csrf=xyz"},
-		"Set-Cookie":           {"sid=secretcookie; HttpOnly"},
-		"X-Tanpopo-Request-Id": {"req_01TEST"},
+		"Cookie":                {"session=abc123; csrf=xyz"},
+		"Set-Cookie":            {"sid=secretcookie; HttpOnly"},
+		"X-Tanpopo-Request-Id":  {"req_01TEST"},
 	}
 	cleanHdrs := r.SanitizeHeaders(hdrs)
 	for _, k := range []string{"authorization", "x-api-key", "x-goog-api-key", "x-tanpopo-virtual-key", "cookie", "set-cookie"} {
@@ -306,3 +306,34 @@ func TestRedactorTPAdmAndTPBootTokens(t *testing.T) {
 	}
 }
 
+// TP-IMP-0075 FEAT-047 / AC-047-02: an upstream 401/500 error message that
+// echoes a synthetic vendor API key and a contact email must persist
+// scrubbed 100% — neither secret nor email survives ScrubErrorMessage.
+func TestScrubErrorMessageRemovesVendorKeyAndEmail(t *testing.T) {
+	t.Parallel()
+	r := privacy.NewDefaultRedactor()
+	vendorKey := "sk-" + "liveVendorKey0123456789abcdef"
+	email := "vendor-support@example.com"
+	msg := "upstream rejected key " + vendorKey + " for account " + email + " (401)"
+	out := r.ScrubErrorMessage(msg)
+	if strings.Contains(out, vendorKey) {
+		t.Fatalf("ScrubErrorMessage leaked vendor key: %q", out)
+	}
+	if strings.Contains(out, email) || strings.Contains(out, "@example.com") {
+		t.Fatalf("ScrubErrorMessage leaked email: %q", out)
+	}
+	if !strings.Contains(out, "401") {
+		t.Fatalf("expected benign error context preserved, got %q", out)
+	}
+	if got := r.ScrubErrorMessage("vk_tp_secretkey_123456 failed"); strings.Contains(got, "vk_tp_") {
+		t.Fatalf("ScrubErrorMessage leaked virtual key: %q", got)
+	}
+	long := strings.Repeat("x", 5000)
+	if got := r.ScrubErrorMessage(long); len(got) > privacy.MaxErrorMessageBytes {
+		t.Fatalf("ScrubErrorMessage must bound to %d bytes, got %d", privacy.MaxErrorMessageBytes, len(got))
+	}
+	// SanitizeString scrubs bare emails on the generic log/span path too.
+	if got := r.SanitizeString("contact " + email + " now"); strings.Contains(got, email) {
+		t.Fatalf("SanitizeString leaked email: %q", got)
+	}
+}

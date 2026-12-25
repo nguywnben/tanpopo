@@ -584,6 +584,14 @@ export const operationPolicy = {
     "csrf": false,
     "ifMatch": false
   },
+  "GET /admin/v1/traces/export": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "GET /admin/v1/traces/stream": {
+    "csrf": false,
+    "ifMatch": false
+  },
   "GET /admin/v1/budgets": {
     "csrf": false,
     "ifMatch": false

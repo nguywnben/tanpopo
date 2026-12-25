@@ -1849,6 +1849,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/traces/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export pseudonymized trace metadata (NDJSON/CSV) (FEAT-048)
+         * @description Constant-memory keyset streaming export with formula-neutralized CSV cells; emits traces.metadata.exported audit event before streaming.
+         */
+        get: operations["exportTracesMetadata"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/traces/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Stream metadata-only pseudonymized live trace events via SSE (FEAT-053)
+         * @description RBAC-filtered metadata frames via trace fanout (zero per-frame SQL selects); degraded_local_node_only and coalesced events under Valkey loss or backpressure; revoked credentials sever the stream in under 5s.
+         */
+        get: operations["streamLiveTracesSse"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/budgets": {
         parameters: {
             query?: never;
@@ -4242,6 +4282,11 @@ export interface components {
             error_code: string | null;
             /** @enum {string} */
             usage_accuracy: "EXACT" | "ESTIMATED" | "UNMETERED_FLAGGED" | "UNSETTLED";
+            /**
+             * @description Settlement cost state mirroring usage_accuracy (FEAT-047)
+             * @enum {string}
+             */
+            cost_state?: "EXACT" | "ESTIMATED" | "UNMETERED_FLAGGED" | "UNSETTLED";
             total_cost_micros: number;
             ttft_ms?: number | null;
             duration_ms: number;
@@ -10227,6 +10272,13 @@ export interface operations {
                 env_id?: components["parameters"]["EnvIdQueryParam"];
                 status?: string;
                 model?: string;
+                project_id?: string;
+                error_code?: string;
+                plane?: "PROVIDER" | "NATIVE" | "MCP" | "A2A";
+                /** @description RFC3339 date-time or epoch milliseconds (422 invalid_time_window when malformed or reversed) */
+                from?: string;
+                /** @description RFC3339 date-time or epoch milliseconds (422 invalid_time_window when malformed or reversed) */
+                to?: string;
                 limit?: components["parameters"]["LimitParam"];
                 /** @description HMAC-signed org_id-bound opaque pagination cursor. */
                 cursor?: components["parameters"]["CursorParam"];
@@ -10247,6 +10299,17 @@ export interface operations {
                         data: components["schemas"]["TraceSummary"][];
                         next_cursor?: string | null;
                         has_more: boolean;
+                        facets?: {
+                            status_counts: {
+                                [key: string]: number;
+                            };
+                            error_code_counts: {
+                                [key: string]: number;
+                            };
+                            plane_counts: {
+                                [key: string]: number;
+                            };
+                        };
                     };
                 };
             };
@@ -10306,6 +10369,153 @@ export interface operations {
                         expires_at: string;
                         payload: Record<string, never>;
                     };
+                };
+            };
+        };
+    };
+    exportTracesMetadata: {
+        parameters: {
+            query?: {
+                format?: "csv" | "jsonl";
+                env_id?: components["parameters"]["EnvIdQueryParam"];
+                project_id?: string;
+                status?: string;
+                model?: string;
+                error_code?: string;
+                plane?: "PROVIDER" | "NATIVE" | "MCP" | "A2A";
+                from?: string;
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Metadata-only trace export stream (CSV or JSONL) */
+            200: {
+                headers: {
+                    "X-Tanpopo-Request-Id": components["headers"]["X-Tanpopo-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                    "application/x-ndjson": string;
+                };
+            };
+            /** @description Invalid request (400 invalid_request) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description Missing or invalid Admin credential (or vk_tp_* wrong plane) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description RBAC/ABAC denied, CSRF validation failed, or missing MFA step-up */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description Resource not found or cross-tenant non-disclosing barrier (BRULE-030) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description Export query timeout (408 query_timeout) */
+            408: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description Invalid time window (422 invalid_time_window) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    streamLiveTracesSse: {
+        parameters: {
+            query?: {
+                project_id?: string;
+                errors_only?: boolean;
+                model?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description SSE stream of trace, spike, coalesced, and degraded events */
+            200: {
+                headers: {
+                    "X-Tanpopo-Request-Id": components["headers"]["X-Tanpopo-Request-Id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+            /** @description Missing or invalid Admin credential (or vk_tp_* wrong plane) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description RBAC/ABAC denied or project scope forbidden (403 scope_forbidden) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description Resource not found or cross-tenant non-disclosing barrier (BRULE-030) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description Per-principal stream limit exceeded (429 stream_limit_exceeded) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
                 };
             };
         };

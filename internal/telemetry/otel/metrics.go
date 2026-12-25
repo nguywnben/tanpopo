@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"sort"
 	"strings"
 	"sync"
@@ -50,6 +51,16 @@ const (
 	// MetricEgressSSRFRejectedTotal counts SSRFGuardDialer rejections by
 	// bounded stage (dial_control / pre_dial), never by URL or IP (RR-022).
 	MetricEgressSSRFRejectedTotal = "tanpopo_egress_ssrf_rejected_total"
+	// MetricEgressSSRFBlockedTotal counts SSRF-blocked egress attempts by
+	// bounded {stage,surface,reason} enums (FEAT-049 BR-049-03 / AC-049-03),
+	// never by URL or IP.
+	MetricEgressSSRFBlockedTotal = "tanpopo_egress_ssrf_blocked_total"
+	// OverflowLabelValue replaces label values beyond the per-label
+	// cardinality cap (FEAT-049 BR-049-02 startup bound).
+	OverflowLabelValue = "_other"
+	// DefaultMaxLabelValuesPerLabel caps distinct tracked values per
+	// high-cardinality label; further values bucket into _other.
+	DefaultMaxLabelValuesPerLabel = 512
 )
 
 // Strictly banned high-cardinality / sensitive labels (SPEC-CORE-02 Section 3.1 & NEG-1).
@@ -90,6 +101,8 @@ var AllowedMetricLabels = map[string]bool{
 	"sync_channel":   true,
 	"signal":         true,
 	"stage":          true,
+	"surface":        true,
+	"reason":         true,
 }
 
 // ValidateMetricLabels enforces the strict bounded-cardinality label allowlist (NEG-1).
@@ -130,15 +143,27 @@ type MetricsConfig struct {
 	AllowUnauthenticatedScrape bool
 	// Redactor scrubs any stray tokens from metric label values.
 	Redactor *privacy.Redactor
+	// MaxLabelValuesPerLabel overrides the distinct-value cap for tracked
+	// high-cardinality labels (values past the cap bucket into _other).
+	// Zero or negative means DefaultMaxLabelValuesPerLabel.
+	MaxLabelValuesPerLabel *int
 }
 
 // MetricsRegistry exposes Tanpopo's canonical RED & USE metrics plus an isolated
 // Prometheus /metrics HTTP exposition handler.
 type MetricsRegistry struct {
 	includeTenantLabels bool
+	tokenMu             sync.RWMutex
 	scrapeToken         string
 	allowUnauth         bool
 	redactor            *privacy.Redactor
+
+	labelMu        sync.Mutex
+	labelSeen      map[string]map[string]struct{}
+	maxLabelValues int
+
+	tokenReloaderMu sync.RWMutex
+	tokenReloader   *ScrapeTokenFileReloader
 
 	promReg       *prometheus.Registry
 	promExporter  *otelprom.Exporter
@@ -157,6 +182,7 @@ type MetricsRegistry struct {
 	telemetryDroppedTotal   metric.Int64Counter
 	usageSettlementsTotal   metric.Int64Counter
 	egressSSRFRejectedTotal metric.Int64Counter
+	egressSSRFBlockedTotal  metric.Int64Counter
 
 	mu             sync.Mutex
 	droppedBySig   map[string]int64
@@ -194,11 +220,17 @@ func NewMetricsRegistry(cfg MetricsConfig) (*MetricsRegistry, error) {
 	)
 	meter := mp.Meter("github.com/nguywnben/tanpopo/telemetry")
 
+	maxLabelValues := DefaultMaxLabelValuesPerLabel
+	if cfg.MaxLabelValuesPerLabel != nil && *cfg.MaxLabelValuesPerLabel > 0 {
+		maxLabelValues = *cfg.MaxLabelValuesPerLabel
+	}
 	reg := &MetricsRegistry{
 		includeTenantLabels: includeTenants,
 		scrapeToken:         strings.TrimSpace(cfg.ScrapeBearerToken),
 		allowUnauth:         cfg.AllowUnauthenticatedScrape,
 		redactor:            red,
+		labelSeen:           make(map[string]map[string]struct{}),
+		maxLabelValues:      maxLabelValues,
 		promReg:             promReg,
 		promExporter:        promExp,
 		manualReader:        manualReader,
@@ -227,6 +259,7 @@ func NewMetricsRegistry(cfg MetricsConfig) (*MetricsRegistry, error) {
 		{"sync_channel"},
 		{"signal"},
 		{"stage"},
+		{"stage", "surface", "reason"},
 		{"org_id", "project_id", "logical_model", "accuracy_tier"},
 	} {
 		initInstrument(ValidateMetricLabels(schema...))
@@ -281,6 +314,9 @@ func NewMetricsRegistry(cfg MetricsConfig) (*MetricsRegistry, error) {
 	reg.egressSSRFRejectedTotal, errC = meter.Int64Counter(MetricEgressSSRFRejectedTotal, metric.WithDescription("Egress SSRF rejections by bounded stage (dial_control/pre_dial)"))
 	initInstrument(errC)
 
+	reg.egressSSRFBlockedTotal, errC = meter.Int64Counter(MetricEgressSSRFBlockedTotal, metric.WithDescription("Egress SSRF-blocked attempts by bounded stage/surface/reason (FEAT-049)"))
+	initInstrument(errC)
+
 	if initErr != nil {
 		return nil, initErr
 	}
@@ -289,18 +325,61 @@ func NewMetricsRegistry(cfg MetricsConfig) (*MetricsRegistry, error) {
 
 // HasScrapeToken reports whether a non-empty bearer token protects HTTP /metrics scraping.
 func (m *MetricsRegistry) HasScrapeToken() bool {
-	return m != nil && m.scrapeToken != ""
+	return m.getScrapeToken() != ""
 }
 
-func writeMetricsUnauth(w http.ResponseWriter) {
+func (m *MetricsRegistry) getScrapeToken() string {
+	if m == nil {
+		return ""
+	}
+	m.tokenMu.RLock()
+	defer m.tokenMu.RUnlock()
+	return m.scrapeToken
+}
+
+// SetScrapeBearerToken hot-replaces the /metrics scrape bearer token
+// (FEAT-049: token-file rotation without restart). Empty clears the
+// token, which fails closed with 403 metrics_token_unconfigured unless
+// unauthenticated scraping was explicitly allowed at construction.
+func (m *MetricsRegistry) SetScrapeBearerToken(token string) {
+	if m == nil {
+		return
+	}
+	m.tokenMu.Lock()
+	m.scrapeToken = strings.TrimSpace(token)
+	m.tokenMu.Unlock()
+}
+
+// SetScrapeTokenReloader attaches the lazy token-file re-read boundary:
+// ServeHTTP re-reads the file only when its mtime or size changed, so
+// rotations take effect without a watcher subsystem or a restart.
+func (m *MetricsRegistry) SetScrapeTokenReloader(reloader *ScrapeTokenFileReloader) {
+	if m == nil {
+		return
+	}
+	m.tokenReloaderMu.Lock()
+	m.tokenReloader = reloader
+	m.tokenReloaderMu.Unlock()
+}
+
+func (m *MetricsRegistry) getTokenReloader() *ScrapeTokenFileReloader {
+	if m == nil {
+		return nil
+	}
+	m.tokenReloaderMu.RLock()
+	defer m.tokenReloaderMu.RUnlock()
+	return m.tokenReloader
+}
+
+func writeMetricsUnauth(w http.ResponseWriter, status int, code, message string) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(http.StatusUnauthorized)
+	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"error": map[string]any{
-			"code":       "unauthorized",
+			"code":       code,
 			"type":       "authentication_error",
-			"message":    "Missing or invalid internal metrics scrape token.",
+			"message":    message,
 			"request_id": "",
 			"retryable":  false,
 		},
@@ -359,16 +438,19 @@ func (m *MetricsRegistry) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	if m.scrapeToken != "" {
+	if reloader := m.getTokenReloader(); reloader != nil {
+		_, _ = reloader.ReloadIfChanged()
+	}
+	if scrapeToken := m.getScrapeToken(); scrapeToken != "" {
 		authHdr := strings.TrimSpace(r.Header.Get("Authorization"))
 		const prefix = "Bearer "
 		if !strings.HasPrefix(authHdr, prefix) ||
-			subtle.ConstantTimeCompare([]byte(strings.TrimPrefix(authHdr, prefix)), []byte(m.scrapeToken)) != 1 {
-			writeMetricsUnauth(w)
+			subtle.ConstantTimeCompare([]byte(strings.TrimPrefix(authHdr, prefix)), []byte(scrapeToken)) != 1 {
+			writeMetricsUnauth(w, http.StatusUnauthorized, "metrics_unauthorized", "Missing or invalid internal metrics scrape token.")
 			return
 		}
 	} else if !m.allowUnauth {
-		writeMetricsUnauth(w)
+		writeMetricsUnauth(w, http.StatusForbidden, "metrics_token_unconfigured", "Metrics scrape token is not configured.")
 		return
 	}
 	m.mu.Lock()
@@ -438,14 +520,14 @@ func (m *MetricsRegistry) RecordHTTPRequest(plane, orgID, projectID, logicalMode
 	}
 	attrs := []attribute.KeyValue{
 		attribute.String("plane", normalizePlane(plane)),
-		attribute.String("logical_model", m.boundLabelValue(logicalModel, 64, "unknown")),
+		attribute.String("logical_model", m.boundLabelValueL("logical_model", logicalModel, 64, "unknown")),
 		attribute.String("status_class", statusClass(httpStatus)),
-		attribute.String("error_code", m.boundErrorCode(errorCode)),
+		attribute.String("error_code", m.trackLabelValue("error_code", m.boundErrorCode(errorCode))),
 	}
 	if m.includeTenantLabels {
 		attrs = append(attrs,
-			attribute.String("org_id", m.boundLabelValue(orgID, 40, "unknown")),
-			attribute.String("project_id", m.boundLabelValue(projectID, 40, "unknown")),
+			attribute.String("org_id", m.boundLabelValueL("org_id", orgID, 40, "unknown")),
+			attribute.String("project_id", m.boundLabelValueL("project_id", projectID, 40, "unknown")),
 		)
 	}
 	m.httpRequestsTotal.Add(context.Background(), 1, metric.WithAttributes(attrs...))
@@ -482,8 +564,8 @@ func (m *MetricsRegistry) RecordUpstreamCall(adapterID, logicalModel, dataRegion
 		p = "total"
 	}
 	m.upstreamDurationSeconds.Record(context.Background(), d.Seconds(), metric.WithAttributes(
-		attribute.String("adapter_id", m.boundLabelValue(adapterID, 64, "unknown")),
-		attribute.String("logical_model", m.boundLabelValue(logicalModel, 64, "unknown")),
+		attribute.String("adapter_id", m.boundLabelValueL("adapter_id", adapterID, 64, "unknown")),
+		attribute.String("logical_model", m.boundLabelValueL("logical_model", logicalModel, 64, "unknown")),
 		attribute.String("data_region", m.boundRegion(dataRegion)),
 		attribute.String("status_class", statusClass(httpStatus)),
 		attribute.String("phase", p),
@@ -496,7 +578,7 @@ func (m *MetricsRegistry) SetDeploymentCircuitState(adapterID, dataRegion, activ
 		return
 	}
 	normActive := normalizeCircuitLabel(activeState)
-	adp := m.boundLabelValue(adapterID, 64, "unknown")
+	adp := m.boundLabelValueL("adapter_id", adapterID, 64, "unknown")
 	reg := m.boundRegion(dataRegion)
 	bgCtx := context.Background()
 	for _, st := range []string{"healthy", "cooldown", "open", "disabled"} {
@@ -518,7 +600,7 @@ func (m *MetricsRegistry) RecordSandboxTrap(adapterID, trapReason string) {
 		return
 	}
 	m.sandboxTrapsTotal.Add(context.Background(), 1, metric.WithAttributes(
-		attribute.String("adapter_id", m.boundLabelValue(adapterID, 64, "unknown")),
+		attribute.String("adapter_id", m.boundLabelValueL("adapter_id", adapterID, 64, "unknown")),
 		attribute.String("trap_reason", normalizeTrapReason(trapReason)),
 	))
 }
@@ -590,6 +672,32 @@ func (m *MetricsRegistry) RecordEgressSSRFRejection(stage string) {
 	))
 }
 
+// RecordEgressSSRFBlocked increments tanpopo_egress_ssrf_blocked_total
+// {stage,surface,reason} with closed-enum values only (FEAT-049
+// BR-049-03 / AC-049-03): surface and reason derive from the bounded
+// stage, so no URL, host, or IP value can ever become a label. Unknown
+// stages are dropped, matching RecordEgressSSRFRejection.
+func (m *MetricsRegistry) RecordEgressSSRFBlocked(stage string) {
+	if m == nil {
+		return
+	}
+	st := strings.ToLower(strings.TrimSpace(stage))
+	var surface, reason string
+	switch st {
+	case "dial_control":
+		surface, reason = "egress_dial", "connect_ip_denied"
+	case "pre_dial":
+		surface, reason = "pre_dial_validation", "endpoint_denied"
+	default:
+		return
+	}
+	m.egressSSRFBlockedTotal.Add(context.Background(), 1, metric.WithAttributes(
+		attribute.String("stage", st),
+		attribute.String("surface", surface),
+		attribute.String("reason", reason),
+	))
+}
+
 // DroppedCount returns the cumulative dropped telemetry items for signal.
 func (m *MetricsRegistry) DroppedCount(signal string) int64 {
 	if m == nil {
@@ -613,16 +721,53 @@ func (m *MetricsRegistry) RecordUsageSettlement(orgID, projectID, logicalModel, 
 		tier = "ESTIMATED"
 	}
 	attrs := []attribute.KeyValue{
-		attribute.String("logical_model", m.boundLabelValue(logicalModel, 64, "unknown")),
+		attribute.String("logical_model", m.boundLabelValueL("logical_model", logicalModel, 64, "unknown")),
 		attribute.String("accuracy_tier", tier),
 	}
 	if m.includeTenantLabels {
 		attrs = append(attrs,
-			attribute.String("org_id", m.boundLabelValue(orgID, 40, "unknown")),
-			attribute.String("project_id", m.boundLabelValue(projectID, 40, "unknown")),
+			attribute.String("org_id", m.boundLabelValueL("org_id", orgID, 40, "unknown")),
+			attribute.String("project_id", m.boundLabelValueL("project_id", projectID, 40, "unknown")),
 		)
 	}
 	m.usageSettlementsTotal.Add(context.Background(), 1, metric.WithAttributes(attrs...))
+}
+
+// boundLabelValueL is boundLabelValue plus the FEAT-049 startup cardinality
+// bound: distinct values per tracked label are capped, and values past
+// the cap bucket into OverflowLabelValue (_other) instead of minting new
+// time series.
+func (m *MetricsRegistry) boundLabelValueL(label, raw string, maxLen int, fallback string) string {
+	s := m.boundLabelValue(raw, maxLen, fallback)
+	return m.trackLabelValue(label, s)
+}
+
+func (m *MetricsRegistry) trackLabelValue(label, value string) string {
+	if m == nil || label == "" {
+		return value
+	}
+	m.labelMu.Lock()
+	defer m.labelMu.Unlock()
+	if m.labelSeen == nil {
+		m.labelSeen = make(map[string]map[string]struct{})
+	}
+	seen := m.labelSeen[label]
+	if seen == nil {
+		seen = make(map[string]struct{})
+		m.labelSeen[label] = seen
+	}
+	if _, ok := seen[value]; ok {
+		return value
+	}
+	limit := m.maxLabelValues
+	if limit <= 0 {
+		limit = DefaultMaxLabelValuesPerLabel
+	}
+	if len(seen) >= limit {
+		return OverflowLabelValue
+	}
+	seen[value] = struct{}{}
+	return value
 }
 
 func (m *MetricsRegistry) boundLabelValue(raw string, maxLen int, fallback string) string {
@@ -734,6 +879,82 @@ func normalizeSignal(signal string) string {
 	default:
 		return "traces"
 	}
+}
+
+// ScrapeTokenFileReloader hot-reloads the /metrics scrape token from a
+// file (FEAT-049 BR-049-01 / AC-049-01): the composition root polls
+// ReloadIfChanged on a ticker and the registry picks up rotations
+// without a restart. LoadInitial fails closed at startup when the file
+// cannot be read.
+type ScrapeTokenFileReloader struct {
+	reg     *MetricsRegistry
+	path    string
+	mu      sync.Mutex
+	modTime time.Time
+	size    int64
+	loaded  bool
+}
+
+func NewScrapeTokenFileReloader(reg *MetricsRegistry, path string) *ScrapeTokenFileReloader {
+	if reg == nil {
+		return nil
+	}
+	return &ScrapeTokenFileReloader{reg: reg, path: strings.TrimSpace(path)}
+}
+
+// LoadInitial reads the token file now and installs it. It returns an
+// error when the file is missing or unreadable so startup fails closed
+// instead of silently serving an unconfigured token.
+func (r *ScrapeTokenFileReloader) LoadInitial() error {
+	if r == nil {
+		return nil
+	}
+	_, err := r.reload(true)
+	return err
+}
+
+// ReloadIfChanged re-reads the token file only when its mtime or size
+// changed since the last load. It reports whether the token changed.
+// Read errors are returned; when a previously loaded file becomes
+// missing or unreadable the installed token is cleared (fail closed).
+func (r *ScrapeTokenFileReloader) ReloadIfChanged() (bool, error) {
+	if r == nil {
+		return false, nil
+	}
+	return r.reload(false)
+}
+
+func (r *ScrapeTokenFileReloader) reload(force bool) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	info, err := os.Stat(r.path)
+	if err != nil {
+		// A previously loaded token file that disappears must fail
+		// closed, never keep authenticating with the stale token.
+		if r.loaded {
+			r.reg.SetScrapeBearerToken("")
+			r.loaded = false
+		}
+		return false, fmt.Errorf("telemetry: stat metrics scrape token file: %w", err)
+	}
+	if !force && r.loaded && info.ModTime().Equal(r.modTime) && info.Size() == r.size {
+		return false, nil
+	}
+	raw, err := os.ReadFile(r.path) // #nosec G304 -- operator-configured token path
+	if err != nil {
+		if r.loaded {
+			r.reg.SetScrapeBearerToken("")
+			r.loaded = false
+		}
+		return false, fmt.Errorf("telemetry: read metrics scrape token file: %w", err)
+	}
+	token := strings.TrimSpace(string(raw))
+	changed := !r.loaded || token != r.reg.getScrapeToken()
+	r.reg.SetScrapeBearerToken(token)
+	r.modTime = info.ModTime()
+	r.size = info.Size()
+	r.loaded = true
+	return changed, nil
 }
 
 // SortedAllowedMetricLabels returns a deterministic sorted copy of AllowedMetricLabels.

@@ -76,19 +76,21 @@ import (
 )
 
 type serveRuntimeConfig struct {
-	OfflineMode         bool
-	MultiOrgDisabled    bool
-	HasOfflineOverride  bool
-	HasMultiOrgOverride bool
-	MetricsListen       string
-	HasMetricsListen    bool
-	AdminListen         string
-	HasAdminListen      bool
-	OnAdminListen       func(adminAddr string)
-	OTLPEndpoint        string
-	OTLPAllowPrivateIP  bool
-	HasOTLPAllowPrivate bool
-	OnListen            func(mainAddr, metricsAddr string)
+	OfflineMode            bool
+	MultiOrgDisabled       bool
+	HasOfflineOverride     bool
+	HasMultiOrgOverride    bool
+	MetricsListen          string
+	HasMetricsListen       bool
+	MetricsScrapeToken     string
+	MetricsScrapeTokenFile string
+	AdminListen            string
+	HasAdminListen         bool
+	OnAdminListen          func(adminAddr string)
+	OTLPEndpoint           string
+	OTLPAllowPrivateIP     bool
+	HasOTLPAllowPrivate    bool
+	OnListen               func(mainAddr, metricsAddr string)
 	// TP-IMP-0070/FEAT-036: explicit --drain-timeout / --prestop-wait
 	// flag overrides (flag > env > default).
 	DrainTimeout    time.Duration
@@ -102,6 +104,8 @@ func newServeCommand(loc i18n.Locale) *cobra.Command {
 	listen := envOr("TANPOPO_LISTEN_ADDR", "127.0.0.1:8080")
 	adminListen := envOr("TANPOPO_ADMIN_LISTEN_ADDR", "")
 	metricsListen := envOr("TANPOPO_METRICS_LISTEN", "127.0.0.1:9090")
+	metricsScrapeToken := ""
+	metricsScrapeTokenFile := ""
 	otlpEndpoint := envOr("TANPOPO_OTLP_ENDPOINT", os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"))
 	otlpAllowPrivateIP := parseEnvBool("TANPOPO_OTLP_ALLOW_PRIVATE_IP", false)
 	offlineFlag := false
@@ -131,21 +135,23 @@ func newServeCommand(loc i18n.Locale) *cobra.Command {
 				return &testharness.ExitError{Code: testharness.ExitValidation, Message: i18n.T(loc, "cli.serve.err.invalid_drain"), Cause: err}
 			}
 			cfg := serveRuntimeConfig{
-				OfflineMode:         offlineFlag,
-				MultiOrgDisabled:    !multiOrgFlag,
-				HasOfflineOverride:  cmd.Flags().Changed("offline"),
-				HasMultiOrgOverride: cmd.Flags().Changed("multi-org"),
-				MetricsListen:       metricsListen,
-				HasMetricsListen:    cmd.Flags().Changed("metrics-listen"),
-				AdminListen:         adminListen,
-				HasAdminListen:      cmd.Flags().Changed("admin-listen"),
-				OTLPEndpoint:        otlpEndpoint,
-				OTLPAllowPrivateIP:  otlpAllowPrivateIP,
-				HasOTLPAllowPrivate: cmd.Flags().Changed("otlp-allow-private-ip"),
-				DrainTimeout:        drainTimeoutOverride,
-				HasDrainTimeout:     hasDrainOverride,
-				PreStopWait:         preStopWaitOverride,
-				HasPreStopWait:      hasPreStopOverride,
+				OfflineMode:            offlineFlag,
+				MultiOrgDisabled:       !multiOrgFlag,
+				HasOfflineOverride:     cmd.Flags().Changed("offline"),
+				HasMultiOrgOverride:    cmd.Flags().Changed("multi-org"),
+				MetricsListen:          metricsListen,
+				HasMetricsListen:       cmd.Flags().Changed("metrics-listen"),
+				MetricsScrapeToken:     metricsScrapeToken,
+				MetricsScrapeTokenFile: metricsScrapeTokenFile,
+				AdminListen:            adminListen,
+				HasAdminListen:         cmd.Flags().Changed("admin-listen"),
+				OTLPEndpoint:           otlpEndpoint,
+				OTLPAllowPrivateIP:     otlpAllowPrivateIP,
+				HasOTLPAllowPrivate:    cmd.Flags().Changed("otlp-allow-private-ip"),
+				DrainTimeout:           drainTimeoutOverride,
+				HasDrainTimeout:        hasDrainOverride,
+				PreStopWait:            preStopWaitOverride,
+				HasPreStopWait:         hasPreStopOverride,
 			}
 			if err := serveWithConfig(cmd.Context(), role, listen, cfg); err != nil {
 				return &testharness.ExitError{Code: testharness.ExitInternal, Message: i18n.T(loc, "cli.serve.err.failed"), Cause: err}
@@ -157,6 +163,8 @@ func newServeCommand(loc i18n.Locale) *cobra.Command {
 	cmd.Flags().StringVar(&listen, "listen", listen, i18n.T(loc, "cli.serve.flag.listen"))
 	cmd.Flags().StringVar(&adminListen, "admin-listen", adminListen, i18n.T(loc, "cli.serve.flag.admin_listen"))
 	cmd.Flags().StringVar(&metricsListen, "metrics-listen", metricsListen, i18n.T(loc, "cli.serve.flag.metrics_listen"))
+	cmd.Flags().StringVar(&metricsScrapeToken, "metrics-scrape-token", metricsScrapeToken, i18n.T(loc, "cli.serve.flag.metrics_scrape_token"))
+	cmd.Flags().StringVar(&metricsScrapeTokenFile, "metrics-scrape-token-file", metricsScrapeTokenFile, i18n.T(loc, "cli.serve.flag.metrics_scrape_token_file"))
 	cmd.Flags().StringVar(&otlpEndpoint, "otlp-endpoint", otlpEndpoint, i18n.T(loc, "cli.serve.flag.otlp_endpoint"))
 	cmd.Flags().BoolVar(&otlpAllowPrivateIP, "otlp-allow-private-ip", otlpAllowPrivateIP, i18n.T(loc, "cli.serve.flag.otlp_allow_private_ip"))
 	cmd.Flags().BoolVar(&offlineFlag, "offline", false, i18n.T(loc, "cli.serve.flag.offline"))
@@ -1115,10 +1123,25 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 		sidecarFactory = newProductionSidecarFactory(sidecarSocketDir, sidecarCA, sidecarClientCert, auditLog)
 	}
 	mux := http.NewServeMux()
-	telemetryPipeline, err = telemetry.NewPipeline(buildTelemetryPipelineConfig(runtimeCfg, version, db, vaultStore))
+	var traceFanout telemetry.TraceFanout
+	if vkClient != nil {
+		traceFanout = telemetry.NewValkeyTraceFanout(vkClient)
+	}
+	if traceFanout == nil {
+		traceFanout = telemetry.NewLocalTraceFanout()
+	}
+	telemetryPipeline, err = telemetry.NewPipeline(buildTelemetryPipelineConfig(runtimeCfg, version, db, vaultStore, traceFanout))
 	if err != nil {
 		cleanup()
 		return nil, nil, nil, fmt.Errorf("initialize telemetry pipeline: %w", err)
+	}
+	if _, tokenFile := resolveMetricsScrapeSource(runtimeCfg.MetricsScrapeToken, runtimeCfg.MetricsScrapeTokenFile, os.Getenv("TANPOPO_METRICS_SCRAPE_TOKEN"), os.Getenv("TANPOPO_METRICS_SCRAPE_TOKEN_FILE")); tokenFile != "" {
+		reloader := telemetry.NewScrapeTokenFileReloader(telemetryPipeline.Metrics, tokenFile)
+		if err := reloader.LoadInitial(); err != nil {
+			cleanup()
+			return nil, nil, nil, fmt.Errorf("load metrics scrape token file: %w", err)
+		}
+		telemetryPipeline.Metrics.SetScrapeTokenReloader(reloader)
 	}
 	mux.Handle("/metrics", telemetryPipeline.Metrics)
 	var a2aCoordinator *a2a.TaskCoordinator
@@ -1289,7 +1312,10 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 				snapSource = "pg_notify"
 			}
 		}
-		egress.OnSSRFRejection = telemetryPipeline.Metrics.RecordEgressSSRFRejection
+		egress.OnSSRFRejection = func(stage string) {
+			telemetryPipeline.Metrics.RecordEgressSSRFRejection(stage)
+			telemetryPipeline.Metrics.RecordEgressSSRFBlocked(stage)
+		}
 		telemetryPipeline.Metrics.SetConfigSnapshotAgeProvider(func() (string, time.Duration, bool) {
 			age, ok := snaps.SnapshotAge()
 			return snapSource, age, ok
@@ -1474,6 +1500,7 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 			TokenVerifier:     composedAdminTokenVerifier(strings.TrimSpace(os.Getenv("TANPOPO_ADMIN_TOKEN")), authService),
 			MinDataPlaneNodes: minDataPlaneNodes,
 			ValkeyPinger:      valkeyPinger,
+			TraceFanout:       traceFanout,
 			DataPlaneHandler:  dataPlaneHandlerForRole(role, dataServer),
 		})
 		if err != nil {
@@ -1888,7 +1915,26 @@ func resolveRuntimeNodeID() string {
 	return fmt.Sprintf("tanpopo-%d", os.Getpid())
 }
 
-func buildTelemetryPipelineConfig(runtimeCfg serveRuntimeConfig, svcVersion string, db *sql.DB, vaultStore *vault.Store) telemetry.PipelineConfig {
+// resolveMetricsScrapeSource picks the /metrics scrape token source with
+// precedence token-file (flag, then env) > flag token > env token. Empty
+// values count as unset and are trimmed. The returned token is empty
+// when a token file was selected; the file is loaded (and lazily
+// re-read on scrape) at pipeline construction.
+func resolveMetricsScrapeSource(flagToken, flagFile, envToken, envFile string) (token string, tokenFile string) {
+	if f := strings.TrimSpace(flagFile); f != "" {
+		return "", f
+	}
+	if f := strings.TrimSpace(envFile); f != "" {
+		return "", f
+	}
+	if t := strings.TrimSpace(flagToken); t != "" {
+		return t, ""
+	}
+	return strings.TrimSpace(envToken), ""
+}
+
+func buildTelemetryPipelineConfig(runtimeCfg serveRuntimeConfig, svcVersion string, db *sql.DB, vaultStore *vault.Store, traceFanout telemetry.TraceFanout) telemetry.PipelineConfig {
+	metricsScrapeToken, _ := resolveMetricsScrapeSource(runtimeCfg.MetricsScrapeToken, runtimeCfg.MetricsScrapeTokenFile, os.Getenv("TANPOPO_METRICS_SCRAPE_TOKEN"), os.Getenv("TANPOPO_METRICS_SCRAPE_TOKEN_FILE"))
 	var logOut io.Writer = os.Stdout
 	switch strings.ToLower(strings.TrimSpace(os.Getenv("TANPOPO_LOG_OUT"))) {
 	case "discard", "none", "off":
@@ -1914,7 +1960,8 @@ func buildTelemetryPipelineConfig(runtimeCfg serveRuntimeConfig, svcVersion stri
 		ServiceName:                "tanpopo",
 		ServiceVersion:             svcVersion,
 		IncludeTenantLabels:        optionalBoolEnv("TANPOPO_METRICS_INCLUDE_TENANT_LABELS"),
-		MetricsScrapeToken:         strings.TrimSpace(os.Getenv("TANPOPO_METRICS_SCRAPE_TOKEN")),
+		MetricsScrapeToken:         metricsScrapeToken,
+		TraceFanout:                traceFanout,
 		AllowUnauthenticatedScrape: parseEnvBool("TANPOPO_METRICS_ALLOW_UNAUTHENTICATED", false),
 		OTLPEndpoint:               otlpEndpoint,
 		OTLPTracesEndpoint:         envOr("TANPOPO_OTLP_TRACES_ENDPOINT", strings.TrimSpace(os.Getenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"))),
