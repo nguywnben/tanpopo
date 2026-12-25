@@ -82,6 +82,12 @@ components:
       schema:
         type: string
         minLength: 32
+    ConnectorIdPathParam:
+      name: connectorId
+      in: path
+      required: true
+      schema:
+        type: string
     IfMatchHeader:
       name: If-Match
       in: header
@@ -240,6 +246,24 @@ components:
       properties:
         error:
           $ref: "#/components/schemas/CanonicalError"
+
+    GuardrailConnectorView:
+      type: object
+      required: [id, kind, license_allows_use, enabled]
+      properties:
+        id: { type: string }
+        kind: { type: string, enum: [ONNX_GLINER_SIDECAR, NEMO_SIDECAR, BEDROCK, AZURE_AI_SHIELD, MODEL_ARMOR, LAKERA] }
+        model: { type: string }
+        endpoint: { type: string }
+        region: { type: string }
+        multi_region: { type: boolean, default: false }
+        baa_covered: { type: boolean, default: false }
+        upstream_zdr_verified: { type: boolean, default: false }
+        restricted_jurisdictions: { type: array, items: { type: string } }
+        barred_jurisdictions: { type: array, items: { type: string } }
+        license_allows_use: { type: boolean }
+        enabled: { type: boolean }
+        references: { type: integer }
 
     CapabilityProfile:
       type: object
@@ -8617,6 +8641,263 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  # ==================== TP-IMP-0077: PRE-EGRESS GUARDRAILS (FEAT-054..057/136) ====================
+  /admin/v1/guardrails/templates:
+    get:
+      tags: [DevToolsAndOps]
+      operationId: listGuardrailTemplates
+      summary: List built-in deterministic guardrail presets (secrets, PII, GlassWorm) (FEAT-055)
+      responses:
+        "200":
+          description: Guardrail templates
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [templates]
+                properties:
+                  templates:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, class, categories]
+                      properties:
+                        id: { type: string }
+                        class: { type: string }
+                        categories: { type: array, items: { type: string } }
+                        default_mode: { type: string }
+  /admin/v1/guardrails/test:
+    post:
+      tags: [DevToolsAndOps]
+      operationId: testGuardrail
+      summary: Zero-persistence dry-run guardrail scan; findings are redacted (digests only, never matched plaintext) (FEAT-054/055/057)
+      parameters:
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text: { type: string }
+                stage: { type: string, enum: ["", input, mcp_tool_result] }
+                tokenize: { type: boolean, default: false }
+                custom_rules:
+                  type: array
+                  items:
+                    type: object
+                    required: [name, pattern]
+                    properties:
+                      name: { type: string }
+                      pattern: { type: string }
+      responses:
+        "200":
+          description: Dry-run verdict
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [blocked, findings]
+                properties:
+                  blocked: { type: boolean }
+                  stage: { type: string }
+                  code: { type: string }
+                  status: { type: integer }
+                  dlp_code: { type: string }
+                  tokenized_text: { type: string }
+                  findings:
+                    type: array
+                    items:
+                      type: object
+                      required: [category, class, byte_start, byte_end, digest_sha256]
+                      properties:
+                        category: { type: string }
+                        class: { type: string }
+                        byte_start: { type: integer }
+                        byte_end: { type: integer }
+                        digest_sha256: { type: string }
+        "422":
+          description: invalid_or_oversized_re2_pattern
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+  /admin/v1/guardrails/classification/validate:
+    post:
+      tags: [DevToolsAndOps]
+      operationId: validateGuardrailClassification
+      summary: Stateless classification posture validation; confidentiality rails must be FAIL_CLOSED sequential (422 confidentiality_rail_must_complete_pre_egress), vendor-hosted MCP conflicts with BAA/ZDR (422 compliance_conflict) (FEAT-054/057)
+      parameters:
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [class, mode]
+              properties:
+                class: { type: string, enum: [CONFIDENTIALITY_BLOCKING, SECRET_LEAK_PREVENTION, PII_REDACTION, CONTENT_MODERATION] }
+                mode: { type: string, enum: [FAIL_CLOSED, SPECULATIVE_PARALLEL, FAIL_OPEN] }
+                tokenization: { type: string, enum: [BLOCK, REVERSIBLE_TOKENIZE_RAM, REDACT] }
+                allow_vendor_hosted_mcp_domains: { type: boolean, default: false }
+                require_hipaa_baa: { type: boolean, default: false }
+                require_upstream_zdr: { type: boolean, default: false }
+                block_unmanaged_remote_mcp: { type: boolean, default: false }
+      responses:
+        "200":
+          description: Posture valid
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [valid]
+                properties:
+                  valid: { type: boolean }
+        "422":
+          description: confidentiality_rail_must_complete_pre_egress / compliance_conflict
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+  /admin/v1/guardrails/connectors:
+    get:
+      tags: [DevToolsAndOps]
+      operationId: listGuardrailConnectors
+      summary: List external/sidecar neural guardrail connectors (FEAT-056)
+      responses:
+        "200":
+          description: Guardrail connectors
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [connectors]
+                properties:
+                  connectors:
+                    type: array
+                    items: { $ref: "#/components/schemas/GuardrailConnectorView" }
+    post:
+      tags: [DevToolsAndOps]
+      operationId: createGuardrailConnector
+      summary: Create a guardrail connector declaration (FEAT-056)
+      parameters:
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GuardrailConnectorView" }
+      responses:
+        "201":
+          description: Guardrail connector created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GuardrailConnectorView" }
+        "409":
+          description: resource_already_exists
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+  /admin/v1/guardrails/connectors/{connectorId}:
+    parameters:
+      - $ref: "#/components/parameters/ConnectorIdPathParam"
+    patch:
+      tags: [DevToolsAndOps]
+      operationId: updateGuardrailConnector
+      summary: Update a guardrail connector declaration (FEAT-056)
+      parameters:
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GuardrailConnectorView" }
+      responses:
+        "200":
+          description: Guardrail connector updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GuardrailConnectorView" }
+        "404":
+          description: resource_not_found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+    delete:
+      tags: [DevToolsAndOps]
+      operationId: deleteGuardrailConnector
+      summary: Delete a guardrail connector; live references block deletion (409 resource_in_use) (FEAT-056)
+      parameters:
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      responses:
+        "204":
+          description: Guardrail connector deleted
+        "404":
+          description: resource_not_found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "409":
+          description: resource_in_use
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+  /admin/v1/guardrails/connectors/{connectorId}/probe:
+    parameters:
+      - $ref: "#/components/parameters/ConnectorIdPathParam"
+    post:
+      tags: [DevToolsAndOps]
+      operationId: probeGuardrailConnector
+      summary: Blind SSRF-guarded probe of a guardrail connector; sidecars report offline-reachable with no egress (FEAT-056)
+      parameters:
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      responses:
+        "200":
+          description: Probe verdict
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, kind, reachable]
+                properties:
+                  id: { type: string }
+                  kind: { type: string }
+                  reachable: { type: boolean }
+                  detail: { type: string }
+                  endpoint: { type: string }
+        "404":
+          description: resource_not_found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+  /admin/v1/security/incidents:
+    get:
+      tags: [DevToolsAndOps]
+      operationId: listSecurityIncidents
+      summary: List redacted guardrail security incidents (digests/categories only, never payloads) (FEAT-054)
+      responses:
+        "200":
+          description: Security incidents
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [incidents]
+                properties:
+                  incidents:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, actor_id, event_type, code, created_at_ms]
+                      properties:
+                        id: { type: string }
+                        org_id: { type: string }
+                        actor_id: { type: string }
+                        event_type: { type: string }
+                        code: { type: string }
+                        created_at_ms: { type: integer, format: int64 }
 
   # ==================== TP-IMP-0060: WORKFORCE FEDERATION (FEAT-061..064) ====================
   /admin/v1/identity-providers:

@@ -828,6 +828,42 @@ export const operationPolicy = {
     "csrf": true,
     "ifMatch": true
   },
+  "GET /admin/v1/guardrails/templates": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "POST /admin/v1/guardrails/test": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "POST /admin/v1/guardrails/classification/validate": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "GET /admin/v1/guardrails/connectors": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "POST /admin/v1/guardrails/connectors": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "PATCH /admin/v1/guardrails/connectors/{connectorId}": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "DELETE /admin/v1/guardrails/connectors/{connectorId}": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "POST /admin/v1/guardrails/connectors/{connectorId}/probe": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "GET /admin/v1/security/incidents": {
+    "csrf": false,
+    "ifMatch": false
+  },
   "GET /admin/v1/identity-providers": {
     "csrf": false,
     "ifMatch": false

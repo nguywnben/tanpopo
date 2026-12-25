@@ -2732,6 +2732,131 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/guardrails/templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List built-in deterministic guardrail presets (secrets, PII, GlassWorm) (FEAT-055) */
+        get: operations["listGuardrailTemplates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/guardrails/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Zero-persistence dry-run guardrail scan; findings are redacted (digests only, never matched plaintext) (FEAT-054/055/057) */
+        post: operations["testGuardrail"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/guardrails/classification/validate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stateless classification posture validation; confidentiality rails must be FAIL_CLOSED sequential (422 confidentiality_rail_must_complete_pre_egress), vendor-hosted MCP conflicts with BAA/ZDR (422 compliance_conflict) (FEAT-054/057) */
+        post: operations["validateGuardrailClassification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/guardrails/connectors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List external/sidecar neural guardrail connectors (FEAT-056) */
+        get: operations["listGuardrailConnectors"];
+        put?: never;
+        /** Create a guardrail connector declaration (FEAT-056) */
+        post: operations["createGuardrailConnector"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/guardrails/connectors/{connectorId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                connectorId: components["parameters"]["ConnectorIdPathParam"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a guardrail connector; live references block deletion (409 resource_in_use) (FEAT-056) */
+        delete: operations["deleteGuardrailConnector"];
+        options?: never;
+        head?: never;
+        /** Update a guardrail connector declaration (FEAT-056) */
+        patch: operations["updateGuardrailConnector"];
+        trace?: never;
+    };
+    "/admin/v1/guardrails/connectors/{connectorId}/probe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                connectorId: components["parameters"]["ConnectorIdPathParam"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Blind SSRF-guarded probe of a guardrail connector; sidecars report offline-reachable with no egress (FEAT-056) */
+        post: operations["probeGuardrailConnector"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/security/incidents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List redacted guardrail security incidents (digests/categories only, never payloads) (FEAT-054) */
+        get: operations["listSecurityIncidents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/identity-providers": {
         parameters: {
             query?: never;
@@ -2992,6 +3117,25 @@ export interface components {
         };
         CanonicalErrorEnvelope: {
             error: components["schemas"]["CanonicalError"];
+        };
+        GuardrailConnectorView: {
+            id: string;
+            /** @enum {string} */
+            kind: "ONNX_GLINER_SIDECAR" | "NEMO_SIDECAR" | "BEDROCK" | "AZURE_AI_SHIELD" | "MODEL_ARMOR" | "LAKERA";
+            model?: string;
+            endpoint?: string;
+            region?: string;
+            /** @default false */
+            multi_region: boolean;
+            /** @default false */
+            baa_covered: boolean;
+            /** @default false */
+            upstream_zdr_verified: boolean;
+            restricted_jurisdictions?: string[];
+            barred_jurisdictions?: string[];
+            license_allows_use: boolean;
+            enabled: boolean;
+            references?: number;
         };
         CapabilityProfile: {
             streaming: boolean;
@@ -4702,6 +4846,7 @@ export interface components {
         ApiVersionHeader: string;
         /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
         CsrfTokenHeader: string;
+        ConnectorIdPathParam: string;
         /** @description Optimistic concurrency revision ETag (e.g., '"v3"'). Stale values return 409 optimistic_lock_conflict. */
         IfMatchHeader: string;
         IdempotencyKeyHeader: string;
@@ -13190,6 +13335,353 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listGuardrailTemplates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Guardrail templates */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        templates: {
+                            id: string;
+                            class: string;
+                            categories: string[];
+                            default_mode?: string;
+                        }[];
+                    };
+                };
+            };
+        };
+    };
+    testGuardrail: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    text: string;
+                    /** @enum {string} */
+                    stage?: "" | "input" | "mcp_tool_result";
+                    /** @default false */
+                    tokenize?: boolean;
+                    custom_rules?: {
+                        name: string;
+                        pattern: string;
+                    }[];
+                };
+            };
+        };
+        responses: {
+            /** @description Dry-run verdict */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        blocked: boolean;
+                        stage?: string;
+                        code?: string;
+                        status?: number;
+                        dlp_code?: string;
+                        tokenized_text?: string;
+                        findings: {
+                            category: string;
+                            class: string;
+                            byte_start: number;
+                            byte_end: number;
+                            digest_sha256: string;
+                        }[];
+                    };
+                };
+            };
+            /** @description invalid_or_oversized_re2_pattern */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    validateGuardrailClassification: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    class: "CONFIDENTIALITY_BLOCKING" | "SECRET_LEAK_PREVENTION" | "PII_REDACTION" | "CONTENT_MODERATION";
+                    /** @enum {string} */
+                    mode: "FAIL_CLOSED" | "SPECULATIVE_PARALLEL" | "FAIL_OPEN";
+                    /** @enum {string} */
+                    tokenization?: "BLOCK" | "REVERSIBLE_TOKENIZE_RAM" | "REDACT";
+                    /** @default false */
+                    allow_vendor_hosted_mcp_domains?: boolean;
+                    /** @default false */
+                    require_hipaa_baa?: boolean;
+                    /** @default false */
+                    require_upstream_zdr?: boolean;
+                    /** @default false */
+                    block_unmanaged_remote_mcp?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Posture valid */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        valid: boolean;
+                    };
+                };
+            };
+            /** @description confidentiality_rail_must_complete_pre_egress / compliance_conflict */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listGuardrailConnectors: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Guardrail connectors */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        connectors: components["schemas"]["GuardrailConnectorView"][];
+                    };
+                };
+            };
+        };
+    };
+    createGuardrailConnector: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GuardrailConnectorView"];
+            };
+        };
+        responses: {
+            /** @description Guardrail connector created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuardrailConnectorView"];
+                };
+            };
+            /** @description resource_already_exists */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    deleteGuardrailConnector: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                connectorId: components["parameters"]["ConnectorIdPathParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Guardrail connector deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description resource_not_found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description resource_in_use */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    updateGuardrailConnector: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                connectorId: components["parameters"]["ConnectorIdPathParam"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GuardrailConnectorView"];
+            };
+        };
+        responses: {
+            /** @description Guardrail connector updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuardrailConnectorView"];
+                };
+            };
+            /** @description resource_not_found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    probeGuardrailConnector: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                connectorId: components["parameters"]["ConnectorIdPathParam"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Probe verdict */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                        kind: string;
+                        reachable: boolean;
+                        detail?: string;
+                        endpoint?: string;
+                    };
+                };
+            };
+            /** @description resource_not_found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listSecurityIncidents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Security incidents */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        incidents: {
+                            id: string;
+                            org_id?: string;
+                            actor_id: string;
+                            event_type: string;
+                            code: string;
+                            /** Format: int64 */
+                            created_at_ms: number;
+                        }[];
+                    };
                 };
             };
         };
