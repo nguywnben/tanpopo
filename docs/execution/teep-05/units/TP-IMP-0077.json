@@ -22,20 +22,32 @@
   "dependencies": [
     "TP-IMP-0074"
   ],
-  "lifecycle_state": "IMPLEMENTATION_IN_PROGRESS",
+  "lifecycle_state": "TECHNICALLY_ACCEPTED_DELEGATED",
   "attempt": 1,
   "multica_issue_key": "PAND-115",
   "multica_issue_id": "01a2735e-c499-7af3-a114-f4129d4a663b",
   "slice_branch": "pand-tp-imp-0077",
   "slice_pr_number": 90,
   "starting_checkpoint_sha": "d0de377ac9262eaa6babc0c6d270e792f1f01ff4",
-  "implementation_sha": null,
-  "qualified_sha": null,
+  "implementation_sha": "d4b555948958c43f5b8ac71a254cc4039b4ac166",
+  "qualified_sha": "d4b555948958c43f5b8ac71a254cc4039b4ac166",
   "implementer_agent_id": "4e5d6e08-6e28-4c49-b17a-c10a8b58fb96",
   "writer_grant_id": null,
-  "verification_status": "NOT_STARTED",
-  "verification_evidence": [],
-  "independent_review_ids": [],
+  "verification_status": "PASS",
+  "verification_evidence": [
+    {
+      "kind": "QA_VERIFICATION",
+      "verdict": "PASS",
+      "reviewed_sha": "c08bc63e7e28b34381437f1510bc4a278688aabf",
+      "reviewer_agent_id": "68a835d6-e39f-4869-8190-bf9146aea8a0",
+      "multica_comment_id": "01a2ade9-e53f-745e-a275-213de90fe09e",
+      "verdict_sha256": "b3b5516d844844c419c2842f2fd1f99c8fd8299872195b4320df889c93514d91"
+    }
+  ],
+  "independent_review_ids": [
+    "REV-TP-IMP-0077-CR",
+    "REV-TP-IMP-0077-SA"
+  ],
   "path_refinements": [
     {
       "unit_id": "TP-IMP-0077",
@@ -166,9 +178,9 @@
   ],
   "migration_refinements": [],
   "blocker_or_failure": null,
-  "acceptance_authority": null,
-  "accepted_by_role": null,
-  "accepted_comment_id": null,
+  "acceptance_authority": "DELEGATED_ENGINEERING_TEAM_DEC_105",
+  "accepted_by_role": "Tech Lead",
+  "accepted_comment_id": "01a2ade6-fb1c-7d55-9a7c-774eaf97da71",
   "founder_final_acceptance": false,
   "w6_production_runtime_certified": false,
   "feature_count": 5,
@@ -180,6 +192,11 @@
       "id": "DEV-0077-A",
       "summary": "AC-136-03 (hpke_debug_capsules tokenized-placeholder integration) NOT satisfied in this slice: deferred to TP-IMP-0078 (FEAT-134 owner, which depends on TP-IMP-0077). TP-IMP-0077 technical acceptance explicitly excludes AC-136-03 live capsule evidence. Boundary obligation retained here: item-2 tokenize-before-egress ordering precedes any downstream capsule consumer.",
       "source": "Tech Lead ruling 01a2ad85-0519-705c-afba-dc73fa3bf16b item 4 (PAND-115); AC-136-03 completion pinned into TP-IMP-0078 entry criteria"
+    },
+    {
+      "id": "DEV-0077-B",
+      "summary": "R5 wire-code mapping deviation (AC-054-03 parenthetical): the TEAM_ADMIN confidentiality-rail downgrade surfaces 422 confidentiality_rail_must_complete_pre_egress, not policy_ceiling_violation; the slice emits policy_ceiling_violation on its allowlist-exemption ceiling paths. Fail-closed either way (422 pre-egress, 0 bytes egress); accepted as Info deviation and recorded at acceptance.",
+      "source": "Tech Lead disposition 01a2adbc-50cb-7188-bd7f-dcd8dec969a8 (PAND-115); Code Reviewer CR-2 closure by deviation path and Security Auditor Info disposition, re-confirmed on exact heads 72d44d13 and c08bc63e"
     }
   ]
 }
