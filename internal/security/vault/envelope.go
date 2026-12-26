@@ -31,6 +31,10 @@ const (
 	// RecordKindSubjectSalt identifies wrapped per-subject privacy salts
 	// (subject_privacy_salts) under ProjectRecordAAD (TP-IMP-0078).
 	RecordKindSubjectSalt = "subject_salt"
+	// RecordKindStagedFileDEK identifies per-file FileDEKs wrapped under
+	// the Project DEK for tenant_staged_files (TP-IMP-0081, ADR-CAND-25).
+	// The recordID is the bare fil_<26> staged-file id.
+	RecordKindStagedFileDEK = "staged_file_dek"
 )
 
 var (
@@ -98,7 +102,7 @@ func ProjectRecordAAD(orgID, projectID, recordKind, recordID string) ([]byte, er
 	if err := validateAADSegment("project_id", projectID); err != nil {
 		return nil, err
 	}
-	if recordKind != RecordKindCred && recordKind != RecordKindDebugBlob && recordKind != RecordKindCacheEntry && recordKind != RecordKindConvItem && recordKind != RecordKindSubjectSalt {
+	if recordKind != RecordKindCred && recordKind != RecordKindDebugBlob && recordKind != RecordKindCacheEntry && recordKind != RecordKindConvItem && recordKind != RecordKindSubjectSalt && recordKind != RecordKindStagedFileDEK {
 		return nil, fmt.Errorf("%w: unsupported project AAD record_kind %q", ErrInvalidInput, recordKind)
 	}
 	if recordKind == RecordKindConvItem {

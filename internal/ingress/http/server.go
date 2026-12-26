@@ -57,8 +57,10 @@ import (
 	"github.com/nguywnben/tanpopo/internal/finops/ledger"
 	"github.com/nguywnben/tanpopo/internal/guardrail"
 	"github.com/nguywnben/tanpopo/internal/iam/wif"
+	"github.com/nguywnben/tanpopo/internal/ingress/batch"
 	"github.com/nguywnben/tanpopo/internal/ingress/blob"
 	"github.com/nguywnben/tanpopo/internal/ingress/cache"
+	"github.com/nguywnben/tanpopo/internal/ingress/files"
 	"github.com/nguywnben/tanpopo/internal/ingress/idempotency"
 	"github.com/nguywnben/tanpopo/internal/ingress/native"
 	"github.com/nguywnben/tanpopo/internal/ingress/sse"
@@ -131,7 +133,13 @@ type ServerConfig struct {
 	// ConversationStore, when wired, enables opt-in Project-DEK
 	// encrypted gateway threads (TP-IMP-0067, DEC-CAND-06=A). Nil
 	// means STATELESS_DEFAULT posture for every project.
-	ConversationStore        *conversation.Store
+	ConversationStore *conversation.Store
+	// FilesHandler / BatchHandler, when wired, enable the TP-IMP-0081
+	// /v1/files* + /v1/uploads* broker and /v1/batches* +
+	// /v1/messages/batches* asynchronous batch surface. Nil handlers
+	// keep those routes absent (DEC-106 refinement 1, PAND-119).
+	FilesHandler             *files.Handler
+	BatchHandler             *batch.Handler
 	MaxNodeConcurrentStreams int64
 	MaxHeapLimitRatio        float64
 	HeapUsageRatioFunc       func() float64
@@ -248,6 +256,8 @@ type Server struct {
 	sidecarFactory           func(ctx context.Context, adp *snapshot.ProviderAdapterView, perms installer.PermissionSet) (port.ProviderRuntime, io.Closer, error)
 	signatureBridge          *signatureBridge
 	conversationStore        *conversation.Store
+	filesHandler             *files.Handler
+	batchHandler             *batch.Handler
 	bridgeOnce               sync.Once
 	guardrailPipe            *guardrail.Pipeline
 
@@ -441,6 +451,8 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		telemetry:                cfg.Telemetry,
 		responseCache:            cfg.ResponseCache,
 		conversationStore:        cfg.ConversationStore,
+		filesHandler:             cfg.FilesHandler,
+		batchHandler:             cfg.BatchHandler,
 		maxNodeConcurrentStreams: cfg.MaxNodeConcurrentStreams,
 		maxHeapLimitRatio:        heapRatio,
 		heapUsageRatioFunc:       cfg.HeapUsageRatioFunc,
@@ -524,6 +536,53 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 	}
 	if !cfg.DisableModels {
 		s.mux.HandleFunc("/v1/models", s.handleModels)
+	}
+	// TP-IMP-0081 staged files/uploads + durable batches (DEC-106
+	// refinement 1): routes exist only when the owned handlers are
+	// wired; method enforcement lives in the owned handlers.
+	if s.filesHandler != nil {
+		s.mux.HandleFunc("/v1/files", stagedMethodRoute("/v1/files", map[string]http.HandlerFunc{
+			http.MethodPost: s.filesHandler.Upload,
+			http.MethodGet:  s.filesHandler.List,
+		}))
+		s.mux.HandleFunc("/v1/files/{fileId}", stagedMethodRoute("/v1/files/{fileId}", map[string]http.HandlerFunc{
+			http.MethodGet:    s.filesHandler.GetFile,
+			http.MethodDelete: s.filesHandler.Delete,
+		}))
+		s.mux.HandleFunc("/v1/files/{fileId}/content", stagedMethodRoute("/v1/files/{fileId}/content", map[string]http.HandlerFunc{
+			http.MethodGet: s.filesHandler.Content,
+		}))
+		s.mux.HandleFunc("/v1/uploads", stagedMethodRoute("/v1/uploads", map[string]http.HandlerFunc{
+			http.MethodPost: s.filesHandler.CreateUpload,
+		}))
+		s.mux.HandleFunc("/v1/uploads/{fileId}/chunks", stagedMethodRoute("/v1/uploads/{fileId}/chunks", map[string]http.HandlerFunc{
+			http.MethodPut: s.filesHandler.AppendChunk,
+		}))
+		s.mux.HandleFunc("/v1/uploads/{fileId}/complete", stagedMethodRoute("/v1/uploads/{fileId}/complete", map[string]http.HandlerFunc{
+			http.MethodPost: s.filesHandler.CompleteUpload,
+		}))
+	}
+	if s.batchHandler != nil {
+		s.mux.HandleFunc("/v1/batches", stagedMethodRoute("/v1/batches", map[string]http.HandlerFunc{
+			http.MethodPost: s.batchHandler.CreateOpenAI,
+			http.MethodGet:  s.batchHandler.ListOpenAI,
+		}))
+		s.mux.HandleFunc("/v1/batches/{batchId}", stagedMethodRoute("/v1/batches/{batchId}", map[string]http.HandlerFunc{
+			http.MethodGet: s.batchHandler.GetOpenAI,
+		}))
+		s.mux.HandleFunc("/v1/batches/{batchId}/cancel", stagedMethodRoute("/v1/batches/{batchId}/cancel", map[string]http.HandlerFunc{
+			http.MethodPost: s.batchHandler.CancelOpenAI,
+		}))
+		s.mux.HandleFunc("/v1/messages/batches", stagedMethodRoute("/v1/messages/batches", map[string]http.HandlerFunc{
+			http.MethodPost: s.batchHandler.CreateMessages,
+			http.MethodGet:  s.batchHandler.ListMessages,
+		}))
+		s.mux.HandleFunc("/v1/messages/batches/{batchId}", stagedMethodRoute("/v1/messages/batches/{batchId}", map[string]http.HandlerFunc{
+			http.MethodGet: s.batchHandler.GetMessages,
+		}))
+		s.mux.HandleFunc("/v1/messages/batches/{batchId}/cancel", stagedMethodRoute("/v1/messages/batches/{batchId}/cancel", map[string]http.HandlerFunc{
+			http.MethodPost: s.batchHandler.CancelMessages,
+		}))
 	}
 	if s.nativeHandler != nil {
 		// TP-IMP-0077: native passthrough is guardrail-wrapped (AC-054-04).
@@ -1626,4 +1685,72 @@ func (s *Server) recordStallProbe(ctx context.Context, dep *snapshot.ModelDeploy
 		return
 	}
 	s.breaker.RecordStallProbe(dep.ID, latency, timedOut)
+}
+
+// stagedMethodRoute dispatches one mux template to the owned
+// TP-IMP-0081 handler method registered for the request method
+// (TP-IMP-0081, DEC-106 refinement 1).
+func stagedMethodRoute(pattern string, methods map[string]http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		telemetryFromContext(r.Context()).setRoutePattern(pattern)
+		h, ok := methods[r.Method]
+		if !ok {
+			meta := ingressFromContext(r.Context())
+			writeCanonicalError(w, meta.RequestID, http.StatusMethodNotAllowed, "method_not_allowed", "invalid_request_error", "Method not allowed on "+pattern+".", false)
+			return
+		}
+		h(w, r)
+	}
+}
+
+// authenticateStagedScope is the thin TP-IMP-0081 auth adapter over the
+// unchanged authenticateProviderRequest: it owns the returned
+// cancel/handle lifecycle on every exit path (DEC-106 refinement 1).
+func (s *Server) authenticateStagedScope(w http.ResponseWriter, r *http.Request, routePath string) (orgID, projectID, envID, vkeyID string, done func(), ok bool) {
+	meta := ingressFromContext(r.Context())
+	_, cancelStream, match, handleID, admitted := s.authenticateProviderRequest(w, r, meta.RequestID, routePath)
+	if !admitted {
+		return "", "", "", "", func() {}, false
+	}
+	done = func() {
+		cancelStream()
+		s.snapshots.Streams().Unregister(match.Key.ID, handleID)
+	}
+	return match.Key.OrgID, match.Key.ProjectID, match.Key.EnvID, match.Key.ID, done, true
+}
+
+// StagedFilesAuthenticator adapts a Server to files.Authenticator.
+// Construct before NewServer (the handler needs the port at wiring
+// time) and Bind the server right after construction, before serving.
+type StagedFilesAuthenticator struct{ srv *Server }
+
+func NewStagedFilesAuthenticator() *StagedFilesAuthenticator { return &StagedFilesAuthenticator{} }
+
+func (a *StagedFilesAuthenticator) Bind(s *Server) { a.srv = s }
+
+func (a *StagedFilesAuthenticator) Authenticate(w http.ResponseWriter, r *http.Request, routePath string) (files.Scope, func(), bool) {
+	if a.srv == nil {
+		meta := ingressFromContext(r.Context())
+		writeCanonicalError(w, meta.RequestID, http.StatusInternalServerError, "internal_error", "api_error", "Staged files authentication is not bound.", true)
+		return files.Scope{}, func() {}, false
+	}
+	orgID, projectID, envID, vkeyID, done, ok := a.srv.authenticateStagedScope(w, r, routePath)
+	return files.Scope{OrgID: orgID, ProjectID: projectID, EnvID: envID, VirtualKeyID: vkeyID}, done, ok
+}
+
+// StagedBatchAuthenticator adapts a Server to batch.Authenticator.
+type StagedBatchAuthenticator struct{ srv *Server }
+
+func NewStagedBatchAuthenticator() *StagedBatchAuthenticator { return &StagedBatchAuthenticator{} }
+
+func (a *StagedBatchAuthenticator) Bind(s *Server) { a.srv = s }
+
+func (a *StagedBatchAuthenticator) Authenticate(w http.ResponseWriter, r *http.Request, routePath string) (batch.Scope, func(), bool) {
+	if a.srv == nil {
+		meta := ingressFromContext(r.Context())
+		writeCanonicalError(w, meta.RequestID, http.StatusInternalServerError, "internal_error", "api_error", "Staged batch authentication is not bound.", true)
+		return batch.Scope{}, func() {}, false
+	}
+	orgID, projectID, envID, vkeyID, done, ok := a.srv.authenticateStagedScope(w, r, routePath)
+	return batch.Scope{OrgID: orgID, ProjectID: projectID, EnvID: envID, VirtualKeyID: vkeyID}, done, ok
 }

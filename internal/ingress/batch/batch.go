@@ -148,7 +148,6 @@ const completionWindowMs int64 = 24 * 60 * 60 * 1000
 const (
 	defaultMaxItems   = 100_000
 	maxJSONLLineBytes = 1 << 20
-	escrowPrefix      = "esc" // minted via idgen registry (TP-IMP-0081 refinement)
 )
 
 // JobRecord mirrors one batch_jobs row (tenant-visible fields).
@@ -620,7 +619,7 @@ func (s *Service) Create(ctx context.Context, scope Scope, dialect string, req C
 	if err != nil {
 		return nil, err
 	}
-	escrowID, err := s.MintID(escrowPrefix)
+	escrowID, err := s.MintID(idgen.PrefixEscrow)
 	if err != nil {
 		return nil, err
 	}

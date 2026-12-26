@@ -215,7 +215,7 @@ type VaultDEKWrapper struct {
 	Kind  string
 }
 
-const RecordKindStagedFileDEK = "staged_file_dek"
+const RecordKindStagedFileDEK = vault.RecordKindStagedFileDEK
 
 func (w VaultDEKWrapper) kind() string {
 	if w.Kind != "" {
