@@ -987,6 +987,150 @@ components:
         snapshot_age_ms:
           type: integer
 
+    PicoUsdString:
+      type: string
+      pattern: ^(0|[1-9][0-9]{0,37})$
+      description: Canonical non-negative Uint128Pico ASCII integer string in 10^-12 USD (SPEC-RECON-01..03).
+
+    StagedFileResource:
+      type: object
+      required: [id, object, bytes, filename, purpose, status, created_at]
+      description: >-
+        In-boundary encrypted staged file (TP-IMP-0081, LC-07). Plaintext is
+        reachable only through the owning project after DLP inspection;
+        cross-project probes return 404 (non-disclosing).
+      properties:
+        id:
+          type: string
+          pattern: ^fil_[0-9a-hjkmnp-tv-z]{26}$
+        object: { type: string, enum: [file] }
+        bytes: { type: integer, format: int64, minimum: 0 }
+        filename: { type: string, maxLength: 255 }
+        purpose:
+          type: string
+          enum: [batch, batch_output, assistants, vision, audio, ocr, eval_cassette]
+        status:
+          type: string
+          enum: [UPLOADING_STAGED, DLP_SCANNING, READY, QUARANTINED_DLP, EXPIRING, SHREDDED_DELETED]
+        created_at: { type: integer, format: int64 }
+        mime_type: { type: string }
+        sha256: { type: string, pattern: "^[0-9a-f]{64}$" }
+        pinned_connection_id: { type: string, maxLength: 40 }
+        dlp_verdict:
+          type: string
+          enum: [PENDING, CLEAN_READY, REDACTED_READY, QUARANTINED_DLP, MALWARE_REJECTED]
+        upstream_provider_refs:
+          type: array
+          items: { type: string }
+          maxItems: 16
+
+    StagedFileListResponse:
+      type: object
+      required: [object, data, has_more]
+      properties:
+        object: { type: string, enum: [list] }
+        data:
+          type: array
+          items: { $ref: "#/components/schemas/StagedFileResource" }
+        next_cursor: { type: string, nullable: true }
+        has_more: { type: boolean }
+
+    CreateStagedUploadRequest:
+      type: object
+      required: [filename, purpose]
+      description: >-
+        Opens a resumable staged-upload session (DOM-21 §2.1). Chunks are
+        appended with PUT /v1/uploads/{fileId}/chunks (sequential
+        X-Tanpopo-Chunk-Index, <=64 KiB sealed frames per the staging
+        contract) and sealed by POST /v1/uploads/{fileId}/complete, after
+        which the same in-boundary DLP inspection as POST /v1/files runs.
+      properties:
+        filename: { type: string, maxLength: 255 }
+        purpose:
+          type: string
+          enum: [batch, batch_output, assistants, vision, audio, ocr, eval_cassette]
+        pinned_connection_id: { type: string, maxLength: 40 }
+        declared_size_bytes: { type: integer, format: int64, minimum: 1 }
+        ttl_seconds: { type: integer, format: int64, minimum: 60 }
+
+    BatchCreateRequest:
+      type: object
+      required: [input_file_id, endpoint, completion_window]
+      additionalProperties: false
+      description: >-
+        Asynchronous batch creation (TP-IMP-0081, LC-06). The input file
+        must be READY after in-boundary DLP inspection; every JSONL item
+        is re-validated pre-dispatch and a durable BATCH_ESCROW is acquired
+        before the job queues.
+      properties:
+        input_file_id:
+          type: string
+          pattern: ^fil_[0-9a-hjkmnp-tv-z]{26}$
+        endpoint:
+          type: string
+          enum: [/v1/chat/completions, /v1/responses, /v1/embeddings, /v1/messages]
+        completion_window: { type: string, enum: ["24h"] }
+        pinned_connection_id:
+          type: string
+          maxLength: 40
+          description: >-
+            Optional Tanpopo extension. Overrides the staged file pin when
+            neither the file nor the resolved deployment pins a connection.
+
+    BatchJobResource:
+      type: object
+      required: [id, object, endpoint, input_file_id, status, escrow_micros, escrow_pico_str, created_at]
+      properties:
+        id:
+          type: string
+          pattern: ^bat_[0-9a-hjkmnp-tv-z]{26}$
+        object: { type: string, enum: [batch] }
+        endpoint:
+          type: string
+          enum: [/v1/chat/completions, /v1/responses, /v1/embeddings, /v1/messages]
+        input_file_id:
+          type: string
+          pattern: ^fil_[0-9a-hjkmnp-tv-z]{26}$
+        output_file_id:
+          type: string
+          nullable: true
+          pattern: ^fil_[0-9a-hjkmnp-tv-z]{26}$
+        error_file_id:
+          type: string
+          nullable: true
+          pattern: ^fil_[0-9a-hjkmnp-tv-z]{26}$
+        status:
+          type: string
+          enum: [VALIDATING, QUEUED, IN_PROGRESS, CANCELLING, FINALIZING, COMPLETED, FAILED, CANCELLED, EXPIRED]
+        dialect:
+          type: string
+          enum: [OPENAI_BATCH, ANTHROPIC_BATCH, GEMINI_BATCH, RESPONSES_BACKGROUND]
+        escrow_micros: { type: integer, format: int64, minimum: 0 }
+        escrow_pico_str: { $ref: "#/components/schemas/PicoUsdString" }
+        settled_micros: { type: integer, format: int64 }
+        settled_pico_str: { $ref: "#/components/schemas/PicoUsdString" }
+        settled_at: { type: integer, format: int64 }
+        settlement_state:
+          type: string
+          enum: [ESCROW_ACTIVE, RELEASED_ABORTED, SETTLED_ACTUAL, SETTLED_ESTIMATED, SETTLED_UNRECONCILED]
+        total_items: { type: integer, format: int64, minimum: 0 }
+        succeeded_items: { type: integer, format: int64, minimum: 0 }
+        billed_failed_items: { type: integer, format: int64, minimum: 0 }
+        unexecuted_items: { type: integer, format: int64, minimum: 0 }
+        pinned_connection_id: { type: string, maxLength: 40 }
+        created_at: { type: integer, format: int64 }
+
+    BatchJobListResponse:
+      type: object
+      required: [object, data, has_more]
+      properties:
+        object: { type: string, enum: [list] }
+        data:
+          type: array
+          items: { $ref: "#/components/schemas/BatchJobResource" }
+        next_cursor: { type: string, nullable: true }
+        has_more: { type: boolean }
+
 paths:
   /healthz:
     get:
@@ -2311,6 +2455,698 @@ paths:
               schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
         "422":
           description: unpinned_public_issuer_claim / allowed_planes_required
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /v1/files:
+    post:
+      tags: [UnifiedInference]
+      operationId: uploadStagedFile
+      summary: >-
+        Stage an encrypted file in-boundary and DLP-inspect it before READY
+        (TP-IMP-0081, LC-07). Zero bytes egress upstream on violation:
+        quarantined files are wiped and never dispatchable.
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, purpose]
+              properties:
+                purpose:
+                  type: string
+                  enum: [batch, batch_output, assistants, vision, audio, ocr, eval_cassette]
+                pinned_connection_id: { type: string, maxLength: 40 }
+                file: { type: string, format: binary }
+      responses:
+        "200":
+          description: Staged file READY after clean in-boundary inspection
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StagedFileResource"
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "401":
+          description: Missing, expired, or wrong-plane Virtual Key
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "404":
+          description: Staged file not found (non-disclosing)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "409":
+          description: Idempotency in-flight or invalid state conflict
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "413":
+          description: Staged file exceeds the 512 MiB maximum
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "415":
+          description: Declared/detected MIME mismatch (unsupported_media_type)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "422":
+          description: DLP quarantine (staged_file_dlp_quarantined) or payload mismatch
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "507":
+          description: Staging quota or disk headroom exceeded (staging_quota_exceeded)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+    get:
+      tags: [UnifiedInference]
+      operationId: listStagedFiles
+      summary: List staged files in the caller's project (keyset pagination)
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+        - name: cursor
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: Staged file page
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StagedFileListResponse"
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "401":
+          description: Missing, expired, or wrong-plane Virtual Key
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /v1/files/{fileId}:
+    get:
+      tags: [UnifiedInference]
+      operationId: getStagedFile
+      summary: Retrieve staged file metadata (cross-project probes are 404)
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - name: fileId
+          in: path
+          required: true
+          schema: { type: string, pattern: "^fil_[0-9a-hjkmnp-tv-z]{26}$" }
+      responses:
+        "200":
+          description: Staged file metadata
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StagedFileResource"
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "401":
+          description: Missing, expired, or wrong-plane Virtual Key
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "404":
+          description: Staged file not found (non-disclosing)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+    delete:
+      tags: [UnifiedInference]
+      operationId: deleteStagedFile
+      summary: Fence, purge upstream copies, and crypto-shred a staged file
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+        - name: fileId
+          in: path
+          required: true
+          schema: { type: string, pattern: "^fil_[0-9a-hjkmnp-tv-z]{26}$" }
+      responses:
+        "200":
+          description: Staged file shredded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataPlaneDeleteAck"
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "401":
+          description: Missing, expired, or wrong-plane Virtual Key
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "404":
+          description: Staged file not found (non-disclosing)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "502":
+          description: Upstream purge failed; deletion stays retryable in EXPIRING
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /v1/files/{fileId}/content:
+    get:
+      tags: [UnifiedInference]
+      operationId: downloadStagedFileContent
+      summary: Stream decrypted staged plaintext (READY only; owner project only)
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - name: fileId
+          in: path
+          required: true
+          schema: { type: string, pattern: "^fil_[0-9a-hjkmnp-tv-z]{26}$" }
+      responses:
+        "200":
+          description: Decrypted staged plaintext
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "401":
+          description: Missing, expired, or wrong-plane Virtual Key
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "404":
+          description: Staged file not found (non-disclosing)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "422":
+          description: Quarantined (quarantined_file_unusable) or not yet DLP-inspected (dlp_unscanned_file_egress_blocked)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /v1/uploads:
+    post:
+      tags: [UnifiedInference]
+      operationId: createStagedUploadSession
+      summary: Open a resumable staged-upload session (UPLOADING_STAGED)
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateStagedUploadRequest"
+      responses:
+        "200":
+          description: Upload session created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StagedFileResource"
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "401":
+          description: Missing, expired, or wrong-plane Virtual Key
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "413":
+          description: Declared size exceeds the 512 MiB maximum
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "507":
+          description: Staging quota or disk headroom exceeded (staging_quota_exceeded)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /v1/uploads/{fileId}/chunks:
+    put:
+      tags: [UnifiedInference]
+      operationId: appendStagedUploadChunk
+      summary: >-
+        Append one resumable plaintext segment at the sequential chunk
+        index. Segments are sealed into <=64 KiB AEAD frames; the final
+        segment (X-Tanpopo-Chunk-Final: true) seals the last frame.
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - name: fileId
+          in: path
+          required: true
+          schema: { type: string, pattern: "^fil_[0-9a-hjkmnp-tv-z]{26}$" }
+        - name: X-Tanpopo-Chunk-Index
+          in: header
+          required: true
+          schema: { type: integer, format: int64, minimum: 0 }
+        - name: X-Tanpopo-Chunk-Final
+          in: header
+          required: false
+          schema: { type: string, enum: ["true", "false", "1", "0"], default: "false" }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary }
+      responses:
+        "200":
+          description: Segment appended
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StagedFileResource"
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "401":
+          description: Missing, expired, or wrong-plane Virtual Key
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "404":
+          description: Staged file not found (non-disclosing)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "409":
+          description: Chunk offset mismatch or invalid upload state
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "413":
+          description: Staged file exceeds the 512 MiB maximum
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /v1/uploads/{fileId}/complete:
+    post:
+      tags: [UnifiedInference]
+      operationId: completeStagedUpload
+      summary: Seal the final frame and run in-boundary DLP inspection to READY (or quarantine)
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+        - name: fileId
+          in: path
+          required: true
+          schema: { type: string, pattern: "^fil_[0-9a-hjkmnp-tv-z]{26}$" }
+      responses:
+        "200":
+          description: Staged file READY after clean inspection
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StagedFileResource"
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "401":
+          description: Missing, expired, or wrong-plane Virtual Key
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "404":
+          description: Staged file not found (non-disclosing)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "409":
+          description: Upload is not awaiting inspection
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "415":
+          description: Declared/detected MIME mismatch (unsupported_media_type)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "422":
+          description: DLP quarantine (staged_file_dlp_quarantined)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /v1/batches:
+    post:
+      tags: [UnifiedInference]
+      operationId: createBatchJob
+      summary: >-
+        Create an asynchronous batch over a READY staged JSONL input with a
+        durable BATCH_ESCROW (TP-IMP-0081, LC-06)
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BatchCreateRequest"
+      responses:
+        "200":
+          description: Batch job QUEUED with escrow acquired
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BatchJobResource"
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "401":
+          description: Missing, expired, or wrong-plane Virtual Key
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "403":
+          description: RBAC/ABAC policy forbiddance
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "404":
+          description: Input staged file not found (non-disclosing)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "409":
+          description: Idempotency in-flight conflict
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "422":
+          description: Input not READY, quarantined, DLP re-validation failure, or unresolved pricing/connection
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "429":
+          description: Batch escrow exceeds budget headroom
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "503":
+          description: No active budget ledger covers this scope
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+    get:
+      tags: [UnifiedInference]
+      operationId: listBatchJobs
+      summary: List batch jobs in the caller's project (keyset pagination)
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+        - name: cursor
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: Batch job page
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BatchJobListResponse"
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "401":
+          description: Missing, expired, or wrong-plane Virtual Key
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /v1/batches/{batchId}:
+    get:
+      tags: [UnifiedInference]
+      operationId: getBatchJob
+      summary: Retrieve batch job status (poll; cross-project probes are 404)
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - name: batchId
+          in: path
+          required: true
+          schema: { type: string, pattern: "^bat_[0-9a-hjkmnp-tv-z]{26}$" }
+      responses:
+        "200":
+          description: Batch job
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BatchJobResource"
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "401":
+          description: Missing, expired, or wrong-plane Virtual Key
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "404":
+          description: Batch job not found (non-disclosing)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /v1/batches/{batchId}/cancel:
+    post:
+      tags: [UnifiedInference]
+      operationId: cancelBatchJob
+      summary: >-
+        Cancel a batch: QUEUED releases the escrow (zero egress), IN_PROGRESS
+        fences to CANCELLING with the escrow retained for settlement
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+        - name: batchId
+          in: path
+          required: true
+          schema: { type: string, pattern: "^bat_[0-9a-hjkmnp-tv-z]{26}$" }
+      responses:
+        "200":
+          description: Batch job cancelled or cancelling
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BatchJobResource"
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "401":
+          description: Missing, expired, or wrong-plane Virtual Key
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "404":
+          description: Batch job not found (non-disclosing)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "409":
+          description: Batch is finalizing settle-once
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /v1/messages/batches:
+    post:
+      tags: [UnifiedInference]
+      operationId: createAnthropicBatchJob
+      summary: Create an Anthropic-dialect asynchronous message batch with durable BATCH_ESCROW
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BatchCreateRequest"
+      responses:
+        "200":
+          description: Batch job QUEUED with escrow acquired
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BatchJobResource"
+        "400":
+          description: Invalid request (endpoint must be /v1/messages)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "401":
+          description: Missing, expired, or wrong-plane Virtual Key
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "403":
+          description: RBAC/ABAC policy forbiddance
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "404":
+          description: Input staged file not found (non-disclosing)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "409":
+          description: Idempotency in-flight conflict
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "422":
+          description: Input not READY, quarantined, DLP re-validation failure, or unresolved pricing/connection
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "429":
+          description: Batch escrow exceeds budget headroom
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "503":
+          description: No active budget ledger covers this scope
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+    get:
+      tags: [UnifiedInference]
+      operationId: listAnthropicBatchJobs
+      summary: List Anthropic-dialect batch jobs in the caller's project
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+        - name: cursor
+          in: query
+          schema: { type: string }
+      responses:
+        "200":
+          description: Batch job page
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BatchJobListResponse"
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "401":
+          description: Missing, expired, or wrong-plane Virtual Key
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /v1/messages/batches/{batchId}:
+    get:
+      tags: [UnifiedInference]
+      operationId: getAnthropicBatchJob
+      summary: Retrieve Anthropic batch job status (cross-project probes are 404)
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - name: batchId
+          in: path
+          required: true
+          schema: { type: string, pattern: "^bat_[0-9a-hjkmnp-tv-z]{26}$" }
+      responses:
+        "200":
+          description: Batch job
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BatchJobResource"
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "401":
+          description: Missing, expired, or wrong-plane Virtual Key
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "404":
+          description: Batch job not found (non-disclosing)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /v1/messages/batches/{batchId}/cancel:
+    post:
+      tags: [UnifiedInference]
+      operationId: cancelAnthropicBatchJob
+      summary: Cancel an Anthropic batch (QUEUED releases escrow; IN_PROGRESS fences to CANCELLING)
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+        - name: batchId
+          in: path
+          required: true
+          schema: { type: string, pattern: "^bat_[0-9a-hjkmnp-tv-z]{26}$" }
+      responses:
+        "200":
+          description: Batch job cancelled or cancelling
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BatchJobResource"
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "401":
+          description: Missing, expired, or wrong-plane Virtual Key
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "404":
+          description: Batch job not found (non-disclosing)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "409":
+          description: Batch is finalizing settle-once
           content:
             application/json:
               schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
