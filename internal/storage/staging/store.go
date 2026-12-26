@@ -636,6 +636,17 @@ func (s *Store) AppendSegment(ctx context.Context, scope Scope, fileID string, e
 			return ferr
 		}
 		defer func() { _ = wf.Close() }()
+		origSize, serr := wf.Stat()
+		if serr != nil {
+			return serr
+		}
+		// Rollback guard: frames appended to the chunk file before a
+		// failed DB update are truncated back so DB chunk_count and
+		// on-disk frames never diverge (single-writer Mode A).
+		fail := func(err error) error {
+			_ = wf.Truncate(origSize.Size())
+			return err
+		}
 		idx := row.rec.ChunkCount
 		plainTotal := row.rec.PlaintextSizeBytes
 		cipherTotal := row.rec.CiphertextSizeBytes
@@ -655,21 +666,21 @@ func (s *Store) AppendSegment(ctx context.Context, scope Scope, fileID string, e
 		remain := segment
 		for len(remain) > ChunkPlaintextBytes {
 			if err := writeFrame(remain[:ChunkPlaintextBytes], false); err != nil {
-				return err
+				return fail(err)
 			}
 			remain = remain[ChunkPlaintextBytes:]
 		}
 		if final {
 			if err := writeFrame(remain, true); err != nil {
-				return err
+				return fail(err)
 			}
 		} else if len(remain) > 0 {
 			if err := writeFrame(remain, false); err != nil {
-				return err
+				return fail(err)
 			}
 		}
 		if err := wf.Sync(); err != nil {
-			return err
+			return fail(err)
 		}
 		state := row.rec.State
 		if final {
@@ -678,11 +689,11 @@ func (s *Store) AppendSegment(ctx context.Context, scope Scope, fileID string, e
 		q := port.Rebind(s.dialect, `UPDATE tenant_staged_files SET plaintext_size_bytes = ?, ciphertext_size_bytes = ?, chunk_count = ?, state = ?, updated_at_ms = ? WHERE org_id = ? AND project_id = ? AND id = ? AND chunk_count = ?`)
 		res, uerr := tx.ExecContext(ctx, q, plainTotal, cipherTotal, idx, string(state), s.now(), scope.OrgID, scope.ProjectID, fileID, expectedIdx)
 		if uerr != nil {
-			return uerr
+			return fail(uerr)
 		}
 		n, _ := res.RowsAffected()
 		if n != 1 {
-			return ErrOffsetMismatch
+			return fail(ErrOffsetMismatch)
 		}
 		row.rec.PlaintextSizeBytes = plainTotal
 		row.rec.CiphertextSizeBytes = cipherTotal

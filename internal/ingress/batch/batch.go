@@ -318,15 +318,17 @@ type parsedItem struct {
 }
 
 // readItems streams the staged JSONL input, extracting (custom_id,
-// model) per line under the line/item caps. No item bytes egress here.
-func (s *Service) readItems(ctx context.Context, scope Scope, fileID string) ([]parsedItem, error) {
+// model) per line under the line/item caps and invoking onItem per item
+// (Raw is valid only during the callback, so callers never retain the
+// whole file in memory). No item bytes egress here. Returns the item
+// count.
+func (s *Service) readItems(ctx context.Context, scope Scope, fileID string, onItem func(parsedItem) error) (int64, error) {
 	rc, _, err := s.Staging.OpenPlaintext(ctx, scope.stagingScope(), fileID)
 	if err != nil {
-		return nil, err
+		return 0, err
 	}
 	defer func() { _ = rc.Close() }()
 	br := bufio.NewReaderSize(rc, 64*1024)
-	var items []parsedItem
 	seen := map[string]bool{}
 	var idx int64
 	for {
@@ -334,14 +336,14 @@ func (s *Service) readItems(ctx context.Context, scope Scope, fileID string) ([]
 		trimmed := strings.TrimRight(string(line), "\r\n")
 		if trimmed != "" {
 			if int64(len(trimmed)) > maxJSONLLineBytes {
-				return nil, fmt.Errorf("%w: JSONL line exceeds 1 MiB cap", ErrInvalidInput)
+				return 0, fmt.Errorf("%w: JSONL line exceeds 1 MiB cap", ErrInvalidInput)
 			}
-			if len(items) >= s.MaxItems {
-				return nil, fmt.Errorf("%w: batch item count exceeds cap", ErrInvalidInput)
+			if idx >= int64(s.MaxItems) {
+				return 0, fmt.Errorf("%w: batch item count exceeds cap", ErrInvalidInput)
 			}
 			var obj map[string]json.RawMessage
 			if jerr := json.Unmarshal([]byte(trimmed), &obj); jerr != nil {
-				return nil, fmt.Errorf("%w: item %d is not a JSON object", ErrInvalidInput, idx)
+				return 0, fmt.Errorf("%w: item %d is not a JSON object", ErrInvalidInput, idx)
 			}
 			var customID, model string
 			if raw, ok := obj["custom_id"]; ok {
@@ -349,30 +351,34 @@ func (s *Service) readItems(ctx context.Context, scope Scope, fileID string) ([]
 			}
 			customID = strings.TrimSpace(customID)
 			if customID == "" || len(customID) > 128 {
-				return nil, fmt.Errorf("%w: item %d missing valid custom_id", ErrInvalidInput, idx)
+				return 0, fmt.Errorf("%w: item %d missing valid custom_id", ErrInvalidInput, idx)
 			}
 			if seen[customID] {
-				return nil, fmt.Errorf("%w: duplicate custom_id %q", ErrInvalidInput, customID)
+				return 0, fmt.Errorf("%w: duplicate custom_id %q", ErrInvalidInput, customID)
 			}
 			seen[customID] = true
 			model = extractModel(obj)
 			if model == "" {
-				return nil, fmt.Errorf("%w: item %d missing model", ErrInvalidInput, idx)
+				return 0, fmt.Errorf("%w: item %d missing model", ErrInvalidInput, idx)
 			}
-			items = append(items, parsedItem{LineIndex: idx, CustomID: customID, Model: model, Raw: []byte(trimmed)})
+			if onItem != nil {
+				if cerr := onItem(parsedItem{LineIndex: idx, CustomID: customID, Model: model, Raw: []byte(trimmed)}); cerr != nil {
+					return 0, cerr
+				}
+			}
 			idx++
 		}
 		if errors.Is(rerr, io.EOF) {
 			break
 		}
 		if rerr != nil {
-			return nil, rerr
+			return 0, rerr
 		}
 	}
-	if len(items) == 0 {
-		return nil, fmt.Errorf("%w: batch input has no items", ErrInvalidInput)
+	if idx == 0 {
+		return 0, fmt.Errorf("%w: batch input has no items", ErrInvalidInput)
 	}
-	return items, nil
+	return idx, nil
 }
 
 func extractModel(obj map[string]json.RawMessage) string {
@@ -559,45 +565,48 @@ func (s *Service) Create(ctx context.Context, scope Scope, dialect string, req C
 	default:
 		return nil, ErrFileNotReady
 	}
-	items, err := s.readItems(ctx, scope, req.InputFileID)
-	if err != nil {
-		return nil, err
-	}
-	// Pre-dispatch DLP re-validation of every item (BRULE-026): any
-	// violation rejects creation with 0 egress and no escrow/job rows.
-	if s.Scanner != nil {
-		for _, it := range items {
-			if serr := s.Scanner.ScanText(ctx, it.Raw); serr != nil {
-				return nil, fmt.Errorf("%w: item %q: %v", ErrItemDLPBlocked, it.CustomID, serr)
-			}
-		}
-	}
-	// Freeze pricing + accumulate the conservative escrow hold.
+	// Stream items once: per-item DLP re-validation (BRULE-026, 0
+	// egress on violation), frozen-version estimation, and hold
+	// accumulation happen inside the callback so item bytes are never
+	// all resident.
 	var (
 		versionID string
 		connID    string
 		escrowed  fixedpoint.Uint128Pico
-		estimates = make([]fixedpoint.Uint128Pico, len(items))
+		customIDs []string
+		estimates []fixedpoint.Uint128Pico
+		accumErr  error
 	)
-	for i, it := range items {
+	itemCount, err := s.readItems(ctx, scope, req.InputFileID, func(it parsedItem) error {
+		if s.Scanner != nil {
+			if serr := s.Scanner.ScanText(ctx, it.Raw); serr != nil {
+				return fmt.Errorf("%w: item %q: %v", ErrItemDLPBlocked, it.CustomID, serr)
+			}
+		}
 		vID, cID, picos, perr := s.Pricer.EstimateItem(ctx, scope, it.Model, it.Raw)
 		if perr != nil {
-			return nil, fmt.Errorf("%w: item %q: %v", ErrRateCardUnresolved, it.CustomID, perr)
+			return fmt.Errorf("%w: item %q: %v", ErrRateCardUnresolved, it.CustomID, perr)
 		}
 		if vID == "" {
-			return nil, fmt.Errorf("%w: empty rate card version", ErrRateCardUnresolved)
+			return fmt.Errorf("%w: empty rate card version", ErrRateCardUnresolved)
 		}
 		if versionID == "" {
 			versionID, connID = vID, cID
 		} else if vID != versionID {
-			return nil, fmt.Errorf("%w: items resolve differing rate card versions", ErrInvalidInput)
+			return fmt.Errorf("%w: items resolve differing rate card versions", ErrInvalidInput)
 		}
-		estimates[i] = picos
-		escrowed, err = escrowed.Add(picos)
-		if err != nil {
-			return nil, fmt.Errorf("%w: escrow accumulation overflow", ErrInvalidInput)
+		escrowed, accumErr = escrowed.Add(picos)
+		if accumErr != nil {
+			return fmt.Errorf("%w: escrow accumulation overflow", ErrInvalidInput)
 		}
+		customIDs = append(customIDs, it.CustomID)
+		estimates = append(estimates, picos)
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
+	_ = itemCount
 	pin := fileRec.PinnedConnectionID
 	if pin == "" {
 		pin = req.PinnedConnectionID
@@ -660,7 +669,7 @@ func (s *Service) Create(ctx context.Context, scope Scope, dialect string, req C
 		Dialect: dialect, Endpoint: req.Endpoint, PinnedConnectionID: pin,
 		InputFileID: req.InputFileID, EscrowID: escrowID,
 		RateCardVersionID: versionID, EscrowedPicos: escrowed,
-		SettlementState: "ESCROW_ACTIVE", TotalItems: int64(len(items)),
+		SettlementState: "ESCROW_ACTIVE", TotalItems: int64(len(customIDs)),
 		State: StateQueued, CompletionWindowMs: completionWindowMs,
 		ExpiresAtMs: now + completionWindowMs, CreatedAtMs: now,
 	}
@@ -692,13 +701,13 @@ func (s *Service) Create(ctx context.Context, scope Scope, dialect string, req C
 			batch_id, org_id, project_id, custom_id, line_index,
 			execution_outcome, input_tokens, output_tokens, reasoning_tokens,
 			item_cost_picos) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ` + s.picoArg() + `)`)
-		for i, it := range items {
+		for i := range customIDs {
 			ctext, _, _, cerr := picoSplitOf(estimates[i])
 			if cerr != nil {
 				return cerr
 			}
 			if _, ierr := tx.ExecContext(ctx, iq,
-				job.ID, job.OrgID, job.ProjectID, it.CustomID, it.LineIndex,
+				job.ID, job.OrgID, job.ProjectID, customIDs[i], int64(i),
 				OutcomePending, int64(0), int64(0), int64(0), ctext); ierr != nil {
 				return ierr
 			}

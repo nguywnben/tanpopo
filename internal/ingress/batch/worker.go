@@ -324,12 +324,11 @@ func (s *Service) Finalize(ctx context.Context, scope Scope, batchID, terminalSt
 	// Resolve per-item models from the staged file for frozen pricing.
 	models := make(map[int64]string, existing.TotalItems)
 	if !preDispatch {
-		items, rerr := s.readItems(ctx, scope, existing.InputFileID)
-		if rerr != nil {
-			return nil, rerr
-		}
-		for _, it := range items {
+		if _, rerr := s.readItems(ctx, scope, existing.InputFileID, func(it parsedItem) error {
 			models[it.LineIndex] = it.Model
+			return nil
+		}); rerr != nil {
+			return nil, rerr
 		}
 	}
 
