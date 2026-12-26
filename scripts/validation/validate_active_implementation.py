@@ -220,6 +220,19 @@ SANCTIONED_ADMIN_OPS = {
     ("POST", "/admin/v1/privacy/subjects/{subjectRef}/erase"),
     ("POST", "/admin/v1/legal-holds/{matterId}/release/approve"),
     ("POST", "/admin/v1/legal-holds/{matterId}/archive"),
+    # TP-IMP-0079 DOM-11 Part 1 governance ops (Tech Lead ruling
+    # 01a2b0fa-781f-7e5f-8e77-d20dd7b78124 on PAND-117): GET single
+    # change-request, POST diff-preview / cancel, GET governance
+    # status, POST fence-evaluate, and POST compliance-attestation
+    # required by the LC-11 four-eyes queue and residency/BAA/ZDR
+    # fence surface, absent from the frozen admin target. Exact ops
+    # only.
+    ("GET", "/admin/v1/change-requests/{requestId}"),
+    ("POST", "/admin/v1/change-requests/{requestId}/diff-preview"),
+    ("POST", "/admin/v1/change-requests/{requestId}/cancel"),
+    ("GET", "/admin/v1/governance/status"),
+    ("POST", "/admin/v1/governance/fence-evaluate"),
+    ("POST", "/admin/v1/connections/{connectionId}/compliance-attestation"),
 }
 # TP-IMP-0066 sanctioned dataplane operations (Tech Lead ruling, PAND-104):
 # the ratified TP-IMP-0066 spec normatively requires these three
