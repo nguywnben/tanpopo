@@ -34,6 +34,9 @@ type ErasureReceipt struct {
 	OccurredAtMs     int64  `json:"occurred_at_ms"`
 	SignerKeyID      string `json:"signer_key_id"`
 	SignatureB64     string `json:"signature_b64"`
+	// Scope discloses the shred boundary (DEV-0078-B): receipts cover
+	// subject salts + HPKE capsules only, never thread/cache payloads.
+	Scope string `json:"scope,omitempty"`
 }
 
 func erasureReceiptCore(r ErasureReceipt) map[string]any {
@@ -45,6 +48,7 @@ func erasureReceiptCore(r ErasureReceipt) map[string]any {
 		"witness_entry_sha256": r.WitnessEntrySHA,
 		"occurred_at_ms":       r.OccurredAtMs,
 		"signer_key_id":        r.SignerKeyID,
+		"scope":                r.Scope,
 	}
 }
 

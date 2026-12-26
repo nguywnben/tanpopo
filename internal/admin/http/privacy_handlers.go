@@ -309,6 +309,12 @@ func (s *Server) handleListDebugCapsules(w http.ResponseWriter, r *http.Request)
 		writePrivacyError(w, r, err)
 		return
 	}
+	// DEV-0078-C condition: capsule read/export audit logging.
+	if !s.appendPrivacyAudit(w, r, sc, orgID, "privacy.capsule_list_read", "hpke_debug_capsule", "", map[string]any{
+		"project_id": r.URL.Query().Get("project_id"), "count": len(caps),
+	}) {
+		return
+	}
 	out := make([]map[string]any, 0, len(caps))
 	for _, c := range caps {
 		out = append(out, capsuleDTO(c))

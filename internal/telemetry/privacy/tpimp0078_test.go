@@ -456,3 +456,17 @@ func TestTP0078LegalHoldDualCustodyScopedErasureAndWorm(t *testing.T) {
 	}
 	_ = carolPSU
 }
+
+// TP-IMP-0078 (ruling 01a2af86 design note): archive with no WORM
+// sink wired fails closed (503 surface at the handler layer).
+func TestTP0078ArchiveFailsClosedWithoutSink(t *testing.T) {
+	env := newPrivacy0078Env(t)
+	ctx := context.Background()
+	env.holds.Worm = nil
+	if _, err := env.holds.ArchiveRecord(ctx, env.orgID, "hld_missing", []byte("x")); !errors.Is(err, worm.ErrWormSinkUnavailable) {
+		t.Fatalf("unset sink: want ErrWormSinkUnavailable, got %v", err)
+	}
+	if err := worm.GateDelivery(worm.EnforcementFailClosedStrict, worm.ErrWormSinkUnavailable); !worm.IsComplianceArchiveUnavailable(err) {
+		t.Fatalf("strict gate with down sink: %v", err)
+	}
+}
