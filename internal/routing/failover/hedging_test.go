@@ -31,6 +31,35 @@ func scriptedLeg(tag string, stall time.Duration, executed bool, stallTokens int
 	}
 }
 
+// hedgeBarrierGuard bounds the barrier legs below purely as an
+// anti-hang guard. On the success path the leg is released by
+// context cancellation at the winner claim, never by this timer,
+// so leg completion order is deterministic by construction
+// rather than by competing wall-clock stalls (PAND-173).
+const hedgeBarrierGuard = 30 * time.Second
+
+// barrierLoserLeg blocks pre-first-token until the coordinator
+// cancels its context at the winner claim, then emits late
+// chunks (when lateChunks) that must be discarded plus the
+// terminal settlement event. Cancellation happens strictly
+// after the winner lock is claimed, so this leg can never win
+// the race regardless of runner load or timer granularity.
+func barrierLoserLeg(tag string, lateChunks, executed bool, tokens int64, accuracy string) failover.LegFunc {
+	return func(ctx context.Context, leg int, out chan<- failover.ChunkEvent) {
+		select {
+		case <-ctx.Done():
+		case <-time.After(hedgeBarrierGuard):
+			// Anti-hang guard only: emit anyway so assertions
+			// fail loudly instead of hanging to the test timeout.
+		}
+		if lateChunks {
+			out <- failover.ChunkEvent{Data: []byte(tag + "-tok1"), FirstToken: true, Tokens: 1, Executed: true}
+			out <- failover.ChunkEvent{Data: []byte(tag + "-tok2"), Tokens: 1, Executed: true}
+		}
+		out <- failover.ChunkEvent{Done: true, Err: ctx.Err(), Executed: executed, Tokens: tokens, UsageAccuracy: accuracy}
+	}
+}
+
 func collectOut(t *testing.T, resCh <-chan failover.ChunkEvent) []string {
 	t.Helper()
 	var got []string
@@ -88,6 +117,9 @@ func runHedged(t *testing.T, cfg failover.HedgingConfig, req failover.HedgeReque
 }
 
 // AC-035-01: stalled primary loses to hedge; zero interleaved chunks.
+// The primary is barrier-released by the claim-time cancellation
+// (PAND-173), so the hedge win is causal, not a 120ms-vs-10ms
+// wall-clock race that loaded windows runners can invert.
 func TestHedgingFirstTokenWinnerNoInterleave(t *testing.T) {
 	t.Parallel()
 	for iter := 0; iter < 100; iter++ {
@@ -96,7 +128,7 @@ func TestHedgingFirstTokenWinnerNoInterleave(t *testing.T) {
 			BudgetCovers: func(primaryHold, hedgeHold int64) bool { return primaryHold+hedgeHold <= 10_000 },
 		}
 		req := failover.HedgeRequest{PrimaryHold: 2000, HedgeHold: 2000}
-		primary := scriptedLeg("P", 120*time.Millisecond, true, 7, "")
+		primary := barrierLoserLeg("P", true, true, 7, "")
 		hedge := scriptedLeg("H", 0, true, 0, "")
 		res, got := runHedged(t, cfg, req, primary, hedge)
 
@@ -195,7 +227,7 @@ func TestHedgingLoserSettlementClasses(t *testing.T) {
 		Policy:       failover.HedgingPolicy{Enabled: true, HedgeDelay: 5 * time.Millisecond, MaxHedgeRatePct: 100},
 		BudgetCovers: func(_, _ int64) bool { return true },
 	}
-	primary := scriptedLeg("P", 120*time.Millisecond, true, 42, failover.SettlementActual)
+	primary := barrierLoserLeg("P", false, true, 42, failover.SettlementActual)
 	hedge := scriptedLeg("H", 0, true, 0, "")
 	res, _ := runHedged(t, cfg, failover.HedgeRequest{PrimaryHold: 1, HedgeHold: 1}, primary, hedge)
 	if res.LoserSettlement != failover.SettlementActual || res.LoserTokens != 42 {
@@ -203,7 +235,7 @@ func TestHedgingLoserSettlementClasses(t *testing.T) {
 	}
 
 	// Never-dispatched loser -> RELEASED_ABORTED (strictly 0-execution).
-	primaryNever := scriptedLeg("P", 120*time.Millisecond, false, 0, "")
+	primaryNever := barrierLoserLeg("P", false, false, 0, "")
 	res, _ = runHedged(t, cfg, failover.HedgeRequest{PrimaryHold: 1, HedgeHold: 1}, primaryNever, hedge)
 	if res.LoserSettlement != failover.SettlementReleasedAborted {
 		t.Fatalf("never-executed loser must be RELEASED_ABORTED, got %q", res.LoserSettlement)
