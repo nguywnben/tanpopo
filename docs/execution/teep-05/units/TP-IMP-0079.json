@@ -36,7 +36,72 @@
   "verification_status": "NOT_STARTED",
   "verification_evidence": [],
   "independent_review_ids": [],
-  "path_refinements": [],
+  "path_refinements": [
+    {
+      "unit_id": "TP-IMP-0079",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2b0fa-781f-7e5f-8e77-d20dd7b78124",
+      "reason": "Ruling item 1: register exactly the 6 TP-IMP-0079 governance routes (Group K) in server.go route table only; no other change. Tech Lead ruling 01a2b0fa-781f-7e5f-8e77-d20dd7b78124 on PAND-117.",
+      "paths": [
+        "internal/admin/http/server.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0079",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2b0fa-781f-7e5f-8e77-d20dd7b78124",
+      "reason": "Ruling item 2: accept base_etag on initiate and current_base_etag on decide; map ErrPayloadTampered -> 409 payload_digest_mismatch and ErrTargetETagConflict -> 409 target_etag_conflict. No other handler-behavior change. Tech Lead ruling 01a2b0fa-781f-7e5f-8e77-d20dd7b78124 on PAND-117.",
+      "paths": [
+        "internal/admin/http/change_requests.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0079",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2b0fa-781f-7e5f-8e77-d20dd7b78124",
+      "reason": "Ruling item 3: route-count expectation 249 -> 255 (exactly +6), TP-IMP-0078-style comment. Tech Lead ruling 01a2b0fa-781f-7e5f-8e77-d20dd7b78124 on PAND-117.",
+      "paths": [
+        "internal/admin/http/openapi_contract_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0079",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2b0fa-781f-7e5f-8e77-d20dd7b78124",
+      "reason": "Ruling item 4: embedded openapi-v1.json regenerated from owned openapi/admin-v1.yaml with repo YAML parser only; no hand edits. Tech Lead ruling 01a2b0fa-781f-7e5f-8e77-d20dd7b78124 on PAND-117.",
+      "paths": [
+        "internal/admin/http/openapi-v1.json"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0079",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2b0fa-781f-7e5f-8e77-d20dd7b78124",
+      "reason": "Ruling item 5: generated console API types regenerated from owned OpenAPI with repo generators only, no hand edits. Tech Lead ruling 01a2b0fa-781f-7e5f-8e77-d20dd7b78124 on PAND-117.",
+      "paths": [
+        "web/console/src/api/generated.ts",
+        "web/console/src/api/operation-policy.generated.ts"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0079",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2b0fa-781f-7e5f-8e77-d20dd7b78124",
+      "reason": "Ruling item 6: additive typed client functions for the TP-IMP-0079 governance operations only; no existing signature or behavior change. Tech Lead ruling 01a2b0fa-781f-7e5f-8e77-d20dd7b78124 on PAND-117.",
+      "paths": [
+        "web/console/src/api/managementClient.ts"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0079",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2b0fa-781f-7e5f-8e77-d20dd7b78124",
+      "reason": "Ruling item 7: test sibling of owned governance_handlers.go (attribution/coverage only, TP-IMP-0076/0077/0078 pattern). Tech Lead ruling 01a2b0fa-781f-7e5f-8e77-d20dd7b78124 on PAND-117.",
+      "paths": [
+        "internal/admin/http/tpimp0079_test.go"
+      ]
+    }
+  ],
   "migration_refinements": [],
   "blocker_or_failure": null,
   "acceptance_authority": null,
