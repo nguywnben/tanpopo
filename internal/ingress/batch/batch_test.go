@@ -183,6 +183,7 @@ func newEnv(t *testing.T) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = store.Close() })
 	ledgerSvc, err := ledger.NewService(ledger.Config{DB: st.RawDB(), NowMs: nowFn, LeaseTTLMs: 90_000})
 	if err != nil {
 		t.Fatal(err)

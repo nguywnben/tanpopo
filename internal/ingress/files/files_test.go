@@ -127,6 +127,7 @@ func newEnv(t *testing.T) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = store.Close() })
 	e := &env{store: store, orgID: org.ID, projID: proj.ID, projB: projB.ID}
 	e.auth = &fakeAuth{scope: files.Scope{OrgID: org.ID, ProjectID: proj.ID, EnvID: "env_01", VirtualKeyID: "vky_01"}}
 	e.handler, err = files.NewHandler(files.Handler{

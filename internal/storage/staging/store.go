@@ -1289,6 +1289,11 @@ func (s *Store) StartCleaner(ctx context.Context, interval time.Duration, purger
 	if interval <= 0 {
 		interval = time.Minute
 	}
+	// Derived cancelable context: the returned stop func cancels and
+	// waits. Waiting on the parent ctx alone deadlocks serve
+	// cleanup, which stops the cleaner before canceling runtimeCtx
+	// (Stage-1 macOS/Windows hang, found via PR #94 CI).
+	ctx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -1303,7 +1308,10 @@ func (s *Store) StartCleaner(ctx context.Context, interval time.Duration, purger
 			}
 		}
 	}()
-	return func() { <-done }
+	return func() {
+		cancel()
+		<-done
+	}
 }
 
 func (s *Store) appendAudit(ctx context.Context, scope Scope, eventType, fileID string, meta map[string]any) error {

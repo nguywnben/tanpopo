@@ -115,6 +115,7 @@ func newFixture(t *testing.T) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = store.Close() })
 	f.store, f.db, f.orgID, f.projID = store, st, org.ID, proj.ID
 	return f
 }
@@ -274,6 +275,7 @@ func TestQuotaAndTooLargeRejectedPreWrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = small.Close() })
 	if _, _, err := small.BeginUpload(ctx, f.scope(), staging.UploadMeta{
 		Filename: "big.jsonl", Purpose: staging.PurposeBatch, DeclaredSize: 2048,
 	}); !errors.Is(err, staging.ErrQuotaExceeded) {
@@ -409,6 +411,7 @@ func TestGrowthQuotaAppendRejectedPreWrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = small.Close() })
 	_, rec, err := small.BeginUpload(ctx, f.scope(), staging.UploadMeta{
 		Filename: "g.jsonl", Purpose: staging.PurposeBatch, DeclaredSize: 1,
 	})
@@ -482,6 +485,7 @@ func TestSessionCloseReleasesReservation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = small.Close() })
 	sess, _, err := small.BeginUpload(ctx, f.scope(), staging.UploadMeta{
 		Filename: "a.jsonl", Purpose: staging.PurposeBatch, DeclaredSize: 3000,
 	})
