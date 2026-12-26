@@ -3,7 +3,7 @@
   "oracle_planning_sha": "57b20aaa57233522eea63be796d2314323629c66",
   "unit_id": "TP-IMP-0082",
   "wave": "W2",
-  "title": "Capability-Gated Realtime Bidirectional Voice/Audio Gateway (/v1/realtime, BidiGenerateContent): DIRECT_EPHEMERAL_BROKER vs GOVERNED_BIDI_PROXY, SESSION_ESCROW & Drain Reconnect (DOM-21 Part 2 — ADR-CAND-23)",
+  "title": "Capability-Gated Realtime Bidirectional Voice/Audio Gateway (/v1/realtime, BidiGenerateContent): DIRECT_EPHEMERAL_BROKER vs GOVERNED_BIDI_PROXY, SESSION_ESCROW & Drain Reconnect (DOM-21 Part 2 \u2014 ADR-CAND-23)",
   "authorized_scope": true,
   "authorized_by_dec": "DEC-105",
   "owner_role": "Software Engineer",
@@ -21,30 +21,92 @@
     "TP-IMP-0077",
     "TP-IMP-0081"
   ],
-  "lifecycle_state": "AUTHORIZED_BLOCKED_ON_DEPS",
-  "attempt": 0,
-  "multica_issue_key": null,
-  "multica_issue_id": null,
-  "slice_branch": null,
-  "slice_pr_number": null,
-  "starting_checkpoint_sha": null,
-  "implementation_sha": null,
-  "qualified_sha": null,
-  "implementer_agent_id": null,
+  "lifecycle_state": "TECHNICALLY_ACCEPTED_DELEGATED",
+  "attempt": 1,
+  "multica_issue_key": "PAND-120",
+  "multica_issue_id": "01a2735e-c877-7c03-b9ad-924d003c56a3",
+  "slice_branch": "pand-tp-imp-0082",
+  "slice_pr_number": 95,
+  "starting_checkpoint_sha": "1cdc1c1c117fb2e22abfbf156410a3e6c7e0b189",
+  "implementation_sha": "a6d035275777efc357cc269bc9de67d62e1d7fe2",
+  "qualified_sha": "a6d035275777efc357cc269bc9de67d62e1d7fe2",
+  "implementer_agent_id": "4e5d6e08-6e28-4c49-b17a-c10a8b58fb96",
   "writer_grant_id": null,
-  "verification_status": "NOT_STARTED",
-  "verification_evidence": [],
-  "independent_review_ids": [],
-  "path_refinements": [],
+  "verification_status": "PASS",
+  "verification_evidence": [
+    {
+      "kind": "QA_VERIFICATION",
+      "verdict": "PASS",
+      "reviewed_sha": "a6d035275777efc357cc269bc9de67d62e1d7fe2",
+      "reviewer_agent_id": "68a835d6-e39f-4869-8190-bf9146aea8a0",
+      "multica_comment_id": "01a2b2aa-0f32-7758-b96e-622f2db98b31",
+      "verdict_sha256": "485acd9844b809ff2c45d54e5d7ce8b7c754a511ef60d9eef530468d3f361e1f"
+    }
+  ],
+  "independent_review_ids": [
+    "REV-TP-IMP-0082-CR",
+    "REV-TP-IMP-0082-SA"
+  ],
+  "path_refinements": [
+    {
+      "unit_id": "TP-IMP-0082",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2b252-d452-7455-abdf-5300ad6328e2",
+      "reason": "Tech Lead ruling 01a2b252-d452-7455-abdf-5300ad6328e2 item 1 (PAND-120): additive PrefixRealtimeSession=rts and PrefixResumeTicket=rst only; no prefix renamed, reordered or reused.",
+      "paths": [
+        "internal/pkg/idgen/idgen.go",
+        "internal/pkg/idgen/idgen_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0082",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2b252-d452-7455-abdf-5300ad6328e2",
+      "reason": "Tech Lead ruling 01a2b252-d452-7455-abdf-5300ad6328e2 item 2 (PAND-120): one RealtimeHandler ServerConfig field + registration of exactly POST /v1/realtime/sessions and GET /v1/realtime, only when wired (nil keeps routes absent); no other server.go change. Dataplane route registrations +2 (POST /v1/realtime/sessions, GET /v1/realtime), wired-only.",
+      "paths": [
+        "internal/ingress/http/server.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0082",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2b252-d452-7455-abdf-5300ad6328e2",
+      "reason": "Tech Lead ruling 01a2b252-d452-7455-abdf-5300ad6328e2 item 3 (PAND-120): realtime service + handler construction at the existing ingress construction site only.",
+      "paths": [
+        "cmd/tanpopo/serve.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0082",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2b252-d452-7455-abdf-5300ad6328e2",
+      "reason": "Tech Lead ruling 01a2b252-d452-7455-abdf-5300ad6328e2 item 4 (PAND-120): adapter test sibling for the realtime route registration (TP-IMP-0081 pattern).",
+      "paths": [
+        "internal/ingress/http/tpimp0082_test.go"
+      ]
+    }
+  ],
   "migration_refinements": [],
   "blocker_or_failure": null,
-  "acceptance_authority": null,
-  "accepted_by_role": null,
-  "accepted_comment_id": null,
+  "acceptance_authority": "DELEGATED_ENGINEERING_TEAM_DEC_105",
+  "accepted_by_role": "Tech Lead",
+  "accepted_comment_id": "01a2b2aa-ac78-722a-be38-3156968a55a3",
   "founder_final_acceptance": false,
   "w6_production_runtime_certified": false,
   "feature_count": 1,
   "ac_count": 4,
   "ctv_count": 0,
-  "obligation_count": 1
+  "obligation_count": 1,
+  "deviations": [
+    {
+      "id": "DEV-0082-A",
+      "summary": "No provider realtime client exists in-tree: governed upstream dialer and direct token broker are injected ports left unwired in serve.go (dialer/broker nil; LockedModel/Instructions/Tools unset). Governed upgrades fail closed 503 pre-redemption (token unburned); direct mints fail closed after gate evaluation with escrow released pre-dispatch. Wiring a real SSRF-guarded blind-brokered dialer is a follow-up slice and must derive locked-field values from route policy before enabling.",
+      "source": "PR #95 body; Security Auditor binding conditions (revocation/drain production wiring) recorded in DEV-0082-B"
+    },
+    {
+      "id": "DEV-0082-B",
+      "summary": "Binding conditions from Security Auditor PR #95 review carried into the dialer-wiring follow-up slice: (3) exact 4428 wire close frame at max_session_end (pump deadline + TerminatePolicy landed here; frame-on-wire refinement remains); (4) model persisted server-side for pricing/policy instead of client query param (connection-bound guard landed here: mismatched pricing settles UNRECONCILED, tranche extension skipped); (5) production callers for Registry.RevokeVirtualKey/RevokePrincipal and Service.BeginDrain on shutdown/revocation paths (registry stays test-only while no live sockets can exist).",
+      "source": "Security Auditor verdict 01a2b293-4862-7971-bf3f-24a88438b811 items 3-5"
+    }
+  ]
 }

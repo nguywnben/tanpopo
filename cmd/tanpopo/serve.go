@@ -56,6 +56,7 @@ import (
 	"github.com/nguywnben/tanpopo/internal/ingress/idempotency"
 	"github.com/nguywnben/tanpopo/internal/ingress/mcp/approval"
 	mcphub "github.com/nguywnben/tanpopo/internal/ingress/mcp/hub"
+	"github.com/nguywnben/tanpopo/internal/ingress/realtime"
 	"github.com/nguywnben/tanpopo/internal/pkg/i18n"
 	"github.com/nguywnben/tanpopo/internal/pkg/idgen"
 	policyengine "github.com/nguywnben/tanpopo/internal/policy/engine"
@@ -1362,6 +1363,46 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 			cleanup()
 			return nil, nil, nil, fmt.Errorf("initialize batch handler: %w", serr)
 		}
+		// TP-IMP-0082 realtime (Tech Lead ruling
+		// 01a2b252-d452-7455-abdf-5300ad6328e2 item 3, bounded to
+		// this existing construction site): wired only when
+		// handshake HMAC keying is configured (key material is
+		// domain-separated from login keying by the realtime
+		// package's context string). The governed upstream dialer
+		// and direct token broker stay unwired until a provider
+		// realtime client exists in-tree: governed upgrades and
+		// direct mints then fail closed (503), never direct-dial.
+		var stagedRealtimeHandler *realtime.Handler
+		if realtimeHMACKey := loginHMACKeyFromEnv(); len(realtimeHMACKey) >= 16 {
+			realtimePricer, rerr := realtime.NewSnapshotPricer(snaps, catalogRepo)
+			if rerr != nil {
+				cleanup()
+				return nil, nil, nil, fmt.Errorf("initialize realtime pricer: %w", rerr)
+			}
+			realtimeSvc, rerr := realtime.NewService(realtime.Service{
+				DB: db, Ledger: ledgerService, Pricer: realtimePricer,
+				Caps:    manifestRealtimeCapabilities{snaps: snaps},
+				Policy:  failClosedRealtimePolicy{},
+				HMACKey: realtimeHMACKey,
+			})
+			if rerr != nil {
+				cleanup()
+				return nil, nil, nil, fmt.Errorf("initialize realtime service: %w", rerr)
+			}
+			// LockedModel/Instructions/Tools stay unset while the
+			// upstream dialer is unwired (DEV-0082-A): the pump's
+			// locked-mutation gate must be derived from route
+			// policy before any dialer ships, never inherited open.
+			stagedRealtimeHandler, rerr = realtime.NewHandler(realtime.Handler{
+				Svc:     realtimeSvc,
+				Auth:    realtimeBatchAuthAdapter{inner: stagedBatchAuth},
+				Scanner: files.GuardrailTextScanner{},
+			})
+			if rerr != nil {
+				cleanup()
+				return nil, nil, nil, fmt.Errorf("initialize realtime handler: %w", rerr)
+			}
+		}
 		stopStagingCleaner = stagingStore.StartCleaner(runtimeCtx, time.Minute, nil)
 		// TP-IMP-0077 (Tech Lead ruling 01a2ad85 item 3, bounded to
 		// this existing construction site): provision SSRF-guarded
@@ -1383,7 +1424,7 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 		})
 		dataServer, err = ingresshttp.NewServer(ingresshttp.ServerConfig{
 			Snapshots: snaps, Broker: blindBroker, KillSwitch: killSwitch, PluginsDir: pluginsDir, Audit: auditLog, IdempotencyDB: db, ConversationStore: conversationStore,
-			FilesHandler: stagedFilesHandler, BatchHandler: stagedBatchHandler,
+			FilesHandler: stagedFilesHandler, BatchHandler: stagedBatchHandler, RealtimeHandler: stagedRealtimeHandler,
 			PolicyEvaluator: ingressPolicyEval, WSTVerifier: wstVerifier,
 			ExtensionQuarantine:      installerService.QuarantineInstallation,
 			RateLimiter:              vkRateLimiter,
@@ -2626,4 +2667,94 @@ func composedAdminTokenVerifier(staticToken string, authService *auth.LocalServi
 		}
 		return actor, meta, nil
 	}
+}
+
+// realtimeBatchAuthAdapter adapts the staged-batch authenticator
+// (TP-IMP-0081) to the realtime handler port (TP-IMP-0082).
+type realtimeBatchAuthAdapter struct {
+	inner *ingresshttp.StagedBatchAuthenticator
+}
+
+func (a realtimeBatchAuthAdapter) Authenticate(w http.ResponseWriter, r *http.Request, routePath string) (realtime.Scope, func(), bool) {
+	bs, done, ok := a.inner.Authenticate(w, r, routePath)
+	if !ok {
+		return realtime.Scope{}, done, false
+	}
+	return realtime.Scope{
+		OrgID: bs.OrgID, ProjectID: bs.ProjectID,
+		EnvID: bs.EnvID, VirtualKeyID: bs.VirtualKeyID,
+	}, done, true
+}
+
+// manifestRealtimeCapabilities resolves host-verified realtime
+// capabilities from the adapter manifest's realtime_capabilities
+// descriptor (ADR-CAND-23 §4.1) via connection -> adapter lookup.
+// Absent or malformed descriptors resolve to zero capabilities:
+// direct brokering is rejected and governed proxying fails closed.
+type manifestRealtimeCapabilities struct {
+	snaps *snapshot.Manager
+}
+
+type manifestRealtimeCapsJSON struct {
+	SupportsDirectEphemeralToken bool   `json:"supports_direct_ephemeral_token"`
+	DirectLocksSingleUse         bool   `json:"direct_locks_single_use"`
+	DirectLocksModel             bool   `json:"direct_locks_model"`
+	DirectLocksInstructions      bool   `json:"direct_locks_instructions"`
+	DirectLocksTools             bool   `json:"direct_locks_tools"`
+	DirectEnforcesSessionCutoff  bool   `json:"direct_enforces_session_cutoff"`
+	DirectReportsServerSideUsage bool   `json:"direct_reports_server_side_usage"`
+	SupportsGovernedBidiProxy    bool   `json:"supports_governed_bidi_proxy"`
+	UpstreamTransport            string `json:"upstream_transport"`
+}
+
+func (m manifestRealtimeCapabilities) Capabilities(_ context.Context, scope realtime.Scope, connectionID string) (realtime.ProviderCapabilities, error) {
+	snap := m.snaps.Current()
+	if snap == nil {
+		return realtime.ProviderCapabilities{}, fmt.Errorf("config snapshot unavailable")
+	}
+	conn, ok := snap.LookupProviderConnection(scope.OrgID, connectionID)
+	if !ok {
+		return realtime.ProviderCapabilities{}, fmt.Errorf("provider connection not found in snapshot")
+	}
+	adapter, ok := snap.LookupProviderAdapter(conn.AdapterID)
+	if !ok || strings.TrimSpace(adapter.ManifestJSON) == "" {
+		return realtime.ProviderCapabilities{}, nil
+	}
+	var manifest struct {
+		RealtimeCapabilities *manifestRealtimeCapsJSON `json:"realtime_capabilities"`
+	}
+	if err := json.Unmarshal([]byte(adapter.ManifestJSON), &manifest); err != nil {
+		return realtime.ProviderCapabilities{}, fmt.Errorf("parse adapter realtime_capabilities: %w", err)
+	}
+	if manifest.RealtimeCapabilities == nil {
+		return realtime.ProviderCapabilities{}, nil
+	}
+	c := manifest.RealtimeCapabilities
+	return realtime.ProviderCapabilities{
+		SupportsDirectEphemeralToken: c.SupportsDirectEphemeralToken,
+		DirectLocksSingleUse:         c.DirectLocksSingleUse,
+		DirectLocksModel:             c.DirectLocksModel,
+		DirectLocksInstructions:      c.DirectLocksInstructions,
+		DirectLocksTools:             c.DirectLocksTools,
+		DirectEnforcesSessionCutoff:  c.DirectEnforcesSessionCutoff,
+		DirectReportsServerSideUsage: c.DirectReportsServerSideUsage,
+		SupportsGovernedBidiProxy:    c.SupportsGovernedBidiProxy,
+	}, nil
+}
+
+// failClosedRealtimePolicy is the production policy posture until
+// route-policy realtime fields land in the snapshot: direct
+// brokering stays disabled (the BRULE-008 default) with revocation,
+// metering, and inline-DLP requirements asserted, so every direct
+// admission fails closed at the capability gate. Governed proxying
+// enforces the handler-wired BRULE-026 text scanner in-boundary.
+type failClosedRealtimePolicy struct{}
+
+func (failClosedRealtimePolicy) Policy(_ context.Context, _ realtime.Scope, _, _ string) (realtime.PolicyRequirements, error) {
+	return realtime.PolicyRequirements{
+		AllowDirectEphemeralBroker:   false,
+		RequireInlineFrameDLP:        true,
+		RequireMidSessionRevocation:  true,
+		RequireAuthoritativeMetering: true,
+	}, nil
 }
