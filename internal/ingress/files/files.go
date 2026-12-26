@@ -246,3 +246,21 @@ func (w VaultDEKWrapper) UnwrapFileDEK(ctx context.Context, orgID, projectID, fi
 	}
 	return w.Vault.UnsealProjectBlob(ctx, orgID, projectID, w.kind(), fileID, wrapped[:vault.NonceSizeBytes], wrapped[vault.NonceSizeBytes:])
 }
+
+// GuardrailTextScanner adapts guardrail.Scanner to the batch package's
+// per-item DLP re-validation port (batch re-validates every JSONL item
+// pre-dispatch, BRULE-026). Findings never expose matched plaintext.
+type GuardrailTextScanner struct {
+	Scanner *guardrail.Scanner
+}
+
+func (g GuardrailTextScanner) ScanText(_ context.Context, data []byte) error {
+	s := g.Scanner
+	if s == nil {
+		s = &guardrail.Scanner{}
+	}
+	if findings := s.Scan(string(data)); len(findings) > 0 {
+		return fmt.Errorf("files: DLP scan blocked item content (%d findings)", len(findings))
+	}
+	return nil
+}
