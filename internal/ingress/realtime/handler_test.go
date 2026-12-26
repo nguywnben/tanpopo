@@ -308,3 +308,92 @@ func TestHandlerNilDialerDoesNotBurnToken(t *testing.T) {
 		t.Fatalf("token burned by nil-dialer 503: %v", err)
 	}
 }
+
+type failingDialer struct{}
+
+func (failingDialer) DialUpstream(_ context.Context, _ realtime.Scope, _ *realtime.SessionRecord) (*realtime.Conn, error) {
+	return nil, realtime.ErrUpstreamUnwired
+}
+
+// TestHandlerDialFailureDoesNotBurnToken pins the SA binding item 1
+// ordering: the upstream leg is dialed BEFORE the single-use token
+// is consumed, so a dial failure leaves the token redeemable and
+// the session in CONNECT_TOKEN_ISSUED.
+func TestHandlerDialFailureDoesNotBurnToken(t *testing.T) {
+	e := newRTEnv(t, governedCaps, realtime.PolicyRequirements{})
+	c := e.createGoverned(t)
+	h, err := realtime.NewHandler(realtime.Handler{
+		Svc: e.svc, Auth: fakeAuthRT{scope: e.scope}, Dialer: failingDialer{},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/realtime", h.Upgrade)
+	ts := httptest.NewServer(mux)
+	defer ts.Close()
+
+	host := strings.TrimPrefix(ts.URL, "http://")
+	conn, err := (&net.Dialer{Control: netguard.Control}).Dial("tcp", host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	path := "/v1/realtime?session_id=" + c.Session.ID +
+		"&connect_token=" + c.ConnectToken + "&model=rt-model"
+	req := fmt.Sprintf("GET %s HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n", path, host)
+	if _, err := conn.Write([]byte(req)); err != nil {
+		t.Fatal(err)
+	}
+	_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+	statusLine, err := bufio.NewReader(conn).ReadString('\n')
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(statusLine, "503") {
+		t.Fatalf("status = %q, want 503", statusLine)
+	}
+	sess, err := e.svc.Get(context.Background(), e.scope, c.Session.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sess.State != realtime.StateConnectTokenIssued {
+		t.Fatalf("state = %s, want CONNECT_TOKEN_ISSUED (token unburned)", sess.State)
+	}
+	if _, err := e.svc.Redeem(context.Background(), e.scope, c.Session.ID, c.ConnectToken); err != nil {
+		t.Fatalf("token burned by dial failure: %v", err)
+	}
+}
+
+// TestHandlerMaxSessionDurationTerminates pins SA binding item 3:
+// the host enforces max_session_end_ms via the pump deadline and
+// terminates (settling incurred usage) instead of streaming past
+// the horizon.
+func TestHandlerMaxSessionDurationTerminates(t *testing.T) {
+	e, ts := newHandlerEnv(t, realtime.PolicyRequirements{})
+	ctx := context.Background()
+	c, err := e.svc.Create(ctx, e.scope, realtime.CreateRequest{
+		Mode: realtime.ModeGoverned, Model: "rt-model",
+		ConnectTokenTTLMs: 10_000, MaxSessionDurationMs: 11_000,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := "/v1/realtime?session_id=" + c.Session.ID +
+		"&connect_token=" + c.ConnectToken + "&model=rt-model"
+	client := wsClientConnect(t, ts.URL, path)
+	// Stay connected past the 11s horizon without closing.
+	deadline := time.Now().Add(30 * time.Second)
+	var sess *realtime.SessionRecord
+	for time.Now().Before(deadline) {
+		sess, err = e.svc.Get(ctx, e.scope, c.Session.ID)
+		if err == nil && sess.State == realtime.StateTerminatedPolicy {
+			break
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	if sess == nil || sess.State != realtime.StateTerminatedPolicy {
+		t.Fatalf("session = %+v err=%v, want TERMINATED_POLICY at horizon", sess, err)
+	}
+	_ = client
+}

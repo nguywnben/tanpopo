@@ -5,6 +5,7 @@ package realtime
 
 import (
 	"bufio"
+	"crypto/rand"
 	"crypto/sha1" // RFC 6455 accept-key hash, not a security digest
 	"encoding/base64"
 	"encoding/binary"
@@ -235,8 +236,10 @@ func (c *Conn) WriteMessage(op byte, payload []byte) error {
 	}
 	if c.client {
 		var maskKey [4]byte
-		// Deterministic zero mask key is protocol-legal; payload
-		// confidentiality comes from TLS below this layer.
+		// RFC 6455 §5.3: masking keys must be unpredictable.
+		if _, err := rand.Read(maskKey[:]); err != nil {
+			return err
+		}
 		if _, err := c.nc.Write(maskKey[:]); err != nil {
 			return err
 		}

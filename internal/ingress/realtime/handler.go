@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 )
 
 // Handler serves POST /v1/realtime/sessions and GET /v1/realtime
@@ -136,22 +137,22 @@ func (h *Handler) fail(w http.ResponseWriter, reqID string, err error) {
 }
 
 type createRequestJSON struct {
-	Mode                    string   `json:"mode"`
-	Model                   string   `json:"model"`
-	ConnectTokenTTLMs       int64    `json:"connect_token_ttl_ms"`
-	MaxSessionDurationMs    int64    `json:"max_session_duration_ms"`
-	Instructions            string   `json:"instructions"`
-	Tools                   []string `json:"tools"`
-	AcceptCeilingSettlement bool     `json:"accept_ceiling_settlement"`
+	Mode                 string   `json:"mode"`
+	Model                string   `json:"model"`
+	ConnectTokenTTLMs    int64    `json:"connect_token_ttl_ms"`
+	MaxSessionDurationMs int64    `json:"max_session_duration_ms"`
+	Instructions         string   `json:"instructions"`
+	Tools                []string `json:"tools"`
 }
 
 // CreateSession handles POST /v1/realtime/sessions.
 func (h *Handler) CreateSession(w http.ResponseWriter, r *http.Request) {
 	reqID := requestID(r)
-	scope, _, ok := h.Auth.Authenticate(w, r, "/v1/realtime/sessions")
+	scope, done, ok := h.Auth.Authenticate(w, r, "/v1/realtime/sessions")
 	if !ok {
 		return
 	}
+	defer done()
 	defer r.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	if err != nil {
@@ -168,7 +169,9 @@ func (h *Handler) CreateSession(w http.ResponseWriter, r *http.Request) {
 		ConnectTokenTTLMs:    req.ConnectTokenTTLMs,
 		MaxSessionDurationMs: req.MaxSessionDurationMs,
 		Instructions:         req.Instructions, Tools: req.Tools,
-		AcceptCeilingSettlement: req.AcceptCeilingSettlement,
+		// AcceptCeilingSettlement is deliberately NOT taken from the
+		// client (SA PR #95): ceiling settlement acceptance is
+		// route/org policy, resolved by PolicyResolver only.
 	})
 	if err != nil {
 		h.fail(w, reqID, err)
@@ -207,10 +210,11 @@ func (h *Handler) CreateSession(w http.ResponseWriter, r *http.Request) {
 // resume_ticket (post-drain resume), model (pricing selection).
 func (h *Handler) Upgrade(w http.ResponseWriter, r *http.Request) {
 	reqID := requestID(r)
-	scope, _, ok := h.Auth.Authenticate(w, r, "/v1/realtime")
+	scope, done, ok := h.Auth.Authenticate(w, r, "/v1/realtime")
 	if !ok {
 		return
 	}
+	defer done()
 	if !strings.EqualFold(strings.TrimSpace(r.Header.Get("Upgrade")), "websocket") {
 		h.fail(w, reqID, ErrInvalidInput)
 		return
@@ -246,8 +250,28 @@ func (h *Handler) Upgrade(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, reqID, ErrRawAudioDLPUnsupported)
 		return
 	}
+	if policy.RequireInlineFrameDLP && h.Scanner == nil {
+		// Admission assertion (SA PR #95): a scanner-mandated route
+		// without a wired scanner must never forward unscanned text.
+		h.fail(w, reqID, ErrUpstreamUnwired)
+		return
+	}
 	if h.Dialer == nil {
 		h.fail(w, reqID, ErrUpstreamUnwired)
+		return
+	}
+	hijacker, ok := w.(http.Hijacker)
+	if !ok {
+		h.fail(w, reqID, ErrUpstreamUnwired)
+		return
+	}
+	// Dial the upstream leg BEFORE consuming the single-use token
+	// (SA PR #95 binding item 1): if the leg cannot be served, the
+	// token stays redeemable; if redemption then fails, the dialed
+	// leg is closed and nothing was forwarded.
+	upstream, err := h.Dialer.DialUpstream(ctx, scope, loaded)
+	if err != nil {
+		h.fail(w, reqID, err)
 		return
 	}
 	var sess *SessionRecord
@@ -256,24 +280,15 @@ func (h *Handler) Upgrade(w http.ResponseWriter, r *http.Request) {
 	} else {
 		token := strings.TrimSpace(q.Get("connect_token"))
 		if token == "" {
+			_ = upstream.Close()
 			h.fail(w, reqID, ErrInvalidInput)
 			return
 		}
 		sess, err = h.Svc.Redeem(ctx, scope, sessionID, token)
 	}
 	if err != nil {
-		h.fail(w, reqID, err)
-		return
-	}
-	upstream, err := h.Dialer.DialUpstream(ctx, scope, sess)
-	if err != nil {
-		h.fail(w, reqID, err)
-		return
-	}
-	hijacker, ok := w.(http.Hijacker)
-	if !ok {
 		_ = upstream.Close()
-		h.fail(w, reqID, ErrUpstreamUnwired)
+		h.fail(w, reqID, err)
 		return
 	}
 	rawConn, brw, err := hijacker.Hijack()
@@ -303,7 +318,18 @@ func (h *Handler) Upgrade(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	model := strings.TrimSpace(q.Get("model"))
-	stats, _ := Pump(ctx, ProxyConfig{
+	// Host enforcement of max_session_end_ms (SA binding item 3):
+	// the pump context expires at the session horizon; expiry
+	// terminates via TerminatePolicy below with incurred settlement.
+	// Remaining time derives from the service clock so fake-clock
+	// deployments stay consistent.
+	remainingMs := sess.MaxSessionEndMs - h.Svc.now()
+	if remainingMs < 0 {
+		remainingMs = 0
+	}
+	pumpCtx, cancelPump := context.WithTimeout(ctx, time.Duration(remainingMs)*time.Millisecond)
+	defer cancelPump()
+	stats, _ := Pump(pumpCtx, ProxyConfig{
 		Downstream: downstream, Upstream: upstream,
 		Scanner: h.Scanner, Estimator: h.Estimator,
 		LockedModel: h.LockedModel, LockedInstructions: h.LockedInstructions, LockedTools: h.LockedTools,
@@ -317,15 +343,30 @@ func (h *Handler) Upgrade(w http.ResponseWriter, r *http.Request) {
 	// produced millis or no binary audio flowed at all.
 	known := stats.AudioInputMillis+stats.AudioOutputMillis > 0 ||
 		(stats.BinaryFramesIn == 0 && stats.BinaryFramesOut == 0)
+	if known && !h.modelMatchesConnection(ctx, scope, sess, model) {
+		// SA binding item 4 mitigation: never price settlement from
+		// a client-named model resolving elsewhere than the
+		// session's pinned connection — book conservative
+		// UNRECONCILED full-escrow exposure instead.
+		known = false
+	}
 	in := SettlementInput{
 		UsageKnown: known,
 		Model:      model,
 	}
-	if stats.CloseCode == CloseSessionRevoked || stats.CloseCode == CloseBudgetExhausted {
-		if _, serr := h.Svc.TerminatePolicy(ctx, scope, sess.ID, in); serr != nil {
+	// Terminal settlement must not inherit pump/request cancellation:
+	// closing the hijacked conn cancels the request context, which
+	// would abort the settlement tx and strand the session ACTIVE.
+	settleCtx := context.WithoutCancel(ctx)
+	if errors.Is(pumpCtx.Err(), context.DeadlineExceeded) {
+		if _, serr := h.Svc.TerminatePolicy(settleCtx, scope, sess.ID, in); serr != nil {
+			slog.Error("realtime: max-duration termination settlement failed", "session_id", sess.ID, "error", serr)
+		}
+	} else if stats.CloseCode == CloseSessionRevoked || stats.CloseCode == CloseBudgetExhausted {
+		if _, serr := h.Svc.TerminatePolicy(settleCtx, scope, sess.ID, in); serr != nil {
 			slog.Error("realtime: terminal policy settlement failed", "session_id", sess.ID, "error", serr)
 		}
-	} else if _, serr := h.Svc.Close(ctx, scope, sess.ID, in); serr != nil {
+	} else if _, serr := h.Svc.Close(settleCtx, scope, sess.ID, in); serr != nil {
 		slog.Error("realtime: terminal settlement failed", "session_id", sess.ID, "error", serr)
 	}
 }
@@ -338,8 +379,9 @@ func (h *Handler) maybeExtend(ctx context.Context, scope Scope, sess *SessionRec
 	if model == "" {
 		return
 	}
-	_, initial, tranche, err := h.Svc.Pricer.EstimateSession(ctx, scope, model, ModeGoverned, 0)
-	if err != nil || tranche.IsZero() {
+	connID, initial, tranche, err := h.Svc.Pricer.EstimateSession(ctx, scope, model, ModeGoverned, 0)
+	if err != nil || tranche.IsZero() || connID != sess.ConnectionID {
+		// Never extend from another connection's pricing (SA item 4).
 		return
 	}
 	_ = initial
@@ -348,4 +390,16 @@ func (h *Handler) maybeExtend(ctx context.Context, scope Scope, sess *SessionRec
 			h.Svc.Registry.SeverSession(sess.ID, CloseBudgetExhausted, "budget_exhausted")
 		}
 	}
+}
+
+// modelMatchesConnection reports whether the client-supplied model
+// resolves (via the pricer) to the session's pinned connection. An
+// empty model cannot be verified and returns false, which settles
+// conservatively UNRECONCILED rather than trusting pricing inputs.
+func (h *Handler) modelMatchesConnection(ctx context.Context, scope Scope, sess *SessionRecord, model string) bool {
+	if strings.TrimSpace(model) == "" {
+		return false
+	}
+	connID, _, _, err := h.Svc.Pricer.EstimateSession(ctx, scope, model, sess.Mode, 0)
+	return err == nil && connID == sess.ConnectionID
 }

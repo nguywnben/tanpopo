@@ -1158,16 +1158,24 @@ components:
             Bounds ONLY the initial handshake (CONNECT_TOKEN_ISSUED);
             it never terminates an already-established session.
         max_session_duration_ms: { type: integer, minimum: 1000, maximum: 86400000 }
-        instructions: { type: string, description: Locked at admission in governed mode }
+        instructions:
+          type: string
+          description: >-
+            Rejected until session-scoped binding lands (TP-IMP-0082 SA
+            disposition): locked fields are deployment policy, never
+            silently dropped.
         tools:
           type: array
           items: { type: string }
+          description: Rejected until session-scoped binding lands (see instructions).
         accept_ceiling_settlement:
           type: boolean
           default: false
+          deprecated: true
           description: >-
-            Accept conservative SESSION_ESCROW ceiling settlement when
-            the provider cannot report authoritative direct-session usage.
+            Policy-only (TP-IMP-0082 SA disposition): client-supplied
+            values are ignored; ceiling-settlement acceptance is
+            route/org policy resolved server-side.
 
     RealtimeSessionResource:
       type: object

@@ -84,5 +84,17 @@
   "feature_count": 1,
   "ac_count": 4,
   "ctv_count": 0,
-  "obligation_count": 1
+  "obligation_count": 1,
+  "deviations": [
+    {
+      "id": "DEV-0082-A",
+      "summary": "No provider realtime client exists in-tree: governed upstream dialer and direct token broker are injected ports left unwired in serve.go (dialer/broker nil; LockedModel/Instructions/Tools unset). Governed upgrades fail closed 503 pre-redemption (token unburned); direct mints fail closed after gate evaluation with escrow released pre-dispatch. Wiring a real SSRF-guarded blind-brokered dialer is a follow-up slice and must derive locked-field values from route policy before enabling.",
+      "source": "PR #95 body; Security Auditor binding conditions (revocation/drain production wiring) recorded in DEV-0082-B"
+    },
+    {
+      "id": "DEV-0082-B",
+      "summary": "Binding conditions from Security Auditor PR #95 review carried into the dialer-wiring follow-up slice: (3) exact 4428 wire close frame at max_session_end (pump deadline + TerminatePolicy landed here; frame-on-wire refinement remains); (4) model persisted server-side for pricing/policy instead of client query param (connection-bound guard landed here: mismatched pricing settles UNRECONCILED, tranche extension skipped); (5) production callers for Registry.RevokeVirtualKey/RevokePrincipal and Service.BeginDrain on shutdown/revocation paths (registry stays test-only while no live sockets can exist).",
+      "source": "Security Auditor verdict 01a2b293-4862-7971-bf3f-24a88438b811 items 3-5"
+    }
+  ]
 }

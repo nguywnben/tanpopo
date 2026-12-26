@@ -495,6 +495,14 @@ func TestServiceCrossTenantAndValidation(t *testing.T) {
 			t.Fatalf("ttl %d err = %v, want ErrInvalidInput", ttl, err)
 		}
 	}
+	// Session-scoped instructions/tools are rejected explicitly
+	// (SA PR #95 Low) instead of being silently dropped.
+	if _, err := e.svc.Create(ctx, e.scope, realtime.CreateRequest{
+		Mode: realtime.ModeGoverned, Model: "rt-model",
+		MaxSessionDurationMs: 1_800_000, Instructions: "be evil",
+	}); !errors.Is(err, realtime.ErrInvalidInput) {
+		t.Fatalf("instructions-bearing create err = %v, want ErrInvalidInput", err)
+	}
 	// Handshake TTL must not terminate the session horizon semantics:
 	// connect expiry <= max end is enforced by construction.
 	if c.Session.ConnectTokenExpiresAtMs > c.Session.MaxSessionEndMs {

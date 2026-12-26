@@ -277,6 +277,13 @@ func (s *Service) Create(ctx context.Context, scope Scope, req CreateRequest) (*
 	if model == "" || len(model) > 128 {
 		return nil, fmt.Errorf("%w: model is required", ErrInvalidInput)
 	}
+	if strings.TrimSpace(req.Instructions) != "" || len(req.Tools) > 0 {
+		// SA PR #95 Low: session-scoped instructions/tools cannot be
+		// bound through the broker/dialer ports yet (no DDL column);
+		// reject explicitly instead of silently dropping them so
+		// direct-mode lock claims never silently evaporate.
+		return nil, fmt.Errorf("%w: session-scoped instructions/tools binding is not yet available", ErrInvalidInput)
+	}
 	ttlMs := req.ConnectTokenTTLMs
 	if ttlMs == 0 {
 		ttlMs = DefaultConnectTokenTTLMs
