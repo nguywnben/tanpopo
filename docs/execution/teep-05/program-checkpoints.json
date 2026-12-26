@@ -908,36 +908,6 @@
       "verdict_sha256": "c7c1ce3d3949a3fb0bc76b511836fb84e10782e49618a7c7134335336eb7042f",
       "read_only_attestation": true,
       "blocking_findings_remaining": 0
-    },
-    {
-      "review_id": "REV-TPIMP0081-AMEND-CR",
-      "scope": "VALIDATOR_AMENDMENT",
-      "unit_id": null,
-      "reviewer_role": "Code Reviewer",
-      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
-      "verdict": "APPROVE",
-      "reviewed_sha": "5620b05e5ff15c867e6a7d1827ef052266d1c63a",
-      "review_channel": "MULTICA_SPECIALIST_ISSUE",
-      "multica_issue_key": "PAND-119",
-      "multica_comment_id": "01a2b158-553d-7dbf-bf9f-7cef0fe8362c",
-      "verdict_sha256": "3bdc7863bab42a70a76db4f42454d4728940581b7b49800e7ef9d2bdd7a17dd1",
-      "read_only_attestation": true,
-      "blocking_findings_remaining": 0
-    },
-    {
-      "review_id": "REV-TPIMP0081-AMEND-SA",
-      "scope": "VALIDATOR_AMENDMENT",
-      "unit_id": null,
-      "reviewer_role": "Security Auditor",
-      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
-      "verdict": "APPROVE",
-      "reviewed_sha": "5620b05e5ff15c867e6a7d1827ef052266d1c63a",
-      "review_channel": "MULTICA_SPECIALIST_ISSUE",
-      "multica_issue_key": "PAND-119",
-      "multica_comment_id": "01a2b15e-e947-7007-aa07-8f427599451a",
-      "verdict_sha256": "f67c131dbfb45a92719ae7bd4a94dbb995d6ce38cc713dde04a74ad3eb447958",
-      "read_only_attestation": true,
-      "blocking_findings_remaining": 0
     }
   ],
   "program_findings": [
@@ -1208,16 +1178,6 @@
       "code_reviewer_review_id": "REV-TPIMP0078-AMEND-CR",
       "security_auditor_review_id": "REV-TPIMP0078-AMEND-SA",
       "reason": "TP-IMP-0078 sanctioned admin operations absent from frozen target (PAND-116, Tech Lead ruling 01a2af86-1244-7807-b46f-556e1ea3ead1): the frozen admin-v1 target omits POST /admin/v1/debug-capsules/recipient-key, DELETE /admin/v1/privacy/subjects/{subjectRef}, POST /admin/v1/privacy/subjects/{subjectRef}/erase, POST /admin/v1/legal-holds/{matterId}/release/approve, and POST /admin/v1/legal-holds/{matterId}/archive, which FEAT-134 (recipient registration), FEAT-135 (salt-shredding erasure, both spellings), and FEAT-137 (dual-custody release completion + WORM archive) require this slice to register (the remaining ten capsule/hold operations are present in the frozen target and need no entry). 2ebae0f82815c4f153ea556278ba77585cf22403 adds exactly those five exact method+path triples to SANCTIONED_ADMIN_OPS, subtracted from invented only when label == \"admin\"; abd6c80a2dbfdb8b2ae50f5126e43c13dcfd03cb touches the same comment block only to correct the ruling citation to 01a2af86 (no operations change, concurred by CR). Dataplane behavior, the RC9-deleted check, and the TP-IMP-0106 terminal equality limb are unchanged, and any other beyond-target operation still fails CONTRACT-COMPAT. Frozen target byte-identical; fixtures cover sanctioned-pass, unsanctioned-still-fails, wildcard-still-fails, and dataplane-boundary-still-fails. Dual-approved: Code Reviewer APPROVE 01a2afb6-bf66-74bc-9009-cf3f72a6d737 (REV-TPIMP0078-AMEND-CR, verdict_sha256 6c7b42bd87349ecba1ebe25014c275a8532e1a108b7bfa03cfed8a3a06ffa492) and Security Auditor APPROVE 01a2afb5-603e-7964-8884-96525320d4c7 (REV-TPIMP0078-AMEND-SA, verdict_sha256 dc2e74533112a806d507836dc5b9ba7a41691b117dbfca0a5a732df3fbdfebba), both bound to abd6c80a2dbfdb8b2ae50f5126e43c13dcfd03cb (qualified head), amendment limb explicitly covering 2ebae0f8 and abd6c80a citation touch, with covered_commits=[2ebae0f82815c4f153ea556278ba77585cf22403, abd6c80a2dbfdb8b2ae50f5126e43c13dcfd03cb] accounting the validator-touching commits inside the qualified head. Residual recorded: the sanctioned set is a known frozen-target gap inherited by TP-IMP-0106 target-parity reckoning through the same pillar; it does not satisfy the 0106 equality limb and must be reconciled before 0106 acceptance. DEV-0078-A (live ingress gating) and DEV-0078-B (thread/cache purge) follow-up slices remain required before any live-enforced/production-erasure representation."
-    },
-    {
-      "amendment_id": "TPIMP0081-SANCTIONED-DATAPLANE-UPLOADS",
-      "commit_sha": "5620b05e5ff15c867e6a7d1827ef052266d1c63a",
-      "covered_commits": [
-        "c9653c89d43083a7f0a5f494886777e2dd827b2d"
-      ],
-      "code_reviewer_review_id": "REV-TPIMP0081-AMEND-CR",
-      "security_auditor_review_id": "REV-TPIMP0081-AMEND-SA",
-      "reason": "TP-IMP-0081 sanctioned resumable-upload dataplane operations absent from frozen target (PAND-119, Tech Lead ruling 01a2b0ff-8ad1-72d5-992f-3ecfa2d5113f): the frozen dataplane-v1 target omits POST /v1/uploads, PUT /v1/uploads/{fileId}/chunks, and POST /v1/uploads/{fileId}/complete, which DOM-21 \\u00a72.1 resumable staged uploads (FEAT-125/126 Part 1) require this slice to register (the thirteen /v1/files* + /v1/batches* + /v1/messages/batches* operations are present in the frozen target and need no entry). c9653c89 adds exactly those three exact method+path triples to SANCTIONED_DATAPLANE_UPLOADS, subtracted from invented only when label == \"dataplane\"; dataplane behavior, the RC9-deleted check, and the TP-IMP-0106 terminal equality limb are unchanged, and any other beyond-target operation still fails CONTRACT-COMPAT. Frozen target byte-identical; fixtures cover sanctioned-pass, unsanctioned-still-fails, wildcard-still-fails, and admin-boundary-still-fails. Dual-approved: Code Reviewer APPROVE 01a2b158-553d-7dbf-bf9f-7cef0fe8362c (REV-TPIMP0081-AMEND-CR, verdict_sha256 3bdc7863bab42a70a76db4f42454d4728940581b7b49800e7ef9d2bdd7a17dd1) and Security Auditor APPROVE 01a2b15e-e947-7007-aa07-8f427599451a (REV-TPIMP0081-AMEND-SA, verdict_sha256 f67c131dbfb45a92719ae7bd4a94dbb995d6ce38cc713dde04a74ad3eb447958), both bound to 7ec193e5 (qualified head), amendment limb explicitly covering c9653c89 with covered_commits=[c9653c89d43083a7f0a5f494886777e2dd827b2d] accounting the validator-touching commit inside the qualified head. Residual recorded: the sanctioned set is a known frozen-target gap inherited by TP-IMP-0106 target-parity reckoning through the same pillar; it does not satisfy the 0106 equality limb and must be reconciled before 0106 acceptance. DEV-0081-A (nil upstream batch dispatcher / no background-response polling), DEV-0081-B (Security Auditor Low residuals), and DEV-0081-C (LOCAL_QUOTA_FS only; VALIDATING collapse) follow-up dispositions remain required before any dispatched-batch, background-response, or production representation."
     }
   ]
 }
