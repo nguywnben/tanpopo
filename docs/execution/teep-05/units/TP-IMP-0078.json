@@ -120,15 +120,6 @@
       "paths": [
         "internal/telemetry/otel/tpimp0078_capsule_hook_test.go"
       ]
-    },
-    {
-      "unit_id": "TP-IMP-0078",
-      "approved_by": "Tech Lead",
-      "approved_by_comment_id": "01a2af86-1244-7807-b46f-556e1ea3ead1",
-      "reason": "Ruling 01a2af86 validator paragraph: five exact beyond-frozen-target operations added to SANCTIONED_ADMIN_OPS (recipient-key POST, subjects DELETE + erase POST, release/approve POST, archive POST); no other validator change. Dual-approved validator_amendments record follows on the reviewed head.",
-      "paths": [
-        "scripts/validation/validate_active_implementation.py"
-      ]
     }
   ],
   "migration_refinements": [],
