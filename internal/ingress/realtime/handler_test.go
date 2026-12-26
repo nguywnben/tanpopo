@@ -263,3 +263,48 @@ func TestHandlerUpgradeWrongToken401(t *testing.T) {
 	}
 	_ = e
 }
+
+// TestHandlerNilDialerDoesNotBurnToken is the PR #95 Critical
+// regression: with no upstream dialer wired, the upgrade must fail
+// closed (503) BEFORE consuming the single-use connect token, so
+// the same token remains redeemable.
+func TestHandlerNilDialerDoesNotBurnToken(t *testing.T) {
+	e := newRTEnv(t, governedCaps, realtime.PolicyRequirements{})
+	c := e.createGoverned(t)
+	h, err := realtime.NewHandler(realtime.Handler{
+		Svc: e.svc, Auth: fakeAuthRT{scope: e.scope},
+		// Dialer intentionally nil (DEV-0082-A posture).
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/realtime", h.Upgrade)
+	ts := httptest.NewServer(mux)
+	defer ts.Close()
+
+	host := strings.TrimPrefix(ts.URL, "http://")
+	conn, err := (&net.Dialer{Control: netguard.Control}).Dial("tcp", host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	path := "/v1/realtime?session_id=" + c.Session.ID +
+		"&connect_token=" + c.ConnectToken + "&model=rt-model"
+	req := fmt.Sprintf("GET %s HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n", path, host)
+	if _, err := conn.Write([]byte(req)); err != nil {
+		t.Fatal(err)
+	}
+	_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+	statusLine, err := bufio.NewReader(conn).ReadString('\n')
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(statusLine, "503") {
+		t.Fatalf("status = %q, want 503 transport-unwired", statusLine)
+	}
+	// Token must still redeem at the service layer.
+	if _, err := e.svc.Redeem(context.Background(), e.scope, c.Session.ID, c.ConnectToken); err != nil {
+		t.Fatalf("token burned by nil-dialer 503: %v", err)
+	}
+}

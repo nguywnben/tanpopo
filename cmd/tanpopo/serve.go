@@ -1389,6 +1389,10 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 				cleanup()
 				return nil, nil, nil, fmt.Errorf("initialize realtime service: %w", rerr)
 			}
+			// LockedModel/Instructions/Tools stay unset while the
+			// upstream dialer is unwired (DEV-0082-A): the pump's
+			// locked-mutation gate must be derived from route
+			// policy before any dialer ships, never inherited open.
 			stagedRealtimeHandler, rerr = realtime.NewHandler(realtime.Handler{
 				Svc:     realtimeSvc,
 				Auth:    realtimeBatchAuthAdapter{inner: stagedBatchAuth},

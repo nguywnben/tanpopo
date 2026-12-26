@@ -59,6 +59,13 @@ type Conn struct {
 	maxBytes int
 
 	wmu sync.Mutex
+
+	// Fragment reassembly state persists across ReadMessage calls so
+	// control frames interleaved between fragments (RFC 6455 §5.4)
+	// surface immediately without discarding the in-progress message.
+	fragActive  bool
+	fragOpcode  byte
+	fragPayload []byte
 }
 
 func NewConn(nc net.Conn, client bool) *Conn {
@@ -89,8 +96,6 @@ func (c *Conn) Close() error { return c.nc.Close() }
 // control frame. Fragmentation continuation frames are reassembled
 // up to the payload bound.
 func (c *Conn) ReadMessage() (Frame, error) {
-	var msg *Frame
-	var msgOpcode byte
 	for {
 		op, payload, closeCode, reason, fin, err := c.readFrame()
 		if err != nil {
@@ -99,27 +104,32 @@ func (c *Conn) ReadMessage() (Frame, error) {
 		switch {
 		case op == 8: // close
 			return Frame{Opcode: 8, Payload: payload, CloseCode: closeCode, Reason: reason}, nil
-		case op == 9 || op == 10: // ping/pong surface to caller
+		case op == 9 || op == 10: // ping/pong surface to caller; fragment state retained
 			return Frame{Opcode: op, Payload: payload}, nil
 		case op == 1 || op == 2:
 			if !fin {
-				msg = &Frame{Opcode: op}
-				msgOpcode = op
-				msg.Payload = append(msg.Payload, payload...)
+				c.fragActive = true
+				c.fragOpcode = op
+				c.fragPayload = append(c.fragPayload[:0], payload...)
 				continue
+			}
+			if c.fragActive {
+				return Frame{}, fmt.Errorf("%w: new data frame during fragmented message", ErrInvalidInput)
 			}
 			return Frame{Opcode: op, Payload: payload}, nil
 		case op == 0: // continuation
-			if msg == nil {
+			if !c.fragActive {
 				return Frame{}, fmt.Errorf("%w: continuation without start frame", ErrInvalidInput)
 			}
-			if len(msg.Payload)+len(payload) > c.maxBytes {
+			if len(c.fragPayload)+len(payload) > c.maxBytes {
 				return Frame{}, ErrWSFrameTooLarge
 			}
-			msg.Payload = append(msg.Payload, payload...)
+			c.fragPayload = append(c.fragPayload, payload...)
 			if fin {
-				msg.Opcode = msgOpcode
-				return *msg, nil
+				out := Frame{Opcode: c.fragOpcode, Payload: c.fragPayload}
+				c.fragActive = false
+				c.fragPayload = nil
+				return out, nil
 			}
 		default:
 			return Frame{}, fmt.Errorf("%w: unknown websocket opcode %d", ErrInvalidInput, op)

@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 )
@@ -221,8 +222,35 @@ func (h *Handler) Upgrade(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
+	// Fail-closed pre-checks run BEFORE the single-use token/resume
+	// ticket is consumed (CRITICAL, PR #95 review): redeeming first
+	// would burn the client's only credential on a 503/422 the
+	// production wiring (unwired dialer, DEV-0082-A) returns for
+	// every upgrade, stranding the escrow with no recovery path.
+	loaded, err := h.Svc.Get(ctx, scope, sessionID)
+	if err != nil {
+		h.fail(w, reqID, err)
+		return
+	}
+	if loaded.Mode != ModeGoverned {
+		h.fail(w, reqID, ErrInvalidTransition)
+		return
+	}
+	policy, perr := h.Svc.Policy.Policy(ctx, scope, loaded.ConnectionID, q.Get("model"))
+	if perr != nil {
+		// A security gate that cannot load its policy fails closed.
+		h.fail(w, reqID, ErrUpstreamUnwired)
+		return
+	}
+	if policy.RequireRawAudioDLP && !h.STTGateAvailable {
+		h.fail(w, reqID, ErrRawAudioDLPUnsupported)
+		return
+	}
+	if h.Dialer == nil {
+		h.fail(w, reqID, ErrUpstreamUnwired)
+		return
+	}
 	var sess *SessionRecord
-	var err error
 	if ticket := strings.TrimSpace(q.Get("resume_ticket")); ticket != "" {
 		sess, err = h.Svc.Resume(ctx, scope, sessionID, ticket)
 	} else {
@@ -235,20 +263,6 @@ func (h *Handler) Upgrade(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		h.fail(w, reqID, err)
-		return
-	}
-	if sess.Mode != ModeGoverned {
-		h.fail(w, reqID, ErrInvalidTransition)
-		return
-	}
-	// Raw-audio DLP admission (fail closed pre-upgrade).
-	policy, perr := h.Svc.Policy.Policy(ctx, scope, sess.ConnectionID, q.Get("model"))
-	if perr == nil && policy.RequireRawAudioDLP && !h.STTGateAvailable {
-		h.fail(w, reqID, ErrRawAudioDLPUnsupported)
-		return
-	}
-	if h.Dialer == nil {
-		h.fail(w, reqID, ErrUpstreamUnwired)
 		return
 	}
 	upstream, err := h.Dialer.DialUpstream(ctx, scope, sess)
@@ -308,9 +322,11 @@ func (h *Handler) Upgrade(w http.ResponseWriter, r *http.Request) {
 		Model:      model,
 	}
 	if stats.CloseCode == CloseSessionRevoked || stats.CloseCode == CloseBudgetExhausted {
-		_, _ = h.Svc.TerminatePolicy(ctx, scope, sess.ID, in)
-	} else {
-		_, _ = h.Svc.Close(ctx, scope, sess.ID, in)
+		if _, serr := h.Svc.TerminatePolicy(ctx, scope, sess.ID, in); serr != nil {
+			slog.Error("realtime: terminal policy settlement failed", "session_id", sess.ID, "error", serr)
+		}
+	} else if _, serr := h.Svc.Close(ctx, scope, sess.ID, in); serr != nil {
+		slog.Error("realtime: terminal settlement failed", "session_id", sess.ID, "error", serr)
 	}
 }
 

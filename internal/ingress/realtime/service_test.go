@@ -288,6 +288,15 @@ func TestServiceExpireUnredeemedProofLaw(t *testing.T) {
 	if err != nil || sum.Cmp(esc.EscrowedPicos) != 0 {
 		t.Fatalf("released+settled != escrowed")
 	}
+	// Retry on the terminal row drives the idempotent release to
+	// completion instead of ErrInvalidTransition (PR #95 review).
+	again, err := e.svc.ExpireConnectToken(ctx, e.scope, c.Session.ID, realtime.NonRedemptionProof{Verified: true})
+	if err != nil {
+		t.Fatalf("expire retry: %v", err)
+	}
+	if again.State != realtime.StateConnectTokenExpiredUnred {
+		t.Fatalf("retry state = %s", again.State)
+	}
 }
 
 func TestServiceRedeemAfterHandshakeExpiryFails(t *testing.T) {
@@ -347,7 +356,11 @@ func TestServiceRedeemedDirectUnknownUsageUnreconciled(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	if _, err := e.svc.RedeemDirect(ctx, e.scope, c.Session.ID); err != nil {
+	// PR #95 review: redemption without provider proof fails closed.
+	if _, err := e.svc.RedeemDirect(ctx, e.scope, c.Session.ID, realtime.DirectRedemptionProof{}); !errors.Is(err, realtime.ErrRedemptionProofRequired) {
+		t.Fatalf("proofless redeem err = %v, want ErrRedemptionProofRequired", err)
+	}
+	if _, err := e.svc.RedeemDirect(ctx, e.scope, c.Session.ID, realtime.DirectRedemptionProof{ProviderReportVerified: true}); err != nil {
 		t.Fatal(err)
 	}
 	sess, err := e.svc.Close(ctx, e.scope, c.Session.ID, realtime.SettlementInput{UsageKnown: false})

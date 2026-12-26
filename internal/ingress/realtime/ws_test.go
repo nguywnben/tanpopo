@@ -130,3 +130,36 @@ func TestWSCloseFrameSurfacesCode(t *testing.T) {
 		t.Fatalf("close code = %d", frame.CloseCode)
 	}
 }
+
+func TestWSPingInterleavedInFragmentKeepsReassembly(t *testing.T) {
+	a, b := net.Pipe()
+	t.Cleanup(func() { _ = a.Close(); _ = b.Close() })
+	server := realtime.NewConn(b, false)
+	masked := func(fin bool, op byte, payload string) []byte {
+		hdr0 := op
+		if fin {
+			hdr0 |= 0x80
+		}
+		out := []byte{hdr0, 0x80 | byte(len(payload)), 0, 0, 0, 0}
+		return append(out, payload...)
+	}
+	go func() {
+		_, _ = a.Write(masked(false, 1, "hel"))
+		_, _ = a.Write(masked(true, 9, "p!")) // ping between fragments (RFC 6455 §5.4)
+		_, _ = a.Write(masked(true, 0, "lo"))
+	}()
+	ping, err := server.ReadMessage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ping.Opcode != 9 || string(ping.Payload) != "p!" {
+		t.Fatalf("ping frame = %d %q", ping.Opcode, ping.Payload)
+	}
+	frame, err := server.ReadMessage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if frame.Opcode != 1 || string(frame.Payload) != "hello" {
+		t.Fatalf("reassembled = %d %q, want hello after interleaved ping", frame.Opcode, frame.Payload)
+	}
+}

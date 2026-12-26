@@ -337,6 +337,23 @@ func (s *Service) Create(ctx context.Context, scope Scope, req CreateRequest) (*
 	if err != nil {
 		return nil, err
 	}
+	// Governed handshake nonce is minted BEFORE the escrow exists:
+	// a mint failure then strands nothing (CR PR #95). Only its HMAC
+	// is persisted. Direct sessions persist no nonce (the provider
+	// token is single-tracked upstream; redemption is reported
+	// back through RedeemDirect with proof).
+	var nonceMAC any
+	connectToken := ""
+	if mode == ModeGoverned {
+		connectToken, err = s.MintToken()
+		if err != nil {
+			return nil, err
+		}
+		nonceMAC = s.hmacHex(sessionID, connectToken)
+	}
+	if _, _, _, serr := picoSplitOf(fixedpoint.Uint128Pico{}); serr != nil {
+		return nil, serr
+	}
 	ledgerIDs, err := s.Ledger.ResolveActiveLedgers(ctx, scope.OrgID, scope.ProjectID, scope.EnvID, scope.VirtualKeyID)
 	if err != nil {
 		if errors.Is(err, ledger.ErrNotFound) {
@@ -378,20 +395,13 @@ func (s *Service) Create(ctx context.Context, scope Scope, req CreateRequest) (*
 		MaxSessionEndMs: maxEnd, SettlementAccuracy: AccuracyProjected,
 		State: StateConnectTokenIssued, CreatedAtMs: now, Model: model,
 	}
-	// Governed handshake nonce: only its HMAC is persisted. Direct
-	// sessions persist no nonce (the provider token is single-tracked
-	// upstream; redemption is reported back through RedeemDirect).
-	var nonceMAC any
-	connectToken := ""
-	if mode == ModeGoverned {
-		connectToken, err = s.MintToken()
-		if err != nil {
-			return nil, err
-		}
-		nonceMAC = s.hmacHex(sessionID, connectToken)
-	}
 	settledText, _, _, serr := picoSplitOf(fixedpoint.Uint128Pico{})
 	if serr != nil {
+		// Unreachable in practice (zero splits cleanly); kept as a
+		// fail-closed guard — the escrow is released untouched.
+		if _, rerr := s.Ledger.ReleaseBudgetEscrow(ctx, scope.OrgID, escrowID, true); rerr != nil {
+			return nil, errors.Join(serr, fmt.Errorf("escrow compensation release: %w", rerr))
+		}
 		return nil, serr
 	}
 	var vkArg any
@@ -504,17 +514,29 @@ func (s *Service) Redeem(ctx context.Context, scope Scope, sessionID, connectTok
 	return out, nil
 }
 
+// DirectRedemptionProof is provider evidence that the client
+// redeemed its ephemeral token (PR #95 review). Without it, direct
+// redemption would let any authenticated org principal flip state
+// with no upstream evidence; the governed path's HMAC nonce is the
+// analogue, and there is no nonce column usage for direct sessions.
+type DirectRedemptionProof struct {
+	ProviderReportVerified bool
+}
+
+var ErrRedemptionProofRequired = errors.New("realtime: verified provider redemption report required")
+
 // RedeemDirect marks a DIRECT_EPHEMERAL_BROKER session active when
-// the provider reports the client redeemed its ephemeral token
-// (single-use providers) or the client presents the minted secret
-// back through the governed callback path. Only the state CAS runs;
-// no nonce exists for direct sessions.
-func (s *Service) RedeemDirect(ctx context.Context, scope Scope, sessionID string) (*SessionRecord, error) {
+// the provider reports the client redeemed its ephemeral token.
+// Proof is mandatory (see DirectRedemptionProof).
+func (s *Service) RedeemDirect(ctx context.Context, scope Scope, sessionID string, proof DirectRedemptionProof) (*SessionRecord, error) {
 	if err := validateScope(scope); err != nil {
 		return nil, err
 	}
 	if strings.TrimSpace(sessionID) == "" {
 		return nil, ErrInvalidInput
+	}
+	if !proof.ProviderReportVerified {
+		return nil, ErrRedemptionProofRequired
 	}
 	now := s.now()
 	var out *SessionRecord
@@ -586,6 +608,19 @@ func (s *Service) ExpireConnectToken(ctx context.Context, scope Scope, sessionID
 		switch row.rec.State {
 		case StateActiveStreaming, StateClosingSettling:
 			return ErrActiveSessionNotUnredeemed
+		case StateConnectTokenExpiredUnred:
+			// Retry/resume path (PR #95 review): a prior attempt
+			// transitioned the session but failed the escrow
+			// release. Driving the idempotent release below to
+			// completion (instead of ErrInvalidTransition) keeps
+			// the escrow from stranding forever.
+			if !proof.Verified {
+				return ErrNonRedemptionProofRequired
+			}
+			rec := row.rec
+			out = &rec
+			escrowID = rec.EscrowID
+			return nil
 		case StateConnectTokenIssued:
 		default:
 			return ErrInvalidTransition
@@ -623,8 +658,17 @@ func (s *Service) ExpireConnectToken(ctx context.Context, scope Scope, sessionID
 		return nil, err
 	}
 	// Never redeemed => verifiably zero egress: release the escrow.
-	if _, rerr := s.Ledger.ReleaseBudgetEscrow(ctx, scope.OrgID, escrowID, true); rerr != nil {
-		return nil, errors.Join(rerr, fmt.Errorf("realtime: post-transition escrow release failed for %s", sessionID))
+	// Idempotent in the ledger (already-released rows replay), so a
+	// retry after a partial failure converges; on an already
+	// terminal session only an still-ACTIVE escrow needs release.
+	esc, gerr := s.Ledger.GetBudgetEscrow(ctx, scope.OrgID, escrowID)
+	if gerr != nil {
+		return nil, gerr
+	}
+	if esc.State == ledger.EscrowStateActive {
+		if _, rerr := s.Ledger.ReleaseBudgetEscrow(ctx, scope.OrgID, escrowID, true); rerr != nil {
+			return nil, errors.Join(rerr, fmt.Errorf("realtime: post-transition escrow release failed for %s", sessionID))
+		}
 	}
 	s.Registry.Unregister(sessionID)
 	return out, nil
@@ -755,6 +799,17 @@ func (s *Service) settleTerminal(ctx context.Context, scope Scope, row *sessionR
 	esc, err := s.Ledger.SettleSessionEscrow(ctx, scope.OrgID, row.rec.EscrowID, incurred, accuracy)
 	if err != nil {
 		return nil, err
+	}
+	// The session row records the escrow's actual terminal accuracy:
+	// on an idempotent-replay race the winner's state governs, not
+	// this caller's requested accuracy (PR #95 review).
+	switch esc.State {
+	case ledger.EscrowStateSettledActual:
+		accuracy = AccuracyActual
+	case ledger.EscrowStateSettledEstimated:
+		accuracy = AccuracyEstimated
+	case ledger.EscrowStateSettledUnreconciled:
+		accuracy = AccuracyUnreconciled
 	}
 	settledText, _, _, serr := picoSplitOf(esc.SettledPicos)
 	if serr != nil {

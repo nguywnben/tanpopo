@@ -104,7 +104,10 @@ func NewSnapshotPricer(mgr *snapshot.Manager, repo *catalog.Repository) (*Snapsh
 	}, nil
 }
 
-// holdPicosCeil prices a token window at ceiling micros per dimension
+// holdPicosCeil prices a token window at ceiling micros per dimension.
+// Tier selection keys both dimensions on input tokens (the context
+// bracket), mirroring the batch pricer precedent; catalogs bracket
+// tiers by context size for every dimension.
 // (BRULE-019 conservative hold), floored at 1 micro so SESSION_ESCROW
 // rows always carry a positive reservation.
 func holdPicosCeil(tiers []pricing.RateTierV3, posture pricing.ZeroCostPosture, inTokens, outTokens uint64) (fixedpoint.Uint128Pico, error) {
