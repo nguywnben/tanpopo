@@ -5,7 +5,7 @@ package realtime
 
 import (
 	"bufio"
-	"crypto/sha1" //nolint:gosec // RFC 6455 accept-key hash, not a security digest
+	"crypto/sha1" // RFC 6455 accept-key hash, not a security digest
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
@@ -36,7 +36,7 @@ const wsGUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
 // AcceptKey computes Sec-WebSocket-Accept for a client key.
 func AcceptKey(clientKey string) string {
-	sum := sha1.Sum([]byte(strings.TrimSpace(clientKey) + wsGUID)) //nolint:gosec // RFC 6455 handshake hash
+	sum := sha1.Sum([]byte(strings.TrimSpace(clientKey) + wsGUID)) // RFC 6455 handshake hash
 	return base64.StdEncoding.EncodeToString(sum[:])
 }
 

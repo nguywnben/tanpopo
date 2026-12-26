@@ -282,11 +282,11 @@ func (h *Handler) Upgrade(w http.ResponseWriter, r *http.Request) {
 	}
 	downstream := NewConnWithReader(rawConn, false, br)
 	// Registry sever hook: revocation/budget closes this socket.
-	if entry, registered := h.Svc.Registry.Get(sess.ID); registered {
+	if _, registered := h.Svc.Registry.Get(sess.ID); registered {
 		captured := downstream
-		entry.Sever = func(code int, reason string) {
+		h.Svc.Registry.SetSever(sess.ID, func(code int, reason string) {
 			_ = captured.WriteClose(code, reason)
-		}
+		})
 	}
 	model := strings.TrimSpace(q.Get("model"))
 	stats, _ := Pump(ctx, ProxyConfig{

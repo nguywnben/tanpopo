@@ -123,12 +123,44 @@ func (r *ActiveStreamRegistry) Len() int {
 func (r *ActiveStreamRegistry) severAll(entries []*ActiveEntry, code int, reason string) int {
 	n := 0
 	for _, e := range entries {
-		if e.Sever != nil {
-			e.Sever(code, reason)
+		r.mu.Lock()
+		sever := e.Sever
+		r.mu.Unlock()
+		if sever != nil {
+			sever(code, reason)
 			n++
 		}
 	}
 	return n
+}
+
+// SetSever installs the sever hook for a registered session.
+func (r *ActiveStreamRegistry) SetSever(sessionID string, sever func(code int, reason string)) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if e, ok := r.byID[sessionID]; ok {
+		e.Sever = sever
+	}
+}
+
+// LastTrancheMs returns the rolling-tranche clock for a session.
+func (r *ActiveStreamRegistry) LastTrancheMs(sessionID string) (int64, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	e, ok := r.byID[sessionID]
+	if !ok {
+		return 0, false
+	}
+	return e.LastTrancheMs, true
+}
+
+// SetLastTrancheMs advances the rolling-tranche clock.
+func (r *ActiveStreamRegistry) SetLastTrancheMs(sessionID string, ms int64) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if e, ok := r.byID[sessionID]; ok {
+		e.LastTrancheMs = ms
+	}
 }
 
 // RevokeVirtualKey severs every active session authenticated with the
@@ -170,10 +202,14 @@ func (r *ActiveStreamRegistry) RevokePrincipal(orgID, principalID string) int {
 func (r *ActiveStreamRegistry) SeverSession(sessionID string, code int, reason string) bool {
 	r.mu.Lock()
 	e, ok := r.byID[sessionID]
+	var sever func(code int, reason string)
+	if ok {
+		sever = e.Sever
+	}
 	r.mu.Unlock()
-	if !ok || e.Sever == nil {
+	if !ok || sever == nil {
 		return false
 	}
-	e.Sever(code, reason)
+	sever(code, reason)
 	return true
 }

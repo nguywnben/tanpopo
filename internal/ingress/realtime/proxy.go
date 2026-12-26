@@ -47,8 +47,10 @@ type ProxyConfig struct {
 	OnAudio func(inputMillis, outputMillis int64)
 }
 
-// PumpStats summarizes a finished governed pump run.
+// PumpStats summarizes a finished governed pump run. Both pump
+// goroutines update it concurrently; all access goes through mu.
 type PumpStats struct {
+	mu                sync.Mutex
 	AudioInputMillis  int64
 	AudioOutputMillis int64
 	TextFramesIn      int64
@@ -58,6 +60,28 @@ type PumpStats struct {
 	BlockedFrames     int64
 	CloseCode         int
 	CloseReason       string
+}
+
+func (s *PumpStats) addAudioIn(ms int64) {
+	s.mu.Lock()
+	s.AudioInputMillis += ms
+	s.mu.Unlock()
+}
+
+func (s *PumpStats) addAudioOut(ms int64) {
+	s.mu.Lock()
+	s.AudioOutputMillis += ms
+	s.mu.Unlock()
+}
+
+func (s *PumpStats) setClose(code int, reason string, onlyIfUnset bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if onlyIfUnset && s.CloseCode != 0 {
+		return
+	}
+	s.CloseCode = code
+	s.CloseReason = reason
 }
 
 // Pump runs the GOVERNED_BIDI_PROXY frame pipeline until either side
@@ -109,7 +133,9 @@ func Pump(ctx context.Context, cfg ProxyConfig) (*PumpStats, error) {
 }
 
 func (cfg ProxyConfig) violate(stats *PumpStats, reason string) {
+	stats.mu.Lock()
 	stats.BlockedFrames++
+	stats.mu.Unlock()
 	if cfg.OnViolation != nil {
 		cfg.OnViolation(reason)
 	}
@@ -219,8 +245,7 @@ func pumpDownstream(ctx context.Context, cfg ProxyConfig, stats *PumpStats, clos
 		}
 		switch frame.Opcode {
 		case 8:
-			stats.CloseCode = frame.CloseCode
-			stats.CloseReason = frame.Reason
+			stats.setClose(frame.CloseCode, frame.Reason, false)
 			_ = cfg.Upstream.WriteMessage(8, frame.Payload)
 			closeBoth()
 			return nil
@@ -229,7 +254,9 @@ func pumpDownstream(ctx context.Context, cfg ProxyConfig, stats *PumpStats, clos
 		case 10:
 			// pong: ignore
 		case 1: // text / control
+			stats.mu.Lock()
 			stats.TextFramesIn++
+			stats.mu.Unlock()
 			if field := lockedMutation(cfg, frame.Payload); field != "" {
 				cfg.violate(stats, "session mutation of locked field "+field+" rejected")
 				continue
@@ -244,13 +271,15 @@ func pumpDownstream(ctx context.Context, cfg ProxyConfig, stats *PumpStats, clos
 				return err
 			}
 		case 2: // binary audio in
+			stats.mu.Lock()
 			stats.BinaryFramesIn++
+			stats.mu.Unlock()
 			ms := int64(0)
 			if cfg.Estimator != nil {
 				ms = cfg.Estimator(frame.Payload)
 			}
 			if ms > 0 {
-				stats.AudioInputMillis += ms
+				stats.addAudioIn(ms)
 				if cfg.OnAudio != nil {
 					cfg.OnAudio(ms, 0)
 				}
@@ -274,10 +303,7 @@ func pumpUpstream(ctx context.Context, cfg ProxyConfig, stats *PumpStats, closeB
 		}
 		switch frame.Opcode {
 		case 8:
-			if stats.CloseCode == 0 {
-				stats.CloseCode = frame.CloseCode
-				stats.CloseReason = frame.Reason
-			}
+			stats.setClose(frame.CloseCode, frame.Reason, true)
 			_ = cfg.Downstream.WriteMessage(8, frame.Payload)
 			closeBoth()
 			return nil
@@ -285,7 +311,9 @@ func pumpUpstream(ctx context.Context, cfg ProxyConfig, stats *PumpStats, closeB
 			_ = cfg.Upstream.WriteMessage(10, frame.Payload)
 		case 10:
 		case 1: // text/transcript with rune-safe holdback
+			stats.mu.Lock()
 			stats.TextFramesOut++
+			stats.mu.Unlock()
 			payload := append(append([]byte{}, hold...), frame.Payload...)
 			tail := utf8TailLen(payload)
 			hold = append([]byte{}, payload[len(payload)-tail:]...)
@@ -296,13 +324,15 @@ func pumpUpstream(ctx context.Context, cfg ProxyConfig, stats *PumpStats, closeB
 				}
 			}
 		case 2: // binary audio out
+			stats.mu.Lock()
 			stats.BinaryFramesOut++
+			stats.mu.Unlock()
 			ms := int64(0)
 			if cfg.Estimator != nil {
 				ms = cfg.Estimator(frame.Payload)
 			}
 			if ms > 0 {
-				stats.AudioOutputMillis += ms
+				stats.addAudioOut(ms)
 				if cfg.OnAudio != nil {
 					cfg.OnAudio(0, ms)
 				}

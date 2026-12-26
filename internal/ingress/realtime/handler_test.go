@@ -18,6 +18,7 @@ import (
 
 	"github.com/nguywnben/tanpopo/internal/finops/ledger"
 	"github.com/nguywnben/tanpopo/internal/ingress/realtime"
+	"github.com/nguywnben/tanpopo/internal/testkit/netguard"
 )
 
 type fakeAuthRT struct{ scope realtime.Scope }
@@ -78,15 +79,22 @@ func TestHandlerCreateDirectDenied422Canonical(t *testing.T) {
 		RequireInlineFrameDLP:       true,
 		RequireMidSessionRevocation: true,
 	})
-	resp, err := http.Post(ts.URL+"/v1/realtime/sessions", "application/json",
-		strings.NewReader(`{"mode":"DIRECT_EPHEMERAL_BROKER","model":"rt-model","max_session_duration_ms":1800000}`))
+	deniedResp, err := func() (*http.Response, error) {
+		req, rerr := http.NewRequest(http.MethodPost, ts.URL+"/v1/realtime/sessions",
+			strings.NewReader(`{"mode":"DIRECT_EPHEMERAL_BROKER","model":"rt-model","max_session_duration_ms":1800000}`))
+		if rerr != nil {
+			return nil, rerr
+		}
+		req.Header.Set("Content-Type", "application/json")
+		return (&http.Client{Transport: netguard.NewHTTPTransport()}).Do(req)
+	}()
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = resp.Body.Close() }()
-	body, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != http.StatusUnprocessableEntity {
-		t.Fatalf("status = %d body=%s", resp.StatusCode, body)
+	defer func() { _ = deniedResp.Body.Close() }()
+	body, _ := io.ReadAll(deniedResp.Body)
+	if deniedResp.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d body=%s", deniedResp.StatusCode, body)
 	}
 	var decoded struct {
 		Error struct {
@@ -120,7 +128,7 @@ func TestHandlerCreateDirectDenied422Canonical(t *testing.T) {
 func wsClientConnect(t *testing.T, tsURL, path string) *realtime.Conn {
 	t.Helper()
 	host := strings.TrimPrefix(tsURL, "http://")
-	conn, err := net.Dial("tcp", host)
+	conn, err := (&net.Dialer{Control: netguard.Control}).Dial("tcp", host)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,8 +163,15 @@ func wsClientConnect(t *testing.T, tsURL, path string) *realtime.Conn {
 
 func TestHandlerGovernedUpgradeEchoAndSettle(t *testing.T) {
 	e, ts := newHandlerEnv(t, realtime.PolicyRequirements{})
-	resp, err := http.Post(ts.URL+"/v1/realtime/sessions", "application/json",
-		strings.NewReader(`{"mode":"GOVERNED_BIDI_PROXY","model":"rt-model","max_session_duration_ms":1800000}`))
+	resp, err := func() (*http.Response, error) {
+		req, rerr := http.NewRequest(http.MethodPost, ts.URL+"/v1/realtime/sessions",
+			strings.NewReader(`{"mode":"GOVERNED_BIDI_PROXY","model":"rt-model","max_session_duration_ms":1800000}`))
+		if rerr != nil {
+			return nil, rerr
+		}
+		req.Header.Set("Content-Type", "application/json")
+		return (&http.Client{Transport: netguard.NewHTTPTransport()}).Do(req)
+	}()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -228,7 +243,7 @@ func TestHandlerUpgradeWrongToken401(t *testing.T) {
 	c := e.createGoverned(t)
 	host := strings.TrimPrefix(ts.URL, "http://")
 	path := "/v1/realtime?session_id=" + c.Session.ID + "&connect_token=wrong"
-	conn, err := net.Dial("tcp", host)
+	conn, err := (&net.Dialer{Control: netguard.Control}).Dial("tcp", host)
 	if err != nil {
 		t.Fatal(err)
 	}

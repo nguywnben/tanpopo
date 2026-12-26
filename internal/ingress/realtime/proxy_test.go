@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -63,10 +64,15 @@ func startPump(t *testing.T, cfg realtime.ProxyConfig) (downClient *realtime.Con
 func TestProxyLockedMutationBlockedLegitForwards(t *testing.T) {
 	upstream, got := echoUpstream(t)
 	var violations []string
+	var violMu sync.Mutex
 	client, statsCh, cancel := startPump(t, realtime.ProxyConfig{
 		Upstream:           upstream,
 		LockedInstructions: "be helpful",
-		OnViolation:        func(reason string) { violations = append(violations, reason) },
+		OnViolation: func(reason string) {
+			violMu.Lock()
+			violations = append(violations, reason)
+			violMu.Unlock()
+		},
 	})
 	defer cancel()
 	// Locked instructions mutation: blocked, error frame downstream,
@@ -144,12 +150,15 @@ func TestProxyDLPBlockedTextNeverForwards(t *testing.T) {
 func TestProxyAudioMeteringAndForwarding(t *testing.T) {
 	upstream, got := echoUpstream(t)
 	var inMs, outMs int64
+	var audioMu sync.Mutex
 	client, statsCh, cancel := startPump(t, realtime.ProxyConfig{
 		Upstream:  upstream,
 		Estimator: func(payload []byte) int64 { return 20 },
 		OnAudio: func(i, o int64) {
+			audioMu.Lock()
 			inMs += i
 			outMs += o
+			audioMu.Unlock()
 		},
 	})
 	defer cancel()
@@ -164,8 +173,11 @@ func TestProxyAudioMeteringAndForwarding(t *testing.T) {
 	if stats.AudioInputMillis != 20 || stats.BinaryFramesIn != 1 {
 		t.Fatalf("stats in = %d/%d, want 20/1", stats.AudioInputMillis, stats.BinaryFramesIn)
 	}
-	if inMs != 20 {
-		t.Fatalf("OnAudio input = %d, want 20", inMs)
+	audioMu.Lock()
+	gotIn := inMs
+	audioMu.Unlock()
+	if gotIn != 20 {
+		t.Fatalf("OnAudio input = %d, want 20", gotIn)
 	}
 	select {
 	case payload := <-got:

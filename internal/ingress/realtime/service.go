@@ -677,7 +677,8 @@ func (s *Service) MaybeExtendTranche(ctx context.Context, scope Scope, sessionID
 		return false, fmt.Errorf("%w: session is not actively registered on this pod", ErrInvalidTransition)
 	}
 	now := s.now()
-	if now-entry.LastTrancheMs < TrancheRenewalMs {
+	lastTranche, _ := s.Registry.LastTrancheMs(sessionID)
+	if now-lastTranche < TrancheRenewalMs {
 		return false, nil
 	}
 	rec, err := s.Get(ctx, scope, sessionID)
@@ -695,7 +696,7 @@ func (s *Service) MaybeExtendTranche(ctx context.Context, scope Scope, sessionID
 		}
 		return false, err
 	}
-	entry.LastTrancheMs = now
+	s.Registry.SetLastTrancheMs(sessionID, now)
 	return true, nil
 }
 
