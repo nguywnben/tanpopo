@@ -233,6 +233,21 @@ SANCTIONED_ADMIN_OPS = {
     ("GET", "/admin/v1/governance/status"),
     ("POST", "/admin/v1/governance/fence-evaluate"),
     ("POST", "/admin/v1/connections/{connectionId}/compliance-attestation"),
+    # TP-IMP-0080 DOM-11 Part 2 ops (Tech Lead ruling
+    # 01a2b457-fcda-7755-90ac-ecb1842096e6 on PAND-118): GET audit
+    # partition seals, GET|PATCH organization compliance-profile,
+    # and POST compliance evidence-pack verify required by
+    # FEAT-070 (PG-010 seals explorer + O(1) anchor), FEAT-071
+    # (EU AI Act ceiling/floor admin surface), and FEAT-072
+    # (offline-verify parity), absent from the frozen admin target
+    # (audit export, evidence-packs POST, and erasure-certificates
+    # GET are present there and need no entry). Exact ops only.
+    # This sanction is inherited by the TP-IMP-0106 HEAD == frozen-
+    # target equality limb and does not satisfy it.
+    ("GET", "/admin/v1/audit-events/seals"),
+    ("GET", "/admin/v1/organizations/{orgId}/compliance-profile"),
+    ("PATCH", "/admin/v1/organizations/{orgId}/compliance-profile"),
+    ("POST", "/admin/v1/compliance/evidence-packs/verify"),
 }
 # TP-IMP-0066 sanctioned dataplane operations (Tech Lead ruling, PAND-104):
 # the ratified TP-IMP-0066 spec normatively requires these three
