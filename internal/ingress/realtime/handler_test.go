@@ -166,9 +166,9 @@ func TestHandlerGovernedUpgradeEchoAndSettle(t *testing.T) {
 		t.Fatalf("create = %d %s", resp.StatusCode, body)
 	}
 	var created struct {
-		ID             string `json:"id"`
-		ConnectToken   string `json:"connect_token"`
-		EscrowID       string `json:"escrow_id"`
+		ID           string `json:"id"`
+		ConnectToken string `json:"connect_token"`
+		EscrowID     string `json:"escrow_id"`
 	}
 	if err := json.Unmarshal(body, &created); err != nil {
 		t.Fatal(err)

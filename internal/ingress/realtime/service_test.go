@@ -163,8 +163,8 @@ func TestServiceDirectRejectedWithControls312(t *testing.T) {
 	// AC-127-03 end-to-end through Create: inline DLP mandate under
 	// DIRECT_EPHEMERAL_BROKER fails closed 422 with controls listed.
 	e := newRTEnv(t, governedCaps, realtime.PolicyRequirements{
-		AllowDirectEphemeralBroker: true,
-		RequireInlineFrameDLP:      true,
+		AllowDirectEphemeralBroker:  true,
+		RequireInlineFrameDLP:       true,
 		RequireMidSessionRevocation: true,
 	})
 	_, err := e.svc.Create(context.Background(), e.scope, realtime.CreateRequest{
@@ -436,7 +436,7 @@ func TestServiceRollingTrancheExtension(t *testing.T) {
 	if _, err := e.svc.Redeem(ctx, e.scope, c.Session.ID, c.ConnectToken); err != nil {
 		t.Fatal(err)
 	}
-	tranche := picoMicrosOf(t, mustPico(t, 100_000))
+	tranche := mustPico(t, 100_000)
 	extended, err := e.svc.MaybeExtendTranche(ctx, e.scope, c.Session.ID, tranche)
 	if err != nil || extended {
 		t.Fatalf("immediate extend = %v/%v, want false/nil (not due)", extended, err)

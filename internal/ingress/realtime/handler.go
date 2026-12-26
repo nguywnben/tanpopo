@@ -268,15 +268,17 @@ func (h *Handler) Upgrade(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer func() { _ = brw.Flush() }()
-	br := bufio.NewReaderSize(rawConn, 4096)
-	// Any bytes the HTTP server buffered beyond headers live in brw.
-	if brw.Reader != nil {
-		br = brw.Reader
-	}
-	if _, err := ServerHandshake(rawConn, br); err != nil {
+	// net/http already parsed the upgrade request headers; answer
+	// 101 from the parsed Sec-WebSocket-Key (never re-read headers
+	// from the hijacked conn).
+	if err := WriteHandshake101(rawConn, r.Header.Get("Sec-WebSocket-Key")); err != nil {
 		_ = rawConn.Close()
 		_ = upstream.Close()
 		return
+	}
+	br := brw.Reader
+	if br == nil {
+		br = bufio.NewReaderSize(rawConn, 4096)
 	}
 	downstream := NewConnWithReader(rawConn, false, br)
 	// Registry sever hook: revocation/budget closes this socket.

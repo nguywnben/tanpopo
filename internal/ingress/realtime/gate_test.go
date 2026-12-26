@@ -18,14 +18,14 @@ func controls(list []realtime.UnsatisfiedControl) map[string]bool {
 }
 
 var fullCaps = realtime.ProviderCapabilities{
-	SupportsDirectEphemeralToken:   true,
-	DirectLocksSingleUse:           true,
-	DirectLocksModel:               true,
-	DirectLocksInstructions:        true,
-	DirectLocksTools:               true,
-	DirectEnforcesSessionCutoff:    true,
-	DirectReportsServerSideUsage:   true,
-	SupportsGovernedBidiProxy:      true,
+	SupportsDirectEphemeralToken: true,
+	DirectLocksSingleUse:         true,
+	DirectLocksModel:             true,
+	DirectLocksInstructions:      true,
+	DirectLocksTools:             true,
+	DirectEnforcesSessionCutoff:  true,
+	DirectReportsServerSideUsage: true,
+	SupportsGovernedBidiProxy:    true,
 }
 
 // openAILikeCaps mirrors the dated provider audit: direct tokens do
@@ -47,9 +47,9 @@ func TestGateInlineDLPAndControlsRejectDirect(t *testing.T) {
 	// AC-127-03: inline frame DLP, VPC pinning, <5s revocation, and
 	// authoritative metering each independently reject direct mode.
 	policy := realtime.PolicyRequirements{
-		AllowDirectEphemeralBroker: true,
-		RequireInlineFrameDLP:      true,
-		RequireVPCEgressPinning:    true,
+		AllowDirectEphemeralBroker:  true,
+		RequireInlineFrameDLP:       true,
+		RequireVPCEgressPinning:     true,
 		RequireMidSessionRevocation: true,
 	}
 	unsat := realtime.EvaluateDirectAdmission(policy, fullCaps)
@@ -87,13 +87,13 @@ func TestGateLockedControlsRejectOpenAILikeDirect(t *testing.T) {
 	// hard cutoff requirements reject an adapter whose direct tokens
 	// allow client session.update overrides.
 	policy := realtime.PolicyRequirements{
-		AllowDirectEphemeralBroker:    true,
-		RequireLockedInstructions:     true,
-		RequireLockedTools:            true,
-		RequireLockedModel:            true,
-		RequireSingleUseToken:         true,
-		RequireHardSessionCutoff:      true,
-		RequireMandatoryPreamble:      true,
+		AllowDirectEphemeralBroker: true,
+		RequireLockedInstructions:  true,
+		RequireLockedTools:         true,
+		RequireLockedModel:         true,
+		RequireSingleUseToken:      true,
+		RequireHardSessionCutoff:   true,
+		RequireMandatoryPreamble:   true,
 	}
 	unsat := realtime.EvaluateDirectAdmission(policy, openAILikeCaps)
 	got := controls(unsat)

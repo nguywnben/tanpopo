@@ -251,49 +251,21 @@ func (c *Conn) WriteClose(code int, reason string) error {
 	return c.nc.Close()
 }
 
-// ServerHandshake validates an RFC 6455 opening handshake read from
-// br (already-buffered reader over the raw conn) and writes the 101
-// response. Returns the buffered reader remainder positioned at the
-// first frame for the caller to hand to NewConn.
-func ServerHandshake(nc net.Conn, br *bufio.Reader) (*bufio.Reader, error) {
-	// Read request line + headers (bounded).
-	foundKey := ""
-	lines := 0
-	for {
-		line, err := readWSLine(br)
-		if err != nil {
-			return nil, err
-		}
-		lines++
-		if lines > 64 {
-			return nil, ErrWSBadHandshake
-		}
-		if line == "" {
-			break
-		}
-		if k, v, ok := strings.Cut(line, ":"); ok && strings.EqualFold(strings.TrimSpace(k), "Sec-WebSocket-Key") {
-			foundKey = strings.TrimSpace(v)
-		}
-	}
-	if foundKey == "" {
-		return nil, ErrWSBadHandshake
+// WriteHandshake101 writes the RFC 6455 101 response for an
+// already-parsed HTTP upgrade request (the hijack pattern: net/http
+// has consumed the request headers, so the key comes from the parsed
+// request, never re-read from the raw conn).
+func WriteHandshake101(nc net.Conn, clientKey string) error {
+	key := strings.TrimSpace(clientKey)
+	if key == "" {
+		return ErrWSBadHandshake
 	}
 	resp := "HTTP/1.1 101 Switching Protocols\r\n" +
 		"Upgrade: websocket\r\n" +
 		"Connection: Upgrade\r\n" +
-		"Sec-WebSocket-Accept: " + AcceptKey(foundKey) + "\r\n\r\n"
-	if _, err := nc.Write([]byte(resp)); err != nil {
-		return nil, err
-	}
-	return br, nil
-}
-
-func readWSLine(br *bufio.Reader) (string, error) {
-	line, err := br.ReadString('\n')
-	if err != nil && line == "" {
-		return "", err
-	}
-	return strings.TrimRight(line, "\r\n"), nil
+		"Sec-WebSocket-Accept: " + AcceptKey(key) + "\r\n\r\n"
+	_, err := nc.Write([]byte(resp))
+	return err
 }
 
 // utf8TailLen returns the length of the trailing incomplete UTF-8

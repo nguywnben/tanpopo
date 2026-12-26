@@ -63,6 +63,7 @@ import (
 	"github.com/nguywnben/tanpopo/internal/ingress/files"
 	"github.com/nguywnben/tanpopo/internal/ingress/idempotency"
 	"github.com/nguywnben/tanpopo/internal/ingress/native"
+	"github.com/nguywnben/tanpopo/internal/ingress/realtime"
 	"github.com/nguywnben/tanpopo/internal/ingress/sse"
 	"github.com/nguywnben/tanpopo/internal/pkg/idgen"
 	policyengine "github.com/nguywnben/tanpopo/internal/policy/engine"
@@ -138,8 +139,12 @@ type ServerConfig struct {
 	// /v1/files* + /v1/uploads* broker and /v1/batches* +
 	// /v1/messages/batches* asynchronous batch surface. Nil handlers
 	// keep those routes absent (DEC-106 refinement 1, PAND-119).
-	FilesHandler             *files.Handler
-	BatchHandler             *batch.Handler
+	FilesHandler *files.Handler
+	BatchHandler *batch.Handler
+	// RealtimeHandler, when wired, enables the TP-IMP-0082
+	// capability-gated /v1/realtime surface. Nil keeps those routes
+	// absent (DEC-106 refinement 2, PAND-120).
+	RealtimeHandler          *realtime.Handler
 	MaxNodeConcurrentStreams int64
 	MaxHeapLimitRatio        float64
 	HeapUsageRatioFunc       func() float64
@@ -258,6 +263,7 @@ type Server struct {
 	conversationStore        *conversation.Store
 	filesHandler             *files.Handler
 	batchHandler             *batch.Handler
+	realtimeHandler          *realtime.Handler
 	bridgeOnce               sync.Once
 	guardrailPipe            *guardrail.Pipeline
 
@@ -453,6 +459,7 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		conversationStore:        cfg.ConversationStore,
 		filesHandler:             cfg.FilesHandler,
 		batchHandler:             cfg.BatchHandler,
+		realtimeHandler:          cfg.RealtimeHandler,
 		maxNodeConcurrentStreams: cfg.MaxNodeConcurrentStreams,
 		maxHeapLimitRatio:        heapRatio,
 		heapUsageRatioFunc:       cfg.HeapUsageRatioFunc,
@@ -582,6 +589,17 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		}))
 		s.mux.HandleFunc("/v1/messages/batches/{batchId}/cancel", stagedMethodRoute("/v1/messages/batches/{batchId}/cancel", map[string]http.HandlerFunc{
 			http.MethodPost: s.batchHandler.CancelMessages,
+		}))
+	}
+	if s.realtimeHandler != nil {
+		// TP-IMP-0082 realtime (DEC-106 refinement 2): routes exist
+		// only when the owned handler is wired; method enforcement
+		// lives in the owned handler.
+		s.mux.HandleFunc("/v1/realtime/sessions", stagedMethodRoute("/v1/realtime/sessions", map[string]http.HandlerFunc{
+			http.MethodPost: s.realtimeHandler.CreateSession,
+		}))
+		s.mux.HandleFunc("/v1/realtime", stagedMethodRoute("/v1/realtime", map[string]http.HandlerFunc{
+			http.MethodGet: s.realtimeHandler.Upgrade,
 		}))
 	}
 	if s.nativeHandler != nil {
