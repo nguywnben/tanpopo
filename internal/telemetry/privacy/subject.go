@@ -470,7 +470,7 @@ func (s *SubjectService) shredSlice(ctx context.Context, r saltRow, holds []Matt
 	receipt, err := tombstone.SignErasureReceipt(*s.WitnessSigner, tombstone.ErasureReceipt{
 		OrgID: r.OrgID, ProjectID: r.ProjectID, SubjectPseudonym: r.Pseudonym,
 		WitnessSeq: entry.Seq, WitnessEntrySHA: entry.EntrySHA256, OccurredAtMs: entry.OccurredAtMs,
-		Scope: "salt_and_hpke_capsules_only_dev_0078_b",
+		Scope: "salt+capsules_shredded; project-dek thread/cache payloads retained pending DEV-0078-B follow-up",
 	})
 	if err != nil {
 		return tombstone.ErasureReceipt{}, err
@@ -508,8 +508,8 @@ func (s *SubjectService) shredSlice(ctx context.Context, r saltRow, holds []Matt
 			}
 			if _, xerr := q.ExecContext(ctx, s.rebind(`
 				UPDATE hpke_debug_capsules
-				SET hpke_enc_blob = X'', sealed_payload_blob = X'', state = 'SHREDDED'
-				WHERE org_id = ? AND project_id = ? AND id = ?`), r.OrgID, r.ProjectID, c.id); xerr != nil {
+				SET hpke_enc_blob = ?, sealed_payload_blob = ?, state = 'SHREDDED'
+				WHERE org_id = ? AND project_id = ? AND id = ?`), []byte{}, []byte{}, r.OrgID, r.ProjectID, c.id); xerr != nil {
 				return fmt.Errorf("privacy: shred subject capsule: %w", xerr)
 			}
 		}

@@ -302,6 +302,20 @@ func TestTP0078LegalHoldAndErasureOverHTTP(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("unrelated erasure must 200, got %d body=%s", rec.Code, rec.Body.String())
 	}
+	// SA M1: canonical erasure must never persist the raw identifier
+	// in immutable audit_events (target_id or metadata).
+	for _, canonical := range []string{"bob@corp.eu", "carol@corp.eu"} {
+		var leaks int
+		if err := h.st.RawDB().QueryRowContext(ctx, `
+			SELECT count(*) FROM audit_events
+			WHERE org_id = ? AND (target_id LIKE ? OR metadata_json LIKE ?)`,
+			env.orgID, "%"+canonical+"%", "%"+canonical+"%").Scan(&leaks); err != nil {
+			t.Fatalf("query audit leaks for %s: %v", canonical, err)
+		}
+		if leaks != 0 {
+			t.Fatalf("canonical identifier %s persisted in audit_events (%d rows)", canonical, leaks)
+		}
+	}
 	// AC-137-01: archive seals + WORM-appends with manifest head.
 	rec = tpimp0078Call(t, h, env.token1, h.srv.handleArchiveLegalHoldRecord, http.MethodPost,
 		env.orgPath("/admin/v1/legal-holds/"+matter.ID+"/archive"),

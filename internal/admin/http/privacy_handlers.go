@@ -430,8 +430,22 @@ func (s *Server) handleErasePrivacySubject(w http.ResponseWriter, r *http.Reques
 	body := map[string]any{
 		"erased": erased, "deferred": deferred, "elapsed_ms": result.ElapsedMs,
 	}
-	if !s.appendPrivacyAudit(w, r, sc, orgID, "privacy.subject_erasure", "subject_pseudonym", subjectRef, map[string]any{
+	// SA M1: never persist the caller-supplied (possibly canonical/raw)
+	// subjectRef in immutable audit; audit resolved pseudonyms only.
+	resolvedPseudonyms := make([]string, 0, len(result.Erased)+len(result.Deferred))
+	for _, e := range result.Erased {
+		resolvedPseudonyms = append(resolvedPseudonyms, e.Pseudonym)
+	}
+	for _, d := range result.Deferred {
+		resolvedPseudonyms = append(resolvedPseudonyms, d.Pseudonym)
+	}
+	auditTarget := ""
+	if len(resolvedPseudonyms) > 0 {
+		auditTarget = resolvedPseudonyms[0]
+	}
+	if !s.appendPrivacyAudit(w, r, sc, orgID, "privacy.subject_erasure", "subject_pseudonym", auditTarget, map[string]any{
 		"erased_projects": len(result.Erased), "deferred_projects": len(result.Deferred),
+		"subject_pseudonyms": resolvedPseudonyms,
 	}) {
 		return
 	}

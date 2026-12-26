@@ -378,9 +378,9 @@ func (r *CapsuleRecorder) Export(ctx context.Context, orgID, projectID, capsuleI
 		now := r.nowMs()
 		if c.State == CapsuleStateSealedStored && now >= c.ExpiresAtMs {
 			if _, xerr := q.ExecContext(ctx, r.rebind(`
-				UPDATE hpke_debug_capsules SET hpke_enc_blob = X'', sealed_payload_blob = X'', state = ?
+				UPDATE hpke_debug_capsules SET hpke_enc_blob = ?, sealed_payload_blob = ?, state = ?
 				WHERE org_id = ? AND project_id = ? AND id = ? AND state = ?`),
-				CapsuleStateTTLExpiredPurged, orgID, projectID, capsuleID, CapsuleStateSealedStored); xerr != nil {
+				[]byte{}, []byte{}, CapsuleStateTTLExpiredPurged, orgID, projectID, capsuleID, CapsuleStateSealedStored); xerr != nil {
 				return xerr
 			}
 			return ErrCapsuleShredded
@@ -436,9 +436,9 @@ func (r *CapsuleRecorder) Shred(ctx context.Context, orgID, projectID, capsuleID
 		}
 		_, xerr := q.ExecContext(ctx, r.rebind(`
 			UPDATE hpke_debug_capsules
-			SET hpke_enc_blob = X'', sealed_payload_blob = X'', state = ?
+			SET hpke_enc_blob = ?, sealed_payload_blob = ?, state = ?
 			WHERE org_id = ? AND project_id = ? AND id = ?`),
-			CapsuleStateShredded, orgID, projectID, capsuleID)
+			[]byte{}, []byte{}, CapsuleStateShredded, orgID, projectID, capsuleID)
 		if xerr != nil {
 			return fmt.Errorf("privacy: shred capsule: %w", xerr)
 		}

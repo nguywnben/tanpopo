@@ -141,7 +141,7 @@
     },
     {
       "id": "DEV-0078-B",
-      "summary": "Subject erasure shreds subject_privacy_salts rows and HPKE capsules only; opt-in conversation-thread/cache Project-DEK payloads (TP-IMP-0067 surfaces) are not row-purged. Subject linkage dies with the salt; no full-payload-erasure claim. Accepted as recorded deviation with residual by Tech Lead ruling 01a2af86-1244-7807-b46f-556e1ea3ead1. Bounded follow-up slice required before any production erasure representation: row-level conversation-thread/cache purge on TP-IMP-0067 surfaces. Receipts carry scope=salt_and_hpke_capsules_only_dev_0078_b and console copy discloses the same boundary.",
+      "summary": "Subject erasure shreds subject_privacy_salts rows and HPKE capsules only; opt-in conversation-thread/cache Project-DEK payloads (TP-IMP-0067 surfaces) are not row-purged. Subject linkage dies with the salt; no full-payload-erasure claim. Accepted as recorded deviation with residual by Tech Lead ruling 01a2af86-1244-7807-b46f-556e1ea3ead1. Bounded follow-up slice required before any production erasure representation: row-level conversation-thread/cache purge on TP-IMP-0067 surfaces. Receipts carry scope=salt+capsules_shredded; project-dek thread/cache payloads retained pending DEV-0078-B follow-up and console copy discloses the same boundary.",
       "source": "Tech Lead ruling 01a2af86-1244-7807-b46f-556e1ea3ead1 (PAND-116)"
     },
     {
