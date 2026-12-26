@@ -22,7 +22,7 @@ import (
 
 func isDeletingOrgStatus(status string) bool {
 	s := strings.ToUpper(strings.TrimSpace(status))
-	return s == "DELETING" || s == "PENDING_ERASURE"
+	return s == "DELETING" || s == "PENDING_ERASURE" || s == "DELETING_FENCED"
 }
 
 func (s *Server) handleFinalizeOrganizationErasure(w http.ResponseWriter, r *http.Request) {
@@ -60,7 +60,7 @@ func (s *Server) handleFinalizeOrganizationErasure(w http.ResponseWriter, r *htt
 		return
 	}
 	if !isDeletingOrgStatus(org.Status) {
-		writeErrorEnvelope(w, r, http.StatusConflict, "invalid_state_transition", "conflict_error", fmt.Sprintf("organization %s is in status %s (must be DELETING or PENDING_ERASURE)", org.ID, org.Status), false, toOrganizationDTO(org))
+		writeErrorEnvelope(w, r, http.StatusConflict, "invalid_state_transition", "conflict_error", fmt.Sprintf("organization %s is in status %s (must be DELETING, PENDING_ERASURE, or DELETING_FENCED)", org.ID, org.Status), false, toOrganizationDTO(org))
 		return
 	}
 
@@ -94,7 +94,7 @@ func (s *Server) ResumePendingOrgDeletions(ctx context.Context) error {
 	if err := s.withOperatorReadTx(ctx, func(dbq adminDBQuerier) error {
 		rows, qerr := dbq.QueryContext(ctx, s.rebind(`
 			SELECT id FROM organizations
-			WHERE status IN ('DELETING', 'PENDING_ERASURE')
+			WHERE status IN ('DELETING', 'PENDING_ERASURE', 'DELETING_FENCED')
 			ORDER BY updated_at_ms ASC, id ASC`),
 		)
 		if qerr != nil {
@@ -271,7 +271,7 @@ func (s *Server) resumeDeletingOrganization(ctx context.Context, org *port.Organ
 		return cryptoShredReceiptDTO{}, false, http.StatusInternalServerError, "internal_error", "failed clearing organization kill switches"
 	}
 
-	resDel, err := tx.ExecContext(ctx, s.rebind(`DELETE FROM organizations WHERE id = ? AND status IN ('DELETING', 'PENDING_ERASURE')`), orgID)
+	resDel, err := tx.ExecContext(ctx, s.rebind(`DELETE FROM organizations WHERE id = ? AND status IN ('DELETING', 'PENDING_ERASURE', 'DELETING_FENCED')`), orgID)
 	if err != nil {
 		return cryptoShredReceiptDTO{}, false, http.StatusInternalServerError, "internal_error", "failed deleting organization row"
 	}
