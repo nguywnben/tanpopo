@@ -841,6 +841,13 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		{Method: http.MethodGet, Path: "/admin/v1/change-requests", Action: rbac.ActionApprovalRead, Handler: s.handleListChangeRequests},
 		{Method: http.MethodPost, Path: "/admin/v1/change-requests", Action: rbac.ActionApprovalDecide, Handler: s.handleInitiateChangeRequest},
 		{Method: http.MethodPost, Path: "/admin/v1/change-requests/{requestId}/decide", Action: rbac.ActionApprovalDecide, Handler: s.handleDecideChangeRequest},
+		// TP-IMP-0079 governance queue + fence surface (Group K cont.).
+		{Method: http.MethodGet, Path: "/admin/v1/change-requests/{requestId}", Action: rbac.ActionApprovalRead, Handler: s.handleGetChangeRequest},
+		{Method: http.MethodPost, Path: "/admin/v1/change-requests/{requestId}/diff-preview", Action: rbac.ActionApprovalRead, Handler: s.handleDiffPreviewChangeRequest},
+		{Method: http.MethodPost, Path: "/admin/v1/change-requests/{requestId}/cancel", Action: rbac.ActionApprovalDecide, Handler: s.handleCancelChangeRequest},
+		{Method: http.MethodGet, Path: "/admin/v1/governance/status", Action: rbac.ActionApprovalRead, Handler: s.handleGovernanceStatus},
+		{Method: http.MethodPost, Path: "/admin/v1/governance/fence-evaluate", Action: rbac.ActionPolicyRead, Handler: s.handleEvaluateGovernanceFence},
+		{Method: http.MethodPost, Path: "/admin/v1/connections/{connectionId}/compliance-attestation", Action: rbac.ActionConnectionWrite, Handler: s.handleComplianceAttestation},
 		{Method: http.MethodPost, Path: "/admin/v1/audit-events/verify", Action: rbac.ActionAuditReadVerify, Handler: s.handleVerifyAuditHashChain},
 		{Method: http.MethodGet, Path: "/admin/v1/audit-events", Action: rbac.ActionAuditReadVerify, Handler: s.handleListAuditEvents},
 		{Method: http.MethodGet, Path: "/admin/v1/conversations", Action: rbac.ActionOpsRead, Handler: s.handleListAdminConversations},

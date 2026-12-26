@@ -2198,14 +2198,90 @@ components:
         target_id: { type: string }
         payload_jcs_json: { type: string }
         payload_sha256: { type: string, pattern: "^[a-f0-9]{64}$" }
+        base_etag: { type: ["string", "null"], maxLength: 128, description: "Target ETag bound at proposal (BR-068-02); approval requires the identical current ETag or the request expires EXPIRED_STALE_DIFF" }
         initiator_principal_id: { type: string }
         approver_principal_id: { type: ["string", "null"] }
-        state: { type: string, enum: [PENDING_SECOND_APPROVER, APPROVED_APPLIED, REJECTED, EXPIRED, CANCELLED] }
+        state: { type: string, enum: [PENDING_SECOND_APPROVER, APPROVED_APPLIED, REJECTED, EXPIRED, EXPIRED_STALE_DIFF, CANCELLED] }
         decision_reason: { type: ["string", "null"] }
         version: { type: integer }
         expires_at_ms: { type: integer, format: int64 }
         created_at_ms: { type: integer, format: int64 }
         decided_at_ms: { type: ["integer", "null"], format: int64 }
+
+    ChangeRequestDiffRow:
+      type: object
+      required: [path, kind]
+      properties:
+        path: { type: string }
+        kind: { type: string, enum: [added, removed, changed] }
+        before: { type: string, description: "Compact JSON rendering of the live value (absent when added)" }
+        after: { type: string, description: "Compact JSON rendering of the proposed value (absent when removed)" }
+
+    ChangeRequestDiffPreviewResource:
+      type: object
+      required: [request_id, payload_sha256, rows]
+      properties:
+        request_id: { type: string }
+        payload_sha256: { type: string, pattern: "^[a-f0-9]{64}$" }
+        base_etag: { type: ["string", "null"] }
+        rows: { type: array, items: { $ref: "#/components/schemas/ChangeRequestDiffRow" } }
+
+    GovernanceStatusResource:
+      type: object
+      required: [four_eyes_enabled, pending_count, can_attest, principal_id]
+      properties:
+        org_id: { type: ["string", "null"] }
+        four_eyes_enabled: { type: boolean }
+        pending_count: { type: integer }
+        can_attest: { type: boolean, description: "True when the caller holds ORG_OWNER/SECURITY_REVIEWER (or instance OPERATOR) attestation capability (BR-069-03)" }
+        principal_id: { type: string }
+
+    GovernanceFenceEvaluateRequest:
+      type: object
+      properties:
+        org_id: { type: string }
+        requested_data_region: { type: string, description: "X-Tanpopo-Data-Region value (monotonic header)" }
+        data_region: { type: string, description: "Resolved deployment region token" }
+        baa_covered: { type: boolean }
+        require_baa: { type: boolean }
+        zdr_verified: { type: boolean }
+        require_zdr: { type: boolean }
+        model_name: { type: string }
+        target_url: { type: string }
+        has_cookie_header: { type: boolean, description: "DEC-004: any Cookie header on the upstream target" }
+        domicile_jurisdiction: { type: string }
+        restricted_jurisdictions: { type: array, items: { type: string } }
+        license_class: { type: string }
+        allowed_license_classes: { type: array, items: { type: string } }
+        environment: { type: string }
+
+    GovernanceFenceDecisionResource:
+      type: object
+      required: [allowed, http_status]
+      properties:
+        allowed: { type: boolean }
+        code: { type: string, description: "Canonical denial code when denied (residency_header_exceeds_policy, residency_or_compliance_unsatisfied, model_license_denied, dec004_consumer_endpoint_prohibited)" }
+        http_status: { type: integer }
+        clause: { type: string, description: "Exact governing clause (DEC-004, BR-069-01, BR-069-03, BR-073-02)" }
+        reason: { type: string }
+        resolved_data_region: { type: string }
+        inject_store_false: { type: boolean }
+
+    ComplianceAttestationRequest:
+      type: object
+      properties:
+        org_id: { type: string }
+        baa_covered: { type: boolean }
+        upstream_zdr_verified: { type: boolean }
+
+    ComplianceAttestationResource:
+      type: object
+      required: [connection_id, baa_covered, upstream_zdr_verified, version]
+      properties:
+        connection_id: { type: string }
+        baa_covered: { type: boolean }
+        upstream_zdr_verified: { type: boolean }
+        version: { type: integer, format: int64 }
 
     AuditEventResource:
       type: object
@@ -7705,7 +7781,7 @@ paths:
         - name: state
           in: query
           required: false
-          schema: { type: string, enum: [PENDING_SECOND_APPROVER, APPROVED_APPLIED, REJECTED, EXPIRED, CANCELLED] }
+          schema: { type: string, enum: [PENDING_SECOND_APPROVER, APPROVED_APPLIED, REJECTED, EXPIRED, EXPIRED_STALE_DIFF, CANCELLED] }
         - $ref: "#/components/parameters/LimitParam"
       responses:
         "200":
@@ -7731,10 +7807,11 @@ paths:
               type: object
               required: [action_type, target_type, target_id]
               properties:
-                action_type: { type: string, enum: [EXTENSION_ACTIVATE_EXTERNAL, VAULT_ROTATE_ROOT_KEY, VAULT_DESTROY_ROOT_KEY, KILL_SWITCH_CLEAR] }
+                action_type: { type: string, enum: [EXTENSION_ACTIVATE_EXTERNAL, VAULT_ROTATE_ROOT_KEY, VAULT_DESTROY_ROOT_KEY, KILL_SWITCH_CLEAR, VAULT_KEK_RETIRE, VAULT_KEK_REWRAP] }
                 target_type: { type: string }
                 target_id: { type: string }
                 payload: { type: object }
+                base_etag: { type: string, maxLength: 128, description: "Optional target ETag bound at proposal; drift at approval expires the request EXPIRED_STALE_DIFF (409 target_etag_conflict)" }
       responses:
         "202":
           description: Queued pending second administrator approval
@@ -7771,6 +7848,7 @@ paths:
               properties:
                 decision: { type: string, enum: [APPROVE, REJECT] }
                 reason: { type: string }
+                current_base_etag: { type: string, maxLength: 128, description: "Approver-observed current target ETag; must equal the bound base_etag on APPROVE" }
       responses:
         "200":
           description: Change request decided and executed atomically on approval
@@ -7785,7 +7863,165 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
         "409":
+          description: Version conflict, invalid state transition, payload_digest_mismatch, or target_etag_conflict
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/change-requests/{requestId}:
+    get:
+      tags: [SecurityCenter]
+      operationId: getAdminChangeRequest
+      summary: Load one Four-Eyes change request within caller scope (non-disclosing 404 cross-tenant)
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Change request
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminChangeRequestResource" }
+        "404":
+          description: Change request not found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/change-requests/{requestId}/diff-preview:
+    post:
+      tags: [SecurityCenter]
+      operationId: diffPreviewAdminChangeRequest
+      summary: JCS what-if diff of the proposed payload against caller-supplied live target state (BR-068-01)
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [current_state]
+              properties:
+                org_id: { type: string }
+                current_state: { type: object, description: "Live target state JSON the proposed JCS payload is diffed against" }
+      responses:
+        "200":
+          description: Diff rows (added/removed/changed leaf paths)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ChangeRequestDiffPreviewResource" }
+        "400":
+          description: Invalid current_state JSON
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/change-requests/{requestId}/cancel:
+    post:
+      tags: [SecurityCenter]
+      operationId: cancelAdminChangeRequest
+      summary: Proposer cancel of a pending Four-Eyes change request (LC-11)
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/IfMatchHeader"
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                org_id: { type: string }
+                reason: { type: string }
+      responses:
+        "200":
+          description: Change request cancelled
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminChangeRequestResource" }
+        "403":
+          description: Only the proposing principal may cancel
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "409":
           description: Version conflict or invalid state transition
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/governance/status:
+    get:
+      tags: [SecurityCenter]
+      operationId: getGovernanceStatus
+      summary: Four-Eyes governance status for the caller scope (enabled flag, pending queue count, attestation capability)
+      responses:
+        "200":
+          description: Governance status
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GovernanceStatusResource" }
+
+  /admin/v1/governance/fence-evaluate:
+    post:
+      tags: [SecurityCenter]
+      operationId: evaluateGovernanceFence
+      summary: Evaluate sovereign residency / HIPAA BAA / upstream ZDR fences and the DEC-004 license gate for one target (fail-closed, exact clause diagnostics)
+      parameters:
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GovernanceFenceEvaluateRequest" }
+      responses:
+        "200":
+          description: Fence decision (allowed flag carries the verdict; code/http_status carry canonical denial when denied)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GovernanceFenceDecisionResource" }
+
+  /admin/v1/connections/{connectionId}/compliance-attestation:
+    post:
+      tags: [SecurityCenter]
+      operationId: attestConnectionCompliance
+      summary: Record HIPAA BAA / upstream ZDR attestation on a provider connection (ORG_OWNER/SECURITY_REVIEWER/OPERATOR only, BR-069-03)
+      parameters:
+        - name: connectionId
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ComplianceAttestationRequest" }
+      responses:
+        "200":
+          description: Updated attestation posture
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ComplianceAttestationResource" }
+        "403":
+          description: Attestation role required (ORG_OWNER/SECURITY_REVIEWER/OPERATOR)
           content:
             application/json:
               schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }

@@ -478,6 +478,14 @@
               "null"
             ]
           },
+          "base_etag": {
+            "description": "Target ETag bound at proposal (BR-068-02); approval requires the identical current ETag or the request expires EXPIRED_STALE_DIFF",
+            "maxLength": 128,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "created_at_ms": {
             "format": "int64",
             "type": "integer"
@@ -524,6 +532,7 @@
               "APPROVED_APPLIED",
               "REJECTED",
               "EXPIRED",
+              "EXPIRED_STALE_DIFF",
               "CANCELLED"
             ],
             "type": "string"
@@ -1630,6 +1639,101 @@
           "prompt_caching",
           "embeddings",
           "rerank"
+        ],
+        "type": "object"
+      },
+      "ChangeRequestDiffPreviewResource": {
+        "properties": {
+          "base_etag": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "payload_sha256": {
+            "pattern": "^[a-f0-9]{64}$",
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/ChangeRequestDiffRow"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "request_id",
+          "payload_sha256",
+          "rows"
+        ],
+        "type": "object"
+      },
+      "ChangeRequestDiffRow": {
+        "properties": {
+          "after": {
+            "description": "Compact JSON rendering of the proposed value (absent when removed)",
+            "type": "string"
+          },
+          "before": {
+            "description": "Compact JSON rendering of the live value (absent when added)",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "added",
+              "removed",
+              "changed"
+            ],
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "ComplianceAttestationRequest": {
+        "properties": {
+          "baa_covered": {
+            "type": "boolean"
+          },
+          "org_id": {
+            "type": "string"
+          },
+          "upstream_zdr_verified": {
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "ComplianceAttestationResource": {
+        "properties": {
+          "baa_covered": {
+            "type": "boolean"
+          },
+          "connection_id": {
+            "type": "string"
+          },
+          "upstream_zdr_verified": {
+            "type": "boolean"
+          },
+          "version": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "connection_id",
+          "baa_covered",
+          "upstream_zdr_verified",
+          "version"
         ],
         "type": "object"
       },
@@ -2850,6 +2954,127 @@
         },
         "required": [
           "status"
+        ],
+        "type": "object"
+      },
+      "GovernanceFenceDecisionResource": {
+        "properties": {
+          "allowed": {
+            "type": "boolean"
+          },
+          "clause": {
+            "description": "Exact governing clause (DEC-004, BR-069-01, BR-069-03, BR-073-02)",
+            "type": "string"
+          },
+          "code": {
+            "description": "Canonical denial code when denied (residency_header_exceeds_policy, residency_or_compliance_unsatisfied, model_license_denied, dec004_consumer_endpoint_prohibited)",
+            "type": "string"
+          },
+          "http_status": {
+            "type": "integer"
+          },
+          "inject_store_false": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "resolved_data_region": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "allowed",
+          "http_status"
+        ],
+        "type": "object"
+      },
+      "GovernanceFenceEvaluateRequest": {
+        "properties": {
+          "allowed_license_classes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "baa_covered": {
+            "type": "boolean"
+          },
+          "data_region": {
+            "description": "Resolved deployment region token",
+            "type": "string"
+          },
+          "domicile_jurisdiction": {
+            "type": "string"
+          },
+          "environment": {
+            "type": "string"
+          },
+          "has_cookie_header": {
+            "description": "DEC-004: any Cookie header on the upstream target",
+            "type": "boolean"
+          },
+          "license_class": {
+            "type": "string"
+          },
+          "model_name": {
+            "type": "string"
+          },
+          "org_id": {
+            "type": "string"
+          },
+          "requested_data_region": {
+            "description": "X-Tanpopo-Data-Region value (monotonic header)",
+            "type": "string"
+          },
+          "require_baa": {
+            "type": "boolean"
+          },
+          "require_zdr": {
+            "type": "boolean"
+          },
+          "restricted_jurisdictions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "target_url": {
+            "type": "string"
+          },
+          "zdr_verified": {
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "GovernanceStatusResource": {
+        "properties": {
+          "can_attest": {
+            "description": "True when the caller holds ORG_OWNER/SECURITY_REVIEWER (or instance OPERATOR) attestation capability (BR-069-03)",
+            "type": "boolean"
+          },
+          "four_eyes_enabled": {
+            "type": "boolean"
+          },
+          "org_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pending_count": {
+            "type": "integer"
+          },
+          "principal_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "four_eyes_enabled",
+          "pending_count",
+          "can_attest",
+          "principal_id"
         ],
         "type": "object"
       },
@@ -9340,6 +9565,7 @@
                 "APPROVED_APPLIED",
                 "REJECTED",
                 "EXPIRED",
+                "EXPIRED_STALE_DIFF",
                 "CANCELLED"
               ],
               "type": "string"
@@ -9394,8 +9620,15 @@
                       "EXTENSION_ACTIVATE_EXTERNAL",
                       "VAULT_ROTATE_ROOT_KEY",
                       "VAULT_DESTROY_ROOT_KEY",
-                      "KILL_SWITCH_CLEAR"
+                      "KILL_SWITCH_CLEAR",
+                      "VAULT_KEK_RETIRE",
+                      "VAULT_KEK_REWRAP"
                     ],
+                    "type": "string"
+                  },
+                  "base_etag": {
+                    "description": "Optional target ETag bound at proposal; drift at approval expires the request EXPIRED_STALE_DIFF (409 target_etag_conflict)",
+                    "maxLength": 128,
                     "type": "string"
                   },
                   "payload": {
@@ -9452,6 +9685,132 @@
         ]
       }
     },
+    "/admin/v1/change-requests/{requestId}": {
+      "get": {
+        "operationId": "getAdminChangeRequest",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "requestId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminChangeRequestResource"
+                }
+              }
+            },
+            "description": "Change request",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "Change request not found"
+          }
+        },
+        "summary": "Load one Four-Eyes change request within caller scope (non-disclosing 404 cross-tenant)",
+        "tags": [
+          "SecurityCenter"
+        ]
+      }
+    },
+    "/admin/v1/change-requests/{requestId}/cancel": {
+      "post": {
+        "operationId": "cancelAdminChangeRequest",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "requestId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IfMatchHeader"
+          },
+          {
+            "$ref": "#/components/parameters/CsrfTokenHeader"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "org_id": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminChangeRequestResource"
+                }
+              }
+            },
+            "description": "Change request cancelled",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "Only the proposing principal may cancel"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "Version conflict or invalid state transition"
+          }
+        },
+        "summary": "Proposer cancel of a pending Four-Eyes change request (LC-11)",
+        "tags": [
+          "SecurityCenter"
+        ]
+      }
+    },
     "/admin/v1/change-requests/{requestId}/decide": {
       "post": {
         "operationId": "decideAdminChangeRequest",
@@ -9476,6 +9835,11 @@
             "application/json": {
               "schema": {
                 "properties": {
+                  "current_base_etag": {
+                    "description": "Approver-observed current target ETag; must equal the bound base_etag on APPROVE",
+                    "maxLength": 128,
+                    "type": "string"
+                  },
                   "decision": {
                     "enum": [
                       "APPROVE",
@@ -9530,10 +9894,76 @@
                 }
               }
             },
-            "description": "Version conflict or invalid state transition"
+            "description": "Version conflict, invalid state transition, payload_digest_mismatch, or target_etag_conflict"
           }
         },
         "summary": "Second-administrator approve or reject decision for a pending Four-Eyes change request",
+        "tags": [
+          "SecurityCenter"
+        ]
+      }
+    },
+    "/admin/v1/change-requests/{requestId}/diff-preview": {
+      "post": {
+        "operationId": "diffPreviewAdminChangeRequest",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "requestId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/CsrfTokenHeader"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "current_state": {
+                    "description": "Live target state JSON the proposed JCS payload is diffed against",
+                    "type": "object"
+                  },
+                  "org_id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "current_state"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeRequestDiffPreviewResource"
+                }
+              }
+            },
+            "description": "Diff rows (added/removed/changed leaf paths)"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid current_state JSON"
+          }
+        },
+        "summary": "JCS what-if diff of the proposed payload against caller-supplied live target state (BR-068-01)",
         "tags": [
           "SecurityCenter"
         ]
@@ -9815,6 +10245,65 @@
         "summary": "Rotate secret slot bindings, update endpoint, or disable connection (permitted from DEGRADED per SM-02) (SCR-04)",
         "tags": [
           "SecretsAndConnections"
+        ]
+      }
+    },
+    "/admin/v1/connections/{connectionId}/compliance-attestation": {
+      "post": {
+        "operationId": "attestConnectionCompliance",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connectionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/CsrfTokenHeader"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ComplianceAttestationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComplianceAttestationResource"
+                }
+              }
+            },
+            "description": "Updated attestation posture",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "Attestation role required (ORG_OWNER/SECURITY_REVIEWER/OPERATOR)"
+          }
+        },
+        "summary": "Record HIPAA BAA / upstream ZDR attestation on a provider connection (ORG_OWNER/SECURITY_REVIEWER/OPERATOR only, BR-069-03)",
+        "tags": [
+          "SecurityCenter"
         ]
       }
     },
@@ -12358,6 +12847,63 @@
         "summary": "Evaluate conditional multi-tier pricing for a deployment (TP-IMP-0071, FEAT-040)",
         "tags": [
           "TracesAndFinOps"
+        ]
+      }
+    },
+    "/admin/v1/governance/fence-evaluate": {
+      "post": {
+        "operationId": "evaluateGovernanceFence",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CsrfTokenHeader"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GovernanceFenceEvaluateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GovernanceFenceDecisionResource"
+                }
+              }
+            },
+            "description": "Fence decision (allowed flag carries the verdict; code/http_status carry canonical denial when denied)"
+          }
+        },
+        "summary": "Evaluate sovereign residency / HIPAA BAA / upstream ZDR fences and the DEC-004 license gate for one target (fail-closed, exact clause diagnostics)",
+        "tags": [
+          "SecurityCenter"
+        ]
+      }
+    },
+    "/admin/v1/governance/status": {
+      "get": {
+        "operationId": "getGovernanceStatus",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GovernanceStatusResource"
+                }
+              }
+            },
+            "description": "Governance status"
+          }
+        },
+        "summary": "Four-Eyes governance status for the caller scope (enabled flag, pending queue count, attestation capability)",
+        "tags": [
+          "SecurityCenter"
         ]
       }
     },
