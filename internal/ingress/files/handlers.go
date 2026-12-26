@@ -132,6 +132,10 @@ func (h *Handler) Upload(w http.ResponseWriter, r *http.Request) {
 			filename = part.FileName()
 			// Claim idempotency from metadata known so far, then stream
 			// the part immediately (NextPart would discard it unread).
+			// Idempotency digest covers filename+purpose+pinned only:
+			// the streaming upload cannot hash content before Begin,
+			// so a replay with identical fields returns the original
+			// record even if the bytes differ (recorded residual).
 			digest := idempotency.ComputePayloadSHA256(r.Method, "/v1/files", []byte(filename+"\x00"+purpose+"\x00"+pinned))
 			var handled bool
 			claim, handled = h.beginIdempotency(w, r, reqID, scope, "/v1/files", digest)
@@ -192,13 +196,23 @@ func (h *Handler) Upload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !staging.Purpose(purpose).Valid() {
-		_ = sess.Abort(r.Context())
+		if recID != "" {
+			// Upload already Finished: Abort cannot unwind sealed
+			// segments, so fence the strand via quarantine-by-ID.
+			_ = h.Store.Quarantine(r.Context(), scope.stagingScope(), recID)
+		} else {
+			_ = sess.Abort(r.Context())
+		}
 		abortClaim()
 		writeError(w, reqID, http.StatusBadRequest, "invalid_request_error", "invalid_request_error", "Unsupported purpose.", false)
 		return
 	}
 	// Reconcile metadata that arrived after the file part.
 	if uerr := h.Store.UpdateUploadMeta(r.Context(), scope.stagingScope(), recID, staging.Purpose(purpose), pinned); uerr != nil {
+		// The upload already Finished (segments sealed, quota held):
+		// quarantine by ID so the strand is fenced from use and
+		// visible to the cleaner instead of silently orphaned.
+		_ = h.Store.Quarantine(r.Context(), scope.stagingScope(), recID)
 		abortClaim()
 		h.failStore(w, reqID, uerr)
 		return
@@ -219,7 +233,15 @@ func (h *Handler) scanAndReady(w http.ResponseWriter, r *http.Request, reqID str
 	}
 	result, viol := h.ScanStaged(r.Context(), scope, rec)
 	if viol != nil {
-		_ = h.Store.Quarantine(r.Context(), scope.stagingScope(), fileID)
+		if qerr := h.Store.Quarantine(r.Context(), scope.stagingScope(), fileID); qerr != nil {
+			// Surface the fence failure: the file stays DLP_SCANNING
+			// (never READY) and the caller sees the store error.
+			if claim != nil {
+				claim.Abort(r.Context())
+			}
+			h.failStore(w, reqID, qerr)
+			return
+		}
 		if claim != nil {
 			claim.Abort(r.Context())
 		}
@@ -249,6 +271,10 @@ func (h *Handler) scanAndReady(w http.ResponseWriter, r *http.Request, reqID str
 // List handles GET /v1/files.
 func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	reqID := requestID(r)
+	if r.Method != http.MethodGet {
+		writeError(w, reqID, http.StatusMethodNotAllowed, "method_not_allowed", "invalid_request_error", "GET required.", false)
+		return
+	}
 	scope, done, ok := h.Auth.Authenticate(w, r, "/v1/files")
 	if !ok {
 		return
@@ -286,6 +312,10 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 // GetFile handles GET /v1/files/{fileId}.
 func (h *Handler) GetFile(w http.ResponseWriter, r *http.Request) {
 	reqID := requestID(r)
+	if r.Method != http.MethodGet {
+		writeError(w, reqID, http.StatusMethodNotAllowed, "method_not_allowed", "invalid_request_error", "GET required.", false)
+		return
+	}
 	scope, done, ok := h.Auth.Authenticate(w, r, "/v1/files/{fileId}")
 	if !ok {
 		return
@@ -302,6 +332,10 @@ func (h *Handler) GetFile(w http.ResponseWriter, r *http.Request) {
 // Content handles GET /v1/files/{fileId}/content.
 func (h *Handler) Content(w http.ResponseWriter, r *http.Request) {
 	reqID := requestID(r)
+	if r.Method != http.MethodGet {
+		writeError(w, reqID, http.StatusMethodNotAllowed, "method_not_allowed", "invalid_request_error", "GET required.", false)
+		return
+	}
 	scope, done, ok := h.Auth.Authenticate(w, r, "/v1/files/{fileId}/content")
 	if !ok {
 		return
@@ -338,6 +372,10 @@ func (h *Handler) Content(w http.ResponseWriter, r *http.Request) {
 // Delete handles DELETE /v1/files/{fileId}: fence, purge upstream, shred.
 func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 	reqID := requestID(r)
+	if r.Method != http.MethodDelete {
+		writeError(w, reqID, http.StatusMethodNotAllowed, "method_not_allowed", "invalid_request_error", "DELETE required.", false)
+		return
+	}
 	scope, done, ok := h.Auth.Authenticate(w, r, "/v1/files/{fileId}")
 	if !ok {
 		return
@@ -390,6 +428,10 @@ type createUploadRequest struct {
 // CreateUpload handles POST /v1/uploads (resumable session create).
 func (h *Handler) CreateUpload(w http.ResponseWriter, r *http.Request) {
 	reqID := requestID(r)
+	if r.Method != http.MethodPost {
+		writeError(w, reqID, http.StatusMethodNotAllowed, "method_not_allowed", "invalid_request_error", "POST required.", false)
+		return
+	}
 	scope, done, ok := h.Auth.Authenticate(w, r, "/v1/uploads")
 	if !ok {
 		return
@@ -424,7 +466,10 @@ func (h *Handler) CreateUpload(w http.ResponseWriter, r *http.Request) {
 		h.failStore(w, reqID, err)
 		return
 	}
-	_ = sess // session handle is implicit: resumable appends unwrap per call
+	// Release the session fd/DEK/reservation without finishing: the
+	// row stays UPLOADING_STAGED and each append unwraps per call
+	// (CR R6 — discarding the handle leaked all three).
+	_ = sess.Close()
 	writeJSON(w, reqID, http.StatusOK, toResource(rec))
 }
 
@@ -432,6 +477,10 @@ func (h *Handler) CreateUpload(w http.ResponseWriter, r *http.Request) {
 // X-Tanpopo-Chunk-Index and X-Tanpopo-Chunk-Final headers.
 func (h *Handler) AppendChunk(w http.ResponseWriter, r *http.Request) {
 	reqID := requestID(r)
+	if r.Method != http.MethodPut {
+		writeError(w, reqID, http.StatusMethodNotAllowed, "method_not_allowed", "invalid_request_error", "PUT required.", false)
+		return
+	}
 	scope, done, ok := h.Auth.Authenticate(w, r, "/v1/uploads/{fileId}/chunks")
 	if !ok {
 		return
@@ -462,6 +511,10 @@ func (h *Handler) AppendChunk(w http.ResponseWriter, r *http.Request) {
 // final frame (when still UPLOADING_STAGED) then scans to READY.
 func (h *Handler) CompleteUpload(w http.ResponseWriter, r *http.Request) {
 	reqID := requestID(r)
+	if r.Method != http.MethodPost {
+		writeError(w, reqID, http.StatusMethodNotAllowed, "method_not_allowed", "invalid_request_error", "POST required.", false)
+		return
+	}
 	scope, done, ok := h.Auth.Authenticate(w, r, "/v1/uploads/{fileId}/complete")
 	if !ok {
 		return

@@ -66,7 +66,9 @@ func (f AuthenticatorFunc) Authenticate(w http.ResponseWriter, r *http.Request, 
 // rate-card version. Production wiring uses SnapshotPricer.
 type Pricer interface {
 	EstimateItem(ctx context.Context, scope Scope, model string, itemBody []byte) (rateCardVersionID, connectionID string, picos fixedpoint.Uint128Pico, err error)
-	ItemCost(ctx context.Context, scope Scope, rateCardVersionID, model string, usage Usage) (fixedpoint.Uint128Pico, error)
+	// ItemCost prices actual usage; usedFallback reports any dimension
+	// priced at a fallback service tier (Finalize books ESTIMATED).
+	ItemCost(ctx context.Context, scope Scope, rateCardVersionID, model string, usage Usage) (fixedpoint.Uint128Pico, bool, error)
 }
 
 // Usage is per-item metered token counts reported by the worker.
@@ -107,6 +109,7 @@ var (
 	ErrNoDispatcher         = errors.New("batch: no upstream dispatcher wired")
 	ErrNoJobAvailable       = errors.New("batch: no queued job available")
 	ErrConnectionUnresolved = errors.New("batch: pinned connection unresolved")
+	ErrFinalizeConflict     = errors.New("batch: finalize conflict with concurrent settlement")
 )
 
 // Dialect values (batch_jobs.dialect CHECK).
@@ -332,7 +335,22 @@ func (s *Service) readItems(ctx context.Context, scope Scope, fileID string, onI
 	seen := map[string]bool{}
 	var idx int64
 	for {
-		line, rerr := br.ReadBytes('\n')
+		// Bounded line accumulation (SA M2): ReadSlice fragments are
+		// accumulated only up to the 1 MiB line cap, so an oversized
+		// line fails fast without unbounded allocation.
+		var line []byte
+		var rerr error
+		for {
+			frag, ferr := br.ReadSlice('\n')
+			if int64(len(line)+len(frag)) > maxJSONLLineBytes {
+				return 0, fmt.Errorf("%w: JSONL line exceeds 1 MiB cap", ErrInvalidInput)
+			}
+			line = append(line, frag...)
+			rerr = ferr
+			if ferr != bufio.ErrBufferFull {
+				break
+			}
+		}
 		trimmed := strings.TrimRight(string(line), "\r\n")
 		if trimmed != "" {
 			if int64(len(trimmed)) > maxJSONLLineBytes {
@@ -611,6 +629,12 @@ func (s *Service) Create(ctx context.Context, scope Scope, dialect string, req C
 	if pin == "" {
 		pin = req.PinnedConnectionID
 	}
+	if pin != "" && connID != "" && pin != connID {
+		// Reject divergent pins (CR R5): a file/request pin that the
+		// deployment resolution does not confirm would dispatch (and
+		// price) against an unvalidated connection.
+		return nil, ErrConnectionUnresolved
+	}
 	if pin == "" {
 		pin = connID
 	}
@@ -716,8 +740,12 @@ func (s *Service) Create(ctx context.Context, scope Scope, dialect string, req C
 	})
 	if insertErr != nil {
 		// Compensate: nothing was dispatched, so the escrow releases
-		// with verifiable zero-egress proof (RELEASED_ABORTED).
-		_, _ = s.Ledger.ReleaseBudgetEscrow(ctx, scope.OrgID, escrowID, true)
+		// with verifiable zero-egress proof (RELEASED_ABORTED). A
+		// compensation failure joins the insert error instead of
+		// being masked (SA/CR remediation).
+		if _, rerr := s.Ledger.ReleaseBudgetEscrow(ctx, scope.OrgID, escrowID, true); rerr != nil {
+			return nil, errors.Join(insertErr, fmt.Errorf("escrow compensation release: %w", rerr))
+		}
 		return nil, insertErr
 	}
 	return job, nil

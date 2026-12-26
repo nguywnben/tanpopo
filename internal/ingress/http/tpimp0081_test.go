@@ -33,8 +33,8 @@ func (tpimp0081Pricer) EstimateItem(context.Context, batch.Scope, string, []byte
 	return "rcv_test000000000000000001", "conn_batch_01", p, err
 }
 
-func (tpimp0081Pricer) ItemCost(context.Context, batch.Scope, string, string, batch.Usage) (fixedpoint.Uint128Pico, error) {
-	return fixedpoint.FromUint64(1_000_000), nil
+func (tpimp0081Pricer) ItemCost(context.Context, batch.Scope, string, string, batch.Usage) (fixedpoint.Uint128Pico, bool, error) {
+	return fixedpoint.FromUint64(1_000_000), false, nil
 }
 
 func tpimp0081Server(t *testing.T, h *ingressHarness) *httptest.Server {

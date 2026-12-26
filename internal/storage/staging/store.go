@@ -41,6 +41,9 @@ type Config struct {
 	DefaultTTLMs        int64
 	MinFreeBytes        int64
 	FreeSpaceFunc       func(dir string) (freeBytes, totalBytes int64, err error)
+	// ReferenceChecker fences BeginExpiring/SweepExpired while a
+	// non-terminal batch references the file. Nil disables the fence.
+	ReferenceChecker ReferenceChecker
 }
 
 // Store is a LocalQuotaStagingStore (ADR-CAND-25 Mode A): chunks confined
@@ -61,6 +64,7 @@ type Store struct {
 	defaultTTL int64
 	minFree    int64
 	freeSpace  func(dir string) (int64, int64, error)
+	refChecker ReferenceChecker
 
 	mu           sync.Mutex
 	reservations map[string]int64
@@ -103,6 +107,7 @@ func NewStore(cfg Config) (*Store, error) {
 		tenantQP: cfg.PerTenantQuotaBytes, globalQP: cfg.GlobalQuotaBytes,
 		defaultTTL: cfg.DefaultTTLMs, minFree: cfg.MinFreeBytes,
 		freeSpace: cfg.FreeSpaceFunc, reservations: map[string]int64{},
+		refChecker: cfg.ReferenceChecker,
 	}
 	if s.maxFile <= 0 {
 		s.maxFile = MaxFileBytesDefault
@@ -133,6 +138,17 @@ func (s *Store) RootDir() string { return s.rootDir }
 
 // Close releases the root handle.
 func (s *Store) Close() error { return s.root.Close() }
+
+// SetReferenceChecker late-binds the active-batch reference fence
+// (serve wiring order: staging store precedes the batch service).
+func (s *Store) SetReferenceChecker(c ReferenceChecker) { s.refChecker = c }
+
+func (s *Store) hasActiveReferences(ctx context.Context, scope Scope, fileID string) (bool, error) {
+	if s.refChecker == nil {
+		return false, nil
+	}
+	return s.refChecker.HasActiveReferences(ctx, scope, fileID)
+}
 
 func (s *Store) withOrgTx(ctx context.Context, orgID string, fn func(tx *sql.Tx) error) error {
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -284,6 +300,55 @@ func (s *Store) reservationsTotalLocked() int64 {
 		total += v
 	}
 	return total
+}
+
+func (s *Store) reservationsExcludingLocked(fileID string) int64 {
+	var total int64
+	for id, v := range s.reservations {
+		if id != fileID {
+			total += v
+		}
+	}
+	return total
+}
+
+// enforceGrowthQuotaTx rejects a growth increment when persisted
+// ciphertext plus other files' reservations plus the increment would
+// exceed tenant or global quota (SA H1: BeginUpload declared-size
+// checks alone must not be bypassable via unknown-size streaming or
+// resumable appends). additionalCipher estimates the increment's
+// sealed size. Caller holds any per-file lock; the file's own
+// reservation is excluded because its persisted bytes are already in
+// the DB sums.
+func (s *Store) enforceGrowthQuotaTx(ctx context.Context, tx *sql.Tx, scope Scope, fileID string, additionalCipher int64) error {
+	tenantSum, err := s.sumCiphertextTx(ctx, tx, scope, true)
+	if err != nil {
+		return err
+	}
+	globalSum, err := s.sumCiphertextTx(ctx, tx, scope, false)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	others := s.reservationsExcludingLocked(fileID)
+	s.mu.Unlock()
+	if tenantSum+others+additionalCipher > s.tenantQP {
+		return ErrQuotaExceeded
+	}
+	if globalSum+others+additionalCipher > s.globalQP {
+		return ErrQuotaExceeded
+	}
+	return nil
+}
+
+const frameOverheadBytes = frameHeaderBytes + nonceBytes + tagBytes
+
+func frameCipherEstimate(plain int64) int64 {
+	if plain <= 0 {
+		return frameOverheadBytes
+	}
+	frames := (plain + ChunkPlaintextBytes - 1) / ChunkPlaintextBytes
+	return plain + frames*frameOverheadBytes
 }
 
 func (s *Store) checkFreeSpace() error {
@@ -461,13 +526,19 @@ type UploadSession struct {
 	cipherWritten int64
 	frames        int64
 	done          bool
+	finished      bool
 }
 
 // FileID returns the staged file handle for this session.
 func (u *UploadSession) FileID() string { return u.rec.ID }
 
 // Write seals full 64 KiB frames as they fill; the tail is held as the
-// pending partial frame until Finish marks it final.
+// pending partial frame (<64 KiB) until Finish marks it final. Input is
+// consumed in bounded slices so pending never retains the caller's
+// whole buffer. Before sealing each frame the growth quota (tenant +
+// global persisted sums, other reservations, this session's sealed
+// bytes, free-space floor) is re-enforced — declared-size checks at
+// BeginUpload alone are not bypassable via streaming (SA H1).
 func (u *UploadSession) Write(p []byte) (int, error) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
@@ -477,22 +548,48 @@ func (u *UploadSession) Write(p []byte) (int, error) {
 	if u.plainWritten+int64(len(p)) > u.store.maxFile {
 		return 0, ErrFileTooLarge
 	}
-	u.pending = append(u.pending, p...)
-	for len(u.pending) >= ChunkPlaintextBytes {
-		frame := u.pending[:ChunkPlaintextBytes]
+	written := 0
+	for len(p) > 0 {
+		take := ChunkPlaintextBytes - len(u.pending)
+		if take > len(p) {
+			take = len(p)
+		}
+		u.pending = append(u.pending, p[:take]...)
+		p = p[take:]
+		written += take
+		u.plainWritten += int64(take)
+		if len(u.pending) < ChunkPlaintextBytes {
+			continue
+		}
+		if err := u.enforceFrameGrowth(); err != nil {
+			return written, err
+		}
 		aad := chunkAAD(u.scope.OrgID, u.scope.ProjectID, u.rec.ID, u.frames, false)
-		sealed := sealFrame(u.gcm, aad, frame)
+		sealed := sealFrame(u.gcm, aad, u.pending)
 		if _, err := u.wf.Write(sealed); err != nil {
-			return 0, err
+			return written, err
 		}
 		u.cipherWritten += int64(len(sealed))
 		u.frames++
-		rest := append([]byte(nil), u.pending[ChunkPlaintextBytes:]...)
-		clear(u.pending[:ChunkPlaintextBytes])
-		u.pending = rest
+		clear(u.pending)
+		u.pending = u.pending[:0]
 	}
-	u.plainWritten += int64(len(p))
-	return len(p), nil
+	return written, nil
+}
+
+// enforceFrameGrowth re-checks quota + free space before one more
+// frame is sealed (cipherWritten excludes the frame about to seal).
+func (u *UploadSession) enforceFrameGrowth() error {
+	s := u.store
+	if err := s.checkFreeSpace(); err != nil {
+		return err
+	}
+	var qerr error
+	_ = s.withOrgTx(context.Background(), u.scope.OrgID, func(tx *sql.Tx) error {
+		qerr = s.enforceGrowthQuotaTx(context.Background(), tx, u.scope, u.rec.ID, u.cipherWritten+frameCipherEstimate(ChunkPlaintextBytes))
+		return qerr
+	})
+	return qerr
 }
 
 // Finish seals the pending tail as the final frame (an empty final frame
@@ -506,6 +603,9 @@ func (u *UploadSession) Finish(ctx context.Context) error {
 	}
 	u.done = true
 	defer clear(u.dek)
+	// Release the BeginUpload reservation on every exit (success,
+	// write error, tx error) so failed uploads cannot leak quota.
+	defer u.store.releaseReservation(u.rec.ID)
 	aad := chunkAAD(u.scope.OrgID, u.scope.ProjectID, u.rec.ID, u.frames, true)
 	sealed := sealFrame(u.gcm, aad, u.pending)
 	if _, err := u.wf.Write(sealed); err != nil {
@@ -533,13 +633,40 @@ func (u *UploadSession) Finish(ctx context.Context) error {
 		}
 		return nil
 	})
-	u.store.releaseReservation(u.rec.ID)
+	if err == nil {
+		u.finished = true
+	}
 	return err
 }
 
 // Abort quarantines the upload: chunks are unlinked and the wrapped DEK
-// zeroized so no plaintext is ever recoverable.
+// zeroized so no plaintext is ever recoverable. After Finish (session
+// done, file DLP_SCANNING) Abort still quarantines by ID so deferred
+// cleanups on late handler errors cannot strand a scannable file.
 func (u *UploadSession) Abort(ctx context.Context) error {
+	u.mu.Lock()
+	if u.done && !u.finished {
+		u.mu.Unlock()
+		return nil
+	}
+	alreadyDone := u.done
+	u.done = true
+	u.mu.Unlock()
+	defer clear(u.dek)
+	if alreadyDone {
+		// Finished session: fd already closed by Finish.
+		return u.store.quarantineLocked(ctx, u.scope, u.rec.ID)
+	}
+	_ = u.wf.Close()
+	return u.store.quarantineLocked(ctx, u.scope, u.rec.ID)
+}
+
+// Close releases the session's in-memory FileDEK, chunk fd, and quota
+// reservation WITHOUT changing the row state. Used by resumable-upload
+// creation (each append unwraps per call, so no session state needs to
+// persist) — without it every POST /v1/uploads would leak its
+// reservation until process restart (CR R6).
+func (u *UploadSession) Close() error {
 	u.mu.Lock()
 	if u.done {
 		u.mu.Unlock()
@@ -547,9 +674,10 @@ func (u *UploadSession) Abort(ctx context.Context) error {
 	}
 	u.done = true
 	u.mu.Unlock()
-	defer clear(u.dek)
-	_ = u.wf.Close()
-	return u.store.quarantineLocked(ctx, u.scope, u.rec.ID)
+	clear(u.dek)
+	err := u.wf.Close()
+	u.store.releaseReservation(u.rec.ID)
+	return err
 }
 
 func (s *Store) quarantineLocked(ctx context.Context, scope Scope, fileID string) error {
@@ -603,9 +731,23 @@ func (s *Store) AppendSegment(ctx context.Context, scope Scope, fileID string, e
 	if len(segment) > 4<<20 {
 		return nil, fmt.Errorf("%w: segment exceeds 4 MiB cap", ErrInvalidInput)
 	}
+	if err := s.checkFreeSpace(); err != nil {
+		return nil, err
+	}
 	mu := s.fileLock(fileID)
 	mu.Lock()
 	defer mu.Unlock()
+	relPre := relChunkPath(scope.OrgID, scope.ProjectID, fileID)
+	preF, perr := s.root.Open(relPre)
+	if perr != nil {
+		return nil, perr
+	}
+	preStat, serr := preF.Stat()
+	_ = preF.Close()
+	if serr != nil {
+		return nil, serr
+	}
+	origSizePre := preStat.Size()
 	var out *FileRecord
 	err := s.withOrgTx(ctx, scope.OrgID, func(tx *sql.Tx) error {
 		row, lerr := s.loadRowTx(ctx, tx, scope, fileID)
@@ -620,6 +762,9 @@ func (s *Store) AppendSegment(ctx context.Context, scope Scope, fileID string, e
 		}
 		if row.rec.PlaintextSizeBytes+int64(len(segment)) > s.maxFile {
 			return ErrFileTooLarge
+		}
+		if gerr := s.enforceGrowthQuotaTx(ctx, tx, scope, fileID, frameCipherEstimate(int64(len(segment)))); gerr != nil {
+			return gerr
 		}
 		dek, derr := s.wrapper.UnwrapFileDEK(ctx, scope.OrgID, scope.ProjectID, fileID, row.wrapped)
 		if derr != nil {
@@ -703,6 +848,13 @@ func (s *Store) AppendSegment(ctx context.Context, scope Scope, fileID string, e
 		return nil
 	})
 	if err != nil {
+		// Commit-time failure after the closure returned nil: DB
+		// rolled back but frames may be on disk. Truncate back so
+		// DB chunk_count and on-disk frames stay convergent.
+		if wf, terr := s.root.OpenFile(relPre, os.O_WRONLY, 0o600); terr == nil {
+			_ = wf.Truncate(origSizePre)
+			_ = wf.Close()
+		}
 		return nil, err
 	}
 	if final {
@@ -782,25 +934,28 @@ func (s *Store) List(ctx context.Context, scope Scope, cursor string, limit int)
 	return out, next, hasMore, nil
 }
 
-func (s *Store) openRowFile(ctx context.Context, scope Scope, fileID string) (*fileRow, *os.File, cipher.AEAD, error) {
-	row, err := s.loadRow(ctx, scope, fileID)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	dek, derr := s.wrapper.UnwrapFileDEK(ctx, scope.OrgID, scope.ProjectID, fileID, row.wrapped)
+// openRowFileFor unwraps the FileDEK and opens the chunk file for an
+// already-loaded row, under the per-file lock so a concurrent shred
+// cannot unlink between load and open (the open fd stays valid after
+// unlink on POSIX; the row-state check by the caller fences new refs).
+func (s *Store) openRowFileFor(ctx context.Context, scope Scope, row *fileRow) (*os.File, cipher.AEAD, error) {
+	dek, derr := s.wrapper.UnwrapFileDEK(ctx, scope.OrgID, scope.ProjectID, row.rec.ID, row.wrapped)
 	if derr != nil {
-		return row, nil, nil, derr
+		return nil, nil, derr
 	}
 	gcm, gerr := newGCM(dek)
 	clear(dek)
 	if gerr != nil {
-		return row, nil, nil, gerr
+		return nil, nil, gerr
 	}
-	f, ferr := s.root.Open(relChunkPath(scope.OrgID, scope.ProjectID, fileID))
+	mu := s.fileLock(row.rec.ID)
+	mu.Lock()
+	defer mu.Unlock()
+	f, ferr := s.root.Open(relChunkPath(scope.OrgID, scope.ProjectID, row.rec.ID))
 	if ferr != nil {
-		return row, nil, nil, fmt.Errorf("staging: open chunk file: %w", ferr)
+		return nil, nil, fmt.Errorf("staging: open chunk file: %w", ferr)
 	}
-	return row, f, gcm, nil
+	return f, gcm, nil
 }
 
 // OpenPlaintext streams decrypted plaintext for a READY file. Quarantined
@@ -822,7 +977,7 @@ func (s *Store) OpenPlaintext(ctx context.Context, scope Scope, fileID string) (
 	default:
 		return nil, &rec, ErrInvalidState
 	}
-	_, f, gcm, err := s.openRowFile(ctx, scope, fileID)
+	f, gcm, err := s.openRowFileFor(ctx, scope, row)
 	if err != nil {
 		return nil, &rec, err
 	}
@@ -841,18 +996,15 @@ func (s *Store) OpenPlaintextAt(ctx context.Context, scope Scope, fileID string)
 	if err := validateScope(scope); err != nil {
 		return nil, 0, nil, err
 	}
-	row, f, gcm, err := s.openRowFile(ctx, scope, fileID)
-	if err != nil {
-		if row != nil {
-			rec := row.rec
-			if rec.State == StateQuarantinedDLP {
-				return nil, 0, &rec, ErrQuarantinedUnusable
-			}
-			return nil, 0, &rec, ErrInvalidState
-		}
-		return nil, 0, nil, err
+	row, lerr := s.loadRow(ctx, scope, fileID)
+	if lerr != nil {
+		return nil, 0, nil, lerr
 	}
 	rec := row.rec
+	f, gcm, err := s.openRowFileFor(ctx, scope, row)
+	if err != nil {
+		return nil, 0, &rec, err
+	}
 	if rec.State != StateReady {
 		_ = f.Close()
 		if rec.State == StateQuarantinedDLP {
@@ -871,7 +1023,14 @@ func (s *Store) OpenPlaintextAt(ctx context.Context, scope Scope, fileID string)
 
 type readerAtCloser struct{ *decryptReaderAt }
 
-func (r *readerAtCloser) Close() error { return r.f.Close() }
+func (r *readerAtCloser) Close() error {
+	r.mu.Lock()
+	clear(r.cache)
+	r.cache = nil
+	r.cacheIdx = -1
+	r.mu.Unlock()
+	return r.f.Close()
+}
 
 // MarkReady transitions DLP_SCANNING -> READY with the scan verdict
 // material (detected MIME + plaintext SHA-256 hex).
@@ -919,10 +1078,17 @@ func (s *Store) BeginExpiring(ctx context.Context, scope Scope, fileID string) (
 	if err := validateScope(scope); err != nil {
 		return nil, err
 	}
+	// Reference fence (CR R8): never fence a file a non-terminal
+	// batch still references — Finalize re-reads the staged input.
+	if active, rerr := s.hasActiveReferences(ctx, scope, fileID); rerr != nil {
+		return nil, rerr
+	} else if active {
+		return nil, ErrFileReferenced
+	}
 	var out *FileRecord
 	err := s.withOrgTx(ctx, scope.OrgID, func(tx *sql.Tx) error {
-		q := port.Rebind(s.dialect, `UPDATE tenant_staged_files SET state = ?, updated_at_ms = ? WHERE org_id = ? AND project_id = ? AND id = ? AND state IN (?, ?, ?)`)
-		res, uerr := tx.ExecContext(ctx, q, string(StateExpiring), s.now(), scope.OrgID, scope.ProjectID, fileID, string(StateReady), string(StateUploadingStaged), string(StateDLPScanning))
+		q := port.Rebind(s.dialect, `UPDATE tenant_staged_files SET state = ?, updated_at_ms = ? WHERE org_id = ? AND project_id = ? AND id = ? AND state IN (?, ?, ?, ?)`)
+		res, uerr := tx.ExecContext(ctx, q, string(StateExpiring), s.now(), scope.OrgID, scope.ProjectID, fileID, string(StateReady), string(StateUploadingStaged), string(StateDLPScanning), string(StateQuarantinedDLP))
 		if uerr != nil {
 			return uerr
 		}
@@ -1065,8 +1231,8 @@ func (s *Store) SweepExpired(ctx context.Context, nowMs int64, limit int, purger
 			return 0, err
 		}
 	}
-	q := port.Rebind(s.dialect, `SELECT org_id, project_id, id, upstream_provider_refs FROM tenant_staged_files WHERE expires_at_ms <= ? AND state IN (?, ?, ?) ORDER BY expires_at_ms ASC, id ASC LIMIT ?`)
-	rows, qerr := tx.QueryContext(ctx, q, nowMs, string(StateUploadingStaged), string(StateDLPScanning), string(StateReady), limit)
+	q := port.Rebind(s.dialect, `SELECT org_id, project_id, id, upstream_provider_refs FROM tenant_staged_files WHERE expires_at_ms <= ? AND state IN (?, ?, ?, ?) ORDER BY expires_at_ms ASC, id ASC LIMIT ?`)
+	rows, qerr := tx.QueryContext(ctx, q, nowMs, string(StateUploadingStaged), string(StateDLPScanning), string(StateReady), string(StateExpiring), limit)
 	if qerr != nil {
 		return 0, qerr
 	}
@@ -1088,6 +1254,11 @@ func (s *Store) SweepExpired(ctx context.Context, nowMs int64, limit int, purger
 
 	shredded := 0
 	for _, c := range cands {
+		// Fence: referenced files stay live for the next sweep; the
+		// batch settles first, then a later sweep shreds (CR R8).
+		if active, rerr := s.hasActiveReferences(ctx, c.scope, c.id); rerr != nil || active {
+			continue
+		}
 		rec, berr := s.BeginExpiring(ctx, c.scope, c.id)
 		if berr != nil {
 			continue
@@ -1166,18 +1337,15 @@ func (s *Store) OpenScanHandle(ctx context.Context, scope Scope, fileID string) 
 	if err := validateScope(scope); err != nil {
 		return nil, nil, err
 	}
-	row, f, gcm, err := s.openRowFile(ctx, scope, fileID)
-	if err != nil {
-		if row != nil {
-			rec := row.rec
-			if rec.State == StateQuarantinedDLP {
-				return nil, &rec, ErrQuarantinedUnusable
-			}
-			return nil, &rec, ErrInvalidState
-		}
-		return nil, nil, err
+	row, lerr := s.loadRow(ctx, scope, fileID)
+	if lerr != nil {
+		return nil, nil, lerr
 	}
 	rec := row.rec
+	f, gcm, err := s.openRowFileFor(ctx, scope, row)
+	if err != nil {
+		return nil, &rec, err
+	}
 	if rec.State != StateReady && rec.State != StateDLPScanning {
 		_ = f.Close()
 		if rec.State == StateQuarantinedDLP {

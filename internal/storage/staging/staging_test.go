@@ -352,3 +352,211 @@ func TestSweepExpiredShredsAndPurges(t *testing.T) {
 		t.Fatalf("id %q missing fil_ prefix", rec.ID)
 	}
 }
+
+// SA C1 / CR C1 regression: ReaderAt must be idempotent — repeated and
+// backward reads return identical bytes (the served cache is never
+// zeroized under the reader).
+func TestReaderAtIdempotentDoubleRead(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	data := bytes.Repeat([]byte("0123456789abcdef"), 200) // 3200 B
+	rec := f.uploadReady(t, data)
+	ra, size, _, err := f.store.OpenPlaintextAt(ctx, f.scope(), rec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ra.Close() }()
+	if size != int64(len(data)) {
+		t.Fatalf("size = %d, want %d", size, len(data))
+	}
+	readAt := func(off int64, n int) []byte {
+		buf := make([]byte, n)
+		m, rerr := ra.ReadAt(buf, off)
+		if rerr != nil && rerr != io.EOF {
+			t.Fatal(rerr)
+		}
+		return buf[:m]
+	}
+	first := readAt(0, 512)
+	second := readAt(0, 512)
+	if !bytes.Equal(first, second) || !bytes.Equal(first, data[:512]) {
+		t.Fatalf("double read at 0 differs")
+	}
+	tail := readAt(3000, 200)
+	back := readAt(0, 512)
+	if !bytes.Equal(tail, data[3000:3200]) || !bytes.Equal(back, data[:512]) {
+		t.Fatalf("backward re-read corrupted")
+	}
+}
+
+// SA H1 regression: unknown-size resumable growth is quota-checked
+// pre-write; a rejected segment leaves offsets untouched.
+func TestGrowthQuotaAppendRejectedPreWrite(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		t.Fatal(err)
+	}
+	small, err := staging.NewStore(staging.Config{
+		DB: f.db.RawDB(), Dialect: port.DialectSQLite,
+		RootDir:             filepath.Join(t.TempDir(), "small2"),
+		Wrapper:             &fakeWrapper{db: f.db.RawDB(), key: key},
+		NowMs:               func() int64 { return f.nowMs },
+		PerTenantQuotaBytes: 4096, GlobalQuotaBytes: 1 << 30,
+		FreeSpaceFunc: func(string) (int64, int64, error) { return 1 << 30, 1 << 31, nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, rec, err := small.BeginUpload(ctx, f.scope(), staging.UploadMeta{
+		Filename: "g.jsonl", Purpose: staging.PurposeBatch, DeclaredSize: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := small.AppendSegment(ctx, f.scope(), rec.ID, 0, bytes.Repeat([]byte("x"), 8192), false); !errors.Is(err, staging.ErrQuotaExceeded) {
+		t.Fatalf("oversize append err = %v, want ErrQuotaExceeded", err)
+	}
+	got, err := small.Get(ctx, f.scope(), rec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ChunkCount != 0 {
+		t.Fatalf("chunk_count after rejected append = %d, want 0", got.ChunkCount)
+	}
+	if _, err := small.AppendSegment(ctx, f.scope(), rec.ID, 0, []byte("small"), false); err != nil {
+		t.Fatalf("fitting append after rejection: %v", err)
+	}
+}
+
+// CR C2 regression: a failed upstream purge leaves the row EXPIRING;
+// the next sweep must retry it (EXPIRING is a sweep candidate).
+func TestSweepPurgeRetryAcrossSweeps(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	rec := f.uploadReady(t, []byte("retry-me"))
+	if err := f.store.RecordUpstreamRefs(ctx, f.scope(), rec.ID, []string{"file-up-9"}); err != nil {
+		t.Fatal(err)
+	}
+	f.nowMs += 8 * 24 * 60 * 60 * 1000
+	failPurger := staging.PurgerFunc(func(context.Context, string, string, string, []string) error {
+		return errors.New("upstream unavailable")
+	})
+	n, err := f.store.SweepExpired(ctx, f.nowMs, 10, failPurger)
+	if err != nil || n != 0 {
+		t.Fatalf("failing sweep n=%d err=%v, want 0/nil", n, err)
+	}
+	got, _ := f.store.Get(ctx, f.scope(), rec.ID)
+	if got.State != staging.StateExpiring {
+		t.Fatalf("state after failed purge = %s, want EXPIRING", got.State)
+	}
+	okPurger := staging.PurgerFunc(func(context.Context, string, string, string, []string) error { return nil })
+	n, err = f.store.SweepExpired(ctx, f.nowMs, 10, okPurger)
+	if err != nil || n != 1 {
+		t.Fatalf("retry sweep n=%d err=%v, want 1/nil", n, err)
+	}
+	got, _ = f.store.Get(ctx, f.scope(), rec.ID)
+	if got.State != staging.StateShreddedDeleted {
+		t.Fatalf("state after retry = %s, want SHREDDED_DELETED", got.State)
+	}
+}
+
+// CR R6 regression: UploadSession.Close releases the quota
+// reservation (CreateUpload discards its session per call).
+func TestSessionCloseReleasesReservation(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		t.Fatal(err)
+	}
+	small, err := staging.NewStore(staging.Config{
+		DB: f.db.RawDB(), Dialect: port.DialectSQLite,
+		RootDir:             filepath.Join(t.TempDir(), "small3"),
+		Wrapper:             &fakeWrapper{db: f.db.RawDB(), key: key},
+		NowMs:               func() int64 { return f.nowMs },
+		PerTenantQuotaBytes: 4096, GlobalQuotaBytes: 1 << 30,
+		FreeSpaceFunc: func(string) (int64, int64, error) { return 1 << 30, 1 << 31, nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess, _, err := small.BeginUpload(ctx, f.scope(), staging.UploadMeta{
+		Filename: "a.jsonl", Purpose: staging.PurposeBatch, DeclaredSize: 3000,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sess.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := small.BeginUpload(ctx, f.scope(), staging.UploadMeta{
+		Filename: "b.jsonl", Purpose: staging.PurposeBatch, DeclaredSize: 3000,
+	}); err != nil {
+		t.Fatalf("second BeginUpload after Close: %v (reservation leaked)", err)
+	}
+}
+
+// CR R9: quarantined files are deletable (QUARANTINED_DLP -> EXPIRING).
+func TestQuarantinedFileDeletable(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	sess, rec, err := f.store.BeginUpload(ctx, f.scope(), staging.UploadMeta{
+		Filename: "q.jsonl", Purpose: staging.PurposeBatch, DeclaredSize: 4,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sess.Write([]byte("data")); err != nil {
+		t.Fatal(err)
+	}
+	if err := sess.Finish(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.store.Quarantine(ctx, f.scope(), rec.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.BeginExpiring(ctx, f.scope(), rec.ID); err != nil {
+		t.Fatalf("BeginExpiring quarantined: %v", err)
+	}
+	if err := f.store.Shred(ctx, f.scope(), rec.ID); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := f.store.Get(ctx, f.scope(), rec.ID)
+	if got.State != staging.StateShreddedDeleted {
+		t.Fatalf("state = %s, want SHREDDED_DELETED", got.State)
+	}
+}
+
+type fakeRefChecker struct{ active bool }
+
+func (c *fakeRefChecker) HasActiveReferences(context.Context, staging.Scope, string) (bool, error) {
+	return c.active, nil
+}
+
+// CR R8: active-reference fence blocks BeginExpiring and sweep shred.
+func TestReferenceFenceBlocksExpiry(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	rec := f.uploadReady(t, []byte("fenced"))
+	checker := &fakeRefChecker{active: true}
+	f.store.SetReferenceChecker(checker)
+	if _, err := f.store.BeginExpiring(ctx, f.scope(), rec.ID); !errors.Is(err, staging.ErrFileReferenced) {
+		t.Fatalf("BeginExpiring fenced err = %v, want ErrFileReferenced", err)
+	}
+	f.nowMs += 8 * 24 * 60 * 60 * 1000
+	n, err := f.store.SweepExpired(ctx, f.nowMs, 10, nil)
+	if err != nil || n != 0 {
+		t.Fatalf("fenced sweep n=%d err=%v, want 0/nil", n, err)
+	}
+	got, _ := f.store.Get(ctx, f.scope(), rec.ID)
+	if got.State != staging.StateReady {
+		t.Fatalf("fenced state = %s, want READY retained", got.State)
+	}
+	checker.active = false
+	n, err = f.store.SweepExpired(ctx, f.nowMs, 10, nil)
+	if err != nil || n != 1 {
+		t.Fatalf("unfenced sweep n=%d err=%v, want 1/nil", n, err)
+	}
+}

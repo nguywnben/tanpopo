@@ -227,6 +227,21 @@ func TestUploadCleanJSONLReadyAndContentRoundTrip(t *testing.T) {
 	}
 }
 
+func TestUploadHeadSecretBeyond512BQuarantined(t *testing.T) {
+	e := newEnv(t)
+	// SA C1 regression: secret at offset 10 in a >512 B file must
+	// quarantine (the decryptReaderAt cache corruption blinded the
+	// first 512 B to Stage-3 scanning on the pre-remediation head).
+	payload := strings.Repeat("a", 10) + " sk-" + strings.Repeat("b", 24) + "\n" + strings.Repeat("c", 3000)
+	rec := e.upload(t, "head.jsonl", "batch", []byte(payload), "")
+	if rec.Code != http.StatusUnprocessableEntity || decodeErrCode(t, rec) != "staged_file_dlp_quarantined" {
+		t.Fatalf("head-secret upload = %d code=%s body=%s", rec.Code, decodeErrCode(t, rec), rec.Body.String())
+	}
+	if len(e.purged) != 0 {
+		t.Fatalf("upstream purge called with %v; quarantined upload must never egress", e.purged)
+	}
+}
+
 func TestUploadSecretSplitAcrossChunkBoundaryQuarantined(t *testing.T) {
 	e := newEnv(t)
 	// Secret straddles the 65,536-byte frame boundary: 4 KiB overlap must catch it.

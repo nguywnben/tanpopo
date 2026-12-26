@@ -121,6 +121,10 @@ var (
 	ErrInvalidState   = errors.New("staging: invalid state transition")
 	ErrOffsetMismatch = errors.New("staging: chunk offset mismatch")
 	ErrIntegrity      = errors.New("staging: sealed chunk integrity failure")
+	// ErrFileReferenced fences expiry/deletion while a non-terminal
+	// batch still references the file (CR R8: finalize re-reads the
+	// staged input, so shredding mid-job would strand settlement).
+	ErrFileReferenced = errors.New("staging: file referenced by active batch")
 	// ErrQuarantinedUnusable is returned when plaintext is requested for a
 	// DLP-quarantined file (canonical quarantined_file_unusable, LC-07).
 	ErrQuarantinedUnusable = errors.New("staging: quarantined file unusable")
@@ -138,6 +142,14 @@ type DEKWrapper interface {
 // broker before local shredding completes (AC-126-03).
 type UpstreamPurger interface {
 	Purge(ctx context.Context, orgID, projectID, fileID string, upstreamRefs []string) error
+}
+
+// ReferenceChecker reports whether a non-terminal batch references a
+// staged file. Implemented by the batch service (tier 6) and injected
+// into the store at serve wiring (late-bound via SetReferenceChecker
+// because the batch service itself consumes the store).
+type ReferenceChecker interface {
+	HasActiveReferences(ctx context.Context, scope Scope, fileID string) (bool, error)
 }
 
 // PurgerFunc adapts a function to UpstreamPurger.

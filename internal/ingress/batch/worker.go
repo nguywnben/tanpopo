@@ -10,20 +10,45 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/nguywnben/tanpopo/internal/finops/ledger"
 	"github.com/nguywnben/tanpopo/internal/pkg/fixedpoint"
 	"github.com/nguywnben/tanpopo/internal/storage/port"
+	"github.com/nguywnben/tanpopo/internal/storage/staging"
 )
 
 // Get returns one job in scope (cross-project probes are ErrNotFound).
-func (s *Service) Get(ctx context.Context, scope Scope, batchID string) (*JobRecord, error) {
+// A non-empty dialect fences cross-dialect reads to ErrNotFound.
+func (s *Service) Get(ctx context.Context, scope Scope, dialect, batchID string) (*JobRecord, error) {
 	if err := validateScope(scope); err != nil {
 		return nil, err
 	}
-	return s.loadJob(ctx, scope, batchID)
+	j, err := s.loadJob(ctx, scope, batchID)
+	if err != nil {
+		return nil, err
+	}
+	if dialect != "" && j.Dialect != dialect {
+		return nil, ErrNotFound
+	}
+	return j, nil
+}
+
+// HasActiveReferences implements staging.ReferenceChecker: reports
+// whether a non-terminal batch still pins the file as its input, so
+// staging expiry/deletion fences it until settlement (LC-06).
+func (s *Service) HasActiveReferences(ctx context.Context, scope staging.Scope, fileID string) (bool, error) {
+	var n int64
+	err := s.withOrgTx(ctx, scope.OrgID, func(tx *sql.Tx) error {
+		return tx.QueryRowContext(ctx, s.q(`SELECT COUNT(*) FROM batch_jobs WHERE org_id = ? AND project_id = ? AND input_file_id = ? AND state IN (?, ?, ?, ?)`),
+			scope.OrgID, scope.ProjectID, fileID, StateQueued, StateInProgress, StateCancelling, StateFinalizing).Scan(&n)
+	})
+	if err != nil {
+		return false, err
+	}
+	return n > 0, nil
 }
 
 // List returns one keyset page ordered by (created_at_ms, id).
-func (s *Service) List(ctx context.Context, scope Scope, cursor string, limit int) ([]*JobRecord, string, bool, error) {
+func (s *Service) List(ctx context.Context, scope Scope, dialect, cursor string, limit int) ([]*JobRecord, string, bool, error) {
 	if err := validateScope(scope); err != nil {
 		return nil, "", false, err
 	}
@@ -47,9 +72,9 @@ func (s *Service) List(ctx context.Context, scope Scope, cursor string, limit in
 	var hasMore bool
 	err := s.withOrgTx(ctx, scope.OrgID, func(tx *sql.Tx) error {
 		q := s.q(`SELECT ` + s.jobSelectCols() + ` FROM batch_jobs
-			WHERE org_id = ? AND project_id = ? AND (? = 0 OR created_at_ms > ? OR (created_at_ms = ? AND id > ?))
+			WHERE org_id = ? AND project_id = ? AND (? = '' OR dialect = ?) AND (? = 0 OR created_at_ms > ? OR (created_at_ms = ? AND id > ?))
 			ORDER BY created_at_ms ASC, id ASC LIMIT ?`)
-		rows, qerr := tx.QueryContext(ctx, q, scope.OrgID, scope.ProjectID, cursorMs, cursorMs, cursorMs, cursorID, limit+1)
+		rows, qerr := tx.QueryContext(ctx, q, scope.OrgID, scope.ProjectID, dialect, dialect, cursorMs, cursorMs, cursorMs, cursorID, limit+1)
 		if qerr != nil {
 			return qerr
 		}
@@ -82,7 +107,7 @@ func (s *Service) List(ctx context.Context, scope Scope, cursor string, limit in
 // release the escrow with zero-egress proof; IN_PROGRESS jobs enter
 // CANCELLING with the escrow retained until Finalize settles executed
 // and CONTINUED_POST_CANCEL items (LC-06).
-func (s *Service) Cancel(ctx context.Context, scope Scope, batchID string) (*JobRecord, error) {
+func (s *Service) Cancel(ctx context.Context, scope Scope, dialect, batchID string) (*JobRecord, error) {
 	if err := validateScope(scope); err != nil {
 		return nil, err
 	}
@@ -95,9 +120,18 @@ func (s *Service) Cancel(ctx context.Context, scope Scope, batchID string) (*Job
 		if lerr != nil {
 			return lerr
 		}
+		if dialect != "" && j.Dialect != dialect {
+			return ErrNotFound
+		}
 		switch j.State {
 		case StateCompleted, StateFailed, StateCancelled, StateExpired:
 			out = j // idempotent terminal cancel
+			if j.State == StateCancelled && j.SettlementState == "RELEASED_ABORTED" {
+				// Terminal replay retries the escrow release: a
+				// release failure on the first cancel must not be
+				// masked by later idempotent replays.
+				releaseEscrow = j.EscrowID
+			}
 			return nil
 		case StateCancelling:
 			out = j
@@ -300,24 +334,41 @@ func (s *Service) Finalize(ctx context.Context, scope Scope, batchID, terminalSt
 		}
 		byLine[o.LineIndex] = o
 	}
-	if existing.State == StateCancelling {
-		// CONTINUED_POST_CANCEL is only legal here (LC-06 note).
-	} else {
-		for _, o := range outcomes {
-			if o.Outcome == OutcomeContinuedPostCancel {
-				return nil, fmt.Errorf("%w: CONTINUED_POST_CANCEL requires CANCELLING", ErrInvalidInput)
-			}
-		}
-	}
+	// Legal terminal map by source state (LC-06; CR R1). VALIDATING is
+	// never persisted by Create (validation is pre-escrow), so it is
+	// unreachable here; terminal states replay above via HasSettledAt.
 	preDispatch := existing.State == StateQueued
-	if preDispatch {
+	resumeFinalizing := existing.State == StateFinalizing
+	switch existing.State {
+	case StateQueued:
+		if terminalState == StateCompleted {
+			return nil, ErrInvalidState
+		}
 		for _, o := range outcomes {
 			if o.Outcome == OutcomeSucceeded || o.Outcome == OutcomeFailedBilled || o.Outcome == OutcomeContinuedPostCancel {
 				return nil, fmt.Errorf("%w: QUEUED job cannot have billed outcomes without dispatch", ErrInvalidInput)
 			}
 		}
-		if terminalState == StateCompleted {
-			return nil, fmt.Errorf("%w: QUEUED job cannot COMPLETE without dispatch", ErrInvalidInput)
+	case StateInProgress:
+		if terminalState == StateCancelled {
+			return nil, ErrInvalidState
+		}
+	case StateCancelling:
+		if terminalState != StateCancelled {
+			return nil, ErrInvalidState
+		}
+	case StateFinalizing:
+		// Resume path: FINALIZING was persisted by an earlier
+		// Finalize attempt that crashed before the terminal CAS.
+	default:
+		return nil, ErrInvalidState
+	}
+	continuedAllowed := existing.State == StateCancelling || (resumeFinalizing && terminalState == StateCancelled)
+	if !continuedAllowed {
+		for _, o := range outcomes {
+			if o.Outcome == OutcomeContinuedPostCancel {
+				return nil, fmt.Errorf("%w: CONTINUED_POST_CANCEL requires CANCELLING", ErrInvalidInput)
+			}
 		}
 	}
 
@@ -334,10 +385,10 @@ func (s *Service) Finalize(ctx context.Context, scope Scope, batchID, terminalSt
 
 	var (
 		incurred      fixedpoint.Uint128Pico
-		accuracy      string
 		unexecuted    int64
 		succeeded     int64
 		billedFailed  int64
+		billedCount   int64
 		unknownUsage  bool
 		estimatedFlag bool
 		perItemCost   = make(map[int64]fixedpoint.Uint128Pico, len(outcomes))
@@ -353,28 +404,39 @@ func (s *Service) Finalize(ctx context.Context, scope Scope, batchID, terminalSt
 			}
 			perItemCost[idx] = estimates
 		case OutcomeSucceeded, OutcomeFailedBilled, OutcomeContinuedPostCancel:
+			billedCount++
 			if o.Outcome == OutcomeSucceeded || o.Outcome == OutcomeContinuedPostCancel {
 				succeeded++
 			} else {
 				billedFailed++
 			}
 			if !o.UsageKnown {
+				// CR R3: unknown-usage billed items book their
+				// conservative estimate (not zero, not the whole
+				// escrow when other items are known/unexecuted).
 				unknownUsage = true
 				est, ierr := s.itemEstimatePicos(ctx, scope, existing, idx)
 				if ierr != nil {
 					return nil, ierr
 				}
 				perItemCost[idx] = est
+				incurred, err = incurred.Add(est)
+				if err != nil {
+					return nil, err
+				}
 				continue
 			}
 			if o.UsageEstimated {
 				estimatedFlag = true
 			}
-			cost, cerr := s.Pricer.ItemCost(ctx, scope, existing.RateCardVersionID, models[idx], Usage{
+			cost, fellBack, cerr := s.Pricer.ItemCost(ctx, scope, existing.RateCardVersionID, models[idx], Usage{
 				InputTokens: o.InputTokens, OutputTokens: o.OutputTokens, ReasoningTokens: o.ReasoningTokens,
 			})
 			if cerr != nil {
 				return nil, fmt.Errorf("%w: item %d cost: %v", ErrRateCardUnresolved, idx, cerr)
+			}
+			if fellBack {
+				estimatedFlag = true
 			}
 			perItemCost[idx] = cost
 			incurred, err = incurred.Add(cost)
@@ -384,54 +446,114 @@ func (s *Service) Finalize(ctx context.Context, scope Scope, batchID, terminalSt
 		}
 	}
 
-	now := s.now()
-	settledText, settledMicros, settledRem, serr := picoSplitOf(incurred)
-	if serr != nil {
-		// Incurred beyond the micros-backed row bound: book the full
-		// escrow conservatively rather than failing the settle.
+	// Accuracy + over-escrow policy (documented): settled books the
+	// metered incurred capped at the escrowed amount; any excess over
+	// escrow is unbilled pending reconciliation (per-item costs keep
+	// the metered actuals). Unknown usage forces UNRECONCILED. A
+	// billed job with positive escrow never settles to zero (a truly
+	// zero-cost deployment holds a zero escrow, so escrowed==0 keeps
+	// the legitimate ACTUAL zero).
+	accuracyShort := "ACTUAL"
+	switch {
+	case unknownUsage:
+		accuracyShort = "UNRECONCILED"
+	case estimatedFlag:
+		accuracyShort = "ESTIMATED"
+	}
+	if incurred.Cmp(existing.EscrowedPicos) > 0 {
 		incurred = existing.EscrowedPicos
-		settledText, settledMicros, settledRem, serr = picoSplitOf(incurred)
-		if serr != nil {
-			return nil, serr
-		}
-		unknownUsage = true
+		accuracyShort = "UNRECONCILED"
+	}
+	if accuracyShort == "ACTUAL" && billedCount > 0 && incurred.IsZero() && !existing.EscrowedPicos.IsZero() {
+		accuracyShort = "UNRECONCILED"
+		incurred = existing.EscrowedPicos
 	}
 
-	// Ledger settle FIRST (idempotent): if the job CAS below loses a
-	// concurrent finalize race, the winner's terminal escrow row is
-	// observed verbatim and no second booking occurs.
+	now := s.now()
+
+	// Persist FINALIZING before touching the ledger (LC-06:
+	// IN_PROGRESS/CANCELLING -> FINALIZING on escrow reconciliation
+	// attempt). A crash after this CAS resumes here on retry instead
+	// of stranding the job in its pre-finalize state.
+	if !preDispatch && !resumeFinalizing {
+		casErr := s.withOrgTx(ctx, scope.OrgID, func(tx *sql.Tx) error {
+			q := s.q(`UPDATE batch_jobs SET state = ? WHERE org_id = ? AND project_id = ? AND id = ? AND state IN (?, ?)`)
+			res, uerr := tx.ExecContext(ctx, q, StateFinalizing, scope.OrgID, scope.ProjectID, batchID, StateInProgress, StateCancelling)
+			if uerr != nil {
+				return uerr
+			}
+			n, _ := res.RowsAffected()
+			if n != 1 {
+				return ErrFinalizeConflict
+			}
+			return nil
+		})
+		if casErr != nil {
+			if errors.Is(casErr, ErrFinalizeConflict) {
+				if cur, lerr := s.loadJob(ctx, scope, batchID); lerr == nil && cur.HasSettledAt {
+					return cur, nil
+				}
+			}
+			return nil, casErr
+		}
+	}
+
+	// Ledger settle + VERIFY the booked row matches our intent
+	// exactly (CR C3): a divergent concurrent winner settles the
+	// escrow first; we then either replay its job row (already
+	// settled) or conflict retryably WITHOUT writing our amounts.
+	var (
+		accuracy      string
+		settledBooked fixedpoint.Uint128Pico
+		conflictCheck func() (*JobRecord, error)
+	)
+	conflictCheck = func() (*JobRecord, error) {
+		cur, lerr := s.loadJob(ctx, scope, batchID)
+		if lerr == nil && cur.HasSettledAt {
+			return cur, nil
+		}
+		return nil, ErrFinalizeConflict
+	}
 	if preDispatch {
-		if _, rerr := s.Ledger.ReleaseBudgetEscrow(ctx, scope.OrgID, existing.EscrowID, true); rerr != nil {
+		esc, rerr := s.Ledger.ReleaseBudgetEscrow(ctx, scope.OrgID, existing.EscrowID, true)
+		if rerr != nil {
 			return nil, rerr
+		}
+		if esc.State != ledger.EscrowStateReleasedAborted || esc.ReleasedPicos.Cmp(existing.EscrowedPicos) != 0 {
+			return conflictCheck()
 		}
 		accuracy = "RELEASED_ABORTED"
 	} else {
-		switch {
-		case unknownUsage:
-			accuracy = "UNRECONCILED"
-			incurred = existing.EscrowedPicos
-			settledText, settledMicros, settledRem, serr = picoSplitOf(incurred)
-			if serr != nil {
-				return nil, serr
-			}
-		case estimatedFlag:
-			accuracy = "ESTIMATED"
-		default:
-			accuracy = "ACTUAL"
+		esc, serr := s.Ledger.SettleBatchEscrow(ctx, scope.OrgID, existing.EscrowID, incurred, accuracyShort)
+		if serr != nil {
+			return nil, serr
 		}
-		if _, serr2 := s.Ledger.SettleBatchEscrow(ctx, scope.OrgID, existing.EscrowID, incurred, accuracy); serr2 != nil {
-			return nil, serr2
+		wantReleased, rerr := existing.EscrowedPicos.Sub(incurred)
+		if rerr != nil {
+			return nil, rerr
 		}
-		accuracy = "SETTLED_" + accuracy
+		if esc.SettledPicos.Cmp(incurred) != 0 || esc.ReleasedPicos.Cmp(wantReleased) != 0 || esc.State != "SETTLED_"+accuracyShort {
+			return conflictCheck()
+		}
+		accuracy = "SETTLED_" + accuracyShort
+		settledBooked = esc.SettledPicos
+	}
+	settledText, settledMicros, settledRem, serr := picoSplitOf(settledBooked)
+	if serr != nil {
+		return nil, serr
+	}
+	fromState := StateFinalizing
+	if preDispatch {
+		fromState = StateQueued
 	}
 
 	var out *JobRecord
 	err = s.withOrgTx(ctx, scope.OrgID, func(tx *sql.Tx) error {
-		q := s.q(`UPDATE batch_jobs SET state = ?, settlement_state = ?, settled_picos = ` + s.picoArg() + `, settled_micros = ?, settled_pico_rem = ?, succeeded_items = ?, billed_failed_items = ?, unexecuted_items = ?, settled_at_ms = ? WHERE org_id = ? AND project_id = ? AND id = ? AND settled_at_ms IS NULL`)
+		q := s.q(`UPDATE batch_jobs SET state = ?, settlement_state = ?, settled_picos = ` + s.picoArg() + `, settled_micros = ?, settled_pico_rem = ?, succeeded_items = ?, billed_failed_items = ?, unexecuted_items = ?, settled_at_ms = ? WHERE org_id = ? AND project_id = ? AND id = ? AND settled_at_ms IS NULL AND state = ?`)
 		res, uerr := tx.ExecContext(ctx, q,
 			terminalState, accuracy, settledText, settledMicros, settledRem,
 			succeeded, billedFailed, unexecuted, now,
-			scope.OrgID, scope.ProjectID, batchID)
+			scope.OrgID, scope.ProjectID, batchID, fromState)
 		if uerr != nil {
 			return uerr
 		}

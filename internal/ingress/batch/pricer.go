@@ -104,7 +104,7 @@ func (p *SnapshotPricer) EstimateItem(ctx context.Context, scope Scope, model st
 	req := pricing.ConditionalCostRequest{
 		ContextTokens: estIn, InputTokens: uint64(max64(estIn, 0)), OutputTokens: uint64(max64(estOut, 0)),
 	}
-	micros, herr := holdMicros(tiers, posture, req)
+	micros, _, herr := holdMicros(tiers, posture, req)
 	if herr != nil {
 		return "", "", fixedpoint.Uint128Pico{}, herr
 	}
@@ -115,50 +115,113 @@ func (p *SnapshotPricer) EstimateItem(ctx context.Context, scope Scope, model st
 	return versionID, connID, picos, nil
 }
 
-// ItemCost prices actual usage at the frozen version (exact picos).
-func (p *SnapshotPricer) ItemCost(ctx context.Context, scope Scope, rateCardVersionID, model string, usage Usage) (fixedpoint.Uint128Pico, error) {
+// ItemCost prices actual usage at the frozen version (exact picos),
+// dimension by dimension: each dimension prefers TierBatch and falls
+// back to TierStandard only when no batch tier covers it (CR R7 — a
+// missing batch tier on one dimension must not reprice the others at
+// standard rates). usedFallback reports any dimension that fell back;
+// Finalize then books ESTIMATED rather than ACTUAL accuracy.
+func (p *SnapshotPricer) ItemCost(ctx context.Context, scope Scope, rateCardVersionID, model string, usage Usage) (fixedpoint.Uint128Pico, bool, error) {
 	tiers, posture, err := p.RateCards.GetVersion(ctx, scope.OrgID, rateCardVersionID)
 	if err != nil {
-		return fixedpoint.Uint128Pico{}, err
+		return fixedpoint.Uint128Pico{}, false, err
 	}
-	req := pricing.ConditionalCostRequest{
-		ContextTokens:   usage.InputTokens,
-		InputTokens:     uint64(max64(usage.InputTokens, 0)),
-		OutputTokens:    uint64(max64(usage.OutputTokens, 0)),
-		ReasoningTokens: uint64(max64(usage.ReasoningTokens, 0)),
+	if pricing.IsUnpriced(tiers, posture) {
+		return fixedpoint.Uint128Pico{}, false, pricing.ErrModelPricingUnconfigured
 	}
-	return conditionalCost(tiers, posture, req)
-}
-
-func holdMicros(tiers []pricing.RateTierV3, posture pricing.ZeroCostPosture, req pricing.ConditionalCostRequest) (int64, error) {
-	micros, err := pricing.ConservativeHoldMicros(tiers, posture, withTier(req, pricing.TierBatch), req.ContextTokens)
-	if err == nil {
-		return micros, nil
+	if pricing.IsZeroCostAttested(tiers, posture) {
+		return fixedpoint.Uint128Pico{}, false, nil
 	}
-	if errors.Is(err, pricing.ErrModalityRateMissing) {
-		return pricing.ConservativeHoldMicros(tiers, posture, withTier(req, pricing.TierStandard), req.ContextTokens)
+	dims := []struct {
+		unit  pricing.UnitKind
+		units uint64
+	}{
+		{pricing.UnitInputToken, uint64(max64(usage.InputTokens, 0))},
+		{pricing.UnitOutputToken, uint64(max64(usage.OutputTokens, 0))},
+		{pricing.UnitReasoningToken, uint64(max64(usage.ReasoningTokens, 0))},
 	}
-	return 0, err
-}
-
-func conditionalCost(tiers []pricing.RateTierV3, posture pricing.ZeroCostPosture, req pricing.ConditionalCostRequest) (fixedpoint.Uint128Pico, error) {
-	cost, err := pricing.EvaluateConditionalCost(tiers, posture, withTier(req, pricing.TierBatch))
-	if err == nil {
-		return cost.TotalPicos, nil
-	}
-	if errors.Is(err, pricing.ErrModalityRateMissing) {
-		cost, serr := pricing.EvaluateConditionalCost(tiers, posture, withTier(req, pricing.TierStandard))
-		if serr != nil {
-			return fixedpoint.Uint128Pico{}, serr
+	var total fixedpoint.Uint128Pico
+	fellBack := false
+	for _, d := range dims {
+		if d.units == 0 {
+			continue
 		}
-		return cost.TotalPicos, nil
+		tier, fb, serr := selectTierPerDim(tiers, d.unit, usage.InputTokens)
+		if serr != nil {
+			return fixedpoint.Uint128Pico{}, false, serr
+		}
+		fellBack = fellBack || fb
+		cost, cerr := pricing.TierCostPicos(tier, d.units)
+		if cerr != nil {
+			return fixedpoint.Uint128Pico{}, false, cerr
+		}
+		total, cerr = total.Add(cost)
+		if cerr != nil {
+			return fixedpoint.Uint128Pico{}, false, cerr
+		}
 	}
-	return fixedpoint.Uint128Pico{}, err
+	if err := total.ValidatePersistable(); err != nil {
+		return fixedpoint.Uint128Pico{}, false, err
+	}
+	return total, fellBack, nil
 }
 
-func withTier(req pricing.ConditionalCostRequest, tier pricing.ServiceTier) pricing.ConditionalCostRequest {
-	req.ServiceTier = tier
-	return req
+// selectTierPerDim prefers the batch tier for one dimension and falls
+// back to standard only for that dimension.
+func selectTierPerDim(tiers []pricing.RateTierV3, unit pricing.UnitKind, contextTokens int64) (pricing.RateTierV3, bool, error) {
+	tier, err := pricing.SelectTier(tiers, unit, pricing.TierBatch, contextTokens)
+	if err == nil {
+		return tier, false, nil
+	}
+	if !errors.Is(err, pricing.ErrModalityRateMissing) {
+		return pricing.RateTierV3{}, false, err
+	}
+	tier, serr := pricing.SelectTier(tiers, unit, pricing.TierStandard, contextTokens)
+	if serr != nil {
+		return pricing.RateTierV3{}, false, serr
+	}
+	return tier, true, nil
+}
+
+// holdMicros computes the conservative BRULE-019 hold with the same
+// per-dimension batch→standard fallback (ceiling per dimension).
+func holdMicros(tiers []pricing.RateTierV3, posture pricing.ZeroCostPosture, req pricing.ConditionalCostRequest) (int64, bool, error) {
+	if pricing.IsUnpriced(tiers, posture) {
+		return 0, false, pricing.ErrModelPricingUnconfigured
+	}
+	if pricing.IsZeroCostAttested(tiers, posture) {
+		return 0, false, nil
+	}
+	ceiling := req.ContextTokens
+	dims := []struct {
+		unit  pricing.UnitKind
+		units uint64
+	}{
+		{pricing.UnitInputToken, req.InputTokens},
+		{pricing.UnitOutputToken, req.OutputTokens},
+		{pricing.UnitReasoningToken, req.ReasoningTokens},
+	}
+	var total uint64
+	fellBack := false
+	for _, d := range dims {
+		if d.units == 0 {
+			continue
+		}
+		tier, fb, serr := selectTierPerDim(tiers, d.unit, ceiling)
+		if serr != nil {
+			return 0, false, serr
+		}
+		fellBack = fellBack || fb
+		micros, cerr := fixedpoint.MulDivCeilMicros(tier.RatePicos, d.units, tier.Denominator)
+		if cerr != nil {
+			return 0, false, cerr
+		}
+		total += micros
+		if total > uint64(1<<63-1) {
+			return 0, false, fixedpoint.ErrMonetaryBoundExceeded
+		}
+	}
+	return int64(total), fellBack, nil
 }
 
 // estimateOutputTokens reads max_tokens / max_completion_tokens from

@@ -1708,10 +1708,15 @@ func stagedMethodRoute(pattern string, methods map[string]http.HandlerFunc) http
 // cancel/handle lifecycle on every exit path (DEC-106 refinement 1).
 func (s *Server) authenticateStagedScope(w http.ResponseWriter, r *http.Request, routePath string) (orgID, projectID, envID, vkeyID string, done func(), ok bool) {
 	meta := ingressFromContext(r.Context())
-	_, cancelStream, match, handleID, admitted := s.authenticateProviderRequest(w, r, meta.RequestID, routePath)
+	streamCtx, cancelStream, match, handleID, admitted := s.authenticateProviderRequest(w, r, meta.RequestID, routePath)
 	if !admitted {
 		return "", "", "", "", func() {}, false
 	}
+	// Thread the admission stream context (kill-switch/armable
+	// cancellation) into the caller's request so staged handlers
+	// running on r.Context() abort with it (SA L4); done() cancels
+	// it on handler exit.
+	*r = *r.WithContext(streamCtx)
 	done = func() {
 		cancelStream()
 		s.snapshots.Streams().Unregister(match.Key.ID, handleID)

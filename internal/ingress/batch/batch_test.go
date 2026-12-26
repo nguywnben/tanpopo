@@ -13,6 +13,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -92,9 +93,20 @@ func (fakePricer) EstimateItem(_ context.Context, _ batch.Scope, _ string, itemB
 	return "rcv_test000000000000000001", "conn_batch_01", p, nil
 }
 
-func (fakePricer) ItemCost(_ context.Context, _ batch.Scope, _ string, _ string, usage batch.Usage) (fixedpoint.Uint128Pico, error) {
+func (fakePricer) ItemCost(_ context.Context, _ batch.Scope, _ string, _ string, usage batch.Usage) (fixedpoint.Uint128Pico, bool, error) {
 	total := usage.InputTokens + usage.OutputTokens + usage.ReasoningTokens
-	return fixedpoint.FromUint64(uint64(total * picoPerToken)), nil
+	return fixedpoint.FromUint64(uint64(total * picoPerToken)), false, nil
+}
+
+// connByModelPricer pins different connections per model (R7 test).
+type connByModelPricer struct{ fakePricer }
+
+func (connByModelPricer) EstimateItem(_ context.Context, _ batch.Scope, model string, itemBody []byte) (string, string, fixedpoint.Uint128Pico, error) {
+	_, _, picos, err := fakePricer{}.EstimateItem(context.Background(), batch.Scope{}, model, itemBody)
+	if err != nil {
+		return "", "", fixedpoint.Uint128Pico{}, err
+	}
+	return "rcv_test000000000000000001", "conn_" + model, picos, nil
 }
 
 type fakeDispatcher struct{ ref string }
@@ -289,7 +301,7 @@ func TestCreateHappyPathQueuesWithDurableEscrow(t *testing.T) {
 	if !strings.HasPrefix(id, "bat_") || body["status"] != "QUEUED" {
 		t.Fatalf("job = %v, want bat_ QUEUED", body)
 	}
-	job, err := e.svc.Get(ctx, e.scope, id)
+	job, err := e.svc.Get(ctx, e.scope, batch.DialectOpenAI, id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -402,7 +414,7 @@ func TestCancelQueuedReleasesEscrow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cancelled, err := e.svc.Cancel(ctx, e.scope, job.ID)
+	cancelled, err := e.svc.Cancel(ctx, e.scope, batch.DialectOpenAI, job.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -514,6 +526,57 @@ func TestFinalizeUnknownUsageBooksFullEscrowUnreconciled(t *testing.T) {
 	}
 }
 
+// CR R3: mixed known/unknown usage books known actuals + unknown
+// estimates capped at escrow; the verifiably-unexecuted remainder
+// releases instead of being suppressed by a full-escrow booking.
+func TestFinalizeMixedUnknownUsageReleasesRemainder(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	lineB := jsonlItem("b", "m1")
+	fileID := e.stagedReady(t, []string{jsonlItem("a", "m1"), lineB})
+	job, err := e.svc.Create(ctx, e.scope, batch.DialectOpenAI, batch.CreateRequest{
+		InputFileID: fileID, Endpoint: "/v1/chat/completions", CompletionWindow: "24h",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.ClaimNext(ctx, e.scope); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.DispatchClaimed(ctx, e.scope, fakeDispatcher{ref: "batch_up_1"}, job.ID); err != nil {
+		t.Fatal(err)
+	}
+	done, err := e.svc.Finalize(ctx, e.scope, job.ID, batch.StateCompleted, []batch.ItemOutcome{
+		{LineIndex: 0, CustomID: "a", Outcome: batch.OutcomeSucceeded, InputTokens: 10, OutputTokens: 5, UsageKnown: true},
+		{LineIndex: 1, CustomID: "b", Outcome: batch.OutcomeFailedBilled, UsageKnown: false},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	estB, err := fixedpoint.FromUint64(uint64(pricing.EstimateTokensFromUTF8Bytes(int64(len(lineB))) * picoPerToken)).Add(fixedpoint.FromUint64(fixedpoint.PicosPerMicro))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantSettled, err := fixedpoint.FromUint64(uint64(15 * picoPerToken)).Add(estB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if done.SettledPicos.Cmp(wantSettled) != 0 || done.SettlementState != "SETTLED_UNRECONCILED" {
+		t.Fatalf("settled/state = %s/%s, want %s/SETTLED_UNRECONCILED", done.SettledPicos, done.SettlementState, wantSettled)
+	}
+	esc, err := e.ledger.GetBudgetEscrow(ctx, e.scope.OrgID, job.EscrowID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantReleased, err := job.EscrowedPicos.Sub(wantSettled)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if wantReleased.IsZero() || esc.ReleasedPicos.Cmp(wantReleased) != 0 {
+		t.Fatalf("released = %s, want %s (nonzero remainder)", esc.ReleasedPicos, wantReleased)
+	}
+}
+
 func TestCancelInProgressRetainsEscrowThenContinuedSettles(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
@@ -530,7 +593,7 @@ func TestCancelInProgressRetainsEscrowThenContinuedSettles(t *testing.T) {
 	if _, err := e.svc.DispatchClaimed(ctx, e.scope, fakeDispatcher{ref: "batch_up_2"}, job.ID); err != nil {
 		t.Fatal(err)
 	}
-	cancelling, err := e.svc.Cancel(ctx, e.scope, job.ID)
+	cancelling, err := e.svc.Cancel(ctx, e.scope, batch.DialectOpenAI, job.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -568,9 +631,12 @@ func TestMessagesDialectAndCrossProjectProbe(t *testing.T) {
 		t.Fatalf("messages create = %d body=%s", rec.Code, rec.Body.String())
 	}
 	id, _ := decodeBody(t, rec)["id"].(string)
-	job, err := e.svc.Get(ctx, e.scope, id)
+	job, err := e.svc.Get(ctx, e.scope, batch.DialectAnthropic, id)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if _, err := e.svc.Get(ctx, e.scope, batch.DialectOpenAI, id); !errors.Is(err, batch.ErrNotFound) {
+		t.Fatalf("cross-dialect get err = %v, want ErrNotFound", err)
 	}
 	if job.Dialect != batch.DialectAnthropic {
 		t.Fatalf("dialect = %s, want ANTHROPIC_BATCH", job.Dialect)
@@ -603,7 +669,7 @@ func TestFinalizeIncompleteOutcomesRejected(t *testing.T) {
 	if err == nil {
 		t.Fatal("incomplete outcomes accepted, want rejection")
 	}
-	after, err := e.svc.Get(ctx, e.scope, job.ID)
+	after, err := e.svc.Get(ctx, e.scope, batch.DialectOpenAI, job.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

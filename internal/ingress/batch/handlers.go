@@ -235,6 +235,10 @@ type createBatchRequest struct {
 
 func (h *Handler) create(w http.ResponseWriter, r *http.Request, routePath, dialect, forcedEndpoint string) {
 	reqID := requestID(r)
+	if r.Method != http.MethodPost {
+		writeError(w, reqID, http.StatusMethodNotAllowed, "method_not_allowed", "invalid_request_error", "POST required.", false)
+		return
+	}
 	scope, done, ok := h.Auth.Authenticate(w, r, routePath)
 	if !ok {
 		return
@@ -291,8 +295,12 @@ func (h *Handler) CreateMessages(w http.ResponseWriter, r *http.Request) {
 	h.create(w, r, "/v1/messages/batches", DialectAnthropic, "/v1/messages")
 }
 
-func (h *Handler) list(w http.ResponseWriter, r *http.Request, routePath string) {
+func (h *Handler) list(w http.ResponseWriter, r *http.Request, routePath, dialect string) {
 	reqID := requestID(r)
+	if r.Method != http.MethodGet {
+		writeError(w, reqID, http.StatusMethodNotAllowed, "method_not_allowed", "invalid_request_error", "GET required.", false)
+		return
+	}
 	scope, done, ok := h.Auth.Authenticate(w, r, routePath)
 	if !ok {
 		return
@@ -307,7 +315,7 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, routePath string)
 		}
 		limit = n
 	}
-	jobs, next, hasMore, err := h.Svc.List(r.Context(), scope, r.URL.Query().Get("cursor"), limit)
+	jobs, next, hasMore, err := h.Svc.List(r.Context(), scope, dialect, r.URL.Query().Get("cursor"), limit)
 	if err != nil {
 		h.fail(w, reqID, err)
 		return
@@ -328,21 +336,27 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, routePath string)
 }
 
 // ListOpenAI handles GET /v1/batches.
-func (h *Handler) ListOpenAI(w http.ResponseWriter, r *http.Request) { h.list(w, r, "/v1/batches") }
+func (h *Handler) ListOpenAI(w http.ResponseWriter, r *http.Request) {
+	h.list(w, r, "/v1/batches", DialectOpenAI)
+}
 
 // ListMessages handles GET /v1/messages/batches.
 func (h *Handler) ListMessages(w http.ResponseWriter, r *http.Request) {
-	h.list(w, r, "/v1/messages/batches")
+	h.list(w, r, "/v1/messages/batches", DialectAnthropic)
 }
 
-func (h *Handler) get(w http.ResponseWriter, r *http.Request, routePath string) {
+func (h *Handler) get(w http.ResponseWriter, r *http.Request, routePath, dialect string) {
 	reqID := requestID(r)
+	if r.Method != http.MethodGet {
+		writeError(w, reqID, http.StatusMethodNotAllowed, "method_not_allowed", "invalid_request_error", "GET required.", false)
+		return
+	}
 	scope, done, ok := h.Auth.Authenticate(w, r, routePath)
 	if !ok {
 		return
 	}
 	defer done()
-	job, err := h.Svc.Get(r.Context(), scope, r.PathValue("batchId"))
+	job, err := h.Svc.Get(r.Context(), scope, dialect, r.PathValue("batchId"))
 	if err != nil {
 		h.fail(w, reqID, err)
 		return
@@ -352,16 +366,20 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request, routePath string) 
 
 // GetOpenAI handles GET /v1/batches/{batchId}.
 func (h *Handler) GetOpenAI(w http.ResponseWriter, r *http.Request) {
-	h.get(w, r, "/v1/batches/{batchId}")
+	h.get(w, r, "/v1/batches/{batchId}", DialectOpenAI)
 }
 
 // GetMessages handles GET /v1/messages/batches/{batchId}.
 func (h *Handler) GetMessages(w http.ResponseWriter, r *http.Request) {
-	h.get(w, r, "/v1/messages/batches/{batchId}")
+	h.get(w, r, "/v1/messages/batches/{batchId}", DialectAnthropic)
 }
 
-func (h *Handler) cancel(w http.ResponseWriter, r *http.Request, routePath string) {
+func (h *Handler) cancel(w http.ResponseWriter, r *http.Request, routePath, dialect string) {
 	reqID := requestID(r)
+	if r.Method != http.MethodPost {
+		writeError(w, reqID, http.StatusMethodNotAllowed, "method_not_allowed", "invalid_request_error", "POST required.", false)
+		return
+	}
 	scope, done, ok := h.Auth.Authenticate(w, r, routePath)
 	if !ok {
 		return
@@ -373,7 +391,7 @@ func (h *Handler) cancel(w http.ResponseWriter, r *http.Request, routePath strin
 	if handled {
 		return
 	}
-	job, err := h.Svc.Cancel(r.Context(), scope, batchID)
+	job, err := h.Svc.Cancel(r.Context(), scope, dialect, batchID)
 	if err != nil {
 		if claim != nil {
 			claim.Abort(r.Context())
@@ -391,10 +409,10 @@ func (h *Handler) cancel(w http.ResponseWriter, r *http.Request, routePath strin
 
 // CancelOpenAI handles POST /v1/batches/{batchId}/cancel.
 func (h *Handler) CancelOpenAI(w http.ResponseWriter, r *http.Request) {
-	h.cancel(w, r, "/v1/batches/{batchId}/cancel")
+	h.cancel(w, r, "/v1/batches/{batchId}/cancel", DialectOpenAI)
 }
 
 // CancelMessages handles POST /v1/messages/batches/{batchId}/cancel.
 func (h *Handler) CancelMessages(w http.ResponseWriter, r *http.Request) {
-	h.cancel(w, r, "/v1/messages/batches/{batchId}/cancel")
+	h.cancel(w, r, "/v1/messages/batches/{batchId}/cancel", DialectAnthropic)
 }

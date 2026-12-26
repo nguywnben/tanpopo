@@ -2724,6 +2724,10 @@ paths:
         - name: X-Tanpopo-Chunk-Index
           in: header
           required: true
+          description: >-
+            Sequential segment index. Must equal the file's current
+            chunk_count; mismatches return 409. Segment bodies are
+            capped at 4 MiB.
           schema: { type: integer, format: int64, minimum: 0 }
         - name: X-Tanpopo-Chunk-Final
           in: header

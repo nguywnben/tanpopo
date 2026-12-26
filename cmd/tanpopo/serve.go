@@ -1342,6 +1342,9 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 			cleanup()
 			return nil, nil, nil, fmt.Errorf("initialize batch service: %w", serr)
 		}
+		// Reference fence (CR R8): staging expiry/deletion refuses
+		// files a non-terminal batch still pins as input.
+		stagingStore.SetReferenceChecker(batchSvc)
 		stagedGuard := idempotency.NewGuard(idempotency.Config{DB: db})
 		stagedFilesAuth := ingresshttp.NewStagedFilesAuthenticator()
 		stagedBatchAuth := ingresshttp.NewStagedBatchAuthenticator()

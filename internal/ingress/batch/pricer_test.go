@@ -96,7 +96,10 @@ func TestSnapshotPricerItemCostExactPicos(t *testing.T) {
 		Deployments: stubDeployments{ok: true},
 		RateCards:   stubCards{verTiers: tiers},
 	}
-	cost, err := p.ItemCost(ctx, scope, "rcv_batch", "model-x", Usage{InputTokens: 100, OutputTokens: 50})
+	cost, fellBack, err := p.ItemCost(ctx, scope, "rcv_batch", "model-x", Usage{InputTokens: 100, OutputTokens: 50})
+	if fellBack {
+		t.Fatal("batch tiers present, fellBack = true, want false")
+	}
 	if err != nil {
 		t.Fatal(err)
 	}

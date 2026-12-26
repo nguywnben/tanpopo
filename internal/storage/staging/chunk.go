@@ -155,6 +155,9 @@ func (r *decryptReader) nextFrame() error {
 		return fmt.Errorf("%w: trailing bytes after final frame", ErrIntegrity)
 	}
 	plainLen := binary.BigEndian.Uint32(hdr)
+	if uint64(plainLen) > ChunkPlaintextBytes {
+		return fmt.Errorf("%w: frame plaintext length %d exceeds chunk cap", ErrIntegrity, plainLen)
+	}
 	isFinal := false
 	// Peek finality by trying the final AAD first only when the following
 	// frame would be EOF: cheaper deterministic approach — read body,
@@ -223,17 +226,14 @@ func (r *decryptReaderAt) ReadAt(p []byte, off int64) (int, error) {
 			if err != nil {
 				return int(done), err
 			}
+			// Zeroize the evicted frame only; served bytes stay intact
+			// so repeated/backward ReadAt calls are idempotent
+			// (io.ReaderAt contract, SA C1 / CR C1).
+			clear(r.cache)
 			r.cache, r.cacheIdx = pt, idx
 		}
 		local := pos - r.frames[idx].plainOffset
 		n := copy(p[done:want], r.cache[local:])
-		clear(r.cache[local : local+int64(n)])
-		if local+int64(n) >= int64(len(r.cache)) {
-			// Frame fully served: drop the (zeroized) cache so a
-			// re-read re-decrypts instead of serving cleared bytes.
-			r.cache = nil
-			r.cacheIdx = -1
-		}
 		done += int64(n)
 	}
 	if want < int64(len(p)) {
