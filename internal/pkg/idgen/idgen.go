@@ -69,6 +69,7 @@ const (
 	PrefixLegalHold        = "hld" // Legal hold matter
 	PrefixFleetSpoke       = "spk" // Fleet spoke
 	PrefixSubjectPseudonym = "psu" // Subject privacy pseudonym
+	PrefixEscrow           = "esc" // Budget escrow (TP-IMP-0081 / FEAT-125 BATCH_ESCROW; DOM-21 esc_* handles)
 	// NOTE on "rev": internal/extension/registry mints legacy
 	// extension-revision IDs as "rev_"+hex(sha256) stable IDs. That
 	// pre-existing scheme (outside this package) shares the prefix
@@ -85,7 +86,7 @@ var canonicalPrefixes = []string{
 	PrefixMCP, PrefixApproval, PrefixWebhook, PrefixAgent, PrefixTask, PrefixOAuthSession, PrefixPTUCommitment,
 	PrefixRateCardVersion, PrefixRateCardTier, PrefixModelPack, PrefixPriceQuarantine, PrefixNotification,
 	PrefixBatchJob, PrefixStagedFile, PrefixPromptTemplate, PrefixEval,
-	PrefixConfigRevision, PrefixLegalHold, PrefixFleetSpoke, PrefixSubjectPseudonym,
+	PrefixConfigRevision, PrefixLegalHold, PrefixFleetSpoke, PrefixSubjectPseudonym, PrefixEscrow,
 }
 
 var (
@@ -133,12 +134,12 @@ func NewGenerator(nowFn func() time.Time) *Generator {
 	return &Generator{nowFn: nowFn}
 }
 
-// IsValidPrefix reports whether prefix is one of the 41 canonical domain prefixes (27 RC9 + 8 SCEN-E extension + ptu + 5 TP-IMP-0063 prefixes).
+// IsValidPrefix reports whether prefix is one of the 42 canonical domain prefixes (27 RC9 + 8 SCEN-E extension + ptu + 5 TP-IMP-0063 prefixes + esc TP-IMP-0081).
 func IsValidPrefix(prefix string) bool {
 	return validPrefixSet[prefix]
 }
 
-// AllPrefixes returns a defensive slice of all 35 canonical domain prefixes.
+// AllPrefixes returns a defensive slice of all 42 canonical domain prefixes.
 func AllPrefixes() []string {
 	out := make([]string, len(canonicalPrefixes))
 	copy(out, canonicalPrefixes)

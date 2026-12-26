@@ -1134,6 +1134,32 @@ class TestActiveImplementation(unittest.TestCase):
         ])
         self._assert_code("CONTRACT-COMPAT")
 
+    # ---- TP-IMP-0081 sanctioned dataplane ops (Tech Lead ruling
+    # 01a2b0ff-8ad1-72d5-992f-3ecfa2d5113f on PAND-119)
+    def test_p_contract_sanctioned_dataplane_ops_0081_pass(self):
+        self._add_ops_to_head_yaml(self.root, "openapi/dataplane-v1.yaml", [
+            ("post", "/v1/uploads"),
+            ("put", "/v1/uploads/{fileId}/chunks"),
+            ("post", "/v1/uploads/{fileId}/complete"),
+        ])
+        codes, findings = self._codes()
+        self.assertNotIn("CONTRACT-COMPAT", codes, [f.line() for f in findings])
+
+    def test_n_contract_unsanctioned_dataplane_op_0081_still_fails(self):
+        self._add_ops_to_head_yaml(self.root, "openapi/dataplane-v1.yaml", [
+            ("post", "/v1/uploads"),
+            ("post", "/v1/uploads/{fileId}/bogus"),
+        ])
+        self._assert_code("CONTRACT-COMPAT")
+
+    def test_n_contract_sanctioned_0081_triple_admin_still_fails(self):
+        self._add_ops_to_head_yaml(self.root, "openapi/admin-v1.yaml", [
+            ("post", "/v1/uploads"),
+            ("put", "/v1/uploads/{fileId}/chunks"),
+            ("post", "/v1/uploads/{fileId}/complete"),
+        ])
+        self._assert_code("CONTRACT-COMPAT")
+
     # ---- TP-IMP-0071 sanctioned admin ops (Tech Lead rulings
     # 01a2a205-211e-7171-973a-f12a9e6b81de + 01a2a205-339e on PAND-109)
     def test_p_contract_sanctioned_admin_ops_0071_pass(self):

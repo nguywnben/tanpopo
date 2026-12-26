@@ -238,6 +238,16 @@ SANCTIONED_DATAPLANE_OPS = {
     ("POST", "/v1/decisions"),
     ("POST", "/v1beta/interactions"),
     ("POST", "/v1beta/models/{model}:{action}"),
+    # TP-IMP-0081 resumable upload ops (Tech Lead ruling
+    # 01a2b0ff-8ad1-72d5-992f-3ecfa2d5113f on PAND-119): DOM-21 §2.1
+    # normatively requires the resumable /v1/uploads session surface
+    # (create/append-chunk/complete), but those three operations are
+    # absent from the frozen target dataplane-v1-target.yaml. Exact
+    # registered triples only; _pillar4_openapi subtracts exactly this
+    # set when label == "dataplane" (same pillar as above).
+    ("POST", "/v1/uploads"),
+    ("PUT", "/v1/uploads/{fileId}/chunks"),
+    ("POST", "/v1/uploads/{fileId}/complete"),
 }
 OLD_COOKIE = "__Host-tanpopo_admin_session"
 NEW_COOKIE = "__Host-tanpopo_session"

@@ -938,6 +938,36 @@
       "verdict_sha256": "91ea6e00d277f03985936bd4b51e98d252e1c9122a44dac6cb85f1650381212f",
       "read_only_attestation": true,
       "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TPIMP0081-AMEND-CR",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "verdict": "APPROVE",
+      "reviewed_sha": "dcf0a0d5583f888c022fc96d64fef60c13d5a290",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-119",
+      "multica_comment_id": "01a2b19f-1a71-75db-9d19-58b4d6c9f356",
+      "verdict_sha256": "47a48bac6bb81d98e813bc945ca8994242b1d11fe65f98053e6d2e4e312a65fd",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TPIMP0081-AMEND-SA",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "verdict": "APPROVE",
+      "reviewed_sha": "dcf0a0d5583f888c022fc96d64fef60c13d5a290",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-119",
+      "multica_comment_id": "01a2b1a5-c7ac-70a9-bc80-5306e0115645",
+      "verdict_sha256": "d8bfd7e3912848f9e28d51c762a0ce3f8d3465a73bb644d3fa3bd754ff0e5bf9",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
     }
   ],
   "program_findings": [
@@ -1218,6 +1248,20 @@
       "code_reviewer_review_id": "REV-PAND173-AMEND-CR",
       "security_auditor_review_id": "REV-PAND173-AMEND-SA",
       "reason": "PAND-173 hedging determinism follow-up (PAND-173, Tech Lead ruling 01a2b0ad-bcb3-75b7-9298-eb7ef7a28f2d): Stage 2 strict validation of PR #92 flagged both slice commits UNATTRIBUTED-COMMIT (no test failures); this standalone slice has no TP-IMP unit shard, so b53df0e8f68d2613e8d43e95040a9385b8d68d2a (failover barrier-sync of TestHedgingFirstTokenWinnerNoInterleave and TestHedgingLoserSettlementClasses) and 03107d4c51db536d1a1aebfc9183ca8f88639ee8 (ingress TP70 barrier-sync of TestTP70HedgedRaceWinnerOnlyBytes) are accounted under this amendment: commit_sha 03107d4c accounts the test-fix commit and covered_commits=[b53df0e8f68d2613e8d43e95040a9385b8d68d2a] accounts the implementation commit (validator covered_commits entries must be strict ancestors of commit_sha). Dual-approved bound to 03107d4c: Code Reviewer APPROVE 01a2b083-bffe-7d04-916c-fea38d318b22 (REV-PAND173-AMEND-CR, verdict_sha256 e09c56389db6498b7c02e05a4f7b8b2be0c7591d5ee805b00ae2a0545910426e) and Security Auditor APPROVE 01a2b078-d103-7bbf-b36a-0fa5b3276496 (REV-PAND173-AMEND-SA, verdict_sha256 91ea6e00d277f03985936bd4b51e98d252e1c9122a44dac6cb85f1650381212f), QA PASS 01a2b082-ead5-7981-84f8-2997f87aa9f5 concurring. Production code untouched; windows Stage 1 leg passed first-attempt on 03107d4c. This record commit touches program-checkpoints.json only."
+    },
+    {
+      "amendment_id": "TPIMP0081-SANCTIONED-DATAPLANE-UPLOADS",
+      "commit_sha": "dcf0a0d5583f888c022fc96d64fef60c13d5a290",
+      "covered_commits": [
+        "c9653c89d43083a7f0a5f494886777e2dd827b2d",
+        "5620b05e5ff15c867e6a7d1827ef052266d1c63a",
+        "fd00006777f2c04434c9916d53d91ed7b1aa8551",
+        "2c1d37ddebc0e085d83b25d43681467f9cf4c377",
+        "6de74daa80551ab90a757bfc016644cf5d8efb82"
+      ],
+      "code_reviewer_review_id": "REV-TPIMP0081-AMEND-CR",
+      "security_auditor_review_id": "REV-TPIMP0081-AMEND-SA",
+      "reason": "TP-IMP-0081 sanctioned resumable-upload dataplane operations absent from frozen target (PAND-119, Tech Lead ruling 01a2b0ff-8ad1-72d5-992f-3ecfa2d5113f): the frozen dataplane-v1 target omits POST /v1/uploads, PUT /v1/uploads/{fileId}/chunks, and POST /v1/uploads/{fileId}/complete, which DOM-21 \\u00a72.1 resumable staged uploads (FEAT-125/126 Part 1) require this slice to register (the thirteen /v1/files* + /v1/batches* + /v1/messages/batches* operations are present in the frozen target and need no entry). c9653c89 adds exactly those three exact method+path triples to SANCTIONED_DATAPLANE_UPLOADS, subtracted from invented only when label == \"dataplane\"; dataplane behavior, the RC9-deleted check, and the TP-IMP-0106 terminal equality limb are unchanged, and any other beyond-target operation still fails CONTRACT-COMPAT. Frozen target byte-identical; fixtures cover sanctioned-pass, unsanctioned-still-fails, wildcard-still-fails, and admin-boundary-still-fails. Dual-approved: Code Reviewer APPROVE 01a2b19f-1a71-75db-9d19-58b4d6c9f356 (REV-TPIMP0081-AMEND-CR, verdict_sha256 47a48bac6bb81d98e813bc945ca8994242b1d11fe65f98053e6d2e4e312a65fd) and Security Auditor APPROVE 01a2b1a5-c7ac-70a9-bc80-5306e0115645 (REV-TPIMP0081-AMEND-SA, verdict_sha256 d8bfd7e3912848f9e28d51c762a0ce3f8d3465a73bb644d3fa3bd754ff0e5bf9), both bound to 876e85db (qualified head: 7ec193e5 slice + 7e90168d Stage-1 CI fixes + clean ort merge of PAND-173 develop tip 67181072), amendment limb explicitly covering c9653c89. covered_commits=[c9653c89d43083a7f0a5f494886777e2dd827b2d, 5620b05e5ff15c867e6a7d1827ef052266d1c63a, fd00006777f2c04434c9916d53d91ed7b1aa8551, 2c1d37ddebc0e085d83b25d43681467f9cf4c377, 6de74daa80551ab90a757bfc016644cf5d8efb82] additionally accounts the superseded first record chain (5620b05e acceptance + fd000067 amendment, reverted by 2c1d37dd/6de74daa after the Stage-1 CI failure) so the full chain is accounted exactly once. Residual recorded: the sanctioned set is a known frozen-target gap inherited by TP-IMP-0106 target-parity reckoning through the same pillar; it does not satisfy the 0106 equality limb and must be reconciled before 0106 acceptance. DEV-0081-A (nil upstream batch dispatcher / no background-response polling), DEV-0081-B (Security Auditor Low residuals), and DEV-0081-C (LOCAL_QUOTA_FS only; VALIDATING collapse) follow-up dispositions remain required before any dispatched-batch, background-response, or production representation."
     }
   ]
 }

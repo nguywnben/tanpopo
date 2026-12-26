@@ -49,8 +49,11 @@ import (
 	"github.com/nguywnben/tanpopo/internal/iam/vkey"
 	"github.com/nguywnben/tanpopo/internal/iam/wif"
 	"github.com/nguywnben/tanpopo/internal/ingress/a2a"
+	"github.com/nguywnben/tanpopo/internal/ingress/batch"
 	"github.com/nguywnben/tanpopo/internal/ingress/cache"
+	"github.com/nguywnben/tanpopo/internal/ingress/files"
 	ingresshttp "github.com/nguywnben/tanpopo/internal/ingress/http"
+	"github.com/nguywnben/tanpopo/internal/ingress/idempotency"
 	"github.com/nguywnben/tanpopo/internal/ingress/mcp/approval"
 	mcphub "github.com/nguywnben/tanpopo/internal/ingress/mcp/hub"
 	"github.com/nguywnben/tanpopo/internal/pkg/i18n"
@@ -71,6 +74,7 @@ import (
 	"github.com/nguywnben/tanpopo/internal/storage/port"
 	"github.com/nguywnben/tanpopo/internal/storage/postgres"
 	"github.com/nguywnben/tanpopo/internal/storage/sqlite"
+	"github.com/nguywnben/tanpopo/internal/storage/staging"
 	telemetry "github.com/nguywnben/tanpopo/internal/telemetry/otel"
 	"github.com/nguywnben/tanpopo/internal/telemetry/privacy"
 	"github.com/nguywnben/tanpopo/internal/telemetry/ttl"
@@ -821,6 +825,8 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 		}
 	}
 	var closeDataServer func() error
+	var stagingStoreHandle *staging.Store
+	var stopStagingCleaner func()
 	var dataServerReady func(context.Context) error
 	var telemetryPipeline *telemetry.Pipeline
 	var cleanupOnce sync.Once
@@ -836,6 +842,12 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 				}
 			}
 			recordActiveDBConnections("shutdown start")
+			if stopStagingCleaner != nil {
+				stopStagingCleaner()
+			}
+			if stagingStoreHandle != nil {
+				shutdownErr = errors.Join(shutdownErr, stagingStoreHandle.Close())
+			}
 			if closeDataServer != nil {
 				shutdownErr = errors.Join(shutdownErr, closeDataServer())
 				recordActiveDBConnections("after data server close")
@@ -1293,6 +1305,64 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 			cleanup()
 			return nil, nil, nil, fmt.Errorf("initialize conversation store: %w", cerr)
 		}
+		// TP-IMP-0081 (Tech Lead ruling refinement 2 as amended):
+		// encrypted staging store + files/batch handlers at this
+		// existing construction site. Staging root is
+		// TANPOPO_STAGING_DIR or dataDir/staging (0700, pluginsDir
+		// pattern) so DB-referenced fil_ chunks survive restart.
+		// Construction failure fails startup closed. No upstream
+		// batch dispatcher is wired (no provider Batch client exists
+		// in-tree): jobs remain QUEUED and settlement is exercised by
+		// tests with fakes — recorded residual, no fake success.
+		stagingDir := stagedDataDir(dataDir)
+		if err := os.MkdirAll(stagingDir, 0o700); err != nil {
+			cleanup()
+			return nil, nil, nil, fmt.Errorf("initialize staging dir: %w", err)
+		}
+		stagingStore, serr := staging.NewStore(staging.Config{
+			DB: db, RootDir: stagingDir, Audit: auditLog,
+			Wrapper: files.VaultDEKWrapper{Vault: vaultStore},
+		})
+		if serr != nil {
+			cleanup()
+			return nil, nil, nil, fmt.Errorf("initialize staging store: %w", serr)
+		}
+		stagingStoreHandle = stagingStore
+		stagedPricer, serr := batch.NewSnapshotPricer(snaps, catalogRepo)
+		if serr != nil {
+			cleanup()
+			return nil, nil, nil, fmt.Errorf("initialize batch pricer: %w", serr)
+		}
+		batchSvc, serr := batch.NewService(batch.Service{
+			DB: db, Ledger: ledgerService, Staging: stagingStore,
+			Pricer: stagedPricer, Scanner: files.GuardrailTextScanner{},
+			Audit: auditLog,
+		})
+		if serr != nil {
+			cleanup()
+			return nil, nil, nil, fmt.Errorf("initialize batch service: %w", serr)
+		}
+		// Reference fence (CR R8): staging expiry/deletion refuses
+		// files a non-terminal batch still pins as input.
+		stagingStore.SetReferenceChecker(batchSvc)
+		stagedGuard := idempotency.NewGuard(idempotency.Config{DB: db})
+		stagedFilesAuth := ingresshttp.NewStagedFilesAuthenticator()
+		stagedBatchAuth := ingresshttp.NewStagedBatchAuthenticator()
+		stagedFilesHandler, serr := files.NewHandler(files.Handler{
+			Store: stagingStore, Auth: stagedFilesAuth, Guard: stagedGuard,
+		})
+		if serr != nil {
+			cleanup()
+			return nil, nil, nil, fmt.Errorf("initialize staged files handler: %w", serr)
+		}
+		stagedBatchHandler, serr := batch.NewHandler(batch.Handler{
+			Svc: batchSvc, Auth: stagedBatchAuth, Guard: stagedGuard,
+		})
+		if serr != nil {
+			cleanup()
+			return nil, nil, nil, fmt.Errorf("initialize batch handler: %w", serr)
+		}
+		stopStagingCleaner = stagingStore.StartCleaner(runtimeCtx, time.Minute, nil)
 		// TP-IMP-0077 (Tech Lead ruling 01a2ad85 item 3, bounded to
 		// this existing construction site): provision SSRF-guarded
 		// detector clients for enabled HTTP guardrail connectors
@@ -1313,6 +1383,7 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 		})
 		dataServer, err = ingresshttp.NewServer(ingresshttp.ServerConfig{
 			Snapshots: snaps, Broker: blindBroker, KillSwitch: killSwitch, PluginsDir: pluginsDir, Audit: auditLog, IdempotencyDB: db, ConversationStore: conversationStore,
+			FilesHandler: stagedFilesHandler, BatchHandler: stagedBatchHandler,
 			PolicyEvaluator: ingressPolicyEval, WSTVerifier: wstVerifier,
 			ExtensionQuarantine:      installerService.QuarantineInstallation,
 			RateLimiter:              vkRateLimiter,
@@ -1330,6 +1401,8 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 			cleanup()
 			return nil, nil, nil, fmt.Errorf("initialize Data Plane: %w", err)
 		}
+		stagedFilesAuth.Bind(dataServer)
+		stagedBatchAuth.Bind(dataServer)
 		closeDataServer = func() error {
 			shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
@@ -1970,6 +2043,14 @@ func splitCSVEnv(name string) []string {
 		}
 	}
 	return out
+}
+
+// stagedDataDir resolves the TP-IMP-0081 staging root:
+// TANPOPO_STAGING_DIR when set, otherwise dataDir/staging so
+// DB-referenced fil_ chunks survive restart (Tech Lead ruling
+// refinement 2 as amended, PAND-119).
+func stagedDataDir(dataDir string) string {
+	return envOr("TANPOPO_STAGING_DIR", filepath.Join(dataDir, "staging"))
 }
 
 func envOr(name, fallback string) string {
