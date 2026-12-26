@@ -35,7 +35,56 @@
   "verification_status": "NOT_STARTED",
   "verification_evidence": [],
   "independent_review_ids": [],
-  "path_refinements": [],
+  "path_refinements": [
+    {
+      "unit_id": "TP-IMP-0081",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2b0ff-8ad1-72d5-992f-3ecfa2d5113f",
+      "reason": "Ingress ServerConfig/Server files+batch handler fields and the 12 /v1/files*+/v1/uploads*+/v1/batches*+/v1/messages/batches* route templates delegating to owned internal/ingress/files and internal/ingress/batch via thin authenticateProviderRequest adapters (refinement 1, Tech Lead ruling on PAND-119 comment 01a2b0ff-8ad1-72d5-992f-3ecfa2d5113f).",
+      "paths": [
+        "internal/ingress/http/server.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0081",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2b0ff-8ad1-72d5-992f-3ecfa2d5113f",
+      "reason": "Serve construction/wiring only at existing sites: staging store (TANPOPO_STAGING_DIR else dataDir/staging 0700), vault FileDEK wrapper, files/batch handlers, ServerConfig assignment, TTL cleaner start; construction failure fails startup closed; nil batch dispatcher residual recorded (refinement 2 as amended, Tech Lead ruling on PAND-119 comment 01a2b0ff-8ad1-72d5-992f-3ecfa2d5113f).",
+      "paths": [
+        "cmd/tanpopo/serve.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0081",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2b0ff-8ad1-72d5-992f-3ecfa2d5113f",
+      "reason": "Additive RecordKindStagedFileDEK=staged_file_dek allowlisted in ProjectRecordAAD/SealProjectBlob/UnsealProjectBlob (+error strings) only (refinement 3, Tech Lead ruling on PAND-119 comment 01a2b0ff-8ad1-72d5-992f-3ecfa2d5113f).",
+      "paths": [
+        "internal/security/vault/envelope.go",
+        "internal/security/vault/store.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0081",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2b0ff-8ad1-72d5-992f-3ecfa2d5113f",
+      "reason": "Additive PrefixEscrow=esc (canonical count 41->42, count comments corrected; no prefix renamed/reordered) (refinement 4, Tech Lead ruling on PAND-119 comment 01a2b0ff-8ad1-72d5-992f-3ecfa2d5113f).",
+      "paths": [
+        "internal/pkg/idgen/idgen.go",
+        "internal/pkg/idgen/idgen_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0081",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2b0ff-8ad1-72d5-992f-3ecfa2d5113f",
+      "reason": "Test siblings for server adapter/wiring coverage only (refinement 5, Tech Lead ruling on PAND-119 comment 01a2b0ff-8ad1-72d5-992f-3ecfa2d5113f).",
+      "paths": [
+        "internal/ingress/http/tpimp0081_test.go",
+        "cmd/tanpopo/tpimp0081_serve_test.go"
+      ]
+    }
+  ],
   "migration_refinements": [],
   "blocker_or_failure": null,
   "acceptance_authority": null,
