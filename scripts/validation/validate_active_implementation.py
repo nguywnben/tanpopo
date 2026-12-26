@@ -244,6 +244,8 @@ SANCTIONED_ADMIN_OPS = {
     # GET are present there and need no entry). Exact ops only.
     # This sanction is inherited by the TP-IMP-0106 HEAD == frozen-
     # target equality limb and does not satisfy it.
+    # Amendment accounting: TPIMP0080-SANCTIONED-AUDIT-EVIDENCE-OPS
+    # (program-checkpoints record; tuple delta at 0fd5528e).
     ("GET", "/admin/v1/audit-events/seals"),
     ("GET", "/admin/v1/organizations/{orgId}/compliance-profile"),
     ("PATCH", "/admin/v1/organizations/{orgId}/compliance-profile"),
