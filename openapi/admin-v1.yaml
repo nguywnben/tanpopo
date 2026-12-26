@@ -2314,6 +2314,107 @@ components:
         last_used_at_ms: { type: ["integer", "null"], format: int64 }
         created_at_ms: { type: integer, format: int64 }
 
+    # TP-IMP-0078 (FEAT-134/135/137) custody and privacy schemas.
+    HpkeDebugCapsuleView:
+      type: object
+      properties:
+        id: { type: string }
+        org_id: { type: string }
+        project_id: { type: string }
+        request_id: { type: string }
+        subject_pseudonym: { type: string }
+        custody_mode: { type: string }
+        kem_suite: { type: string }
+        recipient_key_id: { type: string }
+        state: { type: string }
+        created_at_ms: { type: integer, format: int64 }
+        expires_at_ms: { type: integer, format: int64 }
+        threat_model_note: { type: string }
+    HpkeDebugCapsuleExportView:
+      allOf:
+        - $ref: "#/components/schemas/HpkeDebugCapsuleView"
+        - type: object
+          properties:
+            hpke_enc_b64: { type: string }
+            sealed_payload_b64: { type: string }
+            recovery: { type: string }
+    SubjectErasureView:
+      type: object
+      properties:
+        erased:
+          type: array
+          items:
+            type: object
+            properties:
+              org_id: { type: string }
+              project_id: { type: string }
+              subject_pseudonym: { type: string }
+              receipt:
+                type: object
+                additionalProperties: true
+        deferred:
+          type: array
+          items:
+            type: object
+            properties:
+              org_id: { type: string }
+              project_id: { type: string }
+              subject_pseudonym: { type: string }
+              matter_id: { type: string }
+        elapsed_ms: { type: integer, format: int64 }
+        matter_id: { type: string }
+    LegalHoldCreateRequest:
+      type: object
+      required: [matter_external_ref, legal_citation_note, custodian_pseudonyms, scoped_project_ids, scoped_record_classes, window_from_ms, window_to_ms, periodic_review_due_at_ms, enforcement_mode, worm_backend_mode, hpke_kem_suite, matter_hpke_public_key_b64, matter_hpke_key_id]
+      properties:
+        matter_external_ref: { type: string }
+        legal_citation_note: { type: string }
+        custodian_pseudonyms: { type: array, items: { type: string } }
+        scoped_project_ids: { type: array, items: { type: string } }
+        scoped_record_classes: { type: array, items: { type: string, enum: [AUDIT_EVENTS, USAGE_SETTLEMENTS, TRACE_METADATA, CONFIG_REVISIONS, DEBUG_CAPSULES, PROMPT_VERSIONS] } }
+        window_from_ms: { type: integer, format: int64 }
+        window_to_ms: { type: integer, format: int64 }
+        periodic_review_due_at_ms: { type: integer, format: int64 }
+        enforcement_mode: { type: string, enum: [ASYNC_VERIFIED, FAIL_CLOSED_STRICT] }
+        worm_backend_mode: { type: string, enum: [CLOUD_OBJECT_LOCK_COMPLIANCE, CLOUD_OBJECT_LOCK_GOVERNANCE, LOCAL_SEALED_HASH_CHAIN] }
+        hpke_kem_suite: { type: string, enum: [DHKEM_P256_HKDF_SHA256, MLKEM768_P256_HKDF_SHA256, FIPS_ONLY_ECDH_P256_GCM] }
+        matter_hpke_public_key_b64: { type: string }
+        matter_hpke_key_id: { type: string }
+    LegalHoldView:
+      type: object
+      properties:
+        id: { type: string }
+        org_id: { type: string }
+        matter_external_ref: { type: string }
+        legal_citation_note: { type: string }
+        custodian_pseudonyms: { type: array, items: { type: string } }
+        scoped_project_ids: { type: array, items: { type: string } }
+        scoped_record_classes: { type: array, items: { type: string } }
+        window_from_ms: { type: integer, format: int64 }
+        window_to_ms: { type: integer, format: int64 }
+        periodic_review_due_at_ms: { type: integer, format: int64 }
+        enforcement_mode: { type: string }
+        worm_backend_mode: { type: string }
+        hpke_kem_suite: { type: string }
+        matter_hpke_key_id: { type: string }
+        scope_jcs_sha256: { type: string }
+        proposer_principal_id: { type: string }
+        approver_principal_id: { type: string }
+        release_proposer_id: { type: string }
+        release_approver_id: { type: string }
+        state: { type: string }
+        created_at_ms: { type: integer, format: int64 }
+        activated_at_ms: { type: integer, format: int64 }
+        released_at_ms: { type: integer, format: int64 }
+        custodians:
+          type: array
+          items:
+            type: object
+            properties:
+              project_id: { type: string }
+              custodian_pseudonym: { type: string }
+        dual_custody_note: { type: string }
+
 paths:
   # ==================== GROUP A: BOOTSTRAP & AUTH (SCR-01) ====================
   /admin/v1/bootstrap/status:
@@ -8899,6 +9000,400 @@ paths:
                         event_type: { type: string }
                         code: { type: string }
                         created_at_ms: { type: integer, format: int64 }
+
+  # ==================== TP-IMP-0078: CRYPTOGRAPHIC CUSTODY & PRIVACY (FEAT-134/135/137) ====================
+  /admin/v1/debug-capsules/recipient-key:
+    post:
+      tags: [PrivacyAndLegalHolds]
+      operationId: registerCapsuleRecipientKey
+      summary: Register the offline HPKE recipient public key for an org (FEAT-134)
+      parameters:
+        - $ref: "#/components/parameters/OrgIdQueryParam"
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [key_id, kem_suite, public_key_b64]
+              properties:
+                key_id: { type: string }
+                kem_suite: { type: string, enum: [DHKEM_P256_HKDF_SHA256, MLKEM768_P256_HKDF_SHA256, FIPS_ONLY_ECDH_P256_GCM] }
+                public_key_b64: { type: string }
+      responses:
+        "200":
+          description: Recipient key registered
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [key_id, kem_suite, org_id]
+                properties:
+                  key_id: { type: string }
+                  kem_suite: { type: string }
+                  org_id: { type: string }
+        "422":
+          description: invalid recipient key or suite
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/debug-capsules:
+    post:
+      tags: [PrivacyAndLegalHolds]
+      operationId: captureDebugCapsule
+      summary: Seal one failure capsule (tokenize, scrub, HPKE) (FEAT-134)
+      parameters:
+        - $ref: "#/components/parameters/OrgIdQueryParam"
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [project_id, request_id, payload_json, capsule_ttl_hours]
+              properties:
+                project_id: { type: string }
+                request_id: { type: string }
+                subject_pseudonym: { type: string }
+                payload_json: { type: string }
+                capsule_ttl_hours: { type: integer, minimum: 1, maximum: 72 }
+                custody_mode: { type: string, enum: [RECIPIENT_HPKE_PRIMARY, FOUR_EYES_VAULT_SESSION] }
+                proposer_principal_id: { type: string }
+                approver_principal_id: { type: string }
+      responses:
+        "201":
+          description: Capsule sealed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/HpkeDebugCapsuleView" }
+        "422":
+          description: capsule_ttl_exceeds_hard_cap / four_eyes_approval_required
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "503":
+          description: recipient key not configured / privacy service unavailable
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+    get:
+      tags: [PrivacyAndLegalHolds]
+      operationId: listDebugCapsules
+      summary: List capsule metadata (never ciphertext) (FEAT-134)
+      parameters:
+        - $ref: "#/components/parameters/OrgIdQueryParam"
+        - { name: project_id, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: Capsule metadata list
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [capsules]
+                properties:
+                  capsules: { type: array, items: { $ref: "#/components/schemas/HpkeDebugCapsuleView" } }
+
+  /admin/v1/debug-capsules/{capsuleId}:
+    delete:
+      tags: [PrivacyAndLegalHolds]
+      operationId: shredDebugCapsule
+      summary: Shred one capsule; held capsules return 409 legal_hold_scoped_retention_active (FEAT-134/137)
+      parameters:
+        - { name: capsuleId, in: path, required: true, schema: { type: string } }
+        - $ref: "#/components/parameters/OrgIdQueryParam"
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+        - { name: project_id, in: query, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Capsule shredded
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, state]
+                properties:
+                  id: { type: string }
+                  state: { type: string }
+        "409":
+          description: legal_hold_scoped_retention_active
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "410":
+          description: debug_capsule_shredded
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/debug-capsules/{capsuleId}/export:
+    post:
+      tags: [PrivacyAndLegalHolds]
+      operationId: exportDebugCapsule
+      summary: Export capsule ciphertext for offline recipient recovery; audit-logged (FEAT-134)
+      parameters:
+        - { name: capsuleId, in: path, required: true, schema: { type: string } }
+        - $ref: "#/components/parameters/OrgIdQueryParam"
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+        - { name: project_id, in: query, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Capsule ciphertext export
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/HpkeDebugCapsuleExportView" }
+        "410":
+          description: debug_capsule_shredded
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/privacy/subjects/{subjectRef}:
+    delete:
+      tags: [PrivacyAndLegalHolds]
+      operationId: erasePrivacySubjectByDelete
+      summary: GDPR Art.17 salt-shredding erasure by psu_* or canonical subject reference (FEAT-135)
+      parameters:
+        - { name: subjectRef, in: path, required: true, schema: { type: string } }
+        - $ref: "#/components/parameters/OrgIdQueryParam"
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      responses:
+        "200":
+          description: Erasure complete (207 when partially held)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SubjectErasureView" }
+        "207":
+          description: Partial erasure; held slices deferred with matter ids
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SubjectErasureView" }
+        "409":
+          description: legal_hold_scoped_retention_active (all slices held)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/privacy/subjects/{subjectRef}/erase:
+    post:
+      tags: [PrivacyAndLegalHolds]
+      operationId: erasePrivacySubject
+      summary: GDPR Art.17 salt-shredding erasure (FEAT-135)
+      parameters:
+        - { name: subjectRef, in: path, required: true, schema: { type: string } }
+        - $ref: "#/components/parameters/OrgIdQueryParam"
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      responses:
+        "200":
+          description: Erasure complete (207 when partially held)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SubjectErasureView" }
+        "207":
+          description: Partial erasure; held slices deferred with matter ids
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SubjectErasureView" }
+        "409":
+          description: legal_hold_scoped_retention_active (all slices held)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/legal-holds:
+    post:
+      tags: [PrivacyAndLegalHolds]
+      operationId: createLegalHold
+      summary: Propose a 5D scoped dual-custody legal hold (FEAT-137)
+      parameters:
+        - $ref: "#/components/parameters/OrgIdQueryParam"
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LegalHoldCreateRequest" }
+      responses:
+        "201":
+          description: Matter proposed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LegalHoldView" }
+        "422":
+          description: incomplete 5D scope
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+    get:
+      tags: [PrivacyAndLegalHolds]
+      operationId: listLegalHolds
+      summary: List legal hold matters (FEAT-137)
+      parameters:
+        - $ref: "#/components/parameters/OrgIdQueryParam"
+      responses:
+        "200":
+          description: Legal hold matters
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [legal_holds]
+                properties:
+                  legal_holds: { type: array, items: { $ref: "#/components/schemas/LegalHoldView" } }
+
+  /admin/v1/legal-holds/{matterId}:
+    get:
+      tags: [PrivacyAndLegalHolds]
+      operationId: getLegalHold
+      summary: Load one legal hold matter (FEAT-137)
+      parameters:
+        - { name: matterId, in: path, required: true, schema: { type: string } }
+        - $ref: "#/components/parameters/OrgIdQueryParam"
+      responses:
+        "200":
+          description: Legal hold matter
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LegalHoldView" }
+    patch:
+      tags: [PrivacyAndLegalHolds]
+      operationId: renewLegalHoldReview
+      summary: Renew periodic review attestaton; If-Match state required (FEAT-137)
+      parameters:
+        - { name: matterId, in: path, required: true, schema: { type: string } }
+        - $ref: "#/components/parameters/OrgIdQueryParam"
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+        - { name: If-Match, in: header, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [periodic_review_due_at_ms]
+              properties:
+                periodic_review_due_at_ms: { type: integer, format: int64 }
+      responses:
+        "200":
+          description: Matter renewed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LegalHoldView" }
+        "403":
+          description: legal_hold_single_actor_release_forbidden
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/legal-holds/{matterId}/approve:
+    post:
+      tags: [PrivacyAndLegalHolds]
+      operationId: approveLegalHold
+      summary: Second-principal activation; If-Match PROPOSED_SCOPED required (FEAT-137)
+      parameters:
+        - { name: matterId, in: path, required: true, schema: { type: string } }
+        - $ref: "#/components/parameters/OrgIdQueryParam"
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+        - { name: If-Match, in: header, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Matter active
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LegalHoldView" }
+        "403":
+          description: legal_hold_single_actor_release_forbidden
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/legal-holds/{matterId}/release:
+    post:
+      tags: [PrivacyAndLegalHolds]
+      operationId: initiateLegalHoldRelease
+      summary: Initiate dual-custody release (202; hold remains enforced) (FEAT-137)
+      parameters:
+        - { name: matterId, in: path, required: true, schema: { type: string } }
+        - $ref: "#/components/parameters/OrgIdQueryParam"
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+        - { name: If-Match, in: header, required: true, schema: { type: string } }
+      responses:
+        "202":
+          description: Release pending second approver
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LegalHoldView" }
+        "403":
+          description: legal_hold_single_actor_release_forbidden
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/legal-holds/{matterId}/release/approve:
+    post:
+      tags: [PrivacyAndLegalHolds]
+      operationId: approveLegalHoldRelease
+      summary: Complete release by distinct second principal (FEAT-137)
+      parameters:
+        - { name: matterId, in: path, required: true, schema: { type: string } }
+        - $ref: "#/components/parameters/OrgIdQueryParam"
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+        - { name: If-Match, in: header, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Matter released
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LegalHoldView" }
+        "403":
+          description: legal_hold_single_actor_release_forbidden
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/legal-holds/{matterId}/archive:
+    post:
+      tags: [PrivacyAndLegalHolds]
+      operationId: archiveLegalHoldRecord
+      summary: Seal one record under the matter HPKE key and WORM-archive it (FEAT-137)
+      parameters:
+        - { name: matterId, in: path, required: true, schema: { type: string } }
+        - $ref: "#/components/parameters/OrgIdQueryParam"
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [record]
+              properties:
+                record: { type: string }
+      responses:
+        "201":
+          description: Record archived
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [org_id, matter_id, seq, manifest_sha256]
+                properties:
+                  org_id: { type: string }
+                  matter_id: { type: string }
+                  seq: { type: integer, format: int64 }
+                  manifest_sha256: { type: string }
+                  prev_manifest_sha256: { type: string }
+                  storage_uri: { type: string }
+                  etag: { type: string }
+                  kem_suite: { type: string }
+        "503":
+          description: compliance_archive_unavailable (FAIL_CLOSED_STRICT)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
 
   # ==================== TP-IMP-0060: WORKFORCE FEDERATION (FEAT-061..064) ====================
   /admin/v1/identity-providers:

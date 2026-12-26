@@ -2942,6 +2942,70 @@
         ],
         "type": "object"
       },
+      "HpkeDebugCapsuleExportView": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/HpkeDebugCapsuleView"
+          },
+          {
+            "properties": {
+              "hpke_enc_b64": {
+                "type": "string"
+              },
+              "recovery": {
+                "type": "string"
+              },
+              "sealed_payload_b64": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          }
+        ]
+      },
+      "HpkeDebugCapsuleView": {
+        "properties": {
+          "created_at_ms": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "custody_mode": {
+            "type": "string"
+          },
+          "expires_at_ms": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kem_suite": {
+            "type": "string"
+          },
+          "org_id": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "recipient_key_id": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "subject_pseudonym": {
+            "type": "string"
+          },
+          "threat_model_note": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "IdentityProviderView": {
         "properties": {
           "acs_url": {
@@ -3146,6 +3210,205 @@
           "abort_active_streams",
           "reason"
         ],
+        "type": "object"
+      },
+      "LegalHoldCreateRequest": {
+        "properties": {
+          "custodian_pseudonyms": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "enforcement_mode": {
+            "enum": [
+              "ASYNC_VERIFIED",
+              "FAIL_CLOSED_STRICT"
+            ],
+            "type": "string"
+          },
+          "hpke_kem_suite": {
+            "enum": [
+              "DHKEM_P256_HKDF_SHA256",
+              "MLKEM768_P256_HKDF_SHA256",
+              "FIPS_ONLY_ECDH_P256_GCM"
+            ],
+            "type": "string"
+          },
+          "legal_citation_note": {
+            "type": "string"
+          },
+          "matter_external_ref": {
+            "type": "string"
+          },
+          "matter_hpke_key_id": {
+            "type": "string"
+          },
+          "matter_hpke_public_key_b64": {
+            "type": "string"
+          },
+          "periodic_review_due_at_ms": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "scoped_project_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "scoped_record_classes": {
+            "items": {
+              "enum": [
+                "AUDIT_EVENTS",
+                "USAGE_SETTLEMENTS",
+                "TRACE_METADATA",
+                "CONFIG_REVISIONS",
+                "DEBUG_CAPSULES",
+                "PROMPT_VERSIONS"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "window_from_ms": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "window_to_ms": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "worm_backend_mode": {
+            "enum": [
+              "CLOUD_OBJECT_LOCK_COMPLIANCE",
+              "CLOUD_OBJECT_LOCK_GOVERNANCE",
+              "LOCAL_SEALED_HASH_CHAIN"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "matter_external_ref",
+          "legal_citation_note",
+          "custodian_pseudonyms",
+          "scoped_project_ids",
+          "scoped_record_classes",
+          "window_from_ms",
+          "window_to_ms",
+          "periodic_review_due_at_ms",
+          "enforcement_mode",
+          "worm_backend_mode",
+          "hpke_kem_suite",
+          "matter_hpke_public_key_b64",
+          "matter_hpke_key_id"
+        ],
+        "type": "object"
+      },
+      "LegalHoldView": {
+        "properties": {
+          "activated_at_ms": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "approver_principal_id": {
+            "type": "string"
+          },
+          "created_at_ms": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "custodian_pseudonyms": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "custodians": {
+            "items": {
+              "properties": {
+                "custodian_pseudonym": {
+                  "type": "string"
+                },
+                "project_id": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "dual_custody_note": {
+            "type": "string"
+          },
+          "enforcement_mode": {
+            "type": "string"
+          },
+          "hpke_kem_suite": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "legal_citation_note": {
+            "type": "string"
+          },
+          "matter_external_ref": {
+            "type": "string"
+          },
+          "matter_hpke_key_id": {
+            "type": "string"
+          },
+          "org_id": {
+            "type": "string"
+          },
+          "periodic_review_due_at_ms": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "proposer_principal_id": {
+            "type": "string"
+          },
+          "release_approver_id": {
+            "type": "string"
+          },
+          "release_proposer_id": {
+            "type": "string"
+          },
+          "released_at_ms": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "scope_jcs_sha256": {
+            "type": "string"
+          },
+          "scoped_project_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "scoped_record_classes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "state": {
+            "type": "string"
+          },
+          "window_from_ms": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "window_to_ms": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "worm_backend_mode": {
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "LicenseWaiver": {
@@ -6011,6 +6274,59 @@
             "type": "integer"
           },
           "step_up_token": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "SubjectErasureView": {
+        "properties": {
+          "deferred": {
+            "items": {
+              "properties": {
+                "matter_id": {
+                  "type": "string"
+                },
+                "org_id": {
+                  "type": "string"
+                },
+                "project_id": {
+                  "type": "string"
+                },
+                "subject_pseudonym": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "elapsed_ms": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "erased": {
+            "items": {
+              "properties": {
+                "org_id": {
+                  "type": "string"
+                },
+                "project_id": {
+                  "type": "string"
+                },
+                "receipt": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "subject_pseudonym": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "matter_id": {
             "type": "string"
           }
         },
@@ -10060,6 +10376,363 @@
         ]
       }
     },
+    "/admin/v1/debug-capsules": {
+      "get": {
+        "operationId": "listDebugCapsules",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgIdQueryParam"
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "capsules": {
+                      "items": {
+                        "$ref": "#/components/schemas/HpkeDebugCapsuleView"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "capsules"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Capsule metadata list"
+          }
+        },
+        "summary": "List capsule metadata (never ciphertext) (FEAT-134)",
+        "tags": [
+          "PrivacyAndLegalHolds"
+        ]
+      },
+      "post": {
+        "operationId": "captureDebugCapsule",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgIdQueryParam"
+          },
+          {
+            "$ref": "#/components/parameters/CsrfTokenHeader"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "approver_principal_id": {
+                    "type": "string"
+                  },
+                  "capsule_ttl_hours": {
+                    "maximum": 72,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "custody_mode": {
+                    "enum": [
+                      "RECIPIENT_HPKE_PRIMARY",
+                      "FOUR_EYES_VAULT_SESSION"
+                    ],
+                    "type": "string"
+                  },
+                  "payload_json": {
+                    "type": "string"
+                  },
+                  "project_id": {
+                    "type": "string"
+                  },
+                  "proposer_principal_id": {
+                    "type": "string"
+                  },
+                  "request_id": {
+                    "type": "string"
+                  },
+                  "subject_pseudonym": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "project_id",
+                  "request_id",
+                  "payload_json",
+                  "capsule_ttl_hours"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HpkeDebugCapsuleView"
+                }
+              }
+            },
+            "description": "Capsule sealed"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "capsule_ttl_exceeds_hard_cap / four_eyes_approval_required"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "recipient key not configured / privacy service unavailable"
+          }
+        },
+        "summary": "Seal one failure capsule (tokenize, scrub, HPKE) (FEAT-134)",
+        "tags": [
+          "PrivacyAndLegalHolds"
+        ]
+      }
+    },
+    "/admin/v1/debug-capsules/recipient-key": {
+      "post": {
+        "operationId": "registerCapsuleRecipientKey",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgIdQueryParam"
+          },
+          {
+            "$ref": "#/components/parameters/CsrfTokenHeader"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "kem_suite": {
+                    "enum": [
+                      "DHKEM_P256_HKDF_SHA256",
+                      "MLKEM768_P256_HKDF_SHA256",
+                      "FIPS_ONLY_ECDH_P256_GCM"
+                    ],
+                    "type": "string"
+                  },
+                  "key_id": {
+                    "type": "string"
+                  },
+                  "public_key_b64": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "key_id",
+                  "kem_suite",
+                  "public_key_b64"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "kem_suite": {
+                      "type": "string"
+                    },
+                    "key_id": {
+                      "type": "string"
+                    },
+                    "org_id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "key_id",
+                    "kem_suite",
+                    "org_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Recipient key registered"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "invalid recipient key or suite"
+          }
+        },
+        "summary": "Register the offline HPKE recipient public key for an org (FEAT-134)",
+        "tags": [
+          "PrivacyAndLegalHolds"
+        ]
+      }
+    },
+    "/admin/v1/debug-capsules/{capsuleId}": {
+      "delete": {
+        "operationId": "shredDebugCapsule",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "capsuleId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/OrgIdQueryParam"
+          },
+          {
+            "$ref": "#/components/parameters/CsrfTokenHeader"
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "state"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Capsule shredded"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "legal_hold_scoped_retention_active"
+          },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "debug_capsule_shredded"
+          }
+        },
+        "summary": "Shred one capsule; held capsules return 409 legal_hold_scoped_retention_active (FEAT-134/137)",
+        "tags": [
+          "PrivacyAndLegalHolds"
+        ]
+      }
+    },
+    "/admin/v1/debug-capsules/{capsuleId}/export": {
+      "post": {
+        "operationId": "exportDebugCapsule",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "capsuleId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/OrgIdQueryParam"
+          },
+          {
+            "$ref": "#/components/parameters/CsrfTokenHeader"
+          },
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HpkeDebugCapsuleExportView"
+                }
+              }
+            },
+            "description": "Capsule ciphertext export"
+          },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "debug_capsule_shredded"
+          }
+        },
+        "summary": "Export capsule ciphertext for offline recipient recovery; audit-logged (FEAT-134)",
+        "tags": [
+          "PrivacyAndLegalHolds"
+        ]
+      }
+    },
     "/admin/v1/deployments": {
       "get": {
         "operationId": "listDeployments",
@@ -12622,6 +13295,459 @@
         "summary": "Clear an active emergency kill switch with audited reason and version check (SCR-14)",
         "tags": [
           "SecurityCenter"
+        ]
+      }
+    },
+    "/admin/v1/legal-holds": {
+      "get": {
+        "operationId": "listLegalHolds",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgIdQueryParam"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "legal_holds": {
+                      "items": {
+                        "$ref": "#/components/schemas/LegalHoldView"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "legal_holds"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Legal hold matters"
+          }
+        },
+        "summary": "List legal hold matters (FEAT-137)",
+        "tags": [
+          "PrivacyAndLegalHolds"
+        ]
+      },
+      "post": {
+        "operationId": "createLegalHold",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgIdQueryParam"
+          },
+          {
+            "$ref": "#/components/parameters/CsrfTokenHeader"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LegalHoldCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegalHoldView"
+                }
+              }
+            },
+            "description": "Matter proposed"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "incomplete 5D scope"
+          }
+        },
+        "summary": "Propose a 5D scoped dual-custody legal hold (FEAT-137)",
+        "tags": [
+          "PrivacyAndLegalHolds"
+        ]
+      }
+    },
+    "/admin/v1/legal-holds/{matterId}": {
+      "get": {
+        "operationId": "getLegalHold",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "matterId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/OrgIdQueryParam"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegalHoldView"
+                }
+              }
+            },
+            "description": "Legal hold matter"
+          }
+        },
+        "summary": "Load one legal hold matter (FEAT-137)",
+        "tags": [
+          "PrivacyAndLegalHolds"
+        ]
+      },
+      "patch": {
+        "operationId": "renewLegalHoldReview",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "matterId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/OrgIdQueryParam"
+          },
+          {
+            "$ref": "#/components/parameters/CsrfTokenHeader"
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "periodic_review_due_at_ms": {
+                    "format": "int64",
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "periodic_review_due_at_ms"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegalHoldView"
+                }
+              }
+            },
+            "description": "Matter renewed"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "legal_hold_single_actor_release_forbidden"
+          }
+        },
+        "summary": "Renew periodic review attestaton; If-Match state required (FEAT-137)",
+        "tags": [
+          "PrivacyAndLegalHolds"
+        ]
+      }
+    },
+    "/admin/v1/legal-holds/{matterId}/approve": {
+      "post": {
+        "operationId": "approveLegalHold",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "matterId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/OrgIdQueryParam"
+          },
+          {
+            "$ref": "#/components/parameters/CsrfTokenHeader"
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegalHoldView"
+                }
+              }
+            },
+            "description": "Matter active"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "legal_hold_single_actor_release_forbidden"
+          }
+        },
+        "summary": "Second-principal activation; If-Match PROPOSED_SCOPED required (FEAT-137)",
+        "tags": [
+          "PrivacyAndLegalHolds"
+        ]
+      }
+    },
+    "/admin/v1/legal-holds/{matterId}/archive": {
+      "post": {
+        "operationId": "archiveLegalHoldRecord",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "matterId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/OrgIdQueryParam"
+          },
+          {
+            "$ref": "#/components/parameters/CsrfTokenHeader"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "record": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "record"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "etag": {
+                      "type": "string"
+                    },
+                    "kem_suite": {
+                      "type": "string"
+                    },
+                    "manifest_sha256": {
+                      "type": "string"
+                    },
+                    "matter_id": {
+                      "type": "string"
+                    },
+                    "org_id": {
+                      "type": "string"
+                    },
+                    "prev_manifest_sha256": {
+                      "type": "string"
+                    },
+                    "seq": {
+                      "format": "int64",
+                      "type": "integer"
+                    },
+                    "storage_uri": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "org_id",
+                    "matter_id",
+                    "seq",
+                    "manifest_sha256"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Record archived"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "compliance_archive_unavailable (FAIL_CLOSED_STRICT)"
+          }
+        },
+        "summary": "Seal one record under the matter HPKE key and WORM-archive it (FEAT-137)",
+        "tags": [
+          "PrivacyAndLegalHolds"
+        ]
+      }
+    },
+    "/admin/v1/legal-holds/{matterId}/release": {
+      "post": {
+        "operationId": "initiateLegalHoldRelease",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "matterId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/OrgIdQueryParam"
+          },
+          {
+            "$ref": "#/components/parameters/CsrfTokenHeader"
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegalHoldView"
+                }
+              }
+            },
+            "description": "Release pending second approver"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "legal_hold_single_actor_release_forbidden"
+          }
+        },
+        "summary": "Initiate dual-custody release (202; hold remains enforced) (FEAT-137)",
+        "tags": [
+          "PrivacyAndLegalHolds"
+        ]
+      }
+    },
+    "/admin/v1/legal-holds/{matterId}/release/approve": {
+      "post": {
+        "operationId": "approveLegalHoldRelease",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "matterId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/OrgIdQueryParam"
+          },
+          {
+            "$ref": "#/components/parameters/CsrfTokenHeader"
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LegalHoldView"
+                }
+              }
+            },
+            "description": "Matter released"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "legal_hold_single_actor_release_forbidden"
+          }
+        },
+        "summary": "Complete release by distinct second principal (FEAT-137)",
+        "tags": [
+          "PrivacyAndLegalHolds"
         ]
       }
     },
@@ -16192,6 +17318,120 @@
         "summary": "Approve (promote candidate) or reject (pin active) a quarantined price change",
         "tags": [
           "ModelsAndDeployments"
+        ]
+      }
+    },
+    "/admin/v1/privacy/subjects/{subjectRef}": {
+      "delete": {
+        "operationId": "erasePrivacySubjectByDelete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "subjectRef",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/OrgIdQueryParam"
+          },
+          {
+            "$ref": "#/components/parameters/CsrfTokenHeader"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubjectErasureView"
+                }
+              }
+            },
+            "description": "Erasure complete (207 when partially held)"
+          },
+          "207": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubjectErasureView"
+                }
+              }
+            },
+            "description": "Partial erasure; held slices deferred with matter ids"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "legal_hold_scoped_retention_active (all slices held)"
+          }
+        },
+        "summary": "GDPR Art.17 salt-shredding erasure by psu_* or canonical subject reference (FEAT-135)",
+        "tags": [
+          "PrivacyAndLegalHolds"
+        ]
+      }
+    },
+    "/admin/v1/privacy/subjects/{subjectRef}/erase": {
+      "post": {
+        "operationId": "erasePrivacySubject",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "subjectRef",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/OrgIdQueryParam"
+          },
+          {
+            "$ref": "#/components/parameters/CsrfTokenHeader"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubjectErasureView"
+                }
+              }
+            },
+            "description": "Erasure complete (207 when partially held)"
+          },
+          "207": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubjectErasureView"
+                }
+              }
+            },
+            "description": "Partial erasure; held slices deferred with matter ids"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "legal_hold_scoped_retention_active (all slices held)"
+          }
+        },
+        "summary": "GDPR Art.17 salt-shredding erasure (FEAT-135)",
+        "tags": [
+          "PrivacyAndLegalHolds"
         ]
       }
     },

@@ -2857,6 +2857,213 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/debug-capsules/recipient-key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Register the offline HPKE recipient public key for an org (FEAT-134) */
+        post: operations["registerCapsuleRecipientKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/debug-capsules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List capsule metadata (never ciphertext) (FEAT-134) */
+        get: operations["listDebugCapsules"];
+        put?: never;
+        /** Seal one failure capsule (tokenize, scrub, HPKE) (FEAT-134) */
+        post: operations["captureDebugCapsule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/debug-capsules/{capsuleId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Shred one capsule; held capsules return 409 legal_hold_scoped_retention_active (FEAT-134/137) */
+        delete: operations["shredDebugCapsule"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/debug-capsules/{capsuleId}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Export capsule ciphertext for offline recipient recovery; audit-logged (FEAT-134) */
+        post: operations["exportDebugCapsule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/privacy/subjects/{subjectRef}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** GDPR Art.17 salt-shredding erasure by psu_* or canonical subject reference (FEAT-135) */
+        delete: operations["erasePrivacySubjectByDelete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/privacy/subjects/{subjectRef}/erase": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** GDPR Art.17 salt-shredding erasure (FEAT-135) */
+        post: operations["erasePrivacySubject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/legal-holds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List legal hold matters (FEAT-137) */
+        get: operations["listLegalHolds"];
+        put?: never;
+        /** Propose a 5D scoped dual-custody legal hold (FEAT-137) */
+        post: operations["createLegalHold"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/legal-holds/{matterId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Load one legal hold matter (FEAT-137) */
+        get: operations["getLegalHold"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Renew periodic review attestaton; If-Match state required (FEAT-137) */
+        patch: operations["renewLegalHoldReview"];
+        trace?: never;
+    };
+    "/admin/v1/legal-holds/{matterId}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Second-principal activation; If-Match PROPOSED_SCOPED required (FEAT-137) */
+        post: operations["approveLegalHold"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/legal-holds/{matterId}/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Initiate dual-custody release (202; hold remains enforced) (FEAT-137) */
+        post: operations["initiateLegalHoldRelease"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/legal-holds/{matterId}/release/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Complete release by distinct second principal (FEAT-137) */
+        post: operations["approveLegalHoldRelease"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/legal-holds/{matterId}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Seal one record under the matter HPKE key and WORM-archive it (FEAT-137) */
+        post: operations["archiveLegalHoldRecord"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/identity-providers": {
         parameters: {
             query?: never;
@@ -4839,6 +5046,103 @@ export interface components {
             last_used_at_ms?: number | null;
             /** Format: int64 */
             created_at_ms?: number;
+        };
+        HpkeDebugCapsuleView: {
+            id?: string;
+            org_id?: string;
+            project_id?: string;
+            request_id?: string;
+            subject_pseudonym?: string;
+            custody_mode?: string;
+            kem_suite?: string;
+            recipient_key_id?: string;
+            state?: string;
+            /** Format: int64 */
+            created_at_ms?: number;
+            /** Format: int64 */
+            expires_at_ms?: number;
+            threat_model_note?: string;
+        };
+        HpkeDebugCapsuleExportView: components["schemas"]["HpkeDebugCapsuleView"] & {
+            hpke_enc_b64?: string;
+            sealed_payload_b64?: string;
+            recovery?: string;
+        };
+        SubjectErasureView: {
+            erased?: {
+                org_id?: string;
+                project_id?: string;
+                subject_pseudonym?: string;
+                receipt?: {
+                    [key: string]: unknown;
+                };
+            }[];
+            deferred?: {
+                org_id?: string;
+                project_id?: string;
+                subject_pseudonym?: string;
+                matter_id?: string;
+            }[];
+            /** Format: int64 */
+            elapsed_ms?: number;
+            matter_id?: string;
+        };
+        LegalHoldCreateRequest: {
+            matter_external_ref: string;
+            legal_citation_note: string;
+            custodian_pseudonyms: string[];
+            scoped_project_ids: string[];
+            scoped_record_classes: ("AUDIT_EVENTS" | "USAGE_SETTLEMENTS" | "TRACE_METADATA" | "CONFIG_REVISIONS" | "DEBUG_CAPSULES" | "PROMPT_VERSIONS")[];
+            /** Format: int64 */
+            window_from_ms: number;
+            /** Format: int64 */
+            window_to_ms: number;
+            /** Format: int64 */
+            periodic_review_due_at_ms: number;
+            /** @enum {string} */
+            enforcement_mode: "ASYNC_VERIFIED" | "FAIL_CLOSED_STRICT";
+            /** @enum {string} */
+            worm_backend_mode: "CLOUD_OBJECT_LOCK_COMPLIANCE" | "CLOUD_OBJECT_LOCK_GOVERNANCE" | "LOCAL_SEALED_HASH_CHAIN";
+            /** @enum {string} */
+            hpke_kem_suite: "DHKEM_P256_HKDF_SHA256" | "MLKEM768_P256_HKDF_SHA256" | "FIPS_ONLY_ECDH_P256_GCM";
+            matter_hpke_public_key_b64: string;
+            matter_hpke_key_id: string;
+        };
+        LegalHoldView: {
+            id?: string;
+            org_id?: string;
+            matter_external_ref?: string;
+            legal_citation_note?: string;
+            custodian_pseudonyms?: string[];
+            scoped_project_ids?: string[];
+            scoped_record_classes?: string[];
+            /** Format: int64 */
+            window_from_ms?: number;
+            /** Format: int64 */
+            window_to_ms?: number;
+            /** Format: int64 */
+            periodic_review_due_at_ms?: number;
+            enforcement_mode?: string;
+            worm_backend_mode?: string;
+            hpke_kem_suite?: string;
+            matter_hpke_key_id?: string;
+            scope_jcs_sha256?: string;
+            proposer_principal_id?: string;
+            approver_principal_id?: string;
+            release_proposer_id?: string;
+            release_approver_id?: string;
+            state?: string;
+            /** Format: int64 */
+            created_at_ms?: number;
+            /** Format: int64 */
+            activated_at_ms?: number;
+            /** Format: int64 */
+            released_at_ms?: number;
+            custodians?: {
+                project_id?: string;
+                custodian_pseudonym?: string;
+            }[];
+            dual_custody_note?: string;
         };
     };
     responses: never;
@@ -13684,6 +13988,604 @@ export interface operations {
                             created_at_ms: number;
                         }[];
                     };
+                };
+            };
+        };
+    };
+    registerCapsuleRecipientKey: {
+        parameters: {
+            query?: {
+                org_id?: components["parameters"]["OrgIdQueryParam"];
+            };
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    key_id: string;
+                    /** @enum {string} */
+                    kem_suite: "DHKEM_P256_HKDF_SHA256" | "MLKEM768_P256_HKDF_SHA256" | "FIPS_ONLY_ECDH_P256_GCM";
+                    public_key_b64: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Recipient key registered */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        key_id: string;
+                        kem_suite: string;
+                        org_id: string;
+                    };
+                };
+            };
+            /** @description invalid recipient key or suite */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listDebugCapsules: {
+        parameters: {
+            query?: {
+                org_id?: components["parameters"]["OrgIdQueryParam"];
+                project_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Capsule metadata list */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        capsules: components["schemas"]["HpkeDebugCapsuleView"][];
+                    };
+                };
+            };
+        };
+    };
+    captureDebugCapsule: {
+        parameters: {
+            query?: {
+                org_id?: components["parameters"]["OrgIdQueryParam"];
+            };
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    project_id: string;
+                    request_id: string;
+                    subject_pseudonym?: string;
+                    payload_json: string;
+                    capsule_ttl_hours: number;
+                    /** @enum {string} */
+                    custody_mode?: "RECIPIENT_HPKE_PRIMARY" | "FOUR_EYES_VAULT_SESSION";
+                    proposer_principal_id?: string;
+                    approver_principal_id?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Capsule sealed */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HpkeDebugCapsuleView"];
+                };
+            };
+            /** @description capsule_ttl_exceeds_hard_cap / four_eyes_approval_required */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description recipient key not configured / privacy service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    shredDebugCapsule: {
+        parameters: {
+            query: {
+                org_id?: components["parameters"]["OrgIdQueryParam"];
+                project_id: string;
+            };
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                capsuleId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Capsule shredded */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                        state: string;
+                    };
+                };
+            };
+            /** @description legal_hold_scoped_retention_active */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description debug_capsule_shredded */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    exportDebugCapsule: {
+        parameters: {
+            query: {
+                org_id?: components["parameters"]["OrgIdQueryParam"];
+                project_id: string;
+            };
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                capsuleId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Capsule ciphertext export */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HpkeDebugCapsuleExportView"];
+                };
+            };
+            /** @description debug_capsule_shredded */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    erasePrivacySubjectByDelete: {
+        parameters: {
+            query?: {
+                org_id?: components["parameters"]["OrgIdQueryParam"];
+            };
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                subjectRef: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Erasure complete (207 when partially held) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubjectErasureView"];
+                };
+            };
+            /** @description Partial erasure; held slices deferred with matter ids */
+            207: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubjectErasureView"];
+                };
+            };
+            /** @description legal_hold_scoped_retention_active (all slices held) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    erasePrivacySubject: {
+        parameters: {
+            query?: {
+                org_id?: components["parameters"]["OrgIdQueryParam"];
+            };
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                subjectRef: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Erasure complete (207 when partially held) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubjectErasureView"];
+                };
+            };
+            /** @description Partial erasure; held slices deferred with matter ids */
+            207: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubjectErasureView"];
+                };
+            };
+            /** @description legal_hold_scoped_retention_active (all slices held) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listLegalHolds: {
+        parameters: {
+            query?: {
+                org_id?: components["parameters"]["OrgIdQueryParam"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Legal hold matters */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        legal_holds: components["schemas"]["LegalHoldView"][];
+                    };
+                };
+            };
+        };
+    };
+    createLegalHold: {
+        parameters: {
+            query?: {
+                org_id?: components["parameters"]["OrgIdQueryParam"];
+            };
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LegalHoldCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Matter proposed */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegalHoldView"];
+                };
+            };
+            /** @description incomplete 5D scope */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getLegalHold: {
+        parameters: {
+            query?: {
+                org_id?: components["parameters"]["OrgIdQueryParam"];
+            };
+            header?: never;
+            path: {
+                matterId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Legal hold matter */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegalHoldView"];
+                };
+            };
+        };
+    };
+    renewLegalHoldReview: {
+        parameters: {
+            query?: {
+                org_id?: components["parameters"]["OrgIdQueryParam"];
+            };
+            header: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+                "If-Match": string;
+            };
+            path: {
+                matterId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: int64 */
+                    periodic_review_due_at_ms: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Matter renewed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegalHoldView"];
+                };
+            };
+            /** @description legal_hold_single_actor_release_forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    approveLegalHold: {
+        parameters: {
+            query?: {
+                org_id?: components["parameters"]["OrgIdQueryParam"];
+            };
+            header: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+                "If-Match": string;
+            };
+            path: {
+                matterId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Matter active */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegalHoldView"];
+                };
+            };
+            /** @description legal_hold_single_actor_release_forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    initiateLegalHoldRelease: {
+        parameters: {
+            query?: {
+                org_id?: components["parameters"]["OrgIdQueryParam"];
+            };
+            header: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+                "If-Match": string;
+            };
+            path: {
+                matterId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Release pending second approver */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegalHoldView"];
+                };
+            };
+            /** @description legal_hold_single_actor_release_forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    approveLegalHoldRelease: {
+        parameters: {
+            query?: {
+                org_id?: components["parameters"]["OrgIdQueryParam"];
+            };
+            header: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+                "If-Match": string;
+            };
+            path: {
+                matterId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Matter released */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegalHoldView"];
+                };
+            };
+            /** @description legal_hold_single_actor_release_forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    archiveLegalHoldRecord: {
+        parameters: {
+            query?: {
+                org_id?: components["parameters"]["OrgIdQueryParam"];
+            };
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                matterId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    record: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Record archived */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        org_id: string;
+                        matter_id: string;
+                        /** Format: int64 */
+                        seq: number;
+                        manifest_sha256: string;
+                        prev_manifest_sha256?: string;
+                        storage_uri?: string;
+                        etag?: string;
+                        kem_suite?: string;
+                    };
+                };
+            };
+            /** @description compliance_archive_unavailable (FAIL_CLOSED_STRICT) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
                 };
             };
         };

@@ -207,6 +207,19 @@ SANCTIONED_ADMIN_OPS = {
     ("POST", "/admin/v1/guardrails/connectors/{connectorId}/probe"),
     ("POST", "/admin/v1/guardrails/classification/validate"),
     ("GET", "/admin/v1/security/incidents"),
+    # TP-IMP-0078 DOM-23 ops (Tech Lead ruling
+    # 01a2af86-1244-7807-b46f-556e1ea3ead1 on PAND-116): POST
+    # /admin/v1/debug-capsules/recipient-key, POST|DELETE
+    # /admin/v1/privacy/subjects/{subjectRef} (+/erase), POST
+    # /admin/v1/legal-holds/{matterId}/release/approve, and POST
+    # /admin/v1/legal-holds/{matterId}/archive required by
+    # FEAT-134/135/137, absent from the frozen admin target (the
+    # remaining capsule/hold ops are present there). Exact ops only.
+    ("POST", "/admin/v1/debug-capsules/recipient-key"),
+    ("DELETE", "/admin/v1/privacy/subjects/{subjectRef}"),
+    ("POST", "/admin/v1/privacy/subjects/{subjectRef}/erase"),
+    ("POST", "/admin/v1/legal-holds/{matterId}/release/approve"),
+    ("POST", "/admin/v1/legal-holds/{matterId}/archive"),
 }
 # TP-IMP-0066 sanctioned dataplane operations (Tech Lead ruling, PAND-104):
 # the ratified TP-IMP-0066 spec normatively requires these three

@@ -708,3 +708,140 @@ export async function listSecurityIncidents() {
   if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
   return result.data;
 }
+
+// TP-IMP-0078 cryptographic custody & privacy (FEAT-134/135/137).
+export type HpkeDebugCapsule = components['schemas']['HpkeDebugCapsuleView'];
+export type LegalHold = components['schemas']['LegalHoldView'];
+export type LegalHoldCreateBody = components['schemas']['LegalHoldCreateRequest'];
+export type CapsuleKEMSuite = 'DHKEM_P256_HKDF_SHA256' | 'MLKEM768_P256_HKDF_SHA256' | 'FIPS_ONLY_ECDH_P256_GCM';
+export type CapsuleCustodyMode = 'RECIPIENT_HPKE_PRIMARY' | 'FOUR_EYES_VAULT_SESSION';
+
+export async function registerCapsuleRecipientKey(orgId: string | undefined, body: {
+  key_id: string;
+  kem_suite: CapsuleKEMSuite;
+  public_key_b64: string;
+}) {
+  const result = await api.POST('/admin/v1/debug-capsules/recipient-key', {
+    params: {query: {org_id: orgId}},
+    body,
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function captureDebugCapsule(orgId: string | undefined, body: {
+  project_id: string;
+  request_id: string;
+  subject_pseudonym?: string;
+  payload_json: string;
+  capsule_ttl_hours: number;
+  custody_mode?: CapsuleCustodyMode;
+  proposer_principal_id?: string;
+  approver_principal_id?: string;
+}) {
+  const result = await api.POST('/admin/v1/debug-capsules', {
+    params: {query: {org_id: orgId}},
+    body,
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function listDebugCapsules(orgId: string | undefined, projectId?: string) {
+  const result = await api.GET('/admin/v1/debug-capsules', {
+    params: {query: {org_id: orgId, project_id: projectId}},
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function exportDebugCapsule(orgId: string | undefined, projectId: string, capsuleId: string) {
+  const result = await api.POST('/admin/v1/debug-capsules/{capsuleId}/export', {
+    params: {path: {capsuleId}, query: {org_id: orgId, project_id: projectId}},
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function shredDebugCapsule(orgId: string | undefined, projectId: string, capsuleId: string) {
+  const result = await api.DELETE('/admin/v1/debug-capsules/{capsuleId}', {
+    params: {path: {capsuleId}, query: {org_id: orgId, project_id: projectId}},
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function erasePrivacySubject(orgId: string | undefined, subjectRef: string) {
+  const result = await api.POST('/admin/v1/privacy/subjects/{subjectRef}/erase', {
+    params: {path: {subjectRef}, query: {org_id: orgId}},
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function createLegalHold(orgId: string | undefined, body: LegalHoldCreateBody) {
+  const result = await api.POST('/admin/v1/legal-holds', {
+    params: {query: {org_id: orgId}},
+    body,
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function listLegalHolds(orgId: string | undefined) {
+  const result = await api.GET('/admin/v1/legal-holds', {
+    params: {query: {org_id: orgId}},
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function getLegalHold(orgId: string | undefined, matterId: string) {
+  const result = await api.GET('/admin/v1/legal-holds/{matterId}', {
+    params: {path: {matterId}, query: {org_id: orgId}},
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function approveLegalHold(orgId: string | undefined, matterId: string, ifMatch: string) {
+  const result = await api.POST('/admin/v1/legal-holds/{matterId}/approve', {
+    params: {path: {matterId}, query: {org_id: orgId}, header: {'If-Match': ifMatch}},
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function renewLegalHoldReview(orgId: string | undefined, matterId: string, ifMatch: string, periodicReviewDueAtMs: number) {
+  const result = await api.PATCH('/admin/v1/legal-holds/{matterId}', {
+    params: {path: {matterId}, query: {org_id: orgId}, header: {'If-Match': ifMatch}},
+    body: {periodic_review_due_at_ms: periodicReviewDueAtMs},
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function initiateLegalHoldRelease(orgId: string | undefined, matterId: string, ifMatch: string) {
+  const result = await api.POST('/admin/v1/legal-holds/{matterId}/release', {
+    params: {path: {matterId}, query: {org_id: orgId}, header: {'If-Match': ifMatch}},
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function approveLegalHoldRelease(orgId: string | undefined, matterId: string, ifMatch: string) {
+  const result = await api.POST('/admin/v1/legal-holds/{matterId}/release/approve', {
+    params: {path: {matterId}, query: {org_id: orgId}, header: {'If-Match': ifMatch}},
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function archiveLegalHoldRecord(orgId: string | undefined, matterId: string, record: string) {
+  const result = await api.POST('/admin/v1/legal-holds/{matterId}/archive', {
+    params: {path: {matterId}, query: {org_id: orgId}},
+    body: {record},
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}

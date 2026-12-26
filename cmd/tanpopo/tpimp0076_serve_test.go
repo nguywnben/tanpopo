@@ -20,12 +20,12 @@ func TestTP0076OTLPAllowedCIDRsFlagPrecedence(t *testing.T) {
 	}
 
 	// Env only (flag not changed): env list flows into the pipeline config.
-	cfg := buildTelemetryPipelineConfig(serveRuntimeConfig{}, "test", nil, nil, nil)
+	cfg, _ := buildTelemetryPipelineConfig(serveRuntimeConfig{}, "test", nil, nil, nil)
 	if want := []string{"10.42.0.0/16"}; !reflect.DeepEqual(cfg.OTLPAllowedCIDRs, want) {
 		t.Fatalf("env cidrs = %v want %v", cfg.OTLPAllowedCIDRs, want)
 	}
 	// Flag set: flag wins over env.
-	cfg = buildTelemetryPipelineConfig(serveRuntimeConfig{
+	cfg, _ = buildTelemetryPipelineConfig(serveRuntimeConfig{
 		OTLPAllowedCIDRs:    "10.99.0.0/16, 192.168.0.0/16",
 		HasOTLPAllowedCIDRs: true,
 	}, "test", nil, nil, nil)
@@ -33,7 +33,7 @@ func TestTP0076OTLPAllowedCIDRsFlagPrecedence(t *testing.T) {
 		t.Fatalf("flag cidrs = %v want %v", cfg.OTLPAllowedCIDRs, want)
 	}
 	// Flag explicitly empty: explicit empty wins over env (operator opt-out).
-	cfg = buildTelemetryPipelineConfig(serveRuntimeConfig{
+	cfg, _ = buildTelemetryPipelineConfig(serveRuntimeConfig{
 		OTLPAllowedCIDRs:    "",
 		HasOTLPAllowedCIDRs: true,
 	}, "test", nil, nil, nil)

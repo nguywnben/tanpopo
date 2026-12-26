@@ -598,6 +598,12 @@ func estimateSpanBytes(s sdktrace.ReadOnlySpan) int64 {
 }
 
 // PipelineConfig wires Tanpopo's unified observability plane (metrics, traces, logs, TTL store).
+// CapsuleHookFunc receives scrubbed debug payloads for HPKE flight
+// recorder capture (TP-IMP-0078, FEAT-134). It runs synchronously
+// after the primary debug blob persists; errors are swallowed by the
+// pipeline and never fail or alter the primary blob path.
+type CapsuleHookFunc func(ctx context.Context, orgID, projectID, requestID string, scrubbed []byte, expiresAtMs int64) error
+
 type PipelineConfig struct {
 	ServiceName                string
 	ServiceVersion             string
@@ -626,6 +632,10 @@ type PipelineConfig struct {
 	// TraceFanout, when set, receives a metadata-only frame for every
 	// persisted request trace (FEAT-053 live tail). Nil disables fan-out.
 	TraceFanout TraceFanout
+	// CapsuleHook, when set, receives scrubbed debug payloads for
+	// HPKE capsule capture (TP-IMP-0078). Nil leaves capture disabled
+	// (BRULE-025 disabled-by-default) and the blob path unchanged.
+	CapsuleHook CapsuleHookFunc
 }
 
 type guardedOTLPClient struct {
@@ -721,6 +731,7 @@ type Pipeline struct {
 	vault       *vault.Store
 	nowMs       func() int64
 	traceFanout TraceFanout
+	capsuleHook CapsuleHookFunc
 
 	sessMu   sync.RWMutex
 	sessions map[string]DebugCaptureSession // key: session ID
@@ -871,6 +882,7 @@ func NewPipeline(cfg PipelineConfig) (*Pipeline, error) {
 		vault:           cfg.Vault,
 		nowMs:           nowMs,
 		traceFanout:     cfg.TraceFanout,
+		capsuleHook:     cfg.CapsuleHook,
 		sessions:        make(map[string]DebugCaptureSession),
 		persistMaxBytes: maxPersistBytes,
 		persistMaxItems: DefaultMaxPersistQueueItems,
@@ -1660,6 +1672,12 @@ func (p *Pipeline) writeDebugBlobIfAuthorized(ctx context.Context, orgID, projec
 	)
 	if err != nil {
 		return false, fmt.Errorf("telemetry: insert debug_payload_blobs: %w", err)
+	}
+	// TP-IMP-0078: HPKE flight-recorder sidecar capture. Nil hook
+	// leaves this path byte-identical; hook errors never fail or
+	// alter the primary blob (already persisted above).
+	if p.capsuleHook != nil {
+		_ = p.capsuleHook(ctx, normOrgID, normProjID, normReqID, scrubbed, expMs)
 	}
 	return true, nil
 }

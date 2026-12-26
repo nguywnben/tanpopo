@@ -864,6 +864,66 @@ export const operationPolicy = {
     "csrf": false,
     "ifMatch": false
   },
+  "POST /admin/v1/debug-capsules/recipient-key": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "GET /admin/v1/debug-capsules": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "POST /admin/v1/debug-capsules": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "DELETE /admin/v1/debug-capsules/{capsuleId}": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "POST /admin/v1/debug-capsules/{capsuleId}/export": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "DELETE /admin/v1/privacy/subjects/{subjectRef}": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "POST /admin/v1/privacy/subjects/{subjectRef}/erase": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "GET /admin/v1/legal-holds": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "POST /admin/v1/legal-holds": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "GET /admin/v1/legal-holds/{matterId}": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "PATCH /admin/v1/legal-holds/{matterId}": {
+    "csrf": true,
+    "ifMatch": true
+  },
+  "POST /admin/v1/legal-holds/{matterId}/approve": {
+    "csrf": true,
+    "ifMatch": true
+  },
+  "POST /admin/v1/legal-holds/{matterId}/release": {
+    "csrf": true,
+    "ifMatch": true
+  },
+  "POST /admin/v1/legal-holds/{matterId}/release/approve": {
+    "csrf": true,
+    "ifMatch": true
+  },
+  "POST /admin/v1/legal-holds/{matterId}/archive": {
+    "csrf": true,
+    "ifMatch": false
+  },
   "GET /admin/v1/identity-providers": {
     "csrf": false,
     "ifMatch": false
