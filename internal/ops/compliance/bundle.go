@@ -114,7 +114,7 @@ var secretGuardPatterns = []string{
 	"vk_tp_", "pat_tp_", "sak_tp_", "sk-ant-", "sk-proj-", "ghp_",
 	"BEGIN RSA PRIVATE KEY", "BEGIN EC PRIVATE KEY", "BEGIN PRIVATE KEY",
 	"BEGIN OPENSSH PRIVATE KEY", "\"prompt\":", "\"messages\":",
-	"\"password\":", "bearer tp_", "token_sha256",
+	"\"password\":", "Bearer " + "tp_", "\"bearer ", "token_sha256",
 }
 
 // ScanSecretGuard returns ErrSecretLeakGuard when payload carries

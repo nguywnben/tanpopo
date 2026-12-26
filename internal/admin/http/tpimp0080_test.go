@@ -278,6 +278,21 @@ func TestTP0080ComplianceProfileCeilingFloor(t *testing.T) {
 		t.Fatalf("owner 90d retention: got %d body=%s", rec.Code, rec.Body.String())
 	}
 
+	// CR Required regression (PR #97): profile-only re-PATCH must
+	// preserve an above-floor retention (365), never lower it to 180.
+	rec = h.doBearer(t, http.MethodPatch, profilePath, e.ownerTok, etagV(orgVersion()), map[string]any{
+		"audit_retention_days": 365,
+	})
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"audit_retention_days":365`) {
+		t.Fatalf("owner set retention 365 under EU: got %d body=%s", rec.Code, rec.Body.String())
+	}
+	rec = h.doBearer(t, http.MethodPatch, profilePath, e.ownerTok, etagV(orgVersion()), map[string]any{
+		"compliance_profile": "EU_AI_ACT_HIGH_RISK",
+	})
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"audit_retention_days":365`) {
+		t.Fatalf("profile-only re-PATCH lowered retention: got %d body=%s", rec.Code, rec.Body.String())
+	}
+
 	// Low-fix regression (SA PR #97): with stored retention at 30d
 	// under STANDARD, enabling EU with the retention field omitted
 	// auto-elevates to the 180d floor instead of 422ing.

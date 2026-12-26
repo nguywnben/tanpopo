@@ -191,17 +191,20 @@ func (s *Server) handlePatchComplianceProfile(w http.ResponseWriter, r *http.Req
 	nextRetention := currentRetention
 	if req.AuditRetentionDays != nil {
 		nextRetention = *req.AuditRetentionDays
-	} else if audit.IsEUAIActHighRisk(nextProfile) {
-		// Auto-elevation ordering (Security Auditor Low, PR #97):
-		// validate against the effective post-elevation retention
-		// when the caller omitted the field, so enabling the
-		// profile from a stored sub-floor retention elevates to
-		// 180 instead of failing the floor check. An explicit
-		// sub-floor value still fails validation below.
-		nextRetention = audit.HighRiskRetentionFloorDays
+	}
+	// Floor validation applies only to an explicitly supplied
+	// retention (Code Reviewer Required, PR #97): validating the
+	// merged stored value would either block AC-071-01
+	// auto-elevation (stored 30d, enable with retention omitted)
+	// or silently lower an above-floor retention on a
+	// profile-only re-PATCH. Elevation below handles sub-floor
+	// values without ever lowering above-floor ones.
+	explicitRetention := 0
+	if req.AuditRetentionDays != nil {
+		explicitRetention = nextRetention
 	}
 	isOwnerOrOperator := (sc.IsOperator || actorIsOrgOwnerOrOperator(sc.Actor, orgID))
-	if verr := audit.ValidateProfileTransition(currentProfileStr, nextProfile, true, isOwnerOrOperator, nextRetention); verr != nil {
+	if verr := audit.ValidateProfileTransition(currentProfileStr, nextProfile, true, isOwnerOrOperator, explicitRetention); verr != nil {
 		if errors.Is(verr, audit.ErrPolicyCeilingViolation) {
 			writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, audit.ErrCodePolicyCeilingViolation, "invalid_request_error", "disabling the mandated EU AI Act high-risk profile requires ORG_OWNER or OPERATOR", false, nil)
 			return
@@ -209,11 +212,10 @@ func (s *Server) handlePatchComplianceProfile(w http.ResponseWriter, r *http.Req
 		writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, audit.ErrCodeRetentionBelowFloor, "invalid_request_error", "audit retention below the 180-day EU AI Act high-risk floor", false, nil)
 		return
 	}
-	// Auto-elevate retention to the floor when enabling the profile.
+	// Auto-elevate a sub-floor retention to the 180d floor under
+	// the high-risk profile (AC-071-01); above-floor values are
+	// preserved untouched.
 	nextRetention = audit.EffectiveRetentionDays(nextProfile, nextRetention)
-	if audit.IsEUAIActHighRisk(nextProfile) && req.AuditRetentionDays == nil {
-		nextRetention = audit.HighRiskRetentionFloorDays
-	}
 
 	now := s.nowMs()
 	tx, err := s.db.BeginTx(r.Context(), nil)
