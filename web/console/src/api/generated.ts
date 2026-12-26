@@ -12473,7 +12473,7 @@ export interface operations {
             content: {
                 "application/json": {
                     /** @enum {string} */
-                    action_type: "EXTENSION_ACTIVATE_EXTERNAL" | "VAULT_ROTATE_ROOT_KEY" | "VAULT_DESTROY_ROOT_KEY" | "KILL_SWITCH_CLEAR" | "VAULT_KEK_RETIRE" | "VAULT_KEK_REWRAP";
+                    action_type: "EXTENSION_ACTIVATE_EXTERNAL" | "VAULT_ROTATE_ROOT_KEY" | "VAULT_DESTROY_ROOT_KEY" | "KILL_SWITCH_CLEAR";
                     target_type: string;
                     target_id: string;
                     payload?: Record<string, never>;

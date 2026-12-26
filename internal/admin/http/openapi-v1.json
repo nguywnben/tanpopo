@@ -9626,9 +9626,7 @@
                       "EXTENSION_ACTIVATE_EXTERNAL",
                       "VAULT_ROTATE_ROOT_KEY",
                       "VAULT_DESTROY_ROOT_KEY",
-                      "KILL_SWITCH_CLEAR",
-                      "VAULT_KEK_RETIRE",
-                      "VAULT_KEK_REWRAP"
+                      "KILL_SWITCH_CLEAR"
                     ],
                     "type": "string"
                   },

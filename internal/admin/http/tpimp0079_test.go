@@ -360,3 +360,18 @@ func TestTPIMP0079FenceEvaluateAndAttestationGate(t *testing.T) {
 		t.Fatalf("expected persisted baa/zdr=1/1, got %d/%d", storedBAA, storedZDR)
 	}
 }
+
+func TestTPIMP0079GovernanceStatusUnavailable503(t *testing.T) {
+	e := newGovernance79Env(t)
+	saved := e.h.srv.fourEyes
+	e.h.srv.fourEyes = nil
+	t.Cleanup(func() { e.h.srv.fourEyes = saved })
+
+	rec := e.h.doBearer(t, http.MethodGet, e.orgPath("/admin/v1/governance/status"), e.ownerTok, "", nil)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status with nil service: got %d body=%s", rec.Code, rec.Body.String())
+	}
+	if code := decodeErrCode79(t, rec); code != "foureyes_unavailable" {
+		t.Fatalf("expected foureyes_unavailable, got %q", code)
+	}
+}

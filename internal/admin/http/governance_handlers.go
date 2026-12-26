@@ -185,6 +185,7 @@ func (s *Server) handleCancelChangeRequest(w http.ResponseWriter, r *http.Reques
 		Reason:           strings.TrimSpace(body.Reason),
 		ExpectedVersion:  expectedVer,
 		CorrelationID:    ptrOrNil(requestIDFromContext(r.Context())),
+		ActorMayCancel:   isProposer || isInstanceOperator,
 	})
 	if err != nil {
 		switch {
@@ -197,6 +198,8 @@ func (s *Server) handleCancelChangeRequest(w http.ResponseWriter, r *http.Reques
 				curVer = latest.Version
 			}
 			writeOptimisticConflict(w, r, curVer, latest)
+		case errors.Is(err, foureyes.ErrCancelForbidden):
+			writeErrorEnvelope(w, r, http.StatusForbidden, "insufficient_role_permission", "permission_error", "only the proposing principal can cancel this change request", false, nil)
 		case errors.Is(err, foureyes.ErrInvalidStateTransition):
 			writeErrorEnvelope(w, r, http.StatusConflict, "invalid_state_transition", "conflict_error", err.Error(), false, nil)
 		default:
@@ -236,6 +239,10 @@ func (s *Server) handleGovernanceStatus(w http.ResponseWriter, r *http.Request) 
 	if !s.authorize(w, r, sc, rbac.ActionApprovalRead, rbac.TargetScope{OrgID: orgID}) {
 		return
 	}
+	if s.fourEyes == nil {
+		writeErrorEnvelope(w, r, http.StatusServiceUnavailable, "foureyes_unavailable", "api_error", "four-eyes governance service unavailable", true, nil)
+		return
+	}
 	enabled := false
 	pending := 0
 	if s.fourEyes != nil {
@@ -249,12 +256,12 @@ func (s *Server) handleGovernanceStatus(w http.ResponseWriter, r *http.Request) 
 			writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed loading governance status", true, nil)
 			return
 		}
-		items, lerr := s.fourEyes.List(r.Context(), orgPtr, foureyes.StatePendingSecondApprover, 200)
+		count, lerr := s.fourEyes.CountPending(r.Context(), orgPtr)
 		if lerr != nil {
 			writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed counting pending change requests", true, nil)
 			return
 		}
-		pending = len(items)
+		pending = count
 	}
 	principalID := ""
 	if sc.Actor != nil {
@@ -430,30 +437,28 @@ func (s *Server) handleComplianceAttestation(w http.ResponseWriter, r *http.Requ
 			return nil
 		}
 		outVersion = curVersion + 1
-		if s.txAudit != nil {
-			audID, aerr := idgen.New(idgen.PrefixAudit)
-			if aerr != nil {
-				return aerr
-			}
-			meta, _ := json.Marshal(map[string]any{
-				"baa_covered":           outBAA,
-				"upstream_zdr_verified": outZDR,
-			})
-			if aerr := s.txAudit.AppendTx(r.Context(), tx, port.AuditEvent{
-				ID:           audID,
-				CreatedAtMs:  now,
-				OrgID:        orgPtr,
-				ActorKind:    "PRINCIPAL",
-				ActorID:      sc.Actor.PrincipalID,
-				EntryPoint:   port.AuditEntryPointAdminAPI,
-				EventType:    "connection.compliance_attested",
-				TargetType:   "provider_connection",
-				TargetID:     connectionID,
-				RequestID:    ptrOrNil(requestIDFromContext(r.Context())),
-				MetadataJSON: string(meta),
-			}); aerr != nil {
-				return aerr
-			}
+		audID, aerr := idgen.New(idgen.PrefixAudit)
+		if aerr != nil {
+			return aerr
+		}
+		meta, _ := json.Marshal(map[string]any{
+			"baa_covered":           outBAA,
+			"upstream_zdr_verified": outZDR,
+		})
+		if aerr := s.txAudit.AppendTx(r.Context(), tx, port.AuditEvent{
+			ID:           audID,
+			CreatedAtMs:  now,
+			OrgID:        orgPtr,
+			ActorKind:    "PRINCIPAL",
+			ActorID:      sc.Actor.PrincipalID,
+			EntryPoint:   port.AuditEntryPointAdminAPI,
+			EventType:    "connection.compliance_attested",
+			TargetType:   "provider_connection",
+			TargetID:     connectionID,
+			RequestID:    ptrOrNil(requestIDFromContext(r.Context())),
+			MetadataJSON: string(meta),
+		}); aerr != nil {
+			return aerr
 		}
 		return nil
 	}

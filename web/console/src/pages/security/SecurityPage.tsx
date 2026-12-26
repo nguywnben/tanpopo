@@ -1349,6 +1349,7 @@ export function SecurityPage({pathname, roles}: {pathname: string; roles: Role[]
         subtitle={govDiffFor ? `${formatLabel(govDiffFor.action_type)} · ${govDiffFor.payload_sha256.slice(0, 12)}…` : undefined}
       >
         <div className="tp-stack">
+          <p className="tp-muted">{t('security.governance.diffVsEmptyNote')}</p>
           <DataTable
             ariaLabel={t('security.governance.diffTitle')}
             rows={govDiffRows}

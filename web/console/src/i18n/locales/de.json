@@ -1565,6 +1565,7 @@
   "security.governance.diffAction": "Diff",
   "security.governance.diffEmpty": "Keine Unterschiede zum leeren Zustand",
   "security.governance.diffTitle": "Vorgeschlagener Payload-Diff",
+  "security.governance.diffVsEmptyNote": "Die Vorschau vergleicht den vorgeschlagenen Payload mit dem leeren Zustand; Live-State-Abfragen pro Aktion folgen mit den jeweiligen Zielendpunkten.",
   "security.governance.disabledBanner": "Die Four-Eyes-Dualgenehmigung ist für diesen Bereich nicht aktiviert. Aktivieren Sie require_four_eyes_approval für die Organisation, um die Dualkontrolle zu erzwingen.",
   "security.governance.empty": "Keine Änderungsanfragen in diesem Bereich",
   "security.governance.enabledBanner": "Die Four-Eyes-Dualgenehmigung ist für diesen Bereich aktiviert. {{count}} Anfrage(n) warten auf einen zweiten Genehmiger.",

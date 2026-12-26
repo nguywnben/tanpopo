@@ -147,8 +147,14 @@ func fenceNonCommercialLicense(class string) bool {
 }
 
 func fenceProdEnv(env string) bool {
-	e := strings.ToLower(strings.TrimSpace(env))
-	return e == "prod" || e == "production" || strings.Contains(e, "prod")
+	for _, tok := range strings.FieldsFunc(strings.ToLower(strings.TrimSpace(env)), func(r rune) bool {
+		return r == '_' || r == '-' || r == '/' || r == ' ' || r == '.'
+	}) {
+		if tok == "prod" || tok == "production" {
+			return true
+		}
+	}
+	return false
 }
 
 func fenceLicenseAllowed(class string, allowed []string) bool {
@@ -202,10 +208,19 @@ func EvaluateGovernanceFence(in GovernanceFenceInput) GovernanceFenceDecision {
 		}
 	}
 
+	// 2b. Fail-closed on an unresolved deployment region (BR-069-01):
+	// an empty DataRegion can never widen the fence — trap models and
+	// header checks below key off it, so omission denies outright
+	// (Code Reviewer probe, PR #93).
+	depFamily := regionFamily(in.DataRegion)
+	if depFamily == "" {
+		return governanceDeny(DenialCodeResidencyUnsatisfied, 503, "BR-069-01",
+			"BR-069-01 clause: deployment data region is unresolved; residency fence cannot be satisfied (residency_or_compliance_unsatisfied).")
+	}
+
 	// 3. Monotonic residency header (BR-069-03): a requested region
 	// outside the resolved deployment fence is denied outright.
 	reqFamily := regionFamily(in.RequestedDataRegion)
-	depFamily := regionFamily(in.DataRegion)
 	if reqFamily != "" && depFamily != "" && reqFamily != depFamily {
 		return governanceDeny(DenialCodeResidencyHeaderExceeds, 403, "BR-069-03",
 			fmt.Sprintf("BR-069-03 clause: requested data region %q exceeds deployment residency fence %q (residency_header_exceeds_policy).", strings.TrimSpace(in.RequestedDataRegion), strings.TrimSpace(in.DataRegion)))

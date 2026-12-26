@@ -1565,6 +1565,7 @@
   "security.governance.diffAction": "Diff",
   "security.governance.diffEmpty": "No differences from the empty state",
   "security.governance.diffTitle": "Proposed payload diff",
+  "security.governance.diffVsEmptyNote": "Preview diffs the proposed payload against the empty state; per-action live-state reads arrive with their target endpoints.",
   "security.governance.disabledBanner": "Four-Eyes dual approval is not enabled for this scope. Enable require_four_eyes_approval on the organization to enforce dual control.",
   "security.governance.empty": "No change requests in this scope",
   "security.governance.enabledBanner": "Four-Eyes dual approval is enabled for this scope. {{count}} request(s) pending a second approver.",

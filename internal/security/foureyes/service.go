@@ -74,6 +74,10 @@ var (
 	// the approver-observed current target ETag no longer matches the
 	// base_etag bound at initiation (AC-068-03).
 	ErrTargetETagConflict = errors.New("foureyes: target etag drifted from bound base_etag")
+	// ErrCancelForbidden: the actor is neither the initiator nor an
+	// authorized canceller (service-level defense-in-depth; the HTTP
+	// handler enforces the same rule first).
+	ErrCancelForbidden = errors.New("foureyes: only the initiator may cancel this change request")
 )
 
 // Config configures the Four-Eyes Service fail-closed.
@@ -143,6 +147,10 @@ type CancelParams struct {
 	Reason           string
 	ExpectedVersion  int64
 	CorrelationID    *string
+	// ActorMayCancel authorizes a non-initiator actor (e.g. instance
+	// OPERATOR) as decided by the caller-side RBAC layer. Initiators
+	// always pass.
+	ActorMayCancel bool
 }
 
 // ApplyFunc executes the approved administrative mutation once the second approver verifies and locks the request.
@@ -790,6 +798,9 @@ func (s *Service) Cancel(ctx context.Context, params CancelParams) (*ChangeReque
 	if cur.Version != params.ExpectedVersion {
 		return nil, port.ErrVersionConflict
 	}
+	if actor != cur.InitiatorPrincipalID && !params.ActorMayCancel {
+		return nil, ErrCancelForbidden
+	}
 
 	var reasonArg any
 	var reasonPtr *string
@@ -829,6 +840,30 @@ func (s *Service) Cancel(ctx context.Context, params CancelParams) (*ChangeReque
 	out.Version = cur.Version + 1
 	out.DecidedAtMs = &now
 	return &out, nil
+}
+
+// CountPending returns the exact number of PENDING_SECOND_APPROVER
+// requests in scope (TP-IMP-0079 governance status; no list saturation).
+func (s *Service) CountPending(ctx context.Context, orgID *string) (int, error) {
+	var row *sql.Row
+	if orgID != nil && strings.TrimSpace(*orgID) != "" {
+		row = s.db.QueryRowContext(ctx, port.Rebind(s.dialect, `
+			SELECT COUNT(*) FROM admin_change_requests
+			WHERE state = ? AND org_id = ?`),
+			StatePendingSecondApprover, strings.TrimSpace(*orgID),
+		)
+	} else {
+		row = s.db.QueryRowContext(ctx, port.Rebind(s.dialect, `
+			SELECT COUNT(*) FROM admin_change_requests
+			WHERE state = ? AND org_id IS NULL`),
+			StatePendingSecondApprover,
+		)
+	}
+	var n int
+	if err := row.Scan(&n); err != nil {
+		return 0, err
+	}
+	return n, nil
 }
 
 func (s *Service) appendAuditTx(ctx context.Context, tx *sql.Tx, orgID *string, actorID, eventType, targetID string, meta map[string]any, reqID *string, nowMs int64) error {

@@ -137,8 +137,8 @@ func TestGovernanceFenceAC07302LicenseDenied(t *testing.T) {
 	}
 
 	ncProd := EvaluateGovernanceFence(GovernanceFenceInput{
-		DataRegion:  "US",
-		Environment: "env_prod",
+		DataRegion:   "US",
+		Environment:  "env_prod",
 		LicenseClass: "CC-BY-NC-4.0",
 		AllowedLicenseClasses: []string{
 			"Apache-2.0",
@@ -171,12 +171,52 @@ func TestGovernanceFenceAC07303ResearchAllowedProdBlocked(t *testing.T) {
 
 func TestGovernanceFenceUnrestrictedPasses(t *testing.T) {
 	dec := EvaluateGovernanceFence(GovernanceFenceInput{
-		DataRegion:  "US_EAST_1",
-		ModelName:   "gpt-5",
-		Environment: "env_prod",
+		DataRegion:   "US_EAST_1",
+		ModelName:    "gpt-5",
+		Environment:  "env_prod",
 		LicenseClass: "Apache-2.0",
 	})
 	if !dec.Allowed || dec.ResolvedDataRegion != "US" || dec.InjectStoreFalse {
 		t.Fatalf("expected unrestricted allow with resolved US and no store injection, got %+v", dec)
+	}
+}
+
+func TestGovernanceFenceEmptyRegionFailsClosed(t *testing.T) {
+	// Code Reviewer probe on PR #93: empty deployment region must never
+	// widen the fence (module contract: zero values never widen).
+	for _, tc := range []struct {
+		name  string
+		input GovernanceFenceInput
+	}{
+		{"requested plus trap with empty region", GovernanceFenceInput{
+			RequestedDataRegion: "US",
+			ModelName:           "global.anthropic.claude-sonnet-4",
+			Environment:         "env_prod",
+		}},
+		{"empty region alone", GovernanceFenceInput{
+			ModelName:   "gpt-5",
+			Environment: "env_prod",
+		}},
+	} {
+		dec := EvaluateGovernanceFence(tc.input)
+		if dec.Allowed || dec.Code != DenialCodeResidencyUnsatisfied || dec.HTTPStatus != 503 || dec.Clause != "BR-069-01" {
+			t.Fatalf("%s: expected 503 %q clause BR-069-01, got %+v", tc.name, DenialCodeResidencyUnsatisfied, dec)
+		}
+	}
+}
+
+func TestGovernanceFenceNonProdEnvIsNotProduction(t *testing.T) {
+	// "nonprod" contains the substring "prod" but is not a production
+	// environment token; the NC fence must not fire there.
+	dec := EvaluateGovernanceFence(GovernanceFenceInput{
+		DataRegion:   "US",
+		Environment:  "nonprod",
+		LicenseClass: "CC-BY-NC-4.0",
+		AllowedLicenseClasses: []string{
+			"CC-BY-NC-4.0",
+		},
+	})
+	if !dec.Allowed {
+		t.Fatalf("nonprod env with explicit NC allowance must pass, got %+v", dec)
 	}
 }

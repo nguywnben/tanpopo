@@ -194,3 +194,76 @@ func TestDiffPayloadIdenticalAndInvalid(t *testing.T) {
 		t.Fatalf("expected invalid proposed JSON to error")
 	}
 }
+
+func TestDiffPayloadRejectsTrailingGarbageAndExcessiveDepth(t *testing.T) {
+	if _, err := DiffPayload([]byte(`{"a":1} {"b":2}`), []byte(`{}`)); err == nil {
+		t.Fatalf("expected trailing-data error")
+	}
+	deep := strings.Repeat(`{"a":`, 80) + `1` + strings.Repeat(`}`, 80)
+	if _, err := DiffPayload([]byte(deep), []byte(`{}`)); err == nil {
+		t.Fatalf("expected excessive-depth error")
+	}
+}
+
+func TestFourEyesCancelServiceLevelActorGate(t *testing.T) {
+	ctx := context.Background()
+	_, svc, orgID, admin1, admin2, _ := setupFourEyesTest(t)
+
+	req, err := svc.Initiate(ctx, InitiateParams{
+		OrgID:                &orgID,
+		ActionType:           ActionKillSwitchClear,
+		TargetType:           "kill_switch",
+		TargetID:             "ksw_cancel_gate",
+		PayloadJSON:          json.RawMessage(`{"clear_reason":"x"}`),
+		InitiatorPrincipalID: admin1,
+	})
+	if err != nil {
+		t.Fatalf("Initiate: %v", err)
+	}
+	// Non-initiator without ActorMayCancel must be refused by the service.
+	if _, err := svc.Cancel(ctx, CancelParams{
+		OrgID:            &orgID,
+		RequestID:        req.ID,
+		ActorPrincipalID: admin2,
+		ExpectedVersion:  req.Version,
+	}); !errors.Is(err, ErrCancelForbidden) {
+		t.Fatalf("expected ErrCancelForbidden, got %v", err)
+	}
+	// Initiator may cancel.
+	cancelled, err := svc.Cancel(ctx, CancelParams{
+		OrgID:            &orgID,
+		RequestID:        req.ID,
+		ActorPrincipalID: admin1,
+		ExpectedVersion:  req.Version,
+	})
+	if err != nil {
+		t.Fatalf("initiator Cancel: %v", err)
+	}
+	if cancelled.State != StateCancelled {
+		t.Fatalf("expected CANCELLED, got %s", cancelled.State)
+	}
+}
+
+func TestFourEyesCountPending(t *testing.T) {
+	ctx := context.Background()
+	_, svc, orgID, admin1, _, _ := setupFourEyesTest(t)
+	for _, id := range []string{"ksw_count_a", "ksw_count_b"} {
+		if _, err := svc.Initiate(ctx, InitiateParams{
+			OrgID:                &orgID,
+			ActionType:           ActionKillSwitchClear,
+			TargetType:           "kill_switch",
+			TargetID:             id,
+			PayloadJSON:          json.RawMessage(`{}`),
+			InitiatorPrincipalID: admin1,
+		}); err != nil {
+			t.Fatalf("Initiate %s: %v", id, err)
+		}
+	}
+	n, err := svc.CountPending(ctx, &orgID)
+	if err != nil {
+		t.Fatalf("CountPending: %v", err)
+	}
+	if n != 2 {
+		t.Fatalf("expected 2 pending, got %d", n)
+	}
+}
