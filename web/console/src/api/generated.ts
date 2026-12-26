@@ -2306,6 +2306,108 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/change-requests/{requestId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Load one Four-Eyes change request within caller scope (non-disclosing 404 cross-tenant) */
+        get: operations["getAdminChangeRequest"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/change-requests/{requestId}/diff-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** JCS what-if diff of the proposed payload against caller-supplied live target state (BR-068-01) */
+        post: operations["diffPreviewAdminChangeRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/change-requests/{requestId}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Proposer cancel of a pending Four-Eyes change request (LC-11) */
+        post: operations["cancelAdminChangeRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/governance/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Four-Eyes governance status for the caller scope (enabled flag, pending queue count, attestation capability) */
+        get: operations["getGovernanceStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/governance/fence-evaluate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Evaluate sovereign residency / HIPAA BAA / upstream ZDR fences and the DEC-004 license gate for one target (fail-closed, exact clause diagnostics) */
+        post: operations["evaluateGovernanceFence"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/connections/{connectionId}/compliance-attestation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record HIPAA BAA / upstream ZDR attestation on a provider connection (ORG_OWNER/SECURITY_REVIEWER/OPERATOR only, BR-069-03) */
+        post: operations["attestConnectionCompliance"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/audit-events": {
         parameters: {
             query?: never;
@@ -4934,10 +5036,12 @@ export interface components {
             target_id: string;
             payload_jcs_json: string;
             payload_sha256: string;
+            /** @description Target ETag bound at proposal (BR-068-02); approval requires the identical current ETag or the request expires EXPIRED_STALE_DIFF */
+            base_etag?: string | null;
             initiator_principal_id: string;
             approver_principal_id?: string | null;
             /** @enum {string} */
-            state: "PENDING_SECOND_APPROVER" | "APPROVED_APPLIED" | "REJECTED" | "EXPIRED" | "CANCELLED";
+            state: "PENDING_SECOND_APPROVER" | "APPROVED_APPLIED" | "REJECTED" | "EXPIRED" | "EXPIRED_STALE_DIFF" | "CANCELLED";
             decision_reason?: string | null;
             version: number;
             /** Format: int64 */
@@ -4946,6 +5050,72 @@ export interface components {
             created_at_ms: number;
             /** Format: int64 */
             decided_at_ms?: number | null;
+        };
+        ChangeRequestDiffRow: {
+            path: string;
+            /** @enum {string} */
+            kind: "added" | "removed" | "changed";
+            /** @description Compact JSON rendering of the live value (absent when added) */
+            before?: string;
+            /** @description Compact JSON rendering of the proposed value (absent when removed) */
+            after?: string;
+        };
+        ChangeRequestDiffPreviewResource: {
+            request_id: string;
+            payload_sha256: string;
+            base_etag?: string | null;
+            rows: components["schemas"]["ChangeRequestDiffRow"][];
+        };
+        GovernanceStatusResource: {
+            org_id?: string | null;
+            four_eyes_enabled: boolean;
+            pending_count: number;
+            /** @description True when the caller holds ORG_OWNER/SECURITY_REVIEWER (or instance OPERATOR) attestation capability (BR-069-03) */
+            can_attest: boolean;
+            principal_id: string;
+        };
+        GovernanceFenceEvaluateRequest: {
+            org_id?: string;
+            /** @description X-Tanpopo-Data-Region value (monotonic header) */
+            requested_data_region?: string;
+            /** @description Resolved deployment region token */
+            data_region?: string;
+            baa_covered?: boolean;
+            require_baa?: boolean;
+            zdr_verified?: boolean;
+            require_zdr?: boolean;
+            model_name?: string;
+            target_url?: string;
+            /** @description DEC-004: any Cookie header on the upstream target */
+            has_cookie_header?: boolean;
+            domicile_jurisdiction?: string;
+            restricted_jurisdictions?: string[];
+            license_class?: string;
+            allowed_license_classes?: string[];
+            environment?: string;
+        };
+        GovernanceFenceDecisionResource: {
+            allowed: boolean;
+            /** @description Canonical denial code when denied (residency_header_exceeds_policy, residency_or_compliance_unsatisfied, model_license_denied, dec004_consumer_endpoint_prohibited) */
+            code?: string;
+            http_status: number;
+            /** @description Exact governing clause (DEC-004, BR-069-01, BR-069-03, BR-073-02) */
+            clause?: string;
+            reason?: string;
+            resolved_data_region?: string;
+            inject_store_false?: boolean;
+        };
+        ComplianceAttestationRequest: {
+            org_id?: string;
+            baa_covered?: boolean;
+            upstream_zdr_verified?: boolean;
+        };
+        ComplianceAttestationResource: {
+            connection_id: string;
+            baa_covered: boolean;
+            upstream_zdr_verified: boolean;
+            /** Format: int64 */
+            version: number;
         };
         AuditEventResource: {
             id: string;
@@ -12264,7 +12434,8 @@ export interface operations {
     listAdminChangeRequests: {
         parameters: {
             query?: {
-                state?: "PENDING_SECOND_APPROVER" | "APPROVED_APPLIED" | "REJECTED" | "EXPIRED" | "CANCELLED";
+                state?: "PENDING_SECOND_APPROVER" | "APPROVED_APPLIED" | "REJECTED" | "EXPIRED" | "EXPIRED_STALE_DIFF" | "CANCELLED";
+                org_id?: components["parameters"]["OrgIdQueryParam"];
                 limit?: components["parameters"]["LimitParam"];
             };
             header?: never;
@@ -12288,7 +12459,9 @@ export interface operations {
     };
     initiateAdminChangeRequest: {
         parameters: {
-            query?: never;
+            query?: {
+                org_id?: components["parameters"]["OrgIdQueryParam"];
+            };
             header?: {
                 /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
                 "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
@@ -12304,6 +12477,8 @@ export interface operations {
                     target_type: string;
                     target_id: string;
                     payload?: Record<string, never>;
+                    /** @description Optional target ETag bound at proposal; drift at approval expires the request EXPIRED_STALE_DIFF (409 target_etag_conflict) */
+                    base_etag?: string;
                 };
             };
         };
@@ -12331,7 +12506,9 @@ export interface operations {
     };
     decideAdminChangeRequest: {
         parameters: {
-            query?: never;
+            query?: {
+                org_id?: components["parameters"]["OrgIdQueryParam"];
+            };
             header: {
                 /** @description Optimistic concurrency revision ETag (e.g., '"v3"'). Stale values return 409 optimistic_lock_conflict. */
                 "If-Match": components["parameters"]["IfMatchHeader"];
@@ -12349,6 +12526,8 @@ export interface operations {
                     /** @enum {string} */
                     decision: "APPROVE" | "REJECT";
                     reason?: string;
+                    /** @description Approver-observed current target ETag; must equal the bound base_etag on APPROVE */
+                    current_base_etag?: string;
                 };
             };
         };
@@ -12372,8 +12551,235 @@ export interface operations {
                     "application/json": components["schemas"]["CanonicalErrorEnvelope"];
                 };
             };
+            /** @description Version conflict, invalid state transition, payload_digest_mismatch, or target_etag_conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getAdminChangeRequest: {
+        parameters: {
+            query?: {
+                org_id?: components["parameters"]["OrgIdQueryParam"];
+            };
+            header?: never;
+            path: {
+                requestId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Change request */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminChangeRequestResource"];
+                };
+            };
+            /** @description Change request not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    diffPreviewAdminChangeRequest: {
+        parameters: {
+            query?: {
+                org_id?: components["parameters"]["OrgIdQueryParam"];
+            };
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                requestId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    org_id?: string;
+                    /** @description Live target state JSON the proposed JCS payload is diffed against */
+                    current_state: {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+        responses: {
+            /** @description Diff rows (added/removed/changed leaf paths) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeRequestDiffPreviewResource"];
+                };
+            };
+            /** @description Invalid current_state JSON */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    cancelAdminChangeRequest: {
+        parameters: {
+            query?: {
+                org_id?: components["parameters"]["OrgIdQueryParam"];
+            };
+            header: {
+                /** @description Optimistic concurrency revision ETag (e.g., '"v3"'). Stale values return 409 optimistic_lock_conflict. */
+                "If-Match": components["parameters"]["IfMatchHeader"];
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                requestId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    org_id?: string;
+                    reason?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Change request cancelled */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminChangeRequestResource"];
+                };
+            };
+            /** @description Only the proposing principal may cancel */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
             /** @description Version conflict or invalid state transition */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getGovernanceStatus: {
+        parameters: {
+            query?: {
+                org_id?: components["parameters"]["OrgIdQueryParam"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Governance status */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GovernanceStatusResource"];
+                };
+            };
+        };
+    };
+    evaluateGovernanceFence: {
+        parameters: {
+            query?: {
+                org_id?: components["parameters"]["OrgIdQueryParam"];
+            };
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GovernanceFenceEvaluateRequest"];
+            };
+        };
+        responses: {
+            /** @description Fence decision (allowed flag carries the verdict; code/http_status carry canonical denial when denied) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GovernanceFenceDecisionResource"];
+                };
+            };
+        };
+    };
+    attestConnectionCompliance: {
+        parameters: {
+            query?: {
+                org_id?: components["parameters"]["OrgIdQueryParam"];
+            };
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                connectionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ComplianceAttestationRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated attestation posture */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComplianceAttestationResource"];
+                };
+            };
+            /** @description Attestation role required (ORG_OWNER/SECURITY_REVIEWER/OPERATOR) */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

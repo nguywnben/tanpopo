@@ -532,7 +532,12 @@ func TestOpenAPIRouteAndPayloadConformancePart2(t *testing.T) {
 	// create/list/get/approve/renew/release/release-approve/archive
 	// (FEAT-134/135/137; wiring sanction granted on PAND-116 ruling
 	// 01a2af85-b427-7a81-9673-7e44b3b42969).
-	const expectedRoutes = 249
+	// TP-IMP-0079 adds 6 DOM-11 operations (249 -> 255): change-request
+	// get/diff-preview/cancel, governance status, fence-evaluate, and
+	// connection compliance-attestation (FEAT-068/069/073; wiring
+	// sanction granted on PAND-117 ruling
+	// 01a2b0fa-781f-7e5f-8e77-d20dd7b78124).
+	const expectedRoutes = 255
 	if got := len(h.srv.Routes()); got != expectedRoutes {
 		t.Fatalf("expected %d registered Control Plane routes, got %d", expectedRoutes, got)
 	}
