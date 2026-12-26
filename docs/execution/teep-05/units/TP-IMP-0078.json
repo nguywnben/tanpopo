@@ -120,6 +120,15 @@
       "paths": [
         "internal/telemetry/otel/tpimp0078_capsule_hook_test.go"
       ]
+    },
+    {
+      "unit_id": "TP-IMP-0078",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2af86-1244-7807-b46f-556e1ea3ead1",
+      "reason": "Ruling 01a2af86 item 6 serve wiring + CR R1 (01a2afb2-ba0c): capsuleHookFromEnv env-gate test sibling in cmd/tanpopo (disabled-by-default, partial/invalid env fails closed, valid env wires hook).",
+      "paths": [
+        "cmd/tanpopo/tpimp0078_capsule_env_test.go"
+      ]
     }
   ],
   "migration_refinements": [],

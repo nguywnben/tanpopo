@@ -4,7 +4,7 @@
 // TP-IMP-0078 (FEAT-134/135/137, FND-004): cryptographic custody and
 // privacy engineering admin surface (DOM-23 core).
 //
-// Routes (registration in server.go pending Tech Lead path ruling):
+// Routes (registered in server.go Group P per Tech Lead ruling 01a2af86):
 //
 //	POST   /admin/v1/debug-capsules/recipient-key          register offline recipient HPKE key
 //	POST   /admin/v1/debug-capsules                        seal one failure capsule (admin-triggered capture)
@@ -211,9 +211,13 @@ func (s *Server) handleRegisterCapsuleRecipientKey(w http.ResponseWriter, r *htt
 		return
 	}
 	capsuleRecipientMu.Lock()
+	prevKeyID := ""
+	if prev, ok := capsuleRecipients[orgID]; ok {
+		prevKeyID = prev.KeyID
+	}
 	capsuleRecipients[orgID] = privacy.RecipientKey{KeyID: req.KeyID, KEMSuite: req.KEMSuite, PubKeyB64: req.PublicKeyB64}
 	capsuleRecipientMu.Unlock()
-	if !s.appendPrivacyAudit(w, r, sc, orgID, "privacy.capsule_recipient_key_registered", "hpke_recipient_key", req.KeyID, map[string]any{"kem_suite": req.KEMSuite}) {
+	if !s.appendPrivacyAudit(w, r, sc, orgID, "privacy.capsule_recipient_key_registered", "hpke_recipient_key", req.KeyID, map[string]any{"kem_suite": req.KEMSuite, "superseded_key_id": prevKeyID}) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"key_id": req.KeyID, "kem_suite": req.KEMSuite, "org_id": orgID})

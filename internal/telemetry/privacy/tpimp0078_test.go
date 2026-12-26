@@ -470,3 +470,75 @@ func TestTP0078ArchiveFailsClosedWithoutSink(t *testing.T) {
 		t.Fatalf("strict gate with down sink: %v", err)
 	}
 }
+
+// TP-IMP-0078 CR R2: sequential double transitions must fail, never
+// report success from a lost compare-and-swap.
+func TestTP0078HoldDoubleTransitionsFail(t *testing.T) {
+	env := newPrivacy0078Env(t)
+	ctx := context.Background()
+	psu, err := env.subjects.Pseudonymize(ctx, env.orgID, env.projA, "dave@corp.eu")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pubB64, _, err := vault.GenerateRecipientKeyPair(vault.HKPESuiteDHKEMP256)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dayMs := int64(24 * time.Hour / time.Millisecond)
+	matter, err := env.holds.Create(ctx, env.orgID, "usr_prop", privacy.HoldScope{
+		MatterExternalRef: "MATTER-DOUBLE", LegalCitationNote: "citation",
+		CustodianPseudonyms: []string{psu}, ScopedProjectIDs: []string{env.projA},
+		ScopedRecordClasses: []string{"DEBUG_CAPSULES"},
+		WindowFromMs:        env.nowMs - dayMs, WindowToMs: env.nowMs + 30*dayMs,
+		PeriodicReviewDueAtMs: env.nowMs + 7*dayMs, EnforcementMode: worm.EnforcementFailClosedStrict,
+		WormBackendMode: "LOCAL_SEALED_HASH_CHAIN", KEMSuite: vault.HKPESuiteDHKEMP256,
+		MatterHPKEPublicKeyB64: pubB64, MatterHPKEKeyID: "matter_v1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.holds.Approve(ctx, env.orgID, matter.ID, "usr_appr"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.holds.Approve(ctx, env.orgID, matter.ID, "usr_other"); !errors.Is(err, privacy.ErrLegalHoldInvalidTransition) {
+		t.Fatalf("double approve: want invalid transition, got %v", err)
+	}
+	if _, err := env.holds.InitiateRelease(ctx, env.orgID, matter.ID, "usr_prop"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.holds.InitiateRelease(ctx, env.orgID, matter.ID, "usr_other"); !errors.Is(err, privacy.ErrLegalHoldInvalidTransition) {
+		t.Fatalf("double initiate-release: want invalid transition, got %v", err)
+	}
+	if _, err := env.holds.ApproveRelease(ctx, env.orgID, matter.ID, "usr_appr"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.holds.ApproveRelease(ctx, env.orgID, matter.ID, "usr_other"); !errors.Is(err, privacy.ErrLegalHoldInvalidTransition) {
+		t.Fatalf("double approve-release: want invalid transition, got %v", err)
+	}
+}
+
+// TP-IMP-0078 CR R3: export after TTL purge must fail 410, never
+// return an empty 200.
+func TestTP0078CapsuleExportAfterExpiryFails(t *testing.T) {
+	env := newPrivacy0078Env(t)
+	ctx := context.Background()
+	pubB64, _, err := vault.GenerateRecipientKeyPair(vault.HKPESuiteDHKEMP256)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recipient := privacy.RecipientKey{KeyID: "triage_v1", KEMSuite: vault.HKPESuiteDHKEMP256, PubKeyB64: pubB64}
+	cap, err := env.recorder.Capture(ctx, recipient, privacy.CaptureInput{
+		OrgID: env.orgID, ProjectID: env.projA, RequestID: "req_expiry78",
+		Payload: []byte(`{"error":"boom"}`), TTLHours: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	env.clock.Advance(2 * time.Hour)
+	if _, err := env.recorder.Export(ctx, env.orgID, env.projA, cap.ID); !errors.Is(err, privacy.ErrCapsuleShredded) {
+		t.Fatalf("expired export: want ErrCapsuleShredded, got %v", err)
+	}
+	if _, err := env.recorder.Export(ctx, env.orgID, env.projA, cap.ID); !errors.Is(err, privacy.ErrCapsuleShredded) {
+		t.Fatalf("second export after purge: want ErrCapsuleShredded (no empty 200), got %v", err)
+	}
+}

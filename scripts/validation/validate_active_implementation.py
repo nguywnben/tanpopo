@@ -208,7 +208,7 @@ SANCTIONED_ADMIN_OPS = {
     ("POST", "/admin/v1/guardrails/classification/validate"),
     ("GET", "/admin/v1/security/incidents"),
     # TP-IMP-0078 DOM-23 ops (Tech Lead ruling
-    # 01a2af85-b427-7a81-9673-7e44b3b42969 on PAND-116): POST
+    # 01a2af86-1244-7807-b46f-556e1ea3ead1 on PAND-116): POST
     # /admin/v1/debug-capsules/recipient-key, POST|DELETE
     # /admin/v1/privacy/subjects/{subjectRef} (+/erase), POST
     # /admin/v1/legal-holds/{matterId}/release/approve, and POST

@@ -375,6 +375,9 @@ func (r *CapsuleRecorder) Export(ctx context.Context, orgID, projectID, capsuleI
 		if c.State == CapsuleStateShredded {
 			return ErrCapsuleShredded
 		}
+		if c.State != CapsuleStateSealedStored && c.State != CapsuleStateExportedAudited {
+			return ErrCapsuleShredded
+		}
 		now := r.nowMs()
 		if c.State == CapsuleStateSealedStored && now >= c.ExpiresAtMs {
 			if _, xerr := q.ExecContext(ctx, r.rebind(`
@@ -391,6 +394,9 @@ func (r *CapsuleRecorder) Export(ctx context.Context, orgID, projectID, capsuleI
 			WHERE org_id = ? AND project_id = ? AND id = ?`), orgID, projectID, capsuleID)
 		if serr := row.Scan(&enc, &sealed); serr != nil {
 			return fmt.Errorf("privacy: read capsule ciphertext: %w", serr)
+		}
+		if len(enc) == 0 || len(sealed) == 0 {
+			return ErrCapsuleShredded
 		}
 		if c.State == CapsuleStateSealedStored {
 			if _, xerr := q.ExecContext(ctx, r.rebind(`

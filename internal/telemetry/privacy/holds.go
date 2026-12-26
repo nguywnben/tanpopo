@@ -533,12 +533,16 @@ func (s *LegalHoldService) Approve(ctx context.Context, orgID, matterID, approve
 			return serr
 		}
 		now := s.nowMs()
-		if _, xerr := q.ExecContext(ctx, s.rebind(`
+		res, xerr := q.ExecContext(ctx, s.rebind(`
 			UPDATE legal_hold_matters
 			SET state = ?, approver_principal_id = ?, approver_ed25519_sig_b64 = ?, activated_at_ms = ?
 			WHERE org_id = ? AND id = ? AND state = ?`),
-			HoldStateActive, approverID, sigB64, now, orgID, matterID, HoldStateProposed); xerr != nil {
+			HoldStateActive, approverID, sigB64, now, orgID, matterID, HoldStateProposed)
+		if xerr != nil {
 			return fmt.Errorf("privacy: approve legal hold: %w", xerr)
+		}
+		if rerr := requireOneRow(res, "approve legal hold"); rerr != nil {
+			return rerr
 		}
 		signed, lerr = s.loadFrom(ctx, q, orgID, matterID)
 		return lerr
@@ -565,12 +569,16 @@ func (s *LegalHoldService) InitiateRelease(ctx context.Context, orgID, matterID,
 		if m.State != HoldStateActive && m.State != HoldStateReviewDue {
 			return fmt.Errorf("%w: initiate release requires an active hold, got %s", ErrLegalHoldInvalidTransition, m.State)
 		}
-		if _, xerr := q.ExecContext(ctx, s.rebind(`
+		res, xerr := q.ExecContext(ctx, s.rebind(`
 			UPDATE legal_hold_matters
 			SET state = ?, release_proposer_id = ?
 			WHERE org_id = ? AND id = ? AND state IN (?, ?)`),
-			HoldStateReleasePend, initiatorID, orgID, matterID, HoldStateActive, HoldStateReviewDue); xerr != nil {
+			HoldStateReleasePend, initiatorID, orgID, matterID, HoldStateActive, HoldStateReviewDue)
+		if xerr != nil {
 			return fmt.Errorf("privacy: initiate legal hold release: %w", xerr)
+		}
+		if rerr := requireOneRow(res, "initiate legal hold release"); rerr != nil {
+			return rerr
 		}
 		out, lerr = s.loadFrom(ctx, q, orgID, matterID)
 		return lerr
@@ -627,12 +635,16 @@ func (s *LegalHoldService) ApproveRelease(ctx context.Context, orgID, matterID, 
 		if cerr != nil {
 			return fmt.Errorf("%w: canonicalize release token: %v", ErrLegalHoldInvalidInput, cerr)
 		}
-		if _, xerr := q.ExecContext(ctx, s.rebind(`
+		res, xerr := q.ExecContext(ctx, s.rebind(`
 			UPDATE legal_hold_matters
 			SET state = ?, release_approver_id = ?, release_token_jcs_json = ?, released_at_ms = ?
 			WHERE org_id = ? AND id = ? AND state = ?`),
-			HoldStateReleased, approverID, string(tokenBytes), now, orgID, matterID, HoldStateReleasePend); xerr != nil {
+			HoldStateReleased, approverID, string(tokenBytes), now, orgID, matterID, HoldStateReleasePend)
+		if xerr != nil {
 			return fmt.Errorf("privacy: approve legal hold release: %w", xerr)
+		}
+		if rerr := requireOneRow(res, "approve legal hold release"); rerr != nil {
+			return rerr
 		}
 		out, lerr = s.loadFrom(ctx, q, orgID, matterID)
 		return lerr
@@ -641,6 +653,20 @@ func (s *LegalHoldService) ApproveRelease(ctx context.Context, orgID, matterID, 
 		return Matter{}, err
 	}
 	return out, nil
+}
+
+// requireOneRow enforces CAS semantics: a transition update must
+// affect exactly one row, else a concurrent transition already won
+// (CR R2: never report success for a lost compare-and-swap).
+func requireOneRow(res sql.Result, op string) error {
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("privacy: %s rows affected: %w", op, err)
+	}
+	if n != 1 {
+		return fmt.Errorf("%w: %s lost compare-and-swap (rows=%d)", ErrLegalHoldInvalidTransition, op, n)
+	}
+	return nil
 }
 
 func (s *LegalHoldService) signerKeyID() string {
@@ -669,12 +695,16 @@ func (s *LegalHoldService) RenewReview(ctx context.Context, orgID, matterID, cal
 		if callerID == m.ProposerID {
 			return ErrLegalHoldSingleActorForbidden
 		}
-		if _, xerr := q.ExecContext(ctx, s.rebind(`
+		res, xerr := q.ExecContext(ctx, s.rebind(`
 			UPDATE legal_hold_matters
 			SET state = ?, periodic_review_due_at_ms = ?
 			WHERE org_id = ? AND id = ? AND state = ?`),
-			HoldStateActive, newReviewDueMs, orgID, matterID, HoldStateReviewDue); xerr != nil {
+			HoldStateActive, newReviewDueMs, orgID, matterID, HoldStateReviewDue)
+		if xerr != nil {
 			return fmt.Errorf("privacy: renew legal hold review: %w", xerr)
+		}
+		if rerr := requireOneRow(res, "renew legal hold review"); rerr != nil {
+			return rerr
 		}
 		out, lerr = s.loadFrom(ctx, q, orgID, matterID)
 		return lerr
