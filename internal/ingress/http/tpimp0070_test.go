@@ -38,6 +38,11 @@ import (
 	"github.com/nguywnben/tanpopo/internal/testkit/clock"
 )
 
+// tp70HedgeBarrierGuard is an anti-hang guard for the barrier
+// leg in TestTP70HedgedRaceWinnerOnlyBytes (PAND-173); the
+// success path releases via claim-time cancellation.
+const tp70HedgeBarrierGuard = 30 * time.Second
+
 func tp70Int64(v int64) *int64 { return &v }
 
 func tp70Match(vkID, projectID string) snapshot.KeyMatchResult {
@@ -211,17 +216,25 @@ func TestTP70HedgedRaceWinnerOnlyBytes(t *testing.T) {
 		if cand.Target.Deployment.ID == "dep_h" {
 			tag = "H"
 		} else {
-			// Primary stalls pre-first-token; hedge must win.
+			// Barrier (PAND-173): the primary blocks
+			// pre-first-token until the coordinator cancels
+			// this leg at the hedge claim, so completion
+			// order is causal, not a 120ms-vs-10ms wall-clock
+			// race that loaded windows runners can invert.
+			// Late primary bytes below must be discarded.
+			// The timer is an anti-hang guard only.
 			select {
 			case <-ctx.Done():
-				return failover.AttemptResult{Succeeded: false, Outcome: breaker.OutcomeClientCanceled, StreamStarted: true}
-			case <-time.After(120 * time.Millisecond):
+			case <-time.After(tp70HedgeBarrierGuard):
 			}
 		}
 		w.Header().Set("X-Leg", tag)
 		w.WriteHeader(200)
 		_, _ = w.Write([]byte(tag + "-tok1"))
 		_, _ = w.Write([]byte(tag + "-tok2"))
+		if ctx.Err() != nil {
+			return failover.AttemptResult{Succeeded: false, Outcome: breaker.OutcomeClientCanceled, StreamStarted: true}
+		}
 		return failover.AttemptResult{Succeeded: true, StreamStarted: true, Outcome: breaker.OutcomeSuccess, HTTPStatus: 200}
 	}
 
