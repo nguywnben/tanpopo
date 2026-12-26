@@ -228,6 +228,12 @@ func (r *decryptReaderAt) ReadAt(p []byte, off int64) (int, error) {
 		local := pos - r.frames[idx].plainOffset
 		n := copy(p[done:want], r.cache[local:])
 		clear(r.cache[local : local+int64(n)])
+		if local+int64(n) >= int64(len(r.cache)) {
+			// Frame fully served: drop the (zeroized) cache so a
+			// re-read re-decrypts instead of serving cleared bytes.
+			r.cache = nil
+			r.cacheIdx = -1
+		}
 		done += int64(n)
 	}
 	if want < int64(len(p)) {

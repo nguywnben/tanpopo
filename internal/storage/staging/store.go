@@ -1147,3 +1147,69 @@ func (s *Store) appendAudit(ctx context.Context, scope Scope, eventType, fileID 
 	}
 	return s.audit.Append(ctx, ev)
 }
+
+// OpenScanHandle returns random-access plaintext for the DLP scanner
+// while a file is DLP_SCANNING (pre-READY) or READY. Quarantined files
+// fail with ErrQuarantinedUnusable.
+func (s *Store) OpenScanHandle(ctx context.Context, scope Scope, fileID string) (ReadCloserAt, *FileRecord, error) {
+	if err := validateScope(scope); err != nil {
+		return nil, nil, err
+	}
+	row, f, gcm, err := s.openRowFile(ctx, scope, fileID)
+	if err != nil {
+		if row != nil {
+			rec := row.rec
+			if rec.State == StateQuarantinedDLP {
+				return nil, &rec, ErrQuarantinedUnusable
+			}
+			return nil, &rec, ErrInvalidState
+		}
+		return nil, nil, err
+	}
+	rec := row.rec
+	if rec.State != StateReady && rec.State != StateDLPScanning {
+		_ = f.Close()
+		if rec.State == StateQuarantinedDLP {
+			return nil, &rec, ErrQuarantinedUnusable
+		}
+		return nil, &rec, ErrInvalidState
+	}
+	frames, size, ierr := indexFrames(f)
+	if ierr != nil {
+		_ = f.Close()
+		return nil, &rec, ierr
+	}
+	ra := &decryptReaderAt{f: f, gcm: gcm, orgID: scope.OrgID, projID: scope.ProjectID, fileID: fileID, frames: frames, size: size, cacheIdx: -1}
+	return &readerAtCloser{ra}, &rec, nil
+}
+
+// UpdateUploadMeta patches purpose/pin while a file is still pre-READY
+// (multipart fields may arrive after the file part; the handler streams
+// the file part in place and reconciles metadata before scanning).
+func (s *Store) UpdateUploadMeta(ctx context.Context, scope Scope, fileID string, purpose Purpose, pinned string) error {
+	if err := validateScope(scope); err != nil {
+		return err
+	}
+	if !purpose.Valid() {
+		return ErrInvalidInput
+	}
+	if pinned != "" && !ValidScopeID(pinned) {
+		return ErrInvalidInput
+	}
+	return s.withOrgTx(ctx, scope.OrgID, func(tx *sql.Tx) error {
+		var pinArg any
+		if pinned != "" {
+			pinArg = pinned
+		}
+		q := port.Rebind(s.dialect, `UPDATE tenant_staged_files SET purpose = ?, pinned_connection_id = ?, updated_at_ms = ? WHERE org_id = ? AND project_id = ? AND id = ? AND state IN (?, ?)`)
+		res, uerr := tx.ExecContext(ctx, q, string(purpose), pinArg, s.now(), scope.OrgID, scope.ProjectID, fileID, string(StateUploadingStaged), string(StateDLPScanning))
+		if uerr != nil {
+			return uerr
+		}
+		n, _ := res.RowsAffected()
+		if n != 1 {
+			return ErrInvalidState
+		}
+		return nil
+	})
+}
