@@ -37,12 +37,12 @@ type GovernanceFenceInput struct {
 	DataRegion string
 	// BAACovered / ZDRVerified are the connection attestations
 	// (provider_connections.baa_covered / upstream_zdr_verified).
-	BAACovered   bool
-	RequireBAA   bool
-	ZDRVerified  bool
-	RequireZDR   bool
-	ModelName    string
-	TargetURL    string
+	BAACovered      bool
+	RequireBAA      bool
+	ZDRVerified     bool
+	RequireZDR      bool
+	ModelName       string
+	TargetURL       string
 	HasCookieHeader bool
 	// DomicileJurisdiction vs RestrictedJurisdictions (BR-073-02).
 	DomicileJurisdiction    string

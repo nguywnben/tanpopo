@@ -9572,6 +9572,9 @@
             }
           },
           {
+            "$ref": "#/components/parameters/OrgIdQueryParam"
+          },
+          {
             "$ref": "#/components/parameters/LimitParam"
           }
         ],
@@ -9608,6 +9611,9 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/CsrfTokenHeader"
+          },
+          {
+            "$ref": "#/components/parameters/OrgIdQueryParam"
           }
         ],
         "requestBody": {
@@ -9690,6 +9696,9 @@
         "operationId": "getAdminChangeRequest",
         "parameters": [
           {
+            "$ref": "#/components/parameters/OrgIdQueryParam"
+          },
+          {
             "in": "path",
             "name": "requestId",
             "required": true,
@@ -9735,6 +9744,9 @@
       "post": {
         "operationId": "cancelAdminChangeRequest",
         "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgIdQueryParam"
+          },
           {
             "in": "path",
             "name": "requestId",
@@ -9815,6 +9827,9 @@
       "post": {
         "operationId": "decideAdminChangeRequest",
         "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgIdQueryParam"
+          },
           {
             "in": "path",
             "name": "requestId",
@@ -9908,6 +9923,9 @@
         "operationId": "diffPreviewAdminChangeRequest",
         "parameters": [
           {
+            "$ref": "#/components/parameters/OrgIdQueryParam"
+          },
+          {
             "in": "path",
             "name": "requestId",
             "required": true,
@@ -9925,6 +9943,7 @@
               "schema": {
                 "properties": {
                   "current_state": {
+                    "additionalProperties": true,
                     "description": "Live target state JSON the proposed JCS payload is diffed against",
                     "type": "object"
                   },
@@ -10252,6 +10271,9 @@
       "post": {
         "operationId": "attestConnectionCompliance",
         "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgIdQueryParam"
+          },
           {
             "in": "path",
             "name": "connectionId",
@@ -12855,6 +12877,9 @@
         "operationId": "evaluateGovernanceFence",
         "parameters": [
           {
+            "$ref": "#/components/parameters/OrgIdQueryParam"
+          },
+          {
             "$ref": "#/components/parameters/CsrfTokenHeader"
           }
         ],
@@ -12889,6 +12914,11 @@
     "/admin/v1/governance/status": {
       "get": {
         "operationId": "getGovernanceStatus",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrgIdQueryParam"
+          }
+        ],
         "responses": {
           "200": {
             "content": {

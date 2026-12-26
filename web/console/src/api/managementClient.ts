@@ -845,3 +845,94 @@ export async function archiveLegalHoldRecord(orgId: string | undefined, matterId
   if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
   return result.data;
 }
+
+// TP-IMP-0079 DOM-11 governance queue + fence client (FEAT-068/069/073).
+export type AdminChangeRequest = components['schemas']['AdminChangeRequestResource'];
+export type GovernanceStatus = components['schemas']['GovernanceStatusResource'];
+export type GovernanceFenceDecision = components['schemas']['GovernanceFenceDecisionResource'];
+
+export async function listChangeRequests(orgId: string | undefined, state?: AdminChangeRequest['state']) {
+  const result = await api.GET('/admin/v1/change-requests', {
+    params: {query: {org_id: orgId, state, limit: 100}},
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data.data;
+}
+
+export async function getChangeRequest(orgId: string | undefined, requestId: string) {
+  const result = await api.GET('/admin/v1/change-requests/{requestId}', {
+    params: {path: {requestId}, query: {org_id: orgId}},
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function diffPreviewChangeRequest(
+  orgId: string | undefined,
+  requestId: string,
+  currentState: {[key: string]: unknown},
+) {
+  const result = await api.POST('/admin/v1/change-requests/{requestId}/diff-preview', {
+    params: {path: {requestId}, query: {org_id: orgId}},
+    body: {current_state: currentState},
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function cancelChangeRequest(orgId: string | undefined, request: AdminChangeRequest, reason?: string) {
+  const result = await api.POST('/admin/v1/change-requests/{requestId}/cancel', {
+    params: {path: {requestId: request.id}, query: {org_id: orgId}, header: {'If-Match': versionTag(request.version)}},
+    body: {reason},
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function decideChangeRequest(
+  orgId: string | undefined,
+  request: AdminChangeRequest,
+  decision: 'APPROVE' | 'REJECT',
+  reason: string,
+  currentBaseEtag?: string,
+) {
+  const result = await api.POST('/admin/v1/change-requests/{requestId}/decide', {
+    params: {path: {requestId: request.id}, query: {org_id: orgId}, header: {'If-Match': versionTag(request.version)}},
+    body: {decision, reason, current_base_etag: currentBaseEtag},
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function getGovernanceStatus(orgId: string | undefined) {
+  const result = await api.GET('/admin/v1/governance/status', {
+    params: {query: {org_id: orgId}},
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function evaluateGovernanceFence(
+  orgId: string | undefined,
+  body: components['schemas']['GovernanceFenceEvaluateRequest'],
+) {
+  const result = await api.POST('/admin/v1/governance/fence-evaluate', {
+    params: {query: {org_id: orgId}},
+    body,
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function attestConnectionCompliance(
+  orgId: string | undefined,
+  connectionId: string,
+  body: {baa_covered?: boolean; upstream_zdr_verified?: boolean},
+) {
+  const result = await api.POST('/admin/v1/connections/{connectionId}/compliance-attestation', {
+    params: {path: {connectionId}, query: {org_id: orgId}},
+    body,
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
