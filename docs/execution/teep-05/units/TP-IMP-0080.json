@@ -27,7 +27,7 @@
   "multica_issue_key": "PAND-118",
   "multica_issue_id": "01a2735e-c730-7525-b1a7-ede423ae9957",
   "slice_branch": "pand-tp-imp-0080",
-  "slice_pr_number": null,
+  "slice_pr_number": 97,
   "starting_checkpoint_sha": "741b35f2c61d589ff4efd35c28c2668595dda6dd",
   "implementation_sha": null,
   "qualified_sha": null,
@@ -118,6 +118,25 @@
       "paths": [
         "internal/admin/http/round3_def_regressions_test.go",
         "internal/admin/http/server_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0080",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2b45d-b196-751b-a162-af586c93dbb8",
+      "reason": "Ruling item 10a: internal/admin/http/tpimp0080_test.go recorded as the test sibling of owned audit_handlers.go/offboarding_handlers.go (TP-IMP-0079 item-7 pattern), citing ruling item 1 (01a2b43a). Tech Lead ruling 01a2b45d-b196-751b-a162-af586c93dbb8 on PAND-118.",
+      "paths": [
+        "internal/admin/http/tpimp0080_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0080",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2b465-9f11-7d54-ac6f-050884ebe4e5",
+      "reason": "Ruling item 11: invoke enforceOrganizationDeletionHoldGate at the resumeDeletingOrganization choke point in tenancy_erasure.go (covers startup sweep, finalize-erasure retry, and both resume branches) plus TOCTOU re-gate before ShredOrgDEK in tenancy.go Phase 2; blocked resume audit-appends denial, CAS-transitions to OFFBOARDING_SCOPED_HOLD_RETAINED, leaves DEK/org row intact, sweep continues. Security Auditor High finding on PR #97 head 0fd5528e (comment 01a2b464). Tech Lead ruling 01a2b465-9f11-7d54-ac6f-050884ebe4e5 on PAND-118.",
+      "paths": [
+        "internal/admin/http/tenancy_erasure.go",
+        "internal/admin/http/tenancy.go"
       ]
     }
   ],
