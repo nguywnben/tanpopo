@@ -13,9 +13,62 @@
       "from_state": "READY_FOR_EXECUTION",
       "to_state": "IMPLEMENTATION_IN_PROGRESS",
       "commit_sha": "8e9b1d88f42e907debd85c91eab7d962519ba2a7"
+    },
+    {
+      "unit_id": "TP-IMP-0078",
+      "from_state": "IMPLEMENTATION_IN_PROGRESS",
+      "to_state": "IMPLEMENTATION_COMPLETED",
+      "commit_sha": "abd6c80a2dbfdb8b2ae50f5126e43c13dcfd03cb"
+    },
+    {
+      "unit_id": "TP-IMP-0078",
+      "from_state": "IMPLEMENTATION_COMPLETED",
+      "to_state": "VERIFICATION_PENDING",
+      "commit_sha": "abd6c80a2dbfdb8b2ae50f5126e43c13dcfd03cb"
+    },
+    {
+      "unit_id": "TP-IMP-0078",
+      "from_state": "VERIFICATION_PENDING",
+      "to_state": "INDEPENDENT_REVIEW_PENDING",
+      "commit_sha": "abd6c80a2dbfdb8b2ae50f5126e43c13dcfd03cb"
+    },
+    {
+      "unit_id": "TP-IMP-0078",
+      "from_state": "INDEPENDENT_REVIEW_PENDING",
+      "to_state": "TECHNICALLY_ACCEPTED_DELEGATED",
+      "commit_sha": "abd6c80a2dbfdb8b2ae50f5126e43c13dcfd03cb"
     }
   ],
-  "reviews": [],
+  "reviews": [
+    {
+      "review_id": "REV-TP-IMP-0078-CR",
+      "unit_id": "TP-IMP-0078",
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "verdict": "APPROVE",
+      "reviewed_sha": "abd6c80a2dbfdb8b2ae50f5126e43c13dcfd03cb",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-116",
+      "multica_comment_id": "01a2afb6-bf66-74bc-9009-cf3f72a6d737",
+      "verdict_sha256": "6c7b42bd87349ecba1ebe25014c275a8532e1a108b7bfa03cfed8a3a06ffa492",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TP-IMP-0078-SA",
+      "unit_id": "TP-IMP-0078",
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "verdict": "APPROVE",
+      "reviewed_sha": "abd6c80a2dbfdb8b2ae50f5126e43c13dcfd03cb",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-116",
+      "multica_comment_id": "01a2afb5-603e-7964-8884-96525320d4c7",
+      "verdict_sha256": "dc2e74533112a806d507836dc5b9ba7a41691b117dbfca0a5a732df3fbdfebba",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    }
+  ],
   "findings": [],
   "wave_gate": null
 }
