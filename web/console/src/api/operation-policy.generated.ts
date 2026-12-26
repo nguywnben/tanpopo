@@ -708,6 +708,30 @@ export const operationPolicy = {
     "csrf": true,
     "ifMatch": true
   },
+  "GET /admin/v1/change-requests/{requestId}": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "POST /admin/v1/change-requests/{requestId}/diff-preview": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "POST /admin/v1/change-requests/{requestId}/cancel": {
+    "csrf": true,
+    "ifMatch": true
+  },
+  "GET /admin/v1/governance/status": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "POST /admin/v1/governance/fence-evaluate": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "POST /admin/v1/connections/{connectionId}/compliance-attestation": {
+    "csrf": true,
+    "ifMatch": false
+  },
   "GET /admin/v1/audit-events": {
     "csrf": false,
     "ifMatch": false

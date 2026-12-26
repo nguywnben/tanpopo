@@ -29,7 +29,17 @@ import {
   registerCapsuleRecipientKey,
   renewLegalHoldReview,
   shredDebugCapsule,
+  attestConnectionCompliance,
+  cancelChangeRequest,
+  decideChangeRequest,
+  diffPreviewChangeRequest,
+  evaluateGovernanceFence,
+  getGovernanceStatus,
+  listChangeRequests,
+  type AdminChangeRequest,
   type CapsuleKEMSuite,
+  type GovernanceFenceDecision,
+  type GovernanceStatus,
   type GuardrailConnector,
   type HpkeDebugCapsule,
   type LegalHold,
@@ -153,6 +163,35 @@ export function SecurityPage({pathname, roles}: {pathname: string; roles: Role[]
   const [renewDueMs, setRenewDueMs] = useState('');
   const [archiveMatterId, setArchiveMatterId] = useState('');
   const [archiveRecord, setArchiveRecord] = useState('');
+
+  // TP-IMP-0079 governance queue + fence tab state (FEAT-068/069/073).
+  const [govRequests, setGovRequests] = useState<AdminChangeRequest[]>([]);
+  const [govStatus, setGovStatus] = useState<GovernanceStatus | null>(null);
+  const [govDenied, setGovDenied] = useState(false);
+  const [govError, setGovError] = useState('');
+  const [govLoading, setGovLoading] = useState(false);
+  const [govBusyId, setGovBusyId] = useState('');
+  const [govDiffFor, setGovDiffFor] = useState<AdminChangeRequest | null>(null);
+  const [govDiffRows, setGovDiffRows] = useState<components['schemas']['ChangeRequestDiffRow'][]>([]);
+  const [govDecideFor, setGovDecideFor] = useState<{request: AdminChangeRequest; decision: 'APPROVE' | 'REJECT'} | null>(null);
+  const [govReason, setGovReason] = useState('');
+  const [govCurrentEtag, setGovCurrentEtag] = useState('');
+  const [attestConnId, setAttestConnId] = useState('');
+  const [attestBAA, setAttestBAA] = useState(false);
+  const [attestZDR, setAttestZDR] = useState(false);
+  const [attestBusy, setAttestBusy] = useState(false);
+  const [fenceRegion, setFenceRegion] = useState('EU_CENTRAL_1');
+  const [fenceRequested, setFenceRequested] = useState('EU');
+  const [fenceModel, setFenceModel] = useState('');
+  const [fenceUrl, setFenceUrl] = useState('');
+  const [fenceRequireBAA, setFenceRequireBAA] = useState(false);
+  const [fenceBAACovered, setFenceBAACovered] = useState(false);
+  const [fenceRequireZDR, setFenceRequireZDR] = useState(false);
+  const [fenceZDRVerified, setFenceZDRVerified] = useState(false);
+  const [fenceLicense, setFenceLicense] = useState('Apache-2.0');
+  const [fenceEnv, setFenceEnv] = useState('env_prod');
+  const [fenceBusy, setFenceBusy] = useState(false);
+  const [fenceResult, setFenceResult] = useState<GovernanceFenceDecision | null>(null);
 
   const authorized = roles.some(r => securityRoles.includes(r));
   const canReviewApprovals = roles.some(r => approvalRoles.includes(r));
@@ -321,6 +360,118 @@ export function SecurityPage({pathname, roles}: {pathname: string; roles: Role[]
   useEffect(() => {
     if ((activeTab === 'privacy' || activeTab === 'legal-holds') && authorized) void loadPrivacy();
   }, [activeTab, authorized, loadPrivacy]);
+
+  const loadGovernance = useCallback(async () => {
+    setGovLoading(true);
+    setGovError('');
+    setGovDenied(false);
+    try {
+      const [rows, status] = await Promise.all([
+        listChangeRequests(undefined),
+        getGovernanceStatus(undefined).catch(() => null),
+      ]);
+      setGovRequests(rows);
+      setGovStatus(status);
+    } catch (cause) {
+      if (isForbiddenError(cause)) setGovDenied(true);
+      else setGovError(errText(cause, t));
+    } finally {
+      setGovLoading(false);
+    }
+  }, [t]);
+
+  useEffect(() => {
+    if (activeTab === 'governance' && authorized) void loadGovernance();
+  }, [activeTab, authorized, loadGovernance]);
+
+  async function handleGovernanceDiff(req: AdminChangeRequest) {
+    setGovError('');
+    try {
+      const preview = await diffPreviewChangeRequest(undefined, req.id, {});
+      setGovDiffRows(preview.rows ?? []);
+      setGovDiffFor(req);
+    } catch (cause) {
+      if (isForbiddenError(cause)) setGovDenied(true);
+      else setGovError(errText(cause, t));
+    }
+  }
+
+  async function handleGovernanceDecide() {
+    if (!govDecideFor) return;
+    const {request, decision} = govDecideFor;
+    setGovBusyId(request.id);
+    setGovError('');
+    try {
+      await decideChangeRequest(undefined, request, decision, govReason, govCurrentEtag.trim() || undefined);
+      setNotice(t('security.foureyes.decidedNotice'));
+      setGovDecideFor(null);
+      setGovReason('');
+      setGovCurrentEtag('');
+      await loadGovernance();
+    } catch (cause) {
+      if (isForbiddenError(cause)) setGovDenied(true);
+      else setGovError(errText(cause, t));
+    } finally {
+      setGovBusyId('');
+    }
+  }
+
+  async function handleGovernanceCancel(req: AdminChangeRequest) {
+    setGovBusyId(req.id);
+    setGovError('');
+    try {
+      await cancelChangeRequest(undefined, req);
+      setNotice(t('security.foureyes.cancelledNotice'));
+      await loadGovernance();
+    } catch (cause) {
+      if (isForbiddenError(cause)) setGovDenied(true);
+      else setGovError(errText(cause, t));
+    } finally {
+      setGovBusyId('');
+    }
+  }
+
+  async function handleAttest() {
+    setAttestBusy(true);
+    setGovError('');
+    try {
+      await attestConnectionCompliance(undefined, attestConnId.trim(), {
+        baa_covered: attestBAA,
+        upstream_zdr_verified: attestZDR,
+      });
+      setNotice(t('security.governance.attestedNotice'));
+    } catch (cause) {
+      if (isForbiddenError(cause)) setGovDenied(true);
+      else setGovError(errText(cause, t));
+    } finally {
+      setAttestBusy(false);
+    }
+  }
+
+  async function handleFenceEvaluate() {
+    setFenceBusy(true);
+    setGovError('');
+    try {
+      const dec = await evaluateGovernanceFence(undefined, {
+        requested_data_region: fenceRequested.trim() || undefined,
+        data_region: fenceRegion.trim(),
+        baa_covered: fenceBAACovered,
+        require_baa: fenceRequireBAA,
+        zdr_verified: fenceZDRVerified,
+        require_zdr: fenceRequireZDR,
+        model_name: fenceModel.trim() || undefined,
+        target_url: fenceUrl.trim() || undefined,
+        license_class: fenceLicense.trim() || undefined,
+        environment: fenceEnv.trim() || undefined,
+      });
+      setFenceResult(dec);
+    } catch (cause) {
+      if (isForbiddenError(cause)) setGovDenied(true);
+      else setGovError(errText(cause, t));
+    } finally {
+      setFenceBusy(false);
+    }
+  }
 
   async function handleRegisterRecipient() {
     setPrivacyBusy(true);
@@ -576,7 +727,7 @@ export function SecurityPage({pathname, roles}: {pathname: string; roles: Role[]
         label={t('security.tabsLabel')}
         activeId={activeTab}
         onSelect={id => {
-          if (id === 'guardrails' || id === 'privacy' || id === 'legal-holds') {
+          if (id === 'guardrails' || id === 'privacy' || id === 'legal-holds' || id === 'governance') {
             setTabOverride(id);
             navigate('/security/audit-log');
           } else {
@@ -593,6 +744,7 @@ export function SecurityPage({pathname, roles}: {pathname: string; roles: Role[]
           {id: 'guardrails', label: t('security.tabGuardrails'), count: guardrailIncidents.length || undefined},
           {id: 'privacy', label: t('security.tabPrivacy'), count: capsules.length || undefined},
           {id: 'legal-holds', label: t('security.tabLegalHolds'), count: legalHolds.length || undefined},
+          {id: 'governance', label: t('security.tabGovernance'), count: govStatus?.pending_count || undefined},
         ]}
       />
 
@@ -1075,6 +1227,164 @@ export function SecurityPage({pathname, roles}: {pathname: string; roles: Role[]
           </div>
         </PermissionBoundary>
       ) : null}
+
+      {activeTab === 'governance' ? (
+        <PermissionBoundary hasPermission={!govDenied}>
+          <div className="tp-stack">
+            {govError ? <Banner tone="danger">{govError}</Banner> : null}
+            {govStatus?.four_eyes_enabled ? (
+              <Banner tone="ok">{t('security.governance.enabledBanner', {count: formatNumber(govStatus.pending_count)})}</Banner>
+            ) : govStatus ? (
+              <Banner tone="warn">{t('security.governance.disabledBanner')}</Banner>
+            ) : null}
+
+            <section className="tp-section">
+              <SectionHeader title={t('security.governance.title')} count={govRequests.length} />
+              <p className="tp-muted">{t('security.governance.queueDesc')}</p>
+              <DataTable
+                ariaLabel={t('security.governance.title')}
+                loading={govLoading}
+                rows={govRequests}
+                rowKey={row => row.id}
+                emptyTitle={t('security.governance.empty')}
+                columns={[
+                  {id: 'proposer', header: t('security.governance.colProposer'), primary: true, width: '18%', render: row => <span className="mono">{row.initiator_principal_id}</span>},
+                  {id: 'action', header: t('security.governance.colAction'), width: '18%', render: row => <span className="mono">{formatLabel(row.action_type)}</span>},
+                  {id: 'hash', header: t('security.governance.colHash'), width: '20%', render: row => <span className="mono">{row.payload_sha256.slice(0, 12)}…</span>},
+                  {id: 'etag', header: t('security.governance.colBaseEtag'), width: '10%', render: row => <span className="mono">{row.base_etag ?? '—'}</span>},
+                  {id: 'state', header: t('security.governance.colState'), width: '14%', render: row => <StatusPill tone={row.state === 'APPROVED_APPLIED' ? 'ok' : row.state === 'REJECTED' || row.state === 'EXPIRED_STALE_DIFF' ? 'danger' : 'warn'} label={formatLabel(row.state)} />},
+                  {id: 'created', header: t('security.governance.colCreated'), width: '12%', render: row => <span>{formatDateTime(row.created_at_ms)}</span>},
+                  {
+                    id: 'actions',
+                    header: t('common.actions'),
+                    width: '24%',
+                    render: row => {
+                      const isOwn = govStatus !== null && row.initiator_principal_id === govStatus.principal_id;
+                      const pending = row.state === 'PENDING_SECOND_APPROVER';
+                      return (
+                        <span className="tp-row" style={{flexWrap: 'wrap'}}>
+                          <Button variant="secondary" size="sm" onClick={() => void handleGovernanceDiff(row)}>{t('security.governance.diffAction')}</Button>
+                          {pending ? (
+                            <>
+                              <Button variant="danger-outline" size="sm" disabled={govBusyId === row.id || isOwn} onClick={() => { setGovReason(''); setGovCurrentEtag(''); setGovDecideFor({request: row, decision: 'REJECT'}); }}>
+                                {t('security.governance.rejectAction')}
+                              </Button>
+                              <Button variant="primary" size="sm" disabled={govBusyId === row.id || isOwn} onClick={() => { setGovReason(''); setGovCurrentEtag(''); setGovDecideFor({request: row, decision: 'APPROVE'}); }}>
+                                {t('security.governance.approveAction')}
+                              </Button>
+                              {isOwn ? <span className="tp-muted">{t('security.foureyes.selfApproval')}</span> : null}
+                              {isOwn ? (
+                                <Button variant="danger-outline" size="sm" disabled={govBusyId === row.id} onClick={() => void handleGovernanceCancel(row)}>
+                                  {t('security.governance.cancelAction')}
+                                </Button>
+                              ) : null}
+                            </>
+                          ) : null}
+                        </span>
+                      );
+                    },
+                  },
+                ]}
+              />
+            </section>
+
+            <section className="tp-section">
+              <SectionHeader title={t('security.governance.attestTitle')} />
+              <p className="tp-muted">{t('security.governance.attestDesc')}</p>
+              {!govStatus?.can_attest ? <Banner tone="info">{t('security.governance.attestRoleHint')}</Banner> : null}
+              <div className="tp-toolbar">
+                <div className="tp-toolbar-field tp-toolbar-field-wide">
+                  <TextField label={t('security.governance.attestConnId')} value={attestConnId} onChange={e => setAttestConnId(e.target.value)} />
+                </div>
+                <CheckboxField label={t('security.governance.attestBAA')} checked={attestBAA} onChange={setAttestBAA} />
+                <CheckboxField label={t('security.governance.attestZDR')} checked={attestZDR} onChange={setAttestZDR} />
+                <Button variant="secondary" size="sm" loading={attestBusy} disabled={!attestConnId.trim() || !govStatus?.can_attest} onClick={() => void handleAttest()}>
+                  {t('security.governance.attestAction')}
+                </Button>
+              </div>
+            </section>
+
+            <section className="tp-section">
+              <SectionHeader title={t('security.governance.fenceTitle')} />
+              <p className="tp-muted">{t('security.governance.fenceDesc')}</p>
+              <div className="tp-toolbar">
+                <TextField label={t('security.governance.fenceRegion')} value={fenceRegion} onChange={e => setFenceRegion(e.target.value)} />
+                <TextField label={t('security.governance.fenceRequested')} value={fenceRequested} onChange={e => setFenceRequested(e.target.value)} />
+                <TextField label={t('security.governance.fenceModel')} value={fenceModel} onChange={e => setFenceModel(e.target.value)} />
+                <TextField label={t('security.governance.fenceLicense')} value={fenceLicense} onChange={e => setFenceLicense(e.target.value)} />
+                <TextField label={t('security.governance.fenceEnv')} value={fenceEnv} onChange={e => setFenceEnv(e.target.value)} />
+                <div className="tp-toolbar-field tp-toolbar-field-wide">
+                  <TextField label={t('security.governance.fenceUrl')} value={fenceUrl} onChange={e => setFenceUrl(e.target.value)} />
+                </div>
+                <CheckboxField label={t('security.governance.fenceRequireBAA')} checked={fenceRequireBAA} onChange={setFenceRequireBAA} />
+                <CheckboxField label={t('security.governance.fenceBAACovered')} checked={fenceBAACovered} onChange={setFenceBAACovered} />
+                <CheckboxField label={t('security.governance.fenceRequireZDR')} checked={fenceRequireZDR} onChange={setFenceRequireZDR} />
+                <CheckboxField label={t('security.governance.fenceZDRVerified')} checked={fenceZDRVerified} onChange={setFenceZDRVerified} />
+                <Button variant="secondary" size="sm" loading={fenceBusy} onClick={() => void handleFenceEvaluate()}>
+                  {t('security.governance.fenceEvaluate')}
+                </Button>
+              </div>
+              {fenceResult ? (
+                fenceResult.allowed ? (
+                  <Banner tone="ok">
+                    {t('security.governance.fenceAllowed', {region: fenceResult.resolved_data_region ?? ''})}
+                    {fenceResult.inject_store_false ? <> {t('security.governance.fenceStoreFalse')}</> : null}
+                  </Banner>
+                ) : (
+                  <Banner tone="danger" title={t('security.governance.fenceDenied', {clause: fenceResult.clause ?? '', code: fenceResult.code ?? ''})}>
+                    {fenceResult.reason}
+                  </Banner>
+                )
+              ) : null}
+            </section>
+          </div>
+        </PermissionBoundary>
+      ) : null}
+
+      <Drawer
+        open={govDiffFor !== null}
+        onClose={() => setGovDiffFor(null)}
+        size="lg"
+        title={t('security.governance.diffTitle')}
+        subtitle={govDiffFor ? `${formatLabel(govDiffFor.action_type)} · ${govDiffFor.payload_sha256.slice(0, 12)}…` : undefined}
+      >
+        <div className="tp-stack">
+          <p className="tp-muted">{t('security.governance.diffVsEmptyNote')}</p>
+          <DataTable
+            ariaLabel={t('security.governance.diffTitle')}
+            rows={govDiffRows}
+            rowKey={row => `${row.path}:${row.kind}`}
+            emptyTitle={t('security.governance.diffEmpty')}
+            columns={[
+              {id: 'path', header: t('security.governance.colPath'), primary: true, width: '30%', render: row => <span className="mono">{row.path}</span>},
+              {id: 'kind', header: t('security.governance.colKind'), width: '15%', render: row => <StatusPill tone={row.kind === 'removed' ? 'danger' : row.kind === 'added' ? 'ok' : 'warn'} label={formatLabel(row.kind)} />},
+              {id: 'before', header: t('security.governance.colBefore'), width: '27%', render: row => <span className="mono">{row.before ?? ''}</span>},
+              {id: 'after', header: t('security.governance.colAfter'), width: '28%', render: row => <span className="mono">{row.after ?? ''}</span>},
+            ]}
+          />
+          {govDiffFor ? <CodeBlock title={t('security.governance.payloadTitle')} code={govDiffFor.payload_jcs_json} /> : null}
+        </div>
+      </Drawer>
+
+      <ConfirmDialog
+        open={govDecideFor !== null}
+        onClose={() => setGovDecideFor(null)}
+        title={govDecideFor?.decision === 'APPROVE' ? t('security.foureyes.confirmApprove') : t('security.foureyes.confirmReject')}
+        description={govDecideFor ? t('security.foureyes.confirmDesc', {action: formatLabel(govDecideFor.request.action_type), target: govDecideFor.request.target_id}) : ''}
+        confirmLabel={govDecideFor?.decision === 'APPROVE' ? t('security.governance.approveAction') : t('security.governance.rejectAction')}
+        busy={govBusyId !== ''}
+        onConfirm={() => void handleGovernanceDecide()}
+      >
+        <TextField label={t('security.foureyes.reasonLabel')} value={govReason} onChange={e => setGovReason(e.target.value)} />
+        {govDecideFor?.request.base_etag ? (
+          <TextField
+            label={t('security.foureyes.currentEtagLabel')}
+            hint={t('security.foureyes.currentEtagHint', {etag: govDecideFor.request.base_etag})}
+            value={govCurrentEtag}
+            onChange={e => setGovCurrentEtag(e.target.value)}
+          />
+        ) : null}
+      </ConfirmDialog>
 
       <ConfirmDialog
         open={eraseOpen}

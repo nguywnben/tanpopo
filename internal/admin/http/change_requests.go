@@ -28,12 +28,18 @@ type initiateChangeRequestBody struct {
 	TargetType string          `json:"target_type"`
 	TargetID   string          `json:"target_id"`
 	Payload    json.RawMessage `json:"payload"`
+	// BaseETag optionally binds the observed target ETag at proposal
+	// time (TP-IMP-0079, BR-068-02).
+	BaseETag *string `json:"base_etag,omitempty"`
 }
 
 type decideChangeRequestBody struct {
 	OrgID    string `json:"org_id,omitempty"`
 	Decision string `json:"decision"`
 	Reason   string `json:"reason"`
+	// CurrentBaseETag is the approver-observed current target ETag
+	// (TP-IMP-0079, AC-068-03); required when the request bound one.
+	CurrentBaseETag *string `json:"current_base_etag,omitempty"`
 }
 
 func (s *Server) handleListChangeRequests(w http.ResponseWriter, r *http.Request) {
@@ -120,6 +126,7 @@ func (s *Server) handleInitiateChangeRequest(w http.ResponseWriter, r *http.Requ
 		PayloadJSON:          req.Payload,
 		InitiatorPrincipalID: sc.Actor.PrincipalID,
 		RequestID:            ptrOrNil(requestIDFromContext(r.Context())),
+		BaseETag:             req.BaseETag,
 	})
 	if err != nil {
 		if errors.Is(err, port.ErrInvalidInput) {
@@ -197,6 +204,7 @@ func (s *Server) handleDecideChangeRequest(w http.ResponseWriter, r *http.Reques
 		Reason:              strings.TrimSpace(req.Reason),
 		ExpectedVersion:     expectedVer,
 		CorrelationID:       ptrOrNil(requestIDFromContext(r.Context())),
+		CurrentBaseETag:     req.CurrentBaseETag,
 	}, func(applyCtx context.Context, cr *foureyes.ChangeRequest) error {
 		finalizeFn, aerr := s.applyApprovedChangeRequest(applyCtx, sc, cr)
 		if aerr != nil {
@@ -220,6 +228,10 @@ func (s *Server) handleDecideChangeRequest(w http.ResponseWriter, r *http.Reques
 			writeOptimisticConflict(w, r, curVer, latest)
 		case errors.Is(err, port.ErrInvalidInput):
 			writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", err.Error(), false, nil)
+		case errors.Is(err, foureyes.ErrPayloadTampered):
+			writeErrorEnvelope(w, r, http.StatusConflict, "payload_digest_mismatch", "conflict_error", "change request payload digest mismatch", false, nil)
+		case errors.Is(err, foureyes.ErrTargetETagConflict):
+			writeErrorEnvelope(w, r, http.StatusConflict, "target_etag_conflict", "conflict_error", "target etag drifted from the bound base_etag; request expired as EXPIRED_STALE_DIFF", false, nil)
 		case errors.Is(err, foureyes.ErrInvalidStateTransition), errors.Is(err, foureyes.ErrRequestExpired):
 			writeErrorEnvelope(w, r, http.StatusConflict, "invalid_state_transition", "conflict_error", err.Error(), false, nil)
 		default:
