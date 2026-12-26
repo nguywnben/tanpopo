@@ -21,32 +21,20 @@
     "TP-IMP-0077",
     "TP-IMP-0078"
   ],
-  "lifecycle_state": "TECHNICALLY_ACCEPTED_DELEGATED",
+  "lifecycle_state": "IMPLEMENTATION_IN_PROGRESS",
   "attempt": 1,
   "multica_issue_key": "PAND-119",
   "multica_issue_id": "01a2735e-c7ee-799e-988c-b0a115b455b2",
   "slice_branch": "pand-tp-imp-0081",
-  "slice_pr_number": 94,
+  "slice_pr_number": null,
   "starting_checkpoint_sha": "a32474f260e0f4b73e811ba0a0d9e44917475fbb",
-  "implementation_sha": "7ec193e556a1e20989b1774dff49184b2f6f00f4",
-  "qualified_sha": "7ec193e556a1e20989b1774dff49184b2f6f00f4",
+  "implementation_sha": null,
+  "qualified_sha": null,
   "implementer_agent_id": "4e5d6e08-6e28-4c49-b17a-c10a8b58fb96",
   "writer_grant_id": null,
-  "verification_status": "PASS",
-  "verification_evidence": [
-    {
-      "kind": "QA_VERIFICATION",
-      "verdict": "PASS",
-      "reviewed_sha": "7ec193e556a1e20989b1774dff49184b2f6f00f4",
-      "reviewer_agent_id": "68a835d6-e39f-4869-8190-bf9146aea8a0",
-      "multica_comment_id": "01a2b158-2b11-756d-84ce-ce9643bf29c2",
-      "verdict_sha256": "c6b94ec31ca52ab35bc7acc3d9d72a788603a8133aecf50e0db288303e48d5e2"
-    }
-  ],
-  "independent_review_ids": [
-    "REV-TP-IMP-0081-CR",
-    "REV-TP-IMP-0081-SA"
-  ],
+  "verification_status": "NOT_STARTED",
+  "verification_evidence": [],
+  "independent_review_ids": [],
   "path_refinements": [
     {
       "unit_id": "TP-IMP-0081",
@@ -99,30 +87,13 @@
   ],
   "migration_refinements": [],
   "blocker_or_failure": null,
-  "acceptance_authority": "DELEGATED_ENGINEERING_TEAM_DEC_105",
-  "accepted_by_role": "Tech Lead",
-  "accepted_comment_id": "01a2b0ff-8ad1-72d5-992f-3ecfa2d5113f",
+  "acceptance_authority": null,
+  "accepted_by_role": null,
+  "accepted_comment_id": null,
   "founder_final_acceptance": false,
   "w6_production_runtime_certified": false,
   "feature_count": 2,
   "ac_count": 10,
   "ctv_count": 0,
-  "obligation_count": 1,
-  "deviations": [
-    {
-      "id": "DEV-0081-A",
-      "summary": "No upstream batch dispatcher is wired in this slice (no provider Batch client exists in-tree): jobs persist QUEUED and settlement is exercised by test fakes only — no fake success responses. Background-response polling via /v1/responses/{id} is likewise not delivered (RESPONSES_BACKGROUND dialect value exists; responses.go untouched). Accepted as recorded deviation by Tech Lead ruling 01a2b0ff-8ad1-72d5-992f-3ecfa2d5113f. Bounded follow-up slice required before any dispatched-batch or background-response representation: a real provider Batch client/dispatcher loop consuming QUEUED jobs.",
-      "source": "Tech Lead ruling 01a2b0ff-8ad1-72d5-992f-3ecfa2d5113f (PAND-119)"
-    },
-    {
-      "id": "DEV-0081-B",
-      "summary": "Security Auditor Low residuals carrying from the d9fda91d verdict, unchanged and non-blocking on 7ec193e5: UploadSession.Finish tail-frame (<=64 KiB) growth-quota miss; FINALIZING-resume with a different terminal than the crashed attempt conflicts fail-closed by design; AppendSegment pre-open raw OS error maps to generic 500 for missing files; reference-fence check TOCTOU (sweep re-checks). Recorded per Security Auditor PASSED verdict 01a2b15e-e947-7007-aa07-8f427599451a.",
-      "source": "Security Auditor verdict 01a2b15e-e947-7007-aa07-8f427599451a (PAND-119)"
-    },
-    {
-      "id": "DEV-0081-C",
-      "summary": "Staging quota enforcement is LOCAL_QUOTA_FS mode only in this slice, and LC-06 VALIDATING is never persisted (validation collapses pre-escrow into Create; unreachable in Finalize's legal map). Accepted as recorded deviations by Tech Lead ruling 01a2b0ff-8ad1-72d5-992f-3ecfa2d5113f (quota-mode residual) and CR round-4 APPROVE 01a2b158-553d-7dbf-bf9f-7cef0fe8362c (VALIDATING collapse).",
-      "source": "Tech Lead ruling 01a2b0ff-8ad1-72d5-992f-3ecfa2d5113f; Code Reviewer APPROVE 01a2b158-553d-7dbf-bf9f-7cef0fe8362c (PAND-119)"
-    }
-  ]
+  "obligation_count": 1
 }
