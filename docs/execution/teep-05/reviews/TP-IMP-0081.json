@@ -1,7 +1,20 @@
 {
   "schema": "tanpopo/teep05-unit-reviews-v1",
   "unit_id": "TP-IMP-0081",
-  "transitions": [],
+  "transitions": [
+    {
+      "unit_id": "TP-IMP-0081",
+      "from_state": "AUTHORIZED_BLOCKED_ON_DEPS",
+      "to_state": "READY_FOR_EXECUTION",
+      "commit_sha": "a32474f260e0f4b73e811ba0a0d9e44917475fbb"
+    },
+    {
+      "unit_id": "TP-IMP-0081",
+      "from_state": "READY_FOR_EXECUTION",
+      "to_state": "IMPLEMENTATION_IN_PROGRESS",
+      "commit_sha": "a32474f260e0f4b73e811ba0a0d9e44917475fbb"
+    }
+  ],
   "reviews": [],
   "findings": [],
   "wave_gate": null
