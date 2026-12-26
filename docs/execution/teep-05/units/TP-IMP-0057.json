@@ -1,0 +1,98 @@
+{
+  "schema": "tanpopo/teep05-unit-state-v2",
+  "oracle_planning_sha": "57b20aaa57233522eea63be796d2314323629c66",
+  "unit_id": "TP-IMP-0057",
+  "wave": "W0",
+  "title": "Production Role-Split Kubernetes Helm Chart, Multi-Arch Rootless OCI Container Artifacts & Optional Pure-Go GOFIPS140=v1.0.0 Build Profile (ADR-CAND-16)",
+  "authorized_scope": true,
+  "authorized_by_dec": "DEC-105",
+  "owner_role": "Platform & Release",
+  "owner_agent_id": "ecebccba-4009-40ec-805d-e35bb8a89616",
+  "secondary_roles": [],
+  "size": "M",
+  "review_tier": "REQUIRES_STRONG_REVIEW",
+  "effective_review_tier": "REQUIRES_STRONG_REVIEW",
+  "required_review_roles": [
+    "Code Reviewer",
+    "Security Auditor"
+  ],
+  "is_wave_exit_gate": false,
+  "dependencies": [
+    "TP-IMP-0056"
+  ],
+  "lifecycle_state": "TECHNICALLY_ACCEPTED_DELEGATED",
+  "attempt": 1,
+  "multica_issue_key": "PAND-95",
+  "multica_issue_id": "01a2735e-aa84-77e8-bf19-7d68dd363be4",
+  "slice_branch": "pand-tp-imp-0057",
+  "slice_pr_number": 66,
+  "starting_checkpoint_sha": "3f4d0b90a56e01140b450e38d0380486a3ce7711",
+  "implementation_sha": "2a2455c1e43fceeccb9e288e605beda6f61dbaba",
+  "qualified_sha": "2a2455c1e43fceeccb9e288e605beda6f61dbaba",
+  "implementer_agent_id": "ecebccba-4009-40ec-805d-e35bb8a89616",
+  "writer_grant_id": null,
+  "verification_status": "PASS",
+  "verification_evidence": [
+    {
+      "kind": "QA_VERIFICATION",
+      "verdict": "PASS",
+      "reviewed_sha": "2a2455c1e43fceeccb9e288e605beda6f61dbaba",
+      "reviewer_agent_id": "68a835d6-e39f-4869-8190-bf9146aea8a0",
+      "multica_issue_key": "PAND-95",
+      "multica_comment_id": "01a287ea-fdeb-720d-b9bb-91f4a758a45e",
+      "verdict_sha256": "fcb1b1d9261c1ca5cececc1b9c5db9cc1cfb29b868327dd33b6fbb0b718b337d"
+    }
+  ],
+  "independent_review_ids": [
+    "REV-TP-IMP-0057-CR",
+    "REV-TP-IMP-0057-SA"
+  ],
+  "path_refinements": [
+    {
+      "unit_id": "TP-IMP-0057",
+      "approved_by": "Tech Lead",
+      "reason": "FIPS startup self-test must live in package main under build tag tanpopo_fips (tagged init verifies crypto/fips140.Enabled() + AES-GCM module probe before any port binds, AC-097-03/BR-097-03). Untagged default binary excludes both files byte-for-byte, so the default artifact is unaffected. Recorded for Tech Lead ratification at acceptance.",
+      "paths": [
+        "cmd/tanpopo/fips_selftest.go",
+        "cmd/tanpopo/fips_selftest_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0057",
+      "approved_by": "Tech Lead",
+      "reason": "Distroless runtime image has no /bin/sh, so the chart preStop hook must invoke the tanpopo binary itself (TEEP-04 FEAT-097: tanpopo ops prestop-sleep --duration=5s). New ops prestop-sleep command sleeps for the Helm-provided duration inside the termination grace window; no serving logic changes. Recorded for Tech Lead ratification at acceptance.",
+      "paths": [
+        "internal/cli/ops/prestop_sleep.go",
+        "internal/cli/ops/prestop_sleep_test.go",
+        "internal/cli/ops/commands.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0057",
+      "approved_by": "Tech Lead",
+      "reason": "ops prestop-sleep help/error strings (cli.ops.*) must exist in all 15 embedded Go i18n catalogs: internal/pkg/i18n TestAllEmbeddedCatalogsCompleteAndParity requires complete key parity (TP-IMP-0056 precedent). Recorded for Tech Lead ratification at acceptance.",
+      "paths": [
+        "internal/pkg/i18n/locales/"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0057",
+      "approved_by": "Tech Lead",
+      "reason": "Attribution-only coverage for ancestor merge 365bd846 (TP-IMP-0056 develop sync) conflict path openapi/admin-v1.yaml: the active-implementation validator charges every in-flight/accepted unit for ancestor merge-conflict paths, and TP-IMP-0057 owns no openapi target. This entry changes no file and grants no edit scope in this slice; it exists so the historical conflict is attributed rather than unattributed. Recorded for Tech Lead ratification at acceptance; reject and route to a validator amendment instead if attribution-only refinements are not acceptable.",
+      "paths": [
+        "openapi/admin-v1.yaml"
+      ]
+    }
+  ],
+  "migration_refinements": [],
+  "blocker_or_failure": null,
+  "acceptance_authority": "DELEGATED_ENGINEERING_TEAM_DEC_105",
+  "accepted_by_role": "Tech Lead",
+  "accepted_comment_id": "01a287eb-83ac-748c-b81a-03de4c55aa5b",
+  "founder_final_acceptance": false,
+  "w6_production_runtime_certified": false,
+  "feature_count": 1,
+  "ac_count": 3,
+  "ctv_count": 0,
+  "obligation_count": 1
+}

@@ -48,14 +48,19 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/nguywnben/tanpopo/internal/config/snapshot"
+	"github.com/nguywnben/tanpopo/internal/conversation"
 	"github.com/nguywnben/tanpopo/internal/extension/declarative"
 	"github.com/nguywnben/tanpopo/internal/extension/installer"
 	"github.com/nguywnben/tanpopo/internal/extension/port"
 	"github.com/nguywnben/tanpopo/internal/extension/sidecar"
 	"github.com/nguywnben/tanpopo/internal/extension/wasm"
 	"github.com/nguywnben/tanpopo/internal/finops/ledger"
+	"github.com/nguywnben/tanpopo/internal/guardrail"
+	"github.com/nguywnben/tanpopo/internal/iam/wif"
+	"github.com/nguywnben/tanpopo/internal/ingress/batch"
 	"github.com/nguywnben/tanpopo/internal/ingress/blob"
 	"github.com/nguywnben/tanpopo/internal/ingress/cache"
+	"github.com/nguywnben/tanpopo/internal/ingress/files"
 	"github.com/nguywnben/tanpopo/internal/ingress/idempotency"
 	"github.com/nguywnben/tanpopo/internal/ingress/native"
 	"github.com/nguywnben/tanpopo/internal/ingress/sse"
@@ -63,6 +68,7 @@ import (
 	policyengine "github.com/nguywnben/tanpopo/internal/policy/engine"
 	"github.com/nguywnben/tanpopo/internal/ratelimit"
 	"github.com/nguywnben/tanpopo/internal/routing/breaker"
+	"github.com/nguywnben/tanpopo/internal/routing/failover"
 	"github.com/nguywnben/tanpopo/internal/routing/resolver"
 	"github.com/nguywnben/tanpopo/internal/security/broker"
 	"github.com/nguywnben/tanpopo/internal/security/killswitch"
@@ -106,15 +112,34 @@ type ServerConfig struct {
 	DisableModels            bool
 	DisableNativePassthrough bool
 	PolicyEvaluator          *policyengine.Evaluator
-	RateLimiter              ratelimit.RateLimiterPort
-	Breaker                  *breaker.CircuitBreaker
-	RouteResolver            *resolver.Resolver
-	BudgetLedger             *ledger.Service
-	DefaultHoldOutputTokens  int64
-	UsageObserver            func(UsageRecord)
-	NativeUsageObserver      func(native.UsageRecord)
-	Telemetry                *otel.Pipeline
-	ResponseCache            *cache.ExactCache
+	// WSTVerifier, when set, live-verifies wst_tp_* workload tokens on the
+	// data plane (signature + trust-policy enabled state) at admission.
+	WSTVerifier func(ctx context.Context, raw string) (*wif.WSTIdentity, error)
+	RateLimiter ratelimit.RateLimiterPort
+	Breaker     *breaker.CircuitBreaker
+	// ClusterBreaker (TP-IMP-0070/FEAT-032): when set, its Local breaker
+	// replaces Breaker and trips/probes coordinate cluster-wide.
+	ClusterBreaker *breaker.ClusterCircuitBreaker
+	// RetryBudget (TP-IMP-0070/FEAT-032): optional cluster retry-storm
+	// ceiling consulted before retry hops; nil disables the gate.
+	RetryBudget             breaker.RetryBudget
+	RouteResolver           *resolver.Resolver
+	BudgetLedger            *ledger.Service
+	DefaultHoldOutputTokens int64
+	UsageObserver           func(UsageRecord)
+	NativeUsageObserver     func(native.UsageRecord)
+	Telemetry               *otel.Pipeline
+	ResponseCache           *cache.ExactCache
+	// ConversationStore, when wired, enables opt-in Project-DEK
+	// encrypted gateway threads (TP-IMP-0067, DEC-CAND-06=A). Nil
+	// means STATELESS_DEFAULT posture for every project.
+	ConversationStore *conversation.Store
+	// FilesHandler / BatchHandler, when wired, enable the TP-IMP-0081
+	// /v1/files* + /v1/uploads* broker and /v1/batches* +
+	// /v1/messages/batches* asynchronous batch surface. Nil handlers
+	// keep those routes absent (DEC-106 refinement 1, PAND-119).
+	FilesHandler             *files.Handler
+	BatchHandler             *batch.Handler
 	MaxNodeConcurrentStreams int64
 	MaxHeapLimitRatio        float64
 	HeapUsageRatioFunc       func() float64
@@ -189,27 +214,35 @@ func (e *cachedAdapterEntry) release() {
 
 // Server serves Data Plane HTTP inference routes (/v1/chat/completions, /v1/responses, /v1/embeddings, /v1/models, /native/*).
 type Server struct {
-	snapshots               *snapshot.Manager
-	broker                  *broker.BlindHostCredentialBroker
-	faultGuard              *wasm.FaultGuard
-	killSwitch              *killswitch.Registry
-	pluginsDir              string
-	audit                   storageport.AuditSink
-	nowMs                   func() int64
-	maxReqBodyBytes         int64
-	wasmPoolSize            int
-	firstByteTimeout        time.Duration
-	heartbeatInterval       time.Duration
-	idempotency             *idempotency.Guard
-	remoteMediaPolicy       blob.RemoteMediaPolicy
-	policyEval              *policyengine.Evaluator
-	rateLimiter             ratelimit.RateLimiterPort
-	breaker                 *breaker.CircuitBreaker
-	routeResolver           *resolver.Resolver
-	budgetLedger            *ledger.Service
-	defaultHoldOutputTokens int64
-	usageObserver           func(UsageRecord)
-	nativeHandler           *native.Handler
+	snapshots                *snapshot.Manager
+	broker                   *broker.BlindHostCredentialBroker
+	faultGuard               *wasm.FaultGuard
+	killSwitch               *killswitch.Registry
+	pluginsDir               string
+	audit                    storageport.AuditSink
+	nowMs                    func() int64
+	maxReqBodyBytes          int64
+	wasmPoolSize             int
+	firstByteTimeout         time.Duration
+	heartbeatInterval        time.Duration
+	idempotency              *idempotency.Guard
+	remoteMediaPolicy        blob.RemoteMediaPolicy
+	policyEval               *policyengine.Evaluator
+	wstVerifier              func(ctx context.Context, raw string) (*wif.WSTIdentity, error)
+	rateLimiter              ratelimit.RateLimiterPort
+	breaker                  *breaker.CircuitBreaker
+	clusterBreaker           *breaker.ClusterCircuitBreaker
+	retryBudget              breaker.RetryBudget
+	hedgeGatesMu             sync.Mutex
+	hedgeGates               map[int]*failover.HedgeRateGate
+	stallDone                chan struct{}
+	stallOnce                sync.Once
+	stallWG                  sync.WaitGroup
+	routeResolver            *resolver.Resolver
+	budgetLedger             *ledger.Service
+	defaultHoldOutputTokens  int64
+	usageObserver            func(UsageRecord)
+	nativeHandler            *native.Handler
 	telemetry                *otel.Pipeline
 	responseCache            *cache.ExactCache
 	maxNodeConcurrentStreams int64
@@ -221,6 +254,12 @@ type Server struct {
 	sidecarEnabled           bool
 	sidecarSocketDir         string
 	sidecarFactory           func(ctx context.Context, adp *snapshot.ProviderAdapterView, perms installer.PermissionSet) (port.ProviderRuntime, io.Closer, error)
+	signatureBridge          *signatureBridge
+	conversationStore        *conversation.Store
+	filesHandler             *files.Handler
+	batchHandler             *batch.Handler
+	bridgeOnce               sync.Once
+	guardrailPipe            *guardrail.Pipeline
 
 	wasmCache wazero.CompilationCache
 
@@ -336,6 +375,9 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		})
 	}
 	cb := cfg.Breaker
+	if cfg.ClusterBreaker != nil && cfg.ClusterBreaker.Local() != nil {
+		cb = cfg.ClusterBreaker.Local()
+	}
 	if cb == nil {
 		var onTransition func(deploymentID, prevState, newState string)
 		if cfg.Telemetry != nil && cfg.Telemetry.Metrics != nil {
@@ -356,6 +398,21 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		cb = breaker.New(breaker.Config{
 			Now:          func() time.Time { return time.UnixMilli(nowFn()).UTC() },
 			OnTransition: onTransition,
+		})
+	}
+	if cfg.ClusterBreaker != nil && cfg.Breaker == nil && cb != nil && cfg.Telemetry != nil && cfg.Telemetry.Metrics != nil {
+		tel := cfg.Telemetry
+		snaps := cfg.Snapshots
+		cb.SetOnTransition(func(deploymentID, _, newState string) {
+			adapterID, region := "unknown", "UNSPECIFIED"
+			if snaps != nil {
+				if snap := snaps.Current(); snap != nil {
+					if a, reg, ok := snap.LookupDeploymentTelemetryLabels(deploymentID); ok {
+						adapterID, region = a, reg
+					}
+				}
+			}
+			tel.Metrics.SetDeploymentCircuitState(adapterID, region, newState)
 		})
 	}
 	routeRes := cfg.RouteResolver
@@ -382,14 +439,20 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		idempotency:              idemGuard,
 		remoteMediaPolicy:        cfg.RemoteMediaPolicy,
 		policyEval:               policyEval,
+		wstVerifier:              cfg.WSTVerifier,
 		rateLimiter:              rateLimiter,
 		breaker:                  cb,
+		clusterBreaker:           cfg.ClusterBreaker,
+		retryBudget:              cfg.RetryBudget,
 		routeResolver:            routeRes,
 		budgetLedger:             cfg.BudgetLedger,
 		defaultHoldOutputTokens:  cfg.DefaultHoldOutputTokens,
 		usageObserver:            cfg.UsageObserver,
 		telemetry:                cfg.Telemetry,
 		responseCache:            cfg.ResponseCache,
+		conversationStore:        cfg.ConversationStore,
+		filesHandler:             cfg.FilesHandler,
+		batchHandler:             cfg.BatchHandler,
 		maxNodeConcurrentStreams: cfg.MaxNodeConcurrentStreams,
 		maxHeapLimitRatio:        heapRatio,
 		heapUsageRatioFunc:       cfg.HeapUsageRatioFunc,
@@ -452,8 +515,21 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 
 	s.mux.HandleFunc("/v1/chat/completions", s.handleChatCompletions)
 	s.mux.HandleFunc("/v1/rerank", s.handleRerank)
+	// FEAT-002 top-level vendor SDK endpoints + FEAT-008 specialized endpoints
+	// (TP-IMP-0066). Top-level handlers fail closed with vendor envelopes when
+	// native passthrough is disabled instead of falling through to 404.
+	s.mux.HandleFunc("/v1/messages", s.handleTopLevelMessages)
+	s.mux.HandleFunc("/v1/messages/count_tokens", s.handleTopLevelMessages)
+	s.mux.HandleFunc("/v1beta/models/", s.handleTopLevelGemini)
+	s.mux.HandleFunc("/v1beta/interactions", s.handleTopLevelGemini)
+	s.mux.HandleFunc("/v1/fim/completions", s.handleFIMCompletions)
+	s.mux.HandleFunc("/v1/decisions", s.handleDecisions)
+	s.mux.HandleFunc("/v1/moderations", s.handleModerations)
 	if !cfg.DisableResponses {
 		s.mux.HandleFunc("/v1/responses", s.handleResponses)
+		s.mux.HandleFunc("/v1/conversations", s.handleCreateConversation)
+		s.mux.HandleFunc("/v1/conversations/{conversationId}", s.handleGetConversation)
+		s.mux.HandleFunc("/v1/conversations/{conversationId}/items", s.handleConversationItems)
 	}
 	if !cfg.DisableEmbeddings {
 		s.mux.HandleFunc("/v1/embeddings", s.handleEmbeddings)
@@ -461,15 +537,64 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 	if !cfg.DisableModels {
 		s.mux.HandleFunc("/v1/models", s.handleModels)
 	}
+	// TP-IMP-0081 staged files/uploads + durable batches (DEC-106
+	// refinement 1): routes exist only when the owned handlers are
+	// wired; method enforcement lives in the owned handlers.
+	if s.filesHandler != nil {
+		s.mux.HandleFunc("/v1/files", stagedMethodRoute("/v1/files", map[string]http.HandlerFunc{
+			http.MethodPost: s.filesHandler.Upload,
+			http.MethodGet:  s.filesHandler.List,
+		}))
+		s.mux.HandleFunc("/v1/files/{fileId}", stagedMethodRoute("/v1/files/{fileId}", map[string]http.HandlerFunc{
+			http.MethodGet:    s.filesHandler.GetFile,
+			http.MethodDelete: s.filesHandler.Delete,
+		}))
+		s.mux.HandleFunc("/v1/files/{fileId}/content", stagedMethodRoute("/v1/files/{fileId}/content", map[string]http.HandlerFunc{
+			http.MethodGet: s.filesHandler.Content,
+		}))
+		s.mux.HandleFunc("/v1/uploads", stagedMethodRoute("/v1/uploads", map[string]http.HandlerFunc{
+			http.MethodPost: s.filesHandler.CreateUpload,
+		}))
+		s.mux.HandleFunc("/v1/uploads/{fileId}/chunks", stagedMethodRoute("/v1/uploads/{fileId}/chunks", map[string]http.HandlerFunc{
+			http.MethodPut: s.filesHandler.AppendChunk,
+		}))
+		s.mux.HandleFunc("/v1/uploads/{fileId}/complete", stagedMethodRoute("/v1/uploads/{fileId}/complete", map[string]http.HandlerFunc{
+			http.MethodPost: s.filesHandler.CompleteUpload,
+		}))
+	}
+	if s.batchHandler != nil {
+		s.mux.HandleFunc("/v1/batches", stagedMethodRoute("/v1/batches", map[string]http.HandlerFunc{
+			http.MethodPost: s.batchHandler.CreateOpenAI,
+			http.MethodGet:  s.batchHandler.ListOpenAI,
+		}))
+		s.mux.HandleFunc("/v1/batches/{batchId}", stagedMethodRoute("/v1/batches/{batchId}", map[string]http.HandlerFunc{
+			http.MethodGet: s.batchHandler.GetOpenAI,
+		}))
+		s.mux.HandleFunc("/v1/batches/{batchId}/cancel", stagedMethodRoute("/v1/batches/{batchId}/cancel", map[string]http.HandlerFunc{
+			http.MethodPost: s.batchHandler.CancelOpenAI,
+		}))
+		s.mux.HandleFunc("/v1/messages/batches", stagedMethodRoute("/v1/messages/batches", map[string]http.HandlerFunc{
+			http.MethodPost: s.batchHandler.CreateMessages,
+			http.MethodGet:  s.batchHandler.ListMessages,
+		}))
+		s.mux.HandleFunc("/v1/messages/batches/{batchId}", stagedMethodRoute("/v1/messages/batches/{batchId}", map[string]http.HandlerFunc{
+			http.MethodGet: s.batchHandler.GetMessages,
+		}))
+		s.mux.HandleFunc("/v1/messages/batches/{batchId}/cancel", stagedMethodRoute("/v1/messages/batches/{batchId}/cancel", map[string]http.HandlerFunc{
+			http.MethodPost: s.batchHandler.CancelMessages,
+		}))
+	}
 	if s.nativeHandler != nil {
-		s.mux.Handle("/native", s.nativeHandler)
-		s.mux.Handle("/native/", s.nativeHandler)
+		// TP-IMP-0077: native passthrough is guardrail-wrapped (AC-054-04).
+		s.mux.Handle("/native", http.HandlerFunc(s.serveNativeGuarded))
+		s.mux.Handle("/native/", http.HandlerFunc(s.serveNativeGuarded))
 	}
 	if s.telemetry != nil && s.telemetry.Metrics != nil && s.telemetry.Metrics.HasScrapeToken() {
 		s.mux.Handle("/metrics", s.MetricsHandler())
 	}
 	s.mux.HandleFunc("/", s.handleNotFound)
 	s.rootRouter = s.withIngressEnvelope(s.mux)
+	s.startStallProbeWorker()
 	return s, nil
 }
 
@@ -495,6 +620,15 @@ func (s *Server) Breaker() *breaker.CircuitBreaker {
 		return nil
 	}
 	return s.breaker
+}
+
+// ClusterBreaker returns the cluster-coordinated breaker when wired
+// (TP-IMP-0070/FEAT-032), else nil (node-local only).
+func (s *Server) ClusterBreaker() *breaker.ClusterCircuitBreaker {
+	if s == nil {
+		return nil
+	}
+	return s.clusterBreaker
 }
 
 // RouteResolver returns the Data Plane 6-step route resolver shared across handlers.
@@ -545,6 +679,10 @@ func (s *Server) Close(ctx context.Context) error {
 	s.rtMu.Lock()
 	s.closed.Store(true)
 	s.rtMu.Unlock()
+	if s.stallDone != nil {
+		s.stallOnce.Do(func() { close(s.stallDone) })
+		s.stallWG.Wait()
+	}
 	s.rtLoadWG.Wait()
 
 	s.rtMu.Lock()
@@ -695,7 +833,7 @@ func (s *Server) withIngressEnvelope(next http.Handler) http.Handler {
 				s.handleNotFound(w, rCtx)
 				return
 			}
-			s.nativeHandler.ServeHTTP(w, rCtx)
+			s.serveNativeGuarded(w, rCtx)
 			return
 		}
 
@@ -1431,4 +1569,193 @@ func readConfinedRegularFile(rootDir, relPath string, maxBytes int64) ([]byte, e
 		return nil, fmt.Errorf("file %q exceeds %d byte cap", relPath, maxBytes)
 	}
 	return data, nil
+}
+
+// --- TP-IMP-0070 stall-probe worker (FEAT-032, BR-032-03) ---
+//
+// Opt-in max_tokens:1 canaries per deployment, ticking on the breaker
+// config cadence. Egress goes only through the injected blind broker
+// via the same transform path as request hops. The loop is bound to
+// Close: closing stallDone stops the ticker and Close waits for any
+// in-flight probe (bounded by the probe timeout). No probing runs when
+// stall probing is disabled in breaker config, and only timeout
+// evidence trips the circuit (transport/config errors never do).
+
+func (s *Server) startStallProbeWorker() {
+	if s == nil || s.breaker == nil || !s.breaker.StallProbeEnabled() || s.snapshots == nil || s.broker == nil {
+		return
+	}
+	s.stallDone = make(chan struct{})
+	s.stallWG.Add(1)
+	go s.stallProbeLoop()
+}
+
+func (s *Server) stallProbeLoop() {
+	defer s.stallWG.Done()
+	ticker := time.NewTicker(s.breaker.StallProbeInterval())
+	defer ticker.Stop()
+	for {
+		select {
+		case <-s.stallDone:
+			return
+		case <-ticker.C:
+			s.probeAllStalledDeployments()
+		}
+	}
+}
+
+func (s *Server) probeAllStalledDeployments() {
+	snap := s.snapshots.Current()
+	if snap == nil {
+		return
+	}
+	seen := make(map[string]bool)
+	for _, rp := range snap.ListRoutePolicies() {
+		for _, tgt := range rp.Targets {
+			if seen[tgt.DeploymentID] || s.closed.Load() {
+				continue
+			}
+			seen[tgt.DeploymentID] = true
+			target, ok := snap.LookupResolvedTarget(rp.OrgID, tgt.DeploymentID)
+			if !ok || target == nil || target.Deployment == nil {
+				continue
+			}
+			s.probeDeploymentStall(rp, target)
+		}
+	}
+}
+
+func (s *Server) probeDeploymentStall(rp *snapshot.RoutePolicyView, target *snapshot.ResolvedTarget) {
+	if s.closed.Load() || s.broker == nil {
+		return
+	}
+	dep := target.Deployment
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	start := time.Now()
+
+	rt, err := s.getOrLoadAdapterRuntime(ctx, target)
+	if err != nil {
+		return // unprobeable deployment: config faults never trip SM-04
+	}
+	defer rt.release()
+
+	body, mErr := json.Marshal(struct {
+		Model     string `json:"model"`
+		Messages  []any  `json:"messages"`
+		MaxTokens int    `json:"max_tokens"`
+		Stream    bool   `json:"stream"`
+	}{Model: dep.UpstreamModelName, Messages: []any{map[string]string{"role": "user", "content": "ping"}}, MaxTokens: 1, Stream: true})
+	if mErr != nil {
+		return // unmarshalable probe body: config faults never trip SM-04
+	}
+	key := &snapshot.VirtualKeyView{ID: "stall-probe", OrgID: rp.OrgID, ProjectID: rp.ProjectID, EnvID: rp.EnvID}
+	meta := ingressContext{RequestID: "stall-probe:" + dep.ID}
+	_, egressReq, constraint, err := s.transformAndBuildEgress(ctx, meta, key, target, rt, body, nil, nil, "chat")
+	if err != nil {
+		return
+	}
+	defer clear(egressReq.BodyBytes)
+
+	streamResp, err := s.broker.ExecuteStreamWithHostConstraint(ctx, egressReq, constraint)
+	if err != nil {
+		if ctx.Err() != nil {
+			s.recordStallProbe(ctx, dep, time.Since(start), true)
+		}
+		return
+	}
+	defer streamResp.Body.Close()
+	buf := make([]byte, 1)
+	_, rerr := io.ReadFull(streamResp.Body, buf)
+	if rerr != nil {
+		if ctx.Err() != nil || errors.Is(rerr, context.DeadlineExceeded) {
+			s.recordStallProbe(ctx, dep, time.Since(start), true)
+		}
+		return // transport errors are not stall evidence
+	}
+	s.recordStallProbe(ctx, dep, time.Since(start), false)
+}
+
+// recordStallProbe mirrors stall trips cluster-wide when a cluster
+// breaker is wired (QA observation: pod-local stall trips bypassed
+// the shared store); node-local otherwise.
+func (s *Server) recordStallProbe(ctx context.Context, dep *snapshot.ModelDeploymentView, latency time.Duration, timedOut bool) {
+	if s.clusterBreaker != nil {
+		s.clusterBreaker.RecordStallProbe(ctx, dep.OrgID, dep.ID, latency, timedOut)
+		return
+	}
+	s.breaker.RecordStallProbe(dep.ID, latency, timedOut)
+}
+
+// stagedMethodRoute dispatches one mux template to the owned
+// TP-IMP-0081 handler method registered for the request method
+// (TP-IMP-0081, DEC-106 refinement 1).
+func stagedMethodRoute(pattern string, methods map[string]http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		telemetryFromContext(r.Context()).setRoutePattern(pattern)
+		h, ok := methods[r.Method]
+		if !ok {
+			meta := ingressFromContext(r.Context())
+			writeCanonicalError(w, meta.RequestID, http.StatusMethodNotAllowed, "method_not_allowed", "invalid_request_error", "Method not allowed on "+pattern+".", false)
+			return
+		}
+		h(w, r)
+	}
+}
+
+// authenticateStagedScope is the thin TP-IMP-0081 auth adapter over the
+// unchanged authenticateProviderRequest: it owns the returned
+// cancel/handle lifecycle on every exit path (DEC-106 refinement 1).
+func (s *Server) authenticateStagedScope(w http.ResponseWriter, r *http.Request, routePath string) (orgID, projectID, envID, vkeyID string, done func(), ok bool) {
+	meta := ingressFromContext(r.Context())
+	streamCtx, cancelStream, match, handleID, admitted := s.authenticateProviderRequest(w, r, meta.RequestID, routePath)
+	if !admitted {
+		return "", "", "", "", func() {}, false
+	}
+	// Thread the admission stream context (kill-switch/armable
+	// cancellation) into the caller's request so staged handlers
+	// running on r.Context() abort with it (SA L4); done() cancels
+	// it on handler exit.
+	*r = *r.WithContext(streamCtx)
+	done = func() {
+		cancelStream()
+		s.snapshots.Streams().Unregister(match.Key.ID, handleID)
+	}
+	return match.Key.OrgID, match.Key.ProjectID, match.Key.EnvID, match.Key.ID, done, true
+}
+
+// StagedFilesAuthenticator adapts a Server to files.Authenticator.
+// Construct before NewServer (the handler needs the port at wiring
+// time) and Bind the server right after construction, before serving.
+type StagedFilesAuthenticator struct{ srv *Server }
+
+func NewStagedFilesAuthenticator() *StagedFilesAuthenticator { return &StagedFilesAuthenticator{} }
+
+func (a *StagedFilesAuthenticator) Bind(s *Server) { a.srv = s }
+
+func (a *StagedFilesAuthenticator) Authenticate(w http.ResponseWriter, r *http.Request, routePath string) (files.Scope, func(), bool) {
+	if a.srv == nil {
+		meta := ingressFromContext(r.Context())
+		writeCanonicalError(w, meta.RequestID, http.StatusInternalServerError, "internal_error", "api_error", "Staged files authentication is not bound.", true)
+		return files.Scope{}, func() {}, false
+	}
+	orgID, projectID, envID, vkeyID, done, ok := a.srv.authenticateStagedScope(w, r, routePath)
+	return files.Scope{OrgID: orgID, ProjectID: projectID, EnvID: envID, VirtualKeyID: vkeyID}, done, ok
+}
+
+// StagedBatchAuthenticator adapts a Server to batch.Authenticator.
+type StagedBatchAuthenticator struct{ srv *Server }
+
+func NewStagedBatchAuthenticator() *StagedBatchAuthenticator { return &StagedBatchAuthenticator{} }
+
+func (a *StagedBatchAuthenticator) Bind(s *Server) { a.srv = s }
+
+func (a *StagedBatchAuthenticator) Authenticate(w http.ResponseWriter, r *http.Request, routePath string) (batch.Scope, func(), bool) {
+	if a.srv == nil {
+		meta := ingressFromContext(r.Context())
+		writeCanonicalError(w, meta.RequestID, http.StatusInternalServerError, "internal_error", "api_error", "Staged batch authentication is not bound.", true)
+		return batch.Scope{}, func() {}, false
+	}
+	orgID, projectID, envID, vkeyID, done, ok := a.srv.authenticateStagedScope(w, r, routePath)
+	return batch.Scope{OrgID: orgID, ProjectID: projectID, EnvID: envID, VirtualKeyID: vkeyID}, done, ok
 }

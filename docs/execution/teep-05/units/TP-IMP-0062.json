@@ -1,0 +1,195 @@
+{
+  "schema": "tanpopo/teep05-unit-state-v2",
+  "oracle_planning_sha": "57b20aaa57233522eea63be796d2314323629c66",
+  "unit_id": "TP-IMP-0062",
+  "wave": "W1",
+  "title": "Provider Connection Lifecycle, Curated Setup Templates, In-Place Vault Secret Rotation (OCI_REGISTRY_AUTH) & PTU / Reserved Capacity Spillover Modeling (DOM-02 Part 2)",
+  "authorized_scope": true,
+  "authorized_by_dec": "DEC-105",
+  "owner_role": "Software Engineer",
+  "owner_agent_id": "4e5d6e08-6e28-4c49-b17a-c10a8b58fb96",
+  "secondary_roles": [
+    "Frontend Engineer"
+  ],
+  "size": "M",
+  "review_tier": "STANDARD_REVIEW",
+  "effective_review_tier": "REQUIRES_STRONG_REVIEW",
+  "required_review_roles": [
+    "Code Reviewer"
+  ],
+  "is_wave_exit_gate": false,
+  "dependencies": [
+    "TP-IMP-0061"
+  ],
+  "lifecycle_state": "TECHNICALLY_ACCEPTED_DELEGATED",
+  "attempt": 1,
+  "multica_issue_key": "PAND-100",
+  "multica_issue_id": "01a2735e-ae6b-7770-8053-6bd2854521e9",
+  "slice_branch": "pand-tp-imp-0062",
+  "slice_pr_number": 72,
+  "starting_checkpoint_sha": "33247951e46e1f4d818caf1fa5f13b91fcce4b81",
+  "implementation_sha": "c04008b420625e45bb37b977f1a176cec1149b9e",
+  "qualified_sha": "c04008b420625e45bb37b977f1a176cec1149b9e",
+  "implementer_agent_id": "4e5d6e08-6e28-4c49-b17a-c10a8b58fb96",
+  "writer_grant_id": null,
+  "verification_status": "PASS",
+  "verification_evidence": [
+    {
+      "kind": "QA_VERIFICATION",
+      "verdict": "PASS",
+      "reviewed_sha": "c04008b420625e45bb37b977f1a176cec1149b9e",
+      "reviewer_agent_id": "68a835d6-e39f-4869-8190-bf9146aea8a0",
+      "multica_issue_key": "PAND-100",
+      "multica_comment_id": "01a2922b-a8ab-7ab3-9baf-c40d552b852c",
+      "verdict_sha256": "98083492d511fd929d9269feff5b22864bad47159154ff268ca3cdb6387616a8"
+    }
+  ],
+  "independent_review_ids": [
+    "REV-TP-IMP-0062-CR",
+    "REV-TP-IMP-0062-SA"
+  ],
+  "path_refinements": [
+    {
+      "unit_id": "TP-IMP-0062",
+      "paths": [
+        "internal/pkg/idgen/idgen.go",
+        "internal/pkg/idgen/idgen_test.go"
+      ],
+      "approved_by": "Tech Lead",
+      "reason": "canonical ptu_ ID prefix for PTU commitments (FEAT-016); count test 35->36"
+    },
+    {
+      "unit_id": "TP-IMP-0062",
+      "paths": [
+        "internal/security/broker/blind_broker.go",
+        "internal/security/broker/tpimp0062_test.go"
+      ],
+      "approved_by": "Tech Lead",
+      "reason": "RAM-only candidate-secret verification probes for FEAT-015 pre-commit rotation verification; unknown-kind and OAUTH2_TOKEN_SET slots fail closed"
+    },
+    {
+      "unit_id": "TP-IMP-0062",
+      "paths": [
+        "internal/admin/http/server.go"
+      ],
+      "approved_by": "Tech Lead",
+      "reason": "register lifecycle + secret-rotation routes and route PATCH deployment through the PTU-aware wrapper (frozen ops only)"
+    },
+    {
+      "unit_id": "TP-IMP-0062",
+      "paths": [
+        "internal/admin/http/connections.go"
+      ],
+      "approved_by": "Tech Lead",
+      "reason": "DTO LC-01 state mapping (DRAINING/DISABLED/RETIRED/DELETED), delete 409 resource_in_use with dependents, tombstone 410 mapping, candidate-aware probe refactor"
+    },
+    {
+      "unit_id": "TP-IMP-0062",
+      "paths": [
+        "internal/admin/http/secrets.go"
+      ],
+      "approved_by": "Tech Lead",
+      "reason": "OCI_REGISTRY_AUTH create validation (org-scoped JSON) and canonical resource_in_use delete code"
+    },
+    {
+      "unit_id": "TP-IMP-0062",
+      "paths": [
+        "internal/admin/http/finops.go"
+      ],
+      "approved_by": "Tech Lead",
+      "reason": "usage summary/export group_by=capacity_tier separating PROVISIONED vs PAYG_SPILLOVER (BR-016-02)"
+    },
+    {
+      "unit_id": "TP-IMP-0062",
+      "paths": [
+        "internal/admin/http/openapi_contract_test.go",
+        "internal/admin/http/openapi-v1.json"
+      ],
+      "approved_by": "Tech Lead",
+      "reason": "route parity count 170->172 (lifecycle + secret rotation) and regenerated embedded OpenAPI bundle"
+    },
+    {
+      "unit_id": "TP-IMP-0062",
+      "paths": [
+        "internal/admin/http/tpimp0062_test.go",
+        "internal/admin/http/part2_test.go",
+        "internal/admin/http/round4_def_regressions_test.go"
+      ],
+      "approved_by": "Tech Lead",
+      "reason": "TP-IMP-0062 HTTP tests plus two intentional expectation updates (410 tombstone; org-scoped OCI JSON payload) following frozen LC-01/FEAT-015 semantics"
+    },
+    {
+      "unit_id": "TP-IMP-0062",
+      "paths": [
+        "web/console/src/api/catalogClient.ts"
+      ],
+      "approved_by": "Tech Lead",
+      "reason": "console client for lifecycle/rotation/preview-onboard-via-create/templates-via-adapters/PTU-via-deployment-patch (FEAT-011/014/015/016, frozen ops)"
+    },
+    {
+      "unit_id": "TP-IMP-0062",
+      "paths": [
+        "web/console/src/api/generated.ts",
+        "web/console/src/api/operation-policy.generated.ts"
+      ],
+      "approved_by": "Tech Lead",
+      "reason": "regenerated typed console client + operation policy from updated OpenAPI (generated event)"
+    },
+    {
+      "unit_id": "TP-IMP-0062",
+      "paths": [
+        "internal/admin/http/models.go"
+      ],
+      "approved_by": "Tech Lead",
+      "reason": "embed PTU commitment on deployment DTOs and refresh after PATCH (FEAT-016 rides frozen deployment ops)"
+    },
+    {
+      "unit_id": "TP-IMP-0062",
+      "paths": [
+        "extensions/official/adapters_test.go"
+      ],
+      "approved_by": "Tech Lead",
+      "reason": "NEG-1 scoped exemption for the FEAT-011 curated template registry data literals in internal/provider/catalog/templates.go (spec-mandated canonical preset endpoints, not runtime egress); all other Core files remain scanned"
+    }
+  ],
+  "migration_refinements": [],
+  "blocker_or_failure": null,
+  "acceptance_authority": "DELEGATED_ENGINEERING_TEAM_DEC_105",
+  "accepted_by_role": "Tech Lead",
+  "accepted_comment_id": "01a29210-c179-7de5-8c0d-3392989747ce",
+  "founder_final_acceptance": false,
+  "w6_production_runtime_certified": false,
+  "feature_count": 4,
+  "ac_count": 12,
+  "ctv_count": 0,
+  "obligation_count": 0,
+  "deviations": [
+    {
+      "id": "DEV-0062-A",
+      "summary": "LC-01 action edges exceed the frozen register set: DEGRADED->DRAINING, DISABLED->DRAFT on enable, and direct disable from ACTIVE/DEGRADED/DRAFT/SUSPENDED_BY_ADMIN are implemented in addition to register edges ACTIVE->DRAINING, DRAINING->DISABLED, DISABLED->RETIRED, RETIRED->DELETED.",
+      "register_guard_note": "The DRAINING->DISABLED guard '0 active upstream streams' is not enforced and there is no auto-advance when in-flight streams reach zero (AC-014-01 tail); manual disable is the implemented path, deferred to runtime stream accounting.",
+      "source": "Code Reviewer optional finding on 897ba161; comments reworded in lifecycle.go/connection_health.go"
+    },
+    {
+      "id": "DEV-0062-B",
+      "summary": "Delete from ACTIVE remains permitted when the connection has zero dependents (DeleteProviderConnection has no state gate), where the register forbids ACTIVE->DELETED with 409 resource_in_use (BRULE-049).",
+      "rationale": "Delete is blocked exactly when deployments/routes depend on the connection (409 resource_in_use naming dependents); with zero dependents there is no routing impact, and onboard rollback requires DRAFT delete. Accepted by Code Reviewer for this slice.",
+      "source": "Code Reviewer optional finding on 897ba161"
+    },
+    {
+      "id": "DEV-0062-C",
+      "summary": "PTU zero-dimension semantics: committed_tpm=0 or committed_rpm=0 means zero allowance on that dimension in PlanPTUCapacity (never unlimited); demand on a zero dimension spills or sheds. pctOf overflow-safety assumes pct in [0,100], enforced by ValidatePTUCommitmentParams at the boundary.",
+      "source": "Code Reviewer optional finding on 897ba161; documented in ptu.go"
+    },
+    {
+      "id": "DEV-0062-D",
+      "summary": "AC-011-01 starter-model creation tail is deferred to FEAT-019/TP-IMP-0063 (bulk onboarding owns model discovery); atomic onboard asserts ACTIVE connection with canonical endpoint only.",
+      "source": "PR body deviation; QA limitation record on 897ba161"
+    },
+    {
+      "id": "DEV-0062-E",
+      "summary": "NEG-1 core vendor-neutrality scan exempts the single FEAT-011 curated template registry file (internal/provider/catalog/templates.go) whose canonical preset endpoints for the three official adapters are spec-mandated setup data, not runtime egress logic; dial-time hosts remain governed by extension manifests. All other Core files remain scanned.",
+      "source": "Stage 1 CI failure on 897ba161 (TestNEG1CoreVendorNeutrality); path refinement recorded in this shard"
+    }
+  ]
+}

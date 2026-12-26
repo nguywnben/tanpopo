@@ -1,0 +1,74 @@
+{
+  "schema": "tanpopo/teep05-unit-reviews-v1",
+  "unit_id": "TP-IMP-0062",
+  "transitions": [
+    {
+      "unit_id": "TP-IMP-0062",
+      "from_state": "AUTHORIZED_BLOCKED_ON_DEPS",
+      "to_state": "READY_FOR_EXECUTION",
+      "commit_sha": "c04008b420625e45bb37b977f1a176cec1149b9e"
+    },
+    {
+      "unit_id": "TP-IMP-0062",
+      "from_state": "READY_FOR_EXECUTION",
+      "to_state": "IMPLEMENTATION_IN_PROGRESS",
+      "commit_sha": "c04008b420625e45bb37b977f1a176cec1149b9e"
+    },
+    {
+      "unit_id": "TP-IMP-0062",
+      "from_state": "IMPLEMENTATION_IN_PROGRESS",
+      "to_state": "IMPLEMENTATION_COMPLETED",
+      "commit_sha": "c04008b420625e45bb37b977f1a176cec1149b9e"
+    },
+    {
+      "unit_id": "TP-IMP-0062",
+      "from_state": "IMPLEMENTATION_COMPLETED",
+      "to_state": "VERIFICATION_PENDING",
+      "commit_sha": "c04008b420625e45bb37b977f1a176cec1149b9e"
+    },
+    {
+      "unit_id": "TP-IMP-0062",
+      "from_state": "VERIFICATION_PENDING",
+      "to_state": "INDEPENDENT_REVIEW_PENDING",
+      "commit_sha": "c04008b420625e45bb37b977f1a176cec1149b9e"
+    },
+    {
+      "unit_id": "TP-IMP-0062",
+      "from_state": "INDEPENDENT_REVIEW_PENDING",
+      "to_state": "TECHNICALLY_ACCEPTED_DELEGATED",
+      "commit_sha": "c04008b420625e45bb37b977f1a176cec1149b9e"
+    }
+  ],
+  "reviews": [
+    {
+      "review_id": "REV-TP-IMP-0062-CR",
+      "unit_id": "TP-IMP-0062",
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "verdict": "APPROVE",
+      "reviewed_sha": "c04008b420625e45bb37b977f1a176cec1149b9e",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-100",
+      "multica_comment_id": "01a2922a-869e-7900-a69e-1d513e94b477",
+      "verdict_sha256": "566753456da51ac1eb0ef4b02b3896c635e970d6ec510a2ec958508941a9f4e1",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TP-IMP-0062-SA",
+      "unit_id": "TP-IMP-0062",
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "verdict": "APPROVE",
+      "reviewed_sha": "c04008b420625e45bb37b977f1a176cec1149b9e",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-100",
+      "multica_comment_id": "01a29228-2980-75e1-9190-88c533cc151e",
+      "verdict_sha256": "2c1d70b6cdffc8de92d37e36708c0bc8e06a3d09556a1eb5cf83b4734d618bb3",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    }
+  ],
+  "findings": [],
+  "wave_gate": null
+}

@@ -4,9 +4,12 @@
 package engine
 
 import (
+	"context"
 	"fmt"
 	"net/http"
+	"net/netip"
 	"strings"
+	"time"
 
 	"github.com/nguywnben/tanpopo/internal/config/snapshot"
 )
@@ -19,7 +22,13 @@ const (
 	DenialCodeMaxContextDenied  = "policy_denied_max_context"
 	DenialCodeTrustDenied       = "policy_denied_trust"
 	DenialCodePayloadTooLarge   = "payload_too_large"
+	DenialCodeABACDenied        = "policy_denied_abac"
 )
+
+// ABACChainLoader loads the compiled ABAC scope chain for an org on the
+// request path (TP-IMP-0060 review remediation: stored ABAC_EXPRESSION
+// policies are enforced by EvaluateEffectiveWithABAC, fail-closed).
+type ABACChainLoader func(ctx context.Context, orgID string) ([]*CompiledABACLayer, error)
 
 // EvalRequest captures all request attributes needed for < 0.2ms deterministic policy evaluation.
 type EvalRequest struct {
@@ -36,6 +45,60 @@ type EvalRequest struct {
 	RequestBodyBytes          int64
 	EstimatedTotalTokens      int64
 	TargetEvaluation          bool
+	// ABAC population (preferred source for EvalContext on the request
+	// path; zero values leave the corresponding attributes empty).
+	Ctx             context.Context
+	PrincipalID     string
+	PrincipalKind   string
+	PrincipalRole   string
+	PrincipalGroups []string
+	PrincipalClaims map[string]string
+	MFAVerified     bool
+	CredentialID    string
+	CredentialKind  string
+	Plane           string
+	Action          string
+	ClientIP        string
+	// HasTarget marks call sites that resolved a concrete target
+	// (deployment candidate), enabling target.* ABAC fields. Without it,
+	// chains referencing target.* fail closed loudly (503) instead of
+	// evaluating against zero values.
+	HasTarget    bool
+	ConnectionID string
+}
+
+// abacEvalContext builds the typed-ABAC evaluation context from the
+// request attributes populated by ingress call sites.
+func (r EvalRequest) abacEvalContext() *EvalContext {
+	now := time.Now().UTC()
+	ectx := &EvalContext{
+		Principal: PrincipalAttrs{
+			ID: r.PrincipalID, Kind: r.PrincipalKind, Role: r.PrincipalRole,
+			Groups: r.PrincipalGroups, MFAVerified: r.MFAVerified, Claims: r.PrincipalClaims,
+		},
+		Auth: AuthAttrs{CredentialID: r.CredentialID, CredentialKind: r.CredentialKind},
+		Request: RequestAttrs{
+			Plane: r.Plane, LogicalModel: r.ModelSlug,
+			EstimatedInputTokens: r.EstimatedTotalTokens,
+		},
+		Target: TargetAttrs{
+			ConnectionID: r.ConnectionID, AdapterID: r.AdapterSlug,
+			Region:    r.DataRegion, // actual deployment region only; never the client-requested residency
+			TrustTier: r.ExtensionTrustTier, AssuranceTier: r.CapabilityAssurance,
+		},
+		Time: TimeAttrs{UtcHour: int64(now.Hour()), UtcDayOfWeek: int64(now.Weekday()), EpochMs: now.UnixMilli()},
+	}
+	if ip, perr := netip.ParseAddr(strings.TrimSpace(r.ClientIP)); perr == nil {
+		ectx.Auth.ClientIP = ip
+	}
+	return ectx
+}
+
+func firstNonEmpty(a, b string) string {
+	if strings.TrimSpace(a) != "" {
+		return a
+	}
+	return b
 }
 
 // EvalDecision reports the deterministic Fail-Closed verdict for a request.
@@ -50,11 +113,78 @@ type EvalDecision struct {
 }
 
 // Evaluator evaluates Fail-Closed hierarchical policies directly atop an immutable ConfigSnapshot.
-type Evaluator struct{}
+type Evaluator struct {
+	abacLoader ABACChainLoader
+}
 
 // NewEvaluator constructs a stateless Evaluator.
 func NewEvaluator() *Evaluator {
 	return &Evaluator{}
+}
+
+// NewEvaluatorWithABAC constructs an Evaluator that additionally enforces
+// the stored ABAC_EXPRESSION scope chain on every allowed request
+// (fail-closed on loader error or evaluation error).
+func NewEvaluatorWithABAC(loader ABACChainLoader) *Evaluator {
+	return &Evaluator{abacLoader: loader}
+}
+
+// EvaluateEffectiveWithABAC runs EvaluateEffective and, when it allows and
+// an ABAC loader is configured, enforces the org ABAC chain with the
+// request-populated EvalContext. A matching FORBID at any scope, an
+// unsatisfied PERMIT scope, an evaluation error, or a loader failure all
+// deny (fail-closed).
+func (e *Evaluator) EvaluateEffectiveWithABAC(eff EffectivePolicy, req EvalRequest) EvalDecision {
+	dec := EvaluateEffective(eff, req)
+	if !dec.Allowed || e == nil || e.abacLoader == nil {
+		return dec
+	}
+	if strings.TrimSpace(req.OrgID) == "" {
+		return dec
+	}
+	ctx := req.Ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	chain, err := e.abacLoader(ctx, req.OrgID)
+	if err != nil {
+		return EvalDecision{
+			Allowed: false, HTTPStatus: http.StatusServiceUnavailable,
+			DenialCode: DenialCodeEngineUnavailable, ErrorType: "api_error",
+			DenialReason: "ABAC policy chain unavailable; failing closed.",
+			Err:          err, EffectivePolicy: eff,
+		}
+	}
+	if len(chain) == 0 {
+		return dec
+	}
+	// Fail-closed population gate (CR Required 1): chains referencing
+	// dictionary fields the request path cannot populate must deny
+	// loudly (503) instead of evaluating silently against zero values.
+	if unsupported := unsupportedABACFields(chain, req.HasTarget); len(unsupported) > 0 {
+		return EvalDecision{
+			Allowed: false, HTTPStatus: http.StatusServiceUnavailable,
+			DenialCode: DenialCodeEngineUnavailable, ErrorType: "api_error",
+			DenialReason:    fmt.Sprintf("ABAC policy references fields not populated on the request path (%s); failing closed.", strings.Join(unsupported, ",")),
+			Err:             fmt.Errorf("abac unsupported fields at request path: %s", strings.Join(unsupported, ",")),
+			EffectivePolicy: eff,
+		}
+	}
+	ad := EvaluateABAC(chain, req.abacEvalContext())
+	if ad.Allowed {
+		return dec
+	}
+	code := ad.Code
+	if strings.TrimSpace(code) == "" {
+		code = DenialCodeABACDenied
+	}
+	return EvalDecision{
+		Allowed: false, HTTPStatus: http.StatusForbidden,
+		DenialCode: code, ErrorType: "permission_error",
+		DenialReason:    fmt.Sprintf("ABAC policy denied (%s, scope %s/%s).", ad.Reason, ad.DenyScope, ad.DenyScopeID),
+		Err:             fmt.Errorf("abac denied [%s] scope %s/%s: %s", code, ad.DenyScope, ad.DenyScopeID, ad.Reason),
+		EffectivePolicy: eff,
+	}
 }
 
 // ResolveEffective computes EffectivePolicy for (cfg, vk) directly atop ConfigSnapshot.
@@ -300,4 +430,36 @@ func trustTierSatisfies(provenanceTier string, enterpriseSigned bool, minPolicy 
 	default:
 		return false
 	}
+}
+
+// abacRequestPathFields are the dictionary fields the ingress request
+// path actually populates (principal.id, credential, client IP, plane,
+// logical model, token estimate, time — plus the target.* subset when a
+// concrete deployment candidate has been resolved).
+var abacRequestPathFields = map[string]bool{
+	"principal.id": true, "auth.credential_id": true, "auth.client_ip": true,
+	"request.plane": true, "request.logical_model": true, "request.estimated_input_tokens": true,
+	"time.utc_hour": true, "time.utc_day_of_week": true, "time.epoch_ms": true,
+}
+
+var abacTargetFields = map[string]bool{
+	"target.connection_id": true, "target.adapter_id": true, "target.region": true,
+	"target.trust_tier": true, "target.assurance_tier": true,
+}
+
+func unsupportedABACFields(chain []*CompiledABACLayer, hasTarget bool) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, l := range chain {
+		for _, f := range l.ReferencedFields() {
+			if abacRequestPathFields[f] || (hasTarget && abacTargetFields[f]) {
+				continue
+			}
+			if !seen[f] {
+				seen[f] = true
+				out = append(out, f)
+			}
+		}
+	}
+	return out
 }

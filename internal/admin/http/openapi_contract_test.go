@@ -266,6 +266,27 @@ func TestOpenAPIRouteAndPayloadConformancePart1(t *testing.T) {
 		}
 	}
 
+	// 1b. Bidirectional gate (TP-IMP-0056/FND-006, AC-099-03): every
+	// operation declared in openapi/admin-v1.yaml MUST be registered.
+	// A spec-only path previously degraded to a runtime HTTP 404.
+	registered := make(map[string]bool, len(h.srv.Routes()))
+	for _, rt := range h.srv.Routes() {
+		registered[strings.ToUpper(rt.Method)+" "+rt.Path] = true
+	}
+	for path, pathItem := range doc.Paths {
+		for method := range pathItem {
+			switch strings.ToLower(method) {
+			case "get", "post", "put", "patch", "delete", "head", "options", "trace":
+			default:
+				continue
+			}
+			key := strings.ToUpper(method) + " " + path
+			if !registered[key] {
+				t.Fatalf("OpenAPI operation %s declared in openapi/admin-v1.yaml has no registered handler (runtime 404)", key)
+			}
+		}
+	}
+
 	// 2. Verify live JSON responses against OpenAPI components.schemas.
 	rec := h.doPublic(t, http.MethodGet, "/admin/v1/bootstrap/status", nil)
 	if rec.Code != http.StatusOK {
@@ -310,7 +331,7 @@ func TestOpenAPIRouteAndPayloadConformancePart1(t *testing.T) {
 	assertPayloadMatchesSchema(t, doc, "VirtualKeyCreatedResponse", vkCreatedRaw)
 
 	cookies := rec.Result().Cookies()
-	sessionCookie := findCookie(t, cookies, "__Host-tanpopo_admin_session")
+	sessionCookie := findCookie(t, cookies, "__Host-tanpopo_session")
 
 	// CanonicalErrorEnvelope check via replay -> 410.
 	recErr := h.doPublic(t, http.MethodPost, "/admin/v1/bootstrap/complete", bootBody)
@@ -439,7 +460,84 @@ func TestOpenAPIRouteAndPayloadConformancePart2(t *testing.T) {
 	ctx := context.Background()
 
 	// Verify all registered v0.2/v0.3 Control Plane routes and 100% OpenAPI conformance.
-	const expectedRoutes = 108
+	// TP-IMP-0052 adds the 3 frozen-target /admin/v1/vault/keks/* routes
+	// (108 -> 111); the legacy retire route remains as a 410 Gone stub (SA High-1).
+	// TP-IMP-0053 keeps the frozen-target /admin/v1/kill-switches surface
+	// (no alias routes: CONTRACT-COMPAT forbids operations absent from the
+	// frozen target).
+	// TP-IMP-0056 adds the 4 FND-006 operations (openapi.json, smoke-test,
+	// support-bundle, retention) plus cluster-node maintenance
+	// (111 -> 116); Part1 enforces exact bidirectional set equality
+	// TP-IMP-0059 adds the 35 FEAT-060/065/066/067 IAM-core operations
+	// (116 -> 150) promoted from the frozen target contract. GET /roles was dropped: absent from the frozen target (validator CONTRACT-COMPAT), the console roles picker uses the canonical 6-role catalogue from the DOM-10 spec.
+	// TP-IMP-0060 adds 20 FEAT-061..064 operations (150 -> 170) present in
+	// the frozen target (IdP CRUD 5, SAML login/acs/metadata 3, SCIM
+	// tokens 3, WIF policies 5, policy validate/list/get/reset 4).
+	// SCIM v2, STS, tenant OIDC login/callback, IdP test, and SCIM rotate
+	// are absent from the frozen target and therefore intercept outside
+	// s.routes (playground-bridge precedent).
+	// TP-IMP-0062 adds 2 DOM-02 operations (170 -> 172): connection lifecycle
+	// and in-place secret rotation. Templates ride the adapters catalogue,
+	// preview/atomic onboarding ride connection creation, consumers ride the
+	// rotation response, and PTU rides PATCH deployment (frozen-target ops).
+	// TP-IMP-0063 adds 10 DOM-03 operations (172 -> 182): rate-cards
+	// list/create/get/patch/delete, model-packs list/import/get, and
+	// price-quarantines list/decide (all frozen-target ops).
+	// TP-IMP-0070 adds 2 SM-04 breaker operations (197 -> 199):
+	// POST /admin/v1/deployments/{deploymentId} with :breaker-trip /
+	// :breaker-reset colon actions plus GET breaker-status (ops absent
+	// from the frozen admin target; sanctioned by Tech Lead ruling
+	// 01a2a06c on PAND-108).
+	// TP-IMP-0069 adds 1 route canary-action operation (196 -> 197):
+	// POST /admin/v1/routes/{routeId} with :promote-canary /
+	// :abort-canary colon actions (op absent from the frozen admin
+	// target; sanctioned by Tech Lead ruling 01a29eac on PAND-107).
+	// TP-IMP-0067 adds 3 admin conversation operations (193 -> 196):
+	// list/get/delete Project-DEK encrypted threads (ops absent from
+	// the frozen admin target; sanction amendment requested DEV-E).
+	// TP-IMP-0064 adds 11 DOM-03 operations (182 -> 193): model
+	// get/patch/delete, model lifecycle, deprecations radar,
+	// deployment lifecycle, discover-models, and discovered-models
+	// (8 frozen-target ops), plus advise-migration, license waivers,
+	// and bulk onboard (3 sanctioned ops absent from the frozen
+	// target, sanctioned by Tech Lead ruling under TP-IMP-0064 /
+	// DOC-02 BR-019-02, BR-022-02, BR-023-01/02).
+	// with openapi/admin-v1.yaml. The Playground dispatch bridge is an
+	// unlisted internal intercept (see Server.buildHandler): adding it
+	// to the YAML would violate CONTRACT-COMPAT (absent from the RC9
+	// frozen target), so parity intentionally excludes it.
+	// TP-IMP-0071 adds 5 DOM-06 Part 1 operations (199 -> 204): budget
+	// create/get/delete (FEAT-038 lifecycle), budget leases (FEAT-037),
+	// and finops calc-preview (FEAT-040).
+	// TP-IMP-0072 adds 7 DOM-06 Part 2 operations (204 -> 211): usage
+	// rollups + aggregate, period seal list/generate/verify, vendor
+	// reconcile import, and variance listing (FEAT-039/041/042/043).
+	// TP-IMP-0073 adds 4 DOM-07 operations (211 -> 215): cache
+	// invalidate, cache analytics, and semantic namespace upsert/list
+	// (FEAT-044/045; wiring sanction requested on PAND-111).
+	// TP-IMP-0075 adds 2 DOM-08 operations (215 -> 217): trace metadata
+	// export and the live trace SSE stream (FEAT-048/053; both triples
+	// already present in the frozen admin target, PAND-113).
+	// TP-IMP-0076 adds 8 DOM-08 operations (217 -> 225): retention GET,
+	// retention run, telemetry-exporters GET/PUT/DELETE/test, and
+	// telemetry-sampling GET/PUT (FEAT-050/051/052; wiring sanction
+	// requested on PAND-114).
+	// TP-IMP-0077 adds 9 DOM-09 operations (225 -> 234): guardrail
+	// templates/test/classification-validate, connectors
+	// GET/POST/PATCH/DELETE/probe, and security incidents
+	// (FEAT-054..057/136; wiring sanction requested on PAND-115).
+	// TP-IMP-0078 adds 15 DOM-23 operations (234 -> 249): debug
+	// capsules recipient-key/register/capture/list/export/shred,
+	// privacy subject erase (POST+DELETE), and legal holds
+	// create/list/get/approve/renew/release/release-approve/archive
+	// (FEAT-134/135/137; wiring sanction granted on PAND-116 ruling
+	// 01a2af85-b427-7a81-9673-7e44b3b42969).
+	// TP-IMP-0079 adds 6 DOM-11 operations (249 -> 255): change-request
+	// get/diff-preview/cancel, governance status, fence-evaluate, and
+	// connection compliance-attestation (FEAT-068/069/073; wiring
+	// sanction granted on PAND-117 ruling
+	// 01a2b0fa-781f-7e5f-8e77-d20dd7b78124).
+	const expectedRoutes = 255
 	if got := len(h.srv.Routes()); got != expectedRoutes {
 		t.Fatalf("expected %d registered Control Plane routes, got %d", expectedRoutes, got)
 	}
@@ -787,9 +885,10 @@ func TestOpenAPIRouteAndPayloadConformancePart2(t *testing.T) {
 	assertPayloadMatchesSchema(t, doc, "A2aAgentResource", a2aAgentEnv.Data[0])
 
 	recA2aVK := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/virtual-keys", ownerCookie, boot.CSRFToken, "", map[string]any{
-		"project_id": boot.ProjectID,
-		"env_id":     boot.EnvID,
-		"name":       "a2a-contract-vk",
+		"allowed_planes": []string{"PROVIDER"},
+		"project_id":     boot.ProjectID,
+		"env_id":         boot.EnvID,
+		"name":           "a2a-contract-vk",
 	})
 	if recA2aVK.Code != http.StatusCreated {
 		t.Fatalf("POST /virtual-keys for A2A status=%d body=%s", recA2aVK.Code, recA2aVK.Body.String())

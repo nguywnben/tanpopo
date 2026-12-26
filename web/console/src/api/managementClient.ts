@@ -524,3 +524,415 @@ export async function finalizeOrganizationErasure(orgId: string) {
   if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
   return result.data;
 }
+
+// TP-IMP-0076 telemetry retention/exporters/sampling (FEAT-050/051/052).
+export async function getRetentionSettings() {
+  const result = await api.GET('/admin/v1/settings/retention');
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function updateRetentionSettings(
+  body: {trace_metadata_ttl_days: number; audit_ledger_ttl_days: number; debug_payload_capture_enabled: boolean; debug_payload_ttl_hours: number},
+  version: number,
+) {
+  const result = await api.PUT('/admin/v1/settings/retention', {
+    params: {header: {'If-Match': versionTag(version)}},
+    body,
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function runRetention(dryRun: boolean) {
+  const result = await api.POST('/admin/v1/ops/retention/run', {body: {dry_run: dryRun}});
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function getTelemetryExporters() {
+  const result = await api.GET('/admin/v1/settings/telemetry-exporters');
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export type TelemetryExporterPreset = {
+  name: string;
+  protocol: 'otlp-http' | 'otlp-grpc';
+  endpoint: string;
+  allow_private_ip?: boolean;
+  allowed_cidrs?: string[];
+};
+
+export async function updateTelemetryExporters(presets: TelemetryExporterPreset[], version: number) {
+  const result = await api.PUT('/admin/v1/settings/telemetry-exporters', {
+    params: {header: {'If-Match': versionTag(version)}},
+    body: {presets},
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function deleteTelemetryExporters(version: number) {
+  const result = await api.DELETE('/admin/v1/settings/telemetry-exporters', {
+    params: {header: {'If-Match': versionTag(version)}},
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function testTelemetryExporter(body: {
+  preset_name?: string;
+  endpoint?: string;
+  allow_private_ip?: boolean;
+  allowed_cidrs?: string[];
+}) {
+  const result = await api.POST('/admin/v1/settings/telemetry-exporters/test', {body});
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function getTelemetrySampling() {
+  const result = await api.GET('/admin/v1/settings/telemetry-sampling');
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function updateTelemetrySampling(
+  body: {healthy_sample_rate_bps: number; archive_sink_configured?: boolean; eu_ai_act_high_risk_mode?: boolean},
+  version: number,
+) {
+  const result = await api.PUT('/admin/v1/settings/telemetry-sampling', {
+    params: {header: {'If-Match': versionTag(version)}},
+    body,
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+// TP-IMP-0077 pre-egress guardrails (FEAT-054..057/136).
+export type GuardrailConnectorKind =
+  | 'ONNX_GLINER_SIDECAR'
+  | 'NEMO_SIDECAR'
+  | 'BEDROCK'
+  | 'AZURE_AI_SHIELD'
+  | 'MODEL_ARMOR'
+  | 'LAKERA';
+
+export type GuardrailConnector = {
+  id: string;
+  kind: GuardrailConnectorKind;
+  model?: string;
+  endpoint?: string;
+  region?: string;
+  multi_region: boolean;
+  baa_covered: boolean;
+  upstream_zdr_verified: boolean;
+  restricted_jurisdictions?: string[];
+  barred_jurisdictions?: string[];
+  license_allows_use: boolean;
+  enabled: boolean;
+  references?: number;
+};
+
+export async function listGuardrailTemplates() {
+  const result = await api.GET('/admin/v1/guardrails/templates');
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function testGuardrail(body: {
+  text: string;
+  stage?: '' | 'input' | 'mcp_tool_result';
+  tokenize?: boolean;
+  custom_rules?: {name: string; pattern: string}[];
+}) {
+  const result = await api.POST('/admin/v1/guardrails/test', {body});
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function validateGuardrailClassification(body: {
+  class: 'CONFIDENTIALITY_BLOCKING' | 'SECRET_LEAK_PREVENTION' | 'PII_REDACTION' | 'CONTENT_MODERATION';
+  mode: 'FAIL_CLOSED' | 'SPECULATIVE_PARALLEL' | 'FAIL_OPEN';
+  tokenization?: 'BLOCK' | 'REVERSIBLE_TOKENIZE_RAM' | 'REDACT';
+  allow_vendor_hosted_mcp_domains?: boolean;
+  require_hipaa_baa?: boolean;
+  require_upstream_zdr?: boolean;
+  block_unmanaged_remote_mcp?: boolean;
+}) {
+  const result = await api.POST('/admin/v1/guardrails/classification/validate', {body});
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function listGuardrailConnectors() {
+  const result = await api.GET('/admin/v1/guardrails/connectors');
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function createGuardrailConnector(body: GuardrailConnector) {
+  const result = await api.POST('/admin/v1/guardrails/connectors', {body});
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function updateGuardrailConnector(connectorId: string, body: GuardrailConnector) {
+  const result = await api.PATCH('/admin/v1/guardrails/connectors/{connectorId}', {
+    params: {path: {connectorId}},
+    body,
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function deleteGuardrailConnector(connectorId: string) {
+  const result = await api.DELETE('/admin/v1/guardrails/connectors/{connectorId}', {
+    params: {path: {connectorId}},
+  });
+  if (!result.response.ok) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function probeGuardrailConnector(connectorId: string) {
+  const result = await api.POST('/admin/v1/guardrails/connectors/{connectorId}/probe', {
+    params: {path: {connectorId}},
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function listSecurityIncidents() {
+  const result = await api.GET('/admin/v1/security/incidents');
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+// TP-IMP-0078 cryptographic custody & privacy (FEAT-134/135/137).
+export type HpkeDebugCapsule = components['schemas']['HpkeDebugCapsuleView'];
+export type LegalHold = components['schemas']['LegalHoldView'];
+export type LegalHoldCreateBody = components['schemas']['LegalHoldCreateRequest'];
+export type CapsuleKEMSuite = 'DHKEM_P256_HKDF_SHA256' | 'MLKEM768_P256_HKDF_SHA256' | 'FIPS_ONLY_ECDH_P256_GCM';
+export type CapsuleCustodyMode = 'RECIPIENT_HPKE_PRIMARY' | 'FOUR_EYES_VAULT_SESSION';
+
+export async function registerCapsuleRecipientKey(orgId: string | undefined, body: {
+  key_id: string;
+  kem_suite: CapsuleKEMSuite;
+  public_key_b64: string;
+}) {
+  const result = await api.POST('/admin/v1/debug-capsules/recipient-key', {
+    params: {query: {org_id: orgId}},
+    body,
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function captureDebugCapsule(orgId: string | undefined, body: {
+  project_id: string;
+  request_id: string;
+  subject_pseudonym?: string;
+  payload_json: string;
+  capsule_ttl_hours: number;
+  custody_mode?: CapsuleCustodyMode;
+  proposer_principal_id?: string;
+  approver_principal_id?: string;
+}) {
+  const result = await api.POST('/admin/v1/debug-capsules', {
+    params: {query: {org_id: orgId}},
+    body,
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function listDebugCapsules(orgId: string | undefined, projectId?: string) {
+  const result = await api.GET('/admin/v1/debug-capsules', {
+    params: {query: {org_id: orgId, project_id: projectId}},
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function exportDebugCapsule(orgId: string | undefined, projectId: string, capsuleId: string) {
+  const result = await api.POST('/admin/v1/debug-capsules/{capsuleId}/export', {
+    params: {path: {capsuleId}, query: {org_id: orgId, project_id: projectId}},
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function shredDebugCapsule(orgId: string | undefined, projectId: string, capsuleId: string) {
+  const result = await api.DELETE('/admin/v1/debug-capsules/{capsuleId}', {
+    params: {path: {capsuleId}, query: {org_id: orgId, project_id: projectId}},
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function erasePrivacySubject(orgId: string | undefined, subjectRef: string) {
+  const result = await api.POST('/admin/v1/privacy/subjects/{subjectRef}/erase', {
+    params: {path: {subjectRef}, query: {org_id: orgId}},
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function createLegalHold(orgId: string | undefined, body: LegalHoldCreateBody) {
+  const result = await api.POST('/admin/v1/legal-holds', {
+    params: {query: {org_id: orgId}},
+    body,
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function listLegalHolds(orgId: string | undefined) {
+  const result = await api.GET('/admin/v1/legal-holds', {
+    params: {query: {org_id: orgId}},
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function getLegalHold(orgId: string | undefined, matterId: string) {
+  const result = await api.GET('/admin/v1/legal-holds/{matterId}', {
+    params: {path: {matterId}, query: {org_id: orgId}},
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function approveLegalHold(orgId: string | undefined, matterId: string, ifMatch: string) {
+  const result = await api.POST('/admin/v1/legal-holds/{matterId}/approve', {
+    params: {path: {matterId}, query: {org_id: orgId}, header: {'If-Match': ifMatch}},
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function renewLegalHoldReview(orgId: string | undefined, matterId: string, ifMatch: string, periodicReviewDueAtMs: number) {
+  const result = await api.PATCH('/admin/v1/legal-holds/{matterId}', {
+    params: {path: {matterId}, query: {org_id: orgId}, header: {'If-Match': ifMatch}},
+    body: {periodic_review_due_at_ms: periodicReviewDueAtMs},
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function initiateLegalHoldRelease(orgId: string | undefined, matterId: string, ifMatch: string) {
+  const result = await api.POST('/admin/v1/legal-holds/{matterId}/release', {
+    params: {path: {matterId}, query: {org_id: orgId}, header: {'If-Match': ifMatch}},
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function approveLegalHoldRelease(orgId: string | undefined, matterId: string, ifMatch: string) {
+  const result = await api.POST('/admin/v1/legal-holds/{matterId}/release/approve', {
+    params: {path: {matterId}, query: {org_id: orgId}, header: {'If-Match': ifMatch}},
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function archiveLegalHoldRecord(orgId: string | undefined, matterId: string, record: string) {
+  const result = await api.POST('/admin/v1/legal-holds/{matterId}/archive', {
+    params: {path: {matterId}, query: {org_id: orgId}},
+    body: {record},
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+// TP-IMP-0079 DOM-11 governance queue + fence client (FEAT-068/069/073).
+export type AdminChangeRequest = components['schemas']['AdminChangeRequestResource'];
+export type GovernanceStatus = components['schemas']['GovernanceStatusResource'];
+export type GovernanceFenceDecision = components['schemas']['GovernanceFenceDecisionResource'];
+
+export async function listChangeRequests(orgId: string | undefined, state?: AdminChangeRequest['state']) {
+  const result = await api.GET('/admin/v1/change-requests', {
+    params: {query: {org_id: orgId, state, limit: 100}},
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data.data;
+}
+
+export async function getChangeRequest(orgId: string | undefined, requestId: string) {
+  const result = await api.GET('/admin/v1/change-requests/{requestId}', {
+    params: {path: {requestId}, query: {org_id: orgId}},
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function diffPreviewChangeRequest(
+  orgId: string | undefined,
+  requestId: string,
+  currentState: {[key: string]: unknown},
+) {
+  const result = await api.POST('/admin/v1/change-requests/{requestId}/diff-preview', {
+    params: {path: {requestId}, query: {org_id: orgId}},
+    body: {current_state: currentState},
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function cancelChangeRequest(orgId: string | undefined, request: AdminChangeRequest, reason?: string) {
+  const result = await api.POST('/admin/v1/change-requests/{requestId}/cancel', {
+    params: {path: {requestId: request.id}, query: {org_id: orgId}, header: {'If-Match': versionTag(request.version)}},
+    body: {reason},
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function decideChangeRequest(
+  orgId: string | undefined,
+  request: AdminChangeRequest,
+  decision: 'APPROVE' | 'REJECT',
+  reason: string,
+  currentBaseEtag?: string,
+) {
+  const result = await api.POST('/admin/v1/change-requests/{requestId}/decide', {
+    params: {path: {requestId: request.id}, query: {org_id: orgId}, header: {'If-Match': versionTag(request.version)}},
+    body: {decision, reason, current_base_etag: currentBaseEtag},
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function getGovernanceStatus(orgId: string | undefined) {
+  const result = await api.GET('/admin/v1/governance/status', {
+    params: {query: {org_id: orgId}},
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function evaluateGovernanceFence(
+  orgId: string | undefined,
+  body: components['schemas']['GovernanceFenceEvaluateRequest'],
+) {
+  const result = await api.POST('/admin/v1/governance/fence-evaluate', {
+    params: {query: {org_id: orgId}},
+    body,
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function attestConnectionCompliance(
+  orgId: string | undefined,
+  connectionId: string,
+  body: {baa_covered?: boolean; upstream_zdr_verified?: boolean},
+) {
+  const result = await api.POST('/admin/v1/connections/{connectionId}/compliance-attestation', {
+    params: {path: {connectionId}, query: {org_id: orgId}},
+    body,
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}

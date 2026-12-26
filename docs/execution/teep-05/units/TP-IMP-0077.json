@@ -1,0 +1,202 @@
+{
+  "schema": "tanpopo/teep05-unit-state-v2",
+  "oracle_planning_sha": "57b20aaa57233522eea63be796d2314323629c66",
+  "unit_id": "TP-IMP-0077",
+  "wave": "W2",
+  "title": "Pre-Egress AI Security & Guardrail Pipeline (DOM-09 Part 2 + FEAT-136): Parallel Guardrail Hooks, Rune-Safe Streaming PII/Secret/GlassWorm Scanner, External Neural Connectors, Tool-Injection Shield & Reversible PII Tokenization",
+  "authorized_scope": true,
+  "authorized_by_dec": "DEC-105",
+  "owner_role": "Software Engineer",
+  "owner_agent_id": "4e5d6e08-6e28-4c49-b17a-c10a8b58fb96",
+  "secondary_roles": [
+    "Frontend Engineer"
+  ],
+  "size": "L",
+  "review_tier": "REQUIRES_STRONG_REVIEW",
+  "effective_review_tier": "REQUIRES_STRONG_REVIEW",
+  "required_review_roles": [
+    "Code Reviewer",
+    "Security Auditor"
+  ],
+  "is_wave_exit_gate": false,
+  "dependencies": [
+    "TP-IMP-0074"
+  ],
+  "lifecycle_state": "TECHNICALLY_ACCEPTED_DELEGATED",
+  "attempt": 1,
+  "multica_issue_key": "PAND-115",
+  "multica_issue_id": "01a2735e-c499-7af3-a114-f4129d4a663b",
+  "slice_branch": "pand-tp-imp-0077",
+  "slice_pr_number": 90,
+  "starting_checkpoint_sha": "d0de377ac9262eaa6babc0c6d270e792f1f01ff4",
+  "implementation_sha": "01eb10b4aa97aec4d9739c244161978939b97823",
+  "qualified_sha": "01eb10b4aa97aec4d9739c244161978939b97823",
+  "implementer_agent_id": "4e5d6e08-6e28-4c49-b17a-c10a8b58fb96",
+  "writer_grant_id": null,
+  "verification_status": "PASS",
+  "verification_evidence": [
+    {
+      "kind": "QA_VERIFICATION",
+      "verdict": "PASS",
+      "reviewed_sha": "01eb10b4aa97aec4d9739c244161978939b97823",
+      "reviewer_agent_id": "68a835d6-e39f-4869-8190-bf9146aea8a0",
+      "multica_comment_id": "01a2ae63-13e2-7a92-80b9-87d656c34a3e",
+      "verdict_sha256": "4615a4021f72a920c196b5bf269fd56e25457c6adf8c64d7f692dc49559bcccd"
+    }
+  ],
+  "independent_review_ids": [
+    "REV-TP-IMP-0077-CR",
+    "REV-TP-IMP-0077-SA"
+  ],
+  "path_refinements": [
+    {
+      "unit_id": "TP-IMP-0077",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2ad4f-aecd-774f-8df3-053670033b6c",
+      "reason": "Ruling item 1: register exactly the 9 method+path operations under the 7 TP-IMP-0077 guardrail path templates in server.go route table only; no ServerConfig/struct changes. Tech Lead ruling 01a2ad4f-aecd-774f-8df3-053670033b6c on PAND-115.",
+      "paths": [
+        "internal/admin/http/server.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0077",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2ad4f-aecd-774f-8df3-053670033b6c",
+      "reason": "Ruling item 2: one ErrGuardrailRailMustCompletePreEgress -> 422 confidentiality_rail_must_complete_pre_egress case in writePolicyStoreError, placed BEFORE the ErrPolicyRelaxationForbidden case (merge errors multi-wrap both). Tech Lead ruling 01a2ad4f-aecd-774f-8df3-053670033b6c on PAND-115.",
+      "paths": [
+        "internal/admin/http/policies.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0077",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2ad4f-aecd-774f-8df3-053670033b6c",
+      "reason": "Ruling item 3: route-count expectation 225 -> 234 (exactly +9), TP-IMP-0075/0076-style comment. Tech Lead ruling 01a2ad4f-aecd-774f-8df3-053670033b6c on PAND-115.",
+      "paths": [
+        "internal/admin/http/openapi_contract_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0077",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2ad4f-aecd-774f-8df3-053670033b6c",
+      "reason": "Ruling item 4: embedded openapi-v1.json regenerated from owned openapi/admin-v1.yaml with repo YAML parser only; no hand edits. Tech Lead ruling 01a2ad4f-aecd-774f-8df3-053670033b6c on PAND-115.",
+      "paths": [
+        "internal/admin/http/openapi-v1.json"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0077",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2ad4f-aecd-774f-8df3-053670033b6c",
+      "reason": "Ruling item 5: generated console API types regenerated from owned OpenAPI with repo generators only, no hand edits. Tech Lead ruling 01a2ad4f-aecd-774f-8df3-053670033b6c on PAND-115.",
+      "paths": [
+        "web/console/src/api/generated.ts"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0077",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2ad4f-aecd-774f-8df3-053670033b6c",
+      "reason": "Ruling item 5: operation-policy generated types regenerated from owned OpenAPI with repo generators only, no hand edits. Tech Lead ruling 01a2ad4f-aecd-774f-8df3-053670033b6c on PAND-115.",
+      "paths": [
+        "web/console/src/api/operation-policy.generated.ts"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0077",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2ad4f-aecd-774f-8df3-053670033b6c",
+      "reason": "Ruling item 6: additive typed client functions for the 9 TP-IMP-0077 guardrail operations only; no existing signature or behavior change. Tech Lead ruling 01a2ad4f-aecd-774f-8df3-053670033b6c on PAND-115.",
+      "paths": [
+        "web/console/src/api/managementClient.ts"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0077",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2ad4f-aecd-774f-8df3-053670033b6c",
+      "reason": "Ruling item 7: test sibling of owned guardrail_handlers.go (attribution/coverage only, TP-IMP-0076 pattern). Tech Lead ruling 01a2ad4f-aecd-774f-8df3-053670033b6c on PAND-115.",
+      "paths": [
+        "internal/admin/http/tpimp0077_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0077",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2ad85-0519-705c-afba-dc73fa3bf16b",
+      "reason": "Tech Lead ruling 01a2ad85-0519-705c-afba-dc73fa3bf16b item 1 (PAND-115): one additive optional frame hook (TransformFrame/FlushFrame) in PumpConfig, bounded to pump.go; nil preserves byte-identical behavior. No other sse change.",
+      "paths": [
+        "internal/ingress/sse/pump.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0077",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2ad85-0519-705c-afba-dc73fa3bf16b",
+      "reason": "Tech Lead ruling 01a2ad85-0519-705c-afba-dc73fa3bf16b item 1 (PAND-115): pump hook tests only (nil-identical + transform/flush + error abort).",
+      "paths": [
+        "internal/ingress/sse/pump_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0077",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2ad85-0519-705c-afba-dc73fa3bf16b",
+      "reason": "Tech Lead ruling 01a2ad85-0519-705c-afba-dc73fa3bf16b item 2a (PAND-115): classification-policy read/load from data_classification_policies into snapshot view only; no schema/migration change.",
+      "paths": [
+        "internal/config/snapshot/classification_view.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0077",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2ad85-0519-705c-afba-dc73fa3bf16b",
+      "reason": "Tech Lead ruling 01a2ad85-0519-705c-afba-dc73fa3bf16b item 2a (PAND-115): wire classification catalog load into snapshot refresh (both dialect branches) and ConfigSnapshot field only.",
+      "paths": [
+        "internal/config/snapshot/manager.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0077",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2ad85-0519-705c-afba-dc73fa3bf16b",
+      "reason": "Tech Lead ruling 01a2ad85-0519-705c-afba-dc73fa3bf16b items 2b+3 (PAND-115): at the existing ingress construction site only — pass classification source/pipeline into ServerConfig and register SSRF-guarded connector detector clients from stored connector config at startup. No new config system, no credential handling beyond existing serve patterns.",
+      "paths": [
+        "cmd/tanpopo/serve.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0077",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2ad85-0519-705c-afba-dc73fa3bf16b",
+      "reason": "Tech Lead ruling 01a2ad85-0519-705c-afba-dc73fa3bf16b items 1+2c (PAND-115): package-internal tests for the live streaming holdback/rehydration transform (streamGuardState) sanctioned by item 1 wiring; split-secret block and split-token rehydration proofs cannot be expressed from the external test package.",
+      "paths": [
+        "internal/ingress/http/tpimp0077_internal_test.go"
+      ]
+    }
+  ],
+  "migration_refinements": [],
+  "blocker_or_failure": null,
+  "acceptance_authority": "DELEGATED_ENGINEERING_TEAM_DEC_105",
+  "accepted_by_role": "Tech Lead",
+  "accepted_comment_id": "01a2ae60-0b82-79fe-87ed-9ae29a05cd09",
+  "founder_final_acceptance": false,
+  "w6_production_runtime_certified": false,
+  "feature_count": 5,
+  "ac_count": 16,
+  "ctv_count": 0,
+  "obligation_count": 1,
+  "deviations": [
+    {
+      "id": "DEV-0077-A",
+      "summary": "AC-136-03 (hpke_debug_capsules tokenized-placeholder integration) NOT satisfied in this slice: deferred to TP-IMP-0078 (FEAT-134 owner, which depends on TP-IMP-0077). TP-IMP-0077 technical acceptance explicitly excludes AC-136-03 live capsule evidence. Boundary obligation retained here: item-2 tokenize-before-egress ordering precedes any downstream capsule consumer.",
+      "source": "Tech Lead ruling 01a2ad85-0519-705c-afba-dc73fa3bf16b item 4 (PAND-115); AC-136-03 completion pinned into TP-IMP-0078 entry criteria"
+    },
+    {
+      "id": "DEV-0077-B",
+      "summary": "R5 wire-code mapping deviation (AC-054-03 parenthetical): the TEAM_ADMIN confidentiality-rail downgrade surfaces 422 confidentiality_rail_must_complete_pre_egress, not policy_ceiling_violation; the slice emits policy_ceiling_violation on its allowlist-exemption ceiling paths. Fail-closed either way (422 pre-egress, 0 bytes egress); accepted as Info deviation and recorded at acceptance.",
+      "source": "Tech Lead disposition 01a2adbc-50cb-7188-bd7f-dcd8dec969a8 (PAND-115); Code Reviewer CR-2 closure by deviation path and Security Auditor Info disposition, re-confirmed on exact heads 72d44d13 and c08bc63e"
+    }
+  ]
+}

@@ -38,7 +38,7 @@ const (
 	DefaultChunkBytes = 32 * 1024
 	// DefaultMaxLineBytes enforces the 2 MiB per-SSE-line ceiling (NEG-2 / FZ-03).
 	DefaultMaxLineBytes = 2 * 1024 * 1024
-	// DefaultHeartbeatInterval sets the SSE `: ping\n\n` keepalive period once streaming starts.
+	// DefaultHeartbeatInterval sets the SSE `: keepalive\n\n` comment period once streaming starts (FEAT-007).
 	DefaultHeartbeatInterval = 15 * time.Second
 )
 
@@ -74,6 +74,33 @@ type PumpConfig struct {
 	ElideUsageChunk     bool
 	OnStreamStarted     func()
 	OnChunkRelayed      func(relayDuration time.Duration)
+	// ClientCtx, when set, distinguishes a downstream client disconnect from a
+	// server-side policy termination (key revocation / kill-switch) of ctx:
+	// if ctx is done while ClientCtx is still alive and the stream has started,
+	// Pump emits one policy-terminated SSE error frame (FEAT-007) instead of
+	// returning silently as for a client disconnect.
+	ClientCtx context.Context
+	// OnFrameEmitted, when set, is invoked synchronously with each normalized
+	// SSE frame after it is written. The slice is only valid for the duration
+	// of the call. Used by the ingress to capture reasoning signatures from
+	// streamed tool calls (FEAT-005 bridge).
+	OnFrameEmitted func(frame []byte)
+	// TransformFrame, when set (TP-IMP-0077 ruling 01a2ad85 item 1), is
+	// invoked with each normalized frame BEFORE it is written and
+	// returns the bytes to write instead. Returning an empty slice
+	// holds the frame (nothing written for it yet). Returning an
+	// error aborts the pump: a mid-stream abort frame is emitted and
+	// the error is returned. The hook may be stateful across frames
+	// (e.g. rune-safe holdback + rehydration). Nil preserves the
+	// byte-identical legacy behavior for all existing pump users.
+	TransformFrame func(frame []byte) ([]byte, error)
+	// FlushFrame, when set alongside TransformFrame, lets a
+	// stateful transform emit held tail bytes: after the pump loop
+	// ends cleanly, after an upstream error (clean tails only), and
+	// once per idle pause before the idle timeout aborts. Nil writes
+	// nothing extra. Implementations must be safe to call repeatedly
+	// and return only bytes cleared for egress.
+	FlushFrame func() ([]byte, error)
 }
 
 // PumpResult summarizes terminal telemetry from a Pump execution.
@@ -336,6 +363,8 @@ func Pump(ctx context.Context, cfg PumpConfig) (PumpResult, error) {
 		idleTimer.Reset(cfg.IdleChunkTimeout)
 	}
 
+	idleFlushUsed := false // one idle-flush grace per upstream pause (item 1)
+
 	var sessionState []byte
 	var upstreamErr error
 
@@ -343,21 +372,55 @@ pumpLoop:
 	for {
 		select {
 		case <-ctx.Done():
+			if res.StreamStarted && cfg.ClientCtx != nil && cfg.ClientCtx.Err() == nil {
+				// Policy termination (revocation/kill-switch) with the client
+				// still connected: emit one error frame, never a DONE sentinel.
+				writeMidStreamAbort(cfg.Writer, rc, cfg.RequestID, "stream terminated by policy")
+				setUsageAccuracyTrailer(cfg.Writer, &res, true)
+				abortUpstream()
+				return res, fmt.Errorf("%w: %w", ErrMidStreamAbort, ctx.Err())
+			}
 			res.ClientDisconnected = true
 			abortUpstream()
 			return res, ctx.Err()
 
 		case <-idleCh:
+			// TP-IMP-0077 item 1: a transform hook may be holding
+			// a sub-window tail the upstream has paused behind.
+			// Flush it once per pause (the hook scans what it
+			// emits); a clean flush emits the tail and grants
+			// one more idle window, a flush error aborts. A
+			// second consecutive idle timeout aborts normally,
+			// so a hung upstream still terminates. Nil-hook
+			// behavior is unchanged.
+			if cfg.FlushFrame != nil && res.StreamStarted && !idleFlushUsed {
+				tail, ferr := cfg.FlushFrame()
+				if ferr != nil {
+					writeMidStreamAbort(cfg.Writer, rc, cfg.RequestID, "stream terminated by guardrail policy")
+					setUsageAccuracyTrailer(cfg.Writer, &res, true)
+					abortUpstream()
+					return res, ferr
+				}
+				idleFlushUsed = true
+				if werr := writeFlushedTail(cfg, rc, &res, tail); werr != nil {
+					res.ClientDisconnected = true
+					abortUpstream()
+					return res, werr
+				}
+				resetIdleTimer()
+				continue
+			}
 			abortUpstream()
 			if !res.StreamStarted {
 				return res, ErrIdleChunkTimeout
 			}
 			writeMidStreamAbort(cfg.Writer, rc, cfg.RequestID, "upstream SSE stream idle timeout")
+			setUsageAccuracyTrailer(cfg.Writer, &res, true)
 			return res, fmt.Errorf("%w: %w", ErrMidStreamAbort, ErrIdleChunkTimeout)
 
 		case <-hbCh:
 			if res.StreamStarted {
-				if _, werr := cfg.Writer.Write([]byte(": ping\n\n")); werr != nil {
+				if _, werr := cfg.Writer.Write([]byte(": keepalive\n\n")); werr != nil {
 					res.ClientDisconnected = true
 					abortUpstream()
 					return res, werr
@@ -374,6 +437,7 @@ pumpLoop:
 				break pumpLoop
 			}
 			resetIdleTimer()
+			idleFlushUsed = false
 			if msg.err != nil {
 				upstreamErr = msg.err
 				break pumpLoop
@@ -427,6 +491,19 @@ pumpLoop:
 						}
 					}
 					normalized := ensureSSEFrameTerminator(frame)
+					if cfg.TransformFrame != nil {
+						transformed, terr := cfg.TransformFrame(normalized)
+						if terr != nil {
+							writeMidStreamAbort(cfg.Writer, rc, cfg.RequestID, "stream terminated by guardrail policy")
+							setUsageAccuracyTrailer(cfg.Writer, &res, true)
+							abortUpstream()
+							return res, terr
+						}
+						if len(transformed) == 0 {
+							continue
+						}
+						normalized = transformed
+					}
 					if _, werr := cfg.Writer.Write(normalized); werr != nil {
 						res.ClientDisconnected = true
 						abortUpstream()
@@ -435,6 +512,9 @@ pumpLoop:
 					res.FramesEmitted++
 					if !isDone {
 						res.EmittedBytes += int64(len(normalized))
+					}
+					if cfg.OnFrameEmitted != nil {
+						cfg.OnFrameEmitted(normalized)
 					}
 				}
 				if out.StreamCompleted {
@@ -454,6 +534,27 @@ pumpLoop:
 			if msg.isEOF {
 				break pumpLoop
 			}
+		}
+	}
+
+	// Flush any transform-held tail (TP-IMP-0077 item 1) on clean
+	// completion only, before reader teardown.
+	if cfg.FlushFrame != nil && upstreamErr == nil && ctx.Err() == nil && res.StreamStarted {
+		tail, ferr := cfg.FlushFrame()
+		if ferr != nil {
+			writeMidStreamAbort(cfg.Writer, rc, cfg.RequestID, "stream terminated by guardrail policy")
+			setUsageAccuracyTrailer(cfg.Writer, &res, true)
+			_ = cfg.Upstream.Close()
+			close(stopReader)
+			<-readerDone
+			return res, ferr
+		}
+		if werr := writeFlushedTail(cfg, rc, &res, tail); werr != nil {
+			res.ClientDisconnected = true
+			_ = cfg.Upstream.Close()
+			close(stopReader)
+			<-readerDone
+			return res, werr
 		}
 	}
 
@@ -478,7 +579,18 @@ pumpLoop:
 		if !res.StreamStarted {
 			return res, upstreamErr
 		}
+		// Emit any transform-held tail that flushes clean before
+		// the abort frame (TP-IMP-0077 item 1): frames the hook
+		// held back were already accepted upstream content; a
+		// flush error (e.g. guardrail finding in the tail)
+		// discards the tail so held bytes never reach the client.
+		if cfg.FlushFrame != nil {
+			if tail, ferr := cfg.FlushFrame(); ferr == nil {
+				_ = writeFlushedTail(cfg, rc, &res, tail)
+			}
+		}
 		writeMidStreamAbort(cfg.Writer, rc, cfg.RequestID, "upstream stream interrupted mid-stream")
+		setUsageAccuracyTrailer(cfg.Writer, &res, true)
 		return res, fmt.Errorf("%w: %w", ErrMidStreamAbort, upstreamErr)
 	}
 
@@ -494,10 +606,36 @@ pumpLoop:
 			return res, ErrMidStreamAbort
 		}
 		writeMidStreamAbort(cfg.Writer, rc, cfg.RequestID, "upstream closed unexpectedly before stream completion")
+		setUsageAccuracyTrailer(cfg.Writer, &res, true)
 		return res, ErrMidStreamAbort
 	}
 
+	if res.StreamStarted {
+		setUsageAccuracyTrailer(cfg.Writer, &res, false)
+	}
 	return res, nil
+}
+
+// setUsageAccuracyTrailer declares the FEAT-007 usage-accuracy trailer value.
+// The Trailer header was predeclared in writeSSEHeaders, so setting the value
+// after WriteHeader emits it as a trailer on HTTP/1.1 chunked and HTTP/2.
+// Aborted streams report ESTIMATED (or UNMETERED_FLAGGED when the partial usage
+// was flagged unmetered); clean streams map 1:1 from the settled accuracy.
+func setUsageAccuracyTrailer(w http.ResponseWriter, res *PumpResult, aborted bool) {
+	accuracy := ""
+	if res != nil && res.Usage != nil {
+		accuracy = string(res.Usage.Accuracy)
+	}
+	value := "ESTIMATED"
+	switch {
+	case accuracy == string(port.UsageAccuracyUnmeteredFlagged):
+		value = "UNMETERED_FLAGGED"
+	case !aborted && accuracy == string(port.UsageAccuracyExact):
+		value = "EXACT"
+	case !aborted && accuracy == "":
+		value = "ESTIMATED"
+	}
+	w.Header().Set("X-Tanpopo-Usage-Accuracy", value)
 }
 
 func writeSSEHeaders(w http.ResponseWriter) {
@@ -507,6 +645,33 @@ func writeSSEHeaders(w http.ResponseWriter) {
 	w.Header().Set("X-Accel-Buffering", "no")
 	w.Header().Add("Trailer", "X-Tanpopo-Usage-Accuracy")
 	w.WriteHeader(http.StatusOK)
+}
+
+// writeFlushedTail writes transform-flushed bytes and accounts
+// them exactly like normally emitted frames (frame count,
+// emitted bytes excluding any DONE sentinel frame, OnFrameEmitted
+// hook), so downstream settlement/usage estimation sees held-tail
+// bytes the client actually received (TP-IMP-0077 item 1).
+func writeFlushedTail(cfg PumpConfig, rc *http.ResponseController, res *PumpResult, tail []byte) error {
+	if len(tail) == 0 {
+		return nil
+	}
+	if _, werr := cfg.Writer.Write(tail); werr != nil {
+		return werr
+	}
+	res.FramesEmitted += bytes.Count(tail, []byte("\n\n"))
+	emitted := tail
+	if idx := bytes.Index(tail, []byte("data: [DONE]")); idx >= 0 {
+		emitted = tail[:idx]
+	}
+	res.EmittedBytes += int64(len(emitted))
+	if cfg.OnFrameEmitted != nil {
+		cfg.OnFrameEmitted(tail)
+	}
+	if ferr := rc.Flush(); ferr != nil {
+		return ferr
+	}
+	return nil
 }
 
 func writeMidStreamAbort(w http.ResponseWriter, rc *http.ResponseController, requestID, message string) {

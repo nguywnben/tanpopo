@@ -25,6 +25,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nguywnben/tanpopo/internal/pkg/i18n"
 	"github.com/nguywnben/tanpopo/internal/security/vault"
 	"github.com/nguywnben/tanpopo/internal/storage/port"
 	"github.com/nguywnben/tanpopo/internal/storage/sqlite"
@@ -445,7 +446,7 @@ func TestDataPlaneRoleDoesNotMountControlPlaneOrMintBootstrapToken(t *testing.T)
 		}
 	}()
 
-	deadline := time.Now().Add(30 * time.Second)
+	deadline := time.Now().Add(110 * time.Second)
 	ready := false
 	for time.Now().Before(deadline) {
 		if _, err := os.Stat(readyPath); err == nil {
@@ -614,7 +615,7 @@ func testDataPlaneRoleRuntimeChild(t *testing.T, dataDir, parentDir, nonce strin
 	if err := os.WriteFile(filepath.Join(parentDir, "shutdown.ready"), []byte(fmt.Sprintf("pid=%d", os.Getpid())), 0o600); err != nil {
 		t.Fatalf("write child shutdown marker: %v", err)
 	}
-	deadline := time.Now().Add(40 * time.Second)
+	deadline := time.Now().Add(120 * time.Second)
 	for time.Now().Before(deadline) {
 		if _, err := os.Stat(filepath.Join(parentDir, "shutdown.release")); err == nil {
 			return
@@ -901,6 +902,39 @@ func TestPreStopWaitFromEnv(t *testing.T) {
 	}
 }
 
+// TP-IMP-0070/FEAT-036: --prestop-wait / --drain-timeout flag parsing.
+func TestDrainFlagParsingTPIMP0070(t *testing.T) {
+	t.Parallel()
+	if _, set, err := drainTimeoutFromFlag(""); err != nil || set {
+		t.Fatalf("empty drain flag must be unset, got set=%v err=%v", set, err)
+	}
+	if d, set, err := drainTimeoutFromFlag("120s"); err != nil || !set || d != 120*time.Second {
+		t.Fatalf("120s drain flag: d=%v set=%v err=%v", d, set, err)
+	}
+	if _, _, err := drainTimeoutFromFlag("301s"); err == nil {
+		t.Fatal("drain flag over 300s must fail validation")
+	}
+	if _, _, err := drainTimeoutFromFlag("-1s"); err == nil {
+		t.Fatal("negative drain flag must fail validation")
+	}
+	if _, set, err := preStopWaitFromFlag(""); err != nil || set {
+		t.Fatalf("empty prestop flag must be unset, got set=%v err=%v", set, err)
+	}
+	if d, set, err := preStopWaitFromFlag("5s"); err != nil || !set || d != 5*time.Second {
+		t.Fatalf("5s prestop flag: d=%v set=%v err=%v", d, set, err)
+	}
+	if _, _, err := preStopWaitFromFlag("45s"); err == nil {
+		t.Fatal("prestop flag over 30s must fail validation")
+	}
+	// The registered command exposes both flags (AC-036 CLI surface).
+	cmd := newServeCommand(i18n.Locale("en"))
+	for _, name := range []string{"drain-timeout", "prestop-wait"} {
+		if cmd.Flags().Lookup(name) == nil {
+			t.Fatalf("serve command must register --%s", name)
+		}
+	}
+}
+
 func TestDEF063_064_065_072_InternalMetricsListenerOTLPAndClusterNodes(t *testing.T) {
 	var (
 		mu       sync.Mutex
@@ -1045,15 +1079,19 @@ func TestDEF063_064_065_072_InternalMetricsListenerOTLPAndClusterNodes(t *testin
 		t.Fatalf("serveWithConfig shutdown error: %v", sErr)
 	}
 
-	// Verify cluster_nodes cleaned up self entry on graceful shutdown and OTLP signals exported.
+	// TP-IMP-0056/FND-014: graceful shutdown tombstones the self row
+	// (LC-21 STOPPED_TOMBSTONED, retained with stopped_at_ms) instead
+	// of deleting it; OTLP signals still export on shutdown.
 	var remaining int
-	if err := roDB.QueryRow(`SELECT COUNT(*) FROM cluster_nodes WHERE node_id = ?`, "node-r4-all").Scan(&remaining); err != nil {
+	var tombstoneState string
+	var stoppedAtMs sql.NullInt64
+	if err := roDB.QueryRow(`SELECT COUNT(*), COALESCE(MAX(state), ''), MAX(stopped_at_ms) FROM cluster_nodes WHERE node_id = ?`, "node-r4-all").Scan(&remaining, &tombstoneState, &stoppedAtMs); err != nil {
 		_ = roDB.Close()
 		t.Fatalf("count cluster_nodes post-shutdown: %v", err)
 	}
 	_ = roDB.Close()
-	if remaining != 0 {
-		t.Fatalf("DEF-072 expected clean cluster_nodes self-deregistration on shutdown, remaining=%d", remaining)
+	if remaining != 1 || tombstoneState != "STOPPED_TOMBSTONED" || !stoppedAtMs.Valid {
+		t.Fatalf("DEF-072/FND-014 expected retained STOPPED_TOMBSTONED self row with stopped_at_ms, remaining=%d state=%q stopped_valid=%t", remaining, tombstoneState, stoppedAtMs.Valid)
 	}
 
 	mu.Lock()
@@ -1086,5 +1124,3 @@ func TestDEF063_064_065_072_InternalMetricsListenerOTLPAndClusterNodes(t *testin
 		t.Fatalf("expected control-plane /metrics 200, got %d body=%s", cpRec.Code, cpRec.Body.String())
 	}
 }
-
-

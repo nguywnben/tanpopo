@@ -231,13 +231,14 @@ func TestFreshAndUpgradeMigration0011To0012(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open DB at 0011: %v", err)
 	}
-	_, err = stOld.Tenancy().CreateOrganization(ctx, storageport.CreateOrgParams{
-		ID:             "org_upgrade_01",
-		Slug:           "upgrade-org",
-		DisplayName:    "Upgrade Org",
-		MinPluginTrust: storageport.MinTrustOfficialOnly,
-	})
-	if err != nil {
+	// Raw-SQL seed at the 0011 shape (path refinement approved by Tech Lead
+	// for TP-IMP-0050): the tenancy repository now populates
+	// witness_org_digest, a column that does not exist before migration 0030,
+	// so seeding through it against this subset schema cannot work. The row
+	// below is byte-equivalent to what CreateOrganization wrote at 0011.
+	if _, err = stOld.RawDB().ExecContext(ctx, `INSERT INTO organizations
+		(id, slug, display_name, status, default_data_region, min_plugin_trust, require_four_eyes_approval, version, created_at_ms, updated_at_ms)
+		VALUES ('org_upgrade_01', 'upgrade-org', 'Upgrade Org', 'ACTIVE', NULL, 'OFFICIAL_ONLY', 0, 1, 1700000000000, 1700000000000)`); err != nil {
 		t.Fatalf("seed org on 0011: %v", err)
 	}
 	if err := stOld.Close(); err != nil {
@@ -1561,7 +1562,7 @@ func TestLedgerValidationAndEdgePaths(t *testing.T) {
 	}
 	if _, err := svc.Settle(ctx, ledger.SettleRequest{
 		OrgID: "org_finops_01", ReservationID: rSet.ID, RequestID: "req_rel_after_settle",
-		Rate: pricing.RateCard{InputPer1MNanoUSD: 1_000_000_000, BillingMode: pricing.BillingModeCommercialAPI},
+		Rate:  pricing.RateCard{InputPer1MNanoUSD: 1_000_000_000, BillingMode: pricing.BillingModeCommercialAPI},
 		Usage: pricing.UsageInput{InputTokens: 10, UpstreamUsagePresent: true, UpstreamAccuracy: pricing.AccuracyExact},
 	}); err != nil {
 		t.Fatal(err)
@@ -1571,7 +1572,7 @@ func TestLedgerValidationAndEdgePaths(t *testing.T) {
 	}
 	if _, err := svc.Settle(ctx, ledger.SettleRequest{
 		OrgID: "org_finops_01", ReservationID: rSet.ID, RequestID: "req_rel_after_settle",
-		Rate: pricing.RateCard{InputPer1MNanoUSD: 1_000_000_000, BillingMode: pricing.BillingModeCommercialAPI},
+		Rate:  pricing.RateCard{InputPer1MNanoUSD: 1_000_000_000, BillingMode: pricing.BillingModeCommercialAPI},
 		Usage: pricing.UsageInput{InputTokens: 10, UpstreamUsagePresent: true, UpstreamAccuracy: pricing.AccuracyEstimated},
 	}); err != nil {
 		t.Fatal(err)
@@ -1661,7 +1662,7 @@ func TestLedgerValidationAndEdgePaths(t *testing.T) {
 	if _, err := svc.Settle(sctx, ledger.SettleRequest{
 		OrgID: "org_finops_01", ProjectID: "p1", EnvID: "e1", VirtualKeyID: "k1",
 		RequestID: "req_canceled_settle", Plane: ledger.PlaneProvider,
-		Rate: pricing.RateCard{InputPer1MNanoUSD: 1_000_000_000, BillingMode: pricing.BillingModeCommercialAPI},
+		Rate:  pricing.RateCard{InputPer1MNanoUSD: 1_000_000_000, BillingMode: pricing.BillingModeCommercialAPI},
 		Usage: pricing.UsageInput{InputTokens: 10, UpstreamUsagePresent: true, UpstreamAccuracy: pricing.AccuracyExact},
 	}); err == nil {
 		t.Fatalf("expected canceled Settle to return error")
@@ -1670,5 +1671,3 @@ func TestLedgerValidationAndEdgePaths(t *testing.T) {
 		t.Fatalf("expected GetLedger to succeed immediately after failed Settle without txMu deadlock, got %v", err)
 	}
 }
-
-

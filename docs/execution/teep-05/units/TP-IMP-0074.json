@@ -1,0 +1,66 @@
+{
+  "schema": "tanpopo/teep05-unit-state-v2",
+  "oracle_planning_sha": "57b20aaa57233522eea63be796d2314323629c66",
+  "unit_id": "TP-IMP-0074",
+  "wave": "W1",
+  "title": "Wave W1 Milestone Exit Gate Verification: 8-Pod SIGKILL + Toxiproxy Partition + Live Valkey Async Failover Lease Chaos (COND-PO-03), <5s SCIM/Kill-Switch Severing, Mode A/C Throughput Baselines & Ledger==Rollup Parity",
+  "authorized_scope": true,
+  "authorized_by_dec": "DEC-105",
+  "owner_role": "QA & Debugger",
+  "owner_agent_id": "68a835d6-e39f-4869-8190-bf9146aea8a0",
+  "secondary_roles": [
+    "Platform & Release"
+  ],
+  "size": "M",
+  "review_tier": "REQUIRES_STRONG_REVIEW",
+  "effective_review_tier": "REQUIRES_STRONG_REVIEW",
+  "required_review_roles": [
+    "Code Reviewer",
+    "Security Auditor"
+  ],
+  "is_wave_exit_gate": true,
+  "dependencies": [
+    "TP-IMP-0066",
+    "TP-IMP-0067",
+    "TP-IMP-0072",
+    "TP-IMP-0073"
+  ],
+  "lifecycle_state": "TECHNICALLY_ACCEPTED_DELEGATED",
+  "attempt": 1,
+  "multica_issue_key": "PAND-112",
+  "multica_issue_id": "01a2735e-c29e-78ff-97d5-890012f25193",
+  "slice_branch": "pand-tp-imp-0074",
+  "slice_pr_number": 87,
+  "starting_checkpoint_sha": "f0afed29ccf553053e3d9ddf62bb4e59097e2949",
+  "implementation_sha": "cc721887c4bc9971d079928080215f389b44ce71",
+  "qualified_sha": "cc721887c4bc9971d079928080215f389b44ce71",
+  "implementer_agent_id": "68a835d6-e39f-4869-8190-bf9146aea8a0",
+  "writer_grant_id": null,
+  "verification_status": "PASS",
+  "verification_evidence": [
+    {
+      "kind": "QA_VERIFICATION",
+      "verdict": "PASS",
+      "reviewed_sha": "cc721887c4bc9971d079928080215f389b44ce71",
+      "reviewer_agent_id": "68a835d6-e39f-4869-8190-bf9146aea8a0",
+      "multica_comment_id": "01a2a790-a250-77f3-92c9-7ac534bfed93",
+      "verdict_sha256": "fc118d316582c2936dfabcd30014cef2e91f09f4e2148d2e8ee0443c2f13b8bb"
+    }
+  ],
+  "independent_review_ids": [
+    "REV-TP-IMP-0074-CR",
+    "REV-TP-IMP-0074-SA"
+  ],
+  "path_refinements": [],
+  "migration_refinements": [],
+  "blocker_or_failure": null,
+  "acceptance_authority": "DELEGATED_ENGINEERING_TEAM_DEC_105",
+  "accepted_by_role": "Tech Lead",
+  "accepted_comment_id": "01a2a79c-8bb9-7484-a039-87faed207afa",
+  "founder_final_acceptance": false,
+  "w6_production_runtime_certified": false,
+  "feature_count": 0,
+  "ac_count": 0,
+  "ctv_count": 0,
+  "obligation_count": 14
+}

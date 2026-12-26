@@ -151,6 +151,7 @@ func runWithContext(ctx context.Context, args []string, stdout, stderr io.Writer
 	rootCmd.AddCommand(
 		versionCmd,
 		newServeCommand(loc),
+		newFinOpsCommand(loc),
 		admincli.NewCommandWithLocale(stdout, loc, &outputFmt),
 		bundlecli.NewCommand(bundlecli.Options{
 			OutputFormat:   &outputFmt,

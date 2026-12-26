@@ -1,0 +1,103 @@
+apiVersion: tanpopo.dev/extension/v1alpha1
+kind: DeclarativeProviderAdapter
+
+metadata:
+  id: "@tanpopo/vllm-llmd"
+  name: "vLLM llm-d Official Adapter"
+  version: "0.1.0"
+  license: "Apache-2.0"
+  originTrustTier: "official"
+  description: "Official Tanpopo Tier-1 declarative adapter for llm-d inference-scheduler backed vLLM deployments with host-side tenant-keyed prefix-affinity hashing (TP-IMP-0061 / AC-010-02)."
+
+compatibility:
+  contractVersion: "0.1"
+  coreVersionRange: ">=0.1.0 <0.3.0"
+
+runtime:
+  tier: "declarative"
+
+capabilities:
+  - type: "provider_adapter"
+    adapterSlug: "vllm-llmd"
+    supportedDialects:
+      - "openai_chat"
+    nativePassthroughPrefix: "/native/vllm-llmd"
+    allowedNativePaths:
+      - "^v1/chat/completions$"
+      - "^v1/completions$"
+      - "^v1/embeddings$"
+      - "^v1/models$"
+    allowedNativeHeaders:
+      - "OpenAI-Beta"
+    authMethods:
+    - id: "bearer_api_key"
+      mode: "host_blind_inject"
+      headerName: "Authorization"
+
+secretSlots:
+  - slot: "api_key"
+    requiredForAuthMethods:
+      - "bearer_api_key"
+
+permissions:
+  networkEgress:
+    allowedHosts:
+      - "vllm.internal"
+      - "localhost"
+      - "127.0.0.1"
+    allowPrivateIp: true
+    requireTls: false
+  hooks:
+    - "provider:build_validation_probe"
+    - "provider:verify_validation_result"
+    - "provider:transform_request"
+    - "provider:transform_response"
+    - "provider:transform_stream_chunk"
+    - "provider:normalize_error"
+    - "provider:extract_usage"
+    - "provider:inspect_native_request"
+  payloadAccess:
+    inspectRequestBody: true
+    inspectResponseBody: true
+    maxInlineMetadataBytes: 65536
+
+adapter:
+  slug: "vllm-llmd"
+  nativePrefix: "/native/vllm-llmd"
+  wireProtocol: "openai_chat_v1"
+  baseUrl: "http://vllm.internal:8000"
+  supportedDialects:
+    - "openai_chat"
+  endpoints:
+    chat: "/v1/chat/completions"
+    embeddings: "/v1/embeddings"
+    models: "/v1/models"
+  auth:
+    - id: "bearer_api_key"
+      secretSlot: "api_key"
+      mode: "host_blind_inject"
+      headerName: "Authorization"
+      valuePrefix: "Bearer "
+  usageExtraction:
+    inputTokensPath: "$.usage.prompt_tokens"
+    outputTokensPath: "$.usage.completion_tokens"
+    cacheReadTokensPath: "$.usage.prompt_tokens_details.cached_tokens"
+    reasoningTokensPath: "$.usage.completion_tokens_details.reasoning_tokens"
+  requestMapping:
+    method: "POST"
+    pathTemplate: "/v1/chat/completions"
+    injectStreamUsage: true
+    staticHeaders:
+      X-Tanpopo-Prefix-Hash: "tenant-hash-v1"
+  errorMapping:
+    reauthStatuses:
+      - 401
+      - 403
+    retryableStatuses:
+      - 429
+      - 500
+      - 502
+      - 503
+      - 504
+    messagePath: "error.message"
+    codePath: "error.code"

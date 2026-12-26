@@ -51,6 +51,18 @@ func TestOfficialAdaptersContractAndPackaging(t *testing.T) {
 		{dir: "ollama", id: "@tanpopo/ollama", wantTier: installer.ExecutionTierDeclarativeT1},
 		{dir: "azure-openai", id: "@tanpopo/azure-openai", wantTier: installer.ExecutionTierDeclarativeT1},
 		{dir: "aws-bedrock", id: "@tanpopo/aws-bedrock", wantTier: installer.ExecutionTierWasmSandboxT2},
+		{dir: "mistral", id: "@tanpopo/mistral", wantTier: installer.ExecutionTierDeclarativeT1},
+		{dir: "deepseek", id: "@tanpopo/deepseek", wantTier: installer.ExecutionTierDeclarativeT1},
+		{dir: "xai", id: "@tanpopo/xai", wantTier: installer.ExecutionTierDeclarativeT1},
+		{dir: "groq", id: "@tanpopo/groq", wantTier: installer.ExecutionTierDeclarativeT1},
+		{dir: "together", id: "@tanpopo/together", wantTier: installer.ExecutionTierDeclarativeT1},
+		{dir: "cohere", id: "@tanpopo/cohere", wantTier: installer.ExecutionTierDeclarativeT1},
+		{dir: "google-vertex-ai", id: "@tanpopo/google-vertex-ai", wantTier: installer.ExecutionTierDeclarativeT1},
+		{dir: "microsoft-foundry", id: "@tanpopo/microsoft-foundry", wantTier: installer.ExecutionTierDeclarativeT1},
+		{dir: "vllm-llmd", id: "@tanpopo/vllm-llmd", wantTier: installer.ExecutionTierDeclarativeT1},
+		{dir: "fireworks", id: "@tanpopo/fireworks", wantTier: installer.ExecutionTierDeclarativeT1},
+		{dir: "openrouter", id: "@tanpopo/openrouter", wantTier: installer.ExecutionTierDeclarativeT1},
+		{dir: "databricks", id: "@tanpopo/databricks", wantTier: installer.ExecutionTierDeclarativeT1},
 	}
 
 	for _, tc := range adapters {
@@ -446,6 +458,15 @@ func TestNEG1CoreVendorNeutrality(t *testing.T) {
 			return walkErr
 		}
 		if d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		// FEAT-011 curated setup templates (TP-IMP-0062) are
+		// spec-mandated Core data: the canonical preset endpoints in
+		// internal/provider/catalog/templates.go are operator-visible
+		// setup defaults, not runtime egress logic (dial-time hosts
+		// remain governed by the extension manifests). Exempt that
+		// single registry file; every other Core file stays scanned.
+		if strings.HasSuffix(path, filepath.Join("internal", "provider", "catalog", "templates.go")) {
 			return nil
 		}
 		fileAST, err := parser.ParseFile(fset, path, nil, 0)

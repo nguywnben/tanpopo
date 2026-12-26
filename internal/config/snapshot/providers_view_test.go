@@ -739,3 +739,66 @@ func TestResolveDefaultDeploymentSelectionAndExtensionMetadata(t *testing.T) {
 		t.Fatalf("expected 0 models when allowlist permits none backed by active deployments, got %+v", listEmpty)
 	}
 }
+
+// TestProviderConnectionZDRProjectionTPIMP0073 pins the item-9
+// authoritative ZDR producer: provider_connections.upstream_zdr_verified
+// projects onto ProviderConnectionView (true only when attested).
+func TestProviderConnectionZDRProjectionTPIMP0073(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	clk := clock.NewFakeClock(time.UnixMilli(1760000000000))
+	nowFn := func() int64 { return clk.Now().UnixMilli() }
+	st, err := sqlite.Open(ctx, sqlite.Config{DBPath: filepath.Join(t.TempDir(), "zdr.db"), NowMs: nowFn})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	org, err := st.Tenancy().CreateOrganization(ctx, port.CreateOrgParams{Slug: "snap-zdr", DisplayName: "Snap ZDR"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	proj, err := st.Tenancy().CreateProject(ctx, org.ID, port.CreateProjectParams{Slug: "p1", DisplayName: "P1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := nowFn()
+	db := st.RawDB()
+	stmts := []struct {
+		q    string
+		args []any
+	}{
+		{`INSERT INTO extension_packages (id, canonical_name, extension_kind, publisher_id, origin_trust_tier, created_at_ms) VALUES ('ext_z', '@tanpopo/adp-zdr', 'PROVIDER_ADAPTER', 'tanpopo', 'official', ?)`, []any{now}},
+		{`INSERT INTO extension_versions (id, package_id, semver, contract_version, core_version_range, execution_tier, bundle_sha256, signature_verified, source_uri, manifest_json, created_at_ms) VALUES ('exv_z', 'ext_z', '1.0.0', '0.1', '>=0.1.0', 'DECLARATIVE_T1', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 1, 'oci://local', '{}', ?)`, []any{now}},
+		{`INSERT INTO extension_installations (id, package_id, active_version_id, state, approved_permissions_json, version, created_at_ms, updated_at_ms) VALUES ('ins_z', 'ext_z', 'exv_z', 'ENABLED_ACTIVE', '{}', 1, ?, ?)`, []any{now, now}},
+		{`INSERT INTO provider_adapters (id, installation_id, adapter_slug, supported_dialects_json, allowed_hosts_json, version, created_at_ms) VALUES ('adp_z', 'ins_z', 'ollama', '["openai_chat"]', '["127.0.0.1"]', 1, ?)`, []any{now}},
+		{`INSERT INTO provider_connections (id, org_id, owner_project_id, adapter_id, name, endpoint_base_url, allow_private_ip, allowed_cidrs_json, data_region, upstream_zdr_verified, billing_mode, auth_mode, state, shared_project_ids_json, config_json, version, created_at_ms, updated_at_ms) VALUES ('con_zdr', ?, ?, 'adp_z', 'ZDR', 'http://127.0.0.1:11434', 0, '[]', 'on-prem', 1, 'SELF_HOSTED_INFRA', 'NONE', 'ACTIVE', '[]', '{}', 1, ?, ?)`, []any{org.ID, proj.ID, now, now}},
+		{`INSERT INTO provider_connections (id, org_id, owner_project_id, adapter_id, name, endpoint_base_url, allow_private_ip, allowed_cidrs_json, data_region, billing_mode, auth_mode, state, shared_project_ids_json, config_json, version, created_at_ms, updated_at_ms) VALUES ('con_plain', ?, ?, 'adp_z', 'Plain', 'http://127.0.0.1:11435', 0, '[]', 'on-prem', 'SELF_HOSTED_INFRA', 'NONE', 'ACTIVE', '[]', '{}', 1, ?, ?)`, []any{org.ID, proj.ID, now, now}},
+	}
+	for _, s := range stmts {
+		if _, err := db.ExecContext(ctx, s.q, s.args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mgr, err := snapshot.NewManager(ctx, snapshot.ManagerConfig{DB: db, NowMs: nowFn})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := mgr.Refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+	snap := mgr.Current()
+	zdrConn, ok := snap.LookupProviderConnection(org.ID, "con_zdr")
+	if !ok {
+		t.Fatal("con_zdr missing from snapshot")
+	}
+	if !zdrConn.UpstreamZDRVerified {
+		t.Fatalf("upstream_zdr_verified=1 must project true, got %+v", zdrConn)
+	}
+	plainConn, ok := snap.LookupProviderConnection(org.ID, "con_plain")
+	if !ok {
+		t.Fatal("con_plain missing from snapshot")
+	}
+	if plainConn.UpstreamZDRVerified {
+		t.Fatalf("default upstream_zdr_verified must project false, got %+v", plainConn)
+	}
+}

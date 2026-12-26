@@ -1,0 +1,94 @@
+apiVersion: tanpopo.dev/extension/v1alpha1
+kind: DeclarativeProviderAdapter
+
+metadata:
+  id: "@tanpopo/cohere"
+  name: "Cohere Official Adapter"
+  version: "0.1.0"
+  license: "Apache-2.0"
+  originTrustTier: "official"
+  description: "Official Tanpopo Tier-1 declarative adapter for Cohere chat and embeddings via the /compatibility/v1 OpenAI-compatibility endpoint with blind Bearer injection (rerank remains @tanpopo/cohere-rerank)."
+
+compatibility:
+  contractVersion: "0.1"
+  coreVersionRange: ">=0.1.0 <0.3.0"
+
+runtime:
+  tier: "declarative"
+
+capabilities:
+  - type: "provider_adapter"
+    adapterSlug: "cohere"
+    supportedDialects:
+      - "openai_chat"
+    nativePassthroughPrefix: "/native/cohere"
+    allowedNativePaths:
+      - "^v1/chat/completions$"
+      - "^v1/embeddings$"
+      - "^v1/models$"
+    allowedNativeHeaders:
+      - "OpenAI-Beta"
+    authMethods:
+    - id: "bearer_api_key"
+      mode: "host_blind_inject"
+      headerName: "Authorization"
+
+secretSlots:
+  - slot: "api_key"
+    requiredForAuthMethods:
+      - "bearer_api_key"
+
+permissions:
+  networkEgress:
+    allowedHosts:
+      - "api.cohere.com"
+    allowPrivateIp: false
+    requireTls: true
+  hooks:
+    - "provider:build_validation_probe"
+    - "provider:verify_validation_result"
+    - "provider:transform_request"
+    - "provider:transform_response"
+    - "provider:transform_stream_chunk"
+    - "provider:normalize_error"
+    - "provider:extract_usage"
+    - "provider:inspect_native_request"
+  payloadAccess:
+    inspectRequestBody: true
+    inspectResponseBody: true
+    maxInlineMetadataBytes: 65536
+
+adapter:
+  slug: "cohere"
+  nativePrefix: "/native/cohere"
+  wireProtocol: "openai_chat_v1"
+  baseUrl: "https://api.cohere.com/compatibility"
+  supportedDialects:
+    - "openai_chat"
+  endpoints:
+    chat: "/v1/chat/completions"
+    embeddings: "/v1/embeddings"
+    models: "/v1/models"
+  auth:
+    - id: "bearer_api_key"
+      secretSlot: "api_key"
+      mode: "host_blind_inject"
+      headerName: "Authorization"
+      valuePrefix: "Bearer "
+  usageExtraction:
+    inputTokensPath: "$.usage.prompt_tokens"
+    outputTokensPath: "$.usage.completion_tokens"
+    cacheReadTokensPath: "$.usage.prompt_tokens_details.cached_tokens"
+    reasoningTokensPath: "$.usage.completion_tokens_details.reasoning_tokens"
+  errorMapping:
+    reauthStatuses:
+      - 401
+      - 403
+    retryableStatuses:
+      - 429
+      - 500
+      - 502
+      - 503
+      - 504
+    messagePath: "error.message"
+    codePath: "error.code"

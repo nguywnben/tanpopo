@@ -24,6 +24,7 @@ import (
 	"github.com/nguywnben/tanpopo/internal/extension/installer"
 	"github.com/nguywnben/tanpopo/internal/extension/port"
 	"github.com/nguywnben/tanpopo/internal/extension/wasm"
+	"github.com/nguywnben/tanpopo/internal/iam/wif"
 	"github.com/nguywnben/tanpopo/internal/ingress/blob"
 	"github.com/nguywnben/tanpopo/internal/ingress/cache"
 	"github.com/nguywnben/tanpopo/internal/ingress/idempotency"
@@ -115,6 +116,9 @@ func parseStrictChatCompletionRequest(raw []byte) (*chatCompletionIngressRequest
 		s, ok := v.(string)
 		if !ok {
 			return nil, fmt.Errorf("field 'reasoning_effort' must be a string")
+		}
+		if !validReasoningEffort(s) {
+			return nil, fmt.Errorf("field 'reasoning_effort' must be one of none, minimal, low, medium, high, xhigh, max")
 		}
 		req.ReasoningEffort = s
 	}
@@ -211,15 +215,48 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		writeCanonicalError(w, meta.RequestID, http.StatusBadRequest, "invalid_request_error", "invalid_request_error", "Both 'model' and non-empty 'messages' are required.", false)
 		return
 	}
+	// BR-003-02 remote-MCP firewall applies to chat tools forwarded
+	// (incl. upward-adapted) egress: unapproved hosted MCP tools never
+	// leave the gateway (TP-IMP-0067, AC-003-03 family).
+	if deniedURL := deniedRemoteMCPServerURL(reqEnvelope.Tools, match.Key); deniedURL != "" {
+		s.recordResponsesSecurityDenial(r.Context(), match.Key, meta.RequestID, "remote_mcp_bypass_denied", deniedURL)
+		writeCanonicalError(w, meta.RequestID, http.StatusForbidden, "remote_mcp_bypass_denied", "permission_error", "Hosted remote MCP tools are not allowlisted for this Virtual Key.", false)
+		return
+	}
+	if sigErr := validateReasoningSignatureEnvelope(reqEnvelope.Messages); sigErr != nil {
+		writeCanonicalError(w, meta.RequestID, http.StatusBadRequest, sigErr.Code, "invalid_request_error", sigErr.Message, false)
+		return
+	}
+	// TP-IMP-0077 (FEAT-054/055/057): pre-egress guardrail pipeline —
+	// deterministic secret/PII/GlassWorm scan + TOOL_OUTPUT_ONLY
+	// injection shield + Anthropic mcp_servers firewall. Runs before
+	// admission so a block spends 0 and egresses 0 bytes (AC-054-01).
+	// Under REVERSIBLE_TOKENIZE_RAM the returned body is tokenized
+	// and re-parsed so translation/admission see placeholders only.
+	tokenizedBody, guardTok, guardOK := s.enforceGuardrailPreEgress(w, r, meta.RequestID, match.Key, rawBody)
+	if !guardOK {
+		return
+	}
+	if guardTok != nil {
+		defer guardTok.Close()
+		streamCtx = withGuardrailTokenizer(streamCtx, guardTok)
+		rawBody = tokenizedBody
+		reparsed, perr := parseStrictChatCompletionRequest(rawBody)
+		if perr != nil {
+			writeCanonicalError(w, meta.RequestID, http.StatusBadRequest, "invalid_request_error", "invalid_request_error", "Malformed JSON request body.", false)
+			return
+		}
+		reqEnvelope = reparsed
+	}
 	estTokens, estBaseIn, estMaxOut := estimateIngressTokensFromJSON(rawBody)
-	preAdm, ok := s.evaluatePreAdmissionPolicy(w, r, meta.RequestID, match, modelSlug, rawBody, estTokens, estBaseIn, estMaxOut)
+	preAdm, ok := s.evaluatePreAdmissionPolicy(w, r.WithContext(streamCtx), meta.RequestID, match, modelSlug, rawBody, estTokens, estBaseIn, estMaxOut)
 	if !ok {
 		return
 	}
 
 	var idemClaim *idempotency.Claim
 	var admLease *admissionLease
-	if !reqEnvelope.Stream && len(r.Header.Values("Idempotency-Key")) > 0 {
+	if len(r.Header.Values("Idempotency-Key")) > 0 {
 		if !s.acquirePreIdempotencyRPM(w, r, meta.RequestID, match, preAdm) {
 			return
 		}
@@ -229,7 +266,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		}
 		idemClaim = claim
 		if idemClaim != nil {
-			defer idemClaim.Abort(context.Background())
+			defer idemClaim.AbortOrMarkIndeterminate(context.Background())
 		}
 		lease, ok := s.acquirePostIdempotencyTPM(w, r, meta.RequestID, match, preAdm)
 		if !ok {
@@ -257,8 +294,15 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	}
 	defer budgetSess.releaseIfUnsettled()
 
+	streamCtx = s.withHedgeBudgetContext(streamCtx, r.Context(), budgetSess, candidates)
 	s.executeRoutedPreStreamFailover(w, r.Context(), streamCtx, meta.RequestID, modelSlug, candidates, func(hopCtx context.Context, _ int, cand *resolver.RankedTarget) failover.AttemptResult {
-		return s.executeChatCompletionHop(w, r.Context(), hopCtx, meta, r.Header, preAdm.effPolicy, match.Key, cand.Target, rawBody, reqEnvelope, modelSlug, idemClaim, admLease, budgetSess)
+		// TP-IMP-0070/FEAT-035: hedged legs write to a capture writer
+		// resolved from the hop context; sequential hops see the real w.
+		hopW := w
+		if lw, ok := legWriterFromContext(hopCtx); ok {
+			hopW = lw
+		}
+		return s.executeChatCompletionHop(hopW, r.Context(), hopCtx, meta, r.Header, preAdm.effPolicy, match.Key, cand.Target, cand, rawBody, reqEnvelope, modelSlug, idemClaim, admLease, budgetSess)
 	})
 }
 
@@ -271,6 +315,7 @@ func (s *Server) executeChatCompletionHop(
 	effPolicy policyengine.EffectivePolicy,
 	key *snapshot.VirtualKeyView,
 	target *snapshot.ResolvedTarget,
+	cand *resolver.RankedTarget,
 	rawBody []byte,
 	reqEnvelope *chatCompletionIngressRequest,
 	modelSlug string,
@@ -284,8 +329,13 @@ func (s *Server) executeChatCompletionHop(
 	if abortRes, ok := budgetSess.ensureHoldForTarget(hopCtx, w, target); !ok {
 		return abortRes
 	}
+	if abortRes, ok := s.checkCrossVendorReasoningSignature(w, meta.RequestID, reqEnvelope, target); !ok {
+		return abortRes
+	}
 
 	// Evaluate opt-in Response Cache BEFORE upstream egress / WASM transformation on deterministic sync requests.
+	// TP-IMP-0073: 9-tuple key (logical model + residency zone +
+	// policy revision) and HIT_L1|HIT_L2 tier header (FEAT-044).
 	var cacheEligibility cache.EligibilityResult
 	if !reqEnvelope.Stream && s.responseCache != nil && key != nil && target != nil && target.Deployment != nil {
 		el, elErr := s.responseCache.EvaluateEligibility(reqHeaders, effPolicy, cache.KeyInput{
@@ -294,15 +344,52 @@ func (s *Server) executeChatCompletionHop(
 			EnvID:             key.EnvID,
 			PolicyRevision:    cache.ComputePolicyRevision(effPolicy),
 			ModelDeploymentID: target.Deployment.ID,
-			RequestBody:       rawBody,
+			Model:             modelSlug,
+			ResidencyZone:     target.Deployment.DataRegion,
+			// ZDR OR semantics (item 9): authoritative connection
+			// attestation OR client X-Tanpopo-ZDR attestation.
+			ZDR:         (cand != nil && cand.ZDRVerified) || cache.HasZDRAttestation(reqHeaders),
+			RequestBody: rawBody,
 		})
 		if elErr == nil {
 			cacheEligibility = el
 			if el.Eligible {
-				if cachedBody, hitErr := s.responseCache.Lookup(hopCtx, key.OrgID, key.ProjectID, key.EnvID, el.CacheKeySHA256); hitErr == nil && len(cachedBody) > 0 {
+				if cachedBody, tier, hitErr := s.responseCache.LookupWithTier(hopCtx, key.OrgID, key.ProjectID, key.EnvID, el.CacheKeySHA256); hitErr == nil && len(cachedBody) > 0 {
+					s.responseCache.RecordAvoidedCostMicros(budgetSess.currentHoldMicros())
 					budgetSess.releaseIfUnsettled()
-					w.Header().Set("X-Tanpopo-Cache", "HIT")
-					writeSettledJSONResponse(w, hopCtx, meta.RequestID, nil, cachedBody, idemClaim)
+					w.Header().Set("X-Tanpopo-Cache", tier)
+					writeSettledJSONResponse(w, hopCtx, meta.RequestID, nil, rehydrateGuardrailBytes(hopCtx, cachedBody), idemClaim)
+					return failover.AttemptResult{
+						Succeeded:  true,
+						Outcome:    breaker.OutcomeSuccess,
+						HTTPStatus: http.StatusOK,
+					}
+				}
+			}
+		}
+	}
+
+	// TP-IMP-0073 (FEAT-045): tenant-isolated semantic cache lookup
+	// after exact miss, before upstream egress. Fail-open: any
+	// plugin/partition fault is a MISS, never a request error. The
+	// persisted namespace mode is authoritative; the route policy is
+	// the per-route opt-in gate.
+	var semHop *semanticHopContext
+	// Bypass parity (ruling item 5, CR Required 2): X-Tanpopo-No-Cache,
+	// Cache-Control no-store/no-cache, and stateful requests perform
+	// no semantic read and no semantic write (semHop stays nil).
+	semanticBypassed := cache.HasTanpopoNoCache(reqHeaders) || cache.HasNoStoreCacheControl(reqHeaders) || cache.IsStatefulRequestBody(rawBody) ||
+		(cand != nil && cand.ZDRVerified) || cache.HasZDRAttestation(reqHeaders)
+	if !semanticBypassed && !reqEnvelope.Stream && s.responseCache != nil && key != nil && target != nil && target.Deployment != nil && cand != nil && cand.SemanticCache != nil {
+		if semMode := strings.ToUpper(strings.TrimSpace(cand.SemanticCache.Mode)); semMode == "LIVE_SERVE" || semMode == "SHADOW_LOG_ONLY" {
+			if part, prompt, aclFP, ok := semanticPartitionForHop(key, target, modelSlug, effPolicy, rawBody, reqEnvelope); ok {
+				semCache := cache.SharedSemanticCacheFor(s.responseCache)
+				semHop = &semanticHopContext{sc: semCache, partition: part, prompt: prompt, aclFP: aclFP, hasTools: len(reqEnvelope.Tools) > 0}
+				if semRes, semErr := semCache.LookupSemantic(hopCtx, part, prompt, aclFP, len(reqEnvelope.Tools) > 0, cache.SemanticMode(semMode)); semErr == nil && semRes.Outcome == "HIT_SEMANTIC" && len(semRes.Body) > 0 {
+					s.responseCache.RecordAvoidedCostMicros(budgetSess.currentHoldMicros())
+					budgetSess.releaseIfUnsettled()
+					w.Header().Set("X-Tanpopo-Cache", "HIT_SEMANTIC")
+					writeSettledJSONResponse(w, hopCtx, meta.RequestID, nil, rehydrateGuardrailBytes(hopCtx, semRes.Body), idemClaim)
 					return failover.AttemptResult{
 						Succeeded:  true,
 						Outcome:    breaker.OutcomeSuccess,
@@ -322,10 +409,22 @@ func (s *Server) executeChatCompletionHop(
 	}
 	defer cachedRT.release()
 
+	effectiveBody := rawBody
+	rehydrated, changed, conflictVendor := s.rehydrateReasoningSignatures(key, target, rawBody)
+	if conflictVendor != "" {
+		// H-1: bridged signatures bound to another vendor (or unclassified)
+		// must fail closed before any bridged bytes reach egress.
+		return crossVendorSignatureAttempt(w, meta.RequestID)
+	}
+	if changed {
+		effectiveBody = rehydrated
+		defer clear(rehydrated)
+	}
+
 	offloadRes, offloadErr := blob.OffloadEndpointMultimodalRequest(
 		hopCtx,
 		meta.RequestID,
-		rawBody,
+		effectiveBody,
 		target.Deployment.UpstreamModelName,
 		reqEnvelope.Stream,
 		s.maxReqBodyBytes,
@@ -345,26 +444,93 @@ func (s *Server) executeChatCompletionHop(
 	}
 	defer offloadRes.Scrub()
 
+	transformBody := offloadRes.NormalizedJSON
+
+	// TP-IMP-0073 (FEAT-046): upstream prompt-cache canonicalization +
+	// breakpoint injection for this route's policy, before stream
+	// usage injection and modality adaptation. Fail-open on optimizer
+	// errors: the unmodified body proceeds (injection is an
+	// optimization, never a correctness gate); an invalid stored
+	// policy is skipped the same way (snapshot parse already rejects
+	// invalid values fail-closed).
+	if cand != nil && cand.UpstreamPromptCache != nil {
+		if pol, perr := cache.ValidatePromptCachePolicy(cand.UpstreamPromptCache.Policy); perr == nil && pol.Enabled() {
+			if optRes, oerr := cache.InjectPromptCacheBreakpoints(transformBody, pol, promptCacheCachingTarget(cand, target)); oerr == nil && (optRes.Injected > 0 || optRes.Canonicalized) {
+				transformBody = optRes.Body
+				defer clear(optRes.Body)
+			}
+		}
+	}
+
+	if reqEnvelope.Stream {
+		// BR-001-02: host normalization unconditionally requests upstream usage
+		// counters; downstream elision is governed by CallerRequestedUsage.
+		// Injection failure fails the request closed instead of silently
+		// dispatching without upstream usage counters.
+		injected, injErr := injectStreamOptionsIncludeUsage(offloadRes.NormalizedJSON)
+		if injErr != nil {
+			return failover.AttemptResult{
+				Succeeded:  false,
+				Retryable:  false,
+				Outcome:    breaker.OutcomeCallerError,
+				HTTPStatus: http.StatusBadRequest,
+				FlushFinal: func() {
+					writeCanonicalError(w, meta.RequestID, http.StatusBadRequest, "invalid_request_error", "invalid_request_error", "Streaming request normalization failed.", false)
+				},
+			}
+		}
+		transformBody = injected
+		defer clear(injected)
+	}
+
+	// Upward adaptation (TP-IMP-0067, AC-003-01): deployments flagged
+	// requires_responses_for_reasoning_tools receive a Responses-shaped
+	// egress body (store:false) and responses-modality transform, with
+	// host-side translation back to chat shapes.
+	modality := "chat"
+	upward := chatRequestNeedsUpwardAdaptation(reqEnvelope, target)
+	if upward {
+		built, berr := buildUpwardResponsesBody(transformBody, target.Deployment.UpstreamModelName)
+		if berr != nil {
+			return failover.AttemptResult{
+				Succeeded:  false,
+				Retryable:  false,
+				Outcome:    breaker.OutcomeCallerError,
+				HTTPStatus: http.StatusBadRequest,
+				FlushFinal: func() {
+					writeCanonicalError(w, meta.RequestID, http.StatusBadRequest, "invalid_request_error", "invalid_request_error", "Upward Responses adaptation failed.", false)
+				},
+			}
+		}
+		transformBody = built
+		defer clear(built)
+		modality = "responses"
+	}
+
 	_, egressReq, constraint, err := s.transformAndBuildEgress(
 		hopCtx,
 		meta,
 		key,
 		target,
 		cachedRT,
-		offloadRes.NormalizedJSON,
+		transformBody,
 		offloadRes.BlobRefs,
 		offloadRes.HostBlobs,
-		"chat",
+		modality,
 	)
 	if err != nil {
 		return s.classifyPreparedAttemptError(w, clientCtx, hopCtx, meta.RequestID, err)
 	}
 	defer clear(egressReq.BodyBytes)
 
-	if reqEnvelope.Stream {
-		return s.executeStreamingChatCompletionAttempt(w, clientCtx, hopCtx, meta.RequestID, cachedRT.rt, egressReq, constraint, target, modelSlug, !reqEnvelope.CallerRequestedUsage, admLease, budgetSess)
+	attemptRT := cachedRT.rt
+	if upward {
+		attemptRT = newUpwardChatRuntime(cachedRT.rt, meta.RequestID)
 	}
-	return s.executeSyncChatCompletionAttempt(w, clientCtx, hopCtx, meta.RequestID, cachedRT.rt, egressReq, constraint, key, target, modelSlug, idemClaim, admLease, budgetSess, cacheEligibility)
+	if reqEnvelope.Stream {
+		return s.executeStreamingChatCompletionAttempt(w, clientCtx, hopCtx, meta.RequestID, attemptRT, egressReq, constraint, key, target, modelSlug, !reqEnvelope.CallerRequestedUsage, idemClaim, admLease, budgetSess)
+	}
+	return s.executeSyncChatCompletionAttempt(w, clientCtx, hopCtx, meta.RequestID, attemptRT, egressReq, constraint, key, target, modelSlug, idemClaim, admLease, budgetSess, cacheEligibility, semHop)
 }
 
 func (s *Server) executeSyncChatCompletionAttempt(
@@ -382,10 +548,20 @@ func (s *Server) executeSyncChatCompletionAttempt(
 	admLease *admissionLease,
 	budgetSess *requestBudgetSession,
 	cacheEligibility cache.EligibilityResult,
+	semHop *semanticHopContext,
 ) failover.AttemptResult {
 	upResp, err := s.executeBrokerSync(ctx, egressReq, constraint, target, requestedModel)
 	if err != nil {
+		if idemClaim != nil && isIndeterminateDispatchError(err) {
+			idemClaim.MarkDispatched()
+		}
 		return s.classifyBrokerAttemptError(w, clientCtx, ctx, reqID, err, true)
+	}
+	if idemClaim != nil && (upResp.StatusCode >= 500 || (upResp.StatusCode >= 200 && upResp.StatusCode < 300)) {
+		// Post-egress outcome (M-2): any later transform/settle failure must
+		// retain the claim as indeterminate instead of releasing it for a
+		// double-spending retry. Clean 4xx responses release normally.
+		idemClaim.MarkDispatched()
 	}
 
 	if upResp.StatusCode < 200 || upResp.StatusCode >= 300 {
@@ -417,6 +593,9 @@ func (s *Server) executeSyncChatCompletionAttempt(
 		}
 	}
 
+	s.captureReasoningSignaturesFromJSON(key, target, finalBody)
+	defer clear(finalBody)
+
 	headerUsage, serr := budgetSess.settleSync(ctx, target, requestedModel, normResp.Usage, finalBody)
 	if serr != nil {
 		budgetSess.releaseIfUnsettled()
@@ -444,19 +623,164 @@ func (s *Server) executeSyncChatCompletionAttempt(
 		})
 	}
 	if s.responseCache != nil {
+		stored := false
 		if cacheEligibility.Eligible && key != nil && target != nil && target.Deployment != nil && cache.IsCacheableResponse(http.StatusOK, finalBody, cacheEligibility.MaxEntryBytes) {
-			_ = s.responseCache.Store(ctx, key.OrgID, key.ProjectID, key.EnvID, target.Deployment.ID, cacheEligibility.CacheKeySHA256, finalBody, cacheEligibility.TTLSeconds)
+			// Persist the true residency partition (SA L3); the int
+			// policy_version column has no authoritative int source in
+			// EffectivePolicy (the key binds the revision string), so
+			// it keeps the column default 1.
+			_ = s.responseCache.StoreWithMeta(ctx, key.OrgID, key.ProjectID, key.EnvID, target.Deployment.ID, cacheEligibility.CacheKeySHA256, finalBody, cacheEligibility.TTLSeconds, cache.StoreMeta{ResidencyZone: target.Deployment.DataRegion})
+			stored = true
+		}
+		// TP-IMP-0073 (FEAT-045): index the upstream response into the
+		// tenant semantic partition on a clean 200 (best-effort like
+		// the exact store; a store fault never fails the response).
+		maxSemanticBytes := cacheEligibility.MaxEntryBytes
+		if maxSemanticBytes <= 0 {
+			maxSemanticBytes = 1 << 20
+		}
+		// Storing is allowed under LIVE_SERVE and SHADOW_LOG_ONLY
+		// namespaces alike (CR Required 1: shadow must be able to
+		// populate entries to observe would-hits); SERVING stays
+		// gated by the route∧namespace LIVE conjunction at lookup
+		// (SA H3). Negated/tool-bearing stores are refused inside
+		// StoreSemantic (SA H2/M2).
+		if semHop != nil && semHop.sc != nil && !semHop.hasTools && cache.IsCacheableResponse(http.StatusOK, finalBody, maxSemanticBytes) {
+			if ns, found, nErr := semHop.sc.GetNamespace(ctx, semHop.partition.OrgID, semHop.partition.ProjectID, semHop.partition.EnvID); nErr == nil && found && ns.Mode != cache.SemanticOff {
+				if _, sErr := semHop.sc.StoreSemantic(ctx, ns, semHop.partition, semHop.prompt, semHop.aclFP, semHop.hasTools, finalBody); sErr == nil {
+					stored = true
+				}
+			}
+		}
+		if stored {
 			w.Header().Set("X-Tanpopo-Cache", "MISS")
 		} else {
 			w.Header().Set("X-Tanpopo-Cache", "BYPASS")
 		}
 	}
-	writeSettledJSONResponse(w, ctx, reqID, headerUsage, finalBody, idemClaim)
+	// QA R1 (TP-IMP-0077): rehydrate tokenized placeholders on the
+	// client-visible sync body, exactly like the cache-hit sites
+	// above and responses.go. Cache/idempotency stores above keep
+	// the raw upstream body; only the egress write is rehydrated.
+	writeSettledJSONResponse(w, ctx, reqID, headerUsage, rehydrateGuardrailBytes(ctx, finalBody), idemClaim)
 	return failover.AttemptResult{
 		Succeeded:  true,
 		Outcome:    breaker.OutcomeSuccess,
 		HTTPStatus: http.StatusOK,
 	}
+}
+
+// currentHoldMicros returns the budget session's current hold
+// estimate (micro-USD) for avoided-cost analytics on cache hits
+// (BR-044-03): the spend that would have been settled upstream.
+func (b *requestBudgetSession) currentHoldMicros() int64 {
+	if b == nil {
+		return 0
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.currentHold
+}
+
+// semanticHopContext carries the precomputed semantic-cache lookup
+// dimensions from hop evaluation to the sync attempt store
+// (TP-IMP-0073/FEAT-045). Nil means semantic caching is not in play
+// for this hop.
+type semanticHopContext struct {
+	sc        *cache.SemanticCache
+	partition cache.SemanticPartition
+	prompt    string
+	aclFP     string
+	hasTools  bool
+}
+
+// semanticPartitionForHop derives the strict semantic partition plus
+// the last-user prompt text and ACL fingerprint for one hop. ok=false
+// when no usable prompt exists (semantic caching skipped fail-open).
+func semanticPartitionForHop(key *snapshot.VirtualKeyView, target *snapshot.ResolvedTarget, modelSlug string, effPolicy policyengine.EffectivePolicy, rawBody []byte, reqEnvelope *chatCompletionIngressRequest) (cache.SemanticPartition, string, string, bool) {
+	prompt := semanticLastUserText(reqEnvelope)
+	if strings.TrimSpace(prompt) == "" {
+		return cache.SemanticPartition{}, "", "", false
+	}
+	toolsSHA, schemaSHA, err := cache.PartitionDigests(rawBody)
+	if err != nil {
+		return cache.SemanticPartition{}, "", "", false
+	}
+	residency := ""
+	if target != nil && target.Deployment != nil {
+		residency = target.Deployment.DataRegion
+	}
+	part := cache.SemanticPartition{
+		OrgID:         key.OrgID,
+		ProjectID:     key.ProjectID,
+		EnvID:         key.EnvID,
+		Model:         modelSlug,
+		ToolsSHA256:   toolsSHA,
+		SchemaSHA256:  schemaSHA,
+		ResidencyZone: residency,
+		PolicyVersion: cache.ComputePolicyRevision(effPolicy),
+	}
+	return part, prompt, cache.ACLFingerprintSHA256("virtual_key:" + key.ID), true
+}
+
+// semanticLastUserText extracts the last user message text (string
+// content or text parts) for semantic embedding. Host-side only: the
+// prompt never leaves this process in plaintext form beyond the
+// request dispatch itself.
+func semanticLastUserText(reqEnvelope *chatCompletionIngressRequest) string {
+	if reqEnvelope == nil {
+		return ""
+	}
+	for i := len(reqEnvelope.Messages) - 1; i >= 0; i-- {
+		msg, ok := reqEnvelope.Messages[i].(map[string]any)
+		if !ok {
+			continue
+		}
+		role, _ := msg["role"].(string)
+		if role != "" && role != "user" {
+			continue
+		}
+		switch content := msg["content"].(type) {
+		case string:
+			if strings.TrimSpace(content) != "" {
+				return content
+			}
+		case []any:
+			var sb strings.Builder
+			for _, part := range content {
+				pm, ok := part.(map[string]any)
+				if !ok {
+					continue
+				}
+				if t, _ := pm["type"].(string); t == "text" || t == "input_text" {
+					if txt, _ := pm["text"].(string); txt != "" {
+						sb.WriteString(txt)
+						sb.WriteString(" ")
+					}
+				}
+			}
+			if strings.TrimSpace(sb.String()) != "" {
+				return sb.String()
+			}
+		}
+	}
+	return ""
+}
+
+// promptCacheCachingTarget decides whether the selected deployment's
+// provider honors upstream prompt-cache breakpoints (FEAT-046): an
+// explicit route override wins; otherwise Anthropic/Bedrock adapters
+// (by slug/canonical name) are caching targets and all others are not
+// (AC-046-03 zero markers on non-caching targets).
+func promptCacheCachingTarget(cand *resolver.RankedTarget, target *snapshot.ResolvedTarget) bool {
+	if cand != nil && cand.UpstreamPromptCache != nil && cand.UpstreamPromptCache.CachingTarget != nil {
+		return *cand.UpstreamPromptCache.CachingTarget
+	}
+	if target == nil || target.Adapter == nil {
+		return false
+	}
+	name := strings.ToLower(target.Adapter.AdapterSlug + " " + target.Adapter.CanonicalName)
+	return strings.Contains(name, "anthropic") || strings.Contains(name, "bedrock")
 }
 
 func (s *Server) executeStreamingChatCompletionAttempt(
@@ -467,9 +791,11 @@ func (s *Server) executeStreamingChatCompletionAttempt(
 	rt port.ProviderRuntime,
 	egressReq broker.EgressRequest,
 	constraint broker.HostEgressConstraint,
+	key *snapshot.VirtualKeyView,
 	target *snapshot.ResolvedTarget,
 	requestedModel string,
 	elideUsageChunk bool,
+	idemClaim *idempotency.Claim,
 	admLease *admissionLease,
 	budgetSess *requestBudgetSession,
 ) failover.AttemptResult {
@@ -491,6 +817,9 @@ func (s *Server) executeStreamingChatCompletionAttempt(
 	// while keeping total stream duration open-ended.
 	upStream, err := s.broker.ExecuteStreamWithHostConstraint(upCtx, egressReq, constraint)
 	if err != nil {
+		if idemClaim != nil && isIndeterminateDispatchError(err) {
+			idemClaim.MarkDispatched()
+		}
 		dur := time.Since(egressStart)
 		reqTel.addUpstreamDuration(dur)
 		if s.telemetry != nil && s.telemetry.Metrics != nil {
@@ -502,6 +831,11 @@ func (s *Server) executeStreamingChatCompletionAttempt(
 	defer func() { _ = upStream.Body.Close() }()
 
 	if upStream.StatusCode < 200 || upStream.StatusCode >= 300 {
+		if idemClaim != nil && upStream.StatusCode >= 500 {
+			// QA-1/AC-006-03: post-dispatch upstream 5xx (incl. 504) before
+			// stream start retains the claim as indeterminate, never released.
+			idemClaim.MarkDispatched()
+		}
 		errBody, _ := io.ReadAll(io.LimitReader(upStream.Body, 1<<20))
 		dur := time.Since(egressStart)
 		reqTel.addUpstreamDuration(dur)
@@ -510,6 +844,12 @@ func (s *Server) executeStreamingChatCompletionAttempt(
 		}
 		endEgressStage("upstream_error", "", nil)
 		return s.makeNormalizedUpstreamAttemptError(streamCtx, w, reqID, rt, upStream.StatusCode, upStream.SanitizedHeaders, errBody)
+	}
+
+	if idemClaim != nil {
+		// Stream established (M-2): any later pre-frame drop retains the claim
+		// as indeterminate instead of releasing it for re-dispatch.
+		idemClaim.MarkDispatched()
 	}
 
 	var idleChunkTimeout time.Duration
@@ -530,6 +870,10 @@ func (s *Server) executeStreamingChatCompletionAttempt(
 		}
 	}
 
+	// TP-IMP-0077 (ruling items 1+2d): streaming egress passes the
+	// rune-safe holdback (+ rehydration when tokenizing) frame hook.
+	guardState := s.newStreamGuardState(streamCtx)
+	var firstTokenLatency time.Duration
 	pumpRes, pumpErr := sse.Pump(eCtx, sse.PumpConfig{
 		RequestID:           reqID,
 		Upstream:            upStream.Body,
@@ -541,9 +885,20 @@ func (s *Server) executeStreamingChatCompletionAttempt(
 		IdleChunkTimeout:    idleChunkTimeout,
 		RequireDoneSentinel: true,
 		ElideUsageChunk:     elideUsageChunk,
+		TransformFrame:      guardState.transform,
+		FlushFrame:          guardState.flush,
+		ClientCtx:           clientCtx,
 		OnChunkRelayed:      onChunkRelayed,
+		OnFrameEmitted: func(frame []byte) {
+			s.captureReasoningSignaturesFromJSON(key, target, frame)
+		},
 		OnStreamStarted: func() {
+			if idemClaim != nil {
+				idemClaim.MarkDispatched()
+			}
 			ttft := time.Since(egressStart)
+			firstTokenLatency = ttft
+			s.recordRoutingTTFT(target, ttft)
 			reqTel.setTTFTMs(ttft.Milliseconds())
 			if s.telemetry != nil && s.telemetry.Metrics != nil {
 				s.telemetry.Metrics.RecordUpstreamCall(adpID, requestedModel, region, upStream.StatusCode, "ttft", ttft)
@@ -574,6 +929,9 @@ func (s *Server) executeStreamingChatCompletionAttempt(
 		}
 		w.Header().Set("X-Tanpopo-Usage-Accuracy", acc)
 	}
+	if pumpRes.StreamStarted && observedUsage != nil {
+		s.recordRoutingTPOT(target, totalDur, firstTokenLatency, observedUsage.OutputTokens, clientCtx.Err() != nil)
+	}
 	if observedUsage != nil {
 		s.reconcileAdmissionUsage(admLease, observedUsage)
 		s.recordSettledUsageTelemetry(streamCtx, requestedModel, observedUsage)
@@ -589,6 +947,18 @@ func (s *Server) executeStreamingChatCompletionAttempt(
 	}
 	if pumpErr != nil {
 		if pumpRes.StreamStarted {
+			// TP-IMP-0070/FEAT-036: zero-drop drain fence — emit the
+			// abort frame exactly once, never a [DONE] after it.
+			if s.closed.Load() {
+				writeServerDrainingAbortFrame(w, reqID)
+				return failover.AttemptResult{
+					Succeeded:     false,
+					StreamStarted: true,
+					Retryable:     false,
+					Outcome:       breaker.OutcomeClientCanceled,
+					HTTPStatus:    upStream.StatusCode,
+				}
+			}
 			if ec, ok := w.(interface{ SetCanonicalErrorCode(string) }); ok {
 				ec.SetCanonicalErrorCode("mid_stream_abort")
 			}
@@ -601,6 +971,9 @@ func (s *Server) executeStreamingChatCompletionAttempt(
 			}
 		}
 		return s.classifyPreStreamPumpAttemptError(w, clientCtx, streamCtx, reqID, pumpErr)
+	}
+	if idemClaim != nil {
+		idemClaim.CompleteStream(context.Background())
 	}
 	return failover.AttemptResult{
 		Succeeded:     true,
@@ -734,6 +1107,16 @@ type preparedRequestErr struct {
 func (e *preparedRequestErr) Error() string { return e.message }
 func (e *preparedRequestErr) Unwrap() error { return e.cause }
 
+type wstIdentityContextKey struct{}
+
+func wstIdentityFromContext(ctx context.Context) *wif.WSTIdentity {
+	if ctx == nil {
+		return nil
+	}
+	id, _ := ctx.Value(wstIdentityContextKey{}).(*wif.WSTIdentity)
+	return id
+}
+
 func (s *Server) authenticateProviderRequest(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -751,7 +1134,10 @@ func (s *Server) authenticateProviderRequest(
 		writeCanonicalError(w, reqID, http.StatusUnauthorized, "invalid_virtual_key", "authentication_error", "Missing or malformed Bearer Virtual Key.", false)
 		return nil, nil, snapshot.KeyMatchResult{}, 0, false
 	}
-	if !strings.HasPrefix(rawKey, "vk_tp_") {
+	// TP-IMP-0060: wst_tp_* workload tokens authenticate through the same
+	// snapshot VK path via their ephemeral virtual_keys backing rows
+	// (hash-resolved); plane/model/route ceilings come from the live row.
+	if !strings.HasPrefix(rawKey, "vk_tp_") && !strings.HasPrefix(rawKey, "wst_tp_") {
 		writeCanonicalError(w, reqID, http.StatusUnauthorized, "invalid_credential_plane", "authentication_error", "Presented credential is not a Data Plane Virtual Key.", false)
 		return nil, nil, snapshot.KeyMatchResult{}, 0, false
 	}
@@ -765,6 +1151,29 @@ func (s *Server) authenticateProviderRequest(
 		cancelRaw()
 		s.writeSnapshotAuthError(w, reqID, authErr)
 		return nil, nil, snapshot.KeyMatchResult{}, 0, false
+	}
+	// TP-IMP-0060 review remediation: wst_tp_* tokens are live-verified
+	// against their trust policy at admission (signature, expiry, policy
+	// still enabled) so suspension severs them immediately instead of at
+	// snapshot refresh. The verified identity rides the stream context
+	// for live plane/model narrowing in pre-admission policy evaluation.
+	if strings.HasPrefix(rawKey, "wst_tp_") && s.wstVerifier == nil {
+		// Enforcement must never downgrade silently: a workload token
+		// presented to a data plane without a live verifier is denied.
+		s.snapshots.Streams().Unregister(match.Key.ID, handleID)
+		cancelRaw()
+		writeCanonicalError(w, reqID, http.StatusUnauthorized, "invalid_virtual_key", "authentication_error", "Workload token verification is unavailable on this data plane.", false)
+		return nil, nil, snapshot.KeyMatchResult{}, 0, false
+	}
+	if strings.HasPrefix(rawKey, "wst_tp_") && s.wstVerifier != nil {
+		id, verr := s.wstVerifier(streamCtx, rawKey)
+		if verr != nil {
+			s.snapshots.Streams().Unregister(match.Key.ID, handleID)
+			cancelRaw()
+			writeCanonicalError(w, reqID, http.StatusUnauthorized, "invalid_virtual_key", "authentication_error", "Workload token is revoked, expired, or its trust policy is disabled.", false)
+			return nil, nil, snapshot.KeyMatchResult{}, 0, false
+		}
+		streamCtx = context.WithValue(streamCtx, wstIdentityContextKey{}, id)
 	}
 
 	var ksHandleID uint64
@@ -808,6 +1217,12 @@ func (s *Server) authenticateProviderRequest(
 		writeCanonicalError(w, reqID, http.StatusForbidden, "scope_or_plane_denied", "permission_error", "Virtual Key is not authorized for the PROVIDER plane.", false)
 		return nil, nil, snapshot.KeyMatchResult{}, 0, false
 	}
+	if !match.Key.CIDRAllows(snapshot.ClientIPFromRequest(r.RemoteAddr)) {
+		s.snapshots.Streams().Unregister(match.Key.ID, handleID)
+		cancelStream()
+		writeCanonicalError(w, reqID, http.StatusForbidden, "key_cidr_denied", "permission_error", "Virtual Key CIDR allowlist denies this source.", false)
+		return nil, nil, snapshot.KeyMatchResult{}, 0, false
+	}
 	if !routeAllowlistPermits(match.Key.AllowedRoutes, routePath) {
 		s.snapshots.Streams().Unregister(match.Key.ID, handleID)
 		cancelStream()
@@ -843,6 +1258,24 @@ func (s *Server) readBoundedBody(w http.ResponseWriter, r *http.Request, reqID s
 	return rawBody, true
 }
 
+// isIndeterminateDispatchError reports whether a broker dispatch error leaves
+// the upstream outcome unknowable (timeout / gateway timeout after dispatch),
+// so the idempotency claim must be retained as INDETERMINATE_CONFLICT instead
+// of released for a retry that could double-spend (FEAT-006, BR-006-02).
+func isIndeterminateDispatchError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	var bErr *broker.Error
+	if errors.As(err, &bErr) && bErr.HTTPStatus >= 500 {
+		return true
+	}
+	return false
+}
+
 func (s *Server) beginIdempotency(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -865,7 +1298,7 @@ func (s *Server) beginIdempotency(
 		return nil, true
 	}
 
-	digest := idempotency.ComputePayloadSHA256(r.Method, routePath, rawBody)
+	digest := idempotency.ComputePayloadSHA256WithQuery(r.Method, routePath, idempotency.CanonicalQuery(r.URL.Query()), rawBody)
 	scope := idempotency.ScopeKey{
 		OrgID:          key.OrgID,
 		ProjectID:      key.ProjectID,
@@ -887,15 +1320,19 @@ func (s *Server) beginIdempotency(
 			}
 		}
 		w.Header().Set("X-Tanpopo-Request-Id", reqID)
+		w.Header().Set("X-Tanpopo-Idempotent-Replay", "true")
 		w.Header().Set("Idempotent-Replayed", "true")
 		w.WriteHeader(res.Replay.StatusCode)
 		_, _ = w.Write(res.Replay.Body)
 		return nil, true
 	case idempotency.OutcomeInFlight:
-		writeCanonicalError(w, reqID, http.StatusConflict, "request_in_progress", "conflict_error", "A request with this Idempotency-Key is currently in progress.", true)
+		writeCanonicalError(w, reqID, http.StatusConflict, "idempotency_in_flight", "conflict_error", "A request with this Idempotency-Key is currently in progress.", true)
+		return nil, true
+	case idempotency.OutcomeIndeterminate:
+		writeCanonicalError(w, reqID, http.StatusConflict, "idempotency_indeterminate_conflict", "conflict_error", "A prior request with this Idempotency-Key ended with an indeterminate outcome; retrying is blocked to prevent duplicate dispatch.", false)
 		return nil, true
 	case idempotency.OutcomeMismatch:
-		writeCanonicalError(w, reqID, http.StatusUnprocessableEntity, "idempotency_key_reused_mismatch", "invalid_request_error", "Idempotency-Key was reused with a modified request payload.", false)
+		writeCanonicalError(w, reqID, http.StatusUnprocessableEntity, "payload_mismatch", "invalid_request_error", "Idempotency-Key was reused with a modified request payload.", false)
 		return nil, true
 	default:
 		writeCanonicalError(w, reqID, http.StatusInternalServerError, "internal_error", "api_error", "Unexpected idempotency state.", true)
@@ -929,7 +1366,10 @@ func writeSettledJSONResponse(
 		cerr := idemClaim.Complete(completeCtx, http.StatusOK, replayHdrs, finalBody)
 		cancelComplete()
 		if cerr != nil {
-			idemClaim.Abort(context.Background())
+			// M-2: never release a dispatched claim on completion-store failure;
+			// retain it as indeterminate so a retry cannot double-spend. The
+			// settled response is still delivered to this caller below.
+			idemClaim.MarkIndeterminate(context.Background())
 		}
 	}
 	w.Header().Set("Content-Type", replayHdrs["Content-Type"])
@@ -1070,6 +1510,14 @@ func (s *Server) transformAndBuildEgress(
 	}
 	safeHeaders["X-Tanpopo-Request-Id"] = meta.RequestID
 	safeHeaders["Traceparent"] = meta.Traceparent
+	// DOM-04 Part 1 (TP-IMP-0068): carry the resolver's opaque project-salted
+	// affinity digest upstream when the adapter did not already declare the
+	// broker prefix-hash placeholder (broker replacement then wins).
+	if ak := affinityKeyFromContext(streamCtx); ak != "" {
+		if _, present := safeHeaders[broker.PrefixAffinityHeader]; !present {
+			safeHeaders[broker.PrefixAffinityHeader] = ak
+		}
+	}
 
 	firstByteTimeout := s.firstByteTimeout
 	if target.Deployment.FirstByteTimeoutMs > 0 {

@@ -1,30 +1,39 @@
 import {useCallback, useEffect, useMemo, useRef, useState, type FormEvent} from 'react';
 import {KeyRound, Plus, Trash2} from 'lucide-react';
 import {
+  connectionLifecycle,
   createConnection,
   createSecret,
   deleteConnection,
+  deletePTUCommitment,
   deleteSecret,
   getProviderAdapter,
   listAllDeployments,
   listAllRoutes,
   listConnections,
   listProviderAdapters,
+  listProviderTemplates,
   listSecretMetadata,
+  onboardConnection,
+  previewConnectionProbe,
+  rotateSecret,
   testConnection,
   updateConnection,
+  upsertPTUCommitment,
 } from '../../api/catalogClient';
 import {startConnectionOAuth} from '../../api/managementClient';
 import type {components} from '../../api/generated';
 import {useI18n} from '../../i18n/I18nProvider';
 import {useRouter} from '../../router/RouterContext';
-import {DataTable} from '../../ui/DataTable';
-import {ConfirmDialog, Drawer, Modal} from '../../ui/Overlays';
+import {DataTable} from '../../ui/primitives/DataTable';
+import {StatusLabel, Stepper} from '../../ui/primitives/canonical';
+import {ConfirmDialog, Drawer, Modal} from '../../ui/primitives/Overlays';
 import {
   Banner,
   Button,
   CheckboxField,
   KeyValueList,
+  MetricStrip,
   RowActionsMenu,
   SectionHeader,
   SelectField,
@@ -33,12 +42,17 @@ import {
   TextField,
   formatOperationalState,
   stateTone,
+  type StatusTone,
 } from '../../ui/primitives';
 
 type Role = components['schemas']['RbacRole'];
 type Connection = components['schemas']['ProviderConnection'];
 type SecretMetadata = components['schemas']['SecretMetadata'];
 type Adapter = components['schemas']['ProviderAdapterSummary'];
+type ProviderTemplate = components['schemas']['ProviderTemplate'];
+type SecretConsumer = components['schemas']['SecretConsumer'];
+type PTUCommitment = components['schemas']['PTUCommitment'];
+type DeploymentRow = components['schemas']['ModelDeployment'];
 
 const manageRoles: Role[] = ['OPERATOR', 'ORG_OWNER', 'TEAM_ADMIN'];
 
@@ -46,7 +60,7 @@ export function ProvidersPage({pathname, projectId, roles}: {pathname: string; p
   const {navigate, search} = useRouter();
   const {t, formatNumber} = useI18n();
   const initialTab = pathname.startsWith('/providers/adapters') || pathname.startsWith('/catalog/providers') ? 'adapters' : 'connections';
-  const [tab, setTab] = useState<'connections' | 'secrets' | 'adapters'>(initialTab);
+  const [tab, setTab] = useState<'connections' | 'secrets' | 'adapters' | 'capacity'>(initialTab);
 
   useEffect(() => {
     if (pathname.startsWith('/providers/adapters') || pathname.startsWith('/catalog/providers')) setTab('adapters');
@@ -114,6 +128,9 @@ export function ProvidersPage({pathname, projectId, roles}: {pathname: string; p
       const nextId = targetAdapterId ?? adapterIdRef.current;
       const chosen = adapters.find(item => item.id === nextId);
       setCreateFormError('');
+      setTemplateSlug('');
+      setPreviewNormalized('');
+      setNewCredentialValue('');
       setTouchedCreateFields({});
       touchedCreateRef.current = {};
       setBindings({});
@@ -128,6 +145,13 @@ export function ProvidersPage({pathname, projectId, roles}: {pathname: string; p
   );
 
   const [editing, setEditing] = useState<Connection | null>(null);
+  const [probeView, setProbeView] = useState<{
+    name: string;
+    step: number;
+    valid: boolean;
+    failureCode?: string | null;
+    message?: string | null;
+  } | null>(null);
   const [editFormError, setEditFormError] = useState('');
   const [draftName, setDraftName] = useState('');
   const [draftEndpoint, setDraftEndpoint] = useState('');
@@ -149,6 +173,31 @@ export function ProvidersPage({pathname, projectId, roles}: {pathname: string; p
   const [secretKind, setSecretKind] = useState<components['schemas']['SecretCreateRequest']['secret_kind']>('API_KEY');
   const [secretValue, setSecretValue] = useState('');
   const [deleteSecretTarget, setDeleteSecretTarget] = useState<SecretMetadata | null>(null);
+
+  // TP-IMP-0062: templates, lifecycle, rotation, PTU capacity.
+  const [templates, setTemplates] = useState<ProviderTemplate[]>([]);
+  const [templateSlug, setTemplateSlug] = useState('');
+  const [previewNormalized, setPreviewNormalized] = useState('');
+  const [newCredentialValue, setNewCredentialValue] = useState('');
+  const [lifecycleTarget, setLifecycleTarget] = useState<{connection: Connection; action: 'drain' | 'disable' | 'enable' | 'retire'} | null>(null);
+  const [lifecycleConflict, setLifecycleConflict] = useState<{name: string; ids: string[]} | null>(null);
+  const [rotateTarget, setRotateTarget] = useState<SecretMetadata | null>(null);
+  const [rotateValue, setRotateValue] = useState('');
+  const [rotateVerify, setRotateVerify] = useState(false);
+  const [rotateConsumers, setRotateConsumers] = useState<SecretConsumer[]>([]);
+  const [rotateError, setRotateError] = useState('');
+  const [ptuDeployments, setPtuDeployments] = useState<DeploymentRow[]>([]);
+  const [ptuDeploymentId, setPtuDeploymentId] = useState('');
+  const [ptuDeploymentVersion, setPtuDeploymentVersion] = useState(0);
+  const [ptuCurrent, setPtuCurrent] = useState<PTUCommitment | null>(null);
+  const [ptuTpm, setPtuTpm] = useState('');
+  const [ptuRpm, setPtuRpm] = useState('');
+  const [ptuMicros, setPtuMicros] = useState('');
+  const [ptuRem, setPtuRem] = useState('');
+  const [ptuSoft, setPtuSoft] = useState('90');
+  const [ptuHeadroom, setPtuHeadroom] = useState('10');
+  const [ptuDisallow, setPtuDisallow] = useState(false);
+  const [ptuDeleteOpen, setPtuDeleteOpen] = useState(false);
   const reloadSeqRef = useRef(0);
 
   const canManage = roles.some(role => manageRoles.includes(role));
@@ -161,12 +210,13 @@ export function ProvidersPage({pathname, projectId, roles}: {pathname: string; p
     setLoading(true);
     setError('');
     try {
-      const [connRes, secretRes, adapterRes] = await Promise.allSettled([
+      const [connRes, secretRes, adapterRes, templateRes] = await Promise.allSettled([
         canReadConnections ? listConnections() : Promise.resolve([] as Connection[]),
         canReadSecrets && (hasOrgWideSecretRead || Boolean(projectId))
           ? listSecretMetadata(projectId || undefined)
           : Promise.resolve([] as SecretMetadata[]),
         canReadConnections ? listProviderAdapters() : Promise.resolve([] as Adapter[]),
+        canReadConnections ? listProviderTemplates() : Promise.resolve([] as ProviderTemplate[]),
       ]);
       if (reloadSeqRef.current !== seq) return;
       const connRows = connRes.status === 'fulfilled' ? connRes.value : [];
@@ -181,6 +231,7 @@ export function ProvidersPage({pathname, projectId, roles}: {pathname: string; p
       setConnections(connRows);
       setSecrets(secretRows);
       setAdapters(adapterRows);
+      if (templateRes.status === 'fulfilled') setTemplates(templateRes.value);
       const enabledAdapters = adapterRows.filter(item => item.installation_state === 'ENABLED_ACTIVE');
       const currentId = adapterIdRef.current;
       const nextId = enabledAdapters.some(item => item.id === currentId) ? currentId : enabledAdapters[0]?.id ?? '';
@@ -240,17 +291,42 @@ export function ProvidersPage({pathname, projectId, roles}: {pathname: string; p
     }
     setBusy(true);
     try {
-      await createConnection({
-        name: connName.trim(),
-        project_id: projectId || undefined,
-        adapter_id: adapterId,
-        billing_mode: billingMode,
-        endpoint_url: endpoint.trim(),
-        data_region: region,
-        allow_private_ip: allowPrivateIp,
-        ...(allowPrivateIp ? {allowed_cidrs: allowedCidrs} : {}),
-        ...selectedBindings(bindings),
-      });
+      if (templateSlug && newCredentialValue) {
+        // Template onboarding is atomic: seal + create + blind probe, or
+        // 422 with zero orphan rows (FEAT-011 / AC-011-03).
+        await onboardConnection({
+          name: connName.trim(),
+          template_slug: templateSlug,
+          project_id: projectId || undefined,
+          adapter_id: adapterId ?? '',
+          billing_mode: billingMode,
+          endpoint_url: endpoint.trim(),
+          data_region: region,
+          allow_private_ip: allowPrivateIp,
+          ...(allowPrivateIp ? {allowed_cidrs: allowedCidrs} : {}),
+          auth_mode: selectedTemplate?.auth_mode as components['schemas']['ProviderConnectionCreateRequest']['auth_mode'],
+          secret_value: newCredentialValue,
+          preview_only: false,
+        });
+        setNewCredentialValue('');
+      } else {
+        await createConnection({
+          name: connName.trim(),
+          // Carry the template slug on the non-atomic path too, so
+          // server-side canonicalization and private-IP consent
+          // semantics apply exactly as on the onboard path.
+          ...(templateSlug ? {template_slug: templateSlug} : {}),
+          project_id: projectId || undefined,
+          adapter_id: adapterId,
+          billing_mode: billingMode,
+          endpoint_url: endpoint.trim(),
+          data_region: region,
+          allow_private_ip: allowPrivateIp,
+          ...(allowPrivateIp ? {allowed_cidrs: allowedCidrs} : {}),
+          preview_only: false,
+          ...selectedBindings(bindings),
+        });
+      }
       setCreateOpen(false);
       setConnName('');
       setEndpoint('');
@@ -261,7 +337,7 @@ export function ProvidersPage({pathname, projectId, roles}: {pathname: string; p
       await reload();
       setNotice(t('providers.connectionCreated'));
     } catch (cause) {
-      setCreateFormError(errText(cause, t));
+      setCreateFormError(codeAwareErrText(cause, t));
     } finally {
       setBusy(false);
     }
@@ -271,12 +347,21 @@ export function ProvidersPage({pathname, projectId, roles}: {pathname: string; p
     setBusy(true);
     setError('');
     setNotice('');
+    setProbeView({name: connection.name, step: 0, valid: false, failureCode: null, message: null});
     try {
-      const result = await testConnection(connection.id);
+      const phase1 = await testConnection(connection.id, 'reachability');
+      if (!phase1.valid) {
+        setProbeView({name: connection.name, step: 0, valid: false, failureCode: phase1.failure_code ?? null, message: phase1.sanitized_message ?? null});
+        await reload();
+        return;
+      }
+      setProbeView({name: connection.name, step: 1, valid: false, failureCode: null, message: null});
+      const result = await testConnection(connection.id, 'complete');
       if (result.valid) {
+        setProbeView({name: connection.name, step: 2, valid: true, failureCode: null, message: null});
         setNotice(t('providers.probeSucceeded', {name: connection.name, ms: formatNumber(result.latency_ms)}));
       } else {
-        setError(`${connection.name}: ${result.sanitized_message ?? result.failure_code ?? t('providers.probeFailed')}`);
+        setProbeView({name: connection.name, step: 1, valid: false, failureCode: result.failure_code ?? null, message: result.sanitized_message ?? null});
       }
       await reload();
     } catch (cause) {
@@ -310,6 +395,193 @@ export function ProvidersPage({pathname, projectId, roles}: {pathname: string; p
       } else {
         setEditFormError(errText(cause, t));
       }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const selectedTemplate = templates.find(item => item.slug === templateSlug);
+
+  function applyTemplate(slug: string) {
+    setTemplateSlug(slug);
+    setPreviewNormalized('');
+    const tmpl = templates.find(item => item.slug === slug);
+    if (!tmpl) return;
+    setEndpoint(tmpl.endpoint_url);
+    setBillingMode(tmpl.billing_mode as typeof billingMode);
+    setRegion(tmpl.data_region);
+    if (tmpl.requires_private_ip_consent) {
+      setAllowPrivateIp(true);
+      setTouchedCreateFields(prev => ({...prev, allowPrivateIp: true}));
+    }
+    const needle = tmpl.adapter_slug.toLowerCase();
+    // Exact adapter-slug match wins over the substring heuristic, so
+    // e.g. slug "openai" cannot match an Azure OpenAI package first.
+    const enabledAdapters = adapters.filter(item => item.installation_state === 'ENABLED_ACTIVE');
+    const match = enabledAdapters.find(item => item.slug.toLowerCase() === needle)
+      ?? enabledAdapters.find(item =>
+        (`${item.id} ${item.name} ${item.package_id}`.toLowerCase().includes(needle)),
+      );
+    if (match) {
+      setAdapterId(match.id);
+      adapterIdRef.current = match.id;
+      setBindings({});
+    }
+  }
+
+  async function handlePreviewEndpoint() {
+    setCreateFormError('');
+    setPreviewNormalized('');
+    const allowedCidrs = cidrs.split(',').map(v => v.trim()).filter(Boolean);
+    try {
+      const verdict = await previewConnectionProbe({
+        template_slug: templateSlug || undefined,
+        endpoint_url: endpoint.trim(),
+        allow_private_ip: allowPrivateIp,
+        ...(allowPrivateIp ? {allowed_cidrs: allowedCidrs} : {}),
+      });
+      if (verdict.endpoint_changed && verdict.normalized_endpoint_url) {
+        setPreviewNormalized(verdict.normalized_endpoint_url);
+      }
+    } catch (cause) {
+      setCreateFormError(errText(cause, t));
+    }
+  }
+
+  async function confirmLifecycle() {
+    if (!lifecycleTarget) return;
+    const {connection, action, } = lifecycleTarget;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    setLifecycleConflict(null);
+    try {
+      const updated = await connectionLifecycle(connection.id, `"v${connection.version}"`, {action, force_detach: false});
+      setLifecycleTarget(null);
+      await reload();
+      setNotice(t(`providers.lifecycle.${action}Done`, {name: updated.name}));
+    } catch (cause) {
+      setLifecycleTarget(null);
+      const err = cause as Error & {status?: number; code?: string; currentResource?: Record<string, unknown>};
+      if (err.status === 409 && err.code === 'resource_in_use') {
+        const deps = (err.currentResource?.dependent_route_ids as string[] | undefined) ?? [];
+        const depDepls = (err.currentResource?.dependent_deployment_ids as string[] | undefined) ?? [];
+        setLifecycleConflict({name: connection.name, ids: [...deps, ...depDepls]});
+      } else if (err.status === 410) {
+        setError(t('providers.tombstonedBanner'));
+      } else {
+        setError(errText(cause, t));
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function openRotate(secret: SecretMetadata) {
+    setRotateTarget(secret);
+    setRotateValue('');
+    setRotateVerify(false);
+    setRotateError('');
+    setRotateConsumers([]);
+  }
+
+  async function handleRotate(event: FormEvent) {
+    event.preventDefault();
+    if (!rotateTarget) return;
+    setBusy(true);
+    setRotateError('');
+    try {
+      const rotated = await rotateSecret(rotateTarget.credential_id, `"v${rotateTarget.version}"`, {
+        secret_value: rotateValue,
+        verify_bound_connections: rotateVerify,
+        clear_bound_audience: false,
+      });
+      setSecrets(current => current.map(item => item.credential_id === rotated.credential_id
+        ? {...item, version: rotated.version, trailing_fingerprint: rotated.trailing_fingerprint ?? item.trailing_fingerprint}
+        : item));
+      setRotateConsumers(rotated.consumers ?? []);
+      setRotateTarget(null);
+      setRotateValue('');
+      setNotice(`${t('providers.secretRotated', {name: rotated.name, version: rotated.version})} ${t('providers.rotateConsumers', {count: rotated.consumer_count})}.`);
+    } catch (cause) {
+      setRotateError(codeAwareErrText(cause, t));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // CR R2: callers that just fetched rows pass them explicitly — the
+  // state array still holds the previous render's value at that point,
+  // which previously loaded version 0 on first tab open.
+  function loadPTUDeployment(deploymentId: string, rows: DeploymentRow[] = ptuDeployments) {
+    setPtuDeploymentId(deploymentId);
+    setPtuCurrent(null);
+    if (!deploymentId) return;
+    const row = rows.find(item => item.id === deploymentId);
+    setPtuDeploymentVersion(row?.version ?? 0);
+    const current = row?.ptu ?? null;
+    if (!current) return;
+    setPtuCurrent(current);
+    setPtuTpm(String(current.committed_tpm));
+    setPtuRpm(String(current.committed_rpm));
+    setPtuMicros(String(current.hourly_commitment_micros));
+    setPtuRem(String(current.hourly_commitment_pico_rem));
+    setPtuSoft(String(current.soft_spillover_utilization_pct));
+    setPtuHeadroom(String(current.priority_headroom_pct));
+    setPtuDisallow(current.disallow_payg_spillover);
+  }
+
+  useEffect(() => {
+    if (tab !== 'capacity' || ptuDeployments.length > 0) return;
+    let cancelled = false;
+    void listAllDeployments().then(rows => {
+      if (cancelled) return;
+      setPtuDeployments(rows);
+      if (rows[0]) loadPTUDeployment(rows[0].id, rows);
+    }).catch(cause => { if (!cancelled) setError(errText(cause, t)); });
+    return () => { cancelled = true; };
+  }, [tab]);
+
+  async function handleSavePTU(event: FormEvent) {
+    event.preventDefault();
+    if (!ptuDeploymentId) return;
+    setBusy(true);
+    setError('');
+    try {
+      const savedDeployment = await upsertPTUCommitment(ptuDeploymentId, `"v${ptuDeploymentVersion}"`, {
+        committed_tpm: Number.parseInt(ptuTpm || '0', 10),
+        committed_rpm: Number.parseInt(ptuRpm || '0', 10),
+        hourly_commitment_micros: Number.parseInt(ptuMicros || '0', 10),
+        hourly_commitment_pico_rem: Number.parseInt(ptuRem || '0', 10),
+        soft_spillover_utilization_pct: Number.parseInt(ptuSoft || '0', 10),
+        priority_headroom_pct: Number.parseInt(ptuHeadroom || '0', 10),
+        disallow_payg_spillover: ptuDisallow,
+      });
+      setPtuCurrent(savedDeployment.ptu ?? null);
+      setPtuDeploymentVersion(savedDeployment.version);
+      setPtuDeployments(current => current.map(item => item.id === savedDeployment.id ? savedDeployment : item));
+      setNotice(t('providers.ptuSaved'));
+    } catch (cause) {
+      setError(codeAwareErrText(cause, t));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function confirmDeletePTU() {
+    if (!ptuDeploymentId || !ptuCurrent) return;
+    setBusy(true);
+    setError('');
+    try {
+      const savedDeployment = await deletePTUCommitment(ptuDeploymentId, `"v${ptuDeploymentVersion}"`);
+      setPtuDeleteOpen(false);
+      setPtuDeploymentVersion(savedDeployment.version);
+      setPtuDeployments(current => current.map(item => item.id === savedDeployment.id ? savedDeployment : item));
+      setPtuCurrent(null);
+      setNotice(t('providers.ptuDeleted'));
+    } catch (cause) {
+      setPtuDeleteOpen(false);
+      setError(errText(cause, t));
     } finally {
       setBusy(false);
     }
@@ -456,20 +728,46 @@ export function ProvidersPage({pathname, projectId, roles}: {pathname: string; p
         label={t('providers.tabsLabel')}
         activeId={tab}
         onSelect={id => {
-          const next = id as 'connections' | 'secrets' | 'adapters';
+          const next = id as 'connections' | 'secrets' | 'adapters' | 'capacity';
           setTab(next);
           if (next === 'adapters') navigate('/providers/adapters');
-          else if (pathname.startsWith('/providers/adapters') || pathname.startsWith('/catalog/providers')) navigate('/providers/connections');
+          else if (next !== 'capacity' && (pathname.startsWith('/providers/adapters') || pathname.startsWith('/catalog/providers'))) navigate('/providers/connections');
         }}
         items={[
           {id: 'connections', label: t('providers.tabConnections'), count: connections.length},
           {id: 'secrets', label: t('providers.tabSecrets'), count: secrets.length},
           {id: 'adapters', label: t('providers.tabAdapters'), count: adapters.length},
+          {id: 'capacity', label: t('providers.tabCapacity'), count: ptuDeployments.length},
         ]}
       />
 
       {error ? <Banner tone="danger">{error}</Banner> : null}
       {notice ? <Banner tone="ok">{notice}</Banner> : null}
+      {lifecycleConflict ? (
+        <Banner tone="warn" title={t('providers.lifecycleBlockedTitle', {name: lifecycleConflict.name})}>
+          <span>{t('providers.lifecycleBlocked', {ids: lifecycleConflict.ids.join(', ') || t('common.none')})}</span>
+        </Banner>
+      ) : null}
+      {probeView ? (
+        <div className="tp-stack-sm">
+          <Stepper
+            ariaLabel={t('providers.probeStepsLabel')}
+            steps={[
+              {id: 'reachability', label: t('providers.probeStepReachability'), status: probeView.step > 0 ? 'complete' : 'current'},
+              {id: 'credentials', label: t('providers.probeStepCredentials'), status: probeView.step > 1 ? 'complete' : probeView.step === 1 ? 'current' : 'upcoming'},
+            ]}
+          />
+          {!probeView.valid && probeView.failureCode ? (
+            <>
+              <Banner tone="danger" title={`${probeView.name}: ${t('providers.probeStatusFailed')}`}>
+                <span>{probeErrorText(probeView.failureCode, t)}{probeView.message ? ` ${probeView.message}` : ''}</span>{' '}
+                <span className="tp-muted">{t('providers.probeDoctorHint')}</span>
+              </Banner>
+              <StatusLabel tone="danger" label={t('providers.probeStatusFailed')} />
+            </>
+          ) : null}
+        </div>
+      ) : null}
 
       {tab === 'connections' ? (
         <section className="tp-section">
@@ -513,7 +811,7 @@ export function ProvidersPage({pathname, projectId, roles}: {pathname: string; p
               },
               {id: 'adapter', header: t('providers.col.adapter'), width: '17%', render: row => <span className="mono">{row.adapter_id}</span>},
               {id: 'region', header: t('providers.col.regionBilling'), width: '15%', render: row => <span>{row.data_region} · {t(`common.billingShort.${row.billing_mode}`)}</span>},
-              {id: 'state', header: t('common.state'), width: '13%', render: row => <StatusPill tone={stateTone(row.state)} label={formatOperationalState(row.state)} />},
+              {id: 'state', header: t('common.state'), width: '13%', render: row => <StatusPill tone={connectionStateTone(row.state)} label={formatOperationalState(row.state)} />},
               {
                 id: 'creds',
                 header: t('providers.col.vaultFingerprints'),
@@ -542,6 +840,11 @@ export function ProvidersPage({pathname, projectId, roles}: {pathname: string; p
                           onClick: () => void handleProbe(row),
                         },
                         ...(supportsOAuth ? [{id: 'oauth', label: t('providers.action.oauth'), onClick: () => setOauthTarget(row)}] : []),
+                        ...(row.state === 'ACTIVE' || row.state === 'DEGRADED' ? [{id: 'drain', label: t('providers.action.drain'), onClick: () => setLifecycleTarget({connection: row, action: 'drain'})}] : []),
+                        ...(row.state === 'DISABLED' ? [
+                          {id: 'enable', label: t('providers.action.enable'), onClick: () => setLifecycleTarget({connection: row, action: 'enable'})},
+                          {id: 'retire', label: t('providers.action.retire'), variant: 'destructive' as const, onClick: () => setLifecycleTarget({connection: row, action: 'retire'})},
+                        ] : []),
                         {
                           id: 'edit',
                           label: t('providers.action.edit'),
@@ -554,7 +857,8 @@ export function ProvidersPage({pathname, projectId, roles}: {pathname: string; p
                             setConflictServer(null);
                           },
                         },
-                        ...(row.state !== 'DISABLED' ? [{id: 'disable', label: t('providers.action.disable'), onClick: () => void handleDisable(row)}] : []),
+                        ...(row.state === 'DRAINING' ? [{id: 'disable-lifecycle', label: t('providers.action.disable'), onClick: () => setLifecycleTarget({connection: row, action: 'disable'})}] : []),
+                        ...(row.state !== 'DISABLED' && row.state !== 'DRAINING' && row.state !== 'RETIRED' ? [{id: 'disable', label: t('providers.action.disable'), onClick: () => void handleDisable(row)}] : []),
                         {type: 'divider' as const},
                         {
                           id: 'delete',
@@ -597,10 +901,16 @@ export function ProvidersPage({pathname, projectId, roles}: {pathname: string; p
                 width: '12%',
                 render: row =>
                   canManage ? (
-                    <Button variant="danger-outline" size="sm" disabled={busy} onClick={() => setDeleteSecretTarget(row)}>
-                      <Trash2 size={13} aria-hidden="true" />
-                      <span>{t('common.delete')}</span>
-                    </Button>
+                    <span className="tp-row-actions">
+                      <Button variant="secondary" size="sm" disabled={busy} onClick={() => openRotate(row)}>
+                        <KeyRound size={13} aria-hidden="true" />
+                        <span>{t('providers.rotateAction')}</span>
+                      </Button>
+                      <Button variant="danger-outline" size="sm" disabled={busy} onClick={() => setDeleteSecretTarget(row)}>
+                        <Trash2 size={13} aria-hidden="true" />
+                        <span>{t('common.delete')}</span>
+                      </Button>
+                    </span>
                   ) : null,
               },
             ]}
@@ -680,6 +990,60 @@ export function ProvidersPage({pathname, projectId, roles}: {pathname: string; p
         </section>
       ) : null}
 
+      {tab === 'capacity' ? (
+        <section className="tp-section">
+          <SectionHeader title={t('providers.ptuTitle')} count={ptuDeployments.length} />
+          <Banner tone="info">{t('providers.ptuSpilloverNote')}</Banner>
+          <div className="tp-stack">
+            <SelectField
+              label={t('providers.ptuDeployment')}
+              value={ptuDeploymentId}
+              placeholder={t('providers.ptuDeployment')}
+              onChange={next => void loadPTUDeployment(next)}
+              options={ptuDeployments.map(item => ({value: item.id, label: `${item.upstream_model_name} (${item.id.slice(-8)})`}))}
+            />
+            {ptuCurrent ? (
+              <MetricStrip
+                items={[
+                  {label: t('providers.ptuCommittedTpm'), value: formatNumber(ptuCurrent.committed_tpm)},
+                  {label: t('providers.ptuCommittedRpm'), value: formatNumber(ptuCurrent.committed_rpm)},
+                  {label: t('providers.ptuPicosLabel'), value: ptuCurrent.hourly_commitment_picos, detail: `${ptuCurrent.hourly_commitment_micros} µ$`},
+                  {label: t('providers.ptuSoftPct'), value: `${ptuCurrent.soft_spillover_utilization_pct}%`, detail: ptuCurrent.disallow_payg_spillover ? t('providers.ptuDisallow') : undefined},
+                ]}
+              />
+            ) : (
+              <p className="tp-muted">{t('providers.ptuNone')}</p>
+            )}
+            {canManage ? (
+              <form className="tp-stack" onSubmit={handleSavePTU}>
+                <div className="tp-grid-2">
+                  <TextField label={t('providers.ptuCommittedTpm')} type="number" required value={ptuTpm} onChange={event => setPtuTpm(event.target.value)} />
+                  <TextField label={t('providers.ptuCommittedRpm')} type="number" required value={ptuRpm} onChange={event => setPtuRpm(event.target.value)} />
+                </div>
+                <div className="tp-grid-2">
+                  <TextField label={t('providers.ptuHourlyMicros')} type="number" value={ptuMicros} onChange={event => setPtuMicros(event.target.value)} />
+                  <TextField label={t('providers.ptuHourlyRem')} type="number" value={ptuRem} onChange={event => setPtuRem(event.target.value)} />
+                </div>
+                <div className="tp-grid-2">
+                  <TextField label={t('providers.ptuSoftPct')} type="number" required value={ptuSoft} onChange={event => setPtuSoft(event.target.value)} />
+                  <TextField label={t('providers.ptuHeadroomPct')} type="number" value={ptuHeadroom} onChange={event => setPtuHeadroom(event.target.value)} />
+                </div>
+                <CheckboxField label={t('providers.ptuDisallow')} checked={ptuDisallow} onChange={setPtuDisallow} />
+                <div className="tp-page-actions">
+                  <Button type="submit" variant="primary" size="sm" loading={busy} disabled={!ptuDeploymentId}>{t('providers.ptuSave')}</Button>
+                  {ptuCurrent ? (
+                    <Button variant="danger-outline" size="sm" disabled={busy} onClick={() => setPtuDeleteOpen(true)}>
+                      <Trash2 size={13} aria-hidden="true" />
+                      <span>{t('providers.ptuDelete')}</span>
+                    </Button>
+                  ) : null}
+                </div>
+              </form>
+            ) : null}
+          </div>
+        </section>
+      ) : null}
+
       <Drawer
         open={inspectedAdapter !== null}
         onClose={() => setInspectedAdapter(null)}
@@ -748,6 +1112,19 @@ export function ProvidersPage({pathname, projectId, roles}: {pathname: string; p
           ) : null}
           <TextField label={t('providers.connectionName')} required value={connName} onChange={event => setConnName(event.target.value)} />
           <SelectField
+            label={t('providers.templateLabel')}
+            value={templateSlug}
+            placeholder={t('providers.templateNone')}
+            onChange={applyTemplate}
+            options={[
+              {value: '', label: t('providers.templateNone')},
+              ...templates.map(item => ({value: item.slug, label: `${item.slug} — ${item.endpoint_url}`})),
+            ]}
+          />
+          {selectedTemplate?.requires_private_ip_consent ? (
+            <Banner tone="warn">{t('providers.consentRequired')}</Banner>
+          ) : null}
+          <SelectField
             label={t('providers.providerAdapter')}
             value={adapterId}
             placeholder={t('providers.selectAdapter')}
@@ -762,6 +1139,14 @@ export function ProvidersPage({pathname, projectId, roles}: {pathname: string; p
               .map(item => ({value: item.id, label: `${item.name} (${item.id})`}))}
           />
           <TextField label={t('providers.endpointUrl')} type="url" required value={endpoint} onChange={event => setEndpoint(event.target.value)} />
+          {previewNormalized ? (
+            <Banner tone="warn">{t('providers.endpointNormalized', {from: endpoint.trim(), to: previewNormalized})}</Banner>
+          ) : null}
+          <div>
+            <Button variant="secondary" size="sm" disabled={!endpoint.trim()} onClick={() => void handlePreviewEndpoint()}>
+              {t('providers.previewEndpoint')}
+            </Button>
+          </div>
           <div className="tp-grid-2">
             <SelectField
               label={t('providers.billingMode')}
@@ -805,6 +1190,15 @@ export function ProvidersPage({pathname, projectId, roles}: {pathname: string; p
               ]}
             />
           ))}
+          {templateSlug ? (
+            <TextField
+              label={t('providers.newCredentialValue')}
+              type="password"
+              autoComplete="new-password"
+              value={newCredentialValue}
+              onChange={event => setNewCredentialValue(event.target.value)}
+            />
+          ) : null}
           <CheckboxField
             label={t('providers.allowPrivate')}
             description={t('providers.allowPrivateDesc')}
@@ -934,6 +1328,63 @@ export function ProvidersPage({pathname, projectId, roles}: {pathname: string; p
         </form>
       </Modal>
 
+      <Modal
+        open={rotateTarget !== null}
+        onClose={() => { setRotateTarget(null); setRotateValue(''); }}
+        title={t('providers.rotateTitle', {name: rotateTarget?.name ?? ''})}
+        subtitle={t('providers.rotateSubtitle')}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => { setRotateTarget(null); setRotateValue(''); }}>{t('common.cancel')}</Button>
+            <Button type="submit" form="tp-rotate-secret-form" variant="primary" loading={busy}>{t('providers.rotateSubmit')}</Button>
+          </>
+        }
+      >
+        <form id="tp-rotate-secret-form" className="tp-stack" onSubmit={handleRotate}>
+          {rotateError ? <Banner tone="danger">{rotateError}</Banner> : null}
+          {rotateConsumers.length > 0 ? (
+            <p className="tp-muted">
+              {t('providers.rotateConsumers', {count: rotateConsumers.length})}
+              {` — ${rotateConsumers.map(c => `${c.kind}:${c.id.slice(-8)}`).join(', ')}`}
+            </p>
+          ) : null}
+          <TextField
+            label={t('providers.rotateValueLabel')}
+            type="password"
+            autoComplete="new-password"
+            required
+            value={rotateValue}
+            onChange={event => setRotateValue(event.target.value)}
+          />
+          <CheckboxField
+            label={t('providers.rotateVerify')}
+            description={t('providers.rotateVerifyDesc')}
+            checked={rotateVerify}
+            onChange={setRotateVerify}
+          />
+        </form>
+      </Modal>
+
+      <ConfirmDialog
+        open={lifecycleTarget !== null}
+        onClose={() => setLifecycleTarget(null)}
+        title={lifecycleTarget ? t(`providers.lifecycle.${lifecycleTarget.action}Title`, {name: lifecycleTarget.connection.name}) : ''}
+        description={lifecycleTarget ? t(`providers.lifecycle.${lifecycleTarget.action}Desc`) : ''}
+        confirmLabel={lifecycleTarget ? t(`providers.action.${lifecycleTarget.action}`) : ''}
+        busy={busy}
+        onConfirm={() => void confirmLifecycle()}
+      />
+
+      <ConfirmDialog
+        open={ptuDeleteOpen}
+        onClose={() => setPtuDeleteOpen(false)}
+        title={t('providers.ptuDeleteTitle')}
+        description={t('providers.ptuDeleteDesc')}
+        confirmLabel={t('providers.ptuDelete')}
+        busy={busy}
+        onConfirm={() => void confirmDeletePTU()}
+      />
+
       <ConfirmDialog
         open={deleteTarget !== null}
         onClose={() => setDeleteTarget(null)}
@@ -987,6 +1438,33 @@ function selectedBindings(raw: Record<string, string>) {
   return entries.length > 0 ? {secret_bindings: Object.fromEntries(entries)} : {};
 }
 
+function probeErrorText(code: string | null | undefined, t: (key: string) => string): string {
+  if (code) {
+    const key = `providers.probeError.${code}`;
+    const translated = t(key);
+    if (translated !== key) return translated;
+  }
+  return t('providers.probeFailed');
+}
+
 function errText(cause: unknown, t: (key: string) => string): string {
   return cause instanceof Error ? cause.message : t('common.requestFailed');
+}
+
+// codeAwareErrText prefixes the localized canonical failure text (e.g.
+// AUTH_INVALID_401) when the API error carries a code, so verification and
+// onboarding failures render the spec Banner instead of a raw envelope.
+function codeAwareErrText(cause: unknown, t: (key: string, params?: Record<string, string | number>) => string): string {
+  const base = errText(cause, t);
+  const code = (cause as Error & {code?: string} | null)?.code;
+  if (!code) return base;
+  const probeText = probeErrorText(code.toUpperCase(), t);
+  if (probeText === t('providers.probeFailed')) return base;
+  return `${probeText} ${base}`;
+}
+
+function connectionStateTone(state: string): StatusTone {
+  if (state === 'DRAINING') return 'warn';
+  if (state === 'RETIRED' || state === 'DELETED') return 'neutral';
+  return stateTone(state);
 }

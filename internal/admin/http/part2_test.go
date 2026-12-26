@@ -83,6 +83,8 @@ func newPart2TestHarness(t *testing.T, probeLimitPerMin int) *part2Harness {
 	fk := clock.NewFakeClock(clock.DefaultFakeStart())
 	nowFn := func() int64 { return fk.Now().UTC().UnixMilli() }
 
+	copyAdminTemplateDB(t, filepath.Join(dir, "admin_p2.db"))
+
 	st, err := sqlite.Open(ctx, sqlite.Config{
 		DBPath: filepath.Join(dir, "admin_p2.db"),
 		NowMs:  nowFn,
@@ -512,7 +514,7 @@ func (h *part2Harness) bootstrapOwner(t *testing.T, orgSlug, projSlug string) (b
 	}
 	var resp bootstrapCompleteResponse
 	mustDecodeJSON(t, rec.Body.Bytes(), &resp)
-	cookie := findCookie(t, rec.Result().Cookies(), "__Host-tanpopo_admin_session")
+	cookie := findCookie(t, rec.Result().Cookies(), "__Host-tanpopo_session")
 	return resp, cookie
 }
 
@@ -2114,15 +2116,17 @@ func TestPart2ConnectionPatchParityAndSSRFErrorRedaction(t *testing.T) {
 		t.Fatalf("expected 400 disallowed_host on port 8443 under adapter/SM-01 port parity, got %d body=%s", recPortMismatch.Code, recPortMismatch.Body.String())
 	}
 
-	// Revoke strictConn in DB -> subsequent PATCH must be rejected (422/409).
+	// Revoke strictConn in DB -> subsequent PATCH must be rejected. Since
+	// TP-IMP-0062 the frozen LC-01 tombstone edge renders terminal states
+	// (REVOKED/ARCHIVED/RETIRED) as 410 tombstoned_resource_non_resurrectable.
 	if _, err := h.st.RawDB().ExecContext(ctx, `UPDATE provider_connections SET state = ? WHERE id = ?`, catalog.ConnStateRevoked, strictConn.ID); err != nil {
 		t.Fatalf("revoke strictConn: %v", err)
 	}
 	recRevokedPatch := h.doAuthedCookie(t, http.MethodPatch, "/admin/v1/connections/"+strictConn.ID, ownerCookie, boot.CSRFToken, FormatETag(strictConn.Version), map[string]any{
 		"name": "mutating-revoked",
 	})
-	if recRevokedPatch.Code != http.StatusUnprocessableEntity && recRevokedPatch.Code != http.StatusConflict {
-		t.Fatalf("expected 409/422 mutating REVOKED connection, got %d body=%s", recRevokedPatch.Code, recRevokedPatch.Body.String())
+	if recRevokedPatch.Code != http.StatusGone || !strings.Contains(recRevokedPatch.Body.String(), "tombstoned_resource_non_resurrectable") {
+		t.Fatalf("expected 410 tombstoned_resource_non_resurrectable mutating REVOKED connection, got %d body=%s", recRevokedPatch.Code, recRevokedPatch.Body.String())
 	}
 }
 
@@ -2225,7 +2229,8 @@ func TestPart2RouteValidationAndIfMatchOrdering(t *testing.T) {
 		t.Fatalf("expected empty resolved env for unreferenced legacy deployment, got %q", resolvedEnv)
 	}
 
-	// >1 allowed_data_regions rejected with 400.
+	// >1 allowed_data_regions accepted since TP-IMP-0068 (FEAT-024 monotonic
+	// residency fence); the fence persists and echoes both regions.
 	recMultiReg := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/routes", ownerCookie, boot.CSRFToken, "", map[string]any{
 		"slug":                 "multi-reg",
 		"env_id":               env2.ID,
@@ -2233,8 +2238,13 @@ func TestPart2RouteValidationAndIfMatchOrdering(t *testing.T) {
 		"allowed_data_regions": []string{"US", "EU"},
 		"targets":              []map[string]any{{"deployment_id": dep2.ID, "priority_order": 1, "weight": 100}},
 	})
-	if recMultiReg.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400 on >1 allowed_data_regions, got %d body=%s", recMultiReg.Code, recMultiReg.Body.String())
+	if recMultiReg.Code != http.StatusCreated {
+		t.Fatalf("expected 201 on >1 allowed_data_regions, got %d body=%s", recMultiReg.Code, recMultiReg.Body.String())
+	}
+	var multiReg routeResourceDTO
+	mustDecodeJSON(t, recMultiReg.Body.Bytes(), &multiReg)
+	if len(multiReg.AllowedDataRegions) != 2 {
+		t.Fatalf("expected persisted fence [US EU], got %v", multiReg.AllowedDataRegions)
 	}
 
 	// Cross-environment deployment rejected (env1Alt belongs to proj-1 while dep2 belongs to env2).
@@ -3813,9 +3823,10 @@ func TestPart2AuditPaginationSeqNoSkewAndOracleAndZeroWeight(t *testing.T) {
 		t.Fatalf("insert debug_payload_blobs: %v", err)
 	}
 	recVK := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/virtual-keys", ownerCookie, boot.CSRFToken, "", map[string]any{
-		"name":       "cp9-vk",
-		"project_id": boot.ProjectID,
-		"env_id":     boot.EnvID,
+		"allowed_planes": []string{"PROVIDER"},
+		"name":           "cp9-vk",
+		"project_id":     boot.ProjectID,
+		"env_id":         boot.EnvID,
 	})
 	if recVK.Code != http.StatusCreated {
 		t.Fatalf("create virtual key: %d %s", recVK.Code, recVK.Body.String())
@@ -3867,7 +3878,8 @@ func TestPart2AuditPaginationSeqNoSkewAndOracleAndZeroWeight(t *testing.T) {
 		{teamTok, http.MethodPost, "/admin/v1/projects/" + boot.ProjectID + "/environments", "/admin/v1/projects/proj_nonexistent/environments", "", map[string]any{"slug": "qa", "name": "QA"}},
 		{finopsTok, http.MethodDelete, "/admin/v1/projects/" + boot.ProjectID, "/admin/v1/projects/proj_nonexistent", "", map[string]any{"confirm_slug": "proj-a", "reason": "probe oracle check"}},
 		{finopsTok, http.MethodPatch, "/admin/v1/members/" + boot.OwnerPrincipalID + "/roles", "/admin/v1/members/pri_nonexistent/roles", "", map[string]any{"roles": []string{"ORG_OWNER"}}},
-		{finopsTok, http.MethodPatch, "/admin/v1/virtual-keys/" + vk.ID, "/admin/v1/virtual-keys/vk_nonexistent", "", map[string]any{"name": "probe"}},
+		{finopsTok, http.MethodPatch, "/admin/v1/virtual-keys/" + vk.ID, "/admin/v1/virtual-keys/vk_nonexistent", "", map[string]any{
+			"allowed_planes": []string{"PROVIDER"}, "name": "probe"}},
 		{devTok, http.MethodPost, "/admin/v1/virtual-keys/" + vk.ID + "/rotate", "/admin/v1/virtual-keys/vk_nonexistent/rotate", "", map[string]any{"grace_window_seconds": 60}},
 		{devTok, http.MethodPost, "/admin/v1/virtual-keys/" + vk.ID + "/revoke", "/admin/v1/virtual-keys/vk_nonexistent/revoke", "", map[string]any{"mode": "GRACEFUL_DRAIN", "reason": "probe oracle check"}},
 	}
@@ -3907,7 +3919,8 @@ func TestPart2AuditPaginationSeqNoSkewAndOracleAndZeroWeight(t *testing.T) {
 		{http.MethodDelete, "/admin/v1/deployments/" + depIDs[0], `"v1"`, nil},
 		{http.MethodDelete, "/admin/v1/routes/" + createdRt.ID, `"v1"`, nil},
 		{http.MethodDelete, "/admin/v1/projects/" + boot.ProjectID, `"v1"`, map[string]any{"confirm_slug": "proj-a", "reason": "cross tenant check"}},
-		{http.MethodPatch, "/admin/v1/virtual-keys/" + vk.ID, `"v1"`, map[string]any{"name": "cross"}},
+		{http.MethodPatch, "/admin/v1/virtual-keys/" + vk.ID, `"v1"`, map[string]any{
+			"allowed_planes": []string{"PROVIDER"}, "name": "cross"}},
 	} {
 		rec := h.doBearer(t, cp.method, cp.path, org2OwnerTok, cp.ifm, cp.body)
 		if rec.Code != http.StatusNotFound {

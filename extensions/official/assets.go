@@ -20,6 +20,18 @@ var catalogSlugs = []string{
 	"azure-openai",
 	"aws-bedrock",
 	"cohere-rerank",
+	"mistral",
+	"deepseek",
+	"xai",
+	"groq",
+	"together",
+	"cohere",
+	"google-vertex-ai",
+	"microsoft-foundry",
+	"vllm-llmd",
+	"fireworks",
+	"openrouter",
+	"databricks",
 }
 
 // FS returns the embedded read-only filesystem containing the built-in official

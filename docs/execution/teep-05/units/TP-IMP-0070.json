@@ -1,0 +1,141 @@
+{
+  "schema": "tanpopo/teep05-unit-state-v2",
+  "oracle_planning_sha": "57b20aaa57233522eea63be796d2314323629c66",
+  "unit_id": "TP-IMP-0070",
+  "wave": "W1",
+  "title": "Traffic Reliability Engineering (DOM-05): Cluster-Coordinated SM-04 Breakers & Stall Probing, Multi-Stage Deadlines (FND-004), Hierarchical Bulkheads & Priority Load Shedding, Budget-Safe Hedging & Zero-Drop Rolling Drain Fence",
+  "authorized_scope": true,
+  "authorized_by_dec": "DEC-105",
+  "owner_role": "Software Engineer",
+  "owner_agent_id": "4e5d6e08-6e28-4c49-b17a-c10a8b58fb96",
+  "secondary_roles": [
+    "Platform & Release"
+  ],
+  "size": "L",
+  "review_tier": "REQUIRES_STRONG_REVIEW",
+  "effective_review_tier": "REQUIRES_STRONG_REVIEW",
+  "required_review_roles": [
+    "Code Reviewer",
+    "Security Auditor"
+  ],
+  "is_wave_exit_gate": false,
+  "dependencies": [
+    "TP-IMP-0069"
+  ],
+  "lifecycle_state": "TECHNICALLY_ACCEPTED_DELEGATED",
+  "attempt": 1,
+  "multica_issue_key": "PAND-108",
+  "multica_issue_id": "01a2735e-b605-7ec4-9493-f6f5e9d53388",
+  "slice_branch": "pand-tp-imp-0070",
+  "slice_pr_number": 83,
+  "starting_checkpoint_sha": "37e5ee7473280bcae6159c112914f0bf8e776821",
+  "implementation_sha": "75dd09e93bf89592f307d38804494a31e316d2c9",
+  "qualified_sha": "75dd09e93bf89592f307d38804494a31e316d2c9",
+  "implementer_agent_id": "4e5d6e08-6e28-4c49-b17a-c10a8b58fb96",
+  "writer_grant_id": null,
+  "verification_status": "PASS",
+  "verification_evidence": [
+    {
+      "kind": "QA_VERIFICATION",
+      "verdict": "PASS",
+      "reviewed_sha": "75dd09e93bf89592f307d38804494a31e316d2c9",
+      "reviewer_agent_id": "68a835d6-e39f-4869-8190-bf9146aea8a0",
+      "multica_issue_key": "PAND-108",
+      "multica_comment_id": "01a2a0f0-8845-721a-bc40-a25839184d7b",
+      "verdict_sha256": "9e5a8242bb5ad54cba3092ba3d863358ce99c7c66c0c9e4820d225bb0dc09165"
+    }
+  ],
+  "independent_review_ids": [
+    "REV-TP-IMP-0070-CR",
+    "REV-TP-IMP-0070-SA"
+  ],
+  "path_refinements": [
+    {
+      "unit_id": "TP-IMP-0070",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2a06c-85cd-765d-a6a6-865b3883af4a",
+      "reason": "Ruling 1: test sibling of owned cmd/tanpopo/serve.go (FEAT-036 drain-flag tests). Spec SS03 permits directly-imported test siblings; the serve.go file target does not prefix-attribute sibling _test.go files (TP-IMP-0056 precedent). Attribution only, no scope expansion. Tech Lead ruling 01a2a06c-85cd-765d-a6a6-865b3883af4a on PAND-108.",
+      "paths": [
+        "cmd/tanpopo/serve_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0070",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2a06c-85cd-765d-a6a6-865b3883af4a",
+      "reason": "Ruling 2 item A (ingress request path): breaker construction/cluster wiring in server.go; hierarchy admission, X-Tanpopo-Timeout-Ms clamp, deadline classification, hedge adoption, and drain-abort emission in policy_ratelimit.go/routing_failover.go; tpimp0070_test.go test sibling. Fail-closed defaults retained (hedging off unless policy enables, Valkey-loss RAM degrade). Tech Lead ruling 01a2a06c-85cd-765d-a6a6-865b3883af4a on PAND-108.",
+      "paths": [
+        "internal/ingress/http/server.go",
+        "internal/ingress/http/policy_ratelimit.go",
+        "internal/ingress/http/routing_failover.go",
+        "internal/ingress/http/tpimp0070_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0070",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2a06c-85cd-765d-a6a6-865b3883af4a",
+      "reason": "Ruling 2 item B (admin surface): breaker-trip/reset/status and hedging_policy registration in server.go route table, routes.go/route_handlers.go DTO+handlers, new reliability_handlers.go, tpimp0070_test.go test sibling. Tech Lead ruling 01a2a06c-85cd-765d-a6a6-865b3883af4a on PAND-108.",
+      "paths": [
+        "internal/admin/http/server.go",
+        "internal/admin/http/routes.go",
+        "internal/admin/http/route_handlers.go",
+        "internal/admin/http/reliability_handlers.go",
+        "internal/admin/http/tpimp0070_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0070",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2a06c-85cd-765d-a6a6-865b3883af4a",
+      "reason": "Ruling 2 item C (contract surface, 0068/0069 pattern): breaker-trip/reset + hedging_policy OpenAPI in owned openapi/admin-v1.yaml; embedded openapi-v1.json and generated console API types regenerated from it; route-count expectation in openapi_contract_test.go follows new registration. Route registration lines live in server.go (item B). Tech Lead ruling 01a2a06c-85cd-765d-a6a6-865b3883af4a on PAND-108.",
+      "paths": [
+        "openapi/admin-v1.yaml",
+        "internal/admin/http/openapi-v1.json",
+        "web/console/src/api/generated.ts",
+        "web/console/src/api/operation-policy.generated.ts",
+        "internal/admin/http/openapi_contract_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0070",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2a081-8bc3-7136-98c6-2d0dce8aafc2",
+      "reason": "Addendum item 1: snapshot route view carries request_timeout_ms (route ceiling for the FEAT-033 monotonic clamp; column exists on route_policies, view drops it today) and RoutingConfig hedging_policy acceptance (strict parser otherwise rejects the FEAT-035 route key). Unknown-key rejection preserved for all other keys. Tech Lead addendum ruling 01a2a081-8bc3-7136-98c6-2d0dce8aafc2 on PAND-108.",
+      "paths": [
+        "internal/config/snapshot/routes_view.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0070",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2a081-8bc3-7136-98c6-2d0dce8aafc2",
+      "reason": "Addendum item 2: RankedTarget carries route timeout + hedging policy additively for failover adoption (FEAT-033 ceiling, FEAT-035 dispatch). No ranking behavior change. Tech Lead addendum ruling 01a2a081-8bc3-7136-98c6-2d0dce8aafc2 on PAND-108.",
+      "paths": [
+        "internal/routing/resolver/resolver.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0070",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2a081-8bc3-7136-98c6-2d0dce8aafc2",
+      "reason": "Addendum item 3: hedge leg adapters (per-leg writer capture, first-token claim, loser discard) and mid-stream server_draining_abort emission owned by each handler SSE pump; cannot land elsewhere. Conditions: policy gates (default-off, mutating excluded, budget soft-skip, brownout cap), loser chunks never reach client writer, abort frame exactly once without [DONE]. Tech Lead addendum ruling 01a2a081-8bc3-7136-98c6-2d0dce8aafc2 on PAND-108.",
+      "paths": [
+        "internal/ingress/http/chat_completions.go",
+        "internal/ingress/http/responses.go",
+        "internal/ingress/http/specialized.go"
+      ]
+    }
+  ],
+  "migration_refinements": [],
+  "blocker_or_failure": null,
+  "acceptance_authority": "DELEGATED_ENGINEERING_TEAM_DEC_105",
+  "accepted_by_role": "Tech Lead",
+  "accepted_comment_id": "01a2a0e7-8c09-7a02-9a85-a72b840d54b9",
+  "founder_final_acceptance": false,
+  "w6_production_runtime_certified": false,
+  "feature_count": 5,
+  "ac_count": 16,
+  "ctv_count": 0,
+  "obligation_count": 4
+}

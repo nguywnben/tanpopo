@@ -14,6 +14,27 @@ function resolveParameter(parameter) {
   return spec.components.parameters[name];
 }
 
+// Effective security alternatives for an operation: operation-level security
+// wins, then path-item security, then the document root.
+function effectiveSecurity(operation, pathItem) {
+  return operation.security ?? pathItem.security ?? spec.security ?? [];
+}
+
+// An operation is cookie-capable when any security alternative uses a cookie
+// scheme (AdminSessionCookie today). Cookie-capable mutations must declare
+// X-CSRF-Token (double-submit, mirroring the Go session guard exactly);
+// Bearer-only operations (e.g. the eight SCIM 2.0 mutations secured by
+// ScimBearerToken) are exempt — they were never cookie-guarded and gain no
+// new failure mode (TP-IMP-0048 CSRF precision fix).
+function isCookieCapable(security) {
+  return security.some(alternative =>
+    Object.keys(alternative).some(name => {
+      const scheme = spec.components?.securitySchemes?.[name];
+      return name.includes('Cookie') || (scheme?.type === 'apiKey' && scheme?.in === 'cookie');
+    }),
+  );
+}
+
 const policies = {};
 for (const [route, pathItem] of Object.entries(spec.paths)) {
   for (const method of methods) {
@@ -24,9 +45,10 @@ for (const [route, pathItem] of Object.entries(spec.paths)) {
     const key = `${method.toUpperCase()} ${route}`;
     const csrf = headerNames.has('X-CSRF-Token');
     const ifMatch = headerNames.has('If-Match');
-    const isPublic = Array.isArray(operation.security) && operation.security.length === 0;
-    if (mutations.has(method) && !isPublic && !csrf) {
-      throw new Error(`${key} uses inherited authentication but does not declare X-CSRF-Token.`);
+    const security = effectiveSecurity(operation, pathItem);
+    const isPublic = Array.isArray(security) && security.length === 0;
+    if (mutations.has(method) && !isPublic && isCookieCapable(security) && !csrf) {
+      throw new Error(`${key} uses AdminSessionCookie authentication but does not declare X-CSRF-Token.`);
     }
     policies[key] = {csrf, ifMatch};
   }

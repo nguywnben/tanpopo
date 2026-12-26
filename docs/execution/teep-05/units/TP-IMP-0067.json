@@ -1,0 +1,184 @@
+{
+  "schema": "tanpopo/teep05-unit-state-v2",
+  "oracle_planning_sha": "57b20aaa57233522eea63be796d2314323629c66",
+  "unit_id": "TP-IMP-0067",
+  "wave": "W1",
+  "title": "Agentic /v1/responses Upward Adaptation & Opt-In Encrypted Gateway Thread Hydration (/v1/conversations, previous_response_id & Stateless Default Guard — DEC-CAND-06=A)",
+  "authorized_scope": true,
+  "authorized_by_dec": "DEC-105",
+  "owner_role": "Software Engineer",
+  "owner_agent_id": "4e5d6e08-6e28-4c49-b17a-c10a8b58fb96",
+  "secondary_roles": [],
+  "size": "M",
+  "review_tier": "REQUIRES_STRONG_REVIEW",
+  "effective_review_tier": "REQUIRES_STRONG_REVIEW",
+  "required_review_roles": [
+    "Code Reviewer",
+    "Security Auditor"
+  ],
+  "is_wave_exit_gate": false,
+  "dependencies": [
+    "TP-IMP-0065"
+  ],
+  "lifecycle_state": "TECHNICALLY_ACCEPTED_DELEGATED",
+  "attempt": 1,
+  "multica_issue_key": "PAND-105",
+  "multica_issue_id": "01a2735e-b328-7604-93a8-a705d9e0ee86",
+  "slice_branch": "pand-tp-imp-0067",
+  "slice_pr_number": 80,
+  "starting_checkpoint_sha": "095741cde78c41ab5c7116bc7f91dab160d328cd",
+  "implementation_sha": "4a7c4aa31cc8a95ddfc568650de55c847fb64242",
+  "qualified_sha": "4a7c4aa31cc8a95ddfc568650de55c847fb64242",
+  "implementer_agent_id": "4e5d6e08-6e28-4c49-b17a-c10a8b58fb96",
+  "writer_grant_id": null,
+  "verification_status": "PASS",
+  "verification_evidence": [
+    {
+      "kind": "QA_VERIFICATION",
+      "verdict": "PASS",
+      "reviewed_sha": "4a7c4aa31cc8a95ddfc568650de55c847fb64242",
+      "reviewer_agent_id": "68a835d6-e39f-4869-8190-bf9146aea8a0",
+      "multica_issue_key": "PAND-105",
+      "multica_comment_id": "01a29b5a-af47-75ae-8b8b-47525cebbae2",
+      "verdict_sha256": "9bdc5f30a6e8dbfe2afc17b2aa7f0ff3ef7867f011ad1bc7f64022044429efd9"
+    }
+  ],
+  "independent_review_ids": [
+    "REV-TP-IMP-0067-CR",
+    "REV-TP-IMP-0067-SA"
+  ],
+  "path_refinements": [
+    {
+      "unit_id": "TP-IMP-0067",
+      "approved_by": "Tech Lead",
+      "reason": "Ingress ServerConfig/Server conversation-store field and /v1/conversations* route registration (refinement 1, Tech Lead rulings on PAND-105 (comments 01a29abe-13f3-7e4a-b8d0-e9ecf38a906e; DEV-D supersession 01a29ae0-6998-7037-b6fb-c35f564ffc8c)).",
+      "paths": [
+        "internal/ingress/http/server.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0067",
+      "approved_by": "Tech Lead",
+      "reason": "Upward-adaptation wiring in the chat hop only; adaptation helpers stay in responses.go (refinement 2, Tech Lead rulings on PAND-105 (comments 01a29abe-13f3-7e4a-b8d0-e9ecf38a906e; DEV-D supersession 01a29ae0-6998-7037-b6fb-c35f564ffc8c)).",
+      "paths": [
+        "internal/ingress/http/chat_completions.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0067",
+      "approved_by": "Tech Lead",
+      "reason": "Conversation store construction (DB+vault) and data-plane wiring in serve.go (refinement 3, Tech Lead rulings on PAND-105 (comments 01a29abe-13f3-7e4a-b8d0-e9ecf38a906e; DEV-D supersession 01a29ae0-6998-7037-b6fb-c35f564ffc8c)).",
+      "paths": [
+        "cmd/tanpopo/serve.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0067",
+      "approved_by": "Tech Lead",
+      "reason": "RecordKindConvItem (conv_item) AAD kind + Seal/UnsealProjectBlob allowlist (refinement 4, Tech Lead rulings on PAND-105 (comments 01a29abe-13f3-7e4a-b8d0-e9ecf38a906e; DEV-D supersession 01a29ae0-6998-7037-b6fb-c35f564ffc8c)); DEV-B scopes recordID shape validation to conv_item only.",
+      "paths": [
+        "internal/security/vault/envelope.go",
+        "internal/security/vault/store.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0067",
+      "approved_by": "Tech Lead",
+      "reason": "Admin conversation route-table entries (refinement 5, Tech Lead rulings on PAND-105 (comments 01a29abe-13f3-7e4a-b8d0-e9ecf38a906e; DEV-D supersession 01a29ae0-6998-7037-b6fb-c35f564ffc8c)), subject to DEV-E sanctioned-ops amendment.",
+      "paths": [
+        "internal/admin/http/server.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0067",
+      "approved_by": "Tech Lead",
+      "reason": "Test siblings for TP-IMP-0067 (refinement 6, Tech Lead rulings on PAND-105 (comments 01a29abe-13f3-7e4a-b8d0-e9ecf38a906e; DEV-D supersession 01a29ae0-6998-7037-b6fb-c35f564ffc8c)).",
+      "paths": [
+        "internal/ingress/http/tpimp0067_test.go",
+        "internal/ingress/http/tpimp0067_internal_test.go",
+        "internal/admin/http/conversation_handlers_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0067",
+      "approved_by": "Tech Lead",
+      "reason": "Route-count expectation moved only by this slice's routes: admin expectedRoutes 193 -> 196 (+3 admin conversation ops: GET /admin/v1/conversations, GET /admin/v1/conversations/{threadId}, DELETE /admin/v1/conversations/{threadId}) (refinement 7, Tech Lead rulings on PAND-105 (comments 01a29abe-13f3-7e4a-b8d0-e9ecf38a906e; DEV-D supersession 01a29ae0-6998-7037-b6fb-c35f564ffc8c)). No expectation loosened.",
+      "paths": [
+        "internal/admin/http/openapi_contract_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0067",
+      "approved_by": "Tech Lead",
+      "reason": "Whitelist requires_responses_for_reasoning_tools in validCapabilityFlags so deployments can persist the upward-adaptation flag; assurance-tier value check byte-for-byte unchanged (DEV-D superseding ruling, Tech Lead rulings on PAND-105 (comments 01a29abe-13f3-7e4a-b8d0-e9ecf38a906e; DEV-D supersession 01a29ae0-6998-7037-b6fb-c35f564ffc8c)).",
+      "paths": [
+        "internal/provider/catalog/repository.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0067",
+      "approved_by": "Tech Lead",
+      "reason": "Embedded admin OpenAPI JSON regenerated from openapi/admin-v1.yaml (pinned by TestEmbeddedOpenAPIJSONMatchesYAML).",
+      "paths": [
+        "internal/admin/http/openapi-v1.json"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0067",
+      "approved_by": "Tech Lead",
+      "reason": "Generated operation-policy entries for the three sanctioned admin conversation ops (DELETE declares CsrfTokenHeader + IfMatchHeader; generator-enforced in Stage 0). Accompanies refinement 5/DEV-E.",
+      "paths": [
+        "web/console/src/api/operation-policy.generated.ts"
+      ]
+    }
+  ],
+  "migration_refinements": [],
+  "blocker_or_failure": null,
+  "acceptance_authority": "DELEGATED_ENGINEERING_TEAM_DEC_105",
+  "accepted_by_role": "Tech Lead",
+  "accepted_comment_id": "01a29abe-13f3-7e4a-b8d0-e9ecf38a906e",
+  "founder_final_acceptance": false,
+  "w6_production_runtime_certified": false,
+  "feature_count": 2,
+  "ac_count": 7,
+  "ctv_count": 0,
+  "obligation_count": 0,
+  "deviations": [
+    {
+      "id": "DEV-0067-A",
+      "summary": "Error-code split: previous_response_id/conversation attach and POST /v1/conversations under STATELESS_DEFAULT -> 400 stateful_thread_disabled; background:true under STATELESS_DEFAULT -> 400 stateful_mode_disabled. Pinned precedence: combined thread-attach + background on stateless returns stateful_thread_disabled (thread attach evaluated first). Opted-in projects reject background:true (alone or combined with a thread attach) with 400 stateful_mode_disabled pre-dispatch — background execution is unsupported in this slice (FEAT-125), never silently downgraded to synchronous completion (Code Reviewer R3 on PAND-105).",
+      "rationale": "AC-003-02/AC-130-01 are the testable acceptance contract and outrank the canonical catalog gloss (descriptive): the catalog assigns previous_response_id-on-stateless to stateful_mode_disabled, conflicting with both ACs. Both codes fail closed pre-dispatch with 0 upstream calls; tests pin each trigger plus the combined case.",
+      "source": "Tech Lead rulings on PAND-105 (comments 01a29abe-13f3-7e4a-b8d0-e9ecf38a906e; DEV-D supersession 01a29ae0-6998-7037-b6fb-c35f564ffc8c)"
+    },
+    {
+      "id": "DEV-0067-B",
+      "summary": "AAD form: canonical ProjectRecordAAD tanpopo:v1:proj:<org>:<proj>:conv_item:<thread_id>:<turn_seq> (TEEP-03 form). DOM-01 (tanpopo:v1:conv:) and DOM-22 (tanpopo:v1:thread:) AAD forms are not implemented. turn_seq renders as a plain decimal integer; exactly one ':' separator; no user-controlled bytes in recordID.",
+      "rationale": "DOM-01 and DOM-22 forms conflict with each other and with the canonical vault AAD; canonical wins. Same Project-DEK AES-256-GCM at-rest property; tests prove 0 plaintext SQL bytes, seal/unseal round-trip per project, malformed recordID rejection, and cross-project unseal failure. Security Auditor approval on exact head is mandatory.",
+      "source": "Tech Lead rulings on PAND-105 (comments 01a29abe-13f3-7e4a-b8d0-e9ecf38a906e; DEV-D supersession 01a29ae0-6998-7037-b6fb-c35f564ffc8c)"
+    },
+    {
+      "id": "DEV-0067-C",
+      "summary": "Posture mapping: projects.allow_stateful_threads=false -> STATELESS_DEFAULT; true -> GATEWAY_ENCRYPTED_THREADS. GOVERNED_PROVIDER_STATEFUL passthrough is deferred out of this slice (no schema field exists; needs a later migration-bearing unit). This slice does not claim, stub, or silently behave as governed-provider passthrough; QA acceptance wording excludes GOVERNED_PROVIDER_STATEFUL.",
+      "rationale": "projects schema carries only the boolean + default_thread_ttl_ms; a three-mode enum needs a migration-bearing unit. Upstream store:false is forced in both implemented modes.",
+      "source": "Tech Lead rulings on PAND-105 (comments 01a29abe-13f3-7e4a-b8d0-e9ecf38a906e; DEV-D supersession 01a29ae0-6998-7037-b6fb-c35f564ffc8c)"
+    },
+    {
+      "id": "DEV-0067-D",
+      "summary": "Upward flag source (superseding ruling): deploymentRequiresResponses mirrors DeploymentSupportsCapability resolution — CapabilityOverrides[requires_responses_for_reasoning_tools] first, LogicalModel.BaseCapabilities fallback, absent in both disables (fail-closed default). Any assurance tier present (DECLARED/TESTED/VERIFIED) enables.",
+      "rationale": "First ruling pinned exact string \"true\", which no production writer can persist: validateAndMarshalCapabilityMap requires assurance-tier values and that check must not be weakened (it is a mandatory tier check). Presence-at-tier is the only contract this system can represent. Supersession recorded per Tech Lead second ruling; tests pin override-enables, base-enables, absent-disables, differently-named-key-disables. Only implementation change: the key joins validCapabilityFlags (whitelist).",
+      "source": "Tech Lead rulings on PAND-105 (comments 01a29abe-13f3-7e4a-b8d0-e9ecf38a906e; DEV-D supersession 01a29ae0-6998-7037-b6fb-c35f564ffc8c)"
+    },
+    {
+      "id": "DEV-0067-E",
+      "summary": "Admin ops sanctioned amendment: SANCTIONED_ADMIN_OPS gains exactly (GET /admin/v1/conversations), (GET /admin/v1/conversations/{threadId}), (DELETE /admin/v1/conversations/{threadId}) — one entry per registered op, named exactly as registered, no wildcards/prefixes/speculative entries. Validator amendment commit f76b22f8 touches only scripts/validation/validate_active_implementation.py + its tests; dual CR+SA approval on that exact head precedes the program-checkpoints.json record (dual-approval protocol, mirroring TP-IMP-0064 b3030e0d). CONTRACT-COMPAT passes because target+sanctioned-set matches implementation, not by suppression.",
+      "rationale": "Admin conversation ops are required by the FEAT-130 admin crypto-shred surface and are absent from the frozen admin target; without the pinned sanction the CONTRACT-COMPAT pillar blocks the slice. Frozen-corpus bytes untouched.",
+      "source": "Tech Lead rulings on PAND-105 (comments 01a29abe-13f3-7e4a-b8d0-e9ecf38a906e; DEV-D supersession 01a29ae0-6998-7037-b6fb-c35f564ffc8c)"
+    },
+    {
+      "id": "DEV-0067-F",
+      "summary": "Posture source: live projects.allow_stateful_threads read via conversation store, PK lookup only on stateful requests (previous_response_id, conversation, /v1/conversations*, background:true); stateless hot path performs no project lookup; no snapshot schema change. Exact emitted codes per trigger (DEV-A precedence): thread attach / POST /v1/conversations -> 400 stateful_thread_disabled; background-only -> 400 stateful_mode_disabled; missing project on a stateful request is treated as stateless (same per-trigger codes); other lookup failures -> 503 upstream_error (api_error); unwired store -> stateless treatment (400 stateful_*).",
+      "rationale": "Snapshot views carry no project posture field; adding one is a cross-cutting schema change out of slice scope. Fail-closed: any lookup error or missing project on a stateful request rejects pre-dispatch (no upstream call, no thread creation).",
+      "source": "Tech Lead rulings on PAND-105 (comments 01a29abe-13f3-7e4a-b8d0-e9ecf38a906e; DEV-D supersession 01a29ae0-6998-7037-b6fb-c35f564ffc8c)"
+    }
+  ]
+}

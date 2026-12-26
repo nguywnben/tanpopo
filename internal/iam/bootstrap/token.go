@@ -35,8 +35,8 @@ const (
 	TokenPrefix          = "tp_boot_"
 	MinBootstrapTokenLen = 32
 
-	maxBootstrapTokenFailures  = 10
-	bootstrapRateWindowMs      = int64(5 * 60 * 1000)
+	maxBootstrapTokenFailures = 10
+	bootstrapRateWindowMs     = int64(5 * 60 * 1000)
 )
 
 // Canonical bootstrap error sentinels.
@@ -50,12 +50,12 @@ var (
 
 // CompleteRequest captures the first-run bootstrap ownership payload (openapi/admin-v1.yaml).
 type CompleteRequest struct {
-	BootstrapToken               string
-	OwnerEmail                   string
-	OwnerPassword                string
-	OrgName                      string
-	ProjectName                  string
-	MasterKEKBackupAcknowledged  bool
+	BootstrapToken              string
+	OwnerEmail                  string
+	OwnerPassword               string
+	OrgName                     string
+	ProjectName                 string
+	MasterKEKBackupAcknowledged bool
 }
 
 // CompleteResult returns the atomically provisioned tenant/owner IDs.
@@ -486,9 +486,9 @@ func (m *Manager) CompleteWithProvisioner(
 	if _, err := tx.ExecContext(ctx, port.Rebind(m.dialect, `
 		INSERT INTO organizations (
 			id, slug, display_name, status, default_data_region,
-			min_plugin_trust, require_four_eyes_approval, version, created_at_ms, updated_at_ms
-		) VALUES (?, ?, ?, 'ACTIVE', NULL, 'ANY_APPROVED', ?, 1, ?, ?)`),
-		orgID, orgSlug, orgName, port.BoolVal(m.dialect, false), now, now,
+			min_plugin_trust, require_four_eyes_approval, witness_org_digest, version, created_at_ms, updated_at_ms
+		) VALUES (?, ?, ?, 'ACTIVE', NULL, 'ANY_APPROVED', ?, ?, 1, ?, ?)`),
+		orgID, orgSlug, orgName, port.BoolVal(m.dialect, false), port.WitnessOrgDigest(orgID), now, now,
 	); err != nil {
 		return nil, mapRaceOrErr(err)
 	}
@@ -499,9 +499,9 @@ func (m *Manager) CompleteWithProvisioner(
 
 	if _, err := tx.ExecContext(ctx, port.Rebind(m.dialect, `
 		INSERT INTO projects (
-			id, org_id, slug, display_name, status, enforced_region, version, created_at_ms, updated_at_ms
-		) VALUES (?, ?, ?, ?, 'ACTIVE', NULL, 1, ?, ?)`),
-		projID, orgID, projSlug, projName, now, now,
+			id, org_id, slug, display_name, status, enforced_region, witness_project_digest, version, created_at_ms, updated_at_ms
+		) VALUES (?, ?, ?, ?, 'ACTIVE', NULL, ?, 1, ?, ?)`),
+		projID, orgID, projSlug, projName, port.WitnessProjectDigest(orgID, projID), now, now,
 	); err != nil {
 		return nil, mapRaceOrErr(err)
 	}

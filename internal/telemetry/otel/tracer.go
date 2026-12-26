@@ -49,8 +49,12 @@ const (
 	MaxDebugCaptureTTLHours int64 = 72
 	// MaxDebugBlobCiphertextBytes enforces the 256 KiB cap on encrypted debug_payload_blobs payloads.
 	MaxDebugBlobCiphertextBytes = 256 * 1024
-	// aesGCMTagBytes accounts for the 16-byte GCM authentication tag when bounding plaintext.
-	aesGCMTagBytes = 16
+	// aesGCMTagBytes accounts for the vault v2 seal overhead when bounding
+	// plaintext: 12-byte module nonce embedded in the ciphertext plus the
+	// 16-byte GCM tag (TP-IMP-0052 NewGCMWithRandomNonce format). Legacy v1
+	// rows carry the nonce in a separate column (16-byte overhead) and
+	// remain readable; new seals are v2.
+	aesGCMTagBytes = 16 + 12
 	// MaxActiveDebugSessions bounds the in-memory debug session registry.
 	MaxActiveDebugSessions = 4096
 	// DefaultMaxPersistQueueBytes caps the async trace/blob DB persistence queue at 8 MiB.
@@ -479,10 +483,10 @@ type scrubbedSpanSnapshot struct {
 	statusMsg  string
 }
 
-func (s *scrubbedSpanSnapshot) Name() string                      { return s.name }
-func (s *scrubbedSpanSnapshot) Attributes() []attribute.KeyValue  { return s.attributes }
-func (s *scrubbedSpanSnapshot) Events() []sdktrace.Event          { return s.events }
-func (s *scrubbedSpanSnapshot) Links() []sdktrace.Link            { return s.links }
+func (s *scrubbedSpanSnapshot) Name() string                     { return s.name }
+func (s *scrubbedSpanSnapshot) Attributes() []attribute.KeyValue { return s.attributes }
+func (s *scrubbedSpanSnapshot) Events() []sdktrace.Event         { return s.events }
+func (s *scrubbedSpanSnapshot) Links() []sdktrace.Link           { return s.links }
 func (s *scrubbedSpanSnapshot) Status() sdktrace.Status {
 	st := s.ReadOnlySpan.Status()
 	st.Description = s.statusMsg
@@ -534,6 +538,10 @@ func (p *RingBufferSpanProcessor) scrubSpan(s sdktrace.ReadOnlySpan) sdktrace.Re
 			})
 		}
 	}
+	// TP-IMP-0076 FEAT-050: map scrubbed metadata to gen_ai.* semantic
+	// attributes at export time (0 payload bytes by construction).
+	safeAttrs = append(safeAttrs, genAIAttributes(s.Name(), s.Status().Code, safeAttrs)...)
+
 	return &scrubbedSpanSnapshot{
 		ReadOnlySpan: s,
 		name:         p.redactor.SanitizeString(s.Name()),
@@ -590,31 +598,44 @@ func estimateSpanBytes(s sdktrace.ReadOnlySpan) int64 {
 }
 
 // PipelineConfig wires Tanpopo's unified observability plane (metrics, traces, logs, TTL store).
+// CapsuleHookFunc receives scrubbed debug payloads for HPKE flight
+// recorder capture (TP-IMP-0078, FEAT-134). It runs synchronously
+// after the primary debug blob persists; errors are swallowed by the
+// pipeline and never fail or alter the primary blob path.
+type CapsuleHookFunc func(ctx context.Context, orgID, projectID, requestID string, scrubbed []byte, expiresAtMs int64) error
+
 type PipelineConfig struct {
-	ServiceName               string
-	ServiceVersion            string
-	IncludeTenantLabels       *bool
-	MetricsScrapeToken        string
+	ServiceName                string
+	ServiceVersion             string
+	IncludeTenantLabels        *bool
+	MetricsScrapeToken         string
 	AllowUnauthenticatedScrape bool
-	OTLPEndpoint              string
-	OTLPTracesEndpoint        string
-	OTLPMetricsEndpoint       string
-	OTLPLogsEndpoint          string
-	OTLPHTTPClient            *http.Client
-	OTLPExporter              sdktrace.SpanExporter
-	OTLPAllowPrivateIP        bool
-	OTLPAllowedCIDRs          []string
-	OTLPControlHook           func(network, address string, c syscall.RawConn) error
-	MaxRingBufferBytes        int64
-	MaxPersistQueueBytes      int64
-	ExportTimeout             time.Duration
-	FlushInterval             time.Duration
-	MetricsExportInterval     time.Duration
-	CapturePayloads           bool // Always false by default per OPS-AC-10
-	DB                        *sql.DB
-	Vault                     *vault.Store
-	LogOut                    io.Writer
-	NowMs                     func() int64
+	OTLPEndpoint               string
+	OTLPTracesEndpoint         string
+	OTLPMetricsEndpoint        string
+	OTLPLogsEndpoint           string
+	OTLPHTTPClient             *http.Client
+	OTLPExporter               sdktrace.SpanExporter
+	OTLPAllowPrivateIP         bool
+	OTLPAllowedCIDRs           []string
+	OTLPControlHook            func(network, address string, c syscall.RawConn) error
+	MaxRingBufferBytes         int64
+	MaxPersistQueueBytes       int64
+	ExportTimeout              time.Duration
+	FlushInterval              time.Duration
+	MetricsExportInterval      time.Duration
+	CapturePayloads            bool // Always false by default per OPS-AC-10
+	DB                         *sql.DB
+	Vault                      *vault.Store
+	LogOut                     io.Writer
+	NowMs                      func() int64
+	// TraceFanout, when set, receives a metadata-only frame for every
+	// persisted request trace (FEAT-053 live tail). Nil disables fan-out.
+	TraceFanout TraceFanout
+	// CapsuleHook, when set, receives scrubbed debug payloads for
+	// HPKE capsule capture (TP-IMP-0078). Nil leaves capture disabled
+	// (BRULE-025 disabled-by-default) and the blob path unchanged.
+	CapsuleHook CapsuleHookFunc
 }
 
 type guardedOTLPClient struct {
@@ -705,10 +726,12 @@ type Pipeline struct {
 	logExporter     *ringLogExporter
 	metricsExporter *otlpMetricsExporter
 
-	db      *sql.DB
-	dialect port.Dialect
-	vault   *vault.Store
-	nowMs   func() int64
+	db          *sql.DB
+	dialect     port.Dialect
+	vault       *vault.Store
+	nowMs       func() int64
+	traceFanout TraceFanout
+	capsuleHook CapsuleHookFunc
 
 	sessMu   sync.RWMutex
 	sessions map[string]DebugCaptureSession // key: session ID
@@ -858,6 +881,8 @@ func NewPipeline(cfg PipelineConfig) (*Pipeline, error) {
 		dialect:         dialect,
 		vault:           cfg.Vault,
 		nowMs:           nowMs,
+		traceFanout:     cfg.TraceFanout,
+		capsuleHook:     cfg.CapsuleHook,
 		sessions:        make(map[string]DebugCaptureSession),
 		persistMaxBytes: maxPersistBytes,
 		persistMaxItems: DefaultMaxPersistQueueItems,
@@ -1381,6 +1406,7 @@ const insertRequestTraceMetaSQL = `
 type preparedTraceRow struct {
 	normOrg string
 	args    [21]any
+	frame   TraceFrame
 }
 
 func (p *Pipeline) prepareRequestTraceRow(rec RequestTraceRecord) (preparedTraceRow, bool) {
@@ -1423,9 +1449,13 @@ func (p *Pipeline) prepareRequestTraceRow(rec RequestTraceRecord) (preparedTrace
 			OffsetUs:   off,
 			DurationUs: dur,
 			Status:     p.Redactor.SanitizeString(st.Status),
-			Detail:     p.Redactor.SanitizeString(st.Detail),
+			Detail:     p.Redactor.ScrubErrorMessage(st.Detail),
 		})
 	}
+	// FEAT-047: persist the canonical 12-stage waterfall (missing stages
+	// render zero-duration/skipped; extras such as ExtensionHook keep
+	// their recorded spans after the canonical block).
+	safeStages = NormalizeWaterfallStages(safeStages, rec.TTFTMs)
 	stagesJSONBytes, err := json.Marshal(safeStages)
 	if err != nil {
 		stagesJSONBytes = []byte("[]")
@@ -1442,8 +1472,23 @@ func (p *Pipeline) prepareRequestTraceRow(rec RequestTraceRecord) (preparedTrace
 	}
 
 	normOrg := truncateStr(rec.OrgID, 40)
+	routeSlug := truncateStr(p.Redactor.SanitizeString(rec.RouteSlug), 128)
 	return preparedTraceRow{
 		normOrg: normOrg,
+		frame: TraceFrame{
+			OrgID:           normOrg,
+			ProjectID:       truncateStr(rec.ProjectID, 40),
+			EnvID:           truncateStr(rec.EnvID, 40),
+			RequestID:       truncateStr(rec.RequestID, 40),
+			EntryPoint:      entryPoint,
+			RouteSlug:       routeSlug,
+			HTTPStatus:      rec.HTTPStatus,
+			ErrorCode:       errCode,
+			TTFTMs:          rec.TTFTMs,
+			DurationMs:      totalMs,
+			CreatedAtMs:     now,
+			WaterfallStages: safeStages,
+		},
 		args: [21]any{
 			truncateStr(rec.RequestID, 40),
 			now,
@@ -1454,7 +1499,7 @@ func (p *Pipeline) prepareRequestTraceRow(rec RequestTraceRecord) (preparedTrace
 			nullIfEmpty(truncateStr(rec.VirtualKeyID, 40)),
 			entryPoint,
 			nullIfEmpty(otelTraceID),
-			nullIfEmpty(truncateStr(p.Redactor.SanitizeString(rec.RouteSlug), 128)),
+			nullIfEmpty(routeSlug),
 			nullIfEmpty(truncateStr(rec.SelectedDeploymentID, 40)),
 			nullIfEmpty(truncateStr(rec.ConnectionID, 40)),
 			nullIfEmpty(truncateStr(rec.ExtensionInstallationID, 40)),
@@ -1470,6 +1515,18 @@ func (p *Pipeline) prepareRequestTraceRow(rec RequestTraceRecord) (preparedTrace
 	}, true
 }
 
+// publishTraceFrame fans a persisted trace out to live-tail subscribers
+// (FEAT-053). It never blocks and never fails the recording path.
+func (p *Pipeline) publishTraceFrame(ctx context.Context, frame TraceFrame) {
+	if p == nil || p.traceFanout == nil {
+		return
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	p.traceFanout.PublishTrace(ctx, frame)
+}
+
 func (p *Pipeline) writeRequestTrace(ctx context.Context, rec RequestTraceRecord) error {
 	if p == nil || p.db == nil {
 		return nil
@@ -1481,7 +1538,11 @@ func (p *Pipeline) writeRequestTrace(ctx context.Context, rec RequestTraceRecord
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	return p.execOrgScoped(ctx, row.normOrg, insertRequestTraceMetaSQL, row.args[:]...)
+	if err := p.execOrgScoped(ctx, row.normOrg, insertRequestTraceMetaSQL, row.args[:]...); err != nil {
+		return err
+	}
+	p.publishTraceFrame(ctx, row.frame)
+	return nil
 }
 
 func (p *Pipeline) writeRequestTraceBatch(ctx context.Context, recs []RequestTraceRecord) error {
@@ -1504,7 +1565,11 @@ func (p *Pipeline) writeRequestTraceBatch(ctx context.Context, recs []RequestTra
 		return nil
 	}
 	if len(rows) == 1 {
-		return p.execOrgScoped(ctx, rows[0].normOrg, insertRequestTraceMetaSQL, rows[0].args[:]...)
+		if err := p.execOrgScoped(ctx, rows[0].normOrg, insertRequestTraceMetaSQL, rows[0].args[:]...); err != nil {
+			return err
+		}
+		p.publishTraceFrame(ctx, rows[0].frame)
+		return nil
 	}
 
 	tx, err := p.db.BeginTx(ctx, nil)
@@ -1535,7 +1600,13 @@ func (p *Pipeline) writeRequestTraceBatch(ctx context.Context, recs []RequestTra
 	if err := stmt.Close(); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	for i := range rows {
+		p.publishTraceFrame(ctx, rows[i].frame)
+	}
+	return nil
 }
 
 // StoreDebugBlobIfAuthorized persists an AEAD Project-DEK-sealed debug payload blob (capped
@@ -1601,6 +1672,12 @@ func (p *Pipeline) writeDebugBlobIfAuthorized(ctx context.Context, orgID, projec
 	)
 	if err != nil {
 		return false, fmt.Errorf("telemetry: insert debug_payload_blobs: %w", err)
+	}
+	// TP-IMP-0078: HPKE flight-recorder sidecar capture. Nil hook
+	// leaves this path byte-identical; hook errors never fail or
+	// alter the primary blob (already persisted above).
+	if p.capsuleHook != nil {
+		_ = p.capsuleHook(ctx, normOrgID, normProjID, normReqID, scrubbed, expMs)
 	}
 	return true, nil
 }

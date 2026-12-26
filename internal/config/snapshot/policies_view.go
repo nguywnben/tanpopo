@@ -434,6 +434,14 @@ func loadPoliciesSQL(ctx context.Context, tx *sql.Tx) *PolicyCatalogView {
 }
 
 func loadPoliciesIntoSQL(ctx context.Context, tx *sql.Tx, d port.Dialect, cat *PolicyCatalogView) {
+	loadPoliciesFilteredSQL(ctx, tx, d, cat, "", false)
+}
+
+func loadPoliciesForOrgIntoSQL(ctx context.Context, tx *sql.Tx, d port.Dialect, orgID string, cat *PolicyCatalogView) {
+	loadPoliciesFilteredSQL(ctx, tx, d, cat, orgID, true)
+}
+
+func loadPoliciesFilteredSQL(ctx context.Context, tx *sql.Tx, d port.Dialect, cat *PolicyCatalogView, orgID string, filterOrg bool) {
 	if cat.corruptErr != nil {
 		return
 	}
@@ -442,9 +450,20 @@ func loadPoliciesIntoSQL(ctx context.Context, tx *sql.Tx, d port.Dialect, cat *P
 		       failure_mode, rules_json, enabled, version, created_at_ms, updated_at_ms
 		FROM policies
 		WHERE enabled = %s
-		ORDER BY created_at_ms ASC, id ASC
 	`, sqlBoolExpr(d, true))
-	rows, err := tx.QueryContext(ctx, query)
+	if filterOrg {
+		query += ` AND org_id = ?`
+	}
+	query += `
+		ORDER BY created_at_ms ASC, id ASC
+	`
+	var rows *sql.Rows
+	var err error
+	if filterOrg {
+		rows, err = tx.QueryContext(ctx, query, orgID)
+	} else {
+		rows, err = tx.QueryContext(ctx, query)
+	}
 	if err != nil {
 		cat.corruptErr = fmt.Errorf("query policies: %w", err)
 		return

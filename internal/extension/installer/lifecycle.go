@@ -50,6 +50,12 @@ var (
 	ErrLockfileIntegrity = errors.New("installer: tanpopo.lock verification failed")
 	// ErrLockfileSyncFailed indicates SQLite committed the state transition but post-commit tanpopo.lock sync failed.
 	ErrLockfileSyncFailed = errors.New("installer: committed in database but tanpopo.lock sync failed")
+	// ErrQuarantinedDirectEnable is the canonical
+	// quarantined_direct_enable_forbidden (409) condition
+	// (TP-IMP-0053/DEF-082): a QUARANTINED installation must be explicitly
+	// unquarantined to INSTALLED_DISABLED before re-enabling; kill-switch
+	// clear alone never re-enables it.
+	ErrQuarantinedDirectEnable = errors.New("installer: quarantined installation must be unquarantined before enabling")
 )
 
 var validSM01Transitions = map[string]map[string]bool{
@@ -503,6 +509,9 @@ type StageInstallRequest struct {
 	// is available; StageFreshInstall still reports signature_verified=false and
 	// origin_trust_tier=unverified_external unless a valid Root signature verifies.
 	TrustedBuiltinArchive bool
+	// ExpectedTreeMerkleSHA256 optionally pins the ADR-CAND-04 tree
+	// root (compile-time builtin pins, FND-010). Mismatch fails closed.
+	ExpectedTreeMerkleSHA256 string
 	// Optional TargetOrgID enforces CheckOrgMinTrustPolicy immediately at staging time if supplied (CT-20).
 	TargetOrgID string
 }
@@ -558,7 +567,7 @@ func (s *LifecycleService) StageFreshInstall(ctx context.Context, req StageInsta
 		return nil, err
 	}
 
-	prov, err := verifyStageProvenance(vm, extracted.BundleSHA256, req.Source.ExpectedSHA256, req.Signature, s.keyring, req.TrustedBuiltinArchive)
+	prov, err := verifyStageProvenanceForExtract(vm, extracted, req.Source.ExpectedSHA256, req.ExpectedTreeMerkleSHA256, req.Signature, s.keyring, req.TrustedBuiltinArchive)
 	if err != nil {
 		s.emitAudit(ctx, req.TargetOrgID, req.ActorID, req.RequestID, "extension.provenance_rejected", "extension_package", vm.Manifest.Metadata.ID, map[string]any{
 			"reason": err.Error(),
@@ -576,7 +585,7 @@ func (s *LifecycleService) StageFreshInstall(ctx context.Context, req StageInsta
 		}
 	}
 
-	if err := s.checkRevocations(ctx, vm.Manifest.Metadata.ID, vm.Manifest.Metadata.Version, extracted.BundleSHA256); err != nil {
+	if err := s.checkRevocations(ctx, vm.Manifest.Metadata.ID, vm.Manifest.Metadata.Version, extracted.BundleSHA256, extracted.TreeMerkleSHA256); err != nil {
 		s.emitAudit(ctx, req.TargetOrgID, req.ActorID, req.RequestID, "extension.revocation_blocked", "extension_package", vm.Manifest.Metadata.ID, map[string]any{
 			"version": vm.Manifest.Metadata.Version,
 			"sha256":  extracted.BundleSHA256,
@@ -700,11 +709,11 @@ func (s *LifecycleService) StageFreshInstall(ctx context.Context, req StageInsta
 	if _, err := tx.ExecContext(ctx, s.rebind(`
 		INSERT INTO extension_versions (
 			id, package_id, semver, contract_version, core_version_range, execution_tier,
-			bundle_sha256, signature_verified, enterprise_signed, signing_key_fingerprint, enterprise_key_fingerprint,
+			bundle_sha256, tree_merkle_sha256, signature_verified, enterprise_signed, signing_key_fingerprint, enterprise_key_fingerprint,
 			source_uri, manifest_json, sbom_digest, created_at_ms
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
 		verID, pkgID, vm.Manifest.Metadata.Version, vm.Manifest.Compatibility.ContractVersion,
-		vm.Manifest.Compatibility.CoreVersionRange, vm.ExecutionTier, extracted.BundleSHA256,
+		vm.Manifest.Compatibility.CoreVersionRange, vm.ExecutionTier, extracted.BundleSHA256, nullStr(extracted.TreeMerkleSHA256),
 		port.BoolVal(s.dialect, prov.SignatureVerified), port.BoolVal(s.dialect, prov.EnterpriseSigned), nullStr(prov.SigningKeyFingerprint), nullStr(prov.EnterpriseKeyFingerprint), canonSourceURI,
 		string(manifestJSON), nullStr(req.SBOMDigest), now,
 	); err != nil {
@@ -858,7 +867,7 @@ func (s *LifecycleService) ApproveAndActivate(ctx context.Context, req ApproveIn
 	if err != nil {
 		return nil, err
 	}
-	if rerr := s.checkRevocationsTx(ctx, tx, rowData.canonicalName, candInfo.semver, candInfo.bundleSHA256); rerr != nil {
+	if rerr := s.checkRevocationsTx(ctx, tx, rowData.canonicalName, candInfo.semver, candInfo.bundleSHA256, candInfo.treeMerkleSHA256); rerr != nil {
 		_ = tx.Rollback()
 		s.emitAudit(ctx, req.OrgID, req.ApproverPrincipalID, req.RequestID, "extension.activation_blocked_revoked", "extension_installation", req.InstallationID, map[string]any{
 			"canonical_name":    rowData.canonicalName,
@@ -955,6 +964,8 @@ type StageUpgradeRequest struct {
 	OrgID                 string
 	RequestID             string
 	TrustedBuiltinArchive bool
+	// ExpectedTreeMerkleSHA256 optionally pins the ADR-CAND-04 tree root.
+	ExpectedTreeMerkleSHA256 string
 }
 
 // StageUpgradeResult reports whether the upgrade cut over directly (DeltaP == 0) or
@@ -993,11 +1004,11 @@ func (s *LifecycleService) StageUpgrade(ctx context.Context, req StageUpgradeReq
 	if err != nil {
 		return nil, err
 	}
-	prov, err := verifyStageProvenance(vm, extracted.BundleSHA256, req.Source.ExpectedSHA256, req.Signature, s.keyring, req.TrustedBuiltinArchive)
+	prov, err := verifyStageProvenanceForExtract(vm, extracted, req.Source.ExpectedSHA256, req.ExpectedTreeMerkleSHA256, req.Signature, s.keyring, req.TrustedBuiltinArchive)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.checkRevocations(ctx, vm.Manifest.Metadata.ID, vm.Manifest.Metadata.Version, extracted.BundleSHA256); err != nil {
+	if err := s.checkRevocations(ctx, vm.Manifest.Metadata.ID, vm.Manifest.Metadata.Version, extracted.BundleSHA256, extracted.TreeMerkleSHA256); err != nil {
 		return nil, err
 	}
 
@@ -1084,11 +1095,11 @@ func (s *LifecycleService) StageUpgrade(ctx context.Context, req StageUpgradeReq
 	if _, err := tx.ExecContext(ctx, s.rebind(`
 		INSERT INTO extension_versions (
 			id, package_id, semver, contract_version, core_version_range, execution_tier,
-			bundle_sha256, signature_verified, enterprise_signed, signing_key_fingerprint, enterprise_key_fingerprint,
+			bundle_sha256, tree_merkle_sha256, signature_verified, enterprise_signed, signing_key_fingerprint, enterprise_key_fingerprint,
 			source_uri, manifest_json, sbom_digest, created_at_ms
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
 		newVerID, rowData.packageID, vm.Manifest.Metadata.Version, vm.Manifest.Compatibility.ContractVersion,
-		vm.Manifest.Compatibility.CoreVersionRange, vm.ExecutionTier, extracted.BundleSHA256,
+		vm.Manifest.Compatibility.CoreVersionRange, vm.ExecutionTier, extracted.BundleSHA256, nullStr(extracted.TreeMerkleSHA256),
 		port.BoolVal(s.dialect, prov.SignatureVerified), port.BoolVal(s.dialect, prov.EnterpriseSigned), nullStr(prov.SigningKeyFingerprint), nullStr(prov.EnterpriseKeyFingerprint),
 		canonSourceURI, string(manifestJSON), nullStr(req.SBOMDigest), now,
 	); err != nil {
@@ -1222,7 +1233,7 @@ func (s *LifecycleService) StageUpgrade(ctx context.Context, req StageUpgradeReq
 	}
 	if lerr := s.syncLockfileEntry(
 		rowData.canonicalName, prov.OriginTrustTier, candInfo, vm.Permissions, approver, now,
-		&lockfile.PinnedRollback{Version: oldActiveInfo.semver, ArtifactSHA256: oldActiveInfo.bundleSHA256},
+		&lockfile.PinnedRollback{Version: oldActiveInfo.semver, ArtifactSHA256: oldActiveInfo.bundleSHA256, TreeMerkleSHA256: oldActiveInfo.treeMerkleSHA256},
 	); lerr != nil {
 		s.emitAudit(ctx, req.OrgID, req.ActorID, req.RequestID, "extension.lockfile_sync_failed", "extension_installation", req.InstallationID, map[string]any{
 			"canonical_name": rowData.canonicalName,
@@ -1296,7 +1307,7 @@ func (s *LifecycleService) RequestActivePermissionReconsent(
 	if err != nil {
 		return nil, PermissionDelta{}, err
 	}
-	if rerr := s.checkRevocationsTx(ctx, tx, rowData.canonicalName, activeInfo.semver, activeInfo.bundleSHA256); rerr != nil {
+	if rerr := s.checkRevocationsTx(ctx, tx, rowData.canonicalName, activeInfo.semver, activeInfo.bundleSHA256, activeInfo.treeMerkleSHA256); rerr != nil {
 		_ = tx.Rollback()
 		s.emitAudit(ctx, orgID, actorID, requestID, "extension.reconsent_blocked_revoked", "extension_installation", installationID, map[string]any{
 			"canonical_name": rowData.canonicalName,
@@ -1403,7 +1414,7 @@ func (s *LifecycleService) ApproveEscalatedUpgrade(ctx context.Context, installa
 	if err != nil {
 		return nil, err
 	}
-	if rerr := s.checkRevocationsTx(ctx, tx, rowData.canonicalName, candInfo.semver, candInfo.bundleSHA256); rerr != nil {
+	if rerr := s.checkRevocationsTx(ctx, tx, rowData.canonicalName, candInfo.semver, candInfo.bundleSHA256, candInfo.treeMerkleSHA256); rerr != nil {
 		_ = tx.Rollback()
 		s.emitAudit(ctx, orgID, approverPrincipalID, requestID, "extension.activation_blocked_revoked", "extension_installation", installationID, map[string]any{
 			"canonical_name":    rowData.canonicalName,
@@ -1455,10 +1466,10 @@ func (s *LifecycleService) ApproveEscalatedUpgrade(ctx context.Context, installa
 	}
 	var rollbackPin *lockfile.PinnedRollback
 	if !sameVersionReconsent {
-		rollbackPin = &lockfile.PinnedRollback{Version: oldInfo.semver, ArtifactSHA256: oldInfo.bundleSHA256}
+		rollbackPin = &lockfile.PinnedRollback{Version: oldInfo.semver, ArtifactSHA256: oldInfo.bundleSHA256, TreeMerkleSHA256: oldInfo.treeMerkleSHA256}
 	} else if rowData.prevPinnedVerID != nil {
 		if prevInfo, perr := s.loadVersionInfoTx(ctx, tx, *rowData.prevPinnedVerID); perr == nil {
-			rollbackPin = &lockfile.PinnedRollback{Version: prevInfo.semver, ArtifactSHA256: prevInfo.bundleSHA256}
+			rollbackPin = &lockfile.PinnedRollback{Version: prevInfo.semver, ArtifactSHA256: prevInfo.bundleSHA256, TreeMerkleSHA256: prevInfo.treeMerkleSHA256}
 		} else if !errors.Is(perr, port.ErrNotFound) {
 			return nil, perr
 		}
@@ -1609,7 +1620,7 @@ func (s *LifecycleService) RollbackInstallation(ctx context.Context, installatio
 	}
 
 	// CR-06: Never allow rollback to re-activate a CRITICAL / CRITICAL_MALICIOUS revoked version.
-	if rerr := s.checkRevocationsTx(ctx, tx, rowData.canonicalName, targetPrevInfo.semver, targetPrevInfo.bundleSHA256); rerr != nil {
+	if rerr := s.checkRevocationsTx(ctx, tx, rowData.canonicalName, targetPrevInfo.semver, targetPrevInfo.bundleSHA256, targetPrevInfo.treeMerkleSHA256); rerr != nil {
 		_ = tx.Rollback()
 		s.emitAudit(ctx, orgID, actorID, requestID, "extension.rollback_blocked_revoked", "extension_installation", installationID, map[string]any{
 			"canonical_name": rowData.canonicalName,
@@ -1899,6 +1910,9 @@ func (s *LifecycleService) EnableDisabledInstallation(ctx context.Context, insta
 	if rowData.version != expectedVersion {
 		return nil, port.ErrVersionConflict
 	}
+	if rowData.state == StateQuarantined {
+		return nil, fmt.Errorf("%w: installation %q is QUARANTINED", ErrQuarantinedDirectEnable, installationID)
+	}
 	if rowData.state != StateInstalledDisabled || !IsValidSM01Transition(rowData.state, StateEnabledActive) {
 		return nil, fmt.Errorf("%w: cannot enable installation from state %s", ErrInvalidStateTransition, rowData.state)
 	}
@@ -1910,7 +1924,7 @@ func (s *LifecycleService) EnableDisabledInstallation(ctx context.Context, insta
 	if err != nil {
 		return nil, err
 	}
-	if rerr := s.checkRevocationsTx(ctx, tx, rowData.canonicalName, actInfo.semver, actInfo.bundleSHA256); rerr != nil {
+	if rerr := s.checkRevocationsTx(ctx, tx, rowData.canonicalName, actInfo.semver, actInfo.bundleSHA256, actInfo.treeMerkleSHA256); rerr != nil {
 		_ = tx.Rollback()
 		s.emitAudit(ctx, orgID, actorID, requestID, "extension.activation_blocked_revoked", "extension_installation", installationID, map[string]any{
 			"canonical_name":    rowData.canonicalName,
@@ -2542,11 +2556,15 @@ func (s *LifecycleService) GetInstallation(ctx context.Context, installationID s
 }
 
 func (s *LifecycleService) extractRequestArchive(r io.Reader, path string) (*ExtractedArchive, error) {
+	keys, kerr := trustedKeysForKeyring(s.keyring)
+	if kerr != nil {
+		return nil, fmt.Errorf("%w: trusted key enrollment: %v", ErrInvalidArchive, kerr)
+	}
 	if r != nil {
-		return ExtractSafeArchive(r, s.pluginsDir)
+		return ExtractSafeArchiveWithTrustedKeys(r, s.pluginsDir, keys)
 	}
 	if strings.TrimSpace(path) != "" {
-		return ExtractSafeArchiveFromFile(path, s.pluginsDir)
+		return ExtractSafeArchiveFromFileWithTrustedKeys(path, s.pluginsDir, keys)
 	}
 	return nil, fmt.Errorf("%w: either ArchiveReader or ArchivePath is required", ErrInvalidArchive)
 }
@@ -2565,15 +2583,15 @@ func (s *LifecycleService) checkOrgTrustInDB(ctx context.Context, orgID, originT
 	return CheckOrgMinTrustPolicy(minTrust, originTrustTier, enterpriseSigned)
 }
 
-func (s *LifecycleService) checkRevocations(ctx context.Context, pkgSlug, semver, bundleSHA256 string) error {
+func (s *LifecycleService) checkRevocations(ctx context.Context, pkgSlug, semver, bundleSHA256, treeMerkleSHA256 string) error {
 	var severity, reason string
 	err := s.db.QueryRowContext(ctx, s.rebind(`
 		SELECT severity, reason
 		FROM extension_revocations
-		WHERE package_slug = ? AND (version_or_sha256 = ? OR version_or_sha256 = ?)
+		WHERE package_slug = ? AND (version_or_sha256 = ? OR version_or_sha256 = ? OR version_or_sha256 = ?)
 		  AND severity IN ('CRITICAL', 'CRITICAL_MALICIOUS')
 		ORDER BY version_serial DESC LIMIT 1`),
-		pkgSlug, semver, bundleSHA256,
+		pkgSlug, semver, bundleSHA256, treeMerkleSHA256,
 	).Scan(&severity, &reason)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
@@ -2608,6 +2626,7 @@ func (s *LifecycleService) syncLockfileEntry(
 		Version:                      ver.semver,
 		Origin:                       ver.sourceURI,
 		ArtifactSHA256:               ver.bundleSHA256,
+		TreeMerkleSHA256:             ver.treeMerkleSHA256,
 		ContractVersion:              ver.contractVersion,
 		TrustTier:                    originTrustTier,
 		EnterpriseSigned:             deriveEnterpriseSignedFromVersion(ver, s.keyring),
@@ -2707,6 +2726,7 @@ type versionRowInfo struct {
 	contractVersion       string
 	executionTier         string
 	bundleSHA256          string
+	treeMerkleSHA256      string
 	signatureVerified     bool
 	enterpriseSigned      bool
 	fingerprint           string
@@ -2725,11 +2745,11 @@ func (s *LifecycleService) loadVersionInfoTx(ctx context.Context, tx *sql.Tx, ve
 		mJSON   string
 	)
 	err := tx.QueryRowContext(ctx, s.rebind(`
-		SELECT id, semver, contract_version, execution_tier, bundle_sha256,
+		SELECT id, semver, contract_version, execution_tier, bundle_sha256, COALESCE(tree_merkle_sha256, ''),
 		       signature_verified, enterprise_signed, signing_key_fingerprint, COALESCE(enterprise_key_fingerprint, ''),
 		       source_uri, manifest_json
 		FROM extension_versions WHERE id = ?`), versionID,
-	).Scan(&v.id, &v.semver, &v.contractVersion, &v.executionTier, &v.bundleSHA256, &sigBool, &entBool, &fp, &entFP, &v.sourceURI, &mJSON)
+	).Scan(&v.id, &v.semver, &v.contractVersion, &v.executionTier, &v.bundleSHA256, &v.treeMerkleSHA256, &sigBool, &entBool, &fp, &entFP, &v.sourceURI, &mJSON)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, port.ErrNotFound
@@ -2779,15 +2799,15 @@ func (s *LifecycleService) preflightLockfile() error {
 	return nil
 }
 
-func (s *LifecycleService) checkRevocationsTx(ctx context.Context, tx *sql.Tx, pkgSlug, semver, bundleSHA256 string) error {
+func (s *LifecycleService) checkRevocationsTx(ctx context.Context, tx *sql.Tx, pkgSlug, semver, bundleSHA256, treeMerkleSHA256 string) error {
 	var severity, reason string
 	err := tx.QueryRowContext(ctx, s.rebind(`
 		SELECT severity, reason
 		FROM extension_revocations
-		WHERE package_slug = ? AND (version_or_sha256 = ? OR version_or_sha256 = ?)
+		WHERE package_slug = ? AND (version_or_sha256 = ? OR version_or_sha256 = ? OR version_or_sha256 = ?)
 		  AND severity IN ('CRITICAL', 'CRITICAL_MALICIOUS')
 		ORDER BY version_serial DESC LIMIT 1`),
-		pkgSlug, semver, bundleSHA256,
+		pkgSlug, semver, bundleSHA256, treeMerkleSHA256,
 	).Scan(&severity, &reason)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil

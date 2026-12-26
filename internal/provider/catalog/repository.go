@@ -10,6 +10,7 @@ package catalog
 
 import (
 	"context"
+	"crypto/ed25519"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -116,7 +117,18 @@ var validCapabilityFlags = map[string]struct{}{
 	"prompt_caching":      {},
 	"embeddings":          {},
 	"rerank":              {},
-	"custom_dimensions":   {},
+	// FEAT-008 specialized-endpoint capabilities (TP-IMP-0066, sanctioned
+	// path refinement): routing-only deployment flags resolved via
+	// DeploymentSupportsCapability string maps, like custom_dimensions.
+	"fim_completion":       {},
+	"structured_decisions": {},
+	"moderation":           {},
+	"custom_dimensions":    {},
+	// TP-IMP-0067 (BR-003-01): deployment metadata flagging targets
+	// that require upward adaptation of chat tools+reasoning calls to
+	// the Responses API. Presence at any assurance tier enables host
+	// adaptation (DEV-D); tier validation below is unchanged.
+	"requires_responses_for_reasoning_tools": {},
 }
 
 // Canonical catalog error sentinels.
@@ -139,7 +151,11 @@ type Config struct {
 	Snapshots         *snapshot.Manager
 	SnapshotRefresher SnapshotRefresher
 	// Keyring is the same trusted key configuration used by the extension installer.
-	Keyring                   installer.TrustedKeyring
+	Keyring installer.TrustedKeyring
+	// PackPublicKeys holds trusted .tpmpack Ed25519 verification keys
+	// by key_id (TP-IMP-0063 / FEAT-018). Empty means pack import
+	// fails closed until keys are provisioned.
+	PackPublicKeys            map[string]ed25519.PublicKey
 	AllowDetachedControlPlane bool
 	Audit                     port.AuditSink
 }
@@ -154,6 +170,7 @@ type Repository struct {
 	snapSync  SnapshotRefresher
 	keyring   installer.TrustedKeyring
 	audit     port.TxAuditSink
+	packKeys  map[string]ed25519.PublicKey
 }
 
 // NewRepository validates dependencies and constructs a catalog Repository.
@@ -179,7 +196,7 @@ func NewRepository(cfg Config) (*Repository, error) {
 	if nowFn == nil {
 		nowFn = func() int64 { return time.Now().UnixMilli() }
 	}
-	return &Repository{
+	repo := &Repository{
 		db:        cfg.DB,
 		dialect:   port.DetectDialect(context.Background(), cfg.DB),
 		nowMs:     nowFn,
@@ -187,7 +204,11 @@ func NewRepository(cfg Config) (*Repository, error) {
 		snapSync:  syncer,
 		keyring:   cfg.Keyring,
 		audit:     txAudit,
-	}, nil
+	}
+	if err := repo.SetPackPublicKeys(cfg.PackPublicKeys); err != nil {
+		return nil, err
+	}
+	return repo, nil
 }
 
 // ProviderAdapter represents row data for provider_adapters.
@@ -303,9 +324,19 @@ type LogicalModel struct {
 	ContextWindow    int64
 	MaxOutputTokens  int64
 	BaseCapabilities map[string]string
-	Version          int64
-	CreatedAtMs      int64
-	UpdatedAtMs      int64
+	// LC-02 lifecycle state (TP-IMP-0064 / FEAT-021): DISCOVERED,
+	// ACTIVE, DEPRECATED, DRAINING, DISABLED, RETIRED, or DELETED.
+	State string
+	// Weights-license gate metadata (TP-IMP-0064 / FEAT-023).
+	SPDXLicenseID                *string
+	LicenseClass                 string
+	RestrictedJurisdictions      []string
+	OutputDistillationProhibited bool
+	SunsetAtMs                   *int64
+	ReplacementModelSlug         *string
+	Version                      int64
+	CreatedAtMs                  int64
+	UpdatedAtMs                  int64
 }
 
 // CreateLogicalModelParams configures CreateLogicalModel.
@@ -318,6 +349,51 @@ type CreateLogicalModelParams struct {
 	ContextWindow    int64
 	MaxOutputTokens  int64
 	BaseCapabilities map[string]string
+	// State optionally seeds the LC-02 state (default ACTIVE).
+	State                        string
+	SPDXLicenseID                *string
+	LicenseClass                 string
+	RestrictedJurisdictions      []string
+	OutputDistillationProhibited bool
+	SunsetAtMs                   *int64
+	ReplacementModelSlug         *string
+}
+
+// Canonical LC-02 LogicalModel lifecycle states (TP-IMP-0064 / FEAT-021).
+const (
+	ModelStateDiscovered = "DISCOVERED"
+	ModelStateActive     = "ACTIVE"
+	ModelStateDeprecated = "DEPRECATED"
+	ModelStateDraining   = "DRAINING"
+	ModelStateDisabled   = "DISABLED"
+	ModelStateRetired    = "RETIRED"
+	ModelStateDeleted    = "DELETED"
+)
+
+// Canonical weights-license classes (TP-IMP-0064 / FEAT-023).
+const (
+	LicenseClassProprietaryCommercial      = "PROPRIETARY_COMMERCIAL"
+	LicenseClassOpenPermissive             = "OPEN_PERMISSIVE"
+	LicenseClassOpenRestrictedJurisdiction = "OPEN_RESTRICTED_JURISDICTION"
+	LicenseClassNonCommercialResearch      = "NON_COMMERCIAL_RESEARCH"
+)
+
+func isValidLicenseClass(c string) bool {
+	switch c {
+	case LicenseClassProprietaryCommercial, LicenseClassOpenPermissive,
+		LicenseClassOpenRestrictedJurisdiction, LicenseClassNonCommercialResearch:
+		return true
+	}
+	return false
+}
+
+func isValidModelState(s string) bool {
+	switch s {
+	case ModelStateDiscovered, ModelStateActive, ModelStateDeprecated,
+		ModelStateDraining, ModelStateDisabled, ModelStateRetired, ModelStateDeleted:
+		return true
+	}
+	return false
 }
 
 // ModelDeployment represents row data for model_deployments.
@@ -332,13 +408,16 @@ type ModelDeployment struct {
 	AssuranceLevel      string
 	Pricing             snapshot.PricingNanoUSD
 	State               string
-	CooldownUntilMs     *int64
-	ConnectTimeoutMs    int64
-	FirstByteTimeoutMs  int64
-	IdleChunkTimeoutMs  int64
-	Version             int64
-	CreatedAtMs         int64
-	UpdatedAtMs         int64
+	// LC-02 lifecycle_state and entitlement scope (TP-IMP-0064).
+	LifecycleState     string
+	AvailabilityScope  string
+	CooldownUntilMs    *int64
+	ConnectTimeoutMs   int64
+	FirstByteTimeoutMs int64
+	IdleChunkTimeoutMs int64
+	Version            int64
+	CreatedAtMs        int64
+	UpdatedAtMs        int64
 }
 
 // CreateModelDeploymentParams configures CreateModelDeployment.
@@ -353,10 +432,29 @@ type CreateModelDeploymentParams struct {
 	AssuranceLevel      string
 	Pricing             snapshot.PricingNanoUSD
 	State               string
-	ConnectTimeoutMs    int64
-	FirstByteTimeoutMs  int64
-	IdleChunkTimeoutMs  int64
+	// LifecycleState optionally seeds LC-02 lifecycle_state (default ACTIVE).
+	LifecycleState string
+	// AvailabilityScope: ACCOUNT_ENTITLED, REFERENCE_CATALOG, or CUSTOM_DEPLOYMENT.
+	AvailabilityScope string
+	// LicenseEnv optionally scopes the FEAT-023 weights-license gate
+	// to an environment slug (monotonic narrowing).
+	LicenseEnv         string
+	ConnectTimeoutMs   int64
+	FirstByteTimeoutMs int64
+	IdleChunkTimeoutMs int64
 }
+
+// Canonical deployment availability scopes (TP-IMP-0064 / FEAT-019).
+const (
+	AvailabilityAccountEntitled  = "ACCOUNT_ENTITLED"
+	AvailabilityReferenceCatalog = "REFERENCE_CATALOG"
+	AvailabilityCustomDeployment = "CUSTOM_DEPLOYMENT"
+)
+
+// Canonical SM-04 deployment states admitted for discovered rows.
+const (
+	DeployStateDiscovered = "DISCOVERED"
+)
 
 // CreateProviderAdapter registers a declarative or runtime provider adapter linked to an installation,
 // strictly constrained by SM-01 approved permissions on the installation's active version.
@@ -977,6 +1075,10 @@ func (r *Repository) CreateProviderConnection(ctx context.Context, params Create
 		}
 	}
 
+	if err := validateConnectionConfigOnWrite(authMode, cfgJSON); err != nil {
+		return nil, err
+	}
+
 	var credIDPtr *string
 	if params.CredentialID != nil {
 		if trimmed := strings.TrimSpace(*params.CredentialID); trimmed != "" {
@@ -1211,6 +1313,7 @@ func (r *Repository) UpdateProviderConnection(ctx context.Context, params Update
 			curEndpoint    string
 			curAllowPriv   port.FlexBool
 			curCIDRsJSON   string
+			curConfigJSON  string
 			curAuthMode    string
 			curState       string
 			sharedProjJSON string
@@ -1218,13 +1321,13 @@ func (r *Repository) UpdateProviderConnection(ctx context.Context, params Update
 		)
 		err := tx.QueryRowContext(ctx, port.Rebind(r.dialect, `
 			SELECT owner_project_id, adapter_id, credential_id, name, endpoint_base_url,
-			       allow_private_ip, allowed_cidrs_json, auth_mode, state, shared_project_ids_json, version
+			       allow_private_ip, allowed_cidrs_json, config_json, auth_mode, state, shared_project_ids_json, version
 			FROM provider_connections
 			WHERE org_id = ? AND id = ?`),
 			params.OrgID, params.ConnectionID,
 		).Scan(
 			&ownerProj, &adapterID, &curCredID, &curName, &curEndpoint,
-			&curAllowPriv, &curCIDRsJSON, &curAuthMode, &curState, &sharedProjJSON, &curVersion,
+			&curAllowPriv, &curCIDRsJSON, &curConfigJSON, &curAuthMode, &curState, &sharedProjJSON, &curVersion,
 		)
 		if errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("%w: provider_connection %q", port.ErrNotFound, params.ConnectionID)
@@ -1286,15 +1389,15 @@ func (r *Repository) UpdateProviderConnection(ctx context.Context, params Update
 		if params.State != nil {
 			candidate := strings.TrimSpace(*params.State)
 			switch candidate {
-			case ConnStateDraft, ConnStateValidating, ConnStateActive, ConnStateDegraded, ConnStateAuthExpired, ConnStateSuspendedAdmin, ConnStateRevoked, ConnStateArchived:
+			case ConnStateDraft, ConnStateUnverified, ConnStateValidating, ConnStateActive, ConnStateDegraded, ConnStateDraining, ConnStateDisabled, ConnStateRetired, ConnStateDeleted, ConnStateAuthExpired, ConnStateSuspendedAdmin, ConnStateRevoked, ConnStateArchived:
 				nextState = candidate
 			default:
 				return fmt.Errorf("%w: invalid connection state %q", port.ErrInvalidInput, candidate)
 			}
 		}
 
-		if curState == ConnStateRevoked || curState == ConnStateArchived {
-			return fmt.Errorf("%w: connection in state %s cannot be modified", ErrInvalidStateTransition, curState)
+		if IsTombstonedState(curState) {
+			return fmt.Errorf("%w: connection in state %s cannot be modified", ErrTombstonedResource, curState)
 		}
 		mutatingNetworkOrSecrets := params.EndpointBaseURL != nil ||
 			params.AllowPrivateIP != nil ||
@@ -1329,6 +1432,14 @@ func (r *Repository) UpdateProviderConnection(ctx context.Context, params Update
 				return fmt.Errorf("%w: invalid auth_mode %q", port.ErrInvalidInput, am)
 			}
 			nextAuthMode = am
+		}
+		// M-1: any auth_mode transition re-validates the stored config, so a
+		// connection persisted as API_KEY cannot smuggle a non-allowlisted
+		// ambient role into WORKLOAD_IDENTITY via UPDATE.
+		if params.AuthMode != nil {
+			if verr := validateConnectionConfigOnWrite(nextAuthMode, curConfigJSON); verr != nil {
+				return verr
+			}
 		}
 
 		var (
@@ -1628,6 +1739,17 @@ func (r *Repository) DeleteProviderConnection(ctx context.Context, orgID, connec
 		if inUse > 0 {
 			return fmt.Errorf("%w: provider_connection %q is referenced by %d model_deployments", port.ErrResourceInUse, connectionID, inUse)
 		}
+		// AC-014-03: route targets reached through deployments also block.
+		var routeInUse int
+		if err := tx.QueryRowContext(ctx, port.Rebind(r.dialect, `
+			SELECT COUNT(1) FROM route_targets rt
+			JOIN model_deployments md ON md.org_id = rt.org_id AND md.id = rt.deployment_id
+			WHERE rt.org_id = ? AND md.connection_id = ?`), orgID, connectionID).Scan(&routeInUse); err != nil {
+			return mapDBError(err)
+		}
+		if routeInUse > 0 {
+			return fmt.Errorf("%w: provider_connection %q is referenced by %d route_targets", port.ErrResourceInUse, connectionID, routeInUse)
+		}
 		res, err := tx.ExecContext(ctx, port.Rebind(r.dialect, `DELETE FROM provider_connections WHERE org_id = ? AND id = ? AND version = ?`), orgID, connectionID, expectedVersion)
 		if err != nil {
 			return mapDeleteDBError(err)
@@ -1665,6 +1787,24 @@ func (r *Repository) CreateLogicalModel(ctx context.Context, params CreateLogica
 	if err != nil {
 		return nil, err
 	}
+	modelState := params.State
+	if modelState == "" {
+		modelState = ModelStateActive
+	}
+	if !isValidModelState(modelState) {
+		return nil, fmt.Errorf("%w: invalid logical model state %q", port.ErrInvalidInput, modelState)
+	}
+	licenseClass := params.LicenseClass
+	if licenseClass == "" {
+		licenseClass = LicenseClassProprietaryCommercial
+	}
+	if !isValidLicenseClass(licenseClass) {
+		return nil, fmt.Errorf("%w: invalid license_class %q", port.ErrInvalidInput, licenseClass)
+	}
+	restrictionsJSON, err := marshalJurisdictions(params.RestrictedJurisdictions)
+	if err != nil {
+		return nil, err
+	}
 	id, err := resolveID(params.ID, idgen.PrefixLogicalModel)
 	if err != nil {
 		return nil, err
@@ -1695,10 +1835,14 @@ func (r *Repository) CreateLogicalModel(ctx context.Context, params CreateLogica
 		if _, err := tx.ExecContext(ctx, port.Rebind(r.dialect, `
 			INSERT INTO logical_models (
 				id, org_id, canonical_slug, display_name, modality_kind, context_window,
-				max_output_tokens, base_capabilities_json, version, created_at_ms, updated_at_ms
-			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`),
+				max_output_tokens, base_capabilities_json, state, spdx_license_id,
+				license_class, restricted_jurisdictions_json, output_distillation_prohibited,
+				sunset_at_ms, replacement_model_slug, version, created_at_ms, updated_at_ms
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`),
 			id, nullStrPtr(params.OrgID), strings.TrimSpace(params.CanonicalSlug), displayName, params.ModalityKind,
-			params.ContextWindow, params.MaxOutputTokens, capsJSON, now, now,
+			params.ContextWindow, params.MaxOutputTokens, capsJSON, modelState, nullStrPtr(params.SPDXLicenseID),
+			licenseClass, restrictionsJSON, port.BoolVal(r.dialect, params.OutputDistillationProhibited),
+			nullInt64Ptr(params.SunsetAtMs), nullStrPtr(params.ReplacementModelSlug), now, now,
 		); err != nil {
 			return mapDBError(err)
 		}
@@ -1727,29 +1871,33 @@ func (r *Repository) GetLogicalModel(ctx context.Context, orgID *string, id stri
 		return nil, fmt.Errorf("%w: logical_model id is required", port.ErrInvalidInput)
 	}
 	var (
-		out      LogicalModel
-		rowOrgID sql.NullString
-		capsJSON string
-		query    string
-		args     []any
+		out          LogicalModel
+		rowOrgID     sql.NullString
+		capsJSON     string
+		spdx         sql.NullString
+		restrictions string
+		distillation any
+		sunset       sql.NullInt64
+		replacement  sql.NullString
+		query        string
+		args         []any
 	)
 	if orgID != nil && strings.TrimSpace(*orgID) != "" {
 		query = port.Rebind(r.dialect, `
-		SELECT id, org_id, canonical_slug, COALESCE(NULLIF(display_name, ''), canonical_slug), modality_kind, context_window,
-		       max_output_tokens, base_capabilities_json, version, created_at_ms, updated_at_ms
+		SELECT `+logicalModelSelectCols+`
 		FROM logical_models WHERE id = ? AND (org_id = ? OR org_id IS NULL)`)
 		args = []any{id, strings.TrimSpace(*orgID)}
 	} else {
 		query = port.Rebind(r.dialect, `
-		SELECT id, org_id, canonical_slug, COALESCE(NULLIF(display_name, ''), canonical_slug), modality_kind, context_window,
-		       max_output_tokens, base_capabilities_json, version, created_at_ms, updated_at_ms
+		SELECT `+logicalModelSelectCols+`
 		FROM logical_models WHERE id = ? AND org_id IS NULL`)
 		args = []any{id}
 	}
 	readRow := func(q rowQuerier) error {
 		return q.QueryRowContext(ctx, query, args...).Scan(
 			&out.ID, &rowOrgID, &out.CanonicalSlug, &out.DisplayName, &out.ModalityKind, &out.ContextWindow,
-			&out.MaxOutputTokens, &capsJSON, &out.Version, &out.CreatedAtMs, &out.UpdatedAtMs,
+			&out.MaxOutputTokens, &capsJSON, &out.State, &spdx, &out.LicenseClass,
+			&restrictions, &distillation, &sunset, &replacement, &out.Version, &out.CreatedAtMs, &out.UpdatedAtMs,
 		)
 	}
 	var err error
@@ -1782,6 +1930,23 @@ func (r *Repository) GetLogicalModel(ctx context.Context, orgID *string, id stri
 	out.BaseCapabilities, err = decodeStringMapStrict(capsJSON, "base_capabilities_json")
 	if err != nil {
 		return nil, err
+	}
+	if spdx.Valid {
+		v := spdx.String
+		out.SPDXLicenseID = &v
+	}
+	out.RestrictedJurisdictions, err = decodeStringSliceStrict(restrictions, "restricted_jurisdictions_json")
+	if err != nil {
+		return nil, err
+	}
+	out.OutputDistillationProhibited = boolFromDBValue(distillation)
+	if sunset.Valid {
+		v := sunset.Int64
+		out.SunsetAtMs = &v
+	}
+	if replacement.Valid {
+		v := replacement.String
+		out.ReplacementModelSlug = &v
 	}
 	return &out, nil
 }
@@ -1906,6 +2071,26 @@ func (r *Repository) CreateModelDeployment(ctx context.Context, params CreateMod
 	if !isValidDeploymentState(state) {
 		return nil, fmt.Errorf("%w: invalid deployment state %q", port.ErrInvalidInput, state)
 	}
+	lifecycleState := params.LifecycleState
+	if lifecycleState == "" {
+		if state == DeployStateDiscovered {
+			lifecycleState = ModelStateDiscovered
+		} else {
+			lifecycleState = ModelStateActive
+		}
+	}
+	if !isValidModelState(lifecycleState) {
+		return nil, fmt.Errorf("%w: invalid deployment lifecycle_state %q", port.ErrInvalidInput, lifecycleState)
+	}
+	availabilityScope := params.AvailabilityScope
+	if availabilityScope == "" {
+		availabilityScope = AvailabilityCustomDeployment
+	}
+	switch availabilityScope {
+	case AvailabilityAccountEntitled, AvailabilityReferenceCatalog, AvailabilityCustomDeployment:
+	default:
+		return nil, fmt.Errorf("%w: invalid availability_scope %q", port.ErrInvalidInput, availabilityScope)
+	}
 	capsJSON, err := validateAndMarshalCapabilityMap(params.CapabilityOverrides)
 	if err != nil {
 		return nil, err
@@ -1953,18 +2138,27 @@ func (r *Repository) CreateModelDeployment(ctx context.Context, params CreateMod
 		if modelOrg.Valid && modelOrg.String != params.OrgID {
 			return fmt.Errorf("%w: logical_model %q belongs to another organization", port.ErrNotFound, params.LogicalModelID)
 		}
+		// FEAT-023 weights-license gate: fail closed on domicile or
+		// license-class conflicts unless an active waiver applies.
+		modelRow, err := r.getLogicalModelTx(ctx, tx, &params.OrgID, params.LogicalModelID)
+		if err != nil {
+			return err
+		}
+		if _, err := r.evaluateLicenseGateTx(ctx, tx, params.OrgID, params.LicenseEnv, modelRow); err != nil {
+			return err
+		}
 
 		if _, err := tx.ExecContext(ctx, port.Rebind(r.dialect, `
 			INSERT INTO model_deployments (
 				id, org_id, connection_id, logical_model_id, upstream_model_name,
 				native_dialect, capability_overrides_json, assurance_level,
-				pricing_nano_usd_json, state, cooldown_until_ms,
+				availability_scope, pricing_nano_usd_json, state, lifecycle_state, cooldown_until_ms,
 				connect_timeout_ms, first_byte_timeout_ms, idle_chunk_timeout_ms,
 				version, created_at_ms, updated_at_ms
-			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, 1, ?, ?)`),
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, 1, ?, ?)`),
 			id, params.OrgID, params.ConnectionID, params.LogicalModelID, strings.TrimSpace(params.UpstreamModelName),
-			nullStrPtr(params.NativeDialect), capsJSON, assurance,
-			string(pricingBytes), state, connTO, fbTO, idleTO, now, now,
+			nullStrPtr(params.NativeDialect), capsJSON, assurance, availabilityScope,
+			string(pricingBytes), state, lifecycleState, connTO, fbTO, idleTO, now, now,
 		); err != nil {
 			return mapWriteDBError(err)
 		}
@@ -1990,7 +2184,7 @@ func (r *Repository) CreateModelDeployment(ctx context.Context, params CreateMod
 const modelDeploymentSelectSQL = `
 	SELECT id, org_id, connection_id, logical_model_id, upstream_model_name,
 	       native_dialect, capability_overrides_json, assurance_level,
-	       pricing_nano_usd_json, state, cooldown_until_ms,
+	       pricing_nano_usd_json, state, lifecycle_state, availability_scope, cooldown_until_ms,
 	       connect_timeout_ms, first_byte_timeout_ms, idle_chunk_timeout_ms,
 	       version, created_at_ms, updated_at_ms
 	FROM model_deployments WHERE org_id = ? AND id = ?`
@@ -2128,7 +2322,7 @@ func scanModelDeployment(row interface{ Scan(dest ...any) error }, deploymentID 
 	err := row.Scan(
 		&out.ID, &out.OrgID, &out.ConnectionID, &out.LogicalModelID, &out.UpstreamModelName,
 		&nativeDialect, &capsJSON, &out.AssuranceLevel,
-		&pricingJSON, &out.State, &cooldown,
+		&pricingJSON, &out.State, &out.LifecycleState, &out.AvailabilityScope, &cooldown,
 		&out.ConnectTimeoutMs, &out.FirstByteTimeoutMs, &out.IdleChunkTimeoutMs,
 		&out.Version, &out.CreatedAtMs, &out.UpdatedAtMs,
 	)
@@ -2232,6 +2426,8 @@ func (r *Repository) ResolveConnectionPolicy(ctx context.Context, orgID, connect
 		connOwnerProj    sql.NullString
 		sharedProjJSON   string
 		adapterHostsJSON string
+		connDataRegion   string
+		connAdapterSlug  string
 		gov              extensionGovernanceState
 		activeVerID      sql.NullString
 		sigVerified      port.FlexBool
@@ -2244,7 +2440,7 @@ func (r *Repository) ResolveConnectionPolicy(ctx context.Context, orgID, connect
 		err := q.QueryRowContext(ctx, port.Rebind(r.dialect, `
 			SELECT pc.endpoint_base_url, pc.allow_private_ip, pc.allowed_cidrs_json, pc.state,
 			       pc.owner_project_id, pc.shared_project_ids_json,
-			       pa.allowed_hosts_json, ei.state, ev.id, ei.approved_permissions_json,
+			       pa.allowed_hosts_json, pc.data_region, pa.adapter_slug, ei.state, ev.id, ei.approved_permissions_json,
 			       ep.canonical_name, COALESCE(ev.signature_verified, `+fExpr+`), COALESCE(ev.signing_key_fingerprint, ''), COALESCE(ev.enterprise_signed, `+fExpr+`), COALESCE(ev.enterprise_key_fingerprint, ''),
 			       o.min_plugin_trust, CASE WHEN oep.enabled IS NULL THEN NULL WHEN oep.enabled = `+tExpr+` THEN 1 ELSE 0 END, COALESCE(oep.org_owner_opt_in, `+fExpr+`)
 			FROM provider_connections pc
@@ -2258,7 +2454,7 @@ func (r *Repository) ResolveConnectionPolicy(ctx context.Context, orgID, connect
 		).Scan(
 			&endpointStr, &allowPriv, &cidrsJSON, &state,
 			&connOwnerProj, &sharedProjJSON,
-			&adapterHostsJSON, &gov.InstallState, &activeVerID, &gov.ApprovedPermissionsJSON,
+			&adapterHostsJSON, &connDataRegion, &connAdapterSlug, &gov.InstallState, &activeVerID, &gov.ApprovedPermissionsJSON,
 			&gov.CanonicalName, &sigVerified, &gov.Fingerprint, &entSigned, &gov.EnterpriseKeyFingerprint,
 			&gov.MinPluginTrust, &gov.OrgPolicyEnabled, &orgOwnerOptIn,
 		)
@@ -2300,7 +2496,13 @@ func (r *Repository) ResolveConnectionPolicy(ctx context.Context, orgID, connect
 	if err != nil {
 		return nil, err
 	}
-	return buildAuthoritativeEgressPolicy(endpointStr, bool(allowPriv), allowedCIDRs, adapterHosts, approved, state)
+	policy, err := buildAuthoritativeEgressPolicy(endpointStr, bool(allowPriv), allowedCIDRs, adapterHosts, approved, state)
+	if err != nil {
+		return nil, err
+	}
+	policy.DataRegion = connDataRegion
+	policy.AdapterSlug = connAdapterSlug
+	return policy, nil
 }
 
 // ResolveSlot implements broker.CredentialBindingResolver fail-closed without ever reading
@@ -2326,11 +2528,17 @@ func (r *Repository) ResolveSlot(ctx context.Context, orgID, connectionID, slotN
 		orgOwnerOptIn     port.FlexBool
 		slotCredID        sql.NullString
 		slotInjectMode    sql.NullString
+		connDataRegion    string
+		connAuthMode      string
+		connAdapterSlug   string
+		connConfigJSON    string
 		primaryHasBinding bool
 	)
 	var (
 		boundAudience   sql.NullString
 		secretOwnerProj sql.NullString
+		secretKind      string
+		secretVersion   int64
 		sharedProjects  []string
 		credID          string
 		injectMode      = InjectModeHostBlind
@@ -2341,7 +2549,7 @@ func (r *Repository) ResolveSlot(ctx context.Context, orgID, connectionID, slotN
 	if err := r.withOrgReadTx(ctx, orgID, func(q dbQuerier) error {
 		err := q.QueryRowContext(ctx, port.Rebind(r.dialect, `
 			SELECT pc.endpoint_base_url, pc.allow_private_ip, pc.allowed_cidrs_json, pc.state, pc.credential_id,
-			       pc.owner_project_id, pc.shared_project_ids_json, pa.allowed_hosts_json,
+			       pc.owner_project_id, pc.shared_project_ids_json, pa.allowed_hosts_json, pc.data_region, pc.auth_mode, pa.adapter_slug, pc.config_json,
 			       ei.state, ev.id, ei.approved_permissions_json,
 			       ep.canonical_name, COALESCE(ev.signature_verified, `+fExpr+`), COALESCE(ev.signing_key_fingerprint, ''), COALESCE(ev.enterprise_signed, `+fExpr+`), COALESCE(ev.enterprise_key_fingerprint, ''),
 			       o.min_plugin_trust, CASE WHEN oep.enabled IS NULL THEN NULL WHEN oep.enabled = `+tExpr+` THEN 1 ELSE 0 END, COALESCE(oep.org_owner_opt_in, `+fExpr+`), csb.credential_id, csb.inject_mode,
@@ -2361,7 +2569,7 @@ func (r *Repository) ResolveSlot(ctx context.Context, orgID, connectionID, slotN
 			slotName, orgID, connectionID,
 		).Scan(
 			&endpointStr, &allowPriv, &cidrsJSON, &state, &primaryCredID,
-			&connOwnerProj, &sharedProjJSON, &adapterHostsJSON,
+			&connOwnerProj, &sharedProjJSON, &adapterHostsJSON, &connDataRegion, &connAuthMode, &connAdapterSlug, &connConfigJSON,
 			&gov.InstallState, &activeVerID, &gov.ApprovedPermissionsJSON,
 			&gov.CanonicalName, &sigVerified, &gov.Fingerprint, &entSigned, &gov.EnterpriseKeyFingerprint,
 			&gov.MinPluginTrust, &gov.OrgPolicyEnabled, &orgOwnerOptIn, &slotCredID, &slotInjectMode, &primaryHasBinding,
@@ -2401,6 +2609,12 @@ func (r *Repository) ResolveSlot(ctx context.Context, orgID, connectionID, slotN
 			}
 		} else if slotName == "api_key" && primaryCredID.Valid && primaryCredID.String != "" && !primaryHasBinding {
 			credID = primaryCredID.String
+		} else if connAuthMode == AuthModeWorkloadIdentity {
+			// M-2: WORKLOAD_IDENTITY slots are synthesized without a stored
+			// secret; the broker exchanges the ambient identity at dispatch
+			// and fails closed when federation is not configured. The
+			// manifest-declared slot name is still permission-checked below.
+			credID = ""
 		} else {
 			return fmt.Errorf("%w: secret slot %q not bound on connection %q", port.ErrNotFound, slotName, connectionID)
 		}
@@ -2408,10 +2622,13 @@ func (r *Repository) ResolveSlot(ctx context.Context, orgID, connectionID, slotN
 			return err
 		}
 
+		if credID == "" {
+			return nil
+		}
 		if err := q.QueryRowContext(ctx, port.Rebind(r.dialect, `
-			SELECT bound_audience, owner_project_id FROM secret_credentials WHERE org_id = ? AND id = ?`),
+			SELECT bound_audience, owner_project_id, secret_kind, version FROM secret_credentials WHERE org_id = ? AND id = ?`),
 			orgID, credID,
-		).Scan(&boundAudience, &secretOwnerProj); err != nil {
+		).Scan(&boundAudience, &secretOwnerProj, &secretKind, &secretVersion); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return fmt.Errorf("%w: bound secret_credential %q not found", port.ErrNotFound, credID)
 			}
@@ -2447,18 +2664,32 @@ func (r *Repository) ResolveSlot(ctx context.Context, orgID, connectionID, slotN
 		audPtr = &v
 	}
 
+	policy.DataRegion = connDataRegion
+	policy.AdapterSlug = connAdapterSlug
+	wiCfg := parseWorkloadIdentityConfig(connConfigJSON)
 	return &broker.ResolvedSlot{
-		OrgID:          orgID,
-		ConnectionID:   connectionID,
-		SlotName:       slotName,
-		SecretID:       credID,
-		InjectMode:     injectMode,
-		BoundAudience:  audPtr,
-		AllowedHosts:   policy.AllowedHosts,
-		AllowPrivateIP: policy.AllowPrivateIP,
-		AllowedCIDRs:   policy.AllowedCIDRs,
-		AllowedPorts:   policy.AllowedPorts,
-		RequireTLS:     policy.RequireTLS,
+		OrgID:                orgID,
+		ConnectionID:         connectionID,
+		SlotName:             slotName,
+		SecretID:             credID,
+		InjectMode:           injectMode,
+		BoundAudience:        audPtr,
+		AllowedHosts:         policy.AllowedHosts,
+		AllowPrivateIP:       policy.AllowPrivateIP,
+		AllowedCIDRs:         policy.AllowedCIDRs,
+		AllowedPorts:         policy.AllowedPorts,
+		RequireTLS:           policy.RequireTLS,
+		DataRegion:           connDataRegion,
+		AdapterSlug:          connAdapterSlug,
+		AuthMode:             connAuthMode,
+		WorkloadIdentityMode: wiCfg.Mode,
+		RoleARN:              wiCfg.RoleARN,
+		TenantID:             wiCfg.TenantID,
+		ClientID:             wiCfg.ClientID,
+		Scopes:               wiCfg.Scopes,
+		TokenAudience:        wiCfg.Audience,
+		SecretKind:           secretKind,
+		SecretVersion:        secretVersion,
 	}, nil
 }
 
@@ -3195,7 +3426,8 @@ func isValidInjectMode(m string) bool {
 func isValidDeploymentState(s string) bool {
 	switch s {
 	case DeployStateProvisioned, DeployStateActiveHealthy, DeployStateThrottledCooldown,
-		DeployStateCircuitOpen, DeployStateHalfOpenProbing, DeployStateDraining, DeployStateDisabled:
+		DeployStateCircuitOpen, DeployStateHalfOpenProbing, DeployStateDraining, DeployStateDisabled,
+		DeployStateDiscovered:
 		return true
 	default:
 		return false

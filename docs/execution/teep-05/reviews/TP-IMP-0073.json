@@ -1,0 +1,129 @@
+{
+  "schema": "tanpopo/teep05-unit-reviews-v1",
+  "unit_id": "TP-IMP-0073",
+  "transitions": [
+    {
+      "unit_id": "TP-IMP-0073",
+      "from_state": "AUTHORIZED_BLOCKED_ON_DEPS",
+      "to_state": "READY_FOR_EXECUTION",
+      "commit_sha": "2f8c1027a8b3cc89baf970e1a8ea46a2b6b59d85"
+    },
+    {
+      "unit_id": "TP-IMP-0073",
+      "from_state": "READY_FOR_EXECUTION",
+      "to_state": "IMPLEMENTATION_IN_PROGRESS",
+      "commit_sha": "2f8c1027a8b3cc89baf970e1a8ea46a2b6b59d85"
+    },
+    {
+      "unit_id": "TP-IMP-0073",
+      "from_state": "IMPLEMENTATION_IN_PROGRESS",
+      "to_state": "IMPLEMENTATION_COMPLETED",
+      "commit_sha": "0cfbaa8d492b99651f08a1051f95442173c55529"
+    },
+    {
+      "unit_id": "TP-IMP-0073",
+      "from_state": "IMPLEMENTATION_COMPLETED",
+      "to_state": "VERIFICATION_PENDING",
+      "commit_sha": "0cfbaa8d492b99651f08a1051f95442173c55529"
+    },
+    {
+      "unit_id": "TP-IMP-0073",
+      "from_state": "VERIFICATION_PENDING",
+      "to_state": "INDEPENDENT_REVIEW_PENDING",
+      "commit_sha": "0cfbaa8d492b99651f08a1051f95442173c55529"
+    },
+    {
+      "unit_id": "TP-IMP-0073",
+      "from_state": "INDEPENDENT_REVIEW_PENDING",
+      "to_state": "TECHNICALLY_ACCEPTED_DELEGATED",
+      "commit_sha": "0cfbaa8d492b99651f08a1051f95442173c55529"
+    }
+  ],
+  "reviews": [
+    {
+      "review_id": "REV-TP-IMP-0073-CR",
+      "unit_id": "TP-IMP-0073",
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "verdict": "APPROVE",
+      "reviewed_sha": "0cfbaa8d492b99651f08a1051f95442173c55529",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-111",
+      "multica_comment_id": "01a2a60c-e7a2-7e31-a167-819a5a0eda55",
+      "verdict_sha256": "e8bcfea2fcb0e9a05ace191adb72dd6c99487c3374ad6644ef94e380a573f797",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TP-IMP-0073-SA",
+      "unit_id": "TP-IMP-0073",
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "verdict": "APPROVE",
+      "reviewed_sha": "0cfbaa8d492b99651f08a1051f95442173c55529",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-111",
+      "multica_comment_id": "01a2a611-6e4e-792b-84bc-2e1c8ab1acbd",
+      "verdict_sha256": "88c1db752a0936a7551890d8d9f75fe8c946be46ed57efd7e91c4771ecba19da",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    }
+  ],
+  "findings": [
+    {
+      "finding_id": "TPIMP0073-RES-AVOIDED-LATENCY",
+      "unit_id": "TP-IMP-0073",
+      "severity": "LOW",
+      "status": "DISPOSITIONED_ACCEPTED",
+      "found_at_sha": "f5039ac5f80a5e6fc91896ccc9b59ee5b7aea3e4",
+      "summary": "avoided_latency_ms (BR-044-03 latency limb) not implemented: analytics reports entry counts and avoided cost, but no avoided-latency metric; the metric is omitted, never fabricated. Owner: analytics follow-up slice.",
+      "disposition_comment_id": "01a2a5f5-e636-73aa-8391-5552c6108d6e"
+    },
+    {
+      "finding_id": "TPIMP0073-RES-STORE-IDENTITY",
+      "unit_id": "TP-IMP-0073",
+      "severity": "INFO",
+      "status": "DISPOSITIONED_ACCEPTED",
+      "found_at_sha": "f5039ac5f80a5e6fc91896ccc9b59ee5b7aea3e4",
+      "summary": "Process-global sealed-store identity remains pointer-derived (DB|vault composite): accepted while both handles live for the process lifetime, per Code Reviewer and Security Auditor dispositions; decryption still fails closed across vaults, bounding confidentiality impact. Owner: store-identity hardening follow-up.",
+      "disposition_comment_id": "01a2a5f5-e636-73aa-8391-5552c6108d6e"
+    },
+    {
+      "finding_id": "TPIMP0073-RES-POLICY-VERSION-COLUMN",
+      "unit_id": "TP-IMP-0073",
+      "severity": "INFO",
+      "status": "DISPOSITIONED_ACCEPTED",
+      "found_at_sha": "f5039ac5f80a5e6fc91896ccc9b59ee5b7aea3e4",
+      "summary": "Persisted int policy_version column stays default 1 while the 9-tuple cache key binds the true policy revision string; the key binding is authoritative and the column is informational (analytics columns may mislead). Owner: schema follow-up if column fidelity is required.",
+      "disposition_comment_id": "01a2a5f5-e636-73aa-8391-5552c6108d6e"
+    },
+    {
+      "finding_id": "TPIMP0073-RES-STRING-BLOCK-PROMOTION",
+      "unit_id": "TP-IMP-0073",
+      "severity": "INFO",
+      "status": "DISPOSITIONED_ACCEPTED",
+      "found_at_sha": "f5039ac5f80a5e6fc91896ccc9b59ee5b7aea3e4",
+      "summary": "Prompt-cache injection promotes string content to a text block when adding cache_control (SA L4): semantically equivalent on Anthropic caching targets and fail-open on error; recorded as accepted injection mechanics beyond a pure cache_control-only rewrite. Owner: prompt-cache conformance follow-up.",
+      "disposition_comment_id": "01a2a5f5-e636-73aa-8391-5552c6108d6e"
+    },
+    {
+      "finding_id": "TPIMP0073-RES-ENTRY-COUNT-RACE",
+      "unit_id": "TP-IMP-0073",
+      "severity": "INFO",
+      "status": "DISPOSITIONED_ACCEPTED",
+      "found_at_sha": "f5039ac5f80a5e6fc91896ccc9b59ee5b7aea3e4",
+      "summary": "entry_count increments via check-then-act on new entry IDs: simultaneous same-ID stores can drift the counter (benign race residual, counter drift only, no serving impact). Owner: semantic-store hardening follow-up.",
+      "disposition_comment_id": "01a2a5f5-e636-73aa-8391-5552c6108d6e"
+    },
+    {
+      "finding_id": "TPIMP0073-RES-ENTITY-HEURISTIC",
+      "unit_id": "TP-IMP-0073",
+      "severity": "LOW",
+      "status": "DISPOSITIONED_ACCEPTED",
+      "found_at_sha": "f5039ac5f80a5e6fc91896ccc9b59ee5b7aea3e4",
+      "summary": "Entity guard heuristic limit: when both stored and query prompts carry no extractable capitalized entities (e.g. all-lowercase), entitySetsConflict cannot fire; any set inequality including exactly-one-side-empty does block. Limit stated in code and in this shard per Code Reviewer/Security Auditor disposition. Owner: semantic-guard follow-up if stronger entity extraction is required.",
+      "disposition_comment_id": "01a2a5f5-e636-73aa-8391-5552c6108d6e"
+    }
+  ],
+  "wave_gate": null
+}

@@ -1195,12 +1195,24 @@ adapter:
 		t.Fatal(err)
 	}
 
-	// 4. Corrupt DB JSON fails closed in ResolveConnectionPolicy & Snapshot Refresh, then restore.
-	if _, err := h.store.RawDB().ExecContext(h.ctx, `UPDATE provider_connections SET allowed_cidrs_json = '{bad' WHERE id = ?`, validConn.ID); err != nil {
+	// 4. Corrupt DB JSON is now rejected at the DB layer (TP-IMP-0051 target
+	// CHECK json_valid(allowed_cidrs_json) on the rebuilt table): the raw
+	// corruption UPDATE itself must fail, and resolution stays healthy on
+	// the untouched valid value. App-level parse fail-closed remains
+	// covered by the approved_permissions_json cases below.
+	if _, err := h.store.RawDB().ExecContext(h.ctx, `UPDATE provider_connections SET allowed_cidrs_json = '{bad' WHERE id = ?`, validConn.ID); err == nil {
+		t.Fatalf("expected DB CHECK to reject corrupt allowed_cidrs_json, got success")
+	}
+	if _, err := h.repo.ResolveConnectionPolicy(h.ctx, orgA, validConn.ID); err != nil {
+		t.Fatalf("expected resolution to stay healthy after rejected corruption, got %v", err)
+	}
+	// Wrong-shape valid JSON ('"x"' where a CIDR array is expected) passes
+	// the DB CHECK but must still fail closed at the app decode layer.
+	if _, err := h.store.RawDB().ExecContext(h.ctx, `UPDATE provider_connections SET allowed_cidrs_json = '"x"' WHERE id = ?`, validConn.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := h.repo.ResolveConnectionPolicy(h.ctx, orgA, validConn.ID); !errors.Is(err, port.ErrInvalidInput) {
-		t.Fatalf("expected fail-closed ErrInvalidInput on corrupt allowed_cidrs_json, got %v", err)
+		t.Fatalf("expected fail-closed ErrInvalidInput on wrong-shape allowed_cidrs_json, got %v", err)
 	}
 	if _, err := h.store.RawDB().ExecContext(h.ctx, `UPDATE provider_connections SET allowed_cidrs_json = '[]' WHERE id = ?`, validConn.ID); err != nil {
 		t.Fatal(err)
@@ -1577,9 +1589,17 @@ adapter:
 	}
 
 	// Corrupt/empty approved_permissions_json -> BOTH resolvers AND CreateProviderAdapter fail closed.
+	// `{corrupt` is invalid JSON: since TP-IMP-0051 the DB CHECK
+	// json_valid(approved_permissions_json) rejects the write itself, so
+	// the preceding valid-JSON state (`null`) remains and still fails
+	// closed at the app layer below.
 	for _, badJSON := range []string{`{}`, `null`, `{corrupt`} {
 		if _, err := h.store.RawDB().ExecContext(h.ctx, `UPDATE extension_installations SET approved_permissions_json = ? WHERE id = ?`, badJSON, installID); err != nil {
-			t.Fatal(err)
+			if badJSON != `{corrupt` {
+				t.Fatal(err)
+			}
+		} else if badJSON == `{corrupt` {
+			t.Fatalf("expected DB CHECK to reject invalid approved_permissions_json, got success")
 		}
 		if _, err := h.repo.CreateProviderAdapter(h.ctx, catalog.CreateProviderAdapterParams{
 			InstallationID: installID,
@@ -3641,5 +3661,97 @@ func TestCatalogNewRepositoryRejectsMissingOrNonTxAuditSink(t *testing.T) {
 		Audit:     nonTxCatAuditSink{},
 	}); !errors.Is(err, port.ErrInvalidInput) {
 		t.Fatalf("expected NewRepository non-TxAuditSink to fail ErrInvalidInput, got %v", err)
+	}
+}
+
+// TP-IMP-0061 O9: DB-backed assertion that ResolveSlot and
+// ResolveConnectionPolicy populate the residency facets (DataRegion,
+// AuthMode, AdapterSlug) from the stored connection row — a SELECT/Scan
+// column swap would fail this test instead of silently fencing wrong.
+func TestTPIMP0061ResolveSlotPopulatesResidencyFacets(t *testing.T) {
+	t.Parallel()
+	h := newTestHarness(t)
+	orgID, _, approverID := h.createOrgProjectApprover(t, "tp61-residency-org")
+
+	manifestYAML := `
+apiVersion: tanpopo.dev/extension/v1alpha1
+kind: DeclarativeProviderAdapter
+metadata:
+  id: "@tanpopo/tp61-residency"
+  name: "TP61 Residency Adapter"
+  version: "1.0.0"
+  license: "Apache-2.0"
+compatibility:
+  contractVersion: "0.1"
+  coreVersionRange: ">=0.1.0"
+runtime:
+  tier: "declarative"
+permissions:
+  networkEgress:
+    allowedHosts: ["api.approved.example:8443"]
+    allowPrivateIp: false
+    requireTls: true
+adapter:
+  slug: tp61-residency
+  baseUrlTemplate: "https://api.approved.example:8443/v1"
+  wireProtocol: "openai_chat_v1"
+  auth:
+    - id: "bearer_api_key"
+      mode: "host_blind_inject"
+      secretSlot: "api_key"
+      headerName: "Authorization"
+      valuePrefix: "Bearer "
+`
+	installID := h.installDeclarativePackage(t, "@tanpopo/tp61-residency", approverID, manifestYAML)
+	adp, err := h.repo.CreateProviderAdapter(h.ctx, catalog.CreateProviderAdapterParams{
+		InstallationID: installID,
+		AdapterSlug:    "tp61-residency",
+		AllowedHosts:   []string{"api.approved.example:8443"},
+	})
+	if err != nil {
+		t.Fatalf("CreateProviderAdapter: %v", err)
+	}
+	sec, err := h.vault.SealSecret(h.ctx, vault.SealSecretParams{
+		OrgID:      orgID,
+		Name:       "tp61-residency-key",
+		SecretKind: vault.SecretKindAPIKey,
+		Plaintext:  []byte("sk-tp61"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := h.repo.CreateProviderConnection(h.ctx, catalog.CreateProviderConnectionParams{
+		OrgID:           orgID,
+		AdapterID:       adp.ID,
+		CredentialID:    &sec.ID,
+		Name:            "TP61 Residency Conn",
+		EndpointBaseURL: "https://api.approved.example:8443/v1",
+		DataRegion:      "EU_CENTRAL_1",
+		BillingMode:     catalog.BillingModeCommercialAPI,
+		AuthMode:        catalog.AuthModeAPIKey,
+		ConfigJSON:      `{"workload_identity_mode":"AZURE_ENTRA_ID","tenant_id":"11111111-2222-3333-4444-555555555555","client_id":"aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"}`,
+	})
+	if err != nil {
+		t.Fatalf("CreateProviderConnection: %v", err)
+	}
+	if _, err := h.repo.TransitionConnectionState(h.ctx, orgID, conn.ID, catalog.ConnStateValidating, conn.Version, "test"); err != nil {
+		t.Fatal(err)
+	}
+	pol, err := h.repo.ResolveConnectionPolicy(h.ctx, orgID, conn.ID)
+	if err != nil {
+		t.Fatalf("ResolveConnectionPolicy: %v", err)
+	}
+	if pol.DataRegion != "EU_CENTRAL_1" || pol.AdapterSlug != "tp61-residency" {
+		t.Fatalf("policy residency facets = (%q, %q), want (EU_CENTRAL_1, tp61-residency)", pol.DataRegion, pol.AdapterSlug)
+	}
+	slot, err := h.repo.ResolveSlot(h.ctx, orgID, conn.ID, "api_key")
+	if err != nil {
+		t.Fatalf("ResolveSlot: %v", err)
+	}
+	if slot.DataRegion != "EU_CENTRAL_1" || slot.AuthMode != catalog.AuthModeAPIKey || slot.AdapterSlug != "tp61-residency" {
+		t.Fatalf("slot residency facets = (%q, %q, %q)", slot.DataRegion, slot.AuthMode, slot.AdapterSlug)
+	}
+	if slot.WorkloadIdentityMode != "AZURE_ENTRA_ID" || slot.TenantID != "11111111-2222-3333-4444-555555555555" {
+		t.Fatalf("slot WI facets = (%q, %q)", slot.WorkloadIdentityMode, slot.TenantID)
 	}
 }

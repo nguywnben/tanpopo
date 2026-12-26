@@ -1,15 +1,15 @@
 import {useEffect, useMemo, useRef, useState, type FormEvent} from 'react';
 import {Moon, Sun} from 'lucide-react';
-import {Step, Stepper} from '@astryxdesign/core/Stepper';
 import {completeBootstrap, getBootstrapStatus} from '../../api/client';
 import type {components} from '../../api/generated';
 import {useI18n} from '../../i18n/I18nProvider';
 import {LanguageSelector} from '../../i18n/LanguageSelector';
 import {Link, useRouter} from '../../router/RouterContext';
-import {useTheme} from '../../styles/theme';
+import {useThemeMode} from '../../ui/theme';
+import {Stepper} from '../../ui/primitives/canonical';
 import {Banner, Button, CheckboxField, CodeBlock, IconButton, KeyValueList, SelectField, TextField} from '../../ui/primitives';
-import {TanpopoBrand} from '../../ui/TanpopoBrand';
-import {Modal} from '../../ui/Overlays';
+import {TanpopoBrand} from '../../ui/primitives/TanpopoBrand';
+import {Modal} from '../../ui/primitives/Overlays';
 
 type BootstrapForm = components['schemas']['BootstrapCompleteRequest'];
 type BootstrapAdapter = components['schemas']['BootstrapAvailableAdapter'];
@@ -45,7 +45,7 @@ const providerPresets: AdapterPreset[] = [
 
 export function SetupPage() {
   const {navigate} = useRouter();
-  const {theme, toggleTheme} = useTheme();
+  const {theme, toggleTheme} = useThemeMode();
   const {t} = useI18n();
   const [step, setStep] = useState(0);
   const [initialized, setInitialized] = useState<boolean | null>(null);
@@ -304,26 +304,19 @@ export function SetupPage() {
             <p className="tp-muted">{t('setup.subtitle')}</p>
           </div>
           <Stepper
-            activeStep={step}
-            orientation="vertical"
-            label={t('setup.stepsLabel')}
-            density="compact"
+            ariaLabel={t('setup.stepsLabel')}
+            steps={stepKeys.map((item, index) => ({
+              id: item.titleKey,
+              label: t(item.titleKey),
+              status: index < step ? 'complete' : index === step ? 'current' : 'upcoming',
+            }))}
             onStepClick={index => {
               if (index < step) {
                 setStep(index);
                 setError('');
               }
             }}
-          >
-            {stepKeys.map((item, index) => (
-              <Step
-                key={item.titleKey}
-                step={index}
-                label={t(item.titleKey)}
-                isDisabled={index > step}
-              />
-            ))}
-          </Stepper>
+          />
           <p className="tp-muted">
             {t('setup.alreadyInitialized')} <Link href="/login" className="tp-link">{t('login.submit')}</Link>
           </p>

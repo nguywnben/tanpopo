@@ -4,6 +4,7 @@
 package http
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -18,7 +19,6 @@ import (
 	"github.com/nguywnben/tanpopo/internal/ops/backup"
 	"github.com/nguywnben/tanpopo/internal/ops/upgrade"
 	"github.com/nguywnben/tanpopo/internal/pkg/idgen"
-	"github.com/nguywnben/tanpopo/internal/security/vault"
 	"github.com/nguywnben/tanpopo/internal/storage/port"
 )
 
@@ -44,53 +44,276 @@ func (s *Server) requireInstanceOperator(w http.ResponseWriter, r *http.Request,
 	return true
 }
 
-func (s *Server) loadClusterNodes(ctx context.Context, currentEpoch int64) ([]map[string]any, error) {
-	nowMs := s.nowMs()
-	var nodes []map[string]any
+type clusterNodeRow struct {
+	NodeID                string
+	Role                  string
+	State                 string
+	ListenAddr            string
+	AdminListenAddr       string
+	ConfigEpoch           int64
+	SnapshotAgeMs         int64
+	Health                string
+	ValkeyStatus          string
+	ValkeyCheckpointLagMs int64
+	OTLPDroppedSpans      int64
+	ActiveStreams         int64
+	LoadedKEKIDs          []string
+	WALBytes              int64
+	LastHeartbeatMs       int64
+	StartedAtMs           int64
+	StoppedAtMs           *int64
+}
+
+// loadClusterNodeRows reads the FND-014 inventory (LC-21 state, per-node
+// Valkey posture, loaded KEK ring). Fixture schemas predating the state
+// columns fall back to the legacy heartbeat-only projection; a missing
+// table yields an empty inventory (never a fabricated row).
+func (s *Server) loadClusterNodeRows(ctx context.Context) ([]clusterNodeRow, error) {
+	var rows []clusterNodeRow
 	err := s.withOperatorReadTx(ctx, func(q adminDBQuerier) error {
-		rows, qerr := q.QueryContext(ctx, s.rebind(`
-			SELECT node_id, role, listen_addr, config_epoch, snapshot_age_ms, health, wal_bytes, last_heartbeat_ms
+		rows = rows[:0]
+		detailed, qerr := q.QueryContext(ctx, s.rebind(`
+			SELECT node_id, role, state, listen_addr, admin_listen_addr, config_epoch, snapshot_age_ms, health,
+			       valkey_status, valkey_checkpoint_lag_ms, otlp_dropped_spans, active_streams,
+			       loaded_kek_ids_json, wal_bytes, last_heartbeat_ms, started_at_ms, stopped_at_ms
 			FROM cluster_nodes
 			ORDER BY last_heartbeat_ms DESC, node_id ASC`))
 		if qerr != nil {
-			// Backward-compatible fallback if running on a test fixture schema without 0024_cluster_nodes.
-			if strings.Contains(strings.ToLower(qerr.Error()), "no such table") || strings.Contains(strings.ToLower(qerr.Error()), "does not exist") {
+			lower := strings.ToLower(qerr.Error())
+			if strings.Contains(lower, "no such column") || (strings.Contains(lower, "does not exist") && strings.Contains(lower, "column")) {
+				return s.loadClusterNodeRowsLegacy(ctx, q, &rows)
+			}
+			if strings.Contains(lower, "no such table") || strings.Contains(lower, "does not exist") {
 				return nil
 			}
 			return qerr
 		}
-		defer func() { _ = rows.Close() }()
-		for rows.Next() {
+		defer func() { _ = detailed.Close() }()
+		for detailed.Next() {
 			var (
-				nodeID, role, listenAddr, health string
-				nodeEpoch, snapAgeMs, walBytes   int64
-				lastHeartbeatMs                  int64
+				r           clusterNodeRow
+				adminListen sql.NullString
+				loadedRaw   []byte
+				stoppedAt   sql.NullInt64
 			)
-			if serr := rows.Scan(&nodeID, &role, &listenAddr, &nodeEpoch, &snapAgeMs, &health, &walBytes, &lastHeartbeatMs); serr != nil {
+			if serr := detailed.Scan(&r.NodeID, &r.Role, &r.State, &r.ListenAddr, &adminListen, &r.ConfigEpoch, &r.SnapshotAgeMs, &r.Health,
+				&r.ValkeyStatus, &r.ValkeyCheckpointLagMs, &r.OTLPDroppedSpans, &r.ActiveStreams,
+				&loadedRaw, &r.WALBytes, &r.LastHeartbeatMs, &r.StartedAtMs, &stoppedAt); serr != nil {
 				return serr
 			}
-			stale := nowMs-lastHeartbeatMs > clusterNodeStaleThresholdMs
-			effectiveHealth := health
-			if stale {
-				effectiveHealth = "stale"
-			} else if currentEpoch > 0 && nodeEpoch < currentEpoch {
-				effectiveHealth = "lagging"
+			if adminListen.Valid {
+				r.AdminListenAddr = adminListen.String
 			}
-			nodes = append(nodes, map[string]any{
-				"id":                nodeID,
-				"role":              role,
-				"listen_addr":       listenAddr,
-				"config_epoch":      nodeEpoch,
-				"snapshot_age_ms":   snapAgeMs,
-				"health":            effectiveHealth,
-				"wal_bytes":         walBytes,
-				"last_heartbeat_ms": lastHeartbeatMs,
-				"stale":             stale,
-			})
+			r.LoadedKEKIDs = parseLoadedKEKIDsForStatus(loadedRaw)
+			if stoppedAt.Valid {
+				v := stoppedAt.Int64
+				r.StoppedAtMs = &v
+			}
+			rows = append(rows, r)
 		}
-		return rows.Err()
+		return detailed.Err()
 	})
-	return nodes, err
+	return rows, err
+}
+
+func (s *Server) loadClusterNodeRowsLegacy(ctx context.Context, q adminDBQuerier, rows *[]clusterNodeRow) error {
+	legacy, qerr := q.QueryContext(ctx, s.rebind(`
+		SELECT node_id, role, listen_addr, config_epoch, snapshot_age_ms, health, wal_bytes, last_heartbeat_ms
+		FROM cluster_nodes
+		ORDER BY last_heartbeat_ms DESC, node_id ASC`))
+	if qerr != nil {
+		lower := strings.ToLower(qerr.Error())
+		if strings.Contains(lower, "no such table") || strings.Contains(lower, "does not exist") {
+			return nil
+		}
+		return qerr
+	}
+	defer func() { _ = legacy.Close() }()
+	for legacy.Next() {
+		var r clusterNodeRow
+		r.State = "READY_SERVING"
+		r.ValkeyStatus = "DISABLED_STANDALONE"
+		r.LoadedKEKIDs = []string{}
+		if serr := legacy.Scan(&r.NodeID, &r.Role, &r.ListenAddr, &r.ConfigEpoch, &r.SnapshotAgeMs, &r.Health, &r.WALBytes, &r.LastHeartbeatMs); serr != nil {
+			return serr
+		}
+		*rows = append(*rows, r)
+	}
+	return legacy.Err()
+}
+
+func parseLoadedKEKIDsForStatus(raw []byte) []string {
+	ids, _ := parseLoadedKEKIDsStrict(raw)
+	return ids
+}
+
+// parseLoadedKEKIDsStrict reports whether the stored ring parsed at
+// all; emptiness is only trustworthy when ok is true (SA Low-1).
+func parseLoadedKEKIDsStrict(raw []byte) ([]string, bool) {
+	if len(bytes.TrimSpace(raw)) == 0 || string(raw) == "null" {
+		return []string{}, true
+	}
+	var ids []string
+	if err := json.Unmarshal(raw, &ids); err != nil {
+		return nil, false
+	}
+	if ids == nil {
+		return []string{}, true
+	}
+	return ids, true
+}
+
+// clusterNodeStatusMap projects one inventory row into its API shape:
+// LC-21 effective state (stored state, with STALE_LOST derived from a
+// missed heartbeat; STOPPED_TOMBSTONED is terminal and never derived
+// away) plus the legacy health string for existing clients.
+func clusterNodeStatusMap(r clusterNodeRow, nowMs, currentEpoch int64) map[string]any {
+	stale := nowMs-r.LastHeartbeatMs > clusterNodeStaleThresholdMs
+	effectiveState := r.State
+	if effectiveState == "" {
+		effectiveState = "READY_SERVING"
+	}
+	if effectiveState != "STOPPED_TOMBSTONED" && stale {
+		effectiveState = "STALE_LOST"
+	}
+	health := r.Health
+	switch {
+	case effectiveState == "STOPPED_TOMBSTONED":
+		health = "stopped"
+	case stale:
+		health = "stale"
+	case currentEpoch > 0 && r.ConfigEpoch < currentEpoch && effectiveState == "READY_SERVING":
+		health = "lagging"
+	}
+	var stoppedAt any
+	if r.StoppedAtMs != nil {
+		stoppedAt = *r.StoppedAtMs
+	}
+	return map[string]any{
+		"id":                       r.NodeID,
+		"role":                     r.Role,
+		"state":                    effectiveState,
+		"listen_addr":              r.ListenAddr,
+		"admin_listen_addr":        r.AdminListenAddr,
+		"config_epoch":             r.ConfigEpoch,
+		"snapshot_age_ms":          r.SnapshotAgeMs,
+		"health":                   health,
+		"valkey_status":            r.ValkeyStatus,
+		"valkey_checkpoint_lag_ms": r.ValkeyCheckpointLagMs,
+		"otlp_dropped_spans":       r.OTLPDroppedSpans,
+		"active_streams":           r.ActiveStreams,
+		"loaded_kek_ids":           r.LoadedKEKIDs,
+		"wal_bytes":                r.WALBytes,
+		"last_heartbeat_ms":        r.LastHeartbeatMs,
+		"started_at_ms":            r.StartedAtMs,
+		"stopped_at_ms":            stoppedAt,
+		"stale":                    stale,
+	}
+}
+
+// clusterOverallRollup computes the truthful quorum verdict (FND-014):
+// live Data Plane nodes are READY_SERVING rows in DP roles; zero live
+// DP is CRITICAL_NO_DATAPLANE (no synthetic rows are ever fabricated),
+// below-minimum quorum or Valkey/OTLP degradation is DEGRADED.
+func valkeyStatusRank(status string) int {
+	switch status {
+	case "DISABLED_STANDALONE":
+		return 0
+	case "HEALTHY":
+		return 1
+	case "DISCONNECTED":
+		return 2
+	case "DEGRADED_SQL_FALLBACK":
+		return 3
+	case "DEGRADED_LOCAL_FALLBACK":
+		return 4
+	default:
+		return 2
+	}
+}
+
+func clusterOverallRollup(nodes []map[string]any, minDP int) (overall string, liveDP int, valkeyOverall string) {
+	valkeyOverall = "DISABLED_STANDALONE"
+	degraded := false
+	for _, n := range nodes {
+		role, _ := n["role"].(string)
+		state, _ := n["state"].(string)
+		if (role == "all" || role == "data-plane") && state == "READY_SERVING" {
+			liveDP++
+		}
+		// Deterministic worst-of rollup (CR nit): never depend on
+		// heartbeat row order for the reported Valkey posture.
+		if vs, ok := n["valkey_status"].(string); ok && valkeyStatusRank(vs) > valkeyStatusRank(valkeyOverall) {
+			valkeyOverall = vs
+		}
+		switch n["valkey_status"] {
+		case "DEGRADED_LOCAL_FALLBACK", "DEGRADED_SQL_FALLBACK", "DISCONNECTED":
+			degraded = true
+		}
+		if drops, ok := n["otlp_dropped_spans"].(int64); ok && drops > 0 {
+			degraded = true
+		}
+	}
+	if liveDP == 0 {
+		return "CRITICAL_NO_DATAPLANE", liveDP, valkeyOverall
+	}
+	if liveDP < minDP || degraded {
+		return "DEGRADED", liveDP, valkeyOverall
+	}
+	return "HEALTHY", liveDP, valkeyOverall
+}
+
+var errClusterStatusBackendUnavailable = errors.New("cluster status backend unavailable")
+
+// fetchClusterStatusDoc builds the full cluster-status document shared
+// by GET /admin/v1/ops/cluster-status and the support-bundle exporter.
+func (s *Server) fetchClusterStatusDoc(ctx context.Context) (map[string]any, error) {
+	storageEngine := "sqlite_wal"
+	if s.dialect == port.DialectPostgres {
+		storageEngine = "postgres"
+	} else {
+		reporter, ok := s.storage.(sqliteWALReporter)
+		if !ok {
+			return nil, fmt.Errorf("%w: WAL status is unavailable for this storage backend", errClusterStatusBackendUnavailable)
+		}
+		if _, werr := reporter.WALBytes(); werr != nil {
+			return nil, fmt.Errorf("%w: failed reading SQLite WAL status", errClusterStatusBackendUnavailable)
+		}
+	}
+	var dbEpoch int64
+	if err := s.withOperatorReadTx(ctx, func(q adminDBQuerier) error {
+		return q.QueryRowContext(ctx, `SELECT COALESCE(MAX(config_epoch), 0) FROM config_changelog`).Scan(&dbEpoch)
+	}); err != nil {
+		return nil, err
+	}
+	epoch := dbEpoch
+	if s.snapshots != nil {
+		if current := s.snapshots.Current(); current != nil {
+			epoch = current.Epoch
+		}
+	}
+	backupSupported, backupReason := s.backupAvailability()
+	rows, err := s.loadClusterNodeRows(ctx)
+	if err != nil {
+		return nil, err
+	}
+	nowMs := s.nowMs()
+	nodes := make([]map[string]any, 0, len(rows))
+	for _, r := range rows {
+		nodes = append(nodes, clusterNodeStatusMap(r, nowMs, dbEpoch))
+	}
+	overall, liveDP, valkeyOverall := clusterOverallRollup(nodes, s.minDataPlaneNodes)
+	return map[string]any{
+		"current_epoch":             epoch,
+		"overall_status":            overall,
+		"live_dp_count":             liveDP,
+		"min_dataplane_nodes":       s.minDataPlaneNodes,
+		"valkey_status":             valkeyOverall,
+		"storage_engine":            storageEngine,
+		"backup_supported":          backupSupported,
+		"backup_unavailable_reason": backupReason,
+		"nodes":                     nodes,
+	}, nil
 }
 
 func (s *Server) handleGetClusterOpsStatus(w http.ResponseWriter, r *http.Request) {
@@ -98,157 +321,29 @@ func (s *Server) handleGetClusterOpsStatus(w http.ResponseWriter, r *http.Reques
 	if !ok || !s.requireInstanceOperator(w, r, sc, rbac.ActionOpsRead) {
 		return
 	}
-	storageEngine := "sqlite_wal"
-	var walBytes int64
-	if s.dialect == port.DialectPostgres {
-		storageEngine = "postgres"
-	} else {
-		reporter, ok := s.storage.(sqliteWALReporter)
-		if !ok {
-			writeErrorEnvelope(w, r, http.StatusServiceUnavailable, "ops_backend_unavailable", "upstream_error", "WAL status is unavailable for this storage backend", true, nil)
-			return
-		}
-		var werr error
-		walBytes, werr = reporter.WALBytes()
-		if werr != nil {
-			writeErrorEnvelope(w, r, http.StatusServiceUnavailable, "ops_backend_unavailable", "upstream_error", "failed reading SQLite WAL status", true, nil)
-			return
-		}
-	}
-	var dbEpoch int64
-	if err := s.withOperatorReadTx(r.Context(), func(q adminDBQuerier) error {
-		return q.QueryRowContext(r.Context(), `SELECT COALESCE(MAX(config_epoch), 0) FROM config_changelog`).Scan(&dbEpoch)
-	}); err != nil {
-		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed reading current configuration epoch", true, nil)
+	doc, err := s.fetchClusterStatusDoc(r.Context())
+	if errors.Is(err, errClusterStatusBackendUnavailable) {
+		writeErrorEnvelope(w, r, http.StatusServiceUnavailable, "ops_backend_unavailable", "upstream_error", "WAL status is unavailable for this storage backend", true, nil)
 		return
 	}
-	epoch := dbEpoch
-	var selfSnapAgeMs int64
-	health := "unknown"
-	if s.snapshots != nil {
-		if current := s.snapshots.Current(); current != nil {
-			epoch = current.Epoch
-		}
-		health = "ok"
-		if readinessErr := s.snapshots.CheckServingReady(); readinessErr != nil {
-			health = "unhealthy"
-		} else if age, ok := s.snapshots.SnapshotAge(); ok && age > 0 {
-			selfSnapAgeMs = age.Milliseconds()
-		}
-	}
-	backupSupported, backupReason := s.backupAvailability()
-	nodes, err := s.loadClusterNodes(r.Context(), dbEpoch)
 	if err != nil {
 		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed loading cluster node inventory", true, nil)
 		return
 	}
-	if len(nodes) == 0 {
-		nodeID := "standalone"
-		if s.dialect == port.DialectPostgres {
-			nodeID = "primary"
-		}
-		nodes = []map[string]any{{
-			"id":              nodeID,
-			"role":            "all",
-			"config_epoch":    epoch,
-			"snapshot_age_ms": selfSnapAgeMs,
-			"health":          health,
-			"wal_bytes":       walBytes,
-			"stale":           false,
-		}}
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"current_epoch":             epoch,
-		"storage_engine":            storageEngine,
-		"backup_supported":          backupSupported,
-		"backup_unavailable_reason": backupReason,
-		"nodes":                     nodes,
-	})
+	writeJSON(w, http.StatusOK, doc)
 }
 
+// handleRetireMasterKEK is the retired legacy alias (SA High-1): the
+// single-operator retirement path is permanently closed. The route and
+// its RC9 OpenAPI operation remain as a 410 Gone stub (operations are
+// never deleted) directing callers to the Four-Eyes canonical endpoint
+// POST /admin/v1/vault/keks/{kekId}/retire.
 func (s *Server) handleRetireMasterKEK(w http.ResponseWriter, r *http.Request) {
 	sc, ok := s.authenticate(w, r)
 	if !ok || !s.requireInstanceOperator(w, r, sc, rbac.ActionOpsWrite) {
 		return
 	}
-	var req struct {
-		KeyID string `json:"key_id"`
-	}
-	if !s.decodeJSONAndCheckOrgSpoofing(w, r, sc, &req) {
-		return
-	}
-	keyID := strings.TrimSpace(req.KeyID)
-	if keyID == "" {
-		writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "key_id is required", false, nil)
-		return
-	}
-	if s.vault == nil {
-		writeErrorEnvelope(w, r, http.StatusServiceUnavailable, "ops_backend_unavailable", "upstream_error", "vault is not initialized", true, nil)
-		return
-	}
-
-	var currentEpoch int64
-	var remainingDEKs int
-	if err := s.withOperatorReadTx(r.Context(), func(q adminDBQuerier) error {
-		if err := q.QueryRowContext(r.Context(), `SELECT COALESCE(MAX(config_epoch), 0) FROM config_changelog`).Scan(&currentEpoch); err != nil {
-			return err
-		}
-		err := q.QueryRowContext(r.Context(), s.rebind(`SELECT COUNT(*) FROM org_encryption_keys WHERE kek_key_id = ?`), keyID).Scan(&remainingDEKs)
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil
-		}
-		return err
-	}); err != nil {
-		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed checking remaining encrypted org DEKs", true, nil)
-		return
-	}
-	if remainingDEKs > 0 {
-		writeErrorEnvelope(w, r, http.StatusConflict, "org_deks_not_rewrapped", "conflict_error", fmt.Sprintf("cannot retire Master KEK %q while %d organization DEK(s) remain wrapped under it", keyID, remainingDEKs), false, nil)
-		return
-	}
-
-	nodes, err := s.loadClusterNodes(r.Context(), currentEpoch)
-	if err != nil {
-		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed inspecting cluster nodes before KEK retirement", true, nil)
-		return
-	}
-	verifiedNodes := make([]string, 0, len(nodes))
-	var laggingNodes []string
-	for _, node := range nodes {
-		id, _ := node["id"].(string)
-		health, _ := node["health"].(string)
-		stale, _ := node["stale"].(bool)
-		nodeEpoch, _ := node["config_epoch"].(int64)
-		if stale || health != "ok" || nodeEpoch < currentEpoch {
-			laggingNodes = append(laggingNodes, fmt.Sprintf("%s(%s@%d)", id, health, nodeEpoch))
-			continue
-		}
-		verifiedNodes = append(verifiedNodes, id)
-	}
-	if len(laggingNodes) > 0 {
-		writeErrorEnvelope(w, r, http.StatusConflict, "cluster_node_sync_incomplete", "conflict_error", fmt.Sprintf("cannot retire Master KEK %q until 100%% of cluster nodes synchronize to epoch %d: %s", keyID, currentEpoch, strings.Join(laggingNodes, ", ")), true, map[string]any{"incomplete_nodes": laggingNodes, "required_epoch": currentEpoch})
-		return
-	}
-
-	if err := s.vault.RetireKEK(r.Context(), keyID); err != nil {
-		if errors.Is(err, vault.ErrInvalidMasterKey) {
-			writeErrorEnvelope(w, r, http.StatusConflict, "cannot_retire_active_key", "conflict_error", "cannot retire active or invalid Master KEK", false, nil)
-			return
-		}
-		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed retiring Master KEK", true, nil)
-		return
-	}
-	if err := s.appendOpsAudit(r, sc.Actor.PrincipalID, "ops.kek_retired", keyID, map[string]any{
-		"verified_nodes": verifiedNodes,
-		"required_epoch": currentEpoch,
-	}); err != nil {
-		writeErrorEnvelope(w, r, http.StatusInternalServerError, "audit_failed", "upstream_error", "failed recording KEK retirement audit event", true, nil)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"retired_key_id": keyID,
-		"verified_nodes": verifiedNodes,
-	})
+	writeErrorEnvelope(w, r, http.StatusGone, "legacy_endpoint_retired", "conflict_error", "legacy single-operator KEK retirement is retired; use POST /admin/v1/vault/keks/{kekId}/retire with Four-Eyes approval", false, nil)
 }
 
 func (s *Server) backupAvailability() (bool, string) {

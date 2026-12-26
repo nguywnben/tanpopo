@@ -95,6 +95,47 @@ type ingressHarness struct {
 	workDir  string
 }
 
+// ingressTemplateDB builds the fully migrated SQLite template once per
+// test process (TP-IMP-0050 path refinement): setupIngressHarness runs
+// ~45 times per package, and a fresh sqlite.Open re-applies all 30
+// migrations each time — under -race on ubuntu that cumulative DDL cost
+// exceeded the 10m package timeout (Stage 1 ubuntu-24.04 on 5c9df08d,
+// both attempts). The template is checkpoint-truncated and closed before
+// any copy; each harness copies the main file and still Opens with its
+// own Config, so migration-ledger/checksum verification runs per test.
+var (
+	ingressTemplateOnce sync.Once
+	ingressTemplatePath string
+	ingressTemplateErr  error
+)
+
+func ingressTemplateDB() (string, error) {
+	ingressTemplateOnce.Do(func() {
+		dir, err := os.MkdirTemp("", "tanpopo-ingress-template-")
+		if err != nil {
+			ingressTemplateErr = err
+			return
+		}
+		path := filepath.Join(dir, "tanpopo.db")
+		st, err := sqlite.Open(context.Background(), sqlite.Config{DBPath: path})
+		if err != nil {
+			ingressTemplateErr = err
+			return
+		}
+		if _, cpErr := st.RawDB().ExecContext(context.Background(), "PRAGMA wal_checkpoint(TRUNCATE)"); cpErr != nil {
+			ingressTemplateErr = cpErr
+			_ = st.Close()
+			return
+		}
+		if closeErr := st.Close(); closeErr != nil {
+			ingressTemplateErr = closeErr
+			return
+		}
+		ingressTemplatePath = path
+	})
+	return ingressTemplatePath, ingressTemplateErr
+}
+
 func setupIngressHarness(t *testing.T, maxBodyBytes int64) *ingressHarness {
 	t.Helper()
 	t.Cleanup(func() {
@@ -110,8 +151,21 @@ func setupIngressHarness(t *testing.T, maxBodyBytes int64) *ingressHarness {
 		t.Fatal(err)
 	}
 
+	templatePath, terr := ingressTemplateDB()
+	if terr != nil {
+		t.Fatalf("ingress template DB: %v", terr)
+	}
+	dbPath := filepath.Join(tmp, "tanpopo.db")
+	rawTemplate, err := os.ReadFile(templatePath)
+	if err != nil {
+		t.Fatalf("read ingress template DB: %v", err)
+	}
+	if err := os.WriteFile(dbPath, rawTemplate, 0o600); err != nil {
+		t.Fatalf("copy ingress template DB: %v", err)
+	}
+
 	st, err := sqlite.Open(ctx, sqlite.Config{
-		DBPath: filepath.Join(tmp, "tanpopo.db"),
+		DBPath: dbPath,
 		NowMs:  nowFn,
 	})
 	if err != nil {
@@ -557,10 +611,10 @@ func TestIngressEnvelopeHeadersAndProtocolUpgrades(t *testing.T) {
 	customReqID := "req_client_corr_01"
 	customTP := "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
 	resp, body = h.doChatReq(t, http.MethodGet, "/v1/chat/completions", nil, map[string]string{
-		"Upgrade":               "websocket",
-		"Connection":            "Upgrade",
-		"X-Tanpopo-Request-Id":  customReqID,
-		"Traceparent":           customTP,
+		"Upgrade":              "websocket",
+		"Connection":           "Upgrade",
+		"X-Tanpopo-Request-Id": customReqID,
+		"Traceparent":          customTP,
 	}, nil)
 	assertErrorCode(t, resp, body, http.StatusBadRequest, "unsupported_protocol_upgrade")
 	if resp.Header.Get("X-Tanpopo-Request-Id") != customReqID || resp.Header.Get("Traceparent") != customTP {
@@ -1173,7 +1227,7 @@ func TestChatCompletionsAuditConstraintHostIntersectHeartbeatAndPlaneChecks(t *t
 		t.Fatal(err)
 	}
 
-	// 3. Real SQLite audit_events CHECK constraint on BlindBroker credential unseal & SSEHeartbeatInterval `: ping\n\n` emission.
+	// 3. Real SQLite audit_events CHECK constraint on BlindBroker credential unseal & SSEHeartbeatInterval `: keepalive\n\n` emission.
 	sqlAudit := newSQLiteAuditSink(t, h.store.RawDB())
 	brkSQL, err := broker.NewBlindBroker(broker.Config{
 		Resolver:       h.catalog,
@@ -1219,7 +1273,7 @@ func TestChatCompletionsAuditConstraintHostIntersectHeartbeatAndPlaneChecks(t *t
 		t.Fatalf("expected >= 1 SQLite audit_events row with entry_point='data_plane_guard', count=%d err=%v", auditCount, err)
 	}
 
-	// 3b. Streaming call with SSEHeartbeatInterval=20ms emits `: ping\n\n` while upstream pauses cleanly between chunks.
+	// 3b. Streaming call with SSEHeartbeatInterval=20ms emits `: keepalive\n\n` while upstream pauses cleanly between chunks.
 	pingSeen := make(chan struct{})
 	var pingOnce sync.Once
 	hbUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1264,7 +1318,7 @@ func TestChatCompletionsAuditConstraintHostIntersectHeartbeatAndPlaneChecks(t *t
 		n, rErr := hbResp.Body.Read(readChunk)
 		if n > 0 {
 			hbBuf.Write(readChunk[:n])
-			if strings.Contains(hbBuf.String(), ": ping\n\n") {
+			if strings.Contains(hbBuf.String(), ": keepalive\n\n") {
 				pingOnce.Do(func() { close(pingSeen) })
 			}
 		}
@@ -1274,8 +1328,8 @@ func TestChatCompletionsAuditConstraintHostIntersectHeartbeatAndPlaneChecks(t *t
 	}
 	_ = hbResp.Body.Close()
 	hbBody := hbBuf.String()
-	if hbResp.StatusCode != http.StatusOK || !strings.Contains(hbBody, ": ping\n\n") || !strings.Contains(hbBody, "data: [DONE]\n\n") {
-		t.Fatalf("expected 200 SSE with : ping heartbeat and [DONE], status=%d body=%q", hbResp.StatusCode, hbBody)
+	if hbResp.StatusCode != http.StatusOK || !strings.Contains(hbBody, ": keepalive\n\n") || !strings.Contains(hbBody, "data: [DONE]\n\n") {
+		t.Fatalf("expected 200 SSE with : keepalive heartbeat and [DONE], status=%d body=%q", hbResp.StatusCode, hbBody)
 	}
 
 	// 4. Adapter allowed_hosts_json narrowing against broader approved_permissions_json must intersect & fail closed.
@@ -1567,5 +1621,3 @@ func TestAuditRound4_ExtensionQuarantineCallbackAndSnapshotRecovery(t *testing.T
 		t.Fatalf("expected FaultGuard RAM latch to reset after ENABLED_ACTIVE snapshot recovery")
 	}
 }
-
-

@@ -23,12 +23,7 @@ import {
   Terminal,
   X,
 } from 'lucide-react';
-import {Button as AstryxButton} from '@astryxdesign/core/Button';
-import {CommandPalette} from '@astryxdesign/core/CommandPalette';
-import {Kbd} from '@astryxdesign/core/Kbd';
-import {Popover} from '@astryxdesign/core/Popover';
-import {Skeleton} from '@astryxdesign/core/Skeleton';
-import {createStaticSource, type SearchableItem} from '@astryxdesign/core/Typeahead';
+import {CommandPalette, Kbd, Popover, Skeleton} from '../ui/primitives/canonical';
 import {
   createEnvironment,
   createProject,
@@ -49,10 +44,10 @@ import type {components} from '../api/generated';
 import {Link, useRouter} from '../router/RouterContext';
 import {useI18n} from '../i18n/I18nProvider';
 import {LanguageSelector} from '../i18n/LanguageSelector';
-import {useTheme} from '../styles/theme';
-import {Modal} from '../ui/Overlays';
+import {useThemeMode} from '../ui/theme';
+import {Modal} from '../ui/primitives/Overlays';
 import {Banner, Button, CountPill, IconButton, TextField} from '../ui/primitives';
-import {TanpopoBrand} from '../ui/TanpopoBrand';
+import {TanpopoBrand} from '../ui/primitives/TanpopoBrand';
 import {OrgSwitcher} from './OrgSwitcher';
 import {canAccessRoute, navigationGroups, quickCommands, routeForPath, type ConsoleRoute, type NavIconKey, type Role} from './routes';
 
@@ -96,7 +91,7 @@ function NavIcon({icon}: {icon: NavIconKey}) {
 
 export function ConsoleShell() {
   const {pathname, navigate} = useRouter();
-  const {theme, toggleTheme} = useTheme();
+  const {theme, toggleTheme} = useThemeMode();
   const {t} = useI18n();
   const [session, setSession] = useState<Session | null>(null);
   const [organizations, setOrganizations] = useState<Organization[]>([]);
@@ -434,18 +429,18 @@ export function ConsoleShell() {
     [environments, t],
   );
 
-  const paletteSource = useMemo(() => {
-    const items: Array<SearchableItem<{group: string; path: string}>> = quickCommands
-      .filter(cmd => cmd.roles.some(role => roles.includes(role)))
-      .map(cmd => ({
-        id: cmd.path,
-        label: t(cmd.labelKey),
-        auxiliaryData: {group: t(cmd.sectionKey), path: cmd.path},
-      }));
-    return createStaticSource(items, {
-      keywords: item => [item.auxiliaryData?.group ?? '', item.auxiliaryData?.path ?? ''],
-    });
-  }, [roles, t]);
+  const paletteCommands = useMemo(
+    () =>
+      quickCommands
+        .filter(cmd => cmd.roles.some(role => roles.includes(role)))
+        .map(cmd => ({
+          id: cmd.path,
+          label: t(cmd.labelKey),
+          group: t(cmd.sectionKey),
+          keywords: [t(cmd.sectionKey), cmd.path],
+        })),
+    [roles, t],
+  );
 
   const canUseEmergency = roles.some(role => emergencyRoles.includes(role));
   const canManageScope = roles.some(role => scopeAdminRoles.includes(role));
@@ -757,16 +752,17 @@ export function ConsoleShell() {
           </div>
 
           <div className="tp-topbar-actions">
-            <AstryxButton
+            <Button
               variant="secondary"
               size="sm"
               className="tp-jump-btn"
-              label={t('shell.jump')}
-              icon={<Search size={14} aria-hidden="true" />}
-              endContent={<span className="tp-desktop-kbd" aria-hidden="true"><Kbd keys="mod+k" /></span>}
               aria-keyshortcuts="Control+K Meta+K"
               onClick={() => setPaletteOpen(true)}
-            />
+              icon={<Search size={14} aria-hidden="true" />}
+              endContent={<span className="tp-desktop-kbd" aria-hidden="true"><Kbd keys="mod+k" /></span>}
+            >
+              {t('shell.jump')}
+            </Button>
 
             <div className="tp-topbar-lang">
               <LanguageSelector id="console-language-selector" />
@@ -785,16 +781,17 @@ export function ConsoleShell() {
             {canUseEmergency ? (
               <>
                 <span className="tp-topbar-divider" aria-hidden="true" />
-                <AstryxButton
-                  variant={activeSwitches > 0 ? 'destructive' : 'secondary'}
+                <Button
+                  variant={activeSwitches > 0 ? 'danger' : 'danger-outline'}
                   size="sm"
-                  className={activeSwitches > 0 ? 'tp-killswitch-btn' : 'tp-btn-danger-outline tp-killswitch-btn'}
-                  label={t('shell.killSwitch')}
+                  className="tp-killswitch-btn"
+                  title={t('shell.killSwitch')}
+                  onClick={() => navigate('/security/kill-switches')}
                   icon={<ShieldAlert size={14} aria-hidden="true" />}
                   endContent={activeSwitches > 0 ? <CountPill count={activeSwitches} /> : undefined}
-                  tooltip={t('shell.killSwitch')}
-                  onClick={() => navigate('/security/kill-switches')}
-                />
+                >
+                  {t('shell.killSwitch')}
+                </Button>
               </>
             ) : null}
           </div>
@@ -848,15 +845,12 @@ export function ConsoleShell() {
       </div>
 
       <CommandPalette
-        isOpen={paletteOpen}
+        open={paletteOpen}
         onOpenChange={setPaletteOpen}
-        searchSource={paletteSource}
+        commands={paletteCommands}
         label={t('shell.quickJump')}
         emptySearchText={t('shell.quickJumpEmpty')}
-        width={560}
-        onValueChange={path => {
-          if (path) navigate(path);
-        }}
+        onSelect={path => navigate(path)}
       />
 
       <Modal

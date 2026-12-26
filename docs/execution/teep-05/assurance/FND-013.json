@@ -1,0 +1,32 @@
+{
+  "schema": "tanpopo/teep05-assurance-item-v1",
+  "oracle_teep04_ledger_sha": "784a0c8e6f98ce467b1d809bec3e9aad6a0d2207",
+  "oracle_teep05_plan_sha": "57b20aaa57233522eea63be796d2314323629c66",
+  "obligation_id": "FND-013",
+  "category": "FOUNDATIONAL_RISK",
+  "severity": "P0-Blocker",
+  "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+  "required_verification_gate": "Post-TEEP-05 Implementation & Runtime Certification",
+  "mapped_units_all": [
+    "TP-IMP-0061",
+    "TP-IMP-0066",
+    "TP-IMP-0074"
+  ],
+  "mapped_units_w0_w5": [
+    "TP-IMP-0061",
+    "TP-IMP-0066",
+    "TP-IMP-0074"
+  ],
+  "mapped_units_w5b_w6": [],
+  "required_w0_w5_wave_exit_gate": "TP-IMP-0074",
+  "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+  "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+  "active_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+  "closed_in_w0_w5": false,
+  "evidence_records": [
+    {
+      "sha": "cc721887c4bc9971d079928080215f389b44ce71",
+      "ref": "qa-TP-IMP-0074"
+    }
+  ]
+}

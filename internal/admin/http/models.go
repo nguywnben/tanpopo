@@ -43,6 +43,15 @@ type logicalModelDTO struct {
 	MaxOutputTokens int64                `json:"max_output_tokens"`
 	AssuranceTier   string               `json:"assurance_tier"`
 	Capabilities    capabilityProfileDTO `json:"capabilities"`
+	// LC-02 lifecycle + weights-license metadata (TP-IMP-0064).
+	State                       string   `json:"state,omitempty"`
+	Version                     int64    `json:"version,omitempty"`
+	SPDXLicenseID               *string  `json:"spdx_license_id,omitempty"`
+	LicenseClass                string   `json:"license_class,omitempty"`
+	RestrictedJurisdictions     []string `json:"restricted_jurisdictions,omitempty"`
+	OutputDistillationProhibited bool    `json:"output_distillation_prohibited,omitempty"`
+	SunsetAtMs                  *int64   `json:"sunset_at_ms,omitempty"`
+	ReplacementModelSlug        *string  `json:"replacement_model_slug,omitempty"`
 }
 
 type createLogicalModelRequest struct {
@@ -102,10 +111,17 @@ type modelDeploymentDTO struct {
 	UpstreamModelName  string             `json:"upstream_model_name"`
 	DataRegion         string             `json:"data_region"`
 	State              string             `json:"state"`
+	// LC-02 lifecycle_state + entitlement scope (TP-IMP-0064).
+	LifecycleState    string `json:"lifecycle_state,omitempty"`
+	AvailabilityScope string `json:"availability_scope,omitempty"`
 	IdleChunkTimeoutMs int64              `json:"idle_chunk_timeout_ms"`
 	FirstByteTimeoutMs int64              `json:"first_byte_timeout_ms"`
 	RateCard           rateCardNanoUSDDTO `json:"rate_card"`
 	Version            int64              `json:"version"`
+	// PTUCommitment is the TP-IMP-0062 / FEAT-016 reserved-capacity
+	// commitment when one exists for this deployment (absent otherwise).
+	Ptu        *ptuCommitmentDTO        `json:"ptu,omitempty"`
+	RateCardV3 *deploymentRateCardV3DTO `json:"rate_card_v3,omitempty"`
 }
 
 type createDeploymentRequest struct {
@@ -165,7 +181,9 @@ func (s *Server) handleListAdminModels(w http.ResponseWriter, r *http.Request) {
 	var q strings.Builder
 	args := []any{orgID}
 	q.WriteString(`
-		SELECT id, canonical_slug, COALESCE(NULLIF(display_name, ''), canonical_slug), context_window, max_output_tokens, base_capabilities_json, created_at_ms
+		SELECT id, canonical_slug, COALESCE(NULLIF(display_name, ''), canonical_slug), context_window, max_output_tokens, base_capabilities_json, created_at_ms,
+		       state, version, spdx_license_id, license_class, restricted_jurisdictions_json,
+		       output_distillation_prohibited, sunset_at_ms, replacement_model_slug
 		FROM logical_models
 		WHERE (org_id = ? OR org_id IS NULL)`)
 	if cur != nil {
@@ -192,8 +210,15 @@ func (s *Server) handleListAdminModels(w http.ResponseWriter, r *http.Request) {
 				id, slug, displayName, capsJSON string
 				ctxWin, maxOut                  int64
 				createdMs                       int64
+				state, licenseClass             string
+				version                         int64
+				spdx, restrictions              sql.NullString
+				distillationRaw                 any
+				sunset                          sql.NullInt64
+				replacement                     sql.NullString
 			)
-			if serr := rows.Scan(&id, &slug, &displayName, &ctxWin, &maxOut, &capsJSON, &createdMs); serr != nil {
+			if serr := rows.Scan(&id, &slug, &displayName, &ctxWin, &maxOut, &capsJSON, &createdMs,
+				&state, &version, &spdx, &licenseClass, &restrictions, &distillationRaw, &sunset, &replacement); serr != nil {
 				scanErr = serr
 				return nil
 			}
@@ -202,6 +227,35 @@ func (s *Server) handleListAdminModels(w http.ResponseWriter, r *http.Request) {
 				_ = json.Unmarshal([]byte(capsJSON), &capsMap)
 			}
 			dto := toLogicalModelDTO(id, slug, displayName, ctxWin, maxOut, "", capsMap)
+			dto.State = state
+			dto.Version = version
+			dto.LicenseClass = licenseClass
+			if spdx.Valid {
+				v := spdx.String
+				dto.SPDXLicenseID = &v
+			}
+			if restrictions.Valid && strings.TrimSpace(restrictions.String) != "" && restrictions.String != "[]" {
+				var jurisdictions []string
+				if jerr := json.Unmarshal([]byte(restrictions.String), &jurisdictions); jerr == nil {
+					dto.RestrictedJurisdictions = jurisdictions
+				}
+			}
+			switch dv := distillationRaw.(type) {
+			case bool:
+				dto.OutputDistillationProhibited = dv
+			case int64:
+				dto.OutputDistillationProhibited = dv != 0
+			case int:
+				dto.OutputDistillationProhibited = dv != 0
+			}
+			if sunset.Valid {
+				v := sunset.Int64
+				dto.SunsetAtMs = &v
+			}
+			if replacement.Valid {
+				v := replacement.String
+				dto.ReplacementModelSlug = &v
+			}
 			items = append(items, modelRow{dto: dto, createdMs: createdMs})
 		}
 		if ierr := rows.Err(); ierr != nil {
@@ -508,7 +562,7 @@ func (s *Server) handleListDeployments(w http.ResponseWriter, r *http.Request) {
 		args := []any{orgID}
 		q.WriteString(`
 		SELECT md.id, md.logical_model_id, md.connection_id, md.upstream_model_name,
-		       md.pricing_nano_usd_json, md.state, md.idle_chunk_timeout_ms,
+		       md.pricing_nano_usd_json, md.state, md.lifecycle_state, md.availability_scope, md.idle_chunk_timeout_ms,
 		       md.first_byte_timeout_ms, md.version, md.created_at_ms,
 		       pc.data_region, pc.state, pc.owner_project_id, pc.shared_project_ids_json
 		FROM model_deployments md
@@ -532,6 +586,8 @@ func (s *Server) handleListDeployments(w http.ResponseWriter, r *http.Request) {
 			upstreamName string
 			pricingJSON  string
 			state        string
+			lifecycle    string
+			availScope   string
 			dataRegion   string
 			connState    string
 			sharedJSON   string
@@ -551,7 +607,7 @@ func (s *Server) handleListDeployments(w http.ResponseWriter, r *http.Request) {
 			defer func() { _ = rows.Close() }()
 			for rows.Next() {
 				var rrow rawDepRow
-				if serr := rows.Scan(&rrow.id, &rrow.modelID, &rrow.connID, &rrow.upstreamName, &rrow.pricingJSON, &rrow.state, &rrow.idleTO, &rrow.fbTO, &rrow.ver, &rrow.createdMs, &rrow.dataRegion, &rrow.connState, &rrow.ownerProj, &rrow.sharedJSON); serr != nil {
+				if serr := rows.Scan(&rrow.id, &rrow.modelID, &rrow.connID, &rrow.upstreamName, &rrow.pricingJSON, &rrow.state, &rrow.lifecycle, &rrow.availScope, &rrow.idleTO, &rrow.fbTO, &rrow.ver, &rrow.createdMs, &rrow.dataRegion, &rrow.connState, &rrow.ownerProj, &rrow.sharedJSON); serr != nil {
 					scanErr = serr
 					return nil
 				}
@@ -623,6 +679,8 @@ func (s *Server) handleListDeployments(w http.ResponseWriter, r *http.Request) {
 					UpstreamModelName:  rrow.upstreamName,
 					DataRegion:         rrow.dataRegion,
 					State:              rrow.state,
+					LifecycleState:     rrow.lifecycle,
+					AvailabilityScope:  rrow.availScope,
 					IdleChunkTimeoutMs: rrow.idleTO,
 					FirstByteTimeoutMs: rrow.fbTO,
 					RateCard:           rateCard,
@@ -646,6 +704,8 @@ func (s *Server) handleListDeployments(w http.ResponseWriter, r *http.Request) {
 	}
 	data := make([]modelDeploymentDTO, len(items))
 	for i := range items {
+		s.attachPTUToDeploymentDTO(r.Context(), orgID, &items[i].dto)
+		s.attachRateCardV3ToDeploymentDTO(r.Context(), orgID, &items[i].dto)
 		data[i] = items[i].dto
 	}
 	var nextCursor *string
@@ -760,6 +820,23 @@ func (s *Server) handleCreateDeployment(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	// FEAT-023 weights-license gate (TP-IMP-0064): fail closed on
+	// domicile / license-class conflicts for this environment unless
+	// an active legal waiver applies.
+	modelForGate, gerr := s.catalog.GetLogicalModel(r.Context(), &orgID, modelID)
+	if gerr != nil {
+		if errors.Is(gerr, port.ErrNotFound) {
+			writeErrorEnvelope(w, r, http.StatusNotFound, "resource_not_found", "not_found_error", "logical model not found", false, nil)
+			return
+		}
+		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed evaluating model license gate", true, nil)
+		return
+	}
+	if verdict, ok := s.evaluateModelLicenseGate(r.Context(), orgID, envID, modelForGate); !ok {
+		writeErrorEnvelope(w, r, http.StatusForbidden, "model_license_denied", "permission_error", "model weights license denied for this organization/environment ("+verdict.Reason+")", false, nil)
+		return
+	}
+
 	state := catalog.DeployStateActiveHealthy
 	if req.ActivateImmediately != nil && !*req.ActivateImmediately {
 		state = catalog.DeployStateProvisioned
@@ -817,12 +894,12 @@ func (s *Server) handleCreateDeployment(w http.ResponseWriter, r *http.Request) 
 		INSERT INTO model_deployments (
 			id, org_id, connection_id, logical_model_id, upstream_model_name,
 			native_dialect, capability_overrides_json, assurance_level,
-			pricing_nano_usd_json, state, cooldown_until_ms,
+			availability_scope, pricing_nano_usd_json, state, lifecycle_state, cooldown_until_ms,
 			connect_timeout_ms, first_byte_timeout_ms, idle_chunk_timeout_ms,
 			version, created_at_ms, updated_at_ms
-		) VALUES (?, ?, ?, ?, ?, NULL, '{}', ?, ?, ?, NULL, 5000, ?, ?, 1, ?, ?)`),
+		) VALUES (?, ?, ?, ?, ?, NULL, '{}', ?, ?, ?, ?, ?, NULL, 5000, ?, ?, 1, ?, ?)`),
 		depID, orgID, connID, modelID, upstreamName, catalog.AssuranceDeclared,
-		string(pricingBytes), state, fbTO, idleTO, now, now,
+		catalog.AvailabilityCustomDeployment, string(pricingBytes), state, catalog.ModelStateActive, fbTO, idleTO, now, now,
 	); err != nil {
 		var pgErr *pgconn.PgError
 		if (errors.As(err, &pgErr) && pgErr.Code == "23505") || strings.Contains(strings.ToLower(err.Error()), "unique") {
@@ -867,6 +944,8 @@ func (s *Server) handleCreateDeployment(w http.ResponseWriter, r *http.Request) 
 		UpstreamModelName:  upstreamName,
 		DataRegion:         connRegion,
 		State:              state,
+		LifecycleState:     catalog.ModelStateActive,
+		AvailabilityScope:  catalog.AvailabilityCustomDeployment,
 		IdleChunkTimeoutMs: idleTO,
 		FirstByteTimeoutMs: fbTO,
 		RateCard:           canonicalCard,
@@ -1038,6 +1117,8 @@ func (s *Server) handleUpdateDeployment(w http.ResponseWriter, r *http.Request) 
 	cur.FirstByteTimeoutMs = nextFB
 	cur.RateCard = nextCard
 	cur.Version = expectedVer + 1
+	s.attachPTUToDeploymentDTO(r.Context(), orgID, &cur)
+	s.attachRateCardV3ToDeploymentDTO(r.Context(), orgID, &cur)
 	w.Header().Set("ETag", FormatETag(cur.Version))
 	writeJSON(w, http.StatusOK, cur)
 }
@@ -1231,13 +1312,13 @@ func (s *Server) loadDeploymentDTO(ctx context.Context, orgID, depID string) (mo
 	err := s.withOrgReadTx(ctx, orgID, func(q adminDBQuerier) error {
 		return q.QueryRowContext(ctx, s.rebind(`
 		SELECT md.id, md.logical_model_id, md.connection_id, md.upstream_model_name,
-		       md.pricing_nano_usd_json, md.state, md.idle_chunk_timeout_ms,
+		       md.pricing_nano_usd_json, md.state, md.lifecycle_state, md.availability_scope, md.idle_chunk_timeout_ms,
 		       md.first_byte_timeout_ms, md.version,
 		       pc.data_region, pc.state, pc.owner_project_id, pc.shared_project_ids_json
 		FROM model_deployments md
 		JOIN provider_connections pc ON pc.org_id = md.org_id AND pc.id = md.connection_id
 		WHERE md.org_id = ? AND md.id = ?`), orgID, depID,
-		).Scan(&dto.ID, &dto.LogicalModelID, &dto.ConnectionID, &dto.UpstreamModelName, &pricingJSON, &dto.State, &dto.IdleChunkTimeoutMs, &dto.FirstByteTimeoutMs, &dto.Version, &dto.DataRegion, &rawConnState, &ownerProj, &sharedJSON)
+		).Scan(&dto.ID, &dto.LogicalModelID, &dto.ConnectionID, &dto.UpstreamModelName, &pricingJSON, &dto.State, &dto.LifecycleState, &dto.AvailabilityScope, &dto.IdleChunkTimeoutMs, &dto.FirstByteTimeoutMs, &dto.Version, &dto.DataRegion, &rawConnState, &ownerProj, &sharedJSON)
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return modelDeploymentDTO{}, ownerProj, "", port.ErrNotFound
@@ -1252,6 +1333,8 @@ func (s *Server) loadDeploymentDTO(ctx context.Context, orgID, depID string) (mo
 	dto.ConnectionState = mapConnectionStateOpenAPI(rawConnState)
 	dto.EnvID = envID
 	dto.RateCard = rc
+	s.attachPTUToDeploymentDTO(ctx, orgID, &dto)
+	s.attachRateCardV3ToDeploymentDTO(ctx, orgID, &dto)
 	return dto, ownerProj, sharedJSON, nil
 }
 

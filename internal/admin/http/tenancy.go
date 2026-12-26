@@ -691,6 +691,18 @@ func (s *Server) prepareAndShredOrganizationDeletion(
 			return cryptoShredReceiptDTO{}, false, http.StatusInternalServerError, "internal_error", "failed clearing organization kill switches"
 		}
 
+		// TP-IMP-0053/FND-002: audit appends between the teardown fence
+		// (tx1) and this finalization may have re-seeded the chain head;
+		// drop it in this TX so the FK-restricted organization delete
+		// cannot be blocked by the O(1) tip row.
+		if hasHeads, headsErr := tableExistsTx(fctx, tx2, s.dialect, "audit_chain_heads"); headsErr != nil {
+			return cryptoShredReceiptDTO{}, false, http.StatusInternalServerError, "internal_error", "failed checking audit chain heads table"
+		} else if hasHeads {
+			if _, err := tx2.ExecContext(fctx, s.rebind(`DELETE FROM audit_chain_heads WHERE org_id = ?`), orgID); err != nil {
+				return cryptoShredReceiptDTO{}, false, http.StatusInternalServerError, "internal_error", "failed clearing organization audit chain head"
+			}
+		}
+
 		resDel, err := tx2.ExecContext(fctx, s.rebind(`DELETE FROM organizations WHERE id = ? AND version = ?`), orgID, fencedVer)
 		if err != nil {
 			return cryptoShredReceiptDTO{}, false, http.StatusInternalServerError, "internal_error", "failed deleting organization"
@@ -1538,6 +1550,14 @@ func cleanupOrgRestrictedFKsTx(ctx context.Context, tx *sql.Tx, dialect port.Dia
 		{
 			table: "mcp_servers",
 			query: `DELETE FROM mcp_servers WHERE org_id = ?`,
+			args:  []any{orgID},
+		},
+		{
+			// TP-IMP-0053/FND-002: audit_chain_heads rows are FK-restricted
+			// to organizations; the org teardown must drop the chain head
+			// (audit_events themselves ride their own lifecycle).
+			table: "audit_chain_heads",
+			query: `DELETE FROM audit_chain_heads WHERE org_id = ?`,
 			args:  []any{orgID},
 		},
 	}

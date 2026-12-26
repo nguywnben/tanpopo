@@ -735,10 +735,11 @@ func TestDEF011_DataPlaneA2ATaskResumeWorkflow(t *testing.T) {
 
 	// Seed provider-only Virtual Key (must be rejected on A2A plane with 403).
 	provOnly, err := h.vkeys.Create(h.ctx, vkey.CreateParams{
-		OrgID:     h.orgID,
-		ProjectID: h.projID,
-		EnvID:     h.envID,
-		Name:      "def011-provider-only",
+		OrgID:         h.orgID,
+		ProjectID:     h.projID,
+		EnvID:         h.envID,
+		Name:          "def011-provider-only",
+		AllowedPlanes: "PROVIDER",
 	})
 	if err != nil {
 		t.Fatalf("create provider-only key: %v", err)

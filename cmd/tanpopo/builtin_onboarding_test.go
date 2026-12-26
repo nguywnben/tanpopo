@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nguywnben/tanpopo/extensions/official"
 	"github.com/nguywnben/tanpopo/internal/extension/builtin"
 	"github.com/nguywnben/tanpopo/internal/extension/installer"
 	"github.com/nguywnben/tanpopo/internal/security/trust"
@@ -59,7 +60,7 @@ func TestBuiltinOnboardingCleanRuntime(t *testing.T) {
 	defer srv.Close()
 	client := srv.Client()
 
-	// 1. Clean DB: /bootstrap/status reports initialized=false, 8 marketplace items, 0 active adapters.
+	// 1. Clean DB: /bootstrap/status reports initialized=false, 20 marketplace items (8 baseline + 12 TP-IMP-0061 adapters), 0 active adapters.
 	statusResp := mustDoJSON(t, client, http.MethodGet, srv.URL+"/admin/v1/bootstrap/status", "", "", nil)
 	var status struct {
 		Initialized             bool  `json:"initialized"`
@@ -70,8 +71,11 @@ func TestBuiltinOnboardingCleanRuntime(t *testing.T) {
 	if status.Initialized {
 		t.Fatalf("expected uninitialized clean database")
 	}
-	if status.MarketplaceCatalogCount != 8 {
-		t.Fatalf("expected 8 built-in marketplace packages, got %d", status.MarketplaceCatalogCount)
+	if want := len(official.CatalogSlugs()); status.MarketplaceCatalogCount != want {
+		t.Fatalf("expected %d built-in marketplace packages (official.CatalogSlugs), got %d", want, status.MarketplaceCatalogCount)
+	}
+	if status.MarketplaceCatalogCount != 20 {
+		t.Fatalf("expected 20 built-in marketplace packages after TP-IMP-0061, got %d", status.MarketplaceCatalogCount)
 	}
 	if len(status.AvailableAdapters) != 0 {
 		t.Fatalf("expected 0 available adapters before activation, got %d", len(status.AvailableAdapters))
@@ -134,8 +138,22 @@ func TestBuiltinOnboardingCleanRuntime(t *testing.T) {
 		} `json:"data"`
 	}
 	mustDecodeBody(t, catResp.Body, &catBody)
-	if len(catBody.Data) != 8 {
-		t.Fatalf("expected 8 marketplace entries in clean binary, got %d", len(catBody.Data))
+	if len(catBody.Data) != len(official.CatalogSlugs()) {
+		t.Fatalf("expected %d marketplace entries in clean binary, got %d", len(official.CatalogSlugs()), len(catBody.Data))
+	}
+	if len(catBody.Data) != 20 {
+		t.Fatalf("expected 20 marketplace entries in clean binary after TP-IMP-0061, got %d", len(catBody.Data))
+	}
+	{
+		present := map[string]bool{}
+		for _, entry := range catBody.Data {
+			present[entry.PackageID] = true
+		}
+		for _, slug := range []string{"mistral", "deepseek", "xai", "groq", "together", "cohere", "google-vertex-ai", "microsoft-foundry", "vllm-llmd", "fireworks", "openrouter", "databricks"} {
+			if !present["@tanpopo/"+slug] {
+				t.Fatalf("@tanpopo/%s missing from marketplace catalog in clean binary", slug)
+			}
+		}
 	}
 	badBuiltinResp := mustDoJSONExpect(t, client, http.MethodPost, srv.URL+"/admin/v1/extensions/install", cookie, bootBody.CSRFToken, map[string]any{
 		"source_uri":      "tanpopo-builtin://does-not-exist.tpkg",
@@ -178,7 +196,7 @@ func TestBuiltinOnboardingCleanRuntime(t *testing.T) {
 	_ = unackResp.Body.Close()
 
 	approveResp := mustDoJSONWithETag(t, client, http.MethodPost, srv.URL+"/admin/v1/extensions/"+stageDiff.InstallationID+"/approve-permissions", cookie, bootBody.CSRFToken, stageETag, map[string]any{
-		"enable_immediately":            true,
+		"enable_immediately":              true,
 		"acknowledge_unverified_external": true,
 	})
 	var approved struct {
@@ -288,9 +306,10 @@ func TestBuiltinOnboardingCleanRuntime(t *testing.T) {
 	})
 
 	vkResp := mustDoJSON(t, client, http.MethodPost, srv.URL+"/admin/v1/virtual-keys", cookie, bootBody.CSRFToken, map[string]any{
-		"project_id": bootBody.ProjectID,
-		"env_id":     bootBody.EnvID,
-		"name":       "e2e-test-key",
+		"project_id":     bootBody.ProjectID,
+		"env_id":         bootBody.EnvID,
+		"name":           "e2e-test-key",
+		"allowed_planes": []string{"PROVIDER"},
 	})
 	var vk struct {
 		SecretKey string `json:"secret_key"`

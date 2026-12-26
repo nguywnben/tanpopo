@@ -1,4 +1,4 @@
-{{- if .Values.dataPlane.autoscaling.enabled -}}
+{{- if and (eq .Values.mode "split") .Values.dataPlane.autoscaling.enabled -}}
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:
