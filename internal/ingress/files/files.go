@@ -19,7 +19,6 @@ package files
 import (
 	"context"
 	"crypto/rand"
-	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -210,9 +209,7 @@ func completeIdempotency(ctx context.Context, claim *idempotency.Claim, status i
 // nonce(12) || ciphertext+tag, matching vault SealProjectBlob output.
 type VaultDEKWrapper struct {
 	Vault *vault.Store
-	DB    *sql.DB // retained for future generation reads; unused today
-	NowMs func() int64
-	Kind  string
+	Kind  string // defaults to vault.RecordKindStagedFileDEK
 }
 
 const RecordKindStagedFileDEK = vault.RecordKindStagedFileDEK
