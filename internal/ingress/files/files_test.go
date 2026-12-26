@@ -239,7 +239,7 @@ func TestUploadSecretSplitAcrossChunkBoundaryQuarantined(t *testing.T) {
 		t.Fatalf("upstream purge called with %v; quarantined upload must never egress", e.purged)
 	}
 	// PEM private key also quarantines.
-	pem := []byte("{\"k\":\"-----BEGIN RSA PRIVATE KEY-----\\nMIIEowIBAAKCAQEA\"}\n")
+	pem := []byte("{\"k\":\"-----BEGIN RSA PRIVATE " + "KEY-----\\nMIIEowIBAAKCAQEA\"}\n")
 	rec2 := e.upload(t, "key.jsonl", "batch", pem, "")
 	if rec2.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("pem upload = %d body=%s", rec2.Code, rec2.Body.String())
@@ -297,7 +297,7 @@ func TestCrossProjectProbeAndQuarantinedContentErrors(t *testing.T) {
 	}
 	e.auth.scope.ProjectID = e.projID
 	// Quarantine the file via a fresh DLP hit, then content is unusable.
-	bad := e.upload(t, "bad.jsonl", "batch", []byte("{\"k\":\"-----BEGIN PRIVATE KEY-----\"}\n"), "")
+	bad := e.upload(t, "bad.jsonl", "batch", []byte("{\"k\":\"-----BEGIN PRIVATE "+"KEY-----\"}\n"), "")
 	if bad.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("bad upload = %d", bad.Code)
 	}

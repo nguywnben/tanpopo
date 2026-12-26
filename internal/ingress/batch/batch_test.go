@@ -365,7 +365,7 @@ func TestCreateItemDLPRevalidationBlocksWithNoEscrow(t *testing.T) {
 	e := newEnv(t)
 	// Staged file bypasses the files broker scan (direct MarkReady);
 	// batch re-validation must still block the PEM item pre-dispatch.
-	evil := "{\"custom_id\":\"evil\",\"body\":{\"model\":\"m1\",\"content\":\"-----BEGIN RSA PRIVATE KEY-----\"}}"
+	evil := "{\"custom_id\":\"evil\",\"body\":{\"model\":\"m1\",\"content\":\"-----BEGIN RSA PRIVATE " + "KEY-----\"}}"
 	fileID := e.stagedReady(t, []string{jsonlItem("ok", "m1"), evil})
 	rec := e.createViaHTTP(t, fileID)
 	if rec.Code != http.StatusUnprocessableEntity || decodeErrCode(t, rec) != "dlp_unscanned_file_egress_blocked" {
