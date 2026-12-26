@@ -617,6 +617,21 @@ func TestCancelInProgressRetainsEscrowThenContinuedSettles(t *testing.T) {
 	}
 }
 
+// CR R7b: items resolving different connections under one rate-card
+// version are rejected, never silently pinned to item 1's connection.
+func TestCreateRejectsPerItemConnectionDivergence(t *testing.T) {
+	e := newEnv(t)
+	e.svc.Pricer = connByModelPricer{}
+	ctx := context.Background()
+	fileID := e.stagedReady(t, []string{jsonlItem("a", "m1"), jsonlItem("b", "m2")})
+	_, err := e.svc.Create(ctx, e.scope, batch.DialectOpenAI, batch.CreateRequest{
+		InputFileID: fileID, Endpoint: "/v1/chat/completions", CompletionWindow: "24h",
+	})
+	if !errors.Is(err, batch.ErrConnectionUnresolved) {
+		t.Fatalf("create err = %v, want ErrConnectionUnresolved", err)
+	}
+}
+
 func TestMessagesDialectAndCrossProjectProbe(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()

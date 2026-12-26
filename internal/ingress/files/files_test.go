@@ -371,6 +371,32 @@ func TestResumableUploadSessionAndOffsetGuard(t *testing.T) {
 	}
 }
 
+type alwaysReferenced struct{}
+
+func (alwaysReferenced) HasActiveReferences(context.Context, staging.Scope, string) (bool, error) {
+	return true, nil
+}
+
+// CR N1: DELETE of a file pinned by an active batch maps the
+// reference fence to 409 (not 500) and leaves the file intact.
+func TestDeleteReferencedFileReturns409(t *testing.T) {
+	e := newEnv(t)
+	e.store.SetReferenceChecker(alwaysReferenced{})
+	rec := e.upload(t, "in.jsonl", "batch", []byte("{\"a\":1}\n"), "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("upload = %d body=%s", rec.Code, rec.Body.String())
+	}
+	id, _ := decodeFile(t, rec)["id"].(string)
+	del := e.do(t, http.MethodDelete, "/v1/files/"+id, nil, nil)
+	if del.Code != http.StatusConflict || decodeErrCode(t, del) != "file_referenced_by_active_batch" {
+		t.Fatalf("delete referenced = %d code=%s body=%s", del.Code, decodeErrCode(t, del), del.Body.String())
+	}
+	got := e.do(t, http.MethodGet, "/v1/files/"+id, nil, nil)
+	if got.Code != http.StatusOK || decodeFile(t, got)["status"] != "READY" {
+		t.Fatalf("referenced file after delete = %d body=%s", got.Code, got.Body.String())
+	}
+}
+
 func TestDeletePurgesUpstreamAndShreds(t *testing.T) {
 	e := newEnv(t)
 	rec := e.upload(t, "in.jsonl", "batch", []byte("{\"a\":1}\n"), "")

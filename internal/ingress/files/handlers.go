@@ -62,6 +62,8 @@ func (h *Handler) failStore(w http.ResponseWriter, reqID string, err error) {
 		writeError(w, reqID, http.StatusConflict, "chunk_offset_mismatch", "conflict_error", "Chunk index does not match the current staged offset.", false)
 	case errors.Is(err, staging.ErrQuarantinedUnusable):
 		writeError(w, reqID, http.StatusUnprocessableEntity, "quarantined_file_unusable", "security_dlp_error", "Quarantined staged file is unusable.", false)
+	case errors.Is(err, staging.ErrFileReferenced):
+		writeError(w, reqID, http.StatusConflict, "file_referenced_by_active_batch", "conflict_error", "Staged file is referenced by an active batch.", false)
 	case errors.Is(err, staging.ErrInvalidState):
 		writeError(w, reqID, http.StatusConflict, "invalid_state_conflict", "conflict_error", "Staged file state does not permit this operation.", false)
 	case errors.Is(err, staging.ErrIntegrity):

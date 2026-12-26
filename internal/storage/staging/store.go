@@ -1001,16 +1001,19 @@ func (s *Store) OpenPlaintextAt(ctx context.Context, scope Scope, fileID string)
 		return nil, 0, nil, lerr
 	}
 	rec := row.rec
+	// State check BEFORE unwrap (N2): quarantined/shredded rows have
+	// zeroed wrapped DEKs, so unwrapping first would surface a raw
+	// vault/GCM error instead of ErrQuarantinedUnusable.
+	switch rec.State {
+	case StateQuarantinedDLP:
+		return nil, 0, &rec, ErrQuarantinedUnusable
+	case StateReady:
+	default:
+		return nil, 0, &rec, ErrInvalidState
+	}
 	f, gcm, err := s.openRowFileFor(ctx, scope, row)
 	if err != nil {
 		return nil, 0, &rec, err
-	}
-	if rec.State != StateReady {
-		_ = f.Close()
-		if rec.State == StateQuarantinedDLP {
-			return nil, 0, &rec, ErrQuarantinedUnusable
-		}
-		return nil, 0, &rec, ErrInvalidState
 	}
 	frames, size, ierr := indexFrames(f)
 	if ierr != nil {
@@ -1342,16 +1345,17 @@ func (s *Store) OpenScanHandle(ctx context.Context, scope Scope, fileID string) 
 		return nil, nil, lerr
 	}
 	rec := row.rec
+	// State check BEFORE unwrap (N2, see OpenPlaintextAt).
+	switch rec.State {
+	case StateQuarantinedDLP:
+		return nil, &rec, ErrQuarantinedUnusable
+	case StateReady, StateDLPScanning:
+	default:
+		return nil, &rec, ErrInvalidState
+	}
 	f, gcm, err := s.openRowFileFor(ctx, scope, row)
 	if err != nil {
 		return nil, &rec, err
-	}
-	if rec.State != StateReady && rec.State != StateDLPScanning {
-		_ = f.Close()
-		if rec.State == StateQuarantinedDLP {
-			return nil, &rec, ErrQuarantinedUnusable
-		}
-		return nil, &rec, ErrInvalidState
 	}
 	frames, size, ierr := indexFrames(f)
 	if ierr != nil {

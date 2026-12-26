@@ -499,6 +499,34 @@ func TestSessionCloseReleasesReservation(t *testing.T) {
 }
 
 // CR R9: quarantined files are deletable (QUARANTINED_DLP -> EXPIRING).
+// CR N2: quarantined rows surface ErrQuarantinedUnusable from the
+// random-access openers (state checked before DEK unwrap).
+func TestOpenAtQuarantinedReturnsErrQuarantinedUnusable(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	sess, rec, err := f.store.BeginUpload(ctx, f.scope(), staging.UploadMeta{
+		Filename: "q.jsonl", Purpose: staging.PurposeBatch, DeclaredSize: 4,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sess.Write([]byte("data")); err != nil {
+		t.Fatal(err)
+	}
+	if err := sess.Finish(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.store.Quarantine(ctx, f.scope(), rec.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := f.store.OpenPlaintextAt(ctx, f.scope(), rec.ID); !errors.Is(err, staging.ErrQuarantinedUnusable) {
+		t.Fatalf("OpenPlaintextAt quarantined err = %v, want ErrQuarantinedUnusable", err)
+	}
+	if _, _, err := f.store.OpenScanHandle(ctx, f.scope(), rec.ID); !errors.Is(err, staging.ErrQuarantinedUnusable) {
+		t.Fatalf("OpenScanHandle quarantined err = %v, want ErrQuarantinedUnusable", err)
+	}
+}
+
 func TestQuarantinedFileDeletable(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()

@@ -342,7 +342,9 @@ func (s *Service) readItems(ctx context.Context, scope Scope, fileID string, onI
 		var rerr error
 		for {
 			frag, ferr := br.ReadSlice('\n')
-			if int64(len(line)+len(frag)) > maxJSONLLineBytes {
+			// +2 allows the trailing CRLF; the exact 1 MiB cap is
+			// enforced on the trimmed line below (inspector parity).
+			if int64(len(line)+len(frag)) > maxJSONLLineBytes+2 {
 				return 0, fmt.Errorf("%w: JSONL line exceeds 1 MiB cap", ErrInvalidInput)
 			}
 			line = append(line, frag...)
@@ -612,6 +614,11 @@ func (s *Service) Create(ctx context.Context, scope Scope, dialect string, req C
 			versionID, connID = vID, cID
 		} else if vID != versionID {
 			return fmt.Errorf("%w: items resolve differing rate card versions", ErrInvalidInput)
+		} else if cID != connID {
+			// R7b: items resolving different connections under one
+			// rate-card version must not silently persist pinned to
+			// the first item's connection.
+			return ErrConnectionUnresolved
 		}
 		escrowed, accumErr = escrowed.Add(picos)
 		if accumErr != nil {
