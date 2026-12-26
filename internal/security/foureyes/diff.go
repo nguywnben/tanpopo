@@ -115,7 +115,7 @@ func diffWalk(path string, before, after any, rows *[]DiffRow, depth int) error 
 		}
 		sort.Strings(sorted)
 		for _, k := range sorted {
-			if len(*rows) > maxDiffRows {
+			if len(*rows) >= maxDiffRows {
 				return errDiffTooManyRows
 			}
 			childPath := k
@@ -140,7 +140,7 @@ func diffWalk(path string, before, after any, rows *[]DiffRow, depth int) error 
 	beforeJSON := compactDiffValue(before)
 	afterJSON := compactDiffValue(after)
 	if beforeJSON != afterJSON {
-		if len(*rows) > maxDiffRows {
+		if len(*rows) >= maxDiffRows {
 			return errDiffTooManyRows
 		}
 		*rows = append(*rows, DiffRow{Path: path, Kind: DiffKindChanged, Before: beforeJSON, After: afterJSON})

@@ -799,6 +799,18 @@ func (s *Service) Cancel(ctx context.Context, params CancelParams) (*ChangeReque
 		return nil, port.ErrVersionConflict
 	}
 	if actor != cur.InitiatorPrincipalID && !params.ActorMayCancel {
+		// Audit the blocked attempt in this transaction before refusing
+		// (consistent with self-approval blocking in Decide).
+		if aerr := s.appendAuditTx(ctx, tx, cur.OrgID, actor, "change_request.cancel_blocked", cur.ID, map[string]any{
+			"action_type":            cur.ActionType,
+			"initiator_principal_id": cur.InitiatorPrincipalID,
+		}, params.CorrelationID, now); aerr != nil {
+			return nil, aerr
+		}
+		if cerr := tx.Commit(); cerr != nil {
+			return nil, cerr
+		}
+		committed = true
 		return nil, ErrCancelForbidden
 	}
 
@@ -844,16 +856,31 @@ func (s *Service) Cancel(ctx context.Context, params CancelParams) (*ChangeReque
 
 // CountPending returns the exact number of PENDING_SECOND_APPROVER
 // requests in scope (TP-IMP-0079 governance status; no list saturation).
+// Mirrors List: a read-only transaction with the FORCE RLS org/operator
+// scope GUCs set, without which PostgreSQL would count 0 rows.
 func (s *Service) CountPending(ctx context.Context, orgID *string) (int, error) {
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return 0, fmt.Errorf("foureyes: begin CountPending tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
 	var row *sql.Row
 	if orgID != nil && strings.TrimSpace(*orgID) != "" {
-		row = s.db.QueryRowContext(ctx, port.Rebind(s.dialect, `
+		oid := strings.TrimSpace(*orgID)
+		if err := port.SetOrgRLSTx(ctx, tx, s.dialect, oid); err != nil {
+			return 0, err
+		}
+		row = tx.QueryRowContext(ctx, port.Rebind(s.dialect, `
 			SELECT COUNT(*) FROM admin_change_requests
 			WHERE state = ? AND org_id = ?`),
-			StatePendingSecondApprover, strings.TrimSpace(*orgID),
+			StatePendingSecondApprover, oid,
 		)
 	} else {
-		row = s.db.QueryRowContext(ctx, port.Rebind(s.dialect, `
+		if err := port.SetOperatorRLSTx(ctx, tx, s.dialect); err != nil {
+			return 0, err
+		}
+		row = tx.QueryRowContext(ctx, port.Rebind(s.dialect, `
 			SELECT COUNT(*) FROM admin_change_requests
 			WHERE state = ? AND org_id IS NULL`),
 			StatePendingSecondApprover,
