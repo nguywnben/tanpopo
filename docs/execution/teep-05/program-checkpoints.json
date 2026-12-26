@@ -998,6 +998,36 @@
       "verdict_sha256": "d8bfd7e3912848f9e28d51c762a0ce3f8d3465a73bb644d3fa3bd754ff0e5bf9",
       "read_only_attestation": true,
       "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TPIMP0079-AMEND2-CR",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "verdict": "APPROVE",
+      "reviewed_sha": "739d7f76432e074dd8431a445495f805b19b42d8",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-117",
+      "multica_comment_id": "01a2b294-5bea-75d7-9cdf-4f71407f229d",
+      "verdict_sha256": "fa9e11e00b8050f699edc6779ad61aa51230362dbfc3ce7d1fa9a7c470413016",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TPIMP0079-AMEND2-SA",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "verdict": "APPROVE",
+      "reviewed_sha": "739d7f76432e074dd8431a445495f805b19b42d8",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-117",
+      "multica_comment_id": "01a2b28c-5e17-7b2a-9f98-4c7eb7831309",
+      "verdict_sha256": "e71b82a63558156500a2b5fca9f9e3120f89ce07fc994920720b6259edce8cbc",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
     }
   ],
   "program_findings": [
@@ -1300,6 +1330,14 @@
       "code_reviewer_review_id": "REV-TPIMP0081-AMEND-CR",
       "security_auditor_review_id": "REV-TPIMP0081-AMEND-SA",
       "reason": "TP-IMP-0081 sanctioned resumable-upload dataplane operations absent from frozen target (PAND-119, Tech Lead ruling 01a2b0ff-8ad1-72d5-992f-3ecfa2d5113f): the frozen dataplane-v1 target omits POST /v1/uploads, PUT /v1/uploads/{fileId}/chunks, and POST /v1/uploads/{fileId}/complete, which DOM-21 \\u00a72.1 resumable staged uploads (FEAT-125/126 Part 1) require this slice to register (the thirteen /v1/files* + /v1/batches* + /v1/messages/batches* operations are present in the frozen target and need no entry). c9653c89 adds exactly those three exact method+path triples to SANCTIONED_DATAPLANE_UPLOADS, subtracted from invented only when label == \"dataplane\"; dataplane behavior, the RC9-deleted check, and the TP-IMP-0106 terminal equality limb are unchanged, and any other beyond-target operation still fails CONTRACT-COMPAT. Frozen target byte-identical; fixtures cover sanctioned-pass, unsanctioned-still-fails, wildcard-still-fails, and admin-boundary-still-fails. Dual-approved: Code Reviewer APPROVE 01a2b19f-1a71-75db-9d19-58b4d6c9f356 (REV-TPIMP0081-AMEND-CR, verdict_sha256 47a48bac6bb81d98e813bc945ca8994242b1d11fe65f98053e6d2e4e312a65fd) and Security Auditor APPROVE 01a2b1a5-c7ac-70a9-bc80-5306e0115645 (REV-TPIMP0081-AMEND-SA, verdict_sha256 d8bfd7e3912848f9e28d51c762a0ce3f8d3465a73bb644d3fa3bd754ff0e5bf9), both bound to 876e85db (qualified head: 7ec193e5 slice + 7e90168d Stage-1 CI fixes + clean ort merge of PAND-173 develop tip 67181072), amendment limb explicitly covering c9653c89. covered_commits=[c9653c89d43083a7f0a5f494886777e2dd827b2d, 5620b05e5ff15c867e6a7d1827ef052266d1c63a, fd00006777f2c04434c9916d53d91ed7b1aa8551, 2c1d37ddebc0e085d83b25d43681467f9cf4c377, 6de74daa80551ab90a757bfc016644cf5d8efb82] additionally accounts the superseded first record chain (5620b05e acceptance + fd000067 amendment, reverted by 2c1d37dd/6de74daa after the Stage-1 CI failure) so the full chain is accounted exactly once. Residual recorded: the sanctioned set is a known frozen-target gap inherited by TP-IMP-0106 target-parity reckoning through the same pillar; it does not satisfy the 0106 equality limb and must be reconciled before 0106 acceptance. DEV-0081-A (nil upstream batch dispatcher / no background-response polling), DEV-0081-B (Security Auditor Low residuals), and DEV-0081-C (LOCAL_QUOTA_FS only; VALIDATING collapse) follow-up dispositions remain required before any dispatched-batch, background-response, or production representation."
+    },
+    {
+      "amendment_id": "TPIMP0079-SYNC-MERGE-COVERAGE",
+      "commit_sha": "739d7f76432e074dd8431a445495f805b19b42d8",
+      "covered_commits": [],
+      "code_reviewer_review_id": "REV-TPIMP0079-AMEND2-CR",
+      "security_auditor_review_id": "REV-TPIMP0079-AMEND2-SA",
+      "reason": "TP-IMP-0079 post-acceptance sync-merge coverage (PAND-117, Tech Lead ruling 01a2b289-f2e7-7848-93a1-ac311802f1d5): PR #93 merged into develop as 739d7f76432e074dd8431a445495f805b19b42d8 (parents 1cdc1c1c TP-IMP-0081 + 7de72d84 slice, base 67181072); both parents changed scripts/validation/validate_active_implementation.py since the base (TPIMP0079-SANCTIONED-GOVERNANCE-OPS on the slice side, TPIMP0081-SANCTIONED-DATAPLANE-UPLOADS on the develop side), so the merged tree carries the sole strict-validator finding VALIDATOR-LOCK on 739d7f76 (merge conflict on locked validator path without a dual-approved amendment covering this merge; 0 EVIL-MERGE findings). This record covers the merge commit itself (commit_sha=739d7f76, covered_commits=[]): dual-approved by Code Reviewer APPROVE 01a2b294-5bea-75d7-9cdf-4f71407f229d (REV-TPIMP0079-AMEND2-CR, verdict_sha256 fa9e11e00b8050f699edc6779ad61aa51230362dbfc3ce7d1fa9a7c470413016) and Security Auditor APPROVE 01a2b28c-5e17-7b2a-9f98-4c7eb7831309 (REV-TPIMP0079-AMEND2-SA, verdict_sha256 e71b82a63558156500a2b5fca9f9e3120f89ce07fc994920720b6259edce8cbc), both bound to 739d7f76, verifying the faithful 3-way union (twin tree 3c2c86434fc738d284284896b1d24ccb06ebe91b identical to local sync-merge f4eae75b, not pushed; validator additive-only in both directions; checkpoints exact unions 32+32->33 amendments, 62+62->64 reviews). No new ops, no validator-logic change, frozen corpora untouched; this record commit touches program-checkpoints.json only. Freeze until landing: no other merge touching validate_active_implementation.py or program-checkpoints.json (ruling 01a2b289)."
     }
   ]
 }
