@@ -444,7 +444,16 @@ func (s *Server) handleVerifyComplianceEvidencePack(w http.ResponseWriter, r *ht
 		writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "bundle zip body required", false, nil)
 		return
 	}
-	manifest, report, verr := compliance.VerifyBundle(body, compliance.VerifyOptions{})
+	// Pin the configured witness signer (Security Auditor Medium,
+	// PR #97): the embedded-key fallback would let any caller forge
+	// a self-signed bundle that verifies PASS. Fail closed when no
+	// signer is configured, mirroring the create path.
+	_, _, pubKeyB64, signerOK := s.complianceSigner()
+	if !signerOK {
+		writeErrorEnvelope(w, r, http.StatusServiceUnavailable, "compliance_signer_unavailable", "upstream_error", "compliance bundle signer is not configured", true, nil)
+		return
+	}
+	manifest, report, verr := compliance.VerifyBundle(body, compliance.VerifyOptions{ExpectedPublicKeyB64: pubKeyB64})
 	if verr != nil {
 		code := "evidence_bundle_invalid"
 		msg := "evidence bundle verification failed"

@@ -199,6 +199,13 @@ func TestTP0080ComplianceBundleIsolationAndSecretGuard(t *testing.T) {
 	if _, _, err := compliance.BuildBundle(in2); !errors.Is(err, compliance.ErrSecretLeakGuard) {
 		t.Fatalf("secret guard: err=%v want ErrSecretLeakGuard", err)
 	}
+
+	// Whitespace-spacing variant of a guarded key also trips the guard.
+	in3 := bundleInput(t, "org_a")
+	in3.OrganizationSnapshotJSON = []byte(`{"id":"org_a","password" : "hunter2"}`)
+	if _, _, err := compliance.BuildBundle(in3); !errors.Is(err, compliance.ErrSecretLeakGuard) {
+		t.Fatalf("secret guard spacing variant: err=%v want ErrSecretLeakGuard", err)
+	}
 }
 
 func TestTP0080ErasureCertificateSignVerify(t *testing.T) {

@@ -176,6 +176,14 @@ func (s *Server) lookupCompletedOrgShredReceipt(ctx context.Context, orgID strin
 
 func (s *Server) resumeDeletingOrganization(ctx context.Context, org *port.Organization, actorID, reqID, reason string) (cryptoShredReceiptDTO, bool, int, string, string) {
 	orgID := org.ID
+	// TP-IMP-0080 legal-hold gate at the resume choke point (Security
+	// Auditor High finding on PR #97; PAND-118 ruling item 11):
+	// covers the startup sweep, the finalize-erasure retry, and the
+	// prepare/handleDelete resume branches — a matter approved after
+	// the fence must never let a resume shred a held org DEK.
+	if blocked, st, code, msg, _ := s.enforceOrganizationDeletionHoldGate(ctx, actorID, org, org.Version, reqID, reason); blocked {
+		return cryptoShredReceiptDTO{}, false, st, code, msg
+	}
 	now := s.nowMs()
 	destroyedDEK := orgID + ":shredded"
 

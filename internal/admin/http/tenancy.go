@@ -564,15 +564,20 @@ func (s *Server) enforceOrganizationDeletionHoldGate(
 			return true, http.StatusInternalServerError, "internal_error", "failed committing scoped-hold retained state", nil
 		}
 	}
-	if s.audit != nil {
+	// Fail closed when the audit sink is unavailable (Security
+	// Auditor Low, PR #97): the 409 denial must be audit-appended.
+	if s.audit == nil {
+		return true, http.StatusInternalServerError, "audit_failed", "legal-hold deletion denial could not be recorded", nil
+	}
+	{
 		audID, aerr := idgen.New(idgen.PrefixAudit)
 		if aerr != nil {
 			return true, http.StatusInternalServerError, "internal_error", "failed generating legal-hold denial audit id", nil
 		}
 		metaJSON, _ := json.Marshal(map[string]any{
-			"reason":                strings.TrimSpace(reason),
-			"active_matter_ids":     matterIDs,
-			"retained_org_status":   "OFFBOARDING_SCOPED_HOLD_RETAINED",
+			"reason":              strings.TrimSpace(reason),
+			"active_matter_ids":   matterIDs,
+			"retained_org_status": "OFFBOARDING_SCOPED_HOLD_RETAINED",
 		})
 		if aerr := s.audit.Append(ctx, port.AuditEvent{
 			ID: audID, CreatedAtMs: now, OrgID: &orgID,
@@ -725,6 +730,20 @@ func (s *Server) prepareAndShredOrganizationDeletion(
 		receipt, sp, status, code, msg := s.resumeDeletingOrganization(ctx, latestOrg, sc.Actor.PrincipalID, requestID, reason)
 		s.orgErasureMu.Unlock()
 		return nil, receipt, status == http.StatusOK, sp, status, code, msg, nil
+	}
+
+	// TP-IMP-0080 TOCTOU re-gate (Security Auditor Medium, PR #97):
+	// a matter may have become enforcing between the entry gate and
+	// the fence commit — re-check immediately before DEK destruction.
+	{
+		actorID := ""
+		if sc != nil && sc.Actor != nil {
+			actorID = sc.Actor.PrincipalID
+		}
+		if blocked, st, code, msg, conflictLatest := s.enforceOrganizationDeletionHoldGate(ctx, actorID, org, fencedVer, requestID, reason); blocked {
+			s.orgErasureMu.Unlock()
+			return nil, cryptoShredReceiptDTO{}, false, false, st, code, msg, conflictLatest
+		}
 	}
 
 	// Phase 2: Crypto-shred organization DEK after winning the OCC version fence.

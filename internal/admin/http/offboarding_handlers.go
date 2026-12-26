@@ -191,6 +191,14 @@ func (s *Server) handlePatchComplianceProfile(w http.ResponseWriter, r *http.Req
 	nextRetention := currentRetention
 	if req.AuditRetentionDays != nil {
 		nextRetention = *req.AuditRetentionDays
+	} else if audit.IsEUAIActHighRisk(nextProfile) {
+		// Auto-elevation ordering (Security Auditor Low, PR #97):
+		// validate against the effective post-elevation retention
+		// when the caller omitted the field, so enabling the
+		// profile from a stored sub-floor retention elevates to
+		// 180 instead of failing the floor check. An explicit
+		// sub-floor value still fails validation below.
+		nextRetention = audit.HighRiskRetentionFloorDays
 	}
 	isOwnerOrOperator := (sc.IsOperator || actorIsOrgOwnerOrOperator(sc.Actor, orgID))
 	if verr := audit.ValidateProfileTransition(currentProfileStr, nextProfile, true, isOwnerOrOperator, nextRetention); verr != nil {

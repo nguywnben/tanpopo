@@ -118,12 +118,18 @@ var secretGuardPatterns = []string{
 }
 
 // ScanSecretGuard returns ErrSecretLeakGuard when payload carries
-// credential or prompt material.
+// credential or prompt material. The scan runs on the raw payload
+// and on a whitespace-compacted copy so spacing variants such as
+// `"password" :` cannot slip exact-substring patterns (Security
+// Auditor Low, PR #97).
 func ScanSecretGuard(payload []byte) error {
 	s := string(payload)
 	lower := strings.ToLower(s)
+	compact := strings.Join(strings.Fields(s), "")
+	compactLower := strings.ToLower(compact)
 	for _, p := range secretGuardPatterns {
-		if strings.Contains(s, p) || strings.Contains(lower, strings.ToLower(p)) {
+		lp := strings.ToLower(p)
+		if strings.Contains(s, p) || strings.Contains(lower, lp) || strings.Contains(compact, p) || strings.Contains(compactLower, lp) {
 			return fmt.Errorf("%w: forbidden material pattern %q", ErrSecretLeakGuard, p)
 		}
 	}

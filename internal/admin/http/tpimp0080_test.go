@@ -278,6 +278,22 @@ func TestTP0080ComplianceProfileCeilingFloor(t *testing.T) {
 		t.Fatalf("owner 90d retention: got %d body=%s", rec.Code, rec.Body.String())
 	}
 
+	// Low-fix regression (SA PR #97): with stored retention at 30d
+	// under STANDARD, enabling EU with the retention field omitted
+	// auto-elevates to the 180d floor instead of 422ing.
+	rec = h.doBearer(t, http.MethodPatch, profilePath, e.ownerTok, etagV(orgVersion()), map[string]any{
+		"compliance_profile": "STANDARD", "audit_retention_days": 30,
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("owner reset to STANDARD/30d: got %d body=%s", rec.Code, rec.Body.String())
+	}
+	rec = h.doBearer(t, http.MethodPatch, profilePath, e.ownerTok, etagV(orgVersion()), map[string]any{
+		"compliance_profile": "EU_AI_ACT_HIGH_RISK",
+	})
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"audit_retention_days":180`) {
+		t.Fatalf("enable EU from stored 30d (omitted retention): got %d body=%s", rec.Code, rec.Body.String())
+	}
+
 	// Owner may disable the mandate (with compliant retention retained).
 	rec = h.doBearer(t, http.MethodPatch, profilePath, e.ownerTok, etagV(orgVersion()), map[string]any{
 		"compliance_profile": "STANDARD", "audit_retention_days": 365,
@@ -485,4 +501,134 @@ func TestTP0080LegalHoldGateOverHTTP(t *testing.T) {
 	if err := h.st.RawDB().QueryRowContext(ctx, `SELECT COUNT(*) FROM audit_events WHERE org_id = ? AND event_type = 'organization.deletion_blocked_legal_hold'`, orgID).Scan(&denialAudits); err != nil || denialAudits != 1 {
 		t.Fatalf("denial audit rows=%d err=%v", denialAudits, err)
 	}
+}
+
+// TestTP0080HoldGateSweepAndFinalize proves the Security Auditor
+// High-fix choke point (PR #97): an org fenced to DELETING_FENCED
+// whose matter becomes DUAL_CUSTODY_ACTIVE afterwards must survive
+// both the startup resume sweep and the operator finalize-erasure
+// retry with its DEK and org row intact.
+func TestTP0080HoldGateSweepAndFinalize(t *testing.T) {
+	t.Setenv("TANPOPO_WORM_DIR", t.TempDir())
+	ctx := context.Background()
+	h := newAdminTestHarnessKeyed(t, []byte("01234567890123456789012345678901"))
+	registerDiagnosticsOperator(t, h)
+	operatorTok := "tok_diag_operator"
+	secondTok := registerSecondOperator0078(t, h)
+
+	token := h.readBootstrapToken(t)
+	rec := h.doPublic(t, http.MethodPost, "/admin/v1/bootstrap/complete", map[string]any{
+		"bootstrap_token":                token,
+		"owner_email":                    "owner80sweep@example.test",
+		"owner_password":                 "StrongBootstrapPass#2026!",
+		"org_name":                       "Sweep Gate Org",
+		"project_name":                   "regulated-proj",
+		"master_kek_backup_acknowledged": true,
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("bootstrap complete status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var boot bootstrapCompleteResponse
+	mustDecodeJSON(t, rec.Body.Bytes(), &boot)
+	orgID, projID := boot.OrgID, boot.ProjectID
+
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer := tombstone.Signer{KeyID: "witness_v1", PrivateKey: priv}
+	h.srv.witnessVerifier = &tombstone.Verifier{
+		Journal: tombstone.NewMemoryJournal(), Anchor: tombstone.NewMemoryAnchor(),
+		InstanceID: "tp0080-sweep-test", GenesisKeys: map[string]ed25519.PublicKey{"witness_v1": pub},
+		NowMs: h.srv.nowMs,
+	}
+	h.srv.witnessSigner = &signer
+	if _, err := h.vault.EnsureOrgDEK(ctx, orgID); err != nil {
+		t.Fatalf("EnsureOrgDEK: %v", err)
+	}
+	if _, err := h.vault.EnsureProjectDEK(ctx, orgID, projID); err != nil {
+		t.Fatalf("EnsureProjectDEK: %v", err)
+	}
+
+	// Phase-1 fence commits BEFORE the matter exists/becomes active.
+	if _, err := h.st.RawDB().ExecContext(ctx, `UPDATE organizations SET status = 'DELETING_FENCED', version = version + 1, updated_at_ms = ? WHERE id = ?`, h.srv.nowMs(), orgID); err != nil {
+		t.Fatalf("fence org: %v", err)
+	}
+
+	// Matter proposed + approved after the fence -> DUAL_CUSTODY_ACTIVE.
+	subjects := h.srv.privacySubjects(h.srv.privacyHolds())
+	bobPSU, err := subjects.Pseudonymize(ctx, orgID, projID, "bob@corp.eu")
+	if err != nil {
+		t.Fatal(err)
+	}
+	matterPubB64, _, err := vault.GenerateRecipientKeyPair(vault.HKPESuiteDHKEMP256)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := h.srv.nowMs()
+	dayMs := int64(24 * 3600 * 1000)
+	createBody, _ := json.Marshal(map[string]any{
+		"matter_external_ref":        "MATTER-80-SWEEP",
+		"legal_citation_note":        "tp0080 sweep test citation",
+		"custodian_pseudonyms":       []string{bobPSU},
+		"scoped_project_ids":         []string{projID},
+		"scoped_record_classes":      []string{"DEBUG_CAPSULES", "TRACE_METADATA"},
+		"window_from_ms":             now - dayMs,
+		"window_to_ms":               now + 30*dayMs,
+		"periodic_review_due_at_ms":  now + 7*dayMs,
+		"enforcement_mode":           "FAIL_CLOSED_STRICT",
+		"worm_backend_mode":          "LOCAL_SEALED_HASH_CHAIN",
+		"hpke_kem_suite":             "DHKEM_P256_HKDF_SHA256",
+		"matter_hpke_public_key_b64": matterPubB64,
+		"matter_hpke_key_id":         "matter_v1",
+	})
+	orgQ := "?org_id=" + orgID
+	rec = tpimp0078Call(t, h, operatorTok, h.srv.handleCreateLegalHold, http.MethodPost,
+		"/admin/v1/legal-holds"+orgQ, string(createBody), nil)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create hold: got %d body=%s", rec.Code, rec.Body.String())
+	}
+	var matter struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &matter); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/admin/v1/legal-holds/"+matter.ID+"/approve"+orgQ, strings.NewReader(""))
+	req.Header.Set("Authorization", "Bearer "+secondTok)
+	req.Header.Set("If-Match", "PROPOSED_SCOPED")
+	req.SetPathValue("matterId", matter.ID)
+	rec2 := httptest.NewRecorder()
+	h.srv.handleApproveLegalHold(rec2, req)
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("approve hold: got %d body=%s", rec2.Code, rec2.Body.String())
+	}
+
+	assertHeldIntact := func(stage string) {
+		orgAfter, err := h.st.Tenancy().GetOrganization(ctx, orgID)
+		if err != nil {
+			t.Fatalf("%s: org row must survive: %v", stage, err)
+		}
+		if orgAfter.Status != "OFFBOARDING_SCOPED_HOLD_RETAINED" {
+			t.Fatalf("%s: org status=%q want OFFBOARDING_SCOPED_HOLD_RETAINED", stage, orgAfter.Status)
+		}
+		if _, err := h.vault.GetOrgKeyMetadata(ctx, orgID); err != nil {
+			t.Fatalf("%s: org DEK must be intact: %v", stage, err)
+		}
+	}
+
+	// Startup sweep must re-check the gate and leave the org held.
+	_ = h.srv.ResumePendingOrgDeletions(ctx)
+	assertHeldIntact("sweep")
+
+	// Finalize-erasure retry must also be denied 409 (re-fence first,
+	// as an operator retry after a fresh fence would present).
+	if _, err := h.st.RawDB().ExecContext(ctx, `UPDATE organizations SET status = 'DELETING_FENCED', version = version + 1, updated_at_ms = ? WHERE id = ?`, h.srv.nowMs(), orgID); err != nil {
+		t.Fatalf("re-fence org: %v", err)
+	}
+	rec = h.doBearer(t, http.MethodPost, "/admin/v1/organizations/"+orgID+"/finalize-erasure", operatorTok, "", nil)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "legal_hold_active") {
+		t.Fatalf("finalize-erasure under hold: got %d body=%s", rec.Code, rec.Body.String())
+	}
+	assertHeldIntact("finalize")
 }
