@@ -1028,6 +1028,36 @@
       "verdict_sha256": "e71b82a63558156500a2b5fca9f9e3120f89ce07fc994920720b6259edce8cbc",
       "read_only_attestation": true,
       "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TPIMP0080-AMEND-CR",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "verdict": "APPROVE",
+      "reviewed_sha": "18706d0acbcae6f48ab97f8dd2b7899d4724a8fd",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-118",
+      "multica_comment_id": "01a2b485-b8f8-79be-9fe2-56c7cea5455f",
+      "verdict_sha256": "79e436e75019945c10b676cec7a8ff191848af7781d1a06b58028adb8ef5ceaa",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TPIMP0080-AMEND-SA",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "verdict": "APPROVE",
+      "reviewed_sha": "18706d0acbcae6f48ab97f8dd2b7899d4724a8fd",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-118",
+      "multica_comment_id": "01a2b485-c38b-7c03-b655-41acd8f73072",
+      "verdict_sha256": "11132688e883712812a4a2e419614a953e5b53fd9e4e5093d0c5a6cdcdc4e554",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
     }
   ],
   "program_findings": [
@@ -1338,6 +1368,16 @@
       "code_reviewer_review_id": "REV-TPIMP0079-AMEND2-CR",
       "security_auditor_review_id": "REV-TPIMP0079-AMEND2-SA",
       "reason": "TP-IMP-0079 post-acceptance sync-merge coverage (PAND-117, Tech Lead ruling 01a2b289-f2e7-7848-93a1-ac311802f1d5): PR #93 merged into develop as 739d7f76432e074dd8431a445495f805b19b42d8 (parents 1cdc1c1c TP-IMP-0081 + 7de72d84 slice, base 67181072); both parents changed scripts/validation/validate_active_implementation.py since the base (TPIMP0079-SANCTIONED-GOVERNANCE-OPS on the slice side, TPIMP0081-SANCTIONED-DATAPLANE-UPLOADS on the develop side), so the merged tree carries the sole strict-validator finding VALIDATOR-LOCK on 739d7f76 (merge conflict on locked validator path without a dual-approved amendment covering this merge; 0 EVIL-MERGE findings). This record covers the merge commit itself (commit_sha=739d7f76, covered_commits=[]): dual-approved by Code Reviewer APPROVE 01a2b294-5bea-75d7-9cdf-4f71407f229d (REV-TPIMP0079-AMEND2-CR, verdict_sha256 fa9e11e00b8050f699edc6779ad61aa51230362dbfc3ce7d1fa9a7c470413016) and Security Auditor APPROVE 01a2b28c-5e17-7b2a-9f98-4c7eb7831309 (REV-TPIMP0079-AMEND2-SA, verdict_sha256 e71b82a63558156500a2b5fca9f9e3120f89ce07fc994920720b6259edce8cbc), both bound to 739d7f76, verifying the faithful 3-way union (twin tree 3c2c86434fc738d284284896b1d24ccb06ebe91b identical to local sync-merge f4eae75b, not pushed; validator additive-only in both directions; checkpoints exact unions 32+32->33 amendments, 62+62->64 reviews). No new ops, no validator-logic change, frozen corpora untouched; this record commit touches program-checkpoints.json only. Freeze until landing: no other merge touching validate_active_implementation.py or program-checkpoints.json (ruling 01a2b289)."
+    },
+    {
+      "amendment_id": "TPIMP0080-SANCTIONED-AUDIT-EVIDENCE-OPS",
+      "commit_sha": "18706d0acbcae6f48ab97f8dd2b7899d4724a8fd",
+      "covered_commits": [
+        "0fd5528ecc69d3ac5d5731b63e83030e19dec0f0"
+      ],
+      "code_reviewer_review_id": "REV-TPIMP0080-AMEND-CR",
+      "security_auditor_review_id": "REV-TPIMP0080-AMEND-SA",
+      "reason": "TP-IMP-0080 sanctioned admin operations absent from frozen target (PAND-118, Tech Lead ruling 01a2b457-fcda-7755-90ac-ecb1842096e6): the frozen admin-v1 target omits GET /admin/v1/audit-events/seals, GET /admin/v1/organizations/{orgId}/compliance-profile, PATCH /admin/v1/organizations/{orgId}/compliance-profile, and POST /admin/v1/compliance/evidence-packs/verify, which FEAT-070 (PG-010 seals explorer + O(1) anchor), FEAT-071 (EU AI Act ceiling/floor admin surface), and FEAT-072 (offline-verify parity) require this slice to register (the remaining TP-IMP-0080 operations — audit-events export, evidence-packs POST, erasure-certificates GET — are present in the frozen target and need no entry). Tuple delta at covered commit 0fd5528ecc69d3ac5d5731b63e83030e19dec0f0 adds exactly those four exact method+path triples to SANCTIONED_ADMIN_OPS, subtracted from invented only when label == \"admin\"; citation-touch head 18706d0acbcae6f48ab97f8dd2b7899d4724a8fd is this entry's commit_sha (TP-IMP-0078 abd6c80a pattern, per validator recording-range mechanics); dataplane behavior, the RC9-deleted check, and the TP-IMP-0106 terminal equality limb are unchanged, and any other beyond-target operation still fails CONTRACT-COMPAT. Frozen target byte-identical. Dual-approved: Code Reviewer APPROVE 01a2b485-b8f8-79be-9fe2-56c7cea5455f (REV-TPIMP0080-AMEND-CR, verdict_sha256 79e436e75019945c10b676cec7a8ff191848af7781d1a06b58028adb8ef5ceaa) and Security Auditor APPROVE 01a2b485-c38b-7c03-b655-41acd8f73072 (REV-TPIMP0080-AMEND-SA, verdict_sha256 11132688e883712812a4a2e419614a953e5b53fd9e4e5093d0c5a6cdcdc4e554), both bound to 18706d0acbcae6f48ab97f8dd2b7899d4724a8fd. Residual recorded: the sanctioned set is a known frozen-target gap inherited by TP-IMP-0106 target-parity reckoning through the same pillar; it does not satisfy the 0106 equality limb and must be reconciled before 0106 acceptance."
     }
   ]
 }
