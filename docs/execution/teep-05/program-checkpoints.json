@@ -1028,6 +1028,36 @@
       "verdict_sha256": "e71b82a63558156500a2b5fca9f9e3120f89ce07fc994920720b6259edce8cbc",
       "read_only_attestation": true,
       "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-CI174-AMEND-CR",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "verdict": "APPROVE",
+      "reviewed_sha": "232b3677b9bf245d48a1c649f36ea8a6fd18a910",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-174",
+      "multica_comment_id": "01a2b6f1-24cc-70d9-b2de-565713988024",
+      "verdict_sha256": "282635aec62e3801e2482375480c857247315fd87a458be1d3e7908e2e187d67",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-CI174-AMEND-SA",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "verdict": "APPROVE",
+      "reviewed_sha": "232b3677b9bf245d48a1c649f36ea8a6fd18a910",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-174",
+      "multica_comment_id": "01a2b6f1-212d-783a-bf1e-920fd3cbdef1",
+      "verdict_sha256": "4266b6ce482f586343d5f97544ba09ff25aea917bacf23a637fc35e07f1361c9",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
     }
   ],
   "program_findings": [
@@ -1338,6 +1368,13 @@
       "code_reviewer_review_id": "REV-TPIMP0079-AMEND2-CR",
       "security_auditor_review_id": "REV-TPIMP0079-AMEND2-SA",
       "reason": "TP-IMP-0079 post-acceptance sync-merge coverage (PAND-117, Tech Lead ruling 01a2b289-f2e7-7848-93a1-ac311802f1d5): PR #93 merged into develop as 739d7f76432e074dd8431a445495f805b19b42d8 (parents 1cdc1c1c TP-IMP-0081 + 7de72d84 slice, base 67181072); both parents changed scripts/validation/validate_active_implementation.py since the base (TPIMP0079-SANCTIONED-GOVERNANCE-OPS on the slice side, TPIMP0081-SANCTIONED-DATAPLANE-UPLOADS on the develop side), so the merged tree carries the sole strict-validator finding VALIDATOR-LOCK on 739d7f76 (merge conflict on locked validator path without a dual-approved amendment covering this merge; 0 EVIL-MERGE findings). This record covers the merge commit itself (commit_sha=739d7f76, covered_commits=[]): dual-approved by Code Reviewer APPROVE 01a2b294-5bea-75d7-9cdf-4f71407f229d (REV-TPIMP0079-AMEND2-CR, verdict_sha256 fa9e11e00b8050f699edc6779ad61aa51230362dbfc3ce7d1fa9a7c470413016) and Security Auditor APPROVE 01a2b28c-5e17-7b2a-9f98-4c7eb7831309 (REV-TPIMP0079-AMEND2-SA, verdict_sha256 e71b82a63558156500a2b5fca9f9e3120f89ce07fc994920720b6259edce8cbc), both bound to 739d7f76, verifying the faithful 3-way union (twin tree 3c2c86434fc738d284284896b1d24ccb06ebe91b identical to local sync-merge f4eae75b, not pushed; validator additive-only in both directions; checkpoints exact unions 32+32->33 amendments, 62+62->64 reviews). No new ops, no validator-logic change, frozen corpora untouched; this record commit touches program-checkpoints.json only. Freeze until landing: no other merge touching validate_active_implementation.py or program-checkpoints.json (ruling 01a2b289)."
+    },
+    {
+      "amendment_id": "CI-THROUGHPUT-DEC106-STAGE2-BATCH1-VAULT-SPLIT",
+      "commit_sha": "232b3677b9bf245d48a1c649f36ea8a6fd18a910",
+      "code_reviewer_review_id": "REV-CI174-AMEND-CR",
+      "security_auditor_review_id": "REV-CI174-AMEND-SA",
+      "reason": "DEC-106 Stage 2 Batch 1/4 vault isolation (PAND-174, permanent fix for PR #95 TP-IMP-0082 run 52012376247 attempts 1-2 on f1a2b3d9: combined go test -timeout 30m -v -race over finops/ledger, security/audit, security/vault, policy/engine, provider/catalog panicked at test timed out after 30m0s in internal/security/vault with zero assertion failures and Steps A-D never ran; live-PG vault tests measure ~57s each of isolated-schema migration setup, TestVault* PASS durations summing to 1726.6s (28.8m) at the panic, over the shared 30m per-binary cap under contention with the other Batch 1/4 binaries). 232b3677 splits Batch 1/4 into two steps: the remainder (finops/ledger, security/audit, policy/engine, provider/catalog) keeps -timeout 30m -v -race, and ./internal/security/vault/... runs alone in a new Batch 1/4 Security Vault, Heaviest Isolated step at -timeout 45m -v -race, all other flags and env unchanged, ci.yml only (+30/-1). Stage 2 job timeout-minutes stays 150 (unchanged): successful develop Stage 2 jobs measured 45.1m-72.1m (runs 51922497562, 51943457865, 51922503796, 51993039638) and the worst-case added allowance (vault ~27m observed test-time sum toward the 45m cap, +18m) gives 72.1+18=90.1 <= 150 with ~60m headroom (even full +45m serialization 117.1 <= 150, QA-confirmed). Batch 1/4 package union identical (5 packages, vault exactly once, zero tests skipped), entire Stage 2 go-test package multiset identical, Stage 0/1 jobs byte-identical, coverage floors 90.0/85.0 and fetch-depth: 0 unchanged. Stage 1 vault coverage stays -timeout 30m (90% gate unchanged): hermetic with no PG DSN so livePGStoreForVault returns nil and live-PG tests no-op; it passed on PR #95 head f1a2b3d9 in the same runs. No _ci_checks pin or validator source affected (local --allow-in-flight sole post-commit finding UNATTRIBUTED-COMMIT 232b3677 resolved by this record; zero ci.yml-caused findings per QA). Dual-approved by Code Reviewer APPROVE 01a2b6f1-24cc-70d9-b2de-565713988024 and Security Auditor APPROVE 01a2b6f1-212d-783a-bf1e-920fd3cbdef1 bound to 232b3677, with QA APPROVE 01a2b706-1265-746e-848e-63753517b171 (including its correction that the committed-head validator count is attribution-only). Implementation-head PR #98 CI at record time: Stage 0, Stage 1 windows and release dry run PASS; Stage 1 ubuntu/macOS and Stage 2 superseded by the final-head rerun when this record pushes (concurrency cancel-in-progress). Terminal required CI on the final recorded head is the merge gate and the isolated vault step in that run is the proof. Per-test migration-setup amortization remains a separate follow-up for the vault test owners."
     }
   ]
 }
