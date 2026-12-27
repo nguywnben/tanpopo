@@ -769,9 +769,9 @@ func TestTP0016_NEG1_StrictCapabilityEnforcementCT08(t *testing.T) {
 
 	assertCapRejected := func(name, path string, payload []byte) {
 		t.Helper()
-		start := time.Now()
+		// Structural CT-08 proof: rejection must not reach the upstream fake.
+		upstreamBefore := len(h.fake.Requests())
 		resp := doIngressReq(t, h, http.MethodPost, path, h.vkeyRaw, payload, nil)
-		elapsed := time.Since(start)
 		code, _, body := readJSONResp(t, resp)
 		if code != http.StatusBadRequest {
 			t.Fatalf("%s: expected 400 capability_not_supported, got %d body=%v", name, code, body)
@@ -780,8 +780,8 @@ func TestTP0016_NEG1_StrictCapabilityEnforcementCT08(t *testing.T) {
 		if errMap["code"] != "capability_not_supported" {
 			t.Fatalf("%s: expected capability_not_supported, got %v", name, body)
 		}
-		if elapsed > 50*time.Millisecond {
-			t.Fatalf("%s: capability preflight rejection took %v (expected <2ms local preflight)", name, elapsed)
+		if upstreamAfter := len(h.fake.Requests()); upstreamAfter != upstreamBefore {
+			t.Fatalf("%s: capability preflight rejection must be local with no upstream call, got %d upstream requests (before=%d)", name, upstreamAfter, upstreamBefore)
 		}
 	}
 
