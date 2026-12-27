@@ -70,6 +70,8 @@ const (
 	PrefixFleetSpoke       = "spk" // Fleet spoke
 	PrefixSubjectPseudonym = "psu" // Subject privacy pseudonym
 	PrefixEscrow           = "esc" // Budget escrow (TP-IMP-0081 / FEAT-125 BATCH_ESCROW; DOM-21 esc_* handles)
+	PrefixRealtimeSession  = "rts" // Realtime session (TP-IMP-0082 / FEAT-127; DOM-21 rts_* handles)
+	PrefixResumeTicket     = "rst" // Realtime resume ticket (TP-IMP-0082 / ADR-CAND-23 drain handoff; rst_* handles)
 	// NOTE on "rev": internal/extension/registry mints legacy
 	// extension-revision IDs as "rev_"+hex(sha256) stable IDs. That
 	// pre-existing scheme (outside this package) shares the prefix
@@ -87,6 +89,7 @@ var canonicalPrefixes = []string{
 	PrefixRateCardVersion, PrefixRateCardTier, PrefixModelPack, PrefixPriceQuarantine, PrefixNotification,
 	PrefixBatchJob, PrefixStagedFile, PrefixPromptTemplate, PrefixEval,
 	PrefixConfigRevision, PrefixLegalHold, PrefixFleetSpoke, PrefixSubjectPseudonym, PrefixEscrow,
+	PrefixRealtimeSession, PrefixResumeTicket,
 }
 
 var (

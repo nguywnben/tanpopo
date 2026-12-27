@@ -72,8 +72,9 @@ func TestIDGenAllCanonicalPrefixesAndRoundTrip(t *testing.T) {
 
 	prefixes := AllPrefixes()
 	// TP-IMP-0081: esc (budget escrow) added as the 42nd canonical prefix.
-	if len(prefixes) != 42 {
-		t.Fatalf("expected 42 canonical prefixes (27 RC9 + 8 SCEN-E extension + ptu TP-IMP-0062 + rcv/rct/mpk/prq/ntf TP-IMP-0063 + esc TP-IMP-0081), got %d", len(prefixes))
+	// TP-IMP-0082: rts (realtime session) + rst (resume ticket) added as the 43rd/44th.
+	if len(prefixes) != 44 {
+		t.Fatalf("expected 44 canonical prefixes (27 RC9 + 8 SCEN-E extension + ptu TP-IMP-0062 + rcv/rct/mpk/prq/ntf TP-IMP-0063 + esc TP-IMP-0081 + rts/rst TP-IMP-0082), got %d", len(prefixes))
 	}
 
 	fixedTime := time.Date(2026, 11, 14, 18, 0, 0, 123000000, time.UTC)

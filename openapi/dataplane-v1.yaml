@@ -1131,6 +1131,112 @@ components:
         next_cursor: { type: string, nullable: true }
         has_more: { type: boolean }
 
+    RealtimeSessionCreateRequest:
+      type: object
+      required: [model, max_session_duration_ms]
+      additionalProperties: false
+      description: >-
+        Realtime session admission (TP-IMP-0082, FEAT-127, LC-08). The
+        deterministic RealtimeCapabilityMatrix gate admits
+        DIRECT_EPHEMERAL_BROKER only when the provider adapter verifiably
+        enforces every policy-mandated control in direct mode
+        (BRULE-008); otherwise admission fails closed with
+        422 realtime_direct_mode_capability_mismatch. A durable
+        SESSION_ESCROW is acquired before the session is issued.
+      properties:
+        mode:
+          type: string
+          enum: [DIRECT_EPHEMERAL_BROKER, GOVERNED_BIDI_PROXY]
+          default: GOVERNED_BIDI_PROXY
+        model: { type: string, maxLength: 128 }
+        connect_token_ttl_ms:
+          type: integer
+          minimum: 10000
+          maximum: 60000
+          default: 60000
+          description: >-
+            Bounds ONLY the initial handshake (CONNECT_TOKEN_ISSUED);
+            it never terminates an already-established session.
+        max_session_duration_ms: { type: integer, minimum: 1000, maximum: 86400000 }
+        instructions:
+          type: string
+          description: >-
+            Rejected until session-scoped binding lands (TP-IMP-0082 SA
+            disposition): locked fields are deployment policy, never
+            silently dropped.
+        tools:
+          type: array
+          items: { type: string }
+          description: Rejected until session-scoped binding lands (see instructions).
+        accept_ceiling_settlement:
+          type: boolean
+          default: false
+          deprecated: true
+          description: >-
+            Policy-only (TP-IMP-0082 SA disposition): client-supplied
+            values are ignored; ceiling-settlement acceptance is
+            route/org policy resolved server-side.
+
+    RealtimeSessionResource:
+      type: object
+      required: [id, object, mode, state, connect_token_expires_at_ms, max_session_end_ms, max_session_end_enforced_by, escrow_id, settlement_accuracy]
+      properties:
+        id:
+          type: string
+          pattern: ^rts_[0-9a-hjkmnp-tv-z]{26}$
+        object: { type: string, enum: [realtime.session] }
+        mode:
+          type: string
+          enum: [DIRECT_EPHEMERAL_BROKER, GOVERNED_BIDI_PROXY]
+        state:
+          type: string
+          enum: [CONNECT_TOKEN_ISSUED, ACTIVE_STREAMING_OR_RENDERING, CLOSING_SETTLING, COMPLETED, TERMINATED_POLICY, FAILED, CONNECT_TOKEN_EXPIRED_UNREDEEMED]
+        connect_token_expires_at_ms: { type: integer, format: int64 }
+        max_session_end_ms: { type: integer, format: int64 }
+        max_session_end_enforced_by:
+          type: string
+          enum: [TANPOPO_HOST, PROVIDER_HARD_CAP_ONLY]
+        escrow_id:
+          type: string
+          pattern: ^esc_[0-9a-hjkmnp-tv-z]{26}$
+        connect_token:
+          type: string
+          description: >-
+            Governed mode only: single-use handshake token presented on
+            the GET /v1/realtime upgrade. Shown exactly once.
+        client_secret:
+          type: object
+          description: Direct mode only, minted by the provider broker.
+          required: [value, expires_at]
+          properties:
+            value: { type: string }
+            expires_at: { type: integer, format: int64, description: Epoch seconds }
+        settlement_accuracy:
+          type: string
+          enum: [PROJECTED, ACTUAL, ESTIMATED, UNRECONCILED]
+
+    RealtimeUnsatisfiedControl:
+      type: object
+      required: [control, reason]
+      properties:
+        control: { type: string }
+        reason: { type: string }
+
+    RealtimeCapabilityErrorEnvelope:
+      type: object
+      required: [error]
+      description: >-
+        Canonical error envelope for 422 realtime_direct_mode_capability_mismatch
+        denials (TP-IMP-0082): the exact unsatisfied policy controls plus the
+        recommended governed mode.
+      properties:
+        error:
+          $ref: "#/components/schemas/CanonicalError"
+        unsatisfied_controls:
+          type: array
+          items: { $ref: "#/components/schemas/RealtimeUnsatisfiedControl" }
+        recommended_mode: { type: string, enum: [GOVERNED_BIDI_PROXY] }
+
 paths:
   /healthz:
     get:
@@ -3151,6 +3257,131 @@ paths:
               schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
         "409":
           description: Batch is finalizing settle-once
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /v1/realtime/sessions:
+    post:
+      tags: [UnifiedInference]
+      operationId: createRealtimeSession
+      summary: >-
+        Admit a capability-gated realtime session and acquire durable
+        SESSION_ESCROW (TP-IMP-0082, LC-08, ADR-CAND-23)
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RealtimeSessionCreateRequest"
+      responses:
+        "200":
+          description: Session CONNECT_TOKEN_ISSUED with escrow acquired
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RealtimeSessionResource"
+        "400":
+          description: Invalid request (mode, TTL bounds, or duration out of bounds)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "401":
+          description: Missing, expired, or wrong-plane Virtual Key
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "404":
+          description: Resolved provider connection not found (non-disclosing)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "422":
+          description: >-
+            DIRECT_EPHEMERAL_BROKER requested under policies requiring inline
+            DLP, locked instructions/tools/model, VPC pinning, single-use
+            handshake, hard cutoff, or <5s revocation the adapter cannot
+            enforce in direct mode (realtime_direct_mode_capability_mismatch)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RealtimeCapabilityErrorEnvelope" }
+        "429":
+          description: Session escrow exceeds budget headroom
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "503":
+          description: No active budget ledger covers this scope, or the direct broker transport is not wired
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /v1/realtime:
+    get:
+      tags: [UnifiedInference]
+      operationId: upgradeRealtimeGovernedProxy
+      summary: >-
+        Governed bidirectional WebSocket proxy upgrade (TP-IMP-0082):
+        redeems the single-use connect token (or a post-drain
+        resume_ticket), then proxies frames through Tanpopo with
+        pre-egress control-frame inspection, rolling 30s SESSION_ESCROW
+        tranches, and instant sever on revocation (4401) or budget
+        exhaustion (4429)
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - name: session_id
+          in: query
+          required: true
+          schema: { type: string, pattern: "^rts_[0-9a-hjkmnp-tv-z]{26}$" }
+        - name: connect_token
+          in: query
+          required: false
+          schema: { type: string }
+          description: Single-use governed handshake token from POST /v1/realtime/sessions
+        - name: resume_ticket
+          in: query
+          required: false
+          schema: { type: string }
+          description: >-
+            Single-use rst_ ticket from a tanpopo.session.draining control
+            frame (rolling pod drain handoff, ADR-CAND-23 §4.3)
+        - name: model
+          in: query
+          required: false
+          schema: { type: string }
+          description: Pricing selection for terminal metering settlement
+      responses:
+        "101":
+          description: WebSocket upgrade established; frames proxy until either side closes
+        "400":
+          description: Invalid request (missing session_id/connect_token or non-upgrade request)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "401":
+          description: Connect token expired or does not match this session
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "404":
+          description: Realtime session not found (non-disclosing)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "409":
+          description: Session state does not permit this operation (invalid_state_conflict)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "422":
+          description: Raw-audio DLP mandated without an in-boundary STT gate (binary_audio_pre_egress_inspection_unsupported), 0 bytes forwarded
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "503":
+          description: Governed upstream transport is not wired on this deployment
           content:
             application/json:
               schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
