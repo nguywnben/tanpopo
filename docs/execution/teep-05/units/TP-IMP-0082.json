@@ -49,13 +49,23 @@
       "reviewer_agent_id": "68a835d6-e39f-4869-8190-bf9146aea8a0",
       "multica_comment_id": "01a2b442-6e03-7a88-9191-c932469a7a73",
       "verdict_sha256": "6d7fc32b3e2ce49472b01008c84f8dc21f6f3c5bb0f1322230631333cca33d4e2"
+    },
+    {
+      "kind": "QA_VERIFICATION",
+      "verdict": "PASS",
+      "reviewed_sha": "f6c22436fb6e855b3237554298c3f7de0173e926",
+      "reviewer_agent_id": "68a835d6-e39f-4869-8190-bf9146aea8a0",
+      "multica_comment_id": "01a2b843-16eb-76dd-8571-bca4a935cc59",
+      "verdict_sha256": "2fd727fe45ac36a506fc54e79893688cb91c92e23365526b8c6f4ccc2a6a245c"
     }
   ],
   "independent_review_ids": [
     "REV-TP-IMP-0082-CR",
     "REV-TP-IMP-0082-SA",
     "REV-TP-IMP-0082-SYNC-CR",
-    "REV-TP-IMP-0082-SYNC-SA"
+    "REV-TP-IMP-0082-SYNC-SA",
+    "REV-TP-IMP-0082-SYNC2-CR",
+    "REV-TP-IMP-0082-SYNC2-SA"
   ],
   "path_refinements": [
     {
