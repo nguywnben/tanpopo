@@ -741,6 +741,25 @@ jobs:
       # (admin/http alone, cmd/tanpopo alone), each -timeout 45m -v -race with
       # all other flags and env unchanged; union identical, zero tests skipped.
       # Stage 2 job budget 75m -> 90m bounds the added step overhead.
+      # DEC-106 amendment (PAND-174): Batch 1/4 security/vault is isolated
+      # into its own step (below) at -timeout 45m -v -race, all other flags
+      # and env unchanged; the rest of Batch 1/4 keeps -timeout 30m. Union
+      # of Batch 1/4 packages identical, zero tests skipped. Evidence:
+      # PR #95 run 52012376247 attempts 1-2 panic `test timed out after
+      # 30m0s` in vault (live-PG tests ~57s each of isolated-schema
+      # migration setup, cumulatively over 30m under contention with the
+      # other Batch 1/4 binaries; no assertion failure). Stage 2 job cap
+      # stays timeout-minutes: 150 (unchanged): successful develop Stage 2
+      # jobs measured 45.1m-72.1m (runs 51922497562, 51943457865,
+      # 51922503796, 51993039638), and the split's worst-case added
+      # allowance is the vault step growing from its ~27m observed
+      # test-time sum toward the 45m cap (+18m), i.e. 72.1m + 18m =
+      # 90.1m <= 150m with ~60m headroom, so no cap increase is required.
+      # Stage 1 vault coverage stays -timeout 30m (90% gate unchanged):
+      # it runs hermetic with no PG DSN, so live-PG vault tests no-op
+      # (livePGStoreForVault returns nil) and it passed on PR #95 head
+      # f1a2b3d9 in the same runs; only the Stage 2 live-PG path is
+      # marginal.
       - name: Run Live PG16/Valkey Batch 1/4 - FinOps, Security & Policy (-race)
         env:
           TANPOPO_REQUIRE_POSTGRES_TESTS: "1"
@@ -749,7 +768,17 @@ jobs:
           TANPOPO_TEST_VALKEY_ADDRS: "127.0.0.1:7001,127.0.0.1:7002,127.0.0.1:7003"
         run: |
           set -euo pipefail
-          go test -timeout 30m -v -race ./internal/finops/ledger/... ./internal/security/audit/... ./internal/security/vault/... ./internal/policy/engine/... ./internal/provider/catalog/...
+          go test -timeout 30m -v -race ./internal/finops/ledger/... ./internal/security/audit/... ./internal/policy/engine/... ./internal/provider/catalog/...
+
+      - name: Run Live PG16/Valkey Batch 1/4 - Security Vault, Heaviest Isolated (-race)
+        env:
+          TANPOPO_REQUIRE_POSTGRES_TESTS: "1"
+          TANPOPO_TEST_PG_DSN: "postgres://tanpopo_app:tanpopo_app_secret@127.0.0.1:5432/tanpopo_test?sslmode=disable"
+          TANPOPO_TEST_PG_ADMIN_DSN: "postgres://postgres:tanpopo_pg_admin@127.0.0.1:5432/tanpopo_test?sslmode=disable"
+          TANPOPO_TEST_VALKEY_ADDRS: "127.0.0.1:7001,127.0.0.1:7002,127.0.0.1:7003"
+        run: |
+          set -euo pipefail
+          go test -timeout 45m -v -race ./internal/security/vault/...
 
       - name: Run Live PG16/Valkey Batch 2/4 - IAM & Ops Lifecycle (-race)
         env:

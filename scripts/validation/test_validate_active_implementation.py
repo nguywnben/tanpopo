@@ -1160,6 +1160,30 @@ class TestActiveImplementation(unittest.TestCase):
         ])
         self._assert_code("CONTRACT-COMPAT")
 
+    # ---- TP-IMP-0083 sanctioned dataplane ops (Tech Lead ruling
+    # 01a2ba50-86d9-7333-b28f-427965662955 on PAND-121)
+    def test_p_contract_sanctioned_dataplane_ops_0083_pass(self):
+        self._add_ops_to_head_yaml(self.root, "openapi/dataplane-v1.yaml", [
+            ("post", "/v1/videos/{videoId}/cancel"),
+            ("get", "/v1/videos/{videoId}/content"),
+        ])
+        codes, findings = self._codes()
+        self.assertNotIn("CONTRACT-COMPAT", codes, [f.line() for f in findings])
+
+    def test_n_contract_unsanctioned_dataplane_op_0083_still_fails(self):
+        self._add_ops_to_head_yaml(self.root, "openapi/dataplane-v1.yaml", [
+            ("post", "/v1/videos/{videoId}/cancel"),
+            ("post", "/v1/videos/{videoId}/bogus"),
+        ])
+        self._assert_code("CONTRACT-COMPAT")
+
+    def test_n_contract_sanctioned_0083_triple_admin_still_fails(self):
+        self._add_ops_to_head_yaml(self.root, "openapi/admin-v1.yaml", [
+            ("post", "/v1/videos/{videoId}/cancel"),
+            ("get", "/v1/videos/{videoId}/content"),
+        ])
+        self._assert_code("CONTRACT-COMPAT")
+
     # ---- TP-IMP-0071 sanctioned admin ops (Tech Lead rulings
     # 01a2a205-211e-7171-973a-f12a9e6b81de + 01a2a205-339e on PAND-109)
     def test_p_contract_sanctioned_admin_ops_0071_pass(self):
