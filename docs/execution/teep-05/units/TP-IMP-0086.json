@@ -21,20 +21,32 @@
   "dependencies": [
     "TP-IMP-0085"
   ],
-  "lifecycle_state": "IMPLEMENTATION_IN_PROGRESS",
+  "lifecycle_state": "TECHNICALLY_ACCEPTED_DELEGATED",
   "attempt": 1,
   "multica_issue_key": "PAND-124",
   "multica_issue_id": "01a2735e-ca82-7b0a-9f4b-2dfcde5eadcf",
   "slice_branch": "pand-tp-imp-0086",
-  "slice_pr_number": null,
+  "slice_pr_number": 107,
   "starting_checkpoint_sha": "9541061a682fb8bb61ab60d5c93a090756197e33",
-  "implementation_sha": null,
-  "qualified_sha": null,
+  "implementation_sha": "3d4c0b3f7092bfe01eb9ab2313155e047fe0f3cb",
+  "qualified_sha": "3d4c0b3f7092bfe01eb9ab2313155e047fe0f3cb",
   "implementer_agent_id": "4e5d6e08-6e28-4c49-b17a-c10a8b58fb96",
   "writer_grant_id": null,
-  "verification_status": "NOT_STARTED",
-  "verification_evidence": [],
-  "independent_review_ids": [],
+  "verification_status": "PASS",
+  "verification_evidence": [
+    {
+      "kind": "QA_VERIFICATION",
+      "verdict": "PASS",
+      "reviewed_sha": "3d4c0b3f7092bfe01eb9ab2313155e047fe0f3cb",
+      "reviewer_agent_id": "68a835d6-e39f-4869-8190-bf9146aea8a0",
+      "multica_comment_id": "01a2bec9-6207-7860-8e13-b7411cbc24a7",
+      "verdict_sha256": "e5bd2190170f23dbeaf163788d2f863a5765d28a71f94fec93e6a4ce719cc2a6"
+    }
+  ],
+  "independent_review_ids": [
+    "REV-TP-IMP-0086-CR",
+    "REV-TP-IMP-0086-SA"
+  ],
   "path_refinements": [
     {
       "unit_id": "TP-IMP-0086",
@@ -47,13 +59,41 @@
   ],
   "migration_refinements": [],
   "blocker_or_failure": null,
-  "acceptance_authority": null,
-  "accepted_by_role": null,
-  "accepted_comment_id": null,
+  "acceptance_authority": "DELEGATED_ENGINEERING_TEAM_DEC_105",
+  "accepted_by_role": "Tech Lead",
+  "accepted_comment_id": "01a2befa-6492-7674-9dda-2a5dd6ebaf2b",
   "founder_final_acceptance": false,
   "w6_production_runtime_certified": false,
   "feature_count": 2,
   "ac_count": 6,
   "ctv_count": 0,
-  "obligation_count": 2
+  "obligation_count": 2,
+  "production_runtime_verified": false,
+  "deviations": [
+    {
+      "id": "DEV-0086-A",
+      "summary": "manifest.yaml ABI fields (abi_version/min_gateway_version/sdk_*) live in dev-time tanpopo.sdk.json and are stamped into the .tpkg envelope at pack time; installer manifest schema untouched (outside target_paths). Staging HTTP 422 remains the installer's coreVersionRange gate; install-time min_gateway comparison consumer is a follow-up.",
+      "source": "PR #107 body; SEC-0086-M2 remediation (pack stamps ABI/SDK/min-gateway only, never self-declared category over manifest-derived envelope category)"
+    },
+    {
+      "id": "DEV-0086-B",
+      "summary": "plugin dev is validate + 15-locale lint (--once / polling --watch); the live preview server is FEAT-104 / TP-IMP-0087 scope, not duplicated here.",
+      "source": "PR #107 body"
+    },
+    {
+      "id": "DEV-0086-C",
+      "summary": "Go/Rust guests are compile- and export-verified (wasip1 c-shared temp guest; cargo wasm32-unknown-unknown + wasm32-wasip1) but not host-executed end-to-end in this slice (wazero reactor _initialize interplay unverified); TS /aot entrypoint is AssemblyScript-targeted source, not AOT-compiled here. Guest trap-on-error (CR R2) verified by inspection + rebuilds. production_runtime_verified stays false.",
+      "source": "PR #107 body; QA/CR re-reviews on 3d4c0b3f"
+    },
+    {
+      "id": "DEV-0086-D",
+      "summary": "@tanpopo/sdk-ts npm test requires Node >=22.18 with TypeScript type-stripping compiled in (engines tightened accordingly); delivery Node lacked it, so tests were verified via tsc compile + node --test on output. No CI job runs SDK tests (Stages 0/1 unchanged).",
+      "source": "PR #107 body"
+    },
+    {
+      "id": "DEV-0086-E",
+      "summary": "plugin init SDK flag is --sdk-lang, not the spec's --lang: the root persistent --lang locale flag (cmd/tanpopo/main.go, outside target_paths) owns that name on the real binary (CR C1). --lang remains the locale flag.",
+      "source": "CR C1 on ad62206a; PR #107 remediation 3d4c0b3f"
+    }
+  ]
 }
