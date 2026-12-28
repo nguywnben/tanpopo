@@ -5,7 +5,6 @@ package testharness
 
 import (
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"sort"
 
@@ -29,21 +28,16 @@ func LintExtensionLocales(dir string) (*LocaleLintReport, error) {
 	for _, loc := range i18n.SupportedLocales() {
 		code := string(loc)
 		path := filepath.Join(dir, "ui", "locales", code+".json")
-		fi, err := os.Lstat(path)
-		if err != nil {
-			if os.IsNotExist(err) {
-				report.Missing = append(report.Missing, code)
-				continue
-			}
-			return nil, validationErr("stat locale catalog", err)
-		}
-		if fi.Mode()&os.ModeSymlink != 0 || !fi.Mode().IsRegular() {
+		// SEC-0086-M1: bounded open-once read (Fstat + LimitReader);
+		// oversize, symlink, or non-regular catalogs count invalid.
+		raw, present, rerr := readBoundedRegularFile(path, maxAuthoredJSONBytes, "locale catalog "+code)
+		if rerr != nil {
 			report.Invalid = append(report.Invalid, code)
 			continue
 		}
-		raw, err := os.ReadFile(path)
-		if err != nil {
-			return nil, validationErr("read locale catalog", err)
+		if !present {
+			report.Missing = append(report.Missing, code)
+			continue
 		}
 		var doc map[string]any
 		if err := json.Unmarshal(raw, &doc); err != nil {

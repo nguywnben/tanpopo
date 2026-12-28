@@ -340,6 +340,18 @@ func TestLicenseLockfilesUILayoutAndCanary(t *testing.T) {
 				t.Fatalf("scoped sdk/ts lockfile must be allowed (E5), got %v", violations)
 			}
 		}
+		if err := os.Remove(filepath.Join(root, "sdk", "ts", "package-lock.json")); err != nil {
+			t.Fatal(err)
+		}
+		target := filepath.Join(root, "web", "console", "package-lock.json")
+		if err := os.Symlink(target, filepath.Join(root, "sdk", "ts", "package-lock.json")); err != nil {
+			t.Fatal(err)
+		}
+		assertViolationsContainRule(t, root, checkOptions{lockfiles: true}, "single-npm-lockfile")
+		if err := os.Remove(filepath.Join(root, "sdk", "ts", "package-lock.json")); err != nil {
+			t.Fatal(err)
+		}
+		writeTestFile(t, root, "sdk/ts/package-lock.json", `{"name":"@tanpopo/sdk-ts","lockfileVersion":3,"packages":{"":{"license":"Apache-2.0"}}}`)
 		writeTestFile(t, root, "sdk/other/package-lock.json", `{}`)
 		assertViolationsContainRule(t, root, checkOptions{lockfiles: true}, "single-npm-lockfile")
 		writeTestFile(t, root, "sdk/ts/yarn.lock", "# yarn lockfile\n")

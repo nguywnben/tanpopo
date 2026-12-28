@@ -1420,6 +1420,17 @@ func checkLockfiles(rootDir string) ([]Violation, error) {
 			// sdk/ts/package.json and is installed only via
 			// `npm ci --ignore-scripts`; yarn/pnpm/bun stay banned.
 			if relSlash == "sdk/ts/package-lock.json" {
+				// SEC-0086-L1: the E5 path must be a non-symlink regular
+				// file (WalkDir entries are Lstat-based) so CI never
+				// installs through an opaque symlink target.
+				if d.Type()&os.ModeSymlink != 0 || !d.Type().IsRegular() {
+					violations = append(violations, Violation{
+						Check:   "lockfiles",
+						Rule:    "single-npm-lockfile",
+						File:    relSlash,
+						Message: "scoped sdk/ts/package-lock.json must be a regular file, not a symlink (E5)",
+					})
+				}
 				if _, serr := os.Stat(filepath.Join(rootDir, "sdk", "ts", "package.json")); serr != nil {
 					violations = append(violations, Violation{
 						Check:   "lockfiles",

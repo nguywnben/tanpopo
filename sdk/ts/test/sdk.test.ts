@@ -28,6 +28,8 @@ describe("@tanpopo/sdk-ts", () => {
 
   test("headerInjection rejects Cookie (DEC-004)", () => {
     assert.throws(() => headerInjection(secretRef("api_key"), "Cookie", ""), /DEC-004/);
+    assert.throws(() => headerInjection(secretRef("api_key"), "Host", ""), /prohibited/);
+    assert.throws(() => headerInjection(secretRef("api_key"), "Bad Header", ""), /prohibited/);
     const inj = headerInjection(secretRef("api_key"), "Authorization", "Bearer ");
     assert.equal(inj.secret_slot_name, "api_key");
     assert.equal(inj.value_prefix, "Bearer ");

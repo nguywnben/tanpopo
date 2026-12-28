@@ -242,3 +242,69 @@ func TestScaffoldTSStarterValidates(t *testing.T) {
 		t.Fatalf("TS JS-snapshot starter must validate: %v", err)
 	}
 }
+
+func TestSDKProfileRejectsOversizeAndTrailingData(t *testing.T) {
+	dir := scaffoldTier2(t, "oversize-prof")
+	big := `{"sdk_language":"go","sdk_version":"1.1.0","abi_version":"1.1"}` + strings.Repeat(" ", (1<<20)+16)
+	writeSDKProfile(t, dir, big)
+	if _, _, _, err := testharness.ValidateExtensionDir(context.Background(), dir); err == nil {
+		t.Fatal("expected oversize tanpopo.sdk.json rejection")
+	}
+	dir2 := scaffoldTier2(t, "trailing-prof")
+	writeSDKProfile(t, dir2, `{"sdk_language":"go","sdk_version":"1.1.0","abi_version":"1.1"} {"extra":true}`)
+	if _, _, _, err := testharness.ValidateExtensionDir(context.Background(), dir2); err == nil {
+		t.Fatal("expected trailing-data tanpopo.sdk.json rejection")
+	}
+}
+
+func TestSDKProfileFenceMixedCaseAndScoreCandidates(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		hook string
+	}{
+		{name: "mixed-case-stream", hook: "provider:TransformStreamChunk"},
+		{name: "score-candidates", hook: "provider:score_candidates"},
+	} {
+		dir := scaffoldTier2(t, tc.name)
+		manifestPath := filepath.Join(dir, "manifest.yaml")
+		raw, err := os.ReadFile(manifestPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		mutated := strings.Replace(string(raw), "provider:transform_stream_chunk", tc.hook, 1)
+		if mutated == string(raw) {
+			t.Fatalf("hook replacement no-op for %s", tc.name)
+		}
+		if err := os.WriteFile(manifestPath, []byte(mutated), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		writeSDKProfile(t, dir, `{"sdk_language":"ts","sdk_version":"1.1.0","abi_version":"1.1","category":"PROVIDER_ADAPTER"}`)
+		if _, _, _, err := testharness.ValidateExtensionDir(context.Background(), dir); err == nil || !strings.Contains(err.Error(), "ts_snapshot_disallowed_on_hot_chunk_hook") {
+			t.Fatalf("%s: expected hot-hook fence rejection, got %v", tc.name, err)
+		}
+	}
+}
+
+func TestLintOversizeLocaleInvalid(t *testing.T) {
+	dir := scaffoldTier2(t, "loc-oversize")
+	if err := os.MkdirAll(filepath.Join(dir, "ui", "locales"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	big := `{"k":"` + strings.Repeat("x", (1<<20)+16) + `"}`
+	if err := os.WriteFile(filepath.Join(dir, "ui", "locales", "en.json"), []byte(big), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	report, err := testharness.LintExtensionLocales(dir)
+	if err != nil {
+		t.Fatalf("LintExtensionLocales: %v", err)
+	}
+	found := false
+	for _, code := range report.Invalid {
+		if code == "en" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("expected en invalid for oversize catalog, got %+v", report)
+	}
+}

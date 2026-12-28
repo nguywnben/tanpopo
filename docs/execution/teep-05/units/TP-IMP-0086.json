@@ -13,9 +13,10 @@
   ],
   "size": "L",
   "review_tier": "STANDARD_REVIEW",
-  "effective_review_tier": "STANDARD_REVIEW",
+  "effective_review_tier": "REQUIRES_STRONG_REVIEW",
   "required_review_roles": [
-    "Code Reviewer"
+    "Code Reviewer",
+    "Security Auditor"
   ],
   "is_wave_exit_gate": false,
   "dependencies": [
@@ -35,7 +36,16 @@
   "verification_status": "NOT_STARTED",
   "verification_evidence": [],
   "independent_review_ids": [],
-  "path_refinements": [],
+  "path_refinements": [
+    {
+      "unit_id": "TP-IMP-0086",
+      "approved_by": "Tech Lead",
+      "reason": "scripts/ci/check_test.go is the directly-imported test sibling of owned scripts/ci/check.go (spec section 3): E5 lockfile allow/deny + symlink-regular-file cases pin the scoped-exception behavior. Attribution only, no production scope expansion. Recorded for Tech Lead ratification at acceptance (SEC-0086 remediation).",
+      "paths": [
+        "scripts/ci/check_test.go"
+      ]
+    }
+  ],
   "migration_refinements": [],
   "blocker_or_failure": null,
   "acceptance_authority": null,

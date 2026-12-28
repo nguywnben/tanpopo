@@ -110,8 +110,10 @@ func newDevCmd(opts Options) *cobra.Command {
 			poll := 500 * time.Millisecond
 			if strings.TrimSpace(interval) != "" {
 				d, derr := time.ParseDuration(strings.TrimSpace(interval))
-				if derr != nil || d <= 0 {
-					return &testharness.ExitError{Code: testharness.ExitValidation, Message: fmt.Sprintf("--interval %q must be a positive duration like 500ms", interval), Cause: derr}
+				// SEC-0086-L2: floor the poll interval so --watch
+				// cannot busy-spin the host (min 50ms).
+				if derr != nil || d < 50*time.Millisecond {
+					return &testharness.ExitError{Code: testharness.ExitValidation, Message: fmt.Sprintf("--interval %q must be a duration >= 50ms, like 500ms", interval), Cause: derr}
 				}
 				poll = d
 			}

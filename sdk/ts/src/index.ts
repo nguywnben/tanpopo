@@ -122,13 +122,28 @@ export function secretRef(slotName: string): HostSecretRef {
   return Object.freeze({ slot_name: slotName });
 }
 
+const HTTP_TOKEN_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+const FRAMING_HEADERS = new Set([
+  "host",
+  "connection",
+  "transfer-encoding",
+  "te",
+  "trailer",
+  "upgrade",
+  "content-length",
+  "keep-alive",
+  "proxy-connection",
+  "proxy-authorization",
+]);
+
 function assertHeaderField(fieldName: string): void {
   const lower = fieldName.toLowerCase();
   if (lower === "cookie" || lower === "set-cookie") {
     throw new Error(`header "${fieldName}" is forbidden by DEC-004`);
   }
-  if (/[\r\n\0]/.test(fieldName) || fieldName.trim() === "") {
-    throw new Error("invalid header field_name");
+  // SEC-0086-L3: mirror the Go/host token + framing-header rules.
+  if (!HTTP_TOKEN_RE.test(fieldName) || FRAMING_HEADERS.has(lower)) {
+    throw new Error(`invalid or prohibited HTTP header field_name "${fieldName}"`);
   }
 }
 

@@ -174,6 +174,16 @@ func newTestCmd(opts Options) *cobra.Command {
 			if ctx == nil {
 				ctx = context.Background()
 			}
+			// SEC-0086-L2: parse and cap --fuzz before running anything
+			// (max 10m, mirroring the profiler iteration bound).
+			var fuzzDur time.Duration
+			if strings.TrimSpace(fuzzDuration) != "" {
+				dur, perr := time.ParseDuration(strings.TrimSpace(fuzzDuration))
+				if perr != nil || dur <= 0 || dur > 10*time.Minute {
+					return &testharness.ExitError{Code: testharness.ExitValidation, Message: fmt.Sprintf("--fuzz %q must be a positive duration up to 10m, like 10s", fuzzDuration), Cause: perr}
+				}
+				fuzzDur = dur
+			}
 			report, err := testharness.TestExtension(ctx, testharness.TestOptions{
 				Dir:          target,
 				CassettePath: cassettePath,
@@ -185,10 +195,7 @@ func newTestCmd(opts Options) *cobra.Command {
 				return err
 			}
 			if strings.TrimSpace(fuzzDuration) != "" {
-				dur, perr := time.ParseDuration(strings.TrimSpace(fuzzDuration))
-				if perr != nil || dur <= 0 {
-					return &testharness.ExitError{Code: testharness.ExitValidation, Message: fmt.Sprintf("--fuzz %q must be a positive duration like 10s", fuzzDuration), Cause: perr}
-				}
+				dur := fuzzDur
 				freport, ferr := testharness.FuzzExtension(ctx, testharness.FuzzOptions{Dir: target, Duration: dur})
 				if freport != nil {
 					_ = renderFuzzReport(cmd, opts, freport)
@@ -252,14 +259,16 @@ func packExtensionCLI(ctx context.Context, dir, outPath string, sign packSignOpt
 	}
 	meta := builtin.EnvelopeMetaForManifest(vm)
 	// TP-IMP-0086: stamp the authoring SDK declaration (tanpopo.sdk.json)
-	// into the envelope when present so the packed ABI/category/SDK
-	// identity travels with the artifact (BR-102-03, BR-103-03).
+	// into the envelope when present so the packed ABI/SDK identity
+	// travels with the artifact (BR-102-03, BR-103-03). SEC-0086-M2:
+	// the envelope Category stays manifest-derived — a self-declared
+	// sdk.json category must never overwrite signed metadata (the
+	// legacy installer capability enum cannot express all 12
+	// categories; category fidelity for non-legacy kinds is a
+	// follow-up once the installer schema gains a category field).
 	if prof, hasProf, perr := testharness.LoadSDKProfile(absDir); perr != nil {
 		return nil, perr
 	} else if hasProf && prof != nil {
-		if strings.TrimSpace(prof.Category) != "" {
-			meta.Category = strings.TrimSpace(prof.Category)
-		}
 		if strings.TrimSpace(prof.ABIVersion) != "" {
 			meta.ABIVersion = strings.TrimSpace(prof.ABIVersion)
 		}

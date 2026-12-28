@@ -6,6 +6,7 @@ package testharness
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -14,6 +15,50 @@ import (
 	"github.com/nguywnben/tanpopo/internal/extension/installer"
 	"github.com/nguywnben/tanpopo/internal/extension/port"
 )
+
+// maxAuthoredJSONBytes bounds untrusted extension-authored JSON reads
+// (SEC-0086-M1): loaders open once, Fstat the fd, and read via
+// io.LimitReader so a hostile multi-GiB file cannot OOM the host CLI.
+const maxAuthoredJSONBytes = 1 << 20
+
+var errAuthoredJSONOversize = fmt.Errorf("authored JSON exceeds %d byte bound", maxAuthoredJSONBytes)
+
+// readBoundedRegularFile opens path once, verifies the opened fd is a
+// regular file, and reads at most limit+1 bytes (oversize is an error).
+// The Lstat pre-check rejects symlinks outright; the Fstat check closes
+// the Lstat-to-open TOCTOU window for non-regular targets.
+func readBoundedRegularFile(path string, limit int64, what string) ([]byte, bool, error) {
+	fi, err := os.Lstat(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, false, nil
+		}
+		return nil, false, validationErr("stat "+what, err)
+	}
+	if fi.Mode()&os.ModeSymlink != 0 || !fi.Mode().IsRegular() {
+		return nil, true, securityErr(what+" must be a regular file (symlinks prohibited)", nil)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, true, validationErr("open "+what, err)
+	}
+	defer func() { _ = f.Close() }()
+	fst, err := f.Stat()
+	if err != nil {
+		return nil, true, validationErr("stat opened "+what, err)
+	}
+	if !fst.Mode().IsRegular() {
+		return nil, true, securityErr(what+" must be a regular file (symlinks prohibited)", nil)
+	}
+	raw, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil {
+		return nil, true, validationErr("read "+what, err)
+	}
+	if int64(len(raw)) > limit {
+		return nil, true, validationErr(fmt.Sprintf("%s exceeds %d byte bound", what, limit), errAuthoredJSONOversize)
+	}
+	return raw, true, nil
+}
 
 // SDKProfileFileName is the optional authoring-SDK declaration read by the
 // offline toolchain (TP-IMP-0086, FEAT-102). It is a development-time file:
@@ -60,24 +105,22 @@ func (p *SDKProfile) EffectiveTSProfile() string {
 // predate the polyglot SDK declaration).
 func LoadSDKProfile(dir string) (*SDKProfile, bool, error) {
 	path := filepath.Join(dir, SDKProfileFileName)
-	fi, err := os.Lstat(path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, false, nil
-		}
-		return nil, false, validationErr("stat SDK profile", err)
-	}
-	if fi.Mode()&os.ModeSymlink != 0 || !fi.Mode().IsRegular() {
-		return nil, true, securityErr("tanpopo.sdk.json must be a regular file (symlinks prohibited)", nil)
-	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return nil, true, validationErr("read SDK profile", err)
+	raw, present, err := readBoundedRegularFile(path, maxAuthoredJSONBytes, "tanpopo.sdk.json")
+	if err != nil || !present {
+		return nil, present, err
 	}
 	dec := json.NewDecoder(strings.NewReader(string(raw)))
 	dec.DisallowUnknownFields()
 	var prof SDKProfile
 	if err := dec.Decode(&prof); err != nil {
+		return nil, true, validationErr("malformed tanpopo.sdk.json", err)
+	}
+	// Reject trailing data after the first JSON document (SEC-0086-M1).
+	var extra any
+	if err := dec.Decode(&extra); err != io.EOF {
+		if err == nil {
+			return nil, true, validationErr("malformed tanpopo.sdk.json: trailing data after first JSON document", nil)
+		}
 		return nil, true, validationErr("malformed tanpopo.sdk.json", err)
 	}
 	return &prof, true, nil
@@ -179,8 +222,14 @@ func ValidateSDKProfile(prof *SDKProfile, vm *installer.ValidatedManifest) error
 		if prof.EffectiveTSProfile() == TSProfileJSSnapshot {
 			hot := prof.Category == string(port.CategoryRoutingStrategy)
 			if !hot {
+				// SEC-0086-M2: hook strings are free-form in the
+				// installer; match both hot hooks case- and
+				// separator-insensitively (TransformStreamChunk,
+				// transform-stream-chunk, scoreCandidates, …).
+				stripSep := strings.NewReplacer("_", "", "-", "")
 				for _, hook := range vm.Manifest.Permissions.Hooks {
-					if strings.Contains(hook, "transform_stream_chunk") {
+					normalized := stripSep.Replace(strings.ToLower(hook))
+					if strings.Contains(normalized, "transformstreamchunk") || strings.Contains(normalized, "scorecandidates") {
 						hot = true
 						break
 					}

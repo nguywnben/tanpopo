@@ -74,13 +74,26 @@ func TestPluginPackStampsSDKProfileIntoEnvelope(t *testing.T) {
 	if err != nil {
 		t.Fatalf("verify packed: %v", err)
 	}
-	if verified.Manifest.Category != "TOOL_CONNECTOR" {
-		t.Fatalf("envelope category = %q, want TOOL_CONNECTOR", verified.Manifest.Category)
+	// SEC-0086-M2: pack must not overwrite the manifest-derived envelope
+	// category with the self-declared sdk.json category.
+	if verified.Manifest.Category != "PROVIDER_ADAPTER" {
+		t.Fatalf("envelope category = %q, want manifest-derived PROVIDER_ADAPTER", verified.Manifest.Category)
 	}
 	if !strings.Contains(verified.Manifest.SDKProfile, "rust") {
 		t.Fatalf("envelope sdk_profile = %q, want rust stamp", verified.Manifest.SDKProfile)
 	}
 	if verified.Manifest.ABIVersion != "1.1" {
 		t.Fatalf("envelope abi_version = %q, want 1.1", verified.Manifest.ABIVersion)
+	}
+}
+
+func TestPluginTestFuzzDurationCapped(t *testing.T) {
+	workDir := filepath.Join(t.TempDir(), "fuzz-cap")
+	if _, stderr, code := runPluginCLI(t, "init", "fuzz-cap", "--tier", "wasm", "--dir", workDir); code != 0 {
+		t.Fatalf("init failed: code=%d stderr=%s", code, stderr)
+	}
+	_, _, code := runPluginCLI(t, "test", workDir, "--fuzz", "999h")
+	if code != testharness.ExitValidation {
+		t.Fatalf("expected validation exit for over-cap --fuzz, got %d", code)
 	}
 }
