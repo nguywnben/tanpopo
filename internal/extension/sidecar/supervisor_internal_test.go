@@ -103,6 +103,7 @@ func TestSupervisorRestartOnCrashAndCircuit(t *testing.T) {
 	sup, err := NewSupervisor(SupervisorConfig{
 		InstallationID: "inst-1",
 		launchProcess:  launcher.launch,
+		preflightCheck: func() error { return nil }, // fake launcher: bypass OS preflight on every CI OS
 	})
 	if err != nil {
 		t.Fatalf("NewSupervisor: %v", err)
@@ -145,6 +146,7 @@ func TestSupervisorMaxRestartsExhaustionFails(t *testing.T) {
 	sup, err := NewSupervisor(SupervisorConfig{
 		InstallationID: "inst-2",
 		launchProcess:  launcher.launch,
+		preflightCheck: func() error { return nil }, // fake launcher: bypass OS preflight on every CI OS
 		MaxRestarts:    1,
 	})
 	if err != nil {
@@ -244,6 +246,7 @@ func TestSupervisorConcurrentStartSingleSpawn(t *testing.T) {
 	sup, err := NewSupervisor(SupervisorConfig{
 		InstallationID: "inst-conc",
 		launchProcess:  launcher.launch,
+		preflightCheck: func() error { return nil }, // fake launcher: bypass OS preflight on every CI OS
 	})
 	if err != nil {
 		t.Fatalf("NewSupervisor: %v", err)
@@ -280,6 +283,7 @@ func TestSupervisorRestartAfterStop(t *testing.T) {
 	sup, err := NewSupervisor(SupervisorConfig{
 		InstallationID: "inst-re",
 		launchProcess:  launcher.launch,
+		preflightCheck: func() error { return nil }, // fake launcher: bypass OS preflight on every CI OS
 	})
 	if err != nil {
 		t.Fatalf("NewSupervisor: %v", err)
