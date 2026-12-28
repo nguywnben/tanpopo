@@ -88,7 +88,6 @@ export function DeclarativeSlotHost(props: DeclarativeSlotHostProps) {
     setValues(cloneData(props.data));
     setSecrets({});
     // resetKey (not every data identity) drives the reset epoch.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.resetKey]);
 
   const confirmLabelFor = useCallback(
