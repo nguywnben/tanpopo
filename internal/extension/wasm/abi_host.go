@@ -126,6 +126,9 @@ func (r *Runtime) TransformResponse(ctx context.Context, in port.TransformRespon
 	if resp.Usage != nil && resp.Usage.Accuracy != "" && !resp.Usage.Accuracy.IsValid() {
 		return port.NormalizedInferenceResponse{}, fmt.Errorf("%w: invalid usage accuracy %q", port.ErrInvalidSpec, resp.Usage.Accuracy)
 	}
+	if err := r.normalizeUsageAtHostBoundary(ctx, resp.Usage); err != nil {
+		return port.NormalizedInferenceResponse{}, err
+	}
 	return resp, nil
 }
 
@@ -168,6 +171,9 @@ func (r *Runtime) TransformStreamChunk(ctx context.Context, in port.StreamChunkI
 	}
 	if out.IncrementalUsage != nil && out.IncrementalUsage.Accuracy != "" && !out.IncrementalUsage.Accuracy.IsValid() {
 		return port.StreamChunkOutput{}, fmt.Errorf("%w: invalid incremental usage accuracy %q", port.ErrInvalidSpec, out.IncrementalUsage.Accuracy)
+	}
+	if err := r.normalizeUsageAtHostBoundary(ctx, out.IncrementalUsage); err != nil {
+		return port.StreamChunkOutput{}, err
 	}
 	return out, nil
 }
@@ -212,6 +218,9 @@ func (r *Runtime) ExtractUsage(ctx context.Context, in port.ExtractUsageInput) (
 	}
 	if usage.Accuracy != "" && !usage.Accuracy.IsValid() {
 		return port.NormalizedUsage{}, fmt.Errorf("%w: invalid usage accuracy %q", port.ErrInvalidSpec, usage.Accuracy)
+	}
+	if err := r.normalizeUsageAtHostBoundary(ctx, &usage); err != nil {
+		return port.NormalizedUsage{}, err
 	}
 	return usage, nil
 }
@@ -390,6 +399,27 @@ func (r *Runtime) execWithFaultGuard(
 		return nil, err
 	}
 	return out, nil
+}
+
+// normalizeUsageAtHostBoundary enforces the CONF-T03-03 zero-float
+// bridge on guest-supplied usage before it can reach finops. Unset ABI
+// version preserves legacy pass-through; ABI "1.1" fails closed on any
+// deprecated float bits; ABI "1.0" converts finite legacy seconds once
+// to HalfEven millis and zeroes the float fields.
+func (r *Runtime) normalizeUsageAtHostBoundary(ctx context.Context, u *port.NormalizedUsage) error {
+	if r == nil || u == nil || u.MediaUsage == nil || r.abiVersion == "" {
+		return nil
+	}
+	converted, err := port.NormalizeMediaUsageInPlace(r.abiVersion, u.MediaUsage, r.allowCostOverride)
+	if err != nil {
+		code := port.CanonicalErrorCode(err)
+		r.recordABIViolation(ctx, "media usage host-boundary rejection: "+code)
+		return &ExecutionFaultError{Kind: FaultKindABIViolation, Reason: code, Cause: err}
+	}
+	if converted && r.legacyBridgeHook != nil {
+		r.legacyBridgeHook()
+	}
+	return nil
 }
 
 func (r *Runtime) recordABIViolation(ctx context.Context, reason string) {

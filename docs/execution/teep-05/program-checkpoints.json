@@ -1208,6 +1208,36 @@
       "verdict_sha256": "ba6ae062afd2cca8b60032724f639ae7ea256e14fd61ddd123bc4fc09f629d23",
       "read_only_attestation": true,
       "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-PAND177-AMEND-CR",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "verdict": "APPROVE",
+      "reviewed_sha": "078546e3a01495c2519e13d0e53b271f03f25768",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-177",
+      "multica_comment_id": "01a2bdf9-4b70-7877-b0ef-ba67192dcbcc",
+      "verdict_sha256": "88f338cca63cf038c06d159190fe804c69bcc5b99964e7098f8e7f6605f373ff",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-PAND177-AMEND-SA",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "verdict": "APPROVE",
+      "reviewed_sha": "078546e3a01495c2519e13d0e53b271f03f25768",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-177",
+      "multica_comment_id": "01a2bdf9-36fc-7944-815f-2cc79ca134fe",
+      "verdict_sha256": "6eeed1be5fca2e86960099d153b36ed7945262dd21c9105deba5f5f148630c78",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
     }
   ],
   "program_findings": [
@@ -1568,6 +1598,14 @@
       "code_reviewer_review_id": "REV-TPIMP0080-AMEND2-CR",
       "security_auditor_review_id": "REV-TPIMP0080-AMEND2-SA",
       "reason": "TP-IMP-0080 post-acceptance sync-merge coverage (PAND-118, Tech Lead ruling thread 01a2bc86-78a0-74b0-9b25-822138a0b7d1; TPIMP0079-SYNC-MERGE-COVERAGE precedent, ruling 01a2b289): sync-merge af09d97adf8abbb64c166a05dead74cfb72bdc4b (parents 6057da8e9337dc561fb21e7be0b737fa79bc462a slice acceptance record + 9c1a8361905fb44fd40d257e1406b8d923566c95 develop tip after TP-IMP-0082/PAND-176/TP-IMP-0083, base 741b35f2c61d589ff4efd35c28c2668595dda6dd); both parents changed scripts/validation/validate_active_implementation.py since the base (TPIMP0080-SANCTIONED-AUDIT-EVIDENCE-OPS on the slice side, TPIMP0083-SANCTIONED-DATAPLANE-VIDEO-OPS on the develop side), so the merged tree carried the sole accounting finding VALIDATOR-LOCK on af09d97a (merge conflict on locked validator path without a dual-approved amendment covering this merge; 0 EVIL-MERGE). This record covers the merge commit itself (commit_sha=af09d97a, covered_commits=[]): dual-approved by Code Reviewer APPROVE 01a2bc91-62c4-7231-abef-6d957d892b90 (REV-TPIMP0080-AMEND2-CR, verdict_sha256 ce316655b333c2ff31deac1eb92c6c0dc5e1c901bf01963aa0d438dd2937f408) and Security Auditor APPROVE 01a2bc8d-fadb-7a1f-8335-abf53793e8c3 (REV-TPIMP0080-AMEND2-SA, verdict_sha256 ba6ae062afd2cca8b60032724f639ae7ea256e14fd61ddd123bc4fc09f629d23), both bound to af09d97a, verifying the faithful 3-way union over 245 changed paths (sole both-changed paths: program-checkpoints.json exact union amendments 34->39 / reviews 66->76 and the validator additive in both directions with 0 deletions; frozen corpora untouched). No new ops, no validator-logic change; this record commit touches program-checkpoints.json only."
+    },
+    {
+      "amendment_id": "TPIMP0081-STAGING-AUDIT-ACTOR-PAND177",
+      "commit_sha": "078546e3a01495c2519e13d0e53b271f03f25768",
+      "covered_commits": [],
+      "code_reviewer_review_id": "REV-PAND177-AMEND-CR",
+      "security_auditor_review_id": "REV-PAND177-AMEND-SA",
+      "reason": "TP-IMP-0081 follow-up slice (PAND-177; TP-IMP-0084-FINDING-001): staging audit ActorID production-wiring fix. 078546e3 (base 478ff4d0) makes staging.Store.buildAuditEvent default to SYSTEM/staging_store when the caller context carries no AuditActor (kind falls back to SYSTEM; explicit ctx actor kind/ID preserved, entry point remains data_plane_guard) and appends Quarantine/MarkReady/Shred audit inside the transition transaction for TxAuditSink wirings (production DB logger), so a failed append rolls back instead of committing state behind a 500; plain AuditSink wirings keep the post-commit append. Regression coverage internal/storage/staging/audit_actor_test.go wires the real audit.NewLogger + staging store (serve.go shape): fallback attribution, ctx-actor preservation, audit-failure rollback; RED before with the exact empty-actor_id rejection, GREEN after incl. -race. QA independent verification PASS on 078546e3 (PAND-122 comment 01a2bdf6-8eb3-78ea-b843-e4571af1a245) incl. combined-head TestW2PreEgressDLP/TestW2Gate/TestW2WitnessRestoreDrill. Dual-approved by Code Reviewer APPROVE 01a2bdf9-4b70-7877-b0ef-ba67192dcbcc and Security Auditor APPROVE 01a2bdf9-36fc-7944-815f-2cc79ca134fe (also 01a2bdf8-c7ec-71bb-bd2f-29a4b478d9a7 on PAND-122), both bound to 078546e3, with non-blocking follow-ups noted (per-request vkey attribution; Quarantine/Shred rollback test extension). Step D sole discriminating finding UNATTRIBUTED-COMMIT 078546e3 resolved by this record (local --allow-in-flight control: clean base 478ff4d0 = 14 environmental yaml findings, this branch = same 14 + this commit). PR #104 CI at record time: Cross-platform, OCI, SBOM & signing dry run: IN_PROGRESS; Stage 0 \u2014 Contract, Floor Guard, Astryx & License Gate: COMPLETED/SUCCESS; Stage 1 \u2014 Pure-Go Build & Small Tests (ubuntu-24.04): IN_PROGRESS; Stage 1 \u2014 Pure-Go Build & Small Tests (macos-15): IN_PROGRESS; Stage 1 \u2014 Pure-Go Build & Small Tests (windows-2022): IN_PROGRESS; Stage 2 \u2014 Dual-DB PostgreSQL 16+ & CT-32 Parity: IN_PROGRESS; the recorded-head rerun on push supersedes. Terminal required CI on the final recorded head is the merge gate. PR #103 remains unmerged until QA syncs develop and re-runs the section 6 matrix green."
     }
   ]
 }
