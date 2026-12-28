@@ -62,6 +62,7 @@ import (
 	"github.com/nguywnben/tanpopo/internal/ingress/cache"
 	"github.com/nguywnben/tanpopo/internal/ingress/files"
 	"github.com/nguywnben/tanpopo/internal/ingress/idempotency"
+	"github.com/nguywnben/tanpopo/internal/ingress/media"
 	"github.com/nguywnben/tanpopo/internal/ingress/native"
 	"github.com/nguywnben/tanpopo/internal/ingress/realtime"
 	"github.com/nguywnben/tanpopo/internal/ingress/sse"
@@ -144,7 +145,12 @@ type ServerConfig struct {
 	// RealtimeHandler, when wired, enables the TP-IMP-0082
 	// capability-gated /v1/realtime surface. Nil keeps those routes
 	// absent (DEC-106 refinement 2, PAND-120).
-	RealtimeHandler          *realtime.Handler
+	RealtimeHandler *realtime.Handler
+	// MediaHandler, when wired, enables the TP-IMP-0083 multimodal
+	// media + OCR surface (/v1/images*, /v1/audio*, /v1/videos*,
+	// /v1/ocr). Nil keeps those routes absent (DEC-106 refinement 3,
+	// PAND-121).
+	MediaHandler             *media.Handler
 	MaxNodeConcurrentStreams int64
 	MaxHeapLimitRatio        float64
 	HeapUsageRatioFunc       func() float64
@@ -264,6 +270,7 @@ type Server struct {
 	filesHandler             *files.Handler
 	batchHandler             *batch.Handler
 	realtimeHandler          *realtime.Handler
+	mediaHandler             *media.Handler
 	bridgeOnce               sync.Once
 	guardrailPipe            *guardrail.Pipeline
 
@@ -460,6 +467,7 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		filesHandler:             cfg.FilesHandler,
 		batchHandler:             cfg.BatchHandler,
 		realtimeHandler:          cfg.RealtimeHandler,
+		mediaHandler:             cfg.MediaHandler,
 		maxNodeConcurrentStreams: cfg.MaxNodeConcurrentStreams,
 		maxHeapLimitRatio:        heapRatio,
 		heapUsageRatioFunc:       cfg.HeapUsageRatioFunc,
@@ -600,6 +608,42 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		}))
 		s.mux.HandleFunc("/v1/realtime", stagedMethodRoute("/v1/realtime", map[string]http.HandlerFunc{
 			http.MethodGet: s.realtimeHandler.Upgrade,
+		}))
+	}
+	if s.mediaHandler != nil {
+		// TP-IMP-0083 media/OCR (DEC-106 refinement 3): routes exist
+		// only when the owned handler is wired; method enforcement
+		// lives in the owned handler.
+		s.mux.HandleFunc("/v1/images/generations", stagedMethodRoute("/v1/images/generations", map[string]http.HandlerFunc{
+			http.MethodPost: s.mediaHandler.GenerateImages,
+		}))
+		s.mux.HandleFunc("/v1/images/edits", stagedMethodRoute("/v1/images/edits", map[string]http.HandlerFunc{
+			http.MethodPost: s.mediaHandler.EditImages,
+		}))
+		s.mux.HandleFunc("/v1/videos", stagedMethodRoute("/v1/videos", map[string]http.HandlerFunc{
+			http.MethodPost: s.mediaHandler.CreateVideo,
+		}))
+		s.mux.HandleFunc("/v1/videos/{videoId}", stagedMethodRoute("/v1/videos/{videoId}", map[string]http.HandlerFunc{
+			http.MethodGet:    s.mediaHandler.GetVideo,
+			http.MethodDelete: s.mediaHandler.CancelVideo,
+		}))
+		s.mux.HandleFunc("/v1/videos/{videoId}/cancel", stagedMethodRoute("/v1/videos/{videoId}/cancel", map[string]http.HandlerFunc{
+			http.MethodPost: s.mediaHandler.CancelVideo,
+		}))
+		s.mux.HandleFunc("/v1/videos/{videoId}/content", stagedMethodRoute("/v1/videos/{videoId}/content", map[string]http.HandlerFunc{
+			http.MethodGet: s.mediaHandler.VideoContent,
+		}))
+		s.mux.HandleFunc("/v1/audio/speech", stagedMethodRoute("/v1/audio/speech", map[string]http.HandlerFunc{
+			http.MethodPost: s.mediaHandler.Speech,
+		}))
+		s.mux.HandleFunc("/v1/audio/transcriptions", stagedMethodRoute("/v1/audio/transcriptions", map[string]http.HandlerFunc{
+			http.MethodPost: s.mediaHandler.Transcriptions,
+		}))
+		s.mux.HandleFunc("/v1/audio/translations", stagedMethodRoute("/v1/audio/translations", map[string]http.HandlerFunc{
+			http.MethodPost: s.mediaHandler.Translations,
+		}))
+		s.mux.HandleFunc("/v1/ocr", stagedMethodRoute("/v1/ocr", map[string]http.HandlerFunc{
+			http.MethodPost: s.mediaHandler.OCR,
 		}))
 	}
 	if s.nativeHandler != nil {
@@ -1776,4 +1820,72 @@ func (a *StagedBatchAuthenticator) Authenticate(w http.ResponseWriter, r *http.R
 	}
 	orgID, projectID, envID, vkeyID, done, ok := a.srv.authenticateStagedScope(w, r, routePath)
 	return batch.Scope{OrgID: orgID, ProjectID: projectID, EnvID: envID, VirtualKeyID: vkeyID}, done, ok
+}
+
+// authenticateMediaScope is the TP-IMP-0083 auth adapter over the
+// unchanged authenticateProviderRequest: like authenticateStagedScope
+// it owns the stream lifecycle on every exit path, and additionally
+// derives the Virtual Key's independent modality grants from its
+// route allowlist (BRULE-009). The route allowlist check inside
+// authenticateProviderRequest remains the first gate; the derived
+// grants are the handler-level defense-in-depth record.
+func (s *Server) authenticateMediaScope(w http.ResponseWriter, r *http.Request, routePath string) (media.Scope, func(), bool) {
+	meta := ingressFromContext(r.Context())
+	streamCtx, cancelStream, match, handleID, admitted := s.authenticateProviderRequest(w, r, meta.RequestID, routePath)
+	if !admitted {
+		return media.Scope{}, func() {}, false
+	}
+	*r = *r.WithContext(streamCtx)
+	done := func() {
+		cancelStream()
+		s.snapshots.Streams().Unregister(match.Key.ID, handleID)
+	}
+	scope := media.Scope{
+		OrgID:          match.Key.OrgID,
+		ProjectID:      match.Key.ProjectID,
+		EnvID:          match.Key.EnvID,
+		VirtualKeyID:   match.Key.ID,
+		ModalityGrants: modalityGrantsForRoutes(match.Key.AllowedRoutes),
+	}
+	return scope, done, true
+}
+
+// modalityGrantsForRoutes derives the six independent media grants
+// from a Virtual Key route allowlist (exact-route or wildcard
+// entries via routeAllowlistPermits).
+func modalityGrantsForRoutes(allowedRoutes []string) map[string]bool {
+	grants := map[string]bool{}
+	checks := []struct{ grant, route string }{
+		{media.GrantImageGeneration, "/v1/images/generations"},
+		{media.GrantImageEdit, "/v1/images/edits"},
+		{media.GrantVideoGeneration, "/v1/videos"},
+		{media.GrantAudioSpeechTTS, "/v1/audio/speech"},
+		{media.GrantAudioTranscription, "/v1/audio/transcriptions"},
+		{media.GrantDocumentOCR, "/v1/ocr"},
+	}
+	for _, c := range checks {
+		if routeAllowlistPermits(allowedRoutes, c.route) {
+			grants[c.grant] = true
+		}
+	}
+	if routeAllowlistPermits(allowedRoutes, "/v1/audio/translations") {
+		grants[media.GrantAudioTranscription] = true
+	}
+	return grants
+}
+
+// MediaAuthenticator adapts a Server to media.Authenticator.
+type MediaAuthenticator struct{ srv *Server }
+
+func NewMediaAuthenticator() *MediaAuthenticator { return &MediaAuthenticator{} }
+
+func (a *MediaAuthenticator) Bind(s *Server) { a.srv = s }
+
+func (a *MediaAuthenticator) Authenticate(w http.ResponseWriter, r *http.Request, routePath string) (media.Scope, func(), bool) {
+	if a.srv == nil {
+		meta := ingressFromContext(r.Context())
+		writeCanonicalError(w, meta.RequestID, http.StatusInternalServerError, "internal_error", "api_error", "Media authentication is not bound.", true)
+		return media.Scope{}, func() {}, false
+	}
+	return a.srv.authenticateMediaScope(w, r, routePath)
 }
