@@ -1178,6 +1178,36 @@
       "verdict_sha256": "66b48446729a72c6d59b855fe48b71fb6d67a199f7906eceb618a1316bdfcb2a",
       "read_only_attestation": true,
       "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TPIMP0080-AMEND2-CR",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "verdict": "APPROVE",
+      "reviewed_sha": "af09d97adf8abbb64c166a05dead74cfb72bdc4b",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-118",
+      "multica_comment_id": "01a2bc91-62c4-7231-abef-6d957d892b90",
+      "verdict_sha256": "ce316655b333c2ff31deac1eb92c6c0dc5e1c901bf01963aa0d438dd2937f408",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TPIMP0080-AMEND2-SA",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "verdict": "APPROVE",
+      "reviewed_sha": "af09d97adf8abbb64c166a05dead74cfb72bdc4b",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-118",
+      "multica_comment_id": "01a2bc8d-fadb-7a1f-8335-abf53793e8c3",
+      "verdict_sha256": "ba6ae062afd2cca8b60032724f639ae7ea256e14fd61ddd123bc4fc09f629d23",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
     }
   ],
   "program_findings": [
@@ -1530,6 +1560,14 @@
       "code_reviewer_review_id": "REV-PAND176-AMEND-CR",
       "security_auditor_review_id": "REV-PAND176-AMEND-SA",
       "reason": "DEC-106 test-robustness slice (PAND-176): TP0021 streaming-lease renewal determinism. 55e6dc55 replaces the real-time 360ms sleep against the 150ms lease TTL in TestTP0021_StreamingLeaseRenewalPreventsPrematureReclaim (internal/ingress/http/budget_test.go only) with a frozen testkit FakeClock drive: channel-synchronized upstream chunks, three 100ms virtual advances (300ms cumulative > 150ms TTL), DB poll proving lease_expires_at_ms extension after each advance, explicit ReapOnce asserting 0 reclaimed. Removes the ubuntu Stage 1 flake from PR #95 successor run 52177466876 (expected SETTLED_EXACT, got EXPIRED_RECLAIMED at budget_test.go:985). Final SETTLED_EXACT / settled=40 / reserved=0 assertions unchanged; expired-lease negative coverage intact in ledger tests; no production code, no TTL/sleep raise, no clock seam (existing Config.NowMs injection). Step D sole discriminating finding UNATTRIBUTED-COMMIT 55e6dc55 resolved by this record (base: develop @ 2e187647, PR #100 = base + this commit). Dual-approved by Code Reviewer APPROVE 01a2b9e5-a2c0-7197-90c4-605ff4370dae and Security Auditor APPROVE 01a2b9de-fe99-74c8-892c-48a6c8dcc1da bound to 55e6dc55, with QA & Debugger APPROVE 01a2b9e3-be25-7892-9f28-3454696eb861 bound to 55e6dc55. Implementation-head PR #100 CI at record time: Stage 0, Stage 1 windows and release dry run PASS; Stage 2 FAIL solely on Step D UNATTRIBUTED-COMMIT for this commit (all Go test steps passed); Stage 1 ubuntu/macOS superseded by the final-head rerun when this record pushes (concurrency cancel-in-progress). Terminal required CI on the final recorded head is the merge gate and Stage 1 ubuntu on that run is the proof for the original flake site."
+    },
+    {
+      "amendment_id": "TPIMP0080-SYNC-MERGE-COVERAGE",
+      "commit_sha": "af09d97adf8abbb64c166a05dead74cfb72bdc4b",
+      "covered_commits": [],
+      "code_reviewer_review_id": "REV-TPIMP0080-AMEND2-CR",
+      "security_auditor_review_id": "REV-TPIMP0080-AMEND2-SA",
+      "reason": "TP-IMP-0080 post-acceptance sync-merge coverage (PAND-118, Tech Lead ruling thread 01a2bc86-78a0-74b0-9b25-822138a0b7d1; TPIMP0079-SYNC-MERGE-COVERAGE precedent, ruling 01a2b289): sync-merge af09d97adf8abbb64c166a05dead74cfb72bdc4b (parents 6057da8e9337dc561fb21e7be0b737fa79bc462a slice acceptance record + 9c1a8361905fb44fd40d257e1406b8d923566c95 develop tip after TP-IMP-0082/PAND-176/TP-IMP-0083, base 741b35f2c61d589ff4efd35c28c2668595dda6dd); both parents changed scripts/validation/validate_active_implementation.py since the base (TPIMP0080-SANCTIONED-AUDIT-EVIDENCE-OPS on the slice side, TPIMP0083-SANCTIONED-DATAPLANE-VIDEO-OPS on the develop side), so the merged tree carried the sole accounting finding VALIDATOR-LOCK on af09d97a (merge conflict on locked validator path without a dual-approved amendment covering this merge; 0 EVIL-MERGE). This record covers the merge commit itself (commit_sha=af09d97a, covered_commits=[]): dual-approved by Code Reviewer APPROVE 01a2bc91-62c4-7231-abef-6d957d892b90 (REV-TPIMP0080-AMEND2-CR, verdict_sha256 ce316655b333c2ff31deac1eb92c6c0dc5e1c901bf01963aa0d438dd2937f408) and Security Auditor APPROVE 01a2bc8d-fadb-7a1f-8335-abf53793e8c3 (REV-TPIMP0080-AMEND2-SA, verdict_sha256 ba6ae062afd2cca8b60032724f639ae7ea256e14fd61ddd123bc4fc09f629d23), both bound to af09d97a, verifying the faithful 3-way union over 245 changed paths (sole both-changed paths: program-checkpoints.json exact union amendments 34->39 / reviews 66->76 and the validator additive in both directions with 0 deletions; frozen corpora untouched). No new ops, no validator-logic change; this record commit touches program-checkpoints.json only."
     }
   ]
 }
