@@ -992,6 +992,32 @@ components:
       properties:
         status: { type: string }
 
+    DeclarativeUiDescriptorEnvelope:
+      type: object
+      required: [installation_id, package_id, schema_version, descriptor]
+      description: Validated tanpopo.ui.v1 descriptor (tanpopo-ui-v1.schema.json; 0 third-party JS, 0 iframes) for one installation's active extension version (TP-IMP-0087, FEAT-104).
+      properties:
+        installation_id: { type: string }
+        package_id: { type: string }
+        schema_version: { type: string, const: tanpopo.ui.v1 }
+        descriptor:
+          type: object
+          additionalProperties: true
+
+    DeclarativeUiDescriptorList:
+      type: object
+      required: [items, page]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/DeclarativeUiDescriptorEnvelope" }
+        page:
+          type: object
+          required: [has_more]
+          properties:
+            next_cursor: { type: [string, "null"] }
+            has_more: { type: boolean }
+
     PicoUsdString:
       type: string
       pattern: "^(0|[1-9][0-9]{0,37})$"
@@ -5865,6 +5891,169 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ExtensionPermissionDiff" }
+
+  /admin/v1/ui-descriptors:
+    get:
+      tags: [ExtensionsAndMarketplace]
+      operationId: listDeclarativeUiDescriptors
+      summary: List host-rendered tanpopo.ui.v1 declarative extension UI descriptors (DEC-CAND-17=A, ADR-CAND-15, TP-IMP-0087)
+      parameters:
+        - name: installation_id
+          in: query
+          required: false
+          schema: { type: string }
+        - name: slot
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [settings_form, standalone_page, entity_detail_tab, dashboard_widget, report_table, chart_panel, contextual_action]
+        - $ref: "#/components/parameters/LimitParam"
+        - $ref: "#/components/parameters/CursorParam"
+      responses:
+        "200":
+          description: Org-scoped validated declarative UI descriptors for active extension versions
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DeclarativeUiDescriptorList" }
+        "400":
+          description: Invalid request or schema validation error
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "401":
+          description: Missing or invalid Admin credential (or vk_tp_* wrong plane)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "403":
+          description: RBAC/ABAC denied
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/extensions/{installationId}/ui-data/{sourceId}:
+    get:
+      tags: [ExtensionsAndMarketplace]
+      operationId: fetchExtensionUiDataSource
+      summary: Fetch RBAC-gated, size-bounded JSON data for a tanpopo.ui.v1 slot data source (TP-IMP-0087)
+      description: Declared secret-slot keys are stripped server-side; secret values are never returned in ui-data responses (CTV-SEC-10).
+      parameters:
+        - name: installationId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: sourceId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Size-bounded bound JSON for the declared data source (secret-slot keys stripped)
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+        "401":
+          description: Missing or invalid Admin credential (or vk_tp_* wrong plane)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "403":
+          description: RBAC/ABAC denied
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "404":
+          description: Resource not found or cross-tenant non-disclosing barrier; unknown data source
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "422":
+          description: Stored descriptor fails tanpopo.ui.v1 validation (invalid_declarative_ui_schema) or provider payload exceeds the declared ceiling
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "503":
+          description: No host data provider wired for declarative ui-data (fail-closed)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/extensions/{installationId}/ui-actions/{actionId}:
+    post:
+      tags: [ExtensionsAndMarketplace]
+      operationId: invokeExtensionUiAction
+      summary: Invoke an RBAC-gated, CSRF/If-Match-protected tanpopo.ui.v1 declarative action (TP-IMP-0087)
+      description: Secret-slot values travel only in secret_slots toward the Vault/BlindHostCredentialBroker path and are never echoed in responses; HIGH_RISK_FOUR_EYES actions fail closed until four-eyes staging for declarative actions lands.
+      parameters:
+        - name: installationId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: actionId
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+        - $ref: "#/components/parameters/IfMatchHeader"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [values]
+              properties:
+                values:
+                  type: object
+                  additionalProperties: true
+                  description: Public bound form values; declared secret-slot keys are rejected here
+                secret_slots:
+                  type: object
+                  additionalProperties: { type: string }
+                  description: Write-only secret values keyed by declared secret slot; never returned or logged
+      responses:
+        "200":
+          description: Executor result JSON (submitted secret values stripped server-side)
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+        "401":
+          description: Missing or invalid Admin credential (or vk_tp_* wrong plane)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "403":
+          description: RBAC/ABAC denied or CSRF validation failed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "404":
+          description: Resource not found or cross-tenant non-disclosing barrier; unknown action
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "409":
+          description: Resource state conflict (optimistic_lock_conflict)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "412":
+          description: Precondition Failed — stale If-Match ETag
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "422":
+          description: Domain invariant violation — invalid_declarative_ui_schema, secret-fence breach, or four_eyes_approval_required for HIGH_RISK_FOUR_EYES actions
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "503":
+          description: No host action executor wired for declarative ui-actions (fail-closed)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
 
   /admin/v1/extensions/{installationId}/approve-permissions:
     post:

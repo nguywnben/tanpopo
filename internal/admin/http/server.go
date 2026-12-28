@@ -41,6 +41,7 @@ import (
 	"github.com/nguywnben/tanpopo/internal/config/snapshot"
 	"github.com/nguywnben/tanpopo/internal/extension/installer"
 	extport "github.com/nguywnben/tanpopo/internal/extension/port"
+	extensionui "github.com/nguywnben/tanpopo/internal/extension/ui"
 	"github.com/nguywnben/tanpopo/internal/finops/ledger"
 	"github.com/nguywnben/tanpopo/internal/iam/auth"
 	"github.com/nguywnben/tanpopo/internal/iam/bootstrap"
@@ -161,6 +162,12 @@ type ServerConfig struct {
 	// TraceFanout delivers recorded trace frames to the live tail
 	// (FEAT-053). Nil fails the stream closed with 503.
 	TraceFanout otel.TraceFanout
+	// ExtensionUIDataProvider resolves declared tanpopo.ui.v1 data
+	// sources (TP-IMP-0087/FEAT-104). Nil fails ui-data closed (503).
+	ExtensionUIDataProvider extensionui.DataProvider
+	// ExtensionUIActionExecutor executes declared tanpopo.ui.v1 actions
+	// host-side. Nil fails ui-actions closed (503).
+	ExtensionUIActionExecutor extensionui.ActionExecutor
 	// MinDataPlaneNodes is the configured Data Plane quorum floor for
 	// cluster-status rollup (TP-IMP-0056/FND-014); values < 1 clamp to 1.
 	MinDataPlaneNodes int
@@ -292,72 +299,75 @@ func (l *slidingWindowLimiter) Allow(key string, nowMs int64) bool {
 
 // Server serves /admin/v1/* Control Plane REST endpoints.
 type Server struct {
-	db                       *sql.DB
-	dialect                  port.Dialect
-	storage                  port.Store
-	bootstrap                *bootstrap.Manager
-	auth                     *auth.LocalService
-	oidc                     *oidc.Provider
-	fedRegistry              *oidc.Registry
-	scimSvc                  *scim.Service
-	wifSvc                   *wif.Service
-	samlMu                   sync.Mutex
-	samlSvcs                 map[string]*saml.Service
-	federationEgressPolicy   *egress.Policy
-	fourEyes                 *foureyes.Service
-	vkeys                    *vkey.Service
-	vault                    *vault.Store
-	witnessVerifier          *tombstone.Verifier
-	witnessSigner            *tombstone.Signer
-	ledgers                  *ledger.Service
-	snapshots                *snapshot.Manager
-	killSwitch               *killswitch.Registry
-	catalog                  *catalog.Repository
-	installer                *installer.LifecycleService
-	policies                 *policyengine.Store
-	routeResolver            *resolver.Resolver
-	broker                   *broker.BlindHostCredentialBroker
-	oauth                    *oauth.Service
-	a2aCoordinator           *a2a.TaskCoordinator
-	providerRuntime          extport.ProviderRuntime
-	providerRuntimeFactory   func(context.Context, string, string) (extport.ProviderRuntime, func(), error)
-	marketplace              []MarketplaceCatalogEntry
-	archiveResolver          ExtensionArchiveResolver
-	webhookEnqueue           WebhookEnqueue
-	onConfigChange           func(context.Context, snapshot.ChangeEvent)
-	onExtensionUnquarantined func(installationID string)
-	lockfilePath             string
-	configPath               string
-	probeLimiter             *slidingWindowLimiter
-	audit                    port.AuditSink
-	txAudit                  port.TxAuditSink
-	nowMs                    func() int64
-	maxBodyBytes             int64
-	cursorSecret             []byte
-	tokenVerifier            BearerTokenVerifier
-	minDataPlaneNodes        int
-	valkeyPinger             func(ctx context.Context) error
-	traceFanout              otel.TraceFanout
-	traceStreamMu            sync.Mutex
-	traceStreamCounts        map[string]int
-	breaker                  ReliabilityBreaker
-	dataPlaneHandler         http.Handler
-	retentionMu              sync.Mutex
-	retentionLifecycle       *ttl.PartitionLifecycle
-	warehouseStats           func() warehouse.Stats
-	warehouseSamplingApply   func(cfg warehouse.SamplingConfig)
-	bearerFailMu             sync.Mutex
-	bearerFailures           map[string]*bearerFailBucket
-	hostResolver             egress.HostResolver
-	blockedPorts             map[int]bool
-	offlineMode              bool
-	multiOrgDisabled         bool
-	trustedProxyCIDRs        []netip.Prefix
-	webauthnRPID             string
-	webauthnOrigins          []string
-	version                  string
-	quarantineMu             sync.Mutex
-	orgErasureMu             sync.Mutex
+	db                        *sql.DB
+	dialect                   port.Dialect
+	storage                   port.Store
+	bootstrap                 *bootstrap.Manager
+	auth                      *auth.LocalService
+	oidc                      *oidc.Provider
+	fedRegistry               *oidc.Registry
+	scimSvc                   *scim.Service
+	wifSvc                    *wif.Service
+	samlMu                    sync.Mutex
+	samlSvcs                  map[string]*saml.Service
+	federationEgressPolicy    *egress.Policy
+	fourEyes                  *foureyes.Service
+	vkeys                     *vkey.Service
+	vault                     *vault.Store
+	witnessVerifier           *tombstone.Verifier
+	witnessSigner             *tombstone.Signer
+	ledgers                   *ledger.Service
+	snapshots                 *snapshot.Manager
+	killSwitch                *killswitch.Registry
+	catalog                   *catalog.Repository
+	installer                 *installer.LifecycleService
+	policies                  *policyengine.Store
+	routeResolver             *resolver.Resolver
+	broker                    *broker.BlindHostCredentialBroker
+	oauth                     *oauth.Service
+	a2aCoordinator            *a2a.TaskCoordinator
+	providerRuntime           extport.ProviderRuntime
+	providerRuntimeFactory    func(context.Context, string, string) (extport.ProviderRuntime, func(), error)
+	marketplace               []MarketplaceCatalogEntry
+	archiveResolver           ExtensionArchiveResolver
+	webhookEnqueue            WebhookEnqueue
+	onConfigChange            func(context.Context, snapshot.ChangeEvent)
+	onExtensionUnquarantined  func(installationID string)
+	lockfilePath              string
+	configPath                string
+	probeLimiter              *slidingWindowLimiter
+	audit                     port.AuditSink
+	txAudit                   port.TxAuditSink
+	nowMs                     func() int64
+	maxBodyBytes              int64
+	cursorSecret              []byte
+	tokenVerifier             BearerTokenVerifier
+	minDataPlaneNodes         int
+	valkeyPinger              func(ctx context.Context) error
+	traceFanout               otel.TraceFanout
+	extensionUIDataProvider   extensionui.DataProvider
+	extensionUIActionExecutor extensionui.ActionExecutor
+	extensionUI               *extensionui.Service
+	traceStreamMu             sync.Mutex
+	traceStreamCounts         map[string]int
+	breaker                   ReliabilityBreaker
+	dataPlaneHandler          http.Handler
+	retentionMu               sync.Mutex
+	retentionLifecycle        *ttl.PartitionLifecycle
+	warehouseStats            func() warehouse.Stats
+	warehouseSamplingApply    func(cfg warehouse.SamplingConfig)
+	bearerFailMu              sync.Mutex
+	bearerFailures            map[string]*bearerFailBucket
+	hostResolver              egress.HostResolver
+	blockedPorts              map[int]bool
+	offlineMode               bool
+	multiOrgDisabled          bool
+	trustedProxyCIDRs         []netip.Prefix
+	webauthnRPID              string
+	webauthnOrigins           []string
+	version                   string
+	quarantineMu              sync.Mutex
+	orgErasureMu              sync.Mutex
 
 	routes  []routeEntry
 	handler http.Handler
@@ -512,63 +522,74 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 	}
 
 	s := &Server{
-		db:                       db,
-		dialect:                  port.DetectDialect(context.Background(), db),
-		storage:                  cfg.Store,
-		bootstrap:                cfg.Bootstrap,
-		auth:                     cfg.Auth,
-		oidc:                     cfg.OIDC,
-		fourEyes:                 fourEyesSvc,
-		vkeys:                    cfg.VKeys,
-		vault:                    cfg.Vault,
-		witnessVerifier:          cfg.Witness,
-		witnessSigner:            cfg.WitnessSigner,
-		ledgers:                  ledgerSvc,
-		snapshots:                cfg.Snapshots,
-		killSwitch:               cfg.KillSwitch,
-		catalog:                  catalogRepo,
-		installer:                cfg.Installer,
-		policies:                 policyStore,
-		routeResolver:            routeResolver,
-		broker:                   cfg.Broker,
-		oauth:                    cfg.OAuth,
-		a2aCoordinator:           cfg.A2ACoordinator,
-		providerRuntime:          cfg.ProviderRuntime,
-		providerRuntimeFactory:   cfg.ProviderRuntimeFactory,
-		marketplace:              marketplace,
-		archiveResolver:          cfg.ArchiveResolver,
-		webhookEnqueue:           cfg.WebhookEnqueue,
-		onConfigChange:           cfg.OnConfigChange,
-		onExtensionUnquarantined: cfg.OnExtensionUnquarantined,
-		lockfilePath:             strings.TrimSpace(cfg.LockfilePath),
-		configPath:               strings.TrimSpace(cfg.ConfigPath),
-		probeLimiter:             newSlidingWindowLimiter(cfg.ProbeRateLimitPerMinute, time.Minute),
-		audit:                    auditSink,
-		txAudit:                  txAudit,
-		nowMs:                    nowFn,
-		maxBodyBytes:             maxBody,
-		cursorSecret:             cursorSecret,
-		tokenVerifier:            cfg.TokenVerifier,
-		traceFanout:              cfg.TraceFanout,
-		retentionLifecycle:       cfg.RetentionLifecycle,
-		warehouseStats:           cfg.WarehouseStats,
-		warehouseSamplingApply:   cfg.WarehouseSamplingApply,
-		federationEgressPolicy:   cfg.FederationEgressPolicy,
-		minDataPlaneNodes:        minDataPlaneNodes,
-		valkeyPinger:             cfg.ValkeyPinger,
-		breaker:                  cfg.Breaker,
-		dataPlaneHandler:         cfg.DataPlaneHandler,
-		hostResolver:             hostResolver,
-		blockedPorts:             blockedPorts,
-		offlineMode:              cfg.OfflineMode,
-		multiOrgDisabled:         cfg.MultiOrgDisabled,
-		trustedProxyCIDRs:        trustedProxies,
-		webauthnRPID:             strings.TrimSpace(cfg.WebAuthnRPID),
-		webauthnOrigins:          cfg.WebAuthnOrigins,
-		version:                  version,
+		db:                        db,
+		dialect:                   port.DetectDialect(context.Background(), db),
+		storage:                   cfg.Store,
+		bootstrap:                 cfg.Bootstrap,
+		auth:                      cfg.Auth,
+		oidc:                      cfg.OIDC,
+		fourEyes:                  fourEyesSvc,
+		vkeys:                     cfg.VKeys,
+		vault:                     cfg.Vault,
+		witnessVerifier:           cfg.Witness,
+		witnessSigner:             cfg.WitnessSigner,
+		ledgers:                   ledgerSvc,
+		snapshots:                 cfg.Snapshots,
+		killSwitch:                cfg.KillSwitch,
+		catalog:                   catalogRepo,
+		installer:                 cfg.Installer,
+		policies:                  policyStore,
+		routeResolver:             routeResolver,
+		broker:                    cfg.Broker,
+		oauth:                     cfg.OAuth,
+		a2aCoordinator:            cfg.A2ACoordinator,
+		providerRuntime:           cfg.ProviderRuntime,
+		providerRuntimeFactory:    cfg.ProviderRuntimeFactory,
+		marketplace:               marketplace,
+		archiveResolver:           cfg.ArchiveResolver,
+		webhookEnqueue:            cfg.WebhookEnqueue,
+		onConfigChange:            cfg.OnConfigChange,
+		onExtensionUnquarantined:  cfg.OnExtensionUnquarantined,
+		lockfilePath:              strings.TrimSpace(cfg.LockfilePath),
+		configPath:                strings.TrimSpace(cfg.ConfigPath),
+		probeLimiter:              newSlidingWindowLimiter(cfg.ProbeRateLimitPerMinute, time.Minute),
+		audit:                     auditSink,
+		txAudit:                   txAudit,
+		nowMs:                     nowFn,
+		maxBodyBytes:              maxBody,
+		cursorSecret:              cursorSecret,
+		tokenVerifier:             cfg.TokenVerifier,
+		traceFanout:               cfg.TraceFanout,
+		extensionUIDataProvider:   cfg.ExtensionUIDataProvider,
+		extensionUIActionExecutor: cfg.ExtensionUIActionExecutor,
+		retentionLifecycle:        cfg.RetentionLifecycle,
+		warehouseStats:            cfg.WarehouseStats,
+		warehouseSamplingApply:    cfg.WarehouseSamplingApply,
+		federationEgressPolicy:    cfg.FederationEgressPolicy,
+		minDataPlaneNodes:         minDataPlaneNodes,
+		valkeyPinger:              cfg.ValkeyPinger,
+		breaker:                   cfg.Breaker,
+		dataPlaneHandler:          cfg.DataPlaneHandler,
+		hostResolver:              hostResolver,
+		blockedPorts:              blockedPorts,
+		offlineMode:               cfg.OfflineMode,
+		multiOrgDisabled:          cfg.MultiOrgDisabled,
+		trustedProxyCIDRs:         trustedProxies,
+		webauthnRPID:              strings.TrimSpace(cfg.WebAuthnRPID),
+		webauthnOrigins:           cfg.WebAuthnOrigins,
+		version:                   version,
 	}
 	if s.installer != nil && s.catalog != nil {
 		s.installer.SetSyncAdaptersTx(s.catalog.SyncExtensionProviderAdaptersTx)
+	}
+	// TP-IMP-0087 declarative extension UI engine: construct when a DB is
+	// wired; nil provider ports keep ui-data/ui-actions fail-closed (503).
+	if s.db != nil {
+		if uiStore, storeErr := extensionui.NewSQLStore(s.db); storeErr == nil {
+			if uiSvc, svcErr := extensionui.NewService(uiStore, s.extensionUIDataProvider, s.extensionUIActionExecutor); svcErr == nil {
+				s.extensionUI = uiSvc
+			}
+		}
 	}
 
 	// TP-IMP-0060 federation services (fail-closed construction).
@@ -750,6 +771,10 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		{Method: http.MethodGet, Path: "/admin/v1/extensions/installations", Action: rbac.ActionExtensionRead, Handler: s.handleListExtensionInstallations},
 		{Method: http.MethodGet, Path: "/admin/v1/extensions/lockfile", Action: rbac.ActionExtensionRead, Handler: s.handleGetExtensionLockfile},
 		{Method: http.MethodGet, Path: "/admin/v1/extensions/{installationId}/permission-diff", Action: rbac.ActionExtensionRead, Handler: s.handleGetExtensionPermissionDiff},
+		// TP-IMP-0087: host-rendered declarative extension UI (tanpopo.ui.v1).
+		{Method: http.MethodGet, Path: "/admin/v1/ui-descriptors", Action: rbac.ActionExtensionRead, Handler: s.handleListExtensionUIDescriptors},
+		{Method: http.MethodGet, Path: "/admin/v1/extensions/{installationId}/ui-data/{sourceId}", Action: rbac.ActionExtensionRead, Handler: s.handleFetchExtensionUIData},
+		{Method: http.MethodPost, Path: "/admin/v1/extensions/{installationId}/ui-actions/{actionId}", Action: rbac.ActionExtensionRead, Handler: s.handleInvokeExtensionUIAction},
 		{Method: http.MethodPost, Path: "/admin/v1/extensions/{installationId}/approve-permissions", Action: rbac.ActionExtensionApprove, Handler: s.handleApproveExtensionPermissions},
 		{Method: http.MethodPost, Path: "/admin/v1/extensions/{installationId}/quarantine", Action: rbac.ActionExtensionQuarantine, Handler: s.handleQuarantineExtension},
 		{Method: http.MethodPost, Path: "/admin/v1/extensions/{installationId}/unquarantine", Action: rbac.ActionExtensionQuarantine, Handler: s.handleUnquarantineExtension},

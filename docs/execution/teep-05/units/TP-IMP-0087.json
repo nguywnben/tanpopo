@@ -22,21 +22,87 @@
   "dependencies": [
     "TP-IMP-0085"
   ],
-  "lifecycle_state": "AUTHORIZED_BLOCKED_ON_DEPS",
-  "attempt": 0,
-  "multica_issue_key": null,
-  "multica_issue_id": null,
-  "slice_branch": null,
+  "lifecycle_state": "IMPLEMENTATION_IN_PROGRESS",
+  "attempt": 1,
+  "multica_issue_key": "PAND-125",
+  "multica_issue_id": "01a2735e-cb17-7f37-8023-70c419bbc355",
+  "slice_branch": "pand-tp-imp-0087",
   "slice_pr_number": null,
-  "starting_checkpoint_sha": null,
+  "starting_checkpoint_sha": "9541061a682fb8bb61ab60d5c93a090756197e33",
   "implementation_sha": null,
   "qualified_sha": null,
-  "implementer_agent_id": null,
+  "implementer_agent_id": "9ae32403-0ea6-46f1-862d-3f00c946a103",
   "writer_grant_id": null,
   "verification_status": "NOT_STARTED",
   "verification_evidence": [],
   "independent_review_ids": [],
-  "path_refinements": [],
+  "path_refinements": [
+    {
+      "unit_id": "TP-IMP-0087",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2be8a-8428-7734-8713-647f84cad42e",
+      "reason": "Ruling item 1: register exactly the 3 TP-IMP-0087 routes (ui-descriptors list, ui-data fetch, ui-actions invoke) plus two optional Server/ServerConfig provider fields (nil fails closed 503) in server.go only; no other change. Tech Lead ruling 01a2be8a on PAND-125.",
+      "paths": [
+        "internal/admin/http/server.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0087",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2be8a-8428-7734-8713-647f84cad42e",
+      "reason": "Ruling item 2: route-count expectation 262 -> 265 (exactly +3), TP-IMP-0078/0079/0080-style comment. Tech Lead ruling 01a2be8a on PAND-125.",
+      "paths": [
+        "internal/admin/http/openapi_contract_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0087",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2be8a-8428-7734-8713-647f84cad42e",
+      "reason": "Ruling item 3: embedded openapi-v1.json regenerated from owned openapi/admin-v1.yaml with the repo generator only; no hand edits. Tech Lead ruling 01a2be8a on PAND-125.",
+      "paths": [
+        "internal/admin/http/openapi-v1.json"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0087",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2be8a-8428-7734-8713-647f84cad42e",
+      "reason": "Ruling item 4: tpimp0087_test.go recorded as the test sibling of owned extension_ui_handlers.go (TP-IMP-0080 item 10a pattern). Tech Lead ruling 01a2be8a on PAND-125.",
+      "paths": [
+        "internal/admin/http/tpimp0087_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0087",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2be8a-8428-7734-8713-647f84cad42e",
+      "reason": "Ruling item 5: additive DeclarativeSlotHost section in ExtensionsPage.tsx for settings_form/dashboard_widget contributions of the selected installation only; no router/shell changes, standalone_page routing deferred downstream. Tech Lead ruling 01a2be8a on PAND-125.",
+      "paths": [
+        "web/console/src/pages/extensions/ExtensionsPage.tsx"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0087",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2be8a-8428-7734-8713-647f84cad42e",
+      "reason": "Ruling item 6 (+Amendments A/B): strict console CSP in embed.go and mirrored meta CSP in index.html (DOC-13 \\u00a76.2 string retaining style-src 'unsafe-inline'); deviation comment at the CSP site and in this reason: verbatim \\u00a76.2 not adopted pending a separate console-wide inline-style removal unit, declarative renderer ships zero inline styles. embed_test.go ruled OUT. Tech Lead ruling 01a2be8a on PAND-125.",
+      "paths": [
+        "internal/webui/embed.go",
+        "web/console/index.html"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0087",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2be8a-8428-7734-8713-647f84cad42e",
+      "reason": "Ruling item 7: generated console API types regenerated from owned OpenAPI via npm run generate:api only, no hand edits. Tech Lead ruling 01a2be8a on PAND-125.",
+      "paths": [
+        "web/console/src/api/generated.ts",
+        "web/console/src/api/operation-policy.generated.ts"
+      ]
+    }
+  ],
   "migration_refinements": [],
   "blocker_or_failure": null,
   "acceptance_authority": null,

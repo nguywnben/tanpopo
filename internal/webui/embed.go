@@ -20,6 +20,16 @@ import (
 //go:embed all:dist
 var bundle embed.FS
 
+// consoleCSP is the strict Console Content-Security-Policy (DOC-13 §6.2,
+// TP-IMP-0087 ruling 01a2be8a-8428-7734-8713-647f84cad42e on PAND-125).
+// Deviation: the DOC-13 §6.2 verbatim string (style-src 'self' only) is
+// NOT adopted yet — production pages still use React style attributes
+// throughout, so 'unsafe-inline' is retained pending a separate
+// console-wide inline-style removal unit (not the TP-IMP-0087 slice).
+// The declarative renderer itself ships zero inline styles. The same
+// string is mirrored by the meta CSP in web/console/index.html.
+const consoleCSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-src 'none'; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'"
+
 var hashedAsset = regexp.MustCompile(`-[A-Za-z0-9_-]{8,}\.`)
 
 // Handler serves the embedded Console and allows SPA history routes to resolve
@@ -30,7 +40,7 @@ func Handler() http.Handler {
 		panic("webui: embedded dist directory missing: " + err.Error())
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; connect-src 'self'; font-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'")
+		w.Header().Set("Content-Security-Policy", consoleCSP)
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Referrer-Policy", "same-origin")
