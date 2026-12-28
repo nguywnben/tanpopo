@@ -1118,6 +1118,36 @@
       "verdict_sha256": "739fe3e52dd9819cec3fe61aa5225f5e6894cb110b015f1ef832c011aa96175c",
       "read_only_attestation": true,
       "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-PAND176-AMEND-CR",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "verdict": "APPROVE",
+      "reviewed_sha": "55e6dc5570a6b9d6edc68782f3128e75745f9aac",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-176",
+      "multica_comment_id": "01a2b9e5-a2c0-7197-90c4-605ff4370dae",
+      "verdict_sha256": "94e2a2e0b069a001dca5800c0105d1e28feec2be23d49824395496aa5688149c",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-PAND176-AMEND-SA",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "verdict": "APPROVE",
+      "reviewed_sha": "55e6dc5570a6b9d6edc68782f3128e75745f9aac",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-176",
+      "multica_comment_id": "01a2b9de-fe99-74c8-892c-48a6c8dcc1da",
+      "verdict_sha256": "66b48446729a72c6d59b855fe48b71fb6d67a199f7906eceb618a1316bdfcb2a",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
     }
   ],
   "program_findings": [
@@ -1453,6 +1483,13 @@
       "code_reviewer_review_id": "REV-TPIMP0083-AMEND-CR",
       "security_auditor_review_id": "REV-TPIMP0083-AMEND-SA",
       "reason": "TP-IMP-0083 sanctioned async video dataplane operations absent from frozen target (PAND-121, Tech Lead ruling 01a2ba50-86d9-7333-b28f-427965662955): the frozen dataplane-v1 target omits POST /v1/videos/{videoId}/cancel and GET /v1/videos/{videoId}/content, which DOM-21 section 2.4 / LC-08 normatively requires (AC-128-02/06). Covered commits a88e4c73 (validator tuples + citation comment only) and bf111c2c (fixtures only) add exactly those two SANCTIONED_DATAPLANE_OPS entries; no other validator logic changed and the frozen target was not modified. Dual-approved amendment-limb verdicts bound to acceptance commit dfc6b569 (REV-TPIMP0083-AMEND-CR/SA)."
+    },
+    {
+      "amendment_id": "TP0021-LEASE-RENEWAL-DETERMINISTIC-PAND176",
+      "commit_sha": "55e6dc5570a6b9d6edc68782f3128e75745f9aac",
+      "code_reviewer_review_id": "REV-PAND176-AMEND-CR",
+      "security_auditor_review_id": "REV-PAND176-AMEND-SA",
+      "reason": "DEC-106 test-robustness slice (PAND-176): TP0021 streaming-lease renewal determinism. 55e6dc55 replaces the real-time 360ms sleep against the 150ms lease TTL in TestTP0021_StreamingLeaseRenewalPreventsPrematureReclaim (internal/ingress/http/budget_test.go only) with a frozen testkit FakeClock drive: channel-synchronized upstream chunks, three 100ms virtual advances (300ms cumulative > 150ms TTL), DB poll proving lease_expires_at_ms extension after each advance, explicit ReapOnce asserting 0 reclaimed. Removes the ubuntu Stage 1 flake from PR #95 successor run 52177466876 (expected SETTLED_EXACT, got EXPIRED_RECLAIMED at budget_test.go:985). Final SETTLED_EXACT / settled=40 / reserved=0 assertions unchanged; expired-lease negative coverage intact in ledger tests; no production code, no TTL/sleep raise, no clock seam (existing Config.NowMs injection). Step D sole discriminating finding UNATTRIBUTED-COMMIT 55e6dc55 resolved by this record (base: develop @ 2e187647, PR #100 = base + this commit). Dual-approved by Code Reviewer APPROVE 01a2b9e5-a2c0-7197-90c4-605ff4370dae and Security Auditor APPROVE 01a2b9de-fe99-74c8-892c-48a6c8dcc1da bound to 55e6dc55, with QA & Debugger APPROVE 01a2b9e3-be25-7892-9f28-3454696eb861 bound to 55e6dc55. Implementation-head PR #100 CI at record time: Stage 0, Stage 1 windows and release dry run PASS; Stage 2 FAIL solely on Step D UNATTRIBUTED-COMMIT for this commit (all Go test steps passed); Stage 1 ubuntu/macOS superseded by the final-head rerun when this record pushes (concurrency cancel-in-progress). Terminal required CI on the final recorded head is the merge gate and Stage 1 ubuntu on that run is the proof for the original flake site."
     }
   ]
 }
