@@ -241,6 +241,10 @@ type RuntimeConfig struct {
 	// OnLegacyMediaBridge, when non-nil, fires once per legacy ABI v1.0
 	// float->millis conversion (DEPRECATED_ABI_V1_FLOAT_MEDIA_USAGE).
 	OnLegacyMediaBridge func()
+	// DRR, when non-nil, enables per-tenant Deficit Round-Robin fair
+	// queuing at pool admission (DOM-17 §2.1). Nil preserves legacy
+	// direct slot admission.
+	DRR *DRRScheduler
 }
 
 // EgressScope identifies the trusted Host Org/Connection identity executing an adapter call.
@@ -565,6 +569,7 @@ func NewRuntime(ctx context.Context, cfg RuntimeConfig) (*Runtime, error) {
 		watchdogInterval:       watchdogInterval,
 		initTimeout:            initTimeout,
 		reinstantiateAfterCall: reinstantiateAfterCall,
+		drr:                    cfg.DRR,
 	})
 	if err != nil {
 		_ = compiled.Close(context.Background())
