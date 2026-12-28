@@ -20,30 +20,65 @@
   "dependencies": [
     "TP-IMP-0074"
   ],
-  "lifecycle_state": "IMPLEMENTATION_IN_PROGRESS",
+  "lifecycle_state": "TECHNICALLY_ACCEPTED_DELEGATED",
   "attempt": 1,
   "multica_issue_key": "PAND-123",
   "multica_issue_id": "01a2735e-c9fd-7bde-b136-df764bc1db27",
   "slice_branch": "pand-tp-imp-0085",
-  "slice_pr_number": null,
+  "slice_pr_number": 102,
   "starting_checkpoint_sha": "9c1a8361905fb44fd40d257e1406b8d923566c95",
-  "implementation_sha": null,
-  "qualified_sha": null,
+  "implementation_sha": "e1b4a61d66143375bec7db0c6275e6eb377ccb84",
+  "qualified_sha": "e1b4a61d66143375bec7db0c6275e6eb377ccb84",
   "implementer_agent_id": "4e5d6e08-6e28-4c49-b17a-c10a8b58fb96",
   "writer_grant_id": null,
-  "verification_status": "NOT_STARTED",
-  "verification_evidence": [],
-  "independent_review_ids": [],
+  "verification_status": "PASS",
+  "verification_evidence": [
+    {
+      "kind": "QA_VERIFICATION",
+      "verdict": "PASS",
+      "reviewed_sha": "e1b4a61d66143375bec7db0c6275e6eb377ccb84",
+      "reviewer_agent_id": "68a835d6-e39f-4869-8190-bf9146aea8a0",
+      "multica_comment_id": "01a2bcc5-da41-7b69-b364-d23c29dbd958",
+      "verdict_sha256": "2fcb516bb1c1b47c0f5cfc88c27c084260a1a3bce86a7dd711b46d05774c6fc9"
+    }
+  ],
+  "independent_review_ids": [
+    "REV-TP-IMP-0085-CR",
+    "REV-TP-IMP-0085-SA"
+  ],
   "path_refinements": [],
   "migration_refinements": [],
   "blocker_or_failure": null,
-  "acceptance_authority": null,
-  "accepted_by_role": null,
-  "accepted_comment_id": null,
+  "acceptance_authority": "DELEGATED_ENGINEERING_TEAM_DEC_105",
+  "accepted_by_role": "Tech Lead",
+  "accepted_comment_id": "01a2bd06-aa16-741c-94b9-809f125b071f",
   "founder_final_acceptance": false,
   "w6_production_runtime_certified": false,
   "feature_count": 2,
   "ac_count": 7,
   "ctv_count": 5,
-  "obligation_count": 1
+  "obligation_count": 1,
+  "production_runtime_verified": false,
+  "deviations": [
+    {
+      "id": "DEV-0085-A",
+      "summary": "Declarative Tier-1 engines for categories #2/#4/#6/#8 beyond SOLUTION_PACK validation are NOT implemented here; contracts + wasm/sidecar bindings landed, declarative engines fail by absence (installer tier gating is outside this unit's target paths). Follow-up slice.",
+      "source": "PR #102 body"
+    },
+    {
+      "id": "DEV-0085-B",
+      "summary": "AC-101-01 live netns ENETUNREACH proof is environment-gated: this runner denies cgroup creation (permission denied), so the live check defers via the floor-guard gating pattern while preflight fail-closed + namespace/quota code paths are proven deterministically. Isolation today = user+net+mount namespaces (host uid, host rootfs visible) + cgroup quotas joined under SIGSTOP; read-only-rootfs pivot and true pre-spawn cgroup placement (clone-helper) are follow-ups, so do not read \"OS-isolated\" as rootfs-confined yet. production_runtime_verified stays false.",
+      "source": "PR #102 body"
+    },
+    {
+      "id": "DEV-0085-C",
+      "summary": "Categories #3/#5 are intentionally not bound over sidecar transport; they keep their FEAT-028/FEAT-045 host-scorer contracts.",
+      "source": "PR #102 body"
+    },
+    {
+      "id": "DEV-0085-D",
+      "summary": "Production-wiring follow-up slice, outside this unit's target_paths: propagate manifest abi_version into the ingress Tier-2/Tier-3 builders (internal/ingress/http/server.go), enable DRR at the pool site, and switch ingress budget readers (secondsFloatToMillis float math in internal/ingress/http/budget.go / internal/ingress/native/budget.go) to the integer-millis channel. Entry pin: must land before TP-IMP-0094 (W3 exit) entry, since the exit gate's DRR benchmark criterion presupposes the pool-site wiring; home unit decided at promotion through the usual path-refinement ruling. Until that slice lands, production runs abiVersion=\"\" pass-through at those builders: WASI 1.1 guests are rejected wholesale (fail-closed) and billing falls back to request-declared media (fail-safe), but the bridge/DRR paths are inert in prod. This slice does NOT claim production boundary completeness while the builders omit abi_version.",
+      "source": "Tech Lead ruling 01a2bcb5-65c1-7dba-bfa0-33b04848eeaf (PAND-84); PR #102 body (Security Auditor H2)"
+    }
+  ]
 }
