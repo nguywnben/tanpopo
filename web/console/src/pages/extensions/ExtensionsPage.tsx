@@ -16,6 +16,15 @@ import {
 } from '../../api/catalogClient';
 import type {components} from '../../api/generated';
 import {useI18n} from '../../i18n/I18nProvider';
+import {
+  DeclarativeSlotHost,
+  fetchExtensionUiData,
+  invokeExtensionUiAction,
+  listDeclarativeUiDescriptors,
+  type DeclarativeActionRequest,
+  type DeclarativeDescriptor,
+  type DeclarativeDescriptorEnvelope,
+} from '../../ui/declarative';
 import {useRouter} from '../../router/RouterContext';
 import {DataTable} from '../../ui/primitives/DataTable';
 import {ConfirmDialog, Drawer, Modal} from '../../ui/primitives/Overlays';
@@ -66,6 +75,9 @@ export function ExtensionsPage({pathname, roles}: {pathname: string; roles: Role
       ? 'lockfile'
       : 'installed';
   const [installations, setInstallations] = useState<Installation[]>([]);
+  // TP-IMP-0087: host-rendered declarative slots (settings_form/dashboard_widget).
+  const [uiSlots, setUiSlots] = useState<DeclarativeDescriptorEnvelope[]>([]);
+  const [uiSlotData, setUiSlotData] = useState<Record<string, Record<string, unknown>>>({});
   const [catalog, setCatalog] = useState<CatalogEntry[]>([]);
   const [offlineCatalog, setOfflineCatalog] = useState(false);
   const [lockfile, setLockfile] = useState('');
@@ -127,6 +139,53 @@ export function ExtensionsPage({pathname, roles}: {pathname: string; roles: Role
   }, [t]);
 
   useEffect(() => { void reload(); }, [reload]);
+
+  const loadUiSlots = useCallback(async () => {
+    try {
+      const envelopes = await listDeclarativeUiDescriptors();
+      setUiSlots(envelopes);
+      const dataMap: Record<string, Record<string, unknown>> = {};
+      await Promise.all(
+        envelopes.flatMap(envelope => {
+          const descriptor = envelope.descriptor as unknown as DeclarativeDescriptor;
+          const contributions = Array.isArray(descriptor?.contributions) ? descriptor.contributions : [];
+          return contributions
+            .filter(contribution => contribution.data_source_id)
+            .map(async contribution => {
+              try {
+                dataMap[`${envelope.installation_id}:${contribution.data_source_id}`] = await fetchExtensionUiData(
+                  envelope.installation_id,
+                  contribution.data_source_id as string,
+                );
+              } catch {
+                // Unbound slot: the host renders empty values; render faults
+                // are isolated by ExtensionErrorBoundary.
+              }
+            });
+        }),
+      );
+      setUiSlotData(dataMap);
+    } catch {
+      setUiSlots([]);
+      setUiSlotData({});
+    }
+  }, []);
+
+  useEffect(() => { void loadUiSlots(); }, [loadUiSlots]);
+
+  const handleDeclarativeAction = useCallback(
+    async (installationId: string, request: DeclarativeActionRequest) => {
+      const installation = installations.find(item => item.id === installationId);
+      if (!installation) return;
+      try {
+        await invokeExtensionUiAction(installationId, request, installation.version);
+        await loadUiSlots();
+      } catch (cause) {
+        setError(errText(cause, t));
+      }
+    },
+    [installations, loadUiSlots, t],
+  );
 
   useEffect(() => {
     if (activeTab === 'lockfile' && !lockfile) {
@@ -602,6 +661,29 @@ export function ExtensionsPage({pathname, roles}: {pathname: string; roles: Role
               },
             ]}
           />
+        </section>
+      ) : null}
+
+      {activeTab === 'installed' && uiSlots.length > 0 ? (
+        <section className="tp-section">
+          <SectionHeader title={t('extensions.declarative.sectionTitle')} count={uiSlots.length} />
+          {uiSlots.flatMap(envelope => {
+            const descriptor = envelope.descriptor as unknown as DeclarativeDescriptor;
+            const contributions = Array.isArray(descriptor?.contributions) ? descriptor.contributions : [];
+            return contributions
+              .filter(contribution => contribution.slot === 'settings_form' || contribution.slot === 'dashboard_widget')
+              .map(contribution => (
+                <DeclarativeSlotHost
+                  key={`${envelope.installation_id}:${contribution.contribution_id}`}
+                  contribution={contribution}
+                  actions={descriptor.actions ?? []}
+                  data={contribution.data_source_id ? uiSlotData[`${envelope.installation_id}:${contribution.data_source_id}`] : undefined}
+                  resetKey={`${envelope.installation_id}:${contribution.contribution_id}`}
+                  hasPermission={() => approver}
+                  onAction={request => handleDeclarativeAction(envelope.installation_id, request)}
+                />
+              ));
+          })}
         </section>
       ) : null}
 

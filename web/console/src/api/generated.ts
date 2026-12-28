@@ -1433,6 +1433,63 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/ui-descriptors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List host-rendered tanpopo.ui.v1 declarative extension UI descriptors (DEC-CAND-17=A, ADR-CAND-15, TP-IMP-0087) */
+        get: operations["listDeclarativeUiDescriptors"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/extensions/{installationId}/ui-data/{sourceId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Fetch RBAC-gated, size-bounded JSON data for a tanpopo.ui.v1 slot data source (TP-IMP-0087)
+         * @description Declared secret-slot keys are stripped server-side; secret values are never returned in ui-data responses (CTV-SEC-10).
+         */
+        get: operations["fetchExtensionUiDataSource"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/extensions/{installationId}/ui-actions/{actionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Invoke an RBAC-gated, CSRF/If-Match-protected tanpopo.ui.v1 declarative action (TP-IMP-0087)
+         * @description Secret-slot values travel only in secret_slots toward the Vault/BlindHostCredentialBroker path and are never echoed in responses; HIGH_RISK_FOUR_EYES actions fail closed until four-eyes staging for declarative actions lands.
+         */
+        post: operations["invokeExtensionUiAction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/extensions/{installationId}/approve-permissions": {
         parameters: {
             query?: never;
@@ -4107,6 +4164,23 @@ export interface components {
         };
         GenericAcknowledgement: {
             status: string;
+        };
+        /** @description Validated tanpopo.ui.v1 descriptor (tanpopo-ui-v1.schema.json; 0 third-party JS, 0 iframes) for one installation's active extension version (TP-IMP-0087, FEAT-104). */
+        DeclarativeUiDescriptorEnvelope: {
+            installation_id: string;
+            package_id: string;
+            /** @constant */
+            schema_version: "tanpopo.ui.v1";
+            descriptor: {
+                [key: string]: unknown;
+            };
+        };
+        DeclarativeUiDescriptorList: {
+            items: components["schemas"]["DeclarativeUiDescriptorEnvelope"][];
+            page: {
+                next_cursor?: string | null;
+                has_more: boolean;
+            };
         };
         /** @description Canonical non-negative Uint128Pico ASCII integer string in pico-USD (0 .. 10^38-1). */
         PicoUsdString: string;
@@ -9986,6 +10060,236 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ExtensionPermissionDiff"];
+                };
+            };
+        };
+    };
+    listDeclarativeUiDescriptors: {
+        parameters: {
+            query?: {
+                installation_id?: string;
+                slot?: "settings_form" | "standalone_page" | "entity_detail_tab" | "dashboard_widget" | "report_table" | "chart_panel" | "contextual_action";
+                limit?: components["parameters"]["LimitParam"];
+                /** @description HMAC-signed org_id-bound opaque pagination cursor. */
+                cursor?: components["parameters"]["CursorParam"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Org-scoped validated declarative UI descriptors for active extension versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeclarativeUiDescriptorList"];
+                };
+            };
+            /** @description Invalid request or schema validation error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description Missing or invalid Admin credential (or vk_tp_* wrong plane) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description RBAC/ABAC denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    fetchExtensionUiDataSource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                installationId: string;
+                sourceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Size-bounded bound JSON for the declared data source (secret-slot keys stripped) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Missing or invalid Admin credential (or vk_tp_* wrong plane) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description RBAC/ABAC denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description Resource not found or cross-tenant non-disclosing barrier; unknown data source */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description Stored descriptor fails tanpopo.ui.v1 validation (invalid_declarative_ui_schema) or provider payload exceeds the declared ceiling */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description No host data provider wired for declarative ui-data (fail-closed) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    invokeExtensionUiAction: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+                /** @description Optimistic concurrency revision ETag (e.g., '"v3"'). Stale values return 409 optimistic_lock_conflict. */
+                "If-Match": components["parameters"]["IfMatchHeader"];
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyHeader"];
+            };
+            path: {
+                installationId: string;
+                actionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Public bound form values; declared secret-slot keys are rejected here */
+                    values: {
+                        [key: string]: unknown;
+                    };
+                    /** @description Write-only secret values keyed by declared secret slot; never returned or logged */
+                    secret_slots?: {
+                        [key: string]: string;
+                    };
+                };
+            };
+        };
+        responses: {
+            /** @description Executor result JSON (submitted secret values stripped server-side) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Missing or invalid Admin credential (or vk_tp_* wrong plane) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description RBAC/ABAC denied or CSRF validation failed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description Resource not found or cross-tenant non-disclosing barrier; unknown action */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description Resource state conflict (optimistic_lock_conflict) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description Precondition Failed — stale If-Match ETag */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description Domain invariant violation — invalid_declarative_ui_schema, secret-fence breach, or four_eyes_approval_required for HIGH_RISK_FOUR_EYES actions */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description No host action executor wired for declarative ui-actions (fail-closed) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
                 };
             };
         };
