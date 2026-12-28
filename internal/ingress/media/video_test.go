@@ -231,3 +231,34 @@ func TestVideoOverRenderSettlesCappedAtEscrowed(t *testing.T) {
 		t.Fatalf("escrow settled/released = %s/%s, want 800000/0 (conservation)", esc.SettledPicos, esc.ReleasedPicos)
 	}
 }
+
+func TestVideoCrossProjectIsolation(t *testing.T) {
+	env := newMediaEnv(t)
+	scope := fullScope()
+	job := mustCreateVideo(t, env, scope, 8000)
+	otherProject := fullScope()
+	otherProject.ProjectID = "prj_other_01"
+	if _, err := env.svc.GetVideoJob(context.Background(), otherProject, job.ID); !errors.Is(err, media.ErrNotFound) {
+		t.Fatalf("cross-project get err = %v, want ErrNotFound", err)
+	}
+	if _, err := env.svc.CancelVideoJob(context.Background(), otherProject, job.ID); !errors.Is(err, media.ErrNotFound) {
+		t.Fatalf("cross-project cancel err = %v, want ErrNotFound", err)
+	}
+	if _, _, err := env.svc.OpenVideoContent(context.Background(), otherProject, job.ID); !errors.Is(err, media.ErrNotFound) {
+		t.Fatalf("cross-project content err = %v, want ErrNotFound", err)
+	}
+	esc := env.getEscrow(t, job.EscrowID)
+	if esc.State != ledger.EscrowStateActive {
+		t.Fatalf("escrow = %s, want untouched ACTIVE after cross-project attempts", esc.State)
+	}
+	// Owner project still sees its job.
+	got, err := env.svc.GetVideoJob(context.Background(), scope, job.ID)
+	if err != nil || got.ID != job.ID {
+		t.Fatalf("owner get = %v %v", got, err)
+	}
+	// Missing video grant denies lifecycle reads even in-project.
+	noGrant := scopeWithGrants(media.GrantImageGeneration)
+	if _, err := env.svc.GetVideoJob(context.Background(), noGrant, job.ID); !errors.Is(err, media.ErrModalityForbidden) {
+		t.Fatalf("grantless get err = %v, want ErrModalityForbidden", err)
+	}
+}

@@ -101,7 +101,7 @@ func scanVideoJob(row interface{ Scan(dest ...any) error }) (*JobRecord, error) 
 }
 
 func (s *Service) loadJobTx(ctx context.Context, tx *sql.Tx, scope Scope, videoID string) (*JobRecord, error) {
-	row := tx.QueryRowContext(ctx, s.q(`SELECT `+videoJobColumns+` FROM media_async_jobs WHERE org_id = ? AND id = ?`), scope.OrgID, videoID)
+	row := tx.QueryRowContext(ctx, s.q(`SELECT `+videoJobColumns+` FROM media_async_jobs WHERE org_id = ? AND project_id = ? AND id = ?`), scope.OrgID, scope.ProjectID, videoID)
 	rec, err := scanVideoJob(row)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -230,6 +230,9 @@ func (s *Service) GetVideoJob(ctx context.Context, scope Scope, videoID string) 
 	if err := validateScope(scope); err != nil {
 		return nil, err
 	}
+	if err := requireGrant(scope, GrantVideoGeneration); err != nil {
+		return nil, err
+	}
 	rec, err := s.loadJob(ctx, scope, videoID)
 	if err != nil {
 		return nil, err
@@ -269,8 +272,8 @@ func (s *Service) BeginVideoRender(ctx context.Context, scope Scope, videoID str
 		}
 		res, uerr := tx.ExecContext(ctx, s.q(`
 			UPDATE media_async_jobs SET state = ?
-			WHERE org_id = ? AND id = ? AND state = ?`),
-			StateActiveRendering, scope.OrgID, videoID, StateConnectTokenIssued)
+			WHERE org_id = ? AND project_id = ? AND id = ? AND state = ?`),
+			StateActiveRendering, scope.OrgID, scope.ProjectID, videoID, StateConnectTokenIssued)
 		if uerr != nil {
 			return uerr
 		}
@@ -307,6 +310,9 @@ func (s *Service) CancelVideoJob(ctx context.Context, scope Scope, videoID strin
 	if err := validateScope(scope); err != nil {
 		return nil, err
 	}
+	if err := requireGrant(scope, GrantVideoGeneration); err != nil {
+		return nil, err
+	}
 	var out *JobRecord
 	var releaseEscrowID string
 	err := s.withOrgTx(ctx, scope.OrgID, func(tx *sql.Tx) error {
@@ -319,8 +325,8 @@ func (s *Service) CancelVideoJob(ctx context.Context, scope Scope, videoID strin
 		case StateConnectTokenIssued:
 			res, uerr := tx.ExecContext(ctx, s.q(`
 				UPDATE media_async_jobs SET state = ?
-				WHERE org_id = ? AND id = ? AND state = ?`),
-				StateTerminatedPolicy, scope.OrgID, videoID, StateConnectTokenIssued)
+				WHERE org_id = ? AND project_id = ? AND id = ? AND state = ?`),
+				StateTerminatedPolicy, scope.OrgID, scope.ProjectID, videoID, StateConnectTokenIssued)
 			if uerr != nil {
 				return uerr
 			}
@@ -332,8 +338,8 @@ func (s *Service) CancelVideoJob(ctx context.Context, scope Scope, videoID strin
 		case StateActiveRendering:
 			res, uerr := tx.ExecContext(ctx, s.q(`
 				UPDATE media_async_jobs SET state = ?
-				WHERE org_id = ? AND id = ? AND state = ?`),
-				StateClosingSettling, scope.OrgID, videoID, StateActiveRendering)
+				WHERE org_id = ? AND project_id = ? AND id = ? AND state = ?`),
+				StateClosingSettling, scope.OrgID, scope.ProjectID, videoID, StateActiveRendering)
 			if uerr != nil {
 				return uerr
 			}
@@ -360,8 +366,10 @@ func (s *Service) CancelVideoJob(ctx context.Context, scope Scope, videoID strin
 	if releaseEscrowID != "" {
 		if _, lerr := s.Ledger.GetBudgetEscrow(ctx, scope.OrgID, releaseEscrowID); lerr == nil {
 			if rerr := s.releasePreDispatch(ctx, scope, releaseEscrowID); rerr != nil {
-				if _, gerr := s.Ledger.GetBudgetEscrow(ctx, scope.OrgID, releaseEscrowID); gerr != nil {
-					return out, fmt.Errorf("%w (escrow release: %v)", rerr, gerr)
+				// Surface the failure instead of stranding an ACTIVE
+				// hold on a terminal job: re-cancel retries the release.
+				if escNow, gerr := s.Ledger.GetBudgetEscrow(ctx, scope.OrgID, releaseEscrowID); gerr == nil && escNow.State == ledger.EscrowStateActive {
+					return out, fmt.Errorf("media: pre-render cancel escrow release failed: %w", rerr)
 				}
 			}
 		}
@@ -419,9 +427,9 @@ func (s *Service) FinalizeVideoJob(ctx context.Context, scope Scope, videoID str
 		res, uerr := tx.ExecContext(ctx, s.q(`
 			UPDATE media_async_jobs
 			SET state = ?, staged_output_file_id = ?, rendered_duration_ms = ?
-			WHERE org_id = ? AND id = ? AND state = ?`),
+			WHERE org_id = ? AND project_id = ? AND id = ? AND state = ?`),
 			req.Outcome, nullStr(req.StagedOutputFileID), req.RenderedDurationMs,
-			scope.OrgID, videoID, rec.State)
+			scope.OrgID, scope.ProjectID, videoID, rec.State)
 		if uerr != nil {
 			return uerr
 		}
@@ -517,8 +525,8 @@ func (s *Service) ExpireVideoAsset(ctx context.Context, scope Scope, videoID str
 		}
 		res, uerr := tx.ExecContext(ctx, s.q(`
 			UPDATE media_async_jobs SET state = ?
-			WHERE org_id = ? AND id = ? AND state = ?`),
-			target, scope.OrgID, videoID, cur.State)
+			WHERE org_id = ? AND project_id = ? AND id = ? AND state = ?`),
+			target, scope.OrgID, scope.ProjectID, videoID, cur.State)
 		if uerr != nil {
 			return uerr
 		}
@@ -565,6 +573,9 @@ func (s *Service) shredStaged(ctx context.Context, scope Scope, fileID string) e
 // Expired assets purge lazily and then read as not found.
 func (s *Service) OpenVideoContent(ctx context.Context, scope Scope, videoID string) (io.ReadCloser, *JobRecord, error) {
 	if err := validateScope(scope); err != nil {
+		return nil, nil, err
+	}
+	if err := requireGrant(scope, GrantVideoGeneration); err != nil {
 		return nil, nil, err
 	}
 	rec, err := s.loadJob(ctx, scope, videoID)

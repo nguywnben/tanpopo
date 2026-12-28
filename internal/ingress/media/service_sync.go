@@ -137,10 +137,15 @@ func (s *Service) GenerateImage(ctx context.Context, scope Scope, req GenerateIm
 	if derr != nil {
 		return nil, s.handleDispatchError(ctx, scope, escrowID, hold, derr)
 	}
-	return s.finishImage(ctx, scope, escrowID, versionID, hold, req.Provenance, width, height, result)
+	return s.finishImage(ctx, scope, escrowID, versionID, hold, req.Provenance, width, height, n, result)
 }
 
-func (s *Service) finishImage(ctx context.Context, scope Scope, escrowID, versionID string, hold fixedpoint.Uint128Pico, provenance bool, reqWidth, reqHeight int64, result ImageUpstreamResult) (*ImageResponse, error) {
+func (s *Service) finishImage(ctx context.Context, scope Scope, escrowID, versionID string, hold fixedpoint.Uint128Pico, provenance bool, reqWidth, reqHeight int64, requestedN int64, result ImageUpstreamResult) (*ImageResponse, error) {
+	if int64(len(result.Images)) > requestedN {
+		// Bound delivery to the requested count: excess renders are
+		// never delivered unbilled beyond the capped hold.
+		result.Images = result.Images[:requestedN]
+	}
 	if len(result.Images) == 0 {
 		_ = s.settleAfterDispatch(ctx, scope, escrowID, hold, AccuracyUnreconciled, hold)
 		return nil, fmt.Errorf("%w: upstream returned no images", ErrUpstreamFailed)
@@ -252,7 +257,7 @@ func (s *Service) EditImage(ctx context.Context, scope Scope, req EditImageReque
 	if derr != nil {
 		return nil, s.handleDispatchError(ctx, scope, escrowID, hold, derr)
 	}
-	return s.finishImage(ctx, scope, escrowID, versionID, hold, req.Provenance, width, height, result)
+	return s.finishImage(ctx, scope, escrowID, versionID, hold, req.Provenance, width, height, n, result)
 }
 
 func (s *Service) checkEditDimensions(ctx context.Context, scope Scope, imageRec, maskRec *staging.FileRecord) error {
@@ -401,12 +406,14 @@ func (s *Service) TranscribeAudio(ctx context.Context, scope Scope, req Transcri
 		return nil, fmt.Errorf("%w: transcription input must be an audio staged file", ErrInvalidInput)
 	}
 	durationMs := req.DurationMs
-	if durationMs <= 0 {
-		probed, ok := s.probeWAVDuration(ctx, scope, rec)
-		if !ok {
-			return nil, ErrAudioDurationUnresolved
-		}
+	if probed, ok := s.probeWAVDuration(ctx, scope, rec); ok && probed > durationMs {
+		// An in-boundary probe floors the hold: a client-declared
+		// duration below the container truth can never shrink the
+		// escrow cap the upstream settlement is bounded by.
 		durationMs = probed
+	}
+	if durationMs <= 0 {
+		return nil, ErrAudioDurationUnresolved
 	}
 	if durationMs > MaxAudioDurationMs {
 		return nil, fmt.Errorf("%w: audio duration exceeds ceiling", ErrInvalidInput)
@@ -634,7 +641,9 @@ func (s *Service) finishOCR(ctx context.Context, scope Scope, escrowID, versionI
 func (s *Service) redactAnnotationJSON(ctx context.Context, raw json.RawMessage) (json.RawMessage, int) {
 	var v any
 	if err := json.Unmarshal(raw, &v); err != nil {
-		return raw, 0
+		// Fail closed: unparseable upstream annotations may carry
+		// PII spans we cannot redact, so they never reach the caller.
+		return nil, 0
 	}
 	total := 0
 	var walk func(x any) any
@@ -660,7 +669,7 @@ func (s *Service) redactAnnotationJSON(ctx context.Context, raw json.RawMessage)
 	}
 	out, err := json.Marshal(walk(v))
 	if err != nil {
-		return raw, 0
+		return nil, 0
 	}
 	return out, total
 }

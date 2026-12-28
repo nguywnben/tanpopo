@@ -183,3 +183,18 @@ func TestFetchBoundedRemoteDocumentDisabledByDefault(t *testing.T) {
 		t.Fatalf("err chain missing ErrRemoteMediaDisabled: %v", err)
 	}
 }
+
+func TestCountPDFPagesMaxOfMarkersAndCount(t *testing.T) {
+	// Mixed fixture: 2 visible /Type/Page markers but page-tree
+	// /Count 42 (remaining pages hidden in compressed objects).
+	// Metering must never undershoot the declared total.
+	data := []byte("%PDF-1.7\n2 0 obj << /Type /Pages /Count 42 >> endobj\n" +
+		"3 0 obj << /Type /Page >> endobj\n4 0 obj << /Type /Page >> endobj\n%%EOF")
+	got, err := blob.CountPDFPagesBytes(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != 42 {
+		t.Fatalf("mixed count = %d, want max(markers=2, Count=42) = 42", got)
+	}
+}

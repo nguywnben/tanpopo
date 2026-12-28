@@ -109,11 +109,15 @@ func CountPDFPages(r io.ReaderAt, size int64) (int64, error) {
 			break
 		}
 	}
-	if pages == 0 {
-		if maxCnt > 0 {
-			return maxCnt, nil
-		}
+	if pages == 0 && maxCnt == 0 {
 		return 0, fmt.Errorf("%w: no PDF pages found", ErrInvalidPayload)
+	}
+	// Never meter below the largest declared page-tree total:
+	// pages hidden in compressed object streams still count toward
+	// the pre-dispatch ceiling and hold (a spoof-high /Count only
+	// over-holds, the safe direction).
+	if maxCnt > pages {
+		return maxCnt, nil
 	}
 	return pages, nil
 }

@@ -59,9 +59,10 @@ func TestEditImageStagesAndSettles(t *testing.T) {
 	if env.upstream.editedCalls != 1 || env.upstream.editImageSize != 4096 || env.upstream.editMaskSize != 2048 {
 		t.Fatalf("upstream edit calls=%d image=%d mask=%d", env.upstream.editedCalls, env.upstream.editImageSize, env.upstream.editMaskSize)
 	}
-	// Fake upstream returns 2 images regardless of n=1: settle by actual count.
-	if resp.ImageCount != 2 {
-		t.Fatalf("image count = %d, want actual upstream count 2", resp.ImageCount)
+	// Fake upstream returns 2 images regardless of n=1: delivery is
+	// bounded to the requested count and settles on that count.
+	if resp.ImageCount != 1 {
+		t.Fatalf("image count = %d, want requested-bounded count 1", resp.ImageCount)
 	}
 }
 
@@ -313,5 +314,46 @@ func TestPromptDLPBlocksPreEgress(t *testing.T) {
 	}
 	if env.upstream.generatedCalls != 0 || env.escrowCount(t) != 0 {
 		t.Fatal("DLP-blocked prompt must not dispatch or spend")
+	}
+}
+
+func TestSTTUnderDeclaredDurationFlooredByProbe(t *testing.T) {
+	env := newMediaEnv(t)
+	scope := fullScope()
+	// 900s WAV, client under-declares 1000ms: the in-boundary probe
+	// floors the hold at the container truth (SA finding), so the
+	// 900s settlement is not capped down to a 1s hold.
+	audio := stageReady(t, env, scope, staging.PurposeAudio, "call.wav", "audio/wav", wavBytes(8000, 1, 16, 900_000))
+	env.upstream.transcribe = media.TranscribeUpstreamResult{Text: "hello", Language: "en", DurationMs: 900_000}
+	resp, err := env.svc.TranscribeAudio(context.Background(), scope, media.TranscribeRequest{
+		Model: "whisper-model", AudioFileID: audio.ID, DurationMs: 1000,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.Settlement.SettledPicoStr != "90000000" {
+		t.Fatalf("settled = %s, want full 900s settlement 90000000 (probe-floored hold)", resp.Settlement.SettledPicoStr)
+	}
+}
+
+func TestOCRMalformedAnnotationJSONDropped(t *testing.T) {
+	env := newMediaEnv(t)
+	scope := fullScope()
+	doc := stageReady(t, env, scope, staging.PurposeOCR, "doc.pdf", "application/pdf", pdfBytes(1))
+	env.upstream.ocrResult = media.OCRUpstreamResult{
+		Pages: []media.OCRPageUpstream{{
+			Page: 1, Markdown: "clean page",
+			Annotations: json.RawMessage(`{"note":"AKIAIOSFODNN7EXAMPLE",`),
+		}},
+		PagesProcessed: 1,
+	}
+	resp, err := env.svc.ExtractOCR(context.Background(), scope, media.OCRRequest{
+		Model: "ocr-model", FileID: doc.ID, StructuredAnnotation: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(resp.Pages[0].Annotations) != 0 {
+		t.Fatalf("malformed annotations must be dropped fail-closed, got %s", resp.Pages[0].Annotations)
 	}
 }

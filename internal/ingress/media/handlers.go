@@ -405,9 +405,8 @@ func (h *Handler) EditImages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var (
-		imageRec, maskRec   *staging.FileRecord
-		imageName, maskName string
-		fields              = map[string]string{}
+		imageRec, maskRec *staging.FileRecord
+		fields            = map[string]string{}
 	)
 	discard := func() {
 		var ids []string
@@ -449,9 +448,9 @@ func (h *Handler) EditImages(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if isImage {
-				imageRec, imageName = rec, filename
+				imageRec = rec
 			} else {
-				maskRec, maskName = rec, filename
+				maskRec = rec
 			}
 		case "prompt", "model", "size", "quality", "n":
 			limit := int64(4096)
@@ -476,14 +475,16 @@ func (h *Handler) EditImages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	nVal, _ := strconv.ParseInt(strings.TrimSpace(fields["n"]), 10, 64)
-	maskID, maskSize, maskTok := "", int64(0), ""
+	maskID, maskSHA := "", ""
 	if maskRec != nil {
-		maskID, maskSize, maskTok = maskRec.ID, maskRec.PlaintextSizeBytes, maskName
+		maskID, maskSHA = maskRec.ID, maskRec.PlaintextSHA256
 	}
+	// Content-addressed digest: same-size different bytes never
+	// replay a prior response.
 	digestMaterial := strings.Join([]string{
 		fields["model"], fields["prompt"], fields["size"], fields["quality"],
-		strconv.FormatInt(nVal, 10), imageName, strconv.FormatInt(imageRec.PlaintextSizeBytes, 10),
-		maskTok, strconv.FormatInt(maskSize, 10),
+		strconv.FormatInt(nVal, 10), imageRec.PlaintextSHA256,
+		maskSHA,
 	}, "\x00")
 	digest := idempotency.ComputePayloadSHA256(r.Method, "/v1/images/edits", []byte(digestMaterial))
 	claim, handled := h.beginIdempotency(w, r, scope, "/v1/images/edits", digest)
@@ -839,9 +840,8 @@ func (h *Handler) transcribeMultipart(w http.ResponseWriter, r *http.Request, sc
 		return
 	}
 	var (
-		audioRec  *staging.FileRecord
-		audioName string
-		fields    = map[string]string{}
+		audioRec *staging.FileRecord
+		fields   = map[string]string{}
 	)
 	discard := func() {
 		if audioRec != nil {
@@ -876,7 +876,7 @@ func (h *Handler) transcribeMultipart(w http.ResponseWriter, r *http.Request, sc
 				h.writeStageError(w, serr)
 				return
 			}
-			audioRec, audioName = rec, filename
+			audioRec = rec
 		case "model", "language", "duration_ms":
 			v, okScalar := readScalarField(part, 4096)
 			if !okScalar {
@@ -897,7 +897,7 @@ func (h *Handler) transcribeMultipart(w http.ResponseWriter, r *http.Request, sc
 	durationMs, _ := strconv.ParseInt(strings.TrimSpace(fields["duration_ms"]), 10, 64)
 	digestMaterial := strings.Join([]string{
 		fields["model"], fields["language"], strconv.FormatInt(durationMs, 10),
-		audioName, strconv.FormatInt(audioRec.PlaintextSizeBytes, 10),
+		audioRec.PlaintextSHA256,
 	}, "\x00")
 	digest := idempotency.ComputePayloadSHA256(r.Method, routePath, []byte(digestMaterial))
 	claim, handled := h.beginIdempotency(w, r, scope, routePath, digest)
