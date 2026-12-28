@@ -72,6 +72,7 @@ const (
 	PrefixEscrow           = "esc" // Budget escrow (TP-IMP-0081 / FEAT-125 BATCH_ESCROW; DOM-21 esc_* handles)
 	PrefixRealtimeSession  = "rts" // Realtime session (TP-IMP-0082 / FEAT-127; DOM-21 rts_* handles)
 	PrefixResumeTicket     = "rst" // Realtime resume ticket (TP-IMP-0082 / ADR-CAND-23 drain handoff; rst_* handles)
+	PrefixMediaVideoJob    = "tpv" // Async media video job (TP-IMP-0083 / FEAT-128; DOM-21 tpv_* handles)
 	// NOTE on "rev": internal/extension/registry mints legacy
 	// extension-revision IDs as "rev_"+hex(sha256) stable IDs. That
 	// pre-existing scheme (outside this package) shares the prefix
@@ -89,7 +90,7 @@ var canonicalPrefixes = []string{
 	PrefixRateCardVersion, PrefixRateCardTier, PrefixModelPack, PrefixPriceQuarantine, PrefixNotification,
 	PrefixBatchJob, PrefixStagedFile, PrefixPromptTemplate, PrefixEval,
 	PrefixConfigRevision, PrefixLegalHold, PrefixFleetSpoke, PrefixSubjectPseudonym, PrefixEscrow,
-	PrefixRealtimeSession, PrefixResumeTicket,
+	PrefixRealtimeSession, PrefixResumeTicket, PrefixMediaVideoJob,
 }
 
 var (
@@ -137,12 +138,12 @@ func NewGenerator(nowFn func() time.Time) *Generator {
 	return &Generator{nowFn: nowFn}
 }
 
-// IsValidPrefix reports whether prefix is one of the 42 canonical domain prefixes (27 RC9 + 8 SCEN-E extension + ptu + 5 TP-IMP-0063 prefixes + esc TP-IMP-0081).
+// IsValidPrefix reports whether prefix is one of the 45 canonical domain prefixes (27 RC9 + 8 SCEN-E extension + ptu + 5 TP-IMP-0063 prefixes + esc TP-IMP-0081 + rts/rst TP-IMP-0082 + tpv TP-IMP-0083).
 func IsValidPrefix(prefix string) bool {
 	return validPrefixSet[prefix]
 }
 
-// AllPrefixes returns a defensive slice of all 42 canonical domain prefixes.
+// AllPrefixes returns a defensive slice of all 45 canonical domain prefixes.
 func AllPrefixes() []string {
 	out := make([]string, len(canonicalPrefixes))
 	copy(out, canonicalPrefixes)

@@ -56,6 +56,7 @@ import (
 	"github.com/nguywnben/tanpopo/internal/ingress/idempotency"
 	"github.com/nguywnben/tanpopo/internal/ingress/mcp/approval"
 	mcphub "github.com/nguywnben/tanpopo/internal/ingress/mcp/hub"
+	"github.com/nguywnben/tanpopo/internal/ingress/media"
 	"github.com/nguywnben/tanpopo/internal/ingress/realtime"
 	"github.com/nguywnben/tanpopo/internal/pkg/i18n"
 	"github.com/nguywnben/tanpopo/internal/pkg/idgen"
@@ -1403,6 +1404,42 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 				return nil, nil, nil, fmt.Errorf("initialize realtime handler: %w", rerr)
 			}
 		}
+		// TP-IMP-0083 media/OCR (Tech Lead ruling requested on
+		// PAND-121, bounded to this existing construction site):
+		// wired alongside the staged files/batch surface. The
+		// provider media upstream stays unwired until a provider
+		// media client exists in-tree (DEV-0083-A): sync dispatch
+		// fails closed 503 pre-escrow and async video jobs persist
+		// pre-render, never fake success. Trust classification
+		// stays fail-closed (DEV-0083-D) until a snapshot trust
+		// source lands: STT/OCR to external endpoints block
+		// pre-dispatch with zero outbound bytes.
+		mediaPricer, merr := media.NewSnapshotPricer(snaps, catalogRepo)
+		if merr != nil {
+			cleanup()
+			return nil, nil, nil, fmt.Errorf("initialize media pricer: %w", merr)
+		}
+		mediaSvc, merr := media.NewService(media.Service{
+			DB: db, Ledger: ledgerService, Staging: stagingStore,
+			Pricer:   mediaPricer,
+			Scanner:  files.GuardrailTextScanner{},
+			Redactor: media.SpanRedactor{},
+			Trust:    failClosedMediaTrust{},
+		})
+		if merr != nil {
+			cleanup()
+			return nil, nil, nil, fmt.Errorf("initialize media service: %w", merr)
+		}
+		stagedMediaAuth := ingresshttp.NewMediaAuthenticator()
+		stagedMediaHandler, merr := media.NewHandler(media.Handler{
+			Svc: mediaSvc, Auth: stagedMediaAuth, Guard: stagedGuard,
+			Staging: stagingStore,
+			Scanner: stagedMediaScannerAdapter{inner: stagedFilesHandler},
+		})
+		if merr != nil {
+			cleanup()
+			return nil, nil, nil, fmt.Errorf("initialize media handler: %w", merr)
+		}
 		stopStagingCleaner = stagingStore.StartCleaner(runtimeCtx, time.Minute, nil)
 		// TP-IMP-0077 (Tech Lead ruling 01a2ad85 item 3, bounded to
 		// this existing construction site): provision SSRF-guarded
@@ -1424,7 +1461,7 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 		})
 		dataServer, err = ingresshttp.NewServer(ingresshttp.ServerConfig{
 			Snapshots: snaps, Broker: blindBroker, KillSwitch: killSwitch, PluginsDir: pluginsDir, Audit: auditLog, IdempotencyDB: db, ConversationStore: conversationStore,
-			FilesHandler: stagedFilesHandler, BatchHandler: stagedBatchHandler, RealtimeHandler: stagedRealtimeHandler,
+			FilesHandler: stagedFilesHandler, BatchHandler: stagedBatchHandler, RealtimeHandler: stagedRealtimeHandler, MediaHandler: stagedMediaHandler,
 			PolicyEvaluator: ingressPolicyEval, WSTVerifier: wstVerifier,
 			ExtensionQuarantine:      installerService.QuarantineInstallation,
 			RateLimiter:              vkRateLimiter,
@@ -1444,6 +1481,7 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 		}
 		stagedFilesAuth.Bind(dataServer)
 		stagedBatchAuth.Bind(dataServer)
+		stagedMediaAuth.Bind(dataServer)
 		closeDataServer = func() error {
 			shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
@@ -2757,4 +2795,30 @@ func (failClosedRealtimePolicy) Policy(_ context.Context, _ realtime.Scope, _, _
 		RequireMidSessionRevocation:  true,
 		RequireAuthoritativeMetering: true,
 	}, nil
+}
+
+// failClosedMediaTrust is the production trust posture until a
+// snapshot trust-classification source lands (DEV-0083-D):
+// confidentiality blocking is mandated, no endpoint is trusted,
+// no in-boundary audio/OCR engine is claimed, and remote OCR
+// document URLs stay disabled. STT/OCR therefore fail closed
+// pre-dispatch in production today (zero outbound bytes).
+type failClosedMediaTrust struct{}
+
+func (failClosedMediaTrust) TrustPolicy(_ context.Context, _ media.Scope, _, _ string) (media.TrustPolicy, error) {
+	return media.TrustPolicy{ConfidentialityBlocking: true}, nil
+}
+
+// stagedMediaScannerAdapter adapts the TP-IMP-0081 files inspector
+// to the media staged-file scanner port.
+type stagedMediaScannerAdapter struct {
+	inner *files.Handler
+}
+
+func (a stagedMediaScannerAdapter) ScanStaged(ctx context.Context, scope media.Scope, rec *staging.FileRecord) (*media.StagedScanResult, *media.ScanViolation) {
+	res, viol := a.inner.ScanStaged(ctx, files.Scope{OrgID: scope.OrgID, ProjectID: scope.ProjectID}, rec)
+	if viol != nil {
+		return nil, &media.ScanViolation{Kind: viol.Kind, Message: viol.Message}
+	}
+	return &media.StagedScanResult{MIMEType: res.MIMEType, SHA256Hex: res.SHA256Hex}, nil
 }
