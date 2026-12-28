@@ -17,8 +17,10 @@ import (
 // scheduler (ARCH-014, NFR-004): when every warm pool slot for an
 // extension is busy, waiting callers enqueue per tenant (orgID) and
 // are serviced in rounds. Each visit credits the tenant Quantum
-// (default 5000us) of wall-execution deficit; completed calls debit
-// their elapsed wall time. A tenant whose deficit is exhausted waits
+// (default 5000us); each grant debits one quantum immediately and
+// completion refunds it net of elapsed wall time, so fast calls cost
+// ~0 and slow calls push the tenant deficit negative. A tenant whose
+// deficit is exhausted waits
 // for the next round while sibling tenants keep making progress, so
 // one noisy tenant cannot starve siblings' pool slots. Queues shed
 // load beyond maxWaitingPerOrg (default 128) with HTTP 429
@@ -34,8 +36,6 @@ const (
 	DefaultDRRQuantum = 5000 * time.Microsecond
 	// DefaultDRRMaxWaitingPerOrg caps queued waiters per tenant.
 	DefaultDRRMaxWaitingPerOrg = 128
-	// drrMaxRoundsPerAdvance bounds scheduler passes per trigger.
-	drrMaxRoundsPerAdvance = 10000
 )
 
 // ErrDRRQueueSaturated indicates a tenant queue exceeded its waiting cap.
@@ -150,7 +150,7 @@ func (s *DRRScheduler) Acquire(ctx context.Context, orgID string) (func(time.Dur
 		s.deficit[org] = 0
 	}
 	s.queues[org] = append(s.queues[org], ticket)
-	s.advanceLocked()
+	s.advanceLocked(false)
 	s.mu.Unlock()
 
 	select {
@@ -163,7 +163,7 @@ func (s *DRRScheduler) Acquire(ctx context.Context, orgID string) (func(time.Dur
 		}
 		ticket.cancelled = true
 		s.removeTicketLocked(ticket)
-		s.advanceLocked()
+		s.advanceLocked(false)
 		s.mu.Unlock()
 		return nil, ctx.Err()
 	}
@@ -173,11 +173,14 @@ func (s *DRRScheduler) Acquire(ctx context.Context, orgID string) (func(time.Dur
 		once.Do(func() {
 			s.mu.Lock()
 			s.inflight[org]--
-			s.deficit[org] -= elapsed
+			// Grant-time debit is refunded net of actual elapsed:
+			// fast calls return most of the quantum, slow calls push
+			// the tenant deficit negative so siblings catch up.
+			s.deficit[org] += s.quantum - elapsed
 			if len(s.queues[org]) == 0 {
 				s.deficit[org] = 0
 			}
-			s.advanceLocked()
+			s.advanceLocked(true)
 			s.mu.Unlock()
 		})
 	}, nil
@@ -212,46 +215,68 @@ func (s *DRRScheduler) anyQueueLocked() bool {
 	return false
 }
 
-// advanceLocked runs DRR rounds until no grant progress is possible
-// without a future release trigger. Caller must hold s.mu.
-func (s *DRRScheduler) advanceLocked() {
-	for round := 0; round < drrMaxRoundsPerAdvance; round++ {
-		grantedAny := false
-		// One visit per queued tenant this round, in first-seen order.
-		for _, org := range s.order {
-			if s.visited[org] || len(s.queues[org]) == 0 {
+// visitRoundLocked credits +quantum to each queued tenant not yet
+// visited this round (first-seen order) and grants queued tickets
+// while the tenant deficit covers one quantum, debiting one quantum
+// per grant. Caller must hold s.mu.
+func (s *DRRScheduler) visitRoundLocked() {
+	for _, org := range s.order {
+		if s.visited[org] || len(s.queues[org]) == 0 {
+			continue
+		}
+		s.visited[org] = true
+		s.deficit[org] += s.quantum
+		for len(s.queues[org]) > 0 && s.deficit[org] >= s.quantum {
+			ticket := s.queues[org][0]
+			s.queues[org] = s.queues[org][1:]
+			if ticket.cancelled {
 				continue
 			}
-			s.visited[org] = true
-			s.deficit[org] += s.quantum
-			for len(s.queues[org]) > 0 && s.deficit[org] > 0 {
-				ticket := s.queues[org][0]
-				s.queues[org] = s.queues[org][1:]
-				if ticket.cancelled {
-					continue
-				}
-				ticket.granted = true
-				s.inflight[org]++
-				close(ticket.ch)
-				grantedAny = true
-			}
+			s.deficit[org] -= s.quantum
+			ticket.granted = true
+			s.inflight[org]++
+			close(ticket.ch)
 		}
-		if !s.anyQueueLocked() {
-			return
+	}
+}
+
+// roundCompleteLocked reports whether every queued tenant was
+// visited this round. Caller must hold s.mu.
+func (s *DRRScheduler) roundCompleteLocked() bool {
+	for org, q := range s.queues {
+		if len(q) > 0 && !s.visited[org] {
+			return false
 		}
-		// Round complete. Start a new round while progress was made;
-		// otherwise wait for a release to retrigger (or fast-forward
-		// when the system is fully idle so accounting cannot stall).
-		if !grantedAny && s.totalInflightLocked() > 0 {
-			return
-		}
-		if !grantedAny {
-			for org := range s.deficit {
-				if len(s.queues[org]) > 0 {
-					s.deficit[org] = 0
-				}
+	}
+	return true
+}
+
+// advanceLocked drives DRR admission after an enqueue/cancel
+// (fromRelease=false) or a completion release (fromRelease=true).
+// Rounds never mint credit inside a single trigger beyond one visit
+// per tenant: a fresh round begins only on a release event (exactly
+// one per release) or via the idle fast-forward below. Caller must
+// hold s.mu.
+func (s *DRRScheduler) advanceLocked(fromRelease bool) {
+	s.visitRoundLocked()
+	if !s.anyQueueLocked() || !s.roundCompleteLocked() {
+		return
+	}
+	if s.totalInflightLocked() == 0 {
+		// Idle fast-forward: stale (possibly negative) deficits must
+		// not stall an otherwise empty system. Reset queued deficits
+		// and run one fresh round; further grants await releases.
+		for org := range s.deficit {
+			if len(s.queues[org]) > 0 {
+				s.deficit[org] = 0
 			}
 		}
 		s.visited = make(map[string]bool)
+		s.visitRoundLocked()
+		return
+	}
+	if fromRelease {
+		s.visited = make(map[string]bool)
+		s.visitRoundLocked()
 	}
 }

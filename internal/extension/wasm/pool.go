@@ -312,11 +312,12 @@ func (p *wasmPool) exec(ctx context.Context, reqID string, fnNames []string, inp
 		if scope, ok := egressScopeFromContext(ctx); ok {
 			orgID = scope.OrgID
 		}
-		admissionStart := time.Now()
 		releaseDRR, err := p.drr.Acquire(ctx, orgID)
 		if err != nil {
 			return nil, err
 		}
+		// Debit only execution wall time (post-grant), never queue wait.
+		admissionStart := time.Now()
 		defer func() { releaseDRR(time.Since(admissionStart)) }()
 	}
 

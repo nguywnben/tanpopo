@@ -141,12 +141,11 @@ func signatureMatches(params, results []api.ValueType, want wasiSignature) bool 
 // anchor with millisecond steps (no sub-microsecond timing oracle), a
 // ChaCha8 stream seeded once at construction, and the stderr capture ring.
 type wasiStubState struct {
-	mu        sync.Mutex
-	anchorNs  int64
-	step      uint64
-	rng       *rand.ChaCha8
-	stderr    []byte
-	clockNowN func() int64
+	mu       sync.Mutex
+	anchorNs int64
+	step     uint64
+	rng      *rand.ChaCha8
+	stderr   []byte
 }
 
 func newWasiStubState() *wasiStubState {
@@ -161,9 +160,8 @@ func newWasiStubState() *wasiStubState {
 		binary.LittleEndian.PutUint64(seed[24:32], n>>1)
 	}
 	return &wasiStubState{
-		anchorNs:  time.Now().UnixNano(),
-		rng:       rand.NewChaCha8(seed),
-		clockNowN: func() int64 { return time.Now().UnixNano() },
+		anchorNs: time.Now().UnixNano(),
+		rng:      rand.NewChaCha8(seed),
 	}
 }
 
@@ -171,6 +169,16 @@ func (s *wasiStubState) nowMonotonicNs() uint64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.step++
+	return uint64(s.anchorNs + int64(s.step)*1_000_000)
+}
+
+// anchoredNowNs returns the current anchored timeline value WITHOUT
+// consuming a step and without reading the wall clock, so poll_oneoff
+// abstime deadlines compare against exactly the timeline guests
+// observe via clock_time_get (CR R3).
+func (s *wasiStubState) anchoredNowNs() uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	return uint64(s.anchorNs + int64(s.step)*1_000_000)
 }
 
@@ -424,7 +432,7 @@ func (s *wasiStubState) pollOneoff(ctx context.Context, mod api.Module, stack []
 			timeout := binary.LittleEndian.Uint64(sub[24:32])
 			flags := binary.LittleEndian.Uint16(sub[40:42])
 			if flags&0x01 != 0 { // abstime
-				now := uint64(s.clockNowN())
+				now := s.anchoredNowNs()
 				if timeout > now {
 					waitNs = timeout - now
 				}
