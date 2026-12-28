@@ -22,20 +22,32 @@
   "dependencies": [
     "TP-IMP-0085"
   ],
-  "lifecycle_state": "IMPLEMENTATION_IN_PROGRESS",
+  "lifecycle_state": "TECHNICALLY_ACCEPTED_DELEGATED",
   "attempt": 1,
   "multica_issue_key": "PAND-125",
   "multica_issue_id": "01a2735e-cb17-7f37-8023-70c419bbc355",
   "slice_branch": "pand-tp-imp-0087",
-  "slice_pr_number": null,
+  "slice_pr_number": 106,
   "starting_checkpoint_sha": "9541061a682fb8bb61ab60d5c93a090756197e33",
-  "implementation_sha": null,
-  "qualified_sha": null,
+  "implementation_sha": "7940ccb423b99ac8a9021a807f6f60ce78c9aa6e",
+  "qualified_sha": "7940ccb423b99ac8a9021a807f6f60ce78c9aa6e",
   "implementer_agent_id": "9ae32403-0ea6-46f1-862d-3f00c946a103",
   "writer_grant_id": null,
-  "verification_status": "NOT_STARTED",
-  "verification_evidence": [],
-  "independent_review_ids": [],
+  "verification_status": "PASS",
+  "verification_evidence": [
+    {
+      "kind": "QA_VERIFICATION",
+      "verdict": "PASS",
+      "reviewed_sha": "7940ccb423b99ac8a9021a807f6f60ce78c9aa6e",
+      "reviewer_agent_id": "68a835d6-e39f-4869-8190-bf9146aea8a0",
+      "multica_comment_id": "01a2bea6-f08e-72a4-be4c-f4c08670e1f1",
+      "verdict_sha256": "31461b4a112c58b975ae16097bd388bdceaa9127a04a7b3c96d45359776ea903"
+    }
+  ],
+  "independent_review_ids": [
+    "REV-TP-IMP-0087-CR",
+    "REV-TP-IMP-0087-SA"
+  ],
   "path_refinements": [
     {
       "unit_id": "TP-IMP-0087",
@@ -105,13 +117,35 @@
   ],
   "migration_refinements": [],
   "blocker_or_failure": null,
-  "acceptance_authority": null,
-  "accepted_by_role": null,
-  "accepted_comment_id": null,
+  "acceptance_authority": "DELEGATED_ENGINEERING_TEAM_DEC_105",
+  "accepted_by_role": "Tech Lead",
+  "accepted_comment_id": "01a2bea7-22d3-7ac1-9017-32e8d3611160",
   "founder_final_acceptance": false,
   "w6_production_runtime_certified": false,
   "feature_count": 1,
   "ac_count": 3,
   "ctv_count": 2,
-  "obligation_count": 0
+  "obligation_count": 0,
+  "deviations": [
+    {
+      "id": "DEV-0087-A",
+      "summary": "Console CSP retains style-src 'unsafe-inline' (header + meta) per Tech Lead ruling 01a2be8a Amendment B: verbatim DOC-13 section 6.2 is NOT adopted pending a separate console-wide inline-style removal unit (61 React style attributes across 17 files at base). Security Auditor ruled the deviation adequately bounded and recorded (net tightening vs base: default-src 'none', frame-src 'none' added; renderer ships zero inline styles).",
+      "source": "PR #106 body; ruling 01a2be8a item 6"
+    },
+    {
+      "id": "DEV-0087-B",
+      "summary": "HIGH_RISK_FOUR_EYES declarative actions fail closed 422 four_eyes_approval_required in this slice (executor never invoked; secrets never staged) because the foureyes action-type registry + apply dispatch live outside this unit's target paths. Four-eyes staging slice must land before TP-IMP-0094 (W3 exit gate).",
+      "source": "PR #106 body"
+    },
+    {
+      "id": "DEV-0087-C",
+      "summary": "Production data/action ports are unwired (ServerConfig.ExtensionUIDataProvider/ExtensionUIActionExecutor nil -> fail-closed 503); guest-side wiring is TP-IMP-0088. LoadForInstallation must gain the org-enable visibility predicate (canonical 404) before any real port is wired in 0088 (Security Auditor medium carry-forward). Declared required_permission codes are forwarded to ports; host RBAC route gates are the enforced authorization in this slice.",
+      "source": "PR #106 body; SA verdict 01a2bea8"
+    },
+    {
+      "id": "DEV-0087-D",
+      "summary": "Renderer defaults hasPermission ?? true when a caller omits the prop (sole production caller passes () => approver; server RBAC authoritative). Code Reviewer REQUIRED follow-up: fail-closed default before TP-IMP-0094 and before any additional production mount of SemanticNodeRenderer/DeclarativeSlotHost. Axe-core WCAG 2.2 AA + six-viewport maximal-descriptor sweep likewise carried to TP-IMP-0094.",
+      "source": "CR verdict 01a2beae items 1-2; QA verdict 01a2bea6 residuals"
+    }
+  ]
 }
