@@ -68,6 +68,19 @@ const (
 	ProcInspectNativeRequest   = "/" + ServiceName + "/InspectNativeRequest"
 	ProcEvaluateGuardrail      = "/" + ServiceName + "/EvaluateGuardrail"
 	ProcCancelExecution        = "/" + ServiceName + "/CancelExecution"
+	// Additive ABI v1.1 category procedures (DOC-11 §1.1 #1,#2,#4,#6..#11).
+	// Categories #3 ROUTING_STRATEGY and #5 CACHE_STRATEGY keep their
+	// dedicated host-side scorer contracts (port.RoutingStrategyScorer /
+	// cache seam) and are not bound over this transport.
+	ProcDiscoverModels          = "/" + ServiceName + "/DiscoverModels"
+	ProcEvaluateAuth            = "/" + ServiceName + "/EvaluateAuth"
+	ProcEvaluateStreamWindow    = "/" + ServiceName + "/EvaluateStreamWindow"
+	ProcTransformContext        = "/" + ServiceName + "/TransformContext"
+	ProcExportTelemetryBatch    = "/" + ServiceName + "/ExportTelemetryBatch"
+	ProcFormatNotification      = "/" + ServiceName + "/FormatNotification"
+	ProcParseCatalogFeed        = "/" + ServiceName + "/ParseCatalogFeed"
+	ProcInvokeToolConnector     = "/" + ServiceName + "/InvokeToolConnector"
+	ProcEvaluateAgentMiddleware = "/" + ServiceName + "/EvaluateAgentMiddleware"
 )
 
 // jsonConnectCodec encodes/decodes ExtensionRuntimeService payloads using Go JSON
@@ -90,10 +103,14 @@ func (jsonConnectCodec) Unmarshal(data []byte, msg any) error {
 // Config configures a Tier-3 ConnectRPC Sidecar client.
 // Enabled defaults to false (fail-closed) until explicitly opted in by an administrator.
 type Config struct {
-	Enabled                 bool
-	InstallationID          string
-	EndpointURL             string
-	UDSPath                 string
+	Enabled        bool
+	InstallationID string
+	EndpointURL    string
+	UDSPath        string
+	// ABIVersion ("", "1.0", "1.1") enables host-boundary MediaUsage
+	// normalization on usage-bearing responses (CONF-T03-03). Empty
+	// preserves legacy pass-through for pre-0085 sidecars.
+	ABIVersion              string
 	CA                      *EphemeralCA
 	ClientCertSource        *RotatingCertSource
 	ExpectedServerSPIFFE    string
@@ -136,6 +153,17 @@ type Client struct {
 	inspectNativeRequest   *connect.Client[port.NativeRequestInput, port.NativeRoutingHints]
 	evaluateGuardrail      *connect.Client[port.GuardrailInput, port.GuardrailVerdict]
 	cancelExecution        *connect.Client[port.CancelExecutionSignal, port.CancelAck]
+
+	abiVersion              string
+	discoverModels          *connect.Client[port.DiscoverModelsInput, port.DiscoverModelsOutput]
+	evaluateAuth            *connect.Client[port.EvaluateAuthInput, port.EvaluateAuthOutput]
+	evaluateStreamWindow    *connect.Client[port.EvaluateStreamWindowInput, port.EvaluateStreamWindowOutput]
+	transformContext        *connect.Client[port.TransformContextInput, port.TransformContextOutput]
+	exportTelemetryBatch    *connect.Client[port.ExportTelemetryBatchInput, port.ExportTelemetryBatchOutput]
+	formatNotification      *connect.Client[port.FormatNotificationInput, port.FormatNotificationOutput]
+	parseCatalogFeed        *connect.Client[port.ParseCatalogFeedInput, port.ParseCatalogFeedOutput]
+	invokeToolConnector     *connect.Client[port.InvokeToolConnectorInput, port.InvokeToolConnectorOutput]
+	evaluateAgentMiddleware *connect.Client[port.EvaluateAgentMiddlewareInput, port.EvaluateAgentMiddlewareOutput]
 }
 
 var _ port.ExtensionRuntime = (*Client)(nil)
@@ -144,6 +172,11 @@ var _ port.ExtensionRuntime = (*Client)(nil)
 func NewClient(cfg Config) (*Client, error) {
 	if !cfg.Enabled {
 		return nil, ErrSidecarDisabled
+	}
+	switch cfg.ABIVersion {
+	case "", port.ABIVersion10, port.ABIVersion11:
+	default:
+		return nil, fmt.Errorf("%w: unsupported sidecar abi_version %q", port.ErrInvalidSpec, cfg.ABIVersion)
 	}
 	nowFn := cfg.Now
 	if nowFn == nil {
@@ -237,6 +270,7 @@ func NewClient(cfg Config) (*Client, error) {
 		now:            nowFn,
 		threshold:      threshold,
 		cooldown:       cooldown,
+		abiVersion:     cfg.ABIVersion,
 	}
 
 	opts := []connect.ClientOption{
@@ -252,6 +286,15 @@ func NewClient(cfg Config) (*Client, error) {
 	c.inspectNativeRequest = connect.NewClient[port.NativeRequestInput, port.NativeRoutingHints](httpClient, baseURL+ProcInspectNativeRequest, opts...)
 	c.evaluateGuardrail = connect.NewClient[port.GuardrailInput, port.GuardrailVerdict](httpClient, baseURL+ProcEvaluateGuardrail, opts...)
 	c.cancelExecution = connect.NewClient[port.CancelExecutionSignal, port.CancelAck](httpClient, baseURL+ProcCancelExecution, opts...)
+	c.discoverModels = connect.NewClient[port.DiscoverModelsInput, port.DiscoverModelsOutput](httpClient, baseURL+ProcDiscoverModels, opts...)
+	c.evaluateAuth = connect.NewClient[port.EvaluateAuthInput, port.EvaluateAuthOutput](httpClient, baseURL+ProcEvaluateAuth, opts...)
+	c.evaluateStreamWindow = connect.NewClient[port.EvaluateStreamWindowInput, port.EvaluateStreamWindowOutput](httpClient, baseURL+ProcEvaluateStreamWindow, opts...)
+	c.transformContext = connect.NewClient[port.TransformContextInput, port.TransformContextOutput](httpClient, baseURL+ProcTransformContext, opts...)
+	c.exportTelemetryBatch = connect.NewClient[port.ExportTelemetryBatchInput, port.ExportTelemetryBatchOutput](httpClient, baseURL+ProcExportTelemetryBatch, opts...)
+	c.formatNotification = connect.NewClient[port.FormatNotificationInput, port.FormatNotificationOutput](httpClient, baseURL+ProcFormatNotification, opts...)
+	c.parseCatalogFeed = connect.NewClient[port.ParseCatalogFeedInput, port.ParseCatalogFeedOutput](httpClient, baseURL+ProcParseCatalogFeed, opts...)
+	c.invokeToolConnector = connect.NewClient[port.InvokeToolConnectorInput, port.InvokeToolConnectorOutput](httpClient, baseURL+ProcInvokeToolConnector, opts...)
+	c.evaluateAgentMiddleware = connect.NewClient[port.EvaluateAgentMiddlewareInput, port.EvaluateAgentMiddlewareOutput](httpClient, baseURL+ProcEvaluateAgentMiddleware, opts...)
 	return c, nil
 }
 
@@ -437,7 +480,14 @@ func (c *Client) TransformRequest(ctx context.Context, in port.TransformRequestI
 
 // TransformResponse executes ExtensionRuntimeService.TransformResponse over ConnectRPC.
 func (c *Client) TransformResponse(ctx context.Context, in port.TransformResponseInput) (port.NormalizedInferenceResponse, error) {
-	return invokeUnary(c, ctx, c.callTimeout, c.transformResponse, &in)
+	resp, err := invokeUnary(c, ctx, c.callTimeout, c.transformResponse, &in)
+	if err != nil {
+		return port.NormalizedInferenceResponse{}, err
+	}
+	if err := c.normalizeUsage(resp.Usage); err != nil {
+		return port.NormalizedInferenceResponse{}, err
+	}
+	return resp, nil
 }
 
 // TransformStreamChunk executes ExtensionRuntimeService.TransformStreamChunk over ConnectRPC.
@@ -452,6 +502,9 @@ func (c *Client) TransformStreamChunk(ctx context.Context, in port.StreamChunkIn
 	if len(out.NextSessionState) > MaxSessionStateBytes {
 		return port.StreamChunkOutput{}, fmt.Errorf("%w: next_session_state exceeds %d bytes", port.ErrInvalidSpec, MaxSessionStateBytes)
 	}
+	if err := c.normalizeUsage(out.IncrementalUsage); err != nil {
+		return port.StreamChunkOutput{}, err
+	}
 	return out, nil
 }
 
@@ -462,7 +515,14 @@ func (c *Client) NormalizeError(ctx context.Context, in port.NormalizeErrorInput
 
 // ExtractUsage executes ExtensionRuntimeService.ExtractUsage over ConnectRPC.
 func (c *Client) ExtractUsage(ctx context.Context, in port.ExtractUsageInput) (port.NormalizedUsage, error) {
-	return invokeUnary(c, ctx, c.callTimeout, c.extractUsage, &in)
+	usage, err := invokeUnary(c, ctx, c.callTimeout, c.extractUsage, &in)
+	if err != nil {
+		return port.NormalizedUsage{}, err
+	}
+	if err := c.normalizeUsage(&usage); err != nil {
+		return port.NormalizedUsage{}, err
+	}
+	return usage, nil
 }
 
 // InspectNativeRequest executes ExtensionRuntimeService.InspectNativeRequest over ConnectRPC.
@@ -582,6 +642,7 @@ func NewConnectHandler(rt port.ExtensionRuntime) http.Handler {
 		}
 		return connect.NewResponse(&out), nil
 	}, opts...))
+	registerCategoryHandlers(mux, rt, opts, handleErr)
 	return mux
 }
 
