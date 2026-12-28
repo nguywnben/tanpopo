@@ -18,7 +18,8 @@ import (
 // Linux confinement (FEAT-101 / AC-101-01): unprivileged user +
 // network + mount namespaces (loopback-only networking inside the
 // child netns; direct external TCP connect fails ENETUNREACH) plus
-// cgroup v2 memory.max/cpu.max quotas. Namespace creation needs
+// cgroup v2 memory.max/cpu.max quotas (joined under SIGSTOP, CR R5).
+// Namespace creation needs
 // unprivileged user namespaces; where the kernel denies them,
 // preflight fails closed instead of spawning unisolated. A read-only
 // rootfs remount inside the mount namespace needs a pivot helper the
@@ -74,7 +75,17 @@ func applyOSConfinement(cmd *exec.Cmd, cfg SupervisorConfig) (cleanup func(), jo
 	}
 
 	join = func(pid int) error {
-		if err := os.WriteFile(filepath.Join(dir, "cgroup.procs"), []byte(strconv.Itoa(pid)), 0o644); err != nil {
+		// Freeze the child across the join so it cannot fork outside
+		// the cgroup in the spawn->join window (CR R5). Residual risk:
+		// a fork landing between clone and SIGSTOP delivery remains
+		// theoretically possible; true pre-spawn placement needs a
+		// clone-helper (runc-style) and is a hardening follow-up.
+		stopped := syscall.Kill(pid, syscall.SIGSTOP) == nil
+		err := os.WriteFile(filepath.Join(dir, "cgroup.procs"), []byte(strconv.Itoa(pid)), 0o644)
+		if stopped {
+			_ = syscall.Kill(pid, syscall.SIGCONT)
+		}
+		if err != nil {
 			return fmt.Errorf("%w: join cgroup %s (%v)", ErrSidecarOSConfinementUnavailable, dir, err)
 		}
 		return nil

@@ -237,3 +237,110 @@ func TestCgroupSlug(t *testing.T) {
 		t.Fatalf("slug must neutralize traversal, got %q", got)
 	}
 }
+
+func TestSupervisorConcurrentStartSingleSpawn(t *testing.T) {
+	ctx := context.Background()
+	launcher := &fakeLauncher{}
+	sup, err := NewSupervisor(SupervisorConfig{
+		InstallationID: "inst-conc",
+		launchProcess:  launcher.launch,
+	})
+	if err != nil {
+		t.Fatalf("NewSupervisor: %v", err)
+	}
+	const callers = 10
+	start := make(chan struct{})
+	errs := make(chan error, callers)
+	for i := 0; i < callers; i++ {
+		go func() {
+			<-start
+			errs <- sup.Start(ctx)
+		}()
+	}
+	close(start)
+	for i := 0; i < callers; i++ {
+		if err := <-errs; err != nil {
+			t.Fatalf("concurrent Start failed: %v", err)
+		}
+	}
+	if got := launcher.count(); got != 1 {
+		t.Fatalf("concurrent Start spawned %d processes, want exactly 1", got)
+	}
+	if sup.State() != SupervisorRunning {
+		t.Fatalf("expected RUNNING, got %s", sup.State())
+	}
+	if err := sup.Stop(ctx); err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
+}
+
+func TestSupervisorRestartAfterStop(t *testing.T) {
+	ctx := context.Background()
+	launcher := &fakeLauncher{}
+	sup, err := NewSupervisor(SupervisorConfig{
+		InstallationID: "inst-re",
+		launchProcess:  launcher.launch,
+	})
+	if err != nil {
+		t.Fatalf("NewSupervisor: %v", err)
+	}
+	if err := sup.Start(ctx); err != nil {
+		t.Fatalf("first Start: %v", err)
+	}
+	if err := sup.Stop(ctx); err != nil {
+		t.Fatalf("first Stop: %v", err)
+	}
+	if err := sup.Start(ctx); err != nil {
+		t.Fatalf("second Start after Stop: %v", err)
+	}
+	if launcher.count() != 2 {
+		t.Fatalf("restart after Stop spawned %d processes, want 2", launcher.count())
+	}
+	if sup.State() != SupervisorRunning {
+		t.Fatalf("expected RUNNING after restart, got %s", sup.State())
+	}
+	if err := sup.Stop(ctx); err != nil {
+		t.Fatalf("second Stop: %v", err)
+	}
+	if sup.State() != SupervisorStopped {
+		t.Fatalf("expected STOPPED, got %s", sup.State())
+	}
+}
+
+func TestSupervisorEnvDefaultNoInherit(t *testing.T) {
+	t.Setenv("TP0085_HOST_SECRET", "hunter2")
+	def := SupervisorConfig{Env: []string{"APP_MODE=test"}}
+	env := def.envList()
+	for _, kv := range env {
+		if kv == "TP0085_HOST_SECRET=hunter2" {
+			t.Fatal("default env must NOT inherit host environment secrets")
+		}
+	}
+	found := false
+	for _, kv := range env {
+		if kv == "APP_MODE=test" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("cfg.Env entries must be present by default, got %v", env)
+	}
+	empty := SupervisorConfig{}.envList()
+	if empty == nil {
+		t.Fatal("default env with no cfg.Env must be non-nil empty (exec.Cmd nil inherits)")
+	}
+	optIn := SupervisorConfig{Env: []string{"APP_MODE=test"}, InheritHostEnv: true}
+	envOpt := optIn.envList()
+	secretFound, appFound := false, false
+	for _, kv := range envOpt {
+		if kv == "TP0085_HOST_SECRET=hunter2" {
+			secretFound = true
+		}
+		if kv == "APP_MODE=test" {
+			appFound = true
+		}
+	}
+	if !secretFound || !appFound {
+		t.Fatalf("opt-in inherit must include host env + cfg overrides, got secret=%v app=%v (%v)", secretFound, appFound, envOpt)
+	}
+}

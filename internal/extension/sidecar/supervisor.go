@@ -82,6 +82,11 @@ type SupervisorConfig struct {
 	Command string
 	Args    []string
 	Env     []string
+	// InheritHostEnv, when true, layers cfg.Env over the host process
+	// environment. Default false: the child receives exactly cfg.Env
+	// (non-nil empty when unset) so gateway host secrets never leak
+	// into a Tier-3 sidecar by default (CR R4).
+	InheritHostEnv bool
 	// WorkingDir defaults to the supervisor process directory.
 	WorkingDir string
 	// EndpointURL selects external-endpoint mode (no spawn): the
@@ -119,19 +124,21 @@ func (p *execProcess) Kill() error { return p.cmd.Process.Kill() }
 
 // Supervisor owns one sidecar child lifecycle end to end.
 type Supervisor struct {
-	cfg         SupervisorConfig
-	mu          sync.Mutex
-	state       string
-	proc        supervisedProcess
-	cleanup     func()
-	startedAt   time.Time
-	restarts    int
-	consecutive int
-	maxRestarts int
-	readyWindow time.Duration
-	stopCh      chan struct{}
-	stopping    bool
-	doneCh      chan struct{}
+	cfg            SupervisorConfig
+	startMu        sync.Mutex
+	monitorRunning bool
+	mu             sync.Mutex
+	state          string
+	proc           supervisedProcess
+	cleanup        func()
+	startedAt      time.Time
+	restarts       int
+	consecutive    int
+	maxRestarts    int
+	readyWindow    time.Duration
+	stopCh         chan struct{}
+	stopping       bool
+	doneCh         chan struct{}
 }
 
 // NewSupervisor validates cfg and applies defaults. It does not spawn.
@@ -180,6 +187,18 @@ func (s *Supervisor) preflight() error {
 		return s.cfg.preflightCheck()
 	}
 	return s.cfg.Preflight()
+}
+
+// envList builds the child environment. exec.Cmd treats a nil Env as
+// "inherit", so the default (no-inherit) path always returns non-nil.
+func (cfg SupervisorConfig) envList() []string {
+	if cfg.InheritHostEnv {
+		return append(os.Environ(), cfg.Env...)
+	}
+	if cfg.Env == nil {
+		return []string{}
+	}
+	return append([]string(nil), cfg.Env...)
 }
 
 // Endpoint returns the effective client endpoint (external URL wins,
@@ -243,11 +262,27 @@ func (s *Supervisor) Start(ctx context.Context) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	// Serialize lifecycle transitions: concurrent Start calls observe
+	// exactly one spawn (CR R2). Launch runs under startMu (spawns are
+	// infrequent); state readers use mu only.
+	s.startMu.Lock()
+	defer s.startMu.Unlock()
+
 	s.mu.Lock()
 	if s.state == SupervisorRunning || s.state == SupervisorExternal {
 		s.mu.Unlock()
 		return nil
 	}
+	// Fresh lifecycle (initial start, after Stop, or after FAILED):
+	// reinitialize channels and counters so the monitor's doneCh
+	// close can never fire twice across lifecycles.
+	s.stopCh = make(chan struct{})
+	s.doneCh = make(chan struct{})
+	s.stopping = false
+	s.restarts = 0
+	s.consecutive = 0
+	stopCh := s.stopCh
+	doneCh := s.doneCh
 	s.mu.Unlock()
 
 	if s.cfg.EndpointURL != "" {
@@ -268,8 +303,9 @@ func (s *Supervisor) Start(ctx context.Context) error {
 	s.cleanup = cleanup
 	s.startedAt = time.Now()
 	s.state = SupervisorRunning
+	s.monitorRunning = true
 	s.mu.Unlock()
-	go s.monitor(proc)
+	go s.monitor(proc, stopCh, doneCh)
 	return nil
 }
 
@@ -282,7 +318,7 @@ func (s *Supervisor) launch() (supervisedProcess, func(), error) {
 		return proc, nil, err
 	}
 	cmd := exec.Command(s.cfg.Command, s.cfg.Args...)
-	cmd.Env = append(os.Environ(), s.cfg.Env...)
+	cmd.Env = s.cfg.envList()
 	if s.cfg.WorkingDir != "" {
 		cmd.Dir = s.cfg.WorkingDir
 	}
@@ -314,7 +350,7 @@ func (s *Supervisor) launch() (supervisedProcess, func(), error) {
 	return &execProcess{cmd: cmd}, cleanup, nil
 }
 
-func (s *Supervisor) monitor(first supervisedProcess) {
+func (s *Supervisor) monitor(first supervisedProcess, stopCh <-chan struct{}, doneCh chan struct{}) {
 	proc := first
 	for {
 		_ = proc.Wait()
@@ -325,8 +361,7 @@ func (s *Supervisor) monitor(first supervisedProcess) {
 			s.state = SupervisorStopped
 			s.proc = nil
 			s.mu.Unlock()
-			s.finishCleanup()
-			close(s.doneCh)
+			s.finishMonitor(doneCh)
 			return
 		}
 		if lived >= s.readyWindow {
@@ -343,20 +378,18 @@ func (s *Supervisor) monitor(first supervisedProcess) {
 			s.state = SupervisorFailed
 			s.proc = nil
 			s.mu.Unlock()
-			s.finishCleanup()
-			close(s.doneCh)
+			s.finishMonitor(doneCh)
 			return
 		}
 
 		backoff := BackoffFor(s.ConsecutiveFailures())
 		select {
-		case <-s.stopCh:
+		case <-stopCh:
 			s.mu.Lock()
 			s.state = SupervisorStopped
 			s.proc = nil
 			s.mu.Unlock()
-			s.finishCleanup()
-			close(s.doneCh)
+			s.finishMonitor(doneCh)
 			return
 		case <-time.After(backoff):
 		}
@@ -374,17 +407,15 @@ func (s *Supervisor) monitor(first supervisedProcess) {
 				s.mu.Lock()
 				s.state = SupervisorFailed
 				s.mu.Unlock()
-				s.finishCleanup()
-				close(s.doneCh)
+				s.finishMonitor(doneCh)
 				return
 			}
 			select {
-			case <-s.stopCh:
+			case <-stopCh:
 				s.mu.Lock()
 				s.state = SupervisorStopped
 				s.mu.Unlock()
-				s.finishCleanup()
-				close(s.doneCh)
+				s.finishMonitor(doneCh)
 				return
 			case <-time.After(BackoffFor(s.ConsecutiveFailures())):
 			}
@@ -393,8 +424,7 @@ func (s *Supervisor) monitor(first supervisedProcess) {
 				s.mu.Lock()
 				s.state = SupervisorFailed
 				s.mu.Unlock()
-				s.finishCleanup()
-				close(s.doneCh)
+				s.finishMonitor(doneCh)
 				return
 			}
 		}
@@ -403,9 +433,24 @@ func (s *Supervisor) monitor(first supervisedProcess) {
 		s.cleanup = cleanup
 		s.startedAt = time.Now()
 		s.state = SupervisorRunning
+		stopping := s.stopping
 		s.mu.Unlock()
+		if stopping {
+			// Stop raced the respawn: kill the fresh child; the loop
+			// head observes stopping and exits cleanly.
+			_ = next.Kill()
+		}
 		proc = next
 	}
+}
+
+// finishMonitor runs exactly once per monitor goroutine exit.
+func (s *Supervisor) finishMonitor(doneCh chan struct{}) {
+	s.mu.Lock()
+	s.monitorRunning = false
+	s.mu.Unlock()
+	s.finishCleanup()
+	close(doneCh)
 }
 
 func (s *Supervisor) finishCleanup() {
@@ -419,36 +464,36 @@ func (s *Supervisor) finishCleanup() {
 }
 
 // Stop terminates the child (if any) and waits for the monitor to
-// observe the shutdown. Idempotent.
+// observe the shutdown. Idempotent; safe before Start and after
+// FAILED. Serialized with Start via startMu (CR R2).
 func (s *Supervisor) Stop(ctx context.Context) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	s.mu.Lock()
-	if s.stopping {
-		done := s.doneCh
-		s.mu.Unlock()
-		select {
-		case <-done:
-			return nil
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-	}
-	alreadyExternal := s.state == SupervisorExternal
-	s.stopping = true
-	close(s.stopCh)
-	proc := s.proc
-	done := s.doneCh
-	s.mu.Unlock()
+	s.startMu.Lock()
+	defer s.startMu.Unlock()
 
-	if alreadyExternal {
-		s.mu.Lock()
+	s.mu.Lock()
+	if s.state == SupervisorExternal {
 		s.state = SupervisorStopped
+		s.stopping = true
 		s.mu.Unlock()
 		s.finishCleanup()
 		return nil
 	}
+	if !s.monitorRunning {
+		s.state = SupervisorStopped
+		s.mu.Unlock()
+		return nil
+	}
+	if !s.stopping {
+		s.stopping = true
+		close(s.stopCh)
+	}
+	proc := s.proc
+	done := s.doneCh
+	s.mu.Unlock()
+
 	if proc != nil {
 		_ = proc.Kill()
 	}
