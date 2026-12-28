@@ -2,8 +2,9 @@
 //! `wasm32-wasip1` guests: `(ptr, len) -> i64` packed slices plus the
 //! optional `tanpopo_alloc(len) -> ptr` bump allocator the wazero host
 //! calls to place inputs. Register the author handler once from `init()`
-//! (or lazily before the first call); unregistered/unsupported operations
-//! fail closed with a `null` JSON payload.
+//! (or lazily before the first call); handler errors trap (panic) so
+//! the host records an ExecutionFault instead of a silent zero result
+//! (CR R2).
 
 use std::cell::{Cell, RefCell};
 
@@ -80,16 +81,16 @@ fn with_handler<R>(f: impl FnOnce(&dyn GuestHandler) -> R) -> Option<R> {
 fn slice_call(op: &str, ptr: i32, len: i32) -> i64 {
     let payload = read_input(ptr, len);
     let out = with_handler(|h| dispatch(h, op, &payload))
-        .and_then(|r| r.ok())
-        .unwrap_or_else(|| "null".to_string());
+        .expect("tanpopo-sdk: no GuestHandler registered")
+        .unwrap_or_else(|e| panic!("tanpopo-sdk: handler error for {op}: {e}"));
     copy_out(out.as_bytes())
 }
 
 fn slice_call_transform(ptr: i32, len: i32) -> i64 {
     let payload = read_input(ptr, len);
     let out = with_handler(|h| handle_envelope(h, "transform_request", &payload))
-        .and_then(|r| r.ok())
-        .unwrap_or_else(|| "null".to_string());
+        .expect("tanpopo-sdk: no GuestHandler registered")
+        .unwrap_or_else(|e| panic!("tanpopo-sdk: handler error: {e}"));
     copy_out(out.as_bytes())
 }
 

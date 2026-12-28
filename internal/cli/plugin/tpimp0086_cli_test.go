@@ -11,6 +11,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/spf13/cobra"
+
+	plugin "github.com/nguywnben/tanpopo/internal/cli/plugin"
 	"github.com/nguywnben/tanpopo/internal/extension/testharness"
 	"github.com/nguywnben/tanpopo/internal/extension/tpkg"
 )
@@ -18,7 +21,7 @@ import (
 func TestPluginInitLangCategoryProfileAndDev(t *testing.T) {
 	workDir := filepath.Join(t.TempDir(), "rust-tool-cli")
 	out, stderr, code := runPluginCLI(t, "--output", "json", "init", "rust-tool-cli",
-		"--tier", "wasm", "--dir", workDir, "--lang", "rust", "--category", "TOOL_CONNECTOR")
+		"--tier", "wasm", "--dir", workDir, "--sdk-lang", "rust", "--category", "TOOL_CONNECTOR")
 	if code != 0 {
 		t.Fatalf("init --lang rust failed: code=%d stderr=%s out=%s", code, stderr, out)
 	}
@@ -59,7 +62,7 @@ func TestPluginInitLangCategoryProfileAndDev(t *testing.T) {
 func TestPluginPackStampsSDKProfileIntoEnvelope(t *testing.T) {
 	workDir := filepath.Join(t.TempDir(), "rust-tool-pack")
 	if _, stderr, code := runPluginCLI(t, "init", "rust-tool-pack",
-		"--tier", "wasm", "--dir", workDir, "--lang", "rust", "--category", "TOOL_CONNECTOR"); code != 0 {
+		"--tier", "wasm", "--dir", workDir, "--sdk-lang", "rust", "--category", "TOOL_CONNECTOR"); code != 0 {
 		t.Fatalf("init failed: code=%d stderr=%s", code, stderr)
 	}
 	tpkgPath := filepath.Join(t.TempDir(), "bundle.tpkg")
@@ -95,5 +98,31 @@ func TestPluginTestFuzzDurationCapped(t *testing.T) {
 	_, _, code := runPluginCLI(t, "test", workDir, "--fuzz", "999h")
 	if code != testharness.ExitValidation {
 		t.Fatalf("expected validation exit for over-cap --fuzz, got %d", code)
+	}
+}
+
+// CR C1 regression: the real binary mounts plugin under a root carrying
+// the persistent --lang locale flag (cmd/tanpopo/main.go). The SDK
+// language flag must not collide with it.
+func TestPluginInitSdkLangUnderLocaleRoot(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	var outFmt, locale string
+	root := &cobra.Command{Use: "tanpopo", SilenceUsage: true, SilenceErrors: true}
+	root.PersistentFlags().StringVar(&outFmt, "output", "table", "")
+	root.PersistentFlags().StringVar(&locale, "lang", "auto", "locale")
+	root.SetOut(&stdout)
+	root.SetErr(&stderr)
+	root.AddCommand(plugin.NewCommand(plugin.Options{
+		OutputFormat: &outFmt,
+		Stdout:       &stdout,
+		Stderr:       &stderr,
+	}))
+	workDir := filepath.Join(t.TempDir(), "sdk-lang-root")
+	root.SetArgs([]string{"plugin", "init", "sdk-lang-root", "--tier", "wasm", "--dir", workDir, "--sdk-lang", "rust", "--category", "TOOL_CONNECTOR"})
+	if err := root.Execute(); err != nil {
+		t.Fatalf("init --sdk-lang under locale root failed: %v stderr=%s", err, stderr.String())
+	}
+	if _, err := os.Stat(filepath.Join(workDir, "src", "lib.rs")); err != nil {
+		t.Fatalf("expected rust starter: %v", err)
 	}
 }

@@ -57,6 +57,15 @@ func ScaffoldExtension(opts ScaffoldOptions) (*ScaffoldResult, error) {
 		return nil, err
 	}
 
+	// CR R1: validate polyglot combos (language set, category lookup,
+	// category-requires-language, tier matrix, TS snapshot fence)
+	// BEFORE creating anything so rejected scaffolds leave no residue.
+	langNorm := strings.ToLower(strings.TrimSpace(opts.Lang))
+	categoryNorm := strings.ToUpper(strings.TrimSpace(opts.Category))
+	if err := validatePolyglotCombo(langNorm, categoryNorm, canonicalTier); err != nil {
+		return nil, err
+	}
+
 	outDir := strings.TrimSpace(opts.Dir)
 	if outDir == "" {
 		outDir = name
@@ -146,6 +155,47 @@ func ScaffoldExtension(opts ScaffoldOptions) (*ScaffoldResult, error) {
 		Files:       createdFiles,
 		Status:      "CREATED",
 	}, nil
+}
+
+// validatePolyglotCombo enforces scaffold-time combo rules (CR R1)
+// before any filesystem writes: known language, known category +
+// tier-matrix legality, category requires a language, and the TS
+// JS-snapshot hot-hook fence for ROUTING_STRATEGY starters.
+func validatePolyglotCombo(lang, category, canonicalTier string) error {
+	if lang == "" && category == "" {
+		return nil
+	}
+	if lang == "" {
+		return validationErr(fmt.Sprintf("category %q requires --sdk-lang go|rust|ts|ts-aot|yaml|sidecar-go", category), nil)
+	}
+	switch lang {
+	case SDKLanguageGo, SDKLanguageRust, SDKLanguageTS, SDKLanguageTSAOT, SDKLanguageYAML, SDKLanguageSidecar:
+	default:
+		return validationErr(fmt.Sprintf("unsupported lang %q: expected go|rust|ts|ts-aot|yaml|sidecar-go", lang), nil)
+	}
+	if category == "" {
+		return nil
+	}
+	reg, ok := port.LookupCategory(port.ExtensionCategory(category))
+	if !ok {
+		return validationErr(fmt.Sprintf("unknown extension category %q: expected one of the 12 canonical categories", category), nil)
+	}
+	var tier port.ExecutionTier
+	switch canonicalTier {
+	case "declarative":
+		tier = port.Tier1Declarative
+	case "sandboxed_wasm":
+		tier = port.Tier2Wasm
+	default:
+		return validationErr(fmt.Sprintf("unsupported scaffold tier %q", canonicalTier), nil)
+	}
+	if !reg.AllowsTier(tier) {
+		return validationErr(fmt.Sprintf("category %s is not permitted on %s (scaffold tier %q)", category, tier, canonicalTier), nil)
+	}
+	if lang == SDKLanguageTS && category == string(port.CategoryRoutingStrategy) {
+		return validationErr("Tier-TS-JSSnapshot must not bind ROUTING_STRATEGY/ScoreCandidates; use --sdk-lang ts-aot for routing starters", nil)
+	}
+	return nil
 }
 
 // writePolyglotStarter stamps tanpopo.sdk.json plus a minimal source stub

@@ -145,7 +145,13 @@ func FuzzExtensionWithRuntime(ctx context.Context, opts FuzzOptions, vm *install
 	maxIter := opts.MaxIterations
 	deadline := time.Time{}
 	if opts.Duration > 0 {
-		deadline = time.Now().Add(opts.Duration)
+		// Honor the caller-provided start (CR optional): the window
+		// is [start, start+Duration], not recomputed from Now.
+		base := start
+		if base.IsZero() {
+			base = time.Now()
+		}
+		deadline = base.Add(opts.Duration)
 	}
 	if maxIter <= 0 && deadline.IsZero() {
 		maxIter = 64

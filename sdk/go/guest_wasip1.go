@@ -19,15 +19,19 @@ var GuestHandler any
 // Bump arenas backing tanpopo_alloc and slice outputs. The host writes
 // inputs through tanpopo_alloc pointers and reads outputs from the
 // packed (ptr,len) result, both inside this module's linear memory.
+// Arenas start with reserved capacity so growth (which would move the
+// backing store under host-held pointers) is rare; see CR R2 optional.
 var (
-	inArena  []byte
+	inArena  = make([]byte, 0, 4<<20)
 	inOffset int
-	outArena []byte
+	outArena = make([]byte, 0, 4<<20)
 )
 
 func growArena(arena []byte, need int) []byte {
-	if len(arena) >= need {
-		return arena
+	if cap(arena) >= need {
+		// Extend within reserved capacity: backing store (and thus
+		// every host-held pointer into it) stays put.
+		return arena[:need]
 	}
 	grown := make([]byte, need)
 	copy(grown, arena)
@@ -51,9 +55,15 @@ func sliceExport(op string, ptr, length int32) int64 {
 	if length > 0 {
 		input = unsafe.Slice((*byte)(unsafe.Pointer(uintptr(ptr))), int(length))
 	}
+	// CR R2: trap on handler error instead of emitting "null" (which
+	// the host unmarshals as a silent zero-value output). A panicking
+	// guest surfaces as a host ExecutionFault for quarantine triage.
+	if GuestHandler == nil {
+		panic("tanpopo-sdk: no GuestHandler registered")
+	}
 	out, err := Handle(context.Background(), GuestHandler, op, input)
-	if err != nil || GuestHandler == nil {
-		out = []byte("null")
+	if err != nil {
+		panic(err.Error())
 	}
 	outArena = growArena(outArena, len(out))
 	copy(outArena, out)

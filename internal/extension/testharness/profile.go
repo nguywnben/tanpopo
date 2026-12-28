@@ -167,7 +167,7 @@ func ProfileExtension(ctx context.Context, opts ProfileOptions) (*ProfileReport,
 		})
 	}
 
-	return &ProfileReport{
+	report := &ProfileReport{
 		ExtensionID:                     valReport.ExtensionID,
 		ExecutionTier:                   valReport.ExecutionTier,
 		Status:                          status,
@@ -176,5 +176,11 @@ func ProfileExtension(ctx context.Context, opts ProfileOptions) (*ProfileReport,
 		MemoryHighWaterBytesEstimate:    hwm,
 		MemoryCeilingBytes:              int64(ceilingPages) * 64 * 1024,
 		MemoryHighWaterEstimateExplicit: explicit,
-	}, nil
+	}
+	// CR R3: a fully-failing guest must not profile with exit 0 —
+	// mirror the fuzz path (report rendered, then contract error).
+	if status == "FAILED" {
+		return report, contractErr("profile run failed: every sample for at least one operation errored", nil)
+	}
+	return report, nil
 }

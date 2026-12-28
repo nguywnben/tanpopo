@@ -12,6 +12,6 @@
     "test": "node --experimental-strip-types --test test/sdk.test.ts"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=22.18.0"
   }
 }

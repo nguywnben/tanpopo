@@ -125,7 +125,10 @@ func newInitCmd(opts Options) *cobra.Command {
 	cmd.Flags().StringVar(&namespace, "namespace", "example", i18n.T(loc, "cli.plugin.init.flag.namespace"))
 	cmd.Flags().StringVarP(&dir, "dir", "o", "", i18n.T(loc, "cli.plugin.init.flag.dir"))
 	cmd.Flags().BoolVar(&force, "force", false, i18n.T(loc, "cli.plugin.init.flag.force"))
-	cmd.Flags().StringVar(&lang, "lang", "", "Authoring SDK language: go|rust|ts|ts-aot|yaml|sidecar-go (TP-IMP-0086)")
+	// CR C1: the flag is --sdk-lang, not the spec's --lang — the root
+	// persistent --lang locale flag (cmd/tanpopo) owns that name on the
+	// real binary (DEV-0086-E, recorded at acceptance).
+	cmd.Flags().StringVar(&lang, "sdk-lang", "", "Authoring SDK language: go|rust|ts|ts-aot|yaml|sidecar-go (TP-IMP-0086)")
 	cmd.Flags().StringVar(&category, "category", "", "12-category contract, e.g. PROVIDER_ADAPTER, TOOL_CONNECTOR (TP-IMP-0086)")
 	return cmd
 }

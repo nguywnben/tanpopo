@@ -308,3 +308,47 @@ func TestLintOversizeLocaleInvalid(t *testing.T) {
 		t.Fatalf("expected en invalid for oversize catalog, got %+v", report)
 	}
 }
+
+func TestProfileExtensionFailsWhenAllCassettesFail(t *testing.T) {
+	dir := scaffoldTier2(t, "prof-fail")
+	cassette := filepath.Join(dir, "cassettes", "chat_sync.yaml")
+	raw, err := os.ReadFile(cassette)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mutated := strings.Replace(string(raw), `content: "Pong"`, `content: "WrongPong"`, 1)
+	if mutated == string(raw) {
+		t.Fatal("cassette tamper no-op")
+	}
+	if err := os.WriteFile(cassette, []byte(mutated), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	report, perr := testharness.ProfileExtension(context.Background(), testharness.ProfileOptions{Dir: dir, Iterations: 1})
+	if perr == nil {
+		t.Fatalf("expected error when every cassette fails, got report %+v", report)
+	}
+	if report == nil || report.Status != "FAILED" {
+		t.Fatalf("expected FAILED report, got %+v", report)
+	}
+}
+
+func TestScaffoldRejectsBadCombosBeforeWriting(t *testing.T) {
+	cases := []struct {
+		name string
+		opts testharness.ScaffoldOptions
+	}{
+		{name: "ts-routing", opts: testharness.ScaffoldOptions{Name: "ts-routing", Tier: "2", Lang: "ts", Category: "ROUTING_STRATEGY"}},
+		{name: "go-solutionpack", opts: testharness.ScaffoldOptions{Name: "go-solpack", Tier: "2", Lang: "go", Category: "SOLUTION_PACK"}},
+		{name: "category-alone", opts: testharness.ScaffoldOptions{Name: "cat-alone", Tier: "2", Category: "TOOL_CONNECTOR"}},
+	}
+	for _, tc := range cases {
+		dir := filepath.Join(t.TempDir(), tc.name)
+		tc.opts.Dir = dir
+		if _, err := testharness.ScaffoldExtension(tc.opts); err == nil {
+			t.Fatalf("%s: expected scaffold rejection", tc.name)
+		}
+		if _, serr := os.Stat(dir); !os.IsNotExist(serr) {
+			t.Fatalf("%s: rejected scaffold must not create output dir (stat err=%v)", tc.name, serr)
+		}
+	}
+}

@@ -172,7 +172,10 @@ func runDevWatch(cmd *cobra.Command, opts Options, ctx context.Context, target s
 		fp := dirFingerprint(target)
 		if fp != last {
 			last = fp
-			_ = runDevOnce(cmd, opts, ctx, target)
+			if werr := runDevOnce(cmd, opts, ctx, target); werr != nil {
+				// CR optional: never swallow watch failures silently.
+				_, _ = fmt.Fprintf(outWriter(cmd, opts), "DEV_INVALID\t%s\n", testharness.SanitizeTerminalText(werr.Error()))
+			}
 		}
 		select {
 		case <-ctx.Done():
