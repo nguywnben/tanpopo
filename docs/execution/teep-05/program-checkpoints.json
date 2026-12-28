@@ -1088,6 +1088,36 @@
       "verdict_sha256": "bf14de65dc19038e2b9f4c952774b7c8955f49bf1851814926b707c0aba3c5e4",
       "read_only_attestation": true,
       "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-PAND176-AMEND-CR",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "verdict": "APPROVE",
+      "reviewed_sha": "55e6dc5570a6b9d6edc68782f3128e75745f9aac",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-176",
+      "multica_comment_id": "01a2b9e5-a2c0-7197-90c4-605ff4370dae",
+      "verdict_sha256": "94e2a2e0b069a001dca5800c0105d1e28feec2be23d49824395496aa5688149c",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-PAND176-AMEND-SA",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "verdict": "APPROVE",
+      "reviewed_sha": "55e6dc5570a6b9d6edc68782f3128e75745f9aac",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-176",
+      "multica_comment_id": "01a2b9de-fe99-74c8-892c-48a6c8dcc1da",
+      "verdict_sha256": "66b48446729a72c6d59b855fe48b71fb6d67a199f7906eceb618a1316bdfcb2a",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
     }
   ],
   "program_findings": [
@@ -1412,6 +1442,13 @@
       "code_reviewer_review_id": "REV-PAND175-AMEND-CR",
       "security_auditor_review_id": "REV-PAND175-AMEND-SA",
       "reason": "DEC-106 test-robustness slice (PAND-175): TP0016 CT-08 capability-preflight determinism. 3d250d5e replaces the 50ms wall-clock elapsed bound in assertCapRejected (TestTP0016_NEG1_StrictCapabilityEnforcementCT08, internal/ingress/http/tp0016_test.go only) with a deterministic structural proof — fake-upstream request-count delta before/after each rejected call — removing the ubuntu Stage 1 flake from PR #95 run 52138100237 (98.03ms vs the 50ms bound under -race over a full httptest round trip; stale <2ms failure text removed). Every 400/capability_not_supported assertion and the final cumulative zero-upstream check unchanged; no production code, no harness change, no threshold raise. Step D sole discriminating finding UNATTRIBUTED-COMMIT 3d250d5e resolved by this record (base control: develop @ d857a44d push run 52115083245 success; PR #99 = base + this commit). Dual-approved by Code Reviewer APPROVE 01a2b8e7-f566-7a0a-99c6-86881021c314 and Security Auditor APPROVE 01a2b8e8-5ad0-7b9e-8807-fd706ed4ef46 bound to 3d250d5e, with QA & Debugger APPROVE 01a2b8e8-a081-700f-8dd1-192ba255d381 bound to 3d250d5e. Implementation-head PR #99 CI at record time: Stage 0, Stage 1 windows and release dry run PASS; Stage 2 FAIL solely on Step D UNATTRIBUTED-COMMIT for this commit (all Go batches passed); Stage 1 ubuntu/macOS superseded by the final-head rerun when this record pushes (concurrency cancel-in-progress). Terminal required CI on the final recorded head is the merge gate and Stage 1 ubuntu on that run is the proof for the original flake site."
+    },
+    {
+      "amendment_id": "TP0021-LEASE-RENEWAL-DETERMINISTIC-PAND176",
+      "commit_sha": "55e6dc5570a6b9d6edc68782f3128e75745f9aac",
+      "code_reviewer_review_id": "REV-PAND176-AMEND-CR",
+      "security_auditor_review_id": "REV-PAND176-AMEND-SA",
+      "reason": "DEC-106 test-robustness slice (PAND-176): TP0021 streaming-lease renewal determinism. 55e6dc55 replaces the real-time 360ms sleep against the 150ms lease TTL in TestTP0021_StreamingLeaseRenewalPreventsPrematureReclaim (internal/ingress/http/budget_test.go only) with a frozen testkit FakeClock drive: channel-synchronized upstream chunks, three 100ms virtual advances (300ms cumulative > 150ms TTL), DB poll proving lease_expires_at_ms extension after each advance, explicit ReapOnce asserting 0 reclaimed. Removes the ubuntu Stage 1 flake from PR #95 successor run 52177466876 (expected SETTLED_EXACT, got EXPIRED_RECLAIMED at budget_test.go:985). Final SETTLED_EXACT / settled=40 / reserved=0 assertions unchanged; expired-lease negative coverage intact in ledger tests; no production code, no TTL/sleep raise, no clock seam (existing Config.NowMs injection). Step D sole discriminating finding UNATTRIBUTED-COMMIT 55e6dc55 resolved by this record (base: develop @ 2e187647, PR #100 = base + this commit). Dual-approved by Code Reviewer APPROVE 01a2b9e5-a2c0-7197-90c4-605ff4370dae and Security Auditor APPROVE 01a2b9de-fe99-74c8-892c-48a6c8dcc1da bound to 55e6dc55, with QA & Debugger APPROVE 01a2b9e3-be25-7892-9f28-3454696eb861 bound to 55e6dc55. Implementation-head PR #100 CI at record time: Stage 0, Stage 1 windows and release dry run PASS; Stage 2 FAIL solely on Step D UNATTRIBUTED-COMMIT for this commit (all Go test steps passed); Stage 1 ubuntu/macOS superseded by the final-head rerun when this record pushes (concurrency cancel-in-progress). Terminal required CI on the final recorded head is the merge gate and Stage 1 ubuntu on that run is the proof for the original flake site."
     }
   ]
 }

@@ -895,15 +895,22 @@ func TestTP0021_StreamingLeaseRenewalPreventsPrematureReclaim(t *testing.T) {
 	t.Cleanup(func() {
 		goleak.VerifyNone(t)
 	})
-	// Build harness with LeaseTTLMs = 150ms using wall clock so renewal ticker (~50ms) and reaper (25ms) exercise real renewal under load.
+	// Deterministic lease drive (PAND-176): the ledger clock is fake and frozen
+	// between explicit test steps, so the 150ms TTL cannot expire in real time.
+	// Each virtual-time advance is followed by a poll proving the renewal ticker
+	// extended lease_expires_at_ms, then an explicit ReapOnce must reclaim
+	// nothing. Virtual stream duration (300ms) exceeds the TTL, mirroring the
+	// old 360ms-stream/150ms-TTL scenario with no wall-clock race.
 	bh := setupBudgetIngressHarness(t, `{"input_per_1m_nano_usd":1000000000,"output_per_1m_nano_usd":1000000000}`, 50_000, 100)
-	wallNow := func() int64 { return time.Now().UTC().UnixMilli() }
+	clk := clock.NewFakeClock(time.UnixMilli(1760000200000))
+	nowFn := func() int64 { return clk.Now().UnixMilli() }
+	const leaseTTLMs int64 = 150
 
 	shortLedger, err := ledger.NewService(ledger.Config{
 		DB:         bh.h.store.RawDB(),
 		Audit:      bh.h.audit,
-		NowMs:      wallNow,
-		LeaseTTLMs: 150,
+		NowMs:      nowFn,
+		LeaseTTLMs: leaseTTLMs,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -915,7 +922,7 @@ func TestTP0021_StreamingLeaseRenewalPreventsPrematureReclaim(t *testing.T) {
 		ScopeID:         bh.h.project.ID,
 		PeriodKind:      ledger.PeriodTotalLifetime,
 		PeriodStartMs:   0,
-		PeriodEndMs:     wallNow() + 86_400_000,
+		PeriodEndMs:     nowFn() + 86_400_000,
 		HardLimitMicros: 50_000,
 	}); err != nil {
 		t.Fatal(err)
@@ -926,7 +933,7 @@ func TestTP0021_StreamingLeaseRenewalPreventsPrematureReclaim(t *testing.T) {
 		Broker:                  bh.h.broker,
 		PluginsDir:              bh.h.pluginsD,
 		Audit:                   bh.h.audit,
-		NowMs:                   wallNow,
+		NowMs:                   nowFn,
 		BudgetLedger:            shortLedger,
 		DefaultHoldOutputTokens: 100,
 		SSEHeartbeatInterval:    50 * time.Millisecond,
@@ -938,22 +945,48 @@ func TestTP0021_StreamingLeaseRenewalPreventsPrematureReclaim(t *testing.T) {
 	httpSrv := httptest.NewServer(srv)
 	defer httpSrv.Close()
 
-	reaper, err := ledger.NewOrphanReservationReaper(shortLedger, 25*time.Millisecond, 50)
+	// The reaper is driven manually via ReapOnce at explicit virtual-time
+	// steps; no background sweep goroutine races the renewal ticker.
+	reaper, err := ledger.NewOrphanReservationReaper(shortLedger, time.Hour, 50)
 	if err != nil {
 		t.Fatal(err)
 	}
-	stopReaper := reaper.Start(bh.h.ctx)
-	defer stopReaper()
+
+	chunkReady := make(chan struct{}, 8)
+	releaseChunk := make(chan struct{}, 8)
+	abortStream := make(chan struct{})
+	defer close(abortStream)
 
 	bh.setUpstream(func(w http.ResponseWriter, r *http.Request, _ []byte) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.WriteHeader(http.StatusOK)
 		fl, _ := w.(http.Flusher)
-		_, _ = w.Write([]byte("data: {\"id\":\"c_renew\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"part1\"}}]}\n\n"))
-		if fl != nil {
-			fl.Flush()
+		writeChunk := func(payload string) bool {
+			_, _ = w.Write([]byte(payload))
+			if fl != nil {
+				fl.Flush()
+			}
+			select {
+			case chunkReady <- struct{}{}:
+			default:
+			}
+			select {
+			case <-releaseChunk:
+				return true
+			case <-abortStream:
+				return false
+			}
 		}
-		time.Sleep(360 * time.Millisecond)
+		chunks := []string{
+			"data: {\"id\":\"c_renew\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"part1\"}}]}\n\n",
+			"data: {\"id\":\"c_renew\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"part2\"}}]}\n\n",
+			"data: {\"id\":\"c_renew\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{}}]}\n\n",
+		}
+		for _, c := range chunks {
+			if !writeChunk(c) {
+				return
+			}
+		}
 		_, _ = w.Write([]byte("data: {\"id\":\"c_renew\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":15,\"completion_tokens\":25,\"total_tokens\":40}}\n\n"))
 		_, _ = w.Write([]byte("data: [DONE]\n\n"))
 		if fl != nil {
@@ -967,14 +1000,77 @@ func TestTP0021_StreamingLeaseRenewalPreventsPrematureReclaim(t *testing.T) {
 	}
 	req.Header.Set("Authorization", "Bearer "+bh.h.vkeyRaw)
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := bh.h.client.Do(req)
-	if err != nil {
-		t.Fatal(err)
+
+	type streamOutcome struct {
+		status int
+		body   string
+		err    error
 	}
-	body, _ := io.ReadAll(resp.Body)
-	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), "[DONE]") {
-		t.Fatalf("expected successful long stream, got status=%d body=%s", resp.StatusCode, string(body))
+	outcomeCh := make(chan streamOutcome, 1)
+	go func() {
+		resp, err := bh.h.client.Do(req)
+		if err != nil {
+			outcomeCh <- streamOutcome{err: err}
+			return
+		}
+		body, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		outcomeCh <- streamOutcome{status: resp.StatusCode, body: string(body)}
+	}()
+
+	leaseExpiry := func() (int64, error) {
+		var expires int64
+		err := bh.h.store.RawDB().QueryRowContext(bh.h.ctx, `SELECT lease_expires_at_ms FROM budget_reservations ORDER BY created_at_ms DESC LIMIT 1`).Scan(&expires)
+		return expires, err
+	}
+
+	// Drive three virtual-time steps while the stream is live. Each 100ms
+	// advance stays inside the 150ms TTL measured from the last proven
+	// renewal, while cumulative virtual stream time (300ms) passes the
+	// original expiry (start+150ms) — the premature-reclaim window.
+	for step := 1; step <= 3; step++ {
+		select {
+		case <-chunkReady:
+		case <-time.After(10 * time.Second):
+			t.Fatalf("step %d: upstream chunk not ready within 10s", step)
+		}
+		clk.Advance(100 * time.Millisecond)
+		wantExpiry := nowFn() + leaseTTLMs
+		deadline := time.Now().Add(10 * time.Second)
+		for {
+			expires, qErr := leaseExpiry()
+			if qErr != nil {
+				t.Fatalf("step %d: read lease expiry: %v", step, qErr)
+			}
+			if expires >= wantExpiry {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("step %d: lease not renewed to expiry >= %d within 10s (virtual now %d, got expiry %d)", step, wantExpiry, nowFn(), expires)
+			}
+			time.Sleep(2 * time.Millisecond)
+		}
+		reclaimed, rErr := reaper.ReapOnce(bh.h.ctx)
+		if rErr != nil {
+			t.Fatalf("step %d: ReapOnce: %v", step, rErr)
+		}
+		if reclaimed != 0 {
+			t.Fatalf("step %d: reaper reclaimed %d live reservations after proven renewal (expiry >= %d, virtual now %d)", step, reclaimed, wantExpiry, nowFn())
+		}
+		releaseChunk <- struct{}{}
+	}
+
+	var outcome streamOutcome
+	select {
+	case outcome = <-outcomeCh:
+	case <-time.After(10 * time.Second):
+		t.Fatal("stream did not complete within 10s after final chunk release")
+	}
+	if outcome.err != nil {
+		t.Fatalf("stream request failed: %v", outcome.err)
+	}
+	if outcome.status != http.StatusOK || !strings.Contains(outcome.body, "[DONE]") {
+		t.Fatalf("expected successful long stream, got status=%d body=%s", outcome.status, outcome.body)
 	}
 
 	var resState string
@@ -982,7 +1078,7 @@ func TestTP0021_StreamingLeaseRenewalPreventsPrematureReclaim(t *testing.T) {
 		t.Fatal(err)
 	}
 	if resState != ledger.StateSettledExact {
-		t.Fatalf("expected reservation state SETTLED_EXACT (no premature reclaim across 360ms stream / 150ms TTL), got %s", resState)
+		t.Fatalf("expected reservation state SETTLED_EXACT (no premature reclaim across 300ms virtual stream / 150ms TTL with proven renewals), got %s", resState)
 	}
 	led, err := shortLedger.GetLedger(bh.h.ctx, bh.h.org.ID, "led_proj_budget")
 	if err != nil {
