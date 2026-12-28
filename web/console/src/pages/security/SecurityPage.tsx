@@ -16,7 +16,14 @@ import {
   testGuardrail,
   triggerKillSwitch,
   updateGuardrailConnector,
-  verifyAuditHashChain,
+  createComplianceEvidencePack,
+  exportAuditChain,
+  getComplianceProfile,
+  getErasureCertificate,
+  listAuditPartitionSeals,
+  patchComplianceProfile,
+  verifyAuditChainPartition,
+  verifyComplianceEvidencePack,
   approveLegalHold,
   approveLegalHoldRelease,
   archiveLegalHoldRecord,
@@ -48,8 +55,9 @@ import {
 import type {components} from '../../api/generated';
 import {useI18n} from '../../i18n/I18nProvider';
 import {useRouter} from '../../router/RouterContext';
-import {PermissionBoundary} from '../../ui/patterns';
-import {Switch} from '../../ui/primitives/canonical';
+import {getActiveOrgId} from '../../api/client';
+import {PermissionBoundary, StackedResponsiveTable} from '../../ui/patterns';
+import {MetadataList, SegmentedControl, StatusLabel, Switch} from '../../ui/primitives/canonical';
 import {DataTable} from '../../ui/primitives/DataTable';
 import {ConfirmDialog, Drawer} from '../../ui/primitives/Overlays';
 import {
@@ -73,6 +81,11 @@ type AuditEvent = components['schemas']['AuditEventResource'];
 type KillSwitch = components['schemas']['KillSwitchResource'];
 type Approval = components['schemas']['ApprovalRequestResource'];
 type CapsuleExport = components['schemas']['HpkeDebugCapsuleExportView'];
+type AuditPartitionSeal = components['schemas']['AuditPartitionSealResource'];
+type AuditChainAnchor = components['schemas']['AuditChainAnchor'];
+type ComplianceProfile = components['schemas']['ComplianceProfileResource'];
+type ErasureCertificate = components['schemas']['ErasureCertificateResource'];
+type ComplianceBundleVerify = components['schemas']['ComplianceEvidencePackVerifyResponse'];
 
 const securityRoles: Role[] = ['OPERATOR', 'ORG_OWNER', 'TEAM_ADMIN', 'SECURITY_REVIEWER'];
 const approvalRoles: Role[] = ['OPERATOR', 'ORG_OWNER', 'TEAM_ADMIN', 'SECURITY_REVIEWER'];
@@ -98,6 +111,20 @@ export function SecurityPage({pathname, roles}: {pathname: string; roles: Role[]
   const [actionFilter, setActionFilter] = useState('');
   const [verifyBanner, setVerifyBanner] = useState<{ok: boolean; text: string} | null>(null);
   const [inspectedEvent, setInspectedEvent] = useState<AuditEvent | null>(null);
+  // TP-IMP-0080 (PG-010): ORG/SYSTEM chain switcher + seals, signed
+  // compliance bundles, EU AI Act profile, erasure certificates.
+  const canSwitchChain = roles.includes('OPERATOR') || roles.includes('SECURITY_REVIEWER');
+  const [chainPartition, setChainPartition] = useState<'ORG' | 'SYSTEM'>('ORG');
+  const effectiveChain: 'ORG' | 'SYSTEM' = canSwitchChain ? chainPartition : 'ORG';
+  const [seals, setSeals] = useState<AuditPartitionSeal[]>([]);
+  const [chainAnchor, setChainAnchor] = useState<AuditChainAnchor | null>(null);
+  const [bundleFrameworks, setBundleFrameworks] = useState<Array<'eu-ai-act' | 'iso42001' | 'soc2' | 'hipaa'>>(['eu-ai-act', 'iso42001', 'soc2', 'hipaa']);
+  const [bundleBusy, setBundleBusy] = useState(false);
+  const [lastBundle, setLastBundle] = useState<Blob | null>(null);
+  const [bundleResult, setBundleResult] = useState<ComplianceBundleVerify | null>(null);
+  const [complianceProfile, setComplianceProfile] = useState<ComplianceProfile | null>(null);
+  const [certOrgId, setCertOrgId] = useState('');
+  const [erasureCert, setErasureCert] = useState<ErasureCertificate | null>(null);
 
   const [triggerOpen, setTriggerOpen] = useState(false);
   const [level, setLevel] = useState<TargetLevel>('PROJECT');
@@ -218,7 +245,7 @@ export function SecurityPage({pathname, roles}: {pathname: string; roles: Role[]
     setError('');
     try {
       const [auditPage, switches, pending] = await Promise.all([
-        listAuditEvents(actionFilter),
+        listAuditEvents(actionFilter, undefined, effectiveChain === 'SYSTEM' ? 'SYSTEM' : undefined),
         listKillSwitches(),
         canReviewApprovals ? listPendingApprovals() : Promise.resolve([]),
       ]);
@@ -240,7 +267,28 @@ export function SecurityPage({pathname, roles}: {pathname: string; roles: Role[]
     } finally {
       if (gen === genRef.current) setLoading(false);
     }
-  }, [authorized, activeTab, actionFilter, canReviewApprovals, t]);
+  }, [authorized, activeTab, actionFilter, canReviewApprovals, effectiveChain, t]);
+
+  const loadSealsAndProfile = useCallback(async () => {
+    try {
+      const res = await listAuditPartitionSeals(effectiveChain === 'SYSTEM' ? 'SYSTEM' : undefined);
+      setSeals(res.data ?? []);
+      setChainAnchor(res.anchor ?? null);
+    } catch {
+      setSeals([]);
+      setChainAnchor(null);
+    }
+    const orgId = getActiveOrgId();
+    if (orgId) {
+      try {
+        setComplianceProfile(await getComplianceProfile(orgId));
+      } catch {
+        setComplianceProfile(null);
+      }
+    }
+  }, [effectiveChain]);
+
+  useEffect(() => { void loadSealsAndProfile(); }, [loadSealsAndProfile]);
 
   useEffect(() => { void refresh(); }, [refresh]);
 
@@ -597,7 +645,7 @@ export function SecurityPage({pathname, roles}: {pathname: string; roles: Role[]
     const gen = genRef.current;
     setLoadingMore(true);
     try {
-      const page = await listAuditEvents(actionFilter, nextAuditCursor);
+      const page = await listAuditEvents(actionFilter, nextAuditCursor, effectiveChain === 'SYSTEM' ? 'SYSTEM' : undefined);
       if (gen !== genRef.current) return;
       setEvents(curr => [...curr, ...page.data]);
       setNextAuditCursor(page.nextCursor);
@@ -690,13 +738,94 @@ export function SecurityPage({pathname, roles}: {pathname: string; roles: Role[]
     setBusy(true);
     setError('');
     try {
-      const res = await verifyAuditHashChain();
+      const res = await verifyAuditChainPartition(effectiveChain === 'SYSTEM' ? 'SYSTEM' : undefined);
       setVerifyBanner({
         ok: res.intact,
         text: res.intact
           ? t('security.chainIntact', {count: formatNumber(res.checked_events_count)})
           : t('security.chainBroken', {seq: res.first_broken_seq_no ?? t('common.unknown')}),
       });
+    } catch (cause) {
+      setError(errText(cause, t));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function downloadBlob(blob: Blob, filename: string) {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
+  async function handleExportChain() {
+    setBusy(true);
+    setError('');
+    try {
+      const blob = await exportAuditChain(effectiveChain === 'SYSTEM' ? 'SYSTEM' : undefined);
+      downloadBlob(blob, `audit-${effectiveChain.toLowerCase()}.jsonl`);
+    } catch (cause) {
+      setError(errText(cause, t));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleExportBundle() {
+    setBundleBusy(true);
+    setError('');
+    setBundleResult(null);
+    try {
+      const blob = await createComplianceEvidencePack(bundleFrameworks);
+      setLastBundle(blob);
+      downloadBlob(blob, 'compliance-bundle.zip');
+    } catch (cause) {
+      setError(errText(cause, t));
+    } finally {
+      setBundleBusy(false);
+    }
+  }
+
+  async function handleVerifyBundle() {
+    if (!lastBundle) return;
+    setBundleBusy(true);
+    setError('');
+    try {
+      setBundleResult(await verifyComplianceEvidencePack(lastBundle));
+    } catch (cause) {
+      setError(errText(cause, t));
+    } finally {
+      setBundleBusy(false);
+    }
+  }
+
+  async function handlePatchProfile(profile: string) {
+    const orgId = getActiveOrgId();
+    if (!orgId || !complianceProfile) return;
+    setBundleBusy(true);
+    setError('');
+    try {
+      setComplianceProfile(await patchComplianceProfile(orgId, complianceProfile.version, {
+        compliance_profile: profile as ComplianceProfile['compliance_profile'],
+      }));
+    } catch (cause) {
+      setError(errText(cause, t));
+    } finally {
+      setBundleBusy(false);
+    }
+  }
+
+  async function handleFetchCertificate() {
+    const orgId = certOrgId.trim();
+    if (!orgId) return;
+    setBusy(true);
+    setError('');
+    setErasureCert(null);
+    try {
+      setErasureCert(await getErasureCertificate(orgId));
     } catch (cause) {
       setError(errText(cause, t));
     } finally {
@@ -854,7 +983,21 @@ export function SecurityPage({pathname, roles}: {pathname: string; roles: Role[]
                 onChange={event => setActionFilter(event.target.value)}
               />
             </div>
+            {canSwitchChain ? (
+              <SegmentedControl
+                ariaLabel={t('security.chainSwitchLabel')}
+                value={effectiveChain}
+                onChange={value => setChainPartition(value)}
+                options={[
+                  {value: 'ORG', label: t('security.chainOrg')},
+                  {value: 'SYSTEM', label: t('security.chainSystem')},
+                ]}
+              />
+            ) : null}
             <div className="tp-toolbar-actions">
+              <Button variant="secondary" size="sm" loading={busy} onClick={() => void handleExportChain()}>
+                <span>{t('security.exportChain')}</span>
+              </Button>
               <Button variant="secondary" size="sm" loading={busy} onClick={() => void handleVerifyChain()}>
                 <ShieldCheck size={14} aria-hidden="true" />
                 <span>{t('security.verifyHashChain')}</span>
@@ -911,6 +1054,112 @@ export function SecurityPage({pathname, roles}: {pathname: string; roles: Role[]
                 {loadingMore ? t('security.loadingMore') : t('security.loadOlderAudit')}
               </Button>
             </div>
+          ) : null}
+
+          <SectionHeader title={t('security.sealsTitle')} count={seals.length} />
+          <StackedResponsiveTable
+            ariaLabel={t('security.sealsTitle')}
+            rows={seals}
+            rowKey={row => `${row.partition_name}-${row.chain_key}`}
+            emptyTitle={t('security.sealsEmpty')}
+            columns={[
+              {id: 'partition', header: t('security.sealPartition'), primary: true, width: '24%', render: row => <span className="mono">{row.partition_name}</span>},
+              {id: 'window', header: t('security.sealWindow'), width: '24%', render: row => <span className="tp-muted">{`${formatDateTime(row.window_from_ms)} – ${formatDateTime(row.window_to_ms)}`}</span>},
+              {id: 'terminalSeq', header: t('security.sealTerminalSeq'), width: '14%', render: row => <span className="num">#{formatNumber(row.terminal_seq_no)}</span>},
+              {id: 'terminalHash', header: t('security.sealTerminalHash'), width: '24%', render: row => <span className="mono tp-muted">{row.terminal_entry_hash}</span>},
+              {id: 'sealedAt', header: t('security.sealSealedAt'), width: '14%', render: row => <span className="tp-muted">{formatDateTime(row.sealed_at_ms)}</span>},
+            ]}
+          />
+          {chainAnchor ? (
+            <>
+              <SectionHeader title={t('security.anchorTitle')} />
+              <MetadataList
+                items={[
+                  {term: t('security.anchorTerminalSeq'), description: formatNumber(chainAnchor.terminal_seq_no)},
+                  {term: t('security.anchorTerminalHash'), description: chainAnchor.terminal_entry_hash, monospace: true},
+                  {term: t('security.anchorSource'), description: chainAnchor.source ?? '—'},
+                ]}
+              />
+            </>
+          ) : null}
+
+          <SectionHeader title={t('security.complianceTitle')} />
+          <Banner tone="warn">{t('security.complianceNotice')}</Banner>
+          <div className="tp-toolbar">
+            <span className="tp-muted">{t('security.bundleFrameworks')}</span>
+            {(['eu-ai-act', 'iso42001', 'soc2', 'hipaa'] as const).map(id => (
+              <CheckboxField
+                key={id}
+                id={`fw-${id}`}
+                label={t(id === 'eu-ai-act' ? 'security.fwEuAiAct' : id === 'iso42001' ? 'security.fwIso42001' : id === 'soc2' ? 'security.fwSoc2' : 'security.fwHipaa')}
+                checked={bundleFrameworks.includes(id)}
+                disabled={bundleBusy}
+                onChange={checked => setBundleFrameworks(curr => checked ? [...curr, id] : curr.filter(f => f !== id))}
+              />
+            ))}
+            <Button variant="secondary" size="sm" loading={bundleBusy} disabled={bundleFrameworks.length === 0} onClick={() => void handleExportBundle()}>
+              <span>{t('security.exportBundle')}</span>
+            </Button>
+            <Button variant="secondary" size="sm" loading={bundleBusy} disabled={!lastBundle} onClick={() => void handleVerifyBundle()}>
+              <span>{t('security.verifyBundle')}</span>
+            </Button>
+          </div>
+          {bundleResult ? (
+            <Banner tone={bundleResult.overall_technical_status === 'PASS' ? 'ok' : 'danger'} title={bundleResult.overall_technical_status === 'PASS' ? t('security.bundleStatusPass') : t('security.bundleStatusFail')}>
+              {`${bundleResult.org_id} · ${formatNumber(bundleResult.audit_verified_count)}`}
+            </Banner>
+          ) : null}
+
+          <SectionHeader title={t('security.profileTitle')} />
+          <Banner tone="info">{t('security.profileRoleHint')}</Banner>
+          {complianceProfile ? (
+            <MetadataList
+              items={[
+                {term: t('security.profileCurrent'), description: complianceProfile.compliance_profile},
+                {term: t('security.profileRetentionDays'), description: formatNumber(complianceProfile.audit_retention_days)},
+                {term: t('security.profileFloorDays'), description: formatNumber(complianceProfile.retention_floor_days)},
+              ]}
+            />
+          ) : null}
+          <div className="tp-toolbar">
+            <Button variant="secondary" size="sm" loading={bundleBusy} disabled={!complianceProfile || complianceProfile.compliance_profile === 'EU_AI_ACT_HIGH_RISK'} onClick={() => void handlePatchProfile('EU_AI_ACT_HIGH_RISK')}>
+              <span>{t('security.profileEnableEu')}</span>
+            </Button>
+            <Button variant="secondary" size="sm" loading={bundleBusy} disabled={!complianceProfile || complianceProfile.compliance_profile !== 'EU_AI_ACT_HIGH_RISK'} onClick={() => void handlePatchProfile('STANDARD')}>
+              <span>{t('security.profileDisableEu')}</span>
+            </Button>
+          </div>
+
+          <SectionHeader title={t('security.certTitle')} />
+          <div className="tp-toolbar">
+            <div className="tp-toolbar-field">
+              <TextField
+                label={t('security.certOrgId')}
+                fieldSize="sm"
+                placeholder={t('security.certPlaceholder')}
+                value={certOrgId}
+                onChange={event => setCertOrgId(event.target.value)}
+              />
+            </div>
+            <div className="tp-toolbar-actions">
+              <Button variant="secondary" size="sm" loading={busy} disabled={!certOrgId.trim()} onClick={() => void handleFetchCertificate()}>
+                <span>{t('security.certFetch')}</span>
+              </Button>
+            </div>
+          </div>
+          {erasureCert ? (
+            <>
+              <StatusLabel tone="warn" label={erasureCert.terminal_status} />
+              <MetadataList
+                items={[
+                  {term: t('security.certDestroyedDek'), description: erasureCert.destroyed_dek_id, monospace: true},
+                  {term: t('security.certShreddedAt'), description: formatDateTime(erasureCert.shredded_at_ms)},
+                  {term: t('security.certAuditSeq'), description: formatNumber(erasureCert.audit_seq_no)},
+                  {term: t('security.certRevokedKeys'), description: formatNumber(erasureCert.revoked_virtual_keys)},
+                ]}
+              />
+              <CodeBlock code={JSON.stringify(erasureCert, null, 2)} language="json" />
+            </>
           ) : null}
         </section>
       ) : null}

@@ -740,6 +740,34 @@ export const operationPolicy = {
     "csrf": true,
     "ifMatch": false
   },
+  "GET /admin/v1/audit-events/export": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "GET /admin/v1/audit-events/seals": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "POST /admin/v1/compliance/evidence-packs": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "POST /admin/v1/compliance/evidence-packs/verify": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "GET /admin/v1/organizations/{orgId}/compliance-profile": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "PATCH /admin/v1/organizations/{orgId}/compliance-profile": {
+    "csrf": true,
+    "ifMatch": true
+  },
+  "GET /admin/v1/ops/erasure-certificates/{orgId}": {
+    "csrf": false,
+    "ifMatch": false
+  },
   "GET /admin/v1/conversations": {
     "csrf": false,
     "ifMatch": false

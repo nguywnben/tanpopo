@@ -449,6 +449,81 @@ export async function verifyAuditHashChain() {
   return result.data;
 }
 
+// TP-IMP-0080 additive audit evidence / compliance clients (PG-010,
+// FEAT-070/071/072/074). Existing signatures above are unchanged.
+
+export async function verifyAuditChainPartition(chainPartition?: string) {
+  const result = await api.POST('/admin/v1/audit-events/verify', {
+    params: {query: {chain_partition: chainPartition || undefined}},
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function exportAuditChain(chainPartition?: string): Promise<Blob> {
+  const result = await api.GET('/admin/v1/audit-events/export', {
+    params: {query: {chain_partition: chainPartition || undefined}},
+    parseAs: 'text',
+  });
+  if (!result.response.ok || result.data === undefined) throw apiError(result.response, result.error);
+  return new Blob([result.data as string], {type: 'application/x-ndjson;charset=utf-8'});
+}
+
+export async function listAuditPartitionSeals(chainPartition?: string) {
+  const result = await api.GET('/admin/v1/audit-events/seals', {
+    params: {query: {chain_partition: chainPartition || undefined}},
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function createComplianceEvidencePack(frameworks?: Array<'eu-ai-act' | 'iso42001' | 'soc2' | 'hipaa'>): Promise<Blob> {
+  const result = await api.POST('/admin/v1/compliance/evidence-packs', {
+    body: {frameworks},
+    parseAs: 'blob',
+  });
+  if (!result.response.ok || result.data === undefined) throw apiError(result.response, result.error);
+  return result.data as unknown as Blob;
+}
+
+export async function verifyComplianceEvidencePack(zip: Blob) {
+  const result = await api.POST('/admin/v1/compliance/evidence-packs/verify', {
+    body: zip as unknown as string,
+    headers: {'Content-Type': 'application/zip'},
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function getComplianceProfile(orgId: string) {
+  const result = await api.GET('/admin/v1/organizations/{orgId}/compliance-profile', {
+    params: {path: {orgId}},
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function patchComplianceProfile(
+  orgId: string,
+  version: number,
+  body: components['schemas']['ComplianceProfilePatchRequest'],
+) {
+  const result = await api.PATCH('/admin/v1/organizations/{orgId}/compliance-profile', {
+    params: {path: {orgId}, header: {'If-Match': versionTag(version)}},
+    body,
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function getErasureCertificate(orgId: string) {
+  const result = await api.GET('/admin/v1/ops/erasure-certificates/{orgId}', {
+    params: {path: {orgId}},
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
 export async function triggerKillSwitch(payload: components['schemas']['KillSwitchTriggerRequest']) {
   const result = await api.POST('/admin/v1/kill-switches', {body: payload});
   if (!result.response.ok || !result.data) throw apiError(result.response, result.error);

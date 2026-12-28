@@ -2442,6 +2442,109 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/audit-events/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export the full ORG or SYSTEM audit chain as JSONL for offline verify-file (TP-IMP-0080, PG-010) */
+        get: operations["exportAuditEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/audit-events/seals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Ed25519 audit partition seals and the O(1) chain anchor (TP-IMP-0080, PG-010) */
+        get: operations["listAuditPartitionSeals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/compliance/evidence-packs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Export a signed compliance evidence bundle zip (EU AI Act, ISO 42001, SOC 2, HIPAA labels; TP-IMP-0080) */
+        post: operations["createComplianceEvidencePack"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/compliance/evidence-packs/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Verify a signed compliance evidence bundle zip offline-style (TP-IMP-0080) */
+        post: operations["verifyComplianceEvidencePack"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/organizations/{orgId}/compliance-profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the EU AI Act compliance profile and audit retention floor (TP-IMP-0080) */
+        get: operations["getComplianceProfile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update the compliance profile / audit retention with monotonic ceiling + 180-day floor enforcement (TP-IMP-0080) */
+        patch: operations["patchComplianceProfile"];
+        trace?: never;
+    };
+    "/admin/v1/ops/erasure-certificates/{orgId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get the signed JCS erasure certificate for a crypto-shredded tenant (TP-IMP-0080, FND-007) */
+        get: operations["getErasureCertificate"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/conversations": {
         parameters: {
             query?: never;
@@ -5132,6 +5235,79 @@ export interface components {
             event_hash: string;
             /** Format: date-time */
             created_at: string;
+        };
+        AuditChainAnchor: {
+            chain_key: string;
+            start_seq_no?: number;
+            start_prev_hash?: string;
+            terminal_seq_no: number;
+            terminal_entry_hash: string;
+            source?: string;
+            sealed_at_ms?: number;
+            ed25519_key_id?: string;
+        };
+        AuditPartitionSealResource: {
+            partition_name: string;
+            chain_key: string;
+            org_id?: string | null;
+            window_from_ms: number;
+            window_to_ms: number;
+            first_seq_no: number;
+            terminal_seq_no: number;
+            prev_partition_terminal_hash: string;
+            terminal_entry_hash: string;
+            event_count: number;
+            ed25519_key_id: string;
+            ed25519_seal_sig_b64: string;
+            sealed_at_ms: number;
+            /** Format: date-time */
+            sealed_at: string;
+        };
+        ComplianceEvidencePackRequest: {
+            /** @description Framework labels for the signed manifest (default all four; each labeled CUSTOMER_ORGANIZATIONAL_SCOPE) */
+            frameworks?: ("eu-ai-act" | "iso42001" | "soc2" | "hipaa")[];
+        };
+        ComplianceEvidencePackVerifyResponse: {
+            org_id: string;
+            /** @enum {string} */
+            overall_technical_status: "PASS" | "FAILED";
+            audit_valid: boolean;
+            audit_verified_count: number;
+            audit_finding_count: number;
+            signer_key_id: string;
+            frameworks: {
+                id: string;
+                scope: string;
+            }[];
+            anchor: components["schemas"]["AuditChainAnchor"];
+            generated_at_ms: number;
+            non_certification_notice: string;
+        };
+        ComplianceProfileResource: {
+            org_id: string;
+            /** @enum {string} */
+            compliance_profile: "STANDARD" | "EU_AI_ACT_HIGH_RISK" | "HIPAA_COVERED" | "REGULATED_FINANCIAL";
+            audit_retention_days: number;
+            retention_floor_days: number;
+            version: number;
+        };
+        ComplianceProfilePatchRequest: {
+            /** @enum {string} */
+            compliance_profile?: "STANDARD" | "EU_AI_ACT_HIGH_RISK" | "HIPAA_COVERED" | "REGULATED_FINANCIAL";
+            audit_retention_days?: number;
+        };
+        ErasureCertificateResource: {
+            schema: string;
+            org_id: string;
+            destroyed_dek_id: string;
+            terminal_status: string;
+            shredded_at_ms: number;
+            revoked_virtual_keys: number;
+            audit_seq_no: number;
+            audit_entry_hash: string;
+            signer_key_id: string;
+            signer_public_key_b64: string;
+            signature_b64: string;
         };
         KillSwitchTriggerRequest: {
             /** @enum {string} */
@@ -12823,7 +12999,10 @@ export interface operations {
     };
     verifyAuditHashChain: {
         parameters: {
-            query?: never;
+            query?: {
+                chain_partition?: string;
+                org_id?: string;
+            };
             header?: {
                 /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
                 "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
@@ -12844,6 +13023,231 @@ export interface operations {
                         checked_events_count: number;
                         first_broken_seq_no?: number | null;
                     };
+                };
+            };
+        };
+    };
+    exportAuditEvents: {
+        parameters: {
+            query?: {
+                chain_partition?: string;
+                org_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description JSONL audit chain export; terminal anchor in X-Tanpopo-Audit-Terminal-Seq/Hash headers */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/x-ndjson": string;
+                };
+            };
+            /** @description Tenant role requesting the SYSTEM chain (system_chain_forbidden) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listAuditPartitionSeals: {
+        parameters: {
+            query?: {
+                chain_partition?: string;
+                org_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Partition seals with chain anchor */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["AuditPartitionSealResource"][];
+                        anchor: components["schemas"]["AuditChainAnchor"];
+                    };
+                };
+            };
+        };
+    };
+    createComplianceEvidencePack: {
+        parameters: {
+            query?: {
+                org_id?: string;
+            };
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ComplianceEvidencePackRequest"];
+            };
+        };
+        responses: {
+            /** @description Signed evidence bundle zip; overall technical status in X-Tanpopo-Overall-Technical-Status header */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": string;
+                };
+            };
+            /** @description Zero-secret guard triggered or bundle build failed */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    verifyComplianceEvidencePack: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/zip": string;
+            };
+        };
+        responses: {
+            /** @description Bundle verification report (FAILED status reported faithfully when integrity is intact) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComplianceEvidencePackVerifyResponse"];
+                };
+            };
+            /** @description Bundle signature/digest or structural verification failed */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getComplianceProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Compliance profile */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComplianceProfileResource"];
+                };
+            };
+        };
+    };
+    patchComplianceProfile: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+                /** @description Optimistic concurrency revision ETag (e.g., '"v3"'). Stale values return 409 optimistic_lock_conflict. */
+                "If-Match": components["parameters"]["IfMatchHeader"];
+            };
+            path: {
+                orgId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ComplianceProfilePatchRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated compliance profile */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComplianceProfileResource"];
+                };
+            };
+            /** @description policy_ceiling_violation or retention_below_compliance_floor */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getErasureCertificate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Signed erasure certificate */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErasureCertificateResource"];
+                };
+            };
+            /** @description No completed erasure for this organization */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
                 };
             };
         };

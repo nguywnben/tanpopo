@@ -883,6 +883,40 @@
         ],
         "type": "object"
       },
+      "AuditChainAnchor": {
+        "properties": {
+          "chain_key": {
+            "type": "string"
+          },
+          "ed25519_key_id": {
+            "type": "string"
+          },
+          "sealed_at_ms": {
+            "type": "integer"
+          },
+          "source": {
+            "type": "string"
+          },
+          "start_prev_hash": {
+            "type": "string"
+          },
+          "start_seq_no": {
+            "type": "integer"
+          },
+          "terminal_entry_hash": {
+            "type": "string"
+          },
+          "terminal_seq_no": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "chain_key",
+          "terminal_seq_no",
+          "terminal_entry_hash"
+        ],
+        "type": "object"
+      },
       "AuditEventResource": {
         "properties": {
           "action": {
@@ -936,6 +970,72 @@
           "prev_hash",
           "event_hash",
           "created_at"
+        ],
+        "type": "object"
+      },
+      "AuditPartitionSealResource": {
+        "properties": {
+          "chain_key": {
+            "type": "string"
+          },
+          "ed25519_key_id": {
+            "type": "string"
+          },
+          "ed25519_seal_sig_b64": {
+            "type": "string"
+          },
+          "event_count": {
+            "type": "integer"
+          },
+          "first_seq_no": {
+            "type": "integer"
+          },
+          "org_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "partition_name": {
+            "type": "string"
+          },
+          "prev_partition_terminal_hash": {
+            "type": "string"
+          },
+          "sealed_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "sealed_at_ms": {
+            "type": "integer"
+          },
+          "terminal_entry_hash": {
+            "type": "string"
+          },
+          "terminal_seq_no": {
+            "type": "integer"
+          },
+          "window_from_ms": {
+            "type": "integer"
+          },
+          "window_to_ms": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "partition_name",
+          "chain_key",
+          "window_from_ms",
+          "window_to_ms",
+          "first_seq_no",
+          "terminal_seq_no",
+          "prev_partition_terminal_hash",
+          "terminal_entry_hash",
+          "event_count",
+          "ed25519_key_id",
+          "ed25519_seal_sig_b64",
+          "sealed_at_ms",
+          "sealed_at"
         ],
         "type": "object"
       },
@@ -1737,6 +1837,141 @@
         ],
         "type": "object"
       },
+      "ComplianceEvidencePackRequest": {
+        "properties": {
+          "frameworks": {
+            "description": "Framework labels for the signed manifest (default all four; each labeled CUSTOMER_ORGANIZATIONAL_SCOPE)",
+            "items": {
+              "enum": [
+                "eu-ai-act",
+                "iso42001",
+                "soc2",
+                "hipaa"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "ComplianceEvidencePackVerifyResponse": {
+        "properties": {
+          "anchor": {
+            "$ref": "#/components/schemas/AuditChainAnchor"
+          },
+          "audit_finding_count": {
+            "type": "integer"
+          },
+          "audit_valid": {
+            "type": "boolean"
+          },
+          "audit_verified_count": {
+            "type": "integer"
+          },
+          "frameworks": {
+            "items": {
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "scope": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "scope"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "generated_at_ms": {
+            "type": "integer"
+          },
+          "non_certification_notice": {
+            "type": "string"
+          },
+          "org_id": {
+            "type": "string"
+          },
+          "overall_technical_status": {
+            "enum": [
+              "PASS",
+              "FAILED"
+            ],
+            "type": "string"
+          },
+          "signer_key_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "org_id",
+          "overall_technical_status",
+          "audit_valid",
+          "audit_verified_count",
+          "audit_finding_count",
+          "signer_key_id",
+          "frameworks",
+          "anchor",
+          "generated_at_ms",
+          "non_certification_notice"
+        ],
+        "type": "object"
+      },
+      "ComplianceProfilePatchRequest": {
+        "properties": {
+          "audit_retention_days": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "compliance_profile": {
+            "enum": [
+              "STANDARD",
+              "EU_AI_ACT_HIGH_RISK",
+              "HIPAA_COVERED",
+              "REGULATED_FINANCIAL"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "ComplianceProfileResource": {
+        "properties": {
+          "audit_retention_days": {
+            "type": "integer"
+          },
+          "compliance_profile": {
+            "enum": [
+              "STANDARD",
+              "EU_AI_ACT_HIGH_RISK",
+              "HIPAA_COVERED",
+              "REGULATED_FINANCIAL"
+            ],
+            "type": "string"
+          },
+          "org_id": {
+            "type": "string"
+          },
+          "retention_floor_days": {
+            "type": "integer"
+          },
+          "version": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "org_id",
+          "compliance_profile",
+          "audit_retention_days",
+          "retention_floor_days",
+          "version"
+        ],
+        "type": "object"
+      },
       "ConditionalRule": {
         "properties": {
           "deployment_ids": {
@@ -2162,6 +2397,57 @@
           "slug",
           "name",
           "created_at"
+        ],
+        "type": "object"
+      },
+      "ErasureCertificateResource": {
+        "properties": {
+          "audit_entry_hash": {
+            "type": "string"
+          },
+          "audit_seq_no": {
+            "type": "integer"
+          },
+          "destroyed_dek_id": {
+            "type": "string"
+          },
+          "org_id": {
+            "type": "string"
+          },
+          "revoked_virtual_keys": {
+            "type": "integer"
+          },
+          "schema": {
+            "type": "string"
+          },
+          "shredded_at_ms": {
+            "type": "integer"
+          },
+          "signature_b64": {
+            "type": "string"
+          },
+          "signer_key_id": {
+            "type": "string"
+          },
+          "signer_public_key_b64": {
+            "type": "string"
+          },
+          "terminal_status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "schema",
+          "org_id",
+          "destroyed_dek_id",
+          "terminal_status",
+          "shredded_at_ms",
+          "revoked_virtual_keys",
+          "audit_seq_no",
+          "audit_entry_hash",
+          "signer_key_id",
+          "signer_public_key_b64",
+          "signature_b64"
         ],
         "type": "object"
       },
@@ -7757,12 +8043,132 @@
         ]
       }
     },
+    "/admin/v1/audit-events/export": {
+      "get": {
+        "operationId": "exportAuditEvents",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "chain_partition",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "org_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/x-ndjson": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "JSONL audit chain export; terminal anchor in X-Tanpopo-Audit-Terminal-Seq/Hash headers"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "Tenant role requesting the SYSTEM chain (system_chain_forbidden)"
+          }
+        },
+        "summary": "Export the full ORG or SYSTEM audit chain as JSONL for offline verify-file (TP-IMP-0080, PG-010)",
+        "tags": [
+          "SecurityCenter"
+        ]
+      }
+    },
+    "/admin/v1/audit-events/seals": {
+      "get": {
+        "operationId": "listAuditPartitionSeals",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "chain_partition",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "org_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "anchor": {
+                      "$ref": "#/components/schemas/AuditChainAnchor"
+                    },
+                    "data": {
+                      "items": {
+                        "$ref": "#/components/schemas/AuditPartitionSealResource"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "anchor"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Partition seals with chain anchor"
+          }
+        },
+        "summary": "List Ed25519 audit partition seals and the O(1) chain anchor (TP-IMP-0080, PG-010)",
+        "tags": [
+          "SecurityCenter"
+        ]
+      }
+    },
     "/admin/v1/audit-events/verify": {
       "post": {
         "operationId": "verifyAuditHashChain",
         "parameters": [
           {
             "$ref": "#/components/parameters/CsrfTokenHeader"
+          },
+          {
+            "in": "query",
+            "name": "chain_partition",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "org_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -9981,6 +10387,108 @@
           }
         },
         "summary": "JCS what-if diff of the proposed payload against caller-supplied live target state (BR-068-01)",
+        "tags": [
+          "SecurityCenter"
+        ]
+      }
+    },
+    "/admin/v1/compliance/evidence-packs": {
+      "post": {
+        "operationId": "createComplianceEvidencePack",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CsrfTokenHeader"
+          },
+          {
+            "in": "query",
+            "name": "org_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ComplianceEvidencePackRequest"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Signed evidence bundle zip; overall technical status in X-Tanpopo-Overall-Technical-Status header"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "Zero-secret guard triggered or bundle build failed"
+          }
+        },
+        "summary": "Export a signed compliance evidence bundle zip (EU AI Act, ISO 42001, SOC 2, HIPAA labels; TP-IMP-0080)",
+        "tags": [
+          "SecurityCenter"
+        ]
+      }
+    },
+    "/admin/v1/compliance/evidence-packs/verify": {
+      "post": {
+        "operationId": "verifyComplianceEvidencePack",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CsrfTokenHeader"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/zip": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComplianceEvidencePackVerifyResponse"
+                }
+              }
+            },
+            "description": "Bundle verification report (FAILED status reported faithfully when integrity is intact)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bundle signature/digest or structural verification failed"
+          }
+        },
+        "summary": "Verify a signed compliance evidence bundle zip offline-style (TP-IMP-0080)",
         "tags": [
           "SecurityCenter"
         ]
@@ -16392,6 +16900,47 @@
         ]
       }
     },
+    "/admin/v1/ops/erasure-certificates/{orgId}": {
+      "get": {
+        "operationId": "getErasureCertificate",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "orgId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErasureCertificateResource"
+                }
+              }
+            },
+            "description": "Signed erasure certificate"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "No completed erasure for this organization"
+          }
+        },
+        "summary": "Get the signed JCS erasure certificate for a crypto-shredded tenant (TP-IMP-0080, FND-007)",
+        "tags": [
+          "SecurityCenter"
+        ]
+      }
+    },
     "/admin/v1/ops/keys/retire": {
       "post": {
         "operationId": "retireMasterKEK",
@@ -17068,6 +17617,92 @@
         "summary": "Patch organization display name, enterprise link, or status (FEAT-066)",
         "tags": [
           "TenancyAndRBAC"
+        ]
+      }
+    },
+    "/admin/v1/organizations/{orgId}/compliance-profile": {
+      "get": {
+        "operationId": "getComplianceProfile",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "orgId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComplianceProfileResource"
+                }
+              }
+            },
+            "description": "Compliance profile"
+          }
+        },
+        "summary": "Read the EU AI Act compliance profile and audit retention floor (TP-IMP-0080)",
+        "tags": [
+          "SecurityCenter"
+        ]
+      },
+      "patch": {
+        "operationId": "patchComplianceProfile",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "orgId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/CsrfTokenHeader"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatchHeader"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ComplianceProfilePatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComplianceProfileResource"
+                }
+              }
+            },
+            "description": "Updated compliance profile"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "policy_ceiling_violation or retention_below_compliance_floor"
+          }
+        },
+        "summary": "Update the compliance profile / audit retention with monotonic ceiling + 180-day floor enforcement (TP-IMP-0080)",
+        "tags": [
+          "SecurityCenter"
         ]
       }
     },

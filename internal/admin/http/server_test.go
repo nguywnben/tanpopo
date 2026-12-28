@@ -2498,10 +2498,11 @@ func TestAdminRemediationRegressionSuite(t *testing.T) {
 		t.Fatalf("drop phase2 trigger: %v", err)
 	}
 
-	// Org2 is now DELETING (version 2) and its emergency kill switch MUST still be active in DB!
+	// Org2 is now DELETING_FENCED (version 2; TP-IMP-0080 ruling item 2a
+	// Phase-1 fence status) and its emergency kill switch MUST still be active in DB!
 	var org2Status string
-	if err := h.st.RawDB().QueryRowContext(ctx, `SELECT status FROM organizations WHERE id = ?`, org2.ID).Scan(&org2Status); err != nil || org2Status != port.OrgStatusDeleting {
-		t.Fatalf("expected org2 status %s after Phase 2 failure, got %q err=%v", port.OrgStatusDeleting, org2Status, err)
+	if err := h.st.RawDB().QueryRowContext(ctx, `SELECT status FROM organizations WHERE id = ?`, org2.ID).Scan(&org2Status); err != nil || org2Status != "DELETING_FENCED" {
+		t.Fatalf("expected org2 status DELETING_FENCED after Phase 2 failure, got %q err=%v", org2Status, err)
 	}
 	var org2KS int
 	if err := h.st.RawDB().QueryRowContext(ctx, `SELECT COUNT(*) FROM emergency_kill_switches WHERE id = 'ksw_org2_freeze_01' AND active = 1`).Scan(&org2KS); err != nil || org2KS != 1 {
