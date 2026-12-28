@@ -261,6 +261,18 @@ SANCTIONED_DATAPLANE_OPS = {
     ("POST", "/v1/uploads"),
     ("PUT", "/v1/uploads/{fileId}/chunks"),
     ("POST", "/v1/uploads/{fileId}/complete"),
+    # TP-IMP-0083 async video cancel/content ops (Tech Lead ruling
+    # 01a2ba50-86d9-7333-b28f-427965662955 on PAND-121): DOM-21 §2.4
+    # normatively requires POST /v1/videos/{videoId}/cancel and
+    # GET /v1/videos/{videoId}/content (LC-08 video lifecycle,
+    # AC-128-02/06), but those two operations are absent from the
+    # frozen target dataplane-v1-target.yaml (which carries only
+    # POST /v1/videos, GET /v1/videos/{videoId}, and
+    # DELETE /v1/videos/{videoId}). Exact registered pairs only;
+    # _pillar4_openapi subtracts exactly this set when
+    # label == "dataplane" (same pillar as above).
+    ("POST", "/v1/videos/{videoId}/cancel"),
+    ("GET", "/v1/videos/{videoId}/content"),
 }
 OLD_COOKIE = "__Host-tanpopo_admin_session"
 NEW_COOKIE = "__Host-tanpopo_session"

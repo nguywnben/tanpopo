@@ -199,3 +199,35 @@ func TestVideoForbiddenGrantAndCrossTenantIsolation(t *testing.T) {
 		t.Fatalf("job id = %q, want tpv_ handle", job.ID)
 	}
 }
+
+// DEV-0083-C repricing cap proof (Tech Lead item-6 ruling condition):
+// settlement reprices rendered millis at the effective version, but
+// the incurred amount is capped at the escrowed hold through
+// SettleMediaEscrow, so an over-rendered continuation settles the
+// full hold — never above it, never zero (AC-128-06).
+func TestVideoOverRenderSettlesCappedAtEscrowed(t *testing.T) {
+	env := newMediaEnv(t)
+	scope := fullScope()
+	job := mustCreateVideo(t, env, scope, 8000) // hold = 800_000 picos at fake 100/ms
+	if _, err := env.svc.BeginVideoRender(context.Background(), scope, job.ID); err != nil {
+		t.Fatal(err)
+	}
+	out := stageReady(t, env, scope, staging.PurposeVision, "render.mp4", "video/mp4", []byte("fake-mp4-bytes"))
+	done, err := env.svc.FinalizeVideoJob(context.Background(), scope, job.ID, media.FinalizeVideoRequest{
+		Model: "vid-model", Outcome: media.StateCompleted,
+		RenderedDurationMs: 20000, UsageKnown: true, StagedOutputFileID: out.ID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if done.SettledPicos.String() != "800000" {
+		t.Fatalf("settled = %s, want capped-at-escrowed 800000 (repriced 2000000 capped)", done.SettledPicos)
+	}
+	if done.SettledPicos.String() == "0" {
+		t.Fatal("post-dispatch work must never settle zero (AC-128-06)")
+	}
+	esc := env.getEscrow(t, job.EscrowID)
+	if esc.SettledPicos.String() != "800000" || esc.ReleasedPicos.String() != "0" {
+		t.Fatalf("escrow settled/released = %s/%s, want 800000/0 (conservation)", esc.SettledPicos, esc.ReleasedPicos)
+	}
+}
