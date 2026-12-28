@@ -2300,6 +2300,100 @@ components:
         event_hash: { type: string }
         created_at: { type: string, format: date-time }
 
+    AuditChainAnchor:
+      type: object
+      required: [chain_key, terminal_seq_no, terminal_entry_hash]
+      properties:
+        chain_key: { type: string }
+        start_seq_no: { type: integer }
+        start_prev_hash: { type: string }
+        terminal_seq_no: { type: integer }
+        terminal_entry_hash: { type: string }
+        source: { type: string }
+        sealed_at_ms: { type: integer }
+        ed25519_key_id: { type: string }
+
+    AuditPartitionSealResource:
+      type: object
+      required: [partition_name, chain_key, window_from_ms, window_to_ms, first_seq_no, terminal_seq_no, prev_partition_terminal_hash, terminal_entry_hash, event_count, ed25519_key_id, ed25519_seal_sig_b64, sealed_at_ms, sealed_at]
+      properties:
+        partition_name: { type: string }
+        chain_key: { type: string }
+        org_id: { type: ["string", "null"] }
+        window_from_ms: { type: integer }
+        window_to_ms: { type: integer }
+        first_seq_no: { type: integer }
+        terminal_seq_no: { type: integer }
+        prev_partition_terminal_hash: { type: string }
+        terminal_entry_hash: { type: string }
+        event_count: { type: integer }
+        ed25519_key_id: { type: string }
+        ed25519_seal_sig_b64: { type: string }
+        sealed_at_ms: { type: integer }
+        sealed_at: { type: string, format: date-time }
+
+    ComplianceEvidencePackRequest:
+      type: object
+      properties:
+        frameworks:
+          type: array
+          items: { type: string, enum: [eu-ai-act, iso42001, soc2, hipaa] }
+          description: Framework labels for the signed manifest (default all four; each labeled CUSTOMER_ORGANIZATIONAL_SCOPE)
+
+    ComplianceEvidencePackVerifyResponse:
+      type: object
+      required: [org_id, overall_technical_status, audit_valid, audit_verified_count, audit_finding_count, signer_key_id, frameworks, anchor, generated_at_ms, non_certification_notice]
+      properties:
+        org_id: { type: string }
+        overall_technical_status: { type: string, enum: [PASS, FAILED] }
+        audit_valid: { type: boolean }
+        audit_verified_count: { type: integer }
+        audit_finding_count: { type: integer }
+        signer_key_id: { type: string }
+        frameworks:
+          type: array
+          items:
+            type: object
+            required: [id, scope]
+            properties:
+              id: { type: string }
+              scope: { type: string }
+        anchor: { $ref: "#/components/schemas/AuditChainAnchor" }
+        generated_at_ms: { type: integer }
+        non_certification_notice: { type: string }
+
+    ComplianceProfileResource:
+      type: object
+      required: [org_id, compliance_profile, audit_retention_days, retention_floor_days, version]
+      properties:
+        org_id: { type: string }
+        compliance_profile: { type: string, enum: [STANDARD, EU_AI_ACT_HIGH_RISK, HIPAA_COVERED, REGULATED_FINANCIAL] }
+        audit_retention_days: { type: integer }
+        retention_floor_days: { type: integer }
+        version: { type: integer }
+
+    ComplianceProfilePatchRequest:
+      type: object
+      properties:
+        compliance_profile: { type: string, enum: [STANDARD, EU_AI_ACT_HIGH_RISK, HIPAA_COVERED, REGULATED_FINANCIAL] }
+        audit_retention_days: { type: integer, minimum: 0 }
+
+    ErasureCertificateResource:
+      type: object
+      required: [schema, org_id, destroyed_dek_id, terminal_status, shredded_at_ms, revoked_virtual_keys, audit_seq_no, audit_entry_hash, signer_key_id, signer_public_key_b64, signature_b64]
+      properties:
+        schema: { type: string }
+        org_id: { type: string }
+        destroyed_dek_id: { type: string }
+        terminal_status: { type: string }
+        shredded_at_ms: { type: integer }
+        revoked_virtual_keys: { type: integer }
+        audit_seq_no: { type: integer }
+        audit_entry_hash: { type: string }
+        signer_key_id: { type: string }
+        signer_public_key_b64: { type: string }
+        signature_b64: { type: string }
+
     KillSwitchTriggerRequest:
       type: object
       required: [target_level, target_id, abort_active_streams, reason]
@@ -8077,6 +8171,14 @@ paths:
       summary: Verify cryptographic SHA-256 JCS hash-chain continuity across Per-Org / SYSTEM audit partitions (SCR-14)
       parameters:
         - $ref: "#/components/parameters/CsrfTokenHeader"
+        - name: chain_partition
+          in: query
+          required: false
+          schema: { type: string }
+        - name: org_id
+          in: query
+          required: false
+          schema: { type: string }
       responses:
         "200":
           description: Verification report
@@ -8089,6 +8191,176 @@ paths:
                   intact: { type: boolean }
                   checked_events_count: { type: integer }
                   first_broken_seq_no: { type: ["integer", "null"] }
+
+  /admin/v1/audit-events/export:
+    get:
+      tags: [SecurityCenter]
+      operationId: exportAuditEvents
+      summary: Export the full ORG or SYSTEM audit chain as JSONL for offline verify-file (TP-IMP-0080, PG-010)
+      parameters:
+        - name: chain_partition
+          in: query
+          required: false
+          schema: { type: string }
+        - name: org_id
+          in: query
+          required: false
+          schema: { type: string }
+      responses:
+        "200":
+          description: JSONL audit chain export; terminal anchor in X-Tanpopo-Audit-Terminal-Seq/Hash headers
+          content:
+            application/x-ndjson:
+              schema: { type: string, format: binary }
+        "403":
+          description: Tenant role requesting the SYSTEM chain (system_chain_forbidden)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/audit-events/seals:
+    get:
+      tags: [SecurityCenter]
+      operationId: listAuditPartitionSeals
+      summary: List Ed25519 audit partition seals and the O(1) chain anchor (TP-IMP-0080, PG-010)
+      parameters:
+        - name: chain_partition
+          in: query
+          required: false
+          schema: { type: string }
+        - name: org_id
+          in: query
+          required: false
+          schema: { type: string }
+      responses:
+        "200":
+          description: Partition seals with chain anchor
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, anchor]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/AuditPartitionSealResource" } }
+                  anchor: { $ref: "#/components/schemas/AuditChainAnchor" }
+
+  /admin/v1/compliance/evidence-packs:
+    post:
+      tags: [SecurityCenter]
+      operationId: createComplianceEvidencePack
+      summary: Export a signed compliance evidence bundle zip (EU AI Act, ISO 42001, SOC 2, HIPAA labels; TP-IMP-0080)
+      parameters:
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+        - name: org_id
+          in: query
+          required: false
+          schema: { type: string }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ComplianceEvidencePackRequest" }
+      responses:
+        "200":
+          description: Signed evidence bundle zip; overall technical status in X-Tanpopo-Overall-Technical-Status header
+          content:
+            application/zip:
+              schema: { type: string, format: binary }
+        "500":
+          description: Zero-secret guard triggered or bundle build failed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/compliance/evidence-packs/verify:
+    post:
+      tags: [SecurityCenter]
+      operationId: verifyComplianceEvidencePack
+      summary: Verify a signed compliance evidence bundle zip offline-style (TP-IMP-0080)
+      parameters:
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/zip:
+            schema: { type: string, format: binary }
+      responses:
+        "200":
+          description: Bundle verification report (FAILED status reported faithfully when integrity is intact)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ComplianceEvidencePackVerifyResponse" }
+        "422":
+          description: Bundle signature/digest or structural verification failed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/organizations/{orgId}/compliance-profile:
+    get:
+      tags: [SecurityCenter]
+      operationId: getComplianceProfile
+      summary: Read the EU AI Act compliance profile and audit retention floor (TP-IMP-0080)
+      parameters:
+        - name: orgId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Compliance profile
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ComplianceProfileResource" }
+    patch:
+      tags: [SecurityCenter]
+      operationId: patchComplianceProfile
+      summary: Update the compliance profile / audit retention with monotonic ceiling + 180-day floor enforcement (TP-IMP-0080)
+      parameters:
+        - name: orgId
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+        - $ref: "#/components/parameters/IfMatchHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ComplianceProfilePatchRequest" }
+      responses:
+        "200":
+          description: Updated compliance profile
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ComplianceProfileResource" }
+        "422":
+          description: policy_ceiling_violation or retention_below_compliance_floor
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/ops/erasure-certificates/{orgId}:
+    get:
+      tags: [SecurityCenter]
+      operationId: getErasureCertificate
+      summary: Get the signed JCS erasure certificate for a crypto-shredded tenant (TP-IMP-0080, FND-007)
+      parameters:
+        - name: orgId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Signed erasure certificate
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErasureCertificateResource" }
+        "404":
+          description: No completed erasure for this organization
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
 
   /admin/v1/conversations:
     get:

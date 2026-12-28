@@ -22,7 +22,7 @@ import (
 
 func isDeletingOrgStatus(status string) bool {
 	s := strings.ToUpper(strings.TrimSpace(status))
-	return s == "DELETING" || s == "PENDING_ERASURE"
+	return s == "DELETING" || s == "PENDING_ERASURE" || s == "DELETING_FENCED"
 }
 
 func (s *Server) handleFinalizeOrganizationErasure(w http.ResponseWriter, r *http.Request) {
@@ -60,7 +60,7 @@ func (s *Server) handleFinalizeOrganizationErasure(w http.ResponseWriter, r *htt
 		return
 	}
 	if !isDeletingOrgStatus(org.Status) {
-		writeErrorEnvelope(w, r, http.StatusConflict, "invalid_state_transition", "conflict_error", fmt.Sprintf("organization %s is in status %s (must be DELETING or PENDING_ERASURE)", org.ID, org.Status), false, toOrganizationDTO(org))
+		writeErrorEnvelope(w, r, http.StatusConflict, "invalid_state_transition", "conflict_error", fmt.Sprintf("organization %s is in status %s (must be DELETING, PENDING_ERASURE, or DELETING_FENCED)", org.ID, org.Status), false, toOrganizationDTO(org))
 		return
 	}
 
@@ -94,7 +94,7 @@ func (s *Server) ResumePendingOrgDeletions(ctx context.Context) error {
 	if err := s.withOperatorReadTx(ctx, func(dbq adminDBQuerier) error {
 		rows, qerr := dbq.QueryContext(ctx, s.rebind(`
 			SELECT id FROM organizations
-			WHERE status IN ('DELETING', 'PENDING_ERASURE')
+			WHERE status IN ('DELETING', 'PENDING_ERASURE', 'DELETING_FENCED')
 			ORDER BY updated_at_ms ASC, id ASC`),
 		)
 		if qerr != nil {
@@ -176,6 +176,14 @@ func (s *Server) lookupCompletedOrgShredReceipt(ctx context.Context, orgID strin
 
 func (s *Server) resumeDeletingOrganization(ctx context.Context, org *port.Organization, actorID, reqID, reason string) (cryptoShredReceiptDTO, bool, int, string, string) {
 	orgID := org.ID
+	// TP-IMP-0080 legal-hold gate at the resume choke point (Security
+	// Auditor High finding on PR #97; PAND-118 ruling item 11):
+	// covers the startup sweep, the finalize-erasure retry, and the
+	// prepare/handleDelete resume branches — a matter approved after
+	// the fence must never let a resume shred a held org DEK.
+	if blocked, st, code, msg, _ := s.enforceOrganizationDeletionHoldGate(ctx, actorID, org, org.Version, reqID, reason); blocked {
+		return cryptoShredReceiptDTO{}, false, st, code, msg
+	}
 	now := s.nowMs()
 	destroyedDEK := orgID + ":shredded"
 
@@ -271,7 +279,7 @@ func (s *Server) resumeDeletingOrganization(ctx context.Context, org *port.Organ
 		return cryptoShredReceiptDTO{}, false, http.StatusInternalServerError, "internal_error", "failed clearing organization kill switches"
 	}
 
-	resDel, err := tx.ExecContext(ctx, s.rebind(`DELETE FROM organizations WHERE id = ? AND status IN ('DELETING', 'PENDING_ERASURE')`), orgID)
+	resDel, err := tx.ExecContext(ctx, s.rebind(`DELETE FROM organizations WHERE id = ? AND status IN ('DELETING', 'PENDING_ERASURE', 'DELETING_FENCED')`), orgID)
 	if err != nil {
 		return cryptoShredReceiptDTO{}, false, http.StatusInternalServerError, "internal_error", "failed deleting organization row"
 	}

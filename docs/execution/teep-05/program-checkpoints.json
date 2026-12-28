@@ -1030,6 +1030,36 @@
       "blocking_findings_remaining": 0
     },
     {
+      "review_id": "REV-TPIMP0080-AMEND-CR",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "verdict": "APPROVE",
+      "reviewed_sha": "18706d0acbcae6f48ab97f8dd2b7899d4724a8fd",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-118",
+      "multica_comment_id": "01a2b485-b8f8-79be-9fe2-56c7cea5455f",
+      "verdict_sha256": "79e436e75019945c10b676cec7a8ff191848af7781d1a06b58028adb8ef5ceaa",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TPIMP0080-AMEND-SA",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "verdict": "APPROVE",
+      "reviewed_sha": "18706d0acbcae6f48ab97f8dd2b7899d4724a8fd",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-118",
+      "multica_comment_id": "01a2b485-c38b-7c03-b655-41acd8f73072",
+      "verdict_sha256": "11132688e883712812a4a2e419614a953e5b53fd9e4e5093d0c5a6cdcdc4e554",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
       "review_id": "REV-CI174-AMEND-CR",
       "scope": "VALIDATOR_AMENDMENT",
       "unit_id": null,
@@ -1146,6 +1176,36 @@
       "multica_issue_key": "PAND-176",
       "multica_comment_id": "01a2b9de-fe99-74c8-892c-48a6c8dcc1da",
       "verdict_sha256": "66b48446729a72c6d59b855fe48b71fb6d67a199f7906eceb618a1316bdfcb2a",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TPIMP0080-AMEND2-CR",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "verdict": "APPROVE",
+      "reviewed_sha": "af09d97adf8abbb64c166a05dead74cfb72bdc4b",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-118",
+      "multica_comment_id": "01a2bc91-62c4-7231-abef-6d957d892b90",
+      "verdict_sha256": "ce316655b333c2ff31deac1eb92c6c0dc5e1c901bf01963aa0d438dd2937f408",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TPIMP0080-AMEND2-SA",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "verdict": "APPROVE",
+      "reviewed_sha": "af09d97adf8abbb64c166a05dead74cfb72bdc4b",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-118",
+      "multica_comment_id": "01a2bc8d-fadb-7a1f-8335-abf53793e8c3",
+      "verdict_sha256": "ba6ae062afd2cca8b60032724f639ae7ea256e14fd61ddd123bc4fc09f629d23",
       "read_only_attestation": true,
       "blocking_findings_remaining": 0
     }
@@ -1460,6 +1520,16 @@
       "reason": "TP-IMP-0079 post-acceptance sync-merge coverage (PAND-117, Tech Lead ruling 01a2b289-f2e7-7848-93a1-ac311802f1d5): PR #93 merged into develop as 739d7f76432e074dd8431a445495f805b19b42d8 (parents 1cdc1c1c TP-IMP-0081 + 7de72d84 slice, base 67181072); both parents changed scripts/validation/validate_active_implementation.py since the base (TPIMP0079-SANCTIONED-GOVERNANCE-OPS on the slice side, TPIMP0081-SANCTIONED-DATAPLANE-UPLOADS on the develop side), so the merged tree carries the sole strict-validator finding VALIDATOR-LOCK on 739d7f76 (merge conflict on locked validator path without a dual-approved amendment covering this merge; 0 EVIL-MERGE findings). This record covers the merge commit itself (commit_sha=739d7f76, covered_commits=[]): dual-approved by Code Reviewer APPROVE 01a2b294-5bea-75d7-9cdf-4f71407f229d (REV-TPIMP0079-AMEND2-CR, verdict_sha256 fa9e11e00b8050f699edc6779ad61aa51230362dbfc3ce7d1fa9a7c470413016) and Security Auditor APPROVE 01a2b28c-5e17-7b2a-9f98-4c7eb7831309 (REV-TPIMP0079-AMEND2-SA, verdict_sha256 e71b82a63558156500a2b5fca9f9e3120f89ce07fc994920720b6259edce8cbc), both bound to 739d7f76, verifying the faithful 3-way union (twin tree 3c2c86434fc738d284284896b1d24ccb06ebe91b identical to local sync-merge f4eae75b, not pushed; validator additive-only in both directions; checkpoints exact unions 32+32->33 amendments, 62+62->64 reviews). No new ops, no validator-logic change, frozen corpora untouched; this record commit touches program-checkpoints.json only. Freeze until landing: no other merge touching validate_active_implementation.py or program-checkpoints.json (ruling 01a2b289)."
     },
     {
+      "amendment_id": "TPIMP0080-SANCTIONED-AUDIT-EVIDENCE-OPS",
+      "commit_sha": "18706d0acbcae6f48ab97f8dd2b7899d4724a8fd",
+      "covered_commits": [
+        "0fd5528ecc69d3ac5d5731b63e83030e19dec0f0"
+      ],
+      "code_reviewer_review_id": "REV-TPIMP0080-AMEND-CR",
+      "security_auditor_review_id": "REV-TPIMP0080-AMEND-SA",
+      "reason": "TP-IMP-0080 sanctioned admin operations absent from frozen target (PAND-118, Tech Lead ruling 01a2b457-fcda-7755-90ac-ecb1842096e6): the frozen admin-v1 target omits GET /admin/v1/audit-events/seals, GET /admin/v1/organizations/{orgId}/compliance-profile, PATCH /admin/v1/organizations/{orgId}/compliance-profile, and POST /admin/v1/compliance/evidence-packs/verify, which FEAT-070 (PG-010 seals explorer + O(1) anchor), FEAT-071 (EU AI Act ceiling/floor admin surface), and FEAT-072 (offline-verify parity) require this slice to register (the remaining TP-IMP-0080 operations \u2014 audit-events export, evidence-packs POST, erasure-certificates GET \u2014 are present in the frozen target and need no entry). Tuple delta at covered commit 0fd5528ecc69d3ac5d5731b63e83030e19dec0f0 adds exactly those four exact method+path triples to SANCTIONED_ADMIN_OPS, subtracted from invented only when label == \"admin\"; citation-touch head 18706d0acbcae6f48ab97f8dd2b7899d4724a8fd is this entry's commit_sha (TP-IMP-0078 abd6c80a pattern, per validator recording-range mechanics); dataplane behavior, the RC9-deleted check, and the TP-IMP-0106 terminal equality limb are unchanged, and any other beyond-target operation still fails CONTRACT-COMPAT. Frozen target byte-identical. Dual-approved: Code Reviewer APPROVE 01a2b485-b8f8-79be-9fe2-56c7cea5455f (REV-TPIMP0080-AMEND-CR, verdict_sha256 79e436e75019945c10b676cec7a8ff191848af7781d1a06b58028adb8ef5ceaa) and Security Auditor APPROVE 01a2b485-c38b-7c03-b655-41acd8f73072 (REV-TPIMP0080-AMEND-SA, verdict_sha256 11132688e883712812a4a2e419614a953e5b53fd9e4e5093d0c5a6cdcdc4e554), both bound to 18706d0acbcae6f48ab97f8dd2b7899d4724a8fd. Residual recorded: the sanctioned set is a known frozen-target gap inherited by TP-IMP-0106 target-parity reckoning through the same pillar; it does not satisfy the 0106 equality limb and must be reconciled before 0106 acceptance."
+    },
+    {
       "amendment_id": "CI-THROUGHPUT-DEC106-STAGE2-BATCH1-VAULT-SPLIT",
       "commit_sha": "232b3677b9bf245d48a1c649f36ea8a6fd18a910",
       "code_reviewer_review_id": "REV-CI174-AMEND-CR",
@@ -1471,7 +1541,7 @@
       "commit_sha": "3d250d5eb32e383e6d6b760375c915b18052807c",
       "code_reviewer_review_id": "REV-PAND175-AMEND-CR",
       "security_auditor_review_id": "REV-PAND175-AMEND-SA",
-      "reason": "DEC-106 test-robustness slice (PAND-175): TP0016 CT-08 capability-preflight determinism. 3d250d5e replaces the 50ms wall-clock elapsed bound in assertCapRejected (TestTP0016_NEG1_StrictCapabilityEnforcementCT08, internal/ingress/http/tp0016_test.go only) with a deterministic structural proof — fake-upstream request-count delta before/after each rejected call — removing the ubuntu Stage 1 flake from PR #95 run 52138100237 (98.03ms vs the 50ms bound under -race over a full httptest round trip; stale <2ms failure text removed). Every 400/capability_not_supported assertion and the final cumulative zero-upstream check unchanged; no production code, no harness change, no threshold raise. Step D sole discriminating finding UNATTRIBUTED-COMMIT 3d250d5e resolved by this record (base control: develop @ d857a44d push run 52115083245 success; PR #99 = base + this commit). Dual-approved by Code Reviewer APPROVE 01a2b8e7-f566-7a0a-99c6-86881021c314 and Security Auditor APPROVE 01a2b8e8-5ad0-7b9e-8807-fd706ed4ef46 bound to 3d250d5e, with QA & Debugger APPROVE 01a2b8e8-a081-700f-8dd1-192ba255d381 bound to 3d250d5e. Implementation-head PR #99 CI at record time: Stage 0, Stage 1 windows and release dry run PASS; Stage 2 FAIL solely on Step D UNATTRIBUTED-COMMIT for this commit (all Go batches passed); Stage 1 ubuntu/macOS superseded by the final-head rerun when this record pushes (concurrency cancel-in-progress). Terminal required CI on the final recorded head is the merge gate and Stage 1 ubuntu on that run is the proof for the original flake site."
+      "reason": "DEC-106 test-robustness slice (PAND-175): TP0016 CT-08 capability-preflight determinism. 3d250d5e replaces the 50ms wall-clock elapsed bound in assertCapRejected (TestTP0016_NEG1_StrictCapabilityEnforcementCT08, internal/ingress/http/tp0016_test.go only) with a deterministic structural proof \u2014 fake-upstream request-count delta before/after each rejected call \u2014 removing the ubuntu Stage 1 flake from PR #95 run 52138100237 (98.03ms vs the 50ms bound under -race over a full httptest round trip; stale <2ms failure text removed). Every 400/capability_not_supported assertion and the final cumulative zero-upstream check unchanged; no production code, no harness change, no threshold raise. Step D sole discriminating finding UNATTRIBUTED-COMMIT 3d250d5e resolved by this record (base control: develop @ d857a44d push run 52115083245 success; PR #99 = base + this commit). Dual-approved by Code Reviewer APPROVE 01a2b8e7-f566-7a0a-99c6-86881021c314 and Security Auditor APPROVE 01a2b8e8-5ad0-7b9e-8807-fd706ed4ef46 bound to 3d250d5e, with QA & Debugger APPROVE 01a2b8e8-a081-700f-8dd1-192ba255d381 bound to 3d250d5e. Implementation-head PR #99 CI at record time: Stage 0, Stage 1 windows and release dry run PASS; Stage 2 FAIL solely on Step D UNATTRIBUTED-COMMIT for this commit (all Go batches passed); Stage 1 ubuntu/macOS superseded by the final-head rerun when this record pushes (concurrency cancel-in-progress). Terminal required CI on the final recorded head is the merge gate and Stage 1 ubuntu on that run is the proof for the original flake site."
     },
     {
       "amendment_id": "TPIMP0083-SANCTIONED-DATAPLANE-VIDEO-OPS",
@@ -1490,6 +1560,14 @@
       "code_reviewer_review_id": "REV-PAND176-AMEND-CR",
       "security_auditor_review_id": "REV-PAND176-AMEND-SA",
       "reason": "DEC-106 test-robustness slice (PAND-176): TP0021 streaming-lease renewal determinism. 55e6dc55 replaces the real-time 360ms sleep against the 150ms lease TTL in TestTP0021_StreamingLeaseRenewalPreventsPrematureReclaim (internal/ingress/http/budget_test.go only) with a frozen testkit FakeClock drive: channel-synchronized upstream chunks, three 100ms virtual advances (300ms cumulative > 150ms TTL), DB poll proving lease_expires_at_ms extension after each advance, explicit ReapOnce asserting 0 reclaimed. Removes the ubuntu Stage 1 flake from PR #95 successor run 52177466876 (expected SETTLED_EXACT, got EXPIRED_RECLAIMED at budget_test.go:985). Final SETTLED_EXACT / settled=40 / reserved=0 assertions unchanged; expired-lease negative coverage intact in ledger tests; no production code, no TTL/sleep raise, no clock seam (existing Config.NowMs injection). Step D sole discriminating finding UNATTRIBUTED-COMMIT 55e6dc55 resolved by this record (base: develop @ 2e187647, PR #100 = base + this commit). Dual-approved by Code Reviewer APPROVE 01a2b9e5-a2c0-7197-90c4-605ff4370dae and Security Auditor APPROVE 01a2b9de-fe99-74c8-892c-48a6c8dcc1da bound to 55e6dc55, with QA & Debugger APPROVE 01a2b9e3-be25-7892-9f28-3454696eb861 bound to 55e6dc55. Implementation-head PR #100 CI at record time: Stage 0, Stage 1 windows and release dry run PASS; Stage 2 FAIL solely on Step D UNATTRIBUTED-COMMIT for this commit (all Go test steps passed); Stage 1 ubuntu/macOS superseded by the final-head rerun when this record pushes (concurrency cancel-in-progress). Terminal required CI on the final recorded head is the merge gate and Stage 1 ubuntu on that run is the proof for the original flake site."
+    },
+    {
+      "amendment_id": "TPIMP0080-SYNC-MERGE-COVERAGE",
+      "commit_sha": "af09d97adf8abbb64c166a05dead74cfb72bdc4b",
+      "covered_commits": [],
+      "code_reviewer_review_id": "REV-TPIMP0080-AMEND2-CR",
+      "security_auditor_review_id": "REV-TPIMP0080-AMEND2-SA",
+      "reason": "TP-IMP-0080 post-acceptance sync-merge coverage (PAND-118, Tech Lead ruling thread 01a2bc86-78a0-74b0-9b25-822138a0b7d1; TPIMP0079-SYNC-MERGE-COVERAGE precedent, ruling 01a2b289): sync-merge af09d97adf8abbb64c166a05dead74cfb72bdc4b (parents 6057da8e9337dc561fb21e7be0b737fa79bc462a slice acceptance record + 9c1a8361905fb44fd40d257e1406b8d923566c95 develop tip after TP-IMP-0082/PAND-176/TP-IMP-0083, base 741b35f2c61d589ff4efd35c28c2668595dda6dd); both parents changed scripts/validation/validate_active_implementation.py since the base (TPIMP0080-SANCTIONED-AUDIT-EVIDENCE-OPS on the slice side, TPIMP0083-SANCTIONED-DATAPLANE-VIDEO-OPS on the develop side), so the merged tree carried the sole accounting finding VALIDATOR-LOCK on af09d97a (merge conflict on locked validator path without a dual-approved amendment covering this merge; 0 EVIL-MERGE). This record covers the merge commit itself (commit_sha=af09d97a, covered_commits=[]): dual-approved by Code Reviewer APPROVE 01a2bc91-62c4-7231-abef-6d957d892b90 (REV-TPIMP0080-AMEND2-CR, verdict_sha256 ce316655b333c2ff31deac1eb92c6c0dc5e1c901bf01963aa0d438dd2937f408) and Security Auditor APPROVE 01a2bc8d-fadb-7a1f-8335-abf53793e8c3 (REV-TPIMP0080-AMEND2-SA, verdict_sha256 ba6ae062afd2cca8b60032724f639ae7ea256e14fd61ddd123bc4fc09f629d23), both bound to af09d97a, verifying the faithful 3-way union over 245 changed paths (sole both-changed paths: program-checkpoints.json exact union amendments 34->39 / reviews 66->76 and the validator additive in both directions with 0 deletions; frozen corpora untouched). No new ops, no validator-logic change; this record commit touches program-checkpoints.json only."
     }
   ]
 }

@@ -397,6 +397,11 @@ func (s *Server) handleDeleteOrganization(w http.ResponseWriter, r *http.Request
 			if lerr != nil {
 				return cryptoShredReceiptDTO{}, false, http.StatusInternalServerError, "internal_error", "failed reading organization", false
 			}
+			// TP-IMP-0080 legal-hold gate (ruling item 2b): the resume
+			// branch must not destroy a held org DEK either.
+			if blocked, gst, gcode, gmsg, _ := s.enforceOrganizationDeletionHoldGate(r.Context(), sc.Actor.PrincipalID, latest, latest.Version, requestIDFromContext(r.Context()), req.Reason); blocked {
+				return cryptoShredReceiptDTO{}, false, gst, gcode, gmsg, false
+			}
 			rec, sp, st, cd, ms := s.resumeDeletingOrganization(r.Context(), latest, sc.Actor.PrincipalID, requestIDFromContext(r.Context()), req.Reason)
 			return rec, sp, st, cd, ms, st == http.StatusOK
 		}()
@@ -505,6 +510,90 @@ func (s *Server) executeOrganizationDeletion(
 	return receipt, snapPending, st, fcode, fmsg, nil
 }
 
+// enforceOrganizationDeletionHoldGate is the TP-IMP-0080 legal-hold
+// gate (AC-074-02, ruling item 2b): while any dual-custody matter is
+// in an enforcing state for the org, org DEK shredding is denied
+// with 409 legal_hold_active. The org transitions (CAS on version)
+// to OFFBOARDING_SCOPED_HOLD_RETAINED and the denial is
+// audit-appended. Fail-closed on every error path: no DEK is ever
+// destroyed while gate state is uncertain.
+func (s *Server) enforceOrganizationDeletionHoldGate(
+	ctx context.Context,
+	actorID string,
+	org *port.Organization,
+	expectedVer int64,
+	requestID string,
+	reason string,
+) (blocked bool, status int, code string, msg string, conflictLatest *port.Organization) {
+	orgID := org.ID
+	matterIDs, herr := s.activeLegalHoldMatterIDs(ctx, orgID)
+	if herr != nil {
+		return true, http.StatusInternalServerError, "internal_error", "failed checking active legal holds for organization deletion", nil
+	}
+	if len(matterIDs) == 0 {
+		return false, http.StatusOK, "", "", nil
+	}
+	now := s.nowMs()
+	if !strings.EqualFold(strings.TrimSpace(org.Status), "OFFBOARDING_SCOPED_HOLD_RETAINED") {
+		tx, terr := s.db.BeginTx(ctx, nil)
+		if terr != nil {
+			return true, http.StatusInternalServerError, "internal_error", "failed starting legal-hold gate transaction", nil
+		}
+		defer func() { _ = tx.Rollback() }()
+		if serr := port.SetOrgRLSTx(ctx, tx, s.dialect, orgID); serr != nil {
+			return true, http.StatusInternalServerError, "internal_error", "failed initializing legal-hold gate tx", nil
+		}
+		res, uerr := tx.ExecContext(ctx, s.rebind(`
+			UPDATE organizations SET status = 'OFFBOARDING_SCOPED_HOLD_RETAINED', version = version + 1, updated_at_ms = ?
+			WHERE id = ? AND version = ?`), now, orgID, expectedVer)
+		if uerr != nil {
+			return true, http.StatusInternalServerError, "internal_error", "failed recording scoped-hold retained state", nil
+		}
+		if affected, _ := res.RowsAffected(); affected == 0 {
+			_ = tx.Rollback()
+			latest, lerr := s.storage.Tenancy().GetOrganization(ctx, orgID)
+			if lerr == nil {
+				return true, http.StatusConflict, "optimistic_lock_conflict", "optimistic lock conflict", latest
+			}
+			if errors.Is(lerr, port.ErrNotFound) {
+				return true, http.StatusNotFound, "resource_not_found", "organization not found", nil
+			}
+			return true, http.StatusConflict, "optimistic_lock_conflict", "optimistic lock conflict", org
+		}
+		if cerr := tx.Commit(); cerr != nil {
+			return true, http.StatusInternalServerError, "internal_error", "failed committing scoped-hold retained state", nil
+		}
+	}
+	// Fail closed when the audit sink is unavailable (Security
+	// Auditor Low, PR #97): the 409 denial must be audit-appended.
+	if s.audit == nil {
+		return true, http.StatusInternalServerError, "audit_failed", "legal-hold deletion denial could not be recorded", nil
+	}
+	{
+		audID, aerr := idgen.New(idgen.PrefixAudit)
+		if aerr != nil {
+			return true, http.StatusInternalServerError, "internal_error", "failed generating legal-hold denial audit id", nil
+		}
+		metaJSON, _ := json.Marshal(map[string]any{
+			"reason":              strings.TrimSpace(reason),
+			"active_matter_ids":   matterIDs,
+			"retained_org_status": "OFFBOARDING_SCOPED_HOLD_RETAINED",
+		})
+		if aerr := s.audit.Append(ctx, port.AuditEvent{
+			ID: audID, CreatedAtMs: now, OrgID: &orgID,
+			ActorKind: "PRINCIPAL", ActorID: actorID,
+			EntryPoint: port.AuditEntryPointAdminAPI,
+			EventType:  "organization.deletion_blocked_legal_hold",
+			TargetType: "organization", TargetID: orgID,
+			RequestID:    ptrOrNil(requestID),
+			MetadataJSON: string(metaJSON),
+		}); aerr != nil {
+			return true, http.StatusInternalServerError, "audit_failed", "legal-hold deletion denial could not be recorded", nil
+		}
+	}
+	return true, http.StatusConflict, "legal_hold_active", fmt.Sprintf("organization deletion blocked by active legal hold(s): %s", strings.Join(matterIDs, ", ")), nil
+}
+
 type orgDeletionFinalizeFn func(ctx context.Context) (cryptoShredReceiptDTO, bool, int, string, string)
 
 func (s *Server) prepareAndShredOrganizationDeletion(
@@ -520,6 +609,18 @@ func (s *Server) prepareAndShredOrganizationDeletion(
 		return nil, cryptoShredReceiptDTO{}, false, false, http.StatusNotFound, "resource_not_found", "organization not found", nil
 	}
 	orgID := org.ID
+	// TP-IMP-0080 legal-hold gate (ruling item 2b): covers both the
+	// direct DELETE caller and the Four-Eyes caller, on the fresh
+	// fence and resume branches, before any DEK destruction.
+	{
+		actorID := ""
+		if sc != nil && sc.Actor != nil {
+			actorID = sc.Actor.PrincipalID
+		}
+		if blocked, st, code, msg, conflictLatest := s.enforceOrganizationDeletionHoldGate(ctx, actorID, org, expectedVer, requestID, reason); blocked {
+			return nil, cryptoShredReceiptDTO{}, false, false, st, code, msg, conflictLatest
+		}
+	}
 	if isDeletingOrgStatus(org.Status) {
 		s.orgErasureMu.Lock()
 		defer s.orgErasureMu.Unlock()
@@ -544,7 +645,7 @@ func (s *Server) prepareAndShredOrganizationDeletion(
 	}
 
 	resFence, err := tx1.ExecContext(ctx, s.rebind(`
-		UPDATE organizations SET status = 'DELETING', version = version + 1, updated_at_ms = ?
+		UPDATE organizations SET status = 'DELETING_FENCED', version = version + 1, updated_at_ms = ?
 		WHERE id = ? AND version = ?`),
 		now, orgID, expectedVer,
 	)
@@ -629,6 +730,20 @@ func (s *Server) prepareAndShredOrganizationDeletion(
 		receipt, sp, status, code, msg := s.resumeDeletingOrganization(ctx, latestOrg, sc.Actor.PrincipalID, requestID, reason)
 		s.orgErasureMu.Unlock()
 		return nil, receipt, status == http.StatusOK, sp, status, code, msg, nil
+	}
+
+	// TP-IMP-0080 TOCTOU re-gate (Security Auditor Medium, PR #97):
+	// a matter may have become enforcing between the entry gate and
+	// the fence commit — re-check immediately before DEK destruction.
+	{
+		actorID := ""
+		if sc != nil && sc.Actor != nil {
+			actorID = sc.Actor.PrincipalID
+		}
+		if blocked, st, code, msg, conflictLatest := s.enforceOrganizationDeletionHoldGate(ctx, actorID, org, fencedVer, requestID, reason); blocked {
+			s.orgErasureMu.Unlock()
+			return nil, cryptoShredReceiptDTO{}, false, false, st, code, msg, conflictLatest
+		}
 	}
 
 	// Phase 2: Crypto-shred organization DEK after winning the OCC version fence.

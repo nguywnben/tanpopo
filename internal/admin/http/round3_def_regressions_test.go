@@ -274,7 +274,8 @@ func TestDEF041_OrgErasurePhase3FailureAndResumableFinalization(t *testing.T) {
 		t.Fatalf("expected 500 when Phase 3 fails after DEK shred, got %d body=%s", recDelFail.Code, recDelFail.Body.String())
 	}
 
-	// Org must remain visible in GET /organizations with status="DELETING" rather than appearing ACTIVE!
+	// Org must remain visible in GET /organizations with status="DELETING_FENCED" rather than appearing ACTIVE!
+	// (TP-IMP-0080 ruling item 2a: Phase-1 fence is DELETING_FENCED.)
 	recList := h.doAuthedCookie(t, http.MethodGet, "/admin/v1/organizations", ownerCookie, "", "", nil)
 	if recList.Code != http.StatusOK {
 		t.Fatalf("GET /organizations code=%d body=%s", recList.Code, recList.Body.String())
@@ -289,7 +290,7 @@ func TestDEF041_OrgErasurePhase3FailureAndResumableFinalization(t *testing.T) {
 			foundDeleting = &listResp.Data[i]
 		}
 	}
-	if foundDeleting == nil || foundDeleting.Status != "DELETING" {
+	if foundDeleting == nil || foundDeleting.Status != "DELETING_FENCED" {
 		t.Fatalf("expected stranded org with status=DELETING in directory, got %+v", listResp.Data)
 	}
 

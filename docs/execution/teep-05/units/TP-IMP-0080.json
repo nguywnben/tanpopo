@@ -22,30 +22,157 @@
   "dependencies": [
     "TP-IMP-0079"
   ],
-  "lifecycle_state": "AUTHORIZED_BLOCKED_ON_DEPS",
-  "attempt": 0,
-  "multica_issue_key": null,
-  "multica_issue_id": null,
-  "slice_branch": null,
-  "slice_pr_number": null,
-  "starting_checkpoint_sha": null,
-  "implementation_sha": null,
-  "qualified_sha": null,
-  "implementer_agent_id": null,
+  "lifecycle_state": "TECHNICALLY_ACCEPTED_DELEGATED",
+  "attempt": 1,
+  "multica_issue_key": "PAND-118",
+  "multica_issue_id": "01a2735e-c730-7525-b1a7-ede423ae9957",
+  "slice_branch": "pand-tp-imp-0080",
+  "slice_pr_number": 97,
+  "starting_checkpoint_sha": "741b35f2c61d589ff4efd35c28c2668595dda6dd",
+  "implementation_sha": "b4b8a8ba8728c6067616772b1457e2c91dcd9f47",
+  "qualified_sha": "b4b8a8ba8728c6067616772b1457e2c91dcd9f47",
+  "implementer_agent_id": "4e5d6e08-6e28-4c49-b17a-c10a8b58fb96",
   "writer_grant_id": null,
-  "verification_status": "NOT_STARTED",
-  "verification_evidence": [],
-  "independent_review_ids": [],
-  "path_refinements": [],
+  "verification_status": "PASS",
+  "verification_evidence": [
+    {
+      "kind": "QA_VERIFICATION",
+      "verdict": "PASS",
+      "reviewed_sha": "b4b8a8ba8728c6067616772b1457e2c91dcd9f47",
+      "reviewer_agent_id": "68a835d6-e39f-4869-8190-bf9146aea8a0",
+      "multica_comment_id": "01a2b476-219d-7ab9-bc67-cfed7f824658",
+      "verdict_sha256": "11fbcd3743b7cdd7129f4dd5368238d6f559374a0b6b1f5a93bf6fdfc63c04e3"
+    }
+  ],
+  "independent_review_ids": [
+    "REV-TP-IMP-0080-CR",
+    "REV-TP-IMP-0080-SA"
+  ],
+  "path_refinements": [
+    {
+      "unit_id": "TP-IMP-0080",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2b43a-83b2-7268-97cf-ef117544a6b5",
+      "reason": "Ruling item 1: register exactly the 7 TP-IMP-0080 routes (audit export/seals, compliance evidence-packs + verify, compliance-profile GET/PATCH, erasure-certificates GET) in server.go route table only; no other change. Tech Lead ruling 01a2b43a-83b2-7268-97cf-ef117544a6b5 on PAND-118.",
+      "paths": [
+        "internal/admin/http/server.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0080",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2b43a-83b2-7268-97cf-ef117544a6b5",
+      "reason": "Ruling item 2a: Phase-1 fence status DELETING -> DELETING_FENCED in tenancy.go only (BR-074-01 Step-1 immediate fence; both engines already permit the value, no migration). Tech Lead ruling 01a2b43a-83b2-7268-97cf-ef117544a6b5 on PAND-118.",
+      "paths": [
+        "internal/admin/http/tenancy.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0080",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2b43a-83b2-7268-97cf-ef117544a6b5",
+      "reason": "Ruling item 2b APPROVE-WITH-CHANGES: legal-hold gate inside prepareAndShredOrganizationDeletion (covers handleDeleteOrganization and Four-Eyes change_requests caller) before any DEK destruction on fresh-fence and resume branches; enforcing states DUAL_CUSTODY_ACTIVE/PERIODIC_REVIEW_DUE/RELEASE_PENDING_SECOND_APPROVER; version-guarded CAS transition to OFFBOARDING_SCOPED_HOLD_RETAINED; 409 legal_hold_active audit-appended; AC-074-04 release completion deferred-not-claimed. Tech Lead ruling 01a2b43a-83b2-7268-97cf-ef117544a6b5 on PAND-118.",
+      "paths": [
+        "internal/admin/http/tenancy.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0080",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2b43a-83b2-7268-97cf-ef117544a6b5",
+      "reason": "Ruling item 3: tenancy_erasure.go isDeletingOrgStatus/resume sweep/final-delete WHERE += DELETING_FENCED (additive; pre-existing DELETING rows keep resuming; OFFBOARDING_SCOPED_HOLD_RETAINED NOT added to resume sweep). Tech Lead ruling 01a2b43a-83b2-7268-97cf-ef117544a6b5 on PAND-118.",
+      "paths": [
+        "internal/admin/http/tenancy_erasure.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0080",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2b43a-83b2-7268-97cf-ef117544a6b5",
+      "reason": "Ruling item 4: route-count expectation 255 -> 262 (exactly +7), TP-IMP-0078/0079-style comment. Tech Lead ruling 01a2b43a-83b2-7268-97cf-ef117544a6b5 on PAND-118.",
+      "paths": [
+        "internal/admin/http/openapi_contract_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0080",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2b43a-83b2-7268-97cf-ef117544a6b5",
+      "reason": "Ruling item 5: embedded openapi-v1.json regenerated from owned openapi/admin-v1.yaml with repo generators only; no hand edits. Tech Lead ruling 01a2b43a-83b2-7268-97cf-ef117544a6b5 on PAND-118.",
+      "paths": [
+        "internal/admin/http/openapi-v1.json"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0080",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2b43a-83b2-7268-97cf-ef117544a6b5",
+      "reason": "Ruling item 6: generated console API types regenerated from owned OpenAPI with repo generators only, no hand edits. Tech Lead ruling 01a2b43a-83b2-7268-97cf-ef117544a6b5 on PAND-118.",
+      "paths": [
+        "web/console/src/api/generated.ts",
+        "web/console/src/api/operation-policy.generated.ts"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0080",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2b43a-83b2-7268-97cf-ef117544a6b5",
+      "reason": "Ruling item 7: additive typed client functions for the 7 TP-IMP-0080 operations only; no existing signature or behavior change. Tech Lead ruling 01a2b43a-83b2-7268-97cf-ef117544a6b5 on PAND-118.",
+      "paths": [
+        "web/console/src/api/managementClient.ts"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0080",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2b44e-0e85-7b00-abc2-96e16ab2a3a2",
+      "reason": "Ruling item 8: update the two pre-existing exact-status test expectations that assert the Phase-1 fence status (round3_def_regressions_test.go stranded-org DELETING and server_test.go org2 port.OrgStatusDeleting) to DELETING_FENCED per item 2a; string/expectation updates only, assertion semantics unchanged, project-level DELETING untouched. Tech Lead ruling 01a2b44e-0e85-7b00-abc2-96e16ab2a3a2 on PAND-118.",
+      "paths": [
+        "internal/admin/http/round3_def_regressions_test.go",
+        "internal/admin/http/server_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0080",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2b45d-b196-751b-a162-af586c93dbb8",
+      "reason": "Ruling item 10a: internal/admin/http/tpimp0080_test.go recorded as the test sibling of owned audit_handlers.go/offboarding_handlers.go (TP-IMP-0079 item-7 pattern), citing ruling item 1 (01a2b43a). Tech Lead ruling 01a2b45d-b196-751b-a162-af586c93dbb8 on PAND-118.",
+      "paths": [
+        "internal/admin/http/tpimp0080_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0080",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2b465-9f11-7d54-ac6f-050884ebe4e5",
+      "reason": "Ruling item 11: invoke enforceOrganizationDeletionHoldGate at the resumeDeletingOrganization choke point in tenancy_erasure.go (covers startup sweep, finalize-erasure retry, and both resume branches) plus TOCTOU re-gate before ShredOrgDEK in tenancy.go Phase 2; blocked resume audit-appends denial, CAS-transitions to OFFBOARDING_SCOPED_HOLD_RETAINED, leaves DEK/org row intact, sweep continues. Security Auditor High finding on PR #97 head 0fd5528e (comment 01a2b464). Tech Lead ruling 01a2b465-9f11-7d54-ac6f-050884ebe4e5 on PAND-118.",
+      "paths": [
+        "internal/admin/http/tenancy_erasure.go",
+        "internal/admin/http/tenancy.go"
+      ]
+    }
+  ],
   "migration_refinements": [],
   "blocker_or_failure": null,
-  "acceptance_authority": null,
-  "accepted_by_role": null,
-  "accepted_comment_id": null,
+  "acceptance_authority": "DELEGATED_ENGINEERING_TEAM_DEC_105",
+  "accepted_by_role": "Tech Lead",
+  "accepted_comment_id": "01a2b465-9f11-7d54-ac6f-050884ebe4e5",
   "founder_final_acceptance": false,
   "w6_production_runtime_certified": false,
   "feature_count": 4,
   "ac_count": 13,
   "ctv_count": 0,
-  "obligation_count": 3
+  "obligation_count": 3,
+  "deviations": [
+    {
+      "id": "DEV-0080-A",
+      "summary": "AC-071-01 partial: EU AI Act data-plane header emission (X-Tanpopo-AI-Generated / X-Tanpopo-Model-Provenance on /v1/chat/completions responses) is logic-proven in-slice via audit.ProvenanceHeaders (AC-071-03 zero-header default unit-proven) but live ingress emission is NOT wired in this slice; internal/ingress/* is outside TP-IMP-0080 target_paths. AC-071-02 endpoint enforcement (422 policy_ceiling_violation / retention_below_compliance_floor + 180d auto-elevation) is delivered via the compliance-profile admin surface. Accepted as explicit reservation by Tech Lead ruling 01a2b43a-83b2-7268-97cf-ef117544a6b5; ingress adoption slice (own ruling, internal/ingress/* paths) must land before TP-IMP-0084 wave-exit qualification. No silent full AC-071-01 claim.",
+      "source": "Tech Lead ruling 01a2b43a-83b2-7268-97cf-ef117544a6b5 (PAND-118)"
+    },
+    {
+      "id": "DEV-0080-B",
+      "summary": "AC-074-04 deferred-not-claimed: LC-10 release-completion side effects (hold-release transition OFFBOARDING_SCOPED_HOLD_RETAINED -> DELETING_FENCED -> finalize after dual-custody release) are not implemented or claimed in this slice. Delivered in-slice: org DEK shred gate returns 409 legal_hold_active + CAS OFFBOARDING_SCOPED_HOLD_RETAINED under active matters (DUAL_CUSTODY_ACTIVE/PERIODIC_REVIEW_DUE/RELEASE_PENDING_SECOND_APPROVER), SUSPEND and non-held project deletion unaffected, resume sweep unchanged for OFFBOARDING_SCOPED_HOLD_RETAINED. Per Tech Lead ruling 01a2b43a-83b2-7268-97cf-ef117544a6b5.",
+      "source": "Tech Lead ruling 01a2b43a-83b2-7268-97cf-ef117544a6b5 (PAND-118)"
+    }
+  ]
 }
