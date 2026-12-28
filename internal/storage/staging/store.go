@@ -50,12 +50,18 @@ type Config struct {
 // under one os.Root, quota reserved pre-write, free-space headroom guarded
 // so SQLite WAL commits are never starved (TENS-T03-05).
 type Store struct {
-	db         *sql.DB
-	dialect    port.Dialect
-	root       *os.Root
-	rootDir    string
-	wrapper    DEKWrapper
-	audit      port.AuditSink
+	db      *sql.DB
+	dialect port.Dialect
+	root    *os.Root
+	rootDir string
+	wrapper DEKWrapper
+	audit   port.AuditSink
+	// txAudit is audit asserted to port.TxAuditSink (production DB
+	// logger). When set, transition audit appends join the state
+	// transaction so a failed append rolls the transition back
+	// instead of committing state behind an error; plain AuditSink
+	// wirings keep the post-commit append.
+	txAudit    port.TxAuditSink
 	nowMs      func() int64
 	maxFile    int64
 	maxChunks  int64
@@ -108,6 +114,9 @@ func NewStore(cfg Config) (*Store, error) {
 		defaultTTL: cfg.DefaultTTLMs, minFree: cfg.MinFreeBytes,
 		freeSpace: cfg.FreeSpaceFunc, reservations: map[string]int64{},
 		refChecker: cfg.ReferenceChecker,
+	}
+	if txSink, ok := cfg.Audit.(port.TxAuditSink); ok {
+		s.txAudit = txSink
 	}
 	if s.maxFile <= 0 {
 		s.maxFile = MaxFileBytesDefault
@@ -685,6 +694,7 @@ func (s *Store) quarantineLocked(ctx context.Context, scope Scope, fileID string
 	mu.Lock()
 	defer mu.Unlock()
 	var wrappedLen int
+	audited := false
 	err := s.withOrgTx(ctx, scope.OrgID, func(tx *sql.Tx) error {
 		row, lerr := s.loadRowTx(ctx, tx, scope, fileID)
 		if lerr != nil {
@@ -692,6 +702,12 @@ func (s *Store) quarantineLocked(ctx context.Context, scope Scope, fileID string
 		}
 		if row.rec.State == StateQuarantinedDLP {
 			wrappedLen = len(row.wrapped)
+			if s.txAudit != nil {
+				if aerr := s.appendAuditTx(ctx, tx, scope, "staged_file.quarantined", fileID, nil); aerr != nil {
+					return aerr
+				}
+				audited = true
+			}
 			return nil
 		}
 		if row.rec.State != StateDLPScanning && row.rec.State != StateUploadingStaged {
@@ -701,7 +717,16 @@ func (s *Store) quarantineLocked(ctx context.Context, scope Scope, fileID string
 		zeros := make([]byte, wrappedLen)
 		q := port.Rebind(s.dialect, `UPDATE tenant_staged_files SET state = ?, dlp_verdict = ?, wrapped_file_dek = ?, updated_at_ms = ? WHERE org_id = ? AND project_id = ? AND id = ?`)
 		_, uerr := tx.ExecContext(ctx, q, string(StateQuarantinedDLP), string(VerdictQuarantinedDLP), zeros, s.now(), scope.OrgID, scope.ProjectID, fileID)
-		return uerr
+		if uerr != nil {
+			return uerr
+		}
+		if s.txAudit != nil {
+			if aerr := s.appendAuditTx(ctx, tx, scope, "staged_file.quarantined", fileID, nil); aerr != nil {
+				return aerr
+			}
+			audited = true
+		}
+		return nil
 	})
 	if err != nil {
 		return err
@@ -709,6 +734,9 @@ func (s *Store) quarantineLocked(ctx context.Context, scope Scope, fileID string
 	_ = wrappedLen
 	_ = s.root.Remove(relChunkPath(scope.OrgID, scope.ProjectID, fileID))
 	s.releaseReservation(fileID)
+	if audited {
+		return nil
+	}
 	return s.appendAudit(ctx, scope, "staged_file.quarantined", fileID, nil)
 }
 
@@ -1050,6 +1078,7 @@ func (s *Store) MarkReady(ctx context.Context, scope Scope, fileID, mime, shaHex
 	if mime == "" {
 		mime = "application/octet-stream"
 	}
+	audited := false
 	err := s.withOrgTx(ctx, scope.OrgID, func(tx *sql.Tx) error {
 		q := port.Rebind(s.dialect, `UPDATE tenant_staged_files SET state = ?, dlp_verdict = ?, detected_mime_type = ?, plaintext_sha256 = ?, updated_at_ms = ? WHERE org_id = ? AND project_id = ? AND id = ? AND state = ?`)
 		res, uerr := tx.ExecContext(ctx, q, string(StateReady), string(VerdictCleanReady), mime, shaHex, s.now(), scope.OrgID, scope.ProjectID, fileID, string(StateDLPScanning))
@@ -1066,10 +1095,19 @@ func (s *Store) MarkReady(ctx context.Context, scope Scope, fileID, mime, shaHex
 			}
 			return ErrInvalidState
 		}
+		if s.txAudit != nil {
+			if aerr := s.appendAuditTx(ctx, tx, scope, "staged_file.ready", fileID, map[string]any{"sha256": shaHex, "mime": mime}); aerr != nil {
+				return aerr
+			}
+			audited = true
+		}
 		return nil
 	})
 	if err != nil {
 		return err
+	}
+	if audited {
+		return nil
 	}
 	return s.appendAudit(ctx, scope, "staged_file.ready", fileID, map[string]any{"sha256": shaHex, "mime": mime})
 }
@@ -1129,12 +1167,19 @@ func (s *Store) Shred(ctx context.Context, scope Scope, fileID string) error {
 	mu := s.fileLock(fileID)
 	mu.Lock()
 	defer mu.Unlock()
+	audited := false
 	err := s.withOrgTx(ctx, scope.OrgID, func(tx *sql.Tx) error {
 		row, lerr := s.loadRowTx(ctx, tx, scope, fileID)
 		if lerr != nil {
 			return lerr
 		}
 		if row.rec.State == StateShreddedDeleted {
+			if s.txAudit != nil {
+				if aerr := s.appendAuditTx(ctx, tx, scope, "staged_file.shredded", fileID, nil); aerr != nil {
+					return aerr
+				}
+				audited = true
+			}
 			return nil
 		}
 		if row.rec.State != StateExpiring {
@@ -1150,6 +1195,12 @@ func (s *Store) Shred(ctx context.Context, scope Scope, fileID string) error {
 		if n != 1 {
 			return ErrInvalidState
 		}
+		if s.txAudit != nil {
+			if aerr := s.appendAuditTx(ctx, tx, scope, "staged_file.shredded", fileID, nil); aerr != nil {
+				return aerr
+			}
+			audited = true
+		}
 		return nil
 	})
 	if err != nil {
@@ -1157,6 +1208,9 @@ func (s *Store) Shred(ctx context.Context, scope Scope, fileID string) error {
 	}
 	_ = s.root.Remove(relChunkPath(scope.OrgID, scope.ProjectID, fileID))
 	s.releaseReservation(fileID)
+	if audited {
+		return nil
+	}
 	return s.appendAudit(ctx, scope, "staged_file.shredded", fileID, nil)
 }
 
@@ -1318,6 +1372,22 @@ func (s *Store) appendAudit(ctx context.Context, scope Scope, eventType, fileID 
 	if s.audit == nil {
 		return nil
 	}
+	return s.audit.Append(ctx, s.buildAuditEvent(ctx, scope, eventType, fileID, meta))
+}
+
+// appendAuditTx appends the transition audit event inside tx when
+// the wired sink is transactional (the production DB logger).
+// Callers invoke it as the last step of the transition transaction;
+// a failure rolls the state change back with it. No-op when the
+// sink is not transactional (callers then append post-commit).
+func (s *Store) appendAuditTx(ctx context.Context, tx *sql.Tx, scope Scope, eventType, fileID string, meta map[string]any) error {
+	if s.txAudit == nil {
+		return nil
+	}
+	return s.txAudit.AppendTx(ctx, tx, s.buildAuditEvent(ctx, scope, eventType, fileID, meta))
+}
+
+func (s *Store) buildAuditEvent(ctx context.Context, scope Scope, eventType, fileID string, meta map[string]any) port.AuditEvent {
 	if meta == nil {
 		meta = map[string]any{}
 	}
@@ -1326,19 +1396,27 @@ func (s *Store) appendAudit(ctx context.Context, scope Scope, eventType, fileID 
 	if err != nil {
 		raw = []byte("{}")
 	}
-	actorKind, actorID := "staging_store", ""
-	if actor, ok := port.AuditActorFromContext(ctx); ok && actor.ActorID != "" {
-		actorKind, actorID = actor.ActorKind, actor.ActorID
+	// Data-plane store transitions are store-attributed system
+	// events unless the caller context carries an explicit audit
+	// actor (admin tenancy). The validating DB logger rejects an
+	// empty actor_id, so the fallback must be non-empty:
+	// SYSTEM/staging_store (cf. SYSTEM/mcp_hub, SYSTEM/system_reaper).
+	actorKind, actorID := "SYSTEM", "staging_store"
+	if actor, ok := port.AuditActorFromContext(ctx); ok {
+		actorID = actor.ActorID
+		actorKind = strings.TrimSpace(actor.ActorKind)
+		if actorKind == "" {
+			actorKind = "SYSTEM"
+		}
 	}
 	orgID := scope.OrgID
-	ev := port.AuditEvent{
+	return port.AuditEvent{
 		ID: idgen.MustNew(idgen.PrefixAudit), CreatedAtMs: s.now(),
 		OrgID: &orgID, ActorKind: actorKind, ActorID: actorID,
 		EntryPoint: "data_plane_guard", EventType: eventType,
 		TargetType: "tenant_staged_file", TargetID: fileID,
 		MetadataJSON: string(raw),
 	}
-	return s.audit.Append(ctx, ev)
 }
 
 // OpenScanHandle returns random-access plaintext for the DLP scanner
