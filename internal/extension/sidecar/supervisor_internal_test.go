@@ -344,3 +344,50 @@ func TestSupervisorEnvDefaultNoInherit(t *testing.T) {
 		t.Fatalf("opt-in inherit must include host env + cfg overrides, got secret=%v app=%v (%v)", secretFound, appFound, envOpt)
 	}
 }
+
+// SA Low residual: a superseded monitor's finishMonitor must not
+// clobber the new lifecycle's monitorRunning/cleanup (generation guard).
+func TestSupervisorFinishMonitorGenerationGuard(t *testing.T) {
+	sup, err := NewSupervisor(SupervisorConfig{
+		InstallationID: "inst-gen",
+		launchProcess:  (&fakeLauncher{}).launch,
+	})
+	if err != nil {
+		t.Fatalf("NewSupervisor: %v", err)
+	}
+	current := make(chan struct{})
+	stale := make(chan struct{})
+	cleanupCalled := false
+	sup.mu.Lock()
+	sup.doneCh = current
+	sup.monitorRunning = true
+	sup.cleanup = func() { cleanupCalled = true }
+	sup.mu.Unlock()
+
+	sup.finishMonitor(stale)
+	sup.mu.Lock()
+	stillRunning := sup.monitorRunning
+	sup.mu.Unlock()
+	if !stillRunning {
+		t.Fatal("stale finishMonitor must not clear monitorRunning of the current lifecycle")
+	}
+	if cleanupCalled {
+		t.Fatal("stale finishMonitor must not run the current lifecycle cleanup")
+	}
+	select {
+	case <-stale:
+	default:
+		t.Fatal("stale doneCh must still be closed")
+	}
+
+	sup.finishMonitor(current)
+	sup.mu.Lock()
+	running := sup.monitorRunning
+	sup.mu.Unlock()
+	if running {
+		t.Fatal("current finishMonitor must clear monitorRunning")
+	}
+	if !cleanupCalled {
+		t.Fatal("current finishMonitor must run cleanup")
+	}
+}

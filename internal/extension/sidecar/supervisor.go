@@ -444,12 +444,20 @@ func (s *Supervisor) monitor(first supervisedProcess, stopCh <-chan struct{}, do
 	}
 }
 
-// finishMonitor runs exactly once per monitor goroutine exit.
+// finishMonitor runs exactly once per monitor goroutine exit. The
+// generation guard (doneCh identity) prevents a superseded monitor
+// from clobbering a newer lifecycle's monitorRunning/cleanup when a
+// Start lands between this monitor's state write and its exit.
 func (s *Supervisor) finishMonitor(doneCh chan struct{}) {
 	s.mu.Lock()
-	s.monitorRunning = false
+	current := s.doneCh == doneCh
+	if current {
+		s.monitorRunning = false
+	}
 	s.mu.Unlock()
-	s.finishCleanup()
+	if current {
+		s.finishCleanup()
+	}
 	close(doneCh)
 }
 
