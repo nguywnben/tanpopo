@@ -106,6 +106,18 @@ components:
         type: string
         minLength: 1
         maxLength: 128
+    SyntheticProvenanceHeader:
+      name: X-Tanpopo-Synthetic-Provenance
+      in: header
+      required: false
+      description: >-
+        Opt-in EU AI Act synthetic-content provenance (TP-IMP-0083): when
+        "true", responses for generated media carry
+        X-Tanpopo-Synthetic-Provenance: true. Video content retrieval
+        always attaches the response header.
+      schema:
+        type: string
+        enum: ["true", "1"]
     DataRegionHeader:
       name: X-Tanpopo-Data-Region
       in: header
@@ -185,6 +197,54 @@ components:
         type: integer
         minimum: 0
 
+  responses:
+    MediaInvalidRequest:
+      description: Invalid request
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+    MediaUnauthorized:
+      description: Missing, expired, or wrong-plane Virtual Key
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+    MediaModalityForbidden:
+      description: Missing independent modality grant (modality_forbidden) or plane/route denial
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+    MediaNotFound:
+      description: Resource not found (non-disclosing)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+    MediaConflict:
+      description: Idempotency in-flight conflict or invalid state transition
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+    MediaUnprocessable:
+      description: >-
+        Pre-egress DLP blocked, binary trust gate, OCR page ceiling,
+        quarantined/not-ready staged input, or unresolved pricing/connection
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+    MediaBudgetExceeded:
+      description: Media escrow exceeds budget headroom
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+    MediaUpstreamFailed:
+      description: Upstream media dispatch failed (escrow settled UNRECONCILED; never zero spend post-dispatch)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+    MediaUnavailable:
+      description: Upstream media dispatch not wired on this deployment, or no active budget ledger covers this scope
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
   schemas:
     CanonicalError:
       type: object
@@ -1236,6 +1296,142 @@ components:
           type: array
           items: { $ref: "#/components/schemas/RealtimeUnsatisfiedControl" }
         recommended_mode: { type: string, enum: [GOVERNED_BIDI_PROXY] }
+
+    MediaSettlementFields:
+      type: object
+      description: >-
+        MEDIA_ESCROW metering block (TP-IMP-0083): pico-exact settlement with
+        micros projection. settlement_state is the budget_escrows state
+        (SETTLED_ACTUAL / SETTLED_ESTIMATED / SETTLED_UNRECONCILED /
+        RELEASED_ABORTED).
+      properties:
+        escrow_id: { type: string }
+        escrow_pico_str: { type: string }
+        settled_pico_str: { type: string }
+        settled_micros: { type: integer, format: int64 }
+        settlement_state: { type: string }
+    ImageGenerationRequest:
+      type: object
+      required: [model, prompt, size]
+      properties:
+        model: { type: string }
+        prompt: { type: string, maxLength: 65536 }
+        size: { type: string, example: "1024x1024" }
+        quality: { type: string, enum: [standard, hd] }
+        n: { type: integer, minimum: 1, maximum: 10, default: 1 }
+    ImageUpstreamData:
+      type: object
+      properties:
+        url: { type: string }
+        b64_json: { type: string }
+        width: { type: integer, format: int64 }
+        height: { type: integer, format: int64 }
+    ImageGenerationResponse:
+      type: object
+      properties:
+        created: { type: integer, format: int64 }
+        data:
+          type: array
+          items: { $ref: "#/components/schemas/ImageUpstreamData" }
+        image_count: { type: integer, format: int64 }
+        image_pixels: { type: integer, format: int64 }
+        provenance_headers_attached: { type: boolean }
+        settlement: { $ref: "#/components/schemas/MediaSettlementFields" }
+    SpeechRequest:
+      type: object
+      required: [model, input]
+      properties:
+        model: { type: string }
+        input: { type: string }
+        voice: { type: string }
+        response_format: { type: string, enum: [mp3, opus, aac, flac, wav, pcm], default: mp3 }
+        stream: { type: boolean, default: false }
+    TranscriptionJSONRequest:
+      type: object
+      required: [model, file_id]
+      description: >-
+        JSON STT admission over a READY staged audio file (purpose audio).
+        duration_ms is client-declared; omit it to probe the WAV header
+        in-boundary instead.
+      properties:
+        model: { type: string }
+        file_id: { type: string }
+        duration_ms: { type: integer, format: int64, minimum: 0 }
+        language: { type: string }
+    TranscriptionResponse:
+      type: object
+      properties:
+        text: { type: string }
+        language: { type: string }
+        duration_ms: { type: integer, format: int64 }
+        pii_redactions_applied_count: { type: integer }
+        settlement: { $ref: "#/components/schemas/MediaSettlementFields" }
+    VideoCreateRequest:
+      type: object
+      required: [model, prompt, duration_ms]
+      properties:
+        model: { type: string }
+        prompt: { type: string, maxLength: 65536 }
+        duration_ms: { type: integer, format: int64, minimum: 1, maximum: 60000 }
+        resolution: { type: string, example: "1080p" }
+        resolution_tier: { type: string }
+        reference_file_id: { type: string }
+    VideoJobResource:
+      type: object
+      description: >-
+        Async media job (TP-IMP-0083, LC-08). States: CONNECT_TOKEN_ISSUED,
+        ACTIVE_STREAMING_OR_RENDERING, CLOSING_SETTLING, COMPLETED,
+        TERMINATED_POLICY, FAILED, CONNECT_TOKEN_EXPIRED_UNREDEEMED,
+        ASSET_TTL_EXPIRED.
+      properties:
+        id: { type: string, example: "tpv_01J9VEXAMPLE000000000000" }
+        object: { type: string, const: video }
+        model: { type: string }
+        connection_id: { type: string }
+        modality: { type: string, enum: [VIDEO_GENERATION, AUDIO_BATCH_SYNTHESIS] }
+        escrow_id: { type: string }
+        state: { type: string }
+        resolution_tier: { type: string }
+        rendered_duration_ms: { type: integer, format: int64 }
+        asset_expires_at_ms: { type: integer, format: int64 }
+        created_at_ms: { type: integer, format: int64 }
+        escrow_pico_str: { type: string }
+        settled_pico_str: { type: string }
+        settled_micros: { type: integer, format: int64 }
+        settlement_state: { type: string }
+        staged_output_file_id: { type: string }
+        content_url: { type: string }
+    OCRRequest:
+      type: object
+      required: [model]
+      description: >-
+        Exactly one document source: file_id (READY staged file, purpose
+        ocr), document_base64 (inline, staged in-boundary), or document_url
+        (SSRF-guarded fetch, disabled unless policy explicitly allows it).
+      properties:
+        model: { type: string }
+        file_id: { type: string }
+        document_url: { type: string, format: uri }
+        document_base64: { type: string }
+        structured_annotation: { type: boolean, default: false }
+        annotation_schema: { type: ["object", "null"] }
+    OCRPage:
+      type: object
+      properties:
+        page: { type: integer, format: int64 }
+        markdown: { type: string }
+        annotations: { type: ["object", "null"] }
+    OCRResponse:
+      type: object
+      properties:
+        pages:
+          type: array
+          items: { $ref: "#/components/schemas/OCRPage" }
+        pages_processed: { type: integer, format: int64 }
+        annotated_pages: { type: integer, format: int64 }
+        page_count_pre_dispatch: { type: integer, format: int64 }
+        pii_redactions_applied_count: { type: integer }
+        settlement: { $ref: "#/components/schemas/MediaSettlementFields" }
 
 paths:
   /healthz:
@@ -3385,3 +3581,340 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+  /v1/images/generations:
+    post:
+      tags: [UnifiedInference]
+      operationId: generateImages
+      summary: >-
+        Generate images with per-image count + megapixel metering over a
+        MEDIA_ESCROW hold (TP-IMP-0083, FEAT-128). Requires the
+        image_generation modality grant; missing grant fails closed 403
+        modality_forbidden with zero spend.
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+        - $ref: "#/components/parameters/SyntheticProvenanceHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ImageGenerationRequest" }
+      responses:
+        "200":
+          description: Images rendered and settled at exact count/pixels
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ImageGenerationResponse" }
+        "400": { $ref: "#/components/responses/MediaInvalidRequest" }
+        "401": { $ref: "#/components/responses/MediaUnauthorized" }
+        "403": { $ref: "#/components/responses/MediaModalityForbidden" }
+        "409": { $ref: "#/components/responses/MediaConflict" }
+        "422": { $ref: "#/components/responses/MediaUnprocessable" }
+        "429": { $ref: "#/components/responses/MediaBudgetExceeded" }
+        "502": { $ref: "#/components/responses/MediaUpstreamFailed" }
+        "503": { $ref: "#/components/responses/MediaUnavailable" }
+  /v1/images/edits:
+    post:
+      tags: [UnifiedInference]
+      operationId: editImages
+      summary: >-
+        Edit an image (optional mask) streamed through the encrypted staging
+        store and the five-stage inspector before dispatch (TP-IMP-0083).
+        Requires the image_edit modality grant.
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+        - $ref: "#/components/parameters/SyntheticProvenanceHeader"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [image, prompt, model, size]
+              properties:
+                image: { type: string, format: binary }
+                mask: { type: string, format: binary }
+                prompt: { type: string }
+                model: { type: string }
+                size: { type: string, example: "1024x1024" }
+                quality: { type: string, enum: [standard, hd] }
+                n: { type: integer, minimum: 1, maximum: 10 }
+      responses:
+        "200":
+          description: Edited images rendered and settled
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ImageGenerationResponse" }
+        "400": { $ref: "#/components/responses/MediaInvalidRequest" }
+        "401": { $ref: "#/components/responses/MediaUnauthorized" }
+        "403": { $ref: "#/components/responses/MediaModalityForbidden" }
+        "409": { $ref: "#/components/responses/MediaConflict" }
+        "413": { $ref: "#/components/responses/MediaInvalidRequest" }
+        "415": { $ref: "#/components/responses/MediaUnprocessable" }
+        "422": { $ref: "#/components/responses/MediaUnprocessable" }
+        "429": { $ref: "#/components/responses/MediaBudgetExceeded" }
+        "502": { $ref: "#/components/responses/MediaUpstreamFailed" }
+        "503": { $ref: "#/components/responses/MediaUnavailable" }
+  /v1/videos:
+    post:
+      tags: [UnifiedInference]
+      operationId: createVideoJob
+      summary: >-
+        Create an async video job under a durable MEDIA_ESCROW (TP-IMP-0083,
+        LC-08). Requires the video_generation modality grant. The job starts
+        CONNECT_TOKEN_ISSUED; rendering and settlement follow LC-08.
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/VideoCreateRequest" }
+      responses:
+        "202":
+          description: Video job persisted with escrow acquired
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VideoJobResource" }
+        "400": { $ref: "#/components/responses/MediaInvalidRequest" }
+        "401": { $ref: "#/components/responses/MediaUnauthorized" }
+        "403": { $ref: "#/components/responses/MediaModalityForbidden" }
+        "409": { $ref: "#/components/responses/MediaConflict" }
+        "422": { $ref: "#/components/responses/MediaUnprocessable" }
+        "429": { $ref: "#/components/responses/MediaBudgetExceeded" }
+        "503": { $ref: "#/components/responses/MediaUnavailable" }
+  /v1/videos/{videoId}:
+    parameters:
+      - name: videoId
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      tags: [UnifiedInference]
+      operationId: getVideoJob
+      summary: Poll an async video job (lazy asset expiry purges past TTL)
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+      responses:
+        "200":
+          description: Video job state with escrow economics
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VideoJobResource" }
+        "401": { $ref: "#/components/responses/MediaUnauthorized" }
+        "403": { $ref: "#/components/responses/MediaModalityForbidden" }
+        "404": { $ref: "#/components/responses/MediaNotFound" }
+    delete:
+      tags: [UnifiedInference]
+      operationId: cancelVideoJobByDelete
+      summary: Cancel an async video job (alias of POST cancel)
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      responses:
+        "200":
+          description: Cancellation recorded (pre-render releases; rendering settles incurred)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VideoJobResource" }
+        "401": { $ref: "#/components/responses/MediaUnauthorized" }
+        "403": { $ref: "#/components/responses/MediaModalityForbidden" }
+        "404": { $ref: "#/components/responses/MediaNotFound" }
+        "409": { $ref: "#/components/responses/MediaConflict" }
+  /v1/videos/{videoId}/cancel:
+    post:
+      tags: [UnifiedInference]
+      operationId: cancelVideoJob
+      summary: >-
+        Cancel an async video job. Pre-render cancels release the escrow;
+        cancels during rendering park in CLOSING_SETTLING and settle the
+        rendered continuation's incurred millis — never zero spend.
+      parameters:
+        - name: videoId
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      responses:
+        "200":
+          description: Cancellation recorded
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VideoJobResource" }
+        "401": { $ref: "#/components/responses/MediaUnauthorized" }
+        "403": { $ref: "#/components/responses/MediaModalityForbidden" }
+        "404": { $ref: "#/components/responses/MediaNotFound" }
+        "409": { $ref: "#/components/responses/MediaConflict" }
+  /v1/videos/{videoId}/content:
+    get:
+      tags: [UnifiedInference]
+      operationId: getVideoContent
+      summary: >-
+        Stream a completed video asset. Synthetic provenance headers attach
+        on retrieval; expired assets purge to ASSET_TTL_EXPIRED and read 404.
+      parameters:
+        - name: videoId
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/RequestIdHeader"
+      responses:
+        "200":
+          description: Video asset bytes
+          content:
+            video/mp4: { schema: { type: string, format: binary } }
+        "401": { $ref: "#/components/responses/MediaUnauthorized" }
+        "403": { $ref: "#/components/responses/MediaModalityForbidden" }
+        "404": { $ref: "#/components/responses/MediaNotFound" }
+        "409": { $ref: "#/components/responses/MediaConflict" }
+  /v1/audio/speech:
+    post:
+      tags: [UnifiedInference]
+      operationId: synthesizeSpeech
+      summary: >-
+        Text-to-speech settling exact UTF-8 code-point counts (TP-IMP-0083).
+        Requires the audio_speech_tts modality grant. Audio bytes stream in
+        the body; settlement metering rides X-Tanpopo-* response headers.
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+        - $ref: "#/components/parameters/SyntheticProvenanceHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SpeechRequest" }
+      responses:
+        "200":
+          description: Synthesized audio settled at exact character count
+          headers:
+            X-Tanpopo-TTS-Utf8-Chars: { schema: { type: integer } }
+            X-Tanpopo-Settled-Pico-Str: { schema: { type: string } }
+            X-Tanpopo-Settled-Micros: { schema: { type: integer } }
+            X-Tanpopo-Settlement-State: { schema: { type: string } }
+          content:
+            audio/*: { schema: { type: string, format: binary } }
+        "400": { $ref: "#/components/responses/MediaInvalidRequest" }
+        "401": { $ref: "#/components/responses/MediaUnauthorized" }
+        "403": { $ref: "#/components/responses/MediaModalityForbidden" }
+        "409": { $ref: "#/components/responses/MediaConflict" }
+        "422": { $ref: "#/components/responses/MediaUnprocessable" }
+        "429": { $ref: "#/components/responses/MediaBudgetExceeded" }
+        "502": { $ref: "#/components/responses/MediaUpstreamFailed" }
+        "503": { $ref: "#/components/responses/MediaUnavailable" }
+  /v1/audio/transcriptions:
+    post:
+      tags: [UnifiedInference]
+      operationId: transcribeAudio
+      summary: >-
+        Transcribe audio (multipart file upload or JSON staged file_id),
+        settling upstream-reported duration millis with post-STT redaction
+        (TP-IMP-0083). Requires the audio_transcription_stt modality grant.
+        Raw audio to untrusted external endpoints under a blocking mandate
+        fails closed 422 binary_audio_pre_egress_inspection_unsupported with
+        zero outbound bytes.
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, model]
+              properties:
+                file: { type: string, format: binary }
+                model: { type: string }
+                language: { type: string }
+                duration_ms: { type: integer, format: int64 }
+          application/json:
+            schema: { $ref: "#/components/schemas/TranscriptionJSONRequest" }
+      responses:
+        "200":
+          description: Redacted transcript settled at upstream duration
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TranscriptionResponse" }
+        "400": { $ref: "#/components/responses/MediaInvalidRequest" }
+        "401": { $ref: "#/components/responses/MediaUnauthorized" }
+        "403": { $ref: "#/components/responses/MediaModalityForbidden" }
+        "409": { $ref: "#/components/responses/MediaConflict" }
+        "422": { $ref: "#/components/responses/MediaUnprocessable" }
+        "429": { $ref: "#/components/responses/MediaBudgetExceeded" }
+        "502": { $ref: "#/components/responses/MediaUpstreamFailed" }
+        "503": { $ref: "#/components/responses/MediaUnavailable" }
+  /v1/audio/translations:
+    post:
+      tags: [UnifiedInference]
+      operationId: translateAudio
+      summary: >-
+        Translate audio to English text under the same metering, trust gate,
+        and post-STT redaction as transcriptions (TP-IMP-0083).
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, model]
+              properties:
+                file: { type: string, format: binary }
+                model: { type: string }
+                language: { type: string }
+                duration_ms: { type: integer, format: int64 }
+          application/json:
+            schema: { $ref: "#/components/schemas/TranscriptionJSONRequest" }
+      responses:
+        "200":
+          description: Redacted translation settled at upstream duration
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TranscriptionResponse" }
+        "400": { $ref: "#/components/responses/MediaInvalidRequest" }
+        "401": { $ref: "#/components/responses/MediaUnauthorized" }
+        "403": { $ref: "#/components/responses/MediaModalityForbidden" }
+        "409": { $ref: "#/components/responses/MediaConflict" }
+        "422": { $ref: "#/components/responses/MediaUnprocessable" }
+        "429": { $ref: "#/components/responses/MediaBudgetExceeded" }
+        "502": { $ref: "#/components/responses/MediaUpstreamFailed" }
+        "503": { $ref: "#/components/responses/MediaUnavailable" }
+  /v1/ocr:
+    post:
+      tags: [UnifiedInference]
+      operationId: extractOCR
+      summary: >-
+        Per-page metered document OCR with structured annotation surcharge
+        (TP-IMP-0083, FEAT-129): pages * (base + annotation) settled exact.
+        Page ceilings and confidentiality gates fail closed pre-dispatch;
+        remote document_url fetching is disabled unless policy explicitly
+        allows it (400 remote_document_url_disabled). Requires the
+        document_ocr modality grant.
+      parameters:
+        - $ref: "#/components/parameters/RequestIdHeader"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OCRRequest" }
+      responses:
+        "200":
+          description: Redacted per-page extraction settled at upstream pages
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OCRResponse" }
+        "400": { $ref: "#/components/responses/MediaInvalidRequest" }
+        "401": { $ref: "#/components/responses/MediaUnauthorized" }
+        "403": { $ref: "#/components/responses/MediaModalityForbidden" }
+        "409": { $ref: "#/components/responses/MediaConflict" }
+        "422": { $ref: "#/components/responses/MediaUnprocessable" }
+        "429": { $ref: "#/components/responses/MediaBudgetExceeded" }
+        "502": { $ref: "#/components/responses/MediaUpstreamFailed" }
+        "503": { $ref: "#/components/responses/MediaUnavailable" }
