@@ -327,6 +327,25 @@ func TestLicenseLockfilesUILayoutAndCanary(t *testing.T) {
 		assertViolationsContainRule(t, root, checkOptions{lockfiles: true}, "single-npm-lockfile")
 	})
 
+	t.Run("allows scoped sdk/ts lockfile (E5) but still rejects other secondary lockfiles", func(t *testing.T) {
+		root := seedCleanRepo(t)
+		writeTestFile(t, root, "sdk/ts/package.json", `{"name":"@tanpopo/sdk-ts","license":"Apache-2.0"}`)
+		writeTestFile(t, root, "sdk/ts/package-lock.json", `{"name":"@tanpopo/sdk-ts","lockfileVersion":3,"packages":{"":{"license":"Apache-2.0"}}}`)
+		violations, err := runChecks(checkOptions{lockfiles: true, rootDir: root})
+		if err != nil {
+			t.Fatalf("unexpected execution error: %v", err)
+		}
+		for _, v := range violations {
+			if v.Rule == "single-npm-lockfile" {
+				t.Fatalf("scoped sdk/ts lockfile must be allowed (E5), got %v", violations)
+			}
+		}
+		writeTestFile(t, root, "sdk/other/package-lock.json", `{}`)
+		assertViolationsContainRule(t, root, checkOptions{lockfiles: true}, "single-npm-lockfile")
+		writeTestFile(t, root, "sdk/ts/yarn.lock", "# yarn lockfile\n")
+		assertViolationsContainRule(t, root, checkOptions{lockfiles: true}, "single-npm-lockfile")
+	})
+
 	t.Run("rejects root overflow-x hidden, CRLF tokens, retired beige/ochre palette, missing Astryx neutral theme, external CDN URLs, and Vietnamese UI copy", func(t *testing.T) {
 		root := seedCleanRepo(t)
 		writeTestFile(t, root, "web/console/src/styles/tokens.css", ":root {\r\n  --tp-bg-canvas: var(--color-background-body);\r\n  --tp-ink-primary: var(--color-text-primary);\r\n}\r\n")

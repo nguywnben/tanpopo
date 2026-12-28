@@ -1415,12 +1415,25 @@ func checkLockfiles(rootDir string) ([]Violation, error) {
 				Message: "competing JS package-manager lockfile is forbidden (use web/console/package-lock.json only)",
 			})
 		case "package-lock.json":
-			if relSlash != "web/console/package-lock.json" {
+			// E5 (TP-IMP-0086): the TypeScript guest SDK is the single
+			// scoped secondary-lockfile exception. It must sit beside
+			// sdk/ts/package.json and is installed only via
+			// `npm ci --ignore-scripts`; yarn/pnpm/bun stay banned.
+			if relSlash == "sdk/ts/package-lock.json" {
+				if _, serr := os.Stat(filepath.Join(rootDir, "sdk", "ts", "package.json")); serr != nil {
+					violations = append(violations, Violation{
+						Check:   "lockfiles",
+						Rule:    "single-npm-lockfile",
+						File:    relSlash,
+						Message: "scoped sdk/ts/package-lock.json requires sibling sdk/ts/package.json (E5)",
+					})
+				}
+			} else if relSlash != "web/console/package-lock.json" {
 				violations = append(violations, Violation{
 					Check:   "lockfiles",
 					Rule:    "single-npm-lockfile",
 					File:    relSlash,
-					Message: "secondary package-lock.json outside web/console/package-lock.json is forbidden",
+					Message: "secondary package-lock.json outside web/console/package-lock.json is forbidden (sole exception: sdk/ts/package-lock.json, E5)",
 				})
 			}
 		}
