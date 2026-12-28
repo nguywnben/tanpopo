@@ -13,9 +13,37 @@
       "from_state": "READY_FOR_EXECUTION",
       "to_state": "IMPLEMENTATION_IN_PROGRESS",
       "commit_sha": "478ff4d071fe444bc722ed072364788728518d1d"
+    },
+    {
+      "unit_id": "TP-IMP-0084",
+      "from_state": "IMPLEMENTATION_IN_PROGRESS",
+      "to_state": "IMPLEMENTATION_COMPLETED",
+      "commit_sha": "bff27239ba907af0c205a09f6bdfd6799da3514e"
+    },
+    {
+      "unit_id": "TP-IMP-0084",
+      "from_state": "IMPLEMENTATION_COMPLETED",
+      "to_state": "VERIFICATION_PENDING",
+      "commit_sha": "bff27239ba907af0c205a09f6bdfd6799da3514e"
+    },
+    {
+      "unit_id": "TP-IMP-0084",
+      "from_state": "VERIFICATION_PENDING",
+      "to_state": "BLOCKED_OR_FAILED",
+      "commit_sha": "bff27239ba907af0c205a09f6bdfd6799da3514e"
     }
   ],
   "reviews": [],
-  "findings": [],
+  "findings": [
+    {
+      "unit_id": "TP-IMP-0084",
+      "finding_id": "TP-IMP-0084-FINDING-001",
+      "severity": "BLOCKING",
+      "status": "OPEN",
+      "found_at_sha": "bff27239ba907af0c205a09f6bdfd6799da3514e",
+      "remediation_sha": null,
+      "summary": "TP-IMP-0081 defect: staging.Store.appendAudit emits empty ActorID (no data-plane WithAuditActor injection in ingress authenticators or serve wiring); audit.NewLogger rejects empty actor_id, so Quarantine/MarkReady fail after tx commit. Production /v1/files uploads return 500 instead of 422 staged_file_dlp_quarantined (denied) or 200 READY (clean); clean media OCR staging returns 500. Evidence: tests/security TestW2PreEgressDLP subtests secret_upload_quarantined_422, clean_upload_ready_and_batch_queued, staged_secret_upload_quarantined, clean_inline_control_dispatches_once FAIL at head bff27239; probe error 'actor_kind, actor_id, event_type, target_type, and target_id are required'. Routed to TP-IMP-0081 owner (Software Engineer) via Tech Lead; gate does not patch production (spec section 3)."
+    }
+  ],
   "wave_gate": null
 }
