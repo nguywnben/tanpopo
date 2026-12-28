@@ -34,7 +34,56 @@
   "verification_status": "NOT_STARTED",
   "verification_evidence": [],
   "independent_review_ids": [],
-  "path_refinements": [],
+  "path_refinements": [
+    {
+      "unit_id": "TP-IMP-0083",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2ba2d-1346-7486-a983-c8579469b812",
+      "reason": "Additive tpv media-video-job prefix appended at end of canonical list only (44->45 with stale count comments corrected); spec wire handles tpv_* (Tech Lead ruling on PAND-121).",
+      "paths": [
+        "internal/pkg/idgen/idgen.go",
+        "internal/pkg/idgen/idgen_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0083",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2ba2d-1346-7486-a983-c8579469b812",
+      "reason": "One MediaHandler ServerConfig field + MediaAuthenticator deriving modality grants from VK route allowlist + registration of exactly the 11 media operations (media/OCR routes only when wired) (Tech Lead ruling on PAND-121).",
+      "paths": [
+        "internal/ingress/http/server.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0083",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2ba2d-1346-7486-a983-c8579469b812",
+      "reason": "Media service+handler construction at existing ingress construction site only (staging reuse, SnapshotPricer, scanner/redactor adapters, fail-closed trust, upstream unwired DEV-0083-A) plus authenticator/header assignment and Bind (Tech Lead ruling on PAND-121).",
+      "paths": [
+        "cmd/tanpopo/serve.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0083",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2ba2d-1346-7486-a983-c8579469b812",
+      "reason": "New kind-specific SettleMediaEscrow mirroring SettleBatchEscrow/SettleSessionEscrow (MEDIA_ESCROW kind guard, capped incurred, CAS idempotent) with test; new files only, no sibling ledger edits (Tech Lead ruling on PAND-121).",
+      "paths": [
+        "internal/finops/ledger/media_settlement.go",
+        "internal/finops/ledger/media_settlement_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0083",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2ba2d-1346-7486-a983-c8579469b812",
+      "reason": "Adapter/server test siblings for wired-only media route registration, modality-grant derivation, and unbound-authenticator fail-closed coverage; no production logic (Tech Lead ruling on PAND-121).",
+      "paths": [
+        "internal/ingress/http/tpimp0083_test.go",
+        "internal/ingress/http/tpimp0083_internal_test.go"
+      ]
+    }
+  ],
   "migration_refinements": [],
   "blocker_or_failure": null,
   "acceptance_authority": null,
