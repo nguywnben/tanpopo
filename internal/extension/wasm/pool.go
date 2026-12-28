@@ -317,7 +317,7 @@ func (p *wasmPool) exec(ctx context.Context, reqID string, fnNames []string, inp
 		if err != nil {
 			return nil, err
 		}
-		defer releaseDRR(time.Since(admissionStart))
+		defer func() { releaseDRR(time.Since(admissionStart)) }()
 	}
 
 	// Stage 1 (SPIKE-02 Invariant #2): Acquire slot under admission context BEFORE arming CPU watchdog.
