@@ -61,6 +61,8 @@ func NewCommand(opts Options) *cobra.Command {
 		newPackCmd(opts),
 		newVerifyCmd(opts),
 		newMigrateCheckCmd(opts),
+		newProfileCmd(opts),
+		newDevCmd(opts),
 		newReleaseSignCmd(opts),
 		newReleaseVerifyCmd(opts),
 	)
@@ -93,6 +95,8 @@ func newInitCmd(opts Options) *cobra.Command {
 		namespace string
 		dir       string
 		force     bool
+		lang      string
+		category  string
 	)
 	cmd := &cobra.Command{
 		Use:   "init <name>",
@@ -108,6 +112,8 @@ func newInitCmd(opts Options) *cobra.Command {
 				Tier:      tier,
 				Dir:       dir,
 				Force:     force,
+				Lang:      lang,
+				Category:  category,
 			})
 			if err != nil {
 				return err
@@ -119,6 +125,8 @@ func newInitCmd(opts Options) *cobra.Command {
 	cmd.Flags().StringVar(&namespace, "namespace", "example", i18n.T(loc, "cli.plugin.init.flag.namespace"))
 	cmd.Flags().StringVarP(&dir, "dir", "o", "", i18n.T(loc, "cli.plugin.init.flag.dir"))
 	cmd.Flags().BoolVar(&force, "force", false, i18n.T(loc, "cli.plugin.init.flag.force"))
+	cmd.Flags().StringVar(&lang, "lang", "", "Authoring SDK language: go|rust|ts|ts-aot|yaml|sidecar-go (TP-IMP-0086)")
+	cmd.Flags().StringVar(&category, "category", "", "12-category contract, e.g. PROVIDER_ADAPTER, TOOL_CONNECTOR (TP-IMP-0086)")
 	return cmd
 }
 
@@ -149,6 +157,7 @@ func newValidateCmd(opts Options) *cobra.Command {
 func newTestCmd(opts Options) *cobra.Command {
 	loc := resolveLocale(opts)
 	var cassettePath string
+	var fuzzDuration string
 	cmd := &cobra.Command{
 		Use:   "test [dir]",
 		Short: i18n.T(loc, "cli.plugin.test.short"),
@@ -172,10 +181,25 @@ func newTestCmd(opts Options) *cobra.Command {
 			if report != nil {
 				_ = renderTestReport(cmd, opts, report)
 			}
-			return err
+			if err != nil {
+				return err
+			}
+			if strings.TrimSpace(fuzzDuration) != "" {
+				dur, perr := time.ParseDuration(strings.TrimSpace(fuzzDuration))
+				if perr != nil || dur <= 0 {
+					return &testharness.ExitError{Code: testharness.ExitValidation, Message: fmt.Sprintf("--fuzz %q must be a positive duration like 10s", fuzzDuration), Cause: perr}
+				}
+				freport, ferr := testharness.FuzzExtension(ctx, testharness.FuzzOptions{Dir: target, Duration: dur})
+				if freport != nil {
+					_ = renderFuzzReport(cmd, opts, freport)
+				}
+				return ferr
+			}
+			return nil
 		},
 	}
 	cmd.Flags().StringVar(&cassettePath, "cassette", "", i18n.T(loc, "cli.plugin.test.flag.cassette"))
+	cmd.Flags().StringVar(&fuzzDuration, "fuzz", "", "After cassettes pass, run the offline ABI mutation fuzzer for this duration, e.g. 10s (TP-IMP-0086)")
 	return cmd
 }
 
@@ -227,6 +251,33 @@ func packExtensionCLI(ctx context.Context, dir, outPath string, sign packSignOpt
 		signers = []tpkg.Signer{{KeyID: strings.TrimSpace(sign.keyID), Role: role, Key: priv, SignedAtUTC: signedAt}}
 	}
 	meta := builtin.EnvelopeMetaForManifest(vm)
+	// TP-IMP-0086: stamp the authoring SDK declaration (tanpopo.sdk.json)
+	// into the envelope when present so the packed ABI/category/SDK
+	// identity travels with the artifact (BR-102-03, BR-103-03).
+	if prof, hasProf, perr := testharness.LoadSDKProfile(absDir); perr != nil {
+		return nil, perr
+	} else if hasProf && prof != nil {
+		if strings.TrimSpace(prof.Category) != "" {
+			meta.Category = strings.TrimSpace(prof.Category)
+		}
+		if strings.TrimSpace(prof.ABIVersion) != "" {
+			meta.ABIVersion = strings.TrimSpace(prof.ABIVersion)
+		}
+		if strings.TrimSpace(prof.MinGatewayVersion) != "" {
+			meta.MinGatewayVersion = strings.TrimSpace(prof.MinGatewayVersion)
+		}
+		if strings.TrimSpace(prof.SDKLanguage) != "" {
+			lang := strings.TrimSpace(prof.SDKLanguage)
+			if lang == testharness.SDKLanguageTS && prof.EffectiveTSProfile() == testharness.TSProfileAOT {
+				lang = testharness.SDKLanguageTSAOT
+			}
+			ver := strings.TrimSpace(prof.SDKVersion)
+			if ver == "" {
+				ver = "1.1.0"
+			}
+			meta.SDKProfile = lang + "@" + ver
+		}
+	}
 	packed, err := tpkg.PackFS(os.DirFS(absDir), ".", meta, signers)
 	if err != nil {
 		return nil, &testharness.ExitError{Code: testharness.ExitValidation, Message: "pack canonical .tpkg tree", Cause: err}
