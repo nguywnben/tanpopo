@@ -1777,8 +1777,17 @@ func (s *Server) authenticateStagedScope(w http.ResponseWriter, r *http.Request,
 	// Thread the admission stream context (kill-switch/armable
 	// cancellation) into the caller's request so staged handlers
 	// running on r.Context() abort with it (SA L4); done() cancels
-	// it on handler exit.
-	*r = *r.WithContext(streamCtx)
+	// it on handler exit. Attach the authenticated Virtual Key as
+	// the request AuditActor so staging audit events carry the real
+	// per-request identity (TP-IMP-0084-FINDING-001, PAND-177):
+	// the production DB audit logger rejects an empty ActorID.
+	auditCtx := storageport.WithAuditActor(streamCtx, storageport.AuditActor{
+		ActorKind:  "VIRTUAL_KEY",
+		ActorID:    match.Key.ID,
+		EntryPoint: storageport.AuditEntryPointDataPlaneGuard,
+		RequestID:  meta.RequestID,
+	})
+	*r = *r.WithContext(auditCtx)
 	done = func() {
 		cancelStream()
 		s.snapshots.Streams().Unregister(match.Key.ID, handleID)
@@ -1835,7 +1844,16 @@ func (s *Server) authenticateMediaScope(w http.ResponseWriter, r *http.Request, 
 	if !admitted {
 		return media.Scope{}, func() {}, false
 	}
-	*r = *r.WithContext(streamCtx)
+	// Attach the authenticated Virtual Key as the request
+	// AuditActor (TP-IMP-0084-FINDING-001, PAND-177) so media/OCR
+	// staging audit events carry the real per-request identity.
+	auditCtx := storageport.WithAuditActor(streamCtx, storageport.AuditActor{
+		ActorKind:  "VIRTUAL_KEY",
+		ActorID:    match.Key.ID,
+		EntryPoint: storageport.AuditEntryPointDataPlaneGuard,
+		RequestID:  meta.RequestID,
+	})
+	*r = *r.WithContext(auditCtx)
 	done := func() {
 		cancelStream()
 		s.snapshots.Streams().Unregister(match.Key.ID, handleID)

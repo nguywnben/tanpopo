@@ -684,31 +684,32 @@ func (s *Store) quarantineLocked(ctx context.Context, scope Scope, fileID string
 	mu := s.fileLock(fileID)
 	mu.Lock()
 	defer mu.Unlock()
-	var wrappedLen int
 	err := s.withOrgTx(ctx, scope.OrgID, func(tx *sql.Tx) error {
 		row, lerr := s.loadRowTx(ctx, tx, scope, fileID)
 		if lerr != nil {
 			return lerr
 		}
 		if row.rec.State == StateQuarantinedDLP {
-			wrappedLen = len(row.wrapped)
-			return nil
+			return s.appendAuditTx(ctx, tx, scope, "staged_file.quarantined", fileID, nil)
 		}
 		if row.rec.State != StateDLPScanning && row.rec.State != StateUploadingStaged {
 			return ErrInvalidState
 		}
-		wrappedLen = len(row.wrapped)
-		zeros := make([]byte, wrappedLen)
+		zeros := make([]byte, len(row.wrapped))
 		q := port.Rebind(s.dialect, `UPDATE tenant_staged_files SET state = ?, dlp_verdict = ?, wrapped_file_dek = ?, updated_at_ms = ? WHERE org_id = ? AND project_id = ? AND id = ?`)
-		_, uerr := tx.ExecContext(ctx, q, string(StateQuarantinedDLP), string(VerdictQuarantinedDLP), zeros, s.now(), scope.OrgID, scope.ProjectID, fileID)
-		return uerr
+		if _, uerr := tx.ExecContext(ctx, q, string(StateQuarantinedDLP), string(VerdictQuarantinedDLP), zeros, s.now(), scope.OrgID, scope.ProjectID, fileID); uerr != nil {
+			return uerr
+		}
+		return s.appendAuditTx(ctx, tx, scope, "staged_file.quarantined", fileID, nil)
 	})
 	if err != nil {
 		return err
 	}
-	_ = wrappedLen
 	_ = s.root.Remove(relChunkPath(scope.OrgID, scope.ProjectID, fileID))
 	s.releaseReservation(fileID)
+	if s.hasTxAuditSink() {
+		return nil
+	}
 	return s.appendAudit(ctx, scope, "staged_file.quarantined", fileID, nil)
 }
 
@@ -1066,10 +1067,13 @@ func (s *Store) MarkReady(ctx context.Context, scope Scope, fileID, mime, shaHex
 			}
 			return ErrInvalidState
 		}
-		return nil
+		return s.appendAuditTx(ctx, tx, scope, "staged_file.ready", fileID, map[string]any{"sha256": shaHex, "mime": mime})
 	})
 	if err != nil {
 		return err
+	}
+	if s.hasTxAuditSink() {
+		return nil
 	}
 	return s.appendAudit(ctx, scope, "staged_file.ready", fileID, map[string]any{"sha256": shaHex, "mime": mime})
 }
@@ -1135,7 +1139,7 @@ func (s *Store) Shred(ctx context.Context, scope Scope, fileID string) error {
 			return lerr
 		}
 		if row.rec.State == StateShreddedDeleted {
-			return nil
+			return s.appendAuditTx(ctx, tx, scope, "staged_file.shredded", fileID, nil)
 		}
 		if row.rec.State != StateExpiring {
 			return ErrInvalidState
@@ -1150,13 +1154,16 @@ func (s *Store) Shred(ctx context.Context, scope Scope, fileID string) error {
 		if n != 1 {
 			return ErrInvalidState
 		}
-		return nil
+		return s.appendAuditTx(ctx, tx, scope, "staged_file.shredded", fileID, nil)
 	})
 	if err != nil {
 		return err
 	}
 	_ = s.root.Remove(relChunkPath(scope.OrgID, scope.ProjectID, fileID))
 	s.releaseReservation(fileID)
+	if s.hasTxAuditSink() {
+		return nil
+	}
 	return s.appendAudit(ctx, scope, "staged_file.shredded", fileID, nil)
 }
 
@@ -1314,10 +1321,18 @@ func (s *Store) StartCleaner(ctx context.Context, interval time.Duration, purger
 	}
 }
 
-func (s *Store) appendAudit(ctx context.Context, scope Scope, eventType, fileID string, meta map[string]any) error {
-	if s.audit == nil {
-		return nil
-	}
+// System-actor fallback for staging audit events whose context
+// carries no per-request AuditActor (background cleaner, internal
+// callers). The validating DB audit logger rejects an empty
+// ActorID, so the fallback is a defined system identity, never
+// empty (TP-IMP-0084-FINDING-001, PAND-177). Follows the tenancy
+// SYSTEM-fallback precedent in storage/{sqlite,postgres}.
+const (
+	systemAuditActorKind = "SYSTEM"
+	systemAuditActorID   = "staging_store"
+)
+
+func (s *Store) auditEvent(ctx context.Context, scope Scope, eventType, fileID string, meta map[string]any) port.AuditEvent {
 	if meta == nil {
 		meta = map[string]any{}
 	}
@@ -1326,19 +1341,61 @@ func (s *Store) appendAudit(ctx context.Context, scope Scope, eventType, fileID 
 	if err != nil {
 		raw = []byte("{}")
 	}
-	actorKind, actorID := "staging_store", ""
-	if actor, ok := port.AuditActorFromContext(ctx); ok && actor.ActorID != "" {
-		actorKind, actorID = actor.ActorKind, actor.ActorID
+	actorKind, actorID := systemAuditActorKind, systemAuditActorID
+	entryPoint := port.AuditEntryPointDataPlaneGuard
+	var reqID *string
+	if actor, ok := port.AuditActorFromContext(ctx); ok {
+		if strings.TrimSpace(actor.ActorKind) != "" {
+			actorKind = actor.ActorKind
+		}
+		actorID = actor.ActorID
+		if strings.TrimSpace(actor.EntryPoint) != "" {
+			entryPoint = actor.EntryPoint
+		}
+		if trimmed := strings.TrimSpace(actor.RequestID); trimmed != "" {
+			reqID = &trimmed
+		}
 	}
 	orgID := scope.OrgID
-	ev := port.AuditEvent{
+	return port.AuditEvent{
 		ID: idgen.MustNew(idgen.PrefixAudit), CreatedAtMs: s.now(),
 		OrgID: &orgID, ActorKind: actorKind, ActorID: actorID,
-		EntryPoint: "data_plane_guard", EventType: eventType,
+		EntryPoint: entryPoint, EventType: eventType,
 		TargetType: "tenant_staged_file", TargetID: fileID,
-		MetadataJSON: string(raw),
+		RequestID: reqID, MetadataJSON: string(raw),
 	}
-	return s.audit.Append(ctx, ev)
+}
+
+func (s *Store) appendAudit(ctx context.Context, scope Scope, eventType, fileID string, meta map[string]any) error {
+	if s.audit == nil {
+		return nil
+	}
+	return s.audit.Append(ctx, s.auditEvent(ctx, scope, eventType, fileID, meta))
+}
+
+// appendAuditTx appends inside the caller's transaction when the
+// sink supports transactional appends (production DB logger), so a
+// rejected audit event rolls the state transition back with it
+// instead of leaving committed state diverging from the returned
+// status. Plain AuditSink implementations (test memory sinks)
+// return nil here and use the post-commit appendAudit path.
+func (s *Store) appendAuditTx(ctx context.Context, tx *sql.Tx, scope Scope, eventType, fileID string, meta map[string]any) error {
+	if s.audit == nil {
+		return nil
+	}
+	sink, ok := s.audit.(port.TxAuditSink)
+	if !ok {
+		return nil
+	}
+	return sink.AppendTx(ctx, tx, s.auditEvent(ctx, scope, eventType, fileID, meta))
+}
+
+func (s *Store) hasTxAuditSink() bool {
+	if s.audit == nil {
+		return false
+	}
+	_, ok := s.audit.(port.TxAuditSink)
+	return ok
 }
 
 // OpenScanHandle returns random-access plaintext for the DLP scanner
