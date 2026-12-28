@@ -436,3 +436,75 @@ func TestTP0085CategoryBindings(t *testing.T) {
 		t.Fatalf("invalid assertion_kind must fail closed pre-dispatch, got %v", err)
 	}
 }
+
+// SA M3: category RPCs returning outbound specs must pass the same
+// validateOutboundSpec gate as TransformRequest/BuildValidationProbe
+// (SM-01 allowed-hosts + TLS + approved secret slots) before the host
+// acts on them.
+func TestTP0085CategoryOutboundSpecValidation(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	newCanon := func(t *testing.T, resp map[string]string) *wasm.Runtime {
+		t.Helper()
+		guest := buildMultiMethodCanonicalWASM(map[string][]byte{
+			"discover_models": []byte(resp["discover_models"]),
+			"evaluate_auth":   []byte(resp["evaluate_auth"]),
+		})
+		rt, err := wasm.NewRuntime(ctx, wasm.RuntimeConfig{
+			WasmBytes:    guest,
+			PoolSize:     1,
+			AllowedHosts: []string{"api.example.com"},
+			ABIVersion:   "1.1",
+		})
+		if err != nil {
+			t.Fatalf("NewRuntime: %v", err)
+		}
+		t.Cleanup(func() { _ = rt.Close(ctx) })
+		return rt
+	}
+
+	// Control: probe to an allowed host passes validation.
+	{
+		rt := newCanon(t, map[string]string{
+			"discover_models": `{"has_next_probe":true,"next_probe":{"method":"GET","target_url":"https://api.example.com/probe"}}`,
+			"evaluate_auth":   `{"authenticated":true,"external_subject_id":"s"}`,
+		})
+		out, err := rt.DiscoverModels(ctx, port.DiscoverModelsInput{RequestID: "r-ok", StepIndex: 0})
+		if err != nil {
+			t.Fatalf("allowed-host probe must pass: %v", err)
+		}
+		if !out.HasNextProbe || out.NextProbe == nil {
+			t.Fatalf("expected next probe, got %+v", out)
+		}
+	}
+	// SSRF-shaped probe to a disallowed host must fail closed.
+	{
+		rt := newCanon(t, map[string]string{
+			"discover_models": `{"has_next_probe":true,"next_probe":{"method":"GET","target_url":"https://169.254.169.254/latest-meta-data"}}`,
+			"evaluate_auth":   `{"authenticated":true,"external_subject_id":"s"}`,
+		})
+		if _, err := rt.DiscoverModels(ctx, port.DiscoverModelsInput{RequestID: "r-evil", StepIndex: 0}); !errors.Is(err, port.ErrInvalidSpec) {
+			t.Fatalf("disallowed-host probe must fail closed with ErrInvalidSpec, got %v", err)
+		}
+	}
+	// Auth token-exchange probe to a disallowed host must fail closed.
+	{
+		rt := newCanon(t, map[string]string{
+			"discover_models": `{"discovered_models":[]}`,
+			"evaluate_auth":   `{"authenticated":false,"token_exchange_probe":{"method":"POST","target_url":"https://169.254.169.254/token"}}`,
+		})
+		if _, err := rt.EvaluateAuth(ctx, port.EvaluateAuthInput{RequestID: "r-evil2", AssertionKind: "OUTBOUND_GRANT_RESOLVE"}); !errors.Is(err, port.ErrInvalidSpec) {
+			t.Fatalf("disallowed exchange probe must fail closed with ErrInvalidSpec, got %v", err)
+		}
+	}
+	// Unapproved secret slot in an auth injection must fail closed.
+	{
+		rt := newCanon(t, map[string]string{
+			"discover_models": `{"discovered_models":[]}`,
+			"evaluate_auth":   `{"authenticated":true,"external_subject_id":"s","outbound_credential_injections":[{"secret_slot_name":"slot_ref_unapproved","field_name":"Authorization","target_location":"CREDENTIAL_TARGET_LOCATION_HEADER"}]}`,
+		})
+		if _, err := rt.EvaluateAuth(ctx, port.EvaluateAuthInput{RequestID: "r-evil3", AssertionKind: "OIDC_JWT"}); !errors.Is(err, port.ErrInvalidSpec) {
+			t.Fatalf("unapproved secret slot must fail closed with ErrInvalidSpec, got %v", err)
+		}
+	}
+}

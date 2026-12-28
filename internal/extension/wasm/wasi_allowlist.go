@@ -7,6 +7,7 @@ import (
 	"context"
 	crand "crypto/rand"
 	"encoding/binary"
+	"io"
 	"math/rand/v2"
 	"sync"
 	"time"
@@ -149,20 +150,38 @@ type wasiStubState struct {
 }
 
 func newWasiStubState() *wasiStubState {
-	var seed [32]byte
-	if _, err := crand.Read(seed[:]); err != nil {
-		// Fall back to a time-derived seed; ChaCha8 output remains
-		// unpredictable to guests either way at 128-bit security margin.
-		n := uint64(time.Now().UnixNano()) ^ (uint64(time.Now().UnixNano()) << 32)
-		binary.LittleEndian.PutUint64(seed[0:8], n)
-		binary.LittleEndian.PutUint64(seed[8:16], n^0x9e3779b97f4a7c15)
-		binary.LittleEndian.PutUint64(seed[16:24], n<<1)
-		binary.LittleEndian.PutUint64(seed[24:32], n>>1)
-	}
+	rng, _ := seedChaCha8From(crand.Reader)
 	return &wasiStubState{
 		anchorNs: time.Now().UnixNano(),
-		rng:      rand.NewChaCha8(seed),
+		rng:      rng,
 	}
+}
+
+// seedChaCha8From seeds ChaCha8 exclusively from CSPRNG bytes. On any
+// read failure it returns ok=false with NO substitute seed: callers
+// fail closed (random_get FAULT) until entropy is available (SA M2).
+func seedChaCha8From(r io.Reader) (*rand.ChaCha8, bool) {
+	var seed [32]byte
+	if _, err := io.ReadFull(r, seed[:]); err != nil {
+		return nil, false
+	}
+	return rand.NewChaCha8(seed), true
+}
+
+// ensureSeeded lazily (re)seeds from r when unseeded. Caller must NOT
+// hold s.mu; ensureSeeded acquires it. Returns true when seeded.
+func (s *wasiStubState) ensureSeeded(r io.Reader) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.rng != nil {
+		return true
+	}
+	rng, ok := seedChaCha8From(r)
+	if !ok {
+		return false
+	}
+	s.rng = rng
+	return true
 }
 
 func (s *wasiStubState) nowMonotonicNs() uint64 {
@@ -451,10 +470,8 @@ func (s *wasiStubState) pollOneoff(ctx context.Context, mod api.Module, stack []
 		case <-timer.C:
 		case <-ctx.Done():
 			timer.Stop()
-			stack[0] = wasiErrnoSuccess
-			if !writeU32LE(mod, neventsPtr, 0) {
-				stack[0] = wasiErrnoFault
-			}
+			// Cancellation is a fault, never a silent zero-event success.
+			stack[0] = wasiErrnoFault
 			return
 		}
 	}
@@ -482,11 +499,20 @@ func (s *wasiStubState) randomGet(_ context.Context, mod api.Module, stack []uin
 		stack[0] = wasiErrnoSuccess
 		return
 	}
+	mem := mod.Memory()
+	if mem == nil {
+		stack[0] = wasiErrnoFault
+		return
+	}
+	if !s.ensureSeeded(crand.Reader) {
+		stack[0] = wasiErrnoFault
+		return
+	}
 	buf := make([]byte, bufLen)
 	s.mu.Lock()
 	_, _ = s.rng.Read(buf)
 	s.mu.Unlock()
-	if !mod.Memory().Write(bufPtr, buf) {
+	if !mem.Write(bufPtr, buf) {
 		stack[0] = wasiErrnoFault
 		return
 	}

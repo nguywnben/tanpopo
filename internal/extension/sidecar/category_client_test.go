@@ -21,6 +21,8 @@ import (
 type categoryMockRuntime struct {
 	*mockSidecarRuntime
 	extractSeconds float64
+	badNotifyURL   string
+	badAuthInj     bool
 }
 
 func (r *categoryMockRuntime) ExtractUsage(_ context.Context, _ port.ExtractUsageInput) (port.NormalizedUsage, error) {
@@ -39,7 +41,15 @@ func (r *categoryMockRuntime) DiscoverModels(_ context.Context, _ port.DiscoverM
 
 func (r *categoryMockRuntime) EvaluateAuth(_ context.Context, _ port.EvaluateAuthInput) (port.EvaluateAuthOutput, error) {
 	r.rpcCount.Add(1)
-	return port.EvaluateAuthOutput{Authenticated: true, ExternalSubjectID: "sub-1"}, nil
+	out := port.EvaluateAuthOutput{Authenticated: true, ExternalSubjectID: "sub-1"}
+	if r.badAuthInj {
+		out.OutboundCredentialInjections = []port.CredentialInjectInstruction{{
+			SecretSlotName: "",
+			FieldName:      "Authorization",
+			TargetLocation: port.CredentialTargetLocationHeader,
+		}}
+	}
+	return out, nil
 }
 
 func (r *categoryMockRuntime) EvaluateStreamWindow(_ context.Context, in port.EvaluateStreamWindowInput) (port.EvaluateStreamWindowOutput, error) {
@@ -59,7 +69,11 @@ func (r *categoryMockRuntime) ExportTelemetryBatch(_ context.Context, _ port.Exp
 
 func (r *categoryMockRuntime) FormatNotification(_ context.Context, _ port.FormatNotificationInput) (port.FormatNotificationOutput, error) {
 	r.rpcCount.Add(1)
-	return port.FormatNotificationOutput{OutboundWebhookSpec: &port.UpstreamHttpSpec{Method: http.MethodPost, TargetURL: "https://hooks.example.com/x"}}, nil
+	url := "https://hooks.example.com/x"
+	if r.badNotifyURL != "" {
+		url = r.badNotifyURL
+	}
+	return port.FormatNotificationOutput{OutboundWebhookSpec: &port.UpstreamHttpSpec{Method: http.MethodPost, TargetURL: url}}, nil
 }
 
 func (r *categoryMockRuntime) ParseCatalogFeed(_ context.Context, _ port.ParseCatalogFeedInput) (port.ParseCatalogFeedOutput, error) {
@@ -204,5 +218,24 @@ func TestTP0085SidecarMediaBridgeEnforcement(t *testing.T) {
 	}
 	if usage.MediaUsage == nil || usage.MediaUsage.AudioInputMillis != 1236 || usage.MediaUsage.AudioInputSeconds != 0 {
 		t.Fatalf("legacy bridge must yield 1236ms/zero float, got %+v", usage.MediaUsage)
+	}
+}
+
+// SA M3 (sidecar mirror): specs/injections returned by untrusted
+// Tier-3 code must pass port validation on the host client before
+// callers can act on them.
+func TestTP0085SidecarCategorySpecValidation(t *testing.T) {
+	ctx := context.Background()
+	rt := &categoryMockRuntime{
+		mockSidecarRuntime: &mockSidecarRuntime{},
+		badNotifyURL:       "https://user:pass@hooks.example.com/x",
+		badAuthInj:         true,
+	}
+	cl := startCategoryPair(t, rt, "1.1")
+	if _, err := cl.FormatNotification(ctx, port.FormatNotificationInput{DeliveryID: "d1", Severity: "INFO"}); !errors.Is(err, port.ErrInvalidSpec) {
+		t.Fatalf("userinfo webhook URL must fail closed client-side, got %v", err)
+	}
+	if _, err := cl.EvaluateAuth(ctx, port.EvaluateAuthInput{RequestID: "r1", AssertionKind: "OIDC_JWT"}); !errors.Is(err, port.ErrInvalidSpec) {
+		t.Fatalf("empty-slot credential injection must fail closed client-side, got %v", err)
 	}
 }

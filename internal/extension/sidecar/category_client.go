@@ -44,12 +44,42 @@ func (c *Client) normalizeUsage(u *port.NormalizedUsage) error {
 	return nil
 }
 
+// validateReturnedSpec applies port spec validation to specs
+// returned by untrusted Tier-3 sidecars before host callers can act
+// on them (SA M3 mirror of the wasm validateOutboundSpec gate;
+// SM-01 host allowlisting remains the dispatcher's duty).
+func validateReturnedSpec(spec *port.UpstreamHttpSpec) error {
+	if spec == nil {
+		return nil
+	}
+	return spec.Validate()
+}
+
+func validateReturnedInjections(injs []port.CredentialInjectInstruction) error {
+	for _, inj := range injs {
+		if err := inj.Validate(); err != nil {
+			return err
+		}
+		if !isOpaqueSecretSlotRef(inj.SecretSlotName) {
+			return fmt.Errorf("%w: credential injection secret_slot_name must be an opaque slot_ref_/handle_", port.ErrInvalidSpec)
+		}
+	}
+	return nil
+}
+
 // DiscoverModels executes ExtensionRuntimeService.DiscoverModels over ConnectRPC.
 func (c *Client) DiscoverModels(ctx context.Context, in port.DiscoverModelsInput) (port.DiscoverModelsOutput, error) {
 	if err := in.Validate(); err != nil {
 		return port.DiscoverModelsOutput{}, err
 	}
-	return invokeUnary(c, ctx, c.callTimeout, c.discoverModels, &in)
+	out, err := invokeUnary(c, ctx, c.callTimeout, c.discoverModels, &in)
+	if err != nil {
+		return port.DiscoverModelsOutput{}, err
+	}
+	if err := validateReturnedSpec(out.NextProbe); err != nil {
+		return port.DiscoverModelsOutput{}, err
+	}
+	return out, nil
 }
 
 // EvaluateAuth executes ExtensionRuntimeService.EvaluateAuth over ConnectRPC.
@@ -57,7 +87,17 @@ func (c *Client) EvaluateAuth(ctx context.Context, in port.EvaluateAuthInput) (p
 	if err := in.Validate(); err != nil {
 		return port.EvaluateAuthOutput{}, err
 	}
-	return invokeUnary(c, ctx, c.callTimeout, c.evaluateAuth, &in)
+	out, err := invokeUnary(c, ctx, c.callTimeout, c.evaluateAuth, &in)
+	if err != nil {
+		return port.EvaluateAuthOutput{}, err
+	}
+	if err := validateReturnedSpec(out.TokenExchangeProbe); err != nil {
+		return port.EvaluateAuthOutput{}, err
+	}
+	if err := validateReturnedInjections(out.OutboundCredentialInjections); err != nil {
+		return port.EvaluateAuthOutput{}, err
+	}
+	return out, nil
 }
 
 // EvaluateStreamWindow executes ExtensionRuntimeService.EvaluateStreamWindow over ConnectRPC.
@@ -80,7 +120,14 @@ func (c *Client) TransformContext(ctx context.Context, in port.TransformContextI
 	if err := in.Validate(); err != nil {
 		return port.TransformContextOutput{}, err
 	}
-	return invokeUnary(c, ctx, c.callTimeout, c.transformContext, &in)
+	out, err := invokeUnary(c, ctx, c.callTimeout, c.transformContext, &in)
+	if err != nil {
+		return port.TransformContextOutput{}, err
+	}
+	if err := validateReturnedSpec(out.ExternalRetrievalSpec); err != nil {
+		return port.TransformContextOutput{}, err
+	}
+	return out, nil
 }
 
 // ExportTelemetryBatch executes ExtensionRuntimeService.ExportTelemetryBatch over ConnectRPC.
@@ -88,7 +135,14 @@ func (c *Client) ExportTelemetryBatch(ctx context.Context, in port.ExportTelemet
 	if err := in.Validate(); err != nil {
 		return port.ExportTelemetryBatchOutput{}, err
 	}
-	return invokeUnary(c, ctx, c.callTimeout, c.exportTelemetryBatch, &in)
+	out, err := invokeUnary(c, ctx, c.callTimeout, c.exportTelemetryBatch, &in)
+	if err != nil {
+		return port.ExportTelemetryBatchOutput{}, err
+	}
+	if err := validateReturnedSpec(out.OutboundBatchSpec); err != nil {
+		return port.ExportTelemetryBatchOutput{}, err
+	}
+	return out, nil
 }
 
 // FormatNotification executes ExtensionRuntimeService.FormatNotification over ConnectRPC.
@@ -96,7 +150,14 @@ func (c *Client) FormatNotification(ctx context.Context, in port.FormatNotificat
 	if err := in.Validate(); err != nil {
 		return port.FormatNotificationOutput{}, err
 	}
-	return invokeUnary(c, ctx, c.callTimeout, c.formatNotification, &in)
+	out, err := invokeUnary(c, ctx, c.callTimeout, c.formatNotification, &in)
+	if err != nil {
+		return port.FormatNotificationOutput{}, err
+	}
+	if err := validateReturnedSpec(out.OutboundWebhookSpec); err != nil {
+		return port.FormatNotificationOutput{}, err
+	}
+	return out, nil
 }
 
 // ParseCatalogFeed executes ExtensionRuntimeService.ParseCatalogFeed over ConnectRPC.
@@ -112,7 +173,14 @@ func (c *Client) InvokeToolConnector(ctx context.Context, in port.InvokeToolConn
 	if err := in.Validate(); err != nil {
 		return port.InvokeToolConnectorOutput{}, err
 	}
-	return invokeUnary(c, ctx, c.callTimeout, c.invokeToolConnector, &in)
+	out, err := invokeUnary(c, ctx, c.callTimeout, c.invokeToolConnector, &in)
+	if err != nil {
+		return port.InvokeToolConnectorOutput{}, err
+	}
+	if err := validateReturnedSpec(out.OutboundHTTPSpec); err != nil {
+		return port.InvokeToolConnectorOutput{}, err
+	}
+	return out, nil
 }
 
 // EvaluateAgentMiddleware executes ExtensionRuntimeService.EvaluateAgentMiddleware over ConnectRPC.

@@ -99,7 +99,7 @@ type SupervisorConfig struct {
 	// CPUQuotaPercent sets cgroup v2 cpu.max (100 = one core; 0 = unset).
 	CPUQuotaPercent int
 	Confinement     ConfinementMode
-	// MaxRestarts bounds monitor respawns (0 = default 5, <0 = never).
+	// MaxRestarts bounds monitor respawns (0 = default 5; negative = 0 restarts).
 	MaxRestarts int
 	// ReadyWindow: exits younger than this count as consecutive
 	// failures toward the circuit trip (0 = default 2s).

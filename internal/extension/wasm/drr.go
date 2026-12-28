@@ -163,6 +163,7 @@ func (s *DRRScheduler) Acquire(ctx context.Context, orgID string) (func(time.Dur
 		}
 		ticket.cancelled = true
 		s.removeTicketLocked(ticket)
+		s.pruneTenantLocked(ticket.org)
 		s.advanceLocked(false)
 		s.mu.Unlock()
 		return nil, ctx.Err()
@@ -180,10 +181,30 @@ func (s *DRRScheduler) Acquire(ctx context.Context, orgID string) (func(time.Dur
 			if len(s.queues[org]) == 0 {
 				s.deficit[org] = 0
 			}
+			s.pruneTenantLocked(org)
 			s.advanceLocked(true)
 			s.mu.Unlock()
 		})
 	}, nil
+}
+
+// pruneTenantLocked drops bookkeeping for a fully drained tenant
+// (empty queue, zero inflight) so org churn cannot grow maps forever.
+// Caller must hold s.mu; safe to call repeatedly.
+func (s *DRRScheduler) pruneTenantLocked(org string) {
+	if len(s.queues[org]) > 0 || s.inflight[org] > 0 {
+		return
+	}
+	delete(s.queues, org)
+	delete(s.deficit, org)
+	delete(s.inflight, org)
+	delete(s.visited, org)
+	for i, o := range s.order {
+		if o == org {
+			s.order = append(s.order[:i], s.order[i+1:]...)
+			break
+		}
+	}
 }
 
 func (s *DRRScheduler) removeTicketLocked(t *drrTicket) {

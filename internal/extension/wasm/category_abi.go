@@ -33,6 +33,21 @@ var (
 	_ port.AgentMiddlewareEvaluator = (*Runtime)(nil)
 )
 
+// validateCategoryOutbound applies the same SM-01/TLS/approved-slot
+// gate as TransformRequest to category-returned outbound specs
+// (SA M3). Nil specs (result-only replies) pass. Error text never
+// embeds spec contents in the violation record.
+func (r *Runtime) validateCategoryOutbound(ctx context.Context, op string, spec *port.UpstreamHttpSpec) error {
+	if spec == nil {
+		return nil
+	}
+	if err := r.validateOutboundSpec(*spec); err != nil {
+		r.recordABIViolation(ctx, "category "+op+" returned invalid outbound spec")
+		return err
+	}
+	return nil
+}
+
 func (r *Runtime) categoryPreflight(ctx context.Context, op string) error {
 	if err := r.preflightGate(ctx); err != nil {
 		return err
@@ -51,9 +66,16 @@ func (r *Runtime) DiscoverModels(ctx context.Context, in port.DiscoverModelsInpu
 	if err := in.Validate(); err != nil {
 		return port.DiscoverModelsOutput{}, err
 	}
-	return invokeEnvelope[port.DiscoverModelsInput, port.DiscoverModelsOutput](
+	out, err := invokeEnvelope[port.DiscoverModelsInput, port.DiscoverModelsOutput](
 		r, ctx, in.RequestID, "discover_models", []string{"discover_models", "transform"}, in, r.callTimeout,
 	)
+	if err != nil {
+		return port.DiscoverModelsOutput{}, err
+	}
+	if err := r.validateCategoryOutbound(ctx, "discover_models", out.NextProbe); err != nil {
+		return port.DiscoverModelsOutput{}, err
+	}
+	return out, nil
 }
 
 // EvaluateAuth executes Category #2 IdP/WIF claim mapping (FAIL_CLOSED).
@@ -64,9 +86,20 @@ func (r *Runtime) EvaluateAuth(ctx context.Context, in port.EvaluateAuthInput) (
 	if err := in.Validate(); err != nil {
 		return port.EvaluateAuthOutput{}, err
 	}
-	return invokeEnvelope[port.EvaluateAuthInput, port.EvaluateAuthOutput](
+	out, err := invokeEnvelope[port.EvaluateAuthInput, port.EvaluateAuthOutput](
 		r, ctx, in.RequestID, "evaluate_auth", []string{"evaluate_auth", "transform"}, in, r.callTimeout,
 	)
+	if err != nil {
+		return port.EvaluateAuthOutput{}, err
+	}
+	if err := r.validateCategoryOutbound(ctx, "evaluate_auth", out.TokenExchangeProbe); err != nil {
+		return port.EvaluateAuthOutput{}, err
+	}
+	if err := r.validateSecretSlots(out.OutboundCredentialInjections); err != nil {
+		r.recordABIViolation(ctx, "category evaluate_auth returned invalid credential injections")
+		return port.EvaluateAuthOutput{}, err
+	}
+	return out, nil
 }
 
 // EvaluateStreamWindow executes Category #4 rune-safe stream windows.
@@ -101,9 +134,16 @@ func (r *Runtime) TransformContext(ctx context.Context, in port.TransformContext
 	if err := in.Validate(); err != nil {
 		return port.TransformContextOutput{}, err
 	}
-	return invokeEnvelope[port.TransformContextInput, port.TransformContextOutput](
+	out, err := invokeEnvelope[port.TransformContextInput, port.TransformContextOutput](
 		r, ctx, in.RequestID, "transform_context", []string{"transform_context", "transform"}, in, r.callTimeout,
 	)
+	if err != nil {
+		return port.TransformContextOutput{}, err
+	}
+	if err := r.validateCategoryOutbound(ctx, "transform_context", out.ExternalRetrievalSpec); err != nil {
+		return port.TransformContextOutput{}, err
+	}
+	return out, nil
 }
 
 // ExportTelemetryBatch executes Category #7 async metadata export.
@@ -114,9 +154,16 @@ func (r *Runtime) ExportTelemetryBatch(ctx context.Context, in port.ExportTeleme
 	if err := in.Validate(); err != nil {
 		return port.ExportTelemetryBatchOutput{}, err
 	}
-	return invokeEnvelope[port.ExportTelemetryBatchInput, port.ExportTelemetryBatchOutput](
+	out, err := invokeEnvelope[port.ExportTelemetryBatchInput, port.ExportTelemetryBatchOutput](
 		r, ctx, in.BatchID, "export_telemetry_batch", []string{"export_telemetry_batch", "transform"}, in, r.callTimeout,
 	)
+	if err != nil {
+		return port.ExportTelemetryBatchOutput{}, err
+	}
+	if err := r.validateCategoryOutbound(ctx, "export_telemetry_batch", out.OutboundBatchSpec); err != nil {
+		return port.ExportTelemetryBatchOutput{}, err
+	}
+	return out, nil
 }
 
 // FormatNotification executes Category #8 outbox formatting.
@@ -127,9 +174,16 @@ func (r *Runtime) FormatNotification(ctx context.Context, in port.FormatNotifica
 	if err := in.Validate(); err != nil {
 		return port.FormatNotificationOutput{}, err
 	}
-	return invokeEnvelope[port.FormatNotificationInput, port.FormatNotificationOutput](
+	out, err := invokeEnvelope[port.FormatNotificationInput, port.FormatNotificationOutput](
 		r, ctx, in.DeliveryID, "format_notification", []string{"format_notification", "transform"}, in, r.callTimeout,
 	)
+	if err != nil {
+		return port.FormatNotificationOutput{}, err
+	}
+	if err := r.validateCategoryOutbound(ctx, "format_notification", out.OutboundWebhookSpec); err != nil {
+		return port.FormatNotificationOutput{}, err
+	}
+	return out, nil
 }
 
 // ParseCatalogFeed executes Category #9 feed parsing.
@@ -153,9 +207,16 @@ func (r *Runtime) InvokeToolConnector(ctx context.Context, in port.InvokeToolCon
 	if err := in.Validate(); err != nil {
 		return port.InvokeToolConnectorOutput{}, err
 	}
-	return invokeEnvelope[port.InvokeToolConnectorInput, port.InvokeToolConnectorOutput](
+	out, err := invokeEnvelope[port.InvokeToolConnectorInput, port.InvokeToolConnectorOutput](
 		r, ctx, in.RequestID, "invoke_tool_connector", []string{"invoke_tool_connector", "transform"}, in, r.callTimeout,
 	)
+	if err != nil {
+		return port.InvokeToolConnectorOutput{}, err
+	}
+	if err := r.validateCategoryOutbound(ctx, "invoke_tool_connector", out.OutboundHTTPSpec); err != nil {
+		return port.InvokeToolConnectorOutput{}, err
+	}
+	return out, nil
 }
 
 // EvaluateAgentMiddleware executes Category #11 A2A/eval guarding.
