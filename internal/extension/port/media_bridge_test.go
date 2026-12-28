@@ -74,14 +74,14 @@ func TestNormalizeMediaUsageCTVABI03NegativeZeroRejected(t *testing.T) {
 // CTV-ABI-04: legacy out-of-range / non-finite durations fail closed.
 func TestNormalizeMediaUsageCTVABI04InvalidLegacyDurations(t *testing.T) {
 	cases := map[string]float64{
-		"over 24h":   90000.0,
-		"just over":  86400.001,
-		"negative":   -0.5,
-		"nan":        math.NaN(),
-		"+Inf":       math.Inf(1),
-		"-Inf":       math.Inf(-1),
-		"negative0":  math.Float64frombits(0x8000000000000000),
-		"tiny neg":   -0.000001,
+		"over 24h":  90000.0,
+		"just over": 86400.001,
+		"negative":  -0.5,
+		"nan":       math.NaN(),
+		"+Inf":      math.Inf(1),
+		"-Inf":      math.Inf(-1),
+		"negative0": math.Float64frombits(0x8000000000000000),
+		"tiny neg":  -0.000001,
 	}
 	for name, sec := range cases {
 		_, err := NormalizeMediaUsageAtHostBoundary("1.0", MediaUsage{AudioOutputSeconds: sec}, false)
