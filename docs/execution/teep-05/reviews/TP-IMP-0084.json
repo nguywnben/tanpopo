@@ -31,19 +31,72 @@
       "from_state": "VERIFICATION_PENDING",
       "to_state": "BLOCKED_OR_FAILED",
       "commit_sha": "bff27239ba907af0c205a09f6bdfd6799da3514e"
+    },
+    {
+      "unit_id": "TP-IMP-0084",
+      "from_state": "BLOCKED_OR_FAILED",
+      "to_state": "VERIFICATION_PENDING",
+      "commit_sha": "7a36e980c9d1be8116ec426f3df0b2f5229df929"
+    },
+    {
+      "unit_id": "TP-IMP-0084",
+      "from_state": "VERIFICATION_PENDING",
+      "to_state": "INDEPENDENT_REVIEW_PENDING",
+      "commit_sha": "7a36e980c9d1be8116ec426f3df0b2f5229df929"
+    },
+    {
+      "unit_id": "TP-IMP-0084",
+      "from_state": "INDEPENDENT_REVIEW_PENDING",
+      "to_state": "TECHNICALLY_ACCEPTED_DELEGATED",
+      "commit_sha": "7a36e980c9d1be8116ec426f3df0b2f5229df929"
     }
   ],
-  "reviews": [],
+  "reviews": [
+    {
+      "review_id": "REV-TP-IMP-0084-CR",
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "reviewed_sha": "7a36e980c9d1be8116ec426f3df0b2f5229df929",
+      "verdict": "APPROVE",
+      "blocking_findings_remaining": 0,
+      "read_only_attestation": true,
+      "verdict_sha256": "21af208d210fb5307be85bf1e2ce233394b2bac552e2322531dca6bd4f5d4ba2",
+      "multica_issue_key": "PAND-122",
+      "multica_comment_id": "01a2be91-4705-7dd5-a791-eda90a0ff8fa",
+      "unit_id": "TP-IMP-0084"
+    },
+    {
+      "review_id": "REV-TP-IMP-0084-SA",
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "reviewed_sha": "7a36e980c9d1be8116ec426f3df0b2f5229df929",
+      "verdict": "APPROVE",
+      "blocking_findings_remaining": 0,
+      "read_only_attestation": true,
+      "verdict_sha256": "237a79ac66f0247c92e57788fbe0d8b4b29a0b91398e691bb4f06c497b87df5e",
+      "multica_issue_key": "PAND-122",
+      "multica_comment_id": "01a2be8d-6bcd-7b8a-ab84-e6f62bb84898",
+      "unit_id": "TP-IMP-0084"
+    }
+  ],
   "findings": [
     {
       "unit_id": "TP-IMP-0084",
       "finding_id": "TP-IMP-0084-FINDING-001",
       "severity": "BLOCKING",
-      "status": "OPEN",
+      "status": "RESOLVED",
       "found_at_sha": "bff27239ba907af0c205a09f6bdfd6799da3514e",
-      "remediation_sha": null,
-      "summary": "TP-IMP-0081 defect: staging.Store.appendAudit emits empty ActorID (no data-plane WithAuditActor injection in ingress authenticators or serve wiring); audit.NewLogger rejects empty actor_id, so Quarantine/MarkReady fail after tx commit. Production /v1/files uploads return 500 instead of 422 staged_file_dlp_quarantined (denied) or 200 READY (clean); clean media OCR staging returns 500. Evidence: tests/security TestW2PreEgressDLP subtests secret_upload_quarantined_422, clean_upload_ready_and_batch_queued, staged_secret_upload_quarantined, clean_inline_control_dispatches_once FAIL at head bff27239; probe error 'actor_kind, actor_id, event_type, target_type, and target_id are required'. Routed to TP-IMP-0081 owner (Software Engineer) via Tech Lead; gate does not patch production (spec section 3)."
+      "remediation_sha": "7a36e980c9d1be8116ec426f3df0b2f5229df929",
+      "summary": "TP-IMP-0081 defect: staging.Store.appendAudit emits empty ActorID (no data-plane WithAuditActor injection in ingress authenticators or serve wiring); audit.NewLogger rejects empty actor_id, so Quarantine/MarkReady fail after tx commit. Production /v1/files uploads return 500 instead of 422 staged_file_dlp_quarantined (denied) or 200 READY (clean); clean media OCR staging returns 500. Evidence: tests/security TestW2PreEgressDLP subtests secret_upload_quarantined_422, clean_upload_ready_and_batch_queued, staged_secret_upload_quarantined, clean_inline_control_dispatches_once FAIL at head bff27239; probe error 'actor_kind, actor_id, event_type, target_type, and target_id are required'. Routed to TP-IMP-0081 owner (Software Engineer) via Tech Lead; gate does not patch production (spec section 3). RESOLVED by PR #104 commit 078546e3 merged into develop as 9541061a and synced into this branch at 7a36e980; QA re-run PASS on 7a36e980."
     }
   ],
-  "wave_gate": null
+  "wave_gate": {
+    "wave_id": "W2",
+    "exit_gate_qualified_sha": "7a36e980c9d1be8116ec426f3df0b2f5229df929",
+    "qualified_at_utc": "2026-12-28T21:33:10Z",
+    "qa_comment_id": "01a2be8b-9495-76c4-82ca-069a3516a077",
+    "qa_verdict_sha256": "65f200db44c88f5b7d56e035211d0bfd558538f8462a38eb06d02bae4a00cf14"
+  }
 }
