@@ -262,6 +262,9 @@ func publisherStage6FuzzSBOMCVE(sub PublisherSubmission) (bool, string) {
 	if !strings.HasPrefix(strings.TrimSpace(sub.SBOMFormat), "CycloneDX-1.6") {
 		return false, "CycloneDX 1.6 SBOM evidence is required (got " + strings.TrimSpace(sub.SBOMFormat) + ")"
 	}
+	if sub.CriticalCVEs < 0 || sub.HighCVEs < 0 || sub.WaivedCVEs < 0 || sub.WaivedCVEs > sub.CriticalCVEs+sub.HighCVEs {
+		return false, "inconsistent CVE waiver evidence: waived count cannot exceed reported Critical+High counts"
+	}
 	unwaived := (sub.CriticalCVEs + sub.HighCVEs) - sub.WaivedCVEs
 	if unwaived > 0 {
 		return false, fmt.Sprintf("%d unwaived Critical/High CVEs block publication", unwaived)
@@ -273,7 +276,7 @@ func publisherStage7Promotion(sub PublisherSubmission) (bool, string) {
 	switch strings.TrimSpace(sub.Channel) {
 	case "alpha", "rc", "stable":
 		if sub.IsPatchRelease && sub.DeltaPEmpty {
-			return true, "patch release with empty Delta-P auto-promotes on channel " + sub.Channel
+			return true, "patch release with attested empty Delta-P auto-promotes on channel " + sub.Channel + " (advisory: Delta-P is publisher-attested in the portal; the host recomputes it at staging/upgrade)"
 		}
 		return true, "promoted to channel " + sub.Channel + " pending human review"
 	default:

@@ -272,6 +272,7 @@ func (s *Server) handleStageExtensionInstall(w http.ResponseWriter, r *http.Requ
 	}
 	stageReq.Source.URI = sourceURI
 	stageReq.Source.ExpectedSHA256 = expectedSHA
+	stageReq.ExpectedNutritionLabel = s.catalogNutritionLabelBySHA(expectedSHA)
 	stageReq.ActorID = sc.Actor.PrincipalID
 	stageReq.RequestID = requestIDFromContext(r.Context())
 	if stageReq.TargetOrgID == "" {
@@ -550,7 +551,10 @@ func (s *Server) handleApproveExtensionPermissions(w http.ResponseWriter, r *htt
 			RequestID:           reqID,
 		})
 	case installer.StateUpdatingPendingReconsent:
-		if req.CanaryWeightBps > 0 && req.CanaryWeightBps < 10000 {
+		// SA Low: any non-zero weight routes through the validating
+		// entry point (10000/negative fail closed instead of silently
+		// full-promoting).
+		if req.CanaryWeightBps != 0 {
 			rec, err = s.installer.ApproveEscalatedUpgradeCanary(r.Context(), insID, expectedVer, sc.Actor.PrincipalID, approverOrg, reqID, req.CanaryWeightBps)
 		} else {
 			rec, err = s.installer.ApproveEscalatedUpgrade(r.Context(), insID, expectedVer, sc.Actor.PrincipalID, approverOrg, reqID)
@@ -675,6 +679,7 @@ func (s *Server) handleUpgradeExtension(w http.ResponseWriter, r *http.Request) 
 		RequestID:                requestIDFromContext(r.Context()),
 		TrustedBuiltinArchive:    stageReq.TrustedBuiltinArchive,
 		ExpectedTreeMerkleSHA256: stageReq.ExpectedTreeMerkleSHA256,
+		ExpectedNutritionLabel:   s.catalogNutritionLabelBySHA(expectedSHA),
 	})
 	if err != nil {
 		latest, _, _ := s.loadExtensionInstallationDTO(r.Context(), insID)

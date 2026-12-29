@@ -40,6 +40,10 @@ func NutritionLabelForManifest(vm *ValidatedManifest, trustTier, sbomDigest stri
 	})
 }
 
+// verifyDeclaredNutrition compares a declared catalog label against
+// recomputed evidence. A nil declared label skips verification by design
+// at the installer API layer (direct staging without catalog metadata);
+// HTTP staging wires the catalog label when one is declared (SA Low).
 func (s *LifecycleService) verifyDeclaredNutrition(declared *NutritionLabel, vm *ValidatedManifest, trustTier, sbomDigest string) error {
 	if declared == nil {
 		return nil
@@ -53,16 +57,30 @@ func (s *LifecycleService) verifyDeclaredNutrition(declared *NutritionLabel, vm 
 
 // checkCompanionDependencies enforces manifest `adapter.requires[]`
 // companion extensions (AC-107-03): every required canonical package must
-// have an ENABLED_ACTIVE or CANARY_ACTIVE installation.
+// have an ENABLED_ACTIVE or CANARY_ACTIVE installation. Checked at
+// staging and rechecked at approve/promote (SA Low: stage-to-approve
+// window) so a companion disabled in between blocks activation.
 func (s *LifecycleService) checkCompanionDependencies(ctx context.Context, vm *ValidatedManifest) error {
-	required := ManifestRequiredCompanions(vm.Manifest)
+	return s.checkCompanionDependenciesQ(ctx, s.db, vm.Manifest)
+}
+
+func (s *LifecycleService) checkCompanionDependenciesTx(ctx context.Context, tx *sql.Tx, manifest ExtensionManifest) error {
+	return s.checkCompanionDependenciesQ(ctx, tx, manifest)
+}
+
+type companionQuerier interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+func (s *LifecycleService) checkCompanionDependenciesQ(ctx context.Context, q companionQuerier, manifest ExtensionManifest) error {
+	required := ManifestRequiredCompanions(manifest)
 	if len(required) == 0 {
 		return nil
 	}
 	var missing []string
 	for _, canon := range required {
 		var n int
-		err := s.db.QueryRowContext(ctx, s.rebind(`
+		err := q.QueryRowContext(ctx, s.rebind(`
 			SELECT COUNT(*) FROM extension_installations ei
 			JOIN extension_packages ep ON ep.id = ei.package_id
 			WHERE ep.canonical_name = ? AND ei.state IN (?, ?)`),
@@ -322,6 +340,9 @@ func (s *LifecycleService) PromoteCanaryInstallation(ctx context.Context, instal
 	actInfo, err := s.loadVersionInfoTx(ctx, tx, *rowData.activeVerID)
 	if err != nil {
 		return nil, err
+	}
+	if cerr := s.checkCompanionDependenciesTx(ctx, tx, actInfo.manifest); cerr != nil {
+		return nil, cerr
 	}
 	if rerr := s.checkRevocationsTx(ctx, tx, rowData.canonicalName, actInfo.semver, actInfo.bundleSHA256, actInfo.treeMerkleSHA256); rerr != nil {
 		_ = tx.Rollback()

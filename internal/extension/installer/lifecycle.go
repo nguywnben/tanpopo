@@ -963,6 +963,9 @@ func (s *LifecycleService) ApproveAndActivate(ctx context.Context, req ApproveIn
 	if err != nil {
 		return nil, err
 	}
+	if cerr := s.checkCompanionDependenciesTx(ctx, tx, candInfo.manifest); cerr != nil {
+		return nil, cerr
+	}
 	if rerr := s.checkRevocationsTx(ctx, tx, rowData.canonicalName, candInfo.semver, candInfo.bundleSHA256, candInfo.treeMerkleSHA256); rerr != nil {
 		_ = tx.Rollback()
 		s.emitAudit(ctx, req.OrgID, req.ApproverPrincipalID, req.RequestID, "extension.activation_blocked_revoked", "extension_installation", req.InstallationID, map[string]any{
@@ -1550,6 +1553,9 @@ func (s *LifecycleService) approveEscalatedUpgrade(ctx context.Context, installa
 	candInfo, err := s.loadVersionInfoTx(ctx, tx, *rowData.candidateVerID)
 	if err != nil {
 		return nil, err
+	}
+	if cerr := s.checkCompanionDependenciesTx(ctx, tx, candInfo.manifest); cerr != nil {
+		return nil, cerr
 	}
 	if rerr := s.checkRevocationsTx(ctx, tx, rowData.canonicalName, candInfo.semver, candInfo.bundleSHA256, candInfo.treeMerkleSHA256); rerr != nil {
 		_ = tx.Rollback()

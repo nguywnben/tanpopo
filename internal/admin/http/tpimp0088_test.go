@@ -99,6 +99,46 @@ func (e *tp0088Env) do(t *testing.T, tok, method, path, ifMatch string, body any
 	return rec.Code, rec.Body.Bytes()
 }
 
+// TestTP0088NutritionMismatchOverHTTP proves AC-105-02 is reachable over
+// HTTP (SA blocking finding, item-9 ruling): a catalog label contradicting
+// the package manifest fails staging 422; a matching label stages.
+func TestTP0088NutritionMismatchOverHTTP(t *testing.T) {
+	h := newPart2TestHarness(t, 20)
+	boot, ownerCookie := h.bootstrapOwner(t, "Nut Org", "nut-proj")
+
+	badURI := "https://marketplace.tanpopo.dev/nut-bad-1.0.0.tpkg"
+	badSHA := registerCustomSignedProviderTPKG(t, h, badURI, "@tanpopo/nut-bad", "1.0.0", "nut-bad", []string{"api.nut.test"}, false, true)
+	h.srv.marketplace = []MarketplaceCatalogEntry{{
+		PackageID: "pkg_nut_bad", CanonicalName: "@tanpopo/nut-bad", Version: "1.0.0", ExpectedSHA256: badSHA,
+		Nutrition: &installer.NutritionLabel{
+			ExecutionTier:      installer.ExecutionTierDeclarativeT1,
+			AllowedEgressHosts: []string{"api.nut.test", "evil.example.net"},
+		},
+	}}
+	rec := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/extensions/install", ownerCookie, boot.CSRFToken, "", map[string]any{
+		"source_uri": badURI, "expected_sha256": badSHA,
+	})
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "provenance_nutrition_mismatch") {
+		t.Fatalf("mismatched label stage status=%d body=%s, want 422 provenance_nutrition_mismatch", rec.Code, rec.Body.String())
+	}
+
+	goodURI := "https://marketplace.tanpopo.dev/nut-good-1.0.0.tpkg"
+	goodSHA := registerCustomSignedProviderTPKG(t, h, goodURI, "@tanpopo/nut-good", "1.0.0", "nut-good", []string{"api.nut.test"}, false, true)
+	h.srv.marketplace = []MarketplaceCatalogEntry{{
+		PackageID: "pkg_nut_good", CanonicalName: "@tanpopo/nut-good", Version: "1.0.0", ExpectedSHA256: goodSHA,
+		Nutrition: &installer.NutritionLabel{
+			ExecutionTier:      installer.ExecutionTierDeclarativeT1,
+			AllowedEgressHosts: []string{"api.nut.test"},
+		},
+	}}
+	rec = h.doAuthedCookie(t, http.MethodPost, "/admin/v1/extensions/install", ownerCookie, boot.CSRFToken, "", map[string]any{
+		"source_uri": goodURI, "expected_sha256": goodSHA,
+	})
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("matching label stage status=%d body=%s, want 202", rec.Code, rec.Body.String())
+	}
+}
+
 func TestTP0088DisableBlockedThenCalm(t *testing.T) {
 	env := newTP0088Env(t)
 	env.seedInstallation(t, "ins_mkt88_a", "pkg_mkt88_a", "exv_mkt88_a", "@acme/mkt88-a", "ENABLED_ACTIVE", 1)

@@ -162,8 +162,15 @@ func TestPublisherStage6BlocksCriticalCVEAndShortFuzz(t *testing.T) {
 	if stageStatus(t, rep, 6).Status != "BLOCKED" {
 		t.Fatalf("short fuzz must block stage 6: %+v", rep.Stages[5])
 	}
+	// Waivers exceeding reported counts are inconsistent evidence -> block.
 	sub = validPublisherSubmission()
-	sub.WaivedCVEs = sub.CriticalCVEs
+	sub.CriticalCVEs = 1
+	sub.WaivedCVEs = 5
+	rep = RunPublisherValidation(sub)
+	if stageStatus(t, rep, 6).Status != "BLOCKED" {
+		t.Fatalf("over-waived CVE evidence must block stage 6: %+v", rep.Stages[5])
+	}
+	sub = validPublisherSubmission()
 	sub.CriticalCVEs = 0
 	sub.HighCVEs = 2
 	sub.WaivedCVEs = 2

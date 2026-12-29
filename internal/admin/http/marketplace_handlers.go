@@ -31,6 +31,25 @@ import (
 // (no new Server fields).
 var marketplaceCatalogMu sync.RWMutex
 
+// catalogNutritionLabelBySHA returns the catalog-declared Security
+// Nutrition Label for a bundle digest (TP-IMP-0088 item 9 ruling): first
+// digest match in the seeded catalog under the catalog read lock,
+// returned as-is; nil only when no entry matches or it declares no label.
+func (s *Server) catalogNutritionLabelBySHA(sha string) *installer.NutritionLabel {
+	want := strings.ToLower(strings.TrimSpace(sha))
+	if want == "" {
+		return nil
+	}
+	marketplaceCatalogMu.RLock()
+	defer marketplaceCatalogMu.RUnlock()
+	for i := range s.marketplace {
+		if strings.EqualFold(strings.TrimSpace(s.marketplace[i].ExpectedSHA256), want) {
+			return s.marketplace[i].Nutrition
+		}
+	}
+	return nil
+}
+
 // writeMarketplaceError maps TP-IMP-0088 lifecycle errors to canonical
 // envelopes, delegating common installer errors to writeInstallerError.
 func (s *Server) writeMarketplaceError(w http.ResponseWriter, r *http.Request, err error, currentResource any) {
@@ -329,6 +348,7 @@ func (s *Server) handleYankMarketplaceVersion(w http.ResponseWriter, r *http.Req
 		writeErrorEnvelope(w, r, http.StatusNotFound, "resource_not_found", "not_found_error", "marketplace version not found", false, nil)
 		return
 	}
+	persisted := false
 	if s.db != nil {
 		store, err := registry.NewSQLStore(s.db, func() time.Time { return time.UnixMilli(s.nowMs()).UTC() })
 		if err != nil {
@@ -338,6 +358,8 @@ func (s *Server) handleYankMarketplaceVersion(w http.ResponseWriter, r *http.Req
 		if err := store.MarkYanked(r.Context(), slug, version); err != nil && !errors.Is(err, registry.ErrIndexEntryNotFound) {
 			writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed persisting marketplace yank", true, nil)
 			return
+		} else if err == nil {
+			persisted = true
 		}
 	}
 	marketplaceCatalogMu.Lock()
@@ -347,6 +369,32 @@ func (s *Server) handleYankMarketplaceVersion(w http.ResponseWriter, r *http.Req
 		}
 	}
 	marketplaceCatalogMu.Unlock()
+	// Audit every yank (SA Medium: yank was unaudited and ignored reason).
+	// Best-effort like sibling lifecycle reasons: the durable DB row and
+	// in-memory flip above are the record; audit append failure never
+	// un-yanks a persisted row.
+	if audID, aerr := idgen.New(idgen.PrefixAudit); aerr == nil && s.audit != nil {
+		rawMeta, _ := json.Marshal(map[string]any{
+			"reason":          strings.TrimSpace(req.Reason),
+			"package_id":      pkgID,
+			"canonical_name":  slug,
+			"version":         version,
+			"persisted_to_db": persisted,
+		})
+		_ = s.audit.Append(r.Context(), port.AuditEvent{
+			ID:           audID,
+			CreatedAtMs:  s.nowMs(),
+			OrgID:        &orgID,
+			ActorKind:    "PRINCIPAL",
+			ActorID:      sc.Actor.PrincipalID,
+			EntryPoint:   port.AuditEntryPointAdminAPI,
+			EventType:    "extension.catalog_yanked",
+			TargetType:   "marketplace_catalog_entry",
+			TargetID:     pkgID,
+			RequestID:    ptrOrNil(requestIDFromContext(r.Context())),
+			MetadataJSON: string(rawMeta),
+		})
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"package_id":     pkgID,
 		"canonical_name": slug,

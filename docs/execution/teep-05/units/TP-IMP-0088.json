@@ -68,6 +68,15 @@
     {
       "unit_id": "TP-IMP-0088",
       "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2bf8e-40b9-780f-ace4-61b0800666e2",
+      "reason": "Addendum item 9 (extensions.go only, in addition to items 2/8): wire catalog-declared nutrition label into both staging paths — ExpectedNutritionLabel assignment in handleStageExtensionInstall and ExpectedNutritionLabel field in the StageUpgradeRequest literal in handleUpgradeExtension, via catalogNutritionLabelBySHA helper in owned marketplace_handlers.go — making AC-105-02 422 provenance_nutrition_mismatch reachable over HTTP (Security Auditor blocking finding on head d34c6da9). No other extensions.go change. Tech Lead addendum ruling on PAND-126.",
+      "paths": [
+        "internal/admin/http/extensions.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0088",
+      "approved_by": "Tech Lead",
       "approved_by_comment_id": "01a2bf5b-46a2-722c-b696-10821654129d",
       "reason": "Ruling item 3: route-count expectation 265 -> 270 (exactly +5), TP-IMP-0088 comment. Tech Lead ruling 01a2bf5b on PAND-126.",
       "paths": [
