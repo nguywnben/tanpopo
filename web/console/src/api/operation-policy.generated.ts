@@ -700,6 +700,46 @@ export const operationPolicy = {
     "csrf": true,
     "ifMatch": true
   },
+  "GET /admin/v1/notifications/inbox": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "PATCH /admin/v1/notifications/inbox/{notificationId}": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "GET /admin/v1/notifications/preferences": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "PUT /admin/v1/notifications/preferences": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "GET /admin/v1/notification-channels": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "GET /admin/v1/webhooks/{subscriptionId}/deliveries": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "POST /admin/v1/webhooks/{subscriptionId}/deliveries/{deliveryId}/replay": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "POST /admin/v1/webhooks/{subscriptionId}/test-ping": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "POST /admin/v1/webhooks/{subscriptionId}/signing-secret/rotate": {
+    "csrf": true,
+    "ifMatch": true
+  },
+  "POST /admin/v1/webhooks/{subscriptionId}/signing-secret/promote": {
+    "csrf": true,
+    "ifMatch": true
+  },
   "GET /admin/v1/approvals": {
     "csrf": false,
     "ifMatch": false
