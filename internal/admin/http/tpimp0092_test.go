@@ -4,12 +4,16 @@
 package http
 
 import (
+	"context"
 	"database/sql"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/nguywnben/tanpopo/internal/iam/vkey"
+	"github.com/nguywnben/tanpopo/internal/storage/port"
 )
 
 // TP-IMP-0092 (FEAT-124/PG-006): server-side End Session revocation for
@@ -42,7 +46,7 @@ func TestTPIMP0092PlaygroundSessionRevokeLifecycle(t *testing.T) {
 	if planes != "PROVIDER,MCP" {
 		t.Fatalf("allowed_planes=%q want PROVIDER,MCP", planes)
 	}
-	for _, want := range []string{"/v1/chat/completions", "/v1/responses", "/v1/embeddings", "/v1/rerank", "/native/*", "/mcp"} {
+	for _, want := range []string{"/v1/chat/completions", "/v1/responses", "/v1/messages", "/v1/embeddings", "/v1/rerank", "/native/gemini/*", "/mcp"} {
 		if !strings.Contains(routesJSON, want) {
 			t.Fatalf("allowed_routes_json %q missing %q", routesJSON, want)
 		}
@@ -144,5 +148,174 @@ func TestTPIMP0092PlaygroundDispatchAllowsV1betaAndMcpTargets(t *testing.T) {
 		if got.Code != http.StatusBadRequest {
 			t.Fatalf("target %s status=%d want 400 body=%s", target, got.Code, got.Body.String())
 		}
+	}
+}
+
+// Ruling item 1 negative coverage: foreign-org and foreign-owner
+// sessions are indistinguishable 404s; unauthenticated calls fail.
+func TestTPIMP0092PlaygroundRevokeCrossOrgAndOwner(t *testing.T) {
+	h := newPart2TestHarness(t, 20)
+	h.fk.Set(time.Date(2026, time.November, 30, 23, 58, 0, 0, time.UTC))
+	boot, cookie := h.bootstrapOwner(t, "Revoke Foreign Org", "playground-project")
+	ctx := context.Background()
+	nowMs := h.fk.Now().UTC().UnixMilli()
+	futureMs := nowMs + 600_000
+
+	org2, err := h.st.Tenancy().CreateOrganization(ctx, port.CreateOrgParams{Slug: "revoke-two", DisplayName: "Revoke Two"})
+	if err != nil {
+		t.Fatalf("seed foreign org: %v", err)
+	}
+	proj2, err := h.st.Tenancy().CreateProject(ctx, org2.ID, port.CreateProjectParams{Slug: "revoke-two-proj", DisplayName: "Revoke Two Proj"})
+	if err != nil {
+		t.Fatalf("seed foreign project: %v", err)
+	}
+	env2, err := h.st.Tenancy().CreateEnvironment(ctx, org2.ID, proj2.ID, port.CreateEnvironmentParams{Slug: "prod"})
+	if err != nil {
+		t.Fatalf("seed foreign environment: %v", err)
+	}
+	mint := func(orgID, projectID, envID, owner string) string {
+		t.Helper()
+		params := vkey.CreateParams{
+			AllowedPlanes: "PROVIDER,MCP", OrgID: orgID, ProjectID: projectID, EnvID: envID,
+			Name: "revoke-probe", IsEphemeralPlayground: true, ActorID: owner,
+		}
+		if owner != "" {
+			params.OwnerPrincipalID = &owner
+		}
+		expires := futureMs
+		params.ExpiresAtMs = &expires
+		created, merr := h.vkeys.Create(ctx, params)
+		if merr != nil {
+			t.Fatalf("mint revoke probe (org=%s): %v", orgID, merr)
+		}
+		return created.Summary.ID
+	}
+	foreignID := mint(org2.ID, proj2.ID, env2.ID, "")
+	otherOwnerID := mint(boot.OrgID, boot.ProjectID, boot.EnvID, boot.OwnerPrincipalID)
+	const otherPrincipalID = "prc_revoke_other"
+	if _, err := h.st.RawDB().ExecContext(ctx, `INSERT INTO principals (id, org_id, kind, email_or_sub, status, version, created_at_ms, updated_at_ms) VALUES (?, ?, 'HUMAN_LOCAL', 'other@example.test', 'ACTIVE', 1, ?, ?)`, otherPrincipalID, boot.OrgID, nowMs, nowMs); err != nil {
+		t.Fatalf("seed other principal: %v", err)
+	}
+	if _, err := h.st.RawDB().ExecContext(ctx, `UPDATE virtual_keys SET owner_principal_id = ? WHERE id = ?`, otherPrincipalID, otherOwnerID); err != nil {
+		t.Fatalf("reassign key owner: %v", err)
+	}
+	ownerlessID := mint(boot.OrgID, boot.ProjectID, boot.EnvID, "")
+
+	// Tenant developer principal (bootstrap owner is an instance
+	// OPERATOR, for whom cross-org revoke is the sanctioned path).
+	recMember := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/members", cookie, boot.CSRFToken, "", map[string]any{
+		"email": "dev-revoke@pg-test.local",
+		"roles": []string{"DEVELOPER"},
+	})
+	if recMember.Code != http.StatusCreated {
+		t.Fatalf("create developer member code=%d body=%s", recMember.Code, recMember.Body.String())
+	}
+	var memberResp struct {
+		ID string `json:"id"`
+	}
+	mustDecodeJSON(t, recMember.Body.Bytes(), &memberResp)
+	recTok := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/members/"+memberResp.ID+"/enrollment-token", cookie, boot.CSRFToken, "", map[string]any{})
+	if recTok.Code != http.StatusCreated {
+		t.Fatalf("developer enrollment token code=%d body=%s", recTok.Code, recTok.Body.String())
+	}
+	var tokResp struct {
+		EnrollmentToken string `json:"enrollment_token"`
+	}
+	mustDecodeJSON(t, recTok.Body.Bytes(), &tokResp)
+	if recEnroll := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/auth/enroll", nil, "", "", map[string]any{
+		"token":    tokResp.EnrollmentToken,
+		"password": "DevStrong#2026!",
+	}); recEnroll.Code != http.StatusOK {
+		t.Fatalf("developer enroll code=%d body=%s", recEnroll.Code, recEnroll.Body.String())
+	}
+	recLoginDev := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/auth/login", nil, "", "", map[string]any{
+		"email":    "dev-revoke@pg-test.local",
+		"password": "DevStrong#2026!",
+	})
+	if recLoginDev.Code != http.StatusOK {
+		t.Fatalf("developer login code=%d body=%s", recLoginDev.Code, recLoginDev.Body.String())
+	}
+	var devLoginResp struct {
+		CSRFToken string `json:"csrf_token"`
+	}
+	mustDecodeJSON(t, recLoginDev.Body.Bytes(), &devLoginResp)
+	devCookie := findCookie(t, recLoginDev.Result().Cookies(), "__Host-tanpopo_session")
+	devOwnID := mint(boot.OrgID, boot.ProjectID, boot.EnvID, memberResp.ID)
+
+	revokeAsDev := func(id string) int {
+		return h.doAuthedCookie(t, http.MethodPost, "/admin/v1/playground/sessions/"+id+"/revoke", devCookie, devLoginResp.CSRFToken, "", map[string]any{}).Code
+	}
+	for _, target := range []string{foreignID, otherOwnerID, ownerlessID} {
+		if got := revokeAsDev(target); got != http.StatusNotFound {
+			t.Fatalf("developer foreign revoke %s status=%d want 404", target, got)
+		}
+	}
+	for _, target := range []string{foreignID, otherOwnerID, ownerlessID} {
+		var revokedAt sql.NullInt64
+		if err := h.st.RawDB().QueryRowContext(ctx, `SELECT revoked_at_ms FROM virtual_keys WHERE id = ?`, target).Scan(&revokedAt); err != nil {
+			t.Fatal(err)
+		}
+		if revokedAt.Valid {
+			t.Fatalf("foreign key %s was revoked by non-owner developer", target)
+		}
+	}
+	// Tenant owner revokes its own session.
+	if got := revokeAsDev(devOwnID); got != http.StatusOK {
+		t.Fatalf("developer own-session revoke status=%d want 200", got)
+	}
+	// Instance OPERATOR (bootstrap owner) derives org from the row.
+	opRec := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/playground/sessions/"+foreignID+"/revoke", cookie, boot.CSRFToken, "", map[string]any{})
+	if opRec.Code != http.StatusOK {
+		t.Fatalf("operator cross-org revoke status=%d want 200 body=%s", opRec.Code, opRec.Body.String())
+	}
+	// Unauthenticated calls fail closed.
+	unauth := h.doRaw(t, http.MethodPost, "/admin/v1/playground/sessions/"+otherOwnerID+"/revoke", map[string]any{}, map[string]string{"Content-Type": "application/json"}, nil)
+	if unauth.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated revoke status=%d want 401 body=%s", unauth.Code, unauth.Body.String())
+	}
+}
+
+// Ruling item 6b: Mcp-Session-Id (and MCP-Protocol-Version) forward
+// on inner bridge requests — two-step initialize -> tools/list.
+func TestTPIMP0092PlaygroundBridgeForwardsMcpSessionHeaders(t *testing.T) {
+	h := newPart2TestHarness(t, 20)
+	h.fk.Set(time.Date(2026, time.November, 30, 23, 58, 0, 0, time.UTC))
+	boot, cookie := h.bootstrapOwner(t, "MCP Header Org", "playground-project")
+	session := tpimp0092CreatePlaygroundSession(t, h, boot, cookie)
+	var sawSession, sawVersion string
+	calls := 0
+	h.srv.dataPlaneHandler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if calls == 1 {
+			w.Header().Set("Mcp-Session-Id", "mcp-session-123")
+		}
+		if calls == 2 {
+			sawSession = r.Header.Get("Mcp-Session-Id")
+			sawVersion = r.Header.Get("MCP-Protocol-Version")
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"jsonrpc":"2.0","result":{}}`))
+	})
+	dispatch := func(extra map[string]string) *httptest.ResponseRecorder {
+		headers := map[string]string{
+			"X-CSRF-Token":      boot.CSRFToken,
+			"X-Playground-VKey": session.EphemeralVirtualKey,
+			"Content-Type":      "application/json",
+		}
+		for k, v := range extra {
+			headers[k] = v
+		}
+		return h.doRaw(t, http.MethodPost, "/admin/v1/playground/dispatch", map[string]any{
+			"target_path": "/mcp", "method": "POST", "body": map[string]any{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": map[string]any{}},
+		}, headers, []*http.Cookie{cookie})
+	}
+	if rec := dispatch(nil); rec.Code != http.StatusOK {
+		t.Fatalf("initialize dispatch status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if rec := dispatch(map[string]string{"Mcp-Session-Id": "mcp-session-123", "MCP-Protocol-Version": "2025-03-26"}); rec.Code != http.StatusOK {
+		t.Fatalf("tools/list dispatch status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if sawSession != "mcp-session-123" || sawVersion != "2025-03-26" {
+		t.Fatalf("forwarded Mcp-Session-Id=%q MCP-Protocol-Version=%q", sawSession, sawVersion)
 	}
 }

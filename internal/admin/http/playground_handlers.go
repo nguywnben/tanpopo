@@ -34,8 +34,10 @@ func (s *Server) handleRevokePlaygroundSession(w http.ResponseWriter, r *http.Re
 		return
 	}
 	authorizedOrg := ""
+	// TP-IMP-0092 ruling (PAND-130): same grant as create/dispatch
+	// (ActionPlaygroundCreate), not the broad ActionVKeyRevoke.
 	if sc.IsOperator {
-		if !s.authorize(w, r, sc, rbac.ActionVKeyRevoke, rbac.TargetScope{}) {
+		if !s.authorize(w, r, sc, rbac.ActionPlaygroundCreate, rbac.TargetScope{}) {
 			return
 		}
 	} else {
@@ -44,7 +46,7 @@ func (s *Server) handleRevokePlaygroundSession(w http.ResponseWriter, r *http.Re
 			return
 		}
 		authorizedOrg = resolved
-		if !s.authorize(w, r, sc, rbac.ActionVKeyRevoke, rbac.TargetScope{OrgID: resolved}) {
+		if !s.authorize(w, r, sc, rbac.ActionPlaygroundCreate, rbac.TargetScope{OrgID: resolved}) {
 			return
 		}
 	}
@@ -95,7 +97,7 @@ func (s *Server) handleRevokePlaygroundSession(w http.ResponseWriter, r *http.Re
 		writeJSON(w, http.StatusOK, playgroundSessionRevokeResponse{SessionID: sessionID, State: "EXPIRED"})
 		return
 	}
-	if aerr := s.appendOpsAudit(r, sc.Actor.PrincipalID, "playground.session_revoke", sessionID, map[string]any{
+	if aerr := s.appendOpsAudit(r, sc.Actor.PrincipalID, "playground.session_revoked", sessionID, map[string]any{
 		"org_id": orgID,
 		"state":  state,
 	}); aerr != nil {

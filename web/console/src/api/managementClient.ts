@@ -439,6 +439,7 @@ export async function dispatchPlaygroundTurn(args: {
   method?: 'GET' | 'POST';
   body?: unknown;
   accept?: string;
+  headers?: Record<string, string>;
   signal?: AbortSignal;
 }): Promise<Response> {
   const headers: Record<string, string> = {
@@ -447,6 +448,9 @@ export async function dispatchPlaygroundTurn(args: {
     'X-CSRF-Token': getCsrfToken() ?? '',
   };
   if (args.accept) headers.Accept = args.accept;
+  if (args.headers) {
+    for (const [name, value] of Object.entries(args.headers)) headers[name] = value;
+  }
   return fetch('/admin/v1/playground/dispatch', {
     method: 'POST',
     credentials: 'same-origin',

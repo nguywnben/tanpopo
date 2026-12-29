@@ -175,6 +175,29 @@ describe('TP-IMP-0092 Studio Playground (FEAT-124)', () => {
     await waitFor(() => expect(screen.getByRole('button', {name: /^Send$/})).toHaveAttribute('aria-disabled', 'true'));
   });
 
+  it('runs the governed MCP two-step handshake (initialize -> tools/list with session header)', async () => {
+    const initResponse = new Response(
+      JSON.stringify({jsonrpc: '2.0', id: 1, result: {protocolVersion: '2025-03-26'}}),
+      {status: 200, headers: {'Content-Type': 'application/json', 'Mcp-Session-Id': 'mcp-session-xyz'}},
+    );
+    const listResponse = new Response(
+      JSON.stringify({jsonrpc: '2.0', id: 2, result: {tools: [{name: 'echo_tool', description: 'Echoes input'}]}}),
+      {status: 200, headers: {'Content-Type': 'application/json'}},
+    );
+    dispatchMock.mockResolvedValueOnce(initResponse).mockResolvedValueOnce(listResponse);
+    wrap();
+    await screen.findByPlaceholderText(/Enter a test prompt/i);
+    fireEvent.click(screen.getByRole('combobox', {name: 'Dialect'}));
+    fireEvent.click(await screen.findByRole('option', {name: 'MCP tools'}));
+    fireEvent.click(screen.getByRole('button', {name: /^Run$/}));
+    expect(await screen.findByText(/echo_tool/)).toBeInTheDocument();
+    expect(dispatchMock).toHaveBeenCalledTimes(2);
+    expect(dispatchMock).toHaveBeenLastCalledWith(expect.objectContaining({
+      targetPath: '/mcp',
+      headers: {'Mcp-Session-Id': 'mcp-session-xyz'},
+    }));
+  });
+
   it('gates the playground behind PermissionBoundary for unauthorized roles', async () => {
     wrap([]);
     expect(await screen.findByText(/restricted|not available|access/i)).toBeInTheDocument();

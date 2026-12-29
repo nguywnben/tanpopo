@@ -124,11 +124,13 @@ func (s *Server) handleCreatePlaygroundSession(w http.ResponseWriter, r *http.Re
 		Name: "Playground session", MaxConcurrentStreams: 4, IsEphemeralPlayground: true,
 		// TP-IMP-0092 (FEAT-124/PG-006): multi-dialect Studio dispatch.
 		// Planes stay scoped (PROVIDER+MCP, never A2A); routes enumerate
-		// the dialect surfaces. /v1/messages and /v1beta/models/* delegate
-		// to the native passthrough, whose allowlist matcher keys on
-		// /native/{dialect}/* — hence the single native wildcard entry.
+		// exact dialect paths the enforcing predicates honor
+		// (routeAllowlistPermits / routeAllowlistPermitsTopLevel exact
+		// forms). Gemini /v1beta/models/{model}:generateContent delegates
+		// to the native passthrough, whose matcher honors the
+		// /native/gemini/* dialect wildcard form.
 		AllowedPlanes: "PROVIDER,MCP",
-		AllowedRoutes: []string{"/v1/chat/completions", "/v1/responses", "/v1/embeddings", "/v1/rerank", "/native/*", "/mcp"},
+		AllowedRoutes: []string{"/v1/chat/completions", "/v1/responses", "/v1/messages", "/v1/embeddings", "/v1/rerank", "/native/gemini/*", "/mcp"},
 		ExpiresAtMs:   &expiresAtMs, ActorID: ownerID,
 	})
 	snapshotSyncPending := false

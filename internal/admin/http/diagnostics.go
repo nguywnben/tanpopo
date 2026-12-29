@@ -1253,6 +1253,14 @@ func (s *Server) handlePlaygroundDispatch(w http.ResponseWriter, r *http.Request
 	if accept := strings.TrimSpace(r.Header.Get("Accept")); accept != "" {
 		inner.Header.Set("Accept", accept)
 	}
+	// TP-IMP-0092 ruling (PAND-130): MCP session continuity headers
+	// must reach the hub (post-initialize calls are rejected without
+	// Mcp-Session-Id).
+	for _, header := range []string{"Mcp-Session-Id", "MCP-Protocol-Version"} {
+		if v := strings.TrimSpace(r.Header.Get(header)); v != "" {
+			inner.Header.Set(header, v)
+		}
+	}
 	if reqID := strings.TrimSpace(r.Header.Get(RequestIDHeader)); reqID != "" {
 		inner.Header.Set(RequestIDHeader, reqID)
 	}

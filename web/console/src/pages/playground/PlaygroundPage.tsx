@@ -223,6 +223,61 @@ export function PlaygroundPage({
       targetPath = '/mcp';
       body = {jsonrpc: '2.0', id: 1, method: 'tools/list', params: {}};
     }
+    const requestIdOf = (res: Response): string =>
+      res.headers.get('X-Tanpopo-Trace-Id')?.trim() || res.headers.get('X-Tanpopo-Request-Id')?.trim() || '';
+    const throwIfNotOk = async (res: Response) => {
+      if (res.ok) return;
+      let errCode = '';
+      let errMsg = '';
+      try {
+        const parsed = await res.json() as {error?: {code?: string; message?: string}};
+        errCode = parsed.error?.code?.trim() ?? '';
+        errMsg = parsed.error?.message?.trim() ?? '';
+      } catch {
+        // Ignore unparseable error payloads.
+      }
+      const errObj = new Error(formatPlaygroundError(res.status, errCode, errMsg, t, tErrorCode));
+      Object.assign(errObj, {code: errCode, status: res.status, requestId: requestIdOf(res)});
+      throw errObj;
+    };
+    if (d === 'mcp') {
+      // Governed attachment is a two-step MCP handshake through the
+      // bridge: initialize, then tools/list carrying Mcp-Session-Id
+      // (the hub rejects post-initialize calls without it).
+      const initResponse = await dispatchPlaygroundTurn({
+        ephemeralKey: args.ephemeralKey,
+        targetPath: '/mcp',
+        body: {
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'initialize',
+          params: {protocolVersion: '2025-03-26', capabilities: {}, clientInfo: {name: 'tanpopo-studio', version: '1.0.0'}},
+        },
+        accept: 'application/json',
+        signal: args.signal,
+      });
+      await throwIfNotOk(initResponse);
+      const mcpSessionId = initResponse.headers.get('Mcp-Session-Id')?.trim() ?? '';
+      const listResponse = await dispatchPlaygroundTurn({
+        ephemeralKey: args.ephemeralKey,
+        targetPath: '/mcp',
+        body: {jsonrpc: '2.0', id: 2, method: 'tools/list', params: {}},
+        accept: 'application/json',
+        headers: mcpSessionId ? {'Mcp-Session-Id': mcpSessionId} : undefined,
+        signal: args.signal,
+      });
+      await throwIfNotOk(listResponse);
+      const json = (await listResponse.json().catch(() => ({}))) as Record<string, unknown>;
+      const rpcError = (json as {error?: {code?: number; message?: string}}).error;
+      if (rpcError) {
+        const errObj = new Error(rpcError.message ?? '');
+        Object.assign(errObj, {code: 'mcp_error', status: listResponse.status, requestId: requestIdOf(listResponse)});
+        throw errObj;
+      }
+      const text = renderSingleShotResult('mcp', json, []);
+      args.onDelta(text);
+      return {text, requestId: requestIdOf(listResponse), usage: {}};
+    }
     const response = await dispatchPlaygroundTurn({
       ephemeralKey: args.ephemeralKey,
       targetPath,
@@ -250,12 +305,6 @@ export function PlaygroundPage({
     const usage: DialectUsage = {};
     if (!STREAMING_DIALECTS.has(d)) {
       const json = (await response.json().catch(() => ({}))) as Record<string, unknown>;
-      const rpcError = (json as {error?: {code?: number; message?: string}}).error;
-      if (d === 'mcp' && rpcError) {
-        const errObj = new Error(rpcError.message ?? '');
-        Object.assign(errObj, {code: 'mcp_error', status: response.status, requestId});
-        throw errObj;
-      }
       captureJsonUsage(json, usage);
       const text = renderSingleShotResult(d, json, args.rerankDocs);
       args.onDelta(text);
