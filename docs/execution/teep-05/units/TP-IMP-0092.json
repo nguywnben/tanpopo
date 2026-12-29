@@ -181,10 +181,8 @@
       "unit_id": "TP-IMP-0092",
       "approved_by": "Tech Lead",
       "approved_by_comment_id": "01a2c3e6-99fb-793d-bc5d-f3556b3fb747",
-      "reason": "Addendum item 13: SANCTIONED_ADMIN_OPS sanction amendment (6e3e81f0) + program-checkpoints.json record (0f161e85, TPIMP0092-SANCTIONED-ADMIN-OPS, dual CR/SA APPROVE) for POST /admin/v1/playground/sessions/{sessionId}/revoke absent from frozen target; validator-only change mirroring TP-IMP-0090 6d784ea8. Tech Lead addendum ruling 01a2c3e6 on PAND-130.",
+      "reason": "Addendum item 13: SANCTIONED_ADMIN_OPS sanction amendment (6e3e81f0) + program-checkpoints.json record (0f161e85, TPIMP0092-SANCTIONED-ADMIN-OPS, dual CR/SA APPROVE) for POST /admin/v1/playground/sessions/{sessionId}/revoke absent from frozen target; validator paths accounted by the dual-approved checkpoints amendment record (never refinable); mirroring TP-IMP-0090 6d784ea8. Tech Lead addendum ruling 01a2c3e6 on PAND-130.",
       "paths": [
-        "scripts/validation/validate_active_implementation.py",
-        "scripts/validation/test_validate_active_implementation.py",
         "docs/execution/teep-05/program-checkpoints.json"
       ]
     }
