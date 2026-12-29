@@ -4744,6 +4744,245 @@
         ],
         "type": "object"
       },
+      "NotificationChannel": {
+        "enum": [
+          "in_app",
+          "email",
+          "telegram",
+          "webhook"
+        ],
+        "type": "string"
+      },
+      "NotificationChannelResource": {
+        "properties": {
+          "channel": {
+            "$ref": "#/components/schemas/NotificationChannel"
+          },
+          "configured": {
+            "type": "boolean"
+          },
+          "credential_ref": {
+            "description": "Vault slot reference only; secret material is never returned.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "channel",
+          "configured",
+          "credential_ref"
+        ],
+        "type": "object"
+      },
+      "NotificationChannelsMatrix": {
+        "additionalProperties": {
+          "additionalProperties": {
+            "type": "boolean"
+          },
+          "type": "object"
+        },
+        "type": "object"
+      },
+      "NotificationDigestCadence": {
+        "enum": [
+          "IMMEDIATE",
+          "HOURLY",
+          "DAILY"
+        ],
+        "type": "string"
+      },
+      "NotificationInboxItem": {
+        "properties": {
+          "category": {
+            "type": "string"
+          },
+          "correlation_key": {
+            "type": "string"
+          },
+          "deep_link_path": {
+            "type": "string"
+          },
+          "domain_event_id": {
+            "type": "string"
+          },
+          "first_seen_at_ms": {
+            "type": "integer"
+          },
+          "i18n_body_key": {
+            "type": "string"
+          },
+          "i18n_title_key": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "last_seen_at_ms": {
+            "type": "integer"
+          },
+          "occurrence_count": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "org_id": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "redacted_params_jcs": {
+            "type": "string"
+          },
+          "required_permission": {
+            "type": "string"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/NotificationSeverity"
+          },
+          "snoozed_until_ms": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/NotificationInboxState"
+          }
+        },
+        "required": [
+          "id",
+          "org_id",
+          "domain_event_id",
+          "correlation_key",
+          "severity",
+          "category",
+          "required_permission",
+          "i18n_title_key",
+          "i18n_body_key",
+          "redacted_params_jcs",
+          "deep_link_path",
+          "occurrence_count",
+          "state",
+          "snoozed_until_ms",
+          "first_seen_at_ms",
+          "last_seen_at_ms"
+        ],
+        "type": "object"
+      },
+      "NotificationInboxState": {
+        "enum": [
+          "UNREAD",
+          "READ",
+          "ACKNOWLEDGED",
+          "SNOOZED"
+        ],
+        "type": "string"
+      },
+      "NotificationPreferencesRequest": {
+        "properties": {
+          "channels_matrix": {
+            "$ref": "#/components/schemas/NotificationChannelsMatrix"
+          },
+          "digest_cadence": {
+            "$ref": "#/components/schemas/NotificationDigestCadence"
+          },
+          "quiet_hours_end": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "quiet_hours_start": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "timezone_iana": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "NotificationPreferencesResource": {
+        "properties": {
+          "channels_matrix": {
+            "$ref": "#/components/schemas/NotificationChannelsMatrix"
+          },
+          "digest_cadence": {
+            "$ref": "#/components/schemas/NotificationDigestCadence"
+          },
+          "org_id": {
+            "type": "string"
+          },
+          "principal_id": {
+            "type": "string"
+          },
+          "quiet_hours_end": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "quiet_hours_start": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "timezone_iana": {
+            "type": "string"
+          },
+          "updated_at_ms": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "org_id",
+          "principal_id",
+          "channels_matrix",
+          "quiet_hours_start",
+          "quiet_hours_end",
+          "timezone_iana",
+          "digest_cadence",
+          "updated_at_ms"
+        ],
+        "type": "object"
+      },
+      "NotificationSeverity": {
+        "enum": [
+          "INFO",
+          "WARNING",
+          "HIGH",
+          "CRITICAL"
+        ],
+        "type": "string"
+      },
+      "NotificationStateRequest": {
+        "properties": {
+          "snoozed_until_ms": {
+            "description": "Required and in the future when state is SNOOZED.",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "READ",
+              "ACKNOWLEDGED",
+              "SNOOZED"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "type": "object"
+      },
       "OrgUnitView": {
         "properties": {
           "created_at_ms": {
@@ -7396,19 +7635,161 @@
         ],
         "type": "object"
       },
+      "WebhookDeliveryReplayResponse": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "subscription_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "subscription_id",
+          "status"
+        ],
+        "type": "object"
+      },
+      "WebhookDeliveryResource": {
+        "properties": {
+          "attempt_count": {
+            "type": "integer"
+          },
+          "created_at_ms": {
+            "type": "integer"
+          },
+          "delivered_at_ms": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "event_id": {
+            "type": "string"
+          },
+          "event_type": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "last_error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_http_status": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "next_attempt_at_ms": {
+            "type": "integer"
+          },
+          "response_snippet_redacted": {
+            "maxLength": 512,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "subscription_id": {
+            "type": "string"
+          },
+          "terminal_at_ms": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "subscription_id",
+          "event_id",
+          "event_type",
+          "status",
+          "attempt_count",
+          "last_http_status",
+          "last_error",
+          "response_snippet_redacted",
+          "next_attempt_at_ms",
+          "created_at_ms",
+          "delivered_at_ms",
+          "terminal_at_ms"
+        ],
+        "type": "object"
+      },
       "WebhookEvents": {
         "items": {
           "enum": [
+            "audit.chain_seal_created",
+            "budget.exhausted",
             "budget.threshold",
-            "mcp.approval.pending",
+            "catalog.price_quarantined",
+            "connection.degraded",
+            "connection.recovered",
+            "deployment.rolled_out",
+            "extension.installed",
             "extension.quarantined",
-            "kill_switch.triggered"
+            "extension.revoked",
+            "extension.updated",
+            "gateway.route_degraded",
+            "kill_switch.resolved",
+            "kill_switch.triggered",
+            "mcp.approval.decided",
+            "mcp.approval.pending",
+            "mcp.server_degraded",
+            "mcp.server_recovered",
+            "model.catalog_updated",
+            "notification.created",
+            "notification.escalated",
+            "policy.violation",
+            "provider.rate_limited",
+            "quota.lease_expiring",
+            "route.canary_aborted",
+            "route.canary_promoted",
+            "security.quarantine_lifted",
+            "usage.spike_detected",
+            "virtual_key.expiring",
+            "virtual_key.revoked",
+            "webhook.delivery_dead_lettered",
+            "webhook.delivery_replayed",
+            "webhook.disabled",
+            "webhook.enabled",
+            "webhook.signing_secret_rotated",
+            "webhook.subscription_created",
+            "webhook.subscription_deleted",
+            "webhook.subscription_updated",
+            "webhook.test_ping"
           ],
           "type": "string"
         },
         "minItems": 1,
         "type": "array",
         "uniqueItems": true
+      },
+      "WebhookRotateSigningSecretRequest": {
+        "properties": {
+          "signing_credential_id": {
+            "description": "ID of the new WEBHOOK_HMAC_SECRET credential staged as the v2 rotation secret.",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "signing_credential_id"
+        ],
+        "type": "object"
       },
       "WebhookSubscriptionResource": {
         "properties": {
@@ -7452,6 +7833,25 @@
           "enabled",
           "version",
           "created_at_ms"
+        ],
+        "type": "object"
+      },
+      "WebhookTestPingResponse": {
+        "properties": {
+          "delivery_id": {
+            "type": "string"
+          },
+          "event_type": {
+            "type": "string"
+          },
+          "subscription_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "delivery_id",
+          "subscription_id",
+          "event_type"
         ],
         "type": "object"
       },
@@ -16772,6 +17172,282 @@
         ]
       }
     },
+    "/admin/v1/notification-channels": {
+      "get": {
+        "operationId": "listNotificationChannels",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "channels": {
+                      "items": {
+                        "$ref": "#/components/schemas/NotificationChannelResource"
+                      },
+                      "type": "array"
+                    },
+                    "webhook_subscription_count": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "channels",
+                    "webhook_subscription_count"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Notification channels"
+          }
+        },
+        "summary": "List notification channel configurability with vault-slot credential references (secret material never returned)",
+        "tags": [
+          "TracesAndFinOps"
+        ]
+      }
+    },
+    "/admin/v1/notifications/inbox": {
+      "get": {
+        "operationId": "listNotificationInbox",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "project_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/LimitParam"
+          },
+          {
+            "$ref": "#/components/parameters/CursorParam"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "items": {
+                        "$ref": "#/components/schemas/NotificationInboxItem"
+                      },
+                      "type": "array"
+                    },
+                    "has_more": {
+                      "type": "boolean"
+                    },
+                    "next_cursor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "unread_count": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "has_more"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Notification inbox page"
+          }
+        },
+        "summary": "List RBAC-scoped in-app notification inbox items with unread badge count (TP-IMP-0090, FEAT-112)",
+        "tags": [
+          "TracesAndFinOps"
+        ]
+      }
+    },
+    "/admin/v1/notifications/inbox/{notificationId}": {
+      "patch": {
+        "operationId": "updateNotificationInboxState",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "notificationId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/CsrfTokenHeader"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotificationStateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationInboxItem"
+                }
+              }
+            },
+            "description": "Updated notification"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid payload"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "Insufficient permission or invalid session CSRF"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "Notification not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid state transition"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "critical_alert_quiet_hold_forbidden"
+          }
+        },
+        "summary": "Mark a notification read, acknowledged, or snoozed; CRITICAL items cannot be snoozed (BRULE-048)",
+        "tags": [
+          "TracesAndFinOps"
+        ]
+      }
+    },
+    "/admin/v1/notifications/preferences": {
+      "get": {
+        "operationId": "getNotificationPreferences",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationPreferencesResource"
+                }
+              }
+            },
+            "description": "Notification preferences"
+          }
+        },
+        "summary": "Get the caller's notification preferences (quiet hours, digest cadence, channel matrix)",
+        "tags": [
+          "TracesAndFinOps"
+        ]
+      },
+      "put": {
+        "operationId": "updateNotificationPreferences",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CsrfTokenHeader"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotificationPreferencesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationPreferencesResource"
+                }
+              }
+            },
+            "description": "Stored notification preferences"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid payload"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "Insufficient permission or invalid session CSRF"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "critical_alert_quiet_hold_forbidden"
+          }
+        },
+        "summary": "Replace the caller's notification preferences; disabling CRITICAL delivery is rejected 422 (BRULE-048)",
+        "tags": [
+          "TracesAndFinOps"
+        ]
+      }
+    },
     "/admin/v1/oauth/callback": {
       "get": {
         "operationId": "completeConnectionOAuthCallback",
@@ -24302,6 +24978,391 @@
           }
         },
         "summary": "Enable, disable, or update events on a webhook subscription (DEF-034)",
+        "tags": [
+          "TracesAndFinOps"
+        ]
+      }
+    },
+    "/admin/v1/webhooks/{subscriptionId}/deliveries": {
+      "get": {
+        "operationId": "listWebhookDeliveries",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "subscriptionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/LimitParam"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "data": {
+                      "items": {
+                        "$ref": "#/components/schemas/WebhookDeliveryResource"
+                      },
+                      "type": "array"
+                    },
+                    "has_more": {
+                      "type": "boolean"
+                    },
+                    "next_cursor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "has_more"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Webhook deliveries"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "Insufficient permission or invalid session CSRF"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "Subscription not found"
+          }
+        },
+        "summary": "List delivery attempt history with redacted response snippets (TP-IMP-0090, FEAT-114)",
+        "tags": [
+          "TracesAndFinOps"
+        ]
+      }
+    },
+    "/admin/v1/webhooks/{subscriptionId}/deliveries/{deliveryId}/replay": {
+      "post": {
+        "operationId": "replayWebhookDelivery",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "subscriptionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "deliveryId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/CsrfTokenHeader"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookDeliveryReplayResponse"
+                }
+              }
+            },
+            "description": "Delivery replay state"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "Insufficient permission or invalid session CSRF"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "Subscription or delivery not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "Subscription disabled"
+          }
+        },
+        "summary": "Idempotently replay a dead-lettered delivery preserving its event_id (DEAD_LETTERED to REPLAYED, LC-19)",
+        "tags": [
+          "TracesAndFinOps"
+        ]
+      }
+    },
+    "/admin/v1/webhooks/{subscriptionId}/signing-secret/promote": {
+      "post": {
+        "operationId": "promoteWebhookSigningSecret",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "subscriptionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IfMatchHeader"
+          },
+          {
+            "$ref": "#/components/parameters/CsrfTokenHeader"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookSubscriptionResource"
+                }
+              }
+            },
+            "description": "Subscription with promoted signing secret",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "Insufficient permission or invalid session CSRF"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "Subscription not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "optimistic_lock_conflict or no rotation pending"
+          }
+        },
+        "summary": "Promote the staged secondary signing secret to primary, completing rotation",
+        "tags": [
+          "TracesAndFinOps"
+        ]
+      }
+    },
+    "/admin/v1/webhooks/{subscriptionId}/signing-secret/rotate": {
+      "post": {
+        "operationId": "rotateWebhookSigningSecret",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "subscriptionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IfMatchHeader"
+          },
+          {
+            "$ref": "#/components/parameters/CsrfTokenHeader"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebhookRotateSigningSecretRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookSubscriptionResource"
+                }
+              }
+            },
+            "description": "Subscription with staged rotation secret",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid payload or credential audience mismatch"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "Insufficient permission or invalid session CSRF"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "Subscription or signing credential not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "optimistic_lock_conflict"
+          }
+        },
+        "summary": "Stage a secondary v2 signing secret for zero-downtime rotation (dual HMAC during grace window)",
+        "tags": [
+          "TracesAndFinOps"
+        ]
+      }
+    },
+    "/admin/v1/webhooks/{subscriptionId}/test-ping": {
+      "post": {
+        "operationId": "testPingWebhook",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "subscriptionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/CsrfTokenHeader"
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebhookTestPingResponse"
+                }
+              }
+            },
+            "description": "Test ping enqueued"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "Insufficient permission or invalid session CSRF"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "Subscription not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "Subscription disabled"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "Test ping cooldown active"
+          }
+        },
+        "summary": "Enqueue a rate-limited test ping delivery for the subscription",
         "tags": [
           "TracesAndFinOps"
         ]

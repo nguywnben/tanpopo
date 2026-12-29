@@ -37,7 +37,83 @@
   "verification_status": "NOT_STARTED",
   "verification_evidence": [],
   "independent_review_ids": [],
-  "path_refinements": [],
+  "path_refinements": [
+    {
+      "unit_id": "TP-IMP-0090",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2bf67-6ced-71cf-a2c8-55c62ab04256",
+      "reason": "Ruling item 2: register exactly the 10 TP-IMP-0090 routes in s.routes in server.go; no other change. Tech Lead ruling 01a2bf67 on PAND-128.",
+      "paths": [
+        "internal/admin/http/server.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0090",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2bf67-6ced-71cf-a2c8-55c62ab04256",
+      "reason": "Ruling item 3: route-count expectation 265 -> 275 (exactly +10), TP-IMP-0078/0087-style comment. Tech Lead ruling 01a2bf67 on PAND-128.",
+      "paths": [
+        "internal/admin/http/openapi_contract_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0090",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2bf67-6ced-71cf-a2c8-55c62ab04256",
+      "reason": "Ruling item 4: embedded openapi-v1.json regenerated from owned openapi/admin-v1.yaml with a deterministic Go yaml->json generator only; no hand edits; regeneration idempotent. Tech Lead ruling 01a2bf67 on PAND-128.",
+      "paths": [
+        "internal/admin/http/openapi-v1.json"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0090",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2bf67-6ced-71cf-a2c8-55c62ab04256",
+      "reason": "Ruling item 5: tpimp0090_test.go recorded as the test sibling of owned notification_handlers.go (TP-IMP-0080 item 10a pattern). Tech Lead ruling 01a2bf67 on PAND-128.",
+      "paths": [
+        "internal/admin/http/tpimp0090_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0090",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2bf67-6ced-71cf-a2c8-55c62ab04256",
+      "reason": "Ruling item 6: mcp_test.go narrow change only — approval-webhook signature assertion legacy sha256= -> frozen t=<unix>,v1= format following owned dispatcher dual-secret signing. Tech Lead ruling 01a2bf67 on PAND-128.",
+      "paths": [
+        "internal/admin/http/mcp_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0090",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2bf67-6ced-71cf-a2c8-55c62ab04256",
+      "reason": "Ruling item 7: console routing only — NavIconKey/notifications route/quick command in routes.ts, lazy mount in WorkspaceRouter.tsx, Bell nav-icon mapping in ConsoleShell.tsx. Tech Lead ruling 01a2bf67 on PAND-128.",
+      "paths": [
+        "web/console/src/shell/routes.ts",
+        "web/console/src/shell/WorkspaceRouter.tsx",
+        "web/console/src/shell/ConsoleShell.tsx"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0090",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2bf67-6ced-71cf-a2c8-55c62ab04256",
+      "reason": "Ruling item 8: webhooks.go validWebhookEvents membership delegated to internal/webhook SupportedEventTypes catalog (nonempty/unique/fail-closed contract unchanged); WebhookEvents OpenAPI enum widened to the same catalog in owned openapi/admin-v1.yaml. Tech Lead ruling 01a2bf67 on PAND-128.",
+      "paths": [
+        "internal/admin/http/webhooks.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0090",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2bf67-6ced-71cf-a2c8-55c62ab04256",
+      "reason": "Generated console API types regenerated from owned OpenAPI via npm run generate:api only (auto-attributed; recorded for transparency). Tech Lead ruling 01a2bf67 on PAND-128.",
+      "paths": [
+        "web/console/src/api/generated.ts",
+        "web/console/src/api/operation-policy.generated.ts"
+      ]
+    }
+  ],
   "migration_refinements": [],
   "blocker_or_failure": null,
   "acceptance_authority": null,
@@ -48,5 +124,27 @@
   "feature_count": 3,
   "ac_count": 9,
   "ctv_count": 0,
-  "obligation_count": 1
+  "obligation_count": 1,
+  "deviations": [
+    {
+      "id": "DEV-0090-A",
+      "summary": "GET /admin/v1/notification-channels is a projection of caller preferences + webhook subscription count; credential_ref is always null and no secret material (TELEGRAM_BOT_TOKEN or SMTP password) is ever returned. No smtp/telegram channel-config table exists in the frozen 129-table schema and none is in scope; sinks resolve vault credentials only via injected token/password functions. Accepted by Tech Lead ruling 01a2bf67 on PAND-128.",
+      "source": "PR body; ruling item A"
+    },
+    {
+      "id": "DEV-0090-B",
+      "summary": "Emitted code is canonical critical_alert_quiet_hold_forbidden (422) per unit frontmatter/spec S4 + canonical-error-catalog + LC-19 forbidden transition. AC-112-03 prose variant critical_security_floor_immutable stays frozen in the spec corpus. Handler tests assert emitted code + 422. Accepted by Tech Lead ruling 01a2bf67 on PAND-128.",
+      "source": "PR body; ruling item B"
+    },
+    {
+      "id": "DEV-0090-C",
+      "summary": "Legacy DELIVERED webhook_deliveries status retained from the RC9 dispatcher (surfaces in internal/webhook dispatcher fail/success updates and delivery inspector); LC-19 DELIVERED_ACKED is the synonymous terminal acknowledgement. REPLAYED is the LC-19 replay state. No rename without separate ruling. Accepted for recording by Tech Lead ruling 01a2bf67 on PAND-128; Code Reviewer adjudicates substance at PR gate.",
+      "source": "PR body; ruling item C"
+    },
+    {
+      "id": "DEV-0090-D",
+      "summary": "Shell navigation unread badge deferred (would require ConsoleShell inbox polling); page-level TDS Badge with unread_count ships on NotificationsPage. Tracked deferral assigned by Tech Lead after TP-IMP-0090 acceptance (ruling 01a2bf67 on PAND-128).",
+      "source": "PR body; ruling item D"
+    }
+  ]
 }

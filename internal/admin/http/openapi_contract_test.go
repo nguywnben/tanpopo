@@ -546,7 +546,13 @@ func TestOpenAPIRouteAndPayloadConformancePart2(t *testing.T) {
 	// ui-descriptors list, extension ui-data fetch, extension ui-action
 	// invoke (FEAT-104; wiring sanction granted on PAND-125 ruling
 	// 01a2be8a-8428-7734-8713-647f84cad42e).
-	const expectedRoutes = 265
+	// TP-IMP-0090 adds 10 notification/webhook operations (265 -> 275):
+	// notification inbox list/update, preferences get/put,
+	// notification-channels list, webhook deliveries list, delivery
+	// replay, test ping, signing-secret rotate/promote (FEAT-112..114;
+	// wiring sanction granted on PAND-128 ruling
+	// 01a2bf67-6ced-71cf-a2c8-55c62ab04256).
+	const expectedRoutes = 275
 	if got := len(h.srv.Routes()); got != expectedRoutes {
 		t.Fatalf("expected %d registered Control Plane routes, got %d", expectedRoutes, got)
 	}

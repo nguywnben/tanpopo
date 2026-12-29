@@ -848,6 +848,21 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		{Method: http.MethodPatch, Path: "/admin/v1/webhooks/{subscriptionId}", Action: rbac.ActionWebhookWrite, Handler: s.handleUpdateWebhook},
 		{Method: http.MethodDelete, Path: "/admin/v1/webhooks/{subscriptionId}", Action: rbac.ActionWebhookWrite, Handler: s.handleDeleteWebhook},
 
+		// TP-IMP-0090: notification center, preferences, channels,
+		// delivery inspector, DLQ replay, test ping, and dual-secret
+		// rotation (FEAT-112..114, LC-19; wiring sanction on PAND-128
+		// ruling 01a2bf67-6ced-71cf-a2c8-55c62ab04256).
+		{Method: http.MethodGet, Path: "/admin/v1/notifications/inbox", Action: rbac.ActionSessionSelf, Handler: s.handleListNotificationInbox},
+		{Method: http.MethodPatch, Path: "/admin/v1/notifications/inbox/{notificationId}", Action: rbac.ActionSessionSelf, Handler: s.handleUpdateNotificationInboxState},
+		{Method: http.MethodGet, Path: "/admin/v1/notifications/preferences", Action: rbac.ActionSessionSelf, Handler: s.handleGetNotificationPreferences},
+		{Method: http.MethodPut, Path: "/admin/v1/notifications/preferences", Action: rbac.ActionSessionSelf, Handler: s.handlePutNotificationPreferences},
+		{Method: http.MethodGet, Path: "/admin/v1/notification-channels", Action: rbac.ActionSessionSelf, Handler: s.handleListNotificationChannels},
+		{Method: http.MethodGet, Path: "/admin/v1/webhooks/{subscriptionId}/deliveries", Action: rbac.ActionWebhookRead, Handler: s.handleListWebhookDeliveries},
+		{Method: http.MethodPost, Path: "/admin/v1/webhooks/{subscriptionId}/deliveries/{deliveryId}/replay", Action: rbac.ActionWebhookWrite, Handler: s.handleReplayWebhookDelivery},
+		{Method: http.MethodPost, Path: "/admin/v1/webhooks/{subscriptionId}/test-ping", Action: rbac.ActionWebhookWrite, Handler: s.handleTestWebhookPing},
+		{Method: http.MethodPost, Path: "/admin/v1/webhooks/{subscriptionId}/signing-secret/rotate", Action: rbac.ActionWebhookWrite, Handler: s.handleRotateWebhookSigningSecret},
+		{Method: http.MethodPost, Path: "/admin/v1/webhooks/{subscriptionId}/signing-secret/promote", Action: rbac.ActionWebhookWrite, Handler: s.handlePromoteWebhookSigningSecret},
+
 		// Group F2: Rate Cards v3, signed packs & price quarantine (TP-IMP-0063, DOM-03).
 		{Method: http.MethodGet, Path: "/admin/v1/rate-cards", Action: rbac.ActionModelRead, Handler: s.handleListRateCardVersions},
 		{Method: http.MethodPost, Path: "/admin/v1/rate-cards", Action: rbac.ActionModelWrite, Handler: s.handleCreateRateCardOverride},
