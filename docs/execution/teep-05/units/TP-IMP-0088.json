@@ -23,21 +23,95 @@
     "TP-IMP-0085",
     "TP-IMP-0087"
   ],
-  "lifecycle_state": "AUTHORIZED_BLOCKED_ON_DEPS",
-  "attempt": 0,
-  "multica_issue_key": null,
-  "multica_issue_id": null,
-  "slice_branch": null,
+  "lifecycle_state": "IMPLEMENTATION_IN_PROGRESS",
+  "attempt": 1,
+  "multica_issue_key": "PAND-126",
+  "multica_issue_id": "01a2735e-cbb8-7923-9626-14a01f3e3a67",
+  "slice_branch": "pand-tp-imp-0088",
   "slice_pr_number": null,
-  "starting_checkpoint_sha": null,
+  "starting_checkpoint_sha": "9164222d4c7abc54aa889d7a5dcc4f71032bb2f7",
   "implementation_sha": null,
   "qualified_sha": null,
-  "implementer_agent_id": null,
+  "implementer_agent_id": "4e5d6e08-6e28-4c49-b17a-c10a8b58fb96",
   "writer_grant_id": null,
   "verification_status": "NOT_STARTED",
   "verification_evidence": [],
   "independent_review_ids": [],
-  "path_refinements": [],
+  "path_refinements": [
+    {
+      "unit_id": "TP-IMP-0088",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2bf5b-46a2-722c-b696-10821654129d",
+      "reason": "Ruling item 1: register exactly the 5 TP-IMP-0088 routes ({installationId} naming per Amendment A) plus optional additive MarketplaceCatalogEntry fields in server.go only; handlers live in owned marketplace_handlers.go. Tech Lead ruling 01a2bf5b on PAND-126.",
+      "paths": [
+        "internal/admin/http/server.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0088",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2bf5b-46a2-722c-b696-10821654129d",
+      "reason": "Ruling item 2: catalog filter enrichment + yank overlay in handleListMarketplaceCatalog and the four named writeInstallerError cases only in extensions.go. Tech Lead ruling 01a2bf5b on PAND-126.",
+      "paths": [
+        "internal/admin/http/extensions.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0088",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2bf60-e345-7121-a38e-5275edfa037a",
+      "reason": "Addendum item 8 (extensions.go only, in addition to ruling item 2): additive canary_weight_bps + approved_permissions_sha256 on extensionInstallationDTO via loadExtensionInstallationDTO and the list-handler construction (same two existing columns, PG0014/SQLite0034); additive delta_p on extensionPermissionDiffDTO via loadExtensionPermissionDiffWithVersion from the owned-installer LC-18 diff with has_escalation sourced from DeltaP; additive canary_weight_bps pass-through in approvePermissionsRequest/handleApproveExtensionPermissions to owned ApproveAndActivate/ApproveEscalatedUpgradeCanary; CANARY_ACTIVE/STAGED_PENDING_CONSENT pass-through in mapExtensionStateOpenAPI. No schema change; no other extensions.go change. Tech Lead addendum ruling on PAND-126.",
+      "paths": [
+        "internal/admin/http/extensions.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0088",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2bf5b-46a2-722c-b696-10821654129d",
+      "reason": "Ruling item 3: route-count expectation 265 -> 270 (exactly +5), TP-IMP-0088 comment. Tech Lead ruling 01a2bf5b on PAND-126.",
+      "paths": [
+        "internal/admin/http/openapi_contract_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0088",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2bf5b-46a2-722c-b696-10821654129d",
+      "reason": "Ruling item 4: embedded openapi-v1.json regenerated from owned openapi/admin-v1.yaml with the repo generator only; no hand edits. Tech Lead ruling 01a2bf5b on PAND-126.",
+      "paths": [
+        "internal/admin/http/openapi-v1.json"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0088",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2bf5b-46a2-722c-b696-10821654129d",
+      "reason": "Ruling item 5: tpimp0088_test.go recorded as the test sibling of owned marketplace_handlers.go. Tech Lead ruling 01a2bf5b on PAND-126.",
+      "paths": [
+        "internal/admin/http/tpimp0088_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0088",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2bf5b-46a2-722c-b696-10821654129d",
+      "reason": "Ruling item 6: typed wrappers for the 5 new TP-IMP-0088 operations only in catalogClient.ts, following existing lifecycle patterns. Tech Lead ruling 01a2bf5b on PAND-126.",
+      "paths": [
+        "web/console/src/api/catalogClient.ts"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0088",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2bf5b-46a2-722c-b696-10821654129d",
+      "reason": "Ruling item 7 (+Amendment B): generated console API types regenerated from owned OpenAPI via npm run generate:api only, no hand edits. Tech Lead ruling 01a2bf5b on PAND-126.",
+      "paths": [
+        "web/console/src/api/generated.ts",
+        "web/console/src/api/operation-policy.generated.ts"
+      ]
+    }
+  ],
   "migration_refinements": [],
   "blocker_or_failure": null,
   "acceptance_authority": null,

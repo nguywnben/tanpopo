@@ -546,7 +546,11 @@ func TestOpenAPIRouteAndPayloadConformancePart2(t *testing.T) {
 	// ui-descriptors list, extension ui-data fetch, extension ui-action
 	// invoke (FEAT-104; wiring sanction granted on PAND-125 ruling
 	// 01a2be8a-8428-7734-8713-647f84cad42e).
-	const expectedRoutes = 265
+	// TP-IMP-0088 adds 5 marketplace operations (265 -> 270):
+	// extension disable, canary promote, publisher validate, review
+	// requests, catalog yank (FEAT-105/106/107; wiring sanction granted
+	// on PAND-126 ruling 01a2bf5b-46a2-722c-b696-10821654129d).
+	const expectedRoutes = 270
 	if got := len(h.srv.Routes()); got != expectedRoutes {
 		t.Fatalf("expected %d registered Control Plane routes, got %d", expectedRoutes, got)
 	}
