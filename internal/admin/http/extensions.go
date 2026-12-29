@@ -149,7 +149,7 @@ func (s *Server) handleListMarketplaceCatalog(w http.ResponseWriter, r *http.Req
 	// the in-memory entry, so an overlay read failure never hides rows
 	// already yanked this process lifetime.
 	if s.db != nil {
-		if rows, qerr := s.db.QueryContext(r.Context(), `SELECT package_slug, version FROM marketplace_index_entries WHERE yanked = 1`); qerr == nil {
+		if rows, qerr := s.db.QueryContext(r.Context(), `SELECT package_slug, version FROM marketplace_index_entries WHERE yanked = `+port.BoolExpr(s.dialect, true)); qerr == nil {
 			yanked := make(map[string]bool)
 			for rows.Next() {
 				var slug, ver string

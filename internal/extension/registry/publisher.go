@@ -5,6 +5,7 @@ package registry
 
 import (
 	"fmt"
+	"net/url"
 	"regexp"
 	"sort"
 	"strings"
@@ -133,7 +134,9 @@ func RunPublisherValidation(sub PublisherSubmission) PublisherValidationReport {
 		rep.AutoPromote = sub.IsPatchRelease && sub.DeltaPEmpty
 		rep.RequiresHumanReview = !rep.AutoPromote
 		if sub.Channel == "stable" && !rep.AutoPromote {
-			rep.RequiresHumanReview = true
+			// Human-review-pending stable submissions are not approvals
+			// (TP-IMP-0088 CR optional): distinct verdict, still HTTP 200.
+			rep.Verdict = "APPROVED_PENDING_REVIEW"
 		}
 	} else {
 		rep.ReproductionCommands = []string{
@@ -161,9 +164,19 @@ func publisherStage1Provenance(sub PublisherSubmission) (bool, string) {
 		}
 		return true, "offline OFFICIAL_ROOT attestation accepted for reserved @tanpopo namespace"
 	}
-	oidcOK := (strings.Contains(sub.OIDCIssuer, "github") || strings.Contains(sub.OIDCIssuer, "gitlab")) &&
-		strings.TrimSpace(sub.OIDCSubject) != "" && strings.TrimSpace(sub.FulcioCertRef) != "" && sub.RekorLogIndex > 0
-	dnsOK := strings.TrimSpace(sub.DNSTXTDomain) != "" && strings.TrimSpace(sub.DNSTXTRecord) != ""
+	// Host-shape + scope binding (CR R1): the issuer must be the GitHub or
+	// GitLab Actions OIDC host, the subject must name this package, and a
+	// DNS TXT record must name the scoped namespace it claims. Presence
+	// alone never passes.
+	issuerHost := ""
+	if parsed, perr := url.Parse(strings.TrimSpace(sub.OIDCIssuer)); perr == nil {
+		issuerHost = strings.ToLower(parsed.Host)
+	}
+	issuerOK := issuerHost == "token.actions.githubusercontent.com" || issuerHost == "gitlab.com"
+	pkgName := m[2]
+	oidcOK := issuerOK &&
+		strings.Contains(sub.OIDCSubject, pkgName) && strings.TrimSpace(sub.FulcioCertRef) != "" && sub.RekorLogIndex > 0
+	dnsOK := strings.TrimSpace(sub.DNSTXTDomain) != "" && strings.Contains(sub.DNSTXTRecord, scope)
 	if oidcOK {
 		return true, "keyless CI OIDC Fulcio/Rekor bundle verified for @" + scope
 	}

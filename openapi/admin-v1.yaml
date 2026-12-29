@@ -1453,7 +1453,7 @@ components:
         package_slug: { type: string }
         version: { type: string }
         channel: { type: string }
-        verdict: { type: string, enum: [APPROVED, BLOCKED] }
+        verdict: { type: string, enum: [APPROVED, APPROVED_PENDING_REVIEW, BLOCKED] }
         stages: { type: array, items: { $ref: "#/components/schemas/PublisherStageResult" } }
         auto_promote: { type: boolean }
         requires_human_review: { type: boolean }
@@ -6455,7 +6455,7 @@ paths:
     post:
       tags: [ExtensionsAndMarketplace]
       operationId: validatePublisherSubmission
-      summary: Run the 7-stage publisher validation pipeline (OIDC provenance, manifest/UI/DEC-004 lint, SPDX, reproducible Merkle, conformance cassettes, fuzz/SBOM/CVE, promotion) (TP-IMP-0088/FEAT-106)
+      summary: Run the 7-stage publisher validation pipeline (OIDC provenance, manifest/UI/DEC-004 lint, SPDX, reproducible Merkle, conformance cassettes, fuzz/SBOM/CVE, promotion) (TP-IMP-0088/FEAT-106). Stage 1 verifies issuer host shape and subject/DNS scope binding structurally; Fulcio/Rekor signature verification remains with publisher CI evidence. Host-side manifest/UI validation is mandatory (absent evidence fails closed).
       parameters:
         - $ref: "#/components/parameters/CsrfTokenHeader"
       requestBody:
@@ -6465,7 +6465,7 @@ paths:
             schema: { $ref: "#/components/schemas/PublisherValidateRequest" }
       responses:
         "200":
-          description: Pipeline APPROVED with per-stage verdicts
+          description: Pipeline APPROVED (auto-promoted patch) or APPROVED_PENDING_REVIEW (stable awaiting human review), with per-stage verdicts
           content:
             application/json:
               schema: { $ref: "#/components/schemas/PublisherValidationReport" }

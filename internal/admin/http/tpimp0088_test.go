@@ -165,7 +165,9 @@ func TestTP0088CanaryConsentGateAndPromote(t *testing.T) {
 func TestTP0088PublisherValidateEndpoint(t *testing.T) {
 	env := newTP0088Env(t)
 	merkle := strings.Repeat("a", 64)
+	manifestYAML := "apiVersion: tanpopo.dev/extension/v1alpha1\nkind: ExtensionManifest\nmetadata:\n  id: \"@vendor/exporter\"\n  name: \"Exporter\"\n  version: \"1.0.1\"\n  license: \"Apache-2.0\"\ncompatibility:\n  contractVersion: \"0.1\"\n  coreVersionRange: \">=0.1.0\"\nruntime:\n  tier: \"declarative\"\n"
 	valid := map[string]any{
+		"manifest_yaml": manifestYAML,
 		"submission": map[string]any{
 			"package_slug": "@vendor/exporter", "version": "1.0.1", "channel": "stable",
 			"is_patch_release": true, "delta_p_empty": true,
@@ -188,6 +190,25 @@ func TestTP0088PublisherValidateEndpoint(t *testing.T) {
 			"manifest_valid": true, "wasm_import_symbols": []string{"sock_open"},
 		},
 	}
+	// R1 fail-closed: valid evidence but NO manifest_yaml -> host evidence
+	// absent -> stage 2 BLOCKED (publisher booleans never stand alone).
+	noManifest := map[string]any{
+		"submission": map[string]any{
+			"package_slug": "@vendor/exporter", "version": "1.0.1", "channel": "stable",
+			"is_patch_release": true, "delta_p_empty": true,
+			"oidc_issuer": "https://token.actions.githubusercontent.com", "oidc_subject": "repo:vendor/exporter",
+			"fulcio_cert_ref": "fulcio:cert:1", "rekor_log_index": 7,
+			"manifest_valid": true, "spdx_license": "Apache-2.0",
+			"built_tree_merkle_sha256": merkle, "expected_tree_merkle_sha256": merkle,
+			"cassette_categories": []string{"PROVIDER_ADAPTER", "AUTH_PROVIDER", "ROUTING_STRATEGY", "GUARDRAIL_PROCESSOR", "CACHE_STRATEGY", "CONTEXT_TRANSFORMER", "TELEMETRY_EXPORTER", "NOTIFICATION_SINK", "CATALOG_FEED", "TOOL_CONNECTOR", "AGENT_MIDDLEWARE", "SOLUTION_PACK"},
+			"fuzz_seconds":        30, "sbom_format": "CycloneDX-1.6",
+		},
+	}
+	code, body = env.do(t, env.opTok, http.MethodPost, "/admin/v1/marketplace/publisher/validate", "", noManifest)
+	if code != http.StatusUnprocessableEntity || !strings.Contains(string(body), `"verdict":"BLOCKED"`) || !strings.Contains(string(body), `"stage":2`) {
+		t.Fatalf("missing host manifest evidence status=%d body=%s, want 422 BLOCKED at stage 2", code, body)
+	}
+
 	// Stage 1 also blocks (no OIDC evidence); stage-2 sock_open case is
 	// covered deterministically in registry tests. Endpoint must be 422.
 	code, body = env.do(t, env.opTok, http.MethodPost, "/admin/v1/marketplace/publisher/validate", "", blocked)

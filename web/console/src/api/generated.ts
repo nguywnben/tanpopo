@@ -1618,7 +1618,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Run the 7-stage publisher validation pipeline (OIDC provenance, manifest/UI/DEC-004 lint, SPDX, reproducible Merkle, conformance cassettes, fuzz/SBOM/CVE, promotion) (TP-IMP-0088/FEAT-106) */
+        /** Run the 7-stage publisher validation pipeline (OIDC provenance, manifest/UI/DEC-004 lint, SPDX, reproducible Merkle, conformance cassettes, fuzz/SBOM/CVE, promotion) (TP-IMP-0088/FEAT-106). Stage 1 verifies issuer host shape and subject/DNS scope binding structurally; Fulcio/Rekor signature verification remains with publisher CI evidence. Host-side manifest/UI validation is mandatory (absent evidence fails closed). */
         post: operations["validatePublisherSubmission"];
         delete?: never;
         options?: never;
@@ -4658,7 +4658,7 @@ export interface components {
             version?: string;
             channel?: string;
             /** @enum {string} */
-            verdict?: "APPROVED" | "BLOCKED";
+            verdict?: "APPROVED" | "APPROVED_PENDING_REVIEW" | "BLOCKED";
             stages?: components["schemas"]["PublisherStageResult"][];
             auto_promote?: boolean;
             requires_human_review?: boolean;
@@ -10836,7 +10836,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Pipeline APPROVED with per-stage verdicts */
+            /** @description Pipeline APPROVED (auto-promoted patch) or APPROVED_PENDING_REVIEW (stable awaiting human review), with per-stage verdicts */
             200: {
                 headers: {
                     [name: string]: unknown;

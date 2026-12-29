@@ -83,11 +83,7 @@ func (s *SQLStore) ApplyIndexFeed(ctx context.Context, serial int64, expiresAt t
 		if trustTier == "" {
 			trustTier = "OFFICIAL"
 		}
-		yanked := 0
-		if entry.Yanked {
-			yanked = 1
-		}
-		if _, err := tx.ExecContext(ctx, insEntry, entry.PackageSlug, entry.Version, entry.Digest, entry.OCIURI, trustTier, yanked, s.now().UnixMilli()); err != nil {
+		if _, err := tx.ExecContext(ctx, insEntry, entry.PackageSlug, entry.Version, entry.Digest, entry.OCIURI, trustTier, port.BoolVal(s.dialect, entry.Yanked), s.now().UnixMilli()); err != nil {
 			return err
 		}
 	}
@@ -111,15 +107,19 @@ func (s *SQLStore) CachedIndex(ctx context.Context) ([]IndexEntry, time.Time, er
 	var entries []IndexEntry
 	for rows.Next() {
 		var entry IndexEntry
-		var yanked int
+		var yanked port.FlexBool
 		if err := rows.Scan(&entry.PackageSlug, &entry.Version, &entry.Digest, &entry.OCIURI, &entry.TrustTier, &yanked); err != nil {
 			return nil, time.Time{}, err
 		}
-		entry.Yanked = yanked != 0
+		entry.Yanked = bool(yanked)
 		entries = append(entries, entry)
 	}
 	return entries, time.UnixMilli(expiresAtMS).UTC(), rows.Err()
 }
+
+// ErrIndexEntryNotFound reports a MarkYanked target with no index row
+// (seeded-only catalogs tolerate it; durable stores must surface others).
+var ErrIndexEntryNotFound = errors.New("registry: index entry not found")
 
 // MarkYanked marks one index version YANKED (FEAT-106). The row and its
 // digest stay resolvable for exact tanpopo.lock pins; discovery
@@ -128,7 +128,7 @@ func (s *SQLStore) MarkYanked(ctx context.Context, packageSlug, version string) 
 	if strings.TrimSpace(packageSlug) == "" || strings.TrimSpace(version) == "" {
 		return fmt.Errorf("%w: package slug and version are required", ErrInvalidFeed)
 	}
-	res, err := s.db.ExecContext(ctx, port.Rebind(s.dialect, `UPDATE marketplace_index_entries SET yanked = 1, updated_at_ms = ? WHERE package_slug = ? AND version = ?`), s.now().UnixMilli(), packageSlug, version)
+	res, err := s.db.ExecContext(ctx, port.Rebind(s.dialect, `UPDATE marketplace_index_entries SET yanked = `+port.BoolExpr(s.dialect, true)+`, updated_at_ms = ? WHERE package_slug = ? AND version = ?`), s.now().UnixMilli(), packageSlug, version)
 	if err != nil {
 		return err
 	}
@@ -137,7 +137,7 @@ func (s *SQLStore) MarkYanked(ctx context.Context, packageSlug, version string) 
 		return err
 	}
 	if affected == 0 {
-		return fmt.Errorf("%w: index entry %s@%s not found", ErrInvalidFeed, packageSlug, version)
+		return fmt.Errorf("%w: index entry %s@%s not found", ErrIndexEntryNotFound, packageSlug, version)
 	}
 	return nil
 }

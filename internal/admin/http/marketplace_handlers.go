@@ -168,16 +168,23 @@ func (s *Server) handleValidatePublisherSubmission(w http.ResponseWriter, r *htt
 		return
 	}
 	sub := req.Submission
-	// Host-side evidence: manifest and declarative-UI validation run here
-	// (never publisher-attested booleans alone).
-	if strings.TrimSpace(req.ManifestYAML) != "" {
-		if _, err := installer.ParseAndValidateManifest([]byte(req.ManifestYAML), installer.DefaultValidationPolicy(), nil); err != nil {
-			sub.ManifestValid = false
-		} else {
-			sub.ManifestValid = true
-		}
+	// Host-side evidence is mandatory (fail closed, TP-IMP-0088 CR R1):
+	// publisher-attested booleans never stand in for host validation.
+	// Absent manifest evidence forces ManifestValid=false; declared UI
+	// slots without a descriptor force UISchemaValid=false. Stage-1
+	// provenance checks issuer host shape + subject/DNS scope binding
+	// structurally; Fulcio/Rekor signature verification stays with the
+	// publisher CI evidence bundle (see OpenAPI operation summary).
+	if strings.TrimSpace(req.ManifestYAML) == "" {
+		sub.ManifestValid = false
+	} else if _, err := installer.ParseAndValidateManifest([]byte(req.ManifestYAML), installer.DefaultValidationPolicy(), nil); err != nil {
+		sub.ManifestValid = false
+	} else {
+		sub.ManifestValid = true
 	}
-	if strings.TrimSpace(req.UIDescriptor) != "" {
+	if len(sub.UISlots) > 0 && strings.TrimSpace(req.UIDescriptor) == "" {
+		sub.UISchemaValid = false
+	} else if strings.TrimSpace(req.UIDescriptor) != "" {
 		if _, _, err := extensionui.Validate([]byte(req.UIDescriptor)); err != nil {
 			sub.UISchemaValid = false
 		} else {
@@ -186,7 +193,7 @@ func (s *Server) handleValidatePublisherSubmission(w http.ResponseWriter, r *htt
 	}
 	report := registry.RunPublisherValidation(sub)
 	status := http.StatusOK
-	if report.Verdict != "APPROVED" {
+	if report.Verdict == "BLOCKED" {
 		status = http.StatusUnprocessableEntity
 	}
 	writeJSON(w, status, report)
@@ -239,6 +246,7 @@ func (s *Server) handleRequestMarketplaceReview(w http.ResponseWriter, r *http.R
 		"canonical_name": name,
 		"version":        strings.TrimSpace(req.Version),
 		"requested_by":   sc.Actor.PrincipalID,
+		"message":        strings.TrimSpace(req.Message),
 	})
 	rowID, err := idgen.New(idgen.PrefixNotification)
 	if err != nil {
@@ -305,16 +313,18 @@ func (s *Server) handleYankMarketplaceVersion(w http.ResponseWriter, r *http.Req
 		return
 	}
 	// Resolve canonical slug from the seeded catalog entry (package_id is
-	// the catalog key); yank persists durably and flips the in-memory entry.
+	// the catalog key). Persist first (CR C1): the in-memory flip only
+	// applies after the durable update succeeds or the index row is
+	// absent (seeded-only catalogs); any other store error surfaces 500
+	// and leaves discovery state untouched.
 	slug := ""
-	marketplaceCatalogMu.Lock()
+	marketplaceCatalogMu.RLock()
 	for i := range s.marketplace {
 		if s.marketplace[i].PackageID == pkgID && s.marketplace[i].Version == version {
 			slug = s.marketplace[i].CanonicalName
-			s.marketplace[i].Yanked = true
 		}
 	}
-	marketplaceCatalogMu.Unlock()
+	marketplaceCatalogMu.RUnlock()
 	if slug == "" {
 		writeErrorEnvelope(w, r, http.StatusNotFound, "resource_not_found", "not_found_error", "marketplace version not found", false, nil)
 		return
@@ -325,11 +335,18 @@ func (s *Server) handleYankMarketplaceVersion(w http.ResponseWriter, r *http.Req
 			writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed opening marketplace index store", true, nil)
 			return
 		}
-		// Missing index row (seeded-only catalogs) is tolerated: the
-		// in-memory yank above is authoritative for this process and the
-		// signed feed re-sync re-applies yank state from index.jcs.json.
-		_ = store.MarkYanked(r.Context(), slug, version)
+		if err := store.MarkYanked(r.Context(), slug, version); err != nil && !errors.Is(err, registry.ErrIndexEntryNotFound) {
+			writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed persisting marketplace yank", true, nil)
+			return
+		}
 	}
+	marketplaceCatalogMu.Lock()
+	for i := range s.marketplace {
+		if s.marketplace[i].PackageID == pkgID && s.marketplace[i].Version == version {
+			s.marketplace[i].Yanked = true
+		}
+	}
+	marketplaceCatalogMu.Unlock()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"package_id":     pkgID,
 		"canonical_name": slug,

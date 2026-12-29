@@ -497,7 +497,7 @@ export function ExtensionsPage({pathname, roles}: {pathname: string; roles: Role
         ...(pubManifest.trim() ? {manifest_yaml: pubManifest} : {}),
       });
       setPubReport(report);
-      if (report.verdict !== 'APPROVED') {
+      if (report.verdict === 'BLOCKED') {
         const blocked = report.stages?.find(stage => stage.status === 'BLOCKED');
         setError(t('extensions.marketplace.publisherBlockedAt', {stage: blocked?.stage ?? 0}));
       }
@@ -869,10 +869,12 @@ export function ExtensionsPage({pathname, roles}: {pathname: string; roles: Role
               </form>
               {pubReport ? (
                 <div className="tp-stack-sm">
-                  <Banner tone={pubReport.verdict === 'APPROVED' ? 'ok' : 'danger'}>
+                  <Banner tone={pubReport.verdict === 'APPROVED' ? 'ok' : pubReport.verdict === 'APPROVED_PENDING_REVIEW' ? 'warn' : 'danger'}>
                     {pubReport.verdict === 'APPROVED'
-                      ? pubReport.auto_promote ? t('extensions.marketplace.publisherAutoPromote') : t('extensions.marketplace.publisherNeedsReview')
-                      : t('extensions.marketplace.publisherBlockedAt', {stage: pubReport.stages?.find(stage => stage.status === 'BLOCKED')?.stage ?? 0})}
+                      ? t('extensions.marketplace.publisherAutoPromote')
+                      : pubReport.verdict === 'APPROVED_PENDING_REVIEW'
+                        ? t('extensions.marketplace.publisherNeedsReview')
+                        : t('extensions.marketplace.publisherBlockedAt', {stage: pubReport.stages?.find(stage => stage.status === 'BLOCKED')?.stage ?? 0})}
                   </Banner>
                   <ol className="tp-stack-sm">
                     {(pubReport.stages ?? []).map(stage => (
