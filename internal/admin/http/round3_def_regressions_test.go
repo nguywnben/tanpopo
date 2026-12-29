@@ -5,9 +5,11 @@ package http
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -468,10 +470,22 @@ func TestRound3PlaygroundKeyRouteRestrictionAndCap(t *testing.T) {
 	if err := h.st.RawDB().QueryRowContext(ctx, `SELECT allowed_planes, allowed_routes_json FROM virtual_keys WHERE id = ?`, firstSessionID).Scan(&allowedPlanes, &allowedRoutesJSON); err != nil {
 		t.Fatalf("query playground vkey %s: %v", firstSessionID, err)
 	}
-	// TP-IMP-0092 (FEAT-124/PG-006): multi-dialect widening — planes
-	// PROVIDER,MCP (never A2A, never "*") with the dialect route set.
-	if allowedPlanes != "PROVIDER,MCP" || !strings.Contains(allowedRoutesJSON, `"/v1/chat/completions"`) || !strings.Contains(allowedRoutesJSON, `"/mcp"`) || strings.Contains(allowedRoutesJSON, `"*"`) {
-		t.Fatalf("expected playground key restricted to PROVIDER,MCP + dialect routes, got planes=%q routes=%q", allowedPlanes, allowedRoutesJSON)
+	// TP-IMP-0092 (FEAT-124/PG-006; ruling 01a2c3e6 item 11):
+	// exact-set equality — planes PROVIDER,MCP and precisely the
+	// seven dialect routes, so an extra route cannot slip through.
+	var gotRoutes []string
+	if err := json.Unmarshal([]byte(allowedRoutesJSON), &gotRoutes); err != nil {
+		t.Fatalf("allowed_routes_json unparseable: %v (%q)", err, allowedRoutesJSON)
+	}
+	sort.Strings(gotRoutes)
+	wantRoutes := []string{"/mcp", "/native/gemini/*", "/v1/chat/completions", "/v1/embeddings", "/v1/messages", "/v1/rerank", "/v1/responses"}
+	if allowedPlanes != "PROVIDER,MCP" || len(gotRoutes) != len(wantRoutes) {
+		t.Fatalf("expected playground key PROVIDER,MCP + exact dialect routes, got planes=%q routes=%q", allowedPlanes, allowedRoutesJSON)
+	}
+	for i := range wantRoutes {
+		if gotRoutes[i] != wantRoutes[i] {
+			t.Fatalf("expected playground key PROVIDER,MCP + exact dialect routes, got planes=%q routes=%q", allowedPlanes, allowedRoutesJSON)
+		}
 	}
 
 	over := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/playground/sessions", ownerCookie, boot.CSRFToken, "", map[string]any{

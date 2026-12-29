@@ -6,9 +6,10 @@ package http
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"strings"
+	"sort"
 	"testing"
 	"time"
 
@@ -46,9 +47,19 @@ func TestTPIMP0092PlaygroundSessionRevokeLifecycle(t *testing.T) {
 	if planes != "PROVIDER,MCP" {
 		t.Fatalf("allowed_planes=%q want PROVIDER,MCP", planes)
 	}
-	for _, want := range []string{"/v1/chat/completions", "/v1/responses", "/v1/messages", "/v1/embeddings", "/v1/rerank", "/native/gemini/*", "/mcp"} {
-		if !strings.Contains(routesJSON, want) {
-			t.Fatalf("allowed_routes_json %q missing %q", routesJSON, want)
+	// Ruling 01a2c3e6 item 11: exact-set equality, no extra routes.
+	var gotRoutes []string
+	if err := json.Unmarshal([]byte(routesJSON), &gotRoutes); err != nil {
+		t.Fatalf("allowed_routes_json unparseable: %v (%q)", err, routesJSON)
+	}
+	sort.Strings(gotRoutes)
+	wantRoutes := []string{"/mcp", "/native/gemini/*", "/v1/chat/completions", "/v1/embeddings", "/v1/messages", "/v1/rerank", "/v1/responses"}
+	if len(gotRoutes) != len(wantRoutes) {
+		t.Fatalf("allowed_routes_json %q want exactly %v", routesJSON, wantRoutes)
+	}
+	for i := range wantRoutes {
+		if gotRoutes[i] != wantRoutes[i] {
+			t.Fatalf("allowed_routes_json %q want exactly %v", routesJSON, wantRoutes)
 		}
 	}
 
