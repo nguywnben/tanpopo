@@ -1298,6 +1298,36 @@
       "verdict_sha256": "82b95694f74520787fefc6c85ba6d8f2515b6dfb66a7773872d57505c9f89b47",
       "read_only_attestation": true,
       "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TPIMP0088-AMEND2-CR",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "verdict": "APPROVE",
+      "reviewed_sha": "abbbd7079473ffcd4794dfaea41362a52927457d",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-126",
+      "multica_comment_id": "01a2c1f6-f0f0-7c50-8463-89980edaa80e",
+      "verdict_sha256": "1cb22b8dd1046e2e1d94763777197b54205ebfab97bb5b85237225e8e8411503",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TPIMP0088-AMEND2-SA",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "verdict": "APPROVE",
+      "reviewed_sha": "abbbd7079473ffcd4794dfaea41362a52927457d",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-126",
+      "multica_comment_id": "01a2c1f7-7884-7eae-be9d-6d813578272a",
+      "verdict_sha256": "3cb6658765358a55ebc15909661020d7df4719d27bc9df3e28f0494635802a63",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
     }
   ],
   "program_findings": [
@@ -1708,6 +1738,14 @@
       "code_reviewer_review_id": "REV-TP-IMP-0084-CR",
       "security_auditor_review_id": "REV-TP-IMP-0084-SA",
       "reason": "TP-IMP-0084 sync-merge coverage (PAND-122): qualified head 7a36e980 sync-merged develop 9541061a (TP-IMP-0081 remediation PR #104 + TP-IMP-0085 PR #102 content) into the slice branch; peer post-acceptance branch commits of TP-IMP-0085/other slices (extension category/sidecar work) thereby entered TP-IMP-0084 range 478ff4d0..7a36e980 and, on the merged develop tip 98c304bc, surfaced as 48 PATH-ATTRIBUTION + 2 SLICE-ISOLATION + 15 UNATTRIBUTED-COMMIT validator findings (strict baseline at pre-merge develop 9164222d was 0; all 65 findings name only the covered peer commits, zero TP-IMP-0084 slice commits). This record covers those 15 peer commits (each a verified ancestor of 7a36e980): dual-approved by Code Reviewer APPROVE REV-TP-IMP-0084-CR and Security Auditor APPROVE REV-TP-IMP-0084-SA, both bound to 7a36e980 (QA wave-exit PASS on same head). No path ownership change, no production code; this record commit touches program-checkpoints.json only. Precedent: TPIMP0080-SYNC-MERGE-COVERAGE, TPIMP0081-STAGING-AUDIT-ACTOR-PAND177."
+    },
+    {
+      "amendment_id": "TPIMP0088-SYNC-MERGE-COVERAGE",
+      "commit_sha": "abbbd7079473ffcd4794dfaea41362a52927457d",
+      "covered_commits": [],
+      "code_reviewer_review_id": "REV-TPIMP0088-AMEND2-CR",
+      "security_auditor_review_id": "REV-TPIMP0088-AMEND2-SA",
+      "reason": "TP-IMP-0088 post-acceptance sync-merge coverage (PAND-126; TPIMP0080-SYNC-MERGE-COVERAGE precedent): sync merge abbbd7079473ffcd4794dfaea41362a52927457d (parents 998ba6ade52e41925de71c601c74ad96d741baaf slice record head + 180f80986dd0c8cdfec3ee68260bfae7ae4ec950 fixed develop tip after PR #111/PAND-178 + PR #109, base 9164222d4c7abc54aa889d7a5dcc4f71032bb2f7); both parents changed scripts/validation/validate_active_implementation.py since the base (TPIMP0088 sanction tuples on the slice side, PAND178 ancestry-order attribution fix on the develop side), so the merged tree carried the sole strict-validator finding VALIDATOR-LOCK on abbbd707 (merge conflict on locked validator path without a dual-approved amendment covering this merge). This record covers the merge commit itself (commit_sha=abbbd707, covered_commits=[]): dual-approved by Code Reviewer APPROVE 01a2c1f6-f0f0-7c50-8463-89980edaa80e (REV-TPIMP0088-AMEND2-CR, verdict_sha256 1cb22b8dd1046e2e1d94763777197b54205ebfab97bb5b85237225e8e8411503) and Security Auditor APPROVE 01a2c1f7-7884-7eae-be9d-6d813578272a (REV-TPIMP0088-AMEND2-SA, verdict_sha256 3cb6658765358a55ebc15909661020d7df4719d27bc9df3e28f0494635802a63), both bound to abbbd707, verifying the faithful union (program-checkpoints exact union 84 reviews/44 amendments with zero differing shared entries; validator auto-merge carries only the sanction block vs develop parent and only the ancestry-order fix vs slice parent; no TP-IMP-0088 code path changed by the sync, so a0d28461 gate evidence and acceptance/amendment commits A/R stand)."
     }
   ]
 }
