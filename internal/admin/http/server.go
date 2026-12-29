@@ -107,6 +107,13 @@ type MarketplaceCatalogEntry struct {
 	ExpectedSHA256        string   `json:"expected_sha256"`
 	Summary               string   `json:"summary,omitempty"`
 	Capabilities          []string `json:"capabilities,omitempty"`
+	// TP-IMP-0088/FEAT-105: Security Nutrition Label + compatibility +
+	// promotion channel + yank state (all optional, additive).
+	Nutrition        *installer.NutritionLabel `json:"nutrition,omitempty"`
+	ContractVersion  string                    `json:"contract_version,omitempty"`
+	CoreVersionRange string                    `json:"core_version_range,omitempty"`
+	Channel          string                    `json:"channel,omitempty"`
+	Yanked           bool                      `json:"yanked,omitempty"`
 }
 
 // ExtensionArchiveResolver resolves an organization-scoped staged archive and provenance metadata.
@@ -776,6 +783,13 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		{Method: http.MethodGet, Path: "/admin/v1/extensions/{installationId}/ui-data/{sourceId}", Action: rbac.ActionExtensionRead, Handler: s.handleFetchExtensionUIData},
 		{Method: http.MethodPost, Path: "/admin/v1/extensions/{installationId}/ui-actions/{actionId}", Action: rbac.ActionExtensionRead, Handler: s.handleInvokeExtensionUIAction},
 		{Method: http.MethodPost, Path: "/admin/v1/extensions/{installationId}/approve-permissions", Action: rbac.ActionExtensionApprove, Handler: s.handleApproveExtensionPermissions},
+		// TP-IMP-0088: marketplace lifecycle (calm disable, canary promote),
+		// publisher validation portal, review requests, and catalog yank.
+		{Method: http.MethodPost, Path: "/admin/v1/extensions/{installationId}/disable", Action: rbac.ActionExtensionApprove, Handler: s.handleDisableExtension},
+		{Method: http.MethodPost, Path: "/admin/v1/extensions/{installationId}/canary/promote", Action: rbac.ActionExtensionApprove, Handler: s.handlePromoteCanaryExtension},
+		{Method: http.MethodPost, Path: "/admin/v1/marketplace/publisher/validate", Action: rbac.ActionExtensionStage, Handler: s.handleValidatePublisherSubmission},
+		{Method: http.MethodPost, Path: "/admin/v1/marketplace/review-requests", Action: rbac.ActionExtensionRead, Handler: s.handleRequestMarketplaceReview},
+		{Method: http.MethodPost, Path: "/admin/v1/marketplace/catalog/{packageId}/versions/{version}/yank", Action: rbac.ActionExtensionApprove, Handler: s.handleYankMarketplaceVersion},
 		{Method: http.MethodPost, Path: "/admin/v1/extensions/{installationId}/quarantine", Action: rbac.ActionExtensionQuarantine, Handler: s.handleQuarantineExtension},
 		{Method: http.MethodPost, Path: "/admin/v1/extensions/{installationId}/unquarantine", Action: rbac.ActionExtensionQuarantine, Handler: s.handleUnquarantineExtension},
 		{Method: http.MethodPost, Path: "/admin/v1/extensions/{installationId}/upgrade", Action: rbac.ActionExtensionStage, Handler: s.handleUpgradeExtension},

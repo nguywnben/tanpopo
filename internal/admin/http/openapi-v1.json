@@ -2509,6 +2509,38 @@
         ],
         "type": "object"
       },
+      "ExtensionDeltaP": {
+        "properties": {
+          "added_categories": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "added_ui_slots": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "permission": {
+            "$ref": "#/components/schemas/ExtensionPermissionDelta"
+          },
+          "removed_categories": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "removed_ui_slots": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
       "ExtensionInstallRequest": {
         "properties": {
           "expected_sha256": {
@@ -2533,6 +2565,14 @@
               "string",
               "null"
             ]
+          },
+          "approved_permissions_sha256": {
+            "type": "string"
+          },
+          "canary_weight_bps": {
+            "maximum": 10000,
+            "minimum": 0,
+            "type": "integer"
           },
           "candidate_version": {
             "type": [
@@ -2581,6 +2621,8 @@
           "state": {
             "enum": [
               "PENDING_PERMISSION_APPROVAL",
+              "STAGED_PENDING_CONSENT",
+              "CANARY_ACTIVE",
               "INSTALLED_DISABLED",
               "ENABLED_ACTIVE",
               "UPDATING_PENDING_RECONSENT",
@@ -2725,6 +2767,9 @@
           },
           "candidate_version": {
             "type": "string"
+          },
+          "delta_p": {
+            "$ref": "#/components/schemas/ExtensionDeltaP"
           },
           "enterprise_signed": {
             "type": "boolean"
@@ -4149,6 +4194,20 @@
             },
             "type": "array"
           },
+          "channel": {
+            "enum": [
+              "alpha",
+              "rc",
+              "stable"
+            ],
+            "type": "string"
+          },
+          "contract_version": {
+            "type": "string"
+          },
+          "core_version_range": {
+            "type": "string"
+          },
           "enterprise_signed": {
             "type": "boolean"
           },
@@ -4163,6 +4222,9 @@
           "expected_sha256": {
             "pattern": "^[a-f0-9]{64}$",
             "type": "string"
+          },
+          "nutrition": {
+            "$ref": "#/components/schemas/SecurityNutritionLabel"
           },
           "origin_trust_tier": {
             "$ref": "#/components/schemas/OriginTrustTier"
@@ -4184,6 +4246,9 @@
           },
           "version": {
             "type": "string"
+          },
+          "yanked": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -4225,6 +4290,63 @@
           "offline_cached",
           "has_more"
         ],
+        "type": "object"
+      },
+      "MarketplaceReviewRequest": {
+        "properties": {
+          "canonical_name": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "package_id": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "package_id"
+        ],
+        "type": "object"
+      },
+      "MarketplaceReviewResponse": {
+        "properties": {
+          "canonical_name": {
+            "type": "string"
+          },
+          "domain_event_id": {
+            "type": "string"
+          },
+          "package_id": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "MarketplaceYankResponse": {
+        "properties": {
+          "canonical_name": {
+            "type": "string"
+          },
+          "package_id": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "yanked": {
+            "type": "boolean"
+          }
+        },
         "type": "object"
       },
       "McpServerResource": {
@@ -5931,6 +6053,201 @@
         ],
         "type": "object"
       },
+      "PublisherStageResult": {
+        "properties": {
+          "detail": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "stage": {
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "PASS",
+              "BLOCKED"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "PublisherSubmission": {
+        "properties": {
+          "built_tree_merkle_sha256": {
+            "type": "string"
+          },
+          "cassette_categories": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "cassette_failures": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "channel": {
+            "enum": [
+              "alpha",
+              "rc",
+              "stable"
+            ],
+            "type": "string"
+          },
+          "critical_cves": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "delta_p_empty": {
+            "type": "boolean"
+          },
+          "dns_txt_domain": {
+            "type": "string"
+          },
+          "dns_txt_record": {
+            "type": "string"
+          },
+          "egress_hosts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "expected_tree_merkle_sha256": {
+            "type": "string"
+          },
+          "fulcio_cert_ref": {
+            "type": "string"
+          },
+          "fuzz_seconds": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "high_cves": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "is_patch_release": {
+            "type": "boolean"
+          },
+          "lint_notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "manifest_valid": {
+            "type": "boolean"
+          },
+          "offline_root_attested": {
+            "type": "boolean"
+          },
+          "oidc_issuer": {
+            "type": "string"
+          },
+          "oidc_subject": {
+            "type": "string"
+          },
+          "package_slug": {
+            "type": "string"
+          },
+          "rekor_log_index": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "sbom_format": {
+            "type": "string"
+          },
+          "spdx_license": {
+            "type": "string"
+          },
+          "static_pat_present": {
+            "type": "boolean"
+          },
+          "ui_schema_valid": {
+            "type": "boolean"
+          },
+          "ui_slots": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "version": {
+            "type": "string"
+          },
+          "waived_cves": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "wasm_import_symbols": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "PublisherValidateRequest": {
+        "properties": {
+          "manifest_yaml": {
+            "type": "string"
+          },
+          "submission": {
+            "$ref": "#/components/schemas/PublisherSubmission"
+          },
+          "ui_descriptor": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "PublisherValidationReport": {
+        "properties": {
+          "auto_promote": {
+            "type": "boolean"
+          },
+          "channel": {
+            "type": "string"
+          },
+          "package_slug": {
+            "type": "string"
+          },
+          "reproduction_commands": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "requires_human_review": {
+            "type": "boolean"
+          },
+          "stages": {
+            "items": {
+              "$ref": "#/components/schemas/PublisherStageResult"
+            },
+            "type": "array"
+          },
+          "verdict": {
+            "enum": [
+              "APPROVED",
+              "APPROVED_PENDING_REVIEW",
+              "BLOCKED"
+            ],
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "RateCardNanoUsd": {
         "description": "Integer nano-USD rate card. Token rates are strictly per single token (10^-9 USD / token, e.g., $1.00 / 1M tokens = 1,000 nano-USD / token; $0.015 / 1M tokens = 15 nano-USD / token).",
         "properties": {
@@ -6865,6 +7182,51 @@
           "version",
           "created_at"
         ],
+        "type": "object"
+      },
+      "SecurityNutritionLabel": {
+        "properties": {
+          "allowed_egress_hosts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "cyclonedx_sbom_sha256": {
+            "type": "string"
+          },
+          "execution_tier": {
+            "type": "string"
+          },
+          "inspect_request_body": {
+            "type": "boolean"
+          },
+          "inspect_response_body": {
+            "type": "boolean"
+          },
+          "max_memory_mib": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "secret_slots": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "spdx_license": {
+            "type": "string"
+          },
+          "trust_tier": {
+            "type": "string"
+          },
+          "ui_slots": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
         "type": "object"
       },
       "SemanticCachePolicy": {
@@ -13386,6 +13748,12 @@
                     "default": false,
                     "type": "boolean"
                   },
+                  "canary_weight_bps": {
+                    "description": "1..9999 lands CANARY_ACTIVE at that weight (TP-IMP-0088/FEAT-107); omitted/0 = full activation",
+                    "maximum": 10000,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
                   "enable_immediately": {
                     "default": true,
                     "type": "boolean"
@@ -13438,6 +13806,140 @@
           }
         },
         "summary": "Consent to manifest permissions, update tanpopo.lock, and transition via SM-01 (INSTALLED_DISABLED or ENABLED_ACTIVE) (SCR-06, SCR-07)",
+        "tags": [
+          "ExtensionsAndMarketplace"
+        ]
+      }
+    },
+    "/admin/v1/extensions/{installationId}/canary/promote": {
+      "post": {
+        "operationId": "promoteExtensionCanary",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "installationId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IfMatchHeader"
+          },
+          {
+            "$ref": "#/components/parameters/CsrfTokenHeader"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "reason": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExtensionInstallation"
+                }
+              }
+            },
+            "description": "Promoted to ENABLED_ACTIVE at canary_weight_bps 10000",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "delta_p_consent_required, optimistic_lock_conflict, or invalid_state_transition"
+          }
+        },
+        "summary": "Promote CANARY_ACTIVE to ENABLED_ACTIVE at 100% (TP-IMP-0088/FEAT-107); 409 delta_p_consent_required without recorded Delta-P consent",
+        "tags": [
+          "ExtensionsAndMarketplace"
+        ]
+      }
+    },
+    "/admin/v1/extensions/{installationId}/disable": {
+      "post": {
+        "operationId": "disableExtension",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "installationId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IfMatchHeader"
+          },
+          {
+            "$ref": "#/components/parameters/CsrfTokenHeader"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "reason": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExtensionInstallation"
+                }
+              }
+            },
+            "description": "Disabled calmly to INSTALLED_DISABLED (zero security alerts)",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "extension_in_use_by_active_resources (blocking_ids in details), optimistic_lock_conflict, or invalid_state_transition"
+          }
+        },
+        "summary": "Calm non-incident disable (DEF-044); 409 extension_in_use_by_active_resources when active connections or enabled org policies reference the installation (TP-IMP-0088/FEAT-107)",
         "tags": [
           "ExtensionsAndMarketplace"
         ]
@@ -15542,6 +16044,33 @@
             }
           },
           {
+            "description": "Case-insensitive substring search over canonical name, package id, summary, and capabilities (TP-IMP-0088/FEAT-105)",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Exact origin trust tier filter",
+            "in": "query",
+            "name": "trust_tier",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Exact extension contract (ABI) version filter",
+            "in": "query",
+            "name": "abi",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "$ref": "#/components/parameters/LimitParam"
           },
           {
@@ -15561,6 +16090,185 @@
           }
         },
         "summary": "Browse signed static Marketplace catalog or offline bundle cache (SCR-06)",
+        "tags": [
+          "ExtensionsAndMarketplace"
+        ]
+      }
+    },
+    "/admin/v1/marketplace/catalog/{packageId}/versions/{version}/yank": {
+      "post": {
+        "operationId": "yankMarketplaceVersion",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "packageId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/CsrfTokenHeader"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "reason": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarketplaceYankResponse"
+                }
+              }
+            },
+            "description": "Version yanked"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "Marketplace version not found"
+          }
+        },
+        "summary": "Yank one catalog version (removed from discovery; exact tanpopo.lock digest pins remain resolvable) (TP-IMP-0088/FEAT-106)",
+        "tags": [
+          "ExtensionsAndMarketplace"
+        ]
+      }
+    },
+    "/admin/v1/marketplace/publisher/validate": {
+      "post": {
+        "operationId": "validatePublisherSubmission",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CsrfTokenHeader"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublisherValidateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublisherValidationReport"
+                }
+              }
+            },
+            "description": "Pipeline APPROVED (auto-promoted patch) or APPROVED_PENDING_REVIEW (stable awaiting human review), with per-stage verdicts"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "RBAC denied"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublisherValidationReport"
+                }
+              }
+            },
+            "description": "Pipeline BLOCKED at a named stage with reproduction commands"
+          }
+        },
+        "summary": "Run the 7-stage publisher validation pipeline (OIDC provenance, manifest/UI/DEC-004 lint, SPDX, reproducible Merkle, conformance cassettes, fuzz/SBOM/CVE, promotion) (TP-IMP-0088/FEAT-106). Stage 1 verifies issuer host shape and subject/DNS scope binding structurally; Fulcio/Rekor signature verification remains with publisher CI evidence. Host-side manifest/UI validation is mandatory (absent evidence fails closed).",
+        "tags": [
+          "ExtensionsAndMarketplace"
+        ]
+      }
+    },
+    "/admin/v1/marketplace/review-requests": {
+      "post": {
+        "operationId": "requestMarketplaceReview",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CsrfTokenHeader"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MarketplaceReviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarketplaceReviewResponse"
+                }
+              }
+            },
+            "description": "Review request recorded (deduplicated by domain_event_id)"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "package_id is required"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "Notification inbox not configured (fail-closed)"
+          }
+        },
+        "summary": "Request org-owner review of a catalog package; creates a deduplicated FEAT-112 inbox item for ORG_OWNERs (TP-IMP-0088/FEAT-105)",
         "tags": [
           "ExtensionsAndMarketplace"
         ]

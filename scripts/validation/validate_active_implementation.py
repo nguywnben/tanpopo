@@ -265,6 +265,17 @@ SANCTIONED_ADMIN_OPS = {
     ("POST", "/admin/v1/webhooks/{subscriptionId}/test-ping"),
     ("POST", "/admin/v1/webhooks/{subscriptionId}/signing-secret/rotate"),
     ("POST", "/admin/v1/webhooks/{subscriptionId}/signing-secret/promote"),
+    # TP-IMP-0088 marketplace ops (Tech Lead ruling
+    # 01a2bf71-cdcd-7772-ac77-8676f87901eb on PAND-126): FEAT-105/106/107
+    # (LC-18) require calm disable, canary promotion, publisher
+    # validation, org-owner review requests, and catalog yank, all
+    # absent from the frozen admin-v1-target.yaml. Exact registered
+    # ops only.
+    ("POST", "/admin/v1/extensions/{installationId}/disable"),
+    ("POST", "/admin/v1/extensions/{installationId}/canary/promote"),
+    ("POST", "/admin/v1/marketplace/publisher/validate"),
+    ("POST", "/admin/v1/marketplace/review-requests"),
+    ("POST", "/admin/v1/marketplace/catalog/{packageId}/versions/{version}/yank"),
 }
 # TP-IMP-0066 sanctioned dataplane operations (Tech Lead ruling, PAND-104):
 # the ratified TP-IMP-0066 spec normatively requires these three

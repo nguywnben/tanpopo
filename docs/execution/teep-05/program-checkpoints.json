@@ -1358,6 +1358,66 @@
       "verdict_sha256": "83dc985f5155fd6f6875842754be5f13f30a262760787a1ba4352705fdbbbad7",
       "read_only_attestation": true,
       "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TPIMP0088-AMEND-CR",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "verdict": "APPROVE",
+      "reviewed_sha": "10f758e1bb2ca72dffeb66d87e37603645d7308d",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-126",
+      "multica_comment_id": "01a2c027-c978-761a-ad0f-5404dd6a6649",
+      "verdict_sha256": "b6c13a5e524e2d55483bb9eb70fba358bf3ec8351f375ae1d008f7c15fbfd970",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TPIMP0088-AMEND-SA",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "verdict": "APPROVE",
+      "reviewed_sha": "10f758e1bb2ca72dffeb66d87e37603645d7308d",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-126",
+      "multica_comment_id": "01a2c027-ef75-7172-aafa-24cb66b7d05b",
+      "verdict_sha256": "0f88b2b1ffa3a4218dad4b591b8a1eb7fca9a2e2e90b8935a8b35cdae48e3909",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TPIMP0088-AMEND2-CR",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "verdict": "APPROVE",
+      "reviewed_sha": "abbbd7079473ffcd4794dfaea41362a52927457d",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-126",
+      "multica_comment_id": "01a2c1f6-f0f0-7c50-8463-89980edaa80e",
+      "verdict_sha256": "1cb22b8dd1046e2e1d94763777197b54205ebfab97bb5b85237225e8e8411503",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TPIMP0088-AMEND2-SA",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "verdict": "APPROVE",
+      "reviewed_sha": "abbbd7079473ffcd4794dfaea41362a52927457d",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-126",
+      "multica_comment_id": "01a2c1f7-7884-7eae-be9d-6d813578272a",
+      "verdict_sha256": "3cb6658765358a55ebc15909661020d7df4719d27bc9df3e28f0494635802a63",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
     }
   ],
   "program_findings": [
@@ -1784,6 +1844,24 @@
       "code_reviewer_review_id": "REV-TPIMP0090-SYNC2-CR",
       "security_auditor_review_id": "REV-TPIMP0090-SYNC2-SA",
       "reason": "TP-IMP-0090 second post-acceptance sync-merge coverage (PAND-128, Tech Lead ruling 01a2c20e-22a1-7c24-bac6-d8d070105bac authorizing exact head 2a865d17 under the VALIDATOR-LOCK stop condition; TPIMP0080-SYNC-MERGE-COVERAGE precedent): sync-merge 2a865d17767e6b7d71fd99bc5d8c28265c19137c (parents f7af592436ee4359c5fcd0d8d1f454213445d51e slice record head with terminal CI fully green + 180f80986dd0c8cdfec3ee68260bfae7ae4ec950 develop tip after PAND-178 attribution fix PR #111, base 6d84983e0784140a0e700a0a1bb8f3abbe3db3d2); sole conflicted path docs/execution/teep-05/program-checkpoints.json resolved as the exact semantic union (validator_amendments 44+43->45, program_reviews 84+82->86, all entries verbatim), and both locked validator paths auto-merged purely additively vs the develop parent (+45/-0: the TP-IMP-0090 sanction tuples/fixtures only, PAND-178 attribution changes intact from the other parent), surfacing exactly 2 VALIDATOR-LOCK findings on the merge. This record covers the merge commit itself (commit_sha=2a865d17, covered_commits=[]): dual-approved by Code Reviewer APPROVE 01a2c212-14c1-7af1-aadb-cd654dd7056e (REV-TPIMP0090-SYNC2-CR, verdict_sha256 99a9d2c6d8008aa8ecdfc936a2312253615fb14aa0a7eac71d64dcd5aad5fcd7) and Security Auditor APPROVE 01a2c211-d715-793c-adc8-a0a14cb21803 (REV-TPIMP0090-SYNC2-SA, verdict_sha256 83dc985f5155fd6f6875842754be5f13f30a262760787a1ba4352705fdbbbad7), both bound to 2a865d17, with QA PASS 01a2c218-e2be-717b-b48e-ff7159080b47 on the same head. Zero TP-IMP-0090-owned paths changed by the sync. This record commit touches program-checkpoints.json only."
+    },
+    {
+      "amendment_id": "TPIMP0088-SANCTIONED-ADMIN-MARKETPLACE-OPS",
+      "commit_sha": "10f758e1bb2ca72dffeb66d87e37603645d7308d",
+      "covered_commits": [
+        "7429d3577a8a22f177d3e38648c25443903c58e3"
+      ],
+      "code_reviewer_review_id": "REV-TPIMP0088-AMEND-CR",
+      "security_auditor_review_id": "REV-TPIMP0088-AMEND-SA",
+      "reason": "TP-IMP-0088 sanctioned admin marketplace operations absent from frozen target (PAND-126, Tech Lead ruling 01a2bf71-cdcd-7772-ac77-8676f87901eb): the frozen admin-v1 target omits POST /admin/v1/extensions/{installationId}/disable, POST /admin/v1/extensions/{installationId}/canary/promote, POST /admin/v1/marketplace/publisher/validate, POST /admin/v1/marketplace/review-requests, and POST /admin/v1/marketplace/catalog/{packageId}/versions/{version}/yank, which FEAT-105/106/107 (LC-18: nutrition labels, 7-stage publisher validation, Delta-P consent / canary / non-incident disable / rollback) require this slice to register. Covered commit 7429d3577a8a22f177d3e38648c25443903c58e3 (validator tuples + citation comment only) adds exactly those five SANCTIONED_ADMIN_OPS entries; no other validator logic changed and the frozen admin-v1-target.yaml was not modified. Dual-approved amendment-limb verdicts bound to acceptance commit 10f758e1bb2ca72dffeb66d87e37603645d7308d (REV-TPIMP0088-AMEND-CR/SA)."
+    },
+    {
+      "amendment_id": "TPIMP0088-SYNC-MERGE-COVERAGE",
+      "commit_sha": "abbbd7079473ffcd4794dfaea41362a52927457d",
+      "covered_commits": [],
+      "code_reviewer_review_id": "REV-TPIMP0088-AMEND2-CR",
+      "security_auditor_review_id": "REV-TPIMP0088-AMEND2-SA",
+      "reason": "TP-IMP-0088 post-acceptance sync-merge coverage (PAND-126; TPIMP0080-SYNC-MERGE-COVERAGE precedent): sync merge abbbd7079473ffcd4794dfaea41362a52927457d (parents 998ba6ade52e41925de71c601c74ad96d741baaf slice record head + 180f80986dd0c8cdfec3ee68260bfae7ae4ec950 fixed develop tip after PR #111/PAND-178 + PR #109, base 9164222d4c7abc54aa889d7a5dcc4f71032bb2f7); both parents changed scripts/validation/validate_active_implementation.py since the base (TPIMP0088 sanction tuples on the slice side, PAND178 ancestry-order attribution fix on the develop side), so the merged tree carried the sole strict-validator finding VALIDATOR-LOCK on abbbd707 (merge conflict on locked validator path without a dual-approved amendment covering this merge). This record covers the merge commit itself (commit_sha=abbbd707, covered_commits=[]): dual-approved by Code Reviewer APPROVE 01a2c1f6-f0f0-7c50-8463-89980edaa80e (REV-TPIMP0088-AMEND2-CR, verdict_sha256 1cb22b8dd1046e2e1d94763777197b54205ebfab97bb5b85237225e8e8411503) and Security Auditor APPROVE 01a2c1f7-7884-7eae-be9d-6d813578272a (REV-TPIMP0088-AMEND2-SA, verdict_sha256 3cb6658765358a55ebc15909661020d7df4719d27bc9df3e28f0494635802a63), both bound to abbbd707, verifying the faithful union (program-checkpoints exact union 84 reviews/44 amendments with zero differing shared entries; validator auto-merge carries only the sanction block vs develop parent and only the ancestry-order fix vs slice parent; no TP-IMP-0088 code path changed by the sync, so a0d28461 gate evidence and acceptance/amendment commits A/R stand)."
     }
   ]
 }

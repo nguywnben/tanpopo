@@ -60,13 +60,15 @@ type IndexEntry struct {
 	Version     string `json:"version"`
 	Digest      string `json:"digest"`
 	OCIURI      string `json:"oci_uri"`
+	TrustTier   string `json:"trust_tier,omitempty"`
+	Yanked      bool   `json:"yanked,omitempty"`
 }
 
 type RevocationEntry struct {
-	PackageSlug      string `json:"package_slug"`
-	VersionOrSHA256  string `json:"version_or_sha256"`
-	Severity         string `json:"severity"`
-	Reason           string `json:"reason"`
+	PackageSlug     string `json:"package_slug"`
+	VersionOrSHA256 string `json:"version_or_sha256"`
+	Severity        string `json:"severity"`
+	Reason          string `json:"reason"`
 }
 
 type Keyring map[string]ed25519.PublicKey

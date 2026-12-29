@@ -488,6 +488,26 @@ export const operationPolicy = {
     "csrf": true,
     "ifMatch": true
   },
+  "POST /admin/v1/extensions/{installationId}/disable": {
+    "csrf": true,
+    "ifMatch": true
+  },
+  "POST /admin/v1/extensions/{installationId}/canary/promote": {
+    "csrf": true,
+    "ifMatch": true
+  },
+  "POST /admin/v1/marketplace/publisher/validate": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "POST /admin/v1/marketplace/review-requests": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "POST /admin/v1/marketplace/catalog/{packageId}/versions/{version}/yank": {
+    "csrf": true,
+    "ifMatch": false
+  },
   "DELETE /admin/v1/extensions/{installationId}": {
     "csrf": true,
     "ifMatch": true
