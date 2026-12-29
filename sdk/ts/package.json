@@ -1,0 +1,17 @@
+{
+  "name": "@tanpopo/sdk-ts",
+  "version": "1.1.0",
+  "license": "Apache-2.0",
+  "type": "module",
+  "description": "Official TypeScript guest SDK for Tanpopo extensions (dual-tier: JS snapshot + AOT entrypoint). Zero dependencies, zero ambient authority.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./aot": "./src/aot.ts"
+  },
+  "scripts": {
+    "test": "node --experimental-strip-types --test test/sdk.test.ts"
+  },
+  "engines": {
+    "node": ">=22.18.0"
+  }
+}

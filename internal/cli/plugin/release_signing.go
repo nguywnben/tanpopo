@@ -33,10 +33,10 @@ type releaseSignatureManifest struct {
 }
 
 type releaseSignResult struct {
-	OutputPath            string `json:"output_path" yaml:"output_path"`
-	SignedCount           int    `json:"signed_count" yaml:"signed_count"`
-	TotalSignatures       int    `json:"total_signatures" yaml:"total_signatures"`
-	RootKeyFingerprint    string `json:"root_key_fingerprint" yaml:"root_key_fingerprint"`
+	OutputPath         string `json:"output_path" yaml:"output_path"`
+	SignedCount        int    `json:"signed_count" yaml:"signed_count"`
+	TotalSignatures    int    `json:"total_signatures" yaml:"total_signatures"`
+	RootKeyFingerprint string `json:"root_key_fingerprint" yaml:"root_key_fingerprint"`
 }
 
 type releaseVerifyEntry struct {
