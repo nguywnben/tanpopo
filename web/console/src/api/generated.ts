@@ -2379,6 +2379,160 @@ export interface paths {
         patch: operations["updateWebhookSubscription"];
         trace?: never;
     };
+    "/admin/v1/notifications/inbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List RBAC-scoped in-app notification inbox items with unread badge count (TP-IMP-0090, FEAT-112) */
+        get: operations["listNotificationInbox"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/notifications/inbox/{notificationId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Mark a notification read, acknowledged, or snoozed; CRITICAL items cannot be snoozed (BRULE-048) */
+        patch: operations["updateNotificationInboxState"];
+        trace?: never;
+    };
+    "/admin/v1/notifications/preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get the caller's notification preferences (quiet hours, digest cadence, channel matrix) */
+        get: operations["getNotificationPreferences"];
+        /** Replace the caller's notification preferences; disabling CRITICAL delivery is rejected 422 (BRULE-048) */
+        put: operations["updateNotificationPreferences"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/notification-channels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List notification channel configurability with vault-slot credential references (secret material never returned) */
+        get: operations["listNotificationChannels"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/webhooks/{subscriptionId}/deliveries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List delivery attempt history with redacted response snippets (TP-IMP-0090, FEAT-114) */
+        get: operations["listWebhookDeliveries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/webhooks/{subscriptionId}/deliveries/{deliveryId}/replay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Idempotently replay a dead-lettered delivery preserving its event_id (DEAD_LETTERED to REPLAYED, LC-19) */
+        post: operations["replayWebhookDelivery"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/webhooks/{subscriptionId}/test-ping": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Enqueue a rate-limited test ping delivery for the subscription */
+        post: operations["testPingWebhook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/webhooks/{subscriptionId}/signing-secret/rotate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stage a secondary v2 signing secret for zero-downtime rotation (dual HMAC during grace window) */
+        post: operations["rotateWebhookSigningSecret"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/webhooks/{subscriptionId}/signing-secret/promote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Promote the staged secondary signing secret to primary, completing rotation */
+        post: operations["promoteWebhookSigningSecret"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/approvals": {
         parameters: {
             query?: never;
@@ -5356,7 +5510,7 @@ export interface components {
             triggered_at_ms: number;
             cleared_at_ms?: number | null;
         };
-        WebhookEvents: ("budget.threshold" | "mcp.approval.pending" | "extension.quarantined" | "kill_switch.triggered")[];
+        WebhookEvents: ("audit.chain_seal_created" | "budget.exhausted" | "budget.threshold" | "catalog.price_quarantined" | "connection.degraded" | "connection.recovered" | "deployment.rolled_out" | "extension.installed" | "extension.quarantined" | "extension.revoked" | "extension.updated" | "gateway.route_degraded" | "kill_switch.resolved" | "kill_switch.triggered" | "mcp.approval.decided" | "mcp.approval.pending" | "mcp.server_degraded" | "mcp.server_recovered" | "model.catalog_updated" | "notification.created" | "notification.escalated" | "policy.violation" | "provider.rate_limited" | "quota.lease_expiring" | "route.canary_aborted" | "route.canary_promoted" | "security.quarantine_lifted" | "usage.spike_detected" | "virtual_key.expiring" | "virtual_key.revoked" | "webhook.delivery_dead_lettered" | "webhook.delivery_replayed" | "webhook.disabled" | "webhook.enabled" | "webhook.signing_secret_rotated" | "webhook.subscription_created" | "webhook.subscription_deleted" | "webhook.subscription_updated" | "webhook.test_ping")[];
         WebhookSubscriptionResource: {
             id: string;
             org_id: string;
@@ -5370,6 +5524,96 @@ export interface components {
             enabled: boolean;
             version: number;
             created_at_ms: number;
+        };
+        /** @enum {string} */
+        NotificationSeverity: "INFO" | "WARNING" | "HIGH" | "CRITICAL";
+        /** @enum {string} */
+        NotificationChannel: "in_app" | "email" | "telegram" | "webhook";
+        /** @enum {string} */
+        NotificationDigestCadence: "IMMEDIATE" | "HOURLY" | "DAILY";
+        /** @enum {string} */
+        NotificationInboxState: "UNREAD" | "READ" | "ACKNOWLEDGED" | "SNOOZED";
+        NotificationChannelsMatrix: {
+            [key: string]: {
+                [key: string]: boolean;
+            };
+        };
+        NotificationInboxItem: {
+            id: string;
+            org_id: string;
+            project_id?: string | null;
+            domain_event_id: string;
+            correlation_key: string;
+            severity: components["schemas"]["NotificationSeverity"];
+            category: string;
+            required_permission: string;
+            i18n_title_key: string;
+            i18n_body_key: string;
+            redacted_params_jcs: string;
+            deep_link_path: string;
+            occurrence_count: number;
+            state: components["schemas"]["NotificationInboxState"];
+            snoozed_until_ms: number | null;
+            first_seen_at_ms: number;
+            last_seen_at_ms: number;
+        };
+        NotificationPreferencesResource: {
+            org_id: string;
+            principal_id: string;
+            channels_matrix: components["schemas"]["NotificationChannelsMatrix"];
+            quiet_hours_start: string | null;
+            quiet_hours_end: string | null;
+            timezone_iana: string;
+            digest_cadence: components["schemas"]["NotificationDigestCadence"];
+            updated_at_ms: number;
+        };
+        NotificationPreferencesRequest: {
+            channels_matrix?: components["schemas"]["NotificationChannelsMatrix"];
+            quiet_hours_start?: string | null;
+            quiet_hours_end?: string | null;
+            timezone_iana?: string;
+            digest_cadence?: components["schemas"]["NotificationDigestCadence"];
+        };
+        NotificationStateRequest: {
+            /** @enum {string} */
+            state: "READ" | "ACKNOWLEDGED" | "SNOOZED";
+            /** @description Required and in the future when state is SNOOZED. */
+            snoozed_until_ms?: number;
+        };
+        WebhookDeliveryResource: {
+            id: string;
+            subscription_id: string;
+            event_id: string;
+            event_type: string;
+            status: string;
+            attempt_count: number;
+            last_http_status: number | null;
+            last_error: string | null;
+            response_snippet_redacted: string | null;
+            next_attempt_at_ms: number;
+            created_at_ms: number;
+            delivered_at_ms: number | null;
+            terminal_at_ms: number | null;
+        };
+        WebhookDeliveryReplayResponse: {
+            id: string;
+            subscription_id: string;
+            status: string;
+        };
+        WebhookTestPingResponse: {
+            delivery_id: string;
+            subscription_id: string;
+            event_type: string;
+        };
+        WebhookRotateSigningSecretRequest: {
+            /** @description ID of the new WEBHOOK_HMAC_SECRET credential staged as the v2 rotation secret. */
+            signing_credential_id: string;
+        };
+        NotificationChannelResource: {
+            channel: components["schemas"]["NotificationChannel"];
+            configured: boolean;
+            /** @description Vault slot reference only; secret material is never returned. */
+            credential_ref: string | null;
         };
         ApprovalRequestResource: {
             id: string;
@@ -13203,6 +13447,490 @@ export interface operations {
                 };
             };
             /** @description optimistic_lock_conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listNotificationInbox: {
+        parameters: {
+            query?: {
+                project_id?: string;
+                limit?: components["parameters"]["LimitParam"];
+                /** @description HMAC-signed org_id-bound opaque pagination cursor. */
+                cursor?: components["parameters"]["CursorParam"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Notification inbox page */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["NotificationInboxItem"][];
+                        next_cursor?: string | null;
+                        has_more: boolean;
+                        unread_count?: number;
+                    };
+                };
+            };
+        };
+    };
+    updateNotificationInboxState: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                notificationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationStateRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated notification */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationInboxItem"];
+                };
+            };
+            /** @description Invalid payload */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description Insufficient permission or invalid session CSRF */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description Notification not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description Invalid state transition */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description critical_alert_quiet_hold_forbidden */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getNotificationPreferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Notification preferences */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationPreferencesResource"];
+                };
+            };
+        };
+    };
+    updateNotificationPreferences: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationPreferencesRequest"];
+            };
+        };
+        responses: {
+            /** @description Stored notification preferences */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationPreferencesResource"];
+                };
+            };
+            /** @description Invalid payload */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description Insufficient permission or invalid session CSRF */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description critical_alert_quiet_hold_forbidden */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    listNotificationChannels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Notification channels */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        channels: components["schemas"]["NotificationChannelResource"][];
+                        webhook_subscription_count: number;
+                    };
+                };
+            };
+        };
+    };
+    listWebhookDeliveries: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["LimitParam"];
+            };
+            header?: never;
+            path: {
+                subscriptionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Webhook deliveries */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["WebhookDeliveryResource"][];
+                        next_cursor?: string | null;
+                        has_more: boolean;
+                    };
+                };
+            };
+            /** @description Insufficient permission or invalid session CSRF */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description Subscription not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    replayWebhookDelivery: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                subscriptionId: string;
+                deliveryId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Delivery replay state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebhookDeliveryReplayResponse"];
+                };
+            };
+            /** @description Insufficient permission or invalid session CSRF */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description Subscription or delivery not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description Subscription disabled */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    testPingWebhook: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                subscriptionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Test ping enqueued */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebhookTestPingResponse"];
+                };
+            };
+            /** @description Insufficient permission or invalid session CSRF */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description Subscription not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description Subscription disabled */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description Test ping cooldown active */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    rotateWebhookSigningSecret: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Optimistic concurrency revision ETag (e.g., '"v3"'). Stale values return 409 optimistic_lock_conflict. */
+                "If-Match": components["parameters"]["IfMatchHeader"];
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                subscriptionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebhookRotateSigningSecretRequest"];
+            };
+        };
+        responses: {
+            /** @description Subscription with staged rotation secret */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebhookSubscriptionResource"];
+                };
+            };
+            /** @description Invalid payload or credential audience mismatch */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description Insufficient permission or invalid session CSRF */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description Subscription or signing credential not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description optimistic_lock_conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    promoteWebhookSigningSecret: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Optimistic concurrency revision ETag (e.g., '"v3"'). Stale values return 409 optimistic_lock_conflict. */
+                "If-Match": components["parameters"]["IfMatchHeader"];
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                subscriptionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Subscription with promoted signing secret */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebhookSubscriptionResource"];
+                };
+            };
+            /** @description Insufficient permission or invalid session CSRF */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description Subscription not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description optimistic_lock_conflict or no rotation pending */
             409: {
                 headers: {
                     [name: string]: unknown;

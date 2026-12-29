@@ -2299,7 +2299,7 @@ components:
       uniqueItems: true
       items:
         type: string
-        enum: [budget.threshold, mcp.approval.pending, extension.quarantined, kill_switch.triggered]
+        enum: [audit.chain_seal_created, budget.exhausted, budget.threshold, catalog.price_quarantined, connection.degraded, connection.recovered, deployment.rolled_out, extension.installed, extension.quarantined, extension.revoked, extension.updated, gateway.route_degraded, kill_switch.resolved, kill_switch.triggered, mcp.approval.decided, mcp.approval.pending, mcp.server_degraded, mcp.server_recovered, model.catalog_updated, notification.created, notification.escalated, policy.violation, provider.rate_limited, quota.lease_expiring, route.canary_aborted, route.canary_promoted, security.quarantine_lifted, usage.spike_detected, virtual_key.expiring, virtual_key.revoked, webhook.delivery_dead_lettered, webhook.delivery_replayed, webhook.disabled, webhook.enabled, webhook.signing_secret_rotated, webhook.subscription_created, webhook.subscription_deleted, webhook.subscription_updated, webhook.test_ping]
 
     WebhookSubscriptionResource:
       type: object
@@ -2313,6 +2313,127 @@ components:
         enabled: { type: boolean }
         version: { type: integer, minimum: 1 }
         created_at_ms: { type: integer }
+
+    NotificationSeverity:
+      type: string
+      enum: [INFO, WARNING, HIGH, CRITICAL]
+
+    NotificationChannel:
+      type: string
+      enum: [in_app, email, telegram, webhook]
+
+    NotificationDigestCadence:
+      type: string
+      enum: [IMMEDIATE, HOURLY, DAILY]
+
+    NotificationInboxState:
+      type: string
+      enum: [UNREAD, READ, ACKNOWLEDGED, SNOOZED]
+
+    NotificationChannelsMatrix:
+      type: object
+      additionalProperties:
+        type: object
+        additionalProperties: { type: boolean }
+
+    NotificationInboxItem:
+      type: object
+      required: [id, org_id, domain_event_id, correlation_key, severity, category, required_permission, i18n_title_key, i18n_body_key, redacted_params_jcs, deep_link_path, occurrence_count, state, snoozed_until_ms, first_seen_at_ms, last_seen_at_ms]
+      properties:
+        id: { type: string }
+        org_id: { type: string }
+        project_id: { type: ["string", "null"] }
+        domain_event_id: { type: string }
+        correlation_key: { type: string }
+        severity: { $ref: "#/components/schemas/NotificationSeverity" }
+        category: { type: string }
+        required_permission: { type: string }
+        i18n_title_key: { type: string }
+        i18n_body_key: { type: string }
+        redacted_params_jcs: { type: string }
+        deep_link_path: { type: string }
+        occurrence_count: { type: integer, minimum: 1 }
+        state: { $ref: "#/components/schemas/NotificationInboxState" }
+        snoozed_until_ms: { type: ["integer", "null"] }
+        first_seen_at_ms: { type: integer }
+        last_seen_at_ms: { type: integer }
+
+    NotificationPreferencesResource:
+      type: object
+      required: [org_id, principal_id, channels_matrix, quiet_hours_start, quiet_hours_end, timezone_iana, digest_cadence, updated_at_ms]
+      properties:
+        org_id: { type: string }
+        principal_id: { type: string }
+        channels_matrix: { $ref: "#/components/schemas/NotificationChannelsMatrix" }
+        quiet_hours_start: { type: ["string", "null"] }
+        quiet_hours_end: { type: ["string", "null"] }
+        timezone_iana: { type: string }
+        digest_cadence: { $ref: "#/components/schemas/NotificationDigestCadence" }
+        updated_at_ms: { type: integer }
+
+    NotificationPreferencesRequest:
+      type: object
+      properties:
+        channels_matrix: { $ref: "#/components/schemas/NotificationChannelsMatrix" }
+        quiet_hours_start: { type: ["string", "null"] }
+        quiet_hours_end: { type: ["string", "null"] }
+        timezone_iana: { type: string }
+        digest_cadence: { $ref: "#/components/schemas/NotificationDigestCadence" }
+
+    NotificationStateRequest:
+      type: object
+      required: [state]
+      properties:
+        state: { type: string, enum: [READ, ACKNOWLEDGED, SNOOZED] }
+        snoozed_until_ms: { type: integer, description: "Required and in the future when state is SNOOZED." }
+
+    WebhookDeliveryResource:
+      type: object
+      required: [id, subscription_id, event_id, event_type, status, attempt_count, last_http_status, last_error, response_snippet_redacted, next_attempt_at_ms, created_at_ms, delivered_at_ms, terminal_at_ms]
+      properties:
+        id: { type: string }
+        subscription_id: { type: string }
+        event_id: { type: string }
+        event_type: { type: string }
+        status: { type: string }
+        attempt_count: { type: integer }
+        last_http_status: { type: ["integer", "null"] }
+        last_error: { type: ["string", "null"] }
+        response_snippet_redacted: { type: ["string", "null"], maxLength: 512 }
+        next_attempt_at_ms: { type: integer }
+        created_at_ms: { type: integer }
+        delivered_at_ms: { type: ["integer", "null"] }
+        terminal_at_ms: { type: ["integer", "null"] }
+
+    WebhookDeliveryReplayResponse:
+      type: object
+      required: [id, subscription_id, status]
+      properties:
+        id: { type: string }
+        subscription_id: { type: string }
+        status: { type: string }
+
+    WebhookTestPingResponse:
+      type: object
+      required: [delivery_id, subscription_id, event_type]
+      properties:
+        delivery_id: { type: string }
+        subscription_id: { type: string }
+        event_type: { type: string }
+
+    WebhookRotateSigningSecretRequest:
+      type: object
+      required: [signing_credential_id]
+      properties:
+        signing_credential_id: { type: string, writeOnly: true, description: "ID of the new WEBHOOK_HMAC_SECRET credential staged as the v2 rotation secret." }
+
+    NotificationChannelResource:
+      type: object
+      required: [channel, configured, credential_ref]
+      properties:
+        channel: { $ref: "#/components/schemas/NotificationChannel" }
+        configured: { type: boolean }
+        credential_ref: { type: ["string", "null"], description: "Vault slot reference only; secret material is never returned." }
 
     ApprovalRequestResource:
       type: object
@@ -8268,6 +8389,332 @@ paths:
               schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
         "409":
           description: optimistic_lock_conflict
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/notifications/inbox:
+    get:
+      tags: [TracesAndFinOps]
+      operationId: listNotificationInbox
+      summary: List RBAC-scoped in-app notification inbox items with unread badge count (TP-IMP-0090, FEAT-112)
+      parameters:
+        - name: project_id
+          in: query
+          required: false
+          schema: { type: string }
+        - $ref: "#/components/parameters/LimitParam"
+        - $ref: "#/components/parameters/CursorParam"
+      responses:
+        "200":
+          description: Notification inbox page
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, has_more]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/NotificationInboxItem" } }
+                  next_cursor: { type: ["string", "null"] }
+                  has_more: { type: boolean }
+                  unread_count: { type: integer }
+
+  /admin/v1/notifications/inbox/{notificationId}:
+    patch:
+      tags: [TracesAndFinOps]
+      operationId: updateNotificationInboxState
+      summary: Mark a notification read, acknowledged, or snoozed; CRITICAL items cannot be snoozed (BRULE-048)
+      parameters:
+        - name: notificationId
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NotificationStateRequest" }
+      responses:
+        "200":
+          description: Updated notification
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NotificationInboxItem" }
+        "400":
+          description: Invalid payload
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "403":
+          description: Insufficient permission or invalid session CSRF
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "404":
+          description: Notification not found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "409":
+          description: Invalid state transition
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "422":
+          description: critical_alert_quiet_hold_forbidden
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/notifications/preferences:
+    get:
+      tags: [TracesAndFinOps]
+      operationId: getNotificationPreferences
+      summary: Get the caller's notification preferences (quiet hours, digest cadence, channel matrix)
+      responses:
+        "200":
+          description: Notification preferences
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NotificationPreferencesResource" }
+    put:
+      tags: [TracesAndFinOps]
+      operationId: updateNotificationPreferences
+      summary: Replace the caller's notification preferences; disabling CRITICAL delivery is rejected 422 (BRULE-048)
+      parameters:
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NotificationPreferencesRequest" }
+      responses:
+        "200":
+          description: Stored notification preferences
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NotificationPreferencesResource" }
+        "400":
+          description: Invalid payload
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "403":
+          description: Insufficient permission or invalid session CSRF
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "422":
+          description: critical_alert_quiet_hold_forbidden
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/notification-channels:
+    get:
+      tags: [TracesAndFinOps]
+      operationId: listNotificationChannels
+      summary: List notification channel configurability with vault-slot credential references (secret material never returned)
+      responses:
+        "200":
+          description: Notification channels
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [channels, webhook_subscription_count]
+                properties:
+                  channels: { type: array, items: { $ref: "#/components/schemas/NotificationChannelResource" } }
+                  webhook_subscription_count: { type: integer }
+
+  /admin/v1/webhooks/{subscriptionId}/deliveries:
+    get:
+      tags: [TracesAndFinOps]
+      operationId: listWebhookDeliveries
+      summary: List delivery attempt history with redacted response snippets (TP-IMP-0090, FEAT-114)
+      parameters:
+        - name: subscriptionId
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/LimitParam"
+      responses:
+        "200":
+          description: Webhook deliveries
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, has_more]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/WebhookDeliveryResource" } }
+                  next_cursor: { type: ["string", "null"] }
+                  has_more: { type: boolean }
+        "403":
+          description: Insufficient permission or invalid session CSRF
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "404":
+          description: Subscription not found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/webhooks/{subscriptionId}/deliveries/{deliveryId}/replay:
+    post:
+      tags: [TracesAndFinOps]
+      operationId: replayWebhookDelivery
+      summary: Idempotently replay a dead-lettered delivery preserving its event_id (DEAD_LETTERED to REPLAYED, LC-19)
+      parameters:
+        - name: subscriptionId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: deliveryId
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      responses:
+        "200":
+          description: Delivery replay state
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WebhookDeliveryReplayResponse" }
+        "403":
+          description: Insufficient permission or invalid session CSRF
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "404":
+          description: Subscription or delivery not found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "409":
+          description: Subscription disabled
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/webhooks/{subscriptionId}/test-ping:
+    post:
+      tags: [TracesAndFinOps]
+      operationId: testPingWebhook
+      summary: Enqueue a rate-limited test ping delivery for the subscription
+      parameters:
+        - name: subscriptionId
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      responses:
+        "202":
+          description: Test ping enqueued
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WebhookTestPingResponse" }
+        "403":
+          description: Insufficient permission or invalid session CSRF
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "404":
+          description: Subscription not found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "409":
+          description: Subscription disabled
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "429":
+          description: Test ping cooldown active
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/webhooks/{subscriptionId}/signing-secret/rotate:
+    post:
+      tags: [TracesAndFinOps]
+      operationId: rotateWebhookSigningSecret
+      summary: Stage a secondary v2 signing secret for zero-downtime rotation (dual HMAC during grace window)
+      parameters:
+        - name: subscriptionId
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/IfMatchHeader"
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WebhookRotateSigningSecretRequest" }
+      responses:
+        "200":
+          description: Subscription with staged rotation secret
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WebhookSubscriptionResource" }
+        "400":
+          description: Invalid payload or credential audience mismatch
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "403":
+          description: Insufficient permission or invalid session CSRF
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "404":
+          description: Subscription or signing credential not found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "409":
+          description: optimistic_lock_conflict
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/webhooks/{subscriptionId}/signing-secret/promote:
+    post:
+      tags: [TracesAndFinOps]
+      operationId: promoteWebhookSigningSecret
+      summary: Promote the staged secondary signing secret to primary, completing rotation
+      parameters:
+        - name: subscriptionId
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/IfMatchHeader"
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      responses:
+        "200":
+          description: Subscription with promoted signing secret
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WebhookSubscriptionResource" }
+        "403":
+          description: Insufficient permission or invalid session CSRF
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "404":
+          description: Subscription not found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "409":
+          description: optimistic_lock_conflict or no rotation pending
           content:
             application/json:
               schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }

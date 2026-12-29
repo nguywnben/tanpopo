@@ -1,6 +1,7 @@
 import {lazy, Suspense, useEffect, useMemo, useRef, useState, type FormEvent} from 'react';
 import {
   Activity,
+  Bell,
   Blocks,
   Check,
   ChevronsUpDown,
@@ -86,6 +87,7 @@ function NavIcon({icon}: {icon: NavIconKey}) {
     case 'access': return <KeyRound {...props} />;
     case 'security': return <ShieldAlert {...props} />;
     case 'operations': return <Sliders {...props} />;
+    case 'notifications': return <Bell {...props} />;
   }
 }
 

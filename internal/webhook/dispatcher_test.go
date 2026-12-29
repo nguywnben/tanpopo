@@ -74,8 +74,8 @@ func openWebhookDBWithJournal(t *testing.T, journal string, busyTimeoutMs int) *
 	for _, ddl := range []string{
 		`CREATE TABLE organizations (id TEXT PRIMARY KEY)`,
 		`CREATE TABLE secret_credentials (id TEXT NOT NULL, org_id TEXT NOT NULL, owner_project_id TEXT, bound_audience TEXT, PRIMARY KEY(org_id,id))`,
-		`CREATE TABLE webhook_subscriptions (id TEXT NOT NULL, org_id TEXT NOT NULL, project_id TEXT, name TEXT NOT NULL, target_url TEXT NOT NULL, target_url_credential_id TEXT NOT NULL, allow_private_ip INTEGER NOT NULL DEFAULT 0, allowed_cidrs_json TEXT NOT NULL DEFAULT '[]', signing_secret_credential_id TEXT NOT NULL, event_types_json TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, version INTEGER NOT NULL DEFAULT 1, created_at_ms INTEGER NOT NULL, updated_at_ms INTEGER NOT NULL, PRIMARY KEY (org_id,id))`,
-		`CREATE TABLE webhook_deliveries (id TEXT NOT NULL, org_id TEXT NOT NULL, subscription_id TEXT NOT NULL, event_id TEXT NOT NULL, event_type TEXT NOT NULL, payload_json TEXT NOT NULL, attempt_count INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'PENDING', next_attempt_at_ms INTEGER NOT NULL, last_http_status INTEGER, last_error TEXT, created_at_ms INTEGER NOT NULL, delivered_at_ms INTEGER, terminal_at_ms INTEGER, PRIMARY KEY (org_id,id))`,
+		`CREATE TABLE webhook_subscriptions (id TEXT NOT NULL, org_id TEXT NOT NULL, project_id TEXT, name TEXT NOT NULL, target_url TEXT NOT NULL, target_url_credential_id TEXT NOT NULL, allow_private_ip INTEGER NOT NULL DEFAULT 0, allowed_cidrs_json TEXT NOT NULL DEFAULT '[]', signing_secret_credential_id TEXT NOT NULL, secondary_signing_credential_id TEXT, event_types_json TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, version INTEGER NOT NULL DEFAULT 1, created_at_ms INTEGER NOT NULL, updated_at_ms INTEGER NOT NULL, PRIMARY KEY (org_id,id))`,
+		`CREATE TABLE webhook_deliveries (id TEXT NOT NULL, org_id TEXT NOT NULL, subscription_id TEXT NOT NULL, event_id TEXT NOT NULL, event_type TEXT NOT NULL, payload_json TEXT NOT NULL, attempt_count INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'PENDING', next_attempt_at_ms INTEGER NOT NULL, last_http_status INTEGER, last_error TEXT, response_snippet_redacted TEXT, created_at_ms INTEGER NOT NULL, delivered_at_ms INTEGER, terminal_at_ms INTEGER, PRIMARY KEY (org_id,id))`,
 		`CREATE UNIQUE INDEX idx_webhook_delivery_event_subscription ON webhook_deliveries(org_id,subscription_id,event_id)`,
 		`CREATE TABLE webhook_event_outbox (id TEXT PRIMARY KEY,org_id TEXT NOT NULL,project_id TEXT,event_type TEXT NOT NULL,payload_json TEXT NOT NULL,created_at_ms INTEGER NOT NULL,dispatched_at_ms INTEGER)`,
 	} {
@@ -606,7 +606,7 @@ func TestEnqueueRedactsBeforePersistAndDeliverySignsExactStoredBody(t *testing.T
 	mac := hmac.New(sha256.New, secret)
 	_, _ = mac.Write([]byte(gotTimestamp + "."))
 	_, _ = mac.Write(gotBody)
-	want := "sha256=" + hex.EncodeToString(mac.Sum(nil))
+	want := "t=" + gotTimestamp + ",v1=" + hex.EncodeToString(mac.Sum(nil))
 	if gotSignature != want {
 		t.Fatalf("signature mismatch: got %q want %q", gotSignature, want)
 	}

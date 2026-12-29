@@ -21,6 +21,7 @@ const AccessPage = lazy(() => import('../pages/access/AccessPage').then(mod => (
 const SecurityPage = lazy(() => import('../pages/security/SecurityPage').then(mod => ({default: mod.SecurityPage})));
 const OperationsPage = lazy(() => import('../pages/operations/OperationsPage').then(mod => ({default: mod.OperationsPage})));
 const OrganizationsAdminPage = lazy(() => import('../pages/orgs/OrganizationsAdminPage').then(mod => ({default: mod.OrganizationsAdminPage})));
+const NotificationsPage = lazy(() => import('../pages/notifications/NotificationsPage').then(mod => ({default: mod.NotificationsPage})));
 
 export function WorkspaceRouter({
   route,
@@ -104,6 +105,7 @@ export function WorkspaceRouter({
         />
       ) : null}
       {route.path === '/security/approvals' ? <SecurityPage pathname={pathname} roles={roles} /> : null}
+      {route.path === '/notifications' ? <NotificationsPage projectId={projectId} roles={roles} /> : null}
       {route.path === '/ops/health' && pathname.startsWith('/ops/organizations') ? (
         <OrganizationsAdminPage
           roles={roles}

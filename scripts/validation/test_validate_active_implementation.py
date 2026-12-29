@@ -282,7 +282,12 @@ def build_pristine(root: Path) -> str:
     nm.mkdir(parents=True, exist_ok=True)
     os.symlink(REAL_ROOT / "web/console/node_modules/yaml", nm / "yaml")
     write(root / "scripts/validation/validate_active_implementation.py",
-          "# fixture validator stub (amendment/lock scenarios edit this file)\n")
+          '# fixture validator\nSANCTIONED = {\n    ("GET", "/base"),\n}\n# tail\n')
+    write(root / "internal/admin/http/openapi_contract_test.go",
+          "package http\n\n// base ops\nconst expectedRoutes = 265\nfunc f() {}\n")
+    write(root / "internal/webui/dist/index.html", "base index\n")
+    write(root / "internal/webui/dist/assets/chunk-shared.js", "base shared\n")
+    write(root / "internal/webui/dist/assets/page-base.js", "base page\n")
     write(root / "scripts/release/pre_publish_check.go",
           "// GATE-REL-07 BLOCKED_PENDING_HUMAN_SIGN_OFF human_release_approval_required\n")
     write(root / "docs/releases/v1.0.0-readiness-dossier.md", "# dossier stub\n")
@@ -1134,6 +1139,36 @@ class TestActiveImplementation(unittest.TestCase):
         ])
         self._assert_code("CONTRACT-COMPAT")
 
+    # ---- TP-IMP-0090 sanctioned admin ops (Tech Lead ruling
+    # 01a2bf67-6ced-71cf-a2c8-55c62ab04256 on PAND-128)
+    def test_p_contract_sanctioned_admin_ops_0090_pass(self):
+        self._add_ops_to_head_yaml(self.root, "openapi/admin-v1.yaml", [
+            ("get", "/admin/v1/notification-channels"),
+            ("patch", "/admin/v1/notifications/inbox/{notificationId}"),
+            ("post", "/admin/v1/webhooks/{subscriptionId}/test-ping"),
+            ("post", "/admin/v1/webhooks/{subscriptionId}/signing-secret/rotate"),
+            ("post", "/admin/v1/webhooks/{subscriptionId}/signing-secret/promote"),
+        ])
+        codes, findings = self._codes()
+        self.assertNotIn("CONTRACT-COMPAT", codes, [f.line() for f in findings])
+
+    def test_n_contract_unsanctioned_op_0090_still_fails(self):
+        self._add_ops_to_head_yaml(self.root, "openapi/admin-v1.yaml", [
+            ("get", "/admin/v1/notification-channels"),
+            ("patch", "/admin/v1/notifications/inbox/{notificationId}/bogus"),
+        ])
+        self._assert_code("CONTRACT-COMPAT")
+
+    def test_n_contract_sanctioned_0090_triple_dataplane_still_fails(self):
+        self._add_ops_to_head_yaml(self.root, "openapi/dataplane-v1.yaml", [
+            ("get", "/admin/v1/notification-channels"),
+            ("patch", "/admin/v1/notifications/inbox/{notificationId}"),
+            ("post", "/admin/v1/webhooks/{subscriptionId}/test-ping"),
+            ("post", "/admin/v1/webhooks/{subscriptionId}/signing-secret/rotate"),
+            ("post", "/admin/v1/webhooks/{subscriptionId}/signing-secret/promote"),
+        ])
+        self._assert_code("CONTRACT-COMPAT")
+
     # ---- TP-IMP-0081 sanctioned dataplane ops (Tech Lead ruling
     # 01a2b0ff-8ad1-72d5-992f-3ecfa2d5113f on PAND-119)
     def test_p_contract_sanctioned_dataplane_ops_0081_pass(self):
@@ -1683,6 +1718,184 @@ class TestActiveImplementation(unittest.TestCase):
 
     def test_n_dec106_09e_sync_merge_other_path_conflict_fails(self):
         self._sync_ckpt_union_merge(self.root, other_conflict=True)
+        self._assert_evil_merge()
+
+    # ---- sync3-shaped post-acceptance union merge (excused classes) ----
+    def _sync3_side_edits(self, root, side, const_n):
+        vfile = root / "scripts/validation/validate_active_implementation.py"
+        txt = vfile.read_text(encoding="utf-8")
+        block = f'# {side} sanction\n    ("GET", "/{side.lower()}"),\n'
+        write(vfile, txt.replace("# tail\n", block + "# tail\n", 1))
+        write(root / "internal/admin/http/openapi_contract_test.go",
+              f"package http\n\n// {side} ops\n"
+              f"const expectedRoutes = {const_n}\nfunc f() {{}}\n")
+        write(root / "internal/webui/dist/index.html", f"{side} index\n")
+        write(root / "internal/webui/dist/assets/chunk-shared.js",
+              f"{side} shared\n")
+        write(root / "internal/webui/dist/assets/page.js", f"{side} page\n")
+        write(root / f"internal/webui/dist/assets/page-{side.lower()}.js",
+              f"{side} only page\n")
+
+    def _append_sync3_amendment(self, root, amend_id, cr_id, sa_id, side,
+                                const_n):
+        write(root / f"fixture-amend-{side.lower()}.txt",
+              "fixture amendment touch\n")
+        self._sync3_side_edits(root, side, const_n)
+        amend_sha = commit_all(root, f"fix(validation): fixture amendment {amend_id}")
+        ck = _load_ck(root)
+        ck["validator_amendments"] = list(ck.get("validator_amendments") or []) + [{
+            "amendment_id": amend_id, "commit_sha": amend_sha,
+            "code_reviewer_review_id": cr_id,
+            "security_auditor_review_id": sa_id,
+            "reason": "fixture sync3 amendment"}]
+        ck["program_reviews"] = list(ck.get("program_reviews") or []) + [
+            _review_record(cr_id, None, "Code Reviewer", CR_UUID, amend_sha),
+            _review_record(sa_id, None, "Security Auditor", SA_UUID, amend_sha),
+        ]
+        _save_ck(root, ck)
+        return commit_all(root, f"chore(execution): record {amend_id} (fixture)")
+
+    def _sync3_union_merge(self, root, mutate=None, coverage=True,
+                           other_conflict=False):
+        """Post-acceptance sync merge conflicting on checkpoints, the
+        validator, the contract test, and generated dist; resolved by
+        mechanical union per excused class. Optionally records
+        SYNC3 coverage for the merge commit."""
+        readme = root / "AGENTS.md"
+        agents_base = readme.read_text(encoding="utf-8")
+        self._base_accepted_0049(root)
+        base_sha = head_sha(root)
+        git(root, "checkout", "-q", "-b", "slice-b")
+        accept_chain(root, ["TP-IMP-0055"],
+                     extra_impl={"TP-IMP-0055": ["web/console/src/ui/tokens/b.ts"]})
+        self._append_sync3_amendment(root, "SYNC3-AMEND-B", "REV-SYNC3-B-CR",
+                                     "REV-SYNC3-B-SA", "B", 275)
+        if other_conflict:
+            write(readme, agents_base + "B\n")
+            commit_all(root, "docs: slice-b agents line (fixture)")
+        b_sha = head_sha(root)
+        git(root, "checkout", "-q", "main")
+        git(root, "checkout", "-q", "-b", "slice-a", base_sha)
+        accept_chain(root, ["TP-IMP-0050"],
+                     extra_impl={"TP-IMP-0050": ["internal/storage/port/a.go"]})
+        self._append_sync3_amendment(root, "SYNC3-AMEND-A", "REV-SYNC3-A-CR",
+                                     "REV-SYNC3-A-SA", "A", 270)
+        if other_conflict:
+            write(readme, agents_base + "A\n")
+            commit_all(root, "docs: slice-a agents line (fixture)")
+        self._merge_into_main(root, "slice-a")
+        a_sha = head_sha(root)
+        git(root, "checkout", "-q", "slice-b")
+        proc = subprocess.run(
+            ["git", "-C", str(root), "-c", "user.name=Nguyễn Công Ben",
+             "-c", "user.email=nben940665@gmail.com",
+             "merge", "--no-ff", "main", "-m",
+             "sync: post-acceptance sync3 union merge (fixture)"],
+            capture_output=True, text=True, timeout=120, env=ENV)
+        self.assertNotEqual(0, proc.returncode, proc.stdout + proc.stderr)
+        docs = {}
+        for label, ref in (("p1", b_sha), ("p2", a_sha)):
+            raw = subprocess.check_output(
+                ["git", "-C", str(root), "show",
+                 f"{ref}:{EXEC_REL}/program-checkpoints.json"], timeout=60)
+            docs[label] = json.loads(raw.decode("utf-8"))
+        merged = docs["p1"]
+        for key, idf in (("program_reviews", "review_id"),
+                         ("validator_amendments", "amendment_id")):
+            have = {r[idf] for r in merged[key]}
+            merged[key] = list(merged[key]) + [
+                r for r in docs["p2"][key] if r[idf] not in have]
+        vfile = root / "scripts/validation/validate_active_implementation.py"
+        kept = [ln for ln in vfile.read_text(encoding="utf-8").splitlines()
+                if not ln.startswith(("<<<<<<<", "=======", ">>>>>>>"))]
+        write(vfile, "\n".join(kept) + "\n")
+        write(root / "internal/admin/http/openapi_contract_test.go",
+              "package http\n\n// B ops\n// A ops\n"
+              "const expectedRoutes = 280\nfunc f() {}\n")
+        for rel in ("internal/webui/dist/index.html",
+                    "internal/webui/dist/assets/chunk-shared.js",
+                    "internal/webui/dist/assets/page.js"):
+            raw = subprocess.check_output(
+                ["git", "-C", str(root), "show", f"{b_sha}:{rel}"], timeout=60)
+            (root / rel).write_bytes(raw)
+        if other_conflict:
+            write(readme, agents_base + "B\n")
+        if mutate is not None:
+            mutate(root, merged)
+        _save_ck(root, merged)
+        merge_sha = commit_all(root, "sync: post-acceptance sync3 union merge (fixture)")
+        if coverage:
+            ck = _load_ck(root)
+            ck["validator_amendments"] = list(ck.get("validator_amendments") or []) + [{
+                "amendment_id": "SYNC3-COVERAGE", "commit_sha": merge_sha,
+                "covered_commits": [],
+                "code_reviewer_review_id": "REV-SYNC3-CR",
+                "security_auditor_review_id": "REV-SYNC3-SA",
+                "reason": "fixture sync3 coverage"}]
+            ck["program_reviews"] = list(ck.get("program_reviews") or []) + [
+                _review_record("REV-SYNC3-CR", None, "Code Reviewer", CR_UUID, merge_sha),
+                _review_record("REV-SYNC3-SA", None, "Security Auditor", SA_UUID, merge_sha),
+            ]
+            _save_ck(root, ck)
+            commit_all(root, "chore(execution): record SYNC3-COVERAGE (fixture)")
+        return merge_sha
+
+    def test_p_dec106_10_sync3_union_merge_green(self):
+        self._sync3_union_merge(self.root)
+        codes, findings = self._codes(strict=True)
+        self.assertEqual([], [f.line() for f in findings])
+
+    def test_p_dec106_10b_sync3_without_coverage_lock_fires(self):
+        self._sync3_union_merge(self.root, coverage=False)
+        codes, _f = self._codes(strict=True)
+        self.assertIn("VALIDATOR-LOCK", codes)
+        self.assertNotIn("EVIL-MERGE", codes)
+
+    def test_n_dec106_10a_sync3_novel_dist_blob_fails(self):
+        def mutate(root, _doc):
+            write(root / "internal/webui/dist/assets/chunk-shared.js", "novel\n")
+        self._sync3_union_merge(self.root, mutate=mutate)
+        self._assert_evil_merge()
+
+    def test_n_dec106_10b_sync3_validator_dropped_line_fails(self):
+        def mutate(root, _doc):
+            p = root / "scripts/validation/validate_active_implementation.py"
+            txt = p.read_text(encoding="utf-8").replace('    ("GET", "/b"),\n', "")
+            write(p, txt)
+        self._sync3_union_merge(self.root, mutate=mutate)
+        self._assert_evil_merge()
+
+    def test_n_dec106_10c_sync3_validator_novel_line_fails(self):
+        def mutate(root, _doc):
+            p = root / "scripts/validation/validate_active_implementation.py"
+            write(p, p.read_text(encoding="utf-8") + "NOVEL = 1\n")
+        self._sync3_union_merge(self.root, mutate=mutate)
+        self._assert_evil_merge()
+
+    def test_n_dec106_10d_sync3_wrong_contract_const_fails(self):
+        def mutate(root, _doc):
+            p = root / "internal/admin/http/openapi_contract_test.go"
+            write(p, p.read_text(encoding="utf-8").replace("= 280", "= 279"))
+        self._sync3_union_merge(self.root, mutate=mutate)
+        self._assert_evil_merge()
+
+    def test_n_dec106_10e_sync3_novel_contract_line_fails(self):
+        def mutate(root, _doc):
+            p = root / "internal/admin/http/openapi_contract_test.go"
+            write(p, p.read_text(encoding="utf-8") + "func novel() {}\n")
+        self._sync3_union_merge(self.root, mutate=mutate)
+        self._assert_evil_merge()
+
+    def test_n_dec106_10f_sync3_non_allowlisted_conflict_fails(self):
+        self._sync3_union_merge(self.root, other_conflict=True)
+        self._assert_evil_merge()
+
+    def test_n_dec106_10g_sync3_nonunion_checkpoints_fails(self):
+        def mutate(_root, doc):
+            doc["program_reviews"] = [
+                r for r in doc["program_reviews"]
+                if r["review_id"] != "REV-SYNC3-A-CR"]
+        self._sync3_union_merge(self.root, mutate=mutate)
         self._assert_evil_merge()
 
     def _conflict_merge_history(self, root):
