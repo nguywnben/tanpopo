@@ -456,6 +456,18 @@ export const operationPolicy = {
     "csrf": false,
     "ifMatch": false
   },
+  "GET /admin/v1/ui-descriptors": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "GET /admin/v1/extensions/{installationId}/ui-data/{sourceId}": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "POST /admin/v1/extensions/{installationId}/ui-actions/{actionId}": {
+    "csrf": true,
+    "ifMatch": true
+  },
   "POST /admin/v1/extensions/{installationId}/approve-permissions": {
     "csrf": true,
     "ifMatch": true

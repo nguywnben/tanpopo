@@ -542,7 +542,11 @@ func TestOpenAPIRouteAndPayloadConformancePart2(t *testing.T) {
 	// get/patch, erasure-certificate get (FEAT-070/071/072/074; wiring
 	// sanction granted on PAND-118 ruling
 	// 01a2b43a-83b2-7268-97cf-ef117544a6b5).
-	const expectedRoutes = 262
+	// TP-IMP-0087 adds 3 declarative-UI operations (262 -> 265):
+	// ui-descriptors list, extension ui-data fetch, extension ui-action
+	// invoke (FEAT-104; wiring sanction granted on PAND-125 ruling
+	// 01a2be8a-8428-7734-8713-647f84cad42e).
+	const expectedRoutes = 265
 	if got := len(h.srv.Routes()); got != expectedRoutes {
 		t.Fatalf("expected %d registered Control Plane routes, got %d", expectedRoutes, got)
 	}

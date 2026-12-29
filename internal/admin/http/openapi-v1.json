@@ -2140,6 +2140,64 @@
         ],
         "type": "string"
       },
+      "DeclarativeUiDescriptorEnvelope": {
+        "description": "Validated tanpopo.ui.v1 descriptor (tanpopo-ui-v1.schema.json; 0 third-party JS, 0 iframes) for one installation's active extension version (TP-IMP-0087, FEAT-104).",
+        "properties": {
+          "descriptor": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "installation_id": {
+            "type": "string"
+          },
+          "package_id": {
+            "type": "string"
+          },
+          "schema_version": {
+            "const": "tanpopo.ui.v1",
+            "type": "string"
+          }
+        },
+        "required": [
+          "installation_id",
+          "package_id",
+          "schema_version",
+          "descriptor"
+        ],
+        "type": "object"
+      },
+      "DeclarativeUiDescriptorList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DeclarativeUiDescriptorEnvelope"
+            },
+            "type": "array"
+          },
+          "page": {
+            "properties": {
+              "has_more": {
+                "type": "boolean"
+              },
+              "next_cursor": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "has_more"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "items",
+          "page"
+        ],
+        "type": "object"
+      },
       "DeploymentRateCardV3": {
         "properties": {
           "active_version_id": {
@@ -13163,6 +13221,244 @@
         ]
       }
     },
+    "/admin/v1/extensions/{installationId}/ui-actions/{actionId}": {
+      "post": {
+        "description": "Secret-slot values travel only in secret_slots toward the Vault/BlindHostCredentialBroker path and are never echoed in responses; HIGH_RISK_FOUR_EYES actions fail closed until four-eyes staging for declarative actions lands.",
+        "operationId": "invokeExtensionUiAction",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "installationId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "actionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/CsrfTokenHeader"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatchHeader"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKeyHeader"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "secret_slots": {
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "description": "Write-only secret values keyed by declared secret slot; never returned or logged",
+                    "type": "object"
+                  },
+                  "values": {
+                    "additionalProperties": true,
+                    "description": "Public bound form values; declared secret-slot keys are rejected here",
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "values"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Executor result JSON (submitted secret values stripped server-side)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "Missing or invalid Admin credential (or vk_tp_* wrong plane)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "RBAC/ABAC denied or CSRF validation failed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "Resource not found or cross-tenant non-disclosing barrier; unknown action"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "Resource state conflict (optimistic_lock_conflict)"
+          },
+          "412": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "Precondition Failed — stale If-Match ETag"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "Domain invariant violation — invalid_declarative_ui_schema, secret-fence breach, or four_eyes_approval_required for HIGH_RISK_FOUR_EYES actions"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "No host action executor wired for declarative ui-actions (fail-closed)"
+          }
+        },
+        "summary": "Invoke an RBAC-gated, CSRF/If-Match-protected tanpopo.ui.v1 declarative action (TP-IMP-0087)",
+        "tags": [
+          "ExtensionsAndMarketplace"
+        ]
+      }
+    },
+    "/admin/v1/extensions/{installationId}/ui-data/{sourceId}": {
+      "get": {
+        "description": "Declared secret-slot keys are stripped server-side; secret values are never returned in ui-data responses (CTV-SEC-10).",
+        "operationId": "fetchExtensionUiDataSource",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "installationId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "sourceId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Size-bounded bound JSON for the declared data source (secret-slot keys stripped)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "Missing or invalid Admin credential (or vk_tp_* wrong plane)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "RBAC/ABAC denied"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "Resource not found or cross-tenant non-disclosing barrier; unknown data source"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "Stored descriptor fails tanpopo.ui.v1 validation (invalid_declarative_ui_schema) or provider payload exceeds the declared ceiling"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "No host data provider wired for declarative ui-data (fail-closed)"
+          }
+        },
+        "summary": "Fetch RBAC-gated, size-bounded JSON data for a tanpopo.ui.v1 slot data source (TP-IMP-0087)",
+        "tags": [
+          "ExtensionsAndMarketplace"
+        ]
+      }
+    },
     "/admin/v1/extensions/{installationId}/unquarantine": {
       "post": {
         "operationId": "unquarantineExtension",
@@ -21878,6 +22174,90 @@
         "summary": "Inspect short-lived (\u003c= 72h) Project-DEK-encrypted opt-in debug payload (emits immutable trace.debug_payload_viewed audit event) (SCR-11)",
         "tags": [
           "TracesAndFinOps"
+        ]
+      }
+    },
+    "/admin/v1/ui-descriptors": {
+      "get": {
+        "operationId": "listDeclarativeUiDescriptors",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "installation_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "slot",
+            "required": false,
+            "schema": {
+              "enum": [
+                "settings_form",
+                "standalone_page",
+                "entity_detail_tab",
+                "dashboard_widget",
+                "report_table",
+                "chart_panel",
+                "contextual_action"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/LimitParam"
+          },
+          {
+            "$ref": "#/components/parameters/CursorParam"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeclarativeUiDescriptorList"
+                }
+              }
+            },
+            "description": "Org-scoped validated declarative UI descriptors for active extension versions"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request or schema validation error"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "Missing or invalid Admin credential (or vk_tp_* wrong plane)"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "RBAC/ABAC denied"
+          }
+        },
+        "summary": "List host-rendered tanpopo.ui.v1 declarative extension UI descriptors (DEC-CAND-17=A, ADR-CAND-15, TP-IMP-0087)",
+        "tags": [
+          "ExtensionsAndMarketplace"
         ]
       }
     },

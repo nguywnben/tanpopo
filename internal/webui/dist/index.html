@@ -3,7 +3,8 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'; font-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'" />
+    <!-- CSP mirrors internal/webui consoleCSP (TP-IMP-0087): DOC-13 §6.2 verbatim not yet adopted pending console-wide inline-style removal; renderer ships zero inline styles. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-src 'none'; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'" />
     <meta name="referrer" content="same-origin" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
@@ -11,7 +12,7 @@
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <script src="/theme-init.js"></script>
     <title>Tanpopo Console</title>
-    <script type="module" crossorigin src="/assets/index-CLtEHCQP.js"></script>
+    <script type="module" crossorigin src="/assets/index-Dr-z04UV.js"></script>
     <link rel="stylesheet" crossorigin href="/assets/index-C6AKPnLu.css">
   </head>
   <body>
