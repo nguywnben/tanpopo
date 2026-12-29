@@ -39,15 +39,19 @@
     {
       "kind": "QA_VERIFICATION",
       "verdict": "PASS",
-      "reviewed_sha": "dca5225e3448e08edd0906c2fe74f19856d8d8bc",
+      "reviewed_sha": "51c9cde427a0461c18a594a95f3f9f4ac93b3954",
       "reviewer_agent_id": "68a835d6-e39f-4869-8190-bf9146aea8a0",
-      "multica_comment_id": "01a2bfc8-27cf-7b4a-b72e-ce231afe31c1",
-      "verdict_sha256": "315af0ad1faf75dbbbeac4a66de628c7a936825383e66ae5b06862cbf364ce66"
+      "multica_comment_id": "01a2c2df-2d77-7baf-8717-c99897eb96b2",
+      "verdict_sha256": "16df69943f827a55698425327497b5bc1e7f7163714f1a6d85374955d970f8c4"
     }
   ],
   "independent_review_ids": [
     "REV-TP-IMP-0090-CR",
-    "REV-TP-IMP-0090-SA"
+    "REV-TP-IMP-0090-SA",
+    "REV-TPIMP0090-SYNC3-CR",
+    "REV-TPIMP0090-SYNC3-SA",
+    "REV-TPIMP0090-REBUILD-CR",
+    "REV-TPIMP0090-REBUILD-SA"
   ],
   "path_refinements": [
     {
