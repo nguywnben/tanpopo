@@ -151,13 +151,19 @@ func DoctorConfig(in DoctorInput) []DoctorFinding {
 			}
 		}
 	}
+	hasTrailingV1 := false
+	for _, f := range findings {
+		if f.Code == "trailing_v1v1" {
+			hasTrailingV1 = true
+		}
+	}
 	for path, content := range in.Files {
 		_ = path
 		if err := ValidateDEC004(content); err != nil {
 			findings = append(findings, DoctorFinding{Code: "consumer_auth", Severity: "error", RemediationKey: "notifications.agents.doctor.consumerAuth"})
 			break
 		}
-		if strings.Contains(content, "/v1/v1") && base == "" {
+		if !hasTrailingV1 && strings.Contains(content, "/v1/v1") {
 			findings = append(findings, DoctorFinding{Code: "trailing_v1v1", Severity: "error", RemediationKey: "notifications.agents.doctor.trailingV1v1"})
 			break
 		}
