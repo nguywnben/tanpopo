@@ -233,3 +233,26 @@ func TestListInboxPermissionFilter(t *testing.T) {
 		t.Fatalf("unread count = %d, %v; want 2", count, err)
 	}
 }
+
+// SA Low regression (PR #110): deep links must be relative paths;
+// scheme/protocol-relative/backslash values are rejected so the
+// console can never render a stored javascript: or external href.
+func TestValidateEventDeepLinkAllowlist(t *testing.T) {
+	for _, ok := range []string{"", "/finops/budgets", "/catalog/models?tab=prices#tiers", "/a-b_c.d~e"} {
+		ev := baseEvent()
+		ev.DeepLinkPath = ok
+		if err := validateEvent(ev); err != nil {
+			t.Fatalf("deep_link_path %q rejected: %v; want accepted", ok, err)
+		}
+	}
+	for _, bad := range []string{
+		"javascript:alert(1)", "https://evil.test/x", "//evil.test/x",
+		"/\\evil.test", "relative/path", "/path with space", "/a://b",
+	} {
+		ev := baseEvent()
+		ev.DeepLinkPath = bad
+		if err := validateEvent(ev); !errors.Is(err, ErrInvalidNotification) {
+			t.Fatalf("deep_link_path %q error = %v; want ErrInvalidNotification", bad, err)
+		}
+	}
+}

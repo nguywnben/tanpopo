@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"syscall"
 	"testing"
@@ -95,5 +96,42 @@ func TestTelegramFailsClosedWithoutClient(t *testing.T) {
 	empty := &TelegramClient{}
 	if err := empty.SendMessage(context.Background(), "123", 0, "x"); !errors.Is(err, ErrNoTelegramClient) {
 		t.Fatalf("unwired client error = %v; want ErrNoTelegramClient", err)
+	}
+}
+
+type failingDoer struct{ err error }
+
+func (f failingDoer) Do(*http.Request) (*http.Response, error) { return nil, f.err }
+
+// SA Medium regression (PR #110): a transport failure surfaces as
+// *url.Error embedding the full …/bot<token>/sendMessage URL; the
+// returned error must never contain the bot token.
+func TestTelegramTransportErrorDoesNotLeakToken(t *testing.T) {
+	const token = "SECRETTOKEN123"
+	transportErr := &url.Error{
+		Op:  "Post",
+		URL: "http://127.0.0.1:1/bot" + token + "/sendMessage",
+		Err: errors.New("dial tcp 127.0.0.1:1: connect: connection refused"),
+	}
+	client := &TelegramClient{
+		BaseURL: "http://127.0.0.1:1",
+		TokenFunc: func(context.Context) (string, func(), error) {
+			return token, func() {}, nil
+		},
+		HTTP: failingDoer{err: transportErr},
+	}
+	err := client.SendMessage(context.Background(), "123", 0, "hello")
+	if err == nil {
+		t.Fatal("expected transport error")
+	}
+	if strings.Contains(err.Error(), token) {
+		t.Fatalf("transport error leaks bot token: %v", err)
+	}
+	if !strings.Contains(err.Error(), "telegram transport failure") {
+		t.Fatalf("error = %v; want transport failure context preserved", err)
+	}
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		t.Fatalf("returned error must not unwrap to the URL-bearing *url.Error: %v", err)
 	}
 }

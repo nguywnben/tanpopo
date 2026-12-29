@@ -93,7 +93,12 @@ func Dispatch(ctx context.Context, sinks []Sink, n Outbound, prefs *Preferences,
 			continue
 		}
 		channel := sink.Channel()
-		if prefs != nil && !prefs.ChannelEnabled(channel, n.Severity) {
+		// Defense-in-depth (SA Low, PR #110): CRITICAL bypasses the
+		// channel matrix at dispatch time too, so a stored matrix
+		// that disables CRITICAL (however it got there) can never
+		// suppress a CRITICAL delivery. Write-time validation in
+		// ValidatePreferences remains the primary floor.
+		if prefs != nil && n.Severity != SeverityCritical && !prefs.ChannelEnabled(channel, n.Severity) {
 			continue
 		}
 		if err := sink.Deliver(ctx, n); err != nil {

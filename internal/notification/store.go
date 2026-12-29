@@ -107,6 +107,8 @@ func validateEvent(ev Event) error {
 		return fmt.Errorf("%w: i18n_body_key <= 128 chars", ErrInvalidNotification)
 	case len(ev.DeepLinkPath) > 256:
 		return fmt.Errorf("%w: deep_link_path <= 256 chars", ErrInvalidNotification)
+	case !validDeepLinkPath(ev.DeepLinkPath):
+		return fmt.Errorf("%w: deep_link_path must be a relative path starting with /", ErrInvalidNotification)
 	case len(ev.PrincipalID) > 40:
 		return fmt.Errorf("%w: principal_id <= 40 chars", ErrInvalidNotification)
 	}
@@ -118,6 +120,24 @@ func validateEvent(ev Event) error {
 		return fmt.Errorf("%w: redacted_params_jcs must be valid JSON", ErrInvalidNotification)
 	}
 	return nil
+}
+
+// validDeepLinkPath is the server-side relative-path allowlist for
+// inbox deep links (SA Low, PR #110): the console renders the value
+// as an href, so schemes (javascript:, https:) and protocol-relative
+// or backslash-smuggled URLs must never be stored. Empty means no
+// link. Query/fragment suffixes on a leading-slash path are allowed.
+func validDeepLinkPath(p string) bool {
+	if p == "" {
+		return true
+	}
+	if !strings.HasPrefix(p, "/") || strings.HasPrefix(p, "//") {
+		return false
+	}
+	if strings.Contains(p, "://") || strings.ContainsAny(p, "\\ \t\r\n") {
+		return false
+	}
+	return true
 }
 
 func nullableStringValue(v string) any {

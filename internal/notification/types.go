@@ -137,8 +137,10 @@ type Preferences struct {
 }
 
 // ChannelEnabled reports matrix enablement for (channel, severity).
-// Absent entries default to enabled; the CRITICAL floor is enforced
-// separately by ValidatePreferences and the disposition engine.
+// Absent entries default to enabled. The CRITICAL floor is enforced
+// at preference-write time by ValidatePreferences and again at
+// dispatch time by Dispatch (CRITICAL bypasses the matrix), so a
+// stored matrix disabling CRITICAL can never suppress delivery.
 func (p Preferences) ChannelEnabled(channel Channel, severity Severity) bool {
 	if p.ChannelsMatrix == nil {
 		return true

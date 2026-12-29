@@ -179,3 +179,18 @@ func TestDispatchCriticalBypassAndHold(t *testing.T) {
 		t.Fatalf("disabled-channel dispatch = %+v, %v calls=%d; want skipped", result, err, email.calls)
 	}
 }
+
+// SA Low regression (PR #110): even a stored matrix that disables
+// CRITICAL (bypassing write-time validation) must not suppress a
+// CRITICAL dispatch — Dispatch bypasses the matrix for CRITICAL.
+func TestDispatchCriticalBypassesDisabledMatrix(t *testing.T) {
+	prefs := quietPrefs("22:00", "07:00", "UTC", DigestDaily)
+	prefs.ChannelsMatrix[ChannelEmail] = map[Severity]bool{SeverityCritical: false, SeverityWarning: false}
+	email := &fakeSink{channel: ChannelEmail}
+	at := time.Date(2026, 1, 15, 2, 0, 0, 0, time.UTC)
+	result, err := Dispatch(context.Background(), []Sink{email},
+		Outbound{Severity: SeverityCritical, Text: "quarantine"}, &prefs, at)
+	if err != nil || len(result.Delivered) != 1 || email.calls != 1 {
+		t.Fatalf("CRITICAL dispatch with disabled matrix = %+v, %v calls=%d; want delivered despite matrix", result, err, email.calls)
+	}
+}

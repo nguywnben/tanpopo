@@ -133,12 +133,12 @@ func (c *TelegramClient) SendMessage(ctx context.Context, chatID string, message
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(base, "/")+"/bot"+token+"/sendMessage", bytes.NewReader(raw))
 	if err != nil {
-		return fmt.Errorf("notification: telegram build request: %w", err)
+		return sanitizeTransportError("notification: telegram build request failed", err, token)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
-		return fmt.Errorf("notification: telegram transport failure: %w", err)
+		return sanitizeTransportError("notification: telegram transport failure", err, token)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
@@ -164,4 +164,20 @@ func (c *TelegramClient) SendMessage(ctx context.Context, chatID string, message
 		return fmt.Errorf("notification: telegram rejected message")
 	}
 	return nil
+}
+
+// sanitizeTransportError renders a transport/request failure without
+// ever formatting the bot token. The underlying *url.Error embeds
+// the full request URL (…/bot<token>/sendMessage), so wrapping it
+// with %w would leak the credential into any log that records the
+// error (SA full-slice finding, PR #110). The returned error is a
+// fresh errors.New value: no unwrap chain reaches the URL-bearing
+// error, and the token string is additionally redacted defensively
+// in case a transport formats it elsewhere.
+func sanitizeTransportError(prefix string, err error, token string) error {
+	msg := err.Error()
+	if token != "" {
+		msg = strings.ReplaceAll(msg, token, "[redacted]")
+	}
+	return errors.New(prefix + ": " + msg)
 }
