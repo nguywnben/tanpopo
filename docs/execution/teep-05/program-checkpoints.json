@@ -1328,6 +1328,36 @@
       "verdict_sha256": "82b95694f74520787fefc6c85ba6d8f2515b6dfb66a7773872d57505c9f89b47",
       "read_only_attestation": true,
       "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TPIMP0090-SYNC2-CR",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "verdict": "APPROVE",
+      "reviewed_sha": "2a865d17767e6b7d71fd99bc5d8c28265c19137c",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-128",
+      "multica_comment_id": "01a2c212-14c1-7af1-aadb-cd654dd7056e",
+      "verdict_sha256": "99a9d2c6d8008aa8ecdfc936a2312253615fb14aa0a7eac71d64dcd5aad5fcd7",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TPIMP0090-SYNC2-SA",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "verdict": "APPROVE",
+      "reviewed_sha": "2a865d17767e6b7d71fd99bc5d8c28265c19137c",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-128",
+      "multica_comment_id": "01a2c211-d715-793c-adc8-a0a14cb21803",
+      "verdict_sha256": "83dc985f5155fd6f6875842754be5f13f30a262760787a1ba4352705fdbbbad7",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
     }
   ],
   "program_findings": [
@@ -1746,6 +1776,14 @@
       "code_reviewer_review_id": "REV-PAND178-AMEND-CR",
       "security_auditor_review_id": "REV-PAND178-AMEND-SA",
       "reason": "Validator exclusive-attribution ancestry ordering (PAND-178): efb49380 orders exclusive-set computation by topo position of each unit's end (qualified_sha for accepted units, tree_tip otherwise), oldest end first, replacing the max-range-position key that tied TP-IMP-0084/TP-IMP-0085 at position 52 and let TP-IMP-0084 (smaller uid) claim all 15 TP-IMP-0085 slice commits via its sync-merged qualified head 7a36e980 (48 PATH-ATTRIBUTION + 2 SLICE-ISOLATION + 15 UNATTRIBUTED-COMMIT at develop d60ea9c5). Peer qualified end e1b4a61d is an ancestor of 7a36e980, so the peer claims first in --topo-order regardless of uid; ends missing from the topo list key at 0 (tie with tree_tip ends), fail-closed. No assertion loosened, no commit waived: peer commits remain path-checked under TP-IMP-0085 (fixtures test_p_dec106_11/test_n_dec106_14 RED before, GREEN after; full suites 96 OK; real-tree strict 79 findings -> 0). Dual-approved: Code Reviewer APPROVE 01a2c0a5-c431-71df-8daf-b65a38358f72 (REV-PAND178-AMEND-CR, verdict_sha256 72c2b4ec320cf6badaaf30e250da84b436af1e819eaa350343b86936a77c273d) and Security Auditor APPROVE 01a2c0a8-5c7b-78c1-a022-001a03ce2822 (REV-PAND178-AMEND-SA, verdict_sha256 82b95694f74520787fefc6c85ba6d8f2515b6dfb66a7773872d57505c9f89b47), both bound to efb49380306d300f2ab72de16f5b42ffa59ee983. This record commit touches program-checkpoints.json only. Precedent: TPIMP0063-MERGECONFLICT-SLICERANGE."
+    },
+    {
+      "amendment_id": "TPIMP0090-SYNC2-MERGE-COVERAGE",
+      "commit_sha": "2a865d17767e6b7d71fd99bc5d8c28265c19137c",
+      "covered_commits": [],
+      "code_reviewer_review_id": "REV-TPIMP0090-SYNC2-CR",
+      "security_auditor_review_id": "REV-TPIMP0090-SYNC2-SA",
+      "reason": "TP-IMP-0090 second post-acceptance sync-merge coverage (PAND-128, Tech Lead ruling 01a2c20e-22a1-7c24-bac6-d8d070105bac authorizing exact head 2a865d17 under the VALIDATOR-LOCK stop condition; TPIMP0080-SYNC-MERGE-COVERAGE precedent): sync-merge 2a865d17767e6b7d71fd99bc5d8c28265c19137c (parents f7af592436ee4359c5fcd0d8d1f454213445d51e slice record head with terminal CI fully green + 180f80986dd0c8cdfec3ee68260bfae7ae4ec950 develop tip after PAND-178 attribution fix PR #111, base 6d84983e0784140a0e700a0a1bb8f3abbe3db3d2); sole conflicted path docs/execution/teep-05/program-checkpoints.json resolved as the exact semantic union (validator_amendments 44+43->45, program_reviews 84+82->86, all entries verbatim), and both locked validator paths auto-merged purely additively vs the develop parent (+45/-0: the TP-IMP-0090 sanction tuples/fixtures only, PAND-178 attribution changes intact from the other parent), surfacing exactly 2 VALIDATOR-LOCK findings on the merge. This record covers the merge commit itself (commit_sha=2a865d17, covered_commits=[]): dual-approved by Code Reviewer APPROVE 01a2c212-14c1-7af1-aadb-cd654dd7056e (REV-TPIMP0090-SYNC2-CR, verdict_sha256 99a9d2c6d8008aa8ecdfc936a2312253615fb14aa0a7eac71d64dcd5aad5fcd7) and Security Auditor APPROVE 01a2c211-d715-793c-adc8-a0a14cb21803 (REV-TPIMP0090-SYNC2-SA, verdict_sha256 83dc985f5155fd6f6875842754be5f13f30a262760787a1ba4352705fdbbbad7), both bound to 2a865d17, with QA PASS 01a2c218-e2be-717b-b48e-ff7159080b47 on the same head. Zero TP-IMP-0090-owned paths changed by the sync. This record commit touches program-checkpoints.json only."
     }
   ]
 }
