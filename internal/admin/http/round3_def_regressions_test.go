@@ -468,8 +468,10 @@ func TestRound3PlaygroundKeyRouteRestrictionAndCap(t *testing.T) {
 	if err := h.st.RawDB().QueryRowContext(ctx, `SELECT allowed_planes, allowed_routes_json FROM virtual_keys WHERE id = ?`, firstSessionID).Scan(&allowedPlanes, &allowedRoutesJSON); err != nil {
 		t.Fatalf("query playground vkey %s: %v", firstSessionID, err)
 	}
-	if allowedPlanes != "PROVIDER" || !strings.Contains(allowedRoutesJSON, `"/v1/chat/completions"`) || strings.Contains(allowedRoutesJSON, `"*"`) {
-		t.Fatalf("expected playground key restricted to PROVIDER + [/v1/chat/completions], got planes=%q routes=%q", allowedPlanes, allowedRoutesJSON)
+	// TP-IMP-0092 (FEAT-124/PG-006): multi-dialect widening — planes
+	// PROVIDER,MCP (never A2A, never "*") with the dialect route set.
+	if allowedPlanes != "PROVIDER,MCP" || !strings.Contains(allowedRoutesJSON, `"/v1/chat/completions"`) || !strings.Contains(allowedRoutesJSON, `"/mcp"`) || strings.Contains(allowedRoutesJSON, `"*"`) {
+		t.Fatalf("expected playground key restricted to PROVIDER,MCP + dialect routes, got planes=%q routes=%q", allowedPlanes, allowedRoutesJSON)
 	}
 
 	over := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/playground/sessions", ownerCookie, boot.CSRFToken, "", map[string]any{
