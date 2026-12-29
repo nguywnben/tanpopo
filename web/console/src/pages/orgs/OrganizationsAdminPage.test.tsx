@@ -137,7 +137,12 @@ describe('Multi-Org progressive disclosure & OrganizationsAdminPage', () => {
 
     await waitFor(() => expect(trigger.textContent).toContain('Bravo Workspace'));
     expect(trigger.textContent).not.toContain('Alpha Workspace');
-    expect(window.location.search).toBe('');
+    // PG-005 (TP-IMP-0092): canonical scope params replace purged legacy aliases.
+    const scopeParams = new URLSearchParams(window.location.search);
+    expect(scopeParams.get('org')).toBe('org_bravo');
+    expect(scopeParams.get('project')).toBe('prj_b');
+    expect(scopeParams.has('org_id')).toBe(false);
+    expect(scopeParams.has('project_id')).toBe(false);
     expect(window.sessionStorage.getItem('tanpopo.playground.ephemeral_key')).toBeNull();
     expect(capturedHeaders).toContain('org_bravo');
 

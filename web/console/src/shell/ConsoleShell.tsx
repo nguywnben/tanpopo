@@ -421,8 +421,10 @@ export function ConsoleShell() {
     if (loading || !session) return;
     const scope: ShellScope = {org: activeOrgId, project: projectId, env: environmentId};
     storeShellScope(scope);
-    const desired = withScopeParams(search, scope);
-    if (desired !== search) {
+    // Read the live URL (org purge rewrites it behind the router).
+    const liveSearch = typeof window === 'undefined' ? search : window.location.search;
+    const desired = withScopeParams(liveSearch, scope);
+    if (desired !== liveSearch) {
       navigate(`${pathname}${desired}`, {replace: true});
     }
   }, [loading, session, activeOrgId, projectId, environmentId, pathname, search, navigate]);

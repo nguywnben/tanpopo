@@ -36,6 +36,12 @@ export function parseScopeSearch(search: string): PartialShellScope {
  */
 export function withScopeParams(search: string, scope: ShellScope): string {
   const params = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search);
+  // Legacy per-page scope aliases are superseded by the canonical
+  // org/project/env keys — never resurrect them (org purge strips
+  // them from the live URL; the router's cached search may lag).
+  params.delete('org_id');
+  params.delete('project_id');
+  params.delete('env_id');
   const apply = (name: string, value: string) => {
     if (value) params.set(name, value);
     else params.delete(name);
