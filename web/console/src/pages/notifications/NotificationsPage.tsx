@@ -89,7 +89,7 @@ function errorStatusOf(err: unknown): number | undefined {
 }
 
 export function NotificationsPage({projectId, roles}: {projectId: string; roles: Role[]}) {
-  const {t, formatDateTime} = useI18n();
+  const {t, tEnum, formatDateTime} = useI18n();
   const [items, setItems] = useState<InboxItem[]>([]);
   const [unread, setUnread] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -507,7 +507,7 @@ export function NotificationsPage({projectId, roles}: {projectId: string; roles:
           <SectionHeader title={t('notifications.channelsTitle')} />
           {channels.map(channel => (
             <p key={channel.channel}>
-              {channel.channel}:{' '}
+              {tEnum('notificationChannel', channel.channel)}:{' '}
               <StatusLabel
                 tone={channel.configured ? 'ok' : 'neutral'}
                 label={t(channel.configured ? 'notifications.configured' : 'notifications.notConfigured')}

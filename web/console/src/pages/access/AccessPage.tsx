@@ -74,7 +74,7 @@ export function AccessPage({
   roles: Role[];
 }) {
   const {navigate} = useRouter();
-  const {t, formatNumber, formatDateTime} = useI18n();
+  const {t, tEnum, formatNumber, formatDateTime} = useI18n();
   const activeTab = pathname.startsWith('/access/federation') ? 'federation' : pathname.startsWith('/access/members') || pathname.startsWith('/access/roles') ? 'members' : 'keys';
 
   const [keys, setKeys] = useState<VirtualKey[]>([]);
@@ -794,7 +794,7 @@ export function AccessPage({
                   </div>
                 ),
               },
-              {id: 'kind', header: t('common.kind'), width: '14%', render: row => <span className="mono">{row.kind}</span>},
+              {id: 'kind', header: t('common.kind'), width: '14%', render: row => <span className="mono">{tEnum('memberKind', row.kind)}</span>},
               {
                 id: 'roles',
                 header: t('access.col.assignedRoles'),
@@ -854,7 +854,7 @@ export function AccessPage({
           emptyTitle={t('access.tokensTitle')}
           columns={[
             {id: 'name', header: t('common.name'), primary: true, width: '26%', render: row => <span style={{fontWeight: 600}}>{row.name}</span>},
-            {id: 'kind', header: t('common.kind'), width: '10%', render: row => <span className="mono">{row.token_kind}</span>},
+            {id: 'kind', header: t('common.kind'), width: '10%', render: row => <span className="mono">{tEnum('tokenKind', row.token_kind)}</span>},
             {id: 'prefix', header: t('access.col.prefixLast4'), width: '18%', render: row => <span className="mono">{row.prefix}…{row.last_four}</span>},
             {id: 'state', header: t('common.state'), width: '16%', render: row => <StatusPill tone={stateTone(row.state)} label={formatOperationalState(row.state)} />},
             {

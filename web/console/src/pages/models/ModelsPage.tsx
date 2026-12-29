@@ -109,7 +109,7 @@ export function ModelsPage({
   environmentId: string;
   roles: Role[];
 }) {
-  const {t, formatNumber} = useI18n();
+  const {t, tEnum, formatNumber} = useI18n();
   const [tab, setTab] = useState<'deployments' | 'models' | 'pricing'>('deployments');
   const [models, setModels] = useState<LogicalModel[]>([]);
   const [deployments, setDeployments] = useState<Deployment[]>([]);
@@ -521,7 +521,7 @@ export function ModelsPage({
                   return <span className="mono">{connName ?? row.connection_id}</span>;
                 },
               },
-              {id: 'region', header: t('models.col.region'), width: '9%', render: row => <span>{row.data_region}</span>},
+              {id: 'region', header: t('models.col.region'), width: '9%', render: row => <span>{tEnum('dataRegion', row.data_region)}</span>},
               {
                 id: 'state',
                 header: t('models.col.health'),

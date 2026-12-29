@@ -61,7 +61,7 @@ export function FinOpsPage({
   roles: Role[];
 }) {
   const {navigate} = useRouter();
-  const {t, formatNumber, formatMicroUSD, formatDateTime} = useI18n();
+  const {t, tEnum, formatNumber, formatMicroUSD, formatDateTime} = useI18n();
   const activeTab = pathname.startsWith('/finops/chargeback') ? 'chargeback' : pathname.startsWith('/finops/leases') ? 'leases' : pathname.startsWith('/finops/rollups') ? 'rollups' : pathname.startsWith('/finops/seals') ? 'seals' : 'budgets';
   const [budgets, setBudgets] = useState<Budget[]>([]);
   const [rows, setRows] = useState<Chargeback[]>([]);
@@ -524,7 +524,7 @@ export function FinOpsPage({
                 width: '18%',
                 render: row => (
                   <div className="tp-stack-sm">
-                    <span style={{fontWeight: 600}}>{row.scope_tier}</span>
+                    <span style={{fontWeight: 600}}>{tEnum('scopeTier', row.scope_tier)}</span>
                     <span className="mono tp-muted">{row.scope_id}</span>
                     {row.scope_tier === 'ORGANIZATION' && projectId && !isOrgOwner ? (
                       <StatusPill tone="neutral" label={t('finops.inheritedReadOnly')} />

@@ -93,7 +93,7 @@ export function PricingPanel({
   models: LogicalModel[];
   canManage: boolean;
 }) {
-  const {t} = useI18n();
+  const {t, tEnum} = useI18n();
   const [rateCards, setRateCards] = useState<RateCardVersion[]>([]);
   const [packs, setPacks] = useState<ModelPack[]>([]);
   const [quarantines, setQuarantines] = useState<PriceQuarantine[]>([]);
@@ -379,8 +379,6 @@ export function PricingPanel({
     }
   }
 
-  const layerLabel = (layer: string) => t(`models.pricing.layer.${layer}`);
-  const postureLabel = (posture: string) => t(`models.pricing.posture.${posture}`);
   const quarantineStateLabel = (state: string) => t(`models.pricing.state.${state}`);
 
   const tierRateCell = (tier: RateCardTier) => {
@@ -446,10 +444,10 @@ export function PricingPanel({
               width: '18%',
               render: row => (
                 <div className="tp-stack-sm">
-                  <span>{layerLabel(row.precedence_layer)}</span>
+                  <span>{tEnum('precedenceLayer', row.precedence_layer)}</span>
                   <span className="tp-muted">{t('models.pricing.col.version', {version: row.version})}</span>
                   {row.zero_cost_posture && row.zero_cost_posture !== 'NONE' ? (
-                    <span className="tp-muted">{postureLabel(row.zero_cost_posture)}</span>
+                    <span className="tp-muted">{tEnum('zeroCostPosture', row.zero_cost_posture)}</span>
                   ) : null}
                 </div>
               ),
@@ -473,7 +471,7 @@ export function PricingPanel({
                 <div className="tp-stack-sm">
                   {row.tiers.slice(0, 3).map(tier => (
                     <div key={`${tier.dimension}-${tier.modality_tier}-${tier.context_bracket_min_tokens ?? 0}`} className="tp-stack-sm">
-                      <span className="mono tp-muted">{`${tier.dimension} · ${tier.modality_tier}`}</span>
+                      <span className="mono tp-muted">{`${tEnum('pricingDimension', tier.dimension)} · ${tEnum('modalityTier', tier.modality_tier)}`}</span>
                       {tierRateCell(tier)}
                     </div>
                   ))}
@@ -530,7 +528,7 @@ export function PricingPanel({
                 value={formLayer}
                 onChange={setFormLayer}
                 disabled={editingVersion !== null}
-                options={CREATE_LAYERS.map(layer => ({value: layer, label: layerLabel(layer)}))}
+                options={CREATE_LAYERS.map(layer => ({value: layer, label: tEnum('precedenceLayer', layer)}))}
               />
             </div>
             <div className="tp-grid-2">
@@ -538,7 +536,7 @@ export function PricingPanel({
                 label={t('models.pricing.field.posture')}
                 value={formPosture}
                 onChange={setFormPosture}
-                options={POSTURES.map(posture => ({value: posture, label: postureLabel(posture)}))}
+                options={POSTURES.map(posture => ({value: posture, label: tEnum('zeroCostPosture', posture)}))}
               />
               <TextField
                 label={t('models.pricing.field.memo')}
