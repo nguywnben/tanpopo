@@ -1769,6 +1769,62 @@ class TestActiveImplementation(unittest.TestCase):
         self.assertTrue(self._conflict_hits(findings, "TP-IMP-0055"),
                         [f.line() for f in findings])
 
+    def _sync_attribution_history(self, root, peer_bad_path=False):
+        """Sync-merge attribution mirror of TP-IMP-0084/0085 (PAND-178):
+        peer 0055 impls first; sync unit 0050 (smaller uid) forks from
+        the peer impl commit with starting_checkpoint_sha pinned to the
+        shared base (the TP-IMP-0084 shape: forked at the develop tip
+        of its day, qualified_sha minted at a later sync merge), then
+        sync-merges main BEFORE acceptance so the sync merge becomes
+        qualified_sha and 0050's range start..qualified contains every
+        0055 slice commit, with the peer impl commit as the topo-oldest
+        commit of BOTH ranges (exact order-key tie, guaranteed by
+        ancestry). Returns the peer impl sha."""
+        self._base_accepted_0049(root)
+        base_sha = head_sha(root)
+        git(root, "checkout", "-q", "-b", "slice-peer")
+        peer_paths = ["web/console/src/ui/tokens/b.ts"]
+        if peer_bad_path:
+            peer_paths.append("internal/storage/port/evil0055.go")
+        peer_impl = _slice_impl(root, "TP-IMP-0055",
+                                extra_impl={"TP-IMP-0055": peer_paths})
+        git(root, "checkout", "-q", "-b", "slice-sync", peer_impl)
+        row = _load_unit(root, "TP-IMP-0050")
+        row["starting_checkpoint_sha"] = base_sha
+        _save_unit(root, "TP-IMP-0050", row)
+        _slice_impl(root, "TP-IMP-0050",
+                    extra_impl={"TP-IMP-0050": ["internal/storage/port/sync0050.go"]})
+        git(root, "checkout", "-q", "slice-peer")
+        _slice_accept(root, "TP-IMP-0055", peer_impl, pr_counter=lambda: 57)
+        self._merge_into_main(root, "slice-peer")
+        git(root, "checkout", "-q", "slice-sync")
+        git(root, "merge", "-q", "--no-ff", "main",
+            "-m", "sync: merge develop into slice-sync (fixture)")
+        sync_qualified = head_sha(root)
+        _slice_accept(root, "TP-IMP-0050", sync_qualified, pr_counter=lambda: 58)
+        self._merge_into_main(root, "slice-sync")
+        return peer_impl
+
+    # ---- P-DEC106-11 (PAND-178 attribution ordering)
+    def test_p_dec106_11_sync_merge_peer_commits_attributed_to_peer(self):
+        self._sync_attribution_history(self.root)
+        _codes, findings = self._codes(strict=True)
+        self.assertEqual([], [f.line() for f in findings])
+
+    # ---- N-DEC106-14 (PAND-178 attribution ordering, negative)
+    def test_n_dec106_14_sync_merge_peer_bad_path_fails_under_peer(self):
+        peer_impl = self._sync_attribution_history(self.root, peer_bad_path=True)
+        _codes, findings = self._codes(strict=True)
+        hits = [f.line() for f in findings
+                if "internal/storage/port/evil0055.go" in f.line()
+                and "exclusive commit" in f.line()]
+        self.assertTrue(
+            any(f"TP-IMP-0055 exclusive commit {peer_impl[:8]}" in h for h in hits),
+            [f.line() for f in findings])
+        self.assertFalse(
+            any("TP-IMP-0050 exclusive" in h for h in hits),
+            [f.line() for f in findings])
+
     # ---- P-DEC106-05
     def test_p_dec106_05_legacy_acceptance_history_compatible(self):
         # Legacy-style accepted 0048/0049 (writer grants kept, slice
