@@ -1,5 +1,5 @@
 import type {components, operations} from './generated';
-import {api, apiError} from './client';
+import {api, apiError, getCsrfToken} from './client';
 
 type RouteRequest = components['schemas']['RouteUpsertRequest'];
 type Route = components['schemas']['RouteResource'];
@@ -423,6 +423,61 @@ export async function deleteBudget(budget: components['schemas']['BudgetResource
     params: {path: {budgetId: budget.id}, header: {'If-Match': versionTag(budget.version)}},
   });
   if (!result.response.ok) throw apiError(result.response, result.error);
+}
+
+/**
+ * TP-IMP-0092 (FEAT-124/PG-006): same-origin playground dispatch
+ * through the admin-listen bridge (`POST /admin/v1/playground/dispatch`,
+ * deliberately outside the frozen OpenAPI surface). The ephemeral
+ * pg-* key travels in `X-Playground-VKey`; the bridge binds it to a
+ * governed Data Plane handler and streams the raw response back, so
+ * SSE dialects keep live chunk delivery with zero CORS relaxation.
+ */
+export async function dispatchPlaygroundTurn(args: {
+  ephemeralKey: string;
+  targetPath: string;
+  method?: 'GET' | 'POST';
+  body?: unknown;
+  accept?: string;
+  signal?: AbortSignal;
+}): Promise<Response> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    'X-Playground-VKey': args.ephemeralKey,
+    'X-CSRF-Token': getCsrfToken() ?? '',
+  };
+  if (args.accept) headers.Accept = args.accept;
+  return fetch('/admin/v1/playground/dispatch', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers,
+    signal: args.signal,
+    body: JSON.stringify({target_path: args.targetPath, method: args.method ?? 'POST', body: args.body ?? {}}),
+  });
+}
+
+/** Awaited server-side revocation (End Session / scope change). */
+export async function revokePlaygroundSession(sessionId: string) {
+  const result = await api.POST('/admin/v1/playground/sessions/{sessionId}/revoke', {
+    params: {path: {sessionId}},
+  });
+  if (!result.response.ok) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+/** Fire-and-forget revocation for `pagehide` (keepalive fetch). */
+export function revokePlaygroundSessionKeepalive(sessionId: string): void {
+  try {
+    void fetch(`/admin/v1/playground/sessions/${encodeURIComponent(sessionId)}/revoke`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      keepalive: true,
+      headers: {'Content-Type': 'application/json', 'X-CSRF-Token': getCsrfToken() ?? ''},
+      body: '{}',
+    }).catch(() => undefined);
+  } catch {
+    // Page is unloading; nothing else can be done.
+  }
 }
 
 export async function getUsageChargebackSummary(groupBy: 'project' | 'env' | 'key' | 'model') {

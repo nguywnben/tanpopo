@@ -815,9 +815,9 @@ describe('Engineering Round 2 defect regressions (DEF-016..DEF-039)', () => {
         return jsonResponse({data: [{id: 'rt_1', slug: 'chat-default', strategy: 'PRIORITY_FAILOVER', max_failover_hops: 1, request_timeout_ms: 5000, targets: []}], has_more: false});
       }
       if (pathname === '/admin/v1/playground/sessions' && method === 'POST') {
-        return jsonResponse({session_id: 'pgs_1', ephemeral_virtual_key: 'tp_ephemeral_1', max_budget_micros: 100000, expires_at: '2026-11-24T08:00:00Z'}, 201);
+        return jsonResponse({session_id: 'pgs_1', ephemeral_virtual_key: 'tp_ephemeral_1', max_budget_micros: 100000, expires_at: '2999-01-01T00:00:00Z'}, 201);
       }
-      if (pathname === '/v1/chat/completions') {
+      if (pathname === '/admin/v1/playground/dispatch' || pathname === '/v1/chat/completions') {
         callCount += 1;
         if (callCount === 1) {
           return new Response('data: {"choices":[{"delta":{"content":"pong"}}]}\n\ndata: [DONE]\n\n', {
