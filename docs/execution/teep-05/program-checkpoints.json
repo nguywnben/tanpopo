@@ -1448,6 +1448,36 @@
       "verdict_sha256": "07b16834ceca6cd29252bbbf9f3c7db78e700468da4b883fa5edd691b4866bd3",
       "read_only_attestation": true,
       "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TPIMP0090-EXC-CR",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "verdict": "APPROVE",
+      "reviewed_sha": "746e8f5a7c7b2b25472bc944a72bdaade687512d",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-128",
+      "multica_comment_id": "01a2c2ee-86fb-7b34-a526-ed4a7bfd09ef",
+      "verdict_sha256": "73fb3a20088b72d20da675bfa91fe005205c2d1c7af8f2fc216c6af98363c8a8",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TPIMP0090-EXC-SA",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "verdict": "APPROVE",
+      "reviewed_sha": "746e8f5a7c7b2b25472bc944a72bdaade687512d",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-128",
+      "multica_comment_id": "01a2c2ee-5f9e-7559-a25b-589a10ad26bb",
+      "verdict_sha256": "246a4109f687dbd59e3364992c94e4ee4aa22d9c2731a98d8cb8f1d7d4945e53",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
     }
   ],
   "program_findings": [
@@ -1900,6 +1930,14 @@
       "code_reviewer_review_id": "REV-TPIMP0090-SYNC3-CR",
       "security_auditor_review_id": "REV-TPIMP0090-SYNC3-SA",
       "reason": "TP-IMP-0090 third post-acceptance sync-merge coverage (PAND-128, Tech Lead ruling 01a2c2b9-2522-7537-9586-c880c45397b2; TPIMP0080-SYNC-MERGE-COVERAGE precedent): sync-merge 51c9cde427a0461c18a594a95f3f9f4ac93b3954 (parents 79666968cd5507cc7a6674928e51fc3a05f7b0ed slice record head + 7b7b45ac60e347a356aaadcfe16ddd118f8479ca develop tip after TP-IMP-0088 PR #108, base 180f80986dd0c8cdfec3ee68260bfae7ae4ec950); conflicts resolved as: program-checkpoints.json exact semantic union (amendments 46+45->48, reviews 88+86->92, all verbatim), validator sanction blocks union (TP-IMP-0090 x5 + TP-IMP-0088 x5), contract test additive union with expectedRoutes 280 == 275+270-265 (conformance tests pass), and internal/webui/dist/** by parent-blob rule (268 paths present / 108 absent; single-side paths byte-equal changed parent including deletions; both-changed paths take p1 blobs; 0 novel blobs). This record covers the merge commit itself (commit_sha=51c9cde4, covered_commits=[]): dual-approved by Code Reviewer APPROVE 01a2c2d7-41a8-7bdd-b3a5-906b61c2e70a (REV-TPIMP0090-SYNC3-CR, verdict_sha256 f2b7c6817bae30f6096bb32828949631997a0db4d6e1f7f7bba9f804fb0c38d6) and Security Auditor APPROVE 01a2c2d3-3a99-785b-b349-ae07e185cf7f (REV-TPIMP0090-SYNC3-SA, verdict_sha256 07b16834ceca6cd29252bbbf9f3c7db78e700468da4b883fa5edd691b4866bd3), both bound to 51c9cde4, with QA PASS 01a2c2df-2d77-7baf-8717-c99897eb96b2 on the same head. Zero TP-IMP-0090-owned paths changed by the sync. This record commit touches program-checkpoints.json only and is the direct child of the merge so the recording range is checkpoints-only."
+    },
+    {
+      "amendment_id": "TPIMP0090-SYNC-UNION-EXCEPTION",
+      "commit_sha": "746e8f5a7c7b2b25472bc944a72bdaade687512d",
+      "covered_commits": [],
+      "code_reviewer_review_id": "REV-TPIMP0090-EXC-CR",
+      "security_auditor_review_id": "REV-TPIMP0090-EXC-SA",
+      "reason": "TP-IMP-0090 sync-union C-6 exception validator amendment (PAND-128, Tech Lead ruling 01a2c2b9-2522-7537-9586-c880c45397b2 option (a) for exact sync head 51c9cde427a0461c18a594a95f3f9f4ac93b3954, reorder endorsed 01a2c2ea-189b-7e2d-9aa8-5c490da4cb62; 0064/PAND-178 validator-only protocol): commit 746e8f5a7c7b2b25472bc944a72bdaade687512d touches only scripts/validation/validate_active_implementation.py and its test file (+298/-9, byte-identical validator blobs to the originally approved 53515094 cherry-pick; provenance-only SHA change so the SYNC3 record sits as direct child of the sync merge with a checkpoints-only recording range, per ZERO-CODE-DRIFT mechanics) and extends _ckpt_union_resolution_ok to the bounded excused classes {program-checkpoints.json, both validator files, internal/admin/http/openapi_contract_test.go} union internal/webui/dist/** with mechanical no-novel-content checks (non-excused paths byte-equal merge-tree; dist blob-or-absence per parent over union(p1,p2,merge); validator files exact 3-way line-multiset union vs base; contract test stripped 3-way union with exactly one expectedRoutes const per side and N_m == N_p1 + N_p2 - N_base; checkpoints exact-union checks unchanged). VALIDATOR-LOCK is explicitly not discharged by the exception. Dual-approved by Code Reviewer APPROVE 01a2c2ee-86fb-7b34-a526-ed4a7bfd09ef (REV-TPIMP0090-EXC-CR, verdict_sha256 73fb3a20088b72d20da675bfa91fe005205c2d1c7af8f2fc216c6af98363c8a8) and Security Auditor APPROVE 01a2c2ee-5f9e-7559-a25b-589a10ad26bb (REV-TPIMP0090-EXC-SA, verdict_sha256 246a4109f687dbd59e3364992c94e4ee4aa22d9c2731a98d8cb8f1d7d4945e53), both bound to 746e8f5a (the superseded 53515094 verdicts 01a2c2cd/01a2c2d2 are not cited). Fixtures: positive full-class sync3 merge green, VALIDATOR-LOCK-without-coverage, negatives for novel dist blob, dropped/novel validator lines, wrong contract const, novel contract line, non-allowlisted conflict, non-union checkpoints; full suites 108 OK. This record commit touches program-checkpoints.json only and is the direct child of 746e8f5a."
     }
   ]
 }
