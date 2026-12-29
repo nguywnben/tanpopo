@@ -122,8 +122,13 @@ func (s *Server) handleCreatePlaygroundSession(w http.ResponseWriter, r *http.Re
 	created, err := s.vkeys.Create(r.Context(), vkey.CreateParams{
 		OrgID: orgID, ProjectID: projectID, EnvID: envID, OwnerPrincipalID: &ownerID,
 		Name: "Playground session", MaxConcurrentStreams: 4, IsEphemeralPlayground: true,
-		AllowedPlanes: "PROVIDER",
-		AllowedRoutes: []string{"/v1/chat/completions"},
+		// TP-IMP-0092 (FEAT-124/PG-006): multi-dialect Studio dispatch.
+		// Planes stay scoped (PROVIDER+MCP, never A2A); routes enumerate
+		// the dialect surfaces. /v1/messages and /v1beta/models/* delegate
+		// to the native passthrough, whose allowlist matcher keys on
+		// /native/{dialect}/* — hence the single native wildcard entry.
+		AllowedPlanes: "PROVIDER,MCP",
+		AllowedRoutes: []string{"/v1/chat/completions", "/v1/responses", "/v1/embeddings", "/v1/rerank", "/native/*", "/mcp"},
 		ExpiresAtMs:   &expiresAtMs, ActorID: ownerID,
 	})
 	snapshotSyncPending := false
