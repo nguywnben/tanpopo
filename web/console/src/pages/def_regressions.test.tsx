@@ -556,6 +556,8 @@ describe('Engineering Round 1 defect regressions (DEF-001..DEF-015)', () => {
     expect(screen.queryByRole('option', {name: 'Org Owner'})).toBeNull();
     expect(screen.queryByRole('option', {name: 'Operator'})).toBeNull();
     expect(await screen.findByRole('option', {name: 'Developer'})).toBeInTheDocument();
+    // PG-001 (TP-IMP-0092): roles initialise empty — selection is explicit.
+    fireEvent.click(await screen.findByRole('option', {name: 'Developer'}));
     fireEvent.submit(document.getElementById('tp-add-member-form')!);
     await waitFor(() => expect(createdMemberBody).not.toBeNull());
     expect(createdMemberBody).toMatchObject({
@@ -672,6 +674,10 @@ describe('Engineering Round 2 defect regressions (DEF-016..DEF-039)', () => {
     rememberCsrfToken('csrf-r2');
     fireEvent.click(screen.getAllByRole('button', {name: /Add member/i})[0]!);
     fireEvent.change(await screen.findByLabelText(/Member email/i), {target: {value: 'bob@tanpopo.test'}});
+    // PG-001 (TP-IMP-0092): roles initialise empty — selection is explicit.
+    const addMemberForm2 = document.getElementById('tp-add-member-form')!;
+    fireEvent.click(addMemberForm2.querySelector('[role="combobox"], button')!);
+    fireEvent.click(await screen.findByRole('option', {name: 'Developer'}));
     fireEvent.submit(document.getElementById('tp-add-member-form')!);
     expect((await screen.findAllByText((_c, node) => Boolean(node?.textContent?.includes('enr_one_time_secret_token_xyz')))).length).toBeGreaterThanOrEqual(1);
     fireEvent.click(screen.getByRole('button', {name: /Done/i}));
