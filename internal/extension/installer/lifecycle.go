@@ -52,7 +52,12 @@ var (
 	ErrInvalidStateTransition = errors.New("installer: invalid SM-01 state transition")
 	ErrPermissionDenied       = errors.New("installer: principal lacks required OPERATOR / ORG_OWNER / SECURITY_REVIEWER role")
 	ErrRevokedExtension       = errors.New("installer: extension matched CRITICAL revocation feed")
-	ErrNoRollbackTarget       = errors.New("installer: no previous_pinned_version_id retained for rollback")
+	// ErrExtensionAdvisoryHigh is the canonical graduated-advisory
+	// staging block (TP-IMP-0089/FEAT-109, AC-109-03): a HIGH advisory
+	// blocks NEW staging/upgrade of the matched version (HTTP 403)
+	// without quarantining or otherwise interrupting live traffic.
+	ErrExtensionAdvisoryHigh = errors.New("installer: extension matched HIGH advisory; new staging blocked")
+	ErrNoRollbackTarget      = errors.New("installer: no previous_pinned_version_id retained for rollback")
 	// ErrLockfileIntegrity indicates tanpopo.lock verification failed or lockfile is malformed/symlinked.
 	ErrLockfileIntegrity = errors.New("installer: tanpopo.lock verification failed")
 	// ErrLockfileSyncFailed indicates SQLite committed the state transition but post-commit tanpopo.lock sync failed.
@@ -620,6 +625,18 @@ func (s *LifecycleService) StageFreshInstall(ctx context.Context, req StageInsta
 		})
 		return nil, err
 	}
+	// TP-IMP-0089/AC-110-02: remote direct sources must ship pre-built
+	// artifacts; raw build inputs without .wasm fail closed (422) before
+	// any manifest or provenance work. Zero compiler subprocesses run.
+	if isRemoteDirectSourceKind(req.Source.Kind) {
+		if gerr := ValidatePrebuiltArtifactEntries(entriesOf(extracted.FileSHA256)); gerr != nil {
+			s.emitAudit(ctx, req.TargetOrgID, req.ActorID, req.RequestID, "extension.prebuilt_artifact_rejected", "extension_package", canonSourceURI, map[string]any{
+				"reason": gerr.Error(),
+			})
+			_ = SafeRemovePackageDir(s.pluginsDir, extracted.StagingDir)
+			return nil, gerr
+		}
+	}
 	cleanupOnErr := true
 	defer func() {
 		if cleanupOnErr {
@@ -655,6 +672,15 @@ func (s *LifecycleService) StageFreshInstall(ctx context.Context, req StageInsta
 
 	if err := s.checkRevocations(ctx, vm.Manifest.Metadata.ID, vm.Manifest.Metadata.Version, extracted.BundleSHA256, extracted.TreeMerkleSHA256); err != nil {
 		s.emitAudit(ctx, req.TargetOrgID, req.ActorID, req.RequestID, "extension.revocation_blocked", "extension_package", vm.Manifest.Metadata.ID, map[string]any{
+			"version": vm.Manifest.Metadata.Version,
+			"sha256":  extracted.BundleSHA256,
+		})
+		return nil, err
+	}
+	// TP-IMP-0089/AC-109-03: HIGH advisory blocks new staging only;
+	// live installations are never quarantined by a HIGH advisory.
+	if err := s.checkHighAdvisory(ctx, vm.Manifest.Metadata.ID, vm.Manifest.Metadata.Version, extracted.BundleSHA256, extracted.TreeMerkleSHA256); err != nil {
+		s.emitAudit(ctx, req.TargetOrgID, req.ActorID, req.RequestID, "extension.advisory_high_blocked", "extension_package", vm.Manifest.Metadata.ID, map[string]any{
 			"version": vm.Manifest.Metadata.Version,
 			"sha256":  extracted.BundleSHA256,
 		})
@@ -1097,6 +1123,14 @@ func (s *LifecycleService) StageUpgrade(ctx context.Context, req StageUpgradeReq
 	if err != nil {
 		return nil, err
 	}
+	// TP-IMP-0089/AC-110-02: prebuilt-artifact guard for remote direct
+	// upgrade sources (see StageFreshInstall).
+	if isRemoteDirectSourceKind(req.Source.Kind) {
+		if gerr := ValidatePrebuiltArtifactEntries(entriesOf(extracted.FileSHA256)); gerr != nil {
+			_ = SafeRemovePackageDir(s.pluginsDir, extracted.StagingDir)
+			return nil, gerr
+		}
+	}
 	cleanupOnErr := true
 	defer func() {
 		if cleanupOnErr {
@@ -1113,6 +1147,10 @@ func (s *LifecycleService) StageUpgrade(ctx context.Context, req StageUpgradeReq
 		return nil, err
 	}
 	if err := s.checkRevocations(ctx, vm.Manifest.Metadata.ID, vm.Manifest.Metadata.Version, extracted.BundleSHA256, extracted.TreeMerkleSHA256); err != nil {
+		return nil, err
+	}
+	// TP-IMP-0089/AC-109-03: HIGH advisory blocks new upgrade staging.
+	if err := s.checkHighAdvisory(ctx, vm.Manifest.Metadata.ID, vm.Manifest.Metadata.Version, extracted.BundleSHA256, extracted.TreeMerkleSHA256); err != nil {
 		return nil, err
 	}
 	// TP-IMP-0088/FEAT-105+107: nutrition-label parity + companion deps.
@@ -2726,6 +2764,30 @@ func (s *LifecycleService) checkOrgTrustInDB(ctx context.Context, orgID, originT
 		return err
 	}
 	return CheckOrgMinTrustPolicy(minTrust, originTrustTier, enterpriseSigned)
+}
+
+// checkHighAdvisory enforces the graduated HIGH-advisory policy
+// (TP-IMP-0089/AC-109-03): staging/upgrade of a HIGH-matched version
+// fails with ErrExtensionAdvisoryHigh. It is deliberately consulted
+// only on staging paths, never on live-traffic paths, so a HIGH
+// advisory cannot interrupt running installations.
+func (s *LifecycleService) checkHighAdvisory(ctx context.Context, pkgSlug, semver, bundleSHA256, treeMerkleSHA256 string) error {
+	var severity, reason string
+	err := s.db.QueryRowContext(ctx, s.rebind(`
+		SELECT severity, reason
+		FROM extension_revocations
+		WHERE package_slug = ? AND (version_or_sha256 = ? OR version_or_sha256 = ? OR version_or_sha256 = ?)
+		  AND severity = 'HIGH'
+		ORDER BY version_serial DESC LIMIT 1`),
+		pkgSlug, semver, bundleSHA256, treeMerkleSHA256,
+	).Scan(&severity, &reason)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return fmt.Errorf("%w: severity=%s reason=%s", ErrExtensionAdvisoryHigh, severity, reason)
 }
 
 func (s *LifecycleService) checkRevocations(ctx context.Context, pkgSlug, semver, bundleSHA256, treeMerkleSHA256 string) error {

@@ -52,9 +52,84 @@ var (
 	ErrTooManyArchiveEntries = errors.New("installer: archive exceeds maximum 256 entries")
 	// ErrArchiveBomb indicates decompression exceeded 64 MiB or 50:1 compression ratio ceiling (CT-04).
 	ErrArchiveBomb = errors.New("installer: archive bomb detected (size or ratio limit exceeded)")
+	// ErrPrebuiltArtifactRequired is the canonical
+	// prebuilt_or_declarative_artifact_required (422) condition
+	// (TP-IMP-0089/FEAT-110, AC-110-02): a remote direct source carries
+	// raw .ts/.rs/.go/Makefile/package.json build inputs without any
+	// pre-built .wasm guest artifact. Zero compiler subprocesses are
+	// ever spawned on gateway nodes.
+	ErrPrebuiltArtifactRequired = errors.New("installer: prebuilt_or_declarative_artifact_required (422)")
 	// ErrPathNotConfined indicates an extraction or deletion path escaped plugins_dir (CT-04).
 	ErrPathNotConfined = errors.New("installer: path is not confined inside plugins directory")
 )
+
+// rawSourceSuffixes are build-input markers that must never be compiled
+// server-side (TP-IMP-0089/AC-110-02). A package carrying any of them is
+// accepted only when it also ships a pre-built .wasm guest artifact.
+var rawSourceSuffixes = []string{".ts", ".rs", ".go"}
+
+var rawSourceBasenames = map[string]bool{
+	"Makefile":     true,
+	"package.json": true,
+}
+
+// ValidatePrebuiltArtifactEntries fails closed when entries contain raw
+// source/build inputs (.ts/.rs/.go/Makefile/package.json) without any
+// pre-built .wasm artifact (AC-110-02). Entry names are cleaned
+// forward-slash relative paths from archive extraction.
+func ValidatePrebuiltArtifactEntries(entries []string) error {
+	hasRaw := false
+	for _, name := range entries {
+		clean := path.Clean("/" + strings.TrimPrefix(name, "/"))
+		if strings.HasSuffix(clean, ".wasm") {
+			return nil
+		}
+		base := path.Base(clean)
+		lower := strings.ToLower(base)
+		if rawSourceBasenames[base] || (base == "makefile" && rawSourceBasenames["Makefile"]) {
+			hasRaw = true
+			continue
+		}
+		for _, suf := range rawSourceSuffixes {
+			if strings.HasSuffix(lower, suf) {
+				hasRaw = true
+				break
+			}
+		}
+	}
+	// Second pass: a .wasm entry anywhere (even after raw files) passes.
+	for _, name := range entries {
+		if strings.HasSuffix(strings.ToLower(path.Clean("/"+strings.TrimPrefix(name, "/"))), ".wasm") {
+			return nil
+		}
+	}
+	if hasRaw {
+		return fmt.Errorf("%w: raw source/build inputs present without pre-built .wasm artifact", ErrPrebuiltArtifactRequired)
+	}
+	return nil
+}
+
+// entriesOf returns extraction entry names as a slice for guard checks.
+func entriesOf(fileSHA map[string]string) []string {
+	names := make([]string, 0, len(fileSHA))
+	for name := range fileSHA {
+		names = append(names, name)
+	}
+	return names
+}
+
+// isRemoteDirectSourceKind reports whether staging must apply the
+// prebuilt-artifact guard (git/url/oci direct sources, TP-IMP-0089).
+// Local marketplace archives are operator-trusted local files and keep
+// the pre-existing extraction/provenance enforcement only.
+func isRemoteDirectSourceKind(kind string) bool {
+	switch kind {
+	case SourceKindGit, SourceKindURL, SourceKindOCI:
+		return true
+	default:
+		return false
+	}
+}
 
 // ExtractedArchive describes a verified .tpkg archive unpacked into a confined staging folder.
 type ExtractedArchive struct {

@@ -26,9 +26,65 @@ const (
 
 var (
 	git40HexRe    = regexp.MustCompile(`^[0-9a-fA-F]{40}$`)
+	git64HexRe    = regexp.MustCompile(`^[0-9a-fA-F]{64}$`)
 	sha256AnyRe   = regexp.MustCompile(`^[0-9a-fA-F]{64}$`)
 	ociDigestPart = regexp.MustCompile(`@sha256:([0-9a-f]{64})$`)
 )
+
+// IsGitPinnedRef reports whether ref is an immutable 40-hex commit SHA
+// or 64-hex signed-tag object SHA (TP-IMP-0089/AC-110-01). Branch and
+// tag names (main, latest, v1.2.3) are mutable and never pinned.
+func IsGitPinnedRef(ref string) bool {
+	ref = strings.TrimSpace(ref)
+	return git40HexRe.MatchString(ref) || git64HexRe.MatchString(ref)
+}
+
+// GitSourceURI is a parsed git+https stage URI
+// (TP-IMP-0089/FEAT-110): git+https://<host>/<repo>.git//<subpath>?ref=<pin>.
+type GitSourceURI struct {
+	RepoURL string // https URL without the git+ scheme or ?ref= query
+	Subpath string // cleaned in-repo subpath ("" = repository root)
+	Ref     string // lowercase immutable 40/64-hex pin
+}
+
+// ParseGitSourceURI parses and validates a git+https stage URI. Branch
+// refs, embedded credentials, non-HTTPS schemes, missing refs, and
+// traversal subpaths fail closed with ErrUnpinnedGitReference.
+func ParseGitSourceURI(raw string) (GitSourceURI, error) {
+	uri := strings.TrimSpace(raw)
+	rest, ok := strings.CutPrefix(uri, "git+")
+	if !ok || rest == "" {
+		return GitSourceURI{}, fmt.Errorf("%w: git source %q must use git+https:// scheme", ErrUnpinnedGitReference, uri)
+	}
+	u, err := url.Parse(rest)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Fragment != "" {
+		return GitSourceURI{}, fmt.Errorf("%w: git source %q must be an https URL without embedded credentials", ErrUnpinnedGitReference, uri)
+	}
+	ref := strings.TrimSpace(u.Query().Get("ref"))
+	if !IsGitPinnedRef(ref) {
+		return GitSourceURI{}, fmt.Errorf("%w: git ref %q must be an immutable 40-hex commit or 64-hex signed-tag SHA (mutable branches/tags like main/latest forbidden)", ErrUnpinnedGitReference, ref)
+	}
+	// Split repo path from //subpath: the first "//" inside the path
+	// separates the repository from the in-repo subpath (go-getter style).
+	repoPath := u.Path
+	subpath := ""
+	if idx := strings.Index(repoPath, "//"); idx >= 0 {
+		subpath = repoPath[idx+2:]
+		repoPath = repoPath[:idx]
+	}
+	if subpath != "" {
+		clean := strings.Trim(subpath, "/")
+		if clean == "" || clean == "." || clean == ".." || strings.HasPrefix(clean, "../") || strings.Contains(clean, "/../") || strings.ContainsRune(clean, '\\') {
+			return GitSourceURI{}, fmt.Errorf("%w: git subpath %q escapes the repository", ErrUnpinnedGitReference, subpath)
+		}
+		subpath = clean
+	}
+	if repoPath == "" || repoPath == "/" {
+		return GitSourceURI{}, fmt.Errorf("%w: git source %q requires a repository path", ErrUnpinnedGitReference, uri)
+	}
+	repoURL := "https://" + u.Host + repoPath
+	return GitSourceURI{RepoURL: repoURL, Subpath: subpath, Ref: strings.ToLower(ref)}, nil
+}
 
 // Canonical provenance and source-pinning error sentinels.
 var (
@@ -88,8 +144,8 @@ func ValidateSourceRef(src SourceSpec) (string, error) {
 				}
 			}
 		}
-		if !git40HexRe.MatchString(ref) {
-			return "", fmt.Errorf("%w: git ref %q must be an immutable 40-hex commit SHA (mutable branches/tags like main/latest forbidden)", ErrUnpinnedGitReference, ref)
+		if !IsGitPinnedRef(ref) {
+			return "", fmt.Errorf("%w: git ref %q must be an immutable 40-hex commit or 64-hex signed-tag SHA (mutable branches/tags like main/latest forbidden)", ErrUnpinnedGitReference, ref)
 		}
 		if exp := strings.TrimSpace(src.ExpectedSHA256); exp != "" && !sha256AnyRe.MatchString(exp) {
 			return "", fmt.Errorf("%w: invalid expectedSha256 %q", ErrDigestMismatch, exp)
