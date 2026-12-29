@@ -2112,22 +2112,36 @@ def _accountability_and_attribution(ctx: Ctx) -> None:
         [ln.strip() for ln in out_topo.splitlines() if ln.strip()])} \
         if rc_topo == 0 else {}
 
+    def _end_sha(u):
+        end = u.get("qualified_sha") if u.get("lifecycle_state") == \
+            "TECHNICALLY_ACCEPTED_DELEGATED" else ctx.tree_tip
+        return end if _sha40(end) else ctx.tree_tip
+
     def _range_commits(u):
         start = u.get("starting_checkpoint_sha")
         if not _sha40(start):
             return []
-        end = u.get("qualified_sha") if u.get("lifecycle_state") == \
-            "TECHNICALLY_ACCEPTED_DELEGATED" else ctx.tree_tip
-        if not _sha40(end):
-            end = ctx.tree_tip
-        rc2, out2, _ = run_git(root, ["rev-list", "--no-merges", f"{start}..{end}"])
+        rc2, out2, _ = run_git(root, ["rev-list", "--no-merges", f"{start}..{_end_sha(u)}"])
         return [ln.strip() for ln in out2.splitlines() if ln.strip()] if rc2 == 0 else []
 
     ranges = {uid: _range_commits(u) for uid, u in advanced.items()}
 
     def _order_key(item):
-        _uid, commits = item
-        return max((topo_pos.get(c, 10 ** 9) for c in commits), default=10 ** 9)
+        # Ancestry order (PAND-178): process the unit whose end is
+        # topo-oldest first (largest rev-list --topo-order position;
+        # children always precede parents there, so an ancestor end
+        # always carries a larger position). Peer commits enter a
+        # sync-merged unit's range only when the peer's qualified end
+        # is an ancestor of the sync unit's end, so the peer claims
+        # its commits first regardless of uid. The previous key (max
+        # position over range commits, ascending) tied exactly when
+        # the sync range's oldest commit was the peer's oldest commit,
+        # and the stable uid order then let the sync unit (smaller
+        # uid, e.g. TP-IMP-0084 over TP-IMP-0085) claim the peer's
+        # commits. Ends missing from the topo list sort last
+        # (position 0), keeping foreign ranges fail-closed.
+        _uid, u = item
+        return -topo_pos.get(_end_sha(u), 0)
 
     # Peer acceptance commits A_v and recording commits R are
     # subtracted as singletons (accounted via clauses 2/3), so a
@@ -2141,7 +2155,7 @@ def _accountability_and_attribution(ctx: Ctx) -> None:
             for cov in amend.get("covered_commits") or []:
                 if _sha40(cov):
                     processed_exclusive.add(cov)
-    for uid, u in sorted(advanced.items(), key=lambda kv: _order_key((kv[0], ranges.get(kv[0], [])))):
+    for uid, u in sorted(advanced.items(), key=_order_key):
         commits = [c for c in ranges.get(uid, [])
                    if c not in processed_exclusive and c not in r_commits]
         excl = set(commits)
@@ -2168,10 +2182,7 @@ def _accountability_and_attribution(ctx: Ctx) -> None:
             if not bad:
                 accounted.add(c)
         # merge conflict paths inside this unit's range count as its files
-        end = u.get("qualified_sha") if u.get("lifecycle_state") == \
-            "TECHNICALLY_ACCEPTED_DELEGATED" else ctx.tree_tip
-        if not _sha40(end):
-            end = ctx.tree_tip
+        end = _end_sha(u)
         # TP-IMP-0063 amendment (Tech Lead ruling, PAND-101): scope
         # merge-conflict attribution to the slice range (start, end],
         # matching the _range_commits model. A conflict merge at or
