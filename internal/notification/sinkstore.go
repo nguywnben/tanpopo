@@ -35,11 +35,14 @@ type SinkCursor struct {
 }
 
 // sinkPipelineName maps a sink id onto a rollup_watermarks row
-// without a schema change (D-0091): last_settled_at_ms carries the
-// last bucket cursor, last_settlement_id the last audit seq.
+// without a schema change (D-0091-D): the full sink id is hashed
+// and 20 hex chars are kept (31 total, <= the 32-char column), so
+// sinks sharing an id prefix never share a cursor row.
+// last_settled_at_ms carries the last bucket cursor,
+// last_settlement_id the last audit seq.
 func sinkPipelineName(sinkID string) string {
 	sum := sha256.Sum256([]byte(sinkID))
-	return "NOTIF_SINK_" + hex.EncodeToString(sum[:8])
+	return "NOTIF_SINK_" + hex.EncodeToString(sum[:10])
 }
 
 // LoadSinkCursor reads one sink watermark in org scope.

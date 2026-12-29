@@ -871,6 +871,12 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		{Method: http.MethodGet, Path: "/admin/v1/notifications/preferences", Action: rbac.ActionSessionSelf, Handler: s.handleGetNotificationPreferences},
 		{Method: http.MethodPut, Path: "/admin/v1/notifications/preferences", Action: rbac.ActionSessionSelf, Handler: s.handlePutNotificationPreferences},
 		{Method: http.MethodGet, Path: "/admin/v1/notification-channels", Action: rbac.ActionSessionSelf, Handler: s.handleListNotificationChannels},
+		// TP-IMP-0091: ChatOps HITL callbacks (Public per target
+		// security: []) + self-service IDE keys (FEAT-115/118;
+		// wiring sanction granted on PAND-129 ruling
+		// 01a2c432-365b-77b7-8a3c-f2ea7bffddba).
+		{Method: http.MethodPost, Path: "/admin/v1/callbacks/notifications/{orgSlug}/{provider}", Public: true, Handler: s.handleInteractiveChatOpsCallback},
+		{Method: http.MethodPost, Path: "/admin/v1/users/me/ide-keys", Action: rbac.ActionSessionSelf, Handler: s.handleIssueSelfServiceIdeVirtualKey},
 		{Method: http.MethodGet, Path: "/admin/v1/webhooks/{subscriptionId}/deliveries", Action: rbac.ActionWebhookRead, Handler: s.handleListWebhookDeliveries},
 		{Method: http.MethodPost, Path: "/admin/v1/webhooks/{subscriptionId}/deliveries/{deliveryId}/replay", Action: rbac.ActionWebhookWrite, Handler: s.handleReplayWebhookDelivery},
 		{Method: http.MethodPost, Path: "/admin/v1/webhooks/{subscriptionId}/test-ping", Action: rbac.ActionWebhookWrite, Handler: s.handleTestWebhookPing},

@@ -54,6 +54,9 @@ var (
 	ErrHITLSelfApproval = errors.New("notification: requester cannot decide their own approval")
 	// ErrHITLStale covers decided/expired/cancelled approvals.
 	ErrHITLStale = errors.New("notification: approval is no longer pending")
+	// ErrHITLForbidden rejects linked principals without an
+	// approval-decider role binding in the approval's scope.
+	ErrHITLForbidden = errors.New("notification: principal lacks approval-decider role in scope")
 )
 
 // CallbackHTTPStatus maps callback/HITL errors to HTTP statuses for
@@ -77,6 +80,7 @@ func CallbackHTTPStatus(err error) int {
 		errors.Is(err, ErrCallbackStaleTimestamp),
 		errors.Is(err, ErrCallbackUnlinked),
 		errors.Is(err, ErrHITLBindingMismatch),
+		errors.Is(err, ErrHITLForbidden),
 		errors.Is(err, ErrHITLSelfApproval):
 		return http.StatusForbidden
 	default:
@@ -115,6 +119,7 @@ type HITLBinding struct {
 	Version             int64
 	ExpiresAtMs         int64
 	State               string
+	ProjectID           string
 }
 
 // HITLDecision is the narrow decide port the admin adapter maps to

@@ -557,7 +557,11 @@ func TestOpenAPIRouteAndPayloadConformancePart2(t *testing.T) {
 	// validate, review requests, catalog yank (FEAT-105/106/107;
 	// wiring sanction granted on PAND-126 ruling
 	// 01a2bf5b-46a2-722c-b696-10821654129d).
-	const expectedRoutes = 280
+	// TP-IMP-0091 adds 2 operations (280 -> 282): ChatOps HITL
+	// callback + self-service IDE keys (FEAT-115/118; wiring
+	// sanction granted on PAND-129 ruling
+	// 01a2c432-365b-77b7-8a3c-f2ea7bffddba).
+	const expectedRoutes = 282
 	if got := len(h.srv.Routes()); got != expectedRoutes {
 		t.Fatalf("expected %d registered Control Plane routes, got %d", expectedRoutes, got)
 	}

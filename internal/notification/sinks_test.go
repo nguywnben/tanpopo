@@ -214,6 +214,22 @@ func TestRollupBackfillDeterministicBatches(t *testing.T) {
 	}
 }
 
+func TestSinkPipelineNamesDistinctForSharedPrefix(t *testing.T) {
+	// D-0091-D: two sinks sharing an 8-char id prefix must not
+	// share a cursor row (plain <sink8> truncation not approved).
+	a := sinkPipelineName("splunk-hec-prod-eu")
+	b := sinkPipelineName("splunk-hec-prod-us")
+	if a == b {
+		t.Fatalf("pipeline names collide for shared-prefix sinks: %q", a)
+	}
+	if len(a) > 32 || len(b) > 32 {
+		t.Fatalf("pipeline name exceeds 32 chars: %q %q", a, b)
+	}
+	if a != sinkPipelineName("splunk-hec-prod-eu") {
+		t.Fatalf("pipeline name must be deterministic")
+	}
+}
+
 func TestSinkStoreCursorRoundtrip(t *testing.T) {
 	db, err := sql.Open("sqlite", ":memory:")
 	if err != nil {
