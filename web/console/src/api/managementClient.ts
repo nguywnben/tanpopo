@@ -418,6 +418,13 @@ export async function updateBudget(budget: components['schemas']['BudgetResource
   return result.data;
 }
 
+export async function deleteBudget(budget: components['schemas']['BudgetResource']) {
+  const result = await api.DELETE('/admin/v1/budgets/{budgetId}', {
+    params: {path: {budgetId: budget.id}, header: {'If-Match': versionTag(budget.version)}},
+  });
+  if (!result.response.ok) throw apiError(result.response, result.error);
+}
+
 export async function getUsageChargebackSummary(groupBy: 'project' | 'env' | 'key' | 'model') {
   const result = await api.GET('/admin/v1/usage/summary', {params: {query: {group_by: groupBy}}});
   if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
