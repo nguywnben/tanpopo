@@ -1575,6 +1575,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/extensions/{installationId}/disable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Calm non-incident disable (DEF-044); 409 extension_in_use_by_active_resources when active connections or enabled org policies reference the installation (TP-IMP-0088/FEAT-107) */
+        post: operations["disableExtension"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/extensions/{installationId}/canary/promote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Promote CANARY_ACTIVE to ENABLED_ACTIVE at 100% (TP-IMP-0088/FEAT-107); 409 delta_p_consent_required without recorded Delta-P consent */
+        post: operations["promoteExtensionCanary"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/marketplace/publisher/validate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run the 7-stage publisher validation pipeline (OIDC provenance, manifest/UI/DEC-004 lint, SPDX, reproducible Merkle, conformance cassettes, fuzz/SBOM/CVE, promotion) (TP-IMP-0088/FEAT-106). Stage 1 verifies issuer host shape and subject/DNS scope binding structurally; Fulcio/Rekor signature verification remains with publisher CI evidence. Host-side manifest/UI validation is mandatory (absent evidence fails closed). */
+        post: operations["validatePublisherSubmission"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/marketplace/review-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Request org-owner review of a catalog package; creates a deduplicated FEAT-112 inbox item for ORG_OWNERs (TP-IMP-0088/FEAT-105) */
+        post: operations["requestMarketplaceReview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/marketplace/catalog/{packageId}/versions/{version}/yank": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Yank one catalog version (removed from discovery; exact tanpopo.lock digest pins remain resolvable) (TP-IMP-0088/FEAT-106) */
+        post: operations["yankMarketplaceVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/extensions/{installationId}": {
         parameters: {
             query?: never;
@@ -4497,6 +4582,106 @@ export interface components {
             expected_sha256: string;
             summary?: string;
             capabilities?: string[];
+            nutrition?: components["schemas"]["SecurityNutritionLabel"];
+            contract_version?: string;
+            core_version_range?: string;
+            /** @enum {string} */
+            channel?: "alpha" | "rc" | "stable";
+            yanked?: boolean;
+        };
+        SecurityNutritionLabel: {
+            execution_tier?: string;
+            max_memory_mib?: number;
+            inspect_request_body?: boolean;
+            inspect_response_body?: boolean;
+            allowed_egress_hosts?: string[];
+            secret_slots?: string[];
+            ui_slots?: string[];
+            spdx_license?: string;
+            cyclonedx_sbom_sha256?: string;
+            trust_tier?: string;
+        };
+        ExtensionDeltaP: {
+            permission?: components["schemas"]["ExtensionPermissionDelta"];
+            added_categories?: string[];
+            removed_categories?: string[];
+            added_ui_slots?: string[];
+            removed_ui_slots?: string[];
+        };
+        PublisherSubmission: {
+            package_slug?: string;
+            version?: string;
+            /** @enum {string} */
+            channel?: "alpha" | "rc" | "stable";
+            is_patch_release?: boolean;
+            delta_p_empty?: boolean;
+            static_pat_present?: boolean;
+            offline_root_attested?: boolean;
+            oidc_issuer?: string;
+            oidc_subject?: string;
+            fulcio_cert_ref?: string;
+            /** Format: int64 */
+            rekor_log_index?: number;
+            dns_txt_domain?: string;
+            dns_txt_record?: string;
+            manifest_valid?: boolean;
+            ui_slots?: string[];
+            ui_schema_valid?: boolean;
+            wasm_import_symbols?: string[];
+            egress_hosts?: string[];
+            lint_notes?: string[];
+            spdx_license?: string;
+            built_tree_merkle_sha256?: string;
+            expected_tree_merkle_sha256?: string;
+            cassette_categories?: string[];
+            cassette_failures?: string[];
+            fuzz_seconds?: number;
+            sbom_format?: string;
+            critical_cves?: number;
+            high_cves?: number;
+            waived_cves?: number;
+        };
+        PublisherValidateRequest: {
+            submission?: components["schemas"]["PublisherSubmission"];
+            manifest_yaml?: string;
+            ui_descriptor?: string;
+        };
+        PublisherStageResult: {
+            stage?: number;
+            name?: string;
+            /** @enum {string} */
+            status?: "PASS" | "BLOCKED";
+            detail?: string;
+        };
+        PublisherValidationReport: {
+            package_slug?: string;
+            version?: string;
+            channel?: string;
+            /** @enum {string} */
+            verdict?: "APPROVED" | "APPROVED_PENDING_REVIEW" | "BLOCKED";
+            stages?: components["schemas"]["PublisherStageResult"][];
+            auto_promote?: boolean;
+            requires_human_review?: boolean;
+            reproduction_commands?: string[];
+        };
+        MarketplaceReviewRequest: {
+            package_id: string;
+            canonical_name?: string;
+            version?: string;
+            message?: string;
+        };
+        MarketplaceReviewResponse: {
+            package_id?: string;
+            canonical_name?: string;
+            version?: string;
+            domain_event_id?: string;
+            state?: string;
+        };
+        MarketplaceYankResponse: {
+            package_id?: string;
+            canonical_name?: string;
+            version?: string;
+            yanked?: boolean;
         };
         MarketplaceCatalogResponse: {
             data: components["schemas"]["MarketplaceCatalogEntry"][];
@@ -4535,6 +4720,7 @@ export interface components {
             active_permissions?: components["schemas"]["ExtensionPermissionSet"] | null;
             candidate_permissions: components["schemas"]["ExtensionPermissionSet"];
             permission_delta: components["schemas"]["ExtensionPermissionDelta"];
+            delta_p?: components["schemas"]["ExtensionDeltaP"];
             has_escalation: boolean;
         };
         ExtensionQuotas: {
@@ -4580,13 +4766,15 @@ export interface components {
             previous_rollback_version?: string | null;
             contract_version?: string;
             /** @enum {string} */
-            state: "PENDING_PERMISSION_APPROVAL" | "INSTALLED_DISABLED" | "ENABLED_ACTIVE" | "UPDATING_PENDING_RECONSENT" | "DRAINING" | "QUARANTINED" | "REJECTED_INVALID";
+            state: "PENDING_PERMISSION_APPROVAL" | "STAGED_PENDING_CONSENT" | "CANARY_ACTIVE" | "INSTALLED_DISABLED" | "ENABLED_ACTIVE" | "UPDATING_PENDING_RECONSENT" | "DRAINING" | "QUARANTINED" | "REJECTED_INVALID";
             origin_trust_tier: components["schemas"]["OriginTrustTier"];
             signature_verified: boolean;
             enterprise_signed: boolean;
             signing_key_fingerprint?: string;
             /** @enum {string} */
             execution_tier: "declarative" | "sandboxed_wasm" | "isolated_sidecar";
+            canary_weight_bps?: number;
+            approved_permissions_sha256?: string;
             version: number;
         };
         RouteUpsertRequest: {
@@ -9945,6 +10133,12 @@ export interface operations {
         parameters: {
             query?: {
                 kind?: string;
+                /** @description Case-insensitive substring search over canonical name, package id, summary, and capabilities (TP-IMP-0088/FEAT-105) */
+                q?: string;
+                /** @description Exact origin trust tier filter */
+                trust_tier?: string;
+                /** @description Exact extension contract (ABI) version filter */
+                abi?: string;
                 limit?: components["parameters"]["LimitParam"];
                 /** @description HMAC-signed org_id-bound opaque pagination cursor. */
                 cursor?: components["parameters"]["CursorParam"];
@@ -10315,6 +10509,8 @@ export interface operations {
                     enable_immediately: boolean;
                     /** @default false */
                     acknowledge_unverified_external?: boolean;
+                    /** @description 1..9999 lands CANARY_ACTIVE at that weight (TP-IMP-0088/FEAT-107); omitted/0 = full activation */
+                    canary_weight_bps?: number;
                 };
             };
         };
@@ -10534,6 +10730,223 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ExtensionInstallation"];
+                };
+            };
+        };
+    };
+    disableExtension: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Optimistic concurrency revision ETag (e.g., '"v3"'). Stale values return 409 optimistic_lock_conflict. */
+                "If-Match": components["parameters"]["IfMatchHeader"];
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                installationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    reason?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Disabled calmly to INSTALLED_DISABLED (zero security alerts) */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExtensionInstallation"];
+                };
+            };
+            /** @description extension_in_use_by_active_resources (blocking_ids in details), optimistic_lock_conflict, or invalid_state_transition */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    promoteExtensionCanary: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Optimistic concurrency revision ETag (e.g., '"v3"'). Stale values return 409 optimistic_lock_conflict. */
+                "If-Match": components["parameters"]["IfMatchHeader"];
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                installationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    reason?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Promoted to ENABLED_ACTIVE at canary_weight_bps 10000 */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExtensionInstallation"];
+                };
+            };
+            /** @description delta_p_consent_required, optimistic_lock_conflict, or invalid_state_transition */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    validatePublisherSubmission: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublisherValidateRequest"];
+            };
+        };
+        responses: {
+            /** @description Pipeline APPROVED (auto-promoted patch) or APPROVED_PENDING_REVIEW (stable awaiting human review), with per-stage verdicts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublisherValidationReport"];
+                };
+            };
+            /** @description RBAC denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description Pipeline BLOCKED at a named stage with reproduction commands */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublisherValidationReport"];
+                };
+            };
+        };
+    };
+    requestMarketplaceReview: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MarketplaceReviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Review request recorded (deduplicated by domain_event_id) */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MarketplaceReviewResponse"];
+                };
+            };
+            /** @description package_id is required */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description Notification inbox not configured (fail-closed) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    yankMarketplaceVersion: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                packageId: string;
+                version: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    reason?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Version yanked */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MarketplaceYankResponse"];
+                };
+            };
+            /** @description Marketplace version not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
                 };
             };
         };

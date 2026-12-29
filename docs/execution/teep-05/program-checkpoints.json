@@ -1240,6 +1240,36 @@
       "blocking_findings_remaining": 0
     },
     {
+      "review_id": "REV-TPIMP0088-AMEND-CR",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "verdict": "APPROVE",
+      "reviewed_sha": "10f758e1bb2ca72dffeb66d87e37603645d7308d",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-126",
+      "multica_comment_id": "01a2c027-c978-761a-ad0f-5404dd6a6649",
+      "verdict_sha256": "b6c13a5e524e2d55483bb9eb70fba358bf3ec8351f375ae1d008f7c15fbfd970",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TPIMP0088-AMEND-SA",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "verdict": "APPROVE",
+      "reviewed_sha": "10f758e1bb2ca72dffeb66d87e37603645d7308d",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-126",
+      "multica_comment_id": "01a2c027-ef75-7172-aafa-24cb66b7d05b",
+      "verdict_sha256": "0f88b2b1ffa3a4218dad4b591b8a1eb7fca9a2e2e90b8935a8b35cdae48e3909",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
       "review_id": "REV-PAND178-AMEND-CR",
       "scope": "VALIDATOR_AMENDMENT",
       "unit_id": null,
@@ -1266,6 +1296,36 @@
       "multica_issue_key": "PAND-178",
       "multica_comment_id": "01a2c0a8-5c7b-78c1-a022-001a03ce2822",
       "verdict_sha256": "82b95694f74520787fefc6c85ba6d8f2515b6dfb66a7773872d57505c9f89b47",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TPIMP0088-AMEND2-CR",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "verdict": "APPROVE",
+      "reviewed_sha": "abbbd7079473ffcd4794dfaea41362a52927457d",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-126",
+      "multica_comment_id": "01a2c1f6-f0f0-7c50-8463-89980edaa80e",
+      "verdict_sha256": "1cb22b8dd1046e2e1d94763777197b54205ebfab97bb5b85237225e8e8411503",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TPIMP0088-AMEND2-SA",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "verdict": "APPROVE",
+      "reviewed_sha": "abbbd7079473ffcd4794dfaea41362a52927457d",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-126",
+      "multica_comment_id": "01a2c1f7-7884-7eae-be9d-6d813578272a",
+      "verdict_sha256": "3cb6658765358a55ebc15909661020d7df4719d27bc9df3e28f0494635802a63",
       "read_only_attestation": true,
       "blocking_findings_remaining": 0
     }
@@ -1638,6 +1698,16 @@
       "reason": "TP-IMP-0081 follow-up slice (PAND-177; TP-IMP-0084-FINDING-001): staging audit ActorID production-wiring fix. 078546e3 (base 478ff4d0) makes staging.Store.buildAuditEvent default to SYSTEM/staging_store when the caller context carries no AuditActor (kind falls back to SYSTEM; explicit ctx actor kind/ID preserved, entry point remains data_plane_guard) and appends Quarantine/MarkReady/Shred audit inside the transition transaction for TxAuditSink wirings (production DB logger), so a failed append rolls back instead of committing state behind a 500; plain AuditSink wirings keep the post-commit append. Regression coverage internal/storage/staging/audit_actor_test.go wires the real audit.NewLogger + staging store (serve.go shape): fallback attribution, ctx-actor preservation, audit-failure rollback; RED before with the exact empty-actor_id rejection, GREEN after incl. -race. QA independent verification PASS on 078546e3 (PAND-122 comment 01a2bdf6-8eb3-78ea-b843-e4571af1a245) incl. combined-head TestW2PreEgressDLP/TestW2Gate/TestW2WitnessRestoreDrill. Dual-approved by Code Reviewer APPROVE 01a2bdf9-4b70-7877-b0ef-ba67192dcbcc and Security Auditor APPROVE 01a2bdf9-36fc-7944-815f-2cc79ca134fe (also 01a2bdf8-c7ec-71bb-bd2f-29a4b478d9a7 on PAND-122), both bound to 078546e3, with non-blocking follow-ups noted (per-request vkey attribution; Quarantine/Shred rollback test extension). Step D sole discriminating finding UNATTRIBUTED-COMMIT 078546e3 resolved by this record (local --allow-in-flight control: clean base 478ff4d0 = 14 environmental yaml findings, this branch = same 14 + this commit). PR #104 CI at record time: Cross-platform, OCI, SBOM & signing dry run: IN_PROGRESS; Stage 0 \u2014 Contract, Floor Guard, Astryx & License Gate: COMPLETED/SUCCESS; Stage 1 \u2014 Pure-Go Build & Small Tests (ubuntu-24.04): IN_PROGRESS; Stage 1 \u2014 Pure-Go Build & Small Tests (macos-15): IN_PROGRESS; Stage 1 \u2014 Pure-Go Build & Small Tests (windows-2022): IN_PROGRESS; Stage 2 \u2014 Dual-DB PostgreSQL 16+ & CT-32 Parity: IN_PROGRESS; the recorded-head rerun on push supersedes. Terminal required CI on the final recorded head is the merge gate. PR #103 remains unmerged until QA syncs develop and re-runs the section 6 matrix green."
     },
     {
+      "amendment_id": "TPIMP0088-SANCTIONED-ADMIN-MARKETPLACE-OPS",
+      "commit_sha": "10f758e1bb2ca72dffeb66d87e37603645d7308d",
+      "covered_commits": [
+        "7429d3577a8a22f177d3e38648c25443903c58e3"
+      ],
+      "code_reviewer_review_id": "REV-TPIMP0088-AMEND-CR",
+      "security_auditor_review_id": "REV-TPIMP0088-AMEND-SA",
+      "reason": "TP-IMP-0088 sanctioned admin marketplace operations absent from frozen target (PAND-126, Tech Lead ruling 01a2bf71-cdcd-7772-ac77-8676f87901eb): the frozen admin-v1 target omits POST /admin/v1/extensions/{installationId}/disable, POST /admin/v1/extensions/{installationId}/canary/promote, POST /admin/v1/marketplace/publisher/validate, POST /admin/v1/marketplace/review-requests, and POST /admin/v1/marketplace/catalog/{packageId}/versions/{version}/yank, which FEAT-105/106/107 (LC-18: nutrition labels, 7-stage publisher validation, Delta-P consent / canary / non-incident disable / rollback) require this slice to register. Covered commit 7429d3577a8a22f177d3e38648c25443903c58e3 (validator tuples + citation comment only) adds exactly those five SANCTIONED_ADMIN_OPS entries; no other validator logic changed and the frozen admin-v1-target.yaml was not modified. Dual-approved amendment-limb verdicts bound to acceptance commit 10f758e1bb2ca72dffeb66d87e37603645d7308d (REV-TPIMP0088-AMEND-CR/SA)."
+    },
+    {
       "amendment_id": "PAND178-ATTRIBUTION-ANCESTRY-ORDER",
       "commit_sha": "efb49380306d300f2ab72de16f5b42ffa59ee983",
       "covered_commits": [],
@@ -1668,6 +1738,14 @@
       "code_reviewer_review_id": "REV-TP-IMP-0084-CR",
       "security_auditor_review_id": "REV-TP-IMP-0084-SA",
       "reason": "TP-IMP-0084 sync-merge coverage (PAND-122): qualified head 7a36e980 sync-merged develop 9541061a (TP-IMP-0081 remediation PR #104 + TP-IMP-0085 PR #102 content) into the slice branch; peer post-acceptance branch commits of TP-IMP-0085/other slices (extension category/sidecar work) thereby entered TP-IMP-0084 range 478ff4d0..7a36e980 and, on the merged develop tip 98c304bc, surfaced as 48 PATH-ATTRIBUTION + 2 SLICE-ISOLATION + 15 UNATTRIBUTED-COMMIT validator findings (strict baseline at pre-merge develop 9164222d was 0; all 65 findings name only the covered peer commits, zero TP-IMP-0084 slice commits). This record covers those 15 peer commits (each a verified ancestor of 7a36e980): dual-approved by Code Reviewer APPROVE REV-TP-IMP-0084-CR and Security Auditor APPROVE REV-TP-IMP-0084-SA, both bound to 7a36e980 (QA wave-exit PASS on same head). No path ownership change, no production code; this record commit touches program-checkpoints.json only. Precedent: TPIMP0080-SYNC-MERGE-COVERAGE, TPIMP0081-STAGING-AUDIT-ACTOR-PAND177."
+    },
+    {
+      "amendment_id": "TPIMP0088-SYNC-MERGE-COVERAGE",
+      "commit_sha": "abbbd7079473ffcd4794dfaea41362a52927457d",
+      "covered_commits": [],
+      "code_reviewer_review_id": "REV-TPIMP0088-AMEND2-CR",
+      "security_auditor_review_id": "REV-TPIMP0088-AMEND2-SA",
+      "reason": "TP-IMP-0088 post-acceptance sync-merge coverage (PAND-126; TPIMP0080-SYNC-MERGE-COVERAGE precedent): sync merge abbbd7079473ffcd4794dfaea41362a52927457d (parents 998ba6ade52e41925de71c601c74ad96d741baaf slice record head + 180f80986dd0c8cdfec3ee68260bfae7ae4ec950 fixed develop tip after PR #111/PAND-178 + PR #109, base 9164222d4c7abc54aa889d7a5dcc4f71032bb2f7); both parents changed scripts/validation/validate_active_implementation.py since the base (TPIMP0088 sanction tuples on the slice side, PAND178 ancestry-order attribution fix on the develop side), so the merged tree carried the sole strict-validator finding VALIDATOR-LOCK on abbbd707 (merge conflict on locked validator path without a dual-approved amendment covering this merge). This record covers the merge commit itself (commit_sha=abbbd707, covered_commits=[]): dual-approved by Code Reviewer APPROVE 01a2c1f6-f0f0-7c50-8463-89980edaa80e (REV-TPIMP0088-AMEND2-CR, verdict_sha256 1cb22b8dd1046e2e1d94763777197b54205ebfab97bb5b85237225e8e8411503) and Security Auditor APPROVE 01a2c1f7-7884-7eae-be9d-6d813578272a (REV-TPIMP0088-AMEND2-SA, verdict_sha256 3cb6658765358a55ebc15909661020d7df4719d27bc9df3e28f0494635802a63), both bound to abbbd707, verifying the faithful union (program-checkpoints exact union 84 reviews/44 amendments with zero differing shared entries; validator auto-merge carries only the sanction block vs develop parent and only the ancestry-order fix vs slice parent; no TP-IMP-0088 code path changed by the sync, so a0d28461 gate evidence and acceptance/amendment commits A/R stand)."
     }
   ]
 }

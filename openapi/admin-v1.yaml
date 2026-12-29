@@ -1370,6 +1370,120 @@ components:
         expected_sha256: { type: string, pattern: "^[a-f0-9]{64}$" }
         summary: { type: string }
         capabilities: { type: array, items: { type: string } }
+        nutrition: { $ref: "#/components/schemas/SecurityNutritionLabel" }
+        contract_version: { type: string }
+        core_version_range: { type: string }
+        channel: { type: string, enum: [alpha, rc, stable] }
+        yanked: { type: boolean }
+
+    SecurityNutritionLabel:
+      type: object
+      properties:
+        execution_tier: { type: string }
+        max_memory_mib: { type: integer, minimum: 0 }
+        inspect_request_body: { type: boolean }
+        inspect_response_body: { type: boolean }
+        allowed_egress_hosts: { type: array, items: { type: string } }
+        secret_slots: { type: array, items: { type: string } }
+        ui_slots: { type: array, items: { type: string } }
+        spdx_license: { type: string }
+        cyclonedx_sbom_sha256: { type: string }
+        trust_tier: { type: string }
+
+    ExtensionDeltaP:
+      type: object
+      properties:
+        permission: { $ref: "#/components/schemas/ExtensionPermissionDelta" }
+        added_categories: { type: array, items: { type: string } }
+        removed_categories: { type: array, items: { type: string } }
+        added_ui_slots: { type: array, items: { type: string } }
+        removed_ui_slots: { type: array, items: { type: string } }
+
+    PublisherSubmission:
+      type: object
+      properties:
+        package_slug: { type: string }
+        version: { type: string }
+        channel: { type: string, enum: [alpha, rc, stable] }
+        is_patch_release: { type: boolean }
+        delta_p_empty: { type: boolean }
+        static_pat_present: { type: boolean }
+        offline_root_attested: { type: boolean }
+        oidc_issuer: { type: string }
+        oidc_subject: { type: string }
+        fulcio_cert_ref: { type: string }
+        rekor_log_index: { type: integer, format: int64 }
+        dns_txt_domain: { type: string }
+        dns_txt_record: { type: string }
+        manifest_valid: { type: boolean }
+        ui_slots: { type: array, items: { type: string } }
+        ui_schema_valid: { type: boolean }
+        wasm_import_symbols: { type: array, items: { type: string } }
+        egress_hosts: { type: array, items: { type: string } }
+        lint_notes: { type: array, items: { type: string } }
+        spdx_license: { type: string }
+        built_tree_merkle_sha256: { type: string }
+        expected_tree_merkle_sha256: { type: string }
+        cassette_categories: { type: array, items: { type: string } }
+        cassette_failures: { type: array, items: { type: string } }
+        fuzz_seconds: { type: integer, minimum: 0 }
+        sbom_format: { type: string }
+        critical_cves: { type: integer, minimum: 0 }
+        high_cves: { type: integer, minimum: 0 }
+        waived_cves: { type: integer, minimum: 0 }
+
+    PublisherValidateRequest:
+      type: object
+      properties:
+        submission: { $ref: "#/components/schemas/PublisherSubmission" }
+        manifest_yaml: { type: string }
+        ui_descriptor: { type: string }
+
+    PublisherStageResult:
+      type: object
+      properties:
+        stage: { type: integer }
+        name: { type: string }
+        status: { type: string, enum: [PASS, BLOCKED] }
+        detail: { type: string }
+
+    PublisherValidationReport:
+      type: object
+      properties:
+        package_slug: { type: string }
+        version: { type: string }
+        channel: { type: string }
+        verdict: { type: string, enum: [APPROVED, APPROVED_PENDING_REVIEW, BLOCKED] }
+        stages: { type: array, items: { $ref: "#/components/schemas/PublisherStageResult" } }
+        auto_promote: { type: boolean }
+        requires_human_review: { type: boolean }
+        reproduction_commands: { type: array, items: { type: string } }
+
+    MarketplaceReviewRequest:
+      type: object
+      required: [package_id]
+      properties:
+        package_id: { type: string }
+        canonical_name: { type: string }
+        version: { type: string }
+        message: { type: string }
+
+    MarketplaceReviewResponse:
+      type: object
+      properties:
+        package_id: { type: string }
+        canonical_name: { type: string }
+        version: { type: string }
+        domain_event_id: { type: string }
+        state: { type: string }
+
+    MarketplaceYankResponse:
+      type: object
+      properties:
+        package_id: { type: string }
+        canonical_name: { type: string }
+        version: { type: string }
+        yanked: { type: boolean }
 
     MarketplaceCatalogResponse:
       type: object
@@ -1439,6 +1553,7 @@ components:
             - { type: "null" }
         candidate_permissions: { $ref: "#/components/schemas/ExtensionPermissionSet" }
         permission_delta: { $ref: "#/components/schemas/ExtensionPermissionDelta" }
+        delta_p: { $ref: "#/components/schemas/ExtensionDeltaP" }
         has_escalation: { type: boolean }
 
     ExtensionQuotas:
@@ -1495,6 +1610,8 @@ components:
           type: string
           enum:
             - PENDING_PERMISSION_APPROVAL
+            - STAGED_PENDING_CONSENT
+            - CANARY_ACTIVE
             - INSTALLED_DISABLED
             - ENABLED_ACTIVE
             - UPDATING_PENDING_RECONSENT
@@ -1506,6 +1623,8 @@ components:
         enterprise_signed: { type: boolean }
         signing_key_fingerprint: { type: string }
         execution_tier: { type: string, enum: [declarative, sandboxed_wasm, isolated_sidecar] }
+        canary_weight_bps: { type: integer, minimum: 0, maximum: 10000 }
+        approved_permissions_sha256: { type: string }
         version: { type: integer }
 
     RouteUpsertRequest:
@@ -5811,6 +5930,21 @@ paths:
           in: query
           required: false
           schema: { type: string }
+        - name: q
+          in: query
+          required: false
+          description: Case-insensitive substring search over canonical name, package id, summary, and capabilities (TP-IMP-0088/FEAT-105)
+          schema: { type: string }
+        - name: trust_tier
+          in: query
+          required: false
+          description: Exact origin trust tier filter
+          schema: { type: string }
+        - name: abi
+          in: query
+          required: false
+          description: Exact extension contract (ABI) version filter
+          schema: { type: string }
         - $ref: "#/components/parameters/LimitParam"
         - $ref: "#/components/parameters/CursorParam"
       responses:
@@ -6077,6 +6211,11 @@ paths:
               properties:
                 enable_immediately: { type: boolean, default: true }
                 acknowledge_unverified_external: { type: boolean, default: false }
+                canary_weight_bps:
+                  type: integer
+                  minimum: 0
+                  maximum: 10000
+                  description: "1..9999 lands CANARY_ACTIVE at that weight (TP-IMP-0088/FEAT-107); omitted/0 = full activation"
       responses:
         "200":
           description: Permissions approved and pinned in tanpopo.lock
@@ -6243,6 +6382,167 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ExtensionInstallation" }
+
+  /admin/v1/extensions/{installationId}/disable:
+    post:
+      tags: [ExtensionsAndMarketplace]
+      operationId: disableExtension
+      summary: Calm non-incident disable (DEF-044); 409 extension_in_use_by_active_resources when active connections or enabled org policies reference the installation (TP-IMP-0088/FEAT-107)
+      parameters:
+        - name: installationId
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/IfMatchHeader"
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string }
+      responses:
+        "200":
+          description: Disabled calmly to INSTALLED_DISABLED (zero security alerts)
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ExtensionInstallation" }
+        "409":
+          description: extension_in_use_by_active_resources (blocking_ids in details), optimistic_lock_conflict, or invalid_state_transition
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/extensions/{installationId}/canary/promote:
+    post:
+      tags: [ExtensionsAndMarketplace]
+      operationId: promoteExtensionCanary
+      summary: Promote CANARY_ACTIVE to ENABLED_ACTIVE at 100% (TP-IMP-0088/FEAT-107); 409 delta_p_consent_required without recorded Delta-P consent
+      parameters:
+        - name: installationId
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/IfMatchHeader"
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string }
+      responses:
+        "200":
+          description: Promoted to ENABLED_ACTIVE at canary_weight_bps 10000
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ExtensionInstallation" }
+        "409":
+          description: delta_p_consent_required, optimistic_lock_conflict, or invalid_state_transition
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/marketplace/publisher/validate:
+    post:
+      tags: [ExtensionsAndMarketplace]
+      operationId: validatePublisherSubmission
+      summary: Run the 7-stage publisher validation pipeline (OIDC provenance, manifest/UI/DEC-004 lint, SPDX, reproducible Merkle, conformance cassettes, fuzz/SBOM/CVE, promotion) (TP-IMP-0088/FEAT-106). Stage 1 verifies issuer host shape and subject/DNS scope binding structurally; Fulcio/Rekor signature verification remains with publisher CI evidence. Host-side manifest/UI validation is mandatory (absent evidence fails closed).
+      parameters:
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PublisherValidateRequest" }
+      responses:
+        "200":
+          description: Pipeline APPROVED (auto-promoted patch) or APPROVED_PENDING_REVIEW (stable awaiting human review), with per-stage verdicts
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PublisherValidationReport" }
+        "422":
+          description: Pipeline BLOCKED at a named stage with reproduction commands
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PublisherValidationReport" }
+        "403":
+          description: RBAC denied
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/marketplace/review-requests:
+    post:
+      tags: [ExtensionsAndMarketplace]
+      operationId: requestMarketplaceReview
+      summary: Request org-owner review of a catalog package; creates a deduplicated FEAT-112 inbox item for ORG_OWNERs (TP-IMP-0088/FEAT-105)
+      parameters:
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MarketplaceReviewRequest" }
+      responses:
+        "202":
+          description: Review request recorded (deduplicated by domain_event_id)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MarketplaceReviewResponse" }
+        "400":
+          description: package_id is required
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "503":
+          description: Notification inbox not configured (fail-closed)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/marketplace/catalog/{packageId}/versions/{version}/yank:
+    post:
+      tags: [ExtensionsAndMarketplace]
+      operationId: yankMarketplaceVersion
+      summary: Yank one catalog version (removed from discovery; exact tanpopo.lock digest pins remain resolvable) (TP-IMP-0088/FEAT-106)
+      parameters:
+        - name: packageId
+          in: path
+          required: true
+          schema: { type: string }
+        - name: version
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string }
+      responses:
+        "200":
+          description: Version yanked
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MarketplaceYankResponse" }
+        "404":
+          description: Marketplace version not found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
 
   /admin/v1/extensions/{installationId}:
     delete:

@@ -77,9 +77,13 @@ func (s *SQLStore) ApplyIndexFeed(ctx context.Context, serial int64, expiresAt t
 	if _, err := tx.ExecContext(ctx, `DELETE FROM marketplace_index_entries`); err != nil {
 		return err
 	}
-	insEntry := port.Rebind(s.dialect, `INSERT INTO marketplace_index_entries (package_slug, version, digest, oci_uri, updated_at_ms) VALUES (?, ?, ?, ?, ?)`)
+	insEntry := port.Rebind(s.dialect, `INSERT INTO marketplace_index_entries (package_slug, version, digest, oci_uri, trust_tier, yanked, updated_at_ms) VALUES (?, ?, ?, ?, ?, ?, ?)`)
 	for _, entry := range entries {
-		if _, err := tx.ExecContext(ctx, insEntry, entry.PackageSlug, entry.Version, entry.Digest, entry.OCIURI, s.now().UnixMilli()); err != nil {
+		trustTier := strings.TrimSpace(entry.TrustTier)
+		if trustTier == "" {
+			trustTier = "OFFICIAL"
+		}
+		if _, err := tx.ExecContext(ctx, insEntry, entry.PackageSlug, entry.Version, entry.Digest, entry.OCIURI, trustTier, port.BoolVal(s.dialect, entry.Yanked), s.now().UnixMilli()); err != nil {
 			return err
 		}
 	}
@@ -95,7 +99,7 @@ func (s *SQLStore) CachedIndex(ctx context.Context) ([]IndexEntry, time.Time, er
 	if err != nil {
 		return nil, time.Time{}, err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT package_slug, version, digest, oci_uri FROM marketplace_index_entries ORDER BY package_slug, version`)
+	rows, err := s.db.QueryContext(ctx, `SELECT package_slug, version, digest, oci_uri, trust_tier, yanked FROM marketplace_index_entries ORDER BY package_slug, version`)
 	if err != nil {
 		return nil, time.Time{}, err
 	}
@@ -103,12 +107,39 @@ func (s *SQLStore) CachedIndex(ctx context.Context) ([]IndexEntry, time.Time, er
 	var entries []IndexEntry
 	for rows.Next() {
 		var entry IndexEntry
-		if err := rows.Scan(&entry.PackageSlug, &entry.Version, &entry.Digest, &entry.OCIURI); err != nil {
+		var yanked port.FlexBool
+		if err := rows.Scan(&entry.PackageSlug, &entry.Version, &entry.Digest, &entry.OCIURI, &entry.TrustTier, &yanked); err != nil {
 			return nil, time.Time{}, err
 		}
+		entry.Yanked = bool(yanked)
 		entries = append(entries, entry)
 	}
 	return entries, time.UnixMilli(expiresAtMS).UTC(), rows.Err()
+}
+
+// ErrIndexEntryNotFound reports a MarkYanked target with no index row
+// (seeded-only catalogs tolerate it; durable stores must surface others).
+var ErrIndexEntryNotFound = errors.New("registry: index entry not found")
+
+// MarkYanked marks one index version YANKED (FEAT-106). The row and its
+// digest stay resolvable for exact tanpopo.lock pins; discovery
+// (LatestResolvable) excludes yanked rows. Yanked rows are never deleted.
+func (s *SQLStore) MarkYanked(ctx context.Context, packageSlug, version string) error {
+	if strings.TrimSpace(packageSlug) == "" || strings.TrimSpace(version) == "" {
+		return fmt.Errorf("%w: package slug and version are required", ErrInvalidFeed)
+	}
+	res, err := s.db.ExecContext(ctx, port.Rebind(s.dialect, `UPDATE marketplace_index_entries SET yanked = `+port.BoolExpr(s.dialect, true)+`, updated_at_ms = ? WHERE package_slug = ? AND version = ?`), s.now().UnixMilli(), packageSlug, version)
+	if err != nil {
+		return err
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if affected == 0 {
+		return fmt.Errorf("%w: index entry %s@%s not found", ErrIndexEntryNotFound, packageSlug, version)
+	}
+	return nil
 }
 
 func (s *SQLStore) ApplyRevocationFeed(ctx context.Context, serial int64, expiresAt time.Time, entries []RevocationEntry) error {

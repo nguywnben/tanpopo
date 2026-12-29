@@ -5,7 +5,9 @@ package installer
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -32,11 +34,16 @@ const (
 	StateCancelled                 = "CANCELLED"
 	StateInstalledDisabled         = "INSTALLED_DISABLED"
 	StateEnabledActive             = "ENABLED_ACTIVE"
-	StateUpdatingPendingReconsent  = "UPDATING_PENDING_RECONSENT"
-	StateDraining                  = "DRAINING"
-	StateRolledBack                = "ROLLED_BACK"
-	StateQuarantined               = "QUARANTINED"
-	StateUninstalled               = "UNINSTALLED"
+	// LC-18 marketplace states (TP-IMP-0088/FEAT-107): staged upgrades hold
+	// in STAGED_PENDING_CONSENT until Delta-P consent, then serve canary
+	// weight from CANARY_ACTIVE before full promotion.
+	StateStagedPendingConsent     = "STAGED_PENDING_CONSENT"
+	StateCanaryActive             = "CANARY_ACTIVE"
+	StateUpdatingPendingReconsent = "UPDATING_PENDING_RECONSENT"
+	StateDraining                 = "DRAINING"
+	StateRolledBack               = "ROLLED_BACK"
+	StateQuarantined              = "QUARANTINED"
+	StateUninstalled              = "UNINSTALLED"
 )
 
 // Canonical lifecycle error sentinels.
@@ -56,7 +63,30 @@ var (
 	// unquarantined to INSTALLED_DISABLED before re-enabling; kill-switch
 	// clear alone never re-enables it.
 	ErrQuarantinedDirectEnable = errors.New("installer: quarantined installation must be unquarantined before enabling")
+	// ErrDeltaPConsentRequired is the canonical delta_p_consent_required
+	// (409) condition (TP-IMP-0088/FEAT-107, BRULE-047): promotion attempted
+	// while a non-empty Delta-P lacks a recorded consent stamp.
+	ErrDeltaPConsentRequired = errors.New("installer: delta-P consent required before promotion")
+	// ErrProvenanceNutritionMismatch is the canonical
+	// provenance_nutrition_mismatch (422) condition (TP-IMP-0088/FEAT-105):
+	// the declared Security Nutrition Label contradicts recomputed evidence.
+	ErrProvenanceNutritionMismatch = errors.New("installer: provenance nutrition mismatch")
+	// ErrUnsatisfiedExtensionDependency is the canonical
+	// unsatisfied_extension_dependency (422) condition (TP-IMP-0088/AC-107-03):
+	// a manifest-declared companion extension has no enabled installation.
+	ErrUnsatisfiedExtensionDependency = errors.New("installer: unsatisfied extension dependency")
 )
+
+// ErrExtensionInUse reports active resources blocking a calm disable or
+// uninstall (HTTP 409 extension_in_use_by_active_resources, AC-107-02).
+// BlockingIDs lists the referencing connection/policy ids deterministically.
+type ErrExtensionInUse struct {
+	BlockingIDs []string
+}
+
+func (e *ErrExtensionInUse) Error() string {
+	return "installer: extension in use by active resources: " + strings.Join(e.BlockingIDs, ",")
+}
 
 var validSM01Transitions = map[string]map[string]bool{
 	StateDiscovered: {
@@ -69,10 +99,12 @@ var validSM01Transitions = map[string]map[string]bool{
 		StateQuarantined:               true,
 	},
 	StatePendingPermissionApproval: {
-		StateInstalledDisabled: true,
-		StateEnabledActive:     true,
-		StateCancelled:         true,
-		StateQuarantined:       true,
+		StateInstalledDisabled:    true,
+		StateEnabledActive:        true,
+		StateCancelled:            true,
+		StateQuarantined:          true,
+		StateCanaryActive:         true,
+		StateStagedPendingConsent: true,
 	},
 	StateInstalledDisabled: {
 		StateEnabledActive: true,
@@ -84,6 +116,22 @@ var validSM01Transitions = map[string]map[string]bool{
 		StateUpdatingPendingReconsent: true,
 		StateRolledBack:               true,
 		StateQuarantined:              true,
+		// LC-18 calm disable (TP-IMP-0088/DEF-044): direct arc with zero
+		// active references; dependency-blocked disables never reach here.
+		StateInstalledDisabled: true,
+	},
+	StateStagedPendingConsent: {
+		StateCanaryActive:      true,
+		StateEnabledActive:     true,
+		StateInstalledDisabled: true,
+		StateCancelled:         true,
+		StateQuarantined:       true,
+	},
+	StateCanaryActive: {
+		StateEnabledActive:     true,
+		StateInstalledDisabled: true,
+		StateRolledBack:        true,
+		StateQuarantined:       true,
 	},
 	StateUpdatingPendingReconsent: {
 		StateDraining:      true,
@@ -342,26 +390,42 @@ func ComputePermissionDelta(approved, candidate PermissionSet) PermissionDelta {
 	return delta
 }
 
+// approvedPermissionsSHA256 stamps Delta-P consent (TP-IMP-0088/FEAT-107):
+// SHA-256 over the exact approved_permissions_json bytes.
+func approvedPermissionsSHA256(permsJSON []byte) string {
+	sum := sha256.Sum256(permsJSON)
+	return hex.EncodeToString(sum[:])
+}
+
+func validateCanaryWeightBps(weight int) error {
+	if weight < 0 || weight > 10000 {
+		return fmt.Errorf("%w: canary_weight_bps %d out of range 0..10000", port.ErrInvalidInput, weight)
+	}
+	return nil
+}
+
 // InstallationRecord mirrors the persisted extension_installations + package/version metadata.
 type InstallationRecord struct {
-	InstallationID          string
-	PackageID               string
-	CanonicalName           string
-	OriginTrustTier         string
-	ActiveVersionID         *string
-	ActiveSemver            *string
-	PreviousPinnedVersionID *string
-	CandidateVersionID      *string
-	CandidateSemver         *string
-	State                   string
-	ApprovedPermissions     PermissionSet
-	ApprovedByPrincipalID   *string
-	ApprovedAtMs            *int64
-	QuarantineReason        *string
-	Version                 int64
-	ExtractedStagingDir     string
-	CreatedAtMs             int64
-	UpdatedAtMs             int64
+	InstallationID            string
+	PackageID                 string
+	CanonicalName             string
+	OriginTrustTier           string
+	ActiveVersionID           *string
+	ActiveSemver              *string
+	PreviousPinnedVersionID   *string
+	CandidateVersionID        *string
+	CandidateSemver           *string
+	State                     string
+	ApprovedPermissions       PermissionSet
+	ApprovedByPrincipalID     *string
+	ApprovedAtMs              *int64
+	QuarantineReason          *string
+	CanaryWeightBps           int
+	ApprovedPermissionsSHA256 string
+	Version                   int64
+	ExtractedStagingDir       string
+	CreatedAtMs               int64
+	UpdatedAtMs               int64
 }
 
 // ServiceConfig configures LifecycleService fail-closed.
@@ -514,6 +578,10 @@ type StageInstallRequest struct {
 	ExpectedTreeMerkleSHA256 string
 	// Optional TargetOrgID enforces CheckOrgMinTrustPolicy immediately at staging time if supplied (CT-20).
 	TargetOrgID string
+	// ExpectedNutritionLabel (TP-IMP-0088/FEAT-105): catalog-declared
+	// Security Nutrition Label verified against recomputed manifest
+	// evidence; mismatch fails closed 422 when supplied.
+	ExpectedNutritionLabel *NutritionLabel
 }
 
 // Keyring returns the configured TrustedKeyring used for provenance evaluation.
@@ -589,6 +657,20 @@ func (s *LifecycleService) StageFreshInstall(ctx context.Context, req StageInsta
 		s.emitAudit(ctx, req.TargetOrgID, req.ActorID, req.RequestID, "extension.revocation_blocked", "extension_package", vm.Manifest.Metadata.ID, map[string]any{
 			"version": vm.Manifest.Metadata.Version,
 			"sha256":  extracted.BundleSHA256,
+		})
+		return nil, err
+	}
+
+	// TP-IMP-0088/FEAT-105+107: nutrition-label parity + companion deps.
+	if err := s.verifyDeclaredNutrition(req.ExpectedNutritionLabel, vm, prov.OriginTrustTier, req.SBOMDigest); err != nil {
+		s.emitAudit(ctx, req.TargetOrgID, req.ActorID, req.RequestID, "extension.nutrition_mismatch", "extension_package", vm.Manifest.Metadata.ID, map[string]any{
+			"reason": err.Error(),
+		})
+		return nil, err
+	}
+	if err := s.checkCompanionDependencies(ctx, vm); err != nil {
+		s.emitAudit(ctx, req.TargetOrgID, req.ActorID, req.RequestID, "extension.companion_dependency_blocked", "extension_package", vm.Manifest.Metadata.ID, map[string]any{
+			"reason": err.Error(),
 		})
 		return nil, err
 	}
@@ -811,8 +893,12 @@ type ApproveInstallRequest struct {
 	ExpectedVersion     int64
 	ApproverPrincipalID string
 	ActivateImmediately bool // true -> ENABLED_ACTIVE; false -> INSTALLED_DISABLED
-	OrgID               string
-	RequestID           string
+	// CanaryWeightBps (TP-IMP-0088/FEAT-107): when 1..9999 with
+	// ActivateImmediately, the installation lands in CANARY_ACTIVE serving
+	// that weight instead of full ENABLED_ACTIVE. 0 = no canary.
+	CanaryWeightBps int
+	OrgID           string
+	RequestID       string
 }
 
 // ApproveAndActivate transitions PENDING_PERMISSION_APPROVAL -> ENABLED_ACTIVE | INSTALLED_DISABLED,
@@ -828,9 +914,19 @@ func (s *LifecycleService) ApproveAndActivate(ctx context.Context, req ApproveIn
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	if err := validateCanaryWeightBps(req.CanaryWeightBps); err != nil {
+		return nil, err
+	}
 	targetState := StateInstalledDisabled
+	canaryWeight := 0
 	if req.ActivateImmediately {
 		targetState = StateEnabledActive
+		if req.CanaryWeightBps > 0 && req.CanaryWeightBps < 10000 {
+			targetState = StateCanaryActive
+			canaryWeight = req.CanaryWeightBps
+		} else if req.CanaryWeightBps == 10000 {
+			canaryWeight = 10000
+		}
 	}
 
 	now := s.nowMs()
@@ -867,6 +963,9 @@ func (s *LifecycleService) ApproveAndActivate(ctx context.Context, req ApproveIn
 	if err != nil {
 		return nil, err
 	}
+	if cerr := s.checkCompanionDependenciesTx(ctx, tx, candInfo.manifest); cerr != nil {
+		return nil, cerr
+	}
 	if rerr := s.checkRevocationsTx(ctx, tx, rowData.canonicalName, candInfo.semver, candInfo.bundleSHA256, candInfo.treeMerkleSHA256); rerr != nil {
 		_ = tx.Rollback()
 		s.emitAudit(ctx, req.OrgID, req.ApproverPrincipalID, req.RequestID, "extension.activation_blocked_revoked", "extension_installation", req.InstallationID, map[string]any{
@@ -899,10 +998,10 @@ func (s *LifecycleService) ApproveAndActivate(ctx context.Context, req ApproveIn
 	res, err := tx.ExecContext(ctx, s.rebind(`
 		UPDATE extension_installations
 		SET active_version_id = ?, candidate_version_id = NULL, state = ?,
-		    approved_permissions_json = ?, approved_by_principal_id = ?, approved_at_ms = ?,
-		    version = version + 1, updated_at_ms = ?
+		    approved_permissions_json = ?, approved_permissions_sha256 = ?, approved_by_principal_id = ?, approved_at_ms = ?,
+		    canary_weight_bps = ?, version = version + 1, updated_at_ms = ?
 		WHERE id = ? AND version = ? AND state = ?`),
-		*rowData.candidateVerID, targetState, string(permsJSON), req.ApproverPrincipalID, now, now,
+		*rowData.candidateVerID, targetState, string(permsJSON), approvedPermissionsSHA256(permsJSON), req.ApproverPrincipalID, now, canaryWeight, now,
 		req.InstallationID, req.ExpectedVersion, StatePendingPermissionApproval,
 	)
 	if err != nil {
@@ -930,7 +1029,7 @@ func (s *LifecycleService) ApproveAndActivate(ctx context.Context, req ApproveIn
 	}, now); aerr != nil {
 		return nil, aerr
 	}
-	if targetState == StateEnabledActive && s.syncAdaptersTx != nil {
+	if (targetState == StateEnabledActive || targetState == StateCanaryActive) && s.syncAdaptersTx != nil {
 		if serr := s.syncAdaptersTx(ctx, tx, req.InstallationID, now); serr != nil {
 			return nil, serr
 		}
@@ -966,6 +1065,8 @@ type StageUpgradeRequest struct {
 	TrustedBuiltinArchive bool
 	// ExpectedTreeMerkleSHA256 optionally pins the ADR-CAND-04 tree root.
 	ExpectedTreeMerkleSHA256 string
+	// ExpectedNutritionLabel (TP-IMP-0088/FEAT-105): verified like fresh installs.
+	ExpectedNutritionLabel *NutritionLabel
 }
 
 // StageUpgradeResult reports whether the upgrade cut over directly (DeltaP == 0) or
@@ -974,7 +1075,10 @@ type StageUpgradeResult struct {
 	Installation InstallationRecord
 	Escalated    bool
 	Delta        PermissionDelta
-	Archive      ExtractedArchive
+	// DeltaP is the full LC-18 diff (TP-IMP-0088/FEAT-107) including
+	// categories and UI contributions beyond the CT-18 permission delta.
+	DeltaP  DeltaP
+	Archive ExtractedArchive
 }
 
 // StageUpgrade extracts & verifies a candidate version, computes DeltaP = P_new \ P_approved (CT-18):
@@ -1009,6 +1113,13 @@ func (s *LifecycleService) StageUpgrade(ctx context.Context, req StageUpgradeReq
 		return nil, err
 	}
 	if err := s.checkRevocations(ctx, vm.Manifest.Metadata.ID, vm.Manifest.Metadata.Version, extracted.BundleSHA256, extracted.TreeMerkleSHA256); err != nil {
+		return nil, err
+	}
+	// TP-IMP-0088/FEAT-105+107: nutrition-label parity + companion deps.
+	if err := s.verifyDeclaredNutrition(req.ExpectedNutritionLabel, vm, prov.OriginTrustTier, req.SBOMDigest); err != nil {
+		return nil, err
+	}
+	if err := s.checkCompanionDependencies(ctx, vm); err != nil {
 		return nil, err
 	}
 
@@ -1109,8 +1220,11 @@ func (s *LifecycleService) StageUpgrade(ctx context.Context, req StageUpgradeReq
 		return nil, fmt.Errorf("installer: insert candidate version: %w", err)
 	}
 
-	delta := ComputePermissionDelta(rowData.approvedPerms, vm.Permissions)
-	if delta.HasEscalation() {
+	deltaP := ComputeDeltaP(rowData.approvedPerms, vm.Permissions,
+		ManifestCategories(oldActiveInfo.manifest), ManifestCategories(vm.Manifest),
+		ManifestUISlots(oldActiveInfo.manifest), ManifestUISlots(vm.Manifest))
+	delta := deltaP.Permission
+	if deltaP.HasEscalation() {
 		if rowData.state != StateEnabledActive {
 			return nil, fmt.Errorf("%w: escalating upgrade requires ENABLED_ACTIVE or explicit staging (got %s)", ErrInvalidStateTransition, rowData.state)
 		}
@@ -1163,6 +1277,7 @@ func (s *LifecycleService) StageUpgrade(ctx context.Context, req StageUpgradeReq
 			Installation: *rec,
 			Escalated:    true,
 			Delta:        delta,
+			DeltaP:       deltaP,
 			Archive:      *extracted,
 		}, nil
 	}
@@ -1179,9 +1294,9 @@ func (s *LifecycleService) StageUpgrade(ctx context.Context, req StageUpgradeReq
 	res, err := tx.ExecContext(ctx, s.rebind(`
 		UPDATE extension_installations
 		SET previous_pinned_version_id = ?, active_version_id = ?, candidate_version_id = NULL,
-		    state = ?, approved_permissions_json = ?, version = version + 1, updated_at_ms = ?
+		    state = ?, approved_permissions_json = ?, approved_permissions_sha256 = ?, version = version + 1, updated_at_ms = ?
 		WHERE id = ? AND version = ?`),
-		*rowData.activeVerID, newVerID, rowData.state, string(permsJSON), now, req.InstallationID, req.ExpectedVersion,
+		*rowData.activeVerID, newVerID, rowData.state, string(permsJSON), approvedPermissionsSHA256(permsJSON), now, req.InstallationID, req.ExpectedVersion,
 	)
 	if err != nil {
 		return nil, err
@@ -1251,6 +1366,7 @@ func (s *LifecycleService) StageUpgrade(ctx context.Context, req StageUpgradeReq
 		Installation: *rec,
 		Escalated:    false,
 		Delta:        delta,
+		DeltaP:       deltaP,
 		Archive:      *extracted,
 	}, nil
 }
@@ -1373,8 +1489,32 @@ func (s *LifecycleService) RequestActivePermissionReconsent(
 // Note: Optional organization-level Four-Eyes dual-approver governance (AUTH-12 / admin_change_requests)
 // is owned and gated by TP-IMP-0041 (M4 v0.3).
 func (s *LifecycleService) ApproveEscalatedUpgrade(ctx context.Context, installationID string, expectedVersion int64, approverPrincipalID, orgID, requestID string) (*InstallationRecord, error) {
+	return s.approveEscalatedUpgrade(ctx, installationID, expectedVersion, approverPrincipalID, orgID, requestID, 0)
+}
+
+// ApproveEscalatedUpgradeCanary grants Delta-P consent and lands the upgrade
+// in CANARY_ACTIVE at the given weight (1..9999 bps) instead of full
+// promotion (TP-IMP-0088/FEAT-107). previous_pinned_version_id is retained
+// so rollback and canary promotion both remain available.
+func (s *LifecycleService) ApproveEscalatedUpgradeCanary(ctx context.Context, installationID string, expectedVersion int64, approverPrincipalID, orgID, requestID string, canaryWeightBps int) (*InstallationRecord, error) {
+	if err := validateCanaryWeightBps(canaryWeightBps); err != nil {
+		return nil, err
+	}
+	if canaryWeightBps <= 0 || canaryWeightBps >= 10000 {
+		return nil, fmt.Errorf("%w: canary_weight_bps must be 1..9999 for canary approval", port.ErrInvalidInput)
+	}
+	return s.approveEscalatedUpgrade(ctx, installationID, expectedVersion, approverPrincipalID, orgID, requestID, canaryWeightBps)
+}
+
+func (s *LifecycleService) approveEscalatedUpgrade(ctx context.Context, installationID string, expectedVersion int64, approverPrincipalID, orgID, requestID string, canaryWeightBps int) (*InstallationRecord, error) {
 	if strings.TrimSpace(installationID) == "" || strings.TrimSpace(approverPrincipalID) == "" || expectedVersion < 1 {
 		return nil, fmt.Errorf("%w: invalid arguments", port.ErrInvalidInput)
+	}
+	targetState := StateEnabledActive
+	weight := 0
+	if canaryWeightBps > 0 {
+		targetState = StateCanaryActive
+		weight = canaryWeightBps
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1414,6 +1554,9 @@ func (s *LifecycleService) ApproveEscalatedUpgrade(ctx context.Context, installa
 	if err != nil {
 		return nil, err
 	}
+	if cerr := s.checkCompanionDependenciesTx(ctx, tx, candInfo.manifest); cerr != nil {
+		return nil, cerr
+	}
 	if rerr := s.checkRevocationsTx(ctx, tx, rowData.canonicalName, candInfo.semver, candInfo.bundleSHA256, candInfo.treeMerkleSHA256); rerr != nil {
 		_ = tx.Rollback()
 		s.emitAudit(ctx, orgID, approverPrincipalID, requestID, "extension.activation_blocked_revoked", "extension_installation", installationID, map[string]any{
@@ -1446,11 +1589,11 @@ func (s *LifecycleService) ApproveEscalatedUpgrade(ctx context.Context, installa
 	res, err := tx.ExecContext(ctx, s.rebind(`
 		UPDATE extension_installations
 		SET previous_pinned_version_id = ?, active_version_id = ?, candidate_version_id = NULL,
-		    state = ?, approved_permissions_json = ?, approved_by_principal_id = ?, approved_at_ms = ?,
-		    version = version + 1, updated_at_ms = ?
+		    state = ?, approved_permissions_json = ?, approved_permissions_sha256 = ?, approved_by_principal_id = ?, approved_at_ms = ?,
+		    canary_weight_bps = ?, version = version + 1, updated_at_ms = ?
 		WHERE id = ? AND version = ?`),
-		nullStrPtr(prevPinnedForUpdate), *rowData.candidateVerID, StateEnabledActive,
-		string(permsJSON), approverPrincipalID, now, now, installationID, expectedVersion,
+		nullStrPtr(prevPinnedForUpdate), *rowData.candidateVerID, targetState,
+		string(permsJSON), approvedPermissionsSHA256(permsJSON), approverPrincipalID, now, weight, now, installationID, expectedVersion,
 	)
 	if err != nil {
 		return nil, err
@@ -1659,9 +1802,10 @@ func (s *LifecycleService) RollbackInstallation(ctx context.Context, installatio
 	res, err := tx.ExecContext(ctx, s.rebind(`
 		UPDATE extension_installations
 		SET active_version_id = ?, previous_pinned_version_id = NULL, candidate_version_id = NULL,
-		    state = ?, approved_permissions_json = ?, version = version + 1, updated_at_ms = ?
+		    state = ?, approved_permissions_json = ?, approved_permissions_sha256 = ?, canary_weight_bps = 0,
+		    version = version + 1, updated_at_ms = ?
 		WHERE id = ? AND version = ?`),
-		targetPrevInfo.id, StateEnabledActive, string(permsJSON), now, installationID, expectedVersion,
+		targetPrevInfo.id, StateEnabledActive, string(permsJSON), approvedPermissionsSHA256(permsJSON), now, installationID, expectedVersion,
 	)
 	if err != nil {
 		return nil, err
@@ -1955,10 +2099,10 @@ func (s *LifecycleService) EnableDisabledInstallation(ctx context.Context, insta
 
 	res, err := tx.ExecContext(ctx, s.rebind(`
 		UPDATE extension_installations
-		SET state = ?, approved_permissions_json = ?, approved_by_principal_id = ?, approved_at_ms = ?,
-		    version = version + 1, updated_at_ms = ?
+		SET state = ?, approved_permissions_json = ?, approved_permissions_sha256 = ?, approved_by_principal_id = ?, approved_at_ms = ?,
+		    canary_weight_bps = 0, version = version + 1, updated_at_ms = ?
 		WHERE id = ? AND version = ? AND state = ?`),
-		StateEnabledActive, string(permsJSON), actorID, now, now,
+		StateEnabledActive, string(permsJSON), approvedPermissionsSHA256(permsJSON), actorID, now, now,
 		installationID, expectedVersion, StateInstalledDisabled,
 	)
 	if err != nil {
@@ -2506,7 +2650,8 @@ func (s *LifecycleService) GetInstallation(ctx context.Context, installationID s
 		       ei.active_version_id, va.semver,
 		       ei.previous_pinned_version_id, ei.candidate_version_id, vc.semver,
 		       ei.state, ei.approved_permissions_json, ei.approved_by_principal_id,
-		       ei.approved_at_ms, ei.quarantine_reason, ei.version, ei.created_at_ms, ei.updated_at_ms
+		       ei.approved_at_ms, ei.quarantine_reason, ei.canary_weight_bps,
+		       COALESCE(ei.approved_permissions_sha256, ''), ei.version, ei.created_at_ms, ei.updated_at_ms
 		FROM extension_installations ei
 		JOIN extension_packages ep ON ep.id = ei.package_id
 		LEFT JOIN extension_versions va ON va.id = ei.active_version_id
@@ -2528,7 +2673,7 @@ func (s *LifecycleService) GetInstallation(ctx context.Context, installationID s
 	if err := row.Scan(
 		&rec.InstallationID, &rec.PackageID, &rec.CanonicalName, &rec.OriginTrustTier,
 		&activeID, &activeVer, &prevID, &candID, &candVer,
-		&rec.State, &permsRaw, &approvedBy, &approvedAt, &quarantineR,
+		&rec.State, &permsRaw, &approvedBy, &approvedAt, &quarantineR, &rec.CanaryWeightBps, &rec.ApprovedPermissionsSHA256,
 		&rec.Version, &rec.CreatedAtMs, &rec.UpdatedAtMs,
 	); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -2669,17 +2814,19 @@ func (s *LifecycleService) removeLockfileEntry(canonicalName string, nowMs int64
 }
 
 type installationRowInfo struct {
-	id              string
-	packageID       string
-	canonicalName   string
-	originTrustTier string
-	activeVerID     *string
-	prevPinnedVerID *string
-	candidateVerID  *string
-	state           string
-	approvedPerms   PermissionSet
-	approvedBy      *string
-	version         int64
+	id               string
+	packageID        string
+	canonicalName    string
+	originTrustTier  string
+	activeVerID      *string
+	prevPinnedVerID  *string
+	candidateVerID   *string
+	state            string
+	approvedPerms    PermissionSet
+	approvedBy       *string
+	canaryWeightBps  int
+	approvedPermsSHA string
+	version          int64
 }
 
 func (s *LifecycleService) loadInstallationForTx(ctx context.Context, tx *sql.Tx, installationID string) (*installationRowInfo, error) {
@@ -2690,17 +2837,19 @@ func (s *LifecycleService) loadInstallationForTx(ctx context.Context, tx *sql.Tx
 		candID   sql.NullString
 		permsRaw string
 		appBy    sql.NullString
+		appSHA   sql.NullString
 	)
 	err := tx.QueryRowContext(ctx, s.rebind(`
 		SELECT ei.id, ei.package_id, ep.canonical_name, ep.origin_trust_tier,
 		       ei.active_version_id, ei.previous_pinned_version_id, ei.candidate_version_id,
-		       ei.state, ei.approved_permissions_json, ei.approved_by_principal_id, ei.version
+		       ei.state, ei.approved_permissions_json, ei.approved_by_principal_id,
+		       ei.canary_weight_bps, ei.approved_permissions_sha256, ei.version
 		FROM extension_installations ei
 		JOIN extension_packages ep ON ep.id = ei.package_id
 		WHERE ei.id = ?`), installationID,
 	).Scan(
 		&info.id, &info.packageID, &info.canonicalName, &info.originTrustTier,
-		&actID, &prevID, &candID, &info.state, &permsRaw, &appBy, &info.version,
+		&actID, &prevID, &candID, &info.state, &permsRaw, &appBy, &info.canaryWeightBps, &appSHA, &info.version,
 	)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -2712,6 +2861,7 @@ func (s *LifecycleService) loadInstallationForTx(ctx context.Context, tx *sql.Tx
 	info.prevPinnedVerID = nullToPtr(prevID)
 	info.candidateVerID = nullToPtr(candID)
 	info.approvedBy = nullToPtr(appBy)
+	info.approvedPermsSHA = appSHA.String
 	if strings.TrimSpace(permsRaw) != "" {
 		if jerr := json.Unmarshal([]byte(permsRaw), &info.approvedPerms); jerr != nil {
 			return nil, fmt.Errorf("installer: corrupt approved_permissions_json: %w", jerr)

@@ -292,10 +292,10 @@ export async function getExtensionBlastRadius(id: string) {
   return result.data;
 }
 
-export async function approveExtension(id: string, etag: string, enableImmediately: boolean, acknowledgeUnverified: boolean) {
+export async function approveExtension(id: string, etag: string, enableImmediately: boolean, acknowledgeUnverified: boolean, canaryWeightBps?: number) {
   const result = await api.POST('/admin/v1/extensions/{installationId}/approve-permissions', {
     params: {path: {installationId: id}, header: {'If-Match': etag}},
-    body: {enable_immediately: enableImmediately, acknowledge_unverified_external: acknowledgeUnverified},
+    body: {enable_immediately: enableImmediately, acknowledge_unverified_external: acknowledgeUnverified, ...(canaryWeightBps !== undefined ? {canary_weight_bps: canaryWeightBps} : {})},
   });
   if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
   return result.data;
@@ -324,6 +324,49 @@ export async function unquarantineExtension(id: string, etag: string, reason: st
   });
   if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
   notifySecurityStateChanged();
+  return result.data;
+}
+
+// TP-IMP-0088 marketplace lifecycle wrappers (calm disable, canary
+// promotion, publisher validation, review requests, yank).
+export async function disableExtension(id: string, etag: string, reason?: string) {
+  const result = await api.POST('/admin/v1/extensions/{installationId}/disable', {
+    params: {path: {installationId: id}, header: {'If-Match': etag}}, body: {reason: reason ?? ''},
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function promoteExtensionCanary(id: string, etag: string, reason?: string) {
+  const result = await api.POST('/admin/v1/extensions/{installationId}/canary/promote', {
+    params: {path: {installationId: id}, header: {'If-Match': etag}}, body: {reason: reason ?? ''},
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function validatePublisherSubmission(body: components['schemas']['PublisherValidateRequest']) {
+  const result = await api.POST('/admin/v1/marketplace/publisher/validate', {body});
+  // 422 carries a full BLOCKED report (not an error envelope).
+  if (result.response.status === 422) {
+    const payload = (result.data ?? result.error) as components['schemas']['PublisherValidationReport'] | undefined;
+    if (payload && Array.isArray(payload.stages)) return payload;
+  }
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function requestMarketplaceReview(packageId: string, canonicalName: string, version: string) {
+  const result = await api.POST('/admin/v1/marketplace/review-requests', {body: {package_id: packageId, canonical_name: canonicalName, version}});
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function yankMarketplaceVersion(packageId: string, version: string) {
+  const result = await api.POST('/admin/v1/marketplace/catalog/{packageId}/versions/{version}/yank', {
+    params: {path: {packageId, version}}, body: {},
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
   return result.data;
 }
 
