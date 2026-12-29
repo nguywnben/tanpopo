@@ -1,0 +1,19 @@
+[package]
+name = "tanpopo-sdk"
+version = "1.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "Official Rust guest SDK for Tanpopo extensions (FEAT-102): zero-dependency typed contracts, secret-free broker builders, and the canonical slice ABI for wasm32 guests."
+repository = "https://github.com/nguywnben/tanpopo"
+keywords = ["tanpopo", "extension", "wasm"]
+categories = ["api-bindings", "wasm"]
+
+[lib]
+name = "tanpopo_sdk"
+crate-type = ["cdylib", "rlib"]
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"

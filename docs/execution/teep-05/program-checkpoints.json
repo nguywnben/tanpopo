@@ -1646,6 +1646,30 @@
       "code_reviewer_review_id": "REV-TPIMP0090-AMEND-CR",
       "security_auditor_review_id": "REV-TPIMP0090-AMEND-SA",
       "reason": "TP-IMP-0090 sanctioned admin operations absent from frozen target (PAND-128, Tech Lead ruling 01a2bf67-6ced-71cf-a2c8-55c62ab04256 item 1): DOM-19/FEAT-112..114 normatively require GET /admin/v1/notification-channels (AC-113-03), PATCH /admin/v1/notifications/inbox/{notificationId} (AC-112-01..03 state transitions beyond the frozen target POST .../read sub-action), POST /admin/v1/webhooks/{subscriptionId}/test-ping (AC-114-01/02), and POST /admin/v1/webhooks/{subscriptionId}/signing-secret/rotate + .../promote (AC-114-01 dual-secret rotation with grace window), but the frozen admin-v1-target.yaml omits all five. 6d784ea863f427b3d1f233412d91a5fc8bab79d3 adds exactly those five exact method+path triples to SANCTIONED_ADMIN_OPS, subtracted from invented only when label == \"admin\"; dataplane behavior, the RC9-deleted check, and the TP-IMP-0106 terminal equality limb are unchanged, and any other beyond-target operation still fails CONTRACT-COMPAT. Frozen target byte-identical; fixtures cover sanctioned-pass, unsanctioned-still-fails, and dataplane-boundary-still-fails (test_validate_active_implementation.py + test_verify_historical_checkpoints.py = 97 tests OK). Dual-approved: Code Reviewer APPROVE 01a2bf8f-0275-7ec5-84d5-0a5ec5f1c5cb (REV-TPIMP0090-AMEND-CR, verdict_sha256 ffb0612913c12b9c341b784be2d36ed771f0137fcb44403d6d3102748c6a85f7) and Security Auditor APPROVE 01a2bf95-0dc3-7a19-804d-9ef624a47178 (REV-TPIMP0090-AMEND-SA, verdict_sha256 8ec61b4fbb888d7dd142870e5b3561ae0875ea8f091b80ba4e4f9306fd9d5883), both bound to 6d784ea8, amendment limb only (commit_sha is the implementation head a358d6b6 per TPIMP0078-SANCTIONED-ADMIN-OPS pattern, with covered_commits=[6d784ea8] accounting the validator-touching commit inside the qualified head; REV records bind reviewed_sha=a358d6b6 to their approval comments bound to 6d784ea8). Residual recorded: the sanctioned set is a known frozen-target gap inherited by TP-IMP-0106 target-parity reckoning through the same pillar; it does not satisfy the 0106 equality limb and must be reconciled before 0106 acceptance. This record commit touches program-checkpoints.json only."
+    },
+    {
+      "amendment_id": "TPIMP0084-SYNC-MERGE-COVERAGE",
+      "commit_sha": "7a36e980c9d1be8116ec426f3df0b2f5229df929",
+      "covered_commits": [
+        "0f3d279e54311080529f6f3546ec522959df4d9d",
+        "1cb64429afded13106d027bb79e9d2f7af35e0e2",
+        "4460f780f55289ab26ae291f1d12dd0b0232445e",
+        "4b4969799bb8dd7ec1b13be503c81dfff3324fe0",
+        "5868bfae3d420b26ae776022bfda2902e368bcff",
+        "5931fe325322f8727815a265f35a9cd616366caa",
+        "67a3160d56931449896e63dbdaf23c2b1b400391",
+        "702addb1b54d9f48eb399a1c5fbaade5e3f3af4e",
+        "ad9ad0b4712ec956dcc0792594a1afda0788f03c",
+        "b2355e448dd0237e5260057cef58fbfdbc0cc691",
+        "b4a25918d928c13970d2b31dccb5e7e0e47b703b",
+        "b62b4c75cb4b184e72776ec46ecc7d7c7ab1fee2",
+        "e1b4a61d66143375bec7db0c6275e6eb377ccb84",
+        "e7ade4c3b7efa2991bcf3b0263fc6c13d55c384d",
+        "fee0c3edf88de9c45d59da8d3a338ec4968d7d5d"
+      ],
+      "code_reviewer_review_id": "REV-TP-IMP-0084-CR",
+      "security_auditor_review_id": "REV-TP-IMP-0084-SA",
+      "reason": "TP-IMP-0084 sync-merge coverage (PAND-122): qualified head 7a36e980 sync-merged develop 9541061a (TP-IMP-0081 remediation PR #104 + TP-IMP-0085 PR #102 content) into the slice branch; peer post-acceptance branch commits of TP-IMP-0085/other slices (extension category/sidecar work) thereby entered TP-IMP-0084 range 478ff4d0..7a36e980 and, on the merged develop tip 98c304bc, surfaced as 48 PATH-ATTRIBUTION + 2 SLICE-ISOLATION + 15 UNATTRIBUTED-COMMIT validator findings (strict baseline at pre-merge develop 9164222d was 0; all 65 findings name only the covered peer commits, zero TP-IMP-0084 slice commits). This record covers those 15 peer commits (each a verified ancestor of 7a36e980): dual-approved by Code Reviewer APPROVE REV-TP-IMP-0084-CR and Security Auditor APPROVE REV-TP-IMP-0084-SA, both bound to 7a36e980 (QA wave-exit PASS on same head). No path ownership change, no production code; this record commit touches program-checkpoints.json only. Precedent: TPIMP0080-SYNC-MERGE-COVERAGE, TPIMP0081-STAGING-AUDIT-ACTOR-PAND177."
     }
   ]
 }
