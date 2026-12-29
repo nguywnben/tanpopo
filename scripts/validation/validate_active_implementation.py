@@ -250,6 +250,21 @@ SANCTIONED_ADMIN_OPS = {
     ("GET", "/admin/v1/organizations/{orgId}/compliance-profile"),
     ("PATCH", "/admin/v1/organizations/{orgId}/compliance-profile"),
     ("POST", "/admin/v1/compliance/evidence-packs/verify"),
+    # TP-IMP-0090 notification ops (Tech Lead ruling
+    # 01a2bf67-6ced-71cf-a2c8-55c62ab04256 on PAND-128): DOM-19 /
+    # FEAT-112..114 normatively require these five operations
+    # (AC-113-03 notification-channels inspection, AC-112-01..03
+    # inbox state transitions beyond the frozen target's read-only
+    # sub-action, AC-114-01/02 test ping, AC-114-01 dual-secret
+    # rotation stage/promote), absent from the frozen admin-v1
+    # target. Exact registered pairs only. This sanction is
+    # inherited by the TP-IMP-0106 HEAD == frozen-target equality
+    # limb and does not satisfy it.
+    ("GET", "/admin/v1/notification-channels"),
+    ("PATCH", "/admin/v1/notifications/inbox/{notificationId}"),
+    ("POST", "/admin/v1/webhooks/{subscriptionId}/test-ping"),
+    ("POST", "/admin/v1/webhooks/{subscriptionId}/signing-secret/rotate"),
+    ("POST", "/admin/v1/webhooks/{subscriptionId}/signing-secret/promote"),
 }
 # TP-IMP-0066 sanctioned dataplane operations (Tech Lead ruling, PAND-104):
 # the ratified TP-IMP-0066 spec normatively requires these three

@@ -1134,6 +1134,36 @@ class TestActiveImplementation(unittest.TestCase):
         ])
         self._assert_code("CONTRACT-COMPAT")
 
+    # ---- TP-IMP-0090 sanctioned admin ops (Tech Lead ruling
+    # 01a2bf67-6ced-71cf-a2c8-55c62ab04256 on PAND-128)
+    def test_p_contract_sanctioned_admin_ops_0090_pass(self):
+        self._add_ops_to_head_yaml(self.root, "openapi/admin-v1.yaml", [
+            ("get", "/admin/v1/notification-channels"),
+            ("patch", "/admin/v1/notifications/inbox/{notificationId}"),
+            ("post", "/admin/v1/webhooks/{subscriptionId}/test-ping"),
+            ("post", "/admin/v1/webhooks/{subscriptionId}/signing-secret/rotate"),
+            ("post", "/admin/v1/webhooks/{subscriptionId}/signing-secret/promote"),
+        ])
+        codes, findings = self._codes()
+        self.assertNotIn("CONTRACT-COMPAT", codes, [f.line() for f in findings])
+
+    def test_n_contract_unsanctioned_op_0090_still_fails(self):
+        self._add_ops_to_head_yaml(self.root, "openapi/admin-v1.yaml", [
+            ("get", "/admin/v1/notification-channels"),
+            ("patch", "/admin/v1/notifications/inbox/{notificationId}/bogus"),
+        ])
+        self._assert_code("CONTRACT-COMPAT")
+
+    def test_n_contract_sanctioned_0090_triple_dataplane_still_fails(self):
+        self._add_ops_to_head_yaml(self.root, "openapi/dataplane-v1.yaml", [
+            ("get", "/admin/v1/notification-channels"),
+            ("patch", "/admin/v1/notifications/inbox/{notificationId}"),
+            ("post", "/admin/v1/webhooks/{subscriptionId}/test-ping"),
+            ("post", "/admin/v1/webhooks/{subscriptionId}/signing-secret/rotate"),
+            ("post", "/admin/v1/webhooks/{subscriptionId}/signing-secret/promote"),
+        ])
+        self._assert_code("CONTRACT-COMPAT")
+
     # ---- TP-IMP-0081 sanctioned dataplane ops (Tech Lead ruling
     # 01a2b0ff-8ad1-72d5-992f-3ecfa2d5113f on PAND-119)
     def test_p_contract_sanctioned_dataplane_ops_0081_pass(self):
