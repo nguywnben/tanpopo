@@ -627,22 +627,128 @@ CKPT_UNION_ARRAYS = (("program_reviews", "review_id"),
                      ("program_findings", "finding_id"))
 
 
+SYNC_UNION_EXCUSED_EXACT = frozenset({
+    CKPT_REL,
+    "scripts/validation/validate_active_implementation.py",
+    "scripts/validation/test_validate_active_implementation.py",
+    "internal/admin/http/openapi_contract_test.go",
+})
+SYNC_UNION_DIST_PREFIX = "internal/webui/dist/"
+SYNC_UNION_VALIDATOR_PATHS = (
+    "scripts/validation/validate_active_implementation.py",
+    "scripts/validation/test_validate_active_implementation.py",
+)
+SYNC_UNION_CONTRACT_PATH = "internal/admin/http/openapi_contract_test.go"
+_ROUTE_CONST_RE = re.compile(r"^\s*const\s+expectedRoutes\s*=\s*(\d+)\s*$")
+
+
+def _sync_union_excused(path: str) -> bool:
+    return (path in SYNC_UNION_EXCUSED_EXACT
+            or path.startswith(SYNC_UNION_DIST_PREFIX))
+
+
+def _lines_at(root: Path, ref: str, rel: str):
+    raw = git_show_bytes(root, ref, rel)
+    if raw is None:
+        return None
+    try:
+        return raw.decode("utf-8").splitlines()
+    except UnicodeDecodeError:
+        return None
+
+
+def _three_way_line_union(base_lines, p1_lines, p2_lines):
+    """Mechanical line-multiset union against base: base lines minus
+    each side's removals plus each side's additions (counts floored
+    at zero). A line dropped or invented by the resolution fails."""
+    from collections import Counter
+    cb, c1, c2 = Counter(base_lines), Counter(p1_lines), Counter(p2_lines)
+    expected = {}
+    for line in set(cb) | set(c1) | set(c2):
+        n = (cb[line] - max(cb[line] - c1[line], 0)
+             - max(cb[line] - c2[line], 0)
+             + max(c1[line] - cb[line], 0) + max(c2[line] - cb[line], 0))
+        if n > 0:
+            expected[line] = n
+    return expected
+
+
+def _line_multiset(lines) -> dict:
+    from collections import Counter
+    return {line: n for line, n in Counter(lines).items() if n > 0}
+
+
 def _ckpt_union_resolution_ok(root: Path, m: str, p1: str, p2: str,
                               base: str, mt_tree: str, conflict_paths) -> bool:
     """Narrow post-acceptance sync exception: merge-tree conflicts
-    only on program-checkpoints.json, every other path byte-equals
-    the merge-tree result, each append-only checkpoints array in the
+    only on the excused sync paths (program-checkpoints.json, the two
+    validator files, the OpenAPI contract test, generated
+    internal/webui/dist/**), every non-excused path byte-equals the
+    merge-tree result, each append-only checkpoints array in the
     resolved tree is the exact union of both parents' entries (deep
-    equality per ID, no duplicates/gaps/inventions), and every other
-    top-level key follows the per-key 3-way result against base."""
-    if set(conflict_paths) != {CKPT_REL}:
+    equality per ID, no duplicates/gaps/inventions), every other
+    top-level key follows the per-key 3-way result against base, and
+    each excused class resolves mechanically against both parents
+    with no novel content: dist blobs equal a parent's blob (or
+    absence), validator lines equal the 3-way line-multiset union,
+    and the contract test stripped of comments/expectedRoutes equals
+    the 3-way union with N_m == N_p1 + N_p2 - N_base. VALIDATOR-LOCK
+    is not discharged by this exception."""
+    conflicts = set(conflict_paths)
+    if not conflicts or not all(_sync_union_excused(p) for p in conflicts):
         return False
     want = _tree_entries(root, mt_tree)
     got = _tree_entries(root, m)
-    if want is None or got is None or set(want) != set(got):
+    if want is None or got is None:
         return False
-    for path, val in want.items():
-        if path != CKPT_REL and got[path] != val:
+    for path in set(want) | set(got):
+        if path in conflicts:
+            continue
+        if got.get(path) != want.get(path):
+            return False
+    # Generated dist: every path's merged state must be a parent's state.
+    p1_entries = _tree_entries(root, p1)
+    p2_entries = _tree_entries(root, p2)
+    if p1_entries is None or p2_entries is None:
+        return False
+    if any(p.startswith(SYNC_UNION_DIST_PREFIX) for p in conflicts):
+        dist_paths = {p for p in set(got) | set(p1_entries) | set(p2_entries)
+                      if p.startswith(SYNC_UNION_DIST_PREFIX)}
+        for path in dist_paths:
+            if got.get(path) not in (p1_entries.get(path), p2_entries.get(path)):
+                return False
+    # Locked validator files: exact 3-way line-multiset union.
+    for rel in SYNC_UNION_VALIDATOR_PATHS:
+        if rel not in conflicts:
+            continue
+        bl = _lines_at(root, base, rel)
+        l1 = _lines_at(root, p1, rel)
+        l2 = _lines_at(root, p2, rel)
+        lm = _lines_at(root, m, rel)
+        if bl is None or l1 is None or l2 is None or lm is None:
+            return False
+        if _line_multiset(lm) != _three_way_line_union(bl, l1, l2):
+            return False
+    # Contract test: stripped 3-way union + additive route const.
+    if SYNC_UNION_CONTRACT_PATH in conflicts:
+        sides = {}
+        counts = {}
+        for label, ref in (("base", base), ("p1", p1), ("p2", p2), ("m", m)):
+            lines = _lines_at(root, ref, SYNC_UNION_CONTRACT_PATH)
+            if lines is None:
+                return False
+            consts = [int(mo.group(1)) for ln in lines
+                      if (mo := _ROUTE_CONST_RE.match(ln))]
+            if len(consts) != 1:
+                return False
+            counts[label] = consts[0]
+            sides[label] = [ln for ln in lines
+                            if not ln.lstrip().startswith("//")
+                            and not _ROUTE_CONST_RE.match(ln)]
+        if counts["m"] != counts["p1"] + counts["p2"] - counts["base"]:
+            return False
+        if _line_multiset(sides["m"]) != _three_way_line_union(
+                sides["base"], sides["p1"], sides["p2"]):
             return False
     docs = {k: _json_doc_at(root, ref, CKPT_REL)
             for k, ref in (("base", base), ("p1", p1), ("p2", p2), ("m", m))}
