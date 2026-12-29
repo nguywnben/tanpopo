@@ -124,7 +124,7 @@ func TestTemplateSecretFreeExportAndAuthSynthesis(t *testing.T) {
 		t.Fatalf("langfuse basic auth mismatch: %s %s", headerName, headerValue)
 	}
 	hec, _ := TemplateByID("splunk-hec")
-	name, value, err := SynthesizeAuthHeader(hec, map[string]string{"hec_token": "tok123"})
+	name, value, err := SynthesizeAuthHeader(hec, map[string]string{"splunk_hec_token": "tok123"})
 	if err != nil || name != "Authorization" || value != "Splunk tok123" {
 		t.Fatalf("splunk auth mismatch: %s %q %v", name, value, err)
 	}
