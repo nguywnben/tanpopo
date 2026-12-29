@@ -330,3 +330,69 @@ func TestTPIMP0092PlaygroundBridgeForwardsMcpSessionHeaders(t *testing.T) {
 		t.Fatalf("forwarded Mcp-Session-Id=%q MCP-Protocol-Version=%q", sawSession, sawVersion)
 	}
 }
+
+// CR final-review regression (head 0f161e85): the playground.session_revoked
+// audit must record only a revoke that actually succeeded — a failed revoke
+// (409 version conflict) leaves zero such rows while the key stays live.
+func TestTPIMP0092PlaygroundRevokeAuditOnlyOnSuccess(t *testing.T) {
+	h := newPart2TestHarness(t, 20)
+	h.fk.Set(time.Date(2026, time.November, 30, 23, 58, 0, 0, time.UTC))
+	boot, cookie := h.bootstrapOwner(t, "Revoke Audit Org", "playground-project")
+	session := tpimp0092CreatePlaygroundSession(t, h, boot, cookie)
+	revokePath := "/admin/v1/playground/sessions/" + session.SessionID + "/revoke"
+
+	countRevokedAudits := func() int {
+		t.Helper()
+		var n int
+		if err := h.st.RawDB().QueryRowContext(context.Background(),
+			`SELECT COUNT(1) FROM audit_events WHERE event_type = 'playground.session_revoked' AND target_id = ?`,
+			session.SessionID).Scan(&n); err != nil {
+			t.Fatalf("count session_revoked audits: %v", err)
+		}
+		return n
+	}
+	if n := countRevokedAudits(); n != 0 {
+		t.Fatalf("session_revoked audits before revoke = %d, want 0", n)
+	}
+
+	// Inject a version conflict: the replacement service bumps the key
+	// version inside RevokeWithReceipt's NowMs call (after the handler
+	// fetched the current version, before the service re-reads it).
+	origVKeys := h.srv.vkeys
+	bumped := false
+	conflictSvc, err := vkey.NewService(vkey.ServiceConfig{
+		DB:        h.st.RawDB(),
+		Snapshots: h.snapshots,
+		AuditSink: h.auditLog,
+		NowMs: func() int64 {
+			if !bumped {
+				bumped = true
+				if _, berr := h.st.RawDB().ExecContext(context.Background(),
+					`UPDATE virtual_keys SET version = version + 1 WHERE id = ?`, session.SessionID); berr != nil {
+					t.Errorf("bump key version: %v", berr)
+				}
+			}
+			return time.Now().UnixMilli()
+		},
+	})
+	if err != nil {
+		t.Fatalf("conflict vkey service: %v", err)
+	}
+	h.srv.vkeys = conflictSvc
+	conflicted := h.doAuthedCookie(t, http.MethodPost, revokePath, cookie, boot.CSRFToken, "", map[string]any{})
+	h.srv.vkeys = origVKeys
+	if conflicted.Code != http.StatusConflict {
+		t.Fatalf("conflicted revoke status=%d body=%s want 409", conflicted.Code, conflicted.Body.String())
+	}
+	if n := countRevokedAudits(); n != 0 {
+		t.Fatalf("session_revoked audits after failed revoke = %d, want 0", n)
+	}
+
+	revoked := h.doAuthedCookie(t, http.MethodPost, revokePath, cookie, boot.CSRFToken, "", map[string]any{})
+	if revoked.Code != http.StatusOK {
+		t.Fatalf("revoke status=%d body=%s", revoked.Code, revoked.Body.String())
+	}
+	if n := countRevokedAudits(); n != 1 {
+		t.Fatalf("session_revoked audits after successful revoke = %d, want 1", n)
+	}
+}

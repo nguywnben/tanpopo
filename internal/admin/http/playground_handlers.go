@@ -97,13 +97,6 @@ func (s *Server) handleRevokePlaygroundSession(w http.ResponseWriter, r *http.Re
 		writeJSON(w, http.StatusOK, playgroundSessionRevokeResponse{SessionID: sessionID, State: "EXPIRED"})
 		return
 	}
-	if aerr := s.appendOpsAudit(r, sc.Actor.PrincipalID, "playground.session_revoked", sessionID, map[string]any{
-		"org_id": orgID,
-		"state":  state,
-	}); aerr != nil {
-		writeErrorEnvelope(w, r, http.StatusInternalServerError, "audit_failed", "upstream_error", "playground session revocation could not be recorded", true, nil)
-		return
-	}
 	receipt, rerr := s.vkeys.RevokeWithReceipt(r.Context(), vkey.RevokeParams{
 		OrgID: orgID, KeyID: sessionID, ExpectedVersion: version,
 		Mode: vkey.RevokeModeStandard, Reason: "playground session end (PG-006)", ActorID: sc.Actor.PrincipalID,
@@ -117,6 +110,15 @@ func (s *Server) handleRevokePlaygroundSession(w http.ResponseWriter, r *http.Re
 		default:
 			writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed revoking playground session", true, nil)
 		}
+		return
+	}
+	// Audit only the revoke that actually succeeded; a failed revoke must
+	// not leave a false session_revoked record for a still-live key.
+	if aerr := s.appendOpsAudit(r, sc.Actor.PrincipalID, "playground.session_revoked", sessionID, map[string]any{
+		"org_id": orgID,
+		"state":  receipt.Summary.State,
+	}); aerr != nil {
+		writeErrorEnvelope(w, r, http.StatusInternalServerError, "audit_failed", "upstream_error", "playground session revocation could not be recorded", true, nil)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
