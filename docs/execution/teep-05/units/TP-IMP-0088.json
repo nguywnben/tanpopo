@@ -23,20 +23,32 @@
     "TP-IMP-0085",
     "TP-IMP-0087"
   ],
-  "lifecycle_state": "IMPLEMENTATION_IN_PROGRESS",
+  "lifecycle_state": "TECHNICALLY_ACCEPTED_DELEGATED",
   "attempt": 1,
   "multica_issue_key": "PAND-126",
   "multica_issue_id": "01a2735e-cbb8-7923-9626-14a01f3e3a67",
   "slice_branch": "pand-tp-imp-0088",
-  "slice_pr_number": null,
+  "slice_pr_number": 108,
   "starting_checkpoint_sha": "9164222d4c7abc54aa889d7a5dcc4f71032bb2f7",
-  "implementation_sha": null,
-  "qualified_sha": null,
+  "implementation_sha": "a0d28461e7c3507e7348f9d473a07c00f3b8a19b",
+  "qualified_sha": "a0d28461e7c3507e7348f9d473a07c00f3b8a19b",
   "implementer_agent_id": "4e5d6e08-6e28-4c49-b17a-c10a8b58fb96",
   "writer_grant_id": null,
-  "verification_status": "NOT_STARTED",
-  "verification_evidence": [],
-  "independent_review_ids": [],
+  "verification_status": "PASS",
+  "verification_evidence": [
+    {
+      "kind": "QA_VERIFICATION",
+      "verdict": "PASS",
+      "reviewed_sha": "a0d28461e7c3507e7348f9d473a07c00f3b8a19b",
+      "reviewer_agent_id": "68a835d6-e39f-4869-8190-bf9146aea8a0",
+      "multica_comment_id": "01a2bf9e-32ea-7e05-8927-b1b47e61cf74",
+      "verdict_sha256": "b76b2c1fded4b95e5c795ae7121e484b453aa2e5a94f266b2dd8ff659b111479"
+    }
+  ],
+  "independent_review_ids": [
+    "REV-TP-IMP-0088-CR",
+    "REV-TP-IMP-0088-SA"
+  ],
   "path_refinements": [
     {
       "unit_id": "TP-IMP-0088",
@@ -123,13 +135,45 @@
   ],
   "migration_refinements": [],
   "blocker_or_failure": null,
-  "acceptance_authority": null,
-  "accepted_by_role": null,
-  "accepted_comment_id": null,
+  "acceptance_authority": "DELEGATED_ENGINEERING_TEAM_DEC_105",
+  "accepted_by_role": "Tech Lead",
+  "accepted_comment_id": "01a2bfa8-0523-7bab-a353-fb04a30d92cf",
   "founder_final_acceptance": false,
   "w6_production_runtime_certified": false,
   "feature_count": 3,
   "ac_count": 9,
   "ctv_count": 0,
-  "obligation_count": 3
+  "obligation_count": 3,
+  "deviations": [
+    {
+      "id": "DEV-0088-A",
+      "summary": "Publisher Stage 1 pass details say \"verified\" where checks are structural (issuer host shape, subject/DNS scope binding); Fulcio/Rekor signature verification remains publisher-CI evidence as stated in the OpenAPI summary. Recorded per Code Reviewer delta verdict 01a2bf92 and Security Auditor verdict 01a2bf95; Tech Lead acceptance 01a2bfa8 carries it as non-blocking.",
+      "source": "CR verdict 01a2bf92; SA verdict 01a2bf95; TL acceptance 01a2bfa8"
+    },
+    {
+      "id": "DEV-0088-B",
+      "summary": "Console banner keys auto-promote copy off the verdict rather than the auto_promote flag (ExtensionsPage.tsx). Display nit for the next touch; stage-7 detail labels auto-promote advisory with Delta-P publisher-attested in the portal and host-recomputed at staging/upgrade.",
+      "source": "CR verdict 01a2bf92 residuals; SA verdict 01a2bf95"
+    },
+    {
+      "id": "DEV-0088-C",
+      "summary": "No dedicated regression tests yet for the stage-to-approve companion-dependency window or the HTTP canary-weight 10000 rejection; both behaviors are correct by inspection (companion recheck in-tx at fresh/escalated approve and canary promote; any non-zero escalated weight routes through the validating entry point) with suites green. Add regression tests on next touch.",
+      "source": "SA verdict 01a2bf95 remaining nits; TL acceptance 01a2bfa8"
+    },
+    {
+      "id": "DEV-0088-D",
+      "summary": "Yank audit append (extension.catalog_yanked) is best-effort with append errors discarded (Low): the durable DB row is the primary record, and an audit-append failure must not un-yank or contradict persisted state. A log/metric on append failure is a follow-up, not a gate.",
+      "source": "SA verdict 01a2bf95 (accepted best-effort with residual Low); TL acceptance 01a2bfa8"
+    },
+    {
+      "id": "DEV-0088-E",
+      "summary": "STAGED_PENDING_CONSENT is a reserved LC-18 state (installer constants + SM arcs + yaml enum) that no flow sets in this slice; acknowledged Info by SA/CR, to wire or remove in a later lifecycle slice.",
+      "source": "SA verdict 01a2bf95; CR verdict 01a2bf81"
+    },
+    {
+      "id": "DEV-0088-F",
+      "summary": "Live-PostgreSQL confirmation of yank boolean literals rides CI Stage 2 (dual-DB) on the recorded heads; unit-pinned TestYankDialectLiterals (TRUE/PG vs 1/SQLite) plus the SQLite durable round-trip TestSQLStoreYankRoundTrip cover the dialect logic hermetically.",
+      "source": "CR verdict 01a2bf81 C1; SA verdict 01a2bf95; TL acceptance 01a2bfa8"
+    }
+  ]
 }
