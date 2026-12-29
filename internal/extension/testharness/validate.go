@@ -57,6 +57,10 @@ type ValidationReport struct {
 	EntrypointSHA256      string            `json:"entrypoint_sha256,omitempty" yaml:"entrypoint_sha256,omitempty"`
 	CapabilityBadges      map[string]string `json:"capability_badges" yaml:"capability_badges"`
 	SchemaRef             string            `json:"schema_ref" yaml:"schema_ref"`
+	SDKLanguage           string            `json:"sdk_language,omitempty" yaml:"sdk_language,omitempty"`
+	SDKVersion            string            `json:"sdk_version,omitempty" yaml:"sdk_version,omitempty"`
+	ABIVersion            string            `json:"abi_version,omitempty" yaml:"abi_version,omitempty"`
+	Category              string            `json:"category,omitempty" yaml:"category,omitempty"`
 }
 
 // ValidateExtensionDir validates manifest.yaml against the embedded v1 JSON Schema, Core's
@@ -82,6 +86,19 @@ func ValidateExtensionDir(ctx context.Context, dir string) (*ValidationReport, *
 	vm, err := installer.ParseAndValidateManifest(manifestBytes, installer.DefaultValidationPolicy(), archiveFiles)
 	if err != nil {
 		return nil, nil, nil, classifyInstallerError(err)
+	}
+
+	// FEAT-102 polyglot SDK declaration gate (TP-IMP-0086): when the
+	// author ships tanpopo.sdk.json, enforce the SemVer ABI gate, the
+	// 12-category tier matrix, and the TS dual-tier hot-hook fence.
+	sdkProf, hasSDKProf, profErr := LoadSDKProfile(absDir)
+	if profErr != nil {
+		return nil, nil, nil, profErr
+	}
+	if hasSDKProf {
+		if verr := ValidateSDKProfile(sdkProf, vm); verr != nil {
+			return nil, nil, nil, verr
+		}
 	}
 
 	var entrypointSHA string
@@ -185,6 +202,12 @@ func ValidateExtensionDir(ctx context.Context, dir string) (*ValidationReport, *
 		EntrypointSHA256:      entrypointSHA,
 		CapabilityBadges:      badges,
 		SchemaRef:             manifestSchemaAssetPath,
+	}
+	if hasSDKProf && sdkProf != nil {
+		report.SDKLanguage = SanitizeTerminalText(sdkProf.SDKLanguage)
+		report.SDKVersion = SanitizeTerminalText(sdkProf.SDKVersion)
+		report.ABIVersion = SanitizeTerminalText(sdkProf.ABIVersion)
+		report.Category = SanitizeTerminalText(sdkProf.Category)
 	}
 	return report, vm, wasmBytes, nil
 }

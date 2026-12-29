@@ -254,4 +254,3 @@ func TestPluginReleaseSignAndVerifyRoundtrip(t *testing.T) {
 		t.Fatalf("release-verify after archive re-sign failed: code=%d stderr=%s", code, stderr)
 	}
 }
-
