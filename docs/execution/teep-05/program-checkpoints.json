@@ -1568,6 +1568,36 @@
       "verdict_sha256": "c3b2c3fc18c1e422faa56f785f0fc6691c99b7456faa1682fdcc1232db5a4fcc",
       "read_only_attestation": true,
       "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TPIMP0091-EXC-CR",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "verdict": "APPROVE",
+      "reviewed_sha": "9539189f6917fa52c3be9d52cffddf87392b6b6c",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-129",
+      "multica_comment_id": "01a2c579-7002-70e2-96ac-d2ea538a7fe3",
+      "verdict_sha256": "c4e81efea069181c8a7aed6d672b686aa2988a1085ea36f914c3960717d172f6",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TPIMP0091-EXC-SA",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "verdict": "APPROVE",
+      "reviewed_sha": "9539189f6917fa52c3be9d52cffddf87392b6b6c",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-129",
+      "multica_comment_id": "01a2c57c-9746-7704-a5d1-339772723a2e",
+      "verdict_sha256": "6f2a0dd3cfe1415604a93c29b978bc687580106262bf8ae461602bc7c7603546",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
     }
   ],
   "program_findings": [
@@ -2052,6 +2082,14 @@
       "code_reviewer_review_id": "REV-TPIMP0091-SYNC-CR",
       "security_auditor_review_id": "REV-TPIMP0091-SYNC-SA",
       "reason": "Dual-approved sync-merge coverage for the TP-IMP-0091 post-acceptance sync merge 06b6aa4fa32f16eace5ba2e8d4b17068bd24b6bf (parents 91cd0fb5 acceptance + 5d616337 develop PR #112, base 892e9528) per Tech Lead ruling 01a2c545-2329-7a5a-9959-470c2ad058b7 Option 1 (sync-merge coverage path; un-accept rejected). CR APPROVE 01a2c567-9416-7e02-93fd-eff862990c61 (sha256 4cec8a370588f6c3ea5a3a77b5bf38324ef1d4a857f1541ea8f85ac071ed7dde) + SA APPROVE 01a2c563-6671-73d3-9a0e-4d137b15cbf4 (sha256 c3b2c3fc18c1e422faa56f785f0fc6691c99b7456faa1682fdcc1232db5a4fcc) bound to the merge; QA PASS 01a2c56e-24a5-78a5-bee7-fa72da6112a3 (sha256 48579f37a0907eeade231dfc72a37ef9d98fbc2e299da342f0e809c0013b35a7) on the merged tree (146/146 console tests, full admin package, conformance at 283 routes). Conflict set independently reproduced by all three reviewers: 124 paths (108 internal/webui/dist/**, 15 web/console/src/i18n/locales/*.json, 1 internal/admin/http/openapi_contract_test.go); nothing else conflicts. Resolutions: contract test expectedRoutes 283 == 282+281-280 (C-6 additive formula, both tracing comments kept); locales exact per-key 3-way union (2277 base + 74 slice + 130 develop = 2481 keys per file, zero both-changed keys, zero deletions); dist by parent-blob classification over all 274 paths (23 both-changed at p1 blobs, 64 slice-only at slice state including deletions, 21 develop-only at develop blobs, 0 novel blobs) — intermediate parent-blob dist by design, full rebuild from merged sources follows as its own commit and is separately covered. Every other path byte-equal to independent merge-tree. First attempt 12c8257e (rename-detection staging corruption of paired hashed assets, caught by EVIL-MERGE audit) voided and redone as 06b6aa4f from untouched acceptance parent 91cd0fb5; all three corrected-head verdicts supersede their 12c8257e verdicts. Qualified 7a086b2c and acceptance 91cd0fb5 untouched. Tree differs from pure merge-tree only inside the resolution classes the pending TPIMP0091-SYNC-UNION-EXCEPTION amendment excuses; this record discharges VALIDATOR-LOCK for the merge. Recording commit is checkpoints-only and a direct child of the merge so the transition/self-bundled ranges stay exact."
+    },
+    {
+      "amendment_id": "TPIMP0091-SYNC-UNION-EXCEPTION",
+      "commit_sha": "9539189f6917fa52c3be9d52cffddf87392b6b6c",
+      "covered_commits": [],
+      "code_reviewer_review_id": "REV-TPIMP0091-EXC-CR",
+      "security_auditor_review_id": "REV-TPIMP0091-EXC-SA",
+      "reason": "Dual-approved validator amendment for the TP-IMP-0091 post-acceptance sync merge 06b6aa4fa32f16eace5ba2e8d4b17068bd24b6bf, per Tech Lead ruling 01a2c545-2329-7a5a-9959-470c2ad058b7 step 3 (TPIMP0090-SYNC-UNION-EXCEPTION / 746e8f5a precedent). Amendment commit 9539189f6917fa52c3be9d52cffddf87392b6b6c touches only scripts/validation/validate_active_implementation.py and its test file (+91/-4): the C-6 excused sync classes in _ckpt_union_resolution_ok gain web/console/src/i18n/locales/*.json with a mechanical no-novel-content proof — per-key 3-way JSON union vs merge-base (merged value equals the changed side's value; both-changed keys must equal a parent value; invented and dropped keys fail; absent/non-dict/duplicate-key documents fail closed via strict_json_loads; base-absent catalog is the empty catalog). Fixtures: locale union green inside the sync3 suite plus negatives dec106_10h (novel value), dec106_10i (dropped key), dec106_10j (altered shared key) — sync3 generator family 16 passed locally with deps installed, full validator suite 106 passed on the identical patch. CR APPROVE 01a2c579-7002-70e2-96ac-d2ea538a7fe3 (sha256 c4e81efea069181c8a7aed6d672b686aa2988a1085ea36f914c3960717d172f6) traced every proof branch fail-closed; SA APPROVE 01a2c57c-9746-7704-a5d1-339772723a2e (sha256 6f2a0dd3cfe1415604a93c29b978bc687580106262bf8ae461602bc7c7603546) verified scope containment (prefix+suffix class gate, post-acceptance branch only, all-conflicts gate unchanged) and the three new fixtures. Both bound to the amendment commit in isolated checkouts; the missing-node_modules CI-INTEGRITY cascade in the isolated checkouts was verified identical on parent b052e360 (pre-existing environment, not amendment-caused). This record discharges VALIDATOR-LOCK for the amendment commit (the exception itself never discharges the lock; the dual approvals input to this record do). Recording commit is checkpoints-only and a direct child of the amendment. The covered merge remains 06b6aa4f under TPIMP0091-SYNC-MERGE-COVERAGE; qualified 7a086b2c and acceptance 91cd0fb5 untouched."
     }
   ]
 }
