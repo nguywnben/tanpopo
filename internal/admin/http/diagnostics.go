@@ -1189,8 +1189,14 @@ func (s *Server) handlePlaygroundDispatch(w http.ResponseWriter, r *http.Request
 	}
 	target := strings.TrimSpace(req.TargetPath)
 	parsed, perr := url.Parse(target)
-	if perr != nil || parsed.Scheme != "" || parsed.Host != "" || !strings.HasPrefix(parsed.Path, "/v1/") || strings.Contains(parsed.Path, "..") {
-		writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request_payload", "invalid_request_error", "target_path must be a /v1/* Data Plane path", false, nil)
+	// TP-IMP-0092 (FEAT-124): multi-dialect Studio Playground targets —
+	// /v1/* (chat/responses/messages/embeddings/rerank), /v1beta/*
+	// (Gemini top-level), and governed /mcp tool attachment. The
+	// ephemeral key + plane/route allowlists still gate every target
+	// inside the Data Plane handlers.
+	targetAllowed := strings.HasPrefix(parsed.Path, "/v1/") || strings.HasPrefix(parsed.Path, "/v1beta/") || parsed.Path == "/mcp"
+	if perr != nil || parsed.Scheme != "" || parsed.Host != "" || !targetAllowed || strings.Contains(parsed.Path, "..") {
+		writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request_payload", "invalid_request_error", "target_path must be a /v1/*, /v1beta/*, or /mcp Data Plane path", false, nil)
 		return
 	}
 	method := strings.ToUpper(strings.TrimSpace(req.Method))
@@ -1246,6 +1252,14 @@ func (s *Server) handlePlaygroundDispatch(w http.ResponseWriter, r *http.Request
 	inner.Header.Set("Content-Type", "application/json")
 	if accept := strings.TrimSpace(r.Header.Get("Accept")); accept != "" {
 		inner.Header.Set("Accept", accept)
+	}
+	// TP-IMP-0092 ruling (PAND-130): MCP session continuity headers
+	// must reach the hub (post-initialize calls are rejected without
+	// Mcp-Session-Id).
+	for _, header := range []string{"Mcp-Session-Id", "MCP-Protocol-Version"} {
+		if v := strings.TrimSpace(r.Header.Get(header)); v != "" {
+			inner.Header.Set(header, v)
+		}
 	}
 	if reqID := strings.TrimSpace(r.Header.Get(RequestIDHeader)); reqID != "" {
 		inner.Header.Set(RequestIDHeader, reqID)

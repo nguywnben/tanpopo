@@ -80,7 +80,7 @@ const canApprove = (roles: Role[]) => roles.some(role => ['OPERATOR', 'ORG_OWNER
 
 export function ExtensionsPage({pathname, roles}: {pathname: string; roles: Role[]}) {
   const {navigate} = useRouter();
-  const {t} = useI18n();
+  const {t, tEnum} = useI18n();
   const activeTab = pathname.startsWith('/extensions/marketplace')
     ? 'marketplace'
     : pathname.startsWith('/extensions/lockfile')
@@ -615,7 +615,7 @@ export function ExtensionsPage({pathname, roles}: {pathname: string; roles: Role
                 width: '15%',
                 render: row => <span>{formatSignatureProvenance(row.signature_verified === true, row.signing_key_fingerprint, t, row.enterprise_signed)}</span>,
               },
-              {id: 'tier', header: t('extensions.col.executionTier'), width: '19%', render: row => <span className="mono">{row.execution_tier}</span>},
+              {id: 'tier', header: t('extensions.col.executionTier'), width: '19%', render: row => <span className="mono">{tEnum('executionTier', row.execution_tier)}</span>},
               {
                 id: 'actions',
                 header: t('common.actions'),
@@ -763,7 +763,7 @@ export function ExtensionsPage({pathname, roles}: {pathname: string; roles: Role
                 width: '14%',
                 render: row => <span>{formatSignatureProvenance(row.signature_verified, row.signing_key_fingerprint, t, row.enterprise_signed)}</span>,
               },
-              {id: 'tier', header: t('extensions.col.tier'), width: '15%', render: row => <span className="mono">{row.execution_tier}</span>},
+              {id: 'tier', header: t('extensions.col.tier'), width: '15%', render: row => <span className="mono">{tEnum('executionTier', row.execution_tier)}</span>},
               {id: 'caps', header: t('extensions.col.capabilities'), width: '14%', render: row => <span className="tp-muted">{row.capabilities.join(', ') || '—'}</span>},
               {
                 id: 'actions',

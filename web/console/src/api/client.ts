@@ -28,6 +28,11 @@ export function rememberCsrfToken(token: string) {
   csrfToken = token;
 }
 
+/** Current CSRF token for raw same-origin fetches (playground dispatch bridge, pagehide revoke). */
+export function getCsrfToken(): string | undefined {
+  return csrfToken;
+}
+
 export function clearCsrfToken() {
   csrfToken = undefined;
   activeOrgId = undefined;

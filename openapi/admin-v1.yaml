@@ -2691,6 +2691,13 @@ components:
         expires_at: { type: string, format: date-time }
         max_budget_micros: { type: integer }
 
+    PlaygroundSessionRevokeResponse:
+      type: object
+      required: [session_id, state]
+      properties:
+        session_id: { type: string }
+        state: { type: string, enum: [REVOKED, EXPIRED] }
+
     IdentityProviderView:
       type: object
       properties:
@@ -9530,6 +9537,29 @@ paths:
               schema: { $ref: "#/components/schemas/PlaygroundSessionResponse" }
         "403":
           description: Forbidden for FINOPS_VIEWER or unauthorized project scope
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/playground/sessions/{sessionId}/revoke:
+    post:
+      tags: [DevToolsAndOps]
+      operationId: revokePlaygroundSession
+      summary: Revoke an ephemeral Playground Virtual Key server-side (PG-006; End Session, scope change, logout, pagehide)
+      parameters:
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+        - name: sessionId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Ephemeral key revoked (idempotent for already-terminal sessions)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PlaygroundSessionRevokeResponse" }
+        "404":
+          description: Session not found, not ephemeral, or not bound to the caller
           content:
             application/json:
               schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }

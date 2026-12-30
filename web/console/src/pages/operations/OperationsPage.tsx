@@ -294,6 +294,11 @@ export function OperationsPage({pathname, projectId, roles}: {pathname: string; 
     cluster?.valkey_status === 'DEGRADED_LOCAL_FALLBACK' ||
     cluster?.valkey_status === 'DEGRADED_SQL_FALLBACK' ||
     cluster?.valkey_status === 'DISCONNECTED';
+  // PG-007: shortfall below the configured Data Plane minimum.
+  const dataplaneShort =
+    cluster?.live_dp_count !== undefined && cluster.live_dp_count < (cluster.min_dataplane_nodes ?? 1);
+  // PG-007: dropped OTLP spans mean telemetry loss in the pipeline.
+  const otlpDropping = nodes.some(node => (node.otlp_dropped_spans ?? 0) > 0);
 
   return (
     <div className="tp-stack">
@@ -342,6 +347,12 @@ export function OperationsPage({pathname, projectId, roles}: {pathname: string; 
           ) : null}
           {valkeyDegraded ? (
             <Banner tone="warn" title={t('operations.banner.valkeyTitle')}>{t('operations.banner.valkeyDesc')}</Banner>
+          ) : null}
+          {dataplaneShort ? (
+            <Banner tone="danger" title={t('operations.banner.dataplaneTitle')}>{t('operations.banner.dataplaneDesc')}</Banner>
+          ) : null}
+          {otlpDropping ? (
+            <Banner tone="warn" title={t('operations.banner.otlpTitle')}>{t('operations.banner.otlpDesc')}</Banner>
           ) : null}
           <MetricStrip
             items={[
