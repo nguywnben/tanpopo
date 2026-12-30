@@ -106,7 +106,7 @@ func TestTPIMP0089GitResolverGiteaFallbackAndDenials(t *testing.T) {
 
 	// GitLab URL 404s; Gitea-style same-host archive succeeds.
 	fetcher := &fakeGitFetcher{archives: map[string][]byte{giteaURL: archive}}
-	resolver := &GitArchiveResolver{fetch: fetcher.fetch}
+	resolver := &GitArchiveResolver{fetch: fetcher.fetch, allowedHosts: []string{"git.internal"}}
 	req, cleanup, err := resolver.Resolve(ctx, "org-1", "git+https://git.internal/packs.git?ref="+tpimp0089GitRef, digest)
 	if err != nil {
 		t.Fatalf("gitea fallback: %v (calls=%v)", err, fetcher.calls)
@@ -135,7 +135,7 @@ func TestTPIMP0089GitResolverGiteaFallbackAndDenials(t *testing.T) {
 
 	// Digest mismatch on the extracted .tpkg fails closed.
 	r4Fetcher := &fakeGitFetcher{archives: map[string][]byte{giteaURL: archive}}
-	r4 := &GitArchiveResolver{fetch: r4Fetcher.fetch}
+	r4 := &GitArchiveResolver{fetch: r4Fetcher.fetch, allowedHosts: []string{"git.internal"}}
 	if _, _, err := r4.Resolve(ctx, "org-1", "git+https://git.internal/packs.git?ref="+tpimp0089GitRef, strings.Repeat("0", 64)); !errors.Is(err, installer.ErrDigestMismatch) {
 		t.Fatalf("digest mismatch: expected ErrDigestMismatch, got %v", err)
 	}
@@ -150,9 +150,23 @@ func TestTPIMP0089GitResolverRejectsRawSourceTree(t *testing.T) {
 	gitlabURL := "https://gitlab.internal/packs/-/archive/" + tpimp0089GitRef + "/packs-" + tpimp0089GitRef + ".tar.gz"
 	giteaURL := "https://gitlab.internal/packs/archive/" + tpimp0089GitRef + ".tar.gz"
 	fetcher := &fakeGitFetcher{archives: map[string][]byte{gitlabURL: archive, giteaURL: archive}}
-	resolver := &GitArchiveResolver{fetch: fetcher.fetch}
+	resolver := &GitArchiveResolver{fetch: fetcher.fetch, allowedHosts: []string{"gitlab.internal"}}
 	_, _, err := resolver.Resolve(context.Background(), "org-1", "git+https://gitlab.internal/packs.git?ref="+tpimp0089GitRef, strings.Repeat("a", 64))
 	if !errors.Is(err, installer.ErrPrebuiltArtifactRequired) {
 		t.Fatalf("raw source tree: expected ErrPrebuiltArtifactRequired, got %v", err)
+	}
+}
+
+// TP-IMP-0089/SA-L1: empty allowlist denies every host before fetch.
+func TestTPIMP0089GitResolverEmptyAllowlistDenies(t *testing.T) {
+	t.Parallel()
+	fetcher := &fakeGitFetcher{}
+	resolver := &GitArchiveResolver{fetch: fetcher.fetch}
+	_, _, err := resolver.Resolve(context.Background(), "org-1", "git+https://gitlab.internal/packs.git?ref="+tpimp0089GitRef, strings.Repeat("a", 64))
+	if !errors.Is(err, ErrSourceHostNotAllowed) {
+		t.Fatalf("empty allowlist: expected ErrSourceHostNotAllowed, got %v", err)
+	}
+	if len(fetcher.calls) != 0 {
+		t.Fatalf("empty allowlist must not fetch, calls=%v", fetcher.calls)
 	}
 }

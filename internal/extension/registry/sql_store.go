@@ -11,6 +11,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
+	"slices"
 	"strings"
 	"time"
 
@@ -74,6 +76,18 @@ func (s *SQLStore) ApplyIndexFeed(ctx context.Context, serial int64, expiresAt t
 }
 
 func (s *SQLStore) applyIndexFeed(ctx context.Context, serial, timestampVersion, snapshotVersion int64, expiresAt time.Time, entries []IndexEntry) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := s.applyIndexFeedTx(ctx, tx, serial, timestampVersion, snapshotVersion, expiresAt, entries); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *SQLStore) applyIndexFeedTx(ctx context.Context, tx *sql.Tx, serial, timestampVersion, snapshotVersion int64, expiresAt time.Time, entries []IndexEntry) error {
 	if serial <= 0 || !expiresAt.After(s.now()) {
 		return fmt.Errorf("%w: invalid index serial or expiry", ErrInvalidFeed)
 	}
@@ -82,11 +96,6 @@ func (s *SQLStore) applyIndexFeed(ctx context.Context, serial, timestampVersion,
 			return fmt.Errorf("%w: invalid index entry", ErrInvalidFeed)
 		}
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
 	if err := advanceCursorWithVersions(ctx, tx, s.dialect, FeedIndex, serial, timestampVersion, snapshotVersion, expiresAt, s.now()); err != nil {
 		return err
 	}
@@ -103,7 +112,7 @@ func (s *SQLStore) applyIndexFeed(ctx context.Context, serial, timestampVersion,
 			return err
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 func (s *SQLStore) CachedIndex(ctx context.Context) ([]IndexEntry, time.Time, error) {
@@ -172,17 +181,29 @@ func (s *SQLStore) ApplyRevocationFeedWithVersions(ctx context.Context, serial i
 }
 
 func (s *SQLStore) applyRevocationFeed(ctx context.Context, serial, timestampVersion, snapshotVersion int64, expiresAt time.Time, entries []RevocationEntry) error {
-	if serial <= 0 || !expiresAt.After(s.now()) {
-		return fmt.Errorf("%w: invalid revocation serial or expiry", ErrInvalidFeed)
-	}
-	if _, err := DecodeRevocationEntries(&VerifiedFeed{Kind: FeedRevocation, Entries: marshalEntries(entries)}); err != nil {
-		return err
-	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	if err := s.applyRevocationFeedTx(ctx, tx, serial, timestampVersion, snapshotVersion, expiresAt, entries); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *SQLStore) applyRevocationFeedTx(ctx context.Context, tx *sql.Tx, serial, timestampVersion, snapshotVersion int64, expiresAt time.Time, entries []RevocationEntry) error {
+	if serial <= 0 || !expiresAt.After(s.now()) {
+		return fmt.Errorf("%w: invalid revocation serial or expiry", ErrInvalidFeed)
+	}
+	// CR-Required: canonicalize at the store boundary (alias
+	// VULNERABILITY_HIGH -> HIGH) so EVERY entry point storing raw
+	// caller entries honours the canonical severity vocabulary.
+	decoded, err := DecodeRevocationEntries(&VerifiedFeed{Kind: FeedRevocation, Entries: marshalEntries(entries)})
+	if err != nil {
+		return err
+	}
+	entries = decoded
 	if err := advanceCursorWithVersions(ctx, tx, s.dialect, FeedRevocation, serial, timestampVersion, snapshotVersion, expiresAt, s.now()); err != nil {
 		return err
 	}
@@ -272,7 +293,7 @@ func (s *SQLStore) applyRevocationFeed(ctx context.Context, serial, timestampVer
 			}
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 type revocationInstallationRef struct{ id, packageID, state string }
@@ -344,16 +365,8 @@ func (s *SQLStore) affectedOrgsTx(ctx context.Context, tx *sql.Tx, installations
 			}
 		}
 	}
-	sortStrings(orgs)
+	slices.Sort(orgs)
 	return orgs, nil
-}
-
-func sortStrings(values []string) {
-	for i := 1; i < len(values); i++ {
-		for j := i; j > 0 && values[j] < values[j-1]; j-- {
-			values[j], values[j-1] = values[j-1], values[j]
-		}
-	}
 }
 
 // quarantineMaliciousTx applies the single-TX CRITICAL_MALICIOUS
@@ -377,6 +390,11 @@ func (s *SQLStore) quarantineMaliciousTx(ctx context.Context, tx *sql.Tx, instal
 	}
 	updInst := port.Rebind(s.dialect, `UPDATE extension_installations SET state = ?, quarantine_reason = ?, version = version + 1, updated_at_ms = ? WHERE id = ?`)
 	for _, inst := range installations {
+		if !installer.IsValidSM01Transition(inst.state, installer.StateQuarantined) {
+			// CR-Required: surface skipped transitions loudly; the
+			// durable action + kill switch still commit for severing.
+			log.Printf("registry: WARNING revocation quarantine state transition skipped for installation %s (current state %s has no LC-18 edge to QUARANTINED)", inst.id, inst.state)
+		}
 		if installer.IsValidSM01Transition(inst.state, installer.StateQuarantined) {
 			res, err := tx.ExecContext(ctx, updInst, installer.StateQuarantined, "signed critical revocation: "+reason, nowMs, inst.id)
 			if err != nil {
@@ -389,7 +407,12 @@ func (s *SQLStore) quarantineMaliciousTx(ctx context.Context, tx *sql.Tx, instal
 			}
 		}
 		if principalID == "" {
-			continue
+			// CR-Required/SA-L3: never silently drop the kill switch.
+			// Rolling back the feed TX keeps cursor, state, actions,
+			// and outbox consistent; operators must seed/keep the
+			// org-less system operator principal.
+			log.Printf("registry: WARNING revocation quarantine aborting feed tx for installation %s: no org-less system principal for kill switch", inst.id)
+			return fmt.Errorf("%w: installation %s", ErrSystemPrincipalMissing, inst.id)
 		}
 		var activeCount int
 		if err := tx.QueryRowContext(ctx, port.Rebind(s.dialect, `SELECT COUNT(*) FROM emergency_kill_switches WHERE level = 'EXTENSION_INSTALLATION' AND target_id = ? AND active = ?`), inst.id, port.BoolVal(s.dialect, true)).Scan(&activeCount); err != nil {
@@ -515,10 +538,20 @@ func advanceCursorWithVersions(ctx context.Context, tx *sql.Tx, dialect port.Dia
 	if effSnap < 1 {
 		effSnap = 1
 	}
-	_, err = tx.ExecContext(ctx, port.Rebind(dialect, `INSERT INTO marketplace_feed_cursors (feed_kind, version_serial, timestamp_version, snapshot_version, feed_expires_at_ms, updated_at_ms) VALUES (?, ?, ?, ?, ?, ?)
+	res, err := tx.ExecContext(ctx, port.Rebind(dialect, `INSERT INTO marketplace_feed_cursors (feed_kind, version_serial, timestamp_version, snapshot_version, feed_expires_at_ms, updated_at_ms) VALUES (?, ?, ?, ?, ?, ?)
 		ON CONFLICT(feed_kind) DO UPDATE SET version_serial = excluded.version_serial, timestamp_version = excluded.timestamp_version, snapshot_version = excluded.snapshot_version, feed_expires_at_ms = excluded.feed_expires_at_ms, updated_at_ms = excluded.updated_at_ms
 		WHERE excluded.version_serial > marketplace_feed_cursors.version_serial`), string(kind), serial, effTS, effSnap, expiresAt.UnixMilli(), now.UnixMilli())
-	return err
+	if err != nil {
+		return err
+	}
+	// TP-IMP-0089/SA-M1: under READ COMMITTED a concurrent applier can
+	// pass the serial pre-check yet update zero rows here; that loser
+	// must fail closed as a rollback instead of applying stale entries
+	// under the winner's cursor.
+	if affected, aerr := res.RowsAffected(); aerr == nil && affected != 1 {
+		return fmt.Errorf("%w: concurrent feed advance suppressed serial %d", ErrFeedRollback, serial)
+	}
+	return nil
 }
 
 func canonicalPackageSlug(value string) string {

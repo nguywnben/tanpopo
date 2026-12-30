@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -199,5 +200,120 @@ func TestTPIMP0089TimestampSnapshotAntiRollback(t *testing.T) {
 	}
 	if err := store.ApplyRevocationFeedWithVersions(ctx, 11, now.Add(time.Hour), 6, 10, entries); err != nil {
 		t.Fatalf("monotonic advance must pass: %v", err)
+	}
+}
+
+// TP-IMP-0089/SA-M1: concurrent appliers at the same serial — exactly
+// one commits; losers fail closed (rollback or busy), never silently
+// apply stale entries under the winner's cursor.
+func TestTPIMP0089ConcurrentFeedApplyExactlyOneWins(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	now := time.Date(2026, 11, 19, 12, 0, 0, 0, time.UTC)
+	store, _, _, _ := tpimp0089Seed(t, now)
+	entries := []RevocationEntry{{PackageSlug: "@acme/helper", VersionOrSHA256: "1.3.2", Severity: "HIGH", Reason: "CVE-2026-0004"}}
+	const appliers = 4
+	errs := make(chan error, appliers)
+	for i := 0; i < appliers; i++ {
+		go func() { errs <- store.ApplyRevocationFeed(ctx, 20, now.Add(time.Hour), entries) }()
+	}
+	wins := 0
+	for i := 0; i < appliers; i++ {
+		if err := <-errs; err == nil {
+			wins++
+		}
+	}
+	if wins != 1 {
+		t.Fatalf("concurrent same-serial applies: wins=%d, want exactly 1", wins)
+	}
+}
+
+// TP-IMP-0089/SA-M2: ApplyVerifiedBundle is atomic — a stale
+// revocation serial rolls back the index cursor too (no partial
+// stranding), and the success path applies both feeds + audit.
+func TestTPIMP0089ApplyVerifiedBundleAtomic(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	now := time.Date(2026, 11, 19, 12, 0, 0, 0, time.UTC)
+	store, db, _, _ := tpimp0089Seed(t, now)
+	digest := strings.Repeat("a", 64)
+	verified := &VerifiedBundleContents{
+		Result:    &VerifyResult{BundleSHA256: strings.Repeat("c", 64), KeyID: "k89", IndexSerial: 30, RevocationSerial: 4},
+		IndexFeed: &VerifiedFeed{Kind: FeedIndex, VersionSerial: 30, ExpiresAt: now.Add(time.Hour)},
+		IndexEntries: []IndexEntry{{
+			PackageSlug: "@acme/helper", Version: "1.3.2", Digest: digest,
+			OCIURI: "oci://registry.example.com/acme/helper@sha256:" + digest,
+		}},
+		RevFeed:    &VerifiedFeed{Kind: FeedRevocation, VersionSerial: 4, ExpiresAt: now.Add(time.Hour)},
+		RevEntries: []RevocationEntry{{PackageSlug: "@acme/helper", VersionOrSHA256: "9.9.9", Severity: "HIGH", Reason: "stale"}},
+	}
+	// Pre-advance revocation cursor past the bundle's serial (4).
+	if err := store.ApplyRevocationFeed(ctx, 9, now.Add(time.Hour), []RevocationEntry{
+		{PackageSlug: "@acme/helper", VersionOrSHA256: "8.8.8", Severity: "HIGH", Reason: "prior"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := store.ApplyVerifiedBundle(ctx, verified, "prc_test89"); !errors.Is(err, ErrFeedRollback) {
+		t.Fatalf("stale revocation serial: expected ErrFeedRollback, got %v", err)
+	}
+	if n := tpimp0089Count(t, db, `SELECT COUNT(*) FROM marketplace_feed_cursors WHERE feed_kind = 'index'`); n != 0 {
+		t.Fatalf("index cursor must roll back with revocation failure, count=%d", n)
+	}
+	// Fresh revocation serial: both feeds + audit commit together.
+	verified.RevFeed.VersionSerial = 10
+	verified.Result.RevocationSerial = 10
+	ai, ar, err := store.ApplyVerifiedBundle(ctx, verified, "prc_test89")
+	if err != nil || !ai || !ar {
+		t.Fatalf("atomic apply: ai=%v ar=%v err=%v", ai, ar, err)
+	}
+	if n := tpimp0089Count(t, db, `SELECT COUNT(*) FROM audit_events WHERE event_type = 'bundle.imported'`); n != 1 {
+		t.Fatalf("bundle.imported audit rows = %d, want 1", n)
+	}
+}
+
+// TP-IMP-0089/CR-Required: the store boundary canonicalizes the
+// severity alias on direct ApplyRevocationFeed calls (no prior decode).
+func TestTPIMP0089DirectStoreAliasCanonicalizes(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	now := time.Date(2026, 11, 19, 12, 0, 0, 0, time.UTC)
+	store, db, _, _ := tpimp0089Seed(t, now)
+	entries := []RevocationEntry{{PackageSlug: "@acme/helper", VersionOrSHA256: "1.3.2", Severity: "VULNERABILITY_HIGH", Reason: "CVE-2026-0005"}}
+	if err := store.ApplyRevocationFeed(ctx, 10, now.Add(time.Hour), entries); err != nil {
+		t.Fatalf("direct alias apply must succeed at store boundary: %v", err)
+	}
+	if n := tpimp0089Count(t, db, `SELECT COUNT(*) FROM extension_revocations WHERE severity = 'HIGH'`); n != 1 {
+		t.Fatalf("stored HIGH rows = %d, want 1", n)
+	}
+	// Caller's slice must not be mutated by canonicalization.
+	if entries[0].Severity != "VULNERABILITY_HIGH" {
+		t.Fatalf("caller entry mutated: %s", entries[0].Severity)
+	}
+}
+
+// TP-IMP-0089/CR-Required: CRITICAL_MALICIOUS with installations to
+// quarantine but no org-less system principal rolls back the whole
+// feed TX (cursor included) with ErrSystemPrincipalMissing.
+func TestTPIMP0089MissingPrincipalRollsBackFeed(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	now := time.Date(2026, 11, 19, 12, 0, 0, 0, time.UTC)
+	store, db, _, insID := tpimp0089Seed(t, now)
+	if _, err := db.ExecContext(ctx, `DELETE FROM principals WHERE id = 'prc_system89'`); err != nil {
+		t.Fatal(err)
+	}
+	entries := []RevocationEntry{{PackageSlug: "@acme/helper", VersionOrSHA256: "1.3.2", Severity: "CRITICAL_MALICIOUS", Reason: "compromise"}}
+	if err := store.ApplyRevocationFeed(ctx, 10, now.Add(time.Hour), entries); !errors.Is(err, ErrSystemPrincipalMissing) {
+		t.Fatalf("expected ErrSystemPrincipalMissing, got %v", err)
+	}
+	if serial, err := store.LastRevocationSerial(ctx); err != nil || serial != 0 {
+		t.Fatalf("cursor must not advance on rollback: serial=%d err=%v", serial, err)
+	}
+	var state string
+	if err := db.QueryRowContext(ctx, `SELECT state FROM extension_installations WHERE id = ?`, insID).Scan(&state); err != nil {
+		t.Fatal(err)
+	}
+	if state != "ENABLED_ACTIVE" {
+		t.Fatalf("installation must stay ENABLED_ACTIVE on rollback, got %s", state)
 	}
 }

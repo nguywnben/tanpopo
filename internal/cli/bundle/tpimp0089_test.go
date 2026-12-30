@@ -243,8 +243,8 @@ func TestTPIMP0089BundleRemoteAdminURL(t *testing.T) {
 	if gotBodyLen == 0 {
 		t.Fatal("remote body must carry bundle bytes")
 	}
-	if _, err := ImportBundle(ctx, ImportOptions{BundlePath: bundlePath, AdminURL: srv.URL}); err == nil {
-		t.Fatal("remote import without token must fail closed")
+	if _, err := ImportBundle(ctx, ImportOptions{BundlePath: bundlePath, AdminURL: srv.URL}); err == nil || !strings.Contains(err.Error(), "TANPOPO_API_TOKEN") {
+		t.Fatalf("remote import without token must fail closed naming TANPOPO_API_TOKEN, got %v", err)
 	}
 	if _, err := ImportBundle(ctx, ImportOptions{BundlePath: bundlePath, AdminURL: "http://203.0.113.10:8080", AdminToken: "x"}); err == nil || !strings.Contains(err.Error(), "https") {
 		t.Fatalf("plain-http off-loopback must be rejected, got %v", err)

@@ -89,15 +89,17 @@ type GitArchiveResolver struct {
 // NewGitArchiveResolver creates a git resolver whose production
 // transport is an exact-host SSRF-guarded client per source host.
 // allowedHosts entries are exact hosts or "*.suffix" wildcards; an
-// empty list permits any host reachable through the SSRF guard.
+// empty list denies every host (fail-closed, SA-L1).
 func NewGitArchiveResolver(credentials GitCredentialResolver, allowedHosts []string) *GitArchiveResolver {
 	return &GitArchiveResolver{credentials: credentials, allowedHosts: append([]string(nil), allowedHosts...), resolver: egress.NewStdHostResolver()}
 }
 
 // hostAllowed reports whether host matches the configured allowlist.
+// Fail-closed (SA-L1/AC-110-03): an empty allowlist denies every host;
+// operators opt in via TANPOPO_EXTENSION_SOURCE_HOSTS.
 func (r *GitArchiveResolver) hostAllowed(host string) bool {
 	if len(r.allowedHosts) == 0 {
-		return true
+		return false
 	}
 	host = strings.ToLower(strings.TrimSpace(host))
 	for _, entry := range r.allowedHosts {
@@ -239,11 +241,7 @@ func writePrivateSnapshot(body []byte, suffix string) (string, func(), error) {
 	}
 	snapshotPath := archive.Name()
 	cleanup := func() { _ = os.Remove(snapshotPath) }
-	if err := archive.Chmod(0o600); err != nil {
-		_ = archive.Close()
-		cleanup()
-		return "", nil, fmt.Errorf("secure git archive snapshot: %w", err)
-	}
+	// os.CreateTemp already creates the snapshot 0600 (O_EXCL).
 	if _, err := archive.Write(body); err != nil {
 		_ = archive.Close()
 		cleanup()

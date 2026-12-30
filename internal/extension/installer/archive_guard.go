@@ -68,11 +68,6 @@ var (
 // accepted only when it also ships a pre-built .wasm guest artifact.
 var rawSourceSuffixes = []string{".ts", ".rs", ".go"}
 
-var rawSourceBasenames = map[string]bool{
-	"Makefile":     true,
-	"package.json": true,
-}
-
 // ValidatePrebuiltArtifactEntries fails closed when entries contain raw
 // source/build inputs (.ts/.rs/.go/Makefile/package.json) without any
 // pre-built .wasm artifact (AC-110-02). Entry names are cleaned
@@ -80,28 +75,20 @@ var rawSourceBasenames = map[string]bool{
 func ValidatePrebuiltArtifactEntries(entries []string) error {
 	hasRaw := false
 	for _, name := range entries {
-		clean := path.Clean("/" + strings.TrimPrefix(name, "/"))
+		clean := strings.ToLower(path.Clean("/" + strings.TrimPrefix(name, "/")))
 		if strings.HasSuffix(clean, ".wasm") || strings.HasSuffix(clean, ".tpkg") {
 			return nil
 		}
 		base := path.Base(clean)
-		lower := strings.ToLower(base)
-		if rawSourceBasenames[base] || (base == "makefile" && rawSourceBasenames["Makefile"]) {
+		if base == "makefile" || base == "package.json" {
 			hasRaw = true
 			continue
 		}
 		for _, suf := range rawSourceSuffixes {
-			if strings.HasSuffix(lower, suf) {
+			if strings.HasSuffix(base, suf) {
 				hasRaw = true
 				break
 			}
-		}
-	}
-	// Second pass: a .wasm/.tpkg entry anywhere (even after raw files) passes.
-	for _, name := range entries {
-		lower := strings.ToLower(path.Clean("/" + strings.TrimPrefix(name, "/")))
-		if strings.HasSuffix(lower, ".wasm") || strings.HasSuffix(lower, ".tpkg") {
-			return nil
 		}
 	}
 	if hasRaw {

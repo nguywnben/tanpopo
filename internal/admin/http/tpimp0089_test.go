@@ -29,7 +29,9 @@ import (
 	airgapbundle "github.com/nguywnben/tanpopo/internal/cli/bundle"
 	"github.com/nguywnben/tanpopo/internal/extension/lockfile"
 	"github.com/nguywnben/tanpopo/internal/extension/registry"
+	"github.com/nguywnben/tanpopo/internal/iam/rbac"
 	"github.com/nguywnben/tanpopo/internal/security/trust"
+	"github.com/nguywnben/tanpopo/internal/storage/port"
 )
 
 const tpimp0089Ref40 = "0123456789abcdef0123456789abcdef01234567"
@@ -340,5 +342,50 @@ func TestTPIMP0089BundleImportOverHTTP(t *testing.T) {
 	code, body = e.doBytes(t, e.opTok, "/admin/v1/extensions/bundles/import", evil)
 	if code != http.StatusUnprocessableEntity || !strings.Contains(string(body), "archive_path_traversal") {
 		t.Fatalf("traversal status=%d body=%s, want 422 archive_path_traversal", code, body)
+	}
+}
+
+// TP-IMP-0089/SA-H1: in multi-tenant deployments a non-instance-operator
+// principal holding extension:stage in one org must NOT mutate global
+// bundle-import state or register extension sources (403 gate parity
+// with stage-install).
+func TestTPIMP0089BundleImportMultiTenantOperatorGate(t *testing.T) {
+	e := newTP0088Env(t)
+	ctx := context.Background()
+	org2, err := e.h.st.Tenancy().CreateOrganization(ctx, port.CreateOrgParams{Slug: "mkt89-org2", DisplayName: "Mkt89 Org2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Org2 member (DEVELOPER binding resolves the org) plus org-scoped
+	// OPERATOR role (passes extension:stage authorization for org2),
+	// but IsOperator (instance scope) is false, so the gate must deny.
+	e.h.registerBearerToken("tok_mkt89_org2op", &rbac.Actor{
+		PrincipalID:     "prc_mkt89_org2op",
+		CredentialPlane: rbac.CredentialPlaneAdminService,
+		Bindings: []rbac.RoleBinding{
+			{OrgID: &org2.ID, ScopeType: rbac.ScopeOrg, ScopeID: org2.ID, RoleName: rbac.RoleDeveloper},
+			{OrgID: &org2.ID, ScopeType: rbac.ScopeOrg, ScopeID: org2.ID, RoleName: rbac.RoleOperator},
+		},
+	})
+	bundleBytes, pubPath, _, _ := tpimp0089ExportBundle(t, e, 4)
+	t.Setenv("TANPOPO_TRUST_ROOT_PUB", pubPath)
+	req := httptest.NewRequest(http.MethodPost, "/admin/v1/extensions/bundles/import?dry_run=true", bytes.NewReader(bundleBytes))
+	req.Header.Set("Authorization", "Bearer tok_mkt89_org2op")
+	req.Header.Set("X-Tanpopo-Org-ID", org2.ID)
+	req.Header.Set("Content-Type", "application/octet-stream")
+	rec := httptest.NewRecorder()
+	e.h.srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "insufficient_role_permission") {
+		t.Fatalf("multi-tenant bundle import gate: status=%d body=%s, want 403", rec.Code, rec.Body.String())
+	}
+	// Extension-source registration is gated identically.
+	srcReq := httptest.NewRequest(http.MethodPost, "/admin/v1/extension-sources", strings.NewReader(`{"source_kind":"GIT_COMMIT_PINNED","uri":"git+https://gitlab.internal/packs.git?ref=`+tpimp0089Ref40+`"}`))
+	srcReq.Header.Set("Authorization", "Bearer tok_mkt89_org2op")
+	srcReq.Header.Set("X-Tanpopo-Org-ID", org2.ID)
+	srcReq.Header.Set("Content-Type", "application/json")
+	srcRec := httptest.NewRecorder()
+	e.h.srv.ServeHTTP(srcRec, srcReq)
+	if srcRec.Code != http.StatusForbidden || !strings.Contains(srcRec.Body.String(), "insufficient_role_permission") {
+		t.Fatalf("multi-tenant source register gate: status=%d body=%s, want 403", srcRec.Code, srcRec.Body.String())
 	}
 }

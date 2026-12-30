@@ -1963,7 +1963,12 @@ func newRuntimeArchiveResolverWithBuiltins(root string, offlineMode bool, index 
 	// TP-IMP-0089/FEAT-110: commit-pinned git sources fetch same-host
 	// archives through the SSRF-guarded resolver; host allowlist comes
 	// from TANPOPO_EXTENSION_SOURCE_HOSTS (exact or *.suffix entries).
-	gitResolver := registry.NewGitArchiveResolver(gitCredentials, parseEnvCSV("TANPOPO_EXTENSION_SOURCE_HOSTS"))
+	gitSourceHosts := parseEnvCSV("TANPOPO_EXTENSION_SOURCE_HOSTS")
+	if len(gitSourceHosts) == 0 {
+		// SA-L1: git staging is fail-closed until operators allowlist hosts.
+		slog.Warn("extension git sources disabled: TANPOPO_EXTENSION_SOURCE_HOSTS is unset (fail-closed)")
+	}
+	gitResolver := registry.NewGitArchiveResolver(gitCredentials, gitSourceHosts)
 	return func(ctx context.Context, orgID, sourceURI, expectedSHA256 string) (*installer.StageInstallRequest, func(), error) {
 		trimmedURI := strings.TrimSpace(sourceURI)
 		if strings.HasPrefix(strings.ToLower(trimmedURI), builtin.SourceScheme) {

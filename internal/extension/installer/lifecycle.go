@@ -1127,6 +1127,9 @@ func (s *LifecycleService) StageUpgrade(ctx context.Context, req StageUpgradeReq
 	// upgrade sources (see StageFreshInstall).
 	if isRemoteDirectSourceKind(req.Source.Kind) {
 		if gerr := ValidatePrebuiltArtifactEntries(entriesOf(extracted.FileSHA256)); gerr != nil {
+			s.emitAudit(ctx, req.OrgID, req.ActorID, req.RequestID, "extension.prebuilt_artifact_rejected", "extension_installation", req.InstallationID, map[string]any{
+				"reason": gerr.Error(),
+			})
 			_ = SafeRemovePackageDir(s.pluginsDir, extracted.StagingDir)
 			return nil, gerr
 		}

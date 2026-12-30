@@ -27,11 +27,15 @@ import (
 const MaxFeedBytes = 8 << 20
 
 var (
-	ErrInvalidFeed       = errors.New("registry: invalid feed")
-	ErrInvalidSignature  = errors.New("registry: invalid feed signature")
-	ErrFeedExpired       = errors.New("registry: feed expired")
-	ErrFeedRollback      = errors.New("registry: feed serial did not increase")
-	ErrUnknownSigningKey = errors.New("registry: unknown feed signing key")
+	ErrInvalidFeed      = errors.New("registry: invalid feed")
+	ErrInvalidSignature = errors.New("registry: invalid feed signature")
+	ErrFeedExpired      = errors.New("registry: feed expired")
+	ErrFeedRollback     = errors.New("registry: feed serial did not increase")
+	// ErrSystemPrincipalMissing fails a CRITICAL_MALICIOUS feed
+	// transaction closed when no org-less system principal exists to
+	// trigger the emergency kill switch (TP-IMP-0089/CR-Required).
+	ErrSystemPrincipalMissing = errors.New("registry: system principal missing for revocation kill switch")
+	ErrUnknownSigningKey      = errors.New("registry: unknown feed signing key")
 )
 
 type FeedKind string

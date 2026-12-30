@@ -27,6 +27,9 @@ type ImportVerifiedOptions struct {
 	Now           func() time.Time
 	LookupEnv     func(string) (string, bool)
 	DryRun        bool
+	// ActorPrincipalID is recorded in bundle.imported audit metadata
+	// when the import arrives over HTTP (SA-H1 attribution).
+	ActorPrincipalID string
 }
 
 // BundleImportResult summarizes a verified bundle import against a
@@ -92,64 +95,119 @@ func ImportVerifiedBundle(ctx context.Context, opts ImportVerifiedOptions, store
 		res.DryRun = true
 		return res, nil
 	}
-	if verified.IndexFeed != nil {
-		if err := store.ApplyIndexFeedWithVersions(ctx, verified.IndexFeed.VersionSerial, verified.IndexFeed.ExpiresAt, verified.IndexFeed.TimestampVersion, verified.IndexFeed.SnapshotVersion, verified.IndexEntries); err != nil {
-			return nil, contractFail("failed persisting verified marketplace index", err)
-		}
-		res.AppliedIndex = true
+	// SA-M2: cursors + index + revocations + audit commit in ONE
+	// transaction; no partial-success stranding of advanced cursors.
+	appliedIndex, appliedRevoc, err := store.ApplyVerifiedBundle(ctx, verified, opts.ActorPrincipalID)
+	if err != nil {
+		return nil, contractFail("failed persisting verified marketplace feeds", err)
 	}
-	if verified.RevFeed != nil {
-		if err := store.ApplyRevocationFeedWithVersions(ctx, verified.RevFeed.VersionSerial, verified.RevFeed.ExpiresAt, verified.RevFeed.TimestampVersion, verified.RevFeed.SnapshotVersion, verified.RevEntries); err != nil {
-			return nil, contractFail("failed persisting verified revocation feed", err)
-		}
-		res.AppliedRevoc = true
-	}
-	if res.AppliedIndex || res.AppliedRevoc {
-		if err := AppendBundleImportedAudit(ctx, store.RawDB(), opts.Now, verified, len(verified.Manifest.Artifacts)); err != nil {
-			return nil, contractFail("failed recording bundle.imported audit event", err)
-		}
-	}
+	res.AppliedIndex = appliedIndex
+	res.AppliedRevoc = appliedRevoc
 	res.Status = "IMPORTED"
 	return res, nil
 }
 
-// AppendBundleImportedAudit records bundle.imported on the SYSTEM
-// audit chain (AC-111-01) through the shared security/audit logger.
-func AppendBundleImportedAudit(ctx context.Context, db *sql.DB, nowFn func() time.Time, verified *VerifiedBundleContents, importedCount int) error {
-	nowMsFn := func() int64 {
-		if nowFn != nil {
-			return nowFn().UTC().UnixMilli()
-		}
-		return time.Now().UTC().UnixMilli()
+// bundleImportedAuditEvent builds the SYSTEM bundle.imported audit
+// event (AC-111-01, SA-H1 actor attribution).
+func bundleImportedAuditEvent(nowFn func() time.Time, verified *VerifiedBundleContents, importedCount int, actorPrincipalID string) (port.AuditEvent, error) {
+	nowMs := time.Now().UTC().UnixMilli()
+	if nowFn != nil {
+		nowMs = nowFn().UTC().UnixMilli()
 	}
-	logger, err := auditlog.NewLogger(auditlog.LoggerConfig{DB: db, NowMs: nowMsFn})
-	if err != nil {
-		return err
-	}
-	metadata, merr := json.Marshal(map[string]any{
+	meta := map[string]any{
 		"bundle_sha256":     verified.Result.BundleSHA256,
 		"key_id":            verified.Result.KeyID,
 		"index_serial":      verified.Result.IndexSerial,
 		"revocation_serial": verified.Result.RevocationSerial,
 		"imported_count":    importedCount,
-	})
+	}
+	entryPoint := port.AuditEntryPointCLI
+	if actorPrincipalID != "" {
+		meta["actor_principal_id"] = actorPrincipalID
+		entryPoint = port.AuditEntryPointAdminAPI
+	}
+	metadata, merr := json.Marshal(meta)
 	if merr != nil {
-		return merr
+		return port.AuditEvent{}, merr
 	}
 	audID, ierr := idgen.New(idgen.PrefixAudit)
 	if ierr != nil {
-		return ierr
+		return port.AuditEvent{}, ierr
 	}
-	return logger.Append(ctx, port.AuditEvent{
+	return port.AuditEvent{
 		ID:           audID,
-		CreatedAtMs:  nowMsFn(),
+		CreatedAtMs:  nowMs,
 		OrgID:        nil,
 		ActorKind:    "SYSTEM",
 		ActorID:      "bundle_import",
-		EntryPoint:   port.AuditEntryPointCLI,
+		EntryPoint:   entryPoint,
 		EventType:    "bundle.imported",
 		TargetType:   "tpbundle",
 		TargetID:     verified.Result.BundleSHA256,
 		MetadataJSON: string(metadata),
-	})
+	}, nil
+}
+
+// AppendBundleImportedAudit records bundle.imported on the SYSTEM
+// audit chain (AC-111-01) through the shared security/audit logger.
+func AppendBundleImportedAudit(ctx context.Context, db *sql.DB, nowFn func() time.Time, verified *VerifiedBundleContents, importedCount int, actorPrincipalID string) error {
+	logger, err := auditlog.NewLogger(auditlog.LoggerConfig{DB: db, NowMs: func() int64 {
+		if nowFn != nil {
+			return nowFn().UTC().UnixMilli()
+		}
+		return time.Now().UTC().UnixMilli()
+	}})
+	if err != nil {
+		return err
+	}
+	event, err := bundleImportedAuditEvent(nowFn, verified, importedCount, actorPrincipalID)
+	if err != nil {
+		return err
+	}
+	return logger.Append(ctx, event)
+}
+
+// ApplyVerifiedBundle atomically applies a verified bundle's index
+// and revocation feeds plus the bundle.imported audit row in ONE
+// store transaction (SA-M2). Any failure rolls back cursors, entries,
+// revocations, actions, outbox rows, and audit together.
+func (s *SQLStore) ApplyVerifiedBundle(ctx context.Context, verified *VerifiedBundleContents, actorPrincipalID string) (bool, bool, error) {
+	// Construct the audit logger BEFORE BeginTx: NewLogger may seed
+	// chain heads on the pool, which would deadlock behind the
+	// transaction's connection (SQLite single-conn pools).
+	logger, err := auditlog.NewLogger(auditlog.LoggerConfig{DB: s.db, NowMs: func() int64 { return s.now().UTC().UnixMilli() }})
+	if err != nil {
+		return false, false, err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, false, err
+	}
+	defer tx.Rollback()
+	appliedIndex, appliedRevoc := false, false
+	if verified.IndexFeed != nil {
+		if err := s.applyIndexFeedTx(ctx, tx, verified.IndexFeed.VersionSerial, verified.IndexFeed.TimestampVersion, verified.IndexFeed.SnapshotVersion, verified.IndexFeed.ExpiresAt, verified.IndexEntries); err != nil {
+			return false, false, err
+		}
+		appliedIndex = true
+	}
+	if verified.RevFeed != nil {
+		if err := s.applyRevocationFeedTx(ctx, tx, verified.RevFeed.VersionSerial, verified.RevFeed.TimestampVersion, verified.RevFeed.SnapshotVersion, verified.RevFeed.ExpiresAt, verified.RevEntries); err != nil {
+			return false, false, err
+		}
+		appliedRevoc = true
+	}
+	if appliedIndex || appliedRevoc {
+		event, err := bundleImportedAuditEvent(s.now, verified, len(verified.Manifest.Artifacts), actorPrincipalID)
+		if err != nil {
+			return false, false, err
+		}
+		if err := logger.AppendTx(ctx, tx, event); err != nil {
+			return false, false, fmt.Errorf("record bundle.imported audit: %w", err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return false, false, err
+	}
+	return appliedIndex, appliedRevoc, nil
 }

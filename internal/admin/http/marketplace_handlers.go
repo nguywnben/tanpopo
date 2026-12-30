@@ -424,6 +424,9 @@ type extensionSourceResource struct {
 	PinnedDigestOrCommit string  `json:"pinned_digest_or_commit"`
 	SecretSlotID         *string `json:"secret_slot_id"`
 	Enabled              bool    `json:"enabled"`
+	// ValidationOnly is always true: registration validates the
+	// pinning contract; nothing is persisted or fetched (SA-L2).
+	ValidationOnly bool `json:"validation_only"`
 }
 
 // handleRegisterExtensionSource validates and registers a governed
@@ -448,6 +451,10 @@ func (s *Server) handleRegisterExtensionSource(w http.ResponseWriter, r *http.Re
 	if !s.authorize(w, r, sc, rbac.ActionExtensionStage, rbac.TargetScope{OrgID: orgID}) {
 		return
 	}
+	// SA-H1: global-mutation parity with sibling extension endpoints.
+	if !s.ensureGlobalExtensionOperatorIfMultiTenant(w, r, sc) {
+		return
+	}
 	kind, pinned, normalizedURI, err := normalizeExtensionSource(req)
 	if err != nil {
 		var invalid *extensionSourceInvalidError
@@ -460,9 +467,23 @@ func (s *Server) handleRegisterExtensionSource(w http.ResponseWriter, r *http.Re
 	}
 	sum := sha256.Sum256([]byte("extension_source|" + orgID + "|" + kind + "|" + normalizedURI + "|" + pinned))
 	id := "extsrc_" + hex.EncodeToString(sum[:13])
+	if audID, aerr := idgen.New(idgen.PrefixAudit); aerr == nil && s.audit != nil {
+		rawMeta, _ := json.Marshal(map[string]any{
+			"source_kind": kind, "uri": normalizedURI, "pinned": pinned, "validation_only": true,
+		})
+		_ = s.audit.Append(r.Context(), port.AuditEvent{
+			ID: audID, CreatedAtMs: s.nowMs(), OrgID: &orgID,
+			ActorKind: "PRINCIPAL", ActorID: sc.Actor.PrincipalID,
+			EntryPoint: port.AuditEntryPointAdminAPI,
+			EventType:  "extension_source.registered",
+			TargetType: "extension_source", TargetID: id,
+			RequestID:    ptrOrNil(requestIDFromContext(r.Context())),
+			MetadataJSON: string(rawMeta),
+		})
+	}
 	writeJSON(w, http.StatusCreated, extensionSourceResource{
 		ID: id, OrgID: orgID, SourceKind: kind, URI: normalizedURI,
-		PinnedDigestOrCommit: pinned, SecretSlotID: req.SecretSlotID, Enabled: true,
+		PinnedDigestOrCommit: pinned, SecretSlotID: req.SecretSlotID, Enabled: true, ValidationOnly: true,
 	})
 }
 
@@ -541,6 +562,12 @@ func (s *Server) handleImportExtensionBundle(w http.ResponseWriter, r *http.Requ
 	if !s.authorize(w, r, sc, rbac.ActionExtensionStage, rbac.TargetScope{OrgID: orgID}) {
 		return
 	}
+	// SA-H1: bundle import mutates instance-global feeds/cursors and
+	// can quarantine across tenants; multi-tenant deployments require
+	// the INSTANCE OPERATOR (sibling parity with stage-install).
+	if !s.ensureGlobalExtensionOperatorIfMultiTenant(w, r, sc) {
+		return
+	}
 	if s.db == nil {
 		writeErrorEnvelope(w, r, http.StatusServiceUnavailable, "bundle_import_unavailable", "upstream_error", "bundle import database is not configured", true, nil)
 		return
@@ -556,10 +583,7 @@ func (s *Server) handleImportExtensionBundle(w http.ResponseWriter, r *http.Requ
 		_ = tmp.Close()
 		_ = os.Remove(tmpPath)
 	}()
-	if cerr := tmp.Chmod(0o600); cerr != nil {
-		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed securing bundle upload spool", true, nil)
-		return
-	}
+	// os.CreateTemp already creates the spool 0600 (O_EXCL).
 	limited := http.MaxBytesReader(w, r.Body, registry.MaxBundleCompressedBytes)
 	if _, err := io.Copy(tmp, limited); err != nil {
 		writeErrorEnvelope(w, r, http.StatusRequestEntityTooLarge, "bundle_too_large", "invalid_request_error", "bundle upload exceeds size limit or failed to spool", false, nil)
@@ -579,10 +603,11 @@ func (s *Server) handleImportExtensionBundle(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	res, err := registry.ImportVerifiedBundle(r.Context(), registry.ImportVerifiedOptions{
-		BundlePath: tmpPath,
-		Now:        func() time.Time { return time.UnixMilli(s.nowMs()).UTC() },
-		LookupEnv:  os.LookupEnv,
-		DryRun:     dryRun,
+		BundlePath:       tmpPath,
+		Now:              func() time.Time { return time.UnixMilli(s.nowMs()).UTC() },
+		LookupEnv:        os.LookupEnv,
+		DryRun:           dryRun,
+		ActorPrincipalID: sc.Actor.PrincipalID,
 	}, store)
 	if err != nil {
 		s.writeBundleImportError(w, r, err)

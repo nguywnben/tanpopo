@@ -6,7 +6,6 @@ package bundle
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -106,7 +105,6 @@ func ImportBundle(ctx context.Context, opts ImportOptions) (*ImportResult, error
 		lastRevSerial int64
 		regStore      *registry.SQLStore
 		dbClose       func() error
-		auditDB       *sql.DB
 	)
 	if dbPath := strings.TrimSpace(opts.DBPath); dbPath != "" {
 		if _, err := os.Lstat(dbPath); err == nil {
@@ -124,7 +122,6 @@ func ImportBundle(ctx context.Context, opts ImportOptions) (*ImportResult, error
 			if rerr != nil {
 				return nil, rerr
 			}
-			auditDB = st.RawDB()
 			regStore = rs
 			if lastIdxSerial, err = regStore.LastIndexSerial(ctx); err != nil {
 				return nil, fmt.Errorf("read stored index serial: %w", err)
@@ -161,7 +158,6 @@ func ImportBundle(ctx context.Context, opts ImportOptions) (*ImportResult, error
 		if rerr != nil {
 			return nil, rerr
 		}
-		auditDB = pgStore.RawDB()
 		regStore = rs
 		var lerr error
 		if lastIdxSerial, lerr = regStore.LastIndexSerial(ctx); lerr != nil {
@@ -317,30 +313,18 @@ func ImportBundle(ctx context.Context, opts ImportOptions) (*ImportResult, error
 		mirrorDir = absMirror
 	}
 
+	// SA-M2/AC-111-01: cursors + feeds + bundle.imported audit commit
+	// in ONE store transaction (inside ApplyVerifiedBundle); any
+	// failure rolls back with the dest/mirror swaps above, so no
+	// advanced cursor can strand behind rolled-back files.
 	appliedIndex := false
 	appliedRevoc := false
 	if regStore != nil {
-		if verified.IndexFeed != nil {
-			if err := regStore.ApplyIndexFeedWithVersions(ctx, verified.IndexFeed.VersionSerial, verified.IndexFeed.ExpiresAt, verified.IndexFeed.TimestampVersion, verified.IndexFeed.SnapshotVersion, verified.IndexEntries); err != nil {
-				return nil, contractFail("failed persisting verified marketplace index", err)
-			}
-			appliedIndex = true
+		ai, ar, aerr := regStore.ApplyVerifiedBundle(ctx, verified, "")
+		if aerr != nil {
+			return nil, contractFail("failed persisting verified marketplace feeds", aerr)
 		}
-		if verified.RevFeed != nil {
-			if err := regStore.ApplyRevocationFeedWithVersions(ctx, verified.RevFeed.VersionSerial, verified.RevFeed.ExpiresAt, verified.RevFeed.TimestampVersion, verified.RevFeed.SnapshotVersion, verified.RevEntries); err != nil {
-				return nil, contractFail("failed persisting verified revocation feed", err)
-			}
-			appliedRevoc = true
-		}
-	}
-
-	// TP-IMP-0089/AC-111-01: record bundle.imported in the SYSTEM
-	// audit chain whenever feeds landed in a local DB (SQLite or
-	// PostgreSQL). Audit failure fails the import closed.
-	if regStore != nil && auditDB != nil && (appliedIndex || appliedRevoc) {
-		if err := appendBundleImportedAudit(ctx, auditDB, opts.Now, verified, len(verified.Manifest.Artifacts)); err != nil {
-			return nil, contractFail("failed recording bundle.imported audit event", err)
-		}
+		appliedIndex, appliedRevoc = ai, ar
 	}
 
 	committed = true
@@ -438,13 +422,6 @@ func prepareDirSwap(stageDir, targetDir string) (commit func(), rollback func(),
 	return commit, rollback, nil
 }
 
-// appendBundleImportedAudit records bundle.imported on the SYSTEM
-// audit chain (AC-111-01). The chain writer lives in the registry
-// (tier 5) so admin-tier callers share one implementation.
-func appendBundleImportedAudit(ctx context.Context, db *sql.DB, nowFn func() time.Time, verified *registry.VerifiedBundleContents, importedCount int) error {
-	return registry.AppendBundleImportedAudit(ctx, db, nowFn, verified, importedCount)
-}
-
 // remoteImportBundle implements Remote CLI parity
 // (TP-IMP-0089/BR-111-02): POST bundle bytes to the Control Plane
 // import endpoint. HTTPS is required off-loopback; a bearer token
@@ -461,7 +438,7 @@ func remoteImportBundle(ctx context.Context, opts ImportOptions) (*ImportResult,
 		}
 	}
 	if token == "" {
-		return nil, validationFail("remote bundle import requires --admin-token or TANPOPO_API_TOKEN", nil)
+		return nil, validationFail("remote bundle import requires a bearer token via TANPOPO_API_TOKEN", nil)
 	}
 	endpointBase := strings.TrimSuffix(strings.TrimSpace(opts.AdminURL), "/")
 	u, err := url.Parse(endpointBase)

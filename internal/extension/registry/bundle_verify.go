@@ -62,6 +62,10 @@ const (
 	maxLockOrFeedBytes         int64 = 8 << 20
 )
 
+// BundleSigningDomainPrefix single-sources the .tpbundle signing
+// domain separator (signing in CLI tier, verification here).
+const BundleSigningDomainPrefix = bundleSigningDomainPrefix
+
 // Exported bound aliases for CLI-tier delegation (TP-IMP-0089).
 const (
 	BundleMinRatioCheckBytes = minRatioCheckBytes
@@ -223,51 +227,6 @@ func parsePublicKeyBytes(raw []byte) (ed25519.PublicKey, error) {
 		return ed25519.PublicKey(dec), nil
 	}
 	return nil, errors.New("unsupported Ed25519 public key encoding (expected PEM, 64-hex, or base64)")
-}
-
-// LoadPrivateKey parses an Ed25519 signing private key from PKCS#8 PEM, hex seed/key, or base64.
-func LoadPrivateKey(filePath string) (ed25519.PrivateKey, error) {
-	raw, err := ReadBoundedRegularFile(filePath, maxKeyFileBytes)
-	if err != nil {
-		return nil, err
-	}
-	trimmed := strings.TrimSpace(string(raw))
-	if block, _ := pem.Decode([]byte(trimmed)); block != nil {
-		parsed, perr := x509.ParsePKCS8PrivateKey(block.Bytes)
-		if perr != nil {
-			return nil, fmt.Errorf("parse private key %q: %w", filePath, perr)
-		}
-		priv, ok := parsed.(ed25519.PrivateKey)
-		if !ok || len(priv) != ed25519.PrivateKeySize {
-			return nil, fmt.Errorf("private key %q is not Ed25519", filePath)
-		}
-		return append(ed25519.PrivateKey(nil), priv...), nil
-	}
-	if dec, herr := hex.DecodeString(trimmed); herr == nil {
-		switch len(dec) {
-		case ed25519.SeedSize:
-			return ed25519.NewKeyFromSeed(dec), nil
-		case ed25519.PrivateKeySize:
-			return ed25519.PrivateKey(dec), nil
-		}
-	}
-	if dec, berr := base64.StdEncoding.DecodeString(trimmed); berr == nil {
-		switch len(dec) {
-		case ed25519.SeedSize:
-			return ed25519.NewKeyFromSeed(dec), nil
-		case ed25519.PrivateKeySize:
-			return ed25519.PrivateKey(dec), nil
-		}
-	}
-	return nil, fmt.Errorf("parse private key %q: unsupported Ed25519 private key format", filePath)
-}
-
-func encodePublicKeyPEM(pub ed25519.PublicKey) ([]byte, error) {
-	der, err := x509.MarshalPKIXPublicKey(pub)
-	if err != nil {
-		return nil, err
-	}
-	return pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der}), nil
 }
 
 // ResolveTrustRootKey resolves the pinned external Ed25519 public key strictly from

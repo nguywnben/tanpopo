@@ -312,6 +312,12 @@ func TestSQLStoreCachesIndexAndDurablyQueuesMatchingRevocations(t *testing.T) {
 	if _, err := db.ExecContext(ctx, `INSERT INTO extension_installations (id, package_id, active_version_id, state, approved_permissions_json, version, created_at_ms, updated_at_ms) VALUES ('ins_registry_1', 'ext_registry_1', 'exv_registry_1', 'ENABLED_ACTIVE', '{}', 1, ?, ?)`, now.UnixMilli(), now.UnixMilli()); err != nil {
 		t.Fatal(err)
 	}
+	// TP-IMP-0089/CR-Required: CRITICAL_MALICIOUS single-TX quarantine
+	// requires the org-less system operator principal (kill-switch
+	// trigger); production seeds it via 0029 lineage, tests seed here.
+	if _, err := db.ExecContext(ctx, `INSERT INTO principals (id, org_id, kind, email_or_sub, status, version, created_at_ms, updated_at_ms) VALUES ('prc_registry_sys', NULL, 'HUMAN_LOCAL', 'operator-registry@example.com', 'ACTIVE', 1, ?, ?)`, now.UnixMilli(), now.UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
 	registryStore, err := NewSQLStore(db, func() time.Time { return now })
 	if err != nil {
 		t.Fatal(err)

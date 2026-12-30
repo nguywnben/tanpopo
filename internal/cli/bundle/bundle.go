@@ -17,8 +17,10 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/pem"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -38,7 +40,7 @@ const (
 	revocEntryName    = "feeds/revocations.json"
 	trustRootName     = "trust/trust-root.pub"
 
-	bundleSigningDomainPrefix = "tanpopo:airgap-bundle:v1\x00"
+	bundleSigningDomainPrefix = registry.BundleSigningDomainPrefix
 
 	MaxBundleCompressedBytes   = registry.MaxBundleCompressedBytes
 	MaxBundleUncompressedBytes = registry.MaxBundleUncompressedBytes
@@ -106,7 +108,39 @@ func LoadPublicKey(filePath string) (ed25519.PublicKey, string, error) {
 
 // LoadPrivateKey parses an Ed25519 signing private key from PKCS#8 PEM, hex seed/key, or base64.
 func LoadPrivateKey(filePath string) (ed25519.PrivateKey, error) {
-	return registry.LoadPrivateKey(filePath)
+	raw, err := registry.ReadBoundedRegularFile(filePath, maxKeyFileBytes)
+	if err != nil {
+		return nil, err
+	}
+	trimmed := strings.TrimSpace(string(raw))
+	if block, _ := pem.Decode([]byte(trimmed)); block != nil {
+		parsed, perr := x509.ParsePKCS8PrivateKey(block.Bytes)
+		if perr != nil {
+			return nil, fmt.Errorf("parse private key %q: %w", filePath, perr)
+		}
+		priv, ok := parsed.(ed25519.PrivateKey)
+		if !ok || len(priv) != ed25519.PrivateKeySize {
+			return nil, fmt.Errorf("private key %q is not Ed25519", filePath)
+		}
+		return append(ed25519.PrivateKey(nil), priv...), nil
+	}
+	if dec, herr := hex.DecodeString(trimmed); herr == nil {
+		switch len(dec) {
+		case ed25519.SeedSize:
+			return ed25519.NewKeyFromSeed(dec), nil
+		case ed25519.PrivateKeySize:
+			return ed25519.PrivateKey(dec), nil
+		}
+	}
+	if dec, berr := base64.StdEncoding.DecodeString(trimmed); berr == nil {
+		switch len(dec) {
+		case ed25519.SeedSize:
+			return ed25519.NewKeyFromSeed(dec), nil
+		case ed25519.PrivateKeySize:
+			return ed25519.PrivateKey(dec), nil
+		}
+	}
+	return nil, fmt.Errorf("parse private key %q: unsupported Ed25519 private key format", filePath)
 }
 
 func encodePublicKeyPEM(pub ed25519.PublicKey) ([]byte, error) {
