@@ -1,1 +1,0 @@
-import{a as s,j as t,B as e}from"./index-CDXvmIYA.js";/* empty css                 */function r({hasPermission:r,children:n,restrictedLabel:a}){const{t:i}=s();return r?t.jsx(t.Fragment,{children:n}):t.jsx(e,{tone:"warn",title:a??i("common.accessRestricted")})}export{r as P};
