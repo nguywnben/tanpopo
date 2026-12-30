@@ -94,7 +94,9 @@ func (s *Store) AdvanceSinkCursorTx(ctx context.Context, tx TxQuerier, orgID, si
 			last_settlement_id = CASE WHEN excluded.last_settlement_id ~ '^[0-9]+$'
 				AND (rollup_watermarks.last_settlement_id = '' OR excluded.last_settlement_id::bigint >= rollup_watermarks.last_settlement_id::bigint)
 				THEN excluded.last_settlement_id ELSE rollup_watermarks.last_settlement_id END,
-			updated_at_ms = excluded.updated_at_ms`
+			updated_at_ms = CASE WHEN excluded.last_settled_at_ms > rollup_watermarks.last_settled_at_ms
+				OR (excluded.last_settlement_id ~ '^[0-9]+$' AND (rollup_watermarks.last_settlement_id = '' OR excluded.last_settlement_id::bigint > rollup_watermarks.last_settlement_id::bigint))
+				THEN excluded.updated_at_ms ELSE rollup_watermarks.updated_at_ms END`
 	} else {
 		query = `
 		INSERT INTO rollup_watermarks (org_id, pipeline_name, last_settled_at_ms, last_settlement_id, dirty_since_ms, updated_at_ms)
@@ -104,7 +106,9 @@ func (s *Store) AdvanceSinkCursorTx(ctx context.Context, tx TxQuerier, orgID, si
 				THEN excluded.last_settled_at_ms ELSE rollup_watermarks.last_settled_at_ms END,
 			last_settlement_id = CASE WHEN CAST(excluded.last_settlement_id AS INTEGER) >= CAST(COALESCE(NULLIF(rollup_watermarks.last_settlement_id, ''), '0') AS INTEGER)
 				THEN excluded.last_settlement_id ELSE rollup_watermarks.last_settlement_id END,
-			updated_at_ms = excluded.updated_at_ms`
+			updated_at_ms = CASE WHEN excluded.last_settled_at_ms > rollup_watermarks.last_settled_at_ms
+				OR CAST(excluded.last_settlement_id AS INTEGER) > CAST(COALESCE(NULLIF(rollup_watermarks.last_settlement_id, ''), '0') AS INTEGER)
+				THEN excluded.updated_at_ms ELSE rollup_watermarks.updated_at_ms END`
 	}
 	_, err := tx.ExecContext(ctx, s.rebind(query),
 		orgID, sinkPipelineName(sinkID), lastBucketMs, seqText, now)
@@ -290,7 +294,11 @@ func RunRollupBackfill(ctx context.Context, deps RollupBackfillDeps, sinkID, org
 	}
 	focusRows := []map[string]any{}
 	for _, row := range rollups {
-		focusRows = append(focusRows, MapFOCUS(row)...)
+		mapped, merr := MapFOCUS(row)
+		if merr != nil {
+			return BackfillResult{}, merr
+		}
+		focusRows = append(focusRows, mapped...)
 	}
 	result := BackfillResult{Rows: len(focusRows)}
 	for start := 0; start < len(focusRows); start += backfillBatchSize {

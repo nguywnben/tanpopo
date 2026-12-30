@@ -349,10 +349,9 @@ func parseDiscordAction(body []byte) (CallbackAction, error) {
 	if err := json.Unmarshal(body, &payload); err != nil {
 		return CallbackAction{}, fmt.Errorf("%w: discord payload: %v", ErrCallbackInvalid, err)
 	}
-	// custom_id shape: tp_hitl:<approve|deny>:<approval_request_id>
-	// (truncated at render time only beyond Discord's 100-char cap).
-	parts := strings.SplitN(payload.Data.CustomID, ":", 3)
-	if len(parts) != 3 || parts[0] != "tp_hitl" {
+	// custom_id shape: tp_hitl:<approve|deny>:<approval_request_id>[:<hash32>]
+	parts := strings.SplitN(payload.Data.CustomID, ":", 4)
+	if len(parts) < 3 || parts[0] != "tp_hitl" {
 		return CallbackAction{}, fmt.Errorf("%w: discord custom_id malformed", ErrCallbackInvalid)
 	}
 	decision, err := normalizeDecision(parts[1])
@@ -366,11 +365,15 @@ func parseDiscordAction(body []byte) (CallbackAction, error) {
 	if strings.TrimSpace(parts[2]) == "" || actor == "" {
 		return CallbackAction{}, fmt.Errorf("%w: discord approval id and actor required", ErrCallbackInvalid)
 	}
-	return CallbackAction{
+	action := CallbackAction{
 		ApprovalRequestID: parts[2],
 		Decision:          decision,
 		ExternalActorID:   actor,
-	}, nil
+	}
+	if len(parts) == 4 {
+		action.BindingHash = parts[3]
+	}
+	return action, nil
 }
 
 // ProcessCallback runs the four mandatory FEAT-115 checks in order:
@@ -456,7 +459,22 @@ func ProcessCallback(ctx context.Context, deps CallbackDeps, req CallbackRequest
 	if binding.ProposerPrincipalID != "" && binding.ProposerPrincipalID == principalID {
 		return out, ErrHITLSelfApproval
 	}
-	if action.BindingHash != "" && !hmac.Equal([]byte(strings.ToLower(action.BindingHash)), []byte(binding.ParamsHash)) {
+	// Binding digest is mandatory (SA/CR remediation): Slack/Teams
+	// must carry the full 64-hex digest; Discord carries the
+	// truncated 32-hex prefix bound in custom_id. Empty or short
+	// digests fail closed as mismatch — never skipped.
+	storedHash := strings.ToLower(binding.ParamsHash)
+	carried := strings.ToLower(action.BindingHash)
+	switch {
+	case len(carried) == 64:
+		if !hmac.Equal([]byte(carried), []byte(storedHash)) {
+			return out, ErrHITLBindingMismatch
+		}
+	case req.Provider == ChatOpsDiscord && len(carried) == 32 && len(storedHash) >= 32:
+		if !hmac.Equal([]byte(carried), []byte(storedHash[:32])) {
+			return out, ErrHITLBindingMismatch
+		}
+	default:
 		return out, ErrHITLBindingMismatch
 	}
 	decision := "APPROVE"

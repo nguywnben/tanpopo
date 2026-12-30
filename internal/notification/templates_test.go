@@ -75,7 +75,7 @@ func TestTemplateProbeClassifiesWithoutEchoingSecret(t *testing.T) {
 	ctx := context.Background()
 	tmpl, _ := TemplateByID("datadog-us")
 	probe := func(ctx context.Context, secret string) (int, error) { return 401, nil }
-	out := ProbeTemplate(ctx, tmpl, "", "sk-live-secret-value", nil, probe)
+	out := ProbeTemplate(ctx, tmpl, "", "sk-live-secret-value", nil, nil, probe)
 	if out.OK || out.Category != "auth_failed" {
 		t.Fatalf("401 probe must classify auth_failed: %+v", out)
 	}
@@ -83,21 +83,40 @@ func TestTemplateProbeClassifiesWithoutEchoingSecret(t *testing.T) {
 		t.Fatalf("probe detail leaks secret: %q", out.Detail)
 	}
 	okProbe := func(ctx context.Context, secret string) (int, error) { return 200, nil }
-	out = ProbeTemplate(ctx, tmpl, "", "sk-live-secret-value", nil, okProbe)
+	out = ProbeTemplate(ctx, tmpl, "", "sk-live-secret-value", nil, nil, okProbe)
 	if !out.OK || out.Category != "ok" {
 		t.Fatalf("200 probe must succeed: %+v", out)
 	}
 	errProbe := func(ctx context.Context, secret string) (int, error) {
 		return 0, errors.New("dial tcp: connection refused")
 	}
-	out = ProbeTemplate(ctx, tmpl, "", "sk-live-secret-value", nil, errProbe)
+	out = ProbeTemplate(ctx, tmpl, "", "sk-live-secret-value", nil, nil, errProbe)
 	if out.OK || out.Category != "transport" {
 		t.Fatalf("transport probe mismatch: %+v", out)
 	}
 	// Nil probe fails closed (no half-broken rows, BR-116-03).
-	out = ProbeTemplate(ctx, tmpl, "", "sk-live-secret-value", nil, nil)
+	out = ProbeTemplate(ctx, tmpl, "", "sk-live-secret-value", nil, nil, nil)
 	if out.OK {
 		t.Fatalf("nil probe must fail closed")
+	}
+	// SA/CR remediation: private target without CIDR consent must
+	// never be probed (secret would leak to an unconsented host).
+	phoenix, _ := TemplateByID("phoenix-local")
+	probed := false
+	guardProbe := func(ctx context.Context, secret string) (int, error) { probed = true; return 200, nil }
+	resolver := fixedResolver{ips: []netip.Addr{netip.MustParseAddr("172.17.0.2")}}
+	out = ProbeTemplate(ctx, phoenix, "", "sk-live-secret-value", nil, resolver, guardProbe)
+	if out.OK || out.Category != "ssrf_blocked" || probed {
+		t.Fatalf("unconsented private probe must fail closed before probing: %+v probed=%v", out, probed)
+	}
+	out = ProbeTemplate(ctx, phoenix, "", "sk-live-secret-value", []string{"172.17.0.2/32"}, resolver, guardProbe)
+	if !out.OK || !probed {
+		t.Fatalf("consented /32 probe must run: %+v probed=%v", out, probed)
+	}
+	// DNS name resolving private without consent is blocked too.
+	out = ProbeTemplate(ctx, phoenix, "http://collector.internal:6006", "sk-live-secret-value", nil, resolver, guardProbe)
+	if out.OK || out.Category != "ssrf_blocked" {
+		t.Fatalf("DNS-private probe must fail closed: %+v", out)
 	}
 }
 

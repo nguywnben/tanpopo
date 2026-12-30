@@ -2348,5 +2348,6 @@
   "overview.hitl.reasonTooShort": "Lý do phải có ít nhất 5 ký tự.",
   "overview.hitl.actionError": "Không thể ghi lại quyết định. Giữ vẫn đang chờ; thử lại.",
   "overview.hitl.requestedBy": "Người yêu cầu",
-  "overview.hitl.expires": "Hết hạn"
+  "overview.hitl.expires": "Hết hạn",
+  "notifications.integrations.verifyViaSubscription": "Đã xác minh qua test-ping của đăng ký webhook hiện có; thông tin xác thực đã nhập ở trên không được gửi đi."
 }

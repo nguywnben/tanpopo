@@ -279,6 +279,14 @@ func TestChatOpsSenderUsesEndpointFuncAndFailsClosed(t *testing.T) {
 	}
 }
 
+func TestDiscordCustomIDOverflowFailsClosed(t *testing.T) {
+	ev := testChatOpsEvent()
+	ev.ApprovalRequestID = strings.Repeat("x", 80)
+	if _, err := DiscordMessage(ev); err == nil {
+		t.Fatalf("oversize approval id must error instead of truncating silently")
+	}
+}
+
 func TestChatOpsBuildersRejectInvalidInput(t *testing.T) {
 	ev := testChatOpsEvent()
 	ev.Severity = "BOGUS"

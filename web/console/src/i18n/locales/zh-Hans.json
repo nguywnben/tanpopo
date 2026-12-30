@@ -2348,5 +2348,6 @@
   "overview.hitl.reasonTooShort": "原因至少需要 5 个字符。",
   "overview.hitl.actionError": "无法记录决定。挂起仍在等待；请重试。",
   "overview.hitl.requestedBy": "请求者",
-  "overview.hitl.expires": "到期"
+  "overview.hitl.expires": "到期",
+  "notifications.integrations.verifyViaSubscription": "已通过现有 Webhook 订阅测试 ping 验证；上方输入的凭据未被发送。"
 }

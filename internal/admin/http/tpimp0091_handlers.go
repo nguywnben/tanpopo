@@ -66,7 +66,10 @@ func (s *Server) handleInteractiveChatOpsCallback(w http.ResponseWriter, r *http
 	}
 	outcome, err := notification.ProcessCallback(r.Context(), s.chatOpsDeps(r), req)
 	if err != nil {
-		s.auditChatOpsDenial(r, req, err)
+		if aerr := s.auditChatOpsDenial(r, req, err); aerr != nil {
+			mcpInternal(w, r, "failed audit-logging chatops denial")
+			return
+		}
 		code, errType := hitlErrorCode(err)
 		writeErrorEnvelope(w, r, notification.CallbackHTTPStatus(err), code, errType, "chatops callback denied", false, nil)
 		return
@@ -171,19 +174,20 @@ func (s *Server) resolveChatOpsOrg(ctx context.Context, orgSlug string) (string,
 	return orgID, nil
 }
 
-// auditChatOpsDenial best-effort records a transport-stage denial
-// (AC-115-02). Decide-stage denials additionally carry mcp.* audit
-// rows from the adapter transaction.
-func (s *Server) auditChatOpsDenial(r *http.Request, req notification.CallbackRequest, cause error) {
+// auditChatOpsDenial records a transport-stage denial
+// (AC-115-02). The actor is the fixed unverified label — never
+// attacker-controlled body content (SA finding 5); the claimed
+// external ID travels in metadata marked unverified. Audit-write
+// failures surface as errors (handler fails closed with 500).
+// Decide-stage denials additionally carry mcp.* audit rows from
+// the adapter transaction. Unknown-org denials have no org chain
+// to append to and return nil.
+func (s *Server) auditChatOpsDenial(r *http.Request, req notification.CallbackRequest, cause error) error {
 	orgID, err := s.resolveChatOpsOrg(r.Context(), req.OrgSlug)
 	if err != nil || orgID == "" || s.db == nil {
-		return
+		return nil
 	}
 	action, _ := notification.ParseCallbackAction(req.Provider, req.Body)
-	actorID := action.ExternalActorID
-	if actorID == "" {
-		actorID = "chatops-" + string(req.Provider)
-	}
 	targetID := action.ApprovalRequestID
 	if targetID == "" {
 		targetID = "unknown"
@@ -191,19 +195,24 @@ func (s *Server) auditChatOpsDenial(r *http.Request, req notification.CallbackRe
 	code, _ := hitlErrorCode(cause)
 	tx, err := s.db.BeginTx(r.Context(), nil)
 	if err != nil {
-		return
+		return fmt.Errorf("begin callback denial audit: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
 	if err := port.SetOrgRLSTx(r.Context(), tx, s.dialect, orgID); err != nil {
-		return
+		return err
 	}
-	if err := s.appendMCPAuditTx(r, tx, orgID, actorID, "chatops.callback_denied", "approval_request", targetID, map[string]any{
-		"provider": string(req.Provider),
-		"reason":   code,
+	if err := s.appendMCPAuditTx(r, tx, orgID, "chatops-unverified", "chatops.callback_denied", "approval_request", targetID, map[string]any{
+		"provider":          string(req.Provider),
+		"reason":            code,
+		"unverified_actor":  action.ExternalActorID,
+		"unverified_source": "callback_body_unverified",
 	}); err != nil {
-		return
+		return fmt.Errorf("append callback denial audit: %w", err)
 	}
-	_ = tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit callback denial audit: %w", err)
+	}
+	return nil
 }
 
 // postSlackCardUpdate best-effort POSTs the decided card to Slack's
@@ -243,18 +252,42 @@ func (res chatPrincipalResolver) ResolveChatPrincipal(ctx context.Context, orgID
 	if strings.TrimSpace(externalID) == "" {
 		return "", nil
 	}
+	// SA finding 4 remediation: provider-scoped matching only —
+	// Teams UPNs are email-shaped (email_or_sub), Slack/Discord
+	// IDs are opaque and match the provider-namespaced seeded
+	// scim_external_id ("<provider>:<id>"). Anything other than
+	// exactly one ACTIVE match fails closed as unlinked.
+	var matchColumn, matchValue string
+	switch provider {
+	case notification.ChatOpsTeams:
+		matchColumn, matchValue = "email_or_sub", externalID
+	case notification.ChatOpsSlack, notification.ChatOpsDiscord:
+		matchColumn, matchValue = "scim_external_id", string(provider)+":"+externalID
+	default:
+		return "", nil
+	}
 	var principalID string
+	var matches int
 	err := res.s.withOrgReadTx(ctx, orgID, func(q adminDBQuerier) error {
-		return q.QueryRowContext(ctx, res.s.rebind(
-			`SELECT id FROM principals WHERE org_id = ? AND status = 'ACTIVE'
-			 AND (scim_external_id = ? OR email_or_sub = ?) LIMIT 1`),
-			orgID, externalID, externalID).Scan(&principalID)
+		where := "org_id = ? AND status = 'ACTIVE' AND " + matchColumn + " = ?"
+		if err := q.QueryRowContext(ctx, res.s.rebind(`SELECT COUNT(*) FROM principals WHERE `+where),
+			orgID, matchValue).Scan(&matches); err != nil {
+			return err
+		}
+		if matches != 1 {
+			return nil
+		}
+		return q.QueryRowContext(ctx, res.s.rebind(`SELECT id FROM principals WHERE `+where),
+			orgID, matchValue).Scan(&principalID)
 	})
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return "", nil
 		}
 		return "", fmt.Errorf("resolve chat principal: %w", err)
+	}
+	if matches != 1 {
+		return "", nil
 	}
 	return principalID, nil
 }
@@ -573,6 +606,7 @@ func (s *Server) handleIssueSelfServiceIdeVirtualKey(w http.ResponseWriter, r *h
 		}
 		effectiveBudget = *req.BudgetCeilingMicros
 	}
+	effectiveModels := req.AllowedModels
 	if len(policy.AllowedModels) > 0 {
 		allowed := map[string]bool{}
 		for _, m := range policy.AllowedModels {
@@ -583,6 +617,12 @@ func (s *Server) handleIssueSelfServiceIdeVirtualKey(w http.ResponseWriter, r *h
 				writeErrorEnvelope(w, r, http.StatusForbidden, "ide_key_ceiling_exceeded", "permission_error", "requested model outside ide_key_policy allowed_models", false, nil)
 				return
 			}
+		}
+		// SA finding 1 remediation: an empty request under a
+		// restrictive policy inherits the policy list — never mint
+		// an unconstrained ("*") key by omission.
+		if len(effectiveModels) == 0 {
+			effectiveModels = policy.AllowedModels
 		}
 	}
 	maxDays := 30
@@ -628,6 +668,12 @@ func (s *Server) handleIssueSelfServiceIdeVirtualKey(w http.ResponseWriter, r *h
 		writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "allowed_planes_required", "invalid_request_error", perr.Error(), false, nil)
 		return
 	}
+	if effectiveBudget > 0 && s.ledgers == nil {
+		// Fail closed (CR remediation): never mint an unbounded key
+		// because the budget ledger service is unwired.
+		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "budget ledger service unavailable", true, nil)
+		return
+	}
 	var ownerPtr *string
 	if ownerInOrg == 1 {
 		owner := sc.Actor.PrincipalID
@@ -640,7 +686,7 @@ func (s *Server) handleIssueSelfServiceIdeVirtualKey(w http.ResponseWriter, r *h
 		OwnerPrincipalID: ownerPtr,
 		Name:             name,
 		AllowedPlanes:    planesCSV,
-		AllowedModels:    req.AllowedModels,
+		AllowedModels:    effectiveModels,
 		ExpiresAtMs:      &expMs,
 		ActorID:          sc.Actor.PrincipalID,
 	})

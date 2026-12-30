@@ -70,7 +70,7 @@ func TestTPIMP0091ChatOpsCallback(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := h.st.RawDB().ExecContext(ctx,
-		`UPDATE principals SET scim_external_id='U-REVIEWER' WHERE id=?`, reviewer.ID); err != nil {
+		`UPDATE principals SET scim_external_id='slack:U-REVIEWER' WHERE id=?`, reviewer.ID); err != nil {
 		t.Fatal(err)
 	}
 	nowMs := h.fk.Now().UnixMilli()
@@ -229,6 +229,22 @@ func TestTPIMP0091IdeKeysPolicyMatrix(t *testing.T) {
 	// Principal mismatch (never mint for others).
 	mismatch := map[string]any{"project_id": boot.ProjectID, "env_id": boot.EnvID, "principal_id": "prc_someone_else"}
 	expectAdminStatus(t, post(mismatch), 403, "ide_key_principal_mismatch")
+	// SA finding 1 regression: empty allowed_models under a
+	// restrictive policy inherits the policy list (never "*").
+	emptyModels := map[string]any{"project_id": boot.ProjectID, "env_id": boot.EnvID}
+	recEmpty := post(emptyModels)
+	expectAdminStatus(t, recEmpty, 201, "")
+	var createdEmpty struct {
+		ID string `json:"id"`
+	}
+	mustDecodeJSON(t, recEmpty.Body.Bytes(), &createdEmpty)
+	var storedModels string
+	if err := h.st.RawDB().QueryRowContext(ctx, `SELECT allowed_models_json FROM virtual_keys WHERE id=?`, createdEmpty.ID).Scan(&storedModels); err != nil {
+		t.Fatal(err)
+	}
+	if storedModels != `["gpt-5"]` {
+		t.Fatalf("empty-models mint must inherit policy list, stored %q", storedModels)
+	}
 	// Happy path within all ceilings.
 	good := map[string]any{"project_id": boot.ProjectID, "env_id": boot.EnvID, "agent_profile": "claude-code",
 		"budget_ceiling_micros": 100_000, "allowed_models": []string{"gpt-5"}}

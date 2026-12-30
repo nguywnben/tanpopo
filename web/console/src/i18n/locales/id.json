@@ -2348,5 +2348,6 @@
   "overview.hitl.reasonTooShort": "Alasan minimal 5 karakter.",
   "overview.hitl.actionError": "Keputusan tidak dapat dicatat. Penahanan tetap tertunda; coba lagi.",
   "overview.hitl.requestedBy": "Diminta oleh",
-  "overview.hitl.expires": "Berakhir"
+  "overview.hitl.expires": "Berakhir",
+  "notifications.integrations.verifyViaSubscription": "Terverifikasi via test-ping langganan webhook yang ada; kredensial yang dimasukkan di atas tidak dikirim."
 }

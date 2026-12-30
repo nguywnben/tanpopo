@@ -2348,5 +2348,6 @@
   "overview.hitl.reasonTooShort": "เหตุผลต้องมีอย่างน้อย 5 ตัวอักษร",
   "overview.hitl.actionError": "บันทึกการตัดสินใจไม่ได้ การระงับยังรอดำเนินการ ลองอีกครั้ง",
   "overview.hitl.requestedBy": "ร้องขอโดย",
-  "overview.hitl.expires": "หมดอายุ"
+  "overview.hitl.expires": "หมดอายุ",
+  "notifications.integrations.verifyViaSubscription": "ตรวจสอบผ่านการทดสอบ ping การสมัคร webhook ที่มีอยู่ ข้อมูลประจำตัวที่กรอกด้านบนไม่ได้ถูกส่ง"
 }

@@ -2348,5 +2348,6 @@
   "overview.hitl.reasonTooShort": "Le motif doit comporter au moins 5 caractères.",
   "overview.hitl.actionError": "La décision n’a pas pu être enregistrée. Le blocage reste en attente ; réessayez.",
   "overview.hitl.requestedBy": "Demandé par",
-  "overview.hitl.expires": "Expire le"
+  "overview.hitl.expires": "Expire le",
+  "notifications.integrations.verifyViaSubscription": "Vérifié via le test-ping de l’abonnement webhook existant ; les identifiants saisis ci-dessus n’ont pas été envoyés."
 }

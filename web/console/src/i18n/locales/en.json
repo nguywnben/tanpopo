@@ -2348,5 +2348,6 @@
   "overview.hitl.reasonTooShort": "Reason must be at least 5 characters.",
   "overview.hitl.actionError": "The decision could not be recorded. The hold remains pending; try again.",
   "overview.hitl.requestedBy": "Requested by",
-  "overview.hitl.expires": "Expires"
+  "overview.hitl.expires": "Expires",
+  "notifications.integrations.verifyViaSubscription": "Verified via the existing webhook subscription test ping; the credentials typed above were not sent."
 }

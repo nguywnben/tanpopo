@@ -55,8 +55,17 @@ type RollupRow struct {
 }
 
 var scrubKeys = []string{
-	"password", "passwd", "secret", "token", "prompt", "completion",
-	"api_key", "apikey", "authorization", "cookie", "credential",
+	"password", "passwd", "pwd", "secret", "token", "prompt", "completion",
+	"apikey", "authorization", "cookie", "credential", "privatekey",
+	"signingkey", "sessionkey", "dsn", "connectionstring", "databaseurl",
+	"webhookurl", "bearer", "jwt",
+}
+
+func normalizeScrubKey(k string) string {
+	k = strings.ToLower(k)
+	k = strings.ReplaceAll(k, "-", "")
+	k = strings.ReplaceAll(k, "_", "")
+	return k
 }
 
 // ScrubExportValue drops secret/prompt-bearing keys recursively
@@ -67,7 +76,7 @@ func ScrubExportValue(v any) any {
 	case map[string]any:
 		out := make(map[string]any, len(t))
 		for k, val := range t {
-			lk := strings.ToLower(k)
+			lk := normalizeScrubKey(k)
 			scrubbed := false
 			for _, bad := range scrubKeys {
 				if strings.Contains(lk, bad) {
@@ -234,8 +243,9 @@ type focusTier struct {
 
 // MapFOCUS renders FOCUS 1.1 cost rows — one per nonzero usage
 // accuracy tier (BRULE-017 strict separation) with psu_*
-// pseudonyms preserved and zero prompt/secret content.
-func MapFOCUS(row RollupRow) []map[string]any {
+// pseudonyms preserved and zero prompt/secret content. Malformed
+// pico tiers fail closed with an error (never silently dropped).
+func MapFOCUS(row RollupRow) ([]map[string]any, error) {
 	tiers := []focusTier{
 		{"ACTUAL", row.ExactPicos},
 		{"ESTIMATED", row.EstimatedPicos},
@@ -246,10 +256,7 @@ func MapFOCUS(row RollupRow) []map[string]any {
 	for _, tier := range tiers {
 		amount, err := PicosToDecimalString(tier.picos)
 		if err != nil {
-			// Malformed stored picos fail the row closed: callers
-			// treat MapFOCUS errors via empty result + validation
-			// at ingestion; here we skip only zero tiers.
-			continue
+			return nil, fmt.Errorf("notification: FOCUS tier %s: %w", tier.accuracy, err)
 		}
 		if amount == "0.000000000000" {
 			continue
@@ -277,7 +284,7 @@ func MapFOCUS(row RollupRow) []map[string]any {
 			"bucket_start_ms":     row.BucketStartMs,
 		})
 	}
-	return rows
+	return rows, nil
 }
 
 // focusColumns is the stable Snowflake target column list (in

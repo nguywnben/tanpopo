@@ -2348,5 +2348,6 @@
   "overview.hitl.reasonTooShort": "Neden en az 5 karakter olmalıdır.",
   "overview.hitl.actionError": "Karar kaydedilemedi. Bekletme beklemede kalıyor; tekrar deneyin.",
   "overview.hitl.requestedBy": "Talep eden",
-  "overview.hitl.expires": "Sona erme"
+  "overview.hitl.expires": "Sona erme",
+  "notifications.integrations.verifyViaSubscription": "Mevcut webhook aboneliği test ping'i ile doğrulandı; yukarıda girilen kimlik bilgileri gönderilmedi."
 }

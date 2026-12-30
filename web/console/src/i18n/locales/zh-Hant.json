@@ -2348,5 +2348,6 @@
   "overview.hitl.reasonTooShort": "原因至少需要 5 個字元。",
   "overview.hitl.actionError": "無法記錄決定。擱置仍在等待；請重試。",
   "overview.hitl.requestedBy": "請求者",
-  "overview.hitl.expires": "到期"
+  "overview.hitl.expires": "到期",
+  "notifications.integrations.verifyViaSubscription": "已透過現有 Webhook 訂閱測試 ping 驗證；上方輸入的憑據未被傳送。"
 }

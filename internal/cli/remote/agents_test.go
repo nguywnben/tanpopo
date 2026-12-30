@@ -101,6 +101,10 @@ func TestLoginAgentDeviceFlowWritesConfigWithBackup(t *testing.T) {
 	if strings.Contains(stdout.String(), "vk_tp_TESTSECRETKEY1234") {
 		t.Fatalf("stdout must never print the full key: %s", stdout.String())
 	}
+	// CR remediation: the device prompt reaches stderr before polling.
+	if !strings.Contains(stderr.String(), "ABCD-1234") {
+		t.Fatalf("stderr must carry the device user_code prompt: %s", stderr.String())
+	}
 }
 
 func TestLoginWithoutYesPreviewsOnly(t *testing.T) {

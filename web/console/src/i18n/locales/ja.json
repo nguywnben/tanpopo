@@ -2348,5 +2348,6 @@
   "overview.hitl.reasonTooShort": "理由は 5 文字以上必要です。",
   "overview.hitl.actionError": "決定を記録できませんでした。保留は未決のままです。再試行してください。",
   "overview.hitl.requestedBy": "要求者",
-  "overview.hitl.expires": "有効期限"
+  "overview.hitl.expires": "有効期限",
+  "notifications.integrations.verifyViaSubscription": "既存の Webhook サブスクリプションのテスト ping で検証しました。上で入力した資格情報は送信されていません。"
 }

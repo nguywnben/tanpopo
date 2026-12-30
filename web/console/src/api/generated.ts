@@ -5660,6 +5660,8 @@ export interface components {
         IdeKeyCreateRequest: {
             project_id: string;
             env_id: string;
+            /** @description Optional self-principal assertion; when present it must equal the authenticated principal (self-service only, AC-118-03). */
+            principal_id?: string;
             name?: string;
             /** @enum {string} */
             agent_profile?: "claude-code" | "cursor" | "windsurf" | "cline" | "zed" | "codex" | "github-actions" | "gitlab-ci";

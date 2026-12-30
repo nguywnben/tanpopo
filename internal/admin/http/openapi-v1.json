@@ -3641,6 +3641,7 @@
         "type": "object"
       },
       "IdeKeyCreateRequest": {
+        "additionalProperties": false,
         "properties": {
           "agent_profile": {
             "enum": [
@@ -3676,6 +3677,10 @@
           },
           "name": {
             "maxLength": 128,
+            "type": "string"
+          },
+          "principal_id": {
+            "description": "Optional self-principal assertion; when present it must equal the authenticated principal (self-service only, AC-118-03).",
             "type": "string"
           },
           "project_id": {

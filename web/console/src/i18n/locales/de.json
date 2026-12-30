@@ -2348,5 +2348,6 @@
   "overview.hitl.reasonTooShort": "Grund muss mindestens 5 Zeichen lang sein.",
   "overview.hitl.actionError": "Die Entscheidung konnte nicht gespeichert werden. Die Sperre bleibt ausstehend; erneut versuchen.",
   "overview.hitl.requestedBy": "Angefordert von",
-  "overview.hitl.expires": "Läuft ab"
+  "overview.hitl.expires": "Läuft ab",
+  "notifications.integrations.verifyViaSubscription": "Über den Test-Ping der bestehenden Webhook-Subscription geprüft; die oben eingegebenen Zugangsdaten wurden nicht gesendet."
 }

@@ -176,8 +176,12 @@ func runLogin(cmd *cobra.Command, opts Options, flags loginFlags) error {
 	if deviceCode == "" || userCode == "" {
 		return cliError(testharness.ExitContract, i18n.T(loc, "cli.remote.login.err.device_failed", "status", "200"), nil)
 	}
-	// Surface the activation prompt on stdout as machine-safe
-	// progress is avoided: the final JSON value carries it too.
+	// CR remediation: show the activation prompt BEFORE polling —
+	// the user must authorize while the CLI waits. Progress goes
+	// to stderr so stdout stays exactly one JSON value.
+	if opts.Stderr != nil {
+		fmt.Fprintf(opts.Stderr, "Open %s and enter code %s\n", verificationURI, userCode)
+	}
 	pat, err := pollDeviceToken(ctx, client, base, deviceCode, interval, expiresIn)
 	if err != nil {
 		return cliError(testharness.ExitValidation, i18n.T(loc, "cli.remote.login.err.device_expired"), err)
@@ -254,8 +258,8 @@ func runLogin(cmd *cobra.Command, opts Options, flags loginFlags) error {
 }
 
 func pollDeviceToken(ctx context.Context, client *http.Client, base, deviceCode string, intervalSec, expiresInSec int) (string, error) {
-	if intervalSec < 0 {
-		intervalSec = 0
+	if intervalSec <= 0 {
+		intervalSec = 1
 	}
 	if intervalSec > 30 {
 		intervalSec = 30

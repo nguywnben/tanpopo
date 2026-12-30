@@ -26,7 +26,7 @@ interface Preset {
   allowPrivateIp?: boolean;
 }
 
-const PRESETS: Preset[] = [
+export const PRESETS: Preset[] = [
   {id: 'gmail-smtp', family: 'email', endpoint: 'smtp.gmail.com:587', slots: ['smtp_username', 'smtp_app_password'], events: ['notification.created']},
   {id: 'office365-smtp', family: 'email', endpoint: 'smtp.office365.com:587', slots: ['smtp_username', 'smtp_password'], events: ['notification.created']},
   {id: 'amazon-ses-smtp', family: 'email', endpoint: 'email-smtp.us-east-1.amazonaws.com:587', slots: ['aws_access_key_id', 'aws_secret_access_key'], events: ['notification.created']},
@@ -288,6 +288,9 @@ export function IntegrationsWizard({
                 tone={verifyState === 'ok' ? 'ok' : 'danger'}
                 label={t(verifyDetailKey[verifyState])}
               />
+            ) : null}
+            {verifyState === 'ok' ? (
+              <p className="tp-muted">{t('notifications.integrations.verifyViaSubscription')}</p>
             ) : null}
           </p>
           <CodeBlock title={t('notifications.integrations.exportYaml')} code={exportYaml} language="yaml" copyable />

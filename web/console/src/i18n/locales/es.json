@@ -2348,5 +2348,6 @@
   "overview.hitl.reasonTooShort": "El motivo debe tener al menos 5 caracteres.",
   "overview.hitl.actionError": "No se pudo registrar la decisión. La retención sigue pendiente; inténtelo de nuevo.",
   "overview.hitl.requestedBy": "Solicitado por",
-  "overview.hitl.expires": "Vence"
+  "overview.hitl.expires": "Vence",
+  "notifications.integrations.verifyViaSubscription": "Verificado mediante el ping de prueba de la suscripción webhook existente; las credenciales introducidas arriba no se enviaron."
 }

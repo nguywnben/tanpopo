@@ -68,7 +68,16 @@ func testRollupRow() RollupRow {
 }
 
 func TestFOCUSMapperSplitsAccuracyTiers(t *testing.T) {
-	rows := MapFOCUS(testRollupRow())
+	rows, err := MapFOCUS(testRollupRow())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Malformed picos fail closed (never silently dropped).
+	bad := testRollupRow()
+	bad.ExactPicos = "not-a-number"
+	if _, merr := MapFOCUS(bad); merr == nil {
+		t.Fatalf("malformed picos must error")
+	}
 	if len(rows) != 2 {
 		t.Fatalf("expected ACTUAL+ESTIMATED rows, got %d: %v", len(rows), rows)
 	}

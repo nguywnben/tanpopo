@@ -2348,5 +2348,6 @@
   "overview.hitl.reasonTooShort": "사유는 최소 5자 이상이어야 합니다.",
   "overview.hitl.actionError": "결정을 기록할 수 없습니다. 보류가 여전히 대기 중입니다. 다시 시도하세요.",
   "overview.hitl.requestedBy": "요청자",
-  "overview.hitl.expires": "만료"
+  "overview.hitl.expires": "만료",
+  "notifications.integrations.verifyViaSubscription": "기존 웹훅 구독 테스트 핑으로 검증되었습니다. 위에 입력한 자격 증명은 전송되지 않았습니다."
 }

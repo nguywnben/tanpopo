@@ -354,9 +354,10 @@ func TeamsAdaptiveCard(ev ChatOpsEvent) ([]byte, error) {
 
 // DiscordMessage renders a chat-input webhook payload with one
 // embed and (for HITL events) a button row. Discord custom_id is
-// capped at 100 chars, so it carries approval id + action only; the
-// authoritative binding digest compare happens server-side against
-// the stored approval row at SyncBody time (see hitl.go).
+// capped at 100 chars, so it carries approval id + action + the
+// first 32 hex chars of the binding digest (truncated-but-bound;
+// the callback compares the prefix against the stored digest).
+// IDs that cannot fit fail closed instead of truncating silently.
 func DiscordMessage(ev ChatOpsEvent) ([]byte, error) {
 	if err := validateChatOpsEvent(ev); err != nil {
 		return nil, err
@@ -385,9 +386,16 @@ func DiscordMessage(ev ChatOpsEvent) ([]byte, error) {
 			{"approve", "Approve", "success"},
 			{"deny", "Deny", "danger"},
 		} {
-			customID := "tp_hitl:" + decision.id + ":" + ev.ApprovalRequestID
+			hashPart := ev.BindingHash
+			if len(hashPart) > 32 {
+				hashPart = hashPart[:32]
+			}
+			customID := "tp_hitl:" + decision.id + ":" + ev.ApprovalRequestID + ":" + hashPart
+			if ev.BindingHash == "" {
+				customID = "tp_hitl:" + decision.id + ":" + ev.ApprovalRequestID
+			}
 			if len(customID) > 100 {
-				customID = "tp_hitl:" + decision.id + ":" + ev.ApprovalRequestID[:100-len("tp_hitl:"+decision.id+":")]
+				return nil, fmt.Errorf("%w: discord custom_id exceeds 100 chars for approval %q", ErrInvalidChatOps, ev.ApprovalRequestID)
 			}
 			buttons = append(buttons, map[string]any{
 				"type":      2,

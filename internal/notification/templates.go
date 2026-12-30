@@ -162,13 +162,31 @@ func validateEndpointURL(ctx context.Context, target string, allowPrivateIP bool
 		return fmt.Errorf("%w: %v", ErrTemplateSSRFBlocked, err)
 	}
 	if len(allowedCIDRs) == 0 {
-		// Private literal targets still need consent: the template
-		// flow passes consent CIDRs for local collectors. Public
-		// DNS targets pass through the static check above.
+		// Private targets (literal or DNS-resolved) always need
+		// consent CIDRs; allowPrivateIP only lifts the static
+		// classify layer. Public DNS targets pass the static check
+		// above; with a resolver present they are resolved and
+		// classified fail-closed (SA finding 2 remediation).
 		if addr, aerr := netip.ParseAddr(parsed.Hostname()); aerr == nil && (addr.IsPrivate() || addr.IsLoopback()) {
 			return fmt.Errorf("%w: private endpoint %s requires explicit CIDR consent", ErrTemplateSSRFBlocked, parsed.Hostname())
 		}
+		if resolver != nil {
+			ips, rerr := resolveHostIPs(ctx, parsed.Hostname(), resolver)
+			if rerr != nil {
+				return fmt.Errorf("%w: %v", ErrTemplateSSRFBlocked, rerr)
+			}
+			for _, ip := range ips {
+				if ip.IsPrivate() || ip.IsLoopback() {
+					return fmt.Errorf("%w: private endpoint %s requires explicit CIDR consent", ErrTemplateSSRFBlocked, parsed.Hostname())
+				}
+			}
+		}
 		return nil
+	}
+	if resolver == nil {
+		if _, aerr := netip.ParseAddr(parsed.Hostname()); aerr != nil {
+			return fmt.Errorf("%w: endpoint resolver is required for CIDR consent checks", ErrTemplateSSRFBlocked)
+		}
 	}
 	prefixes := make([]netip.Prefix, 0, len(allowedCIDRs))
 	for _, raw := range allowedCIDRs {
@@ -182,6 +200,9 @@ func validateEndpointURL(ctx context.Context, target string, allowPrivateIP bool
 	ips, ierr := resolveHostIPs(ctx, parsed.Hostname(), resolver)
 	if ierr != nil {
 		return fmt.Errorf("%w: %v", ErrTemplateSSRFBlocked, ierr)
+	}
+	if len(ips) == 0 {
+		return fmt.Errorf("%w: endpoint %s resolved to no addresses", ErrTemplateSSRFBlocked, parsed.Hostname())
 	}
 	for _, ip := range ips {
 		if err := egress.ClassifyStaticEndpointIP(ip, allowPrivateIP); err != nil {
@@ -224,7 +245,7 @@ func resolveHostIPs(ctx context.Context, host string, resolver egress.HostResolv
 		return []netip.Addr{addr.Unmap()}, nil
 	}
 	if resolver == nil {
-		return nil, nil
+		return nil, errors.New("endpoint resolver is required")
 	}
 	ips, err := resolver.LookupNetIP(ctx, "ip", host)
 	if err != nil {
@@ -253,15 +274,14 @@ type ProbeOutcome struct {
 // SSRF-guarded broker; tests inject hermetic fakes.
 type SecretProbeFunc func(ctx context.Context, secret string) (status int, err error)
 
-// ProbeTemplate classifies one verification attempt. A nil probe
+// ProbeTemplate classifies one verification attempt. Every
+// validation failure (including missing CIDR consent) fails
+// closed BEFORE the secret is probed — the wizard secret is never
+// sent to an unconsented target (SA/CR remediation). A nil probe
 // fails closed as config (zero broken rows persisted, BR-116-03).
-func ProbeTemplate(ctx context.Context, tmpl IntegrationTemplate, endpoint, secret string, resolver egress.HostResolver, probe SecretProbeFunc) ProbeOutcome {
-	if err := ValidateTemplateEndpoint(ctx, tmpl, endpoint, tmpl.AllowPrivateIP, nil, resolver); err != nil {
-		// Private-consent endpoints legitimately fail the no-consent
-		// validation above; only SSRF-class denials short-circuit.
-		if errors.Is(err, ErrTemplateSSRFBlocked) && !strings.Contains(err.Error(), "requires explicit CIDR consent") {
-			return ProbeOutcome{Category: "ssrf_blocked", Detail: "endpoint blocked by egress policy (ssrf_blocked)"}
-		}
+func ProbeTemplate(ctx context.Context, tmpl IntegrationTemplate, endpoint, secret string, consentCIDRs []string, resolver egress.HostResolver, probe SecretProbeFunc) ProbeOutcome {
+	if err := ValidateTemplateEndpoint(ctx, tmpl, endpoint, tmpl.AllowPrivateIP, consentCIDRs, resolver); err != nil {
+		return ProbeOutcome{Category: "ssrf_blocked", Detail: "endpoint blocked by egress policy (ssrf_blocked)"}
 	}
 	if probe == nil {
 		return ProbeOutcome{Category: "config", Detail: "verification probe is not configured"}
@@ -300,7 +320,7 @@ func SecretFreeExport(tmpl IntegrationTemplate, endpointOverride string) string 
 	b.WriteString("integration:\n")
 	fmt.Fprintf(&b, "  template: %s\n", tmpl.ID)
 	fmt.Fprintf(&b, "  family: %s\n", tmpl.Family)
-	fmt.Fprintf(&b, "  endpoint: %s\n", endpoint)
+	fmt.Fprintf(&b, "  endpoint: %q\n", endpoint)
 	if len(tmpl.SecretSlots) > 0 {
 		b.WriteString("  secret_slots:\n")
 		for _, slot := range tmpl.SecretSlots {
@@ -340,15 +360,13 @@ func SecretFreeTerraform(tmpl IntegrationTemplate) string {
 // the inputs after use. Missing slots error fail-closed.
 func SynthesizeAuthHeader(tmpl IntegrationTemplate, secrets map[string]string) (string, string, error) {
 	require := func(slots ...string) error {
+		if len(slots) == 0 {
+			return fmt.Errorf("notification: template %s declares no secret slots", tmpl.ID)
+		}
 		for _, slot := range slots {
 			if strings.TrimSpace(secrets[slot]) == "" {
 				return fmt.Errorf("notification: missing secret slot %q for template %s", slot, tmpl.ID)
 			}
-		}
-		if len(secrets) >= 2 {
-			// Basic pairs (pk/sk) are the only multi-slot shape;
-			// slot presence above already validates both.
-			return nil
 		}
 		return nil
 	}

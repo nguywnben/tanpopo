@@ -2348,5 +2348,6 @@
   "overview.hitl.reasonTooShort": "Причина должна содержать не менее 5 символов.",
   "overview.hitl.actionError": "Не удалось записать решение. Удержание остаётся в ожидании; повторите попытку.",
   "overview.hitl.requestedBy": "Запросил",
-  "overview.hitl.expires": "Истекает"
+  "overview.hitl.expires": "Истекает",
+  "notifications.integrations.verifyViaSubscription": "Проверено тестовым пингом существующей подписки webhook; введённые выше учётные данные не отправлялись."
 }

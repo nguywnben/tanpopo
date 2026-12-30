@@ -2348,5 +2348,6 @@
   "overview.hitl.reasonTooShort": "Il motivo deve contenere almeno 5 caratteri.",
   "overview.hitl.actionError": "Impossibile registrare la decisione. La sospensione resta in attesa; riprova.",
   "overview.hitl.requestedBy": "Richiesto da",
-  "overview.hitl.expires": "Scade il"
+  "overview.hitl.expires": "Scade il",
+  "notifications.integrations.verifyViaSubscription": "Verificato tramite il test-ping della sottoscrizione webhook esistente; le credenziali inserite sopra non sono state inviate."
 }

@@ -2450,10 +2450,12 @@ components:
 
     IdeKeyCreateRequest:
       type: object
+      additionalProperties: false
       required: [project_id, env_id]
       properties:
         project_id: { type: string }
         env_id: { type: string }
+        principal_id: { type: string, description: "Optional self-principal assertion; when present it must equal the authenticated principal (self-service only, AC-118-03)." }
         name: { type: string, maxLength: 128 }
         agent_profile: { type: string, enum: [claude-code, cursor, windsurf, cline, zed, codex, github-actions, gitlab-ci] }
         budget_ceiling_micros: { type: integer, minimum: 0, description: "Requested budget ceiling in micros; intersected monotonically with parent USER/PROJECT ceilings (BRULE-029, AC-118-03)." }

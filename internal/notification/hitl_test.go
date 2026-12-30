@@ -199,6 +199,15 @@ func TestHITLDenials(t *testing.T) {
 			want: ErrHITLBindingMismatch, code: 403,
 		},
 		{
+			name:  "omitted binding hash",
+			setup: func(p *fakeHITLPort) CallbackDeps { return hitlDeps(p, hitlApprover) },
+			req: func() CallbackRequest {
+				body := slackCallbackBody("APPROVE", "apr_hitl0001", "")
+				return CallbackRequest{Provider: ChatOpsSlack, OrgSlug: "acme", Signature: slackSign(hitlSlackSign, ts, body), Timestamp: ts, Body: body}
+			},
+			want: ErrHITLBindingMismatch, code: 403,
+		},
+		{
 			name: "expired pending",
 			setup: func(p *fakeHITLPort) CallbackDeps {
 				p.binding.ExpiresAtMs = hitlNow.Add(-time.Minute).UnixMilli()
@@ -245,7 +254,7 @@ func TestHITLDiscordEd25519(t *testing.T) {
 	}
 	body, _ := json.Marshal(map[string]any{
 		"type":   3,
-		"data":   map[string]any{"custom_id": "tp_hitl:approve:apr_hitl0001"},
+		"data":   map[string]any{"custom_id": "tp_hitl:approve:apr_hitl0001:" + hitlHash[:32]},
 		"member": map[string]any{"user": map[string]any{"id": "D-REVIEWER"}},
 	})
 	ts := strconv.FormatInt(hitlNow.Unix(), 10)
