@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/nguywnben/tanpopo/internal/storage/port"
 )
 
 // SinkLagThreshold is the sustained-outage watermark age that
@@ -74,17 +76,38 @@ func (s *Store) LoadSinkCursor(ctx context.Context, q Querier, orgID, sinkID str
 
 // AdvanceSinkCursorTx upserts one sink watermark inside the
 // caller's transaction. Callers invoke it only after downstream
-// 2xx acknowledgement (BR-117-02).
+// 2xx acknowledgement (BR-117-02). Advancement is monotonic
+// (D-0091-D confirmation): a smaller seq/bucket never moves the
+// cursor backwards; HOURLY_FINOPS rows are never touched because
+// pipeline_name is NOTIF_SINK_-namespaced.
 func (s *Store) AdvanceSinkCursorTx(ctx context.Context, tx TxQuerier, orgID, sinkID string, lastSeqNo, lastBucketMs int64) error {
 	now := s.nowMs()
-	_, err := tx.ExecContext(ctx, s.rebind(`
+	seqText := strconv.FormatInt(lastSeqNo, 10)
+	var query string
+	if s.dialect == port.DialectPostgres {
+		query = `
 		INSERT INTO rollup_watermarks (org_id, pipeline_name, last_settled_at_ms, last_settlement_id, dirty_since_ms, updated_at_ms)
 		VALUES (?, ?, ?, ?, NULL, ?)
 		ON CONFLICT(org_id, pipeline_name) DO UPDATE SET
-			last_settled_at_ms = excluded.last_settled_at_ms,
-			last_settlement_id = excluded.last_settlement_id,
-			updated_at_ms = excluded.updated_at_ms`),
-		orgID, sinkPipelineName(sinkID), lastBucketMs, strconv.FormatInt(lastSeqNo, 10), now)
+			last_settled_at_ms = CASE WHEN excluded.last_settled_at_ms > rollup_watermarks.last_settled_at_ms
+				THEN excluded.last_settled_at_ms ELSE rollup_watermarks.last_settled_at_ms END,
+			last_settlement_id = CASE WHEN excluded.last_settlement_id ~ '^[0-9]+$'
+				AND (rollup_watermarks.last_settlement_id = '' OR excluded.last_settlement_id::bigint >= rollup_watermarks.last_settlement_id::bigint)
+				THEN excluded.last_settlement_id ELSE rollup_watermarks.last_settlement_id END,
+			updated_at_ms = excluded.updated_at_ms`
+	} else {
+		query = `
+		INSERT INTO rollup_watermarks (org_id, pipeline_name, last_settled_at_ms, last_settlement_id, dirty_since_ms, updated_at_ms)
+		VALUES (?, ?, ?, ?, NULL, ?)
+		ON CONFLICT(org_id, pipeline_name) DO UPDATE SET
+			last_settled_at_ms = CASE WHEN excluded.last_settled_at_ms > rollup_watermarks.last_settled_at_ms
+				THEN excluded.last_settled_at_ms ELSE rollup_watermarks.last_settled_at_ms END,
+			last_settlement_id = CASE WHEN CAST(excluded.last_settlement_id AS INTEGER) >= CAST(COALESCE(NULLIF(rollup_watermarks.last_settlement_id, ''), '0') AS INTEGER)
+				THEN excluded.last_settlement_id ELSE rollup_watermarks.last_settlement_id END,
+			updated_at_ms = excluded.updated_at_ms`
+	}
+	_, err := tx.ExecContext(ctx, s.rebind(query),
+		orgID, sinkPipelineName(sinkID), lastBucketMs, seqText, now)
 	if err != nil {
 		return fmt.Errorf("notification: advance sink cursor: %w", err)
 	}

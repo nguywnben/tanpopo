@@ -279,4 +279,37 @@ func TestSinkStoreCursorRoundtrip(t *testing.T) {
 	if err != nil || len(rows) != 0 {
 		t.Fatalf("cross-org audit leak: %v rows=%d", err, len(rows))
 	}
+	// D-0091-D confirmation hermetics: resume across a fresh Store
+	// instance on the same DB, monotonic regression rejection, and
+	// Org B advancement never moves Org A rows/cursors.
+	fresh := NewStore(db, port.DialectSQLite)
+	freshCursor, found, err := fresh.LoadSinkCursor(ctx, db, "org_test", "splunk-hec")
+	if err != nil || !found || freshCursor.LastSeqNo != 42 {
+		t.Fatalf("fresh-instance resume: %+v found=%v err=%v", freshCursor, found, err)
+	}
+	tx2, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AdvanceSinkCursorTx(ctx, tx2, "org_test", "splunk-hec", 10, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.AdvanceSinkCursorTx(ctx, tx2, "org_other", "splunk-hec", 99, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx2.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	afterRegression, _, err := fresh.LoadSinkCursor(ctx, db, "org_test", "splunk-hec")
+	if err != nil || afterRegression.LastSeqNo != 42 {
+		t.Fatalf("monotonic guard: seq regressed to %d (err %v)", afterRegression.LastSeqNo, err)
+	}
+	otherCursor, found, err := fresh.LoadSinkCursor(ctx, db, "org_other", "splunk-hec")
+	if err != nil || !found || otherCursor.LastSeqNo != 99 {
+		t.Fatalf("org B cursor independent: %+v found=%v err=%v", otherCursor, found, err)
+	}
+	rows, err = fresh.ListAuditAfter(ctx, db, "org_test", 0, 10)
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("org A rows must survive org B advancement: %v rows=%d", err, len(rows))
+	}
 }

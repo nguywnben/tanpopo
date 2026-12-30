@@ -80,6 +80,29 @@
       "paths": [
         "internal/admin/http/openapi-v1.json"
       ]
+    },
+    {
+      "unit_id": "TP-IMP-0091",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2c43b-ff08-7c46-b780-021af9a9d46c",
+      "reason": "Supplementary ruling #6 (extends 01a2c432-365b-77b7-8a3c-f2ea7bffddba): internal/pkg/i18n/locales/*.json (15 files), additive-only 25 cli.remote.login.*/cli.remote.agentconfig.* keys for owned internal/cli/remote/agents.go; no existing key/value changed; TestAllEmbeddedCatalogsCompleteAndParity green on slice head. Tech Lead ruling 01a2c43b-ff08-7c46-b780-021af9a9d46c on PAND-129.",
+      "paths": [
+        "internal/pkg/i18n/locales/de.json",
+        "internal/pkg/i18n/locales/en.json",
+        "internal/pkg/i18n/locales/es.json",
+        "internal/pkg/i18n/locales/fr.json",
+        "internal/pkg/i18n/locales/id.json",
+        "internal/pkg/i18n/locales/it.json",
+        "internal/pkg/i18n/locales/ja.json",
+        "internal/pkg/i18n/locales/ko.json",
+        "internal/pkg/i18n/locales/pt.json",
+        "internal/pkg/i18n/locales/ru.json",
+        "internal/pkg/i18n/locales/th.json",
+        "internal/pkg/i18n/locales/tr.json",
+        "internal/pkg/i18n/locales/vi.json",
+        "internal/pkg/i18n/locales/zh-Hans.json",
+        "internal/pkg/i18n/locales/zh-Hant.json"
+      ]
     }
   ],
   "migration_refinements": [],
@@ -111,8 +134,8 @@
     },
     {
       "id": "D-0091-D",
-      "summary": "FEAT-117 durable cursors reuse rollup_watermarks as NOTIF_SINK_<20-hex-of-full-sink-id> rows (31 chars <= 32; distinct-cursor test for shared-prefix sinks); last_settlement_id carries last exported seq, last_settled_at_ms the bucket cursor. No new table, no direct_sql_tables expansion. No storage-port watermark API exists (aggregator accessors are unexported/HOURLY_FINOPS-bound), so advancement uses Store TxQuerier SQL under caller org RLS tx exactly like 0090 inbox persistence; re-escalated on PAND-129 per ruling stop-condition, confirmation pending (merge gated on review). Accepted base by Tech Lead ruling 01a2c432 on PAND-129 (D-D as amended).",
-      "source": "PR body; ruling D-D + PAND-129 re-escalation"
+      "summary": "FEAT-117 durable cursors reuse rollup_watermarks as NOTIF_SINK_<20-hex-of-full-sink-id> rows (31 chars <= 32; distinct-cursor test for shared-prefix sinks); last_settlement_id carries last exported seq, last_settled_at_ms the bucket cursor. No new table, no direct_sql_tables expansion. No storage-port watermark API exists (aggregator accessors are unexported/HOURLY_FINOPS-bound), so advancement uses Store TxQuerier SQL under caller org RLS tx exactly like 0090 inbox persistence; re-escalated on PAND-129 per ruling stop-condition, confirmation pending (merge gated on review). Accepted base by Tech Lead ruling 01a2c432 on PAND-129 (D-D as amended). Stop-condition CONFIRMED acceptable by Tech Lead ruling 01a2c437-d475-7377-af5f-deaefafbf48d on PAND-129 (sole Store TxQuerier path, monotonic advance with regression rejection, frozen direct_sql_tables unchanged, hermetic resume/hold/isolation/distinct-pipeline tests).",
+      "source": "PR body; ruling D-D + confirmation 01a2c437-d475-7377-af5f-deaefafbf48d"
     },
     {
       "id": "D-0091-E",
