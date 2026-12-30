@@ -8558,6 +8558,7 @@ paths:
       tags: [TracesAndFinOps]
       operationId: handleInteractiveChatOpsCallback
       summary: Consume tenant-namespaced, HMAC/JWS-verified ChatOps interactive HITL callback (FEAT-115, TP-IMP-0091, SEC-T04-10)
+      security: []
       parameters:
         - name: orgSlug
           in: path

@@ -10992,6 +10992,7 @@
             "description": "Provider verifier not configured (fail closed)"
           }
         },
+        "security": [],
         "summary": "Consume tenant-namespaced, HMAC/JWS-verified ChatOps interactive HITL callback (FEAT-115, TP-IMP-0091, SEC-T04-10)",
         "tags": [
           "TracesAndFinOps"
