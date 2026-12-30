@@ -74,7 +74,7 @@ export function AccessPage({
   roles: Role[];
 }) {
   const {navigate} = useRouter();
-  const {t, formatNumber, formatDateTime} = useI18n();
+  const {t, tEnum, formatNumber, formatDateTime} = useI18n();
   const activeTab = pathname.startsWith('/access/federation') ? 'federation' : pathname.startsWith('/access/members') || pathname.startsWith('/access/roles') ? 'members' : 'keys';
 
   const [keys, setKeys] = useState<VirtualKey[]>([]);
@@ -111,7 +111,7 @@ export function AccessPage({
 
   const [addMemberOpen, setAddMemberOpen] = useState(false);
   const [memberEmail, setMemberEmail] = useState('');
-  const [memberRoles, setMemberRoles] = useState<Role[]>(['DEVELOPER']);
+  const [memberRoles, setMemberRoles] = useState<Role[]>([]);
   const [memberProjectIds, setMemberProjectIds] = useState<string[]>(projectId ? [projectId] : []);
   const [memberError, setMemberError] = useState('');
   const [issuedEnrollment, setIssuedEnrollment] = useState<{email: string; token: string} | null>(null);
@@ -125,13 +125,13 @@ export function AccessPage({
   const [tokens, setTokens] = useState<AdminToken[]>([]);
   const [tokenName, setTokenName] = useState('');
   const [tokenKind, setTokenKind] = useState<'PAT' | 'SAK'>('PAT');
-  const [tokenRoles, setTokenRoles] = useState<Role[]>(['DEVELOPER']);
+  const [tokenRoles, setTokenRoles] = useState<Role[]>([]);
   const [tokenCidrText, setTokenCidrText] = useState('');
   const [tokenTtlDays, setTokenTtlDays] = useState('90');
   const [tokenPlaintext, setTokenPlaintext] = useState<{name: string; plaintext: string} | null>(null);
   const [serviceAccounts, setServiceAccounts] = useState<components['schemas']['ServiceAccountView'][]>([]);
   const [saName, setSaName] = useState('');
-  const [saRoles, setSaRoles] = useState<Role[]>(['DEVELOPER']);
+  const [saRoles, setSaRoles] = useState<Role[]>([]);
   const [mfaEnrollments, setMfaEnrollments] = useState<MfaEnrollment[]>([]);
   const [mfaTotpStart, setMfaTotpStart] = useState<{secret_base32: string; otpauth_uri?: string} | null>(null);
   const [mfaCode, setMfaCode] = useState('');
@@ -180,7 +180,7 @@ export function AccessPage({
 
   async function handleMintToken(event: FormEvent) {
     event.preventDefault();
-    if (!tokenName.trim()) return;
+    if (!tokenName.trim() || tokenRoles.length === 0) return;
     setBusy(true);
     setError('');
     try {
@@ -249,7 +249,7 @@ export function AccessPage({
 
   async function handleCreateServiceAccount(event: FormEvent) {
     event.preventDefault();
-    if (!saName.trim()) return;
+    if (!saName.trim() || saRoles.length === 0) return;
     setBusy(true);
     setError('');
     try {
@@ -564,7 +564,7 @@ export function AccessPage({
       const created = await createMember(memberEmail.trim(), memberRoles, effectiveProjects);
       setAddMemberOpen(false);
       setMemberEmail('');
-      setMemberRoles(['DEVELOPER']);
+      setMemberRoles([]);
       setMemberProjectIds(projectId ? [projectId] : []);
       if (created.enrollment_token) {
         setIssuedEnrollment({email: created.email, token: created.enrollment_token});
@@ -711,7 +711,7 @@ export function AccessPage({
                 width: '22%',
                 render: row => (
                   <div className="tp-stack-sm">
-                    <span className="mono">{(row.allowed_planes && row.allowed_planes.length > 0 ? row.allowed_planes : ['PROVIDER']).join(', ')}</span>
+                    <span className="mono">{row.allowed_planes && row.allowed_planes.length > 0 ? row.allowed_planes.join(', ') : '—'}</span>
                     <span className="mono tp-muted">{(row.allowed_routes && row.allowed_routes.length > 0 ? row.allowed_routes : ['*']).join(', ')}</span>
                   </div>
                 ),
@@ -794,7 +794,7 @@ export function AccessPage({
                   </div>
                 ),
               },
-              {id: 'kind', header: t('common.kind'), width: '14%', render: row => <span className="mono">{row.kind}</span>},
+              {id: 'kind', header: t('common.kind'), width: '14%', render: row => <span className="mono">{tEnum('memberKind', row.kind)}</span>},
               {
                 id: 'roles',
                 header: t('access.col.assignedRoles'),
@@ -854,7 +854,7 @@ export function AccessPage({
           emptyTitle={t('access.tokensTitle')}
           columns={[
             {id: 'name', header: t('common.name'), primary: true, width: '26%', render: row => <span style={{fontWeight: 600}}>{row.name}</span>},
-            {id: 'kind', header: t('common.kind'), width: '10%', render: row => <span className="mono">{row.token_kind}</span>},
+            {id: 'kind', header: t('common.kind'), width: '10%', render: row => <span className="mono">{tEnum('tokenKind', row.token_kind)}</span>},
             {id: 'prefix', header: t('access.col.prefixLast4'), width: '18%', render: row => <span className="mono">{row.prefix}…{row.last_four}</span>},
             {id: 'state', header: t('common.state'), width: '16%', render: row => <StatusPill tone={stateTone(row.state)} label={formatOperationalState(row.state)} />},
             {
@@ -888,9 +888,10 @@ export function AccessPage({
               options={(['OPERATOR', 'ORG_OWNER', 'TEAM_ADMIN', 'SECURITY_REVIEWER', 'FINOPS_VIEWER', 'DEVELOPER'] as Role[]).map(role => ({value: role, label: t(`common.role.${role}`)}))}
               onChange={next => setTokenRoles(next as Role[])}
             />
+            {tokenRoles.length === 0 ? <p className="tp-muted" role="note">{t('access.rolesRequired')}</p> : null}
             <TextField label={t('access.cidrLabel')} hint={t('access.cidrHint')} value={tokenCidrText} onChange={event => setTokenCidrText(event.target.value)} />
             <TextField label={t('access.tokenTtlDays')} value={tokenTtlDays} onChange={event => setTokenTtlDays(event.target.value)} />
-            <Button type="submit" variant="primary" loading={busy} disabled={!tokenName.trim()}>{t('access.mintToken')}</Button>
+            <Button type="submit" variant="primary" loading={busy} disabled={!tokenName.trim() || tokenRoles.length === 0}>{t('access.mintToken')}</Button>
           </form>
         ) : null}
       </section>
@@ -929,7 +930,8 @@ export function AccessPage({
               options={orgMemberRoles.map(role => ({value: role, label: t(`common.role.${role}`)}))}
               onChange={next => setSaRoles(next as Role[])}
             />
-            <Button type="submit" variant="primary" loading={busy} disabled={!saName.trim()}>{t('access.saCreate')}</Button>
+            {saRoles.length === 0 ? <p className="tp-muted" role="note">{t('access.rolesRequired')}</p> : null}
+            <Button type="submit" variant="primary" loading={busy} disabled={!saName.trim() || saRoles.length === 0}>{t('access.saCreate')}</Button>
           </form>
         ) : null}
       </section>
@@ -1270,6 +1272,7 @@ export function AccessPage({
             options={grantableMemberRoles.map(role => ({value: role, label: t(`common.role.${role}`)}))}
             onChange={next => setMemberRoles(next as Role[])}
           />
+          {memberRoles.length === 0 ? <p className="tp-muted" role="note">{t('access.rolesRequired')}</p> : null}
           {projects.length > 0 && (!isOrgAdmin || memberRoles.some(r => teamAdminGrantableRoles.includes(r))) ? (
             <MultiSelectField
               label={t('access.memberProjects')}

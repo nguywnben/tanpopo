@@ -58,7 +58,7 @@ const manageRoles: Role[] = ['OPERATOR', 'ORG_OWNER', 'TEAM_ADMIN'];
 
 export function ProvidersPage({pathname, projectId, roles}: {pathname: string; projectId: string; roles: Role[]}) {
   const {navigate, search} = useRouter();
-  const {t, formatNumber} = useI18n();
+  const {t, tEnum, formatNumber} = useI18n();
   const initialTab = pathname.startsWith('/providers/adapters') || pathname.startsWith('/catalog/providers') ? 'adapters' : 'connections';
   const [tab, setTab] = useState<'connections' | 'secrets' | 'adapters' | 'capacity'>(initialTab);
 
@@ -810,7 +810,7 @@ export function ProvidersPage({pathname, projectId, roles}: {pathname: string; p
                 ),
               },
               {id: 'adapter', header: t('providers.col.adapter'), width: '17%', render: row => <span className="mono">{row.adapter_id}</span>},
-              {id: 'region', header: t('providers.col.regionBilling'), width: '15%', render: row => <span>{row.data_region} · {t(`common.billingShort.${row.billing_mode}`)}</span>},
+              {id: 'region', header: t('providers.col.regionBilling'), width: '15%', render: row => <span>{tEnum('dataRegion', row.data_region)} · {t(`common.billingShort.${row.billing_mode}`)}</span>},
               {id: 'state', header: t('common.state'), width: '13%', render: row => <StatusPill tone={connectionStateTone(row.state)} label={formatOperationalState(row.state)} />},
               {
                 id: 'creds',
@@ -982,7 +982,7 @@ export function ProvidersPage({pathname, projectId, roles}: {pathname: string; p
                 ),
               },
               {id: 'protocol', header: t('providers.col.protocol'), width: '18%', render: row => <span className="mono">{row.wire_protocol ?? '—'}</span>},
-              {id: 'tier', header: t('providers.executionTier'), width: '18%', render: row => <span className="mono">{row.execution_tier}</span>},
+              {id: 'tier', header: t('providers.executionTier'), width: '18%', render: row => <span className="mono">{tEnum('executionTier', row.execution_tier)}</span>},
               {id: 'trust', header: t('providers.col.originTrust'), width: '18%', render: row => <StatusPill tone={stateTone(row.origin_trust_tier)} label={formatOperationalState(row.origin_trust_tier)} />},
               {id: 'state', header: t('common.state'), width: '18%', render: row => <StatusPill tone={stateTone(row.installation_state)} label={formatOperationalState(row.installation_state)} />},
             ]}

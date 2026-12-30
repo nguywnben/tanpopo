@@ -1508,6 +1508,36 @@
       "verdict_sha256": "82b516025ada52d27a2b4382bedc3267be5f6922f86904976f99ce6eb88832d5",
       "read_only_attestation": true,
       "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TPIMP0092-AMEND-CR",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "verdict": "APPROVE",
+      "reviewed_sha": "6e3e81f0b604e271b4e0c7cd4e90990bc3cd6538",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-130",
+      "multica_comment_id": "01a2c3f9-e452-7d8e-9def-785c2a640150",
+      "verdict_sha256": "57ca99ffbbb0a17168b7fa1ef54e763de00bd68fc2eee343f64e9a08ebe4f4e6",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TPIMP0092-AMEND-SA",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "verdict": "APPROVE",
+      "reviewed_sha": "6e3e81f0b604e271b4e0c7cd4e90990bc3cd6538",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-130",
+      "multica_comment_id": "01a2c3f7-f3ac-7199-af1f-2bbd3b1c97b1",
+      "verdict_sha256": "30986553bfbcd6946d5b0c2dc7c10085918fdc1a616a3bd3183c17b43a7f49dc",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
     }
   ],
   "program_findings": [
@@ -1976,6 +2006,14 @@
       "code_reviewer_review_id": "REV-TPIMP0090-REBUILD-CR",
       "security_auditor_review_id": "REV-TPIMP0090-REBUILD-SA",
       "reason": "TP-IMP-0090 sync3 dist-rebuild accounting (PAND-128, Tech Lead ruling 01a2c2b9-2522-7537-9586-c880c45397b2 step 4 + endorsement 01a2c2fa-4268-79a3-9768-0107685520c5): commit 986034c4021f9c41468a26b3c5d00f45d5829275 touches only internal/webui/dist/**, regenerating the embedded console bundle from the merged (sync3) console sources via npm run build + sync:embed after the merge-time parent-blob union resolution; rebuild re-run verified idempotent (clean tree). This record covers the rebuild commit itself (commit_sha=986034c4, covered_commits=[]): dual-approved by Code Reviewer APPROVE 01a2c2fe-8780-7043-b560-0470a7c29afd (REV-TPIMP0090-REBUILD-CR, verdict_sha256 e4ee8f727d60f47d5e6eb344bd19e91d0e80acde0cd810eb622b08c93f7fe98a) and Security Auditor APPROVE 01a2c2ff-5c2d-7a46-83d6-3d356e91eefb (REV-TPIMP0090-REBUILD-SA, verdict_sha256 82b516025ada52d27a2b4382bedc3267be5f6922f86904976f99ce6eb88832d5), both bound to 986034c4. This record commit touches program-checkpoints.json only and is the direct child of 986034c4."
+    },
+    {
+      "amendment_id": "TPIMP0092-SANCTIONED-ADMIN-OPS",
+      "commit_sha": "6e3e81f0b604e271b4e0c7cd4e90990bc3cd6538",
+      "covered_commits": [],
+      "code_reviewer_review_id": "REV-TPIMP0092-AMEND-CR",
+      "security_auditor_review_id": "REV-TPIMP0092-AMEND-SA",
+      "reason": "TP-IMP-0092 sanctioned admin operation absent from frozen target (PAND-130, Tech Lead addendum ruling 01a2c3e6-99fb-793d-bc5d-f3556b3fb747 item 13, mirroring TPIMP0090-SANCTIONED-ADMIN-OPS / 6d784ea8): FEAT-124/PG-006 normatively requires POST /admin/v1/playground/sessions/{sessionId}/revoke (session-scoped playground revoke, ruling 01a2c3b5-6550-7df0-90af-7751002fdb7d item 1), but the frozen admin-v1-target.yaml carries only POST /admin/v1/playground/sessions and omits the revoke operation. 6e3e81f0b604e271b4e0c7cd4e90990bc3cd6538 adds exactly that one exact method+path triple to SANCTIONED_ADMIN_OPS, subtracted from invented only when label == \"admin\"; dataplane behavior, the RC9-deleted check, and the TP-IMP-0106 terminal equality limb are unchanged, and any other beyond-target operation still fails CONTRACT-COMPAT. Frozen target byte-identical; fixtures cover sanctioned-pass, unsanctioned-still-fails, and dataplane-boundary-still-fails (validator suite 103 tests OK). Dual-approved: Code Reviewer APPROVE 01a2c3f9-e452-7d8e-9def-785c2a640150 (REV-TPIMP0092-AMEND-CR, verdict_sha256 57ca99ffbbb0a17168b7fa1ef54e763de00bd68fc2eee343f64e9a08ebe4f4e6) and Security Auditor APPROVE 01a2c3f7-f3ac-7199-af1f-2bbd3b1c97b1 (REV-TPIMP0092-AMEND-SA, verdict_sha256 30986553bfbcd6946d5b0c2dc7c10085918fdc1a616a3bd3183c17b43a7f49dc), both bound to 6e3e81f0b604e271b4e0c7cd4e90990bc3cd6538, amendment limb only. Residual recorded: the sanctioned set is a known frozen-target gap inherited by TP-IMP-0106 target-parity reckoning through the same pillar; it does not satisfy the 0106 equality limb and must be reconciled before 0106 acceptance. This record commit touches program-checkpoints.json only."
     }
   ]
 }

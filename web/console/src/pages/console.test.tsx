@@ -2,6 +2,7 @@ import {cleanup, fireEvent, render, screen, waitFor} from '@testing-library/reac
 import axe from 'axe-core';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {clearCsrfToken, rememberCsrfToken} from '../api/client';
+import {I18nProvider} from '../i18n/I18nProvider';
 import {RouterProvider} from '../router/RouterContext';
 import {ThemeProvider} from '../styles/theme';
 import {ConsoleShell} from '../shell/ConsoleShell';
@@ -38,6 +39,8 @@ describe('Tanpopo Console v2 core workflows & accessibility', () => {
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
+    window.sessionStorage.clear();
+    window.localStorage.clear();
   });
 
   it('formats integer micro-USD amounts without floating-point drift', () => {
@@ -298,6 +301,77 @@ describe('Tanpopo Console v2 core workflows & accessibility', () => {
 
     fireEvent.click(screen.getByRole('button', {name: 'Sign out'}));
     await waitFor(() => expect(loggedOut).toBe(true));
+  });
+
+  it('restores PG-005 scope from URL after reload, mirrors it back to the URL, and persists TZ mode', async () => {
+    window.sessionStorage.clear();
+    window.localStorage.clear();
+    window.history.replaceState(null, '', '/overview?org=org_1&project=proj_2&env=env_2');
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
+      const req = input instanceof Request ? input : new Request(typeof input === 'string' ? input : input.toString());
+      const pathname = new URL(req.url, window.location.origin).pathname;
+      if (pathname === '/admin/v1/auth/session') {
+        return jsonResponse({
+          principal_id: 'usr_1',
+          email: 'ops@tanpopo.local',
+          org_id: 'org_1',
+          roles: ['OPERATOR', 'ORG_OWNER'],
+          csrf_token: 'csrf-token-123',
+          expires_at: '2026-11-21T00:00:00Z',
+        });
+      }
+      if (pathname === '/admin/v1/projects') {
+        return jsonResponse({data: [
+          {id: 'proj_1', org_id: 'org_1', slug: 'first', name: 'First Project', state: 'ACTIVE', created_at: '2026-11-20T00:00:00Z'},
+          {id: 'proj_2', org_id: 'org_1', slug: 'second', name: 'Second Project', state: 'ACTIVE', created_at: '2026-11-20T00:00:00Z'},
+        ], has_more: false});
+      }
+      if (pathname === '/admin/v1/projects/proj_2/environments') {
+        return jsonResponse({data: [
+          {id: 'env_1', project_id: 'proj_2', slug: 'prod', name: 'Production', created_at: '2026-11-20T00:00:00Z'},
+          {id: 'env_2', project_id: 'proj_2', slug: 'staging', name: 'Staging', created_at: '2026-11-20T00:00:00Z'},
+        ], has_more: false});
+      }
+      if (pathname === '/admin/v1/kill-switches') return jsonResponse({data: [], has_more: false});
+      if (pathname === '/admin/v1/approvals') return jsonResponse({data: [], has_more: false});
+      if (pathname === '/admin/v1/notifications/inbox') return jsonResponse({data: [], unread_count: 3, has_more: false});
+      if (pathname === '/admin/v1/overview/summary') {
+        return jsonResponse({
+          window: '24h', total_requests: 12, error_rate_ratio: 0, p95_overhead_ms: 2,
+          settled_micro_usd: 100_000, active_hold_micros: 0, active_alerts_count: 0,
+          unmetered_request_count: 0, sync_lag_warning: false, updated_at: '2026-11-20T08:00:00Z',
+        });
+      }
+      if (pathname === '/admin/v1/alerts/active') return jsonResponse({data: [], has_more: false});
+      return jsonResponse({}, 404);
+    });
+
+    render(
+      <ThemeProvider>
+        <RouterProvider>
+          <I18nProvider>
+            <ConsoleShell />
+          </I18nProvider>
+        </RouterProvider>
+      </ThemeProvider>,
+    );
+
+    // URL scope wins over session defaults on (re)load.
+    const scopeTrigger = await screen.findByRole('button', {name: /Second Project[\s\S]*Staging/});
+    expect(scopeTrigger).toBeInTheDocument();
+    await waitFor(() => {
+      const params = new URLSearchParams(window.location.search);
+      expect(params.get('org')).toBe('org_1');
+      expect(params.get('project')).toBe('proj_2');
+      expect(params.get('env')).toBe('env_2');
+    });
+    // DEF-020: live unread badge on the rail link.
+    expect(await screen.findByRole('link', {name: /Notifications \(3 unread notifications\)/i})).toBeInTheDocument();
+    // FEAT-122: UTC/Local TZ switch persists.
+    fireEvent.click(screen.getByRole('radio', {name: 'UTC'}));
+    await waitFor(() => expect(window.localStorage.getItem('tanpopo-console-tz')).toBe('utc'));
+    window.sessionStorage.clear();
+    window.localStorage.clear();
   });
 
   it('renders ModelsPage with Healthy and full Circuit open statuses, row action menu, and zero axe violations', async () => {

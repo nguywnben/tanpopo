@@ -5520,6 +5520,25 @@
         ],
         "type": "object"
       },
+      "PlaygroundSessionRevokeResponse": {
+        "properties": {
+          "session_id": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "REVOKED",
+              "EXPIRED"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "state"
+        ],
+        "type": "object"
+      },
       "PolicyDocument": {
         "properties": {
           "allowed_data_regions": {
@@ -19933,6 +19952,50 @@
           }
         },
         "summary": "Mint short-lived (TTL \u003c= 15m), cost-capped ephemeral Virtual Key for SCR-15 Playground (CR-10; denied to FINOPS_VIEWER)",
+        "tags": [
+          "DevToolsAndOps"
+        ]
+      }
+    },
+    "/admin/v1/playground/sessions/{sessionId}/revoke": {
+      "post": {
+        "operationId": "revokePlaygroundSession",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CsrfTokenHeader"
+          },
+          {
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaygroundSessionRevokeResponse"
+                }
+              }
+            },
+            "description": "Ephemeral key revoked (idempotent for already-terminal sessions)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "Session not found, not ephemeral, or not bound to the caller"
+          }
+        },
+        "summary": "Revoke an ephemeral Playground Virtual Key server-side (PG-006; End Session, scope change, logout, pagehide)",
         "tags": [
           "DevToolsAndOps"
         ]

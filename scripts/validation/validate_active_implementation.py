@@ -276,6 +276,16 @@ SANCTIONED_ADMIN_OPS = {
     ("POST", "/admin/v1/marketplace/publisher/validate"),
     ("POST", "/admin/v1/marketplace/review-requests"),
     ("POST", "/admin/v1/marketplace/catalog/{packageId}/versions/{version}/yank"),
+    # TP-IMP-0092 playground session revoke (Tech Lead addendum
+    # ruling 01a2c3e6-99fb-793d-bc5d-f3556b3fb747 on PAND-130):
+    # FEAT-124/PG-006 normatively requires server-side ephemeral-key
+    # revocation (End Session / scope change / pagehide), absent
+    # from the frozen admin-v1-target.yaml (which carries only the
+    # session-create operation). Exact registered pair only. This
+    # sanction is a known frozen-target gap: it does not satisfy
+    # the TP-IMP-0106 HEAD == frozen-target equality limb, which
+    # inherits the sanctioned set through the same pillar.
+    ("POST", "/admin/v1/playground/sessions/{sessionId}/revoke"),
 }
 # TP-IMP-0066 sanctioned dataplane operations (Tech Lead ruling, PAND-104):
 # the ratified TP-IMP-0066 spec normatively requires these three

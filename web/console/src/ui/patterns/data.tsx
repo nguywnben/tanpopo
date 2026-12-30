@@ -1,4 +1,5 @@
 import {useState, type ReactNode} from 'react';
+import {useI18n} from '../../i18n/I18nProvider';
 import {DataTable, type DataColumn} from '../primitives/DataTable';
 import {MetricStrip} from '../primitives/index';
 import './patterns.css';
@@ -33,6 +34,7 @@ export interface TraceStage {
 
 /** Keyboard-navigable latency waterfall (DOC-13 §3.2). */
 export function TraceWaterfall({stages, label}: {stages: ReadonlyArray<TraceStage>; label: string}) {
+  const {t} = useI18n();
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const total = stages.reduce((sum, stage) => sum + Math.max(0, stage.durationMs), 0);
   return (
@@ -52,7 +54,7 @@ export function TraceWaterfall({stages, label}: {stages: ReadonlyArray<TraceStag
               <span className="tp-trace-bar-track" aria-hidden="true">
                 <span className="tp-trace-bar" style={{display: 'block', width: `${pct}%`}} />
               </span>
-              <span className="tp-trace-duration">{stage.durationMs} ms</span>
+              <span className="tp-trace-duration">{stage.durationMs} {t('common.msUnit')}</span>
             </button>
             {expanded && stage.detail ? <p className="tp-muted">{stage.detail}</p> : null}
           </li>

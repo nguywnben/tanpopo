@@ -92,7 +92,7 @@ const approvalRoles: Role[] = ['OPERATOR', 'ORG_OWNER', 'TEAM_ADMIN', 'SECURITY_
 
 export function SecurityPage({pathname, roles}: {pathname: string; roles: Role[]}) {
   const {navigate} = useRouter();
-  const {t, formatNumber, formatDateTime, formatTime} = useI18n();
+  const {t, tEnum, formatNumber, formatDateTime, formatTime} = useI18n();
   // TP-IMP-0077: guardrails has no dedicated shell route alias yet, so
   // the tab is client-state selected over the audit-log alias.
   const [tabOverride, setTabOverride] = useState<string | null>(null);
@@ -1249,7 +1249,7 @@ export function SecurityPage({pathname, roles}: {pathname: string; roles: Role[]
                 emptyTitle={t('security.guardrails.connectorsEmpty')}
                 columns={[
                   {id: 'id', header: t('security.guardrails.colConnector'), primary: true, width: '24%', render: row => <span className="mono">{row.id}</span>},
-                  {id: 'kind', header: t('security.guardrails.colKind'), width: '22%', render: row => <span className="mono">{row.kind}</span>},
+                  {id: 'kind', header: t('security.guardrails.colKind'), width: '22%', render: row => <span className="mono">{tEnum('guardrailKind', row.kind)}</span>},
                   {id: 'enabled', header: t('security.guardrails.colEnabled'), width: '14%', render: row => (
                     <Switch label={row.id} checked={row.enabled} onChange={next => void handleConnectorToggle(row, next)} disabled={connectorBusyId === row.id} />
                   )},

@@ -935,6 +935,7 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		{Method: http.MethodPost, Path: "/admin/v1/vault/keks/{kekId}/retire", Action: rbac.ActionOpsWrite, Handler: s.handleRetireVaultKEK},
 		{Method: http.MethodPost, Path: "/admin/v1/ops/upgrades/preflight", Action: rbac.ActionOpsWrite, Handler: s.handleRunUpgradePreflight},
 		{Method: http.MethodPost, Path: "/admin/v1/playground/sessions", Action: rbac.ActionPlaygroundCreate, Handler: s.handleCreatePlaygroundSession},
+		{Method: http.MethodPost, Path: "/admin/v1/playground/sessions/{sessionId}/revoke", Action: rbac.ActionPlaygroundCreate, Handler: s.handleRevokePlaygroundSession},
 		// Group M: TP-IMP-0056 diagnostics, retention & cluster-node maintenance (FND-006/FND-014).
 		{Method: http.MethodGet, Path: "/admin/v1/openapi.json", Action: rbac.ActionOpsRead, Handler: s.handleGetOpenAPIJSON},
 		{Method: http.MethodPost, Path: "/admin/v1/diagnostics/smoke-test", Action: rbac.ActionOpsRead, Handler: s.handleRunSmokeTest},

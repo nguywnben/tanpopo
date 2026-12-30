@@ -2979,6 +2979,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/playground/sessions/{sessionId}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Revoke an ephemeral Playground Virtual Key server-side (PG-006; End Session, scope change, logout, pagehide) */
+        post: operations["revokePlaygroundSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/openapi.json": {
         parameters: {
             query?: never;
@@ -5899,6 +5916,11 @@ export interface components {
             /** Format: date-time */
             expires_at: string;
             max_budget_micros: number;
+        };
+        PlaygroundSessionRevokeResponse: {
+            session_id: string;
+            /** @enum {string} */
+            state: "REVOKED" | "EXPIRED";
         };
         IdentityProviderView: {
             id?: string;
@@ -15227,6 +15249,40 @@ export interface operations {
             };
             /** @description Forbidden for FINOPS_VIEWER or unauthorized project scope */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    revokePlaygroundSession: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path: {
+                sessionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ephemeral key revoked (idempotent for already-terminal sessions) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlaygroundSessionRevokeResponse"];
+                };
+            };
+            /** @description Session not found, not ephemeral, or not bound to the caller */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -24,8 +24,9 @@ import {
   Terminal,
   X,
 } from 'lucide-react';
-import {CommandPalette, Kbd, Popover, Skeleton} from '../ui/primitives/canonical';
+import {CommandPalette, Kbd, Popover, SegmentedControl, Skeleton} from '../ui/primitives/canonical';
 import {
+  api,
   createEnvironment,
   createProject,
   getAdminSession,
@@ -51,6 +52,15 @@ import {Banner, Button, CountPill, IconButton, TextField} from '../ui/primitives
 import {TanpopoBrand} from '../ui/primitives/TanpopoBrand';
 import {OrgSwitcher} from './OrgSwitcher';
 import {canAccessRoute, navigationGroups, quickCommands, routeForPath, type ConsoleRoute, type NavIconKey, type Role} from './routes';
+import {
+  parseScopeSearch,
+  pickAuthorizedValue,
+  readStoredShellScope,
+  storeShellScope,
+  withScopeParams,
+  type PartialShellScope,
+  type ShellScope,
+} from './scopeSync';
 
 const WorkspaceRouter = lazy(() => import('./WorkspaceRouter').then(mod => ({default: mod.WorkspaceRouter})));
 
@@ -92,14 +102,19 @@ function NavIcon({icon}: {icon: NavIconKey}) {
 }
 
 export function ConsoleShell() {
-  const {pathname, navigate} = useRouter();
+  const {pathname, search, navigate} = useRouter();
   const {theme, toggleTheme} = useThemeMode();
-  const {t} = useI18n();
+  const {t, tzMode, setTzMode} = useI18n();
   const [session, setSession] = useState<Session | null>(null);
   const [organizations, setOrganizations] = useState<Organization[]>([]);
   const [activeOrgId, setActiveOrgIdState] = useState('');
   const [orgSwitchEpoch, setOrgSwitchEpoch] = useState(0);
   const orgSwitchSeqRef = useRef(0);
+  const requestedScopeRef = useRef<PartialShellScope | null>(null);
+  if (requestedScopeRef.current === null) {
+    const fromUrl = parseScopeSearch(search);
+    requestedScopeRef.current = Object.keys(fromUrl).length > 0 ? fromUrl : readStoredShellScope();
+  }
   const [airgapOffline, setAirgapOffline] = useState(false);
   const [projects, setProjects] = useState<Project[]>([]);
   const [environments, setEnvironments] = useState<Environment[]>([]);
@@ -112,6 +127,7 @@ export function ConsoleShell() {
   const [scopeOpen, setScopeOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [pendingApprovals, setPendingApprovals] = useState(0);
+  const [unreadNotifications, setUnreadNotifications] = useState(0);
   const [activeSwitches, setActiveSwitches] = useState(0);
   const [signingOut, setSigningOut] = useState(false);
   const [shredReceipt, setShredReceipt] = useState<components['schemas']['CryptoShredReceipt'] | null>(null);
@@ -169,8 +185,14 @@ export function ConsoleShell() {
 
         const resolvedOrgs: Organization[] = orgsRes.status === 'fulfilled' ? orgsRes.value : [];
         const isDeleting = (item: Organization) => item.status === 'DELETING' || item.status === 'PENDING_ERASURE';
+        const requestedOrg = requestedScopeRef.current?.org;
+        const requestedValidOrg =
+          requestedOrg && (requestedOrg === sessionOrg || resolvedOrgs.some(item => item.id === requestedOrg && !isDeleting(item)))
+            ? requestedOrg
+            : undefined;
         const resolvedOrgId =
-          (sessionOrg && resolvedOrgs.some(item => item.id === sessionOrg && !isDeleting(item)) ? sessionOrg : undefined)
+          requestedValidOrg
+          ?? (sessionOrg && resolvedOrgs.some(item => item.id === sessionOrg && !isDeleting(item)) ? sessionOrg : undefined)
           ?? resolvedOrgs.find(item => !isDeleting(item))?.id
           ?? (sessionOrg && resolvedOrgs.length === 0 ? sessionOrg : undefined)
           ?? resolvedOrgs[0]?.id
@@ -194,7 +216,7 @@ export function ConsoleShell() {
         setActiveOrgIdState(resolvedOrgId);
         setAirgapOffline(bootstrapRes.status === 'fulfilled' && Boolean(bootstrapRes.value.offline_mode));
         setProjects(list);
-        setProjectId(list[0]?.id ?? '');
+        setProjectId(pickAuthorizedValue(requestedScopeRef.current?.project, list.map(item => item.id), list[0]?.id ?? ''));
         setEnvironments([]);
         setEnvironmentId('');
         setOffline(false);
@@ -379,7 +401,10 @@ export function ConsoleShell() {
       .then(({data}) => {
         if (!active) return;
         setEnvironments(data);
-        setEnvironmentId(prev => (data.some(item => item.id === prev) ? prev : data[0]?.id ?? ''));
+        setEnvironmentId(prev => {
+          if (data.some(item => item.id === prev)) return prev;
+          return pickAuthorizedValue(requestedScopeRef.current?.env, data.map(item => item.id), data[0]?.id ?? '');
+        });
       })
       .catch(error => {
         if (!active) return;
@@ -388,6 +413,44 @@ export function ConsoleShell() {
       });
     return () => { active = false; };
   }, [projectId]);
+
+  // PG-005: scope is URL truth — mirror the settled scope into search
+  // params (preserving unrelated params) + sessionStorage so F5
+  // restores the exact scope. Runs only once context has loaded.
+  useEffect(() => {
+    if (loading || !session) return;
+    const scope: ShellScope = {org: activeOrgId, project: projectId, env: environmentId};
+    storeShellScope(scope);
+    // Read the live URL (org purge rewrites it behind the router).
+    const liveSearch = typeof window === 'undefined' ? search : window.location.search;
+    const desired = withScopeParams(liveSearch, scope);
+    if (desired !== liveSearch) {
+      navigate(`${pathname}${desired}`, {replace: true});
+    }
+  }, [loading, session, activeOrgId, projectId, environmentId, pathname, search, navigate]);
+
+  // DEF-020: live unread-notification badge on the rail (30s poll,
+  // refreshed on navigation; fail-soft keeps the last known count).
+  useEffect(() => {
+    if (!session) {
+      setUnreadNotifications(0);
+      return;
+    }
+    let active = true;
+    const poll = () => {
+      void api.GET('/admin/v1/notifications/inbox', {params: {query: {limit: 1}}}).then(result => {
+        if (active && result.response.ok) setUnreadNotifications(result.data?.unread_count ?? 0);
+      }).catch(() => {
+        // Transient failures keep the last known badge count.
+      });
+    };
+    poll();
+    const timer = window.setInterval(poll, 30_000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [session, pathname]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -551,10 +614,20 @@ export function ConsoleShell() {
               <div className="tp-nav-group-title">{t(group.titleKey)}</div>
               {group.routes.map(item => {
                 const isActive = route.path === item.path;
-                const badge = item.path === '/security/approvals' && securityBadgeCount > 0 ? securityBadgeCount : undefined;
+                const badge =
+                  item.path === '/security/approvals' && securityBadgeCount > 0
+                    ? securityBadgeCount
+                    : item.path === '/notifications' && unreadNotifications > 0
+                      ? unreadNotifications
+                      : undefined;
+                const navLabel =
+                  item.path === '/notifications' && unreadNotifications > 0
+                    ? `${t(item.labelKey)} (${unreadNotifications} ${t('shell.unreadNotifications')})`
+                    : undefined;
                 return (
                   <Link
                     key={item.path}
+                    aria-label={navLabel}
                     href={item.path}
                     className="tp-nav-link"
                     aria-current={isActive ? 'page' : undefined}
@@ -765,6 +838,16 @@ export function ConsoleShell() {
             >
               {t('shell.jump')}
             </Button>
+
+            <SegmentedControl
+              ariaLabel={t('shell.timezone')}
+              options={[
+                {value: 'utc' as const, label: t('shell.timezoneUtc')},
+                {value: 'local' as const, label: t('shell.timezoneLocal')},
+              ]}
+              value={tzMode}
+              onChange={setTzMode}
+            />
 
             <div className="tp-topbar-lang">
               <LanguageSelector id="console-language-selector" />
