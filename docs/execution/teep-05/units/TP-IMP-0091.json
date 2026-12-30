@@ -103,6 +103,15 @@
         "internal/pkg/i18n/locales/zh-Hans.json",
         "internal/pkg/i18n/locales/zh-Hant.json"
       ]
+    },
+    {
+      "unit_id": "TP-IMP-0091",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2c44a-13a7-74a2-9e1b-172421431f44",
+      "reason": "Supplementary ruling #7 (extends 01a2c432-365b-77b7-8a3c-f2ea7bffddba): one-line allowedPublic entry for POST /admin/v1/callbacks/notifications/{orgSlug}/{provider} in internal/admin/http/server_test.go (TestAllAdminRoutesHaveExplicitPermission, TP-IMP-0060 SAML precedent) with tracing comment; ide-keys stays non-public. Tech Lead ruling 01a2c44a-13a7-74a2-9e1b-172421431f44 on PAND-129.",
+      "paths": [
+        "internal/admin/http/server_test.go"
+      ]
     }
   ],
   "migration_refinements": [],
