@@ -192,11 +192,15 @@ func newVerifyCmd(opts Options) *cobra.Command {
 func newImportCmd(opts Options) *cobra.Command {
 	loc := resolveLocale(opts)
 	var (
-		publicKey string
-		destDir   string
-		dbPath    string
-		mirrorTo  string
-		inputFlag string
+		publicKey           string
+		destDir             string
+		dbPath              string
+		mirrorTo            string
+		inputFlag           string
+		dryRun              bool
+		bundleOCIMirrorRoot string
+		pgDSNFile           string
+		adminURL            string
 	)
 	cmd := &cobra.Command{
 		Use:   "import [bundle.tpbundle]",
@@ -215,14 +219,20 @@ func newImportCmd(opts Options) *cobra.Command {
 			if strings.TrimSpace(targetDB) == "" {
 				targetDB = opts.DBPath
 			}
+			adminToken, _ := os.LookupEnv("TANPOPO_API_TOKEN")
 			res, err := ImportBundle(cmd.Context(), ImportOptions{
-				BundlePath:    bundlePath,
-				PublicKeyPath: publicKey,
-				DataDir:       opts.DataDir,
-				DestDir:       destDir,
-				DBPath:        targetDB,
-				MirrorTo:      mirrorTo,
-				LookupEnv:     os.LookupEnv,
+				BundlePath:          bundlePath,
+				PublicKeyPath:       publicKey,
+				DataDir:             opts.DataDir,
+				DestDir:             destDir,
+				DBPath:              targetDB,
+				MirrorTo:            mirrorTo,
+				LookupEnv:           os.LookupEnv,
+				DryRun:              dryRun,
+				BundleOCIMirrorRoot: bundleOCIMirrorRoot,
+				PGDSNFile:           pgDSNFile,
+				AdminURL:            adminURL,
+				AdminToken:          adminToken,
 			})
 			if err != nil {
 				return err
@@ -238,6 +248,10 @@ func newImportCmd(opts Options) *cobra.Command {
 	cmd.Flags().StringVar(&destDir, "dest-dir", "", i18n.T(loc, "cli.bundle.flag.dest_dir"))
 	cmd.Flags().StringVar(&dbPath, "db", "", i18n.T(loc, "cli.bundle.flag.db"))
 	cmd.Flags().StringVar(&mirrorTo, "mirror-to", "", i18n.T(loc, "cli.bundle.flag.mirror_to"))
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, i18n.T(loc, "cli.bundle.flag.dry_run"))
+	cmd.Flags().StringVar(&bundleOCIMirrorRoot, "bundle-oci-mirror-root", "", i18n.T(loc, "cli.bundle.flag.bundle_oci_mirror_root"))
+	cmd.Flags().StringVar(&pgDSNFile, "pg-dsn-file", "", i18n.T(loc, "cli.bundle.flag.pg_dsn_file"))
+	cmd.Flags().StringVar(&adminURL, "admin-url", "", i18n.T(loc, "cli.bundle.flag.admin_url"))
 	cmd.Flags().StringVar(&inputFlag, "input", "", i18n.T(loc, "cli.bundle.flag.input"))
 	return cmd
 }

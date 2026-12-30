@@ -58,7 +58,17 @@ func (s *SQLStore) lastSerial(ctx context.Context, kind FeedKind) (int64, error)
 	return serial, err
 }
 
+// ApplyIndexFeedWithVersions persists a verified index feed with its
+// TUF timestamp/snapshot role versions (TP-IMP-0089/FEAT-109).
+func (s *SQLStore) ApplyIndexFeedWithVersions(ctx context.Context, serial int64, expiresAt time.Time, timestampVersion, snapshotVersion int64, entries []IndexEntry) error {
+	return s.applyIndexFeed(ctx, serial, timestampVersion, snapshotVersion, expiresAt, entries)
+}
+
 func (s *SQLStore) ApplyIndexFeed(ctx context.Context, serial int64, expiresAt time.Time, entries []IndexEntry) error {
+	return s.applyIndexFeed(ctx, serial, 0, 0, expiresAt, entries)
+}
+
+func (s *SQLStore) applyIndexFeed(ctx context.Context, serial, timestampVersion, snapshotVersion int64, expiresAt time.Time, entries []IndexEntry) error {
 	if serial <= 0 || !expiresAt.After(s.now()) {
 		return fmt.Errorf("%w: invalid index serial or expiry", ErrInvalidFeed)
 	}
@@ -72,7 +82,7 @@ func (s *SQLStore) ApplyIndexFeed(ctx context.Context, serial int64, expiresAt t
 		return err
 	}
 	defer tx.Rollback()
-	if err := advanceCursor(ctx, tx, s.dialect, FeedIndex, serial, expiresAt, s.now()); err != nil {
+	if err := advanceCursorWithVersions(ctx, tx, s.dialect, FeedIndex, serial, timestampVersion, snapshotVersion, expiresAt, s.now()); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM marketplace_index_entries`); err != nil {
