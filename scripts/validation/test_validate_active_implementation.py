@@ -1756,6 +1756,9 @@ class TestActiveImplementation(unittest.TestCase):
         write(root / "internal/webui/dist/assets/page.js", f"{side} page\n")
         write(root / f"internal/webui/dist/assets/page-{side.lower()}.js",
               f"{side} only page\n")
+        write(root / "web/console/src/i18n/locales/en.json",
+              json.dumps({"app.title": "T", f"side.{side.lower()}": side},
+                         indent=2, sort_keys=True) + "\n")
 
     def _append_sync3_amendment(self, root, amend_id, cr_id, sa_id, side,
                                 const_n):
@@ -1839,6 +1842,17 @@ class TestActiveImplementation(unittest.TestCase):
             raw = subprocess.check_output(
                 ["git", "-C", str(root), "show", f"{b_sha}:{rel}"], timeout=60)
             (root / rel).write_bytes(raw)
+        loc_rel = "web/console/src/i18n/locales/en.json"
+        loc_docs = {}
+        for label, ref in (("p1", b_sha), ("p2", a_sha)):
+            raw = subprocess.check_output(
+                ["git", "-C", str(root), "show", f"{ref}:{loc_rel}"],
+                timeout=60)
+            loc_docs[label] = json.loads(raw.decode("utf-8"))
+        loc_merged = dict(loc_docs["p1"])
+        loc_merged.update(loc_docs["p2"])
+        write(root / loc_rel,
+              json.dumps(loc_merged, indent=2, sort_keys=True) + "\n")
         if other_conflict:
             write(readme, agents_base + "B\n")
         if mutate is not None:
@@ -1916,6 +1930,30 @@ class TestActiveImplementation(unittest.TestCase):
             doc["program_reviews"] = [
                 r for r in doc["program_reviews"]
                 if r["review_id"] != "REV-SYNC3-A-CR"]
+        self._sync3_union_merge(self.root, mutate=mutate)
+        self._assert_evil_merge()
+
+    def _mutate_locale(self, root, fn):
+        p = root / "web/console/src/i18n/locales/en.json"
+        doc = json.loads(p.read_text(encoding="utf-8"))
+        fn(doc)
+        write(p, json.dumps(doc, indent=2, sort_keys=True) + "\n")
+
+    def test_n_dec106_10h_sync3_locale_novel_value_fails(self):
+        def mutate(root, _doc):
+            self._mutate_locale(root, lambda d: d.update({"side.b": "NOVEL"}))
+        self._sync3_union_merge(self.root, mutate=mutate)
+        self._assert_evil_merge()
+
+    def test_n_dec106_10i_sync3_locale_dropped_key_fails(self):
+        def mutate(root, _doc):
+            self._mutate_locale(root, lambda d: d.pop("side.a"))
+        self._sync3_union_merge(self.root, mutate=mutate)
+        self._assert_evil_merge()
+
+    def test_n_dec106_10j_sync3_locale_altered_shared_key_fails(self):
+        def mutate(root, _doc):
+            self._mutate_locale(root, lambda d: d.update({"app.title": "X"}))
         self._sync3_union_merge(self.root, mutate=mutate)
         self._assert_evil_merge()
 

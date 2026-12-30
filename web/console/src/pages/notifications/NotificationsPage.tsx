@@ -3,6 +3,7 @@ import {api, apiError} from '../../api/client';
 import {listWebhooks} from '../../api/managementClient';
 import type {components} from '../../api/generated';
 import {useI18n} from '../../i18n/I18nProvider';
+import {IntegrationsWizard} from './IntegrationsWizard';
 import {PermissionBoundary, StackedResponsiveTable} from '../../ui/patterns';
 import {Banner, Button, EmptyState, SectionHeader, type StatusTone} from '../../ui/primitives';
 import {
@@ -515,6 +516,8 @@ export function NotificationsPage({projectId, roles}: {projectId: string; roles:
             </p>
           ))}
         </section>
+
+        <IntegrationsWizard subscriptions={subscriptions} canWrite={canWriteWebhooks} />
 
         {canReadWebhooks ? (
           <section aria-label={t('notifications.deliveriesTitle')}>

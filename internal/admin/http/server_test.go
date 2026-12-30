@@ -479,6 +479,12 @@ func TestAllAdminRoutesHaveExplicitPermission(t *testing.T) {
 		"GET /admin/v1/auth/saml/{orgSlug}/{idpSlug}/login":    true,
 		"POST /admin/v1/auth/saml/{orgSlug}/{idpSlug}/acs":     true,
 		"GET /admin/v1/auth/saml/{orgSlug}/{idpSlug}/metadata": true,
+		// TP-IMP-0091: ChatOps HITL callbacks are public by design
+		// (target security: []; vendor signature + replay window +
+		// OIDC-linked principal + binding digest verified in-handler).
+		// Wiring sanction: PAND-129 ruling
+		// 01a2c432-365b-77b7-8a3c-f2ea7bffddba.
+		"POST /admin/v1/callbacks/notifications/{orgSlug}/{provider}": true,
 	}
 
 	routes := h.srv.Routes()

@@ -2455,6 +2455,33 @@ components:
         configured: { type: boolean }
         credential_ref: { type: ["string", "null"], description: "Vault slot reference only; secret material is never returned." }
 
+    ChatOpsCallbackFormRequest:
+      type: object
+      additionalProperties: false
+      required: [payload]
+      properties:
+        payload: { type: string, maxLength: 65536, description: "URL-encoded interactive action payload JSON (<= 64 KiB; Slack Block Kit interaction payload)." }
+
+    ChatOpsCallbackJsonRequest:
+      type: object
+      additionalProperties: true
+      maxProperties: 64
+      description: "JSON interactive card callback payload (<= 64 KiB; MS Teams Adaptive Card JWS or Discord Ed25519 interaction)."
+
+    IdeKeyCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [project_id, env_id]
+      properties:
+        project_id: { type: string }
+        env_id: { type: string }
+        principal_id: { type: string, description: "Optional self-principal assertion; when present it must equal the authenticated principal (self-service only, AC-118-03)." }
+        name: { type: string, maxLength: 128 }
+        agent_profile: { type: string, enum: [claude-code, cursor, windsurf, cline, zed, codex, github-actions, gitlab-ci] }
+        budget_ceiling_micros: { type: integer, minimum: 0, description: "Requested budget ceiling in micros; intersected monotonically with parent USER/PROJECT ceilings (BRULE-029, AC-118-03)." }
+        allowed_models: { type: array, items: { type: string } }
+        expires_at: { type: string, format: date-time, description: "Key expiry; TTL must be <= 30 days and within ide_key_policy max_ttl_days (AC-118-03)." }
+
     ApprovalRequestResource:
       type: object
       required: [id, action_kind, state, approval_binding_hash, requested_by, created_at, expires_at, version, schema_drift_locked]
@@ -8662,6 +8689,132 @@ paths:
                 properties:
                   channels: { type: array, items: { $ref: "#/components/schemas/NotificationChannelResource" } }
                   webhook_subscription_count: { type: integer }
+
+  /admin/v1/callbacks/notifications/{orgSlug}/{provider}:
+    post:
+      tags: [TracesAndFinOps]
+      operationId: handleInteractiveChatOpsCallback
+      summary: Consume tenant-namespaced, HMAC/JWS-verified ChatOps interactive HITL callback (FEAT-115, TP-IMP-0091, SEC-T04-10)
+      security: []
+      parameters:
+        - name: orgSlug
+          in: path
+          required: true
+          description: Tenant organization slug resolved pre-auth (tanpopo_resolve_saml_idp semantics) before any org-scoped read
+          schema: { type: string }
+        - name: provider
+          in: path
+          required: true
+          description: Interactive ChatOps provider kind
+          schema: { type: string, enum: [slack, teams, discord] }
+        - name: X-Webhook-Signature
+          in: header
+          required: true
+          description: Vendor cryptographic signature (Slack v0 HMAC-SHA256, Teams JWS, or Discord Ed25519 hex)
+          schema: { type: string, minLength: 16, maxLength: 2048 }
+        - name: X-Webhook-Timestamp
+          in: header
+          required: true
+          description: Unix epoch timestamp header; rejected when |now - ts| > 300s
+          schema: { type: string, minLength: 8, maxLength: 32 }
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema: { $ref: "#/components/schemas/ChatOpsCallbackFormRequest" }
+          application/json:
+            schema: { $ref: "#/components/schemas/ChatOpsCallbackJsonRequest" }
+      responses:
+        "200":
+          description: Verified HITL callback processed under Four-Eyes and 5-tuple JCS approval binding
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GenericAcknowledgement" }
+        "400":
+          description: Invalid payload
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "403":
+          description: Signature, replay-window, linked-principal, self-approval, or binding-digest denial (hold remains pending)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "404":
+          description: Organization or approval not found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "409":
+          description: Approval already decided or expired
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "413":
+          description: Callback body exceeds 64 KiB
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "422":
+          description: Domain invariant violation
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "503":
+          description: Provider verifier not configured (fail closed)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/users/me/ide-keys:
+    post:
+      tags: [TracesAndFinOps]
+      operationId: issueSelfServiceIdeVirtualKey
+      summary: Mint self-service IDE/agent Virtual Key (Claude Code, Cursor, Codex; FEAT-118, TP-IMP-0091)
+      parameters:
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/IdeKeyCreateRequest" }
+      responses:
+        "201":
+          description: Minted IDE virtual key (secret_key returned strictly once)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VirtualKeyCreatedResponse" }
+        "400":
+          description: Invalid request or schema validation error
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "401":
+          description: Missing or invalid Admin credential
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "403":
+          description: Self-service IDE keys disabled, ceiling widening, or principal mismatch (BRULE-029)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "404":
+          description: Project or environment not found
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "409":
+          description: Resource state conflict
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "422":
+          description: Domain invariant violation (TTL > 30d, allowed_planes, monetary bound)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
 
   /admin/v1/webhooks/{subscriptionId}/deliveries:
     get:

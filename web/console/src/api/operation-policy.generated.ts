@@ -740,6 +740,14 @@ export const operationPolicy = {
     "csrf": false,
     "ifMatch": false
   },
+  "POST /admin/v1/callbacks/notifications/{orgSlug}/{provider}": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "POST /admin/v1/users/me/ide-keys": {
+    "csrf": true,
+    "ifMatch": false
+  },
   "GET /admin/v1/webhooks/{subscriptionId}/deliveries": {
     "csrf": false,
     "ifMatch": false
