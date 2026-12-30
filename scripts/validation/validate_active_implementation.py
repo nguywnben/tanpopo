@@ -649,12 +649,20 @@ SYNC_UNION_VALIDATOR_PATHS = (
     "scripts/validation/test_validate_active_implementation.py",
 )
 SYNC_UNION_CONTRACT_PATH = "internal/admin/http/openapi_contract_test.go"
+SYNC_UNION_LOCALE_PREFIX = "web/console/src/i18n/locales/"
+SYNC_UNION_LOCALE_SUFFIX = ".json"
 _ROUTE_CONST_RE = re.compile(r"^\s*const\s+expectedRoutes\s*=\s*(\d+)\s*$")
+
+
+def _sync_union_locale_path(path: str) -> bool:
+    return (path.startswith(SYNC_UNION_LOCALE_PREFIX)
+            and path.endswith(SYNC_UNION_LOCALE_SUFFIX))
 
 
 def _sync_union_excused(path: str) -> bool:
     return (path in SYNC_UNION_EXCUSED_EXACT
-            or path.startswith(SYNC_UNION_DIST_PREFIX))
+            or path.startswith(SYNC_UNION_DIST_PREFIX)
+            or _sync_union_locale_path(path))
 
 
 def _lines_at(root: Path, ref: str, rel: str):
@@ -701,9 +709,12 @@ def _ckpt_union_resolution_ok(root: Path, m: str, p1: str, p2: str,
     each excused class resolves mechanically against both parents
     with no novel content: dist blobs equal a parent's blob (or
     absence), validator lines equal the 3-way line-multiset union,
-    and the contract test stripped of comments/expectedRoutes equals
-    the 3-way union with N_m == N_p1 + N_p2 - N_base. VALIDATOR-LOCK
-    is not discharged by this exception."""
+    the contract test stripped of comments/expectedRoutes equals
+    the 3-way union with N_m == N_p1 + N_p2 - N_base, and console
+    locale JSONs equal the per-key 3-way union (a key changed on
+    exactly one side takes that side's value, a key changed on both
+    sides must equal a parent value, no invented or dropped keys).
+    VALIDATOR-LOCK is not discharged by this exception."""
     conflicts = set(conflict_paths)
     if not conflicts or not all(_sync_union_excused(p) for p in conflicts):
         return False
@@ -760,6 +771,44 @@ def _ckpt_union_resolution_ok(root: Path, m: str, p1: str, p2: str,
         if _line_multiset(sides["m"]) != _three_way_line_union(
                 sides["base"], sides["p1"], sides["p2"]):
             return False
+    # Console locales: per-key 3-way JSON union, no novel content.
+    # A file absent at base is the empty catalog; absent elsewhere
+    # fails. Every key of any side must survive in the merge with
+    # the value its changing side(s) dictate (see docstring).
+    for rel in sorted(p for p in conflicts if _sync_union_locale_path(p)):
+        ldocs = {}
+        for label, ref in (("base", base), ("p1", p1), ("p2", p2),
+                           ("m", m)):
+            doc = _json_doc_at(root, ref, rel)
+            if doc is None:
+                if label == "base":
+                    doc = {}
+                else:
+                    return False
+            ldocs[label] = doc
+        lb, l1, l2, lm = (ldocs["base"], ldocs["p1"], ldocs["p2"],
+                          ldocs["m"])
+        miss = object()
+        for key in set(lb) | set(l1) | set(l2) | set(lm):
+            vb = lb.get(key, miss)
+            v1 = l1.get(key, miss)
+            v2 = l2.get(key, miss)
+            vm = lm.get(key, miss)
+            if vm is miss:
+                return False
+            if v1 is miss and v2 is miss:
+                return False
+            if v1 == v2:
+                if vm != v1:
+                    return False
+            elif v1 == vb:
+                if vm != v2:
+                    return False
+            elif v2 == vb:
+                if vm != v1:
+                    return False
+            elif vm != v1 and vm != v2:
+                return False
     docs = {k: _json_doc_at(root, ref, CKPT_REL)
             for k, ref in (("base", base), ("p1", p1), ("p2", p2), ("m", m))}
     if any(v is None for v in docs.values()):
