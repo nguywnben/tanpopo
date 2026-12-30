@@ -1538,6 +1538,36 @@
       "verdict_sha256": "30986553bfbcd6946d5b0c2dc7c10085918fdc1a616a3bd3183c17b43a7f49dc",
       "read_only_attestation": true,
       "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TPIMP0091-SYNC-CR",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "verdict": "APPROVE",
+      "reviewed_sha": "06b6aa4fa32f16eace5ba2e8d4b17068bd24b6bf",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-129",
+      "multica_comment_id": "01a2c567-9416-7e02-93fd-eff862990c61",
+      "verdict_sha256": "4cec8a370588f6c3ea5a3a77b5bf38324ef1d4a857f1541ea8f85ac071ed7dde",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TPIMP0091-SYNC-SA",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "verdict": "APPROVE",
+      "reviewed_sha": "06b6aa4fa32f16eace5ba2e8d4b17068bd24b6bf",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-129",
+      "multica_comment_id": "01a2c563-6671-73d3-9a0e-4d137b15cbf4",
+      "verdict_sha256": "c3b2c3fc18c1e422faa56f785f0fc6691c99b7456faa1682fdcc1232db5a4fcc",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
     }
   ],
   "program_findings": [
@@ -2014,6 +2044,14 @@
       "code_reviewer_review_id": "REV-TPIMP0092-AMEND-CR",
       "security_auditor_review_id": "REV-TPIMP0092-AMEND-SA",
       "reason": "TP-IMP-0092 sanctioned admin operation absent from frozen target (PAND-130, Tech Lead addendum ruling 01a2c3e6-99fb-793d-bc5d-f3556b3fb747 item 13, mirroring TPIMP0090-SANCTIONED-ADMIN-OPS / 6d784ea8): FEAT-124/PG-006 normatively requires POST /admin/v1/playground/sessions/{sessionId}/revoke (session-scoped playground revoke, ruling 01a2c3b5-6550-7df0-90af-7751002fdb7d item 1), but the frozen admin-v1-target.yaml carries only POST /admin/v1/playground/sessions and omits the revoke operation. 6e3e81f0b604e271b4e0c7cd4e90990bc3cd6538 adds exactly that one exact method+path triple to SANCTIONED_ADMIN_OPS, subtracted from invented only when label == \"admin\"; dataplane behavior, the RC9-deleted check, and the TP-IMP-0106 terminal equality limb are unchanged, and any other beyond-target operation still fails CONTRACT-COMPAT. Frozen target byte-identical; fixtures cover sanctioned-pass, unsanctioned-still-fails, and dataplane-boundary-still-fails (validator suite 103 tests OK). Dual-approved: Code Reviewer APPROVE 01a2c3f9-e452-7d8e-9def-785c2a640150 (REV-TPIMP0092-AMEND-CR, verdict_sha256 57ca99ffbbb0a17168b7fa1ef54e763de00bd68fc2eee343f64e9a08ebe4f4e6) and Security Auditor APPROVE 01a2c3f7-f3ac-7199-af1f-2bbd3b1c97b1 (REV-TPIMP0092-AMEND-SA, verdict_sha256 30986553bfbcd6946d5b0c2dc7c10085918fdc1a616a3bd3183c17b43a7f49dc), both bound to 6e3e81f0b604e271b4e0c7cd4e90990bc3cd6538, amendment limb only. Residual recorded: the sanctioned set is a known frozen-target gap inherited by TP-IMP-0106 target-parity reckoning through the same pillar; it does not satisfy the 0106 equality limb and must be reconciled before 0106 acceptance. This record commit touches program-checkpoints.json only."
+    },
+    {
+      "amendment_id": "TPIMP0091-SYNC-MERGE-COVERAGE",
+      "commit_sha": "06b6aa4fa32f16eace5ba2e8d4b17068bd24b6bf",
+      "covered_commits": [],
+      "code_reviewer_review_id": "REV-TPIMP0091-SYNC-CR",
+      "security_auditor_review_id": "REV-TPIMP0091-SYNC-SA",
+      "reason": "Dual-approved sync-merge coverage for the TP-IMP-0091 post-acceptance sync merge 06b6aa4fa32f16eace5ba2e8d4b17068bd24b6bf (parents 91cd0fb5 acceptance + 5d616337 develop PR #112, base 892e9528) per Tech Lead ruling 01a2c545-2329-7a5a-9959-470c2ad058b7 Option 1 (sync-merge coverage path; un-accept rejected). CR APPROVE 01a2c567-9416-7e02-93fd-eff862990c61 (sha256 4cec8a370588f6c3ea5a3a77b5bf38324ef1d4a857f1541ea8f85ac071ed7dde) + SA APPROVE 01a2c563-6671-73d3-9a0e-4d137b15cbf4 (sha256 c3b2c3fc18c1e422faa56f785f0fc6691c99b7456faa1682fdcc1232db5a4fcc) bound to the merge; QA PASS 01a2c56e-24a5-78a5-bee7-fa72da6112a3 (sha256 48579f37a0907eeade231dfc72a37ef9d98fbc2e299da342f0e809c0013b35a7) on the merged tree (146/146 console tests, full admin package, conformance at 283 routes). Conflict set independently reproduced by all three reviewers: 124 paths (108 internal/webui/dist/**, 15 web/console/src/i18n/locales/*.json, 1 internal/admin/http/openapi_contract_test.go); nothing else conflicts. Resolutions: contract test expectedRoutes 283 == 282+281-280 (C-6 additive formula, both tracing comments kept); locales exact per-key 3-way union (2277 base + 74 slice + 130 develop = 2481 keys per file, zero both-changed keys, zero deletions); dist by parent-blob classification over all 274 paths (23 both-changed at p1 blobs, 64 slice-only at slice state including deletions, 21 develop-only at develop blobs, 0 novel blobs) — intermediate parent-blob dist by design, full rebuild from merged sources follows as its own commit and is separately covered. Every other path byte-equal to independent merge-tree. First attempt 12c8257e (rename-detection staging corruption of paired hashed assets, caught by EVIL-MERGE audit) voided and redone as 06b6aa4f from untouched acceptance parent 91cd0fb5; all three corrected-head verdicts supersede their 12c8257e verdicts. Qualified 7a086b2c and acceptance 91cd0fb5 untouched. Tree differs from pure merge-tree only inside the resolution classes the pending TPIMP0091-SYNC-UNION-EXCEPTION amendment excuses; this record discharges VALIDATOR-LOCK for the merge. Recording commit is checkpoints-only and a direct child of the merge so the transition/self-bundled ranges stay exact."
     }
   ]
 }
