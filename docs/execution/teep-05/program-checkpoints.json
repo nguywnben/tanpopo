@@ -1598,6 +1598,36 @@
       "verdict_sha256": "6f2a0dd3cfe1415604a93c29b978bc687580106262bf8ae461602bc7c7603546",
       "read_only_attestation": true,
       "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TPIMP0091-REBUILD-CR",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "verdict": "APPROVE",
+      "reviewed_sha": "39a3550faf1c75dae498ba0e5eed2dc6f6070bef",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-129",
+      "multica_comment_id": "01a2c588-9155-792f-8267-3cf7e0e68894",
+      "verdict_sha256": "f752b9ee406c85aca93826dae7deeebebb6b359039cdfdbca88a2493dc1519c8",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TPIMP0091-REBUILD-SA",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "verdict": "APPROVE",
+      "reviewed_sha": "39a3550faf1c75dae498ba0e5eed2dc6f6070bef",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-129",
+      "multica_comment_id": "01a2c585-3f91-7aaa-953b-3eee2e813e9a",
+      "verdict_sha256": "6ff14171d40ddc92687f34bc89c9e277ecf0454de154b806cc474b4a6d0e768f",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
     }
   ],
   "program_findings": [
@@ -2090,6 +2120,14 @@
       "code_reviewer_review_id": "REV-TPIMP0091-EXC-CR",
       "security_auditor_review_id": "REV-TPIMP0091-EXC-SA",
       "reason": "Dual-approved validator amendment for the TP-IMP-0091 post-acceptance sync merge 06b6aa4fa32f16eace5ba2e8d4b17068bd24b6bf, per Tech Lead ruling 01a2c545-2329-7a5a-9959-470c2ad058b7 step 3 (TPIMP0090-SYNC-UNION-EXCEPTION / 746e8f5a precedent). Amendment commit 9539189f6917fa52c3be9d52cffddf87392b6b6c touches only scripts/validation/validate_active_implementation.py and its test file (+91/-4): the C-6 excused sync classes in _ckpt_union_resolution_ok gain web/console/src/i18n/locales/*.json with a mechanical no-novel-content proof — per-key 3-way JSON union vs merge-base (merged value equals the changed side's value; both-changed keys must equal a parent value; invented and dropped keys fail; absent/non-dict/duplicate-key documents fail closed via strict_json_loads; base-absent catalog is the empty catalog). Fixtures: locale union green inside the sync3 suite plus negatives dec106_10h (novel value), dec106_10i (dropped key), dec106_10j (altered shared key) — sync3 generator family 16 passed locally with deps installed, full validator suite 106 passed on the identical patch. CR APPROVE 01a2c579-7002-70e2-96ac-d2ea538a7fe3 (sha256 c4e81efea069181c8a7aed6d672b686aa2988a1085ea36f914c3960717d172f6) traced every proof branch fail-closed; SA APPROVE 01a2c57c-9746-7704-a5d1-339772723a2e (sha256 6f2a0dd3cfe1415604a93c29b978bc687580106262bf8ae461602bc7c7603546) verified scope containment (prefix+suffix class gate, post-acceptance branch only, all-conflicts gate unchanged) and the three new fixtures. Both bound to the amendment commit in isolated checkouts; the missing-node_modules CI-INTEGRITY cascade in the isolated checkouts was verified identical on parent b052e360 (pre-existing environment, not amendment-caused). This record discharges VALIDATOR-LOCK for the amendment commit (the exception itself never discharges the lock; the dual approvals input to this record do). Recording commit is checkpoints-only and a direct child of the amendment. The covered merge remains 06b6aa4f under TPIMP0091-SYNC-MERGE-COVERAGE; qualified 7a086b2c and acceptance 91cd0fb5 untouched."
+    },
+    {
+      "amendment_id": "TPIMP0091-SYNC-DIST-REBUILD",
+      "commit_sha": "39a3550faf1c75dae498ba0e5eed2dc6f6070bef",
+      "covered_commits": [],
+      "code_reviewer_review_id": "REV-TPIMP0091-REBUILD-CR",
+      "security_auditor_review_id": "REV-TPIMP0091-REBUILD-SA",
+      "reason": "Dual-approved dist-rebuild coverage for the TP-IMP-0091 post-acceptance sync (ruling 01a2c545-2329-7a5a-9959-470c2ad058b7 step 4; TPIMP0090-SYNC3-DIST-REBUILD / 986034c4 precedent). Rebuild commit 39a3550faf1c75dae498ba0e5eed2dc6f6070bef on parent e99d6de5 touches exactly 298 files, all under internal/webui/dist/**, regenerated from merged console sources via npm run build + sync:embed (same generator chain as the slice build); the sync merge's intermediate parent-blob dist is fully replaced. Idempotency: SE second full rebuild+sync reproduced identical sorted-pathname-list sha256 a580a239a11f797d28dc4164ed30c35033f0004c2c1ee8966ea0735d6ceb3591 (find internal/webui/dist -type f | sort | sha256sum). CR APPROVE 01a2c588-9155-792f-8267-3cf7e0e68894 (sha256 f752b9ee406c85aca93826dae7deeebebb6b359039cdfdbca88a2493dc1519c8) verified dist-only scope, all index.html asset refs resolving in-tree, every .gz twin decompressing byte-equal to its plain file, both parents' bundle markers present (slice wizard/callback/overview.hitl keys and develop playground revoke operation — neither stale parent dist carries the other's markers), and go build ok. SA APPROVE 01a2c585-3f91-7aaa-953b-3eee2e813e9a (sha256 6ff14171d40ddc92687f34bc89c9e277ecf0454de154b806cc474b4a6d0e768f) independently reproduced the build from a clean npm ci: freshly built embedded tree byte-identical to the committed dist (git status clean, zero tracked-source drift from generate:api). Both bound to the rebuild commit. Recording commit is checkpoints-only and a direct child of the rebuild. Qualified 7a086b2c and acceptance 91cd0fb5 untouched; acceptance evidence refresh follows as the final slice commit."
     }
   ]
 }
