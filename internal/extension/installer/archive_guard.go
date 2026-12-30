@@ -81,7 +81,7 @@ func ValidatePrebuiltArtifactEntries(entries []string) error {
 	hasRaw := false
 	for _, name := range entries {
 		clean := path.Clean("/" + strings.TrimPrefix(name, "/"))
-		if strings.HasSuffix(clean, ".wasm") {
+		if strings.HasSuffix(clean, ".wasm") || strings.HasSuffix(clean, ".tpkg") {
 			return nil
 		}
 		base := path.Base(clean)
@@ -97,9 +97,10 @@ func ValidatePrebuiltArtifactEntries(entries []string) error {
 			}
 		}
 	}
-	// Second pass: a .wasm entry anywhere (even after raw files) passes.
+	// Second pass: a .wasm/.tpkg entry anywhere (even after raw files) passes.
 	for _, name := range entries {
-		if strings.HasSuffix(strings.ToLower(path.Clean("/"+strings.TrimPrefix(name, "/"))), ".wasm") {
+		lower := strings.ToLower(path.Clean("/" + strings.TrimPrefix(name, "/")))
+		if strings.HasSuffix(lower, ".wasm") || strings.HasSuffix(lower, ".tpkg") {
 			return nil
 		}
 	}
