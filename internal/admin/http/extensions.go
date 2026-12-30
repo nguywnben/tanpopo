@@ -19,6 +19,7 @@ import (
 	"github.com/nguywnben/tanpopo/internal/config/snapshot"
 	"github.com/nguywnben/tanpopo/internal/extension/installer"
 	"github.com/nguywnben/tanpopo/internal/extension/lockfile"
+	"github.com/nguywnben/tanpopo/internal/extension/registry"
 	"github.com/nguywnben/tanpopo/internal/extension/tpkg"
 	"github.com/nguywnben/tanpopo/internal/iam/rbac"
 	"github.com/nguywnben/tanpopo/internal/pkg/idgen"
@@ -1733,6 +1734,15 @@ func (s *Server) writeInstallerError(w http.ResponseWriter, r *http.Request, err
 		writeErrorEnvelope(w, r, http.StatusBadRequest, "contract_version_incompatible", "extension_error", "extension contract or core version is incompatible", false, nil)
 	case errors.Is(err, installer.ErrUnpinnedGitReference):
 		writeErrorEnvelope(w, r, http.StatusBadRequest, "mutable_git_ref_forbidden", "invalid_request_error", "mutable git references are forbidden; pin a 40-hex commit SHA", false, nil)
+	// TP-IMP-0089 canonical mappings (named cases only, PAND-127 ruling).
+	case errors.Is(err, installer.ErrMutableGitRefProhibited):
+		writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "mutable_git_ref_prohibited", "extension_error", "mutable git references are prohibited; pin an immutable 40-hex commit or 64-hex signed-tag SHA", false, nil)
+	case errors.Is(err, registry.ErrSourceHostNotAllowed):
+		writeErrorEnvelope(w, r, http.StatusForbidden, "source_host_not_allowed", "extension_error", "extension source host is not on the allowlist", false, nil)
+	case errors.Is(err, installer.ErrPrebuiltArtifactRequired):
+		writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "prebuilt_or_declarative_artifact_required", "extension_error", "source contains raw build inputs without a pre-built .wasm or declarative artifact; gateway nodes never compile", false, nil)
+	case errors.Is(err, installer.ErrExtensionAdvisoryHigh):
+		writeErrorEnvelope(w, r, http.StatusForbidden, "extension_advisory_high", "extension_error", "a HIGH severity advisory blocks new staging of this version; live installations are unaffected", false, nil)
 	case errors.Is(err, installer.ErrUnpinnedOCIDigest), errors.Is(err, installer.ErrUnpinnedReference):
 		writeErrorEnvelope(w, r, http.StatusBadRequest, "unpinned_source_reference", "invalid_request_error", "source reference must be immutably pinned by digest", false, nil)
 	case errors.Is(err, tpkg.ErrArchiveQuotaExceeded):

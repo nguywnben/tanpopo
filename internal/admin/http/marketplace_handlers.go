@@ -13,13 +13,18 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
+	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"time"
 
+	airgapbundle "github.com/nguywnben/tanpopo/internal/cli/bundle"
 	"github.com/nguywnben/tanpopo/internal/extension/installer"
 	"github.com/nguywnben/tanpopo/internal/extension/registry"
+	"github.com/nguywnben/tanpopo/internal/extension/testharness"
 	extensionui "github.com/nguywnben/tanpopo/internal/extension/ui"
 	"github.com/nguywnben/tanpopo/internal/iam/rbac"
 	"github.com/nguywnben/tanpopo/internal/pkg/idgen"
@@ -401,4 +406,210 @@ func (s *Server) handleYankMarketplaceVersion(w http.ResponseWriter, r *http.Req
 		"version":        version,
 		"yanked":         true,
 	})
+}
+
+// --- governed extension sources (TP-IMP-0089/FEAT-110) ---
+
+type extensionSourceRequest struct {
+	SourceKind     string  `json:"source_kind"`
+	URI            string  `json:"uri"`
+	ExpectedSHA256 string  `json:"expected_sha256,omitempty"`
+	SecretSlotID   *string `json:"secret_slot_id,omitempty"`
+}
+
+type extensionSourceResource struct {
+	ID                   string  `json:"id"`
+	OrgID                string  `json:"org_id"`
+	SourceKind           string  `json:"source_kind"`
+	URI                  string  `json:"uri"`
+	PinnedDigestOrCommit string  `json:"pinned_digest_or_commit"`
+	SecretSlotID         *string `json:"secret_slot_id"`
+	Enabled              bool    `json:"enabled"`
+}
+
+// handleRegisterExtensionSource validates and registers a governed
+// private extension source descriptor (POST
+// /admin/v1/extension-sources). Registration is pinning validation
+// only: mutable git refs (422 mutable_git_ref_prohibited), unpinned
+// OCI digests, and malformed URIs fail closed; fetch-time SSRF and
+// host-allowlist enforcement lives in the registry resolvers.
+func (s *Server) handleRegisterExtensionSource(w http.ResponseWriter, r *http.Request) {
+	sc, ok := s.authenticate(w, r)
+	if !ok {
+		return
+	}
+	var req extensionSourceRequest
+	if !s.decodeJSONAndCheckOrgSpoofing(w, r, sc, &req) {
+		return
+	}
+	orgID, ok := s.resolveTargetOrgID(w, r, sc)
+	if !ok {
+		return
+	}
+	if !s.authorize(w, r, sc, rbac.ActionExtensionStage, rbac.TargetScope{OrgID: orgID}) {
+		return
+	}
+	kind, pinned, normalizedURI, err := normalizeExtensionSource(req)
+	if err != nil {
+		var invalid *extensionSourceInvalidError
+		if errors.As(err, &invalid) {
+			writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", invalid.msg, false, nil)
+			return
+		}
+		s.writeMarketplaceError(w, r, err, nil)
+		return
+	}
+	sum := sha256.Sum256([]byte("extension_source|" + orgID + "|" + kind + "|" + normalizedURI + "|" + pinned))
+	id := "extsrc_" + hex.EncodeToString(sum[:13])
+	writeJSON(w, http.StatusCreated, extensionSourceResource{
+		ID: id, OrgID: orgID, SourceKind: kind, URI: normalizedURI,
+		PinnedDigestOrCommit: pinned, SecretSlotID: req.SecretSlotID, Enabled: true,
+	})
+}
+
+func normalizeExtensionSource(req extensionSourceRequest) (kind, pinned, normalizedURI string, err error) {
+	uri := strings.TrimSpace(req.URI)
+	expected := strings.ToLower(strings.TrimSpace(req.ExpectedSHA256))
+	switch strings.ToUpper(strings.TrimSpace(req.SourceKind)) {
+	case "GIT_COMMIT_PINNED", "GIT":
+		parsed, perr := installer.ParseGitSourceURI(uri)
+		if perr != nil {
+			return "", "", "", perr
+		}
+		if expected != "" && expected != parsed.Ref {
+			return "", "", "", fmtErrInvalidSource("expected_sha256 does not match pinned git ref")
+		}
+		return "GIT_COMMIT_PINNED", parsed.Ref, uri, nil
+	case "OCI_REGISTRY", "OCI":
+		canon, verr := installer.ValidateSourceRef(installer.SourceSpec{Kind: installer.SourceKindOCI, URI: uri})
+		if verr != nil {
+			return "", "", "", verr
+		}
+		digest := canon[strings.LastIndex(canon, "@sha256:")+len("@sha256:"):]
+		if expected != "" && expected != digest {
+			return "", "", "", fmtErrInvalidSource("expected_sha256 does not match pinned OCI digest")
+		}
+		return "OCI_REGISTRY", digest, canon, nil
+	case "ENTERPRISE_MIRROR", "MIRROR", "URL":
+		u, perr := url.Parse(uri)
+		if perr != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Fragment != "" {
+			return "", "", "", fmtErrInvalidSource("mirror source must be an https URL without embedded credentials")
+		}
+		if !hexSHA256Regex.MatchString(expected) {
+			return "", "", "", fmtErrInvalidSource("mirror source requires lowercase 64-hex expected_sha256 pin")
+		}
+		return "ENTERPRISE_MIRROR", expected, uri, nil
+	case "OFFLINE_BUNDLE":
+		u, perr := url.Parse(uri)
+		if perr != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Fragment != "" {
+			return "", "", "", fmtErrInvalidSource("offline bundle source must be an https URL without embedded credentials")
+		}
+		if !hexSHA256Regex.MatchString(expected) {
+			return "", "", "", fmtErrInvalidSource("offline bundle source requires lowercase 64-hex expected_sha256 pin")
+		}
+		return "OFFLINE_BUNDLE", expected, uri, nil
+	default:
+		return "", "", "", fmtErrInvalidSource("source_kind must be one of OCI_REGISTRY, GIT_COMMIT_PINNED, ENTERPRISE_MIRROR, OFFLINE_BUNDLE")
+	}
+}
+
+func fmtErrInvalidSource(msg string) error {
+	return &extensionSourceInvalidError{msg: msg}
+}
+
+type extensionSourceInvalidError struct{ msg string }
+
+func (e *extensionSourceInvalidError) Error() string { return e.msg }
+
+// --- air-gap bundle courier import (TP-IMP-0089/FEAT-111) ---
+
+// handleImportExtensionBundle verifies and imports a streaming-upload
+// .tpbundle (POST /admin/v1/extensions/bundles/import). Verification
+// of signatures, tar bounds, and monotonic serials completes BEFORE
+// any DB transaction (409 bundle_rollback_detected / 422
+// archive_path_traversal fail closed with zero writes);
+// ?dry_run=true previews without applying. CSRF + session guards are
+// applied by the route middleware like sibling admin POSTs.
+func (s *Server) handleImportExtensionBundle(w http.ResponseWriter, r *http.Request) {
+	sc, ok := s.authenticate(w, r)
+	if !ok {
+		return
+	}
+	orgID, ok := s.resolveTargetOrgID(w, r, sc)
+	if !ok {
+		return
+	}
+	if !s.authorize(w, r, sc, rbac.ActionExtensionStage, rbac.TargetScope{OrgID: orgID}) {
+		return
+	}
+	if s.db == nil {
+		writeErrorEnvelope(w, r, http.StatusServiceUnavailable, "bundle_import_unavailable", "upstream_error", "bundle import database is not configured", true, nil)
+		return
+	}
+	dryRun := r.URL.Query().Get("dry_run") == "true"
+	tmp, err := os.CreateTemp("", "tanpopo-bundle-import-*.tpbundle")
+	if err != nil {
+		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed spooling bundle upload", true, nil)
+		return
+	}
+	tmpPath := tmp.Name()
+	defer func() {
+		_ = tmp.Close()
+		_ = os.Remove(tmpPath)
+	}()
+	if cerr := tmp.Chmod(0o600); cerr != nil {
+		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed securing bundle upload spool", true, nil)
+		return
+	}
+	limited := http.MaxBytesReader(w, r.Body, airgapbundle.MaxBundleCompressedBytes)
+	if _, err := io.Copy(tmp, limited); err != nil {
+		writeErrorEnvelope(w, r, http.StatusRequestEntityTooLarge, "bundle_too_large", "invalid_request_error", "bundle upload exceeds size limit or failed to spool", false, nil)
+		return
+	}
+	if err := tmp.Sync(); err != nil {
+		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed persisting bundle upload spool", true, nil)
+		return
+	}
+	if err := tmp.Close(); err != nil {
+		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed closing bundle upload spool", true, nil)
+		return
+	}
+	store, err := registry.NewSQLStore(s.db, func() time.Time { return time.UnixMilli(s.nowMs()).UTC() })
+	if err != nil {
+		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed opening marketplace feed store", true, nil)
+		return
+	}
+	res, err := airgapbundle.ImportVerifiedBundleToStore(r.Context(), airgapbundle.ImportOptions{
+		BundlePath: tmpPath,
+		Now:        func() time.Time { return time.UnixMilli(s.nowMs()).UTC() },
+		LookupEnv:  os.LookupEnv,
+		DryRun:     dryRun,
+	}, store)
+	if err != nil {
+		s.writeBundleImportError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+// writeBundleImportError maps bundle courier failures to canonical
+// envelopes (TP-IMP-0089/AC-111-01..03).
+func (s *Server) writeBundleImportError(w http.ResponseWriter, r *http.Request, err error) {
+	switch {
+	case errors.Is(err, registry.ErrFeedRollback):
+		writeErrorEnvelope(w, r, http.StatusConflict, "bundle_rollback_detected", "conflict_error", "bundle feed serials are at or below the stored high-water mark", false, nil)
+	case errors.Is(err, airgapbundle.ErrArchivePathTraversal):
+		writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "archive_path_traversal", "extension_error", "bundle archive entry path escapes the bundle root", false, nil)
+	case errors.Is(err, registry.ErrFeedExpired):
+		writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "feed_expired", "extension_error", "bundle feed has expired", false, nil)
+	default:
+		switch testharness.CodeOf(err) {
+		case testharness.ExitValidation:
+			writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "bundle import request is invalid", false, nil)
+		case testharness.ExitContract:
+			writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "bundle_verification_failed", "extension_error", "bundle signature, digest, or feed verification failed", false, nil)
+		default:
+			writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "bundle import failed", true, nil)
+		}
+	}
 }

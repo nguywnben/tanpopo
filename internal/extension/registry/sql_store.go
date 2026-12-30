@@ -27,6 +27,11 @@ type SQLStore struct {
 var _ IndexStore = (*SQLStore)(nil)
 var _ RevocationStore = (*SQLStore)(nil)
 
+// RawDB exposes the underlying handle for transactional audit
+// appends by callers that already own the connection lifecycle
+// (TP-IMP-0089 bundle courier import audit).
+func (s *SQLStore) RawDB() *sql.DB { return s.db }
+
 func NewSQLStore(db *sql.DB, now func() time.Time) (*SQLStore, error) {
 	if db == nil {
 		return nil, errors.New("registry: database is required")

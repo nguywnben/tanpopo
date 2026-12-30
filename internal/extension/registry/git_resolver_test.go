@@ -120,8 +120,8 @@ func TestTPIMP0089GitResolverGiteaFallbackAndDenials(t *testing.T) {
 	// Branch refs never reach the network.
 	branchFetcher := &fakeGitFetcher{}
 	r2 := &GitArchiveResolver{fetch: branchFetcher.fetch}
-	if _, _, err := r2.Resolve(ctx, "org-1", "git+https://git.internal/packs.git?ref=main", digest); !errors.Is(err, installer.ErrUnpinnedGitReference) {
-		t.Fatalf("branch ref: expected ErrUnpinnedGitReference, got %v", err)
+	if _, _, err := r2.Resolve(ctx, "org-1", "git+https://git.internal/packs.git?ref=main", digest); !errors.Is(err, installer.ErrMutableGitRefProhibited) {
+		t.Fatalf("branch ref: expected ErrMutableGitRefProhibited, got %v", err)
 	}
 	if len(branchFetcher.calls) != 0 {
 		t.Fatalf("branch ref must not fetch, calls=%v", branchFetcher.calls)

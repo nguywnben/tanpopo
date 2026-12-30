@@ -248,10 +248,10 @@ func newImportCmd(opts Options) *cobra.Command {
 	cmd.Flags().StringVar(&destDir, "dest-dir", "", i18n.T(loc, "cli.bundle.flag.dest_dir"))
 	cmd.Flags().StringVar(&dbPath, "db", "", i18n.T(loc, "cli.bundle.flag.db"))
 	cmd.Flags().StringVar(&mirrorTo, "mirror-to", "", i18n.T(loc, "cli.bundle.flag.mirror_to"))
-	cmd.Flags().BoolVar(&dryRun, "dry-run", false, i18n.T(loc, "cli.bundle.flag.dry_run"))
-	cmd.Flags().StringVar(&bundleOCIMirrorRoot, "bundle-oci-mirror-root", "", i18n.T(loc, "cli.bundle.flag.bundle_oci_mirror_root"))
-	cmd.Flags().StringVar(&pgDSNFile, "pg-dsn-file", "", i18n.T(loc, "cli.bundle.flag.pg_dsn_file"))
-	cmd.Flags().StringVar(&adminURL, "admin-url", "", i18n.T(loc, "cli.bundle.flag.admin_url"))
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "Verify and preview the bundle without writing destinations, mirrors, or databases")
+	cmd.Flags().StringVar(&bundleOCIMirrorRoot, "bundle-oci-mirror-root", "", "Local OCI mirror root for oci:// mirrors (env TANPOPO_BUNDLE_OCI_MIRROR_ROOT); alone selects a plain local mirror directory")
+	cmd.Flags().StringVar(&pgDSNFile, "pg-dsn-file", "", "PostgreSQL 16+ DSN file for dual-engine bundle import (never an inline DSN)")
+	cmd.Flags().StringVar(&adminURL, "admin-url", "", "Remote Control-Plane base URL for bundle import parity (https required off-loopback)")
 	cmd.Flags().StringVar(&inputFlag, "input", "", i18n.T(loc, "cli.bundle.flag.input"))
 	return cmd
 }

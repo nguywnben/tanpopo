@@ -86,8 +86,12 @@ import (
 )
 
 type serveRuntimeConfig struct {
-	OfflineMode            bool
-	MultiOrgDisabled       bool
+	OfflineMode      bool
+	MultiOrgDisabled bool
+	// RevocationFeedPoll enables background marketplace feed polling
+	// (TP-IMP-0089/AC-109-01): default boot opens zero outbound feed
+	// sockets unless --revocation-feed-poll is set.
+	RevocationFeedPoll     bool
 	HasOfflineOverride     bool
 	HasMultiOrgOverride    bool
 	MetricsListen          string
@@ -123,6 +127,7 @@ func newServeCommand(loc i18n.Locale) *cobra.Command {
 	otlpAllowedCIDRs := os.Getenv("TANPOPO_OTLP_ALLOWED_CIDRS")
 	offlineFlag := false
 	multiOrgFlag := true
+	revocationFeedPollFlag := false
 	drainTimeoutFlag := ""
 	preStopWaitFlag := ""
 	cmd := &cobra.Command{
@@ -150,6 +155,7 @@ func newServeCommand(loc i18n.Locale) *cobra.Command {
 			cfg := serveRuntimeConfig{
 				OfflineMode:            offlineFlag,
 				MultiOrgDisabled:       !multiOrgFlag,
+				RevocationFeedPoll:     revocationFeedPollFlag,
 				HasOfflineOverride:     cmd.Flags().Changed("offline"),
 				HasMultiOrgOverride:    cmd.Flags().Changed("multi-org"),
 				MetricsListen:          metricsListen,
@@ -185,6 +191,7 @@ func newServeCommand(loc i18n.Locale) *cobra.Command {
 	cmd.Flags().StringVar(&otlpAllowedCIDRs, "otlp-allowed-cidrs", otlpAllowedCIDRs, i18n.T(loc, "cli.serve.flag.otlp_allowed_cidrs"))
 	cmd.Flags().BoolVar(&offlineFlag, "offline", false, i18n.T(loc, "cli.serve.flag.offline"))
 	cmd.Flags().BoolVar(&multiOrgFlag, "multi-org", true, i18n.T(loc, "cli.serve.flag.multi_org"))
+	cmd.Flags().BoolVar(&revocationFeedPollFlag, "revocation-feed-poll", false, "Enable background marketplace index/revocation feed polling (default off: zero outbound feed sockets at boot)")
 	cmd.Flags().StringVar(&drainTimeoutFlag, "drain-timeout", "", "Graceful drain timeout on shutdown, e.g. 120s (overrides TANPOPO_DRAIN_TIMEOUT)")
 	cmd.Flags().StringVar(&preStopWaitFlag, "prestop-wait", "", "Readiness-fence grace window before drain on shutdown, e.g. 5s (overrides TANPOPO_PRESTOP_WAIT)")
 	return cmd
@@ -1106,7 +1113,10 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 		cleanup()
 		return nil, nil, nil, fmt.Errorf("initialize marketplace registry store: %w", err)
 	}
-	marketplaceDone = startMarketplaceRuntime(runtimeCtx, registryStore, installerService, snaps, auditLog)
+	// TP-IMP-0089/AC-109-01: background feed polling stays OFF unless
+	// --revocation-feed-poll was passed (explicit manual syncs and the
+	// offline bundle courier are unaffected).
+	marketplaceDone = startMarketplaceRuntime(runtimeCtx, registryStore, installerService, snaps, auditLog, runtimeCfg.RevocationFeedPoll)
 	brokerResolver := planeBrokerResolver{provider: catalogRepo, mcp: mcphub.BrokerResolver{DB: db}, a2a: a2a.BrokerResolver{DB: db}}
 	blindBroker, err := broker.NewBlindBroker(broker.Config{
 		Resolver: brokerResolver, PolicyResolver: brokerResolver, Vault: vaultStore,
@@ -1803,7 +1813,7 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 			Vault: vaultStore, Witness: witnessVerifier, WitnessSigner: witnessSigner, WIFSigningKey: wifSigningKey, Snapshots: snaps, KillSwitch: killSwitch, Catalog: catalogRepo,
 			Installer: installerService, MarketplaceCatalog: marketplaceCatalog,
 			LockfilePath: lockfile, ConfigPath: configPath,
-			ArchiveResolver: newRuntimeArchiveResolverWithBuiltins(archiveRoot, offlineMode, registryStore, vaultOCIRegistryCredentialResolver{db: db, vault: vaultStore, cap: brokerUnsealCap}, builtinCatalog, builtinSigner),
+			ArchiveResolver: newRuntimeArchiveResolverWithBuiltins(archiveRoot, offlineMode, registryStore, vaultOCIRegistryCredentialResolver{db: db, vault: vaultStore, cap: brokerUnsealCap}, vaultGitCredentialResolver{db: db, vault: vaultStore, cap: brokerUnsealCap}, builtinCatalog, builtinSigner),
 			WebhookEnqueue: func(ctx context.Context, orgID, projectID, eventType string, payload json.RawMessage) error {
 				_, enqueueErr := webhookDispatcher.Enqueue(ctx, webhook.Event{OrgID: orgID, ProjectID: projectID, Type: eventType, Payload: payload})
 				return enqueueErr
@@ -1944,12 +1954,16 @@ func newServeArchiveResolver(root string) adminhttp.ExtensionArchiveResolver {
 }
 
 func newRuntimeArchiveResolver(root string, offlineMode bool, index registry.IndexStore, credentials registry.RegistryCredentialResolver) adminhttp.ExtensionArchiveResolver {
-	return newRuntimeArchiveResolverWithBuiltins(root, offlineMode, index, credentials, nil, nil)
+	return newRuntimeArchiveResolverWithBuiltins(root, offlineMode, index, credentials, nil, nil, nil)
 }
 
-func newRuntimeArchiveResolverWithBuiltins(root string, offlineMode bool, index registry.IndexStore, credentials registry.RegistryCredentialResolver, builtinCatalog *builtin.Catalog, builtinSigner builtin.SignerFunc) adminhttp.ExtensionArchiveResolver {
+func newRuntimeArchiveResolverWithBuiltins(root string, offlineMode bool, index registry.IndexStore, credentials registry.RegistryCredentialResolver, gitCredentials registry.GitCredentialResolver, builtinCatalog *builtin.Catalog, builtinSigner builtin.SignerFunc) adminhttp.ExtensionArchiveResolver {
 	local := newServeArchiveResolver(root)
 	oci := registry.NewOCIArchiveResolver(index, credentials, egress.NewStdHostResolver())
+	// TP-IMP-0089/FEAT-110: commit-pinned git sources fetch same-host
+	// archives through the SSRF-guarded resolver; host allowlist comes
+	// from TANPOPO_EXTENSION_SOURCE_HOSTS (exact or *.suffix entries).
+	gitResolver := registry.NewGitArchiveResolver(gitCredentials, parseEnvCSV("TANPOPO_EXTENSION_SOURCE_HOSTS"))
 	return func(ctx context.Context, orgID, sourceURI, expectedSHA256 string) (*installer.StageInstallRequest, func(), error) {
 		trimmedURI := strings.TrimSpace(sourceURI)
 		if strings.HasPrefix(strings.ToLower(trimmedURI), builtin.SourceScheme) {
@@ -1964,11 +1978,82 @@ func newRuntimeArchiveResolverWithBuiltins(root string, offlineMode bool, index 
 			}
 			return oci.Resolve(ctx, orgID, trimmedURI, expectedSHA256)
 		}
+		if strings.HasPrefix(strings.ToLower(trimmedURI), "git+") {
+			if offlineMode {
+				return nil, nil, installer.ErrMarketplaceArchiveResolverUnavailable
+			}
+			return gitResolver.Resolve(ctx, orgID, trimmedURI, expectedSHA256)
+		}
 		if local == nil {
 			return nil, nil, installer.ErrMarketplaceArchiveResolverUnavailable
 		}
 		return local(ctx, orgID, trimmedURI, expectedSHA256)
 	}
+}
+
+// vaultGitCredentialResolver resolves org-scoped Vault-sealed
+// GIT_SOURCE_AUTH credentials for exact git source hosts
+// (TP-IMP-0089/FEAT-110). It mirrors the OCI registry credential
+// resolver in marketplace_runtime.go: bound audience must equal the
+// requested host, plaintext is the same strict JSON credential shape,
+// and buffers are zeroized by callers after use.
+type vaultGitCredentialResolver struct {
+	db    *sql.DB
+	vault *vault.Store
+	cap   vault.UnsealCapability
+}
+
+func (r vaultGitCredentialResolver) CredentialsForGit(ctx context.Context, orgID, sourceHost string) (*registry.GitCredentials, error) {
+	if r.db == nil || r.vault == nil || strings.TrimSpace(orgID) == "" || strings.TrimSpace(sourceHost) == "" {
+		return nil, errors.New("organization-scoped git credential lookup is unavailable")
+	}
+	dialect := port.DetectDialect(ctx, r.db)
+	tx, err := r.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, fmt.Errorf("begin git credential tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := port.SetOrgRLSTx(ctx, tx, dialect, orgID); err != nil {
+		return nil, fmt.Errorf("scope git credential tx: %w", err)
+	}
+	rows, err := tx.QueryContext(ctx, port.Rebind(dialect, `
+		SELECT id FROM secret_credentials
+		WHERE org_id = ? AND owner_project_id IS NULL AND secret_kind = ? AND bound_audience = ?
+		ORDER BY id LIMIT 2`), orgID, vault.SecretKindGitSourceAuth, sourceHost)
+	if err != nil {
+		return nil, fmt.Errorf("query organization git credentials: %w", err)
+	}
+	defer rows.Close()
+	var secretID string
+	if rows.Next() {
+		if err := rows.Scan(&secretID); err != nil {
+			return nil, err
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if secretID == "" {
+		return nil, nil
+	}
+	if rows.Next() {
+		return nil, errors.New("multiple organization git credentials match the same source authority")
+	}
+	_ = rows.Close()
+	_ = tx.Rollback()
+	secret, err := r.vault.UnsealWithCapability(ctx, r.cap, orgID, secretID)
+	if err != nil {
+		return nil, fmt.Errorf("unseal organization git credentials: %w", err)
+	}
+	defer secret.Zeroize()
+	if secret.OrgID != orgID || secret.OwnerProjectID != nil || secret.SecretKind != vault.SecretKindGitSourceAuth || secret.BoundAudience == nil || *secret.BoundAudience != sourceHost {
+		return nil, errors.New("unsealed git credential metadata does not match its organization and source authority")
+	}
+	username, password, _, err := parseOCIRegistryAuth(secret.Plaintext)
+	if err != nil {
+		return nil, errors.New("stored git source credentials are malformed")
+	}
+	return &registry.GitCredentials{Host: sourceHost, Username: username, Password: password}, nil
 }
 
 func parseEnvBool(name string, defaultVal bool) bool {

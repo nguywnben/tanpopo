@@ -62,7 +62,7 @@ func ParseGitSourceURI(raw string) (GitSourceURI, error) {
 	}
 	ref := strings.TrimSpace(u.Query().Get("ref"))
 	if !IsGitPinnedRef(ref) {
-		return GitSourceURI{}, fmt.Errorf("%w: git ref %q must be an immutable 40-hex commit or 64-hex signed-tag SHA (mutable branches/tags like main/latest forbidden)", ErrUnpinnedGitReference, ref)
+		return GitSourceURI{}, fmt.Errorf("%w: git ref %q must be an immutable 40-hex commit or 64-hex signed-tag SHA (mutable branches/tags like main/latest forbidden)", ErrMutableGitRefProhibited, ref)
 	}
 	// Split repo path from //subpath: the first "//" inside the path
 	// separates the repository from the in-repo subpath (go-getter style).
@@ -89,11 +89,19 @@ func ParseGitSourceURI(raw string) (GitSourceURI, error) {
 // Canonical provenance and source-pinning error sentinels.
 var (
 	ErrUnpinnedGitReference = errors.New("installer: unpinned_git_reference (422)")
-	ErrUnpinnedOCIDigest    = errors.New("installer: unpinned_oci_digest (422)")
-	ErrUnpinnedReference    = errors.New("installer: expected sha256 digest required for remote source")
-	ErrDigestMismatch       = errors.New("installer: artifact_digest_mismatch")
-	ErrInvalidSignature     = errors.New("installer: invalid Ed25519 package signature")
-	ErrOrgTrustPolicyDenied = trust.ErrOrgTrustPolicyDenied
+	// ErrMutableGitRefProhibited is the canonical
+	// mutable_git_ref_prohibited (422) condition
+	// (TP-IMP-0089/FEAT-110, Amendment B): a git stage URI whose ref
+	// is a branch/tag name or missing instead of an immutable
+	// 40-hex commit / 64-hex signed-tag pin. Distinct from
+	// ErrUnpinnedGitReference (400 mutable_git_ref_forbidden),
+	// whose existing mapping stays unchanged.
+	ErrMutableGitRefProhibited = errors.New("installer: mutable_git_ref_prohibited (422)")
+	ErrUnpinnedOCIDigest       = errors.New("installer: unpinned_oci_digest (422)")
+	ErrUnpinnedReference       = errors.New("installer: expected sha256 digest required for remote source")
+	ErrDigestMismatch          = errors.New("installer: artifact_digest_mismatch")
+	ErrInvalidSignature        = errors.New("installer: invalid Ed25519 package signature")
+	ErrOrgTrustPolicyDenied    = trust.ErrOrgTrustPolicyDenied
 )
 
 // SourceSpec describes the artifact origin channel and immutable reference pin.

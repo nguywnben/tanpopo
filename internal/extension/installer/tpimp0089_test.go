@@ -134,12 +134,18 @@ func TestTPIMP0089GitSourceParsing(t *testing.T) {
 		t.Fatalf("unexpected 64-hex parse: %+v", got)
 	}
 	for name, uri := range map[string]string{
-		"branch ref":        "git+https://gitlab.internal/packs.git//eu?ref=main",
-		"missing ref":       "git+https://gitlab.internal/packs.git//eu",
+		"branch ref":  "git+https://gitlab.internal/packs.git//eu?ref=main",
+		"missing ref": "git+https://gitlab.internal/packs.git//eu",
+		"short ref":   "git+https://gitlab.internal/packs.git?ref=abc123",
+	} {
+		if _, err := ParseGitSourceURI(uri); !errors.Is(err, ErrMutableGitRefProhibited) {
+			t.Fatalf("%s: expected ErrMutableGitRefProhibited, got %v", name, err)
+		}
+	}
+	for name, uri := range map[string]string{
 		"embedded creds":    "git+https://user:secret@gitlab.internal/packs.git?ref=" + ref40,
 		"traversal subpath": "git+https://gitlab.internal/packs.git//../etc?ref=" + ref40,
 		"http scheme":       "git+http://gitlab.internal/packs.git?ref=" + ref40,
-		"short ref":         "git+https://gitlab.internal/packs.git?ref=abc123",
 	} {
 		if _, err := ParseGitSourceURI(uri); !errors.Is(err, ErrUnpinnedGitReference) {
 			t.Fatalf("%s: expected ErrUnpinnedGitReference, got %v", name, err)

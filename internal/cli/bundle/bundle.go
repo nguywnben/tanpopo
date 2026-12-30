@@ -288,6 +288,11 @@ func ResolveTrustRootKey(explicitPath, dataDir string, lookupEnv func(string) (s
 	return nil, "", contractFail("trusted Ed25519 public key required (--public-key, TANPOPO_TRUST_ROOT_PUB, or /etc/tanpopo/trust-root.pub)", nil)
 }
 
+// ErrArchivePathTraversal is the canonical archive_path_traversal
+// (422) condition (TP-IMP-0089/AC-111-02): a tar/manifest entry path
+// escapes the bundle root (e.g. ../../etc/passwd).
+var ErrArchivePathTraversal = errors.New("bundle: archive_path_traversal")
+
 func cleanArchivePath(raw string) (string, error) {
 	if raw == "" || strings.ContainsRune(raw, 0) || strings.ContainsRune(raw, '\\') {
 		return "", errors.New("invalid archive entry path")
@@ -305,7 +310,7 @@ func cleanArchivePath(raw string) (string, error) {
 	}
 	cleaned := path.Clean(raw)
 	if cleaned == "." || cleaned == ".." || strings.HasPrefix(cleaned, "../") || strings.Contains(cleaned, "/../") {
-		return "", fmt.Errorf("path traversal entry %q forbidden", raw)
+		return "", fmt.Errorf("%w: path traversal entry %q forbidden", ErrArchivePathTraversal, raw)
 	}
 	return cleaned, nil
 }

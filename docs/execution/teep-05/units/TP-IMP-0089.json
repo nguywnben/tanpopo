@@ -36,7 +36,90 @@
   "verification_status": "NOT_STARTED",
   "verification_evidence": [],
   "independent_review_ids": [],
-  "path_refinements": [],
+  "path_refinements": [
+    {
+      "unit_id": "TP-IMP-0089",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2c43b-028f-7d1a-a98d-990601bd0559",
+      "reason": "Ruling item 1: register exactly 2 routes (POST /admin/v1/extension-sources, POST /admin/v1/extensions/bundles/import) in server.go only; handlers live in owned marketplace_handlers.go; no new Server/config fields. Tech Lead ruling 01a2c43b on PAND-127.",
+      "paths": [
+        "internal/admin/http/server.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0089",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2c43b-028f-7d1a-a98d-990601bd0559",
+      "reason": "Ruling item 2: named writeInstallerError cases only in extensions.go (422 mutable_git_ref_prohibited for the distinct installer sentinel, 403 source_host_not_allowed, 422 prebuilt_or_declarative_artifact_required, 403 extension_advisory_high); existing ErrUnpinnedGitReference 400 case byte-identical. Tech Lead ruling 01a2c43b on PAND-127.",
+      "paths": [
+        "internal/admin/http/extensions.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0089",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2c43b-028f-7d1a-a98d-990601bd0559",
+      "reason": "Ruling item 3 as amended: git dispatch in newRuntimeArchiveResolverWithBuiltins (offline-gated like oci), vaultGitCredentialResolver type in serve.go mirroring the OCI resolver (kind GIT_SOURCE_AUTH), --revocation-feed-poll plain-string flag (default off); marketplace_runtime.go credential resolver untouched. Tech Lead ruling 01a2c43b on PAND-127.",
+      "paths": [
+        "cmd/tanpopo/serve.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0089",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2c43b-028f-7d1a-a98d-990601bd0559",
+      "reason": "Ruling item 4 as amended: SecretKindGitSourceAuth constant + isValidSecretKind case only in vault/store.go (schema CHECK already permits GIT_SOURCE_AUTH). Tech Lead ruling 01a2c43b on PAND-127.",
+      "paths": [
+        "internal/security/vault/store.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0089",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2c43b-028f-7d1a-a98d-990601bd0559",
+      "reason": "Ruling item 5: route-count expectation 280 -> 282 (+2 comment), TP-IMP-0089. Tech Lead ruling 01a2c43b on PAND-127.",
+      "paths": [
+        "internal/admin/http/openapi_contract_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0089",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2c43b-028f-7d1a-a98d-990601bd0559",
+      "reason": "Ruling item 6: embedded openapi-v1.json regenerated from owned openapi/admin-v1.yaml with the repo generator only; no hand edits. Tech Lead ruling 01a2c43b on PAND-127.",
+      "paths": [
+        "internal/admin/http/openapi-v1.json"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0089",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2c43b-028f-7d1a-a98d-990601bd0559",
+      "reason": "Ruling item 7: tpimp0089_test.go recorded as test sibling of owned marketplace_handlers.go. Tech Lead ruling 01a2c43b on PAND-127.",
+      "paths": [
+        "internal/admin/http/tpimp0089_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0089",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2c445-6178-7e0a-958e-480d6305ff41",
+      "reason": "Addendum item 8 (marketplace_runtime.go only): startMarketplaceRuntime gains pollEnabled bool passed from serve.go --revocation-feed-poll; when false env feed URLs/keys ignored entirely (0 outbound sockets at boot, AC-109-01, existing no-URLs Reconcile path preserved); when true existing env polling behavior unchanged. Tech Lead addendum ruling 01a2c445 on PAND-127.",
+      "paths": [
+        "cmd/tanpopo/marketplace_runtime.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0089",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2c445-6178-7e0a-958e-480d6305ff41",
+      "reason": "Addendum item 9 Path B (no locale files in final tree): the 4 FEAT-111 import flags use plain-string usage text inside owned internal/cli/bundle code; no cli.bundle.flag.* key remains. Interim en.json keys committed in eb4fc54e are reverted byte-identical to the checkpoint in this slice (net-zero vs base), recorded here for commit attribution transparency. Tech Lead addendum ruling 01a2c445 on PAND-127.",
+      "paths": [
+        "internal/cli/bundle/cmd.go",
+        "internal/pkg/i18n/locales/en.json"
+      ]
+    }
+  ],
   "migration_refinements": [],
   "blocker_or_failure": null,
   "acceptance_authority": null,

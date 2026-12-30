@@ -551,3 +551,73 @@ func isLoopbackHost(host string) bool {
 	ip := net.ParseIP(host)
 	return ip != nil && ip.IsLoopback()
 }
+
+// ImportVerifiedBundleToStore verifies a .tpbundle against the
+// store's monotonic serial cursors BEFORE any write, then (unless
+// DryRun) applies the verified index/revocation feeds through the
+// store in feed-transaction semantics and records bundle.imported
+// when auditDB is non-nil (TP-IMP-0089/FEAT-111, AC-111-01..03).
+// It backs the Control Plane streaming import endpoint; the CLI
+// ImportBundle path additionally publishes dest/mirror directories.
+func ImportVerifiedBundleToStore(ctx context.Context, opts ImportOptions, store *registry.SQLStore) (*ImportResult, error) {
+	if store == nil {
+		return nil, validationFail("bundle store is required", nil)
+	}
+	lookupEnv := opts.LookupEnv
+	if lookupEnv == nil {
+		lookupEnv = os.LookupEnv
+	}
+	lastIdx, err := store.LastIndexSerial(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("read stored index serial: %w", err)
+	}
+	lastRev, err := store.LastRevocationSerial(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("read stored revocation serial: %w", err)
+	}
+	verified, err := verifyAndReadBundle(ctx, VerifyOptions{
+		BundlePath:           opts.BundlePath,
+		PublicKeyPath:        opts.PublicKeyPath,
+		DataDir:              opts.DataDir,
+		LastIndexSerial:      lastIdx,
+		LastRevocationSerial: lastRev,
+		Now:                  opts.Now,
+		LookupEnv:            lookupEnv,
+	})
+	if err != nil {
+		return nil, err
+	}
+	res := &ImportResult{
+		BundleSHA256:      verified.Result.BundleSHA256,
+		KeyID:             verified.Result.KeyID,
+		ImportedCount:     len(verified.Manifest.Artifacts),
+		ExtensionSlugs:    verified.Result.ExtensionSlugs,
+		IndexSerial:       verified.Result.IndexSerial,
+		RevocationSerial:  verified.Result.RevocationSerial,
+		RevocationEntries: verified.RevEntries,
+	}
+	if opts.DryRun {
+		res.Status = "DRY_RUN"
+		res.DryRun = true
+		return res, nil
+	}
+	if verified.IndexFeed != nil {
+		if err := store.ApplyIndexFeedWithVersions(ctx, verified.IndexFeed.VersionSerial, verified.IndexFeed.ExpiresAt, verified.IndexFeed.TimestampVersion, verified.IndexFeed.SnapshotVersion, verified.IndexEntries); err != nil {
+			return nil, contractFail("failed persisting verified marketplace index", err)
+		}
+		res.AppliedIndex = true
+	}
+	if verified.RevFeed != nil {
+		if err := store.ApplyRevocationFeedWithVersions(ctx, verified.RevFeed.VersionSerial, verified.RevFeed.ExpiresAt, verified.RevFeed.TimestampVersion, verified.RevFeed.SnapshotVersion, verified.RevEntries); err != nil {
+			return nil, contractFail("failed persisting verified revocation feed", err)
+		}
+		res.AppliedRevoc = true
+	}
+	if res.AppliedIndex || res.AppliedRevoc {
+		if err := appendBundleImportedAudit(ctx, store.RawDB(), opts.Now, verified, len(verified.Manifest.Artifacts)); err != nil {
+			return nil, contractFail("failed recording bundle.imported audit event", err)
+		}
+	}
+	res.Status = "IMPORTED"
+	return res, nil
+}
