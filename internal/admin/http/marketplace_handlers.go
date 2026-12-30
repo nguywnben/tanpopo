@@ -21,7 +21,6 @@ import (
 	"sync"
 	"time"
 
-	airgapbundle "github.com/nguywnben/tanpopo/internal/cli/bundle"
 	"github.com/nguywnben/tanpopo/internal/extension/installer"
 	"github.com/nguywnben/tanpopo/internal/extension/registry"
 	"github.com/nguywnben/tanpopo/internal/extension/testharness"
@@ -561,7 +560,7 @@ func (s *Server) handleImportExtensionBundle(w http.ResponseWriter, r *http.Requ
 		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed securing bundle upload spool", true, nil)
 		return
 	}
-	limited := http.MaxBytesReader(w, r.Body, airgapbundle.MaxBundleCompressedBytes)
+	limited := http.MaxBytesReader(w, r.Body, registry.MaxBundleCompressedBytes)
 	if _, err := io.Copy(tmp, limited); err != nil {
 		writeErrorEnvelope(w, r, http.StatusRequestEntityTooLarge, "bundle_too_large", "invalid_request_error", "bundle upload exceeds size limit or failed to spool", false, nil)
 		return
@@ -579,7 +578,7 @@ func (s *Server) handleImportExtensionBundle(w http.ResponseWriter, r *http.Requ
 		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed opening marketplace feed store", true, nil)
 		return
 	}
-	res, err := airgapbundle.ImportVerifiedBundleToStore(r.Context(), airgapbundle.ImportOptions{
+	res, err := registry.ImportVerifiedBundle(r.Context(), registry.ImportVerifiedOptions{
 		BundlePath: tmpPath,
 		Now:        func() time.Time { return time.UnixMilli(s.nowMs()).UTC() },
 		LookupEnv:  os.LookupEnv,
@@ -598,7 +597,7 @@ func (s *Server) writeBundleImportError(w http.ResponseWriter, r *http.Request, 
 	switch {
 	case errors.Is(err, registry.ErrFeedRollback):
 		writeErrorEnvelope(w, r, http.StatusConflict, "bundle_rollback_detected", "conflict_error", "bundle feed serials are at or below the stored high-water mark", false, nil)
-	case errors.Is(err, airgapbundle.ErrArchivePathTraversal):
+	case errors.Is(err, registry.ErrArchivePathTraversal):
 		writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "archive_path_traversal", "extension_error", "bundle archive entry path escapes the bundle root", false, nil)
 	case errors.Is(err, registry.ErrFeedExpired):
 		writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "feed_expired", "extension_error", "bundle feed has expired", false, nil)

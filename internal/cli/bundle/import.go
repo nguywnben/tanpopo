@@ -15,13 +15,12 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/nguywnben/tanpopo/internal/extension/registry"
-	"github.com/nguywnben/tanpopo/internal/pkg/idgen"
-	auditlog "github.com/nguywnben/tanpopo/internal/security/audit"
-	"github.com/nguywnben/tanpopo/internal/storage/port"
+	"github.com/nguywnben/tanpopo/internal/security/egress"
 	"github.com/nguywnben/tanpopo/internal/storage/postgres"
 	"github.com/nguywnben/tanpopo/internal/storage/sqlite"
 )
@@ -175,7 +174,7 @@ func ImportBundle(ctx context.Context, opts ImportOptions) (*ImportResult, error
 
 	// Verify 100% of bundle signatures, digests, .tpkg entries, and revocation expiry BEFORE
 	// modifying destination state or mirroring artifacts (CT-31 atomic fail-closed).
-	verified, err := verifyAndReadBundle(ctx, VerifyOptions{
+	verified, err := registry.ReadVerifiedBundle(ctx, registry.VerifyOptions{
 		BundlePath:           opts.BundlePath,
 		PublicKeyPath:        opts.PublicKeyPath,
 		DataDir:              opts.DataDir,
@@ -440,44 +439,10 @@ func prepareDirSwap(stageDir, targetDir string) (commit func(), rollback func(),
 }
 
 // appendBundleImportedAudit records bundle.imported on the SYSTEM
-// audit chain (AC-111-01) through the shared security/audit logger.
-func appendBundleImportedAudit(ctx context.Context, db *sql.DB, nowFn func() time.Time, verified *verifiedBundleContents, importedCount int) error {
-	nowMsFn := func() int64 {
-		if nowFn != nil {
-			return nowFn().UTC().UnixMilli()
-		}
-		return time.Now().UTC().UnixMilli()
-	}
-	logger, err := auditlog.NewLogger(auditlog.LoggerConfig{DB: db, NowMs: nowMsFn})
-	if err != nil {
-		return err
-	}
-	metadata, merr := json.Marshal(map[string]any{
-		"bundle_sha256":     verified.Result.BundleSHA256,
-		"key_id":            verified.Result.KeyID,
-		"index_serial":      verified.Result.IndexSerial,
-		"revocation_serial": verified.Result.RevocationSerial,
-		"imported_count":    importedCount,
-	})
-	if merr != nil {
-		return merr
-	}
-	audID, ierr := idgen.New(idgen.PrefixAudit)
-	if ierr != nil {
-		return ierr
-	}
-	return logger.Append(ctx, port.AuditEvent{
-		ID:           audID,
-		CreatedAtMs:  nowMsFn(),
-		OrgID:        nil,
-		ActorKind:    "SYSTEM",
-		ActorID:      "bundle_import",
-		EntryPoint:   port.AuditEntryPointCLI,
-		EventType:    "bundle.imported",
-		TargetType:   "tpbundle",
-		TargetID:     verified.Result.BundleSHA256,
-		MetadataJSON: string(metadata),
-	})
+// audit chain (AC-111-01). The chain writer lives in the registry
+// (tier 5) so admin-tier callers share one implementation.
+func appendBundleImportedAudit(ctx context.Context, db *sql.DB, nowFn func() time.Time, verified *registry.VerifiedBundleContents, importedCount int) error {
+	return registry.AppendBundleImportedAudit(ctx, db, nowFn, verified, importedCount)
 }
 
 // remoteImportBundle implements Remote CLI parity
@@ -526,7 +491,22 @@ func remoteImportBundle(ctx context.Context, opts ImportOptions) (*ImportResult,
 	defer req.Header.Del("Authorization")
 	client := opts.HTTPClient
 	if client == nil {
-		client = &http.Client{Timeout: 5 * time.Minute}
+		loopback := isLoopbackHost(u.Hostname())
+		policy := egress.Policy{AllowedHosts: []string{u.Hostname()}, AllowedPorts: []int{bundleRemotePort(u)}, RequireTLS: u.Scheme == "https", AllowPrivateIP: loopback}
+		if loopback {
+			policy.AllowedCIDRs = []string{"127.0.0.1/32", "::1/128"}
+		}
+		guarded, gerr := egress.NewGuardedHTTPClient(egress.ClientConfig{
+			Policy:                   policy,
+			Resolver:                 egress.NewStdHostResolver(),
+			Timeout:                  5 * time.Minute,
+			MaxRedirects:             0,
+			DenyCrossOriginRedirects: true,
+		})
+		if gerr != nil {
+			return nil, contractFail("failed configuring guarded remote bundle client", gerr)
+		}
+		client = guarded
 	}
 	resp, derr := client.Do(req)
 	if derr != nil {
@@ -544,80 +524,22 @@ func remoteImportBundle(ctx context.Context, opts ImportOptions) (*ImportResult,
 	return &result, nil
 }
 
+func bundleRemotePort(u *url.URL) int {
+	if rawPort := u.Port(); rawPort != "" {
+		if portNum, err := strconv.Atoi(rawPort); err == nil && portNum > 0 {
+			return portNum
+		}
+	}
+	if u.Scheme == "http" {
+		return 80
+	}
+	return 443
+}
+
 func isLoopbackHost(host string) bool {
 	if strings.EqualFold(host, "localhost") {
 		return true
 	}
 	ip := net.ParseIP(host)
 	return ip != nil && ip.IsLoopback()
-}
-
-// ImportVerifiedBundleToStore verifies a .tpbundle against the
-// store's monotonic serial cursors BEFORE any write, then (unless
-// DryRun) applies the verified index/revocation feeds through the
-// store in feed-transaction semantics and records bundle.imported
-// when auditDB is non-nil (TP-IMP-0089/FEAT-111, AC-111-01..03).
-// It backs the Control Plane streaming import endpoint; the CLI
-// ImportBundle path additionally publishes dest/mirror directories.
-func ImportVerifiedBundleToStore(ctx context.Context, opts ImportOptions, store *registry.SQLStore) (*ImportResult, error) {
-	if store == nil {
-		return nil, validationFail("bundle store is required", nil)
-	}
-	lookupEnv := opts.LookupEnv
-	if lookupEnv == nil {
-		lookupEnv = os.LookupEnv
-	}
-	lastIdx, err := store.LastIndexSerial(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("read stored index serial: %w", err)
-	}
-	lastRev, err := store.LastRevocationSerial(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("read stored revocation serial: %w", err)
-	}
-	verified, err := verifyAndReadBundle(ctx, VerifyOptions{
-		BundlePath:           opts.BundlePath,
-		PublicKeyPath:        opts.PublicKeyPath,
-		DataDir:              opts.DataDir,
-		LastIndexSerial:      lastIdx,
-		LastRevocationSerial: lastRev,
-		Now:                  opts.Now,
-		LookupEnv:            lookupEnv,
-	})
-	if err != nil {
-		return nil, err
-	}
-	res := &ImportResult{
-		BundleSHA256:      verified.Result.BundleSHA256,
-		KeyID:             verified.Result.KeyID,
-		ImportedCount:     len(verified.Manifest.Artifacts),
-		ExtensionSlugs:    verified.Result.ExtensionSlugs,
-		IndexSerial:       verified.Result.IndexSerial,
-		RevocationSerial:  verified.Result.RevocationSerial,
-		RevocationEntries: verified.RevEntries,
-	}
-	if opts.DryRun {
-		res.Status = "DRY_RUN"
-		res.DryRun = true
-		return res, nil
-	}
-	if verified.IndexFeed != nil {
-		if err := store.ApplyIndexFeedWithVersions(ctx, verified.IndexFeed.VersionSerial, verified.IndexFeed.ExpiresAt, verified.IndexFeed.TimestampVersion, verified.IndexFeed.SnapshotVersion, verified.IndexEntries); err != nil {
-			return nil, contractFail("failed persisting verified marketplace index", err)
-		}
-		res.AppliedIndex = true
-	}
-	if verified.RevFeed != nil {
-		if err := store.ApplyRevocationFeedWithVersions(ctx, verified.RevFeed.VersionSerial, verified.RevFeed.ExpiresAt, verified.RevFeed.TimestampVersion, verified.RevFeed.SnapshotVersion, verified.RevEntries); err != nil {
-			return nil, contractFail("failed persisting verified revocation feed", err)
-		}
-		res.AppliedRevoc = true
-	}
-	if res.AppliedIndex || res.AppliedRevoc {
-		if err := appendBundleImportedAudit(ctx, store.RawDB(), opts.Now, verified, len(verified.Manifest.Artifacts)); err != nil {
-			return nil, contractFail("failed recording bundle.imported audit event", err)
-		}
-	}
-	res.Status = "IMPORTED"
-	return res, nil
 }
