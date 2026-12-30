@@ -64,7 +64,7 @@ export function RoutingPage({
   roles: Role[];
 }) {
   const {navigate} = useRouter();
-  const {t, formatNumber} = useI18n();
+  const {t, tEnum, formatNumber} = useI18n();
   const activeTab = pathname.startsWith('/policies')
     ? 'policies'
     : pathname.startsWith('/routes/explain')
@@ -1127,7 +1127,7 @@ export function RoutingPage({
                 <li key={target.deployment_id} className="tp-list-item">
                   <div className="tp-stack-sm" style={{minWidth: 0, flex: '1 1 160px'}}>
                     <span className="mono" style={{fontWeight: 600}}>#{index + 1} {dep ? formatDeploymentLabel(dep) : target.deployment_id}</span>
-                    <span className="tp-muted">{dep ? `${dep.data_region} · ${formatOperationalState(effState)}` : t('routing.unavailableDeployment')}</span>
+                    <span className="tp-muted">{dep ? `${tEnum('dataRegion', dep.data_region)} · ${formatOperationalState(effState)}` : t('routing.unavailableDeployment')}</span>
                   </div>
                   <div className="tp-row">
                     {isWeighted(strategy) ? (

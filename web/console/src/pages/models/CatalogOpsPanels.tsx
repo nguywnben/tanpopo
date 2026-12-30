@@ -7,6 +7,7 @@ import {StackedResponsiveTable, WhatIfDiffViewer} from '../../ui/patterns/data';
 import {AlertDialog, Combobox, Dialog, StatusLabel, Stepper} from '../../ui/primitives/canonical';
 import {Banner, Button, CheckboxField, SelectField, TextField} from '../../ui/primitives';
 import {Drawer} from '../../ui/primitives/Overlays';
+import {LifecycleConflictDialog} from '../../shell/LifecycleConflictDialog';
 
 // TP-IMP-0064 (DOM-03 Part 2) console surfaces: BlindBroker account
 // discovery + atomic bulk onboarding (FEAT-019), complete LC-02
@@ -576,12 +577,22 @@ export function ModelLifecycleDialog({
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState('');
   const [dependents, setDependents] = useState<DependentsPayload | null>(null);
+  const [conflict, setConflict] = useState<{draft: unknown; current: unknown} | null>(null);
 
   async function confirm() {
     if (!model || !action) return;
     setBusy(true);
     setFormError('');
     setDependents(null);
+    setConflict(null);
+    const attempted =
+      action === 'delete'
+        ? {action, model_id: model.id}
+        : {
+            action,
+            sunset_at_ms: sunset ? new Date(sunset).getTime() : undefined,
+            replacement_slug: replacement.trim() === '' ? undefined : replacement.trim(),
+          };
     try {
       const headers = {'If-Match': `"v${model.version ?? 1}"`};
       if (action === 'delete') {
@@ -601,7 +612,19 @@ export function ModelLifecycleDialog({
       onDone();
     } catch (cause) {
       const deps = dependentsOf(cause);
-      if (deps) setDependents(deps);
+      const hasDependents = Boolean(
+        deps &&
+          ((deps.dependent_route_slugs?.length ?? 0) > 0 ||
+            (deps.dependent_deployment_ids?.length ?? 0) > 0 ||
+            (deps.dependent_route_ids?.length ?? 0) > 0),
+      );
+      if (hasDependents) {
+        setDependents(deps);
+      } else if (deps || errorCodeOf(cause) === 'optimistic_lock_conflict') {
+        // PG-004: 409 optimistic-lock conflict renders the latest
+        // server resource against the attempted draft for review.
+        setConflict({draft: attempted, current: deps});
+      }
       setFormError(errorMessageOf(cause, t('models.lifecycle.failed')));
     } finally {
       setBusy(false);
@@ -610,6 +633,7 @@ export function ModelLifecycleDialog({
 
   const titleKey = action ? `models.lifecycle.${action}Title` : 'models.lifecycle.title';
   return (
+    <>
     <Dialog
       open={model !== null && action !== null}
       onClose={onClose}
@@ -648,6 +672,14 @@ export function ModelLifecycleDialog({
         ) : null}
       </div>
     </Dialog>
+    <LifecycleConflictDialog
+      open={conflict !== null}
+      onClose={() => setConflict(null)}
+      onReload={() => { setConflict(null); onDone(); onClose(); }}
+      draft={conflict?.draft}
+      current={conflict?.current ?? undefined}
+    />
+    </>
   );
 }
 

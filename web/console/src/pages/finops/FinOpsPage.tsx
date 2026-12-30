@@ -2,6 +2,7 @@ import {useCallback, useEffect, useRef, useState, type FormEvent} from 'react';
 import {Download, Plus} from 'lucide-react';
 import {
   createBudget,
+  deleteBudget,
   exportUsageChargeback,
   getUsageChargebackSummary,
   listBudgets,
@@ -13,7 +14,8 @@ import {api, apiError} from '../../api/client';
 import {useI18n} from '../../i18n/I18nProvider';
 import {useRouter} from '../../router/RouterContext';
 import {DataTable} from '../../ui/primitives/DataTable';
-import {Drawer} from '../../ui/primitives/Overlays';
+import {Drawer, Modal} from '../../ui/primitives/Overlays';
+import {LifecycleConflictDialog} from '../../shell/LifecycleConflictDialog';
 import {Banner, Button, MetricStrip, SectionHeader, SelectField, StatusPill, Tabs, TextAreaField, TextField, formatOperationalState} from '../../ui/primitives';
 import {SegmentedControl, Skeleton} from '../../ui/primitives/canonical';
 import {PicoAmountDisplay} from '../../ui/patterns/PicoAmountDisplay';
@@ -61,13 +63,15 @@ export function FinOpsPage({
   roles: Role[];
 }) {
   const {navigate} = useRouter();
-  const {t, formatNumber, formatMicroUSD, formatDateTime} = useI18n();
+  const {t, tEnum, tErrorCode, formatNumber, formatMicroUSD, formatDateTime} = useI18n();
   const activeTab = pathname.startsWith('/finops/chargeback') ? 'chargeback' : pathname.startsWith('/finops/leases') ? 'leases' : pathname.startsWith('/finops/rollups') ? 'rollups' : pathname.startsWith('/finops/seals') ? 'seals' : 'budgets';
   const [budgets, setBudgets] = useState<Budget[]>([]);
   const [rows, setRows] = useState<Chargeback[]>([]);
   const [keys, setKeys] = useState<VirtualKey[]>([]);
   const [groupBy, setGroupBy] = useState<GroupBy>('project');
   const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [deleteTarget, setDeleteTarget] = useState<Budget | null>(null);
+  const [conflict, setConflict] = useState<{draft: unknown; current: unknown; blockedMessage: string | null} | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
@@ -419,6 +423,36 @@ export function FinOpsPage({
     }
   }
 
+  async function confirmDeleteBudget() {
+    if (!deleteTarget) return;
+    const target = deleteTarget;
+    setBusy(true);
+    setError('');
+    try {
+      await deleteBudget(target);
+      setDeleteTarget(null);
+      setNotice(t('finops.budgetDeleted'));
+      await refresh();
+    } catch (cause) {
+      setDeleteTarget(null);
+      const code = errorCodeOf(cause);
+      if (code === 'optimistic_lock_conflict') {
+        const latest = (await listBudgets(projectId || undefined, true).catch(() => [] as Budget[])).find(row => row.id === target.id) ?? null;
+        if (latest) {
+          setConflict({draft: {id: target.id, action: 'delete'}, current: latest, blockedMessage: null});
+        } else {
+          setNotice(t('finops.budgetDeleted'));
+        }
+        await refresh();
+      } else {
+        setConflict({draft: {id: target.id, action: 'delete'}, current: null, blockedMessage: tErrorCode(code) ?? errText(cause, t)});
+        await refresh();
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleExport(format: 'csv' | 'json') {
     setBusy(true);
     setError('');
@@ -524,7 +558,7 @@ export function FinOpsPage({
                 width: '18%',
                 render: row => (
                   <div className="tp-stack-sm">
-                    <span style={{fontWeight: 600}}>{row.scope_tier}</span>
+                    <span style={{fontWeight: 600}}>{tEnum('scopeTier', row.scope_tier)}</span>
                     <span className="mono tp-muted">{row.scope_id}</span>
                     {row.scope_tier === 'ORGANIZATION' && projectId && !isOrgOwner ? (
                       <StatusPill tone="neutral" label={t('finops.inheritedReadOnly')} />
@@ -577,9 +611,14 @@ export function FinOpsPage({
                         />
                       </div>
                       {canEditRow ? (
-                        <Button variant="secondary" size="sm" disabled={busy} onClick={() => void saveLimit(row)}>
-                          {t('common.save')}
-                        </Button>
+                        <>
+                          <Button variant="secondary" size="sm" disabled={busy} onClick={() => void saveLimit(row)}>
+                            {t('common.save')}
+                          </Button>
+                          <Button variant="danger-outline" size="sm" disabled={busy} onClick={() => setDeleteTarget(row)}>
+                            {t('finops.deleteBudget')}
+                          </Button>
+                        </>
                       ) : null}
                     </div>
                   );
@@ -1051,6 +1090,30 @@ export function FinOpsPage({
           />
         </form>
       </Drawer>
+
+      <Modal
+        open={deleteTarget !== null}
+        onClose={() => setDeleteTarget(null)}
+        title={deleteTarget ? t('finops.deleteBudgetTitle', {name: deleteTarget.scope_id}) : ''}
+        subtitle={t('finops.deleteBudgetDesc')}
+        footer={
+          <>
+            <Button variant="secondary" disabled={busy} onClick={() => setDeleteTarget(null)}>{t('common.cancel')}</Button>
+            <Button variant="danger" loading={busy} onClick={() => void confirmDeleteBudget()}>{t('finops.deleteBudget')}</Button>
+          </>
+        }
+      >
+        <p className="mono tp-muted">{deleteTarget?.id}</p>
+      </Modal>
+
+      <LifecycleConflictDialog
+        open={conflict !== null}
+        onClose={() => setConflict(null)}
+        onReload={() => { setConflict(null); void refresh(); }}
+        draft={conflict?.draft}
+        current={conflict?.current ?? undefined}
+        blockedMessage={conflict?.blockedMessage ?? null}
+      />
     </div>
   );
 }
@@ -1075,6 +1138,12 @@ function leaseStateTone(state: BudgetLease['state']): 'ok' | 'warn' | 'danger' |
     default:
       return 'neutral';
   }
+}
+
+function errorCodeOf(cause: unknown): string {
+  if (cause && typeof cause === 'object' && 'code' in cause && typeof cause.code === 'string') return cause.code;
+  const nested = (cause as {error?: {code?: string}} | undefined)?.error?.code;
+  return typeof nested === 'string' ? nested : '';
 }
 
 function errText(cause: unknown, t: (key: string) => string): string {

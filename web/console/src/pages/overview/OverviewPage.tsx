@@ -16,7 +16,7 @@ const windows: WindowRange[] = ['1h', '24h', '7d', '30d'];
 
 export function OverviewPage() {
   const {navigate} = useRouter();
-  const {locale, t, formatNumber, formatPercent, formatDateTime, formatTime, formatMicroUSD} = useI18n();
+  const {locale, t, tEnum, formatNumber, formatPercent, formatDateTime, formatTime, formatMicroUSD} = useI18n();
   const [timeWindow, setTimeWindow] = useState<WindowRange>('24h');
   const [summary, setSummary] = useState<Summary | null>(null);
   const [alerts, setAlerts] = useState<AlertItem[]>([]);
@@ -173,7 +173,7 @@ export function OverviewPage() {
                       <span style={{fontWeight: 600, minWidth: 0, overflowWrap: 'anywhere'}}>{alert.summary}</span>
                     </div>
                     <span className="tp-muted mono">
-                      {alert.alert_code} · {formatDateTime(alert.triggered_at)}
+                      {tEnum('alertCode', alert.alert_code)} · {formatDateTime(alert.triggered_at)}
                     </span>
                   </div>
                   {safeInternal ? (

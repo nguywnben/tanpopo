@@ -1188,6 +1188,7 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 	}
 	mux.Handle("/metrics", telemetryPipeline.Metrics)
 	var a2aCoordinator *a2a.TaskCoordinator
+	var mcpHandler http.Handler
 	if role == "all" || role == "data-plane" {
 		mcpServer, serverErr := mcphub.NewServer(mcphub.Config{
 			DB: db, Snapshots: snaps, Broker: blindBroker, KillSwitch: killSwitch, Audit: auditLog,
@@ -1205,6 +1206,7 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 			cleanup()
 			return nil, nil, nil, fmt.Errorf("initialize MCP Governance Hub: %w", serverErr)
 		}
+		mcpHandler = mcpServer
 		approvalMaintenanceDone = make(chan struct{})
 		go func() {
 			defer close(approvalMaintenanceDone)
@@ -1840,7 +1842,7 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 			RetentionLifecycle:     retentionLifecycle,
 			WarehouseStats:         warehouseStatsFn,
 			WarehouseSamplingApply: warehouseSamplingApplyFn,
-			DataPlaneHandler:       dataPlaneHandlerForRole(role, dataServer),
+			DataPlaneHandler:       dataPlaneHandlerForRole(role, dataServer, mcpHandler),
 		})
 		if err != nil {
 			cleanup()
@@ -2329,11 +2331,21 @@ func staticAdminTokenVerifier(configured string) adminhttp.BearerTokenVerifier {
 // dataPlaneHandlerForRole exposes the in-process Data Plane handler to
 // the Playground dispatch bridge only on nodes that serve data plane
 // traffic; control-plane-only nodes answer dispatch with 503.
-func dataPlaneHandlerForRole(role string, dataServer *ingresshttp.Server) http.Handler {
+func dataPlaneHandlerForRole(role string, dataServer http.Handler, mcpHandler http.Handler) http.Handler {
 	if dataServer == nil || role == "control-plane" {
 		return nil
 	}
-	return dataServer
+	// TP-IMP-0092 ruling (PAND-130): the ingress mux has no /mcp route
+	// (the hub lives on the top-level mux only), so playground bridge
+	// dispatch of governed /mcp targets composes the hub here — exact
+	// /mcp only, everything else delegates to the ingress server.
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/mcp" && mcpHandler != nil {
+			mcpHandler.ServeHTTP(w, r)
+			return
+		}
+		dataServer.ServeHTTP(w, r)
+	})
 }
 
 func resolveRuntimeNodeID() string {

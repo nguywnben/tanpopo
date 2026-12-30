@@ -557,11 +557,16 @@ func TestOpenAPIRouteAndPayloadConformancePart2(t *testing.T) {
 	// validate, review requests, catalog yank (FEAT-105/106/107;
 	// wiring sanction granted on PAND-126 ruling
 	// 01a2bf5b-46a2-722c-b696-10821654129d).
-	// TP-IMP-0089 adds 2 operations (280 -> 282): extension-sources
-	// register (pinning validation) and bundles/import streaming
-	// courier (FEAT-109/110/111; wiring sanction granted on PAND-127
-	// ruling 01a2c43b-028f-7d1a-a98d-990601bd0559).
-	const expectedRoutes = 282
+	// TP-IMP-0089 adds 2 operations (280 -> 282, then 283 after
+	// TP-IMP-0092): extension-sources register (pinning validation)
+	// and bundles/import streaming courier (FEAT-109/110/111; wiring
+	// sanction granted on PAND-127 ruling
+	// 01a2c43b-028f-7d1a-a98d-990601bd0559).
+	// TP-IMP-0092 adds 1 playground operation (280 -> 281): playground
+	// session revoke (FEAT-124/PG-006; wiring sanction granted on
+	// PAND-130 ruling 01a2c3b5-6550-7df0-90af-7751002fdb7d, recorded
+	// in the TP-IMP-0092 unit shard).
+	const expectedRoutes = 283
 	if got := len(h.srv.Routes()); got != expectedRoutes {
 		t.Fatalf("expected %d registered Control Plane routes, got %d", expectedRoutes, got)
 	}
