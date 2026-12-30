@@ -2448,6 +2448,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/callbacks/notifications/{orgSlug}/{provider}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Consume tenant-namespaced, HMAC/JWS-verified ChatOps interactive HITL callback (FEAT-115, TP-IMP-0091, SEC-T04-10) */
+        post: operations["handleInteractiveChatOpsCallback"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/users/me/ide-keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mint self-service IDE/agent Virtual Key (Claude Code, Cursor, Codex; FEAT-118, TP-IMP-0091) */
+        post: operations["issueSelfServiceIdeVirtualKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/webhooks/{subscriptionId}/deliveries": {
         parameters: {
             query?: never;
@@ -5631,6 +5665,31 @@ export interface components {
             configured: boolean;
             /** @description Vault slot reference only; secret material is never returned. */
             credential_ref: string | null;
+        };
+        ChatOpsCallbackFormRequest: {
+            /** @description URL-encoded interactive action payload JSON (<= 64 KiB; Slack Block Kit interaction payload). */
+            payload: string;
+        };
+        /** @description JSON interactive card callback payload (<= 64 KiB; MS Teams Adaptive Card JWS or Discord Ed25519 interaction). */
+        ChatOpsCallbackJsonRequest: {
+            [key: string]: unknown;
+        };
+        IdeKeyCreateRequest: {
+            project_id: string;
+            env_id: string;
+            /** @description Optional self-principal assertion; when present it must equal the authenticated principal (self-service only, AC-118-03). */
+            principal_id?: string;
+            name?: string;
+            /** @enum {string} */
+            agent_profile?: "claude-code" | "cursor" | "windsurf" | "cline" | "zed" | "codex" | "github-actions" | "gitlab-ci";
+            /** @description Requested budget ceiling in micros; intersected monotonically with parent USER/PROJECT ceilings (BRULE-029, AC-118-03). */
+            budget_ceiling_micros?: number;
+            allowed_models?: string[];
+            /**
+             * Format: date-time
+             * @description Key expiry; TTL must be <= 30 days and within ide_key_policy max_ttl_days (AC-118-03).
+             */
+            expires_at?: string;
         };
         ApprovalRequestResource: {
             id: string;
@@ -13676,6 +13735,186 @@ export interface operations {
                         channels: components["schemas"]["NotificationChannelResource"][];
                         webhook_subscription_count: number;
                     };
+                };
+            };
+        };
+    };
+    handleInteractiveChatOpsCallback: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Vendor cryptographic signature (Slack v0 HMAC-SHA256, Teams JWS, or Discord Ed25519 hex) */
+                "X-Webhook-Signature": string;
+                /** @description Unix epoch timestamp header; rejected when |now - ts| > 300s */
+                "X-Webhook-Timestamp": string;
+            };
+            path: {
+                /** @description Tenant organization slug resolved pre-auth (tanpopo_resolve_saml_idp semantics) before any org-scoped read */
+                orgSlug: string;
+                /** @description Interactive ChatOps provider kind */
+                provider: "slack" | "teams" | "discord";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": components["schemas"]["ChatOpsCallbackFormRequest"];
+                "application/json": components["schemas"]["ChatOpsCallbackJsonRequest"];
+            };
+        };
+        responses: {
+            /** @description Verified HITL callback processed under Four-Eyes and 5-tuple JCS approval binding */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GenericAcknowledgement"];
+                };
+            };
+            /** @description Invalid payload */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description Signature, replay-window, linked-principal, self-approval, or binding-digest denial (hold remains pending) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description Organization or approval not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description Approval already decided or expired */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description Callback body exceeds 64 KiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description Domain invariant violation */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description Provider verifier not configured (fail closed) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    issueSelfServiceIdeVirtualKey: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IdeKeyCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Minted IDE virtual key (secret_key returned strictly once) */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VirtualKeyCreatedResponse"];
+                };
+            };
+            /** @description Invalid request or schema validation error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description Missing or invalid Admin credential */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description Self-service IDE keys disabled, ceiling widening, or principal mismatch (BRULE-029) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description Project or environment not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description Resource state conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description Domain invariant violation (TTL > 30d, allowed_planes, monetary bound) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
                 };
             };
         };
