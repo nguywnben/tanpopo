@@ -778,6 +778,9 @@ func convertPortUsageToPricing(u *port.NormalizedUsage, reqMedia pricing.MediaUs
 		if m.AudioInputMillis == 0 {
 			m.AudioInputMillis = reqMedia.AudioInputMillis
 		}
+		if m.AudioOutputMillis == 0 {
+			m.AudioOutputMillis = reqMedia.AudioOutputMillis
+		}
 		if m.DocumentPages == 0 {
 			m.DocumentPages = reqMedia.DocumentPages
 		}
@@ -809,8 +812,14 @@ func convertPortUsageToPricing(u *port.NormalizedUsage, reqMedia pricing.MediaUs
 // audioMillisToInt64 converts a guest integer-millis dimension into the
 // pricing int64 channel, saturating at MaxInt64. DEV-0085-D: budget
 // readers consume the integer-millis fields only — deprecated float
-// seconds were converted once at the host ABI boundary (or rejected)
-// and must never re-enter finops as float math here.
+// seconds were converted once at the host ABI boundary (declared ABI
+// "1.0" bridge, "1.1" rejection) and must never re-enter finops as float
+// math here. Legacy consequence, stated explicitly: with no declared
+// abiVersion (""), normalization is skipped at the host boundary, so a
+// float-only guest's seconds are NOT converted by this reader either —
+// billing falls back to request-declared media millis (input and
+// output), never to float-derived millis. Declaring abiVersion "1.0"
+// or "1.1" in the manifest is what activates the boundary bridge.
 func audioMillisToInt64(ms uint64) int64 {
 	if ms > math.MaxInt64 {
 		return math.MaxInt64

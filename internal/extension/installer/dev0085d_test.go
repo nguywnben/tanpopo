@@ -74,6 +74,16 @@ func TestDEV0085DManifestABIVersionUnsupportedFailsClosed(t *testing.T) {
 	}
 }
 
+func TestDEV0085DManifestABIVersionPaddedStoredTrimmed(t *testing.T) {
+	vm, err := ParseAndValidateManifest([]byte(dev0085dManifestYAML(" 1.1 ")), DefaultValidationPolicy(), nil)
+	if err != nil {
+		t.Fatalf("padded abiVersion must validate, got %v", err)
+	}
+	if vm.Manifest.Compatibility.ABIVersion != "1.1" {
+		t.Fatalf("stored abiVersion must be trimmed, got %q", vm.Manifest.Compatibility.ABIVersion)
+	}
+}
+
 func TestDEV0085DManifestABIVersionAbsentLegacy(t *testing.T) {
 	vm, err := ParseAndValidateManifest([]byte(dev0085dManifestYAML("")), DefaultValidationPolicy(), nil)
 	if err != nil {

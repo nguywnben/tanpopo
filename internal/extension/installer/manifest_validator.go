@@ -376,6 +376,9 @@ func ValidateManifestStruct(m ExtensionManifest, policy ValidationPolicy, archiv
 	// silently degrading to legacy pass-through at runtime build time.
 	switch abi := strings.TrimSpace(m.Compatibility.ABIVersion); abi {
 	case "", "1.0", "1.1":
+		// Store the trimmed value so the raw manifest field is safe for
+		// every future consumer, not only today's trimming builders.
+		m.Compatibility.ABIVersion = abi
 	default:
 		return nil, fmt.Errorf("%w: unsupported compatibility.abiVersion %q (supported: \"1.0\", \"1.1\")", ErrManifestInvalid, abi)
 	}
