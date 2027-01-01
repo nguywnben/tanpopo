@@ -36,9 +36,14 @@ type Options struct {
 	OutputFormat *string
 	Stdout       io.Writer
 	Stderr       io.Writer
+	Stdin        io.Reader
 	Client       *http.Client
 	LookupEnv    func(string) (string, bool)
 	Locale       i18n.Locale
+	// ConfigDir overrides the credential config directory (tests, main wiring).
+	ConfigDir string
+	// Profile selects the named credential profile (empty = env/current/default).
+	Profile string
 }
 
 func resolveLocale(opts Options) i18n.Locale {
@@ -81,7 +86,7 @@ func NewCommands(opts Options) []*cobra.Command {
 
 	killswitch := group("killswitch", i18n.T(loc, "cli.remote.killswitch.short"))
 	killswitch.AddCommand(getCommand(opts, endpoint{"list", i18n.T(loc, "cli.remote.killswitch.list.short"), "/admin/v1/kill-switches"}))
-	return []*cobra.Command{config, provider, model, route, key, budget, audit, killswitch, tracesCommand(opts), loginCmd(opts), agentConfigCommand(opts)}
+	return []*cobra.Command{config, provider, model, route, key, budget, audit, killswitch, tracesCommand(opts), loginCmd(opts), logoutCmd(opts), whoamiCmd(opts), agentConfigCommand(opts)}
 }
 
 func group(use, short string) *cobra.Command {
@@ -130,7 +135,11 @@ func runRequest(cmd *cobra.Command, opts Options, ep endpoint, method string, pa
 	if format != "json" && format != "yaml" && format != "table" {
 		return cliError(testharness.ExitValidation, i18n.T(loc, "cli.err.output_format"), nil)
 	}
-	base, token, org := lookup(opts, "TANPOPO_URL"), lookup(opts, "TANPOPO_ADMIN_TOKEN"), lookup(opts, "TANPOPO_ORG")
+	target, terr := resolveRemoteTarget(opts)
+	if terr != nil {
+		return terr
+	}
+	base, token, org := target.Base, target.Token, target.Org
 	if token == "" {
 		return cliError(testharness.ExitSecurity, i18n.T(loc, "cli.remote.err.token_required"), nil)
 	}

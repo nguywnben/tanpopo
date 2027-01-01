@@ -139,7 +139,11 @@ func tracesStdout(cmd *cobra.Command, opts Options) io.Writer {
 // validation posture as runRequest (commands.go).
 func tracesAdminRequest(cmd *cobra.Command, opts Options, method, path string, query url.Values) (*http.Request, *http.Client, error) {
 	loc := resolveLocale(opts)
-	base, token, org := lookup(opts, "TANPOPO_URL"), lookup(opts, "TANPOPO_ADMIN_TOKEN"), lookup(opts, "TANPOPO_ORG")
+	target, terr := resolveRemoteTarget(opts)
+	if terr != nil {
+		return nil, nil, terr
+	}
+	base, token, org := target.Base, target.Token, target.Org
 	if token == "" {
 		return nil, nil, cliError(testharness.ExitSecurity, i18n.T(loc, "cli.remote.err.token_required"), nil)
 	}
