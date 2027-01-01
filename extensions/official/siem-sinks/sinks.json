@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "senders": [
+    {
+      "id": "generic-bearer",
+      "name": "Generic bearer webhook (OCSF JSON batch)",
+      "payload": "ocsf_json_batch",
+      "auth": { "slot": "bearer_token", "header": "Authorization", "scheme": "Bearer" },
+      "core": "notification.NewBearerSinkSender"
+    },
+    {
+      "id": "datadog",
+      "name": "Datadog Logs intake",
+      "payload": "json_batch",
+      "auth": { "slot": "datadog_api_key", "header": "DD-API-KEY", "scheme": "" },
+      "core": "notification.NewDatadogSinkSender"
+    },
+    {
+      "id": "splunk-hec",
+      "name": "Splunk HTTP Event Collector",
+      "payload": "hec_envelope",
+      "auth": { "slot": "splunk_hec_token", "header": "Authorization", "scheme": "Splunk" },
+      "core": "notification.NewSplunkHECSender"
+    },
+    {
+      "id": "snowflake-focus",
+      "name": "Snowflake FOCUS 1.1 SQL REST",
+      "payload": "focus_sql_rest",
+      "auth": { "slot": "snowflake_token", "header": "Authorization", "scheme": "Bearer" },
+      "core": "notification.SinkSender.SendFocusRows"
+    }
+  ]
+}

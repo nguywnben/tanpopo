@@ -756,6 +756,18 @@ export const operationPolicy = {
     "csrf": true,
     "ifMatch": false
   },
+  "POST /admin/v1/auth/device/authorize": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "POST /admin/v1/auth/device/token": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "POST /admin/v1/auth/device/approve": {
+    "csrf": true,
+    "ifMatch": false
+  },
   "GET /admin/v1/webhooks/{subscriptionId}/deliveries": {
     "csrf": false,
     "ifMatch": false

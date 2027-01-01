@@ -1,0 +1,26 @@
+apiVersion: tanpopo.dev/extension/v1alpha1
+kind: ExtensionManifest
+
+metadata:
+  id: "@tanpopo/notify-presets"
+  name: "Tanpopo Notification Integration Presets"
+  version: "0.1.0"
+  license: "Apache-2.0"
+  originTrustTier: "official"
+  description: "FEAT-116 offline integration preset gallery as a declarative NOTIFICATION_SINK descriptor package. presets.json mirrors the host-native Go catalog (internal/notification.DefaultIntegrationTemplates); the host wizard seals per-preset credentials and dispatches sends — this package carries descriptors only and declares no secret slots or egress hosts of its own."
+
+compatibility:
+  contractVersion: "0.1"
+  coreVersionRange: ">=0.1.0 <0.3.0"
+
+runtime:
+  tier: "declarative"
+
+capabilities:
+  - type: "notification_sink"
+
+permissions:
+  networkEgress:
+    allowedHosts: []
+    allowPrivateIp: false
+    requireTls: true

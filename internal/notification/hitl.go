@@ -427,8 +427,14 @@ func ProcessCallback(ctx context.Context, deps CallbackDeps, req CallbackRequest
 		if deps.TeamsVerifier == nil {
 			return out, ErrCallbackNotConfigured
 		}
-		if err := checkTimestampWindow(req.Timestamp, now); err != nil {
-			return out, err
+		// Teams/Bot Framework callbacks authenticate with a bearer
+		// JWT whose exp the verifier enforces (PAND-179 D-C); they
+		// do not carry a webhook timestamp header. Enforce the
+		// 300s window only when a timestamp was actually sent.
+		if strings.TrimSpace(req.Timestamp) != "" {
+			if err := checkTimestampWindow(req.Timestamp, now); err != nil {
+				return out, err
+			}
 		}
 		if err := deps.TeamsVerifier.VerifyTeamsToken(ctx, req.Authorization, req.Body); err != nil {
 			return out, ErrCallbackBadSignature

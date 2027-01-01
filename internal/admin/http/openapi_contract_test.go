@@ -570,7 +570,11 @@ func TestOpenAPIRouteAndPayloadConformancePart2(t *testing.T) {
 	// session revoke (FEAT-124/PG-006; wiring sanction granted on
 	// PAND-130 ruling 01a2c3b5-6550-7df0-90af-7751002fdb7d, recorded
 	// in the TP-IMP-0092 unit shard).
-	const expectedRoutes = 285
+	// PAND-179 (TP-IMP-0091 follow-up) adds 3 device operations
+	// (285 -> 288): RFC 8628 authorize + token (frozen target ops)
+	// plus the sanctioned beyond-target approve op (Tech Lead
+	// ruling 01a2d112-8c80-7634-8eb1-ad81607d50a3).
+	const expectedRoutes = 288
 	if got := len(h.srv.Routes()); got != expectedRoutes {
 		t.Fatalf("expected %d registered Control Plane routes, got %d", expectedRoutes, got)
 	}

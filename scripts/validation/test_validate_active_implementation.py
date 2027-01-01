@@ -1190,6 +1190,27 @@ class TestActiveImplementation(unittest.TestCase):
         ])
         self._assert_code("CONTRACT-COMPAT")
 
+    # ---- PAND-179 sanctioned admin op (Tech Lead ruling
+    # 01a2d112-8c80-7634-8eb1-ad81607d50a3 on PAND-179)
+    def test_p_contract_sanctioned_admin_op_pand179_pass(self):
+        self._add_ops_to_head_yaml(self.root, "openapi/admin-v1.yaml", [
+            ("post", "/admin/v1/auth/device/approve"),
+        ])
+        codes, findings = self._codes()
+        self.assertNotIn("CONTRACT-COMPAT", codes, [f.line() for f in findings])
+
+    def test_n_contract_unsanctioned_op_pand179_still_fails(self):
+        self._add_ops_to_head_yaml(self.root, "openapi/admin-v1.yaml", [
+            ("post", "/admin/v1/auth/device/bogus"),
+        ])
+        self._assert_code("CONTRACT-COMPAT")
+
+    def test_n_contract_sanctioned_pand179_wrong_method_still_fails(self):
+        self._add_ops_to_head_yaml(self.root, "openapi/admin-v1.yaml", [
+            ("get", "/admin/v1/auth/device/approve"),
+        ])
+        self._assert_code("CONTRACT-COMPAT")
+
     # ---- TP-IMP-0081 sanctioned dataplane ops (Tech Lead ruling
     # 01a2b0ff-8ad1-72d5-992f-3ecfa2d5113f on PAND-119)
     def test_p_contract_sanctioned_dataplane_ops_0081_pass(self):

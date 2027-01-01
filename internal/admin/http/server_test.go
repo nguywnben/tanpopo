@@ -485,6 +485,13 @@ func TestAllAdminRoutesHaveExplicitPermission(t *testing.T) {
 		// Wiring sanction: PAND-129 ruling
 		// 01a2c432-365b-77b7-8a3c-f2ea7bffddba.
 		"POST /admin/v1/callbacks/notifications/{orgSlug}/{provider}": true,
+		// PAND-179 D-B: RFC 8628 device authorize/token are public
+		// by design (target security: []; hashed-code grants +
+		// per-IP rate limit on authorize, single-use consume on
+		// token). The approve op is authenticated and must NOT
+		// appear here. Ruling 01a2d112-8c80-7634-8eb1-ad81607d50a3.
+		"POST /admin/v1/auth/device/authorize": true,
+		"POST /admin/v1/auth/device/token":     true,
 	}
 
 	routes := h.srv.Routes()

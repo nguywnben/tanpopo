@@ -286,6 +286,13 @@ SANCTIONED_ADMIN_OPS = {
     # the TP-IMP-0106 HEAD == frozen-target equality limb, which
     # inherits the sanctioned set through the same pillar.
     ("POST", "/admin/v1/playground/sessions/{sessionId}/revoke"),
+    # PAND-179 device-flow approve (Tech Lead ruling
+    # 01a2d112-8c80-7634-8eb1-ad81607d50a3 on PAND-179): FEAT-118
+    # RFC 8628 completion requires a user-decision recording
+    # operation; the frozen target carries only authorize/token.
+    # Cookie-session + step-up + token:write fences identical to
+    # PAT mint. Exact registered pair only.
+    ("POST", "/admin/v1/auth/device/approve"),
 }
 # TP-IMP-0066 sanctioned dataplane operations (Tech Lead ruling, PAND-104):
 # the ratified TP-IMP-0066 spec normatively requires these three

@@ -200,6 +200,8 @@ func envelopeMeta(vm *installer.ValidatedManifest) tpkg.PackageMeta {
 		category = "GUARDRAIL_PROCESSOR"
 	case installer.ExtensionKindTelemetryExporter:
 		category = "TELEMETRY_EXPORTER"
+	case installer.ExtensionKindNotificationSink:
+		category = "NOTIFICATION_SINK"
 	}
 	execTier := "TIER_1_DECLARATIVE"
 	switch vm.ExecutionTier {
