@@ -15,6 +15,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/cookiejar"
+
+	"github.com/nguywnben/tanpopo/internal/testkit/netguard"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -53,9 +55,6 @@ func e2eFreePort(t *testing.T) string {
 }
 
 func TestTPIMP0093RealBinaryRemoteParity(t *testing.T) {
-	if testing.Short() {
-		t.Skip("real-binary E2E skipped in -short mode")
-	}
 	root := e2eRepoRoot(t)
 	bin := filepath.Join(t.TempDir(), "tanpopo")
 	build := exec.Command("go", "build", "-o", bin, "./cmd/tanpopo")
@@ -129,7 +128,8 @@ func runE2EBinarySuite(t *testing.T, bin, pgDSN string) {
 		_ = serve.Process.Kill()
 		_ = serve.Wait()
 	}()
-	client := &http.Client{Timeout: 10 * time.Second}
+	client := netguard.NewHTTPClient()
+	client.Timeout = 10 * time.Second
 	waitE2EHealth(t, client, base, &serveLog)
 
 	tokenPath := filepath.Join(dataDir, "bootstrap.token")
@@ -165,7 +165,9 @@ func runE2EBinarySuite(t *testing.T, bin, pgDSN string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sessionClient := &http.Client{Timeout: 10 * time.Second, Jar: jar}
+	sessionClient := netguard.NewHTTPClient()
+	sessionClient.Timeout = 10 * time.Second
+	sessionClient.Jar = jar
 	loginResp := e2ePostJSON(t, sessionClient, base+"/admin/v1/auth/login", map[string]any{
 		"email":    "owner@e2e.test",
 		"password": "e2e-owner-password-123",

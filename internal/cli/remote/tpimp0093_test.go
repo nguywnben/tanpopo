@@ -117,9 +117,6 @@ func TestPatLoginSaves0600ProfileAndRemoteCommandsUseIt(t *testing.T) {
 }
 
 func TestInsecure0644CredentialFileRefusedBeforeRequest(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("POSIX permission refusal covered on unix CI legs")
-	}
 	ct := newCredentialTestServer(t)
 	configDir := t.TempDir()
 	var out bytes.Buffer
@@ -129,6 +126,17 @@ func TestInsecure0644CredentialFileRefusedBeforeRequest(t *testing.T) {
 		t.Fatalf("pat login failed: %v", err)
 	}
 	configPath := filepath.Join(configDir, "config.yaml")
+	if runtime.GOOS == "windows" {
+		// POSIX mode bits are not meaningful on Windows; the profile
+		// path must still resolve (the 0600 refusal is POSIX-only).
+		var outW bytes.Buffer
+		optsW := credentialTestOptions(ct, configDir, "", &outW)
+		optsW.Profile = "work"
+		if err := runCredentialRoot(t, optsW, "config", "show"); err != nil {
+			t.Fatalf("windows profile resolution failed: %v", err)
+		}
+		return
+	}
 	if err := os.Chmod(configPath, 0o644); err != nil {
 		t.Fatal(err)
 	}
