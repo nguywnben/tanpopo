@@ -113,6 +113,12 @@ type serveRuntimeConfig struct {
 	HasDrainTimeout bool
 	PreStopWait     time.Duration
 	HasPreStopWait  bool
+	// TP-IMP-0093 R6: --storage-engine / --data-dir flag overrides
+	// (flag > env > default), defaults identical to env defaults.
+	StorageEngine    string
+	HasStorageEngine bool
+	DataDir          string
+	HasDataDir       bool
 }
 
 func newServeCommand(loc i18n.Locale) *cobra.Command {
@@ -130,6 +136,8 @@ func newServeCommand(loc i18n.Locale) *cobra.Command {
 	revocationFeedPollFlag := false
 	drainTimeoutFlag := ""
 	preStopWaitFlag := ""
+	storageEngineFlag := envOr("TANPOPO_STORAGE_ENGINE", "")
+	dataDirFlag := envOr("TANPOPO_DATA_DIR", "data")
 	cmd := &cobra.Command{
 		Use:   "serve",
 		Short: i18n.T(loc, "cli.serve.short"),
@@ -173,6 +181,10 @@ func newServeCommand(loc i18n.Locale) *cobra.Command {
 				HasDrainTimeout:        hasDrainOverride,
 				PreStopWait:            preStopWaitOverride,
 				HasPreStopWait:         hasPreStopOverride,
+				StorageEngine:          storageEngineFlag,
+				HasStorageEngine:       cmd.Flags().Changed("storage-engine"),
+				DataDir:                dataDirFlag,
+				HasDataDir:             cmd.Flags().Changed("data-dir"),
 			}
 			if err := serveWithConfig(cmd.Context(), role, listen, cfg); err != nil {
 				return &testharness.ExitError{Code: testharness.ExitInternal, Message: i18n.T(loc, "cli.serve.err.failed"), Cause: err}
@@ -192,6 +204,8 @@ func newServeCommand(loc i18n.Locale) *cobra.Command {
 	cmd.Flags().BoolVar(&offlineFlag, "offline", false, i18n.T(loc, "cli.serve.flag.offline"))
 	cmd.Flags().BoolVar(&multiOrgFlag, "multi-org", true, i18n.T(loc, "cli.serve.flag.multi_org"))
 	cmd.Flags().BoolVar(&revocationFeedPollFlag, "revocation-feed-poll", false, "Enable background marketplace index/revocation feed polling (default off: zero outbound feed sockets at boot)")
+	cmd.Flags().StringVar(&storageEngineFlag, "storage-engine", storageEngineFlag, "Storage engine: sqlite or postgres (overrides TANPOPO_STORAGE_ENGINE)")
+	cmd.Flags().StringVar(&dataDirFlag, "data-dir", dataDirFlag, "Runtime data directory (overrides TANPOPO_DATA_DIR)")
 	cmd.Flags().StringVar(&drainTimeoutFlag, "drain-timeout", "", "Graceful drain timeout on shutdown, e.g. 120s (overrides TANPOPO_DRAIN_TIMEOUT)")
 	cmd.Flags().StringVar(&preStopWaitFlag, "prestop-wait", "", "Readiness-fence grace window before drain on shutdown, e.g. 5s (overrides TANPOPO_PRESTOP_WAIT)")
 	return cmd
@@ -499,6 +513,9 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 		return nil, nil, nil, fmt.Errorf("invalid service role %q", role)
 	}
 	dataDir := envOr("TANPOPO_DATA_DIR", "data")
+	if runtimeCfg.HasDataDir {
+		dataDir = runtimeCfg.DataDir
+	}
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {
 		return nil, nil, nil, fmt.Errorf("create data directory: %w", err)
 	}
@@ -511,6 +528,9 @@ func buildRuntimeDetailed(ctx context.Context, role, listen string, beforeSQLite
 	}
 	pgDSN := strings.TrimSpace(os.Getenv("TANPOPO_PG_DSN"))
 	storageEngine := strings.ToLower(strings.TrimSpace(os.Getenv("TANPOPO_STORAGE_ENGINE")))
+	if runtimeCfg.HasStorageEngine {
+		storageEngine = strings.ToLower(strings.TrimSpace(runtimeCfg.StorageEngine))
+	}
 	switch storageEngine {
 	case "", "sqlite", "postgres":
 	default:

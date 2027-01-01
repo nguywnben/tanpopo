@@ -115,6 +115,12 @@ func runWithContext(ctx context.Context, args []string, stdout, stderr io.Writer
 		outputFmt   string
 		langFlag    string
 		showVersion bool
+		// TP-IMP-0093 R1 (DOC-12 §1.1): targeting globals, flag > env.
+		profileFlag  string
+		adminURLFlag string
+		orgFlag      string
+		projectFlag  string
+		envFlag      string
 	)
 
 	rootCmd := &cobra.Command{
@@ -137,6 +143,11 @@ func runWithContext(ctx context.Context, args []string, stdout, stderr io.Writer
 
 	rootCmd.PersistentFlags().StringVar(&outputFmt, "output", "table", i18n.T(loc, "cli.flag.output"))
 	rootCmd.PersistentFlags().StringVar(&langFlag, "lang", "auto", i18n.T(loc, "cli.flag.lang"))
+	rootCmd.PersistentFlags().StringVar(&profileFlag, "profile", "", "Credential profile name (overrides TANPOPO_PROFILE)")
+	rootCmd.PersistentFlags().StringVar(&adminURLFlag, "admin-url", "", "Admin API base URL (overrides TANPOPO_URL)")
+	rootCmd.PersistentFlags().StringVar(&orgFlag, "org", "", "Organization scope (overrides TANPOPO_ORG)")
+	rootCmd.PersistentFlags().StringVar(&projectFlag, "project", "", "Project scope (overrides TANPOPO_PROJECT)")
+	rootCmd.PersistentFlags().StringVar(&envFlag, "env", "", "Environment scope (overrides TANPOPO_ENV)")
 	rootCmd.Flags().BoolVarP(&showVersion, "version", "v", false, i18n.T(loc, "cli.flag.version"))
 
 	versionCmd := &cobra.Command{
@@ -169,7 +180,9 @@ func runWithContext(ctx context.Context, args []string, stdout, stderr io.Writer
 			Locale:       loc,
 		}),
 		support.NewCommand(support.Options{RootDir: envOr("TANPOPO_DATA_DIR", "data"), OutputFormat: &outputFmt, Stdout: stdout, Locale: loc}),
-		support.NewDoctorCommand(support.Options{RootDir: envOr("TANPOPO_DATA_DIR", "data"), OutputFormat: &outputFmt, Stdout: stdout, Locale: loc}),
+		// TP-IMP-0093 R1: `doctor` is the owned 48-code ops doctor
+		// (merged from opscli below); legacy support doctor retired
+		// from registration, code/tests untouched.
 	)
 	addMergedCommands(rootCmd, opscli.NewCommands(opscli.Options{
 		DBPath:       envOr("TANPOPO_DB_PATH", filepath.Join(envOr("TANPOPO_DATA_DIR", "data"), "tanpopo.db")),
@@ -178,12 +191,19 @@ func runWithContext(ctx context.Context, args []string, stdout, stderr io.Writer
 		OutputFormat: &outputFmt,
 		Stdout:       stdout,
 		Locale:       loc,
+		AdminURLFlag: &adminURLFlag,
 	}))
 	addMergedCommands(rootCmd, remote.NewCommands(remote.Options{
 		OutputFormat: &outputFmt,
 		Stdout:       stdout,
 		Stderr:       stderr,
 		Locale:       loc,
+		ConfigDir:    credentialConfigDir(),
+		ProfileFlag:  &profileFlag,
+		AdminURLFlag: &adminURLFlag,
+		OrgIDFlag:    &orgFlag,
+		ProjectFlag:  &projectFlag,
+		EnvFlag:      &envFlag,
 	}))
 
 	if err := rootCmd.Execute(); err != nil {
@@ -206,6 +226,21 @@ func writeVersion(stdout io.Writer, format string, loc i18n.Locale) error {
 		return &testharness.ExitError{Code: testharness.ExitValidation, Message: i18n.T(loc, "cli.err.output_format")}
 	}
 }
+
+// credentialConfigDir resolves the DOC-12 credential directory:
+// $XDG_CONFIG_HOME/tanpopo, else ~/.config/tanpopo, else "" (store falls
+// back to env/default resolution).
+func credentialConfigDir() string {
+	if xdg := strings.TrimSpace(os.Getenv("XDG_CONFIG_HOME")); xdg != "" {
+		return filepath.Join(xdg, "tanpopo")
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return ""
+	}
+	return filepath.Join(home, ".config", "tanpopo")
+}
+
 func addMergedCommands(root *cobra.Command, cmds []*cobra.Command) {
 	byName := make(map[string]*cobra.Command)
 	for _, existing := range root.Commands() {

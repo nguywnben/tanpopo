@@ -44,6 +44,13 @@ type Options struct {
 	ConfigDir string
 	// Profile selects the named credential profile (empty = env/current/default).
 	Profile string
+	// DOC-12 §1.1 global targeting flags (flag > env > profile > default),
+	// wired by cmd/tanpopo via pointers so parsing order cannot matter.
+	ProfileFlag  *string
+	AdminURLFlag *string
+	OrgIDFlag    *string
+	ProjectFlag  *string
+	EnvFlag      *string
 }
 
 func resolveLocale(opts Options) i18n.Locale {

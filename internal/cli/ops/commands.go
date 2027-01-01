@@ -47,6 +47,8 @@ type Options struct {
 	// DoctorRegisteredEnvs, when non-nil, enables DOC-CFG-01 ghost-env
 	// detection against the env registry (wired post-ruling; nil skips).
 	DoctorRegisteredEnvs map[string]bool
+	// AdminURLFlag is the DOC-12 §1.1 global --admin-url (flag > env).
+	AdminURLFlag *string
 }
 
 func resolveLocale(opts Options) i18n.Locale {

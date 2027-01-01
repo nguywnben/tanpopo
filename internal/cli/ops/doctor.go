@@ -263,6 +263,10 @@ func collectDoctorSnapshot(ctx context.Context, opts Options, fl doctorFlags, fo
 		}
 	}
 	registered := opts.DoctorRegisteredEnvs
+	adminURLValue := envVal("TANPOPO_URL")
+	if opts.AdminURLFlag != nil && strings.TrimSpace(*opts.AdminURLFlag) != "" {
+		adminURLValue = strings.TrimSpace(*opts.AdminURLFlag)
+	}
 	urls := make([]string, 0, 8)
 	for _, name := range []string{"TANPOPO_URL", "TANPOPO_OTLP_ENDPOINT", "TANPOPO_OTLP_TRACES_ENDPOINT",
 		"TANPOPO_OTLP_METRICS_ENDPOINT", "TANPOPO_OTLP_LOGS_ENDPOINT",
@@ -270,6 +274,9 @@ func collectDoctorSnapshot(ctx context.Context, opts Options, fl doctorFlags, fo
 		if value := envVal(name); value != "" {
 			urls = append(urls, value)
 		}
+	}
+	if adminURLValue != "" {
+		urls = append(urls, adminURLValue)
 	}
 	bootstrapPath := envVal("TANPOPO_BOOTSTRAP_TOKEN_FILE")
 	if bootstrapPath == "" {
@@ -319,7 +326,7 @@ func collectDoctorSnapshot(ctx context.Context, opts Options, fl doctorFlags, fo
 		FIPSCheckRequested:  fl.checkFIPS,
 		FIPS140Env:          envVal("GOFIPS140"),
 		URLs:                urls,
-		AdminURL:            envVal("TANPOPO_URL"),
+		AdminURL:            adminURLValue,
 		RegisteredEnvs:      registered,
 		PresentEnvs:         present,
 		OutputFormat:        format,

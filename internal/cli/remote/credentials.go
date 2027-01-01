@@ -47,6 +47,13 @@ type fileCredentialStore struct {
 	path string
 }
 
+func flagString(ptr *string) string {
+	if ptr == nil {
+		return ""
+	}
+	return strings.TrimSpace(*ptr)
+}
+
 func rawEnv(opts Options, name string) string {
 	lookup := opts.LookupEnv
 	if lookup == nil {
@@ -103,6 +110,9 @@ func (s *fileCredentialStore) loadRaw() (credentialFile, bool, error) {
 }
 
 func selectedProfileName(opts Options, file credentialFile) string {
+	if value := flagString(opts.ProfileFlag); value != "" {
+		return value
+	}
 	if strings.TrimSpace(opts.Profile) != "" {
 		return strings.TrimSpace(opts.Profile)
 	}
@@ -240,9 +250,21 @@ func resolveRemoteTarget(opts Options) (remoteTarget, error) {
 		Token: rawEnv(opts, "TANPOPO_ADMIN_TOKEN"),
 		Org:   rawEnv(opts, "TANPOPO_ORG"),
 	}
+	if value := flagString(opts.AdminURLFlag); value != "" {
+		target.Base = value
+	}
+	if value := flagString(opts.OrgIDFlag); value != "" {
+		target.Org = value
+	}
 	target.Project = rawEnv(opts, "TANPOPO_PROJECT")
+	if value := flagString(opts.ProjectFlag); value != "" {
+		target.Project = value
+	}
 	target.Env = rawEnv(opts, "TANPOPO_ENV")
-	explicit := strings.TrimSpace(opts.Profile) != "" || rawEnv(opts, "TANPOPO_PROFILE") != ""
+	if value := flagString(opts.EnvFlag); value != "" {
+		target.Env = value
+	}
+	explicit := flagString(opts.ProfileFlag) != "" || strings.TrimSpace(opts.Profile) != "" || rawEnv(opts, "TANPOPO_PROFILE") != ""
 	needFile := explicit || target.Token == "" || target.Base == ""
 	if needFile {
 		store := newFileCredentialStore(opts)

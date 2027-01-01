@@ -1124,3 +1124,28 @@ func TestDEF063_064_065_072_InternalMetricsListenerOTLPAndClusterNodes(t *testin
 		t.Fatalf("expected control-plane /metrics 200, got %d body=%s", cpRec.Code, cpRec.Body.String())
 	}
 }
+
+// TP-IMP-0093 R6 (A2 test sibling): --storage-engine/--data-dir register
+// with env-seeded defaults and report Changed() for flag>env precedence.
+func TestServeCommandStorageEngineDataDirFlags(t *testing.T) {
+	t.Setenv("TANPOPO_STORAGE_ENGINE", "postgres")
+	t.Setenv("TANPOPO_DATA_DIR", "/tmp/tanpopo-0093-serve-data")
+	cmd := newServeCommand(i18n.LocaleEn)
+	storage := cmd.Flags().Lookup("storage-engine")
+	if storage == nil || storage.DefValue != "postgres" {
+		t.Fatalf("storage-engine flag = %v, want default postgres from env", storage)
+	}
+	dataDir := cmd.Flags().Lookup("data-dir")
+	if dataDir == nil || dataDir.DefValue != "/tmp/tanpopo-0093-serve-data" {
+		t.Fatalf("data-dir flag = %v, want default from TANPOPO_DATA_DIR", dataDir)
+	}
+	if cmd.Flags().Changed("storage-engine") {
+		t.Fatal("storage-engine reported Changed before parsing")
+	}
+	if err := cmd.Flags().Set("storage-engine", "sqlite"); err != nil {
+		t.Fatal(err)
+	}
+	if !cmd.Flags().Changed("storage-engine") {
+		t.Fatal("storage-engine not Changed after Set; flag>env wiring broken")
+	}
+}
