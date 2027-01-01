@@ -22,6 +22,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
@@ -242,6 +243,13 @@ func serveWithConfig(ctx context.Context, role, listen string, cfg serveRuntimeC
 		return err
 	}
 	defer func() { serveErr = errors.Join(serveErr, closeRuntime()) }()
+	// PAND-182: runtime construction (migrations, seeds, one-time catalog
+	// builds) allocates a large transient peak that is mostly unreachable
+	// once the runtime is built. Return it to the OS here, before any
+	// listener serves traffic, so idle RSS reflects the live working set
+	// instead of the boot peak. One-time cost only; the heap re-acquires
+	// pages on demand under load.
+	debug.FreeOSMemory()
 	// TP-IMP-0056/FEAT-098: physical --admin-listen isolation. The admin
 	// listener binds BEFORE the workload listener serves anything; a
 	// bind failure exits non-zero with zero workload packets accepted
