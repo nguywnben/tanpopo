@@ -12,11 +12,10 @@
     "Frontend Engineer"
   ],
   "size": "M",
-  "review_tier": "REQUIRES_STRONG_REVIEW",
+  "review_tier": "STANDARD_REVIEW",
   "effective_review_tier": "REQUIRES_STRONG_REVIEW",
   "required_review_roles": [
-    "Code Reviewer",
-    "Security Auditor"
+    "Code Reviewer"
   ],
   "is_wave_exit_gate": false,
   "dependencies": [

@@ -221,6 +221,11 @@ export function SetupPage() {
     try {
       const base = endpoint.replace(/\/+$/, '');
       const response = await fetch(`${base}/v1/models`, {credentials: 'omit', signal: AbortSignal.timeout(5000)});
+      if (!response.ok) {
+        setProbeStatus('fail');
+        setProbeDetail(String(response.status));
+        return;
+      }
       setProbeStatus('ok');
       setProbeDetail(String(response.status));
     } catch (cause) {

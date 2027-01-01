@@ -30,10 +30,10 @@ func readPasswordNoEcho(opts Options) (string, error) {
 	newState := *oldState
 	newState.Lflag &^= unix.ECHO
 	newState.Lflag |= unix.ICANON | unix.ISIG
-	if err := unix.IoctlSetTermios(fd, unix.TCGETS, &newState); err != nil {
+	if err := unix.IoctlSetTermios(fd, unix.TCSETS, &newState); err != nil {
 		return "", err
 	}
-	defer func() { _ = unix.IoctlSetTermios(fd, unix.TCGETS, oldState) }()
+	defer func() { _ = unix.IoctlSetTermios(fd, unix.TCSETS, oldState) }()
 	var buf []byte
 	one := make([]byte, 1)
 	for {

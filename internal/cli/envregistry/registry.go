@@ -360,6 +360,30 @@ func CheckParity(root string) []string {
 	return findings
 }
 
+// documentsEnv reports whether content mentions env as a whole token,
+// so TANPOPO_FOO is not "documented" by a TANPOPO_FOO_BAR mention.
+func documentsEnv(content, env string) bool {
+	for offset := 0; offset < len(content); {
+		idx := strings.Index(content[offset:], env)
+		if idx < 0 {
+			return false
+		}
+		start := offset + idx
+		end := start + len(env)
+		beforeOK := start == 0 || !isEnvTokenByte(content[start-1])
+		afterOK := end == len(content) || !isEnvTokenByte(content[end])
+		if beforeOK && afterOK {
+			return true
+		}
+		offset = start + 1
+	}
+	return false
+}
+
+func isEnvTokenByte(b byte) bool {
+	return b == '_' || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9')
+}
+
 // CheckDocs verifies relDoc documents every registered and read env.
 func CheckDocs(root, relDoc string) []string {
 	raw, err := os.ReadFile(filepath.Join(root, relDoc))
@@ -369,7 +393,7 @@ func CheckDocs(root, relDoc string) []string {
 	content := string(raw)
 	findings := []string{}
 	for _, entry := range Entries {
-		if !strings.Contains(content, entry.Env) {
+		if !documentsEnv(content, entry.Env) {
 			findings = append(findings, fmt.Sprintf("undocumented env: %s", entry.Env))
 		}
 	}
@@ -378,7 +402,7 @@ func CheckDocs(root, relDoc string) []string {
 		return []string{err.Error()}
 	}
 	for env := range census.Reads {
-		if !Allowlisted(env) && !strings.Contains(content, env) {
+		if !Allowlisted(env) && !documentsEnv(content, env) {
 			findings = append(findings, fmt.Sprintf("undocumented env read: %s", env))
 		}
 	}

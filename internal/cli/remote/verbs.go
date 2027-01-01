@@ -98,7 +98,6 @@ func projectGroup(opts Options) *cobra.Command {
 
 func keyWriteSpecs() []verbSpec {
 	return []verbSpec{
-		{Use: "get <id>", ShortKey: "cli.remote.write.verb.get.short", Method: http.MethodGet, Path: "/admin/v1/virtual-keys/{keyId}"},
 		{Use: "create", ShortKey: "cli.remote.write.verb.create.short", Method: http.MethodPost, Path: "/admin/v1/virtual-keys", Body: bodyPayload},
 		{Use: "update <id>", ShortKey: "cli.remote.write.verb.update.short", Method: http.MethodPatch, Path: "/admin/v1/virtual-keys/{keyId}", Body: bodyPayload, IfMatch: true},
 		{Use: "rotate <id>", ShortKey: "cli.remote.write.verb.rotate.short", Method: http.MethodPost, Path: "/admin/v1/virtual-keys/{keyId}/rotate", Body: bodyPayload},
