@@ -25,6 +25,7 @@ import (
 
 	"github.com/nguywnben/tanpopo/internal/extension/testharness"
 	"github.com/nguywnben/tanpopo/internal/pkg/i18n"
+	"github.com/nguywnben/tanpopo/internal/provider/catalog"
 	"github.com/nguywnben/tanpopo/internal/security/egress"
 )
 
@@ -44,13 +45,26 @@ type initPreset struct {
 	Local    bool
 }
 
+// Commercial preset endpoints resolve from the curated provider catalog
+// (internal/provider/catalog/templates.go, the NEG-1-exempt registry);
+// Core files must not embed vendor hostnames directly. Local presets
+// keep loopback literals, which also satisfy the HTTPS-off-loopback rule.
 var initPresets = map[string]initPreset{
-	"openai":            {Adapter: "openai", Billing: "COMMERCIAL_API", Endpoint: "https://api.openai.com", Model: "gpt-4o-mini"},
-	"anthropic":         {Adapter: "anthropic", Billing: "COMMERCIAL_API", Endpoint: "https://api.anthropic.com", Model: "claude-3-5-sonnet-latest"},
-	"gemini":            {Adapter: "gemini", Billing: "COMMERCIAL_API", Endpoint: "https://generativelanguage.googleapis.com", Model: "gemini-2.0-flash"},
+	"openai":            {Adapter: "openai", Billing: "COMMERCIAL_API", Model: "gpt-4o-mini"},
+	"anthropic":         {Adapter: "anthropic", Billing: "COMMERCIAL_API", Model: "claude-3-5-sonnet-latest"},
+	"gemini":            {Adapter: "gemini", Billing: "COMMERCIAL_API", Model: "gemini-2.0-flash"},
 	"openai-compatible": {Adapter: "openai-compatible", Billing: "COMMERCIAL_API", Endpoint: "https://api.example.com", Model: "gpt-4o-mini"},
 	"vllm":              {Adapter: "openai-compatible", Billing: "SELF_HOSTED_INFRA", Endpoint: "http://127.0.0.1:8000", Model: "llama3.2", Local: true},
 	"ollama":            {Adapter: "ollama", Billing: "SELF_HOSTED_INFRA", Endpoint: "http://127.0.0.1:11434", Model: "llama3.2", Local: true},
+}
+
+func initPresetEndpoint(slug string, preset initPreset) string {
+	if !preset.Local {
+		if tmpl, ok := catalog.TemplateBySlug(slug); ok {
+			return tmpl.EndpointURL
+		}
+	}
+	return preset.Endpoint
 }
 
 type initFlags struct {
@@ -365,7 +379,7 @@ func runInit(cmd *cobra.Command, opts Options, fl initFlags) error {
 		}
 		preset = &p
 		if endpoint == "" {
-			endpoint = p.Endpoint
+			endpoint = initPresetEndpoint(strings.ToLower(slug), p)
 		}
 	}
 	model := strings.TrimSpace(fl.model)
