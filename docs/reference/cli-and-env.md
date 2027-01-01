@@ -29,6 +29,9 @@ Secret-bearing envs stay env/file/stdin only — never bare argv flags.
 | `TANPOPO_CAPSULE_RECIPIENT_PUBLIC_KEY_B64` | ClassInternal | — | — | yes | — | Secret-bearing env read by cmd/tanpopo: env/file/stdin only, never a bare argv flag (ruling Q1); flag deferred, DOC-12 §2 parity not claimed. |
 | `TANPOPO_CHATOPS_DISCORD_PUBLIC_KEY_HEX` | ClassInternal | — | — | yes | — | Secret-bearing env read by internal/admin/http: env/file/stdin only, never a bare argv flag (ruling Q1); flag deferred, DOC-12 §2 parity not claimed. |
 | `TANPOPO_CHATOPS_SLACK_SIGNING_SECRET` | ClassInternal | — | — | yes | — | Secret-bearing env read by internal/admin/http: env/file/stdin only, never a bare argv flag (ruling Q1); flag deferred, DOC-12 §2 parity not claimed. |
+| `TANPOPO_CHATOPS_TEAMS_APP_ID` | ClassInternal | — | — | no | — | Env-only read by internal/notification (TeamsVerifierFromEnv); CLI flag deferred per Tech Lead ruling Q1 (DOC-12 §2 table parity not claimed). |
+| `TANPOPO_CHATOPS_TEAMS_JWKS_URI` | ClassInternal | — | — | no | — | Env-only read by internal/notification (TeamsVerifierFromEnv); CLI flag deferred per Tech Lead ruling Q1 (DOC-12 §2 table parity not claimed). |
+| `TANPOPO_CHATOPS_TEAMS_TENANT_ID` | ClassInternal | — | — | no | — | Env-only read by internal/notification (TeamsVerifierFromEnv); CLI flag deferred per Tech Lead ruling Q1 (DOC-12 §2 table parity not claimed). |
 | `TANPOPO_CONFIG` | ClassCLI | `--config` | cli | no | — | Flag --config wired (cli); flag > env > default. |
 | `TANPOPO_CONFIG_DIR` | ClassInternal | — | — | no | — | Env-only read by internal/cli/remote; CLI flag deferred per Tech Lead ruling Q1 (DOC-12 §2 table parity not claimed). |
 | `TANPOPO_CONFIG_FILE` | ClassInternal | — | — | no | `TANPOPO_CONFIG` | Env-only read by cmd/tanpopo; CLI flag deferred per Tech Lead ruling Q1 (DOC-12 §2 table parity not claimed). |
@@ -97,6 +100,7 @@ Secret-bearing envs stay env/file/stdin only — never bare argv flags.
 | `TANPOPO_PRESTOP_WAIT` | ClassCLI | `--prestop-wait` | serve | no | — | Flag --prestop-wait wired (serve); flag > env > default. |
 | `TANPOPO_PROFILE` | ClassCLI | `--profile` | global | no | — | Flag --profile wired (global); flag > env > default. |
 | `TANPOPO_PROJECT` | ClassCLI | `--project` | global | no | — | Flag --project wired (global); flag > env > default. |
+| `TANPOPO_PUBLIC_URL` | ClassInternal | — | — | no | — | Env-only read by internal/admin/http (device verification base URL); CLI flag deferred per Tech Lead ruling Q1 (DOC-12 §2 table parity not claimed). |
 | `TANPOPO_RELEASE_ROOT_PUBKEYS` | ClassInternal | — | — | no | — | Env-only read by internal/extension/builtin; CLI flag deferred per Tech Lead ruling Q1 (DOC-12 §2 table parity not claimed). |
 | `TANPOPO_RELEASE_SIGNATURES_PATH` | ClassInternal | — | — | no | — | Env-only read by internal/extension/builtin; CLI flag deferred per Tech Lead ruling Q1 (DOC-12 §2 table parity not claimed). |
 | `TANPOPO_RETRY_BUDGET_MAX_PER_WINDOW` | ClassInternal | — | — | no | — | Env-only read by cmd/tanpopo; CLI flag deferred per Tech Lead ruling Q1 (DOC-12 §2 table parity not claimed). |
