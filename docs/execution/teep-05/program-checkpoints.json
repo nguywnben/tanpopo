@@ -1658,6 +1658,36 @@
       "verdict_sha256": "8525c1fc2ec406ce8f08584dd6ca7aee4fb3c9d2d1c1a8b26f203e9dafd370d0",
       "read_only_attestation": true,
       "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-PAND179-FIX-CR",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "verdict": "APPROVE",
+      "reviewed_sha": "14fcde345dd3b985a280aa87747243fa39af4bde",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-179",
+      "multica_comment_id": "01a2d163-dadb-70ce-91ec-8fcca9434d01",
+      "verdict_sha256": "e3162e4c5cdb39fab537cbe1d30adca5d574c77cbd9785aface42666e474ac08",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-PAND179-FIX-SA",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "verdict": "APPROVE",
+      "reviewed_sha": "14fcde345dd3b985a280aa87747243fa39af4bde",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-179",
+      "multica_comment_id": "01a2d15e-4a94-745a-be14-6fae6904aa0d",
+      "verdict_sha256": "dce5820203fbb79e599c856222563b29ba5c81013cc0682cf7539f6c0bcaa77d",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
     }
   ],
   "program_findings": [
@@ -2170,6 +2200,16 @@
       "code_reviewer_review_id": "REV-PAND179-AMEND-CR",
       "security_auditor_review_id": "REV-PAND179-AMEND-SA",
       "reason": "PAND-179 (TP-IMP-0091 follow-up) dual-approved validator amendment (TPIMP0063 protocol; TPIMP0084 qualified-head pattern: commit_sha is the final impl head, covered_commits are its slice ancestors): validator commit aab9054d06546f1b3d344ae2c4bd1e08913e6cf3 adds the single sanctioned pair POST /admin/v1/auth/device/approve to SANCTIONED_ADMIN_OPS plus positive/negative/wrong-method CONTRACT-COMPAT tests, per Tech Lead ruling 01a2d112-8c80-7634-8eb1-ad81607d50a3 on PAND-179. Dual approvals bound to aab9054d: Code Reviewer APPROVE (comment 01a2d13f-0070-78aa-932f-9682c16ed978, sha256 8ad860776efe60ad622fe56720d2fc548ce0581307168aeca24044c177fca9d4), Security Auditor PASSED (comment 01a2d136-52c6-797d-b104-6a6d5fe5392d, sha256 2dce779a81173924ae9b2e42008acf239a20e184e7a8226fce4246589e4e5ce5). QA PASS on impl 19dba0c737d3f2640f6c4a4d0fdb4dc18742ac52 (comment 01a2d131-033b-7eb5-86b2-702feb67a989, sha256 44ce5030120584038da4c5a15ce66c56ed223e3df33322346907908cddd64386). SA remediation 204d1e956e0f1257eb700bcc0b62e28e3f1e716d: SA PASSED (comment 01a2d13f-3f63-7757-88d5-ba716d5fbd0d, sha256 40b894752b767704060af62b14fb4edc836a22978dbb101f4f4708e9fcf54669), Code Reviewer APPROVE (comment 01a2d140-a308-7482-a852-d205efad7b91, sha256 39a14fd31f532f3bfab24b33ae2c9f8343ae43403bafa2b3c567758cdc1c290f). Floor-guard fix 4c231645b53e4724ca6208d2ff641a4bd379f352 (this record commit_sha): SA PASSED + Code Reviewer APPROVE (REV-PAND179-AMEND-SA/CR). Covered commits: 19dba0c7 (SA-7/D-B/D-C/D-E impl), aab9054d (validator sanction), 204d1e95 (SA remediation + builtin count 22). Frozen corpora untouched; GATE-REL-07 remains BLOCKED."
+    },
+    {
+      "amendment_id": "PAND179-AMENDMENT-RECORD-CORRECTION",
+      "commit_sha": "14fcde345dd3b985a280aa87747243fa39af4bde",
+      "covered_commits": [
+        "722727bc5950da769d41e4b5768cd811c6e387c1"
+      ],
+      "code_reviewer_review_id": "REV-PAND179-FIX-CR",
+      "security_auditor_review_id": "REV-PAND179-FIX-SA",
+      "reason": "PAND-179 amendment-record correction coverage: first recording commit 722727bc5950da769d41e4b5768cd811c6e387c1 shipped the PAND179-DEVICE-APPROVE-SANCTION record in a non-conforming shape (commit_sha = validator commit aab9054d, which cannot cover descendant remediation commits; REV entries missing precedent schema fields; strict validator 16 findings all on the record). Correction commit 14fcde345dd3b985a280aa87747243fa39af4bde rewrites that record to the TPIMP0084 qualified-head shape (commit_sha=4c231645, covered slice ancestors, precedent REV schema) and is itself accounted by this record (covered: the superseded recording commit 722727bc). Dual-approved bound to 14fcde34: Code Reviewer APPROVE (comment 01a2d163-dadb-70ce-91ec-8fcca9434d01, sha256 e3162e4c5cdb39fab537cbe1d30adca5d574c77cbd9785aface42666e474ac08), Security Auditor PASSED (comment 01a2d15e-4a94-745a-be14-6fae6904aa0d, sha256 dce5820203fbb79e599c856222563b29ba5c81013cc0682cf7539f6c0bcaa77d). No sanction scope change; frozen corpora untouched; GATE-REL-07 remains BLOCKED."
     }
   ]
 }
