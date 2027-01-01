@@ -51,6 +51,7 @@ type doctorDocCheck struct {
 	Domain string `json:"domain" yaml:"domain"`
 	Status string `json:"status" yaml:"status"`
 	Hint   string `json:"hint" yaml:"hint"`
+	Action string `json:"action,omitempty" yaml:"action,omitempty"`
 }
 
 type doctorDocument struct {
@@ -150,11 +151,16 @@ func runOpsDoctor(cmd *cobra.Command, opts Options, fl doctorFlags) error {
 func renderDoctorDocument(report doctorpkg.ExtendedReport, loc i18n.Locale) doctorDocument {
 	checks := make([]doctorDocCheck, 0, len(report.Checks))
 	for _, check := range report.Checks {
+		hint := i18n.T(loc, check.HintKey)
+		if check.Action != "" {
+			hint += " — " + check.Action
+		}
 		checks = append(checks, doctorDocCheck{
 			Code:   check.Code,
 			Domain: string(check.Domain),
 			Status: strings.ToLower(string(check.Status)),
-			Hint:   i18n.T(loc, check.HintKey),
+			Hint:   hint,
+			Action: check.Action,
 		})
 	}
 	ghosts := report.GhostEnv

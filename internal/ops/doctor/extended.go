@@ -111,12 +111,14 @@ type Snapshot struct {
 }
 
 // ExtendedCheck is one diagnostic code outcome. HintKey localizes the
-// remediation guidance at render time (internal/pkg/i18n).
+// per-domain remediation guidance at render time (internal/pkg/i18n);
+// Action carries the language-neutral operator remedy for this code.
 type ExtendedCheck struct {
 	Code    string `json:"code"`
 	Domain  Domain `json:"domain"`
 	Status  Status `json:"status"`
 	HintKey string `json:"hint_key"`
+	Action  string `json:"action,omitempty"`
 }
 
 // ExtendedSummary counts extended check outcomes.
@@ -162,12 +164,74 @@ func (r ExtendedReport) Summary() ExtendedSummary {
 	return summary
 }
 
-func hintKey(code string) string {
-	return "doctor.hint." + strings.ToLower(code)
+func extCheck(code string, domain Domain, status Status) ExtendedCheck {
+	return ExtendedCheck{
+		Code:    code,
+		Domain:  domain,
+		Status:  status,
+		HintKey: "cli.doctor.hint.domain." + strings.ToLower(string(domain)),
+		Action:  doctorAction(code),
+	}
 }
 
-func extCheck(code string, domain Domain, status Status) ExtendedCheck {
-	return ExtendedCheck{Code: code, Domain: domain, Status: status, HintKey: hintKey(code)}
+// doctorAction maps each code to its terse operator remedy (commands and
+// env assignments are language-neutral and need no translation).
+func doctorAction(code string) string {
+	if action, ok := doctorActions[code]; ok {
+		return action
+	}
+	return ""
+}
+
+var doctorActions = map[string]string{
+	"DOC-CLK-01": "export TANPOPO_EXPECTED_TIME=<RFC3339 now>",
+	"DOC-CLK-02": "fix TANPOPO_EXPECTED_TIME format (RFC3339)",
+	"DOC-CLK-03": "sync system clock (NTP) and re-check",
+	"DOC-CLK-04": "export TZ=<IANA zone>",
+	"DOC-NET-01": "set TANPOPO_LISTEN_ADDR=host:port",
+	"DOC-NET-02": "use port >= 1024 or run privileged",
+	"DOC-NET-03": "export TANPOPO_ADMIN_LISTEN_ADDR=127.0.0.1:<port>",
+	"DOC-NET-04": "choose a distinct admin-listen port",
+	"DOC-NET-05": "bind admin-listen to loopback/private (or restrict by policy)",
+	"DOC-NET-06": "set TANPOPO_METRICS_LISTEN=off or host:port",
+	"DOC-NET-07": "choose a distinct metrics port",
+	"DOC-NET-08": "start the service / check --admin-url",
+	"DOC-NET-09": "check dependency readiness (DB, vault)",
+	"DOC-DB-01":  "set TANPOPO_STORAGE_ENGINE=sqlite|postgres",
+	"DOC-DB-02":  "set TANPOPO_DB_PATH or --data-dir",
+	"DOC-DB-03":  "set TANPOPO_PG_DSN_FILE (0600) or TANPOPO_PG_DSN",
+	"DOC-DB-04":  "chmod 0600 <pg-dsn-file>",
+	"DOC-DB-05":  "set sslmode=require (or verify-full) in TANPOPO_PG_DSN",
+	"DOC-DB-06":  "create data dir (serve creates it on boot)",
+	"DOC-DB-07":  "create the DB parent directory",
+	"DOC-KMS-01": "set TANPOPO_MASTER_KEY_ID (default kek_v1)",
+	"DOC-KMS-02": "set TANPOPO_MASTER_KEY_FILE (0600) or TANPOPO_MASTER_KEY",
+	"DOC-KMS-03": "chmod 0600 <master-key-file>",
+	"DOC-KMS-04": "use a kms://, vault://, or cloud KMS URI",
+	"DOC-KMS-05": "rebuild with GOFIPS140=v1.0.0",
+	"DOC-WIT-01": "set TANPOPO_TOMBSTONE_WITNESS_URI",
+	"DOC-WIT-02": "use a file:// or s3:// witness URI",
+	"DOC-WIT-03": "set TANPOPO_WITNESS_ANCHOR_URI",
+	"DOC-WIT-04": "choose a distinct anchor URI",
+	"DOC-WIT-05": "set TANPOPO_WITNESS_GENESIS_PUBKEYS",
+	"DOC-VK-01":  "set TANPOPO_VALKEY_ADDRS (or single-node sqlite mode)",
+	"DOC-VK-02":  "set TANPOPO_VALKEY_REQUIRE_TLS=true",
+	"DOC-VK-03":  "chmod 0600 <valkey-password-file>",
+	"DOC-VK-04":  "unset TANPOPO_DISABLE_VALKEY_PUBSUB (polling only)",
+	"DOC-EXT-01": "generate the plugin lockfile",
+	"DOC-EXT-02": "regenerate the plugin lockfile",
+	"DOC-EXT-03": "set TANPOPO_PLUGINS_DIR",
+	"DOC-EXT-04": "set TANPOPO_MAX_RELAXED_PLUGIN_TRUST=OFFICIAL|TRUSTED|VERIFIED|UNVERIFIED",
+	"DOC-EXT-05": "set TANPOPO_SIDECAR_SOCKET_DIR",
+	"DOC-EXT-06": "unset TANPOPO_MARKETPLACE_INDEX_URL or TANPOPO_OFFLINE=false",
+	"DOC-CFG-01": "remove or register ghost env vars (see ghost_env)",
+	"DOC-CFG-02": "remove the duplicated /v1/v1 segment from the URL",
+	"DOC-CFG-03": "use an https:// admin URL off-loopback",
+	"DOC-CFG-04": "chmod 0600 ~/.config/tanpopo/config.yaml",
+	"DOC-CFG-05": "chmod 0600 <bootstrap-token-file>",
+	"DOC-CFG-06": "use --output table|json|yaml",
+	"DOC-CFG-07": "use a supported --lang value",
+	"DOC-CFG-08": "run tanpopo login --profile <name>",
 }
 
 func permStatus(fact *FileFact) Status {
