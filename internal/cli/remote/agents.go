@@ -283,7 +283,14 @@ func pollDeviceToken(ctx context.Context, client *http.Client, base, deviceCode 
 			"device_code": deviceCode,
 			"grant_type":  "urn:ietf:params:oauth:grant-type:device_code",
 		}, true)
-		if token, _ := resp["access_token"].(string); token != "" {
+		// Server returns the target AdminApiTokenResource shape
+		// (plaintext_token_once, PAND-179 D-B); access_token stays
+		// as client-side tolerance for older/self-hosted mocks.
+		token, _ := resp["plaintext_token_once"].(string)
+		if token == "" {
+			token, _ = resp["access_token"].(string)
+		}
+		if token != "" {
 			return token, nil
 		}
 		if code, _ := resp["error"].(string); code == "access_denied" || code == "expired_token" {

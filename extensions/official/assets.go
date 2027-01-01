@@ -8,7 +8,7 @@ import (
 	"io/fs"
 )
 
-//go:embed */manifest.yaml */README.md */dist/*.wasm release-signatures.json
+//go:embed */manifest.yaml */README.md */dist/*.wasm */presets.json */sinks.json release-signatures.json
 var officialFS embed.FS
 
 var catalogSlugs = []string{
@@ -32,6 +32,9 @@ var catalogSlugs = []string{
 	"fireworks",
 	"openrouter",
 	"databricks",
+	// PAND-179 D-E: FEAT-116/117 descriptor packages.
+	"notify-presets",
+	"siem-sinks",
 }
 
 // FS returns the embedded read-only filesystem containing the built-in official

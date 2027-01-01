@@ -1626,6 +1626,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/extension-sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Register a governed private extension source (TP-IMP-0089/FEAT-110)
+         * @description Validates the immutable pinning contract for a private git/OCI/mirror/offline-bundle source. Mutable git refs fail closed with 422 mutable_git_ref_prohibited; fetch-time SSRF and host-allowlist enforcement lives in the registry resolvers.
+         */
+        post: operations["registerExtensionSource"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/extensions/bundles/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import an air-gap .tpbundle courier (TP-IMP-0089/FEAT-111)
+         * @description Streams a signed .tpbundle; signature, tar-bound, and monotonic-serial verification complete before any DB write. Rollback replays fail with 409 bundle_rollback_detected and traversal entries with 422 archive_path_traversal. Set dry_run=true to preview without applying.
+         */
+        post: operations["importExtensionBundle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/marketplace/review-requests": {
         parameters: {
             query?: never;
@@ -2476,6 +2516,60 @@ export interface paths {
         put?: never;
         /** Mint self-service IDE/agent Virtual Key (Claude Code, Cursor, Codex; FEAT-118, TP-IMP-0091) */
         post: operations["issueSelfServiceIdeVirtualKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/auth/device/authorize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start RFC 8628 CLI OAuth 2.1 device authorization flow (tanpopo login; FEAT-118, PAND-179 D-B) */
+        post: operations["startCliDeviceAuthorization"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/auth/device/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Poll RFC 8628 CLI OAuth 2.1 device token endpoint (FEAT-118, PAND-179 D-B) */
+        post: operations["pollCliDeviceToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/auth/device/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve or deny a pending CLI device authorization (FEAT-118, PAND-179 D-B; sanctioned beyond-target op per Tech Lead ruling 01a2d112-8c80-7634-8eb1-ad81607d50a3)
+         * @description Authenticated admin cookie session only (bearer PAT approval fails the cookie-plane fence), CSRF + fresh MFA step-up + token:write RBAC, identical fences to PAT mint. Rate limited per principal and per IP.
+         */
+        post: operations["approveCliDeviceAuthorization"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3873,6 +3967,16 @@ export interface components {
             retryable: boolean;
             /** @description Returned on 409 optimistic_lock_conflict so Console renders side-by-side diff (UX-AC-11). */
             current_resource?: Record<string, never>;
+        };
+        ExtensionSourceResource: {
+            id: string;
+            org_id: string;
+            /** @enum {string} */
+            source_kind: "OCI_REGISTRY" | "GIT_COMMIT_PINNED" | "ENTERPRISE_MIRROR" | "OFFLINE_BUNDLE";
+            uri: string;
+            pinned_digest_or_commit: string;
+            secret_slot_id?: string | null;
+            enabled: boolean;
         };
         CanonicalErrorEnvelope: {
             error: components["schemas"]["CanonicalError"];
@@ -5690,6 +5794,57 @@ export interface components {
              * @description Key expiry; TTL must be <= 30 days and within ide_key_policy max_ttl_days (AC-118-03).
              */
             expires_at?: string;
+        };
+        /** @description RFC 8628 device authorization start (PAND-179 D-B). agent_profile/client are advisory labels recorded on the grant and the minted token name. */
+        DeviceAuthorizeRequest: {
+            agent_profile?: string;
+            client?: string;
+        } & {
+            [key: string]: unknown;
+        };
+        CliDeviceAuthorizeResponse: {
+            device_code: string;
+            user_code: string;
+            /** Format: uri */
+            verification_uri: string;
+            /** Format: uri */
+            verification_uri_complete?: string;
+            expires_in: number;
+            interval: number;
+        };
+        DeviceTokenRequest: {
+            device_code: string;
+            /** @enum {string} */
+            grant_type?: "urn:ietf:params:oauth:grant-type:device_code";
+        };
+        /** @description RFC 8628 OAuth error body for the device token poll (PAND-179 D-B); deliberately not the canonical envelope. */
+        DeviceTokenError: {
+            /** @enum {string} */
+            error: "authorization_pending" | "slow_down" | "access_denied" | "expired_token" | "invalid_request" | "unsupported_grant_type" | "server_error" | "temporarily_unavailable";
+            error_description?: string;
+        };
+        AdminApiTokenResource: {
+            id: string;
+            /** @enum {string} */
+            token_kind: "PAT" | "SAK";
+            prefix: string;
+            /** @description Returned exclusively once at exchange. */
+            plaintext_token_once?: string;
+            /** @enum {string} */
+            status: "ISSUED_ACTIVE" | "ROTATING_GRACE" | "SUSPENDED" | "EXPIRED" | "REVOKED";
+            /** Format: date-time */
+            expires_at: string;
+        };
+        DeviceApproveRequest: {
+            user_code: string;
+            /** @enum {string} */
+            decision: "approve" | "deny";
+        };
+        DeviceApproveResponse: {
+            /** @enum {string} */
+            decision: "approve" | "deny";
+            /** @enum {string} */
+            status: "approved" | "denied";
         };
         ApprovalRequestResource: {
             id: string;
@@ -11190,6 +11345,118 @@ export interface operations {
             };
         };
     };
+    registerExtensionSource: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    source_kind: "OCI_REGISTRY" | "GIT_COMMIT_PINNED" | "ENTERPRISE_MIRROR" | "OFFLINE_BUNDLE";
+                    uri: string;
+                    expected_sha256?: string;
+                    secret_slot_id?: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Registered source descriptor */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExtensionSourceResource"];
+                };
+            };
+            /** @description Invalid source descriptor */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description Mutable ref or unpinned digest prohibited */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    importExtensionBundle: {
+        parameters: {
+            query?: {
+                dry_run?: boolean;
+            };
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description Bundle verified (dry-run preview or imported) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        status: "IMPORTED" | "DRY_RUN";
+                        bundle_sha256: string;
+                        key_id: string;
+                        dry_run?: boolean;
+                        imported_count: number;
+                        extension_slugs?: string[];
+                        applied_index?: boolean;
+                        applied_revocations?: boolean;
+                        /** Format: int64 */
+                        index_serial?: number;
+                        /** Format: int64 */
+                        revocation_serial?: number;
+                    };
+                };
+            };
+            /** @description Bundle serials at or below stored high-water mark */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description Archive path traversal or bundle verification failure */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
     requestMarketplaceReview: {
         parameters: {
             query?: never;
@@ -13854,7 +14121,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Minted IDE virtual key (secret_key returned strictly once) */
+            /** @description Minted IDE virtual key (secret_key returned strictly once; Idempotency-Key replays return 201 without secret_key — a caller who lost the original response cannot recover the secret and must mint a new key, PAND-179 SA-7) */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -13908,8 +14175,164 @@ export interface operations {
                     "application/json": components["schemas"]["CanonicalErrorEnvelope"];
                 };
             };
-            /** @description Domain invariant violation (TTL > 30d, allowed_planes, monetary bound) */
+            /** @description Domain invariant violation (TTL > 30d, allowed_planes, monetary bound, Idempotency-Key payload_mismatch) */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    startCliDeviceAuthorization: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceAuthorizeRequest"];
+            };
+        };
+        responses: {
+            /** @description Device authorization started (rate-limited per IP) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CliDeviceAuthorizeResponse"];
+                };
+            };
+            /** @description Invalid request or schema validation error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description Rate limited per IP */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description Device authorization capacity reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    pollCliDeviceToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceTokenRequest"];
+            };
+        };
+        responses: {
+            /** @description Scoped Personal Admin Token issued on user approval (single-use exchange) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminApiTokenResource"];
+                };
+            };
+            /** @description RFC 8628 OAuth error (authorization_pending, slow_down, access_denied, expired_token, invalid_request, unsupported_grant_type); body is DeviceTokenError, not the canonical envelope, matching the shipped CLI poll contract */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceTokenError"];
+                };
+            };
+        };
+    };
+    approveCliDeviceAuthorization: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceApproveRequest"];
+            };
+        };
+        responses: {
+            /** @description Decision recorded for the pending device grant */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceApproveResponse"];
+                };
+            };
+            /** @description Invalid request, unknown/expired user code (non-disclosing), or invalid decision */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description Missing/invalid admin session, or bearer PAT presented where cookie session is required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description RBAC denied or fresh MFA step-up required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description Device grant already decided */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description Rate limited per principal or per IP */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

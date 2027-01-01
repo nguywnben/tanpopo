@@ -52,6 +52,7 @@ import (
 	"github.com/nguywnben/tanpopo/internal/iam/vkey"
 	"github.com/nguywnben/tanpopo/internal/iam/wif"
 	"github.com/nguywnben/tanpopo/internal/ingress/a2a"
+	"github.com/nguywnben/tanpopo/internal/notification"
 	"github.com/nguywnben/tanpopo/internal/pkg/i18n"
 	"github.com/nguywnben/tanpopo/internal/pkg/idgen"
 	policyengine "github.com/nguywnben/tanpopo/internal/policy/engine"
@@ -375,6 +376,21 @@ type Server struct {
 	version                   string
 	quarantineMu              sync.Mutex
 	orgErasureMu              sync.Mutex
+	// PAND-179 SA-7: in-flight ide-key mints keyed by
+	// (org, principal, project, Idempotency-Key) so concurrent
+	// retries singleflight onto one mint; durable replay records
+	// live in idempotency_records after the mint commits.
+	ideIdemMu      sync.Mutex
+	ideIdemFlights map[string]*ideIdemFlight
+	// PAND-179 D-C: lazily built Teams JWKS verifier (deployment
+	// env is fixed at process start; nil means unwired fail-closed).
+	teamsVerifierOnce sync.Once
+	teamsVerifier     notification.TeamsTokenVerifier
+	// PAND-179 D-B: bounded in-memory RFC 8628 device grants
+	// (hashed codes only; see pand179_device_handlers.go).
+	deviceMu         sync.Mutex
+	deviceGrants     map[string]*deviceGrant
+	deviceByUserCode map[string]string
 
 	routes  []routeEntry
 	handler http.Handler
@@ -882,6 +898,13 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		// 01a2c432-365b-77b7-8a3c-f2ea7bffddba).
 		{Method: http.MethodPost, Path: "/admin/v1/callbacks/notifications/{orgSlug}/{provider}", Public: true, Handler: s.handleInteractiveChatOpsCallback},
 		{Method: http.MethodPost, Path: "/admin/v1/users/me/ide-keys", Action: rbac.ActionSessionSelf, Handler: s.handleIssueSelfServiceIdeVirtualKey},
+		// PAND-179 D-B: RFC 8628 device-code server endpoints
+		// (authorize/token public per target security: [];
+		// approve is the one sanctioned beyond-target op, Tech
+		// Lead ruling 01a2d112-8c80-7634-8eb1-ad81607d50a3).
+		{Method: http.MethodPost, Path: "/admin/v1/auth/device/authorize", Public: true, Handler: s.handleStartCliDeviceAuthorization},
+		{Method: http.MethodPost, Path: "/admin/v1/auth/device/token", Public: true, Handler: s.handlePollCliDeviceToken},
+		{Method: http.MethodPost, Path: "/admin/v1/auth/device/approve", Action: rbac.ActionTokenWrite, Handler: s.handleApproveCliDevice},
 		{Method: http.MethodGet, Path: "/admin/v1/webhooks/{subscriptionId}/deliveries", Action: rbac.ActionWebhookRead, Handler: s.handleListWebhookDeliveries},
 		{Method: http.MethodPost, Path: "/admin/v1/webhooks/{subscriptionId}/deliveries/{deliveryId}/replay", Action: rbac.ActionWebhookWrite, Handler: s.handleReplayWebhookDelivery},
 		{Method: http.MethodPost, Path: "/admin/v1/webhooks/{subscriptionId}/test-ping", Action: rbac.ActionWebhookWrite, Handler: s.handleTestWebhookPing},

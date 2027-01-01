@@ -500,6 +500,14 @@ export const operationPolicy = {
     "csrf": true,
     "ifMatch": false
   },
+  "POST /admin/v1/extension-sources": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "POST /admin/v1/extensions/bundles/import": {
+    "csrf": true,
+    "ifMatch": false
+  },
   "POST /admin/v1/marketplace/review-requests": {
     "csrf": true,
     "ifMatch": false
@@ -745,6 +753,18 @@ export const operationPolicy = {
     "ifMatch": false
   },
   "POST /admin/v1/users/me/ide-keys": {
+    "csrf": true,
+    "ifMatch": false
+  },
+  "POST /admin/v1/auth/device/authorize": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "POST /admin/v1/auth/device/token": {
+    "csrf": false,
+    "ifMatch": false
+  },
+  "POST /admin/v1/auth/device/approve": {
     "csrf": true,
     "ifMatch": false
   },

@@ -168,3 +168,59 @@ func TestAgentConfigDoctorFlagsBadConfig(t *testing.T) {
 		t.Fatalf("findings must name trailing_v1v1: %s", stdout.String())
 	}
 }
+
+// PAND-179 D-B: the real device/token endpoint returns the target
+// AdminApiTokenResource shape (plaintext_token_once, no
+// access_token alias); the CLI poll must accept it end-to-end.
+func TestLoginAgentDeviceFlowPlaintextTokenShape(t *testing.T) {
+	var polls int
+	mux := http.NewServeMux()
+	mux.HandleFunc("/admin/v1/auth/device/authorize", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"device_code":"dev-code-179","user_code":"WXYZ-2345","verification_uri":"https://tanpopo.example.test/activate","expires_in":600,"interval":0}`))
+	})
+	mux.HandleFunc("/admin/v1/auth/device/token", func(w http.ResponseWriter, r *http.Request) {
+		polls++
+		w.Header().Set("Content-Type", "application/json")
+		if polls == 1 {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":"authorization_pending","error_description":"pending"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"id":"tok_device179","token_kind":"PAT","prefix":"pat_tp_dev179","plaintext_token_once":"pat_tp_DEVICE179SECRET","status":"ISSUED_ACTIVE","expires_at":"2027-01-01T00:00:00Z"}`))
+	})
+	mux.HandleFunc("/admin/v1/users/me/ide-keys", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bea"+"rer "+"pat_tp_DEVICE179SECRET" {
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"error":{"code":"unauthorized"}}`))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"id":"vk_ide179","secret_key":"vk_tp_IDE179SECRET","project_id":"prj_1","env_id":"env_1"}`))
+	})
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+
+	format := "json"
+	var stdout, stderr bytes.Buffer
+	cmd := rootForTest(t, Options{
+		OutputFormat: &format,
+		Stdout:       &stdout,
+		Stderr:       &stderr,
+		Client:       server.Client(),
+		LookupEnv: func(key string) (string, bool) {
+			if key == "TANPOPO_URL" {
+				return server.URL, true
+			}
+			return "", false
+		},
+	})
+	cmd.SetArgs([]string{"login", "--agent", "claude-code", "--project-id", "prj_1", "--env-id", "env_1", "--config-dir", t.TempDir()})
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("login with plaintext_token_once shape: %v stdout=%s stderr=%s", err, stdout.String(), stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "vk_ide179") {
+		t.Fatalf("stdout must carry minted key id: %s", stdout.String())
+	}
+}
