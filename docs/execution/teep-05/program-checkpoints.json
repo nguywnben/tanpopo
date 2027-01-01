@@ -1688,6 +1688,36 @@
       "verdict_sha256": "dce5820203fbb79e599c856222563b29ba5c81013cc0682cf7539f6c0bcaa77d",
       "read_only_attestation": true,
       "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-PAND181-ENVREG-CR",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "verdict": "APPROVE",
+      "reviewed_sha": "a94a7cc4c120e12c814d7c974acc7a5c1bfb5a2e",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-181",
+      "multica_comment_id": "01a2d2c0-22e3-7c72-afcf-abc7320739ad",
+      "verdict_sha256": "1bd140699748fbc2340fa0918c089b1162ec743212a4a7889640b25494cfeec6",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-PAND181-ENVREG-SA",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "verdict": "APPROVE",
+      "reviewed_sha": "a94a7cc4c120e12c814d7c974acc7a5c1bfb5a2e",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-181",
+      "multica_comment_id": "01a2d2bf-27a8-70a3-be19-3699b60a5868",
+      "verdict_sha256": "76a0ffbacb2af5389ad1fc272c3fdcefa079322a70a52723bf243cd8589b1da2",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
     }
   ],
   "program_findings": [
@@ -2210,6 +2240,13 @@
       "code_reviewer_review_id": "REV-PAND179-FIX-CR",
       "security_auditor_review_id": "REV-PAND179-FIX-SA",
       "reason": "PAND-179 amendment-record correction coverage: first recording commit 722727bc5950da769d41e4b5768cd811c6e387c1 shipped the PAND179-DEVICE-APPROVE-SANCTION record in a non-conforming shape (commit_sha = validator commit aab9054d, which cannot cover descendant remediation commits; REV entries missing precedent schema fields; strict validator 16 findings all on the record). Correction commit 14fcde345dd3b985a280aa87747243fa39af4bde rewrites that record to the TPIMP0084 qualified-head shape (commit_sha=4c231645, covered slice ancestors, precedent REV schema) and is itself accounted by this record (covered: the superseded recording commit 722727bc). Dual-approved bound to 14fcde34: Code Reviewer APPROVE (comment 01a2d163-dadb-70ce-91ec-8fcca9434d01, sha256 e3162e4c5cdb39fab537cbe1d30adca5d574c77cbd9785aface42666e474ac08), Security Auditor PASSED (comment 01a2d15e-4a94-745a-be14-6fae6904aa0d, sha256 dce5820203fbb79e599c856222563b29ba5c81013cc0682cf7539f6c0bcaa77d). No sanction scope change; frozen corpora untouched; GATE-REL-07 remains BLOCKED."
+    },
+    {
+      "amendment_id": "PAND181-ENVREGISTRY-PARITY",
+      "commit_sha": "a94a7cc4c120e12c814d7c974acc7a5c1bfb5a2e",
+      "code_reviewer_review_id": "REV-PAND181-ENVREG-CR",
+      "security_auditor_review_id": "REV-PAND181-ENVREG-SA",
+      "reason": "PAND-181 env-registry parity fix (PR #118, base c93de6a2): a94a7cc4 registers TANPOPO_CHATOPS_TEAMS_APP_ID/JWKS_URI/TENANT_ID (internal/notification TeamsVerifierFromEnv) and TANPOPO_PUBLIC_URL (internal/admin/http device verification base) as ClassInternal non-secret entries in internal/cli/envregistry with matching docs/reference/cli-and-env.md rows, restoring check.go --all cli-env-parity from 8 violations (4 unregistered + 4 undocumented reads introduced by the PAND-179 merge c93de6a2) to green. Registration-only (+8 lines, 2 files); zero reader behavior change; no validator path (scripts/validation/) touched, so no VALIDATOR-LOCK coverage is needed — this record accounts the commit for strict-validator UNATTRIBUTED-COMMIT purposes (sole post-commit finding pre-record). Non-secret classification: Bot Framework app id and tenant id are identifiers, JWKS URI is a public discovery endpoint, PUBLIC_URL is a public base URL; sibling secret ChatOps vars unchanged. Code Reviewer nit (literal section-sign vs escape in the four new Reason literals) dispositioned non-blocking; head frozen per verdict binding. Dual-approved bound to a94a7cc4: Code Reviewer APPROVE (comment 01a2d2c0-22e3-7c72-afcf-abc7320739ad, sha256 1bd140699748fbc2340fa0918c089b1162ec743212a4a7889640b25494cfeec6), Security Auditor APPROVE (comment 01a2d2bf-27a8-70a3-be19-3699b60a5868, sha256 76a0ffbacb2af5389ad1fc272c3fdcefa079322a70a52723bf243cd8589b1da2), with QA PASS (comment 01a2d2c0-5e55-7541-8035-48fd97ff2af9). Terminal 6/6 on the final recorded head is the merge gate; successor check.go --all (cli-env-parity) green + strict validator 0 on develop after merge is the acceptance proof unblocking PAND-180 sync. Duplicate PR #119 (679a5046) closed unmerged; no verdict bound to it is recorded."
     }
   ]
 }
