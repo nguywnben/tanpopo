@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 // Locale identifies a supported Tanpopo BCP-47 locale tag.
@@ -57,25 +58,63 @@ var orderedLocales = []Locale{
 //go:embed locales/*.json
 var localeFS embed.FS
 
-var catalogs map[Locale]map[string]string
+// catalogs holds lazily loaded locale catalogs (PAND-182): a server starts
+// in one resolved locale, so only that catalog plus the English fallback are
+// parsed and retained. Eagerly loading all 15 locales retained every key of
+// every locale for the life of the process (TP-IMP-0093 added 146 keys to
+// each), which measurably raised idle RSS. A nil entry marks a supported
+// locale whose embedded file is missing; the English catalog panics on
+// first use when missing or invalid, matching the former init-time checks.
+// Loaded maps are never mutated after publication, so callers may read the
+// returned map without holding catalogsMu.
+var (
+	catalogsMu sync.RWMutex
+	catalogs   = make(map[Locale]map[string]string, 2)
+)
 
-func init() {
-	catalogs = make(map[Locale]map[string]string, len(orderedLocales))
-	for _, loc := range orderedLocales {
-		path := "locales/" + string(loc) + ".json"
-		raw, err := localeFS.ReadFile(path)
-		if err != nil {
-			continue
+func isSupportedLocale(loc Locale) bool {
+	for _, supported := range orderedLocales {
+		if loc == supported {
+			return true
 		}
-		parsed := make(map[string]string)
-		if err := json.Unmarshal(raw, &parsed); err != nil {
-			panic(fmt.Sprintf("i18n: invalid embedded catalog %s: %v", path, err))
+	}
+	return false
+}
+
+// catalogFor returns the catalog for loc, loading and caching it on first
+// use. It returns nil for unsupported locales and for supported locales
+// without an embedded catalog file. The first English load panics if the
+// embedded English catalog is missing or malformed.
+func catalogFor(loc Locale) map[string]string {
+	if !isSupportedLocale(loc) {
+		return nil
+	}
+	catalogsMu.RLock()
+	cat, ok := catalogs[loc]
+	catalogsMu.RUnlock()
+	if ok {
+		return cat
+	}
+	catalogsMu.Lock()
+	defer catalogsMu.Unlock()
+	if cat, ok := catalogs[loc]; ok {
+		return cat
+	}
+	path := "locales/" + string(loc) + ".json"
+	raw, err := localeFS.ReadFile(path)
+	if err != nil {
+		catalogs[loc] = nil
+		if loc == LocaleEn {
+			panic("i18n: embedded English source catalog locales/en.json is missing")
 		}
-		catalogs[loc] = parsed
+		return nil
 	}
-	if _, ok := catalogs[LocaleEn]; !ok {
-		panic("i18n: embedded English source catalog locales/en.json is missing")
+	parsed := make(map[string]string)
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		panic(fmt.Sprintf("i18n: invalid embedded catalog %s: %v", path, err))
 	}
+	catalogs[loc] = parsed
+	return parsed
 }
 
 // SupportedLocales returns a copy of the 15 supported locales in canonical order.
@@ -251,8 +290,8 @@ func T(locale Locale, key string, args ...any) string {
 
 // HasKey reports whether key exists in the given locale's catalog.
 func HasKey(locale Locale, key string) bool {
-	cat, ok := catalogs[locale]
-	if !ok {
+	cat := catalogFor(locale)
+	if cat == nil {
 		return false
 	}
 	val, exists := cat[key]
@@ -261,8 +300,8 @@ func HasKey(locale Locale, key string) bool {
 
 // Catalog returns a shallow copy of a locale's embedded message map for verification tests.
 func Catalog(locale Locale) (map[string]string, bool) {
-	cat, ok := catalogs[locale]
-	if !ok {
+	cat := catalogFor(locale)
+	if cat == nil {
 		return nil, false
 	}
 	cp := make(map[string]string, len(cat))
@@ -285,7 +324,7 @@ func AdminErrorMessage(locale Locale, code, fallback string) string {
 		}
 		return code
 	}
-	if cat, ok := catalogs[locale]; ok {
+	if cat := catalogFor(locale); cat != nil {
 		if msg, exists := cat["api.error."+code]; exists && strings.TrimSpace(msg) != "" {
 			return msg
 		}
@@ -302,7 +341,7 @@ func AdminErrorMessage(locale Locale, code, fallback string) string {
 // AlertSummary returns a localized summary for an active operational alert code.
 func AlertSummary(locale Locale, alertCode, fallback string, args ...any) string {
 	key := "alert." + alertCode
-	if cat, ok := catalogs[locale]; ok {
+	if cat := catalogFor(locale); cat != nil {
 		if tmpl, exists := cat[key]; exists && strings.TrimSpace(tmpl) != "" {
 			return interpolate(tmpl, args...)
 		}
@@ -314,12 +353,12 @@ func AlertSummary(locale Locale, alertCode, fallback string, args ...any) string
 }
 
 func lookup(locale Locale, key string) string {
-	if cat, ok := catalogs[locale]; ok {
+	if cat := catalogFor(locale); cat != nil {
 		if val, exists := cat[key]; exists && val != "" {
 			return val
 		}
 	}
-	if enCat, ok := catalogs[LocaleEn]; ok {
+	if enCat := catalogFor(LocaleEn); enCat != nil {
 		if val, exists := enCat[key]; exists && val != "" {
 			return val
 		}
