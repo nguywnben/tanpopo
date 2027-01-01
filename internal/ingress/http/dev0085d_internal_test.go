@@ -1,0 +1,291 @@
+// Copyright 2026 The Tanpopo Authors.
+// Licensed under the Apache License, Version 2.0.
+
+package http
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
+	"net"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+
+	"github.com/nguywnben/tanpopo/internal/config/snapshot"
+	"github.com/nguywnben/tanpopo/internal/extension/installer"
+)
+
+// dev0085dPollGuestWASM is a minimal canonical-envelope guest that imports
+// wasi_snapshot_preview1.poll_oneoff (an ABI v1.1-only symbol). It only
+// constructs under a runtime configured with ABIVersion "1.1"; the legacy
+// "" posture rejects the import wholesale.
+func dev0085dPollGuestWASM() []byte {
+	uleb := func(v uint64) []byte { return binary.AppendUvarint(nil, v) }
+	str := func(s string) []byte { return append(uleb(uint64(len(s))), s...) }
+	section := func(id byte, payload []byte) []byte {
+		return append(append([]byte{id}, uleb(uint64(len(payload)))...), payload...)
+	}
+	typeSec := []byte{0x02}
+	typeSec = append(typeSec, 0x60, 0x04, 0x7f, 0x7f, 0x7f, 0x7f, 0x01, 0x7f)
+	typeSec = append(typeSec, 0x60, 0x02, 0x7f, 0x7f, 0x01, 0x7e)
+	imp := []byte{0x01}
+	imp = append(imp, str("wasi_snapshot_preview1")...)
+	imp = append(imp, str("poll_oneoff")...)
+	imp = append(imp, 0x00, 0x00)
+	exp := []byte{0x02}
+	exp = append(exp, str("memory")...)
+	exp = append(exp, 0x02, 0x00)
+	exp = append(exp, str("transform")...)
+	exp = append(exp, 0x00, 0x01)
+	body := []byte{0x00, 0x42, 0x00, 0x0b}
+	code := []byte{0x01}
+	code = append(code, uleb(uint64(len(body)))...)
+	code = append(code, body...)
+
+	out := []byte{0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00}
+	out = append(out, section(1, typeSec)...)
+	out = append(out, section(2, imp)...)
+	out = append(out, section(3, []byte{0x01, 0x01})...)
+	out = append(out, section(5, []byte{0x01, 0x01, 0x01, 0x80, 0x02})...)
+	out = append(out, section(7, exp)...)
+	out = append(out, section(10, code)...)
+	return out
+}
+
+func dev0085dPermsJSON(t *testing.T, tier string) string {
+	t.Helper()
+	raw, err := json.Marshal(installer.PermissionSet{
+		ExecutionTier: tier,
+		Hooks:         []string{"provider:transform_request"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+func dev0085dWriteVersionDir(t *testing.T, pluginsDir, verID, manifestYAML string, files map[string][]byte) {
+	t.Helper()
+	dir := filepath.Join(pluginsDir, verID)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "manifest.yaml"), []byte(manifestYAML), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func dev0085dTier2ManifestYAML(t *testing.T, abiVersion string, wasmBytes []byte) string {
+	t.Helper()
+	sum := sha256.Sum256(wasmBytes)
+	return `apiVersion: tanpopo.dev/extension/v1alpha1
+kind: ExtensionManifest
+metadata:
+  id: "@acme/dev0085d"
+  name: "DEV-0085-D Probe"
+  version: "1.0.0"
+  license: "Apache-2.0"
+compatibility:
+  contractVersion: "0.1"
+  coreVersionRange: ">=0.1.0"
+  abiVersion: "` + abiVersion + `"
+runtime:
+  tier: "sandboxed_wasm"
+  entrypoint: "adapter.wasm"
+  sha256: "` + hex.EncodeToString(sum[:]) + `"
+capabilities:
+  - type: "provider_adapter"
+    adapterSlug: "acme-dev0085d"
+    supportedDialects: ["openai_compatible"]
+permissions:
+  networkEgress:
+    allowedHosts:
+      - "127.0.0.1"
+    allowPrivateIp: true
+    requireTls: false
+  hooks:
+    - "provider:transform_request"
+`
+}
+
+func dev0085dTier2Server(t *testing.T, abiVersion string) (*Server, *snapshot.ProviderAdapterView) {
+	t.Helper()
+	pluginsDir := t.TempDir()
+	wasmBytes := dev0085dPollGuestWASM()
+	manifestYAML := dev0085dTier2ManifestYAML(t, abiVersion, wasmBytes)
+	dev0085dWriteVersionDir(t, pluginsDir, "ver-dev0085d", manifestYAML, map[string][]byte{"adapter.wasm": wasmBytes})
+	s := &Server{
+		pluginsDir:   pluginsDir,
+		wasmPoolSize: 2,
+		nowMs:        func() int64 { return 1000 },
+	}
+	adp := &snapshot.ProviderAdapterView{
+		InstallationID:          "inst-dev0085d",
+		AdapterSlug:             "acme-dev0085d",
+		ExecutionTier:           installer.ExecutionTierWasmSandboxT2,
+		ActiveVersionID:         "ver-dev0085d",
+		ApprovedPermissionsJSON: dev0085dPermsJSON(t, installer.ExecutionTierWasmSandboxT2),
+	}
+	return s, adp
+}
+
+// DEV-0085-D item 1 (Tier-2): manifest abiVersion 1.1 must reach the wasm
+// runtime builder, so a guest importing the 1.1-only poll_oneoff symbol
+// loads in production wiring instead of being rejected wholesale.
+func TestDEV0085DTier2BuilderPropagatesABIVersion11(t *testing.T) {
+	s, adp := dev0085dTier2Server(t, "1.1")
+	entry, err := s.loadAdapterRuntimeUncached(context.Background(), adp, nil)
+	if err != nil {
+		t.Fatalf("Tier-2 builder must load ABI 1.1 guest with manifest abiVersion 1.1, got %v", err)
+	}
+	defer func() { _ = entry.wasmRT.Close(context.Background()) }()
+	if entry.wasmRT == nil {
+		t.Fatal("Tier-2 entry must carry a wasm runtime")
+	}
+}
+
+// DEV-0085-D item 1 (Tier-2 fail-closed): an unsupported declared
+// abiVersion must surface as an abi_version rejection from the builder,
+// never silently degrade to legacy pass-through.
+func TestDEV0085DTier2BuilderUnsupportedABIFailsClosed(t *testing.T) {
+	s, adp := dev0085dTier2Server(t, "9.9")
+	_, err := s.loadAdapterRuntimeUncached(context.Background(), adp, nil)
+	if err == nil {
+		t.Fatal("Tier-2 builder must reject unsupported manifest abiVersion 9.9")
+	}
+	if !strings.Contains(err.Error(), "unsupported abi_version") {
+		t.Fatalf("expected unsupported abi_version rejection, got %v", err)
+	}
+}
+
+// DEV-0085-D parity: disk manifest abiVersion vs stored DB manifest
+// abiVersion disagreement is a tamper signal and must fail closed.
+func TestDEV0085DManifestParityABIVersion(t *testing.T) {
+	diskYAML := dev0085dTier2ManifestYAML(t, "1.1", dev0085dPollGuestWASM())
+	disk, err := decodeBoundedManifestYAML([]byte(diskYAML))
+	if err != nil {
+		t.Fatal(err)
+	}
+	match := disk
+	if err := verifyManifestParity(disk, match); err != nil {
+		t.Fatalf("matching abiVersion must pass parity, got %v", err)
+	}
+	mismatch := disk
+	mismatch.Compatibility.ABIVersion = "1.0"
+	err = verifyManifestParity(disk, mismatch)
+	if err == nil {
+		t.Fatal("abiVersion disk/DB mismatch must fail parity")
+	}
+	if !strings.Contains(err.Error(), "abiVersion") {
+		t.Fatalf("expected abiVersion parity error, got %v", err)
+	}
+}
+
+func dev0085dTier3ManifestYAML(abiVersion string) string {
+	return `apiVersion: tanpopo.dev/extension/v1alpha1
+kind: ExtensionManifest
+metadata:
+  id: "@acme/dev0085d"
+  name: "DEV-0085-D Probe"
+  version: "1.0.0"
+  license: "Apache-2.0"
+compatibility:
+  contractVersion: "0.1"
+  coreVersionRange: ">=0.1.0"
+  abiVersion: "` + abiVersion + `"
+runtime:
+  tier: "isolated_sidecar"
+  entrypoint: "dev0085d-sidecar"
+capabilities:
+  - type: "provider_adapter"
+    adapterSlug: "acme-dev0085d"
+    supportedDialects: ["openai_compatible"]
+permissions:
+  networkEgress:
+    allowedHosts:
+      - "127.0.0.1"
+    allowPrivateIp: true
+    requireTls: false
+  hooks:
+    - "provider:transform_request"
+`
+}
+
+func dev0085dTier3Server(t *testing.T, abiVersion string) (*Server, *snapshot.ProviderAdapterView) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		return nil, nil
+	}
+	pluginsDir := t.TempDir()
+	dev0085dWriteVersionDir(t, pluginsDir, "ver-dev0085d", dev0085dTier3ManifestYAML(abiVersion), nil)
+	sockDir, err := os.MkdirTemp("/tmp", "d85d")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(sockDir) })
+	sockPath := filepath.Join(sockDir, "dev0085d-sidecar.sock")
+	ln, err := net.Listen("unix", sockPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	if err := os.Chmod(sockPath, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{
+		pluginsDir:       pluginsDir,
+		nowMs:            func() int64 { return 1000 },
+		sidecarEnabled:   true,
+		sidecarSocketDir: sockDir,
+	}
+	adp := &snapshot.ProviderAdapterView{
+		InstallationID:          "inst-dev0085d",
+		AdapterSlug:             "acme-dev0085d",
+		ExecutionTier:           installer.ExecutionTierIsolatedSidecarT3,
+		ActiveVersionID:         "ver-dev0085d",
+		ApprovedPermissionsJSON: dev0085dPermsJSON(t, installer.ExecutionTierIsolatedSidecarT3),
+	}
+	return s, adp
+}
+
+// DEV-0085-D item 1 (Tier-3): manifest abiVersion must reach the sidecar
+// client builder. An unsupported value fails closed with an abi_version
+// rejection instead of silently loading with legacy pass-through.
+func TestDEV0085DTier3BuilderPropagatesABIVersion(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		return
+	}
+	s, adp := dev0085dTier3Server(t, "1.1")
+	if s == nil {
+		return
+	}
+	entry, err := s.loadAdapterRuntimeUncached(context.Background(), adp, nil)
+	if err != nil {
+		t.Fatalf("Tier-3 builder must load sidecar with manifest abiVersion 1.1, got %v", err)
+	}
+	if entry.sidecarCloser != nil {
+		defer func() { _ = entry.sidecarCloser.Close() }()
+	}
+
+	s2, adp2 := dev0085dTier3Server(t, "9.9")
+	if s2 == nil {
+		return
+	}
+	_, err = s2.loadAdapterRuntimeUncached(context.Background(), adp2, nil)
+	if err == nil {
+		t.Fatal("Tier-3 builder must reject unsupported manifest abiVersion 9.9")
+	}
+	if !strings.Contains(err.Error(), "abi_version") {
+		t.Fatalf("expected abi_version rejection, got %v", err)
+	}
+}

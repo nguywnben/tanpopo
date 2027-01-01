@@ -1374,6 +1374,19 @@ func (s *Server) loadAdapterRuntimeUncached(ctx context.Context, adp *snapshot.P
 			BlindBroker:          s.broker,
 			CompilationCache:     s.wasmCache,
 			FaultGuard:           s.faultGuard,
+			// DEV-0085-D production wiring: propagate the manifest's
+			// declared guest ABI so ABI v1.1 import/media enforcement
+			// and the v1.0 float bridge run at this host boundary
+			// instead of the legacy "" pass-through posture. An
+			// unsupported declared value fails closed in NewRuntime.
+			ABIVersion: strings.TrimSpace(manifest.Compatibility.ABIVersion),
+			// DEV-0085-D production wiring: enable per-tenant deficit
+			// round-robin fair queuing at this pool site with spec
+			// defaults (5000us quantum, 128 waiters per org). The
+			// scheduler is per-runtime because each Tier-2 pool admits
+			// independently; pool slot saturation sheds load with
+			// ErrDRRQueueSaturated instead of unbounded queueing.
+			DRR: wasm.NewDRRScheduler(wasm.DRRConfig{}),
 		})
 		if err != nil {
 			return nil, err
@@ -1422,6 +1435,11 @@ func (s *Server) loadAdapterRuntimeUncached(ctx context.Context, adp *snapshot.P
 				Enabled:        true,
 				InstallationID: adp.InstallationID,
 				AuditSink:      s.audit,
+				// DEV-0085-D production wiring: propagate the manifest's
+				// declared guest ABI so host-boundary MediaUsage
+				// normalization runs for this sidecar; unsupported
+				// values fail closed in sidecar.NewClient.
+				ABIVersion: strings.TrimSpace(manifest.Compatibility.ABIVersion),
 			}
 			if strings.HasPrefix(ep, "unix://") {
 				confinedSock, cerr := sidecar.ConfineSocketPath(s.sidecarSocketDir, strings.TrimPrefix(ep, "unix://"))
@@ -1490,6 +1508,11 @@ func verifyManifestParity(diskRaw, db installer.ExtensionManifest) error {
 	}
 	if !reflect.DeepEqual(normDB.Capabilities, normDisk.Capabilities) {
 		return fmt.Errorf("%w: on-disk manifest capabilities mismatch against database record", port.ErrExecutionFault)
+	}
+	// DEV-0085-D: the declared guest ABI selects the runtime import/media
+	// enforcement posture, so disk/DB disagreement is a tamper signal.
+	if strings.TrimSpace(normDB.Compatibility.ABIVersion) != strings.TrimSpace(normDisk.Compatibility.ABIVersion) {
+		return fmt.Errorf("%w: on-disk manifest compatibility.abiVersion %q mismatch against database record %q", port.ErrExecutionFault, strings.TrimSpace(normDisk.Compatibility.ABIVersion), strings.TrimSpace(normDB.Compatibility.ABIVersion))
 	}
 	return nil
 }
