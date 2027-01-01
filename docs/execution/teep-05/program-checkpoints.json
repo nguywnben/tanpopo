@@ -1631,23 +1631,33 @@
     },
     {
       "review_id": "REV-PAND179-AMEND-CR",
-      "kind": "INDEPENDENT_REVIEW",
       "scope": "VALIDATOR_AMENDMENT",
-      "commit_sha": "aab9054d06546f1b3d344ae2c4bd1e08913e6cf3",
-      "agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "unit_id": null,
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
       "verdict": "APPROVE",
-      "comment_id": "01a2d13f-0070-78aa-932f-9682c16ed978",
-      "verdict_sha256": "8ad860776efe60ad622fe56720d2fc548ce0581307168aeca24044c177fca9d4"
+      "reviewed_sha": "4c231645b53e4724ca6208d2ff641a4bd379f352",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-179",
+      "multica_comment_id": "01a2d149-2bff-765f-9c55-509cee5cf414",
+      "verdict_sha256": "7aef0dacfc2ce47b154c500fef551843eb265799d7ac6e87a00b1c951e70c09a",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
     },
     {
       "review_id": "REV-PAND179-AMEND-SA",
-      "kind": "INDEPENDENT_REVIEW",
       "scope": "VALIDATOR_AMENDMENT",
-      "commit_sha": "aab9054d06546f1b3d344ae2c4bd1e08913e6cf3",
-      "agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
-      "verdict": "PASSED",
-      "comment_id": "01a2d136-52c6-797d-b104-6a6d5fe5392d",
-      "verdict_sha256": "2dce779a81173924ae9b2e42008acf239a20e184e7a8226fce4246589e4e5ce5"
+      "unit_id": null,
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "verdict": "APPROVE",
+      "reviewed_sha": "4c231645b53e4724ca6208d2ff641a4bd379f352",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-179",
+      "multica_comment_id": "01a2d148-b109-78d2-bd45-51c5863cfe6c",
+      "verdict_sha256": "8525c1fc2ec406ce8f08584dd6ca7aee4fb3c9d2d1c1a8b26f203e9dafd370d0",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
     }
   ],
   "program_findings": [
@@ -2151,15 +2161,15 @@
     },
     {
       "amendment_id": "PAND179-DEVICE-APPROVE-SANCTION",
-      "commit_sha": "aab9054d06546f1b3d344ae2c4bd1e08913e6cf3",
+      "commit_sha": "4c231645b53e4724ca6208d2ff641a4bd379f352",
       "covered_commits": [
         "19dba0c737d3f2640f6c4a4d0fdb4dc18742ac52",
-        "204d1e956e0f1257eb700bcc0b62e28e3f1e716d",
-        "4c231645b53e4724ca6208d2ff641a4bd379f352"
+        "aab9054d06546f1b3d344ae2c4bd1e08913e6cf3",
+        "204d1e956e0f1257eb700bcc0b62e28e3f1e716d"
       ],
       "code_reviewer_review_id": "REV-PAND179-AMEND-CR",
       "security_auditor_review_id": "REV-PAND179-AMEND-SA",
-      "reason": "PAND-179 (TP-IMP-0091 follow-up) dual-approved validator amendment for commit aab9054d06546f1b3d344ae2c4bd1e08913e6cf3 (validator-only, TPIMP0063 protocol): Tech Lead ruling 01a2d112-8c80-7634-8eb1-ad81607d50a3 on PAND-179 sanctioned POST /admin/v1/auth/device/approve (the one beyond-target op completing RFC 8628 FEAT-118; cookie-session + step-up + token:write fences). Code Reviewer APPROVE on aab9054d06546f1b3d344ae2c4bd1e08913e6cf3 (comment 01a2d13f-0070-78aa-932f-9682c16ed978, sha256 8ad860776efe60ad622fe56720d2fc548ce0581307168aeca24044c177fca9d4); Security Auditor PASSED on aab9054d06546f1b3d344ae2c4bd1e08913e6cf3 (comment 01a2d136-52c6-797d-b104-6a6d5fe5392d, sha256 2dce779a81173924ae9b2e42008acf239a20e184e7a8226fce4246589e4e5ce5). QA PASS on impl 19dba0c737d3f2640f6c4a4d0fdb4dc18742ac52 (comment 01a2d131-033b-7eb5-86b2-702feb67a989, sha256 44ce5030120584038da4c5a15ce66c56ed223e3df33322346907908cddd64386). SA remediation commit 204d1e956e0f1257eb700bcc0b62e28e3f1e716d: SA PASSED (comment 01a2d13f-3f63-7757-88d5-ba716d5fbd0d, sha256 40b894752b767704060af62b14fb4edc836a22978dbb101f4f4708e9fcf54669), Code Reviewer APPROVE (comment 01a2d140-a308-7482-a852-d205efad7b91, sha256 39a14fd31f532f3bfab24b33ae2c9f8343ae43403bafa2b3c567758cdc1c290f). Floor-guard fix 4c231645b53e4724ca6208d2ff641a4bd379f352: SA PASSED (comment 01a2d148-b109-78d2-bd45-51c5863cfe6c, sha256 8525c1fc2ec406ce8f08584dd6ca7aee4fb3c9d2d1c1a8b26f203e9dafd370d0), Code Reviewer APPROVE (comment 01a2d149-2bff-765f-9c55-509cee5cf414, sha256 7aef0dacfc2ce47b154c500fef551843eb265799d7ac6e87a00b1c951e70c09a). Covered impl commits: 19dba0c737d3f2640f6c4a4d0fdb4dc18742ac52 (SA-7/D-B/D-C/D-E), 204d1e956e0f1257eb700bcc0b62e28e3f1e716d (SA remediation + builtin count 22), 4c231645b53e4724ca6208d2ff641a4bd379f352 (floor-guard test fix). Frozen corpora untouched; GATE-REL-07 remains BLOCKED; no assurance obligation closed by the slice PR."
+      "reason": "PAND-179 (TP-IMP-0091 follow-up) dual-approved validator amendment (TPIMP0063 protocol; TPIMP0084 qualified-head pattern: commit_sha is the final impl head, covered_commits are its slice ancestors): validator commit aab9054d06546f1b3d344ae2c4bd1e08913e6cf3 adds the single sanctioned pair POST /admin/v1/auth/device/approve to SANCTIONED_ADMIN_OPS plus positive/negative/wrong-method CONTRACT-COMPAT tests, per Tech Lead ruling 01a2d112-8c80-7634-8eb1-ad81607d50a3 on PAND-179. Dual approvals bound to aab9054d: Code Reviewer APPROVE (comment 01a2d13f-0070-78aa-932f-9682c16ed978, sha256 8ad860776efe60ad622fe56720d2fc548ce0581307168aeca24044c177fca9d4), Security Auditor PASSED (comment 01a2d136-52c6-797d-b104-6a6d5fe5392d, sha256 2dce779a81173924ae9b2e42008acf239a20e184e7a8226fce4246589e4e5ce5). QA PASS on impl 19dba0c737d3f2640f6c4a4d0fdb4dc18742ac52 (comment 01a2d131-033b-7eb5-86b2-702feb67a989, sha256 44ce5030120584038da4c5a15ce66c56ed223e3df33322346907908cddd64386). SA remediation 204d1e956e0f1257eb700bcc0b62e28e3f1e716d: SA PASSED (comment 01a2d13f-3f63-7757-88d5-ba716d5fbd0d, sha256 40b894752b767704060af62b14fb4edc836a22978dbb101f4f4708e9fcf54669), Code Reviewer APPROVE (comment 01a2d140-a308-7482-a852-d205efad7b91, sha256 39a14fd31f532f3bfab24b33ae2c9f8343ae43403bafa2b3c567758cdc1c290f). Floor-guard fix 4c231645b53e4724ca6208d2ff641a4bd379f352 (this record commit_sha): SA PASSED + Code Reviewer APPROVE (REV-PAND179-AMEND-SA/CR). Covered commits: 19dba0c7 (SA-7/D-B/D-C/D-E impl), aab9054d (validator sanction), 204d1e95 (SA remediation + builtin count 22). Frozen corpora untouched; GATE-REL-07 remains BLOCKED."
     }
   ]
 }
