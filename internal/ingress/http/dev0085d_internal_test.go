@@ -9,6 +9,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"math"
 	"net"
 	"os"
@@ -16,10 +17,12 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nguywnben/tanpopo/internal/config/snapshot"
 	"github.com/nguywnben/tanpopo/internal/extension/installer"
 	"github.com/nguywnben/tanpopo/internal/extension/port"
+	"github.com/nguywnben/tanpopo/internal/extension/wasm"
 	"github.com/nguywnben/tanpopo/internal/finops/pricing"
 )
 
@@ -322,13 +325,13 @@ func TestDEV0085DConvertPortUsageToPricingFloatOnlyIgnored(t *testing.T) {
 			AudioOutputSeconds: 2.5,
 		},
 	}
-	reqMedia := pricing.MediaUsage{AudioInputMillis: 777}
+	reqMedia := pricing.MediaUsage{AudioInputMillis: 777, AudioOutputMillis: 444}
 	in := convertPortUsageToPricing(u, reqMedia, 0, 0, false)
 	if in.Media.AudioInputMillis != 777 {
 		t.Fatalf("float-only input millis must fall back to request-declared media, got %d", in.Media.AudioInputMillis)
 	}
-	if in.Media.AudioOutputMillis != 0 {
-		t.Fatalf("float-only output millis must be ignored (0 floats into finops), got %d", in.Media.AudioOutputMillis)
+	if in.Media.AudioOutputMillis != 444 {
+		t.Fatalf("float-only output millis must fall back to request-declared media (symmetric fallback), got %d", in.Media.AudioOutputMillis)
 	}
 }
 
@@ -339,5 +342,168 @@ func TestDEV0085DConvertPortUsageToPricingSaturatesMillis(t *testing.T) {
 	in := convertPortUsageToPricing(u, pricing.MediaUsage{}, 0, 0, false)
 	if in.Media.AudioInputMillis != math.MaxInt64 {
 		t.Fatalf("uint64 millis must saturate to MaxInt64, got %d", in.Media.AudioInputMillis)
+	}
+}
+
+// dev0085dBlockingPollGuestWASM: envelope guest whose transform stores a
+// 20s clock timeout into subscription[0] and waits in poll_oneoff,
+// holding its pool slot until the caller context cancels.
+func dev0085dBlockingPollGuestWASM() []byte {
+	uleb := func(v uint64) []byte { return binary.AppendUvarint(nil, v) }
+	sleb := func(v int64) []byte {
+		var out []byte
+		for {
+			b := byte(v & 0x7f)
+			v >>= 7
+			if (v == 0 && b&0x40 == 0) || (v == -1 && b&0x40 != 0) {
+				return append(out, b)
+			}
+			out = append(out, b|0x80)
+		}
+	}
+	str := func(s string) []byte { return append(uleb(uint64(len(s))), s...) }
+	section := func(id byte, payload []byte) []byte {
+		return append(append([]byte{id}, uleb(uint64(len(payload)))...), payload...)
+	}
+	iconst := func(v int64) []byte { return append([]byte{0x41}, sleb(v)...) }
+	lconst := func(v int64) []byte { return append([]byte{0x42}, sleb(v)...) }
+
+	typeSec := []byte{0x02}
+	typeSec = append(typeSec, 0x60, 0x04, 0x7f, 0x7f, 0x7f, 0x7f, 0x01, 0x7f)
+	typeSec = append(typeSec, 0x60, 0x02, 0x7f, 0x7f, 0x01, 0x7e)
+	imp := []byte{0x01}
+	imp = append(imp, str("wasi_snapshot_preview1")...)
+	imp = append(imp, str("poll_oneoff")...)
+	imp = append(imp, 0x00, 0x00)
+	exp := []byte{0x02}
+	exp = append(exp, str("memory")...)
+	exp = append(exp, 0x02, 0x00)
+	exp = append(exp, str("transform")...)
+	exp = append(exp, 0x00, 0x01)
+
+	var body []byte
+	// The envelope payload is written at memory offset 0 before the call,
+	// so the guest must initialize every subscription field it relies on:
+	// userdata+type (bytes 0..8; type byte 8 must be 0), timeout @24,
+	// flags @40 (relative). The stub caps one poll sleep at 5s.
+	body = append(body, iconst(0)...)
+	body = append(body, lconst(0)...)
+	body = append(body, 0x37, 0x03, 0x00) // i64.store userdata = 0
+	body = append(body, iconst(8)...)
+	body = append(body, lconst(0)...)
+	body = append(body, 0x37, 0x03, 0x00)         // i64.store type byte (offset 8) = 0 (clock)
+	body = append(body, iconst(24)...)            // addr = subscription clock.timeout field
+	body = append(body, lconst(3_000_000_000)...) // 3s timeout ns (stub caps at 5s)
+	body = append(body, 0x37, 0x03, 0x00)         // i64.store align=8 offset=0
+	body = append(body, iconst(40)...)
+	body = append(body, iconst(0)...)
+	body = append(body, 0x36, 0x02, 0x00) // i32.store flags = 0 (relative)
+	body = append(body, iconst(0)...)
+	body = append(body, iconst(64)...)
+	body = append(body, iconst(1)...)
+	body = append(body, iconst(256)...)
+	body = append(body, 0x10, 0x00)             // call poll_oneoff
+	body = append(body, 0x1a)                   // drop errno
+	body = append(body, lconst((256<<32)|4)...) // packed return (ptr=256,len=4)
+	fullBody := append([]byte{0x00}, body...)
+	fullBody = append(fullBody, 0x0b)
+	code := []byte{0x01}
+	code = append(code, uleb(uint64(len(fullBody)))...)
+	code = append(code, fullBody...)
+
+	out := []byte{0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00}
+	out = append(out, section(1, typeSec)...)
+	out = append(out, section(2, imp)...)
+	out = append(out, section(3, []byte{0x01, 0x01})...)
+	out = append(out, section(5, []byte{0x01, 0x01, 0x01, 0x80, 0x02})...)
+	out = append(out, section(7, exp)...)
+	out = append(out, section(10, code)...)
+	return out
+}
+
+// TestDEV0085DTier2BuilderDRRSaturation is the builder-level behavioral
+// probe: deleting the DRR wiring from the Tier-2 builder must turn this
+// test red (the probe call would then block on the slot channel until
+// its context deadline instead of shedding fast with
+// ErrDRRQueueSaturated).
+func TestDEV0085DTier2BuilderDRRSaturation(t *testing.T) {
+	pluginsDir := t.TempDir()
+	wasmBytes := dev0085dBlockingPollGuestWASM()
+	// Quota lifts the builder call timeout to 5s so the holder's 3s poll
+	// blocks instead of dying at the 50ms default watchdog.
+	manifestYAML := strings.Replace(dev0085dTier2ManifestYAML(t, "1.1", wasmBytes),
+		"entrypoint: \"adapter.wasm\"\n", "entrypoint: \"adapter.wasm\"\n  quotas:\n    maxCpuMsPerCall: 5000\n", 1)
+	dev0085dWriteVersionDir(t, pluginsDir, "ver-dev0085d", manifestYAML, map[string][]byte{"adapter.wasm": wasmBytes})
+	s := &Server{
+		pluginsDir:   pluginsDir,
+		wasmPoolSize: 1,
+		nowMs:        func() int64 { return 1000 },
+	}
+	adp := &snapshot.ProviderAdapterView{
+		InstallationID:          "inst-dev0085d",
+		AdapterSlug:             "acme-dev0085d",
+		ExecutionTier:           installer.ExecutionTierWasmSandboxT2,
+		ActiveVersionID:         "ver-dev0085d",
+		ApprovedPermissionsJSON: dev0085dPermsJSON(t, installer.ExecutionTierWasmSandboxT2),
+	}
+	entry, err := s.loadAdapterRuntimeUncached(context.Background(), adp, nil)
+	if err != nil {
+		t.Fatalf("load blocking Tier-2 runtime: %v", err)
+	}
+	defer func() { _ = entry.wasmRT.Close(context.Background()) }()
+
+	scopeCtx := wasm.WithEgressScope(context.Background(), wasm.EgressScope{OrgID: "org-dev0085d", RequestID: "dev0085d-drr"})
+	call := func(ctx context.Context, id string) chan error {
+		ch := make(chan error, 1)
+		go func() {
+			_, err := entry.wasmRT.TransformRequest(ctx, port.TransformRequestInput{RequestID: id, NormalizedRequestJSON: []byte(`{}`)})
+			ch <- err
+		}()
+		return ch
+	}
+
+	holderCtx, holderCancel := context.WithCancel(scopeCtx)
+	defer holderCancel()
+	holder := call(holderCtx, "dev0085d-holder")
+
+	const waiters = 128 // spec-default MaxWaitingPerOrg
+	waiterCancels := make([]context.CancelFunc, 0, waiters)
+	waiterErrs := make([]chan error, 0, waiters)
+	for i := 0; i < waiters; i++ {
+		wCtx, cancel := context.WithCancel(scopeCtx)
+		waiterCancels = append(waiterCancels, cancel)
+		waiterErrs = append(waiterErrs, call(wCtx, "dev0085d-waiter"))
+	}
+	defer func() {
+		for _, cancel := range waiterCancels {
+			cancel()
+		}
+	}()
+
+	// Give every waiter time to enqueue behind the holder inside DRR.
+	time.Sleep(2 * time.Second)
+
+	probeCtx, probeCancel := context.WithTimeout(scopeCtx, 10*time.Second)
+	defer probeCancel()
+	_, err = entry.wasmRT.TransformRequest(probeCtx, port.TransformRequestInput{RequestID: "dev0085d-probe", NormalizedRequestJSON: []byte(`{}`)})
+	if !errors.Is(err, wasm.ErrDRRQueueSaturated) {
+		t.Fatalf("saturated org probe must shed fast with ErrDRRQueueSaturated, got %v", err)
+	}
+
+	holderCancel()
+	for _, cancel := range waiterCancels {
+		cancel()
+	}
+	select {
+	case <-holder:
+	case <-time.After(10 * time.Second):
+		t.Fatal("holder call did not drain after cancel")
+	}
+	for i, ch := range waiterErrs {
+		select {
+		case <-ch:
+		case <-time.After(10 * time.Second):
+			t.Fatalf("waiter %d did not drain after cancel", i)
+		}
 	}
 }
