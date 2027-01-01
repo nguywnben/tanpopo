@@ -579,10 +579,16 @@ func (s *Server) handleIssueSelfServiceIdeVirtualKey(w http.ResponseWriter, r *h
 		profile, hasProfile = found, true
 	}
 	if !hasKey {
-		_ = s.mintIdeKey(w, r, sc, req, orgID, projectID, envID, profile, hasProfile)
+		_ = s.mintIdeKey(w, r, sc, req, orgID, projectID, envID, profile, hasProfile, false)
 		return
 	}
 	digest := idempotency.ComputePayloadSHA256(http.MethodPost, "/admin/v1/users/me/ide-keys", capture.buf.Bytes())
+	// Authorization precedes replay as well as mint (SA low
+	// remediation): a principal who lost vkey:create cannot replay
+	// or probe registrations either.
+	if !s.authorize(w, r, sc, rbac.ActionVKeyCreate, rbac.TargetScope{OrgID: orgID, ProjectID: projectID}) {
+		return
+	}
 	if s.replayRegisteredIdeKey(w, r, sc, orgID, projectID, idemKey, digest) {
 		return
 	}
@@ -598,15 +604,26 @@ func (s *Server) handleIssueSelfServiceIdeVirtualKey(w http.ResponseWriter, r *h
 		case <-r.Context().Done():
 			return
 		}
-		if flight.status == http.StatusCreated && flight.keyID != "" {
-			s.writeIdeKeyReplay(w, r, orgID, flight.keyID)
+		if flight.status == http.StatusCreated {
+			if flight.keyID != "" {
+				s.writeIdeKeyReplay(w, r, orgID, flight.keyID)
+				return
+			}
+			// Hardened invariant (SA low remediation): a 201 flight
+			// without a minted key ID must never copy the recorded
+			// body (it may carry secret_key). Fall back to the
+			// durable replay; failing that, fail closed 409.
+			if s.replayRegisteredIdeKey(w, r, sc, orgID, projectID, idemKey, digest) {
+				return
+			}
+			writeErrorEnvelope(w, r, http.StatusConflict, "idempotency_in_flight", "conflict_error", "idempotent request already completed; retry with the same Idempotency-Key", true, nil)
 			return
 		}
 		copyRecordedResponse(w, flight.status, flight.header, flight.body)
 		return
 	}
 	rec := &ideIdemRecorder{header: http.Header{}}
-	keyID := s.mintIdeKey(rec, r, sc, req, orgID, projectID, envID, profile, hasProfile)
+	keyID := s.mintIdeKey(rec, r, sc, req, orgID, projectID, envID, profile, hasProfile, true)
 	status := rec.status
 	if status == 0 {
 		status = http.StatusInternalServerError
@@ -622,8 +639,8 @@ func (s *Server) handleIssueSelfServiceIdeVirtualKey(w http.ResponseWriter, r *h
 // mint, and budget-ledger provisioning (formerly the tail of
 // handleIssueSelfServiceIdeVirtualKey). It returns the minted key ID
 // ("" on any failure response) for SA-7 idempotency registration.
-func (s *Server) mintIdeKey(w http.ResponseWriter, r *http.Request, sc *authSessionContext, req ideKeyCreateRequest, orgID, projectID, envID string, profile notification.AgentProfile, hasProfile bool) (mintedKeyID string) {
-	if !s.authorize(w, r, sc, rbac.ActionVKeyCreate, rbac.TargetScope{OrgID: orgID, ProjectID: projectID}) {
+func (s *Server) mintIdeKey(w http.ResponseWriter, r *http.Request, sc *authSessionContext, req ideKeyCreateRequest, orgID, projectID, envID string, profile notification.AgentProfile, hasProfile, alreadyAuthorized bool) (mintedKeyID string) {
+	if !alreadyAuthorized && !s.authorize(w, r, sc, rbac.ActionVKeyCreate, rbac.TargetScope{OrgID: orgID, ProjectID: projectID}) {
 		return ""
 	}
 	if !s.requireActiveOrgAndProject(w, r, orgID, projectID) {

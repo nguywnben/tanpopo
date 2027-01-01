@@ -64,15 +64,16 @@ type TeamsVerifierConfig struct {
 // Microsoft JWKS document fetched over an SSRF-guarded client
 // pinned to the JWKS host.
 type TeamsJWKSVerifier struct {
-	appID   string
-	issuers []string
-	jwksURI string
-	client  HTTPDoer
-	now     func() time.Time
-	mu      sync.Mutex
-	keys    map[string]*rsa.PublicKey
-	fetched time.Time
-	maxAge  time.Duration
+	appID          string
+	issuers        []string
+	jwksURI        string
+	client         HTTPDoer
+	now            func() time.Time
+	mu             sync.Mutex
+	keys           map[string]*rsa.PublicKey
+	fetched        time.Time
+	maxAge         time.Duration
+	lastKidRefetch time.Time
 }
 
 // NewTeamsJWKSVerifier validates config and builds the verifier.
@@ -278,10 +279,21 @@ func (v *TeamsJWKSVerifier) resolveKey(ctx context.Context, kid string) (*rsa.Pu
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	now := v.now()
-	if v.keys != nil && now.Sub(v.fetched) < v.maxAge {
+	fresh := v.keys != nil && now.Sub(v.fetched) < v.maxAge
+	if fresh {
 		if pub, ok := v.keys[kid]; ok {
 			return pub, nil
 		}
+		// Kid miss inside a fresh cache window: refetch at most
+		// once per minimum-age interval (SA medium remediation —
+		// bogus-kid floods must not force an outbound JWKS fetch
+		// per request). Known kids keep verifying from cache.
+		if now.Sub(v.lastKidRefetch) < teamsJWKSMinMaxAge {
+			return nil, fmt.Errorf("%w: unknown kid", ErrTeamsTokenInvalid)
+		}
+		v.lastKidRefetch = now
+	} else {
+		v.lastKidRefetch = now
 	}
 	keys, maxAge, err := v.fetchJWKS(ctx)
 	if err != nil {

@@ -266,6 +266,13 @@ type deviceTokenRequest struct {
 // the shipped CLI poll; success returns only the target
 // AdminApiTokenResource (no access_token alias).
 func (s *Server) handlePollCliDeviceToken(w http.ResponseWriter, r *http.Request) {
+	// Per-IP gate identical to authorize (SA medium remediation):
+	// unauthenticated polls must not flood the audit sink or the
+	// grant sweep. Limiter-rejected polls are not audited.
+	if s.probeLimiter != nil && !s.probeLimiter.Allow("device-token|"+bearerClientIP(r), s.nowMs()) {
+		writeDeviceTokenError(w, http.StatusTooManyRequests, "temporarily_unavailable", "too many device token polls")
+		return
+	}
 	raw, err := io.ReadAll(io.LimitReader(r.Body, 64*1024+1))
 	if err != nil || len(raw) > 64*1024 {
 		writeDeviceTokenError(w, http.StatusBadRequest, "invalid_request", "malformed token request")

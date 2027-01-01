@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/nguywnben/tanpopo/internal/ingress/idempotency"
 )
 
 // PAND-179 SA-7: Idempotency-Key honored on the admin ide-keys
@@ -197,5 +199,77 @@ func TestPand179IdeKeyIdempotencyConcurrentRetriesMintOnce(t *testing.T) {
 	}
 	if keyCount != 1 {
 		t.Fatalf("expected exactly 1 minted ide key under concurrency, got %d", keyCount)
+	}
+}
+
+// SA low remediation 1: a 201 flight without a minted key ID must
+// never replay the leader's recorded body (which carries
+// secret_key). The follower fails closed 409 instead.
+func TestPand179IdeKeyFollowerNeverCopiesRecorded201Body(t *testing.T) {
+	h := newPart2TestHarness(t, 20)
+	boot, cookie := h.bootstrapOwner(t, "IdeFlight179 Org", "ideflight-project")
+	tp0091SetIdePolicy(t, h, boot.OrgID, `{"ide_key_policy":{"enabled":true,"max_budget_ceiling_micros":1000000,"max_ttl_days":30}}`)
+	tp0091InsertBudget(t, h, boot.OrgID, "PRINCIPAL", boot.OwnerPrincipalID, 500_000)
+	idePath := "/admin/v1/users/me/ide-keys"
+	rawBody := fmt.Sprintf(`{"project_id":%q,"env_id":%q,"budget_ceiling_micros":100000}`, boot.ProjectID, boot.EnvID)
+	digest := idempotency.ComputePayloadSHA256(http.MethodPost, idePath, []byte(rawBody))
+
+	done := make(chan struct{})
+	close(done)
+	h.srv.ideIdemMu.Lock()
+	if h.srv.ideIdemFlights == nil {
+		h.srv.ideIdemFlights = make(map[string]*ideIdemFlight)
+	}
+	h.srv.ideIdemFlights[ideIdemScope(boot.OrgID, boot.OwnerPrincipalID, boot.ProjectID, "flight-key-001")] = &ideIdemFlight{
+		digest: digest, done: done, status: http.StatusCreated, keyID: "",
+		body: []byte(`{"id":"vk_leaked","secret_key":"vk_tp_LEAKEDSECRET"}`),
+	}
+	h.srv.ideIdemMu.Unlock()
+
+	req := httptest.NewRequest(http.MethodPost, "https://control.tanpopo.local"+idePath, strings.NewReader(rawBody))
+	req.RemoteAddr = "203.0.113.10:4242"
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", "https://control.tanpopo.local")
+	req.Header.Set("X-CSRF-Token", boot.CSRFToken)
+	req.Header.Set("Idempotency-Key", "flight-key-001")
+	req.AddCookie(cookie)
+	rec := httptest.NewRecorder()
+	h.srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "idempotency_in_flight") {
+		t.Fatalf("keyless 201 flight must fail closed 409, got %d body=%s", rec.Code, rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), "LEAKEDSECRET") {
+		t.Fatalf("follower must never receive the leader recorded secret: %s", rec.Body.String())
+	}
+}
+
+// SA low remediation 2: authorization precedes replay — a
+// principal who lost vkey:create gets 403, not a replay.
+func TestPand179IdeKeyReplayRequiresAuthorization(t *testing.T) {
+	h := newPart2TestHarness(t, 20)
+	boot, cookie := h.bootstrapOwner(t, "IdeReplayAuthz179 Org", "idereplayauthz-project")
+	ctx := context.Background()
+	tp0091SetIdePolicy(t, h, boot.OrgID, `{"ide_key_policy":{"enabled":true,"max_budget_ceiling_micros":1000000,"max_ttl_days":30}}`)
+	tp0091InsertBudget(t, h, boot.OrgID, "PRINCIPAL", boot.OwnerPrincipalID, 500_000)
+	idePath := "/admin/v1/users/me/ide-keys"
+	post := func() *httptest.ResponseRecorder {
+		return h.doRaw(t, http.MethodPost, idePath, map[string]any{
+			"project_id": boot.ProjectID, "env_id": boot.EnvID, "budget_ceiling_micros": 100_000,
+		}, map[string]string{
+			"Origin": "https://control.tanpopo.local", "X-CSRF-Token": boot.CSRFToken, "Idempotency-Key": "authz-key-001",
+		}, []*http.Cookie{cookie})
+	}
+	expectAdminStatus(t, post(), 201, "")
+	// Replay works while authorized.
+	expectAdminStatus(t, post(), 201, "")
+	// Downgrade every binding to a role without vkey:create:
+	// replay must now 403 at authorize, before any lookup.
+	if _, err := h.st.RawDB().ExecContext(ctx,
+		`UPDATE role_bindings SET role_name='FINOPS_VIEWER' WHERE principal_id=?`, boot.OwnerPrincipalID); err != nil {
+		t.Fatal(err)
+	}
+	rec := post()
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("replay without vkey:create must 403, got %d body=%s", rec.Code, rec.Body.String())
 	}
 }

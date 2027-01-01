@@ -175,3 +175,82 @@ func TestHITLTeamsWithoutTimestampHeader(t *testing.T) {
 		t.Fatalf("stale timestamp: want stale rejection, got %v", err)
 	}
 }
+
+// SA medium remediation: bogus-kid floods must not force a JWKS
+// refetch per request. Kid-triggered refetches are throttled to
+// one per minimum-age interval; known kids keep verifying from
+// cache inside the window.
+func TestTeamsJWKSKidMissRefetchThrottled(t *testing.T) {
+	priv, srv := teamsTestJWKS(t, "kid-1")
+	// Count JWKS fetches by wrapping the client transport.
+	hits := 0
+	counting := &countingRoundTripper{base: srv.Client().Transport, hits: &hits}
+	nowVal := hitlNow
+	verifier, err := NewTeamsJWKSVerifier(TeamsVerifierConfig{
+		AppID: "app-throttle", JWKSURI: srv.URL + "/keys",
+		HTTPClient: &http.Client{Transport: counting},
+		Now:        func() time.Time { return nowVal },
+	})
+	if err != nil {
+		t.Fatalf("new verifier: %v", err)
+	}
+	claims := map[string]any{
+		"iss": teamsBotFrameworkIssuer, "aud": "app-throttle",
+		"exp": hitlNow.Add(30 * time.Minute).Unix(),
+	}
+	good := signTeamsJWT(t, priv, "kid-1", claims)
+	bogus := signTeamsJWT(t, priv, "kid-bogus", claims)
+	ctx := context.Background()
+	if err := verifier.VerifyTeamsToken(ctx, bearerOf(good), nil); err != nil {
+		t.Fatalf("seed cache: %v", err)
+	}
+	if hits != 1 {
+		t.Fatalf("seed fetch hits=%d want 1", hits)
+	}
+	// First bogus kid immediately after the seed fetch: throttled
+	// (the seed fetch anchors the kid-miss window), no refetch.
+	if err := verifier.VerifyTeamsToken(ctx, bearerOf(bogus), nil); !errors.Is(err, ErrTeamsTokenInvalid) {
+		t.Fatalf("bogus kid: want invalid, got %v", err)
+	}
+	if hits != 1 {
+		t.Fatalf("kid miss inside window must not refetch: hits=%d want 1", hits)
+	}
+	// Immediate bogus-kid repeats: no further fetches.
+	for i := 0; i < 5; i++ {
+		if err := verifier.VerifyTeamsToken(ctx, bearerOf(bogus), nil); !errors.Is(err, ErrTeamsTokenInvalid) {
+			t.Fatalf("bogus kid repeat: want invalid, got %v", err)
+		}
+	}
+	if hits != 1 {
+		t.Fatalf("kid-miss flood forced refetches: hits=%d want 1", hits)
+	}
+	// Known kid still verifies from cache inside the window.
+	if err := verifier.VerifyTeamsToken(ctx, bearerOf(good), nil); err != nil {
+		t.Fatalf("known kid inside throttle window: %v", err)
+	}
+	if hits != 1 {
+		t.Fatalf("known kid must not refetch: hits=%d", hits)
+	}
+	// After the throttle window, a kid miss may refetch again.
+	nowVal = hitlNow.Add(61 * time.Second)
+	if err := verifier.VerifyTeamsToken(ctx, bearerOf(bogus), nil); !errors.Is(err, ErrTeamsTokenInvalid) {
+		t.Fatalf("bogus kid after window: want invalid, got %v", err)
+	}
+	if hits != 2 {
+		t.Fatalf("kid miss after window must refetch once: hits=%d want 2", hits)
+	}
+}
+
+type countingRoundTripper struct {
+	base http.RoundTripper
+	hits *int
+}
+
+func (c *countingRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
+	*c.hits++
+	base := c.base
+	if base == nil {
+		base = http.DefaultTransport
+	}
+	return base.RoundTrip(req)
+}

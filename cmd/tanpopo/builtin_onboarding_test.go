@@ -74,8 +74,10 @@ func TestBuiltinOnboardingCleanRuntime(t *testing.T) {
 	if want := len(official.CatalogSlugs()); status.MarketplaceCatalogCount != want {
 		t.Fatalf("expected %d built-in marketplace packages (official.CatalogSlugs), got %d", want, status.MarketplaceCatalogCount)
 	}
-	if status.MarketplaceCatalogCount != 20 {
-		t.Fatalf("expected 20 built-in marketplace packages after TP-IMP-0061, got %d", status.MarketplaceCatalogCount)
+	// 20 provider adapters (TP-IMP-0061) + 2 PAND-179 D-E descriptor
+	// packages (notify-presets, siem-sinks) = 22.
+	if status.MarketplaceCatalogCount != 22 {
+		t.Fatalf("expected 22 built-in marketplace packages (20 adapters + 2 D-E packages), got %d", status.MarketplaceCatalogCount)
 	}
 	if len(status.AvailableAdapters) != 0 {
 		t.Fatalf("expected 0 available adapters before activation, got %d", len(status.AvailableAdapters))
@@ -141,8 +143,8 @@ func TestBuiltinOnboardingCleanRuntime(t *testing.T) {
 	if len(catBody.Data) != len(official.CatalogSlugs()) {
 		t.Fatalf("expected %d marketplace entries in clean binary, got %d", len(official.CatalogSlugs()), len(catBody.Data))
 	}
-	if len(catBody.Data) != 20 {
-		t.Fatalf("expected 20 marketplace entries in clean binary after TP-IMP-0061, got %d", len(catBody.Data))
+	if len(catBody.Data) != 22 {
+		t.Fatalf("expected 22 marketplace entries in clean binary (20 adapters + 2 D-E packages), got %d", len(catBody.Data))
 	}
 	{
 		present := map[string]bool{}

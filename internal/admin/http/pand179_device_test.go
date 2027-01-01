@@ -314,3 +314,30 @@ func TestPand179DeviceAuthorizeValidation(t *testing.T) {
 		t.Fatalf("wrong grant_type must unsupported_grant_type, got %d body=%s", rec.Code, rec.Body.String())
 	}
 }
+
+// SA medium remediation: unauthenticated poll floods are rate
+// limited per IP before any audit write (probeLimiter default
+// 20/min; harness clock is frozen so the window never slides).
+func TestPand179DeviceTokenPollRateLimited(t *testing.T) {
+	h := newAdminTestHarnessKeyed(t, []byte("01234567890123456789012345678901"))
+	pand179BootstrapOwner(t, h, "DevicePoll179 Org", "devicepoll-project")
+	saw429 := false
+	for i := 0; i < 30; i++ {
+		rec := h.doRaw(t, http.MethodPost, "/admin/v1/auth/device/token", map[string]any{
+			"device_code": "garbage-code",
+		}, map[string]string{"Content-Type": "application/json"}, nil)
+		if rec.Code == http.StatusTooManyRequests {
+			if !strings.Contains(rec.Body.String(), "temporarily_unavailable") {
+				t.Fatalf("429 body must carry temporarily_unavailable, got %s", rec.Body.String())
+			}
+			saw429 = true
+			break
+		}
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("poll %d unexpected status %d body=%s", i, rec.Code, rec.Body.String())
+		}
+	}
+	if !saw429 {
+		t.Fatal("poll flood from one IP must hit the per-IP limiter within 30 attempts")
+	}
+}
