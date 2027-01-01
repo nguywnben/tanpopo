@@ -1626,6 +1626,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/extension-sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Register a governed private extension source (TP-IMP-0089/FEAT-110)
+         * @description Validates the immutable pinning contract for a private git/OCI/mirror/offline-bundle source. Mutable git refs fail closed with 422 mutable_git_ref_prohibited; fetch-time SSRF and host-allowlist enforcement lives in the registry resolvers.
+         */
+        post: operations["registerExtensionSource"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/extensions/bundles/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import an air-gap .tpbundle courier (TP-IMP-0089/FEAT-111)
+         * @description Streams a signed .tpbundle; signature, tar-bound, and monotonic-serial verification complete before any DB write. Rollback replays fail with 409 bundle_rollback_detected and traversal entries with 422 archive_path_traversal. Set dry_run=true to preview without applying.
+         */
+        post: operations["importExtensionBundle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/marketplace/review-requests": {
         parameters: {
             query?: never;
@@ -3873,6 +3913,16 @@ export interface components {
             retryable: boolean;
             /** @description Returned on 409 optimistic_lock_conflict so Console renders side-by-side diff (UX-AC-11). */
             current_resource?: Record<string, never>;
+        };
+        ExtensionSourceResource: {
+            id: string;
+            org_id: string;
+            /** @enum {string} */
+            source_kind: "OCI_REGISTRY" | "GIT_COMMIT_PINNED" | "ENTERPRISE_MIRROR" | "OFFLINE_BUNDLE";
+            uri: string;
+            pinned_digest_or_commit: string;
+            secret_slot_id?: string | null;
+            enabled: boolean;
         };
         CanonicalErrorEnvelope: {
             error: components["schemas"]["CanonicalError"];
@@ -11186,6 +11236,118 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PublisherValidationReport"];
+                };
+            };
+        };
+    };
+    registerExtensionSource: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    source_kind: "OCI_REGISTRY" | "GIT_COMMIT_PINNED" | "ENTERPRISE_MIRROR" | "OFFLINE_BUNDLE";
+                    uri: string;
+                    expected_sha256?: string;
+                    secret_slot_id?: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Registered source descriptor */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExtensionSourceResource"];
+                };
+            };
+            /** @description Invalid source descriptor */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description Mutable ref or unpinned digest prohibited */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+        };
+    };
+    importExtensionBundle: {
+        parameters: {
+            query?: {
+                dry_run?: boolean;
+            };
+            header?: {
+                /** @description Mandatory on all POST/PUT/PATCH/DELETE requests authenticated via AdminSessionCookie (AUTH-03). */
+                "X-CSRF-Token"?: components["parameters"]["CsrfTokenHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description Bundle verified (dry-run preview or imported) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        status: "IMPORTED" | "DRY_RUN";
+                        bundle_sha256: string;
+                        key_id: string;
+                        dry_run?: boolean;
+                        imported_count: number;
+                        extension_slugs?: string[];
+                        applied_index?: boolean;
+                        applied_revocations?: boolean;
+                        /** Format: int64 */
+                        index_serial?: number;
+                        /** Format: int64 */
+                        revocation_serial?: number;
+                    };
+                };
+            };
+            /** @description Bundle serials at or below stored high-water mark */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
+                };
+            };
+            /** @description Archive path traversal or bundle verification failure */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalErrorEnvelope"];
                 };
             };
         };

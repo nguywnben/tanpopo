@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -39,7 +40,15 @@ type Options struct {
 	LockfilePath string
 	OutputFormat *string
 	Stdout       io.Writer
+	Stdin        io.Reader
+	Stderr       io.Writer
+	HTTPClient   *http.Client
 	Locale       i18n.Locale
+	// DoctorRegisteredEnvs, when non-nil, enables DOC-CFG-01 ghost-env
+	// detection against the env registry (wired post-ruling; nil skips).
+	DoctorRegisteredEnvs map[string]bool
+	// AdminURLFlag is the DOC-12 §1.1 global --admin-url (flag > env).
+	AdminURLFlag *string
 }
 
 func resolveLocale(opts Options) i18n.Locale {
@@ -63,7 +72,7 @@ func NewCommands(opts Options) []*cobra.Command {
 	if strings.TrimSpace(opts.LockfilePath) == "" {
 		opts.LockfilePath = filepath.Join(opts.DataRoot, "tanpopo.lock")
 	}
-	return []*cobra.Command{newBackupCommand(opts), newConfigCommand(opts), newDBCommand(opts), newUpgradeCommand(opts), newTenantCommand(opts), newVaultCommand(opts), newOpsCommand(opts)}
+	return []*cobra.Command{newBackupCommand(opts), newConfigCommand(opts), newDBCommand(opts), newUpgradeCommand(opts), newTenantCommand(opts), newVaultCommand(opts), newOpsCommand(opts), newInitCommand(opts), newDoctorCommand(opts)}
 }
 
 func newConfigCommand(opts Options) *cobra.Command {

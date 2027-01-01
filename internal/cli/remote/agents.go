@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -24,14 +25,16 @@ import (
 	"github.com/nguywnben/tanpopo/internal/pkg/i18n"
 )
 
-// loginCmd implements `tanpopo login --agent <profile>`: OAuth 2.1
-// Device-Code bootstrap (RFC 8628) against the target contract,
-// self-service IDE key minting, and local config write with a
-// .tanpopo.bak backup after diff preview (FEAT-118, BR-118-02).
+// loginCmd implements `tanpopo login`: DOC-12 §3.1 multi-method custody
+// flows (--method oidc-device|pat|sak, --token-stdin, --profile) plus the
+// preserved FEAT-118 `--agent <profile>` IDE device flow. Bare tokens on
+// argv abort immediately with exit 14 (zero-argv secret hygiene).
 func loginCmd(opts Options) *cobra.Command {
 	loc := resolveLocale(opts)
 	var agent, projectID, envID, name string
 	var configDir string
+	var method, adminURL, profileName, orgID, tokenTrap string
+	var tokenStdin bool
 	var budgetMicros int64
 	var ttlDays int
 	var yes, noWrite, showKey bool
@@ -40,11 +43,31 @@ func loginCmd(opts Options) *cobra.Command {
 		Short: i18n.T(loc, "cli.remote.login.short"),
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return runLogin(cmd, opts, loginFlags{
+			if strings.TrimSpace(tokenTrap) != "" {
+				return cliError(testharness.ExitSecurity, i18n.T(loc, "cli.remote.login.err.argv_token"), nil)
+			}
+			fl := loginFlags{
 				agent: agent, projectID: projectID, envID: envID, name: name,
 				configDir: configDir, budgetMicros: budgetMicros, ttlDays: ttlDays,
 				yes: yes, noWrite: noWrite, showKey: showKey,
-			})
+				method: method, tokenStdin: tokenStdin, adminURL: adminURL,
+				profileName: profileName, orgID: orgID,
+			}
+			switch strings.ToLower(strings.TrimSpace(fl.method)) {
+			case "pat", "sak":
+				return runTokenLogin(cmd, opts, fl)
+			case "oidc-device":
+				if strings.TrimSpace(fl.agent) == "" {
+					return runOIDCDeviceLogin(cmd, opts, fl)
+				}
+			case "":
+				if strings.TrimSpace(fl.agent) == "" {
+					return runOIDCDeviceLogin(cmd, opts, fl)
+				}
+			default:
+				return cliError(testharness.ExitValidation, i18n.T(loc, "cli.remote.login.err.method_unknown", "method", fl.method), nil)
+			}
+			return runLogin(cmd, opts, fl)
 		},
 	}
 	cmd.Flags().StringVar(&agent, "agent", "", i18n.T(loc, "cli.remote.login.agent.flag"))
@@ -57,6 +80,13 @@ func loginCmd(opts Options) *cobra.Command {
 	cmd.Flags().BoolVar(&yes, "yes", false, i18n.T(loc, "cli.remote.login.yes.flag"))
 	cmd.Flags().BoolVar(&noWrite, "no-write", false, i18n.T(loc, "cli.remote.login.nowrite.flag"))
 	cmd.Flags().BoolVar(&showKey, "show-key", false, i18n.T(loc, "cli.remote.login.showkey.flag"))
+	cmd.Flags().StringVar(&method, "method", "", i18n.T(loc, "cli.remote.login.method.flag"))
+	cmd.Flags().BoolVar(&tokenStdin, "token-stdin", false, i18n.T(loc, "cli.remote.login.token_stdin.flag"))
+	cmd.Flags().StringVar(&adminURL, "admin-url", "", i18n.T(loc, "cli.remote.login.admin_url.flag"))
+	cmd.Flags().StringVar(&profileName, "profile", "", i18n.T(loc, "cli.remote.login.profile.flag"))
+	cmd.Flags().StringVar(&orgID, "org", "", i18n.T(loc, "cli.remote.login.org.flag"))
+	cmd.Flags().StringVar(&tokenTrap, "token", "", i18n.T(loc, "cli.remote.login.token_trap.flag"))
+	_ = cmd.Flags().MarkHidden("token")
 	return cmd
 }
 
@@ -65,6 +95,8 @@ type loginFlags struct {
 	budgetMicros                             int64
 	ttlDays                                  int
 	yes, noWrite, showKey                    bool
+	method, adminURL, profileName, orgID     string
+	tokenStdin                               bool
 }
 
 type deviceAuthorizeResp struct {
@@ -77,7 +109,11 @@ type deviceAuthorizeResp struct {
 
 func agentBaseURL(opts Options) (*url.URL, string, error) {
 	loc := resolveLocale(opts)
-	base := lookup(opts, "TANPOPO_URL")
+	target, terr := resolveRemoteTarget(opts)
+	if terr != nil {
+		return nil, "", terr
+	}
+	base := target.Base
 	parsed, err := url.Parse(base)
 	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
 		return nil, "", cliError(testharness.ExitValidation, i18n.T(loc, "cli.remote.err.url_invalid"), err)
@@ -254,6 +290,25 @@ func runLogin(cmd *cobra.Command, opts Options, flags loginFlags) error {
 		return cliError(testharness.ExitInternal, i18n.T(loc, "cli.remote.login.err.write_failed"), err)
 	}
 	result["written"] = true
+	// When the host wires a credential dir, also persist the minted PAT as
+	// a named profile so ordinary remote commands work without env tokens.
+	if strings.TrimSpace(opts.ConfigDir) != "" {
+		org := strings.TrimSpace(flags.orgID)
+		if org == "" {
+			org = rawEnv(opts, "TANPOPO_ORG")
+		}
+		profileName := strings.TrimSpace(flags.profileName)
+		if profileName == "" {
+			profileName = "default"
+		}
+		if err := saveLoginProfile(opts, profileName, credentialProfile{
+			AdminURL: base, Token: pat, Org: org,
+			Project: strings.TrimSpace(flags.projectID), Env: strings.TrimSpace(flags.envID),
+		}); err != nil {
+			return err
+		}
+		result["profile"] = profileName
+	}
 	return writeValue(opts.Stdout, outputFormat(opts), result)
 }
 
@@ -476,4 +531,220 @@ func clearString(s *string) {
 		return
 	}
 	*s = strings.Repeat("\x00", len(*s))
+}
+
+func loginStdin(opts Options) io.Reader {
+	if opts.Stdin != nil {
+		return opts.Stdin
+	}
+	return os.Stdin
+}
+
+func loginBaseURL(opts Options, adminURLFlag string) (string, *url.URL, error) {
+	loc := resolveLocale(opts)
+	base := strings.TrimSpace(adminURLFlag)
+	if base == "" {
+		target, terr := resolveRemoteTarget(opts)
+		if terr != nil {
+			return "", nil, terr
+		}
+		base = target.Base
+	}
+	parsed, err := url.Parse(base)
+	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
+		return "", nil, cliError(testharness.ExitValidation, i18n.T(loc, "cli.remote.err.url_invalid"), err)
+	}
+	if parsed.Scheme == "http" && !isLoopbackHost(parsed.Hostname()) {
+		return "", nil, cliError(testharness.ExitSecurity, i18n.T(loc, "cli.remote.err.https_required"), nil)
+	}
+	return strings.TrimRight(base, "/"), parsed, nil
+}
+
+func validateLoginToken(ctx context.Context, client *http.Client, base, token string, loc i18n.Locale) error {
+	_, status, err := doJSON(ctx, client, http.MethodGet, base+"/admin/v1/auth/session", token, nil, true)
+	if err != nil {
+		return cliError(testharness.ExitNetwork, i18n.T(loc, "cli.remote.login.err.validate_failed"), err)
+	}
+	if status == http.StatusUnauthorized || status == http.StatusForbidden {
+		return cliError(testharness.ExitSecurity, i18n.T(loc, "cli.remote.login.err.token_rejected"), nil)
+	}
+	if status < 200 || status >= 300 {
+		return cliError(testharness.ExitContract, i18n.T(loc, "cli.remote.login.err.validate_failed", "status", strconv.Itoa(status)), nil)
+	}
+	return nil
+}
+
+func loginProfileValue(opts Options, fl loginFlags, base, token string) credentialProfile {
+	org := strings.TrimSpace(fl.orgID)
+	if org == "" {
+		org = rawEnv(opts, "TANPOPO_ORG")
+	}
+	project := strings.TrimSpace(fl.projectID)
+	if project == "" {
+		project = rawEnv(opts, "TANPOPO_PROJECT")
+	}
+	envID := strings.TrimSpace(fl.envID)
+	if envID == "" {
+		envID = rawEnv(opts, "TANPOPO_ENV")
+	}
+	return credentialProfile{AdminURL: base, Token: token, Org: org, Project: project, Env: envID}
+}
+
+func runTokenLogin(cmd *cobra.Command, opts Options, fl loginFlags) error {
+	loc := resolveLocale(opts)
+	if !fl.tokenStdin {
+		return cliError(testharness.ExitValidation, i18n.T(loc, "cli.remote.login.err.token_stdin_required"), nil)
+	}
+	base, parsed, err := loginBaseURL(opts, fl.adminURL)
+	if err != nil {
+		return err
+	}
+	raw, err := io.ReadAll(io.LimitReader(loginStdin(opts), 8192))
+	if err != nil {
+		return cliError(testharness.ExitValidation, i18n.T(loc, "cli.remote.login.err.token_stdin_required"), err)
+	}
+	token := strings.TrimSpace(string(raw))
+	defer clearString(&token)
+	if token == "" {
+		return cliError(testharness.ExitValidation, i18n.T(loc, "cli.remote.login.err.token_stdin_required"), nil)
+	}
+	client, err := agentHTTPClient(opts, parsed)
+	if err != nil {
+		return cliError(testharness.ExitValidation, i18n.T(loc, "cli.remote.err.client_config"), err)
+	}
+	ctx := cmd.Context()
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	if err := validateLoginToken(ctx, client, base, token, loc); err != nil {
+		return err
+	}
+	profileName := strings.TrimSpace(fl.profileName)
+	if profileName == "" {
+		profileName = "default"
+	}
+	if err := saveLoginProfile(opts, profileName, loginProfileValue(opts, fl, base, token)); err != nil {
+		return err
+	}
+	return writeValue(opts.Stdout, outputFormat(opts), map[string]any{
+		"profile":   profileName,
+		"admin_url": base,
+		"method":    strings.ToLower(strings.TrimSpace(fl.method)),
+		"written":   true,
+	})
+}
+
+func runOIDCDeviceLogin(cmd *cobra.Command, opts Options, fl loginFlags) error {
+	loc := resolveLocale(opts)
+	base, parsed, err := loginBaseURL(opts, fl.adminURL)
+	if err != nil {
+		return err
+	}
+	client, err := agentHTTPClient(opts, parsed)
+	if err != nil {
+		return cliError(testharness.ExitValidation, i18n.T(loc, "cli.remote.err.client_config"), err)
+	}
+	ctx := cmd.Context()
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+	authResp, status, err := doJSON(ctx, client, http.MethodPost, base+"/admin/v1/auth/device/authorize", "", map[string]any{
+		"client": "tanpopo-cli",
+	}, false)
+	if err != nil {
+		return cliError(testharness.ExitNetwork, i18n.T(loc, "cli.remote.login.err.device_failed", "status", strconv.Itoa(status)), err)
+	}
+	deviceCode, _ := authResp["device_code"].(string)
+	userCode, _ := authResp["user_code"].(string)
+	verificationURI, _ := authResp["verification_uri"].(string)
+	expiresIn := intFromAny(authResp["expires_in"], 300)
+	interval := intFromAny(authResp["interval"], 5)
+	if deviceCode == "" || userCode == "" {
+		return cliError(testharness.ExitContract, i18n.T(loc, "cli.remote.login.err.device_failed", "status", "200"), nil)
+	}
+	if opts.Stderr != nil {
+		_, _ = fmt.Fprintf(opts.Stderr, "Open %s and enter code %s\n", verificationURI, userCode)
+	}
+	token, err := pollDeviceToken(ctx, client, base, deviceCode, interval, expiresIn)
+	if err != nil {
+		return cliError(testharness.ExitValidation, i18n.T(loc, "cli.remote.login.err.device_expired"), err)
+	}
+	defer clearString(&token)
+	if err := validateLoginToken(ctx, client, base, token, loc); err != nil {
+		return err
+	}
+	profileName := strings.TrimSpace(fl.profileName)
+	if profileName == "" {
+		profileName = "default"
+	}
+	if err := saveLoginProfile(opts, profileName, loginProfileValue(opts, fl, base, token)); err != nil {
+		return err
+	}
+	return writeValue(opts.Stdout, outputFormat(opts), map[string]any{
+		"profile":   profileName,
+		"admin_url": base,
+		"method":    "oidc-device",
+		"written":   true,
+	})
+}
+
+// logoutCmd removes one named credential profile (`tanpopo logout`).
+func logoutCmd(opts Options) *cobra.Command {
+	loc := resolveLocale(opts)
+	var profileName string
+	cmd := &cobra.Command{
+		Use:   "logout",
+		Short: i18n.T(loc, "cli.remote.logout.short"),
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			name := strings.TrimSpace(profileName)
+			if name == "" {
+				name = strings.TrimSpace(opts.Profile)
+			}
+			if name == "" {
+				name = "default"
+			}
+			store := newFileCredentialStore(opts)
+			found, err := store.Delete(name)
+			if errors.Is(err, errInsecureCredential) {
+				return insecureCredentialError(loc)
+			}
+			if err != nil {
+				return cliError(testharness.ExitInternal, i18n.T(loc, "cli.remote.logout.err.failed"), err)
+			}
+			if !found {
+				return cliError(testharness.ExitValidation, i18n.T(loc, "cli.remote.logout.err.not_found", "profile", name), nil)
+			}
+			return writeValue(opts.Stdout, outputFormat(opts), map[string]any{
+				"profile":    name,
+				"logged_out": true,
+			})
+		},
+	}
+	cmd.Flags().StringVar(&profileName, "profile", "", i18n.T(loc, "cli.remote.login.profile.flag"))
+	return cmd
+}
+
+// whoamiCmd prints the current session principal (`tanpopo whoami`).
+func whoamiCmd(opts Options) *cobra.Command {
+	loc := resolveLocale(opts)
+	var profileName string
+	cmd := &cobra.Command{
+		Use:   "whoami",
+		Short: i18n.T(loc, "cli.remote.whoami.short"),
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			effective := opts
+			if strings.TrimSpace(profileName) != "" {
+				effective.Profile = strings.TrimSpace(profileName)
+			}
+			return runRequest(cmd, effective, endpoint{"whoami", i18n.T(loc, "cli.remote.whoami.short"), "/admin/v1/auth/session"}, http.MethodGet, nil)
+		},
+	}
+	cmd.Flags().StringVar(&profileName, "profile", "", i18n.T(loc, "cli.remote.login.profile.flag"))
+	return cmd
 }

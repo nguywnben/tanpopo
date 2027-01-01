@@ -63,3 +63,45 @@ func TestTanpopoRootSupportBundleCommand(t *testing.T) {
 		t.Fatalf("support-bundle JSON contract failed: output=%q err=%v", stdout.String(), err)
 	}
 }
+
+// TP-IMP-0093 R1 (A2 test sibling): DOC-12 §1.1 targeting globals are
+// persistent on the root command and the registered doctor is the owned
+// 48-code ops doctor.
+func TestTanpopoRootTargetingGlobalsAndOpsDoctor(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"--help"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("root --help failed: code=%d err=%q", code, stderr.String())
+	}
+	for _, flag := range []string{"--profile", "--admin-url", "--org", "--project", "--env", "--output", "--lang"} {
+		if !strings.Contains(stdout.String(), flag) {
+			t.Fatalf("root help missing global flag %s: %q", flag, stdout.String())
+		}
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"doctor", "--help"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("doctor --help failed: code=%d out=%q err=%q", code, stdout.String(), stderr.String())
+	}
+	for _, flag := range []string{"--live-probe", "--check-fips-readiness", "--pg-dsn-file", "--json"} {
+		if !strings.Contains(stdout.String(), flag) {
+			t.Fatalf("doctor help missing ops-doctor flag %s: %q", flag, stdout.String())
+		}
+	}
+}
+
+// TP-IMP-0093 R6 (A2 test sibling): serve exposes --storage-engine and
+// --data-dir with env-seeded defaults identical to effective env defaults.
+func TestServeFlagsStorageEngineAndDataDirDefaults(t *testing.T) {
+	t.Setenv("TANPOPO_STORAGE_ENGINE", "postgres")
+	t.Setenv("TANPOPO_DATA_DIR", "/tmp/tanpopo-0093-data")
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"serve", "--help"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("serve --help failed: code=%d err=%q", code, stderr.String())
+	}
+	for _, want := range []string{"--storage-engine", "--data-dir", `default "postgres"`, "/tmp/tanpopo-0093-data"} {
+		if !strings.Contains(stdout.String(), want) {
+			t.Fatalf("serve help missing %q: %q", want, stdout.String())
+		}
+	}
+}

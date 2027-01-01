@@ -13,7 +13,7 @@
   ],
   "size": "M",
   "review_tier": "STANDARD_REVIEW",
-  "effective_review_tier": "STANDARD_REVIEW",
+  "effective_review_tier": "REQUIRES_STRONG_REVIEW",
   "required_review_roles": [
     "Code Reviewer"
   ],
@@ -22,30 +22,143 @@
     "TP-IMP-0089",
     "TP-IMP-0092"
   ],
-  "lifecycle_state": "AUTHORIZED_BLOCKED_ON_DEPS",
-  "attempt": 0,
-  "multica_issue_key": null,
-  "multica_issue_id": null,
-  "slice_branch": null,
-  "slice_pr_number": null,
-  "starting_checkpoint_sha": null,
-  "implementation_sha": null,
-  "qualified_sha": null,
-  "implementer_agent_id": null,
+  "lifecycle_state": "TECHNICALLY_ACCEPTED_DELEGATED",
+  "attempt": 1,
+  "multica_issue_key": "PAND-131",
+  "multica_issue_id": "01a2735e-da39-74e7-8672-42553fb6a1c7",
+  "slice_branch": "pand-tp-imp-0093",
+  "slice_pr_number": 116,
+  "starting_checkpoint_sha": "360a23565ea16117e03d269cf8b06cdb3590fdcc",
+  "implementation_sha": "9cd49944600aeec67ebd1ecc6c8f83c0f30077bf",
+  "qualified_sha": "9cd49944600aeec67ebd1ecc6c8f83c0f30077bf",
+  "implementer_agent_id": "4e5d6e08-6e28-4c49-b17a-c10a8b58fb96",
   "writer_grant_id": null,
-  "verification_status": "NOT_STARTED",
-  "verification_evidence": [],
-  "independent_review_ids": [],
-  "path_refinements": [],
+  "verification_status": "PASS",
+  "verification_evidence": [
+    {
+      "kind": "QA_VERIFICATION",
+      "verdict": "PASS",
+      "reviewed_sha": "9cd49944600aeec67ebd1ecc6c8f83c0f30077bf",
+      "reviewer_agent_id": "68a835d6-e39f-4869-8190-bf9146aea8a0",
+      "multica_comment_id": "01a2d19d-4b3a-715e-888c-8df848e76613",
+      "verdict_sha256": "a03bbfc2776e2cb8062de27d524d189f1cfde19a5873040213446e40de53f378"
+    }
+  ],
+  "independent_review_ids": [
+    "REV-TP-IMP-0093-CR",
+    "REV-TP-IMP-0093-SA"
+  ],
+  "path_refinements": [
+    {
+      "unit_id": "TP-IMP-0093",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2d123-d70a-7eac-ba27-1a3daf2eb1d8",
+      "reason": "Ruling item 1: cmd/tanpopo/main.go global persistent flags --profile/--admin-url/--org/--project/--env (flag>env) and doctor rewire to owned ops doctor command; support-bundle registration unchanged, support doctor code untouched. Tech Lead ruling 01a2d123 on PAND-131.",
+      "paths": [
+        "cmd/tanpopo/main.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0093",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2d123-d70a-7eac-ba27-1a3daf2eb1d8",
+      "reason": "Ruling item 2: new internal/cli/envregistry package (registry.go SSOT + registry_test.go parity/synthetic-probe tests) per DOC-12 §2 and Q1 census conditions. Tech Lead ruling 01a2d123 on PAND-131.",
+      "paths": [
+        "internal/cli/envregistry/registry.go",
+        "internal/cli/envregistry/registry_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0093",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2d123-d70a-7eac-ba27-1a3daf2eb1d8",
+      "reason": "Ruling item 3: scripts/ci/check.go --cli-env-parity AST gate wired into --all (AC-123-02); sensitive-prefix tier escalation to REQUIRES_STRONG_REVIEW accepted. Tech Lead ruling 01a2d123 on PAND-131.",
+      "paths": [
+        "scripts/ci/check.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0093",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2d123-d70a-7eac-ba27-1a3daf2eb1d8",
+      "reason": "Ruling Amendment A1: scripts/ci/check_test.go test sibling for parity-gate tests only. Tech Lead ruling 01a2d123 on PAND-131.",
+      "paths": [
+        "scripts/ci/check_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0093",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2d123-d70a-7eac-ba27-1a3daf2eb1d8",
+      "reason": "Ruling item 4: new docs/reference/cli-and-env.md human registry companion (DOC-12 §2 parity surface). Tech Lead ruling 01a2d123 on PAND-131.",
+      "paths": [
+        "docs/reference/cli-and-env.md"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0093",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2d123-d70a-7eac-ba27-1a3daf2eb1d8",
+      "reason": "Ruling item 5: new cli.init.*/cli.doctor.*/cli.remote.* keys only (no existing key text changed) in all 15 pkg i18n locale catalogs for en-parity. Tech Lead ruling 01a2d123 on PAND-131.",
+      "paths": [
+        "internal/pkg/i18n/locales/de.json",
+        "internal/pkg/i18n/locales/en.json",
+        "internal/pkg/i18n/locales/es.json",
+        "internal/pkg/i18n/locales/fr.json",
+        "internal/pkg/i18n/locales/id.json",
+        "internal/pkg/i18n/locales/it.json",
+        "internal/pkg/i18n/locales/ja.json",
+        "internal/pkg/i18n/locales/ko.json",
+        "internal/pkg/i18n/locales/pt.json",
+        "internal/pkg/i18n/locales/ru.json",
+        "internal/pkg/i18n/locales/th.json",
+        "internal/pkg/i18n/locales/tr.json",
+        "internal/pkg/i18n/locales/vi.json",
+        "internal/pkg/i18n/locales/zh-Hans.json",
+        "internal/pkg/i18n/locales/zh-Hant.json"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0093",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2d123-d70a-7eac-ba27-1a3daf2eb1d8",
+      "reason": "Ruling item 6: cmd/tanpopo/serve.go adds only --storage-engine and --data-dir flags, flag-beats-env via Changed(), defaults identical to current effective env defaults. Tech Lead ruling 01a2d123 on PAND-131.",
+      "paths": [
+        "cmd/tanpopo/serve.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0093",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2d123-d70a-7eac-ba27-1a3daf2eb1d8",
+      "reason": "Ruling Amendment A2: cmd/tanpopo/main_test.go and cmd/tanpopo/serve_test.go test siblings for globals/flags/doctor-rewire tests only. Tech Lead ruling 01a2d123 on PAND-131.",
+      "paths": [
+        "cmd/tanpopo/main_test.go",
+        "cmd/tanpopo/serve_test.go"
+      ]
+    }
+  ],
   "migration_refinements": [],
   "blocker_or_failure": null,
-  "acceptance_authority": null,
-  "accepted_by_role": null,
-  "accepted_comment_id": null,
+  "acceptance_authority": "DELEGATED_ENGINEERING_TEAM_DEC_105",
+  "accepted_by_role": "Tech Lead",
+  "accepted_comment_id": "01a2d123-d70a-7eac-ba27-1a3daf2eb1d8",
   "founder_final_acceptance": false,
   "w6_production_runtime_certified": false,
   "feature_count": 2,
   "ac_count": 6,
   "ctv_count": 0,
-  "obligation_count": 1
+  "obligation_count": 1,
+  "deviations": [
+    {
+      "id": "DEV-0093-A",
+      "summary": "AC-123-02 is claimed as the unregistered-env gate plus argv-secret refusal per ruling Q1, not as completed DOC-12 section 2 table parity: the registry records per-entry deferral reasons for DOC-12 section 2 envs whose flags did not land, and secret-bearing envs (master-key, Valkey/KMS secrets, witness seeds, custodied tokens) stay env/file/stdin only under the argv-secret ban.",
+      "source": "Ruling 01a2d123 (Q1); QA PASS 01a2d19d"
+    },
+    {
+      "id": "DEV-0093-B",
+      "summary": "OIDC-device server routes do not exist on develop yet, so the device-flow client is implemented and stub-tested while the real-binary E2E leg exercises PAT login; the PostgreSQL E2E leg is gated on TANPOPO_TEST_PG_DSN and runs in CI Stage 2. TTY masked prompts are stdin-based on unsupported platforms (fail-closed to --password-stdin).",
+      "source": "Ruling 01a2d123 (Q2); SA verdicts 01a2d13d/01a2d197"
+    }
+  ]
 }
