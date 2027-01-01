@@ -673,8 +673,8 @@ func (b *nativeBudgetSession) settle(
 		m := pricing.MediaUsage{
 			ImageCount:        max(int64(0), int64(usage.MediaUsage.ImageCount)),
 			ImagePixels:       max(int64(0), usage.MediaUsage.ImagePixels),
-			AudioInputMillis:  secondsToMillis(usage.MediaUsage.AudioInputSeconds),
-			AudioOutputMillis: secondsToMillis(usage.MediaUsage.AudioOutputSeconds),
+			AudioInputMillis:  audioMillisToInt64(usage.MediaUsage.AudioInputMillis),
+			AudioOutputMillis: audioMillisToInt64(usage.MediaUsage.AudioOutputMillis),
 			DocumentPages:     max(int64(0), int64(usage.MediaUsage.DocumentPages)),
 			RerankSearchUnits: max(int64(0), int64(usage.MediaUsage.RerankSearchUnits)),
 		}
@@ -769,15 +769,16 @@ func mulCapNativeInt64(a, b, limit int64) int64 {
 	return a * b
 }
 
-func secondsToMillis(sec float64) int64 {
-	if sec <= 0 || math.IsNaN(sec) || math.IsInf(sec, 0) {
-		return 0
-	}
-	v := math.Ceil(sec * 1000.0)
-	if v >= float64(math.MaxInt64) {
+// audioMillisToInt64 converts a guest integer-millis dimension into the
+// pricing int64 channel, saturating at MaxInt64. DEV-0085-D: budget
+// readers consume the integer-millis fields only — deprecated float
+// seconds were converted once at the host ABI boundary (or rejected)
+// and must never re-enter finops as float math here.
+func audioMillisToInt64(ms uint64) int64 {
+	if ms > math.MaxInt64 {
 		return math.MaxInt64
 	}
-	return int64(v)
+	return int64(ms)
 }
 
 func nativeLedgerAccuracy(acc port.UsageAccuracy) string {

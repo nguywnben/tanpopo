@@ -9,6 +9,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"math"
 	"net"
 	"os"
 	"path/filepath"
@@ -18,6 +19,8 @@ import (
 
 	"github.com/nguywnben/tanpopo/internal/config/snapshot"
 	"github.com/nguywnben/tanpopo/internal/extension/installer"
+	"github.com/nguywnben/tanpopo/internal/extension/port"
+	"github.com/nguywnben/tanpopo/internal/finops/pricing"
 )
 
 // dev0085dPollGuestWASM is a minimal canonical-envelope guest that imports
@@ -287,5 +290,54 @@ func TestDEV0085DTier3BuilderPropagatesABIVersion(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "abi_version") {
 		t.Fatalf("expected abi_version rejection, got %v", err)
+	}
+}
+
+// DEV-0085-D item 3: the ingress budget reader consumes the integer-millis
+// channel. Guest float seconds are deprecated wire fields that the host
+// boundary bridge already converted (ABI 1.0) or rejected (ABI 1.1); the
+// reader must not re-derive millis from floats.
+func TestDEV0085DConvertPortUsageToPricingUsesIntegerMillis(t *testing.T) {
+	u := &port.NormalizedUsage{
+		MediaUsage: &port.MediaUsage{
+			AudioInputMillis:   1500,
+			AudioOutputMillis:  2500,
+			AudioInputSeconds:  99.0,
+			AudioOutputSeconds: 88.0,
+		},
+	}
+	in := convertPortUsageToPricing(u, pricing.MediaUsage{}, 0, 0, false)
+	if in.Media.AudioInputMillis != 1500 {
+		t.Fatalf("integer AudioInputMillis must win over float seconds, got %d", in.Media.AudioInputMillis)
+	}
+	if in.Media.AudioOutputMillis != 2500 {
+		t.Fatalf("integer AudioOutputMillis must win over float seconds, got %d", in.Media.AudioOutputMillis)
+	}
+}
+
+func TestDEV0085DConvertPortUsageToPricingFloatOnlyIgnored(t *testing.T) {
+	u := &port.NormalizedUsage{
+		MediaUsage: &port.MediaUsage{
+			AudioInputSeconds:  1.5,
+			AudioOutputSeconds: 2.5,
+		},
+	}
+	reqMedia := pricing.MediaUsage{AudioInputMillis: 777}
+	in := convertPortUsageToPricing(u, reqMedia, 0, 0, false)
+	if in.Media.AudioInputMillis != 777 {
+		t.Fatalf("float-only input millis must fall back to request-declared media, got %d", in.Media.AudioInputMillis)
+	}
+	if in.Media.AudioOutputMillis != 0 {
+		t.Fatalf("float-only output millis must be ignored (0 floats into finops), got %d", in.Media.AudioOutputMillis)
+	}
+}
+
+func TestDEV0085DConvertPortUsageToPricingSaturatesMillis(t *testing.T) {
+	u := &port.NormalizedUsage{
+		MediaUsage: &port.MediaUsage{AudioInputMillis: math.MaxUint64},
+	}
+	in := convertPortUsageToPricing(u, pricing.MediaUsage{}, 0, 0, false)
+	if in.Media.AudioInputMillis != math.MaxInt64 {
+		t.Fatalf("uint64 millis must saturate to MaxInt64, got %d", in.Media.AudioInputMillis)
 	}
 }
