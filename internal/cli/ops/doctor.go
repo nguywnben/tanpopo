@@ -37,12 +37,13 @@ import (
 // (internal/cli/support) remains untouched.
 
 type doctorFlags struct {
-	root       string
-	pgDSNFile  string
-	liveProbe  bool
-	checkFIPS  bool
-	jsonOutput bool
-	outputFmt  string
+	root         string
+	pgDSNFile    string
+	expectedTime string
+	liveProbe    bool
+	checkFIPS    bool
+	jsonOutput   bool
+	outputFmt    string
 }
 
 type doctorDocCheck struct {
@@ -73,6 +74,7 @@ func newDoctorCommand(opts Options) *cobra.Command {
 	}
 	cmd.Flags().StringVar(&fl.root, "root", fl.root, i18n.T(loc, "cli.ops.doctor.flag.root"))
 	cmd.Flags().StringVar(&fl.pgDSNFile, "pg-dsn-file", "", i18n.T(loc, "cli.ops.doctor.flag.pg_dsn_file"))
+	cmd.Flags().StringVar(&fl.expectedTime, "expected-time", "", i18n.T(loc, "cli.ops.doctor.flag.expected_time"))
 	cmd.Flags().BoolVar(&fl.liveProbe, "live-probe", false, i18n.T(loc, "cli.ops.doctor.flag.live_probe"))
 	cmd.Flags().BoolVar(&fl.checkFIPS, "check-fips-readiness", false, i18n.T(loc, "cli.ops.doctor.flag.check_fips"))
 	cmd.Flags().BoolVar(&fl.jsonOutput, "json", false, i18n.T(loc, "cli.ops.doctor.flag.json"))
@@ -293,7 +295,7 @@ func collectDoctorSnapshot(ctx context.Context, opts Options, fl doctorFlags, fo
 	}
 	snap := doctorpkg.Snapshot{
 		Now:                 time.Now().UTC(),
-		ExpectedTime:        envVal("TANPOPO_EXPECTED_TIME"),
+		ExpectedTime:        expectedTimeValue(fl),
 		ListenAddr:          envOrDefault("TANPOPO_LISTEN_ADDR", "127.0.0.1:8080"),
 		AdminListenAddr:     envVal("TANPOPO_ADMIN_LISTEN_ADDR"),
 		MetricsListen:       envOrDefault("TANPOPO_METRICS_LISTEN", "127.0.0.1:9090"),
@@ -344,6 +346,13 @@ func collectDoctorSnapshot(ctx context.Context, opts Options, fl doctorFlags, fo
 		snap.LiveProbe = probeLiveDoctor(ctx, opts)
 	}
 	return snap
+}
+
+func expectedTimeValue(fl doctorFlags) string {
+	if value := strings.TrimSpace(fl.expectedTime); value != "" {
+		return value
+	}
+	return envVal("TANPOPO_EXPECTED_TIME")
 }
 
 func envOrDefault(name, fallback string) string {

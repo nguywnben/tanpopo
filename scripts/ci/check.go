@@ -24,6 +24,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/nguywnben/tanpopo/internal/cli/envregistry"
+
 	_ "modernc.org/sqlite"
 )
 
@@ -65,6 +67,7 @@ type checkOptions struct {
 	openapiParity bool
 	dbParity      bool
 	tdsBoundaries bool
+	cliEnvParity  bool
 }
 
 func main() {
@@ -88,6 +91,7 @@ func runCLI(args []string, stdout, stderr io.Writer) int {
 	fsFlags.BoolVar(&opts.openapiParity, "openapi-router-parity", false, "verify every registered Go router route is documented in OpenAPI (TP-IMP-0048, progressive)")
 	fsFlags.BoolVar(&opts.dbParity, "db-parity", false, "verify SQLite/PostgreSQL schema parity: live migration chain vs db/spec-check fixtures, 130 tables / 1,786 columns (TP-IMP-0051 + TP-IMP-0060/0068 DEC-106, active)")
 	fsFlags.BoolVar(&opts.tdsBoundaries, "tds-boundaries", false, "verify zero raw Astryx imports outside adapters/astryx quarantine (TP-IMP-0055, active)")
+	fsFlags.BoolVar(&opts.cliEnvParity, "cli-env-parity", false, "verify every TANPOPO_* read is registered in internal/cli/envregistry and documented (DOC-12 §2, TP-IMP-0093)")
 
 	if err := fsFlags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -96,7 +100,7 @@ func runCLI(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	if opts.runAll || (!opts.pureGoBuild && !opts.dag && !opts.floorGuard && !opts.license && !opts.lockfiles && !opts.canary && !opts.uiLayout && !opts.finopsNoFloat && !opts.openapiParity && !opts.dbParity && !opts.tdsBoundaries) {
+	if opts.runAll || (!opts.pureGoBuild && !opts.dag && !opts.floorGuard && !opts.license && !opts.lockfiles && !opts.canary && !opts.uiLayout && !opts.finopsNoFloat && !opts.openapiParity && !opts.dbParity && !opts.tdsBoundaries && !opts.cliEnvParity) {
 		opts.pureGoBuild = true
 		opts.dag = true
 		opts.floorGuard = true
@@ -108,6 +112,7 @@ func runCLI(args []string, stdout, stderr io.Writer) int {
 		opts.openapiParity = true
 		opts.dbParity = true
 		opts.tdsBoundaries = true
+		opts.cliEnvParity = true
 	}
 
 	absRoot, err := filepath.Abs(opts.rootDir)
@@ -188,6 +193,13 @@ func runChecks(opts checkOptions) ([]Violation, error) {
 		}
 		all = append(all, v...)
 	}
+	if opts.cliEnvParity {
+		v, err := checkCLIEnvParity(opts.rootDir)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, v...)
+	}
 	if opts.uiLayout {
 		v, err := checkUILayout(opts.rootDir)
 		if err != nil {
@@ -231,6 +243,20 @@ func runChecks(opts checkOptions) ([]Violation, error) {
 // internal/finops (TP-IMP-0048 staged gate, active immediately). Money paths
 // must use integer picounits (Uint128Pico kernel lands in TP-IMP-0049);
 // non-money packages are out of scope and unaffected.
+// checkCLIEnvParity is the DOC-12 §2 registry gate (TP-IMP-0093, R3):
+// every TANPOPO_* read in cmd/+internal/ must be registered in
+// internal/cli/envregistry and documented in docs/reference/cli-and-env.md.
+func checkCLIEnvParity(rootDir string) ([]Violation, error) {
+	findings := envregistry.CheckParity(rootDir)
+	findings = append(findings, envregistry.CheckDocs(rootDir, "docs/reference/cli-and-env.md")...)
+	sort.Strings(findings)
+	violations := make([]Violation, 0, len(findings))
+	for _, finding := range findings {
+		violations = append(violations, Violation{Check: "cli-env-parity", Rule: "env-registry", Message: finding})
+	}
+	return violations, nil
+}
+
 func checkFinopsNoFloat(rootDir string) ([]Violation, error) {
 	var violations []Violation
 	scope := filepath.Join(rootDir, "internal", "finops")

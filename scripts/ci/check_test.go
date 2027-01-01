@@ -490,6 +490,25 @@ func TestFinopsNoFloatGate(t *testing.T) {
 	assertViolationsContainRule(t, dirty, checkOptions{finopsNoFloat: true}, "finops-float-type")
 }
 
+// TestCLIEnvParityGate is the TP-IMP-0093 R3/A1 gate test: the wired
+// --cli-env-parity check passes on the real tree and fails on a synthetic
+// unregistered read.
+func TestCLIEnvParityGate(t *testing.T) {
+	repoRoot := filepath.Join("..", "..")
+	violations, err := runChecks(checkOptions{rootDir: repoRoot, cliEnvParity: true})
+	if err != nil {
+		t.Fatalf("unexpected execution error: %v", err)
+	}
+	if len(violations) != 0 {
+		t.Fatalf("real-tree env parity violations: %v", violations)
+	}
+
+	dirty := seedCleanRepo(t)
+	writeTestFile(t, dirty, "cmd/tanpopo/envprobe.go", "package main\n\nimport \"os\"\n\nvar _ = os.Getenv(\"TANPOPO_SYNTHETIC_GATE\")\n")
+	writeTestFile(t, dirty, "docs/reference/cli-and-env.md", "# registry\n")
+	assertViolationsContainRule(t, dirty, checkOptions{cliEnvParity: true}, "env-registry")
+}
+
 func TestOpenapiRouterParityGate(t *testing.T) {
 	seedParity := func(t *testing.T, adminRoute, dataplaneRoute, extraDataplanePath string) string {
 		t.Helper()

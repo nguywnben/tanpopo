@@ -20,6 +20,7 @@ import (
 
 	admincli "github.com/nguywnben/tanpopo/internal/cli/admin"
 	bundlecli "github.com/nguywnben/tanpopo/internal/cli/bundle"
+	"github.com/nguywnben/tanpopo/internal/cli/envregistry"
 	opscli "github.com/nguywnben/tanpopo/internal/cli/ops"
 	"github.com/nguywnben/tanpopo/internal/cli/plugin"
 	"github.com/nguywnben/tanpopo/internal/cli/remote"
@@ -192,6 +193,8 @@ func runWithContext(ctx context.Context, args []string, stdout, stderr io.Writer
 		Stdout:       stdout,
 		Locale:       loc,
 		AdminURLFlag: &adminURLFlag,
+		// DOC-CFG-01 ghost detection against the DOC-12 §2 registry.
+		DoctorRegisteredEnvs: envregistry.RegisteredEnvs(),
 	}))
 	addMergedCommands(rootCmd, remote.NewCommands(remote.Options{
 		OutputFormat: &outputFmt,
