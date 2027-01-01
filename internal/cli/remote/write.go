@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"runtime"
 	"strconv"
 	"strings"
 
@@ -156,9 +157,25 @@ func applySetPairs(body map[string]any, pairs []string) error {
 }
 
 func scanSecretBodyKeys(body map[string]any) bool {
-	for key := range body {
-		if secretBodyKeys[strings.ToLower(key)] {
-			return true
+	return scanSecretValue(body)
+}
+
+// scanSecretValue walks nested objects/arrays after normalizeValue so a
+// secret key buried in a --payload/--set JSON value is refused like a
+// top-level one (argv exposure is the threat, at any depth).
+func scanSecretValue(value any) bool {
+	switch typed := value.(type) {
+	case map[string]any:
+		for key, item := range typed {
+			if secretBodyKeys[strings.ToLower(key)] || scanSecretValue(item) {
+				return true
+			}
+		}
+	case []any:
+		for _, item := range typed {
+			if scanSecretValue(item) {
+				return true
+			}
 		}
 	}
 	return false
@@ -181,6 +198,10 @@ func buildVerbBody(cmd *cobra.Command, opts Options, spec verbSpec, fl verbFlags
 			// Secret supplied via --set/argv instead of stdin/file.
 			return nil, cliError(testharness.ExitSecurity, i18n.T(loc, "cli.remote.err.argv_secret"), nil)
 		}
+		if scanSecretBodyKeys(body) {
+			// Nested secret key supplied via --set JSON on argv.
+			return nil, cliError(testharness.ExitSecurity, i18n.T(loc, "cli.remote.err.argv_secret"), nil)
+		}
 		if fl.fromStdin && strings.TrimSpace(fl.fromFile) != "" {
 			return nil, cliError(testharness.ExitValidation, i18n.T(loc, "cli.remote.err.secret_source_conflict"), nil)
 		}
@@ -199,6 +220,13 @@ func buildVerbBody(cmd *cobra.Command, opts Options, spec verbSpec, fl verbFlags
 			}
 			raw, err = io.ReadAll(io.LimitReader(stdin, (1<<20)+1))
 		} else {
+			info, serr := os.Stat(fl.fromFile)
+			if serr != nil {
+				return nil, cliError(testharness.ExitValidation, i18n.T(loc, "cli.remote.err.secret_read_failed"), serr)
+			}
+			if runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
+				return nil, cliError(testharness.ExitSecurity, i18n.T(loc, "cli.remote.err.file_insecure"), nil)
+			}
 			raw, err = os.ReadFile(fl.fromFile)
 		}
 		if err != nil || len(raw) > 1<<20 {

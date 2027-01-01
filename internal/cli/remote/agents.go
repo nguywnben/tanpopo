@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -709,6 +710,9 @@ func logoutCmd(opts Options) *cobra.Command {
 			}
 			store := newFileCredentialStore(opts)
 			found, err := store.Delete(name)
+			if errors.Is(err, errInsecureCredential) {
+				return insecureCredentialError(loc)
+			}
 			if err != nil {
 				return cliError(testharness.ExitInternal, i18n.T(loc, "cli.remote.logout.err.failed"), err)
 			}

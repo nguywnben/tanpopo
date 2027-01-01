@@ -84,11 +84,34 @@ func newFileCredentialStore(opts Options) *fileCredentialStore {
 	return &fileCredentialStore{path: credentialConfigPath(opts)}
 }
 
+// gateCredentialFile refuses non-regular, symlinked, or
+// group/world-readable credential files. It runs before any read or
+// parse so no caller ever trusts content from an insecure file.
+func gateCredentialFile(path string) error {
+	info, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
+		return errInsecureCredential
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
+		return errInsecureCredential
+	}
+	return nil
+}
+
 func (s *fileCredentialStore) loadRaw() (credentialFile, bool, error) {
 	var out credentialFile
 	out.Profiles = map[string]credentialProfile{}
 	if s.path == "" {
 		return out, false, nil
+	}
+	if err := gateCredentialFile(s.path); err != nil {
+		return out, false, err
 	}
 	raw, err := os.ReadFile(s.path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -135,19 +158,6 @@ func (s *fileCredentialStore) Load(profile string) (credentialProfile, bool, err
 	if s.path == "" {
 		return credentialProfile{}, false, nil
 	}
-	info, err := os.Lstat(s.path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return credentialProfile{}, false, nil
-	}
-	if err != nil {
-		return credentialProfile{}, false, err
-	}
-	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
-		return credentialProfile{}, false, errInsecureCredential
-	}
-	if runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
-		return credentialProfile{}, false, errInsecureCredential
-	}
 	file, _, err := s.loadRaw()
 	if err != nil {
 		return credentialProfile{}, false, err
@@ -163,7 +173,11 @@ func (s *fileCredentialStore) Save(profile string, value credentialProfile) erro
 		return errors.New("credential config path unavailable")
 	}
 	file, _, err := s.loadRaw()
-	if err != nil {
+	if errors.Is(err, errInsecureCredential) {
+		// Never carry unchecked profiles from an insecure file into the
+		// next 0600 write; start from a fresh profile set.
+		file = credentialFile{Profiles: map[string]credentialProfile{}}
+	} else if err != nil {
 		return err
 	}
 	file.Profiles[profile] = value
@@ -268,20 +282,24 @@ func resolveRemoteTarget(opts Options) (remoteTarget, error) {
 	needFile := explicit || target.Token == "" || target.Base == ""
 	if needFile {
 		store := newFileCredentialStore(opts)
+		// loadRaw permission-gates before parsing, so the selected
+		// profile name is never trusted from an insecure file.
 		file, _, err := store.loadRaw()
+		if errors.Is(err, errInsecureCredential) {
+			return target, insecureCredentialError(loc)
+		}
 		if err != nil {
 			return target, cliError(testharness.ExitContract, i18n.T(loc, "cli.remote.login.err.config_corrupt"), err)
 		}
 		name := selectedProfileName(opts, file)
 		target.Profile = name
-		// Permission gate runs before trusting any profile content.
-		if _, _, err := store.Load(name); err != nil {
-			if errors.Is(err, errInsecureCredential) {
-				return target, insecureCredentialError(loc)
-			}
+		profile, ok, err := store.Load(name)
+		if errors.Is(err, errInsecureCredential) {
+			return target, insecureCredentialError(loc)
+		}
+		if err != nil {
 			return target, cliError(testharness.ExitContract, i18n.T(loc, "cli.remote.login.err.config_corrupt"), err)
 		}
-		profile, ok, _ := store.Load(name)
 		if ok {
 			if target.Base == "" {
 				target.Base = strings.TrimSpace(profile.AdminURL)

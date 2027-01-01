@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -268,5 +269,57 @@ func TestRemoteTreeExposesFullNounVerbSurfaceAndAliases(t *testing.T) {
 		if found == nil || found.Name() != tc.canonical {
 			t.Fatalf("alias %q resolved to %v, want %q", tc.alias, found, tc.canonical)
 		}
+	}
+}
+
+func TestNestedSecretPayloadRefusedBeforeRequest(t *testing.T) {
+	cap, srv := newVerbCaptureServer(t)
+	var out bytes.Buffer
+	opts := verbTestOptions(srv, &out, "")
+	hitsBefore := cap.hits
+	err := runVerbArgs(t, opts, "route", "create", "--payload", `{"name":"x","nested":{"secret_value":"argv-probe"}}`)
+	if err == nil || testharness.CodeOf(err) != testharness.ExitSecurity {
+		t.Fatalf("nested payload err=%v, want security", err)
+	}
+	if cap.hits != hitsBefore {
+		t.Fatal("server received request despite nested argv secret")
+	}
+	err = runVerbArgs(t, opts, "route", "create", "--set", "name=x", "--set", `meta=[{"token":"argv-probe"}]`)
+	if err == nil || testharness.CodeOf(err) != testharness.ExitSecurity {
+		t.Fatalf("nested --set err=%v, want security", err)
+	}
+	if cap.hits != hitsBefore {
+		t.Fatal("server received request despite nested argv secret via --set")
+	}
+}
+
+func TestSecretFromFileInsecureRefused(t *testing.T) {
+	cap, srv := newVerbCaptureServer(t)
+	secretPath := filepath.Join(t.TempDir(), "secret.txt")
+	perm := os.FileMode(0o600)
+	if runtime.GOOS != "windows" {
+		perm = 0o644
+	}
+	if err := os.WriteFile(secretPath, []byte("s3cr3t-value\n"), perm); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	opts := verbTestOptions(srv, &out, "")
+	hitsBefore := cap.hits
+	err := runVerbArgs(t, opts, "secret", "create", "--from-file", secretPath, "--set", "name=slot1")
+	if runtime.GOOS == "windows" {
+		if err != nil {
+			t.Fatalf("secret create from 0600 file (windows): %v", err)
+		}
+		if cap.body["secret_value"] != "s3cr3t-value" {
+			t.Fatalf("secret create sent body=%v", cap.body)
+		}
+		return
+	}
+	if err == nil || testharness.CodeOf(err) != testharness.ExitSecurity {
+		t.Fatalf("insecure secret file err=%v, want security", err)
+	}
+	if cap.hits != hitsBefore {
+		t.Fatal("server received request despite insecure secret file")
 	}
 }

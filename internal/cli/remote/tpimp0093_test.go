@@ -245,3 +245,29 @@ func TestOIDCDeviceLoginMintsAndStoresPAT(t *testing.T) {
 		t.Fatal("device login output leaked token")
 	}
 }
+
+func TestSaveOverInsecureFileDropsUncheckedProfiles(t *testing.T) {
+	ct := newCredentialTestServer(t)
+	configDir := t.TempDir()
+	planted := "current_profile: old\nprofiles:\n  old:\n    admin_url: " + ct.srv.URL + "\n    token: planted-token\n"
+	configPath := filepath.Join(configDir, "config.yaml")
+	if err := os.WriteFile(configPath, []byte(planted), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	opts := credentialTestOptions(ct, configDir, "pat_tp_good\n", &out)
+	if err := runCredentialRoot(t, opts, "login", "--method", "pat", "--token-stdin",
+		"--admin-url", ct.srv.URL, "--profile", "fresh"); err != nil {
+		t.Fatalf("login over insecure file failed: %v", err)
+	}
+	raw, err := os.ReadFile(configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), "fresh") {
+		t.Fatalf("repaired config missing fresh profile: %s", raw)
+	}
+	if runtime.GOOS != "windows" && strings.Contains(string(raw), "planted-token") {
+		t.Fatal("unchecked profile from insecure file carried into repaired config")
+	}
+}

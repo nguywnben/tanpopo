@@ -257,6 +257,43 @@ func TestInitRefusesIMDSBeforeAnyPost(t *testing.T) {
 	}
 }
 
+func TestInitRefusesNonLoopbackHTTPBeforeAnyRequest(t *testing.T) {
+	// SA High-1: plaintext HTTP off-loopback must be refused locally
+	// (exit 14) before any dial, for both the admin URL and the
+	// provider endpoint URL. Literal TEST-NET hosts are never dialed.
+	format := "json"
+	run := func(t *testing.T, args ...string) (int, *initCapture) {
+		t.Helper()
+		capture := &initCapture{}
+		srv := initTestServer(t, false, capture)
+		var out bytes.Buffer
+		opts := Options{OutputFormat: &format, Stdout: &out, Stdin: strings.NewReader("owner-password-123\n"), Stderr: io.Discard, DataRoot: t.TempDir()}
+		full := append([]string{"init", "--non-interactive", "--owner-email", "owner@example.test",
+			"--password-stdin", "--custody-acknowledged",
+			"--bootstrap-token-file", writeInitToken(t, 0o600)}, args...)
+		_ = srv
+		code, _ := runOpsRoot(t, opts, full...)
+		return code, capture
+	}
+	code, capture := run(t, "--provider", "ollama", "--ollama-url", "http://127.0.0.1:11434",
+		"--admin-url", "http://203.0.113.10:8080")
+	if code != testharness.ExitSecurity {
+		t.Fatalf("init non-loopback http admin exit = %d, want %d (security)", code, testharness.ExitSecurity)
+	}
+	if capture.posts != 0 {
+		t.Fatalf("bootstrap posts = %d, want 0 (refused before any request)", capture.posts)
+	}
+
+	code, capture = run(t, "--provider", "openai-compatible", "--endpoint-url", "http://203.0.113.10/v1",
+		"--admin-url", "http://127.0.0.1:8080")
+	if code != testharness.ExitSecurity {
+		t.Fatalf("init non-loopback http endpoint exit = %d, want %d (security)", code, testharness.ExitSecurity)
+	}
+	if capture.posts != 0 {
+		t.Fatalf("bootstrap posts = %d, want 0 (refused before any request)", capture.posts)
+	}
+}
+
 func TestInitAlreadyInitializedFailsClosed(t *testing.T) {
 	capture := &initCapture{}
 	srv := initTestServer(t, true, capture)

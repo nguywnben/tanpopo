@@ -31,7 +31,8 @@ import (
 // TP-IMP-0093 (FEAT-119/BR-119-01, AC-119-01/02): headless `tanpopo init`
 // Day-0 quickstart. Mirrors the Console /setup atomic bootstrap contract:
 // status probe, optional local-preset probe, single POST
-// /admin/v1/bootstrap/complete (410 on replay, unconditional IMDS block),
+// /admin/v1/bootstrap/complete (410 on replay; preset IMDS literal-host
+// pre-check plus the egress metadata-address backstop),
 // one-time virtual key receipt. Secrets are read only from stdin/files,
 // never from argv literals.
 
@@ -149,9 +150,20 @@ func readInitSecrets(loc i18n.Locale, opts Options, fl initFlags, reader *bufio.
 	if fl.nonInteractive {
 		return out, cliError(testharness.ExitValidation, i18n.T(loc, "cli.ops.init.err.password_required"), nil)
 	}
-	// Interactive: prompt on stderr, read one line from stdin.
+	// Interactive: prompt on stderr. On a TTY the password is read with
+	// echo disabled (fail closed where no-echo is unavailable); piped
+	// stdin keeps the scripted line read.
 	if _, err := fmt.Fprint(initStderr(opts), i18n.T(loc, "cli.ops.init.prompt.password")); err != nil {
 		return out, cliError(testharness.ExitInternal, i18n.T(loc, "cli.ops.init.err.prompt"), err)
+	}
+	if stdinIsTerminal(opts) {
+		password, nerr := readPasswordNoEcho(opts)
+		if nerr != nil {
+			return out, cliError(testharness.ExitSecurity, i18n.T(loc, "cli.ops.init.err.password_tty_unavailable"), nerr)
+		}
+		_, _ = fmt.Fprintln(initStderr(opts))
+		out.password = password
+		return out, nil
 	}
 	line, err := readLine()
 	if err != nil && strings.TrimSpace(line) == "" {
@@ -175,6 +187,23 @@ func promptInitValue(opts Options, reader *bufio.Reader, label string) (string, 
 func isIMDSHost(host string) bool {
 	lower := strings.ToLower(strings.TrimSpace(host))
 	return lower == "169.254.169.254" || lower == "fd00:ec2::254" || lower == "[fd00:ec2::254]"
+}
+
+func isLoopbackHost(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip, err := netip.ParseAddr(host)
+	return err == nil && ip.IsLoopback()
+}
+
+func stdinIsTerminal(opts Options) bool {
+	file, ok := initStdin(opts).(*os.File)
+	if !ok {
+		return false
+	}
+	info, err := file.Stat()
+	return err == nil && info.Mode()&os.ModeCharDevice != 0
 }
 
 func initGuardedClient(opts Options, rawURL string) (*http.Client, *url.URL, string, error) {
@@ -348,6 +377,9 @@ func runInit(cmd *cobra.Command, opts Options, fl initFlags) error {
 			return cliError(testharness.ExitValidation, i18n.T(loc, "cli.ops.init.err.endpoint_invalid"), perr)
 		} else if isIMDSHost(parsed.Hostname()) {
 			return cliError(testharness.ExitSecurity, i18n.T(loc, "cli.ops.init.err.imds_blocked"), nil)
+		} else if parsed.Scheme == "http" && !isLoopbackHost(parsed.Hostname()) {
+			// Day-0 secrets must never traverse plaintext HTTP off-loopback.
+			return cliError(testharness.ExitSecurity, i18n.T(loc, "cli.ops.init.err.insecure_url"), nil)
 		}
 	}
 
@@ -357,6 +389,11 @@ func runInit(cmd *cobra.Command, opts Options, fl initFlags) error {
 	}
 	if adminURL == "" {
 		adminURL = "http://127.0.0.1:8080"
+	}
+	if parsed, perr := url.Parse(adminURL); perr == nil && parsed.Scheme == "http" && !isLoopbackHost(parsed.Hostname()) {
+		// The bootstrap token and owner password must never traverse
+		// plaintext HTTP off-loopback (same rule as the remote client).
+		return cliError(testharness.ExitSecurity, i18n.T(loc, "cli.ops.init.err.insecure_url"), nil)
 	}
 	adminClient, _, adminBase, err := initGuardedClient(opts, adminURL)
 	if err != nil {
