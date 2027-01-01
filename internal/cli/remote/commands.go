@@ -55,38 +55,56 @@ func resolveLocale(opts Options) i18n.Locale {
 
 type endpoint struct{ use, short, path string }
 
-// NewCommands builds the supported Admin API read command tree.
+// NewCommands builds the supported Admin API command tree: preserved
+// read commands plus the TP-IMP-0093 authenticated write/lifecycle verbs
+// (verbs.go) with DOC-12 singular/plural aliases.
 func NewCommands(opts Options) []*cobra.Command {
 	loc := resolveLocale(opts)
 	config := group("config", i18n.T(loc, "cli.remote.config.short"))
 	config.AddCommand(getCommand(opts, endpoint{"show", i18n.T(loc, "cli.remote.config.show.short"), "/admin/v1/overview/summary"}))
 
 	provider := group("provider", i18n.T(loc, "cli.remote.provider.short"))
+	provider.Aliases = []string{"providers"}
 	provider.AddCommand(getCommand(opts, endpoint{"list", i18n.T(loc, "cli.remote.provider.list.short"), "/admin/v1/provider-adapters"}))
 	connections := group("connections", i18n.T(loc, "cli.remote.provider.connections.short"))
 	connections.AddCommand(getCommand(opts, endpoint{"list", i18n.T(loc, "cli.remote.provider.connections.list.short"), "/admin/v1/connections"}))
+	addVerbs(connections, opts, connectionWriteSpecs())
 	provider.AddCommand(connections)
 
 	model := group("model", i18n.T(loc, "cli.remote.model.short"))
+	model.Aliases = []string{"models"}
 	model.AddCommand(getCommand(opts, endpoint{"list", i18n.T(loc, "cli.remote.model.list.short"), "/admin/v1/models"}))
+	addVerbs(model, opts, modelWriteSpecs())
+	model.AddCommand(deploymentsGroup(opts))
 
 	route := group("route", i18n.T(loc, "cli.remote.route.short"))
+	route.Aliases = []string{"routes"}
 	route.AddCommand(getCommand(opts, endpoint{"list", i18n.T(loc, "cli.remote.route.list.short"), "/admin/v1/routes"}))
 	route.AddCommand(explainCommand(opts))
+	addVerbs(route, opts, routeWriteSpecs())
 
 	key := group("key", i18n.T(loc, "cli.remote.key.short"))
-	key.AddCommand(getCommand(opts, endpoint{"list", i18n.T(loc, "cli.remote.key.list.short"), "/admin/v1/virtual-keys"}))
+	key.Aliases = []string{"vkey", "vkeys", "keys"}
+	key.AddCommand(buildVerbCommand(opts, verbSpec{
+		Use: "list", ShortKey: "cli.remote.key.list.short",
+		Method: http.MethodGet, Path: "/admin/v1/virtual-keys", List: true, ExpiredOK: true,
+	}))
+	addVerbs(key, opts, keyWriteSpecs())
 
 	budget := group("budget", i18n.T(loc, "cli.remote.budget.short"))
+	budget.Aliases = []string{"budgets"}
 	budget.AddCommand(getCommand(opts, endpoint{"inspect", i18n.T(loc, "cli.remote.budget.inspect.short"), "/admin/v1/budgets"}))
+	addVerbs(budget, opts, budgetWriteSpecs())
+	budget.AddCommand(budgetLeasesGroup(opts))
 
-	audit := group("audit", i18n.T(loc, "cli.remote.audit.short"))
-	audit.AddCommand(getCommand(opts, endpoint{"list", i18n.T(loc, "cli.remote.audit.list.short"), "/admin/v1/audit-events"}))
-	audit.AddCommand(apiCommand(opts, endpoint{"verify", i18n.T(loc, "cli.remote.audit.verify.short"), "/admin/v1/audit-events/verify"}, http.MethodPost))
-
-	killswitch := group("killswitch", i18n.T(loc, "cli.remote.killswitch.short"))
-	killswitch.AddCommand(getCommand(opts, endpoint{"list", i18n.T(loc, "cli.remote.killswitch.list.short"), "/admin/v1/kill-switches"}))
-	return []*cobra.Command{config, provider, model, route, key, budget, audit, killswitch, tracesCommand(opts), loginCmd(opts), logoutCmd(opts), whoamiCmd(opts), agentConfigCommand(opts)}
+	audit := makeAuditGroup(opts)
+	killswitch := makeKillswitchGroup(opts)
+	return []*cobra.Command{
+		config, provider, model, route, key, budget, audit, killswitch,
+		orgGroup(opts), projectGroup(opts), policyGroup(opts), mcpGroup(opts), a2aGroup(opts),
+		secretGroup(opts), vaultGroup(opts), adminRemoteGroup(opts), securityGroup(opts),
+		tracesCommand(opts), loginCmd(opts), logoutCmd(opts), whoamiCmd(opts), agentConfigCommand(opts),
+	}
 }
 
 func group(use, short string) *cobra.Command {
