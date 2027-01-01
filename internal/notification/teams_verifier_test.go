@@ -248,9 +248,8 @@ type countingRoundTripper struct {
 
 func (c *countingRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
 	*c.hits++
-	base := c.base
-	if base == nil {
-		base = http.DefaultTransport
+	if c.base == nil {
+		return nil, fmt.Errorf("countingRoundTripper: nil base transport")
 	}
-	return base.RoundTrip(req)
+	return c.base.RoundTrip(req)
 }
