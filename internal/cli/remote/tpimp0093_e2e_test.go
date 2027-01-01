@@ -20,6 +20,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -56,7 +57,11 @@ func e2eFreePort(t *testing.T) string {
 
 func TestTPIMP0093RealBinaryRemoteParity(t *testing.T) {
 	root := e2eRepoRoot(t)
-	bin := filepath.Join(t.TempDir(), "tanpopo")
+	binName := "tanpopo"
+	if runtime.GOOS == "windows" {
+		binName += ".exe"
+	}
+	bin := filepath.Join(t.TempDir(), binName)
 	build := exec.Command("go", "build", "-o", bin, "./cmd/tanpopo")
 	build.Dir = root
 	build.Env = append(os.Environ(), "CGO_ENABLED=0")
