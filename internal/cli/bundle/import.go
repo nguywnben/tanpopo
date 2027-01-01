@@ -4,15 +4,23 @@
 package bundle
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
+	"net"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/nguywnben/tanpopo/internal/extension/registry"
+	"github.com/nguywnben/tanpopo/internal/security/egress"
+	"github.com/nguywnben/tanpopo/internal/storage/postgres"
 	"github.com/nguywnben/tanpopo/internal/storage/sqlite"
 )
 
@@ -26,19 +34,39 @@ type ImportOptions struct {
 	MirrorTo      string
 	Now           func() time.Time
 	LookupEnv     func(string) (string, bool)
+	// DryRun verifies and previews (serials, packages, revocations)
+	// without writing dest dirs, mirrors, or DB rows (TP-IMP-0089).
+	DryRun bool
+	// BundleOCIMirrorRoot is the explicit --bundle-oci-mirror-root;
+	// it beats TANPOPO_BUNDLE_OCI_MIRROR_ROOT and, alone, selects a
+	// plain local mirror directory (TP-IMP-0089/AC-111-03).
+	BundleOCIMirrorRoot string
+	// PGDSNFile points at a bounded file holding the PostgreSQL DSN
+	// (inline DSNs on argv are rejected by the CLI layer).
+	PGDSNFile string
+	// AdminURL + AdminToken enable Remote CLI import parity
+	// (POST /admin/v1/extensions/bundles/import).
+	AdminURL   string
+	AdminToken string
+	HTTPClient *http.Client
 }
 
 // ImportResult summarizes atomically imported extensions, feeds, and optional local mirrors.
 type ImportResult struct {
-	Status          string   `json:"status" yaml:"status"`
-	BundleSHA256    string   `json:"bundle_sha256" yaml:"bundle_sha256"`
-	KeyID           string   `json:"key_id" yaml:"key_id"`
-	DestDir         string   `json:"dest_dir" yaml:"dest_dir"`
-	MirrorDir       string   `json:"mirror_dir,omitempty" yaml:"mirror_dir,omitempty"`
-	ImportedCount   int      `json:"imported_count" yaml:"imported_count"`
-	ExtensionSlugs  []string `json:"extension_slugs,omitempty" yaml:"extension_slugs,omitempty"`
-	AppliedIndex    bool     `json:"applied_index" yaml:"applied_index"`
-	AppliedRevoc    bool     `json:"applied_revocations" yaml:"applied_revocations"`
+	Status         string   `json:"status" yaml:"status"`
+	BundleSHA256   string   `json:"bundle_sha256" yaml:"bundle_sha256"`
+	KeyID          string   `json:"key_id" yaml:"key_id"`
+	DestDir        string   `json:"dest_dir" yaml:"dest_dir"`
+	MirrorDir      string   `json:"mirror_dir,omitempty" yaml:"mirror_dir,omitempty"`
+	ImportedCount  int      `json:"imported_count" yaml:"imported_count"`
+	ExtensionSlugs []string `json:"extension_slugs,omitempty" yaml:"extension_slugs,omitempty"`
+	AppliedIndex   bool     `json:"applied_index" yaml:"applied_index"`
+	AppliedRevoc   bool     `json:"applied_revocations" yaml:"applied_revocations"`
+	// DryRun preview fields (TP-IMP-0089/AC-111-03).
+	DryRun            bool                       `json:"dry_run" yaml:"dry_run"`
+	IndexSerial       int64                      `json:"index_serial,omitempty" yaml:"index_serial,omitempty"`
+	RevocationSerial  int64                      `json:"revocation_serial,omitempty" yaml:"revocation_serial,omitempty"`
+	RevocationEntries []registry.RevocationEntry `json:"revocation_entries,omitempty" yaml:"revocation_entries,omitempty"`
 }
 
 // ImportBundle verifies the entire .tpbundle before touching destination files or DB,
@@ -46,6 +74,14 @@ type ImportResult struct {
 func ImportBundle(ctx context.Context, opts ImportOptions) (*ImportResult, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
+	}
+	// Remote CLI parity (TP-IMP-0089/BR-111-02): --admin-url delegates
+	// verification+import to the Control Plane endpoint.
+	if strings.TrimSpace(opts.AdminURL) != "" {
+		return remoteImportBundle(ctx, opts)
+	}
+	if strings.TrimSpace(opts.DBPath) != "" && strings.TrimSpace(opts.PGDSNFile) != "" {
+		return nil, validationFail("--db and --pg-dsn-file are mutually exclusive", nil)
 	}
 	lookupEnv := opts.LookupEnv
 	if lookupEnv == nil {
@@ -96,9 +132,45 @@ func ImportBundle(ctx context.Context, opts ImportOptions) (*ImportResult, error
 		}
 	}
 
+	// PostgreSQL dual-engine path (TP-IMP-0089/AC-111-01): DSN comes
+	// from a bounded file only, never argv; schema is operator-managed
+	// (SkipMigrate) and the registry store detects the PG dialect.
+	if pgFile := strings.TrimSpace(opts.PGDSNFile); pgFile != "" {
+		rawDSN, rerr := readRegularFileBounded(pgFile, 64<<10)
+		if rerr != nil {
+			return nil, validationFail(fmt.Sprintf("failed reading --pg-dsn-file %q", pgFile), rerr)
+		}
+		dsn := strings.TrimSpace(string(rawDSN))
+		if dsn == "" {
+			return nil, validationFail("--pg-dsn-file is empty", nil)
+		}
+		pgStore, perr := postgres.Open(ctx, postgres.Options{DSN: dsn, SkipMigrate: true})
+		if perr != nil {
+			return nil, contractFail("failed opening PostgreSQL bundle database", perr)
+		}
+		dbClose = pgStore.Close
+		defer func() {
+			if dbClose != nil {
+				_ = dbClose()
+			}
+		}()
+		rs, rerr := registry.NewSQLStore(pgStore.RawDB(), opts.Now)
+		if rerr != nil {
+			return nil, rerr
+		}
+		regStore = rs
+		var lerr error
+		if lastIdxSerial, lerr = regStore.LastIndexSerial(ctx); lerr != nil {
+			return nil, fmt.Errorf("read stored index serial: %w", lerr)
+		}
+		if lastRevSerial, lerr = regStore.LastRevocationSerial(ctx); lerr != nil {
+			return nil, fmt.Errorf("read stored revocation serial: %w", lerr)
+		}
+	}
+
 	// Verify 100% of bundle signatures, digests, .tpkg entries, and revocation expiry BEFORE
 	// modifying destination state or mirroring artifacts (CT-31 atomic fail-closed).
-	verified, err := verifyAndReadBundle(ctx, VerifyOptions{
+	verified, err := registry.ReadVerifiedBundle(ctx, registry.VerifyOptions{
 		BundlePath:           opts.BundlePath,
 		PublicKeyPath:        opts.PublicKeyPath,
 		DataDir:              opts.DataDir,
@@ -111,13 +183,35 @@ func ImportBundle(ctx context.Context, opts ImportOptions) (*ImportResult, error
 		return nil, err
 	}
 
+	// TP-IMP-0089/AC-111-03: explicit --bundle-oci-mirror-root beats
+	// the env fallback inside oci:// resolution; with no --mirror-to
+	// it selects a plain local mirror directory.
+	mirrorRootOverride := strings.TrimSpace(opts.BundleOCIMirrorRoot)
+	absDestEarly, _ := filepath.Abs(destDir)
+	if opts.DryRun {
+		_ = absDestEarly
+		return &ImportResult{
+			Status:            "DRY_RUN",
+			DryRun:            true,
+			BundleSHA256:      verified.Result.BundleSHA256,
+			KeyID:             verified.Result.KeyID,
+			DestDir:           absDestEarly,
+			ImportedCount:     len(verified.Manifest.Artifacts),
+			ExtensionSlugs:    verified.Result.ExtensionSlugs,
+			IndexSerial:       verified.Result.IndexSerial,
+			RevocationSerial:  verified.Result.RevocationSerial,
+			RevocationEntries: verified.RevEntries,
+		}, nil
+	}
 	var mirrorDir string
 	if rawMirror := strings.TrimSpace(opts.MirrorTo); rawMirror != "" {
-		resolvedMirror, merr := resolveOfflineMirrorDir(rawMirror, lookupEnv)
+		resolvedMirror, merr := resolveOfflineMirrorDir(rawMirror, lookupEnv, mirrorRootOverride)
 		if merr != nil {
 			return nil, merr
 		}
 		mirrorDir = resolvedMirror
+	} else if mirrorRootOverride != "" {
+		mirrorDir = mirrorRootOverride
 	}
 
 	// Stage into a sibling temporary directory so any I/O failure preserves destDir untouched.
@@ -219,21 +313,18 @@ func ImportBundle(ctx context.Context, opts ImportOptions) (*ImportResult, error
 		mirrorDir = absMirror
 	}
 
+	// SA-M2/AC-111-01: cursors + feeds + bundle.imported audit commit
+	// in ONE store transaction (inside ApplyVerifiedBundle); any
+	// failure rolls back with the dest/mirror swaps above, so no
+	// advanced cursor can strand behind rolled-back files.
 	appliedIndex := false
 	appliedRevoc := false
 	if regStore != nil {
-		if verified.IndexFeed != nil {
-			if err := regStore.ApplyIndexFeed(ctx, verified.IndexFeed.VersionSerial, verified.IndexFeed.ExpiresAt, verified.IndexEntries); err != nil {
-				return nil, contractFail("failed persisting verified marketplace index", err)
-			}
-			appliedIndex = true
+		ai, ar, aerr := regStore.ApplyVerifiedBundle(ctx, verified, "")
+		if aerr != nil {
+			return nil, contractFail("failed persisting verified marketplace feeds", aerr)
 		}
-		if verified.RevFeed != nil {
-			if err := regStore.ApplyRevocationFeed(ctx, verified.RevFeed.VersionSerial, verified.RevFeed.ExpiresAt, verified.RevEntries); err != nil {
-				return nil, contractFail("failed persisting verified revocation feed", err)
-			}
-			appliedRevoc = true
-		}
+		appliedIndex, appliedRevoc = ai, ar
 	}
 
 	committed = true
@@ -242,19 +333,22 @@ func ImportBundle(ctx context.Context, opts ImportOptions) (*ImportResult, error
 	}
 
 	return &ImportResult{
-		Status:         "IMPORTED",
-		BundleSHA256:   verified.Result.BundleSHA256,
-		KeyID:          verified.Result.KeyID,
-		DestDir:        absDest,
-		MirrorDir:      mirrorDir,
-		ImportedCount:  len(verified.Manifest.Artifacts),
-		ExtensionSlugs: verified.Result.ExtensionSlugs,
-		AppliedIndex:   appliedIndex,
-		AppliedRevoc:   appliedRevoc,
+		Status:            "IMPORTED",
+		BundleSHA256:      verified.Result.BundleSHA256,
+		KeyID:             verified.Result.KeyID,
+		DestDir:           absDest,
+		MirrorDir:         mirrorDir,
+		ImportedCount:     len(verified.Manifest.Artifacts),
+		ExtensionSlugs:    verified.Result.ExtensionSlugs,
+		AppliedIndex:      appliedIndex,
+		AppliedRevoc:      appliedRevoc,
+		IndexSerial:       verified.Result.IndexSerial,
+		RevocationSerial:  verified.Result.RevocationSerial,
+		RevocationEntries: verified.RevEntries,
 	}, nil
 }
 
-func resolveOfflineMirrorDir(raw string, lookupEnv func(string) (string, bool)) (string, error) {
+func resolveOfflineMirrorDir(raw string, lookupEnv func(string) (string, bool), rootOverride ...string) (string, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
 		return "", nil
@@ -272,7 +366,10 @@ func resolveOfflineMirrorDir(raw string, lookupEnv func(string) (string, bool)) 
 			return "", validationFail(fmt.Sprintf("invalid oci:// mirror URI %q", raw), err)
 		}
 		root := ""
-		if lookupEnv != nil {
+		if len(rootOverride) > 0 {
+			root = strings.TrimSpace(rootOverride[0])
+		}
+		if root == "" && lookupEnv != nil {
 			root, _ = lookupEnv("TANPOPO_BUNDLE_OCI_MIRROR_ROOT")
 		}
 		root = strings.TrimSpace(root)
@@ -323,4 +420,103 @@ func prepareDirSwap(stageDir, targetDir string) (commit func(), rollback func(),
 		}
 	}
 	return commit, rollback, nil
+}
+
+// remoteImportBundle implements Remote CLI parity
+// (TP-IMP-0089/BR-111-02): POST bundle bytes to the Control Plane
+// import endpoint. HTTPS is required off-loopback; a bearer token
+// (field or TANPOPO_API_TOKEN) is mandatory and never logged.
+func remoteImportBundle(ctx context.Context, opts ImportOptions) (*ImportResult, error) {
+	lookupEnv := opts.LookupEnv
+	if lookupEnv == nil {
+		lookupEnv = os.LookupEnv
+	}
+	token := strings.TrimSpace(opts.AdminToken)
+	if token == "" {
+		if v, ok := lookupEnv("TANPOPO_API_TOKEN"); ok {
+			token = strings.TrimSpace(v)
+		}
+	}
+	if token == "" {
+		return nil, validationFail("remote bundle import requires a bearer token via TANPOPO_API_TOKEN", nil)
+	}
+	endpointBase := strings.TrimSuffix(strings.TrimSpace(opts.AdminURL), "/")
+	u, err := url.Parse(endpointBase)
+	if err != nil || u.Hostname() == "" || u.User != nil {
+		return nil, validationFail(fmt.Sprintf("invalid --admin-url %q", opts.AdminURL), err)
+	}
+	if u.Scheme == "http" && !isLoopbackHost(u.Hostname()) {
+		return nil, validationFail("--admin-url requires https for non-loopback hosts", nil)
+	}
+	if u.Scheme != "https" && u.Scheme != "http" {
+		return nil, validationFail(fmt.Sprintf("unsupported --admin-url scheme %q (https required)", u.Scheme), nil)
+	}
+	raw, err := readRegularFileBounded(opts.BundlePath, MaxBundleCompressedBytes)
+	if err != nil {
+		return nil, validationFail(fmt.Sprintf("failed reading bundle %q", opts.BundlePath), err)
+	}
+	endpoint := endpointBase + "/admin/v1/extensions/bundles/import"
+	if opts.DryRun {
+		endpoint += "?dry_run=true"
+	}
+	req, rerr := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(raw))
+	if rerr != nil {
+		return nil, validationFail("cannot construct remote bundle import request", rerr)
+	}
+	req.Header.Set("Content-Type", "application/octet-stream")
+	req.Header.Set("Authorization", "Bearer "+token)
+	defer req.Header.Del("Authorization")
+	client := opts.HTTPClient
+	if client == nil {
+		loopback := isLoopbackHost(u.Hostname())
+		policy := egress.Policy{AllowedHosts: []string{u.Hostname()}, AllowedPorts: []int{bundleRemotePort(u)}, RequireTLS: u.Scheme == "https", AllowPrivateIP: loopback}
+		if loopback {
+			policy.AllowedCIDRs = []string{"127.0.0.1/32", "::1/128"}
+		}
+		guarded, gerr := egress.NewGuardedHTTPClient(egress.ClientConfig{
+			Policy:                   policy,
+			Resolver:                 egress.NewStdHostResolver(),
+			Timeout:                  5 * time.Minute,
+			MaxRedirects:             0,
+			DenyCrossOriginRedirects: true,
+		})
+		if gerr != nil {
+			return nil, contractFail("failed configuring guarded remote bundle client", gerr)
+		}
+		client = guarded
+	}
+	resp, derr := client.Do(req)
+	if derr != nil {
+		return nil, contractFail("remote bundle import request failed", derr)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusAccepted {
+		return nil, contractFail(fmt.Sprintf("remote bundle import returned HTTP %d", resp.StatusCode), nil)
+	}
+	var result ImportResult
+	if derr := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&result); derr != nil {
+		return nil, contractFail("remote bundle import returned invalid result document", derr)
+	}
+	result.DryRun = opts.DryRun
+	return &result, nil
+}
+
+func bundleRemotePort(u *url.URL) int {
+	if rawPort := u.Port(); rawPort != "" {
+		if portNum, err := strconv.Atoi(rawPort); err == nil && portNum > 0 {
+			return portNum
+		}
+	}
+	if u.Scheme == "http" {
+		return 80
+	}
+	return 443
+}
+
+func isLoopbackHost(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }

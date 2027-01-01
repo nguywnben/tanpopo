@@ -790,6 +790,11 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		{Method: http.MethodPost, Path: "/admin/v1/marketplace/publisher/validate", Action: rbac.ActionExtensionStage, Handler: s.handleValidatePublisherSubmission},
 		{Method: http.MethodPost, Path: "/admin/v1/marketplace/review-requests", Action: rbac.ActionExtensionRead, Handler: s.handleRequestMarketplaceReview},
 		{Method: http.MethodPost, Path: "/admin/v1/marketplace/catalog/{packageId}/versions/{version}/yank", Action: rbac.ActionExtensionApprove, Handler: s.handleYankMarketplaceVersion},
+		// TP-IMP-0089 governed private sources + bundle courier import
+		// (FEAT-109/110/111; wiring sanction granted on PAND-127 ruling
+		// 01a2c43b-028f-7d1a-a98d-990601bd0559).
+		{Method: http.MethodPost, Path: "/admin/v1/extension-sources", Action: rbac.ActionExtensionStage, Handler: s.handleRegisterExtensionSource},
+		{Method: http.MethodPost, Path: "/admin/v1/extensions/bundles/import", Action: rbac.ActionExtensionStage, Handler: s.handleImportExtensionBundle},
 		{Method: http.MethodPost, Path: "/admin/v1/extensions/{installationId}/quarantine", Action: rbac.ActionExtensionQuarantine, Handler: s.handleQuarantineExtension},
 		{Method: http.MethodPost, Path: "/admin/v1/extensions/{installationId}/unquarantine", Action: rbac.ActionExtensionQuarantine, Handler: s.handleUnquarantineExtension},
 		{Method: http.MethodPost, Path: "/admin/v1/extensions/{installationId}/upgrade", Action: rbac.ActionExtensionStage, Handler: s.handleUpgradeExtension},

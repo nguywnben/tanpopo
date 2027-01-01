@@ -32,13 +32,22 @@ const (
 	marketplaceFeedKeysEnv       = "TANPOPO_MARKETPLACE_FEED_PUBLIC_KEYS"
 )
 
-func startMarketplaceRuntime(ctx context.Context, store *registry.SQLStore, lifecycle *installer.LifecycleService, snaps *snapshot.Manager, audit port.AuditSink) <-chan struct{} {
+func startMarketplaceRuntime(ctx context.Context, store *registry.SQLStore, lifecycle *installer.LifecycleService, snaps *snapshot.Manager, audit port.AuditSink, pollEnabled bool) <-chan struct{} {
 	done := make(chan struct{})
-	keys, keyErr := configuredMarketplaceKeyring(os.Getenv(marketplaceFeedKeysEnv))
-	indexURL := strings.TrimSpace(os.Getenv(marketplaceIndexURLEnv))
-	revocationsURL := strings.TrimSpace(os.Getenv(marketplaceRevocationsURLEnv))
-	pollFeeds := keyErr == nil && (indexURL != "" || revocationsURL != "")
-	if keyErr != nil && (indexURL != "" || revocationsURL != "") {
+	// TP-IMP-0089/AC-109-01 (PAND-127 addendum item 8): polling is
+	// opt-in via --revocation-feed-poll; when disabled the env feed
+	// values are ignored entirely (zero outbound sockets at boot,
+	// local Reconcile only). Enabled behavior is unchanged.
+	var keys registry.Keyring
+	var keyErr error
+	indexURL, revocationsURL := "", ""
+	if pollEnabled {
+		keys, keyErr = configuredMarketplaceKeyring(os.Getenv(marketplaceFeedKeysEnv))
+		indexURL = strings.TrimSpace(os.Getenv(marketplaceIndexURLEnv))
+		revocationsURL = strings.TrimSpace(os.Getenv(marketplaceRevocationsURLEnv))
+	}
+	pollFeeds := pollEnabled && keyErr == nil && (indexURL != "" || revocationsURL != "")
+	if pollEnabled && keyErr != nil && (indexURL != "" || revocationsURL != "") {
 		log.Printf("marketplace feed polling disabled: invalid public key configuration: %v", keyErr)
 	}
 	var indexSyncer *registry.IndexSyncer

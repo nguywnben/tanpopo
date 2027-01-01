@@ -239,6 +239,26 @@ components:
           type: object
           description: Returned on 409 optimistic_lock_conflict so Console renders side-by-side diff (UX-AC-11).
 
+    ExtensionSourceResource:
+      type: object
+      required: [id, org_id, source_kind, uri, pinned_digest_or_commit, enabled]
+      properties:
+        id:
+          type: string
+        org_id:
+          type: string
+        source_kind:
+          type: string
+          enum: [OCI_REGISTRY, GIT_COMMIT_PINNED, ENTERPRISE_MIRROR, OFFLINE_BUNDLE]
+        uri:
+          type: string
+        pinned_digest_or_commit:
+          type: string
+        secret_slot_id:
+          type: string
+          nullable: true
+        enabled:
+          type: boolean
     CanonicalErrorEnvelope:
       type: object
       additionalProperties: false
@@ -6635,6 +6655,114 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
 
+  /admin/v1/extension-sources:
+    post:
+      tags: [ExtensionsAndMarketplace]
+      operationId: registerExtensionSource
+      summary: Register a governed private extension source (TP-IMP-0089/FEAT-110)
+      description: Validates the immutable pinning contract for a private git/OCI/mirror/offline-bundle source. Mutable git refs fail closed with 422 mutable_git_ref_prohibited; fetch-time SSRF and host-allowlist enforcement lives in the registry resolvers.
+      parameters:
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [source_kind, uri]
+              properties:
+                source_kind:
+                  type: string
+                  enum: [OCI_REGISTRY, GIT_COMMIT_PINNED, ENTERPRISE_MIRROR, OFFLINE_BUNDLE]
+                uri:
+                  type: string
+                expected_sha256:
+                  type: string
+                  pattern: '^[a-f0-9]{64}$'
+                secret_slot_id:
+                  type: string
+                  nullable: true
+      responses:
+        "201":
+          description: Registered source descriptor
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ExtensionSourceResource" }
+        "400":
+          description: Invalid source descriptor
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "422":
+          description: Mutable ref or unpinned digest prohibited
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+  /admin/v1/extensions/bundles/import:
+    post:
+      tags: [ExtensionsAndMarketplace]
+      operationId: importExtensionBundle
+      summary: Import an air-gap .tpbundle courier (TP-IMP-0089/FEAT-111)
+      description: Streams a signed .tpbundle; signature, tar-bound, and monotonic-serial verification complete before any DB write. Rollback replays fail with 409 bundle_rollback_detected and traversal entries with 422 archive_path_traversal. Set dry_run=true to preview without applying.
+      parameters:
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+        - name: dry_run
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        "200":
+          description: Bundle verified (dry-run preview or imported)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, bundle_sha256, key_id, imported_count]
+                properties:
+                  status:
+                    type: string
+                    enum: [IMPORTED, DRY_RUN]
+                  bundle_sha256:
+                    type: string
+                  key_id:
+                    type: string
+                  dry_run:
+                    type: boolean
+                  imported_count:
+                    type: integer
+                  extension_slugs:
+                    type: array
+                    items:
+                      type: string
+                  applied_index:
+                    type: boolean
+                  applied_revocations:
+                    type: boolean
+                  index_serial:
+                    type: integer
+                    format: int64
+                  revocation_serial:
+                    type: integer
+                    format: int64
+        "409":
+          description: Bundle serials at or below stored high-water mark
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "422":
+          description: Archive path traversal or bundle verification failure
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
   /admin/v1/marketplace/review-requests:
     post:
       tags: [ExtensionsAndMarketplace]

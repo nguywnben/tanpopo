@@ -2957,6 +2957,47 @@
         ],
         "type": "object"
       },
+      "ExtensionSourceResource": {
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "org_id": {
+            "type": "string"
+          },
+          "pinned_digest_or_commit": {
+            "type": "string"
+          },
+          "secret_slot_id": {
+            "nullable": true,
+            "type": "string"
+          },
+          "source_kind": {
+            "enum": [
+              "OCI_REGISTRY",
+              "GIT_COMMIT_PINNED",
+              "ENTERPRISE_MIRROR",
+              "OFFLINE_BUNDLE"
+            ],
+            "type": "string"
+          },
+          "uri": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "org_id",
+          "source_kind",
+          "uri",
+          "pinned_digest_or_commit",
+          "enabled"
+        ],
+        "type": "object"
+      },
       "FinOpsCalcPreviewRequest": {
         "properties": {
           "cache_read_1h": {
@@ -13783,6 +13824,203 @@
         "summary": "Patch enterprise fields or suspend (status) (FEAT-066)",
         "tags": [
           "TenancyAndRBAC"
+        ]
+      }
+    },
+    "/admin/v1/extension-sources": {
+      "post": {
+        "description": "Validates the immutable pinning contract for a private git/OCI/mirror/offline-bundle source. Mutable git refs fail closed with 422 mutable_git_ref_prohibited; fetch-time SSRF and host-allowlist enforcement lives in the registry resolvers.",
+        "operationId": "registerExtensionSource",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CsrfTokenHeader"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "expected_sha256": {
+                    "pattern": "^[a-f0-9]{64}$",
+                    "type": "string"
+                  },
+                  "secret_slot_id": {
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "source_kind": {
+                    "enum": [
+                      "OCI_REGISTRY",
+                      "GIT_COMMIT_PINNED",
+                      "ENTERPRISE_MIRROR",
+                      "OFFLINE_BUNDLE"
+                    ],
+                    "type": "string"
+                  },
+                  "uri": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "source_kind",
+                  "uri"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExtensionSourceResource"
+                }
+              }
+            },
+            "description": "Registered source descriptor"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid source descriptor"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "Mutable ref or unpinned digest prohibited"
+          }
+        },
+        "summary": "Register a governed private extension source (TP-IMP-0089/FEAT-110)",
+        "tags": [
+          "ExtensionsAndMarketplace"
+        ]
+      }
+    },
+    "/admin/v1/extensions/bundles/import": {
+      "post": {
+        "description": "Streams a signed .tpbundle; signature, tar-bound, and monotonic-serial verification complete before any DB write. Rollback replays fail with 409 bundle_rollback_detected and traversal entries with 422 archive_path_traversal. Set dry_run=true to preview without applying.",
+        "operationId": "importExtensionBundle",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CsrfTokenHeader"
+          },
+          {
+            "in": "query",
+            "name": "dry_run",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "applied_index": {
+                      "type": "boolean"
+                    },
+                    "applied_revocations": {
+                      "type": "boolean"
+                    },
+                    "bundle_sha256": {
+                      "type": "string"
+                    },
+                    "dry_run": {
+                      "type": "boolean"
+                    },
+                    "extension_slugs": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "imported_count": {
+                      "type": "integer"
+                    },
+                    "index_serial": {
+                      "format": "int64",
+                      "type": "integer"
+                    },
+                    "key_id": {
+                      "type": "string"
+                    },
+                    "revocation_serial": {
+                      "format": "int64",
+                      "type": "integer"
+                    },
+                    "status": {
+                      "enum": [
+                        "IMPORTED",
+                        "DRY_RUN"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "bundle_sha256",
+                    "key_id",
+                    "imported_count"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Bundle verified (dry-run preview or imported)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bundle serials at or below stored high-water mark"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "Archive path traversal or bundle verification failure"
+          }
+        },
+        "summary": "Import an air-gap .tpbundle courier (TP-IMP-0089/FEAT-111)",
+        "tags": [
+          "ExtensionsAndMarketplace"
         ]
       }
     },

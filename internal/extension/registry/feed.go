@@ -27,11 +27,15 @@ import (
 const MaxFeedBytes = 8 << 20
 
 var (
-	ErrInvalidFeed       = errors.New("registry: invalid feed")
-	ErrInvalidSignature  = errors.New("registry: invalid feed signature")
-	ErrFeedExpired       = errors.New("registry: feed expired")
-	ErrFeedRollback      = errors.New("registry: feed serial did not increase")
-	ErrUnknownSigningKey = errors.New("registry: unknown feed signing key")
+	ErrInvalidFeed      = errors.New("registry: invalid feed")
+	ErrInvalidSignature = errors.New("registry: invalid feed signature")
+	ErrFeedExpired      = errors.New("registry: feed expired")
+	ErrFeedRollback     = errors.New("registry: feed serial did not increase")
+	// ErrSystemPrincipalMissing fails a CRITICAL_MALICIOUS feed
+	// transaction closed when no org-less system principal exists to
+	// trigger the emergency kill switch (TP-IMP-0089/CR-Required).
+	ErrSystemPrincipalMissing = errors.New("registry: system principal missing for revocation kill switch")
+	ErrUnknownSigningKey      = errors.New("registry: unknown feed signing key")
 )
 
 type FeedKind string
@@ -53,7 +57,24 @@ type FeedPayload struct {
 	VersionSerial int64           `json:"version_serial"`
 	ExpiresAt     time.Time       `json:"expires_at"`
 	Entries       json.RawMessage `json:"entries"`
+	// TimestampVersion / SnapshotVersion carry the TUF role versions
+	// (TP-IMP-0089/FEAT-109): zero means the producer did not emit them
+	// and the stored cursor versions are preserved unchanged.
+	TimestampVersion int64 `json:"timestamp_version,omitempty"`
+	SnapshotVersion  int64 `json:"snapshot_version,omitempty"`
 }
+
+// Canonical revocation severities stored in extension_revocations.
+const (
+	SeverityCritical          = "CRITICAL"
+	SeverityCriticalMalicious = "CRITICAL_MALICIOUS"
+	SeverityHigh              = "HIGH"
+	SeverityVulnerableAdvised = "VULNERABLE_UPGRADE_ADVISED"
+	// SeverityVulnerabilityHigh is the spec-document spelling of the
+	// canonical HIGH severity; feeds may emit either and the decoder
+	// canonicalizes to HIGH (schema CHECK admits only HIGH).
+	SeverityVulnerabilityHigh = "VULNERABILITY_HIGH"
+)
 
 type IndexEntry struct {
 	PackageSlug string `json:"package_slug"`
@@ -77,12 +98,14 @@ type Keyring map[string]ed25519.PublicKey
 // must persist the serial and feed contents in one transaction before exposing
 // the new feed to readers.
 type VerifiedFeed struct {
-	Kind          FeedKind
-	VersionSerial int64
-	ExpiresAt     time.Time
-	Entries       json.RawMessage
-	Payload       json.RawMessage
-	KeyID         string
+	Kind             FeedKind
+	VersionSerial    int64
+	ExpiresAt        time.Time
+	Entries          json.RawMessage
+	Payload          json.RawMessage
+	KeyID            string
+	TimestampVersion int64
+	SnapshotVersion  int64
 }
 
 // VerifyFeed checks envelope shape, trusted key, signature, expiry, and strict
@@ -120,7 +143,7 @@ func VerifyFeed(kind FeedKind, raw []byte, keys Keyring, lastSerial int64, now t
 	if payload.ExpiresAt.IsZero() || !now.Before(payload.ExpiresAt) {
 		return nil, ErrFeedExpired
 	}
-	return &VerifiedFeed{Kind: kind, VersionSerial: payload.VersionSerial, ExpiresAt: payload.ExpiresAt, Entries: append(json.RawMessage(nil), payload.Entries...), Payload: append(json.RawMessage(nil), envelope.Payload...), KeyID: envelope.KeyID}, nil
+	return &VerifiedFeed{Kind: kind, VersionSerial: payload.VersionSerial, ExpiresAt: payload.ExpiresAt, Entries: append(json.RawMessage(nil), payload.Entries...), Payload: append(json.RawMessage(nil), envelope.Payload...), KeyID: envelope.KeyID, TimestampVersion: payload.TimestampVersion, SnapshotVersion: payload.SnapshotVersion}, nil
 }
 
 func signingPayload(kind FeedKind, payload []byte) []byte {
@@ -178,12 +201,16 @@ func DecodeRevocationEntries(feed *VerifiedFeed) ([]RevocationEntry, error) {
 	if err := decodeOne(feed.Entries, &entries); err != nil || entries == nil {
 		return nil, fmt.Errorf("%w: malformed revocation entries", ErrInvalidFeed)
 	}
-	for _, entry := range entries {
+	for i, entry := range entries {
 		if strings.TrimSpace(entry.PackageSlug) == "" || strings.TrimSpace(entry.VersionOrSHA256) == "" || strings.TrimSpace(entry.Reason) == "" {
 			return nil, fmt.Errorf("%w: incomplete revocation entry", ErrInvalidFeed)
 		}
 		switch entry.Severity {
-		case "CRITICAL", "CRITICAL_MALICIOUS", "HIGH", "VULNERABLE_UPGRADE_ADVISED":
+		case SeverityCritical, SeverityCriticalMalicious, SeverityHigh, SeverityVulnerableAdvised:
+		case SeverityVulnerabilityHigh:
+			// Canonicalize the spec spelling to the stored severity.
+			entry.Severity = SeverityHigh
+			entries[i] = entry
 		default:
 			return nil, fmt.Errorf("%w: unsupported revocation severity", ErrInvalidFeed)
 		}

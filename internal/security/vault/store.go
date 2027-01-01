@@ -30,6 +30,10 @@ const (
 	SecretKindMTLSClientCert  = "MTLS_CLIENT_CERT"
 	SecretKindWebhookHMAC     = "WEBHOOK_HMAC_SECRET"
 	SecretKindOCIRegistryAuth = "OCI_REGISTRY_AUTH"
+	// SecretKindGitSourceAuth seals HTTPS credentials for pinned-ref
+	// git archive fetches (TP-IMP-0089/FEAT-110; schema CHECK permits
+	// GIT_SOURCE_AUTH since migrations 0031/PG0011).
+	SecretKindGitSourceAuth = "GIT_SOURCE_AUTH"
 )
 
 func isValidSecretKind(kind string) bool {
@@ -40,7 +44,8 @@ func isValidSecretKind(kind string) bool {
 		SecretKindAWSSigV4Key,
 		SecretKindMTLSClientCert,
 		SecretKindWebhookHMAC,
-		SecretKindOCIRegistryAuth:
+		SecretKindOCIRegistryAuth,
+		SecretKindGitSourceAuth:
 		return true
 	default:
 		return false
