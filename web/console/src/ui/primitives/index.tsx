@@ -420,14 +420,16 @@ export function EmptyState({
   title,
   description,
   action,
+  headingLevel = 3,
 }: {
   title: string;
   description?: string;
   action?: ReactNode;
+  headingLevel?: 2 | 3;
 }) {
   return (
     <div className="tp-empty-wrap">
-      <AstryxEmptyState title={title} description={description} actions={action} isCompact headingLevel={3} />
+      <AstryxEmptyState title={title} description={description} actions={action} isCompact headingLevel={headingLevel} />
     </div>
   );
 }
