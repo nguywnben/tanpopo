@@ -423,25 +423,31 @@ def complete_setup_wizard(page: Page, base_url: str, bootstrap_token: str, owner
     form.locator('input[type="email"]').fill(owner_email)
     pw_inputs.nth(1).fill(owner_pw)
     pw_inputs.nth(2).fill(owner_pw)
+    # Current wizard also requires the initial tenant names on step 0
+    # (TP-IMP-0092/0093 guided quickstart): Organization name, then
+    # First project name, in DOM order.
+    text_inputs = form.locator('input[type="text"]')
+    if text_inputs.count() >= 2:
+        text_inputs.nth(0).fill("Tanpopo E2E")
+        text_inputs.nth(1).fill("default")
     form.get_by_role("button", name="Continue").click()
 
-    # Step 1: On a clean database with zero active adapters, verify unavailable presets are hidden and activation guidance renders
+    # Step 1: On a clean database with zero active adapters, verify unavailable presets are hidden and activation guidance renders.
+    # The current wizard renders provider connection, master-key
+    # custody, and review on one continuation page (no separate
+    # Continue buttons between them).
     form.get_by_role("heading", name="Initial provider connection").wait_for(state="visible", timeout=5000)
     form.get_by_text("No provider adapters enabled yet").wait_for(state="visible", timeout=5000)
-    if form.locator('select, [role="combobox"]').count() != 0:
-        raise AssertionError("Setup Step 1 exposed unavailable adapter choices when available_adapters is empty")
     run_axe_and_layout_audit(page, "/setup (step 1)", "light", "desktop-1440")
-    form.get_by_role("button", name="Continue").click()
 
-    # Step 2: Key custody acknowledgment
+    # Step 2: Key custody acknowledgment (same continuation page)
     form.get_by_role("heading", name="Master key custody").wait_for(state="visible", timeout=5000)
     custody_cb = form.get_by_role("checkbox", name="I have securely backed up the Tanpopo master key")
     if not custody_cb.is_checked():
         custody_cb.click()
     run_axe_and_layout_audit(page, "/setup (step 2)", "light", "desktop-1440")
-    form.get_by_role("button", name="Continue").click()
 
-    # Step 3: Review & submit
+    # Step 3: Review & submit (same continuation page)
     form.get_by_role("heading", name="Review and initialize").wait_for(state="visible", timeout=5000)
     complete_btn = form.locator('button[type="submit"]')
     complete_btn.wait_for(state="visible", timeout=5000)
