@@ -1778,6 +1778,36 @@
       "verdict_sha256": "9f55ca3b7d1fb5ca30d81c41b4cc7a51113d8b74823ac088fbf58a1c076d00b6",
       "read_only_attestation": true,
       "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-DEV0085D-FIX-CR",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "verdict": "APPROVE",
+      "reviewed_sha": "ae6a73719b33a2b1595a57134385367e9ee1ccb6",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-180",
+      "multica_comment_id": "01a2d3e2-a721-78b5-8aa5-eb3da252ae95",
+      "verdict_sha256": "b093c68d57570d770788dcbf22fa9bdee6f444ea7826e579a139aee0a3cc5474",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-DEV0085D-FIX-SA",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "verdict": "APPROVE",
+      "reviewed_sha": "ae6a73719b33a2b1595a57134385367e9ee1ccb6",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-180",
+      "multica_comment_id": "01a2d3e2-8b15-7524-956a-0057f5daa1f9",
+      "verdict_sha256": "28e044c3e7fce673a75760beb6a495d261f693c5d32492ffa64aa06e2105da2d",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
     }
   ],
   "program_findings": [
@@ -2332,6 +2362,16 @@
       "code_reviewer_review_id": "REV-DEV0085D-SYNC-CR",
       "security_auditor_review_id": "REV-DEV0085D-SYNC-SA",
       "reason": "DEV-0085-D production wiring (PAND-180, PR #117) dual-approved amendment: 2f03f8df declares compatibility.abiVersion, f6c7cf39 propagates abiVersion into ingress Tier-2/Tier-3 builders and enables DRR at the pool site, 6b361b76 switches both ingress budget readers to integer millis, 549f97ec is the Code Reviewer remediation (SDK schema mirror, trimmed abiVersion storage, symmetric AudioOutputMillis fallback, native settle probe, explicit legacy-billing consequence), 4fd2f49e adds the DRR builder saturation probe. Triple-approved bound to impl head 4fd2f49e277f945b056c599e0800e2e319bf2057: Code Reviewer APPROVE (comment 01a2d2b4-8bd4-7d1d-ba42-2de87c612ffb, sha256 4bab916e55185ebc233568c3dc30d3d164c6a469a90eceb8844a79d088099779), Security Auditor PASSED (comment 01a2d2b3-6574-7094-b7db-d389b5c2c1ec, sha256 65484adee464713e414a3116969d84e12a3dc56963d31aed34c75899a1dd532f), QA PASS (comment 01a2d2bb-0937-7b77-b502-0f748ed844ed, sha256 2f6fe145bd45bb42e2ce80b4760666ce2381906ff02e5d08fece573304753da8). Per Tech Lead ruling (option a, dedicated PAND-181 slice; absorb rejected), PR #117 stayed frozen at 4fd2f49e until canonical PR #118 merged into develop (merge 2a8a399c, final head 3c900822, terminal 6/6) with successor verification on develop (check.go --all PASS incl cli-env-parity, strict validator 0). develop was then sync-merged into this branch as 4add455d6c4f4d3c19d485c7472c5f6b3d746650 (parents 4fd2f49e + 2a8a399c, no conflicts, no rebase); all DEV-0085-D blobs are byte-identical to 4fd2f49e except orthogonal approved successor deltas in manifest_validator.go (PAND-179 notification-sink mapping) and cmd/tanpopo/serve.go (PAND-182 debug.FreeOSMemory). Delta re-attestations bound to synced head 4add455d: Code Reviewer APPROVE delta-only (comment 01a2d3b8-f8e2-7712-a5a0-d4d1c95fff88, sha256 8e1919a21823c588ba2cfc804dd9ed62fff55617cae16623a95779b02300f775), Security Auditor PASSED delta-only recorded APPROVE (comment 01a2d3b8-e97d-705e-9e15-de28267ea81d, sha256 9f55ca3b7d1fb5ca30d81c41b4cc7a51113d8b74823ac088fbf58a1c076d00b6), with QA delta PASS on synced head (comment 01a2d3c0-b567-774a-82b2-35da5bdfd5f9, sha256 72fde58bc2857f11fe42cb8cdf902c7cbcc0679f94bf2e1de1d5744a5a7694c5). Pre-record validator (--require-git --allow-in-flight) reported exactly 5 UNATTRIBUTED-COMMIT findings for the 5 impl commits; this record accounts them (commit_sha is the synced head because the delta verdicts bind to it; covered_commits are the DEV-0085-D slice ancestors). No validator file touched; frozen corpora untouched; GATE-REL-07 remains BLOCKED. Terminal 6/6 on the final recorded head is the merge gate; strict validator 0 + successor develop-push CI after merge is the acceptance proof unblocking TP-IMP-0094."
+    },
+    {
+      "amendment_id": "DEV0085D-CI-TEMPDIR-FIX-PAND180",
+      "commit_sha": "ae6a73719b33a2b1595a57134385367e9ee1ccb6",
+      "covered_commits": [
+        "53d8b6b205d6b2cc01257efe4e1bb94f08a373d0"
+      ],
+      "code_reviewer_review_id": "REV-DEV0085D-FIX-CR",
+      "security_auditor_review_id": "REV-DEV0085D-FIX-SA",
+      "reason": "DEV-0085-D CI tempdir fix (PAND-180, PR #117) follow-up to DEV0085D-PRODUCTION-WIRING-PAND180: recorded-head CI on 53d8b6b2 (run 53222998331) FAILED Stage 1 macOS + Windows in the 4 DEV-0085-D builder tests (Tier2BuilderPropagatesABIVersion11, Tier2BuilderUnsupportedABIFailsClosed, Tier3BuilderPropagatesABIVersion, Tier2BuilderDRRSaturation) with 'adapter version directory escaped plugins root' — previously masked by the PAND-179 env-parity gate failure. Root cause: production NewServer canonicalizes pluginsDir via filepath.EvalSymlinks (server.go:307) but the tests construct Server literals with raw t.TempDir(); readAdapterManifestBytes EvalSymlinks the version dir and Rels it against the unresolved pluginsDir, which escapes where the temp root traverses a symlink (macOS /var -> /private/var, Windows temp variants). Fix ae6a7371 (test-only, +18/-3 in internal/ingress/http/dev0085d_internal_test.go) adds dev0085dPluginsDir resolving t.TempDir() via EvalSymlinks, used by all three builder helpers; production untouched. Independently reproduced RED on parent 53d8b6b2 and GREEN on ae6a7371 under symlinked TMPDIR by QA. This record accounts fix commit ae6a7371 (commit_sha) and the superseded first recording commit 53d8b6b205d6b2cc01257efe4e1bb94f08a373d0 (covered, PAND179 correction shape); the first record DEV0085D-PRODUCTION-WIRING-PAND180 (commit_sha 4add455d, covered = 5 impl commits) remains valid, its recording range 4add455d..53d8b6b2 checkpoints-only. Dual-approved bound to ae6a7371: Code Reviewer APPROVE delta-only (comment 01a2d3e2-a721-78b5-8aa5-eb3da252ae95, sha256 b093c68d57570d770788dcbf22fa9bdee6f444ea7826e579a139aee0a3cc5474), Security Auditor PASSED delta-only recorded APPROVE (comment 01a2d3e2-8b15-7524-956a-0057f5daa1f9, sha256 28e044c3e7fce673a75760beb6a495d261f693c5d32492ffa64aa06e2105da2d), with QA delta PASS on the fix head (comment 01a2d3e9-974d-7de9-84bf-2f6483e2020a, sha256 5697e23cd8c7eb23239fbd8b6ab36d4e6dde48be93aa58324b78708d30ea3b34). Prior verdict sets stand: impl head 4fd2f49e (CR 01a2d2b4-8bd4 sha256 4bab916e..., SA 01a2d2b3-6574 sha256 65484ade..., QA 01a2d2bb-0937 sha256 2f6fe145...) and synced head 4add455d (CR 01a2d3b8-f8e2 sha256 8e1919a2..., SA 01a2d3b8-e97d sha256 9f55ca3b..., QA 01a2d3c0-b567 sha256 72fde58b...). Pre-record validator (--allow-in-flight) reported exactly 1 finding (UNATTRIBUTED-COMMIT ae6a7371); this record resolves it. No validator file touched; GATE-REL-07 remains BLOCKED. Terminal 6/6 on the final recorded head (incl. macOS/Windows Stage 1 builder tests) is the merge gate."
     }
   ]
 }
