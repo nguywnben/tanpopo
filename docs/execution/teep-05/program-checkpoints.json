@@ -1748,6 +1748,36 @@
       "verdict_sha256": "023aae198a6ca2b49a98bc543a404552f3341218f18b7c0cb97a8d307bd74ada",
       "read_only_attestation": true,
       "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-DEV0085D-SYNC-CR",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "verdict": "APPROVE",
+      "reviewed_sha": "4add455d6c4f4d3c19d485c7472c5f6b3d746650",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-180",
+      "multica_comment_id": "01a2d3b8-f8e2-7712-a5a0-d4d1c95fff88",
+      "verdict_sha256": "8e1919a21823c588ba2cfc804dd9ed62fff55617cae16623a95779b02300f775",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-DEV0085D-SYNC-SA",
+      "scope": "VALIDATOR_AMENDMENT",
+      "unit_id": null,
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "verdict": "APPROVE",
+      "reviewed_sha": "4add455d6c4f4d3c19d485c7472c5f6b3d746650",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-180",
+      "multica_comment_id": "01a2d3b8-e97d-705e-9e15-de28267ea81d",
+      "verdict_sha256": "9f55ca3b7d1fb5ca30d81c41b4cc7a51113d8b74823ac088fbf58a1c076d00b6",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
     }
   ],
   "program_findings": [
@@ -2288,6 +2318,20 @@
       "code_reviewer_review_id": "REV-PAND182-SYNC-CR",
       "security_auditor_review_id": "REV-PAND182-SYNC-SA",
       "reason": "PAND-182 idle-RSS fix dual-approved amendment (Tech Lead sequencing ruling on PAND-182: sync-merge PR #120 head 0ece36f4 into the PAND-181 slice branch, PR #120 closes via ancestry): this record accounts the two PAND-182 commits 00602d68 (lazy i18n catalogs) and 0ece36f4 (return boot transient heap) on the synced PR #118 head 933838c3, whose delta over 752b1e92 is byte-identical to the approved PR #120 diff (3 files, identical patch-id/blobs; disjoint from PAND-181 paths). Pre-record CI invocation (validate_active_implementation.py --require-git --strict-integration-branch, ci.yml Step D) reported exactly these 2 UNATTRIBUTED-COMMIT findings on 933838c3; this record resolves them (validator 0 post-record). commit_sha is the synced head because both delta re-attestation verdicts bind to it; covered_commits are the PAND-182 slice ancestors (TPIMP0051-STAGE1-90M-REMEDY shape). Dual-approved bound to 933838c3: Code Reviewer APPROVE delta-only (comment 01a2d2e1-61ce-7407-b422-977c42d471d4, sha256 84bd05bd1a3b3109a497554eb06cdf658f6c1b0310f9209f0de201094ef2abff), Security Auditor PASSED delta-only recorded APPROVE (comment 01a2d2e0-e8e0-7b33-92a8-f5acef390f58, sha256 023aae198a6ca2b49a98bc543a404552f3341218f18b7c0cb97a8d307bd74ada), with QA delta PASS on synced head (PAND-181 comment 01a2d2f0-ee72-7034-a541-42580a070c0b) and QA/CR/SA verdicts on original head 0ece36f4. No threshold, measurement, or validator change; frozen corpora untouched. Terminal 6/6 on the final recorded head is the PR #118 merge gate; successor dry runs successor 1/2 on the merge push and 2/2 on the next develop push per the ruling."
+    },
+    {
+      "amendment_id": "DEV0085D-PRODUCTION-WIRING-PAND180",
+      "commit_sha": "4add455d6c4f4d3c19d485c7472c5f6b3d746650",
+      "covered_commits": [
+        "2f03f8dffac825eaa7f9ac24e32805cb03363173",
+        "f6c7cf3963bc50754df115dacc75ea5372ef9a31",
+        "6b361b7694ea001614666bb1c29388b1e80e7801",
+        "549f97ecad26eecf2cf765b0946789880cf421d7",
+        "4fd2f49e277f945b056c599e0800e2e319bf2057"
+      ],
+      "code_reviewer_review_id": "REV-DEV0085D-SYNC-CR",
+      "security_auditor_review_id": "REV-DEV0085D-SYNC-SA",
+      "reason": "DEV-0085-D production wiring (PAND-180, PR #117) dual-approved amendment: 2f03f8df declares compatibility.abiVersion, f6c7cf39 propagates abiVersion into ingress Tier-2/Tier-3 builders and enables DRR at the pool site, 6b361b76 switches both ingress budget readers to integer millis, 549f97ec is the Code Reviewer remediation (SDK schema mirror, trimmed abiVersion storage, symmetric AudioOutputMillis fallback, native settle probe, explicit legacy-billing consequence), 4fd2f49e adds the DRR builder saturation probe. Triple-approved bound to impl head 4fd2f49e277f945b056c599e0800e2e319bf2057: Code Reviewer APPROVE (comment 01a2d2b4-8bd4-7d1d-ba42-2de87c612ffb, sha256 4bab916e55185ebc233568c3dc30d3d164c6a469a90eceb8844a79d088099779), Security Auditor PASSED (comment 01a2d2b3-6574-7094-b7db-d389b5c2c1ec, sha256 65484adee464713e414a3116969d84e12a3dc56963d31aed34c75899a1dd532f), QA PASS (comment 01a2d2bb-0937-7b77-b502-0f748ed844ed, sha256 2f6fe145bd45bb42e2ce80b4760666ce2381906ff02e5d08fece573304753da8). Per Tech Lead ruling (option a, dedicated PAND-181 slice; absorb rejected), PR #117 stayed frozen at 4fd2f49e until canonical PR #118 merged into develop (merge 2a8a399c, final head 3c900822, terminal 6/6) with successor verification on develop (check.go --all PASS incl cli-env-parity, strict validator 0). develop was then sync-merged into this branch as 4add455d6c4f4d3c19d485c7472c5f6b3d746650 (parents 4fd2f49e + 2a8a399c, no conflicts, no rebase); all DEV-0085-D blobs are byte-identical to 4fd2f49e except orthogonal approved successor deltas in manifest_validator.go (PAND-179 notification-sink mapping) and cmd/tanpopo/serve.go (PAND-182 debug.FreeOSMemory). Delta re-attestations bound to synced head 4add455d: Code Reviewer APPROVE delta-only (comment 01a2d3b8-f8e2-7712-a5a0-d4d1c95fff88, sha256 8e1919a21823c588ba2cfc804dd9ed62fff55617cae16623a95779b02300f775), Security Auditor PASSED delta-only recorded APPROVE (comment 01a2d3b8-e97d-705e-9e15-de28267ea81d, sha256 9f55ca3b7d1fb5ca30d81c41b4cc7a51113d8b74823ac088fbf58a1c076d00b6), with QA delta PASS on synced head (comment 01a2d3c0-b567-774a-82b2-35da5bdfd5f9, sha256 72fde58bc2857f11fe42cb8cdf902c7cbcc0679f94bf2e1de1d5744a5a7694c5). Pre-record validator (--require-git --allow-in-flight) reported exactly 5 UNATTRIBUTED-COMMIT findings for the 5 impl commits; this record accounts them (commit_sha is the synced head because the delta verdicts bind to it; covered_commits are the DEV-0085-D slice ancestors). No validator file touched; frozen corpora untouched; GATE-REL-07 remains BLOCKED. Terminal 6/6 on the final recorded head is the merge gate; strict validator 0 + successor develop-push CI after merge is the acceptance proof unblocking TP-IMP-0094."
     }
   ]
 }
