@@ -1,0 +1,457 @@
+[
+  {
+    "id": "gmail-smtp",
+    "family": "email",
+    "name_key": "notifications.integrations.gmailSmtp",
+    "endpoint": "smtp.gmail.com:587",
+    "auth_kind": "basic",
+    "secret_slots": [
+      "smtp_username",
+      "smtp_app_password"
+    ],
+    "default_events": [
+      "notification.created"
+    ],
+    "allow_private_ip": false,
+    "cidr_consent": false
+  },
+  {
+    "id": "office365-smtp",
+    "family": "email",
+    "name_key": "notifications.integrations.office365Smtp",
+    "endpoint": "smtp.office365.com:587",
+    "auth_kind": "basic",
+    "secret_slots": [
+      "smtp_username",
+      "smtp_password"
+    ],
+    "default_events": [
+      "notification.created"
+    ],
+    "allow_private_ip": false,
+    "cidr_consent": false
+  },
+  {
+    "id": "amazon-ses-smtp",
+    "family": "email",
+    "name_key": "notifications.integrations.amazonSesSmtp",
+    "endpoint": "email-smtp.us-east-1.amazonaws.com:587",
+    "region": "us-east-1",
+    "auth_kind": "sigv4",
+    "secret_slots": [
+      "aws_access_key_id",
+      "aws_secret_access_key"
+    ],
+    "default_events": [
+      "notification.created"
+    ],
+    "allow_private_ip": false,
+    "cidr_consent": false
+  },
+  {
+    "id": "resend-api",
+    "family": "email",
+    "name_key": "notifications.integrations.resendApi",
+    "endpoint": "https://api.resend.com",
+    "auth_kind": "bearer",
+    "auth_header": "Authorization",
+    "secret_slots": [
+      "resend_api_key"
+    ],
+    "default_events": [
+      "notification.created"
+    ],
+    "allow_private_ip": false,
+    "cidr_consent": false
+  },
+  {
+    "id": "postmark-api",
+    "family": "email",
+    "name_key": "notifications.integrations.postmarkApi",
+    "endpoint": "https://api.postmarkapp.com",
+    "auth_kind": "api_key",
+    "auth_header": "X-Postmark-Server-Token",
+    "secret_slots": [
+      "postmark_server_token"
+    ],
+    "default_events": [
+      "notification.created"
+    ],
+    "allow_private_ip": false,
+    "cidr_consent": false
+  },
+  {
+    "id": "telegram-bot",
+    "family": "email",
+    "name_key": "notifications.integrations.telegramBot",
+    "endpoint": "https://api.telegram.org",
+    "auth_kind": "bearer",
+    "secret_slots": [
+      "telegram_bot_token"
+    ],
+    "default_events": [
+      "notification.created",
+      "notification.escalated"
+    ],
+    "allow_private_ip": false,
+    "cidr_consent": false
+  },
+  {
+    "id": "slack-webhook",
+    "family": "chatops",
+    "name_key": "notifications.integrations.slackWebhook",
+    "endpoint": "https://hooks.slack.com/services",
+    "auth_kind": "none",
+    "secret_slots": [
+      "slack_webhook_url"
+    ],
+    "default_events": [
+      "notification.created",
+      "mcp.approval.pending"
+    ],
+    "allow_private_ip": false,
+    "cidr_consent": false,
+    "requires_full_url": true
+  },
+  {
+    "id": "slack-hitl-app",
+    "family": "chatops",
+    "name_key": "notifications.integrations.slackHitlApp",
+    "endpoint": "https://hooks.slack.com/services",
+    "auth_kind": "bearer",
+    "auth_header": "Authorization",
+    "secret_slots": [
+      "slack_signing_secret",
+      "slack_bot_token"
+    ],
+    "default_events": [
+      "mcp.approval.pending"
+    ],
+    "allow_private_ip": false,
+    "cidr_consent": false
+  },
+  {
+    "id": "teams-workflows",
+    "family": "chatops",
+    "name_key": "notifications.integrations.teamsWorkflows",
+    "endpoint": "https://teams-workflows.example.invalid",
+    "auth_kind": "none",
+    "secret_slots": [
+      "teams_workflow_url"
+    ],
+    "default_events": [
+      "notification.created",
+      "mcp.approval.pending"
+    ],
+    "allow_private_ip": false,
+    "cidr_consent": false,
+    "requires_full_url": true
+  },
+  {
+    "id": "discord-webhook",
+    "family": "chatops",
+    "name_key": "notifications.integrations.discordWebhook",
+    "endpoint": "https://discord.com/api/webhooks",
+    "auth_kind": "none",
+    "secret_slots": [
+      "discord_webhook_url"
+    ],
+    "default_events": [
+      "notification.created"
+    ],
+    "allow_private_ip": false,
+    "cidr_consent": false,
+    "requires_full_url": true
+  },
+  {
+    "id": "pagerduty-events-us",
+    "family": "chatops",
+    "name_key": "notifications.integrations.pagerdutyUs",
+    "endpoint": "https://events.pagerduty.com/v2/enqueue",
+    "region": "US",
+    "auth_kind": "integration_key",
+    "secret_slots": [
+      "pagerduty_routing_key"
+    ],
+    "default_events": [
+      "gateway.route_degraded",
+      "kill_switch.triggered"
+    ],
+    "allow_private_ip": false,
+    "cidr_consent": false
+  },
+  {
+    "id": "pagerduty-events-eu",
+    "family": "chatops",
+    "name_key": "notifications.integrations.pagerdutyEu",
+    "endpoint": "https://events.eu.pagerduty.com/v2/enqueue",
+    "region": "EU",
+    "auth_kind": "integration_key",
+    "secret_slots": [
+      "pagerduty_routing_key"
+    ],
+    "default_events": [
+      "gateway.route_degraded",
+      "kill_switch.triggered"
+    ],
+    "allow_private_ip": false,
+    "cidr_consent": false
+  },
+  {
+    "id": "opsgenie",
+    "family": "chatops",
+    "name_key": "notifications.integrations.opsgenie",
+    "endpoint": "https://api.opsgenie.com/v2/alerts",
+    "auth_kind": "api_key",
+    "auth_header": "Authorization",
+    "secret_slots": [
+      "opsgenie_api_key"
+    ],
+    "default_events": [
+      "gateway.route_degraded"
+    ],
+    "allow_private_ip": false,
+    "cidr_consent": false
+  },
+  {
+    "id": "jira-cloud",
+    "family": "chatops",
+    "name_key": "notifications.integrations.jiraCloud",
+    "endpoint": "https://acme.atlassian.net",
+    "auth_kind": "basic",
+    "secret_slots": [
+      "jira_email",
+      "jira_api_token"
+    ],
+    "default_events": [
+      "policy.violation",
+      "security.quarantine_lifted"
+    ],
+    "allow_private_ip": false,
+    "cidr_consent": false,
+    "requires_full_url": true
+  },
+  {
+    "id": "servicenow",
+    "family": "chatops",
+    "name_key": "notifications.integrations.serviceNow",
+    "endpoint": "https://acme.service-now.com",
+    "auth_kind": "basic",
+    "secret_slots": [
+      "servicenow_username",
+      "servicenow_password"
+    ],
+    "default_events": [
+      "policy.violation"
+    ],
+    "allow_private_ip": false,
+    "cidr_consent": false,
+    "requires_full_url": true
+  },
+  {
+    "id": "langfuse-eu",
+    "family": "observability",
+    "name_key": "notifications.integrations.langfuseEu",
+    "endpoint": "https://cloud.langfuse.com/api/public/otel",
+    "region": "EU",
+    "auth_kind": "basic",
+    "secret_slots": [
+      "langfuse_public_key",
+      "langfuse_secret_key"
+    ],
+    "default_events": [
+      "gen_ai.trace"
+    ],
+    "allow_private_ip": false,
+    "cidr_consent": false
+  },
+  {
+    "id": "langfuse-us",
+    "family": "observability",
+    "name_key": "notifications.integrations.langfuseUs",
+    "endpoint": "https://us.cloud.langfuse.com/api/public/otel",
+    "region": "US",
+    "auth_kind": "basic",
+    "secret_slots": [
+      "langfuse_public_key",
+      "langfuse_secret_key"
+    ],
+    "default_events": [
+      "gen_ai.trace"
+    ],
+    "allow_private_ip": false,
+    "cidr_consent": false
+  },
+  {
+    "id": "phoenix-local",
+    "family": "observability",
+    "name_key": "notifications.integrations.phoenixLocal",
+    "endpoint": "http://172.17.0.2:6006",
+    "auth_kind": "none",
+    "secret_slots": [
+      "phoenix_api_key"
+    ],
+    "default_events": [
+      "gen_ai.trace"
+    ],
+    "allow_private_ip": true,
+    "cidr_consent": true
+  },
+  {
+    "id": "grafana-cloud-otlp",
+    "family": "observability",
+    "name_key": "notifications.integrations.grafanaCloudOtlp",
+    "endpoint": "https://otlp-gateway.example.grafana.net/otlp",
+    "auth_kind": "basic",
+    "secret_slots": [
+      "grafana_instance_id",
+      "grafana_api_token"
+    ],
+    "default_events": [
+      "gen_ai.trace"
+    ],
+    "allow_private_ip": false,
+    "cidr_consent": false,
+    "requires_full_url": true
+  },
+  {
+    "id": "splunk-hec",
+    "family": "siem",
+    "name_key": "notifications.integrations.splunkHec",
+    "endpoint": "https://splunk.example.com:8088/services/collector/event",
+    "auth_kind": "splunk_token",
+    "secret_slots": [
+      "splunk_hec_token"
+    ],
+    "default_events": [
+      "audit.chain_seal_created",
+      "policy.violation"
+    ],
+    "allow_private_ip": false,
+    "cidr_consent": false,
+    "requires_full_url": true
+  },
+  {
+    "id": "microsoft-sentinel",
+    "family": "siem",
+    "name_key": "notifications.integrations.microsoftSentinel",
+    "endpoint": "https://acme.ods.opinsights.azure.com",
+    "auth_kind": "bearer",
+    "auth_header": "Authorization",
+    "secret_slots": [
+      "sentinel_dcr_id",
+      "sentinel_stream_name"
+    ],
+    "default_events": [
+      "audit.chain_seal_created"
+    ],
+    "allow_private_ip": false,
+    "cidr_consent": false,
+    "requires_full_url": true
+  },
+  {
+    "id": "datadog-us",
+    "family": "siem",
+    "name_key": "notifications.integrations.datadogUs",
+    "endpoint": "https://http-intake.logs.datadoghq.com",
+    "region": "us1",
+    "auth_kind": "api_key",
+    "auth_header": "DD-API-KEY",
+    "secret_slots": [
+      "datadog_api_key"
+    ],
+    "default_events": [
+      "audit.chain_seal_created",
+      "budget.exhausted"
+    ],
+    "allow_private_ip": false,
+    "cidr_consent": false
+  },
+  {
+    "id": "datadog-eu",
+    "family": "siem",
+    "name_key": "notifications.integrations.datadogEu",
+    "endpoint": "https://http-intake.logs.datadoghq.eu",
+    "region": "eu1",
+    "auth_kind": "api_key",
+    "auth_header": "DD-API-KEY",
+    "secret_slots": [
+      "datadog_api_key"
+    ],
+    "default_events": [
+      "audit.chain_seal_created",
+      "budget.exhausted"
+    ],
+    "allow_private_ip": false,
+    "cidr_consent": false
+  },
+  {
+    "id": "crowdstrike-falcon",
+    "family": "siem",
+    "name_key": "notifications.integrations.crowdstrikeFalcon",
+    "endpoint": "https://falcon-ingest.example.invalid",
+    "auth_kind": "api_key",
+    "auth_header": "Authorization",
+    "secret_slots": [
+      "crowdstrike_api_key"
+    ],
+    "default_events": [
+      "policy.violation"
+    ],
+    "allow_private_ip": false,
+    "cidr_consent": false,
+    "requires_full_url": true
+  },
+  {
+    "id": "snowflake",
+    "family": "warehouse",
+    "name_key": "notifications.integrations.snowflake",
+    "endpoint": "https://acme.snowflakecomputing.com",
+    "auth_kind": "bearer",
+    "auth_header": "Authorization",
+    "secret_slots": [
+      "snowflake_token"
+    ],
+    "default_events": [
+      "budget.threshold"
+    ],
+    "allow_private_ip": false,
+    "cidr_consent": false,
+    "requires_full_url": true
+  },
+  {
+    "id": "s3-parquet",
+    "family": "warehouse",
+    "name_key": "notifications.integrations.s3Parquet",
+    "endpoint": "https://s3.amazonaws.com",
+    "auth_kind": "sigv4",
+    "secret_slots": [
+      "aws_access_key_id",
+      "aws_secret_access_key",
+      "s3_bucket"
+    ],
+    "default_events": [
+      "budget.threshold"
+    ],
+    "allow_private_ip": false,
+    "cidr_consent": false,
+    "requires_full_url": true
+  },
+  {
+    "id": "clickhouse",
+    "family": "warehouse",
+    "name_key": "notifications.integrations.clickhouse",
+    "endpoint": "https://clickhouse.example.com:8443",
+    "auth_kind": "basic",
+    "secret_slots": [
+      "clickhouse_username",
+      "clickhouse_password"
+    ],
+    "default_events": [
+      "budget.threshold"
+    ],
+    "allow_private_ip": false,
+    "cidr_consent": false,
+    "requires_full_url": true
+  }
+]

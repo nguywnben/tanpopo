@@ -47,6 +47,10 @@ const (
 	ExtensionKindAuthDriver        = "AUTH_DRIVER"
 	ExtensionKindGuardrailPolicy   = "GUARDRAIL_POLICY"
 	ExtensionKindTelemetryExporter = "TELEMETRY_EXPORTER"
+	// ExtensionKindNotificationSink (PAND-179 D-E): DB CHECK already
+	// admits NOTIFICATION_SINK (PG 0014 / SQLite 0034 superset); the
+	// capability mapping below is the only missing link.
+	ExtensionKindNotificationSink = "NOTIFICATION_SINK"
 )
 
 var (
@@ -493,6 +497,8 @@ func ValidateManifestStruct(m ExtensionManifest, policy ValidationPolicy, archiv
 			mappedKind = ExtensionKindGuardrailPolicy
 		case "telemetry_exporter":
 			mappedKind = ExtensionKindTelemetryExporter
+		case "notification_sink":
+			mappedKind = ExtensionKindNotificationSink
 		default:
 			return nil, fmt.Errorf("%w: unsupported capability type %q at index %d", ErrManifestInvalid, capEntry.Type, i)
 		}

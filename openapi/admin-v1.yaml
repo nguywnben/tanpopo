@@ -2482,6 +2482,69 @@ components:
         allowed_models: { type: array, items: { type: string } }
         expires_at: { type: string, format: date-time, description: "Key expiry; TTL must be <= 30 days and within ide_key_policy max_ttl_days (AC-118-03)." }
 
+    DeviceAuthorizeRequest:
+      type: object
+      additionalProperties: true
+      description: RFC 8628 device authorization start (PAND-179 D-B). agent_profile/client are advisory labels recorded on the grant and the minted token name.
+      properties:
+        agent_profile: { type: string, maxLength: 64 }
+        client: { type: string, maxLength: 64 }
+
+    CliDeviceAuthorizeResponse:
+      type: object
+      additionalProperties: false
+      required: [device_code, user_code, verification_uri, expires_in, interval]
+      properties:
+        device_code: { type: string }
+        user_code: { type: string }
+        verification_uri: { type: string, format: uri }
+        verification_uri_complete: { type: string, format: uri }
+        expires_in: { type: integer, minimum: 60 }
+        interval: { type: integer, minimum: 1 }
+
+    DeviceTokenRequest:
+      type: object
+      additionalProperties: false
+      required: [device_code]
+      properties:
+        device_code: { type: string }
+        grant_type: { type: string, enum: ["urn:ietf:params:oauth:grant-type:device_code"] }
+
+    DeviceTokenError:
+      type: object
+      required: [error]
+      description: RFC 8628 OAuth error body for the device token poll (PAND-179 D-B); deliberately not the canonical envelope.
+      properties:
+        error: { type: string, enum: [authorization_pending, slow_down, access_denied, expired_token, invalid_request, unsupported_grant_type, server_error, temporarily_unavailable] }
+        error_description: { type: string }
+
+    AdminApiTokenResource:
+      type: object
+      required: [id, token_kind, prefix, status, expires_at]
+      properties:
+        id: { type: string }
+        token_kind: { type: string, enum: [PAT, SAK] }
+        prefix: { type: string }
+        plaintext_token_once: { type: string, description: "Returned exclusively once at exchange." }
+        status: { type: string, enum: [ISSUED_ACTIVE, ROTATING_GRACE, SUSPENDED, EXPIRED, REVOKED] }
+        expires_at: { type: string, format: date-time }
+
+    DeviceApproveRequest:
+      type: object
+      additionalProperties: false
+      required: [user_code, decision]
+      properties:
+        user_code: { type: string, minLength: 1 }
+        decision: { type: string, enum: [approve, deny] }
+
+    DeviceApproveResponse:
+      type: object
+      additionalProperties: false
+      required: [decision, status]
+      properties:
+        decision: { type: string, enum: [approve, deny] }
+        status: { type: string, enum: [approved, denied] }
+
     ApprovalRequestResource:
       type: object
       required: [id, action_kind, state, approval_binding_hash, requested_by, created_at, expires_at, version, schema_drift_locked]
@@ -8781,7 +8844,7 @@ paths:
             schema: { $ref: "#/components/schemas/IdeKeyCreateRequest" }
       responses:
         "201":
-          description: Minted IDE virtual key (secret_key returned strictly once)
+          description: Minted IDE virtual key (secret_key returned strictly once; Idempotency-Key replays return 201 without secret_key — a caller who lost the original response cannot recover the secret and must mint a new key, PAND-179 SA-7)
           content:
             application/json:
               schema: { $ref: "#/components/schemas/VirtualKeyCreatedResponse" }
@@ -8811,7 +8874,108 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
         "422":
-          description: Domain invariant violation (TTL > 30d, allowed_planes, monetary bound)
+          description: Domain invariant violation (TTL > 30d, allowed_planes, monetary bound, Idempotency-Key payload_mismatch)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/auth/device/authorize:
+    post:
+      tags: [Enterprise IAM]
+      operationId: startCliDeviceAuthorization
+      summary: Start RFC 8628 CLI OAuth 2.1 device authorization flow (tanpopo login; FEAT-118, PAND-179 D-B)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DeviceAuthorizeRequest" }
+      responses:
+        "200":
+          description: Device authorization started (rate-limited per IP)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CliDeviceAuthorizeResponse" }
+        "400":
+          description: Invalid request or schema validation error
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "429":
+          description: Rate limited per IP
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "503":
+          description: Device authorization capacity reached
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+
+  /admin/v1/auth/device/token:
+    post:
+      tags: [Enterprise IAM]
+      operationId: pollCliDeviceToken
+      summary: Poll RFC 8628 CLI OAuth 2.1 device token endpoint (FEAT-118, PAND-179 D-B)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DeviceTokenRequest" }
+      responses:
+        "200":
+          description: Scoped Personal Admin Token issued on user approval (single-use exchange)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminApiTokenResource" }
+        "400":
+          description: RFC 8628 OAuth error (authorization_pending, slow_down, access_denied, expired_token, invalid_request, unsupported_grant_type); body is DeviceTokenError, not the canonical envelope, matching the shipped CLI poll contract
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DeviceTokenError" }
+
+  /admin/v1/auth/device/approve:
+    post:
+      tags: [Enterprise IAM]
+      operationId: approveCliDeviceAuthorization
+      summary: Approve or deny a pending CLI device authorization (FEAT-118, PAND-179 D-B; sanctioned beyond-target op per Tech Lead ruling 01a2d112-8c80-7634-8eb1-ad81607d50a3)
+      description: Authenticated admin cookie session only (bearer PAT approval fails the cookie-plane fence), CSRF + fresh MFA step-up + token:write RBAC, identical fences to PAT mint. Rate limited per principal and per IP.
+      parameters:
+        - $ref: "#/components/parameters/CsrfTokenHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DeviceApproveRequest" }
+      responses:
+        "200":
+          description: Decision recorded for the pending device grant
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DeviceApproveResponse" }
+        "400":
+          description: Invalid request, unknown/expired user code (non-disclosing), or invalid decision
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "401":
+          description: Missing/invalid admin session, or bearer PAT presented where cookie session is required
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "403":
+          description: RBAC denied or fresh MFA step-up required
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "409":
+          description: Device grant already decided
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }
+        "429":
+          description: Rate limited per principal or per IP
           content:
             application/json:
               schema: { $ref: "#/components/schemas/CanonicalErrorEnvelope" }

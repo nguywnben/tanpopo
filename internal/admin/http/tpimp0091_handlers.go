@@ -29,6 +29,7 @@ import (
 	"github.com/nguywnben/tanpopo/internal/finops/ledger"
 	"github.com/nguywnben/tanpopo/internal/iam/rbac"
 	"github.com/nguywnben/tanpopo/internal/iam/vkey"
+	"github.com/nguywnben/tanpopo/internal/ingress/idempotency"
 	"github.com/nguywnben/tanpopo/internal/ingress/mcp/approval"
 	"github.com/nguywnben/tanpopo/internal/notification"
 	"github.com/nguywnben/tanpopo/internal/security/egress"
@@ -124,9 +125,22 @@ func hitlErrorCode(err error) (string, string) {
 
 // chatOpsDeps assembles the callback collaborators. Provider
 // secrets resolve from deployment environment because vault unseal
-// capability minting is broker-exclusive (TP-IMP-0008 AST floor);
-// broker-mediated provisioning is the D-C tracked residual. Empty
-// configuration fails closed (503 + denial audit), never skips.
+// capability minting is broker-exclusive (TP-IMP-0008 AST floor).
+// PAND-179 D-C provisioning: Slack signing secret and Discord
+// Ed25519 public key from TANPOPO_CHATOPS_* env; Teams JWS via the
+// JWKS verifier below. Empty configuration fails closed (503 +
+// denial audit), never skips.
+//
+// Operator provisioning (D-C):
+//   - TANPOPO_CHATOPS_SLACK_SIGNING_SECRET (Slack app signing secret)
+//   - TANPOPO_CHATOPS_DISCORD_PUBLIC_KEY_HEX (Discord application
+//     public key, 64-char hex / 32 bytes)
+//   - TANPOPO_CHATOPS_TEAMS_APP_ID (Bot Framework audience; required
+//     to enable Teams verification)
+//   - TANPOPO_CHATOPS_TEAMS_TENANT_ID (optional; enables the
+//     tenant v2.0 issuer alongside the Bot Framework issuer)
+//   - TANPOPO_CHATOPS_TEAMS_JWKS_URI (optional https override;
+//     defaults to login.microsoftonline.com discovery keys)
 func (s *Server) chatOpsDeps(r *http.Request) notification.CallbackDeps {
 	return notification.CallbackDeps{
 		Now: func() time.Time { return time.UnixMilli(s.nowMs()).UTC() },
@@ -148,13 +162,27 @@ func (s *Server) chatOpsDeps(r *http.Request) notification.CallbackDeps {
 			}
 			return ed25519.PublicKey(raw), nil
 		},
-		// Teams JWS verification is resolver-injected per D-C;
-		// no JWKS fetch in-slice, unwired fails closed.
-		TeamsVerifier: nil,
+		// Teams JWS verification: production JWKS verifier built
+		// from TANPOPO_CHATOPS_TEAMS_* env (PAND-179 D-C); unwired
+		// (no app id) stays nil and fails closed.
+		TeamsVerifier: s.teamsVerifierConn(),
 		LinkResolver:  chatPrincipalResolver{s: s},
 		Port:          &chatOpsHITLAdapter{s: s, r: r},
 		OrgResolver:   s.resolveChatOpsOrg,
 	}
+}
+
+// teamsVerifierConn lazily builds the production Teams JWKS
+// verifier once from deployment env. Misconfiguration (bad JWKS
+// URI) leaves the verifier nil — fail-closed, never a skip.
+func (s *Server) teamsVerifierConn() notification.TeamsTokenVerifier {
+	s.teamsVerifierOnce.Do(func() {
+		verifier, err := notification.TeamsVerifierFromEnv(os.Getenv)
+		if err == nil {
+			s.teamsVerifier = verifier
+		}
+	})
+	return s.teamsVerifier
 }
 
 func (s *Server) resolveChatOpsOrg(ctx context.Context, orgSlug string) (string, error) {
@@ -492,10 +520,31 @@ func parseIdeKeyPolicy(retentionJSON string) (ideKeyPolicy, error) {
 // virtual key (FEAT-118, LC-04). Self-only: the owner is always the
 // authenticated principal; org policy and parent USER/PROJECT
 // budget ceilings intersect monotonically (BRULE-029, AC-118-03).
+//
+// PAND-179 SA-7: when the caller supplies Idempotency-Key, retries
+// with the same key and payload never mint a second key. Concurrent
+// retries singleflight onto one mint (ideIdemFlights); sequential
+// retries replay the durable registration row written to
+// idempotency_records after the mint commits (virtual_key_id is the
+// minted key, so the FK holds without a schema change). Replays
+// return 201 with the summary DTO and NO secret_key — the secret is
+// strictly once and is never cached at rest. Payload mismatch on a
+// registered key fails closed 422. Cross-node concurrent duplicates
+// (both nodes miss the lookup before either registers) remain a
+// documented residual bounded by the parent ceilings.
 func (s *Server) handleIssueSelfServiceIdeVirtualKey(w http.ResponseWriter, r *http.Request) {
 	sc, ok := s.authenticate(w, r)
 	if !ok {
 		return
+	}
+	idemKey, hasKey, keyOK := parseIdeIdempotencyKey(w, r)
+	if !keyOK {
+		return
+	}
+	var capture *ideKeyBodyCapture
+	if hasKey {
+		capture = &ideKeyBodyCapture{rc: r.Body}
+		r.Body = capture
 	}
 	var req ideKeyCreateRequest
 	if !s.decodeJSONAndCheckOrgSpoofing(w, r, sc, &req) {
@@ -529,8 +578,70 @@ func (s *Server) handleIssueSelfServiceIdeVirtualKey(w http.ResponseWriter, r *h
 		}
 		profile, hasProfile = found, true
 	}
+	if !hasKey {
+		_ = s.mintIdeKey(w, r, sc, req, orgID, projectID, envID, profile, hasProfile, false)
+		return
+	}
+	digest := idempotency.ComputePayloadSHA256(http.MethodPost, "/admin/v1/users/me/ide-keys", capture.buf.Bytes())
+	// Authorization precedes replay as well as mint (SA low
+	// remediation): a principal who lost vkey:create cannot replay
+	// or probe registrations either.
 	if !s.authorize(w, r, sc, rbac.ActionVKeyCreate, rbac.TargetScope{OrgID: orgID, ProjectID: projectID}) {
 		return
+	}
+	if s.replayRegisteredIdeKey(w, r, sc, orgID, projectID, idemKey, digest) {
+		return
+	}
+	scope := ideIdemScope(orgID, sc.Actor.PrincipalID, projectID, idemKey)
+	flight, leader, mismatch := s.ideIdemBegin(scope, digest)
+	if mismatch {
+		writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "payload_mismatch", "invalid_request_error", "Idempotency-Key was reused with a modified request payload.", false, nil)
+		return
+	}
+	if !leader {
+		select {
+		case <-flight.done:
+		case <-r.Context().Done():
+			return
+		}
+		if flight.status == http.StatusCreated {
+			if flight.keyID != "" {
+				s.writeIdeKeyReplay(w, r, orgID, flight.keyID)
+				return
+			}
+			// Hardened invariant (SA low remediation): a 201 flight
+			// without a minted key ID must never copy the recorded
+			// body (it may carry secret_key). Fall back to the
+			// durable replay; failing that, fail closed 409.
+			if s.replayRegisteredIdeKey(w, r, sc, orgID, projectID, idemKey, digest) {
+				return
+			}
+			writeErrorEnvelope(w, r, http.StatusConflict, "idempotency_in_flight", "conflict_error", "idempotent request already completed; retry with the same Idempotency-Key", true, nil)
+			return
+		}
+		copyRecordedResponse(w, flight.status, flight.header, flight.body)
+		return
+	}
+	rec := &ideIdemRecorder{header: http.Header{}}
+	keyID := s.mintIdeKey(rec, r, sc, req, orgID, projectID, envID, profile, hasProfile, true)
+	status := rec.status
+	if status == 0 {
+		status = http.StatusInternalServerError
+	}
+	if status == http.StatusCreated && keyID != "" {
+		s.registerIdeKeyIdempotency(r.Context(), orgID, projectID, keyID, idemKey, digest)
+	}
+	s.ideIdemFinish(scope, flight, status, keyID, rec)
+	copyRecordedResponse(w, status, rec.header, rec.body.Bytes())
+}
+
+// mintIdeKey runs authorization, org policy/ceiling intersection,
+// mint, and budget-ledger provisioning (formerly the tail of
+// handleIssueSelfServiceIdeVirtualKey). It returns the minted key ID
+// ("" on any failure response) for SA-7 idempotency registration.
+func (s *Server) mintIdeKey(w http.ResponseWriter, r *http.Request, sc *authSessionContext, req ideKeyCreateRequest, orgID, projectID, envID string, profile notification.AgentProfile, hasProfile, alreadyAuthorized bool) (mintedKeyID string) {
+	if !alreadyAuthorized && !s.authorize(w, r, sc, rbac.ActionVKeyCreate, rbac.TargetScope{OrgID: orgID, ProjectID: projectID}) {
+		return ""
 	}
 	if !s.requireActiveOrgAndProject(w, r, orgID, projectID) {
 		return
@@ -737,5 +848,193 @@ func (s *Server) handleIssueSelfServiceIdeVirtualKey(w http.ResponseWriter, r *h
 		w.Header().Set("X-Tanpopo-Snapshot-Sync", "pending")
 	}
 	w.Header().Set("ETag", FormatETag(created.Summary.Version))
+	mintedKeyID = created.Summary.ID
 	writeJSON(w, http.StatusCreated, toVirtualKeyCreatedDTO(created))
+	return mintedKeyID
+}
+
+// --- PAND-179 SA-7: admin-plane Idempotency-Key for ide-keys ---
+
+const ideKeyIdempotencyTTLms = 24 * 60 * 60 * 1000
+
+type ideIdemFlight struct {
+	digest string
+	done   chan struct{}
+	status int
+	keyID  string
+	header http.Header
+	body   []byte
+}
+
+type ideIdemRecorder struct {
+	header http.Header
+	body   bytes.Buffer
+	status int
+}
+
+func (r *ideIdemRecorder) Header() http.Header { return r.header }
+
+func (r *ideIdemRecorder) WriteHeader(status int) {
+	if r.status == 0 {
+		r.status = status
+	}
+}
+
+func (r *ideIdemRecorder) Write(p []byte) (int, error) {
+	if r.status == 0 {
+		r.status = http.StatusOK
+	}
+	return r.body.Write(p)
+}
+
+type ideKeyBodyCapture struct {
+	rc  io.ReadCloser
+	buf bytes.Buffer
+}
+
+func (c *ideKeyBodyCapture) Read(p []byte) (int, error) {
+	n, err := c.rc.Read(p)
+	if n > 0 {
+		c.buf.Write(p[:n])
+	}
+	return n, err
+}
+
+func (c *ideKeyBodyCapture) Close() error { return c.rc.Close() }
+
+func copyRecordedResponse(w http.ResponseWriter, status int, header http.Header, body []byte) {
+	for k, vv := range header {
+		for _, v := range vv {
+			w.Header().Add(k, v)
+		}
+	}
+	if status == 0 {
+		status = http.StatusInternalServerError
+	}
+	w.WriteHeader(status)
+	_, _ = w.Write(body)
+}
+
+func parseIdeIdempotencyKey(w http.ResponseWriter, r *http.Request) (string, bool, bool) {
+	values := r.Header.Values("Idempotency-Key")
+	if len(values) == 0 {
+		return "", false, true
+	}
+	if len(values) > 1 {
+		writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "Multiple Idempotency-Key headers are prohibited.", false, nil)
+		return "", false, false
+	}
+	key, err := idempotency.ValidateKey(values[0])
+	if err != nil {
+		writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "Idempotency-Key must be 1..128 printable non-whitespace ASCII characters.", false, nil)
+		return "", false, false
+	}
+	return key, true, true
+}
+
+func ideIdemScope(orgID, principalID, projectID, key string) string {
+	return orgID + "\x00" + principalID + "\x00" + projectID + "\x00" + key
+}
+
+func (s *Server) ideIdemBegin(scope, digest string) (*ideIdemFlight, bool, bool) {
+	s.ideIdemMu.Lock()
+	defer s.ideIdemMu.Unlock()
+	if s.ideIdemFlights == nil {
+		s.ideIdemFlights = make(map[string]*ideIdemFlight)
+	}
+	if existing, ok := s.ideIdemFlights[scope]; ok {
+		if existing.digest != digest {
+			return nil, false, true
+		}
+		return existing, false, false
+	}
+	flight := &ideIdemFlight{digest: digest, done: make(chan struct{})}
+	s.ideIdemFlights[scope] = flight
+	return flight, true, false
+}
+
+func (s *Server) ideIdemFinish(scope string, flight *ideIdemFlight, status int, keyID string, rec *ideIdemRecorder) {
+	s.ideIdemMu.Lock()
+	flight.status = status
+	flight.keyID = keyID
+	flight.header = rec.header.Clone()
+	flight.body = append([]byte(nil), rec.body.Bytes()...)
+	if current, ok := s.ideIdemFlights[scope]; ok && current == flight {
+		delete(s.ideIdemFlights, scope)
+	}
+	s.ideIdemMu.Unlock()
+	close(flight.done)
+}
+
+// replayRegisteredIdeKey returns true when the response was fully
+// handled (durable replay, payload mismatch 422, or fail-closed 500
+// on lookup error). False means no registration exists; mint.
+func (s *Server) replayRegisteredIdeKey(w http.ResponseWriter, r *http.Request, sc *authSessionContext, orgID, projectID, idemKey, digest string) bool {
+	var keyID, storedDigest string
+	err := s.withOrgReadTx(r.Context(), orgID, func(q adminDBQuerier) error {
+		return q.QueryRowContext(r.Context(), s.rebind(
+			`SELECT ir.virtual_key_id, ir.payload_sha256
+			 FROM idempotency_records ir
+			 JOIN virtual_keys vk ON vk.org_id = ir.org_id AND vk.id = ir.virtual_key_id
+			 WHERE ir.org_id = ? AND ir.project_id = ? AND ir.idempotency_key = ?
+			   AND vk.owner_principal_id = ?
+			   AND ir.state = 'COMPLETED' AND ir.http_status = 201 AND ir.expires_at_ms > ?`),
+			orgID, projectID, idemKey, sc.Actor.PrincipalID, s.nowMs()).Scan(&keyID, &storedDigest)
+	})
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return false
+		}
+		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed checking idempotency registration", true, nil)
+		return true
+	}
+	if storedDigest != digest {
+		writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "payload_mismatch", "invalid_request_error", "Idempotency-Key was reused with a modified request payload.", false, nil)
+		return true
+	}
+	s.writeIdeKeyReplay(w, r, orgID, keyID)
+	return true
+}
+
+// writeIdeKeyReplay rebuilds the 201 response from the minted key
+// row. secret_key is strictly once: replays omit it (summary DTO)
+// and carry Idempotency-Replayed: true.
+func (s *Server) writeIdeKeyReplay(w http.ResponseWriter, r *http.Request, orgID, keyID string) {
+	summary, err := s.vkeys.Get(r.Context(), orgID, keyID)
+	if err != nil || summary == nil {
+		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed loading minted ide key for replay", true, nil)
+		return
+	}
+	w.Header().Set("ETag", FormatETag(summary.Version))
+	w.Header().Set("Idempotency-Replayed", "true")
+	writeJSON(w, http.StatusCreated, toVirtualKeySummaryDTO(summary))
+}
+
+// registerIdeKeyIdempotency persists the SA-7 dedup row after a
+// successful mint. Best-effort: the mint already committed, so a
+// registration failure degrades only cross-node sequential dedup
+// (same-node followers still replay from the flight record).
+func (s *Server) registerIdeKeyIdempotency(ctx context.Context, orgID, projectID, keyID, idemKey, digest string) {
+	if s.db == nil {
+		return
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := port.SetOrgRLSTx(ctx, tx, s.dialect, orgID); err != nil {
+		return
+	}
+	now := s.nowMs()
+	if _, err := tx.ExecContext(ctx, s.rebind(
+		`INSERT INTO idempotency_records (
+			org_id, project_id, virtual_key_id, idempotency_key,
+			payload_sha256, state, http_status, created_at_ms, expires_at_ms)
+		 VALUES (?, ?, ?, ?, ?, 'COMPLETED', 201, ?, ?)
+		 ON CONFLICT(org_id, project_id, virtual_key_id, idempotency_key) DO NOTHING`),
+		orgID, projectID, keyID, idemKey, digest, now, now+ideKeyIdempotencyTTLms); err != nil {
+		return
+	}
+	_ = tx.Commit()
 }

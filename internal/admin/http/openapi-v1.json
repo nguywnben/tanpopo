@@ -364,6 +364,49 @@
         ],
         "type": "object"
       },
+      "AdminApiTokenResource": {
+        "properties": {
+          "expires_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "plaintext_token_once": {
+            "description": "Returned exclusively once at exchange.",
+            "type": "string"
+          },
+          "prefix": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ISSUED_ACTIVE",
+              "ROTATING_GRACE",
+              "SUSPENDED",
+              "EXPIRED",
+              "REVOKED"
+            ],
+            "type": "string"
+          },
+          "token_kind": {
+            "enum": [
+              "PAT",
+              "SAK"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "token_kind",
+          "prefix",
+          "status",
+          "expires_at"
+        ],
+        "type": "object"
+      },
       "AdminApiTokenView": {
         "properties": {
           "cidr_allowlist": {
@@ -1819,6 +1862,41 @@
         "maxProperties": 64,
         "type": "object"
       },
+      "CliDeviceAuthorizeResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "device_code": {
+            "type": "string"
+          },
+          "expires_in": {
+            "minimum": 60,
+            "type": "integer"
+          },
+          "interval": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "user_code": {
+            "type": "string"
+          },
+          "verification_uri": {
+            "format": "uri",
+            "type": "string"
+          },
+          "verification_uri_complete": {
+            "format": "uri",
+            "type": "string"
+          }
+        },
+        "required": [
+          "device_code",
+          "user_code",
+          "verification_uri",
+          "expires_in",
+          "interval"
+        ],
+        "type": "object"
+      },
       "ComplianceAttestationRequest": {
         "properties": {
           "baa_covered": {
@@ -2291,6 +2369,109 @@
         "required": [
           "confirm_slug",
           "reason"
+        ],
+        "type": "object"
+      },
+      "DeviceApproveRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "decision": {
+            "enum": [
+              "approve",
+              "deny"
+            ],
+            "type": "string"
+          },
+          "user_code": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_code",
+          "decision"
+        ],
+        "type": "object"
+      },
+      "DeviceApproveResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "decision": {
+            "enum": [
+              "approve",
+              "deny"
+            ],
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "approved",
+              "denied"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "decision",
+          "status"
+        ],
+        "type": "object"
+      },
+      "DeviceAuthorizeRequest": {
+        "additionalProperties": true,
+        "description": "RFC 8628 device authorization start (PAND-179 D-B). agent_profile/client are advisory labels recorded on the grant and the minted token name.",
+        "properties": {
+          "agent_profile": {
+            "maxLength": 64,
+            "type": "string"
+          },
+          "client": {
+            "maxLength": 64,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "DeviceTokenError": {
+        "description": "RFC 8628 OAuth error body for the device token poll (PAND-179 D-B); deliberately not the canonical envelope.",
+        "properties": {
+          "error": {
+            "enum": [
+              "authorization_pending",
+              "slow_down",
+              "access_denied",
+              "expired_token",
+              "invalid_request",
+              "unsupported_grant_type",
+              "server_error",
+              "temporarily_unavailable"
+            ],
+            "type": "string"
+          },
+          "error_description": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "type": "object"
+      },
+      "DeviceTokenRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "device_code": {
+            "type": "string"
+          },
+          "grant_type": {
+            "enum": [
+              "urn:ietf:params:oauth:grant-type:device_code"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "device_code"
         ],
         "type": "object"
       },
@@ -9157,6 +9338,197 @@
         "summary": "Verify cryptographic SHA-256 JCS hash-chain continuity across Per-Org / SYSTEM audit partitions (SCR-14)",
         "tags": [
           "SecurityCenter"
+        ]
+      }
+    },
+    "/admin/v1/auth/device/approve": {
+      "post": {
+        "description": "Authenticated admin cookie session only (bearer PAT approval fails the cookie-plane fence), CSRF + fresh MFA step-up + token:write RBAC, identical fences to PAT mint. Rate limited per principal and per IP.",
+        "operationId": "approveCliDeviceAuthorization",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CsrfTokenHeader"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceApproveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceApproveResponse"
+                }
+              }
+            },
+            "description": "Decision recorded for the pending device grant"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request, unknown/expired user code (non-disclosing), or invalid decision"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "Missing/invalid admin session, or bearer PAT presented where cookie session is required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "RBAC denied or fresh MFA step-up required"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "Device grant already decided"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limited per principal or per IP"
+          }
+        },
+        "summary": "Approve or deny a pending CLI device authorization (FEAT-118, PAND-179 D-B; sanctioned beyond-target op per Tech Lead ruling 01a2d112-8c80-7634-8eb1-ad81607d50a3)",
+        "tags": [
+          "Enterprise IAM"
+        ]
+      }
+    },
+    "/admin/v1/auth/device/authorize": {
+      "post": {
+        "operationId": "startCliDeviceAuthorization",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceAuthorizeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliDeviceAuthorizeResponse"
+                }
+              }
+            },
+            "description": "Device authorization started (rate-limited per IP)"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request or schema validation error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limited per IP"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CanonicalErrorEnvelope"
+                }
+              }
+            },
+            "description": "Device authorization capacity reached"
+          }
+        },
+        "security": [],
+        "summary": "Start RFC 8628 CLI OAuth 2.1 device authorization flow (tanpopo login; FEAT-118, PAND-179 D-B)",
+        "tags": [
+          "Enterprise IAM"
+        ]
+      }
+    },
+    "/admin/v1/auth/device/token": {
+      "post": {
+        "operationId": "pollCliDeviceToken",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceTokenRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminApiTokenResource"
+                }
+              }
+            },
+            "description": "Scoped Personal Admin Token issued on user approval (single-use exchange)"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceTokenError"
+                }
+              }
+            },
+            "description": "RFC 8628 OAuth error (authorization_pending, slow_down, access_denied, expired_token, invalid_request, unsupported_grant_type); body is DeviceTokenError, not the canonical envelope, matching the shipped CLI poll contract"
+          }
+        },
+        "security": [],
+        "summary": "Poll RFC 8628 CLI OAuth 2.1 device token endpoint (FEAT-118, PAND-179 D-B)",
+        "tags": [
+          "Enterprise IAM"
         ]
       }
     },
@@ -24997,7 +25369,7 @@
                 }
               }
             },
-            "description": "Minted IDE virtual key (secret_key returned strictly once)"
+            "description": "Minted IDE virtual key (secret_key returned strictly once; Idempotency-Key replays return 201 without secret_key — a caller who lost the original response cannot recover the secret and must mint a new key, PAND-179 SA-7)"
           },
           "400": {
             "content": {
@@ -25057,7 +25429,7 @@
                 }
               }
             },
-            "description": "Domain invariant violation (TTL \u003e 30d, allowed_planes, monetary bound)"
+            "description": "Domain invariant violation (TTL \u003e 30d, allowed_planes, monetary bound, Idempotency-Key payload_mismatch)"
           }
         },
         "summary": "Mint self-service IDE/agent Virtual Key (Claude Code, Cursor, Codex; FEAT-118, TP-IMP-0091)",
