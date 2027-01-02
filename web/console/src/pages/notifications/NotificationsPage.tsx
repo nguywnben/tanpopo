@@ -353,12 +353,18 @@ export function NotificationsPage({projectId, roles}: {projectId: string; roles:
   };
 
   return (
-    <div>
-      <SectionHeader
-        title={t('notifications.title')}
-        actions={unread > 0 ? <Badge count={unread} /> : undefined}
-      />
-      <p className="tp-muted">{t('notifications.subtitle')}</p>
+    <div className="tp-stack">
+      <div className="tp-page-head">
+        <div className="tp-page-head-text">
+          <h1>{t('notifications.title')}</h1>
+          <p className="tp-page-subtitle">{t('notifications.subtitle')}</p>
+        </div>
+        {unread > 0 ? (
+          <div className="tp-page-actions">
+            <Badge count={unread} />
+          </div>
+        ) : null}
+      </div>
       {unread > 0 ? <p className="tp-muted">{t('notifications.unread', {count: unread})}</p> : null}
       <PermissionBoundary hasPermission={!denied}>
         {loadError ? <Banner tone="danger" title={loadError} /> : null}
@@ -368,7 +374,7 @@ export function NotificationsPage({projectId, roles}: {projectId: string; roles:
           {loading ? (
             <Skeleton lines={4} />
           ) : items.length === 0 ? (
-            <EmptyState title={t('notifications.empty')} />
+            <EmptyState title={t('notifications.empty')} headingLevel={2} />
           ) : (
             <StackedResponsiveTable<InboxItem>
               ariaLabel={t('notifications.title')}
