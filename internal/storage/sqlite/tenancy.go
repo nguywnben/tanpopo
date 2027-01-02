@@ -151,10 +151,10 @@ func (r *tenancyRepo) CreateOrganization(ctx context.Context, params port.Create
 		if _, err := exec.ExecContext(ctx, `
 			INSERT INTO organizations (
 				id, slug, display_name, status, default_data_region,
-				min_plugin_trust, require_four_eyes_approval, version, created_at_ms, updated_at_ms
-			) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+				min_plugin_trust, require_four_eyes_approval, version, created_at_ms, updated_at_ms, witness_org_digest
+			) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`,
 			id, params.Slug, params.DisplayName, port.OrgStatusActive,
-			nullStringPtr(params.DefaultDataRegion), minTrust, fourEyes, now, now,
+			nullStringPtr(params.DefaultDataRegion), minTrust, fourEyes, now, now, port.WitnessOrgDigest(id),
 		); err != nil {
 			return mapSQLiteError(err)
 		}
@@ -178,6 +178,7 @@ func (r *tenancyRepo) CreateOrganization(ctx context.Context, params port.Create
 		DefaultDataRegion:       cloneStringPtr(params.DefaultDataRegion),
 		MinPluginTrust:          minTrust,
 		RequireFourEyesApproval: params.RequireFourEyesApproval,
+		WitnessOrgDigest:        port.WitnessOrgDigest(id),
 		Version:                 1,
 		CreatedAtMs:             now,
 		UpdatedAtMs:             now,
@@ -190,7 +191,7 @@ func (r *tenancyRepo) GetOrganization(ctx context.Context, orgID string) (*port.
 	}
 	return scanOrganization(r.exec.QueryRowContext(ctx, `
 		SELECT id, slug, display_name, status, default_data_region,
-		       min_plugin_trust, require_four_eyes_approval, version, created_at_ms, updated_at_ms
+		       min_plugin_trust, require_four_eyes_approval, version, created_at_ms, updated_at_ms, witness_org_digest
 		FROM organizations WHERE id = ?`, orgID))
 }
 
@@ -200,7 +201,7 @@ func (r *tenancyRepo) GetOrganizationBySlug(ctx context.Context, slug string) (*
 	}
 	return scanOrganization(r.exec.QueryRowContext(ctx, `
 		SELECT id, slug, display_name, status, default_data_region,
-		       min_plugin_trust, require_four_eyes_approval, version, created_at_ms, updated_at_ms
+		       min_plugin_trust, require_four_eyes_approval, version, created_at_ms, updated_at_ms, witness_org_digest
 		FROM organizations WHERE slug = ?`, slug))
 }
 
@@ -210,7 +211,7 @@ func (r *tenancyRepo) ListOrganizations(ctx context.Context, limit int) ([]port.
 	}
 	rows, err := r.exec.QueryContext(ctx, `
 		SELECT id, slug, display_name, status, default_data_region,
-		       min_plugin_trust, require_four_eyes_approval, version, created_at_ms, updated_at_ms
+		       min_plugin_trust, require_four_eyes_approval, version, created_at_ms, updated_at_ms, witness_org_digest
 		FROM organizations ORDER BY id ASC LIMIT ?`, limit)
 	if err != nil {
 		return nil, mapSQLiteError(err)
@@ -241,7 +242,7 @@ func (r *tenancyRepo) UpdateOrganization(ctx context.Context, orgID string, expe
 	err := r.withWriteTx(ctx, func(exec sqlExecQuery) error {
 		cur, err := scanOrganization(exec.QueryRowContext(ctx, `
 			SELECT id, slug, display_name, status, default_data_region,
-			       min_plugin_trust, require_four_eyes_approval, version, created_at_ms, updated_at_ms
+			       min_plugin_trust, require_four_eyes_approval, version, created_at_ms, updated_at_ms, witness_org_digest
 			FROM organizations WHERE id = ?`, orgID))
 		if err != nil {
 			return err
@@ -306,7 +307,7 @@ func (r *tenancyRepo) UpdateOrganization(ctx context.Context, orgID string, expe
 		}
 		updated, err = scanOrganization(exec.QueryRowContext(ctx, `
 			SELECT id, slug, display_name, status, default_data_region,
-			       min_plugin_trust, require_four_eyes_approval, version, created_at_ms, updated_at_ms
+			       min_plugin_trust, require_four_eyes_approval, version, created_at_ms, updated_at_ms, witness_org_digest
 			FROM organizations WHERE id = ?`, orgID))
 		return err
 	})
@@ -335,10 +336,10 @@ func (r *tenancyRepo) CreateProject(ctx context.Context, orgID string, params po
 	err := r.withWriteTx(ctx, func(exec sqlExecQuery) error {
 		if _, err := exec.ExecContext(ctx, `
 			INSERT INTO projects (
-				id, org_id, slug, display_name, status, enforced_region, version, created_at_ms, updated_at_ms
-			) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+				id, org_id, slug, display_name, status, enforced_region, version, created_at_ms, updated_at_ms, witness_project_digest
+			) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`,
 			id, orgID, params.Slug, params.DisplayName, port.ProjectStatusActive,
-			nullStringPtr(params.EnforcedRegion), now, now,
+			nullStringPtr(params.EnforcedRegion), now, now, port.WitnessProjectDigest(orgID, id),
 		); err != nil {
 			return mapSQLiteError(err)
 		}
@@ -354,15 +355,16 @@ func (r *tenancyRepo) CreateProject(ctx context.Context, orgID string, params po
 	}
 
 	return &port.Project{
-		ID:             id,
-		OrgID:          orgID,
-		Slug:           params.Slug,
-		DisplayName:    params.DisplayName,
-		Status:         port.ProjectStatusActive,
-		EnforcedRegion: cloneStringPtr(params.EnforcedRegion),
-		Version:        1,
-		CreatedAtMs:    now,
-		UpdatedAtMs:    now,
+		ID:                   id,
+		OrgID:                orgID,
+		Slug:                 params.Slug,
+		DisplayName:          params.DisplayName,
+		Status:               port.ProjectStatusActive,
+		EnforcedRegion:       cloneStringPtr(params.EnforcedRegion),
+		WitnessProjectDigest: port.WitnessProjectDigest(orgID, id),
+		Version:              1,
+		CreatedAtMs:          now,
+		UpdatedAtMs:          now,
 	}, nil
 }
 
@@ -371,7 +373,7 @@ func (r *tenancyRepo) GetProject(ctx context.Context, orgID, projectID string) (
 		return nil, fmt.Errorf("%w: org_id and project_id required", port.ErrInvalidInput)
 	}
 	return scanProject(r.exec.QueryRowContext(ctx, `
-		SELECT id, org_id, slug, display_name, status, enforced_region, version, created_at_ms, updated_at_ms
+		SELECT id, org_id, slug, display_name, status, enforced_region, version, created_at_ms, updated_at_ms, witness_project_digest
 		FROM projects WHERE org_id = ? AND id = ?`, orgID, projectID))
 }
 
@@ -380,7 +382,7 @@ func (r *tenancyRepo) GetProjectBySlug(ctx context.Context, orgID, slug string) 
 		return nil, fmt.Errorf("%w: org_id and slug required", port.ErrInvalidInput)
 	}
 	return scanProject(r.exec.QueryRowContext(ctx, `
-		SELECT id, org_id, slug, display_name, status, enforced_region, version, created_at_ms, updated_at_ms
+		SELECT id, org_id, slug, display_name, status, enforced_region, version, created_at_ms, updated_at_ms, witness_project_digest
 		FROM projects WHERE org_id = ? AND slug = ?`, orgID, slug))
 }
 
@@ -392,7 +394,7 @@ func (r *tenancyRepo) ListProjects(ctx context.Context, orgID string, limit int)
 		limit = 100
 	}
 	rows, err := r.exec.QueryContext(ctx, `
-		SELECT id, org_id, slug, display_name, status, enforced_region, version, created_at_ms, updated_at_ms
+		SELECT id, org_id, slug, display_name, status, enforced_region, version, created_at_ms, updated_at_ms, witness_project_digest
 		FROM projects WHERE org_id = ? ORDER BY id ASC LIMIT ?`, orgID, limit)
 	if err != nil {
 		return nil, mapSQLiteError(err)
@@ -422,7 +424,7 @@ func (r *tenancyRepo) UpdateProject(ctx context.Context, orgID, projectID string
 
 	err := r.withWriteTx(ctx, func(exec sqlExecQuery) error {
 		cur, err := scanProject(exec.QueryRowContext(ctx, `
-			SELECT id, org_id, slug, display_name, status, enforced_region, version, created_at_ms, updated_at_ms
+			SELECT id, org_id, slug, display_name, status, enforced_region, version, created_at_ms, updated_at_ms, witness_project_digest
 			FROM projects WHERE org_id = ? AND id = ?`, orgID, projectID))
 		if err != nil {
 			return err // Uniform ErrNotFound when missing under orgID (0 cross-org leak).
@@ -471,7 +473,7 @@ func (r *tenancyRepo) UpdateProject(ctx context.Context, orgID, projectID string
 			return err
 		}
 		updated, err = scanProject(exec.QueryRowContext(ctx, `
-			SELECT id, org_id, slug, display_name, status, enforced_region, version, created_at_ms, updated_at_ms
+			SELECT id, org_id, slug, display_name, status, enforced_region, version, created_at_ms, updated_at_ms, witness_project_digest
 			FROM projects WHERE org_id = ? AND id = ?`, orgID, projectID))
 		return err
 	})
@@ -907,7 +909,7 @@ func scanOrganization(row rowScanner) (*port.Organization, error) {
 	var fourEyes int64
 	if err := row.Scan(
 		&org.ID, &org.Slug, &org.DisplayName, &org.Status, &reg,
-		&org.MinPluginTrust, &fourEyes, &org.Version, &org.CreatedAtMs, &org.UpdatedAtMs,
+		&org.MinPluginTrust, &fourEyes, &org.Version, &org.CreatedAtMs, &org.UpdatedAtMs, &org.WitnessOrgDigest,
 	); err != nil {
 		return nil, mapSQLiteError(err)
 	}
@@ -924,7 +926,7 @@ func scanProject(row rowScanner) (*port.Project, error) {
 	var reg sql.NullString
 	if err := row.Scan(
 		&prj.ID, &prj.OrgID, &prj.Slug, &prj.DisplayName, &prj.Status,
-		&reg, &prj.Version, &prj.CreatedAtMs, &prj.UpdatedAtMs,
+		&reg, &prj.Version, &prj.CreatedAtMs, &prj.UpdatedAtMs, &prj.WitnessProjectDigest,
 	); err != nil {
 		return nil, mapSQLiteError(err)
 	}

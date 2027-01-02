@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -35,6 +36,7 @@ type traceSummaryDTO struct {
 	StatusCode      int                      `json:"status_code"`
 	ErrorCode       *string                  `json:"error_code"`
 	UsageAccuracy   string                   `json:"usage_accuracy"`
+	CostState       string                   `json:"cost_state"`
 	TotalCostMicros int64                    `json:"total_cost_micros"`
 	TTFTMs          *float64                 `json:"ttft_ms"`
 	DurationMs      float64                  `json:"duration_ms"`
@@ -49,6 +51,55 @@ type debugPayloadResponseDTO struct {
 	Payload   any    `json:"payload"`
 }
 
+type traceFacetsDTO struct {
+	StatusCounts    map[string]int64 `json:"status_counts"`
+	ErrorCodeCounts map[string]int64 `json:"error_code_counts"`
+	PlaneCounts     map[string]int64 `json:"plane_counts"`
+}
+
+type traceListEnvelopeDTO struct {
+	Data       []traceSummaryDTO `json:"data"`
+	NextCursor *string           `json:"next_cursor,omitempty"`
+	HasMore    bool              `json:"has_more"`
+	Facets     traceFacetsDTO    `json:"facets"`
+}
+
+func emptyTraceFacets() traceFacetsDTO {
+	return traceFacetsDTO{
+		StatusCounts:    map[string]int64{},
+		ErrorCodeCounts: map[string]int64{},
+		PlaneCounts:     map[string]int64{},
+	}
+}
+
+// parseTracePageParams mirrors parsePageParams but reports cursor
+// failures with the FEAT-048 canonical code invalid_cursor.
+func parseTracePageParams(w http.ResponseWriter, r *http.Request, secret []byte, orgID, filterHash string) (int, *cursorPayload, bool) {
+	limit := defaultPageLimit
+	if rawLimit := strings.TrimSpace(r.URL.Query().Get("limit")); rawLimit != "" {
+		parsed, err := strconv.Atoi(rawLimit)
+		if err != nil || parsed < 1 || parsed > maxPageLimit {
+			writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_pagination_limit", "invalid_request_error", fmt.Sprintf("limit must be between 1 and %d", maxPageLimit), false, nil)
+			return 0, nil, false
+		}
+		limit = parsed
+	}
+	rawCursor := strings.TrimSpace(r.URL.Query().Get("cursor"))
+	if rawCursor == "" {
+		return limit, nil, true
+	}
+	cur, err := verifyPaginationCursor(secret, rawCursor, "traces", orgID, filterHash)
+	if err != nil {
+		writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_cursor", "invalid_request_error", "invalid, expired, or cross-scope pagination cursor", false, nil)
+		return 0, nil, false
+	}
+	return limit, cur, true
+}
+
+// handleListTraces is the FEAT-048 server-side faceted trace search:
+// multi-dimensional filters pushed into SQL, scope+principal+filter
+// bound HMAC keyset cursors, server-side facet counts, and a bounded
+// query timeout (408 query_timeout).
 func (s *Server) handleListTraces(w http.ResponseWriter, r *http.Request) {
 	sc, ok := s.authenticate(w, r)
 	if !ok {
@@ -58,82 +109,37 @@ func (s *Server) handleListTraces(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-
-	envFilter := strings.TrimSpace(r.URL.Query().Get("env_id"))
-	statusFilter := strings.TrimSpace(r.URL.Query().Get("status"))
-	modelFilter := strings.TrimSpace(r.URL.Query().Get("model"))
-
-	if envFilter != "" {
-		projID, found, err := s.lookupEnvironmentProject(r.Context(), orgID, envFilter)
-		if err != nil {
-			writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed validating environment", true, nil)
-			return
-		}
-		if !found {
-			writeErrorEnvelope(w, r, http.StatusNotFound, "resource_not_found", "not_found_error", "environment not found", false, nil)
-			return
-		}
-		if !s.authorize(w, r, sc, rbac.ActionTraceReadMeta, rbac.TargetScope{OrgID: orgID, ProjectID: projID}) {
-			return
-		}
-	} else {
-		if !s.authorize(w, r, sc, rbac.ActionTraceReadMeta, rbac.TargetScope{OrgID: orgID, IsCollectionList: true}) {
-			return
-		}
-	}
-
-	filterHash := sha256HexString("traces|" + envFilter + "|" + statusFilter + "|" + modelFilter)
-	limit, cur, ok := parsePageParams(w, r, s.cursorSecret, "traces", orgID, filterHash)
+	f, ok := parseTraceListFilters(w, r)
 	if !ok {
 		return
 	}
+	projIDs, orgWide, ok := s.authorizeTraceFilters(w, r, sc, orgID, f)
+	if !ok {
+		return
+	}
+	filterHash := f.filterHash(sc.Actor.PrincipalID, orgID, traceScopeHash(orgWide, projIDs))
+	limit, cur, ok := parseTracePageParams(w, r, s.cursorSecret, orgID, filterHash)
+	if !ok {
+		return
+	}
+	if !orgWide && len(projIDs) == 0 {
+		writeJSON(w, http.StatusOK, traceListEnvelopeDTO{Data: []traceSummaryDTO{}, HasMore: false, Facets: emptyTraceFacets()})
+		return
+	}
 
-	nowMs := s.nowMs()
-	var conds []string
-	var args []any
-	args = append(args, nowMs)
-	conds = append(conds, `t.org_id = ?`)
-	args = append(args, orgID)
+	conds, baseArgs := buildTraceWhere(f, orgID, projIDs, orgWide)
+	queryCtx, cancel := context.WithTimeout(r.Context(), traceQueryTimeout)
+	defer cancel()
 
-	if envFilter != "" {
-		conds = append(conds, `t.env_id = ?`)
-		args = append(args, envFilter)
-	}
-	if modelFilter != "" {
-		conds = append(conds, `t.route_slug = ?`)
-		args = append(args, modelFilter)
-	}
-	if statusFilter != "" {
-		if code, convErr := strconv.Atoi(statusFilter); convErr == nil {
-			conds = append(conds, `t.http_status = ?`)
-			args = append(args, code)
-		} else {
-			switch strings.ToLower(statusFilter) {
-			case "error", "failed":
-				conds = append(conds, `t.http_status >= 400`)
-			case "ok", "success":
-				conds = append(conds, `t.http_status < 400`)
-			default:
-				writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "status filter must be an HTTP status code, ok, or error", false, nil)
-				return
-			}
-		}
-	}
-	if !actorHasOrgScopeBinding(sc.Actor, orgID) {
-		projIDs := actorProjectIDs(sc.Actor, orgID)
-		if len(projIDs) == 0 {
-			writeJSON(w, http.StatusOK, paginatedListEnvelope[traceSummaryDTO]{Data: []traceSummaryDTO{}, HasMore: false})
-			return
-		}
-		conds = append(conds, `t.project_id IN (`+strings.Repeat("?,", len(projIDs)-1)+`?)`)
-		for _, pid := range projIDs {
-			args = append(args, pid)
-		}
-	}
+	// Facets describe the full filtered set, not the cursor remainder.
+	facetConds := append([]string(nil), conds...)
+	args := []any{s.nowMs()}
+	args = append(args, baseArgs...)
 	if cur != nil {
 		conds = append(conds, `(t.created_at_ms < ? OR (t.created_at_ms = ? AND t.request_id < ?))`)
 		args = append(args, cur.CreatedMs, cur.CreatedMs, cur.LastID)
 	}
+	args = append(args, limit+1)
 
 	query := `
 		SELECT t.request_id, t.created_at_ms, t.project_id, t.env_id, t.virtual_key_id,
@@ -148,7 +154,6 @@ func (s *Server) handleListTraces(w http.ResponseWriter, r *http.Request) {
 		WHERE ` + strings.Join(conds, " AND ") + `
 		ORDER BY t.created_at_ms DESC, t.request_id DESC
 		LIMIT ?`
-	args = append(args, limit+1)
 
 	type trRow struct {
 		dto       traceSummaryDTO
@@ -156,8 +161,8 @@ func (s *Server) handleListTraces(w http.ResponseWriter, r *http.Request) {
 	}
 	var items []trRow
 	var scanErr error
-	if err := s.withOrgReadTx(r.Context(), orgID, func(q adminDBQuerier) error {
-		rows, qerr := q.QueryContext(r.Context(), s.rebind(query), args...)
+	if err := s.withOrgReadTx(queryCtx, orgID, func(q adminDBQuerier) error {
+		rows, qerr := q.QueryContext(queryCtx, s.rebind(query), args...)
 		if qerr != nil {
 			return qerr
 		}
@@ -175,11 +180,15 @@ func (s *Server) handleListTraces(w http.ResponseWriter, r *http.Request) {
 		}
 		return rows.Close()
 	}); err != nil {
-		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed listing traces", true, nil)
+		s.writeTraceQueryError(w, r, queryCtx, err, "failed listing traces")
 		return
 	}
 	if scanErr != nil {
 		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed scanning trace", true, nil)
+		return
+	}
+	if traceQueryDeadlineExceeded(queryCtx) {
+		s.writeTraceQueryError(w, r, queryCtx, context.DeadlineExceeded, "failed listing traces")
 		return
 	}
 
@@ -202,11 +211,74 @@ func (s *Server) handleListTraces(w http.ResponseWriter, r *http.Request) {
 		nextCursor = &tok
 	}
 
-	writeJSON(w, http.StatusOK, paginatedListEnvelope[traceSummaryDTO]{
+	facets := s.queryTraceFacets(queryCtx, orgID, facetConds, baseArgs)
+	writeJSON(w, http.StatusOK, traceListEnvelopeDTO{
 		Data:       data,
 		NextCursor: nextCursor,
 		HasMore:    hasMore,
+		Facets:     facets,
 	})
+}
+
+func (s *Server) writeTraceQueryError(w http.ResponseWriter, r *http.Request, queryCtx context.Context, err error, message string) {
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(queryCtx.Err(), context.DeadlineExceeded) || traceQueryDeadlineExceeded(queryCtx) {
+		writeErrorEnvelope(w, r, http.StatusRequestTimeout, "query_timeout", "upstream_error", "trace query timed out", true, nil)
+		return
+	}
+	writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", message, true, nil)
+}
+
+// queryTraceFacets computes server-side facet counts over the same
+// predicate set as the page query (without cursor/limit). Errors degrade
+// to empty facets rather than failing the page.
+func (s *Server) queryTraceFacets(ctx context.Context, orgID string, conds []string, args []any) traceFacetsDTO {
+	facets := emptyTraceFacets()
+	where := strings.Join(conds, " AND ")
+	_ = s.withOrgReadTx(ctx, orgID, func(q adminDBQuerier) error {
+		statusRows, err := q.QueryContext(ctx, s.rebind(`SELECT http_status, COUNT(*) FROM request_traces_meta t WHERE `+where+` GROUP BY http_status`), args...)
+		if err != nil {
+			return nil
+		}
+		defer func() { _ = statusRows.Close() }()
+		for statusRows.Next() {
+			var status int
+			var count int64
+			if err := statusRows.Scan(&status, &count); err == nil {
+				facets.StatusCounts[strconv.Itoa(status)] = count
+			}
+		}
+		_ = statusRows.Close()
+
+		codeRows, err := q.QueryContext(ctx, s.rebind(`SELECT canonical_error_code, COUNT(*) FROM request_traces_meta t WHERE `+where+` AND canonical_error_code IS NOT NULL GROUP BY canonical_error_code ORDER BY COUNT(*) DESC LIMIT 10`), args...)
+		if err != nil {
+			return nil
+		}
+		defer func() { _ = codeRows.Close() }()
+		for codeRows.Next() {
+			var code string
+			var count int64
+			if err := codeRows.Scan(&code, &count); err == nil && code != "" {
+				facets.ErrorCodeCounts[code] = count
+			}
+		}
+		_ = codeRows.Close()
+
+		planeRows, err := q.QueryContext(ctx, s.rebind(`SELECT entry_point, COUNT(*) FROM request_traces_meta t WHERE `+where+` GROUP BY entry_point`), args...)
+		if err != nil {
+			return nil
+		}
+		defer func() { _ = planeRows.Close() }()
+		for planeRows.Next() {
+			var entryPoint string
+			var count int64
+			if err := planeRows.Scan(&entryPoint, &count); err == nil {
+				plane := mapTracePlaneOpenAPI(entryPoint)
+				facets.PlaneCounts[plane] += count
+			}
+		}
+		return planeRows.Close()
+	})
+	return facets
 }
 
 func (s *Server) handleGetTraceWaterfall(w http.ResponseWriter, r *http.Request) {
@@ -417,13 +489,14 @@ func scanTraceSummaryRowWithProject(rows *sql.Rows) (traceSummaryDTO, int64, str
 		return traceSummaryDTO{}, 0, "", err
 	}
 
-	var stages []traceWaterfallStageDTO
-	if strings.TrimSpace(stagesJSON) != "" {
-		_ = json.Unmarshal([]byte(stagesJSON), &stages)
+	// FEAT-047: stored stages use duration_us/status; map them onto the
+	// canonical 12-stage DTO shape (duration_ms/outcome) on read.
+	var ttftPtrVal *int64
+	if ttftMs.Valid {
+		v := ttftMs.Int64
+		ttftPtrVal = &v
 	}
-	if stages == nil {
-		stages = []traceWaterfallStageDTO{}
-	}
+	stages := mapStoredTraceStagesJSON(stagesJSON, ttftPtrVal)
 
 	var ttftPtr *float64
 	if ttftMs.Valid {
@@ -456,6 +529,7 @@ func scanTraceSummaryRowWithProject(rows *sql.Rows) (traceSummaryDTO, int64, str
 		StatusCode:      httpStatus,
 		ErrorCode:       sqlNullStrPtr(errCode),
 		UsageAccuracy:   usageAcc,
+		CostState:       usageAcc,
 		TotalCostMicros: costMicros,
 		TTFTMs:          ttftPtr,
 		DurationMs:      float64(totalDurMs),

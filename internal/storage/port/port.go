@@ -315,9 +315,13 @@ type Organization struct {
 	DefaultDataRegion       *string
 	MinPluginTrust          string
 	RequireFourEyesApproval bool
-	Version                 int64
-	CreatedAtMs             int64
-	UpdatedAtMs             int64
+	// WitnessOrgDigest is the immutable TP-IMP-0050 witness digest
+	// (see WitnessOrgDigest). Empty only on pre-0030 legacy rows read
+	// through a store that has not run the backfill hook.
+	WitnessOrgDigest string
+	Version          int64
+	CreatedAtMs      int64
+	UpdatedAtMs      int64
 }
 
 // Project belongs strictly to an Organization via composite key (org_id, id).
@@ -328,9 +332,12 @@ type Project struct {
 	DisplayName    string
 	Status         string
 	EnforcedRegion *string
-	Version        int64
-	CreatedAtMs    int64
-	UpdatedAtMs    int64
+	// WitnessProjectDigest is the immutable TP-IMP-0050 witness digest
+	// (see WitnessProjectDigest).
+	WitnessProjectDigest string
+	Version              int64
+	CreatedAtMs          int64
+	UpdatedAtMs          int64
 }
 
 // Environment belongs strictly to a (org_id, project_id) via composite FK.

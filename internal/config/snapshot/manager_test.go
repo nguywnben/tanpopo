@@ -695,6 +695,9 @@ func TestSnapshotRejectsMalformedVirtualKeyAllowlists(t *testing.T) {
 		t.Fatalf("CreateEnvironment: %v", err)
 	}
 
+	// allowed_routes_json holds a JSON string where an allowlist array is
+	// expected: valid JSON (passes the TP-IMP-0051 json_valid CHECK) that
+	// still fails app-level decode, exercising fail-closed snapshot load.
 	rawKey := "vk_tp_prod_corruptallowlist1234567890abcdef"
 	sum := sha256.Sum256([]byte(rawKey))
 	if _, err := st.RawDB().ExecContext(ctx, `
@@ -704,7 +707,7 @@ func TestSnapshotRejectsMalformedVirtualKeyAllowlists(t *testing.T) {
 			state, allowed_planes, allowed_models_json, allowed_routes_json, allowed_mcp_tools_json,
 			rpm_limit, tpm_limit, max_concurrent_streams, is_ephemeral_playground,
 			expires_at_ms, revoked_at_ms, revocation_mode, version, created_at_ms, updated_at_ms
-		) VALUES ('vky_01corrupt0000000000000000001', ?, ?, ?, NULL, 'bad-json', 'vk_tp_prod_', 'cdef', ?, NULL, NULL, 'CREATED_ACTIVE', 'PROVIDER', '["*"]', '{bad-json', '[]', NULL, NULL, 10, 0, NULL, NULL, NULL, 1, ?, ?)`,
+		) VALUES ('vky_01corrupt0000000000000000001', ?, ?, ?, NULL, 'bad-json', 'vk_tp_prod_', 'cdef', ?, NULL, NULL, 'CREATED_ACTIVE', 'PROVIDER', '["*"]', '"bad-json"', '[]', NULL, NULL, 10, 0, NULL, NULL, NULL, 1, ?, ?)`,
 		org.ID, proj.ID, env.ID, sum[:], nowMs, nowMs,
 	); err != nil {
 		t.Fatalf("insert corrupt key: %v", err)

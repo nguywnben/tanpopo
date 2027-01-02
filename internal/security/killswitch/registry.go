@@ -249,6 +249,10 @@ type RegistryConfig struct {
 	Streams         *StreamRegistry
 	OnAbort         func(level Level, orgID, targetID string) // Optional external aborter hook (e.g., snapshot.ActiveStreamRegistry).
 	RecordWebhookTx func(context.Context, *sql.Tx, string, string, string, string, []byte) error
+	// EmergencyBroadcast, when set, fires post-commit on trigger/clear
+	// for cluster-wide Valkey dissemination (TP-IMP-0053/FND-008).
+	// Best-effort: peers converge via DB-epoch fallback on any failure.
+	EmergencyBroadcast func(context.Context, EmergencyEvent) error
 }
 
 // Registry persists emergency_kill_switches, enforces transactional audit + config_changelog
@@ -259,8 +263,9 @@ type Registry struct {
 	audit           port.TxAuditSink
 	nowMs           func() int64
 	streams         *StreamRegistry
-	onAbort         func(level Level, orgID, targetID string)
-	recordWebhookTx func(context.Context, *sql.Tx, string, string, string, string, []byte) error
+	onAbort            func(level Level, orgID, targetID string)
+	emergencyBroadcast func(context.Context, EmergencyEvent) error
+	recordWebhookTx    func(context.Context, *sql.Tx, string, string, string, string, []byte) error
 
 	syncMu      sync.Mutex // Serializes DB-to-active-map sync across Trigger/Clear/RefreshFromDB before releasing for stream aborts.
 	mu          sync.RWMutex
@@ -294,8 +299,9 @@ func NewRegistry(ctx context.Context, cfg RegistryConfig) (*Registry, error) {
 		audit:           txAudit,
 		nowMs:           nowFn,
 		streams:         streams,
-		onAbort:         cfg.OnAbort,
-		recordWebhookTx: cfg.RecordWebhookTx,
+		onAbort:            cfg.OnAbort,
+		emergencyBroadcast: cfg.EmergencyBroadcast,
+		recordWebhookTx:    cfg.RecordWebhookTx,
 		active:          make(map[string]KillSwitch),
 	}
 	if err := r.RefreshFromDB(ctx); err != nil {
@@ -669,6 +675,7 @@ func (r *Registry) TriggerWithSeveredCount(ctx context.Context, p TriggerParams)
 			r.onAbort(p.Level, orgID, targetID)
 		}
 	}
+	r.broadcastLocked(EmergencyEvent{Action: "TRIGGER", KillSwitchID: ks.ID, Level: p.Level, TargetID: targetID, OrgID: orgID, TriggeredAtMs: now})
 
 	return &ks, abortedCount, nil
 }
@@ -862,6 +869,9 @@ func (r *Registry) Clear(ctx context.Context, p ClearParams) (*KillSwitch, error
 	syncLocked = false
 	r.syncMu.Unlock()
 
+	// DEF-082: clearing a kill switch NEVER un-quarantines an extension;
+	// QUARANTINED persists until explicit unquarantine + enable.
+	r.broadcastLocked(EmergencyEvent{Action: "CLEAR", KillSwitchID: ks.ID, Level: ks.Level, TargetID: ks.TargetID, OrgID: orgArg, TriggeredAtMs: now})
 	ks.Active = false
 	ks.ClearedByPrincipalID = &principalID
 	ks.ClearReason = &clearReason
@@ -1112,13 +1122,20 @@ func (r *Registry) emitAuditTx(
 	if r.audit == nil {
 		return fmt.Errorf("%w: non-nil port.TxAuditSink is required for transactional kill-switch audit", port.ErrInvalidInput)
 	}
-	audID, err := idgen.New(idgen.PrefixAudit)
-	if err != nil {
-		return fmt.Errorf("killswitch: mint audit id: %w", err)
-	}
 	rawMeta, err := json.Marshal(meta)
 	if err != nil {
 		return fmt.Errorf("killswitch: marshal audit metadata: %w", err)
+	}
+	return r.appendAuditTypedTx(ctx, tx, orgPtr, actorID, entryPoint, reqID, eventType, "emergency_kill_switch", targetID, rawMeta, nowMs)
+}
+
+func (r *Registry) appendAuditTypedTx(ctx context.Context, tx *sql.Tx, orgPtr *string, actorID, entryPoint string, reqID *string, eventType, targetType, targetID string, rawMeta []byte, nowMs int64) error {
+	if r.audit == nil {
+		return fmt.Errorf("%w: non-nil port.TxAuditSink is required for transactional kill-switch audit", port.ErrInvalidInput)
+	}
+	audID, err := idgen.New(idgen.PrefixAudit)
+	if err != nil {
+		return fmt.Errorf("killswitch: mint audit id: %w", err)
 	}
 	return r.audit.AppendTx(ctx, tx, port.AuditEvent{
 		ID:           audID,
@@ -1128,7 +1145,7 @@ func (r *Registry) emitAuditTx(
 		ActorID:      actorID,
 		EntryPoint:   entryPoint,
 		EventType:    eventType,
-		TargetType:   "emergency_kill_switch",
+		TargetType:   targetType,
 		TargetID:     targetID,
 		RequestID:    reqID,
 		MetadataJSON: string(rawMeta),

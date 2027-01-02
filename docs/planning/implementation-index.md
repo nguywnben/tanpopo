@@ -1,6 +1,6 @@
 # Implementation Units Master Index (`47` Units) — Tanpopo
 
-> **TEEP-05 Pointer (`DEC-103`, `2026-12-13`):** The 67-unit enterprise-expansion implementation program (`TP-IMP-0048..0114`, all `PLANNED_UNSTARTED`, planning only) lives under [`docs/planning/teep-05/`](./teep-05/00-IMPLEMENTATION-PROGRAM-INDEX.md). This file remains the frozen RC9 index (47 units, rows untouched); TEEP-05 production execution awaits Founder acceptance of the planning package.
+> **TEEP-05 Pointer (`DEC-104` APPROVED, `DEC-105` AUTHORIZED, `2026-12-13`):** The 67-unit enterprise-expansion program (`TP-IMP-0048..0114`) lives under [`docs/planning/teep-05/`](./teep-05/00-IMPLEMENTATION-PROGRAM-INDEX.md) as the byte-frozen accepted planning baseline (`57b20aaa`); live execution state for authorized `W0–W5` (`TP-IMP-0048..0107`, `PAND-84`) lives under [`docs/execution/teep-05/`](../execution/teep-05/README.md) + [`scripts/validation/`](../../scripts/validation/validate_active_implementation.py). This file remains the frozen RC9 index (47 units, rows untouched).
 
 > **Execution Orchestration Master Index (Gate G4 Approved · `DEC-096`/`DEC-097` · `DEC-033` `REVOKED_BY_OWNER` — `46 DONE`, `0 READY`, `1 READY_FOR_GATE_REL_07`)**
 > - **Document ID:** `PLAN-IDX-01` | **Version:** `1.70.0-dec-097-u0047-gate-rel-07` | **Last Updated:** `2026-11-22`

@@ -1,6 +1,5 @@
 import {Component, lazy, Suspense, type ReactNode} from 'react';
-import {Banner as AstryxBanner} from '@astryxdesign/core/Banner';
-import {Button as AstryxButton} from '@astryxdesign/core/Button';
+import {Banner, Button} from './ui/primitives/actions';
 import {RouterProvider, useRouter} from './router/RouterContext';
 import {I18nProvider, translateRuntime, useI18n} from './i18n/I18nProvider';
 import {ThemeProvider} from './styles/theme';
@@ -22,15 +21,10 @@ class ConsoleErrorBoundary extends Component<{children: ReactNode}, {hasError: b
         <main className="tp-auth-page">
           <div className="tp-auth-panel">
             <h1>{translateRuntime('error.consoleUnavailable')}</h1>
-            <AstryxBanner
-              status="error"
-              title={translateRuntime('error.unexpectedUiTitle')}
-              description={translateRuntime('error.unexpectedUiDesc')}
-              container="card"
-              collapsible={false}
-              role="alert"
-            />
-            <AstryxButton variant="primary" label={translateRuntime('error.reloadConsole')} onClick={() => window.location.reload()} />
+            <Banner tone="danger" title={translateRuntime('error.unexpectedUiTitle')}>
+              {translateRuntime('error.unexpectedUiDesc')}
+            </Banner>
+            <Button variant="primary" onClick={() => window.location.reload()}>{translateRuntime('error.reloadConsole')}</Button>
           </div>
         </main>
       );

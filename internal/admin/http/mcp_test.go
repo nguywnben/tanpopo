@@ -591,7 +591,7 @@ func TestCT36PublicMCPWebhookAdminApprovalAndExactReplay(t *testing.T) {
 	mac := hmac.New(sha256.New, macKey)
 	_, _ = mac.Write([]byte(timestamp + "."))
 	_, _ = mac.Write(eventBody)
-	if signature != "sha256="+hex.EncodeToString(mac.Sum(nil)) || !bytes.Contains(eventBody, []byte(pending.Result.Structured.ID)) {
+	if signature != "t="+timestamp+",v1="+hex.EncodeToString(mac.Sum(nil)) || !bytes.Contains(eventBody, []byte(pending.Result.Structured.ID)) {
 		t.Fatalf("approval webhook signature or request id mismatch: signature=%q body=%s", signature, eventBody)
 	}
 	reviewer, err := h.authSvc.CreatePrincipal(t.Context(), auth.CreatePrincipalParams{OrgID: &boot.OrgID, Kind: auth.PrincipalKindHumanLocal, EmailOrSub: "ct36-reviewer@example.test", Password: "StrongReviewerPass#2026!"})

@@ -1,0 +1,53 @@
+{
+  "schema": "tanpopo/teep05-unit-state-v2",
+  "oracle_planning_sha": "57b20aaa57233522eea63be796d2314323629c66",
+  "unit_id": "TP-IMP-0094",
+  "wave": "W3",
+  "title": "Wave W3 Milestone Exit Gate Verification: Native 3-OS Polyglot Sandbox/DRR Benchmark (NFR-004), <=250KB Gzip & 15-Locale AST + 3-Browser axe-core Suite (NFR-013..015) & Real-Binary Remote CLI + Unsigned Console E2E",
+  "authorized_scope": true,
+  "authorized_by_dec": "DEC-105",
+  "owner_role": "QA & Debugger",
+  "owner_agent_id": "68a835d6-e39f-4869-8190-bf9146aea8a0",
+  "secondary_roles": [
+    "Frontend Engineer"
+  ],
+  "size": "M",
+  "review_tier": "REQUIRES_STRONG_REVIEW",
+  "effective_review_tier": "REQUIRES_STRONG_REVIEW",
+  "required_review_roles": [
+    "Code Reviewer",
+    "Security Auditor"
+  ],
+  "is_wave_exit_gate": true,
+  "dependencies": [
+    "TP-IMP-0086",
+    "TP-IMP-0091",
+    "TP-IMP-0093"
+  ],
+  "lifecycle_state": "AUTHORIZED_BLOCKED_ON_DEPS",
+  "attempt": 0,
+  "multica_issue_key": null,
+  "multica_issue_id": null,
+  "slice_branch": null,
+  "slice_pr_number": null,
+  "starting_checkpoint_sha": null,
+  "implementation_sha": null,
+  "qualified_sha": null,
+  "implementer_agent_id": null,
+  "writer_grant_id": null,
+  "verification_status": "NOT_STARTED",
+  "verification_evidence": [],
+  "independent_review_ids": [],
+  "path_refinements": [],
+  "migration_refinements": [],
+  "blocker_or_failure": null,
+  "acceptance_authority": null,
+  "accepted_by_role": null,
+  "accepted_comment_id": null,
+  "founder_final_acceptance": false,
+  "w6_production_runtime_certified": false,
+  "feature_count": 0,
+  "ac_count": 0,
+  "ctv_count": 0,
+  "obligation_count": 7
+}

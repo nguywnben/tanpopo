@@ -18,7 +18,7 @@ require() {
   fi
 }
 
-for tool in cosign cyclonedx-gomod cyclonedx-npm docker go govulncheck goreleaser npm openssl python3 trivy curl; do
+for tool in cosign cyclonedx-gomod cyclonedx-npm docker go govulncheck goreleaser helm npm openssl python3 trivy curl; do
   require "$tool"
 done
 
@@ -60,11 +60,31 @@ echo "Building all supported release targets without publishing artifacts"
 goreleaser build --snapshot --clean
 goreleaser release --snapshot --clean --skip=publish
 ARCHIVE_COUNT="$(find "$DIST_DIR" -maxdepth 1 -type f \( -name '*.tar.gz' -o -name '*.zip' \) | wc -l | tr -d ' ')"
-if [[ "$ARCHIVE_COUNT" != 5 ]]; then
-  echo "expected 5 cross-platform archives, found $ARCHIVE_COUNT" >&2
+if [[ "$ARCHIVE_COUNT" != 10 ]]; then
+  echo "expected 10 cross-platform archives (5 default + 5 tanpopo-fips), found $ARCHIVE_COUNT" >&2
   find "$DIST_DIR" -maxdepth 1 -type f -print >&2
   exit 1
 fi
+
+echo "Verifying the tanpopo-fips startup self-test (positive, fips140=only, and broken-module oracles)"
+FIPS_BIN="$(find "$DIST_DIR" -maxdepth 2 -type f -path '*tanpopo-fips_linux_amd64*/tanpopo-fips' | head -n1)"
+if [[ -z "$FIPS_BIN" ]]; then
+  echo "tanpopo-fips linux/amd64 artifact missing from goreleaser snapshot" >&2
+  exit 1
+fi
+"$FIPS_BIN" version >/dev/null
+GODEBUG=fips140=only "$FIPS_BIN" version >/dev/null
+CGO_ENABLED=0 go build -mod=readonly -trimpath -tags=tanpopo_fips -o "$TMP_DIR/tanpopo-fips-broken" ./cmd/tanpopo
+if "$TMP_DIR/tanpopo-fips-broken" version >"$TMP_DIR/fips-broken.out" 2>&1; then
+  echo "broken tanpopo-fips fixture (tag without GOFIPS140) must refuse to serve" >&2
+  exit 1
+fi
+grep -F "startup crypto-module self-test failed" "$TMP_DIR/fips-broken.out" >/dev/null
+CGO_ENABLED=0 GOFIPS140=v1.0.0 go test -count=1 -tags=tanpopo_fips -run '^TestFIPSStartupSelfTestMatchesBuildFacts$' ./cmd/tanpopo
+
+echo "Linting and asserting the Helm chart render invariants (TP-IMP-0057)"
+helm lint deploy/helm/tanpopo
+python3 deploy/helm/tanpopo/tests/render_assertions.py --chart deploy/helm/tanpopo --helm helm
 
 echo "Generating CycloneDX SBOMs for Go and npm dependencies"
 python3 -m unittest scripts/release/test_check_sbom_licenses.py
@@ -87,6 +107,15 @@ docker image inspect "$IMAGE" --format '{{.Config.User}}' | grep -Fx '65532:6553
 echo "Scanning OCI image for Critical and High vulnerabilities"
 trivy image --severity CRITICAL,HIGH --exit-code 1 "$IMAGE"
 
+echo "Building multi-arch OCI images without publishing (linux/amd64 + linux/arm64, default + fips)"
+# The default docker driver cannot do multi-platform builds (CI
+# runners ship it); a throwaway docker-container builder can.
+docker buildx create --name tanpopo-multi --driver docker-container --use
+docker buildx inspect --bootstrap >/dev/null
+docker buildx build --platform linux/amd64,linux/arm64 --file deploy/docker/Dockerfile --output type=cacheonly .
+docker buildx build --platform linux/amd64,linux/arm64 --file deploy/docker/Dockerfile.fips --output type=cacheonly .
+docker buildx rm tanpopo-multi >/dev/null
+
 echo "Checking standalone Compose configuration"
 openssl rand -hex 32 > "$TMP_DIR/master.key"
 chmod 0400 "$TMP_DIR/master.key"
@@ -107,8 +136,9 @@ cat > "$TMP_DIR/compose.override.yml" <<EOF
 services:
   tanpopo:
     image: $IMAGE
-    ports:
-      - !override "127.0.0.1::8080"
+    ports: !override
+      - "127.0.0.1::8080"
+      - "127.0.0.1::8081"
 EOF
 echo "Starting the hardened standalone Compose service and checking secret access"
 COMPOSE_PROJECT="tanpopo-artifact-verification-$$"
@@ -125,6 +155,13 @@ HOST_PORT="$(docker compose --project-name "$COMPOSE_PROJECT" \
   --file "$TMP_DIR/compose.override.yml" port tanpopo 8080 | sed -E 's/.*:([0-9]+)$/\1/' | head -n1)"
 if [[ ! "$HOST_PORT" =~ ^[0-9]+$ ]]; then
   echo "Docker did not publish a loopback smoke-test port" >&2
+  exit 1
+fi
+ADMIN_HOST_PORT="$(docker compose --project-name "$COMPOSE_PROJECT" \
+  --file deploy/compose/docker-compose.standalone.yml \
+  --file "$TMP_DIR/compose.override.yml" port tanpopo 8081 | sed -E 's/.*:([0-9]+)$/\1/' | head -n1)"
+if [[ ! "$ADMIN_HOST_PORT" =~ ^[0-9]+$ ]]; then
+  echo "Docker did not publish a loopback admin smoke-test port" >&2
   exit 1
 fi
 
@@ -149,7 +186,11 @@ if (( STARTUP_MS >= 3000 )); then
   exit 1
 fi
 curl --fail --silent "http://127.0.0.1:${HOST_PORT}/healthz" >/dev/null
-CONSOLE_HTML="$(curl --fail --silent "http://127.0.0.1:${HOST_PORT}/")"
+curl --fail --silent "http://127.0.0.1:${ADMIN_HOST_PORT}/healthz" >/dev/null
+# The Web Console SPA is served only on the admin plane
+# (workloadPlaneGuard returns bare 404 on --listen), so the console
+# bundle check targets the loopback admin port, not the workload port.
+CONSOLE_HTML="$(curl --fail --silent "http://127.0.0.1:${ADMIN_HOST_PORT}/")"
 if [[ "$CONSOLE_HTML" != *"/assets/"* ]]; then
   echo "rootless image did not serve the built Web Console bundle" >&2
   exit 1

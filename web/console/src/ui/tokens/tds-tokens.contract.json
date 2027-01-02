@@ -1,0 +1,404 @@
+{
+  "schema_version": "tanpopo.tds.tokens.v1",
+  "design_system_id": "tanpopo-design-system",
+  "visual_identity_locked": false,
+  "wave_cutover": "W5B",
+  "stitch_exploration_status": "DEFERRED_PENDING_FOUNDER_GOOGLE_STITCH_APPROVAL",
+  "transitional_bridge": {
+    "adapter_isolation_dir": "web/console/src/ui/adapters/astryx/",
+    "active_waves": [
+      "W0",
+      "W1",
+      "W2",
+      "W3",
+      "W4",
+      "W5"
+    ],
+    "allow_direct_astryx_imports_outside_adapter": false,
+    "transitional_font_family": "Google Sans (OFL-1.1 offline .woff2 transitional baseline only)",
+    "remove_unused_figtree_in_w0": true
+  },
+  "accessibility_and_bundle_contract": {
+    "wcag_version": "2.2-AA",
+    "min_normal_text_contrast": 4.5,
+    "min_non_text_contrast": 3.0,
+    "required_color_modes": [
+      "light",
+      "dark"
+    ],
+    "zero_horizontal_overflow_viewports_px": [
+      320,
+      375,
+      768,
+      1024,
+      1440,
+      1920
+    ],
+    "forbid_html_body_overflow_x_hidden_or_clip": true,
+    "max_initial_js_gzip_bytes": 250000,
+    "max_external_runtime_requests": 0,
+    "tabular_nums_monospace_required_for": [
+      "resource_ids",
+      "sha256_digests",
+      "durations_ms",
+      "monetary_pico_and_micro_usd",
+      "utc_timestamps"
+    ]
+  },
+  "shipped_locales": [
+    "en",
+    "zh-Hans",
+    "zh-Hant",
+    "de",
+    "es",
+    "fr",
+    "id",
+    "it",
+    "ja",
+    "ko",
+    "pt",
+    "ru",
+    "th",
+    "tr",
+    "vi"
+  ],
+  "token_roles": {
+    "surface": [
+      {
+        "css_var": "--tp-surface-canvas",
+        "semantic_role": "Root page background canvas for every route",
+        "contrast_pair_var": "--tp-text-primary",
+        "locked_visual_value": null
+      },
+      {
+        "css_var": "--tp-surface-raised",
+        "semantic_role": "Primary panel and row container surface",
+        "contrast_pair_var": "--tp-text-primary",
+        "locked_visual_value": null
+      },
+      {
+        "css_var": "--tp-surface-overlay",
+        "semantic_role": "Dialog, drawer and popover overlay surface",
+        "contrast_pair_var": "--tp-text-primary",
+        "locked_visual_value": null
+      },
+      {
+        "css_var": "--tp-surface-sunken",
+        "semantic_role": "Code blocks, input wells and metric strip wells",
+        "contrast_pair_var": "--tp-text-primary",
+        "locked_visual_value": null
+      },
+      {
+        "css_var": "--tp-surface-selected",
+        "semantic_role": "Neutral active navigation item and selected table row",
+        "contrast_pair_var": "--tp-text-primary",
+        "locked_visual_value": null
+      }
+    ],
+    "text": [
+      {
+        "css_var": "--tp-text-primary",
+        "semantic_role": "Body text and headings on canvas and raised surfaces",
+        "contrast_pair_var": "--tp-surface-canvas",
+        "locked_visual_value": null
+      },
+      {
+        "css_var": "--tp-text-secondary",
+        "semantic_role": "Supporting metadata and labels",
+        "contrast_pair_var": "--tp-surface-canvas",
+        "locked_visual_value": null
+      },
+      {
+        "css_var": "--tp-text-muted",
+        "semantic_role": "Placeholders and disabled hints",
+        "contrast_pair_var": "--tp-surface-canvas",
+        "locked_visual_value": null
+      },
+      {
+        "css_var": "--tp-text-inverse",
+        "semantic_role": "Text on inverse tooltip surfaces",
+        "contrast_pair_var": "--tp-surface-canvas",
+        "locked_visual_value": null
+      },
+      {
+        "css_var": "--tp-text-on-accent",
+        "semantic_role": "Foreground text on primary and destructive solid actions",
+        "contrast_pair_var": "--tp-action-primary-bg",
+        "locked_visual_value": null
+      }
+    ],
+    "border": [
+      {
+        "css_var": "--tp-border-subtle",
+        "semantic_role": "Hairline row dividers",
+        "contrast_pair_var": "--tp-surface-canvas",
+        "locked_visual_value": null
+      },
+      {
+        "css_var": "--tp-border-default",
+        "semantic_role": "Resting form control and table borders",
+        "contrast_pair_var": "--tp-surface-raised",
+        "locked_visual_value": null
+      },
+      {
+        "css_var": "--tp-border-strong",
+        "semantic_role": "Hovered and active control borders",
+        "contrast_pair_var": "--tp-surface-raised",
+        "locked_visual_value": null
+      },
+      {
+        "css_var": "--tp-border-focus",
+        "semantic_role": "Keyboard focus-visible ring",
+        "contrast_pair_var": "--tp-surface-canvas",
+        "locked_visual_value": null
+      }
+    ],
+    "action": [
+      {
+        "css_var": "--tp-action-primary-bg",
+        "semantic_role": "Primary solid action background",
+        "contrast_pair_var": "--tp-text-on-accent",
+        "locked_visual_value": null
+      },
+      {
+        "css_var": "--tp-action-primary-fg",
+        "semantic_role": "Primary solid action foreground",
+        "contrast_pair_var": "--tp-action-primary-bg",
+        "locked_visual_value": null
+      },
+      {
+        "css_var": "--tp-action-primary-hover-bg",
+        "semantic_role": "Primary action hover background",
+        "contrast_pair_var": "--tp-text-primary",
+        "locked_visual_value": null
+      },
+      {
+        "css_var": "--tp-action-secondary-bg",
+        "semantic_role": "Secondary action background",
+        "contrast_pair_var": "--tp-text-primary",
+        "locked_visual_value": null
+      },
+      {
+        "css_var": "--tp-action-secondary-fg",
+        "semantic_role": "Secondary action foreground",
+        "contrast_pair_var": "--tp-action-secondary-bg",
+        "locked_visual_value": null
+      },
+      {
+        "css_var": "--tp-action-secondary-hover-bg",
+        "semantic_role": "Secondary action hover background",
+        "contrast_pair_var": "--tp-text-primary",
+        "locked_visual_value": null
+      },
+      {
+        "css_var": "--tp-action-ghost-bg",
+        "semantic_role": "Ghost action background",
+        "contrast_pair_var": "--tp-text-primary",
+        "locked_visual_value": null
+      },
+      {
+        "css_var": "--tp-action-ghost-fg",
+        "semantic_role": "Ghost action foreground",
+        "contrast_pair_var": "--tp-surface-canvas",
+        "locked_visual_value": null
+      },
+      {
+        "css_var": "--tp-action-ghost-hover-bg",
+        "semantic_role": "Ghost action hover background",
+        "contrast_pair_var": "--tp-text-primary",
+        "locked_visual_value": null
+      },
+      {
+        "css_var": "--tp-action-destructive-bg",
+        "semantic_role": "Destructive action background for irreversible mutations",
+        "contrast_pair_var": "--tp-text-on-accent",
+        "locked_visual_value": null
+      },
+      {
+        "css_var": "--tp-action-destructive-fg",
+        "semantic_role": "Destructive action foreground",
+        "contrast_pair_var": "--tp-action-destructive-bg",
+        "locked_visual_value": null
+      },
+      {
+        "css_var": "--tp-action-destructive-hover-bg",
+        "semantic_role": "Destructive action hover background",
+        "contrast_pair_var": "--tp-text-on-accent",
+        "locked_visual_value": null
+      }
+    ],
+    "status": [
+      {
+        "css_var": "--tp-status-neutral-fg",
+        "semantic_role": "Neutral operational status foreground text (>= 4.5:1 on canvas)",
+        "contrast_pair_var": "--tp-surface-canvas",
+        "locked_visual_value": null
+      },
+      {
+        "css_var": "--tp-status-neutral-bg",
+        "semantic_role": "Neutral operational status subtle banner background",
+        "contrast_pair_var": "--tp-status-neutral-fg",
+        "locked_visual_value": null
+      },
+      {
+        "css_var": "--tp-status-info-fg",
+        "semantic_role": "Informational status foreground text (>= 4.5:1 on canvas)",
+        "contrast_pair_var": "--tp-surface-canvas",
+        "locked_visual_value": null
+      },
+      {
+        "css_var": "--tp-status-info-bg",
+        "semantic_role": "Informational status subtle banner background",
+        "contrast_pair_var": "--tp-status-info-fg",
+        "locked_visual_value": null
+      },
+      {
+        "css_var": "--tp-status-success-fg",
+        "semantic_role": "Successful status foreground text (>= 4.5:1 on canvas)",
+        "contrast_pair_var": "--tp-surface-canvas",
+        "locked_visual_value": null
+      },
+      {
+        "css_var": "--tp-status-success-bg",
+        "semantic_role": "Successful status subtle banner background",
+        "contrast_pair_var": "--tp-status-success-fg",
+        "locked_visual_value": null
+      },
+      {
+        "css_var": "--tp-status-warning-fg",
+        "semantic_role": "Warning status foreground text (>= 4.5:1 on canvas)",
+        "contrast_pair_var": "--tp-surface-canvas",
+        "locked_visual_value": null
+      },
+      {
+        "css_var": "--tp-status-warning-bg",
+        "semantic_role": "Warning status subtle banner background",
+        "contrast_pair_var": "--tp-status-warning-fg",
+        "locked_visual_value": null
+      },
+      {
+        "css_var": "--tp-status-danger-fg",
+        "semantic_role": "Danger status foreground text (>= 4.5:1 on canvas)",
+        "contrast_pair_var": "--tp-surface-canvas",
+        "locked_visual_value": null
+      },
+      {
+        "css_var": "--tp-status-danger-bg",
+        "semantic_role": "Danger status subtle banner background",
+        "contrast_pair_var": "--tp-status-danger-fg",
+        "locked_visual_value": null
+      }
+    ],
+    "spacing": [
+      {
+        "css_var": "--tp-space-0",
+        "semantic_role": "Spacing step 0 on the 4px base scale",
+        "locked_visual_value": null
+      },
+      {
+        "css_var": "--tp-space-1",
+        "semantic_role": "Spacing step 1 on the 4px base scale",
+        "locked_visual_value": null
+      },
+      {
+        "css_var": "--tp-space-2",
+        "semantic_role": "Spacing step 2 on the 4px base scale",
+        "locked_visual_value": null
+      },
+      {
+        "css_var": "--tp-space-3",
+        "semantic_role": "Spacing step 3 on the 4px base scale",
+        "locked_visual_value": null
+      },
+      {
+        "css_var": "--tp-space-4",
+        "semantic_role": "Spacing step 4 on the 4px base scale",
+        "locked_visual_value": null
+      },
+      {
+        "css_var": "--tp-space-6",
+        "semantic_role": "Spacing step 6 on the 4px base scale",
+        "locked_visual_value": null
+      },
+      {
+        "css_var": "--tp-space-8",
+        "semantic_role": "Spacing step 8 on the 4px base scale",
+        "locked_visual_value": null
+      },
+      {
+        "css_var": "--tp-space-12",
+        "semantic_role": "Spacing step 12 on the 4px base scale",
+        "locked_visual_value": null
+      }
+    ],
+    "radius": [
+      {
+        "css_var": "--tp-radius-none",
+        "semantic_role": "Corner radius role none (geometry unlocked until W5B)",
+        "locked_visual_value": null
+      },
+      {
+        "css_var": "--tp-radius-sm",
+        "semantic_role": "Corner radius role sm (geometry unlocked until W5B)",
+        "locked_visual_value": null
+      },
+      {
+        "css_var": "--tp-radius-md",
+        "semantic_role": "Corner radius role md (geometry unlocked until W5B)",
+        "locked_visual_value": null
+      },
+      {
+        "css_var": "--tp-radius-lg",
+        "semantic_role": "Corner radius role lg (geometry unlocked until W5B)",
+        "locked_visual_value": null
+      },
+      {
+        "css_var": "--tp-radius-full",
+        "semantic_role": "Corner radius role full (geometry unlocked until W5B)",
+        "locked_visual_value": null
+      }
+    ],
+    "typography": [
+      {
+        "css_var": "--tp-font-sans",
+        "font_role": "ui_sans",
+        "requires_offline_ofl_or_apache2_woff2": true,
+        "tabular_nums_default": false,
+        "locked_font_family": null
+      },
+      {
+        "css_var": "--tp-font-mono",
+        "font_role": "technical_monospace",
+        "requires_offline_ofl_or_apache2_woff2": true,
+        "tabular_nums_default": true,
+        "locked_font_family": null
+      }
+    ],
+    "z_index": [
+      {
+        "css_var": "--tp-z-base",
+        "layer_order": 0
+      },
+      {
+        "css_var": "--tp-z-sticky",
+        "layer_order": 100
+      },
+      {
+        "css_var": "--tp-z-drawer",
+        "layer_order": 400
+      },
+      {
+        "css_var": "--tp-z-modal",
+        "layer_order": 600
+      },
+      {
+        "css_var": "--tp-z-popover",
+        "layer_order": 700
+      },
+      {
+        "css_var": "--tp-z-toast",
+        "layer_order": 900
+      }
+    ]
+  }
+}

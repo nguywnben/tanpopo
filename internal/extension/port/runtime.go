@@ -366,6 +366,11 @@ type StreamChunkOutput struct {
 }
 
 // MediaUsage tracks non-text multimodal billing units for media settlement.
+// The float seconds fields are deprecated legacy ABI v1.0 wire fields
+// (proto tags 3..4): ABI >= 1.1 guests must leave them at +0.0 and use the
+// additive integer millis fields instead. Every host boundary must pass
+// guest-supplied values through NormalizeMediaUsageAtHostBoundary so zero
+// floating-point values ever enter internal/finops (CONF-T03-03).
 type MediaUsage struct {
 	ImageCount          int32   `json:"image_count,omitempty"`
 	ImagePixels         int64   `json:"image_pixels,omitempty"`
@@ -373,6 +378,13 @@ type MediaUsage struct {
 	AudioOutputSeconds  float64 `json:"audio_output_seconds,omitempty"`
 	DocumentPages       int32   `json:"document_pages,omitempty"`
 	RerankSearchUnits   int32   `json:"rerank_search_units,omitempty"`
+	// Additive ABI v1.1 exact-integer billing dimensions (proto tags 7..12).
+	AudioInputMillis       uint64 `json:"audio_input_millis,omitempty"`
+	AudioOutputMillis      uint64 `json:"audio_output_millis,omitempty"`
+	VideoDurationMillis    uint64 `json:"video_duration_millis,omitempty"`
+	TTSUTF8Chars           uint64 `json:"tts_utf8_chars,omitempty"`
+	SearchGroundingQueries uint64 `json:"search_grounding_queries,omitempty"`
+	RawCostOverridePicoStr string `json:"raw_cost_override_pico_str,omitempty"`
 }
 
 // NormalizedUsage standardizes 5-component token accounting plus multimodal unit usage.

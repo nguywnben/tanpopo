@@ -76,6 +76,81 @@ export async function deleteConnection(id: string, etag: string) {
   if (!result.response.ok) throw apiError(result.response, result.error);
 }
 
+// TP-IMP-0062 (DOM-02 Part 2): setup templates ride the adapters catalogue;
+// preview/atomic onboarding ride connection creation; PTU rides PATCH
+// deployment — all frozen-contract operations.
+
+export async function listProviderTemplates() {
+  const result = await api.GET('/admin/v1/provider-adapters');
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data.templates ?? [];
+}
+
+export async function previewConnectionProbe(payload: {
+  template_slug?: string;
+  endpoint_url: string;
+  allow_private_ip?: boolean;
+  allowed_cidrs?: string[];
+}) {
+  const result = await api.POST('/admin/v1/connections', {
+    body: {
+      name: 'preview',
+      adapter_id: '',
+      billing_mode: 'COMMERCIAL_API',
+      endpoint_url: payload.endpoint_url,
+      data_region: 'US',
+      template_slug: payload.template_slug,
+      allow_private_ip: payload.allow_private_ip ?? false,
+      allowed_cidrs: payload.allowed_cidrs,
+      preview_only: true,
+    },
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data as components['schemas']['PreviewProbeResponse'];
+}
+
+export async function onboardConnection(payload: components['schemas']['ProviderConnectionCreateRequest']) {
+  const result = await api.POST('/admin/v1/connections', {body: payload});
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data as components['schemas']['ProviderConnection'];
+}
+
+export async function connectionLifecycle(id: string, etag: string, payload: components['schemas']['ConnectionLifecycleRequest']) {
+  const result = await api.POST('/admin/v1/connections/{connectionId}/lifecycle', {
+    params: {path: {connectionId: id}, header: {'If-Match': etag}}, body: payload,
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function rotateSecret(credentialId: string, etag: string, payload: components['schemas']['RotateSecretRequest']) {
+  const result = await api.PUT('/admin/v1/secrets/{credentialId}', {
+    params: {path: {credentialId}, header: {'If-Match': etag}}, body: payload,
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+// PTU commitments ride PATCH /deployments/{id} ({ptu} upsert, ptu:null
+// delete) under the deployment If-Match CAS; reads embed on the deployment.
+export type PTUUpsertPayload = components['schemas']['PTUCommitmentUpsertRequest'];
+
+export async function upsertPTUCommitment(deploymentId: string, etag: string, payload: PTUUpsertPayload) {
+  const result = await api.PATCH('/admin/v1/deployments/{deploymentId}', {
+    params: {path: {deploymentId}, header: {'If-Match': etag}}, body: {ptu: payload},
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function deletePTUCommitment(deploymentId: string, etag: string) {
+  const result = await api.PATCH('/admin/v1/deployments/{deploymentId}', {
+    params: {path: {deploymentId}, header: {'If-Match': etag}}, body: {ptu: null},
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
 export async function listRoutes() {
   const rows: components['schemas']['RouteResource'][] = [];
   let cursor: string | undefined;
@@ -92,8 +167,11 @@ export async function listAllRoutes() {
   return listRoutes();
 }
 
-export async function testConnection(id: string) {
-  const result = await api.POST('/admin/v1/connections/{connectionId}/test', {params: {path: {connectionId: id}}});
+export async function testConnection(id: string, phase?: 'reachability' | 'complete') {
+  const result = await api.POST('/admin/v1/connections/{connectionId}/test', {
+    params: {path: {connectionId: id}},
+    body: phase ? {phase} : undefined,
+  });
   if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
   return result.data;
 }
@@ -214,10 +292,10 @@ export async function getExtensionBlastRadius(id: string) {
   return result.data;
 }
 
-export async function approveExtension(id: string, etag: string, enableImmediately: boolean, acknowledgeUnverified: boolean) {
+export async function approveExtension(id: string, etag: string, enableImmediately: boolean, acknowledgeUnverified: boolean, canaryWeightBps?: number) {
   const result = await api.POST('/admin/v1/extensions/{installationId}/approve-permissions', {
     params: {path: {installationId: id}, header: {'If-Match': etag}},
-    body: {enable_immediately: enableImmediately, acknowledge_unverified_external: acknowledgeUnverified},
+    body: {enable_immediately: enableImmediately, acknowledge_unverified_external: acknowledgeUnverified, ...(canaryWeightBps !== undefined ? {canary_weight_bps: canaryWeightBps} : {})},
   });
   if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
   return result.data;
@@ -246,6 +324,49 @@ export async function unquarantineExtension(id: string, etag: string, reason: st
   });
   if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
   notifySecurityStateChanged();
+  return result.data;
+}
+
+// TP-IMP-0088 marketplace lifecycle wrappers (calm disable, canary
+// promotion, publisher validation, review requests, yank).
+export async function disableExtension(id: string, etag: string, reason?: string) {
+  const result = await api.POST('/admin/v1/extensions/{installationId}/disable', {
+    params: {path: {installationId: id}, header: {'If-Match': etag}}, body: {reason: reason ?? ''},
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function promoteExtensionCanary(id: string, etag: string, reason?: string) {
+  const result = await api.POST('/admin/v1/extensions/{installationId}/canary/promote', {
+    params: {path: {installationId: id}, header: {'If-Match': etag}}, body: {reason: reason ?? ''},
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function validatePublisherSubmission(body: components['schemas']['PublisherValidateRequest']) {
+  const result = await api.POST('/admin/v1/marketplace/publisher/validate', {body});
+  // 422 carries a full BLOCKED report (not an error envelope).
+  if (result.response.status === 422) {
+    const payload = (result.data ?? result.error) as components['schemas']['PublisherValidationReport'] | undefined;
+    if (payload && Array.isArray(payload.stages)) return payload;
+  }
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function requestMarketplaceReview(packageId: string, canonicalName: string, version: string) {
+  const result = await api.POST('/admin/v1/marketplace/review-requests', {body: {package_id: packageId, canonical_name: canonicalName, version}});
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
+  return result.data;
+}
+
+export async function yankMarketplaceVersion(packageId: string, version: string) {
+  const result = await api.POST('/admin/v1/marketplace/catalog/{packageId}/versions/{version}/yank', {
+    params: {path: {packageId, version}}, body: {},
+  });
+  if (!result.response.ok || !result.data) throw apiError(result.response, result.error);
   return result.data;
 }
 

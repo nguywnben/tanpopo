@@ -379,7 +379,7 @@ func (h *pgAdminHarness) bootstrap(t *testing.T) (pgBootResp, *http.Cookie) {
 	}
 	var out pgBootResp
 	mustDecodeJSON(t, rec.Body.Bytes(), &out)
-	cookie := findCookie(t, rec.Result().Cookies(), "__Host-tanpopo_admin_session")
+	cookie := findCookie(t, rec.Result().Cookies(), "__Host-tanpopo_session")
 	return out, cookie
 }
 
@@ -670,7 +670,7 @@ func TestDEF075_ImmediateVKeyRotationFinalizationOnAdminReadAndBoundary(t *testi
 		}
 		var boot pgBootResp
 		mustDecodeJSON(t, recBoot.Body.Bytes(), &boot)
-		ownerCookie := findCookie(t, recBoot.Result().Cookies(), "__Host-tanpopo_admin_session")
+		ownerCookie := findCookie(t, recBoot.Result().Cookies(), "__Host-tanpopo_session")
 		runVKeyExpirySuite(t, doReq, h.st.RawDB(), port.DialectSQLite, h.snapshots, h.fk, boot.OrgID, boot.ProjectID, boot.EnvID, boot.CSRFToken, ownerCookie)
 	})
 
@@ -685,4 +685,3 @@ func TestDEF075_ImmediateVKeyRotationFinalizationOnAdminReadAndBoundary(t *testi
 		}, h.st.RawDB(), port.DialectPostgres, h.srv.snapshots, h.fk, boot.OrgID, boot.ProjectID, boot.EnvID, boot.CSRFToken, ownerCookie)
 	})
 }
-

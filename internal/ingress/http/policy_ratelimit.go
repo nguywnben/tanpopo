@@ -6,20 +6,25 @@ package http
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/nguywnben/tanpopo/internal/config/snapshot"
 	"github.com/nguywnben/tanpopo/internal/extension/port"
 	"github.com/nguywnben/tanpopo/internal/finops/pricing"
 	policyengine "github.com/nguywnben/tanpopo/internal/policy/engine"
 	"github.com/nguywnben/tanpopo/internal/ratelimit"
+	"github.com/nguywnben/tanpopo/internal/routing/failover"
 	"github.com/nguywnben/tanpopo/internal/routing/resolver"
 	"go.opentelemetry.io/otel/attribute"
 )
@@ -32,6 +37,21 @@ type preAdmissionDecision struct {
 	estMaxOut       int64
 	completionCount int64
 	reqRegion       string
+	// prefixTexts carries bounded affinity prefix material (system,
+	// tools, leading turns) extracted in-RAM at admission (TP-IMP-0068).
+	prefixTexts []string
+	// DOM-04 Part 2 enrichment (TP-IMP-0069): conditional-rule inputs
+	// and the shadow mutating fence, extracted in-RAM at admission.
+	requestTags map[string]string
+	hasTools    bool
+	stateful    bool
+	mutating    bool
+	stream      bool
+	// TP-IMP-0070 (FEAT-033/034): clamped client timeout, scheduling
+	// priority, and raw body size for the byte bulkhead.
+	bodyBytes     int64
+	clientTimeout time.Duration
+	priority      ratelimit.Priority
 }
 
 type admissionLease struct {
@@ -42,12 +62,53 @@ type admissionLease struct {
 	effPolicy   policyengine.EffectivePolicy
 	estTokens   int64
 	reqRegion   string
+	// TP-IMP-0070/FEAT-034 hierarchy adoption: per-level leases and
+	// scopes. streamLease stays set for single-level compatibility.
+	streamLeases    []*ratelimit.StreamLease
+	byteLeases      []*ratelimit.StreamLease
+	hierarchyLevels []ratelimit.HierarchyLevel
 }
 
 func (a *admissionLease) Release() {
-	if a != nil && a.streamLease != nil {
+	if a == nil {
+		return
+	}
+	if a.streamLease != nil {
 		a.streamLease.Release()
 	}
+	for _, lease := range a.streamLeases {
+		if lease != nil {
+			lease.Release()
+		}
+	}
+	for _, lease := range a.byteLeases {
+		if lease != nil {
+			lease.Release()
+		}
+	}
+}
+
+// ingressRequestContextKey carries TP-IMP-0070 request-scoped adoption
+// state (client timeout clamp, priority, route lookup keys) from
+// admission to the failover layer via the request context.
+type ingressRequestContextKey struct{}
+
+type ingressRequestContext struct {
+	ClientTimeout time.Duration
+	Priority      ratelimit.Priority
+	OrgID         string
+	EnvID         string
+	ModelSlug     string
+	Mutating      bool
+	Stateful      bool
+}
+
+func ingressRequestContextFromContext(ctx context.Context) (ingressRequestContext, bool) {
+	if ctx == nil {
+		return ingressRequestContext{}, false
+	}
+	rc, ok := ctx.Value(ingressRequestContextKey{}).(ingressRequestContext)
+	return rc, ok
 }
 
 func resolveRequestedDataRegion(r *http.Request) (string, bool) {
@@ -110,7 +171,11 @@ func (s *Server) evaluatePreAdmissionPolicy(
 		writeCanonicalError(w, reqID, http.StatusBadRequest, "invalid_request_error", "invalid_request_error", "Conflicting X-Tanpopo-Data-Region header values.", false)
 		return nil, false
 	}
-	dec := policyengine.EvaluateEffective(eff, policyengine.EvalRequest{
+	principalID := ""
+	if match.Key.OwnerPrincipalID != nil {
+		principalID = *match.Key.OwnerPrincipalID
+	}
+	dec := s.policyEval.EvaluateEffectiveWithABAC(eff, policyengine.EvalRequest{
 		OrgID:                match.Key.OrgID,
 		ProjectID:            match.Key.ProjectID,
 		EnvID:                match.Key.EnvID,
@@ -118,7 +183,25 @@ func (s *Server) evaluatePreAdmissionPolicy(
 		RequestedDataRegion:  reqRegion,
 		RequestBodyBytes:     int64(len(rawBody)),
 		EstimatedTotalTokens: estTokens,
+		Ctx:                  r.Context(),
+		PrincipalID:          principalID,
+		CredentialID:         match.Key.ID,
+		Plane:                "PROVIDER",
+		Action:               "model.invoke",
+		ClientIP:             snapshot.ClientIPFromRequest(r.RemoteAddr),
 	})
+	// Live WIF narrowing: plane/model ceilings come from the CURRENT
+	// trust policy (verified at admission), not the snapshot row minted
+	// at exchange time, so narrowing edits sever immediately.
+	if dec.Allowed {
+		if id := wstIdentityFromContext(r.Context()); id != nil {
+			if !id.AllowsPlane("PROVIDER") || !id.ModelAllowed(modelSlug) || !id.RouteAllowed(r.URL.Path) {
+				stageStatus = "denied"
+				writeCanonicalError(w, reqID, http.StatusForbidden, "scope_or_plane_denied", "permission_error", "Workload trust policy does not authorize this plane or model.", false)
+				return nil, false
+			}
+		}
+	}
 	if !dec.Allowed {
 		stageStatus = "denied"
 		if dec.DenialCode == policyengine.DenialCodeRegionDenied {
@@ -129,7 +212,40 @@ func (s *Server) evaluatePreAdmissionPolicy(
 		return nil, false
 	}
 
+	// TP-IMP-0070/FEAT-033: monotonic X-Tanpopo-Timeout-Ms clamp
+	// (400 invalid_timeout_header on malformed values). Admission
+	// clamps to the 300s global ceiling; routing_failover re-clamps
+	// by the route request_timeout_ms (effectiveRequestTimeout).
+	clientTimeout, terr := failover.ParseClientTimeoutMs(r.Header.Get("X-Tanpopo-Timeout-Ms"), failover.DeadlinePolicy{})
+	if terr != nil {
+		stageStatus = "invalid"
+		stageErr = terr
+		writeCanonicalError(w, reqID, http.StatusBadRequest, "invalid_timeout_header", "invalid_request_error", "Invalid X-Tanpopo-Timeout-Ms header.", false)
+		return nil, false
+	}
+	// TP-IMP-0070/FEAT-034: optional scheduling priority class.
+	priority := ratelimit.PriorityInteractive
+	if rawPriority := strings.TrimSpace(r.Header.Get("X-Tanpopo-Priority")); rawPriority != "" {
+		switch ratelimit.Priority(strings.ToUpper(rawPriority)) {
+		case ratelimit.PriorityMissionCritical, ratelimit.PriorityInteractive, ratelimit.PriorityBatchBackfill:
+			priority = ratelimit.Priority(strings.ToUpper(rawPriority))
+		default:
+			stageStatus = "invalid"
+			writeCanonicalError(w, reqID, http.StatusBadRequest, "invalid_request_error", "invalid_request_error", "Invalid X-Tanpopo-Priority header.", false)
+			return nil, false
+		}
+	}
 	_, _, _, completionCount := estimateIngressTokensAndCountFromJSON(rawBody)
+	reqTags, hasTools, stateful, stream := extractDynamicRoutingInputs(r, rawBody)
+	*r = *r.WithContext(context.WithValue(r.Context(), ingressRequestContextKey{}, ingressRequestContext{
+		ClientTimeout: clientTimeout,
+		Priority:      priority,
+		OrgID:         match.Key.OrgID,
+		EnvID:         match.Key.EnvID,
+		ModelSlug:     modelSlug,
+		Mutating:      hasTools || stateful,
+		Stateful:      stateful,
+	}))
 	return &preAdmissionDecision{
 		snap:            snap,
 		effPolicy:       eff,
@@ -138,7 +254,197 @@ func (s *Server) evaluatePreAdmissionPolicy(
 		estMaxOut:       estMaxOut,
 		completionCount: completionCount,
 		reqRegion:       reqRegion,
+		prefixTexts:     extractAffinityPrefixTexts(rawBody),
+		requestTags:     reqTags,
+		hasTools:        hasTools,
+		stateful:        stateful,
+		// Conservative shadow fence (AC-027-04): any tool-carrying or
+		// stateful request is treated as mutating and never mirrored.
+		mutating:      hasTools || stateful,
+		stream:        stream,
+		bodyBytes:     int64(len(rawBody)),
+		clientTimeout: clientTimeout,
+		priority:      priority,
 	}, true
+}
+
+// truncateRunes caps s at maxRunes runes without splitting a
+// multi-byte character (header tag values).
+func truncateRunes(s string, maxRunes int) string {
+	if len(s) <= maxRunes {
+		return s
+	}
+	runes := []rune(s)
+	if len(runes) <= maxRunes {
+		return s
+	}
+	return string(runes[:maxRunes])
+}
+
+// extractDynamicRoutingInputs pulls bounded RouteRule.When inputs
+// (TP-IMP-0069): x-tanpopo-* header tags (capped), tools presence,
+// Responses-API statefulness (previous_response_id), and stream flag.
+// Fail-soft like affinity extraction: malformed bodies degrade to
+// absent attributes, and conditional rules simply do not match.
+func extractDynamicRoutingInputs(r *http.Request, raw []byte) (tags map[string]string, hasTools, stateful, stream bool) {
+	if r != nil {
+		// Deterministic cap: sort candidate header names before
+		// applying the 32-entry bound (map iteration is randomized).
+		names := make([]string, 0, len(r.Header))
+		for name := range r.Header {
+			if lower := strings.ToLower(name); strings.HasPrefix(lower, "x-tanpopo-") {
+				names = append(names, lower)
+			}
+		}
+		sort.Strings(names)
+		for _, lower := range names {
+			values := r.Header.Values(lower)
+			if len(values) == 0 {
+				continue
+			}
+			if tags == nil {
+				tags = make(map[string]string)
+			}
+			if len(tags) >= 32 {
+				break
+			}
+			tags[lower] = truncateRunes(strings.TrimSpace(values[0]), 256)
+		}
+	}
+	if len(raw) == 0 {
+		return tags, false, false, false
+	}
+	var doc struct {
+		Tools              json.RawMessage `json:"tools"`
+		Stream             bool            `json:"stream"`
+		PreviousResponseID string          `json:"previous_response_id"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return tags, false, false, false
+	}
+	if len(doc.Tools) > 0 && string(doc.Tools) != "null" {
+		var arr []json.RawMessage
+		if err := json.Unmarshal(doc.Tools, &arr); err == nil && len(arr) > 0 {
+			hasTools = true
+		}
+	}
+	return tags, hasTools, strings.TrimSpace(doc.PreviousResponseID) != "", doc.Stream
+}
+
+// hierarchyLevelsForRequest builds the Org -> Project -> VirtualKey
+// bulkhead chain (TP-IMP-0070/FEAT-034). Per-level ceilings are the
+// merged effective policy values: every tier enforces the same merged
+// ceiling over its own aggregate, so a 15-key project flood is bounded
+// at the project tier (AC-034-01). The OrgUnit tier activates when the
+// snapshot carries an org-unit id on the key (VirtualKeyView has none
+// today, so the tier is omitted rather than aliased).
+func hierarchyLevelsForRequest(match snapshot.KeyMatchResult, pre *preAdmissionDecision) []ratelimit.HierarchyLevel {
+	eff := pre.effPolicy
+	limits := ratelimit.Limits{
+		RPMLimit:              eff.RPMLimit,
+		TPMLimit:              eff.TPMLimit,
+		MaxConcurrentStreams:  eff.MaxConcurrentStreams,
+		MaxInflightInputBytes: eff.MaxRequestBodyBytes,
+	}
+	orgID := match.Key.OrgID
+	return []ratelimit.HierarchyLevel{
+		{Name: "org", Scope: ratelimit.LimitScope{OrgID: orgID, ProjectID: "__org__", EnvID: "__org__", VirtualKeyID: "org:" + orgID}, Limits: limits},
+		{Name: "project", Scope: ratelimit.LimitScope{OrgID: orgID, ProjectID: match.Key.ProjectID, EnvID: "__project__", VirtualKeyID: "project:" + match.Key.ProjectID}, Limits: limits},
+		{Name: "virtual_key", Scope: ratelimit.LimitScope{OrgID: orgID, ProjectID: match.Key.ProjectID, EnvID: match.Key.EnvID, VirtualKeyID: match.Key.ID}, Limits: limits},
+	}
+}
+
+// hierarchyShedLevel reports the bounding level when priority shedding
+// applies at current stream utilization (BATCH before INTERACTIVE).
+// Shedding yields while capacity remains for higher priorities; at a
+// hard-zero remaining count the bulkhead denial owns the response.
+func (s *Server) hierarchyShedLevel(ctx context.Context, levels []ratelimit.HierarchyLevel, priority ratelimit.Priority) string {
+	var worstUtil int64
+	worstLevel := ""
+	for _, lv := range levels {
+		if lv.Limits.MaxConcurrentStreams == nil {
+			continue
+		}
+		res, err := s.rateLimiter.Remaining(ctx, lv.Scope, lv.Limits)
+		if err != nil {
+			continue
+		}
+		if res.RemainingStreams <= 0 {
+			return ""
+		}
+		maxStreams := *lv.Limits.MaxConcurrentStreams
+		active := maxStreams - res.RemainingStreams
+		if util := ratelimit.StreamUtilizationPermille(active, maxStreams); util > worstUtil || worstLevel == "" {
+			worstUtil = util
+			worstLevel = lv.Name
+		}
+	}
+	if worstLevel != "" && ratelimit.ShedForPriority(worstUtil, priority, ratelimit.HierarchyConfig{}) {
+		return worstLevel
+	}
+	return ""
+}
+
+// allowHierarchyTokens deducts RPM/TPM level by level. On a deeper
+// denial, prior TPM deductions are refunded via ReconcileTokens; RPM
+// tokens already consumed are not refundable through the port and leak
+// conservatively (over-denial direction only).
+func (s *Server) allowHierarchyTokens(ctx context.Context, levels []ratelimit.HierarchyLevel, estTokens int64, dimRPM, dimTPM bool) (string, ratelimit.CheckResult, error) {
+	var lastRes ratelimit.CheckResult
+	var done []ratelimit.HierarchyLevel
+	for _, lv := range levels {
+		lim := ratelimit.Limits{}
+		if dimRPM {
+			lim.RPMLimit = lv.Limits.RPMLimit
+		}
+		if dimTPM {
+			lim.TPMLimit = lv.Limits.TPMLimit
+		}
+		if lim.RPMLimit == nil && lim.TPMLimit == nil {
+			done = append(done, lv)
+			continue
+		}
+		est := estTokens
+		if !dimTPM {
+			est = 0
+		}
+		res, err := s.rateLimiter.AllowRequest(ctx, lv.Scope, est, lim)
+		lastRes = res
+		if err != nil {
+			if errors.Is(err, ratelimit.ErrRateLimitExceeded) && dimTPM {
+				for _, dl := range done {
+					_ = s.rateLimiter.ReconcileTokens(ctx, dl.Scope, estTokens, 0, dl.Limits)
+				}
+				res.DenialScope = lv.Name
+				if res.DenialCode == "" {
+					res.DenialCode = "rate_limit_exceeded"
+				}
+				return lv.Name, res, err
+			}
+			return lv.Name, res, err
+		}
+		done = append(done, lv)
+	}
+	return "", lastRes, nil
+}
+
+func writeHierarchyDenial(w http.ResponseWriter, reqID, level, code string, retryAfterSec int) {
+	if level != "" {
+		w.Header().Set("X-Tanpopo-RateLimit-Scope", level)
+	}
+	w.Header().Set("Retry-After", strconv.Itoa(max(1, retryAfterSec)))
+	switch code {
+	case "priority_load_shed":
+		writeCanonicalError(w, reqID, http.StatusServiceUnavailable, "priority_load_shed", "rate_limit_error", "Request shed by priority load shedding; retry when capacity recovers.", true)
+	case "tenant_bulkhead_exceeded":
+		writeCanonicalError(w, reqID, http.StatusTooManyRequests, "tenant_bulkhead_exceeded", "rate_limit_error", "Tenant byte bulkhead exceeded for this scope.", true)
+	case "concurrency_limit_exceeded":
+		// Legacy TP-0019 wire code for stream-cap denials at any tier;
+		// the bounding tier rides X-Tanpopo-RateLimit-Scope.
+		writeCanonicalError(w, reqID, http.StatusTooManyRequests, "concurrency_limit_exceeded", "rate_limit_error", "Maximum concurrent active streams limit reached for this scope.", true)
+	default:
+		writeCanonicalError(w, reqID, http.StatusTooManyRequests, "rate_limit_exceeded", "rate_limit_error", "Rate limit exceeded for Virtual Key or parent policy scope.", true)
+	}
 }
 
 func (s *Server) acquirePreIdempotencyRPM(
@@ -148,22 +454,16 @@ func (s *Server) acquirePreIdempotencyRPM(
 	match snapshot.KeyMatchResult,
 	pre *preAdmissionDecision,
 ) bool {
-	scope := ratelimit.LimitScope{
-		OrgID:        match.Key.OrgID,
-		ProjectID:    match.Key.ProjectID,
-		EnvID:        match.Key.EnvID,
-		VirtualKeyID: match.Key.ID,
+	levels := hierarchyLevelsForRequest(match, pre)
+	if lvl := s.hierarchyShedLevel(r.Context(), levels, pre.priority); lvl != "" {
+		writeHierarchyDenial(w, reqID, lvl, "priority_load_shed", 5)
+		return false
 	}
-	rpmOnly := ratelimit.Limits{
-		RPMLimit:             pre.effPolicy.RPMLimit,
-		MaxConcurrentStreams: pre.effPolicy.MaxConcurrentStreams,
-	}
-	rlRes, rlErr := s.rateLimiter.AllowRequest(r.Context(), scope, 0, rpmOnly)
+	_, rlRes, rlErr := s.allowHierarchyTokens(r.Context(), levels, 0, true, false)
 	writeRateLimitHeaders(w, rlRes, false)
 	if rlErr != nil {
 		if errors.Is(rlErr, ratelimit.ErrRateLimitExceeded) {
-			w.Header().Set("Retry-After", strconv.Itoa(max(1, rlRes.RetryAfterSec)))
-			writeCanonicalError(w, reqID, http.StatusTooManyRequests, "rate_limit_exceeded", "rate_limit_error", "Rate limit exceeded for Virtual Key or parent policy scope.", true)
+			writeHierarchyDenial(w, reqID, rlRes.DenialScope, "rate_limit_exceeded", rlRes.RetryAfterSec)
 			return false
 		}
 		writeCanonicalError(w, reqID, http.StatusServiceUnavailable, "rate_limiter_unavailable", "api_error", "Rate limiter backend unavailable; failing closed.", true)
@@ -179,6 +479,7 @@ func (s *Server) acquirePostIdempotencyTPM(
 	match snapshot.KeyMatchResult,
 	pre *preAdmissionDecision,
 ) (*admissionLease, bool) {
+	levels := hierarchyLevelsForRequest(match, pre)
 	scope := ratelimit.LimitScope{
 		OrgID:        match.Key.OrgID,
 		ProjectID:    match.Key.ProjectID,
@@ -190,28 +491,28 @@ func (s *Server) acquirePostIdempotencyTPM(
 		TPMLimit:             pre.effPolicy.TPMLimit,
 		MaxConcurrentStreams: pre.effPolicy.MaxConcurrentStreams,
 	}
-	tpmOnly := ratelimit.Limits{
-		TPMLimit:             pre.effPolicy.TPMLimit,
-		MaxConcurrentStreams: pre.effPolicy.MaxConcurrentStreams,
+	if lvl := s.hierarchyShedLevel(r.Context(), levels, pre.priority); lvl != "" {
+		writeHierarchyDenial(w, reqID, lvl, "priority_load_shed", 5)
+		return nil, false
 	}
-	rlRes, rlErr := s.rateLimiter.AllowRequest(r.Context(), scope, pre.estTokens, tpmOnly)
+	_, rlRes, rlErr := s.allowHierarchyTokens(r.Context(), levels, pre.estTokens, false, true)
 	writeRateLimitHeaders(w, rlRes, false)
 	if rlErr != nil {
 		if errors.Is(rlErr, ratelimit.ErrRateLimitExceeded) {
-			w.Header().Set("Retry-After", strconv.Itoa(max(1, rlRes.RetryAfterSec)))
-			writeCanonicalError(w, reqID, http.StatusTooManyRequests, "rate_limit_exceeded", "rate_limit_error", "Rate limit exceeded for Virtual Key or parent policy scope.", true)
+			writeHierarchyDenial(w, reqID, rlRes.DenialScope, "rate_limit_exceeded", rlRes.RetryAfterSec)
 			return nil, false
 		}
 		writeCanonicalError(w, reqID, http.StatusServiceUnavailable, "rate_limiter_unavailable", "api_error", "Rate limiter backend unavailable; failing closed.", true)
 		return nil, false
 	}
 	return &admissionLease{
-		snap:      pre.snap,
-		scope:     scope,
-		limits:    limits,
-		effPolicy: pre.effPolicy,
-		estTokens: pre.estTokens,
-		reqRegion: pre.reqRegion,
+		snap:            pre.snap,
+		scope:           scope,
+		limits:          limits,
+		effPolicy:       pre.effPolicy,
+		estTokens:       pre.estTokens,
+		reqRegion:       pre.reqRegion,
+		hierarchyLevels: levels,
 	}, true
 }
 
@@ -223,6 +524,7 @@ func (s *Server) acquireRateLimits(
 	pre *preAdmissionDecision,
 	stream bool,
 ) (*admissionLease, bool) {
+	levels := hierarchyLevelsForRequest(match, pre)
 	scope := ratelimit.LimitScope{
 		OrgID:        match.Key.OrgID,
 		ProjectID:    match.Key.ProjectID,
@@ -235,47 +537,100 @@ func (s *Server) acquireRateLimits(
 		MaxConcurrentStreams: pre.effPolicy.MaxConcurrentStreams,
 	}
 
-	var streamLease *ratelimit.StreamLease
-	if stream && limits.MaxConcurrentStreams != nil {
-		lease, sRes, sErr := s.rateLimiter.AcquireStreamSlot(r.Context(), scope, *limits.MaxConcurrentStreams)
-		if sErr != nil {
-			if errors.Is(sErr, ratelimit.ErrConcurrencyLimitExceeded) {
-				w.Header().Set("X-RateLimit-Remaining-Streams", "0")
-				w.Header().Set("Retry-After", strconv.Itoa(max(1, sRes.RetryAfterSec)))
-				writeCanonicalError(w, reqID, http.StatusTooManyRequests, "concurrency_limit_exceeded", "rate_limit_error", "Maximum concurrent active streams limit reached for this Virtual Key.", true)
-				return nil, false
-			}
-			writeCanonicalError(w, reqID, http.StatusServiceUnavailable, "rate_limiter_unavailable", "api_error", "Rate limiter backend unavailable; failing closed.", true)
-			return nil, false
-		}
-		streamLease = lease
-		w.Header().Set("X-RateLimit-Remaining-Streams", strconv.FormatInt(sRes.RemainingStreams, 10))
+	if lvl := s.hierarchyShedLevel(r.Context(), levels, pre.priority); lvl != "" {
+		writeHierarchyDenial(w, reqID, lvl, "priority_load_shed", 5)
+		return nil, false
 	}
 
-	rlRes, rlErr := s.rateLimiter.AllowRequest(r.Context(), scope, pre.estTokens, limits)
-	writeRateLimitHeaders(w, rlRes, streamLease != nil)
-	if rlErr != nil {
-		if streamLease != nil {
-			streamLease.Release()
+	var streamLeases []*ratelimit.StreamLease
+	releaseAll := func() {
+		for _, lease := range streamLeases {
+			if lease != nil {
+				lease.Release()
+			}
 		}
+	}
+	if stream {
+		for _, lv := range levels {
+			if lv.Limits.MaxConcurrentStreams == nil {
+				continue
+			}
+			lease, sRes, sErr := s.rateLimiter.AcquireStreamSlot(r.Context(), lv.Scope, *lv.Limits.MaxConcurrentStreams)
+			if sErr != nil {
+				releaseAll()
+				if errors.Is(sErr, ratelimit.ErrConcurrencyLimitExceeded) {
+					w.Header().Set("X-RateLimit-Remaining-Streams", "0")
+					writeHierarchyDenial(w, reqID, lv.Name, "concurrency_limit_exceeded", sRes.RetryAfterSec)
+					return nil, false
+				}
+				writeCanonicalError(w, reqID, http.StatusServiceUnavailable, "rate_limiter_unavailable", "api_error", "Rate limiter backend unavailable; failing closed.", true)
+				return nil, false
+			}
+			streamLeases = append(streamLeases, lease)
+			w.Header().Set("X-RateLimit-Remaining-Streams", strconv.FormatInt(sRes.RemainingStreams, 10))
+		}
+	}
+
+	// Byte bulkhead (TP-IMP-0070/FEAT-034): enforced wherever the
+	// backend supports inflight-byte leases — the memory limiter,
+	// the Valkey limiter's Lua reserve, and its scaled fallback.
+	var byteLeases []*ratelimit.StreamLease
+	if pre.bodyBytes > 0 {
+		if bl, ok := s.rateLimiter.(interface {
+			AcquireBytes(ratelimit.LimitScope, int64, int64) (*ratelimit.StreamLease, ratelimit.CheckResult, error)
+		}); ok {
+			for _, lv := range levels {
+				if lv.Limits.MaxInflightInputBytes == nil {
+					continue
+				}
+				lease, _, bErr := bl.AcquireBytes(lv.Scope, pre.bodyBytes, *lv.Limits.MaxInflightInputBytes)
+				if bErr != nil {
+					for _, acquired := range byteLeases {
+						acquired.Release()
+					}
+					releaseAll()
+					if errors.Is(bErr, ratelimit.ErrBulkheadExceeded) {
+						writeHierarchyDenial(w, reqID, lv.Name, "tenant_bulkhead_exceeded", 1)
+						return nil, false
+					}
+					writeCanonicalError(w, reqID, http.StatusServiceUnavailable, "rate_limiter_unavailable", "api_error", "Rate limiter backend unavailable; failing closed.", true)
+					return nil, false
+				}
+				byteLeases = append(byteLeases, lease)
+			}
+		}
+	}
+
+	_, rlRes, rlErr := s.allowHierarchyTokens(r.Context(), levels, pre.estTokens, true, true)
+	writeRateLimitHeaders(w, rlRes, len(streamLeases) > 0)
+	if rlErr != nil {
+		for _, lease := range byteLeases {
+			lease.Release()
+		}
+		releaseAll()
 		if errors.Is(rlErr, ratelimit.ErrRateLimitExceeded) {
-			w.Header().Set("Retry-After", strconv.Itoa(max(1, rlRes.RetryAfterSec)))
-			writeCanonicalError(w, reqID, http.StatusTooManyRequests, "rate_limit_exceeded", "rate_limit_error", "Rate limit exceeded for Virtual Key or parent policy scope.", true)
+			writeHierarchyDenial(w, reqID, rlRes.DenialScope, "rate_limit_exceeded", rlRes.RetryAfterSec)
 			return nil, false
 		}
 		writeCanonicalError(w, reqID, http.StatusServiceUnavailable, "rate_limiter_unavailable", "api_error", "Rate limiter backend unavailable; failing closed.", true)
 		return nil, false
 	}
 
-	return &admissionLease{
-		streamLease: streamLease,
-		snap:        pre.snap,
-		scope:       scope,
-		limits:      limits,
-		effPolicy:   pre.effPolicy,
-		estTokens:   pre.estTokens,
-		reqRegion:   pre.reqRegion,
-	}, true
+	adm := &admissionLease{
+		snap:            pre.snap,
+		scope:           scope,
+		limits:          limits,
+		effPolicy:       pre.effPolicy,
+		estTokens:       pre.estTokens,
+		reqRegion:       pre.reqRegion,
+		streamLeases:    streamLeases,
+		byteLeases:      byteLeases,
+		hierarchyLevels: levels,
+	}
+	if len(streamLeases) == 1 {
+		adm.streamLease = streamLeases[0]
+	}
+	return adm, true
 }
 
 func writeRateLimitHeaders(w http.ResponseWriter, res ratelimit.CheckResult, streamHeaderWritten bool) {
@@ -288,6 +643,9 @@ func writeRateLimitHeaders(w http.ResponseWriter, res ratelimit.CheckResult, str
 	if res.HasStreams && !streamHeaderWritten {
 		w.Header().Set("X-RateLimit-Remaining-Streams", strconv.FormatInt(res.RemainingStreams, 10))
 	}
+	if res.DenialScope != "" {
+		w.Header().Set("X-Tanpopo-RateLimit-Scope", res.DenialScope)
+	}
 }
 
 func (s *Server) reconcileAdmissionUsage(adm *admissionLease, usage *port.NormalizedUsage) {
@@ -299,6 +657,12 @@ func (s *Server) reconcileAdmissionUsage(adm *admissionLease, usage *port.Normal
 		max(int64(0), usage.ReasoningTokens) +
 		max(int64(0), usage.CacheWriteTokens)
 	if usage.Accuracy == port.UsageAccuracyUnmeteredFlagged && actual == 0 {
+		return
+	}
+	if len(adm.hierarchyLevels) > 0 {
+		for _, lv := range adm.hierarchyLevels {
+			_ = s.rateLimiter.ReconcileTokens(context.Background(), lv.Scope, adm.estTokens, actual, lv.Limits)
+		}
 		return
 	}
 	_ = s.rateLimiter.ReconcileTokens(context.Background(), adm.scope, adm.estTokens, actual, adm.limits)
@@ -325,7 +689,21 @@ func (s *Server) resolveTargetsWithPolicy(
 	}
 
 	requireTested := match.Config != nil && match.Config.RequireTestedCaps
-	candidates, rej := s.routeResolver.Resolve(resolver.ResolveRequest{
+	// DOM-04 Part 2 (TP-IMP-0069): single evaluation carries the
+	// shadow plan on the selected targets for the failover layer.
+	// CanarySeed is minted server-side per request (SA M-1): the
+	// client-honored RequestID must never seed the canary bucket, or
+	// header grinding selects the canary side deterministically.
+	var canarySeed [16]byte
+	seedText := ""
+	if _, serr := rand.Read(canarySeed[:]); serr == nil {
+		seedText = hex.EncodeToString(canarySeed[:])
+	} else {
+		// crypto/rand exhaustion is effectively unreachable; degrade
+		// to time-nanos so the seed is never a grindable constant.
+		seedText = fmt.Sprintf("%d", time.Now().UnixNano())
+	}
+	candidates, rej, _ := s.routeResolver.ResolveWithExplain(resolver.ResolveRequest{
 		RequestID:            reqID,
 		Snapshot:             snap,
 		OrgID:                match.Key.OrgID,
@@ -339,6 +717,14 @@ func (s *Server) resolveTargetsWithPolicy(
 		MaxOutputTokens:      pre.estMaxOut,
 		RequireTestedCaps:    requireTested,
 		Breaker:              s.breaker,
+		PrefixTexts:          pre.prefixTexts,
+		Context:              ctx,
+		CanarySeed:           seedText,
+		RequestTags:          pre.requestTags,
+		HasTools:             pre.hasTools,
+		Stateful:             pre.stateful,
+		Mutating:             pre.mutating,
+		Stream:               pre.stream,
 	})
 	if rej != nil {
 		writeCanonicalError(w, reqID, rej.HTTPStatus, rej.Code, rej.ErrorType, rej.Message, rej.Retryable)
@@ -355,6 +741,157 @@ func (s *Server) resolveTargetsWithPolicy(
 		telemetryFromContext(ctx).recordValidatedModel(modelSlug)
 	}
 	return candidates, true
+}
+
+// extractAffinityPrefixTexts pulls bounded prefix material (system texts,
+// tool signatures, leading turns) from the raw client JSON for SipHash
+// affinity selection (TP-IMP-0068, BR-025-01). Extraction is fail-soft:
+// malformed bodies yield nil and affinity simply does not engage. Texts
+// never leave process memory.
+func extractAffinityPrefixTexts(raw []byte) []string {
+	if len(raw) == 0 {
+		return nil
+	}
+	var doc struct {
+		System       json.RawMessage `json:"system"`
+		Instructions json.RawMessage `json:"instructions"`
+		Input        json.RawMessage `json:"input"`
+		Messages     []struct {
+			Role    string          `json:"role"`
+			Content json.RawMessage `json:"content"`
+		} `json:"messages"`
+		Tools []struct {
+			Name        string `json:"name"`
+			Description string `json:"description"`
+			Function    *struct {
+				Name        string `json:"name"`
+				Description string `json:"description"`
+			} `json:"function"`
+		} `json:"tools"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return nil
+	}
+	var out []string
+	appendText := func(rawMsg json.RawMessage) {
+		if t := contentRawToText(rawMsg); t != "" {
+			out = append(out, t)
+		}
+	}
+	appendText(doc.System)
+	appendText(doc.Instructions)
+	// Responses API: input may be a single string or message-like array.
+	if len(doc.Input) > 0 {
+		if t := contentRawToText(doc.Input); t != "" {
+			out = append(out, t)
+		} else {
+			var inMsgs []struct {
+				Role    string          `json:"role"`
+				Content json.RawMessage `json:"content"`
+			}
+			if err := json.Unmarshal(doc.Input, &inMsgs); err == nil {
+				for _, m := range inMsgs {
+					role := strings.ToLower(strings.TrimSpace(m.Role))
+					if role == "system" || role == "developer" {
+						appendText(m.Content)
+					}
+				}
+				turns := 0
+				for _, m := range inMsgs {
+					role := strings.ToLower(strings.TrimSpace(m.Role))
+					if role == "system" || role == "developer" || role == "tool" {
+						continue
+					}
+					appendText(m.Content)
+					turns++
+					if turns >= 8 {
+						break
+					}
+				}
+			}
+		}
+	}
+	for _, m := range doc.Messages {
+		role := strings.ToLower(strings.TrimSpace(m.Role))
+		if role == "system" || role == "developer" {
+			appendText(m.Content)
+		}
+	}
+	for _, tool := range doc.Tools {
+		name, desc := tool.Name, tool.Description
+		if tool.Function != nil {
+			name, desc = tool.Function.Name, tool.Function.Description
+		}
+		if name != "" {
+			out = append(out, "tool:"+name+":"+desc)
+		}
+		if len(out) >= 24 {
+			break
+		}
+	}
+	turns := 0
+	for _, m := range doc.Messages {
+		role := strings.ToLower(strings.TrimSpace(m.Role))
+		if role == "system" || role == "developer" || role == "tool" {
+			continue
+		}
+		appendText(m.Content)
+		turns++
+		if turns >= 8 {
+			break
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func contentRawToText(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var single string
+	if err := json.Unmarshal(raw, &single); err == nil {
+		return single
+	}
+	var parts []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}
+	if err := json.Unmarshal(raw, &parts); err != nil {
+		return ""
+	}
+	var sb strings.Builder
+	for _, part := range parts {
+		switch part.Type {
+		case "text", "input_text", "output_text", "":
+			if part.Text != "" {
+				if sb.Len() > 0 {
+					sb.WriteString("\n")
+				}
+				sb.WriteString(part.Text)
+			}
+		}
+	}
+	return sb.String()
+}
+
+// recordRoutingTTFT/Timing feed the resolver TTFT/TPOT EWMA scoring trackers
+// (TP-IMP-0068, FEAT-026). Nil-safe; aborted/degenerate streams are dropped
+// inside the resolver guards.
+func (s *Server) recordRoutingTTFT(target *snapshot.ResolvedTarget, ttft time.Duration) {
+	if s == nil || s.routeResolver == nil || target == nil || target.Deployment == nil {
+		return
+	}
+	s.routeResolver.RecordTTFTSample(target.Deployment.ID, ttft)
+}
+
+func (s *Server) recordRoutingTPOT(target *snapshot.ResolvedTarget, total, ttft time.Duration, outputTokens int64, clientAborted bool) {
+	if s == nil || s.routeResolver == nil || target == nil || target.Deployment == nil {
+		return
+	}
+	s.routeResolver.RecordTPOTSample(target.Deployment.ID, total, ttft, outputTokens, clientAborted)
 }
 
 func estimateIngressTokensFromJSON(raw []byte) (estTotal, baseIn, maxOut int64) {

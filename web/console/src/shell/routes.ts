@@ -14,7 +14,8 @@ export type NavIconKey =
   | 'playground'
   | 'access'
   | 'security'
-  | 'operations';
+  | 'operations'
+  | 'notifications';
 
 export type ConsoleRoute = {
   path: string;
@@ -46,7 +47,7 @@ export const navigationGroups: NavigationGroup[] = [
     routes: [
       {path: '/overview', label: 'Overview', labelKey: 'nav.route.overview', roles: everyRole, icon: 'overview', enabled: true},
       {path: '/observability/traces', aliases: ['/traces'], label: 'Traces', labelKey: 'nav.route.traces', roles: traceRoles, icon: 'traces', enabled: true},
-      {path: '/finops/budgets', aliases: ['/finops/chargeback', '/budgets', '/usage'], label: 'FinOps', labelKey: 'nav.route.finops', roles: everyRole, icon: 'finops', enabled: true},
+      {path: '/finops/budgets', aliases: ['/finops/chargeback', '/finops/leases', '/finops/rollups', '/finops/seals', '/budgets', '/usage'], label: 'FinOps', labelKey: 'nav.route.finops', roles: everyRole, icon: 'finops', enabled: true},
     ],
   },
   {
@@ -105,7 +106,7 @@ export const navigationGroups: NavigationGroup[] = [
     routes: [
       {
         path: '/access/virtual-keys',
-        aliases: ['/access/members', '/access/roles'],
+        aliases: ['/access/members', '/access/roles', '/access/federation'],
         label: 'Access & Keys',
         labelKey: 'nav.route.access',
         roles: everyRole,
@@ -121,6 +122,7 @@ export const navigationGroups: NavigationGroup[] = [
         icon: 'security',
         enabled: true,
       },
+      {path: '/notifications', label: 'Notifications', labelKey: 'nav.route.notifications', roles: everyRole, icon: 'notifications', enabled: true},
       {
         path: '/ops/health',
         aliases: ['/ops/backups', '/ops/upgrades', '/ops/organizations', '/settings/residency-retention'],
@@ -177,6 +179,7 @@ export const quickCommands: QuickCommand[] = [
   {id: 'ops-upgrades', label: 'Upgrade Preflight', labelKey: 'cmd.opsUpgrades', section: 'Governance', sectionKey: 'nav.group.governance', path: '/ops/upgrades', roles: operationsRoles},
   {id: 'ops-orgs', label: 'Organizations Governance', labelKey: 'cmd.opsOrgs', section: 'Governance', sectionKey: 'nav.group.governance', path: '/ops/organizations', roles: operationsRoles},
   {id: 'ops-webhooks', label: 'Webhooks & Settings', labelKey: 'cmd.opsWebhooks', section: 'Governance', sectionKey: 'nav.group.governance', path: '/settings/residency-retention', roles: operationsRoles},
+  {id: 'notifications', label: 'Notifications & Webhooks', labelKey: 'cmd.notifications', section: 'Governance', sectionKey: 'nav.group.governance', path: '/notifications', roles: everyRole},
 ];
 
 export function routeForPath(path: string): ConsoleRoute | undefined {

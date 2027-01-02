@@ -55,19 +55,19 @@ type ScopedLayer struct {
 // EffectivePolicy holds the deterministically merged intersection across
 // Org ∩ Project ∩ Env ∩ VirtualKey.
 type EffectivePolicy struct {
-	HasAllowedModels       bool
-	AllowedModels          []string
-	DeniedModels           []string
-	HasAllowedAdapters     bool
-	AllowedAdapters        []string
-	DeniedAdapters         []string
-	HasAllowedDataRegions  bool
-	AllowedDataRegions     []string
-	MinPluginTrust         string
-	MinCapabilityAssurance string
-	RPMLimit               *int64
-	TPMLimit               *int64
-	MaxConcurrentStreams   *int64
+	HasAllowedModels           bool
+	AllowedModels              []string
+	DeniedModels               []string
+	HasAllowedAdapters         bool
+	AllowedAdapters            []string
+	DeniedAdapters             []string
+	HasAllowedDataRegions      bool
+	AllowedDataRegions         []string
+	MinPluginTrust             string
+	MinCapabilityAssurance     string
+	RPMLimit                   *int64
+	TPMLimit                   *int64
+	MaxConcurrentStreams       *int64
 	MaxContextTokens           *int64
 	MaxRequestBodyBytes        *int64
 	GuardrailHooks             []snapshot.GuardrailHookSpec
@@ -431,7 +431,7 @@ func ValidateChildPolicyWithinAncestors(ancestors []ScopedLayer, ancestorFailure
 		}
 	case snapshot.PolicyTypeGuardrail:
 		if ancestorFailureClosed && failMode == snapshot.PolicyFailureOpen {
-			return fmt.Errorf("%w: child GUARDRAIL policy cannot weaken ancestor FAIL_CLOSED posture to FAIL_OPEN", ErrPolicyRelaxationForbidden)
+			return fmt.Errorf("%w: %w: child GUARDRAIL policy cannot weaken ancestor FAIL_CLOSED posture to FAIL_OPEN", ErrPolicyRelaxationForbidden, ErrGuardrailRailMustCompletePreEgress)
 		}
 	}
 
@@ -566,7 +566,7 @@ func ValidateChildPolicyWithinAncestors(ancestors []ScopedLayer, ancestorFailure
 		for _, ch := range cr.GuardrailHooks {
 			if ap, exists := ancPosture[strings.TrimSpace(ch.ExtensionID)]; exists {
 				if ap == snapshot.PolicyFailureClosed && strings.EqualFold(ch.FailurePosture, snapshot.PolicyFailureOpen) {
-					return fmt.Errorf("%w: child guardrail hook %q cannot weaken ancestor FAIL_CLOSED posture to FAIL_OPEN", ErrPolicyRelaxationForbidden, ch.ExtensionID)
+					return fmt.Errorf("%w: %w: child guardrail hook %q cannot weaken ancestor FAIL_CLOSED posture to FAIL_OPEN", ErrPolicyRelaxationForbidden, ErrGuardrailRailMustCompletePreEgress, ch.ExtensionID)
 				}
 			}
 		}
@@ -580,7 +580,7 @@ func checkChildCapWithinAncestor(name string, anc, child *int64) error {
 		return nil
 	}
 	if *child > *anc {
-		return fmt.Errorf("%w: child %s (%d) exceeds ancestor ceiling (%d)", ErrPolicyRelaxationForbidden, name, *child, *anc)
+		return fmt.Errorf("%w: %w: child %s (%d) exceeds ancestor ceiling (%d)", ErrPolicyRelaxationForbidden, ErrGuardrailPolicyCeilingViolation, name, *child, *anc)
 	}
 	return nil
 }

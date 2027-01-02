@@ -112,7 +112,7 @@ func TestBedrockOfflineCassetteContractHarness(t *testing.T) {
 	if err != nil {
 		t.Fatalf("TestExtension: %v (report=%+v)", err, report)
 	}
-	if report.Status != "PASSED" || report.CasesPassed != 9 || report.CasesFailed != 0 {
+	if report.Status != "PASSED" || report.CasesPassed != 10 || report.CasesFailed != 0 {
 		t.Fatalf("unexpected Bedrock cassette report: %+v", report)
 	}
 	if report.TestOnlyStreamChunkTimeout != "250ms" {
@@ -461,4 +461,97 @@ func generateBedrockTLSCertificate() (tls.Certificate, []byte, error) {
 		return tls.Certificate{}, nil, err
 	}
 	return cert, certPEM, nil
+}
+
+func TestBedrockMultimodalImageAndDocumentBlocks(t *testing.T) {
+	ctx := context.Background()
+	var cassette bedrockCassette
+	rawCassette, err := os.ReadFile("cassettes/multimodal.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := yaml.Unmarshal(rawCassette, &cassette); err != nil {
+		t.Fatal(err)
+	}
+	_, vm, wasmBytes, err := testharness.ValidateExtensionDir(ctx, ".")
+	if err != nil {
+		t.Fatalf("ValidateExtensionDir: %v", err)
+	}
+	var slots []string
+	for _, s := range vm.Manifest.SecretSlots {
+		slots = append(slots, s.Slot)
+	}
+	runtime, err := wasm.NewRuntime(ctx, wasm.RuntimeConfig{WasmBytes: wasmBytes, InstallationID: "test:aws-bedrock-mm", PoolSize: 1,
+		MemoryLimitPages: wasm.DefaultMemoryLimitPages, ABIMode: wasm.ABIModeCanonicalEnvelope,
+		AllowedHosts: []string{awsHost}, ApprovedSecretSlots: slots})
+	if err != nil {
+		t.Fatalf("wasm.NewRuntime: %v", err)
+	}
+	defer runtime.Close(ctx)
+
+	cfgJSON, err := json.Marshal(cassette.Config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requestJSON, err := json.Marshal(cassette.NormalizedInput)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec, err := runtime.TransformRequest(ctx, port.TransformRequestInput{RequestID: "bedrock-mm", ConfigJSON: string(cfgJSON),
+		NormalizedRequestJSON: requestJSON, SecretSlotRefs: map[string]string{"aws_credentials": "slot_ref:aws_credentials"}})
+	if err != nil {
+		t.Fatalf("TransformRequest: %v", err)
+	}
+	var body map[string]any
+	if err := json.Unmarshal(spec.BodyBytes, &body); err != nil {
+		t.Fatalf("invalid Converse body %q: %v", spec.BodyBytes, err)
+	}
+	msgs, _ := body["messages"].([]any)
+	if len(msgs) != 1 {
+		t.Fatalf("expected one Converse message, got %s", spec.BodyBytes)
+	}
+	msg, _ := msgs[0].(map[string]any)
+	blocks, _ := msg["content"].([]any)
+	var hasImage, hasDocument, hasText bool
+	for _, b := range blocks {
+		bm, _ := b.(map[string]any)
+		if _, ok := bm["image"]; ok {
+			hasImage = true
+		}
+		if doc, ok := bm["document"].(map[string]any); ok {
+			hasDocument = true
+			if doc["format"] != "pdf" || doc["name"] != "report.pdf" {
+				t.Fatalf("unexpected document block: %+v", doc)
+			}
+		}
+		if _, ok := bm["text"]; ok {
+			hasText = true
+		}
+	}
+	if !hasText || !hasImage || !hasDocument {
+		t.Fatalf("expected text+image+document blocks, got %s", spec.BodyBytes)
+	}
+	if strings.Contains(string(spec.BodyBytes), "__CANARY_SECRET__") {
+		t.Fatal("cassette credential reached the adapter request body")
+	}
+
+	// Probe must carry a well-formed Converse body (DEF-048 probe defect).
+	probe, err := runtime.BuildValidationProbe(ctx, port.ValidationProbeInput{RequestID: "bedrock-probe", ConfigJSON: string(cfgJSON)})
+	if err != nil {
+		t.Fatalf("BuildValidationProbe: %v", err)
+	}
+	var probeBody map[string]any
+	if err := json.Unmarshal(probe.BodyBytes, &probeBody); err != nil {
+		t.Fatalf("invalid probe body %q: %v", probe.BodyBytes, err)
+	}
+	if probeBody["messages"] == nil || probeBody["inferenceConfig"] == nil {
+		t.Fatalf("probe body is not a well-formed Converse request: %s", probe.BodyBytes)
+	}
+	verdict, err := runtime.VerifyValidationResult(ctx, port.ValidationResultInput{RequestID: "bedrock-probe", HTTPStatus: 200})
+	if err != nil {
+		t.Fatalf("VerifyValidationResult: %v", err)
+	}
+	if !verdict.Valid || len(verdict.DetectedModelIDs) != 1 {
+		t.Fatalf("expected valid probe with one detected model, got %+v", verdict)
+	}
 }

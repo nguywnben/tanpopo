@@ -252,6 +252,81 @@ uint64_t transform_request(uint32_t ptr, uint32_t len) {
     }
     bool stream = jobj_bool(req, "stream", false);
 
+    /* Embeddings modality (TP-IMP-0061 / AC-009-01): OpenAI-style
+       {model, input, dimensions} maps to Gemini embedContent /
+       batchEmbedContents carrying outputDimensionality. */
+    {
+        const jval_t *emb_input = jobj_get(req, "input");
+        const jval_t *msgs_probe = jobj_get(req, "messages");
+        if (emb_input && !msgs_probe) {
+            int64_t dims = jobj_i64(req, "dimensions", 0);
+            strbuf_t ebody;
+            sb_init(&ebody, 1024);
+            const char *verb = ":embedContent";
+            if (emb_input->kind == JK_ARR) {
+                verb = ":batchEmbedContents";
+                sb_puts(&ebody, "{\"requests\":[");
+                bool efirst = true;
+                for (uint32_t i = 0; i < emb_input->count; i++) {
+                    const jval_t *item = emb_input->items[i];
+                    if (!item || item->kind != JK_STR) continue;
+                    if (!efirst) sb_putc(&ebody, ',');
+                    efirst = false;
+                    sb_puts(&ebody, "{\"model\":\"models/");
+                    sb_putn(&ebody, model, mlen);
+                    sb_puts(&ebody, "\",\"content\":{\"parts\":[{\"text\":");
+                    sb_put_json_strn(&ebody, item->str, item->len);
+                    sb_puts(&ebody, "}]}");
+                    if (dims > 0) { sb_puts(&ebody, ",\"outputDimensionality\":"); sb_put_i64(&ebody, dims); }
+                    sb_putc(&ebody, '}');
+                }
+                sb_puts(&ebody, "]}");
+            } else if (emb_input->kind == JK_STR) {
+                sb_puts(&ebody, "{\"model\":\"models/");
+                sb_putn(&ebody, model, mlen);
+                sb_puts(&ebody, "\",\"content\":{\"parts\":[{\"text\":");
+                sb_put_json_strn(&ebody, emb_input->str, emb_input->len);
+                sb_puts(&ebody, "}]}");
+                if (dims > 0) { sb_puts(&ebody, ",\"outputDimensionality\":"); sb_put_i64(&ebody, dims); }
+                sb_putc(&ebody, '}');
+            } else {
+                sb_puts(&ebody, "{}");
+            }
+            uint32_t eblen = 0;
+            const char *ebase = get_config_base_url(cfg, "https://generativelanguage.googleapis.com", &eblen);
+            eblen = trim_gem_base_v1beta(ebase, eblen);
+            strbuf_t epath;
+            sb_init(&epath, 128 + mlen * 3);
+            sb_puts(&epath, "v1beta/models/");
+            static const char ehex[] = "0123456789ABCDEF";
+            for (uint32_t i = 0; i < mlen; i++) {
+                unsigned char c = (unsigned char)model[i];
+                bool safe_unreserved = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+                                       c == '-' || c == '_' || c == '~';
+                bool safe_dot = (c == '.') && !(mlen == 1 || (mlen == 2 && model[0] == '.' && model[1] == '.') ||
+                                                (i + 1 < mlen && model[i + 1] == '.') || (i > 0 && model[i - 1] == '.'));
+                if (safe_unreserved || safe_dot) {
+                    sb_putc(&epath, (char)c);
+                } else {
+                    sb_putc(&epath, '%');
+                    sb_putc(&epath, ehex[(c >> 4) & 0xF]);
+                    sb_putc(&epath, ehex[c & 0xF]);
+                }
+            }
+            sb_puts(&epath, verb);
+            strbuf_t espec;
+            sb_init(&espec, 2048 + ebody.len);
+            sb_puts(&espec, "{\"method\":\"POST\",\"target_url\":\"");
+            sb_put_joined_url(&espec, ebase, eblen, epath.data, epath.len);
+            sb_puts(&espec, "\",\"safe_headers\":{\"Content-Type\":\"application/json\",\"Accept\":\"application/json\"},\"body_bytes\":");
+            sb_put_b64(&espec, (const uint8_t *)ebody.data, ebody.len);
+            sb_puts(&espec, ",\"credential_injections\":");
+            emit_gemini_cred_inj(&espec);
+            sb_putc(&espec, '}');
+            return pack_sb(&espec);
+        }
+    }
+
     strbuf_t body;
     sb_init(&body, 2048);
     sb_putc(&body, '{');
@@ -563,6 +638,57 @@ uint64_t transform_response(uint32_t ptr, uint32_t len) {
         sb_init(&empty_out, 64);
         sb_puts(&empty_out, "{\"normalized_response_json\":null}");
         return pack_sb(&empty_out);
+    }
+
+    {
+        uint32_t modl = 0;
+        const char *modality = jobj_str(in, "modality", &modl);
+        if (modality && xstreq_n(modality, modl, "EMBEDDINGS")) {
+            uint32_t mvl = 0;
+            const char *mv = jobj_str(doc, "modelVersion", &mvl);
+            if (!mv || mvl == 0) { mv = "gemini"; mvl = 6; }
+            strbuf_t norm;
+            sb_init(&norm, 1024);
+            sb_puts(&norm, "{\"object\":\"list\",\"model\":");
+            sb_put_json_strn(&norm, mv, mvl);
+            sb_puts(&norm, ",\"data\":[");
+            uint32_t eidx = 0;
+            const jval_t *single = jobj_get(doc, "embedding");
+            const jval_t *multi = jobj_get(doc, "embeddings");
+            if (single && single->kind == JK_OBJ) {
+                const jval_t *vals = jobj_get(single, "values");
+                if (vals && vals->kind == JK_ARR) {
+                    sb_puts(&norm, "{\"object\":\"embedding\",\"embedding\":");
+                    json_write_sb(&norm, vals);
+                    sb_puts(&norm, ",\"index\":0}");
+                    eidx++;
+                }
+            } else if (multi && multi->kind == JK_ARR) {
+                for (uint32_t i = 0; i < multi->count; i++) {
+                    const jval_t *emb = multi->items[i];
+                    const jval_t *vals = (emb && emb->kind == JK_OBJ) ? jobj_get(emb, "values") : NULL;
+                    if (!vals || vals->kind != JK_ARR) continue;
+                    if (eidx > 0) sb_putc(&norm, ',');
+                    sb_puts(&norm, "{\"object\":\"embedding\",\"embedding\":");
+                    json_write_sb(&norm, vals);
+                    sb_puts(&norm, ",\"index\":");
+                    sb_put_i64(&norm, (int64_t)eidx);
+                    sb_putc(&norm, '}');
+                    eidx++;
+                }
+            }
+            sb_puts(&norm, "],\"usage\":{\"prompt_tokens\":0,\"completion_tokens\":0,\"total_tokens\":0}}");
+            strbuf_t out;
+            sb_init(&out, norm.len * 2 + 256);
+            sb_puts(&out, "{\"normalized_response_json\":");
+            sb_put_b64(&out, (const uint8_t *)norm.data, norm.len);
+            sb_puts(&out, ",\"usage\":");
+            emit_gem_usage_json(&out, 0, 0, 0, 0);
+            sb_puts(&out, ",\"upstream_model_id\":");
+            sb_put_json_strn(&out, mv, mvl);
+            sb_puts(&out, ",\"finish_reason\":\"stop\"}");
+            return pack_sb(&out);
+        }
     }
 
     uint32_t ml = 0, idl = 0;

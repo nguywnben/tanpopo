@@ -1,0 +1,133 @@
+{
+  "schema": "tanpopo/teep05-unit-state-v2",
+  "oracle_planning_sha": "57b20aaa57233522eea63be796d2314323629c66",
+  "unit_id": "TP-IMP-0083",
+  "wave": "W2",
+  "title": "Multimodal Media & Document OCR Plane (DOM-21 Part 3): Unified/Native Image, Video, TTS & Audio Transcription (/v1/{images,audio,videos}) + Per-Page Metered OCR (/v1/ocr) Over blob.Store & Pre-Egress DLP",
+  "authorized_scope": true,
+  "authorized_by_dec": "DEC-105",
+  "owner_role": "Software Engineer",
+  "owner_agent_id": "4e5d6e08-6e28-4c49-b17a-c10a8b58fb96",
+  "secondary_roles": [],
+  "size": "M",
+  "review_tier": "REQUIRES_STRONG_REVIEW",
+  "effective_review_tier": "REQUIRES_STRONG_REVIEW",
+  "required_review_roles": [
+    "Code Reviewer",
+    "Security Auditor"
+  ],
+  "is_wave_exit_gate": false,
+  "dependencies": [
+    "TP-IMP-0081"
+  ],
+  "lifecycle_state": "TECHNICALLY_ACCEPTED_DELEGATED",
+  "attempt": 1,
+  "multica_issue_key": "PAND-121",
+  "multica_issue_id": "01a2735e-c8f4-7704-9495-67bd16e1cc9a",
+  "slice_branch": "pand-tp-imp-0083",
+  "slice_pr_number": 101,
+  "starting_checkpoint_sha": "2e187647e7c7c0e283a15a6d2a46e68601e2ebe3",
+  "implementation_sha": "0a7b017446ffd3e24c56822a052eb6ce9e1a78da",
+  "qualified_sha": "0a7b017446ffd3e24c56822a052eb6ce9e1a78da",
+  "implementer_agent_id": "4e5d6e08-6e28-4c49-b17a-c10a8b58fb96",
+  "writer_grant_id": null,
+  "verification_status": "PASS",
+  "verification_evidence": [
+    {
+      "kind": "QA_VERIFICATION",
+      "verdict": "PASS",
+      "reviewed_sha": "0a7b017446ffd3e24c56822a052eb6ce9e1a78da",
+      "reviewer_agent_id": "68a835d6-e39f-4869-8190-bf9146aea8a0",
+      "multica_comment_id": "01a2ba7e-68b0-74eb-b97e-7793b2291672",
+      "verdict_sha256": "0409037ab37cde34c67a4f20a9887d6a64f1bad8b9290aa0ff81dff50158da62"
+    }
+  ],
+  "independent_review_ids": [
+    "REV-TP-IMP-0083-CR",
+    "REV-TP-IMP-0083-SA"
+  ],
+  "path_refinements": [
+    {
+      "unit_id": "TP-IMP-0083",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2ba2d-1346-7486-a983-c8579469b812",
+      "reason": "Additive tpv media-video-job prefix appended at end of canonical list only (44->45 with stale count comments corrected); spec wire handles tpv_* (Tech Lead ruling on PAND-121).",
+      "paths": [
+        "internal/pkg/idgen/idgen.go",
+        "internal/pkg/idgen/idgen_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0083",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2ba2d-1346-7486-a983-c8579469b812",
+      "reason": "One MediaHandler ServerConfig field + MediaAuthenticator deriving modality grants from VK route allowlist + registration of exactly the 11 media operations (media/OCR routes only when wired) (Tech Lead ruling on PAND-121).",
+      "paths": [
+        "internal/ingress/http/server.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0083",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2ba2d-1346-7486-a983-c8579469b812",
+      "reason": "Media service+handler construction at existing ingress construction site only (staging reuse, SnapshotPricer, scanner/redactor adapters, fail-closed trust, upstream unwired DEV-0083-A) plus authenticator/header assignment and Bind (Tech Lead ruling on PAND-121).",
+      "paths": [
+        "cmd/tanpopo/serve.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0083",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2ba2d-1346-7486-a983-c8579469b812",
+      "reason": "New kind-specific SettleMediaEscrow mirroring SettleBatchEscrow/SettleSessionEscrow (MEDIA_ESCROW kind guard, capped incurred, CAS idempotent) with test; new files only, no sibling ledger edits (Tech Lead ruling on PAND-121).",
+      "paths": [
+        "internal/finops/ledger/media_settlement.go",
+        "internal/finops/ledger/media_settlement_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0083",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2ba2d-1346-7486-a983-c8579469b812",
+      "reason": "Adapter/server test siblings for wired-only media route registration, modality-grant derivation, and unbound-authenticator fail-closed coverage; no production logic (Tech Lead ruling on PAND-121).",
+      "paths": [
+        "internal/ingress/http/tpimp0083_test.go",
+        "internal/ingress/http/tpimp0083_internal_test.go"
+      ]
+    }
+  ],
+  "migration_refinements": [],
+  "blocker_or_failure": null,
+  "acceptance_authority": "DELEGATED_ENGINEERING_TEAM_DEC_105",
+  "accepted_by_role": "Tech Lead",
+  "accepted_comment_id": "01a2ba80-fb89-7680-a255-2100fe171ad6",
+  "founder_final_acceptance": false,
+  "w6_production_runtime_certified": false,
+  "feature_count": 2,
+  "ac_count": 10,
+  "ctv_count": 0,
+  "obligation_count": 0,
+  "production_runtime_verified": null,
+  "deviations": [
+    {
+      "id": "DEV-0083-A",
+      "summary": "No provider media client exists in-tree: the upstream media port is injected but left unwired in serve.go (Upstream nil). Sync modalities fail closed 503 media_upstream_unwired before any escrow hold; async video jobs persist CONNECT_TOKEN_ISSUED under their durable MEDIA_ESCROW and submit only when an upstream is wired. No fake success anywhere. Wiring a real SSRF-guarded provider media client (images/audio/OCR/video submit) is a follow-up slice.",
+      "source": "PR #101 body; Code Reviewer/Security Auditor/QA dispositions on PAND-121 (round 1 and re-review)"
+    },
+    {
+      "id": "DEV-0083-B",
+      "summary": "Rate-card v3 (TP-IMP-0063) exposes a single OCR_PAGE meter with no distinct annotation rate, so the production SnapshotPricer prices an annotated page as base OCR_PAGE plus one additional OCR_PAGE unit (annotated pages double-count at the base rate). The exact FEAT-129 formula pages*base + annotated*annotation is implemented in pricing.OCRCostPicos with distinct-tier tests; the production collapse is explicit in ocrTiers and amount-proven in pricer_test.go. Operators needing a distinct annotation surcharge require a rate-card schema extension (follow-up).",
+      "source": "Tech Lead ruling 01a2ba2d-1346-7486-a983-c8579469b812 condition (c); PR #101 body"
+    },
+    {
+      "id": "DEV-0083-C",
+      "summary": "media_async_jobs DDL carries no rate-card-version/prompt/model columns, so video settlement reprices rendered millis at the effective rate-card version on the finalizer-supplied model (connection-pinned, mismatch fails closed to UNRECONCILED full hold). Incurred is capped at the escrowed hold through SettleMediaEscrow, proven by TestVideoOverRenderSettlesCappedAtEscrowed; a durable worker dispatch/finalize record is a follow-up slice.",
+      "source": "Tech Lead ruling 01a2ba50-86d9-7333-b28f-427965662955 condition; PR #101 body"
+    },
+    {
+      "id": "DEV-0083-D",
+      "summary": "Production trust classification is fail-closed (failClosedMediaTrust: confidentiality blocking mandated, no endpoint trusted, no in-boundary audio/OCR engine, remote document URLs disabled) until a snapshot trust-classification source lands. External STT/OCR therefore block pre-dispatch with zero outbound bytes in production; trusted/on-prem endpoints proceed when classified. production_runtime_verified remains false.",
+      "source": "PR #101 body; Security Auditor DEV-0083-D disposition on PAND-121"
+    }
+  ]
+}

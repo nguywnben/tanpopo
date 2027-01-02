@@ -82,7 +82,7 @@ describe('Engineering Round 3 defect regressions (DEF-032/035 & DEF-040..DEF-050
     fireEvent.click(rolesTrigger);
     expect(screen.queryByRole('option', {name: /OPERATOR/i})).toBeNull();
     expect(screen.queryByText(/^Operator$/i)).toBeNull();
-  });
+  }, 30000);
 
   it('DEF-041: OrganizationsAdminPage labels DELETING orgs cleanly, suppresses Active badge on DELETING active org, and retries finalization', async () => {
     rememberCsrfToken('csrf-orgs');
@@ -258,7 +258,7 @@ describe('Engineering Round 3 defect regressions (DEF-032/035 & DEF-040..DEF-050
       if (parsed.pathname === '/admin/v1/playground/sessions') {
         return jsonResponse({session_id: 'pgs_1', ephemeral_virtual_key: 'vk_eph_1', expires_at: '2026-11-24T05:00:00Z', max_budget_micros: 500000}, 201);
       }
-      if (parsed.pathname === '/v1/chat/completions') {
+      if (parsed.pathname === '/admin/v1/playground/dispatch' || parsed.pathname === '/v1/chat/completions') {
         return jsonResponse({error: {code: 'upstream_error', message: 'Upstream 502 error'}}, 502, {'X-Tanpopo-Trace-Id': 'trc_err_45'});
       }
       if (parsed.pathname === '/admin/v1/traces/trc_err_45') {

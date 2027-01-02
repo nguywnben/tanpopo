@@ -84,6 +84,15 @@ type BudgetCoordinator struct {
 	mu          sync.Mutex
 	localHolds  map[nodeLedgerKey]*localHoldEntry
 	degraded    atomic.Bool
+
+	// Epoch-fenced lease binding (TP-IMP-0071, ADR-CAND-22): the
+	// valkey_run_id the VALKEY_LWM_POOL slice was granted under. Guarded
+	// by mu. Empty means unbound (legacy hold path only).
+	boundRunID   string
+	boundEpoch   int64
+	lwmFenced    atomic.Bool
+	valkeyStatusMu sync.RWMutex
+	valkeyStatus string
 }
 
 // NewBudgetCoordinator initializes a BudgetCoordinator.

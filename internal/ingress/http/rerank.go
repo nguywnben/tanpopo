@@ -177,8 +177,12 @@ func (s *Server) handleRerank(w http.ResponseWriter, r *http.Request) {
 		writeCanonicalError(w, meta.RequestID, http.StatusBadRequest, "invalid_request_error", "invalid_request_error", "Malformed rerank request.", false)
 		return
 	}
+	// TP-IMP-0077 (QA F3): rerank query/documents are free-text egress.
+	if !s.enforceGuardrailAllStrings(w, r, meta.RequestID, match.Key, rawBody) {
+		return
+	}
 	estTokens, estBaseIn, estMaxOut := estimateIngressTokensFromJSON(rawBody)
-	preAdm, ok := s.evaluatePreAdmissionPolicy(w, r, meta.RequestID, match, req.Model, rawBody, estTokens, estBaseIn, estMaxOut)
+	preAdm, ok := s.evaluatePreAdmissionPolicy(w, r.WithContext(streamCtx), meta.RequestID, match, req.Model, rawBody, estTokens, estBaseIn, estMaxOut)
 	if !ok {
 		return
 	}
@@ -194,7 +198,7 @@ func (s *Server) handleRerank(w http.ResponseWriter, r *http.Request) {
 		}
 		idemClaim = claim
 		if idemClaim != nil {
-			defer idemClaim.Abort(context.Background())
+			defer idemClaim.AbortOrMarkIndeterminate(context.Background())
 		}
 		lease, admitted := s.acquirePostIdempotencyTPM(w, r, meta.RequestID, match, preAdm)
 		if !admitted {
@@ -253,7 +257,13 @@ func (s *Server) executeRerankHop(w http.ResponseWriter, clientCtx, hopCtx conte
 	defer clear(egressReq.BodyBytes)
 	response, err := s.executeBrokerSync(hopCtx, egressReq, constraint, target, req.Model)
 	if err != nil {
+		if idemClaim != nil && isIndeterminateDispatchError(err) {
+			idemClaim.MarkDispatched()
+		}
 		return s.classifyBrokerAttemptError(w, clientCtx, hopCtx, meta.RequestID, err, true)
+	}
+	if idemClaim != nil && (response.StatusCode >= 500 || (response.StatusCode >= 200 && response.StatusCode < 300)) {
+		idemClaim.MarkDispatched()
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		return s.makeNormalizedUpstreamAttemptError(hopCtx, w, meta.RequestID, runtime.rt, response.StatusCode, response.SanitizedHeaders, response.Body)

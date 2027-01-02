@@ -1,0 +1,52 @@
+{
+  "schema": "tanpopo/teep05-unit-state-v2",
+  "oracle_planning_sha": "57b20aaa57233522eea63be796d2314323629c66",
+  "unit_id": "TP-IMP-0108",
+  "wave": "W5B",
+  "title": "Wave W5B Entry Gate: Founder Google Stitch Visual Identity Lock ADR, tds-semantic-tokens-v2-locked.schema.json, Offline Font Licensing Audit & TDS Token Contract Lock",
+  "authorized_scope": false,
+  "authorized_by_dec": null,
+  "owner_role": "Frontend Engineer",
+  "owner_agent_id": "9ae32403-0ea6-46f1-862d-3f00c946a103",
+  "secondary_roles": [
+    "Product Architect"
+  ],
+  "size": "S",
+  "review_tier": "MANDATORY_FOUNDER_GATE",
+  "effective_review_tier": "MANDATORY_FOUNDER_GATE",
+  "required_review_roles": [
+    "Code Reviewer",
+    "Security Auditor",
+    "Founder"
+  ],
+  "is_wave_exit_gate": false,
+  "dependencies": [
+    "TP-IMP-0107"
+  ],
+  "lifecycle_state": "OUT_OF_SCOPE_UNSTARTED",
+  "attempt": 0,
+  "multica_issue_key": null,
+  "multica_issue_id": null,
+  "slice_branch": null,
+  "slice_pr_number": null,
+  "starting_checkpoint_sha": null,
+  "implementation_sha": null,
+  "qualified_sha": null,
+  "implementer_agent_id": null,
+  "writer_grant_id": null,
+  "verification_status": "NOT_STARTED",
+  "verification_evidence": [],
+  "independent_review_ids": [],
+  "path_refinements": [],
+  "migration_refinements": [],
+  "blocker_or_failure": null,
+  "acceptance_authority": null,
+  "accepted_by_role": null,
+  "accepted_comment_id": null,
+  "founder_final_acceptance": false,
+  "w6_production_runtime_certified": false,
+  "feature_count": 0,
+  "ac_count": 0,
+  "ctv_count": 0,
+  "obligation_count": 1
+}

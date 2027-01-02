@@ -1,15 +1,15 @@
 import {useEffect, useMemo, useRef, useState, type FormEvent} from 'react';
 import {Moon, Sun} from 'lucide-react';
-import {Step, Stepper} from '@astryxdesign/core/Stepper';
 import {completeBootstrap, getBootstrapStatus} from '../../api/client';
 import type {components} from '../../api/generated';
 import {useI18n} from '../../i18n/I18nProvider';
 import {LanguageSelector} from '../../i18n/LanguageSelector';
 import {Link, useRouter} from '../../router/RouterContext';
-import {useTheme} from '../../styles/theme';
+import {useThemeMode} from '../../ui/theme';
+import {Skeleton, StatusLabel, Stepper, Switch} from '../../ui/primitives/canonical';
 import {Banner, Button, CheckboxField, CodeBlock, IconButton, KeyValueList, SelectField, TextField} from '../../ui/primitives';
-import {TanpopoBrand} from '../../ui/TanpopoBrand';
-import {Modal} from '../../ui/Overlays';
+import {TanpopoBrand} from '../../ui/primitives/TanpopoBrand';
+import {Modal} from '../../ui/primitives/Overlays';
 
 type BootstrapForm = components['schemas']['BootstrapCompleteRequest'];
 type BootstrapAdapter = components['schemas']['BootstrapAvailableAdapter'];
@@ -27,11 +27,11 @@ type AdapterPreset = {
   model: string;
 };
 
+// Stage-3 contract: strict 2-step Stepper (principal/org/project ->
+// preset + probe + first key). Custody acknowledgement gates step 2.
 const stepKeys = [
   {titleKey: 'setup.step0.title', summaryKey: 'setup.step0.summary'},
   {titleKey: 'setup.step1.title', summaryKey: 'setup.step1.summary'},
-  {titleKey: 'setup.step2.title', summaryKey: 'setup.step2.summary'},
-  {titleKey: 'setup.step3.title', summaryKey: 'setup.step3.summary'},
 ];
 
 const providerPresets: AdapterPreset[] = [
@@ -45,7 +45,7 @@ const providerPresets: AdapterPreset[] = [
 
 export function SetupPage() {
   const {navigate} = useRouter();
-  const {theme, toggleTheme} = useTheme();
+  const {theme, toggleTheme} = useThemeMode();
   const {t} = useI18n();
   const [step, setStep] = useState(0);
   const [initialized, setInitialized] = useState<boolean | null>(null);
@@ -58,6 +58,8 @@ export function SetupPage() {
   const [ownerEmail, setOwnerEmail] = useState('');
   const [ownerPassword, setOwnerPassword] = useState('');
   const [passwordConfirm, setPasswordConfirm] = useState('');
+  const [probeStatus, setProbeStatus] = useState<'idle' | 'running' | 'ok' | 'fail'>('idle');
+  const [probeDetail, setProbeDetail] = useState('');
   const [orgName, setOrgName] = useState(() => t('setup.defaultOrgName'));
   const [projectName, setProjectName] = useState('default');
 
@@ -123,7 +125,8 @@ export function SetupPage() {
         if (!active) return;
         setInitialized(status.initialized);
         if (status.initialized) {
-          navigate('/login', {replace: true});
+          // Localized already-bootstrapped state (AC-119-02 UI leg);
+          // the operator explicitly chooses to sign in.
           return;
         }
         const adapters = Array.isArray(status.available_adapters) ? status.available_adapters : [];
@@ -180,6 +183,7 @@ export function SetupPage() {
         const parsed = new URL(endpoint);
         if (!['http:', 'https:'].includes(parsed.protocol)) return t('setup.val.urlProtocol');
         if (!isLocal && parsed.protocol !== 'https:') return t('setup.val.httpsRequired');
+        if (parsed.hostname === '169.254.169.254' || parsed.hostname === 'fd00:ec2::254') return t('setup.err.egressBlocked');
       } catch {
         return t('setup.val.invalidUrl');
       }
@@ -195,7 +199,7 @@ export function SetupPage() {
         return t('setup.val.apiKeyRequired');
       }
     }
-    if (targetStep === 2 && !acknowledgedCustody) {
+    if (targetStep === 1 && !acknowledgedCustody) {
       return t('setup.val.custodyRequired');
     }
     return '';
@@ -211,10 +215,29 @@ export function SetupPage() {
     setStep(current => Math.min(current + 1, stepKeys.length - 1));
   }
 
+  async function probeEndpoint() {
+    setProbeStatus('running');
+    setProbeDetail('');
+    try {
+      const base = endpoint.replace(/\/+$/, '');
+      const response = await fetch(`${base}/v1/models`, {credentials: 'omit', signal: AbortSignal.timeout(5000)});
+      if (!response.ok) {
+        setProbeStatus('fail');
+        setProbeDetail(String(response.status));
+        return;
+      }
+      setProbeStatus('ok');
+      setProbeDetail(String(response.status));
+    } catch (cause) {
+      setProbeStatus('fail');
+      setProbeDetail(cause instanceof Error ? cause.message : 'network');
+    }
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy || initialized !== false) return;
-    for (let idx = 0; idx < 3; idx += 1) {
+    for (let idx = 0; idx < 2; idx += 1) {
       const issue = validate(idx);
       if (issue) {
         setStep(idx);
@@ -279,12 +302,22 @@ export function SetupPage() {
     return (
       <main className="tp-auth-page">
         <div className="tp-auth-panel">
-          {error ? <Banner tone="danger" title={t('setup.statusUnavailable')}>{error}</Banner> : <p className="tp-muted" role="status">{t('setup.checkingInit')}</p>}
+          {error ? <Banner tone="danger" title={t('setup.statusUnavailable')}>{error}</Banner> : <Skeleton lines={3} />}
         </div>
       </main>
     );
   }
-  if (initialized) return null;
+  if (initialized) {
+    return (
+      <main className="tp-auth-page">
+        <div className="tp-auth-panel tp-stack">
+          <h1>{t('setup.title')}</h1>
+          <Banner tone="info" title={t('setup.already.title')}>{t('setup.already.desc')}</Banner>
+          <Button variant="primary" onClick={() => navigate('/login')}>{t('login.submit')}</Button>
+        </div>
+      </main>
+    );
+  }
 
   return (
     <main className="tp-auth-page">
@@ -304,26 +337,19 @@ export function SetupPage() {
             <p className="tp-muted">{t('setup.subtitle')}</p>
           </div>
           <Stepper
-            activeStep={step}
-            orientation="vertical"
-            label={t('setup.stepsLabel')}
-            density="compact"
+            ariaLabel={t('setup.stepsLabel')}
+            steps={stepKeys.map((item, index) => ({
+              id: item.titleKey,
+              label: t(item.titleKey),
+              status: index < step ? 'complete' : index === step ? 'current' : 'upcoming',
+            }))}
             onStepClick={index => {
               if (index < step) {
                 setStep(index);
                 setError('');
               }
             }}
-          >
-            {stepKeys.map((item, index) => (
-              <Step
-                key={item.titleKey}
-                step={index}
-                label={t(item.titleKey)}
-                isDisabled={index > step}
-              />
-            ))}
-          </Stepper>
+          />
           <p className="tp-muted">
             {t('setup.alreadyInitialized')} <Link href="/login" className="tp-link">{t('login.submit')}</Link>
           </p>
@@ -429,12 +455,14 @@ export function SetupPage() {
                         />
                       ) : (
                         <>
-                          <CheckboxField
+                          {/* Unsigned/local trust opt-in: explicit unchecked Switch (Stage-3 contract). */}
+                          <Switch
+                            id="setup-allow-private-ip"
                             label={t('setup.allowPrivateIp')}
-                            description={t('setup.allowPrivateIpDesc')}
                             checked={allowPrivateIP}
                             onChange={setAllowPrivateIP}
                           />
+                          <p className="tp-muted">{t('setup.allowPrivateIpDesc')}</p>
                           <TextField
                             label={t('setup.allowedCidrs')}
                             value={allowedCIDRs}
@@ -449,11 +477,6 @@ export function SetupPage() {
                   )}
                 </>
               )}
-            </>
-          ) : null}
-
-          {step === 2 ? (
-            <>
               <h2>{t('setup.custodyHeading')}</h2>
               <p className="tp-muted">{t('setup.custodyDesc')}</p>
               <CheckboxField
@@ -461,11 +484,18 @@ export function SetupPage() {
                 checked={acknowledgedCustody}
                 onChange={setAcknowledgedCustody}
               />
-            </>
-          ) : null}
-
-          {step === 3 ? (
-            <>
+              <div className="tp-row">
+                <Button
+                  variant="secondary"
+                  disabled={busy || probeStatus === 'running' || !addConnection || !preset}
+                  onClick={() => void probeEndpoint()}
+                >
+                  {t('setup.probe.run')}
+                </Button>
+                {probeStatus === 'running' ? <StatusLabel tone="info" label={t('setup.probe.run')} /> : null}
+                {probeStatus === 'ok' ? <StatusLabel tone="ok" label={t('setup.probe.ok', {status: probeDetail})} /> : null}
+                {probeStatus === 'fail' ? <StatusLabel tone="danger" label={t('setup.probe.fail', {detail: probeDetail})} /> : null}
+              </div>
               <h2>{t('setup.reviewHeading')}</h2>
               <p className="tp-muted">{t('setup.step3.summary')}</p>
               <KeyValueList

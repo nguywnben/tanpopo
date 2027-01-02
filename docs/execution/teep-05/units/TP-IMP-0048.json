@@ -1,0 +1,64 @@
+{
+  "schema": "tanpopo/teep05-unit-state-v2",
+  "oracle_planning_sha": "57b20aaa57233522eea63be796d2314323629c66",
+  "unit_id": "TP-IMP-0048",
+  "wave": "W0",
+  "title": "Wave W0 Entry Gate, Governance Amendment A, Additive Proto/Schema Promotion, DAG Tier Registration, Staged CI Gates & Supply-Chain Patch (RR-T04-SC-01..03)",
+  "authorized_scope": true,
+  "authorized_by_dec": "DEC-105",
+  "owner_role": "Platform & Release",
+  "owner_agent_id": "ecebccba-4009-40ec-805d-e35bb8a89616",
+  "secondary_roles": [
+    "Software Engineer"
+  ],
+  "size": "M",
+  "review_tier": "REQUIRES_STRONG_REVIEW",
+  "effective_review_tier": "REQUIRES_STRONG_REVIEW",
+  "required_review_roles": [
+    "Code Reviewer",
+    "Security Auditor"
+  ],
+  "is_wave_exit_gate": false,
+  "dependencies": [
+    "TP-IMP-0046"
+  ],
+  "lifecycle_state": "TECHNICALLY_ACCEPTED_DELEGATED",
+  "attempt": 1,
+  "multica_issue_key": null,
+  "multica_issue_id": null,
+  "slice_branch": null,
+  "slice_pr_number": null,
+  "starting_checkpoint_sha": "ad80632bb9bdb4babf11f5f153c188644699c47b",
+  "implementation_sha": "6648e55739bbbcf6f7c0f6eabe1857504813f526",
+  "qualified_sha": "6648e55739bbbcf6f7c0f6eabe1857504813f526",
+  "implementer_agent_id": "ecebccba-4009-40ec-805d-e35bb8a89616",
+  "writer_grant_id": "grant-TP-IMP-0048-W0",
+  "verification_status": "PASS",
+  "verification_evidence": [
+    {
+      "kind": "QA_VERIFICATION",
+      "verdict": "PASS",
+      "reviewed_sha": "6648e55739bbbcf6f7c0f6eabe1857504813f526",
+      "reviewer_agent_id": "68a835d6-e39f-4869-8190-bf9146aea8a0",
+      "multica_issue_key": "PAND-84",
+      "multica_comment_id": "01a26fe9-de50-746d-bd8b-41b55d0db1bc",
+      "verdict_sha256": "b20dd5fe4691c60ca379e7f86c17d80c5a3518f6bd82c0b1d5b5d56fccc1f794"
+    }
+  ],
+  "independent_review_ids": [
+    "REV-TP-IMP-0048-CR",
+    "REV-TP-IMP-0048-SA"
+  ],
+  "path_refinements": [],
+  "migration_refinements": [],
+  "blocker_or_failure": null,
+  "acceptance_authority": "DELEGATED_ENGINEERING_TEAM_DEC_105",
+  "accepted_by_role": "Tech Lead",
+  "accepted_comment_id": "01a26fef-5792-7229-9a18-0dcdcd13bb91",
+  "founder_final_acceptance": false,
+  "w6_production_runtime_certified": false,
+  "feature_count": 0,
+  "ac_count": 0,
+  "ctv_count": 0,
+  "obligation_count": 6
+}

@@ -1,3 +1,4 @@
+{{- if eq .Values.mode "split" -}}
 apiVersion: v1
 kind: Service
 metadata:
@@ -16,3 +17,4 @@ spec:
     app.kubernetes.io/name: {{ include "tanpopo.name" . }}
     app.kubernetes.io/instance: {{ .Release.Name }}
     app.kubernetes.io/component: control-plane
+{{- end -}}

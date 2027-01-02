@@ -1,0 +1,147 @@
+{
+  "schema": "tanpopo/teep05-unit-state-v2",
+  "oracle_planning_sha": "57b20aaa57233522eea63be796d2314323629c66",
+  "unit_id": "TP-IMP-0064",
+  "wave": "W1",
+  "title": "Model Catalog Operations & Intelligence (DOM-03 Part 2): BlindBroker Account Discovery & Bulk Onboarding, Complete Logical Model Lifecycle (PG-004), Deprecation Migration Advisor (INN-02) & Weights License Gate",
+  "authorized_scope": true,
+  "authorized_by_dec": "DEC-105",
+  "owner_role": "Software Engineer",
+  "owner_agent_id": "4e5d6e08-6e28-4c49-b17a-c10a8b58fb96",
+  "secondary_roles": [
+    "Frontend Engineer"
+  ],
+  "size": "M",
+  "review_tier": "STANDARD_REVIEW",
+  "effective_review_tier": "STANDARD_REVIEW",
+  "required_review_roles": [
+    "Code Reviewer"
+  ],
+  "is_wave_exit_gate": false,
+  "dependencies": [
+    "TP-IMP-0063"
+  ],
+  "lifecycle_state": "TECHNICALLY_ACCEPTED_DELEGATED",
+  "attempt": 1,
+  "multica_issue_key": "PAND-102",
+  "multica_issue_id": "01a2735e-b079-709f-b457-f1971a13d024",
+  "slice_branch": "pand-tp-imp-0064",
+  "slice_pr_number": 77,
+  "starting_checkpoint_sha": "ea29d96035132fd45597839f8ce2f34eaf2f90e9",
+  "implementation_sha": "53bbf62c7415394645c588feb0926454e42fe525",
+  "qualified_sha": "53bbf62c7415394645c588feb0926454e42fe525",
+  "implementer_agent_id": "4e5d6e08-6e28-4c49-b17a-c10a8b58fb96",
+  "writer_grant_id": null,
+  "verification_status": "PASS",
+  "verification_evidence": [
+    {
+      "kind": "QA_VERIFICATION",
+      "verdict": "PASS",
+      "reviewed_sha": "53bbf62c7415394645c588feb0926454e42fe525",
+      "reviewer_agent_id": "68a835d6-e39f-4869-8190-bf9146aea8a0",
+      "multica_issue_key": "PAND-102",
+      "multica_comment_id": "01a29897-b779-7d3c-a9b1-58dc75dcccdf",
+      "verdict_sha256": "84a00833cb53045fc52e84af09bd0ffe985f69b7d0510e0d078e460e4ff35684"
+    }
+  ],
+  "independent_review_ids": [
+    "REV-TP-IMP-0064-CR",
+    "REV-TP-IMP-0064-SA"
+  ],
+  "path_refinements": [
+    {
+      "unit_id": "TP-IMP-0064",
+      "paths": [
+        "internal/admin/http/server.go"
+      ],
+      "approved_by": "Tech Lead",
+      "reason": "register LC-02 lifecycle, discovery, bulk-onboard, deprecation radar, advise-migration, and license-waiver routes (frozen-target ops)"
+    },
+    {
+      "unit_id": "TP-IMP-0064",
+      "paths": [
+        "internal/admin/http/models.go"
+      ],
+      "approved_by": "Tech Lead",
+      "reason": "expose LC-02 state/version/license/sunset/replacement fields on LogicalModel DTOs and lifecycle_state/availability_scope on deployment DTOs; enforce the FEAT-023 license gate on deployment creation"
+    },
+    {
+      "unit_id": "TP-IMP-0064",
+      "paths": [
+        "internal/admin/http/routes.go"
+      ],
+      "approved_by": "Tech Lead",
+      "reason": "route-bind guard: reject new bindings to deprecated/inactive models (409 model_deprecated) and license-denied models (403 model_license_denied) at route upsert"
+    },
+    {
+      "unit_id": "TP-IMP-0064",
+      "paths": [
+        "internal/admin/http/openapi_contract_test.go"
+      ],
+      "approved_by": "Tech Lead",
+      "reason": "route parity count 182->193 for the 11 frozen-target DOM-03 operations added by this slice"
+    },
+    {
+      "unit_id": "TP-IMP-0064",
+      "paths": [
+        "internal/admin/http/openapi-v1.json"
+      ],
+      "approved_by": "Tech Lead",
+      "reason": "regenerated embedded OpenAPI bundle for the updated admin contract"
+    },
+    {
+      "unit_id": "TP-IMP-0064",
+      "paths": [
+        "web/console/src/api/generated.ts",
+        "web/console/src/api/operation-policy.generated.ts"
+      ],
+      "approved_by": "Tech Lead",
+      "reason": "regenerated TypeScript API types and operation policy from the updated admin contract"
+    },
+    {
+      "unit_id": "TP-IMP-0064",
+      "paths": [
+        "internal/admin/http/tpimp0064_test.go"
+      ],
+      "approved_by": "Tech Lead",
+      "reason": "HTTP test sibling for the TP-IMP-0064 handler surface in model_catalog_handlers.go"
+    }
+  ],
+  "migration_refinements": [],
+  "blocker_or_failure": null,
+  "acceptance_authority": "DELEGATED_ENGINEERING_TEAM_DEC_105",
+  "accepted_by_role": "Tech Lead",
+  "accepted_comment_id": "01a29889-e6ac-7f17-b193-31b858eecf73",
+  "founder_final_acceptance": false,
+  "w6_production_runtime_certified": false,
+  "feature_count": 4,
+  "ac_count": 12,
+  "ctv_count": 0,
+  "obligation_count": 1,
+  "deviations": [
+    {
+      "id": "DEV-0064-A",
+      "summary": "LC-02 action edges exceed the frozen register chain DISCOVERED -> ACTIVE -> DEPRECATED -> DRAINING -> DISABLED -> RETIRED -> DELETED: manual drain from ACTIVE, direct disable shortcuts, and enable (DISABLED -> ACTIVE) are implemented. The DRAINING -> DISABLED '0 active upstream streams' guard is not enforced and there is no auto-advance when in-flight streams reach zero; manual disable is the implemented path, deferred to runtime stream accounting.",
+      "rationale": "BR-021-02 requires DISABLED to be reversible (enable); mirrors the TP-IMP-0062 LC-01 DEV-0062-A precedent. Accepted scope for this slice; see modellifecycle.go header.",
+      "source": "Code Reviewer Required finding on 486f7225 (recorded-deviation drift)"
+    },
+    {
+      "id": "DEV-0064-B",
+      "summary": "Migration advisor trace input is 30 days of zero-prompt usage_settlements metadata (token volumes, peak input, cost) rather than live gateway trace interception, and shadow-mirroring execution (traffic mirroring with auto-halt at the budget cap) is planned and budget-validated only; execution belongs to the FEAT-092 runtime scope.",
+      "rationale": "Settlement metadata is the zero-prompt evidence available to the control plane in this slice (BR-022-01/02); the BRULE-052 uncertainty notice states metadata parity cannot prove prose equivalence.",
+      "source": "Code Reviewer Required finding on 486f7225 (recorded-deviation drift)"
+    },
+    {
+      "id": "DEV-0064-C",
+      "summary": "Weights-license policy is org-document only: one org license policy row with per-environment narrowing (env slug -> allowed classes) plus LICENSE_COMPLIANCE waiver rows scoped to a logical model. Per-project policy documents are not implemented in this slice.",
+      "rationale": "FEAT-023 gate inputs (org policy, env narrowing, legal waivers) are enforced at deployment creation, bulk onboard, route bind, and cutover; project-grained policy documents remain a later refinement if required.",
+      "source": "Code Reviewer Required finding on 486f7225 (recorded-deviation drift)"
+    },
+    {
+      "id": "DEV-0064-D",
+      "summary": "Runtime enforcement downstream of this slice: snapshot resolver pruning of tombstoned/deprecated models and data-plane Deprecation/Sunset response headers belong to the runtime units. This slice enforces LC-02 and FEAT-023 at onboarding, deployment creation, route bind, and cutover.",
+      "rationale": "Avoids duplicating runtime resolution in the control-plane slice; existing routes keep serving deprecated models until rebound (AC-021-02), and the retained-target exemption in validateRouteUpsert encodes exactly that.",
+      "source": "Code Reviewer Required finding on 486f7225 (recorded-deviation drift)"
+    }
+  ]
+}

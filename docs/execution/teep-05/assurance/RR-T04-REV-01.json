@@ -1,0 +1,19 @@
+{
+  "schema": "tanpopo/teep05-assurance-item-v1",
+  "oracle_teep04_ledger_sha": "784a0c8e6f98ce467b1d809bec3e9aad6a0d2207",
+  "oracle_teep05_plan_sha": "57b20aaa57233522eea63be796d2314323629c66",
+  "obligation_id": "RR-T04-REV-01",
+  "category": "INDEPENDENT_REVIEW_OBLIGATION",
+  "severity": "HIGH",
+  "preserved_teep04_status": "CLOSED_BY_DEC_102_FORMAL_ACCEPTANCE",
+  "required_verification_gate": "TEEP-04 Specification Review Gate Independent Re-Audit - COMPLETED Pass 18 APPROVE (cc6bedb7); closure by DEC-102 Formal Acceptance",
+  "mapped_units_all": [],
+  "mapped_units_w0_w5": [],
+  "mapped_units_w5b_w6": [],
+  "required_w0_w5_wave_exit_gate": null,
+  "w0_w5_eligibility_class": "HISTORICAL_ARCHIVED_CLOSED_DEC_102",
+  "max_allowed_w0_w5_status": "CLOSED_BY_DEC_102_FORMAL_ACCEPTANCE",
+  "active_status": "CLOSED_BY_DEC_102_FORMAL_ACCEPTANCE",
+  "closed_in_w0_w5": false,
+  "evidence_records": []
+}

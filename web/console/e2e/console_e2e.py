@@ -467,7 +467,7 @@ def sign_in_and_verify_https_reload(page: Page, base_url: str, owner_email: str,
     except Exception as exc:
         raise RuntimeError(f"[{browser_name}] pre-reload workspace h1 missing at {page.url!r} body={page.locator('body').inner_text()[:200]!r}: {exc}") from exc
 
-    # Full page reload: verifies __Host-tanpopo_admin_session (Secure; HttpOnly) persists!
+    # Full page reload: verifies __Host-tanpopo_session (Secure; HttpOnly) persists!
     page.wait_for_timeout(250)
     page.reload(wait_until="networkidle")
     try:
@@ -482,9 +482,9 @@ def sign_in_and_verify_https_reload(page: Page, base_url: str, owner_email: str,
     if "/login" in page.url:
         raise AssertionError(f"[{browser_name}] HTTPS __Host- session cookie did not survive full page reload (redirected to {page.url})")
 
-    # Confirm HttpOnly protection: document.cookie must NEVER expose __Host-tanpopo_admin_session.
+    # Confirm HttpOnly protection: document.cookie must NEVER expose __Host-tanpopo_session.
     doc_cookie = page.evaluate("document.cookie")
-    if "__Host-tanpopo_admin_session" in doc_cookie:
+    if "__Host-tanpopo_session" in doc_cookie:
         raise AssertionError(f"[{browser_name}] HttpOnly cookie leaked into document.cookie")
 
 

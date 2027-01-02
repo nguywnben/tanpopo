@@ -15,6 +15,7 @@ import (
 	"github.com/nguywnben/tanpopo/internal/config/snapshot"
 	"github.com/nguywnben/tanpopo/internal/iam/rbac"
 	"github.com/nguywnben/tanpopo/internal/pkg/idgen"
+	"github.com/nguywnben/tanpopo/internal/security/broker"
 	"github.com/nguywnben/tanpopo/internal/security/vault"
 	"github.com/nguywnben/tanpopo/internal/storage/port"
 )
@@ -244,6 +245,23 @@ func (s *Server) handleCreateSecret(w http.ResponseWriter, r *http.Request) {
 		writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "invalid secret_kind", false, nil)
 		return
 	}
+	// TP-IMP-0061 / AC-013-03: unpaired mTLS material is rejected at write
+	// time, before anything is persisted.
+	if kind == vault.SecretKindMTLSClientCert {
+		if _, _, perr := broker.ParseMTLSClientCert([]byte(req.SecretValue)); perr != nil {
+			writeErrorEnvelope(w, r, http.StatusBadRequest, "mtls_client_cert_invalid", "invalid_request_error", "MTLS_CLIENT_CERT secret must contain a matching certificate and private key pair", false, nil)
+			return
+		}
+	}
+	// TP-IMP-0062 / FEAT-015: OCI_REGISTRY_AUTH must be organization-scoped
+	// JSON {username,password}; project-scoped or malformed payloads fail
+	// with the canonical invalid_oci_registry_auth error.
+	if kind == vault.SecretKindOCIRegistryAuth {
+		if ownerProjPtr != nil || !validateOCIRegistryAuthSecret(req.SecretValue) {
+			writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_oci_registry_auth", "invalid_request_error", "OCI_REGISTRY_AUTH secret must be organization-scoped JSON with username and password", false, nil)
+			return
+		}
+	}
 	if s.vault == nil {
 		writeErrorEnvelope(w, r, http.StatusServiceUnavailable, "vault_unavailable", "upstream_error", "credential vault is not configured", true, nil)
 		return
@@ -410,7 +428,7 @@ func (s *Server) handleDeleteSecret(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if bindingCount > 0 || connCount > 0 || webhookCount > 0 {
-		writeErrorEnvelope(w, r, http.StatusConflict, "credential_in_use", "conflict_error", fmt.Sprintf("credential %s is still bound to active connections or webhooks", credID), false, cur)
+		writeErrorEnvelope(w, r, http.StatusConflict, "resource_in_use", "conflict_error", fmt.Sprintf("credential %s is still bound to active connections or webhooks", credID), false, cur)
 		return
 	}
 
@@ -421,7 +439,7 @@ func (s *Server) handleDeleteSecret(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if (errors.As(err, &pgErr) && pgErr.Code == "23503") || strings.Contains(err.Error(), "FOREIGN KEY constraint failed") {
-			writeErrorEnvelope(w, r, http.StatusConflict, "credential_in_use", "conflict_error", "credential is still referenced by another resource", false, cur)
+			writeErrorEnvelope(w, r, http.StatusConflict, "resource_in_use", "conflict_error", "credential is still referenced by another resource", false, cur)
 			return
 		}
 		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed deleting secret credential", true, nil)

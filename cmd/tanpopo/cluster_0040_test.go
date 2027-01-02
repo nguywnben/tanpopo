@@ -453,6 +453,7 @@ func createVKeyViaHTTP(t *testing.T, client *http.Client, cpURL, csrf string, co
 		"project_id":             projectID,
 		"env_id":                 envID,
 		"name":                   name,
+		"allowed_planes":         []string{"PROVIDER"},
 		"allowed_models":         []string{"*"},
 		"max_concurrent_streams": 50,
 	})

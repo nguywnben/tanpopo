@@ -20,6 +20,7 @@ import (
 	"github.com/nguywnben/tanpopo/internal/security/egress"
 	"github.com/nguywnben/tanpopo/internal/security/vault"
 	"github.com/nguywnben/tanpopo/internal/storage/port"
+	"github.com/nguywnben/tanpopo/internal/webhook"
 )
 
 type webhookResource struct {
@@ -69,15 +70,18 @@ func (s *Server) handleListWebhooks(w http.ResponseWriter, r *http.Request) {
 	governancePage(s, w, r, "webhooks", org, "", query, "created_at_ms", "id", append([]any{org}, args...), readWebhook, func(v webhookResource) (int64, string) { return v.CreatedMs, v.ID })
 }
 
+// validWebhookEvents keeps its nonempty/unique/fail-closed contract;
+// membership is delegated to the internal/webhook catalog (TP-IMP-0090,
+// FEAT-114 AC-114-03: 30+ CloudEvents taxonomy, sanctioned on PAND-128
+// ruling 01a2bf67-6ced-71cf-a2c8-55c62ab04256). The catalog is a strict
+// superset of the legacy four, so existing subscriptions stay valid.
 func validWebhookEvents(events []string) bool {
 	seen := map[string]bool{}
 	if len(events) == 0 {
 		return false
 	}
 	for _, e := range events {
-		switch e {
-		case "budget.threshold", "mcp.approval.pending", "extension.quarantined", "kill_switch.triggered":
-		default:
+		if !webhook.IsSupportedEventType(e) {
 			return false
 		}
 		if seen[e] {
@@ -403,9 +407,9 @@ func (s *Server) handleUpdateWebhook(w http.ResponseWriter, r *http.Request) {
 		evType = "webhook.enabled"
 	}
 	if err := s.appendMCPAuditTx(r, tx, orgID, sc.Actor.PrincipalID, evType, "webhook_subscription", subID, map[string]any{
-		"enabled":            nextEnabled,
-		"events":             nextEvents,
-		"canceled_queued":    canceledCount,
+		"enabled":         nextEnabled,
+		"events":          nextEvents,
+		"canceled_queued": canceledCount,
 	}); err != nil {
 		mcpInternal(w, r, "failed recording webhook audit event")
 		return

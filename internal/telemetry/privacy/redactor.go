@@ -43,16 +43,20 @@ const (
 )
 
 var (
-	bearerPattern         = regexp.MustCompile(`(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+`)
-	basicPattern          = regexp.MustCompile(`(?i)\bBasic\s+[A-Za-z0-9+/=]+`)
-	vkeyPattern           = regexp.MustCompile(`vk_tp_[A-Za-z0-9_-]+`)
-	admTokenPattern       = regexp.MustCompile(`tp_adm_[A-Za-z0-9_-]{8,}`)
-	bootTokenPattern      = regexp.MustCompile(`tp_boot_[A-Za-z0-9_-]{8,}`)
-	skTpPattern           = regexp.MustCompile(`sk-tp-[A-Za-z0-9._-]+`)
-	skPattern             = regexp.MustCompile(`(^|[^A-Za-z0-9])(sk-[A-Za-z0-9._-]{4,})`)
-	googleKeyPattern      = regexp.MustCompile(`\bAIza[0-9A-Za-z_-]{16,}`)
-	ghTokenPattern        = regexp.MustCompile(`\bgh[pousr]_[A-Za-z0-9_]{16,}`)
-	urlUserInfoRe         = regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.-]*://)([^@/\s]+)@`)
+	bearerPattern    = regexp.MustCompile(`(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+`)
+	basicPattern     = regexp.MustCompile(`(?i)\bBasic\s+[A-Za-z0-9+/=]+`)
+	vkeyPattern      = regexp.MustCompile(`vk_tp_[A-Za-z0-9_-]+`)
+	admTokenPattern  = regexp.MustCompile(`tp_adm_[A-Za-z0-9_-]{8,}`)
+	bootTokenPattern = regexp.MustCompile(`tp_boot_[A-Za-z0-9_-]{8,}`)
+	skTpPattern      = regexp.MustCompile(`sk-tp-[A-Za-z0-9._-]+`)
+	skPattern        = regexp.MustCompile(`(^|[^A-Za-z0-9])(sk-[A-Za-z0-9._-]{4,})`)
+	googleKeyPattern = regexp.MustCompile(`\bAIza[0-9A-Za-z_-]{16,}`)
+	ghTokenPattern   = regexp.MustCompile(`\bgh[pousr]_[A-Za-z0-9_]{16,}`)
+	urlUserInfoRe    = regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.-]*://)([^@/\s]+)@`)
+	// emailPattern matches bare email addresses so upstream error text
+	// echoing a contact address never persists into trace metadata
+	// (FEAT-047 BR-047-02 / AC-047-02).
+	emailPattern          = regexp.MustCompile(`\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b`)
 	cookieAssignRe        = regexp.MustCompile(`(?i)(^|[^A-Za-z0-9._-])([A-Za-z0-9._-]*(?:authorization|api[_-]?key|token|secret|password|session|cookie))=(?:"[^"]*"|[^\s;&,"']+)`)
 	headerSecretAssignRe  = regexp.MustCompile(`(?i)(^|[^A-Za-z0-9._-])(authorization|proxy-authorization|x-authorization|www-authenticate|proxy-authenticate|x-api-key|x-goog-api-key|x-tanpopo-virtual-key|x-auth-token|x-secret-key|client[_-]?secret|api[_-]?key)\s*[:=]\s*(?:"[^"]*"|[^\s,;"]+)`)
 	jsonSecretKVRe        = regexp.MustCompile(`(?i)"([^"\\]{1,128})"\s*:\s*"((?:\\.|[^"\\])*)"`)
@@ -248,6 +252,7 @@ func (r *Redactor) SanitizeStringBounded(s string, maxBytes int) string {
 	}
 	out := s
 	out = urlUserInfoRe.ReplaceAllString(out, "${1}"+RedactedMarker+"@")
+	out = emailPattern.ReplaceAllString(out, RedactedMarker)
 	out = bearerPattern.ReplaceAllString(out, "Bearer "+RedactedMarker)
 	out = basicPattern.ReplaceAllString(out, "Basic "+RedactedMarker)
 	out = vkeyPattern.ReplaceAllString(out, RedactedMarker)
@@ -272,6 +277,23 @@ func (r *Redactor) SanitizeStringBounded(s string, maxBytes int) string {
 		out = truncateValidUTF8(out, maxBytes)
 	}
 	return out
+}
+
+// MaxErrorMessageBytes bounds a scrubbed upstream error message persisted
+// in trace metadata (FEAT-047). Error text is bounded tighter than generic
+// log attributes because it is stored per request.
+const MaxErrorMessageBytes = 512
+
+// ScrubErrorMessage scrubs an upstream/vendor error message before it may
+// persist into request trace metadata: credentials, bearer/basic tokens,
+// and bare email addresses are replaced, control characters are flattened,
+// and the result is bounded to MaxErrorMessageBytes (FEAT-047 BR-047-02,
+// AC-047-02). It never returns payload bytes from the request itself.
+func (r *Redactor) ScrubErrorMessage(s string) string {
+	if s == "" {
+		return ""
+	}
+	return r.SanitizeStringBounded(s, MaxErrorMessageBytes)
 }
 
 func truncateValidUTF8(s string, maxBytes int) string {

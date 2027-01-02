@@ -1,0 +1,50 @@
+{
+  "schema": "tanpopo/teep05-unit-state-v2",
+  "oracle_planning_sha": "57b20aaa57233522eea63be796d2314323629c66",
+  "unit_id": "TP-IMP-0105",
+  "wave": "W5",
+  "title": "External IaC Ecosystem Modules (DOM-25 External): Official OpenTofu / Terraform Provider (tools/terraform-provider-tanpopo) & Optional Kubernetes Operator / CRDs (tools/tanpopo-operator)",
+  "authorized_scope": true,
+  "authorized_by_dec": "DEC-105",
+  "owner_role": "Platform & Release",
+  "owner_agent_id": "ecebccba-4009-40ec-805d-e35bb8a89616",
+  "secondary_roles": [
+    "Software Engineer"
+  ],
+  "size": "L",
+  "review_tier": "STANDARD_REVIEW",
+  "effective_review_tier": "STANDARD_REVIEW",
+  "required_review_roles": [
+    "Code Reviewer"
+  ],
+  "is_wave_exit_gate": false,
+  "dependencies": [
+    "TP-IMP-0104"
+  ],
+  "lifecycle_state": "AUTHORIZED_BLOCKED_ON_DEPS",
+  "attempt": 0,
+  "multica_issue_key": null,
+  "multica_issue_id": null,
+  "slice_branch": null,
+  "slice_pr_number": null,
+  "starting_checkpoint_sha": null,
+  "implementation_sha": null,
+  "qualified_sha": null,
+  "implementer_agent_id": null,
+  "writer_grant_id": null,
+  "verification_status": "NOT_STARTED",
+  "verification_evidence": [],
+  "independent_review_ids": [],
+  "path_refinements": [],
+  "migration_refinements": [],
+  "blocker_or_failure": null,
+  "acceptance_authority": null,
+  "accepted_by_role": null,
+  "accepted_comment_id": null,
+  "founder_final_acceptance": false,
+  "w6_production_runtime_certified": false,
+  "feature_count": 2,
+  "ac_count": 6,
+  "ctv_count": 0,
+  "obligation_count": 0
+}

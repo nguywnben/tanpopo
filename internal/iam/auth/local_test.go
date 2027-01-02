@@ -131,12 +131,12 @@ func TestArgon2idSessionCSRFAndPlaneIsolation(t *testing.T) {
 	}
 	_ = op1
 
-	// Login issues HttpOnly; SameSite=Lax; Secure session cookie + CSRF token.
+	// Login issues HttpOnly; SameSite=Strict; Secure session cookie + CSRF token (FEAT-060 target posture).
 	sess, cookie, err := svc.Login(ctx, "198.51.100.10", "owner@example.test", ownerPass)
 	if err != nil {
 		t.Fatalf("Login: %v", err)
 	}
-	if cookie.Name != SessionCookieName || !cookie.HttpOnly || !cookie.Secure || cookie.SameSite != http.SameSiteLaxMode {
+	if cookie.Name != SessionCookieName || !cookie.HttpOnly || !cookie.Secure || cookie.SameSite != http.SameSiteStrictMode {
 		t.Fatalf("cookie security flags missing: %+v", cookie)
 	}
 	if len(sess.CSRFToken) < MinCSRFTokenLength {
@@ -194,15 +194,16 @@ func TestArgon2idSessionCSRFAndPlaneIsolation(t *testing.T) {
 		t.Fatalf("Admin session cookie on /v1/* expected ErrInvalidCredentialPlane, got %v", err)
 	}
 
-	// Local break-glass recovery bumps principal version so sessions in another
-	// running process are revoked on their next authenticated request.
-	if _, err := st.RawDB().ExecContext(ctx, `UPDATE principals SET version = version + 1 WHERE id = ?`, prc.ID); err != nil {
+	// Local break-glass recovery bumps principal version + updated_at so
+	// sessions in another running process are revoked on their next request
+	// (FEAT-060 DB-session stale guard keyed on principals.updated_at_ms).
+	if _, err := st.RawDB().ExecContext(ctx, `UPDATE principals SET version = version + 1, updated_at_ms = ? WHERE id = ?`, fk.Now().UTC().UnixMilli()+60_000, prc.ID); err != nil {
 		t.Fatalf("bump principal version: %v", err)
 	}
 	reqStaleVersion := httptest.NewRequest(http.MethodGet, "https://gateway.local/admin/v1/auth/session", nil)
 	reqStaleVersion.AddCookie(cookie)
 	if _, _, err := svc.AuthenticateAdminHTTPRequest(reqStaleVersion); !errors.Is(err, ErrUnauthenticated) {
-		t.Fatalf("expected principal version change to revoke session, got %v", err)
+		t.Fatalf("expected principal stale-guard revocation, got %v", err)
 	}
 
 	// Logout invalidates session.
@@ -652,11 +653,14 @@ func TestCapacityBoundingBindRoleAndHeaderConflicts(t *testing.T) {
 		}
 		cookiesA = append(cookiesA, ck)
 	}
-	svc.sessMu.RLock()
-	totalA := len(svc.sessions)
-	svc.sessMu.RUnlock()
-	if totalA != 3 {
-		t.Fatalf("expected per-principal cap to hold 3 sessions for pA, got %d", totalA)
+	// FEAT-060: caps now hold in the admin_sessions table (cluster-persistent),
+	// asserted through the service projection instead of the former in-memory map.
+	sessionsA, lerr := svc.ListSessions(ctx, pA.ID, &orgA.ID, "")
+	if lerr != nil {
+		t.Fatalf("ListSessions pA: %v", lerr)
+	}
+	if len(sessionsA) != 3 {
+		t.Fatalf("expected per-principal cap to hold 3 sessions for pA, got %d", len(sessionsA))
 	}
 	reqEvicted := httptest.NewRequest(http.MethodGet, "https://gateway.local/admin/v1/projects", nil)
 	reqEvicted.AddCookie(cookiesA[0])
@@ -673,11 +677,19 @@ func TestCapacityBoundingBindRoleAndHeaderConflicts(t *testing.T) {
 	if _, _, err := svc.LoginForOrg(ctx, "198.51.100.3", orgB.ID, "c@cap.test", "password-charlie-2026!"); err != nil {
 		t.Fatalf("Login C failed: %v", err)
 	}
-	svc.sessMu.RLock()
-	totalAll := len(svc.sessions)
-	svc.sessMu.RUnlock()
-	if totalAll > 5 {
-		t.Fatalf("expected global active session count <= 5, got %d", totalAll)
+	var orgBSessions int
+	if err := st.RawDB().QueryRowContext(ctx, `SELECT COUNT(*) FROM admin_sessions WHERE org_id = ? AND revoked_at_ms IS NULL`, orgB.ID).Scan(&orgBSessions); err != nil {
+		t.Fatalf("count orgB sessions: %v", err)
+	}
+	if orgBSessions > 5 {
+		t.Fatalf("expected per-org active session count <= 5, got %d", orgBSessions)
+	}
+	sessionsAAgain, lerr := svc.ListSessions(ctx, pA.ID, &orgA.ID, "")
+	if lerr != nil {
+		t.Fatalf("ListSessions pA again: %v", lerr)
+	}
+	if len(sessionsAAgain) != 3 {
+		t.Fatalf("expected pA sessions to remain capped at 3 across org activity, got %d", len(sessionsAAgain))
 	}
 
 	// Conflicting differing vk_tp_* headers -> ErrInvalidCredentialPlane.

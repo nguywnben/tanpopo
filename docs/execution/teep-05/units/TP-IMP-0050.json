@@ -1,0 +1,89 @@
+{
+  "schema": "tanpopo/teep05-unit-state-v2",
+  "oracle_planning_sha": "57b20aaa57233522eea63be796d2314323629c66",
+  "unit_id": "TP-IMP-0050",
+  "wave": "W0",
+  "title": "Dual-Engine Storage Kernel Part 1 (Steps 1-3: SQLite 0028..0030 / PG 0008..0010): --tanpopo:no-tx Runner, SCHEMA public->tanpopo Upgrade, 5-Role Bootstrap, 16 Definers, In-DB Ed25519 & 3-Pool Port",
+  "authorized_scope": true,
+  "authorized_by_dec": "DEC-105",
+  "owner_role": "Software Engineer",
+  "owner_agent_id": "4e5d6e08-6e28-4c49-b17a-c10a8b58fb96",
+  "secondary_roles": [
+    "Platform & Release"
+  ],
+  "size": "L",
+  "review_tier": "REQUIRES_STRONG_REVIEW",
+  "effective_review_tier": "REQUIRES_STRONG_REVIEW",
+  "required_review_roles": [
+    "Code Reviewer",
+    "Security Auditor"
+  ],
+  "is_wave_exit_gate": false,
+  "dependencies": [
+    "TP-IMP-0049"
+  ],
+  "lifecycle_state": "TECHNICALLY_ACCEPTED_DELEGATED",
+  "attempt": 1,
+  "multica_issue_key": "PAND-88",
+  "multica_issue_id": "01a2735e-8d81-7a1b-85fd-eb05b649f87b",
+  "slice_branch": "pand-tp-imp-0050",
+  "slice_pr_number": 57,
+  "starting_checkpoint_sha": "ee9718f9aa049c2cc4ea2e21c39e07ae80af00ec",
+  "implementation_sha": "dbdead10d8d3bf8713b1ecec9fa845e1b2d0d490",
+  "qualified_sha": "dbdead10d8d3bf8713b1ecec9fa845e1b2d0d490",
+  "implementer_agent_id": "4e5d6e08-6e28-4c49-b17a-c10a8b58fb96",
+  "writer_grant_id": null,
+  "verification_status": "PASS",
+  "verification_evidence": [
+    {
+      "kind": "QA_VERIFICATION",
+      "verdict": "PASS",
+      "reviewed_sha": "dbdead10d8d3bf8713b1ecec9fa845e1b2d0d490",
+      "reviewer_agent_id": "68a835d6-e39f-4869-8190-bf9146aea8a0",
+      "multica_issue_key": "PAND-88",
+      "multica_comment_id": "01a27499-20c5-7901-8633-dc7086943da8",
+      "verdict_sha256": "e73f59a14a95d9ffdd65c86167d687fa8d41cfed592670ceed8cdf237ee39eee"
+    }
+  ],
+  "independent_review_ids": [
+    "REV-TP-IMP-0050-CR",
+    "REV-TP-IMP-0050-SA"
+  ],
+  "path_refinements": [
+    {
+      "unit_id": "TP-IMP-0050",
+      "approved_by": "Tech Lead",
+      "reason": "Test-only seed fix in internal/finops/ledger/ledger_test.go: the tenancy repository now populates witness_org_digest (migration 0030), which the pre-0028 subset schema in TestFreshAndUpgradeMigration0011To0012 lacks. Seed the org with raw SQL at the 0011 shape instead; no production files, no assertion/intent change beyond the seed mechanism.",
+      "paths": [
+        "internal/finops/ledger/ledger_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0050",
+      "approved_by": "Tech Lead",
+      "reason": "Test-only fixture-timing fix in internal/cli/support/doctor_test.go: TANPOPO_EXPECTED_TIME was set before the sqlite.Open fixture, so the doctor clock-skew probe (>5s fail) measured test setup (now 30 migrations at Open, exceeding 5s under -race parallel load) instead of doctor execution. Move that single t.Setenv line to immediately before root.Execute(); probe, threshold, and assertions unchanged.",
+      "paths": [
+        "internal/cli/support/doctor_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0050",
+      "approved_by": "Tech Lead",
+      "reason": "Test-only harness template fix in internal/ingress/http/server_test.go: setupIngressHarness (~45 setups) re-applied all 30 migrations per fresh sqlite.Open; with migrations 0028-0030 the cumulative DDL cost under -race exceeded the 10m package timeout on Stage 1 ubuntu-24.04 (both attempts on 5c9df08d). Build the fully migrated template once per process (checkpoint-truncate + Close), copy the main file per test, and still Open per-harness Config so ledger/checksum verification runs per test. No timeout, coverage, skip, or assertion changes.",
+      "paths": [
+        "internal/ingress/http/server_test.go"
+      ]
+    }
+  ],
+  "migration_refinements": [],
+  "blocker_or_failure": null,
+  "acceptance_authority": "DELEGATED_ENGINEERING_TEAM_DEC_105",
+  "accepted_by_role": "Tech Lead",
+  "accepted_comment_id": "01a2746b-eae4-7b92-aeb9-939296edffc7",
+  "founder_final_acceptance": false,
+  "w6_production_runtime_certified": false,
+  "feature_count": 0,
+  "ac_count": 0,
+  "ctv_count": 20,
+  "obligation_count": 3
+}

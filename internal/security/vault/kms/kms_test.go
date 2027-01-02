@@ -774,3 +774,96 @@ func TestExternalKMSProvidersArchiveProjectKeysRoutingAndErrors(t *testing.T) {
 	}
 }
 
+func TestExternalKMSProviders_ArchiveErrorBranches(t *testing.T) {
+	ctx := context.Background()
+	mock := newMockExternalKMSServer(t,
+		"arn:aws:kms:us-east-1:111122223333:key/aws-master",
+		"projects/tp/locations/global/keyRings/kr/cryptoKeys/gcp-master",
+		"transit-master",
+	)
+	pol := mock.localEgressPolicy()
+	awsProv, err := NewAWSKMSProvider(AWSKMSConfig{
+		EndpointURL: mock.srv.URL, Region: "us-east-1",
+		ActiveKeyID:  "arn:aws:kms:us-east-1:111122223333:key/aws-master",
+		Creds:        StaticAWSCredentials{Creds: AWSCredentials{AccessKeyID: "AKIAEXAMPLE", SecretAccessKey: "secretkeyexample1234"}},
+		EgressPolicy: pol,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gcpProv, err := NewGCPKMSProvider(GCPKMSConfig{
+		EndpointURL:   mock.srv.URL,
+		ActiveKeyName: "projects/tp/locations/global/keyRings/kr/cryptoKeys/gcp-master",
+		TokenSource:   StaticBearerToken("gcp-test-token"), EgressPolicy: pol,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	vaultProv, err := NewVaultTransitProvider(VaultTransitConfig{
+		Address: mock.srv.URL, Token: "hvs.test-token", ActiveKeyName: "transit-master", EgressPolicy: pol,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dek := sha256.Sum256([]byte("archive-error-branch-dek"))
+	for name, prov := range map[string]vault.KEKProvider{"aws": awsProv, "gcp": gcpProv, "vault": vaultProv} {
+		t.Run(name, func(t *testing.T) {
+			kid, err := prov.ActiveKeyID(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := prov.WrapArchiveKey(ctx, kid, []byte("short")); !errors.Is(err, vault.ErrInvalidInput) {
+				t.Fatalf("WrapArchiveKey short plaintext err = %v, want ErrInvalidInput", err)
+			}
+			n, ct, err := prov.WrapArchiveKey(ctx, kid, dek[:])
+			if err != nil {
+				t.Fatal(err)
+			}
+			tampered := append([]byte(nil), ct...)
+			tampered[len(tampered)-1] ^= 0xff
+			if _, err := prov.UnwrapArchiveKey(ctx, kid, n, tampered); err == nil {
+				t.Fatal("UnwrapArchiveKey accepted tampered ciphertext")
+			}
+			if _, _, err := prov.WrapArchiveKey(ctx, "missing-key-ref", dek[:]); err == nil {
+				t.Fatal("WrapArchiveKey accepted unknown key ref")
+			}
+			if _, err := prov.UnwrapArchiveKey(ctx, "missing-key-ref", n, ct); err == nil {
+				t.Fatal("UnwrapArchiveKey accepted unknown key ref")
+			}
+		})
+	}
+}
+
+func TestRoutingProvider_SchemeGuardsAndBoundFallback(t *testing.T) {
+	ctx := context.Background()
+	mock := newMockExternalKMSServer(t, "transit-master", "transit-proj")
+	vaultProv, err := NewVaultTransitProvider(VaultTransitConfig{
+		Address: mock.srv.URL, Token: "hvs.test-token", ActiveKeyName: "transit-master",
+		EgressPolicy: mock.localEgressPolicy(),
+		ProjectKeys:  map[string]string{"org1:prj1": "transit-proj"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	router, err := NewRoutingProvider(vaultProv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Registration guards are silent no-ops, never panics.
+	router.RegisterScheme("", vaultProv)
+	router.RegisterScheme("transit://", nil)
+	// Bound project with a scheme-only ref falls back to the bound key ref.
+	if err := router.BindProjectKey("org1", "prj1", "transit-proj", vaultProv); err != nil {
+		t.Fatal(err)
+	}
+	router.RegisterScheme("transit://", vaultProv)
+	dek := sha256.Sum256([]byte("router-bound-fallback-dek"))
+	blob, err := router.WrapProjectDEK(ctx, "transit://", "org1", "prj1", 1, dek[:])
+	if err != nil {
+		t.Fatalf("bound fallback wrap: %v", err)
+	}
+	out, err := router.UnwrapProjectDEK(ctx, "transit://", "org1", "prj1", 1, blob)
+	if err != nil || string(out) != string(dek[:]) {
+		t.Fatalf("bound fallback unwrap err=%v match=%v", err, string(out) == string(dek[:]))
+	}
+}

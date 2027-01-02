@@ -96,8 +96,8 @@ func signAWSSigV4(req *http.Request, encodedCredentials []byte, spec *CryptoSign
 }
 
 var (
-	awsTokenPattern       = regexp.MustCompile(`^[A-Za-z0-9]+$`)
-	awsScopePattern       = regexp.MustCompile(`^[a-z0-9-]+$`)
+	awsTokenPattern      = regexp.MustCompile(`^[A-Za-z0-9]+$`)
+	awsScopePattern      = regexp.MustCompile(`^[a-z0-9-]+$`)
 	awsSessionTokenRegex = regexp.MustCompile(`^[A-Za-z0-9/+=._-]+$`)
 	awsSecretPattern     = regexp.MustCompile(`^[A-Za-z0-9/+=]+$`)
 )

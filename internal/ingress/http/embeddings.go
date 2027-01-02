@@ -105,6 +105,10 @@ func (s *Server) handleEmbeddings(w http.ResponseWriter, r *http.Request) {
 		writeCanonicalError(w, meta.RequestID, http.StatusBadRequest, "invalid_request_error", "invalid_request_error", "Streaming is not supported on /v1/embeddings.", false)
 		return
 	}
+	// TP-IMP-0077 (QA F3): embeddings input is free-text provider egress.
+	if !s.enforceGuardrailAllStrings(w, r, meta.RequestID, match.Key, rawBody) {
+		return
+	}
 	modelSlug := strings.TrimSpace(reqEnvelope.Model)
 	if modelSlug == "" || !validateEmbeddingInput(reqEnvelope.Input) {
 		writeCanonicalError(w, meta.RequestID, http.StatusBadRequest, "invalid_request_error", "invalid_request_error", "Both 'model' and valid non-empty 'input' (string, string array, or token array) are required.", false)
@@ -120,7 +124,7 @@ func (s *Server) handleEmbeddings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	estTokens, estBaseIn, estMaxOut := estimateIngressTokensFromJSON(rawBody)
-	preAdm, ok := s.evaluatePreAdmissionPolicy(w, r, meta.RequestID, match, modelSlug, rawBody, estTokens, estBaseIn, estMaxOut)
+	preAdm, ok := s.evaluatePreAdmissionPolicy(w, r.WithContext(streamCtx), meta.RequestID, match, modelSlug, rawBody, estTokens, estBaseIn, estMaxOut)
 	if !ok {
 		return
 	}
@@ -137,7 +141,7 @@ func (s *Server) handleEmbeddings(w http.ResponseWriter, r *http.Request) {
 		}
 		idemClaim = claim
 		if idemClaim != nil {
-			defer idemClaim.Abort(context.Background())
+			defer idemClaim.AbortOrMarkIndeterminate(context.Background())
 		}
 		lease, ok := s.acquirePostIdempotencyTPM(w, r, meta.RequestID, match, preAdm)
 		if !ok {
@@ -256,7 +260,13 @@ func (s *Server) executeSyncEmbeddingAttempt(
 ) failover.AttemptResult {
 	upResp, err := s.executeBrokerSync(ctx, egressReq, constraint, target, requestedModel)
 	if err != nil {
+		if idemClaim != nil && isIndeterminateDispatchError(err) {
+			idemClaim.MarkDispatched()
+		}
 		return s.classifyBrokerAttemptError(w, clientCtx, ctx, reqID, err, true)
+	}
+	if idemClaim != nil && (upResp.StatusCode >= 500 || (upResp.StatusCode >= 200 && upResp.StatusCode < 300)) {
+		idemClaim.MarkDispatched()
 	}
 
 	if upResp.StatusCode < 200 || upResp.StatusCode >= 300 {

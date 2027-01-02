@@ -1,0 +1,102 @@
+{
+  "schema": "tanpopo/teep05-unit-reviews-v1",
+  "unit_id": "TP-IMP-0069",
+  "transitions": [
+    {
+      "unit_id": "TP-IMP-0069",
+      "from_state": "AUTHORIZED_BLOCKED_ON_DEPS",
+      "to_state": "READY_FOR_EXECUTION",
+      "commit_sha": "6ce396a17ee66f7d7feabfbbbea4190144d09a6d"
+    },
+    {
+      "unit_id": "TP-IMP-0069",
+      "from_state": "READY_FOR_EXECUTION",
+      "to_state": "IMPLEMENTATION_IN_PROGRESS",
+      "commit_sha": "6ce396a17ee66f7d7feabfbbbea4190144d09a6d"
+    },
+    {
+      "unit_id": "TP-IMP-0069",
+      "from_state": "IMPLEMENTATION_IN_PROGRESS",
+      "to_state": "IMPLEMENTATION_COMPLETED",
+      "commit_sha": "796b21a42600e93543f609040f6b3aba6e0077fc"
+    },
+    {
+      "unit_id": "TP-IMP-0069",
+      "from_state": "IMPLEMENTATION_COMPLETED",
+      "to_state": "VERIFICATION_PENDING",
+      "commit_sha": "796b21a42600e93543f609040f6b3aba6e0077fc"
+    },
+    {
+      "unit_id": "TP-IMP-0069",
+      "from_state": "VERIFICATION_PENDING",
+      "to_state": "INDEPENDENT_REVIEW_PENDING",
+      "commit_sha": "796b21a42600e93543f609040f6b3aba6e0077fc"
+    },
+    {
+      "unit_id": "TP-IMP-0069",
+      "from_state": "INDEPENDENT_REVIEW_PENDING",
+      "to_state": "TECHNICALLY_ACCEPTED_DELEGATED",
+      "commit_sha": "796b21a42600e93543f609040f6b3aba6e0077fc"
+    }
+  ],
+  "reviews": [
+    {
+      "review_id": "REV-TP-IMP-0069-CR",
+      "unit_id": "TP-IMP-0069",
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "verdict": "APPROVE",
+      "reviewed_sha": "796b21a42600e93543f609040f6b3aba6e0077fc",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-107",
+      "multica_comment_id": "01a29f39-b637-75f3-bddd-2825290975d8",
+      "verdict_sha256": "7dc7270dd7f9c69cb0b82c4d2c3daf161cb34bfc7ed2436d24f08ae65ccdc166",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TP-IMP-0069-SA",
+      "unit_id": "TP-IMP-0069",
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "verdict": "APPROVE",
+      "reviewed_sha": "796b21a42600e93543f609040f6b3aba6e0077fc",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-107",
+      "multica_comment_id": "01a29f39-e560-797b-8411-c8764a2ab2f9",
+      "verdict_sha256": "389eff4185a6fad5cd8cd6672548e7f6c4e76ea2d10daccbc3373b052ffff422",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    }
+  ],
+  "findings": [
+    {
+      "finding_id": "TP-IMP-0069-RES-WASM-GUEST-BINDING",
+      "unit_id": "TP-IMP-0069",
+      "severity": "LOW",
+      "status": "DISPOSITIONED_ACCEPTED",
+      "found_at_sha": "770773bca482064d2aaa05794c691307a896fd79",
+      "summary": "ROUTING_STRATEGY Wasm guest binding deferred per ruling 01a29eac item 4: port seam, FAIL_OPEN_TO_CORE_SCORER, telemetry-only input and <=1ms cap (cooperative abort + host late-return post-check) tested; no production scorer wiring. AC-028-03 FaultGuard quarantine-after-threshold half rides this residual. W3 binding condition (SA): hard kill/fuel mechanism + capability recheck at bind time.",
+      "disposition_comment_id": "01a29f39-fcf3-7733-a7a4-5ae14872549a"
+    },
+    {
+      "finding_id": "TPIMP0069-RES-SHADOW-DISPATCH",
+      "unit_id": "TP-IMP-0069",
+      "severity": "LOW",
+      "status": "DISPOSITIONED_ACCEPTED",
+      "found_at_sha": "770773bca482064d2aaa05794c691307a896fd79",
+      "summary": "Shadow duplicate dispatch deferred: plan/Explain surfacing and budget latch API retained, phantom spend removed (no charge until dispatch lands), fail-closed default-off. QA owns functional AC disposition.",
+      "disposition_comment_id": "01a29f39-fcf3-7733-a7a4-5ae14872549a"
+    },
+    {
+      "finding_id": "TPIMP0069-RES-NATIVE-CANARY-SEED",
+      "unit_id": "TP-IMP-0069",
+      "severity": "LOW",
+      "status": "DISPOSITIONED_ACCEPTED",
+      "found_at_sha": "770773bca482064d2aaa05794c691307a896fd79",
+      "summary": "Native (non-ingress) handler path does not mint a server CanarySeed; resolver falls back to RequestID bucketing there. Ingress dataplane path (policy_ratelimit) mints per-request crypto/rand seed per SA M-1. Minting on native path is outside sanctioned files; disclosed for follow-up on the native-owner slice.",
+      "disposition_comment_id": "01a29f39-fcf3-7733-a7a4-5ae14872549a"
+    }
+  ],
+  "wave_gate": null
+}

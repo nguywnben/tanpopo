@@ -33,14 +33,23 @@ const (
 	ActionVaultRotateRootKey        = "VAULT_ROTATE_ROOT_KEY"
 	ActionVaultDestroyRootKey       = "VAULT_DESTROY_ROOT_KEY"
 	ActionKillSwitchClear           = "KILL_SWITCH_CLEAR"
+	// ActionVaultKEKRetire / ActionVaultKEKRewrap govern LC-09 Master KEK
+	// lifecycle transitions (TP-IMP-0052, BR-059-03): retirement and
+	// successor promotion require a second operator's approval bound to
+	// the kek_id payload hash.
+	ActionVaultKEKRetire = "VAULT_KEK_RETIRE"
+	ActionVaultKEKRewrap = "VAULT_KEK_REWRAP"
 )
 
-// Canonical admin_change_requests lifecycle states.
+// Canonical admin_change_requests lifecycle states (frozen target
+// AdminChangeRequestResource enum; LC-11 EXPIRED_STALE_DIFF is the
+// TP-IMP-0079 drift terminal, admitted by the same CHECK union).
 const (
 	StatePendingSecondApprover = "PENDING_SECOND_APPROVER"
 	StateApprovedApplied       = "APPROVED_APPLIED"
 	StateRejected              = "REJECTED"
 	StateExpired               = "EXPIRED"
+	StateExpiredStaleDiff      = "EXPIRED_STALE_DIFF"
 	StateCancelled             = "CANCELLED"
 )
 
@@ -57,10 +66,18 @@ const (
 
 // Canonical Four-Eyes errors.
 var (
-	ErrSelfApprovalForbidden = errors.New("foureyes: initiator cannot approve own change request")
+	ErrSelfApprovalForbidden  = errors.New("foureyes: initiator cannot approve own change request")
 	ErrInvalidStateTransition = errors.New("foureyes: invalid change request state transition")
-	ErrRequestExpired        = errors.New("foureyes: change request expired")
-	ErrPayloadTampered       = errors.New("foureyes: change request payload hash mismatch")
+	ErrRequestExpired         = errors.New("foureyes: change request expired")
+	ErrPayloadTampered        = errors.New("foureyes: change request payload hash mismatch")
+	// ErrTargetETagConflict is the TP-IMP-0079 stale-diff terminal:
+	// the approver-observed current target ETag no longer matches the
+	// base_etag bound at initiation (AC-068-03).
+	ErrTargetETagConflict = errors.New("foureyes: target etag drifted from bound base_etag")
+	// ErrCancelForbidden: the actor is neither the initiator nor an
+	// authorized canceller (service-level defense-in-depth; the HTTP
+	// handler enforces the same rule first).
+	ErrCancelForbidden = errors.New("foureyes: only the initiator may cancel this change request")
 )
 
 // Config configures the Four-Eyes Service fail-closed.
@@ -79,6 +96,7 @@ type ChangeRequest struct {
 	TargetID             string  `json:"target_id"`
 	PayloadJCSJSON       string  `json:"payload_jcs_json"`
 	PayloadSHA256        string  `json:"payload_sha256"`
+	BaseETag             *string `json:"base_etag,omitempty"`
 	InitiatorPrincipalID string  `json:"initiator_principal_id"`
 	ApproverPrincipalID  *string `json:"approver_principal_id,omitempty"`
 	State                string  `json:"state"`
@@ -99,6 +117,11 @@ type InitiateParams struct {
 	InitiatorPrincipalID string
 	TTL                  time.Duration
 	RequestID            *string
+	// BaseETag optionally binds the target ETag observed at proposal
+	// time (BR-068-02). When bound, approval requires the approver to
+	// present the identical current target ETag or the request expires
+	// as EXPIRED_STALE_DIFF (AC-068-03).
+	BaseETag *string
 }
 
 // DecideParams submits a second-approver decision (APPROVE or REJECT) with optimistic version fencing.
@@ -110,6 +133,10 @@ type DecideParams struct {
 	Reason              string
 	ExpectedVersion     int64
 	CorrelationID       *string
+	// CurrentBaseETag is the approver-observed current target ETag.
+	// Required (fail-closed) when the request bound a BaseETag at
+	// initiation; ignored for legacy unbound requests.
+	CurrentBaseETag *string
 }
 
 // CancelParams cancels a pending change request by its initiator or an authorized reviewer.
@@ -120,6 +147,10 @@ type CancelParams struct {
 	Reason           string
 	ExpectedVersion  int64
 	CorrelationID    *string
+	// ActorMayCancel authorizes a non-initiator actor (e.g. instance
+	// OPERATOR) as decided by the caller-side RBAC layer. Initiators
+	// always pass.
+	ActorMayCancel bool
 }
 
 // ApplyFunc executes the approved administrative mutation once the second approver verifies and locks the request.
@@ -156,7 +187,7 @@ func NewService(cfg Config) (*Service, error) {
 // IsValidActionType validates canonical high-impact action identifiers.
 func IsValidActionType(action string) bool {
 	switch strings.TrimSpace(action) {
-	case ActionExtensionActivateExternal, ActionVaultRotateRootKey, ActionVaultDestroyRootKey, ActionKillSwitchClear:
+	case ActionExtensionActivateExternal, ActionVaultRotateRootKey, ActionVaultDestroyRootKey, ActionKillSwitchClear, ActionVaultKEKRetire, ActionVaultKEKRewrap:
 		return true
 	default:
 		return false
@@ -213,6 +244,18 @@ func (s *Service) Initiate(ctx context.Context, params InitiateParams) (*ChangeR
 	}
 	if len(targetType) > 32 || len(targetID) > 64 {
 		return nil, fmt.Errorf("%w: target_type or target_id exceeds schema limit", port.ErrInvalidInput)
+	}
+
+	var baseETagArg any
+	var baseETagPtr *string
+	if params.BaseETag != nil {
+		if bound := strings.TrimSpace(*params.BaseETag); bound != "" {
+			if len(bound) > 128 {
+				return nil, fmt.Errorf("%w: base_etag exceeds 128 chars", port.ErrInvalidInput)
+			}
+			baseETagArg = bound
+			baseETagPtr = &bound
+		}
 	}
 
 	rawPayload := params.PayloadJSON
@@ -274,11 +317,11 @@ func (s *Service) Initiate(ctx context.Context, params InitiateParams) (*ChangeR
 	_, err = tx.ExecContext(ctx, port.Rebind(s.dialect, `
 		INSERT INTO admin_change_requests (
 			id, org_id, action_type, target_type, target_id,
-			payload_jcs_json, payload_sha256, initiator_principal_id,
+			payload_jcs_json, payload_sha256, base_etag, initiator_principal_id,
 			state, version, expires_at_ms, created_at_ms
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`),
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`),
 		id, orgArg, action, targetType, targetID,
-		string(canonPayload), payloadSHA, initiator,
+		string(canonPayload), payloadSHA, baseETagArg, initiator,
 		StatePendingSecondApprover, expiresAt, now,
 	)
 	if err != nil {
@@ -307,6 +350,7 @@ func (s *Service) Initiate(ctx context.Context, params InitiateParams) (*ChangeR
 		TargetID:             targetID,
 		PayloadJCSJSON:       string(canonPayload),
 		PayloadSHA256:        payloadSHA,
+		BaseETag:             baseETagPtr,
 		InitiatorPrincipalID: initiator,
 		State:                StatePendingSecondApprover,
 		Version:              1,
@@ -372,7 +416,7 @@ func (s *Service) List(ctx context.Context, orgID *string, stateFilter string, l
 	args = append(args, limit)
 	q := port.Rebind(s.dialect, `
 		SELECT id, org_id, action_type, target_type, target_id,
-		       payload_jcs_json, payload_sha256, initiator_principal_id, approver_principal_id,
+		       payload_jcs_json, payload_sha256, base_etag, initiator_principal_id, approver_principal_id,
 		       state, decision_reason, version, expires_at_ms, created_at_ms, decided_at_ms
 		FROM admin_change_requests `+where.String()+`
 		ORDER BY created_at_ms DESC, id DESC LIMIT ?`)
@@ -539,6 +583,47 @@ func (s *Service) Decide(ctx context.Context, params DecideParams, applyFn Apply
 	if trimmed := strings.TrimSpace(params.Reason); trimmed != "" {
 		reasonArg = trimmed
 		reasonPtr = &trimmed
+	}
+
+	// Stale-diff fence (BR-068-02 / AC-068-03, TP-IMP-0079): when the
+	// request bound a base_etag at initiation, approval requires the
+	// approver-observed current target ETag to match exactly. Drift
+	// (or omission, fail-closed) expires the request as
+	// EXPIRED_STALE_DIFF instead of executing against a moved target.
+	// REJECT carries no execution risk and is not fenced here.
+	if cur.BaseETag != nil {
+		current := ""
+		if params.CurrentBaseETag != nil {
+			current = strings.TrimSpace(*params.CurrentBaseETag)
+		}
+		if current != strings.TrimSpace(*cur.BaseETag) {
+			res, uerr := tx.ExecContext(ctx, port.Rebind(s.dialect, `
+				UPDATE admin_change_requests
+				SET state = ?, decided_at_ms = ?, version = version + 1
+				WHERE id = ? AND version = ? AND state = ?`),
+				StateExpiredStaleDiff, now, cur.ID, cur.Version, StatePendingSecondApprover,
+			)
+			if uerr != nil {
+				return nil, mapSQLiteOrPGError(uerr)
+			}
+			if aff, _ := res.RowsAffected(); aff == 0 {
+				return nil, port.ErrVersionConflict
+			}
+			if aerr := s.appendAuditTx(ctx, tx, cur.OrgID, approver, "change_request.expired_stale_diff", cur.ID, map[string]any{
+				"action_type":    cur.ActionType,
+				"target_id":      cur.TargetID,
+				"bound_etag":     *cur.BaseETag,
+				"current_etag":   current,
+				"payload_sha256": cur.PayloadSHA256,
+			}, params.CorrelationID, now); aerr != nil {
+				return nil, aerr
+			}
+			if cerr := tx.Commit(); cerr != nil {
+				return nil, cerr
+			}
+			committed = true
+			return nil, ErrTargetETagConflict
+		}
 	}
 
 	// Atomically claim the pending request (setting approver_principal_id and advancing version)
@@ -713,6 +798,21 @@ func (s *Service) Cancel(ctx context.Context, params CancelParams) (*ChangeReque
 	if cur.Version != params.ExpectedVersion {
 		return nil, port.ErrVersionConflict
 	}
+	if actor != cur.InitiatorPrincipalID && !params.ActorMayCancel {
+		// Audit the blocked attempt in this transaction before refusing
+		// (consistent with self-approval blocking in Decide).
+		if aerr := s.appendAuditTx(ctx, tx, cur.OrgID, actor, "change_request.cancel_blocked", cur.ID, map[string]any{
+			"action_type":            cur.ActionType,
+			"initiator_principal_id": cur.InitiatorPrincipalID,
+		}, params.CorrelationID, now); aerr != nil {
+			return nil, aerr
+		}
+		if cerr := tx.Commit(); cerr != nil {
+			return nil, cerr
+		}
+		committed = true
+		return nil, ErrCancelForbidden
+	}
 
 	var reasonArg any
 	var reasonPtr *string
@@ -754,6 +854,45 @@ func (s *Service) Cancel(ctx context.Context, params CancelParams) (*ChangeReque
 	return &out, nil
 }
 
+// CountPending returns the exact number of PENDING_SECOND_APPROVER
+// requests in scope (TP-IMP-0079 governance status; no list saturation).
+// Mirrors List: a read-only transaction with the FORCE RLS org/operator
+// scope GUCs set, without which PostgreSQL would count 0 rows.
+func (s *Service) CountPending(ctx context.Context, orgID *string) (int, error) {
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return 0, fmt.Errorf("foureyes: begin CountPending tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var row *sql.Row
+	if orgID != nil && strings.TrimSpace(*orgID) != "" {
+		oid := strings.TrimSpace(*orgID)
+		if err := port.SetOrgRLSTx(ctx, tx, s.dialect, oid); err != nil {
+			return 0, err
+		}
+		row = tx.QueryRowContext(ctx, port.Rebind(s.dialect, `
+			SELECT COUNT(*) FROM admin_change_requests
+			WHERE state = ? AND org_id = ?`),
+			StatePendingSecondApprover, oid,
+		)
+	} else {
+		if err := port.SetOperatorRLSTx(ctx, tx, s.dialect); err != nil {
+			return 0, err
+		}
+		row = tx.QueryRowContext(ctx, port.Rebind(s.dialect, `
+			SELECT COUNT(*) FROM admin_change_requests
+			WHERE state = ? AND org_id IS NULL`),
+			StatePendingSecondApprover,
+		)
+	}
+	var n int
+	if err := row.Scan(&n); err != nil {
+		return 0, err
+	}
+	return n, nil
+}
+
 func (s *Service) appendAuditTx(ctx context.Context, tx *sql.Tx, orgID *string, actorID, eventType, targetID string, meta map[string]any, reqID *string, nowMs int64) error {
 	if s.txAudit == nil {
 		return nil
@@ -788,7 +927,7 @@ func loadChangeRequestTx(ctx context.Context, tx *sql.Tx, dialect port.Dialect, 
 	if orgID != nil && strings.TrimSpace(*orgID) != "" {
 		q = port.Rebind(dialect, `
 			SELECT id, org_id, action_type, target_type, target_id,
-			       payload_jcs_json, payload_sha256, initiator_principal_id, approver_principal_id,
+			       payload_jcs_json, payload_sha256, base_etag, initiator_principal_id, approver_principal_id,
 			       state, decision_reason, version, expires_at_ms, created_at_ms, decided_at_ms
 			FROM admin_change_requests
 			WHERE id = ? AND org_id = ?`)
@@ -796,7 +935,7 @@ func loadChangeRequestTx(ctx context.Context, tx *sql.Tx, dialect port.Dialect, 
 	} else {
 		q = port.Rebind(dialect, `
 			SELECT id, org_id, action_type, target_type, target_id,
-			       payload_jcs_json, payload_sha256, initiator_principal_id, approver_principal_id,
+			       payload_jcs_json, payload_sha256, base_etag, initiator_principal_id, approver_principal_id,
 			       state, decision_reason, version, expires_at_ms, created_at_ms, decided_at_ms
 			FROM admin_change_requests
 			WHERE id = ?`)
@@ -817,6 +956,7 @@ func scanChangeRequest(sc sqlScanner) (ChangeRequest, error) {
 	var (
 		out      ChangeRequest
 		orgNS    sql.NullString
+		baseNS   sql.NullString
 		approvNS sql.NullString
 		reasonNS sql.NullString
 		decided  sql.NullInt64
@@ -829,6 +969,7 @@ func scanChangeRequest(sc sqlScanner) (ChangeRequest, error) {
 		&out.TargetID,
 		&out.PayloadJCSJSON,
 		&out.PayloadSHA256,
+		&baseNS,
 		&out.InitiatorPrincipalID,
 		&approvNS,
 		&out.State,
@@ -843,6 +984,10 @@ func scanChangeRequest(sc sqlScanner) (ChangeRequest, error) {
 	if orgNS.Valid {
 		v := orgNS.String
 		out.OrgID = &v
+	}
+	if baseNS.Valid {
+		v := baseNS.String
+		out.BaseETag = &v
 	}
 	if approvNS.Valid {
 		v := approvNS.String
@@ -881,4 +1026,3 @@ func mapSQLiteOrPGError(err error) error {
 	}
 	return err
 }
-

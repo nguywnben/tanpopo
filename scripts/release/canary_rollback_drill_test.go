@@ -398,6 +398,7 @@ func TestGATEREL02AndDR04_LiveCanaryRolloutAndSub60sRollback(t *testing.T) {
 		"project_id":             projID,
 		"env_id":                 envID,
 		"name":                   "canary-drill-vk",
+		"allowed_planes":         []string{"PROVIDER"},
 		"allowed_models":         []string{"*"},
 		"max_concurrent_streams": 32,
 	})

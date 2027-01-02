@@ -112,7 +112,7 @@ func TestVirtualKeyCreationStorageFormatAndEnvironmentScope(t *testing.T) {
 	ctx := context.Background()
 
 	created, err := h.svc.Create(ctx, CreateParams{
-		OrgID:     h.orgAID,
+		AllowedPlanes: "PROVIDER", OrgID: h.orgAID,
 		ProjectID: h.projAID,
 		EnvID:     h.envStg,
 		Name:      "staging-app",
@@ -170,7 +170,7 @@ func TestVirtualKeyGraceRotationAndExpiry(t *testing.T) {
 	ctx := context.Background()
 
 	k1, err := h.svc.Create(ctx, CreateParams{
-		OrgID:     h.orgAID,
+		AllowedPlanes: "PROVIDER", OrgID: h.orgAID,
 		ProjectID: h.projAID,
 		EnvID:     h.envProd,
 		Name:      "prod-key",
@@ -259,7 +259,7 @@ func TestQuotaPausedEmergencyRevokeAndNonRevival(t *testing.T) {
 	}()
 
 	created, err := h.svc.Create(ctx, CreateParams{
-		OrgID:     h.orgAID,
+		AllowedPlanes: "PROVIDER", OrgID: h.orgAID,
 		ProjectID: h.projAID,
 		EnvID:     h.envProd,
 		Name:      "stream-key",
@@ -330,7 +330,7 @@ func TestVirtualKeySuspendReactivateTTLExpiryAndCanaryHygiene(t *testing.T) {
 
 	ttlMs := h.fk.Now().UTC().Add(1 * time.Hour).UnixMilli()
 	k, err := h.svc.Create(ctx, CreateParams{
-		OrgID:       h.orgAID,
+		AllowedPlanes: "PROVIDER", OrgID: h.orgAID,
 		ProjectID:   h.projAID,
 		EnvID:       h.envStg,
 		Name:        "ttl-key",
@@ -392,7 +392,7 @@ func TestVirtualKeySuspendReactivateTTLExpiryAndCanaryHygiene(t *testing.T) {
 
 	// Standard revoke on an active key succeeds once and returns ErrAlreadyRevoked on repeat.
 	k2, err := h.svc.Create(ctx, CreateParams{
-		OrgID: h.orgAID, ProjectID: h.projAID, EnvID: h.envProd, Name: "std-revoke",
+		AllowedPlanes: "PROVIDER", OrgID: h.orgAID, ProjectID: h.projAID, EnvID: h.envProd, Name: "std-revoke",
 	})
 	if err != nil {
 		t.Fatalf("Create k2: %v", err)
@@ -426,7 +426,7 @@ func TestVirtualKeySuspendReactivateTTLExpiryAndCanaryHygiene(t *testing.T) {
 	}
 	badLimit := int64(0)
 	if _, err := auditedSvc.Create(ctx, CreateParams{
-		OrgID: h.orgAID, ProjectID: h.projAID, EnvID: h.envProd, Name: "bad-rpm", RPMLimit: &badLimit,
+		AllowedPlanes: "PROVIDER", OrgID: h.orgAID, ProjectID: h.projAID, EnvID: h.envProd, Name: "bad-rpm", RPMLimit: &badLimit,
 	}); !errors.Is(err, port.ErrInvalidInput) {
 		t.Fatalf("zero RPMLimit expected ErrInvalidInput, got %v", err)
 	}
@@ -442,7 +442,7 @@ func TestVirtualKeySuspendReactivateTTLExpiryAndCanaryHygiene(t *testing.T) {
 	rpm := int64(120)
 	tpm := int64(50000)
 	k3, err := auditedSvc.Create(ctx, CreateParams{
-		OrgID: h.orgAID, ProjectID: h.projAID, EnvID: h.envProd, Name: "audited-key",
+		AllowedPlanes: "PROVIDER", OrgID: h.orgAID, ProjectID: h.projAID, EnvID: h.envProd, Name: "audited-key",
 		RPMLimit: &rpm, TPMLimit: &tpm, AllowedModels: []string{"gpt-4o"}, AllowedRoutes: []string{"default"},
 	})
 	if err != nil {
@@ -471,14 +471,14 @@ func TestVirtualKeySuspendReactivateTTLExpiryAndCanaryHygiene(t *testing.T) {
 	unknownPrincipal := "prc_01unknownprincipal000000001"
 	for _, probeOwner := range []*string{&orgBPrincipal, &unknownPrincipal} {
 		if _, err := h.svc.Create(ctx, CreateParams{
-			OrgID: h.orgAID, ProjectID: h.projAID, EnvID: h.envProd, Name: "probe", OwnerPrincipalID: probeOwner,
+			AllowedPlanes: "PROVIDER", OrgID: h.orgAID, ProjectID: h.projAID, EnvID: h.envProd, Name: "probe", OwnerPrincipalID: probeOwner,
 		}); !errors.Is(err, port.ErrNotFound) {
 			t.Fatalf("owner_principal_id probe %s expected port.ErrNotFound, got %v", *probeOwner, err)
 		}
 	}
 
 	// Pausing during ROTATING_DUAL_VALID and then resuming cleanly clears stale previous_key_hash/grace_expires_at_ms.
-	kRot, err := h.svc.Create(ctx, CreateParams{OrgID: h.orgAID, ProjectID: h.projAID, EnvID: h.envStg, Name: "rot-pause"})
+	kRot, err := h.svc.Create(ctx, CreateParams{AllowedPlanes: "PROVIDER", OrgID: h.orgAID, ProjectID: h.projAID, EnvID: h.envStg, Name: "rot-pause"})
 	if err != nil {
 		t.Fatalf("Create rot-pause: %v", err)
 	}
@@ -500,7 +500,7 @@ func TestVirtualKeySuspendReactivateTTLExpiryAndCanaryHygiene(t *testing.T) {
 
 	// TTL-expired QUOTA_PAUSED key cannot be revived via ResumeFromQuotaPaused (AUTH-05).
 	expTTL := h.fk.Now().UTC().Add(5 * time.Minute).UnixMilli()
-	kExp, err := h.svc.Create(ctx, CreateParams{OrgID: h.orgAID, ProjectID: h.projAID, EnvID: h.envStg, Name: "exp-pause", ExpiresAtMs: &expTTL})
+	kExp, err := h.svc.Create(ctx, CreateParams{AllowedPlanes: "PROVIDER", OrgID: h.orgAID, ProjectID: h.projAID, EnvID: h.envStg, Name: "exp-pause", ExpiresAtMs: &expTTL})
 	if err != nil {
 		t.Fatalf("Create exp-pause: %v", err)
 	}
@@ -634,15 +634,15 @@ func TestRevokeAndTransitionsRefreshFailureFailClosedWithoutRollbackOrLostAudit(
 		t.Fatalf("NewService: %v", err)
 	}
 
-	kRev, err := svc.Create(ctx, CreateParams{OrgID: org.ID, ProjectID: proj.ID, EnvID: envProd.ID, Name: "revoke-fail-sync"})
+	kRev, err := svc.Create(ctx, CreateParams{AllowedPlanes: "PROVIDER", OrgID: org.ID, ProjectID: proj.ID, EnvID: envProd.ID, Name: "revoke-fail-sync"})
 	if err != nil {
 		t.Fatalf("Create kRev: %v", err)
 	}
-	kSusp, err := svc.Create(ctx, CreateParams{OrgID: org.ID, ProjectID: proj.ID, EnvID: envProd.ID, Name: "suspend-fail-sync"})
+	kSusp, err := svc.Create(ctx, CreateParams{AllowedPlanes: "PROVIDER", OrgID: org.ID, ProjectID: proj.ID, EnvID: envProd.ID, Name: "suspend-fail-sync"})
 	if err != nil {
 		t.Fatalf("Create kSusp: %v", err)
 	}
-	kZeroRot, err := svc.Create(ctx, CreateParams{OrgID: org.ID, ProjectID: proj.ID, EnvID: envProd.ID, Name: "zerorot-fail-sync"})
+	kZeroRot, err := svc.Create(ctx, CreateParams{AllowedPlanes: "PROVIDER", OrgID: org.ID, ProjectID: proj.ID, EnvID: envProd.ID, Name: "zerorot-fail-sync"})
 	if err != nil {
 		t.Fatalf("Create kZeroRot: %v", err)
 	}
@@ -772,7 +772,7 @@ func TestRevokeAndTransitionsRefreshFailureFailClosedWithoutRollbackOrLostAudit(
 	if err != nil {
 		t.Fatalf("NewService fin: %v", err)
 	}
-	kFin, err := svcFin.Create(ctx, CreateParams{OrgID: org2.ID, ProjectID: proj2.ID, EnvID: env2.ID, Name: "fin-key"})
+	kFin, err := svcFin.Create(ctx, CreateParams{AllowedPlanes: "PROVIDER", OrgID: org2.ID, ProjectID: proj2.ID, EnvID: env2.ID, Name: "fin-key"})
 	if err != nil {
 		t.Fatalf("Create kFin: %v", err)
 	}
@@ -789,7 +789,7 @@ func TestRevokeAndTransitionsRefreshFailureFailClosedWithoutRollbackOrLostAudit(
 	}
 
 	// 5. Consecutive Rotate(GraceSeconds > 0) from ROTATING_DUAL_VALID on Refresh failure immediately evicts oldest K1 digest.
-	kSeq, err := svcFin.Create(ctx, CreateParams{OrgID: org2.ID, ProjectID: proj2.ID, EnvID: env2.ID, Name: "seq-rot-key"})
+	kSeq, err := svcFin.Create(ctx, CreateParams{AllowedPlanes: "PROVIDER", OrgID: org2.ID, ProjectID: proj2.ID, EnvID: env2.ID, Name: "seq-rot-key"})
 	if !errors.Is(err, ErrSnapshotSyncFailed) || kSeq == nil {
 		t.Fatalf("Create under closed reader expected secret + ErrSnapshotSyncFailed, got %v", err)
 	}
@@ -810,7 +810,7 @@ func TestRevokeAndTransitionsRefreshFailureFailClosedWithoutRollbackOrLostAudit(
 	env3, _ := dbW3.Tenancy().CreateEnvironment(ctx, org3.ID, proj3.ID, port.CreateEnvironmentParams{Slug: "prod"})
 	mgrSeq, _ := snapshot.NewManager(ctx, snapshot.ManagerConfig{DB: dbR3.RawDB(), NowMs: func() int64 { return fk.Now().UTC().UnixMilli() }})
 	svcSeq, _ := NewService(ServiceConfig{DB: dbW3.RawDB(), NowMs: func() int64 { return fk.Now().UTC().UnixMilli() }, Snapshots: mgrSeq, AuditSink: &syncedAuditRecorder{}})
-	kSeq1, err := svcSeq.Create(ctx, CreateParams{OrgID: org3.ID, ProjectID: proj3.ID, EnvID: env3.ID, Name: "k-seq"})
+	kSeq1, err := svcSeq.Create(ctx, CreateParams{AllowedPlanes: "PROVIDER", OrgID: org3.ID, ProjectID: proj3.ID, EnvID: env3.ID, Name: "k-seq"})
 	if err != nil {
 		t.Fatalf("Create kSeq1: %v", err)
 	}
@@ -888,7 +888,7 @@ func TestNEG2TransactionalAuditRollback(t *testing.T) {
 	// 1. Failing AppendTx on Create rolls back virtual_keys + config_changelog atomically.
 	sink.fail.Set(true)
 	if _, err := svc.Create(ctx, CreateParams{
-		OrgID:     h.orgAID,
+		AllowedPlanes: "PROVIDER", OrgID: h.orgAID,
 		ProjectID: h.projAID,
 		EnvID:     h.envProd,
 		Name:      "rollback-create",
@@ -909,7 +909,7 @@ func TestNEG2TransactionalAuditRollback(t *testing.T) {
 	// 2. Create succeeds when audit succeeds, then failing AppendTx on Revoke rolls back Revoke completely.
 	sink.fail.Set(false)
 	created, err := svc.Create(ctx, CreateParams{
-		OrgID:     h.orgAID,
+		AllowedPlanes: "PROVIDER", OrgID: h.orgAID,
 		ProjectID: h.projAID,
 		EnvID:     h.envProd,
 		Name:      "rollback-revoke",
@@ -959,7 +959,7 @@ func TestActorAttributionAndFinalizeExpiredRotationsAudit(t *testing.T) {
 	}
 
 	created, err := svc.Create(ctx, CreateParams{
-		OrgID: h.orgAID, ProjectID: h.projAID, EnvID: h.envProd, Name: "actor-key", ActorID: "prc_creator_1",
+		AllowedPlanes: "PROVIDER", OrgID: h.orgAID, ProjectID: h.projAID, EnvID: h.envProd, Name: "actor-key", ActorID: "prc_creator_1",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -1040,7 +1040,7 @@ func TestVKeyUpdateAndRevokeWithReceipt(t *testing.T) {
 	rpm := int64(60)
 	tpm := int64(5000)
 	created, err := h.svc.Create(ctx, CreateParams{
-		OrgID:                h.orgAID,
+		AllowedPlanes: "PROVIDER", OrgID: h.orgAID,
 		ProjectID:            h.projAID,
 		EnvID:                h.envProd,
 		Name:                 "initial-key",

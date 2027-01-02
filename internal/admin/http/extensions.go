@@ -19,6 +19,8 @@ import (
 	"github.com/nguywnben/tanpopo/internal/config/snapshot"
 	"github.com/nguywnben/tanpopo/internal/extension/installer"
 	"github.com/nguywnben/tanpopo/internal/extension/lockfile"
+	"github.com/nguywnben/tanpopo/internal/extension/registry"
+	"github.com/nguywnben/tanpopo/internal/extension/tpkg"
 	"github.com/nguywnben/tanpopo/internal/iam/rbac"
 	"github.com/nguywnben/tanpopo/internal/pkg/idgen"
 	"github.com/nguywnben/tanpopo/internal/security/killswitch"
@@ -70,7 +72,9 @@ type extensionPermissionDiffDTO struct {
 	ActivePermissions     *installer.PermissionSet  `json:"active_permissions"`
 	CandidatePermissions  installer.PermissionSet   `json:"candidate_permissions"`
 	PermissionDelta       installer.PermissionDelta `json:"permission_delta"`
-	HasEscalation         bool                      `json:"has_escalation"`
+	// DeltaP is the full LC-18 diff incl. categories/UI (TP-IMP-0088).
+	DeltaP        installer.DeltaP `json:"delta_p"`
+	HasEscalation bool             `json:"has_escalation"`
 }
 
 type extensionInstallationDTO struct {
@@ -87,12 +91,17 @@ type extensionInstallationDTO struct {
 	EnterpriseSigned        bool    `json:"enterprise_signed"`
 	SigningKeyFingerprint   string  `json:"signing_key_fingerprint,omitempty"`
 	ExecutionTier           string  `json:"execution_tier"`
-	Version                 int64   `json:"version"`
+	// TP-IMP-0088/FEAT-107 canary + Delta-P consent stamp visibility.
+	CanaryWeightBps           int    `json:"canary_weight_bps"`
+	ApprovedPermissionsSHA256 string `json:"approved_permissions_sha256,omitempty"`
+	Version                   int64  `json:"version"`
 }
 
 type approvePermissionsRequest struct {
 	EnableImmediately             bool `json:"enable_immediately"`
 	AcknowledgeUnverifiedExternal bool `json:"acknowledge_unverified_external"`
+	// CanaryWeightBps (TP-IMP-0088): 1..9999 lands CANARY_ACTIVE.
+	CanaryWeightBps int `json:"canary_weight_bps,omitempty"`
 }
 
 type rollbackExtensionRequest struct {
@@ -121,16 +130,54 @@ func (s *Server) handleListMarketplaceCatalog(w http.ResponseWriter, r *http.Req
 		return
 	}
 
+	// TP-IMP-0088/FEAT-105 catalog filters (kind preserved; q/trust/ABI
+	// enrichment bound into the cursor filterHash).
 	kindFilter := strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("kind")))
-	filterHash := sha256HexString("marketplace|" + kindFilter)
+	qFilter := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))
+	trustFilter := strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("trust_tier")))
+	abiFilter := strings.TrimSpace(r.URL.Query().Get("abi"))
+	filterHash := sha256HexString("marketplace|" + kindFilter + "|" + qFilter + "|" + trustFilter + "|" + abiFilter)
 	limit, cur, ok := parsePageParams(w, r, s.cursorSecret, "marketplace", orgID, filterHash)
 	if !ok {
 		return
 	}
 
+	marketplaceCatalogMu.RLock()
+	catalogSnapshot := append([]MarketplaceCatalogEntry(nil), s.marketplace...)
+	marketplaceCatalogMu.RUnlock()
+	// DB yank overlay (TP-IMP-0088): durable yanked rows mark seeded
+	// entries across restarts. Best-effort: the yank endpoint also flips
+	// the in-memory entry, so an overlay read failure never hides rows
+	// already yanked this process lifetime.
+	if s.db != nil {
+		if rows, qerr := s.db.QueryContext(r.Context(), `SELECT package_slug, version FROM marketplace_index_entries WHERE yanked = `+port.BoolExpr(s.dialect, true)); qerr == nil {
+			yanked := make(map[string]bool)
+			for rows.Next() {
+				var slug, ver string
+				if serr := rows.Scan(&slug, &ver); serr == nil {
+					yanked[slug+"\x00"+ver] = true
+				}
+			}
+			_ = rows.Close()
+			for i := range catalogSnapshot {
+				if yanked[catalogSnapshot[i].CanonicalName+"\x00"+catalogSnapshot[i].Version] {
+					catalogSnapshot[i].Yanked = true
+				}
+			}
+		}
+	}
 	var filtered []MarketplaceCatalogEntry
-	for _, entry := range s.marketplace {
+	for _, entry := range catalogSnapshot {
 		if kindFilter != "" && !strings.Contains(strings.ToUpper(entry.CanonicalName+" "+strings.Join(entry.Capabilities, " ")), kindFilter) {
+			continue
+		}
+		if qFilter != "" && !strings.Contains(strings.ToLower(entry.CanonicalName+" "+entry.PackageID+" "+entry.Summary+" "+strings.Join(entry.Capabilities, " ")), qFilter) {
+			continue
+		}
+		if trustFilter != "" && !strings.EqualFold(entry.OriginTrustTier, trustFilter) {
+			continue
+		}
+		if abiFilter != "" && entry.ContractVersion != abiFilter {
 			continue
 		}
 		filtered = append(filtered, entry)
@@ -226,6 +273,7 @@ func (s *Server) handleStageExtensionInstall(w http.ResponseWriter, r *http.Requ
 	}
 	stageReq.Source.URI = sourceURI
 	stageReq.Source.ExpectedSHA256 = expectedSHA
+	stageReq.ExpectedNutritionLabel = s.catalogNutritionLabelBySHA(expectedSHA)
 	stageReq.ActorID = sc.Actor.PrincipalID
 	stageReq.RequestID = requestIDFromContext(r.Context())
 	if stageReq.TargetOrgID == "" {
@@ -270,6 +318,7 @@ func (s *Server) handleListExtensionInstallations(w http.ResponseWriter, r *http
 	var args []any
 	q.WriteString(`
 		SELECT ei.id, ei.package_id, ep.canonical_name, ep.origin_trust_tier, ei.state, ei.version, ei.created_at_ms,
+		       ei.canary_weight_bps, ei.approved_permissions_sha256,
 		       va.semver, vc.semver, vp.semver,
 		       COALESCE(va.contract_version, vc.contract_version, '1.0'),
 		       COALESCE(va.execution_tier, vc.execution_tier, 'DECLARATIVE_T1'),
@@ -305,11 +354,11 @@ func (s *Server) handleListExtensionInstallations(w http.ResponseWriter, r *http
 	for rows.Next() {
 		var (
 			id, pkgID, canonicalName, trust, state, contractVer, execTier, sigFP, entFP string
-			ver, createdMs                                                              int64
-			actVer, candVer, prevVer                                                    sql.NullString
+			ver, createdMs, canaryBps                                                   int64
+			actVer, candVer, prevVer, approvedSHA                                       sql.NullString
 			entBool, sigBool                                                            port.FlexBool
 		)
-		if scanErr := rows.Scan(&id, &pkgID, &canonicalName, &trust, &state, &ver, &createdMs, &actVer, &candVer, &prevVer, &contractVer, &execTier, &entBool, &sigBool, &sigFP, &entFP); scanErr != nil {
+		if scanErr := rows.Scan(&id, &pkgID, &canonicalName, &trust, &state, &ver, &createdMs, &canaryBps, &approvedSHA, &actVer, &candVer, &prevVer, &contractVer, &execTier, &entBool, &sigBool, &sigFP, &entFP); scanErr != nil {
 			writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed scanning installation", true, nil)
 			return
 		}
@@ -325,20 +374,22 @@ func (s *Server) handleListExtensionInstallations(w http.ResponseWriter, r *http
 		}
 		items = append(items, insRow{
 			dto: extensionInstallationDTO{
-				ID:                      id,
-				PackageID:               pkgID,
-				CanonicalName:           canonicalName,
-				ActiveVersion:           sqlNullStrPtr(actVer),
-				CandidateVersion:        sqlNullStrPtr(candVer),
-				PreviousRollbackVersion: sqlNullStrPtr(prevVer),
-				ContractVersion:         contractVer,
-				State:                   mapExtensionStateOpenAPI(state),
-				OriginTrustTier:         liveTrust,
-				SignatureVerified:       liveSig,
-				EnterpriseSigned:        liveEnt,
-				SigningKeyFingerprint:   liveFP,
-				ExecutionTier:           mapExecutionTierOpenAPI(execTier),
-				Version:                 ver,
+				ID:                        id,
+				PackageID:                 pkgID,
+				CanonicalName:             canonicalName,
+				ActiveVersion:             sqlNullStrPtr(actVer),
+				CandidateVersion:          sqlNullStrPtr(candVer),
+				PreviousRollbackVersion:   sqlNullStrPtr(prevVer),
+				ContractVersion:           contractVer,
+				State:                     mapExtensionStateOpenAPI(state),
+				OriginTrustTier:           liveTrust,
+				SignatureVerified:         liveSig,
+				EnterpriseSigned:          liveEnt,
+				SigningKeyFingerprint:     liveFP,
+				ExecutionTier:             mapExecutionTierOpenAPI(execTier),
+				CanaryWeightBps:           int(canaryBps),
+				ApprovedPermissionsSHA256: approvedSHA.String,
+				Version:                   ver,
 			},
 			createdMs: createdMs,
 		})
@@ -496,11 +547,19 @@ func (s *Server) handleApproveExtensionPermissions(w http.ResponseWriter, r *htt
 			ExpectedVersion:     expectedVer,
 			ApproverPrincipalID: sc.Actor.PrincipalID,
 			ActivateImmediately: req.EnableImmediately,
+			CanaryWeightBps:     req.CanaryWeightBps,
 			OrgID:               approverOrg,
 			RequestID:           reqID,
 		})
 	case installer.StateUpdatingPendingReconsent:
-		rec, err = s.installer.ApproveEscalatedUpgrade(r.Context(), insID, expectedVer, sc.Actor.PrincipalID, approverOrg, reqID)
+		// SA Low: any non-zero weight routes through the validating
+		// entry point (10000/negative fail closed instead of silently
+		// full-promoting).
+		if req.CanaryWeightBps != 0 {
+			rec, err = s.installer.ApproveEscalatedUpgradeCanary(r.Context(), insID, expectedVer, sc.Actor.PrincipalID, approverOrg, reqID, req.CanaryWeightBps)
+		} else {
+			rec, err = s.installer.ApproveEscalatedUpgrade(r.Context(), insID, expectedVer, sc.Actor.PrincipalID, approverOrg, reqID)
+		}
 	case installer.StateInstalledDisabled:
 		if !req.EnableImmediately {
 			writeErrorEnvelope(w, r, http.StatusConflict, "invalid_state_transition", "conflict_error", "disabled installation requires enable_immediately=true to reactivate", false, curDTO)
@@ -609,17 +668,19 @@ func (s *Server) handleUpgradeExtension(w http.ResponseWriter, r *http.Request) 
 		approverOrg = ""
 	}
 	upRes, err := s.installer.StageUpgrade(r.Context(), installer.StageUpgradeRequest{
-		InstallationID:        insID,
-		ExpectedVersion:       expectedVer,
-		ArchiveReader:         stageReq.ArchiveReader,
-		ArchivePath:           stageReq.ArchivePath,
-		Source:                stageReq.Source,
-		Signature:             stageReq.Signature,
-		SBOMDigest:            stageReq.SBOMDigest,
-		ActorID:               sc.Actor.PrincipalID,
-		OrgID:                 approverOrg,
-		RequestID:             requestIDFromContext(r.Context()),
-		TrustedBuiltinArchive: stageReq.TrustedBuiltinArchive,
+		InstallationID:           insID,
+		ExpectedVersion:          expectedVer,
+		ArchiveReader:            stageReq.ArchiveReader,
+		ArchivePath:              stageReq.ArchivePath,
+		Source:                   stageReq.Source,
+		Signature:                stageReq.Signature,
+		SBOMDigest:               stageReq.SBOMDigest,
+		ActorID:                  sc.Actor.PrincipalID,
+		OrgID:                    approverOrg,
+		RequestID:                requestIDFromContext(r.Context()),
+		TrustedBuiltinArchive:    stageReq.TrustedBuiltinArchive,
+		ExpectedTreeMerkleSHA256: stageReq.ExpectedTreeMerkleSHA256,
+		ExpectedNutritionLabel:   s.catalogNutritionLabelBySHA(expectedSHA),
 	})
 	if err != nil {
 		latest, _, _ := s.loadExtensionInstallationDTO(r.Context(), insID)
@@ -749,118 +810,6 @@ func (s *Server) handleRollbackExtension(w http.ResponseWriter, r *http.Request)
 	}
 	w.Header().Set("ETag", FormatETag(out.Version))
 	writeJSON(w, http.StatusOK, out)
-}
-
-func (s *Server) handleQuarantineExtension(w http.ResponseWriter, r *http.Request) {
-	sc, ok := s.authenticate(w, r)
-	if !ok {
-		return
-	}
-	insID := strings.TrimSpace(r.PathValue("installationId"))
-	if insID == "" {
-		writeErrorEnvelope(w, r, http.StatusNotFound, "resource_not_found", "not_found_error", "extension installation not found", false, nil)
-		return
-	}
-	var req rollbackExtensionRequest
-	if !s.decodeJSONAndCheckOrgSpoofing(w, r, sc, &req) {
-		return
-	}
-	orgID, ok := s.resolveTargetOrgID(w, r, sc)
-	if !ok {
-		return
-	}
-	if !s.authorize(w, r, sc, rbac.ActionExtensionQuarantine, rbac.TargetScope{OrgID: orgID}) {
-		return
-	}
-	if !sc.IsOperator {
-		writeErrorEnvelope(w, r, http.StatusForbidden, "insufficient_role_permission", "permission_error", "global extension quarantine requires an instance OPERATOR", false, nil)
-		return
-	}
-	if !s.ensureGlobalExtensionOperatorIfMultiTenant(w, r, sc) {
-		return
-	}
-	// Serialize authorized quarantine requests so a request-created barrier
-	// cannot be mistaken for a concurrent quarantine request's barrier.
-	s.quarantineMu.Lock()
-	defer s.quarantineMu.Unlock()
-	expectedVer, ok := requireIfMatch(w, r)
-	if !ok {
-		return
-	}
-	reason := strings.TrimSpace(req.Reason)
-	if len([]rune(reason)) < 5 {
-		writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "reason must be at least 5 characters", false, nil)
-		return
-	}
-	if s.installer == nil {
-		writeErrorEnvelope(w, r, http.StatusServiceUnavailable, "extension_installer_unavailable", "extension_error", "extension installer is not configured", true, nil)
-		return
-	}
-	cur, _, err := s.loadExtensionInstallationDTO(r.Context(), insID)
-	if errors.Is(err, port.ErrNotFound) {
-		writeErrorEnvelope(w, r, http.StatusNotFound, "resource_not_found", "not_found_error", "extension installation not found", false, nil)
-		return
-	}
-	if err != nil {
-		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed loading extension installation", true, nil)
-		return
-	}
-	if cur.Version != expectedVer {
-		writeOptimisticConflict(w, r, cur.Version, cur)
-		return
-	}
-	if s.killSwitch == nil {
-		writeErrorEnvelope(w, r, http.StatusServiceUnavailable, "kill_switch_unavailable", "upstream_error", "extension quarantine requires the emergency kill-switch registry", true, nil)
-		return
-	}
-	abortStreams := true
-	requestSwitch, _, killErr := s.killSwitch.TriggerWithSeveredCount(r.Context(), killswitch.TriggerParams{
-		Level: killswitch.LevelExtensionInstallation, TargetID: insID, Reason: reason,
-		TriggeredByPrincipalID: sc.Actor.PrincipalID, EntryPoint: port.AuditEntryPointAdminAPI,
-		RequestID: ptrOrNil(requestIDFromContext(r.Context())), AbortActiveStreams: &abortStreams,
-	})
-	alreadyActive := errors.Is(killErr, killswitch.ErrAlreadyActive)
-	if alreadyActive {
-		_, killErr = s.killSwitch.EnsureActiveAbortBarrier(r.Context(), killswitch.LevelExtensionInstallation, insID, nil)
-	}
-	if killErr != nil {
-		writeErrorEnvelope(w, r, http.StatusServiceUnavailable, "quarantine_kill_switch_failed", "upstream_error", "extension quarantine could not establish its emergency stream barrier", true, nil)
-		return
-	}
-	if err := s.installer.QuarantineInstallationIfVersion(r.Context(), insID, expectedVer, reason, sc.Actor.PrincipalID); err != nil {
-		latest, _, latestErr := s.loadExtensionInstallationDTO(r.Context(), insID)
-		if errors.Is(err, port.ErrVersionConflict) && requestSwitch != nil && latestErr != nil {
-			writeErrorEnvelope(w, r, http.StatusServiceUnavailable, "quarantine_state_reload_failed", "upstream_error", "quarantine outcome could not be confirmed; emergency barrier remains active", true, nil)
-			return
-		}
-		if errors.Is(err, port.ErrVersionConflict) && requestSwitch != nil && latest.State != installer.StateQuarantined {
-			_, clearErr := s.killSwitch.Clear(r.Context(), killswitch.ClearParams{
-				KillSwitchID: requestSwitch.ID, ExpectedVersion: requestSwitch.Version,
-				ClearedByPrincipalID: sc.Actor.PrincipalID,
-				ClearReason:          "quarantine lost installation version race; remove request-created barrier",
-				EntryPoint:           port.AuditEntryPointAdminAPI, RequestID: ptrOrNil(requestIDFromContext(r.Context())),
-			})
-			if clearErr != nil {
-				writeErrorEnvelope(w, r, http.StatusServiceUnavailable, "quarantine_barrier_cleanup_failed", "upstream_error", "stale quarantine was rejected but its request-created emergency barrier could not be cleared", true, nil)
-				return
-			}
-		}
-		s.writeInstallerError(w, r, err, latest)
-		return
-	}
-	if s.snapshots != nil {
-		if err := s.snapshots.Refresh(r.Context()); err != nil {
-			writeErrorEnvelope(w, r, http.StatusServiceUnavailable, "quarantine_snapshot_refresh_failed", "upstream_error", "extension quarantine committed but its serving snapshot could not be refreshed; emergency barrier remains active", true, nil)
-			return
-		}
-	}
-	quarantined, _, err := s.loadExtensionInstallationDTO(r.Context(), insID)
-	if err != nil {
-		writeErrorEnvelope(w, r, http.StatusInternalServerError, "internal_error", "upstream_error", "failed reloading quarantined extension", true, nil)
-		return
-	}
-	w.Header().Set("ETag", FormatETag(quarantined.Version))
-	writeJSON(w, http.StatusOK, quarantined)
 }
 
 func (s *Server) handleUnquarantineExtension(w http.ResponseWriter, r *http.Request) {
@@ -1112,11 +1061,10 @@ func (s *Server) handlePutOrgExtensionPolicies(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	minTrust := strings.ToUpper(strings.TrimSpace(req.MinPluginTrust))
-	switch minTrust {
-	case "OFFICIAL_ONLY", "VERIFIED_OR_ENTERPRISE_SIGNED", "VERIFIED_ONLY", "ANY_APPROVED":
-	default:
-		writeErrorEnvelope(w, r, http.StatusBadRequest, "invalid_request", "invalid_request_error", "invalid min_plugin_trust", false, nil)
+	// TP-IMP-0054 (FEAT-108): five-tier names accepted; instance
+	// ceiling (TANPOPO_MAX_RELAXED_PLUGIN_TRUST) enforced fail-closed.
+	minTrust, trustOK := enforceExtensionTrustCeiling(w, r, req.MinPluginTrust)
+	if !trustOK {
 		return
 	}
 
@@ -1428,11 +1376,14 @@ func (s *Server) loadExtensionInstallationDTO(ctx context.Context, insID string)
 	var (
 		id, pkgID, canonicalName, trust, state, contractVer, execTier, sigFP, entFP string
 		ver                                                                         int64
+		canaryBps                                                                   int
+		approvedSHA                                                                 sql.NullString
 		actVer, candVer, prevVer                                                    sql.NullString
 		entBool, sigBool                                                            port.FlexBool
 	)
 	err := s.db.QueryRowContext(ctx, s.rebind(`
 		SELECT ei.id, ei.package_id, ep.canonical_name, ep.origin_trust_tier, ei.state, ei.version,
+		       ei.canary_weight_bps, ei.approved_permissions_sha256,
 		       va.semver, vc.semver, vp.semver,
 		       COALESCE(va.contract_version, vc.contract_version, '1.0'),
 		       COALESCE(va.execution_tier, vc.execution_tier, 'DECLARATIVE_T1'),
@@ -1446,7 +1397,7 @@ func (s *Server) loadExtensionInstallationDTO(ctx context.Context, insID string)
 		LEFT JOIN extension_versions vc ON vc.id = ei.candidate_version_id
 		LEFT JOIN extension_versions vp ON vp.id = ei.previous_pinned_version_id
 		WHERE ei.id = ?`), insID,
-	).Scan(&id, &pkgID, &canonicalName, &trust, &state, &ver, &actVer, &candVer, &prevVer, &contractVer, &execTier, &entBool, &sigBool, &sigFP, &entFP)
+	).Scan(&id, &pkgID, &canonicalName, &trust, &state, &ver, &canaryBps, &approvedSHA, &actVer, &candVer, &prevVer, &contractVer, &execTier, &entBool, &sigBool, &sigFP, &entFP)
 	if errors.Is(err, sql.ErrNoRows) {
 		return extensionInstallationDTO{}, "", port.ErrNotFound
 	}
@@ -1464,20 +1415,22 @@ func (s *Server) loadExtensionInstallationDTO(ctx context.Context, insID string)
 		liveTrust, liveSig, liveEnt, liveFP = installer.ComputeKeyringEffectiveProvenance(canonicalName, bool(sigBool), sigFP, bool(entBool), entFP, s.installer.Keyring())
 	}
 	return extensionInstallationDTO{
-		ID:                      id,
-		PackageID:               pkgID,
-		CanonicalName:           canonicalName,
-		ActiveVersion:           sqlNullStrPtr(actVer),
-		CandidateVersion:        sqlNullStrPtr(candVer),
-		PreviousRollbackVersion: sqlNullStrPtr(prevVer),
-		ContractVersion:         contractVer,
-		State:                   mapExtensionStateOpenAPI(state),
-		OriginTrustTier:         liveTrust,
-		SignatureVerified:       liveSig,
-		EnterpriseSigned:        liveEnt,
-		SigningKeyFingerprint:   liveFP,
-		ExecutionTier:           mapExecutionTierOpenAPI(execTier),
-		Version:                 ver,
+		ID:                        id,
+		PackageID:                 pkgID,
+		CanonicalName:             canonicalName,
+		ActiveVersion:             sqlNullStrPtr(actVer),
+		CandidateVersion:          sqlNullStrPtr(candVer),
+		PreviousRollbackVersion:   sqlNullStrPtr(prevVer),
+		ContractVersion:           contractVer,
+		State:                     mapExtensionStateOpenAPI(state),
+		OriginTrustTier:           liveTrust,
+		SignatureVerified:         liveSig,
+		EnterpriseSigned:          liveEnt,
+		SigningKeyFingerprint:     liveFP,
+		ExecutionTier:             mapExecutionTierOpenAPI(execTier),
+		CanaryWeightBps:           canaryBps,
+		ApprovedPermissionsSHA256: approvedSHA.String,
+		Version:                   ver,
 	}, state, nil
 }
 
@@ -1605,6 +1558,15 @@ func (s *Server) loadExtensionPermissionDiffWithVersion(ctx context.Context, ins
 	}
 	candidatePerms := permissionSetFromManifest(extManifest, execTierStr)
 	permissionDelta := installer.ComputePermissionDelta(permissionDiffBaseline(approvedPerms, actSemver.Valid), candidatePerms)
+	// TP-IMP-0088: full LC-18 DeltaP incl. categories/UI vs the ACTIVE
+	// manifest baseline (candidate categories from the target manifest).
+	var actManifestParsed installer.ExtensionManifest
+	if actManifest.Valid && strings.TrimSpace(actManifest.String) != "" {
+		_ = json.Unmarshal([]byte(actManifest.String), &actManifestParsed)
+	}
+	deltaP := installer.ComputeDeltaP(permissionDiffBaseline(approvedPerms, actSemver.Valid), candidatePerms,
+		installer.ManifestCategories(actManifestParsed), installer.ManifestCategories(extManifest),
+		installer.ManifestUISlots(actManifestParsed), installer.ManifestUISlots(extManifest))
 	candHosts = candidatePerms.AllowedHosts
 	slots := candidatePerms.SecretSlots
 	addedHosts = permissionDelta.AddedHosts
@@ -1645,7 +1607,8 @@ func (s *Server) loadExtensionPermissionDiffWithVersion(ctx context.Context, ins
 		ActivePermissions:     activePermissions,
 		CandidatePermissions:  candidatePerms,
 		PermissionDelta:       permissionDelta,
-		HasEscalation:         permissionDelta.HasEscalation(),
+		DeltaP:                deltaP,
+		HasEscalation:         deltaP.HasEscalation(),
 	}, ver, nil
 }
 
@@ -1753,6 +1716,11 @@ func permissionSetFromManifest(manifest installer.ExtensionManifest, executionTi
 }
 
 func (s *Server) writeInstallerError(w http.ResponseWriter, r *http.Request, err error, currentResource any) {
+	var inUseErr *installer.ErrExtensionInUse
+	if errors.As(err, &inUseErr) {
+		writeErrorEnvelope(w, r, http.StatusConflict, "extension_in_use_by_active_resources", "conflict_error", "extension is referenced by active resources", false, map[string]any{"blocking_ids": inUseErr.BlockingIDs})
+		return
+	}
 	switch {
 	case errors.Is(err, installer.ErrReservedNamespaceSpoof):
 		writeErrorEnvelope(w, r, http.StatusForbidden, "reserved_namespace_spoofing", "permission_error", "reserved namespace is restricted to official root-signed packages", false, nil)
@@ -1766,8 +1734,21 @@ func (s *Server) writeInstallerError(w http.ResponseWriter, r *http.Request, err
 		writeErrorEnvelope(w, r, http.StatusBadRequest, "contract_version_incompatible", "extension_error", "extension contract or core version is incompatible", false, nil)
 	case errors.Is(err, installer.ErrUnpinnedGitReference):
 		writeErrorEnvelope(w, r, http.StatusBadRequest, "mutable_git_ref_forbidden", "invalid_request_error", "mutable git references are forbidden; pin a 40-hex commit SHA", false, nil)
+	// TP-IMP-0089 canonical mappings (named cases only, PAND-127 ruling).
+	case errors.Is(err, installer.ErrMutableGitRefProhibited):
+		writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "mutable_git_ref_prohibited", "extension_error", "mutable git references are prohibited; pin an immutable 40-hex commit or 64-hex signed-tag SHA", false, nil)
+	case errors.Is(err, registry.ErrSourceHostNotAllowed):
+		writeErrorEnvelope(w, r, http.StatusForbidden, "source_host_not_allowed", "extension_error", "extension source host is not on the allowlist", false, nil)
+	case errors.Is(err, installer.ErrPrebuiltArtifactRequired):
+		writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "prebuilt_or_declarative_artifact_required", "extension_error", "source contains raw build inputs without a pre-built .wasm or declarative artifact; gateway nodes never compile", false, nil)
+	case errors.Is(err, installer.ErrExtensionAdvisoryHigh):
+		writeErrorEnvelope(w, r, http.StatusForbidden, "extension_advisory_high", "extension_error", "a HIGH severity advisory blocks new staging of this version; live installations are unaffected", false, nil)
 	case errors.Is(err, installer.ErrUnpinnedOCIDigest), errors.Is(err, installer.ErrUnpinnedReference):
 		writeErrorEnvelope(w, r, http.StatusBadRequest, "unpinned_source_reference", "invalid_request_error", "source reference must be immutably pinned by digest", false, nil)
+	case errors.Is(err, tpkg.ErrArchiveQuotaExceeded):
+		writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "archive_quota_exceeded", "extension_error", "extension package exceeds archive quota limits", false, nil)
+	case errors.Is(err, tpkg.ErrMerkleOrSignatureInvalid), errors.Is(err, installer.ErrTreeMerkleMismatch):
+		writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "tpkg_merkle_or_signature_invalid", "extension_error", "extension package Merkle tree or signature is invalid", false, nil)
 	case errors.Is(err, installer.ErrManifestInvalid),
 		errors.Is(err, installer.ErrInvalidArchive),
 		errors.Is(err, installer.ErrArchivePathTraversal),
@@ -1796,6 +1777,15 @@ func (s *Server) writeInstallerError(w http.ResponseWriter, r *http.Request, err
 		writeErrorEnvelope(w, r, http.StatusConflict, "resource_already_exists", "conflict_error", "extension package or candidate version already exists", false, nil)
 	case errors.Is(err, installer.ErrNoRollbackTarget):
 		writeErrorEnvelope(w, r, http.StatusConflict, "no_rollback_target", "conflict_error", "no previous pinned extension version is available for rollback", false, nil)
+	case errors.Is(err, installer.ErrQuarantinedDirectEnable):
+		writeErrorEnvelope(w, r, http.StatusConflict, "quarantined_direct_enable_forbidden", "conflict_error", "quarantined extension must be explicitly unquarantined before re-enabling", false, nil)
+	// TP-IMP-0088 canonical marketplace errors (FEAT-105/107).
+	case errors.Is(err, installer.ErrDeltaPConsentRequired):
+		writeErrorEnvelope(w, r, http.StatusConflict, "delta_p_consent_required", "conflict_error", "extension upgrade widens permissions and awaits explicit operator consent", false, currentResource)
+	case errors.Is(err, installer.ErrProvenanceNutritionMismatch):
+		writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "provenance_nutrition_mismatch", "extension_error", "catalog security nutrition label contradicts manifest/Wasm evidence", false, nil)
+	case errors.Is(err, installer.ErrUnsatisfiedExtensionDependency):
+		writeErrorEnvelope(w, r, http.StatusUnprocessableEntity, "unsatisfied_extension_dependency", "extension_error", "required companion extension is not enabled", false, nil)
 	case errors.Is(err, installer.ErrInvalidStateTransition):
 		writeErrorEnvelope(w, r, http.StatusConflict, "invalid_state_transition", "conflict_error", "extension installation state transition is not permitted", false, nil)
 	case errors.Is(err, port.ErrInvalidInput):
@@ -1816,7 +1806,9 @@ func mapExtensionStateOpenAPI(state string) string {
 		installer.StateUpdatingPendingReconsent,
 		installer.StateDraining,
 		installer.StateQuarantined,
-		installer.StateRejectedInvalid:
+		installer.StateRejectedInvalid,
+		installer.StateCanaryActive,
+		installer.StateStagedPendingConsent:
 		return state
 	default:
 		return "INSTALLED_DISABLED"

@@ -1,0 +1,45 @@
+# Copyright 2026 The Tanpopo Authors.
+# Licensed under the Apache License, Version 2.0.
+
+# Optional FIPS 140-3 profile image (TP-IMP-0057, ADR-CAND-16 §4.4):
+# same multi-arch rootless shape as ./Dockerfile, but the binary is
+# built CGO_ENABLED=0 GOFIPS140=v1.0.0 -tags=tanpopo_fips. The tagged
+# init self-test refuses to serve (exit before main) unless
+# crypto/fips140 is enabled and its AES-GCM probe passes, so a broken
+# module can never accept traffic. Default GODEBUG is fips140=on
+# (CMVP #5247 vendor-claim scope; operators may tighten to
+# fips140=only, under which the stdlib itself rejects non-approved
+# ciphers such as ChaCha20-Poly1305 and X25519).
+
+FROM --platform=$BUILDPLATFORM node:22.18.0-alpine3.22@sha256:1b2479dd35a99687d6638f5976fd235e26c5b37e8122f786fcd5fe231d63de5b AS console-build
+WORKDIR /console
+COPY web/console/package.json web/console/package-lock.json ./
+RUN npm ci --ignore-scripts
+COPY web/console/ ./
+COPY openapi/ /openapi/
+RUN npm run build
+
+FROM --platform=$BUILDPLATFORM golang:1.26.12-alpine@sha256:e48d0fb2a2d1aa6959b08cc4424ac6ec0f166af3812b6beec13b56dfc401c674 AS build
+ARG TARGETOS=linux
+ARG TARGETARCH
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+RUN rm -rf internal/webui/dist && mkdir -p internal/webui/dist
+COPY --from=console-build /console/dist/ ./internal/webui/dist/
+RUN CGO_ENABLED=0 GOFIPS140=v1.0.0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -mod=readonly -trimpath \
+    -tags=tanpopo_fips -ldflags="-s -w" -o /out/tanpopo-fips ./cmd/tanpopo
+RUN mkdir -p /out/data && chown 65532:65532 /out/data
+
+FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
+WORKDIR /
+COPY --from=build --chown=65532:65532 /out/tanpopo-fips /tanpopo
+COPY --from=build --chown=65532:65532 /out/data /var/lib/tanpopo
+ENV TANPOPO_DATA_DIR=/var/lib/tanpopo
+ENV GODEBUG=fips140=on
+VOLUME ["/var/lib/tanpopo"]
+EXPOSE 8080
+USER 65532:65532
+ENTRYPOINT ["/tanpopo"]
+CMD ["serve", "--listen", "0.0.0.0:8080"]

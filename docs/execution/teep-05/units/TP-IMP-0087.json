@@ -1,0 +1,151 @@
+{
+  "schema": "tanpopo/teep05-unit-state-v2",
+  "oracle_planning_sha": "57b20aaa57233522eea63be796d2314323629c66",
+  "unit_id": "TP-IMP-0087",
+  "wave": "W3",
+  "title": "Host-Rendered Declarative Extension UI Engine (tanpopo.ui.v1: 7 Slots, 14 Semantic Nodes, Turing-Incomplete RestrictedJsonPath Prototype-Pollution Fence, Strict CSP & ExtensionErrorBoundary — ADR-CAND-15)",
+  "authorized_scope": true,
+  "authorized_by_dec": "DEC-105",
+  "owner_role": "Frontend Engineer",
+  "owner_agent_id": "9ae32403-0ea6-46f1-862d-3f00c946a103",
+  "secondary_roles": [
+    "Software Engineer"
+  ],
+  "size": "L",
+  "review_tier": "REQUIRES_STRONG_REVIEW",
+  "effective_review_tier": "REQUIRES_STRONG_REVIEW",
+  "required_review_roles": [
+    "Code Reviewer",
+    "Security Auditor"
+  ],
+  "is_wave_exit_gate": false,
+  "dependencies": [
+    "TP-IMP-0085"
+  ],
+  "lifecycle_state": "TECHNICALLY_ACCEPTED_DELEGATED",
+  "attempt": 1,
+  "multica_issue_key": "PAND-125",
+  "multica_issue_id": "01a2735e-cb17-7f37-8023-70c419bbc355",
+  "slice_branch": "pand-tp-imp-0087",
+  "slice_pr_number": 106,
+  "starting_checkpoint_sha": "9541061a682fb8bb61ab60d5c93a090756197e33",
+  "implementation_sha": "7940ccb423b99ac8a9021a807f6f60ce78c9aa6e",
+  "qualified_sha": "7940ccb423b99ac8a9021a807f6f60ce78c9aa6e",
+  "implementer_agent_id": "9ae32403-0ea6-46f1-862d-3f00c946a103",
+  "writer_grant_id": null,
+  "verification_status": "PASS",
+  "verification_evidence": [
+    {
+      "kind": "QA_VERIFICATION",
+      "verdict": "PASS",
+      "reviewed_sha": "7940ccb423b99ac8a9021a807f6f60ce78c9aa6e",
+      "reviewer_agent_id": "68a835d6-e39f-4869-8190-bf9146aea8a0",
+      "multica_comment_id": "01a2bea6-f08e-72a4-be4c-f4c08670e1f1",
+      "verdict_sha256": "31461b4a112c58b975ae16097bd388bdceaa9127a04a7b3c96d45359776ea903"
+    }
+  ],
+  "independent_review_ids": [
+    "REV-TP-IMP-0087-CR",
+    "REV-TP-IMP-0087-SA"
+  ],
+  "path_refinements": [
+    {
+      "unit_id": "TP-IMP-0087",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2be8a-8428-7734-8713-647f84cad42e",
+      "reason": "Ruling item 1: register exactly the 3 TP-IMP-0087 routes (ui-descriptors list, ui-data fetch, ui-actions invoke) plus two optional Server/ServerConfig provider fields (nil fails closed 503) in server.go only; no other change. Tech Lead ruling 01a2be8a on PAND-125.",
+      "paths": [
+        "internal/admin/http/server.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0087",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2be8a-8428-7734-8713-647f84cad42e",
+      "reason": "Ruling item 2: route-count expectation 262 -> 265 (exactly +3), TP-IMP-0078/0079/0080-style comment. Tech Lead ruling 01a2be8a on PAND-125.",
+      "paths": [
+        "internal/admin/http/openapi_contract_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0087",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2be8a-8428-7734-8713-647f84cad42e",
+      "reason": "Ruling item 3: embedded openapi-v1.json regenerated from owned openapi/admin-v1.yaml with the repo generator only; no hand edits. Tech Lead ruling 01a2be8a on PAND-125.",
+      "paths": [
+        "internal/admin/http/openapi-v1.json"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0087",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2be8a-8428-7734-8713-647f84cad42e",
+      "reason": "Ruling item 4: tpimp0087_test.go recorded as the test sibling of owned extension_ui_handlers.go (TP-IMP-0080 item 10a pattern). Tech Lead ruling 01a2be8a on PAND-125.",
+      "paths": [
+        "internal/admin/http/tpimp0087_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0087",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2be8a-8428-7734-8713-647f84cad42e",
+      "reason": "Ruling item 5: additive DeclarativeSlotHost section in ExtensionsPage.tsx for settings_form/dashboard_widget contributions of the selected installation only; no router/shell changes, standalone_page routing deferred downstream. Tech Lead ruling 01a2be8a on PAND-125.",
+      "paths": [
+        "web/console/src/pages/extensions/ExtensionsPage.tsx"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0087",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2be8a-8428-7734-8713-647f84cad42e",
+      "reason": "Ruling item 6 (+Amendments A/B): strict console CSP in embed.go and mirrored meta CSP in index.html (DOC-13 \\u00a76.2 string retaining style-src 'unsafe-inline'); deviation comment at the CSP site and in this reason: verbatim \\u00a76.2 not adopted pending a separate console-wide inline-style removal unit, declarative renderer ships zero inline styles. embed_test.go ruled OUT. Tech Lead ruling 01a2be8a on PAND-125.",
+      "paths": [
+        "internal/webui/embed.go",
+        "web/console/index.html"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0087",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2be8a-8428-7734-8713-647f84cad42e",
+      "reason": "Ruling item 7: generated console API types regenerated from owned OpenAPI via npm run generate:api only, no hand edits. Tech Lead ruling 01a2be8a on PAND-125.",
+      "paths": [
+        "web/console/src/api/generated.ts",
+        "web/console/src/api/operation-policy.generated.ts"
+      ]
+    }
+  ],
+  "migration_refinements": [],
+  "blocker_or_failure": null,
+  "acceptance_authority": "DELEGATED_ENGINEERING_TEAM_DEC_105",
+  "accepted_by_role": "Tech Lead",
+  "accepted_comment_id": "01a2bea7-22d3-7ac1-9017-32e8d3611160",
+  "founder_final_acceptance": false,
+  "w6_production_runtime_certified": false,
+  "feature_count": 1,
+  "ac_count": 3,
+  "ctv_count": 2,
+  "obligation_count": 0,
+  "deviations": [
+    {
+      "id": "DEV-0087-A",
+      "summary": "Console CSP retains style-src 'unsafe-inline' (header + meta) per Tech Lead ruling 01a2be8a Amendment B: verbatim DOC-13 section 6.2 is NOT adopted pending a separate console-wide inline-style removal unit (61 React style attributes across 17 files at base). Security Auditor ruled the deviation adequately bounded and recorded (net tightening vs base: default-src 'none', frame-src 'none' added; renderer ships zero inline styles).",
+      "source": "PR #106 body; ruling 01a2be8a item 6"
+    },
+    {
+      "id": "DEV-0087-B",
+      "summary": "HIGH_RISK_FOUR_EYES declarative actions fail closed 422 four_eyes_approval_required in this slice (executor never invoked; secrets never staged) because the foureyes action-type registry + apply dispatch live outside this unit's target paths. Four-eyes staging slice must land before TP-IMP-0094 (W3 exit gate).",
+      "source": "PR #106 body"
+    },
+    {
+      "id": "DEV-0087-C",
+      "summary": "Production data/action ports are unwired (ServerConfig.ExtensionUIDataProvider/ExtensionUIActionExecutor nil -> fail-closed 503); guest-side wiring is TP-IMP-0088. LoadForInstallation must gain the org-enable visibility predicate (canonical 404) before any real port is wired in 0088 (Security Auditor medium carry-forward). Declared required_permission codes are forwarded to ports; host RBAC route gates are the enforced authorization in this slice.",
+      "source": "PR #106 body; SA verdict 01a2bea8"
+    },
+    {
+      "id": "DEV-0087-D",
+      "summary": "Renderer defaults hasPermission ?? true when a caller omits the prop (sole production caller passes () => approver; server RBAC authoritative). Code Reviewer REQUIRED follow-up: fail-closed default before TP-IMP-0094 and before any additional production mount of SemanticNodeRenderer/DeclarativeSlotHost. Axe-core WCAG 2.2 AA + six-viewport maximal-descriptor sweep likewise carried to TP-IMP-0094.",
+      "source": "CR verdict 01a2beae items 1-2; QA verdict 01a2bea6 residuals"
+    }
+  ]
+}

@@ -1,0 +1,174 @@
+{
+  "schema": "tanpopo/teep05-unit-state-v2",
+  "oracle_planning_sha": "57b20aaa57233522eea63be796d2314323629c66",
+  "unit_id": "TP-IMP-0078",
+  "wave": "W2",
+  "title": "Cryptographic Custody & Privacy Engineering (DOM-23 Core): RFC 9180 HPKE Failure Flight Recorder (FND-004), GDPR Art. 17 psu_* Subject Salt-Shredding Erasure & Dual-Custody 5D Scoped WORM Legal-Hold Archiver",
+  "authorized_scope": true,
+  "authorized_by_dec": "DEC-105",
+  "owner_role": "Software Engineer",
+  "owner_agent_id": "4e5d6e08-6e28-4c49-b17a-c10a8b58fb96",
+  "secondary_roles": [
+    "Frontend Engineer"
+  ],
+  "size": "L",
+  "review_tier": "REQUIRES_STRONG_REVIEW",
+  "effective_review_tier": "REQUIRES_STRONG_REVIEW",
+  "required_review_roles": [
+    "Code Reviewer",
+    "Security Auditor"
+  ],
+  "is_wave_exit_gate": false,
+  "dependencies": [
+    "TP-IMP-0076",
+    "TP-IMP-0077"
+  ],
+  "lifecycle_state": "TECHNICALLY_ACCEPTED_DELEGATED",
+  "attempt": 1,
+  "multica_issue_key": "PAND-116",
+  "multica_issue_id": "01a2735e-c58c-7490-a91d-a509c6adb136",
+  "slice_branch": "pand-tp-imp-0078",
+  "slice_pr_number": 91,
+  "starting_checkpoint_sha": "8e9b1d88f42e907debd85c91eab7d962519ba2a7",
+  "implementation_sha": "abd6c80a2dbfdb8b2ae50f5126e43c13dcfd03cb",
+  "qualified_sha": "abd6c80a2dbfdb8b2ae50f5126e43c13dcfd03cb",
+  "implementer_agent_id": "4e5d6e08-6e28-4c49-b17a-c10a8b58fb96",
+  "writer_grant_id": null,
+  "verification_status": "PASS",
+  "verification_evidence": [
+    {
+      "kind": "QA_VERIFICATION",
+      "verdict": "PASS",
+      "reviewed_sha": "abd6c80a2dbfdb8b2ae50f5126e43c13dcfd03cb",
+      "reviewer_agent_id": "68a835d6-e39f-4869-8190-bf9146aea8a0",
+      "multica_comment_id": "01a2afb6-8358-7a1a-8270-2753af0b5405",
+      "verdict_sha256": "29512e9ceeed73953517accc731e879bc6ec480a6422c125273b6a3a25a0fdc6"
+    }
+  ],
+  "independent_review_ids": [
+    "REV-TP-IMP-0078-CR",
+    "REV-TP-IMP-0078-SA"
+  ],
+  "path_refinements": [
+    {
+      "unit_id": "TP-IMP-0078",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2af86-1244-7807-b46f-556e1ea3ead1",
+      "reason": "Ruling item 1: register exactly the 15 TP-IMP-0078 routes (Group P) in server.go route table only; no other change. Tech Lead ruling 01a2af86-1244-7807-b46f-556e1ea3ead1 on PAND-116.",
+      "paths": [
+        "internal/admin/http/server.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0078",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2af86-1244-7807-b46f-556e1ea3ead1",
+      "reason": "Ruling item 2: route-count expectation 234 -> 249 (exactly +15), TP-IMP-0075/0076/0077-style comment. Tech Lead ruling 01a2af86-1244-7807-b46f-556e1ea3ead1 on PAND-116.",
+      "paths": [
+        "internal/admin/http/openapi_contract_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0078",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2af86-1244-7807-b46f-556e1ea3ead1",
+      "reason": "Ruling item 3: embedded openapi-v1.json regenerated from owned openapi/admin-v1.yaml with repo YAML parser only; no hand edits. Tech Lead ruling 01a2af86-1244-7807-b46f-556e1ea3ead1 on PAND-116.",
+      "paths": [
+        "internal/admin/http/openapi-v1.json"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0078",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2af86-1244-7807-b46f-556e1ea3ead1",
+      "reason": "Ruling item 3: generated console API types regenerated from owned OpenAPI with repo generators only, no hand edits (recorded explicitly per ruling in addition to validator auto-attribution). Tech Lead ruling 01a2af86-1244-7807-b46f-556e1ea3ead1 on PAND-116.",
+      "paths": [
+        "web/console/src/api/generated.ts",
+        "web/console/src/api/operation-policy.generated.ts"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0078",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2af86-1244-7807-b46f-556e1ea3ead1",
+      "reason": "Ruling item 4: additive typed client functions for the 15 TP-IMP-0078 operations only; no existing signature or behavior change. Tech Lead ruling 01a2af86-1244-7807-b46f-556e1ea3ead1 on PAND-116.",
+      "paths": [
+        "web/console/src/api/managementClient.ts"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0078",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2af86-1244-7807-b46f-556e1ea3ead1",
+      "reason": "Ruling item 5: test sibling of owned privacy_handlers.go (attribution/coverage only, TP-IMP-0076/0077 pattern). Tech Lead ruling 01a2af86-1244-7807-b46f-556e1ea3ead1 on PAND-116.",
+      "paths": [
+        "internal/admin/http/tpimp0078_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0078",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2af86-1244-7807-b46f-556e1ea3ead1",
+      "reason": "Ruling item 6: optional CapsuleHook in otel PipelineConfig/Pipeline + single bounded call site in writeDebugBlobIfAuthorized after scrub+insert; nil hook byte-identical primary path, hook errors swallowed, invalid recipient env fails closed at serve startup. Tech Lead ruling 01a2af86-1244-7807-b46f-556e1ea3ead1 on PAND-116.",
+      "paths": [
+        "internal/telemetry/otel/tracer.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0078",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2af86-1244-7807-b46f-556e1ea3ead1",
+      "reason": "Ruling item 6: serve wiring at the existing telemetry pipeline construction site only (env-gated capsule hook from TANPOPO_CAPSULE_RECIPIENT_*, disabled by default) + buildTelemetryPipelineConfig error return; tpimp0076_serve_test.go call sites adapted to the 2-value signature only. Tech Lead ruling 01a2af86-1244-7807-b46f-556e1ea3ead1 on PAND-116.",
+      "paths": [
+        "cmd/tanpopo/serve.go",
+        "cmd/tanpopo/tpimp0076_serve_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0078",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2af86-1244-7807-b46f-556e1ea3ead1",
+      "reason": "Ruling 01a2af86 item 6: CapsuleHook test sibling in internal/telemetry/otel (hook tests only: disabled-by-default, hook-failure isolation, live-path clean decrypt).",
+      "paths": [
+        "internal/telemetry/otel/tpimp0078_capsule_hook_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0078",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2af86-1244-7807-b46f-556e1ea3ead1",
+      "reason": "Ruling 01a2af86 item 6 serve wiring + CR R1 (01a2afb2-ba0c): capsuleHookFromEnv env-gate test sibling in cmd/tanpopo (disabled-by-default, partial/invalid env fails closed, valid env wires hook).",
+      "paths": [
+        "cmd/tanpopo/tpimp0078_capsule_env_test.go"
+      ]
+    }
+  ],
+  "migration_refinements": [],
+  "blocker_or_failure": null,
+  "acceptance_authority": "DELEGATED_ENGINEERING_TEAM_DEC_105",
+  "accepted_by_role": "Tech Lead",
+  "accepted_comment_id": "01a2af86-1244-7807-b46f-556e1ea3ead1",
+  "founder_final_acceptance": false,
+  "w6_production_runtime_certified": false,
+  "feature_count": 3,
+  "ac_count": 9,
+  "ctv_count": 0,
+  "obligation_count": 2,
+  "deviations": [
+    {
+      "id": "DEV-0078-A",
+      "summary": "AC-137-02 live ingress delivery gating NOT wired in this slice: GateDelivery primitive + admin archive-surface fail-closed 503 ship; no live chat-completions delivery claim. Residual: snapshot-carried strict-hold state follow-up slice must consult the gate before delivery on all ingress completion paths. Accepted as recorded deviation with residual by Tech Lead ruling 01a2af86-1244-7807-b46f-556e1ea3ead1. Bounded follow-up slice required: snapshot-carried strict-hold state consulted before delivery on all ingress completion paths; strict mode must not be represented as live-enforced until it lands.",
+      "source": "Tech Lead ruling 01a2af86-1244-7807-b46f-556e1ea3ead1 (PAND-116); sanction request 01a2af84-f99f-78ee-a608-2013e8d6b652"
+    },
+    {
+      "id": "DEV-0078-B",
+      "summary": "Subject erasure shreds subject_privacy_salts rows and HPKE capsules only; opt-in conversation-thread/cache Project-DEK payloads (TP-IMP-0067 surfaces) are not row-purged. Subject linkage dies with the salt; no full-payload-erasure claim. Accepted as recorded deviation with residual by Tech Lead ruling 01a2af86-1244-7807-b46f-556e1ea3ead1. Bounded follow-up slice required before any production erasure representation: row-level conversation-thread/cache purge on TP-IMP-0067 surfaces. Receipts carry scope=salt+capsules_shredded; project-dek thread/cache payloads retained pending DEV-0078-B follow-up and console copy discloses the same boundary.",
+      "source": "Tech Lead ruling 01a2af86-1244-7807-b46f-556e1ea3ead1 (PAND-116)"
+    },
+    {
+      "id": "DEV-0078-C",
+      "summary": "FOUR_EYES_VAULT_SESSION custody enforced at validation layer only (proposer!=approver, TTL<=1h; AC-134-02 negatives covered); live vault-session brokering deferred, sealing remains recipient-HPKE. Accepted as deviation by Tech Lead ruling 01a2af86-1244-7807-b46f-556e1ea3ead1. Condition evidence in-slice: audit_events logging on capsule list-read + export fetch, and the persistent BRULE-035 console warning banner on the Privacy tab.",
+      "source": "Tech Lead ruling 01a2af86-1244-7807-b46f-556e1ea3ead1 (PAND-116)"
+    }
+  ]
+}

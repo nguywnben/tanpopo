@@ -15,8 +15,8 @@ import {
 } from '../../api/managementClient';
 import type {components} from '../../api/generated';
 import {useI18n} from '../../i18n/I18nProvider';
-import {DataTable} from '../../ui/DataTable';
-import {Drawer, Modal} from '../../ui/Overlays';
+import {DataTable} from '../../ui/primitives/DataTable';
+import {Drawer, Modal} from '../../ui/primitives/Overlays';
 import {
   Banner,
   Button,
@@ -69,7 +69,7 @@ export function McpHubPage({
   environmentId: string;
   roles: Role[];
 }) {
-  const {t, formatNumber} = useI18n();
+  const {t, tEnum, formatNumber} = useI18n();
   const [tab, setTab] = useState<'mcp' | 'a2a'>(pathname.startsWith('/a2a') ? 'a2a' : 'mcp');
   const [servers, setServers] = useState<McpServer[]>([]);
   const [a2aAgents, setA2aAgents] = useState<A2aAgent[]>([]);
@@ -548,7 +548,7 @@ export function McpHubPage({
                   ),
                 },
                 {id: 'endpoint', header: t('a2a.col.endpoint'), width: '32%', render: row => <span className="mono">{row.endpoint_url}</span>},
-                {id: 'region', header: t('a2a.col.region'), width: '12%', render: row => <span className="mono">{row.data_region}</span>},
+                {id: 'region', header: t('a2a.col.region'), width: '12%', render: row => <span className="mono">{tEnum('dataRegion', row.data_region)}</span>},
                 {id: 'hops', header: t('a2a.col.maxHops'), width: '14%', render: row => <span className="num mono">{formatNumber(row.max_delegation_hops)}</span>},
                 {id: 'status', header: t('common.state'), width: '16%', render: row => <StatusPill tone={stateTone(row.status)} label={formatOperationalState(row.status)} />},
               ]}

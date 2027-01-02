@@ -9,6 +9,8 @@
 
 ---
 
+> **DEC-106 Policy Amendment (`TP-IMP-0050` onward):** `pand-*` slice branches off `develop`, merged into `develop` with `--no-ff --delete-branch`, supersede Rule 2's *"0 temporary branches"* and Rule 3's *"single-writer on `develop`"* from `TP-IMP-0050` onward, while `develop` and `main` themselves remain permanent (`delete_branch_on_merge=false` at repo level) and Ruleset `#28474043` pins explicitly to `refs/heads/main`.
+
 ## 1. Authoritative Protected Two-Branch Workflow Rules (`DEC-099`)
 
 > **Policy Supersession Note:** `DEC-098` (`4fc41ce99a382ea75dcc45ea4a8d686c95cc374c`) consolidated all `14` historical branches onto `main` and briefly established a single-`main` policy. **`DEC-099` supersedes `DEC-098`'s single-`main` branch policy** with the permanent protected `main` + `develop` workflow below while preserving `100%` of `DEC-098`'s repository consolidation, frozen baselines, and historical evidence reachability.

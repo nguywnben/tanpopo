@@ -40,6 +40,7 @@ type wasmPoolConfig struct {
 	watchdogInterval       time.Duration
 	initTimeout            time.Duration
 	reinstantiateAfterCall bool
+	drr                    *DRRScheduler
 }
 
 type slotState struct {
@@ -108,6 +109,7 @@ type wasmPool struct {
 	watchdogInterval       time.Duration
 	initTimeout            time.Duration
 	reinstantiateAfterCall bool
+	drr                    *DRRScheduler
 
 	slots      chan *slotState
 	active     []atomic.Pointer[inflightCall]
@@ -138,6 +140,7 @@ func newWasmPool(ctx context.Context, rt wazero.Runtime, compiled wazero.Compile
 		watchdogInterval:       cfg.watchdogInterval,
 		initTimeout:            cfg.initTimeout,
 		reinstantiateAfterCall: cfg.reinstantiateAfterCall,
+		drr:                    cfg.drr,
 		slots:                  make(chan *slotState, cfg.size),
 		active:                 make([]atomic.Pointer[inflightCall], cfg.size),
 		callsByReq:             make(map[string][]*inflightCall),
@@ -299,6 +302,23 @@ func (p *wasmPool) exec(ctx context.Context, reqID string, fnNames []string, inp
 	}
 	if p.maxLinearMemBytes > 0 && uint64(len(input)) > p.maxLinearMemBytes {
 		return nil, fmt.Errorf("%w: guest input %d bytes exceeds module max linear memory %d", port.ErrExecutionFault, len(input), p.maxLinearMemBytes)
+	}
+
+	// TP-IMP-0085 DRR fair-queuing gate (opt-in): per-tenant admission
+	// before slot acquisition so a noisy tenant's backlog cannot starve
+	// sibling tenants. Elapsed wall time debits the tenant deficit.
+	if p.drr != nil {
+		orgID := ""
+		if scope, ok := egressScopeFromContext(ctx); ok {
+			orgID = scope.OrgID
+		}
+		releaseDRR, err := p.drr.Acquire(ctx, orgID)
+		if err != nil {
+			return nil, err
+		}
+		// Debit only execution wall time (post-grant), never queue wait.
+		admissionStart := time.Now()
+		defer func() { releaseDRR(time.Since(admissionStart)) }()
 	}
 
 	// Stage 1 (SPIKE-02 Invariant #2): Acquire slot under admission context BEFORE arming CPU watchdog.

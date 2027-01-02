@@ -34,11 +34,19 @@ type Config struct {
 	AuditSink    port.AuditSink
 	FSChecker    FSChecker
 	SkipMigrate  bool
+	// ReaderMaxOpenConns bounds the query_only reader pool (TP-IMP-0050
+	// reader/writer split, ARCH-005). Zero defaults to max(4, NumCPU).
+	ReaderMaxOpenConns int
 }
 
 // Store implements port.Store over pure-Go SQLite WAL (modernc.org/sqlite).
+// TP-IMP-0050 / ARCH-005 split: db is the single writer pool
+// (MaxOpenConns=1, _txlock=immediate); readerDB is the query_only read pool
+// serving non-transactional tenancy reads so WAL readers never queue behind
+// the writer's BEGIN IMMEDIATE lock.
 type Store struct {
 	db        *sql.DB
+	readerDB  *sql.DB
 	dbPath    string
 	nowMs     func() int64
 	auditMu   sync.RWMutex
@@ -128,14 +136,26 @@ func Open(ctx context.Context, cfg Config) (*Store, error) {
 	}
 
 	if !cfg.SkipMigrate {
-		if _, merr := migrate.Apply(ctx, db, cfg.MigrationsFS, cfg.NowMs); merr != nil {
+		_, merr := migrate.ApplyWithOptions(ctx, db, cfg.MigrationsFS, cfg.NowMs, migrate.ApplyOptions{
+			Backfills: map[string]migrate.BackfillFunc{
+				migrate.WitnessDigestsHookName: migrate.WitnessDigestsBackfill,
+			},
+		})
+		if merr != nil {
 			_ = db.Close()
 			return nil, merr
 		}
 	}
 
+	readerDB, rerr := openReaderPool(ctx, absPath, cfg.ReaderMaxOpenConns)
+	if rerr != nil {
+		_ = db.Close()
+		return nil, rerr
+	}
+
 	return &Store{
 		db:        db,
+		readerDB:  readerDB,
 		dbPath:    absPath,
 		nowMs:     cfg.NowMs,
 		auditSink: cfg.AuditSink,
@@ -162,6 +182,72 @@ func buildWALDSN(absPath string) string {
 	u.RawQuery = q.Encode()
 	return u.String()
 }
+
+// openReaderPool opens the query_only reader pool and verifies its pragmas.
+func openReaderPool(ctx context.Context, absPath string, maxOpen int) (*sql.DB, error) {
+	readerDB, err := sql.Open("sqlite", buildReaderDSN(absPath))
+	if err != nil {
+		return nil, fmt.Errorf("sqlite: open reader %q: %w", absPath, err)
+	}
+	if maxOpen <= 0 {
+		maxOpen = max(4, runtime.NumCPU())
+	}
+	readerDB.SetMaxOpenConns(maxOpen)
+	readerDB.SetMaxIdleConns(maxOpen)
+	if err := readerDB.PingContext(ctx); err != nil {
+		_ = readerDB.Close()
+		return nil, fmt.Errorf("sqlite: ping reader %q: %w", absPath, err)
+	}
+	if err := verifyReaderPragmas(ctx, readerDB); err != nil {
+		_ = readerDB.Close()
+		return nil, err
+	}
+	return readerDB, nil
+}
+
+func buildReaderDSN(absPath string) string {
+	u, err := url.Parse(buildWALDSN(absPath))
+	if err != nil {
+		return buildWALDSN(absPath)
+	}
+	q := u.Query()
+	q.Add("_pragma", "query_only(1)")
+	u.RawQuery = q.Encode()
+	return u.String()
+}
+
+func verifyReaderPragmas(ctx context.Context, db *sql.DB) error {
+	var fk, qo int
+	if err := db.QueryRowContext(ctx, "PRAGMA foreign_keys").Scan(&fk); err != nil {
+		return fmt.Errorf("sqlite: reader read PRAGMA foreign_keys: %w", err)
+	}
+	if fk != 1 {
+		return fmt.Errorf("sqlite: reader expected PRAGMA foreign_keys=1, got %d", fk)
+	}
+	if err := db.QueryRowContext(ctx, "PRAGMA query_only").Scan(&qo); err != nil {
+		return fmt.Errorf("sqlite: reader read PRAGMA query_only: %w", err)
+	}
+	if qo != 1 {
+		return fmt.Errorf("sqlite: reader expected PRAGMA query_only=1, got %d", qo)
+	}
+	return nil
+}
+
+// readExec returns the query_only reader pool for non-transactional reads,
+// falling back to the writer pool for zero-value stores in unit tests.
+func (s *Store) readExec() sqlExecQuery {
+	if s.readerDB != nil {
+		return s.readerDB
+	}
+	return s.db
+}
+
+// ReaderDB exposes the query_only reader pool (TP-IMP-0050) for co-located
+// internal packages and tests proving read/write pool separation.
+func (s *Store) ReaderDB() *sql.DB { return s.readerDB }
+
+// WriterDB exposes the single-writer pool (the historical RawDB handle).
+func (s *Store) WriterDB() *sql.DB { return s.db }
 
 func verifyWALPragmas(ctx context.Context, db *sql.DB) error {
 	var journalMode string
@@ -242,12 +328,16 @@ func (s *Store) Ping(ctx context.Context) error {
 	return s.db.PingContext(ctx)
 }
 
-// Close closes the SQLite connection pool idempotently and safely across concurrent callers.
+// Close closes the SQLite connection pools idempotently and safely across concurrent callers.
 func (s *Store) Close() error {
 	s.closeOnce.Do(func() {
 		inUse := s.db.Stats().InUse
 		s.db.SetMaxIdleConns(0)
 		s.closeErr = s.db.Close()
+		if s.readerDB != nil {
+			s.readerDB.SetMaxIdleConns(0)
+			s.closeErr = errors.Join(s.closeErr, s.readerDB.Close())
+		}
 		if inUse != 0 {
 			s.closeErr = errors.Join(s.closeErr, fmt.Errorf("sqlite: close requested with %d active connection(s)", inUse))
 		}
@@ -426,7 +516,9 @@ func (s *Store) getAuditSink() port.AuditSink {
 }
 
 func (s *Store) Tenancy() port.TenancyRepository {
-	return &tenancyRepo{store: s, exec: s.db, nowMs: s.nowMs, auditSink: s.getAuditSink()}
+	// Root reads run on the query_only reader pool; writes always escalate
+	// through withWriteTx onto the writer pool (see tenancyRepo).
+	return &tenancyRepo{store: s, exec: s.readExec(), nowMs: s.nowMs, auditSink: s.getAuditSink()}
 }
 
 func (s *Store) Changelog() port.ChangelogRepository {

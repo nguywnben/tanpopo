@@ -6,6 +6,7 @@ package support
 import (
 	"bytes"
 	"encoding/json"
+	"net"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -22,7 +23,6 @@ func TestDoctorCommandReportsEightEnvironmentalChecksAsJSON(t *testing.T) {
 	t.Setenv("TANPOPO_LISTEN_ADDR", "127.0.0.1:0")
 	t.Setenv("TANPOPO_MASTER_KEY", "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
 	t.Setenv("TANPOPO_MASTER_KEY_FILE", "")
-	t.Setenv("TANPOPO_EXPECTED_TIME", time.Now().UTC().Format(time.RFC3339))
 	rootDir := t.TempDir()
 	store, err := sqlite.Open(t.Context(), sqlite.Config{DBPath: filepath.Join(rootDir, "tanpopo.db")})
 	if err != nil {
@@ -39,6 +39,7 @@ func TestDoctorCommandReportsEightEnvironmentalChecksAsJSON(t *testing.T) {
 	root := &cobra.Command{Use: "tanpopo"}
 	root.AddCommand(NewDoctorCommand(Options{RootDir: rootDir, OutputFormat: &format, Stdout: &output}))
 	root.SetArgs([]string{"doctor"})
+	t.Setenv("TANPOPO_EXPECTED_TIME", time.Now().UTC().Format(time.RFC3339))
 	if err := root.Execute(); err != nil {
 		t.Fatal(err)
 	}
@@ -145,5 +146,45 @@ func TestDoctorPostgresStorageRoleCheck(t *testing.T) {
 		if appChecks["storage-fs-lock"] != "pass" {
 			t.Fatalf("expected non-SUPERUSER non-BYPASSRLS PG DSN to pass storage-fs-lock, got %#v", appChecks)
 		}
+	}
+}
+
+// TestDoctorProbesAdminListenAddrParity proves the FND-019 doctor<->serve
+// parity: doctor.ports-available is the ghost env probe that TP-IMP-0056
+// made real by wiring TANPOPO_ADMIN_LISTEN_ADDR into the serve lifecycle.
+func TestDoctorProbesAdminListenAddrParity(t *testing.T) {
+	rootDir := t.TempDir()
+	occupier, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("occupy admin port: %v", err)
+	}
+	adminAddr := occupier.Addr().String()
+	freeProbe, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("reserve main port: %v", err)
+	}
+	mainAddr := freeProbe.Addr().String()
+	_ = freeProbe.Close()
+
+	t.Setenv("TANPOPO_STORAGE_ENGINE", "postgres")
+	t.Setenv("TANPOPO_PG_DSN", "")
+	t.Setenv("TANPOPO_LISTEN_ADDR", mainAddr)
+	t.Setenv("TANPOPO_ADMIN_LISTEN_ADDR", adminAddr)
+	t.Setenv("TANPOPO_METRICS_LISTEN", "disabled")
+
+	portsStatus := func() string {
+		for _, check := range mustCollectDoctorReport(t, rootDir).Checks {
+			if check.Name == "ports-available" {
+				return check.Status
+			}
+		}
+		return ""
+	}
+	if got := portsStatus(); got != "fail" {
+		t.Fatalf("occupied TANPOPO_ADMIN_LISTEN_ADDR must fail ports-available, got %q", got)
+	}
+	_ = occupier.Close()
+	if got := portsStatus(); got != "pass" {
+		t.Fatalf("freed TANPOPO_ADMIN_LISTEN_ADDR must pass ports-available, got %q", got)
 	}
 }

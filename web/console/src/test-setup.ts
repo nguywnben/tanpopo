@@ -1,6 +1,5 @@
 import '@testing-library/jest-dom/vitest';
-import '@astryxdesign/core/reset.css';
-import '@astryxdesign/core/astryx.css';
+import './ui/adapters/astryx/token-bridge.css';
 
 // Ensure jsdom runs axe-core checks like label-content-name-mismatch without _isIconLigature crashing or treating text as ligatures.
 Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {

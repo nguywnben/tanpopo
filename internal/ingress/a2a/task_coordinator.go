@@ -61,22 +61,22 @@ var (
 
 // TaskCreateRequest models POST /a2a/tasks matching openapi/dataplane-v1.yaml A2aTaskCreateRequest.
 type TaskCreateRequest struct {
-	TargetAgentID        string           `json:"target_agent_id"`
-	ParentTaskID         string           `json:"parent_task_id,omitempty"`
-	SubBudgetHoldMicros  int64            `json:"sub_budget_hold_micros"`
-	LineageAgentIDs      []string         `json:"lineage_agent_ids,omitempty"`
-	HopCount             int              `json:"hop_count,omitempty"`
-	InputParts           []map[string]any `json:"input_parts"`
-	DispatchAsync        bool             `json:"dispatch_async,omitempty"`
+	TargetAgentID       string           `json:"target_agent_id"`
+	ParentTaskID        string           `json:"parent_task_id,omitempty"`
+	SubBudgetHoldMicros int64            `json:"sub_budget_hold_micros"`
+	LineageAgentIDs     []string         `json:"lineage_agent_ids,omitempty"`
+	HopCount            int              `json:"hop_count,omitempty"`
+	InputParts          []map[string]any `json:"input_parts"`
+	DispatchAsync       bool             `json:"dispatch_async,omitempty"`
 }
 
 // TaskTransitionRequest updates a non-terminal SM-09 A2A task state or provides input-required resumption data.
 type TaskTransitionRequest struct {
-	State             string           `json:"state"`
-	SpentMicros       int64            `json:"spent_micros,omitempty"`
-	Artifacts         []map[string]any `json:"artifacts,omitempty"`
-	PromptMessage     string           `json:"prompt_message,omitempty"`
-	InputParts        []map[string]any `json:"input_parts,omitempty"`
+	State         string           `json:"state"`
+	SpentMicros   int64            `json:"spent_micros,omitempty"`
+	Artifacts     []map[string]any `json:"artifacts,omitempty"`
+	PromptMessage string           `json:"prompt_message,omitempty"`
+	InputParts    []map[string]any `json:"input_parts,omitempty"`
 }
 
 // ResumeTaskRequest provides input_parts to resume an input-required A2A task without allowing state or cost forgery.
@@ -86,15 +86,15 @@ type ResumeTaskRequest struct {
 
 // TaskView models the OpenAPI A2aTask schema returned by /a2a/tasks* and SSE events.
 type TaskView struct {
-	TaskID              string           `json:"task_id"`
-	TargetAgentID       string           `json:"target_agent_id"`
-	TargetAgentSlug     string           `json:"target_agent_slug,omitempty"`
-	State               string           `json:"state"`
-	PromptMessage       string           `json:"prompt_message,omitempty"`
-	HopCount            int              `json:"hop_count"`
-	CallChainIDs        []string         `json:"call_chain_ids,omitempty"`
-	TraceRootID         string           `json:"trace_root_id,omitempty"`
-	EnforcedRegion      string           `json:"enforced_region,omitempty"`
+	TaskID                 string           `json:"task_id"`
+	TargetAgentID          string           `json:"target_agent_id"`
+	TargetAgentSlug        string           `json:"target_agent_slug,omitempty"`
+	State                  string           `json:"state"`
+	PromptMessage          string           `json:"prompt_message,omitempty"`
+	HopCount               int              `json:"hop_count"`
+	CallChainIDs           []string         `json:"call_chain_ids,omitempty"`
+	TraceRootID            string           `json:"trace_root_id,omitempty"`
+	EnforcedRegion         string           `json:"enforced_region,omitempty"`
 	SubBudgetHoldMicros    int64            `json:"sub_budget_hold_micros"`
 	ReservationID          string           `json:"reservation_id,omitempty"`
 	SettledCostMicros      int64            `json:"settled_cost_micros,omitempty"`
@@ -2112,7 +2112,7 @@ func hasAdminSessionCookie(r *http.Request) bool {
 	}
 	for _, c := range r.Cookies() {
 		name := strings.TrimSpace(c.Name)
-		if name == "__Host-tanpopo_admin_session" || name == "tanpopo_admin_session" {
+		if name == "__Host-tanpopo_session" || name == "__Host-tanpopo_admin_session" || name == "tanpopo_admin_session" {
 			return true
 		}
 	}
@@ -2194,6 +2194,11 @@ func (c *TaskCoordinator) authenticateDataPlane(w http.ResponseWriter, r *http.R
 	if !containsPlane(match.Key.AllowedPlanes, "A2A") {
 		cleanup()
 		writeA2AError(w, r, http.StatusForbidden, "scope_or_plane_denied", "permission_error", "Virtual Key is not permitted on A2A plane.")
+		return snapshot.KeyMatchResult{}, r.Context(), noop, false
+	}
+	if !match.Key.CIDRAllows(snapshot.ClientIPFromRequest(r.RemoteAddr)) {
+		cleanup()
+		writeA2AError(w, r, http.StatusForbidden, "key_cidr_denied", "permission_error", "Virtual Key CIDR allowlist denies this source.")
 		return snapshot.KeyMatchResult{}, r.Context(), noop, false
 	}
 	if !routeAllowlistPermitsA2A(match.Key.AllowedRoutes, routePath) {

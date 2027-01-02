@@ -8,6 +8,7 @@ import (
 	"encoding/csv"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -145,9 +146,10 @@ func TestDEF052_053_077_078_079_Round4FinOpsAndPricingRegressions(t *testing.T) 
 	var vkPrefixes []string
 	for i := 0; i < 2; i++ {
 		recVK := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/virtual-keys", ownerCookie, boot.CSRFToken, "", map[string]any{
-			"project_id": boot.ProjectID,
-			"env_id":     boot.EnvID,
-			"name":       "Duplicate Ops Key",
+			"allowed_planes": []string{"PROVIDER"},
+			"project_id":     boot.ProjectID,
+			"env_id":         boot.EnvID,
+			"name":           "Duplicate Ops Key",
 		})
 		if recVK.Code != http.StatusCreated {
 			t.Fatalf("POST /virtual-keys[%d] code=%d body=%s", i, recVK.Code, recVK.Body.String())
@@ -468,7 +470,7 @@ func TestDEF072_ClusterNodesAndDR03KeyRetirementGate(t *testing.T) {
 	ctx := context.Background()
 	nowMs := h.fk.Now().UTC().UnixMilli()
 
-	// Stage kek_v2, promote active, and rewrap org DEKs from kek_v1 -> kek_v2.
+	// Stage kek_v2, promote active, and rewrap org DEKs from kek_part2_v1 -> kek_v2.
 	key2 := make([]byte, 32)
 	for i := range key2 {
 		key2[i] = byte(i + 1)
@@ -476,7 +478,7 @@ func TestDEF072_ClusterNodesAndDR03KeyRetirementGate(t *testing.T) {
 	if err := h.kek.RegisterKey("kek_v2", key2, true); err != nil {
 		t.Fatalf("RegisterKey kek_v2: %v", err)
 	}
-	if _, err := h.vault.RewrapAllOrgDEKs(ctx, "kek_v1", "kek_v2"); err != nil {
+	if _, err := h.vault.RewrapAllOrgDEKs(ctx, "kek_part2_v1", "kek_v2"); err != nil {
 		t.Fatalf("RewrapAllOrgDEKs: %v", err)
 	}
 
@@ -495,7 +497,7 @@ func TestDEF072_ClusterNodesAndDR03KeyRetirementGate(t *testing.T) {
 				node_id, role, listen_addr, config_epoch, snapshot_age_ms,
 				health, storage_engine, wal_bytes, loaded_kek_ids_json,
 				last_heartbeat_ms, started_at_ms
-			) VALUES (?, ?, ?, ?, 15, ?, 'sqlite_wal', 4096, '["kek_v1","kek_v2"]', ?, ?)
+			) VALUES (?, ?, ?, ?, 15, ?, 'sqlite_wal', 4096, '["kek_part2_v1","kek_v2"]', ?, ?)
 			ON CONFLICT(node_id) DO UPDATE SET
 				config_epoch = excluded.config_epoch,
 				health = excluded.health,
@@ -515,11 +517,24 @@ func TestDEF072_ClusterNodesAndDR03KeyRetirementGate(t *testing.T) {
 		t.Fatalf("DEF-072 expected cluster-status to report lagging node, got %d body=%s", recLaggingStatus.Code, recLaggingStatus.Body.String())
 	}
 
-	recRetireLagging := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/ops/keys/retire", ownerCookie, boot.CSRFToken, "", map[string]any{
-		"key_id": "kek_v1",
-	})
-	if recRetireLagging.Code != http.StatusConflict || !strings.Contains(recRetireLagging.Body.String(), "cluster_node_sync_incomplete") {
-		t.Fatalf("DEF-072 expected 409 cluster_node_sync_incomplete while dp-node-1 lags, got %d body=%s", recRetireLagging.Code, recRetireLagging.Body.String())
+	// SA High-1: retirement runs the canonical two-step Four-Eyes flow
+	// (stage as owner, decide as second operator); the single-operator
+	// legacy route no longer exists.
+	registerVaultKEKSecondOperator(t, h)
+	retirePath := "/admin/v1/vault/keks/kek_part2_v1/retire"
+	decideRetire := func() *httptest.ResponseRecorder {
+		crID, version := stageVaultKEKChange(t, h, ownerCookie, boot.CSRFToken, retirePath, map[string]any{})
+		return decideVaultKEKChange(t, h, retirePath, map[string]any{
+			"change_request_id": crID,
+			"expected_version":  version,
+		})
+	}
+	recRetireLagging := decideRetire()
+	// TP-IMP-0056/BR-095-02: retirement keys on loaded_kek_ids_json ring
+	// skew across active nodes (409 kek_ring_skew_detected identifying
+	// every skewed node), not epoch lag.
+	if recRetireLagging.Code != http.StatusConflict || !strings.Contains(recRetireLagging.Body.String(), "kek_ring_skew_detected") || !strings.Contains(recRetireLagging.Body.String(), "dp-node-1") {
+		t.Fatalf("DEF-072 expected 409 kek_ring_skew_detected naming dp-node-1 while it still loads kek_part2_v1, got %d body=%s", recRetireLagging.Code, recRetireLagging.Body.String())
 	}
 
 	// Stale node heartbeat (> 15s old) must also block KEK retirement and surface stale=true.
@@ -528,32 +543,34 @@ func TestDEF072_ClusterNodesAndDR03KeyRetirementGate(t *testing.T) {
 	if recStaleStatus.Code != http.StatusOK || !strings.Contains(recStaleStatus.Body.String(), `"stale":true`) {
 		t.Fatalf("DEF-072 expected cluster-status to surface stale=true, got %d body=%s", recStaleStatus.Code, recStaleStatus.Body.String())
 	}
-	recRetireStale := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/ops/keys/retire", ownerCookie, boot.CSRFToken, "", map[string]any{
-		"key_id": "kek_v1",
-	})
-	if recRetireStale.Code != http.StatusConflict || !strings.Contains(recRetireStale.Body.String(), "cluster_node_sync_incomplete") {
-		t.Fatalf("DEF-072 expected 409 cluster_node_sync_incomplete while dp-node-1 stale, got %d body=%s", recRetireStale.Code, recRetireStale.Body.String())
+	recRetireStale := decideRetire()
+	// Stale heartbeat still lists kek_part2_v1 (ON CONFLICT keeps loaded set):
+	// no staleness exemption — a partitioned holder blocks retirement.
+	if recRetireStale.Code != http.StatusConflict || !strings.Contains(recRetireStale.Body.String(), "kek_ring_skew_detected") || !strings.Contains(recRetireStale.Body.String(), "dp-node-1") {
+		t.Fatalf("DEF-072 expected 409 kek_ring_skew_detected naming stale dp-node-1 while it still loads kek_part2_v1, got %d body=%s", recRetireStale.Code, recRetireStale.Body.String())
 	}
 
-	// Once all nodes are synchronized and healthy, retiring kek_v1 succeeds while kek_v2 remains active.
+	// Once every node's heartbeat proves kek_part2_v1 scrubbed (loaded set no
+	// longer lists it), retiring kek_part2_v1 succeeds while kek_v2 remains active.
 	insertNode("dp-node-1", "data-plane", currentEpoch, nowMs, "ok")
-	recRetireOK := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/ops/keys/retire", ownerCookie, boot.CSRFToken, "", map[string]any{
-		"key_id": "kek_v1",
-	})
+	if _, err := h.st.RawDB().ExecContext(ctx, `UPDATE cluster_nodes SET loaded_kek_ids_json = '["kek_v2"]'`); err != nil {
+		t.Fatalf("scrub loaded_kek_ids_json: %v", err)
+	}
+	recRetireOK := decideRetire()
 	if recRetireOK.Code != http.StatusOK {
-		t.Fatalf("DEF-072 expected 200 retiring kek_v1 after 100%% node sync, got %d body=%s", recRetireOK.Code, recRetireOK.Body.String())
+		t.Fatalf("DEF-072 expected 200 retiring kek_part2_v1 after 100%% node sync, got %d body=%s", recRetireOK.Code, recRetireOK.Body.String())
 	}
 	var retireResp struct {
 		RetiredKeyID  string   `json:"retired_key_id"`
 		VerifiedNodes []string `json:"verified_nodes"`
 	}
 	mustDecodeJSON(t, recRetireOK.Body.Bytes(), &retireResp)
-	if retireResp.RetiredKeyID != "kek_v1" || len(retireResp.VerifiedNodes) != 2 {
+	if retireResp.RetiredKeyID != "kek_part2_v1" || len(retireResp.VerifiedNodes) != 2 {
 		t.Fatalf("unexpected retire response: %+v", retireResp)
 	}
 	loaded := strings.Join(h.vault.LoadedKeyIDs(ctx), ",")
-	if strings.Contains(loaded, "kek_v1") || !strings.Contains(loaded, "kek_v2") {
-		t.Fatalf("expected kek_v1 retired and kek_v2 active, loaded=%q", loaded)
+	if strings.Contains(loaded, "kek_part2_v1") || !strings.Contains(loaded, "kek_v2") {
+		t.Fatalf("expected kek_part2_v1 retired and kek_v2 active, loaded=%q", loaded)
 	}
 }
 
@@ -837,8 +854,15 @@ func TestAuditRound4_UnquarantineOrgSwitchAndConnectionSecretKinds(t *testing.T)
 	// 2. Reject non-provider secret kinds (WEBHOOK_HMAC_SECRET, OCI_REGISTRY_AUTH) on provider connection create/update.
 	adpID := seedLocalOpenAIAdapter(t, h, "api.openai.com")
 	for _, kind := range []string{"WEBHOOK_HMAC_SECRET", "OCI_REGISTRY_AUTH"} {
+		secretValue := "secret-val-123456"
+		if kind == "OCI_REGISTRY_AUTH" {
+			// TP-IMP-0062 / FEAT-015: OCI material must be org-scoped
+			// JSON {username,password}; the kind-mismatch assertion below
+			// is unchanged.
+			secretValue = `{"username":"robot","password":"secret-val-123456"}`
+		}
 		recSec := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/secrets", ownerCookie, boot.CSRFToken, "", map[string]any{
-			"name": "non-prov-" + kind, "secret_kind": kind, "secret_value": "secret-val-123456",
+			"name": "non-prov-" + kind, "secret_kind": kind, "secret_value": secretValue,
 		})
 		if recSec.Code != http.StatusCreated {
 			t.Fatalf("create secret %s code=%d body=%s", kind, recSec.Code, recSec.Body.String())
@@ -856,5 +880,3 @@ func TestAuditRound4_UnquarantineOrgSwitchAndConnectionSecretKinds(t *testing.T)
 		}
 	}
 }
-
-

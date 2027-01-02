@@ -1,0 +1,31 @@
+{
+  "schema": "tanpopo/teep05-assurance-item-v1",
+  "oracle_teep04_ledger_sha": "784a0c8e6f98ce467b1d809bec3e9aad6a0d2207",
+  "oracle_teep05_plan_sha": "57b20aaa57233522eea63be796d2314323629c66",
+  "obligation_id": "DEF-004",
+  "category": "HISTORICAL_QA_DEFECT_PARTIAL",
+  "severity": "MODERATE",
+  "preserved_teep04_status": "OPEN_UNVERIFIED_IN_PRODUCTION",
+  "required_verification_gate": "Post-TEEP-05 Regression & E2E Suite",
+  "mapped_units_all": [
+    "TP-IMP-0056",
+    "TP-IMP-0111"
+  ],
+  "mapped_units_w0_w5": [
+    "TP-IMP-0056"
+  ],
+  "mapped_units_w5b_w6": [
+    "TP-IMP-0111"
+  ],
+  "required_w0_w5_wave_exit_gate": "TP-IMP-0058",
+  "w0_w5_eligibility_class": "W0_W5_INTERMEDIATE_EVIDENCE_PENDING_W5B_W6_CERT",
+  "max_allowed_w0_w5_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+  "active_status": "IMPLEMENTED_AND_WAVE_VERIFIED_PENDING_W5B_W6_CERTIFICATION",
+  "closed_in_w0_w5": false,
+  "evidence_records": [
+    {
+      "sha": "a3f6ddf75ce7a96f2e950c606170126fecdca266",
+      "ref": "qa-TP-IMP-0058"
+    }
+  ]
+}

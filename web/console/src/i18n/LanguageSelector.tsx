@@ -1,5 +1,5 @@
 import {useEffect, useMemo, useRef} from 'react';
-import {Selector} from '@astryxdesign/core/Selector';
+import {SelectField} from '../ui/primitives/SelectField';
 import {SUPPORTED_LOCALES, isSupportedLocale} from './locales';
 import {useI18n} from './I18nProvider';
 
@@ -30,7 +30,8 @@ export function LanguageSelector({id = 'language-selector', className = ''}: {id
     [],
   );
 
-  // Align Astryx Selector's macOS-style selected-item overlay on the very first open:
+  // Align the backing Selector's macOS-style selected-item overlay on the very first open
+  // (workaround preserved from RC9; the TDS SelectField renders the same Selector DOM):
   // Astryx measures --_selector-overlay-margin in a layout effect before its passive scroll effect
   // scrolls the selected option into view, so bottom-of-list locales (e.g. vi) otherwise
   // jump upward by scrollTop on the first open. Scrolling the selected option into view and
@@ -99,7 +100,7 @@ export function LanguageSelector({id = 'language-selector', className = ''}: {id
 
   return (
     <div ref={rootRef} className={className ? `tp-lang-selector ${className}` : 'tp-lang-selector'}>
-      <Selector
+      <SelectField
         id={id}
         label={t('common.language')}
         isLabelHidden

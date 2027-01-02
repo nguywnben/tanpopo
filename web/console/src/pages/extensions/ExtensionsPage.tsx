@@ -2,23 +2,37 @@ import {useCallback, useEffect, useMemo, useRef, useState, type FormEvent} from 
 import {Download, Upload} from 'lucide-react';
 import {
   approveExtension,
+  disableExtension,
   getExtensionBlastRadius,
   getExtensionLockfile,
   inspectExtensionPermissions,
   listExtensionInstallations,
   listMarketplaceCatalog,
+  promoteExtensionCanary,
   quarantineExtension,
+  requestMarketplaceReview,
   rollbackExtension,
   stageExtensionInstall,
   uninstallExtension,
   unquarantineExtension,
   upgradeExtension,
+  validatePublisherSubmission,
+  yankMarketplaceVersion,
 } from '../../api/catalogClient';
 import type {components} from '../../api/generated';
 import {useI18n} from '../../i18n/I18nProvider';
+import {
+  DeclarativeSlotHost,
+  fetchExtensionUiData,
+  invokeExtensionUiAction,
+  listDeclarativeUiDescriptors,
+  type DeclarativeActionRequest,
+  type DeclarativeDescriptor,
+  type DeclarativeDescriptorEnvelope,
+} from '../../ui/declarative';
 import {useRouter} from '../../router/RouterContext';
-import {DataTable} from '../../ui/DataTable';
-import {ConfirmDialog, Drawer, Modal} from '../../ui/Overlays';
+import {DataTable} from '../../ui/primitives/DataTable';
+import {ConfirmDialog, Drawer, Modal} from '../../ui/primitives/Overlays';
 import {
   Banner,
   Button,
@@ -30,6 +44,7 @@ import {
   SelectField,
   StatusPill,
   Tabs,
+  TextAreaField,
   TextField,
   formatOperationalState,
   stateTone,
@@ -38,6 +53,8 @@ import {
 type Role = components['schemas']['RbacRole'];
 type Installation = components['schemas']['ExtensionInstallation'];
 type PermissionDiff = components['schemas']['ExtensionPermissionDiff'];
+type NutritionLabel = components['schemas']['SecurityNutritionLabel'];
+type PublisherReport = components['schemas']['PublisherValidationReport'];
 type CatalogEntry = {
   id: string;
   name: string;
@@ -52,6 +69,10 @@ type CatalogEntry = {
   description: string;
   source_uri: string;
   sha256: string;
+  nutrition?: NutritionLabel;
+  contract_version?: string;
+  channel?: string;
+  yanked?: boolean;
 };
 
 const canOperate = (roles: Role[]) => roles.includes('OPERATOR');
@@ -59,13 +80,16 @@ const canApprove = (roles: Role[]) => roles.some(role => ['OPERATOR', 'ORG_OWNER
 
 export function ExtensionsPage({pathname, roles}: {pathname: string; roles: Role[]}) {
   const {navigate} = useRouter();
-  const {t} = useI18n();
+  const {t, tEnum} = useI18n();
   const activeTab = pathname.startsWith('/extensions/marketplace')
     ? 'marketplace'
     : pathname.startsWith('/extensions/lockfile')
       ? 'lockfile'
       : 'installed';
   const [installations, setInstallations] = useState<Installation[]>([]);
+  // TP-IMP-0087: host-rendered declarative slots (settings_form/dashboard_widget).
+  const [uiSlots, setUiSlots] = useState<DeclarativeDescriptorEnvelope[]>([]);
+  const [uiSlotData, setUiSlotData] = useState<Record<string, Record<string, unknown>>>({});
   const [catalog, setCatalog] = useState<CatalogEntry[]>([]);
   const [offlineCatalog, setOfflineCatalog] = useState(false);
   const [lockfile, setLockfile] = useState('');
@@ -78,6 +102,29 @@ export function ExtensionsPage({pathname, roles}: {pathname: string; roles: Role
   const [trustFilter, setTrustFilter] = useState('ALL');
   const [capFilter, setCapFilter] = useState('ALL');
   const [sigFilter, setSigFilter] = useState('ALL');
+  const [abiFilter, setAbiFilter] = useState('ALL');
+  const [canaryWeight, setCanaryWeight] = useState('');
+  // TP-IMP-0088 publisher validation portal (FEAT-106).
+  const [pubSlug, setPubSlug] = useState('');
+  const [pubVersion, setPubVersion] = useState('');
+  const [pubChannel, setPubChannel] = useState('stable');
+  const [pubIssuer, setPubIssuer] = useState('');
+  const [pubSubject, setPubSubject] = useState('');
+  const [pubFulcio, setPubFulcio] = useState('');
+  const [pubRekor, setPubRekor] = useState('');
+  const [pubSpdx, setPubSpdx] = useState('Apache-2.0');
+  const [pubMerkleBuilt, setPubMerkleBuilt] = useState('');
+  const [pubMerkleExpected, setPubMerkleExpected] = useState('');
+  const [pubFuzz, setPubFuzz] = useState('30');
+  const [pubSbom, setPubSbom] = useState('CycloneDX-1.6');
+  const [pubCritical, setPubCritical] = useState('0');
+  const [pubHigh, setPubHigh] = useState('0');
+  const [pubWaived, setPubWaived] = useState('0');
+  const [pubManifest, setPubManifest] = useState('');
+  const [pubPatch, setPubPatch] = useState(true);
+  const [pubDeltaEmpty, setPubDeltaEmpty] = useState(true);
+  const [pubCassettes, setPubCassettes] = useState('');
+  const [pubReport, setPubReport] = useState<PublisherReport | null>(null);
 
   const [stageOpen, setStageOpen] = useState(false);
   const [stageUri, setStageUri] = useState('');
@@ -93,7 +140,7 @@ export function ExtensionsPage({pathname, roles}: {pathname: string; roles: Role
   const [ackUnverified, setAckUnverified] = useState(false);
   const [ackDelta, setAckDelta] = useState(false);
 
-  const [actionTarget, setActionTarget] = useState<{row: Installation; kind: 'rollback' | 'quarantine' | 'unquarantine' | 'uninstall' | 'discardCandidate'; impact: {projects: string[]; connections: string[]}} | null>(null);
+  const [actionTarget, setActionTarget] = useState<{row: Installation; kind: 'rollback' | 'quarantine' | 'unquarantine' | 'uninstall' | 'discardCandidate' | 'disable' | 'promoteCanary'; impact: {projects: string[]; connections: string[]}} | null>(null);
   const [actionReason, setActionReason] = useState('');
   const reloadSeqRef = useRef(0);
 
@@ -128,6 +175,53 @@ export function ExtensionsPage({pathname, roles}: {pathname: string; roles: Role
 
   useEffect(() => { void reload(); }, [reload]);
 
+  const loadUiSlots = useCallback(async () => {
+    try {
+      const envelopes = await listDeclarativeUiDescriptors();
+      setUiSlots(envelopes);
+      const dataMap: Record<string, Record<string, unknown>> = {};
+      await Promise.all(
+        envelopes.flatMap(envelope => {
+          const descriptor = envelope.descriptor as unknown as DeclarativeDescriptor;
+          const contributions = Array.isArray(descriptor?.contributions) ? descriptor.contributions : [];
+          return contributions
+            .filter(contribution => contribution.data_source_id)
+            .map(async contribution => {
+              try {
+                dataMap[`${envelope.installation_id}:${contribution.data_source_id}`] = await fetchExtensionUiData(
+                  envelope.installation_id,
+                  contribution.data_source_id as string,
+                );
+              } catch {
+                // Unbound slot: the host renders empty values; render faults
+                // are isolated by ExtensionErrorBoundary.
+              }
+            });
+        }),
+      );
+      setUiSlotData(dataMap);
+    } catch {
+      setUiSlots([]);
+      setUiSlotData({});
+    }
+  }, []);
+
+  useEffect(() => { void loadUiSlots(); }, [loadUiSlots]);
+
+  const handleDeclarativeAction = useCallback(
+    async (installationId: string, request: DeclarativeActionRequest) => {
+      const installation = installations.find(item => item.id === installationId);
+      if (!installation) return;
+      try {
+        await invokeExtensionUiAction(installationId, request, installation.version);
+        await loadUiSlots();
+      } catch (cause) {
+        setError(errText(cause, t));
+      }
+    },
+    [installations, loadUiSlots, t],
+  );
+
   useEffect(() => {
     if (activeTab === 'lockfile' && !lockfile) {
       getExtensionLockfile()
@@ -143,11 +237,17 @@ export function ExtensionsPage({pathname, roles}: {pathname: string; roles: Role
           (trustFilter === 'ALL' || item.origin_trust_tier === trustFilter) &&
           (capFilter === 'ALL' || item.capabilities.includes(capFilter)) &&
           (sigFilter === 'ALL' || (sigFilter === 'SIGNED' ? item.signature_verified : !item.signature_verified)) &&
+          (abiFilter === 'ALL' || item.contract_version === abiFilter) &&
           `${item.name} ${item.package_id} ${item.description} ${item.capabilities.join(' ')}`
             .toLowerCase()
             .includes(query.toLowerCase()),
       ),
-    [catalog, trustFilter, capFilter, sigFilter, query],
+    [catalog, trustFilter, capFilter, sigFilter, abiFilter, query],
+  );
+
+  const abiOptions = useMemo(
+    () => [...new Set(catalog.map(item => item.contract_version).filter((v): v is string => Boolean(v)))].sort(),
+    [catalog],
   );
 
   async function openReview(installationId: string, mode: 'install' | 'upgrade') {
@@ -265,11 +365,19 @@ export function ExtensionsPage({pathname, roles}: {pathname: string; roles: Role
     setError('');
     setActivatedNoticePkg(null);
     const pkgId = reviewDiff.package_id;
+    const canaryBps = canaryWeight.trim() === '' ? undefined : Number(canaryWeight);
+    if (canaryBps !== undefined && (!Number.isInteger(canaryBps) || canaryBps < 0 || canaryBps > 10000)) {
+      setError(t('extensions.marketplace.canaryWeightInvalid'));
+      setBusy(false);
+      return;
+    }
     try {
-      const updated = await approveExtension(reviewDiff.installation_id, reviewEtag, enableImmediately, ackUnverified);
+      const updated = await approveExtension(reviewDiff.installation_id, reviewEtag, enableImmediately, ackUnverified, canaryBps);
       setReviewDiff(null);
       await reload();
-      if (enableImmediately && updated.state === 'ENABLED_ACTIVE') {
+      if (updated.state === 'CANARY_ACTIVE') {
+        setNotice(t('extensions.marketplace.canaryActiveNotice', {bps: updated.canary_weight_bps ?? canaryBps ?? 0}));
+      } else if (enableImmediately && updated.state === 'ENABLED_ACTIVE') {
         setActivatedNoticePkg(pkgId);
         setNotice(t('extensions.activatedGoProviders', {pkg: pkgId}));
       } else {
@@ -282,7 +390,7 @@ export function ExtensionsPage({pathname, roles}: {pathname: string; roles: Role
     }
   }
 
-  async function prepareLifecycleAction(row: Installation, kind: 'rollback' | 'quarantine' | 'unquarantine' | 'uninstall' | 'discardCandidate') {
+  async function prepareLifecycleAction(row: Installation, kind: 'rollback' | 'quarantine' | 'unquarantine' | 'uninstall' | 'discardCandidate' | 'disable' | 'promoteCanary') {
     setError('');
     setActionReason('');
     let impact = {projects: [] as string[], connections: [] as string[]};
@@ -310,15 +418,90 @@ export function ExtensionsPage({pathname, roles}: {pathname: string; roles: Role
       if (kind === 'quarantine') await quarantineExtension(row.id, `"v${row.version}"`, actionReason.trim());
       if (kind === 'unquarantine') await unquarantineExtension(row.id, `"v${row.version}"`, actionReason.trim());
       if (kind === 'uninstall' || kind === 'discardCandidate') await uninstallExtension(row.id, `"v${row.version}"`);
+      if (kind === 'disable') await disableExtension(row.id, `"v${row.version}"`, actionReason.trim());
+      if (kind === 'promoteCanary') await promoteExtensionCanary(row.id, `"v${row.version}"`, actionReason.trim());
       setActionTarget(null);
       await reload();
       if (kind === 'quarantine') setNotice(t('extensions.quarantinedNotice', {pkg: row.package_id}));
       else if (kind === 'unquarantine') setNotice(t('extensions.unquarantinedNotice', {pkg: row.package_id}));
       else if (kind === 'rollback') setNotice(t('extensions.rollbackCompleted', {pkg: row.package_id}));
       else if (kind === 'discardCandidate') setNotice(t('extensions.candidateDiscardedNotice', {pkg: row.package_id}));
+      else if (kind === 'disable') setNotice(t('extensions.marketplace.disableDone'));
+      else if (kind === 'promoteCanary') setNotice(t('extensions.marketplace.canaryPromoted'));
       else setNotice(t('extensions.uninstallCompleted', {pkg: row.package_id}));
     } catch (cause) {
       setActionTarget(null);
+      setError(errText(cause, t));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleRequestReview(entry: CatalogEntry) {
+    setError('');
+    setNotice('');
+    setBusy(true);
+    try {
+      await requestMarketplaceReview(entry.package_id, entry.name, entry.version);
+      setNotice(t('extensions.marketplace.reviewRequested'));
+    } catch (cause) {
+      setError(errText(cause, t));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleYank(entry: CatalogEntry) {
+    setError('');
+    setNotice('');
+    setBusy(true);
+    try {
+      await yankMarketplaceVersion(entry.package_id, entry.version);
+      await reload();
+      setNotice(t('extensions.marketplace.yankDone'));
+    } catch (cause) {
+      setError(errText(cause, t));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handlePublisherValidate(event: FormEvent) {
+    event.preventDefault();
+    setError('');
+    setBusy(true);
+    setPubReport(null);
+    try {
+      const report = await validatePublisherSubmission({
+        submission: {
+          package_slug: pubSlug.trim(),
+          version: pubVersion.trim(),
+          channel: pubChannel as 'alpha' | 'rc' | 'stable',
+          is_patch_release: pubPatch,
+          delta_p_empty: pubDeltaEmpty,
+          oidc_issuer: pubIssuer.trim(),
+          oidc_subject: pubSubject.trim(),
+          fulcio_cert_ref: pubFulcio.trim(),
+          rekor_log_index: Number(pubRekor || '0'),
+          manifest_valid: false,
+          spdx_license: pubSpdx.trim(),
+          built_tree_merkle_sha256: pubMerkleBuilt.trim(),
+          expected_tree_merkle_sha256: pubMerkleExpected.trim(),
+          cassette_categories: pubCassettes.split(',').map(v => v.trim()).filter(Boolean),
+          fuzz_seconds: Number(pubFuzz || '0'),
+          sbom_format: pubSbom.trim(),
+          critical_cves: Number(pubCritical || '0'),
+          high_cves: Number(pubHigh || '0'),
+          waived_cves: Number(pubWaived || '0'),
+        },
+        ...(pubManifest.trim() ? {manifest_yaml: pubManifest} : {}),
+      });
+      setPubReport(report);
+      if (report.verdict === 'BLOCKED') {
+        const blocked = report.stages?.find(stage => stage.status === 'BLOCKED');
+        setError(t('extensions.marketplace.publisherBlockedAt', {stage: blocked?.stage ?? 0}));
+      }
+    } catch (cause) {
       setError(errText(cause, t));
     } finally {
       setBusy(false);
@@ -432,7 +615,7 @@ export function ExtensionsPage({pathname, roles}: {pathname: string; roles: Role
                 width: '15%',
                 render: row => <span>{formatSignatureProvenance(row.signature_verified === true, row.signing_key_fingerprint, t, row.enterprise_signed)}</span>,
               },
-              {id: 'tier', header: t('extensions.col.executionTier'), width: '19%', render: row => <span className="mono">{row.execution_tier}</span>},
+              {id: 'tier', header: t('extensions.col.executionTier'), width: '19%', render: row => <span className="mono">{tEnum('executionTier', row.execution_tier)}</span>},
               {
                 id: 'actions',
                 header: t('common.actions'),
@@ -458,6 +641,12 @@ export function ExtensionsPage({pathname, roles}: {pathname: string; roles: Role
                               ...(row.state === 'QUARANTINED'
                                 ? [{id: 'unquarantine', label: t('extensions.action.unquarantine'), onClick: () => void prepareLifecycleAction(row, 'unquarantine')}]
                                 : [{id: 'quarantine', label: t('extensions.action.quarantine'), variant: 'destructive' as const, onClick: () => void prepareLifecycleAction(row, 'quarantine')}]),
+                              ...(row.state === 'ENABLED_ACTIVE' || row.state === 'CANARY_ACTIVE'
+                                ? [{id: 'disable', label: t('extensions.marketplace.disable'), onClick: () => void prepareLifecycleAction(row, 'disable')}]
+                                : []),
+                              ...(row.state === 'CANARY_ACTIVE'
+                                ? [{id: 'promoteCanary', label: t('extensions.marketplace.promoteCanary'), onClick: () => void prepareLifecycleAction(row, 'promoteCanary')}]
+                                : []),
                               ...(row.state === 'UPDATING_PENDING_RECONSENT'
                                 ? [{id: 'discardCandidate', label: t('extensions.action.discardCandidate'), variant: 'destructive' as const, onClick: () => void prepareLifecycleAction(row, 'discardCandidate')}]
                                 : []),
@@ -511,6 +700,18 @@ export function ExtensionsPage({pathname, roles}: {pathname: string; roles: Role
             </div>
             <div className="tp-toolbar-field">
               <SelectField
+                label={t('extensions.marketplace.abiFilter')}
+                size="sm"
+                value={abiFilter}
+                onChange={setAbiFilter}
+                options={[
+                  {value: 'ALL', label: t('extensions.marketplace.allAbi')},
+                  ...abiOptions.map(v => ({value: v, label: v})),
+                ]}
+              />
+            </div>
+            <div className="tp-toolbar-field">
+              <SelectField
                 label={t('extensions.publisherSignature')}
                 size="sm"
                 value={sigFilter}
@@ -541,6 +742,17 @@ export function ExtensionsPage({pathname, roles}: {pathname: string; roles: Role
                     <span style={{fontWeight: 600}}>{row.name}</span>
                     <span className="mono tp-muted">{row.package_id} · v{row.version}</span>
                     <span className="tp-muted">{row.description}</span>
+                    {row.yanked ? <StatusPill tone="warn" label={t('extensions.marketplace.yankedLabel')} /> : null}
+                    {row.nutrition ? (
+                      <span className="tp-muted">
+                        {t('extensions.marketplace.nutritionEgress', {count: row.nutrition.allowed_egress_hosts?.length ?? 0})}
+                        {' · '}
+                        {t('extensions.marketplace.nutritionSecrets', {count: row.nutrition.secret_slots?.length ?? 0})}
+                        {' · '}
+                        {t('extensions.marketplace.nutritionMemory', {mib: row.nutrition.max_memory_mib ?? 0})}
+                        {row.nutrition.inspect_request_body || row.nutrition.inspect_response_body ? ` · ${t('extensions.marketplace.nutritionInspect')}` : ''}
+                      </span>
+                    ) : null}
                   </div>
                 ),
               },
@@ -551,7 +763,7 @@ export function ExtensionsPage({pathname, roles}: {pathname: string; roles: Role
                 width: '14%',
                 render: row => <span>{formatSignatureProvenance(row.signature_verified, row.signing_key_fingerprint, t, row.enterprise_signed)}</span>,
               },
-              {id: 'tier', header: t('extensions.col.tier'), width: '15%', render: row => <span className="mono">{row.execution_tier}</span>},
+              {id: 'tier', header: t('extensions.col.tier'), width: '15%', render: row => <span className="mono">{tEnum('executionTier', row.execution_tier)}</span>},
               {id: 'caps', header: t('extensions.col.capabilities'), width: '14%', render: row => <span className="tp-muted">{row.capabilities.join(', ') || '—'}</span>},
               {
                 id: 'actions',
@@ -588,20 +800,117 @@ export function ExtensionsPage({pathname, roles}: {pathname: string; roles: Role
                     }
                     return <StatusPill tone="ok" label={t('extensions.installedLabel')} />;
                   }
-                  return operator ? (
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      disabled={busy || !row.source_uri || !/^[a-f0-9]{64}$/.test(row.sha256)}
-                      onClick={() => void handleStageCatalog(row)}
-                    >
-                      {t('extensions.stageForReview')}
-                    </Button>
-                  ) : null;
+                  if (row.yanked) {
+                    return <StatusPill tone="warn" label={t('extensions.marketplace.yankedCannotInstall')} />;
+                  }
+                  if (!operator) {
+                    return (
+                      <div className="tp-stack-sm">
+                        <Button variant="secondary" size="sm" disabled={busy} onClick={() => void handleRequestReview(row)}>
+                          {t('extensions.marketplace.requestReview')}
+                        </Button>
+                        {row.origin_trust_tier === 'unverified_external' ? (
+                          <span className="tp-muted">{t('extensions.marketplace.trustBlocked')}</span>
+                        ) : null}
+                      </div>
+                    );
+                  }
+                  return (
+                    <div className="tp-stack-sm">
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        disabled={busy || !row.source_uri || !/^[a-f0-9]{64}$/.test(row.sha256)}
+                        onClick={() => void handleStageCatalog(row)}
+                      >
+                        {t('extensions.stageForReview')}
+                      </Button>
+                      <Button variant="ghost" size="sm" disabled={busy} onClick={() => void handleYank(row)}>
+                        {t('extensions.marketplace.yank')}
+                      </Button>
+                    </div>
+                  );
                 },
               },
             ]}
           />
+          {(operator || approver) ? (
+            <section className="tp-section">
+              <SectionHeader title={t('extensions.marketplace.publisherTitle')} />
+              <form className="tp-stack" onSubmit={handlePublisherValidate}>
+                <div className="tp-toolbar">
+                  <div className="tp-toolbar-field"><TextField label={t('extensions.marketplace.publisherSlug')} fieldSize="sm" required value={pubSlug} onChange={event => setPubSlug(event.target.value)} /></div>
+                  <div className="tp-toolbar-field"><TextField label={t('extensions.marketplace.publisherVersion')} fieldSize="sm" required value={pubVersion} onChange={event => setPubVersion(event.target.value)} /></div>
+                  <div className="tp-toolbar-field">
+                    <SelectField label={t('extensions.marketplace.publisherChannel')} size="sm" value={pubChannel} onChange={setPubChannel} options={[{value: 'alpha', label: 'alpha'}, {value: 'rc', label: 'rc'}, {value: 'stable', label: 'stable'}]} />
+                  </div>
+                </div>
+                <TextField label={t('extensions.marketplace.publisherOidcIssuer')} fieldSize="sm" value={pubIssuer} onChange={event => setPubIssuer(event.target.value)} />
+                <TextField label={t('extensions.marketplace.publisherOidcSubject')} fieldSize="sm" value={pubSubject} onChange={event => setPubSubject(event.target.value)} />
+                <div className="tp-toolbar">
+                  <div className="tp-toolbar-field"><TextField label={t('extensions.marketplace.publisherFulcioRef')} fieldSize="sm" value={pubFulcio} onChange={event => setPubFulcio(event.target.value)} /></div>
+                  <div className="tp-toolbar-field"><TextField label={t('extensions.marketplace.publisherRekorIndex')} fieldSize="sm" inputMode="numeric" value={pubRekor} onChange={event => setPubRekor(event.target.value)} /></div>
+                  <div className="tp-toolbar-field"><TextField label={t('extensions.marketplace.publisherSpdx')} fieldSize="sm" value={pubSpdx} onChange={event => setPubSpdx(event.target.value)} /></div>
+                </div>
+                <TextField label={t('extensions.marketplace.publisherMerkleBuilt')} fieldSize="sm" value={pubMerkleBuilt} onChange={event => setPubMerkleBuilt(event.target.value)} />
+                <TextField label={t('extensions.marketplace.publisherMerkleExpected')} fieldSize="sm" value={pubMerkleExpected} onChange={event => setPubMerkleExpected(event.target.value)} />
+                <div className="tp-toolbar">
+                  <div className="tp-toolbar-field"><TextField label={t('extensions.marketplace.publisherFuzzSeconds')} fieldSize="sm" inputMode="numeric" value={pubFuzz} onChange={event => setPubFuzz(event.target.value)} /></div>
+                  <div className="tp-toolbar-field"><TextField label={t('extensions.marketplace.publisherSbomFormat')} fieldSize="sm" value={pubSbom} onChange={event => setPubSbom(event.target.value)} /></div>
+                  <div className="tp-toolbar-field"><TextField label={t('extensions.marketplace.publisherCritical')} fieldSize="sm" inputMode="numeric" value={pubCritical} onChange={event => setPubCritical(event.target.value)} /></div>
+                  <div className="tp-toolbar-field"><TextField label={t('extensions.marketplace.publisherHigh')} fieldSize="sm" inputMode="numeric" value={pubHigh} onChange={event => setPubHigh(event.target.value)} /></div>
+                  <div className="tp-toolbar-field"><TextField label={t('extensions.marketplace.publisherWaived')} fieldSize="sm" inputMode="numeric" value={pubWaived} onChange={event => setPubWaived(event.target.value)} /></div>
+                </div>
+                <TextField label={t('extensions.marketplace.publisherCassettes')} fieldSize="sm" hint={t('extensions.marketplace.publisherCassettesHint')} value={pubCassettes} onChange={event => setPubCassettes(event.target.value)} />
+                <CheckboxField label={t('extensions.marketplace.publisherPatch')} checked={pubPatch} onChange={setPubPatch} />
+                <CheckboxField label={t('extensions.marketplace.publisherDeltaEmpty')} checked={pubDeltaEmpty} onChange={setPubDeltaEmpty} />
+                <TextAreaField label={t('extensions.marketplace.publisherManifestYaml')} rows={6} value={pubManifest} onChange={event => setPubManifest(event.target.value)} />
+                <div><Button type="submit" variant="primary" size="sm" loading={busy}>{t('extensions.marketplace.publisherValidate')}</Button></div>
+              </form>
+              {pubReport ? (
+                <div className="tp-stack-sm">
+                  <Banner tone={pubReport.verdict === 'APPROVED' ? 'ok' : pubReport.verdict === 'APPROVED_PENDING_REVIEW' ? 'warn' : 'danger'}>
+                    {pubReport.verdict === 'APPROVED'
+                      ? t('extensions.marketplace.publisherAutoPromote')
+                      : pubReport.verdict === 'APPROVED_PENDING_REVIEW'
+                        ? t('extensions.marketplace.publisherNeedsReview')
+                        : t('extensions.marketplace.publisherBlockedAt', {stage: pubReport.stages?.find(stage => stage.status === 'BLOCKED')?.stage ?? 0})}
+                  </Banner>
+                  <ol className="tp-stack-sm">
+                    {(pubReport.stages ?? []).map(stage => (
+                      <li key={stage.stage} className="tp-row">
+                        <StatusPill tone={stage.status === 'PASS' ? 'ok' : 'danger'} label={`${stage.stage}. ${stage.name}: ${stage.status}`} />
+                        <span className="tp-muted">{stage.detail}</span>
+                      </li>
+                    ))}
+                  </ol>
+                </div>
+              ) : null}
+            </section>
+          ) : null}
+        </section>
+      ) : null}
+
+      {activeTab === 'installed' && uiSlots.length > 0 ? (
+        <section className="tp-section">
+          <SectionHeader title={t('extensions.declarative.sectionTitle')} count={uiSlots.length} />
+          {uiSlots.flatMap(envelope => {
+            const descriptor = envelope.descriptor as unknown as DeclarativeDescriptor;
+            const contributions = Array.isArray(descriptor?.contributions) ? descriptor.contributions : [];
+            return contributions
+              .filter(contribution => contribution.slot === 'settings_form' || contribution.slot === 'dashboard_widget')
+              .map(contribution => (
+                <DeclarativeSlotHost
+                  key={`${envelope.installation_id}:${contribution.contribution_id}`}
+                  contribution={contribution}
+                  actions={descriptor.actions ?? []}
+                  data={contribution.data_source_id ? uiSlotData[`${envelope.installation_id}:${contribution.data_source_id}`] : undefined}
+                  resetKey={`${envelope.installation_id}:${contribution.contribution_id}`}
+                  hasPermission={() => approver}
+                  onAction={request => handleDeclarativeAction(envelope.installation_id, request)}
+                />
+              ));
+          })}
         </section>
       ) : null}
 
@@ -719,6 +1028,13 @@ export function ExtensionsPage({pathname, roles}: {pathname: string; roles: Role
                 onChange={setAckUnverified}
               />
             ) : null}
+            <TextField
+              label={t('extensions.marketplace.canaryWeight')}
+              fieldSize="sm"
+              inputMode="numeric"
+              value={canaryWeight}
+              onChange={event => setCanaryWeight(event.target.value)}
+            />
             {!approver ? <Banner tone="warn">{t('extensions.cannotApprove')}</Banner> : null}
           </>
         ) : null}
@@ -750,7 +1066,11 @@ export function ExtensionsPage({pathname, roles}: {pathname: string; roles: Role
                       candidate: actionTarget.row.candidate_version ?? '',
                       active: actionTarget.row.active_version ?? '',
                     })
-                  : t('extensions.confirmDesc.uninstall')
+                  : actionTarget?.kind === 'disable'
+                    ? t('extensions.confirmDesc.disable')
+                    : actionTarget?.kind === 'promoteCanary'
+                      ? t('extensions.confirmDesc.promoteCanary')
+                      : t('extensions.confirmDesc.uninstall')
         }
         confirmLabel={actionTarget ? t(`extensions.confirmBtn.${actionTarget.kind}`) : t('common.action')}
         requireMatch={actionTarget?.kind === 'quarantine' ? (actionTarget.row.canonical_name || actionTarget.row.package_id) : undefined}
@@ -801,7 +1121,17 @@ function PermissionDiffView({diff}: {diff: PermissionDiff}) {
     },
   ];
 
+  const deltaP = diff.delta_p;
+  const deltaPSummary =
+    deltaP && ((deltaP.added_categories?.length ?? 0) > 0 || (deltaP.added_ui_slots?.length ?? 0) > 0)
+      ? [
+          ...(deltaP.added_categories?.length ? [{label: t('extensions.marketplace.deltaCategories'), value: deltaP.added_categories.join(', ')}] : []),
+          ...(deltaP.added_ui_slots?.length ? [{label: t('extensions.marketplace.deltaUiSlots'), value: deltaP.added_ui_slots.join(', ')}] : []),
+        ]
+      : [];
+
   return (
+    <div className="tp-stack-sm">
     <DataTable
       ariaLabel={t('extensions.diffAria')}
       rows={rows}
@@ -822,6 +1152,8 @@ function PermissionDiffView({diff}: {diff: PermissionDiff}) {
         },
       ]}
     />
+    {deltaPSummary.length > 0 ? <KeyValueList items={deltaPSummary} /> : null}
+    </div>
   );
 }
 
@@ -913,12 +1245,23 @@ function toCatalogEntry(value: unknown): CatalogEntry | null {
     description: typeof row.summary === 'string' ? row.summary : typeof row.description === 'string' ? row.description : '',
     source_uri: typeof row.source_uri === 'string' ? row.source_uri : '',
     sha256: typeof row.expected_sha256 === 'string' ? row.expected_sha256 : typeof row.sha256 === 'string' ? row.sha256 : '',
+    ...(row.nutrition && typeof row.nutrition === 'object' ? {nutrition: row.nutrition as NutritionLabel} : {}),
+    ...(typeof row.contract_version === 'string' && row.contract_version ? {contract_version: row.contract_version} : {}),
+    ...(typeof row.channel === 'string' && row.channel ? {channel: row.channel} : {}),
+    ...(row.yanked === true ? {yanked: true} : {}),
   };
 }
 
-function errText(cause: unknown, t: (key: string) => string, context?: 'upgrade'): string {
+function errText(cause: unknown, t: (key: string, vars?: Record<string, string | number>) => string, context?: 'upgrade'): string {
   const code = cause && typeof cause === 'object' && 'code' in cause ? String(cause.code) : '';
   const msg = cause instanceof Error ? cause.message : '';
+  if (code.includes('delta_p_consent_required')) {
+    return t('extensions.marketplace.errDeltaConsent');
+  }
+  if (code.includes('extension_in_use_by_active_resources')) {
+    const current = cause && typeof cause === 'object' && 'currentResource' in cause ? (cause as {currentResource?: {blocking_ids?: string[]}}).currentResource : undefined;
+    return t('extensions.marketplace.disableBlocked', {ids: current?.blocking_ids?.join(', ') ?? ''});
+  }
   if (code.includes('hash_mismatch')) {
     return t('extensions.errDigestMismatch');
   }

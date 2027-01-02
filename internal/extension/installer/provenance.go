@@ -26,18 +26,82 @@ const (
 
 var (
 	git40HexRe    = regexp.MustCompile(`^[0-9a-fA-F]{40}$`)
+	git64HexRe    = regexp.MustCompile(`^[0-9a-fA-F]{64}$`)
 	sha256AnyRe   = regexp.MustCompile(`^[0-9a-fA-F]{64}$`)
 	ociDigestPart = regexp.MustCompile(`@sha256:([0-9a-f]{64})$`)
 )
 
+// IsGitPinnedRef reports whether ref is an immutable 40-hex commit SHA
+// or 64-hex signed-tag object SHA (TP-IMP-0089/AC-110-01). Branch and
+// tag names (main, latest, v1.2.3) are mutable and never pinned.
+func IsGitPinnedRef(ref string) bool {
+	ref = strings.TrimSpace(ref)
+	return git40HexRe.MatchString(ref) || git64HexRe.MatchString(ref)
+}
+
+// GitSourceURI is a parsed git+https stage URI
+// (TP-IMP-0089/FEAT-110): git+https://<host>/<repo>.git//<subpath>?ref=<pin>.
+type GitSourceURI struct {
+	RepoURL string // https URL without the git+ scheme or ?ref= query
+	Subpath string // cleaned in-repo subpath ("" = repository root)
+	Ref     string // lowercase immutable 40/64-hex pin
+}
+
+// ParseGitSourceURI parses and validates a git+https stage URI. Branch
+// refs, embedded credentials, non-HTTPS schemes, missing refs, and
+// traversal subpaths fail closed with ErrUnpinnedGitReference.
+func ParseGitSourceURI(raw string) (GitSourceURI, error) {
+	uri := strings.TrimSpace(raw)
+	rest, ok := strings.CutPrefix(uri, "git+")
+	if !ok || rest == "" {
+		return GitSourceURI{}, fmt.Errorf("%w: git source %q must use git+https:// scheme", ErrUnpinnedGitReference, uri)
+	}
+	u, err := url.Parse(rest)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Fragment != "" {
+		return GitSourceURI{}, fmt.Errorf("%w: git source %q must be an https URL without embedded credentials", ErrUnpinnedGitReference, uri)
+	}
+	ref := strings.TrimSpace(u.Query().Get("ref"))
+	if !IsGitPinnedRef(ref) {
+		return GitSourceURI{}, fmt.Errorf("%w: git ref %q must be an immutable 40-hex commit or 64-hex signed-tag SHA (mutable branches/tags like main/latest forbidden)", ErrMutableGitRefProhibited, ref)
+	}
+	// Split repo path from //subpath: the first "//" inside the path
+	// separates the repository from the in-repo subpath (go-getter style).
+	repoPath := u.Path
+	subpath := ""
+	if idx := strings.Index(repoPath, "//"); idx >= 0 {
+		subpath = repoPath[idx+2:]
+		repoPath = repoPath[:idx]
+	}
+	if subpath != "" {
+		clean := strings.Trim(subpath, "/")
+		if clean == "" || clean == "." || clean == ".." || strings.HasPrefix(clean, "../") || strings.Contains(clean, "/../") || strings.ContainsRune(clean, '\\') {
+			return GitSourceURI{}, fmt.Errorf("%w: git subpath %q escapes the repository", ErrUnpinnedGitReference, subpath)
+		}
+		subpath = clean
+	}
+	if repoPath == "" || repoPath == "/" {
+		return GitSourceURI{}, fmt.Errorf("%w: git source %q requires a repository path", ErrUnpinnedGitReference, uri)
+	}
+	repoURL := "https://" + u.Host + repoPath
+	return GitSourceURI{RepoURL: repoURL, Subpath: subpath, Ref: strings.ToLower(ref)}, nil
+}
+
 // Canonical provenance and source-pinning error sentinels.
 var (
 	ErrUnpinnedGitReference = errors.New("installer: unpinned_git_reference (422)")
-	ErrUnpinnedOCIDigest    = errors.New("installer: unpinned_oci_digest (422)")
-	ErrUnpinnedReference    = errors.New("installer: expected sha256 digest required for remote source")
-	ErrDigestMismatch       = errors.New("installer: artifact_digest_mismatch")
-	ErrInvalidSignature     = errors.New("installer: invalid Ed25519 package signature")
-	ErrOrgTrustPolicyDenied = trust.ErrOrgTrustPolicyDenied
+	// ErrMutableGitRefProhibited is the canonical
+	// mutable_git_ref_prohibited (422) condition
+	// (TP-IMP-0089/FEAT-110, Amendment B): a git stage URI whose ref
+	// is a branch/tag name or missing instead of an immutable
+	// 40-hex commit / 64-hex signed-tag pin. Distinct from
+	// ErrUnpinnedGitReference (400 mutable_git_ref_forbidden),
+	// whose existing mapping stays unchanged.
+	ErrMutableGitRefProhibited = errors.New("installer: mutable_git_ref_prohibited (422)")
+	ErrUnpinnedOCIDigest       = errors.New("installer: unpinned_oci_digest (422)")
+	ErrUnpinnedReference       = errors.New("installer: expected sha256 digest required for remote source")
+	ErrDigestMismatch          = errors.New("installer: artifact_digest_mismatch")
+	ErrInvalidSignature        = errors.New("installer: invalid Ed25519 package signature")
+	ErrOrgTrustPolicyDenied    = trust.ErrOrgTrustPolicyDenied
 )
 
 // SourceSpec describes the artifact origin channel and immutable reference pin.
@@ -88,8 +152,8 @@ func ValidateSourceRef(src SourceSpec) (string, error) {
 				}
 			}
 		}
-		if !git40HexRe.MatchString(ref) {
-			return "", fmt.Errorf("%w: git ref %q must be an immutable 40-hex commit SHA (mutable branches/tags like main/latest forbidden)", ErrUnpinnedGitReference, ref)
+		if !IsGitPinnedRef(ref) {
+			return "", fmt.Errorf("%w: git ref %q must be an immutable 40-hex commit or 64-hex signed-tag SHA (mutable branches/tags like main/latest forbidden)", ErrUnpinnedGitReference, ref)
 		}
 		if exp := strings.TrimSpace(src.ExpectedSHA256); exp != "" && !sha256AnyRe.MatchString(exp) {
 			return "", fmt.Errorf("%w: invalid expectedSha256 %q", ErrDigestMismatch, exp)
@@ -148,7 +212,24 @@ type ProvenanceVerdict struct {
 	SigningKeyFingerprint    string
 	EnterpriseKeyFingerprint string
 	BundleSHA256             string
+	// TP-IMP-0054 (ADR-CAND-04): canonical JCS tree identity and
+	// envelope signature outcomes when the archive carried
+	// manifest.sig.jcs.json; empty for legacy archives.
+	TreeMerkleSHA256   string
+	ManifestSignatures []ManifestSignatureSummary
 }
+
+// ManifestSignatureSummary is one verified envelope signature outcome.
+type ManifestSignatureSummary struct {
+	Role        string
+	KeyID       string
+	Fingerprint string
+	Verified    bool
+}
+
+// ErrTreeMerkleMismatch indicates the extracted tree root does not
+// match the caller-pinned expected tree (compile-time builtin pins).
+var ErrTreeMerkleMismatch = errors.New("installer: tree_merkle_sha256 mismatch")
 
 // SignatureSigningPayload constructs the domain-separated canonical byte slice signed by Ed25519 keys.
 func SignatureSigningPayload(canonicalName, version, bundleSHA256Hex string) []byte {

@@ -737,7 +737,10 @@ func TestRouteRequiredRegionHeaderConflictAndDegradedPriorityOrder(t *testing.T)
 		t.Fatalf("expected only EU target surviving route.required_region=EU, got cands=%+v rej=%+v", candsEU, rejEU)
 	}
 
-	// 2. Conflicting X-Tanpopo-Data-Region: US yields empty intersection -> 503 no_compliant_deployment_available!
+	// 2. Conflicting X-Tanpopo-Data-Region: US yields empty intersection.
+	// TP-IMP-0068 (FEAT-024 / AC-024-03): a disjoint requested region vs the
+	// route residency fence is 403 residency_conflict with 0 candidates,
+	// superseding the pre-0068 503 no_compliant mapping for this case.
 	candsConflict, rejConflict := res.Resolve(resolver.ResolveRequest{
 		RequestID:           "req_route_conflict",
 		Snapshot:            fix.mgr.Current(),
@@ -749,8 +752,8 @@ func TestRouteRequiredRegionHeaderConflictAndDegradedPriorityOrder(t *testing.T)
 		EffectivePolicy:     effOpen,
 		Breaker:             cb,
 	})
-	if rejConflict == nil || rejConflict.HTTPStatus != 503 || rejConflict.Code != "no_compliant_deployment_available" || len(candsConflict) != 0 {
-		t.Fatalf("expected 503 no_compliant_deployment_available on conflicting route.required_region + X-Tanpopo-Data-Region, got cands=%d rej=%+v", len(candsConflict), rejConflict)
+	if rejConflict == nil || rejConflict.HTTPStatus != 403 || rejConflict.Code != "residency_conflict" || len(candsConflict) != 0 {
+		t.Fatalf("expected 403 residency_conflict on conflicting route.required_region + X-Tanpopo-Data-Region, got cands=%d rej=%+v", len(candsConflict), rejConflict)
 	}
 
 	// 3. Equal priority_order=1 with mixed ACTIVE/DEGRADED connections keeps ACTIVE ahead of DEGRADED across multiple calls.
@@ -876,5 +879,3 @@ func TestSWRRThreeTargets50_30_20Distribution(t *testing.T) {
 		t.Fatalf("expected exact 50/30/20 SWRR distribution across 3 targets, got %v", counts)
 	}
 }
-
-

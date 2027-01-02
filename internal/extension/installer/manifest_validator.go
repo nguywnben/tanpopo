@@ -47,6 +47,10 @@ const (
 	ExtensionKindAuthDriver        = "AUTH_DRIVER"
 	ExtensionKindGuardrailPolicy   = "GUARDRAIL_POLICY"
 	ExtensionKindTelemetryExporter = "TELEMETRY_EXPORTER"
+	// ExtensionKindNotificationSink (PAND-179 D-E): DB CHECK already
+	// admits NOTIFICATION_SINK (PG 0014 / SQLite 0034 superset); the
+	// capability mapping below is the only missing link.
+	ExtensionKindNotificationSink = "NOTIFICATION_SINK"
 )
 
 var (
@@ -113,6 +117,11 @@ type ManifestMetadata struct {
 type ManifestCompat struct {
 	ContractVersion  string `yaml:"contractVersion" json:"contractVersion"`
 	CoreVersionRange string `yaml:"coreVersionRange" json:"coreVersionRange"`
+	// ABIVersion declares the guest extension ABI ("1.0" | "1.1") the
+	// ingress builders propagate into the Tier-2/Tier-3 runtimes
+	// (DEV-0085-D). Empty preserves the pre-0085 legacy pass-through
+	// posture for manifests staged before the field existed.
+	ABIVersion string `yaml:"abiVersion,omitempty" json:"abiVersion,omitempty"`
 }
 
 // ManifestRuntime specifies execution tier, entrypoint path/SHA-256, and quotas.
@@ -366,6 +375,18 @@ func ValidateManifestStruct(m ExtensionManifest, policy ValidationPolicy, archiv
 		return nil, fmt.Errorf("%w: core version %q does not satisfy required range %q", ErrIncompatibleCoreVersion, policy.CoreVersion, coreRange)
 	}
 
+	// DEV-0085-D: abiVersion, when declared, must name a supported guest
+	// ABI. Unsupported values fail closed here at staging time instead of
+	// silently degrading to legacy pass-through at runtime build time.
+	switch abi := strings.TrimSpace(m.Compatibility.ABIVersion); abi {
+	case "", "1.0", "1.1":
+		// Store the trimmed value so the raw manifest field is safe for
+		// every future consumer, not only today's trimming builders.
+		m.Compatibility.ABIVersion = abi
+	default:
+		return nil, fmt.Errorf("%w: unsupported compatibility.abiVersion %q (supported: \"1.0\", \"1.1\")", ErrManifestInvalid, abi)
+	}
+
 	// Execution tier resolution & entrypoint/quota validation.
 	var execTier string
 	var maxMem, maxCpuMs, maxChunkCpuMs int
@@ -476,6 +497,8 @@ func ValidateManifestStruct(m ExtensionManifest, policy ValidationPolicy, archiv
 			mappedKind = ExtensionKindGuardrailPolicy
 		case "telemetry_exporter":
 			mappedKind = ExtensionKindTelemetryExporter
+		case "notification_sink":
+			mappedKind = ExtensionKindNotificationSink
 		default:
 			return nil, fmt.Errorf("%w: unsupported capability type %q at index %d", ErrManifestInvalid, capEntry.Type, i)
 		}

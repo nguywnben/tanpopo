@@ -688,3 +688,184 @@ func BenchmarkSSEPumpPerChunkOverhead(b *testing.B) {
 		}
 	}
 }
+
+// TP-IMP-0077 (ruling 01a2ad85 item 1): TransformFrame holds frames
+// and FlushFrame emits the held tail; a transform error aborts.
+func TestSSEPumpTransformFrameHoldFlushAndError(t *testing.T) {
+	t.Cleanup(func() { goleak.VerifyNone(t) })
+
+	runPump := func(t *testing.T, transform func(frame []byte) ([]byte, error), flush func() ([]byte, error)) (string, error) {
+		t.Helper()
+		srv := fakellm.NewServerWithOptions(t, fakellm.Options{StreamChunks: 3})
+		u, _ := url.Parse(srv.URL())
+		client, err := egress.NewGuardedHTTPClient(egress.ClientConfig{
+			Policy: egress.Policy{
+				AllowedHosts:   []string{u.Host},
+				AllowPrivateIP: true,
+				AllowedCIDRs:   []string{"127.0.0.1/32"},
+			},
+			DisableTotalTimeout: true,
+			Timeout:             5 * time.Second,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(client.CloseIdleConnections)
+		rt := testDeclarativeOpenAIRuntime(t)
+		var pumpErrHolder error
+		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			upCtx, cancelUp := context.WithCancel(r.Context())
+			defer cancelUp()
+			upReq, _ := http.NewRequestWithContext(upCtx, http.MethodPost, srv.URL()+"/v1/chat/completions", strings.NewReader(`{"model":"fake-gpt-4o","stream":true}`))
+			upReq.Header.Set("Content-Type", "application/json")
+			upResp, derr := client.Do(upReq)
+			if derr != nil {
+				http.Error(w, derr.Error(), http.StatusBadGateway)
+				return
+			}
+			defer func() { _ = upResp.Body.Close() }()
+			_, pumpErrHolder = sse.Pump(r.Context(), sse.PumpConfig{
+				RequestID:           "req_sse_transform",
+				Upstream:            upResp.Body,
+				CancelUpstream:      cancelUp,
+				Runtime:             rt,
+				Writer:              w,
+				HeartbeatInterval:   -1,
+				RequireDoneSentinel: true,
+				TransformFrame:      transform,
+				FlushFrame:          flush,
+			})
+		})
+		proxySrv := httptest.NewServer(handler)
+		t.Cleanup(proxySrv.Close)
+		httpClient := netguard.NewHTTPClient()
+		t.Cleanup(httpClient.CloseIdleConnections)
+		resp, err := httpClient.Post(proxySrv.URL, "application/json", strings.NewReader(`{}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		body, _ := io.ReadAll(resp.Body)
+		return string(body), pumpErrHolder
+	}
+
+	// Hold-and-flush: buffer everything, emit once at flush.
+	var held bytes.Buffer
+	body, pumpErr := runPump(t,
+		func(frame []byte) ([]byte, error) { held.Write(frame); return nil, nil },
+		func() ([]byte, error) { out := append([]byte(nil), held.Bytes()...); return out, nil },
+	)
+	if pumpErr != nil {
+		t.Fatalf("hold/flush pump error: %v", pumpErr)
+	}
+	if !strings.Contains(body, "data: [DONE]") || strings.Contains(body, "mid_stream_abort") {
+		t.Fatalf("held+flushed stream must complete cleanly, got %q", body)
+	}
+
+	// Error: transform aborts with a mid-stream abort frame.
+	body, pumpErr = runPump(t,
+		func(frame []byte) ([]byte, error) { return nil, errors.New("guardrail block") },
+		nil,
+	)
+	if pumpErr == nil || !strings.Contains(pumpErr.Error(), "guardrail block") {
+		t.Fatalf("transform error must abort pump, got body=%q err=%v", body, pumpErr)
+	}
+	if !strings.Contains(body, "mid_stream_abort") {
+		t.Fatalf("transform abort must emit mid_stream_abort frame, got %q", body)
+	}
+}
+
+// lockedRecorder serializes access to an httptest.ResponseRecorder
+// so a test may poll the body while the Pump goroutine writes it
+// (ResponseRecorder itself is not safe for concurrent use).
+type lockedRecorder struct {
+	mu  sync.Mutex
+	rec *httptest.ResponseRecorder
+}
+
+func (l *lockedRecorder) Header() http.Header { return l.rec.Header() }
+
+func (l *lockedRecorder) WriteHeader(code int) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.rec.WriteHeader(code)
+}
+
+func (l *lockedRecorder) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.rec.Write(p)
+}
+
+func (l *lockedRecorder) Flush() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.rec.Flush()
+}
+
+func (l *lockedRecorder) bodyString() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.rec.Body.String()
+}
+
+// TP-IMP-0077 item 1: an idle pause flushes a held clean tail once
+// (instead of aborting), so trickle-then-pause streams deliver
+// their first frame; a following clean completion still flushes
+// any remainder exactly once through the normal path.
+func TestSSEPumpTransformIdleFlush(t *testing.T) {
+	t.Cleanup(func() { goleak.VerifyNone(t) })
+	pr, pw := io.Pipe()
+	rec := &lockedRecorder{rec: httptest.NewRecorder()}
+	done := make(chan error, 1)
+	var held bytes.Buffer
+	go func() {
+		_, err := sse.Pump(context.Background(), sse.PumpConfig{
+			RequestID:           "req_sse_idle_flush",
+			Upstream:            pr,
+			Runtime:             testDeclarativeOpenAIRuntime(t),
+			Writer:              rec,
+			HeartbeatInterval:   -1,
+			IdleChunkTimeout:    40 * time.Millisecond,
+			RequireDoneSentinel: true,
+			TransformFrame: func(frame []byte) ([]byte, error) {
+				held.Write(frame)
+				return nil, nil
+			},
+			FlushFrame: func() ([]byte, error) {
+				out := append([]byte(nil), held.Bytes()...)
+				held.Reset()
+				return out, nil
+			},
+		})
+		done <- err
+	}()
+	frame1 := "data: {\"id\":\"x\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"delta\":{\"content\":\"hi \"}}]}\n\n"
+	if _, err := pw.Write([]byte(frame1)); err != nil {
+		t.Fatal(err)
+	}
+	// Wait past the idle timeout: held frame must be flushed.
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) && !strings.Contains(rec.bodyString(), "hi ") {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !strings.Contains(rec.bodyString(), "hi ") {
+		t.Fatalf("idle flush must emit held frame, body=%q", rec.bodyString())
+	}
+	if _, err := pw.Write([]byte("data: [DONE]\n\n")); err != nil {
+		t.Fatal(err)
+	}
+	_ = pw.Close()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("pump after idle flush: %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("pump did not finish")
+	}
+	body := rec.bodyString()
+	if !strings.Contains(body, "data: [DONE]") || strings.Contains(body, "mid_stream_abort") {
+		t.Fatalf("stream must complete cleanly after idle flush, got %q", body)
+	}
+}

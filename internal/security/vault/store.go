@@ -5,7 +5,11 @@ package vault
 
 import (
 	"context"
+	"crypto/hkdf"
+	"crypto/hmac"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"strings"
@@ -26,6 +30,10 @@ const (
 	SecretKindMTLSClientCert  = "MTLS_CLIENT_CERT"
 	SecretKindWebhookHMAC     = "WEBHOOK_HMAC_SECRET"
 	SecretKindOCIRegistryAuth = "OCI_REGISTRY_AUTH"
+	// SecretKindGitSourceAuth seals HTTPS credentials for pinned-ref
+	// git archive fetches (TP-IMP-0089/FEAT-110; schema CHECK permits
+	// GIT_SOURCE_AUTH since migrations 0031/PG0011).
+	SecretKindGitSourceAuth = "GIT_SOURCE_AUTH"
 )
 
 func isValidSecretKind(kind string) bool {
@@ -36,7 +44,8 @@ func isValidSecretKind(kind string) bool {
 		SecretKindAWSSigV4Key,
 		SecretKindMTLSClientCert,
 		SecretKindWebhookHMAC,
-		SecretKindOCIRegistryAuth:
+		SecretKindOCIRegistryAuth,
+		SecretKindGitSourceAuth:
 		return true
 	default:
 		return false
@@ -994,12 +1003,12 @@ func (s *Store) UnsealWithCapability(ctx context.Context, cap UnsealCapability, 
 	}, nil
 }
 
-// SealProjectBlob encrypts non-credential project-scoped payloads (strictly RecordKindDebugBlob
-// or RecordKindCacheEntry — never RecordKindCred) under the tenant's Project DEK using canonical
+// SealProjectBlob encrypts non-credential project-scoped payloads (strictly RecordKindDebugBlob,
+// RecordKindCacheEntry, RecordKindConvItem, RecordKindSubjectSalt, or RecordKindStagedFileDEK — never RecordKindCred) under the tenant's Project DEK using canonical
 // ProjectRecordAAD ("tanpopo:v1:proj:" + org_id + ":" + project_id + ":" + record_kind + ":" + record_id).
 func (s *Store) SealProjectBlob(ctx context.Context, orgID, projectID, recordKind, recordID string, plaintext []byte) (nonce, ciphertext []byte, err error) {
-	if recordKind != RecordKindDebugBlob && recordKind != RecordKindCacheEntry {
-		return nil, nil, fmt.Errorf("%w: SealProjectBlob supports only debug_blob or cache_entry", ErrInvalidInput)
+	if recordKind != RecordKindDebugBlob && recordKind != RecordKindCacheEntry && recordKind != RecordKindConvItem && recordKind != RecordKindSubjectSalt && recordKind != RecordKindStagedFileDEK {
+		return nil, nil, fmt.Errorf("%w: SealProjectBlob supports only debug_blob, cache_entry, conv_item, subject_salt, or staged_file_dek", ErrInvalidInput)
 	}
 	aad, err := ProjectRecordAAD(orgID, projectID, recordKind, recordID)
 	if err != nil {
@@ -1044,11 +1053,11 @@ func (s *Store) SealProjectBlob(ctx context.Context, orgID, projectID, recordKin
 	return nonce, ciphertext, nil
 }
 
-// UnsealProjectBlob decrypts non-credential project-scoped payloads (strictly RecordKindDebugBlob
-// or RecordKindCacheEntry — never RecordKindCred) under the tenant's Project DEK.
+// UnsealProjectBlob decrypts non-credential project-scoped payloads (strictly RecordKindDebugBlob,
+// RecordKindCacheEntry, RecordKindConvItem, RecordKindSubjectSalt, or RecordKindStagedFileDEK — never RecordKindCred) under the tenant's Project DEK.
 func (s *Store) UnsealProjectBlob(ctx context.Context, orgID, projectID, recordKind, recordID string, nonce, ciphertext []byte) ([]byte, error) {
-	if recordKind != RecordKindDebugBlob && recordKind != RecordKindCacheEntry {
-		return nil, fmt.Errorf("%w: UnsealProjectBlob supports only debug_blob or cache_entry", ErrInvalidInput)
+	if recordKind != RecordKindDebugBlob && recordKind != RecordKindCacheEntry && recordKind != RecordKindConvItem && recordKind != RecordKindSubjectSalt && recordKind != RecordKindStagedFileDEK {
+		return nil, fmt.Errorf("%w: UnsealProjectBlob supports only debug_blob, cache_entry, conv_item, subject_salt, or staged_file_dek", ErrInvalidInput)
 	}
 	aad, err := ProjectRecordAAD(orgID, projectID, recordKind, recordID)
 	if err != nil {
@@ -1061,6 +1070,32 @@ func (s *Store) UnsealProjectBlob(ctx context.Context, orgID, projectID, recordK
 	defer clear(dek)
 
 	return openAESGCM(dek, aad, nonce, ciphertext)
+}
+
+// ProjectSubjectLocatorHMAC computes the blind subject lookup key for
+// subject_privacy_salts (TP-IMP-0078): hex(HMAC-SHA256(locatorKey,
+// canonicalSubjectID)) where locatorKey = HKDF-SHA256(Project DEK,
+// info "tanpopo:subject-locator:v1", 32 bytes). The Project DEK and the
+// derived locator key never leave the vault; callers persist only the
+// 64-hex lookup value, so raw subject identifiers are never stored in
+// the salt table. Fails closed when the project DEK cannot be loaded.
+func (s *Store) ProjectSubjectLocatorHMAC(ctx context.Context, orgID, projectID, canonicalSubjectID string) (string, error) {
+	if strings.TrimSpace(canonicalSubjectID) == "" {
+		return "", fmt.Errorf("%w: canonical subject id is required", ErrInvalidInput)
+	}
+	if _, _, dek, err := s.loadProjectDEKReadOnly(ctx, orgID, projectID); err != nil {
+		return "", fmt.Errorf("vault: load project DEK for subject locator: %w", err)
+	} else {
+		defer clear(dek)
+		locatorKey, kerr := hkdf.Key(sha256.New, dek, nil, "tanpopo:subject-locator:v1", 32)
+		if kerr != nil {
+			return "", fmt.Errorf("vault: derive subject locator key: %w", kerr)
+		}
+		defer clear(locatorKey)
+		mac := hmac.New(sha256.New, locatorKey)
+		_, _ = mac.Write([]byte(canonicalSubjectID))
+		return hex.EncodeToString(mac.Sum(nil)), nil
+	}
 }
 
 // SealOAuthSessionValue encrypts short-lived OAuth protocol material under the Org DEK,

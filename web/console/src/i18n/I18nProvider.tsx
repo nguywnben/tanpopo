@@ -8,13 +8,13 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import {InternationalizationProvider, type ProviderMessagesByLocale} from '@astryxdesign/core/i18n';
+import {AstryxI18nBridge, type ProviderMessagesByLocale} from '../ui/adapters/astryx/AstryxI18nBridge';
 import {
   ASTRYX_LOCALE_OVERRIDES,
   getLoadedAstryxMessages,
   preloadAstryxLocale,
   toAstryxLocaleTag,
-} from './astryxLocales';
+} from '../ui/adapters/astryx/astryxLocales';
 import {
   formatLocalizedDateTime,
   formatLocalizedMicroUSD,
@@ -23,7 +23,10 @@ import {
   formatLocalizedTime,
   getLoadedCatalog,
   preloadLocale,
+  translateEnumWithCatalog,
+  translateErrorCodeWithCatalog,
   translateWithCatalog,
+  type EnumCategory,
   type MessageCatalog,
   type TranslationVars,
 } from './catalog';
@@ -35,16 +38,45 @@ import {
   type StoredLocale,
 } from './locales';
 
+/** FEAT-122: TopBar UTC ↔ Local TZ switch (`AC-122-03`). */
+export type TzMode = 'local' | 'utc';
+
+export const TZ_STORAGE_KEY = 'tanpopo-console-tz';
+
+export function loadStoredTzMode(): TzMode {
+  if (typeof window === 'undefined') return 'local';
+  try {
+    return window.localStorage.getItem(TZ_STORAGE_KEY) === 'utc' ? 'utc' : 'local';
+  } catch {
+    return 'local';
+  }
+}
+
+export function saveTzMode(mode: TzMode): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(TZ_STORAGE_KEY, mode);
+  } catch {
+    // Ignore storage restrictions in private browsing modes.
+  }
+}
+
 export type I18nContextValue = {
   locale: LocaleCode;
   setLocale: (next: LocaleCode) => void;
   t: (key: string, vars?: TranslationVars) => string;
+  tEnum: (category: EnumCategory, value: string) => string;
+  tErrorCode: (code: string) => string | null;
+  tzMode: TzMode;
+  setTzMode: (next: TzMode) => void;
   formatNumber: (value: number, options?: Intl.NumberFormatOptions) => string;
   formatPercent: (ratio: number, fractionDigits?: number) => string;
   formatDateTime: (input: string | number | Date, options?: Intl.DateTimeFormatOptions) => string;
   formatTime: (input: string | number | Date) => string;
   formatMicroUSD: (value: number) => string;
 };
+
+export type {EnumCategory};
 
 let activeLocaleRuntime: LocaleCode = resolveEffectiveLocale(loadStoredLocalePreference());
 
@@ -56,10 +88,18 @@ export function translateRuntime(key: string, vars?: TranslationVars): string {
   return translateWithCatalog(getLoadedCatalog(activeLocaleRuntime), key, vars);
 }
 
+export function translateEnumRuntime(category: EnumCategory, value: string): string {
+  return translateEnumWithCatalog(getLoadedCatalog(activeLocaleRuntime), category, value);
+}
+
 const defaultValue: I18nContextValue = {
   locale: 'en',
   setLocale: () => undefined,
   t: (key, vars) => translateWithCatalog(getLoadedCatalog('en'), key, vars),
+  tEnum: (category, value) => translateEnumWithCatalog(getLoadedCatalog('en'), category, value),
+  tErrorCode: code => translateErrorCodeWithCatalog(getLoadedCatalog('en'), code),
+  tzMode: 'local',
+  setTzMode: () => undefined,
   formatNumber: (value, options) => formatLocalizedNumber('en', value, options),
   formatPercent: (ratio, digits) => formatLocalizedPercent('en', ratio, digits),
   formatDateTime: (input, options) => formatLocalizedDateTime('en', input, options),
@@ -71,6 +111,7 @@ const I18nContext = createContext<I18nContextValue>(defaultValue);
 
 export function I18nProvider({children}: {children: ReactNode}) {
   const [storedLocale, setStoredLocale] = useState<StoredLocale>(loadStoredLocalePreference);
+  const [tzMode, setTzModeState] = useState<TzMode>(loadStoredTzMode);
   const [browserLanguages, setBrowserLanguages] = useState<readonly string[] | undefined>(undefined);
 
   const locale = useMemo(
@@ -127,8 +168,23 @@ export function I18nProvider({children}: {children: ReactNode}) {
     setStoredLocale(next);
   }, []);
 
+  const setTzMode = useCallback((next: TzMode) => {
+    saveTzMode(next);
+    setTzModeState(next);
+  }, []);
+
   const t = useCallback(
     (key: string, vars?: TranslationVars) => translateWithCatalog(catalog, key, vars),
+    [catalog],
+  );
+
+  const tEnum = useCallback(
+    (category: EnumCategory, value: string) => translateEnumWithCatalog(catalog, category, value),
+    [catalog],
+  );
+
+  const tErrorCode = useCallback(
+    (code: string) => translateErrorCodeWithCatalog(catalog, code),
     [catalog],
   );
 
@@ -142,15 +198,17 @@ export function I18nProvider({children}: {children: ReactNode}) {
     [locale],
   );
 
+  const timeZone = tzMode === 'utc' ? 'UTC' : undefined;
+
   const formatDateTime = useCallback(
     (input: string | number | Date, options?: Intl.DateTimeFormatOptions) =>
-      formatLocalizedDateTime(locale, input, options),
-    [locale],
+      formatLocalizedDateTime(locale, input, options, timeZone),
+    [locale, timeZone],
   );
 
   const formatTime = useCallback(
-    (input: string | number | Date) => formatLocalizedTime(locale, input),
-    [locale],
+    (input: string | number | Date) => formatLocalizedTime(locale, input, timeZone),
+    [locale, timeZone],
   );
 
   const formatMicroUSD = useCallback(
@@ -163,24 +221,28 @@ export function I18nProvider({children}: {children: ReactNode}) {
       locale,
       setLocale,
       t,
+      tEnum,
+      tErrorCode,
+      tzMode,
+      setTzMode,
       formatNumber,
       formatPercent,
       formatDateTime,
       formatTime,
       formatMicroUSD,
     }),
-    [locale, setLocale, t, formatNumber, formatPercent, formatDateTime, formatTime, formatMicroUSD],
+    [locale, setLocale, t, tEnum, tErrorCode, tzMode, setTzMode, formatNumber, formatPercent, formatDateTime, formatTime, formatMicroUSD],
   );
 
   return (
     <I18nContext.Provider value={value}>
-      <InternationalizationProvider
-        locale={toAstryxLocaleTag(locale)}
+      <AstryxI18nBridge
+        localeTag={toAstryxLocaleTag(locale)}
         messages={astryxMessages}
         overrides={ASTRYX_LOCALE_OVERRIDES}
       >
         {children}
-      </InternationalizationProvider>
+      </AstryxI18nBridge>
     </I18nContext.Provider>
   );
 }

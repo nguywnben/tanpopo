@@ -8,7 +8,6 @@ package webhook
 import (
 	"bytes"
 	"context"
-	"crypto/hmac"
 	"crypto/sha256"
 	"database/sql"
 	"database/sql/driver"
@@ -16,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -100,21 +100,21 @@ type Event struct {
 
 // Dispatcher is a persistent bounded webhook queue and worker pool.
 type Dispatcher struct {
-	cfg           Config
-	db            dispatcherDB
-	workerConn    *sql.Conn
-	pinned        bool
-	redactor      *privacy.Redactor
-	mu            sync.Mutex
-	dbMu          sync.Mutex
-	cleanupMu     sync.Mutex
-	claimMu       sync.Mutex
-	claimGate             atomic.Int32
-	beforeClaimCommit     func()
+	cfg                  Config
+	db                   dispatcherDB
+	workerConn           *sql.Conn
+	pinned               bool
+	redactor             *privacy.Redactor
+	mu                   sync.Mutex
+	dbMu                 sync.Mutex
+	cleanupMu            sync.Mutex
+	claimMu              sync.Mutex
+	claimGate            atomic.Int32
+	beforeClaimCommit    func()
 	afterClaimCommitGate func()
-	lastCleanup   time.Time
-	running       bool
-	runStarted    bool
+	lastCleanup          time.Time
+	running              bool
+	runStarted           bool
 }
 
 var (
@@ -502,7 +502,7 @@ func (d *Dispatcher) EnqueueTx(ctx context.Context, tx *sql.Tx, event Event) (in
 		candidates = append(candidates, candidate{subscriptionID: sub.id})
 	}
 	var outstanding int
-	if err := tx.QueryRowContext(ctx, q(`SELECT COUNT(*) FROM webhook_deliveries WHERE org_id=? AND status IN (?,?)`), event.OrgID, statusPending, statusRetry).Scan(&outstanding); err != nil {
+	if err := tx.QueryRowContext(ctx, q(`SELECT COUNT(*) FROM webhook_deliveries WHERE org_id=? AND status IN (?,?,?)`), event.OrgID, statusPending, statusRetry, StatusReplayed).Scan(&outstanding); err != nil {
 		return 0, fmt.Errorf("webhook: count outstanding deliveries: %w", err)
 	}
 	if outstanding+len(candidates) > maxOutstandingPerOrg {
@@ -692,6 +692,11 @@ type delivery struct {
 	target, credential, targetCredential, projectID, boundAudience, targetAudience string
 	allowPrivate                                                                   bool
 	allowedCIDRs                                                                   string
+	// secondaryCredential is the rotation (v2) signing credential id;
+	// secondaryBroken fails dispatch closed when it is configured but
+	// its credential row is unavailable in the subscription scope.
+	secondaryCredential string
+	secondaryBroken     bool
 }
 
 func (d *Dispatcher) worker(ctx context.Context) {
@@ -753,14 +758,14 @@ func (d *Dispatcher) claim(ctx context.Context) (*delivery, error) {
 	now := d.cfg.Now().UnixMilli()
 	lease := now + (d.cfg.Limits.RequestTimeout + d.cfg.Limits.LeaseSafety).Milliseconds()
 	_, _ = tx.ExecContext(claimCtx, d.bind(`UPDATE webhook_deliveries SET status = ?, last_error = ?, terminal_at_ms = ?
-		WHERE attempt_count >= ? AND status IN (?, ?) AND next_attempt_at_ms <= ?`),
-		statusDead, "attempt limit exhausted", now, d.cfg.Limits.MaxAttempts, statusPending, statusRetry, now)
+		WHERE attempt_count >= ? AND status IN (?, ?, ?) AND next_attempt_at_ms <= ?`),
+		statusDead, "attempt limit exhausted", now, d.cfg.Limits.MaxAttempts, statusPending, statusRetry, StatusReplayed, now)
 	row := tx.QueryRowContext(claimCtx, d.bind(`UPDATE webhook_deliveries SET attempt_count = attempt_count + 1, next_attempt_at_ms = ?
 		WHERE id = (SELECT q.id FROM webhook_deliveries q JOIN webhook_subscriptions s
-		ON s.org_id=q.org_id AND s.id=q.subscription_id WHERE s.enabled = ? AND q.status IN (?, ?)
+		ON s.org_id=q.org_id AND s.id=q.subscription_id WHERE s.enabled = ? AND q.status IN (?, ?, ?)
 		AND q.attempt_count < ? AND q.next_attempt_at_ms <= ? ORDER BY q.next_attempt_at_ms, q.created_at_ms, q.id LIMIT 1)
-		AND status IN (?, ?) AND next_attempt_at_ms <= ? RETURNING id, org_id, subscription_id, event_id, event_type, payload_json, attempt_count`),
-		lease, true, statusPending, statusRetry, d.cfg.Limits.MaxAttempts, now, statusPending, statusRetry, now)
+		AND status IN (?, ?, ?) AND next_attempt_at_ms <= ? RETURNING id, org_id, subscription_id, event_id, event_type, payload_json, attempt_count`),
+		lease, true, statusPending, statusRetry, StatusReplayed, d.cfg.Limits.MaxAttempts, now, statusPending, statusRetry, StatusReplayed, now)
 	var item delivery
 	if err := row.Scan(&item.id, &item.orgID, &item.subscriptionID, &item.eventID, &item.eventType, &item.payload, &item.attempt); err != nil {
 		if ctx.Err() != nil {
@@ -778,13 +783,20 @@ func (d *Dispatcher) claim(ctx context.Context) (*delivery, error) {
 		}
 		return nil, err
 	}
+	var secondaryPresent sql.NullString
 	err = tx.QueryRowContext(claimCtx, d.bind(`SELECT s.target_url, s.signing_secret_credential_id, s.target_url_credential_id, s.allow_private_ip, s.allowed_cidrs_json,
-		COALESCE(s.project_id,''), COALESCE(c.bound_audience,''), COALESCE(t.bound_audience,'')
+		COALESCE(s.project_id,''), COALESCE(c.bound_audience,''), COALESCE(t.bound_audience,''),
+		COALESCE(s.secondary_signing_credential_id,''), sc.id
 		FROM webhook_subscriptions s JOIN secret_credentials c ON c.org_id=s.org_id AND c.id=s.signing_secret_credential_id
 		JOIN secret_credentials t ON t.org_id=s.org_id AND t.id=s.target_url_credential_id
+		LEFT JOIN secret_credentials sc ON sc.org_id=s.org_id AND sc.id=s.secondary_signing_credential_id
+			AND (sc.owner_project_id=s.project_id OR (sc.owner_project_id IS NULL AND s.project_id IS NULL))
 		WHERE s.org_id = ? AND s.id = ? AND s.enabled = ?
 		AND (c.owner_project_id=s.project_id OR (c.owner_project_id IS NULL AND s.project_id IS NULL))
-		AND (t.owner_project_id=s.project_id OR (t.owner_project_id IS NULL AND s.project_id IS NULL))`), item.orgID, item.subscriptionID, true).Scan(&item.target, &item.credential, &item.targetCredential, &item.allowPrivate, &item.allowedCIDRs, &item.projectID, &item.boundAudience, &item.targetAudience)
+		AND (t.owner_project_id=s.project_id OR (t.owner_project_id IS NULL AND s.project_id IS NULL))`), item.orgID, item.subscriptionID, true).Scan(&item.target, &item.credential, &item.targetCredential, &item.allowPrivate, &item.allowedCIDRs, &item.projectID, &item.boundAudience, &item.targetAudience, &item.secondaryCredential, &secondaryPresent)
+	if err == nil && item.secondaryCredential != "" && !secondaryPresent.Valid {
+		item.secondaryBroken = true
+	}
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, nil
@@ -868,6 +880,10 @@ func (d *Dispatcher) deliver(parent context.Context, item delivery) {
 		return
 	}
 	defer client.CloseIdleConnections()
+	if item.secondaryBroken {
+		d.fail(parent, item, "secondary signing credential unavailable", 0)
+		return
+	}
 	secret, zero, err := d.cfg.Unseal(ctx, item.orgID, item.credential)
 	if err != nil || len(secret) == 0 || zero == nil {
 		if zero != nil {
@@ -882,11 +898,25 @@ func (d *Dispatcher) deliver(parent context.Context, item delivery) {
 		d.fail(parent, item, "stored payload invalid", 0)
 		return
 	}
-	timestamp := strconv.FormatInt(d.cfg.Now().Unix(), 10)
-	mac := hmac.New(sha256.New, secret)
-	_, _ = mac.Write([]byte(timestamp + "."))
-	_, _ = mac.Write(body)
-	signature := "sha256=" + hex.EncodeToString(mac.Sum(nil))
+	// Dual-secret signing (FEAT-114): v1 always signs with the
+	// primary credential; v2 additionally signs with the rotation
+	// credential while one is staged, so receivers can validate
+	// either signature during the zero-downtime grace window.
+	var secondarySecret []byte
+	if item.secondaryCredential != "" {
+		sec, secZero, secErr := d.cfg.Unseal(ctx, item.orgID, item.secondaryCredential)
+		if secErr != nil || len(sec) == 0 || secZero == nil {
+			if secZero != nil {
+				secZero()
+			}
+			d.fail(parent, item, "secondary signing credential unavailable", 0)
+			return
+		}
+		defer secZero()
+		secondarySecret = sec
+	}
+	unixNow := d.cfg.Now().Unix()
+	signature := SignDualHeader(secret, secondarySecret, unixNow, body)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target.String(), bytes.NewReader(body))
 	if err != nil {
 		d.fail(parent, item, "request construction failed", 0)
@@ -894,28 +924,39 @@ func (d *Dispatcher) deliver(parent context.Context, item delivery) {
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Tanpopo-Signature-256", signature)
-	req.Header.Set("X-Tanpopo-Timestamp", timestamp)
+	req.Header.Set("X-Tanpopo-Timestamp", strconv.FormatInt(unixNow, 10))
 	req.Header.Set("User-Agent", "Tanpopo-Webhook/1")
 	resp, err := client.Do(req)
 	if err != nil {
 		d.fail(parent, item, "transport failure", 0)
 		return
 	}
+	// Capture a bounded, privacy-redacted response snippet (<=512 B,
+	// webhook_deliveries.response_snippet_redacted) for the delivery
+	// inspector; the body is never persisted raw.
+	snippetRaw, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 	_ = resp.Body.Close()
+	snippet := d.redactedSnippet(snippetRaw)
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		d.fail(parent, item, "upstream returned non-success status", resp.StatusCode)
+		d.failWithSnippet(parent, item, "upstream returned non-success status", resp.StatusCode, snippet)
 		return
 	}
 	terminalAt := d.cfg.Now().UnixMilli()
 	dbCtx, dbCancel := context.WithTimeout(context.WithoutCancel(parent), d.cfg.Limits.RequestTimeout)
 	defer dbCancel()
 	unlock := d.lockDatabase()
-	_, _ = d.db.ExecContext(dbCtx, d.bind(`UPDATE webhook_deliveries SET status = ?, last_http_status = ?, last_error = NULL, delivered_at_ms = ?, terminal_at_ms = ? WHERE org_id = ? AND id = ?`), statusDelivered, resp.StatusCode, terminalAt, terminalAt, item.orgID, item.id)
+	_, _ = d.db.ExecContext(dbCtx, d.bind(`UPDATE webhook_deliveries SET status = ?, last_http_status = ?, last_error = NULL, response_snippet_redacted = ?, delivered_at_ms = ?, terminal_at_ms = ? WHERE org_id = ? AND id = ?`), statusDelivered, resp.StatusCode, nullable(snippet), terminalAt, terminalAt, item.orgID, item.id)
 	unlock()
 }
 
 func (d *Dispatcher) fail(ctx context.Context, item delivery, safeError string, status int) {
-	q, args := d.buildFailUpdate(item, safeError, status)
+	d.failWithSnippet(ctx, item, safeError, status, "")
+}
+
+// failWithSnippet records a failed attempt including the bounded
+// redacted response snippet when the receiver responded.
+func (d *Dispatcher) failWithSnippet(ctx context.Context, item delivery, safeError string, status int, snippet string) {
+	q, args := d.buildFailUpdate(item, safeError, status, snippet)
 	dbCtx, dbCancel := context.WithTimeout(context.WithoutCancel(ctx), d.cfg.Limits.RequestTimeout)
 	defer dbCancel()
 	unlock := d.lockDatabase()
@@ -924,18 +965,35 @@ func (d *Dispatcher) fail(ctx context.Context, item delivery, safeError string, 
 }
 
 func (d *Dispatcher) failInTx(ctx context.Context, tx *sql.Tx, item delivery, safeError string, status int) error {
-	q, args := d.buildFailUpdate(item, safeError, status)
+	q, args := d.buildFailUpdate(item, safeError, status, "")
 	_, err := tx.ExecContext(ctx, q, args...)
 	return err
 }
 
-func (d *Dispatcher) buildFailUpdate(item delivery, safeError string, status int) (string, []any) {
+// redactedSnippet bounds raw to 512 bytes and runs it through the
+// privacy redactor (JSON-aware with a bounded non-JSON fallback) so
+// receiver responses cannot smuggle secrets into the inspector.
+func (d *Dispatcher) redactedSnippet(raw []byte) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	if len(raw) > 512 {
+		raw = raw[:512]
+	}
+	clean := d.redactor.SanitizeDebugPayload(raw, 512)
+	if len(clean) > 512 {
+		clean = clean[:512]
+	}
+	return string(clean)
+}
+
+func (d *Dispatcher) buildFailUpdate(item delivery, safeError string, status int, snippet string) (string, []any) {
 	if status < 0 || status > 999 {
 		status = 0
 	}
 	if item.attempt >= d.cfg.Limits.MaxAttempts {
-		return d.bind(`UPDATE webhook_deliveries SET status = ?, last_http_status = ?, last_error = ?, terminal_at_ms = ? WHERE org_id = ? AND id = ?`),
-			[]any{statusDead, nullableInt(status), safeError, d.cfg.Now().UnixMilli(), item.orgID, item.id}
+		return d.bind(`UPDATE webhook_deliveries SET status = ?, last_http_status = ?, last_error = ?, response_snippet_redacted = ?, terminal_at_ms = ? WHERE org_id = ? AND id = ?`),
+			[]any{statusDead, nullableInt(status), safeError, nullable(snippet), d.cfg.Now().UnixMilli(), item.orgID, item.id}
 	}
 	delay := d.cfg.Limits.BaseBackoff
 	for n := 1; n < item.attempt && delay < d.cfg.Limits.MaxBackoff; n++ {
@@ -948,8 +1006,8 @@ func (d *Dispatcher) buildFailUpdate(item delivery, safeError string, status int
 	if delay > d.cfg.Limits.MaxBackoff {
 		delay = d.cfg.Limits.MaxBackoff
 	}
-	return d.bind(`UPDATE webhook_deliveries SET status = ?, next_attempt_at_ms = ?, last_http_status = ?, last_error = ? WHERE org_id = ? AND id = ?`),
-		[]any{statusRetry, d.cfg.Now().Add(delay).UnixMilli(), nullableInt(status), safeError, item.orgID, item.id}
+	return d.bind(`UPDATE webhook_deliveries SET status = ?, next_attempt_at_ms = ?, last_http_status = ?, last_error = ?, response_snippet_redacted = ? WHERE org_id = ? AND id = ?`),
+		[]any{statusRetry, d.cfg.Now().Add(delay).UnixMilli(), nullableInt(status), safeError, nullable(snippet), item.orgID, item.id}
 }
 
 func (d *Dispatcher) bind(query string) string {

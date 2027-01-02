@@ -448,6 +448,7 @@ func TestEXTAccept01_LiveEURoutingAndSettlement(t *testing.T) {
 
 	key := liveJSONRequest(t, client, http.MethodPost, baseURL+"/admin/v1/virtual-keys", map[string]any{
 		"name": "live EU routing key", "project_id": bootResult.ProjectID, "env_id": bootResult.EnvID,
+		"allowed_planes": []string{"PROVIDER"},
 		"allowed_models": []string{"accept-eu-only"},
 	}, []*http.Cookie{cookie}, baseURL, loginResult.CSRFToken)
 	if key.Code != http.StatusCreated {

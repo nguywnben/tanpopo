@@ -1,0 +1,171 @@
+{
+  "schema": "tanpopo/teep05-unit-state-v2",
+  "oracle_planning_sha": "57b20aaa57233522eea63be796d2314323629c66",
+  "unit_id": "TP-IMP-0091",
+  "wave": "W3",
+  "title": "ChatOps, Enterprise SIEM/FinOps Sinks & Coding-Agent Onboarding (DOM-19 Part 2): Slack/Teams/Discord/PagerDuty/Jira/ServiceNow HITL Callbacks, Turnkey Templates, Splunk/Sentinel/Datadog/Snowflake Sinks & IDE Profiles",
+  "authorized_scope": true,
+  "authorized_by_dec": "DEC-105",
+  "owner_role": "Software Engineer",
+  "owner_agent_id": "4e5d6e08-6e28-4c49-b17a-c10a8b58fb96",
+  "secondary_roles": [
+    "Frontend Engineer"
+  ],
+  "size": "M",
+  "review_tier": "STANDARD_REVIEW",
+  "effective_review_tier": "STANDARD_REVIEW",
+  "required_review_roles": [
+    "Code Reviewer"
+  ],
+  "is_wave_exit_gate": false,
+  "dependencies": [
+    "TP-IMP-0090"
+  ],
+  "lifecycle_state": "TECHNICALLY_ACCEPTED_DELEGATED",
+  "attempt": 1,
+  "multica_issue_key": "PAND-129",
+  "multica_issue_id": "01a2735e-d8ca-7a5b-891e-950e9e834273",
+  "slice_branch": "pand-tp-imp-0091",
+  "slice_pr_number": 113,
+  "starting_checkpoint_sha": "892e952897d2beeee875129b113e97ec2870b039",
+  "implementation_sha": "7a086b2cb094e8fc7aefafecd1a43f9b2a27b5e4",
+  "qualified_sha": "7a086b2cb094e8fc7aefafecd1a43f9b2a27b5e4",
+  "implementer_agent_id": "4e5d6e08-6e28-4c49-b17a-c10a8b58fb96",
+  "writer_grant_id": null,
+  "verification_status": "PASS",
+  "verification_evidence": [
+    {
+      "kind": "QA_VERIFICATION",
+      "verdict": "PASS",
+      "reviewed_sha": "06b6aa4fa32f16eace5ba2e8d4b17068bd24b6bf",
+      "reviewer_agent_id": "68a835d6-e39f-4869-8190-bf9146aea8a0",
+      "multica_comment_id": "01a2c56e-24a5-78a5-bee7-fa72da6112a3",
+      "verdict_sha256": "48579f37a0907eeade231dfc72a37ef9d98fbc2e299da342f0e809c0013b35a7"
+    }
+  ],
+  "independent_review_ids": [
+    "REV-TPIMP0091-CR",
+    "REV-TPIMP0091-SA",
+    "REV-TPIMP0091-SYNC-CR",
+    "REV-TPIMP0091-SYNC-SA",
+    "REV-TPIMP0091-REBUILD-CR",
+    "REV-TPIMP0091-REBUILD-SA"
+  ],
+  "path_refinements": [
+    {
+      "unit_id": "TP-IMP-0091",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2c432-365b-77b7-8a3c-f2ea7bffddba",
+      "reason": "Ruling item 1: new internal/admin/http/tpimp0091_handlers.go with exactly 2 handlers (handleInteractiveChatOpsCallback delegating to notification core + approval store decide path; handleIssueSelfServiceIdeVirtualKey delegating to vkey service). Tech Lead ruling 01a2c432-365b-77b7-8a3c-f2ea7bffddba on PAND-129",
+      "paths": [
+        "internal/admin/http/tpimp0091_handlers.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0091",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2c432-365b-77b7-8a3c-f2ea7bffddba",
+      "reason": "Ruling item 2: handler test sibling tpimp0091_test.go (0090 item-5 pattern) covering callback happy path + proposer/guest/stale/unwired negatives and ide-keys policy matrix. Tech Lead ruling 01a2c432-365b-77b7-8a3c-f2ea7bffddba on PAND-129",
+      "paths": [
+        "internal/admin/http/tpimp0091_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0091",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2c432-365b-77b7-8a3c-f2ea7bffddba",
+      "reason": "Ruling item 3: register exactly 2 routes in server.go s.routes (POST callbacks/notifications/{orgSlug}/{provider} Public; POST users/me/ide-keys ActionSessionSelf with handler-side ActionVKeyCreate project-scope authorize); no other server.go change. Tech Lead ruling 01a2c432-365b-77b7-8a3c-f2ea7bffddba on PAND-129",
+      "paths": [
+        "internal/admin/http/server.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0091",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2c432-365b-77b7-8a3c-f2ea7bffddba",
+      "reason": "Ruling item 3 as amended (280 -> 282): expectedRoutes bump with tracing comment in openapi_contract_test.go. Tech Lead ruling 01a2c432-365b-77b7-8a3c-f2ea7bffddba on PAND-129",
+      "paths": [
+        "internal/admin/http/openapi_contract_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0091",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2c432-365b-77b7-8a3c-f2ea7bffddba",
+      "reason": "Ruling item 5: regenerated embedded openapi-v1.json from owned openapi/admin-v1.yaml via deterministic Go yaml->json generator only (0090 item-4 pattern); regeneration verified idempotent, exactly 2 paths added. Tech Lead ruling 01a2c432-365b-77b7-8a3c-f2ea7bffddba on PAND-129",
+      "paths": [
+        "internal/admin/http/openapi-v1.json"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0091",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2c43b-ff08-7c46-b780-021af9a9d46c",
+      "reason": "Supplementary ruling #6 (extends 01a2c432-365b-77b7-8a3c-f2ea7bffddba): internal/pkg/i18n/locales/*.json (15 files), additive-only 25 cli.remote.login.*/cli.remote.agentconfig.* keys for owned internal/cli/remote/agents.go; no existing key/value changed; TestAllEmbeddedCatalogsCompleteAndParity green on slice head. Tech Lead ruling 01a2c43b-ff08-7c46-b780-021af9a9d46c on PAND-129.",
+      "paths": [
+        "internal/pkg/i18n/locales/de.json",
+        "internal/pkg/i18n/locales/en.json",
+        "internal/pkg/i18n/locales/es.json",
+        "internal/pkg/i18n/locales/fr.json",
+        "internal/pkg/i18n/locales/id.json",
+        "internal/pkg/i18n/locales/it.json",
+        "internal/pkg/i18n/locales/ja.json",
+        "internal/pkg/i18n/locales/ko.json",
+        "internal/pkg/i18n/locales/pt.json",
+        "internal/pkg/i18n/locales/ru.json",
+        "internal/pkg/i18n/locales/th.json",
+        "internal/pkg/i18n/locales/tr.json",
+        "internal/pkg/i18n/locales/vi.json",
+        "internal/pkg/i18n/locales/zh-Hans.json",
+        "internal/pkg/i18n/locales/zh-Hant.json"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0091",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2c44a-13a7-74a2-9e1b-172421431f44",
+      "reason": "Supplementary ruling #7 (extends 01a2c432-365b-77b7-8a3c-f2ea7bffddba): one-line allowedPublic entry for POST /admin/v1/callbacks/notifications/{orgSlug}/{provider} in internal/admin/http/server_test.go (TestAllAdminRoutesHaveExplicitPermission, TP-IMP-0060 SAML precedent) with tracing comment; ide-keys stays non-public. Tech Lead ruling 01a2c44a-13a7-74a2-9e1b-172421431f44 on PAND-129.",
+      "paths": [
+        "internal/admin/http/server_test.go"
+      ]
+    }
+  ],
+  "migration_refinements": [],
+  "blocker_or_failure": null,
+  "acceptance_authority": "DELEGATED_ENGINEERING_TEAM_DEC_105",
+  "accepted_by_role": "Tech Lead",
+  "accepted_comment_id": "01a2c432-365b-77b7-8a3c-f2ea7bffddba",
+  "founder_final_acceptance": false,
+  "w6_production_runtime_certified": false,
+  "feature_count": 4,
+  "ac_count": 12,
+  "ctv_count": 0,
+  "obligation_count": 0,
+  "deviations": [
+    {
+      "id": "D-0091-A",
+      "summary": "allow_developer_self_service_keys has no frozen column. Ide-keys resolve org policy strictly from organizations.retention_config_json key ide_key_policy {enabled,max_budget_ceiling_micros,max_ttl_days<=30,allowed_models} (unknown/malformed/off => fail-closed 403, no endpoint creates it in-slice) intersected monotonically with parent PRINCIPAL+PROJECT budget_ledgers hard limits via the vkey/ledger services; no parent ceiling => 403. No schema migration. Accepted by Tech Lead ruling 01a2c432 on PAND-129 (D-A).",
+      "source": "PR body; ruling D-A"
+    },
+    {
+      "id": "D-0091-B",
+      "summary": "/admin/v1/auth/device/* server handlers are unimplemented program-wide (no owning unit in W3). Slice ships the RFC 8628 CLI client (tanpopo login --agent) + server ide-keys minting against the frozen target contract, hermetically tested; device authorize/token server endpoints are tracked follow-up. Accepted by Tech Lead ruling 01a2c432 on PAND-129 (D-B).",
+      "source": "PR body; ruling D-B"
+    },
+    {
+      "id": "D-0091-C",
+      "summary": "Teams JWS verification is injected (nil in admin wiring => fail-closed 503, no JWKS fetch in-slice); Discord Ed25519 public key and Slack signing secret resolve from deployment env in the admin adapter because vault UnsealCapability minting is broker-exclusive (TP-IMP-0008 AST floor). Production broker-mediated provisioning + chat account-link enrollment storage are tracked residuals. Accepted by Tech Lead ruling 01a2c432 on PAND-129 (D-C).",
+      "source": "PR body; ruling D-C"
+    },
+    {
+      "id": "D-0091-D",
+      "summary": "FEAT-117 durable cursors reuse rollup_watermarks as NOTIF_SINK_<20-hex-of-full-sink-id> rows (31 chars <= 32; distinct-cursor test for shared-prefix sinks); last_settlement_id carries last exported seq, last_settled_at_ms the bucket cursor. No new table, no direct_sql_tables expansion. No storage-port watermark API exists (aggregator accessors are unexported/HOURLY_FINOPS-bound), so advancement uses Store TxQuerier SQL under caller org RLS tx exactly like 0090 inbox persistence; re-escalated on PAND-129 per ruling stop-condition, confirmation pending (merge gated on review). Accepted base by Tech Lead ruling 01a2c432 on PAND-129 (D-D as amended). Stop-condition CONFIRMED acceptable by Tech Lead ruling 01a2c437-d475-7377-af5f-deaefafbf48d on PAND-129 (sole Store TxQuerier path, monotonic advance with regression rejection, frozen direct_sql_tables unchanged, hermetic resume/hold/isolation/distinct-pipeline tests).",
+      "source": "PR body; ruling D-D + confirmation 01a2c437-d475-7377-af5f-deaefafbf48d"
+    },
+    {
+      "id": "D-0091-E",
+      "summary": "FEAT-116/117 are extension-carried per spec (NOTIFICATION_SINK/TELEMETRY_EXPORTER .tpkg) with no target REST endpoints. Slice delivers core catalog/mappers/exporters + console wizard + CLI; .tpkg packaging and scheduled-exporter serve wiring remain with extension/platform units. Accepted by Tech Lead ruling 01a2c432 on PAND-129 (D-E).",
+      "source": "PR body; ruling D-E"
+    }
+  ]
+}

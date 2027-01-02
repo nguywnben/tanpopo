@@ -585,7 +585,7 @@ func TestGatewayTelemetryOPSAC10ZeroPromptByteAndStages(t *testing.T) {
 		for _, st := range stages {
 			stageSet[st.Stage] = true
 		}
-		for _, reqStage := range []string{"Policy", "RouteAttempt", "ExtensionHook", "Egress"} {
+		for _, reqStage := range []string{"Policy", "RouteAttempt", "ExtensionHook", "upstream_stream"} { // TP-IMP-0075/FEAT-047: Egress canonicalizes to upstream_stream
 			if !stageSet[reqStage] {
 				t.Fatalf("trace for %s missing waterfall stage %q in %v", ep, reqStage, stages)
 			}

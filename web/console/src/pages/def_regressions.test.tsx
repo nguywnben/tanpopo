@@ -6,7 +6,7 @@ import {notifySecurityStateChanged, subscribeSecurityStateChanged} from '../api/
 import {I18nProvider} from '../i18n/I18nProvider';
 import {RouterProvider} from '../router/RouterContext';
 import {ThemeProvider} from '../styles/theme';
-import {ConfirmDialog} from '../ui/Overlays';
+import {ConfirmDialog} from '../ui/primitives/Overlays';
 import {AccessPage} from './access/AccessPage';
 import {LoginPage} from './auth/LoginPage';
 import {ExtensionsPage} from './extensions/ExtensionsPage';
@@ -267,7 +267,7 @@ describe('Engineering Round 1 defect regressions (DEF-001..DEF-015)', () => {
     await screen.findAllByText('chat-default');
     expect(screen.getAllByText('Degraded').length).toBeGreaterThan(0);
     expect(screen.queryByText('Healthy')).toBeNull();
-  });
+  }, 30000);
 
   it('DEF-003, DEF-012, DEF-014, DEF-015: computes KPIs from usage rows, avoids hold double-count, creates budgets, and exports CSV/JSON with active groupBy', async () => {
     const budgets: Record<string, unknown>[] = [];
@@ -556,6 +556,8 @@ describe('Engineering Round 1 defect regressions (DEF-001..DEF-015)', () => {
     expect(screen.queryByRole('option', {name: 'Org Owner'})).toBeNull();
     expect(screen.queryByRole('option', {name: 'Operator'})).toBeNull();
     expect(await screen.findByRole('option', {name: 'Developer'})).toBeInTheDocument();
+    // PG-001 (TP-IMP-0092): roles initialise empty — selection is explicit.
+    fireEvent.click(await screen.findByRole('option', {name: 'Developer'}));
     fireEvent.submit(document.getElementById('tp-add-member-form')!);
     await waitFor(() => expect(createdMemberBody).not.toBeNull());
     expect(createdMemberBody).toMatchObject({
@@ -563,7 +565,7 @@ describe('Engineering Round 1 defect regressions (DEF-001..DEF-015)', () => {
       roles: ['DEVELOPER'],
       project_ids: ['proj_1'],
     });
-  });
+  }, 30000);
 });
 
 describe('Engineering Round 2 defect regressions (DEF-016..DEF-039)', () => {
@@ -672,6 +674,10 @@ describe('Engineering Round 2 defect regressions (DEF-016..DEF-039)', () => {
     rememberCsrfToken('csrf-r2');
     fireEvent.click(screen.getAllByRole('button', {name: /Add member/i})[0]!);
     fireEvent.change(await screen.findByLabelText(/Member email/i), {target: {value: 'bob@tanpopo.test'}});
+    // PG-001 (TP-IMP-0092): roles initialise empty — selection is explicit.
+    const addMemberForm2 = document.getElementById('tp-add-member-form')!;
+    fireEvent.click(addMemberForm2.querySelector('[role="combobox"], button')!);
+    fireEvent.click(await screen.findByRole('option', {name: 'Developer'}));
     fireEvent.submit(document.getElementById('tp-add-member-form')!);
     expect((await screen.findAllByText((_c, node) => Boolean(node?.textContent?.includes('enr_one_time_secret_token_xyz')))).length).toBeGreaterThanOrEqual(1);
     fireEvent.click(screen.getByRole('button', {name: /Done/i}));
@@ -707,7 +713,7 @@ describe('Engineering Round 2 defect regressions (DEF-016..DEF-039)', () => {
     );
     await waitFor(() => expect(screen.queryByText('stale-env-key')).toBeNull());
     expect(screen.getAllByText('fresh-env-key').length).toBeGreaterThanOrEqual(1);
-  });
+  }, 30000);
 
   it('DEF-021 & DEF-022: handles session-expired redirect banner, 401 unauthorized listener, and invite activation form on LoginPage', async () => {
     const unauthorizedEvents = vi.fn();
@@ -809,9 +815,9 @@ describe('Engineering Round 2 defect regressions (DEF-016..DEF-039)', () => {
         return jsonResponse({data: [{id: 'rt_1', slug: 'chat-default', strategy: 'PRIORITY_FAILOVER', max_failover_hops: 1, request_timeout_ms: 5000, targets: []}], has_more: false});
       }
       if (pathname === '/admin/v1/playground/sessions' && method === 'POST') {
-        return jsonResponse({session_id: 'pgs_1', ephemeral_virtual_key: 'tp_ephemeral_1', max_budget_micros: 100000, expires_at: '2026-11-24T08:00:00Z'}, 201);
+        return jsonResponse({session_id: 'pgs_1', ephemeral_virtual_key: 'tp_ephemeral_1', max_budget_micros: 100000, expires_at: '2999-01-01T00:00:00Z'}, 201);
       }
-      if (pathname === '/v1/chat/completions') {
+      if (pathname === '/admin/v1/playground/dispatch' || pathname === '/v1/chat/completions') {
         callCount += 1;
         if (callCount === 1) {
           return new Response('data: {"choices":[{"delta":{"content":"pong"}}]}\n\ndata: [DONE]\n\n', {

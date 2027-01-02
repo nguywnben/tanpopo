@@ -1,0 +1,6 @@
+/*
+ * Deterministic CSS cascade layer order (DOC-13 §2.2).
+ * Transitional Waves W0..W5 order; the W5B cutover replaces the
+ * astryx/bridge layers with tds-base/tds-primitives/tds-patterns.
+ */
+@layer reset, astryx-base, astryx-theme, tds-tokens, tds-bridge, base, layout, components;

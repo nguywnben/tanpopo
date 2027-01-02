@@ -33,16 +33,21 @@ func TestCR13InstanceOpsHandlersReturnCompletedResults(t *testing.T) {
 	var cluster struct {
 		BackupSupported bool   `json:"backup_supported"`
 		BackupReason    string `json:"backup_unavailable_reason"`
+		OverallStatus   string `json:"overall_status"`
 		Nodes           []struct {
 			WALBytes int64  `json:"wal_bytes"`
 			Health   string `json:"health"`
+			State    string `json:"state"`
 		} `json:"nodes"`
 	}
 	if err := json.Unmarshal(status.Body.Bytes(), &cluster); err != nil {
 		t.Fatalf("decode cluster status: %v", err)
 	}
-	if len(cluster.Nodes) != 1 || cluster.Nodes[0].WALBytes < 0 || cluster.Nodes[0].Health == "" {
-		t.Fatalf("expected measured non-negative WAL bytes, got %s", status.Body.String())
+	// TP-IMP-0056/FND-014: with no heartbeat rows the inventory is
+	// truthfully empty (zero synthetic primary rows fabricated) and
+	// the rollup is CRITICAL_NO_DATAPLANE.
+	if len(cluster.Nodes) != 0 || cluster.OverallStatus != "CRITICAL_NO_DATAPLANE" {
+		t.Fatalf("expected empty truthful inventory with CRITICAL_NO_DATAPLANE, got %s", status.Body.String())
 	}
 	if cluster.BackupSupported != backup.PlatformSupported() {
 		t.Fatalf("backup_supported=%t; platform support=%t", cluster.BackupSupported, backup.PlatformSupported())
@@ -53,14 +58,25 @@ func TestCR13InstanceOpsHandlersReturnCompletedResults(t *testing.T) {
 	if err := h.snapshots.Refresh(context.Background()); err != nil {
 		t.Fatalf("refresh config snapshot: %v", err)
 	}
+	// Seed one measured READY_SERVING heartbeat row (the shape the
+	// serve heartbeat writes): fresh heartbeat reports HEALTHY with
+	// the measured WAL bytes; after the clock advances past the
+	// stale threshold the same row derives STALE_LOST + CRITICAL.
+	nowMs := h.fk.Now().UTC().UnixMilli()
+	if _, err := h.st.RawDB().ExecContext(context.Background(), `
+		INSERT INTO cluster_nodes (node_id, role, state, listen_addr, config_epoch, snapshot_age_ms, health, storage_engine, wal_bytes, loaded_kek_ids_json, valkey_status, last_heartbeat_ms, started_at_ms)
+		VALUES ('dp-cr13-1', 'all', 'READY_SERVING', '127.0.0.1:8080', 0, 0, 'ok', 'sqlite_wal', 4096, '[]', 'DISABLED_STANDALONE', ?, ?)
+		ON CONFLICT(node_id) DO UPDATE SET state = 'READY_SERVING', last_heartbeat_ms = excluded.last_heartbeat_ms, wal_bytes = excluded.wal_bytes`, nowMs, nowMs); err != nil {
+		t.Fatalf("seed cluster node: %v", err)
+	}
 	status = h.doBearer(t, http.MethodGet, "/admin/v1/ops/cluster-status", "tok_cr13_operator", "", nil)
-	if err := json.Unmarshal(status.Body.Bytes(), &cluster); err != nil || len(cluster.Nodes) != 1 || cluster.Nodes[0].Health != "ok" {
-		t.Fatalf("fresh snapshot should report healthy node: body=%s err=%v", status.Body.String(), err)
+	if err := json.Unmarshal(status.Body.Bytes(), &cluster); err != nil || len(cluster.Nodes) != 1 || cluster.Nodes[0].Health != "ok" || cluster.Nodes[0].State != "READY_SERVING" || cluster.Nodes[0].WALBytes != 4096 || cluster.OverallStatus != "HEALTHY" {
+		t.Fatalf("fresh heartbeat should report one HEALTHY ready node: body=%s err=%v", status.Body.String(), err)
 	}
 	h.fk.Advance(time.Minute)
 	status = h.doBearer(t, http.MethodGet, "/admin/v1/ops/cluster-status", "tok_cr13_operator", "", nil)
-	if err := json.Unmarshal(status.Body.Bytes(), &cluster); err != nil || len(cluster.Nodes) != 1 || cluster.Nodes[0].Health != "unhealthy" {
-		t.Fatalf("stale snapshot should report unhealthy node: body=%s err=%v", status.Body.String(), err)
+	if err := json.Unmarshal(status.Body.Bytes(), &cluster); err != nil || len(cluster.Nodes) != 1 || cluster.Nodes[0].Health != "stale" || cluster.Nodes[0].State != "STALE_LOST" || cluster.OverallStatus != "CRITICAL_NO_DATAPLANE" {
+		t.Fatalf("stale heartbeat should derive STALE_LOST + CRITICAL_NO_DATAPLANE: body=%s err=%v", status.Body.String(), err)
 	}
 
 	artifactPath := filepath.Join(h.srv.installer.ArtifactRoot(), "sample.wasm")

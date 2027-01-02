@@ -81,15 +81,19 @@ type ConnectionSecretBindingView struct {
 
 // ProviderConnectionView is an immutable O(1) snapshot record of provider_connections.
 type ProviderConnectionView struct {
-	ID                            string
-	OrgID                         string
-	OwnerProjectID                *string
-	AdapterID                     string
-	AdapterSlug                   string
-	CredentialID                  *string
-	Name                          string
-	EndpointBaseURL               string
-	AllowPrivateIP                bool
+	ID              string
+	OrgID           string
+	OwnerProjectID  *string
+	AdapterID       string
+	AdapterSlug     string
+	CredentialID    *string
+	Name            string
+	EndpointBaseURL string
+	AllowPrivateIP  bool
+	// UpstreamZDRVerified projects provider_connections.upstream_zdr_verified
+	// (TP-IMP-0073 item 9): upstream attests zero-data-retention for
+	// this connection. Authoritative ZDR signal for cache bypass.
+	UpstreamZDRVerified           bool
 	AllowedCIDRs                  []string
 	DataRegion                    string
 	BillingMode                   string
@@ -818,7 +822,8 @@ func loadConnectionsSQL(ctx context.Context, tx *sql.Tx, d port.Dialect, view *P
 		       COALESCE(ev.enterprise_key_fingerprint, ''),
 		       ev.id,
 		       oep.enabled,
-		       COALESCE(oep.org_owner_opt_in, %s)
+		       COALESCE(oep.org_owner_opt_in, %s),
+	       COALESCE(pc.upstream_zdr_verified, %s)
 		FROM provider_connections pc
 		LEFT JOIN organizations o ON o.id = pc.org_id
 		LEFT JOIN provider_adapters pa ON pa.id = pc.adapter_id
@@ -826,7 +831,7 @@ func loadConnectionsSQL(ctx context.Context, tx *sql.Tx, d port.Dialect, view *P
 		LEFT JOIN extension_packages ep ON ep.id = ei.package_id
 		LEFT JOIN extension_versions ev ON ev.id = ei.active_version_id AND ev.package_id = ei.package_id
 		LEFT JOIN org_extension_policies oep ON oep.org_id = pc.org_id AND oep.package_id = ep.id
-	`, falseExpr, falseExpr, falseExpr)
+	`, falseExpr, falseExpr, falseExpr, falseExpr)
 	rows, err := tx.QueryContext(ctx, query)
 	if err != nil {
 		return fmt.Errorf("snapshot: query provider_connections: %w", err)
@@ -851,6 +856,7 @@ func loadConnectionsSQL(ctx context.Context, tx *sql.Tx, d port.Dialect, view *P
 			activeVerID      sql.NullString
 			orgPolicyEnabled flexNullIntBool
 			orgOwnerOptIn    flexBool
+			upstreamZDR      flexBool
 		)
 		if err := rows.Scan(
 			&c.ID, &c.OrgID, &ownerProj, &c.AdapterID, &credID, &c.Name,
@@ -858,7 +864,7 @@ func loadConnectionsSQL(ctx context.Context, tx *sql.Tx, d port.Dialect, view *P
 			&c.BillingMode, &c.AuthMode, &c.State, &sharedJSON, &c.ConfigJSON,
 			&c.Version, &c.CreatedAtMs, &c.UpdatedAtMs,
 			&minPluginTrust, &installState, &canonicalName, &sigVerified, &fingerprint, &entSigned, &entFingerprint,
-			&activeVerID, &orgPolicyEnabled, &orgOwnerOptIn,
+			&activeVerID, &orgPolicyEnabled, &orgOwnerOptIn, &upstreamZDR,
 		); err != nil {
 			return fmt.Errorf("snapshot: scan provider_connections: %w", err)
 		}
@@ -892,6 +898,7 @@ func loadConnectionsSQL(ctx context.Context, tx *sql.Tx, d port.Dialect, view *P
 			c.AdapterSlug = adp.AdapterSlug
 		}
 		c.AllowPrivateIP = bool(allowPriv)
+		c.UpstreamZDRVerified = bool(upstreamZDR)
 		if c.AllowedCIDRs, err = parseJSONStringSliceStrict(cidrsJSON); err != nil {
 			return fmt.Errorf("snapshot: decode connection %q allowed_cidrs_json: %w", c.ID, err)
 		}

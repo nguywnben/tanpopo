@@ -132,7 +132,9 @@ func TestDR01StandaloneHostRecoveryTimedUnder15m(t *testing.T) {
 	var _ vault.KEKProvider = kek
 	probeKey := bytes.Repeat([]byte{0x42}, vault.KeySizeBytes)
 	pKID, pNonce, pCT, err := backupKeys.WrapArchiveKey(ctx, probeKey)
-	if err != nil || len(pCT) != vault.KeySizeBytes+16 {
+	// TP-IMP-0052 v2 random-nonce format: ciphertext embeds the 12-byte
+	// module nonce (legacy v1 rows were KeySizeBytes+16).
+	if err != nil || len(pCT) != vault.KeySizeBytes+vault.NonceSizeBytes+16 {
 		t.Fatalf("backupKeys.WrapArchiveKey contract failed: len=%d err=%v", len(pCT), err)
 	}
 	if unwrapped, err := kek.UnwrapArchiveKey(ctx, pKID, pNonce, pCT); err != nil || !bytes.Equal(unwrapped, probeKey) {

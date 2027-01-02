@@ -751,10 +751,10 @@ func collectPortalAndGuideFiles(rootDir string) ([]string, error) {
 }
 
 var (
-	mdLinkRe   = regexp.MustCompile(`!?\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)`)
-	htmlImgRe  = regexp.MustCompile(`<img[^>]+src="([^"]+)"`)
-	headingRe  = regexp.MustCompile(`(?m)^#{1,6}\s+(.+)$`)
-	slugStrip  = regexp.MustCompile(`[^a-z0-9\s-]`)
+	mdLinkRe  = regexp.MustCompile(`!?\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)`)
+	htmlImgRe = regexp.MustCompile(`<img[^>]+src="([^"]+)"`)
+	headingRe = regexp.MustCompile(`(?m)^#{1,6}\s+(.+)$`)
+	slugStrip = regexp.MustCompile(`[^a-z0-9\s-]`)
 )
 
 // CheckMarkdownLinksAndAssets validates every local file link and image asset in portal files.
@@ -1041,6 +1041,7 @@ func ExecuteQuickstartProbe(rootDir, binPath string, timeout time.Duration) (tim
 		"project_id":             projectID,
 		"env_id":                 envID,
 		"name":                   "quickstart-smoke",
+		"allowed_planes":         []string{"PROVIDER"},
 		"allowed_models":         []string{"*"},
 		"max_concurrent_streams": 5,
 	})

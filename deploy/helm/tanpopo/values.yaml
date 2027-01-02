@@ -1,7 +1,38 @@
+# Copyright 2026 The Tanpopo Authors.
+# Licensed under the Apache License, Version 2.0.
+
+# Deployment mode (TP-IMP-0057 / FEAT-097): "split" renders separate
+# Control Plane and Data Plane deployments; "standalone" renders one
+# all-role deployment. Split mode requires PostgreSQL (enforced by
+# values.schema.json, AC-097-03); standalone defaults to SQLite.
+mode: split
+
+storage:
+  engine: postgres
+
+nameOverride: ""
+fullnameOverride: ""
+
 image:
   repository: ghcr.io/nguywnben/tanpopo
+  # Air-gap registry mirror (host[:port] authority only). When set, the
+  # rendered image is "<registry>/<repository path after its host>:<tag>".
+  registry: ""
   tag: "0.40.0"
   pullPolicy: IfNotPresent
+
+openshift:
+  # When true, runAsUser/runAsGroup/fsGroup are omitted so the platform
+  # assigns an arbitrary non-root UID (AC-097-01 OpenShift profile).
+  arbitraryUid: false
+
+# Dedicated management plane (TP-IMP-0056 --admin-listen). Rendered only
+# on the Control Plane (split) or the all-role pod (standalone). The
+# admin Service is hard-typed ClusterIP in the template: no value can
+# expose it, and the admin port never appears on a workload Service.
+adminListener:
+  enabled: true
+  port: 8081
 
 serviceAccount:
   create: true
@@ -24,8 +55,33 @@ securityContext:
       - ALL
 
 postgres:
-  secretName: tanpopo-postgres
-  dsnKey: dsn
+  # Least-scope 5-role PG16 secret bindings (TP-IMP-0050/0051,
+  # ADR-CAND-12). Each serving plane receives ONLY its own role DSN:
+  #   dataPlane     -> tanpopo_dp_app        (Data Plane TANPOPO_PG_DSN)
+  #   controlTenant -> tanpopo_cp_tenant_app (Control Plane TANPOPO_PG_DSN)
+  #   controlOps    -> tanpopo_cp_ops_app    (RESERVED, not mounted:
+  #                    serve.go reads only TANPOPO_PG_DSN today and the
+  #                    3-pool OpenPools wiring has no production caller
+  #                    yet, so binding this secret would be dead wiring
+  #                    claiming a separation that does not exist. Mount
+  #                    it only when the owning unit wires OpenPools.)
+  #   migrator      -> tanpopo_migrator      (offline DDL tooling ONLY;
+  #                    never mounted into a serving pod by this chart)
+  # tanpopo_definer is NOLOGIN BYPASSRLS and intentionally has NO value,
+  # NO secret, and NO env binding anywhere in this chart.
+  secrets:
+    dataPlane:
+      secretName: tanpopo-pg-dp-app
+      key: dsn
+    controlTenant:
+      secretName: tanpopo-pg-cp-tenant-app
+      key: dsn
+    controlOps:
+      secretName: tanpopo-pg-cp-ops-app
+      key: dsn
+    migrator:
+      secretName: tanpopo-pg-migrator
+      key: dsn
 
 valkey:
   addrs: "valkey-cluster.tanpopo.svc.cluster.local:6379"
@@ -61,6 +117,9 @@ dataPlane:
   port: 8080
   terminationGracePeriodSeconds: 300
   drainTimeout: "90s"
+  # preStop hook duration rendered into the workload-free
+  # `tanpopo ops prestop-sleep --duration=<n>s` exec hook. Must stay
+  # well below terminationGracePeriodSeconds minus drainTimeout.
   preStopSleepSeconds: 5
   pdb:
     enabled: true
@@ -87,6 +146,11 @@ networkPolicy:
   valkeyPort: 6379
   valkeyClusterBusPort: 16379
   allowPublicEgressHTTPS: true
+  # Namespace admitted to the --admin-listen port (matched on the
+  # kubernetes.io/metadata.name label). Required when
+  # adminListener.enabled is true; the admin NetworkPolicy admits no
+  # other source.
+  adminOperatorNamespace: tanpopo-operators
 
 serviceMonitor:
   enabled: true
@@ -100,4 +164,3 @@ runtime:
 
 a2a:
   enabled: false
-

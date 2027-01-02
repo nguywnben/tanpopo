@@ -1,0 +1,26 @@
+apiVersion: tanpopo.dev/extension/v1alpha1
+kind: ExtensionManifest
+
+metadata:
+  id: "@tanpopo/siem-sinks"
+  name: "Tanpopo SIEM & Warehouse Sinks"
+  version: "0.1.0"
+  license: "Apache-2.0"
+  originTrustTier: "official"
+  description: "FEAT-117 enterprise OCSF/FOCUS sink senders as a declarative TELEMETRY_EXPORTER descriptor package. sinks.json describes the host-native sender mechanisms in internal/notification (generic bearer, Datadog, Splunk HEC, Snowflake FOCUS SQL REST); endpoints and credentials are operator-configured per destination and brokered by the host — this package declares no secret slots or egress hosts of its own."
+
+compatibility:
+  contractVersion: "0.1"
+  coreVersionRange: ">=0.1.0 <0.3.0"
+
+runtime:
+  tier: "declarative"
+
+capabilities:
+  - type: "telemetry_exporter"
+
+permissions:
+  networkEgress:
+    allowedHosts: []
+    allowPrivateIp: false
+    requireTls: true

@@ -207,8 +207,13 @@ func TestAC1VerifyAuditChain500InterleavedAndTamperDetection(t *testing.T) {
 	}
 	defer dbTamperA.Close()
 
-	if _, err := dbTamperA.ExecContext(ctx, `DROP TRIGGER trg_audit_events_no_update`); err != nil {
-		t.Fatalf("drop trigger in tamper harness A: %v", err)
+	// Privileged-tamper simulation: drop every immutability trigger variant
+	// (RC9 trg_audit_events_no_update + TP-IMP-0051 target triggers) before
+	// mutating, exactly as an attacker with raw DB access would.
+	for _, trg := range []string{"trg_audit_events_no_update", "trg_audit_events_immutable", "trg_audit_events_immutable_del"} {
+		if _, err := dbTamperA.ExecContext(ctx, `DROP TRIGGER IF EXISTS `+trg); err != nil {
+			t.Fatalf("drop trigger %s in tamper harness A: %v", trg, err)
+		}
 	}
 	resFlip, err := dbTamperA.ExecContext(ctx, `
 		UPDATE audit_events
@@ -246,8 +251,10 @@ func TestAC1VerifyAuditChain500InterleavedAndTamperDetection(t *testing.T) {
 	}
 	defer dbTamperB.Close()
 
-	if _, err := dbTamperB.ExecContext(ctx, `DROP TRIGGER trg_audit_events_no_delete`); err != nil {
-		t.Fatalf("drop delete trigger in tamper harness B: %v", err)
+	for _, trg := range []string{"trg_audit_events_no_delete", "trg_audit_events_immutable", "trg_audit_events_immutable_del"} {
+		if _, err := dbTamperB.ExecContext(ctx, `DROP TRIGGER IF EXISTS `+trg); err != nil {
+			t.Fatalf("drop trigger %s in tamper harness B: %v", trg, err)
+		}
 	}
 	if _, err := dbTamperB.ExecContext(ctx, `DELETE FROM audit_events WHERE chain_key = ? AND seq_no = 250`, orgB.ID); err != nil {
 		t.Fatalf("delete seq_no=250 in tamper harness B: %v", err)

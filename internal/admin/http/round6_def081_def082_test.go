@@ -54,8 +54,8 @@ func TestDEF081_DEF082_PostgresQuarantineStreamBarrierRecoveryAndDenials(t *test
 		mustDecodeJSON(t, recStage.Body.Bytes(), &stageResp)
 
 		recApp := h.doCookie(t, http.MethodPost, "/admin/v1/extensions/"+stageResp.InstallationID+"/approve-permissions", ownerCookie, boot.CSRFToken, `"v1"`, map[string]any{
-			"enable_immediately": true,
-			"acknowledge_unverified_external":     false,
+			"enable_immediately":              true,
+			"acknowledge_unverified_external": false,
 		})
 		if recApp.Code != http.StatusOK {
 			t.Fatalf("approve %s code=%d body=%s", packageID, recApp.Code, recApp.Body.String())
@@ -134,7 +134,7 @@ func TestDEF081_DEF082_PostgresQuarantineStreamBarrierRecoveryAndDenials(t *test
 		CSRFToken string `json:"csrf_token"`
 	}
 	mustDecodeJSON(t, recLoginViewer.Body.Bytes(), &viewerLoginResp)
-	viewerCookie := findCookie(t, recLoginViewer.Result().Cookies(), "__Host-tanpopo_admin_session")
+	viewerCookie := findCookie(t, recLoginViewer.Result().Cookies(), "__Host-tanpopo_session")
 
 	for _, ins := range []extensionInstallationDTO{openAIIns, ollamaIns} {
 		recDenied := h.doCookie(t, http.MethodPost, "/admin/v1/extensions/"+ins.ID+"/quarantine", viewerCookie, viewerLoginResp.CSRFToken, FormatETag(ins.Version), map[string]any{
@@ -234,7 +234,7 @@ func TestDEF081_DEF082_PostgresQuarantineStreamBarrierRecoveryAndDenials(t *test
 		CSRFToken string `json:"csrf_token"`
 	}
 	mustDecodeJSON(t, recLoginOrgOnly.Body.Bytes(), &o2Login)
-	o2Cookie := findCookie(t, recLoginOrgOnly.Result().Cookies(), "__Host-tanpopo_admin_session")
+	o2Cookie := findCookie(t, recLoginOrgOnly.Result().Cookies(), "__Host-tanpopo_session")
 
 	// Multi-tenant non-operator ORG_OWNER cannot unquarantine -> HTTP 403; cannot quarantine -> HTTP 403.
 	recDeniedUnq := h.doCookie(t, http.MethodPost, "/admin/v1/extensions/"+qOpenAI.ID+"/unquarantine", o2Cookie, o2Login.CSRFToken, FormatETag(qOpenAI.Version), map[string]any{
@@ -286,8 +286,8 @@ func TestDEF081_DEF082_PostgresQuarantineStreamBarrierRecoveryAndDenials(t *test
 		return errors.New("injected pg adapter sync failure during re-enable")
 	})
 	recReFail := h.doCookie(t, http.MethodPost, "/admin/v1/extensions/"+uOllama.ID+"/approve-permissions", ownerCookie, boot.CSRFToken, FormatETag(uOllama.Version), map[string]any{
-		"enable_immediately": true,
-		"acknowledge_unverified_external":     false,
+		"enable_immediately":              true,
+		"acknowledge_unverified_external": false,
 	})
 	if recReFail.Code == http.StatusOK {
 		t.Fatalf("expected injected sync failure on re-enable to fail")
@@ -301,8 +301,8 @@ func TestDEF081_DEF082_PostgresQuarantineStreamBarrierRecoveryAndDenials(t *test
 	h.srv.installer.SetSyncAdaptersTx(h.srv.catalog.SyncExtensionProviderAdaptersTx)
 	for _, ins := range []extensionInstallationDTO{uOpenAI, stillDisabled} {
 		recReOK := h.doCookie(t, http.MethodPost, "/admin/v1/extensions/"+ins.ID+"/approve-permissions", ownerCookie, boot.CSRFToken, FormatETag(ins.Version), map[string]any{
-			"enable_immediately": true,
-			"acknowledge_unverified_external":     false,
+			"enable_immediately":              true,
+			"acknowledge_unverified_external": false,
 		})
 		if recReOK.Code != http.StatusOK {
 			t.Fatalf("multi-org re-enable %s code=%d body=%s", ins.ID, recReOK.Code, recReOK.Body.String())
@@ -392,7 +392,9 @@ func TestDEF081_PostgresKillSwitchAffectedEntitiesCountAcrossOrgs(t *testing.T) 
 	if recStage.Code != http.StatusAccepted {
 		t.Fatalf("stage ollama: %d %s", recStage.Code, recStage.Body.String())
 	}
-	var stageResp struct{ InstallationID string `json:"installation_id"` }
+	var stageResp struct {
+		InstallationID string `json:"installation_id"`
+	}
 	mustDecodeJSON(t, recStage.Body.Bytes(), &stageResp)
 	recApp := h.doCookie(t, http.MethodPost, "/admin/v1/extensions/"+stageResp.InstallationID+"/approve-permissions", ownerCookie, boot.CSRFToken, `"v1"`, map[string]any{
 		"enable_immediately": true, "acknowledge_unverified_external": false,
@@ -487,7 +489,9 @@ func TestDEF081_PostgresFourEyesCrossOrgSelfApprovalDenied(t *testing.T) {
 	if recStage.Code != http.StatusAccepted {
 		t.Fatalf("stage ollama: %d %s", recStage.Code, recStage.Body.String())
 	}
-	var stageResp struct{ InstallationID string `json:"installation_id"` }
+	var stageResp struct {
+		InstallationID string `json:"installation_id"`
+	}
 	mustDecodeJSON(t, recStage.Body.Bytes(), &stageResp)
 
 	// Same operator attempts self-approval while switching org context to org2 via ?org_id= -> MUST fail 403 self_approval_forbidden!
@@ -524,7 +528,9 @@ func TestDEF081_PostgresExtensionBlastRadiusBootstrapOperator(t *testing.T) {
 	if recStage.Code != http.StatusAccepted {
 		t.Fatalf("stage ollama: %d %s", recStage.Code, recStage.Body.String())
 	}
-	var stageResp struct{ InstallationID string `json:"installation_id"` }
+	var stageResp struct {
+		InstallationID string `json:"installation_id"`
+	}
 	mustDecodeJSON(t, recStage.Body.Bytes(), &stageResp)
 	recApp := h.doCookie(t, http.MethodPost, "/admin/v1/extensions/"+stageResp.InstallationID+"/approve-permissions", ownerCookie, boot.CSRFToken, `"v1"`, map[string]any{
 		"enable_immediately": true, "acknowledge_unverified_external": false,

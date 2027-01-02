@@ -82,3 +82,11 @@ Thumbs.db
 
 __pycache__/
 *.py[cod]
+
+# Multica runtime worktree sidecars (DEC-106 / C-03; never commit)
+.multica/
+.agents/rules/multica-runtime-*.md
+.agents/skills/multica-platform/
+.agents/skills/*-multica/
+.agents/skills/accessibility-engineering/
+reply.md

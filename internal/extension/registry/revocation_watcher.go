@@ -34,6 +34,19 @@ type RevocationStore interface {
 	CompleteRevocationAction(context.Context, string) error
 }
 
+// versionedRevocationStore is implemented by stores that also enforce
+// TUF timestamp/snapshot monotonicity (TP-IMP-0089/FEAT-109).
+type versionedRevocationStore interface {
+	ApplyRevocationFeedWithVersions(context.Context, int64, time.Time, int64, int64, []RevocationEntry) error
+}
+
+func applyRevocationFeedVersioned(ctx context.Context, store RevocationStore, feed *VerifiedFeed, entries []RevocationEntry) error {
+	if vs, ok := store.(versionedRevocationStore); ok {
+		return vs.ApplyRevocationFeedWithVersions(ctx, feed.VersionSerial, feed.ExpiresAt, feed.TimestampVersion, feed.SnapshotVersion, entries)
+	}
+	return store.ApplyRevocationFeed(ctx, feed.VersionSerial, feed.ExpiresAt, entries)
+}
+
 type RevocationActions interface {
 	QuarantineInstallation(context.Context, RevocationTarget) error
 	SeverInstallationStreams(context.Context, RevocationTarget) error
@@ -82,7 +95,7 @@ func (w *RevocationWatcher) Poll(ctx context.Context) error {
 	if err != nil {
 		return errors.Join(err, w.reconcileLocked(ctx))
 	}
-	if err := w.Store.ApplyRevocationFeed(ctx, feed.VersionSerial, feed.ExpiresAt, entries); err != nil {
+	if err := applyRevocationFeedVersioned(ctx, w.Store, feed, entries); err != nil {
 		return errors.Join(fmt.Errorf("persist verified revocation feed: %w", err), w.reconcileLocked(ctx))
 	}
 	return w.reconcileLocked(ctx)
@@ -112,7 +125,7 @@ func (w *RevocationWatcher) importLocked(ctx context.Context, raw []byte) error 
 	if err != nil {
 		return err
 	}
-	if err := w.Store.ApplyRevocationFeed(ctx, feed.VersionSerial, feed.ExpiresAt, entries); err != nil {
+	if err := applyRevocationFeedVersioned(ctx, w.Store, feed, entries); err != nil {
 		return fmt.Errorf("persist verified revocation feed: %w", err)
 	}
 	return w.reconcileLocked(ctx)

@@ -6,11 +6,14 @@ package broker
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -27,6 +30,10 @@ const (
 	WorkloadIdentityAWSIRSA WorkloadIdentityMode = "AWS_IRSA"
 	// WorkloadIdentityGCPFederation exchanges an ambient OIDC JWT via GCP STS + IAM Credentials (Vertex AI / GCP).
 	WorkloadIdentityGCPFederation WorkloadIdentityMode = "GCP_WORKLOAD_IDENTITY"
+	// WorkloadIdentityAzureEntraID exchanges an ambient OIDC JWT via the
+	// Microsoft Entra ID v2.0 token endpoint using a federated-credential
+	// client assertion (Azure AI Foundry / Azure OpenAI, TP-IMP-0061).
+	WorkloadIdentityAzureEntraID WorkloadIdentityMode = "AZURE_ENTRA_ID"
 
 	maxWebIdentityTokenBytes = 64 << 10
 	maxWorkloadResponseBytes = 1 << 20
@@ -36,6 +43,16 @@ const (
 
 // ErrWorkloadIdentityConfig indicates invalid or incomplete Workload Identity configuration.
 var ErrWorkloadIdentityConfig = errors.New("broker: invalid workload identity binding")
+
+// ErrAmbientWIFNotAllowlisted indicates the binding's role ARN is not on the
+// operator allowlist at exchange time (M-1: revocation takes effect even for
+// connections persisted before the role was removed from the allowlist).
+var ErrAmbientWIFNotAllowlisted = errors.New("broker: ambient workload identity role is not allowlisted")
+
+// ErrWorkloadIdentityNotWired indicates a WORKLOAD_IDENTITY connection was
+// dispatched without a configured exchanger/ambient token source. Dispatch
+// fails closed; stored secrets are never substituted for federation.
+var ErrWorkloadIdentityNotWired = errors.New("broker: workload identity exchanger is not configured")
 
 // WorkloadIdentityMode identifies the target cloud federation exchange protocol.
 type WorkloadIdentityMode string
@@ -60,9 +77,13 @@ type WorkloadIdentityBinding struct {
 	GCPIAMCredentialsEndpoint string
 	Scopes                    []string
 	AllowedTokenRoots         []string
-	EgressPolicy              *egress.Policy
-	HostResolver              egress.HostResolver
-	RequestTimeout            time.Duration
+	// TenantID and ClientID bind the AZURE_ENTRA_ID federated-credential
+	// exchange to a specific Entra tenant and app registration.
+	TenantID       string
+	ClientID       string
+	EgressPolicy   *egress.Policy
+	HostResolver   egress.HostResolver
+	RequestTimeout time.Duration
 }
 
 // EphemeralCloudCredentials holds short-lived exchanged AWS SigV4 or GCP Bearer credentials.
@@ -145,7 +166,21 @@ func (w *WorkloadIdentityExchanger) ExchangeHostCredentials(ctx context.Context,
 	if err := validateHostAgainstAllowlist(targetHost, binding.AllowedHosts); err != nil {
 		return nil, err
 	}
-	cacheKey := string(binding.Mode) + "|" + strings.TrimSpace(binding.OrgID) + "|" + strings.TrimSpace(binding.BindingID) + "|" + strings.ToLower(strings.TrimSpace(targetHost))
+	// M-1: re-check the ambient role allowlist at exchange time so operator
+	// revocation applies to already-persisted bindings.
+	if binding.RoleARN != "" && !AmbientRoleAllowlisted(binding.RoleARN) {
+		return nil, fmt.Errorf("%w: role binding is not on the operator allowlist", ErrAmbientWIFNotAllowlisted)
+	}
+	// N-3: fence the cache by a hash of tenant, client, role, and audience
+	// so direct exchanger callers sharing a BindingID cannot collide across
+	// distinct federation bindings.
+	bindingHash := sha256.Sum256([]byte(strings.Join([]string{
+		strings.TrimSpace(binding.TenantID),
+		strings.TrimSpace(binding.ClientID),
+		strings.TrimSpace(binding.RoleARN),
+		strings.TrimSpace(binding.Audience),
+	}, "\x00")))
+	cacheKey := string(binding.Mode) + "|" + strings.TrimSpace(binding.OrgID) + "|" + strings.TrimSpace(binding.BindingID) + "|" + strings.ToLower(strings.TrimSpace(targetHost)) + "|" + hex.EncodeToString(bindingHash[:])
 	now := w.now()
 
 	w.mu.Lock()
@@ -168,6 +203,8 @@ func (w *WorkloadIdentityExchanger) ExchangeHostCredentials(ctx context.Context,
 		fresh, err = exchangeAWSIRSA(ctx, binding, rawToken, now)
 	case WorkloadIdentityGCPFederation:
 		fresh, err = exchangeGCPWIF(ctx, binding, rawToken, now)
+	case WorkloadIdentityAzureEntraID:
+		fresh, err = exchangeAzureEntraID(ctx, binding, rawToken, now)
 	default:
 		return nil, fmt.Errorf("%w: unsupported workload identity mode %q", ErrWorkloadIdentityConfig, binding.Mode)
 	}
@@ -209,7 +246,18 @@ func validateHostAgainstAllowlist(targetHost string, allowedHosts []string) erro
 			Err:        egress.ErrHostDenied,
 		}
 	}
-	if !egress.HostMatches(&url.URL{Scheme: "https", Host: host}, allowedHosts) {
+	// Allowlist entries may carry an explicit port (host:port from
+	// connection policy); the exchange gate compares hostnames only — the
+	// broker egress policy still enforces the port separately at dispatch.
+	hostnameOnly := make([]string, 0, len(allowedHosts))
+	for _, entry := range allowedHosts {
+		e := strings.TrimSpace(entry)
+		if h, _, err := net.SplitHostPort(e); err == nil {
+			e = h
+		}
+		hostnameOnly = append(hostnameOnly, e)
+	}
+	if !egress.HostMatches(&url.URL{Scheme: "https", Host: host}, hostnameOnly) {
 		return &egress.Error{
 			HTTPStatus: http.StatusForbidden,
 			Code:       "egress_host_denied",
@@ -529,6 +577,91 @@ func exchangeGCPWIF(ctx context.Context, binding WorkloadIdentityBinding, jwtTok
 	return &EphemeralCloudCredentials{
 		Mode:        WorkloadIdentityGCPFederation,
 		BearerToken: finalTok,
+		ExpiresAt:   exp,
+	}, nil
+}
+
+// exchangeAzureEntraID performs an Entra ID v2.0 federated-credential token
+// exchange: the ambient workload JWT is presented as both the jwt-bearer
+// assertion and the client_assertion, yielding a short-lived access token
+// for the requested Azure resource scope. No client secret is involved.
+func exchangeAzureEntraID(ctx context.Context, binding WorkloadIdentityBinding, jwtToken []byte, now time.Time) (*EphemeralCloudCredentials, error) {
+	tenant := strings.TrimSpace(binding.TenantID)
+	clientID := strings.TrimSpace(binding.ClientID)
+	// L-3: the endpoint is pinned to the tenant-derived Microsoft URL. An
+	// override is honored only when the exact URL is on the operator
+	// allowlist (TANPOPO_ENTRA_ALLOWED_TOKEN_ENDPOINTS); tenant validation
+	// is never waived by an override.
+	if !ValidateEntraTenantID(tenant) {
+		return nil, fmt.Errorf("%w: Azure Entra ID tenant_id must be a GUID or domain tenant", ErrWorkloadIdentityConfig)
+	}
+	ep := "https://login.microsoftonline.com/" + url.PathEscape(tenant) + "/oauth2/v2.0/token"
+	if override := strings.TrimSpace(binding.STSEndpoint); override != "" && override != ep {
+		if !EntraTokenEndpointAllowed(override) {
+			return nil, fmt.Errorf("%w: Azure Entra ID token endpoint override is not operator-allowlisted", ErrWorkloadIdentityConfig)
+		}
+		ep = override
+	}
+	if !ValidateEntraClientID(clientID) {
+		return nil, fmt.Errorf("%w: Azure Entra ID client_id must be an app-registration GUID", ErrWorkloadIdentityConfig)
+	}
+	client, err := buildWorkloadHTTPClient(ep, binding.EgressPolicy, binding.HostResolver, binding.RequestTimeout)
+	if err != nil {
+		return nil, err
+	}
+	scopes := binding.Scopes
+	if len(scopes) == 0 {
+		aud := strings.TrimSpace(binding.Audience)
+		if aud == "" {
+			aud = "https://cognitiveservices.azure.com/.default"
+		}
+		scopes = []string{aud}
+	}
+	for _, scope := range scopes {
+		if !ValidateAzureScope(scope) {
+			return nil, fmt.Errorf("%w: Azure Entra ID scope %q is not a valid scope URI", ErrWorkloadIdentityConfig, scope)
+		}
+	}
+	form := url.Values{}
+	form.Set("grant_type", "urn:ietf:params:oauth:grant-type:jwt-bearer")
+	form.Set("assertion", string(jwtToken))
+	form.Set("client_assertion_type", "urn:ietf:params:oauth:client-assertion-type:jwt-bearer")
+	form.Set("client_assertion", string(jwtToken))
+	form.Set("client_id", clientID)
+	form.Set("scope", strings.Join(scopes, " "))
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, ep, strings.NewReader(form.Encode()))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Accept", "application/json")
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("broker: Azure Entra ID token exchange failed: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxWorkloadResponseBytes))
+	if err != nil {
+		return nil, err
+	}
+	defer clear(body)
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("broker: Azure Entra ID token exchange rejected with HTTP %d", resp.StatusCode)
+	}
+	var tokOut struct {
+		AccessToken string `json:"access_token"`
+		ExpiresIn   int64  `json:"expires_in"`
+		TokenType   string `json:"token_type"`
+	}
+	if err := json.Unmarshal(body, &tokOut); err != nil || strings.TrimSpace(tokOut.AccessToken) == "" {
+		return nil, errors.New("broker: Azure Entra ID response missing access_token")
+	}
+	exp := now.Add(time.Duration(maxInt64(tokOut.ExpiresIn, 600)) * time.Second)
+	return &EphemeralCloudCredentials{
+		Mode:        WorkloadIdentityAzureEntraID,
+		BearerToken: []byte(tokOut.AccessToken),
 		ExpiresAt:   exp,
 	}, nil
 }

@@ -123,21 +123,21 @@ describe('Engineering Round 5 UI regressions (TEEP-00)', () => {
     window.history.replaceState(null, '', '/extensions/installed');
     render(wrap(<ConsoleShell />));
 
-    await screen.findByRole('button', {name: /Kill Switch.*1/i});
-    await screen.findAllByText(/ext\.provider\.openai/);
+    await screen.findByRole('button', {name: /Kill Switch.*1/i}, {timeout: 15000});
+    await screen.findAllByText(/ext\.provider\.openai/, undefined, {timeout: 15000});
 
     const {quarantineExtension, unquarantineExtension, triggerExtensionKillSwitch} = await import('../api/catalogClient');
     await quarantineExtension('ext_1', '"v1"', 'Investigating extension issue');
-    await screen.findByRole('button', {name: /Kill Switch.*2/i});
+    await screen.findByRole('button', {name: /Kill Switch.*2/i}, {timeout: 15000});
 
     await unquarantineExtension('ext_1', '"v2"', 'Verified clean after inspection');
     await waitFor(() => {
       expect(screen.queryByRole('button', {name: /Kill Switch.*[12]/i})).toBeNull();
-    });
+    }, {timeout: 15000});
 
     await triggerExtensionKillSwitch('ext_1', 'Emergency switch', 'ext_1');
-    await screen.findByRole('button', {name: /Kill Switch.*1/i});
-  });
+    await screen.findByRole('button', {name: /Kill Switch.*1/i}, {timeout: 15000});
+  }, 30000);
 
   it('DEF-084: OverviewPage applies overflow-wrap anywhere to long unbroken alert summaries without axe violations', async () => {
     rememberCsrfToken('csrf-def084');

@@ -1,0 +1,84 @@
+@import '@astryxdesign/core/reset.css';
+@import '@astryxdesign/core/astryx.css';
+@import '@astryxdesign/theme-neutral/theme.css';
+@import '@astryxdesign/theme-neutral/fonts.css';
+
+/*
+ * Transitional token bridge (Waves W0..W5 only): maps the canonical
+ * first-party `--tp-*` Layer-1 roles onto the transitional Astryx
+ * Neutral values declared in `src/styles/tokens.css`. Deleted at the
+ * Wave W5B native cutover when `src/ui/tokens/` carries locked values.
+ * Raw palette literals live here, inside the adapter quarantine, only.
+ */
+@layer tds-bridge {
+  :root,
+  [data-astryx-theme='neutral'] {
+    --tp-surface-canvas: var(--color-background-body);
+    --tp-surface-raised: var(--color-background-surface);
+    --tp-surface-overlay: var(--color-background-popover);
+    --tp-surface-sunken: var(--color-background-muted);
+    --tp-surface-selected: var(--color-neutral);
+
+    --tp-text-primary: var(--color-text-primary);
+    --tp-text-secondary: var(--color-text-secondary);
+    --tp-text-muted: var(--color-text-disabled);
+    --tp-text-inverse: var(--color-background-body);
+    --tp-text-on-accent: var(--color-on-accent);
+
+    --tp-border-default: var(--color-border-emphasized);
+    --tp-border-focus: var(--color-accent);
+
+    --tp-action-primary-bg: var(--color-accent);
+    --tp-action-primary-fg: var(--color-on-accent);
+    --tp-action-primary-hover-bg: var(--color-overlay-hover);
+    --tp-action-secondary-bg: var(--color-background-muted);
+    --tp-action-secondary-fg: var(--color-text-primary);
+    --tp-action-secondary-hover-bg: var(--color-overlay-hover);
+    --tp-action-ghost-bg: transparent;
+    --tp-action-ghost-fg: var(--color-text-primary);
+    --tp-action-ghost-hover-bg: var(--color-overlay-hover);
+    --tp-action-destructive-bg: var(--tp-destructive-bg);
+    --tp-action-destructive-fg: #ffffff;
+    --tp-action-destructive-hover-bg: var(--color-error);
+
+    --tp-status-neutral-fg: var(--color-text-secondary);
+    --tp-status-neutral-bg: var(--color-background-muted);
+    --tp-status-info-fg: var(--color-text-accent, var(--color-text-secondary));
+    --tp-status-info-bg: var(--color-background-muted);
+    --tp-status-success-fg: var(--color-success);
+    --tp-status-success-bg: var(--color-success-muted);
+    --tp-status-warning-fg: var(--color-warning);
+    --tp-status-warning-bg: var(--color-warning-muted);
+    --tp-status-danger-fg: var(--color-error);
+    --tp-status-danger-bg: var(--color-error-muted);
+
+    --tp-space-0: 0;
+    --tp-space-1: var(--space-1, 0.25rem);
+    --tp-space-2: var(--space-2, 0.5rem);
+    --tp-space-3: var(--space-3, 0.75rem);
+    --tp-space-4: var(--space-4, 1rem);
+    --tp-space-6: var(--space-6, 1.5rem);
+    --tp-space-8: var(--space-8, 2rem);
+    --tp-space-12: 3rem;
+
+    --tp-radius-none: 0;
+    --tp-radius-full: var(--tp-radius-pill, 9999px);
+
+    --tp-z-base: 0;
+    --tp-z-sticky: 100;
+    --tp-z-drawer: 400;
+    --tp-z-modal: 600;
+    --tp-z-popover: 700;
+    --tp-z-toast: 900;
+  }
+
+  [data-tp-density='compact'] {
+    --tp-space-1: 0.125rem;
+    --tp-space-2: 0.25rem;
+    --tp-space-3: 0.5rem;
+    --tp-space-4: 0.75rem;
+    --tp-space-6: 1rem;
+    --tp-space-8: 1.5rem;
+    --tp-space-12: 2rem;
+  }
+}

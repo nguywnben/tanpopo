@@ -358,7 +358,7 @@ func TestBlindBrokerEnforcesResolvedSlotBindingMode(t *testing.T) {
 		},
 	})
 	var denied *Error
-	if !errors.As(err, &denied) || denied.Code != "credential_binding_mode_denied" {
+	if !errors.As(err, &denied) || denied.Code != "credential_slot_target_mismatch" {
 		t.Fatalf("expected binding mode denial, got %v", err)
 	}
 	if dns.calls.Load() != 0 || h.counted.unsealCalls.Load() != 0 {
@@ -588,11 +588,11 @@ func TestBlindBrokerNEG3_CT16_Scrubs401EchoedSecretStripsSetCookieAndBansCookieI
 			},
 		})
 		if !errors.Is(cerr, ErrProhibitedCookieInjection) {
-			t.Fatalf("expected ErrProhibitedCookieInjection (422) for FieldName %q, got %v", fieldName, cerr)
+			t.Fatalf("expected ErrProhibitedCookieInjection for FieldName %q, got %v", fieldName, cerr)
 		}
 		var bErr *Error
-		if !errors.As(cerr, &bErr) || bErr.HTTPStatus != http.StatusUnprocessableEntity {
-			t.Fatalf("expected 422 HTTPStatus for cookie ban, got %+v", cerr)
+		if !errors.As(cerr, &bErr) || bErr.HTTPStatus != http.StatusBadGateway || bErr.Code != "blind_broker_cookie_header_forbidden" {
+			t.Fatalf("expected canonical 502 blind_broker_cookie_header_forbidden for cookie ban, got %+v", cerr)
 		}
 	}
 	_, safeCookieErr := h.broker.Execute(ctx, EgressRequest{

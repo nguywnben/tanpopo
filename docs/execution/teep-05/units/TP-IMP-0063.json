@@ -1,0 +1,149 @@
+{
+  "schema": "tanpopo/teep05-unit-state-v2",
+  "oracle_planning_sha": "57b20aaa57233522eea63be796d2314323629c66",
+  "unit_id": "TP-IMP-0063",
+  "wave": "W1",
+  "title": "Model Intelligence & Rate Cards v3 Core (DOM-03 Part 1): High-Precision Multimodal Tiered Uint128Pico Rate Cards, Signed Offline Model Packs & 4-Layer Precedence / >25% Price-Swing Quarantine",
+  "authorized_scope": true,
+  "authorized_by_dec": "DEC-105",
+  "owner_role": "Software Engineer",
+  "owner_agent_id": "4e5d6e08-6e28-4c49-b17a-c10a8b58fb96",
+  "secondary_roles": [
+    "Frontend Engineer"
+  ],
+  "size": "M",
+  "review_tier": "REQUIRES_STRONG_REVIEW",
+  "effective_review_tier": "REQUIRES_STRONG_REVIEW",
+  "required_review_roles": [
+    "Code Reviewer",
+    "Security Auditor"
+  ],
+  "is_wave_exit_gate": false,
+  "dependencies": [
+    "TP-IMP-0062"
+  ],
+  "lifecycle_state": "TECHNICALLY_ACCEPTED_DELEGATED",
+  "attempt": 1,
+  "multica_issue_key": "PAND-101",
+  "multica_issue_id": "01a2735e-afa0-7a58-a29b-55e169a512fa",
+  "slice_branch": "pand-tp-imp-0063",
+  "slice_pr_number": 75,
+  "starting_checkpoint_sha": "39c5336af98dfb849ff24ef330e3313a3d695842",
+  "implementation_sha": "033d5788eb52ecfee8196670525e4a57005933a4",
+  "qualified_sha": "033d5788eb52ecfee8196670525e4a57005933a4",
+  "implementer_agent_id": "4e5d6e08-6e28-4c49-b17a-c10a8b58fb96",
+  "writer_grant_id": null,
+  "verification_status": "PASS",
+  "verification_evidence": [
+    {
+      "kind": "QA_VERIFICATION",
+      "verdict": "PASS",
+      "reviewed_sha": "033d5788eb52ecfee8196670525e4a57005933a4",
+      "reviewer_agent_id": "68a835d6-e39f-4869-8190-bf9146aea8a0",
+      "multica_issue_key": "PAND-101",
+      "multica_comment_id": "01a296c4-14fb-71d2-bee0-55e4dc66ec7e",
+      "verdict_sha256": "628bffc766f6118dc8d55f93512f86767105dc4366f321aa1ea7fe172ad017b0"
+    }
+  ],
+  "independent_review_ids": [
+    "REV-TP-IMP-0063-CR",
+    "REV-TP-IMP-0063-SA"
+  ],
+  "path_refinements": [
+    {
+      "unit_id": "TP-IMP-0063",
+      "paths": [
+        "internal/admin/http/server.go"
+      ],
+      "approved_by": "Tech Lead",
+      "reason": "register rate-card/pack/quarantine routes (frozen-target ops) and plumb pack verification keys into the default catalog repository"
+    },
+    {
+      "unit_id": "TP-IMP-0063",
+      "paths": [
+        "internal/admin/http/models.go"
+      ],
+      "approved_by": "Tech Lead",
+      "reason": "embed resolved rate_card_v3 precedence/provenance + drift_advisory on deployment DTOs (frozen ModelDeployment surface), mirroring the TP-IMP-0062 PTU embed"
+    },
+    {
+      "unit_id": "TP-IMP-0063",
+      "paths": [
+        "internal/admin/http/tpimp0063_test.go"
+      ],
+      "approved_by": "Tech Lead",
+      "reason": "TP-IMP-0063 admin HTTP hermetic tests (rate cards, packs, quarantine, deployment embed)"
+    },
+    {
+      "unit_id": "TP-IMP-0063",
+      "paths": [
+        "internal/admin/http/openapi_contract_test.go"
+      ],
+      "approved_by": "Tech Lead",
+      "reason": "route parity count 172->182 for the 10 frozen-target DOM-03 operations added by this slice"
+    },
+    {
+      "unit_id": "TP-IMP-0063",
+      "paths": [
+        "internal/admin/http/openapi-v1.json"
+      ],
+      "approved_by": "Tech Lead",
+      "reason": "regenerated embedded OpenAPI bundle for the updated admin contract"
+    },
+    {
+      "unit_id": "TP-IMP-0063",
+      "paths": [
+        "internal/pkg/idgen/idgen.go",
+        "internal/pkg/idgen/idgen_test.go"
+      ],
+      "approved_by": "Tech Lead",
+      "reason": "canonical rcv_/rct_/mpk_/prq_ ID prefixes for rate-card versions/tiers, model packs, and price quarantines (frozen rcv_ wire pattern); prefix count test updated"
+    },
+    {
+      "unit_id": "TP-IMP-0063",
+      "paths": [
+        "cmd/tanpopo/serve.go"
+      ],
+      "approved_by": "Tech Lead",
+      "reason": "provision Ed25519 .tpmpack verification keys from TANPOPO_TPMPACK_PUBLIC_KEYS_JSON into the catalog repository at startup (fail-closed on malformed config)"
+    }
+  ],
+  "migration_refinements": [],
+  "blocker_or_failure": null,
+  "acceptance_authority": "DELEGATED_ENGINEERING_TEAM_DEC_105",
+  "accepted_by_role": "Tech Lead",
+  "accepted_comment_id": "01a296c3-c61c-722d-a7a8-099c8b15801f",
+  "founder_final_acceptance": false,
+  "w6_production_runtime_certified": false,
+  "feature_count": 3,
+  "ac_count": 9,
+  "ctv_count": 0,
+  "obligation_count": 0,
+  "deviations": [
+    {
+      "id": "DEV-0063-A",
+      "summary": "Frozen-target operation mapping: DELETE /admin/v1/rate-cards/{id} is the sticky-override reset (end-dates the version, resolution falls through), not a hard delete; superseded tiers stay immutable. No off-contract routes added.",
+      "source": "DEC-106 frozen-target ops directive; PR #75 deviation 1 (Tech Lead ratified)"
+    },
+    {
+      "id": "DEV-0063-B",
+      "summary": "AC-018-01 accepted only for the offline signed-pack import/list limb with provisioned keys. The baked fresh-boot reference catalog limb is explicitly NOT claimed satisfied: no signing key ships in the binary and boot provisions keys from the environment; tracked follow-up under the key-custody/catalog-seeding owner.",
+      "source": "Tech Lead ruling on CR R5 / QA R1 (deferral ratified, honestly scoped)"
+    },
+    {
+      "id": "DEV-0063-C",
+      "summary": "Settlement-history limbs of AC-017-02/AC-020-02 scoped: this slice writes no settlement rows, so settled history is untouched by construction. Settlement consumption remains downstream scope (TP-IMP-0071).",
+      "source": "Tech Lead ruling on QA R2 (accepted as scoped evidence)"
+    },
+    {
+      "id": "DEV-0063-D",
+      "summary": "GitOps export limb of AC-017-01 is downstream scope: no export surface exists in this slice. Owner FEAT-144 / TP-IMP-0104.",
+      "source": "Tech Lead ruling on QA R3"
+    },
+    {
+      "id": "DEV-0063-E",
+      "summary": "Pack import activation is multi-transaction (pack row, staged global version, per-deployment outcomes commit separately); explicitly accepted as resumable/idempotent within the bound that re-import after a FinOps decision creates no new quarantine rows (CR R1 closed on qualified_sha) and digest-keyed staging dedups.",
+      "source": "SA F6 explicit acceptance recorded in remediation comment; Tech Lead recorded without objection subject to trio judgment"
+    }
+  ]
+}

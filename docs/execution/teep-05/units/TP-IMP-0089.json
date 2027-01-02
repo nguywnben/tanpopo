@@ -1,0 +1,159 @@
+{
+  "schema": "tanpopo/teep05-unit-state-v2",
+  "oracle_planning_sha": "57b20aaa57233522eea63be796d2314323629c66",
+  "unit_id": "TP-IMP-0089",
+  "wave": "W3",
+  "title": "Extension Revocation Feeds, Private Sources & Dual-Engine Air-Gap .tpbundle Courier (DOM-18 Part 2): Signed Update/Revocation Auto-Quarantine, Direct Git/Local/OCI/Mirrors & SQLite+PG16 Offline Bundles",
+  "authorized_scope": true,
+  "authorized_by_dec": "DEC-105",
+  "owner_role": "Software Engineer",
+  "owner_agent_id": "4e5d6e08-6e28-4c49-b17a-c10a8b58fb96",
+  "secondary_roles": [
+    "Platform & Release"
+  ],
+  "size": "M",
+  "review_tier": "REQUIRES_STRONG_REVIEW",
+  "effective_review_tier": "REQUIRES_STRONG_REVIEW",
+  "required_review_roles": [
+    "Code Reviewer",
+    "Security Auditor"
+  ],
+  "is_wave_exit_gate": false,
+  "dependencies": [
+    "TP-IMP-0088"
+  ],
+  "lifecycle_state": "TECHNICALLY_ACCEPTED_DELEGATED",
+  "attempt": 1,
+  "multica_issue_key": "PAND-127",
+  "multica_issue_id": "01a2735e-ccc1-77a0-b1e2-58a79be070d8",
+  "slice_branch": "pand-tp-imp-0089",
+  "slice_pr_number": 114,
+  "starting_checkpoint_sha": "892e952897d2beeee875129b113e97ec2870b039",
+  "implementation_sha": "d7455cd7d20b9f8c9591c0d9857714acf9bd7c97",
+  "qualified_sha": "d7455cd7d20b9f8c9591c0d9857714acf9bd7c97",
+  "implementer_agent_id": "4e5d6e08-6e28-4c49-b17a-c10a8b58fb96",
+  "writer_grant_id": null,
+  "verification_status": "PASS",
+  "verification_evidence": [
+    {
+      "kind": "QA_VERIFICATION",
+      "verdict": "PASS",
+      "reviewed_sha": "d7455cd7d20b9f8c9591c0d9857714acf9bd7c97",
+      "reviewer_agent_id": "68a835d6-e39f-4869-8190-bf9146aea8a0",
+      "multica_comment_id": "01a2c497-128b-7c5e-82af-b69bbfdd48b2",
+      "verdict_sha256": "b6a9467ba482b9177129eae8282003985ae73dcb08aa69aaa57197bea4ca8e96"
+    }
+  ],
+  "independent_review_ids": [
+    "REV-TP-IMP-0089-CR",
+    "REV-TP-IMP-0089-SA"
+  ],
+  "path_refinements": [
+    {
+      "unit_id": "TP-IMP-0089",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2c43b-028f-7d1a-a98d-990601bd0559",
+      "reason": "Ruling item 1: register exactly 2 routes (POST /admin/v1/extension-sources, POST /admin/v1/extensions/bundles/import) in server.go only; handlers live in owned marketplace_handlers.go; no new Server/config fields. Tech Lead ruling 01a2c43b on PAND-127.",
+      "paths": [
+        "internal/admin/http/server.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0089",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2c43b-028f-7d1a-a98d-990601bd0559",
+      "reason": "Ruling item 2: named writeInstallerError cases only in extensions.go (422 mutable_git_ref_prohibited for the distinct installer sentinel, 403 source_host_not_allowed, 422 prebuilt_or_declarative_artifact_required, 403 extension_advisory_high); existing ErrUnpinnedGitReference 400 case byte-identical. Tech Lead ruling 01a2c43b on PAND-127.",
+      "paths": [
+        "internal/admin/http/extensions.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0089",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2c43b-028f-7d1a-a98d-990601bd0559",
+      "reason": "Ruling item 3 as amended: git dispatch in newRuntimeArchiveResolverWithBuiltins (offline-gated like oci), vaultGitCredentialResolver type in serve.go mirroring the OCI resolver (kind GIT_SOURCE_AUTH), --revocation-feed-poll plain-string flag (default off); marketplace_runtime.go credential resolver untouched. Tech Lead ruling 01a2c43b on PAND-127.",
+      "paths": [
+        "cmd/tanpopo/serve.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0089",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2c43b-028f-7d1a-a98d-990601bd0559",
+      "reason": "Ruling item 4 as amended: SecretKindGitSourceAuth constant + isValidSecretKind case only in vault/store.go (schema CHECK already permits GIT_SOURCE_AUTH). Tech Lead ruling 01a2c43b on PAND-127.",
+      "paths": [
+        "internal/security/vault/store.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0089",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2c43b-028f-7d1a-a98d-990601bd0559",
+      "reason": "Ruling item 5: route-count expectation 280 -> 282 (+2 comment), TP-IMP-0089. Tech Lead ruling 01a2c43b on PAND-127.",
+      "paths": [
+        "internal/admin/http/openapi_contract_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0089",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2c43b-028f-7d1a-a98d-990601bd0559",
+      "reason": "Ruling item 6: embedded openapi-v1.json regenerated from owned openapi/admin-v1.yaml with the repo generator only; no hand edits. Tech Lead ruling 01a2c43b on PAND-127.",
+      "paths": [
+        "internal/admin/http/openapi-v1.json"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0089",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2c43b-028f-7d1a-a98d-990601bd0559",
+      "reason": "Ruling item 7: tpimp0089_test.go recorded as test sibling of owned marketplace_handlers.go. Tech Lead ruling 01a2c43b on PAND-127.",
+      "paths": [
+        "internal/admin/http/tpimp0089_test.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0089",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2c445-6178-7e0a-958e-480d6305ff41",
+      "reason": "Addendum item 8 (marketplace_runtime.go only): startMarketplaceRuntime gains pollEnabled bool passed from serve.go --revocation-feed-poll; when false env feed URLs/keys ignored entirely (0 outbound sockets at boot, AC-109-01, existing no-URLs Reconcile path preserved); when true existing env polling behavior unchanged. Tech Lead addendum ruling 01a2c445 on PAND-127.",
+      "paths": [
+        "cmd/tanpopo/marketplace_runtime.go"
+      ]
+    },
+    {
+      "unit_id": "TP-IMP-0089",
+      "approved_by": "Tech Lead",
+      "approved_by_comment_id": "01a2c445-6178-7e0a-958e-480d6305ff41",
+      "reason": "Addendum item 9 Path B (no locale files in final tree): the 4 FEAT-111 import flags use plain-string usage text inside owned internal/cli/bundle code; no cli.bundle.flag.* key remains. Interim en.json keys committed in eb4fc54e are reverted byte-identical to the checkpoint in this slice (net-zero vs base), recorded here for commit attribution transparency. Tech Lead addendum ruling 01a2c445 on PAND-127.",
+      "paths": [
+        "internal/cli/bundle/cmd.go",
+        "internal/pkg/i18n/locales/en.json"
+      ]
+    }
+  ],
+  "migration_refinements": [],
+  "blocker_or_failure": null,
+  "acceptance_authority": "DELEGATED_ENGINEERING_TEAM_DEC_105",
+  "accepted_by_role": "Tech Lead",
+  "accepted_comment_id": "01a2c4bf-40e3-774e-a87b-869ce69f0fb9",
+  "founder_final_acceptance": false,
+  "w6_production_runtime_certified": false,
+  "feature_count": 3,
+  "ac_count": 9,
+  "ctv_count": 0,
+  "obligation_count": 0,
+  "visual_identity_locked": false,
+  "deviations": [
+    {
+      "id": "DEV-0089-A",
+      "summary": "No schema change for graduated policy: canonical 129-table schema has no auto_quarantine_*/allowed_source_hosts columns and migration_steps is empty, so CRITICAL_MALICIOUS auto-quarantines single-TX while CRITICAL keeps the durable watcher queue, HIGH blocks staging with WARNING outbox (no live quarantine), and git host allowlisting is resolver-configured (TANPOPO_EXTENSION_SOURCE_HOSTS, fail-closed). Recorded per path rulings 01a2c43b/01a2c445 and Tech Lead acceptance 01a2c4bf.",
+      "source": "Ruling 01a2c43b; addendum 01a2c445; TL acceptance 01a2c4bf"
+    },
+    {
+      "id": "DEV-0089-B",
+      "summary": "POST /admin/v1/extension-sources is validation-only (validation_only:true + extension_source.registered audit): no source registry table exists in the canonical schema, so pinning is validated at registration and enforced at fetch time by SSRF-guarded resolvers. Non-blocking residuals carried from SA re-audit (01a2c48d) and CR re-review (01a2c48b): RowsAffected driver-error treated as pass, bundle.imported ActorKind SYSTEM with principal in metadata, best-effort source-register audit append, ops note to guarantee an org-less operator principal on first-install bootstrap.",
+      "source": "SA re-audit 01a2c48d; CR re-review 01a2c48b; TL acceptance 01a2c4bf"
+    }
+  ]
+}

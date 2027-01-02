@@ -76,9 +76,10 @@ func TestA2AAdminEndpointsRegistrationAndListing(t *testing.T) {
 
 	// Seed a Virtual Key and an A2A task row, then verify GET /admin/v1/a2a/tasks returns it.
 	vkRec := h.doAuthedCookie(t, http.MethodPost, "/admin/v1/virtual-keys", cookie, boot.CSRFToken, "", map[string]any{
-		"project_id": boot.ProjectID,
-		"env_id":     boot.EnvID,
-		"name":       "a2a-admin-test-key",
+		"allowed_planes": []string{"PROVIDER"},
+		"project_id":     boot.ProjectID,
+		"env_id":         boot.EnvID,
+		"name":           "a2a-admin-test-key",
 	})
 	if vkRec.Code != http.StatusCreated {
 		t.Fatalf("create virtual key status=%d body=%s", vkRec.Code, vkRec.Body.String())

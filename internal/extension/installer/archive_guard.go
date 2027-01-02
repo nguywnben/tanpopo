@@ -22,6 +22,8 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+
+	"github.com/nguywnben/tanpopo/internal/extension/tpkg"
 )
 
 // Hard archive security ceilings per SPEC-SEC-02 and TP-IMP-0011 (CT-04).
@@ -33,6 +35,10 @@ const (
 	MaxCompressionRatio       = 50
 	minRatioCheckBytes        = 4096   // Avoid false-positives on tiny valid < 4 KiB gzip headers
 	midStreamRatioMinBytes    = 131072 // Avoid false-positives on valid initial zero pages while aborting bombs early
+	// maxDecompressedStreamBytes bounds the whole decompressed tar
+	// stream incl. PAX/GNU header blocks Go's tar reader consumes
+	// inside Next() (TP-IMP-0054 SA re-audit).
+	maxDecompressedStreamBytes = MaxTotalUncompressedBytes + MaxArchiveEntries*2048 + 64*1024
 )
 
 var (
@@ -46,9 +52,72 @@ var (
 	ErrTooManyArchiveEntries = errors.New("installer: archive exceeds maximum 256 entries")
 	// ErrArchiveBomb indicates decompression exceeded 64 MiB or 50:1 compression ratio ceiling (CT-04).
 	ErrArchiveBomb = errors.New("installer: archive bomb detected (size or ratio limit exceeded)")
+	// ErrPrebuiltArtifactRequired is the canonical
+	// prebuilt_or_declarative_artifact_required (422) condition
+	// (TP-IMP-0089/FEAT-110, AC-110-02): a remote direct source carries
+	// raw .ts/.rs/.go/Makefile/package.json build inputs without any
+	// pre-built .wasm guest artifact. Zero compiler subprocesses are
+	// ever spawned on gateway nodes.
+	ErrPrebuiltArtifactRequired = errors.New("installer: prebuilt_or_declarative_artifact_required (422)")
 	// ErrPathNotConfined indicates an extraction or deletion path escaped plugins_dir (CT-04).
 	ErrPathNotConfined = errors.New("installer: path is not confined inside plugins directory")
 )
+
+// rawSourceSuffixes are build-input markers that must never be compiled
+// server-side (TP-IMP-0089/AC-110-02). A package carrying any of them is
+// accepted only when it also ships a pre-built .wasm guest artifact.
+var rawSourceSuffixes = []string{".ts", ".rs", ".go"}
+
+// ValidatePrebuiltArtifactEntries fails closed when entries contain raw
+// source/build inputs (.ts/.rs/.go/Makefile/package.json) without any
+// pre-built .wasm artifact (AC-110-02). Entry names are cleaned
+// forward-slash relative paths from archive extraction.
+func ValidatePrebuiltArtifactEntries(entries []string) error {
+	hasRaw := false
+	for _, name := range entries {
+		clean := strings.ToLower(path.Clean("/" + strings.TrimPrefix(name, "/")))
+		if strings.HasSuffix(clean, ".wasm") || strings.HasSuffix(clean, ".tpkg") {
+			return nil
+		}
+		base := path.Base(clean)
+		if base == "makefile" || base == "package.json" {
+			hasRaw = true
+			continue
+		}
+		for _, suf := range rawSourceSuffixes {
+			if strings.HasSuffix(base, suf) {
+				hasRaw = true
+				break
+			}
+		}
+	}
+	if hasRaw {
+		return fmt.Errorf("%w: raw source/build inputs present without pre-built .wasm artifact", ErrPrebuiltArtifactRequired)
+	}
+	return nil
+}
+
+// entriesOf returns extraction entry names as a slice for guard checks.
+func entriesOf(fileSHA map[string]string) []string {
+	names := make([]string, 0, len(fileSHA))
+	for name := range fileSHA {
+		names = append(names, name)
+	}
+	return names
+}
+
+// isRemoteDirectSourceKind reports whether staging must apply the
+// prebuilt-artifact guard (git/url/oci direct sources, TP-IMP-0089).
+// Local marketplace archives are operator-trusted local files and keep
+// the pre-existing extraction/provenance enforcement only.
+func isRemoteDirectSourceKind(kind string) bool {
+	switch kind {
+	case SourceKindGit, SourceKindURL, SourceKindOCI:
+		return true
+	default:
+		return false
+	}
+}
 
 // ExtractedArchive describes a verified .tpkg archive unpacked into a confined staging folder.
 type ExtractedArchive struct {
@@ -59,6 +128,15 @@ type ExtractedArchive struct {
 	FileSHA256    map[string]string // clean forward-slash relative path -> sha256 hex
 	EntryCount    int
 	TotalBytes    int64
+	// TP-IMP-0054 (ADR-CAND-04): canonical JCS tree identity when the
+	// archive carries manifest.sig.jcs.json at tar entry 0. Empty for
+	// legacy archives without a Merkle manifest.
+	TreeMerkleSHA256   string
+	EnvelopePackageID  string
+	EnvelopeVersion    string
+	ManifestSigPresent bool
+	TreeUnsigned       bool
+	ManifestSignatures []tpkg.SignatureVerdict
 }
 
 type countingReader struct {
@@ -74,6 +152,16 @@ func (c *countingReader) Read(p []byte) (int, error) {
 
 // ExtractSafeArchiveFromFile opens archivePath (refusing symlinks) and unpacks via ExtractSafeArchive.
 func ExtractSafeArchiveFromFile(archivePath, pluginsDir string) (*ExtractedArchive, error) {
+	return extractSafeArchiveFromFile(archivePath, pluginsDir, nil)
+}
+
+// ExtractSafeArchiveFromFileWithTrustedKeys is ExtractSafeArchiveFromFile
+// with envelope signature verification against enrolled tpkg keys.
+func ExtractSafeArchiveFromFileWithTrustedKeys(archivePath, pluginsDir string, keys map[string]tpkg.TrustedKey) (*ExtractedArchive, error) {
+	return extractSafeArchiveFromFile(archivePath, pluginsDir, keys)
+}
+
+func extractSafeArchiveFromFile(archivePath, pluginsDir string, keys map[string]tpkg.TrustedKey) (*ExtractedArchive, error) {
 	if strings.TrimSpace(archivePath) == "" {
 		return nil, fmt.Errorf("%w: archive path is required", ErrInvalidArchive)
 	}
@@ -97,7 +185,7 @@ func ExtractSafeArchiveFromFile(archivePath, pluginsDir string) (*ExtractedArchi
 	}
 	defer func() { _ = f.Close() }()
 
-	return ExtractSafeArchive(f, pluginsDir)
+	return extractSafeArchive(f, pluginsDir, keys)
 }
 
 // ExtractSafeArchive reads a gzipped tar (.tpkg) stream bounded in memory/disk, rejects
@@ -105,7 +193,146 @@ func ExtractSafeArchiveFromFile(archivePath, pluginsDir string) (*ExtractedArchi
 // > 50:1 compression ratio bombs, computes exact SHA-256 digests, and writes strictly
 // inside a symlink-confined directory under pluginsDir (CT-04).
 // Never executes any embedded file or install hook.
+//
+// TP-IMP-0054 (ADR-CAND-04): archives carrying manifest.sig.jcs.json
+// at tar entry 0 take the strict pre-extraction Merkle path (full
+// tree verification in memory before any file touches staging);
+// legacy archives without a Merkle manifest keep the streaming
+// extraction behavior unchanged.
 func ExtractSafeArchive(r io.Reader, pluginsDir string) (*ExtractedArchive, error) {
+	return extractSafeArchive(r, pluginsDir, nil)
+}
+
+// ExtractSafeArchiveWithTrustedKeys is ExtractSafeArchive with
+// envelope signature verification against enrolled tpkg keys
+// (installer stage flow).
+func ExtractSafeArchiveWithTrustedKeys(r io.Reader, pluginsDir string, keys map[string]tpkg.TrustedKey) (*ExtractedArchive, error) {
+	return extractSafeArchive(r, pluginsDir, keys)
+}
+
+func extractSafeArchive(r io.Reader, pluginsDir string, keys map[string]tpkg.TrustedKey) (*ExtractedArchive, error) {
+	if r == nil {
+		return nil, fmt.Errorf("%w: reader is nil", ErrInvalidArchive)
+	}
+	raw, err := io.ReadAll(io.LimitReader(r, MaxArchiveCompressedBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("%w: read archive: %v", ErrInvalidArchive, err)
+	}
+	if int64(len(raw)) > MaxArchiveCompressedBytes {
+		return nil, fmt.Errorf("%w: compressed archive exceeds %d byte cap", ErrArchiveBomb, MaxArchiveCompressedBytes)
+	}
+	if peekHasMerkleManifest(raw) {
+		return extractMerkleArchive(raw, pluginsDir, keys)
+	}
+	return extractSafeArchiveLegacy(bytes.NewReader(raw), pluginsDir)
+}
+
+func peekHasMerkleManifest(raw []byte) bool {
+	gz, err := gzip.NewReader(bytes.NewReader(raw))
+	if err != nil {
+		return false
+	}
+	defer func() { _ = gz.Close() }()
+	tr := tar.NewReader(gz)
+	hdr, err := tr.Next()
+	if err != nil {
+		return false
+	}
+	return hdr.Typeflag == tar.TypeReg && hdr.Name == tpkg.ManifestFileName
+}
+
+func extractMerkleArchive(raw []byte, pluginsDir string, keys map[string]tpkg.TrustedKey) (*ExtractedArchive, error) {
+	opts := tpkg.VerifyOptions{TrustedKeys: keys}
+	if keys == nil {
+		opts.SkipSignatureVerification = true
+	}
+	verified, err := tpkg.VerifyArchive(bytes.NewReader(raw), opts)
+	if err != nil {
+		if errors.Is(err, tpkg.ErrArchiveQuotaExceeded) {
+			return nil, fmt.Errorf("%w: %w", ErrArchiveBomb, err)
+		}
+		return nil, fmt.Errorf("%w: %w", ErrInvalidArchive, err)
+	}
+	canonPluginsDir, err := ensureConfinedRootDir(pluginsDir)
+	if err != nil {
+		return nil, err
+	}
+	stagingDir, err := os.MkdirTemp(canonPluginsDir, "stage-*")
+	if err != nil {
+		return nil, fmt.Errorf("installer: create staging dir: %w", err)
+	}
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.RemoveAll(stagingDir)
+		}
+	}()
+	canonStagingDir, err := filepath.EvalSymlinks(stagingDir)
+	if err != nil {
+		return nil, fmt.Errorf("installer: resolve staging dir: %w", err)
+	}
+	fileHashes := make(map[string]string, len(verified.Files))
+	var manifestBytes []byte
+	var manifestPath string
+	for _, f := range verified.Files {
+		cleanRel, isRootDot, perr := sanitizeArchiveEntryPath(f.Path)
+		if perr != nil {
+			return nil, perr
+		}
+		if isRootDot || cleanRel != f.Path {
+			return nil, fmt.Errorf("%w: non-canonical verified path %q", ErrInvalidArchive, f.Path)
+		}
+		if parentRel := path.Dir(cleanRel); parentRel != "." && parentRel != "" {
+			if _, derr := ensureConfinedDirPath(canonStagingDir, parentRel); derr != nil {
+				return nil, derr
+			}
+		}
+		destPath := filepath.Join(canonStagingDir, filepath.FromSlash(cleanRel))
+		if err := verifyConfinementForCreate(canonStagingDir, destPath); err != nil {
+			return nil, err
+		}
+		outFile, oerr := os.OpenFile(destPath, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o600)
+		if oerr != nil {
+			return nil, fmt.Errorf("installer: create %q: %w", cleanRel, oerr)
+		}
+		_, werr := outFile.Write(f.Data)
+		cerr := outFile.Close()
+		if werr != nil {
+			return nil, fmt.Errorf("installer: write %q: %w", cleanRel, werr)
+		}
+		if cerr != nil {
+			return nil, fmt.Errorf("installer: close %q: %w", cleanRel, cerr)
+		}
+		fileHashes[cleanRel] = f.SHA256
+		lower := strings.ToLower(cleanRel)
+		if lower == "manifest.yaml" || lower == "manifest.yml" {
+			manifestBytes = f.Data
+			manifestPath = cleanRel
+		}
+	}
+	if manifestBytes == nil {
+		return nil, fmt.Errorf("%w: missing manifest.yaml in verified tree", ErrInvalidArchive)
+	}
+	sum := sha256.Sum256(raw)
+	cleanup = false
+	return &ExtractedArchive{
+		BundleSHA256:       hex.EncodeToString(sum[:]),
+		ManifestBytes:      manifestBytes,
+		ManifestPath:       manifestPath,
+		StagingDir:         canonStagingDir,
+		FileSHA256:         fileHashes,
+		EntryCount:         len(verified.Files) + 1,
+		TotalBytes:         verified.TotalBytes,
+		TreeMerkleSHA256:   verified.TreeMerkleSHA256,
+		EnvelopePackageID:  verified.Manifest.PackageID,
+		EnvelopeVersion:    verified.Manifest.Version,
+		ManifestSigPresent: true,
+		TreeUnsigned:       verified.Unsigned,
+		ManifestSignatures: verified.Signatures,
+	}, nil
+}
+
+func extractSafeArchiveLegacy(r io.Reader, pluginsDir string) (*ExtractedArchive, error) {
 	if r == nil {
 		return nil, fmt.Errorf("%w: reader is nil", ErrInvalidArchive)
 	}
@@ -149,7 +376,8 @@ func ExtractSafeArchive(r io.Reader, pluginsDir string) (*ExtractedArchive, erro
 		return nil, fmt.Errorf("%w: staging dir escaped plugins_dir", ErrPathNotConfined)
 	}
 
-	tr := tar.NewReader(gz)
+	streamMeter := &countingReader{r: io.LimitReader(gz, maxDecompressedStreamBytes+1)}
+	tr := tar.NewReader(streamMeter)
 	seenPaths := make(map[string]bool)
 	seenLowerPaths := make(map[string]bool)
 	fileHashes := make(map[string]string)
@@ -161,6 +389,9 @@ func ExtractSafeArchive(r io.Reader, pluginsDir string) (*ExtractedArchive, erro
 	buf := make([]byte, 32*1024)
 	for {
 		hdr, err := tr.Next()
+		if streamMeter.n > maxDecompressedStreamBytes {
+			return nil, fmt.Errorf("%w: decompressed tar stream exceeds %d byte cap", ErrArchiveBomb, maxDecompressedStreamBytes)
+		}
 		if err == io.EOF {
 			break
 		}
@@ -315,6 +546,9 @@ func ExtractSafeArchive(r io.Reader, pluginsDir string) (*ExtractedArchive, erro
 		}
 	}
 
+	if streamMeter.n > maxDecompressedStreamBytes {
+		return nil, fmt.Errorf("%w: decompressed tar stream exceeds %d byte cap", ErrArchiveBomb, maxDecompressedStreamBytes)
+	}
 	// Verify zero trailing or multi-stream bytes follow gzip member 1 EOF.
 	if _, berr := compBufReader.ReadByte(); berr != io.EOF {
 		return nil, fmt.Errorf("%w: trailing or concatenated data after gzip EOF is forbidden", ErrInvalidArchive)

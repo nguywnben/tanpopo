@@ -7,6 +7,7 @@
 package resolver
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"math/rand"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/nguywnben/tanpopo/internal/config/snapshot"
 	"github.com/nguywnben/tanpopo/internal/extension/installer"
+	"github.com/nguywnben/tanpopo/internal/extension/port"
 	policyengine "github.com/nguywnben/tanpopo/internal/policy/engine"
 	"github.com/nguywnben/tanpopo/internal/routing/breaker"
 )
@@ -60,8 +62,37 @@ type ResolveRequest struct {
 	WeightedSeed         *int64
 	DryRun               bool
 
+	// PrefixTexts carries normalized-prefix source texts (system, tools,
+	// leading turns) for SipHash affinity (TP-IMP-0068, FEAT-025). Texts
+	// live in RAM only: never persisted, logged, or echoed in results.
+	PrefixTexts []string
+	// DeploymentSignals carries caller-observed per-deployment load
+	// (inflight, queue depth) for bounded-load affinity and bursting.
+	DeploymentSignals map[string]DeploymentSignal
+
 	// Optional native-passthrough path allowlist check applied at Step 2.
 	NativePathAllowed func(adp *snapshot.ProviderAdapterView) bool
+
+	// DOM-04 Part 2 dynamic routing inputs (TP-IMP-0069). DynamicRouting
+	// carries conditional/canary/shadow/plugin/translation config;
+	// RoutingScorer is the unwired-until-ingress ROUTING_STRATEGY seam.
+	// RequestTags/HasTools/Stateful/Mutating/Stream feed RouteRule.When
+	// evaluation and the shadow mutating-request fence. Context bounds
+	// plugin execution (nil means context.Background()).
+	DynamicRouting *DynamicRoutingConfig
+	RoutingScorer  port.RoutingStrategyScorer
+	Context        context.Context
+	// CanarySeed is a server-minted per-request bucket seed
+	// (TP-IMP-0069 SA M-1): when set, the canary bucket derives from
+	// it instead of the client-honored RequestID, so varying request
+	// headers cannot grind into the canary side. Empty falls back to
+	// RequestID (authenticated Explain plane).
+	CanarySeed  string
+	RequestTags map[string]string
+	HasTools    bool
+	Stateful    bool
+	Mutating    bool
+	Stream      bool
 }
 
 // RankedTarget is a compliant, capable, healthy candidate selected at Step 5/6.
@@ -75,6 +106,46 @@ type RankedTarget struct {
 	EWMALatency         time.Duration
 	HasEWMA             bool
 	Reason              string
+	// AffinityKey is the opaque project-salted prefix digest selecting this
+	// candidate (rank 1 only; TP-IMP-0068). Empty without prefix affinity.
+	AffinityKey string
+	// Burst marks cloud candidates ordered ahead of saturated local GPUs.
+	Burst bool
+	// Score is the multi-objective score in [0,1] (lower is better) when
+	// scoring is configured; TTFTMs/TPOTMsPerToken are EWMA observations.
+	Score          float64
+	HasScore       bool
+	TTFTMs         float64
+	TPOTMsPerToken float64
+	HasTTFT        bool
+	HasTPOT        bool
+	// DialectTranslated marks cross-dialect candidates admitted under
+	// STRICT_BIJECTIVE translation (TP-IMP-0069, FEAT-031).
+	DialectTranslated bool
+	// RequestTimeoutMs is the route end-to-end deadline ceiling
+	// (TP-IMP-0070/FEAT-033); nil when the route sets no bound.
+	// Additive only; ranking behavior unchanged.
+	RequestTimeoutMs *int64
+	// Hedging is the route hedging_policy (TP-IMP-0070/FEAT-035);
+	// nil means hedging disabled (fail-closed default).
+	Hedging *snapshot.HedgingRoutingConfig
+	// TTFTTimeoutMs is the route ttft_timeout_ms bound
+	// (TP-IMP-0070/FEAT-033 remedy); nil falls back to the
+	// deployment first_byte_timeout_ms. Additive only.
+	TTFTTimeoutMs *int64
+	// SemanticCache is the route semantic_cache_policy
+	// (TP-IMP-0073/FEAT-045); nil means semantic caching OFF.
+	SemanticCache *snapshot.SemanticCacheRoutingConfig
+	// UpstreamPromptCache is the route upstream_prompt_cache_policy
+	// (TP-IMP-0073/FEAT-046); nil means no breakpoint injection.
+	UpstreamPromptCache *snapshot.UpstreamPromptCacheRoutingConfig
+	// ZDRVerified is the deployment connection's authoritative
+	// upstream_zdr_verified attestation (TP-IMP-0073 item 9):
+	// true forces cache bypass on both tiers (BR-044-02).
+	ZDRVerified bool
+	// Shadow carries the request shadow plan on live selections
+	// (TP-IMP-0069); nil when shadow mirroring is not configured.
+	Shadow *ShadowPlan
 }
 
 // EffectivePolicySummary captures sanitized policy metadata for RouteExplainResponse.
@@ -96,6 +167,17 @@ type ExplainSelectedCandidate struct {
 	Weight              int     `json:"weight"`
 	EWMALatencyMs       float64 `json:"ewma_latency_ms,omitempty"`
 	Reason              string  `json:"reason"`
+	// DOM-04 Part 1 selection provenance (TP-IMP-0068).
+	AffinityKey      string  `json:"affinity_key,omitempty"`
+	Burst            bool    `json:"burst,omitempty"`
+	Score            float64 `json:"score,omitempty"`
+	TTFTEWMAms       float64 `json:"ttft_ewma_ms,omitempty"`
+	TPOTEWMAMsPerTok float64 `json:"tpot_ewma_ms_per_token,omitempty"`
+	// DialectTranslated marks STRICT_BIJECTIVE cross-dialect admission.
+	DialectTranslated bool `json:"dialect_translated,omitempty"`
+	// CapabilityWarnings lists Tier-1 primary capabilities this
+	// fallback lacks (DEF-050, TP-IMP-0069).
+	CapabilityWarnings []string `json:"capability_warnings,omitempty"`
 }
 
 // ExplainRejectedDeployment matches SPEC-CORE-01 Section 4 rejected deployment diagnostics.
@@ -118,6 +200,20 @@ type ExplainResult struct {
 	RequiredCapabilities      []string                    `json:"required_capabilities"`
 	SelectedCandidatesOrdered []ExplainSelectedCandidate  `json:"selected_candidates_ordered"`
 	RejectedDeployments       []ExplainRejectedDeployment `json:"rejected_deployments"`
+	// AffinityKey is the request prefix digest (TP-IMP-0068); BurstActive
+	// reports whether hybrid bursting ordered cloud ahead of local GPUs.
+	AffinityKey string `json:"affinity_key,omitempty"`
+	BurstActive bool   `json:"burst_active,omitempty"`
+
+	// DOM-04 Part 2 dynamic routing provenance (TP-IMP-0069). Computed
+	// by the same kernel for Live and Explain (DEF-027/028).
+	ConditionalRuleIndex  *int                `json:"conditional_rule_index,omitempty"`
+	CanaryActive          bool                `json:"canary_active,omitempty"`
+	CanaryBucketBPS       int                 `json:"canary_bucket_bps,omitempty"`
+	Shadow                *ShadowPlan         `json:"shadow,omitempty"`
+	CapabilityWarnings    []CapabilityWarning `json:"capability_warnings,omitempty"`
+	RoutingPluginFallback string              `json:"routing_plugin_fallback,omitempty"`
+	TranslatedDeployments []string            `json:"translated_deployments,omitempty"`
 
 	SelectedTargets []*RankedTarget `json:"-"`
 	Rejection       *RejectionError `json:"-"`
@@ -125,15 +221,33 @@ type ExplainResult struct {
 
 // Resolver executes Tanpopo's 6-step routing pipeline across immutable ConfigSnapshots.
 type Resolver struct {
-	swrrMu     sync.Mutex
-	swrrStates map[string]map[string]int64
+	swrrMu      sync.Mutex
+	swrrStates  map[string]map[string]int64
 	randCounter atomic.Uint64
+
+	timingMu sync.Mutex
+	timing   map[string]*timingSamples
+
+	inflightMu sync.Mutex
+	inflight   map[string]int64
+
+	burstMu    sync.Mutex
+	burstLatch map[string]bool
+	burstSpent map[string]int64
+
+	shadowMu    sync.Mutex
+	shadowSpent map[string]int64
 }
 
 // New constructs a Resolver.
 func New() *Resolver {
 	return &Resolver{
-		swrrStates: make(map[string]map[string]int64),
+		swrrStates:  make(map[string]map[string]int64),
+		timing:      make(map[string]*timingSamples),
+		inflight:    make(map[string]int64),
+		burstLatch:  make(map[string]bool),
+		burstSpent:  make(map[string]int64),
+		shadowSpent: make(map[string]int64),
 	}
 }
 
@@ -146,16 +260,39 @@ type rawCandidate struct {
 	ewmaLatency   time.Duration
 	hasEWMA       bool
 	degradedConn  bool
+
+	// DOM-04 Part 1 (TP-IMP-0068) selection provenance.
+	burst    bool
+	score    float64
+	hasScore bool
+	ttftMs   float64
+	tpotMs   float64
+	hasTTFT  bool
+	hasTPOT  bool
+	// dialectTranslated marks STRICT_BIJECTIVE cross-dialect admission
+	// (TP-IMP-0069, FEAT-031). Required capabilities still hard-filter
+	// at Step 3, so translation can never silently downgrade (CT-08).
+	dialectTranslated bool
 }
 
 // Resolve executes the 6-step routing pipeline for live inference dispatch.
 func (r *Resolver) Resolve(req ResolveRequest) ([]*RankedTarget, *RejectionError) {
+	targets, rej, _ := r.ResolveWithExplain(req)
+	return targets, rej
+}
+
+// ResolveWithExplain is Resolve plus the full ExplainResult from the
+// same single evaluation (TP-IMP-0069): ingress uses it to obtain the
+// shadow plan and provenance without re-evaluating (which would
+// double-advance live SWRR state). Live selection remains identical to
+// Explain because both paths share evaluate (DEF-028).
+func (r *Resolver) ResolveWithExplain(req ResolveRequest) ([]*RankedTarget, *RejectionError, ExplainResult) {
 	req.DryRun = false
 	res := r.evaluate(req)
 	if res.Rejection != nil {
-		return nil, res.Rejection
+		return nil, res.Rejection, res
 	}
-	return res.SelectedTargets, nil
+	return res.SelectedTargets, nil, res
 }
 
 // Explain executes the exact same 6-step pipeline strictly read-only without mutating
@@ -174,7 +311,7 @@ func (r *Resolver) evaluate(req ResolveRequest) ExplainResult {
 		RequiredCapabilities:      normalizeCapabilities(req.RequiredCapabilities),
 		SelectedCandidatesOrdered: []ExplainSelectedCandidate{},
 		RejectedDeployments:       []ExplainRejectedDeployment{},
-		EffectivePolicy:           summarizeEffectivePolicy(req.EffectivePolicy, req.RequestedDataRegion, ""),
+		EffectivePolicy:           summarizeEffectivePolicy(req.EffectivePolicy, req.RequestedDataRegion, nil),
 	}
 
 	if req.Snapshot == nil {
@@ -207,7 +344,13 @@ func (r *Resolver) evaluate(req ResolveRequest) ExplainResult {
 	// Step 1: Discover RoutePolicy (if present) or fall back to 1:1 LogicalModel targets.
 	strategy := snapshot.RouteStrategyPriorityFailover
 	maxHops := snapshot.DefaultMaxFailoverHops
-	routeReqRegion := ""
+	var routeAllowed []string
+	var routingCfg snapshot.RoutingConfig
+	var routeRequestTimeoutMs *int64
+	var routeHedging *snapshot.HedgingRoutingConfig
+	var routeTTFTTimeoutMs *int64
+	var routeSemanticCache *snapshot.SemanticCacheRoutingConfig
+	var routeUpstreamPromptCache *snapshot.UpstreamPromptCacheRoutingConfig
 	routeKey := req.OrgID + "|" + req.EnvID + "|" + out.RouteSlug
 
 	var rawPool []rawCandidate
@@ -235,10 +378,14 @@ func (r *Resolver) evaluate(req ResolveRequest) ExplainResult {
 			useRoute = true
 			strategy = rp.Strategy
 			maxHops = rp.MaxFailoverHops
-			if rp.RequiredRegion != nil {
-				routeReqRegion = strings.ToUpper(strings.TrimSpace(*rp.RequiredRegion))
-			}
-			out.EffectivePolicy = summarizeEffectivePolicy(req.EffectivePolicy, reqRegion, routeReqRegion)
+			routeAllowed = rp.AllowedRegions()
+			routingCfg = rp.RoutingConfig
+			routeRequestTimeoutMs = rp.RequestTimeoutMs
+			routeHedging = rp.RoutingConfig.Hedging
+			routeTTFTTimeoutMs = rp.RoutingConfig.TTFTTimeoutMs
+			routeSemanticCache = rp.RoutingConfig.SemanticCache
+			routeUpstreamPromptCache = rp.RoutingConfig.UpstreamPromptCache
+			out.EffectivePolicy = summarizeEffectivePolicy(req.EffectivePolicy, reqRegion, routeAllowed)
 			rawPool = make([]rawCandidate, 0, len(rp.Targets))
 			for _, tgt := range rp.Targets {
 				cand, ok := req.Snapshot.LookupResolvedTarget(req.OrgID, tgt.DeploymentID)
@@ -279,6 +426,31 @@ func (r *Resolver) evaluate(req ResolveRequest) ExplainResult {
 	out.Strategy = strategy
 	out.MaxFailoverHops = maxHops
 
+	// DOM-04 Part 2 config (TP-IMP-0069): explicit request config wins;
+	// otherwise derive from the persisted snapshot routing_config_json.
+	dyn := req.DynamicRouting
+	if dyn == nil {
+		dyn = dynamicFromSnapshot(routingCfg)
+	}
+	translationPolicy := TranslationStrict
+	if dyn != nil {
+		translationPolicy = strings.ToUpper(strings.TrimSpace(dyn.TranslationPolicy))
+		switch translationPolicy {
+		case "":
+			translationPolicy = TranslationStrict
+		case TranslationStrict, TranslationStrictBijective:
+		default:
+			out.Rejection = &RejectionError{
+				HTTPStatus: http.StatusBadRequest,
+				Code:       "capability_unsupported",
+				ErrorType:  "invalid_request_error",
+				Message:    fmt.Sprintf("Unknown translation_policy %q.", dyn.TranslationPolicy),
+				Retryable:  false,
+			}
+			return out
+		}
+	}
+
 	var (
 		sawQuarantined     bool
 		sawDialectMismatch bool
@@ -299,6 +471,31 @@ func (r *Resolver) evaluate(req ResolveRequest) ExplainResult {
 	var routeShadowsLM bool
 	if useRoute {
 		_, routeShadowsLM = req.Snapshot.LookupLogicalModelBySlug(req.OrgID, out.RouteSlug)
+	}
+
+	// Step 3 residency entry (FEAT-024, BR-024-03): monotonic intersection
+	// of requested region with the route fence must be non-empty before any
+	// per-deployment pruning. A disjoint request is a 403 residency_conflict
+	// with zero egress candidates (AC-024-03).
+	routeDisjoint := len(routeAllowed) > 0 && !regionListContains(routeAllowed, reqRegion)
+	policyDisjoint := req.EffectivePolicy.HasAllowedDataRegions && !regionListContains(req.EffectivePolicy.AllowedDataRegions, reqRegion)
+	if useRoute && reqRegion != "" && (routeDisjoint || policyDisjoint) {
+		for _, item := range rawPool {
+			out.RejectedDeployments = append(out.RejectedDeployments, ExplainRejectedDeployment{
+				DeploymentID: item.deploymentID,
+				Stage:        "HARD_COMPLIANCE_FILTER",
+				RuleCode:     "RESIDENCY_CONFLICT",
+				Detail:       fmt.Sprintf("Requested region %q is disjoint from the monotonic residency intersection (route %v, policy %v).", reqRegion, routeAllowed, req.EffectivePolicy.AllowedDataRegions),
+			})
+		}
+		out.Rejection = &RejectionError{
+			HTTPStatus: http.StatusForbidden,
+			Code:       "residency_conflict",
+			ErrorType:  "residency_error",
+			Message:    fmt.Sprintf("Requested data region %q conflicts with the route residency fence %v.", reqRegion, routeAllowed),
+			Retryable:  false,
+		}
+		return out
 	}
 
 	// Steps 2, 3, and 4: Hard Compliance -> Hard Capabilities -> SM-04 Health & Circuit Breaker.
@@ -362,32 +559,19 @@ func (r *Resolver) evaluate(req ResolveRequest) ExplainResult {
 			continue
 		}
 
-		// Step 2c: Route-level required_region hard intersection (fail-closed CT-08).
+		// Step 2c: Route-level allowed_data_regions fence (fail-closed
+		// CT-08; TP-IMP-0068 generalizes the legacy single required_region).
 		depRegion := strings.ToUpper(strings.TrimSpace(dep.DataRegion))
-		if routeReqRegion != "" && depRegion != routeReqRegion {
+		if len(routeAllowed) > 0 && !regionListContains(routeAllowed, depRegion) {
 			sawRegionDenied = true
 			if regionDenialDetail == "" {
-				regionDenialDetail = fmt.Sprintf("Deployment region %q violates route required_region %q.", dep.DataRegion, routeReqRegion)
+				regionDenialDetail = fmt.Sprintf("Deployment region %q violates route allowed_data_regions %v.", dep.DataRegion, routeAllowed)
 			}
 			out.RejectedDeployments = append(out.RejectedDeployments, ExplainRejectedDeployment{
 				DeploymentID: dep.ID,
 				Stage:        "HARD_COMPLIANCE_FILTER",
 				RuleCode:     "DATA_RESIDENCY_MISMATCH",
-				Detail:       fmt.Sprintf("Deployment region %q does not match route required_region %q.", dep.DataRegion, routeReqRegion),
-			})
-			continue
-		}
-		// Ensure request header and route required_region don't yield empty intersection.
-		if routeReqRegion != "" && reqRegion != "" && routeReqRegion != reqRegion {
-			sawRegionDenied = true
-			if regionDenialDetail == "" {
-				regionDenialDetail = fmt.Sprintf("Requested region %q conflicts with route required_region %q.", reqRegion, routeReqRegion)
-			}
-			out.RejectedDeployments = append(out.RejectedDeployments, ExplainRejectedDeployment{
-				DeploymentID: dep.ID,
-				Stage:        "HARD_COMPLIANCE_FILTER",
-				RuleCode:     "DATA_RESIDENCY_MISMATCH",
-				Detail:       fmt.Sprintf("Requested region %q conflicts with route required_region %q.", reqRegion, routeReqRegion),
+				Detail:       fmt.Sprintf("Deployment region %q is outside route allowed_data_regions %v.", dep.DataRegion, routeAllowed),
 			})
 			continue
 		}
@@ -459,16 +643,24 @@ func (r *Resolver) evaluate(req ResolveRequest) ExplainResult {
 		}
 
 		// Step 2e: Dialect invariant & Default-Deny native path allowlist for /native/{dialect}/... calls.
+		// TP-IMP-0069 (FEAT-031): STRICT_BIJECTIVE admits mismatched
+		// candidates for bidirectional translation; required
+		// capabilities still hard-filter at Step 3 (CT-08 zero-silent-
+		// downgrade) and admission is surfaced via DialectTranslated.
 		if dialect != "" {
 			if !targetMatchesNativeDialect(cand, dialect) {
-				sawDialectMismatch = true
-				out.RejectedDeployments = append(out.RejectedDeployments, ExplainRejectedDeployment{
-					DeploymentID: dep.ID,
-					Stage:        "HARD_COMPLIANCE_FILTER",
-					RuleCode:     "DIALECT_MISMATCH",
-					Detail:       fmt.Sprintf("Deployment uses native dialect %q instead of %q.", dep.NativeDialect, dialect),
-				})
-				continue
+				if translationPolicy == TranslationStrictBijective {
+					item.dialectTranslated = true
+				} else {
+					sawDialectMismatch = true
+					out.RejectedDeployments = append(out.RejectedDeployments, ExplainRejectedDeployment{
+						DeploymentID: dep.ID,
+						Stage:        "HARD_COMPLIANCE_FILTER",
+						RuleCode:     "DIALECT_MISMATCH",
+						Detail:       fmt.Sprintf("Deployment uses native dialect %q instead of %q.", dep.NativeDialect, dialect),
+					})
+					continue
+				}
 			}
 		}
 		if req.NativePathAllowed != nil && !req.NativePathAllowed(adp) {
@@ -541,8 +733,98 @@ func (r *Resolver) evaluate(req ResolveRequest) ExplainResult {
 		return out
 	}
 
-	// Step 5: Strategy Ranking.
-	ordered := r.rankCandidates(routeKey, strategy, survivors, req.WeightedSeed, req.DryRun)
+	// DOM-04 Part 2 conditional rules (TP-IMP-0069, FEAT-027): evaluated
+	// post-Steps 1..5 over pruned survivors only. First match restricts
+	// the survivor set; rules can never resurrect pruned targets.
+	if dyn != nil && len(dyn.Conditional) > 0 {
+		restricted, matchedIdx, excluded, cerr := applyConditionalRules(
+			survivors, dyn.Conditional,
+			conditionalContext(req, out.RouteSlug, reqRegion, estIn, estOut),
+		)
+		if cerr != nil {
+			out.Rejection = &RejectionError{
+				HTTPStatus: http.StatusUnprocessableEntity,
+				Code:       "invalid_routing_expression",
+				ErrorType:  "invalid_request_error",
+				Message:    "Conditional route rule is invalid; failing closed.",
+				Retryable:  false,
+			}
+			return out
+		}
+		if matchedIdx >= 0 {
+			idx := matchedIdx
+			out.ConditionalRuleIndex = &idx
+			for _, item := range excluded {
+				out.RejectedDeployments = append(out.RejectedDeployments, ExplainRejectedDeployment{
+					DeploymentID: item.deploymentID,
+					Stage:        "CONDITIONAL_ROUTE_FILTER",
+					RuleCode:     "CONDITIONAL_RULE_EXCLUDED",
+					Detail:       fmt.Sprintf("Excluded by conditional rule %d.", matchedIdx),
+				})
+			}
+			survivors = restricted
+			if len(survivors) == 0 {
+				out.Rejection = &RejectionError{
+					HTTPStatus: http.StatusServiceUnavailable,
+					Code:       "no_compliant_deployment_available",
+					ErrorType:  "api_error",
+					Message:    fmt.Sprintf("Conditional rule %d matched but no listed deployment is compliant for %q.", matchedIdx, out.RouteSlug),
+					Retryable:  true,
+				}
+				return out
+			}
+		}
+	}
+	survivorIDs := make(map[string]struct{}, len(survivors))
+	for _, item := range survivors {
+		survivorIDs[item.deploymentID] = struct{}{}
+	}
+
+	// Step 5: Strategy Ranking. DOM-04 Part 1 dispatch (TP-IMP-0068):
+	// hybrid bursting and prefix affinity own their strategies; configured
+	// scoring weights activate multi-objective ranking over any base
+	// strategy; everything else keeps the legacy rankers.
+	affinityDigest := ComputeAffinityDigest(req.ProjectID, req.PrefixTexts)
+	out.AffinityKey = affinityDigest
+	var ordered []rawCandidate
+	switch {
+	case strategy == snapshot.RouteStrategyHybridBurst:
+		bd := r.rankBurst(routeKey, routingCfg.Burst, survivors, req.DeploymentSignals, reqRegion, routeAllowed, req.DryRun)
+		if bd.reject != nil {
+			out.Rejection = bd.reject
+			return out
+		}
+		ordered = bd.ordered
+		out.BurstActive = bd.burst
+	case strategy == snapshot.RouteStrategyPrefixAffinity:
+		// Strategy-owned dispatch wins over scoring weights (QA-1): a route
+		// explicitly configured for prefix affinity must stick even when
+		// scoring weights are also present (console payload shape).
+		ordered = r.rankAffinity(routeKey, req.ProjectID, routingCfg.Affinity, survivors, affinityDigest, req.DeploymentSignals, req.DryRun)
+	case routingCfg.HasScoring():
+		ordered = r.rankScored(routeKey, routingCfg.Scoring, survivors, req.DryRun)
+	default:
+		ordered = r.rankCandidates(routeKey, strategy, survivors, req.WeightedSeed, req.DryRun)
+	}
+
+	// DOM-04 Part 2 Step-6 overlays (TP-IMP-0069): ROUTING_STRATEGY
+	// plugin re-rank (FAIL_OPEN_TO_CORE_SCORER), then sticky canary
+	// partition. Both are pure functions of the request, so Live and
+	// Explain select identically (AC-028-01, AC-029-01).
+	if dyn != nil && dyn.Plugin != nil {
+		var fbReason string
+		ordered, fbReason = r.applyRoutingPlugin(req, dyn.Plugin, req.RoutingScorer, ordered, affinityDigest)
+		out.RoutingPluginFallback = fbReason
+	}
+	if dyn != nil && dyn.Canary != nil {
+		seed := req.CanarySeed
+		if seed == "" {
+			seed = reqID
+		}
+		bucket := canaryBucketBPS(req.OrgID, req.ProjectID, out.RouteSlug, seed)
+		out.CanaryBucketBPS = bucket
+		ordered, out.CanaryActive = applyCanaryPartition(ordered, dyn.Canary, bucket)
+	}
 
 	// Step 6: Bound execution candidates to 1 + max_failover_hops.
 	limit := 1 + maxHops
@@ -561,14 +843,58 @@ func (r *Resolver) evaluate(req ResolveRequest) ExplainResult {
 		ordered = ordered[:limit]
 	}
 
+	// DOM-04 Part 2 provenance over the bounded selection: tiered
+	// capability warnings (DEF-050), translated cross-dialect targets
+	// (FEAT-031), and the shadow plan (FEAT-027). Read-only in both
+	// Live and Explain paths.
+	out.CapabilityWarnings = buildCapabilityWarnings(ordered, out.RequiredCapabilities)
+	warningByDeployment := make(map[string][]string, len(out.CapabilityWarnings))
+	for _, w := range out.CapabilityWarnings {
+		warningByDeployment[w.DeploymentID] = w.MissingCapabilities
+	}
+	for _, item := range ordered {
+		if item.dialectTranslated {
+			out.TranslatedDeployments = append(out.TranslatedDeployments, item.deploymentID)
+		}
+	}
+	if dyn != nil && dyn.Shadow != nil {
+		out.Shadow = r.planShadow(req, dyn.Shadow, survivorIDs, routeKey)
+		if out.Shadow != nil {
+			for _, item := range survivors {
+				if item.deploymentID == out.Shadow.DeploymentID {
+					out.Shadow.EstimatedCostMicros = item.estCostNano / 1000
+					break
+				}
+			}
+		}
+	}
+
 	out.SelectedTargets = make([]*RankedTarget, len(ordered))
 	out.SelectedCandidatesOrdered = make([]ExplainSelectedCandidate, len(ordered))
 	for i, item := range ordered {
 		reason := reasonForRank(i, strategy, item.degradedConn)
+		if item.burst {
+			reason += "_BURST"
+		}
 		costMicros := item.estCostNano / 1000
 		var ewmaMs float64
 		if item.hasEWMA {
 			ewmaMs = float64(item.ewmaLatency.Microseconds()) / 1000.0
+		}
+		affinityKey := ""
+		if i == 0 && strategy == snapshot.RouteStrategyPrefixAffinity {
+			affinityKey = affinityDigest
+		}
+		zdrVerified := false
+		if item.target != nil && item.target.Deployment != nil {
+			if conn, ok := req.Snapshot.LookupProviderConnection(req.OrgID, item.target.Deployment.ConnectionID); ok && conn != nil {
+				zdrVerified = conn.UpstreamZDRVerified
+			}
+		}
+		ttftMs, tpotMs, hasTTFT, hasTPOT := item.ttftMs, item.tpotMs, item.hasTTFT, item.hasTPOT
+		if !item.hasScore {
+			// Non-scored strategies still surface timing observations.
+			ttftMs, tpotMs, hasTTFT, hasTPOT = r.timingFor(item.deploymentID, routingCfg.Scoring.EWMAAlphaBPS)
 		}
 		out.SelectedTargets[i] = &RankedTarget{
 			Rank:                i + 1,
@@ -580,6 +906,22 @@ func (r *Resolver) evaluate(req ResolveRequest) ExplainResult {
 			EWMALatency:         item.ewmaLatency,
 			HasEWMA:             item.hasEWMA,
 			Reason:              reason,
+			AffinityKey:         affinityKey,
+			Burst:               item.burst,
+			Score:               item.score,
+			HasScore:            item.hasScore,
+			TTFTMs:              ttftMs,
+			TPOTMsPerToken:      tpotMs,
+			HasTTFT:             hasTTFT,
+			HasTPOT:             hasTPOT,
+			DialectTranslated:   item.dialectTranslated,
+			RequestTimeoutMs:    routeRequestTimeoutMs,
+			Hedging:             routeHedging,
+			TTFTTimeoutMs:       routeTTFTTimeoutMs,
+			SemanticCache:       routeSemanticCache,
+			UpstreamPromptCache: routeUpstreamPromptCache,
+			ZDRVerified:         zdrVerified,
+			Shadow:              out.Shadow,
 		}
 		out.SelectedCandidatesOrdered[i] = ExplainSelectedCandidate{
 			Rank:                i + 1,
@@ -591,6 +933,13 @@ func (r *Resolver) evaluate(req ResolveRequest) ExplainResult {
 			Weight:              item.weight,
 			EWMALatencyMs:       ewmaMs,
 			Reason:              reason,
+			AffinityKey:         affinityKey,
+			Burst:               item.burst,
+			Score:               item.score,
+			TTFTEWMAms:          ttftMs,
+			TPOTEWMAMsPerTok:    tpotMs,
+			DialectTranslated:   item.dialectTranslated,
+			CapabilityWarnings:  warningByDeployment[item.deploymentID],
 		}
 	}
 	return out
@@ -937,17 +1286,18 @@ func normalizeCapabilities(caps []string) []string {
 	return out
 }
 
-func summarizeEffectivePolicy(eff policyengine.EffectivePolicy, reqRegion, routeRegion string) EffectivePolicySummary {
+func summarizeEffectivePolicy(eff policyengine.EffectivePolicy, reqRegion string, routeRegions []string) EffectivePolicySummary {
 	var regions []string
+	hasRegions := eff.HasAllowedDataRegions
 	if eff.HasAllowedDataRegions {
 		regions = append([]string(nil), eff.AllowedDataRegions...)
 	}
-	if routeRegion != "" {
-		regions = intersectSingleRegion(regions, eff.HasAllowedDataRegions, routeRegion)
+	if len(routeRegions) > 0 {
+		regions = intersectRegionLists(regions, hasRegions, routeRegions)
+		hasRegions = true
 	}
 	if reqRegion != "" {
-		hasReg := eff.HasAllowedDataRegions || routeRegion != ""
-		regions = intersectSingleRegion(regions, hasReg, reqRegion)
+		regions = intersectSingleRegion(regions, hasRegions, reqRegion)
 	}
 	if regions == nil {
 		regions = []string{}
@@ -963,6 +1313,46 @@ func summarizeEffectivePolicy(eff policyengine.EffectivePolicy, reqRegion, route
 		MinCapabilityAssurance: eff.MinCapabilityAssurance,
 		MaxContextTokens:       maxCtx,
 	}
+}
+
+func regionListContains(list []string, reg string) bool {
+	for _, r := range list {
+		t := strings.TrimSpace(r)
+		if t == "*" || strings.EqualFold(t, reg) {
+			return true
+		}
+	}
+	return false
+}
+
+// intersectRegionLists monotonically narrows existing (nil when
+// unrestricted) by the route fence list. A "*" entry matches anything.
+func intersectRegionLists(existing []string, hasExisting bool, fence []string) []string {
+	if !hasExisting {
+		return append([]string(nil), fence...)
+	}
+	fenceSet := make(map[string]struct{}, len(fence))
+	star := false
+	for _, r := range fence {
+		u := strings.ToUpper(strings.TrimSpace(r))
+		if u == "*" {
+			star = true
+		}
+		fenceSet[u] = struct{}{}
+	}
+	if star {
+		return append([]string(nil), existing...)
+	}
+	out := make([]string, 0, len(existing))
+	for _, r := range existing {
+		if strings.EqualFold(r, "*") {
+			return append([]string(nil), fence...)
+		}
+		if _, ok := fenceSet[strings.ToUpper(strings.TrimSpace(r))]; ok {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 func intersectSingleRegion(existing []string, hasExisting bool, reg string) []string {

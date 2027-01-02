@@ -9,17 +9,21 @@ package vkey
 
 import (
 	"context"
+	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"strings"
 	"time"
 
 	"github.com/nguywnben/tanpopo/internal/config/snapshot"
 	"github.com/nguywnben/tanpopo/internal/pkg/idgen"
+	"github.com/nguywnben/tanpopo/internal/security/tombstone"
 	"github.com/nguywnben/tanpopo/internal/storage/port"
 )
 
@@ -40,7 +44,10 @@ const (
 var (
 	ErrInvalidStateTransition = errors.New("vkey: invalid SM-05 state transition")
 	ErrAlreadyRevoked         = errors.New("vkey: key already revoked")
-	ErrSnapshotSyncFailed     = errors.New("vkey: database mutation committed but snapshot refresh failed")
+	// ErrAllowedPlanesRequired maps to canonical 422 allowed_planes_required (PG-012).
+	ErrAllowedPlanesRequired = errors.New("vkey: allowed_planes_required")
+	ErrWitnessRecordFailed   = errors.New("vkey: witness_record_failed")
+	ErrSnapshotSyncFailed    = errors.New("vkey: database mutation committed but snapshot refresh failed")
 )
 
 // CreateParams configures creation of a new Environment-bound Virtual Key (TP-BR-0103).
@@ -54,6 +61,8 @@ type CreateParams struct {
 	AllowedModels         []string
 	AllowedRoutes         []string
 	AllowedMCPTools       []string
+	CIDRAllowlist         []string
+	AttributionTags       map[string]string
 	RPMLimit              *int64
 	TPMLimit              *int64
 	MaxConcurrentStreams  int64
@@ -90,6 +99,10 @@ type UpdateParams struct {
 	HasAllowedRoutes     bool
 	AllowedMCPTools      []string
 	HasAllowedMCPTools   bool
+	CIDRAllowlist        []string
+	HasCIDRAllowlist     bool
+	AttributionTags      map[string]string
+	HasAttributionTags   bool
 	ActorID              string
 }
 
@@ -111,30 +124,32 @@ type RevokeReceipt struct {
 
 // VirtualKeySummary exposes read-safe metadata — NEVER plaintext key material or hashes (UX-GR-01).
 type VirtualKeySummary struct {
-	ID                    string   `json:"id"`
-	OrgID                 string   `json:"org_id"`
-	ProjectID             string   `json:"project_id"`
-	EnvID                 string   `json:"env_id"`
-	OwnerPrincipalID      *string  `json:"owner_principal_id,omitempty"`
-	Name                  string   `json:"name"`
-	KeyPrefix             string   `json:"key_prefix"`
-	LastFour              string   `json:"last_four"`
-	State                 string   `json:"state"`
-	AllowedPlanes         string   `json:"allowed_planes"`
-	AllowedModels         []string `json:"allowed_models"`
-	AllowedRoutes         []string `json:"allowed_routes"`
-	AllowedMCPTools       []string `json:"allowed_mcp_tools"`
-	RPMLimit              *int64   `json:"rpm_limit,omitempty"`
-	TPMLimit              *int64   `json:"tpm_limit,omitempty"`
-	MaxConcurrentStreams  int64    `json:"max_concurrent_streams"`
-	IsEphemeralPlayground bool     `json:"is_ephemeral_playground"`
-	GraceExpiresAtMs      *int64   `json:"grace_expires_at_ms,omitempty"`
-	ExpiresAtMs           *int64   `json:"expires_at_ms,omitempty"`
-	RevokedAtMs           *int64   `json:"revoked_at_ms,omitempty"`
-	RevocationMode        *string  `json:"revocation_mode,omitempty"`
-	Version               int64    `json:"version"`
-	CreatedAtMs           int64    `json:"created_at_ms"`
-	UpdatedAtMs           int64    `json:"updated_at_ms"`
+	ID                    string            `json:"id"`
+	OrgID                 string            `json:"org_id"`
+	ProjectID             string            `json:"project_id"`
+	EnvID                 string            `json:"env_id"`
+	OwnerPrincipalID      *string           `json:"owner_principal_id,omitempty"`
+	Name                  string            `json:"name"`
+	KeyPrefix             string            `json:"key_prefix"`
+	LastFour              string            `json:"last_four"`
+	State                 string            `json:"state"`
+	AllowedPlanes         string            `json:"allowed_planes"`
+	AllowedModels         []string          `json:"allowed_models"`
+	AllowedRoutes         []string          `json:"allowed_routes"`
+	AllowedMCPTools       []string          `json:"allowed_mcp_tools"`
+	CIDRAllowlist         []string          `json:"cidr_allowlist"`
+	AttributionTags       map[string]string `json:"attribution_tags"`
+	RPMLimit              *int64            `json:"rpm_limit,omitempty"`
+	TPMLimit              *int64            `json:"tpm_limit,omitempty"`
+	MaxConcurrentStreams  int64             `json:"max_concurrent_streams"`
+	IsEphemeralPlayground bool              `json:"is_ephemeral_playground"`
+	GraceExpiresAtMs      *int64            `json:"grace_expires_at_ms,omitempty"`
+	ExpiresAtMs           *int64            `json:"expires_at_ms,omitempty"`
+	RevokedAtMs           *int64            `json:"revoked_at_ms,omitempty"`
+	RevocationMode        *string           `json:"revocation_mode,omitempty"`
+	Version               int64             `json:"version"`
+	CreatedAtMs           int64             `json:"created_at_ms"`
+	UpdatedAtMs           int64             `json:"updated_at_ms"`
 }
 
 // CreatedVirtualKey returns the read-safe summary plus the one-time SecretKey revealed solely at create/rotate.
@@ -154,16 +169,22 @@ type ServiceConfig struct {
 	AllowDetachedControlPlane bool
 	AuditSink                 port.AuditSink
 	OnChange                  func(context.Context, snapshot.ChangeEvent) // Optional Layer 1 Valkey Pub/Sub broadcast hook.
+	// WitnessJournal/WitnessSigner optionally record CREDENTIAL_REVOKED
+	// tombstone entries on key revocation (FEAT-067 / LC-04). Nil disables.
+	WitnessJournal tombstone.Journal
+	WitnessSigner  *tombstone.Signer
 }
 
 // Service manages SM-05 Virtual Key persistence, hashing, rotation, and revocation.
 type Service struct {
-	db        *sql.DB
-	dialect   port.Dialect
-	nowMs     func() int64
-	snapshots *snapshot.Manager
-	auditSink port.TxAuditSink
-	onChange  func(context.Context, snapshot.ChangeEvent)
+	db             *sql.DB
+	dialect        port.Dialect
+	nowMs          func() int64
+	snapshots      *snapshot.Manager
+	auditSink      port.TxAuditSink
+	onChange       func(context.Context, snapshot.ChangeEvent)
+	witnessJournal tombstone.Journal
+	witnessSigner  *tombstone.Signer
 }
 
 // NewService validates dependencies and constructs a Virtual Key Service.
@@ -186,12 +207,14 @@ func NewService(cfg ServiceConfig) (*Service, error) {
 		nowFn = func() int64 { return time.Now().UTC().UnixMilli() }
 	}
 	return &Service{
-		db:        cfg.DB,
-		dialect:   port.DetectDialect(context.Background(), cfg.DB),
-		nowMs:     nowFn,
-		snapshots: cfg.Snapshots,
-		auditSink: txAudit,
-		onChange:  cfg.OnChange,
+		db:             cfg.DB,
+		dialect:        port.DetectDialect(context.Background(), cfg.DB),
+		nowMs:          nowFn,
+		snapshots:      cfg.Snapshots,
+		auditSink:      txAudit,
+		witnessJournal: cfg.WitnessJournal,
+		witnessSigner:  cfg.WitnessSigner,
+		onChange:       cfg.OnChange,
 	}, nil
 }
 
@@ -282,6 +305,22 @@ func (s *Service) createTxWithEpoch(ctx context.Context, tx *sql.Tx, params Crea
 	if err != nil {
 		return nil, 0, err
 	}
+	cidrs, err := normalizeCIDRAllowlist(params.CIDRAllowlist)
+	if err != nil {
+		return nil, 0, err
+	}
+	tags, err := normalizeAttributionTags(params.AttributionTags)
+	if err != nil {
+		return nil, 0, err
+	}
+	cidrsJSON, err := json.Marshal(cidrs)
+	if err != nil {
+		return nil, 0, err
+	}
+	tagsJSON, err := json.Marshal(tags)
+	if err != nil {
+		return nil, 0, err
+	}
 
 	keyID, err := idgen.New(idgen.PrefixVirtualKey)
 	if err != nil {
@@ -335,11 +374,13 @@ func (s *Service) createTxWithEpoch(ctx context.Context, tx *sql.Tx, params Crea
 			id, org_id, project_id, env_id, owner_principal_id, active_key_recipient_principal_id, name,
 			key_prefix, last_four, active_key_hash, previous_key_hash, grace_expires_at_ms,
 			state, allowed_planes, allowed_models_json, allowed_routes_json, allowed_mcp_tools_json,
+			cidr_allowlist_json, attribution_tags_json,
 			rpm_limit, tpm_limit, max_concurrent_streams, is_ephemeral_playground,
 			expires_at_ms, revoked_at_ms, revocation_mode, version, created_at_ms, updated_at_ms
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, 'CREATED_ACTIVE', ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, 1, ?, ?)`),
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, 'CREATED_ACTIVE', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, 1, ?, ?)`),
 		keyID, params.OrgID, params.ProjectID, params.EnvID, ownerVal, nullableActor(params.ActorID), strings.TrimSpace(params.Name),
 		prefix, lastFour, digest[:], planes, string(modelsJSON), string(routesJSON), string(mcpJSON),
+		string(cidrsJSON), string(tagsJSON),
 		nullInt64Ptr(params.RPMLimit), nullInt64Ptr(params.TPMLimit), maxStreams, port.BoolVal(s.dialect, params.IsEphemeralPlayground),
 		nullInt64Ptr(params.ExpiresAtMs), now, now,
 	); err != nil {
@@ -377,6 +418,8 @@ func (s *Service) createTxWithEpoch(ctx context.Context, tx *sql.Tx, params Crea
 			AllowedModels:         append([]string(nil), models...),
 			AllowedRoutes:         append([]string(nil), routes...),
 			AllowedMCPTools:       append([]string(nil), mcpTools...),
+			CIDRAllowlist:         append([]string(nil), cidrs...),
+			AttributionTags:       tags,
 			RPMLimit:              cloneInt64Ptr(params.RPMLimit),
 			TPMLimit:              cloneInt64Ptr(params.TPMLimit),
 			MaxConcurrentStreams:  maxStreams,
@@ -400,21 +443,30 @@ func (s *Service) Get(ctx context.Context, orgID, keyID string) (*VirtualKeySumm
 			id, org_id, project_id, env_id, owner_principal_id, name,
 			key_prefix, last_four, state, allowed_planes, allowed_models_json, allowed_routes_json, allowed_mcp_tools_json,
 			rpm_limit, tpm_limit, max_concurrent_streams, is_ephemeral_playground,
-			grace_expires_at_ms, expires_at_ms, revoked_at_ms, revocation_mode, version, created_at_ms, updated_at_ms
+			grace_expires_at_ms, expires_at_ms, revoked_at_ms, revocation_mode, version, created_at_ms, updated_at_ms, cidr_allowlist_json, attribution_tags_json
 		FROM virtual_keys
 		WHERE org_id = ? AND id = ?`)
+	var summary *VirtualKeySummary
+	var err error
 	if s.dialect != port.DialectPostgres {
-		return scanVirtualKeySummary(s.db.QueryRowContext(ctx, q, orgID, keyID))
+		summary, err = scanVirtualKeySummary(s.db.QueryRowContext(ctx, q, orgID, keyID))
+	} else {
+		var tx *sql.Tx
+		tx, err = s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+		if err != nil {
+			return nil, err
+		}
+		defer func() { _ = tx.Rollback() }()
+		if err := port.SetOrgRLSTx(ctx, tx, s.dialect, orgID); err != nil {
+			return nil, err
+		}
+		summary, err = scanVirtualKeySummary(tx.QueryRowContext(ctx, q, orgID, keyID))
 	}
-	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = tx.Rollback() }()
-	if err := port.SetOrgRLSTx(ctx, tx, s.dialect, orgID); err != nil {
-		return nil, err
-	}
-	return scanVirtualKeySummary(tx.QueryRowContext(ctx, q, orgID, keyID))
+	// PG-002: elapsed keys project EXPIRED at read time (reaper persists later).
+	return ProjectExpiredState(summary, s.nowMs()), nil
 }
 
 // Rotate transitions a key to ROTATING_DUAL_VALID (or replaces active hash immediately if graceSeconds == 0)
@@ -532,7 +584,7 @@ func (s *Service) Rotate(ctx context.Context, params RotateParams) (*CreatedVirt
 			id, org_id, project_id, env_id, owner_principal_id, name,
 			key_prefix, last_four, state, allowed_planes, allowed_models_json, allowed_routes_json, allowed_mcp_tools_json,
 			rpm_limit, tpm_limit, max_concurrent_streams, is_ephemeral_playground,
-			grace_expires_at_ms, expires_at_ms, revoked_at_ms, revocation_mode, version, created_at_ms, updated_at_ms
+			grace_expires_at_ms, expires_at_ms, revoked_at_ms, revocation_mode, version, created_at_ms, updated_at_ms, cidr_allowlist_json, attribution_tags_json
 		FROM virtual_keys
 		WHERE org_id = ? AND id = ?`), params.OrgID, params.KeyID))
 	if err != nil {
@@ -697,7 +749,7 @@ func (s *Service) transitionState(ctx context.Context, orgID, keyID string, expe
 			id, org_id, project_id, env_id, owner_principal_id, name,
 			key_prefix, last_four, state, allowed_planes, allowed_models_json, allowed_routes_json, allowed_mcp_tools_json,
 			rpm_limit, tpm_limit, max_concurrent_streams, is_ephemeral_playground,
-			grace_expires_at_ms, expires_at_ms, revoked_at_ms, revocation_mode, version, created_at_ms, updated_at_ms
+			grace_expires_at_ms, expires_at_ms, revoked_at_ms, revocation_mode, version, created_at_ms, updated_at_ms, cidr_allowlist_json, attribution_tags_json
 		FROM virtual_keys
 		WHERE org_id = ? AND id = ?`), orgID, keyID))
 	if err != nil {
@@ -765,7 +817,7 @@ func (s *Service) Update(ctx context.Context, params UpdateParams) (*VirtualKeyS
 			id, org_id, project_id, env_id, owner_principal_id, name,
 			key_prefix, last_four, state, allowed_planes, allowed_models_json, allowed_routes_json, allowed_mcp_tools_json,
 			rpm_limit, tpm_limit, max_concurrent_streams, is_ephemeral_playground,
-			grace_expires_at_ms, expires_at_ms, revoked_at_ms, revocation_mode, version, created_at_ms, updated_at_ms
+			grace_expires_at_ms, expires_at_ms, revoked_at_ms, revocation_mode, version, created_at_ms, updated_at_ms, cidr_allowlist_json, attribution_tags_json
 		FROM virtual_keys
 		WHERE org_id = ? AND id = ?`), params.OrgID, params.KeyID))
 	if err != nil {
@@ -802,7 +854,7 @@ func (s *Service) Update(ctx context.Context, params UpdateParams) (*VirtualKeyS
 	nextPlanes := cur.AllowedPlanes
 	if params.HasAllowedPlanes {
 		if strings.TrimSpace(params.AllowedPlanes) == "" {
-			return nil, fmt.Errorf("%w: allowed_planes cannot be empty", port.ErrInvalidInput)
+			return nil, ErrAllowedPlanesRequired
 		}
 		normPlanes, perr := normalizeAllowedPlanes(params.AllowedPlanes)
 		if perr != nil {
@@ -834,6 +886,22 @@ func (s *Service) Update(ctx context.Context, params UpdateParams) (*VirtualKeyS
 			nextMCP = append([]string(nil), params.AllowedMCPTools...)
 		}
 	}
+	nextCIDRs := cur.CIDRAllowlist
+	if params.HasCIDRAllowlist {
+		normCIDRs, cerr := normalizeCIDRAllowlist(params.CIDRAllowlist)
+		if cerr != nil {
+			return nil, cerr
+		}
+		nextCIDRs = normCIDRs
+	}
+	nextTags := cur.AttributionTags
+	if params.HasAttributionTags {
+		normTags, terr := normalizeAttributionTags(params.AttributionTags)
+		if terr != nil {
+			return nil, terr
+		}
+		nextTags = normTags
+	}
 	modelsJSON, err := json.Marshal(nextModels)
 	if err != nil {
 		return nil, err
@@ -846,14 +914,24 @@ func (s *Service) Update(ctx context.Context, params UpdateParams) (*VirtualKeyS
 	if err != nil {
 		return nil, err
 	}
+	cidrsJSON, err := json.Marshal(nextCIDRs)
+	if err != nil {
+		return nil, err
+	}
+	tagsJSON, err := json.Marshal(nextTags)
+	if err != nil {
+		return nil, err
+	}
 
 	res, err := tx.ExecContext(ctx, port.Rebind(s.dialect, `
 		UPDATE virtual_keys
 		SET name = ?, rpm_limit = ?, tpm_limit = ?, max_concurrent_streams = ?,
-		    allowed_planes = ?, allowed_models_json = ?, allowed_routes_json = ?, allowed_mcp_tools_json = ?, version = version + 1, updated_at_ms = ?
+		    allowed_planes = ?, allowed_models_json = ?, allowed_routes_json = ?, allowed_mcp_tools_json = ?,
+		    cidr_allowlist_json = ?, attribution_tags_json = ?, version = version + 1, updated_at_ms = ?
 		WHERE org_id = ? AND id = ? AND version = ?`),
 		nextName, nullInt64Ptr(nextRPM), nullInt64Ptr(nextTPM), nextStreams,
-		nextPlanes, string(modelsJSON), string(routesJSON), string(mcpJSON), now,
+		nextPlanes, string(modelsJSON), string(routesJSON), string(mcpJSON),
+		string(cidrsJSON), string(tagsJSON), now,
 		params.OrgID, params.KeyID, params.ExpectedVersion,
 	)
 	if err != nil {
@@ -877,7 +955,7 @@ func (s *Service) Update(ctx context.Context, params UpdateParams) (*VirtualKeyS
 			id, org_id, project_id, env_id, owner_principal_id, name,
 			key_prefix, last_four, state, allowed_planes, allowed_models_json, allowed_routes_json, allowed_mcp_tools_json,
 			rpm_limit, tpm_limit, max_concurrent_streams, is_ephemeral_playground,
-			grace_expires_at_ms, expires_at_ms, revoked_at_ms, revocation_mode, version, created_at_ms, updated_at_ms
+			grace_expires_at_ms, expires_at_ms, revoked_at_ms, revocation_mode, version, created_at_ms, updated_at_ms, cidr_allowlist_json, attribution_tags_json
 		FROM virtual_keys
 		WHERE org_id = ? AND id = ?`), params.OrgID, params.KeyID))
 	if err != nil {
@@ -1001,7 +1079,7 @@ func (s *Service) RevokeWithReceipt(ctx context.Context, params RevokeParams) (*
 			id, org_id, project_id, env_id, owner_principal_id, name,
 			key_prefix, last_four, state, allowed_planes, allowed_models_json, allowed_routes_json, allowed_mcp_tools_json,
 			rpm_limit, tpm_limit, max_concurrent_streams, is_ephemeral_playground,
-			grace_expires_at_ms, expires_at_ms, revoked_at_ms, revocation_mode, version, created_at_ms, updated_at_ms
+			grace_expires_at_ms, expires_at_ms, revoked_at_ms, revocation_mode, version, created_at_ms, updated_at_ms, cidr_allowlist_json, attribution_tags_json
 		FROM virtual_keys
 		WHERE org_id = ? AND id = ?`), params.OrgID, params.KeyID))
 	if err != nil {
@@ -1053,6 +1131,14 @@ func (s *Service) RevokeWithReceipt(ctx context.Context, params RevokeParams) (*
 		SeveredStreamsCount: severed,
 	}
 
+	// FEAT-067 / LC-04: external TombstoneWitness CREDENTIAL_REVOKED mirror.
+	// The revocation already committed; a witness failure is surfaced (the
+	// key stays revoked) so callers can retry the mirror append idempotently.
+	witnessErr := s.recordVirtualKeyRevoked(ctx, params.OrgID, params.KeyID, summary.KeyPrefix, now)
+	if witnessErr != nil {
+		witnessErr = fmt.Errorf("%w: %w", ErrWitnessRecordFailed, witnessErr)
+	}
+
 	if syncErr != nil {
 		var pendingAuditErr error
 		if audID, idErr := idgen.New(idgen.PrefixAudit); idErr != nil {
@@ -1071,9 +1157,9 @@ func (s *Service) RevokeWithReceipt(ctx context.Context, params RevokeParams) (*
 				MetadataJSON: fmt.Sprintf(`{"mode":%q,"snapshot_sync_pending":true}`, mode),
 			})
 		}
-		return receipt, errors.Join(syncErr, pendingAuditErr)
+		return receipt, errors.Join(syncErr, pendingAuditErr, witnessErr)
 	}
-	return receipt, nil
+	return receipt, witnessErr
 }
 
 // FinalizeExpiredRotations clears elapsed previous_key_hash grace windows cleanly back to CREATED_ACTIVE.
@@ -1382,11 +1468,13 @@ func scanVirtualKeySummary(row interface{ Scan(...any) error }) (*VirtualKeySumm
 		ephBool                         port.FlexBool
 		modelsJSON, routesJSON, mcpJSON string
 	)
+	var cidrsJSON, tagsJSON string
 	err := row.Scan(
 		&s.ID, &s.OrgID, &s.ProjectID, &s.EnvID, &ownerID, &s.Name,
 		&s.KeyPrefix, &s.LastFour, &s.State, &s.AllowedPlanes, &modelsJSON, &routesJSON, &mcpJSON,
 		&rpmLim, &tpmLim, &s.MaxConcurrentStreams, &ephBool,
 		&graceMs, &expMs, &revMs, &revMode, &s.Version, &s.CreatedAtMs, &s.UpdatedAtMs,
+		&cidrsJSON, &tagsJSON,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, port.ErrNotFound
@@ -1426,6 +1514,14 @@ func scanVirtualKeySummary(row interface{ Scan(...any) error }) (*VirtualKeySumm
 	_ = json.Unmarshal([]byte(modelsJSON), &s.AllowedModels)
 	_ = json.Unmarshal([]byte(routesJSON), &s.AllowedRoutes)
 	_ = json.Unmarshal([]byte(mcpJSON), &s.AllowedMCPTools)
+	s.CIDRAllowlist = []string{}
+	if err := json.Unmarshal([]byte(cidrsJSON), &s.CIDRAllowlist); err != nil || s.CIDRAllowlist == nil {
+		s.CIDRAllowlist = []string{}
+	}
+	s.AttributionTags = map[string]string{}
+	if err := json.Unmarshal([]byte(tagsJSON), &s.AttributionTags); err != nil || s.AttributionTags == nil {
+		s.AttributionTags = map[string]string{}
+	}
 	return &s, nil
 }
 
@@ -1446,7 +1542,8 @@ func nullableActor(id string) any {
 func normalizeAllowedPlanes(raw string) (string, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
-		return "PROVIDER", nil
+		// FEAT-067 / PG-012: zero preselected planes; explicit selection required.
+		return "", ErrAllowedPlanesRequired
 	}
 	parts := strings.Split(trimmed, ",")
 	seen := make(map[string]bool, len(parts))
@@ -1470,10 +1567,256 @@ func normalizeAllowedPlanes(raw string) (string, error) {
 	return strings.Join(normalized, ","), nil
 }
 
+// normalizeCIDRAllowlist validates and canonicalizes CIDR entries (FEAT-067).
+func normalizeCIDRAllowlist(cidrs []string) ([]string, error) {
+	out := make([]string, 0, len(cidrs))
+	for _, c := range cidrs {
+		c = strings.TrimSpace(c)
+		if c == "" {
+			continue
+		}
+		_, ipnet, err := net.ParseCIDR(c)
+		if err != nil {
+			return nil, fmt.Errorf("%w: invalid CIDR %q", port.ErrInvalidInput, c)
+		}
+		out = append(out, ipnet.String())
+	}
+	return out, nil
+}
+
+// IPAllowedByCIDRs reports whether clientIP is inside the allowlist
+// (empty allowlist = unrestricted). Exported for data-plane enforcement.
+func IPAllowedByCIDRs(clientIP string, cidrs []string) bool {
+	if len(cidrs) == 0 {
+		return true
+	}
+	ip := net.ParseIP(strings.TrimSpace(clientIP))
+	if ip == nil {
+		return false
+	}
+	for _, c := range cidrs {
+		_, ipnet, err := net.ParseCIDR(c)
+		if err != nil {
+			continue
+		}
+		if ipnet.Contains(ip) {
+			return true
+		}
+		if ip4 := ip.To4(); ip4 != nil && ipnet.Contains(ip4) {
+			return true
+		}
+	}
+	return false
+}
+
+const (
+	maxAttributionTags      = 32
+	maxAttributionTagKeyLen = 64
+	maxAttributionTagValLen = 128
+)
+
+// normalizeAttributionTags trims and bounds attribution tag pairs (FEAT-067).
+func normalizeAttributionTags(tags map[string]string) (map[string]string, error) {
+	if tags == nil {
+		return map[string]string{}, nil
+	}
+	if len(tags) > maxAttributionTags {
+		return nil, fmt.Errorf("%w: attribution_tags exceeds %d entries", port.ErrInvalidInput, maxAttributionTags)
+	}
+	out := make(map[string]string, len(tags))
+	for k, v := range tags {
+		k = strings.TrimSpace(k)
+		v = strings.TrimSpace(v)
+		if k == "" || len(k) > maxAttributionTagKeyLen {
+			return nil, fmt.Errorf("%w: attribution tag key length must be 1..%d", port.ErrInvalidInput, maxAttributionTagKeyLen)
+		}
+		if len(v) > maxAttributionTagValLen {
+			return nil, fmt.Errorf("%w: attribution tag value exceeds %d chars", port.ErrInvalidInput, maxAttributionTagValLen)
+		}
+		out[k] = v
+	}
+	return out, nil
+}
+
+// ProjectExpiredState applies the PG-002 read-time EXPIRED projection:
+// an elapsed expires_at_ms projects EXPIRED immediately, ahead of the reaper.
+func ProjectExpiredState(summary *VirtualKeySummary, now int64) *VirtualKeySummary {
+	if summary == nil || summary.ExpiresAtMs == nil || *summary.ExpiresAtMs > now {
+		return summary
+	}
+	switch summary.State {
+	case snapshot.KeyStateCreatedActive, snapshot.KeyStateRotatingDualValid, snapshot.KeyStateQuotaPaused, snapshot.KeyStateSuspended:
+		clone := *summary
+		clone.State = snapshot.KeyStateExpired
+		return &clone
+	}
+	return summary
+}
+
 func cloneInt64Ptr(p *int64) *int64 {
 	if p == nil {
 		return nil
 	}
 	v := *p
 	return &v
+}
+
+// recordVirtualKeyRevoked appends a signed CREDENTIAL_REVOKED tombstone
+// entry when witness journal+signer are configured (LC-04 mirror; DB-side
+// definer staging is owned by FEAT-074).
+func (s *Service) recordVirtualKeyRevoked(ctx context.Context, orgID, keyID, keyPrefix string, now int64) error {
+	if s.witnessJournal == nil || s.witnessSigner == nil || len(s.witnessSigner.PrivateKey) == 0 {
+		return nil
+	}
+	entries, err := s.witnessJournal.Entries(ctx)
+	if err != nil {
+		return fmt.Errorf("vkey: read witness journal: %w", err)
+	}
+	var seq int64 = 1
+	prev := tombstone.GenesisPrevSHA256
+	if len(entries) > 0 {
+		head := entries[len(entries)-1]
+		seq = head.Seq + 1
+		prev = head.EntrySHA256
+	}
+	entry := tombstone.Entry{
+		Seq: seq, Kind: tombstone.KindCredentialRevoked,
+		InstanceID: "tanpopo-control-plane", OccurredAtMs: now,
+		Payload: map[string]any{
+			"credential_kind": "VIRTUAL_KEY",
+			"credential_id":   keyID,
+			"org_id":          orgID,
+			"key_prefix":      keyPrefix,
+		},
+		SignerKeyID: s.witnessSigner.KeyID, PrevEntrySHA256: prev,
+	}
+	signingBytes, err := tombstone.SigningBytes(entry)
+	if err != nil {
+		return fmt.Errorf("vkey: witness signing bytes: %w", err)
+	}
+	entry.SignatureB64 = base64.StdEncoding.EncodeToString(ed25519.Sign(s.witnessSigner.PrivateKey, signingBytes))
+	hash, err := tombstone.ComputeEntrySHA256(entry)
+	if err != nil {
+		return fmt.Errorf("vkey: witness entry hash: %w", err)
+	}
+	entry.EntrySHA256 = hash
+	if err := s.witnessJournal.Append(ctx, entry); err != nil {
+		return fmt.Errorf("vkey: append witness entry: %w", err)
+	}
+	return nil
+}
+
+// ReapExpiredKeys persists EXPIRED for due keys (PG-002 O(k_expired) reaper):
+// read-time projection handles immediacy; this converges stored state.
+// Org-scoped when orgID is non-empty (safe under PG RLS on hot paths).
+func (s *Service) ReapExpiredKeys(ctx context.Context, orgID string) (int, error) {
+	now := s.nowMs()
+	reapOrg := func(tx *sql.Tx, oid string) ([]string, error) {
+		if s.dialect == port.DialectPostgres {
+			if err := port.SetOrgRLSTx(ctx, tx, s.dialect, oid); err != nil {
+				return nil, err
+			}
+		}
+		rows, err := tx.QueryContext(ctx, port.Rebind(s.dialect, `
+			SELECT id FROM virtual_keys
+			WHERE org_id = ? AND expires_at_ms IS NOT NULL AND expires_at_ms <= ?
+			  AND state IN ('CREATED_ACTIVE','ROTATING_DUAL_VALID','QUOTA_PAUSED','SUSPENDED')
+			ORDER BY expires_at_ms ASC, id ASC LIMIT 1000`), oid, now)
+		if err != nil {
+			return nil, err
+		}
+		var ids []string
+		for rows.Next() {
+			var id string
+			if err := rows.Scan(&id); err != nil {
+				_ = rows.Close()
+				return nil, err
+			}
+			ids = append(ids, id)
+		}
+		if err := rows.Err(); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		_ = rows.Close()
+		for _, id := range ids {
+			if _, err := tx.ExecContext(ctx, port.Rebind(s.dialect, `
+				UPDATE virtual_keys SET state = 'EXPIRED', version = version + 1, updated_at_ms = ?
+				WHERE org_id = ? AND id = ? AND expires_at_ms <= ?`), now, oid, id, now); err != nil {
+				return nil, fmt.Errorf("vkey: mark key expired: %w", err)
+			}
+			if _, err := port.AppendConfigChangelogTx(ctx, tx, s.dialect, oid, "virtual_key", id, port.MutationUpsert, false, now); err != nil {
+				return nil, err
+			}
+		}
+		return ids, nil
+	}
+
+	total := 0
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if strings.TrimSpace(orgID) != "" {
+		ids, err := reapOrg(tx, strings.TrimSpace(orgID))
+		if err != nil {
+			return 0, err
+		}
+		total = len(ids)
+	} else if s.dialect == port.DialectPostgres {
+		orgIDs, err := port.ListOrgIDsTx(ctx, tx, s.dialect)
+		if err != nil {
+			return 0, fmt.Errorf("vkey: list org ids for expiry reaper: %w", err)
+		}
+		for _, oid := range orgIDs {
+			ids, err := reapOrg(tx, oid)
+			if err != nil {
+				return 0, err
+			}
+			total += len(ids)
+		}
+	} else {
+		rows, err := tx.QueryContext(ctx, `SELECT DISTINCT org_id FROM virtual_keys WHERE expires_at_ms IS NOT NULL AND expires_at_ms <= ?`, now)
+		if err != nil {
+			return 0, err
+		}
+		var oids []string
+		for rows.Next() {
+			var oid string
+			if err := rows.Scan(&oid); err != nil {
+				_ = rows.Close()
+				return 0, err
+			}
+			oids = append(oids, oid)
+		}
+		if err := rows.Err(); err != nil {
+			_ = rows.Close()
+			return 0, err
+		}
+		_ = rows.Close()
+		for _, oid := range oids {
+			ids, err := reapOrg(tx, oid)
+			if err != nil {
+				return 0, err
+			}
+			total += len(ids)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	if total > 0 {
+		if err := s.syncSnapshot(ctx); err != nil {
+			return total, err
+		}
+	}
+	return total, nil
+}
+
+// AuthorizeKeyCIDR reports whether a due key summary may serve clientIP
+// under its CIDR allowlist (empty allowlist = unrestricted). Data-plane
+// enforcement composes this with snapshot lookup at the ingress choke point.
+func AuthorizeKeyCIDR(clientIP string, cidrs []string) bool {
+	return IPAllowedByCIDRs(clientIP, cidrs)
 }

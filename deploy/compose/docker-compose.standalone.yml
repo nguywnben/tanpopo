@@ -18,20 +18,64 @@ services:
     environment:
       TANPOPO_DATA_DIR: /var/lib/tanpopo
       TANPOPO_MASTER_KEY_FILE: /run/secrets/master-kek
+      # Dedicated management plane (TP-IMP-0056/0057): bound inside the
+      # container on 8081 and published on loopback ONLY below — never
+      # on a wildcard host interface, mirroring the Helm ClusterIP +
+      # operator-Namespace NetworkPolicy boundary.
+      TANPOPO_ADMIN_LISTEN_ADDR: 0.0.0.0:8081
     secrets:
       - source: master-kek
         target: master-kek
         mode: 0400
     ports:
       - "127.0.0.1:8080:8080"
+      - "127.0.0.1:8081:8081"
     volumes:
       - tanpopo-data:/var/lib/tanpopo
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=16m,uid=65532,gid=65532
     stop_grace_period: 30s
 
+  # Optional FIPS 140-3 profile (TP-IMP-0057): same hardening and
+  # loopback-only ports as the default service, built from
+  # Dockerfile.fips (GOFIPS140=v1.0.0 self-test at startup).
+  # Start explicitly: docker compose --profile fips up tanpopo-fips
+  tanpopo-fips:
+    profiles:
+      - fips
+    image: tanpopo-fips:local
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.fips
+    user: "65532:65532"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    init: true
+    restart: unless-stopped
+    environment:
+      TANPOPO_DATA_DIR: /var/lib/tanpopo
+      TANPOPO_MASTER_KEY_FILE: /run/secrets/master-kek
+      TANPOPO_ADMIN_LISTEN_ADDR: 0.0.0.0:8081
+      GODEBUG: fips140=on
+    secrets:
+      - source: master-kek
+        target: master-kek
+        mode: 0400
+    ports:
+      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:8081:8081"
+    volumes:
+      - tanpopo-fips-data:/var/lib/tanpopo
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m,uid=65532,gid=65532
+    stop_grace_period: 30s
+
 volumes:
   tanpopo-data:
+  tanpopo-fips-data:
 
 secrets:
   master-kek:

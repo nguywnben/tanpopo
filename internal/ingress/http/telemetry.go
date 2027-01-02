@@ -477,6 +477,12 @@ func (s *Server) executeBrokerSync(
 	start := time.Now()
 	resp, err := s.broker.ExecuteWithHostConstraint(eCtx, egressReq, constraint)
 	dur := time.Since(start)
+	// DOM-04 Part 1 (TP-IMP-0068, QA-8): non-streaming completions feed the
+	// TTFT EWMA with full upstream duration (first byte ~ complete payload);
+	// TPOT stays streaming-only (no inter-token timing on sync responses).
+	if err == nil && resp != nil && resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		s.recordRoutingTTFT(target, dur)
+	}
 	reqTel.addUpstreamDuration(dur)
 
 	statusCode := 0
@@ -534,4 +540,3 @@ func (s *Server) recordSettledUsageTelemetry(ctx context.Context, logicalModel s
 	}
 	s.telemetry.Metrics.RecordUsageSettlement(orgID, projectID, logicalModel, formatUsageAccuracyHeader(usage.Accuracy))
 }
-

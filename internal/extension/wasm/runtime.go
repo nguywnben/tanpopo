@@ -226,6 +226,25 @@ type RuntimeConfig struct {
 	FaultGuard           *FaultGuard
 	EnabledFunc          func() bool
 	CompilationCache     wazero.CompilationCache
+
+	// ABIVersion declares the guest ABI ("1.0", "1.1", or "" for legacy
+	// RC9 posture). ABI "1.1" enables the AllowedWASISymbolsV1_1 stub
+	// surface and strict float rejection; "1.0" enables the legacy
+	// MediaUsage float bridge; "" preserves pre-0085 pass-through.
+	ABIVersion string
+	// AllowCostOverride permits raw_cost_override_pico_str at the host
+	// boundary (manifest allow_authoritative_upstream_cost_override).
+	AllowCostOverride bool
+	// BlobReader serves tanpopo_host_v1.blob_read_range windows; nil
+	// makes the host function fail closed (-1) for every handle.
+	BlobReader BlobReader
+	// OnLegacyMediaBridge, when non-nil, fires once per legacy ABI v1.0
+	// float->millis conversion (DEPRECATED_ABI_V1_FLOAT_MEDIA_USAGE).
+	OnLegacyMediaBridge func()
+	// DRR, when non-nil, enables per-tenant Deficit Round-Robin fair
+	// queuing at pool admission (DOM-17 §2.1). Nil preserves legacy
+	// direct slot admission.
+	DRR *DRRScheduler
 }
 
 // EgressScope identifies the trusted Host Org/Connection identity executing an adapter call.
@@ -275,6 +294,15 @@ type Runtime struct {
 	defaultScope         *EgressScope
 	faultGuard           *FaultGuard
 	enabledFunc          func() bool
+
+	abiVersion        string
+	allowCostOverride bool
+	blobReader        BlobReader
+	legacyBridgeHook  func()
+	wasi              *wasiStubState
+	metricCount       atomic.Uint64
+	metricLastCode    atomic.Uint64
+	metricLastVal     atomic.Int64
 
 	wazeroRT  wazero.Runtime
 	compiled  wazero.CompiledModule
@@ -369,6 +397,13 @@ func NewRuntime(ctx context.Context, cfg RuntimeConfig) (*Runtime, error) {
 		return nil, fmt.Errorf("%w: unsupported ABI mode %q", ErrInvalidRuntimeConfig, abiMode)
 	}
 
+	abiVersion := cfg.ABIVersion
+	switch abiVersion {
+	case "", port.ABIVersion10, port.ABIVersion11:
+	default:
+		return nil, fmt.Errorf("%w: unsupported abi_version %q", ErrInvalidRuntimeConfig, abiVersion)
+	}
+
 	if err := validateNetworkConfig(cfg.AllowedPorts, cfg.AllowPrivateIP, cfg.AllowedCIDRs); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrInvalidRuntimeConfig, err)
 	}
@@ -418,7 +453,7 @@ func NewRuntime(ctx context.Context, cfg RuntimeConfig) (*Runtime, error) {
 
 	allowBlind := cfg.AllowHostBlindEgress
 
-	hasMutableState, err := inspectWasmBinary(cfg.WasmBytes, allowBlind)
+	hasMutableState, err := inspectWasmBinary(cfg.WasmBytes, allowBlind, abiVersion)
 	if err != nil {
 		return nil, err
 	}
@@ -444,7 +479,7 @@ func NewRuntime(ctx context.Context, cfg RuntimeConfig) (*Runtime, error) {
 		return nil, fmt.Errorf("%w: compile wasm module: %v", ErrInvalidRuntimeConfig, err)
 	}
 
-	maxLinearMemBytes, err := validateCompiledModule(compiled, memPages, allowBlind, abiMode)
+	maxLinearMemBytes, err := validateCompiledModule(compiled, memPages, allowBlind, abiMode, abiVersion)
 	if err != nil {
 		_ = compiled.Close(context.Background())
 		closeOnErr()
@@ -470,6 +505,10 @@ func NewRuntime(ctx context.Context, cfg RuntimeConfig) (*Runtime, error) {
 		enabledFunc:          cfg.EnabledFunc,
 		wazeroRT:             wrt,
 		compiled:             compiled,
+		abiVersion:           abiVersion,
+		allowCostOverride:    cfg.AllowCostOverride,
+		blobReader:           cfg.BlobReader,
+		legacyBridgeHook:     cfg.OnLegacyMediaBridge,
 	}
 
 	if abiMode == ABIModeSliceTransform {
@@ -481,18 +520,43 @@ func NewRuntime(ctx context.Context, cfg RuntimeConfig) (*Runtime, error) {
 		}
 	}
 
-	if allowBlind {
-		if _, err := wrt.NewHostModuleBuilder(HostModuleName).
-			NewFunctionBuilder().
-			WithGoModuleFunction(api.GoModuleFunc(rt.hostBlindHTTPEgress),
-				[]api.ValueType{api.ValueTypeI32, api.ValueTypeI32, api.ValueTypeI32, api.ValueTypeI32},
-				[]api.ValueType{api.ValueTypeI32},
-			).
-			Export(HostFuncBlindHTTPEgress).
-			Instantiate(ctx); err != nil {
+	if allowBlind || abiVersion == port.ABIVersion11 {
+		builder := wrt.NewHostModuleBuilder(HostModuleName)
+		if allowBlind {
+			builder.NewFunctionBuilder().
+				WithGoModuleFunction(api.GoModuleFunc(rt.hostBlindHTTPEgress),
+					[]api.ValueType{api.ValueTypeI32, api.ValueTypeI32, api.ValueTypeI32, api.ValueTypeI32},
+					[]api.ValueType{api.ValueTypeI32},
+				).
+				Export(HostFuncBlindHTTPEgress)
+		}
+		if abiVersion == port.ABIVersion11 {
+			builder.NewFunctionBuilder().
+				WithGoModuleFunction(api.GoModuleFunc(rt.hostBlobReadRange),
+					[]api.ValueType{api.ValueTypeI32, api.ValueTypeI32, api.ValueTypeI64, api.ValueTypeI32, api.ValueTypeI32},
+					[]api.ValueType{api.ValueTypeI32},
+				).
+				Export(HostFuncBlobReadRange)
+			builder.NewFunctionBuilder().
+				WithGoModuleFunction(api.GoModuleFunc(rt.hostEmitDiagnosticMetric),
+					[]api.ValueType{api.ValueTypeI32, api.ValueTypeI64},
+					nil,
+				).
+				Export(HostFuncEmitDiagnosticMetric)
+		}
+		if _, err := builder.Instantiate(ctx); err != nil {
 			_ = compiled.Close(context.Background())
 			closeOnErr()
-			return nil, fmt.Errorf("%w: instantiate host egress bridge: %v", ErrInvalidRuntimeConfig, err)
+			return nil, fmt.Errorf("%w: instantiate host capability bridge: %v", ErrInvalidRuntimeConfig, err)
+		}
+	}
+
+	if abiVersion == port.ABIVersion11 {
+		rt.wasi = newWasiStubState()
+		if err := rt.wasi.register(ctx, wrt); err != nil {
+			_ = compiled.Close(context.Background())
+			closeOnErr()
+			return nil, fmt.Errorf("%w: instantiate WASI v1.1 stub module: %v", ErrInvalidRuntimeConfig, err)
 		}
 	}
 
@@ -505,6 +569,7 @@ func NewRuntime(ctx context.Context, cfg RuntimeConfig) (*Runtime, error) {
 		watchdogInterval:       watchdogInterval,
 		initTimeout:            initTimeout,
 		reinstantiateAfterCall: reinstantiateAfterCall,
+		drr:                    cfg.DRR,
 	})
 	if err != nil {
 		_ = compiled.Close(context.Background())
@@ -651,7 +716,7 @@ func cloneEgressPolicy(p *egress.Policy) *egress.Policy {
 	return &cp
 }
 
-func validateCompiledModule(compiled wazero.CompiledModule, memLimitPages uint32, allowHostBlindEgress bool, mode ABIMode) (uint64, error) {
+func validateCompiledModule(compiled wazero.CompiledModule, memLimitPages uint32, allowHostBlindEgress bool, mode ABIMode, abiVersion string) (uint64, error) {
 	if mems := compiled.ImportedMemories(); len(mems) > 0 {
 		return 0, fmt.Errorf("%w: imported linear memories are forbidden (%d)", ErrUnapprovedWASIImport, len(mems))
 	}
@@ -672,6 +737,34 @@ func validateCompiledModule(compiled wazero.CompiledModule, memLimitPages uint32
 				continue
 			}
 			return 0, fmt.Errorf("%w: %s.%s signature mismatch", ErrUnapprovedWASIImport, modName, fnName)
+		}
+		if abiVersion == port.ABIVersion11 && modName == HostModuleName && fnName == HostFuncBlobReadRange {
+			if signatureMatches(fn.ParamTypes(), fn.ResultTypes(), wasiSignature{
+				params:  []api.ValueType{api.ValueTypeI32, api.ValueTypeI32, api.ValueTypeI64, api.ValueTypeI32, api.ValueTypeI32},
+				results: []api.ValueType{api.ValueTypeI32},
+			}) {
+				continue
+			}
+			return 0, fmt.Errorf("%w: %s.%s signature mismatch", ErrUnapprovedWASIImport, modName, fnName)
+		}
+		if abiVersion == port.ABIVersion11 && modName == HostModuleName && fnName == HostFuncEmitDiagnosticMetric {
+			if signatureMatches(fn.ParamTypes(), fn.ResultTypes(), wasiSignature{
+				params:  []api.ValueType{api.ValueTypeI32, api.ValueTypeI64},
+				results: []api.ValueType{},
+			}) {
+				continue
+			}
+			return 0, fmt.Errorf("%w: %s.%s signature mismatch", ErrUnapprovedWASIImport, modName, fnName)
+		}
+		if abiVersion == port.ABIVersion11 && modName == WASIModuleName {
+			sig, ok := wasiSignatures[fnName]
+			if !ok {
+				return 0, fmt.Errorf("%w: forbidden import %s.%s", ErrUnapprovedWASIImport, modName, fnName)
+			}
+			if !signatureMatches(fn.ParamTypes(), fn.ResultTypes(), sig) {
+				return 0, fmt.Errorf("%w: %s.%s signature mismatch", ErrUnapprovedWASIImport, modName, fnName)
+			}
+			continue
 		}
 		return 0, fmt.Errorf("%w: forbidden import %s.%s", ErrUnapprovedWASIImport, modName, fnName)
 	}
@@ -738,7 +831,7 @@ func isValidSliceABISig(fn api.FunctionDefinition) bool {
 // (IDs 0..12) prior to invoking wazero's compiler, neutralizing oversized LEB128 vector count
 // pre-allocations, Section 10 compressed locals bombs, malformed framing, duplicate/out-of-order
 // sections, unapproved imports, unbounded/oversized tables, and tracking mutable state.
-func inspectWasmBinary(wasmBytes []byte, allowHostBlindEgress bool) (bool, error) {
+func inspectWasmBinary(wasmBytes []byte, allowHostBlindEgress bool, abiVersion string) (bool, error) {
 	if len(wasmBytes) < 8 ||
 		wasmBytes[0] != 0x00 || wasmBytes[1] != 0x61 || wasmBytes[2] != 0x73 || wasmBytes[3] != 0x6d ||
 		wasmBytes[4] != 0x01 || wasmBytes[5] != 0x00 || wasmBytes[6] != 0x00 || wasmBytes[7] != 0x00 {
@@ -788,7 +881,7 @@ func inspectWasmBinary(wasmBytes []byte, allowHostBlindEgress bool) (bool, error
 				return true, err
 			}
 		case 2: // Import section
-			if err := validateWasmImportSection(payload, allowHostBlindEgress); err != nil {
+			if err := validateWasmImportSection(payload, allowHostBlindEgress, abiVersion); err != nil {
 				return true, err
 			}
 		case 3: // Function section
@@ -1182,7 +1275,7 @@ func validateWasmDataSection(payload []byte) (bool, uint32, error) {
 	return hasPassive, count, nil
 }
 
-func validateWasmImportSection(payload []byte, allowHostBlindEgress bool) error {
+func validateWasmImportSection(payload []byte, allowHostBlindEgress bool, abiVersion string) error {
 	pos := 0
 	count, err := readBoundedVecCount(payload, &pos, MaxWasmImports, 4, "import")
 	if err != nil {
@@ -1201,7 +1294,7 @@ func validateWasmImportSection(payload []byte, allowHostBlindEgress bool) error 
 			if _, ok := readULEB32(payload, &pos); !ok {
 				return fmt.Errorf("%w: malformed function import %s.%s", ErrUnapprovedWASIImport, modName, fnName)
 			}
-			if !(allowHostBlindEgress && modName == HostModuleName && fnName == HostFuncBlindHTTPEgress) {
+			if !IsAllowedImport(modName, fnName, abiVersion, allowHostBlindEgress) {
 				return fmt.Errorf("%w: forbidden import %s.%s", ErrUnapprovedWASIImport, modName, fnName)
 			}
 		case 0x01:

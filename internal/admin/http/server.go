@@ -21,6 +21,7 @@ package http
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
@@ -30,6 +31,7 @@ import (
 	"fmt"
 	"io"
 	"mime"
+	"net"
 	"net/http"
 	"net/netip"
 	"strings"
@@ -39,13 +41,18 @@ import (
 	"github.com/nguywnben/tanpopo/internal/config/snapshot"
 	"github.com/nguywnben/tanpopo/internal/extension/installer"
 	extport "github.com/nguywnben/tanpopo/internal/extension/port"
+	extensionui "github.com/nguywnben/tanpopo/internal/extension/ui"
 	"github.com/nguywnben/tanpopo/internal/finops/ledger"
 	"github.com/nguywnben/tanpopo/internal/iam/auth"
 	"github.com/nguywnben/tanpopo/internal/iam/bootstrap"
 	"github.com/nguywnben/tanpopo/internal/iam/oidc"
 	"github.com/nguywnben/tanpopo/internal/iam/rbac"
+	"github.com/nguywnben/tanpopo/internal/iam/saml"
+	"github.com/nguywnben/tanpopo/internal/iam/scim"
 	"github.com/nguywnben/tanpopo/internal/iam/vkey"
+	"github.com/nguywnben/tanpopo/internal/iam/wif"
 	"github.com/nguywnben/tanpopo/internal/ingress/a2a"
+	"github.com/nguywnben/tanpopo/internal/notification"
 	"github.com/nguywnben/tanpopo/internal/pkg/i18n"
 	"github.com/nguywnben/tanpopo/internal/pkg/idgen"
 	policyengine "github.com/nguywnben/tanpopo/internal/policy/engine"
@@ -56,8 +63,12 @@ import (
 	"github.com/nguywnben/tanpopo/internal/security/foureyes"
 	"github.com/nguywnben/tanpopo/internal/security/killswitch"
 	"github.com/nguywnben/tanpopo/internal/security/oauth"
+	"github.com/nguywnben/tanpopo/internal/security/tombstone"
 	"github.com/nguywnben/tanpopo/internal/security/vault"
 	"github.com/nguywnben/tanpopo/internal/storage/port"
+	"github.com/nguywnben/tanpopo/internal/telemetry/otel"
+	"github.com/nguywnben/tanpopo/internal/telemetry/ttl"
+	"github.com/nguywnben/tanpopo/internal/telemetry/warehouse"
 )
 
 const (
@@ -97,6 +108,13 @@ type MarketplaceCatalogEntry struct {
 	ExpectedSHA256        string   `json:"expected_sha256"`
 	Summary               string   `json:"summary,omitempty"`
 	Capabilities          []string `json:"capabilities,omitempty"`
+	// TP-IMP-0088/FEAT-105: Security Nutrition Label + compatibility +
+	// promotion channel + yank state (all optional, additive).
+	Nutrition        *installer.NutritionLabel `json:"nutrition,omitempty"`
+	ContractVersion  string                    `json:"contract_version,omitempty"`
+	CoreVersionRange string                    `json:"core_version_range,omitempty"`
+	Channel          string                    `json:"channel,omitempty"`
+	Yanked           bool                      `json:"yanked,omitempty"`
 }
 
 // ExtensionArchiveResolver resolves an organization-scoped staged archive and provenance metadata.
@@ -111,45 +129,97 @@ type rawDBProvider interface {
 
 // ServerConfig configures the Control Plane Admin HTTP server fail-closed.
 type ServerConfig struct {
-	Store                   port.Store
-	DB                      *sql.DB
-	Bootstrap               *bootstrap.Manager
-	Auth                    *auth.LocalService
-	OIDC                    *oidc.Provider
-	FourEyes                *foureyes.Service
-	VKeys                   *vkey.Service
-	Vault                   *vault.Store
-	Ledgers                 *ledger.Service
-	Snapshots               *snapshot.Manager
-	KillSwitch              *killswitch.Registry
-	Catalog                 *catalog.Repository
-	Installer               *installer.LifecycleService
-	Policies                *policyengine.Store
-	RouteResolver           *resolver.Resolver
-	Broker                  *broker.BlindHostCredentialBroker
-	OAuth                   *oauth.Service
-	A2ACoordinator          *a2a.TaskCoordinator
-	ProviderRuntime         extport.ProviderRuntime
-	ProviderRuntimeFactory  func(context.Context, string, string) (extport.ProviderRuntime, func(), error)
-	MarketplaceCatalog      []MarketplaceCatalogEntry
-	ArchiveResolver         ExtensionArchiveResolver
+	Store         port.Store
+	DB            *sql.DB
+	Bootstrap     *bootstrap.Manager
+	Auth          *auth.LocalService
+	OIDC          *oidc.Provider
+	FourEyes      *foureyes.Service
+	VKeys         *vkey.Service
+	Vault         *vault.Store
+	Witness       *tombstone.Verifier
+	WitnessSigner *tombstone.Signer
+	Ledgers       *ledger.Service
+	Snapshots     *snapshot.Manager
+	KillSwitch    *killswitch.Registry
+	Catalog       *catalog.Repository
+	// PackPublicKeys holds trusted .tpmpack Ed25519 verification keys
+	// for the default-constructed catalog repository (TP-IMP-0063).
+	PackPublicKeys           map[string]ed25519.PublicKey
+	Installer                *installer.LifecycleService
+	Policies                 *policyengine.Store
+	RouteResolver            *resolver.Resolver
+	Broker                   *broker.BlindHostCredentialBroker
+	OAuth                    *oauth.Service
+	A2ACoordinator           *a2a.TaskCoordinator
+	ProviderRuntime          extport.ProviderRuntime
+	ProviderRuntimeFactory   func(context.Context, string, string) (extport.ProviderRuntime, func(), error)
+	MarketplaceCatalog       []MarketplaceCatalogEntry
+	ArchiveResolver          ExtensionArchiveResolver
 	WebhookEnqueue           WebhookEnqueue
 	OnConfigChange           func(context.Context, snapshot.ChangeEvent)
 	OnExtensionUnquarantined func(installationID string)
 	LockfilePath             string
-	ConfigPath              string
-	ProbeRateLimitPerMinute int
-	Audit                   port.AuditSink
-	NowMs                   func() int64
-	MaxRequestBodyBytes     int64
-	PaginationSecret        []byte
-	TokenVerifier           BearerTokenVerifier
-	HostResolver            egress.HostResolver
-	BlockedAdminPorts       []int
-	OfflineMode             bool
-	MultiOrgDisabled        bool
-	TrustedProxyCIDRs       []string
-	Version                 string
+	ConfigPath               string
+	ProbeRateLimitPerMinute  int
+	Audit                    port.AuditSink
+	NowMs                    func() int64
+	MaxRequestBodyBytes      int64
+	PaginationSecret         []byte
+	TokenVerifier            BearerTokenVerifier
+	// TraceFanout delivers recorded trace frames to the live tail
+	// (FEAT-053). Nil fails the stream closed with 503.
+	TraceFanout otel.TraceFanout
+	// ExtensionUIDataProvider resolves declared tanpopo.ui.v1 data
+	// sources (TP-IMP-0087/FEAT-104). Nil fails ui-data closed (503).
+	ExtensionUIDataProvider extensionui.DataProvider
+	// ExtensionUIActionExecutor executes declared tanpopo.ui.v1 actions
+	// host-side. Nil fails ui-actions closed (503).
+	ExtensionUIActionExecutor extensionui.ActionExecutor
+	// MinDataPlaneNodes is the configured Data Plane quorum floor for
+	// cluster-status rollup (TP-IMP-0056/FND-014); values < 1 clamp to 1.
+	MinDataPlaneNodes int
+	// ValkeyPinger optionally probes Valkey reachability for the smoke
+	// diagnostic; nil reports the valkey_ping check as SKIPPED.
+	ValkeyPinger func(ctx context.Context) error
+	// Breaker (TP-IMP-0070/FEAT-032) backs deployment breaker
+	// status/trip/reset; nil fails those endpoints closed (503).
+	Breaker ReliabilityBreaker
+	// DataPlaneHandler, when wired, backs the same-origin Playground
+	// dispatch bridge (POST /admin/v1/playground/dispatch); nil yields 503.
+	DataPlaneHandler  http.Handler
+	HostResolver      egress.HostResolver
+	BlockedAdminPorts []int
+	OfflineMode       bool
+	MultiOrgDisabled  bool
+	TrustedProxyCIDRs []string
+	// WebAuthnRPID pins the WebAuthn relying-party ID (empty = derive
+	// from request host, dev fallback). WebAuthnOrigins, when non-empty,
+	// is the exact origin allowlist for passkey ceremonies.
+	WebAuthnRPID    string
+	WebAuthnOrigins []string
+	Version         string
+	// TP-IMP-0060 federation wiring (all optional, fail-closed):
+	// FederationEgressPolicy overrides the per-issuer SSRF guard policy
+	// (tests/loopback issuers); FederationSecretLookup resolves OIDC
+	// client secrets by secret_credential_id (nil = secret-backed
+	// federations fail closed); WIFSigningKey signs wst_tp_* tokens
+	// (nil falls back to WitnessSigner lineage when present).
+	FederationEgressPolicy *egress.Policy
+	FederationSecretLookup func(ctx context.Context, credentialID string) (string, error)
+	WIFSigningKey          ed25519.PrivateKey
+	// RetentionLifecycle (TP-IMP-0076) backs POST /ops/retention/run
+	// partition passes with a seal signer wired by serve; nil falls back
+	// to a signerless lifecycle (seals skipped, fail-closed).
+	RetentionLifecycle *ttl.PartitionLifecycle
+	// WarehouseStats optionally surfaces warehouse dispatcher counters
+	// on GET /settings/telemetry-sampling (TP-IMP-0076).
+	WarehouseStats func() warehouse.Stats
+	// WarehouseSamplingApply optionally pushes validated admin sampling
+	// settings into the live dispatcher (TP-IMP-0076 SA M4, Tech Lead
+	// ruling 01a2abe7-7cb1-73b2-8a75-8c5aaa2cea1d). Nil leaves the boot
+	// env configuration unchanged.
+	WarehouseSamplingApply func(cfg warehouse.SamplingConfig)
 }
 
 type routeEntry struct {
@@ -237,49 +307,90 @@ func (l *slidingWindowLimiter) Allow(key string, nowMs int64) bool {
 
 // Server serves /admin/v1/* Control Plane REST endpoints.
 type Server struct {
-	db                     *sql.DB
-	dialect                port.Dialect
-	storage                port.Store
-	bootstrap              *bootstrap.Manager
-	auth                   *auth.LocalService
-	oidc                   *oidc.Provider
-	fourEyes               *foureyes.Service
-	vkeys                  *vkey.Service
-	vault                  *vault.Store
-	ledgers                *ledger.Service
-	snapshots              *snapshot.Manager
-	killSwitch             *killswitch.Registry
-	catalog                *catalog.Repository
-	installer              *installer.LifecycleService
-	policies               *policyengine.Store
-	routeResolver          *resolver.Resolver
-	broker                 *broker.BlindHostCredentialBroker
-	oauth                  *oauth.Service
-	a2aCoordinator         *a2a.TaskCoordinator
-	providerRuntime        extport.ProviderRuntime
-	providerRuntimeFactory func(context.Context, string, string) (extport.ProviderRuntime, func(), error)
-	marketplace            []MarketplaceCatalogEntry
-	archiveResolver        ExtensionArchiveResolver
-	webhookEnqueue           WebhookEnqueue
-	onConfigChange           func(context.Context, snapshot.ChangeEvent)
-	onExtensionUnquarantined func(installationID string)
-	lockfilePath             string
-	configPath             string
-	probeLimiter           *slidingWindowLimiter
-	audit                  port.AuditSink
-	txAudit                port.TxAuditSink
-	nowMs                  func() int64
-	maxBodyBytes           int64
-	cursorSecret           []byte
-	tokenVerifier          BearerTokenVerifier
-	hostResolver           egress.HostResolver
-	blockedPorts           map[int]bool
-	offlineMode            bool
-	multiOrgDisabled       bool
-	trustedProxyCIDRs      []netip.Prefix
-	version                string
-	quarantineMu           sync.Mutex
-	orgErasureMu           sync.Mutex
+	db                        *sql.DB
+	dialect                   port.Dialect
+	storage                   port.Store
+	bootstrap                 *bootstrap.Manager
+	auth                      *auth.LocalService
+	oidc                      *oidc.Provider
+	fedRegistry               *oidc.Registry
+	scimSvc                   *scim.Service
+	wifSvc                    *wif.Service
+	samlMu                    sync.Mutex
+	samlSvcs                  map[string]*saml.Service
+	federationEgressPolicy    *egress.Policy
+	fourEyes                  *foureyes.Service
+	vkeys                     *vkey.Service
+	vault                     *vault.Store
+	witnessVerifier           *tombstone.Verifier
+	witnessSigner             *tombstone.Signer
+	ledgers                   *ledger.Service
+	snapshots                 *snapshot.Manager
+	killSwitch                *killswitch.Registry
+	catalog                   *catalog.Repository
+	installer                 *installer.LifecycleService
+	policies                  *policyengine.Store
+	routeResolver             *resolver.Resolver
+	broker                    *broker.BlindHostCredentialBroker
+	oauth                     *oauth.Service
+	a2aCoordinator            *a2a.TaskCoordinator
+	providerRuntime           extport.ProviderRuntime
+	providerRuntimeFactory    func(context.Context, string, string) (extport.ProviderRuntime, func(), error)
+	marketplace               []MarketplaceCatalogEntry
+	archiveResolver           ExtensionArchiveResolver
+	webhookEnqueue            WebhookEnqueue
+	onConfigChange            func(context.Context, snapshot.ChangeEvent)
+	onExtensionUnquarantined  func(installationID string)
+	lockfilePath              string
+	configPath                string
+	probeLimiter              *slidingWindowLimiter
+	audit                     port.AuditSink
+	txAudit                   port.TxAuditSink
+	nowMs                     func() int64
+	maxBodyBytes              int64
+	cursorSecret              []byte
+	tokenVerifier             BearerTokenVerifier
+	minDataPlaneNodes         int
+	valkeyPinger              func(ctx context.Context) error
+	traceFanout               otel.TraceFanout
+	extensionUIDataProvider   extensionui.DataProvider
+	extensionUIActionExecutor extensionui.ActionExecutor
+	extensionUI               *extensionui.Service
+	traceStreamMu             sync.Mutex
+	traceStreamCounts         map[string]int
+	breaker                   ReliabilityBreaker
+	dataPlaneHandler          http.Handler
+	retentionMu               sync.Mutex
+	retentionLifecycle        *ttl.PartitionLifecycle
+	warehouseStats            func() warehouse.Stats
+	warehouseSamplingApply    func(cfg warehouse.SamplingConfig)
+	bearerFailMu              sync.Mutex
+	bearerFailures            map[string]*bearerFailBucket
+	hostResolver              egress.HostResolver
+	blockedPorts              map[int]bool
+	offlineMode               bool
+	multiOrgDisabled          bool
+	trustedProxyCIDRs         []netip.Prefix
+	webauthnRPID              string
+	webauthnOrigins           []string
+	version                   string
+	quarantineMu              sync.Mutex
+	orgErasureMu              sync.Mutex
+	// PAND-179 SA-7: in-flight ide-key mints keyed by
+	// (org, principal, project, Idempotency-Key) so concurrent
+	// retries singleflight onto one mint; durable replay records
+	// live in idempotency_records after the mint commits.
+	ideIdemMu      sync.Mutex
+	ideIdemFlights map[string]*ideIdemFlight
+	// PAND-179 D-C: lazily built Teams JWKS verifier (deployment
+	// env is fixed at process start; nil means unwired fail-closed).
+	teamsVerifierOnce sync.Once
+	teamsVerifier     notification.TeamsTokenVerifier
+	// PAND-179 D-B: bounded in-memory RFC 8628 device grants
+	// (hashed codes only; see pand179_device_handlers.go).
+	deviceMu         sync.Mutex
+	deviceGrants     map[string]*deviceGrant
+	deviceByUserCode map[string]string
 
 	routes  []routeEntry
 	handler http.Handler
@@ -366,6 +477,7 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 			Snapshots:                 cfg.Snapshots,
 			AllowDetachedControlPlane: cfg.Snapshots == nil,
 			Audit:                     auditSink,
+			PackPublicKeys:            cfg.PackPublicKeys,
 		})
 		if cerr != nil {
 			return nil, fmt.Errorf("%w: initialize catalog repository: %w", ErrInvalidServerConfig, cerr)
@@ -407,6 +519,11 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		}
 	}
 
+	minDataPlaneNodes := cfg.MinDataPlaneNodes
+	if minDataPlaneNodes < 1 {
+		minDataPlaneNodes = 1
+	}
+
 	marketplace := append([]MarketplaceCatalogEntry(nil), cfg.MarketplaceCatalog...)
 
 	fourEyesSvc := cfg.FourEyes
@@ -428,50 +545,111 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 	}
 
 	s := &Server{
-		db:                     db,
-		dialect:                port.DetectDialect(context.Background(), db),
-		storage:                cfg.Store,
-		bootstrap:              cfg.Bootstrap,
-		auth:                   cfg.Auth,
-		oidc:                   cfg.OIDC,
-		fourEyes:               fourEyesSvc,
-		vkeys:                  cfg.VKeys,
-		vault:                  cfg.Vault,
-		ledgers:                ledgerSvc,
-		snapshots:              cfg.Snapshots,
-		killSwitch:             cfg.KillSwitch,
-		catalog:                catalogRepo,
-		installer:              cfg.Installer,
-		policies:               policyStore,
-		routeResolver:          routeResolver,
-		broker:                 cfg.Broker,
-		oauth:                  cfg.OAuth,
-		a2aCoordinator:         cfg.A2ACoordinator,
-		providerRuntime:        cfg.ProviderRuntime,
-		providerRuntimeFactory: cfg.ProviderRuntimeFactory,
-		marketplace:            marketplace,
-		archiveResolver:        cfg.ArchiveResolver,
-		webhookEnqueue:           cfg.WebhookEnqueue,
-		onConfigChange:           cfg.OnConfigChange,
-		onExtensionUnquarantined: cfg.OnExtensionUnquarantined,
-		lockfilePath:             strings.TrimSpace(cfg.LockfilePath),
-		configPath:             strings.TrimSpace(cfg.ConfigPath),
-		probeLimiter:           newSlidingWindowLimiter(cfg.ProbeRateLimitPerMinute, time.Minute),
-		audit:                  auditSink,
-		txAudit:                txAudit,
-		nowMs:                  nowFn,
-		maxBodyBytes:           maxBody,
-		cursorSecret:           cursorSecret,
-		tokenVerifier:          cfg.TokenVerifier,
-		hostResolver:           hostResolver,
-		blockedPorts:           blockedPorts,
-		offlineMode:            cfg.OfflineMode,
-		multiOrgDisabled:       cfg.MultiOrgDisabled,
-		trustedProxyCIDRs:      trustedProxies,
-		version:                version,
+		db:                        db,
+		dialect:                   port.DetectDialect(context.Background(), db),
+		storage:                   cfg.Store,
+		bootstrap:                 cfg.Bootstrap,
+		auth:                      cfg.Auth,
+		oidc:                      cfg.OIDC,
+		fourEyes:                  fourEyesSvc,
+		vkeys:                     cfg.VKeys,
+		vault:                     cfg.Vault,
+		witnessVerifier:           cfg.Witness,
+		witnessSigner:             cfg.WitnessSigner,
+		ledgers:                   ledgerSvc,
+		snapshots:                 cfg.Snapshots,
+		killSwitch:                cfg.KillSwitch,
+		catalog:                   catalogRepo,
+		installer:                 cfg.Installer,
+		policies:                  policyStore,
+		routeResolver:             routeResolver,
+		broker:                    cfg.Broker,
+		oauth:                     cfg.OAuth,
+		a2aCoordinator:            cfg.A2ACoordinator,
+		providerRuntime:           cfg.ProviderRuntime,
+		providerRuntimeFactory:    cfg.ProviderRuntimeFactory,
+		marketplace:               marketplace,
+		archiveResolver:           cfg.ArchiveResolver,
+		webhookEnqueue:            cfg.WebhookEnqueue,
+		onConfigChange:            cfg.OnConfigChange,
+		onExtensionUnquarantined:  cfg.OnExtensionUnquarantined,
+		lockfilePath:              strings.TrimSpace(cfg.LockfilePath),
+		configPath:                strings.TrimSpace(cfg.ConfigPath),
+		probeLimiter:              newSlidingWindowLimiter(cfg.ProbeRateLimitPerMinute, time.Minute),
+		audit:                     auditSink,
+		txAudit:                   txAudit,
+		nowMs:                     nowFn,
+		maxBodyBytes:              maxBody,
+		cursorSecret:              cursorSecret,
+		tokenVerifier:             cfg.TokenVerifier,
+		traceFanout:               cfg.TraceFanout,
+		extensionUIDataProvider:   cfg.ExtensionUIDataProvider,
+		extensionUIActionExecutor: cfg.ExtensionUIActionExecutor,
+		retentionLifecycle:        cfg.RetentionLifecycle,
+		warehouseStats:            cfg.WarehouseStats,
+		warehouseSamplingApply:    cfg.WarehouseSamplingApply,
+		federationEgressPolicy:    cfg.FederationEgressPolicy,
+		minDataPlaneNodes:         minDataPlaneNodes,
+		valkeyPinger:              cfg.ValkeyPinger,
+		breaker:                   cfg.Breaker,
+		dataPlaneHandler:          cfg.DataPlaneHandler,
+		hostResolver:              hostResolver,
+		blockedPorts:              blockedPorts,
+		offlineMode:               cfg.OfflineMode,
+		multiOrgDisabled:          cfg.MultiOrgDisabled,
+		trustedProxyCIDRs:         trustedProxies,
+		webauthnRPID:              strings.TrimSpace(cfg.WebAuthnRPID),
+		webauthnOrigins:           cfg.WebAuthnOrigins,
+		version:                   version,
 	}
 	if s.installer != nil && s.catalog != nil {
 		s.installer.SetSyncAdaptersTx(s.catalog.SyncExtensionProviderAdaptersTx)
+	}
+	// TP-IMP-0087 declarative extension UI engine: construct when a DB is
+	// wired; nil provider ports keep ui-data/ui-actions fail-closed (503).
+	if s.db != nil {
+		if uiStore, storeErr := extensionui.NewSQLStore(s.db); storeErr == nil {
+			if uiSvc, svcErr := extensionui.NewService(uiStore, s.extensionUIDataProvider, s.extensionUIActionExecutor); svcErr == nil {
+				s.extensionUI = uiSvc
+			}
+		}
+	}
+
+	// TP-IMP-0060 federation services (fail-closed construction).
+	fedRegistry, fedErr := oidc.NewRegistry(oidc.RegistryConfig{
+		DB: db, Auth: cfg.Auth, Audit: txAudit, SecretLookup: cfg.FederationSecretLookup,
+		EgressPolicy: cfg.FederationEgressPolicy, HostResolver: hostResolver, Now: func() time.Time { return time.UnixMilli(nowFn()).UTC() },
+	})
+	if fedErr != nil {
+		return nil, fmt.Errorf("%w: initialize OIDC federation registry: %w", ErrInvalidServerConfig, fedErr)
+	}
+	s.fedRegistry = fedRegistry
+	s.samlSvcs = map[string]*saml.Service{}
+	scimSvc, scimErr := scim.NewService(scim.Config{DB: db, Audit: txAudit, NowMs: nowFn})
+	if scimErr != nil {
+		return nil, fmt.Errorf("%w: initialize SCIM service: %w", ErrInvalidServerConfig, scimErr)
+	}
+	if s.snapshots != nil {
+		scimSvc.SeverVirtualKey = func(keyID string) { s.snapshots.Streams().AbortKey(keyID) }
+	}
+	scimSvc.SeverPrincipalSessions = cfg.Auth.RevokePrincipalSessions
+	s.scimSvc = scimSvc
+	wifKey := cfg.WIFSigningKey
+	// Witness-key fallback retained only for tests/dev wiring that does
+	// not supply a dedicated key; production serve wiring always passes
+	// an HKDF-derived dedicated WIF key (SA-03).
+	if len(wifKey) == 0 && cfg.WitnessSigner != nil && len(cfg.WitnessSigner.PrivateKey) == ed25519.PrivateKeySize {
+		wifKey = cfg.WitnessSigner.PrivateKey
+	}
+	if len(wifKey) == ed25519.PrivateKeySize {
+		wifSvc, wifErr := wif.NewService(wif.Config{
+			DB: db, SigningKey: wifKey, EgressPolicy: cfg.FederationEgressPolicy,
+			HostResolver: hostResolver, Audit: txAudit, Now: func() time.Time { return time.UnixMilli(nowFn()).UTC() },
+		})
+		if wifErr != nil {
+			return nil, fmt.Errorf("%w: initialize WIF service: %w", ErrInvalidServerConfig, wifErr)
+		}
+		s.wifSvc = wifSvc
 	}
 
 	s.routes = []routeEntry{
@@ -485,6 +663,62 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		{Method: http.MethodPost, Path: "/admin/v1/auth/oidc/refresh", Action: rbac.ActionSessionSelf, Handler: s.handleAuthOIDCRefresh},
 		{Method: http.MethodGet, Path: "/admin/v1/auth/session", Action: rbac.ActionSessionSelf, Handler: s.handleAuthSession},
 		{Method: http.MethodPost, Path: "/admin/v1/auth/logout", Action: rbac.ActionSessionSelf, Handler: s.handleAuthLogout},
+		// TP-IMP-0059 Group A2: Local MFA (FEAT-060)
+		{Method: http.MethodPost, Path: "/admin/v1/auth/mfa/enroll", Action: rbac.ActionSessionSelf, Handler: s.handleMFAEnroll},
+		{Method: http.MethodGet, Path: "/admin/v1/auth/mfa/enrollments", Action: rbac.ActionSessionSelf, Handler: s.handleMFAListEnrollments},
+		{Method: http.MethodDelete, Path: "/admin/v1/auth/mfa/enrollments/{enrollmentId}", Action: rbac.ActionSessionSelf, Handler: s.handleMFARevokeEnrollment},
+		{Method: http.MethodPost, Path: "/admin/v1/auth/mfa/verify", Action: rbac.ActionSessionSelf, Handler: s.handleMFAVerify},
+		{Method: http.MethodPost, Path: "/admin/v1/auth/mfa/webauthn/register/options", Action: rbac.ActionSessionSelf, Handler: s.handleWebAuthnRegisterOptions},
+		{Method: http.MethodPost, Path: "/admin/v1/auth/mfa/webauthn/register/verify", Action: rbac.ActionSessionSelf, Handler: s.handleWebAuthnRegisterVerify},
+		{Method: http.MethodPost, Path: "/admin/v1/auth/mfa/webauthn/assert/options", Action: rbac.ActionSessionSelf, Handler: s.handleWebAuthnAssertOptions},
+		{Method: http.MethodPost, Path: "/admin/v1/auth/mfa/webauthn/assert/verify", Action: rbac.ActionSessionSelf, Handler: s.handleWebAuthnAssertVerify},
+		// TP-IMP-0059 Group A3: Scoped tokens & service accounts (FEAT-065)
+		{Method: http.MethodGet, Path: "/admin/v1/tokens", Action: rbac.ActionTokenRead, Handler: s.handleListTokens},
+		{Method: http.MethodPost, Path: "/admin/v1/tokens", Action: rbac.ActionTokenWrite, Handler: s.handleCreateToken},
+		{Method: http.MethodPost, Path: "/admin/v1/tokens/{tokenId}/rotate", Action: rbac.ActionTokenWrite, Handler: s.handleRotateToken},
+		{Method: http.MethodDelete, Path: "/admin/v1/tokens/{tokenId}", Action: rbac.ActionTokenWrite, Handler: s.handleRevokeToken},
+		{Method: http.MethodGet, Path: "/admin/v1/service-accounts", Action: rbac.ActionServiceAccountRead, Handler: s.handleListServiceAccounts},
+		{Method: http.MethodPost, Path: "/admin/v1/service-accounts", Action: rbac.ActionServiceAccountWrite, Handler: s.handleCreateServiceAccount},
+		{Method: http.MethodGet, Path: "/admin/v1/service-accounts/{accountId}", Action: rbac.ActionServiceAccountRead, Handler: s.handleGetServiceAccount},
+		{Method: http.MethodPatch, Path: "/admin/v1/service-accounts/{accountId}", Action: rbac.ActionServiceAccountWrite, Handler: s.handlePatchServiceAccount},
+		{Method: http.MethodDelete, Path: "/admin/v1/service-accounts/{accountId}", Action: rbac.ActionServiceAccountWrite, Handler: s.handleDeleteServiceAccount},
+		{Method: http.MethodPost, Path: "/admin/v1/service-accounts/{accountId}/keys", Action: rbac.ActionServiceAccountWrite, Handler: s.handleCreateServiceAccountKey},
+		{Method: http.MethodDelete, Path: "/admin/v1/service-accounts/{accountId}/keys/{keyId}", Action: rbac.ActionServiceAccountWrite, Handler: s.handleDeleteServiceAccountKey},
+		// TP-IMP-0059 Group A4: Enterprises, org units, org patch/suspend, roles (FEAT-066)
+		{Method: http.MethodGet, Path: "/admin/v1/enterprises", Action: rbac.ActionEnterpriseRead, Handler: s.handleListEnterprises},
+		{Method: http.MethodPost, Path: "/admin/v1/enterprises", Action: rbac.ActionEnterpriseWrite, Handler: s.handleCreateEnterprise},
+		{Method: http.MethodGet, Path: "/admin/v1/enterprises/{enterpriseId}", Action: rbac.ActionEnterpriseRead, Handler: s.handleGetEnterprise},
+		{Method: http.MethodPatch, Path: "/admin/v1/enterprises/{enterpriseId}", Action: rbac.ActionEnterpriseWrite, Handler: s.handlePatchEnterprise},
+		{Method: http.MethodDelete, Path: "/admin/v1/enterprises/{enterpriseId}", Action: rbac.ActionEnterpriseWrite, Handler: s.handleDeleteEnterprise},
+		{Method: http.MethodGet, Path: "/admin/v1/org-units", Action: rbac.ActionOrgUnitRead, Handler: s.handleListOrgUnits},
+		{Method: http.MethodPost, Path: "/admin/v1/org-units", Action: rbac.ActionOrgUnitWrite, Handler: s.handleCreateOrgUnit},
+		{Method: http.MethodGet, Path: "/admin/v1/org-units/{orgUnitId}", Action: rbac.ActionOrgUnitRead, Handler: s.handleGetOrgUnit},
+		{Method: http.MethodPatch, Path: "/admin/v1/org-units/{orgUnitId}", Action: rbac.ActionOrgUnitWrite, Handler: s.handlePatchOrgUnit},
+		{Method: http.MethodDelete, Path: "/admin/v1/org-units/{orgUnitId}", Action: rbac.ActionOrgUnitWrite, Handler: s.handleDeleteOrgUnit},
+		{Method: http.MethodPatch, Path: "/admin/v1/organizations/{orgId}", Action: rbac.ActionOrgDelete, Handler: s.handlePatchOrganization},
+		{Method: http.MethodPost, Path: "/admin/v1/organizations/{orgId}/suspend", Action: rbac.ActionOrgDelete, Handler: s.handleSuspendOrganization},
+		{Method: http.MethodPost, Path: "/admin/v1/organizations/{orgId}/resume", Action: rbac.ActionOrgDelete, Handler: s.handleResumeOrganization},
+
+		// TP-IMP-0060 Group A5: Workforce federation (FEAT-061..064)
+		{Method: http.MethodGet, Path: "/admin/v1/identity-providers", Action: rbac.ActionIdPRead, Handler: s.handleListIdPs},
+		{Method: http.MethodPost, Path: "/admin/v1/identity-providers", Action: rbac.ActionIdPWrite, Handler: s.handleCreateIdP},
+		{Method: http.MethodGet, Path: "/admin/v1/identity-providers/{idpId}", Action: rbac.ActionIdPRead, Handler: s.handleGetIdP},
+		{Method: http.MethodPatch, Path: "/admin/v1/identity-providers/{idpId}", Action: rbac.ActionIdPWrite, Handler: s.handleUpdateIdP},
+		{Method: http.MethodDelete, Path: "/admin/v1/identity-providers/{idpId}", Action: rbac.ActionIdPWrite, Handler: s.handleDeleteIdP},
+		{Method: http.MethodGet, Path: "/admin/v1/auth/saml/{orgSlug}/{idpSlug}/login", Public: true, Handler: s.handleSAMLLogin},
+		{Method: http.MethodPost, Path: "/admin/v1/auth/saml/{orgSlug}/{idpSlug}/acs", Public: true, Handler: s.handleSAMLACS},
+		{Method: http.MethodGet, Path: "/admin/v1/auth/saml/{orgSlug}/{idpSlug}/metadata", Public: true, Handler: s.handleSAMLMetadata},
+		{Method: http.MethodGet, Path: "/admin/v1/scim/tokens", Action: rbac.ActionSCIMTokenRead, Handler: s.handleListSCIMTokens},
+		{Method: http.MethodPost, Path: "/admin/v1/scim/tokens", Action: rbac.ActionSCIMTokenWrite, Handler: s.handleCreateSCIMToken},
+		{Method: http.MethodDelete, Path: "/admin/v1/scim/tokens/{tokenId}", Action: rbac.ActionSCIMTokenWrite, Handler: s.handleRevokeSCIMToken},
+		{Method: http.MethodGet, Path: "/admin/v1/wif/trust-policies", Action: rbac.ActionWIFPolicyRead, Handler: s.handleListWIFPolicies},
+		{Method: http.MethodPost, Path: "/admin/v1/wif/trust-policies", Action: rbac.ActionWIFPolicyWrite, Handler: s.handleCreateWIFPolicy},
+		{Method: http.MethodGet, Path: "/admin/v1/wif/trust-policies/{policyId}", Action: rbac.ActionWIFPolicyRead, Handler: s.handleGetWIFPolicy},
+		{Method: http.MethodPatch, Path: "/admin/v1/wif/trust-policies/{policyId}", Action: rbac.ActionWIFPolicyWrite, Handler: s.handleUpdateWIFPolicy},
+		{Method: http.MethodDelete, Path: "/admin/v1/wif/trust-policies/{policyId}", Action: rbac.ActionWIFPolicyWrite, Handler: s.handleDeleteWIFPolicy},
+		{Method: http.MethodPost, Path: "/admin/v1/policies/validate", Action: rbac.ActionPolicyRead, Handler: s.handleValidatePolicyExpression},
+		{Method: http.MethodGet, Path: "/admin/v1/policies", Action: rbac.ActionPolicyRead, Handler: s.handleListPolicies},
+		{Method: http.MethodDelete, Path: "/admin/v1/policies/{policyId}", Action: rbac.ActionPolicyProjectWrite, Handler: s.handleDeletePolicyReset},
 
 		// Group B: Organizations, Projects & Environments
 		{Method: http.MethodGet, Path: "/admin/v1/organizations", Action: rbac.ActionOrgRead, Handler: s.handleListOrganizations},
@@ -508,6 +742,8 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		{Method: http.MethodPatch, Path: "/admin/v1/virtual-keys/{keyId}", Action: rbac.ActionVKeyCreate, Handler: s.handleUpdateVirtualKey},
 		{Method: http.MethodPost, Path: "/admin/v1/virtual-keys/{keyId}/rotate", Action: rbac.ActionVKeyRotate, Handler: s.handleRotateVirtualKey},
 		{Method: http.MethodPost, Path: "/admin/v1/virtual-keys/{keyId}/revoke", Action: rbac.ActionVKeyRevoke, Handler: s.handleRevokeVirtualKey},
+		{Method: http.MethodPost, Path: "/admin/v1/virtual-keys/{keyId}/suspend", Action: rbac.ActionVKeyRevoke, Handler: s.handleSuspendVirtualKey},
+		{Method: http.MethodDelete, Path: "/admin/v1/virtual-keys/{keyId}", Action: rbac.ActionVKeyRevoke, Handler: s.handleDeleteVirtualKey},
 
 		// Group E: Provider Adapters, Write-Only Secrets & Connections
 		{Method: http.MethodGet, Path: "/admin/v1/provider-adapters", Action: rbac.ActionConnectionRead, Handler: s.handleListProviderAdapters},
@@ -516,10 +752,12 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		{Method: http.MethodGet, Path: "/admin/v1/secrets", Action: rbac.ActionSecretReadMeta, Handler: s.handleListSecrets},
 		{Method: http.MethodPost, Path: "/admin/v1/secrets", Action: rbac.ActionSecretWrite, Handler: s.handleCreateSecret},
 		{Method: http.MethodDelete, Path: "/admin/v1/secrets/{credentialId}", Action: rbac.ActionSecretWrite, Handler: s.handleDeleteSecret},
+		{Method: http.MethodPut, Path: "/admin/v1/secrets/{credentialId}", Action: rbac.ActionSecretWrite, Handler: s.handleRotateSecret},
 		{Method: http.MethodGet, Path: "/admin/v1/connections", Action: rbac.ActionConnectionRead, Handler: s.handleListConnections},
 		{Method: http.MethodPost, Path: "/admin/v1/connections", Action: rbac.ActionConnectionWrite, Handler: s.handleCreateConnection},
 		{Method: http.MethodPatch, Path: "/admin/v1/connections/{connectionId}", Action: rbac.ActionConnectionWrite, Handler: s.handleUpdateConnection},
 		{Method: http.MethodDelete, Path: "/admin/v1/connections/{connectionId}", Action: rbac.ActionConnectionWrite, Handler: s.handleDeleteConnection},
+		{Method: http.MethodPost, Path: "/admin/v1/connections/{connectionId}/lifecycle", Action: rbac.ActionConnectionWrite, Handler: s.handleConnectionLifecycle},
 		{Method: http.MethodPost, Path: "/admin/v1/connections/{connectionId}/test", Action: rbac.ActionConnectionWrite, Handler: s.handleTestConnection},
 		{Method: http.MethodPost, Path: "/admin/v1/connections/{connectionId}/oauth/start", Action: rbac.ActionConnectionWrite, Handler: s.handleStartConnectionOAuth},
 		{Method: http.MethodGet, Path: "/admin/v1/oauth/callback", Action: rbac.ActionConnectionWrite, Handler: s.handleOAuthCallback},
@@ -528,10 +766,27 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		// Group F: Logical Models & Model Deployments
 		{Method: http.MethodGet, Path: "/admin/v1/models", Action: rbac.ActionModelRead, Handler: s.handleListAdminModels},
 		{Method: http.MethodPost, Path: "/admin/v1/models", Action: rbac.ActionModelWrite, Handler: s.handleCreateAdminModel},
+		// TP-IMP-0064: static deprecations radar before {modelId} routes.
+		{Method: http.MethodGet, Path: "/admin/v1/models/deprecations", Action: rbac.ActionModelRead, Handler: s.handleListModelDeprecations},
+		{Method: http.MethodGet, Path: "/admin/v1/models/{modelId}", Action: rbac.ActionModelRead, Handler: s.handleGetAdminModel},
+		{Method: http.MethodPatch, Path: "/admin/v1/models/{modelId}", Action: rbac.ActionModelWrite, Handler: s.handlePatchAdminModel},
+		{Method: http.MethodDelete, Path: "/admin/v1/models/{modelId}", Action: rbac.ActionModelWrite, Handler: s.handleDeleteAdminModel},
+		{Method: http.MethodPost, Path: "/admin/v1/models/{modelId}/lifecycle", Action: rbac.ActionModelWrite, Handler: s.handleModelLifecycle},
+		{Method: http.MethodPost, Path: "/admin/v1/models/{modelId}/advise-migration", Action: rbac.ActionModelWrite, Handler: s.handleAdviseMigration},
+		{Method: http.MethodPost, Path: "/admin/v1/models/{modelId}/license-waivers", Action: rbac.ActionModelWrite, Handler: s.handleGrantLicenseWaiver},
 		{Method: http.MethodGet, Path: "/admin/v1/deployments", Action: rbac.ActionModelRead, Handler: s.handleListDeployments},
 		{Method: http.MethodPost, Path: "/admin/v1/deployments", Action: rbac.ActionModelWrite, Handler: s.handleCreateDeployment},
-		{Method: http.MethodPatch, Path: "/admin/v1/deployments/{deploymentId}", Action: rbac.ActionModelWrite, Handler: s.handleUpdateDeployment},
+		{Method: http.MethodPost, Path: "/admin/v1/deployments/bulk-onboard", Action: rbac.ActionModelWrite, Handler: s.handleBulkOnboard},
+		{Method: http.MethodPatch, Path: "/admin/v1/deployments/{deploymentId}", Action: rbac.ActionModelWrite, Handler: s.handleUpdateDeploymentWithPTU},
 		{Method: http.MethodDelete, Path: "/admin/v1/deployments/{deploymentId}", Action: rbac.ActionModelWrite, Handler: s.handleDeleteDeployment},
+		{Method: http.MethodPost, Path: "/admin/v1/deployments/{deploymentId}/lifecycle", Action: rbac.ActionModelWrite, Handler: s.handleDeploymentLifecycle},
+		// TP-IMP-0070: SM-04 breaker ops (FEAT-032). Colon actions ride
+		// the deploymentId segment, parsed in-handler (canary precedent).
+		{Method: http.MethodPost, Path: "/admin/v1/deployments/{deploymentId}", Action: rbac.ActionModelWrite, Handler: s.handleDeploymentBreakerAction},
+		{Method: http.MethodGet, Path: "/admin/v1/deployments/{deploymentId}/breaker-status", Action: rbac.ActionModelRead, Handler: s.handleDeploymentBreakerStatus},
+		// TP-IMP-0064: BlindBroker account discovery (FEAT-019).
+		{Method: http.MethodPost, Path: "/admin/v1/connections/{connectionId}/discover-models", Action: rbac.ActionConnectionWrite, Handler: s.handleDiscoverConnectionModels},
+		{Method: http.MethodGet, Path: "/admin/v1/connections/{connectionId}/discovered-models", Action: rbac.ActionConnectionRead, Handler: s.handleListDiscoveredModels},
 
 		// Group G: Marketplace, Extensions & Lockfile (static paths before {installationId})
 		{Method: http.MethodGet, Path: "/admin/v1/marketplace/catalog", Action: rbac.ActionExtensionRead, Handler: s.handleListMarketplaceCatalog},
@@ -539,7 +794,23 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		{Method: http.MethodGet, Path: "/admin/v1/extensions/installations", Action: rbac.ActionExtensionRead, Handler: s.handleListExtensionInstallations},
 		{Method: http.MethodGet, Path: "/admin/v1/extensions/lockfile", Action: rbac.ActionExtensionRead, Handler: s.handleGetExtensionLockfile},
 		{Method: http.MethodGet, Path: "/admin/v1/extensions/{installationId}/permission-diff", Action: rbac.ActionExtensionRead, Handler: s.handleGetExtensionPermissionDiff},
+		// TP-IMP-0087: host-rendered declarative extension UI (tanpopo.ui.v1).
+		{Method: http.MethodGet, Path: "/admin/v1/ui-descriptors", Action: rbac.ActionExtensionRead, Handler: s.handleListExtensionUIDescriptors},
+		{Method: http.MethodGet, Path: "/admin/v1/extensions/{installationId}/ui-data/{sourceId}", Action: rbac.ActionExtensionRead, Handler: s.handleFetchExtensionUIData},
+		{Method: http.MethodPost, Path: "/admin/v1/extensions/{installationId}/ui-actions/{actionId}", Action: rbac.ActionExtensionRead, Handler: s.handleInvokeExtensionUIAction},
 		{Method: http.MethodPost, Path: "/admin/v1/extensions/{installationId}/approve-permissions", Action: rbac.ActionExtensionApprove, Handler: s.handleApproveExtensionPermissions},
+		// TP-IMP-0088: marketplace lifecycle (calm disable, canary promote),
+		// publisher validation portal, review requests, and catalog yank.
+		{Method: http.MethodPost, Path: "/admin/v1/extensions/{installationId}/disable", Action: rbac.ActionExtensionApprove, Handler: s.handleDisableExtension},
+		{Method: http.MethodPost, Path: "/admin/v1/extensions/{installationId}/canary/promote", Action: rbac.ActionExtensionApprove, Handler: s.handlePromoteCanaryExtension},
+		{Method: http.MethodPost, Path: "/admin/v1/marketplace/publisher/validate", Action: rbac.ActionExtensionStage, Handler: s.handleValidatePublisherSubmission},
+		{Method: http.MethodPost, Path: "/admin/v1/marketplace/review-requests", Action: rbac.ActionExtensionRead, Handler: s.handleRequestMarketplaceReview},
+		{Method: http.MethodPost, Path: "/admin/v1/marketplace/catalog/{packageId}/versions/{version}/yank", Action: rbac.ActionExtensionApprove, Handler: s.handleYankMarketplaceVersion},
+		// TP-IMP-0089 governed private sources + bundle courier import
+		// (FEAT-109/110/111; wiring sanction granted on PAND-127 ruling
+		// 01a2c43b-028f-7d1a-a98d-990601bd0559).
+		{Method: http.MethodPost, Path: "/admin/v1/extension-sources", Action: rbac.ActionExtensionStage, Handler: s.handleRegisterExtensionSource},
+		{Method: http.MethodPost, Path: "/admin/v1/extensions/bundles/import", Action: rbac.ActionExtensionStage, Handler: s.handleImportExtensionBundle},
 		{Method: http.MethodPost, Path: "/admin/v1/extensions/{installationId}/quarantine", Action: rbac.ActionExtensionQuarantine, Handler: s.handleQuarantineExtension},
 		{Method: http.MethodPost, Path: "/admin/v1/extensions/{installationId}/unquarantine", Action: rbac.ActionExtensionQuarantine, Handler: s.handleUnquarantineExtension},
 		{Method: http.MethodPost, Path: "/admin/v1/extensions/{installationId}/upgrade", Action: rbac.ActionExtensionStage, Handler: s.handleUpgradeExtension},
@@ -553,7 +824,12 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		{Method: http.MethodPost, Path: "/admin/v1/routes", Action: rbac.ActionRouteWrite, Handler: s.handleCreateRoute},
 		{Method: http.MethodPut, Path: "/admin/v1/routes/{routeId}", Action: rbac.ActionRouteWrite, Handler: s.handleUpdateRoute},
 		{Method: http.MethodDelete, Path: "/admin/v1/routes/{routeId}", Action: rbac.ActionRouteWrite, Handler: s.handleDeleteRoute},
+		// TP-IMP-0069: POST /admin/v1/routes/{routeId}:promote-canary|abort-canary
+		// (colon action rides the routeId segment; parsed in-handler).
+		{Method: http.MethodPost, Path: "/admin/v1/routes/{routeId}", Action: rbac.ActionRouteWrite, Handler: s.handleRouteCanaryAction},
 		{Method: http.MethodGet, Path: "/admin/v1/policies/effective", Action: rbac.ActionPolicyRead, Handler: s.handleGetEffectivePolicy},
+		// TP-IMP-0060: after /policies/effective so the literal segment wins over {policyId}.
+		{Method: http.MethodGet, Path: "/admin/v1/policies/{policyId}", Action: rbac.ActionPolicyRead, Handler: s.handleGetPolicy},
 		{Method: http.MethodPut, Path: "/admin/v1/policies/{policyId}", Action: rbac.ActionPolicyProjectWrite, Handler: s.handleUpdatePolicy},
 
 		// Group I: MCP Governance Hub & A2A Federation
@@ -576,17 +852,76 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 
 		// Group J: Observability Traces, Debug Payloads, Budgets & FinOps Usage
 		{Method: http.MethodGet, Path: "/admin/v1/traces", Action: rbac.ActionTraceReadMeta, Handler: s.handleListTraces},
+		{Method: http.MethodGet, Path: "/admin/v1/traces/export", Action: rbac.ActionTraceReadMeta, Handler: s.handleExportTraces},
+		{Method: http.MethodGet, Path: "/admin/v1/traces/stream", Action: rbac.ActionTraceReadMeta, Handler: s.handleStreamTraces},
 		{Method: http.MethodGet, Path: "/admin/v1/traces/{requestId}", Action: rbac.ActionTraceReadMeta, Handler: s.handleGetTraceWaterfall},
 		{Method: http.MethodGet, Path: "/admin/v1/traces/{requestId}/debug-payload", Action: rbac.ActionTraceReadDebugBlob, Handler: s.handleGetTraceDebugPayload},
 		{Method: http.MethodGet, Path: "/admin/v1/budgets", Action: rbac.ActionBudgetRead, Handler: s.handleListBudgets},
+		{Method: http.MethodPost, Path: "/admin/v1/budgets", Action: rbac.ActionBudgetWrite, Handler: s.handleCreateBudget},
+		{Method: http.MethodGet, Path: "/admin/v1/budgets/{budgetId}", Action: rbac.ActionBudgetRead, Handler: s.handleGetBudget},
 		{Method: http.MethodPut, Path: "/admin/v1/budgets/{budgetId}", Action: rbac.ActionBudgetWrite, Handler: s.handleUpdateBudget},
+		{Method: http.MethodDelete, Path: "/admin/v1/budgets/{budgetId}", Action: rbac.ActionBudgetWrite, Handler: s.handleDeleteBudget},
+		{Method: http.MethodGet, Path: "/admin/v1/budgets/{budgetId}/leases", Action: rbac.ActionBudgetRead, Handler: s.handleListBudgetLeases},
+		{Method: http.MethodPost, Path: "/admin/v1/finops:calc-preview", Action: rbac.ActionBudgetRead, Handler: s.handleFinOpsCalcPreview},
 		{Method: http.MethodGet, Path: "/admin/v1/usage/summary", Action: rbac.ActionBudgetRead, Handler: s.handleGetUsageSummary},
 		{Method: http.MethodGet, Path: "/admin/v1/usage/export", Action: rbac.ActionBudgetRead, Handler: s.handleExportUsage},
+		{Method: http.MethodGet, Path: "/admin/v1/usage/rollups", Action: rbac.ActionBudgetRead, Handler: s.handleListUsageRollups},
+		{Method: http.MethodPost, Path: "/admin/v1/usage/rollups:aggregate", Action: rbac.ActionBudgetWrite, Handler: s.handleAggregateUsageRollups},
+		{Method: http.MethodGet, Path: "/admin/v1/usage/receipts", Action: rbac.ActionBudgetRead, Handler: s.handleListUsageReceipts},
+		{Method: http.MethodPost, Path: "/admin/v1/usage/receipts:generate", Action: rbac.ActionBudgetWrite, Handler: s.handleGenerateUsageReceipt},
+		{Method: http.MethodPost, Path: "/admin/v1/usage/receipts:verify", Action: rbac.ActionBudgetRead, Handler: s.handleVerifyUsageReceipt},
+		{Method: http.MethodPost, Path: "/admin/v1/usage/reconcile", Action: rbac.ActionBudgetWrite, Handler: s.handleReconcileInvoice},
+		{Method: http.MethodGet, Path: "/admin/v1/usage/variances", Action: rbac.ActionBudgetRead, Handler: s.handleListUsageVariances},
+		// Group J2: DOM-07 multi-tier caching (TP-IMP-0073, FEAT-044..046).
+		{Method: http.MethodPost, Path: "/admin/v1/cache:invalidate", Action: rbac.ActionRouteWrite, Handler: s.handleInvalidateCache},
+		{Method: http.MethodGet, Path: "/admin/v1/cache/analytics", Action: rbac.ActionRouteRead, Handler: s.handleCacheAnalytics},
+		{Method: http.MethodPost, Path: "/admin/v1/cache/semantic/namespaces", Action: rbac.ActionRouteWrite, Handler: s.handleUpsertSemanticNamespace},
+		{Method: http.MethodGet, Path: "/admin/v1/cache/semantic/namespaces", Action: rbac.ActionRouteRead, Handler: s.handleListSemanticNamespaces},
 
 		{Method: http.MethodGet, Path: "/admin/v1/webhooks", Action: rbac.ActionWebhookRead, Handler: s.handleListWebhooks},
 		{Method: http.MethodPost, Path: "/admin/v1/webhooks", Action: rbac.ActionWebhookWrite, Handler: s.handleCreateWebhook},
 		{Method: http.MethodPatch, Path: "/admin/v1/webhooks/{subscriptionId}", Action: rbac.ActionWebhookWrite, Handler: s.handleUpdateWebhook},
 		{Method: http.MethodDelete, Path: "/admin/v1/webhooks/{subscriptionId}", Action: rbac.ActionWebhookWrite, Handler: s.handleDeleteWebhook},
+
+		// TP-IMP-0090: notification center, preferences, channels,
+		// delivery inspector, DLQ replay, test ping, and dual-secret
+		// rotation (FEAT-112..114, LC-19; wiring sanction on PAND-128
+		// ruling 01a2bf67-6ced-71cf-a2c8-55c62ab04256).
+		{Method: http.MethodGet, Path: "/admin/v1/notifications/inbox", Action: rbac.ActionSessionSelf, Handler: s.handleListNotificationInbox},
+		{Method: http.MethodPatch, Path: "/admin/v1/notifications/inbox/{notificationId}", Action: rbac.ActionSessionSelf, Handler: s.handleUpdateNotificationInboxState},
+		{Method: http.MethodGet, Path: "/admin/v1/notifications/preferences", Action: rbac.ActionSessionSelf, Handler: s.handleGetNotificationPreferences},
+		{Method: http.MethodPut, Path: "/admin/v1/notifications/preferences", Action: rbac.ActionSessionSelf, Handler: s.handlePutNotificationPreferences},
+		{Method: http.MethodGet, Path: "/admin/v1/notification-channels", Action: rbac.ActionSessionSelf, Handler: s.handleListNotificationChannels},
+		// TP-IMP-0091: ChatOps HITL callbacks (Public per target
+		// security: []) + self-service IDE keys (FEAT-115/118;
+		// wiring sanction granted on PAND-129 ruling
+		// 01a2c432-365b-77b7-8a3c-f2ea7bffddba).
+		{Method: http.MethodPost, Path: "/admin/v1/callbacks/notifications/{orgSlug}/{provider}", Public: true, Handler: s.handleInteractiveChatOpsCallback},
+		{Method: http.MethodPost, Path: "/admin/v1/users/me/ide-keys", Action: rbac.ActionSessionSelf, Handler: s.handleIssueSelfServiceIdeVirtualKey},
+		// PAND-179 D-B: RFC 8628 device-code server endpoints
+		// (authorize/token public per target security: [];
+		// approve is the one sanctioned beyond-target op, Tech
+		// Lead ruling 01a2d112-8c80-7634-8eb1-ad81607d50a3).
+		{Method: http.MethodPost, Path: "/admin/v1/auth/device/authorize", Public: true, Handler: s.handleStartCliDeviceAuthorization},
+		{Method: http.MethodPost, Path: "/admin/v1/auth/device/token", Public: true, Handler: s.handlePollCliDeviceToken},
+		{Method: http.MethodPost, Path: "/admin/v1/auth/device/approve", Action: rbac.ActionTokenWrite, Handler: s.handleApproveCliDevice},
+		{Method: http.MethodGet, Path: "/admin/v1/webhooks/{subscriptionId}/deliveries", Action: rbac.ActionWebhookRead, Handler: s.handleListWebhookDeliveries},
+		{Method: http.MethodPost, Path: "/admin/v1/webhooks/{subscriptionId}/deliveries/{deliveryId}/replay", Action: rbac.ActionWebhookWrite, Handler: s.handleReplayWebhookDelivery},
+		{Method: http.MethodPost, Path: "/admin/v1/webhooks/{subscriptionId}/test-ping", Action: rbac.ActionWebhookWrite, Handler: s.handleTestWebhookPing},
+		{Method: http.MethodPost, Path: "/admin/v1/webhooks/{subscriptionId}/signing-secret/rotate", Action: rbac.ActionWebhookWrite, Handler: s.handleRotateWebhookSigningSecret},
+		{Method: http.MethodPost, Path: "/admin/v1/webhooks/{subscriptionId}/signing-secret/promote", Action: rbac.ActionWebhookWrite, Handler: s.handlePromoteWebhookSigningSecret},
+
+		// Group F2: Rate Cards v3, signed packs & price quarantine (TP-IMP-0063, DOM-03).
+		{Method: http.MethodGet, Path: "/admin/v1/rate-cards", Action: rbac.ActionModelRead, Handler: s.handleListRateCardVersions},
+		{Method: http.MethodPost, Path: "/admin/v1/rate-cards", Action: rbac.ActionModelWrite, Handler: s.handleCreateRateCardOverride},
+		{Method: http.MethodGet, Path: "/admin/v1/rate-cards/{rateCardId}", Action: rbac.ActionModelRead, Handler: s.handleGetRateCardVersion},
+		{Method: http.MethodPatch, Path: "/admin/v1/rate-cards/{rateCardId}", Action: rbac.ActionModelWrite, Handler: s.handlePatchRateCardOverride},
+		{Method: http.MethodDelete, Path: "/admin/v1/rate-cards/{rateCardId}", Action: rbac.ActionModelWrite, Handler: s.handleDeleteRateCardOverride},
+		{Method: http.MethodGet, Path: "/admin/v1/model-packs", Action: rbac.ActionModelRead, Handler: s.handleListModelPacks},
+		{Method: http.MethodPost, Path: "/admin/v1/model-packs", Action: rbac.ActionModelWrite, Handler: s.handleImportModelPack},
+		{Method: http.MethodGet, Path: "/admin/v1/model-packs/{packId}", Action: rbac.ActionModelRead, Handler: s.handleGetModelPack},
+		{Method: http.MethodGet, Path: "/admin/v1/price-quarantines", Action: rbac.ActionModelRead, Handler: s.handleListPriceQuarantines},
+		{Method: http.MethodPost, Path: "/admin/v1/price-quarantines/{quarantineId}/decide", Action: rbac.ActionModelWrite, Handler: s.handleDecidePriceQuarantine},
 
 		// Group K: Approvals, Audit Log, Hash-Chain Verification, Kill Switch & Blast Radius
 		{Method: http.MethodGet, Path: "/admin/v1/approvals", Action: rbac.ActionApprovalRead, Handler: s.handleListApprovals},
@@ -594,8 +929,26 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		{Method: http.MethodGet, Path: "/admin/v1/change-requests", Action: rbac.ActionApprovalRead, Handler: s.handleListChangeRequests},
 		{Method: http.MethodPost, Path: "/admin/v1/change-requests", Action: rbac.ActionApprovalDecide, Handler: s.handleInitiateChangeRequest},
 		{Method: http.MethodPost, Path: "/admin/v1/change-requests/{requestId}/decide", Action: rbac.ActionApprovalDecide, Handler: s.handleDecideChangeRequest},
+		// TP-IMP-0079 governance queue + fence surface (Group K cont.).
+		{Method: http.MethodGet, Path: "/admin/v1/change-requests/{requestId}", Action: rbac.ActionApprovalRead, Handler: s.handleGetChangeRequest},
+		{Method: http.MethodPost, Path: "/admin/v1/change-requests/{requestId}/diff-preview", Action: rbac.ActionApprovalRead, Handler: s.handleDiffPreviewChangeRequest},
+		{Method: http.MethodPost, Path: "/admin/v1/change-requests/{requestId}/cancel", Action: rbac.ActionApprovalDecide, Handler: s.handleCancelChangeRequest},
+		{Method: http.MethodGet, Path: "/admin/v1/governance/status", Action: rbac.ActionApprovalRead, Handler: s.handleGovernanceStatus},
+		{Method: http.MethodPost, Path: "/admin/v1/governance/fence-evaluate", Action: rbac.ActionPolicyRead, Handler: s.handleEvaluateGovernanceFence},
+		{Method: http.MethodPost, Path: "/admin/v1/connections/{connectionId}/compliance-attestation", Action: rbac.ActionConnectionWrite, Handler: s.handleComplianceAttestation},
 		{Method: http.MethodPost, Path: "/admin/v1/audit-events/verify", Action: rbac.ActionAuditReadVerify, Handler: s.handleVerifyAuditHashChain},
 		{Method: http.MethodGet, Path: "/admin/v1/audit-events", Action: rbac.ActionAuditReadVerify, Handler: s.handleListAuditEvents},
+		// TP-IMP-0080 audit evidence, compliance bundles & EU AI Act profile (Group K cont.).
+		{Method: http.MethodGet, Path: "/admin/v1/audit-events/export", Action: rbac.ActionAuditReadVerify, Handler: s.handleExportAuditEvents},
+		{Method: http.MethodGet, Path: "/admin/v1/audit-events/seals", Action: rbac.ActionAuditReadVerify, Handler: s.handleListAuditPartitionSeals},
+		{Method: http.MethodPost, Path: "/admin/v1/compliance/evidence-packs", Action: rbac.ActionAuditReadVerify, Handler: s.handleCreateComplianceEvidencePack},
+		{Method: http.MethodPost, Path: "/admin/v1/compliance/evidence-packs/verify", Action: rbac.ActionAuditReadVerify, Handler: s.handleVerifyComplianceEvidencePack},
+		{Method: http.MethodGet, Path: "/admin/v1/organizations/{orgId}/compliance-profile", Action: rbac.ActionOrgRead, Handler: s.handleGetComplianceProfile},
+		{Method: http.MethodPatch, Path: "/admin/v1/organizations/{orgId}/compliance-profile", Action: rbac.ActionPolicyProjectWrite, Handler: s.handlePatchComplianceProfile},
+		{Method: http.MethodGet, Path: "/admin/v1/ops/erasure-certificates/{orgId}", Action: rbac.ActionAuditReadVerify, Handler: s.handleGetErasureCertificate},
+		{Method: http.MethodGet, Path: "/admin/v1/conversations", Action: rbac.ActionOpsRead, Handler: s.handleListAdminConversations},
+		{Method: http.MethodGet, Path: "/admin/v1/conversations/{threadId}", Action: rbac.ActionOpsRead, Handler: s.handleGetAdminConversation},
+		{Method: http.MethodDelete, Path: "/admin/v1/conversations/{threadId}", Action: rbac.ActionOpsWrite, Handler: s.handleDeleteAdminConversation},
 		{Method: http.MethodGet, Path: "/admin/v1/kill-switches", Action: rbac.ActionKillSwitchTrigger, Handler: s.handleListKillSwitches},
 		{Method: http.MethodPost, Path: "/admin/v1/kill-switches", Action: rbac.ActionKillSwitchTrigger, Handler: s.handleTriggerKillSwitch},
 		{Method: http.MethodDelete, Path: "/admin/v1/kill-switches/{switchId}", Action: rbac.ActionKillSwitchTrigger, Handler: s.handleClearKillSwitch},
@@ -605,8 +958,55 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		{Method: http.MethodGet, Path: "/admin/v1/ops/cluster-status", Action: rbac.ActionOpsRead, Handler: s.handleGetClusterOpsStatus},
 		{Method: http.MethodPost, Path: "/admin/v1/ops/backups", Action: rbac.ActionOpsWrite, Handler: s.handleCreateEncryptedBackup},
 		{Method: http.MethodPost, Path: "/admin/v1/ops/keys/retire", Action: rbac.ActionOpsWrite, Handler: s.handleRetireMasterKEK},
+		{Method: http.MethodGet, Path: "/admin/v1/vault/keks", Action: rbac.ActionOpsRead, Handler: s.handleListVaultKEKs},
+		{Method: http.MethodPost, Path: "/admin/v1/vault/keks/{kekId}/rewrap", Action: rbac.ActionOpsWrite, Handler: s.handleVaultKEKRewrap},
+		{Method: http.MethodPost, Path: "/admin/v1/vault/keks/{kekId}/retire", Action: rbac.ActionOpsWrite, Handler: s.handleRetireVaultKEK},
 		{Method: http.MethodPost, Path: "/admin/v1/ops/upgrades/preflight", Action: rbac.ActionOpsWrite, Handler: s.handleRunUpgradePreflight},
 		{Method: http.MethodPost, Path: "/admin/v1/playground/sessions", Action: rbac.ActionPlaygroundCreate, Handler: s.handleCreatePlaygroundSession},
+		{Method: http.MethodPost, Path: "/admin/v1/playground/sessions/{sessionId}/revoke", Action: rbac.ActionPlaygroundCreate, Handler: s.handleRevokePlaygroundSession},
+		// Group M: TP-IMP-0056 diagnostics, retention & cluster-node maintenance (FND-006/FND-014).
+		{Method: http.MethodGet, Path: "/admin/v1/openapi.json", Action: rbac.ActionOpsRead, Handler: s.handleGetOpenAPIJSON},
+		{Method: http.MethodPost, Path: "/admin/v1/diagnostics/smoke-test", Action: rbac.ActionOpsRead, Handler: s.handleRunSmokeTest},
+		{Method: http.MethodPost, Path: "/admin/v1/diagnostics/support-bundle", Action: rbac.ActionSupportBundleExport, Handler: s.handleCreateSupportBundle},
+		{Method: http.MethodPut, Path: "/admin/v1/settings/retention", Action: rbac.ActionRetentionWrite, Handler: s.handleUpdateRetentionSettings},
+		// Group N: TP-IMP-0076 telemetry exporters, retention run & sampling (FEAT-050/051/052).
+		{Method: http.MethodGet, Path: "/admin/v1/settings/retention", Action: rbac.ActionOpsRead, Handler: s.handleGetRetentionSettings},
+		{Method: http.MethodPost, Path: "/admin/v1/ops/retention/run", Action: rbac.ActionRetentionWrite, Handler: s.handleRunRetention},
+		{Method: http.MethodGet, Path: "/admin/v1/settings/telemetry-exporters", Action: rbac.ActionOpsRead, Handler: s.handleGetTelemetryExporters},
+		{Method: http.MethodPut, Path: "/admin/v1/settings/telemetry-exporters", Action: rbac.ActionRetentionWrite, Handler: s.handleUpdateTelemetryExporters},
+		{Method: http.MethodDelete, Path: "/admin/v1/settings/telemetry-exporters", Action: rbac.ActionRetentionWrite, Handler: s.handleDeleteTelemetryExporters},
+		{Method: http.MethodPost, Path: "/admin/v1/settings/telemetry-exporters/test", Action: rbac.ActionRetentionWrite, Handler: s.handleTestTelemetryExporter},
+		{Method: http.MethodGet, Path: "/admin/v1/settings/telemetry-sampling", Action: rbac.ActionOpsRead, Handler: s.handleGetTelemetrySampling},
+		{Method: http.MethodPut, Path: "/admin/v1/settings/telemetry-sampling", Action: rbac.ActionRetentionWrite, Handler: s.handleUpdateTelemetrySampling},
+		{Method: http.MethodPost, Path: "/admin/v1/ops/cluster-nodes/{nodeId}/maintenance", Action: rbac.ActionOpsWrite, Handler: s.handleSetClusterNodeMaintenance},
+		// Group O: TP-IMP-0077 pre-egress guardrails (FEAT-054..057/136).
+		{Method: http.MethodGet, Path: "/admin/v1/guardrails/templates", Action: rbac.ActionOpsRead, Handler: s.handleListGuardrailTemplates},
+		{Method: http.MethodPost, Path: "/admin/v1/guardrails/test", Action: rbac.ActionOpsRead, Handler: s.handleGuardrailTest},
+		{Method: http.MethodPost, Path: "/admin/v1/guardrails/classification/validate", Action: rbac.ActionOpsRead, Handler: s.handleValidateGuardrailClassification},
+		{Method: http.MethodGet, Path: "/admin/v1/guardrails/connectors", Action: rbac.ActionOpsRead, Handler: s.handleListGuardrailConnectors},
+		{Method: http.MethodPost, Path: "/admin/v1/guardrails/connectors", Action: rbac.ActionPolicyInstanceWrite, Handler: s.handleCreateGuardrailConnector},
+		{Method: http.MethodPatch, Path: "/admin/v1/guardrails/connectors/{connectorId}", Action: rbac.ActionPolicyInstanceWrite, Handler: s.handleUpdateGuardrailConnector},
+		{Method: http.MethodDelete, Path: "/admin/v1/guardrails/connectors/{connectorId}", Action: rbac.ActionPolicyInstanceWrite, Handler: s.handleDeleteGuardrailConnector},
+		{Method: http.MethodPost, Path: "/admin/v1/guardrails/connectors/{connectorId}/probe", Action: rbac.ActionPolicyInstanceWrite, Handler: s.handleProbeGuardrailConnector},
+		{Method: http.MethodGet, Path: "/admin/v1/security/incidents", Action: rbac.ActionOpsRead, Handler: s.handleListSecurityIncidents},
+		// Group P: TP-IMP-0078 cryptographic custody & privacy (FEAT-134/135/137).
+		{Method: http.MethodPost, Path: "/admin/v1/debug-capsules/recipient-key", Action: rbac.ActionPolicyInstanceWrite, Handler: s.handleRegisterCapsuleRecipientKey},
+		{Method: http.MethodPost, Path: "/admin/v1/debug-capsules", Action: rbac.ActionPolicyInstanceWrite, Handler: s.handleCaptureDebugCapsule},
+		{Method: http.MethodGet, Path: "/admin/v1/debug-capsules", Action: rbac.ActionOpsRead, Handler: s.handleListDebugCapsules},
+		{Method: http.MethodPost, Path: "/admin/v1/debug-capsules/{capsuleId}/export", Action: rbac.ActionOpsRead, Handler: s.handleExportDebugCapsule},
+		{Method: http.MethodDelete, Path: "/admin/v1/debug-capsules/{capsuleId}", Action: rbac.ActionPolicyInstanceWrite, Handler: s.handleShredDebugCapsule},
+		{Method: http.MethodPost, Path: "/admin/v1/privacy/subjects/{subjectRef}/erase", Action: rbac.ActionPolicyInstanceWrite, Handler: s.handleErasePrivacySubject},
+		{Method: http.MethodDelete, Path: "/admin/v1/privacy/subjects/{subjectRef}", Action: rbac.ActionPolicyInstanceWrite, Handler: s.handleErasePrivacySubject},
+		{Method: http.MethodPost, Path: "/admin/v1/legal-holds", Action: rbac.ActionPolicyInstanceWrite, Handler: s.handleCreateLegalHold},
+		{Method: http.MethodGet, Path: "/admin/v1/legal-holds", Action: rbac.ActionOpsRead, Handler: s.handleListLegalHolds},
+		{Method: http.MethodGet, Path: "/admin/v1/legal-holds/{matterId}", Action: rbac.ActionOpsRead, Handler: s.handleGetLegalHold},
+		{Method: http.MethodPost, Path: "/admin/v1/legal-holds/{matterId}/approve", Action: rbac.ActionPolicyInstanceWrite, Handler: s.handleApproveLegalHold},
+		{Method: http.MethodPatch, Path: "/admin/v1/legal-holds/{matterId}", Action: rbac.ActionPolicyInstanceWrite, Handler: s.handleRenewLegalHoldReview},
+		{Method: http.MethodPost, Path: "/admin/v1/legal-holds/{matterId}/release", Action: rbac.ActionPolicyInstanceWrite, Handler: s.handleInitiateLegalHoldRelease},
+		{Method: http.MethodPost, Path: "/admin/v1/legal-holds/{matterId}/release/approve", Action: rbac.ActionPolicyInstanceWrite, Handler: s.handleApproveLegalHoldRelease},
+		{Method: http.MethodPost, Path: "/admin/v1/legal-holds/{matterId}/archive", Action: rbac.ActionPolicyInstanceWrite, Handler: s.handleArchiveLegalHoldRecord},
+		// NOTE: POST /admin/v1/playground/dispatch is intentionally NOT
+		// a registered route (see buildHandler intercept comment).
 	}
 
 	if err := rbac.ValidateRoutePermissions(s.Routes()); err != nil {
@@ -665,6 +1065,33 @@ func (s *Server) buildHandler() http.Handler {
 
 		if r.Body != nil {
 			r.Body = http.MaxBytesReader(w, r.Body, s.maxBodyBytes)
+		}
+
+		// TP-IMP-0056 internal bridge (not a registered route): the
+		// frozen-target governance (CONTRACT-COMPAT) forbids adding
+		// POST /admin/v1/playground/dispatch to openapi/admin-v1.yaml
+		// because the operation is absent from the RC9 frozen target,
+		// even though DOM-16 §1.4 mandates the same-origin dispatch
+		// for AC-098-02. The bridge therefore intercepts the exact
+		// path here, outside s.routes/OpenAPI parity, until the
+		// frozen target ratifies the operation. It still requires
+		// full Admin authentication + Playground authorization +
+		// cookie CSRF inside handlePlaygroundDispatch.
+		if r.Method == http.MethodPost && strings.TrimSuffix(r.URL.Path, "/") == "/admin/v1/playground/dispatch" {
+			s.handlePlaygroundDispatch(w, r)
+			return
+		}
+
+		// TP-IMP-0060 frozen-target governance (CONTRACT-COMPAT): the
+		// operations below are mandated by DOM-10 (FEAT-061..064) but
+		// absent from the RC9 frozen OpenAPI target, so they intercept
+		// here outside s.routes/OpenAPI parity like the playground
+		// bridge. Admin-session intercepts still run full
+		// authentication + authorization + cookie CSRF inside their
+		// handlers (s.authenticate); SCIM/STS intercepts authenticate
+		// on their own provisioning/workload planes.
+		if s.tryFederationIntercept(w, r) {
+			return
 		}
 
 		matched, allowedMethods := s.matchRoute(r.Method, r.URL.Path, r)
@@ -848,6 +1275,69 @@ func writeErrorEnvelope(w http.ResponseWriter, r *http.Request, status int, code
 	})
 }
 
+// SA Medium-1: failed bearer attempts are throttled per client IP so
+// the static Admin service token cannot be brute-forced online.
+const (
+	bearerMaxFailures   = 10
+	bearerFailureWindow = time.Minute
+)
+
+type bearerFailBucket struct {
+	count     int
+	resetAtMs int64
+}
+
+func bearerClientIP(r *http.Request) string {
+	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil && host != "" {
+		return host
+	}
+	return strings.TrimSpace(r.RemoteAddr)
+}
+
+func (s *Server) bearerThrottled(r *http.Request) bool {
+	s.bearerFailMu.Lock()
+	defer s.bearerFailMu.Unlock()
+	if s.bearerFailures == nil {
+		return false
+	}
+	win, ok := s.bearerFailures[bearerClientIP(r)]
+	if !ok {
+		return false
+	}
+	if s.nowMs() >= win.resetAtMs {
+		delete(s.bearerFailures, bearerClientIP(r))
+		return false
+	}
+	return win.count >= bearerMaxFailures
+}
+
+func (s *Server) recordBearerFailure(r *http.Request) {
+	s.bearerFailMu.Lock()
+	defer s.bearerFailMu.Unlock()
+	if s.bearerFailures == nil {
+		s.bearerFailures = map[string]*bearerFailBucket{}
+	}
+	if len(s.bearerFailures) > 10000 {
+		s.bearerFailures = map[string]*bearerFailBucket{}
+	}
+	now := s.nowMs()
+	key := bearerClientIP(r)
+	win, ok := s.bearerFailures[key]
+	if !ok || now >= win.resetAtMs {
+		win = &bearerFailBucket{resetAtMs: now + bearerFailureWindow.Milliseconds()}
+		s.bearerFailures[key] = win
+	}
+	win.count++
+}
+
+func (s *Server) clearBearerFailures(r *http.Request) {
+	s.bearerFailMu.Lock()
+	defer s.bearerFailMu.Unlock()
+	if s.bearerFailures != nil {
+		delete(s.bearerFailures, bearerClientIP(r))
+	}
+}
+
 type authSessionContext struct {
 	Actor       *rbac.Actor
 	Email       string
@@ -855,6 +1345,10 @@ type authSessionContext struct {
 	CSRFToken   string
 	OrgID       string
 	IsOperator  bool
+	// FEAT-060 session projections (empty/false for bearer token actors).
+	SessionID       string
+	MFAVerified     bool
+	MFAVerifiedAtMs *int64
 }
 
 func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) (*authSessionContext, bool) {
@@ -874,11 +1368,19 @@ func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) (*authSess
 			writeErrorEnvelope(w, r, http.StatusUnauthorized, "unauthenticated", "authentication_error", "invalid or unsupported bearer token", false, nil)
 			return nil, false
 		}
-		actor, meta, err := s.tokenVerifier(r.Context(), rawToken)
+		if s.bearerThrottled(r) {
+			writeErrorEnvelope(w, r, http.StatusTooManyRequests, "rate_limit_exceeded", "rate_limit_error", "too many failed bearer authentication attempts", true, nil)
+			return nil, false
+		}
+		// Trusted-proxy-aware client IP so token CIDR fences bind the real
+		// client behind a load balancer (throttle buckets stay peer-keyed).
+		actor, meta, err := s.tokenVerifier(auth.WithClientIP(r.Context(), s.extractClientIP(r)), rawToken)
 		if err != nil || actor == nil {
+			s.recordBearerFailure(r)
 			s.writeAuthError(w, r, err)
 			return nil, false
 		}
+		s.clearBearerFailures(r)
 		email := "service-account"
 		expMs := s.nowMs() + int64(time.Hour/time.Millisecond)
 		if meta != nil {
@@ -897,7 +1399,7 @@ func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) (*authSess
 		s.writeAuthError(w, r, err)
 		return nil, false
 	}
-	return s.buildSessionContext(actor, sess.Email, sess.CSRFToken, sess.ExpiresAtMs), true
+	return s.buildSessionContextForSession(actor, sess), true
 }
 
 func (s *Server) buildSessionContext(actor *rbac.Actor, email, csrf string, expiresAtMs int64) *authSessionContext {
@@ -910,6 +1412,19 @@ func (s *Server) buildSessionContext(actor *rbac.Actor, email, csrf string, expi
 		OrgID:       orgID,
 		IsOperator:  actorHasOperator(actor),
 	}
+}
+
+// buildSessionContextForSession projects the full FEAT-060 session state
+// (session id, MFA step-up freshness) onto the request context.
+func (s *Server) buildSessionContextForSession(actor *rbac.Actor, sess *auth.SessionInfo) *authSessionContext {
+	if sess == nil {
+		return s.buildSessionContext(actor, "", "", 0)
+	}
+	sc := s.buildSessionContext(actor, sess.Email, sess.CSRFToken, sess.ExpiresAtMs)
+	sc.SessionID = sess.SessionID
+	sc.MFAVerified = sess.MFAVerified
+	sc.MFAVerifiedAtMs = sess.MFAVerifiedAtMs
+	return sc
 }
 
 func actorHasOperator(actor *rbac.Actor) bool {
@@ -1059,6 +1574,12 @@ func (s *Server) writeAuthError(w http.ResponseWriter, r *http.Request, err erro
 		writeErrorEnvelope(w, r, http.StatusForbidden, "csrf_validation_failed", "permission_error", "CSRF token or origin validation failed", false, nil)
 	case errors.Is(err, auth.ErrPrincipalInactive):
 		writeErrorEnvelope(w, r, http.StatusUnauthorized, "principal_inactive", "authentication_error", "administrator principal is suspended or disabled", false, nil)
+	case errors.Is(err, auth.ErrPasswordRotationRequired):
+		writeErrorEnvelope(w, r, http.StatusForbidden, "password_rotation_required", "permission_error", "password rotation is required before general API use", false, nil)
+	case errors.Is(err, auth.ErrMFAEnrollmentRequired):
+		writeErrorEnvelope(w, r, http.StatusForbidden, "mfa_enrollment_required", "permission_error", "MFA enrollment is required before general API use", false, nil)
+	case errors.Is(err, auth.ErrMFAStepUpRequired):
+		writeErrorEnvelope(w, r, http.StatusForbidden, "mfa_step_up_required", "permission_error", "fresh MFA step-up proof is required", false, nil)
 	case errors.Is(err, rbac.ErrPermissionDenied):
 		writeErrorEnvelope(w, r, http.StatusForbidden, "insufficient_role_permission", "permission_error", "insufficient role permission", false, nil)
 	case errors.Is(err, rbac.ErrResourceNotFound):

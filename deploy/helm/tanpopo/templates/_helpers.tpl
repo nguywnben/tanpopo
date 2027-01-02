@@ -34,3 +34,28 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- default "default" .Values.serviceAccount.name -}}
 {{- end -}}
 {{- end -}}
+
+{{- define "tanpopo.image" -}}
+{{- $repo := .Values.image.repository -}}
+{{- $registry := .Values.image.registry | default "" -}}
+{{- if $registry -}}
+{{- $parts := splitList "/" $repo -}}
+{{- $path := $repo -}}
+{{- if gt (len $parts) 1 -}}
+{{- $path = join "/" (slice $parts 1) -}}
+{{- end -}}
+{{- printf "%s/%s:%s" (trimSuffix "/" $registry) $path .Values.image.tag -}}
+{{- else -}}
+{{- printf "%s:%s" $repo .Values.image.tag -}}
+{{- end -}}
+{{- end -}}
+
+{{- define "tanpopo.podSecurityContext" -}}
+{{- $psc := dict "runAsNonRoot" true "seccompProfile" (dict "type" "RuntimeDefault") -}}
+{{- if not .Values.openshift.arbitraryUid -}}
+{{- $_ := set $psc "runAsUser" .Values.podSecurityContext.runAsUser -}}
+{{- $_ := set $psc "runAsGroup" .Values.podSecurityContext.runAsGroup -}}
+{{- $_ := set $psc "fsGroup" .Values.podSecurityContext.fsGroup -}}
+{{- end -}}
+{{- toYaml $psc -}}
+{{- end -}}

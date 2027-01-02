@@ -767,8 +767,8 @@ func convertPortUsageToPricing(u *port.NormalizedUsage, reqMedia pricing.MediaUs
 		m := pricing.MediaUsage{
 			ImageCount:        max(int64(0), int64(u.MediaUsage.ImageCount)),
 			ImagePixels:       max(int64(0), u.MediaUsage.ImagePixels),
-			AudioInputMillis:  secondsFloatToMillis(u.MediaUsage.AudioInputSeconds),
-			AudioOutputMillis: secondsFloatToMillis(u.MediaUsage.AudioOutputSeconds),
+			AudioInputMillis:  audioMillisToInt64(u.MediaUsage.AudioInputMillis),
+			AudioOutputMillis: audioMillisToInt64(u.MediaUsage.AudioOutputMillis),
 			DocumentPages:     max(int64(0), int64(u.MediaUsage.DocumentPages)),
 			RerankSearchUnits: max(int64(0), int64(u.MediaUsage.RerankSearchUnits)),
 		}
@@ -777,6 +777,9 @@ func convertPortUsageToPricing(u *port.NormalizedUsage, reqMedia pricing.MediaUs
 		}
 		if m.AudioInputMillis == 0 {
 			m.AudioInputMillis = reqMedia.AudioInputMillis
+		}
+		if m.AudioOutputMillis == 0 {
+			m.AudioOutputMillis = reqMedia.AudioOutputMillis
 		}
 		if m.DocumentPages == 0 {
 			m.DocumentPages = reqMedia.DocumentPages
@@ -806,15 +809,22 @@ func convertPortUsageToPricing(u *port.NormalizedUsage, reqMedia pricing.MediaUs
 	return in
 }
 
-func secondsFloatToMillis(sec float64) int64 {
-	if sec <= 0 || math.IsNaN(sec) || math.IsInf(sec, 0) {
-		return 0
-	}
-	v := math.Ceil(sec * 1000.0)
-	if v >= float64(math.MaxInt64) {
+// audioMillisToInt64 converts a guest integer-millis dimension into the
+// pricing int64 channel, saturating at MaxInt64. DEV-0085-D: budget
+// readers consume the integer-millis fields only — deprecated float
+// seconds were converted once at the host ABI boundary (declared ABI
+// "1.0" bridge, "1.1" rejection) and must never re-enter finops as float
+// math here. Legacy consequence, stated explicitly: with no declared
+// abiVersion (""), normalization is skipped at the host boundary, so a
+// float-only guest's seconds are NOT converted by this reader either —
+// billing falls back to request-declared media millis (input and
+// output), never to float-derived millis. Declaring abiVersion "1.0"
+// or "1.1" in the manifest is what activates the boundary bridge.
+func audioMillisToInt64(ms uint64) int64 {
+	if ms > math.MaxInt64 {
 		return math.MaxInt64
 	}
-	return int64(v)
+	return int64(ms)
 }
 
 func ledgerAccuracyFromPort(acc port.UsageAccuracy) string {

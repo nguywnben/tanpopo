@@ -1,0 +1,68 @@
+{
+  "schema": "tanpopo/teep05-unit-reviews-v1",
+  "unit_id": "TP-IMP-0090",
+  "transitions": [
+    {
+      "unit_id": "TP-IMP-0090",
+      "from_state": "AUTHORIZED_BLOCKED_ON_DEPS",
+      "to_state": "IMPLEMENTATION_IN_PROGRESS",
+      "commit_sha": "d401995d7d733c86d1db87fda8a3471c23e7b706"
+    },
+    {
+      "unit_id": "TP-IMP-0090",
+      "from_state": "IMPLEMENTATION_IN_PROGRESS",
+      "to_state": "IMPLEMENTATION_COMPLETED",
+      "commit_sha": "dca5225e3448e08edd0906c2fe74f19856d8d8bc"
+    },
+    {
+      "unit_id": "TP-IMP-0090",
+      "from_state": "IMPLEMENTATION_COMPLETED",
+      "to_state": "VERIFICATION_PENDING",
+      "commit_sha": "dca5225e3448e08edd0906c2fe74f19856d8d8bc"
+    },
+    {
+      "unit_id": "TP-IMP-0090",
+      "from_state": "VERIFICATION_PENDING",
+      "to_state": "INDEPENDENT_REVIEW_PENDING",
+      "commit_sha": "dca5225e3448e08edd0906c2fe74f19856d8d8bc"
+    },
+    {
+      "unit_id": "TP-IMP-0090",
+      "from_state": "INDEPENDENT_REVIEW_PENDING",
+      "to_state": "TECHNICALLY_ACCEPTED_DELEGATED",
+      "commit_sha": "dca5225e3448e08edd0906c2fe74f19856d8d8bc"
+    }
+  ],
+  "reviews": [
+    {
+      "review_id": "REV-TP-IMP-0090-CR",
+      "unit_id": "TP-IMP-0090",
+      "reviewer_role": "Code Reviewer",
+      "reviewer_agent_id": "6f3e785d-e458-483e-a6e3-3bb3c77b56bd",
+      "verdict": "APPROVE",
+      "reviewed_sha": "dca5225e3448e08edd0906c2fe74f19856d8d8bc",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-128",
+      "multica_comment_id": "01a2bfc8-6a6d-76e5-9f63-a6c38b47665a",
+      "verdict_sha256": "70765a123bb6c2c1b96d5500d4daac8f265c0151f7f1f3ce69316b67bc80a755",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    },
+    {
+      "review_id": "REV-TP-IMP-0090-SA",
+      "unit_id": "TP-IMP-0090",
+      "reviewer_role": "Security Auditor",
+      "reviewer_agent_id": "2ca8422c-913d-41f3-a2de-22262a1b5ff7",
+      "verdict": "APPROVE",
+      "reviewed_sha": "dca5225e3448e08edd0906c2fe74f19856d8d8bc",
+      "review_channel": "MULTICA_SPECIALIST_ISSUE",
+      "multica_issue_key": "PAND-128",
+      "multica_comment_id": "01a2bfc8-6aa1-7bf2-a43c-7543727e76cb",
+      "verdict_sha256": "6393f0d8b78486e887b7c927df208f4cfa09fde4bf18a0881d34157bb75d7d8f",
+      "read_only_attestation": true,
+      "blocking_findings_remaining": 0
+    }
+  ],
+  "findings": [],
+  "wave_gate": null
+}
