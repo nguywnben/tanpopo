@@ -1188,6 +1188,7 @@ func w3GateFilteredEnv() []string {
 		"TANPOPO_PROFILE": true, "TANPOPO_PROJECT": true, "TANPOPO_ENV": true,
 		"TANPOPO_CONFIG_DIR": true, "TANPOPO_DATA_DIR": true, "TANPOPO_MASTER_KEY": true,
 		"TANPOPO_PG_DSN": true, "TANPOPO_STORAGE_ENGINE": true, "TANPOPO_LISTEN_ADDR": true,
+		"TANPOPO_METRICS_LISTEN": true,
 	}
 	out := []string{}
 	for _, entry := range os.Environ() {
@@ -1308,6 +1309,9 @@ func TestW3GateRealBinaryRemoteCLI(t *testing.T) {
 		"TANPOPO_LISTEN_ADDR="+strings.TrimPrefix(base, "http://"),
 		"TANPOPO_STORAGE_ENGINE=sqlite",
 		"TANPOPO_OFFLINE=true",
+		// Ephemeral metrics bind: never inherit the fixed default
+		// port, which collides on shared hosts (SA Low finding).
+		"TANPOPO_METRICS_LISTEN=127.0.0.1:0",
 	)
 	var serveLog bytes.Buffer
 	serve := exec.Command(bin, "serve")

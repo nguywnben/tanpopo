@@ -301,6 +301,25 @@ def main() -> int:
                 server_proc.kill()
         Path(args.report).write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
 
+    # Denial oracle for the recorded airgap/error lists (mirrors the
+    # parent suite's assertions): a run with external requests,
+    # page errors, or real console errors can never PASS. The sole
+    # filtered noise is Chromium's meta-CSP frame-ancestors warning
+    # (delivered via <meta> it is ignored by spec); every other
+    # console error — including 5xx responses and failed requests
+    # collected into the same list — still denies.
+    if report["external_requests"]:
+        failures.append(f"[airgap] external requests detected: {report['external_requests']}")
+    # Chromium: "ignored when delivered via a <meta> element";
+    # Firefox: "ignored when delivered via an HTML meta element".
+    csp_noise = [e for e in report["console_errors"] if "frame-ancestors" in e and "ignored when delivered via" in e]
+    real_console_errors = [e for e in report["console_errors"] if e not in csp_noise]
+    if real_console_errors or report["page_errors"]:
+        failures.append(
+            f"[runtime-errors] console={real_console_errors} page={report['page_errors']} "
+            f"(filtered {len(csp_noise)} meta-CSP warnings)"
+        )
+
     if failures:
         print(f"[w3gate-e2e] FAIL ({len(failures)} failures; report={args.report})", flush=True)
         for failure in failures[:30]:
