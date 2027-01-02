@@ -2203,6 +2203,11 @@ func newProductionSidecarFactory(
 			Enabled:        true,
 			InstallationID: adp.InstallationID,
 			AuditSink:      auditLog,
+			// DEV-0085-D production wiring: propagate the stored
+			// manifest's declared guest ABI so host-boundary
+			// MediaUsage normalization runs for this sidecar;
+			// unsupported values fail closed in sidecar.NewClient.
+			ABIVersion: strings.TrimSpace(manifest.Compatibility.ABIVersion),
 		}
 		switch {
 		case strings.HasPrefix(ep, "unix://"):

@@ -68,6 +68,10 @@
         "coreVersionRange": {
           "type": "string",
           "minLength": 1
+        },
+        "abiVersion": {
+          "type": "string",
+          "enum": ["1.0", "1.1"]
         }
       }
     },
