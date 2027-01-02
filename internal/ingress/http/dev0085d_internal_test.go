@@ -124,9 +124,24 @@ permissions:
 `
 }
 
+// dev0085dPluginsDir returns the symlink-resolved temp dir, mirroring
+// NewServer's pluginsDir canonicalization (server.go EvalSymlinks).
+// readAdapterManifestBytes EvalSymlinks the version dir and Rel()s it
+// against s.pluginsDir; on systems where the temp root traverses a
+// symlink (macOS /var -> /private/var, Windows temp variants) an
+// unresolved pluginsDir makes that Rel report an escape.
+func dev0085dPluginsDir(t *testing.T) string {
+	t.Helper()
+	resolved, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatalf("resolve temp plugins dir: %v", err)
+	}
+	return resolved
+}
+
 func dev0085dTier2Server(t *testing.T, abiVersion string) (*Server, *snapshot.ProviderAdapterView) {
 	t.Helper()
-	pluginsDir := t.TempDir()
+	pluginsDir := dev0085dPluginsDir(t)
 	wasmBytes := dev0085dPollGuestWASM()
 	manifestYAML := dev0085dTier2ManifestYAML(t, abiVersion, wasmBytes)
 	dev0085dWriteVersionDir(t, pluginsDir, "ver-dev0085d", manifestYAML, map[string][]byte{"adapter.wasm": wasmBytes})
@@ -232,7 +247,7 @@ func dev0085dTier3Server(t *testing.T, abiVersion string) (*Server, *snapshot.Pr
 	if runtime.GOOS == "windows" {
 		return nil, nil
 	}
-	pluginsDir := t.TempDir()
+	pluginsDir := dev0085dPluginsDir(t)
 	dev0085dWriteVersionDir(t, pluginsDir, "ver-dev0085d", dev0085dTier3ManifestYAML(abiVersion), nil)
 	sockDir, err := os.MkdirTemp("/tmp", "d85d")
 	if err != nil {
@@ -427,7 +442,7 @@ func dev0085dBlockingPollGuestWASM() []byte {
 // its context deadline instead of shedding fast with
 // ErrDRRQueueSaturated).
 func TestDEV0085DTier2BuilderDRRSaturation(t *testing.T) {
-	pluginsDir := t.TempDir()
+	pluginsDir := dev0085dPluginsDir(t)
 	wasmBytes := dev0085dBlockingPollGuestWASM()
 	// Quota lifts the builder call timeout to 5s so the holder's 3s poll
 	// blocks instead of dying at the 50ms default watchdog.
